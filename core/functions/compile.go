@@ -417,7 +417,7 @@ func (s *Service) buildComponent(ctx context.Context, in CompileRequest, l *pres
 	}
 	src := make([]deploy.FunctionFile, 0, len(in.Spec.Files))
 	for _, f := range in.Spec.Files {
-		src = append(src, deploy.FunctionFile(f))
+		src = append(src, deploy.FunctionFile{Path: f.Path, Content: f.Content, Encoding: f.Encoding})
 	}
 	// The time starts with the build's first step: before that it waits for
 	// other builds, which the code is not to blame for.

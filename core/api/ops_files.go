@@ -38,7 +38,7 @@ var (
 		config.Desc("File mounts per service", "How many single files one service can have mounted."),
 		config.Range(1, 1024), config.In(config.ScopeInstance, config.ScopeProject))
 	setFileInline = config.NewInt("ui.files.inline_max_bytes", 256<<10,
-		config.Desc("File content in the canvas view", "Text files up to this size come with the environment view, so the editor opens at once; larger ones load when opened."),
+		config.Desc("File content in the canvas view", "Text files up to this size come with the environment view and its live events when an app asks for the view with contents. The dashboard loads a text when its editor opens."),
 		config.UnitOf("bytes"), config.Range(0, 64<<20), config.IsAdvanced())
 	setFileDir = config.NewString("ui.files.default_dir", "/config",
 		config.Desc("Folder for new files", "Where a new file mount's path starts in the canvas (you can change each path)."),
@@ -83,6 +83,7 @@ type FileView struct {
 	Mode          string  `json:"mode" doc:"Octal, e.g. 0444."`
 	SizeBytes     int64   `json:"sizeBytes" doc:"The stored content's size (a variable's: unknown until deploy, 0; a secret's: 0, not revealed)."`
 	Content       *string `json:"content,omitempty" doc:"Text content when small enough (ui.files.inline_max_bytes) and not sealed or binary; else fetch get-file-content."`
+	Digest        string  `json:"digest,omitempty" doc:"sha256: and the hash of its text in hex, for a text file that is not sealed: the same digest is the same text."`
 	OnChange      string  `json:"onChange" enum:"redeploy,signal,command" doc:"What a content change does (P2b live reload)."`
 	ReloadSignal  string  `json:"reloadSignal,omitempty"`
 	ReloadCommand string  `json:"reloadCommand,omitempty"`
@@ -104,6 +105,7 @@ type SharedFileView struct {
 	Binary    bool     `json:"binary"`
 	SizeBytes int64    `json:"sizeBytes"`
 	Content   *string  `json:"content,omitempty"`
+	Digest    string   `json:"digest,omitempty" doc:"sha256: and the hash of its text in hex, for a text file that is not sealed."`
 	MountedBy []string `json:"mountedBy" doc:"Resource ids that mount it, sorted."`
 }
 
@@ -435,9 +437,12 @@ func fileViews(doc *domain.Document, r *domain.Resource, inline int64) []FileVie
 				v.SizeBytes = 0 // ciphertext size says nothing useful
 			}
 		}
-		if f.Variable == "" && !sealed && !v.Binary && int64(len(content)) <= inline {
-			c := content
-			v.Content = &c
+		if f.Variable == "" && !sealed && !v.Binary {
+			v.Digest = digestOf([]byte(content))
+			if int64(len(content)) <= inline {
+				c := content
+				v.Content = &c
+			}
 		}
 		out = append(out, v)
 	}
@@ -452,9 +457,12 @@ func sharedFileViews(doc *domain.Document, inline int64) []SharedFileView {
 		v.Template = !v.Binary && (sf.Template == nil || *sf.Template)
 		if !sf.Sealed {
 			v.SizeBytes = contentSize(sf.Content, sf.Encoding)
-			if !v.Binary && int64(len(sf.Content)) <= inline {
-				c := sf.Content
-				v.Content = &c
+			if !v.Binary {
+				v.Digest = digestOf([]byte(sf.Content))
+				if int64(len(sf.Content)) <= inline {
+					c := sf.Content
+					v.Content = &c
+				}
 			}
 		}
 		for _, rid := range sortedKeys(doc.Resources) {

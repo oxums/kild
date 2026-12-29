@@ -315,8 +315,8 @@ func TestSandboxPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := w.m.Defaults(w.env)
-	if len(d.Nodes) != 2 || d.Nodes[0].ID != "server" || d.Nodes[1].Usable || d.Node != "auto" {
-		t.Fatalf("%+v %q", d.Nodes, d.Node)
+	if len(d.Nodes) != 2 || d.Nodes[0].ID != "server" || d.Nodes[1].Usable || d.Node != "auto" || d.TimeoutAction != "pause" {
+		t.Fatalf("%+v %q %q", d.Nodes, d.Node, d.TimeoutAction)
 	}
 }
 

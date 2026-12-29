@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -238,6 +239,7 @@ type StagedChange struct {
 	After        any    `json:"after,omitempty"`
 	Summary      string `json:"summary"`
 	Impact       Impact `json:"impact" enum:"none,restart,deploy" doc:"What applying it needs (D74): none (applies at once), restart (new processes with the running image, no build) or deploy."`
+	Partial      bool   `json:"partial,omitempty" doc:"With contents=false: before and after name what is in their files by digest only. get-changeset has them whole."`
 }
 
 // AuthorView names who made something, for every project member (no user list needed).
@@ -786,9 +788,55 @@ func restorePatch(base any, ptr string) map[string]any {
 
 // ---- reading an environment for the canvas ----
 
+// withoutTexts is v with a digest in place of every file's content; partial turns true when there was one.
+// A resource view has none already (viewCtx.inline).
+func withoutTexts(v any, partial bool) (any, bool) {
+	switch x := v.(type) {
+	case resourceWithVars:
+		return x, partial || slices.ContainsFunc(x.Files, func(f FileView) bool { return f.Digest != "" })
+	case []any:
+		out := make([]any, len(x))
+		for i := range x {
+			out[i], partial = withoutTexts(x[i], partial)
+		}
+		return out, partial
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, y := range x {
+			if t, ok := y.(string); ok && k == "content" && t != "" {
+				out["digest"], partial = digestOf([]byte(t)), true
+				continue
+			}
+			out[k], partial = withoutTexts(y, partial)
+		}
+		return out, partial
+	}
+	return v, partial
+}
+
+// withoutContents is what the canvas does without (D455): the text of files, and what exactly others have staged.
+func (v *EnvironmentView) withoutContents() {
+	if v.Changeset != nil {
+		v.Changeset.Diff = domain.DocumentDiff{Resources: []domain.ResourceDiff{}} // the rows have the same values
+		for i := range v.Changeset.Changes {
+			c := &v.Changeset.Changes[i]
+			c.Before, c.Partial = withoutTexts(c.Before, c.Partial)
+			c.After, c.Partial = withoutTexts(c.After, c.Partial)
+		}
+	}
+	for i := range v.OtherDrafts {
+		d := &v.OtherDrafts[i]
+		d.Diff = domain.DocumentDiff{Resources: []domain.ResourceDiff{}}
+		for j := range d.Changes {
+			d.Changes[j].Before, d.Changes[j].After = nil, nil
+		}
+	}
+}
+
 // loadView reads everything the canvas needs in one read snapshot:
 // head document, layout, latest deployments and the caller's draft.
-func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.Environment) (*EnvironmentView, *viewCtx, error) {
+// Without contents, files come with their size only.
+func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.Environment, contents bool) (*EnvironmentView, *viewCtx, error) {
 	seq := s.bus.HeadSeq() // before the reads: events after it are newer than the snapshot
 	var out *EnvironmentView
 	var vc *viewCtx
@@ -813,6 +861,9 @@ func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.En
 		e.HeadRevision = head.Number
 		vc = &viewCtx{envID: env.ID, head: head.Number, doc: head.Document, applied: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, routes: s.deploy.RouteErrors, ports: s.deploy.RoutePorts, inline: s.inlineMax(), defPort: deploy.DefaultPort(s.cfg, env.ProjectID, env.ID),
 			vols: s.volumeUsages(env.ID)}
+		if !contents {
+			vc.inline = -1
+		}
 		out = &EnvironmentView{Environment: &e, Seq: seq}
 		var draft *domain.Document
 		if out.Changeset, out.OtherDrafts, draft, err = s.draftViews(ctx, ops, p, env.ID, vc); err != nil {
@@ -843,6 +894,9 @@ func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.En
 	if err == nil {
 		s.measureGroups(ctx, env, vc.doc, out.VolumeGroups) // after the read: never call a component inside a store read
 		out.InstantApply = s.instantApply(ctx, p, env)
+		if !contents {
+			out.withoutContents()
+		}
 	}
 	return out, vc, err
 }

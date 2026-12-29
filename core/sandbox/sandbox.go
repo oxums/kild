@@ -351,6 +351,7 @@ type Defaults struct {
 	MemoryBytes    int64          `json:"memoryBytes"`
 	Network        string         `json:"network"`
 	TimeoutSeconds int            `json:"timeoutSeconds"`
+	TimeoutAction  string         `json:"timeoutAction" enum:"pause,delete" doc:"sandbox.timeout_action: what its timeout does unless the request says."`
 	RunForever     bool           `json:"runForever" doc:"sandbox.run_forever: whether Run forever may be switched on here."`
 	Node           string         `json:"node,omitempty" doc:"sandbox.node: where a new one runs unless the request says. Only with nodes."`
 	Nodes          []nodes.Option `json:"nodes,omitempty" doc:"The machines to pick from, the server's own first. Absent while no other machine was added."`
@@ -370,7 +371,7 @@ func (m *Manager) presets(key string, c config.Chain) []ImagePreset {
 func (m *Manager) Defaults(env Env) Defaults {
 	c := env.chain()
 	d := Defaults{Presets: m.presets(setPresets.Key, c), MorePresets: m.presets(setMorePresets.Key, c), Image: setImage.Get(m.cfg, c), CPU: setCPU.Get(m.cfg, c), MemoryBytes: int64(setMemory.Get(m.cfg, c)),
-		Network: setNetwork.Get(m.cfg, c), TimeoutSeconds: int(setTimeout.Get(m.cfg, c) / time.Second), RunForever: setForever.Get(m.cfg, c)}
+		Network: setNetwork.Get(m.cfg, c), TimeoutSeconds: int(setTimeout.Get(m.cfg, c) / time.Second), TimeoutAction: setTimeoutAction.Get(m.cfg, c), RunForever: setForever.Get(m.cfg, c)}
 	if m.o.Nodes != nil && m.o.Nodes.Exists() {
 		d.Node = setNode.Get(m.cfg, c)
 		d.Nodes = append([]nodes.Option{{ID: NodeServer, Name: "Server", Arch: runtime.GOARCH, Usable: true}}, m.o.Nodes.Names()...)

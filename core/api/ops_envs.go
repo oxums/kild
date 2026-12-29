@@ -85,9 +85,13 @@ func (s *Server) registerEnvs() {
 		ETag string `header:"ETag"`
 		Body *EnvironmentView
 	}
+	type viewIn struct {
+		ID       string `path:"id" doc:"Object id."`
+		Contents bool   `query:"contents" default:"true" doc:"false: leave out the text of files (read one with get-file-content), your draft's raw diff, and the values in other people's drafts."`
+	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-environment-view", Method: http.MethodGet, Path: "/v1/environments/{id}/view", Tags: []string{"Canvas"},
 		Summary: "Everything the canvas shows", Description: "Resources with layout and status, wires, your draft changeset, and the event seq to subscribe from. One read snapshot, a handful of queries."},
-		func(ctx context.Context, in *idPath) (*viewOut, error) {
+		func(ctx context.Context, in *viewIn) (*viewOut, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
@@ -96,7 +100,7 @@ func (s *Server) registerEnvs() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			v, _, err := s.loadView(ctx, p, e)
+			v, _, err := s.loadView(ctx, p, e, in.Contents)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -267,7 +271,7 @@ func (s *Server) registerEnvs() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			v, _, err := s.loadView(ctx, p, e)
+			v, _, err := s.loadView(ctx, p, e, true)
 			if err != nil {
 				return nil, s.fail(err)
 			}

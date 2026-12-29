@@ -58,6 +58,7 @@ type File struct {
 	Path     string `json:"path" doc:"Relative, slash-separated: index.ts, lib/util.ts."`
 	Content  string `json:"content" doc:"The text; with encoding base64, the file's bytes in standard base64."`
 	Encoding string `json:"encoding,omitempty" enum:"utf8,base64," doc:"base64: a binary file (e.g. add.wasm), its content base64-encoded. Empty or utf8: text."`
+	Digest   string `json:"digest,omitempty" writeOnly:"true" doc:"Instead of content (leave that empty): the digest from fileList of a file this function already has, so its code need not be sent again. Never stored."`
 }
 
 // Binary reports a base64 (binary) file.
@@ -185,6 +186,9 @@ func (sp *Spec) Check(maxBytes int) error {
 		}
 		if seen[f.Path] {
 			return bad("files[%d]: %s is there twice; keep one", i, f.Path)
+		}
+		if f.Digest != "" { // the function endpoints put the content in its place (core/api fillFiles)
+			return bad("files[%d]: %s has a digest and no content; a digest only works when you save, stage or check a function that has the file already: send the content", i, f.Path)
 		}
 		seen[f.Path] = true
 		switch f.Encoding {

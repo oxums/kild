@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -197,6 +198,8 @@ type FunctionView struct {
 	InvokePath      string            `json:"invokePath" doc:"Where members and API tokens reach it: /v1/functions/{id}/invoke/."`
 	DeployedFromRev int64             `json:"deployedFromRevision,omitempty"`
 	Bindings        map[string]string `json:"bindings,omitempty"`
+	FileList        []FunctionFile    `json:"fileList,omitempty" nullable:"false" doc:"With code=false: the files of spec without their contents."`
+	Workcopy        *FunctionWorkcopy `json:"workcopy,omitempty" doc:"With code=false: your working copy, also without contents, when you have one."`
 	Code            *FunctionCode     `json:"code,omitempty" doc:"When the source is git, build or oci: the code the serving deployment (else the newest one that fetched) runs, read-only. Change it at its source, or switch the source to manual."`
 }
 
@@ -206,8 +209,110 @@ type FunctionCode struct {
 	Revision     int64               `json:"revision"`
 	Entry        string              `json:"entry"`
 	Files        []functions.File    `json:"files"`
+	FileList     []FunctionFile      `json:"fileList,omitempty" nullable:"false" doc:"With code=false: the files without their contents."`
 	Artifact     *functions.Artifact `json:"artifact,omitempty" doc:"f/wasm: the component; files is empty."`
 	Origin       functions.Origin    `json:"origin"`
+}
+
+// FunctionFile is a file of a function without its contents, for lists that only name it.
+type FunctionFile struct {
+	Path     string `json:"path"`
+	Encoding string `json:"encoding,omitempty" doc:"base64: a binary file."`
+	Bytes    int64  `json:"bytes" doc:"Its size."`
+	Digest   string `json:"digest" doc:"sha256: and the hash of its bytes in hex: two files with the same digest are the same."`
+}
+
+func digestOf(b []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
+
+func fileList(files []functions.File) []FunctionFile {
+	out := make([]FunctionFile, 0, len(files))
+	for _, f := range files {
+		b, err := f.Bytes()
+		if err != nil { // never saved like this: Spec.Check refuses it
+			b = []byte(f.Content)
+		}
+		enc := f.Encoding
+		if !f.Binary() {
+			enc = ""
+		}
+		out = append(out, FunctionFile{Path: f.Path, Encoding: enc, Bytes: int64(len(b)), Digest: digestOf(b)})
+	}
+	return out
+}
+
+// fillFiles puts the content back into the files sent as a digest (D455): from the file of that path in have, else from
+// the first with the same bytes. moved, when set, answers first: the sender did not touch these files, so a file that was
+// changed meanwhile stays as it is there, and one that was deleted there (nil) stays deleted.
+func fillFiles(files []functions.File, moved func(path string) (f *functions.File, ok bool), have ...[]functions.File) ([]functions.File, error) {
+	if !slices.ContainsFunc(files, func(f functions.File) bool { return f.Digest != "" }) {
+		return files, nil
+	}
+	by := map[string]functions.File{}
+	for _, l := range have {
+		for j, x := range fileList(l) {
+			for _, k := range []string{x.Digest, x.Digest + " " + x.Path} {
+				if _, ok := by[k]; !ok {
+					by[k] = l[j]
+				}
+			}
+		}
+	}
+	out := make([]functions.File, 0, len(files))
+	for _, f := range files {
+		if f.Digest != "" && f.Content == "" {
+			var theirs *functions.File
+			changed := false
+			if moved != nil {
+				theirs, changed = moved(f.Path)
+			}
+			x, ok := by[f.Digest+" "+f.Path]
+			if !ok {
+				x, ok = by[f.Digest]
+			}
+			switch {
+			case moved != nil && (changed || !ok) && theirs == nil:
+				continue
+			case theirs != nil && (changed || !ok):
+				x = *theirs
+			case !ok:
+				return nil, problem(http.StatusConflict, "function_code_gone", "The code changed meanwhile",
+					f.Path+" is not in the function any more as you last saw it: someone saved other code since. Load the function again, or send the file's content.")
+			}
+			f.Content, f.Encoding = x.Content, x.Encoding
+		}
+		f.Digest = ""
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// ownFiles is every file a save of r may name by its digest: your working copy's, the saved ones and the fetched ones.
+func (s *Server) ownFiles(ctx context.Context, e *domain.Environment, head *domain.Revision, id string, r *domain.Resource) ([][]functions.File, error) {
+	p, err := me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wc, err := s.workcopy(ctx, p, e, head, id, r)
+	if err != nil {
+		return nil, err
+	}
+	v, err := s.functionView(ctx, e, head, id, r)
+	if err != nil {
+		return nil, err
+	}
+	out := [][]functions.File{wc.Spec.Files, v.Spec.Files}
+	if v.Code != nil {
+		out = append(out, v.Code.Files)
+	}
+	return out, nil
+}
+
+// withoutCode leaves the files' contents out of v.
+func (v *FunctionView) withoutCode() {
+	v.FileList, v.Spec.Files = fileList(v.Spec.Files), nil
+	if v.Code != nil {
+		v.Code.FileList, v.Code.Files = fileList(v.Code.Files), []functions.File{}
+	}
 }
 
 func (s *Server) functionView(ctx context.Context, e *domain.Environment, head *domain.Revision, id string, r *domain.Resource) (*FunctionView, error) {
@@ -283,6 +388,15 @@ func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, hea
 	sp.Origin = nil // Kild's own, on deployments only
 	if sp.Fetched() {
 		sp.Artifact = nil // each deployment gets its own
+	}
+	if slices.ContainsFunc(sp.Files, func(f functions.File) bool { return f.Digest != "" }) {
+		have, err := s.ownFiles(ctx, e, head, id, r)
+		if err == nil {
+			sp.Files, err = fillFiles(sp.Files, nil, have...)
+		}
+		if err != nil {
+			return nil, chk, err
+		}
 	}
 	if err := sp.Check(functions.SetFilesMax.Get(s.cfg, config.Instance)); err != nil {
 		return nil, chk, err
@@ -575,12 +689,15 @@ func (s *Server) registerFunctions() {
 			return s.saved(ctx, e, rev, id, nr, d, chk.Warnings)
 		})
 
-	type idIn struct {
-		ID string `path:"id" doc:"The function's resource id."`
+	type codeIn struct {
+		ID   string `path:"id" doc:"The function's resource id."`
+		Code bool   `query:"code" default:"true" doc:"false: leave the files' contents out."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-function", Method: http.MethodGet, Path: "/v1/functions/{id}", Tags: tags,
-		Summary: "A function: code, runner, triggers, deployments"},
-		func(ctx context.Context, in *idIn) (*struct{ Body *FunctionView }, error) {
+		Summary: "A function: code, runner, triggers, deployments",
+		Description: "Everything about a function, its code with it. With code=false the files come without their contents (fileList: path, size and digest), " +
+			"with your working copy in the same form when you have one: what a screen needs to show the function without loading its code."},
+		func(ctx context.Context, in *codeIn) (*struct{ Body *FunctionView }, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
@@ -593,16 +710,27 @@ func (s *Server) registerFunctions() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			if !in.Code {
+				wc, err := s.workcopy(ctx, p, e, head, in.ID, r)
+				if err != nil {
+					return nil, s.fail(err)
+				}
+				v.withoutCode()
+				if wc.Version != 0 {
+					wc.withoutCode()
+					v.Workcopy = &wc
+				}
+			}
 			return &struct{ Body *FunctionView }{v}, nil
 		})
 
-	type saveIn struct {
+	type checkIn struct {
 		ID   string `path:"id"`
 		Body FunctionSave
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "check-function", Method: http.MethodPost, Path: "/v1/functions/{id}/check", Tags: tags,
 		Summary: "Check code without saving", Description: "The runner checks the code the way it would run it (bundling and imports for isolates, the build plan for containers). The editor calls it as you type."},
-		func(ctx context.Context, in *saveIn) (*struct{ Body FunctionCheck }, error) {
+		func(ctx context.Context, in *checkIn) (*struct{ Body FunctionCheck }, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
@@ -622,10 +750,16 @@ func (s *Server) registerFunctions() {
 			return &struct{ Body FunctionCheck }{chk}, nil
 		})
 
+	type saveIn struct {
+		ID   string `path:"id"`
+		Code string `query:"code" enum:"true,false" default:"true" doc:"false: answer without the files' contents (fileList instead)."` // not a bool: with a body huma puts the default back over false
+		Body FunctionSave
+	}
 	huma.Register(s.api, huma.Operation{OperationID: "save-function", Method: http.MethodPut, Path: "/v1/functions/{id}", Tags: tags,
 		Summary: "Save a function's code and triggers, and deploy",
 		Description: "Saves the spec as a new revision of the environment (its history is the function's version history; roll back like any deployment) and deploys it. Refused when the runner finds errors, or when someone saved a newer revision since baseRevision. " +
 			"spec.source picks where the code comes from: manual (spec.files; spec.artifact on f/wasm), git (a file or folder of a repository), build (a file or folder of the repository's build) or oci (f/wasm: a component in a registry); they fetch the code at every deploy, a push to the branch redeploys git and build, and each deployment keeps what it fetched (code, in GET /v1/functions/{id}). " +
+			"A file that did not change can be sent as its digest instead of its content (digest, from fileList). " +
 			"To fetch again without changing anything, POST /v1/resources/{id}/redeploy."},
 		func(ctx context.Context, in *saveIn) (*struct{ Body FunctionSaved }, error) {
 			p, err := me(ctx)
@@ -666,7 +800,11 @@ func (s *Server) registerFunctions() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return s.saved(ctx, e, rev, in.ID, nr, d, chk.Warnings)
+			out, err := s.saved(ctx, e, rev, in.ID, nr, d, chk.Warnings)
+			if err == nil && in.Code == "false" {
+				out.Body.Function.withoutCode()
+			}
+			return out, err
 		})
 
 	type stageIn struct {

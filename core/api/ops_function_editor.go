@@ -54,6 +54,7 @@ type FunctionWorkcopy struct {
 	FunctionID    string         `json:"functionId"`
 	EnvironmentID string         `json:"environmentId"`
 	Spec          functions.Spec `json:"spec"`
+	FileList      []FunctionFile `json:"fileList,omitempty" nullable:"false" doc:"With code=false: the files of spec without their contents."`
 	BaseRevision  int64          `json:"baseRevision" doc:"The revision the working copy started from: send it as baseRevision when deploying (PUT /v1/functions/{id})."`
 	Head          int64          `json:"head" doc:"The environment's head revision now."`
 	Version       int64          `json:"version" doc:"Changes with every save; send it back as baseVersion. 0: you have no working copy (it is the head's code)."`
@@ -64,6 +65,11 @@ type FunctionWorkcopy struct {
 	UpdatedAt     *time.Time     `json:"updatedAt,omitempty"`
 
 	changed map[string]int64 // path ("" for the rest of the spec) → the version that last changed it; nil: unknown
+}
+
+// withoutCode leaves the files' contents out of wc.
+func (wc *FunctionWorkcopy) withoutCode() {
+	wc.FileList, wc.Spec.Files = fileList(wc.Spec.Files), nil
 }
 
 type workcopyData struct {
@@ -247,6 +253,26 @@ func (s *Server) putWorkcopy(ctx context.Context, p *auth.Principal, id string, 
 	if err != nil {
 		return cur, err
 	}
+	var moved func(string) (*functions.File, bool)
+	if in.BaseVersion != nil {
+		moved = func(path string) (*functions.File, bool) {
+			v, changed := cur.changed[path]
+			changed = changed && v > *in.BaseVersion && !sameVersion(*in.BaseVersion, cur.Version)
+			if i := slices.IndexFunc(cur.Spec.Files, func(f functions.File) bool { return f.Path == path }); i >= 0 {
+				return &cur.Spec.Files[i], changed
+			}
+			return nil, changed
+		}
+	}
+	have := [][]functions.File{cur.Spec.Files, functions.Of(r).Files}
+	if in.Files, err = fillFiles(in.Files, moved, have...); err != nil {
+		return cur, err
+	}
+	if in.Spec != nil {
+		if in.Spec.Files, err = fillFiles(in.Spec.Files, moved, have...); err != nil {
+			return cur, err
+		}
+	}
 	client := in.Client
 	if client == "" {
 		client = "api"
@@ -381,16 +407,24 @@ func agoText(d time.Duration) string {
 
 func (s *Server) registerFunctionEditor() {
 	tags := []string{"Functions"}
-	type idIn struct {
-		ID string `path:"id" doc:"The function's resource id."`
+	// Without the code: how the dashboard asks and is answered, so that following along never sends it.
+	type wcIn struct {
+		ID   string `path:"id" doc:"The function's resource id."`
+		Code bool   `query:"code" default:"true" doc:"false: answer without the files' contents (fileList instead)."`
 	}
 	type wcOut struct{ Body FunctionWorkcopy }
+	answer := func(wc FunctionWorkcopy, code bool) *wcOut {
+		if !code {
+			wc.withoutCode()
+		}
+		return &wcOut{wc}
+	}
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-function-workcopy", Method: http.MethodGet, Path: "/v1/functions/{id}/workcopy", Tags: tags,
 		Summary: "Your working copy of a function",
 		Description: "The code you are editing (in the VS Code editor or the Code tab), not deployed yet. Without one it is the head revision's code (version 0). " +
 			"Live: function.workcopy events on env.<id> ({functionId, userId, version, client}) when anyone saves theirs."},
-		func(ctx context.Context, in *idIn) (*wcOut, error) {
+		func(ctx context.Context, in *wcIn) (*wcOut, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
@@ -400,11 +434,12 @@ func (s *Server) registerFunctionEditor() {
 				return nil, s.fail(err)
 			}
 			wc, err := s.workcopy(ctx, p, e, head, in.ID, r)
-			return &wcOut{wc}, s.fail(err)
+			return answer(wc, in.Code), s.fail(err)
 		})
 
 	type putIn struct {
 		ID   string `path:"id"`
+		Code string `query:"code" enum:"true,false" default:"true" doc:"false: answer without the files' contents (fileList instead)."` // not a bool: with a body huma puts the default back over false
 		Body FunctionWorkcopyPut
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "put-function-workcopy", Method: http.MethodPut, Path: "/v1/functions/{id}/workcopy", Tags: tags,
@@ -420,13 +455,13 @@ func (s *Server) registerFunctionEditor() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &wcOut{wc}, nil
+			return answer(wc, in.Code == "true"), nil
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "discard-function-workcopy", Method: http.MethodDelete, Path: "/v1/functions/{id}/workcopy", Tags: tags,
 		Summary: "Discard your working copy of a function", DefaultStatus: http.StatusOK,
 		Description: "Drops your unsaved code: the editor shows the head revision's code again. After deploying it, the editor calls this too. Returns the working copy now (the head's code)."},
-		func(ctx context.Context, in *idIn) (*wcOut, error) {
+		func(ctx context.Context, in *wcIn) (*wcOut, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
@@ -444,7 +479,7 @@ func (s *Server) registerFunctionEditor() {
 			s.bus.PublishEphemeral(domain.Event{Topic: domain.TopicEnv(e.ID), Kind: eventWorkcopy, SubjectID: in.ID, ActorID: p.User.ID, Time: time.Now(),
 				Data: map[string]any{"functionId": in.ID, "userId": p.User.ID, "version": 0, "client": "discard"}})
 			wc, err := s.workcopy(ctx, p, e, head, in.ID, r)
-			return &wcOut{wc}, s.fail(err)
+			return answer(wc, in.Code), s.fail(err)
 		})
 
 	type testIn struct {

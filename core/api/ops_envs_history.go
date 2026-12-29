@@ -18,6 +18,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/envs"
+	"github.com/lu2000luk/kild/core/functions"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -107,6 +108,8 @@ func (s *Server) registerEnvsHistory() {
 	type pointIn struct {
 		ID     string `path:"id"`
 		Number int64  `path:"number" minimum:"1"`
+
+		Contents bool `query:"contents" default:"true" doc:"false: leave the text of files and the code of functions out of document, and the values out of diff (it still names every field)."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-history-point", Method: http.MethodGet, Path: "/v1/environments/{id}/history/{number}", Tags: tags,
 		Summary: "The environment at a past revision",
@@ -140,8 +143,14 @@ func (s *Server) registerEnvsHistory() {
 				if err != nil {
 					return err
 				}
+				if !in.Contents {
+					dropContents(red.Document)
+				}
 				out = &HistoryPoint{Revision: historyEntry(rev, names, head.Number), Document: red.Document, Marks: red.Marks, Positions: pos,
 					Deployments: map[string]DeploymentView{}, Diff: envs.RedactDiff(domain.Diff(rev.Document, head.Document))}
+				if !in.Contents {
+					dropDiffValues(&out.Diff)
+				}
 				// shortcut: reads the newest envs.history.deployment_scan deployments; older revisions of a busy environment may show none. Upgrade: a store filter by revision.
 				deps, err := ops.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: e.ID}, store.Page{Limit: setHistoryDeployScan.Get(s.cfg, config.Instance)})
 				if err != nil {
@@ -195,9 +204,13 @@ func (s *Server) registerEnvsHistory() {
 			return &struct{ Body domain.DocumentDiff }{diff}, nil
 		})
 
+	type previewIn struct {
+		ID     string `path:"id"`
+		Number int64  `path:"number" minimum:"1"`
+	}
 	huma.Register(s.api, huma.Operation{OperationID: "preview-history-restore", Method: http.MethodGet, Path: "/v1/environments/{id}/history/{number}/restore", Tags: tags,
 		Summary: "What restoring a revision would stage", Description: "Compared with your draft (or the head)."},
-		func(ctx context.Context, in *pointIn) (*struct{ Body *RestorePlan }, error) {
+		func(ctx context.Context, in *previewIn) (*struct{ Body *RestorePlan }, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
@@ -357,4 +370,36 @@ func (s *Server) authorNames(ctx context.Context, revs ...*domain.Revision) (map
 		out[id] = u.Name
 	}
 	return out, nil
+}
+
+// dropContents takes the text of files and the code of functions out of doc, which is a copy of the caller's own.
+func dropDiffValues(d *domain.DocumentDiff) {
+	drop := func(l []domain.FieldChange) {
+		for i := range l {
+			l[i].Before, l[i].After = nil, nil
+		}
+	}
+	for i := range d.Resources {
+		drop(d.Resources[i].Fields)
+	}
+	drop(d.Fields)
+}
+
+func dropContents(doc *domain.Document) {
+	for _, r := range doc.Resources {
+		for i := range r.Files {
+			r.Files[i].Content = ""
+		}
+		if r.Kind == domain.KindFunction {
+			sp := functions.Of(r)
+			for i := range sp.Files {
+				sp.Files[i].Content = ""
+			}
+			_ = functions.Put(r, sp) // it was read from r, so it can be written there
+		}
+	}
+	for name, f := range doc.SharedFiles {
+		f.Content = ""
+		doc.SharedFiles[name] = f
+	}
 }

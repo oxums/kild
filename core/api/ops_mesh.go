@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -51,7 +50,7 @@ const bridgeComponent = "net/bridge"
 func (s *Server) newMesh() *mesh.Service {
 	raw := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Logins: s.regLogins()}
 	return mesh.New(mesh.Options{Store: s.st, Config: s.cfg, Logger: s.log.With("area", "mesh"), Publish: s.bus.PublishEphemeral,
-		Machines: s.nodes.Machines, Network: raw.Network,
+		Machines: s.nodes.Machines, Network: raw.Network, Carry: s.nodes.Carry,
 		Instance: func(ctx context.Context, machine string) string {
 			if machine != nodes.ServerID {
 				return deploy.NodeInstance(machine, deploy.KindNetwork)
@@ -125,12 +124,12 @@ func (s *Server) bridgePool(ctx context.Context, instance string) string {
 	return c.Pool
 }
 
-// meshAddresses are where other machines may find this one: its own addresses, and where nodes and browsers come in.
+// meshAddresses are where other machines may find this one: its own addresses, and those that lead straight to it from outside.
 func (s *Server) meshAddresses(ctx context.Context) []string {
 	f, _ := agent.ThisMachine(cmp.Or(s.dataDir, "."))
 	out := nodes.FactsOf(f).Addresses
-	for _, a := range s.nodes.Listener(ctx).Servers {
-		if h, _, err := net.SplitHostPort(a); err == nil && !slices.Contains(out, h) {
+	for _, h := range s.nodes.Hosts(ctx) {
+		if !slices.Contains(out, h) {
 			out = append(out, h)
 		}
 	}
@@ -168,13 +167,32 @@ func (s *Server) installWireGuard(ctx context.Context, machine string) string {
 // ---- images for nodes ----
 
 func (s *Server) serveNodePulls(at netip.Addr) int {
+	if l := s.nodeRegistry(); l != nil {
+		return l.Listen(at)
+	}
+	return 0
+}
+
+// nodeRegistry is the registry as nodes see it, nil while there is none.
+func (s *Server) nodeRegistry() *registry.NodeListener {
 	if s.cache.reg == nil {
-		return 0
+		return nil
 	}
 	s.pulls.once.Do(func() {
 		s.pulls.lis = s.cache.reg.ForNodes(registry.NodeAccess{Login: s.nodes.RegistryNode, Images: s.nodeImageRefs, Around: s.routers.door})
 	})
-	return s.pulls.lis.Listen(at)
+	return s.pulls.lis
+}
+
+// servePulls answers a node that pulls over its own connection to the server,
+// which it does while the packets between nodes go over that one too (D428).
+func (s *Server) servePulls(w http.ResponseWriter, r *http.Request) {
+	l := s.nodeRegistry()
+	if l == nil || !mesh.SetRegistry.Get(s.cfg, config.Instance) {
+		http.Error(w, "this server's registry is off for nodes", http.StatusNotFound)
+		return
+	}
+	l.Pulls().ServeHTTP(w, r)
 }
 
 // nodeImageRefs are the images in this server's registry that something it placed on the node uses.
@@ -198,9 +216,9 @@ func (s *Server) nodeImageRefs(ctx context.Context, node string) ([]string, erro
 func (s *Server) sendRegistryLogin(ctx context.Context, node string) {
 	req := &nodev1.SetRegistryRequest{}
 	if at := s.mesh.Registry(); at.IsValid() {
-		req.Host, req.Username, req.Password = at.String(), node, s.nodes.RegistryPassword(node)
+		req.Host, req.Username, req.Password, req.OverLink = at.String(), node, s.nodes.RegistryPassword(node), s.mesh.IsCarried(node)
 	}
-	key := req.Host + " " + req.Password
+	key := fmt.Sprint(req.Host, " ", req.Password, " ", req.OverLink)
 	s.pulls.mu.Lock()
 	same := s.pulls.sent[node] == key
 	s.pulls.mu.Unlock()
@@ -290,6 +308,9 @@ func (s *Server) meshDoctor() []doctor.Check {
 		return nil
 	}
 	c := doctor.Check{ID: "node.mesh", Group: doctor.GroupComponents, Title: "Network between nodes", Status: doctor.OK, Value: fmt.Sprintf("%d direct, %d relayed", o.Direct, o.Relayed)}
+	if o.Carried > 0 {
+		c.Value += fmt.Sprintf(", %d without UDP", o.Carried)
+	}
 	if o.Problem != "" {
 		c.Status, c.Value, c.Detail = doctor.Warn, "not current", o.Problem
 	}

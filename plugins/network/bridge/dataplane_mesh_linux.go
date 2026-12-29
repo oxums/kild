@@ -122,13 +122,17 @@ func (l *linux) meshSetPeers(ctx context.Context, s meshSpec) error {
 		allowed := slices.Clone(p.Allowed)
 		slices.Sort(allowed)
 		keep := keepaliveArg(s.Keepalive)
-		endpoint := h.Endpoint == "" && len(p.Endpoints) > 0
+		first := p.Carrier
+		if len(p.Endpoints) > 0 {
+			first = p.Endpoints[0]
+		}
+		endpoint := h.Endpoint == "" && first != ""
 		if known && !endpoint && h.Keepalive == keep && slices.Equal(h.Allowed, allowed) {
 			continue
 		}
 		args = append(args, "peer", p.PublicKey, "persistent-keepalive", keep, "allowed-ips", strings.Join(allowed, ","))
 		if endpoint { // a known one is the kernel's own business: it follows a peer that moves
-			args = append(args, "endpoint", p.Endpoints[0])
+			args = append(args, "endpoint", first)
 		}
 	}
 	for k := range have {
@@ -302,6 +306,15 @@ func (l *linux) meshArrivals(ctx context.Context, table string) map[netip.Addr]b
 	return got
 }
 
+func (l *linux) meshMute(ctx context.Context, table string, ports []uint16, d time.Duration) error {
+	script := fmt.Sprintf("flush set inet %s %s\n", table, meshMutedSet)
+	for _, p := range ports {
+		script += fmt.Sprintf("add element inet %s %s { %d timeout %dms }\n", table, meshMutedSet, p, d.Milliseconds())
+	}
+	_, err := l.run(ctx, script, "nft", "-f", "-")
+	return err
+}
+
 func (l *linux) meshRefused(ctx context.Context, table string) (uint64, bool) {
 	out, err := l.run(ctx, "", "nft", "-j", "list", "counter", "inet", table, meshRefusedCounter)
 	if err != nil {
@@ -323,9 +336,9 @@ func (l *linux) hostFirewall() networkv1.HostFirewall {
 	return networkv1.HostFirewall_HOST_FIREWALL_UNSPECIFIED
 }
 
-// ping measures several addresses at once, one echo request each.
-func (l *linux) ping(ctx context.Context, from netip.Addr, to []netip.Addr, timeout time.Duration) map[netip.Addr]time.Duration {
-	out := map[netip.Addr]time.Duration{}
+// ping sends every echo at once.
+func (l *linux) ping(ctx context.Context, from netip.Addr, to []echo, timeout time.Duration) []time.Duration {
+	out := make([]time.Duration, len(to))
 	if len(to) == 0 {
 		return out
 	}
@@ -341,18 +354,18 @@ func (l *linux) ping(ctx context.Context, from netip.Addr, to []netip.Addr, time
 	id := int(time.Now().UnixNano()) & 0xffff
 	sent := make([]time.Time, len(to))
 	waiting := 0
-	for i, a := range to {
-		msg := icmp.Message{Type: ipv4.ICMPTypeEcho, Body: &icmp.Echo{ID: id, Seq: i, Data: []byte("kild")}}
+	for i, e := range to {
+		msg := icmp.Message{Type: ipv4.ICMPTypeEcho, Body: &icmp.Echo{ID: id, Seq: i, Data: make([]byte, e.size)}}
 		b, err := msg.Marshal(nil)
 		if err != nil {
 			continue
 		}
 		sent[i] = time.Now()
-		if _, err := c.WriteTo(b, &net.IPAddr{IP: a.AsSlice()}); err == nil {
+		if _, err := c.WriteTo(b, &net.IPAddr{IP: e.to.AsSlice()}); err == nil {
 			waiting++
 		}
 	}
-	buf := make([]byte, 1500)
+	buf := make([]byte, 1<<16)
 	for waiting > 0 {
 		n, src, err := c.ReadFrom(buf)
 		if err != nil {
@@ -363,11 +376,11 @@ func (l *linux) ping(ctx context.Context, from netip.Addr, to []netip.Addr, time
 			continue
 		}
 		e, ok := msg.Body.(*icmp.Echo)
-		if !ok || e.ID != id || e.Seq < 0 || e.Seq >= len(to) || src.String() != to[e.Seq].String() {
+		if !ok || e.ID != id || e.Seq < 0 || e.Seq >= len(to) || src.String() != to[e.Seq].to.String() {
 			continue
 		}
-		if _, twice := out[to[e.Seq]]; !twice {
-			out[to[e.Seq]] = time.Since(sent[e.Seq])
+		if out[e.Seq] == 0 {
+			out[e.Seq] = max(time.Since(sent[e.Seq]), 1)
 			waiting--
 		}
 	}

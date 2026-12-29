@@ -12,10 +12,10 @@ import { copy, errorText } from "@/panel/ops";
 import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import type { MenuEntry } from "@/ui/menu-types";
-import { toast } from "@/ui/toast";
-import { nodesApi, SERVER, type Emulator, type JoinToken, type MachineEmulation, type MeshOverview, type MeshPath, type Node, type NodeList, type Work } from "./api";
-import { archTitle, cannotRemove, dataStays, drainPlan, NOT_OURS, removePlan } from "./logic";
-import { envCount, latencyText, movesText, pairStart, pairText } from "./mesh-logic";
+import { toast, type ToastOptions } from "@/ui/toast";
+import { nodesApi, SERVER, type Emulator, type JoinToken, type MachineEmulation, type MeshOverview, type MeshPath, type Node, type NodeList, type Via, type WayTo, type Work } from "./api";
+import { archTitle, cannotRemove, dataStays, drainPlan, NOT_OURS, removePlan, WAYS } from "./logic";
+import { envCount, latencyText, movesText, pairStart, pairText, pathTitle } from "./mesh-logic";
 import { PlanBody } from "./PlanBody";
 import { readPlacement } from "./placement-queries";
 import { dropNode, nk, putNode, putPath, readMesh } from "./queries";
@@ -24,7 +24,7 @@ export { copy };
 
 const swallow = () => {};
 /** Runs an action whose answer is the node: a toast for how it went, the answer into the cache. */
-const act = (p: Promise<Node>, loading: string, success: string, error: string, description?: string) =>
+const act = (p: Promise<Node>, loading: string, success: string, error: string | (() => ToastOptions), description?: string) =>
   toast.promise(p, { loading, success: (n) => (putNode(n), { title: success, description }), error });
 
 export const setCordon = (n: Node, on: boolean) =>
@@ -45,6 +45,40 @@ export const setRegion = (n: Node, region: string) =>
 /** Where visitors reach it, when that is not where its connection comes from. */
 export const setAddresses = (n: Node, publicAddresses: string[]) =>
   act(nodesApi.configure(n.id, { publicAddresses }), "Saving its public addresses…", `The public addresses of ${n.name} are saved`, "Couldn't save its public addresses");
+
+/**
+ * How it connects from now on (D426). The machine tries that first, so one that does
+ * not work changes nothing, and nothing asks beforehand. One whose TCP is blocked
+ * takes it the next time it asks. shown: its page is open, which says why it failed.
+ */
+export const setVia = (n: Node, via: Via, at: Partial<Omit<WayTo, "via">> = {}, shown = () => false) => {
+  const way = at.server ?? WAYS[via].title;
+  return act(
+    nodesApi.configure(n.id, { via, ...at }),
+    `Trying ${way} with ${n.name}…`,
+    n.blocked ? `${n.name} goes over to ${way}` : at.server ? `${n.name} connects to ${way}` : `${n.name} connects over ${way}`,
+    () => ({ title: `Couldn't change how ${n.name} connects`, ...(shown() && { description: "" }) }),
+    n.blocked ? "It takes that the next time it asks, within half a minute." : undefined,
+  );
+};
+export const overHttp = (n: Node) => setVia(n, "http").catch(swallow);
+
+/** The same for a machine with a join command. The checklist and the list of commands show how it goes. False: it did not work, and all is as before. */
+export async function commandVia(id: string, via: Via) {
+  const before = queryClient.getQueryData<JoinToken>(nk.token(id));
+  if (before?.blocked) queryClient.setQueryData<JoinToken>(nk.token(id), { ...before, blocked: { ...before.blocked, switches: via === "http" } }); // the click shows at once
+  let worked = true;
+  try {
+    const t = await nodesApi.commandVia(id, via);
+    queryClient.setQueryData(nk.token(id), t);
+  } catch (e) {
+    worked = false;
+    queryClient.setQueryData(nk.token(id), before);
+    toast({ title: "Couldn't change how that machine connects", description: errorText(e), tone: "danger" });
+  }
+  void queryClient.invalidateQueries({ queryKey: nk.all });
+  return worked;
+}
 
 /** A router with the keys of what it serves is a matter of trust, so both ways ask. */
 export async function setPublic(n: Node, on: boolean) {
@@ -264,7 +298,7 @@ export const emulationEntry = (m: MachineEmulation, x: Emulator, show?: () => vo
 // ---------------------------------------------------------------- the network between them
 
 export const openPath = (id: string) => void router.navigate({ to: "/settings/nodes", search: { path: id } });
-export const works = (p: MeshPath) => p.state === "direct" || p.state === "relayed";
+export const works = (p: MeshPath) => p.state === "direct" || p.state === "carried" || p.state === "relayed";
 
 async function tested(p: MeshPath): Promise<MeshPath> {
   const now = await nodesApi.testPath(p.a, p.b);
@@ -291,7 +325,7 @@ export const testFromMenu = (p: MeshPath) =>
         const ms = latencyText(now.latencyMs);
         const took = ms && `${ms} there and back.`;
         if (now.state === "direct") return { title: `${pairStart(now)} talk directly`, description: took };
-        if (now.state === "relayed") return { title: `${pairStart(now)} talk through the server`, description: took, action: { label: "Show why", onClick: () => openPath(now.id) } };
+        if (works(now)) return { title: `${pairStart(now)} talk ${now.state === "carried" ? pathTitle(now).replace("O", "o") : "through the server"}`, description: took, action: { label: "Show why", onClick: () => openPath(now.id) } };
         return { title: now.state === "down" ? `${pairStart(now)} cannot talk` : `No answer yet about ${pairText(now)}`, description: now.reason, tone: now.state === "down" ? "danger" : "info", action: { label: now.fix ? "Show the fix" : "Show", onClick: () => openPath(now.id) } };
       },
       error: `Couldn't test ${pairText(p)}`,

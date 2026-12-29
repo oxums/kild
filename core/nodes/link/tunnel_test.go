@@ -3,10 +3,12 @@ package link
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
 )
 
 type echo struct {
@@ -103,3 +106,26 @@ func TestTunnelCarriesTwoWayStreams(t *testing.T) {
 type doer struct{ cc *http.ClientConn }
 
 func (d doer) Do(r *http.Request) (*http.Response, error) { return d.cc.RoundTrip(r) }
+
+// An answer that is no connection comes from the server. Without one, something in
+// between may have ended it.
+func TestAnswerOrNone(t *testing.T) {
+	for what, h := range map[string]http.HandlerFunc{
+		"answered": func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "cannot save", http.StatusInternalServerError)
+		},
+		"cut": func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+	} {
+		s := httptest.NewTLSServer(h)
+		c, err := tls.Dial("tcp", s.Listener.Addr().String(), &tls.Config{InsecureSkipVerify: true}) //nolint:gosec // a test's own server
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = OpenTunnel(t.Context(), c, &nodev1.TunnelHello{}, 5*time.Second)
+		if err == nil || errors.Is(err, ErrAnswer) != (what == "answered") {
+			t.Errorf("%s: %v", what, err)
+		}
+		_ = c.Close()
+		s.Close()
+	}
+}

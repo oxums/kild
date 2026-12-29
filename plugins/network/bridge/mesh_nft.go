@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 )
@@ -59,6 +60,8 @@ const (
 	meshChainIn, meshChainOut, meshChainHost = "ms_fwd", "ms_out", "ms_host"
 	meshRefusedCounter                       = "ms_refused"
 	meshArrivedSet                           = "msin"
+	meshMutedSet                             = "msmt" // local ports whose packets are dropped for a moment (mesh_carrier.go)
+	arrivedFor                               = time.Minute
 )
 
 // ruleMesh is what the firewall has to know. It does not wait for the interface:
@@ -128,6 +131,7 @@ func declareMesh(w func(string, ...any), m *ruleMesh, table string) {
 	for _, f := range families {
 		w("add set %s %s%s { type %s; size 4096; flags dynamic,timeout; }", table, meshArrivedSet, f.suffix, f.addr)
 	}
+	w("add set %s %s { type inet_service; size 4096; flags timeout; }", table, meshMutedSet)
 }
 
 // dropMeshRules removes what declareMesh and renderMesh made, once no rule leads there.
@@ -143,6 +147,7 @@ func dropMeshRules(table string) string {
 	for _, f := range families {
 		fmt.Fprintf(&b, "delete set inet %s %s%s\n", table, meshArrivedSet, f.suffix)
 	}
+	fmt.Fprintf(&b, "delete set inet %s %s\n", table, meshMutedSet)
 	return b.String()
 }
 
@@ -158,8 +163,9 @@ func hookMesh(r func(string, string, ...any), in ruleInput) {
 	}
 	r("input", "iifname %s jump %s", dev, meshChainHost)
 	if m.Port != 0 { // who knocks, to tell "nothing arrives" from "it arrives and is dropped by this machine's firewall"
+		r("input", "iifname \"lo\" udp dport %d udp sport @%s drop", m.Port, meshMutedSet)
 		for _, f := range families {
-			r("input", "udp dport %d update @%s%s { %s saddr timeout 60s }", m.Port, meshArrivedSet, f.suffix, f.ip)
+			r("input", "iifname != \"lo\" udp dport %d update @%s%s { %s saddr timeout %ds }", m.Port, meshArrivedSet, f.suffix, f.ip, int(arrivedFor.Seconds()))
 		}
 	}
 	r("forward", "iifname %s jump %s", dev, meshChainIn)

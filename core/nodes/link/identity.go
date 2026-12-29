@@ -1,6 +1,7 @@
 package link
 
 import (
+	"cmp"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -21,12 +22,21 @@ import (
 type Identity struct {
 	NodeID      string    `json:"nodeId"`
 	Name        string    `json:"name"`
-	Servers     []string  `json:"servers"`     // where to dial, in order
+	Servers     []string  `json:"servers"` // where the server is, in order; Way says which of them are dialled
+	Via         string    `json:"via,omitempty"`
 	Root        []byte    `json:"root"`        // DER
 	Certificate []byte    `json:"certificate"` // DER
 	Key         []byte    `json:"key"`         // PKCS #8, never leaves this machine
 	JoinedAt    time.Time `json:"joinedAt"`
+	// HTTPS_PROXY and NO_PROXY as they were when this machine joined: the agent is a
+	// service and does not see that shell. A proxy may hold a password, so it is here.
+	Proxy   string `json:"proxy,omitempty"`
+	NoProxy string `json:"noProxy,omitempty"`
 }
+
+// Way is how this machine connects (ViaTCP, ViaHTTP). One that joined before there
+// was a choice goes on with TCP.
+func (id *Identity) Way() string { return cmp.Or(id.Via, ViaTCP) }
 
 // IdentityPath is the identity file under an agent's state directory.
 func IdentityPath(stateDir string) string { return filepath.Join(stateDir, "node", "identity.json") }

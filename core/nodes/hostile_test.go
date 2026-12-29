@@ -180,7 +180,7 @@ func TestUnreadableAuthorityIsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	var p *Problem
-	if _, err := s.CreateToken(r.ctx, "x", ""); !errors.As(err, &p) || p.Code != "nodes_not_loaded" || !strings.Contains(p.Detail, "restart") {
+	if _, err := s.CreateToken(r.ctx, NewToken{Name: "x"}); !errors.As(err, &p) || p.Code != "nodes_not_loaded" || !strings.Contains(p.Detail, "restart") {
 		t.Fatalf("made a command: %v", err)
 	}
 	if after, err := st.GetRecord(r.ctx, kindAuthority, authorityID); err != nil || string(after.Data) != string(before.Data) {

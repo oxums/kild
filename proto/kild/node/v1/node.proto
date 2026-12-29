@@ -16,6 +16,21 @@
 // HTTP/2 client and the node the HTTP/2 server on that one connection. A
 // refusal is an ordinary HTTP answer with a Refusal as protobuf JSON.
 //
+// Where the server is only reached through its dashboard's address (D425), the
+// same bytes travel in a WebSocket at /v1/node-link: TLS 1.3 with the same root
+// and certificates runs inside it, so whoever carries it can only cut it. The
+// messages below do not know the difference. Which of the two ways a machine
+// uses is a person's choice (D426): it never changes that by itself, but says at
+// the dashboard's address when TCP does not get through (ReportBlocked), and goes
+// over when it is told to (SetVia).
+//
+// Two more things use the listener, each with the node's certificate and the
+// boot id of its tunnel in the header Kild-Boot: "GET /packets" with "Upgrade:
+// kild-packets" carries WireGuard's packets where UDP does not get through
+// (D427, framing in core/nodes/link/packets.go), and the paths a part of the
+// server registered take the node's own HTTP requests, such as image pulls
+// under /v2/ (D428, core/nodes/https.go, Handle).
+//
 // A node older or newer than the server must still be able to say who it is,
 // renew and be updated, so TunnelHello, TunnelWelcome, Refusal, Renew and
 // Update only ever gain optional fields.
@@ -34,6 +49,10 @@ service NodeService {
   // client certificate names; one that expired is accepted for
   // cluster.cert.expired_grace.
   rpc Renew(RenewRequest) returns (RenewResponse);
+  // Say, at the dashboard's address, that TCP does not get through, and ask
+  // whether to use HTTP instead (D426). The caller is the node its client
+  // certificate names, or a machine that shows the token it was to join with.
+  rpc ReportBlocked(ReportBlockedRequest) returns (ReportBlockedResponse);
 }
 
 service NodeAgentService {
@@ -47,6 +66,10 @@ service NodeAgentService {
   // Sent again after every connection and with every new certificate. An empty
   // host forgets it.
   rpc SetRegistry(SetRegistryRequest) returns (SetRegistryResponse);
+  // Connect another way from now on (D426). The node opens a connection that way
+  // first and waits for the server's call on it. When that fails nothing changes,
+  // and the error says why.
+  rpc SetVia(SetViaRequest) returns (SetViaResponse);
 }
 
 // NodeFacts is what a machine says about itself. All of it is a claim: shown to
@@ -92,6 +115,24 @@ message RenewResponse {
   bytes certificate = 1; // DER. The old one works until the first tunnel opened with this one
 }
 
+message ReportBlockedRequest {
+  // A machine that joins shows its token, a node its certificate.
+  string token_id = 1;
+  string secret = 2;
+  string hostname = 3;
+  string boot_id = 4; // the hello's
+  string address = 5; // what it dialled
+  // What happened there: refused, timeout, dns, route, pin, tls, cut or other.
+  // The server words it: nothing a machine says is shown as a fix.
+  string kind = 6;
+  bool waits = 7; // it goes on by itself once either way works
+}
+
+message ReportBlockedResponse {
+  bool use_http = 1; // somebody said so: go over now. Otherwise keep trying TCP and ask again
+  repeated string server_addresses = 2; // as in TunnelWelcome: the server may have moved
+}
+
 message TunnelHello {
   // Random per agent process: the node's connections share it, a cloned machine
   // or a restarted agent has another.
@@ -99,6 +140,12 @@ message TunnelHello {
   uint32 index = 2; // which of its connections this is, from 0
   NodeFacts facts = 3;
   int64 time_ms = 4; // the node's clock
+  // It knows both ways (D426). One that does not say so is never told an https://
+  // address: it would dial that name's port 7443 in vain.
+  bool https = 5;
+  // Only a try of another way (SetVia): the server calls Heartbeat once and
+  // closes the connection. It takes no other's place.
+  bool trial = 6;
 }
 
 message TunnelWelcome {
@@ -108,7 +155,7 @@ message TunnelWelcome {
   int64 heartbeat_timeout_ms = 4; // silence after which the connection is dead
   int64 max_backoff_ms = 5; // cluster.reconnect.max_backoff
   double renew_at = 6; // part of a certificate's life after which it is renewed
-  repeated string server_addresses = 7; // where to dial from now on
+  repeated string server_addresses = 7; // where to dial from now on; the node uses those of its own way
   uint32 max_streams = 8; // calls at once on one connection
 }
 
@@ -154,6 +201,17 @@ message SetRegistryRequest {
   string host = 1; // "10.89.255.1:5100", plain HTTP inside the tunnel
   string username = 2;
   string password = 3;
+  // Ask over this node's connection to the server (D428) and not over the
+  // network between nodes, which is slower while its packets take that one too.
+  // host stays the registry's name in image references.
+  bool over_link = 4;
 }
 
 message SetRegistryResponse {}
+
+message SetViaRequest {
+  bool http = 1; // through the dashboard's address; false: TCP
+  repeated string server_addresses = 2; // the ones to try; empty: those it knows
+}
+
+message SetViaResponse {}

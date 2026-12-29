@@ -1,11 +1,11 @@
 // The context menu of a node, the same entries as its "more" button: the
 // fastest first, what removes something last and on its own. What cannot be
 // done now stays in place with the reason (never hidden, so nothing jumps).
-import { Activity, Ban, CircleCheckBig, Copy, Cpu, Gauge, Globe, Hash, ListChecks, MapPin, PanelRightOpen, PauseCircle, Pencil, Plus, Replace, RotateCw, Route, SlidersHorizontal, Stethoscope, TerminalSquare, Trash2, Truck, Undo2, Unplug } from "lucide-react";
+import { Activity, Ban, Cable, CircleCheckBig, Copy, Cpu, Gauge, Globe, Hash, ListChecks, MapPin, PanelRightOpen, PauseCircle, Pencil, Plus, Replace, RotateCw, Route, SlidersHorizontal, Stethoscope, TerminalSquare, Trash2, Truck, Undo2, Unplug } from "lucide-react";
 import { router } from "@/app/router";
 import type { MenuEntry } from "@/ui/menu-types";
-import type { MachineEmulation, MeshOverview, MeshPath, Node } from "./api";
-import { away, cannotRemove, cannotUpdate, dataStays, regionsOf } from "./logic";
+import type { MachineEmulation, MeshOverview, MeshPath, Node, Via } from "./api";
+import { away, cannotRemove, cannotUpdate, dataStays, regionsOf, WAYS } from "./logic";
 import { addressesText, cannotRelay, envCount } from "./mesh-logic";
 import * as ops from "./ops";
 
@@ -14,6 +14,8 @@ export interface PageActions {
   open(n: Node): void;
   rename(n: Node): void;
   replace(n: Node): void;
+  /** TCP needs an address of this server first: its page asks for that. */
+  asksAddress?(n: Node): boolean;
   /** Which processors' images the machines run, once that is known. */
   emulation?: readonly MachineEmulation[];
   /** Why nobody knows. */
@@ -43,6 +45,15 @@ function emulationMenu(n: Node, a: PageActions): MenuEntry {
   };
 }
 
+/** How it connects: the other way is one click. TCP opens its page where that has to ask for an address. */
+function viaMenu(n: Node, a: PageActions): MenuEntry {
+  const item = (via: Via): MenuEntry => {
+    const asks = via === "tcp" && n.via !== via && a.asksAddress?.(n);
+    return { kind: "item", label: WAYS[via].title + (asks ? "…" : ""), checked: n.via === via, onSelect: () => n.via !== via && void (asks ? a.open(n) : ops.setVia(n, via).catch(() => {})) };
+  };
+  return { kind: "submenu", label: "Connection", icon: Cable, disabled: n.blocked ? n.blocked.switches && "It is changing now" : away(n), items: [item("tcp"), item("http")] };
+}
+
 export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a: PageActions): MenuEntry[] {
   const address = addressOf(n);
   const open: MenuEntry = { kind: "item", label: "Open", icon: PanelRightOpen, onSelect: () => a.open(n) };
@@ -66,6 +77,7 @@ export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a
     { kind: "item", label: "Run checks", icon: ListChecks, disabled: n.checking ? "They are running" : away(n), onSelect: () => void ops.checkFromMenu(n) },
     copyAddress,
     { kind: "item", label: "Rename…", icon: Pencil, onSelect: () => a.rename(n) },
+    viaMenu(n, a),
     regionMenu(n, all, a),
     emulationMenu(n, a),
     { kind: "item", label: "Serves public traffic", icon: Globe, checked: n.public, onSelect: () => void ops.setPublic(n, !n.public) },

@@ -18,12 +18,13 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { NodeTag } from "@/nodes/parts";
 import { useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
+import { Choice } from "@/ui/choice";
 import { HoldButton, TypedName } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
 import { Skeleton } from "@/ui/skeleton";
 import { dk } from "../queries";
 import type { HaView } from "../store";
-import { Choice, HaProblem, MemberName } from "./bits";
+import { HaProblem, MemberName } from "./bits";
 import { answerOf, bestOf, cannotSwitchTo, inOrder, lagText, lossText, stateText, type Answer, type HaMember } from "./ha-logic";
 import { act, ask, nameOf, showAvailability, useHa, type Target } from "./ha-ops";
 

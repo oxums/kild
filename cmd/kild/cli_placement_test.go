@@ -301,6 +301,136 @@ func TestNodesSet(t *testing.T) {
 	hasAll(t, "the error", errorText(t, err, "usage"), "--region")
 }
 
+// TestNodesShowTheirWay: every command says how a machine connects, and what to do
+// where TCP does not get through.
+func TestNodesShowTheirWay(t *testing.T) {
+	node := obj{"id": "nd_1", "name": "berlin-1", "state": "ready", "address": "198.51.100.7", "via": "http"}
+	shut := obj{"hostname": "edge-2", "reason": "192.168.1.5:7443 does not answer: a firewall in between probably drops TCP port 7443", "command": "sudo ufw allow 7443/tcp", "waits": true}
+	away := with(node, obj{"id": "nd_2", "name": "away-1", "via": "tcp", "state": "unreachable", "stale": true, "blocked": shut, "detail": "TCP does not get through: use HTTP instead: kild nodes set away-1 --via http"})
+	f := newFakeKild(t, map[string]http.HandlerFunc{
+		"GET /v1/nodes": reply(obj{"nodes": []obj{{"id": "server", "name": "server", "server": true, "state": "ready"}, node, away}, "listener": obj{"open": true},
+			"joining": []obj{{"id": "kjt_1", "expiresAt": "2026-12-28T12:00:00Z", "blocked": shut}, {"id": "kjt_2", "expiresAt": "2026-12-28T12:00:00Z"},
+				{"id": "kjt_3", "expiresAt": "2026-12-28T12:00:00Z", "blocked": with(shut, obj{"hostname": "edge-3", "switches": true})}, {"id": "kjt_4", "expiresAt": "2026-12-28T12:00:00Z", "blocked": with(shut, obj{"hostname": "edge-4", "switches": true, "waits": false})}}}),
+		"GET /v1/nodes/away-1":     reply(away),
+		"PATCH /v1/nodes/berlin-1": reply(with(node, obj{"public": true})),
+		"GET /v1/nodes/mesh": reply(obj{"on": true, "enabled": true, "listed": true, "total": 1, "carried": 1, "members": []obj{}, "moves": []obj{}, "pool": obj{"ranges": []string{"10.98.0.0/16"}},
+			"paths": []obj{{"a": "server", "aName": "server", "b": "nd_1", "bName": "berlin-1", "state": "carried", "via": "http", "latencyMs": 24, "reason": "Nothing arrives by UDP", "fix": "Let UDP port 51871 in"}}}),
+	})
+	for _, x := range []struct {
+		cmd  *cobra.Command
+		args []string
+		want []string
+	}{
+		{registered("nodes", "list"), nil, []string{"berlin-1 ready HTTP", "away-1 unreachable, TCP is blocked TCP", "server ready, the server's own machine -",
+			"TCP does not get through to edge-2", "192.168.1.5:7443 does not answer", "use HTTP instead: kild nodes set kjt_1 --via http", "A join command nobody ran yet",
+			"edge-3 goes on over HTTP within a few seconds", "Run the same command on edge-4 again: it uses HTTP then"}},
+		{registered("nodes", "show"), []string{"away-1"}, []string{"use HTTP instead: kild nodes set away-1 --via http", "on the server: sudo ufw allow 7443/tcp", "198.51.100.7 over TCP"}},
+		{nodeSetCommand(), []string{"berlin-1", "--public"}, []string{"198.51.100.7 over HTTP", "Kild does not know at which address: kild nodes set berlin-1 --address <public IP>"}},
+		{meshCommand(), nil, []string{"over HTTP", "24 ms", "server and berlin-1: Nothing arrives by UDP. Let UDP port 51871 in"}},
+	} {
+		out, _, err := runPlacement(t.Context(), t, f, false, false, x.cmd, x.args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hasAll(t, "kild nodes "+x.cmd.Name(), strings.Join(strings.Fields(out), " "), x.want...) // whatever the columns' width
+	}
+}
+
+// registered runs a command as it is in the tree, whose flags are its own.
+func registered(path ...string) *cobra.Command {
+	return &cobra.Command{Use: path[len(path)-1], RunE: func(cmd *cobra.Command, args []string) error {
+		c, _, err := root.Find(path)
+		if err != nil {
+			return err
+		}
+		return c.RunE(cmd, args)
+	}}
+}
+
+// TestNodesPickTheWay: what --via, --at and --keep send, for a new machine, one that
+// waits with its command, and one that is there.
+func TestNodesPickTheWay(t *testing.T) {
+	const post, set, token = "POST /v1/nodes/join-tokens", "PATCH /v1/nodes/berlin-1", "PATCH /v1/nodes/join-tokens/kjt_1"
+	needs := false
+	f := newFakeKild(t, map[string]http.HandlerFunc{
+		post: func(w http.ResponseWriter, _ *http.Request) {
+			if needs {
+				problemReply(w, 422, "address_needed", "TCP needs a direct address", "This Kild is reached through a tunnel or proxy, which does not carry TCP. Name an address of this server that the machine reaches directly. It has 192.168.1.5 (in its network). For example: kild nodes add --via tcp --at 192.168.1.5")
+				return
+			}
+			_ = json.NewEncoder(w).Encode(obj{"id": "kjt_1", "via": "http", "command": "curl x | sh -s -- --node --via http", "rejoin": "echo x | sudo kild agent join - --via http", "expiresAt": "2026-12-28T12:00:00Z", "ways": []obj{}, "listener": obj{}})
+		},
+		set:   reply(obj{"id": "nd_1", "name": "berlin-1", "state": "ready", "address": "198.51.100.7", "via": "tcp"}),
+		token: reply(obj{"id": "kjt_1", "via": "tcp", "blocked": obj{"waits": true, "switches": true}}),
+	})
+	for _, x := range []struct {
+		cmd  *cobra.Command
+		args []string
+		at   string
+		sent obj
+		says string
+	}{
+		{nodeAddCommand(), nil, post, obj{}, "curl x | sh -s -- --node --via http"},
+		{nodeAddCommand(), []string{"berlin-1", "--via", "http"}, post, obj{"name": "berlin-1", "via": "http"}, "It connects over HTTP: slower, works without an open port. The other way: kild nodes add --via tcp"},
+		{nodeAddCommand(), []string{"--via", "tcp", "--at", "192.168.1.5", "--keep"}, post, obj{"via": "tcp", "server": "192.168.1.5", "keep": true}, "Kild is installed there already? echo x"},
+		{nodeSetCommand(), []string{"berlin-1", "--via", "tcp", "--at", "192.168.1.5"}, set, obj{"via": "tcp", "server": "192.168.1.5", "keep": false}, "198.51.100.7 over TCP"},
+		{nodeSetCommand(), []string{"kjt_1", "--via", "http"}, token, obj{"via": "http"}, "The machine goes on over HTTP within a few seconds"},
+	} {
+		out, errs, err := runPlacement(t.Context(), t, f, false, false, x.cmd, x.args...)
+		if err != nil {
+			t.Fatalf("%v: %v", x.args, err)
+		}
+		want, _ := json.Marshal(x.sent)
+		if got, _ := json.Marshal(f.body(t, x.at)); string(got) != string(want) {
+			t.Errorf("%v sends %s, want %s", x.args, got, want)
+		}
+		hasAll(t, strings.Join(x.args, " "), out+errs, x.says)
+	}
+
+	needs = true // nobody is there to ask, so the answer has to do
+	n := f.count(post)
+	_, _, err := runPlacement(t.Context(), t, f, false, false, nodeAddCommand(), "--via", "tcp")
+	hasAll(t, "the error", errorText(t, err, "address_needed"), "TCP needs a direct address", "kild nodes add --via tcp --at 192.168.1.5")
+	if f.count(post) != n+1 {
+		t.Errorf("it asked %d times", f.count(post)-n)
+	}
+	_, _, err = runPlacement(t.Context(), t, f, false, false, nodeSetCommand(), "kjt_1", "--region", "eu-west")
+	hasAll(t, "the error", errorText(t, err, "usage"), "Only --via works with a join command", "kild nodes set kjt_1 --via http")
+	_, _, err = runPlacement(t.Context(), t, f, false, false, nodeSetCommand(), "berlin-1", "--via", "tcp", "--keep")
+	hasAll(t, "the error", errorText(t, err, "usage"), "--keep needs --at", "kild nodes set berlin-1 --via tcp --at <address> --keep")
+}
+
+// TestJoinSaysTCPIsBlocked: whoever waits for a machine hears at once that TCP does
+// not get through, with the fix, and the command for HTTP when that machine does not
+// go on by itself.
+func TestJoinSaysTCPIsBlocked(t *testing.T) {
+	n := 0
+	f := newFakeKild(t, map[string]http.HandlerFunc{
+		"GET /v1/nodes/join-tokens/kjt_1": func(w http.ResponseWriter, _ *http.Request) {
+			n++
+			t := obj{"id": "kjt_1", "blocked": obj{"hostname": "edge-2", "reason": "192.168.1.5:7443 does not answer", "command": "sudo ufw allow 7443/tcp"}}
+			if n > 1 {
+				t = obj{"id": "kjt_1", "nodeId": "nd_1"}
+			}
+			_ = json.NewEncoder(w).Encode(t)
+		},
+		"GET /v1/nodes/nd_1": reply(obj{"id": "nd_1", "name": "edge-2", "state": "ready", "via": "http"}),
+	})
+	wait := &cobra.Command{Use: "wait", RunE: func(cmd *cobra.Command, _ []string) error {
+		c, err := newClient(cmd, true)
+		if err != nil {
+			return err
+		}
+		return waitJoin(cmd.Context(), c, "kjt_1", "curl x | sh -s -- --node --via http", time.Now().Add(time.Minute))
+	}}
+	out, errs, err := runPlacement(t.Context(), t, f, false, false, wait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasAll(t, "stderr", errs, "TCP does not get through to edge-2", "192.168.1.5:7443 does not answer.", "sudo ufw allow 7443/tcp", "Or run this there instead", "edge-2 is ready, over HTTP")
+	hasAll(t, "stdout", out, "curl x | sh -s -- --node --via http")
+}
+
 // TestStorageCommandsTakeAServer: a command that is only added to its noun has no
 // --server and --token, ignores KILD_URL and KILD_TOKEN, and dies on Ctrl+C.
 func TestStorageCommandsTakeAServer(t *testing.T) {

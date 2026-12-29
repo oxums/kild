@@ -207,7 +207,7 @@ Each brief is ready to paste to a builder together with `CLAUDE.md`, the rules f
 
 **API and data.** `GET /v1/nodes`, `POST /v1/nodes/join-tokens` (the secret is shown once), `DELETE /v1/nodes/join-tokens/{id}`, `GET|PATCH|DELETE /v1/nodes/{id}`, `POST /v1/nodes/{id}/cordon|uncordon|drain|check|update`. Instance admins only; every change is audited. Live topic `nodes`. No migration.
 
-**Settings.** `cluster.listen` empty; `cluster.listen.default` `:7443`; `cluster.advertise` empty (the address nodes dial; default: the instance's host); `cluster.join.ttl` 1 h; `cluster.join.max_attempts` 10 per address and hour; `cluster.cert.lifetime` 7 d; `cluster.cert.renew_at` 0.66; `cluster.tunnel.connections` 2; `cluster.heartbeat.interval` 10 s; `cluster.heartbeat.timeout` 30 s; `cluster.reconnect.max_backoff` 30 s; `cluster.last_seen.write_interval` 60 s; `cluster.nodes.max` 100; `cluster.call.timeout` 5 s (page data only); `cluster.drain.timeout` 1 h; `sandbox.node` auto.
+**Settings.** `cluster.listen` empty; `cluster.listen.default` `:7443`; `cluster.advertise` empty (the address nodes dial; default: the instance's host for TCP and, since D426, its HTTPS address for HTTP); `cluster.join.ttl` 1 h; `cluster.join.max_attempts` 10 per address and hour; `cluster.cert.lifetime` 7 d; `cluster.cert.renew_at` 0.66; `cluster.tunnel.connections` 2; `cluster.heartbeat.interval` 10 s; `cluster.heartbeat.timeout` 30 s; `cluster.reconnect.max_backoff` 30 s; `cluster.last_seen.write_interval` 60 s; `cluster.nodes.max` 100; `cluster.call.timeout` 5 s (page data only); `cluster.drain.timeout` 1 h; `sandbox.node` auto.
 
 **Edge cases.**
 1. A token used twice, expired, revoked or cut short while copying: refused with which of the four it was and the command for a new one. Pins `TestJoinTokenRefusals`.
@@ -230,7 +230,7 @@ Each brief is ready to paste to a builder together with `CLAUDE.md`, the rules f
 18. The node has another architecture: images are pulled for the node's own. Today `core/deploy/arch.go` assumes the server's. Pins `TestNodeArchitecturePull`.
 19. A node two versions behind, or newer than the server: `needs update`, no new work. Pins `TestVersionSkew`.
 20. `cluster.listen` port taken, or a firewall in between: the server's check names the program on the port; the node's error tells "refused" from "timed out" and names the port to open. Pins `TestListenAndDialErrors`.
-21. Kild sits behind Cloudflare Tunnel or a proxy: the cluster port cannot go through it. The sheet notices that the instance host is a tunnel and asks for a direct or Tailscale address (`cluster.advertise`). Pins `TestAdvertiseBehindTunnel`.
+21. Kild sits behind Cloudflare Tunnel or a proxy: the cluster port cannot go through it. The sheet notices that the instance host is a tunnel and asks for a direct or Tailscale address (`cluster.advertise`). Pins `TestAdvertiseBehindTunnel`. Since D426 HTTP is picked there and nothing has to be set; only somebody who picks TCP is asked for an address.
 22. An IPv6-only node, and a server with both: both sockets are opened as everywhere else (D98). Pins `TestClusterDualStack`.
 23. A node without containerd, or with cgroup v1: it joins, shows what is missing with the fix, and gets no work. Pins `TestJoinWithMissingRequirements`.
 24. The master key is rotated or the installation is restored from its recovery export: the authority is still there and nodes reconnect without joining again. Pins `TestAuthoritySurvivesRotationAndRestore`.

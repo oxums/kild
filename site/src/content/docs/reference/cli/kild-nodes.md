@@ -13,8 +13,11 @@ Adds machines to a Kild and looks after them (instance admins). Nodes run
 services, databases, sandboxes, coding tasks and dev boxes. All machines share
 one private network.
 
-The node opens the connection to the server, so it needs no open port. The
-server listens on cluster.listen.default (:7443) from the first kild nodes add.
+The node opens the connection to the server, so it needs no open port. You pick
+how it connects, with --via. tcp is faster and best for moving built images; the
+server listens for it on cluster.listen.default (:7443). http is slower and goes
+to the dashboard's own https:// address, so it works behind Cloudflare Tunnel or
+a reverse proxy, with no port open on either side.
 
 ## Usage
 
@@ -28,8 +31,9 @@ Aliases: `node`
 
 ```sh
   kild nodes
-  kild nodes add
+  kild nodes add --via tcp
   kild nodes show berlin-1
+  kild nodes set berlin-1 --via http
   kild nodes drain berlin-1
   kild nodes emulation berlin-1 add amd64
   kild nodes remove berlin-1
@@ -67,7 +71,7 @@ Aliases: `node`
 | [`kild nodes mesh`](/reference/cli/kild-nodes-mesh/) | How the machines reach each other |
 | [`kild nodes remove`](/reference/cli/kild-nodes-remove/) | Remove a node and delete what is on it |
 | [`kild nodes rename`](/reference/cli/kild-nodes-rename/) | Rename a node |
-| [`kild nodes set`](/reference/cli/kild-nodes-set/) | Change a node's region, or whether it serves public traffic |
+| [`kild nodes set`](/reference/cli/kild-nodes-set/) | Change a node's region, how it connects, or whether it serves public traffic |
 | [`kild nodes show`](/reference/cli/kild-nodes-show/) | A node's state, checks and what runs there |
 | [`kild nodes uncordon`](/reference/cli/kild-nodes-uncordon/) | Allow new work on a node again |
 | [`kild nodes update`](/reference/cli/kild-nodes-update/) | Update a node to the server's version |

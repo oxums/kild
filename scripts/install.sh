@@ -198,6 +198,7 @@ INSTALL_DIR=${KILD_INSTALL_DIR:-}
 MIN_CLI_DISK_MB=${KILD_INSTALL_MIN_CLI_DISK_MB:-100}
 NODE=$(flag_env "${KILD_NODE:-}")
 JOIN_SERVERS=${KILD_JOIN_SERVER:-}
+JOIN_VIA=${KILD_JOIN_VIA:-}
 JOIN_REPLACE=$(flag_env "${KILD_JOIN_REPLACE:-}")
 JOIN_SEPARATE=$(flag_env "${KILD_JOIN_SEPARATE:-}")
 # A secret: only `kild agent join` gets it (node_join), no other child process.
@@ -528,6 +529,7 @@ same_flags() {
 	_sf=''
 	[ "$NODE" = 1 ] && _sf=' --node'
 	if [ "$NODE" = 1 ] && [ "$UNINSTALL" = 0 ]; then
+		[ -n "$JOIN_VIA" ] && _sf="$_sf --via $JOIN_VIA"
 		[ -n "$JOIN_SERVERS" ] && _sf="$_sf --server $JOIN_SERVERS"
 		[ -n "$JOIN_TOKEN" ] && _sf="$_sf --token <token>"
 		[ "$JOIN_REPLACE" = 1 ] && _sf="$_sf --replace"
@@ -603,9 +605,13 @@ and no server. Copy the whole command from that Kild: Settings, Nodes, Add a
 node (or: kild nodes add). Rerun it to finish or repair; a node that joined
 needs only --node to be repaired or upgraded:
   --node              join another Kild; no server here        [KILD_NODE]
-  --server ADDRESS    where that Kild listens for nodes, host or host:port;
-                      repeat it, or separate with commas: tried in order
-                                                               [KILD_JOIN_SERVER]
+  --server ADDRESS    where that Kild takes nodes in: a host or host:port this
+                      machine reaches directly (tcp), or its dashboard's
+                      address, such as https://kild.example.com (http); repeat
+                      it, or separate with commas              [KILD_JOIN_SERVER]
+  --via tcp|http      how this machine connects, now and later: tcp is faster,
+                      http is slower and works without an open port; without it
+                      the first --server says it                 [KILD_JOIN_VIA]
   --token TOKEN       the join token; it works once            [KILD_JOIN_TOKEN]
   --replace           take the place of the node this machine was, or of the
                       one the command was made for             [KILD_JOIN_REPLACE]
@@ -633,7 +639,7 @@ parse_args() {
 		_a_opt=$1 _a_val='' _a_has=0
 		case $_a_opt in --*=*) _a_val=${_a_opt#*=} _a_opt=${_a_opt%%=*} _a_has=1 ;; esac
 		case $_a_opt in
-		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file | --with | --install-dir | --init | --server | --token)
+		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file | --with | --install-dir | --init | --server | --via | --token)
 			if [ "$_a_has" = 0 ]; then
 				[ $# -ge 2 ] || usage_error "$_a_opt needs a value" "It was the last word on the command line."
 				_a_val=$2
@@ -656,6 +662,7 @@ parse_args() {
 			--install-dir) INSTALL_DIR=$_a_val ;;
 			--init) INIT=$_a_val ;;
 			--server) JOIN_SERVERS=${_a_srv:+$_a_srv,}$_a_val _a_srv=${_a_srv:+$_a_srv,}$_a_val ;;
+			--via) JOIN_VIA=$_a_val ;;
 			--token) JOIN_TOKEN=$_a_val ;;
 			esac
 			;;
@@ -700,7 +707,7 @@ parse_args() {
 	for _a_w in $(printf '%s' "$WITH" | tr ',' ' '); do
 		case $_a_w in tailscale) ;; *) usage_error "Unknown extra: $_a_w" "--with takes a comma-separated list of extras; the only one so far is tailscale." ;; esac
 	done
-	[ "$NODE" = 0 ] && [ "$UNINSTALL" = 0 ] && [ -n "$JOIN_SERVERS$JOIN_TOKEN" ] && usage_error "--server and --token only work with --node" "They say which Kild this machine joins; without --node this script installs a server of its own." "sh install.sh --node --server <address> --token <token>"
+	[ "$NODE" = 0 ] && [ "$UNINSTALL" = 0 ] && [ -n "$JOIN_SERVERS$JOIN_VIA$JOIN_TOKEN" ] && usage_error "--server, --via and --token only work with --node" "They say which Kild this machine joins; without --node this script installs a server of its own." "sh install.sh --node --server <address> --token <token>"
 	[ "$NODE" = 0 ] && [ "$JOIN_REPLACE$JOIN_SEPARATE" != 00 ] && usage_error "--replace and --separate only work with --node" "They say how this machine joins another Kild." "sh install.sh --node --server <address> --token <token> --replace"
 	case $PRINT_UNIT in '' | server | agent | docker-forward | update | update-path | server-run | agent-run | update-run | server-log | agent-log | update-log) ;; *) usage_error "Unknown unit: $PRINT_UNIT" "--print-unit takes server, agent, update, docker-forward, update-path, server-run, agent-run, update-run, server-log, agent-log or update-log." ;; esac
 	case $INIT in sysv) INIT=sysvinit ;; esac
@@ -759,7 +766,8 @@ node_args() {
 	case $JOIN_WAIT in '' | *[!0-9]*) usage_error "KILD_JOIN_WAIT must be a number of seconds: $JOIN_WAIT" "It is how long the installer waits for this node's connection to the server." ;; esac
 	JOIN_TOKEN=$(printf '%s' "$JOIN_TOKEN" | tr -d ' \t\r\n')
 	JOIN_SERVERS=$(printf '%s' "$JOIN_SERVERS" | tr ' \t\r\n' ',,,,' | tr -s ',' | sed 's/^,//; s/,$//')
-	case $JOIN_SERVERS in *[!][A-Za-z0-9.:,_/%-]*) usage_error "Bad --server: $JOIN_SERVERS" "An address is a host name or an IP address, with a port when it is not 7443, such as 203.0.113.7, kild.example.com:7443 or [2001:db8::7]:7443." "$_na_cmd" ;; esac
+	case $JOIN_SERVERS in *[!][A-Za-z0-9.:,_/%-]*) usage_error "Bad --server: $JOIN_SERVERS" "An address is a host name or an IP address, with a port when it is not 7443, such as 203.0.113.7, kild.example.com:7443 or [2001:db8::7]:7443. The address the dashboard opens with works too: https://kild.example.com." "$_na_cmd" ;; esac
+	case $JOIN_VIA in '' | tcp | http) ;; *) usage_error "Bad --via: $JOIN_VIA" "A node connects over tcp (faster) or http (slower, works without an open port)." "$_na_cmd" ;; esac
 	[ "$JOIN_REPLACE$JOIN_SEPARATE" = 11 ] && usage_error "--replace and --separate exclude each other" "--replace takes the place of a node that joined before; --separate joins as one more node." "$_na_cmd --replace" "Keep one of them:"
 	_na_new="Copy the whole command again on the server (Settings, Nodes, Add a node), or make a new one there:"
 	if [ -z "$JOIN_TOKEN" ]; then
@@ -1444,7 +1452,7 @@ download() {
 
 proxy_note() {
 	_pn=${HTTPS_PROXY:-${https_proxy:-${ALL_PROXY:-${all_proxy:-}}}}
-	[ -n "$_pn" ] && printf ' (through the proxy %s)' "$_pn"
+	[ -n "$_pn" ] && printf ' (through the proxy %s)' "$(printf '%s' "$_pn" | sed 's#^\([a-z0-9]*://\)*.*@#\1#')" # without its password
 }
 
 # net_fail LABEL WHAT URL RC: explain a failed download and exit.
@@ -3323,22 +3331,46 @@ node_needs() {
 	return 0
 }
 
-# node_join: trade the token for this machine's certificate. The token reaches
-# `kild agent join` in its environment. It gets there through a pipe from this
+# with_token CMD...: run CMD as root with the join token in its environment, and
+# the proxy this shell gets out through. Both reach it through a pipe from this
 # shell, because sudo drops the environment, and a file, a log or a command line
-# (which every user of this machine can read) would keep or show it.
+# (which every user of this machine can read) would keep or show them.
+with_token() {
+	# shellcheck disable=SC2016 # expanded by the inner sh
+	printf '%s\n' "$JOIN_TOKEN" "${HTTPS_PROXY:-${https_proxy:-${ALL_PROXY:-${all_proxy:-}}}}" "${NO_PROXY:-${no_proxy:-}}" | as_agent sh -c '
+		IFS= read -r KILD_JOIN_TOKEN && IFS= read -r _p && IFS= read -r _n && export KILD_JOIN_TOKEN
+		[ -z "$_p" ] || export HTTPS_PROXY="$_p" NO_PROXY="$_n"
+		exec "$0" "$@" </dev/null' "$@"
+}
+
+# node_reach: does this machine get to the server, is it that Kild, and does
+# nothing in front of it ask for a login? The new binary looks before anything is
+# installed. It checks the certificate the token names. Where TCP is blocked it
+# says so to the server and, on a terminal, waits there: it goes on once the port
+# is open or somebody picked HTTP. It prints the way to join by.
+node_reach() {
+	CUR=server
+	"$_nf_bin" agent join --help 2>/dev/null | grep -q -- --check || return 0 # an older version
+	_nr=$(with_token "$_nf_bin" agent join --config "$ETC_DIR/agent.yaml" ${JOIN_VIA:+--via "$JOIN_VIA"} --server "$JOIN_SERVERS" --check) && {
+		case $_nr in tcp | http) JOIN_VIA=$_nr ;; esac
+		return 0
+	}
+	fail server server-unreachable "This machine cannot join yet, so nothing was installed" "The lines above say why." \
+		"Fix that and rerun the same command. The join token was not used:" "sh install.sh$(same_flags)"
+}
+
+# node_join: trade the token for this machine's certificate.
 node_join() {
 	_nj_wait=${JOIN_WAIT}s
 	{ [ "$NO_START" = 1 ] || [ "$NO_SYSTEMD" = 1 ]; } && _nj_wait=0
-	set -- agent join --config "$ETC_DIR/agent.yaml" --server "${JOIN_SERVERS:-<address>}" --wait "$_nj_wait"
+	set -- agent join --config "$ETC_DIR/agent.yaml" ${JOIN_VIA:+--via "$JOIN_VIA"} --server "${JOIN_SERVERS:-<address>}" --wait "$_nj_wait"
 	[ "$JOIN_REPLACE" = 1 ] && set -- "$@" --replace
 	[ "$JOIN_SEPARATE" = 1 ] && set -- "$@" --separate
 	if [ "$DRY" = 1 ]; then
 		run "$BIN" "$@"
 		return 0
 	fi
-	# shellcheck disable=SC2016 # expanded by the inner sh
-	printf '%s\n' "$JOIN_TOKEN" | as_agent sh -c 'IFS= read -r KILD_JOIN_TOKEN && export KILD_JOIN_TOKEN && exec "$0" "$@" </dev/null' "$BIN" "$@"
+	with_token "$BIN" "$@"
 }
 
 # node_link SECONDS: NODE_STATE (connected, connecting, refused), NODE_SERVER
@@ -3393,7 +3425,6 @@ node_unhealthy() {
 }
 
 node_flow() {
-	node_needs
 	get_binary
 	_nf_bin=$BIN
 	[ "$_skip_fetch" = 0 ] && _nf_bin=$NEW_FILE
@@ -3401,6 +3432,8 @@ node_flow() {
 		fail node node-unsupported "kild $NEW_VER cannot be a node" "It has no 'kild agent join' command: nodes came with a later version." \
 			"Install the version the server runs (on the server: kild version). Nothing was changed here:" "sh install.sh --version <version>$(same_flags)"
 	fi
+	[ "$NODE_JOIN" = 1 ] && [ "$DRY" = 0 ] && node_reach
+	node_needs
 
 	rail
 	CUR=plan
@@ -3412,7 +3445,9 @@ node_flow() {
 		info plan "kild $NEW_VER is installed: check the files and the $MAIN service, fix what is off"
 	fi
 	if [ "$NODE_JOIN" = 1 ]; then
-		info plan "Join the Kild at $(printf '%s' "${JOIN_SERVERS:-<address>}" | sed 's/,/, /g')${NODE_NAME:+ in the place of node $NODE_NAME}"
+		# Of a command for tcp the https:// address is only where a blocked machine says so.
+		case $JOIN_VIA in http) _nf_only='/:\/\//!d' ;; tcp) _nf_only='/:\/\//d' ;; *) _nf_only='' ;; esac
+		info plan "Join the Kild at $(printf '%s' "${JOIN_SERVERS:-<address>}" | tr ',' '\n' | sed "$_nf_only" | tr '\n' ',' | sed 's/,$//; s/,/, /g')${JOIN_VIA:+ over $(printf '%s' "$JOIN_VIA" | tr '[:lower:]' '[:upper:]')}${NODE_NAME:+ in the place of node $NODE_NAME}"
 	else
 		info plan "Stay node $NODE_NAME: nothing to join"
 	fi

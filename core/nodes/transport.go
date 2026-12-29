@@ -61,7 +61,7 @@ func (e *Unknown) Error() string {
 	return fmt.Sprintf("the connection to node %s ended while %s was running, so its outcome is unknown: it may have finished on the machine. Look at the current state before trying again", e.Node, e.Call)
 }
 func (e *Unknown) Problem() (int, string, string, string) {
-	return 502, "node_outcome_unknown", "Outcome unknown", e.Error()
+	return 502, outcomeUnknown, "Outcome unknown", e.Error()
 }
 
 func (s *Service) unreachable(node string) error {

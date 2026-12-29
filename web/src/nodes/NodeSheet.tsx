@@ -1,8 +1,9 @@
 // One node in full, at /settings/nodes?node=<id>: what its state asks for, its
 // checks with their fixes, what runs there, its load, and its facts.
-import { Copy, ExternalLink, ListChecks, PauseCircle, RotateCw, Server, TriangleAlert, Truck, Undo2 } from "lucide-react";
+import { Copy, ExternalLink, Globe, ListChecks, PauseCircle, RotateCw, Server, TriangleAlert, Truck, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useKeepFocus } from "@/fixes/keep-focus";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
@@ -17,6 +18,7 @@ import { SpinnerClassic } from "@/ui/spinners";
 import { Tip, Truncated } from "@/ui/tooltip";
 import type { Node, NodeList, NodesCheck, Work } from "./api";
 import { Checklist } from "./Checklist";
+import { Connection } from "./Connection";
 import { AGENT_LOG, cannotUpdate, clock, describe, facts, runsSandboxes } from "./logic";
 import { addressOf, nodeMenu, type PageActions } from "./menus";
 import { NodeRole } from "./NodeRole";
@@ -96,6 +98,9 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
               <Checks n={n} />
             )}
             <WorkList n={n} />
+            <Section title="Connection">
+              <Connection key={n.id} n={n} listener={list.listener} />
+            </Section>
             <Section title="For services">
               <NodeRole n={n} all={list.nodes} />
             </Section>
@@ -126,12 +131,13 @@ export function Section({ title, note, action, children }: { title: string; note
 function State({ n, list, now }: { n: Node; list: NodeList; now: number }) {
   const spring = useSpring("snappy");
   const s = describe(n, now);
-  const away = n.state === "unreachable";
+  const away = n.state === "unreachable" && !n.blocked && !n.closed;
+  const keep = useKeepFocus(`${n.state} ${!!n.blocked && !n.blocked.switches}`, true);
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="rounded-lg bg-surface-2 px-3.5 py-3">
-        <div className="flex h-6 items-center gap-2">
-          <StateWord n={n} now={now} className="text-[13px]" />
+      <div {...keep} tabIndex={-1} className="rounded-lg bg-surface-2 px-3.5 py-3 outline-none">
+        <div className="flex min-h-6 items-center gap-2 max-sm:flex-wrap">
+          <StateWord n={n} now={now} className={cn("text-[13px]", n.state === "draining" && "max-sm:w-full")} />
           <span className="flex-1" />
           {n.state === "draining" && (
             <Button size="xs" variant="ghost" icon={Undo2} onClick={() => ops.cancelDrain(n)}>
@@ -153,6 +159,11 @@ function State({ n, list, now }: { n: Node; list: NodeList; now: number }) {
               Move work away
             </Button>
           )}
+          {n.blocked && !n.blocked.switches && (
+            <Button size="xs" icon={Globe} onClick={() => ops.overHttp(n)}>
+              Use HTTP instead
+            </Button>
+          )}
         </div>
         <p className="mt-0.5 text-xs text-pretty text-fg-muted select-text">
           <SettingText text={s.detail} />
@@ -162,6 +173,12 @@ function State({ n, list, now }: { n: Node; list: NodeList; now: number }) {
           <div className="mt-2 flex flex-col gap-1.5">
             <p className="text-xs text-pretty text-fg-muted">Check that the machine is on and online. Then read its agent&apos;s log on it:</p>
             <CommandLine command={AGENT_LOG} />
+          </div>
+        )}
+        {n.blocked?.command && !n.blocked.switches && (
+          <div className="mt-2 flex flex-col gap-1.5">
+            <p className="text-xs text-pretty text-fg-muted">To open the port on this server:</p>
+            <CommandLine command={n.blocked.command} />
           </div>
         )}
       </div>

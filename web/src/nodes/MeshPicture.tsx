@@ -3,7 +3,7 @@
 // places are shares of the width and downwards they are pixels, so nothing is
 // measured and nothing moves when the data arrives. Lines are drawing only: the
 // labels are the buttons, in a list a screen reader can walk.
-import { CircleHelp, Route, Server, TriangleAlert, X } from "lucide-react";
+import { Cable, CircleHelp, Route, Server, TriangleAlert, X } from "lucide-react";
 import { AnimatePresence, motion, type Transition } from "motion/react";
 import { useState, type PointerEvent } from "react";
 import { cn } from "@/lib/cn";
@@ -20,10 +20,11 @@ import { between, latencyText, lines, MIN_W, pathLabel, picture, TILE, titleOf, 
 import * as ops from "./ops";
 import { StateDot } from "./parts";
 
-/** How a line looks. Each state has a shape of its own: colour never says it alone. */
-const LINE: Record<PathState, { className: string; dash?: string }> = {
+/** How a line looks, and a short piece of it. Each state has a shape of its own: colour never says it alone. */
+const LINE: Record<PathState, { className: string; dash?: string; short?: string }> = {
   direct: { className: "text-fg-muted" },
-  relayed: { className: "text-fg-muted", dash: "7 6" },
+  carried: { className: "text-fg-muted", dash: "12 6 0.1 6", short: "6 4.5 0.1 4.5" },
+  relayed: { className: "text-fg-muted", dash: "7 6", short: "4 5" },
   down: { className: "text-crashed" },
   starting: { className: "text-building", dash: "0.1 6" },
   unknown: { className: "text-fg-subtle", dash: "0.1 6" },
@@ -38,7 +39,7 @@ export function LineMark({ state }: { state: PathState }) {
   return (
     <svg aria-hidden width={24} height={8} viewBox="0 0 24 8" className={cn("shrink-0", look.className)}>
       {partsOf(state, 0.5).map(([s, e]) => (
-        <line key={s} x1={1 + s * 22} x2={1 + e * 22} y1={4} y2={4} stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeDasharray={look.dash && (state === "relayed" ? "4 5" : look.dash)} />
+        <line key={s} x1={1 + s * 22} x2={1 + e * 22} y1={4} y2={4} stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeDasharray={look.short ?? look.dash} />
       ))}
     </svg>
   );
@@ -108,7 +109,7 @@ function Line({ p, o, from, to, t, move, hot, aside, onHot }: OnPath & { from: S
     <motion.g initial={{ opacity: 0 }} animate={{ opacity: aside ? 0.25 : 1 }} exit={{ opacity: 0 }} transition={gentle}>
       <AnimatePresence initial={false}>
         <motion.g key={p.state} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={snappy}>
-          <g className={cn("transition-colors duration-[calc(160ms*var(--k-dur,1))]", look.className, hot && (p.state === "direct" || p.state === "relayed") && "text-fg")}>
+          <g className={cn("transition-colors duration-[calc(160ms*var(--k-dur,1))]", look.className, hot && ops.works(p) && "text-fg")}>
             {partsOf(p.state, t).map(([s, e], i) => (
               <motion.line key={i} initial={false} animate={ends(s, e)} transition={move} vectorEffect="non-scaling-stroke" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeDasharray={look.dash} />
             ))}
@@ -206,6 +207,13 @@ function LabelText({ p }: { p: MeshPath }) {
   switch (p.state) {
     case "direct":
       return ms || "Direct";
+    case "carried":
+      return (
+        <>
+          <Cable size={11} aria-hidden />
+          {ms || p.via?.toUpperCase()}
+        </>
+      );
     case "relayed":
       return (
         <>

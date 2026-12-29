@@ -24,6 +24,94 @@ How long the server waits when it asks a machine or tells it something. One that
 | Scopes | instance |
 | Environment | `KILD_MESH_ANSWER_TIMEOUT` |
 
+### `mesh.carry.after`
+
+**Go without UDP after** · _advanced_
+
+Silence on UDP after which the packets between the server and a machine go over that machine's own connection to the server instead (mesh.carry.enabled).
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 2000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_MESH_CARRY_AFTER` |
+
+### `mesh.carry.enabled`
+
+**Network between nodes without UDP**
+
+Where UDP does not get through between the server and a machine, their packets travel over that machine's own connection to the server, whichever way it uses. Everything works then, slower than direct. Off: UDP or nothing.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_MESH_CARRY_ENABLED` |
+
+### `mesh.carry.max_delay`
+
+**Queue without UDP** · _advanced_
+
+How much longer than the way there and back packets between machines may take while they travel over such a connection. More is under way only while they are faster than that. Higher uses a line with losses better, lower keeps it quick. Each machine uses its own value for what it sends, a node the one in its /etc/kild/agent.yaml.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `100` |
+| Unit | ms |
+| Range | 5 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_MESH_CARRY_MAX_DELAY` |
+
+### `mesh.carry.retry`
+
+**Look for UDP again after** · _advanced_
+
+How soon UDP is tried again between the server and a machine whose packets go over its connection. Twice as long after every try that fails, up to mesh.carry.retry_max.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 5000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_MESH_CARRY_RETRY` |
+
+### `mesh.carry.retry_max`
+
+**Look for UDP at least every** · _advanced_
+
+The longest time between two tries. While one address is tried, for less than a second, no packets pass between the two.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 5000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_MESH_CARRY_RETRY_MAX` |
+
+### `mesh.carry.window_kib`
+
+**Most under way without UDP** · _advanced_
+
+The most data between the server and one machine that is on its way over such a connection at once. It bounds the memory a fast sender on a slow line can take. Each machine uses its own value for what it sends.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `4096` |
+| Unit | KiB |
+| Range | 64 – 262144 |
+| Scopes | instance |
+| Environment | `KILD_MESH_CARRY_WINDOW_KIB` |
+
 ### `mesh.check.interval`
 
 **Look at paths every** · _advanced_

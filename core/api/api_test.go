@@ -193,6 +193,12 @@ func (c *client) do(method, path string, body, out any, headers ...string) *http
 		k, v, _ := strings.Cut(h, ":")
 		req.Header.Set(strings.TrimSpace(k), strings.TrimSpace(v))
 	}
+	if host := req.Header.Get("Host"); host != "" { // as a proxy passes it on; the client keeps its cookies for the server's address
+		req.Host = host
+		for _, k := range c.hc.Jar.Cookies(req.URL) {
+			req.AddCookie(k)
+		}
+	}
 	res, err := c.hc.Do(req)
 	if err != nil {
 		c.h.t.Fatal(err)

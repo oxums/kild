@@ -16,6 +16,21 @@
 // HTTP/2 client and the node the HTTP/2 server on that one connection. A
 // refusal is an ordinary HTTP answer with a Refusal as protobuf JSON.
 //
+// Where the server is only reached through its dashboard's address (D425), the
+// same bytes travel in a WebSocket at /v1/node-link: TLS 1.3 with the same root
+// and certificates runs inside it, so whoever carries it can only cut it. The
+// messages below do not know the difference. Which of the two ways a machine
+// uses is a person's choice (D426): it never changes that by itself, but says at
+// the dashboard's address when TCP does not get through (ReportBlocked), and goes
+// over when it is told to (SetVia).
+//
+// Two more things use the listener, each with the node's certificate and the
+// boot id of its tunnel in the header Kild-Boot: "GET /packets" with "Upgrade:
+// kild-packets" carries WireGuard's packets where UDP does not get through
+// (D427, framing in core/nodes/link/packets.go), and the paths a part of the
+// server registered take the node's own HTTP requests, such as image pulls
+// under /v2/ (D428, core/nodes/https.go, Handle).
+//
 // A node older or newer than the server must still be able to say who it is,
 // renew and be updated, so TunnelHello, TunnelWelcome, Refusal, Renew and
 // Update only ever gain optional fields.
@@ -391,21 +406,174 @@ func (x *RenewResponse) GetCertificate() []byte {
 	return nil
 }
 
+type ReportBlockedRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A machine that joins shows its token, a node its certificate.
+	TokenId  string `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`
+	Secret   string `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`
+	Hostname string `protobuf:"bytes,3,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	BootId   string `protobuf:"bytes,4,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"` // the hello's
+	Address  string `protobuf:"bytes,5,opt,name=address,proto3" json:"address,omitempty"`             // what it dialled
+	// What happened there: refused, timeout, dns, route, pin, tls, cut or other.
+	// The server words it: nothing a machine says is shown as a fix.
+	Kind          string `protobuf:"bytes,6,opt,name=kind,proto3" json:"kind,omitempty"`
+	Waits         bool   `protobuf:"varint,7,opt,name=waits,proto3" json:"waits,omitempty"` // it goes on by itself once either way works
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportBlockedRequest) Reset() {
+	*x = ReportBlockedRequest{}
+	mi := &file_kild_node_v1_node_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportBlockedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportBlockedRequest) ProtoMessage() {}
+
+func (x *ReportBlockedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_node_v1_node_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportBlockedRequest.ProtoReflect.Descriptor instead.
+func (*ReportBlockedRequest) Descriptor() ([]byte, []int) {
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ReportBlockedRequest) GetTokenId() string {
+	if x != nil {
+		return x.TokenId
+	}
+	return ""
+}
+
+func (x *ReportBlockedRequest) GetSecret() string {
+	if x != nil {
+		return x.Secret
+	}
+	return ""
+}
+
+func (x *ReportBlockedRequest) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *ReportBlockedRequest) GetBootId() string {
+	if x != nil {
+		return x.BootId
+	}
+	return ""
+}
+
+func (x *ReportBlockedRequest) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *ReportBlockedRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ReportBlockedRequest) GetWaits() bool {
+	if x != nil {
+		return x.Waits
+	}
+	return false
+}
+
+type ReportBlockedResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	UseHttp         bool                   `protobuf:"varint,1,opt,name=use_http,json=useHttp,proto3" json:"use_http,omitempty"`                        // somebody said so: go over now. Otherwise keep trying TCP and ask again
+	ServerAddresses []string               `protobuf:"bytes,2,rep,name=server_addresses,json=serverAddresses,proto3" json:"server_addresses,omitempty"` // as in TunnelWelcome: the server may have moved
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ReportBlockedResponse) Reset() {
+	*x = ReportBlockedResponse{}
+	mi := &file_kild_node_v1_node_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportBlockedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportBlockedResponse) ProtoMessage() {}
+
+func (x *ReportBlockedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_node_v1_node_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportBlockedResponse.ProtoReflect.Descriptor instead.
+func (*ReportBlockedResponse) Descriptor() ([]byte, []int) {
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ReportBlockedResponse) GetUseHttp() bool {
+	if x != nil {
+		return x.UseHttp
+	}
+	return false
+}
+
+func (x *ReportBlockedResponse) GetServerAddresses() []string {
+	if x != nil {
+		return x.ServerAddresses
+	}
+	return nil
+}
+
 type TunnelHello struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Random per agent process: the node's connections share it, a cloned machine
 	// or a restarted agent has another.
-	BootId        string     `protobuf:"bytes,1,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"`
-	Index         uint32     `protobuf:"varint,2,opt,name=index,proto3" json:"index,omitempty"` // which of its connections this is, from 0
-	Facts         *NodeFacts `protobuf:"bytes,3,opt,name=facts,proto3" json:"facts,omitempty"`
-	TimeMs        int64      `protobuf:"varint,4,opt,name=time_ms,json=timeMs,proto3" json:"time_ms,omitempty"` // the node's clock
+	BootId string     `protobuf:"bytes,1,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"`
+	Index  uint32     `protobuf:"varint,2,opt,name=index,proto3" json:"index,omitempty"` // which of its connections this is, from 0
+	Facts  *NodeFacts `protobuf:"bytes,3,opt,name=facts,proto3" json:"facts,omitempty"`
+	TimeMs int64      `protobuf:"varint,4,opt,name=time_ms,json=timeMs,proto3" json:"time_ms,omitempty"` // the node's clock
+	// It knows both ways (D426). One that does not say so is never told an https://
+	// address: it would dial that name's port 7443 in vain.
+	Https bool `protobuf:"varint,5,opt,name=https,proto3" json:"https,omitempty"`
+	// Only a try of another way (SetVia): the server calls Heartbeat once and
+	// closes the connection. It takes no other's place.
+	Trial         bool `protobuf:"varint,6,opt,name=trial,proto3" json:"trial,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TunnelHello) Reset() {
 	*x = TunnelHello{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[5]
+	mi := &file_kild_node_v1_node_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -417,7 +585,7 @@ func (x *TunnelHello) String() string {
 func (*TunnelHello) ProtoMessage() {}
 
 func (x *TunnelHello) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[5]
+	mi := &file_kild_node_v1_node_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -430,7 +598,7 @@ func (x *TunnelHello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelHello.ProtoReflect.Descriptor instead.
 func (*TunnelHello) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{5}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *TunnelHello) GetBootId() string {
@@ -461,6 +629,20 @@ func (x *TunnelHello) GetTimeMs() int64 {
 	return 0
 }
 
+func (x *TunnelHello) GetHttps() bool {
+	if x != nil {
+		return x.Https
+	}
+	return false
+}
+
+func (x *TunnelHello) GetTrial() bool {
+	if x != nil {
+		return x.Trial
+	}
+	return false
+}
+
 type TunnelWelcome struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	NodeName           string                 `protobuf:"bytes,1,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
@@ -469,7 +651,7 @@ type TunnelWelcome struct {
 	HeartbeatTimeoutMs int64                  `protobuf:"varint,4,opt,name=heartbeat_timeout_ms,json=heartbeatTimeoutMs,proto3" json:"heartbeat_timeout_ms,omitempty"` // silence after which the connection is dead
 	MaxBackoffMs       int64                  `protobuf:"varint,5,opt,name=max_backoff_ms,json=maxBackoffMs,proto3" json:"max_backoff_ms,omitempty"`                   // cluster.reconnect.max_backoff
 	RenewAt            float64                `protobuf:"fixed64,6,opt,name=renew_at,json=renewAt,proto3" json:"renew_at,omitempty"`                                   // part of a certificate's life after which it is renewed
-	ServerAddresses    []string               `protobuf:"bytes,7,rep,name=server_addresses,json=serverAddresses,proto3" json:"server_addresses,omitempty"`             // where to dial from now on
+	ServerAddresses    []string               `protobuf:"bytes,7,rep,name=server_addresses,json=serverAddresses,proto3" json:"server_addresses,omitempty"`             // where to dial from now on; the node uses those of its own way
 	MaxStreams         uint32                 `protobuf:"varint,8,opt,name=max_streams,json=maxStreams,proto3" json:"max_streams,omitempty"`                           // calls at once on one connection
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
@@ -477,7 +659,7 @@ type TunnelWelcome struct {
 
 func (x *TunnelWelcome) Reset() {
 	*x = TunnelWelcome{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[6]
+	mi := &file_kild_node_v1_node_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -489,7 +671,7 @@ func (x *TunnelWelcome) String() string {
 func (*TunnelWelcome) ProtoMessage() {}
 
 func (x *TunnelWelcome) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[6]
+	mi := &file_kild_node_v1_node_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -502,7 +684,7 @@ func (x *TunnelWelcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelWelcome.ProtoReflect.Descriptor instead.
 func (*TunnelWelcome) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{6}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *TunnelWelcome) GetNodeName() string {
@@ -580,7 +762,7 @@ type Refusal struct {
 
 func (x *Refusal) Reset() {
 	*x = Refusal{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[7]
+	mi := &file_kild_node_v1_node_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -592,7 +774,7 @@ func (x *Refusal) String() string {
 func (*Refusal) ProtoMessage() {}
 
 func (x *Refusal) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[7]
+	mi := &file_kild_node_v1_node_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -605,7 +787,7 @@ func (x *Refusal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Refusal.ProtoReflect.Descriptor instead.
 func (*Refusal) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{7}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Refusal) GetCode() string {
@@ -655,7 +837,7 @@ type HeartbeatRequest struct {
 
 func (x *HeartbeatRequest) Reset() {
 	*x = HeartbeatRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[8]
+	mi := &file_kild_node_v1_node_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -667,7 +849,7 @@ func (x *HeartbeatRequest) String() string {
 func (*HeartbeatRequest) ProtoMessage() {}
 
 func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[8]
+	mi := &file_kild_node_v1_node_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -680,7 +862,7 @@ func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatRequest.ProtoReflect.Descriptor instead.
 func (*HeartbeatRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{8}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *HeartbeatRequest) GetServerVersion() string {
@@ -727,7 +909,7 @@ type HeartbeatResponse struct {
 
 func (x *HeartbeatResponse) Reset() {
 	*x = HeartbeatResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[9]
+	mi := &file_kild_node_v1_node_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -739,7 +921,7 @@ func (x *HeartbeatResponse) String() string {
 func (*HeartbeatResponse) ProtoMessage() {}
 
 func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[9]
+	mi := &file_kild_node_v1_node_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -752,7 +934,7 @@ func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatResponse.ProtoReflect.Descriptor instead.
 func (*HeartbeatResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{9}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *HeartbeatResponse) GetCpuCores() float64 {
@@ -820,7 +1002,7 @@ type UpdateRequest struct {
 
 func (x *UpdateRequest) Reset() {
 	*x = UpdateRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[10]
+	mi := &file_kild_node_v1_node_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -832,7 +1014,7 @@ func (x *UpdateRequest) String() string {
 func (*UpdateRequest) ProtoMessage() {}
 
 func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[10]
+	mi := &file_kild_node_v1_node_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -845,7 +1027,7 @@ func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{10}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *UpdateRequest) GetVersion() string {
@@ -863,7 +1045,7 @@ type UpdateResponse struct {
 
 func (x *UpdateResponse) Reset() {
 	*x = UpdateResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[11]
+	mi := &file_kild_node_v1_node_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -875,7 +1057,7 @@ func (x *UpdateResponse) String() string {
 func (*UpdateResponse) ProtoMessage() {}
 
 func (x *UpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[11]
+	mi := &file_kild_node_v1_node_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -888,21 +1070,25 @@ func (x *UpdateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateResponse.ProtoReflect.Descriptor instead.
 func (*UpdateResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{11}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{13}
 }
 
 type SetRegistryRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Host          string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"` // "10.89.255.1:5100", plain HTTP inside the tunnel
-	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
-	Password      string                 `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Host     string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"` // "10.89.255.1:5100", plain HTTP inside the tunnel
+	Username string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Password string                 `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
+	// Ask over this node's connection to the server (D428) and not over the
+	// network between nodes, which is slower while its packets take that one too.
+	// host stays the registry's name in image references.
+	OverLink      bool `protobuf:"varint,4,opt,name=over_link,json=overLink,proto3" json:"over_link,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SetRegistryRequest) Reset() {
 	*x = SetRegistryRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[12]
+	mi := &file_kild_node_v1_node_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -914,7 +1100,7 @@ func (x *SetRegistryRequest) String() string {
 func (*SetRegistryRequest) ProtoMessage() {}
 
 func (x *SetRegistryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[12]
+	mi := &file_kild_node_v1_node_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -927,7 +1113,7 @@ func (x *SetRegistryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRegistryRequest.ProtoReflect.Descriptor instead.
 func (*SetRegistryRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{12}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SetRegistryRequest) GetHost() string {
@@ -951,6 +1137,13 @@ func (x *SetRegistryRequest) GetPassword() string {
 	return ""
 }
 
+func (x *SetRegistryRequest) GetOverLink() bool {
+	if x != nil {
+		return x.OverLink
+	}
+	return false
+}
+
 type SetRegistryResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -959,7 +1152,7 @@ type SetRegistryResponse struct {
 
 func (x *SetRegistryResponse) Reset() {
 	*x = SetRegistryResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[13]
+	mi := &file_kild_node_v1_node_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -971,7 +1164,7 @@ func (x *SetRegistryResponse) String() string {
 func (*SetRegistryResponse) ProtoMessage() {}
 
 func (x *SetRegistryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[13]
+	mi := &file_kild_node_v1_node_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -984,7 +1177,95 @@ func (x *SetRegistryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRegistryResponse.ProtoReflect.Descriptor instead.
 func (*SetRegistryResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{13}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{15}
+}
+
+type SetViaRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Http            bool                   `protobuf:"varint,1,opt,name=http,proto3" json:"http,omitempty"`                                             // through the dashboard's address; false: TCP
+	ServerAddresses []string               `protobuf:"bytes,2,rep,name=server_addresses,json=serverAddresses,proto3" json:"server_addresses,omitempty"` // the ones to try; empty: those it knows
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SetViaRequest) Reset() {
+	*x = SetViaRequest{}
+	mi := &file_kild_node_v1_node_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetViaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetViaRequest) ProtoMessage() {}
+
+func (x *SetViaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_node_v1_node_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetViaRequest.ProtoReflect.Descriptor instead.
+func (*SetViaRequest) Descriptor() ([]byte, []int) {
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *SetViaRequest) GetHttp() bool {
+	if x != nil {
+		return x.Http
+	}
+	return false
+}
+
+func (x *SetViaRequest) GetServerAddresses() []string {
+	if x != nil {
+		return x.ServerAddresses
+	}
+	return nil
+}
+
+type SetViaResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetViaResponse) Reset() {
+	*x = SetViaResponse{}
+	mi := &file_kild_node_v1_node_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetViaResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetViaResponse) ProtoMessage() {}
+
+func (x *SetViaResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_node_v1_node_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetViaResponse.ProtoReflect.Descriptor instead.
+func (*SetViaResponse) Descriptor() ([]byte, []int) {
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{17}
 }
 
 var File_kild_node_v1_node_proto protoreflect.FileDescriptor
@@ -1016,12 +1297,25 @@ const file_kild_node_v1_node_proto_rawDesc = "" +
 	"\x03csr\x18\x01 \x01(\fR\x03csr\x12\x17\n" +
 	"\aboot_id\x18\x02 \x01(\tR\x06bootId\"1\n" +
 	"\rRenewResponse\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\x84\x01\n" +
+	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xc2\x01\n" +
+	"\x14ReportBlockedRequest\x12\x19\n" +
+	"\btoken_id\x18\x01 \x01(\tR\atokenId\x12\x16\n" +
+	"\x06secret\x18\x02 \x01(\tR\x06secret\x12\x1a\n" +
+	"\bhostname\x18\x03 \x01(\tR\bhostname\x12\x17\n" +
+	"\aboot_id\x18\x04 \x01(\tR\x06bootId\x12\x18\n" +
+	"\aaddress\x18\x05 \x01(\tR\aaddress\x12\x12\n" +
+	"\x04kind\x18\x06 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05waits\x18\a \x01(\bR\x05waits\"]\n" +
+	"\x15ReportBlockedResponse\x12\x19\n" +
+	"\buse_http\x18\x01 \x01(\bR\auseHttp\x12)\n" +
+	"\x10server_addresses\x18\x02 \x03(\tR\x0fserverAddresses\"\xb0\x01\n" +
 	"\vTunnelHello\x12\x17\n" +
 	"\aboot_id\x18\x01 \x01(\tR\x06bootId\x12\x14\n" +
 	"\x05index\x18\x02 \x01(\rR\x05index\x12-\n" +
 	"\x05facts\x18\x03 \x01(\v2\x17.kild.node.v1.NodeFactsR\x05facts\x12\x17\n" +
-	"\atime_ms\x18\x04 \x01(\x03R\x06timeMs\"\xb4\x02\n" +
+	"\atime_ms\x18\x04 \x01(\x03R\x06timeMs\x12\x14\n" +
+	"\x05https\x18\x05 \x01(\bR\x05https\x12\x14\n" +
+	"\x05trial\x18\x06 \x01(\bR\x05trial\"\xb4\x02\n" +
 	"\rTunnelWelcome\x12\x1b\n" +
 	"\tnode_name\x18\x01 \x01(\tR\bnodeName\x12%\n" +
 	"\x0eserver_version\x18\x02 \x01(\tR\rserverVersion\x12 \n" +
@@ -1055,19 +1349,26 @@ const file_kild_node_v1_node_proto_rawDesc = "" +
 	"\fupdate_error\x18\b \x01(\tR\vupdateError\")\n" +
 	"\rUpdateRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\"\x10\n" +
-	"\x0eUpdateResponse\"`\n" +
+	"\x0eUpdateResponse\"}\n" +
 	"\x12SetRegistryRequest\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12\x1a\n" +
-	"\bpassword\x18\x03 \x01(\tR\bpassword\"\x15\n" +
-	"\x13SetRegistryResponse2\x8e\x01\n" +
+	"\bpassword\x18\x03 \x01(\tR\bpassword\x12\x1b\n" +
+	"\tover_link\x18\x04 \x01(\bR\boverLink\"\x15\n" +
+	"\x13SetRegistryResponse\"N\n" +
+	"\rSetViaRequest\x12\x12\n" +
+	"\x04http\x18\x01 \x01(\bR\x04http\x12)\n" +
+	"\x10server_addresses\x18\x02 \x03(\tR\x0fserverAddresses\"\x10\n" +
+	"\x0eSetViaResponse2\xe8\x01\n" +
 	"\vNodeService\x12=\n" +
 	"\x04Join\x12\x19.kild.node.v1.JoinRequest\x1a\x1a.kild.node.v1.JoinResponse\x12@\n" +
-	"\x05Renew\x12\x1a.kild.node.v1.RenewRequest\x1a\x1b.kild.node.v1.RenewResponse2\xf9\x01\n" +
+	"\x05Renew\x12\x1a.kild.node.v1.RenewRequest\x1a\x1b.kild.node.v1.RenewResponse\x12X\n" +
+	"\rReportBlocked\x12\".kild.node.v1.ReportBlockedRequest\x1a#.kild.node.v1.ReportBlockedResponse2\xbe\x02\n" +
 	"\x10NodeAgentService\x12L\n" +
 	"\tHeartbeat\x12\x1e.kild.node.v1.HeartbeatRequest\x1a\x1f.kild.node.v1.HeartbeatResponse\x12C\n" +
 	"\x06Update\x12\x1b.kild.node.v1.UpdateRequest\x1a\x1c.kild.node.v1.UpdateResponse\x12R\n" +
-	"\vSetRegistry\x12 .kild.node.v1.SetRegistryRequest\x1a!.kild.node.v1.SetRegistryResponseB3Z1github.com/lu2000luk/kild/gen/kild/node/v1;nodev1b\x06proto3"
+	"\vSetRegistry\x12 .kild.node.v1.SetRegistryRequest\x1a!.kild.node.v1.SetRegistryResponse\x12C\n" +
+	"\x06SetVia\x12\x1b.kild.node.v1.SetViaRequest\x1a\x1c.kild.node.v1.SetViaResponseB3Z1github.com/lu2000luk/kild/gen/kild/node/v1;nodev1b\x06proto3"
 
 var (
 	file_kild_node_v1_node_proto_rawDescOnce sync.Once
@@ -1081,38 +1382,46 @@ func file_kild_node_v1_node_proto_rawDescGZIP() []byte {
 	return file_kild_node_v1_node_proto_rawDescData
 }
 
-var file_kild_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_kild_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_kild_node_v1_node_proto_goTypes = []any{
-	(*NodeFacts)(nil),           // 0: kild.node.v1.NodeFacts
-	(*JoinRequest)(nil),         // 1: kild.node.v1.JoinRequest
-	(*JoinResponse)(nil),        // 2: kild.node.v1.JoinResponse
-	(*RenewRequest)(nil),        // 3: kild.node.v1.RenewRequest
-	(*RenewResponse)(nil),       // 4: kild.node.v1.RenewResponse
-	(*TunnelHello)(nil),         // 5: kild.node.v1.TunnelHello
-	(*TunnelWelcome)(nil),       // 6: kild.node.v1.TunnelWelcome
-	(*Refusal)(nil),             // 7: kild.node.v1.Refusal
-	(*HeartbeatRequest)(nil),    // 8: kild.node.v1.HeartbeatRequest
-	(*HeartbeatResponse)(nil),   // 9: kild.node.v1.HeartbeatResponse
-	(*UpdateRequest)(nil),       // 10: kild.node.v1.UpdateRequest
-	(*UpdateResponse)(nil),      // 11: kild.node.v1.UpdateResponse
-	(*SetRegistryRequest)(nil),  // 12: kild.node.v1.SetRegistryRequest
-	(*SetRegistryResponse)(nil), // 13: kild.node.v1.SetRegistryResponse
+	(*NodeFacts)(nil),             // 0: kild.node.v1.NodeFacts
+	(*JoinRequest)(nil),           // 1: kild.node.v1.JoinRequest
+	(*JoinResponse)(nil),          // 2: kild.node.v1.JoinResponse
+	(*RenewRequest)(nil),          // 3: kild.node.v1.RenewRequest
+	(*RenewResponse)(nil),         // 4: kild.node.v1.RenewResponse
+	(*ReportBlockedRequest)(nil),  // 5: kild.node.v1.ReportBlockedRequest
+	(*ReportBlockedResponse)(nil), // 6: kild.node.v1.ReportBlockedResponse
+	(*TunnelHello)(nil),           // 7: kild.node.v1.TunnelHello
+	(*TunnelWelcome)(nil),         // 8: kild.node.v1.TunnelWelcome
+	(*Refusal)(nil),               // 9: kild.node.v1.Refusal
+	(*HeartbeatRequest)(nil),      // 10: kild.node.v1.HeartbeatRequest
+	(*HeartbeatResponse)(nil),     // 11: kild.node.v1.HeartbeatResponse
+	(*UpdateRequest)(nil),         // 12: kild.node.v1.UpdateRequest
+	(*UpdateResponse)(nil),        // 13: kild.node.v1.UpdateResponse
+	(*SetRegistryRequest)(nil),    // 14: kild.node.v1.SetRegistryRequest
+	(*SetRegistryResponse)(nil),   // 15: kild.node.v1.SetRegistryResponse
+	(*SetViaRequest)(nil),         // 16: kild.node.v1.SetViaRequest
+	(*SetViaResponse)(nil),        // 17: kild.node.v1.SetViaResponse
 }
 var file_kild_node_v1_node_proto_depIdxs = []int32{
 	0,  // 0: kild.node.v1.JoinRequest.facts:type_name -> kild.node.v1.NodeFacts
 	0,  // 1: kild.node.v1.TunnelHello.facts:type_name -> kild.node.v1.NodeFacts
 	1,  // 2: kild.node.v1.NodeService.Join:input_type -> kild.node.v1.JoinRequest
 	3,  // 3: kild.node.v1.NodeService.Renew:input_type -> kild.node.v1.RenewRequest
-	8,  // 4: kild.node.v1.NodeAgentService.Heartbeat:input_type -> kild.node.v1.HeartbeatRequest
-	10, // 5: kild.node.v1.NodeAgentService.Update:input_type -> kild.node.v1.UpdateRequest
-	12, // 6: kild.node.v1.NodeAgentService.SetRegistry:input_type -> kild.node.v1.SetRegistryRequest
-	2,  // 7: kild.node.v1.NodeService.Join:output_type -> kild.node.v1.JoinResponse
-	4,  // 8: kild.node.v1.NodeService.Renew:output_type -> kild.node.v1.RenewResponse
-	9,  // 9: kild.node.v1.NodeAgentService.Heartbeat:output_type -> kild.node.v1.HeartbeatResponse
-	11, // 10: kild.node.v1.NodeAgentService.Update:output_type -> kild.node.v1.UpdateResponse
-	13, // 11: kild.node.v1.NodeAgentService.SetRegistry:output_type -> kild.node.v1.SetRegistryResponse
-	7,  // [7:12] is the sub-list for method output_type
-	2,  // [2:7] is the sub-list for method input_type
+	5,  // 4: kild.node.v1.NodeService.ReportBlocked:input_type -> kild.node.v1.ReportBlockedRequest
+	10, // 5: kild.node.v1.NodeAgentService.Heartbeat:input_type -> kild.node.v1.HeartbeatRequest
+	12, // 6: kild.node.v1.NodeAgentService.Update:input_type -> kild.node.v1.UpdateRequest
+	14, // 7: kild.node.v1.NodeAgentService.SetRegistry:input_type -> kild.node.v1.SetRegistryRequest
+	16, // 8: kild.node.v1.NodeAgentService.SetVia:input_type -> kild.node.v1.SetViaRequest
+	2,  // 9: kild.node.v1.NodeService.Join:output_type -> kild.node.v1.JoinResponse
+	4,  // 10: kild.node.v1.NodeService.Renew:output_type -> kild.node.v1.RenewResponse
+	6,  // 11: kild.node.v1.NodeService.ReportBlocked:output_type -> kild.node.v1.ReportBlockedResponse
+	11, // 12: kild.node.v1.NodeAgentService.Heartbeat:output_type -> kild.node.v1.HeartbeatResponse
+	13, // 13: kild.node.v1.NodeAgentService.Update:output_type -> kild.node.v1.UpdateResponse
+	15, // 14: kild.node.v1.NodeAgentService.SetRegistry:output_type -> kild.node.v1.SetRegistryResponse
+	17, // 15: kild.node.v1.NodeAgentService.SetVia:output_type -> kild.node.v1.SetViaResponse
+	9,  // [9:16] is the sub-list for method output_type
+	2,  // [2:9] is the sub-list for method input_type
 	2,  // [2:2] is the sub-list for extension type_name
 	2,  // [2:2] is the sub-list for extension extendee
 	0,  // [0:2] is the sub-list for field type_name
@@ -1129,7 +1438,7 @@ func file_kild_node_v1_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_node_v1_node_proto_rawDesc), len(file_kild_node_v1_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

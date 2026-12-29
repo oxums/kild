@@ -16,6 +16,7 @@ type meshPath struct {
 	AName       string  `json:"aName"`
 	BName       string  `json:"bName"`
 	State       string  `json:"state"`
+	Via         string  `json:"via"`
 	LatencyMs   float64 `json:"latencyMs"`
 	Reason      string  `json:"reason"`
 	Fix         string  `json:"fix"`
@@ -76,6 +77,8 @@ func (p *meshPath) words() (glyph, string) {
 	switch p.State {
 	case "direct":
 		return gOK, "direct"
+	case "carried":
+		return gInfo, "over " + strings.ToUpper(p.Via)
 	case "relayed":
 		if p.PreferRelay {
 			return gInfo, "through the server, as you chose"
@@ -95,7 +98,7 @@ func (p *meshPath) explain() {
 		return
 	}
 	g, _ := p.words()
-	why := strings.TrimSpace(p.Reason + " " + p.Fix)
+	why := strings.TrimSpace(p.Reason + ". " + p.Fix)
 	if p.Command != "" && p.On != "" {
 		why += " (on " + p.On + ")"
 	}
@@ -118,8 +121,9 @@ func meshCommand() *cobra.Command {
 		Use: "mesh [node]", Short: "How the machines reach each other",
 		Long: `Shows the private network between the machines of this Kild (instance admins):
 how each two talk, and what is in the way when they cannot. It starts by itself
-with the second machine. Every path is encrypted; one that is not direct goes
-through the server.`,
+with the second machine. Every path is encrypted. Two nodes that cannot reach
+each other talk through the server. Where UDP does not get through between the
+server and a node, they talk over that node's own connection. Both work, slower.`,
 		Example: `  kild nodes mesh
   kild nodes mesh berlin-1                   # only that machine's paths
   kild nodes mesh test berlin-1 server

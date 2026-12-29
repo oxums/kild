@@ -8,8 +8,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/netip"
-	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -106,12 +104,27 @@ func (s *Service) listen(addr string) (*listener, error) {
 		return nil, err
 	}
 	_, port, _ := net.SplitHostPort(raw.Addr().String())
+	l := &listener{addr: addr, port: port, ln: raw}
+	l.srv = s.serve(raw, false, func(err error) {
+		s.log.Error("the node address stopped", "address", addr, "err", err)
+		s.mu.Lock()
+		if s.lis == l {
+			s.lis = nil // the loop opens it again
+		}
+		s.mu.Unlock()
+	})
+	return l, nil
+}
+
+// serve speaks TLS and answers nodes on what raw accepts: connections to the node
+// port, or (https) the insides of WebSockets that came to the dashboard's address.
+func (s *Service) serve(raw net.Listener, https bool, stopped func(error)) *http.Server {
 	timeout := dur(s.cfg, link.SetDialTimeout)
 	answer := 2*timeout + dur(s.cfg, link.SetJoinDelay) + dur(s.cfg, link.SetCallTimeout)
 	ln := &slots{Listener: raw, each: map[gate.BucketKey]int{}, max: func() int { return link.SetMaxPending.Get(s.cfg, config.Instance) },
-		life: func() time.Duration { return timeout + answer }}
+		life: func() time.Duration { return timeout + answer }, https: https}
 	srv := &http.Server{
-		Handler:           s.handler(),
+		Handler:           s.handler(https),
 		ReadHeaderTimeout: timeout, // also the TLS handshake's
 		ReadTimeout:       timeout, // both are lifted when a tunnel takes the connection over
 		WriteTimeout:      answer,
@@ -125,31 +138,29 @@ func (s *Service) listen(addr string) (*listener, error) {
 			return ctx
 		},
 	}
-	l := &listener{addr: addr, port: port, srv: srv, ln: raw}
 	go func() {
 		if err := srv.Serve(tls.NewListener(ln, s.tlsConfig())); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-			s.log.Error("the node address stopped", "address", addr, "err", err)
-			s.mu.Lock()
-			if s.lis == l {
-				s.lis = nil // the loop opens it again
-			}
-			s.mu.Unlock()
+			stopped(err)
 		}
 	}()
-	return l, nil
+	return srv
 }
 
 // handler is everything a stranger on the network can reach.
-func (s *Service) handler() http.Handler {
+func (s *Service) handler(https bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /time", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Date", s.now().UTC().Format(http.TimeFormat))
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /tunnel", s.serveTunnel)
+	mux.HandleFunc("GET /packets", s.servePackets)
+	for pattern, h := range s.extra {
+		mux.Handle(pattern, s.fromNode(h))
+	}
 	mux.Handle(nodev1connect.NewNodeServiceHandler(rpc{s}, connect.WithReadMaxBytes(64<<10)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c := caller{addr: addrOf(r.RemoteAddr)}
+		c := caller{addr: addrOf(r.RemoteAddr), https: https}
 		if r.TLS != nil {
 			c.certs = r.TLS.PeerCertificates
 		}
@@ -159,35 +170,28 @@ func (s *Service) handler() http.Handler {
 	})
 }
 
-// Listener is the state of the node address, for the page and the CLI.
+// Listener is how machines connect to this Kild now, for the page and the CLI.
 func (s *Service) Listener(ctx context.Context) Listener {
-	want := s.wanted()
-	s.mu.Lock()
-	l := Listener{Open: s.lis != nil, Address: want, Error: s.lisErr}
-	s.mu.Unlock()
-	if want == "" {
+	tcp, http := s.way(ctx, link.ViaTCP, ""), s.way(ctx, link.ViaHTTP, "")
+	l := Listener{Address: s.wanted(), Via: s.preferred(ctx), Ways: []Way{s.offer(tcp), http}, Own: s.own()}
+	if l.Address == "" && link.SetListen.Get(s.cfg, config.Instance) == "" {
 		l.Address = link.SetListenDefault.Get(s.cfg, config.Instance)
 	}
-	l.Servers = s.advertised(ctx)
-	l.Warning = s.reachWarning(ctx, l.Servers)
+	if len(http.Servers) > 0 {
+		s.look(http.Servers[0], false)
+	}
+	s.mu.Lock()
+	open, broken, used := s.lis != nil, s.lisErr, s.uses(link.ViaTCP)
+	s.mu.Unlock()
+	l.Open, l.Servers, l.Warning = open, tcp.Servers, tcp.Problem
+	if tcp.Asks {
+		l.Warning += ". Give it an address that other machines reach directly: kild config set cluster.advertise " + s.example()
+	}
+	if l.Via == link.ViaHTTP {
+		l.Open, l.Servers, l.Warning = true, http.Servers, http.Problem
+	}
+	if l.Via == link.ViaTCP || used { // otherwise nobody misses the port
+		l.Error = broken
+	}
 	return l
-}
-
-// reachWarning says when other machines cannot get to the address in the join
-// command: it is this machine's own name for itself, or a proxy's.
-func (s *Service) reachWarning(ctx context.Context, servers []string) string {
-	set := "Give an address other machines reach directly, such as this server's IP or Tailscale address: kild config set cluster.advertise <address>"
-	if len(servers) == 0 {
-		return "This Kild does not know its own address. " + set
-	}
-	if link.SetAdvertise.Get(s.cfg, config.Instance) == "" && s.o.Proxied(ctx) {
-		return "This Kild is reached through a tunnel or proxy, which cannot carry the connection nodes make. " + set
-	}
-	for _, a := range servers {
-		host, _, _ := net.SplitHostPort(a)
-		if ip, err := netip.ParseAddr(host); host != "localhost" && !strings.HasSuffix(host, ".localhost") && (err != nil || !ip.IsLoopback() && !ip.IsUnspecified()) {
-			return ""
-		}
-	}
-	return "Other machines cannot reach " + servers[0] + ": that is each machine's name for itself. " + set
 }

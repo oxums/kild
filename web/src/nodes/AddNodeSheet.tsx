@@ -1,23 +1,35 @@
-// Add a node: one command to copy and nothing to fill in, then the machine's
-// progress as it works through the checklist. Opening the sheet makes exactly
-// one command; closing it keeps the command valid, and the page lists it.
-import { ArrowRight, Boxes, Check, Copy, ListChecks, Server, TerminalSquare } from "lucide-react";
+// Add a node: how it connects, one command to copy, then the machine's progress
+// as it works through the checklist. Opening the sheet makes exactly one command,
+// for the way this Kild prefers; closing it keeps the command valid, and the page
+// lists it. One token works for both ways, so picking the other one only swaps
+// what is shown. Nothing below the two cards moves when the way changes: what is
+// different is stacked on one spot, as high as the highest.
+//
+// Research: option cards for two to five choices that need a sentence each
+// (Volvo Cars, Visa and Emplifi design systems) rather than a segmented control,
+// which is for short labels; the likely one is picked already (Nielsen Norman
+// Group, "Radio Buttons: Always Select One?"); native radios for the arrow keys
+// (W3C APG, radio group).
+import { ArrowRight, Boxes, Check, Copy, Globe, ListChecks, Server, TerminalSquare } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { ApiError } from "@/api/api";
 import { queryClient } from "@/app/queryClient";
 import { useNow } from "@/backups/parts";
 import { Problem } from "@/data/parts";
+import { Reveal } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { useLiveStatus } from "@/live/LiveProvider";
 import { CommandLine } from "@/screens/doctor-parts";
+import { SettingText } from "@/settings/SettingLink";
 import { getSetting } from "@/settings/store";
 import { useOpenKey } from "@/traces/parts";
 import { Button } from "@/ui/button";
 import { CheckButton } from "@/ui/check-button";
+import { Choice } from "@/ui/choice";
 import { Sheet } from "@/ui/dialog";
 import { Disclosure } from "@/ui/disclosure";
 import { EmptyState } from "@/ui/empty-state";
@@ -25,12 +37,15 @@ import { Field, Input } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerAtom } from "@/ui/spinners";
 import { SwapLabel } from "@/ui/swap-label";
-import { nodesApi, type Node, type NodeJoin, type NodeList } from "./api";
+import { nodesApi, type Node, type NodeJoin, type NodeList, type Via } from "./api";
 import { Checklist } from "./Checklist";
-import { checklist, clock, expired, nameProblem, progressText, runsSandboxes } from "./logic";
-import { copy, checkNode, newSandboxOn } from "./ops";
-import { ListenerNotice } from "./parts";
+import { AddressForm } from "./Connection";
+import { checklist, clock, expired, joinCommand, nameProblem, progressText, runsSandboxes, sentence, WAYS } from "./logic";
+import { copy, checkNode, commandVia, newSandboxOn, overHttp } from "./ops";
+import { Notice } from "./parts";
 import { nk } from "./queries";
+
+const VIAS = ["tcp", "http"] as const;
 
 interface Props {
   open: boolean;
@@ -50,36 +65,18 @@ export function AddNodeSheet(props: Props) {
 function Body({ open, onClose, list, at, fetching, ...props }: Props) {
   const [replace] = useState(props.replace); // as it was on opening: the link loses it before the sheet is gone
   const [join, setJoin] = useState<{ t: NodeJoin; got: number }>();
-  const [error, setError] = useState<unknown>();
+  /** What somebody picked. Nobody yet: what this Kild prefers. */
+  const [picked, setPicked] = useState<Via>();
+  /** The address of this server somebody named for TCP, and whether they want to name another. */
+  const [named, setNamed] = useState<string>();
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<{ via: Via; e: unknown }>();
   const [name, setName] = useState("");
+  const group = useId();
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const changeButton = useRef<HTMLButtonElement>(null);
   const now = useNow(5_000);
   const live = useLiveStatus();
-
-  /** Makes a command. The one it takes over from stops working, unless a machine used it. */
-  const make = async (as = "") => {
-    const old = join?.t;
-    setError(undefined);
-    try {
-      const t = await nodesApi.join({ name: as || undefined, replace: replace?.id });
-      setJoin({ t, got: Date.now() });
-      if (old) nodesApi.revoke(old.id).catch(() => {}); // used or over already: nothing to stop
-    } catch (e) {
-      setError(e);
-    }
-    void queryClient.invalidateQueries({ queryKey: nk.all });
-  };
-
-  // One command per opening, also when React runs the effect twice.
-  const made = useRef(false);
-  const first = useEffectEvent(() => {
-    if (made.current) return;
-    made.current = true;
-    void make();
-  });
-  const wanted = open && !!list?.adding;
-  useEffect(() => {
-    if (wanted) first();
-  }, [wanted]);
 
   const id = join?.t.id ?? "";
   const progress = useQuery({ queryKey: nk.token(id), queryFn: () => nodesApi.joinToken(id), enabled: open && !!id, retry: false });
@@ -100,12 +97,75 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
     if (why) setEnd({ id, why, used: !!nodeId });
   }
   const over = known ? end.why : undefined;
-  const rows = checklist(node);
+
+  const blocked = progress.data?.blocked;
+  // What the machine does counts first: somebody may have changed it elsewhere.
+  const via = node?.via ?? (blocked?.switches ? "http" : picked) ?? join?.t.via ?? list?.listener.via ?? "tcp";
+  const made = (v: Via) => join?.t.ways.find((w) => w.via === v && w.command);
+  const today = (v: Via) => list?.listener.ways.find((w) => w.via === v);
+  const failure = error?.via === via ? error.e : undefined;
+  const held = failure ? undefined : made(via);
+  const way = held ?? today(via);
+  const code = failure instanceof ApiError ? failure.code : "";
+  const asks = !held && (code === "address_needed" || (!!way?.asks && !way.servers.length));
+  /** This way does not work now, and no address would change that. */
+  const closed = code === "node_address_closed" || code === "way_closed" ? (failure as ApiError).detail : !held && !asks && way && !way.servers.length ? way.problem : undefined;
+
+  const form = asks || asking;
+  // Who had the focus in the form gets it back at what took its place.
+  const next = useRef<RefObject<HTMLButtonElement | null>>(undefined);
+  const leave = (to: RefObject<HTMLButtonElement | null>) => {
+    next.current = to;
+    setAsking(false);
+  };
+  useEffect(() => {
+    if (form) return;
+    next.current?.current?.focus();
+    next.current = undefined;
+  }, [form]);
+
+  /** Makes a command, for the other way too where that works. The one it takes over from stops working, unless a machine used it. */
+  const making = useRef(false);
+  const make = async (at?: { server: string; keep: boolean }) => {
+    const old = join?.t;
+    making.current = true;
+    if (!at) setError(undefined); // the form stays until there is a command
+    try {
+      const server = at?.server ?? (via === "tcp" ? named : undefined);
+      const t = await nodesApi.join({ name: !nodeId && name && !nameProblem(name) ? name : undefined, replace: replace?.id, via: picked, server, keep: at?.keep || undefined });
+      setJoin({ t, got: Date.now() });
+      setError(undefined);
+      if (at) {
+        setNamed(at.server);
+        leave(copyButton);
+      }
+      if (old) nodesApi.revoke(old.id).catch(() => {}); // used or over already: nothing to stop
+    } catch (e) {
+      if (at) throw e; // the form says it
+      setError({ via, e });
+    } finally {
+      making.current = false;
+      void queryClient.invalidateQueries({ queryKey: nk.all });
+    }
+  };
+  // One command per opening, also when React runs the effect twice, and one more when a way was not open at first.
+  const wanted = open && !!list?.adding && !nodeId && !over && !held && !failure && !!way?.servers.length;
+  const first = useEffectEvent(() => void (making.current || make()));
+  useEffect(() => {
+    if (wanted) first();
+  }, [wanted, via, join]);
+
+  const stuck = via === "tcp" || blocked?.switches ? blocked : undefined;
+  /** What a machine that waits already does follows; for any other this only changes the command. */
+  const pick = async (v: Via) => {
+    setPicked(v);
+    setAsking(false);
+    if (blocked && !nodeId && (blocked.waits || blocked.switches) && blocked.switches !== (v === "http") && !(await commandVia(id, v))) setPicked((now) => (now === v ? picked : now)); // it stays as it was, with the way out
+  };
+  const rows = checklist(node, !!over && !nodeId, node ? undefined : stuck);
   const done = !!node && rows.every((r) => r.state === "done");
   const failed = rows.some((r) => r.state === "failed");
-  const closed = error instanceof ApiError && error.code === "node_address_closed" ? (error.detail ?? error.message) : undefined;
-  const listener = join?.t.listener ?? list?.listener;
-  const status = error ? "The command could not be made." : !join ? "Making the command." : (over ?? progressText(node));
+  const status = over ?? (node ? progressText(node) : closed ? `${WAYS[via].title} does not work now.` : asks ? "TCP needs an address of this server." : failure ? "The command could not be made." : join ? progressText(undefined, stuck) : "Making the command.");
 
   if (list && !list.adding)
     return (
@@ -134,52 +194,82 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
           : "Another machine for services, sandboxes, coding tasks and dev boxes. It connects to this server, so it can sit behind a router or firewall."
       }
       footer={
-        <>
-          <p className="mr-auto min-w-0 text-2xs text-pretty text-fg-subtle">{join && !nodeId && !over && !error ? `You can close this: the command works until ${until}, and the page lists it.` : ""}</p>
-          {done ? (
-            <>
-              {runsSandboxes(node) && (
-                <Button size="sm" icon={Boxes} onClick={() => newSandboxOn(node.id)}>
-                  New sandbox here
-                </Button>
-              )}
-              <Button size="sm" variant="primary" icon={Check} onClick={onClose}>
-                Done
-              </Button>
-            </>
-          ) : (
-            <Button size="sm" variant="ghost" onClick={onClose}>
-              Close
-            </Button>
-          )}
-        </>
+        <div className="flex-1">
+          <Stack
+            on={done ? "done" : "wait"}
+            panels={{
+              wait: (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <p className={cn("mr-auto min-w-0 text-2xs text-pretty text-fg-subtle", !(held && !nodeId && !over) && "invisible")}>You can close this: the command works until {until || "00:00"}, and the page lists it.</p>
+                  <Button size="sm" variant="ghost" onClick={onClose}>
+                    Close
+                  </Button>
+                </div>
+              ),
+              done: done && (
+                <div className="flex h-full items-end justify-end gap-2">
+                  {runsSandboxes(node) && (
+                    <Button size="sm" icon={Boxes} onClick={() => newSandboxOn(node.id)}>
+                      New sandbox here
+                    </Button>
+                  )}
+                  <Button size="sm" variant="primary" icon={Check} onClick={onClose}>
+                    Done
+                  </Button>
+                </div>
+              ),
+            }}
+          />
+        </div>
       }
     >
       <div className="flex flex-col gap-4">
-        {listener && <ListenerNotice l={closed ? { ...listener, error: closed } : listener} />}
+        <div role="radiogroup" aria-label="How it connects" className={cn("grid grid-cols-2 gap-2 transition-opacity duration-200", nodeId && "opacity-40")} inert={!!nodeId}>
+          {VIAS.map((v) => (
+            <Choice key={v} group={group} on={via === v} title={WAYS[v].title} text={WAYS[v].text} onPick={() => void pick(v)} />
+          ))}
+        </div>
 
-        <section className="flex flex-col gap-2">
-          <p className="text-xs text-pretty text-fg-muted">
-            Run this on the other machine (Linux). It installs Kild&apos;s agent and what gVisor sandboxes need, opens no port there, and works once{until && `, until ${until}`}.
-          </p>
-          <CommandBox
-            command={join?.t.command}
-            state={closed || over ? "over" : error ? "error" : node ? "used" : join ? "ready" : "making"}
-            error={error}
-            say={closed ? "No command yet: the address above has to open first." : (over ?? `${node?.name} used this command. It works only once.`)}
-            again={closed ? "Try again" : over ? "Make a new one" : replace ? "" : "Add another"}
-            onMake={() => make(nodeId ? "" : name)}
-          />
-        </section>
+        <Stack
+          on={form ? "address" : "command"}
+          panels={{
+            command: (
+              <section className="flex flex-col gap-2">
+                <Warnings on={via} tcp={made("tcp") ?? today("tcp")} http={today("http")} />
+                <p className="text-xs text-pretty text-fg-muted">Run this on the other machine (Linux). It installs Kild&apos;s agent with what sandboxes need, and works once{until ? `, until ${until}.` : <>.<span className="invisible"> until 00:00.</span></>}</p>
+                <CommandBox
+                  ref={copyButton}
+                  command={held?.command}
+                  like={VIAS.map((v) => made(v)?.command ?? joinCommand(VIAS.flatMap((x) => long(today(x)) ?? []), v, list?.version ?? "", !!replace))}
+                  state={over ? "over" : node ? "used" : closed ? "closed" : failure ? "error" : held ? "ready" : "making"}
+                  error={failure}
+                  say={over ?? (closed ? <SettingText text={sentence(closed)} /> : `${node?.name} used this command. It works only once.`)}
+                  again={over ? "Make a new one" : closed ? "Try again" : replace ? "" : "Add another"}
+                  onMake={() => make()}
+                />
+                {/* For both ways, so that the line is always there. */}
+                <p className={cn("flex h-5 items-center gap-1 text-2xs text-fg-subtle", (!way?.servers.length || !!over || !!nodeId) && "invisible")}>
+                  <span className="truncate">It connects to {way?.servers[0]}</span>
+                  {via === "tcp" && (
+                    <Button ref={changeButton} size="xs" variant="ghost" className="h-5 px-1.5 text-2xs" onClick={() => setAsking(true)}>
+                      Change…
+                    </Button>
+                  )}
+                </p>
+              </section>
+            ),
+            address: <AddressForm focus={asking} why={today("tcp")?.asks ? today("tcp")?.problem : undefined} own={list?.listener.own ?? []} submit="Make the command" onSubmit={(server, keep) => make({ server, keep })} onCancel={asks && !made(via) ? undefined : () => (setError(undefined), leave(changeButton))} />,
+          }}
+        />
 
-        <div className={cn("flex flex-col gap-1.5 transition-opacity duration-200", (nodeId || !join) && "pointer-events-none opacity-40")} inert={!!nodeId || !join}>
+        <div className={cn("flex flex-col gap-1.5 transition-opacity duration-200", (nodeId || !(held || failure)) && "pointer-events-none opacity-40")} inert={!!nodeId || !(held || failure)}>
           <Disclosure label="Kild is installed there already">
             <p className="text-pretty text-fg-subtle">Then this is enough: it joins with the agent that is there.</p>
-            {join && !over && !nodeId ? <CommandLine command={join.t.rejoin} className="break-all" /> : <Skeleton className="h-8 rounded-md" />}
+            {held && !over && !nodeId ? <Stack on={via} panels={Object.fromEntries(VIAS.map((v) => [v, <CommandLine key={v} command={made(v)?.rejoin ?? ""} className="break-all" />]))} /> : <Skeleton className="h-8 rounded-md" />}
           </Disclosure>
           {!replace && (
             <Disclosure label="Give it a name">
-              <NameForm name={name} onName={setName} onApply={() => make(name)} />
+              <NameForm name={name} onName={setName} onApply={() => make()} />
             </Disclosure>
           )}
         </div>
@@ -193,7 +283,18 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
               </span>
             )}
           </div>
-          <Checklist n={node} over={!!over && !nodeId} />
+          <Checklist
+            n={node}
+            over={!!over && !nodeId}
+            blocked={node ? undefined : stuck}
+            overHttp={
+              (node || !over) && (
+                <Button size="xs" icon={Globe} className="self-start" onClick={() => (node ? overHttp(node) : pick("http"))}>
+                  Use HTTP instead
+                </Button>
+              )
+            }
+          />
           {/* Its row is kept, so a failure moves only what is below its own step. */}
           <div className="flex min-h-7 items-center gap-2">
             {node && failed && !node.stale && (
@@ -209,20 +310,70 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
   );
 }
 
-/** The command in a box of a fixed height: loading, over and failed are shown in the same place. */
+/** Panels on one spot, as high as the highest, so changing between them moves nothing around it. */
+function Stack<K extends string>({ on, panels }: { on: K; panels: Partial<Record<K, ReactNode>> }) {
+  const spring = useSpring("snappy");
+  return (
+    <div className="grid">
+      {Object.entries<ReactNode>(panels as Record<string, ReactNode>).map(([k, panel]) => (
+        <motion.div key={k} inert={k !== on} initial={false} animate={{ opacity: k === on ? 1 : 0 }} transition={spring} className="min-w-0 [grid-area:1/1]">
+          {panel}
+        </motion.div>
+      ))}
+    </div>
+  );
+}
+
+type Way = NodeList["listener"]["ways"][number];
+/** With an address where TCP has none yet: its command gets one. */
+const long = (w: Way | undefined) => (w?.via === "tcp" && !w.servers.length ? { ...w, servers: ["000.000.000.000:7443"] } : w);
+
+/** What is in front of a way that works all the same, such as a sign-in page. */
+function Warnings({ on, ...ways }: { on: Via } & Record<Via, Way | undefined>) {
+  const text = (v: Via) => (ways[v]?.servers.length ? ways[v].problem : undefined);
+  return (
+    <div className="-mb-2">
+      <Reveal show={VIAS.some(text)}>
+        <Stack
+          on={on}
+          panels={Object.fromEntries(
+            VIAS.map((v) => [
+              v,
+              text(v) && (
+                <div className="pb-2">
+                  <Notice tone="warning">
+                    <SettingText text={sentence(text(v)!)} />
+                  </Notice>
+                </div>
+              ),
+            ]),
+          )}
+        />
+      </Reveal>
+    </div>
+  );
+}
+
+/** The command in a box as high as its text, from the start: loading, over and failed are shown in the same place. */
 function CommandBox({
+  ref,
   command,
+  like,
   state,
   error,
   say,
   again,
   onMake,
 }: {
+  /** The button that copies it. */
+  ref: Ref<HTMLButtonElement>;
   command?: string;
-  state: "making" | "ready" | "used" | "over" | "error";
+  /** Texts as long as each command that can stand here. */
+  like: string[];
+  state: "making" | "ready" | "used" | "over" | "closed" | "error";
   error: unknown;
-  /** What is shown in place of a command that is used or over, and its button (none when empty). */
-  say: string;
+  /** What is shown in place of a command there is not, and its button (none when empty). */
+  say: ReactNode;
   again: string;
   onMake(): Promise<unknown>;
 }) {
@@ -236,22 +387,29 @@ function CommandBox({
   }, [copied]);
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative h-32 overflow-hidden rounded-md bg-canvas/70 shadow-[inset_0_0_0_1px_var(--color-line)]">
+      <div className="relative overflow-hidden rounded-md bg-canvas/70 shadow-[inset_0_0_0_1px_var(--color-line)]">
+        <div aria-hidden className={cn("invisible grid px-3 py-2.5", CODE)}>
+          {like.map((c, i) => (
+            <span key={i} className="[grid-area:1/1]">
+              {c}
+            </span>
+          ))}
+        </div>
         <AnimatePresence initial={false} mode="popLayout">
-          <motion.div key={state + (command ?? "")} className="absolute inset-0 overflow-y-auto px-3 py-2.5" initial={{ opacity: 0, y: reduce ? 0 : 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring}>
+          <motion.div key={state + (command ?? "")} className="absolute inset-0 overflow-x-hidden overflow-y-auto px-3 py-2.5" initial={{ opacity: 0, y: reduce ? 0 : 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring}>
             {state === "ready" ? (
-              <code className="block font-mono text-[11.5px] leading-[18px] break-all text-fg select-all">{command}</code>
+              <code className={cn("block text-fg select-all", CODE)}>{command}</code>
             ) : state === "making" ? (
-              <div className="flex flex-col gap-2 pt-0.5" aria-busy>
-                <Skeleton className="h-3.5 w-full" />
-                <Skeleton className="h-3.5 w-full" />
-                <Skeleton className="h-3.5 w-3/5" />
+              <div className="flex h-full flex-wrap content-start gap-y-1 overflow-hidden pt-0.5" aria-busy>
+                {Array.from({ length: 12 }, (_, i) => (
+                  <Skeleton key={i} className="h-3.5 w-full" />
+                ))}
               </div>
             ) : state === "error" ? (
               <Problem error={error} onRetry={onMake} />
             ) : (
               <div role={state === "over" ? "alert" : undefined} className="grid h-full place-items-center content-center gap-2.5 text-center text-xs text-fg-muted">
-                {say}
+                <span className="max-w-full break-words">{say}</span>
                 {again && (
                   <Button size="sm" icon={TerminalSquare} onClick={onMake}>
                     {again}
@@ -263,6 +421,7 @@ function CommandBox({
         </AnimatePresence>
       </div>
       <Button
+        ref={ref}
         variant="primary"
         disabled={state !== "ready"}
         onClick={async () => {
@@ -293,6 +452,8 @@ function CommandBox({
     </div>
   );
 }
+
+const CODE = "font-mono text-[11.5px] leading-[18px] break-all";
 
 /** A name is part of the command, so changing it makes a new one. */
 function NameForm({ name, onName, onApply }: { name: string; onName(v: string): void; onApply(): Promise<unknown> }) {

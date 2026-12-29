@@ -102,12 +102,16 @@ type host struct {
 	v6        bool           // IPv6 can cross it
 	nets      []netip.Prefix // its own networks
 	endpoints func(from *host) []string
+	// Of a node that can have its packets carried over its connection to the server
+	// (D427): what stands in for it on the server, and for the server on it.
+	here, there netip.AddrPort
 }
 
 // settings are the values of one plan.
 type settings struct {
 	port, mtu                        int
 	keepalive, deadAfter, try, check time.Duration
+	after, retry, retryMax           time.Duration // of the way without UDP
 }
 
 // claims says which machine has each range: the server's own first, as its
@@ -164,7 +168,18 @@ func (w *world) plan(id string) *networkv1.SetMeshRequest {
 	peers := map[string]*networkv1.MeshPeer{}
 	for _, h := range w.hosts {
 		if h != me && h.key != "" && h.addr.IsValid() {
-			peers[h.id] = &networkv1.MeshPeer{NodeId: h.id, PublicKey: h.key, Address: h.addr.String(), Endpoints: h.endpoints(me)}
+			p := &networkv1.MeshPeer{NodeId: h.id, PublicKey: h.key, Address: h.addr.String(), Endpoints: h.endpoints(me)}
+			carrier := netip.AddrPort{}
+			if me == server {
+				carrier = h.here
+			} else if h == server {
+				carrier = me.there
+			}
+			if carrier.IsValid() {
+				p.Carrier = carrier.String()
+				r.CarrierAfterSeconds, r.CarrierRetrySeconds, r.CarrierRetryMaxSeconds = secs(w.set.after), secs(w.set.retry), secs(max(w.set.retry, w.set.retryMax))
+			}
+			peers[h.id] = p
 		}
 	}
 	// via is the peer that carries traffic for a machine: itself, or the server.
@@ -297,6 +312,8 @@ type sight struct {
 	silent   time.Duration
 	rtt      time.Duration
 	arriving bool // packets come in and are dropped before WireGuard
+	carried  bool // it is heard over the node's connection to the server, not by UDP
+	narrow   bool // of UDP only small packets get through
 }
 
 func (s sight) alive(dead time.Duration) bool { return s.known && s.heard && s.silent < dead }

@@ -82,7 +82,10 @@ export function picture(n: number): Picture {
 
 // ---------------------------------------------------------------- one path
 
-export const PATH_WORD: Record<PathState, string> = { direct: "Direct", relayed: "Relayed", down: "Down", starting: "Starting", unknown: "Unknown" };
+/** What a path is called: "Direct", or "Over HTTP" for packets that go over the node's own connection. */
+export const pathTitle = (p: Pick<MeshPath, "state" | "via">) => (p.state === "carried" ? `Over ${(p.via ?? "tcp").toUpperCase()}` : p.state.charAt(0).toUpperCase() + p.state.slice(1));
+/** The same inside a sentence. */
+const pathWord = (p: Pick<MeshPath, "state" | "via">) => (p.state === "carried" ? pathTitle(p).replace("O", "o") : p.state);
 
 /** "<1 ms", "12 ms", "1.2 s". Empty: not measured. */
 export function latencyText(ms: number | undefined): string {
@@ -102,13 +105,15 @@ export const pairTitle = (p: MeshPath) => `${titleOf(p.a, p.aName)} and ${who(p.
 export const pairStart = (p: MeshPath) => (p.a === SERVER ? `The server and ${p.bName}` : pairText(p));
 
 /** What a path's label says to a screen reader: "Server to rack-1: relayed, 38 milliseconds". */
-export const pathLabel = (p: MeshPath) => `${titleOf(p.a, p.aName)} to ${who(p.b, p.bName)}: ${PATH_WORD[p.state].toLowerCase()}${p.latencyMs === undefined ? "" : `, ${spoken(p.latencyMs)}`}`;
+export const pathLabel = (p: MeshPath) => `${titleOf(p.a, p.aName)} to ${who(p.b, p.bName)}: ${pathWord(p)}${p.latencyMs === undefined ? "" : `, ${spoken(p.latencyMs)}`}`;
 
 /** What the state means for what runs there. The server's reason comes after it. */
 export function pathMeaning(p: MeshPath): string {
   switch (p.state) {
     case "direct":
       return "They talk to each other directly.";
+    case "carried":
+      return "What they send goes over the node's own connection to the server. It works, only slower, and nothing in between can read it.";
     case "relayed":
       return "What they send goes through the server. It works, only slower, and the server could read it.";
     case "down":
@@ -167,8 +172,14 @@ export function headline(o: MeshOverview): Headline {
     return { status: "skip", text: away.length ? `${away.length} machines are not connected, so their paths are unknown.` : `${unknown.length} of ${o.total} paths are unknown.` };
   }
   const relayed = inState(o, "relayed").length;
+  const carried = inState(o, "carried").length;
+  const own = carried === 1 ? "a node's own connection" : "the nodes' own connections";
   if (o.relay === "always" && relayed) return { status: "ok", text: "All paths work. Between nodes they go through the server." };
-  if (relayed) return { status: "ok", text: o.total === 1 ? "The path works, through the server." : `All ${o.total} paths work, ${relayed} of them through the server.` };
+  if (relayed && carried) return { status: "ok", text: `All ${o.total} paths work, ${relayed} through the server and ${carried} over ${own}.` };
+  if (relayed || carried) {
+    const way = carried ? `over ${own}` : "through the server";
+    return { status: "ok", text: o.total === 1 ? `The path works, ${way}.` : `All ${o.total} paths work, ${relayed || carried} of them ${way}.` };
+  }
   return { status: "ok", text: o.total === 1 && o.paths[0] ? `${pairStart(o.paths[0])} talk directly.` : `All ${o.total} paths are direct.` };
 }
 
@@ -185,7 +196,7 @@ export interface Exception {
  */
 export function exceptions(o: Pick<MeshOverview, "paths" | "relay">): Exception[] {
   const out: Exception[] = [];
-  for (const state of ["down", "starting", "unknown", "relayed"] as const) {
+  for (const state of ["down", "starting", "unknown", "relayed", "carried"] as const) {
     if (state === "relayed" && o.relay === "always") continue; // the rule, no exception
     let rest = o.paths.filter((p) => p.state === state);
     while (rest.length) {
@@ -212,6 +223,7 @@ export function exceptions(o: Pick<MeshOverview, "paths" | "relay">): Exception[
 const GROUP: Record<Exception["state"], (n: number) => string> = {
   down: (n) => `cannot talk to ${n} machines`,
   relayed: (n) => `talks to ${n} machines through the server`,
+  carried: (n) => `talks to ${n} machines over their own connections`, // only the server has such paths
   starting: (n) => `looks for a way to ${n} machines`,
   unknown: (n) => `has ${n} unknown paths`,
 };
@@ -235,7 +247,7 @@ export function changesText(was: MeshOverview, now: MeshOverview): string {
   const n = changed.length + fixed.length;
   if (!n) return "";
   if (n > 2) return `${n} paths changed. ${headline(now).text}`;
-  return [...changed, ...fixed.map((p) => ({ ...p, state: "direct" as const }))].map((p) => `${pairStart(p)}: ${PATH_WORD[p.state].toLowerCase()}.`).join(" ");
+  return [...changed, ...fixed.map((p) => ({ ...p, state: "direct" as const }))].map((p) => `${pairStart(p)}: ${pathWord(p)}.`).join(" ");
 }
 
 /** The lines there are to draw, each from the machine that comes first. A path to a machine that is not in the list yet has none. */

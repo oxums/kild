@@ -56,7 +56,11 @@ type Node struct {
 	// What an admin set, empty: found by itself.
 	PublicAddresses []string `json:"publicAddresses,omitempty" doc:"Where visitors reach it, when that is not where its connection comes from."`
 	Facts
-	Address      string     `json:"address,omitempty" doc:"Where its connection comes from."`
+	Address      string     `json:"address,omitempty" doc:"Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing."`
+	Via          string     `json:"via,omitempty" enum:"tcp,http" doc:"How it connects, as somebody picked. http is slower and works without an open port."`
+	Direct       string     `json:"direct,omitempty" doc:"The address of this server that somebody named for it. It tries that first for TCP."`
+	Blocked      *Blocked   `json:"blocked,omitempty" doc:"It is away because TCP does not get through, as it says at the dashboard's address."`
+	Closed       string     `json:"closed,omitempty" doc:"The server itself takes no node its way now: what is switched off or in the way, and the fix. Connected, it stays until its connection ends."`
 	JoinedAt     *time.Time `json:"joinedAt,omitempty"`
 	LastSeen     *time.Time `json:"lastSeen,omitempty"`
 	Certificate  *time.Time `json:"certificateExpiresAt,omitempty" doc:"Nodes renew it on their own."`
@@ -106,13 +110,36 @@ func (m *member) missing() *Check {
 	return nil
 }
 
+// seen is status in words that people see who are no admins: what keeps TCP from
+// getting through names addresses. Callers hold mu.
+func (s *Service) seen(m *member) (state, why string) {
+	state, why = s.status(m)
+	if s.blockedNow(m) != nil {
+		why = "TCP does not get through to it"
+	}
+	return state, why
+}
+
 // status is a node's state and its words. Callers hold mu.
 func (s *Service) status(m *member) (state, detail string) {
 	name := m.rec.Name
 	_, skew := Skew(s.o.Version, m.rec.Facts.Version)
 	switch {
+	case s.blockedNow(m) != nil && (m.rec.ConnectedAt.IsZero() || s.away(m)):
+		b, st, keeps := s.blockedNow(m), StateUnreachable, " What runs on it keeps running."
+		if m.rec.ConnectedAt.IsZero() {
+			st, keeps = StateJoining, "" // nothing does yet
+		}
+		if b.Switches {
+			return st, "TCP does not get through to it. It takes what you picked the next time it asks, within " + dur(s.cfg, link.SetMaxBackoff).String()
+		}
+		return st, "TCP does not get through: " + b.Reason + "." + keeps + " Open the way for TCP, or use HTTP instead: kild nodes set " + name + " --via http"
+	case m.rec.ConnectedAt.IsZero() && s.shut(m.rec.via()) != "":
+		return StateJoining, upper(s.shut(m.rec.via()))
 	case m.rec.ConnectedAt.IsZero():
 		return StateJoining, "It has its certificate and has not connected yet"
+	case s.away(m) && s.shut(m.rec.via()) != "":
+		return StateUnreachable, sentence(upper(s.shut(m.rec.via()))) + " What runs on it keeps running"
 	case s.away(m):
 		return StateUnreachable, fmt.Sprintf("Unreachable since %s. What runs on it keeps running. Check that the machine is on and online, then on it: sudo journalctl -u kild-agent -n 50", since(m.lastSeen, s.now()))
 	case m.rec.Drain != nil && m.rec.Drain.Done:
@@ -154,10 +181,13 @@ func Skew(server, node string) (ok bool, why string) {
 func (s *Service) view(m *member) Node {
 	r := &m.rec
 	state, detail := s.status(m)
-	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, Facts: r.Facts, Address: r.Address,
+	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, Facts: r.Facts, Address: r.Address, Via: r.via(), Direct: r.Direct, Blocked: s.blockedNow(m), Closed: s.shut(r.via()),
 		JoinedAt: &r.JoinedAt, Certificate: &r.Expires, Cordoned: r.Cordoned, Usage: m.usage, Stale: !s.connected(m),
 		UpdateFailed: m.updateErr, Updating: !m.updating.IsZero() && s.now().Sub(m.updating) < dur(s.cfg, SetUpdateTimeout) && m.updateErr == "",
 		Checks: append([]Check{}, m.checks...), Checking: m.checking, Steps: s.steps(m), Warnings: []string{}, Work: []Work{}}
+	if ip, err := netip.ParseAddr(r.Address); r.HTTPS && err == nil && ip.IsLoopback() {
+		n.Address = "" // a proxy on the server that names nobody
+	}
 	joined, expires := r.JoinedAt, r.Expires
 	n.JoinedAt, n.Certificate = &joined, &expires
 	if seen := m.lastSeen; !seen.IsZero() {
@@ -180,6 +210,15 @@ func (s *Service) view(m *member) Node {
 	}
 	if m.updateErr != "" {
 		n.Warnings = append(n.Warnings, "Its last update did not finish: "+m.updateErr)
+	}
+	if m.stays != "" {
+		n.Warnings = append(n.Warnings, m.stays)
+	}
+	if why := s.breaksNow(m); why != "" {
+		n.Warnings = append(n.Warnings, why)
+	}
+	if n.Closed != "" && s.connected(m) {
+		n.Warnings = append(n.Warnings, "It cannot come back once its connection ends: "+n.Closed)
 	}
 	if left := r.Expires.Sub(s.now()); left < 0 && !s.connected(m) {
 		n.Warnings = append(n.Warnings, fmt.Sprintf("Its certificate ran out. It renews by itself when it comes back before %s", stamp(r.Expires.Add(dur(s.cfg, link.SetExpiredGrace)))))
@@ -205,7 +244,7 @@ func (s *Service) steps(m *member) []Step {
 		out = append(out, Step{ID: id, Title: title, State: state})
 	}
 	up, checked := s.connected(m), !m.checkedAt.IsZero()
-	add("connected", "Connected", up, false)
+	add("connected", "Connected", up, s.blockedNow(m) != nil)
 	bad := map[string]bool{}
 	for _, c := range m.checks {
 		if !c.OK {
@@ -293,8 +332,9 @@ func (s *Service) Ready() []Ready {
 // Machine is a node as the network between nodes sees it (core/mesh, D353).
 type Machine struct {
 	ID, Name  string
-	Addresses []string // its own, as it says
-	Address   string   // where its connection comes from
+	Addresses []string // those an admin named, and its own, as it says
+	Address   string   // where its connection comes from; "" over HTTP, where only proxies say so
+	Via       string   // how that is made: link.ViaTCP or link.ViaHTTP
 	Connected bool
 }
 
@@ -305,7 +345,11 @@ func (s *Service) Machines() ([]Machine, bool) {
 	out := make([]Machine, 0, len(s.members))
 	for _, m := range s.members {
 		if !m.rec.ConnectedAt.IsZero() {
-			out = append(out, Machine{ID: m.id, Name: m.rec.Name, Addresses: slices.Clone(m.rec.Facts.Addresses), Address: m.rec.Address, Connected: s.connected(m)})
+			x := Machine{ID: m.id, Name: m.rec.Name, Addresses: slices.Concat(m.rec.PublicAddrs, m.rec.Facts.Addresses), Via: m.rec.via(), Connected: s.connected(m)}
+			if !m.rec.HTTPS {
+				x.Address = m.rec.Address
+			}
+			out = append(out, x)
 		}
 	}
 	return out, s.loaded
@@ -354,7 +398,7 @@ func (s *Service) Places() ([]Place, bool) {
 		if s.started.After(p.Since) {
 			p.Since = s.started
 		}
-		if st, why := s.status(m); st != StateReady {
+		if st, why := s.seen(m); st != StateReady {
 			p.Out, p.Draining = "It is "+stateWord(st), r.Drain != nil
 			if why != "" {
 				p.Out += ": " + why
@@ -362,7 +406,7 @@ func (s *Service) Places() ([]Place, bool) {
 		} else if !p.Connected {
 			p.Out = "Its connection just ended"
 		}
-		if len(p.Addresses) == 0 && public(r.Address) {
+		if len(p.Addresses) == 0 && !r.HTTPS && public(r.Address) {
 			p.Addresses = []string{r.Address}
 		}
 		if m.usage != nil {
@@ -467,7 +511,7 @@ func (s *Service) Usable(ref string) (Ready, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if st, why := s.status(m); st != StateReady {
+	if st, why := s.seen(m); st != StateReady {
 		return Ready{}, problem(409, "node_not_usable", "This node takes no new work", fmt.Sprintf("node %s is %s. %s. Pick another node, or fix this one on Settings, Nodes", m.rec.Name, stateWord(st), why))
 	}
 	r := Ready{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch}
@@ -708,16 +752,16 @@ func (s *Service) forget(ctx context.Context, m *member) error {
 			return tx.DeleteRecord(ctx, kindNode, m.id)
 		})
 	}
-	var conns []*tunnel
+	var open []func()
 	if err == nil {
 		s.mu.Lock()
-		conns = m.cut()
+		open = m.cut()
 		delete(s.members, m.id)
 		s.mu.Unlock()
 	}
 	s.wmu.Unlock()
-	for _, t := range conns {
-		t.close()
+	for _, end := range open {
+		end()
 	}
 	return err
 }

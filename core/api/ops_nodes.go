@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -59,7 +60,11 @@ func (s *Server) newNodes() *nodes.Service {
 			s.forgetRegistryLogin(e.SubjectID)
 			s.mesh.Kick() // who is there, or how it can be reached, may be different now
 		},
-		Host: s.nodeHost, Proxied: s.nodeProxied, Inspect: s.inspectNode, Machine: agent.MachineHash,
+		Host: s.nodeHost, Proxied: s.nodeProxied, Public: s.nodePublic, Inspect: s.inspectNode, Machine: agent.MachineHash,
+		Own: func() []string {
+			f, _ := agent.ThisMachine(cmp.Or(s.dataDir, "."))
+			return nodes.FactsOf(f).Addresses
+		},
 		PortOwner: func(port string) string {
 			n, err := strconv.Atoi(port)
 			if err != nil {
@@ -79,7 +84,14 @@ func (s *Server) newNodes() *nodes.Service {
 }
 
 func (s *Server) startNodes(ctx context.Context) {
+	if r, err := s.st.GetRecord(ctx, kindNodeName, seenName); err == nil {
+		var host string
+		if json.Unmarshal(r.Data, &host) == nil && host != "" {
+			s.behindProxy.Store(&host)
+		}
+	}
 	s.nodes.SetWorkloads(nodeWork{s})
+	s.nodes.Handle("/v2/", http.HandlerFunc(s.servePulls))
 	s.routers.ctx = ctx
 	if err := s.nodes.Start(ctx); err != nil {
 		s.log.Error("nodes could not be started, so other machines stay disconnected until kild restarts", "err", err)
@@ -90,23 +102,98 @@ func (s *Server) startNodes(ctx context.Context) {
 }
 
 // nodeHost is where machines most likely reach this server: the dashboard's
-// public address, else the one this request came to.
+// public address, else the one this request came to. A command on the server
+// itself names no address of use to others, so then it is the one Cloudflare was
+// seen to pass requests for.
 func (s *Server) nodeHost(ctx context.Context) string {
 	if u, err := url.Parse(s.publicURL()); err == nil && u.Hostname() != "" {
 		return u.Hostname()
 	}
-	host := requestFrom(ctx).Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		return h
+	host := hostName(requestFrom(ctx).Host)
+	if seen := s.behindProxy.Load(); seen != nil {
+		if ip, err := netip.ParseAddr(host); host == "localhost" || err == nil && ip.IsLoopback() {
+			return hostName(*seen)
+		}
 	}
-	return strings.Trim(host, "[]")
+	return host
 }
 
-// nodeProxied: that address belongs to a tunnel or proxy, which carries web requests only.
+// The record of the name that Cloudflare was seen to pass requests for.
+const kindNodeName, seenName = "node.name", "cloudflare"
+
+// seeName keeps that name, also over a restart: a command made on this server itself
+// comes without it. An admin who comes by it without Cloudflare ends that.
+func (s *Server) seeName(ctx context.Context, host string, cloudflare bool) {
+	seen, err := s.behindProxy.Load(), error(nil)
+	ctx = context.WithoutCancel(ctx)
+	switch {
+	case cloudflare && (seen == nil || *seen != host):
+		s.behindProxy.Store(&host)
+		err = s.st.PutRecord(ctx, &store.Record{Kind: kindNodeName, ID: seenName, Scope: "instance", Data: mustJSON(host)})
+	case !cloudflare && seen != nil && hostName(*seen) == hostName(host):
+		s.behindProxy.Store(nil)
+		err = s.st.DeleteRecord(ctx, kindNodeName, seenName)
+	}
+	if err != nil {
+		s.log.Warn("remembering that the dashboard is behind Cloudflare", "err", err)
+	}
+}
+
+// hostName is the name or address in a Host header.
+func hostName(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return deploy.CanonHost(strings.Trim(host, "[]"))
+}
+
+// nodeProxied: that address belongs to a tunnel or to Cloudflare, which carry web
+// requests only. Any other proxy may be on this machine, so its name can work for TCP.
 func (s *Server) nodeProxied(ctx context.Context) bool {
-	host := s.nodeHost(ctx)
-	return requestFrom(ctx).Header.Get("Cf-Ray") != "" ||
-		slices.ContainsFunc(s.deploy.SelfHosts(), func(h deploy.SelfHost) bool { return deploy.CanonHost(h.Host) == deploy.CanonHost(host) })
+	host, r := deploy.CanonHost(s.nodeHost(ctx)), requestFrom(ctx)
+	if hostName(r.Host) == host {
+		cloudflare := r.Header.Get("Cf-Ray") != ""
+		if authz.Admin(principalFrom(ctx), authz.Manage) { // nodes are told it from now on
+			s.seeName(ctx, r.Host, cloudflare)
+		}
+		if cloudflare {
+			return true
+		}
+	}
+	if seen := s.behindProxy.Load(); seen != nil && hostName(*seen) == host {
+		return true
+	}
+	return slices.ContainsFunc(s.deploy.SelfHosts(), func(h deploy.SelfHost) bool { return deploy.CanonHost(h.Host) == host })
+}
+
+// nodePublic is the address the dashboard opens with over HTTPS, for machines
+// that come in that way (D425); "" when Kild knows none. Only a name: nobody
+// vouches for the certificate of a bare or a private address.
+func (s *Server) nodePublic(ctx context.Context) string {
+	known := []string{s.publicURL()}
+	for _, h := range s.deploy.SelfHosts() {
+		known = append(known, "https://"+h.Host)
+	}
+	known = append(known, requestBase(ctx))
+	if seen := s.behindProxy.Load(); seen != nil {
+		known = append(known, "https://"+*seen)
+	}
+	for _, a := range known {
+		u, err := url.Parse(a)
+		if err != nil || u.Scheme != "https" || net.ParseIP(u.Hostname()) != nil || !strings.Contains(u.Hostname(), ".") || strings.HasSuffix(u.Hostname(), ".localhost") {
+			continue
+		}
+		return "https://" + u.Host
+	}
+	return ""
+}
+
+// serveNodeLink takes a node in on the dashboard's own address (core/nodes/https.go).
+func (s *Server) serveNodeLink(w http.ResponseWriter, r *http.Request) {
+	from, _ := netip.ParseAddr(s.clientIP(r))
+	if p := s.nodes.ServeHTTPS(w, r, from); p != nil {
+		writeProblem(w, p.Status, p.Code, p.Title, p.Detail)
+	}
 }
 
 // agentOf is the agent of the server's own machine ("") or of a node.
@@ -770,11 +857,21 @@ func (s *Server) nodeDoctor(ctx context.Context) []doctor.Check {
 		return nil
 	}
 	out := s.meshDoctor()
+	if why := s.nodes.Trouble(ctx); why != "" {
+		out = append(out, doctor.Check{ID: "node.address", Group: doctor.GroupComponents, Title: "Address nodes connect to", Status: doctor.Warn, Value: "does not let them in",
+			Detail: why, Fix: "Settings, Nodes, Add a node shows the same"})
+	}
 	for _, n := range list {
 		c := doctor.Check{ID: "node." + n.ID, Group: doctor.GroupComponents, Title: "Node " + n.Name, Status: doctor.OK, Value: strings.ReplaceAll(n.State, "_", " ")}
+		if !n.Stale {
+			c.Value += ", over " + strings.ToUpper(n.Via)
+		}
 		if !n.Usable {
 			c.Status, c.Detail = doctor.Warn, n.Detail
 			c.Fix = "Open Settings, Nodes, or run: kild nodes show " + n.Name
+			if n.Blocked != nil {
+				c.Command = n.Blocked.Command
+			}
 			for _, ck := range n.Checks {
 				if !ck.OK && ck.Command != "" {
 					c.Command = ck.Command
@@ -800,7 +897,7 @@ func (s *Server) nodeDoctor(ctx context.Context) []doctor.Check {
 // NodeList is every machine, and whether more can join.
 type NodeList struct {
 	Nodes    []nodes.Node      `json:"nodes" nullable:"false" doc:"The server's own machine first, then the others, oldest first."`
-	Listener nodes.Listener    `json:"listener" doc:"The address machines connect to."`
+	Listener nodes.Listener    `json:"listener" doc:"The addresses machines connect to."`
 	Joining  []nodes.JoinToken `json:"joining" nullable:"false" doc:"Commands from Add a node that nobody ran yet."`
 	Adding   bool              `json:"adding" doc:"Machines can be added: the nodes flag is on."`
 	Version  string            `json:"version" doc:"The server's version, which nodes update to."`
@@ -811,7 +908,15 @@ type NodeJoin struct {
 	nodes.JoinToken
 	Command  string         `json:"command" doc:"Run on the new machine: installs the agent and joins. It works once."`
 	Rejoin   string         `json:"rejoin" doc:"For a machine that has Kild installed already."`
+	Ways     []NodeJoinWay  `json:"ways" nullable:"false" doc:"The same for both ways. Only one of the commands can be used: they hold the same token."`
 	Listener nodes.Listener `json:"listener"`
+}
+
+// NodeJoinWay is a new join command for one of the two ways.
+type NodeJoinWay struct {
+	nodes.Way
+	Command string `json:"command,omitempty" doc:"Missing while this way cannot be used: problem says why."`
+	Rejoin  string `json:"rejoin,omitempty"`
 }
 
 // nodesAdmin: machines are for instance admins. A token whose scopes leave out
@@ -843,10 +948,17 @@ func notServer(ref, what string) error {
 		"Kild itself runs on it, so it cannot be "+what+". To keep new work off it, set sandbox.node to another node for sandboxes, and turn placement.use_server off for services.")
 }
 
-func (s *Server) joinCommands(t *nodes.JoinToken) (install, rejoin string) {
-	args := ""
-	for _, a := range t.Servers { // quoted: a shell reads the brackets of an IPv6 address as a pattern
-		args += " --server '" + a + "'"
+// joinCommands are the two commands of one way. One for TCP also names the
+// dashboard's address: where TCP is blocked, the machine says so there.
+func (s *Server) joinCommands(t *nodes.JoinToken, via string) (install, rejoin string) {
+	args := " --via " + via
+	for _, w := range t.Ways {
+		if w.Via != via && (via != link.ViaTCP || w.Via != link.ViaHTTP) {
+			continue
+		}
+		for _, a := range w.Servers { // quoted: a shell reads the brackets of an IPv6 address as a pattern
+			args += " --server '" + a + "'"
+		}
 	}
 	if t.Replace != "" {
 		rejoin = " --replace"
@@ -880,6 +992,14 @@ func workNames(work []nodes.Work, f func(nodes.Work) bool) string {
 func (s *Server) registerNodes() {
 	s.registerEmulation()
 	tags := []string{"Nodes"}
+	s.mux.HandleFunc("GET "+link.Path, s.serveNodeLink)
+	s.api.OpenAPI().AddOperation(&huma.Operation{OperationID: "node-link", Method: http.MethodGet, Path: link.Path, Tags: tags, Security: []map[string][]string{},
+		Summary: "Where machines of this Kild connect over HTTP (WebSocket)",
+		Description: "For Kild on other machines only. It upgrades to a WebSocket whose binary messages carry the same TLS 1.3 connection a machine makes to the node address: with this installation's own certificates on both " +
+			"sides, so whatever stands in between can neither read nor change it. Needs no sign-in, and a login page or a firewall in front of Kild has to leave this path out. Open only while a node exists or a join command still works " +
+			"(404 node_link_closed) and cluster.https.enabled is on (404 node_link_off). Refuses web pages (403 node_link_browser) and says when a proxy drops the headers of a WebSocket (426 upgrade_required).",
+		Responses: map[string]*huma.Response{"101": {Description: "Switching to the WebSocket protocol."}},
+	})
 	type nodeOut struct{ Body nodes.Node }
 	type nodePath struct {
 		ID string `path:"id" doc:"A node's id or name."`
@@ -921,12 +1041,16 @@ func (s *Server) registerNodes() {
 		Body struct {
 			Name    string `json:"name,omitempty" maxLength:"40" doc:"What to call the machine. Empty: its host name."`
 			Replace string `json:"replace,omitempty" doc:"A node whose place the machine takes, with its name and id: after a new disk, or a restored backup."`
+			Via     string `json:"via,omitempty" enum:"tcp,http" doc:"How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. Empty: http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it."`
+			Server  string `json:"server,omitempty" maxLength:"300" doc:"For tcp: an address of this server that the machine reaches directly, such as 192.168.1.5, a Tailscale address or a public IP. Needed behind a tunnel or proxy (422 address_needed names this server's own)."`
+			Keep    bool   `json:"keep,omitempty" doc:"Use that address for the next nodes too (the setting cluster.advertise)."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-node-join-token", Method: http.MethodPost, Path: "/v1/nodes/join-tokens", Tags: tags, DefaultStatus: http.StatusCreated,
 		Summary: "Make a command that adds a machine",
 		Description: "The answer holds the whole command. It works once and for cluster.join.ttl, and its token is shown only here. " +
-			"The token carries the hash of this installation's certificate, so the machine knows it talks to the right server before it sends the secret. Opens the node address if it was closed."},
+			"The token carries the hash of this installation's certificate, so the machine knows it talks to the right server before it sends the secret. Opens the node address if it was closed. " +
+			"ways holds the command for both ways a machine can connect, and command the one for via."},
 		func(ctx context.Context, in *nodeTokenIn) (*struct {
 			CacheControl string `header:"Cache-Control"`
 			Body         NodeJoin
@@ -940,12 +1064,25 @@ func (s *Server) registerNodes() {
 					return nil, s.fail(err)
 				}
 			}
-			t, err := s.nodes.CreateToken(ctx, strings.TrimSpace(in.Body.Name), strings.TrimSpace(in.Body.Replace))
+			t, err := s.nodes.CreateToken(ctx, nodes.NewToken{Name: strings.TrimSpace(in.Body.Name), Replace: strings.TrimSpace(in.Body.Replace),
+				Via: nodes.Via{Via: in.Body.Via, Server: strings.TrimSpace(in.Body.Server), Keep: in.Body.Keep}})
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			out := NodeJoin{JoinToken: *t, Listener: s.nodes.Listener(ctx)}
-			out.Command, out.Rejoin = s.joinCommands(t)
+			if in.Body.Keep {
+				s.publishSetting(ctx, config.Ref{Scope: config.ScopeInstance}, link.SetAdvertise.Key)
+			}
+			out := NodeJoin{JoinToken: *t, Ways: []NodeJoinWay{}, Listener: s.nodes.Listener(ctx)}
+			for _, w := range t.Ways {
+				jw := NodeJoinWay{Way: w}
+				if len(w.Servers) > 0 {
+					jw.Command, jw.Rejoin = s.joinCommands(t, w.Via)
+				}
+				if w.Via == t.Via {
+					out.Command, out.Rejoin = jw.Command, jw.Rejoin
+				}
+				out.Ways = append(out.Ways, jw)
+			}
 			return &struct {
 				CacheControl string `header:"Cache-Control"`
 				Body         NodeJoin
@@ -953,13 +1090,35 @@ func (s *Server) registerNodes() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-node-join-token", Method: http.MethodGet, Path: "/v1/nodes/join-tokens/{id}", Tags: tags,
-		Summary: "A join command's progress", Description: "nodeId is set once a machine used it. The token itself is never shown again."},
+		Summary: "A join command's progress", Description: "nodeId is set once a machine used it, and blocked while one says that TCP does not get through. The token itself is never shown again."},
 		func(ctx context.Context, in *idPath) (*struct{ Body nodes.JoinToken }, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Read)
 			if err != nil {
 				return nil, s.fail(err)
 			}
 			t, err := s.nodes.Token(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body nodes.JoinToken }{*t}, nil
+		})
+
+	type nodeTokenViaIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			Via string `json:"via" enum:"tcp,http" doc:"http: the machine goes on that way. tcp: it goes on trying."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "update-node-join-token", Method: http.MethodPatch, Path: "/v1/nodes/join-tokens/{id}", Tags: tags,
+		Summary: "Use HTTP instead for a machine whose TCP is blocked",
+		Description: "For a machine that ran the command for tcp, does not get through, and waits (blocked). It asks every few seconds and goes on by itself. " +
+			"409 when no machine has said so: then run the command for http, which the answer to creating it holds too."},
+		func(ctx context.Context, in *nodeTokenViaIn) (*struct{ Body nodes.JoinToken }, error) {
+			ctx, err := s.nodesAdmin(ctx, authz.Manage)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			t, err := s.nodes.SetTokenVia(ctx, in.ID, in.Body.Via)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -994,16 +1153,22 @@ func (s *Server) registerNodes() {
 			Name            string    `json:"name,omitempty" maxLength:"40" doc:"Empty: as it is."`
 			Region          *string   `json:"region,omitempty" maxLength:"40" doc:"Which region it counts for, like eu-west: services can ask for replicas per region. Empty text: none."`
 			Public          *bool     `json:"public,omitempty" doc:"It serves public traffic: a router runs there with the certificates of the names it serves, and its address is published. Only for machines you trust with those."`
-			PublicAddresses *[]string `json:"publicAddresses,omitempty" maxItems:"10" doc:"Where visitors reach it. Empty: the address its connection comes from."`
+			PublicAddresses *[]string `json:"publicAddresses,omitempty" maxItems:"10" doc:"Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP."`
+			Via             string    `json:"via,omitempty" enum:"tcp,http" doc:"Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP is blocked takes http the next time it asks."`
+			Server          string    `json:"server,omitempty" maxLength:"300" doc:"For tcp: an address of this server that the node reaches directly. Needed behind a tunnel or proxy (422 address_needed names this server's own)."`
+			Keep            bool      `json:"keep,omitempty" doc:"Use that address for the next nodes too (the setting cluster.advertise). Only once the node connects by it: 409 for one that is away."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "update-node-settings", Method: http.MethodPatch, Path: "/v1/nodes/{id}", Tags: tags,
-		Summary: "Rename a node, or change its region and whether it serves public traffic",
+		Summary: "Rename a node, or change its region, how it connects and whether it serves public traffic",
 		Description: "Its id stays, and so does everything on it. Settings that name a node (sandbox.node) are not changed along. What runs there is not moved by a new region: that counts from the next deployment on. " +
 			"For the server's own machine only region can be set (the setting placement.server_region)."},
 		func(ctx context.Context, in *nodeRenameIn) (*nodeOut, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Manage)
-			if err == nil && in.ID == nodes.ServerID && in.Body.Region != nil && in.Body.Name == "" && in.Body.Public == nil && in.Body.PublicAddresses == nil {
+			if err == nil && in.Body.Keep { // it writes a setting, and those ask for this (settingTarget)
+				err = s.Auth.Lasting(principalFrom(ctx))
+			}
+			if err == nil && in.ID == nodes.ServerID && in.Body.Region != nil && in.Body.Name == "" && in.Body.Public == nil && in.Body.PublicAddresses == nil && in.Body.Via+in.Body.Server == "" {
 				if err = nodes.CheckRegion(*in.Body.Region); err == nil {
 					err = s.cfg.Set(config.Ref{Scope: config.ScopeInstance}, placement.SetServerRegion.Key, *in.Body.Region, store.Actor(ctx))
 				}
@@ -1013,7 +1178,7 @@ func (s *Server) registerNodes() {
 				return &nodeOut{s.serverNode()}, nil
 			}
 			if err == nil {
-				err = notServer(in.ID, "renamed, and it always serves public traffic")
+				err = notServer(in.ID, "renamed or connected another way, and it always serves public traffic")
 			}
 			if err != nil {
 				return nil, s.fail(err)
@@ -1030,6 +1195,14 @@ func (s *Server) registerNodes() {
 			if v := (nodes.Serving{Region: in.Body.Region, Public: in.Body.Public, Addresses: in.Body.PublicAddresses}); v != (nodes.Serving{}) {
 				if err := s.nodes.SetServing(ctx, n.ID, v); err != nil {
 					return nil, s.fail(err)
+				}
+			}
+			if at := strings.TrimSpace(in.Body.Server); in.Body.Via != "" || at != "" { // last: it may fail
+				if err := s.nodes.SetVia(ctx, n.ID, nodes.Via{Via: cmp.Or(in.Body.Via, link.ViaTCP), Server: at, Keep: in.Body.Keep}); err != nil {
+					return nil, s.fail(err)
+				}
+				if in.Body.Keep {
+					s.publishSetting(ctx, config.Ref{Scope: config.ScopeInstance}, link.SetAdvertise.Key)
 				}
 			}
 			return show(ctx, n.ID)

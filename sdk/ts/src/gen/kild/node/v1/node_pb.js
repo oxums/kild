@@ -16,6 +16,21 @@
 // HTTP/2 client and the node the HTTP/2 server on that one connection. A
 // refusal is an ordinary HTTP answer with a Refusal as protobuf JSON.
 //
+// Where the server is only reached through its dashboard's address (D425), the
+// same bytes travel in a WebSocket at /v1/node-link: TLS 1.3 with the same root
+// and certificates runs inside it, so whoever carries it can only cut it. The
+// messages below do not know the difference. Which of the two ways a machine
+// uses is a person's choice (D426): it never changes that by itself, but says at
+// the dashboard's address when TCP does not get through (ReportBlocked), and goes
+// over when it is told to (SetVia).
+//
+// Two more things use the listener, each with the node's certificate and the
+// boot id of its tunnel in the header Kild-Boot: "GET /packets" with "Upgrade:
+// kild-packets" carries WireGuard's packets where UDP does not get through
+// (D427, framing in core/nodes/link/packets.go), and the paths a part of the
+// server registered take the node's own HTTP requests, such as image pulls
+// under /v2/ (D428, core/nodes/https.go, Handle).
+//
 // A node older or newer than the server must still be able to say who it is,
 // renew and be updated, so TunnelHello, TunnelWelcome, Refusal, Renew and
 // Update only ever gain optional fields.
@@ -30,7 +45,7 @@ import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2
  * Describes the file kild/node/v1/node.proto.
  */
 export const file_kild_node_v1_node = /*@__PURE__*/
-  fileDesc("ChdraWxkL25vZGUvdjEvbm9kZS5wcm90bxIMa2lsZC5ub2RlLnYxInwKCU5vZGVGYWN0cxIQCghob3N0bmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEgoKAm9zGAMgASgJEgwKBGFyY2gYBCABKAkSDgoGa2VybmVsGAUgASgJEg8KB21hY2hpbmUYBiABKAkSEQoJYWRkcmVzc2VzGAcgAygJIocBCgtKb2luUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAkSCwoDY3NyGAMgASgMEiYKBWZhY3RzGAQgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgdyZXBsYWNlGAUgASgIEhAKCHNlcGFyYXRlGAYgASgIIlwKDEpvaW5SZXNwb25zZRIPCgdub2RlX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLY2VydGlmaWNhdGUYAyABKAwSGAoQc2VydmVyX2FkZHJlc3NlcxgEIAMoCSIsCgxSZW5ld1JlcXVlc3QSCwoDY3NyGAEgASgMEg8KB2Jvb3RfaWQYAiABKAkiJAoNUmVuZXdSZXNwb25zZRITCgtjZXJ0aWZpY2F0ZRgBIAEoDCJmCgtUdW5uZWxIZWxsbxIPCgdib290X2lkGAEgASgJEg0KBWluZGV4GAIgASgNEiYKBWZhY3RzGAMgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgd0aW1lX21zGAQgASgDIsYBCg1UdW5uZWxXZWxjb21lEhEKCW5vZGVfbmFtZRgBIAEoCRIWCg5zZXJ2ZXJfdmVyc2lvbhgCIAEoCRITCgtjb25uZWN0aW9ucxgDIAEoDRIcChRoZWFydGJlYXRfdGltZW91dF9tcxgEIAEoAxIWCg5tYXhfYmFja29mZl9tcxgFIAEoAxIQCghyZW5ld19hdBgGIAEoARIYChBzZXJ2ZXJfYWRkcmVzc2VzGAcgAygJEhMKC21heF9zdHJlYW1zGAggASgNImUKB1JlZnVzYWwSDAoEY29kZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgsKA2ZpeBgDIAEoCRIWCg5yZXRyeV9hZnRlcl9tcxgEIAEoAxIWCg5zZXJ2ZXJfdGltZV9tcxgFIAEoAyJmChBIZWFydGJlYXRSZXF1ZXN0EhYKDnNlcnZlcl92ZXJzaW9uGAEgASgJEhgKEHNlcnZlcl9hZGRyZXNzZXMYAiADKAkSEQoJbm9kZV9uYW1lGAMgASgJEg0KBXJlbmV3GAQgASgIIsEBChFIZWFydGJlYXRSZXNwb25zZRIRCgljcHVfY29yZXMYASABKAESDAoEbG9hZBgCIAEoARIUCgxtZW1vcnlfdG90YWwYAyABKAQSGAoQbWVtb3J5X2F2YWlsYWJsZRgEIAEoBBISCgpkaXNrX3RvdGFsGAUgASgEEhEKCWRpc2tfZnJlZRgGIAEoBBIeChZjZXJ0aWZpY2F0ZV9leHBpcmVzX21zGAcgASgDEhQKDHVwZGF0ZV9lcnJvchgIIAEoCSIgCg1VcGRhdGVSZXF1ZXN0Eg8KB3ZlcnNpb24YASABKAkiEAoOVXBkYXRlUmVzcG9uc2UiRgoSU2V0UmVnaXN0cnlSZXF1ZXN0EgwKBGhvc3QYASABKAkSEAoIdXNlcm5hbWUYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkiFQoTU2V0UmVnaXN0cnlSZXNwb25zZTKOAQoLTm9kZVNlcnZpY2USPQoESm9pbhIZLmtpbGQubm9kZS52MS5Kb2luUmVxdWVzdBoaLmtpbGQubm9kZS52MS5Kb2luUmVzcG9uc2USQAoFUmVuZXcSGi5raWxkLm5vZGUudjEuUmVuZXdSZXF1ZXN0Ghsua2lsZC5ub2RlLnYxLlJlbmV3UmVzcG9uc2Uy+QEKEE5vZGVBZ2VudFNlcnZpY2USTAoJSGVhcnRiZWF0Eh4ua2lsZC5ub2RlLnYxLkhlYXJ0YmVhdFJlcXVlc3QaHy5raWxkLm5vZGUudjEuSGVhcnRiZWF0UmVzcG9uc2USQwoGVXBkYXRlEhsua2lsZC5ub2RlLnYxLlVwZGF0ZVJlcXVlc3QaHC5raWxkLm5vZGUudjEuVXBkYXRlUmVzcG9uc2USUgoLU2V0UmVnaXN0cnkSIC5raWxkLm5vZGUudjEuU2V0UmVnaXN0cnlSZXF1ZXN0GiEua2lsZC5ub2RlLnYxLlNldFJlZ2lzdHJ5UmVzcG9uc2VCM1oxZ2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9ub2RlL3YxO25vZGV2MWIGcHJvdG8z");
+  fileDesc("ChdraWxkL25vZGUvdjEvbm9kZS5wcm90bxIMa2lsZC5ub2RlLnYxInwKCU5vZGVGYWN0cxIQCghob3N0bmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEgoKAm9zGAMgASgJEgwKBGFyY2gYBCABKAkSDgoGa2VybmVsGAUgASgJEg8KB21hY2hpbmUYBiABKAkSEQoJYWRkcmVzc2VzGAcgAygJIocBCgtKb2luUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAkSCwoDY3NyGAMgASgMEiYKBWZhY3RzGAQgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgdyZXBsYWNlGAUgASgIEhAKCHNlcGFyYXRlGAYgASgIIlwKDEpvaW5SZXNwb25zZRIPCgdub2RlX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLY2VydGlmaWNhdGUYAyABKAwSGAoQc2VydmVyX2FkZHJlc3NlcxgEIAMoCSIsCgxSZW5ld1JlcXVlc3QSCwoDY3NyGAEgASgMEg8KB2Jvb3RfaWQYAiABKAkiJAoNUmVuZXdSZXNwb25zZRITCgtjZXJ0aWZpY2F0ZRgBIAEoDCKJAQoUUmVwb3J0QmxvY2tlZFJlcXVlc3QSEAoIdG9rZW5faWQYASABKAkSDgoGc2VjcmV0GAIgASgJEhAKCGhvc3RuYW1lGAMgASgJEg8KB2Jvb3RfaWQYBCABKAkSDwoHYWRkcmVzcxgFIAEoCRIMCgRraW5kGAYgASgJEg0KBXdhaXRzGAcgASgIIkMKFVJlcG9ydEJsb2NrZWRSZXNwb25zZRIQCgh1c2VfaHR0cBgBIAEoCBIYChBzZXJ2ZXJfYWRkcmVzc2VzGAIgAygJIoQBCgtUdW5uZWxIZWxsbxIPCgdib290X2lkGAEgASgJEg0KBWluZGV4GAIgASgNEiYKBWZhY3RzGAMgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgd0aW1lX21zGAQgASgDEg0KBWh0dHBzGAUgASgIEg0KBXRyaWFsGAYgASgIIsYBCg1UdW5uZWxXZWxjb21lEhEKCW5vZGVfbmFtZRgBIAEoCRIWCg5zZXJ2ZXJfdmVyc2lvbhgCIAEoCRITCgtjb25uZWN0aW9ucxgDIAEoDRIcChRoZWFydGJlYXRfdGltZW91dF9tcxgEIAEoAxIWCg5tYXhfYmFja29mZl9tcxgFIAEoAxIQCghyZW5ld19hdBgGIAEoARIYChBzZXJ2ZXJfYWRkcmVzc2VzGAcgAygJEhMKC21heF9zdHJlYW1zGAggASgNImUKB1JlZnVzYWwSDAoEY29kZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgsKA2ZpeBgDIAEoCRIWCg5yZXRyeV9hZnRlcl9tcxgEIAEoAxIWCg5zZXJ2ZXJfdGltZV9tcxgFIAEoAyJmChBIZWFydGJlYXRSZXF1ZXN0EhYKDnNlcnZlcl92ZXJzaW9uGAEgASgJEhgKEHNlcnZlcl9hZGRyZXNzZXMYAiADKAkSEQoJbm9kZV9uYW1lGAMgASgJEg0KBXJlbmV3GAQgASgIIsEBChFIZWFydGJlYXRSZXNwb25zZRIRCgljcHVfY29yZXMYASABKAESDAoEbG9hZBgCIAEoARIUCgxtZW1vcnlfdG90YWwYAyABKAQSGAoQbWVtb3J5X2F2YWlsYWJsZRgEIAEoBBISCgpkaXNrX3RvdGFsGAUgASgEEhEKCWRpc2tfZnJlZRgGIAEoBBIeChZjZXJ0aWZpY2F0ZV9leHBpcmVzX21zGAcgASgDEhQKDHVwZGF0ZV9lcnJvchgIIAEoCSIgCg1VcGRhdGVSZXF1ZXN0Eg8KB3ZlcnNpb24YASABKAkiEAoOVXBkYXRlUmVzcG9uc2UiWQoSU2V0UmVnaXN0cnlSZXF1ZXN0EgwKBGhvc3QYASABKAkSEAoIdXNlcm5hbWUYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkSEQoJb3Zlcl9saW5rGAQgASgIIhUKE1NldFJlZ2lzdHJ5UmVzcG9uc2UiNwoNU2V0VmlhUmVxdWVzdBIMCgRodHRwGAEgASgIEhgKEHNlcnZlcl9hZGRyZXNzZXMYAiADKAkiEAoOU2V0VmlhUmVzcG9uc2Uy6AEKC05vZGVTZXJ2aWNlEj0KBEpvaW4SGS5raWxkLm5vZGUudjEuSm9pblJlcXVlc3QaGi5raWxkLm5vZGUudjEuSm9pblJlc3BvbnNlEkAKBVJlbmV3Ehoua2lsZC5ub2RlLnYxLlJlbmV3UmVxdWVzdBobLmtpbGQubm9kZS52MS5SZW5ld1Jlc3BvbnNlElgKDVJlcG9ydEJsb2NrZWQSIi5raWxkLm5vZGUudjEuUmVwb3J0QmxvY2tlZFJlcXVlc3QaIy5raWxkLm5vZGUudjEuUmVwb3J0QmxvY2tlZFJlc3BvbnNlMr4CChBOb2RlQWdlbnRTZXJ2aWNlEkwKCUhlYXJ0YmVhdBIeLmtpbGQubm9kZS52MS5IZWFydGJlYXRSZXF1ZXN0Gh8ua2lsZC5ub2RlLnYxLkhlYXJ0YmVhdFJlc3BvbnNlEkMKBlVwZGF0ZRIbLmtpbGQubm9kZS52MS5VcGRhdGVSZXF1ZXN0Ghwua2lsZC5ub2RlLnYxLlVwZGF0ZVJlc3BvbnNlElIKC1NldFJlZ2lzdHJ5EiAua2lsZC5ub2RlLnYxLlNldFJlZ2lzdHJ5UmVxdWVzdBohLmtpbGQubm9kZS52MS5TZXRSZWdpc3RyeVJlc3BvbnNlEkMKBlNldFZpYRIbLmtpbGQubm9kZS52MS5TZXRWaWFSZXF1ZXN0Ghwua2lsZC5ub2RlLnYxLlNldFZpYVJlc3BvbnNlQjNaMWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvbm9kZS92MTtub2RldjFiBnByb3RvMw");
 
 /**
  * Describes the message kild.node.v1.NodeFacts.
@@ -68,67 +83,95 @@ export const RenewResponseSchema = /*@__PURE__*/
   messageDesc(file_kild_node_v1_node, 4);
 
 /**
+ * Describes the message kild.node.v1.ReportBlockedRequest.
+ * Use `create(ReportBlockedRequestSchema)` to create a new message.
+ */
+export const ReportBlockedRequestSchema = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 5);
+
+/**
+ * Describes the message kild.node.v1.ReportBlockedResponse.
+ * Use `create(ReportBlockedResponseSchema)` to create a new message.
+ */
+export const ReportBlockedResponseSchema = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 6);
+
+/**
  * Describes the message kild.node.v1.TunnelHello.
  * Use `create(TunnelHelloSchema)` to create a new message.
  */
 export const TunnelHelloSchema = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 5);
+  messageDesc(file_kild_node_v1_node, 7);
 
 /**
  * Describes the message kild.node.v1.TunnelWelcome.
  * Use `create(TunnelWelcomeSchema)` to create a new message.
  */
 export const TunnelWelcomeSchema = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 6);
+  messageDesc(file_kild_node_v1_node, 8);
 
 /**
  * Describes the message kild.node.v1.Refusal.
  * Use `create(RefusalSchema)` to create a new message.
  */
 export const RefusalSchema = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 7);
+  messageDesc(file_kild_node_v1_node, 9);
 
 /**
  * Describes the message kild.node.v1.HeartbeatRequest.
  * Use `create(HeartbeatRequestSchema)` to create a new message.
  */
 export const HeartbeatRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 8);
+  messageDesc(file_kild_node_v1_node, 10);
 
 /**
  * Describes the message kild.node.v1.HeartbeatResponse.
  * Use `create(HeartbeatResponseSchema)` to create a new message.
  */
 export const HeartbeatResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 9);
+  messageDesc(file_kild_node_v1_node, 11);
 
 /**
  * Describes the message kild.node.v1.UpdateRequest.
  * Use `create(UpdateRequestSchema)` to create a new message.
  */
 export const UpdateRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 10);
+  messageDesc(file_kild_node_v1_node, 12);
 
 /**
  * Describes the message kild.node.v1.UpdateResponse.
  * Use `create(UpdateResponseSchema)` to create a new message.
  */
 export const UpdateResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 11);
+  messageDesc(file_kild_node_v1_node, 13);
 
 /**
  * Describes the message kild.node.v1.SetRegistryRequest.
  * Use `create(SetRegistryRequestSchema)` to create a new message.
  */
 export const SetRegistryRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 12);
+  messageDesc(file_kild_node_v1_node, 14);
 
 /**
  * Describes the message kild.node.v1.SetRegistryResponse.
  * Use `create(SetRegistryResponseSchema)` to create a new message.
  */
 export const SetRegistryResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 13);
+  messageDesc(file_kild_node_v1_node, 15);
+
+/**
+ * Describes the message kild.node.v1.SetViaRequest.
+ * Use `create(SetViaRequestSchema)` to create a new message.
+ */
+export const SetViaRequestSchema = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 16);
+
+/**
+ * Describes the message kild.node.v1.SetViaResponse.
+ * Use `create(SetViaResponseSchema)` to create a new message.
+ */
+export const SetViaResponseSchema = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 17);
 
 /**
  * @generated from service kild.node.v1.NodeService

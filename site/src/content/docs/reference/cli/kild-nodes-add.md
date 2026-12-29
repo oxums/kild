@@ -13,6 +13,12 @@ Prints one command to run on the new machine: it installs Kild's agent there and
 joins. It works once and for cluster.join.ttl (1 hour). On a terminal, kild then
 waits and shows the machine's progress; stop with Ctrl+C, the command keeps working.
 
+--via says how the machine connects, and it keeps to that. tcp is faster and best
+for moving built images. http is slower and works without an open port. Left out,
+it is http where this Kild is reached through a tunnel or proxy, and tcp
+otherwise. Behind one, tcp needs --at: an address of this server that the machine
+reaches directly.
+
 ## Usage
 
 ```sh
@@ -23,7 +29,8 @@ kild nodes add [name] [flags]
 
 ```sh
   kild nodes add
-  kild nodes add berlin-1
+  kild nodes add berlin-1 --via http
+  kild nodes add --via tcp --at 192.168.1.5 --keep
   kild nodes add --replace berlin-1   # the machine takes that node's place
 ```
 
@@ -31,13 +38,16 @@ kild nodes add [name] [flags]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--at` | `string` | none | for tcp: an address of the Kild server that the machine reaches directly, such as its LAN, Tailscale or public IP |
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
+| `--keep` | `bool` | `false` | use --at for the next nodes too (the setting cluster.advertise) |
 | `--no-wait` | `bool` | `false` | only print the command |
 | `--replace` | `string` | none | a node whose place the machine takes, with its name: after a new disk or a restored backup |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
+| `--via` | `string` | none | how the machine connects: tcp (faster, best for moving built images) or http (slower, works without an open port) |
 
 ## Global flags
 

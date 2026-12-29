@@ -15,7 +15,7 @@ import { Switch } from "@/ui/switch";
 import type { MeshMember, MeshOverview } from "./api";
 import { clock } from "./logic";
 import { pathMenu } from "./menus";
-import { cannotRelay, latencyText, pairText, pairTitle, PATH_WORD, pathMeaning, who, titleOf } from "./mesh-logic";
+import { cannotRelay, latencyText, pairText, pairTitle, pathMeaning, pathTitle, who, titleOf } from "./mesh-logic";
 import { LineMark } from "./MeshPicture";
 import { Section } from "./NodeSheet";
 import * as ops from "./ops";
@@ -73,7 +73,7 @@ export function PathSheet({ id, o, now, onClose }: { id: string | undefined; o: 
           <div className="rounded-lg bg-surface-2 px-3.5 py-3">
             <div className="flex h-6 items-center gap-2 text-[13px]">
               <LineMark state={p.state} />
-              <span className={p.state === "down" ? "font-medium text-crashed" : "font-medium text-fg"}>{PATH_WORD[p.state]}</span>
+              <span className={p.state === "down" ? "font-medium text-crashed" : "font-medium text-fg"}>{pathTitle(p)}</span>
               <span className="flex-1" />
               {ms && <span className="tabular text-xs text-fg-muted">{ms} there and back</span>}
             </div>
@@ -86,7 +86,7 @@ export function PathSheet({ id, o, now, onClose }: { id: string | undefined; o: 
             {p.since && <p className="tabular mt-1.5 text-2xs text-fg-subtle">Since {clock(p.since, now)}</p>}
           </div>
           {p.fix && (
-            <Section title={p.state === "relayed" ? "To make it direct" : "The fix"}>
+            <Section title={ops.works(p) ? "To make it direct" : "The fix"}>
               <p className="text-xs text-pretty text-fg select-text">
                 <SettingText text={sentence(p.fix)} />
               </p>

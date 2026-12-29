@@ -99,14 +99,30 @@ func (p *plain) Read(b []byte) (int, error) { return p.r.Read(b) }
 // OpenTunnel is the node's half of the upgrade. The error is a *Refused when the
 // server answered no.
 func OpenTunnel(ctx context.Context, conn *tls.Conn, hello *nodev1.TunnelHello, timeout time.Duration) (net.Conn, *nodev1.TunnelWelcome, error) {
-	_ = conn.SetDeadline(time.Now().Add(timeout))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ServerName+"/tunnel", nil)
+	c, h, err := upgraded(ctx, conn, "/tunnel", upgrade, http.Header{helloHeader: {encode(hello)}}, timeout)
 	if err != nil {
 		return nil, nil, err
 	}
+	welcome := &nodev1.TunnelWelcome{}
+	if err := decode(h.Get(welcomeHeader), welcome); err != nil {
+		return nil, nil, fmt.Errorf("%w: its welcome is unreadable: %w", ErrAnswer, err)
+	}
+	return c, welcome, nil
+}
+
+// ErrAnswer: the server did answer, so nothing in between ended the connection.
+var ErrAnswer = errors.New("the server did not open the connection")
+
+// upgraded turns a connection to the server into something else than HTTP.
+func upgraded(ctx context.Context, conn *tls.Conn, path, to string, h http.Header, timeout time.Duration) (net.Conn, http.Header, error) {
+	_ = conn.SetDeadline(time.Now().Add(timeout))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ServerName+path, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	req.Header = h
 	req.Header.Set("Connection", "Upgrade")
-	req.Header.Set("Upgrade", upgrade)
-	req.Header.Set(helloHeader, encode(hello))
+	req.Header.Set("Upgrade", to)
 	if err := req.Write(conn); err != nil {
 		return nil, nil, fmt.Errorf("open the connection to the server: %w", err)
 	}
@@ -118,18 +134,17 @@ func OpenTunnel(ctx context.Context, conn *tls.Conn, hello *nodev1.TunnelHello, 
 	if res.StatusCode != http.StatusSwitchingProtocols {
 		defer func() { _ = res.Body.Close() }()
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+		if to == packetsUpgrade && res.StatusCode == http.StatusNotFound {
+			return nil, nil, ErrNoPackets
+		}
 		ref := &nodev1.Refusal{}
 		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(b, ref); err != nil || ref.Code == "" {
-			return nil, nil, fmt.Errorf("the server answered %s instead of opening the connection", res.Status)
+			return nil, nil, fmt.Errorf("%w: it answered %s", ErrAnswer, res.Status)
 		}
 		return nil, nil, &Refused{ref}
 	}
-	welcome := &nodev1.TunnelWelcome{}
-	if err := decode(res.Header.Get(welcomeHeader), welcome); err != nil {
-		return nil, nil, fmt.Errorf("read the server's welcome: %w", err)
-	}
 	_ = conn.SetDeadline(time.Time{})
-	return &plain{Conn: conn, r: br}, welcome, nil
+	return &plain{Conn: conn, r: br}, res.Header, nil
 }
 
 // ReadHello reads a tunnel request on the server.
@@ -147,12 +162,16 @@ func ReadHello(r *http.Request) (*nodev1.TunnelHello, error) {
 // AcceptTunnel is the server's half of the upgrade: it answers 101 and returns
 // the bare connection.
 func AcceptTunnel(w http.ResponseWriter, welcome *nodev1.TunnelWelcome, timeout time.Duration) (net.Conn, error) {
+	return takeOver(w, upgrade, welcomeHeader+": "+encode(welcome)+"\r\n", timeout)
+}
+
+func takeOver(w http.ResponseWriter, to, header string, timeout time.Duration) (net.Conn, error) {
 	c, rw, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		return nil, err
 	}
 	_ = c.SetDeadline(time.Now().Add(timeout))
-	_, err = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: %s\r\n%s: %s\r\n\r\n", upgrade, welcomeHeader, encode(welcome))
+	_, err = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: %s\r\n%s\r\n", to, header)
 	if err = errors.Join(err, rw.Flush()); err != nil {
 		_ = c.Close()
 		return nil, err
@@ -161,10 +180,14 @@ func AcceptTunnel(w http.ResponseWriter, welcome *nodev1.TunnelWelcome, timeout 
 	return &plain{Conn: c, r: rw.Reader}, nil
 }
 
+// quietest is how long a connection may carry nothing. Proxies end silent ones:
+// nginx and Traefik after 60 s, Cloudflare after 100 s.
+const quietest = 25 * time.Second
+
 // timing turns "silent for this long means dead" into HTTP/2's own checks: ask
 // after half of it, give the answer the other half.
 func timing(silence time.Duration, c *http.HTTP2Config) *http.HTTP2Config {
-	c.SendPingTimeout, c.PingTimeout, c.WriteByteTimeout = silence/2, silence/2, silence
+	c.SendPingTimeout, c.PingTimeout, c.WriteByteTimeout = min(silence/2, quietest), silence/2, silence
 	return c
 }
 

@@ -337,10 +337,18 @@ jobs:
 
   # A real server and a real node, as two containers that boot systemd: join, a sandbox there, a crashed
   # server, a cut link, drain and remove. scripts/two-nodes.sh does it all, here and on a laptop with Docker.
+  # Once more with nothing between the two but a reverse proxy on 443 (D425): join over HTTP, services on both,
+  # images, over to TCP and back, and how long a big image takes each way (the lines that start with MEASURED).
   two-nodes:
-    name: two nodes
+    name: two nodes (${{ matrix.way }})
     needs: changes
     if: needs.changes.outputs.nodes == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { way: over TCP, args: "" }
+          - { way: over HTTP, args: --http }
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -357,7 +365,7 @@ jobs:
           key: go-two-nodes-${{ hashFiles('go.sum') }}
           restore-keys: go-two-nodes-
       - name: Two nodes
-        run: just two-nodes
+        run: just two-nodes ${{ matrix.args }}
 
   # The network between nodes (D353) with real WireGuard and nftables: three network namespaces that try to break
   # out of their environments, a 50 MB answer, one-way UDP and a dead server; then a real server and a real node.

@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -31,11 +32,16 @@ const registryMark = "# Written by Kild for the server's own registry. Do not ed
 
 const defaultCertsDir = "/etc/containerd/certs.d"
 
+// pulls: this component gets its images with containerd.
+func pulls(component string) bool {
+	return component == "c/container" || component == "c/gvisor" || component == "c/microvm"
+}
+
 // certsDirs are the hosts directories of this machine's containerd components.
 func (a *Agent) certsDirs(ctx context.Context) []string {
 	var out []string
 	for _, s := range a.host.List() {
-		if s.Component != "c/container" && s.Component != "c/gvisor" && s.Component != "c/microvm" {
+		if !pulls(s.Component) {
 			continue
 		}
 		rc, err := a.host.Config(ctx, s.ID)
@@ -64,7 +70,7 @@ func (a *Agent) leaveServer(ctx context.Context) (done bool) {
 	done = true
 	a.dropRouters(ctx)
 	for _, dir := range a.certsDirs(ctx) {
-		if err := writeRegistry(dir, "", "", ""); err != nil {
+		if err := writeRegistry(dir, "", "", "", ""); err != nil {
 			a.log.Warn("the login of the old server's registry stays", "err", err)
 		}
 	}
@@ -102,24 +108,31 @@ func (n *nodeService) SetRegistry(ctx context.Context, req *connect.Request[node
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("/username: a login has no control characters, and its name no colon"))
 		}
 	}
+	at := m.Host
+	if m.Host != "" && m.OverLink {
+		var err error
+		if at, err = n.r.pulls.open(&n.r.own, n.r.log); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+	}
 	for _, dir := range n.r.certs(ctx) {
-		if err := writeRegistry(dir, m.Host, m.Username, m.Password); err != nil {
+		if err := writeRegistry(dir, m.Host, at, m.Username, m.Password); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
 	return connect.NewResponse(&nodev1.SetRegistryResponse{}), nil
 }
 
-// writeRegistry leaves one hosts.toml of ours in dir, for host; none for "".
-func writeRegistry(dir, host, user, password string) error {
+// writeRegistry leaves one hosts.toml of ours in dir, for host; none for "". at is
+// where containerd really asks: host itself, or the node's own connection (pullProxy).
+func writeRegistry(dir, host, at, user, password string) error {
 	keep := ""
 	if host != "" {
 		i := strings.LastIndex(host, ":")
 		keep = host[:i] + "_" + host[i+1:] + "_" // containerd's own spelling of host:port, looked at first
 	}
-	old, _ := filepath.Glob(filepath.Join(dir, "*", "hosts.toml"))
-	for _, p := range old {
-		if b, err := os.ReadFile(p); err == nil && strings.HasPrefix(string(b), registryMark) && filepath.Base(filepath.Dir(p)) != keep {
+	for p := range ourLogins(dir) {
+		if filepath.Base(filepath.Dir(p)) != keep {
 			if err := os.RemoveAll(filepath.Dir(p)); err != nil {
 				return fmt.Errorf("remove the old login %s: %w", p, err)
 			}
@@ -128,7 +141,7 @@ func writeRegistry(dir, host, user, password string) error {
 	if host == "" {
 		return nil
 	}
-	url := "http://" + host
+	url := "http://" + at
 	text := registryMark + fmt.Sprintf("server = %q\n\n[host.%q]\n  capabilities = [\"pull\", \"resolve\"]\n  [host.%q.header]\n    Authorization = %q\n",
 		url, url, url, "Basic "+base64.StdEncoding.EncodeToString([]byte(user+":"+password)))
 	path := filepath.Join(dir, keep, "hosts.toml")
@@ -138,6 +151,45 @@ func writeRegistry(dir, host, user, password string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // as containerd's own; the file is root's alone
 		return fmt.Errorf("make %s: %w. Images Kild built cannot be pulled on this machine until it can write there", filepath.Dir(path), err)
 	}
+	return putLogin(path, text)
+}
+
+// ourLogins are the files that writeRegistry left in dir, with what they say.
+func ourLogins(dir string) map[string]string {
+	out := map[string]string{}
+	files, _ := filepath.Glob(filepath.Join(dir, "*", "hosts.toml"))
+	for _, p := range files {
+		if b, err := os.ReadFile(p); err == nil && strings.HasPrefix(string(b), registryMark) {
+			out[p] = string(b)
+		}
+	}
+	return out
+}
+
+var localPort = regexp.MustCompile(`http://127\.0\.0\.1:\d+`)
+
+// repoint has a login that the agent left when it stopped lead to the port it opens
+// now (pullProxy). Whoever else on this machine took the old one would be sent it.
+func (r *remote) repoint(ctx context.Context) {
+	for _, dir := range r.certs(ctx) {
+		for path, text := range ourLogins(dir) {
+			old := localPort.FindString(text)
+			if old == "" {
+				continue
+			}
+			at, err := r.pulls.open(&r.own, r.log)
+			if err == nil {
+				err = putLogin(path, strings.ReplaceAll(text, old, "http://"+at))
+			}
+			if err != nil {
+				_ = os.Remove(path)
+				r.log.Warn("images of the server cannot be pulled here until it gives this machine its login again", "err", err)
+			}
+		}
+	}
+}
+
+func putLogin(path, text string) error {
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(text), 0o600); err != nil {
 		return fmt.Errorf("write %s: %w. Images Kild built cannot be pulled on this machine until it can write there", path, err)

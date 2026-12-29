@@ -29,10 +29,12 @@ type memMesh struct {
 	tried    []string          // endpoints set while a peer was silent
 	again    []string          // node ids of peers that were started over
 	arrived  map[netip.Addr]bool
+	muted    [][]uint16 // every change of what is muted
 	rtt      map[netip.Addr]time.Duration
-	narrow   int   // the MTU of the link below
-	flushed  bool  // somebody removed the firewall rules
-	ruleErr  error // and they do not load
+	lost     func(e echo, endpoint string) bool // nil: every echo with an rtt comes back
+	narrow   int                                // the MTU of the link below
+	flushed  bool                               // somebody removed the firewall rules
+	ruleErr  error                              // and they do not load
 	noIPv6   bool
 	firewall networkv1.HostFirewall
 }
@@ -56,15 +58,18 @@ func (m *memDP) ensureMesh(_ context.Context, s meshSpec) (uint32, error) {
 	m.links[s.Dev], m.mesh = true, &s
 	for _, p := range s.Peers {
 		h := m.peers[p.PublicKey]
-		if h.Endpoint == "" && len(p.Endpoints) > 0 {
-			h.Endpoint = p.Endpoints[0]
+		if h.Endpoint == "" {
+			h.Endpoint = append(slices.Clone(p.Endpoints), p.Carrier)[0]
 		}
 		h.Allowed = p.Allowed
 		m.peers[p.PublicKey] = h
 	}
 	return port, nil
 }
-func (m *memDP) meshPeers(_ context.Context, dev string) (map[string]wgPeer, error) {
+func (m *memDP) meshPeers(ctx context.Context, dev string) (map[string]wgPeer, error) {
+	if ctx.Err() != nil { // as wg and nft, which do not start then
+		return nil, ctx.Err()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.links[dev] {
@@ -76,7 +81,10 @@ func (m *memDP) meshPeers(_ context.Context, dev string) (map[string]wgPeer, err
 	}
 	return out, nil
 }
-func (m *memDP) meshEndpoint(_ context.Context, _, key, endpoint string) error {
+func (m *memDP) meshEndpoint(ctx context.Context, _, key, endpoint string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := m.peers[key]
@@ -104,16 +112,31 @@ func (m *memDP) meshRefused(context.Context, string) (uint64, bool)       { retu
 func (m *memDP) hasIPv6() bool                                            { return !m.noIPv6 }
 func (m *memDP) forwards6() bool                                          { return !m.noIPv6 }
 func (m *memDP) hostFirewall() networkv1.HostFirewall                     { return m.firewall }
-func (m *memDP) ping(_ context.Context, _ netip.Addr, to []netip.Addr, _ time.Duration) map[netip.Addr]time.Duration {
+func (m *memDP) ping(_ context.Context, _ netip.Addr, to []echo, _ time.Duration) []time.Duration {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := map[netip.Addr]time.Duration{}
-	for _, a := range to {
-		if d, ok := m.rtt[a]; ok {
-			out[a] = d
+	out := make([]time.Duration, len(to))
+	for i, e := range to {
+		at := ""
+		for _, p := range m.peers {
+			if slices.Contains(p.Allowed, e.to.String()+"/32") {
+				at = p.Endpoint
+			}
+		}
+		if m.lost == nil || !m.lost(e, at) {
+			out[i] = m.rtt[e.to]
 		}
 	}
 	return out
+}
+func (m *memDP) meshMute(ctx context.Context, _ string, ports []uint16, _ time.Duration) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.muted = append(m.muted, ports)
+	return nil
 }
 
 // hear makes the kernel say something arrived from the peer with this key.

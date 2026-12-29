@@ -16,6 +16,21 @@
 // HTTP/2 client and the node the HTTP/2 server on that one connection. A
 // refusal is an ordinary HTTP answer with a Refusal as protobuf JSON.
 //
+// Where the server is only reached through its dashboard's address (D425), the
+// same bytes travel in a WebSocket at /v1/node-link: TLS 1.3 with the same root
+// and certificates runs inside it, so whoever carries it can only cut it. The
+// messages below do not know the difference. Which of the two ways a machine
+// uses is a person's choice (D426): it never changes that by itself, but says at
+// the dashboard's address when TCP does not get through (ReportBlocked), and goes
+// over when it is told to (SetVia).
+//
+// Two more things use the listener, each with the node's certificate and the
+// boot id of its tunnel in the header Kild-Boot: "GET /packets" with "Upgrade:
+// kild-packets" carries WireGuard's packets where UDP does not get through
+// (D427, framing in core/nodes/link/packets.go), and the paths a part of the
+// server registered take the node's own HTTP requests, such as image pulls
+// under /v2/ (D428, core/nodes/https.go, Handle).
+//
 // A node older or newer than the server must still be able to say who it is,
 // renew and be updated, so TunnelHello, TunnelWelcome, Refusal, Renew and
 // Update only ever gain optional fields.
@@ -61,6 +76,9 @@ const (
 	NodeServiceJoinProcedure = "/kild.node.v1.NodeService/Join"
 	// NodeServiceRenewProcedure is the fully-qualified name of the NodeService's Renew RPC.
 	NodeServiceRenewProcedure = "/kild.node.v1.NodeService/Renew"
+	// NodeServiceReportBlockedProcedure is the fully-qualified name of the NodeService's ReportBlocked
+	// RPC.
+	NodeServiceReportBlockedProcedure = "/kild.node.v1.NodeService/ReportBlocked"
 	// NodeAgentServiceHeartbeatProcedure is the fully-qualified name of the NodeAgentService's
 	// Heartbeat RPC.
 	NodeAgentServiceHeartbeatProcedure = "/kild.node.v1.NodeAgentService/Heartbeat"
@@ -69,6 +87,8 @@ const (
 	// NodeAgentServiceSetRegistryProcedure is the fully-qualified name of the NodeAgentService's
 	// SetRegistry RPC.
 	NodeAgentServiceSetRegistryProcedure = "/kild.node.v1.NodeAgentService/SetRegistry"
+	// NodeAgentServiceSetViaProcedure is the fully-qualified name of the NodeAgentService's SetVia RPC.
+	NodeAgentServiceSetViaProcedure = "/kild.node.v1.NodeAgentService/SetVia"
 )
 
 // NodeServiceClient is a client for the kild.node.v1.NodeService service.
@@ -81,6 +101,10 @@ type NodeServiceClient interface {
 	// client certificate names; one that expired is accepted for
 	// cluster.cert.expired_grace.
 	Renew(context.Context, *connect.Request[v1.RenewRequest]) (*connect.Response[v1.RenewResponse], error)
+	// Say, at the dashboard's address, that TCP does not get through, and ask
+	// whether to use HTTP instead (D426). The caller is the node its client
+	// certificate names, or a machine that shows the token it was to join with.
+	ReportBlocked(context.Context, *connect.Request[v1.ReportBlockedRequest]) (*connect.Response[v1.ReportBlockedResponse], error)
 }
 
 // NewNodeServiceClient constructs a client for the kild.node.v1.NodeService service. By default, it
@@ -106,13 +130,20 @@ func NewNodeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(nodeServiceMethods.ByName("Renew")),
 			connect.WithClientOptions(opts...),
 		),
+		reportBlocked: connect.NewClient[v1.ReportBlockedRequest, v1.ReportBlockedResponse](
+			httpClient,
+			baseURL+NodeServiceReportBlockedProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("ReportBlocked")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // nodeServiceClient implements NodeServiceClient.
 type nodeServiceClient struct {
-	join  *connect.Client[v1.JoinRequest, v1.JoinResponse]
-	renew *connect.Client[v1.RenewRequest, v1.RenewResponse]
+	join          *connect.Client[v1.JoinRequest, v1.JoinResponse]
+	renew         *connect.Client[v1.RenewRequest, v1.RenewResponse]
+	reportBlocked *connect.Client[v1.ReportBlockedRequest, v1.ReportBlockedResponse]
 }
 
 // Join calls kild.node.v1.NodeService.Join.
@@ -125,6 +156,11 @@ func (c *nodeServiceClient) Renew(ctx context.Context, req *connect.Request[v1.R
 	return c.renew.CallUnary(ctx, req)
 }
 
+// ReportBlocked calls kild.node.v1.NodeService.ReportBlocked.
+func (c *nodeServiceClient) ReportBlocked(ctx context.Context, req *connect.Request[v1.ReportBlockedRequest]) (*connect.Response[v1.ReportBlockedResponse], error) {
+	return c.reportBlocked.CallUnary(ctx, req)
+}
+
 // NodeServiceHandler is an implementation of the kild.node.v1.NodeService service.
 type NodeServiceHandler interface {
 	// Trade a join token and a signing request for a node certificate. The node
@@ -135,6 +171,10 @@ type NodeServiceHandler interface {
 	// client certificate names; one that expired is accepted for
 	// cluster.cert.expired_grace.
 	Renew(context.Context, *connect.Request[v1.RenewRequest]) (*connect.Response[v1.RenewResponse], error)
+	// Say, at the dashboard's address, that TCP does not get through, and ask
+	// whether to use HTTP instead (D426). The caller is the node its client
+	// certificate names, or a machine that shows the token it was to join with.
+	ReportBlocked(context.Context, *connect.Request[v1.ReportBlockedRequest]) (*connect.Response[v1.ReportBlockedResponse], error)
 }
 
 // NewNodeServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -156,12 +196,20 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(nodeServiceMethods.ByName("Renew")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeServiceReportBlockedHandler := connect.NewUnaryHandler(
+		NodeServiceReportBlockedProcedure,
+		svc.ReportBlocked,
+		connect.WithSchema(nodeServiceMethods.ByName("ReportBlocked")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.node.v1.NodeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeServiceJoinProcedure:
 			nodeServiceJoinHandler.ServeHTTP(w, r)
 		case NodeServiceRenewProcedure:
 			nodeServiceRenewHandler.ServeHTTP(w, r)
+		case NodeServiceReportBlockedProcedure:
+			nodeServiceReportBlockedHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -179,6 +227,10 @@ func (UnimplementedNodeServiceHandler) Renew(context.Context, *connect.Request[v
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.node.v1.NodeService.Renew is not implemented"))
 }
 
+func (UnimplementedNodeServiceHandler) ReportBlocked(context.Context, *connect.Request[v1.ReportBlockedRequest]) (*connect.Response[v1.ReportBlockedResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.node.v1.NodeService.ReportBlocked is not implemented"))
+}
+
 // NodeAgentServiceClient is a client for the kild.node.v1.NodeAgentService service.
 type NodeAgentServiceClient interface {
 	// The server's pulse on every connection, answered with the machine's use.
@@ -191,6 +243,10 @@ type NodeAgentServiceClient interface {
 	// Sent again after every connection and with every new certificate. An empty
 	// host forgets it.
 	SetRegistry(context.Context, *connect.Request[v1.SetRegistryRequest]) (*connect.Response[v1.SetRegistryResponse], error)
+	// Connect another way from now on (D426). The node opens a connection that way
+	// first and waits for the server's call on it. When that fails nothing changes,
+	// and the error says why.
+	SetVia(context.Context, *connect.Request[v1.SetViaRequest]) (*connect.Response[v1.SetViaResponse], error)
 }
 
 // NewNodeAgentServiceClient constructs a client for the kild.node.v1.NodeAgentService service. By
@@ -222,6 +278,12 @@ func NewNodeAgentServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(nodeAgentServiceMethods.ByName("SetRegistry")),
 			connect.WithClientOptions(opts...),
 		),
+		setVia: connect.NewClient[v1.SetViaRequest, v1.SetViaResponse](
+			httpClient,
+			baseURL+NodeAgentServiceSetViaProcedure,
+			connect.WithSchema(nodeAgentServiceMethods.ByName("SetVia")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -230,6 +292,7 @@ type nodeAgentServiceClient struct {
 	heartbeat   *connect.Client[v1.HeartbeatRequest, v1.HeartbeatResponse]
 	update      *connect.Client[v1.UpdateRequest, v1.UpdateResponse]
 	setRegistry *connect.Client[v1.SetRegistryRequest, v1.SetRegistryResponse]
+	setVia      *connect.Client[v1.SetViaRequest, v1.SetViaResponse]
 }
 
 // Heartbeat calls kild.node.v1.NodeAgentService.Heartbeat.
@@ -247,6 +310,11 @@ func (c *nodeAgentServiceClient) SetRegistry(ctx context.Context, req *connect.R
 	return c.setRegistry.CallUnary(ctx, req)
 }
 
+// SetVia calls kild.node.v1.NodeAgentService.SetVia.
+func (c *nodeAgentServiceClient) SetVia(ctx context.Context, req *connect.Request[v1.SetViaRequest]) (*connect.Response[v1.SetViaResponse], error) {
+	return c.setVia.CallUnary(ctx, req)
+}
+
 // NodeAgentServiceHandler is an implementation of the kild.node.v1.NodeAgentService service.
 type NodeAgentServiceHandler interface {
 	// The server's pulse on every connection, answered with the machine's use.
@@ -259,6 +327,10 @@ type NodeAgentServiceHandler interface {
 	// Sent again after every connection and with every new certificate. An empty
 	// host forgets it.
 	SetRegistry(context.Context, *connect.Request[v1.SetRegistryRequest]) (*connect.Response[v1.SetRegistryResponse], error)
+	// Connect another way from now on (D426). The node opens a connection that way
+	// first and waits for the server's call on it. When that fails nothing changes,
+	// and the error says why.
+	SetVia(context.Context, *connect.Request[v1.SetViaRequest]) (*connect.Response[v1.SetViaResponse], error)
 }
 
 // NewNodeAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -286,6 +358,12 @@ func NewNodeAgentServiceHandler(svc NodeAgentServiceHandler, opts ...connect.Han
 		connect.WithSchema(nodeAgentServiceMethods.ByName("SetRegistry")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeAgentServiceSetViaHandler := connect.NewUnaryHandler(
+		NodeAgentServiceSetViaProcedure,
+		svc.SetVia,
+		connect.WithSchema(nodeAgentServiceMethods.ByName("SetVia")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.node.v1.NodeAgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeAgentServiceHeartbeatProcedure:
@@ -294,6 +372,8 @@ func NewNodeAgentServiceHandler(svc NodeAgentServiceHandler, opts ...connect.Han
 			nodeAgentServiceUpdateHandler.ServeHTTP(w, r)
 		case NodeAgentServiceSetRegistryProcedure:
 			nodeAgentServiceSetRegistryHandler.ServeHTTP(w, r)
+		case NodeAgentServiceSetViaProcedure:
+			nodeAgentServiceSetViaHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -313,4 +393,8 @@ func (UnimplementedNodeAgentServiceHandler) Update(context.Context, *connect.Req
 
 func (UnimplementedNodeAgentServiceHandler) SetRegistry(context.Context, *connect.Request[v1.SetRegistryRequest]) (*connect.Response[v1.SetRegistryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.node.v1.NodeAgentService.SetRegistry is not implemented"))
+}
+
+func (UnimplementedNodeAgentServiceHandler) SetVia(context.Context, *connect.Request[v1.SetViaRequest]) (*connect.Response[v1.SetViaResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.node.v1.NodeAgentService.SetVia is not implemented"))
 }

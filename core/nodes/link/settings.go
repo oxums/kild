@@ -10,18 +10,32 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 )
 
-const group = "Nodes"
+// ListenOff as cluster.listen: the server opens no port for nodes.
+const ListenOff = "off"
+
+const (
+	group     = "Nodes"
+	meshGroup = "Network between nodes"
+)
 
 // Settings of the cluster connection. The server's values rule: a node learns
 // the ones it needs in the welcome of every tunnel, and falls back to its own
 // (the defaults, or /etc/kild/agent.yaml) only before the first.
 var (
 	SetListen = config.NewString("cluster.listen", "", config.GroupOf(group),
-		config.Desc("Node address", "Where this server listens for other machines, such as :7443 or 10.0.0.1:7443. Empty: closed until the first Add a node, which opens cluster.listen.default, and closed again when no node and no open token is left. Applies at once. To move joined nodes to another port, name it in cluster.advertise first: they learn it from there."))
+		config.Desc("Node address", "Where this server listens for other machines, such as :7443 or 10.0.0.1:7443. Empty: closed until the first Add a node, which opens cluster.listen.default, and closed again when no node on TCP and no open command is left. Applies at once. To move joined nodes to another port, name it in cluster.advertise first: they learn it from there. off: no port at all. A node on TCP cannot come back then, so move those to HTTP first."))
 	SetListenDefault = config.NewString("cluster.listen.default", ":7443", config.GroupOf(group), config.IsAdvanced(),
 		config.Desc("Default node address", "What Add a node opens when cluster.listen is empty."))
 	SetAdvertise = config.NewString("cluster.advertise", "", config.GroupOf(group),
-		config.Desc("Address nodes dial", "Host or IP address, with or without a port, that other machines reach this server at; several separated by commas are tried in order. Empty: the instance's own host. Set it when Kild is behind Cloudflare Tunnel or a proxy, which cannot carry this connection. Connected nodes learn a change at once."))
+		config.Desc("Address nodes dial", "Where other machines reach this server. For TCP a host name or IP address, with or without a port; several separated by commas are tried in order. For HTTP an https:// address. Empty: the address the dashboard opens with. Behind Cloudflare Tunnel that one is good for HTTP only, so TCP needs one here; with it, Add a node has TCP picked. Connected nodes learn a change at once."))
+	SetHTTPS = config.NewBool("cluster.https.enabled", true, config.GroupOf(group),
+		config.Desc("Nodes over HTTP", "Let machines connect through the dashboard's own HTTPS address, inside a WebSocket. It works behind Cloudflare Tunnel or a reverse proxy with no port open, and is slower than TCP. The same certificates protect the connection inside, so whoever carries it can neither read nor change it. Off: TCP only. A node on HTTP cannot come back then, so move those to TCP first."))
+	SetFallback = config.NewBool("cluster.https.fallback", false, config.GroupOf(group),
+		config.Desc("Go over to HTTP alone", "A node on TCP goes over to HTTP by itself when TCP does not get through any more, and stays there. Images and builds are slower then. Off: it says on its page that TCP is blocked, and waits for you to pick HTTP."))
+	SetAsk = config.NewDuration("cluster.https.ask_interval", 5*time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(200, 600_000),
+		config.Desc("Say that TCP is blocked every", "On a machine that uses TCP: how soon it says at the dashboard's address that TCP does not get through, and asks whether to use HTTP instead. One that joins asks this often. A node begins once it has been away for cluster.heartbeat.timeout, and waits longer each time, up to cluster.reconnect.max_backoff."))
+	SetHTTPSCheck = config.NewDuration("cluster.https.check_interval", 10*time.Minute, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(0, 24*3_600_000), config.ZeroMeans("never"),
+		config.Desc("Check HTTP every", "How often the server looks whether its own HTTPS address lets nodes through, while a node or an open join command may need it. A login page or a firewall in front is then named in Add a node."))
 	SetJoinTTL = config.NewDuration("cluster.join.ttl", time.Hour, config.GroupOf(group), config.UnitOf("ms"), config.Range(60_000, 7*24*3_600_000),
 		config.Desc("Join command lifetime", "How long the command from Add a node works. It works once."))
 	SetJoinAttempts = config.NewInt("cluster.join.max_attempts", 10, config.GroupOf(group), config.IsAdvanced(), config.Range(1, 10_000),
@@ -52,6 +66,8 @@ var (
 		config.Desc("Longest reconnect wait", "A node that lost the server tries again with growing, jittered waits up to this."))
 	SetDialTimeout = config.NewDuration("cluster.dial.timeout", 10*time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(500, 300_000),
 		config.Desc("Connect timeout", "How long a node waits for one address of the server to answer, and the server for a new connection to finish its handshake. When a second machine shows a connected node's certificate, the server waits half of this for the connected one to answer before it lets the other in."))
+	SetDialStagger = config.NewDuration("cluster.dial.stagger", time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(0, 60_000), config.ZeroMeans("when it failed"),
+		config.Desc("Try the next address after", "On a node: how long it waits for one address of the server before it tries the next beside it. The first that answers is used."))
 	SetLastSeenWrite = config.NewDuration("cluster.last_seen.write_interval", time.Minute, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(1000, 3_600_000),
 		config.Desc("Save last seen every", "Heartbeats stay in memory; the time a node was last seen is saved at most this often."))
 	SetMaxNodes = config.NewInt("cluster.nodes.max", 100, config.GroupOf(group), config.IsAdvanced(), config.Range(1, 10_000),
@@ -74,6 +90,12 @@ var (
 		config.Desc("Idle before a drain pauses it", "A sandbox nobody is connected to counts as idle once it had no command for this long, and Move work away then pauses it."))
 	SetDrainParallel = config.NewInt("cluster.drain.parallel", 4, config.GroupOf(group), config.IsAdvanced(), config.Range(1, 64),
 		config.Desc("Sandboxes at once", "How many sandboxes are paused or deleted at the same time when a node is emptied or removed."))
+	SetPackets = config.NewBool("mesh.carry.enabled", true, config.GroupOf(meshGroup),
+		config.Desc("Network between nodes without UDP", "Where UDP does not get through between the server and a machine, their packets travel over that machine's own connection to the server, whichever way it uses. Everything works then, slower than direct. Off: UDP or nothing."))
+	SetPacketsDelay = config.NewDuration("mesh.carry.max_delay", 100*time.Millisecond, config.GroupOf(meshGroup), config.IsAdvanced(), config.UnitOf("ms"), config.Range(5, 10_000),
+		config.Desc("Queue without UDP", "How much longer than the way there and back packets between machines may take while they travel over such a connection. More is under way only while they are faster than that. Higher uses a line with losses better, lower keeps it quick. Each machine uses its own value for what it sends, a node the one in its /etc/kild/agent.yaml."))
+	SetPacketsWindow = config.NewInt("mesh.carry.window_kib", 4096, config.GroupOf(meshGroup), config.IsAdvanced(), config.UnitOf("KiB"), config.Range(64, 262_144),
+		config.Desc("Most under way without UDP", "The most data between the server and one machine that is on its way over such a connection at once. It bounds the memory a fast sender on a slow line can take. Each machine uses its own value for what it sends."))
 	SetIdentityPoll = config.NewDuration("cluster.identity.poll", 2*time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(100, 60_000),
 		config.Desc("Join pickup", "On a node: how often the agent looks whether kild agent join or leave changed this machine's identity."))
 )

@@ -59,7 +59,8 @@ type meshState struct {
 	live    map[string]*meshPeer // by node id
 	refused uint64
 	looping bool
-	round   sync.Mutex // one look at the peers at a time
+	round   sync.Mutex    // one look at the peers at a time
+	wake    chan struct{} // look at them now
 }
 
 func (m *meshState) wanted() *networkv1.SetMeshRequest { return m.req }
@@ -78,6 +79,16 @@ type meshPeer struct {
 	tried     time.Time // when the last one was set
 	triedRx   uint64    // what had arrived by then
 	restarted bool      // the last try was a new start (lookAtPeers)
+
+	// With a carrier (mesh_carrier.go):
+	direct  time.Time     // since when it is heard at an address of its own; zero: it is not
+	full    time.Time     // last answer to a ping of the largest size there
+	narrow  bool          // small ones are answered there, and that one is not
+	retry   time.Time     // when those are tried again
+	wait    time.Duration // the time between the last two such rounds
+	round   int           // addresses tried in this one
+	left    time.Time     // when it was last heard at one of them, before the carrier
+	knocked time.Time     // when a packet last came in from one of them since
 }
 
 // meshSpec is the interface as the host sees it.
@@ -281,6 +292,10 @@ func (n *network) SetMesh(ctx context.Context, req *connect.Request[networkv1.Se
 			n.mu.Unlock()
 			return nil, err
 		}
+		if newCarrier(m.req, r) { // who was reached over the one before is cut off now
+			defer m.poke()
+			defer time.AfterFunc(headStart, m.poke)
+		}
 		old := m.req
 		m.req = clone(r)
 		m.req.Probe = nil
@@ -444,7 +459,7 @@ func (n *network) meshMTU(ctx context.Context) int {
 	mtu := int(m.req.Mtu)
 	for _, p := range m.req.Peers {
 		at := ""
-		if l := m.live[p.NodeId]; l != nil {
+		if l := m.live[p.NodeId]; l != nil && !carried(l.endpoint) {
 			at = l.endpoint
 		}
 		if at == "" && len(p.Endpoints) > 0 {
@@ -514,10 +529,11 @@ func (n *network) watchMesh() {
 		select {
 		case <-n.stop:
 			return
+		case <-n.mesh.wake:
 		case <-time.After(every):
 		}
 		if on {
-			ctx, cancel := context.WithTimeout(context.Background(), max(every, 5*time.Second))
+			ctx, cancel := context.WithTimeout(context.Background(), max(every, 5*time.Second)+5*time.Second)
 			n.lookAtPeers(ctx, nil)
 			cancel()
 		}
@@ -544,7 +560,9 @@ func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 
 	var arrived map[netip.Addr]bool
 	n.mu.Lock()
-	quiet := slices.ContainsFunc(slices.Collect(maps.Values(m.live)), func(l *meshPeer) bool { return l.seen.IsZero() || time.Since(l.seen) > m.deadAfter() })
+	quiet := slices.ContainsFunc(slices.Collect(maps.Values(m.live)), func(l *meshPeer) bool {
+		return l.seen.IsZero() || time.Since(l.seen) > m.deadAfter() || carried(l.endpoint)
+	})
 	n.mu.Unlock()
 	if quiet { // only of interest when somebody is missing
 		arrived = n.dp.meshArrivals(ctx, n.table())
@@ -571,21 +589,37 @@ func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 	m.look(got, now, false)
 	type try struct{ key, endpoint string }
 	var tries []try
+	var direct []*directTry
 	own := mesh.PublicKey(m.key)
-	targets := map[netip.Addr]string{}
+	var pings []echo
+	var pinged []string // whose
 	for _, p := range m.req.Peers {
 		l := m.live[p.NodeId]
 		if l == nil {
 			continue
 		}
-		l.arriving = slices.ContainsFunc(append(slices.Clone(p.Endpoints), l.endpoint), func(e string) bool {
-			ap, err := netip.ParseAddrPort(e)
-			return err == nil && arrived[ap.Addr().Unmap()]
-		})
+		on := carried(l.endpoint)
 		asked := slices.Contains(probe, p.NodeId)
-		if silent := l.seen.IsZero() || now.Sub(l.seen) > m.deadAfter(); silent && len(p.Endpoints) > 0 {
-			wait := time.Duration(max(1, m.req.EndpointTrySeconds)) * time.Second
-			wait *= time.Duration(1 + min(l.tries/len(p.Endpoints), 5)) // slower once every address was tried
+		silent, ways, slots := on || l.seen.IsZero() || now.Sub(l.seen) > m.deadAfter(), p.Endpoints, len(p.Endpoints)
+		wait := time.Duration(max(1, m.req.EndpointTrySeconds)) * time.Second
+		if p.Carrier != "" {
+			silent = n.follow(l, p, now)
+			slots *= 2
+			if !on {
+				ways = []string{p.Carrier}
+				if l.seen.IsZero() {
+					wait = headStart
+				}
+			}
+		}
+		m.arrivals(l, p, arrived, now)
+		switch {
+		case on && p.Carrier != "" && l.endpoint != p.Carrier: // the one of a process that is gone
+			tries = append(tries, try{p.PublicKey, p.Carrier})
+		case !silent && on && len(p.Endpoints) > 0 && (asked || !now.Before(l.retry)):
+			direct = append(direct, m.directTry(l, p, asked))
+		case silent && len(ways) > 0:
+			wait *= time.Duration(1 + min(l.tries/max(slots, 1), 5)) // slower once every address was tried
 			if asked || now.Sub(l.tried) >= wait {
 				l.restarted = !l.restarted && l.tries > 0 && l.rx > l.triedRx && l.endpoint != "" && own < p.PublicKey
 				if l.tries, l.tried, l.triedRx = l.tries+1, now, l.rx; l.restarted {
@@ -595,13 +629,18 @@ func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 						n.env.Logger.Debug("starting over with a peer", "node", p.NodeId, "err", err)
 					}
 				} else {
-					tries = append(tries, try{p.PublicKey, p.Endpoints[l.next%len(p.Endpoints)]})
-					l.next++
+					tries = append(tries, try{p.PublicKey, ways[l.next%len(ways)]})
+					if on || p.Carrier == "" {
+						l.next++
+					}
 				}
 			}
 		}
 		if a, err := netip.ParseAddr(p.Address); err == nil && (len(probe) == 0 || asked) && m.carrier(p.NodeId) != nil {
-			targets[a] = p.NodeId
+			pings, pinged = append(pings, echo{a, smallPing}), append(pinged, p.NodeId)
+			if p.Carrier != "" && !on { // a way that loses full packets is worse than the carrier
+				pings, pinged = append(pings, echo{a, m.fullPing()}), append(pinged, p.NodeId)
+			}
 		}
 	}
 	// A peer moved to another link, or a link changed its size: without this, what
@@ -612,7 +651,7 @@ func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 		}
 	}
 	from := netip.MustParsePrefix(m.req.Address).Addr()
-	wait := time.Duration(max(1, m.req.CheckSeconds)) * time.Second
+	every := time.Duration(max(1, m.req.CheckSeconds)) * time.Second
 	n.mu.Unlock()
 
 	for _, t := range tries {
@@ -620,16 +659,31 @@ func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 			n.env.Logger.Debug("trying a peer's address", "endpoint", t.endpoint, "err", err)
 		}
 	}
-	rtts := n.dp.ping(ctx, from, slices.Collect(maps.Keys(targets)), min(wait, 2*time.Second))
+	n.answers(pinged, pings, n.dp.ping(ctx, from, pings, min(every, 2*time.Second)))
+	if len(direct) > 0 {
+		n.tryDirect(ctx, from, direct)
+	}
+}
+
+// answers takes in who answered a ping, and how fast.
+func (n *network) answers(ids []string, pings []echo, rtts []time.Duration) {
+	m := &n.mesh
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	now = time.Now()
-	for a, id := range targets {
+	now := time.Now()
+	for i, id := range ids {
 		l := m.live[id]
 		if l == nil {
 			continue
 		}
-		if rtt, ok := rtts[a]; ok {
+		rtt := rtts[i]
+		if pings[i].size > smallPing {
+			if rtt > 0 {
+				l.full = now
+			}
+			continue
+		}
+		if rtt > 0 {
 			l.rtt, l.pong = rtt, now
 			if c := m.carrier(id); c != nil && c.NodeId == id {
 				l.seen, l.tries = now, 0
@@ -678,7 +732,7 @@ func (n *network) meshStatus(hostNets []netip.Prefix) *networkv1.MeshStatus {
 			continue
 		}
 		s := &networkv1.MeshPeerStatus{NodeId: p.NodeId, Endpoint: l.endpoint, LastHandshakeMs: l.handshake * 1000, SilentMs: -1,
-			RxBytes: l.rx, TxBytes: l.tx, RttMicros: uint32(min(l.rtt.Microseconds(), 1<<31)), Arriving: l.arriving} //nolint:gosec // clamped
+			RxBytes: l.rx, TxBytes: l.tx, RttMicros: uint32(min(l.rtt.Microseconds(), 1<<31)), Arriving: l.arriving, Carried: carried(l.endpoint), Narrow: l.narrow} //nolint:gosec // clamped
 		if !l.seen.IsZero() {
 			s.SilentMs = now.Sub(l.seen).Milliseconds()
 		}

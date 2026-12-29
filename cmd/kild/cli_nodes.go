@@ -24,20 +24,33 @@ type nodeUsage struct {
 	DiskFree        int64   `json:"diskFree"`
 }
 
+// nodeBlocked: TCP does not get through to a machine, as it says itself.
+type nodeBlocked struct {
+	Hostname string `json:"hostname"`
+	Reason   string `json:"reason"`
+	Command  string `json:"command"`
+	Waits    bool   `json:"waits"`
+	Switches bool   `json:"switches"`
+}
+
+func (b *nodeBlocked) who() string { return firstNonEmpty(b.Hostname, "a machine") }
+
 type nodeView struct {
-	ID       string     `json:"id"`
-	Name     string     `json:"name"`
-	Server   bool       `json:"server"`
-	State    string     `json:"state"`
-	Detail   string     `json:"detail"`
-	Version  string     `json:"version"`
-	Arch     string     `json:"arch"`
-	OS       string     `json:"os"`
-	Address  string     `json:"address"`
-	JoinedAt *time.Time `json:"joinedAt"`
-	LastSeen *time.Time `json:"lastSeen"`
-	Stale    bool       `json:"stale"`
-	Usage    *nodeUsage `json:"usage"`
+	ID       string       `json:"id"`
+	Name     string       `json:"name"`
+	Server   bool         `json:"server"`
+	State    string       `json:"state"`
+	Detail   string       `json:"detail"`
+	Version  string       `json:"version"`
+	Arch     string       `json:"arch"`
+	OS       string       `json:"os"`
+	Address  string       `json:"address"`
+	Via      string       `json:"via"`
+	JoinedAt *time.Time   `json:"joinedAt"`
+	LastSeen *time.Time   `json:"lastSeen"`
+	Stale    bool         `json:"stale"`
+	Usage    *nodeUsage   `json:"usage"`
+	Blocked  *nodeBlocked `json:"blocked"`
 	Drain    *struct {
 		AsksAt time.Time `json:"asksAt"`
 		Asks   bool      `json:"asks"`
@@ -73,15 +86,20 @@ type nodeListener struct {
 	Servers []string `json:"servers"`
 	Error   string   `json:"error"`
 	Warning string   `json:"warning"`
+	Own     []struct {
+		Address string `json:"address"`
+		Kind    string `json:"kind"`
+	} `json:"own"`
 }
 
 type nodeList struct {
 	Nodes    []nodeView   `json:"nodes"`
 	Listener nodeListener `json:"listener"`
 	Joining  []struct {
-		ID        string    `json:"id"`
-		Name      string    `json:"name"`
-		ExpiresAt time.Time `json:"expiresAt"`
+		ID        string       `json:"id"`
+		Name      string       `json:"name"`
+		ExpiresAt time.Time    `json:"expiresAt"`
+		Blocked   *nodeBlocked `json:"blocked"`
 	} `json:"joining"`
 	Adding bool `json:"adding"`
 }
@@ -160,12 +178,23 @@ func init() {
 			runs := fmt.Sprint(on)
 			if n.Server {
 				words, runs = "ready, the server's own machine", "-"
+			} else if n.Blocked != nil {
+				words += ", TCP is blocked"
 			}
-			rows = append(rows, []string{stdout.glyph(g) + " " + n.Name, words, firstNonEmpty(n.Arch, "-"), firstNonEmpty(n.Version, "-"), runs, stdout.paint(rDim, n.ID)})
+			rows = append(rows, []string{stdout.glyph(g) + " " + n.Name, words, firstNonEmpty(strings.ToUpper(n.Via), "-"), firstNonEmpty(n.Arch, "-"), firstNonEmpty(n.Version, "-"), runs, stdout.paint(rDim, n.ID)})
 		}
-		table(stdout, []string{"NODE", "STATE", "ARCH", "VERSION", "RUNNING", "ID"}, rows)
+		table(stdout, []string{"NODE", "STATE", "VIA", "ARCH", "VERSION", "RUNNING", "ID"}, rows)
 		for _, j := range l.Joining {
-			stdout.step("open", gActive, "A join command nobody ran yet"+stdout.paint(rDim, stdout.dot()+firstNonEmpty(j.Name, "any name")+stdout.dot()+"until "+j.ExpiresAt.Local().Format("15:04")+stdout.dot()+j.ID))
+			about := stdout.paint(rDim, stdout.dot()+firstNonEmpty(j.Name, "any name")+stdout.dot()+"until "+j.ExpiresAt.Local().Format("15:04")+stdout.dot()+j.ID)
+			if b := j.Blocked; b != nil && b.Switches {
+				stdout.step("open", gActive, b.next()+about)
+				continue
+			} else if b != nil {
+				stdout.step("open", gWarn, "TCP does not get through to "+b.who()+about)
+				stdout.note("", upperFirst(b.Reason)+". Open the way, or use HTTP instead: kild nodes set "+j.ID+" --via http")
+				continue
+			}
+			stdout.step("open", gActive, "A join command nobody ran yet"+about)
 		}
 		if l.Listener.Error != "" {
 			stdout.step("address", gFail, l.Listener.Error)
@@ -192,11 +221,15 @@ func init() {
 services, databases, sandboxes, coding tasks and dev boxes. All machines share
 one private network.
 
-The node opens the connection to the server, so it needs no open port. The
-server listens on cluster.listen.default (:7443) from the first kild nodes add.`,
+The node opens the connection to the server, so it needs no open port. You pick
+how it connects, with --via. tcp is faster and best for moving built images; the
+server listens for it on cluster.listen.default (:7443). http is slower and goes
+to the dashboard's own https:// address, so it works behind Cloudflare Tunnel or
+a reverse proxy, with no port open on either side.`,
 		Example: `  kild nodes
-  kild nodes add
+  kild nodes add --via tcp
   kild nodes show berlin-1
+  kild nodes set berlin-1 --via http
   kild nodes drain berlin-1
   kild nodes emulation berlin-1 add amd64
   kild nodes remove berlin-1`,
@@ -204,58 +237,6 @@ server listens on cluster.listen.default (:7443) from the first kild nodes add.`
 	root.AddCommand(noun(n, nil, list, show, nil))
 	ls := &cobra.Command{Use: "list", Aliases: []string{"ls"}, Short: "List nodes", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return list(cmd, "") }}
 	sh := &cobra.Command{Use: "show <node>", Short: "A node's state, checks and what runs there", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return show(cmd, args[0]) }}
-
-	var replace string
-	var noWait bool
-	add := &cobra.Command{
-		Use: "add [name]", Short: "Make the command that adds a machine",
-		Long: `Prints one command to run on the new machine: it installs Kild's agent there and
-joins. It works once and for cluster.join.ttl (1 hour). On a terminal, kild then
-waits and shows the machine's progress; stop with Ctrl+C, the command keeps working.`,
-		Example: `  kild nodes add
-  kild nodes add berlin-1
-  kild nodes add --replace berlin-1   # the machine takes that node's place`,
-		Args: cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := newClient(cmd, true)
-			if err != nil {
-				return err
-			}
-			body := map[string]any{}
-			if len(args) == 1 {
-				body["name"] = args[0]
-			}
-			if replace != "" {
-				body["replace"] = replace
-			}
-			var raw json.RawMessage
-			if err := c.do(cmd.Context(), http.MethodPost, "/v1/nodes/join-tokens", nil, body, &raw); err != nil {
-				return err
-			}
-			var j struct {
-				ID        string       `json:"id"`
-				Command   string       `json:"command"`
-				Rejoin    string       `json:"rejoin"`
-				ExpiresAt time.Time    `json:"expiresAt"`
-				Listener  nodeListener `json:"listener"`
-			}
-			if printed, err := rawOut(raw, &j); printed || err != nil {
-				return err
-			}
-			stderr.step("run", gActive, "On the new machine, as root or with sudo. It installs Kild's agent and joins; it works once, until "+j.ExpiresAt.Local().Format("15:04"))
-			stdout.printf("\n%s\n\n", j.Command) // plain and unwrapped, to copy or pipe
-			stderr.note("", "Kild is installed there already? "+j.Rejoin)
-			if j.Listener.Warning != "" {
-				stderr.step("address", gWarn, j.Listener.Warning)
-			}
-			if noWait || !stderr.tty {
-				return nil
-			}
-			return waitJoin(cmd.Context(), c, j.ID, j.ExpiresAt)
-		},
-	}
-	add.Flags().StringVar(&replace, "replace", "", "a node whose place the machine takes, with its name: after a new disk or a restored backup")
-	add.Flags().BoolVar(&noWait, "no-wait", false, "only print the command")
 
 	rename := &cobra.Command{Use: "rename <node> <new name>", Short: "Rename a node", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 		return nodeAction(cmd, http.MethodPatch, nodePath(args[0], ""), nil, map[string]string{"name": args[1]})
@@ -363,10 +344,166 @@ you no longer trust: it does not wait for the machine to delete anything.`,
 	}
 	remove.Flags().BoolVar(&leaveWork, "leave-work", false, "stop nothing on the machine, even if it is connected; its sandboxes are marked lost")
 
-	for _, c := range []*cobra.Command{ls, sh, add, rename, nodeSetCommand(), nodeWhereCommand(), simple("cordon", "Stop new work on a node; what runs there stays"), simple("uncordon", "Allow new work on a node again"),
+	for _, c := range []*cobra.Command{ls, sh, nodeAddCommand(), rename, nodeSetCommand(), nodeWhereCommand(), simple("cordon", "Stop new work on a node; what runs there stays"), simple("uncordon", "Allow new work on a node again"),
 		drain, remove, simple("check", "Look again at what a node has installed"), simple("update", "Update a node to the server's version"), meshCommand(), nodeEmulationCommand()} {
 		n.AddCommand(verb(c))
 	}
+}
+
+func nodeAddCommand() *cobra.Command {
+	var replace string
+	var noWait bool
+	var how nodeVia
+	add := &cobra.Command{
+		Use: "add [name]", Short: "Make the command that adds a machine",
+		Long: `Prints one command to run on the new machine: it installs Kild's agent there and
+joins. It works once and for cluster.join.ttl (1 hour). On a terminal, kild then
+waits and shows the machine's progress; stop with Ctrl+C, the command keeps working.
+
+--via says how the machine connects, and it keeps to that. tcp is faster and best
+for moving built images. http is slower and works without an open port. Left out,
+it is http where this Kild is reached through a tunnel or proxy, and tcp
+otherwise. Behind one, tcp needs --at: an address of this server that the machine
+reaches directly.`,
+		Example: `  kild nodes add
+  kild nodes add berlin-1 --via http
+  kild nodes add --via tcp --at 192.168.1.5 --keep
+  kild nodes add --replace berlin-1   # the machine takes that node's place`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := newClient(cmd, true)
+			if err != nil {
+				return err
+			}
+			body := map[string]any{}
+			if len(args) == 1 {
+				body["name"] = args[0]
+			}
+			if replace != "" {
+				body["replace"] = replace
+			}
+			if err := how.into(body, "kild nodes add"); err != nil {
+				return err
+			}
+			var raw json.RawMessage
+			if err := withAddress(cmd.Context(), c, body, func() error {
+				return c.do(cmd.Context(), http.MethodPost, "/v1/nodes/join-tokens", nil, body, &raw)
+			}); err != nil {
+				return err
+			}
+			var j struct {
+				ID        string    `json:"id"`
+				Via       string    `json:"via"`
+				Command   string    `json:"command"`
+				Rejoin    string    `json:"rejoin"`
+				ExpiresAt time.Time `json:"expiresAt"`
+				Ways      []struct {
+					Via     string `json:"via"`
+					Command string `json:"command"`
+				} `json:"ways"`
+				Listener nodeListener `json:"listener"`
+			}
+			if printed, err := rawOut(raw, &j); printed || err != nil {
+				return err
+			}
+			stderr.step("run", gActive, "On the new machine, as root or with sudo. It installs Kild's agent and joins; it works once, until "+j.ExpiresAt.Local().Format("15:04"))
+			stdout.printf("\n%s\n\n", j.Command) // plain and unwrapped, to copy or pipe
+			stderr.note("", viaWords[j.Via])
+			stderr.note("", "Kild is installed there already? "+j.Rejoin)
+			if j.Listener.Warning != "" {
+				stderr.step("address", gWarn, j.Listener.Warning)
+			}
+			if noWait || !stderr.tty {
+				return nil
+			}
+			http := ""
+			for _, w := range j.Ways {
+				if w.Via == "http" {
+					http = w.Command
+				}
+			}
+			return waitJoin(cmd.Context(), c, j.ID, http, j.ExpiresAt)
+		},
+	}
+	how.flags(add)
+	add.Flags().StringVar(&replace, "replace", "", "a node whose place the machine takes, with its name: after a new disk or a restored backup")
+	add.Flags().BoolVar(&noWait, "no-wait", false, "only print the command")
+	return add
+}
+
+// nodeVia is how a machine connects, as flags. --server is taken: it says which
+// Kild a command talks to.
+type nodeVia struct {
+	via, at string
+	keep    bool
+}
+
+var viaWords = map[string]string{
+	"tcp":  "It connects over TCP: faster, best for moving built images. The other way: kild nodes add --via http",
+	"http": "It connects over HTTP: slower, works without an open port. The other way: kild nodes add --via tcp",
+}
+
+func (v *nodeVia) flags(c *cobra.Command) {
+	c.Flags().StringVar(&v.via, "via", "", "how the machine connects: tcp (faster, best for moving built images) or http (slower, works without an open port)")
+	c.Flags().StringVar(&v.at, "at", "", "for tcp: an address of the Kild server that the machine reaches directly, such as its LAN, Tailscale or public IP")
+	c.Flags().BoolVar(&v.keep, "keep", false, "use --at for the next nodes too (the setting cluster.advertise)")
+}
+
+// into puts them into a request for the command named.
+func (v *nodeVia) into(body map[string]any, command string) error {
+	if v.keep && v.at == "" {
+		return &cliError{What: "--keep needs --at", Why: "It keeps the address that --at names for the next nodes.", Fix: "Name the address:", Cmd: command + " --via tcp --at <address> --keep", Code: "usage"}
+	}
+	if v.via != "" {
+		body["via"] = v.via
+	}
+	if v.at != "" {
+		body["server"], body["keep"] = v.at, v.keep
+	}
+	return nil
+}
+
+// withAddress runs do, which sends body. Where TCP needs an address of the server
+// that Kild does not know, somebody at a terminal is asked for it.
+func withAddress(ctx context.Context, c *apiClient, body map[string]any, do func() error) error {
+	err := do()
+	var ce *cliError
+	if !errors.As(err, &ce) || ce.Code != "address_needed" || !interactive() {
+		return err
+	}
+	var l nodeList
+	if err := c.do(ctx, http.MethodGet, "/v1/nodes", nil, nil, &l); err != nil {
+		return err
+	}
+	kinds := map[string]string{"lan": "in its network", "tailscale": "Tailscale", "public": "public"}
+	list := []choice{}
+	for _, a := range l.Listener.Own {
+		list = append(list, choice{key: a.Address, label: a.Address, hint: kinds[a.Kind]})
+	}
+	at := ""
+	if len(list) > 0 {
+		picked, err := pick("tcp", "Which address of the server does that machine reach directly?", append(list, choice{label: "Another one"}))
+		if err != nil {
+			return err
+		}
+		at = picked.key
+	}
+	if at == "" {
+		if err := ask("tcp", "An address of the server that machine reaches directly", "203.0.113.7", &at, false, func(s string) error {
+			if strings.TrimSpace(s) == "" {
+				return errors.New("a host name or an IP address")
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	keep, err := confirm("tcp", "Use it for the next nodes too?", false)
+	if err != nil {
+		return err
+	}
+	body["via"], body["server"], body["keep"] = "tcp", strings.TrimSpace(at), keep
+	return do()
 }
 
 func nodeAction(cmd *cobra.Command, method, path string, q url.Values, body any) error {
@@ -407,6 +544,10 @@ func showNode(ctx context.Context, c *apiClient, method, path string, q url.Valu
 	if err := c.do(ctx, method, path, q, body, &raw); err != nil {
 		return err
 	}
+	return printNode(raw)
+}
+
+func printNode(raw json.RawMessage) error {
 	var n nodeView
 	if printed, err := rawOut(raw, &n); printed || err != nil {
 		return err
@@ -423,8 +564,16 @@ func showNode(ctx context.Context, c *apiClient, method, path string, q url.Valu
 			stdout.step("drain", gActive, "Waits for sandboxes in use and services with a volume until "+n.Drain.AsksAt.Local().Format("Jan 2 15:04")+", then asks")
 		}
 	}
+	if n.Blocked != nil && n.Blocked.Command != "" {
+		stdout.note("", "This probably opens the way, on the server:")
+		stdout.printf("    %s\n", stdout.paint(rAccent, n.Blocked.Command))
+	}
 	facts := []string{}
-	for _, f := range []string{n.OS, n.Arch, "kild " + firstNonEmpty(n.Version, "of an unknown version"), n.Address} {
+	at := n.Address
+	if n.Via != "" {
+		at = strings.TrimSpace(at + " over " + strings.ToUpper(n.Via))
+	}
+	for _, f := range []string{n.OS, n.Arch, "kild " + firstNonEmpty(n.Version, "of an unknown version"), at} {
 		if f != "" {
 			facts = append(facts, f)
 		}
@@ -443,6 +592,8 @@ func showNode(ctx context.Context, c *apiClient, method, path string, q url.Valu
 		at := "at the address its connection comes from"
 		if len(n.PublicAddresses) > 0 {
 			at = "at " + strings.Join(n.PublicAddresses, ", ")
+		} else if n.Via == "http" {
+			at = "and Kild does not know at which address: kild nodes set " + n.Name + " --address <public IP>"
 		}
 		stdout.step("public", gNone, "Serves public traffic, "+at)
 	}
@@ -469,11 +620,13 @@ func showNode(ctx context.Context, c *apiClient, method, path string, q url.Valu
 	return nil
 }
 
-// waitJoin follows a join command until the machine that ran it is ready.
-func waitJoin(ctx context.Context, c *apiClient, id string, until time.Time) error {
+// waitJoin follows a join command until the machine that ran it is ready. viaHTTP
+// is the same command for the other way, "" when there is none.
+func waitJoin(ctx context.Context, c *apiClient, id, viaHTTP string, until time.Time) error {
 	const poll = time.Second
-	sp := stderr.spin("wait", "Waiting for the machine to run it (Ctrl+C stops waiting; the command keeps working)…")
-	node := ""
+	waiting := "Waiting for the machine to run it (Ctrl+C stops waiting; the command keeps working)…"
+	sp := stderr.spin("wait", waiting)
+	node, told := "", false
 	for time.Now().Before(until.Add(time.Minute)) {
 		select {
 		case <-ctx.Done():
@@ -483,13 +636,23 @@ func waitJoin(ctx context.Context, c *apiClient, id string, until time.Time) err
 		}
 		if node == "" {
 			var t struct {
-				NodeID string `json:"nodeId"`
+				NodeID  string       `json:"nodeId"`
+				Blocked *nodeBlocked `json:"blocked"`
 			}
-			if err := c.do(ctx, http.MethodGet, "/v1/nodes/join-tokens/"+url.PathEscape(id), nil, nil, &t); err != nil {
+			at := "/v1/nodes/join-tokens/" + url.PathEscape(id)
+			if err := c.do(ctx, http.MethodGet, at, nil, nil, &t); err != nil {
 				sp.end(gFail, "")
 				return err
 			}
-			node = t.NodeID
+			if node = t.NodeID; node != "" || t.Blocked == nil || told {
+				continue
+			}
+			told = true
+			sp.end(gWarn, "TCP does not get through to "+t.Blocked.who())
+			if err := t.Blocked.offer(ctx, c, at, viaHTTP); err != nil {
+				return err
+			}
+			sp = stderr.spin("wait", waiting)
 			continue
 		}
 		var n nodeView
@@ -507,10 +670,51 @@ func waitJoin(ctx context.Context, c *apiClient, id string, until time.Time) err
 			}
 		}
 		if n.State == "ready" {
-			sp.end(gOK, n.Name+" is ready"+stderr.paint(rDim, stderr.dot()+n.Usage.String()))
+			sp.end(gOK, n.Name+" is ready, over "+strings.ToUpper(n.Via)+stderr.paint(rDim, stderr.dot()+n.Usage.String()))
 			return nil
 		}
 	}
 	sp.end(gNone, "")
 	return &cliError{What: "Nobody ran the command in time", Why: "It worked until " + until.Local().Format("15:04") + ".", Fix: "Make a new one:", Cmd: "kild nodes add", Code: "expired"}
+}
+
+// next is what happens once somebody picked a way for a machine whose TCP is blocked.
+func (b *nodeBlocked) next() string {
+	via := "TCP"
+	if b.Switches {
+		via = "HTTP"
+	}
+	switch who := firstNonEmpty(b.Hostname, "The machine"); {
+	case !b.Waits:
+		return "Run the same command on " + firstNonEmpty(b.Hostname, "that machine") + " again: it uses " + via + " then"
+	case b.Switches:
+		return who + " goes on over HTTP within a few seconds"
+	default:
+		return who + " keeps trying TCP"
+	}
+}
+
+// offer says why TCP does not get through to a machine that joins, and what to do:
+// one that waits goes on over HTTP by itself, another needs the other command.
+func (b *nodeBlocked) offer(ctx context.Context, c *apiClient, token, viaHTTP string) error {
+	stderr.note("", upperFirst(b.Reason)+".")
+	if b.Command != "" {
+		stderr.note("", "This probably opens the way, on the server:")
+		stderr.printf("    %s\n", stderr.paint(rAccent, b.Command))
+	}
+	switch {
+	case viaHTTP == "":
+	case !b.Waits:
+		stderr.note("", "Or run this there instead. It uses HTTP, which is slower and needs no open port:")
+		stdout.printf("\n%s\n\n", viaHTTP)
+	case interactive():
+		picked, err := pick("way", "How should it connect?", []choice{{"tcp", "Keep trying TCP", "once the port is open it goes on"}, {"http", "Use HTTP instead", "slower, works without an open port"}})
+		if err != nil {
+			return err
+		}
+		if picked.key == "http" {
+			return c.do(ctx, http.MethodPatch, token, nil, map[string]string{"via": "http"}, nil)
+		}
+	}
+	return nil
 }

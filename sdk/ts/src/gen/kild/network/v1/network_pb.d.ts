@@ -1353,6 +1353,16 @@ export declare type MeshPeer = Message<"kild.network.v1.MeshPeer"> & {
    * @generated from field: repeated string allowed = 5;
    */
   allowed: string[];
+
+  /**
+   * A local socket that takes packets to it over the node's connection, "127.0.0.1:40123"
+   * (D427). Used while none of endpoints answers; those are tried again now and
+   * then, and the first that carries full packets both ways is used from there on.
+   * Empty: there is none.
+   *
+   * @generated from field: string carrier = 6;
+   */
+  carrier: string;
 };
 
 /**
@@ -1494,6 +1504,27 @@ export declare type SetMeshRequest = Message<"kild.network.v1.SetMeshRequest"> &
    * @generated from field: repeated kild.network.v1.MeshRouter routers = 15;
    */
   routers: MeshRouter[];
+
+  /**
+   * For peers with a carrier. Silence on the direct way after which packets go
+   * through it.
+   *
+   * @generated from field: uint32 carrier_after_seconds = 16;
+   */
+  carrierAfterSeconds: number;
+
+  /**
+   * On the carrier: how long until the direct way is tried again. Doubled after
+   * every try that fails, up to the second value.
+   *
+   * @generated from field: uint32 carrier_retry_seconds = 17;
+   */
+  carrierRetrySeconds: number;
+
+  /**
+   * @generated from field: uint32 carrier_retry_max_seconds = 18;
+   */
+  carrierRetryMaxSeconds: number;
 };
 
 /**
@@ -1586,6 +1617,21 @@ export declare type MeshPeerStatus = Message<"kild.network.v1.MeshPeerStatus"> &
    * @generated from field: bool arriving = 8;
    */
   arriving: boolean;
+
+  /**
+   * its packets go through MeshPeer.carrier
+   *
+   * @generated from field: bool carried = 9;
+   */
+  carried: boolean;
+
+  /**
+   * Its own addresses answer small packets and not those of the full size, so
+   * they are not used.
+   *
+   * @generated from field: bool narrow = 10;
+   */
+  narrow: boolean;
 };
 
 /**

@@ -11,13 +11,14 @@
 // one command, the machine dials out and shows up by itself), Nomad (closing a
 // node for new work and draining it are two switches).
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Box, Boxes, Camera, HardDrive, Laptop, Plus, Server, ShieldAlert, TerminalSquare, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Box, Boxes, Camera, Globe, HardDrive, Laptop, Plus, Server, ShieldAlert, TerminalSquare, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type MouseEvent } from "react";
 import { setAppContext } from "@/app/context";
 import { nodesRoute } from "@/app/router";
 import { useNow } from "@/backups/parts";
 import { Problem } from "@/data/parts";
+import { useKeepFocus } from "@/fixes/keep-focus";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { SettingLink } from "@/settings/SettingLink";
@@ -30,7 +31,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { Truncated } from "@/ui/tooltip";
 import { AddNodeSheet } from "./AddNodeSheet";
 import type { JoinToken, Node, NodeList, Work } from "./api";
-import { byKind, cannotUpdate, clock, countOf, describe, facts } from "./logic";
+import { asksAddress, byKind, cannotUpdate, clock, countOf, describe, facts, WAYS } from "./logic";
 import { nodeMenu, type PageActions } from "./menus";
 import { NodeSheet } from "./NodeSheet";
 import { Mesh, MeshPlaceholder, useMachineCount } from "./Mesh";
@@ -57,6 +58,7 @@ export function NodesPage() {
     open: (n) => set({ node: n.id }),
     rename: setRenaming,
     replace: (n) => set({ add: true, replace: n.id }),
+    asksAddress: (n) => !!list && asksAddress(list.listener, n),
     emulation: emulation.data,
     emulationError: emulation.data ? undefined : emulation.error,
   };
@@ -148,6 +150,7 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
   const entries = nodeMenu(n, list.nodes, list.version, page);
   const menu = useContextMenu(() => entries);
   const s = describe(n, now);
+  const keep = useKeepFocus(`${n.state} ${!!n.blocked && !n.blocked.switches}`, true); // the button of a state goes with it
   const old = asOf(n, now);
   const kinds = byKind(n.work);
   // What is next to the date on the narrowest page: longer than this, the chips say only their number.
@@ -179,6 +182,7 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
             </button>
             {n.server && <span className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">This Kild</span>}
             {!n.server && n.public && <span title="Visitors reach your services here too" className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">Public</span>}
+            {n.via === "http" && <span title={`How it connects. ${WAYS.http.text}`} className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">HTTP</span>}
             {n.warnings.length > 0 && <TriangleAlert size={12} aria-label="It has a warning" className="shrink-0 text-warning" />}
           </div>
           <Truncated as="p" className="h-4 text-2xs leading-4 text-fg-subtle">
@@ -190,7 +194,7 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
         </span>
       </div>
       <div className="flex flex-col gap-0.5">
-        <div className="flex h-6 items-center justify-between gap-2">
+        <div {...keep} tabIndex={-1} className="flex h-6 items-center justify-between gap-2 outline-none">
           <StateWord n={n} now={now} />
           <Quick n={n} list={list} page={page} />
         </div>
@@ -227,6 +231,7 @@ function Quick({ n, list, page }: { n: Node; list: NodeList; page: PageActions }
   if (n.state === "drained" || n.state === "cordoned") return of("Allow new work", () => ops.setCordon(n, false));
   if (n.state === "needs_update" && !cannotUpdate(n, list.nodes, list.version)) return of("Update", () => ops.updateNode(n, list.version));
   if (n.state === "not_ready" && n.checks.some((c) => !c.ok)) return of("Show the fix", () => page.open(n));
+  if (n.blocked && !n.blocked.switches) return of("Use HTTP instead", () => ops.overHttp(n));
   if (n.state === "unreachable") return of("What to do", () => page.open(n));
   return null;
 }
@@ -284,14 +289,28 @@ function Commands({ joining, nodes, now }: { joining: JoinToken[]; nodes: Node[]
 
 function Command({ t, now, takes }: { t: JoinToken; now: number; takes?: string }) {
   const spring = useSpring("snappy");
-  const menu = useContextMenu(() => [{ kind: "item", label: "Revoke…", danger: true, onSelect: () => void ops.revokeCommand(t) }]);
+  const b = t.blocked;
+  const keep = useKeepFocus(String(!!b && !b.switches), true);
+  const http = () => ops.commandVia(t.id, "http");
+  const menu = useContextMenu(() => [
+    { kind: "item", label: "Use HTTP instead", icon: Globe, disabled: b ? b.switches && "It does already" : "No machine waits with it", onSelect: () => void http() },
+    { kind: "separator" },
+    { kind: "item", label: "Revoke…", danger: true, onSelect: () => void ops.revokeCommand(t) },
+  ]);
+  const goesOver = b?.waits ? `${b.hostname || "The machine"} goes over to HTTP` : `Run it on ${b?.hostname || "that machine"} again: it uses HTTP then`;
+  const what = b ? (b.switches ? goesOver : `TCP does not get through to ${b.hostname || "a machine"}: ${b.reason}`) : takes ? `Takes the place of ${takes}` : t.name ? `Adds ${t.name}` : "Adds a machine";
   return (
     <motion.li initial={{ height: 0, opacity: 0 }} animate={{ height: 40, opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} onContextMenu={menu} className="overflow-hidden not-first:border-t not-first:border-line">
-      <div className="flex h-10 items-center gap-2.5 px-4 text-xs">
-        <TerminalSquare size={13} aria-hidden className="shrink-0 text-fg-subtle" />
-        <span className="min-w-0 truncate text-fg">{takes ? `Takes the place of ${takes}` : t.name ? `Adds ${t.name}` : "Adds a machine"}</span>
+      <div {...keep} tabIndex={-1} className="flex h-10 items-center gap-2.5 px-4 text-xs outline-none">
+        {b && !b.switches ? <TriangleAlert size={13} aria-label="Needs you" className="shrink-0 text-warning" /> : <TerminalSquare size={13} aria-hidden className="shrink-0 text-fg-subtle" />}
+        <Truncated className="min-w-0 text-fg">{what}</Truncated>
         <span className="tabular shrink-0 text-fg-subtle">until {clock(t.expiresAt, now)}</span>
         <span className="flex-1" />
+        {b && !b.switches && (
+          <Button size="xs" onClick={http}>
+            Use HTTP instead
+          </Button>
+        )}
         <Button size="xs" variant="ghost" onClick={() => ops.revokeCommand(t)}>
           Revoke
         </Button>

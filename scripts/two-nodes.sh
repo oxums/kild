@@ -13,6 +13,10 @@
 #   just two-nodes --placement  services on both (D356), instead of the sandbox: a service with a replica on each, a
 #                             volume that moves with its data, the node's own router while the server is stopped, and
 #                             the node powered off under load, which may cost only the requests it was answering
+#   just two-nodes --http     the node reaches the server only through a reverse proxy on 443 (D425 to D429), which does
+#                             what Cloudflare Tunnel does: joining over HTTP, services that call each other, an image
+#                             from the server's registry and the proxy restarted in the middle; then over TCP and back,
+#                             and how long a big image takes each way
 #   just two-nodes --keep     leave the machines running afterwards, to look around
 #   just two-nodes --clean    only remove what an earlier run left
 #
@@ -22,7 +26,9 @@
 #   KILD_TWO_NODES_BINARY       a Linux kild binary to test instead of building one
 #   KILD_TWO_NODES_TIME_FACTOR  give every step this many times longer (default 1; for a slow machine)
 #   KILD_TWO_NODES_IMAGE        the sandbox's image (default docker.io/library/alpine:3.20)
-#   KILD_TWO_NODES_WEB_IMAGE    the service's image for --placement (default docker.io/library/nginx:1.27-alpine)
+#   KILD_TWO_NODES_WEB_IMAGE    the services' image for --placement and --http, and the proxy's (default
+#                               docker.io/library/nginx:1.27-alpine)
+#   KILD_TWO_NODES_BIG_MIB      how big the image is that --http times (default 300)
 #   KILD_TWO_NODES_LOG_LINES    how many lines of each log to show after a failure (default 200)
 #
 # Exit status: 0 all steps passed, 1 one failed, 2 it could not start.
@@ -35,34 +41,41 @@ BINARY=${KILD_TWO_NODES_BINARY:-}
 FACTOR=${KILD_TWO_NODES_TIME_FACTOR:-1}
 BOX_IMAGE=${KILD_TWO_NODES_IMAGE:-docker.io/library/alpine:3.20}
 WEB_IMAGE=${KILD_TWO_NODES_WEB_IMAGE:-docker.io/library/nginx:1.27-alpine}
+BIG_MIB=${KILD_TWO_NODES_BIG_MIB:-300}
 LOG_LINES=${KILD_TWO_NODES_LOG_LINES:-200}
 HEARTBEAT=30 # seconds; what cluster.heartbeat.timeout is set to, and its default
 NAME=kild-two-nodes
 LABEL=com.lu2000luk.kild.two-nodes
 A=$NAME-a # the server, known to the node as kild-a
 B=$NAME-b # the node
+P=$NAME-p # the proxy between them, for --http
+WEB_NAME=kild.test # and the name the server has there
 
 die() {
 	printf 'two-nodes: %s\n' "$@" >&2
 	exit 2
 }
 
-keep=0 clean=0 mesh=0 placement=0
+keep=0 clean=0 mesh=0 placement=0 http=0
 for arg in "$@"; do
 	case $arg in
 	--mesh) mesh=1 ;;
 	--placement) placement=1 ;;
+	--http) http=1 ;;
 	--keep) keep=1 ;;
 	--clean) clean=1 ;;
 	-h | --help)
-		sed -n '5,31s/^# \{0,1\}//p' "$0"
+		sed -n '5,37s/^# \{0,1\}//p' "$0"
 		exit 0
 		;;
-	*) die "there is no option '$arg'. Options: --mesh, --placement, --keep, --clean, --help" ;;
+	*) die "there is no option '$arg'. Options: --mesh, --placement, --http, --keep, --clean, --help" ;;
 	esac
 done
 case $FACTOR in
 '' | *[!0-9]* | 0*) die "KILD_TWO_NODES_TIME_FACTOR is '$FACTOR', and it multiplies the time of each step: give it a whole number from 1 up." ;;
+esac
+case $BIG_MIB in
+'' | *[!0-9]* | 0*) die "KILD_TWO_NODES_BIG_MIB is '$BIG_MIB', and it is the size of an image in MiB: give it a whole number from 1 up." ;;
 esac
 [ "$(uname -s)" = Linux ] || die "this test needs Linux, and this is $(uname -s): its machines are containers that boot systemd and start containers of their own." \
 	"Run 'just two-nodes' on a Linux machine with Docker, or push and read CI's two-nodes job."
@@ -148,13 +161,14 @@ dump() {
 		echo "-- $m: failed units, sandboxes, agent"
 		docker exec "$m" sh -c 'systemctl --no-pager --failed; ctr -n kild-gvisor tasks ls; timeout 10 kild agent status' </dev/null ||
 			{ echo "-- $m: the end of its console" && docker logs --tail 50 "$m"; }
-		[ "$mesh$placement" = 00 ] || docker exec "$m" sh -c 'echo "-- network between nodes"; wg show; ip -br addr; ip route; nft list ruleset; ls /etc/containerd/certs.d' </dev/null
+		[ "$mesh$placement$http" = 000 ] || docker exec "$m" sh -c 'echo "-- network between nodes"; wg show; ip -br addr; ip route; nft list ruleset; ls /etc/containerd/certs.d' </dev/null
 		for unit in kild kild-agent containerd; do
 			echo "-- $m: journal of $unit"
 			docker exec "$m" journalctl -u "$unit" -n "$LOG_LINES" --no-pager -o short-iso-precise </dev/null
 		done
 	done
 	[ "$placement" = 0 ] || a sh -c 'cat /run/two-nodes/load.* 2>/dev/null | sort | uniq -c | sort -rn | head -n 20'
+	[ "$http" = 0 ] || { echo "-- the proxy" && docker logs --tail 50 "$P"; }
 	[ -z "${ENVIRONMENT:-}" ] || api GET "/v1/environments/$ENVIRONMENT/placement"
 }
 # fail WHAT [DETAIL...]
@@ -246,10 +260,17 @@ fi
 step 240 "Start two machines"
 quietly timeout "$(left)" docker build --tag "$NAME" "$ROOT/test/twonodes" || { echo "two-nodes: the machines' image does not build (see above)" >&2; exit 1; }
 docker network create --label "$LABEL" "$NAME" >/dev/null || { echo "two-nodes: Docker made no network (see above)" >&2; exit 1; }
+far=$NAME # the network B is in
+if [ "$http" = 1 ]; then
+	far=$NAME-far
+	docker network create --label "$LABEL" "$far" >/dev/null || { echo "two-nodes: Docker made no second network (see above)" >&2; exit 1; }
+fi
 # kind's flags (pkg/cluster/internal/providers/docker/provision.go). /var is a volume, as overlayfs does not
 # work on overlayfs; /tmp may hold programs, as the installer tries the binary there.
 for m in a b; do
-	docker run --detach --tty --label "$LABEL" --name "$NAME-$m" --hostname "kild-$m" --network "$NAME" --network-alias "kild-$m" \
+	net=$NAME
+	[ "$m" = a ] || net=$far
+	docker run --detach --tty --label "$LABEL" --name "$NAME-$m" --hostname "kild-$m" --network "$net" --network-alias "kild-$m" \
 		--privileged --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cgroupns=private \
 		--tmpfs /tmp:exec --tmpfs /run --volume /var --volume /lib/modules:/lib/modules:ro "$NAME" >/dev/null ||
 		{ echo "two-nodes: Docker did not start machine $m (see above)" >&2; exit 1; }
@@ -260,11 +281,71 @@ for m in "$A" "$B"; do
 	docker exec "$m" mkdir -p /root/kild && docker cp -q "$WORK/kild" "$m:/root/kild/kild" && docker cp -q "$ROOT/scripts/install.sh" "$m:/root/kild/install.sh" ||
 		fail "could not copy kild to $m"
 done
-B_IP=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$B")
+ip_of() { docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
+B_IP=$(ip_of "$B")
+
+# The node reaches A by its name in Docker's network, not by the 127.0.0.1 this script uses. Behind a proxy
+# there is nothing to set.
+ADVERTISE=kild-a
+if [ "$http" = 1 ]; then
+	ADVERTISE=
+	step 90 "Put a proxy between them, and nothing else: no UDP, no port 7443"
+	# It is in both networks, and Docker keeps those apart. nginx, because without settings of its own it passes
+	# no WebSocket on, and the installer has to say so.
+	quietly docker run --detach --label "$LABEL" --name "$P" --network "$NAME" --network-alias "$WEB_NAME" "$WEB_IMAGE" || fail "Docker did not start the proxy (see above)"
+	quietly docker network connect --alias "$WEB_NAME" "$far" "$P" || fail "the proxy did not get into B's network (see above)"
+	a openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=$WEB_NAME" -addext "subjectAltName=DNS:$WEB_NAME" \
+		-keyout - -out - >"$WORK/pair.pem" 2>"$WORK/err" && docker cp -q "$WORK/pair.pem" "$P:/etc/nginx/pair.pem" || fail "could not make a certificate for the proxy" "$(cat "$WORK/err")"
+	# proxy WEBSOCKETS: nginx in front of A, with the lines that pass WebSockets on or without them. It says
+	# what cloudflared says of a request.
+	proxy() {
+		quietly docker exec -i "$P" sh -c 'cat >/etc/nginx/conf.d/default.conf && nginx -t -q && nginx -s reload' <<CONF || fail "the proxy does not take its settings (see above)"
+server {
+	listen 443 ssl;
+	server_name $WEB_NAME;
+	ssl_certificate /etc/nginx/pair.pem;
+	ssl_certificate_key /etc/nginx/pair.pem;
+	location / {
+		proxy_pass http://kild-a:7680;
+		proxy_set_header Host \$host;
+		proxy_set_header X-Forwarded-Proto https;
+		proxy_set_header X-Forwarded-For \$remote_addr;
+		proxy_set_header CF-Ray 8c1f2d3e4f5a6b7c-TST;
+		$1
+	}
+}
+CONF
+	}
+	proxy_up() { seen=$(docker exec "$P" sh -c '[ -s /var/run/nginx.pid ]' 2>&1); }
+	wait_until "the proxy did not start" proxy_up
+	proxy ''
+	# trust MACHINE: what the message about an unknown certificate says to do
+	trust() {
+		sed -n '/BEGIN CERT/,/END CERT/p' "$WORK/pair.pem" |
+			docker exec -i "$1" sh -c 'cat >"/usr/local/share/ca-certificates/$1.crt" && update-ca-certificates' trust "$WEB_NAME" >"$WORK/out" 2>&1 || fail "$1 does not take the proxy's certificate" "$(cat "$WORK/out")"
+	}
+	trust "$A"
+	for m in "$A" "$B"; do
+		quietly docker exec -i "$m" nft -f - <<'NFT' || fail "could not close $m (see above)"
+table inet two_nodes {
+	chain in {
+		type filter hook input priority -300
+		iifname != "lo" udp sport != 53 udp dport != 53 drop
+		iifname != "lo" tcp dport 7443 drop
+	}
+	chain out {
+		type filter hook output priority -300
+		oifname != "lo" udp sport != 53 udp dport != 53 drop
+		oifname != "lo" tcp dport 7443 drop
+	}
+}
+NFT
+	done
+fi
 
 step 180 "Install the server on A, make an owner and an API token"
 quietly a sh /root/kild/install.sh --binary /root/kild/kild --yes || fail "install.sh failed on A (its output is above)"
-quietly a_sh "$HEARTBEAT" <<'SH' || fail "could not set up the server (the reason is above)"
+quietly a_sh "$HEARTBEAT" "$ADVERTISE" <<'SH' || fail "could not set up the server (the reason is above)"
 set -eu
 umask 077
 mkdir -p /run/two-nodes
@@ -282,11 +363,12 @@ secret=$(jq -er .secret answer)
 printf 'Authorization: Bearer %s\n' "$secret" >auth
 printf 'export KILD_URL=%s KILD_TOKEN=%s\n' "$url" "$secret" >env
 rm -f setup token answer
-# The node reaches A by its name in Docker's network, not by the 127.0.0.1 this script uses.
-echo '{"value":"kild-a"}' | send PUT /v1/config/instance/cluster.advertise
+[ -z "$2" ] || echo "{\"value\":\"$2\"}" | send PUT /v1/config/instance/cluster.advertise
 echo "{\"value\":$(($1 * 1000))}" | send PUT /v1/config/instance/cluster.heartbeat.timeout
 # A sandbox counts as in use for this long after its last command, and a drain waits for it.
 echo '{"value":0}' | send PUT /v1/config/instance/cluster.drain.idle
+# How long at most until UDP is tried again where it did not get through.
+echo '{"value":10000}' | send PUT /v1/config/instance/mesh.carry.retry_max
 SH
 
 # tunnels MACHINE: its WireGuard interfaces, empty for none.
@@ -297,40 +379,96 @@ no_tunnel() {
 if [ "$mesh" = 1 ]; then
 	no_tunnel "$A" || fail "a server alone has a network between nodes" "$seen"
 fi
+path_is() {
+	seen=$(kild_a nodes mesh --json 2>/dev/null | pick '.paths[0].state' 2>/dev/null)
+	[ "$seen" = "$1" ]
+}
+# push IMAGE [there]: puts it in the server's own registry, as 127.0.0.1:5100/kild/two-nodes:1. there: A has it.
+push() {
+	quietly a_sh "$@" <<'SH' || fail "could not put an image in the registry on A (see above)"
+set -eu
+image=127.0.0.1:5100/kild/two-nodes:1
+[ -n "${2:-}" ] || ctr -n two-nodes images pull "$1" >/dev/null
+ctr -n two-nodes images tag --force "$1" "$image"
+# Only this machine's platform was pulled, so only that one can be pushed.
+ctr -n two-nodes images push --plain-http --platform "linux/$(dpkg --print-architecture)" "$image" >/dev/null
+SH
+}
 
 # ---- the node ----
 
-step 90 "Add B with the command from kild nodes add"
-command=$(kild_a nodes add node-b --no-wait --json 2>"$WORK/err" | pick .command) || fail "kild nodes add did not give a command" "$(cat "$WORK/err")"
-flags=${command#*sh -s -- }
-JOIN_TOKEN=$(printf '%s\n' "$command" | sed -n 's/.*KILD_JOIN_TOKEN=\([^ ]*\).*/\1/p')
-case $flags in
-"--node "*"--server 'kild-a"*) ;;
-*) fail "kild nodes add gave another command than expected" "$command" ;;
-esac
-[ -n "$JOIN_TOKEN" ] || fail "the command of kild nodes add has no KILD_JOIN_TOKEN" "$command"
+step 120 "Add B with the command from kild nodes add"
+# add ARGS...: the command that kild nodes add gives, what follows the installer in it as $flags, and its token.
+add() {
+	if [ "$http" = 1 ]; then
+		# As from any other computer: the CLI at the address the dashboard opens with. No setting says what that is.
+		# shellcheck disable=SC2016 # expanded on the machine
+		command=$(a sh -c '. /run/two-nodes/env && export KILD_URL=https://$1 && shift && exec kild nodes add "$@" --no-wait --json' add "$WEB_NAME" "$@" 2>"$WORK/err" | pick .command)
+	else
+		command=$(kild_a nodes add "$@" --no-wait --json 2>"$WORK/err" | pick .command)
+	fi
+	[ -n "$command" ] || fail "kild nodes add did not give a command" "$(cat "$WORK/err")"
+	flags=${command#*sh -s -- }
+	JOIN_TOKEN=$(printf '%s\n' "$command" | sed -n 's/.*KILD_JOIN_TOKEN=\([^ ]*\).*/\1/p')
+	[ -n "$JOIN_TOKEN" ] || fail "the command of kild nodes add has no KILD_JOIN_TOKEN" "$command"
+}
+# ends FLAGS: how the command has to end, whole.
+ends() {
+	case $flags in
+	"--node --"*"--via"*"--via"*) ;;
+	"--node $1" | "--node --version "*" $1") return ;;
+	esac
+	fail "kild nodes add gave another command than expected: it should end with $1" "$command"
+}
 # The same command, with this source's installer and binary instead of the released ones.
-quietly b_sh <<SH || fail "install.sh --node failed on B (its output is above)"
+join() {
+	b_sh <<SH
 KILD_JOIN_TOKEN=$JOIN_TOKEN sh /root/kild/install.sh $flags --binary /root/kild/kild --yes
 SH
+}
+if [ "$http" = 0 ]; then
+	add node-b
+	ends "--via tcp --server 'kild-a:7443'"
+else
+	add node-b # nobody says how, and Kild knows that it is behind a tunnel
+	ends "--via http --server 'https://$WEB_NAME'"
+	# not_yet WHY WORDS: the installer says so in these words, before anything is on the machine.
+	not_yet() {
+		join >"$WORK/out" 2>&1 && fail "B joined although $1" "$(cat "$WORK/out")"
+		tr -s ' \n' ' ' <"$WORK/out" | grep -F "$2" | grep -qF 'nothing was installed' || fail "install.sh does not say what is wrong while $1" "$(cat "$WORK/out")"
+		left_there=$(b sh -c 'command -v kild; ls -d /etc/kild /var/lib/kild* 2>/dev/null')
+		[ -z "$left_there" ] || fail "install.sh left something on B while $1" "$left_there"
+	}
+	b timeout 5 bash -c 'exec 3<>/dev/tcp/$1/7680' port "$(ip_of "$A")" >/dev/null 2>&1 && fail "B reaches A past the proxy, so nothing after this would prove anything"
+	not_yet "it does not know the proxy's certificate" 'does not trust the certificate'
+	trust "$B"
+	not_yet "the proxy passes no WebSocket on" 'does not pass WebSockets on'
+	# The lines of the message, word for word.
+	# shellcheck disable=SC2016 # nginx's variables
+	proxy 'proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";'
+	# Somebody picks TCP, whose port is shut here: B does not go on some other way without a word, and the server knows.
+	OVER_HTTP=$flags TOKEN=$JOIN_TOKEN
+	add node-b --via tcp --at "$(ip_of "$A")"
+	ends "--via tcp --server '$(ip_of "$A"):7443' --server 'https://$WEB_NAME'"
+	not_yet "TCP does not get through" 'the same command with --via http'
+	kild_a nodes list >"$WORK/out" && grep -q 'TCP does not get through to kild-b' "$WORK/out" || fail "kild nodes list does not say that B cannot connect" "$(cat "$WORK/out")"
+	must_api "make that command useless" DELETE "/v1/nodes/join-tokens/$(kild_a nodes list --json | pick '.joining[] | select(.blocked) | .id')" # it keeps port 7443 open
+	flags=$OVER_HTTP JOIN_TOKEN=$TOKEN
+fi
+quietly join || fail "install.sh --node failed on B (its output is above)"
 
 step 180 "node-b is ready"
 wait_until "node-b is not ready" node_is ready
 
 # ---- services on both (D356) ----
 
-if [ "$placement" = 1 ]; then
-	LOST=15    # seconds; placement.lost_after, 5 minutes by default
-	WORKERS=10 # each sends its next request when the last one is answered, so no more than this many are ever in flight
-	path_is() {
-		seen=$(kild_a nodes mesh --json 2>/dev/null | pick '.paths[0].state' 2>/dev/null)
-		[ "$seen" = "$1" ]
-	}
-	wait_until "A and B have no direct path" path_is direct
+if [ "$placement$http" != 00 ]; then
+	way=direct
+	[ "$http" = 0 ] || way=carried
+	wait_until "the path between A and B is not $way" path_is "$way"
 	# The setup wizard adds the router; this script has not been through it.
 	must_api "add the router" POST /v1/setup/components '{"components":["n/caddy"]}'
 	[ "$(printf '%s' "$answer" | pick '[.[] | select(.status == "failed")] | length')" = 0 ] || fail "the router did not start on A" "$answer"
-	must_api "set placement.lost_after" PUT /v1/config/instance/placement.lost_after "{\"value\":$((LOST * 1000))}"
 
 	# deploy NAME IMAGE CONFIG: stages a service, its id in $ID.
 	deploy() {
@@ -348,6 +486,16 @@ if [ "$placement" = 1 ]; then
 		seen=$(api GET "/v1/environments/$ENVIRONMENT/view" 2>/dev/null | pick ".resources[] | select(.id == \"$service\") | .status.state" 2>/dev/null)
 		[ "$seen" = active ]
 	}
+	answers() { # answers URL: 200, twenty times in a row, so from both replicas. https goes to B.
+		seen=$(a curl -s -k -o /dev/null -w '%{http_code} ' --max-time 5 --resolve "web.localhost:443:$B_IP" "$1?[1-20]")
+		[ -n "$seen" ] && [ -z "$(printf '%s' "$seen" | sed 's/200 //g')" ]
+	}
+fi
+
+if [ "$placement" = 1 ]; then
+	LOST=15    # seconds; placement.lost_after, 5 minutes by default
+	WORKERS=10 # each sends its next request when the last one is answered, so no more than this many are ever in flight
+	must_api "set placement.lost_after" PUT /v1/config/instance/placement.lost_after "{\"value\":$((LOST * 1000))}"
 	proof_on() { # proof_on MACHINE: the file the service wrote into its volume, on that machine's disk
 		timeout "$(left)" docker exec "$1" sh -c 'find /var/lib/kild-agent/volumes -name two-nodes-proof -exec cat {} + 2>/dev/null' </dev/null
 	}
@@ -359,10 +507,6 @@ if [ "$placement" = 1 ]; then
 	WEB=$ID
 	apply
 	wait_until "the service does not run on both machines" runs_on "$WEB" node-b server
-	answers() { # answers URL: 200, twenty times in a row, so from both replicas. https goes to B.
-		seen=$(a curl -s -k -o /dev/null -w '%{http_code} ' --max-time 5 --resolve "web.localhost:443:$B_IP" "$1?[1-20]")
-		[ -n "$seen" ] && [ -z "$(printf '%s' "$seen" | sed 's/200 //g')" ]
-	}
 	wait_until "the service does not answer on A" answers http://web.localhost/
 
 	step 240 "A volume moves from node-b to the server with its data"
@@ -432,6 +576,144 @@ SH
 	exit 0
 fi
 
+# ---- over HTTP, and over TCP (D425 to D429) ----
+
+if [ "$http" = 1 ]; then
+	uses() { # uses tcp|http: how node-b is connected
+		seen=$(kild_a nodes show node-b --json 2>/dev/null | pick 'if .state == "ready" then .via else .state end' 2>/dev/null)
+		[ "$seen" = "$1" ]
+	}
+	uses http || fail "node-b is not connected over HTTP" "$seen"
+	kild_a nodes list | grep -q 'node-b .* HTTP ' || fail "kild nodes list does not say that node-b uses HTTP" "$(kild_a nodes list)"
+	b timeout 5 bash -c 'exec 3<>/dev/tcp/$1/7443' port "$(ip_of "$A")" >/dev/null 2>&1 && fail "B reaches port 7443 of A, so nothing here proves anything"
+
+	step 300 "A service on node-b from an image in the server's own registry answers through the server's router"
+	# Random data, so that nothing makes it smaller on the way.
+	printf 'FROM %s\nRUN head -c %s /dev/urandom >/big\n' "$WEB_IMAGE" "$((BIG_MIB * 1024 * 1024))" | quietly docker build --tag "$NAME-big" - || fail "the big image does not build (see above)"
+	docker save "$NAME-big" | quietly docker exec -i "$A" ctr -n two-nodes images import - || fail "the big image did not get to A (see above)"
+	docker image rm "$NAME-big" >/dev/null
+	push "docker.io/library/$NAME-big:latest" there
+	must_api "make a project" POST /v1/projects '{"name":"two-nodes"}'
+	ENVIRONMENT=$(printf '%s' "$answer" | pick .environment.id) || fail "the new project has no environment" "$answer"
+	deploy far 127.0.0.1:5100/kild/two-nodes:1 '{"placement":{"nodes":["node-b"]},"healthcheckPath":"/","domains":[{"host":"web.localhost","port":80}]}'
+	FAR=$ID
+	# Without a check, which would ask the port of its domain, and it has none.
+	deploy near "$WEB_IMAGE" '{"placement":{"nodes":["server"]}}'
+	NEAR=$ID
+	apply
+	wait_until "the service far does not run on node-b" runs_on "$FAR" node-b
+	wait_until "the service near does not run on the server" runs_on "$NEAR" server
+	wait_until "the service on node-b does not answer on A" answers http://web.localhost/
+	b grep -rqF 'http://127.0.0.1:' /etc/containerd/certs.d || fail "node-b does not pull images over its connection to the server" "$(b sh -c 'grep -r "^.host" /etc/containerd/certs.d')"
+	LAYER=$(a curl -fsS -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' http://127.0.0.1:5100/v2/kild/two-nodes/manifests/1 | pick '.layers | max_by(.size) | .digest') ||
+		fail "the registry has no manifest of the big image"
+	# takes WAY: how long the image's big layer takes, three times, from where containerd on node-b gets it now.
+	takes() {
+		seen=$(b_sh "$LAYER" <<'SH'
+set -eu
+login=$(grep -rl 'Written by Kild' /etc/containerd/certs.d)
+at=$(sed -n 's/^server = "\(.*\)"$/\1/p' "$login")
+auth=$(sed -n 's/^ *Authorization = "\(.*\)"$/\1/p' "$login")
+for _ in 1 2 3; do curl -fsS -H "Authorization: $auth" -o /dev/null -w '%{size_download} %{time_total}\n' "$at/v2/kild/two-nodes/blobs/$1"; done
+SH
+		) || fail "node-b does not get the image" "$seen"
+		printf '%s\n' "$seen" | awk -v way="$1" '{printf "MEASURED  %s: %d MiB in %.2f s, %d MiB/s\n", way, $1/1048576, $2, $1/1048576/$2}'
+	}
+	takes HTTP
+
+	step 90 "Services on the two machines call each other by name"
+	# inside SERVICE COMMAND: $seen is what it prints in the service's container
+	inside() { seen=$(api POST "/v1/resources/$1/exec" "{\"command\":\"$2\"}" 2>/dev/null | pick 'if .exitCode == 0 then .stdout else error end' 2>/dev/null); }
+	calls() { inside "$1" "curl -sS --max-time 5 http://$2.internal/" && case $seen in *nginx*) ;; *) return 1 ;; esac }
+	wait_until "the service on the server does not reach the one on node-b" calls "$NEAR" far
+	wait_until "the service on node-b does not reach the one on the server" calls "$FAR" near
+
+	step 180 "The proxy restarts in the middle of a download between them: it goes on"
+	inside "$NEAR" 'cd /usr/share/nginx/html && head -c 60000000 /dev/urandom >big && md5sum <big' || fail "could not write a file to download"
+	SUM=$seen
+	# On its own, as the call that starts it goes over the connection that is about to be cut.
+	inside "$FAR" 'rm -f /tmp/sum; (curl -sS --limit-rate 4M http://near.internal/big | md5sum >/tmp/part; mv /tmp/part /tmp/sum) >/dev/null 2>&1 &' || fail "could not start the download"
+	sleep 4
+	inside "$FAR" 'ls /tmp/sum' && fail "the download was over before the proxy restarted, so it proves nothing"
+	quietly docker restart --time 0 "$P" || fail "the proxy does not restart (see above)"
+	since=$(date +%s)
+	wait_until "the service on node-b does not answer after the proxy's restart" answers http://web.localhost/
+	echo "answers again $(($(date +%s) - since)) s after the restart"
+	arrived() { inside "$FAR" 'cat /tmp/sum' && [ "$seen" = "$SUM" ]; }
+	wait_until "the download did not arrive whole" arrived
+	node_is ready || fail "node-b is not ready after the proxy's restart" "$seen"
+
+	step 120 "The server restarts: node-b comes back the same way"
+	quietly a systemctl restart kild || fail "the server does not restart (see above)"
+	wait_until "node-b did not come back after the server's restart" node_is ready
+	wait_until "the service on node-b does not answer after the server's restart" answers http://web.localhost/
+	uses http || fail "node-b is connected another way after the server's restart" "$seen"
+
+	# shut MACHINE RULE: drops UDP and does RULE with what comes to port 7443
+	shut() {
+		quietly docker exec -i "$1" nft -f - <<NFT || fail "could not change the firewall of $1 (see above)"
+table inet two_nodes
+delete table inet two_nodes
+table inet two_nodes {
+	chain in {
+		type filter hook input priority -300
+		iifname != "lo" udp sport != 53 udp dport != 53 drop
+		$2
+	}
+	chain out {
+		type filter hook output priority -300
+		oifname != "lo" udp sport != 53 udp dport != 53 drop
+	}
+}
+NFT
+	}
+	step 180 "TCP gets through now: node-b stays on HTTP, and goes over when somebody says so"
+	quietly docker network connect "$NAME" "$B" || fail "B did not get into A's network (see above)"
+	for m in "$A" "$B"; do shut "$m" ''; done
+	b timeout 5 bash -c 'exec 3<>/dev/tcp/kild-a/7680' >/dev/null 2>&1 || fail "B does not reach A directly, so nothing after this would prove anything"
+	b timeout 5 bash -c 'exec 3<>/dev/tcp/kild-a/7443' >/dev/null 2>&1 && fail "port 7443 is open on A although no machine uses TCP"
+	sleep 15
+	uses http || fail "node-b does not use HTTP any more, and nobody said so" "$seen"
+	kild_a nodes set node-b --via tcp --at 192.0.2.1 >"$WORK/out" 2>&1 && fail "node-b went over to an address where nothing is" "$(cat "$WORK/out")"
+	tr -s ' \n' ' ' <"$WORK/out" | grep -q 'It stays on HTTP' || fail "kild does not say that node-b stays on HTTP" "$(cat "$WORK/out")"
+	uses http || fail "a change that failed did not leave node-b as it was" "$seen"
+	quietly kild_a nodes set node-b --via tcp --at kild-a || fail "kild nodes set --via tcp failed (see above)"
+	wait_until "node-b does not use TCP" uses tcp
+	wait_until "the service on node-b does not answer over TCP" answers http://web.localhost/
+	path_is carried || fail "the packets go another way although UDP is shut" "$seen"
+	takes TCP
+
+	step 240 "TCP is shut again: node-b says so and waits, and goes on over HTTP when somebody says so"
+	shut "$A" 'iifname != "lo" tcp dport 7443 reject with tcp reset'
+	says_blocked() {
+		seen=$(kild_a nodes show node-b --json 2>/dev/null | pick '.via + " " + .blocked.reason' 2>/dev/null)
+		case $seen in "tcp kild-a:7443 refused the connection"*) ;; *) return 1 ;; esac
+	}
+	wait_until "node-b does not say that TCP is shut" says_blocked
+	sleep 15
+	says_blocked || fail "node-b went over by itself" "$seen"
+	quietly kild_a nodes set node-b --via http || fail "kild nodes set --via http failed (see above)"
+	wait_until "node-b does not go on over HTTP" uses http
+	wait_until "the service on node-b does not answer over HTTP" answers http://web.localhost/
+
+	step 240 "UDP gets through: packets and images go directly, whichever way node-b is connected"
+	for m in "$A" "$B"; do quietly docker exec "$m" nft delete table inet two_nodes || fail "could not open $m (see above)"; done
+	wait_until "the path between A and B does not become direct" path_is direct
+	uses http || fail "node-b does not use HTTP any more, and nobody said so" "$seen"
+	pulls_directly() { seen=$(b sh -c 'grep -rh "^server = " /etc/containerd/certs.d') && case $seen in *127.0.0.1*) return 1 ;; esac }
+	wait_until "node-b still pulls images over its connection" pulls_directly
+	takes "directly, by UDP"
+	quietly docker stop --time 0 "$P" || fail "the proxy does not stop (see above)"
+	wait_until "the service on node-b does not answer without the proxy" answers http://web.localhost/
+	wait_until "the service on the server does not reach the one on node-b without the proxy" calls "$NEAR" far
+	quietly docker start "$P" || fail "the proxy does not start again (see above)"
+	wait_until "node-b did not come back with the proxy" uses http
+
+	echo
+	echo "two-nodes: all $N steps passed in $(($(date +%s) - BEGAN)) s"
+	exit 0
+fi
+
 step 180 "A sandbox on node-b runs there and not on A"
 must_api "make a project" POST /v1/projects '{"name":"two-nodes"}'
 ENVIRONMENT=$(printf '%s' "$answer" | pick .environment.id) || fail "the new project has no environment" "$answer"
@@ -452,23 +734,12 @@ echo "sandbox $BOX is process ${PROCESS% *} on B"
 # ---- the network between the two ----
 
 if [ "$mesh" = 1 ]; then
-	path_is() {
-		seen=$(kild_a nodes mesh --json 2>/dev/null | pick '.paths[0].state' 2>/dev/null)
-		[ "$seen" = "$1" ]
-	}
 	step 120 "A and B share a network"
 	wait_until "A and B have no direct path" path_is direct
 	quietly kild_a nodes mesh || fail "kild nodes mesh failed (see above)"
 
 	step 180 "node-b runs an image from the registry on A"
-	quietly a_sh "$BOX_IMAGE" <<'SH' || fail "could not put an image in the registry on A (see above)"
-set -eu
-image=127.0.0.1:5100/kild/two-nodes:1
-ctr -n two-nodes images pull "$1" >/dev/null
-ctr -n two-nodes images tag --force "$1" "$image"
-# Only this machine's platform was pulled, so only that one can be pushed.
-ctr -n two-nodes images push --plain-http --platform "linux/$(dpkg --print-architecture)" "$image" >/dev/null
-SH
+	push "$BOX_IMAGE"
 	must_api "start a sandbox from that image" POST "/v1/environments/$ENVIRONMENT/sandboxes" '{"name":"own","image":"127.0.0.1:5100/kild/two-nodes:1","node":"node-b"}'
 	FIRST=$BOX
 	BOX=$(printf '%s' "$answer" | pick .id) || fail "the new sandbox has no id" "$answer"

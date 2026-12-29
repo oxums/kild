@@ -29,6 +29,7 @@ type tunnel struct {
 	index   int
 	boot    string
 	addr    string
+	both    bool      // it knows both ways (D426)
 	serial  *big.Int  // of the certificate it was opened with
 	expires time.Time // that one's end
 	pulse   nodev1connect.NodeAgentServiceClient
@@ -68,6 +69,10 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		link.WriteRefusal(w, http.StatusBadRequest, s.refusal("invalid", "the node's hello is incomplete", "Update Kild on that machine to "+s.o.Version))
 		return
 	}
+	if hello.Trial {
+		s.serveTrial(w, mem, boot)
+		return
+	}
 	mem.admit.Lock()
 	defer mem.admit.Unlock()
 	s.mu.Lock()
@@ -85,7 +90,7 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	facts := FactsOf(hello.Facts)
-	now, newer := s.now(), false
+	now, newer, moved := s.now(), false, false
 	err = s.update(ctx, mem.id, func(rec *record) error {
 		switch cert.SerialNumber.Cmp(rec.serial()) {
 		case -1: // another machine took the place while this one waited
@@ -97,7 +102,8 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		if rec.ConnectedAt.IsZero() {
 			rec.ConnectedAt = now.UTC()
 		}
-		rec.Facts, rec.Address, rec.LastSeen = facts, addr, now.UTC()
+		moved = rec.HTTPS != who.https
+		rec.Facts, rec.Address, rec.HTTPS, rec.LastSeen = facts, addr, who.https, now.UTC()
 		return nil
 	})
 	if errors.Is(err, errReplaced) || errors.Is(err, errNoNode) {
@@ -113,8 +119,11 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 	if tc, ok := r.Context().Value(connKey{}).(*slot); ok {
 		tc.proven() // it no longer counts against the unproven ones
 	}
+	s.mu.Lock()
+	named := mem.rec.Direct
+	s.mu.Unlock()
 	conn, err := link.AcceptTunnel(w, &nodev1.TunnelWelcome{
-		NodeName: s.Name(mem.id), ServerVersion: s.o.Version, ServerAddresses: s.told(ctx),
+		NodeName: s.Name(mem.id), ServerVersion: s.o.Version, ServerAddresses: s.told(named, hello.Https),
 		Connections:        uint32(link.SetConnections.Get(s.cfg, config.Instance)), //nolint:gosec // 1 to 8
 		HeartbeatTimeoutMs: silence.Milliseconds(), MaxBackoffMs: dur(s.cfg, link.SetMaxBackoff).Milliseconds(),
 		RenewAt: link.SetRenewAt.Get(s.cfg, config.Instance), MaxStreams: uint32(link.SetMaxStreams.Get(s.cfg, config.Instance)), //nolint:gosec // 10 to 100000
@@ -132,7 +141,7 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("starting a node's connection", "node", mem.id, "err", err)
 		return
 	}
-	t := &tunnel{node: mem.id, cc: cc, index: int(hello.Index), boot: boot, addr: addr, serial: cert.SerialNumber, expires: cert.NotAfter, gone: make(chan struct{})}
+	t := &tunnel{node: mem.id, cc: cc, index: int(hello.Index), boot: boot, addr: addr, both: hello.Https, serial: cert.SerialNumber, expires: cert.NotAfter, gone: make(chan struct{})}
 	t.pulse = nodev1connect.NewNodeAgentServiceClient(t, base0, connect.WithReadMaxBytes(1<<20))
 	s.mu.Lock()
 	if s.members[mem.id] != mem || cert.SerialNumber.Cmp(mem.rec.serial()) < 0 { // removed or replaced while it was connecting
@@ -153,7 +162,14 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(mem.conns, func(a, b *tunnel) int { return a.index - b.index })
 	mem.retiring = append(mem.retiring, old...)
 	mem.boot, mem.lastSeen, mem.updating = boot, now, time.Time{}
-	mem.skew = 0
+	if w := mem.wish; w != nil && !w.named && (w.via == link.ViaHTTP) == who.https {
+		mem.wish = nil // that is how it came
+	}
+	wish := mem.wish
+	mem.skew, mem.blocked = 0, nil
+	if moved {
+		mem.stays, mem.breaks = "", nil
+	}
 	if newer { // a copy has the older certificate, which is worth nothing now
 		mem.rotate = false
 	}
@@ -171,11 +187,14 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 	if first {
 		s.log.Info("node connected", "node", mem.id, "address", addr, "version", facts.Version)
 	}
-	if first || newer { // a renewed one needs its new registry login
+	if first || newer || moved { // a renewed one needs its new registry login
 		s.changed(mem.id)
 	}
 	if first {
 		go s.keepChecking(base, mem)
+	}
+	if wish != nil {
+		go s.honour(base, mem, t, wish)
 	}
 }
 
@@ -215,7 +234,7 @@ func (s *Service) oneMachine(ctx context.Context, m *member, boot, addr string, 
 	answers := make(chan string, len(others))
 	for _, t := range others {
 		go func() {
-			if _, err := t.pulse.Heartbeat(cctx, connect.NewRequest(s.heartbeat(ctx, m))); err != nil {
+			if _, err := t.pulse.Heartbeat(cctx, connect.NewRequest(s.heartbeat(m, t))); err != nil {
 				answers <- ""
 				return
 			}
@@ -268,6 +287,9 @@ func (s *Service) copySeen(ctx context.Context, m *member, real, addr, boot stri
 }
 
 func twins(real, addr string) string {
+	if real == addr { // both came through one proxy
+		return "Two machines have this node's identity, and both connect from " + addr + ". One is probably a copy of the other's disk, and was refused. On the copy, run: sudo kild agent leave, then join it with a new command"
+	}
 	if real == "" {
 		real = "another machine"
 	} else {
@@ -306,11 +328,11 @@ func (s *Service) retire(ctx context.Context, m *member, t *tunnel) {
 	}
 }
 
-func (s *Service) heartbeat(ctx context.Context, m *member) *nodev1.HeartbeatRequest {
+func (s *Service) heartbeat(m *member, t *tunnel) *nodev1.HeartbeatRequest {
 	s.mu.Lock()
-	renew := m.rotate
+	renew, named := m.rotate, m.rec.Direct
 	s.mu.Unlock()
-	return &nodev1.HeartbeatRequest{ServerVersion: s.o.Version, ServerAddresses: s.told(ctx), NodeName: s.Name(m.id), Renew: renew}
+	return &nodev1.HeartbeatRequest{ServerVersion: s.o.Version, ServerAddresses: s.told(named, t.both), NodeName: s.Name(m.id), Renew: renew}
 }
 
 // beat asks a node for a sign of life until the connection ends. A machine whose
@@ -334,7 +356,7 @@ func (s *Service) beat(ctx context.Context, m *member, t *tunnel) {
 		}
 		silence := dur(s.cfg, link.SetHeartbeatTimeout)
 		cctx, cancel := context.WithDeadline(ctx, last.Add(silence))
-		res, err := t.pulse.Heartbeat(cctx, connect.NewRequest(s.heartbeat(ctx, m)))
+		res, err := t.pulse.Heartbeat(cctx, connect.NewRequest(s.heartbeat(m, t)))
 		cancel()
 		if err == nil {
 			last = time.Now()
@@ -411,13 +433,16 @@ func (s *Service) pick(node string, stream bool, not *tunnel) *tunnel {
 
 type connKey struct{}
 
-// Listener is the state of the node address.
+// Listener is how other machines connect to this Kild.
 type Listener struct {
-	Open    bool     `json:"open"`
-	Address string   `json:"address" doc:"What it listens on, or would."`
-	Servers []string `json:"servers" nullable:"false" doc:"What nodes dial."`
-	Error   string   `json:"error,omitempty" doc:"Why it is not open, and the fix."`
-	Warning string   `json:"warning,omitempty" doc:"Why other machines probably cannot reach the addresses nodes dial."`
+	Open    bool         `json:"open" doc:"Machines can connect now, the way new commands use."`
+	Address string       `json:"address" doc:"What it listens on for TCP, or would."`
+	Via     string       `json:"via" enum:"tcp,http" doc:"The way a new command uses unless you pick the other: http where Kild is reached through a tunnel or proxy, tcp otherwise."`
+	Servers []string     `json:"servers" nullable:"false" doc:"What machines dial that way."`
+	Ways    []Way        `json:"ways" nullable:"false" doc:"Both ways as they are now."`
+	Own     []OwnAddress `json:"own" nullable:"false" doc:"This server's own addresses, as suggestions for TCP."`
+	Error   string       `json:"error,omitempty" doc:"Why the address for TCP is not open, and the fix."`
+	Warning string       `json:"warning,omitempty" doc:"Why other machines probably cannot connect that way."`
 }
 
 type listener struct {
@@ -437,8 +462,9 @@ func (l *listener) close() { _ = l.srv.Close(); _ = l.ln.Close() }
 // what runs on a node shares its address.
 type slots struct {
 	net.Listener
-	max  func() int
-	life func() time.Duration
+	max   func() int
+	life  func() time.Duration
+	https bool // all may come from one proxy, whose address then has no share but the whole
 
 	mu   sync.Mutex
 	open []*slot // oldest first
@@ -479,12 +505,17 @@ func (l *slots) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	from := addressKey(addrOf(raw.RemoteAddr().String()))
+	who := caller{addr: addrOf(raw.RemoteAddr().String()), https: l.https}
+	from := who.key()
 	most := l.max()
+	share := max(2*maxIndex, most/4)
+	if who.shared() {
+		share = most
+	}
 	c := &slot{Conn: raw, l: l, from: from}
 	l.mu.Lock()
 	var oldest *slot
-	if l.each[from] >= max(2*maxIndex, most/4) {
+	if l.each[from] >= share {
 		oldest = l.open[slices.IndexFunc(l.open, func(o *slot) bool { return o.from == from })]
 		l.leave(oldest)
 	} else if len(l.open) >= most {
@@ -513,14 +544,15 @@ func (l *slots) Accept() (net.Conn, error) {
 }
 
 // wanted is the address the listener should have, "" for none: cluster.listen
-// when set, else the default while there is a node or an open join command.
+// when set, else the default while somebody may use TCP. With nodes on HTTP alone
+// no port is open.
 func (s *Service) wanted() string {
-	if a := link.SetListen.Get(s.cfg, config.Instance); a != "" {
+	switch a := link.SetListen.Get(s.cfg, config.Instance); {
+	case a == link.ListenOff:
+		return ""
+	case a != "":
 		return a
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.members) > 0 || s.tokens > 0 && s.now().Before(s.tokensEnd) {
+	case s.needsPort():
 		return link.SetListenDefault.Get(s.cfg, config.Instance)
 	}
 	return ""
@@ -535,7 +567,7 @@ func (s *Service) port() string {
 	}
 	s.mu.Unlock()
 	a := link.SetListen.Get(s.cfg, config.Instance)
-	if a == "" {
+	if a == "" || a == link.ListenOff {
 		a = link.SetListenDefault.Get(s.cfg, config.Instance)
 	}
 	if _, p, err := net.SplitHostPort(a); err == nil && p != "" {
@@ -544,23 +576,6 @@ func (s *Service) port() string {
 		}
 	}
 	return link.DefaultPort
-}
-
-// told is what nodes are told to dial: only what an admin set. The instance's
-// host may be a proxy, and a node that is connected knows an address that works.
-func (s *Service) told(context.Context) []string {
-	return link.Addresses(link.SetAdvertise.Get(s.cfg, config.Instance), s.port())
-}
-
-// advertised is what a new join command dials.
-func (s *Service) advertised(ctx context.Context) []string {
-	if t := s.told(ctx); len(t) > 0 {
-		return t
-	}
-	if a := link.Addresses(s.o.Host(ctx), s.port()); len(a) > 0 {
-		return a
-	}
-	return []string{}
 }
 
 func (s *Service) tlsConfig() *tls.Config {

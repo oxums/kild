@@ -68,8 +68,11 @@ func (unsupported) setMTU(context.Context, string, int) error                { r
 func (unsupported) linkMTU(context.Context, netip.Addr) int                  { return 0 }
 func (unsupported) meshArrivals(context.Context, string) map[netip.Addr]bool { return nil }
 func (unsupported) meshRefused(context.Context, string) (uint64, bool)       { return 0, true }
-func (unsupported) ping(context.Context, netip.Addr, []netip.Addr, time.Duration) map[netip.Addr]time.Duration {
-	return nil
+func (unsupported) meshMute(context.Context, string, []uint16, time.Duration) error {
+	return errNotLinux
+}
+func (unsupported) ping(_ context.Context, _ netip.Addr, to []echo, _ time.Duration) []time.Duration {
+	return make([]time.Duration, len(to))
 }
 func (unsupported) hasIPv6() bool   { return false }
 func (unsupported) forwards6() bool { return false }

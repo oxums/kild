@@ -221,6 +221,9 @@ type Server struct {
 	fleet      *deploy.Fleet // which machine runs what (ops_placement.go, D356)
 	routers    *nodeRouters  // of nodes that accept public traffic (ops_routers.go)
 	pulls      nodePulls
+	// behindProxy is the host a request came to through Cloudflare, so other
+	// machines reach only the web there (nodeProxied).
+	behindProxy atomic.Pointer[string]
 
 	spinImports atomic.Int32         // running now (ops_imports_spin.go, D367)
 	fixRuns     atomic.Int32         // checks that run now (ops_fix_checks.go, D399)

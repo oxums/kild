@@ -993,8 +993,17 @@ case "\$1 \${2:-}" in
 version*) echo "kild 0.0.$v-t" ;;
 "agent join")
 	[ $v = 3 ] && { echo "unknown command" >&2; exit 1; }
-	case " \$* " in *" --help "*) echo "  --server strings"; exit 0 ;; esac
+	case " \$* " in *" --help "*) echo "  --server strings"; [ $v = 1 ] && echo "  --check"; exit 0 ;; esac
 	t=\${KILD_JOIN_TOKEN:-none}
+	echo "\${HTTPS_PROXY:-none} \${NO_PROXY:-none}" >"$NT/proxy"
+	case " \$* " in *" --check "*)
+		[ \${#t} = 161 ] || { echo "the check got no token" >&2; exit 1; }
+		[ -e "$NT/way" ] && cat "$NT/way"
+		[ -e "$NT/unreachable" ] || exit 0
+		echo "Cloudflare Access asks for a sign-in" >&2
+		exit 1
+		;;
+	esac
 	if grep -qx "\$t" "$NT/joins" 2>/dev/null; then
 		echo "this join token was already used" >&2
 		exit 1
@@ -1082,9 +1091,12 @@ c_node() {
 	nd_bad not-a-token 'not a Kild join token' --node --server a --token hello
 	nd_bad bare-token 'A join token without --token' --node --server a "$T1"
 	nd_bad bad-server 'Bad --server' --node --server 'a;b' --token "$T1"
+	has 'https://kild.example.com'
+	nd_bad bad-via 'Bad --via: udp' --node --server a --token "$T1" --via udp
+	nd_bad via-without-node '--server, --via and --token only work with --node' --via http
 	nd_bad both '--replace and --separate exclude each other' --node --server a --token "$T1" --replace --separate
 	nd_bad replace-only 'need a join token' --node --replace
-	nd_bad without-node '--server and --token only work with --node' --server a
+	nd_bad without-node '--server, --via and --token only work with --node' --server a
 	nd_bad unit 'A node has no server service' --node --print-unit server
 	begin node-os
 	NOS=Darwin nj "$T1"
@@ -1138,8 +1150,51 @@ c_node() {
 	true_ grep -qx "joined_with=$(printf %026d 1)" "$NSTATE/.install-state"
 	true_ grep -qx 'step=done' "$NSTATE/.install-state"
 	_up=$(grep -n 'systemctl restart kild-agent' "$NT/calls" | head -n 1 | cut -d: -f1)
-	_jo=$(grep -n 'kild agent join .*--config' "$NT/calls" | head -n 1 | cut -d: -f1)
+	_jo=$(grep -n 'kild agent join .*--wait' "$NT/calls" | head -n 1 | cut -d: -f1)
 	[ "${_up:-0}" -gt 0 ] && [ "$_up" -lt "${_jo:-0}" ] || bad "the agent has to run before the join (start line ${_up:-none}, join line ${_jo:-none})"
+	end
+	begin node-server-unreachable # looked at before anything is installed, and the token is still good
+	nd_reset
+	: >"$NT/unreachable"
+	nd --node --server https://kild.example.com --token "$T1"
+	rc_is 1
+	has 'Cloudflare Access asks for a sign-in'
+	has 'server-unreachable'
+	has 'nothing was installed'
+	has 'sh install.sh --node --server https://kild.example.com --token <token>'
+	hasnt 'containerd'
+	nd_joins 0
+	nd_clean
+	rm -f "$NT/unreachable"
+	nd --node --server https://kild.example.com --token "$T1"
+	rc_is 0
+	nd_calls 'agent join .*--server https://kild.example.com --check$'
+	nd_calls 'agent join .*--server https://kild.example.com --wait 1s$'
+	nd_joins 1
+	end
+	begin node-via # the way of the command, unless somebody picked the other one while TCP was blocked
+	nd_reset
+	nd --node --via tcp --server 192.168.1.5 --server https://kild.example.com --token "$T1"
+	rc_is 0
+	nd_calls 'agent join .*--via tcp --server 192.168.1.5,https://kild.example.com --check$'
+	nd_calls 'agent join .*--via tcp --server 192.168.1.5,https://kild.example.com --wait 1s$'
+	has 'Join the Kild at 192.168.1.5 over TCP'
+	nd_reset
+	echo http >"$NT/way"
+	nd --node --via tcp --server 192.168.1.5 --server https://kild.example.com --token "$T1"
+	rc_is 0
+	nd_calls 'agent join .*--via http --server 192.168.1.5,https://kild.example.com --wait 1s$'
+	has 'Join the Kild at https://kild.example.com over HTTP'
+	rm -f "$NT/way"
+	end
+	begin node-proxy # sudo drops the environment, and nothing may show the password
+	nd_reset
+	NT_UID=1000 NT_SUDO=1 https_proxy="http://user:$NSECRET@proxy.example:3128" NO_PROXY=10.0.0.0/8 nj "$T1"
+	rc_is 0
+	[ "$(cat "$NT/proxy")" = "http://user:$NSECRET@proxy.example:3128 10.0.0.0/8" ] || bad "the join does not know the proxy"
+	nd_reset
+	nj "$T1"
+	[ "$(cat "$NT/proxy")" = 'none none' ] || bad "a proxy from nowhere: $(cat "$NT/proxy")"
 	end
 
 	# ---- reruns ----

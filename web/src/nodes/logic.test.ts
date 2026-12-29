@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { JoinToken, Node, NodeOption, NodesCheck, NodesStep, Work } from "./api";
+import type { Blocked, JoinToken, Node, NodeOption, NodesCheck, NodesStep, Work } from "./api";
 import { byKind, cannotRemove, cannotUpdate, checklist, dataStays, describe as describeNode, dims, dimText, drainPlan, expired, isPrivate, nameProblem, pickerItems, pickNode, progressText, regionProblem, regionsOf, removePlan, serverOnly, type Plan } from "./logic";
 import { nodeMenu } from "./menus";
 
@@ -12,7 +12,7 @@ const IDS: NodesStep["id"][] = ["command", "certificate", "connected", "containe
 const steps = (s: string): NodesStep[] => [...s].map((c, i) => ({ id: IDS[i]!, title: "", state: c === "d" ? "done" : c === "r" ? "running" : c === "f" ? "failed" : "waiting" }));
 const check = (step: NodesCheck["step"], p: Partial<NodesCheck> = {}): NodesCheck => ({ step, name: step, ok: true, ...p });
 const node = (p: Partial<Node> = {}): Node => ({
-  id: "node_1", name: "berlin", server: false, state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
+  id: "node_1", name: "berlin", server: false, via: "tcp", state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
   version: "1.4.0", address: "203.0.113.21", lastSeen: at(14, 2), checks: [], steps: steps("dddddd"), warnings: [], work: [], ...p,
 });
 const server = node({ id: "server", name: "server", server: true });
@@ -40,6 +40,9 @@ describe("what a state is called", () => {
     expect(word({ state: "unreachable", stale: true, work: [w("a")] })).toMatchObject({ word: "Unreachable since 14:02", detail: "What runs there may still run. Kild cannot see it until it answers." });
     expect(word({ state: "unreachable", stale: true, work: [w("a", { running: false })] }).detail).toBe("Nothing was running there.");
     expect(word({ state: "unreachable", lastSeen: new Date(2026, 11, 3, 9, 5).toISOString() }).word).toBe("Unreachable since 3 Dec 09:05");
+    const closed = "HTTP is switched off for nodes. Turn it on: kild config set cluster.https.enabled true"; // by somebody here, so the machine is not to blame
+    expect(word({ state: "unreachable", stale: true, closed, work: [w("a")] }).detail).toBe(`${closed}. What runs there keeps running.`);
+    expect(word({ state: "joining", closed }).detail).toBe(`${closed}.`); // nothing runs there yet
     expect(word({ stale: true }).word).toBe("Reconnecting");
   });
   it("counts what a drain still waits for", () => {
@@ -61,7 +64,7 @@ describe("the join checklist", () => {
   });
   it("always has six rows, and waits for the command first", () => {
     expect(states()).toEqual(["running", "waiting", "waiting", "waiting", "waiting", "waiting"]);
-    expect(progressText(undefined)).toBe("Waiting for the command to run on the other machine.");
+    expect(progressText(undefined)).toBe("Waiting for the command to run.");
   });
   it("ticks as the node reports", () => {
     expect(progressText(node({ state: "joining", steps: steps("ddrwww") }))).toBe("berlin joined. Connecting.");
@@ -87,6 +90,23 @@ describe("the join checklist", () => {
   it("explains a machine that joined and vanished", () => {
     const rows = checklist(node({ state: "unreachable", stale: true, steps: steps("ddrwww") }));
     expect(rows[2]).toMatchObject({ state: "failed", title: "It stopped answering", problems: [{ command: "sudo journalctl -u kild-agent -n 50" }] });
+    const shut = checklist(node({ state: "unreachable", stale: true, steps: steps("ddrwww"), closed: "Port 7443 is taken by caddy (pid 812)" }));
+    expect(shut[2]!.problems).toEqual([{ name: "", fix: "Port 7443 is taken by caddy (pid 812)." }]);
+  });
+  const blocked = (p: Partial<Blocked> = {}): Blocked => ({ at: at(14, 2), waits: true, switches: false, reason: "192.168.1.5:7443 does not answer", command: "sudo ufw allow 7443/tcp", ...p });
+  it("names the step where TCP does not get through, before a machine joined and after", () => {
+    const rows = checklist(undefined, false, blocked());
+    expect(rows.map((r) => r.state)).toEqual(["done", "failed", "waiting", "waiting", "waiting", "waiting"]);
+    expect(rows[1]).toMatchObject({ title: "TCP does not get through", problems: [{ detail: "192.168.1.5:7443 does not answer.", command: "sudo ufw allow 7443/tcp" }] });
+    expect(progressText(undefined, blocked())).toBe("TCP does not get through.");
+    expect(rows.map((r) => !!r.http)).toEqual([false, true, false, false, false, false]); // the way out is offered there
+    expect(checklist(undefined, false, blocked({ switches: true }))[1]).toEqual({ id: "certificate", state: "running", title: "Going over to HTTP", problems: [] });
+    expect(progressText(undefined, blocked({ switches: true, waits: false }))).toBe("Waiting for the command to run."); // it stopped there, so the same command has to run again
+    expect(checklist(undefined, true, blocked()).map((r) => r.state)).toEqual(rows.map((r) => r.state)); // also once the command is over: it did run
+    const n = node({ state: "unreachable", stale: true, steps: steps("ddfwww"), blocked: blocked() });
+    expect(checklist(n)[2]).toMatchObject({ state: "failed", title: "TCP does not get through", problems: [{ fix: "Open the port on this server, or use HTTP instead." }] });
+    expect(describeNode(n, NOW).detail).toBe("TCP does not get through: 192.168.1.5:7443 does not answer. What runs there keeps running.");
+    expect(checklist(undefined, false, blocked({ command: undefined, waits: false }))[1]!.problems[0]!.fix).toBe("Open the way for TCP, or use HTTP instead. Then run the command there again.");
   });
   it("knows a command that ran out, whatever the browser's clock says", () => {
     const t = { expiresAt: at(15, 30) } as JoinToken;
@@ -102,6 +122,17 @@ describe("the menu of a node", () => {
   it("starts with Open and ends with Remove, on its own", () => {
     expect(labels(node())).toEqual(["Open", "Run checks", "Copy address", "Rename…", "Serves public traffic", "Stop new work", "Move work away…", "Update", "Replace this machine…", "Remove…"]);
     expect(nodeMenu(node(), [], "1.5.0", a).at(-1)).toMatchObject({ danger: true });
+  });
+  it("has the other way to connect as one click, and asks for an address on the page where TCP needs one", () => {
+    const ways = (n: Node, asks = false) => {
+      const e = nodeMenu(n, [], "1.5.0", { ...a, asksAddress: () => asks }).find((x) => x.kind === "submenu" && x.label === "Connection");
+      return e?.kind === "submenu" ? { disabled: e.disabled, items: e.items.map((x) => (x.kind === "item" ? `${x.label}${x.checked ? " on" : ""}` : "")) } : undefined;
+    };
+    expect(ways(node())).toEqual({ disabled: false, items: ["TCP on", "HTTP"] });
+    expect(ways(node({ via: "http" }), true)).toEqual({ disabled: false, items: ["TCP…", "HTTP on"] });
+    expect(ways(node({ state: "unreachable", stale: true }))!.disabled).toBe("Kild cannot reach it");
+    expect(ways(node({ state: "unreachable", stale: true, blocked: { at: "", reason: "", waits: true, switches: false } }))!.disabled).toBe(false);
+    expect(ways(server)).toBeUndefined();
   });
   it("offers the way back of what is on", () => {
     expect(labels(node({ state: "cordoned", cordoned: true }))).toContain("Allow new work");

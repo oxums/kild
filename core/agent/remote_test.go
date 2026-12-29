@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -65,13 +66,20 @@ type server struct {
 	cfg  *config.Resolver
 	s    *nodes.Service
 	stop func()
+
+	public atomic.Pointer[string]        // the dashboard's address, for machines that use HTTP (remote_https_test.go)
+	ready  func(*nodes.Service)          // called before the start
+	live   atomic.Pointer[nodes.Service] // s, for the proxy in front
 }
 
-func newServer(t *testing.T) *server {
+func newServer(t *testing.T, change ...func(*server)) *server {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
 	v := &server{t: t, ctx: ctx, dir: t.TempDir()}
+	for _, f := range change {
+		f(v)
+	}
 	master, _, _, err := secrets.LoadMasterKey(v.dir, func(string) string { return "" })
 	ok(t, err)
 	v.keys, err = secrets.New(master)
@@ -80,7 +88,7 @@ func newServer(t *testing.T) *server {
 	ok(t, err)
 	addr := free.Addr().String()
 	ok(t, free.Close())
-	v.start(map[string]any{"cluster.listen": addr, "cluster.heartbeat.interval": 100, "cluster.heartbeat.timeout": 1000, "cluster.join.refusal_delay": 0, "cluster.call.timeout": 2000, "cluster.reconnect.max_backoff": 200})
+	v.start(map[string]any{"cluster.listen": addr, "cluster.advertise": "127.0.0.1", "cluster.heartbeat.interval": 100, "cluster.heartbeat.timeout": 1000, "cluster.join.refusal_delay": 0, "cluster.call.timeout": 2000, "cluster.reconnect.max_backoff": 200})
 	t.Cleanup(func() { v.stop() })
 	return v
 }
@@ -98,21 +106,36 @@ func (v *server) start(settings map[string]any) {
 	for k, val := range settings {
 		v.set(k, val)
 	}
-	v.s = nodes.New(nodes.Options{Store: st, Config: v.cfg, Logger: slog.New(slog.DiscardHandler), Version: "1.4.0", Host: func(context.Context) string { return "127.0.0.1" }})
+	var down atomic.Bool
+	public := func(context.Context) string {
+		if p := v.public.Load(); p != nil && !down.Load() {
+			return *p
+		}
+		return ""
+	}
+	v.s = nodes.New(nodes.Options{Store: st, Config: v.cfg, Logger: slog.New(slog.DiscardHandler), Version: "1.4.0", Host: func(context.Context) string { return "127.0.0.1" }, Public: public})
+	if v.ready != nil {
+		v.ready(v.s)
+	}
 	ctx, cancel := context.WithCancel(v.ctx)
 	ok(v.t, v.s.Start(ctx))
+	v.live.Store(v.s)
 	eventually(v.t, "the server listens", func() bool { return v.s.Listener(v.ctx).Open })
 	v.stop = sync.OnceFunc(func() {
 		s := v.s
+		down.Store(true)
 		cancel()
-		eventually(v.t, "the server stopped", func() bool { return !s.Listener(v.ctx).Open })
+		eventually(v.t, "the server stopped", func() bool {
+			ms, _ := s.Machines()
+			return !s.Listener(v.ctx).Open && !slices.ContainsFunc(ms, func(m nodes.Machine) bool { return m.Connected })
+		})
 		_ = st.Close()
 	})
 }
 
 func (v *server) token() (string, []string) {
 	v.t.Helper()
-	tok, err := v.s.CreateToken(v.ctx, "", "")
+	tok, err := v.s.CreateToken(v.ctx, nodes.NewToken{})
 	ok(v.t, err)
 	return tok.Token, tok.Servers
 }
@@ -125,6 +148,7 @@ type box struct {
 	log  *lockedBuffer
 	api  *fakeAPI
 	left atomic.Int32 // how often it took back what a server set up
+	dirs string       // where containerd reads its logins
 	// how often it dropped its router because the server removed this machine
 	removed atomic.Int32
 }
@@ -165,8 +189,8 @@ func (f *fakeAPI) GetInfo(ctx context.Context, r *connect.Request[agentv1.GetInf
 
 func newBox(t *testing.T) *box {
 	t.Helper()
-	b := &box{dir: t.TempDir(), log: &lockedBuffer{}, api: &fakeAPI{}}
-	b.cfg = config.NewResolver(nil, map[string]any{"agent.state.dir": b.dir, "agent.require_root": false, "cluster.identity.poll": 100, "cluster.reconnect.max_backoff": 200})
+	b := &box{dir: t.TempDir(), dirs: t.TempDir(), log: &lockedBuffer{}, api: &fakeAPI{}}
+	b.cfg = config.NewResolver(nil, map[string]any{"agent.state.dir": b.dir, "agent.require_root": false, "cluster.identity.poll": 100, "cluster.reconnect.max_backoff": 200, "cluster.https.ask_interval": 200})
 	return b
 }
 
@@ -178,6 +202,7 @@ func (b *box) run(t *testing.T) func() {
 	b.r = newRemote(b.cfg, &Agent{log: slog.New(slog.NewTextHandler(b.log, nil))}, mux)
 	b.r.leave = func(context.Context) bool { b.left.Add(1); return true }
 	b.r.removed = func(context.Context) { b.removed.Add(1) }
+	b.r.certs = func(context.Context) []string { return []string{b.dirs} }
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	r := b.r
@@ -189,12 +214,17 @@ func (b *box) run(t *testing.T) func() {
 
 func (b *box) state() string { return b.r.link().GetState() }
 
-// join makes a connected node.
+// join makes a connected node, which uses what the server prefers.
 func (v *server) join() (*box, *link.Identity, func()) {
+	v.t.Helper()
+	tok, servers := v.token()
+	return v.joinBy(tok, servers)
+}
+
+func (v *server) joinBy(tok string, servers []string) (*box, *link.Identity, func()) {
 	v.t.Helper()
 	b := newBox(v.t)
 	stop := b.run(v.t)
-	tok, servers := v.token()
 	id, err := Join(v.ctx, b.cfg, JoinOptions{Token: tok, Servers: servers, Separate: true}) // test machines share one machine id
 	ok(v.t, err)
 	eventually(v.t, "connected", func() bool { return b.state() == "connected" })
@@ -294,7 +324,7 @@ func TestJoinConnectsAndServes(t *testing.T) {
 	if _, err := Join(v.ctx, b.cfg, JoinOptions{Token: tok, Servers: servers, Replace: true}); err == nil || !strings.Contains(err.Error(), "copy of its disk") {
 		t.Fatalf("an ordinary command took a connected node's place: %v", err)
 	}
-	its, err := v.s.CreateToken(v.ctx, "", id.NodeID)
+	its, err := v.s.CreateToken(v.ctx, nodes.NewToken{Replace: id.NodeID})
 	ok(t, err)
 	again, err := Join(v.ctx, b.cfg, JoinOptions{Token: its.Token, Servers: servers, Replace: true})
 	ok(t, err)
@@ -344,10 +374,11 @@ func TestRemovedNodeAgentBehaviour(t *testing.T) {
 	if d := b.r.link().Detail; !strings.Contains(d, "removed") || !strings.Contains(d, "kild agent leave") {
 		t.Fatal(d)
 	}
-	said := strings.Count(b.log.String(), "the agent stops asking")
+	said := func() int { return strings.Count(b.log.String(), "the agent stops asking") }
+	eventually(t, "it says so", func() bool { return said() > 0 })
 	time.Sleep(time.Second) // five times the longest backoff
-	if n := strings.Count(b.log.String(), "the agent stops asking"); said != 1 || n != 1 || b.state() != "refused" {
-		t.Fatalf("it asked again: said it %d then %d times, state %s", said, n, b.state())
+	if n := said(); n != 1 || b.state() != "refused" {
+		t.Fatalf("it asked again: said it %d times, state %s", n, b.state())
 	}
 	if b.api.calls.Load() != calls {
 		t.Fatal("something was called on the machine")
@@ -475,7 +506,7 @@ func TestJoinExplainsItself(t *testing.T) {
 	defer func() { _ = web.Close() }()
 	go func() { _ = http.Serve(web, http.NotFoundHandler()) }() //nolint:gosec // a test
 	_, err = Join(v.ctx, b.cfg, JoinOptions{Token: tok, Servers: []string{web.Addr().String()}})
-	if err == nil || !strings.Contains(err.Error(), "not as Kild's node address") || !strings.Contains(err.Error(), "cluster.advertise") {
+	if err == nil || !strings.Contains(err.Error(), "not as Kild's node address") || !strings.Contains(err.Error(), "https://kild.example.com") {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{"", "a b", "x;id", "$(id)", "a\nb", "-x"} {
@@ -534,7 +565,9 @@ func TestDeletedIdentityStaysDeleted(t *testing.T) {
 	if err := b.r.renew(v.ctx); err == nil || !strings.Contains(err.Error(), "left") {
 		t.Fatalf("renewed after leaving: %v", err)
 	}
-	b.r.remember([]string{"203.0.113.1:7443"})
+	if err := b.r.adopt("", []string{"203.0.113.1:7443"}); err == nil {
+		t.Error("an address was saved after leaving")
+	}
 	if id, err := Identity(b.cfg); err != nil || id != nil {
 		t.Fatalf("the key is back: %v", err)
 	}

@@ -28,7 +28,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`cache`](/reference/settings/cache/) | 21 |
 | [`challenge`](/reference/settings/challenge/) | 7 |
 | [`chat`](/reference/settings/chat/) | 14 |
-| [`cluster`](/reference/settings/cluster/) | 33 |
+| [`cluster`](/reference/settings/cluster/) | 38 |
 | [`coding`](/reference/settings/coding/) | 18 |
 | [`compat`](/reference/settings/compat/) | 7 |
 | [`component`](/reference/settings/component/) | 68 |
@@ -69,7 +69,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`logs`](/reference/settings/logs/) | 25 |
 | [`mcp`](/reference/settings/mcp/) | 13 |
 | [`memory`](/reference/settings/memory/) | 25 |
-| [`mesh`](/reference/settings/mesh/) | 16 |
+| [`mesh`](/reference/settings/mesh/) | 22 |
 | [`monitors`](/reference/settings/monitors/) | 17 |
 | [`net`](/reference/settings/net/) | 19 |
 | [`network`](/reference/settings/network/) | 2 |

@@ -378,6 +378,11 @@ message MeshPeer {
   // ranges to the relay's entry when two nodes cannot talk; an empty list keeps
   // the peer, so its direct path goes on being tried.
   repeated string allowed = 5;
+  // A local socket that takes packets to it over the node's connection, "127.0.0.1:40123"
+  // (D427). Used while none of endpoints answers; those are tried again now and
+  // then, and the first that carries full packets both ways is used from there on.
+  // Empty: there is none.
+  string carrier = 6;
 }
 
 // MeshNetwork is one network's ranges on other nodes.
@@ -410,6 +415,13 @@ message SetMeshRequest {
   // Other nodes with a router of their own (D356). Each may open connections to
   // the workloads of its networks here, and to no others.
   repeated MeshRouter routers = 15;
+  // For peers with a carrier. Silence on the direct way after which packets go
+  // through it.
+  uint32 carrier_after_seconds = 16;
+  // On the carrier: how long until the direct way is tried again. Doubled after
+  // every try that fails, up to the second value.
+  uint32 carrier_retry_seconds = 17;
+  uint32 carrier_retry_max_seconds = 18;
 }
 
 // MeshRouter is a node, other than the one of router_address, whose host sends
@@ -449,6 +461,10 @@ message MeshPeerStatus {
   // Packets for the listen port arrived from one of its endpoints, whatever
   // became of them: with a silent peer that means this node's own firewall.
   bool arriving = 8;
+  bool carried = 9; // its packets go through MeshPeer.carrier
+  // Its own addresses answer small packets and not those of the full size, so
+  // they are not used.
+  bool narrow = 10;
 }
 
 message MeshStatus {

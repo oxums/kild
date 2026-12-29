@@ -63,8 +63,10 @@ type dataplane interface {
 	meshArrivals(ctx context.Context, table string) map[netip.Addr]bool
 	// meshRefused counts packets from the mesh that nothing allows; false when the rules are not there.
 	meshRefused(ctx context.Context, table string) (uint64, bool)
-	// ping measures the round trip to each address that answers within timeout.
-	ping(ctx context.Context, from netip.Addr, to []netip.Addr, timeout time.Duration) map[netip.Addr]time.Duration
+	// meshMute drops what comes from these ports of this machine's loopback to the mesh's port, for d; from all others it passes again.
+	meshMute(ctx context.Context, table string, ports []uint16, d time.Duration) error
+	// ping measures the round trip of each echo that is answered within timeout; 0: it was not.
+	ping(ctx context.Context, from netip.Addr, to []echo, timeout time.Duration) []time.Duration
 	hasIPv6() bool   // the machine has IPv6 at all
 	forwards6() bool // and passes it on between interfaces
 	hostFirewall() networkv1.HostFirewall

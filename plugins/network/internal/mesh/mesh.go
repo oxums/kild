@@ -100,6 +100,11 @@ func Check(r *networkv1.SetMeshRequest, own string) error {
 				return bad("/peers/%d/endpoints: %q is not ip:port", i, e)
 			}
 		}
+		if p.Carrier != "" { // a socket here: anywhere else, somebody could have this node's packets sent to them
+			if a, err := netip.ParseAddrPort(p.Carrier); err != nil || !a.Addr().IsLoopback() || a.Port() == 0 {
+				return bad("/peers/%d/carrier: %q is not a port of this machine's own loopback", i, p.Carrier)
+			}
+		}
 		for _, s := range p.Allowed {
 			q, ok := Range(s)
 			if !ok {

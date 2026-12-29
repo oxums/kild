@@ -5,10 +5,16 @@
 //
 // Try the failure paths with the name in Add a node: "missing" has no
 // containerd until you check it again, "vanish" joins and goes silent, "late"
-// runs out before anything joins, "porttaken" cannot open the nodes address,
-// "tunnel" warns that machines cannot reach it, "notools" has no WireGuard
-// until you test one of its paths. rack-2 cannot delete one of its
-// sandboxes, so removing it fails until it is removed without stopping its work.
+// runs out before anything joins, "notools" has no WireGuard until you test one of
+// its paths, TCP does not get through to "blocked" (one that is called "blocked-once"
+// gives up instead of waiting), and "cut" loses TCP after it joined. "tunnel", "login",
+// "porttaken", "httpoff" and "local" change this Kild for the commands after it: behind
+// Cloudflare Tunnel, the same with Cloudflare Access in front, with the port of the
+// nodes taken (attic says so then), with HTTP switched off (rack-2 does), and opened on
+// the server itself.
+//
+// rack-2 connects over HTTP, and does not get through with TCP. It cannot delete one
+// of its sandboxes, so removing it fails until it is removed without stopping its work.
 //
 // Emulation: ampere-1 runs x86-64 images already, with a service that needs it;
 // rack-2 is a container that cannot turn it on; riscv64 on ampere-1 does not
@@ -18,8 +24,8 @@ import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import type { Sandbox } from "@/sandboxes/api";
-import { SERVER, type Emulator, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type Work } from "./api";
-import { ARCHS, describe } from "./logic";
+import { SERVER, type Blocked, type Emulator, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type Via, type WayTo, type Work } from "./api";
+import { ARCHS, describe, joinCommand, wayArgs } from "./logic";
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -29,6 +35,26 @@ const VERSION = "1.4.0";
 const JOIN_TTL = 30 * MIN; // cluster.join.ttl
 const DRAIN_ASKS = 10 * MIN; // cluster.drain.timeout
 const ADDRESS = "203.0.113.10:4443";
+const WEB = "https://kild.example.com";
+type Way = Listener["ways"][number];
+const OPEN: Record<Via, Way> = { tcp: { via: "tcp", servers: [ADDRESS], asks: false }, http: { via: "http", servers: [WEB], asks: false } };
+/** How this Kild is reached (core/nodes/way.go): directly, and as the names in Add a node change it. */
+const listening = (via: Via, tcp: Partial<Way> = {}, http: Partial<Way> = {}): Listener => {
+  const ways = [{ ...OPEN.tcp, ...tcp }, { ...OPEN.http, ...http }];
+  const { servers, problem, asks } = ways[via === "tcp" ? 0 : 1]!;
+  return { open: true, address: ":4443", via, servers, ways, own: [{ address: "192.0.2.10", kind: "lan" }, { address: "fd7a:115c:a1e0::a", kind: "tailscale" }, { address: "203.0.113.10", kind: "public" }], warning: asks ? `${problem}. Give it an address that other machines reach directly: kild config set cluster.advertise 192.0.2.10` : problem };
+};
+const TUNNEL = "This Kild is reached through a tunnel or proxy, which does not carry TCP";
+const REACHED: Record<string, Listener> = {
+  "": listening("tcp"),
+  tunnel: listening("http", { servers: [], asks: true, problem: TUNNEL }),
+  login: listening("http", { servers: [], asks: true, problem: TUNNEL }, { problem: `Cloudflare Access asks for a sign-in at ${WEB}, which a machine cannot do. In Cloudflare open Zero Trust, Access controls, Applications, edit the one for kild.example.com and add the public path /v1/node-link. Only that path opens, and Kild proves every machine there with its own certificates` }),
+  porttaken: listening("tcp", { servers: [], problem: "Port 4443 is taken by caddy (pid 812), so machines cannot connect. Stop it, or set cluster.listen.default to a free port, like :4444" }),
+  httpoff: listening("tcp", {}, { servers: [], problem: "HTTP is switched off for nodes. Turn it on: kild config set cluster.https.enabled true" }),
+  local: listening("tcp", { servers: [], asks: true, problem: "This Kild knows no address of this server that other machines reach" }, { servers: [], problem: "HTTP uses the https:// address the dashboard opens with, and this Kild does not know it. Set it: kild config set server.public_url https://<name>" }),
+};
+/** As long as a real one, so that the box of the command is as high as it will be. */
+const SECRET = "mock-token-not-real-".repeat(9).slice(0, 161);
 /** The sandbox no delete gets rid of. */
 const STAYS = "sandbox_rck2";
 
@@ -87,6 +113,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     name,
     hostname: name,
     server: false,
+    via: id === SERVER ? undefined : "tcp",
     state: "ready",
     usable: true,
     stale: false,
@@ -113,7 +140,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
   const st: NodeList = {
     version: VERSION,
     adding: true,
-    listener: { open: true, address: ":4443", servers: [ADDRESS] },
+    listener: REACHED[""]!,
     joining: [],
     nodes: [
       node(SERVER, "server", now - 90 * D, {
@@ -152,8 +179,9 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         state: "draining",
         usable: false,
         cordoned: true,
-        address: "203.0.113.42",
-        addresses: ["203.0.113.42"],
+        via: "http",
+        address: "198.51.100.42",
+        addresses: ["192.0.2.42"],
         usage: { cpuCores: 12, load: 5.9, memoryTotal: 48 * GB, memoryAvailable: 11 * GB, diskTotal: 480 * GB, diskFree: 160 * GB },
         drain: { startedAt: iso(now - 3 * MIN), asksAt: iso(now + 7 * MIN), asks: false, done: false },
         work: [work("sandbox", "sandbox_rck1", "build agent", { inUse: true }), work("dev box", "devbox_rck1", "api main", { inUse: true }), work("sandbox", STAYS, "old demo", { state: "paused", running: false })],
@@ -205,7 +233,8 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
 
   // The network between them (core/mesh). The server's packets to edge are dropped
   // there until someone tests that path, which stands for having run its command;
-  // ampere-1 and rack-2 talk through the server; attic is not connected.
+  // ampere-1 and rack-2 talk through the server, and UDP does not get through from
+  // there to rack-2; attic is not connected.
   const home = server.state.environments[0];
   const mesh = {
     shut: new Set([`${SERVER}~node_edge`]),
@@ -217,6 +246,8 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     ipv6: "fd89:4c1e:7a20::/48",
   };
   const meshChanged = () => server.publish("nodes", "mesh.changed", "mesh", { case: undefined }, false);
+  /** Where UDP does not get through between the server and them. */
+  const cut = new Set(["node_rack2"]);
   const trouble = (n: Node): Pick<MeshMember, "problem" | "fix" | "command"> =>
     mesh.noTools.has(n.id) ? { problem: `WireGuard's tools are missing on ${n.name}, so it works alone`, fix: "Install them there. Kild notices by itself", command: "sudo apt-get install -y wireguard-tools" } : {};
   /** How many milliseconds each machine adds to its paths. */
@@ -241,11 +272,19 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         on: b.name,
       });
     const latencyMs = (far[a.id] ?? 3) + (far[b.id] ?? 3);
+    if (a.server && cut.has(b.id))
+      return is("carried", {
+        via: b.via,
+        latencyMs: latencyMs + 24,
+        reason: `Packets between the server and ${b.name} get lost on the way: a firewall of your provider, or a router that lets nothing in`,
+        fix: `Let UDP port 51871 in to the server or to ${b.name}, in the router or firewall in front of it. One of the two is enough`,
+      });
     if (mesh.relay.has(id)) return is("relayed", { latencyMs: latencyMs * 1.7, reason: "You chose to send this path through the server" });
+    const slow = ends.filter((n) => cut.has(n.id));
     if (mesh.lost.has(id))
       return is("relayed", {
-        latencyMs: latencyMs * 1.7,
-        reason: `Packets between ${a.name} and ${b.name} get lost on the way: a firewall of your provider, or a router that lets nothing in`,
+        latencyMs: latencyMs * 1.7 + 24 * slow.length,
+        reason: `Packets between ${a.name} and ${b.name} get lost on the way: a firewall of your provider, or a router that lets nothing in${slow.length ? `. Between the server and ${slow.map((n) => n.name).join(" and ")} they go over ${slow.length === 1 ? "its" : "their"} own connection` : ""}`,
         fix: `In your provider's firewall, allow incoming UDP port 51871 for ${a.name} or port 51871 for ${b.name}. One of the two is enough`,
       });
     return is("direct", { latencyMs });
@@ -287,13 +326,54 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     changed(n.id);
   };
 
+  /** What a machine says at the dashboard's address when TCP does not get through (core/nodes blockedBy). */
+  const blocked = (at: string, hostname: string, waits: boolean): Blocked => {
+    const port = at.slice(at.lastIndexOf(":") + 1);
+    return { at: iso(Date.now()), hostname, waits, switches: false, reason: `${at} does not answer: a firewall in between probably drops TCP port ${port}`, command: `sudo ufw allow ${port}/tcp` };
+  };
+  const refused = (w: Way) =>
+    w.asks
+      ? new ApiError(422, "TCP needs a direct address", `${w.problem}. Name an address of this server that the machine reaches directly. It has 192.0.2.10 (in its network), fd7a:115c:a1e0::a (Tailscale), 203.0.113.10 (public). For example: kild nodes add --via tcp --at 192.0.2.10`, "address_needed")
+      : new ApiError(409, w.via === "tcp" ? "The node address could not be opened" : "No machine can connect over HTTP now", w.problem, w.via === "tcp" ? "node_address_closed" : "way_closed");
+  /** An address of this server that somebody named for TCP, with its port. */
+  const direct = ({ via, server }: Partial<WayTo>) => {
+    if (!server) return;
+    if (via === "http") throw new ApiError(422, "Only TCP takes an address", "Over HTTP machines use the address the dashboard opens with. Leave server out, or pick tcp.", "invalid");
+    const bad = (why: string) => new ApiError(422, "This address does not work for TCP", `${why}. Name one that leads straight to this server: its IP in the network both machines are in, its Tailscale address, or its public IP.`, "invalid");
+    if (/^https?:/i.test(server)) throw bad(`${server} is an address for web requests, which machines use over HTTP`);
+    const [, host, port = "4443"] = /^\[?([0-9a-f:]*:[0-9a-f:]*|[a-z0-9.-]+?)\]?(?::(\d+))?$/i.exec(server) ?? [];
+    if (!host) throw new ApiError(422, "Not an address", `"${server}" is not an address. Give a host name or IP address and a port, such as 203.0.113.7:7443 or [2001:db8::7]:7443, or the address the dashboard opens with, such as ${WEB}.`, "invalid");
+    if (/^(localhost|127\..*|::1?|0\.0\.0\.0)$/i.test(host)) throw bad(`${host} is what every machine calls itself`);
+    if (WEB.endsWith(host) && st.listener.ways[0]!.problem === TUNNEL) throw bad(`${host} leads to the tunnel or proxy in front of this Kild, which does not pass TCP on`);
+    return `${host.includes(":") ? `[${host}]` : host}:${port}`;
+  };
+  const keepAddress = (at: string) => void (st.listener = listening("tcp", { servers: [at] }, st.listener.ways[1]));
+  /** Why the server itself takes no machine that way now. */
+  const shut = (via: Via = "tcp") => {
+    const { problem } = st.listener.ways.find((w) => w.via === via)!;
+    return problem && /switched off|is taken by/.test(problem) ? problem : undefined;
+  };
+
   /** What a machine that runs the command does, a step at a time. */
   async function machine(t: JoinToken) {
     await sleep(step * 4);
-    if (!tokens.has(t.id) || Date.parse(t.expiresAt) <= Date.now()) return;
+    const over = () => !tokens.has(t.id) || Date.parse(t.expiresAt) <= Date.now();
+    if (over()) return;
     const old = t.replace ? st.nodes.find((n) => n.id === t.replace) : undefined;
     const name = old?.name ?? t.name ?? `node-${st.nodes.length}`;
-    const n = node(old?.id ?? rid("node"), name, Date.now(), { state: "joining", usable: false, checks: [], steps: stepsAt(2), checking: true, address: "203.0.113.90", addresses: ["203.0.113.90", "2001:db8::90"], version: VERSION, work: old?.work ?? [] });
+    if (t.via === "tcp" && name.includes("blocked")) {
+      t.blocked = blocked(t.servers[0]!, name, !name.includes("once"));
+      changed(t.id);
+      if (!t.blocked.waits) return; // the command has to run there again
+      while (!t.blocked.switches) {
+        await sleep(step);
+        if (over()) return;
+      }
+      await sleep(step * 2);
+      Object.assign(t, { via: "http", blocked: undefined });
+    }
+    const n = node(old?.id ?? rid("node"), name, Date.now(), { state: "joining", usable: false, checks: [], steps: stepsAt(2), checking: true, via: t.via, ...(t.via === "http" ? { address: "198.51.100.90", addresses: ["192.0.2.90"] } : { address: "203.0.113.90", addresses: ["203.0.113.90", "2001:db8::90"], direct: t.servers[0] === ADDRESS ? undefined : t.servers[0] }), version: VERSION, work: old?.work ?? [] });
+    if (t.via === "http") cut.add(n.id);
     st.nodes = old ? st.nodes.map((x) => (x === old ? n : x)) : [...st.nodes, n];
     st.joining = st.joining.filter((x) => x.id !== t.id);
     t.nodeId = n.id;
@@ -310,6 +390,10 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     await sleep(step);
     if (st.nodes.includes(n)) save(n, { state: "ready", usable: true, checking: false, steps: stepsAt(6), checks: clone(CHECKS) });
     meshChanged();
+    if (!name.includes("cut") || t.via === "http") return;
+    await sleep(step * 3);
+    const b = blocked(t.servers[0]!, name, true);
+    if (st.nodes.includes(n)) save(n, { state: "unreachable", usable: false, stale: true, lastSeen: iso(Date.now()), blocked: b, steps: stepsAt(2, "connected"), detail: `TCP does not get through: ${b.reason}. What runs on it keeps running. Open the way for TCP, or use HTTP instead: kild nodes set ${name} --via http` });
   }
 
   const api: NodesApi = {
@@ -320,32 +404,39 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         const { problem, fix, command } = trouble(n);
         return problem ? [`${problem}. ${fix}: ${command}`] : [];
       };
-      return clone({ ...st, nodes: st.nodes.map((n) => ({ ...n, warnings: [...n.warnings, ...said(n)] })) });
+      const seen = (n: Node): Node => {
+        const closed = n.server ? undefined : shut(n.via);
+        return { ...n, closed, warnings: [...n.warnings, ...(closed && !n.stale ? [`It cannot come back once its connection ends: ${closed}`] : []), ...said(n)] };
+      };
+      return clone({ ...st, nodes: st.nodes.map(seen) });
     },
-    async join({ name, replace }) {
+    async join({ name, replace, via, ...to }) {
       await wait();
       if (name && st.nodes.some((n) => n.name === name)) throw new ApiError(409, "That name is taken", `Another node is called ${name}. Pick another name, or remove that node first.`, "name_taken");
-      const listener: Listener =
-        name === "porttaken"
-          ? { ...st.listener, open: false, error: "Port 4443 is taken by caddy (pid 812), so machines cannot connect. Stop it, or set cluster.listen.default to a free port, like :4444." }
-          : name === "tunnel"
-            ? { ...st.listener, warning: "This Kild is reached through a Cloudflare Tunnel, which does not pass the nodes port on. Set cluster.advertise to an address of this server that other machines reach." }
-            : st.listener;
+      if (name && REACHED[name]) st.listener = REACHED[name];
+      const at = direct({ via, ...to });
+      if (at && to.keep) keepAddress(at);
+      const { listener } = st;
+      const ways = listener.ways.map((w): Way => (w.via === "tcp" && at ? { via: "tcp", servers: [at], asks: false } : w));
+      const used = ways.find((w) => w.via === (at ? "tcp" : (via ?? listener.via)))!;
+      if (!used.servers.length) throw (changed("listener"), refused(used));
       const id = rid("join");
-      const secret = "mock-token-not-real";
-      const t: JoinToken = { id, name: name || undefined, replace, servers: [ADDRESS], expiresAt: iso(Date.now() + (name === "late" ? 8_000 : JOIN_TTL)) };
+      const t: JoinToken = { id, name: name || undefined, replace, via: used.via, servers: used.servers, expiresAt: iso(Date.now() + (name === "late" ? 8_000 : JOIN_TTL)) };
       tokens.set(id, t);
       st.joining = [...st.joining, t];
       changed(id);
-      if (name !== "late" && name !== "porttaken") void machine(t);
-      const args = `--server '${ADDRESS}'${replace ? " --replace" : ""}`;
-      return clone<NodeJoin>({
-        ...t,
-        token: secret,
-        listener,
-        command: `curl -fsSL https://kild.example/install.sh | KILD_JOIN_TOKEN=${secret} sh -s -- --node --version ${VERSION} ${args}`,
-        rejoin: `echo ${secret} | sudo kild agent join - ${args}`,
-      });
+      if (!["late", "login"].includes(name ?? "")) void machine(t);
+      const commands = (w: Way) => (w.servers.length ? { command: joinCommand(ways, w.via, VERSION, !!replace, SECRET), rejoin: `echo ${SECRET} | sudo kild agent join -${wayArgs(ways, w.via, !!replace)}` } : {});
+      const { command = "", rejoin = "" } = commands(used);
+      return clone<NodeJoin>({ ...t, token: SECRET, listener, command, rejoin, ways: ways.map((w) => ({ ...w, ...commands(w) })) });
+    },
+    async commandVia(id, via) {
+      await wait();
+      const t = tokens.get(id);
+      if (!t?.blocked) throw new ApiError(409, "No machine waits with this command", `None has said that TCP does not get through. Run the command for the way you want: kild nodes add --via ${via}`, "conflict");
+      t.blocked.switches = via === "http";
+      changed(id);
+      return clone(t);
     },
     async joinToken(id) {
       await wait();
@@ -386,7 +477,26 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       if (to.region && !/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(to.region)) throw new ApiError(422, "Region not valid", `"${to.region}" cannot name a region. Use 1 to 40 lowercase letters, digits and dashes, such as eu-west`, "invalid");
       const bad = to.publicAddresses?.find((a) => !/^(\d+\.){3}\d+$|^[0-9a-f:]*:[0-9a-f:]*$/i.test(a));
       if (bad) throw new ApiError(422, "Address not valid", `"${bad}" is no address visitors could reach. Give the machine's public IPv4 or IPv6 address, such as 203.0.113.7`, "invalid");
-      return save(n, { ...to, region: to.region === undefined ? n.region : to.region || undefined });
+      const { via, server, keep, ...rest } = to;
+      const at = direct({ via, server });
+      if (via && (via !== n.via || at)) {
+        const w = st.listener.ways.find((x) => x.via === via)!;
+        if (!n.blocked) reached(n);
+        if (n.needsUpdate) throw new ApiError(409, "Its version is too old", `Node ${n.name} does not know the two ways yet. Update it first: kild nodes update ${n.name}`, "conflict");
+        if (!at && !w.servers.length) throw refused(w);
+        await sleep(step * 2);
+        if (via === "tcp" && cut.has(n.id)) throw new ApiError(502, "It stays on HTTP", `Node ${n.name} tried TCP first, so nothing changed. It says: ${at ?? w.servers[0]} did not answer in 10s. A firewall in between probably drops TCP port 4443.`, "way_failed");
+        if (n.blocked && at && keep) throw new ApiError(409, "This address cannot be kept yet", `Node ${n.name} is away, so nobody knows whether ${at} leads here. Leave out keep now, and keep it once the node is connected.`, "conflict");
+        if (n.blocked) {
+          n.blocked.switches = true;
+          save(n, { detail: "TCP does not get through to it. It takes what you picked the next time it asks, within 30s" });
+          void sleep(step * 3).then(() => save(n, { via, direct: at, blocked: undefined, stale: false, state: "ready", usable: true, steps: stepsAt(6), detail: undefined, lastSeen: iso(Date.now()) }));
+          return clone(n);
+        }
+        Object.assign(n, { via, direct: via === "tcp" ? (at ?? n.direct) : n.direct });
+        if (at && keep) keepAddress(at);
+      }
+      return save(n, { ...rest, region: to.region === undefined ? n.region : to.region || undefined });
     },
     async cordon(id, on) {
       await wait();
@@ -445,6 +555,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         total: all.length,
         direct: count("direct"),
         relayed: count("relayed"),
+        carried: count("carried"),
         down: count("down"),
         paths: of ? all.filter((p) => p.a === of || p.b === of) : all,
         listed: true,

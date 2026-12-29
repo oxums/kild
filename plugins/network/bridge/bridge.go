@@ -140,7 +140,7 @@ var instanceSchema = []byte(`{
 func New(env *sdk.Env) (*sdk.Plugin, error) { return newWith(env, newDataplane()) }
 
 func newNetwork(env *sdk.Env, dp dataplane) (*network, error) {
-	n := &network{env: env, dp: dp, mesh: meshState{live: map[string]*meshPeer{}}, nets: map[string]*netState{}, atts: map[string]*attState{}, paths: map[string]int{}, applied: map[string]pathSpec{}, pathWG: map[string]*networkv1.WireGuardPath{}, hosts: map[string][]*networkv1.EgressPath{}, stop: make(chan struct{})}
+	n := &network{env: env, dp: dp, mesh: meshState{live: map[string]*meshPeer{}, wake: make(chan struct{}, 1)}, nets: map[string]*netState{}, atts: map[string]*attState{}, paths: map[string]int{}, applied: map[string]pathSpec{}, pathWG: map[string]*networkv1.WireGuardPath{}, hosts: map[string][]*networkv1.EgressPath{}, stop: make(chan struct{})}
 	if err := n.load(); err != nil {
 		return n, err
 	}

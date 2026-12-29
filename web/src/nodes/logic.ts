@@ -4,7 +4,7 @@
 import type { InsightDim } from "@/insight/api";
 import { bytes } from "@/lib/format";
 import type { StateTone } from "@/ui/status";
-import { SERVER, type Emulator, type JoinToken, type Node, type NodeOption, type NodesCheck, type NodesStep, type NodesUsage, type NodeState, type Work } from "./api";
+import { SERVER, type Blocked, type Emulator, type JoinToken, type Listener, type Node, type NodeOption, type NodesCheck, type NodesStep, type NodesUsage, type NodeState, type Via, type Work } from "./api";
 
 const WORD: Record<NodeState, string> = {
   ready: "Ready",
@@ -36,6 +36,12 @@ export function clock(iso: string | undefined, now: number): string {
   return Math.abs(now - d.getTime()) < 24 * 3_600_000 ? time : `${d.getDate()} ${d.toLocaleDateString("en-GB", { month: "short" })} ${time}`;
 }
 
+/** Server texts start in lower case and end without a full stop. */
+export const sentence = (s: string) => {
+  const t = s.charAt(0).toUpperCase() + s.slice(1);
+  return /[.!?]$/.test(t) ? t : `${t}.`;
+};
+
 const running = (n: Node) => n.work.filter((w) => w.running);
 
 /** gVisor, which sandboxes and dev boxes on a node run in, does not exist for riscv64. */
@@ -46,9 +52,12 @@ export function describe(n: Node, now: number): { word: string; tone: StateTone;
   if (n.updating) return { word: "Updating", tone: "building", detail: "What runs there keeps running while its agent restarts." };
   const tone = TONE[n.state];
   const word = WORD[n.state];
+  // The server's words once it goes over: they say how soon. What the server closed itself comes first: nothing else helps.
+  const why = n.closed ? sentence(n.closed) : n.blocked && `TCP does not get through: ${n.blocked.reason}.`;
+  const blocked = n.blocked?.switches ? sentence(n.detail ?? "") : why && (n.state === "joining" ? why : `${why} What runs there keeps running.`);
   switch (n.state) {
     case "unreachable":
-      return { word: `Unreachable since ${clock(n.lastSeen, now)}`, tone, detail: running(n).length ? "What runs there may still run. Kild cannot see it until it answers." : "Nothing was running there." };
+      return { word: `Unreachable since ${clock(n.lastSeen, now)}`, tone, detail: blocked ? blocked : running(n).length ? "What runs there may still run. Kild cannot see it until it answers." : "Nothing was running there." };
     case "draining": {
       const left = running(n).length;
       const detail = n.drain?.asks ? "Still in use. Pause the rest now, or cancel the drain." : `Waits for what is in use, until ${clock(n.drain?.asksAt, now)}.`;
@@ -62,7 +71,7 @@ export function describe(n: Node, now: number): { word: string; tone: StateTone;
       if (n.stale) return { word: "Reconnecting", tone: "building", detail: "Its connection dropped a moment ago. What runs there keeps running." };
       return { word, tone, detail: n.server ? "Services, databases and crons run here." : runsSandboxes(n) ? "Takes services, sandboxes and dev boxes." : "Takes services, databases and crons." };
     case "joining":
-      return { word, tone, detail: "It has its certificate and connects next." };
+      return { word, tone, detail: blocked || "It has its certificate and connects next." };
     default:
       return { word, tone, detail: n.detail ?? "" };
   }
@@ -103,6 +112,16 @@ export function dims(u: NodesUsage | undefined): Record<"cpu" | "memory" | "disk
 export const dimText = (kind: "cpu" | "memory" | "disk", d: InsightDim) =>
   !d.known ? "not known yet" : kind === "cpu" ? `load ${d.used.toFixed(2)} of ${countOf("core", d.capacity)}` : `${bytes(d.used)} of ${bytes(d.capacity)}`;
 
+// ---------------------------------------------------------------- the two ways a machine connects
+
+export const WAYS: Record<Via, { title: string; text: string }> = {
+  tcp: { title: "TCP", text: "Faster, best for moving built images" },
+  http: { title: "HTTP", text: "Slower, works without an open port" },
+};
+
+/** TCP needs an address of this server first, and only a person knows which one that machine reaches. */
+export const asksAddress = (l: Listener, n?: Node) => !n?.direct && l.ways.some((w) => w.via === "tcp" && w.asks && !w.servers.length);
+
 // ---------------------------------------------------------------- joining
 
 export interface ChecklistRow {
@@ -111,13 +130,15 @@ export interface ChecklistRow {
   state: NodesStep["state"];
   /** Why a failed step failed, each with its fix. */
   problems: Pick<NodesCheck, "name" | "detail" | "fix" | "command">[];
+  /** It failed because TCP does not get through: HTTP would. */
+  http?: true;
 }
 
 /** The command that shows an agent's own words, for a machine nobody can ask. */
 export const AGENT_LOG = "sudo journalctl -u kild-agent -n 50";
 
 const STEPS: { id: NodesStep["id"]; title: string; doing: string; failed: string }[] = [
-  { id: "command", title: "Command run", doing: "Waiting for the command to run on the other machine", failed: "The command did not run" },
+  { id: "command", title: "Command run", doing: "Waiting for the command to run", failed: "The command did not run" },
   { id: "certificate", title: "Certificate issued", doing: "Issuing its certificate", failed: "No certificate" },
   { id: "connected", title: "Connected", doing: "Connecting", failed: "It stopped answering" },
   { id: "containerd", title: "containerd found", doing: "Looking for containerd", failed: "containerd is missing" },
@@ -125,19 +146,30 @@ const STEPS: { id: NodesStep["id"]; title: string; doing: string; failed: string
   { id: "ready", title: "Ready", doing: "Starting a test sandbox", failed: "Not ready yet" },
 ];
 
-/** The six rows of the live checklist: always all of them, so nothing moves while they tick. over: the command ended before a machine ran it. */
-export function checklist(n: Node | undefined, over = false): ChecklistRow[] {
+/**
+ * The six rows of the live checklist: always all of them, so nothing moves while
+ * they tick. over: the command ended before a machine ran it. blocked: a machine
+ * ran it, and TCP does not get through.
+ */
+export function checklist(n: Node | undefined, over = false, blocked = n?.blocked): ChecklistRow[] {
+  if (blocked?.switches && !blocked.waits) blocked = undefined; // it stopped, so the command has to run there again
   const bad = n?.checks.filter((c) => !c.ok) ?? [];
   const rows = STEPS.map(({ id, title, doing, failed }, i): ChecklistRow => {
-    let state = n ? (n.steps.find((s) => s.id === id)?.state ?? "waiting") : i ? "waiting" : over ? "failed" : "running";
+    let state = n ? (n.steps.find((s) => s.id === id)?.state ?? "waiting") : i ? "waiting" : blocked ? "done" : over ? "failed" : "running";
+    let words = { now: id === "ready" && n && !runsSandboxes(n) ? "Getting it ready" : doing, not: failed };
     let problems: ChecklistRow["problems"] = bad.filter((c) => (c.step === "containerd" || c.step === "network" ? c.step : "ready") === id);
     if (n?.state === "unreachable" && id === "connected") {
       state = "failed";
-      problems = [{ name: "", fix: "It joined and then went silent. Check that the machine is on and online, then read its agent's log on it.", command: AGENT_LOG }];
+      problems = [n.closed ? { name: "", fix: sentence(n.closed) } : { name: "", fix: "It joined and then went silent. Check that the machine is on and online, then read its agent's log on it.", command: AGENT_LOG }];
     }
+    if (blocked && id === (n ? "connected" : "certificate")) {
+      state = blocked.switches ? "running" : "failed";
+      words = { now: n ? "Trying what you picked" : "Going over to HTTP", not: "TCP does not get through" };
+      problems = [{ name: "", detail: sentence(blocked.reason), fix: `Open ${blocked.command ? "the port on this server" : "the way for TCP"}, or use HTTP instead.${blocked.waits ? "" : " Then run the command there again."}`, command: blocked.command }];
+    }
+    const http = blocked && state === "failed" && id === (n ? "connected" : "certificate") && { http: true as const };
     if (state !== "failed") problems = [];
-    const now = id === "ready" && n && !runsSandboxes(n) ? "Getting it ready" : doing;
-    return { id, title: state === "failed" ? failed : state === "running" ? now : title, state, problems };
+    return { id, title: state === "failed" ? words.not : state === "running" ? words.now : title, state, problems, ...http };
   });
   // The last step fails whenever an earlier one did: only say so when it has a reason of its own.
   const last = rows.at(-1)!;
@@ -149,9 +181,9 @@ export function checklist(n: Node | undefined, over = false): ChecklistRow[] {
 }
 
 /** The checklist in one sentence, for the sheet's only live region. */
-export function progressText(n: Node | undefined): string {
-  const rows = checklist(n);
-  if (!n) return `${rows[0]!.title}.`;
+export function progressText(n: Node | undefined, blocked?: Blocked): string {
+  const rows = checklist(n, false, blocked ?? n?.blocked);
+  if (!n) return `${rows.find((r) => r.state !== "done")!.title}.`;
   if (rows.every((r) => r.state === "done")) return `${n.name} is ready.`;
   const failed = rows.filter((r) => r.state === "failed").length;
   if (failed) return `${n.name} joined and needs ${failed === 1 ? "a fix" : `${failed} fixes`} before it takes work.`;
@@ -166,6 +198,20 @@ export const expired = (t: Pick<JoinToken, "expiresAt" | "nodeId">, got: number,
   const end = Date.parse(t.expiresAt);
   return !t.nodeId && now >= end && got < end;
 };
+
+/**
+ * The command that adds a machine, as joinCommands in core/api makes it: one for
+ * TCP also names the dashboard's address, where the machine says that TCP is
+ * blocked. Without a token it is a text just as long, which keeps its place until
+ * the command is there.
+ */
+export const joinCommand = (ways: Listener["ways"], via: Via, serverVersion: string, replace: boolean, token = "0".repeat(161)) =>
+  `curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=${token} sh -s -- --node${version(serverVersion) ? ` --version ${serverVersion}` : ""}${wayArgs(ways, via, replace)}`;
+export const wayArgs = (ways: Listener["ways"], via: Via, replace: boolean) =>
+  ` --via ${via}${ways
+    .filter((w) => via === "tcp" || w.via === via)
+    .flatMap((w) => w.servers.map((s) => ` --server '${s}'`))
+    .join("")}${replace ? " --replace" : ""}`;
 
 // ---------------------------------------------------------------- dangerous actions
 

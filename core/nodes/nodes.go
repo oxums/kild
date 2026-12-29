@@ -4,18 +4,22 @@
 // the server calls the machine's agent back through them, so the machine needs
 // no open port and no address of its own.
 //
-// What a node may ask of the server is exactly three things: join, renew, and
-// open a tunnel. Who it is comes from its certificate, never from what it says.
+// What a node may ask of the server is little: join, renew, open a tunnel, have
+// WireGuard's packets carried, and what Handle was given. Who it is comes from its
+// certificate, never from what it says.
 package nodes
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
 	"math/big"
+	"net"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -76,6 +80,8 @@ type record struct {
 	Facts       Facts     `json:"facts"`
 	Machine     string    `json:"machine,omitempty"` // salted hash of its machine id: a hint only
 	Address     string    `json:"address,omitempty"` // where its connection last came from
+	HTTPS       bool      `json:"https,omitempty"`   // it connects over HTTP, so Address is what a proxy says
+	Direct      string    `json:"direct,omitempty"`  // this server's address that somebody named for it, for TCP
 	Serial      string    `json:"serial"`            // hex; the newest certificate a tunnel was opened with
 	Issued      string    `json:"issued,omitempty"`  // hex; the newest one made for it
 	Proven      bool      `json:"proven,omitempty"`  // Issued went to the machine that was connected then, so whoever shows it is no copy
@@ -127,6 +133,7 @@ type member struct {
 	rec record
 
 	admit sync.Mutex // one tunnel is let in at a time, so two copies of a machine cannot race
+	turn  sync.Mutex // it is told one way at a time, so the last one somebody picked is the one it keeps
 
 	// All below is guarded by Service.mu.
 	conns     []*tunnel
@@ -147,12 +154,28 @@ type member struct {
 	updateErr string
 	announced string // the state last published
 	stepping  bool   // a look at its drain is under way
+	held      map[*held]struct{}
+	blocked   *Blocked      // it said that TCP does not get through (way.go)
+	wish      *wish         // and what somebody picked for it since
+	stays     string        // that came to nothing, and why
+	breaks    *Blocked      // what it last said when TCP let it through and then cut it off
+	carrier   *link.Carrier // carries WireGuard's packets (D427); nil until the node asks for it
+	socket    uint16        // the node's end of that, on its loopback
 }
 
-// cut takes every connection of m, for the caller to close. Callers hold Service.mu.
-func (m *member) cut() []*tunnel {
-	all := append(m.conns, m.retiring...)
-	m.conns, m.retiring = nil, nil
+// cut takes everything that is open with m, for the caller to end. Callers hold Service.mu.
+func (m *member) cut() []func() {
+	var all []func()
+	for _, t := range append(m.conns, m.retiring...) {
+		all = append(all, t.close)
+	}
+	for h := range m.held {
+		all = append(all, h.end)
+	}
+	if m.carrier != nil {
+		all = append(all, m.carrier.Close)
+	}
+	m.conns, m.retiring, m.held, m.carrier, m.socket = nil, nil, nil, nil, 0
 	return all
 }
 
@@ -204,8 +227,14 @@ type Options struct {
 	Host func(context.Context) string
 	// Inspect looks at what a node has installed and makes it ready for work.
 	Inspect func(ctx context.Context, node string, fresh bool) ([]Check, error)
-	// Proxied reports whether the instance's own address leads to a tunnel or proxy.
+	// Proxied reports whether the instance's own address leads to a tunnel, or to
+	// Cloudflare, which pass web requests on and no other port.
 	Proxied func(context.Context) bool
+	// Public is the address the dashboard opens with elsewhere, "https://kild.example.com",
+	// when it is one other machines can trust; "" otherwise. The context may hold a request.
+	Public func(context.Context) string
+	// Own are the server's own IP addresses.
+	Own func() []string
 	// Machine is the salted hash of the server's own machine, "" when unknown.
 	Machine func(rootHash string) string
 	// PortOwner names the program on a taken port, "" when unknown.
@@ -213,6 +242,7 @@ type Options struct {
 	// Notify tells the instance's admins; nil: nobody is told.
 	Notify func(ctx context.Context, title, body string, bad bool)
 	Now    func() time.Time // nil: time.Now
+	Outer  *tls.Config      // for looking at Public; nil: this machine's own authorities
 }
 
 // Service keeps the nodes.
@@ -223,7 +253,9 @@ type Service struct {
 	log   *slog.Logger
 	fails *gate.Limiter
 
-	work Workloads // set by SetWorkloads before Start
+	work  Workloads // set by SetWorkloads before Start
+	extra map[string]http.Handler
+	https *handed // the WebSockets that come to the dashboard's address
 
 	wmu   sync.Mutex // one change to the records at a time
 	lisMu sync.Mutex // one change to the listener at a time; taken before wmu
@@ -238,8 +270,12 @@ type Service struct {
 	tokensEnd time.Time // when the last of them expires
 	lis       *listener
 	lisErr    string
-	drainsAt  time.Time       // when drains were last looked at
-	ctx       context.Context // ends with Start's
+	webLis    *listener           // on https
+	fronts    map[string]*front   // by the dashboard's address, of which there can be more than one
+	asking    map[string]*Blocked // machines with a join command whose TCP is blocked, by token
+	moving    int                 // nodes that go over to TCP now: the port has to be open
+	drainsAt  time.Time           // when drains were last looked at
+	ctx       context.Context     // ends with Start's
 }
 
 // New makes a Service. Start loads the nodes and opens the listener if there is a reason to.
@@ -256,6 +292,12 @@ func New(o Options) *Service {
 	if o.Proxied == nil {
 		o.Proxied = func(context.Context) bool { return false }
 	}
+	if o.Public == nil {
+		o.Public = func(context.Context) string { return "" }
+	}
+	if o.Own == nil {
+		o.Own = func() []string { return nil }
+	}
 	if o.Machine == nil {
 		o.Machine = func(string) string { return "" }
 	}
@@ -265,7 +307,8 @@ func New(o Options) *Service {
 	if o.Notify == nil {
 		o.Notify = func(context.Context, string, string, bool) {}
 	}
-	return &Service{o: o, st: o.Store, cfg: o.Config, log: o.Logger, fails: gate.NewLimiter(100_000), members: map[string]*member{}, ctx: context.Background()}
+	return &Service{o: o, st: o.Store, cfg: o.Config, log: o.Logger, fails: gate.NewLimiter(100_000), members: map[string]*member{}, asking: map[string]*Blocked{}, fronts: map[string]*front{}, ctx: context.Background(),
+		extra: map[string]http.Handler{}, https: &handed{conns: make(chan net.Conn), done: make(chan struct{})}}
 }
 
 // SetWorkloads says who places work on nodes. Call it before Start.
@@ -299,8 +342,12 @@ func (s *Service) Start(ctx context.Context) error {
 		s.mu.Unlock()
 		return fmt.Errorf("load the nodes: %w", err)
 	}
+	web := &listener{ln: s.https}
+	web.srv = s.serve(web.ln, true, func(err error) {
+		s.log.Error("nodes cannot connect over HTTP any more until kild restarts", "err", err)
+	})
 	s.mu.Lock()
-	s.ctx, s.started = ctx, s.now()
+	s.ctx, s.started, s.webLis = ctx, s.now(), web
 	s.mu.Unlock()
 	s.syncListener(ctx)
 	go s.loop(ctx)
@@ -365,18 +412,19 @@ func (s *Service) loop(ctx context.Context) {
 
 func (s *Service) closeAll() {
 	s.mu.Lock()
-	lis := s.lis
+	lis, web := s.lis, s.webLis
 	s.lis = nil
-	var conns []*tunnel
+	var open []func()
 	for _, m := range s.members {
-		conns = append(conns, m.cut()...)
+		open = append(open, m.cut()...)
 	}
 	s.mu.Unlock()
 	if lis != nil {
 		lis.close()
 	}
-	for _, c := range conns {
-		c.close()
+	web.close()
+	for _, end := range open {
+		end()
 	}
 }
 
@@ -640,19 +688,7 @@ func (s *Service) Cordon(ctx context.Context, ref string, on bool) error {
 }
 
 // Clean makes a string a machine sent safe to show: printable, short, one line.
-// Terminals and logs would act on control characters.
-func Clean(s string, n int) string {
-	s = strings.Map(func(r rune) rune {
-		if r < ' ' || r == 0x7f || r >= 0x80 && r < 0xa0 || r >= 0x200b && r <= 0x200f || r >= 0x2028 && r <= 0x202e || r >= 0x2066 && r <= 0x2069 || r == 0xfeff || r == '\ufffd' {
-			return -1
-		}
-		return r
-	}, strings.ToValidUTF8(s, ""))
-	if r := []rune(s); len(r) > n {
-		s = string(r[:n])
-	}
-	return strings.TrimSpace(s)
-}
+func Clean(s string, n int) string { return link.Clean(s, n) }
 
 // ids lists the nodes, oldest first (ids sort by time).
 func (s *Service) ids() []string {

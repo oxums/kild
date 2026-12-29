@@ -49,7 +49,9 @@ export function NodeRole({ n, all }: { n: Node; all: readonly Node[] }) {
                     label="Public addresses"
                     was={(n.publicAddresses ?? []).join(", ")}
                     hint={
-                      n.address && isPrivate(n.address)
+                      n.via === "http"
+                        ? "Where visitors reach it, for the DNS records. Needed here: it connects over HTTP, so Kild cannot tell what its address is."
+                        : n.address && isPrivate(n.address)
                         ? `Where visitors reach it, for the DNS records. Needed here: it connects from ${n.address}, which only your own network reaches.`
                         : `Where visitors reach it, for the DNS records. Empty: ${n.address || "the address its connection comes from"}.`
                     }

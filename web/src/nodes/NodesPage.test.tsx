@@ -1,6 +1,7 @@
 // The Nodes page as it is drawn: alone with the server, adding a machine (one
-// command per opening, what a command that is over says), and what the
-// address nodes dial has to say. Then what must not change with one machine.
+// command per opening, over TCP or HTTP, what a command that is over says), how a
+// machine connects and changes that, and what the address nodes dial has to say.
+// Then what must not change with one machine.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MotionGlobalConfig } from "motion/react";
 import React, { act } from "react";
@@ -16,8 +17,8 @@ import { deleteSandbox, sandboxMenu } from "@/sandboxes/actions";
 import { setSandboxesApi, type Sandbox, type SandboxCreate, type SandboxDefaults } from "@/sandboxes/api";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
-import { nodesApi, setNodesApi, type JoinToken, type Listener, type MeshOverview, type Node, type NodeList, type NodesApi } from "./api";
-import type { RemovePlan } from "./logic";
+import { nodesApi, setNodesApi, type Blocked, type JoinToken, type Listener, type MeshOverview, type Node, type NodeList, type NodesApi } from "./api";
+import { joinCommand, type RemovePlan } from "./logic";
 import { createMockNodes } from "./mock";
 import { NodesPage } from "./NodesPage";
 import { removeNode } from "./ops";
@@ -44,23 +45,31 @@ vi.mock("@/live/LiveProvider", async (real) => {
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 MotionGlobalConfig.skipAnimations = true;
 
-const LISTENER: Listener = { open: true, address: ":4443", servers: ["203.0.113.10:4443"] };
+const WEB = "https://kild.example.com";
+const listening = (via: "tcp" | "http", tcp: Partial<Listener["ways"][number]> = {}, http: Partial<Listener["ways"][number]> = {}): Listener => {
+  const ways = [{ via: "tcp" as const, servers: ["203.0.113.10:4443"], asks: false, ...tcp }, { via: "http" as const, servers: [WEB], asks: false, ...http }];
+  return { open: true, address: ":4443", via, ways, servers: ways.find((w) => w.via === via)!.servers, own: [{ address: "192.0.2.10", kind: "lan" }, { address: "203.0.113.10", kind: "public" }] };
+};
+const LISTENER = listening("tcp");
+const TUNNEL = listening("http", { servers: [], asks: true, problem: "This Kild is reached through a tunnel or proxy, which does not carry TCP" });
+const BLOCKED: Blocked = { at: "2026-12-22T14:02:00Z", hostname: "rack-3", waits: true, switches: false, reason: "203.0.113.10:4443 does not answer: a firewall in between probably drops TCP port 4443", command: "sudo ufw allow 4443/tcp" };
 const node = (p: Partial<Node> = {}): Node => ({
-  id: "node_1", name: "berlin", server: false, state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
+  id: "node_1", name: "berlin", server: false, via: "tcp", state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
   version: "1.4.0", arch: "arm64", lastSeen: "2026-12-22T14:02:00Z", checks: [], steps: [], warnings: [], work: [], ...p,
 });
-const SERVER = node({ id: "server", name: "server", server: true, arch: "amd64" });
+const SERVER = node({ id: "server", name: "server", server: true, via: undefined, arch: "amd64" });
 
 let el: HTMLDivElement;
 let root: Root;
 let list: NodeList;
 let tokens: JoinToken[];
 let ttl: number;
-let joinListener: Listener;
 const join = vi.fn<NodesApi["join"]>();
 const remove = vi.fn<NodesApi["remove"]>();
 const revoke = vi.fn<NodesApi["revoke"]>();
-const NO_MESH: MeshOverview = { on: false, enabled: true, relay: "auto", members: [], total: 0, direct: 0, relayed: 0, down: 0, paths: [], listed: true, moves: [], pool: { ranges: [], total: 0, used: 0 } };
+const configure = vi.fn<NodesApi["configure"]>();
+const commandVia = vi.fn<NodesApi["commandVia"]>();
+const NO_MESH: MeshOverview = { on: false, enabled: true, relay: "auto", members: [], total: 0, direct: 0, relayed: 0, carried: 0, down: 0, paths: [], listed: true, moves: [], pool: { ranges: [], total: 0, used: 0 } };
 const mesh = vi.fn(async () => NO_MESH);
 
 const settle = async () => {
@@ -75,7 +84,24 @@ const changed = async () => {
   await settle();
 };
 const text = () => document.body.textContent ?? "";
-const button = (name: string) => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().startsWith(name));
+/** The same without what is not on screen: panels that wait on the same spot, and texts that only keep a place. */
+const shown = () => {
+  const body = document.body.cloneNode(true) as HTMLElement;
+  body.querySelectorAll("[inert], .invisible").forEach((x) => x.remove());
+  return body.textContent ?? "";
+};
+/** In the sheet that is open, else on the page. */
+const button = (name: string) => [...(document.querySelector('[role="dialog"]') ?? document).querySelectorAll("button")].find((b) => !b.closest("[inert]") && (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().startsWith(name));
+const press = async (name: string) => {
+  const b = button(name)!;
+  await act(async () => (b.focus(), b.click()));
+  await settle();
+};
+const type = async (into: string, value: string) => {
+  const field = document.querySelector<HTMLInputElement>(`input[aria-label="${into}"]`)!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+  await act(async () => field.dispatchEvent(new Event("input", { bubbles: true })));
+};
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -84,19 +110,31 @@ beforeEach(() => {
   root = createRoot(el);
   at.search = {};
   ttl = 30 * 60_000;
-  joinListener = LISTENER;
   tokens = [];
   list = { version: "1.4.0", adding: true, listener: LISTENER, joining: [], nodes: [SERVER] };
   join.mockReset().mockImplementation(async (b) => {
-    const t: JoinToken = { id: `join_${tokens.length + 1}`, name: b.name, replace: b.replace, servers: LISTENER.servers, expiresAt: new Date(Date.now() + ttl).toISOString() };
+    const { listener } = list;
+    const ways = listener.ways.map((w) => (w.via === "tcp" && b.server ? { via: w.via, servers: [`${b.server}:4443`], asks: false } : w));
+    const via = b.server ? "tcp" : (b.via ?? listener.via);
+    const t: JoinToken = { id: `join_${tokens.length + 1}`, name: b.name, replace: b.replace, via, servers: ways.find((w) => w.via === via)!.servers, expiresAt: new Date(Date.now() + ttl).toISOString() };
     tokens.push(t);
     list = { ...list, joining: [...list.joining, t] };
-    return { ...t, listener: joinListener, command: `install --node ${t.id}`, rejoin: `sudo kild agent join ${t.id}` };
+    const said = ways.map((w) => (w.servers.length ? { ...w, command: `install --node ${t.id} --via ${w.via} ${w.servers[0]}`, rejoin: `sudo kild agent join ${t.id} --via ${w.via}` } : w));
+    return { ...t, listener, ways: said, command: "", rejoin: "" };
+  });
+  configure.mockReset().mockImplementation(async (id, to) => {
+    list = { ...list, nodes: list.nodes.map((n) => (n.id === id ? { ...n, via: to.via, direct: to.server } : n)) };
+    return list.nodes.find((n) => n.id === id)!;
+  });
+  commandVia.mockReset().mockImplementation(async (id, via) => {
+    const t = tokens.find((x) => x.id === id)!;
+    t.blocked = { ...t.blocked!, switches: via === "http" };
+    return structuredClone(t);
   });
   revoke.mockReset().mockImplementation(async (id) => void (list = { ...list, joining: list.joining.filter((t) => t.id !== id) }));
   remove.mockReset().mockResolvedValue("");
   setApi({ settings: async () => ({ defs: [], values: [] }) } as unknown as KildApi);
-  setNodesApi({ list: async () => structuredClone(list), join, revoke, remove, mesh, joinToken: async (id: string) => structuredClone(tokens.find((t) => t.id === id)!) } as unknown as NodesApi);
+  setNodesApi({ list: async () => structuredClone(list), join, revoke, remove, configure, commandVia, mesh, joinToken: async (id: string) => structuredClone(tokens.find((t) => t.id === id)!) } as unknown as NodesApi);
   queryClient.setQueryData(qk.session, { user: { id: "u", role: "owner" }, setupComplete: true } as never);
 });
 afterEach(() => {
@@ -133,14 +171,108 @@ describe("the Nodes page", () => {
     expect(cards[2]).toMatch(/Unreachable since \d\d:\d\d/);
   });
   it("names both problems of the address nodes dial, and only the error interrupts", async () => {
-    list = { ...list, nodes: [SERVER, node()], listener: { ...LISTENER, open: false, error: "Port 4443 is taken by caddy (pid 812).", warning: "This Kild is behind a Cloudflare Tunnel." } };
+    list = { ...list, nodes: [SERVER, node()], listener: { ...LISTENER, open: false, error: "Port 4443 is taken by caddy (pid 812).", warning: "This Kild does not know its own address. Give one: kild config set cluster.advertise <address>" } };
     await draw();
     const alerts = [...document.querySelectorAll('[role="alert"]')];
     expect(alerts).toHaveLength(1);
     expect(alerts[0]!.textContent).toContain("taken by caddy (pid 812)");
     expect(alerts[0]!.textContent).toContain("cluster.listen.default");
-    expect(text()).toContain("behind a Cloudflare Tunnel");
-    expect(text()).toContain("cluster.advertise");
+    expect(text()).toContain("does not know its own address");
+    expect(text()).toContain("kild config set cluster.advertise <address>.");
+  });
+});
+
+describe("how a machine connects", () => {
+  const card = (i: number) => document.querySelectorAll('[aria-label="Nodes"] > li')[i]!;
+  const page = async (p: Partial<Node>, listener = LISTENER) => {
+    at.search = { node: "node_1" };
+    list = { ...list, listener, nodes: [SERVER, node(p)] };
+    await draw();
+  };
+  it("is on its card when it is HTTP, and on its page with what that is good for", async () => {
+    await page({ via: "http" });
+    expect(card(1).textContent).toContain("HTTP");
+    expect(shown()).toContain("Slower, works without an open port.");
+    list.nodes = [SERVER, node({ direct: "192.0.2.10:4443" })];
+    await changed();
+    expect(card(1).textContent).not.toContain("HTTP");
+    expect(shown()).toContain("Faster, best for moving built images. It tries 192.0.2.10:4443 first.");
+  });
+  it("changes with one click, and a way that does not work is told where it was picked", async () => {
+    await page({ via: "http" });
+    configure.mockRejectedValueOnce(new ApiError(502, "It stays on HTTP", "Node berlin tried TCP first, so nothing changed. It says: 203.0.113.10:4443 did not answer in 10s.", "way_failed"));
+    await press("Use TCP");
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe("It stays on HTTP. Node berlin tried TCP first, so nothing changed. It says: 203.0.113.10:4443 did not answer in 10s.");
+    const say = vi.mocked(toast.promise).mock.lastCall![1].error as () => object;
+    expect(say()).toEqual({ title: "Couldn't change how berlin connects", description: "" }); // the reason is on the page
+    await press("Use TCP");
+    expect(configure).toHaveBeenLastCalledWith("node_1", { via: "tcp" });
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(button("Use HTTP instead")).toBeTruthy();
+    expect(document.activeElement).toBe(button("Another address…")); // a second Enter does not take it back
+    at.search = {};
+    await draw(); // somebody closed the page while the machine still tried
+    expect(say()).toEqual({ title: "Couldn't change how berlin connects" }); // the toast adds the server's words
+  });
+  it("asks for an address where TCP needs one, and says at the field what is wrong with it", async () => {
+    await page({ via: "http" }, TUNNEL);
+    await press("Use TCP");
+    expect(configure).not.toHaveBeenCalled();
+    expect(shown()).toContain("which does not carry TCP. Name an address of this server that the other machine reaches directly.");
+    configure.mockRejectedValueOnce(new ApiError(422, "This address does not work for TCP", "kild.example.com leads to the tunnel", "invalid"));
+    await type("Address of this server", "kild.example.com");
+    await press("Use this address");
+    expect(shown()).toContain("This address does not work for TCP. kild.example.com leads to the tunnel");
+    await press("LAN192.0.2.10");
+    await press("Use this address");
+    expect(configure).toHaveBeenLastCalledWith("node_1", { via: "tcp", server: "192.0.2.10", keep: false });
+    expect(button("Use this address")).toBeFalsy();
+    expect(document.activeElement).toBe(button("Another address…"));
+  });
+  it("keeps an address for the next nodes only once the machine has tried it", async () => {
+    await page({});
+    await press("Another address…");
+    expect(shown()).toContain("Use it for the next nodes too");
+    list.nodes = [SERVER, node({ state: "unreachable", stale: true, blocked: BLOCKED })];
+    await changed();
+    expect(shown()).not.toContain("Use it for the next nodes too");
+    expect(button("Use this address")).toBeTruthy();
+  });
+  it("says what this server closed itself, and does not send anybody to the machine for it", async () => {
+    await page({ via: "http", state: "unreachable", stale: true, closed: "HTTP is switched off for nodes. Turn it on: kild config set cluster.https.enabled true" });
+    for (const words of [card(1).textContent, shown()]) expect(words).toContain("HTTP is switched off for nodes. Turn it on: kild config set cluster.https.enabled true. What runs there keeps running.");
+    expect(shown()).not.toMatch(/journalctl|on and online/);
+  });
+  it("says why TCP does not get through, how to open it, and offers HTTP on the card and on the page", async () => {
+    await page({ state: "unreachable", stale: true, blocked: BLOCKED });
+    expect(card(1).textContent).toContain("TCP does not get through: 203.0.113.10:4443 does not answer");
+    expect(card(1).textContent).toContain("Use HTTP instead");
+    expect(shown()).toContain("sudo ufw allow 4443/tcp");
+    expect(shown()).not.toContain("journalctl");
+    const out = [...card(1).querySelectorAll("button")].find((b) => b.textContent === "Use HTTP instead")!;
+    out.focus();
+    await act(async () => out.click());
+    await settle();
+    expect(configure).toHaveBeenCalledWith("node_1", { via: "http" });
+    list.nodes = [SERVER, node({ state: "unreachable", stale: true, detail: "It takes what you picked within 30s", blocked: { ...BLOCKED, switches: true } })];
+    await changed();
+    expect(card(1).textContent).toContain("It takes what you picked within 30s.");
+    expect(card(1).textContent).not.toContain("Use HTTP instead");
+    expect(card(1).contains(document.activeElement)).toBe(true); // the button is gone, the keyboard stays where it was
+  });
+  it("lists a machine that waits with an open command, with the way out", async () => {
+    tokens.push({ id: "join_9", via: "tcp", servers: ["203.0.113.10:4443"], expiresAt: new Date(Date.now() + ttl).toISOString(), blocked: BLOCKED });
+    list = { ...list, joining: [tokens[0]!], nodes: [SERVER, node()] };
+    await draw();
+    expect(shown()).toContain("TCP does not get through to rack-3: 203.0.113.10:4443 does not answer");
+    await press("Use HTTP instead");
+    expect(commandVia).toHaveBeenCalledWith("join_9", "http");
+    await changed();
+    expect(shown()).toContain("rack-3 goes over to HTTP");
+    expect(button("Use HTTP instead")).toBeFalsy();
+    tokens[0]!.blocked = { ...BLOCKED, switches: true, waits: false }; // somebody stopped it there
+    await changed();
+    expect(shown()).toContain("Run it on rack-3 again: it uses HTTP then");
   });
 });
 
@@ -216,8 +348,190 @@ describe("Add a node", () => {
     await changed();
     expect(join).toHaveBeenCalledTimes(1);
     expect(text()).toContain("install --node join_1");
-    expect(text()).toContain("opens no port there");
-    expect(status()).toEqual(["Waiting for the command to run on the other machine."]);
+    expect(shown()).toContain("It connects to 203.0.113.10:4443");
+    expect(status()).toEqual(["Waiting for the command to run."]);
+  });
+
+  const picked = () => [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")].find((r) => r.checked)!.closest("label")!.textContent;
+  const pick = async (way: string) => {
+    await act(async () => [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")].find((r) => r.closest("label")!.textContent!.startsWith(way))!.click());
+    await settle();
+  };
+  it("picks TCP by itself, and behind a tunnel HTTP, with a command that works as it is", async () => {
+    await draw();
+    expect(picked()).toBe("TCPFaster, best for moving built images");
+    act(() => root.unmount());
+    root = createRoot(el);
+    list = { ...list, listener: TUNNEL, joining: [] };
+    queryClient.removeQueries({ queryKey: nk.all });
+    await draw();
+    expect(picked()).toBe("HTTPSlower, works without an open port");
+    expect(shown()).toContain(`install --node join_2 --via http ${WEB}`);
+    expect(join.mock.calls[1]![0]).toMatchObject({ via: undefined, server: undefined });
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(shown()).not.toMatch(/kild\.example\.com:\d|does not carry TCP/);
+  });
+  it("keeps what somebody picked, and one command does for both ways", async () => {
+    await draw();
+    await pick("HTTP");
+    expect(shown()).toContain("install --node join_1 --via http");
+    expect(shown()).not.toContain("--via tcp");
+    expect(shown()).not.toContain("Change…");
+    list = { ...list, listener: { ...LISTENER } };
+    await changed();
+    expect(picked()).toMatch(/^HTTP/);
+    await pick("TCP");
+    list = { ...list, listener: { ...LISTENER, via: "http" } }; // what Kild prefers now changes nothing here
+    await changed();
+    expect(picked()).toMatch(/^TCP/);
+    expect(shown()).toContain("install --node join_1 --via tcp");
+    expect(join).toHaveBeenCalledTimes(1);
+    expect(commandVia).not.toHaveBeenCalled();
+  });
+  it("asks for an address where TCP needs one, and uses it for this command", async () => {
+    list.listener = TUNNEL;
+    await draw();
+    await pick("TCP");
+    expect(shown()).toContain("This Kild is reached through a tunnel or proxy, which does not carry TCP. Name an address of this server");
+    expect(shown()).not.toContain("install --node");
+    expect(join).toHaveBeenCalledTimes(1);
+    expect(button("Make the command")!.disabled).toBe(true);
+    join.mockRejectedValueOnce(new ApiError(422, "This address does not work for TCP", "localhost is what every machine calls itself.", "invalid"));
+    await type("Address of this server", "localhost");
+    await press("Make the command");
+    expect(shown()).toContain("This address does not work for TCP. localhost is what every machine calls itself.");
+    expect(revoke).not.toHaveBeenCalled(); // the command there was still works
+    await press("LAN192.0.2.10");
+    await press("Make the command");
+    expect(join).toHaveBeenLastCalledWith(expect.objectContaining({ via: "tcp", server: "192.0.2.10", keep: undefined }));
+    expect(shown()).toContain("install --node join_2 --via tcp 192.0.2.10:4443");
+    expect(revoke).toHaveBeenCalledWith("join_1");
+    expect(document.activeElement).toBe(button("Copy command"));
+    await press("Change…"); // another one
+    expect(document.activeElement).toBe(document.querySelector('input[aria-label="Address of this server"]'));
+    await press("Cancel");
+    expect(shown()).toContain("install --node join_2");
+    expect(document.activeElement).toBe(button("Change…"));
+  });
+  it("asks for one also when only the next command needs it, and the one there was is a click away", async () => {
+    const needed = new ApiError(422, "TCP needs a direct address", "This Kild is reached through a tunnel or proxy, which does not carry TCP.", "address_needed");
+    await draw();
+    await press("Give it a name");
+    await type("Name of the node", "berlin-2");
+    join.mockRejectedValueOnce(needed);
+    await press("Use name");
+    expect(status()).toEqual(["TCP needs an address of this server."]);
+    expect(shown()).not.toMatch(/install --node|It connects to \d/);
+    await press("Cancel");
+    expect(shown()).toContain("install --node join_1");
+    expect(document.activeElement).toBe(button("Change…"));
+    join.mockRejectedValueOnce(needed);
+    await press("Use name");
+    join.mockRejectedValueOnce(new ApiError(422, "This address does not work for TCP", "localhost is what every machine calls itself.", "invalid"));
+    await type("Address of this server", "localhost");
+    await press("Make the command");
+    expect(shown()).toContain("localhost is what every machine calls itself.");
+    await type("Address of this server", "192.0.2.10");
+    await press("Make the command");
+    expect(join).toHaveBeenLastCalledWith(expect.objectContaining({ name: "berlin-2", server: "192.0.2.10" }));
+    expect(shown()).toContain("install --node join_2 --via tcp 192.0.2.10:4443");
+    expect(status()).toEqual(["Waiting for the command to run."]);
+  });
+  it("lets somebody pick another name where one is taken", async () => {
+    await draw();
+    await press("Give it a name");
+    await type("Name of the node", "attic");
+    join.mockRejectedValueOnce(new ApiError(409, "That name is taken", "Another node is called attic.", "name_taken"));
+    await press("Use name");
+    expect(shown()).toContain("Another node is called attic.");
+    expect(status()).toEqual(["The command could not be made."]);
+    await type("Name of the node", "attic-2");
+    await press("Use name");
+    expect(join).toHaveBeenLastCalledWith(expect.objectContaining({ name: "attic-2" }));
+    expect(shown()).toContain("install --node join_2");
+  });
+  it("asks at once where Kild knows no address at all, and makes no command before that", async () => {
+    list.listener = listening("tcp", { servers: [], asks: true, problem: "This Kild knows no address of this server that other machines reach" }, { servers: [], problem: "HTTP uses the https:// address the dashboard opens with, and this Kild does not know it. Set it: kild config set server.public_url https://<name>" });
+    await draw();
+    expect(join).not.toHaveBeenCalled();
+    expect(button("Make the command")).toBeTruthy();
+    await pick("HTTP"); // a way that is closed says what to do, in the place of its command
+    expect(shown()).toContain("kild config set server.public_url https://<name>.");
+    expect(join).not.toHaveBeenCalled();
+    list = { ...list, listener: { ...LISTENER } }; // it was set
+    await changed();
+    expect(join).toHaveBeenCalledTimes(1);
+    expect(shown()).toContain("install --node join_1 --via http");
+  });
+  it("shows why the port is not open in the command's place, and tries again", async () => {
+    join.mockRejectedValueOnce(new ApiError(409, "The node address could not be opened", "Port 4443 is taken by caddy (pid 812).", "node_address_closed"));
+    await draw();
+    expect(shown()).toContain("Port 4443 is taken by caddy (pid 812).");
+    expect(shown()).not.toContain("install --node");
+    await press("Try again");
+    expect(shown()).toContain("install --node join_1 --via tcp");
+  });
+  it("names a sign-in page in front of HTTP, and only there", async () => {
+    list.listener = listening("tcp", {}, { problem: "Cloudflare Access asks for a sign-in at https://kild.example.com" });
+    await draw();
+    expect(shown()).not.toContain("Cloudflare Access");
+    await pick("HTTP");
+    expect(shown()).toContain("Cloudflare Access asks for a sign-in at https://kild.example.com.");
+    expect(shown()).toContain("install --node join_1 --via http");
+  });
+  it("says that TCP does not get through to a machine that waits, and lets it go on over HTTP", async () => {
+    await draw();
+    tokens[0]!.blocked = BLOCKED;
+    await changed();
+    expect(status()).toEqual(["TCP does not get through."]);
+    expect(shown()).toContain("a firewall in between probably drops TCP port 4443.");
+    expect(shown()).toContain("Open the port on this server, or use HTTP instead.");
+    expect(shown()).toContain("sudo ufw allow 4443/tcp");
+    expect(picked()).toMatch(/^TCP/); // nothing changes the way but a person
+    const steps = document.querySelector('[aria-label="Joining, step by step"]')!.parentElement!;
+    commandVia.mockRejectedValueOnce(new ApiError(503, "Kild does not answer", "Try again.", "unavailable"));
+    await press("Use HTTP instead"); // it did not work, so all is as it was
+    expect(picked()).toMatch(/^TCP/);
+    expect(status()).toEqual(["TCP does not get through."]);
+    expect(vi.mocked(toast).mock.lastCall![0]).toMatchObject({ title: "Couldn't change how that machine connects", tone: "danger" });
+    await press("Use HTTP instead");
+    expect(commandVia).toHaveBeenCalledWith("join_1", "http");
+    expect(picked()).toMatch(/^HTTP/);
+    expect(status()).toEqual(["Going over to HTTP."]);
+    expect(document.activeElement).toBe(steps); // its button is gone
+    await pick("TCP"); // and back, while it has not gone yet
+    expect(commandVia).toHaveBeenLastCalledWith("join_1", "tcp");
+    expect(status()).toEqual(["TCP does not get through."]);
+  });
+  it("follows a machine that was let go on over HTTP elsewhere, and then how it did connect", async () => {
+    await draw();
+    await pick("TCP");
+    tokens[0]!.blocked = { ...BLOCKED, switches: true };
+    await changed();
+    expect(picked()).toMatch(/^HTTP/);
+    expect(status()).toEqual(["Going over to HTTP."]);
+    Object.assign(tokens[0]!, { nodeId: "node_1", blocked: undefined });
+    list = { ...list, joining: [], nodes: [SERVER, node({ via: "http" })] };
+    await changed();
+    expect(picked()).toMatch(/^HTTP/);
+  });
+  it("gives a machine that does not wait the command for HTTP", async () => {
+    await draw();
+    tokens[0]!.blocked = { ...BLOCKED, waits: false };
+    await changed();
+    expect(shown()).toContain("or use HTTP instead. Then run the command there again.");
+    await press("Use HTTP instead");
+    expect(commandVia).not.toHaveBeenCalled();
+    expect(shown()).toContain("install --node join_1 --via http");
+    expect(status()).toEqual(["Waiting for the command to run."]);
+  });
+  it("keeps the place of the command until it is there, in the length it will have", async () => {
+    join.mockImplementationOnce(() => new Promise(() => {}));
+    await draw();
+    expect(text()).toContain(`KILD_JOIN_TOKEN=${"0".repeat(161)} sh -s -- --node --version 1.4.0 --via tcp --server '203.0.113.10:4443' --server '${WEB}'`);
+    expect(text()).toContain(`--node --version 1.4.0 --via http --server '${WEB}'`);
+    const real = await createMockNodes(new MockServer(), { latency: 0, step: 1e6 }).join({});
+    for (const w of real.ways) expect(joinCommand(real.ways, w.via, "1.4.0", false)).toHaveLength(w.command!.length);
   });
   it("follows the machine to ready, then offers a sandbox there", async () => {
     await draw();
@@ -247,7 +561,7 @@ describe("Add a node", () => {
     await act(async () => button("Make a new one")!.click());
     await settle();
     expect(join).toHaveBeenCalledTimes(2);
-    expect(text()).toContain("install --node join_2");
+    expect(shown()).toContain("install --node join_2");
   });
   it("says a machine joined and was removed again", async () => {
     await draw();
@@ -326,12 +640,54 @@ describe("the mock", () => {
   it("keeps the token out of the arguments of its commands", async () => {
     const api = createMockNodes(new MockServer(), { latency: 0, step: 1e6 });
     const t = await api.join({ replace: "node_attic" });
-    expect(t.command).toBe(`curl -fsSL https://kild.example/install.sh | KILD_JOIN_TOKEN=${t.token} sh -s -- --node --version 1.4.0 --server '203.0.113.10:4443' --replace`);
-    expect(t.rejoin).toBe(`echo ${t.token} | sudo kild agent join - --server '203.0.113.10:4443' --replace`);
+    const to = "--via tcp --server '203.0.113.10:4443' --server 'https://kild.example.com' --replace";
+    expect(t.command).toBe(`curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=${t.token} sh -s -- --node --version 1.4.0 ${to}`);
+    expect(t.rejoin).toBe(`echo ${t.token} | sudo kild agent join - ${to}`);
     expect((await api.join({})).rejoin).not.toContain("--replace");
+    expect((await api.join({ name: "tunnel" })).command).toMatch(/--via http --server 'https:\/\/kild\.example\.com'$/);
+    await expect(api.join({ via: "tcp" })).rejects.toMatchObject({ status: 422, code: "address_needed" });
+    expect((await api.join({ via: "tcp", server: "192.0.2.10" })).command).toContain("--via tcp --server '192.0.2.10:4443' --server 'https://kild.example.com'");
+    expect((await api.join({ name: "login" })).listener.warning).toContain("Cloudflare Access asks for a sign-in");
+  });
+  it("lets a machine that TCP does not reach go on over HTTP, and a change that fails changes nothing", async () => {
+    const api = createMockNodes(new MockServer(), { latency: 0, step: 1 });
+    const t = await api.join({ name: "blocked" });
+    await vi.waitFor(async () => expect((await api.joinToken(t.id)).blocked?.waits).toBe(true));
+    await api.commandVia(t.id, "http");
+    await vi.waitFor(async () => expect((await api.list()).nodes.find((n) => n.name === "blocked")).toMatchObject({ via: "http" }));
+    await expect(api.configure("node_rack2", { via: "tcp" })).rejects.toMatchObject({ status: 502, code: "way_failed" });
+    await expect(api.configure("node_rack2", { via: "tcp", server: "192.0.2.10", keep: true })).rejects.toMatchObject({ status: 502 });
+    expect((await api.list()).listener.servers).toEqual(["203.0.113.10:4443"]); // what did not work is not kept
+    expect((await api.list()).nodes.find((n) => n.id === "node_rack2")!.via).toBe("http");
+    expect((await api.configure("node_ampere", { via: "http" })).via).toBe("http");
+    const gone = await api.join({ name: "blocked-once" }); // it does not wait, so nothing happens there by itself
+    await vi.waitFor(async () => expect((await api.joinToken(gone.id)).blocked?.waits).toBe(false));
+    expect((await api.commandVia(gone.id, "http")).blocked).toMatchObject({ switches: true, waits: false });
+  });
+  it("says what is wrong with an address for TCP as the server does", async () => {
+    const api = createMockNodes(new MockServer(), { latency: 0, step: 1e6 });
+    const says = (server: string) => api.join({ via: "tcp", server }).then((t) => t.servers, (e: ApiError) => e.detail);
+    expect(await says("fd7a:115c:a1e0::a")).toEqual(["[fd7a:115c:a1e0::a]:4443"]);
+    expect(await says("[2001:db8::7]:4444")).toEqual(["[2001:db8::7]:4444"]);
+    expect(await says("kild.example.com")).toEqual(["kild.example.com:4443"]); // a proxy on this machine leaves the port alone
+    expect(await says("localhost")).toMatch(/^localhost is what every machine calls itself\./);
+    expect(await says("https://kild.example.com")).toMatch(/is an address for web requests, which machines use over HTTP\./);
+    expect(await says("my server")).toMatch(/^"my server" is not an address\./);
+    await api.join({ name: "tunnel" });
+    expect(await says("kild.example.com")).toMatch(/^kild\.example\.com leads to the tunnel or proxy in front of this Kild/);
+  });
+  it("tells the machines whose way this server closed", async () => {
+    const api = createMockNodes(new MockServer(), { latency: 0, step: 1e6 });
+    const closed = async (id: string) => (await api.list()).nodes.find((n) => n.id === id)!;
+    expect((await closed("node_attic")).closed).toBeUndefined();
+    await expect(api.join({ name: "porttaken" })).rejects.toMatchObject({ code: "node_address_closed" });
+    expect((await closed("node_attic")).closed).toMatch(/^Port 4443 is taken by caddy/);
+    await api.join({ name: "httpoff" });
+    expect((await closed("node_rack2")).warnings).toEqual(["It cannot come back once its connection ends: HTTP is switched off for nodes. Turn it on: kild config set cluster.https.enabled true"]);
+    expect((await closed("node_attic")).closed).toBeUndefined();
   });
   it("has only documentation addresses", async () => {
     const all = JSON.stringify(await createMockNodes(new MockServer(), { latency: 0 }).list());
-    for (const ip of all.match(/\b\d+\.\d+\.\d+\.\d+\b/g)!) expect(ip).toMatch(/^203\.0\.113\./);
+    for (const ip of all.match(/\b\d+\.\d+\.\d+\.\d+\b/g)!) expect(ip).toMatch(/^(203\.0\.113|198\.51\.100|192\.0\.2)\./);
   });
 });

@@ -47,28 +47,35 @@ type remote struct {
 	handler http.Handler
 	boot    string
 	exe     string
-	certs   func(context.Context) []string // where containerd reads its hosts.toml (registry.go)
-	leave   func(context.Context) bool     // takes back what a server set up here (registry.go); false: not yet
-	removed func(context.Context)          // the server removed this machine: its router and certificates go (router.go)
+	certs   func(context.Context) []string        // where containerd reads its hosts.toml (registry.go)
+	leave   func(context.Context) bool            // takes back what a server set up here (registry.go); false: not yet
+	removed func(context.Context)                 // the server removed this machine: its router and certificates go (router.go)
+	outside func(context.Context, *link.Identity) // this machine is another node, or none (remote_https.go, useProxy)
 
 	mu        sync.Mutex
 	id        *link.Identity
 	state     agentv1.NodeLink
 	welcome   *nodev1.TunnelWelcome
-	up        int // open connections
+	up        int       // open connections
+	down      time.Time // when the last one ended that had held (lasting)
+	why       error     // what is in the way of the first one
 	updateErr string
-	renewed   chan struct{} // closed and replaced after each renewal
+	renewed   chan struct{} // closed and replaced after each renewal, and when it goes over to another way: every connection is made anew
 	asked     chan struct{} // the server wants a new certificate now
+
+	own   ownRequests // to the server, beside its calls (remote_https.go)
+	pulls pullProxy
 }
 
 func newRemote(cfg *config.Resolver, a *Agent, handler http.Handler) *remote {
 	var b [16]byte
 	_, _ = crand.Read(b[:])
-	r := &remote{cfg: cfg, log: a.log, path: link.IdentityPath(StateDir(cfg)), boot: hex.EncodeToString(b[:]), exe: a.o.Exe, certs: a.certsDirs, leave: a.leaveServer, removed: a.dropRouters, renewed: make(chan struct{}), asked: make(chan struct{}, 1)}
+	r := &remote{cfg: cfg, log: a.log, path: link.IdentityPath(StateDir(cfg)), boot: hex.EncodeToString(b[:]), exe: a.o.Exe, certs: a.certsDirs, leave: a.leaveServer, removed: a.dropRouters, outside: a.useProxy, renewed: make(chan struct{}), asked: make(chan struct{}, 1)}
 	mux := http.NewServeMux()
 	mux.Handle(nodev1connect.NewNodeAgentServiceHandler(&nodeService{r: r}, connect.WithReadMaxBytes(1<<20)))
 	mux.Handle("/", handler)
 	r.handler = mux
+	r.own.r = r
 	r.updateErr = updateOutcome(r.updateFile())
 	return r
 }
@@ -97,7 +104,7 @@ func (r *remote) run(ctx context.Context) {
 		}
 		key := ""
 		if id != nil {
-			key = id.NodeID + "/" + id.JoinedAt.String() // not its servers or certificate: this agent writes those itself (remember, renew)
+			key = id.NodeID + "/" + id.JoinedAt.String() // not its servers or certificate: this agent writes those itself (adopt, renew)
 		}
 		if err == nil && key != last {
 			owed = owed || last != ""
@@ -108,14 +115,16 @@ func (r *remote) run(ctx context.Context) {
 				stop = nil
 			}
 			r.mu.Lock()
-			r.id, r.welcome, r.state = id, nil, agentv1.NodeLink{}
+			r.id, r.welcome, r.state, r.why, r.down = id, nil, agentv1.NodeLink{}, nil, time.Now()
 			r.mu.Unlock()
+			r.outside(ctx, id)
 			if id != nil {
 				if owed { // tried once: the new server replaces what is left
 					r.takeBack(ctx)
 					_ = os.Remove(r.path + leftMark)
 					owed = false
 				}
+				r.repoint(ctx)
 				var cctx context.Context
 				cctx, stop = context.WithCancel(ctx)
 				done = make(chan struct{})
@@ -161,8 +170,14 @@ func (r *remote) serve(ctx context.Context) {
 	open := map[int]bool{} // by number; the server may ask for fewer connections and later for more again
 	tick := time.NewTicker(get(r.cfg, link.SetIdentityPoll))
 	defer tick.Stop()
-	wg.Add(1)
-	go func() { defer wg.Done(); r.renewLoop(ctx) }()
+	wg.Go(func() { r.renewLoop(ctx) })
+	wg.Go(func() {
+		if r.reportBlocked(ctx) {
+			stop()
+			r.removed(context.WithoutCancel(ctx))
+		}
+	})
+	wg.Go(func() { r.carry(ctx) })
 	for {
 		for index := range want() {
 			mu.Lock()
@@ -211,22 +226,21 @@ func (r *remote) set(state, detail string) {
 	}
 }
 
-// servers are the addresses to dial: what the server last told, then where this
-// machine joined, so a wrong cluster.advertise cannot lock it out.
+// servers are the addresses to dial: those of the way somebody picked for this
+// machine, and never one of the other (D426).
 func (r *remote) servers() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var out []string
-	if r.welcome != nil {
-		out = append(out, r.welcome.ServerAddresses...)
+	if r.id == nil { // it left while an image was being pulled
+		return nil
 	}
-	for _, a := range r.id.Servers {
-		if !slices.Contains(out, a) {
-			out = append(out, a)
-		}
-	}
-	return out
+	return r.known(r.id.Way())
 }
+
+// known are the server's addresses that lead one way: what the server last told
+// (adopt), then where this machine joined, so a wrong cluster.advertise cannot lock
+// it out. Callers hold r.mu.
+func (r *remote) known(via string) []string { return link.Only(via, r.id.Servers) }
 
 func (r *remote) silence() time.Duration {
 	if w := r.greeting(); w != nil && w.HeartbeatTimeoutMs > 0 {
@@ -239,8 +253,11 @@ func (r *remote) silence() time.Duration {
 // reports whether the server said that this machine was removed.
 func (r *remote) keep(ctx context.Context, index int, wanted func() bool) (removed bool) {
 	const first = 250 * time.Millisecond
-	wait, lastWhy := first, ""
+	wait, lastWhy, falls := first, "", 0
 	for ctx.Err() == nil && wanted() {
+		r.mu.Lock()
+		renewed := r.renewed
+		r.mu.Unlock()
 		opened := time.Now()
 		err := r.once(ctx, index)
 		if ctx.Err() != nil || !wanted() {
@@ -248,16 +265,18 @@ func (r *remote) keep(ctx context.Context, index int, wanted func() bool) (remov
 		}
 		if err == nil {
 			// It was open: start over with short waits, unless it fell at once.
-			if time.Since(opened) > r.silence() {
-				wait = first
-			}
 			err = errors.New("the connection to the server ended")
+			if falls++; time.Since(opened) > r.lasting() {
+				wait, falls = first, 0
+			}
+			if falls > 2 { // one or two can be a server that restarts
+				err = cut(r.link().GetServer(), err)
+			}
 		}
 		if ref, ok := link.RefusalOf(err); ok {
 			switch ref.Code {
 			case "removed":
-				r.set("refused", err.Error())
-				r.log.Warn("the server removed this machine, so the agent stops asking. Its router and certificates here are deleted, other workloads are left alone; clean up with: sudo kild agent leave")
+				r.gone(err)
 				return true
 			case "certificate_expired":
 				if rerr := r.renew(ctx); rerr == nil {
@@ -271,6 +290,9 @@ func (r *remote) keep(ctx context.Context, index int, wanted func() bool) (remov
 		}
 		if index == 0 {
 			r.set("connecting", err.Error())
+			r.mu.Lock()
+			r.why = err
+			r.mu.Unlock()
 		}
 		if err.Error() != lastWhy { // the same reason is logged once
 			lastWhy = err.Error()
@@ -280,11 +302,20 @@ func (r *remote) keep(ctx context.Context, index int, wanted func() bool) (remov
 		sleep := wait/2 + rand.N(wait/2+1)
 		select {
 		case <-ctx.Done():
+		case <-renewed: // another way, or a new certificate: worth a try at once
+			wait = first
+			continue
 		case <-time.After(sleep):
 		}
 		wait = min(2*wait, max(first, r.longest()))
 	}
 	return false
+}
+
+// gone: the server removed this machine.
+func (r *remote) gone(err error) {
+	r.set("refused", err.Error())
+	r.log.Warn("the server removed this machine, so the agent stops asking. Its router and certificates here are deleted, other workloads are left alone; clean up with: sudo kild agent leave")
 }
 
 func (r *remote) longest() time.Duration {
@@ -299,12 +330,13 @@ func (r *remote) dialer(id *link.Identity) (*link.Dialer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &link.Dialer{RootHash: link.Hash(id.Root), Cert: cert, Timeout: get(r.cfg, link.SetDialTimeout)}, nil
+	return &link.Dialer{RootHash: link.Hash(id.Root), Cert: cert, Timeout: get(r.cfg, link.SetDialTimeout), Stagger: get(r.cfg, link.SetDialStagger)}, nil
 }
 
 // once opens connection number index and serves it until it ends. After a
-// renewal it opens the next one first, so there is never a gap; the server
-// closes the old one when its last call has ended.
+// renewal, or when this machine goes over to another way, it opens the next one
+// first, so there is never a gap; the server closes the old one when its last call
+// has ended.
 func (r *remote) once(ctx context.Context, index int) error {
 	for {
 		r.mu.Lock()
@@ -319,11 +351,11 @@ func (r *remote) once(ctx context.Context, index int) error {
 		if err != nil {
 			return err
 		}
-		tun, welcome, err := link.OpenTunnel(ctx, conn, &nodev1.TunnelHello{BootId: r.boot, Index: uint32(index), Facts: facts(link.Hash(id.Root)), TimeMs: time.Now().UnixMilli()}, //nolint:gosec // 0 to 7
+		tun, welcome, err := link.OpenTunnel(ctx, conn, &nodev1.TunnelHello{BootId: r.boot, Index: uint32(index), Facts: facts(link.Hash(id.Root)), TimeMs: time.Now().UnixMilli(), Https: true}, //nolint:gosec // 0 to 7
 			get(r.cfg, link.SetDialTimeout))
 		if err != nil {
 			_ = conn.Close()
-			return err
+			return cut(d.At(), err)
 		}
 		r.mu.Lock()
 		r.welcome = welcome
@@ -337,12 +369,19 @@ func (r *remote) once(ctx context.Context, index int) error {
 		r.mu.Unlock()
 		r.set("connected", "")
 		r.log.Info("connected to the server", "node", welcome.NodeName, "address", conn.RemoteAddr().String(), "connection", index)
+		if err := r.adopt("", welcome.ServerAddresses); err != nil {
+			r.log.Warn("saving the server's addresses", "err", err)
+		}
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
+			opened := time.Now()
 			_ = link.Serve(ctx, tun, r.handler, r.silence(), int(max(welcome.MaxStreams, 10)))
+			held := time.Since(opened) > r.lasting()
 			r.mu.Lock()
-			r.up--
+			if r.up--; held {
+				r.down = time.Now()
+			}
 			r.mu.Unlock()
 		}()
 		select {
@@ -447,11 +486,16 @@ func (r *remote) renew(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	r.id = &next
-	close(r.renewed)
-	r.renewed = make(chan struct{})
+	r.again()
 	r.mu.Unlock()
 	r.log.Info("renewed this node's certificate")
 	return nil
+}
+
+// again has every connection opened anew beside the one it replaces. Callers hold r.mu.
+func (r *remote) again() {
+	close(r.renewed)
+	r.renewed = make(chan struct{})
 }
 
 // link is what `kild agent status` shows; nil when this machine is not a node.
@@ -500,35 +544,11 @@ func (n *nodeService) Heartbeat(_ context.Context, req *connect.Request[nodev1.H
 		if c, err := id.TLS(); err == nil {
 			res.CertificateExpiresMs = c.Leaf.NotAfter.UnixMilli()
 		}
-		// Kept on disk too: after a restart this machine dials what the server last said.
-		if a := req.Msg.ServerAddresses; len(a) > 0 && len(a) <= 16 && !slices.Equal(a, id.Servers[:min(len(a), len(id.Servers))]) {
-			r.remember(a)
+		if err := r.adopt("", req.Msg.ServerAddresses); err != nil {
+			r.log.Warn("saving the server's addresses", "err", err)
 		}
 	}
 	return connect.NewResponse(res), nil
-}
-
-// remember puts the addresses the server gives in front of the known ones.
-func (r *remote) remember(addrs []string) {
-	renewMu.Lock()
-	defer renewMu.Unlock()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.id == nil {
-		return
-	}
-	next := *r.id
-	next.Servers = slices.Clone(addrs)
-	for _, a := range r.id.Servers {
-		if !slices.Contains(next.Servers, a) && len(next.Servers) < 16 {
-			next.Servers = append(next.Servers, a)
-		}
-	}
-	if err := r.replace(&next); err != nil {
-		r.log.Warn("saving the server's addresses", "err", err)
-		return
-	}
-	r.id = &next
 }
 
 type updateRun struct {
@@ -637,8 +657,19 @@ func call[T any](ctx context.Context, d *link.Dialer, servers []string, most tim
 type JoinOptions struct {
 	Token    string
 	Servers  []string
-	Replace  bool // take the place of the node this machine was
-	Separate bool // another machine than the node with the same machine id
+	Via      string // link.ViaTCP or link.ViaHTTP; "": where the first server leads
+	Replace  bool   // take the place of the node this machine was
+	Separate bool   // another machine than the node with the same machine id
+}
+
+// dialer makes the connections of a join. They prove the server and the clock, so
+// a secret may be sent over one.
+func (o JoinOptions) dialer(cfg *config.Resolver) (*link.Dialer, link.Token, error) {
+	t, err := link.ParseToken(o.Token)
+	if err != nil {
+		return nil, t, err
+	}
+	return &link.Dialer{RootHash: t.RootHash, Timeout: get(cfg, link.SetDialTimeout), Tolerance: get(cfg, link.SetClockTolerance), Stagger: get(cfg, link.SetDialStagger)}, t, nil
 }
 
 // Join makes this machine a node: it proves the server, trades the token for a
@@ -649,7 +680,11 @@ func Join(ctx context.Context, cfg *config.Resolver, o JoinOptions) (*link.Ident
 			return nil, errors.New("joining needs root: it writes this machine's key where only root can read it. Run the same command with sudo")
 		}
 	}
-	t, err := link.ParseToken(o.Token)
+	d, t, err := o.dialer(cfg)
+	if err != nil {
+		return nil, err
+	}
+	via, all, err := o.way()
 	if err != nil {
 		return nil, err
 	}
@@ -668,7 +703,6 @@ func Join(ctx context.Context, cfg *config.Resolver, o JoinOptions) (*link.Ident
 	if err != nil {
 		return nil, err
 	}
-	d := &link.Dialer{RootHash: t.RootHash, Timeout: get(cfg, link.SetDialTimeout), Tolerance: get(cfg, link.SetClockTolerance)}
 	if old != nil && link.Hash(old.Root) == t.RootHash { // only this Kild's own certificate: another one's says nothing here
 		d.Cert, _ = old.TLS()
 	}
@@ -677,7 +711,7 @@ func Join(ctx context.Context, cfg *config.Resolver, o JoinOptions) (*link.Ident
 	var res *connect.Response[nodev1.JoinResponse]
 	var root []byte
 	for try := range 2 {
-		res, err = call(ctx, d, o.Servers, get(cfg, link.SetHeartbeatTimeout), func(ctx context.Context, cl nodev1connect.NodeServiceClient) (*connect.Response[nodev1.JoinResponse], error) {
+		res, err = call(ctx, d, link.Only(via, all), get(cfg, link.SetHeartbeatTimeout), func(ctx context.Context, cl nodev1connect.NodeServiceClient) (*connect.Response[nodev1.JoinResponse], error) {
 			root = d.Root()
 			return cl.Join(ctx, connect.NewRequest(&nodev1.JoinRequest{TokenId: t.ID, Secret: t.Secret, Csr: csr, Facts: facts(t.RootHash), Replace: o.Replace, Separate: o.Separate}))
 		})
@@ -691,10 +725,11 @@ func Join(ctx context.Context, cfg *config.Resolver, o JoinOptions) (*link.Ident
 	if err != nil {
 		return nil, err
 	}
-	id := &link.Identity{NodeID: res.Msg.NodeId, Name: res.Msg.Name, Root: root, Certificate: res.Msg.Certificate, Key: key, JoinedAt: time.Now().UTC()}
+	id := &link.Identity{NodeID: res.Msg.NodeId, Name: res.Msg.Name, Via: via, Root: root, Certificate: res.Msg.Certificate, Key: key, JoinedAt: time.Now().UTC()}
+	id.Proxy, id.NoProxy = link.ProxyFromEnvironment()
 	id.Servers = slices.Clone(res.Msg.ServerAddresses)
-	for _, a := range o.Servers {
-		if a, err := link.Address(a, link.DefaultPort); err == nil && !slices.Contains(id.Servers, a) {
+	for _, a := range all { // those of the other way too: where TCP is blocked, it is said there
+		if !slices.Contains(id.Servers, a) {
 			id.Servers = append(id.Servers, a)
 		}
 	}

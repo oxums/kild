@@ -13,7 +13,7 @@ sidebar:
 
 **Address nodes dial**
 
-Host or IP address, with or without a port, that other machines reach this server at; several separated by commas are tried in order. Empty: the instance's own host. Set it when Kild is behind Cloudflare Tunnel or a proxy, which cannot carry this connection. Connected nodes learn a change at once.
+Where other machines reach this server. For TCP a host name or IP address, with or without a port; several separated by commas are tried in order. For HTTP an https:// address. Empty: the address the dashboard opens with. Behind Cloudflare Tunnel that one is good for HTTP only, so TCP needs one here; with it, Add a node has TCP picked. Connected nodes learn a change at once.
 
 | | |
 |---|---|
@@ -170,6 +170,21 @@ A node that says it runs more components than this is not believed.
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_COMPONENTS_MAX` |
 
+### `cluster.dial.stagger`
+
+**Try the next address after** · _advanced_
+
+On a node: how long it waits for one address of the server before it tries the next beside it. The first that answers is used.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_CLUSTER_DIAL_STAGGER` |
+
 ### `cluster.dial.timeout`
 
 **Connect timeout** · _advanced_
@@ -258,6 +273,62 @@ Silence after which a node counts as unreachable. What runs on it keeps running.
 | Range | 300 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_HEARTBEAT_TIMEOUT` |
+
+### `cluster.https.ask_interval`
+
+**Say that TCP is blocked every** · _advanced_
+
+On a machine that uses TCP: how soon it says at the dashboard's address that TCP does not get through, and asks whether to use HTTP instead. One that joins asks this often. A node begins once it has been away for cluster.heartbeat.timeout, and waits longer each time, up to cluster.reconnect.max_backoff.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 200 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_CLUSTER_HTTPS_ASK_INTERVAL` |
+
+### `cluster.https.check_interval`
+
+**Check HTTP every** · _advanced_
+
+How often the server looks whether its own HTTPS address lets nodes through, while a node or an open join command may need it. A login page or a firewall in front is then named in Add a node.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_CLUSTER_HTTPS_CHECK_INTERVAL` |
+
+### `cluster.https.enabled`
+
+**Nodes over HTTP**
+
+Let machines connect through the dashboard's own HTTPS address, inside a WebSocket. It works behind Cloudflare Tunnel or a reverse proxy with no port open, and is slower than TCP. The same certificates protect the connection inside, so whoever carries it can neither read nor change it. Off: TCP only. A node on HTTP cannot come back then, so move those to TCP first.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_CLUSTER_HTTPS_ENABLED` |
+
+### `cluster.https.fallback`
+
+**Go over to HTTP alone**
+
+A node on TCP goes over to HTTP by itself when TCP does not get through any more, and stays there. Images and builds are slower then. Off: it says on its page that TCP is blocked, and waits for you to pick HTTP.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance |
+| Environment | `KILD_CLUSTER_HTTPS_FALLBACK` |
 
 ### `cluster.identity.poll`
 
@@ -352,7 +423,7 @@ Heartbeats stay in memory; the time a node was last seen is saved at most this o
 
 **Node address**
 
-Where this server listens for other machines, such as :7443 or 10.0.0.1:7443. Empty: closed until the first Add a node, which opens cluster.listen.default, and closed again when no node and no open token is left. Applies at once. To move joined nodes to another port, name it in cluster.advertise first: they learn it from there.
+Where this server listens for other machines, such as :7443 or 10.0.0.1:7443. Empty: closed until the first Add a node, which opens cluster.listen.default, and closed again when no node on TCP and no open command is left. Applies at once. To move joined nodes to another port, name it in cluster.advertise first: they learn it from there. off: no port at all. A node on TCP cannot come back then, so move those to HTTP first.
 
 | | |
 |---|---|

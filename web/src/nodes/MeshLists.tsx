@@ -12,7 +12,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { Truncated } from "@/ui/tooltip";
 import { SERVER, type MeshOverview, type MeshPath, type Node } from "./api";
 import { pathMenu } from "./menus";
-import { exceptions, exceptionText, latencyText, PATH_WORD, pairTitle, pathLabel, titleOf, type Exception } from "./mesh-logic";
+import { exceptions, exceptionText, latencyText, pairTitle, pathLabel, pathTitle, titleOf, type Exception } from "./mesh-logic";
 import { LineMark } from "./MeshPicture";
 import * as ops from "./ops";
 import { useMesh } from "./queries";
@@ -89,7 +89,7 @@ function PathRow({ p, o, from }: { p: MeshPath; o: MeshOverview; from?: string }
       <button type="button" aria-label={pathLabel(p)} onClick={() => ops.openPath(p.id)} onContextMenu={menu} className={ROW}>
         <LineMark state={p.state} />
         <Truncated className="min-w-0 flex-1">{!from ? pairTitle(p) : p.a === from ? p.bName : titleOf(p.a, p.aName)}</Truncated>
-        <span className={cn("shrink-0 text-2xs", p.state === "down" ? "text-crashed" : "text-fg-subtle")}>{PATH_WORD[p.state]}</span>
+        <span className={cn("shrink-0 text-2xs", p.state === "down" ? "text-crashed" : "text-fg-subtle")}>{pathTitle(p)}</span>
         <span className="tabular w-14 shrink-0 text-right text-2xs text-fg-muted">{latencyText(p.latencyMs)}</span>
       </button>
     </li>

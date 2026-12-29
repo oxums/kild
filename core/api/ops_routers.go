@@ -23,6 +23,7 @@ import (
 	"github.com/lu2000luk/kild/core/dns"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/router"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
@@ -311,9 +312,10 @@ func (r *nodeRouters) up() []string {
 	return out
 }
 
-// firstAddresses are where visitors reach a node: what an admin said, else where its connection comes from.
+// firstAddresses are where visitors reach a node: what an admin said, else where
+// its connection comes from, which nobody can vouch for over HTTP.
 func firstAddresses(n *nodes.Node) []string {
-	if len(n.PublicAddresses) == 0 && n.Address != "" {
+	if len(n.PublicAddresses) == 0 && n.Address != "" && n.Via != link.ViaHTTP {
 		return []string{n.Address}
 	}
 	return n.PublicAddresses

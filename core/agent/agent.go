@@ -36,6 +36,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
 
@@ -105,6 +106,7 @@ type Agent struct {
 	builds cgroup.Builds // builds of the server that have limits (builds.go)
 	checks running       // checks that run now (checks.go)
 	emul   *emulator     // programs of other processors (emulation.go)
+	env    [2]string     // HTTPS_PROXY and NO_PROXY this process was started with (useProxy)
 }
 
 // Run starts the agent and blocks until ctx ends. Workloads keep running after it returns.
@@ -132,6 +134,10 @@ func Run(ctx context.Context, o Options) error {
 		h.Register(component.Definition{ID: id, Mode: component.ModeProcess, Binary: o.Exe, Args: append(append([]string{}, o.Args...), id)})
 	}
 	a := &Agent{o: o, cfg: cfg, log: log, host: h, token: token, images: newImageService(cfg, log)}
+	a.env[0], a.env[1] = link.ProxyFromEnvironment()
+	if id, err := link.LoadIdentity(link.IdentityPath(state)); err == nil { // what is wrong with it, remote.run says
+		a.useProxy(ctx, id) // before anything starts that has to get out through it
+	}
 	a.emul = newEmulator(a)
 	a.emul.keep(ctx, true) // before any service starts: after a reboot the kernel knows no emulator
 	if err := h.Start(ctx); err != nil {

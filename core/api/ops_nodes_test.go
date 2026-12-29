@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"slices"
@@ -12,7 +13,9 @@ import (
 
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
+	"github.com/lu2000luk/kild/core/store"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	cfake "github.com/lu2000luk/kild/plugins/container/fake"
 	"github.com/lu2000luk/kild/plugins/hostreq"
@@ -22,13 +25,25 @@ import (
 )
 
 type nodeJoin struct {
-	ID, Token, Command, Rejoin, NodeID string
-	Servers                            []string
-	Listener                           struct{ Address string }
+	ID, Token, Command, Rejoin, NodeID, Via string
+	Servers                                 []string
+	Ways                                    []nodeWay
+	Listener                                struct {
+		Address, Via, Warning, Error string
+		Ways                         []nodeWay
+		Own                          []struct{ Address, Kind string }
+	}
+}
+
+type nodeWay struct {
+	Via, Problem, Command, Rejoin string
+	Servers                       []string
+	Asks                          bool
 }
 
 type nodeView struct {
 	ID, Name, State, Detail  string
+	Via, Direct              string
 	Server, Usable, Cordoned bool
 	Stale                    bool
 	Usage                    *struct{ CPUCores float64 }
@@ -44,7 +59,7 @@ func nodeHarness(t *testing.T, opts ...func(*api.Options)) *harness {
 		t.Fatal(err)
 	}
 	_ = free.Close()
-	for k, v := range map[string]any{"cluster.listen.default": free.Addr().String(), "cluster.call.timeout": 500, "cluster.heartbeat.interval": 100, "cluster.join.refusal_delay": 0} {
+	for k, v := range map[string]any{"cluster.listen.default": free.Addr().String(), "cluster.advertise": "127.0.0.1", "cluster.call.timeout": 500, "cluster.heartbeat.interval": 100, "cluster.join.refusal_delay": 0, "cluster.https.check_interval": 0} {
 		if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, k, v, ""); err != nil {
 			t.Fatal(k, err)
 		}
@@ -93,8 +108,8 @@ func TestNodesAdminOnly(t *testing.T) {
 		body         any
 	}{
 		{"GET", "/v1/nodes", nil}, {"GET", id, nil}, {"GET", "/v1/nodes/server", nil}, {"POST", "/v1/nodes/join-tokens", map[string]any{}},
-		{"GET", "/v1/nodes/join-tokens/x", nil}, {"DELETE", "/v1/nodes/join-tokens/x", nil},
-		{"PATCH", id, map[string]any{"name": "mine"}}, {"DELETE", id + "?confirm=berlin", nil},
+		{"GET", "/v1/nodes/join-tokens/x", nil}, {"DELETE", "/v1/nodes/join-tokens/x", nil}, {"PATCH", "/v1/nodes/join-tokens/x", map[string]any{"via": "http"}},
+		{"PATCH", id, map[string]any{"name": "mine", "via": "http"}}, {"DELETE", id + "?confirm=berlin", nil},
 		{"POST", id + "/cordon", nil}, {"POST", id + "/uncordon", nil}, {"POST", id + "/check", nil}, {"POST", id + "/update", nil},
 		{"POST", id + "/drain?confirm=true&force=true", nil}, {"POST", id + "/drain?cancel=true", nil},
 		{"GET", "/v1/nodes/mesh", nil}, {"POST", "/v1/nodes/mesh/test", map[string]any{"a": "server", "b": "berlin"}}, {"PUT", "/v1/nodes/mesh/relay", map[string]any{"a": "server", "b": "berlin", "relay": true}},
@@ -148,11 +163,11 @@ func TestNodeJoinCommand(t *testing.T) {
 	if a.Token == b.Token || a.ID == b.ID {
 		t.Fatal("the first answer was kept and sent again")
 	}
-	want := "curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=" + a.Token + " sh -s -- --node --version 1.4.0 --server '" + a.Servers[0] + "'"
+	want := "curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=" + a.Token + " sh -s -- --node --version 1.4.0 --via tcp --server '" + a.Servers[0] + "'"
 	if a.Command != want {
 		t.Errorf("command\n%s\nwant\n%s", a.Command, want)
 	}
-	if want := "echo " + a.Token + " | sudo kild agent join - --server '" + a.Servers[0] + "'"; a.Rejoin != want {
+	if want := "echo " + a.Token + " | sudo kild agent join - --via tcp --server '" + a.Servers[0] + "'"; a.Rejoin != want {
 		t.Errorf("rejoin %q", a.Rejoin)
 	}
 	// The secret is shown once.
@@ -185,6 +200,127 @@ func TestNodeJoinCommand(t *testing.T) {
 		if res := owner.do("POST", "/v1/nodes/join-tokens", map[string]any{"name": name}, nil); res.StatusCode < 400 {
 			t.Errorf("the name %q was taken", name)
 		}
+	}
+}
+
+// TestNodesBehindCloudflare: a dashboard opened through a tunnel gives a command
+// for HTTP that works as it is, with no setting and no warning, and so does the CLI
+// on the server itself from then on. The tunnel's name never gets a port.
+func TestNodesBehindCloudflare(t *testing.T) {
+	h := nodeHarness(t)
+	h.set("cluster.advertise", "")
+	owner := h.setupOwner()
+	command := func(headers ...string) (j nodeJoin) {
+		t.Helper()
+		owner.ok("POST", "/v1/nodes/join-tokens", map[string]any{}, &j, headers...)
+		return j
+	}
+	if p := owner.fails(http.StatusUnprocessableEntity, "address_needed", "POST", "/v1/nodes/join-tokens", map[string]any{}); !strings.Contains(p.Detail, "This Kild knows no address of this server that other machines reach. Name an address") {
+		t.Errorf("on the server, with no address known: %+v", p)
+	}
+	if j := command("Host: 192.168.1.5:3000"); j.Via != "tcp" || len(j.Servers) != 1 || !strings.HasPrefix(j.Servers[0], "192.168.1.5:") || j.Listener.Warning != "" || j.Ways[1].Command != "" || !strings.Contains(j.Ways[1].Problem, "server.public_url") {
+		t.Errorf("reached directly: %+v", j)
+	}
+	// Another proxy may be on this machine or on any other, so its name gets a port only from somebody who types it.
+	proxy := []string{"Host: kild.example.com", "X-Forwarded-Proto: https"}
+	if j := command(proxy...); j.Via != "http" || !slices.Equal(j.Servers, []string{"https://kild.example.com"}) || !j.Ways[0].Asks || j.Ways[0].Command != "" || j.Listener.Warning != "" {
+		t.Errorf("behind a proxy: %+v", j)
+	}
+	var named nodeJoin
+	if owner.ok("POST", "/v1/nodes/join-tokens", map[string]any{"server": "kild.example.com"}, &named, proxy...); named.Via != "tcp" || !strings.Contains(named.Command, " --via tcp --server 'kild.example.com:") {
+		t.Errorf("behind a proxy, its name typed: %+v", named)
+	}
+	cloudflare := []string{"Host: kild.example.com", "Cf-Ray: 8c1f2d3e4f5a6b7c-AMS", `Cf-Visitor: {"scheme":"https"}`}
+	// A token that only reads sees the same, and leaves no address behind for the others.
+	var ro struct{ Secret string }
+	owner.ok("POST", "/v1/me/tokens", map[string]any{"type": "pat", "name": "ro", "scopes": []string{"read"}, "expiresAt": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}, &ro)
+	var list struct{ Listener struct{ Servers []string } }
+	h.bearer(ro.Secret).ok("GET", "/v1/nodes", nil, &list, cloudflare...)
+	if !slices.Equal(list.Listener.Servers, []string{"https://kild.example.com"}) {
+		t.Errorf("a token that only reads: %+v", list)
+	}
+	owner.fails(http.StatusUnprocessableEntity, "address_needed", "POST", "/v1/nodes/join-tokens", map[string]any{}) // as before
+	for _, headers := range [][]string{cloudflare, nil} {                                                            // the dashboard, then the CLI on the server
+		j := command(headers...)
+		if j.Via != "http" || !slices.Equal(j.Servers, []string{"https://kild.example.com"}) || !strings.HasSuffix(j.Command, " --via http --server 'https://kild.example.com'") || j.Listener.Warning+j.Listener.Error != "" {
+			t.Errorf("behind Cloudflare, with %v: %+v", headers, j)
+		}
+		if tcp := j.Ways[0]; !tcp.Asks || tcp.Command+tcp.Rejoin != "" || len(tcp.Servers) != 0 || strings.Contains(tcp.Problem, "kild.example.com") {
+			t.Errorf("TCP with the tunnel's name, with %v: %+v", headers, tcp)
+		}
+		if p := owner.fails(http.StatusUnprocessableEntity, "address_needed", "POST", "/v1/nodes/join-tokens", map[string]any{"via": "tcp"}, headers...); strings.Contains(p.Detail, "kild.example.com") || !strings.Contains(p.Detail, "kild nodes add --via tcp --at ") {
+			t.Errorf("TCP without an address, with %v: %s", headers, p.Detail)
+		}
+		owner.fails(http.StatusUnprocessableEntity, "invalid", "POST", "/v1/nodes/join-tokens", map[string]any{"server": "kild.example.com"}, headers...)
+	}
+	// It is known after a restart too, with the public address set as the guide says,
+	// until an admin comes by that name without Cloudflare.
+	again := nodeHarness(t, func(o *api.Options) { o.Store, o.Keys = h.st, h.keys })
+	again.set("cluster.advertise", "")
+	again.set("server.public_url", "https://kild.example.com")
+	later := again.client()
+	later.ok("POST", "/v1/session", map[string]string{"email": "ada@example.com", "password": "correct horse battery"}, nil)
+	for what, headers := range map[string][]string{"on the server": nil, "in the LAN": {"Host: 192.168.1.5:3000"}} {
+		later.fails(http.StatusUnprocessableEntity, "address_needed", "POST", "/v1/nodes/join-tokens", map[string]any{"via": "tcp"}, headers...)
+		if p := later.fails(http.StatusUnprocessableEntity, "invalid", "POST", "/v1/nodes/join-tokens", map[string]any{"server": "kild.example.com", "keep": true}, headers...); !strings.Contains(p.Detail, "leads to the tunnel or proxy") {
+			t.Errorf("after a restart, %s: %s", what, p.Detail)
+		}
+	}
+	later.ok("GET", "/v1/nodes", nil, nil, proxy...)
+	if _, err := h.st.GetRecord(t.Context(), "node.name", "cloudflare"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the name leads here now, and Kild still thinks it is Cloudflare's: %v", err)
+	}
+	later.ok("POST", "/v1/nodes/join-tokens", map[string]any{"server": "kild.example.com"}, nil)
+
+	// An address for this command only, which also names the dashboard's: there the
+	// machine says that TCP does not get through.
+	var j nodeJoin
+	owner.ok("POST", "/v1/nodes/join-tokens", map[string]any{"via": "tcp", "server": "192.168.1.5:9000"}, &j, cloudflare...)
+	if !strings.HasSuffix(j.Command, " --via tcp --server '192.168.1.5:9000' --server 'https://kild.example.com'") || j.Command != j.Ways[0].Command || !strings.HasSuffix(j.Ways[1].Command, " --via http --server 'https://kild.example.com'") {
+		t.Errorf("an address for one command: %+v", j)
+	}
+	if j := command(cloudflare...); j.Via != "http" {
+		t.Errorf("it changed the next one: %+v", j)
+	}
+	owner.ok("POST", "/v1/nodes/join-tokens", map[string]any{"via": "tcp", "server": "192.168.1.5:9000", "keep": true}, nil, cloudflare...)
+	if j := command(cloudflare...); j.Via != "tcp" || !slices.Equal(j.Servers, []string{"192.168.1.5:9000"}) || link.SetAdvertise.Get(h.cfg, config.Instance) != "192.168.1.5:9000" {
+		t.Errorf("a kept address: %+v", j)
+	}
+	// The path nodes come in at takes no browser and says what it is to everybody else.
+	anon := h.client()
+	anon.fails(http.StatusUpgradeRequired, "upgrade_required", "GET", link.Path, nil)
+	if res := anon.do("GET", link.Path, nil, nil, "Origin: https://evil.example"); res.StatusCode != http.StatusForbidden {
+		t.Errorf("a page of another origin: %d", res.StatusCode)
+	}
+}
+
+// TestDoctorOnNodeAddress: asked on the server itself, where Kild has no address
+// for others, the doctor says nothing about a Kild whose nodes are fine, and names
+// what is switched off once they need it.
+func TestDoctorOnNodeAddress(t *testing.T) {
+	h := nodeHarness(t)
+	owner := h.setupOwner()
+	owner.node("berlin-1")
+	h.set("cluster.advertise", "")
+	says := func() string {
+		t.Helper()
+		var r struct {
+			Checks []struct{ ID, Status, Detail string }
+		}
+		owner.ok("GET", "/v1/admin/doctor?group=components", nil, &r)
+		for _, c := range r.Checks {
+			if c.ID == "node.address" {
+				return c.Status + ": " + c.Detail
+			}
+		}
+		return ""
+	}
+	if got := says(); got != "" {
+		t.Errorf("a node is connected, and it says %s", got)
+	}
+	h.set("cluster.listen", "off")
+	if got := says(); got != "warn: TCP is switched off for nodes. Turn it on: kild config set cluster.listen :7443" {
+		t.Error(got)
 	}
 }
 

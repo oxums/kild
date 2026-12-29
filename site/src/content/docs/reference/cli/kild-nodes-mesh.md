@@ -11,8 +11,9 @@ How the machines reach each other
 
 Shows the private network between the machines of this Kild (instance admins):
 how each two talk, and what is in the way when they cannot. It starts by itself
-with the second machine. Every path is encrypted; one that is not direct goes
-through the server.
+with the second machine. Every path is encrypted. Two nodes that cannot reach
+each other talk through the server. Where UDP does not get through between the
+server and a node, they talk over that node's own connection. Both work, slower.
 
 ## Usage
 

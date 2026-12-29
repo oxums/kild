@@ -11,12 +11,15 @@ import (
 
 const group = "Network between nodes"
 
+// leastMTU is what IPv6 needs.
+const leastMTU = 1280
+
 var (
 	setEnabled = config.NewBool("mesh.enabled", true, config.GroupOf(group),
 		config.Desc("Network between nodes", "One private, encrypted network over all machines, so services of an environment reach each other wherever they run. It starts with the second machine; a server alone has none. Off: every machine is on its own again."))
 	setListenPort = config.NewInt("mesh.listen_port", 51871, config.GroupOf(group), config.IsAdvanced(), config.Range(1, 65535),
 		config.Desc("Port between nodes", "UDP port machines reach each other on. A machine where it is taken uses the next free one and says so. If a firewall stands between your machines, open it there."))
-	setMTU = config.NewInt("mesh.mtu", 1420, config.GroupOf(group), config.IsAdvanced(), config.Range(1280, 9000), config.UnitOf("bytes"),
+	setMTU = config.NewInt("mesh.mtu", 1420, config.GroupOf(group), config.IsAdvanced(), config.Range(leastMTU, 9000), config.UnitOf("bytes"),
 		config.Desc("Packet size between nodes", "The most a packet between machines carries. Lowered by itself on a machine whose own network is narrower."))
 	setKeepalive = config.NewDuration("mesh.keepalive", 25*time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(1000, 120_000),
 		config.Desc("Keepalive", "How often a machine sends each other one a small packet. It keeps routers and firewalls in between open, and is how a dead path is noticed."))
@@ -41,6 +44,12 @@ var (
 		config.Desc("Free unused ranges every", "How often the empty networks of deleted environments are removed, so their address ranges can be used again."))
 	setEndpointTry = config.NewDuration("mesh.endpoint.try", 5*time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(1000, 120_000),
 		config.Desc("Try an address for", "How long a machine tries one address of another before the next: its local ones, its public one, and the one the server sees."))
+	setCarryAfter = config.NewDuration("mesh.carry.after", 10*time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(2000, 600_000),
+		config.Desc("Go without UDP after", "Silence on UDP after which the packets between the server and a machine go over that machine's own connection to the server instead (mesh.carry.enabled)."))
+	setCarryRetry = config.NewDuration("mesh.carry.retry", 30*time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(5000, 3_600_000),
+		config.Desc("Look for UDP again after", "How soon UDP is tried again between the server and a machine whose packets go over its connection. Twice as long after every try that fails, up to mesh.carry.retry_max."))
+	setCarryRetryMax = config.NewDuration("mesh.carry.retry_max", 10*time.Minute, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(5000, 24*3_600_000),
+		config.Desc("Look for UDP at least every", "The longest time between two tries. While one address is tried, for less than a second, no packets pass between the two."))
 	setGrace = config.NewDuration("mesh.start.grace", 30*time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(1000, 600_000),
 		config.Desc("Starting for", "How long a new path is shown as starting before it is called relayed or down."))
 	setPush = config.NewDuration("mesh.push.timeout", 3*time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(100, 60_000),

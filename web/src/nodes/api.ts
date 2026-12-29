@@ -4,28 +4,40 @@
 // mesh.changed the same for the network between them (core/api/ops_mesh.go, D353).
 // ?mock=1 uses ./mock.ts, loaded on first use.
 import * as sdk from "@/gen/api/sdk.gen";
-import type { Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, Path, Renumbering, Work } from "@/gen/api/types.gen";
+import type { Blocked, Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, OwnAddress, Path, Renumbering, Work } from "@/gen/api/types.gen";
 import { backendOf, o } from "@/traces/http";
 
-export type { Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Renumbering, Work };
+export type { Blocked, Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, OwnAddress, Renumbering, Work };
 export type { Move as MeshMove, Overview as MeshOverview, Path as MeshPath };
 export type NodeState = Node["state"];
+/** How a machine connects (D426). */
+export type Via = Listener["via"];
 type Arch = Emulator["architecture"];
 /** A machine in a picker: also what people who are no admins see of it. */
 export type NodeOption = Option;
 /** The server's own machine: always first, never joined. */
 export const SERVER = "server";
 
+export interface WayTo {
+  via: Via;
+  /** For TCP: an address of this server that the machine reaches directly. */
+  server: string;
+  /** Use it for the next nodes too (cluster.advertise). */
+  keep: boolean;
+}
+
 export interface NodesApi {
   list(): Promise<NodeList>;
-  /** Makes a command that adds a machine; its token is only in this answer. */
-  join(body: { name?: string; replace?: string }): Promise<NodeJoin>;
+  /** Makes a command that adds a machine; its token is only in this answer. via: missing, the way this Kild prefers. */
+  join(body: { name?: string; replace?: string } & Partial<WayTo>): Promise<NodeJoin>;
   /** How far a command got: nodeId once a machine used it. */
   joinToken(id: string): Promise<JoinToken>;
   revoke(id: string): Promise<void>;
+  /** For a machine that ran it where TCP does not get through: it goes on over HTTP, or waits for TCP again. */
+  commandVia(id: string, via: Via): Promise<JoinToken>;
   rename(id: string, name: string): Promise<Node>;
-  /** What placement and visitors need to know about it (D356). For the server's own machine only its region. */
-  configure(id: string, to: { region?: string; public?: boolean; publicAddresses?: string[] }): Promise<Node>;
+  /** What placement and visitors need to know about it (D356), and how it connects. For the server's own machine only its region. */
+  configure(id: string, to: { region?: string; public?: boolean; publicAddresses?: string[] } & Partial<WayTo>): Promise<Node>;
   /**
    * delete: its work first, which needs the node connected; leave: nothing there
    * is stopped. Always what the person confirmed. Answers what may still run there.
@@ -59,6 +71,7 @@ const live: NodesApi = {
   join: async (body) => (await sdk.createNodeJoinToken({ ...o, body })).data,
   joinToken: async (id) => (await sdk.getNodeJoinToken({ ...o, path: { id } })).data,
   revoke: async (id) => void (await sdk.revokeNodeJoinToken({ ...o, path: { id } })),
+  commandVia: async (id, via) => (await sdk.updateNodeJoinToken({ ...o, path: { id }, body: { via } })).data,
   rename: async (id, name) => (await sdk.updateNodeSettings({ ...o, path: { id }, body: { name } })).data,
   configure: async (id, body) => (await sdk.updateNodeSettings({ ...o, path: { id }, body })).data,
   remove: async (id, name, work) => {

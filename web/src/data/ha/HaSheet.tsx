@@ -16,12 +16,13 @@ import { usePlacementOptions } from "@/nodes/placement-queries";
 import { CopyButton } from "@/panel/CopyButton";
 import { settingNode } from "@/settings/SettingLink";
 import { Button } from "@/ui/button";
+import { Choice } from "@/ui/choice";
 import { Sheet } from "@/ui/dialog";
 import { Pages } from "@/ui/pages";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { dk } from "../queries";
-import { AddMachine, Choice, HaProblem, Levels, TroubleLink } from "./bits";
+import { AddMachine, HaProblem, Levels, TroubleLink } from "./bits";
 import { cannotArrange, choices, haApi, LEVELS, levelWith, list, size, type HaPlan, type HaState } from "./ha-logic";
 import { act, nameOf, showAvailability, useHa, type Target } from "./ha-ops";
 

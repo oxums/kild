@@ -13,7 +13,9 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { SpinnerClassic } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import type { Listener, Node, NodesCheck } from "./api";
-import { clock, describe, dims, dimText } from "./logic";
+import { clock, describe, dims, dimText, sentence } from "./logic";
+
+export { sentence };
 
 /** The state dot: a change of state springs in, in a fixed slot, so nothing beside it moves. */
 export function StateDot({ tone }: { tone: ReturnType<typeof describe>["tone"] }) {
@@ -84,7 +86,7 @@ export function CheckFix({ check }: { check: Pick<NodesCheck, "name" | "detail" 
   );
 }
 
-function Notice({ tone, role, children }: { tone: "danger" | "warning"; role?: "alert"; children: ReactNode }) {
+export function Notice({ tone, role, children }: { tone: "danger" | "warning"; role?: "alert"; children: ReactNode }) {
   const spring = useSpring("bouncy");
   return (
     <motion.div
@@ -112,23 +114,11 @@ export function ListenerNotice({ l }: { l: Listener }) {
       {l.warning && (
         <Notice tone="warning">
           <SettingText text={sentence(l.warning)} />
-          {!l.warning.includes("cluster.advertise") && (
-            <>
-              {" "}
-              Set <SettingLink k="cluster.advertise" />.
-            </>
-          )}
         </Notice>
       )}
     </>
   );
 }
-
-/** Server texts start in lower case and end without a full stop. */
-export const sentence = (s: string) => {
-  const t = s.charAt(0).toUpperCase() + s.slice(1);
-  return /[.!?]$/.test(t) ? t : `${t}.`;
-};
 
 /** Which machine something is on, beside its name in lists. Nothing where the server gave no name: one machine looks as it always did. */
 export function NodeTag({ name, className }: { name?: string; className?: string }) {

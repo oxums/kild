@@ -170,7 +170,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D435 `passwords` | one each; a second one is D386 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D425 to D429 `nodehttps`, D435 `passwords` | one each; a second one is D386 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -961,6 +961,7 @@ A machine set to **Services only** is never picked by itself and cannot be put i
 - **Upload.** The registry's port for nodes gets one way to write: a right per build, made when it starts and gone when it ends, for exactly one repository and one tag, with a size limit. It cannot overwrite a tag that exists, cannot delete, cannot list, and cannot take layers from another repository. The server reads the digest from its own registry and deploys that, never what the node says it built. It also checks that the image is for the processor that was asked for.
 - **Getting there.** The destination pulls from the server as today, before the old version stops. Only missing layers travel. The registry stays the one place images live, so going back and moving to a third machine need no build machine. Straight from machine to machine was left out: it saves one hop and costs a trust between nodes that D353 rules out.
 - **Same machine builds and runs**: the image still goes to the server, because going back depends on it.
+- **A node on HTTP.** Sources, layers and images are large, so they take requests of the node's own (`Service.Handle` on the server, `ownRequests` in the agent, D428), the same over TCP and HTTP, and not the private network, which may go over that very connection. The right per build is checked there as it is on the registry's port. HTTP is about half as fast as TCP for a large layer, before the proxy and the line in between count (measured in `nodehttps`). So a build machine on HTTP has **one quiet hint** beside it, in Build Lists and on its page: "TCP is faster for builds", with the button that changes the way (`via` of the node, `ops.setVia`, `kild nodes set <node> --via tcp`). It is never a warning, and never a reason to leave the machine out.
 - **Emulated builds.** Keep the `buildkit-qemu-*` files, put them in the daemon's `PATH`, and let a builder report every processor it has an emulator for, so `platforms` only narrows. Dockerfiles that use `--platform=$BUILDPLATFORM` cross-compile and are not slowed down; the guide has a recipe for Go, Rust and Node. .NET says it does not support QEMU: a .NET project is told so before the build starts, with that recipe. When an emulated step ends with a crash of the emulator (exit codes 132, 133, 134, 139), the message says that it was probably not their code and offers the same build on a machine of the right processor.
 - **The emulation button.** The agent runs as root, but still runs no command that somebody sent it. It gets one new call that takes a processor name from a fixed list and nothing else: download the pinned static QEMU (the release archives of `tonistiigi/binfmt`, which carry provenance), check its checksum, put it in Kild's own folder, register it with the kernel (`binfmt_misc`, flag `F`, so that containers find it), start one tiny program of that processor as proof. No package manager, the same on every distribution. The kernel forgets the registration at a reboot, so the agent repeats it at its start. A handler that somebody else registered is used and never changed or removed. Turning it off removes only Kild's.
 - **Not possible** (no root agent, inside LXC or another container, `binfmt_misc` missing or read-only, kernel older than 4.8): the refusal says which, and shows the command for that system.
@@ -1287,6 +1288,159 @@ Because a card given to a virtual machine disappears from the host, the question
 
 **Cite in commits.** [incus-vga], [lxd-ui], [novnc], [spice-html5], [spice-server], [keyboard-lock], [no-keyboard-trap], [guac-touchpad].
 
+#### `nodehttps`: a second machine through the dashboard's own address, by TCP or HTTP (D425 to D429)
+
+**State.** Built 2026-12-29. The guide is `guides/nodes.mdx`, from "TCP or HTTP" on. In CI, `scripts/two-nodes.sh --http` runs a node that has nothing but nginx on 443, moves it to TCP and back, and times a big image over every way; a real Cloudflare Tunnel is still to be tried (F23). Asked for by the owner on 2026-12-28, with a picture of "Add a node" whose command ended in `:7443` although the server stands behind Cloudflare Tunnel with no port open: "add support for http for connecting nodes". A fresh agent reviewed that part, and its eleven findings are fixed. The same day the owner decided how the way is picked, and that part had a review of its own: nineteen findings, fixed as well.
+
+> btw when connecting a new node you can choose to use either HTTP (much slower, great option when there is no TCP available) or TCP (faster, especially for moving built images)
+
+This took the place of a node that found out by itself which address works and moved to the better one. Gone with it: the order "direct first, then HTTPS", `cluster.dial.better_interval`, and the search for the server in the node's own network. `buildmachine` and part 3 of `buildnodes` build on this package.
+
+**Scope.** A Kild behind Cloudflare Tunnel, or behind any reverse proxy that passes WebSockets on, gives a command that works as it is, with no setting, no open port and no warning: `--via http --server 'https://kild.example.com'`. The machine is a full node: joining, renewal, updates, sandboxes, services, the network between machines, images from the server's registry. What stands in between can cut the connection and nothing else. Whoever adds a machine picks TCP or HTTP, the machine keeps that, and it can be changed later without adding it again. Out: a way through two home routers at once (hole punching), and relays other than the server.
+
+**Design.**
+
+- **The way in (D425).** `GET /v1/node-link` is a WebSocket whose messages are the bytes that a connection to port 7443 would carry. Inside runs what ran there before, unchanged: TLS 1.3 with the pinned root and the node's certificate, then the tunnel of D350. The server hands the inside to a second listener in memory that has the same handler, time limits, delays and audit. Its budget (`cluster.listen.max_pending`) is its own, so a flood here does not close the port there. The path answers 404 while there is neither a node nor an open command, and refuses every request with an `Origin`. The address in `X-Forwarded-For` counts by the router's rule (`server.http.trust_forwarded`), is shown and limits attempts, and decides nothing.
+- **TCP or HTTP (D426).** Two words for people: TCP is the node port, HTTP is the dashboard's own address.
+  - **What is picked already.** HTTP where the dashboard opens over HTTPS, because Kild never serves that itself: a tunnel or a proxy is in front then. TCP everywhere else, and also there once an admin set a direct address in `cluster.advertise`. What somebody picks always wins.
+  - **TCP behind a tunnel or a proxy.** Where the dashboard opens over HTTPS, its name leads to what stands in front, and Kild prints it with no port. TCP asks for an address other machines reach directly, right there, and suggests this machine's own: in its network, Tailscale, public. It is used for this command, or for all (`cluster.advertise`). The name can be typed, since a plain proxy may be on the same machine; one that was ever seen behind Cloudflare is refused, and Kild keeps that over a restart. A dashboard opened at `localhost` has no address for others, and asks too.
+  - **A node keeps its way,** as cloudflared keeps the protocol somebody picked [cloudflared-protocol]. When TCP does not get through, or cuts three connections in a row soon after they opened, it says so at the dashboard's address, in a request that only its certificate or its join token can make, and waits. The page, the sheet and the CLI then say why, in the server's own words, with the command for the firewall and **Use HTTP instead**. The command opens the port this server listens on, whatever the machine says, and an address is repeated only when it is this server's own. Where the server itself is the reason (the port is taken, or the way is switched off), that comes first. `cluster.https.fallback` (off) lets it go over alone. A node on HTTP stays there too.
+  - **A change is tried first.** The node opens a connection the new way beside the ones it has, and the server calls it there once. Only then it saves the way and moves its connections over, one at a time, without cutting a call. So a way that does not work changes nothing, and the answer says "It stays on TCP" with the reason. When the answer gets lost, Kild says that it does not know, and tells the node again as soon as it is back. The same goes for what somebody picked while a node was away: it counts also when TCP works again before the node asked. A node is told one change at a time, and the last pick is the one it keeps. `netplan try` and Junos' `commit confirmed` have a person confirm before a change stays [netplan-try] [junos-confirmed]; here the connection itself is the proof.
+  - **The port.** 7443 is open only while a node on TCP, an open command or a change to TCP needs it. `cluster.listen` = `off` opens none.
+  - **What stands in front.** The server tries its own address as a node would (`cluster.https.check_interval`), so a login page or a firewall is named beside HTTP in **Add a node** before the command fails elsewhere. The installer does the same with `kild agent join --check`, before it changes anything. Cloudflare Access, a challenge, a firewall rule, a rate limit, a tunnel that is down, nginx without the Upgrade lines and a foreign login are told apart by what their answers carry [cf-detect] [cf-1xxx] [cf-access-paths].
+  - **A company's proxy.** `HTTPS_PROXY` and `NO_PROXY` of the shell that joined are kept beside the key, since the agent is a service and does not see that shell. It takes them into its own environment, so the components that pull public images and the updater have them as well. What that environment says already comes first.
+- **WireGuard's packets (D427).** The private network looks for UDP by itself, whichever way a node is connected: where UDP gets through, packets and images go directly, and this bullet has nothing to do. Where it does not, they travel over the node. Each node holds one more connection beside its tunnel for that, made the same way, before anybody needs it. On each side a UDP socket on loopback stands in for the other machine, and the kernel's WireGuard sends there as to any address. So sessions, keys and the replay window go on whichever way the packets take, and the server's process sees what Cloudflare sees.
+  - **Drop, do not queue.** The connection is TCP and so is most of what is inside, and each repeats what the other lost [tcp-over-tcp]. So what does not fit a window is dropped, as a full line would, and the window follows the delay: it grows while answers come back within `mesh.carry.max_delay` of the way there and back, and shrinks beyond that [ledbat]. Ten full packets always pass [iw10]. Neither delay nor memory grows with what is sent.
+  - **When.** `net/bridge` decides for each machine alone. Silent for `mesh.carry.after`, a peer gets its carrier. While it is there, its own addresses are tried again after `mesh.carry.retry`, and after twice as long each time up to `mesh.carry.retry_max`, so a way that works for a moment does not go back and forth. A new peer gets a head start of one second for UDP.
+  - **How a try works.** WireGuard has one address per peer and follows the last good packet, so the next packet from the carrier would undo a try. The firewall drops those for less than a second. The peer counts as reached when it answers a small ping and one of the full size, twice. A way that loses full packets therefore stays on the carrier, and the page says so. However a try ends, also when the page that asked for it was closed, a peer that did not answer is put back, and one packet over the carrier has the other side back there too.
+  - **No loop.** No connection to the server uses Kild's own interface: a dial that would is refused with the reason. The carrier is an address of loopback, and no other is accepted.
+- **Requests of a node's own (D428).** What a machine fetches or sends by itself and what is large takes requests of its own, each on a connection of its own that is made and proven like the tunnel. TCP is then not inside TCP, and no heartbeat waits behind a layer. Image pulls use it while the path to the server is `carried`: containerd asks a port on the node's loopback, which passes `GET` and `HEAD` of `/v2/` on to the server's registry and nothing else. The node's registry login is asked for as before. The port is another one after the agent restarted, so the agent corrects containerd's file before it connects.
+- **What a person sees (D429).** **Add a node** begins with two option cards [option-cards]: "TCP: Faster, best for moving built images" and "HTTP: Slower, works without an open port". One is picked already [nng-radio], and both are native radio buttons, so the arrow keys work [aria-radio]. One token does for both ways, so a click only swaps the command. What differs is stacked on one spot, as high as the highest, so nothing below it moves. A segmented control was the other candidate: Apple's guidelines keep it for a few short labels [hig-segmented], and here the sentence is the point.
+  - The machine's page has the section **Connection** with its way, the address it tries first where somebody named one, and the other way as one button, since a change starts at once and arrow keys must not start one. It is in the context menu too, and in the CLI: `kild nodes set berlin-1 --via http`. The card and `kild nodes list` name the way.
+  - A blocked machine has its own state everywhere: in the checklist of the sheet, on its card, on its page, among the open commands and in `kild nodes add`, which waits and asks.
+  - A path whose packets are carried reads **Over HTTP** or **Over TCP**, is drawn with dashes and dots, and is never a warning. A failed step says which one, why, and the exact place or command that changes it [nng-errors].
+
+**The way in for `buildnodes` and `buildmachine`.** On the server `nodes.Service.Handle(pattern, handler)`, before `Start`; `nodes.NodeOf(ctx)` is who calls, proven by the certificate and by the run of the agent that holds the tunnel. On the node `ownRequests` is an `http.RoundTripper`. Requests may take as long as they move: each read and each 64 KiB written has `cluster.heartbeat.timeout`. They end when the node is removed or another machine takes its place. It works the same over TCP and HTTP, so there is one path for both. `via` of a node says which it uses: a build machine on HTTP gets one quiet hint that TCP is faster (in the plan of `buildnodes`).
+
+**Compared with.** Tailscale's DERP is a relay of its own protocol, chosen by a public key, with a queue of 32 packets per client whose oldest is dropped ("almost pure buffer bloat") [derp]; taken over: a relay that cannot read, dropping instead of queueing, and going back to UDP by itself. NetBird gives the kernel's WireGuard a local UDP address per peer and moves the packets behind it [netbird-relay]; taken over as it is. wstunnel moves UDP through a WebSocket [wstunnel] with no opinion about full lines, as one more program to install. udp2raw makes packets that only look like TCP, which no HTTP proxy passes on. A relay of its own would let two nodes talk without the server reading it, at the price of a second protocol and one more thing to run: left out, as in D353.
+
+**Threats.** Whoever carries the connection (Cloudflare, a reverse proxy, a company's proxy) is an attacker here, and so is every machine on the internet.
+
+| Somebody tries to | What stops it | Pinned by |
+|---|---|---|
+| Read or change what passes | TLS 1.3 inside, between node and server. One changed byte ends the connection | `TestProxyReadsAndChangesNothing` |
+| Send frames twice, in another order, or on a connection of their own | The same, and a handshake that is new each time | `TestReplayedAndReorderedFrames` |
+| Answer as Kild, with a certificate a public authority signed | The root is pinned by the token and then by the identity. The outer certificate decides nothing | `TestProxyAnswersItself` |
+| Get the join secret with a name of their own | It is sent only after the server proved the pinned root | `TestProxyAnswersItself`, `TestCheckBeforeJoin` |
+| Write an address into `X-Forwarded-For` | It is shown, and used for limits. Never an endpoint of WireGuard, never a DNS record | `TestForwardedAddressIsOnlyShown` |
+| Shut others out by failing behind the same proxy | For everybody who comes over HTTP the token is looked at before the attempts count, and nodes that joined are not asked for one. An address nobody can tell apart has the whole budget of new connections | `TestSharedAddressKeepsNobodyOut`, `TestThousandStrangers` |
+| Come in with a web page | `Origin` is refused, and there is no cookie or token that a browser would add | `TestBrowserGetsNowhere`, `TestNodesBehindCloudflare` |
+| Slow a node down, or have it take the way they can watch, by blocking TCP | It stays where it is and says so. A person picks HTTP, and nobody reads more there | `TestNoSilentChangeOfWay` |
+| Say in another machine's name that TCP is blocked | Only its certificate or its unused token can, a stranger counts as a failed join, and a copy of its disk is refused | `TestBlockedMachineGoesOn`, `TestTrialChangesNothing` |
+| Have an admin run a command by such a report, or read a name of their choice in it | The words are the server's own. The command opens the port this server listens on, and an address is repeated only as an IP address or a name this Kild gives out, with this server's port. Of the machine's own there is its name, without control characters | `TestBlockedMachineGoesOn` |
+| Learn the address that a tunnel hides, as somebody who may only sign in | Places and refusals say that TCP does not get through to a machine. The address is for admins | `TestBlockedNodeSaysSo` |
+| Move a node to a server of their own with a change of way | Only an admin changes it, and the node goes only where the pinned root is proven | `TestChangeThatFailsGoesBack`, `TestNodesAdminOnly` |
+| Reach programs on the server's loopback through the packets | The server alone says where the other side's WireGuard listens, and each socket takes packets from its own WireGuard only | `TestCarrierReachesOnlyWireGuard` |
+| Have a machine send its packets elsewhere | A carrier has to be an address of that machine's own loopback | `TestCarrierMustBeLocal`, `TestCarrierIsNoAddress` |
+| Use a copied disk for pulls or packets | Only the run of the agent that holds the tunnel may ask | `TestRequestsOfItsOwn` |
+| Get the registry's login on the node, by taking the port that images are pulled through | The agent holds the port while it runs, and what pulls runs only with it. After a restart it names the new port before it connects | `TestLoginFollowsThePullPort` |
+| Have machines knock at something in their own network, with a redirect | One is followed only to the same path, on the same host or with `https://`. The request has no secret in it | `TestRedirects` |
+| Go on after the node was removed, or after its certificate ended | Every connection of it ends at once | `TestRemovedWhileThroughHTTPS`, `TestCertificateEndsThroughHTTPS` |
+| Fill the server's memory with a slow line, or hold it up by not reading | The window; a time limit per 64 KiB | `TestSlowLineKeepsMemorySmall`, `TestStuckRequestEnds` |
+| Collect connections that nobody counts any more, by opening them and reading nothing | A WebSocket ends `cluster.dial.timeout` after the connection inside it at the latest | `TestConnectionNobodyReadsEnds` |
+| Have nodes told a wrong address, or write into the command, with a forged `Host` | Kild remembers the name behind a tunnel only from an admin with full rights, and takes plain host names only. A wrong one costs time, as the server has to prove the pinned root | `TestNodesBehindCloudflare`, `TestAddressForms` |
+| Steer the terminal of the person who runs the command, with control characters in an answer, a login page's address or a certificate | An error text keeps none, and foreign words in it are short | `TestForeignTextIsSafeToShow` |
+| Slow the packets between machines down by dropping UDP | Nothing. It costs speed, and nobody reads more for it | |
+
+**Edge cases.**
+
+1. A proxy that reads and changes bytes. Pins `TestProxyReadsAndChangesNothing`.
+2. One that answers itself, with its own certificate inside. Pins `TestProxyAnswersItself`.
+3. Replayed and reordered frames. Pins `TestReplayedAndReorderedFrames`.
+4. A stranger opens a thousand WebSockets, or reads nothing from one. Pins `TestThousandStrangers` and `TestConnectionNobodyReadsEnds`.
+5. A web page, of another origin or of Kild's own. Pins `TestBrowserGetsNowhere`.
+6. A node is removed while it is connected this way. Pins `TestRemovedWhileThroughHTTPS`.
+7. The certificate runs out in the middle. Pins `TestCertificateEndsThroughHTTPS`.
+8. Both ways are up at once: one node, not two. Pins `TestBothWaysOneNode`.
+9. The proxy cuts every connection again and again. Pins `TestProxyCutsEveryConnection`.
+10. The proxy buffers. Pins `TestProxyHoldsDataBack`.
+11. Silence of 100 seconds. Pins `TestPingsComeBeforeAnyProxyCuts` and `TestIdleConnectionStays`.
+12. The server restarts. Pins `TestServerRestartThroughHTTPS` and, for packets, `TestPacketsThroughHTTPS` and `TestCarrierOfAProcessThatIsGone`.
+13. An old agent and a new address, a new agent and an old server. Pins `TestOldAgentNewAddress` and `TestNewAgentOldServer`.
+14. The public address changes. Pins `TestPublicAddressChanges`.
+15. The path is refused because no node exists. Pins `TestPathIsClosedWithoutNodes`.
+16. UDP works, stops and works again while services answer. Pins `TestLiveWithoutUDP` (real WireGuard, `just test-root mesh`), `TestPeerGoesToItsCarrierAndBack`, `TestUnsteadyDirectWayIsLeftAlone`.
+17. Two nodes that both have no UDP. Pins `TestTwoNodesWithoutUDP` and `TestLiveWithoutUDP`.
+18. An MTU too large. Pins `TestLiveLargePacketsLost` and `TestLargePacketsLost`.
+19. A gigabyte of an image beside a heartbeat. Pins `TestBigPullBesideHeartbeat`.
+20. A slow line that must not fill the memory. Pins `TestSlowLineKeepsMemorySmall`; a long one that has to be filled all the same: `TestLongLineIsFilled`; one that stands still for a moment: `TestStallPasses`.
+21. The proxy lies about the address, or names nobody. Pins `TestForwardedAddressIsOnlyShown`.
+22. A login, a firewall or a dead tunnel in front, and a proxy without the Upgrade lines. Pins `TestWhatStandsInFront`, `TestLoginInFrontIsSeen`.
+23. The machine gets out through a company's proxy only: its connection, public images, updates. Pins `TestCompanyProxy`, also for a proxy that wants a password and for an address nobody can read, and `TestProxyOfTheJoinIsKept`.
+24. A connection that swallows everything. Pins `TestSwallowingConnectionIsGivenUp`.
+25. Somebody breaks a test of the path off. Pins `TestBrokenOffTestIsUndone`.
+26. UDP passes in one direction only. Pins `TestOneWayTryIsUndoneOnTheOtherSide`.
+27. The agent restarts, and containerd's file names the port from before. Pins `TestLoginFollowsThePullPort`.
+28. The address sends machines on: to `https://`, to another name, to something else, to itself. Pins `TestRedirects`.
+
+Of the choice between the two ways:
+
+29. Which one is picked already, and whether TCP asks for an address: directly, behind a proxy, behind a tunnel, with a direct address set, with either switched off, at `localhost`. Pins `TestPreselectedWay`, and "picks TCP by itself, and behind a tunnel HTTP" in `NodesPage.test.tsx`.
+30. Somebody picks the other one. Pins `TestPickedWayWins`, `TestWayOfACommand`, `TestNodesPickTheWay`, and "keeps what somebody picked".
+31. TCP behind a tunnel without an address, and with the tunnel's own name typed in. Pins `TestTCPBehindTunnelNeedsAddress`, `TestOwnAddresses`, and "asks for an address where TCP needs one".
+32. A change that fails: the node stays on the old way, connections and all, and says why. Pins `TestChangeThatFailsGoesBack`; the try itself takes nothing from what is open: `TestTrialChangesNothing`.
+33. A change that works, with a call that runs meanwhile, and a restart after it. Pins `TestChangeOfWay`.
+34. No silent change, neither from TCP nor from HTTP. Pins `TestNoSilentChangeOfWay`; with the setting for it: `TestFallbackIsASetting`.
+35. TCP is blocked while a machine joins: it waits, goes on when the port opens or somebody picks HTTP, and says how without a terminal. Pins `TestJoinWhereTCPIsBlocked`, `TestBlockedMachineGoesOn`, `TestJoinSaysTCPIsBlocked`.
+36. TCP is blocked later. Pins `TestBlockedNodeSaysSo`, `TestPickedWhileBlocked`. HTTP is picked, and TCP works again before the node asks: `TestPickedThenBack`.
+37. HTTP is picked and neither side knows the dashboard's address. Pins `TestOtherWayUnknown`.
+38. An agent that knows only one way. Pins `TestOldAgentKeepsItsWay`.
+39. The node port is taken on the server: HTTP works all the same, and no command for TCP is handed out. Pins `TestPortTakenButHTTP`. A machine that is there already is told that, and not that a firewall is in the way; the same when somebody switched its way off: `TestOwnWayShut`, "says what this server closed itself".
+40. The last node on TCP goes: the port closes. Pins `TestPortOnlyForTCP`.
+41. Somebody lets the machine go on over HTTP in another window or in the CLI. Pins "follows a machine that was let go on over HTTP elsewhere".
+42. Only the next command is refused, because TCP needs an address now or the name is taken. The one before it stays, one click away. Pins "asks for one also when only the next command needs it", "lets somebody pick another name where one is taken".
+43. A machine names a port or an address of its choice as what is blocked. Pins `TestBlockedMachineGoesOn`.
+44. Somebody names another address for a node that is connected: it goes there at once, and tries it first from then on. Pins `TestNamedAddressIsUsed`. For one that is away it is used, and not kept for others before it worked; when it does not work either, the page says why again and offers HTTP: `TestBlockedNodeSaysSo`, "keeps an address for the next nodes only once the machine has tried it".
+45. TCP lets connections through and cuts each after some seconds. Pins `TestConnectionIsCutAgainAndAgain`, `TestConnectionBreaksOff`; an error of the server is not taken for that: `TestCutOrAnswered`, `TestAnswerOrNone`.
+46. The server restarts, and nobody has come through the tunnel since. Pins `TestNodesBehindCloudflare`.
+47. The dashboard has two names, and something turns machines away at one of them. Pins `TestLoginInFrontIsSeen`.
+48. A machine gave up waiting before somebody picked HTTP: the same command uses it when it runs again. Pins `TestBlockedMachineGoesOn`, "lists a machine that waits with an open command".
+49. The request for a change fails in the browser, or the button that was pressed goes: what was picked is back, and the keyboard stays where it was. Pins "says that TCP does not get through to a machine that waits", "says why TCP does not get through".
+50. Two people pick for one node at once, or somebody picks again before it answered: it is told one after the other and keeps the last, and an older pick that still waits is over. Pins `TestNewestPickCounts`.
+
+**Interfaces.** `GET /v1/node-link` (for Kild on other machines). `POST /v1/nodes/join-tokens` takes `via`, `server` and `keep`, and answers with a command for each way (`ways`); `PATCH /v1/nodes/join-tokens/{id}` lets a machine that waits go on over HTTP; `PATCH /v1/nodes/{id}` takes `via`, `server` and `keep`; `GET /v1/nodes` has `via`, `blocked` and `closed` of each node, and what each way needs in `listener`. The network's paths have the state `carried` with `via`. CLI: `kild nodes add` and `kild nodes set` with `--via`, `--at` and `--keep`; `kild agent join --via … --check`. The flag for the address is `--at`, because `--server` says which Kild the CLI talks to. The installer takes `--via`, `--server 'https://…'` and `HTTPS_PROXY`.
+
+**Settings.** `cluster.https.enabled` (on), `cluster.https.fallback` (off), `cluster.https.ask_interval` (5 s), `cluster.https.check_interval` (10 minutes), `cluster.dial.stagger` (1 s), `mesh.carry.enabled` (on), `mesh.carry.after` (10 s), `mesh.carry.retry` (30 s), `mesh.carry.retry_max` (10 minutes), `mesh.carry.max_delay` (100 ms), `mesh.carry.window_kib` (4096). `cluster.listen` takes `off`, and `cluster.advertise` takes `https://` addresses.
+
+**Proof in CI.** `just two-nodes --http` (job `two nodes (over HTTP)`): two machines in two networks that meet only at an nginx on 443, with UDP and port 7443 dropped on both. The installer names an unknown certificate and nginx's missing Upgrade lines before it installs anything; a command for TCP says that TCP is blocked, on the machine and in `kild nodes`; then the machine joins over HTTP, answers through the server's router, runs an image from the server's registry, calls a service on the server and is called by one, downloads through the proxy while that restarts, and outlives a restart of the server. A change to TCP fails and changes nothing. With the port open it goes over, pulls the big image, loses TCP again, says so, and goes back to HTTP. Once UDP gets through, packets and images go directly. `just test-root mesh` has UDP that stops and comes back with real WireGuard and nftables.
+
+**Measured there** (2026-12-29, one image layer of 300 MiB, two machines on one host, so this is what each way costs in processor time; on a real line the line is usually the limit). Compare within one run, since GitHub's machines differ. HTTP takes two to three times as long as TCP:
+
+| | Run 52403581177 | Run 52400720157 | Run 52412777567 | Run 52423663009 |
+|---|---|---|---|---|
+| TCP | 0.33 to 0.35 s, 850 to 910 MiB/s | 0.42 to 0.43 s, 700 to 720 MiB/s | 0.41 to 0.42 s, 710 to 730 MiB/s | 0.21 to 0.22 s, 1340 to 1450 MiB/s |
+| HTTP, through nginx | 0.65 to 0.68 s, 440 to 460 MiB/s | 0.82 to 1.36 s, 220 to 360 MiB/s | 0.88 to 1.37 s, 220 to 340 MiB/s | 0.42 to 0.44 s, 680 to 720 MiB/s |
+| Directly by UDP (WireGuard), either way | 1.46 to 1.48 s, 200 MiB/s | | 1.97 to 3.24 s, 90 to 150 MiB/s | 0.88 to 0.89 s, 340 MiB/s |
+
+**Not provable there:** a real Cloudflare Tunnel (nginx plays it, and Cloudflare's pages are recorded texts), and the speed on a real line.
+
+**Known limits.**
+
+- One TCP connection carries all packets between a node and the server. What talks a lot is slower, and a lost piece holds up what comes after it.
+- While the server's process restarts, carried paths pause for some seconds. Direct ones do not.
+- The address a proxy names for a node is not tried by WireGuard. The packets of a cloud machine that does not know its own public address therefore stay on its connection until an admin names it (`kild nodes set <node> --address`), or the server's side can be reached. A machine that drops pings stays there too.
+- While one direct address is tried, packets to that machine wait for 0.2 to 1 s.
+- Behind a proxy that names nobody, all strangers share one budget with the nodes: more than `cluster.listen.max_pending` new connections within one handshake time can keep a node waiting. When that proxy has a public address and `server.http.trust_forwarded` is off, a quarter of that is enough. Connected nodes are not affected.
+- A node whose TCP is blocked takes **Use HTTP instead** the next time it asks, within `cluster.reconnect.max_backoff` (30 s).
+- A node on HTTP whose proxy goes away for good stays away. It joins again with a command for TCP and `--replace`.
+- That somebody let a waiting machine go on over HTTP is kept in memory only: after a restart of the server they pick it again.
+- An agent from before this package that is given an `https://` address dials port 7443 there. Update it first: `sudo kild update`.
+- `HTTPS_PROXY` counts for `https://` addresses only. `sudo kild update`, typed on a node, does not know the one of the join: `sudo HTTPS_PROXY=… kild update`.
+- Kild knows that a name leads to a tunnel once an admin has opened Nodes through it, or when it runs the tunnel itself (`net.publish.kild.hosts`). Before that, the name typed for TCP is accepted, and that command does not connect: the machine says so, and offers HTTP.
+- `kild nodes add --via http`, typed on the server itself, needs `server.public_url` where the proxy is not Cloudflare: that request names no address. In the dashboard it is not needed, and a node on TCP can go over all the same, because it knows the address.
+
+**Cite in commits.** [cf-ws], [cf-conn-limits], [cf-detect], [cf-1xxx], [cf-access-paths], [cf-under-attack], [cf-botfight], [nginx-ws], [caddy-proxy], [traefik-ws], [derp], [ts-conn-types], [netbird-relay], [wstunnel], [wg-paper], [wg-limits], [tcp-over-tcp], [ledbat], [iw10], [happy-eyeballs], [rfc6455], [nng-tooltips], [nng-errors], [cloudflared-protocol], [netplan-try], [junos-confirmed], [option-cards], [nng-radio], [aria-radio], [hig-segmented].
+
 #### `buildmachine`: any computer builds for the instance (D397)
 
 **State.** Asked for by the owner on 2026-12-27, for the next milestone. Not started. The commands, the two questions, "online only while it runs", renaming and unregistering from the UI, no build cache on the machine by default and `clear` are the owner's. The rest is this plan's.
@@ -1335,8 +1489,8 @@ Install as a service?     Yes / No            (No: it builds only while this com
 **Engineering.**
 
 - **It is a node with one role.** It uses the join, the certificate, the tunnel and the records of nodes (D350), with the role **Builds only** fixed when it registers. The server refuses to change the role, and leaves it out of placement, volumes, draining, the private network, routers and the mesh. `kild buildmachine` gets the join token itself, from the signed-in CLI; nobody copies one.
-- **Reaching the server.** Nodes dial port 7443. A computer at home or in an office often cannot, and an instance behind Cloudflare does not have the port there at all. So the same tunnel also runs inside a WebSocket on Kild's own https address: 7443 first, then https. The certificates of nodes are checked inside it, so a proxy in between sees nothing. Useful for every node; `HTTPS_PROXY` counts (as in kild-tcp).
-- **Source and images** travel through that tunnel too, because this machine is not in the private network that `buildnodes` uses for `file://` sources and for the registry. The right for one build, one repository and one tag stays as it is. A layer that broke off continues, it does not start again.
+- **Reaching the server.** Nodes dial port 7443. A computer at home or in an office often cannot, and an instance behind Cloudflare does not have the port there at all. So the same tunnel also runs inside a WebSocket on Kild's own https address. The certificates of nodes are checked inside it, so a proxy in between sees nothing. **Built with `nodehttps`** (D425, D426), for every node, as a choice: `--via http` works from anywhere, `--via tcp` is faster for images. `HTTPS_PROXY` counts for HTTP.
+- **Source and images** travel over requests of the machine's own beside that tunnel (`nodehttps`, D428), because this machine is not in the private network that `buildnodes` uses for `file://` sources and for the registry. The right for one build, one repository and one tag stays as it is. A layer that broke off continues, it does not start again.
 - **Building needs Linux.**
   - Linux: the builder of `buildnodes`, rootless, as the person who runs it. What is missing (`newuidmap`, a sysctl on Ubuntu) is named with its command [bk-rootless]; where rootless cannot work and Docker or Podman is there, that is used.
   - macOS and Windows: one container with Kild's builder in it, in the Docker Desktop, OrbStack, Colima, Podman or Rancher Desktop that is there. The image is Kild's own, `cr.hf.co/lu2000luk/kild-buildmachine`, with the version of the server, checked by digest. Kild creates and removes only its own container and volume and never prunes.
@@ -1386,7 +1540,7 @@ Install as a service?     Yes / No            (No: it builds only while this com
 
 **Proof in CI.** `two-nodes`: a second machine registers without root, builds, leaves no file, container or volume behind after a build, is killed, is cleared, and is unregistered from both sides, with a foreign container and volume that must still be there; port 7443 is closed in one run, so that the https way is used, through a proxy that ends TLS. Windows and Apple runners: register, the service is installed and removed, and all texts, with a fake container engine, because those runners have no Linux containers. Not provable there: Docker Desktop itself. It needs one try each by a person on Windows and on a Mac.
 
-**Order of work.** (1) the tunnel over https, useful for all nodes at once; (2) register, run and unregister on Linux; (3) UI; (4) the service; (5) macOS and Windows with the container. One builder at `high`, `max` for the network rule and rights, then a fresh review at `max`.
+**Order of work.** (1) the tunnel over https, useful for all nodes at once (built: `nodehttps`); (2) register, run and unregister on Linux; (3) UI; (4) the service; (5) macOS and Windows with the container. One builder at `high`, `max` for the network rule and rights, then a fresh review at `max`.
 
 **Guide.** A part of `guides/build-machines.mdx`: "Use your own computer", per system, what it gets to see, how to limit it, Troubleshooting with every message.
 
@@ -1626,6 +1780,36 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [no-keyboard-trap] | Search | www.w3.org/WAI/WCAG21/Understanding/no-keyboard-trap |
 | [guac-touchpad] | Search | guacamole.apache.org/doc/guacamole-common-js/Guacamole.Mouse.Touchpad.html |
 | [novnc] | Opened 2026-12-27 | MPL-2.0, VNC only: github.com/novnc/noVNC |
+| [cf-ws] | Opened 2026-12-28 | WebSockets on every plan, only the first request passes the firewall, connections end when an edge restarts: developers.cloudflare.com/network/websockets |
+| [cf-conn-limits] | Opened 2026-12-28 | developers.cloudflare.com/fundamentals/reference/connection-limits. That a silent WebSocket ends after 100 s: websocket.org/guides/infrastructure/cloudflare (Search) |
+| [cf-detect] | Opened 2026-12-28 | A challenge page carries `cf-mitigated: challenge`: developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response |
+| [cf-1xxx] | Opened 2026-12-28 | Which error number comes with which status: developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors |
+| [cf-access-paths] | Opened 2026-12-28 | A public path in an application of Access: developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths |
+| [cf-under-attack] | Opened 2026-12-28 | developers.cloudflare.com/fundamentals/reference/under-attack-mode |
+| [cf-botfight] | Opened 2026-12-28 | It cannot be skipped by a rule: developers.cloudflare.com/bots/get-started/bot-fight-mode |
+| [nginx-ws] | Opened 2026-12-28 | Upgrade and Connection are not passed on by themselves, and 60 s of silence end it: nginx.org/en/docs/http/websocket.html |
+| [caddy-proxy] | Opened 2026-12-28 | WebSockets pass without a setting and are closed on a reload: caddyserver.com/docs/caddyfile/directives/reverse_proxy |
+| [traefik-ws] | Search | `readTimeout` of 60 s on an entry point, doc.traefik.io |
+| [derp] | Opened 2026-12-28 | 32 packets per client, the oldest is dropped: github.com/tailscale/tailscale, `derp/derpserver/derpserver.go`; when UDP counts as lost: `wgengine/magicsock/endpoint.go` |
+| [ts-conn-types] | Opened 2026-12-28 | Direct and relayed connections, and what each means: tailscale.com/docs/reference/connection-types |
+| [netbird-relay] | Opened 2026-12-28 | A local UDP address per peer in front of the kernel's WireGuard: github.com/netbirdio/netbird, `client/iface/wgproxy/udp/proxy.go`, `relay/server/peer.go` |
+| [wstunnel] | Opened 2026-12-28 | github.com/erebe/wstunnel, README |
+| [wg-paper] | Opened 2026-12-28 | One address per peer, taken from the last good packet: wireguard.com/papers/wireguard.pdf, 2.1 and 5.4 |
+| [wg-limits] | Opened 2026-12-28 | TCP is out of scope for WireGuard, and why: wireguard.com/known-limitations |
+| [tcp-over-tcp] | Search | Honda, Ohsaki, Imase and others, "Understanding TCP over TCP: effects of TCP tunneling on end-to-end throughput and latency", 2005, doi.org/10.1117/12.630496 |
+| [ledbat] | Opened 2026-12-28 | Delay as the sign of a full line, at most 100 ms of it: rfc-editor.org/rfc/rfc6817 |
+| [iw10] | Opened 2026-12-28 | Ten segments at once are harmless: rfc-editor.org/rfc/rfc6928 |
+| [happy-eyeballs] | Opened 2026-12-28 | The next address a moment after the first, beside it: rfc-editor.org/rfc/rfc8305 |
+| [rfc6455] | Opened 2026-12-28 | Browsers send `Origin`, and a proxy may cut messages anew: rfc-editor.org/rfc/rfc6455 |
+| [nng-tooltips] | Opened 2026-12-28 | Short, on hover and on focus, never what a task needs: nngroup.com/articles/tooltip-guidelines |
+| [nng-errors] | Opened 2026-12-28 | Say what happened and offer the way out: nngroup.com/articles/error-message-guidelines |
+| [cloudflared-protocol] | Opened 2026-12-28 | "If the user picks a protocol, then we stick to it no matter what": github.com/cloudflare/cloudflared, connection/protocol.go; developers.cloudflare.com/tunnel/advanced/run-parameters |
+| [netplan-try] | Opened 2026-12-28 | A change of the network goes back by itself unless it is confirmed: netplan.readthedocs.io/en/stable/netplan-try |
+| [junos-confirmed] | Opened 2026-12-28 | The same, as `commit confirmed`: juniper.net/documentation, "Activating a Junos OS configuration but requiring confirmation" |
+| [option-cards] | Opened 2026-12-28 | Cards for two to five choices that need a sentence each: designsystem.volvocars.com (Selectable cards), soul.emplifi.io (Radio button card), design.visa.com (Radio, usage) |
+| [nng-radio] | Opened 2026-12-28 | One option picked from the start, the most likely one: nngroup.com/articles/radio-buttons-default-selection |
+| [aria-radio] | Opened 2026-12-28 | Arrow keys move and pick at once: w3.org/WAI/ARIA/apg/patterns/radio |
+| [hig-segmented] | Opened 2026-12-28 | Few and short labels, of about the same width: developer.apple.com/design/human-interface-guidelines/segmented-controls |
 | [gl-runner] | Opened 2026-12-27 | Register, run, install, unregister, and what each signal does: docs.gitlab.com/runner/commands, docs.gitlab.com/runner/register |
 | [gh-runner] | Opened 2026-12-27 | The service on three systems, outgoing connections only: docs.github.com/en/actions, "Configure the self-hosted runner application" and "Self-hosted runners reference" |
 | [bk-agent] | Opened 2026-12-27 | Signals and when an agent is lost: buildkite.com/docs/agent/lifecycle |
@@ -1665,12 +1849,13 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F14 | spice-html5 shows and controls a machine of the Incus version Kild needs | `vmdisplay` | **True (2026-12-28)**, with a real Incus in the workflow `incus.yml`: picture, keys, pointer, a new size from both sides, a break, a second viewer. The size follows the window only with `spice-vdagent` in the machine |
 | F15 | Kild's builder runs in one container on Docker Desktop (Windows and Mac), OrbStack and Podman, with the emulators, and without access to the Docker socket | `buildmachine` | One try by a person on each system before part 5 is built; it decides which rights the container needs |
 | F16 | On Windows a program can be started at logon for one person without an administrator. Microsoft's page on `schtasks` says that only administrators can schedule tasks | `buildmachine` | A test with an account without rights on the Windows runner. If it is true, the person's own Run key in the registry is used |
-| F17 | The tunnel inside a WebSocket survives a long build and an upload of some gigabytes through Cloudflare and through Caddy | `buildmachine` | A local proxy with Cloudflare's published limits in CI, then one try on the owner's instance |
+| F17 | The tunnel inside a WebSocket survives a long build and an upload of some gigabytes through Cloudflare and through Caddy | `buildmachine` | **Through nginx: yes** (2026-12-28, `nodehttps`): a gigabyte beside heartbeats that never wait (`TestBigPullBesideHeartbeat`), connections cut again and again, 100 s of silence, and in CI a real node with nothing but nginx on 443. Uploads come with `buildnodes`. Still open: one try through a real Cloudflare Tunnel on the owner's instance |
 | F18 | A rootless BuildKit can be kept from private addresses. Its guide says that build steps always use the host's network there | `buildmachine` | The first test of the package; if not, builds run in the network of an own container or namespace |
 | F19 | A sign-in provider reads itself before it waits for the other side's answer, so an answer that is held back counts after the switch-off | `peers-auth` | **True, and fixed 2026-12-28** for every provider. `TestAnswerAfterCutOff` holds the answer back and switches off, cuts off or changes the main instance meanwhile, also on the host |
 | F20 | The issuer is plain OpenID Connect | `peers-auth` | **Yes.** `TestIssuerIsStandard` signs in with the unchanged `go-oidc` client: discovery, keys, code with PKCE, `nonce`, `iss` [rfc9207]. A second use of the code is `invalid_grant` |
 | F21 | A session that ended also ends what it has open | `peers-auth` | **It did not**: a web terminal, a log stream and a tunnel went on until somebody closed them, a call over MCP until it was done, and an SSH connection opened with the key of the session until the hour that session would have ended. Fixed for sessions that came through the main instance (`TestCutOff`, `TestCutOffOnHost`), and SSH takes the key of no session any more (`TestMainMarkIsKept`); others end as before |
 | F22 | Going back to an older Kild opens no door | `peers-auth` | **It would have**: the old one takes the row `main` for an ordinary provider, whose addresses count and who lets admins in without this instance's password. Its secret is sealed under a name of its own now, which the old one does not know (`TestMainProviderIsSpecial`). The guide says to switch it off first |
+| F23 | A real Cloudflare Tunnel, with and without Access, passes `/v1/node-link` as nginx does in CI, and its pages carry what `answered` looks for | `nodehttps` | One try on the owner's instance: add a node over HTTP with the command as it stands, then once more with Access in front. An image of some hundred MB over each way says what the difference is on a real line |
 
 ## Exit (lead, after each wave and after all)
 

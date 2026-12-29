@@ -86,6 +86,7 @@ type kernel struct {
 	ns    map[string]string
 	order []string
 	tweak func(*networkv1.SetMeshRequest) // stands in for what the core has no switch for
+	carry func(node string, own, its uint16) (here, there netip.AddrPort)
 	stop  context.CancelFunc
 }
 
@@ -222,7 +223,7 @@ func (k *kernel) start() {
 			var out []nodes.Machine
 			for i, id := range k.order[1:] {
 				ip := fmt.Sprintf("192.168.77.%d", i+2)
-				out = append(out, nodes.Machine{ID: id, Name: id, Address: ip, Addresses: []string{ip}, Connected: true})
+				out = append(out, nodes.Machine{ID: id, Name: id, Address: ip, Addresses: []string{ip}, Via: "tcp", Connected: true})
 			}
 			return out, true
 		},
@@ -234,6 +235,15 @@ func (k *kernel) start() {
 		Gone:       func(context.Context, string) (bool, error) { return false, nil },
 		Install:    func(context.Context, string) string { return "" },
 		Serve:      func(netip.Addr) int { return 5100 }, Visit: func(context.Context, string) {},
+		Carry: func(node string, own, its uint16) (here, there netip.AddrPort) {
+			l.mu.Lock()
+			carry := k.carry
+			l.mu.Unlock()
+			if carry == nil {
+				return netip.AddrPort{}, netip.AddrPort{}
+			}
+			return carry(node, own, its)
+		},
 		Now: time.Now,
 	})
 	ctx, cancel := context.WithCancel(context.Background())

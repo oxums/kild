@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -9,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -37,6 +39,8 @@ type joinDoc struct {
 	Hash      string    `json:"hash"`
 	Name      string    `json:"name,omitempty"`    // the node gets this name
 	Replace   string    `json:"replace,omitempty"` // it takes this node's place
+	Via       string    `json:"via,omitempty"`     // the way its command uses
+	Server    string    `json:"server,omitempty"`  // the address somebody named for TCP
 	By        string    `json:"by,omitempty"`
 	ExpiresAt time.Time `json:"expiresAt"`
 	UsedAt    time.Time `json:"usedAt,omitzero"`
@@ -51,13 +55,24 @@ type JoinToken struct {
 	Token     string    `json:"token,omitempty" doc:"Shown once, when it is made."`
 	Name      string    `json:"name,omitempty" doc:"The name the node will get."`
 	Replace   string    `json:"replace,omitempty" doc:"The node whose place the machine takes."`
-	Servers   []string  `json:"servers" nullable:"false" doc:"The addresses the node dials, in order."`
+	Via       string    `json:"via" enum:"tcp,http" doc:"The way it was made for. Its token works for both."`
+	Servers   []string  `json:"servers" nullable:"false" doc:"The addresses the node dials that way, in order."`
 	ExpiresAt time.Time `json:"expiresAt"`
 	NodeID    string    `json:"nodeId,omitempty" doc:"The node that used it."`
+	Blocked   *Blocked  `json:"blocked,omitempty" doc:"A machine ran it, and TCP does not get through."`
+
+	Ways []Way `json:"-"` // with the address somebody named; only when it is made
+}
+
+// NewToken is what a join command is made for.
+type NewToken struct {
+	Name, Replace string
+	Via           // Via "": the way this Kild prefers
 }
 
 // CreateToken makes a join token and opens the listener if it was closed.
-func (s *Service) CreateToken(ctx context.Context, name, replace string) (*JoinToken, error) {
+func (s *Service) CreateToken(ctx context.Context, o NewToken) (*JoinToken, error) {
+	name, replace, via, given := o.Name, o.Replace, o.Via.Via, ""
 	if !Flag.On(s.cfg, config.Instance) {
 		return nil, problem(403, "nodes_off", "Adding nodes is switched off", "The nodes feature is off for this Kild. Turn it on in Settings, Flags (kild config set "+Flag.Key+" true)")
 	}
@@ -82,6 +97,30 @@ func (s *Service) CreateToken(ctx context.Context, name, replace string) (*JoinT
 	if n, most := len(s.ids()), link.SetMaxNodes.Get(s.cfg, config.Instance); n >= most && replace == "" {
 		return nil, problem(409, "too_many_nodes", "Too many nodes", fmt.Sprintf("this Kild has %d nodes, the most cluster.nodes.max allows. Remove one, or raise the setting", n))
 	}
+	if o.Server != "" {
+		if via == link.ViaHTTP {
+			return nil, onlyTCP()
+		}
+		var err error
+		if given, err = s.direct(ctx, o.Server); err != nil {
+			return nil, err
+		}
+		via = link.ViaTCP
+	}
+	if via == "" {
+		via = s.preferred(ctx)
+	}
+	if w := s.way(ctx, via, given); len(w.Servers) == 0 { // a command that cannot work is not handed out
+		if w.Asks {
+			return nil, s.addressNeeded(w, "kild nodes add")
+		}
+		return nil, wayClosed(w)
+	}
+	if given != "" && o.Keep {
+		if err := s.keepAddress(ctx, given, "No command was made. Do not keep the address, and it is used for this machine alone"); err != nil {
+			return nil, err
+		}
+	}
 	a, err := s.ensureAuthority(ctx)
 	if err != nil {
 		return nil, err
@@ -92,7 +131,7 @@ func (s *Service) CreateToken(ctx context.Context, name, replace string) (*JoinT
 	}
 	id := domain.NewID(tokenIDPrefix)
 	t := link.Token{RootHash: link.Hash(a.root.Raw), ID: strings.TrimPrefix(id, tokenIDPrefix+"_"), Secret: hex.EncodeToString(b[:])}
-	doc := joinDoc{Hash: link.Hash([]byte(t.Secret)), Name: name, Replace: replace, By: store.Actor(ctx), ExpiresAt: s.now().Add(dur(s.cfg, link.SetJoinTTL)).UTC()}
+	doc := joinDoc{Hash: link.Hash([]byte(t.Secret)), Name: name, Replace: replace, Via: via, Server: given, By: store.Actor(ctx), ExpiresAt: s.now().Add(dur(s.cfg, link.SetJoinTTL)).UTC()}
 	if err := putToken(ctx, s.st, id, &doc); err != nil {
 		return nil, err
 	}
@@ -103,13 +142,32 @@ func (s *Service) CreateToken(ctx context.Context, name, replace string) (*JoinT
 	}
 	s.mu.Unlock()
 	s.syncListener(ctx)
-	if l := s.Listener(ctx); !l.Open {
-		_ = s.st.DeleteRecord(ctx, kindJoin, id) // a command that cannot work is not handed out
+	s.mu.Lock()
+	broken := s.lisErr
+	s.mu.Unlock()
+	if via == link.ViaTCP && broken != "" {
+		_ = s.st.DeleteRecord(ctx, kindJoin, id)
 		_ = s.countTokens(ctx)
-		return nil, problem(409, "node_address_closed", "The node address could not be opened", l.Error)
+		return nil, problem(409, "node_address_closed", "The node address could not be opened", broken)
 	}
-	s.audit(ctx, "node.join_token.create", id, name, map[string]any{"replaces": replace, "expiresAt": doc.ExpiresAt})
-	return &JoinToken{ID: id, Token: t.String(), Name: name, Replace: replace, Servers: s.advertised(ctx), ExpiresAt: doc.ExpiresAt}, nil
+	tcp, http := s.way(ctx, link.ViaTCP, given), s.way(ctx, link.ViaHTTP, "")
+	if len(http.Servers) > 0 {
+		s.look(http.Servers[0], true)
+	}
+	s.audit(ctx, "node.join_token.create", id, name, map[string]any{"replaces": replace, "via": via, "expiresAt": doc.ExpiresAt})
+	out := s.shown(ctx, id, &doc)
+	out.Token, out.Ways = t.String(), []Way{s.offer(tcp), http}
+	return out, nil
+}
+
+// shown is a join command as people see it, without its secret.
+func (s *Service) shown(ctx context.Context, id string, d *joinDoc) *JoinToken {
+	t := &JoinToken{ID: id, Name: d.Name, Replace: d.Replace, Via: cmp.Or(d.Via, link.ViaTCP), ExpiresAt: d.ExpiresAt, NodeID: d.UsedNode}
+	t.Servers = s.way(ctx, t.Via, d.Server).Servers
+	if d.open(s.now()) {
+		t.Blocked = s.blockedAt(id)
+	}
+	return t
 }
 
 func (s *Service) ensureAuthority(ctx context.Context) (*authority, error) {
@@ -170,10 +228,9 @@ func (d *joinDoc) open(now time.Time) bool {
 // Tokens lists the join commands that still work.
 func (s *Service) Tokens(ctx context.Context) ([]JoinToken, error) {
 	out := []JoinToken{}
-	servers := s.advertised(ctx)
 	err := s.eachToken(ctx, func(id string, d *joinDoc) error {
 		if d.open(s.now()) {
-			out = append(out, JoinToken{ID: id, Name: d.Name, Replace: d.Replace, Servers: servers, ExpiresAt: d.ExpiresAt})
+			out = append(out, *s.shown(ctx, id, d))
 		}
 		return nil
 	})
@@ -186,7 +243,7 @@ func (s *Service) Token(ctx context.Context, id string) (*JoinToken, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &JoinToken{ID: id, Name: d.Name, Replace: d.Replace, Servers: s.advertised(ctx), ExpiresAt: d.ExpiresAt, NodeID: d.UsedNode}, nil
+	return s.shown(ctx, id, d), nil
 }
 
 func getToken(ctx context.Context, ops store.Ops, id string) (*joinDoc, error) {
@@ -238,10 +295,11 @@ func (s *Service) revokeFor(ctx context.Context, tx store.Ops, node string) erro
 
 // countTokens reads how many commands still work.
 func (s *Service) countTokens(ctx context.Context) error {
-	n, end := 0, time.Time{}
-	err := s.eachToken(ctx, func(_ string, d *joinDoc) error {
+	n, end, open := 0, time.Time{}, map[string]bool{}
+	err := s.eachToken(ctx, func(id string, d *joinDoc) error {
 		if d.open(s.now()) {
 			n++
+			open[id] = true
 			if d.ExpiresAt.After(end) {
 				end = d.ExpiresAt
 			}
@@ -253,6 +311,7 @@ func (s *Service) countTokens(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.tokens, s.tokensEnd = n, end
+	maps.DeleteFunc(s.asking, func(id string, _ *Blocked) bool { return !open[id] })
 	s.mu.Unlock()
 	return nil
 }
@@ -278,7 +337,11 @@ type callerKey struct{}
 type caller struct {
 	addr  netip.Addr
 	certs []*x509.Certificate
+	https bool // it came through the dashboard's address, and addr is what the proxies say
 }
+
+// shared: everybody who comes through the same proxy has this address.
+func (c caller) shared() bool { return c.https && !public(c.addr.String()) }
 
 func callerOf(ctx context.Context) caller { c, _ := ctx.Value(callerKey{}).(caller); return c }
 
@@ -325,46 +388,70 @@ const newCommand = "Get a new command on the server from Settings, Nodes, Add a 
 // right is checked before anything is said about this Kild's nodes.
 func (h rpc) Join(ctx context.Context, req *connect.Request[nodev1.JoinRequest]) (*connect.Response[nodev1.JoinResponse], error) {
 	s, who := h.s, callerOf(ctx)
-	attempts := link.SetJoinAttempts.Get(s.cfg, config.Instance)
-	every := time.Hour / time.Duration(attempts)
-	if v := s.fails.Peek(who.key(), every, attempts, s.now()); !v.Allowed {
-		r := s.refusal("too_many_attempts", fmt.Sprintf("%d joins from your address were refused, so it has to wait %s", attempts, v.Wait.Round(time.Second)),
-			"Wait, then use a new command from Settings, Nodes. An admin can raise cluster.join.max_attempts")
-		r.RetryAfterMs = v.Wait.Milliseconds()
-		return nil, refuse(r)
-	}
-	if !Flag.On(s.cfg, config.Instance) {
-		return nil, refuse(s.refusal("joining_off", "adding nodes is switched off on this Kild", "An admin can turn on the nodes flag in Settings, Flags"))
-	}
-	csr, err := readRequest(req.Msg.Csr)
-	if err != nil {
-		return nil, refuse(s.refusal("invalid", err.Error(), "Install the same Kild version as the server's ("+s.o.Version+") and try again"))
-	}
-	// A caller that hangs up at once is counted and recorded like any other.
-	res, ref, err := s.join(context.WithoutCancel(ctx), who, req.Msg, csr)
-	if err != nil {
-		s.log.Error("joining a node", "address", who.addr, "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("the server could not save the new node. Its log says why (journalctl -u kild -n 50); the command still works, so try again"))
-	}
-	if ref != nil {
-		if strings.HasPrefix(ref.Code, "token_") {
-			s.joinFailed(ctx, who, req.Msg, ref, every, attempts)
+	var res *nodev1.JoinResponse
+	err := s.withToken(ctx, who, Clean(req.Msg.GetFacts().GetHostname(), 64), func(ctx context.Context) (ref *nodev1.Refusal, err error) {
+		csr, err := readRequest(req.Msg.Csr)
+		if err != nil {
+			return s.refusal("invalid", err.Error(), "Install the same Kild version as the server's ("+s.o.Version+") and try again"), nil
 		}
-		return nil, refuse(ref)
+		res, ref, err = s.join(ctx, who, req.Msg, csr)
+		return ref, err
+	})
+	if err != nil {
+		return nil, err
 	}
 	return connect.NewResponse(res), nil
 }
 
+// withToken runs f, which refuses what does not hold a good join token, within the
+// limits that everybody has who shows one: wrong ones are counted, recorded and
+// answered late.
+func (s *Service) withToken(ctx context.Context, who caller, host string, f func(context.Context) (*nodev1.Refusal, error)) error {
+	attempts := link.SetJoinAttempts.Get(s.cfg, config.Instance)
+	every := time.Hour / time.Duration(attempts)
+	v := s.fails.Peek(who.key(), every, attempts, s.now())
+	late := s.refusal("too_many_attempts", fmt.Sprintf("%d joins from your address were refused, so it has to wait %s", attempts, v.Wait.Round(time.Second)),
+		"Wait, then use a new command from Settings, Nodes. An admin can raise cluster.join.max_attempts")
+	late.RetryAfterMs = v.Wait.Milliseconds()
+	if !v.Allowed && !who.https {
+		return refuse(late)
+	}
+	if !Flag.On(s.cfg, config.Instance) {
+		return refuse(s.refusal("joining_off", "adding nodes is switched off on this Kild", "An admin can turn on the nodes flag in Settings, Flags"))
+	}
+	// A caller that hangs up at once is counted and recorded like any other.
+	ref, err := f(context.WithoutCancel(ctx))
+	if err != nil {
+		s.log.Error("a machine with a join token", "address", who.addr, "err", err)
+		return connect.NewError(connect.CodeInternal, errors.New("the server could not read or save what it needs. Its log says why (journalctl -u kild -n 50); the command still works, so try again"))
+	}
+	if ref == nil {
+		return nil
+	}
+	if strings.HasPrefix(ref.Code, "token_") {
+		if !v.Allowed { // others behind the same proxy used the attempts up, which must not keep out who has a good token
+			s.waitToRefuse(ctx)
+			return refuse(late)
+		}
+		s.joinFailed(ctx, who, host, ref, every, attempts)
+	}
+	return refuse(ref)
+}
+
 // joinFailed counts, records and slows a refused token.
-func (s *Service) joinFailed(ctx context.Context, who caller, m *nodev1.JoinRequest, ref *nodev1.Refusal, every time.Duration, attempts int) {
+func (s *Service) joinFailed(ctx context.Context, who caller, host string, ref *nodev1.Refusal, every time.Duration, attempts int) {
 	now := s.now()
 	s.fails.Take(who.key(), every, attempts, now, 0)
 	last := !s.fails.Peek(who.key(), every, attempts, now).Allowed
 	// Many addresses together must not flood the audit log either.
 	if v := s.fails.Take(gate.KeyOf("audit"), every/20, attempts*20, now, 0); v.Allowed {
-		s.audit(context.WithoutCancel(ctx), "node.join.refused", "", Clean(m.GetFacts().GetHostname(), 64), map[string]any{"address": who.addr.String(), "reason": ref.Code, "blocked": last})
+		s.audit(context.WithoutCancel(ctx), "node.join.refused", "", host, map[string]any{"address": who.addr.String(), "reason": ref.Code, "blocked": last})
 	}
 	s.log.Warn("refused a machine that tried to join", "address", who.addr, "reason", ref.Code, "blocked", last)
+	s.waitToRefuse(ctx)
+}
+
+func (s *Service) waitToRefuse(ctx context.Context) {
 	select {
 	case <-ctx.Done():
 	case <-time.After(dur(s.cfg, link.SetJoinDelay)):
@@ -374,34 +461,18 @@ func (s *Service) joinFailed(ctx context.Context, who caller, m *nodev1.JoinRequ
 func (s *Service) join(ctx context.Context, who caller, m *nodev1.JoinRequest, csr *x509.CertificateRequest) (*nodev1.JoinResponse, *nodev1.Refusal, error) {
 	s.wmu.Lock() // one join at a time: of two machines with one token, one wins
 	defer s.wmu.Unlock()
+	id, d, ref, err := s.heldToken(ctx, m.TokenId, m.Secret)
+	if ref != nil || err != nil {
+		return nil, ref, err
+	}
 	s.mu.Lock()
 	a := s.authority
 	s.mu.Unlock()
-	unknown := s.refusal("token_unknown", "this server does not know the join token: it was deleted, or belongs to another Kild", newCommand)
-	if a == nil || len(m.TokenId) > 64 {
-		return nil, unknown, nil
-	}
-	id := tokenIDPrefix + "_" + m.TokenId
-	d, err := getToken(ctx, s.st, id)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, unknown, nil
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	if m.Secret == "" || d.Hash == "" || subtle.ConstantTimeCompare([]byte(link.Hash([]byte(m.Secret))), []byte(d.Hash)) != 1 {
-		return nil, unknown, nil // nothing about the token is said to someone who does not hold it
-	}
 	now := s.now()
 	key := link.Hash(csr.RawSubjectPublicKeyInfo)
 	again := !d.UsedAt.IsZero() && d.UsedKey == key && s.waitsFor(d.UsedNode, key) // our answer got lost: the same machine asks once more
-	switch {
-	case !d.RevokedAt.IsZero():
-		return nil, s.refusal("token_revoked", "this join token was revoked at "+stamp(d.RevokedAt), newCommand), nil
-	case !d.UsedAt.IsZero() && !again:
-		return nil, s.refusal("token_used", "this join token was already used at "+stamp(d.UsedAt)+"; each works for one machine", newCommand), nil
-	case !again && !now.Before(d.ExpiresAt), again && now.Sub(d.UsedAt) > dur(s.cfg, link.SetJoinTTL):
-		return nil, s.refusal("token_expired", "this join token expired at "+stamp(d.ExpiresAt), newCommand), nil
+	if ref := s.over(d, again); ref != nil {
+		return nil, ref, nil
 	}
 
 	facts := FactsOf(m.Facts)
@@ -433,7 +504,7 @@ func (s *Service) join(ctx context.Context, who caller, m *nodev1.JoinRequest, c
 		return nil, nil, err
 	}
 	rec.Took = rec.Took || takes && !again && !rec.ConnectedAt.IsZero()
-	rec.Facts, rec.Address = facts, who.addr.Unmap().String()
+	rec.Facts, rec.Address, rec.HTTPS, rec.Direct = facts, who.addr.Unmap().String(), who.https, cmp.Or(d.Server, rec.Direct)
 	rec.Serial, rec.Issued, rec.Proven, rec.Refused = serial.Text(16), serial.Text(16), false, nil // the machine turned away as a copy may be the one that was put in its place
 	rec.Expires = now.Add(dur(s.cfg, link.SetCertLifetime)).UTC()
 	rec.JoinedAt = now.UTC()
@@ -462,17 +533,57 @@ func (s *Service) join(ctx context.Context, who caller, m *nodev1.JoinRequest, c
 	if !again {
 		s.tokens = max(0, s.tokens-1)
 	}
+	delete(s.asking, id)
 	mem.rec, mem.twin, mem.rotate = rec, "", false
 	old := mem.cut() // the machine that was this node loses its connections now
 	mem.boot, mem.usage, mem.checks, mem.checkedAt, mem.problem, mem.updateErr = "", nil, nil, time.Time{}, "", ""
+	mem.blocked, mem.wish = nil, nil
 	s.mu.Unlock()
-	for _, c := range old {
-		go c.close() // it says goodbye, and a machine that does not listen takes seconds
+	for _, end := range old {
+		go end() // it says goodbye, and a machine that does not listen takes seconds
 	}
 	s.audit(ctx, "node.join", node, rec.Name, map[string]any{"address": rec.Address, "hostname": facts.Hostname, "by": d.By, "again": again, "replaced": d.Replace != "" || m.Replace})
 	s.log.Info("a machine joined", "node", node, "name", rec.Name, "address", rec.Address)
 	s.changed(node)
-	return &nodev1.JoinResponse{NodeId: node, Name: rec.Name, Certificate: der, ServerAddresses: s.told(ctx)}, nil, nil
+	return &nodev1.JoinResponse{NodeId: node, Name: rec.Name, Certificate: der, ServerAddresses: s.told(rec.Direct, false)}, nil, nil // the others come with the welcome, to an agent that says it knows both ways
+}
+
+// heldToken finds a join token by what a machine shows of it. Nothing about the
+// token is said to one that does not hold it.
+func (s *Service) heldToken(ctx context.Context, token, secret string) (id string, d *joinDoc, ref *nodev1.Refusal, err error) {
+	unknown := s.refusal("token_unknown", "this server does not know the join token: it was deleted, or belongs to another Kild", newCommand)
+	s.mu.Lock()
+	none := s.authority == nil
+	s.mu.Unlock()
+	if none || len(token) > 64 {
+		return "", nil, unknown, nil
+	}
+	id = tokenIDPrefix + "_" + token
+	d, err = getToken(ctx, s.st, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil, unknown, nil
+	}
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if secret == "" || d.Hash == "" || subtle.ConstantTimeCompare([]byte(link.Hash([]byte(secret))), []byte(d.Hash)) != 1 {
+		return "", nil, unknown, nil
+	}
+	return id, d, nil, nil
+}
+
+// over says why a join token does not work any more, nil while it does. again: the
+// machine that used it asks once more.
+func (s *Service) over(d *joinDoc, again bool) *nodev1.Refusal {
+	switch now := s.now(); {
+	case !d.RevokedAt.IsZero():
+		return s.refusal("token_revoked", "this join token was revoked at "+stamp(d.RevokedAt), newCommand)
+	case !d.UsedAt.IsZero() && !again:
+		return s.refusal("token_used", "this join token was already used at "+stamp(d.UsedAt)+"; each works for one machine", newCommand)
+	case !again && !now.Before(d.ExpiresAt), again && now.Sub(d.UsedAt) > dur(s.cfg, link.SetJoinTTL):
+		return s.refusal("token_expired", "this join token expired at "+stamp(d.ExpiresAt), newCommand)
+	}
+	return nil
 }
 
 // waitsFor: the node was given to the machine with this key, which has not

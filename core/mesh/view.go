@@ -22,6 +22,7 @@ import (
 // Path states.
 const (
 	Direct   = "direct"
+	Carried  = "carried"  // between the server and a node, over the node's connection to the server: slower, and it works
 	Relayed  = "relayed"  // through the server: slower, and it works
 	Down     = "down"     // the two cannot talk
 	Starting = "starting" // new, still looking for a way
@@ -35,7 +36,8 @@ type Path struct {
 	AName       string     `json:"aName"`
 	B           string     `json:"b"`
 	BName       string     `json:"bName"`
-	State       string     `json:"state" enum:"direct,relayed,down,starting,unknown"`
+	State       string     `json:"state" enum:"direct,carried,relayed,down,starting,unknown" doc:"carried: UDP does not get through between the server and this machine, so their packets go over the machine's own connection to the server."`
+	Via         string     `json:"via,omitempty" enum:"tcp,http" doc:"carried: how that connection is made."`
 	LatencyMs   float64    `json:"latencyMs,omitempty" doc:"There and back, over the way in use. Missing: not measured yet."`
 	Since       *time.Time `json:"since,omitempty" doc:"When it got into this state."`
 	Reason      string     `json:"reason,omitempty" doc:"Why it is not direct."`
@@ -89,6 +91,7 @@ type Overview struct {
 	Members []Member `json:"members" nullable:"false" doc:"The server first."`
 	Total   int      `json:"total" doc:"Paths there are."`
 	Direct  int      `json:"direct"`
+	Carried int      `json:"carried"`
 	Relayed int      `json:"relayed"`
 	Down    int      `json:"down"`
 	Paths   []Path   `json:"paths" nullable:"false" doc:"All of them, or with more than mesh.list.max_paths those that are not direct. The rest of one machine's: ?node=."`
@@ -166,6 +169,8 @@ func (s *Service) overview(node string) Overview {
 		switch v.State {
 		case Direct:
 			out.Direct++
+		case Carried:
+			out.Carried++
 		case Relayed:
 			out.Relayed++
 		case Down:
@@ -276,6 +281,14 @@ func (s *Service) view(p pair, x *path, now time.Time) Path {
 	}
 	if !x.relay && ab.alive(dead) && ba.alive(dead) {
 		v.State, v.LatencyMs = Direct, ms(rtt)
+		switch {
+		case !ab.carried && !ba.carried:
+		case fresh:
+			v.State, v.Via, v.Reason = Carried, b.Via, "Its packets go over "+strings.ToUpper(b.Via)+" while UDP is tried"
+		default:
+			v.State, v.Via = Carried, b.Via
+			s.diagnose(&v, a, b, ab, ba, dead)
+		}
 		return v
 	}
 	if x.relay && s.leg(p.a, dead) && s.leg(p.b, dead) {
@@ -289,6 +302,15 @@ func (s *Service) view(p pair, x *path, now time.Time) Path {
 			v.State, v.LatencyMs = Starting, 0
 		default:
 			s.diagnose(&v, a, b, ab, ba, dead)
+			var slow []string
+			for _, m := range []*machine{a, b} {
+				if s.sight(nodes.ServerID, m.id).carried || s.sight(m.id, nodes.ServerID).carried {
+					slow = append(slow, m.Name+" over "+strings.ToUpper(m.Via))
+				}
+			}
+			if len(slow) > 0 {
+				v.Reason += ". The server talks to " + strings.Join(slow, " and to ") + ", because UDP does not get through there either"
+			}
 		}
 		return v
 	}
@@ -322,11 +344,18 @@ func (s *Service) leg(id string, dead time.Duration) bool {
 // Packets that arrive and are not answered are dropped on that machine; packets
 // that never arrive are lost before it, and no command on it changes that.
 func (s *Service) diagnose(v *Path, a, b *machine, ab, ba sight, dead time.Duration) {
+	if ab.narrow || ba.narrow {
+		v.Reason = fmt.Sprintf("Between %s and %s only small UDP packets get through: the network in between takes no full ones", s.nameOf(a.id), s.nameOf(b.id))
+		if setMTU.Get(s.cfg, config.Instance) > leastMTU {
+			v.Fix, v.Command = "Make them smaller, for all machines", fmt.Sprintf("kild config set mesh.mtu %d", leastMTU)
+		}
+		return
+	}
 	for _, e := range []struct {
 		m, other *machine
 		see      sight
 	}{{a, b, ab}, {b, a, ba}} {
-		if e.see.alive(dead) || !e.see.arriving {
+		if e.see.alive(dead) && !e.see.carried || !e.see.arriving {
 			continue
 		}
 		port := cmp.Or(int(e.m.status.GetListenPort()), setListenPort.Get(s.cfg, config.Instance))
@@ -343,6 +372,13 @@ func (s *Service) diagnose(v *Path, a, b *machine, ab, ba sight, dead time.Durat
 	v.Fix = fmt.Sprintf("In your provider's firewall, allow incoming UDP port %d for %s or port %d for %s. One of the two is enough", pa, s.nameOf(a.id), pb, s.nameOf(b.id))
 	if a.id == nodes.ServerID {
 		v.Fix = fmt.Sprintf("In your provider's firewall, allow incoming UDP port %d for the server", pa)
+		if ab.carried || ba.carried { // the node may as well be the one that is open
+			or := "to"
+			if pa != pb {
+				or = fmt.Sprintf("port %d to", pb)
+			}
+			v.Fix = fmt.Sprintf("Let UDP port %d in to the server or %s %s, in the router or firewall in front of it. One of the two is enough", pa, or, s.nameOf(b.id))
+		}
 	}
 }
 
@@ -394,7 +430,7 @@ func (s *Service) Reaches(node string) error {
 		return problem(409, "no_network_between_nodes", "The machines share no network", "The network between nodes is off, so what runs on other machines cannot be reached from here. Turn it on: kild config set mesh.enabled true")
 	}
 	p := pairOf(nodes.ServerID, node)
-	if v := s.view(p, s.pathOf(p), s.o.Now()); v.State != Direct {
+	if v := s.view(p, s.pathOf(p), s.o.Now()); v.State != Direct && v.State != Carried {
 		why := cmp.Or(v.Reason, "The path is still being set up")
 		if v.Fix != "" {
 			why += ". " + v.Fix
@@ -405,6 +441,18 @@ func (s *Service) Reaches(node string) error {
 		return problem(503, "node_no_path", "The server cannot reach "+m.Name+" over the network between nodes", why+". Test it with: kild nodes mesh test server "+m.Name)
 	}
 	return nil
+}
+
+// IsCarried reports whether packets between the server and a node go over the
+// node's connection to it now. What is large does better on a connection of its own then.
+func (s *Service) IsCarried(node string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.ready || s.live[node] == nil {
+		return false
+	}
+	p := pairOf(nodes.ServerID, node)
+	return s.view(p, s.pathOf(p), s.o.Now()).State == Carried
 }
 
 // Dead is what Reaches says, but only when the way to a node is known to be

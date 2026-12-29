@@ -72,6 +72,11 @@ type Options struct {
 	// Serve opens the image registry on the server's own address, or closes it
 	// for an invalid one, and answers its port, 0 while it is not open.
 	Serve func(netip.Addr) int
+	// Carry has a node's packets go over its connection to the server when UDP does
+	// not get through (D427), given the ports the server's and the node's WireGuard
+	// listen on. It answers what stands in for the other one, on the server and on
+	// the node; invalid for a node that cannot. nil: none can.
+	Carry func(node string, own, its uint16) (here, there netip.AddrPort)
 	// Visit is called for every connected node in every round.
 	Visit func(ctx context.Context, node string)
 	// Moved is called when an environment got another range on the server; its old gateway address goes on for a while.
@@ -120,6 +125,8 @@ type machine struct {
 	install  string                  // the command that installs what it misses
 	twin     string                  // the machine that has its key
 	has      map[string]netip.Prefix // by network: the range in use there
+	here     netip.AddrPort          // what Carry answered
+	there    netip.AddrPort
 }
 
 // Service keeps the network between nodes.
@@ -398,6 +405,7 @@ func (s *Service) run(ctx context.Context) error {
 	if err := s.prepare(ctx); err != nil {
 		return err
 	}
+	s.carry()
 	s.judge()
 	for range 3 { // a machine's first answer brings its key, which the others then need
 		if !s.tell(ctx) {
@@ -416,6 +424,33 @@ func (s *Service) run(ctx context.Context) error {
 		return nil
 	})
 	return s.keep(ctx)
+}
+
+// carry learns which nodes can have their packets carried. Carry takes locks of
+// its own, so it is asked without mu.
+func (s *Service) carry() {
+	if s.o.Carry == nil {
+		return
+	}
+	s.mu.Lock()
+	ports := map[string]uint16{}
+	for id, m := range s.live {
+		if p := m.status.GetListenPort(); p < 1<<16 {
+			ports[id] = uint16(p) //nolint:gosec // just checked
+		}
+	}
+	s.mu.Unlock()
+	for id, its := range ports {
+		if id == nodes.ServerID {
+			continue
+		}
+		here, there := s.o.Carry(id, ports[nodes.ServerID], its)
+		s.mu.Lock()
+		if m := s.live[id]; m != nil {
+			m.here, m.there = here, there
+		}
+		s.mu.Unlock()
+	}
 }
 
 // each does something with every connected machine at once. One that hangs is
@@ -865,13 +900,14 @@ func (s *Service) clean(ctx context.Context) {
 // world is what the planner sees now. Callers hold mu.
 func (s *Service) world() *world {
 	w := &world{nodes: s.in.Nodes, set: settings{port: setListenPort.Get(s.cfg, config.Instance), mtu: setMTU.Get(s.cfg, config.Instance),
-		keepalive: s.dur(setKeepalive), deadAfter: s.dur(setDeadAfter), try: s.dur(setEndpointTry), check: s.dur(setInterval)},
+		keepalive: s.dur(setKeepalive), deadAfter: s.dur(setDeadAfter), try: s.dur(setEndpointTry), check: s.dur(setInterval),
+		after: s.dur(setCarryAfter), retry: s.dur(setCarryRetry), retryMax: s.dur(setCarryRetryMax)},
 		relay: func(p pair) bool { return s.pathOf(p).relay }, idle: s.idle, serves: uint32(s.serves), routed: s.in.Routed, own: s.own} //nolint:gosec // a port
 	ids := slices.Sorted(maps.Keys(s.live))
 	slices.SortStableFunc(ids, func(a, b string) int { return cmp.Compare(btoi(a != nodes.ServerID), btoi(b != nodes.ServerID)) })
 	for _, id := range ids {
 		m := s.live[id]
-		w.hosts = append(w.hosts, &host{id: id, addr: s.addrOf(id), key: s.in.Keys[id], v6: m.v6, nets: m.nets,
+		w.hosts = append(w.hosts, &host{id: id, addr: s.addrOf(id), key: s.in.Keys[id], v6: m.v6, nets: m.nets, here: m.here, there: m.there,
 			endpoints: func(from *host) []string { return s.endpoints(m, from.nets) }})
 	}
 	w.shares = s.ordered()
@@ -1106,6 +1142,7 @@ func (s *Service) sight(from, to string) sight {
 	for _, p := range m.status.Peers {
 		if p.NodeId == to {
 			out.arriving, out.rtt = p.Arriving, time.Duration(p.RttMicros)*time.Microsecond
+			out.carried, out.narrow = p.Carried, p.Narrow
 			if p.SilentMs >= 0 {
 				out.heard, out.silent = true, time.Duration(p.SilentMs)*time.Millisecond+now.Sub(m.at)
 			}

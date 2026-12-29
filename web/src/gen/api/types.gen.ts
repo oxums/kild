@@ -1811,6 +1811,33 @@ export type Binding = {
     url: string;
 };
 
+export type Blocked = {
+    /**
+     * When the machine last said so.
+     */
+    at: string;
+    /**
+     * Run on the server, it probably opens the way.
+     */
+    command?: string;
+    /**
+     * What the machine calls itself.
+     */
+    hostname?: string;
+    /**
+     * What is in the way.
+     */
+    reason: string;
+    /**
+     * Somebody picked another way or address for it: it takes that the next time it asks.
+     */
+    switches: boolean;
+    /**
+     * The machine keeps trying, and goes on by itself once TCP works or somebody picks HTTP.
+     */
+    waits: boolean;
+};
+
 export type BotPreset = {
     /**
      * A sensible list to block; the others are mostly for analytics' filters.
@@ -11662,6 +11689,10 @@ export type JoinInBody = {
 };
 
 export type JoinToken = {
+    /**
+     * A machine ran it, and TCP does not get through.
+     */
+    blocked?: Blocked;
     expiresAt: string;
     id: string;
     /**
@@ -11677,13 +11708,17 @@ export type JoinToken = {
      */
     replace?: string;
     /**
-     * The addresses the node dials, in order.
+     * The addresses the node dials that way, in order.
      */
     servers: Array<string>;
     /**
      * Shown once, when it is made.
      */
     token?: string;
+    /**
+     * The way it was made for. Its token works for both.
+     */
+    via: 'tcp' | 'http';
 };
 
 export type KvCapabilitiesView = {
@@ -12799,22 +12834,37 @@ export type ListWorkspace = {
 
 export type Listener = {
     /**
-     * What it listens on, or would.
+     * What it listens on for TCP, or would.
      */
     address: string;
     /**
-     * Why it is not open, and the fix.
+     * Why the address for TCP is not open, and the fix.
      */
     error?: string;
+    /**
+     * Machines can connect now, the way new commands use.
+     */
     open: boolean;
     /**
-     * What nodes dial.
+     * This server's own addresses, as suggestions for TCP.
+     */
+    own: Array<OwnAddress>;
+    /**
+     * What machines dial that way.
      */
     servers: Array<string>;
     /**
-     * Why other machines probably cannot reach the addresses nodes dial.
+     * The way a new command uses unless you pick the other: http where Kild is reached through a tunnel or proxy, tcp otherwise.
+     */
+    via: 'tcp' | 'http';
+    /**
+     * Why other machines probably cannot connect that way.
      */
     warning?: string;
+    /**
+     * Both ways as they are now.
+     */
+    ways: Array<Way>;
 };
 
 export type ListeningPort = {
@@ -14182,7 +14232,7 @@ export type NewTask = {
 
 export type Node = {
     /**
-     * Where its connection comes from.
+     * Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing.
      */
     address?: string;
     /**
@@ -14191,17 +14241,29 @@ export type Node = {
     addresses?: Array<string> | null;
     arch?: string;
     /**
+     * It is away because TCP does not get through, as it says at the dashboard's address.
+     */
+    blocked?: Blocked;
+    /**
      * Nodes renew it on their own.
      */
     certificateExpiresAt?: string;
     checkedAt?: string;
     checking: boolean;
     checks: Array<NodesCheck>;
+    /**
+     * The server itself takes no node its way now: what is switched off or in the way, and the fix. Connected, it stays until its connection ends.
+     */
+    closed?: string;
     cordoned: boolean;
     /**
      * The state in words, with the fix when there is one.
      */
     detail?: string;
+    /**
+     * The address of this server that somebody named for it. It tries that first for TCP.
+     */
+    direct?: string;
     drain?: Drain;
     hostname?: string;
     id: string;
@@ -14247,6 +14309,10 @@ export type Node = {
      * The Kild version it runs.
      */
     version?: string;
+    /**
+     * How it connects, as somebody picked. http is slower and works without an open port.
+     */
+    via?: 'tcp' | 'http';
     warnings: Array<string>;
     /**
      * What runs there.
@@ -14303,6 +14369,10 @@ export type NodeImages = {
 
 export type NodeJoin = {
     /**
+     * A machine ran it, and TCP does not get through.
+     */
+    blocked?: Blocked;
+    /**
      * Run on the new machine: installs the agent and joins. It works once.
      */
     command: string;
@@ -14326,13 +14396,42 @@ export type NodeJoin = {
      */
     replace?: string;
     /**
-     * The addresses the node dials, in order.
+     * The addresses the node dials that way, in order.
      */
     servers: Array<string>;
     /**
      * Shown once, when it is made.
      */
     token?: string;
+    /**
+     * The way it was made for. Its token works for both.
+     */
+    via: 'tcp' | 'http';
+    /**
+     * The same for both ways. Only one of the commands can be used: they hold the same token.
+     */
+    ways: Array<NodeJoinWay>;
+};
+
+export type NodeJoinWay = {
+    /**
+     * It takes an address of this server that other machines reach directly, and Kild knows none: name one (server).
+     */
+    asks: boolean;
+    /**
+     * Missing while this way cannot be used: problem says why.
+     */
+    command?: string;
+    /**
+     * What is in the way, and the fix. With servers it is a warning.
+     */
+    problem?: string;
+    rejoin?: string;
+    /**
+     * What machines dial, in order. Empty: this way cannot be used yet.
+     */
+    servers: Array<string>;
+    via: 'tcp' | 'http';
 };
 
 export type NodeList = {
@@ -14345,7 +14444,7 @@ export type NodeList = {
      */
     joining: Array<JoinToken>;
     /**
-     * The address machines connect to.
+     * The addresses machines connect to.
      */
     listener: Listener;
     /**
@@ -14367,6 +14466,10 @@ export type NodeRemoveOutBody = {
 
 export type NodeRenameInBody = {
     /**
+     * Use that address for the next nodes too (the setting cluster.advertise). Only once the node connects by it: 409 for one that is away.
+     */
+    keep?: boolean;
+    /**
      * Empty: as it is.
      */
     name?: string;
@@ -14375,16 +14478,28 @@ export type NodeRenameInBody = {
      */
     public?: boolean;
     /**
-     * Where visitors reach it. Empty: the address its connection comes from.
+     * Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP.
      */
     publicAddresses?: Array<string>;
     /**
      * Which region it counts for, like eu-west: services can ask for replicas per region. Empty text: none.
      */
     region?: string;
+    /**
+     * For tcp: an address of this server that the node reaches directly. Needed behind a tunnel or proxy (422 address_needed names this server's own).
+     */
+    server?: string;
+    /**
+     * Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP is blocked takes http the next time it asks.
+     */
+    via?: 'tcp' | 'http';
 };
 
 export type NodeTokenInBody = {
+    /**
+     * Use that address for the next nodes too (the setting cluster.advertise).
+     */
+    keep?: boolean;
     /**
      * What to call the machine. Empty: its host name.
      */
@@ -14393,6 +14508,21 @@ export type NodeTokenInBody = {
      * A node whose place the machine takes, with its name and id: after a new disk, or a restored backup.
      */
     replace?: string;
+    /**
+     * For tcp: an address of this server that the machine reaches directly, such as 192.168.1.5, a Tailscale address or a public IP. Needed behind a tunnel or proxy (422 address_needed names this server's own).
+     */
+    server?: string;
+    /**
+     * How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. Empty: http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it.
+     */
+    via?: 'tcp' | 'http';
+};
+
+export type NodeTokenViaInBody = {
+    /**
+     * http: the machine goes on that way. tcp: it goes on trying.
+     */
+    via: 'tcp' | 'http';
 };
 
 export type NodesCheck = {
@@ -14756,6 +14886,7 @@ export type OutBody = {
 };
 
 export type Overview = {
+    carried: number;
     direct: number;
     down: number;
     /**
@@ -14793,6 +14924,14 @@ export type Overview = {
      * Paths there are.
      */
     total: number;
+};
+
+export type OwnAddress = {
+    address: string;
+    /**
+     * lan: machines in the same network reach it.
+     */
+    kind: 'lan' | 'tailscale' | 'public';
 };
 
 export type PackageList = {
@@ -15076,7 +15215,14 @@ export type Path = {
      * When it got into this state.
      */
     since?: string;
-    state: 'direct' | 'relayed' | 'down' | 'starting' | 'unknown';
+    /**
+     * carried: UDP does not get through between the server and this machine, so their packets go over the machine's own connection to the server.
+     */
+    state: 'direct' | 'carried' | 'relayed' | 'down' | 'starting' | 'unknown';
+    /**
+     * carried: how that connection is made.
+     */
+    via?: 'tcp' | 'http';
 };
 
 export type Pattern = {
@@ -25307,6 +25453,22 @@ export type Warning = {
     file: string;
     line?: number;
     text: string;
+};
+
+export type Way = {
+    /**
+     * It takes an address of this server that other machines reach directly, and Kild knows none: name one (server).
+     */
+    asks: boolean;
+    /**
+     * What is in the way, and the fix. With servers it is a warning.
+     */
+    problem?: string;
+    /**
+     * What machines dial, in order. Empty: this way cannot be used yet.
+     */
+    servers: Array<string>;
+    via: 'tcp' | 'http';
 };
 
 export type Webhook = {
@@ -41008,6 +41170,13 @@ export type RenumberNetworkResponses = {
 
 export type RenumberNetworkResponse = RenumberNetworkResponses[keyof RenumberNetworkResponses];
 
+export type NodeLinkData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/node-link';
+};
+
 export type ListNodesData = {
     body?: never;
     path?: never;
@@ -41147,6 +41316,33 @@ export type GetNodeJoinTokenResponses = {
 };
 
 export type GetNodeJoinTokenResponse = GetNodeJoinTokenResponses[keyof GetNodeJoinTokenResponses];
+
+export type UpdateNodeJoinTokenData = {
+    body: NodeTokenViaInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/nodes/join-tokens/{id}';
+};
+
+export type UpdateNodeJoinTokenErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateNodeJoinTokenError = UpdateNodeJoinTokenErrors[keyof UpdateNodeJoinTokenErrors];
+
+export type UpdateNodeJoinTokenResponses = {
+    /**
+     * OK
+     */
+    200: JoinToken;
+};
+
+export type UpdateNodeJoinTokenResponse = UpdateNodeJoinTokenResponses[keyof UpdateNodeJoinTokenResponses];
 
 export type GetMeshData = {
     body?: never;

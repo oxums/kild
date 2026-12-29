@@ -16,6 +16,21 @@
 // HTTP/2 client and the node the HTTP/2 server on that one connection. A
 // refusal is an ordinary HTTP answer with a Refusal as protobuf JSON.
 //
+// Where the server is only reached through its dashboard's address (D425), the
+// same bytes travel in a WebSocket at /v1/node-link: TLS 1.3 with the same root
+// and certificates runs inside it, so whoever carries it can only cut it. The
+// messages below do not know the difference. Which of the two ways a machine
+// uses is a person's choice (D426): it never changes that by itself, but says at
+// the dashboard's address when TCP does not get through (ReportBlocked), and goes
+// over when it is told to (SetVia).
+//
+// Two more things use the listener, each with the node's certificate and the
+// boot id of its tunnel in the header Kild-Boot: "GET /packets" with "Upgrade:
+// kild-packets" carries WireGuard's packets where UDP does not get through
+// (D427, framing in core/nodes/link/packets.go), and the paths a part of the
+// server registered take the node's own HTTP requests, such as image pulls
+// under /v2/ (D428, core/nodes/https.go, Handle).
+//
 // A node older or newer than the server must still be able to say who it is,
 // renew and be updated, so TunnelHello, TunnelWelcome, Refusal, Renew and
 // Update only ever gain optional fields.
@@ -221,6 +236,88 @@ export declare type RenewResponse = Message<"kild.node.v1.RenewResponse"> & {
 export declare const RenewResponseSchema: GenMessage<RenewResponse>;
 
 /**
+ * @generated from message kild.node.v1.ReportBlockedRequest
+ */
+export declare type ReportBlockedRequest = Message<"kild.node.v1.ReportBlockedRequest"> & {
+  /**
+   * A machine that joins shows its token, a node its certificate.
+   *
+   * @generated from field: string token_id = 1;
+   */
+  tokenId: string;
+
+  /**
+   * @generated from field: string secret = 2;
+   */
+  secret: string;
+
+  /**
+   * @generated from field: string hostname = 3;
+   */
+  hostname: string;
+
+  /**
+   * the hello's
+   *
+   * @generated from field: string boot_id = 4;
+   */
+  bootId: string;
+
+  /**
+   * what it dialled
+   *
+   * @generated from field: string address = 5;
+   */
+  address: string;
+
+  /**
+   * What happened there: refused, timeout, dns, route, pin, tls, cut or other.
+   * The server words it: nothing a machine says is shown as a fix.
+   *
+   * @generated from field: string kind = 6;
+   */
+  kind: string;
+
+  /**
+   * it goes on by itself once either way works
+   *
+   * @generated from field: bool waits = 7;
+   */
+  waits: boolean;
+};
+
+/**
+ * Describes the message kild.node.v1.ReportBlockedRequest.
+ * Use `create(ReportBlockedRequestSchema)` to create a new message.
+ */
+export declare const ReportBlockedRequestSchema: GenMessage<ReportBlockedRequest>;
+
+/**
+ * @generated from message kild.node.v1.ReportBlockedResponse
+ */
+export declare type ReportBlockedResponse = Message<"kild.node.v1.ReportBlockedResponse"> & {
+  /**
+   * somebody said so: go over now. Otherwise keep trying TCP and ask again
+   *
+   * @generated from field: bool use_http = 1;
+   */
+  useHttp: boolean;
+
+  /**
+   * as in TunnelWelcome: the server may have moved
+   *
+   * @generated from field: repeated string server_addresses = 2;
+   */
+  serverAddresses: string[];
+};
+
+/**
+ * Describes the message kild.node.v1.ReportBlockedResponse.
+ * Use `create(ReportBlockedResponseSchema)` to create a new message.
+ */
+export declare const ReportBlockedResponseSchema: GenMessage<ReportBlockedResponse>;
+
+/**
  * @generated from message kild.node.v1.TunnelHello
  */
 export declare type TunnelHello = Message<"kild.node.v1.TunnelHello"> & {
@@ -250,6 +347,22 @@ export declare type TunnelHello = Message<"kild.node.v1.TunnelHello"> & {
    * @generated from field: int64 time_ms = 4;
    */
   timeMs: bigint;
+
+  /**
+   * It knows both ways (D426). One that does not say so is never told an https://
+   * address: it would dial that name's port 7443 in vain.
+   *
+   * @generated from field: bool https = 5;
+   */
+  https: boolean;
+
+  /**
+   * Only a try of another way (SetVia): the server calls Heartbeat once and
+   * closes the connection. It takes no other's place.
+   *
+   * @generated from field: bool trial = 6;
+   */
+  trial: boolean;
 };
 
 /**
@@ -301,7 +414,7 @@ export declare type TunnelWelcome = Message<"kild.node.v1.TunnelWelcome"> & {
   renewAt: number;
 
   /**
-   * where to dial from now on
+   * where to dial from now on; the node uses those of its own way
    *
    * @generated from field: repeated string server_addresses = 7;
    */
@@ -519,6 +632,15 @@ export declare type SetRegistryRequest = Message<"kild.node.v1.SetRegistryReques
    * @generated from field: string password = 3;
    */
   password: string;
+
+  /**
+   * Ask over this node's connection to the server (D428) and not over the
+   * network between nodes, which is slower while its packets take that one too.
+   * host stays the registry's name in image references.
+   *
+   * @generated from field: bool over_link = 4;
+   */
+  overLink: boolean;
 };
 
 /**
@@ -538,6 +660,43 @@ export declare type SetRegistryResponse = Message<"kild.node.v1.SetRegistryRespo
  * Use `create(SetRegistryResponseSchema)` to create a new message.
  */
 export declare const SetRegistryResponseSchema: GenMessage<SetRegistryResponse>;
+
+/**
+ * @generated from message kild.node.v1.SetViaRequest
+ */
+export declare type SetViaRequest = Message<"kild.node.v1.SetViaRequest"> & {
+  /**
+   * through the dashboard's address; false: TCP
+   *
+   * @generated from field: bool http = 1;
+   */
+  http: boolean;
+
+  /**
+   * the ones to try; empty: those it knows
+   *
+   * @generated from field: repeated string server_addresses = 2;
+   */
+  serverAddresses: string[];
+};
+
+/**
+ * Describes the message kild.node.v1.SetViaRequest.
+ * Use `create(SetViaRequestSchema)` to create a new message.
+ */
+export declare const SetViaRequestSchema: GenMessage<SetViaRequest>;
+
+/**
+ * @generated from message kild.node.v1.SetViaResponse
+ */
+export declare type SetViaResponse = Message<"kild.node.v1.SetViaResponse"> & {
+};
+
+/**
+ * Describes the message kild.node.v1.SetViaResponse.
+ * Use `create(SetViaResponseSchema)` to create a new message.
+ */
+export declare const SetViaResponseSchema: GenMessage<SetViaResponse>;
 
 /**
  * @generated from service kild.node.v1.NodeService
@@ -566,6 +725,18 @@ export declare const NodeService: GenService<{
     methodKind: "unary";
     input: typeof RenewRequestSchema;
     output: typeof RenewResponseSchema;
+  },
+  /**
+   * Say, at the dashboard's address, that TCP does not get through, and ask
+   * whether to use HTTP instead (D426). The caller is the node its client
+   * certificate names, or a machine that shows the token it was to join with.
+   *
+   * @generated from rpc kild.node.v1.NodeService.ReportBlocked
+   */
+  reportBlocked: {
+    methodKind: "unary";
+    input: typeof ReportBlockedRequestSchema;
+    output: typeof ReportBlockedResponseSchema;
   },
 }>;
 
@@ -606,6 +777,18 @@ export declare const NodeAgentService: GenService<{
     methodKind: "unary";
     input: typeof SetRegistryRequestSchema;
     output: typeof SetRegistryResponseSchema;
+  },
+  /**
+   * Connect another way from now on (D426). The node opens a connection that way
+   * first and waits for the server's call on it. When that fails nothing changes,
+   * and the error says why.
+   *
+   * @generated from rpc kild.node.v1.NodeAgentService.SetVia
+   */
+  setVia: {
+    methodKind: "unary";
+    input: typeof SetViaRequestSchema;
+    output: typeof SetViaResponseSchema;
   },
 }>;
 

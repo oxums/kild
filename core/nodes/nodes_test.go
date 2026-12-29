@@ -55,6 +55,9 @@ type rig struct {
 	off  atomic.Int64 // what the test added to the clock
 	work *fakeWork
 
+	ready func(*Service) // called before the start
+	outer *tls.Config    // what machines trust at https:// addresses
+
 	mu    sync.Mutex
 	notes []string
 }
@@ -76,6 +79,9 @@ func (r *rig) open() {
 	r.o.Store, r.o.Config = st, r.cfg
 	r.s = New(r.o)
 	r.s.SetWorkloads(r.work)
+	if r.ready != nil {
+		r.ready(r.s)
+	}
 	var ctx context.Context
 	ctx, r.stop = context.WithCancel(r.ctx)
 	must(r.t, r.s.Start(ctx))
@@ -109,7 +115,7 @@ func newRig(t *testing.T, change ...func(*Options)) *rig {
 	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(r.dir, "k.db"), Secrets: r.keys})
 	must(t, err)
 	r.cfg = config.NewResolver(st.ConfigStore(), nil)
-	for k, v := range map[string]any{"cluster.listen.default": "127.0.0.1:0", "cluster.heartbeat.interval": 100, "cluster.heartbeat.timeout": 5000, "cluster.join.refusal_delay": 0, "cluster.call.timeout": 3000, "cluster.dial.timeout": 4000} {
+	for k, v := range map[string]any{"cluster.listen.default": "127.0.0.1:0", "cluster.advertise": "127.0.0.1", "cluster.heartbeat.interval": 100, "cluster.heartbeat.timeout": 5000, "cluster.join.refusal_delay": 0, "cluster.call.timeout": 3000, "cluster.dial.timeout": 4000} {
 		r.set(k, v)
 	}
 	must(t, st.Close())
@@ -120,7 +126,7 @@ func newRig(t *testing.T, change ...func(*Options)) *rig {
 
 func (r *rig) token(name, replace string) *JoinToken {
 	r.t.Helper()
-	tok, err := r.s.CreateToken(r.ctx, name, replace)
+	tok, err := r.s.CreateToken(r.ctx, NewToken{Name: name, Replace: replace})
 	must(r.t, err)
 	return tok
 }
@@ -227,13 +233,17 @@ type machine struct {
 	root     string
 	clock    time.Duration
 	addr     string // dialled instead of the server, for a proxy in between
+	https    bool   // it says that it knows https:// addresses
 
 	containerv1connect.UnimplementedContainerServiceHandler
 	mute  atomic.Bool // heartbeats hang
 	beats atomic.Int32
-	asked atomic.Bool // the last heartbeat asked for a new certificate
+	asked atomic.Bool              // the last heartbeat asked for a new certificate
+	told  atomic.Pointer[[]string] // the addresses of the server it heard last
 	calls atomic.Int32
 	block chan struct{} // calls wait for it
+
+	goOver atomic.Pointer[func(*nodev1.SetViaRequest) error] // told to connect another way; nil: it knows only one
 }
 
 func (r *rig) machine(boot string) *machine {
@@ -244,7 +254,7 @@ func (r *rig) machine(boot string) *machine {
 }
 
 func (m *machine) dialer() *link.Dialer {
-	d := &link.Dialer{RootHash: m.root, Timeout: 5 * time.Second, Now: func() time.Time { return m.r.now().Add(m.clock) }}
+	d := &link.Dialer{RootHash: m.root, Timeout: 5 * time.Second, Outer: m.r.outer, Now: func() time.Time { return m.r.now().Add(m.clock) }}
 	if m.id != nil {
 		c, err := m.id.TLS()
 		must(m.r.t, err)
@@ -336,11 +346,12 @@ func (m *machine) connect(index uint32) (cut func(), err error) {
 		return nil, err
 	}
 	before := m.listed(index)
-	tun, _, err := link.OpenTunnel(m.r.ctx, c, &nodev1.TunnelHello{BootId: m.boot, Index: index, Facts: m.facts, TimeMs: m.r.now().Add(m.clock).UnixMilli()}, 5*time.Second)
+	tun, w, err := link.OpenTunnel(m.r.ctx, c, &nodev1.TunnelHello{BootId: m.boot, Index: index, Facts: m.facts, TimeMs: m.r.now().Add(m.clock).UnixMilli(), Https: m.https}, 5*time.Second)
 	if err != nil {
 		_ = c.Close()
 		return nil, err
 	}
+	m.told.Store(&w.ServerAddresses)
 	mux := http.NewServeMux()
 	mux.Handle(nodev1connect.NewNodeAgentServiceHandler(pulse{m: m}))
 	mux.Handle("/components/gvisor/", http.StripPrefix("/components/gvisor", second(containerv1connect.NewContainerServiceHandler(m))))
@@ -365,11 +376,19 @@ type pulse struct {
 func (p pulse) Heartbeat(ctx context.Context, req *connect.Request[nodev1.HeartbeatRequest]) (*connect.Response[nodev1.HeartbeatResponse], error) {
 	p.m.beats.Add(1)
 	p.m.asked.Store(req.Msg.Renew)
+	p.m.told.Store(&req.Msg.ServerAddresses)
 	if p.m.mute.Load() {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
 	return connect.NewResponse(&nodev1.HeartbeatResponse{CpuCores: 4, MemoryTotal: 8 << 30, MemoryAvailable: 6 << 30, DiskTotal: 100 << 30, DiskFree: 90 << 30}), nil
+}
+
+func (p pulse) SetVia(_ context.Context, req *connect.Request[nodev1.SetViaRequest]) (*connect.Response[nodev1.SetViaResponse], error) {
+	if f := p.m.goOver.Load(); f != nil {
+		return connect.NewResponse(&nodev1.SetViaResponse{}), (*f)(req.Msg)
+	}
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("this machine does not know the two ways"))
 }
 
 func (m *machine) wait(ctx context.Context) {
@@ -605,7 +624,7 @@ func TestDuplicateIdentity(t *testing.T) {
 		t.Fatal(ref.Fix)
 	}
 	n := r.node("berlin-1")
-	if n.State != StateReady || len(n.Warnings) != 1 || strings.Count(n.Warnings[0], "127.0.0.1") != 2 {
+	if n.State != StateReady || len(n.Warnings) != 1 || !strings.Contains(n.Warnings[0], "both connect from 127.0.0.1") {
 		t.Fatalf("state %s, warnings %q", n.State, n.Warnings)
 	}
 	if got := len(r.audits("node.duplicate")); got != 1 {
@@ -1024,7 +1043,7 @@ func TestListenAndDialErrors(t *testing.T) {
 		}
 	})
 	r.set("cluster.listen.default", taken.Addr().String())
-	_, err = r.s.CreateToken(r.ctx, "", "")
+	_, err = r.s.CreateToken(r.ctx, NewToken{})
 	var p *Problem
 	if !errors.As(err, &p) || !strings.Contains(p.Detail, "nginx (pid 812)") || !strings.Contains(p.Detail, "kild config set cluster.listen :7443") {
 		t.Fatal(err)
@@ -1053,14 +1072,16 @@ func TestListenAndDialErrors(t *testing.T) {
 	}
 }
 
-// 21: behind a tunnel or proxy the page asks for an address nodes can reach.
+// 21: behind a tunnel or proxy that nobody named, neither way works, and the page
+// says what each needs.
 func TestAdvertiseBehindTunnel(t *testing.T) {
 	r := newRig(t, func(o *Options) {
 		o.Proxied = func(context.Context) bool { return true }
 		o.Host = func(context.Context) string { return "kild.example.com" }
 	})
-	if w := r.s.Listener(r.ctx).Warning; !strings.Contains(w, "tunnel or proxy") || !strings.Contains(w, "cluster.advertise") {
-		t.Fatal(w)
+	r.set("cluster.advertise", "")
+	if l := r.s.Listener(r.ctx); !strings.Contains(l.Warning, "tunnel or proxy, which does not carry TCP") || !strings.Contains(l.Ways[1].Problem, "kild config set server.public_url https://") {
+		t.Fatalf("%+v", l)
 	}
 	r.set("cluster.advertise", "100.64.0.7, [2001:db8::7]:9000, bad host")
 	l := r.s.Listener(r.ctx)
@@ -1068,7 +1089,7 @@ func TestAdvertiseBehindTunnel(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 	r.set("cluster.advertise", "localhost")
-	if w := r.s.Listener(r.ctx).Warning; !strings.Contains(w, "cannot reach localhost") {
+	if w := r.s.Listener(r.ctx).Warning; !strings.Contains(w, "Give it an address that other machines reach directly: kild config set cluster.advertise ") {
 		t.Fatal(w)
 	}
 }

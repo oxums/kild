@@ -17,6 +17,15 @@ The token carries the hash of the server's certificate: this machine checks it
 before it sends the secret, so nobody in between can take part. The agent dials
 out; no port has to be open here.
 
+--via says how it connects, now and later. tcp is faster, which counts most for
+built images, and takes an address that leads straight to the server. http is
+slower and takes the https:// address the dashboard opens with. No port has to be
+open on the server for it, and it works through Cloudflare Tunnel, a reverse
+proxy, and a proxy this machine has to use. Where tcp does not get through, this
+command says so on the server too and waits: it goes on once the port is open, or
+once somebody picks Use HTTP instead there. The way can be changed later with
+kild nodes set &lt;node> --via.
+
 A token on the command line is visible to other users of this machine while the
 command runs. To avoid that, pass it in KILD_JOIN_TOKEN, or as - on standard input.
 
@@ -29,18 +38,22 @@ kild agent join [token] --server <address> [flags]
 ## Examples
 
 ```sh
+  echo kjn1_... | sudo kild agent join - --server https://kild.example.com
   echo kjn1_... | sudo kild agent join - --server 203.0.113.7
-  echo kjn1_... | sudo kild agent join - --server 10.0.0.1:7443 --server kild.example.com
+  echo kjn1_... | sudo kild agent join - --via tcp --server 10.0.0.1 --server https://kild.example.com
   echo kjn1_... | sudo kild agent join - --server 203.0.113.7 --replace
+  echo kjn1_... | sudo kild agent join - --server https://kild.example.com --check
 ```
 
 ## Flags
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--check` | `bool` | `false` | only look whether the server can be reached from here and is the right one, and print the way to join by; the token stays unused and nothing changes |
 | `--replace` | `bool` | `false` | join again in the place of the node this machine was, or the one the command was made for |
 | `--separate` | `bool` | `false` | join as a node of its own although this machine looks like one that joined (copied from the same image) |
-| `--server` | `stringSlice` | none | where the server listens for nodes: host or IP, with a port when it is not 7443; several are tried in order |
+| `--server` | `stringSlice` | none | for tcp the server's own host or IP, with a port when it is not 7443; for http the dashboard's address, with https:// in front. Several are tried in order. With tcp an https:// address is only where this machine says that tcp is blocked |
+| `--via` | `string` | none | how this machine connects: tcp (faster, best for moving built images) or http (slower, works without an open port); empty: where the first --server leads |
 | `--wait` | `duration` | `30s` | how long to wait for the agent to connect; 0: do not wait |
 
 ## Global flags

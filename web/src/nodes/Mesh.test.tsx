@@ -1,5 +1,5 @@
 // The Network section on the page, over the mock's five machines: one path is
-// down, one goes through the server, one machine is not connected.
+// down, one goes through the server, one over a node's own connection, one machine is not connected.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MotionGlobalConfig } from "motion/react";
 import React, { act } from "react";
@@ -88,7 +88,8 @@ it("names every path, with how it goes in words", async () => {
   expect(labels()).toHaveLength(10);
   expect(labels()).toContain("Server to ampere-1: direct, 6 milliseconds");
   expect(labels()).toContain("Server to edge: down");
-  expect(labels()).toContain("ampere-1 to rack-2: relayed, 11 milliseconds");
+  expect(labels()).toContain("ampere-1 to rack-2: relayed, 35 milliseconds");
+  expect(labels()).toContain("Server to rack-2: over HTTP, 25 milliseconds");
   expect(labels()).toContain("Server to attic: unknown");
   expect(network()!.textContent).toContain("The server and edge cannot talk.");
   expect(network()!.textContent).toContain("12 of 256 address ranges in use");
@@ -124,6 +125,14 @@ it("says of a relayed path that it works, and what would make it direct", async 
   expect(text()).not.toContain("Run it on");
 });
 
+it("says of a path over a node's own connection that it works, that nobody reads it, and what would make it direct", async () => {
+  at.search = { path: "server~node_rack2" };
+  await draw();
+  expect(text()).toContain("What they send goes over the node's own connection to the server. It works, only slower, and nothing in between can read it.");
+  expect(text()).toContain("To make it direct");
+  expect(text()).toContain("Let UDP port 51871 in to the server or to rack-2, in the router or firewall in front of it. One of the two is enough.");
+});
+
 it("shows what a machine needs to take part when asked, in the section", async () => {
   edit = (o) => ({ ...o, members: o.members.map((m) => (m.name === "rack-2" ? { ...m, problem: "WireGuard's tools are missing on rack-2, so it works alone", fix: "Install them there", command: "sudo apt-get install -y wireguard-tools" } : m)) });
   await draw();
@@ -139,7 +148,7 @@ it("shows why the server could not bring it up to date, and that the network is 
   await draw();
   await click("Show why");
   expect(network()!.textContent).toContain("No free range in network.ipv4_pool.");
-  edit = () => ({ on: false, enabled: false, relay: "auto", members: [], total: 0, direct: 0, relayed: 0, down: 0, paths: [], listed: true, moves: [], pool: { ranges: [], total: 0, used: 0 } });
+  edit = () => ({ on: false, enabled: false, relay: "auto", members: [], total: 0, direct: 0, relayed: 0, carried: 0, down: 0, paths: [], listed: true, moves: [], pool: { ranges: [], total: 0, used: 0 } });
   await act(async () => live.forEach((on) => on({ kind: "mesh.changed", payload: { case: undefined } })));
   await settle();
   expect(network()!.textContent).toContain("so every machine is on its own. Turn on mesh.enabled.");

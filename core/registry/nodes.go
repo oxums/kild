@@ -35,8 +35,9 @@ type NodeAccess struct {
 
 // NodeListener serves pulls to nodes on one address at a time.
 type NodeListener struct {
-	r *Registry
-	h http.Handler
+	r     *Registry
+	h     http.Handler
+	pulls http.Handler
 
 	mu   sync.Mutex
 	addr netip.Addr
@@ -47,12 +48,17 @@ type NodeListener struct {
 
 // ForNodes makes the listener; Listen opens it.
 func (r *Registry) ForNodes(a NodeAccess) *NodeListener {
-	h := r.nodeHandler(a)
+	pulls := r.nodeHandler(a)
+	h := pulls
 	if a.Around != nil {
 		h = a.Around(h)
 	}
-	return &NodeListener{r: r, h: h}
+	return &NodeListener{r: r, h: h, pulls: pulls}
 }
+
+// Pulls answers the same requests where they do not come through the network
+// between nodes, but over a node's own connection to the server (D428).
+func (l *NodeListener) Pulls() http.Handler { return l.pulls }
 
 // morePorts is how many ports after the wanted one are tried. A registry that
 // listens on every address (registry.listen 0.0.0.0) has that one on this address too.

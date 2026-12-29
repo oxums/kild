@@ -77,14 +77,15 @@ type lab struct {
 	mu    sync.Mutex
 	now   time.Time
 	boxes map[string]*box
-	cut   map[pair]bool // packets between the two are lost on the way
+	cut   map[pair]bool   // packets between the two are lost on the way
+	links map[string]bool // nodes with a connection to the server that takes their packets (D427)
 	gone  map[string]bool
 	order []string
 }
 
 func newLab(t *testing.T) *lab {
 	t.Helper()
-	l := &lab{t: t, ctx: context.Background(), dir: t.TempDir(), now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), boxes: map[string]*box{}, cut: map[pair]bool{}, gone: map[string]bool{}}
+	l := &lab{t: t, ctx: context.Background(), dir: t.TempDir(), now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), boxes: map[string]*box{}, cut: map[pair]bool{}, links: map[string]bool{}, gone: map[string]bool{}}
 	master, _, _, err := secrets.LoadMasterKey(l.dir, func(string) string { return "" })
 	must(t, err)
 	l.keys, err = secrets.New(master)
@@ -133,6 +134,14 @@ func (l *lab) open() {
 		Gone:       func(_ context.Context, env string) (bool, error) { return l.gone[env], nil },
 		Install:    func(context.Context, string) string { return "sudo apt-get install -y wireguard-tools" },
 		Serve:      func(netip.Addr) int { return 5100 }, Visit: func(context.Context, string) {},
+		Carry: func(node string, own, its uint16) (here, there netip.AddrPort) {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			if l.links[node] {
+				here, there = netip.MustParseAddrPort("127.0.0.1:40001"), netip.MustParseAddrPort("127.0.0.1:40002")
+			}
+			return here, there
+		},
 	})
 	must(l.t, l.s.load(l.ctx))
 }
@@ -146,7 +155,7 @@ func (l *lab) add(id string) *box {
 	_, pub, err := kconnect.NewKey()
 	must(l.t, err)
 	b := &box{lab: l, id: id, key: pub, nets: map[string]*networkv1.Network{}, atts: map[string]*networkv1.Attachment{}, heard: map[string]time.Time{}}
-	b.at = nodes.Machine{ID: id, Name: "name-" + id, Address: "198.51.100." + string(rune('1'+len(l.order)))}
+	b.at = nodes.Machine{ID: id, Name: "name-" + id, Address: "198.51.100." + string(rune('1'+len(l.order))), Via: "tcp"}
 	l.boxes[id] = b
 	l.order = append(l.order, id)
 	return b
@@ -200,11 +209,17 @@ func (l *lab) run(machine, env, workload string, aliases ...string) *networkv1.A
 
 // alive: WireGuard between the two works, in the way it is there.
 func (l *lab) alive(a, b *box) bool {
-	knows := func(x, y *box) bool {
-		return x.req.GetEnabled() && !x.mute && !x.wall && slices.ContainsFunc(x.req.Peers, func(p *networkv1.MeshPeer) bool { return p.NodeId == y.id && p.PublicKey == y.key })
+	knows := func(x, y *box, carried bool) bool {
+		return x.req.GetEnabled() && !x.mute && slices.ContainsFunc(x.req.Peers, func(p *networkv1.MeshPeer) bool {
+			return p.NodeId == y.id && p.PublicKey == y.key && (!carried || p.Carrier != "")
+		})
 	}
-	return knows(a, b) && knows(b, a) && !l.cut[pairOf(a.id, b.id)]
+	carried := !l.udp(a, b)
+	return knows(a, b, carried) && knows(b, a, carried)
 }
+
+// udp: packets between the two get through as they are.
+func (l *lab) udp(a, b *box) bool { return !a.wall && !b.wall && !l.cut[pairOf(a.id, b.id)] }
 
 func holds(list []string, a netip.Addr) bool {
 	return slices.ContainsFunc(list, func(s string) bool { p, err := netip.ParsePrefix(s); return err == nil && p.Contains(a) })
@@ -290,8 +305,9 @@ func (b *box) SetMesh(ctx context.Context, req *connect.Request[networkv1.SetMes
 			ps := &networkv1.MeshPeerStatus{NodeId: p.NodeId, SilentMs: -1}
 			if o != nil && l.alive(b, o) {
 				b.heard[p.NodeId] = l.now
-				ps.RttMicros = 1200
-			} else if o != nil && b.wall && !l.cut[pairOf(b.id, o.id)] {
+				ps.RttMicros, ps.Carried = 1200, !l.udp(b, o)
+			}
+			if o != nil && b.wall && !l.cut[pairOf(b.id, o.id)] {
 				ps.Arriving = true
 			}
 			if at, ok := b.heard[p.NodeId]; ok {

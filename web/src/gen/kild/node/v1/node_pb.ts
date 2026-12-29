@@ -16,6 +16,21 @@
 // HTTP/2 client and the node the HTTP/2 server on that one connection. A
 // refusal is an ordinary HTTP answer with a Refusal as protobuf JSON.
 //
+// Where the server is only reached through its dashboard's address (D425), the
+// same bytes travel in a WebSocket at /v1/node-link: TLS 1.3 with the same root
+// and certificates runs inside it, so whoever carries it can only cut it. The
+// messages below do not know the difference. Which of the two ways a machine
+// uses is a person's choice (D426): it never changes that by itself, but says at
+// the dashboard's address when TCP does not get through (ReportBlocked), and goes
+// over when it is told to (SetVia).
+//
+// Two more things use the listener, each with the node's certificate and the
+// boot id of its tunnel in the header Kild-Boot: "GET /packets" with "Upgrade:
+// kild-packets" carries WireGuard's packets where UDP does not get through
+// (D427, framing in core/nodes/link/packets.go), and the paths a part of the
+// server registered take the node's own HTTP requests, such as image pulls
+// under /v2/ (D428, core/nodes/https.go, Handle).
+//
 // A node older or newer than the server must still be able to say who it is,
 // renew and be updated, so TunnelHello, TunnelWelcome, Refusal, Renew and
 // Update only ever gain optional fields.
@@ -32,7 +47,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/node/v1/node.proto.
  */
 export const file_kild_node_v1_node: GenFile = /*@__PURE__*/
-  fileDesc("ChdraWxkL25vZGUvdjEvbm9kZS5wcm90bxIMa2lsZC5ub2RlLnYxInwKCU5vZGVGYWN0cxIQCghob3N0bmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEgoKAm9zGAMgASgJEgwKBGFyY2gYBCABKAkSDgoGa2VybmVsGAUgASgJEg8KB21hY2hpbmUYBiABKAkSEQoJYWRkcmVzc2VzGAcgAygJIocBCgtKb2luUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAkSCwoDY3NyGAMgASgMEiYKBWZhY3RzGAQgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgdyZXBsYWNlGAUgASgIEhAKCHNlcGFyYXRlGAYgASgIIlwKDEpvaW5SZXNwb25zZRIPCgdub2RlX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLY2VydGlmaWNhdGUYAyABKAwSGAoQc2VydmVyX2FkZHJlc3NlcxgEIAMoCSIsCgxSZW5ld1JlcXVlc3QSCwoDY3NyGAEgASgMEg8KB2Jvb3RfaWQYAiABKAkiJAoNUmVuZXdSZXNwb25zZRITCgtjZXJ0aWZpY2F0ZRgBIAEoDCJmCgtUdW5uZWxIZWxsbxIPCgdib290X2lkGAEgASgJEg0KBWluZGV4GAIgASgNEiYKBWZhY3RzGAMgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgd0aW1lX21zGAQgASgDIsYBCg1UdW5uZWxXZWxjb21lEhEKCW5vZGVfbmFtZRgBIAEoCRIWCg5zZXJ2ZXJfdmVyc2lvbhgCIAEoCRITCgtjb25uZWN0aW9ucxgDIAEoDRIcChRoZWFydGJlYXRfdGltZW91dF9tcxgEIAEoAxIWCg5tYXhfYmFja29mZl9tcxgFIAEoAxIQCghyZW5ld19hdBgGIAEoARIYChBzZXJ2ZXJfYWRkcmVzc2VzGAcgAygJEhMKC21heF9zdHJlYW1zGAggASgNImUKB1JlZnVzYWwSDAoEY29kZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgsKA2ZpeBgDIAEoCRIWCg5yZXRyeV9hZnRlcl9tcxgEIAEoAxIWCg5zZXJ2ZXJfdGltZV9tcxgFIAEoAyJmChBIZWFydGJlYXRSZXF1ZXN0EhYKDnNlcnZlcl92ZXJzaW9uGAEgASgJEhgKEHNlcnZlcl9hZGRyZXNzZXMYAiADKAkSEQoJbm9kZV9uYW1lGAMgASgJEg0KBXJlbmV3GAQgASgIIsEBChFIZWFydGJlYXRSZXNwb25zZRIRCgljcHVfY29yZXMYASABKAESDAoEbG9hZBgCIAEoARIUCgxtZW1vcnlfdG90YWwYAyABKAQSGAoQbWVtb3J5X2F2YWlsYWJsZRgEIAEoBBISCgpkaXNrX3RvdGFsGAUgASgEEhEKCWRpc2tfZnJlZRgGIAEoBBIeChZjZXJ0aWZpY2F0ZV9leHBpcmVzX21zGAcgASgDEhQKDHVwZGF0ZV9lcnJvchgIIAEoCSIgCg1VcGRhdGVSZXF1ZXN0Eg8KB3ZlcnNpb24YASABKAkiEAoOVXBkYXRlUmVzcG9uc2UiRgoSU2V0UmVnaXN0cnlSZXF1ZXN0EgwKBGhvc3QYASABKAkSEAoIdXNlcm5hbWUYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkiFQoTU2V0UmVnaXN0cnlSZXNwb25zZTKOAQoLTm9kZVNlcnZpY2USPQoESm9pbhIZLmtpbGQubm9kZS52MS5Kb2luUmVxdWVzdBoaLmtpbGQubm9kZS52MS5Kb2luUmVzcG9uc2USQAoFUmVuZXcSGi5raWxkLm5vZGUudjEuUmVuZXdSZXF1ZXN0Ghsua2lsZC5ub2RlLnYxLlJlbmV3UmVzcG9uc2Uy+QEKEE5vZGVBZ2VudFNlcnZpY2USTAoJSGVhcnRiZWF0Eh4ua2lsZC5ub2RlLnYxLkhlYXJ0YmVhdFJlcXVlc3QaHy5raWxkLm5vZGUudjEuSGVhcnRiZWF0UmVzcG9uc2USQwoGVXBkYXRlEhsua2lsZC5ub2RlLnYxLlVwZGF0ZVJlcXVlc3QaHC5raWxkLm5vZGUudjEuVXBkYXRlUmVzcG9uc2USUgoLU2V0UmVnaXN0cnkSIC5raWxkLm5vZGUudjEuU2V0UmVnaXN0cnlSZXF1ZXN0GiEua2lsZC5ub2RlLnYxLlNldFJlZ2lzdHJ5UmVzcG9uc2VCM1oxZ2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9ub2RlL3YxO25vZGV2MWIGcHJvdG8z");
+  fileDesc("ChdraWxkL25vZGUvdjEvbm9kZS5wcm90bxIMa2lsZC5ub2RlLnYxInwKCU5vZGVGYWN0cxIQCghob3N0bmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEgoKAm9zGAMgASgJEgwKBGFyY2gYBCABKAkSDgoGa2VybmVsGAUgASgJEg8KB21hY2hpbmUYBiABKAkSEQoJYWRkcmVzc2VzGAcgAygJIocBCgtKb2luUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAkSCwoDY3NyGAMgASgMEiYKBWZhY3RzGAQgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgdyZXBsYWNlGAUgASgIEhAKCHNlcGFyYXRlGAYgASgIIlwKDEpvaW5SZXNwb25zZRIPCgdub2RlX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLY2VydGlmaWNhdGUYAyABKAwSGAoQc2VydmVyX2FkZHJlc3NlcxgEIAMoCSIsCgxSZW5ld1JlcXVlc3QSCwoDY3NyGAEgASgMEg8KB2Jvb3RfaWQYAiABKAkiJAoNUmVuZXdSZXNwb25zZRITCgtjZXJ0aWZpY2F0ZRgBIAEoDCKJAQoUUmVwb3J0QmxvY2tlZFJlcXVlc3QSEAoIdG9rZW5faWQYASABKAkSDgoGc2VjcmV0GAIgASgJEhAKCGhvc3RuYW1lGAMgASgJEg8KB2Jvb3RfaWQYBCABKAkSDwoHYWRkcmVzcxgFIAEoCRIMCgRraW5kGAYgASgJEg0KBXdhaXRzGAcgASgIIkMKFVJlcG9ydEJsb2NrZWRSZXNwb25zZRIQCgh1c2VfaHR0cBgBIAEoCBIYChBzZXJ2ZXJfYWRkcmVzc2VzGAIgAygJIoQBCgtUdW5uZWxIZWxsbxIPCgdib290X2lkGAEgASgJEg0KBWluZGV4GAIgASgNEiYKBWZhY3RzGAMgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgd0aW1lX21zGAQgASgDEg0KBWh0dHBzGAUgASgIEg0KBXRyaWFsGAYgASgIIsYBCg1UdW5uZWxXZWxjb21lEhEKCW5vZGVfbmFtZRgBIAEoCRIWCg5zZXJ2ZXJfdmVyc2lvbhgCIAEoCRITCgtjb25uZWN0aW9ucxgDIAEoDRIcChRoZWFydGJlYXRfdGltZW91dF9tcxgEIAEoAxIWCg5tYXhfYmFja29mZl9tcxgFIAEoAxIQCghyZW5ld19hdBgGIAEoARIYChBzZXJ2ZXJfYWRkcmVzc2VzGAcgAygJEhMKC21heF9zdHJlYW1zGAggASgNImUKB1JlZnVzYWwSDAoEY29kZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgsKA2ZpeBgDIAEoCRIWCg5yZXRyeV9hZnRlcl9tcxgEIAEoAxIWCg5zZXJ2ZXJfdGltZV9tcxgFIAEoAyJmChBIZWFydGJlYXRSZXF1ZXN0EhYKDnNlcnZlcl92ZXJzaW9uGAEgASgJEhgKEHNlcnZlcl9hZGRyZXNzZXMYAiADKAkSEQoJbm9kZV9uYW1lGAMgASgJEg0KBXJlbmV3GAQgASgIIsEBChFIZWFydGJlYXRSZXNwb25zZRIRCgljcHVfY29yZXMYASABKAESDAoEbG9hZBgCIAEoARIUCgxtZW1vcnlfdG90YWwYAyABKAQSGAoQbWVtb3J5X2F2YWlsYWJsZRgEIAEoBBISCgpkaXNrX3RvdGFsGAUgASgEEhEKCWRpc2tfZnJlZRgGIAEoBBIeChZjZXJ0aWZpY2F0ZV9leHBpcmVzX21zGAcgASgDEhQKDHVwZGF0ZV9lcnJvchgIIAEoCSIgCg1VcGRhdGVSZXF1ZXN0Eg8KB3ZlcnNpb24YASABKAkiEAoOVXBkYXRlUmVzcG9uc2UiWQoSU2V0UmVnaXN0cnlSZXF1ZXN0EgwKBGhvc3QYASABKAkSEAoIdXNlcm5hbWUYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkSEQoJb3Zlcl9saW5rGAQgASgIIhUKE1NldFJlZ2lzdHJ5UmVzcG9uc2UiNwoNU2V0VmlhUmVxdWVzdBIMCgRodHRwGAEgASgIEhgKEHNlcnZlcl9hZGRyZXNzZXMYAiADKAkiEAoOU2V0VmlhUmVzcG9uc2Uy6AEKC05vZGVTZXJ2aWNlEj0KBEpvaW4SGS5raWxkLm5vZGUudjEuSm9pblJlcXVlc3QaGi5raWxkLm5vZGUudjEuSm9pblJlc3BvbnNlEkAKBVJlbmV3Ehoua2lsZC5ub2RlLnYxLlJlbmV3UmVxdWVzdBobLmtpbGQubm9kZS52MS5SZW5ld1Jlc3BvbnNlElgKDVJlcG9ydEJsb2NrZWQSIi5raWxkLm5vZGUudjEuUmVwb3J0QmxvY2tlZFJlcXVlc3QaIy5raWxkLm5vZGUudjEuUmVwb3J0QmxvY2tlZFJlc3BvbnNlMr4CChBOb2RlQWdlbnRTZXJ2aWNlEkwKCUhlYXJ0YmVhdBIeLmtpbGQubm9kZS52MS5IZWFydGJlYXRSZXF1ZXN0Gh8ua2lsZC5ub2RlLnYxLkhlYXJ0YmVhdFJlc3BvbnNlEkMKBlVwZGF0ZRIbLmtpbGQubm9kZS52MS5VcGRhdGVSZXF1ZXN0Ghwua2lsZC5ub2RlLnYxLlVwZGF0ZVJlc3BvbnNlElIKC1NldFJlZ2lzdHJ5EiAua2lsZC5ub2RlLnYxLlNldFJlZ2lzdHJ5UmVxdWVzdBohLmtpbGQubm9kZS52MS5TZXRSZWdpc3RyeVJlc3BvbnNlEkMKBlNldFZpYRIbLmtpbGQubm9kZS52MS5TZXRWaWFSZXF1ZXN0Ghwua2lsZC5ub2RlLnYxLlNldFZpYVJlc3BvbnNlQjNaMWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvbm9kZS92MTtub2RldjFiBnByb3RvMw");
 
 /**
  * NodeFacts is what a machine says about itself. All of it is a claim: shown to
@@ -228,6 +243,90 @@ export const RenewResponseSchema: GenMessage<RenewResponse> = /*@__PURE__*/
   messageDesc(file_kild_node_v1_node, 4);
 
 /**
+ * @generated from message kild.node.v1.ReportBlockedRequest
+ */
+export type ReportBlockedRequest = Message<"kild.node.v1.ReportBlockedRequest"> & {
+  /**
+   * A machine that joins shows its token, a node its certificate.
+   *
+   * @generated from field: string token_id = 1;
+   */
+  tokenId: string;
+
+  /**
+   * @generated from field: string secret = 2;
+   */
+  secret: string;
+
+  /**
+   * @generated from field: string hostname = 3;
+   */
+  hostname: string;
+
+  /**
+   * the hello's
+   *
+   * @generated from field: string boot_id = 4;
+   */
+  bootId: string;
+
+  /**
+   * what it dialled
+   *
+   * @generated from field: string address = 5;
+   */
+  address: string;
+
+  /**
+   * What happened there: refused, timeout, dns, route, pin, tls, cut or other.
+   * The server words it: nothing a machine says is shown as a fix.
+   *
+   * @generated from field: string kind = 6;
+   */
+  kind: string;
+
+  /**
+   * it goes on by itself once either way works
+   *
+   * @generated from field: bool waits = 7;
+   */
+  waits: boolean;
+};
+
+/**
+ * Describes the message kild.node.v1.ReportBlockedRequest.
+ * Use `create(ReportBlockedRequestSchema)` to create a new message.
+ */
+export const ReportBlockedRequestSchema: GenMessage<ReportBlockedRequest> = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 5);
+
+/**
+ * @generated from message kild.node.v1.ReportBlockedResponse
+ */
+export type ReportBlockedResponse = Message<"kild.node.v1.ReportBlockedResponse"> & {
+  /**
+   * somebody said so: go over now. Otherwise keep trying TCP and ask again
+   *
+   * @generated from field: bool use_http = 1;
+   */
+  useHttp: boolean;
+
+  /**
+   * as in TunnelWelcome: the server may have moved
+   *
+   * @generated from field: repeated string server_addresses = 2;
+   */
+  serverAddresses: string[];
+};
+
+/**
+ * Describes the message kild.node.v1.ReportBlockedResponse.
+ * Use `create(ReportBlockedResponseSchema)` to create a new message.
+ */
+export const ReportBlockedResponseSchema: GenMessage<ReportBlockedResponse> = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 6);
+
+/**
  * @generated from message kild.node.v1.TunnelHello
  */
 export type TunnelHello = Message<"kild.node.v1.TunnelHello"> & {
@@ -257,6 +356,22 @@ export type TunnelHello = Message<"kild.node.v1.TunnelHello"> & {
    * @generated from field: int64 time_ms = 4;
    */
   timeMs: bigint;
+
+  /**
+   * It knows both ways (D426). One that does not say so is never told an https://
+   * address: it would dial that name's port 7443 in vain.
+   *
+   * @generated from field: bool https = 5;
+   */
+  https: boolean;
+
+  /**
+   * Only a try of another way (SetVia): the server calls Heartbeat once and
+   * closes the connection. It takes no other's place.
+   *
+   * @generated from field: bool trial = 6;
+   */
+  trial: boolean;
 };
 
 /**
@@ -264,7 +379,7 @@ export type TunnelHello = Message<"kild.node.v1.TunnelHello"> & {
  * Use `create(TunnelHelloSchema)` to create a new message.
  */
 export const TunnelHelloSchema: GenMessage<TunnelHello> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 5);
+  messageDesc(file_kild_node_v1_node, 7);
 
 /**
  * @generated from message kild.node.v1.TunnelWelcome
@@ -309,7 +424,7 @@ export type TunnelWelcome = Message<"kild.node.v1.TunnelWelcome"> & {
   renewAt: number;
 
   /**
-   * where to dial from now on
+   * where to dial from now on; the node uses those of its own way
    *
    * @generated from field: repeated string server_addresses = 7;
    */
@@ -328,7 +443,7 @@ export type TunnelWelcome = Message<"kild.node.v1.TunnelWelcome"> & {
  * Use `create(TunnelWelcomeSchema)` to create a new message.
  */
 export const TunnelWelcomeSchema: GenMessage<TunnelWelcome> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 6);
+  messageDesc(file_kild_node_v1_node, 8);
 
 /**
  * Refusal says why the server turned a machine away. It is the body of a
@@ -381,7 +496,7 @@ export type Refusal = Message<"kild.node.v1.Refusal"> & {
  * Use `create(RefusalSchema)` to create a new message.
  */
 export const RefusalSchema: GenMessage<Refusal> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 7);
+  messageDesc(file_kild_node_v1_node, 9);
 
 /**
  * @generated from message kild.node.v1.HeartbeatRequest
@@ -419,7 +534,7 @@ export type HeartbeatRequest = Message<"kild.node.v1.HeartbeatRequest"> & {
  * Use `create(HeartbeatRequestSchema)` to create a new message.
  */
 export const HeartbeatRequestSchema: GenMessage<HeartbeatRequest> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 8);
+  messageDesc(file_kild_node_v1_node, 10);
 
 /**
  * @generated from message kild.node.v1.HeartbeatResponse
@@ -479,7 +594,7 @@ export type HeartbeatResponse = Message<"kild.node.v1.HeartbeatResponse"> & {
  * Use `create(HeartbeatResponseSchema)` to create a new message.
  */
 export const HeartbeatResponseSchema: GenMessage<HeartbeatResponse> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 9);
+  messageDesc(file_kild_node_v1_node, 11);
 
 /**
  * @generated from message kild.node.v1.UpdateRequest
@@ -498,7 +613,7 @@ export type UpdateRequest = Message<"kild.node.v1.UpdateRequest"> & {
  * Use `create(UpdateRequestSchema)` to create a new message.
  */
 export const UpdateRequestSchema: GenMessage<UpdateRequest> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 10);
+  messageDesc(file_kild_node_v1_node, 12);
 
 /**
  * @generated from message kild.node.v1.UpdateResponse
@@ -511,7 +626,7 @@ export type UpdateResponse = Message<"kild.node.v1.UpdateResponse"> & {
  * Use `create(UpdateResponseSchema)` to create a new message.
  */
 export const UpdateResponseSchema: GenMessage<UpdateResponse> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 11);
+  messageDesc(file_kild_node_v1_node, 13);
 
 /**
  * @generated from message kild.node.v1.SetRegistryRequest
@@ -533,6 +648,15 @@ export type SetRegistryRequest = Message<"kild.node.v1.SetRegistryRequest"> & {
    * @generated from field: string password = 3;
    */
   password: string;
+
+  /**
+   * Ask over this node's connection to the server (D428) and not over the
+   * network between nodes, which is slower while its packets take that one too.
+   * host stays the registry's name in image references.
+   *
+   * @generated from field: bool over_link = 4;
+   */
+  overLink: boolean;
 };
 
 /**
@@ -540,7 +664,7 @@ export type SetRegistryRequest = Message<"kild.node.v1.SetRegistryRequest"> & {
  * Use `create(SetRegistryRequestSchema)` to create a new message.
  */
 export const SetRegistryRequestSchema: GenMessage<SetRegistryRequest> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 12);
+  messageDesc(file_kild_node_v1_node, 14);
 
 /**
  * @generated from message kild.node.v1.SetRegistryResponse
@@ -553,7 +677,46 @@ export type SetRegistryResponse = Message<"kild.node.v1.SetRegistryResponse"> & 
  * Use `create(SetRegistryResponseSchema)` to create a new message.
  */
 export const SetRegistryResponseSchema: GenMessage<SetRegistryResponse> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 13);
+  messageDesc(file_kild_node_v1_node, 15);
+
+/**
+ * @generated from message kild.node.v1.SetViaRequest
+ */
+export type SetViaRequest = Message<"kild.node.v1.SetViaRequest"> & {
+  /**
+   * through the dashboard's address; false: TCP
+   *
+   * @generated from field: bool http = 1;
+   */
+  http: boolean;
+
+  /**
+   * the ones to try; empty: those it knows
+   *
+   * @generated from field: repeated string server_addresses = 2;
+   */
+  serverAddresses: string[];
+};
+
+/**
+ * Describes the message kild.node.v1.SetViaRequest.
+ * Use `create(SetViaRequestSchema)` to create a new message.
+ */
+export const SetViaRequestSchema: GenMessage<SetViaRequest> = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 16);
+
+/**
+ * @generated from message kild.node.v1.SetViaResponse
+ */
+export type SetViaResponse = Message<"kild.node.v1.SetViaResponse"> & {
+};
+
+/**
+ * Describes the message kild.node.v1.SetViaResponse.
+ * Use `create(SetViaResponseSchema)` to create a new message.
+ */
+export const SetViaResponseSchema: GenMessage<SetViaResponse> = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 17);
 
 /**
  * @generated from service kild.node.v1.NodeService
@@ -582,6 +745,18 @@ export const NodeService: GenService<{
     methodKind: "unary";
     input: typeof RenewRequestSchema;
     output: typeof RenewResponseSchema;
+  },
+  /**
+   * Say, at the dashboard's address, that TCP does not get through, and ask
+   * whether to use HTTP instead (D426). The caller is the node its client
+   * certificate names, or a machine that shows the token it was to join with.
+   *
+   * @generated from rpc kild.node.v1.NodeService.ReportBlocked
+   */
+  reportBlocked: {
+    methodKind: "unary";
+    input: typeof ReportBlockedRequestSchema;
+    output: typeof ReportBlockedResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_node_v1_node, 0);
@@ -623,6 +798,18 @@ export const NodeAgentService: GenService<{
     methodKind: "unary";
     input: typeof SetRegistryRequestSchema;
     output: typeof SetRegistryResponseSchema;
+  },
+  /**
+   * Connect another way from now on (D426). The node opens a connection that way
+   * first and waits for the server's call on it. When that fails nothing changes,
+   * and the error says why.
+   *
+   * @generated from rpc kild.node.v1.NodeAgentService.SetVia
+   */
+  setVia: {
+    methodKind: "unary";
+    input: typeof SetViaRequestSchema;
+    output: typeof SetViaResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_node_v1_node, 1);

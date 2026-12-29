@@ -5,10 +5,12 @@
 // the page waits and shows it arriving), GitHub Actions' step list.
 import { Check, CircleDashed, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import type { ReactNode } from "react";
+import { useKeepFocus } from "@/fixes/keep-focus";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
-import type { Node, NodesStep } from "./api";
+import type { Blocked, Node, NodesStep } from "./api";
 import { checklist } from "./logic";
 import { CheckFix } from "./parts";
 
@@ -41,30 +43,36 @@ function Mark({ state, boot }: { state: NodesStep["state"]; boot: boolean }) {
   );
 }
 
-export function Checklist({ n, over }: { n: Node | undefined; over?: boolean }) {
+/** overHttp: the button that goes on over HTTP, shown in the step that TCP failed. */
+export function Checklist({ n, over, blocked, overHttp }: { n: Node | undefined; over?: boolean; blocked?: Blocked; overHttp?: ReactNode }) {
   const spring = useSpring("snappy");
+  const rows = checklist(n, over, blocked);
+  const keep = useKeepFocus(rows.find((r) => r.state === "failed")?.id ?? "", true); // the step that failed takes its buttons along
   return (
-    <ol className="flex flex-col" aria-label="Joining, step by step">
-      {checklist(n, over).map((r) => (
-        <li key={r.id}>
-          <div className="flex h-7 items-center gap-2.5 text-[13px]">
-            <Mark state={r.state} boot={r.id === "ready"} />
-            <span className={cn("truncate transition-colors duration-[calc(240ms*var(--k-dur,1))]", r.state === "waiting" ? "text-fg-subtle" : r.state === "failed" ? "text-crashed" : "text-fg")}>{r.title}</span>
-            <span className="sr-only">, {said[r.state]}</span>
-          </div>
-          <AnimatePresence initial={false}>
-            {r.problems.length > 0 && (
-              <motion.div role="alert" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
-                <div className="ml-[26px] flex flex-col gap-2 pb-2.5">
-                  {r.problems.map((p, i) => (
-                    <CheckFix key={p.name || i} check={p} />
-                  ))}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </li>
-      ))}
-    </ol>
+    <div {...keep} tabIndex={-1} className="outline-none">
+      <ol className="flex flex-col" aria-label="Joining, step by step">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <div className="flex h-7 items-center gap-2.5 text-[13px]">
+              <Mark state={r.state} boot={r.id === "ready"} />
+              <span className={cn("truncate transition-colors duration-[calc(240ms*var(--k-dur,1))]", r.state === "waiting" ? "text-fg-subtle" : r.state === "failed" ? "text-crashed" : "text-fg")}>{r.title}</span>
+              <span className="sr-only">, {said[r.state]}</span>
+            </div>
+            <AnimatePresence initial={false}>
+              {r.problems.length > 0 && (
+                <motion.div role="alert" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+                  <div className="ml-[26px] flex flex-col gap-2 pb-2.5">
+                    {r.problems.map((p, i) => (
+                      <CheckFix key={p.name || i} check={p} />
+                    ))}
+                    {r.http && overHttp}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

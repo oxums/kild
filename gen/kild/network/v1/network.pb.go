@@ -2768,7 +2768,12 @@ type MeshPeer struct {
 	// Exactly the ranges that go to it and are accepted from it. The core moves
 	// ranges to the relay's entry when two nodes cannot talk; an empty list keeps
 	// the peer, so its direct path goes on being tried.
-	Allowed       []string `protobuf:"bytes,5,rep,name=allowed,proto3" json:"allowed,omitempty"`
+	Allowed []string `protobuf:"bytes,5,rep,name=allowed,proto3" json:"allowed,omitempty"`
+	// A local socket that takes packets to it over the node's connection, "127.0.0.1:40123"
+	// (D427). Used while none of endpoints answers; those are tried again now and
+	// then, and the first that carries full packets both ways is used from there on.
+	// Empty: there is none.
+	Carrier       string `protobuf:"bytes,6,opt,name=carrier,proto3" json:"carrier,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2836,6 +2841,13 @@ func (x *MeshPeer) GetAllowed() []string {
 		return x.Allowed
 	}
 	return nil
+}
+
+func (x *MeshPeer) GetCarrier() string {
+	if x != nil {
+		return x.Carrier
+	}
+	return ""
 }
 
 // MeshNetwork is one network's ranges on other nodes.
@@ -2922,9 +2934,16 @@ type SetMeshRequest struct {
 	Probe         []string `protobuf:"bytes,14,rep,name=probe,proto3" json:"probe,omitempty"`                                 // measure these nodes now, before answering
 	// Other nodes with a router of their own (D356). Each may open connections to
 	// the workloads of its networks here, and to no others.
-	Routers       []*MeshRouter `protobuf:"bytes,15,rep,name=routers,proto3" json:"routers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Routers []*MeshRouter `protobuf:"bytes,15,rep,name=routers,proto3" json:"routers,omitempty"`
+	// For peers with a carrier. Silence on the direct way after which packets go
+	// through it.
+	CarrierAfterSeconds uint32 `protobuf:"varint,16,opt,name=carrier_after_seconds,json=carrierAfterSeconds,proto3" json:"carrier_after_seconds,omitempty"`
+	// On the carrier: how long until the direct way is tried again. Doubled after
+	// every try that fails, up to the second value.
+	CarrierRetrySeconds    uint32 `protobuf:"varint,17,opt,name=carrier_retry_seconds,json=carrierRetrySeconds,proto3" json:"carrier_retry_seconds,omitempty"`
+	CarrierRetryMaxSeconds uint32 `protobuf:"varint,18,opt,name=carrier_retry_max_seconds,json=carrierRetryMaxSeconds,proto3" json:"carrier_retry_max_seconds,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *SetMeshRequest) Reset() {
@@ -3062,6 +3081,27 @@ func (x *SetMeshRequest) GetRouters() []*MeshRouter {
 	return nil
 }
 
+func (x *SetMeshRequest) GetCarrierAfterSeconds() uint32 {
+	if x != nil {
+		return x.CarrierAfterSeconds
+	}
+	return 0
+}
+
+func (x *SetMeshRequest) GetCarrierRetrySeconds() uint32 {
+	if x != nil {
+		return x.CarrierRetrySeconds
+	}
+	return 0
+}
+
+func (x *SetMeshRequest) GetCarrierRetryMaxSeconds() uint32 {
+	if x != nil {
+		return x.CarrierRetryMaxSeconds
+	}
+	return 0
+}
+
 // MeshRouter is a node, other than the one of router_address, whose host sends
 // public traffic to workloads on other nodes.
 type MeshRouter struct {
@@ -3131,7 +3171,11 @@ type MeshPeerStatus struct {
 	RttMicros uint32 `protobuf:"varint,7,opt,name=rtt_micros,json=rttMicros,proto3" json:"rtt_micros,omitempty"`
 	// Packets for the listen port arrived from one of its endpoints, whatever
 	// became of them: with a silent peer that means this node's own firewall.
-	Arriving      bool `protobuf:"varint,8,opt,name=arriving,proto3" json:"arriving,omitempty"`
+	Arriving bool `protobuf:"varint,8,opt,name=arriving,proto3" json:"arriving,omitempty"`
+	Carried  bool `protobuf:"varint,9,opt,name=carried,proto3" json:"carried,omitempty"` // its packets go through MeshPeer.carrier
+	// Its own addresses answer small packets and not those of the full size, so
+	// they are not used.
+	Narrow        bool `protobuf:"varint,10,opt,name=narrow,proto3" json:"narrow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3218,6 +3262,20 @@ func (x *MeshPeerStatus) GetRttMicros() uint32 {
 func (x *MeshPeerStatus) GetArriving() bool {
 	if x != nil {
 		return x.Arriving
+	}
+	return false
+}
+
+func (x *MeshPeerStatus) GetCarried() bool {
+	if x != nil {
+		return x.Carried
+	}
+	return false
+}
+
+func (x *MeshPeerStatus) GetNarrow() bool {
+	if x != nil {
+		return x.Narrow
 	}
 	return false
 }
@@ -3783,19 +3841,20 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\"G\n" +
 	"\x14SetHostPathsResponse\x12/\n" +
-	"\x05paths\x18\x01 \x03(\v2\x19.kild.network.v1.HostPathR\x05paths\"\x94\x01\n" +
+	"\x05paths\x18\x01 \x03(\v2\x19.kild.network.v1.HostPathR\x05paths\"\xae\x01\n" +
 	"\bMeshPeer\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x02 \x01(\tR\tpublicKey\x12\x18\n" +
 	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\x1c\n" +
 	"\tendpoints\x18\x04 \x03(\tR\tendpoints\x12\x18\n" +
-	"\aallowed\x18\x05 \x03(\tR\aallowed\"k\n" +
+	"\aallowed\x18\x05 \x03(\tR\aallowed\x12\x18\n" +
+	"\acarrier\x18\x06 \x01(\tR\acarrier\"k\n" +
 	"\vMeshNetwork\x12\x1d\n" +
 	"\n" +
 	"network_id\x18\x01 \x01(\tR\tnetworkId\x12\x16\n" +
 	"\x06remote\x18\x02 \x03(\tR\x06remote\x12%\n" +
-	"\x0ereachable_from\x18\x03 \x03(\tR\rreachableFrom\"\xcb\x04\n" +
+	"\x0ereachable_from\x18\x03 \x03(\tR\rreachableFrom\"\xee\x05\n" +
 	"\x0eSetMeshRequest\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +
@@ -3815,11 +3874,14 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x0erouter_address\x18\f \x01(\tR\rrouterAddress\x12!\n" +
 	"\fservice_port\x18\r \x01(\rR\vservicePort\x12\x14\n" +
 	"\x05probe\x18\x0e \x03(\tR\x05probe\x125\n" +
-	"\arouters\x18\x0f \x03(\v2\x1b.kild.network.v1.MeshRouterR\arouters\"B\n" +
+	"\arouters\x18\x0f \x03(\v2\x1b.kild.network.v1.MeshRouterR\arouters\x122\n" +
+	"\x15carrier_after_seconds\x18\x10 \x01(\rR\x13carrierAfterSeconds\x122\n" +
+	"\x15carrier_retry_seconds\x18\x11 \x01(\rR\x13carrierRetrySeconds\x129\n" +
+	"\x19carrier_retry_max_seconds\x18\x12 \x01(\rR\x16carrierRetryMaxSeconds\"B\n" +
 	"\n" +
 	"MeshRouter\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x1a\n" +
-	"\bnetworks\x18\x02 \x03(\tR\bnetworks\"\xff\x01\n" +
+	"\bnetworks\x18\x02 \x03(\tR\bnetworks\"\xb1\x02\n" +
 	"\x0eMeshPeerStatus\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1a\n" +
 	"\bendpoint\x18\x02 \x01(\tR\bendpoint\x12*\n" +
@@ -3829,7 +3891,10 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\btx_bytes\x18\x06 \x01(\x04R\atxBytes\x12\x1d\n" +
 	"\n" +
 	"rtt_micros\x18\a \x01(\rR\trttMicros\x12\x1a\n" +
-	"\barriving\x18\b \x01(\bR\barriving\"\xb9\x03\n" +
+	"\barriving\x18\b \x01(\bR\barriving\x12\x18\n" +
+	"\acarried\x18\t \x01(\bR\acarried\x12\x16\n" +
+	"\x06narrow\x18\n" +
+	" \x01(\bR\x06narrow\"\xb9\x03\n" +
 	"\n" +
 	"MeshStatus\x12\x1e\n" +
 	"\n" +

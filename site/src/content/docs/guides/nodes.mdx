@@ -1,6 +1,6 @@
 ---
 title: Nodes
-description: Add a second machine with one command, and run services, databases and sandboxes on both. Which node a replica goes to, regions, moving a volume, what happens when a node is lost, public traffic on nodes, draining, updating, replacing and removing, settings and troubleshooting.
+description: Add a second machine with one command, over TCP or HTTP, and run services, databases and sandboxes on both. Which node a replica goes to, regions, moving a volume, what happens when a node is lost, public traffic on nodes, draining, updating, replacing and removing, settings and troubleshooting.
 sidebar:
   order: 25
 ---
@@ -118,41 +118,139 @@ Good to know with several routers: rate limits, cached answers and hit counts ar
 
 ### When the server itself is off
 
-Other nodes keep running and serving what they have, with their last routes and certificates. Nothing can be changed until it is back: no deployments, no dashboard, no DNS changes, no waking of sleeping services, no replacement of lost replicas. The server is the one machine you cannot do without for long.
+Other nodes keep running and serving what they have, with their last routes and certificates. Nothing can be changed until it is back: no deployments, no dashboard, no DNS changes, no waking of sleeping services, no replacement of lost replicas. Machines that reach each other only [through the server](#the-network-between-machines) lose each other until then. The server is the one machine you cannot do without for long.
+
+When only Kild restarts, for an update for example, all of that goes on. Only what goes [over a node's own connection](#when-udp-does-not-get-through) pauses for a few seconds.
 
 ## Add a node
 
-The machine needs Linux with cgroup v2, root for the installation, and a way to reach your server on port 7443. It can be amd64 or arm64, whatever the server is: each machine pulls images for its own processor. A riscv64 machine works too, as an [experiment](/guides/riscv64/): it takes services, databases and crons, but no sandboxes or dev boxes, as gVisor does not exist for it.
+The machine needs Linux with cgroup v2, root for the installation, and a way to reach your server: [over TCP or over HTTP](#tcp-or-http). It can be amd64 or arm64, whatever the server is: each machine pulls images for its own processor. A riscv64 machine works too, as an [experiment](/guides/riscv64/): it takes services, databases and crons, but no sandboxes or dev boxes, as gVisor does not exist for it.
 
 <Steps>
 
-1. Open **Settings › Nodes** and choose **Add a node**, or run `kild nodes add` where you use the CLI. You get one command. It works once, for one hour.
+1. Open **Settings › Nodes** and choose **Add a node**, or run `kild nodes add` where you use the CLI. Pick **TCP** or **HTTP**: Kild has picked the likely one already. You get one command. It works once, for one hour.
 
 2. Run it on the other machine. It installs the agent and what gVisor sandboxes need, then joins:
 
    ```sh
-   curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=kjn1_… sh -s -- --node --version 1.9.0 --server '203.0.113.7:7443'
+   curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=kjn1_… sh -s -- --node --version 1.9.0 --via http --server 'https://kild.example.com'
    ```
 
 3. Watch the checklist: command run, certificate issued, connected, containerd found, network found, ready. If something is missing, the step shows the command that fixes it on that machine. Run it there and choose **Check again**.
 
 </Steps>
 
-If Kild is installed on that machine already, `echo <token> | sudo kild agent join - --server <address>` is enough. A machine that runs a Kild server is refused: as a node its agent would work for the other Kild, and that Kild's admins could reach what your server runs.
+If Kild is installed on that machine already, `echo <token> | sudo kild agent join - --via http --server 'https://kild.example.com'` is enough. **Add a node** has that command too. A machine that runs a Kild server is refused: as a node its agent would work for the other Kild, and that Kild's admins could reach what your server runs.
 
 <Aside type="caution">
 Whoever has the command can add a machine until it is used or runs out. Sent it to the wrong place? Revoke it under **Open commands** on the Nodes page. The commands Kild gives you keep the token out of the machine's process list, where other users could read it.
 </Aside>
 
-### The address nodes connect to
+### TCP or HTTP
 
-The first **Add a node** opens port 7443 on the server. When the last node is gone and no command is open, the port closes again. To choose the port or the interface yourself, set `cluster.listen`, for example to `10.0.0.1:7443`.
+Nodes connect to the server, never the other way round, so a node can sit behind a home router. You pick how:
 
-Nodes connect to the server, never the other way round, so a node can sit behind a home router. Your server's firewall has to let port 7443 in (TCP).
+| | TCP | HTTP |
+|---|---|---|
+| **Take it when** | The machine reaches your server directly: in the same network, over Tailscale, or at a public address | No port of your server is open: behind Cloudflare Tunnel, a reverse proxy, or a router you cannot change |
+| **What has to be open** | TCP port 7443 in to the server | Nothing, on either side |
+| **It connects to** | The server's own address | The address you open the dashboard with |
+| **Speed** | Faster, best for moving built images | Slower: everything takes the detour through what is in front of your Kild |
+| **An image layer of 300 MiB in our test** | 0.35 seconds | 0.66 seconds |
 
-If your Kild is behind Cloudflare Tunnel or another proxy, nodes cannot use that address, because a proxy carries web requests only. Set `cluster.advertise` to an address that leads straight to the server: its public IP address, or its Tailscale address if both machines are in your tailnet. You can give several, separated by commas; a node tries them in order.
+Everything works with both: services, sandboxes, images, updates and the network between machines.
+
+In the test both machines were on one host, with nginx in front of Kild. So the times show the work of each way alone, and HTTP takes two to three times as long. A real line is often slower than both, and then the detour counts, such as the one through Cloudflare's data centre.
+
+**Where UDP gets through, both are equally fast.** Images and everything else the machines send each other then go directly through the [network between machines](#the-network-between-machines), whichever way you picked. What you pick decides how fast they go where UDP does not.
+
+Kild picks HTTP for you when you open the dashboard over HTTPS, because a tunnel or proxy is in front then, and TCP otherwise. What you pick counts, and the machine keeps it. It never changes the way by itself, so images do not get slow without a word.
+
+### The address for TCP
+
+TCP needs an address that leads straight to your server. If you open the dashboard at one, such as `http://192.168.1.5:7680`, Kild takes that. An `https://` address leads to what stands in front of Kild: a tunnel carries web requests only, and a proxy may be another machine. **Add a node** then asks for an address and offers the server's own:
+
+- **LAN**, for a machine in the same network;
+- **Tailscale**, if both machines have it;
+- **Public**, if port 7443 is open to the internet: `sudo ufw allow 7443/tcp` on the server, and in your router or on your provider's firewall page.
+
+If your proxy is on the server itself and port 7443 is open there, its name works too: type `kild.example.com`.
+
+Turn on **Use it for the next nodes too** and Kild keeps the address in `cluster.advertise`. From then on it picks TCP for you. The same in the CLI:
+
+```sh
+kild nodes add --via tcp --at 192.168.1.5 --keep
+```
+
+Kild opens port 7443 on the server with the first **Add a node**. When no node uses TCP and no command is open, the port closes again. To choose the port or the interface yourself, set `cluster.listen`, for example to `10.0.0.1:7443`. With `off` there is no port. Move the nodes on TCP to HTTP first, because they cannot connect any more then.
 
 To move to another port later, put the new one in `cluster.advertise` first. Connected nodes learn it at once. Then change `cluster.listen`.
+
+### What has to pass for HTTP
+
+There is nothing to set up behind Cloudflare Tunnel, Caddy or Traefik. nginx needs the lines that pass WebSockets on. The dashboard's live updates need them too:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:7680;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+**With a login in front of your Kild** (Cloudflare Access, Authelia, a password in the proxy), let the path `/v1/node-link` through without one. Nothing else opens by that: Kild answers there only while it has a node or an open command, and every machine proves who it is with Kild's own certificates. In Cloudflare: **Zero Trust › Access controls › Applications**, edit the application of your Kild and add `/v1/node-link` as a public path.
+
+Kild tries its own address every 10 minutes (`cluster.https.check_interval`) and names what is in the way in **Add a node**, under HTTP. The installer tries it as well, before it changes anything on the machine.
+
+**Whoever carries the connection is trusted with nothing.** Inside it runs the same encrypted connection as over TCP, with the fingerprint from the join token and the node's own certificate. Cloudflare or your proxy sees noise. All it can do is cut the connection, and then the node connects again.
+
+### Change it later
+
+You do not have to add the machine again. Open its page and use the button under **Connection**, or choose **Connection** in its menu. In the CLI:
+
+```sh
+kild nodes set berlin-1 --via http
+kild nodes set berlin-1 --via tcp --at 192.168.1.5
+```
+
+The node tries the new way first, beside the connection it has. If that does not work, nothing changes, and Kild says why: **It stays on HTTP**. What runs there is not touched either way. An address you name is the one it tries first from then on.
+
+**When TCP stops getting through,** because a firewall changed for example, the node says so on its page and in `kild nodes list`: **TCP does not get through**, with the reason. What runs there keeps running. Open the port again and it comes back by itself, or choose **Use HTTP instead**. The node follows within 30 seconds. To have it go over by itself, turn on `cluster.https.fallback`: it then stays on HTTP until you change it back.
+
+The same goes for a machine that is just joining: the command waits there and goes on by itself, once the port is open or you chose **Use HTTP instead** in **Add a node**.
+
+### A machine behind a company proxy
+
+If the machine gets to the internet through an HTTP proxy only, pick **HTTP**. Name the proxy in the shell first, then run the command as it is:
+
+```sh
+export HTTPS_PROXY=http://proxy.example.com:3128
+```
+
+If it wants a password, write that into the address, with quotes around it: `export HTTPS_PROXY='http://user:password@proxy.example.com:3128'`. In the password, a space is `%20`, `/` is `%2F`, `#` is `%23`, `?` is `%3F` and `%` is `%25`. A proxy that takes only a Windows sign-in (NTLM, Kerberos) needs a helper on the machine, such as Px or Cntlm. Name that one instead.
+
+The agent keeps using the proxy for its connection to the server, for public images and for updates that you start on the server. It stores it where only root can read it. If you update by hand on that machine, name it again: `sudo HTTPS_PROXY=http://proxy.example.com:3128 kild update`.
+
+To change it later, write the new one into a file that only root can read, and have the agent read that:
+
+```sh
+sudo install -m 600 /dev/null /etc/kild/kild-agent.env
+sudoedit /etc/kild/kild-agent.env       # HTTPS_PROXY='http://user:password@proxy.example.com:3128'
+sudo systemctl edit kild-agent          # the two lines below
+sudo systemctl restart kild-agent
+```
+
+```ini
+[Service]
+EnvironmentFile=/etc/kild/kild-agent.env
+```
+
+Without systemd (OpenRC, runit) that file is there and is read already: add the line, then restart the agent.
+
+TCP does not go through the proxy, only HTTP does. A proxy that opens HTTPS to look inside needs its certificate on the machine, and sees only noise in the connection to the server.
 
 ## The network between machines
 
@@ -160,7 +258,7 @@ When the second machine has joined, Kild connects all of them with one private, 
 
 - a sandbox on a node that joined its environment's private network reaches the services there by name, such as `http://api.internal`, wherever they run;
 - the server reaches exposed ports of sandboxes on nodes;
-- nodes pull the images Kild built, through that network.
+- nodes pull the images Kild built, through that network where UDP gets through.
 
 Environments stay apart on every machine, exactly as on one. A server without nodes has none of this: no interface, no port, no changed address.
 
@@ -170,11 +268,24 @@ Environments stay apart on every machine, exactly as on one. A server without no
 |---|---|
 | Solid, with a time | **Direct.** The time is one round trip |
 | Dashed | **Relayed.** The two cannot reach each other, so they talk through the server. It works, a little slower |
+| Dashes and dots | **Over HTTP** or **Over TCP.** UDP does not get through between the server and that machine, so their packets go [over its own connection to the server](#when-udp-does-not-get-through) |
 | Red | **No connection.** The reason and the fix are beside it |
 
 Two nodes begin relayed and switch to direct once both hear each other. If a path stays relayed and you want it direct, open UDP port 51871 on both machines. Kild shows the command for the firewall it finds there; a firewall at your provider has its own page. Two machines behind home routers often cannot connect directly. That is fine: relaying needs no open port on either.
 
-Relayed traffic is decrypted on the server and encrypted again. To send two machines' traffic through the server on purpose, choose **Prefer relay** in the line's menu, or run `kild nodes mesh relay berlin-1 berlin-2 on`. **Test path** (`kild nodes mesh test berlin-1 berlin-2`) tries every address of both machines at once.
+Relayed traffic is decrypted on the server and encrypted again. What goes over a node's own connection is not opened on the way. To send two machines' traffic through the server on purpose, choose **Prefer relay** in the line's menu, or run `kild nodes mesh relay berlin-1 berlin-2 on`. **Test path** (`kild nodes mesh test berlin-1 berlin-2`) tries every address of both machines at once.
+
+### When UDP does not get through
+
+Then the packets between the server and a machine go over that machine's own connection to the server, by [the way you picked](#tcp-or-http). Two such machines talk to each other through the server. Everything works, only slower: it is one connection per node, and if a piece gets lost on the way, all that comes after it waits.
+
+You notice it when a service talks a lot to a database on the other machine, or when a volume moves. You hardly notice it with sandboxes, or with a web service that only answers visitors.
+
+The machines go on looking for UDP and move over to it by themselves, without a break. Any one of these is enough:
+
+- **Put both machines in one network,** or install Tailscale on both. They find each other there by themselves.
+- **Let UDP port 51871 in on the node**, in its firewall and at its provider. If it has a public address that Kild does not see, name it: `kild nodes set berlin-1 --address 203.0.113.7`.
+- **Let UDP port 51871 in to the server**, in your router or at your provider. If Kild does not know the public address there, name it: `kild config set cluster.advertise 203.0.113.10`. **Add a node** then has TCP picked, so choose HTTP there if port 7443 stays closed.
 
 ### Address ranges
 
@@ -284,7 +395,9 @@ Everything on this page can be done with an [API](/reference/api/) token:
 | `GET /v1/environments/{env}/volumes/{id}/move` | Where a volume can go, how long it takes, and the move on its way |
 | `POST`, `DELETE` on the same path | Start a move, cancel it. Starting needs `?confirm=true` |
 | `DELETE /v1/environments/{env}/volumes/{id}/copies/{node}?confirm=true` | Delete an old copy |
-| `PATCH /v1/nodes/{id}` | `region`, `public` and `publicAddresses` of a node |
+| `POST /v1/nodes/join-tokens` | The command that adds a machine. `via` is `tcp` or `http`; for TCP, `server` names an address of the server and `keep` uses it for the next nodes too |
+| `PATCH /v1/nodes/join-tokens/{id}` | `via: http` lets a machine that waits with this command go on over HTTP |
+| `PATCH /v1/nodes/{id}` | `region`, `public` and `publicAddresses` of a node; `via`, `server` and `keep` for how it connects |
 
 With `--json`, the commands on this page print the API's answer and do not follow a move.
 
@@ -292,10 +405,11 @@ With `--json`, the commands on this page print the API's answer and do not follo
 
 - The join token holds the fingerprint of your Kild's own certificate authority. The machine compares it before it sends the secret, so somebody in between learns nothing.
 - The machine makes its own key, and the key never leaves it. Its certificate lasts 7 days and is renewed by itself; a removed node is refused at once.
-- A node can do three things on your server: join, renew and hold its connection. It cannot call Kild's API or read other machines' data, and it gets only the variables and files of what runs on it. A node that serves public traffic also gets the certificates and keys of the domains it serves, in a file only root can read, removed when it stops serving or is removed.
+- A node can do five things on your server: join, renew, say that TCP does not get through, hold its connections and pull the images it runs. It cannot call Kild's API or read other machines' data, and it gets only the variables and files of what runs on it. A node that serves public traffic also gets the certificates and keys of the domains it serves, in a file only root can read, removed when it stops serving or is removed.
 - A node gets the names and addresses of the environments it runs, and of no others. Each machine checks what arrives from the others, so a taken-over node cannot send into an environment it does not run, pass for another node, or answer to a name in its place.
 - A node pulls only the images of what runs on it, with a login of its own that ends when it is removed.
 - What containers may reach is set on each machine. A new node starts with the server's **Internet access** and **Also block**; what you allow on the server's own network (**Allow anyway**) is not opened on the node. A later change of these two on the server reaches every connected node within seconds, running services included, and a node that is away gets it as soon as it is back; until then **Nodes** shows a warning on it. What you change on one node alone stays there. A project's own policy (**Egress**) works the same way: its page names the nodes that do not have a change yet. When a project should leave through a gateway that does not work yet, its running services reach nothing outside until it does; they never go on from the machine's own address. Sandboxes and dev boxes get a changed policy with their next start. A node whose agent is older than the server's applies the policy to new connections and closes the open ones only after `kild nodes update berlin-1`.
+- The path that nodes on HTTP come in at answers no web page and no browser, and exists only while a node or an open command does. What stands in front of your Kild can cut it and learns nothing but how much is sent and when. It also tells Kild the caller's address. Kild shows that address and counts refused joins by it, and never decides by it who a machine is.
 - Refused joins are slowed down, limited to 10 per address and hour, and written to the audit log, as is every change to a node.
 - Only instance admins see nodes and their addresses. Others see the names where they pick or read where something runs.
 
@@ -324,16 +438,20 @@ Messages are listed in the words Kild uses, so you can search this page for the 
 
 | You see | What it means | Fix |
 |---|---|---|
-| **refused the connection** | Nothing listens on that address and port | Compare the address with **Settings › Nodes**: the node address has to be open there |
-| **did not answer: a firewall between the two machines** | The connection is dropped on the way | Open TCP port 7443 on the server: `sudo ufw allow 7443/tcp`, and on your provider's firewall page |
-| **does not resolve on this machine** | The node cannot look up the server's name | Use the server's IP address: `kild config set cluster.advertise 203.0.113.7:7443`, then make a new command |
+| **TCP does not get through** | The machine uses TCP, and something in between stops it. The reason follows, and the machine keeps trying | Do what the reason asks for, usually open TCP port 7443 on the server: `sudo ufw allow 7443/tcp`, and on your provider's firewall page. Or choose **Use HTTP instead** |
+| **refused the connection** | Nothing listens on that address and port | Compare the address with **Add a node** on the server. For an address with `https://`, see [below](#joining-over-http) |
+| **did not answer: a firewall between the two machines** | The connection is dropped on the way | The same as for **TCP does not get through** |
+| **took the connection and then ended it** | Some firewalls let the first packet through and then cut, and a server that is restarting does it too | Try again in a minute. If it stays, allow TCP port 7443 in that firewall, or [use HTTP](#tcp-or-http) |
+| **HTTP does not get through either** | The machine reached the server neither way. Both reasons are in the message | Start with the one about HTTP: it needs no open port |
+| **does not resolve on this machine** | The node cannot look up the server's name | Use the server's IP address: **Change…** below the command, or `kild nodes add --via tcp --at 203.0.113.7` |
 | **this server does not know the join token** | It was deleted, or the command is from another Kild | Make a new command on this Kild |
 | **this join token was already used**, **expired** or **was revoked** | Each command works for one machine, for one hour (`cluster.join.ttl`) | Make a new command. **The command did not run** in **Add a node** is the same: nobody used it in time |
 | **the join token was cut short**, **has extra characters** or **is damaged** | Something was lost while copying | Copy the whole command again |
 | **joins from your address were refused, so it has to wait** | More than 10 joins from that address failed within an hour | Wait as long as it says, then use a new command. An admin can raise `cluster.join.max_attempts` |
-| **has no route to** | Often an IPv6 address on a machine with IPv4 only | Set `cluster.advertise` to the server's other address |
+| **has no route to** | Often an IPv6 address on a machine with IPv4 only, or a LAN address from another network | Name another address of the server: **Change…** below the command |
 | **showed another certificate authority** | The address leads to another server, or the command is from an earlier installation | Check the address and copy a new command. No secret was sent |
-| **answered, but not as Kild's node address** | That is the dashboard's port or a proxy | Set `cluster.advertise` to a direct address, then make a new command |
+| **answered, but not as Kild's node address** | That is the dashboard's port or a proxy | Pick **HTTP** in **Add a node**. Or name [the server's own address](#the-address-for-tcp) for TCP |
+| **Unknown flag --via** | The agent on that machine is older than the server | `sudo kild update` there, then run the command again |
 | **this machine's clock is** … **the server's** | A certificate is only valid at the right time | On the machine that is wrong: `sudo timedatectl set-ntp true` |
 | This machine **runs a Kild server** | Its agent works for that server | Use another machine, or uninstall the server there first |
 | This machine is **already a node** | It joined before | To join it again in its place: `kild nodes add --replace <name>`, then run that command on it. If it is a copy of that machine: `sudo kild agent leave`, then join with `--separate` |
@@ -341,11 +459,55 @@ Messages are listed in the words Kild uses, so you can search this page for the 
 | **another node took the name** | A node got that name after the command was made | Make a new command with another name |
 | **the most it allows** | You have as many nodes as `cluster.nodes.max` (100) | Remove one, or raise the setting |
 | **Nodes cannot connect now**, or **The node address could not be opened** | The server cannot listen on its node address: another program has the port, or the port is below 1024 | The message names the program. Stop it, or choose another port: `kild config set cluster.listen :7444` |
-| **This Kild is reached through a tunnel or proxy** | A proxy carries web requests only | `kild config set cluster.advertise 203.0.113.7:7443`, see [the address nodes connect to](#the-address-nodes-connect-to) |
-| **Other machines cannot reach** *localhost*, or **This Kild does not know its own address** | The address in the command would lead each machine to itself, or nowhere | Set `cluster.advertise` the same way |
+| **TCP needs a direct address**, or **This Kild is reached through a tunnel or proxy, which does not carry TCP** | You picked TCP, and the only address Kild knows leads to a tunnel | Name [an address of the server](#the-address-for-tcp) that the machine reaches directly, or pick **HTTP** |
+| **This Kild knows no address of this server that other machines reach** | You opened the dashboard on the server itself, at `localhost` | Name the server's IP or Tailscale address. Or open the dashboard at the address others use |
+| **This address does not work for TCP** | The address leads to the tunnel, is one for web requests, or is `localhost` | Name one that leads straight to the server: its IP in the network both machines are in, its Tailscale address, or its public IP |
+| **Only TCP takes an address** | You named one and picked HTTP | Leave `--at` out, or pick TCP |
+| **HTTP uses the https:// address the dashboard opens with, and this Kild does not know it** | You opened the dashboard without HTTPS, or used the CLI on the server itself | `kild config set server.public_url https://kild.example.com` |
+| **HTTP is switched off for nodes** | `cluster.https.enabled` is off | `kild config set cluster.https.enabled true` |
+| **TCP is switched off for nodes** | `cluster.listen` is `off` | `kild config set cluster.listen :7443` |
+| **No machine can connect over** *HTTP* **now** | That way is not open here. One of the three reasons above follows | Do what it says, or pick the other way |
+| **The address could not be kept** | `cluster.advertise` is fixed in `instance.yaml` or by an environment variable, which the message names | Change it there, or turn **Use it for the next nodes too** off |
+| **No machine waits with this command** | You told a command to go on over HTTP, and no machine has said that TCP is blocked | Run the command for HTTP instead: `kild nodes add --via http` |
+| **Run it on** *berlin-1* **again: it uses HTTP then** | You chose HTTP, but the command does not run on that machine any more | Run the same command there again |
+| **--keep needs --at** | `--keep` keeps the address that `--at` names | Add it: `--at 192.168.1.5`. Or leave `--keep` out |
 | **Adding nodes is switched off** | The nodes flag is off | Turn it on under **Settings › Flags** |
 | **Not ready** | containerd, gVisor or the network is missing, or a test sandbox did not start | Open the node: each failed check has its command. Kild looks again every minute (`cluster.check.retry`), so it becomes ready by itself once that is fixed, or after a slow start. **Run checks** does it at once |
 | **Needs update** | The node is newer than the server, or more than one minor version behind | Update the server first, then `kild nodes update berlin-1` |
+
+### Joining over HTTP
+
+The installer and `kild agent join` say these before anything is changed: **This machine cannot join yet, so nothing was installed.** The join token still works afterwards. To try the connection without joining: `echo <token> | sudo kild agent join - --via http --server 'https://kild.example.com' --check`.
+
+| You see | What it means | Fix |
+|---|---|---|
+| **does not pass WebSockets on** | A proxy dropped the headers that ask for one. nginx does that until it is told otherwise | nginx: the lines from [What has to pass for HTTP](#what-has-to-pass-for-http). Cloudflare: turn **WebSockets** on under **Network** |
+| **Cloudflare Access asks for a sign-in at** | A machine cannot sign in | **Zero Trust › Access controls › Applications**: add the public path `/v1/node-link` to the application of your Kild |
+| **answers** … **with a check for browsers, which a machine cannot pass** | Under Attack mode, a challenge rule or bot protection | **Security › Security rules**: skip the checks for the path `/v1/node-link`. Bot Fight Mode knows no exceptions: turn it off under **Security › Settings** |
+| **Cloudflare's firewall turned this machine away at** | A rule blocks it, by its country or its network for example | **Security › Analytics › Events** names the rule. Skip it for the path `/v1/node-link` |
+| **answered that too many requests came** | A rate limit in front of Kild | Wait a minute. If it stays, leave `/v1/node-link` out of the limit |
+| **asks for a login** … **first, which a machine cannot do** | Authelia, authentik, a password in the proxy | Let the path `/v1/node-link` through without a login |
+| **Cloudflare has no connection to the server behind** | The tunnel does not run | On the server: `kild doctor`, and look at the tunnel |
+| **answers, but what stands in front cannot reach Kild** | The proxy works, Kild behind it does not answer | On the server: `kild doctor`, `sudo systemctl status kild` |
+| **takes in no machine right now** | The Kild there has no node and no open command. The command ran out, or was used | Make a new command |
+| **takes in nodes over TCP only** | `cluster.https.enabled` is off there | Turn it on: `kild config set cluster.https.enabled true`. Or make a command for TCP |
+| **is too old to take in nodes over HTTP** | The server is older than the installer | On the server: `sudo kild update` |
+| **and not as Kild does** | Another program answers at that address | Use the address you open the dashboard with |
+| **refused the connection: nothing takes web requests there** | No web server at that address | The same |
+| **did not answer. Check that it opens in a browser on another machine** | Nothing comes back from that address | If the machine gets out through a proxy only, [name it](#a-machine-behind-a-company-proxy) |
+| **this machine does not trust the certificate of** | The proxy shows one it made itself, or a company's proxy opens HTTPS on the way | Give the proxy a certificate of a public authority, or put yours on the machine: copy it to `/usr/local/share/ca-certificates/kild.example.com.crt`, then `sudo update-ca-certificates` |
+| **is not valid at this machine's time** | The clock is wrong, or the certificate ran out | `sudo timedatectl set-ntp true` on the machine, or renew the certificate |
+| **does not speak HTTPS there** | The address is an `http://` one | Write it with `http://`. What nodes send is encrypted all the same |
+| **opened the connection, and then nothing came through it for** *10s* | Something in between holds the data back | Turn buffering off for the path `/v1/node-link` in the proxy |
+| **ended before Kild had answered** | A proxy cut the connection, or Kild is restarting | It is tried again by itself. If it stays, look at the proxy's log |
+| **only sends machines on, to** *https://kild.example.org* | The dashboard moved, or a proxy redirects to a wrong place | If that is where your Kild is now, use that address. Otherwise correct the redirect in the proxy |
+| **the HTTP proxy** … **of this machine (HTTPS_PROXY) answered** … **instead of connecting to** | The company proxy does not allow that address | Have the name allowed there. For a server that needs no proxy: `NO_PROXY=kild.example.com` |
+| **the HTTP proxy** … **of this machine (HTTPS_PROXY) wants a name and a password, or did not take the ones it got** | The company proxy asks who you are | [Write both into its address](#a-machine-behind-a-company-proxy): `http://user:password@proxy.example.com:3128` |
+| **HTTPS_PROXY on this machine cannot be read as an address** | Usually a character in the password that means something else in an address | Write a space as `%20`, `/` as `%2F`, `#` as `%23`, `?` as `%3F` and `%` as `%25` |
+| **this machine's HTTP proxy (HTTPS_PROXY) cannot be reached on the way to** | The proxy's address is wrong, or it is down | Correct `HTTPS_PROXY`. For a server that needs no proxy: `NO_PROXY=kild.example.com` |
+| **leads into Kild's own network on this machine** | The server's name points at its address in the network between machines, which itself goes through this connection | Give the name its real address in DNS or `/etc/hosts` |
+
+A browser that opens `/v1/node-link` reads **A WebSocket is needed**, **No machine is expected** or **Not for browsers**. That is right: only machines use it.
 
 ### Staying connected
 
@@ -353,6 +515,14 @@ Messages are listed in the words Kild uses, so you can search this page for the 
 
 | You see | What it means | Fix |
 |---|---|---|
+| **TCP does not get through** | A firewall, a router or a provider stops the connection now. The reason follows, and what runs there keeps running | Open TCP port 7443 on the server again, or choose **Use HTTP instead**: [Change it later](#change-it-later) |
+| **It takes what you picked the next time it asks** | You chose another way while TCP was blocked | Nothing. It takes up to 30 seconds (`cluster.reconnect.max_backoff`) |
+| **Its connection over TCP breaks off again and again** | TCP gets through, and something ends each connection soon after, as some firewalls and routers do | Look at the firewall between the two for TCP port 7443, or choose **Use HTTP instead** |
+| **It cannot come back once its connection ends** | Here on the server, the way it uses is switched off or its port is taken. The reason follows | Do what it says, or change how the node connects while it is still there |
+| **The node did not answer** | You chose another way, and the connection ended before the node said how it went | Nothing. Kild tells it again as soon as it is back, and its page says how it connects then |
+| **This address cannot be kept yet** | You named an address for a node that is away, so nobody knows whether it leads to your server | Leave `--keep` out. Once the node is connected, run the command again with it |
+| **It stays on HTTP**, or **It stays on TCP** | The node tried the way you chose, and it did not work, so nothing changed. The reason follows, in the words of [Joining](#joining) or [Joining over HTTP](#joining-over-http) | Fix that, then choose it again |
+| **does not know the two ways yet** | Its agent is older | `kild nodes update berlin-1`, then choose again |
 | **this node's certificate ran out** | It was off for more than 30 days after the certificate ended (`cluster.cert.expired_grace`) | `kild nodes add --replace berlin-1`, then that command on the node. What runs there stays |
 | **Its certificate ran out. It renews by itself when it comes back before** … | It is off, and may still come back until then | Start it before that date |
 | **this machine shows an older certificate** | The machine was restored from a backup, or another one is that node now | The same: `kild nodes add --replace berlin-1` |
@@ -372,7 +542,11 @@ Messages are listed in the words Kild uses, so you can search this page for the 
 | You see | What it means | Fix |
 |---|---|---|
 | **Relayed**, or "through the server" | UDP does not get through in at least one direction | Fine to leave. To make it direct, run the command beside the path, or open UDP port 51871 on both machines |
-| **No connection**, or "cannot talk" | One machine reaches neither the other nor the server over UDP | Run the command shown on the machine it names, then **Test path** |
+| **Over HTTP**, or **Over TCP** | UDP does not get through between the server and that machine | Fine to leave. For [the direct way](#when-udp-does-not-get-through), one open port on one side is enough: the path says which |
+| **Its packets go over** *HTTP* **while UDP is tried** | A machine was just added or came back | Nothing. It is decided within a minute |
+| **only small UDP packets get through** | Something in between, often a VPN or PPPoE, takes no full packets | Run the command shown, `kild config set mesh.mtu 1280`. It applies to all machines |
+| **mesh.carry.enabled is off on the server** (in the agent's log) | The network between machines may use UDP only | `kild config set mesh.carry.enabled true`, or open UDP port 51871 |
+| **No connection**, or "cannot talk" | One machine reaches neither the other nor the server | Run the command shown on the machine it names, then **Test path** |
 | **WireGuard's tools are missing on** *berlin-1*, **so it works alone** | The package is not installed there | Run the command shown, such as `sudo apt-get install -y wireguard-tools`. Kild notices by itself |
 | **The kernel of** *berlin-1* **has no WireGuard** | The module is not loaded, or the kernel is older than 5.6 | On it: `sudo modprobe wireguard`. If that finds nothing, install your system's current kernel and restart the machine |
 | **UDP port** *51871* **and the ones after it are taken** | Another program uses them, often a VPN | Pick a free one for all machines: `kild config set mesh.listen_port 52871`, and open it in your firewalls |
@@ -464,7 +638,7 @@ The check **public traffic** on the node's page says how its router is.
 | **Its router does not have the newest routes** | It did not answer or could not use them. It goes on with the last ones | The reason follows the message. On the node: `sudo systemctl restart kild-agent` |
 | **Its router cannot serve** *a route* | That one route is not possible there | The reason follows. Other routes work |
 | **Its router serves, but gets no new certificates now** | HTTPS works until the certificates it has run out | Look at the server's router (**Components**). Only `n/caddy` as the default router can hand out certificates |
-| **Kild does not know which address visitors reach this node at** | Its connection comes from a private address | `kild nodes set berlin-1 --address 203.0.113.7` |
+| **Kild does not know which address visitors reach this node at** | Its connection comes from a private address, or over HTTP, where the proxy hides it | `kild nodes set berlin-1 --address 203.0.113.7` |
 | **is no address visitors could reach** | You gave a private or local address | Give the machine's public one |
 | **are in no DNS zone it can change, so add** … **to their records** | Kild cannot write those records | Add the address as an A or AAAA record at your provider, or connect it under **Settings › Networking › Domains and DNS** |
 | Visitors read **Kild: nothing answers for this address any more** | The node's router still has an older route. It gets the new ones in a moment | If it lasts, look at the node's **public traffic** check |
@@ -485,8 +659,10 @@ They are under **Nodes**, **Placement** and **Network between nodes** on the Set
 
 | Setting | Default | |
 |---|---|---|
-| `cluster.listen` | empty | Where the server listens for nodes. Empty: port 7443 while there are nodes |
-| `cluster.advertise` | empty | The address nodes connect to. Empty: your Kild's own host name |
+| `cluster.listen` | empty | Where the server listens for nodes on TCP. Empty: port 7443 while one needs it. `off`: HTTP only |
+| `cluster.advertise` | empty | The addresses nodes connect to, separated by commas: for TCP a name or an IP address, for HTTP one with `https://`. Empty: the one you open the dashboard with |
+| `cluster.https.enabled` | on | Nodes may connect over HTTP |
+| `cluster.https.fallback` | off | A node on TCP goes over to HTTP by itself when TCP does not get through |
 | `cluster.join.ttl` | 1 hour | How long a join command works |
 | `cluster.heartbeat.timeout` | 30 seconds | Silence before a node counts as unreachable |
 | `cluster.drain.timeout` | 1 hour | How long moving work away waits before it asks |
@@ -505,9 +681,11 @@ They are under **Nodes**, **Placement** and **Network between nodes** on the Set
 | `mesh.enabled` | on | The network between machines. Off: every machine is on its own |
 | `mesh.listen_port` | 51871 | The UDP port machines reach each other on |
 | `mesh.relay` | `auto` | Talk through the server when there is no direct path. `never` or `always` to decide yourself |
+| `mesh.carry.enabled` | on | Where UDP does not get through, packets go over the node's own connection to the server. Off: UDP or nothing |
+| `mesh.carry.after` | 10 seconds | How long nothing may arrive over UDP before they do |
 | `network.ipv4_pool` | `10.89.0.0/16` | Where environments get their ranges |
 | `network.ipv6` | off | Also give containers an IPv6 address of your installation's own range |
 
 <Aside>
-Nodes are in beta. Joining, dropped connections, restarts, removal, the network between machines, replacing lost replicas and moving volumes have automatic tests. These have not been tried on real hardware yet: machines behind home routers and provider firewalls, a real power cut under load, moving a very large volume, and an arm64 node on an amd64 server. Have a backup before you move a volume that matters.
+Nodes are in beta. Joining, dropped connections, restarts, removal, the network between machines, replacing lost replicas and moving volumes have automatic tests. These have not been tried on real hardware yet: a real Cloudflare Tunnel in front of the server (the tests put nginx in its place), machines behind home routers and provider firewalls, a real power cut under load, moving a very large volume, and an arm64 node on an amd64 server. Have a backup before you move a volume that matters.
 </Aside>

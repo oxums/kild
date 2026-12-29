@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MeshMember, MeshOverview, MeshPath, Node } from "./api";
 import { meshMenu, pathMenu } from "./menus";
-import { addressesText, between, boxAt, changesText, exceptions, exceptionText, headline, LABEL, latencyText, lines, MAX_W, MIN_W, movesText, overlap, pathLabel, picture, pictureHeight, TILE } from "./mesh-logic";
+import { addressesText, between, boxAt, changesText, exceptions, exceptionText, headline, LABEL, latencyText, lines, MAX_W, MIN_W, movesText, overlap, pathLabel, pathTitle, picture, pictureHeight, TILE } from "./mesh-logic";
 
 vi.mock("@/app/router", () => ({ router: { navigate: vi.fn() } }));
 
@@ -11,7 +11,7 @@ const member = (id: string, p: Partial<MeshMember> = {}): MeshMember => ({ id, n
 const net = (ids: string[], not: Record<string, Partial<MeshPath>> = {}, o: Partial<MeshOverview> = {}): MeshOverview => {
   const paths = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => path(a, b, not[`${a}~${b}`])));
   const of = (s: MeshPath["state"]) => paths.filter((p) => p.state === s).length;
-  return { on: true, enabled: true, relay: "auto", members: ids.map((id) => member(id)), total: paths.length, direct: of("direct"), relayed: of("relayed"), down: of("down"), paths, listed: true, moves: [], pool: { ranges: ["10.89.0.0/16"], total: 256, used: 12 }, ...o };
+  return { on: true, enabled: true, relay: "auto", members: ids.map((id) => member(id)), total: paths.length, direct: of("direct"), relayed: of("relayed"), carried: of("carried"), down: of("down"), paths, listed: true, moves: [], pool: { ranges: ["10.89.0.0/16"], total: 256, used: 12 }, ...o };
 };
 
 describe("the picture", () => {
@@ -56,6 +56,9 @@ describe("one path", () => {
   it("is read out with both machines, the state and the latency", () => {
     expect(pathLabel(path("server", "berlin", { state: "relayed", latencyMs: 38.2 }))).toBe("Server to berlin: relayed, 38 milliseconds");
     expect(pathLabel(path("berlin", "attic", { state: "down" }))).toBe("berlin to attic: down");
+    expect(pathLabel(path("server", "home", { state: "carried", via: "http", latencyMs: 30 }))).toBe("Server to home: over HTTP, 30 milliseconds");
+    expect(pathTitle(path("server", "home", { state: "carried", via: "tcp" }))).toBe("Over TCP");
+    expect(pathTitle(path("server", "home"))).toBe("Direct");
   });
   it("copies the addresses of both", () => {
     const m = [member("server", { address: "10.89.255.1" }), member("berlin", { endpoints: ["203.0.113.21:51871", "[2001:db8::21]:51871"] })];
@@ -73,6 +76,11 @@ describe("the sentence for all of it", () => {
     expect(headline(bad)).toMatchObject({ status: "fail", text: "a and c cannot talk.", path: { id: "a~c" } });
     expect(is(net(four, { "a~b": { state: "down" }, "a~c": { state: "down" } }))).toBe("2 of 6 paths are down.");
     expect(is(net(four, { "a~b": { state: "relayed" } }))).toBe("All 6 paths work, 1 of them through the server.");
+  });
+  it("counts what goes over a node's own connection as working, and says so", () => {
+    expect(headline(net(["server", "a"], { "server~a": { state: "carried" } }))).toEqual({ status: "ok", text: "The path works, over a node's own connection." });
+    expect(is(net(four, { "server~a": { state: "carried" }, "server~b": { state: "carried" } }))).toBe("All 6 paths work, 2 of them over the nodes' own connections.");
+    expect(is(net(four, { "server~a": { state: "carried" }, "a~b": { state: "relayed" } }))).toBe("All 6 paths work, 1 through the server and 1 over a node's own connection.");
   });
   it("names a machine that takes no part instead of its paths", () => {
     const o = net(["server", "a", "b"], { "server~a": { state: "down" }, "a~b": { state: "down" } });
@@ -108,6 +116,12 @@ describe("what is not direct, with many machines", () => {
     expect(ids).toHaveLength(o.relayed);
     expect(exceptions(o)).toHaveLength(3);
   });
+  it("names paths over a node's own connection last", () => {
+    const o = net(many, { "server~n01": { state: "carried" }, "server~n02": { state: "carried" }, "n01~n02": { state: "relayed" } });
+    const found = exceptions(o);
+    expect(found.map((x) => [x.state, x.hub?.name, x.paths.length])).toEqual([["relayed", undefined, 1], ["carried", "server", 2]]);
+    expect(exceptionText(found[1]!)).toBe("talks to 2 machines over their own connections");
+  });
   it("leaves relayed paths out while everything is relayed by rule", () => {
     expect(exceptions(net(many, all("n07", { state: "relayed" }), { relay: "always" }))).toEqual([]);
   });
@@ -118,6 +132,7 @@ describe("what is said aloud", () => {
   it("is a change of state, never of latency", () => {
     expect(changesText(was, net(["server", "a", "b", "c"], { "a~b": { latencyMs: 90 } }))).toBe("");
     expect(changesText(was, net(["server", "a", "b", "c"], { "server~b": { state: "down" } }))).toBe("The server and b: down.");
+    expect(changesText(was, net(["server", "a", "b", "c"], { "server~b": { state: "carried", via: "http" } }))).toBe("The server and b: over HTTP.");
   });
   it("is a number when much changed, and nothing for a machine that is new", () => {
     expect(changesText(was, net(["server", "a", "b", "c"], { "a~b": { state: "down" }, "a~c": { state: "down" }, "server~a": { state: "down" } }))).toBe("3 paths changed. 3 of 6 paths are down.");

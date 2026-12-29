@@ -21,15 +21,24 @@ func nodeSetCommand() *cobra.Command {
 	var region string
 	var public bool
 	var addresses []string
+	var how nodeVia
 	c := &cobra.Command{
-		Use: "set <node>", Short: "Change a node's region, or whether it serves public traffic",
+		Use: "set <node>", Short: "Change a node's region, how it connects, or whether it serves public traffic",
 		Long: `--region names where the machine is; services can then ask for replicas per region.
 --public starts a router there with the certificates of the names it serves, and
 publishes the machine's address in the DNS records Kild manages. Whoever controls
 that machine can read and change the traffic of those names: use it only for
 machines you trust. --address says where visitors reach it, when that is not the
-address its connection comes from.`,
+address its connection comes from, or it is connected over HTTP.
+
+--via changes how the machine connects: tcp is faster, http works without an open
+port. The machine proves the new way first. When it does not work, it stays on the
+old one and kild says why. One that is away because tcp is blocked takes http the
+next time it asks. With the id of a join command (kild nodes list) instead of a
+node, --via http lets the machine go on that waits with it.`,
 		Example: `  kild nodes set berlin-1 --region eu-central
+  kild nodes set berlin-1 --via http
+  kild nodes set berlin-1 --via tcp --at 192.168.1.5
   kild nodes set berlin-1 --public --address 203.0.113.7
   kild nodes set berlin-1 --public=false
   kild nodes set server --region eu-west`,
@@ -51,6 +60,9 @@ address its connection comes from.`,
 				}
 				body["publicAddresses"] = list
 			}
+			if err := how.into(body, "kild nodes set "+args[0]); err != nil {
+				return err
+			}
 			if len(body) == 0 {
 				return &cliError{What: "Nothing to change", Why: "No flag was given.", Fix: "Name what to set:", Cmd: "kild nodes set " + args[0] + " --region eu-west", Code: "usage"}
 			}
@@ -64,9 +76,36 @@ address its connection comes from.`,
 					return err
 				}
 			}
-			return nodeAction(cmd, http.MethodPatch, nodePath(args[0], ""), nil, body)
+			c, err := newClient(cmd, true)
+			if err != nil {
+				return err
+			}
+			if strings.HasPrefix(args[0], "kjt_") { // a machine that joins
+				if how.via == "" || len(body) != 1 {
+					return &cliError{What: "Only --via works with a join command", Why: args[0] + " is a command that a machine joins with. It has no other settings before it is a node.", Fix: "Let the machine go on over HTTP:", Cmd: "kild nodes set " + args[0] + " --via http", Code: "usage"}
+				}
+				var t struct {
+					Blocked nodeBlocked `json:"blocked"`
+				}
+				if err := c.do(cmd.Context(), http.MethodPatch, "/v1/nodes/join-tokens/"+url.PathEscape(args[0]), nil, body, &t); err != nil {
+					return err
+				}
+				stderr.step("way", gOK, t.Blocked.next())
+				return nil
+			}
+			var raw json.RawMessage
+			err = withAddress(cmd.Context(), c, body, func() error {
+				sp := stderr.spin("node", "Asking "+args[0]+"…") // again after a question: a change of way takes some seconds
+				defer sp.end(gNone, "")
+				return c.do(cmd.Context(), http.MethodPatch, nodePath(args[0], ""), nil, body, &raw)
+			})
+			if err != nil {
+				return err
+			}
+			return printNode(raw)
 		},
 	}
+	how.flags(c)
 	c.Flags().StringVar(&region, "region", "", `where the machine is, such as eu-west ("" for none)`)
 	c.Flags().BoolVar(&public, "public", false, "it serves public traffic (--public=false: no longer)")
 	c.Flags().StringSliceVar(&addresses, "address", nil, `where visitors reach it, comma-separated or repeated ("": the address its connection comes from)`)

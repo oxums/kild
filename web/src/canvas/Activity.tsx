@@ -1,5 +1,5 @@
 // The project's activity feed (docs/12-ui-ux.md #17): who applied what, which deployments went
-// live, failed or crashed. A button in the canvas bar with an unread dot opens it; entries
+// live, failed or crashed. A button in the canvas bar opens it; entries
 // arrive live ("activity" events on project.<id>) and link to their deployment (logs, diff).
 import { Popover } from "@base-ui/react/popover";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -41,61 +41,29 @@ const KIND: Record<string, { icon: LucideIcon; tone: string }> = {
   "cron.ran": { icon: Clock, tone: "text-fg-muted" },
 };
 
-const seenKey = (pid: string) => `kild.activity.seen.${pid}`;
-const readSeen = (pid: string) => Number(localStorage.getItem(seenKey(pid)) ?? 0);
-
 export function ActivityButton({ envId }: { envId: string }) {
   const view = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => ({ pid: v.environment.projectId }) }).data;
   const pid = view?.pid ?? "";
   const pageSize = useSetting("ui.activity.page_size");
+  // Loaded when somebody reaches for the button, so it is there when it opens.
+  const [wanted, setWanted] = useState(false);
+  const want = () => setWanted(true);
   useTopic(pid ? `project.${pid}` : null);
   const q = useInfiniteQuery({
     queryKey: qk.activity(pid),
     queryFn: ({ pageParam }) => api.activity(pid, pageParam, pageSize),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last) => (last.length < pageSize ? undefined : last.at(-1)?.seq),
-    enabled: !!pid,
+    enabled: !!pid && wanted,
   });
   const items = q.data?.pages.flat() ?? [];
   const envNames = new Map(useProjects().data?.environments.map((e) => [e.id, e.name]));
   const [open, setOpen] = useState(false);
-  const [seen, setSeen] = useState(() => (pid ? readSeen(pid) : 0));
-  const newest = items[0]?.seq ?? 0;
-  const unread = !open && newest > seen && seen > 0;
-  const spring = useSpring("bouncy");
   const popupRef = useRef<HTMLDivElement>(null);
 
-  const onOpenChange = (o: boolean) => {
-    setOpen(o);
-    // Opening and closing both count as reading: entries that arrived while open are seen.
-    if (pid) {
-      localStorage.setItem(seenKey(pid), String(newest));
-      setSeen(newest);
-    }
-  };
-  // First visit: everything so far counts as seen, so the dot means "new since you looked".
-  if (pid && newest && seen === 0) {
-    localStorage.setItem(seenKey(pid), String(newest));
-    setSeen(newest);
-  }
-
   return (
-    <Popover.Root open={open} onOpenChange={onOpenChange}>
-      <span className="relative">
-        <Popover.Trigger render={<IconButton label={unread ? "Activity, new entries" : "Activity"} icon={History} size="icon-sm" className="rounded-full" />} />
-        <AnimatePresence>
-          {unread && (
-            <motion.span
-              aria-hidden
-              className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-accent"
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              exit={{ scale: 0 }}
-              transition={spring}
-            />
-          )}
-        </AnimatePresence>
-      </span>
+    <Popover.Root open={open} onOpenChange={(o) => (want(), setOpen(o))}>
+      <Popover.Trigger render={<IconButton label="Activity" icon={History} size="icon-sm" className="rounded-full" onPointerEnter={want} onFocus={want} />} />
       <Popover.Portal>
         <Popover.Positioner side="top" align="center" sideOffset={10} collisionPadding={12} className="z-50">
           <Popover.Popup

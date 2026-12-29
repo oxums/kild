@@ -27,7 +27,10 @@ func TestWhetherItBuilds(t *testing.T) {
 		}
 		return ""
 	}
-	eventually(t, "it looks by itself", func() bool { return said() != "" && !strings.Contains(said(), "is looking") })
+	eventually(t, "it looks by itself", func() bool {
+		s := said() // first the server's own word: it has not said yet
+		return s != "" && !strings.Contains(s, "is looking") && !strings.Contains(s, "has not said")
+	})
 	is, x := said(), b.r.builds
 	x.mu.Lock()
 	x.code = "something-else"

@@ -1182,8 +1182,8 @@ func TestDestinationNotMounted(t *testing.T) {
 	if r.countNotices("pitr.gap") != 1 {
 		t.Fatal("people were told that objects which are back are gone")
 	}
-	r.on() // else a restore starts with a dump, which the fake has not
-	r.protected()
+	r.on()
+	r.covered() // it streams again: until then a restore starts with a dump, which the fake has not
 	if rows := r.rowsAt(good.Ack); !slices.Equal(rows, r.pg.before(good.Ack)) {
 		t.Fatalf("restored %q", rows)
 	}

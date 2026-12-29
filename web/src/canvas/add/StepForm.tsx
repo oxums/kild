@@ -480,7 +480,7 @@ function PlanCard({ plan, editableName, draft, set, hideItems }: { plan: Plan; e
                 value={draft.name}
                 placeholder={it.name}
                 onChange={(e) => set({ name: e.target.value })}
-                className="h-7 w-auto min-w-16 max-w-56 bg-transparent font-display field-sizing-content text-[14px] shadow-none placeholder:text-fg hover:not-disabled:shadow-[0_0_0_1px_var(--color-line)]"
+                className="h-7 w-auto min-w-16 max-w-56 bg-transparent font-display field-sizing-content text-[14px] shadow-none placeholder:text-fg hover:not-disabled:not-focus-visible:not-aria-invalid:shadow-[0_0_0_1px_var(--color-line)]"
               />
             ) : (
               <span className="truncate font-display text-[14px] text-fg">{it.name}</span>

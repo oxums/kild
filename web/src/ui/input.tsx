@@ -10,9 +10,10 @@ import "./ui.css";
 const field =
   "k-no-ring w-full min-w-0 rounded-sm bg-surface-2 text-[13px] text-fg shadow-[0_0_0_1px_var(--color-line)] outline-none placeholder:text-fg-subtle " +
   "transition-[box-shadow,background-color] duration-[calc(140ms*var(--k-dur,1))] ease-out " +
-  "hover:not-disabled:shadow-[0_0_0_1px_var(--color-line-strong)] " +
+  // Not while it has the focus or an error: a hover rule is stronger than either, and would hide their rings.
+  "hover:not-disabled:not-focus-visible:not-aria-invalid:shadow-[0_0_0_1px_var(--color-line-strong)] " +
   "focus-visible:bg-surface-3 focus-visible:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-accent)_70%,transparent),0_0_0_3px_color-mix(in_oklab,var(--color-accent)_22%,transparent)] focus-visible:outline-none " +
-  "aria-invalid:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-danger)_70%,transparent)] disabled:opacity-50";
+  "aria-invalid:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-danger)_70%,transparent)] aria-invalid:focus-visible:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-danger)_70%,transparent),0_0_0_3px_color-mix(in_oklab,var(--color-danger)_22%,transparent)] disabled:opacity-50";
 
 export type InputProps = InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement>; mono?: boolean };
 

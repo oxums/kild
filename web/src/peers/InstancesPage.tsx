@@ -1,6 +1,8 @@
 // Settings, Instances (D377): every Kild you run, on one page, for instance
-// admins. One card per instance, this one first; below them what is wrong
-// anywhere, newest first, and who may see this instance from another page.
+// admins. One card per instance, this one first; below them who signs in where
+// and who may see this instance from another page. What is wrong anywhere comes
+// last: how long that list is shows only when every instance has answered, and
+// there it pushes nothing away.
 // This browser asks every instance itself, with your own access there, so
 // nobody sees through another person's rights and a slow one holds up only its
 // own card. The server watches the ones you turned Watch on for.
@@ -127,8 +129,8 @@ export function InstancesPage() {
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-2" aria-label="Instances" aria-busy={!list}>
             {list ? (
               <>
-                <SelfCard list={list} alerts={own.data} problem={own.isError} page={page} />
                 <AnimatePresence initial={false} mode="popLayout">
+                  <SelfCard key="self" list={list} alerts={own.data} problem={own.isError} page={page} />
                   {items.map((v, i) => (
                     <PeerCard key={v.peer.id} v={v} asked={asked[i]?.data} at={asked[i]?.dataUpdatedAt ?? 0} list={list} now={now} page={page} onDoctor={setDoctorOf} />
                   ))}
@@ -143,10 +145,10 @@ export function InstancesPage() {
               ))
             )}
           </ul>
-          {items.length > 0 && <Alerts alerts={alerts} waiting={asked.some((a) => a.isPending) || own.isPending} unknown={[...(own.isError ? [list!.self.name] : []), ...items.flatMap((v, i) => (asked[i]?.data && !okOf(asked[i]?.data)?.alerts ? [v.peer.name] : []))]} now={now} items={items} />}
           {/* Also with the page off, while there is one: its sessions may still be open, and this is where they are ended. */}
           {list && (!off || (main && main.state !== "none")) && <SignInSection items={items} a={page.one} />}
           {list && <Origins list={origins.data} error={origins.error} onRetry={() => origins.refetch()} now={now} />}
+          {items.length > 0 && !origins.isPending && <Alerts alerts={alerts} waiting={asked.some((a) => a.isPending) || own.isPending} unknown={[...(own.isError ? [list!.self.name] : []), ...items.flatMap((v, i) => (asked[i]?.data && !okOf(asked[i]?.data)?.alerts ? [v.peer.name] : []))]} now={now} items={items} />}
         </>
       )}
 

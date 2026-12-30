@@ -25,10 +25,13 @@ beforeEach(() => {
 afterEach(() => {
   stopMock();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("mock backend", () => {
   it("sends an image from the machine that built it to the server, and from there to where it runs", async () => {
+    // Layer sizes are random: a tiny image comes down in one tick and never says "downloading".
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
     startMock();
     const server = mockServer()!;
     server.runsOn = () => "ampere-1"; // as src/nodes/mock.ts says it

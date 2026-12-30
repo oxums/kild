@@ -1,7 +1,8 @@
 // The menu of an error, the same in its row, its "…" button and the bulk bar:
 // the fastest first, what deletes last. What cannot be done now stays in place
 // with the reason, so nothing jumps.
-import { Bot, Check, ClipboardCopy, EyeOff, Link2, Merge, PanelRightOpen, RotateCcw, ScrollText, Split, Trash2, UserRound, UserRoundCheck } from "lucide-react";
+import { Check, ClipboardCopy, EyeOff, Link2, Merge, PanelRightOpen, RotateCcw, ScrollText, Split, Trash2, UserRound, UserRoundCheck } from "lucide-react";
+import { AgentIcon } from "@/assistant/AgentIcon";
 import { errorMention, mentionItem } from "@/assistant/mention-menu";
 import type { silencePresets } from "@/monitors/queries";
 import { numList } from "@/traces/settings";
@@ -70,7 +71,7 @@ export function issueMenu(i: IssueView, ui: IssueUi, open?: () => void, gone?: (
     { kind: "submenu", label: "Assign", icon: UserRound, disabled: no, items: assignEntries(list, ui) },
     sep,
     { kind: "item", label: "Show in logs", icon: ScrollText, disabled: noLogs(ops.latestOf(ui.projectId, i) ?? { deployment: i.lastIn, stream: i.kind && "sdk" }), onSelect: () => void ops.showLatest(ui.projectId, i, gone) },
-    { kind: "item", label: "Look into it", icon: Bot, onSelect: () => ops.lookInto(ui.projectId, i) },
+    { kind: "item", label: "Look into it", icon: AgentIcon, onSelect: () => ops.lookInto(ui.projectId, i) },
     mentionItem(errorMention(ui.projectId, i)),
     { kind: "item", label: "Copy link", icon: Link2, onSelect: () => ops.copyLink(ui.projectId, i) },
     { kind: "item", label: "Copy as text", icon: ClipboardCopy, onSelect: () => ops.copyText(ui.projectId, i) },

@@ -1,6 +1,7 @@
 // One error in full, at ?issue=<id>: what Kild knows about it, its stack trace,
 // when it occurred next to the deployments, and the last occurrences.
-import { Bot, Bug, Check, ChevronDown, ChevronRight, EyeOff, RotateCcw, ScrollText, UserRound, Waypoints } from "lucide-react";
+import { Bug, Check, ChevronDown, ChevronRight, EyeOff, RotateCcw, ScrollText, UserRound, Waypoints } from "lucide-react";
+import { AgentIcon } from "@/assistant/AgentIcon";
 import { Link } from "@tanstack/react-router";
 import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
@@ -100,7 +101,7 @@ function Actions({ i, ui, onClose }: { i: IssueView; ui: IssueUi; onClose(): voi
       <Button
         size="sm"
         variant="ghost"
-        icon={Bot}
+        icon={AgentIcon}
         onClick={() => {
           onClose(); // the conversation opens where the sheet is
           ops.lookInto(ui.projectId, i);

@@ -129,8 +129,8 @@ func (demoBackend) Stats(ctx context.Context, _ *connect.Request[containerv1.Sta
 		select {
 		case <-ctx.Done():
 			return nil
-		// Not what is asked: the fake backend's container is the same replica, the newest sample is
-		// the one shown, and with equal intervals it could be the fake's every time.
+		// Not what is asked: the fake backend's container is the same replica, and the newest sample is
+		// the one shown. The fake's come so rarely that the live topic cannot hit them each time.
 		case <-time.After(130 * time.Millisecond):
 		}
 	}
@@ -151,7 +151,7 @@ func TestObservabilityDemo(t *testing.T) {
 	h := newHarness(t)
 	owner := h.setupOwner()
 	inst := config.Ref{Scope: config.ScopeInstance}
-	for k, v := range map[string]any{"logs.buffer.lines": 5, "telemetry.pipeline.flush_interval": 200, "telemetry.collect.stats_interval": 500,
+	for k, v := range map[string]any{"logs.buffer.lines": 5, "telemetry.pipeline.flush_interval": 200, "telemetry.collect.stats_interval": 5000, // the fake container of the same replica; the demo sends every 130 ms
 		"telemetry.collect.discover_interval": 500, "telemetry.metrics.store_interval": 1000} {
 		if err := h.cfg.Set(inst, k, v, ""); err != nil {
 			t.Fatal(k, err)

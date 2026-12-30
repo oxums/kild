@@ -50,7 +50,7 @@ var (
 	setLifeExtendDays = config.NewInt("envs.lifetime.extend_days", 7, lifeScoped, lifeGroup, config.Range(1, 3650), config.UnitOf("days"), config.ClientVisible(),
 		config.Desc("Extend by", "Days the Extend action adds when no number is given (the warning's button)."))
 	setSleepWakeHours = config.NewInt("envs.sleep.wake_hours", 2, lifeScoped, lifeGroup, config.Range(1, 720), config.UnitOf("hours"), config.ClientVisible(),
-		config.Desc("Wake now for", "Hours Wake now keeps a scheduled environment awake when no number is given."))
+		config.Desc("Start keeps it awake for", "Hours Start keeps a scheduled environment awake when no number is given."))
 	setSleepHorizon = config.NewDuration("envs.sleep.next_change_horizon", 8*24*time.Hour, lifeGroup, config.UnitOf("ms"), config.Range(3_600_000, 62*24*3_600_000), config.IsAdvanced(),
 		config.Desc("Next change look-ahead", "How far ahead the next sleep or wake time is searched for display."))
 	setHistoryDeployScan = config.NewInt("envs.history.deployment_scan", 500, config.Range(10, 100_000), config.IsAdvanced(),
@@ -59,7 +59,7 @@ var (
 
 const (
 	jobEnvTick      = "envs.tick"            // self-rebooking: schedules and lifetimes
-	jobEnvSleepNow  = "envs.sleep.reconcile" // one environment's schedule, now (after an edit or Wake now)
+	jobEnvSleepNow  = "envs.sleep.reconcile" // one environment's schedule, now (after an edit or Start)
 	jobLifeDelete   = "envs.lifetime.delete" // final backups, teardown, deletion
 	jobBranchFinish = "envs.branch.finish"   // rotate credentials and run the hook once a copy is up
 )

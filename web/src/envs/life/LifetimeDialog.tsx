@@ -297,9 +297,9 @@ export function LifetimeDialog({
             </div>
             <p className="-mt-3 min-h-[2lh] text-pretty text-fg-muted">
               {mode === "idle"
-                ? `Counts from the last deploy, service-to-service traffic or extension. ${action === "sleep" ? "Sleeping keeps volumes and settings; a request or Wake now brings it back." : ""}`
+                ? `Counts from the last deploy, service-to-service traffic or extension. ${action === "sleep" ? "Sleeping keeps volumes and settings; a request or Start brings it back." : ""}`
                 : action === "sleep"
-                  ? "Sleeping keeps volumes and settings; a request or Wake now brings it back."
+                  ? "Sleeping keeps volumes and settings; a request or Start brings it back."
                   : "Deleting removes the environment and its data for good."}
             </p>
           </fieldset>

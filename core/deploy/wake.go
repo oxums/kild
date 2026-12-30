@@ -53,7 +53,7 @@ var (
 		config.Desc("Wait for the port", "A woken service without a health check gets its requests once it listens on its port, or after this long."),
 		config.UnitOf("ms"), config.Range(0, 600_000), scoped, config.IsAdvanced())
 	setWakeAgain = config.NewDuration("deploy.sleep.retry_after", 30*time.Second,
-		config.Desc("Try again after", "After a wake failed, requests get its reason for this long instead of starting it over and over. Wake now in the dashboard does not wait."),
+		config.Desc("Try again after", "After a wake failed, requests get its reason for this long instead of starting it over and over. Start in the dashboard does not wait."),
 		config.UnitOf("ms"), config.Range(10_000, 3_600_000), scoped, config.IsAdvanced()) // at least until a page that waits has seen it
 )
 

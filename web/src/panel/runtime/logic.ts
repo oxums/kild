@@ -1,4 +1,4 @@
-// When Run now, Sleep now and Wake now are possible, and why not (the reason
+// When Run now, Sleep now and Start are possible, and why not (the reason
 // is shown on the disabled menu entry, palette row and button).
 import type { DeploymentState, Resource } from "@/api/types";
 import { heldByGroup } from "@/data/ha/parts";
@@ -13,7 +13,7 @@ export const scheduleOf = (r: Resource | undefined): string => {
 
 export const isCron = (r: Resource | undefined) => r?.kind === "service" && !!scheduleOf(r);
 
-/** Sleeping, and a wake is under way (the server's "Waking up: …" message, or ours while Wake now waits). */
+/** Sleeping, and a wake is under way (the server's "Waking up: …" message, or ours while Start waits). */
 export const isWaking = (r: Resource | undefined) => isWakingMessage(r?.status?.state, r?.status?.message);
 
 /** A status message after the word the strip shows itself: "Sleeping: no traffic" gives ": no traffic.", another text all of it after a colon. */

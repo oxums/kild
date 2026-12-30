@@ -11,7 +11,7 @@ A service with **Sleep when idle** on stops after a while without traffic. Its c
 
 Turn it on in **Settings › Resources** of the service. **Sleep after** sets how long it has to be quiet (`deploy.sleep.idle_timeout`, 10 minutes, unless the service has its own).
 
-To put it to sleep or wake it by hand, right-click its card and choose **Sleep now** or **Wake now**, or:
+To put it to sleep or wake it by hand, right-click its card and choose **Sleep now** or **Start**, or:
 
 ```sh
 kild sleep web
@@ -45,7 +45,7 @@ Only a browser that opens a page gets this page. Everything else waits for the a
 
 The page then says **Still asleep**, with a reason in one sentence and a **Try again** button, and stops loading by itself. Visitors never see settings, image names or logs. Somebody who came through Kild Access with their Kild account, and has access to the service, also gets **Open the deploy logs**.
 
-The service stays asleep and the next request tries again, but not within `deploy.sleep.retry_after` (30 seconds) of the failure. **Wake now** tries at once. If the process starts and then exits, or never passes its health check, the service is **Crashed**, as after a deploy.
+The service stays asleep and the next request tries again, but not within `deploy.sleep.retry_after` (30 seconds) of the failure. **Start** tries at once. If the process starts and then exits, or never passes its health check, the service is **Crashed**, as after a deploy.
 
 In the dashboard the card shows each step too ("Pulling 42%", "Waiting for room…"), and the panel says why a wake failed, with a button to the logs.
 
@@ -90,12 +90,12 @@ Most of a wake is the service's own start.
 
 A sleeping service is **yellow** with a moon, on its card and on its deployment. It is not a problem and nothing waits for you. While it wakes, a spinner takes the place of the moon; then it is green again.
 
-Its **Deployments** tab says why it sleeps, and has **Wake now**:
+Its **Deployments** tab says why it sleeps, and has **Start**:
 
 | It says | Why | To change it |
 |---|---|---|
 | **no traffic for 10m** | **Sleep when idle** is on | Raise **Sleep after**, or turn it off, in **Settings › Resources** |
-| **put to sleep by hand** | Somebody used **Sleep now** or `kild sleep` | **Wake now** |
+| **put to sleep by hand** | Somebody used **Sleep now** or `kild sleep` | **Start** |
 | **on the environment's schedule** | The environment has a sleep schedule | Change the schedule, or exclude the service from it |
 | **the environment was put to sleep** | Somebody put the whole environment to sleep | Wake the environment |
 | **the environment's lifetime ended** | It is a temporary environment | Extend its lifetime |
@@ -109,11 +109,11 @@ Its **Deployments** tab says why it sleeps, and has **Wake now**:
 
 **"No machine could run it within 10m0s: …"** The rest of the line says what is in the way. A volume lives on one machine: if that is away, bring it back (`kild nodes list`), or restore a backup of the volume elsewhere. If all machines are full, lower the memory limit of a service or add a machine.
 
-**"The registry refused access to …"** The image was pruned, and the registry's login is gone or was changed. Add the login again, then **Wake now**. Until then the service cannot start on this machine.
+**"The registry refused access to …"** The image was pruned, and the registry's login is gone or was changed. Add the login again, then **Start**. Until then the service cannot start on this machine.
 
 **"… was not found in its registry"** The tag was deleted. Deploy the service with a tag that exists.
 
-**"The disk filled up while pulling …" or "not pulling …: only 0.4 GiB free"** Free some space: `kild agent images prune` removes what no service needs, and `df -h` shows what else is there. Then **Wake now**.
+**"The disk filled up while pulling …" or "not pulling …: only 0.4 GiB free"** Free some space: `kild agent images prune` removes what no service needs, and `df -h` shows what else is there. Then **Start**.
 
 **"The download stalled: nothing arrived for 2m0s"** The registry or the network in between stopped answering. Try again. If the connection is just very slow, raise `pullStallMs` of the container component in **Settings › Components**.
 

@@ -1,7 +1,7 @@
 // Runtime actions (cron runs, serverless sleep and wake, pause and resume): the palette, the
 // service node's menu, the panel header menu and the panel's buttons all run
 // these. Imported once by shell/actions.ts.
-import { CalendarClock, Moon, Pause, Play, Sun } from "lucide-react";
+import { CalendarClock, Moon, Pause, Play } from "lucide-react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { EnvironmentView } from "@/api/types";
@@ -47,10 +47,10 @@ registerActions([
   },
   {
     id: "service.wake",
-    title: (c) => (res(c) ? `Wake “${res(c)!.name}” now` : "Wake now"),
+    title: (c) => (res(c) ? `Start “${res(c)!.name}”` : "Start"),
     group: "Service",
-    icon: Sun,
-    keywords: ["serverless", "start", "cold start", "resume"],
+    icon: Play,
+    keywords: ["serverless", "wake up", "cold start", "resume"],
     when: (c) => !cannotWake(res(c)),
     disabled: (c) => one(c) || cannotWake(res(c)),
     run: (c) => wakeNow(envOf(c), c.targets[0]!),

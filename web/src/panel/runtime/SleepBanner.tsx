@@ -1,10 +1,11 @@
 // The strip of a sleeping service (in its Deployments tab) or a paused one (above every tab): one row as tall as its small
 // button, with the reason in full (the server's message; it wraps, it is never cut)
-// and Wake now or Resume. While a wake is under way it says the step it is in with the
-// classic spinner and, while its image is pulled, a bar along its lower edge (D373).
+// and Start or Resume. While a wake is under way there is nothing to press: the classic
+// spinner, and what it waits for only where that takes long (its image, with a bar along
+// the lower edge, or a machine with room; D373).
 // A wake that failed says why and opens the deploy logs. It folds in and out, and
 // between those, with a spring (a state change, not a load: nothing jumps on open).
-import { CircleAlert, Moon, Pause, ScrollText } from "lucide-react";
+import { CircleAlert, Moon, Pause, Play, ScrollText } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Resource } from "@/api/types";
@@ -113,7 +114,7 @@ export function SleepBanner({ envId, resource }: { envId: string; resource: Reso
       show={status?.state === "sleeping"}
       look={waking ? "waking" : failed ? "failed" : "sleeping"}
       lead={waking ? "Waking up…" : failed ? "Couldn't wake up" : "Sleeping"}
-      text={waking ? ` ${wakeStep(status?.message, pull)}` : failed ? `${restOf(status?.message, "Could not wake up")} The next request tries again.` : restOf(status?.message || "the next request or connection wakes it", "Sleeping")}
+      text={waking ? (pullActive(pull) || /pulling|machine/i.test(status?.message ?? "") ? ` ${wakeStep(status?.message, pull)}` : "") : failed ? `${restOf(status?.message, "Could not wake up")} The next request tries again.` : restOf(status?.message || "the next request or connection wakes it", "Sleeping")}
       part={pullActive(pull) ? (pullFraction(pull) ?? 0) : 0}
     >
       {failed && status && (
@@ -121,10 +122,11 @@ export function SleepBanner({ envId, resource }: { envId: string; resource: Reso
           Logs
         </Button>
       )}
-      {/* Not disabled while waking: a second wake joins the same one on the server (wakeOnce), and the busy state blocks double clicks. */}
-      <Button size="xs" variant="primary" onClick={() => wakeNow(envId, resource.id)}>
-        {failed ? "Try again" : "Wake now"}
-      </Button>
+      {!waking && (
+        <Button size="xs" variant="primary" icon={Play} onClick={() => void wakeNow(envId, resource.id)}>
+          {failed ? "Try again" : "Start"}
+        </Button>
+      )}
     </Strip>
   );
 }

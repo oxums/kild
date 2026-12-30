@@ -83,7 +83,7 @@ describe("pause and resume", () => {
 describe("restOf", () => {
   it("keeps the whole reason after the word the strip shows itself", () => {
     expect(restOf("Sleeping: no traffic for 10m. The next request wakes it", "Sleeping")).toBe(": no traffic for 10m. The next request wakes it.");
-    expect(restOf("Sleeping on the environment's schedule. The schedule or Wake now wakes it", "Sleeping")).toBe(" on the environment's schedule. The schedule or Wake now wakes it.");
+    expect(restOf("Sleeping on the environment's schedule. The schedule or Start wakes it", "Sleeping")).toBe(" on the environment's schedule. The schedule or Start wakes it.");
     expect(restOf("the next request wakes it", "Sleeping")).toBe(": the next request wakes it.");
     expect(restOf("Paused by Ada", "Paused")).toBe(" by Ada.");
   });

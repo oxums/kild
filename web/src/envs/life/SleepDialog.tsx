@@ -3,9 +3,9 @@
 // the windows when the environment is awake, in one time zone; outside them
 // services stop (databases last) and keep their data. A week strip shows the
 // result live while editing; per service: exclude, or let a request wake it.
-// Wake now / Sleep now act at once.
+// Start / Sleep now act at once.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlarmClock, Moon, Plus, Sun, X } from "lucide-react";
+import { AlarmClock, Moon, Play, Plus, Sun, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { envQuery, useProjects } from "@/api/queries";
 import type { EnvironmentView } from "@/api/types";
@@ -256,16 +256,16 @@ export function SleepDialog({
       onOpenChange={(o) => !o && onClose()}
       size="lg"
       title={`Sleep schedule of “${env?.name ?? "environment"}”`}
-      description="Outside its awake windows the environment's services stop and its databases stop last; volumes and data stay. It wakes on time, with Wake now, or on a request where allowed."
+      description="Outside its awake windows the environment's services stop and its databases stop last; volumes and data stay. It wakes on time, with Start, or on a request where allowed."
       footer={
         <>
           <Button
             variant="secondary"
-            icon={Sun}
+            icon={Play}
             onClick={() => act(true)}
             className="mr-0"
           >
-            Wake now
+            Start
           </Button>
           <Button
             variant="ghost"

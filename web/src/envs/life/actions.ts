@@ -7,7 +7,7 @@ import {
   GitFork,
   Hourglass,
   Moon,
-  Sun,
+  Play,
   TimerReset,
 } from "lucide-react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
@@ -133,10 +133,10 @@ registerActions([
   },
   {
     id: "env.wakeNow",
-    title: (c) => named(c, (n) => `Wake “${n}” now`, "Wake environment now"),
+    title: (c) => named(c, (n) => `Start “${n}”`, "Start environment"),
     group: "Environment",
-    icon: Sun,
-    keywords: ["start", "resume", "wake up"],
+    icon: Play,
+    keywords: ["resume", "wake up", "wake now"],
     disabled: needEnv,
     run: (c) => void sleepWake(c, true),
   },

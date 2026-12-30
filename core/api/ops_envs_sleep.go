@@ -189,7 +189,7 @@ func (s *Server) registerEnvsSleep() {
 	huma.Register(s.api, huma.Operation{OperationID: "sleep-environment", Method: http.MethodPost, Path: "/v1/environments/{id}/sleep", Tags: tags,
 		Summary: "Put an environment to sleep now",
 		Description: "Every running service and database stops (dependents first, databases last); volumes, variables and deployments stay. " +
-			"Each wakes on its next request, or all at once with POST /wake. A Wake now override of its schedule ends."},
+			"Each wakes on its next request, or all at once with POST /wake. A Start override of its schedule ends."},
 		func(ctx context.Context, in *idPath) (*struct{ Body *SleepView }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -264,7 +264,7 @@ func describeWindows(sch *envs.SleepSchedule) string {
 
 type envArgs struct {
 	EnvironmentID string `json:"environmentId"`
-	WakeAll       bool   `json:"wakeAll,omitempty"`  // Wake now: every sleeping deployment, schedule or not
+	WakeAll       bool   `json:"wakeAll,omitempty"`  // Start: every sleeping deployment, schedule or not
 	SleepAll      bool   `json:"sleepAll,omitempty"` // Sleep now
 }
 
@@ -351,7 +351,7 @@ func (s *Server) reconcileOne(ctx context.Context, now time.Time, sch *envs.Slee
 		}
 		slept, f := s.sleepEnv(ctx, e, func(resID string, d *domain.Deployment) bool {
 			return slices.Contains(sch.Exclude, resID) || slices.Contains(sch.Slept, d.ID)
-		}, "Sleeping on the environment's schedule. The schedule or Wake now wakes it")
+		}, "Sleeping on the environment's schedule. The schedule or Start wakes it")
 		failed = f
 		if len(slept) > 0 {
 			sch.Slept, changed = append(sch.Slept, slept...), true
@@ -392,7 +392,7 @@ func (s *Server) reconcileOne(ctx context.Context, now time.Time, sch *envs.Slee
 
 // wakeHint tells a client of a scheduled-asleep service how to get it back.
 func wakeHint(sch *envs.SleepSchedule) string {
-	return "It wakes on schedule, with Wake now in the dashboard, or with POST /v1/environments/" + sch.EnvironmentID + "/wake"
+	return "It wakes on schedule, with Start in the dashboard, or with POST /v1/environments/" + sch.EnvironmentID + "/wake"
 }
 
 // sleepWakeGuard refuses a request's wake of a service the schedule keeps

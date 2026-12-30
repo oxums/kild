@@ -1,4 +1,4 @@
-// Run now, Stop, Sleep now and Wake now: one behaviour for the canvas menu,
+// Run now, Stop, Sleep now and Start: one behaviour for the canvas menu,
 // the palette, the panel buttons and the cron tab. Each says what happened in
 // a toast; failures carry the server's what/why/fix (errorText).
 import { ApiError } from "@/api/api";
@@ -79,7 +79,7 @@ export async function sleepNow(envId: string, id: string): Promise<void> {
     toast({
       title: `${name} is asleep`,
       description: "Its next request or TCP connection wakes it, and waits while it starts.",
-      action: { label: "Wake now", onClick: () => void wakeNow(envId, id) },
+      action: { label: "Start", onClick: () => void wakeNow(envId, id) },
     });
   } catch (e) {
     toast({ title: `Couldn't put ${name} to sleep`, description: errorText(e), tone: "danger" });

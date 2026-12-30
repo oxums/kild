@@ -270,7 +270,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
     actionItem("panel.open_url"),
     { kind: "separator" },
     ...(isCron(r) ? [actionItem("service.runCron", { targets: [r.id] }, "Run now")] : []),
-    ...(r.kind === "static" ? [] : [r.status?.state === "sleeping" ? actionItem("service.wake", { targets: [r.id] }, "Wake now") : actionItem("service.sleep", { targets: [r.id] }, "Sleep now")]), // a static site has no process to sleep
+    ...(r.kind === "static" ? [] : [r.status?.state === "sleeping" ? actionItem("service.wake", { targets: [r.id] }, "Start") : actionItem("service.sleep", { targets: [r.id] }, "Sleep now")]), // a static site has no process to sleep
     ...(r.kind === "function" || (r.kind === "service" && !isCron(r)) ? [pauseItem(envId, r)] : []),
     { kind: "separator" },
     actionItem("panel.close"),

@@ -1,7 +1,7 @@
 // The in-browser runtime backend (?mock=1), faithful to core/api/ops_files.go:
 // cron views with next firings, manual and scheduled runs that publish
 // cron.run on env.<id> (once at start, once at the end, same id), Stop, and
-// serverless Sleep now / Wake now on the serving deployment with the server's
+// serverless Sleep now / Start on the serving deployment with the server's
 // messages. Runs live in memory (a reload forgets them, like a fresh history).
 //
 // Wakes go through every step in turn (D373), one more with each wake of a service:

@@ -23,7 +23,7 @@ import (
 //     matches, and the window starts at the first minute that exists.
 //   - Okteto's sleep mode and Kild's own serverless sleep: a sleeping service
 //     keeps its volumes and can be woken by a request (per service, opt in),
-//     and "Wake now for N hours" overrides the schedule once.
+//     and "Start for N hours" overrides the schedule once.
 
 // RecordSleep is the store record kind holding one environment's schedule (ID = environment id).
 const RecordSleep = "envs.sleep"
@@ -49,8 +49,8 @@ type SleepSchedule struct {
 	Windows       []Window `json:"windows" doc:"When the environment is awake; outside every window it sleeps."`
 	// Per service.
 	Exclude       []string `json:"exclude" doc:"Resource ids the schedule never puts to sleep."`
-	WakeOnRequest []string `json:"wakeOnRequest" doc:"Resource ids a request may wake during sleep hours. Others stay asleep and answer 503 until the schedule or Wake now wakes them."`
-	// WakeUntil keeps the environment awake until then ("Wake now for N hours").
+	WakeOnRequest []string `json:"wakeOnRequest" doc:"Resource ids a request may wake during sleep hours. Others stay asleep and answer 503 until the schedule or Start wakes them."`
+	// WakeUntil keeps the environment awake until then ("Start for N hours").
 	WakeUntil *time.Time `json:"wakeUntil,omitempty"`
 
 	// Reconciler state (read-only through the API).

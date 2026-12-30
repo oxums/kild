@@ -3,6 +3,7 @@ package container
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/containerd/containerd/api/services/tasks/v1"
 	containerd "github.com/containerd/containerd/v2/client"
@@ -42,6 +43,32 @@ type noTasks struct{ tasks.TasksClient }
 
 func (noTasks) Get(context.Context, *tasks.GetRequest, ...grpc.CallOption) (*tasks.GetResponse, error) {
 	return nil, status.Error(codes.NotFound, "no task")
+}
+
+// A shim that did not say in time how its container is does not mean that the
+// container is gone, whatever a release of containerd makes of it.
+func TestSlowState(t *testing.T) {
+	late := status.Error(codes.DeadlineExceeded, "context deadline exceeded")
+	over, cancel := context.WithDeadline(t.Context(), time.Now())
+	defer cancel()
+	for what, c := range map[string]struct {
+		ctx  context.Context
+		req  any
+		said error
+		want string // the process whose state is unknown. "": the error stays
+	}{
+		"a container":              {t.Context(), &tasks.GetRequest{ContainerID: "k-x"}, late, "k-x"},
+		"a command in it":          {t.Context(), &tasks.GetRequest{ContainerID: "k-x", ExecID: "e-1"}, late, "e-1"},
+		"one nobody waits for":     {over, &tasks.GetRequest{ContainerID: "k-x"}, late, ""},
+		"one that is gone":         {t.Context(), &tasks.GetRequest{ContainerID: "k-x"}, status.Error(codes.NotFound, "no task"), ""},
+		"a kill that was too slow": {t.Context(), &tasks.KillRequest{ContainerID: "k-x"}, late, ""},
+	} {
+		var got tasks.GetResponse
+		err := slowState(c.ctx, "", c.req, &got, nil, func(context.Context, string, any, any, *grpc.ClientConn, ...grpc.CallOption) error { return c.said })
+		if got.Process.GetID() != c.want || got.Process.GetPid() != 0 || (err == nil) != (c.want != "") {
+			t.Errorf("%s: %v, %v", what, &got, err)
+		}
+	}
 }
 
 // An apply that ends while the workloads are read shows what it made. Before,

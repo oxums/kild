@@ -13,9 +13,14 @@ import (
 	"time"
 
 	apievents "github.com/containerd/containerd/api/events"
+	"github.com/containerd/containerd/api/services/tasks/v1"
+	"github.com/containerd/containerd/api/types/task"
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/errdefs"
 	"github.com/containerd/typeurl/v2"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/lu2000luk/kild/core/image"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -51,7 +56,8 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cl, err := containerd.New(c.ContainerdAddress, containerd.WithDefaultNamespace(c.Namespace), containerd.WithTimeout(5*time.Second))
+	cl, err := containerd.New(c.ContainerdAddress, containerd.WithDefaultNamespace(c.Namespace), containerd.WithTimeout(5*time.Second),
+		containerd.WithExtraDialOpts([]grpc.DialOption{grpc.WithChainUnaryInterceptor(slowState)}))
 	if err == nil {
 		_, err = cl.Version(cctx)
 	}
@@ -87,6 +93,28 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 	go b.watchEvents()
 	b.adopt(b.ctx)
 	return nil
+}
+
+// slowState is for a container whose shim is busy. containerd waits 2 s for its state.
+// After that most releases call it unknown, but 2.3.0 to 2.3.7 and 2.4.0 to 2.4.2 answer
+// with an error, and one of those counts as "no task", also in containerd's own client:
+// a removal would delete the record of a container that still runs. Upstream went back
+// for that reason (containerd commit 61ddbd7219c2).
+func slowState(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, send grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	err := send(ctx, method, req, reply, cc, opts...)
+	if get, ok := req.(*tasks.GetRequest); ok && status.Code(err) == codes.DeadlineExceeded && !timeOver(ctx) {
+		reply.(*tasks.GetResponse).Process = &task.Process{ID: cmp.Or(get.ExecID, get.ContainerID)}
+		return nil
+	}
+	return err
+}
+
+// timeOver reports whether a context's time is over, by the clock. Its own Err says
+// so only once its timer has run. Containerd is told the same limit and can be there
+// first, and its client passes that on as if what it waited for had ended.
+func timeOver(ctx context.Context) bool {
+	end, limited := ctx.Deadline()
+	return ctx.Err() != nil || limited && !time.Now().Before(end)
 }
 
 func (b *backend) health(ctx context.Context) error {

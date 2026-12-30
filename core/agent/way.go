@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"slices"
 	"time"
@@ -21,6 +23,7 @@ import (
 // Whether this machine connects over TCP or over HTTP is a person's choice (D426),
 // and the agent never changes it by itself. Where TCP does not get through, it says
 // so at the dashboard's address, and goes over to HTTP when it is told to there.
+// Tailscale (D463) is TCP here: only the addresses differ.
 
 // adopt puts the addresses the server gives in front of the known ones, and has
 // this machine connect by via from now on ("": as before). Both are kept on disk:
@@ -42,7 +45,13 @@ func (r *remote) adopt(via string, addrs []string) error {
 	}
 	next := *r.id
 	next.Via, next.Servers = cmp.Or(via, next.Via), slices.Clone(addrs)
+	// Over to Tailscale or back (D463): both are TCP, so an old address of the other one
+	// would take this machine back there without a word.
+	over := via == link.ViaTCP && len(link.Only(via, addrs)) > 0 && slices.ContainsFunc(slices.Concat(addrs, r.id.Servers), onTailnet)
 	for _, a := range r.id.Servers {
+		if over && link.Via(a) == via {
+			continue
+		}
 		if !slices.Contains(next.Servers, a) && len(next.Servers) < maxServers {
 			next.Servers = append(next.Servers, a)
 		}
@@ -55,6 +64,12 @@ func (r *remote) adopt(via string, addrs []string) error {
 	}
 	r.id = &next
 	return nil
+}
+
+// onTailnet: an address (link.Address) that is one of a tailnet.
+func onTailnet(addr string) bool {
+	host, _, _ := net.SplitHostPort(addr)
+	return link.Tailnet(host)
 }
 
 // maxServers is how many addresses are kept.
@@ -121,10 +136,12 @@ func (r *remote) reportBlocked(ctx context.Context) (removed bool) {
 			continue
 		}
 		wait = min(2*max(wait, every), max(every, r.longest()))
-		d, err := r.dialer(r.identity())
+		id := r.identity()
+		d, err := r.dialer(id)
 		if err != nil {
 			continue // renewLoop says why
 		}
+		errors.As(tailnetSays(ctx, r.cfg, id.Servers, why), &why)
 		res, err := report(ctx, d, ask, get(r.cfg, link.SetHeartbeatTimeout), why, &nodev1.ReportBlockedRequest{BootId: r.boot, Waits: true})
 		if ref, ok := link.RefusalOf(err); ok && ref.Code == "removed" {
 			r.gone(err)
@@ -134,13 +151,13 @@ func (r *remote) reportBlocked(ctx context.Context) (removed bool) {
 			via := ""
 			if res.UseHttp {
 				via = link.ViaHTTP
-				r.log.Info("TCP does not get through, and the server says to use HTTP: this machine connects that way from now on")
+				r.log.Info("the server's address does not get through, and the server says to use HTTP: this machine connects that way from now on", "address", why.Addr)
 			}
 			err = r.adopt(via, res.ServerAddresses)
 		}
 		if err != nil && ctx.Err() == nil && err.Error() != lastWhy {
 			lastWhy = err.Error()
-			r.log.Warn("saying at the dashboard's address that TCP does not get through; trying again", "err", err)
+			r.log.Warn("saying at the dashboard's address that the server's own does not get through; trying again", "address", why.Addr, "err", err)
 		}
 	}
 }
@@ -155,17 +172,24 @@ func (n *nodeService) SetVia(ctx context.Context, req *connect.Request[nodev1.Se
 	}
 	addrs := link.Only(via, req.Msg.ServerAddresses)
 	r.mu.Lock()
-	if len(addrs) == 0 && r.id != nil {
+	if len(addrs) == 0 && r.id != nil { // the server knows none
 		addrs = r.known(via)
+		if slices.ContainsFunc(addrs, onTailnet) { // nobody picked Tailscale, and the server's name there looks like any other
+			addrs = slices.DeleteFunc(addrs, func(a string) bool {
+				host, _, _ := net.SplitHostPort(a)
+				_, err := netip.ParseAddr(host)
+				return err != nil || onTailnet(a)
+			})
+		}
 	}
 	r.mu.Unlock()
 	if len(addrs) == 0 {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("this machine knows no address of the server for that way"))
 	}
 	if err := r.try(ctx, addrs); err != nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		return nil, connect.NewError(connect.CodeFailedPrecondition, tailnetSays(ctx, r.cfg, addrs, err))
 	}
-	if err := r.adopt(via, req.Msg.ServerAddresses); err != nil {
+	if err := r.adopt(via, addrs); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("save it on that machine: %w", err))
 	}
 	r.log.Info("this machine connects another way from now on", "via", via, "addresses", addrs)
@@ -236,14 +260,16 @@ func (o JoinOptions) way() (via string, all []string, err error) {
 	switch {
 	case via == "" && len(all) > 0:
 		via = link.Via(all[0])
-	case via != link.ViaTCP && via != link.ViaHTTP:
-		return "", nil, fmt.Errorf("%q is no way to connect. Give --via tcp or --via http", via)
+	case via != link.ViaTCP && via != link.ViaHTTP && via != link.ViaTailscale:
+		return "", nil, fmt.Errorf("%q is no way to connect. Give --via tcp, --via http or --via tailscale", via)
 	}
 	switch {
 	case len(link.Only(via, all)) > 0:
 		return via, all, nil
 	case via == link.ViaHTTP:
 		return "", nil, errors.New("HTTP needs the address the dashboard opens with, such as --server https://kild.example.com")
+	case via == link.ViaTailscale:
+		return "", nil, errors.New("--via tailscale needs the server's address on the tailnet, such as --server 100.64.0.2")
 	}
 	return "", nil, errors.New("TCP needs an address that leads straight to the server, such as --server 203.0.113.7")
 }
@@ -254,7 +280,9 @@ func (o JoinOptions) way() (via string, all []string, err error) {
 // TCP that does not get through is reported at the dashboard's address when the
 // command names it (D426). With blocked, which is then told why, Reach goes on
 // until TCP works, somebody picks HTTP on the server, the token is over, or ctx
-// ends. Without it, it fails at once. It returns the way to join by.
+// ends. Without it, it fails at once. It returns the way to join by. The same goes
+// for Tailscale, where this machine's own often is the reason: blocked hears of each
+// new one.
 func Reach(ctx context.Context, cfg *config.Resolver, o JoinOptions, blocked func(error)) (string, error) {
 	d, t, err := o.dialer(cfg)
 	if err != nil {
@@ -267,19 +295,24 @@ func Reach(ctx context.Context, cfg *config.Resolver, o JoinOptions, blocked fun
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	dial := func() error {
-		one := *d
+		one, kind, words := *d, "", ""
+		if via == link.ViaTailscale {
+			if kind, words = ownTailscale(ctx, cfg, all); kind != "" && kind != "tailscale_rules" {
+				one.Timeout = one.Stagger // hardly worth a wait: only where another machine passes the tailnet on
+			}
+		}
 		conn, err := one.Dial(ctx, link.Only(via, all))
 		if err == nil {
 			_ = conn.Close()
 		}
-		return err
+		return unanswered(err, kind, words)
 	}
 	err = dial()
 	ask, why := link.Only(link.ViaHTTP, all), (*link.DialError)(nil)
 	if err == nil || via == link.ViaHTTP || len(ask) == 0 || !errors.As(err, &why) {
 		return via, err
 	}
-	every, open := get(cfg, link.SetAsk), make(chan struct{}, 1)
+	every, open, news := get(cfg, link.SetAsk), make(chan struct{}, 1), make(chan error)
 	for first := true; ; first = false {
 		asker := *d
 		res, rerr := report(ctx, &asker, ask, get(cfg, link.SetHeartbeatTimeout), why, &nodev1.ReportBlockedRequest{TokenId: t.ID, Secret: t.Secret, Waits: blocked != nil})
@@ -298,22 +331,38 @@ func Reach(ctx context.Context, cfg *config.Resolver, o JoinOptions, blocked fun
 		}
 		if first {
 			blocked(err)
-			go func() { // somebody may open the port meanwhile
-				for dial() != nil {
+			go func() { // somebody may open the port meanwhile, or sign this machine in
+				for last := err; ; {
+					now := dial()
+					if now == nil {
+						open <- struct{}{}
+						return
+					}
+					if via == link.ViaTailscale && now.Error() != last.Error() {
+						last = now
+						select {
+						case news <- now:
+						case <-ctx.Done():
+							return
+						}
+					}
 					select {
 					case <-ctx.Done():
 						return
 					case <-time.After(every):
 					}
 				}
-				open <- struct{}{}
 			}()
 		}
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case <-open:
-			return link.ViaTCP, nil
+			return via, nil
+		case now := <-news:
+			if errors.As(now, &why) {
+				blocked(now)
+			}
 		case <-time.After(every):
 		}
 	}

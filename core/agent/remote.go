@@ -669,7 +669,7 @@ func call[T any](ctx context.Context, d *link.Dialer, servers []string, most tim
 type JoinOptions struct {
 	Token    string
 	Servers  []string
-	Via      string // link.ViaTCP or link.ViaHTTP; "": where the first server leads
+	Via      string // link.ViaTCP, link.ViaHTTP or link.ViaTailscale; "": where the first server leads
 	Replace  bool   // take the place of the node this machine was
 	Separate bool   // another machine than the node with the same machine id
 }
@@ -725,7 +725,7 @@ func Join(ctx context.Context, cfg *config.Resolver, o JoinOptions) (*link.Ident
 	for try := range 2 {
 		res, err = call(ctx, d, link.Only(via, all), get(cfg, link.SetHeartbeatTimeout), func(ctx context.Context, cl nodev1connect.NodeServiceClient) (*connect.Response[nodev1.JoinResponse], error) {
 			root = d.Root()
-			return cl.Join(ctx, connect.NewRequest(&nodev1.JoinRequest{TokenId: t.ID, Secret: t.Secret, Csr: csr, Facts: facts(t.RootHash), Replace: o.Replace, Separate: o.Separate}))
+			return cl.Join(ctx, connect.NewRequest(&nodev1.JoinRequest{TokenId: t.ID, Secret: t.Secret, Csr: csr, Facts: facts(t.RootHash), Replace: o.Replace, Separate: o.Separate, Via: via}))
 		})
 		_, refused := link.RefusalOf(err)
 		var de *link.DialError
@@ -737,7 +737,7 @@ func Join(ctx context.Context, cfg *config.Resolver, o JoinOptions) (*link.Ident
 	if err != nil {
 		return nil, err
 	}
-	id := &link.Identity{NodeID: res.Msg.NodeId, Name: res.Msg.Name, Via: via, Root: root, Certificate: res.Msg.Certificate, Key: key, JoinedAt: time.Now().UTC()}
+	id := &link.Identity{NodeID: res.Msg.NodeId, Name: res.Msg.Name, Via: link.Under(via), Root: root, Certificate: res.Msg.Certificate, Key: key, JoinedAt: time.Now().UTC()}
 	id.Proxy, id.NoProxy = link.ProxyFromEnvironment()
 	id.Servers = slices.Clone(res.Msg.ServerAddresses)
 	for _, a := range all { // those of the other way too: where TCP is blocked, it is said there

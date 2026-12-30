@@ -33,6 +33,7 @@ import (
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/lu2000luk/kild/core/tailscale"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
 	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
@@ -70,6 +71,8 @@ type server struct {
 	public atomic.Pointer[string]        // the dashboard's address, for machines that use HTTP (remote_https_test.go)
 	ready  func(*nodes.Service)          // called before the start
 	live   atomic.Pointer[nodes.Service] // s, for the proxy in front
+
+	tailscale func(context.Context) (*tailscale.Status, *tailscale.Prefs, error) // the server's own; nil: it has none
 }
 
 func newServer(t *testing.T, change ...func(*server)) *server {
@@ -113,7 +116,7 @@ func (v *server) start(settings map[string]any) {
 		}
 		return ""
 	}
-	v.s = nodes.New(nodes.Options{Store: st, Config: v.cfg, Logger: slog.New(slog.DiscardHandler), Version: "1.4.0", Host: func(context.Context) string { return "127.0.0.1" }, Public: public})
+	v.s = nodes.New(nodes.Options{Store: st, Config: v.cfg, Logger: slog.New(slog.DiscardHandler), Version: "1.4.0", Host: func(context.Context) string { return "127.0.0.1" }, Public: public, Tailscale: v.tailscale})
 	if v.ready != nil {
 		v.ready(v.s)
 	}

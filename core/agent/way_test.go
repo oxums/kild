@@ -29,6 +29,7 @@ type gate struct {
 	addr  string
 	mu    sync.Mutex
 	shut  bool
+	mute  bool          // it takes connections and says nothing, as behind a tailnet's rules
 	after time.Duration // 0: it does not
 	open  map[net.Conn]struct{}
 }
@@ -48,6 +49,12 @@ func newGate(t *testing.T, ip, to string) *gate {
 			}
 			s, err := net.Dial("tcp", to)
 			g.mu.Lock()
+			if g.mute && err == nil {
+				g.open[c] = struct{}{}
+				_ = s.Close()
+				g.mu.Unlock()
+				continue
+			}
 			if g.shut || err != nil {
 				_ = c.Close()
 				if err == nil {
@@ -475,7 +482,9 @@ func TestWayOfACommand(t *testing.T) {
 		{"tcp", []string{"https://kild.example.com", "10.0.0.1:9000"}, "tcp https://kild.example.com 10.0.0.1:9000"},
 		{"http", []string{"10.0.0.1"}, "HTTP needs the address the dashboard opens with, such as --server https://kild.example.com"},
 		{"tcp", []string{"https://kild.example.com"}, "TCP needs an address that leads straight to the server, such as --server 203.0.113.7"},
-		{"udp", []string{"10.0.0.1"}, `"udp" is no way to connect. Give --via tcp or --via http`},
+		{"tailscale", []string{"100.64.0.2", "https://kild.example.com"}, "tailscale 100.64.0.2:7443 https://kild.example.com"},
+		{"tailscale", []string{"https://kild.example.com"}, "--via tailscale needs the server's address on the tailnet, such as --server 100.64.0.2"},
+		{"udp", []string{"10.0.0.1"}, `"udp" is no way to connect. Give --via tcp, --via http or --via tailscale`},
 	} {
 		via, all, err := JoinOptions{Via: x.via, Servers: x.servers}.way()
 		got := strings.Join(append([]string{via}, all...), " ")

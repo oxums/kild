@@ -123,18 +123,46 @@ function bump(keys?: string[]) {
 
 // Whether the server has said the values of all settings, and of the dashboard's own.
 let answered = false;
+// Settings with a change on its way: how many, and what the server said last.
+const edits = new Map<string, { open: number; saved: ResolvedSetting }>();
 let heard = false;
 
 export function loadResolved(values: ResolvedSetting[]) {
   heard = true;
-  for (const v of values) resolved.set(v.key, v);
+  for (const v of values) {
+    const e = edits.get(v.key);
+    if (e) e.saved = v;
+    else resolved.set(v.key, v);
+  }
   bump();
 }
 
-/** Apply a value locally (optimistic, or from a live config.changed event). */
+/** Apply a value locally (optimistic). What the server says goes through hearResolved. */
 export function putResolved(v: ResolvedSetting) {
   resolved.set(v.key, v);
   bump([v.key]);
+}
+
+/** A change begins: until its releaseEdit, what the server says waits, so an answer to an older change never undoes a newer one. */
+export function holdEdit(key: string, saved: ResolvedSetting | undefined) {
+  const e = edits.get(key);
+  if (e) e.open++;
+  else edits.set(key, { open: 1, saved: saved ?? { key, source: "default" } });
+}
+
+/** A change is over, saved or not. After the last one the setting shows what the server said. */
+export function releaseEdit(key: string) {
+  const e = edits.get(key);
+  if (!e || --e.open) return;
+  edits.delete(key);
+  putResolved(e.saved);
+}
+
+/** A value from the server: an answer or a live config.changed event. */
+export function hearResolved(v: ResolvedSetting) {
+  const e = edits.get(v.key);
+  if (e) e.saved = v;
+  else putResolved(v);
 }
 
 export function subscribeSetting(key: string, f: Listener): () => void {

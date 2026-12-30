@@ -41,7 +41,7 @@ import type {
 } from "@/api/types";
 import { applyTraffic } from "@/canvas/wireset";
 import type { Event } from "@/gen/kild/live/v1/live_pb";
-import { getSetting, loadResolved, putResolved } from "@/settings/store";
+import { getSetting, hearResolved, loadResolved } from "@/settings/store";
 import type { ResolvedSetting } from "@/settings/types";
 import { metricsStore, wireStore } from "./stores";
 import type { LiveClient } from "./client";
@@ -303,7 +303,7 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
       } else if (ev.kind.startsWith("component.") && ev.kind !== "component.log") {
         applyComponent(qc, ev);
       } else if (ev.kind === "config.changed" && p.case === "json") {
-        putResolved(parseJsonBytes<ResolvedSetting>(p.value));
+        hearResolved(parseJsonBytes<ResolvedSetting>(p.value));
       } else if (ev.kind === "activity" && p.case === "json") {
         const item = parseJsonBytes<ActivityItem>(p.value);
         qc.setQueryData<InfiniteData<ActivityItem[]>>(qk.activity(t.split(".")[1]!), (cur) =>

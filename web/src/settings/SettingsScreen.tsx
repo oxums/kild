@@ -116,7 +116,7 @@ import { RegistriesCard } from "@/registries/RegistriesCard";
 import { ChallengeProviderCard } from "@/router/ChallengeProviderCard";
 import { GeoIPCard } from "@/router/GeoIPCard";
 import { CONNECT_KEYS, ConnectIcon, ConnectSettingsCard } from "@/connect/ConnectCard";
-import { askAll, getSetting, loadAnswer, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting } from "./store";
+import { askAll, getSetting, holdEdit, loadAnswer, releaseEdit, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting } from "./store";
 import type { SettingDef } from "./types";
 import { ThemePicker } from "@/theme/ThemePicker";
 import { IndexesCard } from "@/components/index/IndexesCard";
@@ -952,11 +952,13 @@ async function change(def: SettingDef, value: unknown, at: ScopeRef, debounce?: 
     if (p) clearTimeout(p.timer);
     pending.delete(def.key);
     void writeSetting(def.key, value, p?.prev ?? resolvedSetting(def.key), at, !!def.dangerous);
+    if (p) releaseEdit(def.key);
     return;
   }
   const p = pending.get(def.key);
   const prev = p ? p.prev : resolvedSetting(def.key);
   if (p) clearTimeout(p.timer);
+  else holdEdit(def.key, prev);
   previewSetting(def.key, value, at);
   pending.set(def.key, {
     prev,
@@ -964,10 +966,21 @@ async function change(def: SettingDef, value: unknown, at: ScopeRef, debounce?: 
       pending.delete(def.key);
       approvals.delete(def.key); // the gesture is over: the next one asks again
       void writeSetting(def.key, value, prev, at, !!def.dangerous);
+      releaseEdit(def.key);
     }, getSetting("ui.settings.debounce")),
   });
 }
 
+
+/** Back to the default. A change that waits for its save is dropped: it would come after the reset. */
+function reset(def: SettingDef, at: ScopeRef) {
+  const p = pending.get(def.key);
+  if (p) clearTimeout(p.timer);
+  pending.delete(def.key);
+  approvals.delete(def.key);
+  void resetSetting(def.key, at);
+  if (p) releaseEdit(def.key);
+}
 
 /** The size of a setting's control where the kind alone tells it, so a waiting row needs no control; "" for the others. */
 function boxOf(def: SettingDef): string {
@@ -991,7 +1004,7 @@ const Row = memo(function Row({ def, hit, scope }: { def: SettingDef; hit: Searc
   const overridden = r?.source === "override" && r.ref?.scope === at.scope && (!at.id || r.ref.id === at.id);
   const link = location.origin + settingPath(def.key, at === linked ? scope : undefined);
   const menu = useContextMenu(() => [
-    { kind: "item", label: "Reset to default", icon: RotateCcw, disabled: overridden ? false : "Already the default", onSelect: () => void resetSetting(def.key, at) },
+    { kind: "item", label: "Reset to default", icon: RotateCcw, disabled: overridden ? false : "Already the default", onSelect: () => reset(def, at) },
     { kind: "separator" },
     { kind: "item", label: "Copy key", icon: Copy, onSelect: () => void copy(def.key, "key") },
     { kind: "item", label: "Copy value", icon: Copy, disabled: waiting && "Not loaded yet", onSelect: () => void copy(JSON.stringify(value), "value") },
@@ -1054,7 +1067,7 @@ function RowControl({ def, r, value, scope, at, overridden, waiting }: { def: Se
               <button
                 type="button"
                 aria-label={`Reset ${def.title}`}
-                onClick={() => void resetSetting(def.key, at)}
+                onClick={() => reset(def, at)}
                 className="grid size-6 place-items-center rounded-full text-fg-subtle transition-[color,background-color,scale] duration-150 hover:bg-tint/[0.06] hover:text-fg active:scale-90"
               >
                 <RotateCcw size={12} />

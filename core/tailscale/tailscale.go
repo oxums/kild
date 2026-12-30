@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os/exec"
 	"os/user"
 	"runtime"
@@ -169,6 +170,7 @@ func firstLine(s string) string {
 // Status is the part of `tailscale status --json` (ipnstate.Status) Kild reads.
 type Status struct {
 	Version        string
+	TUN            bool   // false: userspace mode, in which other programs reach the tailnet only through its proxy
 	BackendState   string // NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting, Running
 	AuthURL        string
 	Self           *Peer
@@ -195,11 +197,14 @@ type Peer struct {
 	ID             string
 	HostName       string
 	DNSName        string // with a trailing dot
+	OS             string // linux, windows, macOS, iOS, tvOS, android
 	TailscaleIPs   []string
 	Tags           []string
 	Online         bool
 	ExitNode       bool // this peer is the exit node in use
 	ExitNodeOption bool // this peer offers itself as one
+	ShareeNode     bool // of somebody this machine is shared with
+	Expired        bool // its key ran out
 	Capabilities   []string
 	CapMap         map[string]json.RawMessage
 }
@@ -307,15 +312,34 @@ func (s *Status) Funnel() error {
 		Fix: "In the Tailscale admin console › Access controls, add a nodeAttrs entry giving \"funnel\" to this machine or its tag (https://tailscale.com/kb/1223/funnel), or turn Funnel off"}
 }
 
-// Operator reads the user allowed to change tailscaled's settings without
-// root (`tailscale debug prefs`, OperatorUser).
-func (c Client) Operator(ctx context.Context) (string, error) {
+// Prefs is the part of `tailscale debug prefs` (ipn.Prefs) Kild reads.
+type Prefs struct {
+	OperatorUser string // may change tailscaled's settings without root
+	ShieldsUp    bool   // tailscaled lets no connection in
+	ControlURL   string // who runs the tailnet
+}
+
+// Official: Tailscale itself runs the tailnet, so its admin console has it. With
+// Headscale and other control servers the console's pages lead nowhere.
+func (p *Prefs) Official() bool {
+	u, err := url.Parse(p.ControlURL)
+	return p.ControlURL == "" || err == nil && strings.HasSuffix(u.Hostname(), ".tailscale.com")
+}
+
+// Prefs reads tailscaled's settings.
+func (c Client) Prefs(ctx context.Context) (*Prefs, error) {
 	out, err := c.Run(ctx, "debug", "prefs")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	var p struct{ OperatorUser string }
-	if err := json.Unmarshal(out, &p); err != nil {
+	p := &Prefs{}
+	return p, json.Unmarshal(out, p)
+}
+
+// Operator reads the user allowed to change tailscaled's settings without root.
+func (c Client) Operator(ctx context.Context) (string, error) {
+	p, err := c.Prefs(ctx)
+	if err != nil {
 		return "", err
 	}
 	return p.OperatorUser, nil

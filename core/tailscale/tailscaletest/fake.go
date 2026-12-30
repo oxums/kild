@@ -25,11 +25,16 @@ import (
 // Env names the state file a test binary acting as the CLI reads.
 const Env = "KILD_FAKE_TAILSCALE"
 
+// program is the setting doctor.tailscale.cli, by which Kild and its agent find the CLI.
+const program = "KILD_DOCTOR_TAILSCALE_CLI"
+
 // State is tailscaled as the fake sees it.
 type State struct {
 	Down     bool                  // tailscaled is not running
 	Deny     bool                  // writes refused: Kild's user is not the operator
 	Operator string                // OperatorUser in debug prefs
+	Shields  bool                  // ShieldsUp there
+	Control  string                // ControlURL there
 	Status   tailscale.Status      // what status --json prints
 	Serve    tailscale.ServeConfig // what serve status --json prints
 	Set      map[string]string     // tailscale set flags last given
@@ -40,7 +45,7 @@ type State struct {
 // certificates and Funnel, tagged, with an exit node peer "exit" (100.64.0.9).
 func Running() State {
 	return State{Operator: "kild", Status: tailscale.Status{
-		Version: "1.90.0", BackendState: "Running", MagicDNSSuffix: "tail1234.ts.net",
+		Version: "1.90.0", TUN: true, BackendState: "Running", MagicDNSSuffix: "tail1234.ts.net",
 		CurrentTailnet: &tailscale.Tailnet{Name: "example.com", MagicDNSSuffix: "tail1234.ts.net", MagicDNSEnabled: true},
 		CertDomains:    []string{"kild-host.tail1234.ts.net"},
 		Self: &tailscale.Peer{ID: "self", HostName: "kild-host", DNSName: "kild-host.tail1234.ts.net.", TailscaleIPs: []string{"100.64.0.2"},
@@ -75,6 +80,7 @@ func New(t testing.TB, st State) *Fake {
 	})
 	f.Put(t, st)
 	t.Setenv(Env, f.Path)
+	t.Setenv(program, f.CLI)
 	return f
 }
 
@@ -140,11 +146,13 @@ func lock(path string) (func(), error) {
 }
 
 // Main turns this process into the fake CLI when KILD_FAKE_TAILSCALE is set,
-// and exits. Call it first in TestMain.
+// and exits. Call it first in TestMain. In the tests themselves no code finds the
+// Tailscale of the machine they run on by the setting: without a Fake there is none.
 func Main() {
 	if p := os.Getenv(Env); p != "" && len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-test.") {
 		os.Exit(Run(p, os.Args[1:]))
 	}
+	_ = os.Setenv(program, "no-tailscale-in-tests")
 }
 
 func load(path string) (State, error) {
@@ -202,7 +210,7 @@ func Run(path string, args []string) int {
 	case len(args) >= 2 && args[0] == "status" && args[1] == "--json":
 		return out(st.Status)
 	case len(args) >= 2 && args[0] == "debug" && args[1] == "prefs":
-		return out(map[string]string{"OperatorUser": st.Operator})
+		return out(tailscale.Prefs{OperatorUser: st.Operator, ShieldsUp: st.Shields, ControlURL: st.Control})
 	case len(args) >= 3 && args[0] == "serve" && args[1] == "status" && args[2] == "--json":
 		return out(st.Serve)
 	case len(args) >= 1 && args[0] == "set":

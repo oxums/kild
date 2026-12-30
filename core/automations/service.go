@@ -99,7 +99,7 @@ func (s *Service) applyTriggers(a *record, in []AutomationTrigger) error {
 			if len(t.Events) == 0 {
 				return invalid("%s: choose at least one event, e.g. deployment.failed", at)
 			}
-			for _, p := range t.Events {
+			for _, p := range webhooks.CurrentPatterns(t.Events) {
 				if p == "*" || !slices.ContainsFunc(Events(), func(e webhooks.WebhookEventType) bool { return notify.Match(p, e.Name) }) {
 					return invalid("%s: %q is not an event an automation can start on. See the list with kild automations events", at, p)
 				}

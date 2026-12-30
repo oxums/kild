@@ -226,6 +226,7 @@ func endpointFrom(r *store.Record) (*Endpoint, error) {
 		return nil, fmt.Errorf("webhook %s: stored data is not readable: %w", r.ID, err)
 	}
 	e.ID, e.ProjectID, e.CreatedAt, e.UpdatedAt = r.ID, r.ScopeID, r.CreatedAt, r.UpdatedAt
+	e.Events = CurrentPatterns(e.Events)
 	return &e, nil
 }
 

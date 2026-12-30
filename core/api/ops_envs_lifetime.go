@@ -228,7 +228,7 @@ func (s *Server) registerEnvsLifetime() {
 				if !wasExpired || l.Action != envs.ExpireSleep {
 					return nil
 				}
-				_, err := jobs.Enqueue(ctx, tx, s.cfg, jobEnvSleepNow, envArgs{EnvironmentID: e.ID, WakeAll: true}, jobs.UniqueKey("envs:wake:"+e.ID), jobs.MaxAttempts(3))
+				_, err := jobs.Enqueue(ctx, tx, s.cfg, jobEnvSleepNow, envArgs{EnvironmentID: e.ID, WakeAll: true, By: store.Actor(ctx)}, jobs.UniqueKey("envs:wake:"+e.ID), jobs.MaxAttempts(3))
 				return err
 			})
 			if err != nil {

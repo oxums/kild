@@ -173,7 +173,7 @@ func (s *Server) registerEnvsSleep() {
 					Text: fmt.Sprintf("Woke %s", e.Name), Message: fmt.Sprintf("Kept awake for %d h despite its schedule", hours)})); err != nil {
 					return err
 				}
-				_, err = jobs.Enqueue(ctx, tx, s.cfg, jobEnvSleepNow, envArgs{EnvironmentID: e.ID, WakeAll: true}, jobs.UniqueKey("envs:wake:"+e.ID), jobs.MaxAttempts(3))
+				_, err = jobs.Enqueue(ctx, tx, s.cfg, jobEnvSleepNow, envArgs{EnvironmentID: e.ID, WakeAll: true, By: store.Actor(ctx)}, jobs.UniqueKey("envs:wake:"+e.ID), jobs.MaxAttempts(3))
 				return err
 			})
 			if err != nil {
@@ -212,7 +212,7 @@ func (s *Server) registerEnvsSleep() {
 				if err := tx.Emit(activity.Event(ctx, e.ProjectID, activity.Entry{Kind: "environment.slept", EnvironmentID: e.ID, Text: "Put " + e.Name + " to sleep"})); err != nil {
 					return err
 				}
-				_, err := jobs.Enqueue(ctx, tx, s.cfg, jobEnvSleepNow, envArgs{EnvironmentID: e.ID, SleepAll: true}, jobs.UniqueKey("envs:sleepall:"+e.ID), jobs.MaxAttempts(3))
+				_, err := jobs.Enqueue(ctx, tx, s.cfg, jobEnvSleepNow, envArgs{EnvironmentID: e.ID, SleepAll: true, By: store.Actor(ctx)}, jobs.UniqueKey("envs:sleepall:"+e.ID), jobs.MaxAttempts(3))
 				return err
 			})
 			if err != nil {
@@ -266,6 +266,7 @@ type envArgs struct {
 	EnvironmentID string `json:"environmentId"`
 	WakeAll       bool   `json:"wakeAll,omitempty"`  // Start: every sleeping deployment, schedule or not
 	SleepAll      bool   `json:"sleepAll,omitempty"` // Sleep now
+	By            string `json:"by,omitempty"`       // who asked for either
 }
 
 func (s *Server) envSleepNowJob(ctx context.Context, job *domain.Job) error {
@@ -274,6 +275,7 @@ func (s *Server) envSleepNowJob(ctx context.Context, job *domain.Job) error {
 		return jobs.Permanent(err)
 	}
 	ctx = store.WithActor(ctx, "system")
+	asked := store.WithActor(ctx, firstNonEmpty(a.By, "system"))
 	e, err := s.st.GetEnvironment(ctx, a.EnvironmentID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
@@ -285,7 +287,7 @@ func (s *Server) envSleepNowJob(ctx context.Context, job *domain.Job) error {
 		if err := s.lifeGate(ctx, e, "sleep"); err != nil {
 			return err
 		}
-		if _, failed := s.sleepEnv(ctx, e, nil, "Sleeping: the environment was put to sleep. The next request wakes it"); len(failed) > 0 {
+		if _, failed := s.sleepEnv(asked, e, nil, "Sleeping: the environment was put to sleep. The next request wakes it"); len(failed) > 0 {
 			return errors.New(joinFailures(failed))
 		}
 		return nil
@@ -293,7 +295,7 @@ func (s *Server) envSleepNowJob(ctx context.Context, job *domain.Job) error {
 		if err := s.lifeGate(ctx, e, "wake"); err != nil {
 			return err
 		}
-		if _, failed := s.wakeEnv(ctx, e, nil); len(failed) > 0 {
+		if _, failed := s.wakeEnv(asked, e, nil); len(failed) > 0 {
 			return errors.New(joinFailures(failed))
 		}
 	}

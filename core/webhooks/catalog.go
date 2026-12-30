@@ -28,7 +28,6 @@ var deployStateTypes = map[domain.DeploymentState]string{
 	domain.DeployBuilding:  "deployment.building",
 	domain.DeployDeploying: "deployment.deploying",
 	domain.DeployActive:    "deployment.live",
-	domain.DeploySleeping:  "deployment.sleeping",
 	domain.DeployPaused:    "deployment.paused",
 	domain.DeployFailed:    "deployment.failed",
 	domain.DeployCrashed:   "deployment.crashed",
@@ -42,16 +41,47 @@ var ownTypes = []WebhookEventType{
 	{Name: "deployment.building", Group: "Deployments", Title: "Deployment building", Description: "The image is being built.", Severity: notify.Info},
 	{Name: "deployment.deploying", Group: "Deployments", Title: "Deployment deploying", Description: "Containers are starting and health checks run.", Severity: notify.Info},
 	{Name: "deployment.live", Group: "Deployments", Title: "Deployment live", Description: "A deployment is serving traffic.", Severity: notify.Info},
-	{Name: "deployment.sleeping", Group: "Deployments", Title: "Deployment sleeping", Description: "A serverless service scaled to zero.", Severity: notify.Info},
 	{Name: "deployment.paused", Group: "Deployments", Title: "Deployment paused", Description: "Someone paused a service or function; it serves nothing until resumed (a new deploy of it stays paused too).", Severity: notify.Warning},
 	{Name: "deployment.failed", Group: "Deployments", Title: "Deployment failed", Description: "A build or deploy failed.", Severity: notify.Critical},
 	{Name: "deployment.crashed", Group: "Deployments", Title: "Service crashed", Description: "A running service crashed.", Severity: notify.Critical},
 	{Name: "deployment.removed", Group: "Deployments", Title: "Deployment removed", Description: "A deployment was replaced or its service deleted.", Severity: notify.Info},
 	{Name: "deployment.cancelled", Group: "Deployments", Title: "Deployment cancelled", Description: "Someone cancelled a deployment before it finished.", Severity: notify.Info},
+	{Name: "sleep.asleep.auto", Group: "Sleep", Title: "Went to sleep by itself", Description: "Kild put a service to sleep: no traffic, its environment's schedule, or a machine low on memory.", Severity: notify.Info},
+	{Name: "sleep.asleep.manual", Group: "Sleep", Title: "Put to sleep by hand", Description: "Someone put a service or its environment to sleep.", Severity: notify.Info},
+	{Name: "sleep.awake.auto", Group: "Sleep", Title: "Woke up by itself", Description: "Traffic or its environment's schedule woke a sleeping service, and it serves again.", Severity: notify.Info},
+	{Name: "sleep.awake.manual", Group: "Sleep", Title: "Started by hand", Description: "Someone started a sleeping service or its environment, and it serves again.", Severity: notify.Info},
 	{Name: "changeset.applied", Group: "Changes", Title: "Changes applied", Description: "Staged changes became a new revision of an environment.", Severity: notify.Info},
 	{Name: "environment.created", Group: "Environments", Title: "Environment created", Description: "A new environment was added to the project.", Severity: notify.Info},
 	{Name: "environment.deleted", Group: "Environments", Title: "Environment deleted", Description: "An environment and everything in it was deleted.", Severity: notify.Warning},
 	{Name: TypeTest, Group: "Webhooks", Title: "Test event", Description: "Sent when someone presses Send test; never sent on its own.", Severity: notify.Info},
+}
+
+// deployType is the event type of a deployment's change, "" when it is not
+// worth one (queued, waiting, draining, skipped). Falling asleep and waking up
+// are the service's, not a deployment's: a wake is no deploy that went live.
+func deployType(d *domain.DeploymentChange) string {
+	how := ".auto"
+	if d.ByHand() {
+		how = ".manual"
+	}
+	switch {
+	case d.State == domain.DeploySleeping:
+		return "sleep.asleep" + how
+	case d.State == domain.DeployActive && d.From == domain.DeploySleeping:
+		return "sleep.awake" + how
+	}
+	return deployStateTypes[d.State]
+}
+
+// CurrentPatterns replaces names that subscriptions stored before the events
+// were renamed. It changes ps in place.
+func CurrentPatterns(ps []string) []string {
+	for i, p := range ps {
+		if p == "deployment.sleeping" {
+			ps[i] = "sleep.asleep.*"
+		}
+	}
+	return ps
 }
 
 // TypeTest is the event type of test deliveries.
@@ -140,7 +170,7 @@ type Ref struct {
 	Name string `json:"name,omitempty"`
 }
 
-// DeploymentData is the data of deployment.* events. The deployment never
+// DeploymentData is the data of deployment.* and sleep.* events. The deployment never
 // carries its snapshot (variables), so no secret value can leak.
 type DeploymentData struct {
 	Deployment  *domain.Deployment `json:"deployment"`
@@ -237,15 +267,16 @@ func (s *Service) toEvent(ctx context.Context, ev domain.Event) *event {
 		if !ok {
 			return nil
 		}
-		var d domain.Deployment
-		if json.Unmarshal(ev.Payload, &d) != nil {
+		var c domain.DeploymentChange
+		if json.Unmarshal(ev.Payload, &c) != nil {
 			return nil
 		}
+		d := c.Deployment
 		d.Snapshot = nil
 		out.Type = "deployment.created"
 		if ev.Kind == "deployment.state" {
-			if out.Type = deployStateTypes[d.State]; out.Type == "" {
-				return nil // queued, waiting, draining, skipped: not worth a webhook
+			if out.Type = deployType(&c); out.Type == "" {
+				return nil
 			}
 		}
 		proj, env, ok := s.envRef(ctx, envID)
@@ -254,7 +285,7 @@ func (s *Service) toEvent(ctx context.Context, ev domain.Event) *event {
 		}
 		res := Ref{ID: d.ResourceID, Name: s.resourceName(ctx, envID, d.ResourceID)}
 		out.ProjectID, out.EnvID = proj.ID, envID
-		out.Data = DeploymentData{Deployment: &d, Project: proj, Environment: env, Resource: res}
+		out.Data = DeploymentData{Deployment: &d, Project: proj, Environment: env, Resource: res, Previous: string(c.From)}
 		describeDeployment(out, res, env, &d)
 		out.Link = "/p/" + proj.ID + "/e/" + envID
 	case "changeset.applied":
@@ -341,8 +372,14 @@ func describeDeployment(out *event, res, env Ref, d *domain.Deployment) {
 		if domain.ListenWord(d.State, d.Message) == "starting" { // nothing listens on its port yet: the body says it
 			out.Title = name + " is deployed in " + where + " and starts"
 		}
-	case "deployment.sleeping":
-		out.Title = name + " is sleeping in " + where
+	case "sleep.asleep.auto":
+		out.Title = name + " went to sleep in " + where
+	case "sleep.asleep.manual":
+		out.Title = name + " was put to sleep in " + where
+	case "sleep.awake.auto":
+		out.Title = name + " woke up in " + where
+	case "sleep.awake.manual":
+		out.Title = name + " was started in " + where
 	case "deployment.failed":
 		out.Title, out.Severity = name+" failed to deploy in "+where, notify.Critical
 	case "deployment.crashed":
@@ -365,16 +402,22 @@ func example(name, title string) json.RawMessage {
 	proj, env := Ref{ID: "prj_01example", Name: "shop"}, Ref{ID: "env_01example", Name: "production"}
 	var v any
 	switch {
-	case strings.HasPrefix(name, "deployment."):
-		state := domain.DeployQueued
+	case strings.HasPrefix(name, "deployment."), strings.HasPrefix(name, "sleep."):
+		state, from, msg := domain.DeployQueued, domain.DeploymentState(""), "Health check passed"
+		switch {
+		case strings.HasPrefix(name, "sleep.asleep."):
+			state, from, msg = domain.DeploySleeping, domain.DeployActive, "Sleeping: no traffic for 10m. The next request wakes it"
+		case strings.HasPrefix(name, "sleep.awake."):
+			state, from, msg = domain.DeployActive, domain.DeploySleeping, "Running (woke up in 1.2s)"
+		}
 		for s, n := range deployStateTypes {
 			if n == name {
 				state = s
 			}
 		}
-		v = DeploymentData{Project: proj, Environment: env, Resource: Ref{ID: "res_01example", Name: "api"},
+		v = DeploymentData{Project: proj, Environment: env, Resource: Ref{ID: "res_01example", Name: "api"}, Previous: string(from),
 			Deployment: &domain.Deployment{ID: "dep_01example", EnvironmentID: env.ID, ResourceID: "res_01example", Revision: 12, State: state,
-				Message: "Health check passed", CreatedAt: t, UpdatedAt: t}}
+				Message: msg, CreatedAt: t, UpdatedAt: t}}
 	case name == "changeset.applied":
 		v = ChangesetData{ID: "chg_01example", Project: proj, Environment: env, Revision: 13, Message: "Raise api memory", Resources: []string{"res_01example"}}
 	case strings.HasPrefix(name, "environment."):

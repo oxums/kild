@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -576,6 +577,45 @@ func TestTitleOfAStartingDeployment(t *testing.T) {
 		describeDeployment(&out, Ref{Name: "web"}, Ref{Name: "production"}, &domain.Deployment{State: domain.DeployActive, Message: msg})
 		if out.Title != want || out.Body != msg {
 			t.Errorf("%q: %q, %q", msg, out.Title, out.Body)
+		}
+	}
+}
+
+// Falling asleep and waking up are events of their own, by hand or by itself,
+// and a wake is no deployment that went live.
+func TestSleepEvents(t *testing.T) {
+	e := newEnv(t, nil)
+	srv, _ := receiver(t, 200)
+	deploys, _ := e.create(srv.URL, "deployment.live")
+	sleeps, _ := e.create(srv.URL, "sleep.*")
+	old, _ := e.create(srv.URL, "deployment.sleeping") // its name before
+	if strings.Join(old.Events, ",") != "sleep.asleep.*" {
+		t.Fatalf("the old name became %v", old.Events)
+	}
+	e.dispatch()
+	d := e.deploy(domain.DeployDeploying, domain.DeployActive)
+	for _, by := range []string{"system", "usr_1"} {
+		ctx := store.WithActor(e.ctx, by)
+		if _, err := e.st.TransitionDeployment(ctx, d.ID, domain.DeployActive, domain.DeploySleeping, "", "zzz"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.st.TransitionDeployment(ctx, d.ID, domain.DeploySleeping, domain.DeployActive, "", "Running (woke up in 1s)"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.dispatch()
+	for id, want := range map[string]string{
+		deploys.ID: "deployment.live",
+		sleeps.ID:  "sleep.asleep.auto,sleep.asleep.manual,sleep.awake.auto,sleep.awake.manual",
+		old.ID:     "sleep.asleep.auto,sleep.asleep.manual",
+	} {
+		var got []string
+		for _, d := range e.deliveries(id) {
+			got = append(got, d.EventType)
+		}
+		slices.Sort(got)
+		if strings.Join(got, ",") != want {
+			t.Errorf("got %v, want %s", got, want)
 		}
 	}
 }

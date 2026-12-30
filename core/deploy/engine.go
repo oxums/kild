@@ -725,7 +725,7 @@ func (e *Engine) transitionTx(ctx context.Context, tx store.Tx, d *domain.Deploy
 		return nil, err
 	}
 	snap := ReadSnapshot(out)
-	if a, ok := outcome(out, &snap); ok {
+	if a, ok := outcome(out, &snap); ok && (d.State != domain.DeploySleeping || to != domain.DeployActive) { // waking up is no deploy
 		if d.State == domain.DeployPaused && to == domain.DeployActive {
 			a.Kind, a.Text, a.ActorID = activity.DeployResumed, "Resumed "+resName(&snap), ""
 			if isVM(&snap) {

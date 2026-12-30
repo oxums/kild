@@ -43,9 +43,12 @@ func scanDeployInto(r scanner, extra ...any) (*domain.Deployment, error) {
 }
 
 // deployEvent leaves the snapshot out: it can be large and the page fetches it.
-func (c *conn) deployEvent(ctx context.Context, kind string, d *domain.Deployment) error {
-	light := *d
+func (c *conn) deployEvent(ctx context.Context, kind string, d *domain.Deployment, from domain.DeploymentState) error {
+	light := domain.DeploymentChange{Deployment: *d, From: from}
 	light.Snapshot = nil
+	if from != "" {
+		light.ActorID = store.Actor(ctx)
+	}
 	return c.emit(ctx, domain.TopicEnv(d.EnvironmentID), kind, d.ID, &light)
 }
 
@@ -72,7 +75,7 @@ func (c *conn) CreateDeployment(ctx context.Context, d *domain.Deployment) error
 		if err := c.addTransition(ctx, &domain.DeploymentTransition{DeploymentID: d.ID, To: d.State, Step: d.Step, Message: d.Message, At: d.CreatedAt}); err != nil {
 			return err
 		}
-		return c.deployEvent(ctx, "deployment.created", d)
+		return c.deployEvent(ctx, "deployment.created", d, "")
 	})
 }
 
@@ -141,7 +144,7 @@ func (c *conn) TransitionDeployment(ctx context.Context, id string, from, to dom
 		if err := c.addTransition(ctx, &domain.DeploymentTransition{DeploymentID: id, From: from, To: to, Step: step, Message: message, At: t}); err != nil {
 			return err
 		}
-		return c.deployEvent(ctx, "deployment.state", d)
+		return c.deployEvent(ctx, "deployment.state", d, from)
 	})
 	return d, err
 }
@@ -158,7 +161,7 @@ func (c *conn) UpdateDeploymentProgress(ctx context.Context, d *domain.Deploymen
 			return err
 		}
 		*d = *cur
-		return c.deployEvent(ctx, "deployment.progress", d)
+		return c.deployEvent(ctx, "deployment.progress", d, "")
 	})
 }
 

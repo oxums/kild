@@ -13,6 +13,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/webhooks"
 )
 
 // Record kinds.
@@ -256,6 +257,9 @@ func decode(rec *store.Record) (*record, error) {
 		return nil, fmt.Errorf("automation %s: what is stored is not readable: %w", rec.ID, err)
 	}
 	r.ID, r.ProjectID, r.CreatedAt, r.UpdatedAt = rec.ID, rec.ScopeID, rec.CreatedAt, rec.UpdatedAt
+	for i := range r.Triggers {
+		webhooks.CurrentPatterns(r.Triggers[i].Events)
+	}
 	return &r, nil
 }
 

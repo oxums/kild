@@ -75,6 +75,27 @@ export const MOCK_EVENT_TYPES: WebhookEventType[] = [
       ...(n === "live" ? { previousState: "deploying" } : {}),
     },
   })),
+  ...(
+    [
+      ["asleep.auto", "Went to sleep by itself", "Kild put a service to sleep: no traffic, its environment's schedule, or a machine low on memory."],
+      ["asleep.manual", "Put to sleep by hand", "Someone put a service or its environment to sleep."],
+      ["awake.auto", "Woke up by itself", "Traffic or its environment's schedule woke a sleeping service, and it serves again."],
+      ["awake.manual", "Started by hand", "Someone started a sleeping service or its environment, and it serves again."],
+    ] as const
+  ).map(([n, title, description]) => ({
+    name: `sleep.${n}`,
+    group: "Sleep",
+    title,
+    description,
+    severity: "info" as const,
+    example: {
+      deployment: { id: "dep_8f2k", state: n.startsWith("asleep") ? "sleeping" : "active", message: n.startsWith("asleep") ? "Sleeping: no traffic for 10m. The next request wakes it" : "Running (woke up in 1.2s)" },
+      project: ref("prj_1", "shop"),
+      environment: ref("env_prod", "production"),
+      resource: ref("res_web", "web"),
+      previousState: n.startsWith("asleep") ? "active" : "sleeping",
+    },
+  })),
   { name: "environment.created", group: "Environments", title: "Environment created", description: "A new environment was added to the project.", severity: "info", example: { environment: ref("env_pr128", "pr-128"), project: ref("prj_1", "shop") } },
   { name: "environment.deleted", group: "Environments", title: "Environment deleted", description: "An environment and everything in it was deleted.", severity: "warning", example: { environment: ref("env_pr128", "pr-128"), project: ref("prj_1", "shop") } },
   { name: "timetravel.done", group: "Backups", title: "Environment went back in time", description: "An environment went back to an earlier moment, that was undone, or a copy of it as it was is open.", severity: "info", example: { environment: ref("env_prod", "production"), project: ref("prj_1", "shop") } },

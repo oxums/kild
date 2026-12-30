@@ -123,6 +123,16 @@ type Deployment struct {
 	Behind bool `json:"-"`
 }
 
+// DeploymentChange is what a deployment's change events carry.
+type DeploymentChange struct {
+	Deployment
+	From    DeploymentState `json:"from,omitempty"`    // deployment.state: the state it left
+	ActorID string          `json:"actorId,omitempty"` // who moved it; "system" or empty: Kild did
+}
+
+// ByHand reports whether a person asked for the change.
+func (c *DeploymentChange) ByHand() bool { return c.ActorID != "" && c.ActorID != "system" }
+
 // DeploymentTransition is one stored state change, for the deployment page.
 type DeploymentTransition struct {
 	DeploymentID string          `json:"deploymentId"`

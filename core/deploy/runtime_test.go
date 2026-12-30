@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -201,6 +202,25 @@ func TestSleepAndWake(t *testing.T) {
 	w.waitState(d.ID, domain.DeployActive, 10*time.Second)
 	if n := len(w.workloads(d.ID)); n != 2 {
 		t.Fatalf("%d replicas after waking, want 2", n)
+	}
+
+	// Who did it is kept (D461): traffic above, a person here.
+	me := store.WithActor(w.ctx, "usr_me")
+	_, err := w.engine().SleepResource(me, d.EnvironmentID, d.ResourceID)
+	must(t, err)
+	_, err = w.engine().WakeNow(me, d.EnvironmentID, d.ResourceID)
+	must(t, err)
+	ts, err := w.st.ListDeploymentTransitions(w.ctx, d.ID)
+	must(t, err)
+	var by []string
+	for _, x := range ts {
+		if x.To == domain.DeploySleeping || x.From == domain.DeploySleeping {
+			by = append(by, x.ActorID)
+		}
+	}
+	slices.Sort(by)
+	if got := strings.Join(by, " "); got != "system system usr_me usr_me" {
+		t.Errorf("slept and woken by %q", got)
 	}
 }
 

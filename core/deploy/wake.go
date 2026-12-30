@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -199,7 +200,11 @@ func (e *Engine) wakeOnce(ctx context.Context, depID string, now bool) error {
 			s.mu.Unlock()
 			return errServerStops
 		}
-		run, cancel := context.WithCancelCause(store.WithActor(run, "system"))
+		by := "system"
+		if now {
+			by = cmp.Or(store.Actor(ctx), by)
+		}
+		run, cancel := context.WithCancelCause(store.WithActor(run, by))
 		call = &wakeCall{done: make(chan struct{}), cancel: cancel, st: activator.Status{Step: activator.StepStart, Began: time.Now()}}
 		if s.waking == nil {
 			s.waking = map[string]*wakeCall{}

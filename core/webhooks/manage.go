@@ -65,7 +65,7 @@ func (s *Service) validate(ctx context.Context, e *Endpoint, in WebhookInput, cr
 	}
 	if in.Events != nil {
 		e.Events = nil
-		for _, p := range *in.Events {
+		for _, p := range CurrentPatterns(slices.Clone(*in.Events)) {
 			if p = strings.TrimSpace(p); p == "" || slices.Contains(e.Events, p) {
 				continue
 			}

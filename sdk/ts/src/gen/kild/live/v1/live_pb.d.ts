@@ -546,6 +546,24 @@ export declare type ResourceMetrics = Message<"kild.live.v1.ResourceMetrics"> & 
    * @generated from field: float invocations_per_sec = 13;
    */
   invocationsPerSec: number;
+
+  /**
+   * The service's GPUs (D381): how busy they are on average, and their memory
+   * together. gpu_memory_total_bytes 0: it has none.
+   *
+   * @generated from field: float gpu_percent = 14;
+   */
+  gpuPercent: number;
+
+  /**
+   * @generated from field: uint64 gpu_memory_bytes = 15;
+   */
+  gpuMemoryBytes: bigint;
+
+  /**
+   * @generated from field: uint64 gpu_memory_total_bytes = 16;
+   */
+  gpuMemoryTotalBytes: bigint;
 };
 
 /**

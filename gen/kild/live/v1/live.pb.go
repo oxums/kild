@@ -1062,8 +1062,13 @@ type ResourceMetrics struct {
 	// the last sample period, from the server's in-memory counts.
 	RequestsPerSec    float32 `protobuf:"fixed32,12,opt,name=requests_per_sec,json=requestsPerSec,proto3" json:"requests_per_sec,omitempty"`
 	InvocationsPerSec float32 `protobuf:"fixed32,13,opt,name=invocations_per_sec,json=invocationsPerSec,proto3" json:"invocations_per_sec,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The service's GPUs (D381): how busy they are on average, and their memory
+	// together. gpu_memory_total_bytes 0: it has none.
+	GpuPercent          float32 `protobuf:"fixed32,14,opt,name=gpu_percent,json=gpuPercent,proto3" json:"gpu_percent,omitempty"`
+	GpuMemoryBytes      uint64  `protobuf:"varint,15,opt,name=gpu_memory_bytes,json=gpuMemoryBytes,proto3" json:"gpu_memory_bytes,omitempty"`
+	GpuMemoryTotalBytes uint64  `protobuf:"varint,16,opt,name=gpu_memory_total_bytes,json=gpuMemoryTotalBytes,proto3" json:"gpu_memory_total_bytes,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ResourceMetrics) Reset() {
@@ -1183,6 +1188,27 @@ func (x *ResourceMetrics) GetRequestsPerSec() float32 {
 func (x *ResourceMetrics) GetInvocationsPerSec() float32 {
 	if x != nil {
 		return x.InvocationsPerSec
+	}
+	return 0
+}
+
+func (x *ResourceMetrics) GetGpuPercent() float32 {
+	if x != nil {
+		return x.GpuPercent
+	}
+	return 0
+}
+
+func (x *ResourceMetrics) GetGpuMemoryBytes() uint64 {
+	if x != nil {
+		return x.GpuMemoryBytes
+	}
+	return 0
+}
+
+func (x *ResourceMetrics) GetGpuMemoryTotalBytes() uint64 {
+	if x != nil {
+		return x.GpuMemoryTotalBytes
 	}
 	return 0
 }
@@ -1913,7 +1939,7 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\x04pull\x18\x10 \x01(\v2\x17.kild.live.v1.ImagePullH\x00R\x04pullB\t\n" +
 	"\apayload\"&\n" +
 	"\x0eJsonMergePatch\x12\x14\n" +
-	"\x05patch\x18\x01 \x01(\fR\x05patch\"\xd3\x03\n" +
+	"\x05patch\x18\x01 \x01(\fR\x05patch\"\xd3\x04\n" +
 	"\x0fResourceMetrics\x12\x1f\n" +
 	"\vresource_id\x18\x01 \x01(\tR\n" +
 	"resourceId\x12\x10\n" +
@@ -1932,7 +1958,11 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\fio_write_bps\x18\v \x01(\x04R\n" +
 	"ioWriteBps\x12(\n" +
 	"\x10requests_per_sec\x18\f \x01(\x02R\x0erequestsPerSec\x12.\n" +
-	"\x13invocations_per_sec\x18\r \x01(\x02R\x11invocationsPerSec\"L\n" +
+	"\x13invocations_per_sec\x18\r \x01(\x02R\x11invocationsPerSec\x12\x1f\n" +
+	"\vgpu_percent\x18\x0e \x01(\x02R\n" +
+	"gpuPercent\x12(\n" +
+	"\x10gpu_memory_bytes\x18\x0f \x01(\x04R\x0egpuMemoryBytes\x123\n" +
+	"\x16gpu_memory_total_bytes\x18\x10 \x01(\x04R\x13gpuMemoryTotalBytes\"L\n" +
 	"\rMetricsSample\x12;\n" +
 	"\tresources\x18\x01 \x03(\v2\x1d.kild.live.v1.ResourceMetricsR\tresources\"\\\n" +
 	"\x04Wire\x12\f\n" +

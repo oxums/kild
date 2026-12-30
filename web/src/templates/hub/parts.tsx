@@ -9,14 +9,12 @@ import { Problem } from "@/data/parts";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copyText } from "@/panel/CopyButton";
-import { errorText } from "@/panel/ops";
 import { highlightRuns } from "@/panel/vars/fuzzy";
 import { getSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Skeleton } from "@/ui/skeleton";
-import { toast } from "@/ui/toast";
-import { fetchSource, hk, sourceOf } from "./ops";
+import { downloadTemplate, fetchSource, hk, sourceOf } from "./ops";
 import type { HubEntry } from "./types";
 
 /** Text with its matched characters marked. */
@@ -94,16 +92,6 @@ export function CopyAction({ text, what, size = "sm" }: { text: string | (() => 
   );
 }
 
-/** Saves text as a file. */
-export function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/yaml" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url));
-}
-
 /** View source: the template file, read-only, with Copy and Download. */
 export function SourceDialog({ entry, open, onClose }: { entry: HubEntry | null; open: boolean; onClose(): void }) {
   const q = useQuery({ queryKey: entry ? hk.source(entry) : ["templates", "source", "-"], queryFn: () => sourceOf(entry!), enabled: !!entry && open, staleTime: 60_000, retry: false });
@@ -113,11 +101,11 @@ export function SourceDialog({ entry, open, onClose }: { entry: HubEntry | null;
       onOpenChange={(o) => !o && onClose()}
       size="lg"
       title={entry ? `${entry.title} source` : "Source"}
-      description={entry?.private ? `Saved in ${entry.workspaceName ?? "your workspace"}. Edit it in a file and save it again to change it.` : "The bundled template file: Compose with x-kild for the form, the icon and the inputs."}
+      description={entry?.private ? `Saved in ${entry.workspaceName ?? "your workspace"}. To change it, download it, edit the file and add it again in Settings › Templates.` : "The bundled template file: Compose with x-kild for the form, the icon and the inputs."}
       footer={
         entry && (
           <>
-            <Button size="sm" variant="ghost" icon={Download} onClick={() => fetchSource(entry).then((t) => download(`${entry.id}.yaml`, t), (err: unknown) => toast({ title: `Couldn't download ${entry.title}`, description: errorText(err), tone: "danger" }))}>
+            <Button size="sm" variant="ghost" icon={Download} onClick={() => downloadTemplate(entry)}>
               Download
             </Button>
             <CopyAction text={() => fetchSource(entry)} what="the template file" />

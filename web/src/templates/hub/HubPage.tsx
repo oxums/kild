@@ -27,7 +27,7 @@ import { templateHubApi } from "../api";
 import { CannotRunHere } from "../Gallery";
 import { csv, templateIcon } from "../logic";
 import { categoryLabel, facets, filterHits, gridMove, hubSearch, hubSummary, indexHub, searchHub, tagsOf, toggleTag, type HubFilter, type HubHit, type HubSearch } from "./logic";
-import { cardMenu, hk, workspaceOf } from "./ops";
+import { cardMenu, hk, useTemplateWorkspaces, workspaceOf } from "./ops";
 import { Highlight, SourceDialog } from "./parts";
 import { HubSheet } from "./HubSheet";
 import type { HubEntry } from "./types";
@@ -43,6 +43,7 @@ export function HubPage() {
   useEffect(() => setAppContext({ view: "other", selection: [] }), []);
   const projects = useProjects().data; // Deploy to… lists them
   const appCtx = useAppContext();
+  useTemplateWorkspaces(); // the menus say why Delete is off
   const search = templatesRoute.useSearch();
   const id = (useParams({ strict: false }) as { id?: string }).id;
   const navigate = useNavigate();
@@ -93,7 +94,7 @@ export function HubPage() {
   const cur = Math.min(active, Math.max(0, shown.length - 1));
   const [source, setSource] = useState<HubEntry | null>(null);
   const [sourceOpen, setSourceOpen] = useState(false);
-  const openSheet = (e: HubEntry) => go(hubSearch(text, f), { id: e.id });
+  const openSheet = (e: HubEntry) => go({ ...hubSearch(text, f), ws: e.workspaceId }, { id: e.id });
   const viewSource = (e: HubEntry) => {
     setSource(e);
     setSourceOpen(true);
@@ -192,7 +193,7 @@ export function HubPage() {
           )}
         </div>
       </section>
-      <HubSheet id={id} list={q.data} loading={q.isPending} workspace={workspaceOf(projects, appCtx)} onClose={() => go(hubSearch(text, f), { id: undefined })} onPick={(e) => go(hubSearch(text, f), { id: e.id, replace: true })} onSource={viewSource} />
+      <HubSheet id={id} list={q.data} loading={q.isPending} workspace={workspaceOf(projects, appCtx)} linked={search.ws} onClose={() => go(hubSearch(text, f), { id: undefined })} onPick={(e) => go({ ...hubSearch(text, f), ws: e.workspaceId }, { id: e.id, replace: true })} onSource={viewSource} />
       <SourceDialog entry={source} open={sourceOpen} onClose={() => setSourceOpen(false)} />
     </div>
   );

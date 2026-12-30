@@ -39,6 +39,7 @@ describe("TestUnknownTemplate", () => {
     const list = [...LIST, e("storefront", "Theirs", { private: true, workspaceId: "ws2" })];
     expect(findEntry(list, "storefront", "ws2")?.title).toBe("Theirs");
     expect(findEntry(list, "storefront")?.title).toBe("Storefront");
+    expect(findEntry(list, "storefront", "ws1", "ws2")?.title).toBe("Theirs"); // the link names its workspace
     expect(findEntry([e("x", "Mine", { private: true, workspaceId: "ws2" }), e("x", "Bundled")], "x")?.title).toBe("Bundled");
   });
 });

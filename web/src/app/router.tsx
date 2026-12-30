@@ -412,7 +412,7 @@ const capacityRoute = createRoute({
 export const templatesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/templates",
-  validateSearch: (s: Record<string, unknown>): { q?: string; cat?: string; tags?: string } => ({ q: str(s.q), cat: str(s.cat), tags: str(s.tags) }),
+  validateSearch: (s: Record<string, unknown>): { q?: string; cat?: string; tags?: string; ws?: string } => ({ q: str(s.q), cat: str(s.cat), tags: str(s.tags), ws: str(s.ws) }),
   component: lazyRouteComponent(() => import("@/templates/hub/HubPage"), "HubPage"),
 });
 // No component: the hub reads the id and keeps the sheet mounted while it animates out.

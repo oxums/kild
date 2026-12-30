@@ -59,11 +59,21 @@ export interface PrivateTemplate extends HubEntry {
   source?: string;
 }
 
-/** POST /v1/workspaces/{id}/templates. A bundled id gets a my- prefix, a taken one -2. */
+/** GET /v1/templates/workspaces: where templates can be kept. */
+export interface TemplateWorkspace {
+  id: string;
+  name: string;
+  canEdit: boolean;
+  maxBytes: number;
+}
+
+/** POST /v1/workspaces/{id}/templates. A bundled id gets a my- prefix; onTaken says what a taken one does. */
 export interface SavePrivateInput {
   source: string;
   slug?: string;
   title?: string;
+  /** rename (default): saved as -2; refuse: 409 template_exists; replace: changes the one there. */
+  onTaken?: "rename" | "refuse" | "replace";
 }
 
 export type SecretChoice = "generate" | "input" | "keep";

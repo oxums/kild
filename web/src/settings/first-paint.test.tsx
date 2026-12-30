@@ -44,6 +44,9 @@ it("shows every category before the server's answer, and the answer moves nothin
   // One of each kind: a card of its own, server settings only, a card with covered settings, the last one.
   expect(groups).toEqual(expect.arrayContaining(["update", "AI", "Networking", "Builders", "Coding", "statuspage.page", "Nodes", "Sandboxes", "GeoIP", "kild connect"]));
   expect(el.querySelectorAll('nav[aria-label="Setting groups"] li')).toHaveLength(groups.length);
+  // Every template setting is in the one Templates section, beside the other sources of what is deployed.
+  expect(groups.filter((g) => g!.includes("templates"))).toEqual(["ui.templates"]);
+  expect(groups.indexOf("ui.templates")).toBe(groups.indexOf("registry.login") + 1);
   // Its value isn't known: a placeholder, no control that shows the default as if it were set.
   const row = () => el.querySelector('[data-setting="coding.max_concurrent"]')!;
   expect(row().querySelector("[aria-busy]")).not.toBeNull();

@@ -41,6 +41,18 @@ Keep writes the value into the file, and anyone with the file can read it. Seale
 
 What stays behind, because it belongs to this environment: custom domains (generated domains come back with a new name), public TCP ports, access policies, registry logins, and resources a template can't describe (uploaded code, functions, sandboxes, cron jobs, static sites, queues and key-value stores). References between the services you export keep working; a reference to something you left out becomes a field to fill in.
 
+## Add a template from a file
+
+Open **Settings › Templates** and press **Add from file**, or drop the files on the card. You can add several at once, and each file gets its own result.
+
+It takes one YAML file per template: a Kild template, a Compose file, or a Coolify template. A Coolify template is converted each time you deploy it.
+
+- Everyone in the workspace can deploy it from the hub.
+- With several workspaces, choose beside the button where new templates go.
+- Click a row to open the template in the hub. Right-click it, or press **⋯**, to deploy, download, duplicate or delete it.
+
+**To change a template**, download it, edit the file and add it again. Kild knows it by the file name its `x-kild.id` or its title, and asks before it replaces the one there. A Compose file that names itself nowhere is always added as a new template. Services already deployed from it stay as they are.
+
 ## From the command line
 
 ```sh
@@ -52,6 +64,22 @@ kild templates export --save --title "Shop"
 The file goes to standard output (or `-o`); the secrets with their keys, the warnings and what was not included go to standard error. `--save` keeps it in the project's workspace.
 
 ## Troubleshooting
+
+**"That template doesn't load"** The file is not a template, or something in it is wrong. The message names the place. A template is a YAML file with a `services:` section.
+
+**"It is …, and a template is at most …"** The file is over `templates.private.max_bytes`. Leave some services out, or ask an admin to raise the limit.
+
+**"Too many workspace templates"** The workspace has as many as `templates.private.max` allows. Delete one, or ask an admin to raise the limit. Replacing a template still works.
+
+**"… is there already. Replace it?"** The workspace has a template with the same id. Replace it, or cancel and give your file another name and another `x-kild.id` to keep both.
+
+**"It isn't UTF-8 text."** Open the file in an editor and save it with the encoding UTF-8. Windows Notepad has the choice in **Save as**.
+
+**"This is only the settings half of a Dokploy template."** Dokploy templates are two files, and `template.toml` alone starts nothing. Add its `docker-compose.yml`, or paste both into **Add › Compose** on a canvas to keep its settings.
+
+**Add from file is greyed out.** You can only look at this workspace. Ask one of its admins for the role Member.
+
+**"Workspace templates are turned off"** An admin turned them off. Turn them on with `kild config set flags.templates true`.
 
 **The app refuses the password in the card.** It was changed in the app, or the app was first started with another one: most apps take the login from the variables only once. Use the password you set in the app. If you lost it, reset it with the app's own command in the **Shell** tab.
 

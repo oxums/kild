@@ -13,7 +13,6 @@ import { ApiError } from "@/api/api";
 import { envQuery, useProjects } from "@/api/queries";
 import type { ID, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
-import { router } from "@/app/router";
 import { NodeIcon } from "@/canvas/NodeIcon";
 import { whole } from "@/data/ha/parts";
 import { Problem } from "@/data/parts";
@@ -32,8 +31,8 @@ import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { templateHubApi } from "../api";
 import { categoryLabel } from "../hub/logic";
-import { hk } from "../hub/ops";
-import { CopyAction, download, YamlView } from "../hub/parts";
+import { download, hk, openInHub } from "../hub/ops";
+import { CopyAction, YamlView } from "../hub/parts";
 import type { ExportInput, ExportNote, ExportResult, PinMode, SecretFinding } from "../hub/types";
 import { csv } from "../logic";
 import { useDebounced } from "../queries";
@@ -98,7 +97,7 @@ export function SaveTemplateWizard({ envId, open, onClose }: { envId: ID; open: 
         title: `Saved “${t.title}” to ${t.workspaceName ?? "the workspace"}`,
         description: t.id !== st.id && st.id ? `Its id is ${t.id}: ${st.id} was taken.` : undefined,
         tone: "success",
-        action: { label: "Open in hub", onClick: () => void router.navigate({ to: "/templates/$id", params: { id: t.id } }) },
+        action: { label: "Open in hub", onClick: () => openInHub(t) },
       });
     } catch (err) {
       setSaveError(err);

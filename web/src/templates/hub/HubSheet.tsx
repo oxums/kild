@@ -20,7 +20,7 @@ import { DropdownMenu } from "@/ui/dropdown";
 import { Skeleton } from "@/ui/skeleton";
 import { templateIcon } from "../logic";
 import { asksText, categoryLabel, closeMatches, diagramLayout, findEntry, hubSummary } from "./logic";
-import { deployEntries, duplicate, linkOf, removePrivate, report, reportDisabled } from "./ops";
+import { deployEntries, duplicate, linkOf, noDelete, removePrivate, report, reportDisabled, useTemplateWorkspaces } from "./ops";
 import type { HubEntry } from "./types";
 
 /** The latest non-null value: a closing sheet keeps its content while it slides out. */
@@ -35,6 +35,7 @@ export function HubSheet({
   list,
   loading,
   workspace,
+  linked,
   onClose,
   onPick,
   onSource,
@@ -43,12 +44,15 @@ export function HubSheet({
   list?: HubEntry[];
   loading: boolean;
   workspace?: string;
+  /** The link's own workspace (?ws=). */
+  linked?: string;
   onClose(): void;
   onPick(e: HubEntry): void;
   onSource(e: HubEntry): void;
 }) {
   const shownId = useLast(id);
-  const entry = shownId && list ? findEntry(list, shownId, workspace) : undefined;
+  const shownWs = useLast(id && (linked ?? ""));
+  const entry = shownId && list ? findEntry(list, shownId, workspace, shownWs) : undefined;
   const missing = !!shownId && !!list && !entry;
   const footer = entry ? <Footer e={entry} onDeleted={onClose} /> : undefined;
   return (
@@ -77,11 +81,12 @@ function DetailsSkeleton() {
 function Footer({ e, onDeleted }: { e: HubEntry; onDeleted(): void }) {
   const projects = useProjects().data; // the Deploy to… list follows the projects as they load
   const ctx = useAppContext();
+  const locked = noDelete(e, useTemplateWorkspaces().data);
   const noReport = reportDisabled(useSetting("ui.templates.report_url"));
   return (
     <>
       {e.private && (
-        <Button size="sm" variant="ghost" icon={Trash2} className="mr-auto text-danger hover:not-disabled:text-danger" onClick={async () => (await removePrivate(e)) && onDeleted()}>
+        <Button size="sm" variant="ghost" icon={Trash2} className="mr-auto text-danger hover:not-disabled:text-danger" disabled={!!locked} title={locked || undefined} onClick={async () => (await removePrivate(e)) && onDeleted()}>
           Delete…
         </Button>
       )}

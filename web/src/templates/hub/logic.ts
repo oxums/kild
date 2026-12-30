@@ -129,6 +129,8 @@ export function facets(hits: HubHit[], f: HubFilter, configuredOrder: string[]):
 
 /** /templates?q=&cat=&tags=a,b: a link reproduces the view. */
 export interface HubSearch {
+  /** With /templates/<id>: whose template, as two workspaces may use one id. */
+  ws?: string;
   q?: string;
   cat?: string;
   tags?: string;
@@ -280,8 +282,8 @@ export function currentWorkspace(projects: { id: string; workspaceId: string }[]
   return (projects.find((p) => p.id === projectId) ?? projects.find((p) => p.id === lastProjectId) ?? projects[0])?.workspaceId;
 }
 
-/** The card a /templates/<id> link opens: the bundled one, else the current workspace's, else any workspace's. */
-export function findEntry(list: HubEntry[], id: string, workspace?: string): HubEntry | undefined {
+/** The card a /templates/<id> link opens: the one of the link's workspace (?ws=), the bundled one, else the current workspace's, else any workspace's. */
+export function findEntry(list: HubEntry[], id: string, workspace?: string, linked?: string): HubEntry | undefined {
   const same = list.filter((e) => e.id === id);
-  return same.find((e) => !e.private) ?? same.find((e) => e.workspaceId === workspace) ?? same[0];
+  return (linked && same.find((e) => e.workspaceId === linked)) || (same.find((e) => !e.private) ?? same.find((e) => e.workspaceId === workspace) ?? same[0]);
 }

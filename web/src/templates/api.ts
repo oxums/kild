@@ -20,7 +20,7 @@ import type {
   TemplateQuery,
   TemplateView,
 } from "./types";
-import type { ExportInput, ExportResult, HubEntry, PrivateTemplate, SavePrivateInput } from "./hub/types";
+import type { ExportInput, ExportResult, HubEntry, PrivateTemplate, SavePrivateInput, TemplateWorkspace } from "./hub/types";
 
 export interface TemplatesApi {
   list(q?: TemplateQuery): Promise<TemplateView[]>;
@@ -106,9 +106,11 @@ export const templatesApi = new Proxy({} as TemplatesApi, {
 export interface TemplateHubApi {
   /** Every card: bundled first, then the templates of the workspaces you belong to (only `workspace`'s when given). */
   hub(workspace?: ID): Promise<HubEntry[]>;
+  /** The workspaces you belong to, and whether you may save there. 404 feature_off. */
+  workspaces(): Promise<TemplateWorkspace[]>;
   privateList(workspace: ID): Promise<{ templates: PrivateTemplate[]; max: number }>;
   privateGet(workspace: ID, id: string): Promise<PrivateTemplate>;
-  /** 422 template_too_big or template_invalid, 409 limit_reached. */
+  /** 422 template_too_big or template_invalid, 409 limit_reached or template_exists. */
   privateSave(workspace: ID, input: SavePrivateInput): Promise<PrivateTemplate>;
   privateDelete(workspace: ID, id: string): Promise<void>;
   /** Reads the environment's applied revision. 422 empty_selection or export_failed, 404 feature_off. */
@@ -118,6 +120,7 @@ export interface TemplateHubApi {
 const ws = (w: ID) => `/v1/workspaces/${enc(w)}/templates`;
 const liveHub: TemplateHubApi = {
   hub: async (w) => (await call<HubEntry[] | null>(`/v1/templates/hub${w ? `?workspace=${enc(w)}` : ""}`)) ?? [],
+  workspaces: async () => (await call<{ workspaces: TemplateWorkspace[] }>("/v1/templates/workspaces")).workspaces,
   privateList: async (w) => {
     const r = await call<{ templates: PrivateTemplate[] | null; max: number }>(ws(w));
     return { ...r, templates: r.templates ?? [] };

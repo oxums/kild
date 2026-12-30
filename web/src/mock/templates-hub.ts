@@ -4,6 +4,9 @@
 // each workspace keeps its own templates in memory (one seeded, one broken),
 // and an export writes Compose with x-kild from the environment's resources.
 //
+// More workspaces: sessionStorage["kild.mock.workspaces"] = a JSON list of
+// {id, name, canEdit} (canEdit false: a viewer) instead of Personal alone.
+//
 // Try the failure paths: save past the limit (409 limit_reached), save an
 // empty file (422 template_invalid), or export nothing (422 empty_selection).
 import { ApiError } from "@/api/api";
@@ -19,6 +22,7 @@ import { mockTemplates } from "./templates";
 const fail = (status: number, code: string, what: string, detail: string) => new ApiError(status, what, detail, code);
 const sleep = () => new Promise((r) => setTimeout(r, getSetting("ui.mock.latency_min")));
 const MAX = 20;
+const MAX_BYTES = 256 << 10;
 const WS_NAMES: Record<string, string> = { wsp_personal: "Personal" };
 
 /** A gallery view as a hub card (volumes are counted, not listed). */
@@ -92,6 +96,9 @@ export function mockTemplateHub(): TemplateHubApi {
   const server = mockServer();
   if (!server) throw new Error("mock server not running");
   const gallery = mockTemplates();
+  const extra = sessionStorage.getItem("kild.mock.workspaces");
+  const places = (extra ? (JSON.parse(extra) as { id: string; name: string; canEdit: boolean }[]) : [{ id: "wsp_personal", name: "Personal", canEdit: true }]).map((w) => ({ ...w, maxBytes: MAX_BYTES }));
+  for (const w of places) WS_NAMES[w.id] = w.name;
   const store = new Map<ID, Map<string, PrivateTemplate>>([
     [
       "wsp_personal",
@@ -111,8 +118,12 @@ export function mockTemplateHub(): TemplateHubApi {
   return {
     hub: async (w) => {
       const bundled = (await gallery.list()).map(card).sort((a, b) => Number(!!a.unavailable) - Number(!!b.unavailable)); // sorted by the server
-      const own = [...store.entries()].filter(([id]) => !w || id === w).flatMap(([, m]) => [...m.values()].map(strip));
+      const own = [...store.entries()].filter(([id]) => (w ? id === w : places.some((p) => p.id === id))).flatMap(([, m]) => [...m.values()].map(strip));
       return [...bundled, ...own];
+    },
+    workspaces: async () => {
+      await sleep();
+      return places;
     },
     privateList: async (w) => {
       await sleep();
@@ -127,13 +138,25 @@ export function mockTemplateHub(): TemplateHubApi {
     privateSave: async (w, input) => {
       await sleep();
       const m = of(w);
-      if (m.size >= MAX) throw fail(409, "limit_reached", "This workspace has all the templates it may keep", `It keeps at most ${MAX} (templates.private.max). Delete one you no longer use, or raise the limit: kild config set templates.private.max ${MAX * 2} --workspace ${w}.`);
-      if (!input.source.trim() || !/^services:/m.test(input.source)) throw fail(422, "template_invalid", "That isn't a template", "It has no services: block. Save a Compose file (with x-kild for the title and inputs).");
+      if (places.find((p) => p.id === w)?.canEdit === false) throw fail(403, "forbidden", "Not allowed", "You may not edit this workspace. Ask one of its admins for the role Member.");
+      if (input.source.length > MAX_BYTES) throw fail(422, "template_too_big", "That template is too big", `It is ${input.source.length} bytes; a workspace template is at most ${MAX_BYTES} (templates.private.max_bytes). Leave some services out, or ask an admin to raise the limit.`);
+      if (!input.source.trim() || !/^services:/m.test(input.source)) throw fail(422, "template_invalid", "That template doesn't load", "a template is a YAML mapping with a services: section. Fix it and save again.");
+      const head = parseHead(input.source);
       const bundled = new Set((await gallery.list()).map((t) => t.id));
-      let id = slug(input.slug || parseHead(input.source).id || input.title || parseHead(input.source).title || "");
+      let id = slug(input.slug || head.id || input.title || head.title || head.services[0] || "");
       if (bundled.has(id)) id = `my-${id}`;
-      for (let n = 2, base = id; m.has(id); n++) id = `${base}-${n}`;
-      const t = privateCard(w, id, input.source, input.title);
+      const named = !!(input.slug || head.id || input.title || head.title);
+      const old = input.onTaken === "replace" || (input.onTaken === "refuse" && named) ? m.get(id) : undefined;
+      if (old && input.onTaken === "refuse") {
+        const err = fail(409, "template_exists", `“${old.title}” is there already`, `${WS_NAMES[w] ?? w} has a template with the id ${id}. Replace it (onTaken: replace), or give this file another x-kild.id.`);
+        err.problem = { errors: [{ value: id }] };
+        throw err;
+      }
+      if (!old && m.size >= MAX) throw fail(409, "limit_reached", "Too many workspace templates", `${WS_NAMES[w] ?? w} has ${m.size} templates, the most allowed (templates.private.max). Delete one in the hub (right-click › Delete), or ask an admin to raise the limit.`);
+      for (let n = 2, base = id; !old && m.has(id); n++) id = `${base}-${n}`;
+      // A title given when it was saved stays, unless the file's own title changed (as the server does).
+      const kept = old && !old.broken && parseHead(old.source!).title === head.title ? old.title : undefined;
+      const t = privateCard(w, id, input.source, input.title || kept);
       m.set(id, t);
       return t;
     },

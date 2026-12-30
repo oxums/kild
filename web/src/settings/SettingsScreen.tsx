@@ -36,6 +36,7 @@ import {
   LockKeyhole,
   Laugh,
   LayoutPanelLeft,
+  LayoutTemplate,
   Link2,
   ListTree,
   MessageSquare,
@@ -121,6 +122,7 @@ import type { SettingDef } from "./types";
 import { ThemePicker } from "@/theme/ThemePicker";
 import { IndexesCard } from "@/components/index/IndexesCard";
 import { INDEXES_KEY } from "@/components/index/indexes";
+import { TemplatesCard } from "@/templates/hub/TemplatesCard";
 
 interface GroupMeta {
   title: string;
@@ -210,6 +212,7 @@ const GROUPS: Record<string, GroupMeta> = {
     blurb: "Logins for private images. The nearest one that fits an image is used: the project's, then its workspace's, then this instance's. Services, builds, scans, update checks, sandboxes and functions all use them.",
     preview: (ctx) => <RegistriesCard {...ctx} />,
   },
+  "ui.templates": { title: "Templates", icon: LayoutTemplate, blurb: "Your own templates. The whole workspace can deploy them from the hub.", preview: () => <TemplatesCard /> },
   Chat: {
     title: "Chat",
     icon: MessagesSquare,
@@ -342,6 +345,7 @@ const SERVER_TITLES: Record<string, string> = { api: "API", db: "Databases", env
 function groupOf(d: SettingDef) {
   if (d.key.startsWith("sandbox.")) return "Sandboxes";
   if (d.key.startsWith("component.index.")) return "component.index";
+  if (d.key.startsWith("templates.")) return "ui.templates";
   const g = d.group || d.key.split(".").slice(0, 2).join(".");
   return GROUPS[g] || d.client ? g : SERVER + d.key.split(".")[0];
 }

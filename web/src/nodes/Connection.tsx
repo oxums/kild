@@ -1,5 +1,5 @@
-// How a machine connects: over TCP or through the dashboard's own HTTPS address,
-// as somebody picked (D426, D429). The form that asks for an address of this
+// How a machine connects: over TCP, over the tailnet both machines are on, or through
+// the dashboard's own HTTPS address, as somebody picked (D426, D429, D463). The form that asks for an address of this
 // server, which "Add a node" has too, and the section on the machine's own page.
 //
 // Research: cloudflared keeps the protocol a person picked "no matter what";
@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api";
 import { useKeepFocus } from "@/fixes/keep-focus";
 import { Reveal } from "@/forms/widgets/common";
+import { cn } from "@/lib/cn";
 import { SettingLink, SettingText } from "@/settings/SettingLink";
 import { errText } from "@/traces/http";
 import { Button, useBusy } from "@/ui/button";
@@ -17,7 +18,7 @@ import { Field, Input } from "@/ui/input";
 import { SwapLabel } from "@/ui/swap-label";
 import { Switch } from "@/ui/switch";
 import type { Listener, Node, OwnAddress, Via } from "./api";
-import { asksAddress, builds, sentence, WAYS } from "./logic";
+import { asksAddress, builds, sentence, viasOf, WAYS } from "./logic";
 import * as ops from "./ops";
 
 const KIND: Record<OwnAddress["kind"], string> = { lan: "LAN", tailscale: "Tailscale", public: "Public" };
@@ -80,10 +81,11 @@ export function AddressForm({ why, own, submit, onSubmit, onCancel, focus, away 
   );
 }
 
-/** How it connects, and the other way. The machine tries that first: one that does not work changes nothing, and says why here. */
+/** How it connects, and the other ways. The machine tries one first: one that does not work changes nothing, and says why here. */
 export function Connection({ n, listener }: { n: Node; listener: Listener }) {
   const via = n.via ?? "tcp";
   const asks = asksAddress(listener, n);
+  const vias = viasOf(listener.ways);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState("");
   const off = n.blocked ? n.blocked.switches : n.stale;
@@ -101,22 +103,27 @@ export function Connection({ n, listener }: { n: Node; listener: Listener }) {
   };
   return (
     <div {...keep} tabIndex={-1} className="rounded-lg bg-surface-2 px-3.5 py-3 outline-none">
-      <div data-phase={via} className="flex h-6 items-center gap-2">
-        <p className="min-w-0 flex-1 text-[13px] font-medium text-fg">
-          <SwapLabel active={via} align="justify-items-start" items={{ tcp: WAYS.tcp.title, http: WAYS.http.title }} />
+      <div data-phase={via} className={cn("flex min-h-6 items-center gap-x-2 gap-y-1.5", vias.length > 2 && "max-sm:flex-wrap")}>
+        <p className={cn("min-w-0 flex-1 text-[13px] font-medium text-fg", vias.length > 2 && "max-sm:basis-full")}>
+          <SwapLabel<string> active={via} align="justify-items-start" items={Object.fromEntries(vias.map((v) => [v, WAYS[v].title]))} />
         </p>
         {via === "tcp" && (
-          <Button size="xs" variant="ghost" disabled={off} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Button size="xs" variant="ghost" disabled={off} aria-expanded={open} className={cn(vias.length > 2 && "max-sm:order-1")} onClick={() => setOpen(!open)}>
             Another address…
           </Button>
         )}
-        {/* Its own per way: whoever pressed it goes on at the first button there is then, not at the one that takes it back. */}
-        <Button key={via} size="xs" disabled={off} onClick={() => (via === "http" && asks ? setOpen(!open) : change(via === "tcp" ? "http" : "tcp"))}>
-          {via === "tcp" ? "Use HTTP instead" : asks ? "Use TCP…" : "Use TCP"}
-        </Button>
+        {/* Their own per way: whoever pressed one goes on at the first button there is then, not at the one that takes it back. */}
+        {vias
+          .filter((v) => v !== via)
+          .map((v) => (
+            <Button key={`${via} ${v}`} size="xs" disabled={off} onClick={() => (v === "tcp" && asks ? setOpen(!open) : change(v))}>
+              Use {WAYS[v].title}
+              {v === "tcp" && asks ? "…" : v === "http" && vias.length < 3 && " instead"}
+            </Button>
+          ))}
       </div>
       <p className="mt-0.5 text-xs text-pretty text-fg-muted select-text">
-        {WAYS[via].text}.{via === "tcp" ? n.direct && ` It tries ${n.direct} first.` : builds(n) && " TCP is faster for builds."}
+        {WAYS[via].text}.{via === "tcp" ? n.direct && ` It tries ${n.direct} first.` : via === "http" && builds(n) && " TCP is faster for builds."}
       </p>
       <Reveal show={!!failed}>
         <p role="alert" className="flex items-start gap-2 pt-2.5 text-xs text-pretty text-fg select-text">
@@ -130,7 +137,7 @@ export function Connection({ n, listener }: { n: Node; listener: Listener }) {
       <div className="-mx-1">
         <Reveal show={open}>
           <div className="px-1 pt-3 pb-1">
-            <AddressForm focus away={n.stale} why={via === "http" ? listener.ways.find((w) => w.via === "tcp")?.problem : undefined} own={listener.own} submit="Use this address" onSubmit={(server, keep) => change("tcp", { server, keep })} onCancel={() => setOpen(false)} />
+            <AddressForm focus away={n.stale} why={via === "tcp" ? undefined : listener.ways.find((w) => w.via === "tcp")?.problem} own={listener.own} submit="Use this address" onSubmit={(server, keep) => change("tcp", { server, keep })} onCancel={() => setOpen(false)} />
           </div>
         </Reveal>
       </div>

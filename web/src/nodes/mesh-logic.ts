@@ -3,6 +3,7 @@
 // a list one can read.
 import type { CheckStatus } from "@/screens/doctor-logic";
 import { SERVER, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node } from "./api";
+import { WAYS } from "./logic";
 
 export type PathState = MeshPath["state"];
 
@@ -83,7 +84,7 @@ export function picture(n: number): Picture {
 // ---------------------------------------------------------------- one path
 
 /** What a path is called: "Direct", or "Over HTTP" for packets that go over the node's own connection. */
-export const pathTitle = (p: Pick<MeshPath, "state" | "via">) => (p.state === "carried" ? `Over ${(p.via ?? "tcp").toUpperCase()}` : p.state.charAt(0).toUpperCase() + p.state.slice(1));
+export const pathTitle = (p: Pick<MeshPath, "state" | "via">) => (p.state === "carried" ? `Over ${WAYS[p.via ?? "tcp"].title}` : p.state.charAt(0).toUpperCase() + p.state.slice(1));
 /** The same inside a sentence. */
 const pathWord = (p: Pick<MeshPath, "state" | "via">) => (p.state === "carried" ? pathTitle(p).replace("O", "o") : p.state);
 

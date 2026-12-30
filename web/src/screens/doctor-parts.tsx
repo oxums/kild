@@ -98,12 +98,12 @@ export function CopyButton({ text, label = "Copy", className }: { text: string; 
   );
 }
 
-/** The command alone, in mono, with a copy button that copies exactly it. */
-export function CommandLine({ command, className }: { command: string; className?: string }) {
+/** The command alone, in mono, with a copy button that copies exactly it. what: when it is no command. */
+export function CommandLine({ command, what = "command", className }: { command: string; what?: string; className?: string }) {
   return (
     <div className={cn("flex items-start gap-1.5 rounded-md bg-canvas/70 py-1 pr-1 pl-2.5 shadow-[inset_0_0_0_1px_var(--color-line)]", className)}>
       <code className="min-w-0 flex-1 py-0.5 font-mono text-[11.5px] leading-[18px] break-words text-fg select-text">{command}</code>
-      <CopyButton text={command} label="Copy the command" />
+      <CopyButton text={command} label={`Copy the ${what}`} />
     </div>
   );
 }

@@ -14,7 +14,7 @@ import { SpinnerClassic } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import { Tip, Truncated } from "@/ui/tooltip";
 import type { MeshOverview, MeshPath, Node } from "./api";
-import { describe } from "./logic";
+import { describe, WAYS } from "./logic";
 import { pathMenu } from "./menus";
 import { between, latencyText, lines, MIN_W, pathLabel, picture, TILE, titleOf, type PathState, type Spot } from "./mesh-logic";
 import * as ops from "./ops";
@@ -211,7 +211,7 @@ function LabelText({ p }: { p: MeshPath }) {
       return (
         <>
           <Cable size={11} aria-hidden />
-          {ms || p.via?.toUpperCase()}
+          {ms || (p.via && WAYS[p.via].title)}
         </>
       );
     case "relayed":

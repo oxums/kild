@@ -1,12 +1,13 @@
 // The Nodes page as it is drawn: alone with the server, adding a machine (one
-// command per opening, over TCP or HTTP, what a command that is over says), how a
-// machine connects and changes that, and what the address nodes dial has to say.
+// command per opening, over TCP, HTTP or Tailscale, what a command that is over says),
+// how a machine connects and changes that, and what the address nodes dial has to say.
 // Then what must not change with one machine.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MotionGlobalConfig } from "motion/react";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { actionCtx, actionTitle, allActions } from "@/actions/registry";
 import { ApiError, setApi, type KildApi } from "@/api/api";
 import { qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
@@ -18,6 +19,7 @@ import { deleteSandbox, sandboxMenu } from "@/sandboxes/actions";
 import { setSandboxesApi, type Sandbox, type SandboxCreate, type SandboxDefaults } from "@/sandboxes/api";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
+import "./actions";
 import { nodesApi, setNodesApi, type Blocked, type JoinToken, type Listener, type MeshOverview, type Node, type NodeList, type NodesApi } from "./api";
 import { joinCommand, type RemovePlan } from "./logic";
 import { createMockNodes } from "./mock";
@@ -26,7 +28,10 @@ import { removeNode } from "./ops";
 import { nk } from "./queries";
 
 const at = vi.hoisted(() => ({ search: {} as { node?: string; add?: true; replace?: string }, go: vi.fn() }));
-vi.mock("@/app/router", () => ({ nodesRoute: { useSearch: () => at.search, useNavigate: () => at.go }, router: { navigate: vi.fn() } }));
+vi.mock("@/app/router", () => ({
+  nodesRoute: { useSearch: () => at.search, useNavigate: () => at.go },
+  router: { navigate: vi.fn(), get state() { return { location: { pathname: "/settings/nodes", search: at.search } }; } },
+}));
 vi.mock("@tanstack/react-router", async (real) => ({ ...(await real<object>()), useNavigate: () => vi.fn(), Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a> }));
 vi.mock("@/gen/api/sdk.gen", async (real) => ({ ...(await real<object>()), removeNode: vi.fn(async () => ({ data: { left: "" } })) }));
 vi.mock("@/ui/confirm", () => ({ confirm: vi.fn(async () => true) }));
@@ -47,13 +52,21 @@ vi.mock("@/live/LiveProvider", async (real) => {
 MotionGlobalConfig.skipAnimations = true;
 
 const WEB = "https://kild.example.com";
-const listening = (via: "tcp" | "http", tcp: Partial<Listener["ways"][number]> = {}, http: Partial<Listener["ways"][number]> = {}): Listener => {
-  const ways = [{ via: "tcp" as const, servers: ["203.0.113.10:4443"], asks: false, ...tcp }, { via: "http" as const, servers: [WEB], asks: false, ...http }];
-  return { open: true, address: ":4443", via, ways, servers: ways.find((w) => w.via === via)!.servers, own: [{ address: "192.0.2.10", kind: "lan" }, { address: "203.0.113.10", kind: "public" }] };
+type Way = Listener["ways"][number];
+type Tailnet = Listener["tailscale"];
+const listening = (via: Way["via"], tcp: Partial<Way> = {}, http: Partial<Way> = {}, tailscale: Tailnet = { state: "missing", machines: [] }): Listener => {
+  const ways: Way[] = [{ via: "tcp", servers: ["203.0.113.10:4443"], asks: false, ...tcp }, { via: "http", servers: [WEB], asks: false, ...http }];
+  if (tailscale.state === "up") ways.push({ via: "tailscale", servers: tailscale.problem ? [] : ["100.64.0.2:4443", "kild.example.ts.net:4443"], asks: false, problem: tailscale.problem });
+  return { open: true, address: ":4443", via, ways, tailscale, servers: ways.find((w) => w.via === via)!.servers, own: [{ address: "192.0.2.10", kind: "lan" }, { address: "203.0.113.10", kind: "public" }] };
 };
+/** This server is on a tailnet with these machines. */
+const onTailnet = (names: string[], via: Way["via"] = "tailscale", problem?: string) =>
+  listening(via, {}, {}, { state: "up", address: "100.64.0.2", name: "kild.example.ts.net", problem, machines: names.map((name, i) => ({ name, node: name.toLowerCase(), address: `100.64.0.${i + 20}`, system: "linux", online: !name.startsWith("old") })) });
 const LISTENER = listening("tcp");
 const TUNNEL = listening("http", { servers: [], asks: true, problem: "This Kild is reached through a tunnel or proxy, which does not carry TCP" });
-const BLOCKED: Blocked = { at: "2026-12-22T14:02:00Z", hostname: "rack-3", waits: true, switches: false, reason: "203.0.113.10:4443 does not answer: a firewall in between probably drops TCP port 4443", command: "sudo ufw allow 4443/tcp" };
+const BLOCKED: Blocked = { via: "tcp", at: "2026-12-22T14:02:00Z", hostname: "rack-3", waits: true, switches: false, reason: "203.0.113.10:4443 does not answer: a firewall in between probably drops TCP port 4443", command: "sudo ufw allow 4443/tcp" };
+const RULE = '{"src": ["*"], "dst": ["100.64.0.2"], "ip": ["tcp:4443"]}';
+const KEPT_OUT: Blocked = { ...BLOCKED, via: "tailscale", reason: "100.64.0.2:4443 does not answer: the tailnet's rules, or a firewall on this server, probably keep that machine from TCP port 4443", command: undefined, rule: RULE };
 const node = (p: Partial<Node> = {}): Node => ({
   id: "node_1", name: "berlin", server: false, role: "services", via: "tcp", state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
   version: "1.4.0", arch: "arm64", lastSeen: "2026-12-22T14:02:00Z", checks: [], steps: [], warnings: [], work: [], ...p,
@@ -222,6 +235,34 @@ describe("how a machine connects", () => {
     at.search = {};
     await draw(); // somebody closed the page while the machine still tried
     expect(say()).toEqual({ title: "Couldn't change how berlin connects" }); // the toast adds the server's words
+  });
+  it("offers Tailscale beside the others while this server is on a tailnet, and says what keeps a machine out there", async () => {
+    await page({}, onTailnet([], "tcp"));
+    expect(button("Use HTTP")!.textContent).toBe("Use HTTP");
+    await press("Use Tailscale");
+    expect(configure).toHaveBeenLastCalledWith("node_1", { via: "tailscale" });
+    expect(card(1).textContent).toContain("Tailscale");
+    expect(shown()).toContain("No port to open. Both machines are on your tailnet.");
+    expect(document.activeElement).toBe(button("Use TCP"));
+    list.nodes = [SERVER, node({ via: "tailscale", state: "unreachable", stale: true, blocked: KEPT_OUT })];
+    await changed();
+    expect(card(1).textContent).toContain("Tailscale does not get through: 100.64.0.2:4443 does not answer");
+    expect(shown()).toContain(`To let it in, add this to the grants in your tailnet's access controls:${RULE}`);
+    expect(button("Copy the rule")).toBeTruthy();
+  });
+  it("has Tailscale in the palette for the machine whose page is open, while it could", async () => {
+    const entry = allActions().find((a) => a.id === "nodes.tailscale")!;
+    const offered = () => entry.when!(actionCtx());
+    await page({});
+    expect(offered()).toBe(false); // this server is on no tailnet
+    list.listener = onTailnet([], "tcp");
+    await changed();
+    expect(offered()).toBe(true);
+    expect(actionTitle(entry, actionCtx())).toBe("Connect berlin over Tailscale");
+    await act(async () => entry.run(actionCtx()));
+    expect(configure).toHaveBeenLastCalledWith("node_1", { via: "tailscale" });
+    await changed();
+    expect(offered()).toBe(false); // it does already
   });
   it("asks for an address where TCP needs one, and says at the field what is wrong with it", async () => {
     await page({ via: "http" }, TUNNEL);
@@ -433,7 +474,7 @@ describe("removing a node", () => {
 
 describe("Add a node", () => {
   beforeEach(() => void (at.search = { add: true }));
-  const status = () => [...document.querySelectorAll("output")].map((s) => s.textContent);
+  const status = () => [...document.querySelectorAll("output")].map((s) => s.textContent).filter(Boolean);
 
   it("makes one command per opening, and shows it once", async () => {
     await draw(<React.StrictMode><NodesPage /></React.StrictMode>);
@@ -657,6 +698,97 @@ describe("Add a node", () => {
     expect(shown()).toContain("install --node join_1 --via http");
     expect(status()).toEqual(["Waiting for the command to run."]);
   });
+  const machines = () => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Name it after a machine of your tailnet"] button')];
+  const names = () => machines().map((b) => b.getAttribute("aria-label") ?? b.textContent);
+  const click = async (name: string) => {
+    await act(async () => machines().find((b) => b.textContent!.startsWith(name))!.click());
+    await settle();
+  };
+  it("has Tailscale as a third way on a tailnet, and a click names the command after one of its machines", async () => {
+    await draw();
+    expect(radios("How it connects")).toHaveLength(2);
+    expect(shown()).not.toMatch(/tailscale|tailnet/i); // nothing of it for who has none
+    act(() => root.unmount());
+    root = createRoot(el);
+    list = { ...list, listener: onTailnet(["berlin-1", "Nas", "old-laptop"]), joining: [] };
+    queryClient.removeQueries({ queryKey: nk.all });
+    await draw();
+    expect(picked()).toBe("TailscaleNo port to open. Both machines are on your tailnet");
+    expect(shown()).toContain("install --node join_2 --via tailscale 100.64.0.2:4443");
+    expect(names()).toEqual(["berlin-1", "Nas", "old-laptop, offline"]);
+    await click("Nas");
+    expect(join).toHaveBeenLastCalledWith(expect.objectContaining({ name: "nas", via: undefined })); // as the server made it valid
+    expect(revoke).toHaveBeenLastCalledWith("join_2");
+    expect(machines().map((b) => b.ariaPressed ?? b.getAttribute("aria-pressed"))).toEqual(["false", "true", "false"]);
+    await click("Nas"); // and takes it back
+    expect(join).toHaveBeenLastCalledWith(expect.objectContaining({ name: undefined }));
+  });
+  it("shows the machines of the tailnet only below Tailscale, and keeps them once one used the command", async () => {
+    list.listener = onTailnet(["berlin-1", "nas"], "tcp");
+    await draw();
+    expect(names()).toEqual([]);
+    await pick("Tailscale");
+    expect(names()).toEqual(["berlin-1", "nas"]);
+    expect(shown()).toContain("install --node join_1 --via tailscale");
+    expect(join).toHaveBeenCalledTimes(1); // one command does for every way
+    tokens[0]!.nodeId = "node_1";
+    list = { ...list, listener: onTailnet(["nas"], "tcp"), joining: [], nodes: [SERVER, node({ name: "berlin-1", via: "tailscale" })] };
+    await changed();
+    expect(names()).toEqual(["berlin-1", "nas"]); // so what is below stays where it is
+    expect(machines()[0]!.closest("[inert]")).toBeTruthy();
+  });
+  it("lists no machines for one that takes the place of another", async () => {
+    at.search = { replace: "node_1", add: true };
+    list = { ...list, listener: onTailnet(["nas"]), nodes: [SERVER, node({ via: "tailscale" })] };
+    await draw();
+    expect(picked()).toMatch(/^Tailscale/);
+    expect(names()).toEqual([]);
+  });
+  it("has a search for more than six machines of the tailnet, by name and address", async () => {
+    const SEARCH = "Search the machines of your tailnet";
+    list.listener = onTailnet(["a", "b", "c", "d", "e", "f"]);
+    await draw();
+    expect(document.querySelector(`input[aria-label="${SEARCH}"]`)).toBeNull();
+    list = { ...list, listener: onTailnet(["a", "b", "c", "d", "e", "f", "Nas"]) };
+    await changed();
+    await type(SEARCH, "NA");
+    expect(names()).toEqual(["Nas"]);
+    await type(SEARCH, "100.64.0.21");
+    expect(names()).toEqual(["b"]);
+    await type(SEARCH, "zzz");
+    expect(shown()).toContain("No machine there is called that.");
+  });
+  it("says in the command's place why nobody gets in over Tailscale", async () => {
+    list.listener = onTailnet(["nas"], "tcp", "Tailscale on this server lets nobody in (shields up). Let machines in: sudo tailscale set --shields-up=false");
+    await draw();
+    expect(shown()).not.toContain("shields up");
+    await pick("Tailscale");
+    expect(shown()).toContain("lets nobody in (shields up). Let machines in:");
+    expect([...document.querySelectorAll("code")].map((c) => c.textContent)).toContain("sudo tailscale set --shields-up=false"); // to copy as it stands
+    expect(names()).toEqual([]);
+  });
+  it("names the rule to add where the tailnet keeps a machine out, and lets it go on over HTTP", async () => {
+    list.listener = onTailnet(["nas"]);
+    await draw();
+    tokens[0]!.blocked = KEPT_OUT;
+    await changed();
+    expect(status()).toEqual(["Tailscale does not get through."]);
+    expect(shown()).toContain("Add this to the grants in your tailnet's access controls, or use HTTP instead.");
+    expect(shown()).toContain(RULE);
+    expect(machines()[0]!.closest("[inert]")).toBeTruthy(); // another name would be another command
+    await press("Use HTTP instead");
+    expect(commandVia).toHaveBeenCalledWith("join_1", "http");
+    expect(picked()).toMatch(/^HTTP/);
+    expect(status()).toEqual(["Going over to HTTP."]);
+  });
+  it("says so too where a command for TCP names this server's address on the tailnet", async () => {
+    await draw();
+    await pick("TCP");
+    tokens[0]!.blocked = KEPT_OUT;
+    await changed();
+    expect(status()).toEqual(["Tailscale does not get through."]);
+    expect(shown()).toContain(RULE);
+  });
   it("keeps the place of the command until it is there, in the length it will have", async () => {
     join.mockImplementationOnce(() => new Promise(() => {}));
     await draw();
@@ -824,6 +956,20 @@ describe("the mock", () => {
     await vi.waitFor(async () => expect((await api.joinToken(gone.id)).blocked?.waits).toBe(false));
     expect((await api.commandVia(gone.id, "http")).blocked).toMatchObject({ switches: true, waits: false });
   });
+  it("prefers Tailscale on a tailnet with machines, lists those that are no nodes, and names the rule that is missing", async () => {
+    const api = createMockNodes(new MockServer(), { latency: 0, step: 1 });
+    const at = async () => (await api.list()).listener;
+    expect(await at()).toMatchObject({ via: "tcp", tailscale: { state: "up", machines: [{ name: "berlin-1" }, {}, {}, { name: "old-laptop", online: false }] } });
+    await api.join({ name: "nas", via: "tailscale" });
+    await vi.waitFor(async () => expect((await api.list()).nodes.find((n) => n.name === "nas")).toMatchObject({ via: "tailscale", address: "100.64.0.21" }));
+    expect((await at()).tailscale.machines.map((m) => m.name)).toEqual(["berlin-1", "workshop", "old-laptop"]);
+    expect((await api.join({ name: "tailnet" })).command).toMatch(/--via tailscale --server '100\.64\.0\.2:4443' --server 'kild\.example\.ts\.net:4443' --server 'https:\/\/kild\.example\.com'$/);
+    const t = await api.join({ name: "blocked" });
+    await vi.waitFor(async () => expect((await api.joinToken(t.id)).blocked).toMatchObject({ via: "tailscale", rule: RULE }));
+    await expect(api.join({ name: "shields", via: "tailscale" })).rejects.toMatchObject({ code: "way_closed", detail: expect.stringContaining("--shields-up=false") });
+    await api.join({ name: "tunnel" }); // on no tailnet
+    await expect(api.configure("node_ampere", { via: "tailscale" })).rejects.toMatchObject({ detail: expect.stringContaining("Tailscale is not installed on this server") });
+  });
   it("says what is wrong with an address for TCP as the server does", async () => {
     const api = createMockNodes(new MockServer(), { latency: 0, step: 1e6 });
     const says = (server: string) => api.join({ via: "tcp", server }).then((t) => t.servers, (e: ApiError) => e.detail);
@@ -848,6 +994,6 @@ describe("the mock", () => {
   });
   it("has only documentation addresses", async () => {
     const all = JSON.stringify(await createMockNodes(new MockServer(), { latency: 0 }).list());
-    for (const ip of all.match(/\b\d+\.\d+\.\d+\.\d+\b/g)!) expect(ip).toMatch(/^(203\.0\.113|198\.51\.100|192\.0\.2)\./);
+    for (const ip of all.match(/\b\d+\.\d+\.\d+\.\d+\b/g)!) expect(ip).toMatch(/^(203\.0\.113|198\.51\.100|192\.0\.2|100\.64\.0)\./); // the last: any tailnet
   });
 });

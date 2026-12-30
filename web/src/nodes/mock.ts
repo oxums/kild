@@ -1,7 +1,8 @@
 // The in-browser nodes backend (?mock=1), faithful to core/nodes: a server, a
 // ready arm64 node, one that went silent, one that drains, one on an older
 // version, and commands that a pretend machine runs a few seconds later.
-// All addresses are documentation ranges (RFC 5737, RFC 3849).
+// All addresses are documentation ranges (RFC 5737, RFC 3849), and Tailscale's own
+// (100.64.0.0/10) on the tailnet.
 //
 // Try the failure paths with the name in Add a node: "missing" has no
 // containerd until you check it again, "vanish" joins and goes silent, "late"
@@ -11,7 +12,8 @@
 // "porttaken", "httpoff" and "local" change this Kild for the commands after it: behind
 // Cloudflare Tunnel, the same with Cloudflare Access in front, with the port of the
 // nodes taken (attic says so then), with HTTP switched off (rack-2 does), and opened on
-// the server itself.
+// the server itself. Those are on no tailnet. "tailnet" has one with many machines, so
+// it prefers Tailscale, and on that of "shields" nobody gets in.
 //
 // rack-2 connects over HTTP, and does not get through with TCP. It cannot delete one
 // of its sandboxes, so removing it fails until it is removed without stopping its work.
@@ -29,8 +31,8 @@ import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import type { Sandbox } from "@/sandboxes/api";
-import { SERVER, type Blocked, type Emulator, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type Via, type WayTo, type Work } from "./api";
-import { ARCHS, builds, describe, inNetwork, joinCommand, ONLY_BUILDS, onlyBuilds, runsServices, wayArgs } from "./logic";
+import { SERVER, type Blocked, type Emulator, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type TailnetMachine, type Via, type WayTo, type Work } from "./api";
+import { ARCHS, builds, describe, inNetwork, joinCommand, ONLY_BUILDS, onlyBuilds, runsServices, wayArgs, WAYS } from "./logic";
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -42,16 +44,21 @@ const DRAIN_ASKS = 10 * MIN; // cluster.drain.timeout
 const ADDRESS = "203.0.113.10:4443";
 const WEB = "https://kild.example.com";
 type Way = Listener["ways"][number];
-const OPEN: Record<Via, Way> = { tcp: { via: "tcp", servers: [ADDRESS], asks: false }, http: { via: "http", servers: [WEB], asks: false } };
+const OPEN: Record<Via, Way> = { tcp: { via: "tcp", servers: [ADDRESS], asks: false }, http: { via: "http", servers: [WEB], asks: false }, tailscale: { via: "tailscale", servers: ["100.64.0.2:4443", "kild.example.ts.net:4443"], asks: false } };
+type Tailnet = Listener["tailscale"];
+const NO_TAILNET: Tailnet = { state: "missing", problem: "Tailscale is not installed on this server", machines: [] };
+const tailnet = (names: string[], problem?: string): Tailnet => ({ state: "up", address: "100.64.0.2", name: "kild.example.ts.net", problem, machines: names.map((name, i): TailnetMachine => ({ name, node: name, address: `100.64.0.${i + 20}`, system: "linux", online: !name.startsWith("old") })) });
 /** How this Kild is reached (core/nodes/way.go): directly, and as the names in Add a node change it. */
-const listening = (via: Via, tcp: Partial<Way> = {}, http: Partial<Way> = {}): Listener => {
-  const ways = [{ ...OPEN.tcp, ...tcp }, { ...OPEN.http, ...http }];
-  const { servers, problem, asks } = ways[via === "tcp" ? 0 : 1]!;
-  return { open: true, address: ":4443", via, servers, ways, own: [{ address: "192.0.2.10", kind: "lan" }, { address: "fd7a:115c:a1e0::a", kind: "tailscale" }, { address: "203.0.113.10", kind: "public" }], warning: asks ? `${problem}. Give it an address that other machines reach directly: kild config set cluster.advertise 192.0.2.10` : problem };
+const listening = (via: Via, tcp: Partial<Way> = {}, http: Partial<Way> = {}, tailscale = NO_TAILNET): Listener => {
+  const ways = [{ ...OPEN.tcp, ...tcp }, { ...OPEN.http, ...http }, ...(tailscale.state === "up" ? [tailscale.problem ? { ...OPEN.tailscale, servers: [], problem: tailscale.problem } : OPEN.tailscale] : [])];
+  const { servers, problem, asks } = ways.find((w) => w.via === via)!;
+  return { open: true, address: ":4443", via, servers, ways, tailscale, own: [{ address: "192.0.2.10", kind: "lan" }, { address: "fd7a:115c:a1e0::a", kind: "tailscale" }, { address: "203.0.113.10", kind: "public" }], warning: asks ? `${problem}. Give it an address that other machines reach directly: kild config set cluster.advertise 192.0.2.10` : problem };
 };
 const TUNNEL = "This Kild is reached through a tunnel or proxy, which does not carry TCP";
 const REACHED: Record<string, Listener> = {
-  "": listening("tcp"),
+  "": listening("tcp", {}, {}, tailnet(["berlin-1", "nas", "workshop", "old-laptop"])),
+  tailnet: listening("tailscale", {}, {}, tailnet([...["ams", "fra", "nyc"].flatMap((at) => [1, 2, 3, 4].map((i) => `worker-${at}-${i}`)), "gpu-box", "nas", "old-laptop", "old-pi"])),
+  shields: listening("tcp", {}, {}, tailnet([], "Tailscale on this server lets nobody in (shields up). Let machines in: sudo tailscale set --shields-up=false")),
   tunnel: listening("http", { servers: [], asks: true, problem: TUNNEL }),
   login: listening("http", { servers: [], asks: true, problem: TUNNEL }, { problem: `Cloudflare Access asks for a sign-in at ${WEB}, which a machine cannot do. In Cloudflare open Zero Trust, Access controls, Applications, edit the one for kild.example.com and add the public path /v1/node-link. Only that path opens, and Kild proves every machine there with its own certificates` }),
   porttaken: listening("tcp", { servers: [], problem: "Port 4443 is taken by caddy (pid 812), so machines cannot connect. Stop it, or set cluster.listen.default to a free port, like :4444" }),
@@ -193,7 +200,8 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       }),
       node("node_forge", "forge", now - 19 * D, {
         role: "builds",
-        address: "198.51.100.64",
+        via: "tailscale",
+        address: "100.64.0.64",
         addresses: ["198.51.100.64"],
         usage: { cpuCores: 24, load: 9.6, memoryTotal: 96 * GB, memoryAvailable: 71 * GB, diskTotal: 960 * GB, diskFree: 612 * GB },
         checks: [],
@@ -394,19 +402,21 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     changed(n.id);
   };
 
-  /** What a machine says at the dashboard's address when TCP does not get through (core/nodes blockedBy). */
-  const blocked = (at: string, hostname: string, waits: boolean): Blocked => {
+  /** What a machine says at the dashboard's address when it does not get through (core/nodes blockedBy). */
+  const blocked = ({ via, servers: [at = ""] }: Pick<JoinToken, "via" | "servers">, hostname: string, waits: boolean): Blocked => {
     const port = at.slice(at.lastIndexOf(":") + 1);
-    return { at: iso(Date.now()), hostname, waits, switches: false, reason: `${at} does not answer: a firewall in between probably drops TCP port ${port}`, command: `sudo ufw allow ${port}/tcp` };
+    const b = { at: iso(Date.now()), hostname, waits, switches: false };
+    if (via === "tailscale" || at === `${st.listener.tailscale.address}:${port}`) return { ...b, via: "tailscale", reason: `${at} does not answer: the tailnet's rules, or a firewall on this server, probably keep that machine from TCP port ${port}`, rule: `{"src": ["*"], "dst": ["${at.slice(0, at.lastIndexOf(":"))}"], "ip": ["tcp:${port}"]}` };
+    return { ...b, via: "tcp", reason: `${at} does not answer: a firewall in between probably drops TCP port ${port}`, command: `sudo ufw allow ${port}/tcp` };
   };
   const refused = (w: Way) =>
     w.asks
       ? new ApiError(422, "TCP needs a direct address", `${w.problem}. Name an address of this server that the machine reaches directly. It has 192.0.2.10 (in its network), fd7a:115c:a1e0::a (Tailscale), 203.0.113.10 (public). For example: kild nodes add --via tcp --at 192.0.2.10`, "address_needed")
-      : new ApiError(409, w.via === "tcp" ? "The node address could not be opened" : "No machine can connect over HTTP now", w.problem, w.via === "tcp" ? "node_address_closed" : "way_closed");
+      : new ApiError(409, w.via === "tcp" ? "The node address could not be opened" : `No machine can connect over ${WAYS[w.via].title} now`, w.problem, w.via === "tcp" ? "node_address_closed" : "way_closed");
   /** An address of this server that somebody named for TCP, with its port. */
   const direct = ({ via, server }: Partial<WayTo>) => {
     if (!server) return;
-    if (via === "http") throw new ApiError(422, "Only TCP takes an address", "Over HTTP machines use the address the dashboard opens with. Leave server out, or pick tcp.", "invalid");
+    if (via && via !== "tcp") throw new ApiError(422, "Only TCP takes an address", "Over HTTP machines use the address the dashboard opens with, and over Tailscale this server's address there. Leave server out, or pick tcp.", "invalid");
     const bad = (why: string) => new ApiError(422, "This address does not work for TCP", `${why}. Name one that leads straight to this server: its IP in the network both machines are in, its Tailscale address, or its public IP.`, "invalid");
     if (/^https?:/i.test(server)) throw bad(`${server} is an address for web requests, which machines use over HTTP`);
     const [, host, port = "4443"] = /^\[?([0-9a-f:]*:[0-9a-f:]*|[a-z0-9.-]+?)\]?(?::(\d+))?$/i.exec(server) ?? [];
@@ -415,11 +425,13 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     if (WEB.endsWith(host) && st.listener.ways[0]!.problem === TUNNEL) throw bad(`${host} leads to the tunnel or proxy in front of this Kild, which does not pass TCP on`);
     return `${host.includes(":") ? `[${host}]` : host}:${port}`;
   };
-  const keepAddress = (at: string) => void (st.listener = listening("tcp", { servers: [at] }, st.listener.ways[1]));
+  const keepAddress = (at: string) => void (st.listener = listening("tcp", { servers: [at] }, st.listener.ways[1], st.listener.tailscale));
+  /** One of the ways here; Tailscale is none on this server where it is on no tailnet. */
+  const wayOf = (via: Via): Way => st.listener.ways.find((w) => w.via === via) ?? { via, servers: [], asks: false, problem: st.listener.tailscale.problem };
   /** Why the server itself takes no machine that way now. */
   const shut = (via: Via = "tcp") => {
-    const { problem } = st.listener.ways.find((w) => w.via === via)!;
-    return problem && /switched off|is taken by/.test(problem) ? problem : undefined;
+    const { problem } = wayOf(via);
+    return via === "tailscale" || (problem && /switched off|is taken by/.test(problem)) ? problem : undefined;
   };
 
   /** What a machine that runs the command does, a step at a time. */
@@ -429,8 +441,8 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     if (over()) return;
     const old = t.replace ? st.nodes.find((n) => n.id === t.replace) : undefined;
     const name = old?.name ?? t.name ?? `node-${st.nodes.length}`;
-    if (t.via === "tcp" && name.includes("blocked")) {
-      t.blocked = blocked(t.servers[0]!, name, !name.includes("once"));
+    if (t.via !== "http" && name.includes("blocked")) {
+      t.blocked = blocked(t, name, !name.includes("once"));
       changed(t.id);
       if (!t.blocked.waits) return; // the command has to run there again
       while (!t.blocked.switches) {
@@ -442,7 +454,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     }
     const role = old?.role ?? t.role ?? "services";
     const only = role === "builds";
-    const n = node(old?.id ?? rid("node"), name, Date.now(), { role, builds: NOT_SAID, state: "joining", usable: false, checks: [], steps: stepsAt(2, undefined, only), checking: true, via: t.via, ...(t.via === "http" ? { address: "198.51.100.90", addresses: ["192.0.2.90"] } : { address: "203.0.113.90", addresses: ["203.0.113.90", "2001:db8::90"], direct: t.servers[0] === ADDRESS ? undefined : t.servers[0] }), version: VERSION, work: old?.work ?? [] });
+    const n = node(old?.id ?? rid("node"), name, Date.now(), { role, builds: NOT_SAID, state: "joining", usable: false, checks: [], steps: stepsAt(2, undefined, only), checking: true, via: t.via, ...(t.via === "http" ? { address: "198.51.100.90", addresses: ["192.0.2.90"] } : t.via === "tailscale" ? { address: st.listener.tailscale.machines.find((m) => m.node === name)?.address ?? "100.64.0.90", addresses: ["192.0.2.90"] } : { address: "203.0.113.90", addresses: ["203.0.113.90", "2001:db8::90"], direct: t.servers[0] === ADDRESS ? undefined : t.servers[0] }), version: VERSION, work: old?.work ?? [] });
     if (t.via === "http") cut.add(n.id);
     st.nodes = old ? st.nodes.map((x) => (x === old ? n : x)) : [...st.nodes, n];
     st.joining = st.joining.filter((x) => x.id !== t.id);
@@ -464,8 +476,9 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     meshChanged();
     if (!name.includes("cut") || t.via === "http") return;
     await sleep(step * 3);
-    const b = blocked(t.servers[0]!, name, true);
-    if (st.nodes.includes(n)) save(n, { state: "unreachable", usable: false, stale: true, lastSeen: iso(Date.now()), blocked: b, steps: stepsAt(2, "connected", only), detail: `TCP does not get through: ${b.reason}. What runs on it keeps running. Open the way for TCP, or use HTTP instead: kild nodes set ${name} --via http` });
+    const b = blocked(t, name, true);
+    const way = WAYS[t.via].title;
+    if (st.nodes.includes(n)) save(n, { state: "unreachable", usable: false, stale: true, lastSeen: iso(Date.now()), blocked: b, steps: stepsAt(2, "connected", only), detail: `${way} does not get through: ${b.reason}. What runs on it keeps running. Open the way for ${way}, or use HTTP instead: kild nodes set ${name} --via http` });
   }
 
   const api: NodesApi = {
@@ -482,7 +495,9 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         const cannot = n.role === "services_and_builds" && !n.stale && n.builds?.fix ? [`It is for builds too, and cannot build. ${words(n.builds)}`] : [];
         return { ...n, closed, work: [...n.work, ...made(n)], warnings: [...n.warnings, ...(closed && !n.stale ? [`It cannot come back once its connection ends: ${closed}`] : []), ...cannot, ...said(n)] };
       };
-      return clone({ ...st, nodes: st.nodes.map(seen) });
+      const { tailscale } = st.listener;
+      const free = tailscale.machines.filter((m) => !st.nodes.some((n) => n.name === m.node));
+      return clone({ ...st, listener: { ...st.listener, tailscale: { ...tailscale, machines: free } }, nodes: st.nodes.map(seen) });
     },
     async join({ name, replace, role, via, ...to }) {
       await wait();
@@ -492,7 +507,8 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       if (at && to.keep) keepAddress(at);
       const { listener } = st;
       const ways = listener.ways.map((w): Way => (w.via === "tcp" && at ? { via: "tcp", servers: [at], asks: false } : w));
-      const used = ways.find((w) => w.via === (at ? "tcp" : (via ?? listener.via)))!;
+      const want = at ? "tcp" : (via ?? listener.via);
+      const used = ways.find((w) => w.via === want) ?? wayOf(want);
       if (!used.servers.length) throw (changed("listener"), refused(used));
       const id = rid("join");
       const t: JoinToken = { id, name: name || undefined, replace, role: replace ? undefined : (role ?? "services"), via: used.via, servers: used.servers, expiresAt: iso(Date.now() + (name === "late" ? 8_000 : JOIN_TTL)) };
@@ -507,7 +523,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     async commandVia(id, via) {
       await wait();
       const t = tokens.get(id);
-      if (!t?.blocked) throw new ApiError(409, "No machine waits with this command", `None has said that TCP does not get through. Run the command for the way you want: kild nodes add --via ${via}`, "conflict");
+      if (!t?.blocked) throw new ApiError(409, "No machine waits with this command", `None has said that it does not get through. Run the command for the way you want: kild nodes add --via ${via}`, "conflict");
       t.blocked.switches = via === "http";
       changed(id);
       return clone(t);
@@ -555,7 +571,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       const { via, server, keep, ...rest } = to;
       const at = direct({ via, server });
       if (via && (via !== n.via || at)) {
-        const w = st.listener.ways.find((x) => x.via === via)!;
+        const w = wayOf(via);
         if (!n.blocked) reached(n);
         if (n.needsUpdate) throw new ApiError(409, "Its version is too old", `Node ${n.name} does not know the two ways yet. Update it first: kild nodes update ${n.name}`, "conflict");
         if (!at && !w.servers.length) throw refused(w);
@@ -564,7 +580,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         if (n.blocked && at && keep) throw new ApiError(409, "This address cannot be kept yet", `Node ${n.name} is away, so nobody knows whether ${at} leads here. Leave out keep now, and keep it once the node is connected.`, "conflict");
         if (n.blocked) {
           n.blocked.switches = true;
-          save(n, { detail: "TCP does not get through to it. It takes what you picked the next time it asks, within 30s" });
+          save(n, { detail: `${WAYS[n.blocked.via].title} does not get through to it. It takes what you picked the next time it asks, within 30s` });
           void sleep(step * 3).then(() => save(n, { via, direct: at, blocked: undefined, stale: false, state: "ready", usable: true, steps: stepsAt(ALL, undefined, onlyBuilds(n)), detail: undefined, lastSeen: iso(Date.now()) }));
           return clone(n);
         }

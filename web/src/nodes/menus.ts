@@ -5,7 +5,7 @@ import { Activity, Ban, Cable, CircleCheckBig, Copy, Cpu, Gauge, Globe, Hammer, 
 import { router } from "@/app/router";
 import type { MenuEntry } from "@/ui/menu-types";
 import type { MachineEmulation, MeshOverview, MeshPath, Node, Via } from "./api";
-import { away, cannotRemove, cannotUpdate, dataStays, isBuild, ONLY_BUILDS, onlyBuilds, regionsOf, rest, ROLES, WAYS } from "./logic";
+import { away, cannotRemove, cannotUpdate, dataStays, isBuild, ONLY_BUILDS, onlyBuilds, regionsOf, rest, ROLES, viasOf, WAYS } from "./logic";
 import { addressesText, cannotRelay, envCount } from "./mesh-logic";
 import * as ops from "./ops";
 
@@ -16,6 +16,8 @@ export interface PageActions {
   replace(n: Node): void;
   /** TCP needs an address of this server first: its page asks for that. */
   asksAddress?(n: Node): boolean;
+  /** The ways a machine can connect here; missing: TCP and HTTP. */
+  vias?: readonly Via[];
   /** Which processors' images the machines run, once that is known. */
   emulation?: readonly MachineEmulation[];
   /** Why nobody knows. */
@@ -55,13 +57,13 @@ function emulationMenu(n: Node, a: PageActions): MenuEntry {
   };
 }
 
-/** How it connects: the other way is one click. TCP opens its page where that has to ask for an address. */
+/** How it connects: another way is one click. TCP opens its page where that has to ask for an address. */
 function viaMenu(n: Node, a: PageActions): MenuEntry {
   const item = (via: Via): MenuEntry => {
     const asks = via === "tcp" && n.via !== via && a.asksAddress?.(n);
     return { kind: "item", label: WAYS[via].title + (asks ? "…" : ""), checked: n.via === via, onSelect: () => n.via !== via && void (asks ? a.open(n) : ops.setVia(n, via).catch(() => {})) };
   };
-  return { kind: "submenu", label: "Connection", icon: Cable, disabled: n.blocked ? n.blocked.switches && "It is changing now" : away(n), items: [item("tcp"), item("http")] };
+  return { kind: "submenu", label: "Connection", icon: Cable, disabled: n.blocked ? n.blocked.switches && "It is changing now" : away(n), items: (a.vias ?? viasOf(undefined)).map(item) };
 }
 
 export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a: PageActions): MenuEntry[] {

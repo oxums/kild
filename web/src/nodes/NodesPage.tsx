@@ -32,7 +32,7 @@ import { Truncated } from "@/ui/tooltip";
 import { AddNodeSheet } from "./AddNodeSheet";
 import type { JoinToken, Node, NodeList, Work } from "./api";
 import { BuildOffer } from "./BuildOffer";
-import { asksAddress, builds, byKind, cannotUpdate, clock, countOf, describe, facts, failedChecks, inNetwork, onlyBuilds, rest, ROLES, WAYS } from "./logic";
+import { asksAddress, builds, byKind, cannotUpdate, clock, countOf, describe, facts, failedChecks, inNetwork, onlyBuilds, rest, ROLES, viasOf, WAYS } from "./logic";
 import { nodeMenu, type PageActions } from "./menus";
 import { NodeSheet } from "./NodeSheet";
 import { Mesh, MeshPlaceholder, useMachineCount } from "./Mesh";
@@ -61,6 +61,7 @@ export function NodesPage() {
     rename: setRenaming,
     replace: (n) => set({ add: true, replace: n.id }),
     asksAddress: (n) => !!list && asksAddress(list.listener, n),
+    vias: viasOf(list?.listener.ways),
     emulation: emulation.data,
     emulationError: emulation.data ? undefined : emulation.error,
   };
@@ -185,7 +186,7 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
             </button>
             {n.server && <span className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">This Kild</span>}
             {!n.server && n.public && <span title="Visitors reach your services here too" className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">Public</span>}
-            {n.via === "http" && <span title={`How it connects. ${WAYS.http.text}`} className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">HTTP</span>}
+            {n.via && n.via !== "tcp" && <span title={`How it connects. ${WAYS[n.via].text}`} className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">{WAYS[n.via].title}</span>}
             {list.nodes.length > 1 && builds(n) && <span title={ROLES.find((r) => r.role === n.role)![n.server ? "server" : "text"]} className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">{onlyBuilds(n) ? "Builds only" : "Builds"}</span>}
             {n.warnings.length > 0 && <TriangleAlert size={12} aria-label="It has a warning" className="shrink-0 text-warning" />}
           </div>
@@ -302,7 +303,7 @@ function Command({ t, now, takes }: { t: JoinToken; now: number; takes?: string 
     { kind: "item", label: "Revoke…", danger: true, onSelect: () => void ops.revokeCommand(t) },
   ]);
   const goesOver = b?.waits ? `${b.hostname || "The machine"} goes over to HTTP` : `Run it on ${b?.hostname || "that machine"} again: it uses HTTP then`;
-  const what = b ? (b.switches ? goesOver : `TCP does not get through to ${b.hostname || "a machine"}: ${b.reason}`) : takes ? `Takes the place of ${takes}` : t.name ? `Adds ${t.name}` : "Adds a machine";
+  const what = b ? (b.switches ? goesOver : `${WAYS[b.via].title} does not get through to ${b.hostname || "a machine"}: ${b.reason}`) : takes ? `Takes the place of ${takes}` : t.name ? `Adds ${t.name}` : "Adds a machine";
   return (
     <motion.li initial={{ height: 0, opacity: 0 }} animate={{ height: 40, opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} onContextMenu={menu} className="overflow-hidden not-first:border-t not-first:border-line">
       <div {...keep} tabIndex={-1} className="flex h-10 items-center gap-2.5 px-4 text-xs outline-none">

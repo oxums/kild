@@ -4,13 +4,13 @@
 // mesh.changed the same for the network between them (core/api/ops_mesh.go, D353).
 // ?mock=1 uses ./mock.ts, loaded on first use.
 import * as sdk from "@/gen/api/sdk.gen";
-import type { Blocked, Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, OwnAddress, Path, Renumbering, Work } from "@/gen/api/types.gen";
+import type { Blocked, Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, OwnAddress, Path, Renumbering, TailnetMachine, Work } from "@/gen/api/types.gen";
 import { backendOf, o } from "@/traces/http";
 
-export type { Blocked, Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, OwnAddress, Renumbering, Work };
+export type { Blocked, Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, OwnAddress, Renumbering, TailnetMachine, Work };
 export type { Move as MeshMove, Overview as MeshOverview, Path as MeshPath };
 export type NodeState = Node["state"];
-/** How a machine connects (D426). */
+/** How a machine connects (D426, D463). */
 export type Via = Listener["via"];
 /** What a machine is for (D413): running services, building images, or both. */
 export type Role = NonNullable<JoinToken["role"]>;
@@ -35,7 +35,7 @@ export interface NodesApi {
   /** How far a command got: nodeId once a machine used it. */
   joinToken(id: string): Promise<JoinToken>;
   revoke(id: string): Promise<void>;
-  /** For a machine that ran it where TCP does not get through: it goes on over HTTP, or waits for TCP again. */
+  /** For a machine that ran it and does not get through: it goes on over HTTP, or waits for its own way again. */
   commandVia(id: string, via: Via): Promise<JoinToken>;
   rename(id: string, name: string): Promise<Node>;
   /** What placement and visitors need to know about it (D356), and how it connects. For the server's own machine only its region. */

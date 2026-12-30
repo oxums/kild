@@ -5,15 +5,15 @@ import type { ReactNode } from "react";
 import { Bar } from "@/insight/Bar";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
-import { FixLine } from "@/screens/doctor-parts";
+import { CommandLine, FixLine } from "@/screens/doctor-parts";
 import { SettingLink, SettingText } from "@/settings/SettingLink";
 import { IconButton } from "@/ui/button";
 import { DropdownMenu } from "@/ui/dropdown";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SpinnerClassic } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
-import type { Listener, Node, NodesCheck } from "./api";
-import { clock, describe, dims, dimText, sentence } from "./logic";
+import type { Listener, Node } from "./api";
+import { clock, describe, dims, dimText, sentence, type Fix } from "./logic";
 
 export { sentence };
 
@@ -71,7 +71,7 @@ export function MoreButton({ n, entries }: { n: Pick<Node, "name">; entries: Men
 }
 
 /** A failed check: what it is, what was found, and the fix with its exact command. */
-export function CheckFix({ check }: { check: Pick<NodesCheck, "name" | "detail" | "fix" | "command"> }) {
+export function CheckFix({ check }: { check: Fix }) {
   return (
     <div className="flex flex-col gap-1">
       {(check.name || check.detail) && (
@@ -82,6 +82,7 @@ export function CheckFix({ check }: { check: Pick<NodesCheck, "name" | "detail" 
         </p>
       )}
       <FixLine fix={check.fix} command={check.command} />
+      {check.rule && <CommandLine command={check.rule} what="rule" />}
     </div>
   );
 }

@@ -1,10 +1,11 @@
 // Add a node: what it is for, how it connects, one command to copy, then the
 // machine's progress as it works through the checklist. Opening the sheet makes
 // exactly one command, for the way this Kild prefers; closing it keeps the command
-// valid, and the page lists it. One token works for both ways, so picking the other
-// one only swaps what is shown. What the machine is for belongs to the token, so
-// that makes a new one. Nothing below the cards moves when a choice changes: what is
-// different is stacked on one spot, as high as the highest.
+// valid, and the page lists it. One token works for every way, so picking another
+// one only swaps what is shown. What the machine is for and its name belong to the
+// token, so those make a new one. Nothing below the cards moves when a choice changes:
+// what is different is stacked on one spot, as high as the highest. Only the machines
+// of the tailnet open below Tailscale, for whoever picks that.
 //
 // Research: option cards for two to five choices that need a sentence each
 // (Volvo Cars, Visa and Emplifi design systems) rather than a segmented control,
@@ -41,13 +42,12 @@ import { SwapLabel } from "@/ui/swap-label";
 import { nodesApi, type Node, type NodeJoin, type NodeList, type Role, type Via } from "./api";
 import { Checklist } from "./Checklist";
 import { AddressForm } from "./Connection";
-import { builds, checklist, clock, expired, joinCommand, nameProblem, onlyBuilds, progressText, runsSandboxes, sentence, WAYS } from "./logic";
+import { builds, checklist, clock, commandIn, expired, joinCommand, nameProblem, onlyBuilds, progressText, runsSandboxes, sentence, viasOf, WAYS } from "./logic";
 import { copy, checkNode, commandVia, newSandboxOn, overHttp } from "./ops";
 import { Notice } from "./parts";
 import { Roles } from "./Purpose";
 import { nk } from "./queries";
-
-const VIAS = ["tcp", "http"] as const;
+import { Tailnet } from "./Tailnet";
 
 interface Props {
   open: boolean;
@@ -108,6 +108,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
   const fits = !!replace || !!nodeId || join?.role === role;
   const made = (v: Via) => (fits ? join?.t.ways.find((w) => w.via === v && w.command) : undefined);
   const today = (v: Via) => list?.listener.ways.find((w) => w.via === v);
+  const vias = viasOf(join?.t.ways ?? list?.listener.ways);
   const failure = error?.via === via ? error.e : undefined;
   const held = failure ? undefined : made(via);
   const way = held ?? today(via);
@@ -129,15 +130,15 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
     next.current = undefined;
   }, [form]);
 
-  /** Makes a command, for the other way too where that works. The one it takes over from stops working, unless a machine used it. */
+  /** Makes a command, for the other ways too where they work. The one it takes over from stops working, unless a machine used it. */
   const making = useRef(false);
-  const make = async (at?: { server: string; keep: boolean }) => {
+  const make = async (at?: { server: string; keep: boolean }, called = name) => {
     const old = join?.t;
     making.current = true;
     if (!at) setError(undefined); // the form stays until there is a command
     try {
       const server = at?.server ?? (via === "tcp" ? named : undefined);
-      const t = await nodesApi.join({ name: !nodeId && name && !nameProblem(name) ? name : undefined, replace: replace?.id, role: replace ? undefined : role, via: picked, server, keep: at?.keep || undefined });
+      const t = await nodesApi.join({ name: !nodeId && called && !nameProblem(called) ? called : undefined, replace: replace?.id, role: replace ? undefined : role, via: picked, server, keep: at?.keep || undefined });
       setJoin({ t, got: Date.now(), role });
       setError(undefined);
       if (at) {
@@ -160,7 +161,8 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
     if (wanted) first();
   }, [wanted, via, join, role]);
 
-  const stuck = via === "tcp" || blocked?.switches ? blocked : undefined;
+  // A command for TCP may use this server's address on the tailnet, and is then blocked there.
+  const stuck = blocked?.switches || via === "tcp" || via === blocked?.via ? blocked : undefined;
   /** What a machine that waits already does follows; for any other this only changes the command. */
   const pick = async (v: Via) => {
     setPicked(v);
@@ -230,7 +232,8 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
         </div>
       }
     >
-      <div className="flex flex-col gap-4">
+      {/* relative: what only screen readers get stays inside the part that scrolls. */}
+      <div className="relative flex flex-col gap-4">
         {!replace && (
           <div className="flex flex-col gap-2">
             {/* A machine that waits has this command, so another one would send it away. */}
@@ -240,10 +243,18 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
             </p>
           </div>
         )}
-        <div role="radiogroup" aria-label="How it connects" className={cn("grid grid-cols-2 gap-2 transition-opacity duration-200", nodeId && "opacity-40")} inert={!!nodeId}>
-          {VIAS.map((v) => (
-            <Choice key={v} group={group} on={via === v} title={WAYS[v].title} text={WAYS[v].text} onPick={() => void pick(v)} />
-          ))}
+        <div className={cn("transition-opacity duration-200", nodeId && "opacity-40")} inert={!!nodeId}>
+          <div role="radiogroup" aria-label="How it connects" className={cn("grid gap-2", vias.length > 2 ? "sm:grid-cols-3" : "grid-cols-2")}>
+            {vias.map((v) => (
+              <Choice key={v} group={group} on={via === v} title={WAYS[v].title} text={WAYS[v].text} onPick={() => void pick(v)} />
+            ))}
+          </div>
+          {/* A machine that waits has this command, as above. */}
+          {!replace && (
+            <div className={cn("transition-opacity duration-200", blocked && !nodeId && "opacity-40")} inert={!!blocked}>
+              <Tailnet machines={via === "tailscale" && way?.servers.length ? list!.listener.tailscale.machines : NONE} name={name} still={!!nodeId} onPick={(to) => (setName(to), make(undefined, to))} />
+            </div>
+          )}
         </div>
 
         <Stack
@@ -251,7 +262,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
           panels={{
             command: (
               <section className="flex flex-col gap-2">
-                <Warnings on={via} tcp={made("tcp") ?? today("tcp")} http={today("http")} />
+                <Warnings on={via} ways={vias.map((v) => (v === "tcp" && made(v)) || today(v))} />
                 <Stack
                   on={only ? "only" : "all"}
                   panels={{
@@ -262,14 +273,14 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
                 <CommandBox
                   ref={copyButton}
                   command={held?.command}
-                  like={VIAS.flatMap((v) => [made(v)?.command ?? "", joinCommand(VIAS.flatMap((x) => made(x) ?? long(today(x)) ?? []), v, list?.version ?? "", !!replace, !replace)])}
+                  like={vias.flatMap((v) => [made(v)?.command ?? "", joinCommand(vias.flatMap((x) => made(x) ?? long(today(x)) ?? []), v, list?.version ?? "", !!replace, !replace)])}
                   state={over ? "over" : node ? "used" : closed ? "closed" : failure ? "error" : held ? "ready" : "making"}
                   error={failure}
-                  say={over ?? (closed ? <SettingText text={sentence(closed)} /> : `${node?.name} used this command. It works only once.`)}
+                  say={over ?? (closed ? <Closed why={closed} /> : `${node?.name} used this command. It works only once.`)}
                   again={over ? "Make a new one" : closed ? "Try again" : replace ? "" : "Add another"}
                   onMake={() => make()}
                 />
-                {/* For both ways, so that the line is always there. */}
+                {/* For every way, so that the line is always there. */}
                 <p className={cn("flex h-5 items-center gap-1 text-2xs text-fg-subtle", (!way?.servers.length || !!over || !!nodeId) && "invisible")}>
                   <span className="truncate">It connects to {way?.servers[0]}</span>
                   {via === "tcp" && (
@@ -287,7 +298,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
         <div className={cn("flex flex-col gap-1.5 transition-opacity duration-200", (nodeId || !(held || failure)) && "pointer-events-none opacity-40")} inert={!!nodeId || !(held || failure)}>
           <Disclosure label="Kild is installed there already">
             <p className="text-pretty text-fg-subtle">Then this is enough: it joins with the agent that is there.</p>
-            {held && !over && !nodeId ? <Stack on={via} panels={Object.fromEntries(VIAS.map((v) => [v, <CommandLine key={v} command={made(v)?.rejoin ?? ""} className="break-all" />]))} /> : <Skeleton className="h-8 rounded-md" />}
+            {held && !over && !nodeId ? <Stack on={via} panels={Object.fromEntries(vias.map((v) => [v, <CommandLine key={v} command={made(v)?.rejoin ?? ""} className="break-all" />]))} /> : <Skeleton className="h-8 rounded-md" />}
           </Disclosure>
           {!replace && (
             <Disclosure label="Give it a name">
@@ -298,7 +309,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
 
         <section className="flex flex-col gap-1.5 rounded-lg bg-surface-2 px-3.5 py-3">
           <div className="flex h-5 items-center gap-2">
-            <h3 className="flex-1 truncate text-xs font-medium text-fg-muted">{node?.name ?? "The other machine"}</h3>
+            <h3 className="flex-1 truncate text-xs font-medium text-fg-muted">{node?.name ?? join?.t.name ?? "The other machine"}</h3>
             {(live === "reconnecting" || live === "offline") && (
               <span className="flex items-center gap-1.5 text-2xs text-warning">
                 <SpinnerAtom size={12} /> Reconnecting to Kild. The steps catch up by themselves.
@@ -355,28 +366,39 @@ const Run = ({ until, children }: { until: string; children?: ReactNode }) => (
   </p>
 );
 
+/** Why no machine connects this way now, with the command that changes it. */
+function Closed({ why }: { why: string }) {
+  const [text, command] = commandIn(why);
+  if (!command) return <SettingText text={sentence(text)} />;
+  return (
+    <>
+      <span className="block pb-2">{text}</span>
+      <CommandLine command={command} className="text-left" />
+    </>
+  );
+}
+
 type Way = NodeList["listener"]["ways"][number];
+const NONE: NodeList["listener"]["tailscale"]["machines"] = [];
 /** With an address where TCP has none yet: its command gets one. */
 const long = (w: Way | undefined) => (w?.via === "tcp" && !w.servers.length ? { ...w, servers: ["000.000.000.000:7443"] } : w);
 
 /** What is in front of a way that works all the same, such as a sign-in page. */
-function Warnings({ on, ...ways }: { on: Via } & Record<Via, Way | undefined>) {
-  const text = (v: Via) => (ways[v]?.servers.length ? ways[v].problem : undefined);
+function Warnings({ on, ways }: { on: Via; ways: (Way | undefined)[] }) {
+  const said = ways.filter((w) => w?.servers.length && w.problem);
   return (
     <div className="-mb-2">
-      <Reveal show={VIAS.some(text)}>
+      <Reveal show={said.length > 0}>
         <Stack
           on={on}
           panels={Object.fromEntries(
-            VIAS.map((v) => [
-              v,
-              text(v) && (
-                <div className="pb-2">
-                  <Notice tone="warning">
-                    <SettingText text={sentence(text(v)!)} />
-                  </Notice>
-                </div>
-              ),
+            said.map((w) => [
+              w!.via,
+              <div key={w!.via} className="pb-2">
+                <Notice tone="warning">
+                  <SettingText text={sentence(w!.problem!)} />
+                </Notice>
+              </div>,
             ]),
           )}
         />

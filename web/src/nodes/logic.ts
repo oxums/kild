@@ -42,6 +42,12 @@ export const sentence = (s: string) => {
   return /[.!?]$/.test(t) ? t : `${t}.`;
 };
 
+/** A server text that ends in a command for a shell, in two: what to copy stands on its own. */
+export const commandIn = (s: string): [text: string, command?: string] => {
+  const m = /^(.+): ((?:sudo|curl) .+)$/s.exec(s);
+  return m ? [`${m[1]}:`, m[2]] : [s];
+};
+
 const running = (n: Node) => n.work.filter((w) => w.running);
 
 /** gVisor, which sandboxes and dev boxes on a node run in, does not exist for riscv64. */
@@ -102,7 +108,7 @@ export function describe(n: Node, now: number): { word: string; tone: StateTone;
   const tone = TONE[n.state];
   const word = WORD[n.state];
   // The server's words once it goes over: they say how soon. What the server closed itself comes first: nothing else helps.
-  const why = n.closed ? sentence(n.closed) : n.blocked && `TCP does not get through: ${n.blocked.reason}.`;
+  const why = n.closed ? sentence(n.closed) : n.blocked && `${WAYS[n.blocked.via].title} does not get through: ${n.blocked.reason}.`;
   const blocked = n.blocked?.switches ? sentence(n.detail ?? "") : why && (n.state === "joining" ? why : `${why} What runs there keeps running.`);
   switch (n.state) {
     case "unreachable": {
@@ -163,25 +169,32 @@ export function dims(u: NodesUsage | undefined): Record<"cpu" | "memory" | "disk
 export const dimText = (kind: "cpu" | "memory" | "disk", d: InsightDim) =>
   !d.known ? "not known yet" : kind === "cpu" ? `load ${d.used.toFixed(2)} of ${countOf("core", d.capacity)}` : `${bytes(d.used)} of ${bytes(d.capacity)}`;
 
-// ---------------------------------------------------------------- the two ways a machine connects
+// ---------------------------------------------------------------- the ways a machine connects
 
 export const WAYS: Record<Via, { title: string; text: string }> = {
   tcp: { title: "TCP", text: "Faster, best for moving built images" },
   http: { title: "HTTP", text: "Slower, works without an open port" },
+  tailscale: { title: "Tailscale", text: "No port to open. Both machines are on your tailnet" },
 };
+
+/** The ways there are. Tailscale is one while this server is on a tailnet, or a node still uses it (D463). */
+export const viasOf = (ways: Listener["ways"] | undefined): Via[] => ["tcp", "http", ...(ways?.some((w) => w.via === "tailscale") ? ["tailscale" as const] : [])];
 
 /** TCP needs an address of this server first, and only a person knows which one that machine reaches. */
 export const asksAddress = (l: Listener, n?: Node) => !n?.direct && l.ways.some((w) => w.via === "tcp" && w.asks && !w.servers.length);
 
 // ---------------------------------------------------------------- joining
 
+/** What is wrong and its fix: a command, or a rule for the tailnet's access controls. */
+export type Fix = Pick<NodesCheck, "name" | "detail" | "fix" | "command"> & Pick<Blocked, "rule">;
+
 export interface ChecklistRow {
   id: NodesStep["id"];
   title: string;
   state: NodesStep["state"];
   /** Why a failed step failed, each with its fix. */
-  problems: Pick<NodesCheck, "name" | "detail" | "fix" | "command">[];
-  /** It failed because TCP does not get through: HTTP would. */
+  problems: Fix[];
+  /** It failed because TCP or Tailscale does not get through: HTTP would. */
   http?: true;
 }
 
@@ -203,8 +216,8 @@ const OWN_STEP: readonly string[] = ["containerd", "network", "builds"];
 /**
  * The rows of the live checklist: always all of them, so nothing moves while they
  * tick. A machine that only builds needs less, and has five instead of six. over:
- * the command ended before a machine ran it. blocked: a machine ran it, and TCP
- * does not get through. role: what a machine that has not joined yet will be for.
+ * the command ended before a machine ran it. blocked: a machine ran it, and does
+ * not get through. role: what a machine that has not joined yet will be for.
  */
 export function checklist(n: Node | undefined, over = false, blocked = n?.blocked, role: Node["role"] = "services"): ChecklistRow[] {
   if (blocked?.switches && !blocked.waits) blocked = undefined; // it stopped, so the command has to run there again
@@ -220,8 +233,9 @@ export function checklist(n: Node | undefined, over = false, blocked = n?.blocke
     }
     if (blocked && id === (n ? "connected" : "certificate")) {
       state = blocked.switches ? "running" : "failed";
-      words = { now: n ? "Trying what you picked" : "Going over to HTTP", not: "TCP does not get through" };
-      problems = [{ name: "", detail: sentence(blocked.reason), fix: `Open ${blocked.command ? "the port on this server" : "the way for TCP"}, or use HTTP instead.${blocked.waits ? "" : " Then run the command there again."}`, command: blocked.command }];
+      words = { now: n ? "Trying what you picked" : "Going over to HTTP", not: `${WAYS[blocked.via].title} does not get through` };
+      const open = blocked.command ? "Open the port on this server" : blocked.rule ? "Add this to the grants in your tailnet's access controls" : blocked.via === "tailscale" ? "Put that right" : "Open the way for TCP";
+      problems = [{ name: "", detail: sentence(blocked.reason), fix: `${open}, or use HTTP instead.${blocked.waits ? "" : " Then run the command there again."}`, command: blocked.command, rule: blocked.rule }];
     }
     const http = blocked && state === "failed" && id === (n ? "connected" : "certificate") && { http: true as const };
     if (state !== "failed") problems = [];
@@ -257,16 +271,16 @@ export const expired = (t: Pick<JoinToken, "expiresAt" | "nodeId">, got: number,
 
 /**
  * The command that adds a machine, as joinCommands in core/api makes it: one for
- * TCP also names the dashboard's address, where the machine says that TCP is
- * blocked. only: it only builds, so the installer asks for nothing else. Without a
+ * TCP or Tailscale also names the dashboard's address, where the machine says that
+ * it is blocked. only: it only builds, so the installer asks for nothing else. Without a
  * token it is a text just as long, which keeps its place until the command is there.
  */
 export const joinCommand = (ways: Listener["ways"], via: Via, serverVersion: string, replace: boolean, only = false, token = "0".repeat(161)) =>
   `curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=${token} sh -s -- --node${version(serverVersion) ? ` --version ${serverVersion}` : ""}${wayArgs(ways, via, replace, only)}`;
 export const wayArgs = (ways: Listener["ways"], via: Via, replace: boolean, only = false) =>
-  ` --via ${via}${ways
-    .filter((w) => via === "tcp" || w.via === via)
-    .flatMap((w) => w.servers.map((s) => ` --server '${s}'`))
+  ` --via ${via}${[...new Set<Via>([via, "http"])]
+    .flatMap((v) => ways.find((w) => w.via === v)?.servers ?? [])
+    .map((s) => ` --server '${s}'`)
     .join("")}${only ? " --only-builds" : ""}${replace ? " --replace" : ""}`;
 
 // ---------------------------------------------------------------- dangerous actions

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Blocked, JoinToken, Node, NodeOption, NodesCheck, NodesStep, Work } from "./api";
-import { byKind, cannotRemove, cannotUpdate, checklist, checksOf, couldBuild, dataStays, describe as describeNode, dims, dimText, drainPlan, expired, failedChecks, inNetwork, isPrivate, nameProblem, pickerItems, pickNode, progressText, regionProblem, regionsOf, removePlan, restarts, serverOnly, wayArgs, type Plan } from "./logic";
+import type { Blocked, JoinToken, Listener, Node, NodeOption, NodesCheck, NodesStep, Work } from "./api";
+import { byKind, cannotRemove, cannotUpdate, checklist, checksOf, commandIn, couldBuild, dataStays, describe as describeNode, dims, dimText, drainPlan, expired, failedChecks, inNetwork, isPrivate, nameProblem, pickerItems, pickNode, progressText, regionProblem, regionsOf, removePlan, restarts, serverOnly, viasOf, wayArgs, type Plan } from "./logic";
 import { nodeMenu } from "./menus";
 
 vi.mock("@/app/router", () => ({ router: { navigate: vi.fn() } }));
@@ -22,6 +22,14 @@ const a = { open: () => {}, rename: () => {}, replace: () => {} };
 const menu = (n: Node, all = [server, n]) => nodeMenu(n, all, "1.5.0", a).filter((e) => e.kind === "item");
 const labels = (n: Node) => menu(n).map((e) => e.label);
 const off = (n: Node, label: string) => menu(n).find((e) => e.label === label)?.disabled;
+
+describe("commandIn", () => {
+  it("takes the command off a text that ends in one, and leaves every other alone", () => {
+    expect(commandIn("Tailscale is off: someone ran tailscale down. Turn it back on: sudo tailscale up")).toEqual(["Tailscale is off: someone ran tailscale down. Turn it back on:", "sudo tailscale up"]);
+    expect(commandIn("Install it: curl -fsSL https://tailscale.com/install.sh | sh")).toEqual(["Install it:", "curl -fsSL https://tailscale.com/install.sh | sh"]);
+    for (const s of ["", "Turn it on: kild config set cluster.listen :7443", "Run sudo tailscale up on it"]) expect(commandIn(s)).toEqual([s]); // a setting is a link instead
+  });
+});
 
 describe("what a state is called", () => {
   it("has a word for every state", () => {
@@ -93,7 +101,7 @@ describe("the join checklist", () => {
     const shut = checklist(node({ state: "unreachable", stale: true, steps: steps("ddrwww"), closed: "Port 7443 is taken by caddy (pid 812)" }));
     expect(shut[2]!.problems).toEqual([{ name: "", fix: "Port 7443 is taken by caddy (pid 812)." }]);
   });
-  const blocked = (p: Partial<Blocked> = {}): Blocked => ({ at: at(14, 2), waits: true, switches: false, reason: "192.168.1.5:7443 does not answer", command: "sudo ufw allow 7443/tcp", ...p });
+  const blocked = (p: Partial<Blocked> = {}): Blocked => ({ via: "tcp", at: at(14, 2), waits: true, switches: false, reason: "192.168.1.5:7443 does not answer", command: "sudo ufw allow 7443/tcp", ...p });
   it("names the step where TCP does not get through, before a machine joined and after", () => {
     const rows = checklist(undefined, false, blocked());
     expect(rows.map((r) => r.state)).toEqual(["done", "failed", "waiting", "waiting", "waiting", "waiting"]);
@@ -107,6 +115,13 @@ describe("the join checklist", () => {
     expect(checklist(n)[2]).toMatchObject({ state: "failed", title: "TCP does not get through", problems: [{ fix: "Open the port on this server, or use HTTP instead." }] });
     expect(describeNode(n, NOW).detail).toBe("TCP does not get through: 192.168.1.5:7443 does not answer. What runs there keeps running.");
     expect(checklist(undefined, false, blocked({ command: undefined, waits: false }))[1]!.problems[0]!.fix).toBe("Open the way for TCP, or use HTTP instead. Then run the command there again.");
+  });
+  it("says the same of Tailscale, with the rule that is missing or without a fix it knows", () => {
+    const over = (p: Partial<Blocked> = {}) => blocked({ via: "tailscale", reason: "100.64.0.2:7443 does not answer", command: undefined, rule: "{}", ...p });
+    expect(checklist(undefined, false, over())[1]).toMatchObject({ title: "Tailscale does not get through", problems: [{ fix: "Add this to the grants in your tailnet's access controls, or use HTTP instead.", rule: "{}" }] });
+    expect(progressText(undefined, over())).toBe("Tailscale does not get through.");
+    expect(checklist(undefined, false, over({ rule: undefined }))[1]!.problems[0]!.fix).toBe("Put that right, or use HTTP instead.");
+    expect(word({ state: "unreachable", stale: true, blocked: over() }).detail).toBe("Tailscale does not get through: 100.64.0.2:7443 does not answer. What runs there keeps running.");
   });
   it("knows a command that ran out, whatever the browser's clock says", () => {
     const t = { expiresAt: at(15, 30) } as JoinToken;
@@ -206,8 +221,16 @@ describe("the menu of a node", () => {
     expect(ways(node())).toEqual({ disabled: false, items: ["TCP on", "HTTP"] });
     expect(ways(node({ via: "http" }), true)).toEqual({ disabled: false, items: ["TCP…", "HTTP on"] });
     expect(ways(node({ state: "unreachable", stale: true }))!.disabled).toBe("Kild cannot reach it");
-    expect(ways(node({ state: "unreachable", stale: true, blocked: { at: "", reason: "", waits: true, switches: false } }))!.disabled).toBe(false);
+    expect(ways(node({ state: "unreachable", stale: true, blocked: { via: "tcp", at: "", reason: "", waits: true, switches: false } }))!.disabled).toBe(false);
     expect(ways(server)).toBeUndefined();
+  });
+  it("has Tailscale among the ways while there is a tailnet, and its command names the dashboard's address last", () => {
+    const ways: Listener["ways"] = [{ via: "tcp", servers: ["203.0.113.10:7443"], asks: false }, { via: "http", servers: ["https://kild.example.com"], asks: false }, { via: "tailscale", servers: ["100.64.0.2:7443", "kild.example.ts.net:7443"], asks: false }];
+    expect([viasOf(undefined), viasOf(ways.slice(0, 2)), viasOf(ways)]).toEqual([["tcp", "http"], ["tcp", "http"], ["tcp", "http", "tailscale"]]);
+    const e = nodeMenu(node({ via: "tailscale" }), [], "1.5.0", { ...a, vias: viasOf(ways) }).find((x) => x.kind === "submenu" && x.label === "Connection");
+    expect(e?.kind === "submenu" && e.items).toMatchObject([{ label: "TCP", checked: false }, { label: "HTTP", checked: false }, { label: "Tailscale", checked: true }]);
+    expect(wayArgs(ways, "tailscale", false)).toBe(" --via tailscale --server '100.64.0.2:7443' --server 'kild.example.ts.net:7443' --server 'https://kild.example.com'");
+    expect(wayArgs(ways, "http", true)).toBe(" --via http --server 'https://kild.example.com' --replace");
   });
   it("offers the way back of what is on", () => {
     expect(labels(node({ state: "cordoned", cordoned: true }))).toContain("Allow new work");

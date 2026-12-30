@@ -58,6 +58,7 @@ describe("one path", () => {
     expect(pathLabel(path("berlin", "attic", { state: "down" }))).toBe("berlin to attic: down");
     expect(pathLabel(path("server", "home", { state: "carried", via: "http", latencyMs: 30 }))).toBe("Server to home: over HTTP, 30 milliseconds");
     expect(pathTitle(path("server", "home", { state: "carried", via: "tcp" }))).toBe("Over TCP");
+    expect(pathTitle(path("server", "home", { state: "carried", via: "tailscale" }))).toBe("Over Tailscale");
     expect(pathTitle(path("server", "home"))).toBe("Direct");
   });
   it("copies the addresses of both", () => {

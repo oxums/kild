@@ -191,10 +191,10 @@ function State({ n, list, now }: { n: Node; list: NodeList; now: number }) {
             <CommandLine command={AGENT_LOG} />
           </div>
         )}
-        {n.blocked?.command && !n.blocked.switches && (
+        {n.blocked && !n.blocked.switches && (n.blocked.command ?? n.blocked.rule) && (
           <div className="mt-2 flex flex-col gap-1.5">
-            <p className="text-xs text-pretty text-fg-muted">To open the port on this server:</p>
-            <CommandLine command={n.blocked.command} />
+            <p className="text-xs text-pretty text-fg-muted">{n.blocked.command ? "To open the port on this server:" : "To let it in, add this to the grants in your tailnet's access controls:"}</p>
+            <CommandLine command={(n.blocked.command ?? n.blocked.rule)!} what={n.blocked.command ? undefined : "rule"} />
           </div>
         )}
       </div>

@@ -4,7 +4,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Command } from "cmdk";
 import { Box, Flag, FolderClosed, KeyRound, Layers, Search, SlidersHorizontal } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { actionCtx, actionTitle, allActions, runAction, shortcutsOf, type Action } from "@/actions/registry";
 import { router } from "@/app/router";
 import { useAppContext } from "@/app/context";
@@ -114,13 +114,20 @@ function Palette() {
 
   const there = useSearchThere(query);
 
+  // The best match comes first, and is in view: cmdk scrolls to where it stood before the groups were ranked.
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    list.current!.scrollTop = 0;
+  }, [query]);
+
   const go = (fn: () => void) => () => {
     close();
     fn();
   };
 
   return (
-    <div data-modal className="fixed inset-0 z-50" role="presentation">
+    // Over a sheet or dialog that is open: it mounts later, and would cover a palette of the same layer.
+    <div data-modal className="fixed inset-0 z-[65]" role="presentation">
       <button type="button" tabIndex={-1} aria-label="Close command palette" className="absolute inset-0 cursor-default bg-scrim/40 backdrop-blur-[2px]" onClick={close} />
       <Command
         label="Command palette"
@@ -129,6 +136,7 @@ function Palette() {
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             e.preventDefault();
+            e.stopPropagation(); // a sheet below it stays open
             close();
           }
         }}
@@ -144,7 +152,7 @@ function Palette() {
           />
           <Kbd keys={["escape"]} />
         </div>
-        <Command.List className="max-h-[min(440px,60vh)] overflow-y-auto overscroll-contain p-1.5 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-fg-subtle">
+        <Command.List ref={list} className="max-h-[min(440px,60vh)] overflow-y-auto overscroll-contain p-1.5 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-fg-subtle">
           <Command.Empty className="px-3 py-8 text-center text-fg-subtle">No match. Try a service name, an action or a setting.</Command.Empty>
           {!query && recentActions.length > 0 && (
             <Command.Group heading="Recent">

@@ -501,6 +501,16 @@ func (c *slot) proven() {
 
 func (c *slot) Close() error { c.proven(); return c.Conn.Close() }
 
+// Write ends the connection when it fails: net/http closes it then, TLS would say
+// goodbye in the middle of a record, and the node read that as damage.
+func (c *slot) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	if err != nil {
+		_ = c.Close()
+	}
+	return n, err
+}
+
 func (l *slots) Accept() (net.Conn, error) {
 	raw, err := l.Listener.Accept()
 	if err != nil {

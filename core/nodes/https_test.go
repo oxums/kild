@@ -635,11 +635,14 @@ func TestStuckRequestEnds(t *testing.T) {
 	r, f := tunnelled(t)
 	r.close()
 	wrote := make(chan error, 1)
+	var waited time.Duration
 	r.ready = func(s *Service) {
 		s.Handle("/x/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			var err error
 			for b := make([]byte, 1<<20); err == nil; {
+				began := time.Now()
 				_, err = w.Write(b)
+				waited = time.Since(began)
 			}
 			wrote <- err
 		}))
@@ -656,7 +659,9 @@ func TestStuckRequestEnds(t *testing.T) {
 	must(t, err)
 	select {
 	case err := <-wrote:
-		t.Logf("the server gave up: %v", err)
+		if t.Logf("the server gave up after %s: %v", waited, err); waited > 4*time.Second { // TLS waits 5 s until somebody takes its goodbye
+			t.Error("that is far longer than the 500 ms of a silent node")
+		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("the server still waits for a machine that reads nothing")
 	}

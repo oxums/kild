@@ -149,7 +149,7 @@ func (p *patient) Write(b []byte) (n int, err error) {
 		some, err := p.ResponseWriter.Write(b[n:min(n+64<<10, len(b))])
 		n += some
 		if err != nil {
-			p.end() // now: TLS would say goodbye in the middle of a record, and the node read that as damage
+			p.end()
 			return n, err
 		}
 		if n == len(b) {

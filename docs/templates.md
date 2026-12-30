@@ -319,6 +319,7 @@ A public repository needs no setup: with no source provider knowing it, the buil
 | `GET /v1/resources/{id}/superuser`, `POST /v1/resources/{id}/superuser/run` | A service's superuser setup link or login (see Superuser setup). |
 | `GET /v1/templates/hub` | The hub: the bundled index (`templates/index.json`) plus the private templates of your workspaces (`?workspace=` for one). A template that doesn't load is listed with `broken: {what, why, fix}`. |
 | `GET /v1/workspaces/{id}/templates`, `GET` / `DELETE /v1/workspaces/{id}/templates/{tid}`, `POST /v1/workspaces/{id}/templates` | A workspace's own templates (see Workspace templates). |
+| `GET /v1/templates/workspaces` | The workspaces you may keep templates in: `canEdit` and `maxBytes` of each. |
 | `POST /v1/environments/{id}/template/export` | Make a template from the environment (see Save as template). Changes nothing. |
 
 Settings: `templates.sources.*` (see Sources and security), `ui.templates.options_stale` (how long the form reuses fetched options), `templates.volume.size`, `templates.gallery.enabled`, `templates.versions.{valkey,clickhouse,libsql}`, `db.pooler.image_tag` (PgBouncer, pinned by digest), the `ui.add.versions.*` entries the database inputs name, `ui.add.compose_max_services` (also enforced by the server), and `superuser.logs.max_lines`, `superuser.logs.lookback`, `superuser.command.timeout`, `superuser.command.max_bytes`, `superuser.rate.count`, `superuser.rate.window` (Superuser setup), `templates.private.max`, `templates.private.max_bytes`, `templates.export.pin` and `flags.templates` (workspace templates and export), and `ui.templates.hub_card_width`, `ui.templates.hub_close_matches`, `ui.templates.report_url`, `ui.templates.export_preview_debounce` (the hub and the export wizard).
@@ -329,7 +330,7 @@ Settings: `templates.sources.*` (see Sources and security), `ui.templates.option
 
 ## Workspace templates
 
-A workspace keeps its own templates (D288): Save as template, Duplicate as my template in the hub, or `POST /v1/workspaces/{id}/templates` with `{source, id?, title?}`. At most `templates.private.max` (100) per workspace and `templates.private.max_bytes` (256 KiB) each; the file must load. An id equal to a bundled one gets a `my-` prefix, a taken one `-2`. They are loaded again whenever they are listed, so one that a newer Kild reads more strictly shows as broken with the reason instead of failing.
+A workspace keeps its own templates (D288): Save as template, Duplicate as my template in the hub, Add from file in Settings › Templates, or `POST /v1/workspaces/{id}/templates` with `{source, slug?, title?, onTaken?}`. At most `templates.private.max` (100) per workspace and `templates.private.max_bytes` (256 KiB) each; the file must load. An id equal to a bundled one gets a `my-` prefix, a taken one `-2`, unless `onTaken` is `refuse` (409 `template_exists`) or `replace` (changes the one there). They are loaded again whenever they are listed, so one that a newer Kild reads more strictly shows as broken with the reason instead of failing.
 
 ## Save as template
 

@@ -22,7 +22,7 @@ import (
 
 var setExportPin = config.NewEnum("templates.export.pin", "tag", []string{"tag", "digest"},
 	config.Desc("Pin exported images", "How Save as template writes images: tag keeps them as written (postgres:17), digest pins the deployed image (postgres:17@sha256:…) so the template always gets the same bytes."),
-	config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject))
+	config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject), config.IsAdvanced())
 
 type tplExportIn struct {
 	ID   string `path:"id" doc:"Environment id: its head revision is exported."`

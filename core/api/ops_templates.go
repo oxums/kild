@@ -32,7 +32,7 @@ import (
 var (
 	setTemplateVolumeSize = config.NewInt("templates.volume.size", 5<<30,
 		config.Desc("Template volume size", "Size of a volume a template creates when the template names none."),
-		config.UnitOf("bytes"), config.Range(256<<20, 2048<<30), config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject))
+		config.UnitOf("bytes"), config.Range(256<<20, 2048<<30), config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject), config.IsAdvanced())
 	_ = config.NewString("templates.versions.valkey", "8, 9, 7.2", // read by name: valkey.yaml's VERSION input
 		config.Desc("Valkey versions", "Versions offered when adding Valkey, newest first; the first is the default."), config.IsAdvanced())
 	_ = config.NewString("templates.versions.clickhouse", "26.8, 26.9, 25.8", // read by name: clickhouse.yaml's VERSION input
@@ -40,7 +40,7 @@ var (
 	_ = config.NewString("templates.versions.libsql", "v0.24.33", // read by name: libsql.yaml's VERSION input
 		config.Desc("libSQL versions", "libsql-server tags offered when adding libSQL, the default first."), config.IsAdvanced())
 	setTemplatesEnabled = config.NewBool("templates.gallery.enabled", true,
-		config.Desc("Template gallery", "Offer the bundled templates. Off: only Compose files you paste can be deployed."), config.In(config.ScopeInstance, config.ScopeWorkspace))
+		config.Desc("Template gallery", "Offer the bundled templates. Off: only Compose files you paste can be deployed."), config.In(config.ScopeInstance, config.ScopeWorkspace), config.IsAdvanced())
 )
 
 // bundledCatalog is the gallery, loaded once (bundled templates are checked by the tests).

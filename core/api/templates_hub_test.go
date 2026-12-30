@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -225,5 +226,109 @@ func TestExportDeployRoundTrip(t *testing.T) {
 	owner.ok("GET", "/v1/audit?action=template.exported", nil, &a)
 	if len(a.Items) != 0 {
 		t.Errorf("an export without kept secrets is not audited: %+v", a.Items)
+	}
+}
+
+// Adding a file whose id is taken: refuse says so, replace changes the one
+// there (also at the cap), and nothing else is touched.
+func TestPrivateTemplateReplace(t *testing.T) {
+	h := newHarness(t)
+	owner := h.setupOwner()
+	p := owner.project("shop")
+	ws := "/v1/workspaces/" + p.Project.WorkspaceID + "/templates"
+	src := func(image, title string) string {
+		return "services:\n  web:\n    image: " + image + "\nx-kild:\n  id: shop\n  title: " + title + "\n"
+	}
+	type tpl struct{ ID, Title, Source string }
+	var a tpl
+	owner.ok("POST", ws, map[string]any{"source": src("nginx:1", "Shop"), "title": "Our shop", "onTaken": "refuse"}, &a)
+	if a.ID != "shop" || a.Title != "Our shop" {
+		t.Fatalf("a free id: %+v", a)
+	}
+	owner.fails(409, "template_exists", "POST", ws, map[string]any{"source": src("nginx:2", "Shop"), "onTaken": "refuse"})
+	// Compose files of two projects: both start with "web", and neither is the other.
+	plain := map[string]any{"source": "services:\n  web:\n    image: nginx\n", "onTaken": "refuse"}
+	for _, want := range []string{"web", "web-2"} {
+		owner.ok("POST", ws, plain, &a)
+		if a.ID != want {
+			t.Errorf("a file without a name: %q, want %q", a.ID, want)
+		}
+		defer owner.ok("DELETE", ws+"/"+want, nil, nil)
+	}
+	setFlag(t, h, "templates.private.max", 1)
+	owner.ok("POST", ws, map[string]any{"source": src("nginx:2", "Shop"), "onTaken": "replace"}, &a)
+	if a.ID != "shop" || a.Title != "Our shop" || !strings.Contains(a.Source, "nginx:2") {
+		t.Errorf("replace keeps the id and the given title: %+v", a)
+	}
+	owner.ok("POST", ws, map[string]any{"source": src("nginx:3", "Store"), "onTaken": "replace"}, &a)
+	if a.Title != "Store" {
+		t.Errorf("a new title in the file: %+v", a)
+	}
+	owner.fails(422, "template_invalid", "POST", ws, map[string]any{"source": "x: 1", "slug": "shop", "onTaken": "replace"})
+	var list struct{ Templates []tpl }
+	owner.ok("GET", ws, nil, &list)
+	if len(list.Templates) != 3 || list.Templates[0].Title != "Store" && list.Templates[2].Title != "Store" {
+		t.Errorf("list: %+v", list)
+	}
+}
+
+// A raw Coolify template is kept as it is: deploying it converts it.
+func TestPrivateTemplateCoolify(t *testing.T) {
+	h := newHarness(t)
+	owner := h.setupOwner()
+	p := owner.project("shop")
+	src, err := os.ReadFile("../templates/testdata/coolify-analytics.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a struct {
+		ID, Source string
+		Broken     *struct{ Why string }
+	}
+	owner.ok("POST", "/v1/workspaces/"+p.Project.WorkspaceID+"/templates", map[string]any{"source": string(src)}, &a)
+	if a.ID != "analytics" || a.Source != string(src) || a.Broken != nil {
+		t.Errorf("saved: id %q, broken %+v", a.ID, a.Broken)
+	}
+}
+
+// Where templates can be kept: the caller's own workspaces, with the right to save there.
+func TestTemplateWorkspaces(t *testing.T) {
+	h := newHarness(t)
+	owner := h.setupOwner()
+	p := owner.project("shop")
+	viewer := h.user(owner, "vera@example.com", "user")
+	id := p.Project.WorkspaceID
+	of := func(c *client) (n int, edit, found bool) {
+		var out struct {
+			Workspaces []struct {
+				ID, Name string
+				CanEdit  bool
+				MaxBytes int
+			}
+		}
+		c.ok("GET", "/v1/templates/workspaces", nil, &out)
+		for _, w := range out.Workspaces {
+			if w.ID == id {
+				edit, found = w.CanEdit, w.Name != "" && w.MaxBytes == 256<<10
+			}
+		}
+		return len(out.Workspaces), edit, found
+	}
+	if _, edit, found := of(owner); !edit || !found {
+		t.Errorf("owner: edit %v, found %v", edit, found)
+	}
+	before, _, found := of(viewer)
+	if found {
+		t.Error("a workspace of others is listed")
+	}
+	members := "/v1/workspaces/" + id + "/members/" + memberID(t, owner, "vera@example.com")
+	owner.ok("PUT", members, map[string]any{"role": "viewer"}, nil)
+	if n, edit, found := of(viewer); n != before+1 || edit || !found {
+		t.Errorf("viewer: %d workspaces, edit %v, found %v", n, edit, found)
+	}
+	viewer.fails(403, "forbidden", "POST", "/v1/workspaces/"+id+"/templates", map[string]any{"source": "services:\n  web:\n    image: nginx\n"})
+	owner.ok("PUT", members, map[string]any{"role": "member"}, nil)
+	if _, edit, _ := of(viewer); !edit {
+		t.Error("a member may save templates")
 	}
 }

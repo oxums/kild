@@ -7,6 +7,7 @@ package api
 // template.private, capped in number and size).
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,11 +40,14 @@ var (
 		"Workspace templates in the hub and Save as template (export an environment as a template). The bundled gallery follows templates.gallery.enabled.")
 	setPrivateMax = config.NewInt("templates.private.max", 100,
 		config.Desc("Workspace templates", "Most templates one workspace may save. Delete some to save more."),
-		config.Range(1, 10000), config.In(config.ScopeInstance, config.ScopeWorkspace))
+		config.Range(1, 10000), config.In(config.ScopeInstance, config.ScopeWorkspace), config.IsAdvanced())
 	setPrivateMaxBytes = config.NewInt("templates.private.max_bytes", 256<<10,
 		config.Desc("Workspace template size", "Largest template file a workspace may save."),
-		config.UnitOf("bytes"), config.Range(1<<10, templates.MaxSize), config.In(config.ScopeInstance, config.ScopeWorkspace))
+		config.UnitOf("bytes"), config.Range(1<<10, templates.MaxSize), config.In(config.ScopeInstance, config.ScopeWorkspace), config.IsAdvanced())
 )
+
+// privateMu makes a save's look at the ids there and its write one step: two saves of one id never both find it free.
+var privateMu sync.Mutex
 
 // bundledIndex is templates/index.json, decoded once.
 var bundledIndex = sync.OnceValues(func() ([]templates.IndexEntry, error) { return templates.ReadIndex(bundled.Index) })
@@ -158,9 +162,24 @@ type tplPrivateOneIn struct {
 type tplPrivateSaveIn struct {
 	ID   string `path:"id" doc:"Workspace id."`
 	Body struct {
-		Source string `json:"source" minLength:"1" maxLength:"1048576" doc:"The template file (Compose with x-kild)."`
-		Slug   string `json:"slug,omitempty" maxLength:"63" doc:"Its id in the workspace; default its x-kild.id or a slug of its title. A bundled template's id gets a my- prefix."`
-		Title  string `json:"title,omitempty" maxLength:"100" doc:"Shown in the hub; default its x-kild.title."`
+		Source  string `json:"source" minLength:"1" maxLength:"1048576" doc:"The template file (Compose with x-kild)."`
+		Slug    string `json:"slug,omitempty" maxLength:"63" doc:"Its id in the workspace; default its x-kild.id or a slug of its title. A bundled template's id gets a my- prefix."`
+		Title   string `json:"title,omitempty" maxLength:"100" doc:"Shown in the hub; default its x-kild.title."`
+		OnTaken string `json:"onTaken,omitempty" enum:"rename,refuse,replace" default:"rename" doc:"When the workspace has a template with this id: rename saves a second one (-2), refuse answers 409 template_exists (a file without an id or title of its own is saved as a second one), replace changes the one there."`
+	}
+}
+
+// TemplateWorkspace is a workspace that can keep templates.
+type TemplateWorkspace struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	CanEdit  bool   `json:"canEdit" doc:"You may save and delete templates here."`
+	MaxBytes int    `json:"maxBytes" doc:"templates.private.max_bytes for this workspace."`
+}
+
+type tplWorkspacesOut struct {
+	Body struct {
+		Workspaces []TemplateWorkspace `json:"workspaces" nullable:"false"`
 	}
 }
 
@@ -232,6 +251,46 @@ func (s *Server) registerTemplateHub() {
 			return &struct{ Body []TemplateHubEntry }{out}, nil
 		})
 
+	huma.Register(s.api, huma.Operation{OperationID: "list-template-workspaces", Method: http.MethodGet, Path: "/v1/templates/workspaces", Tags: tags,
+		Summary: "Where you can keep templates", Description: "The workspaces you belong to, by name, with whether you may save templates there and how big one may be."},
+		func(ctx context.Context, _ *struct{}) (*tplWorkspacesOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if err := s.templatesOff(config.Instance); err != nil {
+				return nil, err
+			}
+			wss, err := s.memberWorkspaces(ctx, p)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			ms, err := s.st.ListMemberships(ctx, store.MembershipFilter{UserID: p.User.ID})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			roles := map[string]domain.WorkspaceRole{}
+			for _, m := range ms {
+				if m.Scope == domain.MemberOfWorkspace {
+					roles[m.ScopeID] = domain.WorkspaceRole(m.Role)
+				}
+			}
+			out := &tplWorkspacesOut{}
+			out.Body.Workspaces = []TemplateWorkspace{}
+			for id, w := range wss {
+				chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: id}}
+				if !templatesFlag.On(s.cfg, chain) {
+					continue
+				}
+				can := authz.Decide(domain.Roles{Instance: p.User.Role, Workspace: roles[id]}, p, authz.Edit, authz.Resource{Kind: authz.KindWorkspace, ID: id, WorkspaceID: id})
+				out.Body.Workspaces = append(out.Body.Workspaces, TemplateWorkspace{ID: id, Name: w.Name, CanEdit: can, MaxBytes: setPrivateMaxBytes.Get(s.cfg, chain)})
+			}
+			slices.SortFunc(out.Body.Workspaces, func(a, b TemplateWorkspace) int {
+				return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
+			})
+			return out, nil
+		})
+
 	huma.Register(s.api, huma.Operation{OperationID: "list-workspace-templates", Method: http.MethodGet, Path: "/v1/workspaces/{id}/templates", Tags: tags,
 		Summary: "A workspace's own templates", Description: "Without their sources; each is validated (broken: what, why, fix)."},
 		func(ctx context.Context, in *tplPrivateWsIn) (*tplPrivateList, error) {
@@ -276,7 +335,7 @@ func (s *Server) registerTemplateHub() {
 
 	huma.Register(s.api, huma.Operation{OperationID: "save-workspace-template", Method: http.MethodPost, Path: "/v1/workspaces/{id}/templates", Tags: tags,
 		Summary:     "Save a template to the workspace",
-		Description: "Checks it loads, then keeps it for everyone in the workspace (Private in the hub). Its id is unique in the workspace; one equal to a bundled template's gets a my- prefix. Capped by templates.private.max and templates.private.max_bytes."},
+		Description: "Checks it loads, then keeps it for everyone in the workspace (Private in the hub). Its id is unique in the workspace; one equal to a bundled template's gets a my- prefix. A taken id gets -2, unless onTaken says refuse or replace. Capped by templates.private.max and templates.private.max_bytes."},
 		func(ctx context.Context, in *tplPrivateSaveIn) (*struct{ Body PrivateTemplate }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -295,26 +354,54 @@ func (s *Server) registerTemplateHub() {
 			if err != nil {
 				return nil, problem(http.StatusUnprocessableEntity, "template_invalid", "That template doesn't load", err.Error()+". Fix it and save again.")
 			}
+			privateMu.Lock()
+			defer privateMu.Unlock()
 			recs, err := s.records(ctx, store.RecordFilter{Kind: kindPrivateTemplate, Scope: "workspace", ScopeIDs: []string{ws.ID}})
 			if err != nil {
 				return nil, s.fail(err)
-			}
-			if max := setPrivateMax.Get(s.cfg, chain); len(recs) >= max {
-				return nil, problem(http.StatusConflict, "limit_reached", "Too many workspace templates",
-					fmt.Sprintf("%s has %d templates, the most allowed (templates.private.max). Delete one in the hub (right-click › Delete), or ask an admin to raise the limit.", ws.Name, len(recs)))
 			}
 			taken := map[string]bool{}
 			for _, r := range recs {
 				_, slug, _ := strings.Cut(r.ID, ".")
 				taken[slug] = true
 			}
-			slug := privateSlug(firstNonEmpty(strings.TrimSpace(in.Body.Slug), t.ID, strings.TrimSpace(in.Body.Title), t.Title), taken)
-			data, _ := json.Marshal(privateRecord{ID: slug, WorkspaceID: ws.ID, Title: firstNonEmpty(strings.TrimSpace(in.Body.Title), t.Title), Source: src, CreatedBy: p.User.ID, CreatedByName: p.User.Name})
+			want := firstNonEmpty(strings.TrimSpace(in.Body.Slug), t.ID, strings.TrimSpace(in.Body.Title), t.Title)
+			title, action := firstNonEmpty(strings.TrimSpace(in.Body.Title), t.Title), "template.private.created"
+			slug := privateSlug(want, taken)
+			var old *store.Record
+			// A file that names itself nowhere has its first service's name: another file's "web" is not the same template.
+			named := in.Body.Slug != "" || t.ID != "" || in.Body.Title != "" || t.Title != t.Services[0].Name
+			if in.Body.OnTaken == "refuse" && named || in.Body.OnTaken == "replace" {
+				slug = privateSlug(want, nil)
+				if i := slices.IndexFunc(recs, func(r *store.Record) bool { return r.ID == privateRecordID(ws.ID, slug) }); i >= 0 {
+					old = recs[i]
+				}
+			}
+			if old != nil && in.Body.OnTaken == "refuse" {
+				p := problem(http.StatusConflict, "template_exists", "“"+privateView(old, ws.Name, false).Title+"” is there already",
+					fmt.Sprintf("%s has a template with the id %s. Replace it (onTaken: replace), or give this file another x-kild.id.", ws.Name, slug))
+				p.Errors = []*huma.ErrorDetail{{Message: "the id " + slug, Location: "x-kild.id", Value: slug}}
+				return nil, p
+			}
+			if old != nil {
+				action = "template.private.updated"
+				// A title given when it was saved stays, unless the file's own title changed.
+				if was := privateView(old, ws.Name, true); in.Body.Title == "" && was.Broken == nil {
+					if ot, err := templates.Load([]byte(was.Source), ""); err == nil && ot.Title == t.Title {
+						title = was.Title
+					}
+				}
+			}
+			if max := setPrivateMax.Get(s.cfg, chain); old == nil && len(recs) >= max {
+				return nil, problem(http.StatusConflict, "limit_reached", "Too many workspace templates",
+					fmt.Sprintf("%s has %d templates, the most allowed (templates.private.max). Delete one in the hub (right-click › Delete), or ask an admin to raise the limit.", ws.Name, len(recs)))
+			}
+			data, _ := json.Marshal(privateRecord{ID: slug, WorkspaceID: ws.ID, Title: title, Source: src, CreatedBy: p.User.ID, CreatedByName: p.User.Name})
 			rec := &store.Record{Kind: kindPrivateTemplate, ID: privateRecordID(ws.ID, slug), Scope: "workspace", ScopeID: ws.ID, Data: data}
 			if err := s.st.PutRecord(ctx, rec); err != nil {
 				return nil, s.fail(err)
 			}
-			s.auditQuiet(ctx, audit.Entry{Action: "template.private.created", TargetKind: "template", TargetID: slug, TargetName: t.Title, WorkspaceID: ws.ID, Meta: map[string]any{"bytes": len(src)}})
+			s.auditQuiet(ctx, audit.Entry{Action: action, TargetKind: "template", TargetID: slug, TargetName: title, WorkspaceID: ws.ID, Meta: map[string]any{"bytes": len(src)}})
 			return &struct{ Body PrivateTemplate }{privateView(rec, ws.Name, true)}, nil
 		})
 

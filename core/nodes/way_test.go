@@ -138,17 +138,17 @@ func TestPreselectedWay(t *testing.T) {
 	r.set("cluster.advertise", "100.64.0.7,"+web)
 	r.set("cluster.https.enabled", true)
 	proxied, public, host = false, web, "kild.example.com"
-	if got := r.s.told("", false); !slices.Equal(got, []string{"100.64.0.7" + port}) {
+	if got := r.s.told(&record{}, false); !slices.Equal(got, []string{"100.64.0.7" + port}) {
 		t.Errorf("an old agent is told %v", got)
 	}
-	if got := r.s.told("192.168.1.5"+port, true); !slices.Equal(got, []string{"192.168.1.5" + port, "100.64.0.7" + port, web}) {
+	if got := r.s.told(&record{Direct: "192.168.1.5" + port}, true); !slices.Equal(got, []string{"192.168.1.5" + port, "100.64.0.7" + port, web}) {
 		t.Errorf("the address somebody named for it does not come first: %v", got)
 	}
 	r.set("cluster.advertise", "")
-	if got := r.s.told("", true); !slices.Equal(got, []string{web}) {
+	if got := r.s.told(&record{}, true); !slices.Equal(got, []string{web}) {
 		t.Errorf("without a setting nodes are told %v", got)
 	}
-	if got := r.s.told("", false); len(got) != 0 {
+	if got := r.s.told(&record{}, false); len(got) != 0 {
 		t.Errorf("without a setting an old agent is told %v", got)
 	}
 }

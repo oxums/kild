@@ -97,6 +97,9 @@ message JoinRequest {
   bool replace = 5;
   // Join as another node although an unreachable one has the same machine hash.
   bool separate = 6;
+  // How somebody told it to connect: tcp, http or tailscale (D463). Empty: an agent
+  // from before, and the server goes by how the request came.
+  string via = 7;
 }
 
 message JoinResponse {
@@ -122,7 +125,11 @@ message ReportBlockedRequest {
   string hostname = 3;
   string boot_id = 4; // the hello's
   string address = 5; // what it dialled
-  // What happened there: refused, timeout, dns, route, pin, tls, cut or other.
+  // What happened there: refused, timeout, dns, route, pin, tls, cut or other. Over
+  // Tailscale also what is wrong with that on this machine: tailscale_missing,
+  // tailscale_off, tailscale_dead (tailscaled does not run), tailscale_approval,
+  // tailscale_starting, tailscale_userspace, tailscale_other (another tailnet) or
+  // tailscale_rules (the tailnet's rules, or a firewall on the server).
   // The server words it: nothing a machine says is shown as a fix.
   string kind = 6;
   bool waits = 7; // it goes on by itself once either way works

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -44,12 +45,44 @@ const (
 // dashboard is, and not on the node port.
 func HTTPS(addr string) bool { return strings.Contains(addr, "://") }
 
-// The two ways a machine connects by. A person picks one for it, and neither the
+// The ways a machine connects by. A person picks one for it, and neither the
 // machine nor the server changes that alone (D426).
 const (
-	ViaTCP  = "tcp"  // straight to the node port: faster
-	ViaHTTP = "http" // through the dashboard's address: no open port needed
+	ViaTCP       = "tcp"       // straight to the node port: faster
+	ViaHTTP      = "http"      // through the dashboard's address: no open port needed
+	ViaTailscale = "tailscale" // TCP to the server's address on the tailnet both are on (D463)
 )
+
+// Word is a way's name for people.
+func Word(via string) string {
+	if via == ViaTailscale {
+		return "Tailscale"
+	}
+	return strings.ToUpper(via)
+}
+
+// Under is how a way's connections are made.
+func Under(via string) string {
+	if via == ViaTailscale {
+		return ViaTCP
+	}
+	return via
+}
+
+// Tailnet: an IP address in the ranges Tailscale gives out. Providers use the one for
+// IPv4 too, so it only says where to look: tailscaled knows.
+func Tailnet(ip string) bool {
+	a, err := netip.ParseAddr(ip)
+	return err == nil && (tailnet4.Contains(a.Unmap()) || tailnet6.Contains(a))
+}
+
+var tailnet4, tailnet6 = netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+
+// TailnetRule is what the access controls of a tailnet need under grants to let its
+// machines reach the server.
+func TailnetRule(host, port string) string {
+	return `{"src": ["*"], "dst": ["` + host + `"], "ip": ["tcp:` + port + `"]}`
+}
 
 // Via is the way an address (Address) leads.
 func Via(addr string) string {
@@ -63,7 +96,7 @@ func Via(addr string) string {
 func Only(via string, addrs []string) []string {
 	var out []string
 	for _, a := range addrs {
-		if Via(a) == via && !slices.Contains(out, a) {
+		if Via(a) == Under(via) && !slices.Contains(out, a) {
 			out = append(out, a)
 		}
 	}

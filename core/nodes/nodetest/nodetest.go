@@ -44,6 +44,8 @@ type Machine struct {
 	Check   func(context.Context, *agentv1.RunCheckRequest) (*agentv1.RunCheckResponse, error) // nil: an agent from before checks
 	Emulate func(architecture string, on bool) *agentv1.Emulator                               // nil: an agent from before emulation; on is what is asked, "" only asks
 
+	Via string // the way of its command, as it says; "": an agent from before D463
+
 	Builds atomic.Pointer[nodev1.NodeBuilds] // what it says of building images; nil: an agent from before builds
 	// Build is what its builders do.
 	Build func(ctx context.Context, r *builderv1.BuildRequest, send func(*builderv1.BuildResponse) error) error
@@ -84,7 +86,7 @@ func Join(t testing.TB, token string, servers []string, hostname string, change 
 	m.ok(err)
 	defer func() { _ = conn.Close() }()
 	res, err := nodev1connect.NewNodeServiceClient(&http.Client{Transport: link.Single(conn)}, "http://"+link.ServerName).
-		Join(ctx, connect.NewRequest(&nodev1.JoinRequest{TokenId: tok.ID, Secret: tok.Secret, Csr: csr, Facts: m.facts}))
+		Join(ctx, connect.NewRequest(&nodev1.JoinRequest{TokenId: tok.ID, Secret: tok.Secret, Csr: csr, Facts: m.facts, Via: m.Via}))
 	m.ok(err)
 	m.ID, m.Name = res.Msg.NodeId, res.Msg.Name
 	m.ident = &link.Identity{NodeID: m.ID, Name: m.Name, Root: d.Root(), Certificate: res.Msg.Certificate, Key: key}

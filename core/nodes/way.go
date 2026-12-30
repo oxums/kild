@@ -24,9 +24,9 @@ import (
 // port. Somebody picks one for it, and it keeps that (D426): where TCP does not get
 // through, the machine says so and waits, instead of being slow without a word.
 
-// Way is one of the two, as this Kild can offer it now.
+// Way is one of them, as this Kild can offer it now.
 type Way struct {
-	Via     string   `json:"via" enum:"tcp,http"`
+	Via     string   `json:"via" enum:"tcp,http,tailscale"`
 	Servers []string `json:"servers" nullable:"false" doc:"What machines dial, in order. Empty: this way cannot be used yet."`
 	Problem string   `json:"problem,omitempty" doc:"What is in the way, and the fix. With servers it is a warning."`
 	Asks    bool     `json:"asks" doc:"It takes an address of this server that other machines reach directly, and Kild knows none: name one (server)."`
@@ -38,11 +38,13 @@ type OwnAddress struct {
 	Kind    string `json:"kind" enum:"lan,tailscale,public" doc:"lan: machines in the same network reach it."`
 }
 
-// Blocked is what a machine says that uses TCP and does not get through.
+// Blocked is what a machine says that uses TCP, or Tailscale, and does not get through.
 type Blocked struct {
+	Via      string    `json:"via" enum:"tcp,tailscale" doc:"What does not get through."`
 	Hostname string    `json:"hostname,omitempty" doc:"What the machine calls itself."`
 	Reason   string    `json:"reason" doc:"What is in the way."`
 	Command  string    `json:"command,omitempty" doc:"Run on the server, it probably opens the way."`
+	Rule     string    `json:"rule,omitempty" doc:"Added to the grants in the tailnet's access controls, it probably opens the way."`
 	At       time.Time `json:"at" doc:"When the machine last said so."`
 	Waits    bool      `json:"waits" doc:"The machine keeps trying, and goes on by itself once TCP works or somebody picks HTTP."`
 	Switches bool      `json:"switches" doc:"Somebody picked another way or address for it: it takes that the next time it asks."`
@@ -69,6 +71,9 @@ func (s *Service) addresses(ctx context.Context, via string) []string {
 			set = nil
 		}
 		return set
+	}
+	if via == link.ViaTailscale {
+		return s.tailnetServers()
 	}
 	set, guess := s.straight(ctx)
 	if guess || link.SetListen.Get(s.cfg, config.Instance) == link.ListenOff {
@@ -138,9 +143,17 @@ func (s *Service) way(ctx context.Context, via, given string) Way {
 		w.Servers = link.Only(via, append([]string{given}, w.Servers...))
 	}
 	off := s.off(via)
+	if off == "" && via == link.ViaTailscale {
+		s.mu.Lock()
+		off = s.tailnetShut()
+		s.mu.Unlock()
+	}
 	switch {
 	case off != "":
 		w.Servers, w.Problem = []string{}, off
+	case via == link.ViaTailscale && len(w.Servers) == 0:
+		w.Problem = "This server has not heard from its Tailscale yet. Try again in a few seconds"
+	case via == link.ViaTailscale:
 	case via == link.ViaHTTP && len(w.Servers) == 0:
 		w.Problem = "HTTP uses the https:// address the dashboard opens with, and this Kild does not know it. Set it: kild config set server.public_url https://<name>"
 	case via == link.ViaHTTP:
@@ -161,6 +174,8 @@ func (s *Service) off(via string) string {
 		return "HTTP is switched off for nodes. Turn it on: kild config set cluster.https.enabled true"
 	case via == link.ViaTCP && link.SetListen.Get(s.cfg, config.Instance) == link.ListenOff:
 		return "TCP is switched off for nodes. Turn it on: kild config set cluster.listen :" + link.DefaultPort
+	case via == link.ViaTailscale && link.SetListen.Get(s.cfg, config.Instance) == link.ListenOff:
+		return "The node port, which Tailscale needs too, is switched off. Turn it on: kild config set cluster.listen :" + link.DefaultPort
 	}
 	return ""
 }
@@ -168,7 +183,10 @@ func (s *Service) off(via string) string {
 // shut is why this server takes no machine that way now, "" when it does. Callers hold mu.
 func (s *Service) shut(via string) string {
 	why := s.off(via)
-	if why == "" && via == link.ViaTCP {
+	if why == "" && via == link.ViaTailscale {
+		why = s.tailnetShut()
+	}
+	if why == "" && via != link.ViaHTTP {
 		return s.lisErr
 	}
 	return why
@@ -182,8 +200,10 @@ func (s *Service) Trouble(ctx context.Context) string {
 	web, prefers := s.addresses(ctx, link.ViaHTTP), s.preferred(ctx)
 	s.mu.Lock()
 	http := s.uses(link.ViaHTTP)
-	if s.uses(link.ViaTCP) || prefers == link.ViaTCP && s.expected() {
-		out = append(out, s.shut(link.ViaTCP))
+	for _, via := range []string{link.ViaTCP, link.ViaTailscale} {
+		if why := s.shut(via); (s.uses(via) || prefers == via && s.expected()) && !slices.Contains(out, why) {
+			out = append(out, why)
+		}
 	}
 	if http {
 		out = append(out, s.shut(link.ViaHTTP))
@@ -196,12 +216,25 @@ func (s *Service) Trouble(ctx context.Context) string {
 	return strings.Join(slices.DeleteFunc(out, func(why string) bool { return why == "" }), ". ")
 }
 
-// offer is a way for a machine that takes it now: over TCP none can while the port
-// is not open.
+// ways are the ones there are, for machines that take one now. given is an address
+// somebody named for TCP.
+func (s *Service) ways(ctx context.Context, given string) []Way {
+	out := []Way{s.offer(s.way(ctx, link.ViaTCP, given)), s.way(ctx, link.ViaHTTP, "")}
+	s.mu.Lock()
+	on := s.onTailnet()
+	s.mu.Unlock()
+	if on {
+		out = append(out, s.offer(s.way(ctx, link.ViaTailscale, "")))
+	}
+	return out
+}
+
+// offer is a way for a machine that takes it now: only over HTTP can one while the
+// port is not open.
 func (s *Service) offer(w Way) Way {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if w.Via == link.ViaTCP && s.lisErr != "" {
+	if w.Via != link.ViaHTTP && s.lisErr != "" {
 		w.Servers, w.Asks, w.Problem = []string{}, false, s.lisErr
 	}
 	return w
@@ -228,19 +261,20 @@ func (s *Service) example() string {
 	return "<address>"
 }
 
-// preferred is the way a new command uses unless somebody picks the other one:
-// HTTP where the dashboard opens over HTTPS, since Kild never serves that itself: a
-// tunnel or proxy is in front. TCP otherwise, and where an admin set a direct address.
+// preferred is the way a new command uses unless somebody picks another one:
+// Tailscale where machines wait on the tailnet that could become nodes. HTTP where the
+// dashboard opens over HTTPS, since Kild never serves that itself: a tunnel or proxy
+// is in front. TCP otherwise, and where an admin set a direct address.
 func (s *Service) preferred(ctx context.Context) string {
 	set := link.Only(link.ViaTCP, link.Addresses(link.SetAdvertise.Get(s.cfg, config.Instance), s.port()))
+	if len(set) == 0 && len(s.way(ctx, link.ViaTailscale, "").Servers) > 0 && s.waiting() {
+		return link.ViaTailscale
+	}
 	if len(s.addresses(ctx, link.ViaHTTP)) > 0 && (len(set) == 0 || len(s.addresses(ctx, link.ViaTCP)) == 0) {
 		return link.ViaHTTP
 	}
 	return link.ViaTCP
 }
-
-// tailscales own range of IPv6 addresses; for IPv4 it is cgnat.
-var tailscale = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
 
 // own are this server's addresses as suggestions for TCP: only who picks one knows
 // where the other machine is. IPv6 only where there is no IPv4 of that kind.
@@ -248,6 +282,9 @@ func (s *Service) own() []OwnAddress {
 	const most = 6
 	only, _ := netip.ParseAddr(hostOf(link.SetListen.Get(s.cfg, config.Instance)))
 	kinds := []string{"lan", "tailscale", "public"}
+	s.mu.Lock()
+	up, tailnet := s.tailnet.state == stateUp, s.tailnet.ips
+	s.mu.Unlock()
 	by := map[string][]netip.Addr{}
 	for _, a := range s.o.Own() {
 		ip, err := netip.ParseAddr(a)
@@ -257,7 +294,7 @@ func (s *Service) own() []OwnAddress {
 		}
 		kind := kinds[0]
 		switch {
-		case cgnat.Contains(ip) || tailscale.Contains(ip):
+		case up && slices.Contains(tailnet, ip) || !up && link.Tailnet(ip.String()):
 			kind = kinds[1]
 		case public(ip.String()):
 			kind = kinds[2]
@@ -331,17 +368,26 @@ var reasons = map[string]string{
 	"tls":     "at %s it found something else than Kild's node address",
 	"cut":     "%s took the connection and then ended it, as some firewalls do",
 	"other":   "it cannot connect to %s",
+
+	"tailscale_missing":   "Tailscale is not installed on that machine",
+	"tailscale_off":       "Tailscale on that machine is off, or signed in to no tailnet. Run on it: sudo tailscale up",
+	"tailscale_dead":      "Tailscale is installed on that machine and does not run. Run on it: sudo systemctl enable --now tailscaled",
+	"tailscale_approval":  "that machine waits for approval by an admin of the tailnet",
+	"tailscale_starting":  "Tailscale on that machine is still connecting",
+	"tailscale_userspace": "Tailscale has no network device (/dev/net/tun) on that machine, so Kild cannot use it there",
+	"tailscale_other":     "that machine is on another tailnet than this server",
+	"tailscale_rules":     "%s does not answer: the tailnet's rules, or a firewall on this server, probably keep that machine from TCP port %s",
 }
 
 // blockedBy puts a machine's report into words. Nobody vouches for that machine, and
 // an admin acts on what stands here. So the command opens the port this server
 // listens on, whatever the machine says, and its address is repeated only with a port
 // that is one of this server's, as an IP address or as a name this Kild gives out.
-// named is the address somebody gave the machine.
-func (s *Service) blockedBy(ctx context.Context, m *nodev1.ReportBlockedRequest, named string) *Blocked {
-	b := &Blocked{Hostname: Clean(m.Hostname, 64), At: s.now().UTC(), Waits: m.Waits}
-	addr, port := "this server's address", s.port()
-	ours := append(link.Addresses(link.SetAdvertise.Get(s.cfg, config.Instance), port), named, net.JoinHostPort(s.o.Host(ctx), port))
+// named is the address somebody gave the machine, and via the way it was told to use.
+func (s *Service) blockedBy(ctx context.Context, m *nodev1.ReportBlockedRequest, named, via string) *Blocked {
+	b := &Blocked{Hostname: Clean(m.Hostname, 64), At: s.now().UTC(), Waits: m.Waits, Via: link.ViaTCP}
+	addr, port, tailnet := "this server's address", s.port(), s.tailnetServers()
+	ours := slices.Concat(link.Addresses(link.SetAdvertise.Get(s.cfg, config.Instance), port), []string{named, net.JoinHostPort(s.o.Host(ctx), port)}, tailnet)
 	if a, err := link.Address(Clean(m.Address, 300), port); err == nil {
 		_, noIP := netip.ParseAddr(hostOf(a))
 		if slices.ContainsFunc(ours, func(o string) bool { return portOf(a) != "" && portOf(o) == portOf(a) }) &&
@@ -349,22 +395,34 @@ func (s *Service) blockedBy(ctx context.Context, m *nodev1.ReportBlockedRequest,
 			addr, port = a, portOf(a)
 		}
 	}
-	why, ok := reasons[m.Kind]
+	kind := m.Kind
+	if via == link.ViaTailscale || slices.ContainsFunc(tailnet, func(o string) bool { return hostOf(o) == hostOf(addr) }) {
+		b.Via = link.ViaTailscale
+		if kind == "timeout" {
+			kind = "tailscale_rules" // no firewall in between stands inside a tailnet
+		}
+	} else if strings.HasPrefix(kind, "tailscale_") { // that range of addresses is not only Tailscale's
+		kind = "timeout"
+	}
+	why, ok := reasons[kind]
 	if !ok {
 		why = reasons["other"]
 	}
 	b.Reason = strings.Replace(strings.Replace(why, "%s", addr, 1), "%s", port, 1)
-	if m.Kind == "timeout" {
+	switch {
+	case kind == "timeout":
 		b.Command = "sudo ufw allow " + s.port() + "/tcp"
+	case kind == "tailscale_rules" && len(tailnet) > 0:
+		b.Rule = link.TailnetRule(hostOf(tailnet[0]), s.port())
 	}
 	return b
 }
 
-// today puts a report right where this server knows better: while it takes no TCP
-// itself, nothing in between is to blame. Callers hold mu.
+// today puts a report right where this server knows better: while it takes no machine
+// that way itself, nothing in between is to blame. Callers hold mu.
 func (s *Service) today(b Blocked) *Blocked {
-	if why := s.shut(link.ViaTCP); why != "" {
-		b.Reason, b.Command = why, ""
+	if why := s.shut(b.Via); why != "" {
+		b.Reason, b.Command, b.Rule = why, "", ""
 	}
 	return &b
 }
@@ -382,7 +440,11 @@ func (h rpc) ReportBlocked(ctx context.Context, req *connect.Request[nodev1.Repo
 			if ref != nil || err != nil {
 				return ref, err
 			}
-			b := s.blockedBy(ctx, m, d.Server)
+			via := "" // its token also works for a command of another way
+			if strings.HasPrefix(m.Kind, "tailscale_") {
+				via = d.Via
+			}
+			b := s.blockedBy(ctx, m, d.Server, via)
 			s.mu.Lock()
 			old := s.asking[id]
 			b.Switches = old != nil && old.Switches || link.SetFallback.Get(s.cfg, config.Instance)
@@ -390,7 +452,7 @@ func (h rpc) ReportBlocked(ctx context.Context, req *connect.Request[nodev1.Repo
 			s.mu.Unlock()
 			res.UseHttp = b.Switches
 			if old == nil || old.Reason != b.Reason {
-				s.log.Info("TCP does not get through to a machine that wants to join", "address", who.addr, "why", b.Reason)
+				s.log.Info(link.Word(b.Via)+" does not get through to a machine that wants to join", "address", who.addr, "why", b.Reason)
 				s.changed("")
 			}
 			return nil, nil
@@ -405,9 +467,9 @@ func (h rpc) ReportBlocked(ctx context.Context, req *connect.Request[nodev1.Repo
 		return nil, refuse(ref)
 	}
 	s.mu.Lock()
-	named := mem.rec.Direct
+	rec := mem.rec
 	s.mu.Unlock()
-	boot, b, fallback := Clean(m.BootId, 64), s.blockedBy(ctx, m, named), link.SetFallback.Get(s.cfg, config.Instance)
+	boot, b, fallback := Clean(m.BootId, 64), s.blockedBy(ctx, m, rec.Direct, rec.via()), link.SetFallback.Get(s.cfg, config.Instance)
 	s.mu.Lock()
 	if slices.Contains(mem.rec.Refused, boot) { // a copy of its disk
 		name := mem.rec.Name
@@ -423,8 +485,8 @@ func (h rpc) ReportBlocked(ctx context.Context, req *connect.Request[nodev1.Repo
 	if m.Kind == "cut" {
 		mem.breaks = b
 	}
-	failed := mem.wish != nil && mem.wish.given && mem.wish.via == link.ViaTCP
-	if failed { // it has that address by now, and TCP does not get through there either
+	failed := mem.wish != nil && mem.wish.given && mem.wish.via != link.ViaHTTP
+	if failed { // it has that address by now, and does not get through there either
 		mem.wish = nil
 	}
 	alone := fallback && mem.wish == nil
@@ -436,7 +498,7 @@ func (h rpc) ReportBlocked(ctx context.Context, req *connect.Request[nodev1.Repo
 		res.UseHttp, res.ServerAddresses = w.via == link.ViaHTTP, w.addrs
 	}
 	s.mu.Unlock()
-	res.ServerAddresses = append(slices.Clone(res.ServerAddresses), s.told(named, true)...)
+	res.ServerAddresses = append(slices.Clone(res.ServerAddresses), s.told(&rec, true)...)
 	if https { // it does use TCP, whatever was saved: the port has to be open for it
 		if err := s.update(ctx, mem.id, func(r *record) error { r.HTTPS = false; return nil }); err != nil {
 			s.log.Error("saving how a node connects", "node", mem.id, "err", err)
@@ -446,7 +508,7 @@ func (h rpc) ReportBlocked(ctx context.Context, req *connect.Request[nodev1.Repo
 		s.audit(context.WithoutCancel(ctx), "node.via", mem.id, name, map[string]string{"via": link.ViaHTTP, "why": "cluster.https.fallback"})
 	}
 	if old == nil || old.Reason != b.Reason || alone || failed {
-		s.log.Info("TCP does not get through to a node", "node", mem.id, "why", b.Reason)
+		s.log.Info(link.Word(b.Via)+" does not get through to a node", "node", mem.id, "why", b.Reason)
 		s.changed(mem.id)
 	}
 	return connect.NewResponse(res), nil
@@ -475,7 +537,7 @@ func (s *Service) breaksNow(m *member) string {
 	if !s.fresh(m.breaks) || s.blockedNow(m) != nil {
 		return ""
 	}
-	return "Its connection over TCP breaks off again and again: " + m.breaks.Reason + ". If that goes on, use HTTP instead: kild nodes set " + m.rec.Name + " --via http"
+	return "Its connection over " + link.Word(m.breaks.Via) + " breaks off again and again: " + m.breaks.Reason + ". If that goes on, use HTTP instead: kild nodes set " + m.rec.Name + " --via http"
 }
 
 // blockedAt is the same for a machine that has a join command. What it said stays
@@ -509,7 +571,7 @@ func (s *Service) SetTokenVia(ctx context.Context, id, via string) (*JoinToken, 
 	}
 	s.mu.Unlock()
 	if b == nil {
-		return nil, problem(409, "conflict", "No machine waits with this command", "None has said that TCP does not get through. Run the command for the way you want: kild nodes add --via "+via)
+		return nil, problem(409, "conflict", "No machine waits with this command", "None has said that it does not get through. Run the command for the way you want: kild nodes add --via "+via)
 	}
 	s.audit(ctx, "node.join_token.via", id, d.Name, map[string]string{"via": via})
 	s.changed("")
@@ -520,12 +582,12 @@ func (s *Service) SetTokenVia(ctx context.Context, id, via string) (*JoinToken, 
 
 // Via says how a node connects from now on.
 type Via struct {
-	Via    string // link.ViaTCP or link.ViaHTTP
+	Via    string // link.ViaTCP, link.ViaHTTP or link.ViaTailscale
 	Server string // for TCP: an address of this server that the node reaches directly; "": those this Kild knows
 	Keep   bool   // and use it for the next nodes too (cluster.advertise)
 }
 
-// SetVia moves a node to the other way without adding it again. The node proves
+// SetVia moves a node to another way without adding it again. The node proves
 // that way first, so one that does not work changes nothing, and the error says why.
 func (s *Service) SetVia(ctx context.Context, ref string, v Via) error {
 	ctx = context.WithoutCancel(ctx) // half a change is worse than a slow one
@@ -542,12 +604,15 @@ func (s *Service) SetVia(ctx context.Context, ref string, v Via) error {
 			return err
 		}
 	}
+	if v.Via == link.ViaTailscale {
+		s.readTailnet(ctx)
+	}
 	m.turn.Lock()
 	defer m.turn.Unlock()
 	s.mu.Lock()
-	name, there, https, at := m.rec.Name, s.first(m), m.rec.HTTPS, m.rec.Direct
+	name, there, at := m.rec.Name, s.first(m), m.rec.Direct
 	blocked := s.blockedNow(m) != nil || s.fresh(m.breaks)
-	asIs := there != nil && https == (v.Via == link.ViaHTTP) && given == ""
+	asIs := there != nil && m.rec.via() == v.Via && given == ""
 	if asIs {
 		m.wish = nil // picked before
 	}
@@ -555,12 +620,12 @@ func (s *Service) SetVia(ctx context.Context, ref string, v Via) error {
 	if asIs {
 		return nil
 	}
-	if v.Via == link.ViaHTTP {
+	if v.Via != link.ViaTCP {
 		at = ""
 	} else if given != "" {
 		at = given
 	}
-	if v.Via == link.ViaTCP { // open before the node tries it
+	if v.Via != link.ViaHTTP { // open before the node tries it
 		s.mu.Lock()
 		s.moving++
 		s.mu.Unlock()
@@ -586,7 +651,7 @@ func (s *Service) SetVia(ctx context.Context, ref string, v Via) error {
 		return s.asProblem(s.unreachable(m.id))
 	case there != nil && !there.both:
 		return problem(409, "conflict", "Its version is too old", "Node "+name+" does not know the two ways yet. Update it first: kild nodes update "+name)
-	case there == nil && len(w.Servers) == 0 && v.Via == link.ViaTCP:
+	case there == nil && len(w.Servers) == 0 && v.Via != link.ViaHTTP:
 		return unknown
 	case there == nil && v.Keep && given != "":
 		return problem(409, "conflict", "This address cannot be kept yet", "Node "+name+" is away, so nobody knows whether "+given+" leads here. Leave out keep now, and keep it once the node is connected")
@@ -637,21 +702,23 @@ func (s *Service) move(ctx context.Context, m *member, t *tunnel, w *wish) error
 	case code == connect.CodeNotFound:
 		return err
 	case code == connect.CodeFailedPrecondition || code == connect.CodeInternal: // the node's own no
-		old := link.ViaTCP
-		if s.overHTTP(m) {
-			old = link.ViaHTTP
-		}
-		return problem(502, "way_failed", "It stays on "+strings.ToUpper(old), "Node "+name+" tried "+strings.ToUpper(via)+" first, so nothing changed. It says: "+sentence(Clean(connectMessage(err), 600)))
+		s.mu.Lock()
+		old := m.rec.via()
+		s.mu.Unlock()
+		return problem(502, "way_failed", "It stays on "+link.Word(old), "Node "+name+" tried "+link.Word(via)+" first, so nothing changed. It says: "+sentence(Clean(connectMessage(err), 600)))
 	default: // it may have gone over all the same
 		s.mu.Lock()
 		m.wish = w
 		s.mu.Unlock()
-		return problem(502, outcomeUnknown, "The node did not answer", "Node "+name+" was told to use "+strings.ToUpper(via)+", and its connection ended before it answered. Kild tells it again as soon as it is back, and its page says how it connects then")
+		return problem(502, outcomeUnknown, "The node did not answer", "Node "+name+" was told to use "+link.Word(via)+", and its connection ended before it answered. Kild tells it again as soon as it is back, and its page says how it connects then")
 	}
 	s.mu.Lock()
 	m.stays, m.breaks = "", nil
 	s.mu.Unlock()
-	return s.update(ctx, m.id, func(r *record) error { r.HTTPS = via == link.ViaHTTP; return nil })
+	return s.update(ctx, m.id, func(r *record) error {
+		r.HTTPS, r.Tailscale = via == link.ViaHTTP, via == link.ViaTailscale
+		return nil
+	})
 }
 
 // outcomeUnknown is the code of a call whose answer got lost.
@@ -687,18 +754,12 @@ func (s *Service) honour(ctx context.Context, m *member, t *tunnel, w *wish) {
 	s.changed(m.id)
 }
 
-func (s *Service) overHTTP(m *member) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return m.rec.HTTPS
-}
-
 func onlyTCP() *Problem {
-	return problem(422, "invalid", "Only TCP takes an address", "Over HTTP machines use the address the dashboard opens with. Leave server out, or pick tcp")
+	return problem(422, "invalid", "Only TCP takes an address", "Over HTTP machines use the address the dashboard opens with, and over Tailscale this server's address there. Leave server out, or pick tcp")
 }
 
 func wayClosed(w Way) *Problem {
-	return problem(409, "way_closed", "No machine can connect over "+strings.ToUpper(w.Via)+" now", w.Problem)
+	return problem(409, "way_closed", "No machine can connect over "+link.Word(w.Via)+" now", w.Problem)
 }
 
 func (s *Service) addressNeeded(w Way, command string) *Problem {
@@ -745,7 +806,7 @@ func (s *Service) first(m *member) *tunnel {
 func (s *Service) needsPort() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.moving > 0 || s.expected() || s.uses(link.ViaTCP)
+	return s.moving > 0 || s.expected() || s.uses(link.ViaTCP) || s.uses(link.ViaTailscale)
 }
 
 // uses: a node connects that way. Callers hold mu.
@@ -763,12 +824,16 @@ func (s *Service) expected() bool { return s.tokens > 0 && s.now().Before(s.toke
 
 // told is what a node is told to dial: the address somebody named for it, those an
 // admin set, and the dashboard's own, where one whose TCP is blocked says so. The
-// instance's own host is not among them: it may lead to a proxy. An agent that does
-// not know HTTP gets the direct ones only.
-func (s *Service) told(named string, both bool) []string {
+// instance's own host is not among them: it may lead to a proxy. A node on Tailscale
+// hears where this server is on the tailnet instead. An agent that does not know HTTP
+// gets the direct ones only.
+func (s *Service) told(r *record, both bool) []string {
 	set := link.Addresses(link.SetAdvertise.Get(s.cfg, config.Instance), s.port())
-	if named != "" {
-		set = append([]string{named}, set...)
+	if r.Direct != "" {
+		set = append([]string{r.Direct}, set...)
+	}
+	if r.via() == link.ViaTailscale {
+		set = s.tailnetServers()
 	}
 	out := link.Only(link.ViaTCP, set)
 	if both {
@@ -782,8 +847,11 @@ func (s *Service) told(named string, both bool) []string {
 
 // via names a record's way.
 func (r *record) via() string {
-	if r.HTTPS {
+	switch {
+	case r.HTTPS:
 		return link.ViaHTTP
+	case r.Tailscale:
+		return link.ViaTailscale
 	}
 	return link.ViaTCP
 }

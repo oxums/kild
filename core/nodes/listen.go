@@ -172,8 +172,9 @@ func (s *Service) handler(https bool) http.Handler {
 
 // Listener is how machines connect to this Kild now, for the page and the CLI.
 func (s *Service) Listener(ctx context.Context) Listener {
+	s.watchTailnet(ctx)
 	tcp, http := s.way(ctx, link.ViaTCP, ""), s.way(ctx, link.ViaHTTP, "")
-	l := Listener{Address: s.wanted(), Via: s.preferred(ctx), Ways: []Way{s.offer(tcp), http}, Own: s.own()}
+	l := Listener{Address: s.wanted(), Via: s.preferred(ctx), Ways: s.ways(ctx, ""), Own: s.own(), Tailscale: s.Tailnet()}
 	if l.Address == "" && link.SetListen.Get(s.cfg, config.Instance) == "" {
 		l.Address = link.SetListenDefault.Get(s.cfg, config.Instance)
 	}
@@ -181,16 +182,19 @@ func (s *Service) Listener(ctx context.Context) Listener {
 		s.look(http.Servers[0], false)
 	}
 	s.mu.Lock()
-	open, broken, used := s.lis != nil, s.lisErr, s.uses(link.ViaTCP)
+	open, broken, used := s.lis != nil, s.lisErr, s.uses(link.ViaTCP) || s.uses(link.ViaTailscale)
 	s.mu.Unlock()
 	l.Open, l.Servers, l.Warning = open, tcp.Servers, tcp.Problem
 	if tcp.Asks {
 		l.Warning += ". Give it an address that other machines reach directly: kild config set cluster.advertise " + s.example()
 	}
-	if l.Via == link.ViaHTTP {
+	switch l.Via {
+	case link.ViaHTTP:
 		l.Open, l.Servers, l.Warning = true, http.Servers, http.Problem
+	case link.ViaTailscale:
+		l.Servers, l.Warning = s.addresses(ctx, link.ViaTailscale), ""
 	}
-	if l.Via == link.ViaTCP || used { // otherwise nobody misses the port
+	if l.Via != link.ViaHTTP || used { // otherwise nobody misses the port
 		l.Error = broken
 	}
 	return l

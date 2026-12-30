@@ -120,10 +120,10 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		tc.proven() // it no longer counts against the unproven ones
 	}
 	s.mu.Lock()
-	named := mem.rec.Direct
+	rec := mem.rec
 	s.mu.Unlock()
 	conn, err := link.AcceptTunnel(w, &nodev1.TunnelWelcome{
-		NodeName: s.Name(mem.id), ServerVersion: s.o.Version, ServerAddresses: s.told(named, hello.Https),
+		NodeName: s.Name(mem.id), ServerVersion: s.o.Version, ServerAddresses: s.told(&rec, hello.Https),
 		Connections:        uint32(link.SetConnections.Get(s.cfg, config.Instance)), //nolint:gosec // 1 to 8
 		HeartbeatTimeoutMs: silence.Milliseconds(), MaxBackoffMs: dur(s.cfg, link.SetMaxBackoff).Milliseconds(),
 		RenewAt: link.SetRenewAt.Get(s.cfg, config.Instance), MaxStreams: uint32(link.SetMaxStreams.Get(s.cfg, config.Instance)), //nolint:gosec // 10 to 100000
@@ -162,7 +162,7 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(mem.conns, func(a, b *tunnel) int { return a.index - b.index })
 	mem.retiring = append(mem.retiring, old...)
 	mem.boot, mem.lastSeen, mem.updating = boot, now, time.Time{}
-	if w := mem.wish; w != nil && !w.named && (w.via == link.ViaHTTP) == who.https {
+	if w := mem.wish; w != nil && !w.named && w.via == mem.rec.via() {
 		mem.wish = nil // that is how it came
 	}
 	wish := mem.wish
@@ -330,9 +330,9 @@ func (s *Service) retire(ctx context.Context, m *member, t *tunnel) {
 
 func (s *Service) heartbeat(m *member, t *tunnel) *nodev1.HeartbeatRequest {
 	s.mu.Lock()
-	renew, named, builds := m.rotate, m.rec.Direct, Builds(m.rec.role())
+	renew, rec, builds := m.rotate, m.rec, Builds(m.rec.role())
 	s.mu.Unlock()
-	return &nodev1.HeartbeatRequest{ServerVersion: s.o.Version, ServerAddresses: s.told(named, t.both), NodeName: s.Name(m.id), Renew: renew, NoBuilds: !builds}
+	return &nodev1.HeartbeatRequest{ServerVersion: s.o.Version, ServerAddresses: s.told(&rec, t.both), NodeName: s.Name(m.id), Renew: renew, NoBuilds: !builds}
 }
 
 // beat asks a node for a sign of life until the connection ends. A machine whose
@@ -438,12 +438,14 @@ type connKey struct{}
 type Listener struct {
 	Open    bool         `json:"open" doc:"Machines can connect now, the way new commands use."`
 	Address string       `json:"address" doc:"What it listens on for TCP, or would."`
-	Via     string       `json:"via" enum:"tcp,http" doc:"The way a new command uses unless you pick the other: http where Kild is reached through a tunnel or proxy, tcp otherwise."`
+	Via     string       `json:"via" enum:"tcp,http,tailscale" doc:"The way a new command uses unless you pick another: tailscale where machines of the tailnet could become nodes, http where Kild is reached through a tunnel or proxy, tcp otherwise."`
 	Servers []string     `json:"servers" nullable:"false" doc:"What machines dial that way."`
-	Ways    []Way        `json:"ways" nullable:"false" doc:"Both ways as they are now."`
+	Ways    []Way        `json:"ways" nullable:"false" doc:"The ways as they are now. tailscale only while this server is on a tailnet, or a node uses it."`
 	Own     []OwnAddress `json:"own" nullable:"false" doc:"This server's own addresses, as suggestions for TCP."`
-	Error   string       `json:"error,omitempty" doc:"Why the address for TCP is not open, and the fix."`
+	Error   string       `json:"error,omitempty" doc:"Why the address for TCP and Tailscale is not open, and the fix."`
 	Warning string       `json:"warning,omitempty" doc:"Why other machines probably cannot connect that way."`
+
+	Tailscale Tailnet `json:"tailscale" doc:"This server's own Tailscale, and the machines there that could become nodes."`
 }
 
 type listener struct {

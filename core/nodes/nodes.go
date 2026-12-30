@@ -33,6 +33,7 @@ import (
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/router/gate"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/tailscale"
 )
 
 // Flag switches adding nodes. Nodes that joined stay connected while it is off.
@@ -95,6 +96,7 @@ type record struct {
 	LastSeen    time.Time `json:"lastSeen,omitzero"`
 	Cordoned    bool      `json:"cordoned,omitempty"`
 	Drain       *drain    `json:"drain,omitempty"`
+	Tailscale   bool      `json:"tailscale,omitempty"`       // it connects over Tailscale (D463), unless HTTPS says otherwise
 	Region      string    `json:"region,omitempty"`          // placement (D356)
 	Public      bool      `json:"public,omitempty"`          // it runs a router and serves public traffic
 	PublicAddrs []string  `json:"publicAddresses,omitempty"` // where visitors reach it; empty: where its connection comes from
@@ -243,6 +245,8 @@ type Options struct {
 	Machine func(rootHash string) string
 	// PortOwner names the program on a taken port, "" when unknown.
 	PortOwner func(port string) string
+	// Tailscale asks the server's own Tailscale; nil: it has none. Its settings may be missing.
+	Tailscale func(context.Context) (*tailscale.Status, *tailscale.Prefs, error)
 	// Notify tells the instance's admins; nil: nobody is told.
 	Notify func(ctx context.Context, title, body string, bad bool)
 	Now    func() time.Time // nil: time.Now
@@ -264,6 +268,8 @@ type Service struct {
 	wmu   sync.Mutex // one change to the records at a time
 	lisMu sync.Mutex // one change to the listener at a time; taken before wmu
 
+	tailnetMu sync.Mutex // Tailscale is asked by one at a time; taken before mu
+
 	mu        sync.Mutex
 	started   time.Time
 	authority *authority
@@ -278,6 +284,8 @@ type Service struct {
 	fronts    map[string]*front   // by the dashboard's address, of which there can be more than one
 	asking    map[string]*Blocked // machines with a join command whose TCP is blocked, by token
 	moving    int                 // nodes that go over to TCP now: the port has to be open
+	tailnet   tailnet             // what Tailscale on this server said last (tailnet.go)
+	tailnetAt time.Time           // when that was
 	drainsAt  time.Time           // when drains were last looked at
 	ctx       context.Context     // ends with Start's
 }
@@ -307,6 +315,11 @@ func New(o Options) *Service {
 	}
 	if o.PortOwner == nil {
 		o.PortOwner = func(string) string { return "" }
+	}
+	if o.Tailscale == nil {
+		o.Tailscale = func(context.Context) (*tailscale.Status, *tailscale.Prefs, error) {
+			return nil, nil, tailscale.Missing("tailscale", nil)
+		}
 	}
 	if o.Notify == nil {
 		o.Notify = func(context.Context, string, string, bool) {}
@@ -400,6 +413,12 @@ func (s *Service) loop(ctx context.Context) {
 			s.closeAll()
 			return
 		case <-t.C:
+		}
+		s.mu.Lock()
+		tails := s.uses(link.ViaTailscale)
+		s.mu.Unlock()
+		if tails { // they hear of a new address of this server
+			s.watchTailnet(ctx)
 		}
 		s.syncListener(ctx)
 		s.saveSeen(ctx)
@@ -607,7 +626,10 @@ func (s *Service) Arch(id string) string {
 	return ""
 }
 
-var nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
+var (
+	nameRE   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
+	noNameRE = regexp.MustCompile(`[^a-z0-9]+`)
+)
 
 func checkName(name string) error {
 	if !nameRE.MatchString(name) || name == ServerID || name == "mesh" || name == "emulation" || strings.HasPrefix(name, IDPrefix+"_") {
@@ -631,7 +653,7 @@ func (s *Service) nameTaken(name, except string) bool {
 
 // freeName makes a valid, unused name from what the machine calls itself.
 func (s *Service) freeName(host string) string {
-	base := strings.Trim(regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ToLower(strings.SplitN(host, ".", 2)[0]), "-"), "-")
+	base := strings.Trim(noNameRE.ReplaceAllString(strings.ToLower(strings.SplitN(host, ".", 2)[0]), "-"), "-")
 	base = strings.Trim(base[:min(len(base), 34)], "-")
 	if checkName(base) != nil {
 		base = "node"

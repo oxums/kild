@@ -60,9 +60,9 @@ type Node struct {
 	PublicAddresses []string `json:"publicAddresses,omitempty" doc:"Where visitors reach it, when that is not where its connection comes from."`
 	Facts
 	Address      string     `json:"address,omitempty" doc:"Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing."`
-	Via          string     `json:"via,omitempty" enum:"tcp,http" doc:"How it connects, as somebody picked. http is slower and works without an open port."`
+	Via          string     `json:"via,omitempty" enum:"tcp,http,tailscale" doc:"How it connects, as somebody picked. http is slower and works without an open port."`
 	Direct       string     `json:"direct,omitempty" doc:"The address of this server that somebody named for it. It tries that first for TCP."`
-	Blocked      *Blocked   `json:"blocked,omitempty" doc:"It is away because TCP does not get through, as it says at the dashboard's address."`
+	Blocked      *Blocked   `json:"blocked,omitempty" doc:"It is away because TCP or Tailscale does not get through, as it says at the dashboard's address."`
 	Closed       string     `json:"closed,omitempty" doc:"The server itself takes no node its way now: what is switched off or in the way, and the fix. Connected, it stays until its connection ends."`
 	JoinedAt     *time.Time `json:"joinedAt,omitempty"`
 	LastSeen     *time.Time `json:"lastSeen,omitempty"`
@@ -117,8 +117,8 @@ func (m *member) missing() *Check {
 // getting through names addresses. Callers hold mu.
 func (s *Service) seen(m *member) (state, why string) {
 	state, why = s.status(m)
-	if s.blockedNow(m) != nil {
-		why = "TCP does not get through to it"
+	if b := s.blockedNow(m); b != nil {
+		why = link.Word(b.Via) + " does not get through to it"
 	}
 	return state, why
 }
@@ -134,9 +134,9 @@ func (s *Service) status(m *member) (state, detail string) {
 			st, keeps = StateJoining, "" // nothing does yet
 		}
 		if b.Switches {
-			return st, "TCP does not get through to it. It takes what you picked the next time it asks, within " + dur(s.cfg, link.SetMaxBackoff).String()
+			return st, link.Word(b.Via) + " does not get through to it. It takes what you picked the next time it asks, within " + dur(s.cfg, link.SetMaxBackoff).String()
 		}
-		return st, "TCP does not get through: " + b.Reason + "." + keeps + " Open the way for TCP, or use HTTP instead: kild nodes set " + name + " --via http"
+		return st, link.Word(b.Via) + " does not get through: " + b.Reason + "." + keeps + " Open the way for " + link.Word(b.Via) + ", or use HTTP instead: kild nodes set " + name + " --via http"
 	case m.rec.ConnectedAt.IsZero() && s.shut(m.rec.via()) != "":
 		return StateJoining, upper(s.shut(m.rec.via()))
 	case m.rec.ConnectedAt.IsZero():
@@ -194,8 +194,8 @@ func (s *Service) view(m *member) Node {
 		JoinedAt: &r.JoinedAt, Certificate: &r.Expires, Cordoned: r.Cordoned, Usage: m.usage, Stale: !s.connected(m),
 		UpdateFailed: m.updateErr, Updating: !m.updating.IsZero() && s.now().Sub(m.updating) < dur(s.cfg, SetUpdateTimeout) && m.updateErr == "",
 		Checks: append([]Check{}, m.checks...), Checking: m.checking, Steps: s.steps(m), Warnings: []string{}, Work: []Work{}}
-	if ip, err := netip.ParseAddr(r.Address); r.HTTPS && err == nil && ip.IsLoopback() {
-		n.Address = "" // a proxy on the server that names nobody
+	if ip, err := netip.ParseAddr(r.Address); r.via() != link.ViaTCP && err == nil && ip.IsLoopback() {
+		n.Address = "" // a proxy on the server that names nobody, and tailscaled in userspace mode does not either
 	}
 	joined, expires := r.JoinedAt, r.Expires
 	n.JoinedAt, n.Certificate = &joined, &expires
@@ -353,7 +353,7 @@ type Machine struct {
 	ID, Name   string
 	Addresses  []string // those an admin named, and its own, as it says
 	Address    string   // where its connection comes from; "" over HTTP, where only proxies say so
-	Via        string   // how that is made: link.ViaTCP or link.ViaHTTP
+	Via        string   // how that is made: link.ViaTCP, link.ViaHTTP or link.ViaTailscale
 	Connected  bool
 	OnlyBuilds bool
 }

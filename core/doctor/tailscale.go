@@ -15,17 +15,17 @@ import (
 
 var (
 	SetTailscaleCLI = config.NewString("doctor.tailscale.cli", "tailscale",
-		config.Desc("tailscale program", "The tailscale CLI the doctor and the setup wizard ask about this host's Tailscale: a name on PATH or a full path. n/ts and e/ts have their own setting."),
+		config.Desc("tailscale program", "The tailscale CLI the doctor, the setup wizard and nodes over Tailscale ask about this host's Tailscale: a name on PATH or a full path. n/ts and e/ts have their own setting."),
 		config.GroupOf("doctor"), config.IsAdvanced())
 	SetTailscaleSocket = config.NewString("doctor.tailscale.socket", "",
-		config.Desc("tailscaled socket", "tailscaled's socket for those checks. Empty: the CLI's default (/var/run/tailscale/tailscaled.sock)."),
+		config.Desc("tailscaled socket", "tailscaled's socket for that. Empty: the CLI's default (/var/run/tailscale/tailscaled.sock)."),
 		config.GroupOf("doctor"), config.IsAdvanced())
 	SetTailscaleTimeout = config.NewDuration("doctor.tailscale.timeout", 5*time.Second,
-		config.Desc("Tailscale check timeout", "How long each tailscale command of those checks may take."),
+		config.Desc("Tailscale check timeout", "How long each tailscale command of those may take."),
 		config.UnitOf("ms"), config.Range(100, 120_000), config.GroupOf("doctor"), config.IsAdvanced())
 )
 
-// TailscaleClient is the client the doctor and the setup wizard use.
+// TailscaleClient is the client the doctor, the setup wizard, nodes and their agents use.
 func TailscaleClient(r *config.Resolver) tailscale.Client {
 	if r == nil {
 		r = config.NewResolver(nil, nil)

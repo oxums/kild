@@ -57,11 +57,11 @@ type JoinToken struct {
 	Name      string    `json:"name,omitempty" doc:"The name the node will get."`
 	Replace   string    `json:"replace,omitempty" doc:"The node whose place the machine takes."`
 	Role      string    `json:"role,omitempty" enum:"services_and_builds,services,builds" doc:"What the machine will be for. Missing for one that takes a node's place: it is for what that node was for."`
-	Via       string    `json:"via" enum:"tcp,http" doc:"The way it was made for. Its token works for both."`
+	Via       string    `json:"via" enum:"tcp,http,tailscale" doc:"The way it was made for. Its token works for all."`
 	Servers   []string  `json:"servers" nullable:"false" doc:"The addresses the node dials that way, in order."`
 	ExpiresAt time.Time `json:"expiresAt"`
 	NodeID    string    `json:"nodeId,omitempty" doc:"The node that used it."`
-	Blocked   *Blocked  `json:"blocked,omitempty" doc:"A machine ran it, and TCP does not get through."`
+	Blocked   *Blocked  `json:"blocked,omitempty" doc:"A machine ran it, and TCP or Tailscale does not get through."`
 
 	Ways []Way `json:"-"` // with the address somebody named; only when it is made
 }
@@ -118,6 +118,14 @@ func (s *Service) CreateToken(ctx context.Context, o NewToken) (*JoinToken, erro
 		}
 		via = link.ViaTCP
 	}
+	s.mu.Lock()
+	never := s.tailnetAt.IsZero()
+	s.mu.Unlock()
+	if via == link.ViaTailscale || via == "" && never {
+		s.readTailnet(ctx)
+	} else if via == "" { // what is known does: a tailscaled that hangs holds up only the first command
+		s.watchTailnet(ctx)
+	}
 	if via == "" {
 		via = s.preferred(ctx)
 	}
@@ -156,18 +164,18 @@ func (s *Service) CreateToken(ctx context.Context, o NewToken) (*JoinToken, erro
 	s.mu.Lock()
 	broken := s.lisErr
 	s.mu.Unlock()
-	if via == link.ViaTCP && broken != "" {
+	if via != link.ViaHTTP && broken != "" {
 		_ = s.st.DeleteRecord(ctx, kindJoin, id)
 		_ = s.countTokens(ctx)
 		return nil, problem(409, "node_address_closed", "The node address could not be opened", broken)
 	}
-	tcp, http := s.way(ctx, link.ViaTCP, given), s.way(ctx, link.ViaHTTP, "")
-	if len(http.Servers) > 0 {
+	ways := s.ways(ctx, given)
+	if http := ways[1]; len(http.Servers) > 0 {
 		s.look(http.Servers[0], true)
 	}
 	s.audit(ctx, "node.join_token.create", id, name, map[string]any{"replaces": replace, "via": via, "role": o.Role, "expiresAt": doc.ExpiresAt})
 	out := s.shown(ctx, id, &doc)
-	out.Token, out.Ways = t.String(), []Way{s.offer(tcp), http}
+	out.Token, out.Ways = t.String(), ways
 	return out, nil
 }
 
@@ -516,6 +524,7 @@ func (s *Service) join(ctx context.Context, who caller, m *nodev1.JoinRequest, c
 	}
 	rec.Took = rec.Took || takes && !again && !rec.ConnectedAt.IsZero()
 	rec.Facts, rec.Address, rec.HTTPS, rec.Direct = facts, who.addr.Unmap().String(), who.https, cmp.Or(d.Server, rec.Direct)
+	rec.Tailscale = m.Via == link.ViaTailscale && !who.https
 	rec.Serial, rec.Issued, rec.Proven, rec.Refused = serial.Text(16), serial.Text(16), false, nil // the machine turned away as a copy may be the one that was put in its place
 	rec.Expires = now.Add(dur(s.cfg, link.SetCertLifetime)).UTC()
 	rec.JoinedAt = now.UTC()
@@ -557,7 +566,7 @@ func (s *Service) join(ctx context.Context, who caller, m *nodev1.JoinRequest, c
 	s.audit(ctx, "node.join", node, rec.Name, map[string]any{"address": rec.Address, "hostname": facts.Hostname, "role": rec.role(), "by": d.By, "again": again, "replaced": d.Replace != "" || m.Replace})
 	s.log.Info("a machine joined", "node", node, "name", rec.Name, "address", rec.Address)
 	s.changed(node)
-	return &nodev1.JoinResponse{NodeId: node, Name: rec.Name, Certificate: der, ServerAddresses: s.told(rec.Direct, false)}, nil, nil // the others come with the welcome, to an agent that says it knows both ways
+	return &nodev1.JoinResponse{NodeId: node, Name: rec.Name, Certificate: der, ServerAddresses: s.told(&rec, false)}, nil, nil // the others come with the welcome, to an agent that says it knows both ways
 }
 
 // heldToken finds a join token by what a machine shows of it. Nothing about the

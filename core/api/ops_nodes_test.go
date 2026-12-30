@@ -16,6 +16,8 @@ import (
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/tailscale"
+	"github.com/lu2000luk/kild/core/tailscale/tailscaletest"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	cfake "github.com/lu2000luk/kild/plugins/container/fake"
 	"github.com/lu2000luk/kild/plugins/hostreq"
@@ -298,6 +300,63 @@ func TestNodesBehindCloudflare(t *testing.T) {
 	anon.fails(http.StatusUpgradeRequired, "upgrade_required", "GET", link.Path, nil)
 	if res := anon.do("GET", link.Path, nil, nil, "Origin: https://evil.example"); res.StatusCode != http.StatusForbidden {
 		t.Errorf("a page of another origin: %d", res.StatusCode)
+	}
+}
+
+// TestNodeOverTailscale: the machines of the tailnet are for admins only, the command
+// names this server's address there, and the node says how it connects. The program is
+// a stand-in for this server's own Tailscale.
+func TestNodeOverTailscale(t *testing.T) {
+	st := tailscaletest.Running()
+	st.Status.Self.TailscaleIPs = []string{"127.0.0.1"} // where the machine of a test reaches it
+	st.Status.Peer = map[string]*tailscale.Peer{
+		"nodekey:b": {HostName: "berlin", DNSName: "berlin.tail1234.ts.net.", OS: "linux", TailscaleIPs: []string{"100.64.0.5"}, Online: true},
+		"nodekey:l": {HostName: "laptop", DNSName: "laptop.tail1234.ts.net.", OS: "windows", TailscaleIPs: []string{"100.64.0.6"}, Online: true}}
+	own := tailscaletest.New(t, st)
+	h := nodeHarness(t)
+	h.set("cluster.advertise", "")
+	owner := h.setupOwner()
+	var list struct {
+		Listener struct {
+			Via       string
+			Tailscale struct {
+				State, Address, Name, Problem string
+				Machines                      []struct {
+					Name, Node, Address, System string
+					Online                      bool
+				}
+			}
+		}
+	}
+	owner.ok("GET", "/v1/nodes?fresh=true", nil, &list)
+	if ts := list.Listener.Tailscale; list.Listener.Via != "tailscale" || ts.State != "up" || ts.Address != "127.0.0.1" || ts.Name != "kild-host.tail1234.ts.net" || ts.Problem != "" ||
+		len(ts.Machines) != 1 || ts.Machines[0].Name != "berlin" || ts.Machines[0].Node != "berlin" || ts.Machines[0].Address != "100.64.0.5" || !ts.Machines[0].Online {
+		t.Fatalf("%+v", list)
+	}
+	calls := len(own.Get(t).Calls)
+	h.user(owner, "m@example.com", "user").fails(http.StatusForbidden, "admin_only", "GET", "/v1/nodes?fresh=true", nil)
+	if n := len(own.Get(t).Calls); n != calls {
+		t.Error("somebody who may not see nodes had Tailscale asked")
+	}
+
+	var j nodeJoin
+	owner.ok("POST", "/v1/nodes/join-tokens", map[string]any{"name": "berlin"}, &j)
+	port := j.Listener.Address[strings.LastIndex(j.Listener.Address, ":"):]
+	args := " --via tailscale --server '127.0.0.1" + port + "' --server 'kild-host.tail1234.ts.net" + port + "'"
+	if j.Via != "tailscale" || !strings.HasSuffix(j.Command, args) || !strings.HasSuffix(j.Rejoin, args) || len(j.Ways) != 3 || j.Ways[2].Command != j.Command {
+		t.Fatalf("%+v", j)
+	}
+	nodetest.Join(t, j.Token, j.Servers[:1], "berlin.example", func(m *nodetest.Machine) { m.Via = "tailscale" })
+	if n := owner.waitNode("berlin", func(n nodeView) bool { return n.State != "joining" }); n.Via != "tailscale" {
+		t.Errorf("%+v", n)
+	}
+	var node struct{ Address, Via string }
+	if owner.ok("PATCH", "/v1/nodes/berlin", map[string]any{"via": "tailscale"}, &node); node.Via != "tailscale" || node.Address != "" {
+		t.Errorf("picked again: %+v", node)
+	}
+	own.Edit(t, func(s *tailscaletest.State) { s.Status.BackendState = "Stopped" })
+	if owner.ok("GET", "/v1/nodes?fresh=true", nil, &list); list.Listener.Tailscale.State != "stopped" || !strings.Contains(list.Listener.Tailscale.Problem, "sudo tailscale up") {
+		t.Errorf("%+v", list)
 	}
 }
 

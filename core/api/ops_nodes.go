@@ -35,6 +35,7 @@ import (
 	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/tailscale"
 	"github.com/lu2000luk/kild/core/update"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -72,6 +73,15 @@ func (s *Server) newNodes() *nodes.Service {
 				return ""
 			}
 			return doctorProbe().PortOwner(n)
+		},
+		Tailscale: func(ctx context.Context) (*tailscale.Status, *tailscale.Prefs, error) {
+			c := doctor.TailscaleClient(s.cfg)
+			st, err := doctorProbe().TailscaleStatus(ctx, c)
+			if err != nil {
+				return nil, nil, err
+			}
+			prefs, _ := c.Prefs(ctx) // what they add is a warning
+			return st, prefs, nil
 		},
 		Notify: func(ctx context.Context, title, body string, bad bool) {
 			n := notify.Notification{Event: "node.back", Severity: notify.Info, Title: title, Body: body}
@@ -875,7 +885,7 @@ func (s *Server) nodeDoctor(ctx context.Context) []doctor.Check {
 	for _, n := range list {
 		c := doctor.Check{ID: "node." + n.ID, Group: doctor.GroupComponents, Title: "Node " + n.Name, Status: doctor.OK, Value: strings.ReplaceAll(n.State, "_", " ")}
 		if !n.Stale {
-			c.Value += ", over " + strings.ToUpper(n.Via)
+			c.Value += ", over " + link.Word(n.Via)
 		}
 		if !n.Usable {
 			c.Status, c.Detail = doctor.Warn, n.Detail
@@ -919,11 +929,11 @@ type NodeJoin struct {
 	nodes.JoinToken
 	Command  string         `json:"command" doc:"Run on the new machine: installs the agent and joins. It works once."`
 	Rejoin   string         `json:"rejoin" doc:"For a machine that has Kild installed already."`
-	Ways     []NodeJoinWay  `json:"ways" nullable:"false" doc:"The same for both ways. Only one of the commands can be used: they hold the same token."`
+	Ways     []NodeJoinWay  `json:"ways" nullable:"false" doc:"The same for each way. Only one of the commands can be used: they hold the same token."`
 	Listener nodes.Listener `json:"listener"`
 }
 
-// NodeJoinWay is a new join command for one of the two ways.
+// NodeJoinWay is a new join command for one of the ways.
 type NodeJoinWay struct {
 	nodes.Way
 	Command string `json:"command,omitempty" doc:"Missing while this way cannot be used: problem says why."`
@@ -959,15 +969,16 @@ func notServer(ref, what string) error {
 		"Kild itself runs on it, so it cannot be "+what+". To keep new work off it, choose what it is for (kild nodes role server builds), and set sandbox.node to another node for sandboxes.")
 }
 
-// joinCommands are the two commands of one way. One for TCP also names the
-// dashboard's address: where TCP is blocked, the machine says so there.
+// joinCommands are the two commands of one way. One for TCP or Tailscale also names the
+// dashboard's address: where that is blocked, the machine says so there.
 func (s *Server) joinCommands(t *nodes.JoinToken, via string) (install, rejoin string) {
 	args := " --via " + via
-	for _, w := range t.Ways {
-		if w.Via != via && (via != link.ViaTCP || w.Via != link.ViaHTTP) {
+	for _, v := range slices.Compact([]string{via, link.ViaHTTP}) {
+		i := slices.IndexFunc(t.Ways, func(w nodes.Way) bool { return w.Via == v })
+		if i < 0 {
 			continue
 		}
-		for _, a := range w.Servers { // quoted: a shell reads the brackets of an IPv6 address as a pattern
+		for _, a := range t.Ways[i].Servers { // quoted: a shell reads the brackets of an IPv6 address as a pattern
 			args += " --server '" + a + "'"
 		}
 	}
@@ -1031,14 +1042,20 @@ func (s *Server) registerNodes() {
 		return &nodeOut{*n}, nil
 	}
 
+	type nodeListIn struct {
+		Fresh bool `query:"fresh" doc:"Ask the server's Tailscale now for the machines of the tailnet (listener.tailscale), and wait for it. Without it they are what it last said."`
+	}
 	huma.Register(s.api, huma.Operation{OperationID: "list-nodes", Method: http.MethodGet, Path: "/v1/nodes", Tags: tags,
 		Summary: "List nodes (instance admins)",
 		Description: "The machines of this Kild with their state, load and what runs on them, from what the server knows already: a node that hangs does not slow the page down. " +
 			"Live: node.changed on the nodes topic says when to read it again."},
-		func(ctx context.Context, _ *struct{}) (*struct{ Body NodeList }, error) {
+		func(ctx context.Context, in *nodeListIn) (*struct{ Body NodeList }, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Read)
 			if err != nil {
 				return nil, s.fail(err)
+			}
+			if in.Fresh {
+				s.nodes.ReadTailnet(ctx)
 			}
 			list, err := s.listNodes(ctx)
 			if err != nil {
@@ -1057,7 +1074,7 @@ func (s *Server) registerNodes() {
 			Name    string `json:"name,omitempty" maxLength:"40" doc:"What to call the machine. Empty: its host name."`
 			Role    string `json:"role,omitempty" enum:"services_and_builds,services,builds" doc:"What the machine will be for. One that builds sees the source code, the build secrets and the logins for private base images of what it builds. Empty: services, or with replace what that node was for."`
 			Replace string `json:"replace,omitempty" doc:"A node whose place the machine takes, with its name and id: after a new disk, or a restored backup."`
-			Via     string `json:"via,omitempty" enum:"tcp,http" doc:"How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. Empty: http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it."`
+			Via     string `json:"via,omitempty" enum:"tcp,http,tailscale" doc:"How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. tailscale: tcp over the tailnet both machines are on. Empty: tailscale where machines of the tailnet could become nodes, http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it."`
 			Server  string `json:"server,omitempty" maxLength:"300" doc:"For tcp: an address of this server that the machine reaches directly, such as 192.168.1.5, a Tailscale address or a public IP. Needed behind a tunnel or proxy (422 address_needed names this server's own)."`
 			Keep    bool   `json:"keep,omitempty" doc:"Use that address for the next nodes too (the setting cluster.advertise)."`
 		}
@@ -1066,7 +1083,7 @@ func (s *Server) registerNodes() {
 		Summary: "Make a command that adds a machine",
 		Description: "The answer holds the whole command. It works once and for cluster.join.ttl, and its token is shown only here. " +
 			"The token carries the hash of this installation's certificate, so the machine knows it talks to the right server before it sends the secret. Opens the node address if it was closed. " +
-			"ways holds the command for both ways a machine can connect, and command the one for via."},
+			"ways holds the command for each way a machine can connect, and command the one for via."},
 		func(ctx context.Context, in *nodeTokenIn) (*struct {
 			CacheControl string `header:"Cache-Control"`
 			Body         NodeJoin
@@ -1106,7 +1123,7 @@ func (s *Server) registerNodes() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-node-join-token", Method: http.MethodGet, Path: "/v1/nodes/join-tokens/{id}", Tags: tags,
-		Summary: "A join command's progress", Description: "nodeId is set once a machine used it, and blocked while one says that TCP does not get through. The token itself is never shown again."},
+		Summary: "A join command's progress", Description: "nodeId is set once a machine used it, and blocked while one says that TCP or Tailscale does not get through. The token itself is never shown again."},
 		func(ctx context.Context, in *idPath) (*struct{ Body nodes.JoinToken }, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Read)
 			if err != nil {
@@ -1122,12 +1139,12 @@ func (s *Server) registerNodes() {
 	type nodeTokenViaIn struct {
 		ID   string `path:"id"`
 		Body struct {
-			Via string `json:"via" enum:"tcp,http" doc:"http: the machine goes on that way. tcp: it goes on trying."`
+			Via string `json:"via" enum:"tcp,http,tailscale" doc:"http: the machine goes on that way. tcp, tailscale: it goes on trying the way of its command."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "update-node-join-token", Method: http.MethodPatch, Path: "/v1/nodes/join-tokens/{id}", Tags: tags,
-		Summary: "Use HTTP instead for a machine whose TCP is blocked",
-		Description: "For a machine that ran the command for tcp, does not get through, and waits (blocked). It asks every few seconds and goes on by itself. " +
+		Summary: "Use HTTP instead for a machine that does not get through",
+		Description: "For a machine that ran the command for tcp or tailscale, does not get through, and waits (blocked). It asks every few seconds and goes on by itself. " +
 			"409 when no machine has said so: then run the command for http, which the answer to creating it holds too."},
 		func(ctx context.Context, in *nodeTokenViaIn) (*struct{ Body nodes.JoinToken }, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Manage)
@@ -1169,8 +1186,8 @@ func (s *Server) registerNodes() {
 			Name            string    `json:"name,omitempty" maxLength:"40" doc:"Empty: as it is."`
 			Region          *string   `json:"region,omitempty" maxLength:"40" doc:"Which region it counts for, like eu-west: services can ask for replicas per region. Empty text: none."`
 			Public          *bool     `json:"public,omitempty" doc:"It serves public traffic: a router runs there with the certificates of the names it serves, and its address is published. Only for machines you trust with those."`
-			PublicAddresses *[]string `json:"publicAddresses,omitempty" maxItems:"10" doc:"Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP."`
-			Via             string    `json:"via,omitempty" enum:"tcp,http" doc:"Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP is blocked takes http the next time it asks."`
+			PublicAddresses *[]string `json:"publicAddresses,omitempty" maxItems:"10" doc:"Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP or Tailscale."`
+			Via             string    `json:"via,omitempty" enum:"tcp,http,tailscale" doc:"Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP or Tailscale is blocked takes http the next time it asks."`
 			Server          string    `json:"server,omitempty" maxLength:"300" doc:"For tcp: an address of this server that the node reaches directly. Needed behind a tunnel or proxy (422 address_needed names this server's own)."`
 			Keep            bool      `json:"keep,omitempty" doc:"Use that address for the next nodes too (the setting cluster.advertise). Only once the node connects by it: 409 for one that is away."`
 		}

@@ -313,9 +313,10 @@ func (r *nodeRouters) up() []string {
 }
 
 // firstAddresses are where visitors reach a node: what an admin said, else where
-// its connection comes from, which nobody can vouch for over HTTP.
+// its connection comes from, which nobody can vouch for over HTTP, and which only the
+// tailnet reaches over Tailscale.
 func firstAddresses(n *nodes.Node) []string {
-	if len(n.PublicAddresses) == 0 && n.Address != "" && n.Via != link.ViaHTTP {
+	if len(n.PublicAddresses) == 0 && n.Address != "" && n.Via != link.ViaHTTP && n.Via != link.ViaTailscale {
 		return []string{n.Address}
 	}
 	return n.PublicAddresses

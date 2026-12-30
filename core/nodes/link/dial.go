@@ -330,7 +330,9 @@ type DialError struct {
 	// address, refused, timeout, dns, route, pin, tls, cut, loop, other. Over HTTP
 	// also what stands in front of Kild: access, login, challenge, blocked,
 	// limited, down, upgrade, notkild, held, proxy (on this machine's side), or
-	// Kild itself: closed, off, old.
+	// Kild itself: closed, off, old. Over Tailscale also what this machine's own
+	// Tailscale says (core/agent/tailnet.go): tailscale_missing, _off, _dead,
+	// _approval, _starting, _userspace, _other, _rules.
 	Kind string
 	Err  error
 
@@ -377,13 +379,19 @@ func (e *DialError) text() string {
 			return s
 		}
 	}
-	_, port, _ := net.SplitHostPort(e.Addr)
+	if strings.HasPrefix(e.Kind, "tailscale_") {
+		return e.Err.Error()
+	}
+	host, port, _ := net.SplitHostPort(e.Addr)
 	switch e.Kind {
 	case "address", "loop":
 		return e.Err.Error()
 	case "refused":
 		return fmt.Sprintf("%s refused the connection: the machine is there, but nothing listens on port %s. On the server, check that Settings, Nodes shows the node address as open (kild nodes list), and that the address and port are the ones from Add a node", e.Addr, port)
 	case "timeout":
+		if Tailnet(host) {
+			return fmt.Sprintf("%s did not answer. If that is the server's Tailscale address: this machine has to be on the same tailnet (tailscale status), and the tailnet's rules have to let it reach TCP port %s. Otherwise a firewall between the two machines probably drops that port", e.Addr, port)
+		}
 		return fmt.Sprintf("%s did not answer: a firewall between the two machines probably drops TCP port %s. Open it on the server (sudo ufw allow %s/tcp, or your provider's firewall page). Nothing has to be opened on this machine", e.Addr, port, port)
 	case "cut":
 		return fmt.Sprintf("%s took the connection and then ended it (%v). Some firewalls do that to what they do not know, and a server that is restarting does it too", e.Addr, e.Err)

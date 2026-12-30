@@ -1,9 +1,11 @@
 package gpu
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -17,8 +19,7 @@ const kernel = "6.12.63+deb13-amd64"
 
 // server is a made-up machine with AMD's and Intel's cards and none of NVIDIA's.
 func server(t *testing.T) *machine {
-	m := &machine{t, t.TempDir()}
-	m.write("proc/1/cgroup", "0::/init.scope\n")
+	m := bare(t)
 	m.write("proc/sys/kernel/osrelease", kernel+"\n")
 	m.write("proc/cmdline", "BOOT_IMAGE=/boot/vmlinuz root=UUID=1 ro quiet\n")
 	m.write("lib/modules/"+kernel+"/modules.dep", "kernel/drivers/gpu/drm/amd/amdgpu/amdgpu.ko.xz: kernel/x.ko.xz\nkernel/drivers/gpu/drm/i915/i915.ko.xz:\n")
@@ -167,8 +168,8 @@ func TestCardBesideIntegratedGPU(t *testing.T) {
 	m.card("0000:00:02.0", "0x8086", "0xa780", "i915", 128)
 	m.program("nvidia-ctk", "NVIDIA Container Toolkit CLI version 1.17.0", 0)
 	h := m.drm("a", nil)
-	res := (&Trial{}).Test(t.Context(), h, func(_ context.Context, v Vendor, model string) (string, error) {
-		return v.Name + " " + model, nil
+	res := (&Trial{}).Test(t.Context(), h, func(_ context.Context, v Vendor, model string) (string, func(), error) {
+		return v.Name + " " + model, func() {}, nil
 	})
 	var got []string
 	for _, x := range res.Steps {
@@ -201,11 +202,11 @@ func TestCardTrouble(t *testing.T) {
 			m.card(bus, "0x1002", "0x744c", "", 0)
 			m.write("proc/cmdline", "root=/dev/md1 ro nomodeset consoleblank=0\n")
 			m.write("etc/modprobe.d/blacklist-host.conf", "# no screen\nblacklist amdgpu\n")
-		}, []string{"starts with nomodeset, which turns it off, and DIR/etc/modprobe.d/blacklist-host.conf forbids it", "grubby --update-kernel=ALL --remove-args='nomodeset'", "sudo sed -i -E 's/^ *(blacklist|install) +(amdgpu)/#&/' DIR/etc/modprobe.d/blacklist-host.conf", "sudo reboot"}},
+		}, []string{"starts with nomodeset, which turns it off, and DIR/etc/modprobe.d/blacklist-host.conf forbids it", "grubby --update-kernel=ALL --remove-args='nomodeset'", "systemd-boot in /etc/kernel/cmdline", "sudo sed -i -E 's/^[[:space:]]*(blacklist|install)[[:space:]]+(amdgpu)([[:space:]]|$)/#&/' DIR/etc/modprobe.d/blacklist-host.conf", "sudo reboot"}},
 		"forbidden at the start": {func(m *machine) {
 			m.card(bus, "0x8086", "0x56a0", "", 0)
 			m.write("proc/cmdline", "ro modprobe.blacklist=nouveau,i915\n")
-		}, []string{"starts with modprobe.blacklist=nouveau,i915, which turns it off"}},
+		}, []string{"starts with modprobe.blacklist=nouveau,i915, which turns it off", "--remove-args='modprobe.blacklist=nouveau,i915' --args='modprobe.blacklist=nouveau'; else"}},
 		"the old driver":        {func(m *machine) { m.card(bus, "0x1002", "0x6798", "radeon", 128) }, []string{"leaves what was in the card's memory to the next program", "amdgpu si_support=1", "sudo reboot"}},
 		"for a virtual machine": {func(m *machine) { m.card(bus, "0x1002", "0x744c", "vfio-pci", 0) }, []string{"kept for virtual machines (the driver vfio-pci has it)", "its number 1002:744c", "grep -rn 'vfio-pci' /etc/modprobe.d"}},
 		"fallen off the bus":    {func(m *machine) { m.card(bus, "0x1002", "0x744c", "amdgpu", 128, "config", "\xff\xff\xff\xff") }, []string{"does not answer any more", "heat or too little power", "restart the machine"}},
@@ -252,13 +253,97 @@ func TestCardTrouble(t *testing.T) {
 	})
 }
 
+// The commands that let a driver start again touch nothing but that driver's own words.
+func TestTakenBack(t *testing.T) {
+	m := server(t)
+	m.card("0000:03:00.0", "0x8086", "0x56a0", "", 0)
+	m.write("proc/cmdline", "ro modprobe.blacklist=nouveau,i915 module_blacklist=xe\n")
+	m.write("etc/default/grub.d/host.cfg", `GRUB_CMDLINE_LINUX="modprobe.blacklist=nouveau,i915 module_blacklist=xe quiet"`+"\n")
+	m.write("etc/modprobe.d/x.conf", "blacklist\txe\n  install  i915 /bin/false\nblacklist xen_front\nblacklist nouveau\n# blacklist i915\n")
+	command := m.drm("a", nil).Look(t.Context()).Steps[0].Command
+	ran := 0
+	for rest := command; ; ran++ { // only what changes files, and those of this test: the rest restarts the machine
+		_, from, ok := strings.Cut(rest, "sudo sed ")
+		if !ok {
+			break
+		}
+		from, rest, _ = strings.Cut(from, " && ")
+		if out, err := exec.Command("sh", "-c", "sed "+strings.ReplaceAll(from, " /etc/default/", " "+m.at("etc/default")+"/")).CombinedOutput(); err != nil { //nolint:gosec // as above
+			t.Fatalf("%s: %v: %s", from, err, out)
+		}
+	}
+	if got, want := m.read("etc/default/grub.d/host.cfg"), `GRUB_CMDLINE_LINUX="modprobe.blacklist=nouveau  quiet"`+"\n"; ran != 3 || got != want {
+		t.Errorf("after %d commands of\n%s\nthe kernel starts with %q, want %q", ran, command, got, want)
+	}
+	if got, want := m.read("etc/modprobe.d/x.conf"), "#blacklist\txe\n#  install  i915 /bin/false\nblacklist xen_front\nblacklist nouveau\n# blacklist i915\n"; got != want {
+		t.Errorf("the drivers' settings are %q, want %q", got, want)
+	}
+}
+
+// A small system has no sudo, and whoever works on it is root.
+func TestWithoutSudo(t *testing.T) {
+	m := server(t)
+	m.card("0000:03:00.0", "0x8086", "0x56a0", "", 0)
+	m.write("proc/cmdline", "ro nomodeset\n")
+	says := func() string {
+		s := m.drm("a", nil).Look(t.Context())
+		return s.Steps[0].Fix + s.Steps[0].Command + s.Why()
+	}
+	if got := says(); strings.Count(got, "sudo reboot") != 2 {
+		t.Errorf("with sudo it says %s", got)
+	}
+	t.Setenv("PATH", m.at("no")) // only what Kild itself runs is looked for there, and that is nothing here
+	if got := says(); strings.Contains(got, "sudo") || strings.Count(got, " && reboot") != 2 {
+		t.Errorf("without sudo it says %s", got)
+	}
+}
+
+// Before Linux 6.10 AMD's driver leaves memory to the next service. The card
+// can be had, and its line on the checklist says so.
+func TestMemoryIsLeft(t *testing.T) {
+	const bus, own, newer = "0000:03:00.0", "sys/module/amdgpu/version", "Update the kernel"
+	ras := map[string]string{pciDir + "/" + bus + "/ras/features": "feature mask: 0x5\n"}
+	for name, c := range map[string]struct {
+		kernel string
+		files  map[string]string
+		helps  string // "": nothing is left
+	}{
+		"Debian 12":                          {"6.1.0-42-amd64", nil, newer},
+		"Ubuntu 24.04":                       {"6.8.0-163-generic", nil, newer},
+		"Debian 13":                          {kernel, nil, ""},
+		"with error correction":              {"6.8.0-163-generic", ras, ""},
+		"with error correction, before 5.18": {"5.15.0-217-generic", ras, newer},
+		"Red Hat":                            {"5.14.0-611.el9.x86_64", map[string]string{"proc/kallsyms": "0000000000000000 T amdgpu_ttm_clear_buffer\t[amdgpu]\n"}, ""},
+		"an older Red Hat":                   {"5.14.0-284.el9.x86_64", map[string]string{"proc/kallsyms": "0000000000000000 T amdgpu_ttm_init\t[amdgpu]\n"}, newer},
+		"AMD's older package":                {kernel, map[string]string{own: "6.8.5\n", "proc/kallsyms": "0000000000000000 T amdgpu_ttm_init\t[amdgpu]\n"}, "remove amdgpu-dkms"},
+		"AMD's newer package":                {"5.15.0-217-generic", map[string]string{own: "6.12.12\n", "proc/kallsyms": "0000000000000000 T amdgpu_ttm_clear_buffer\t[amdgpu]\n"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := server(t)
+			m.write("proc/sys/kernel/osrelease", c.kernel+"\n")
+			m.card(bus, "0x1002", "0x744c", "amdgpu", 128, "revision", "0xc8")
+			for name, text := range c.files {
+				m.write(name, text)
+			}
+			h := m.drm("a", nil)
+			step := ready(t, h).Steps[0]
+			says := "It is /dev/dri/renderD128, run by the driver amdgpu " + cmp.Or(strings.TrimSpace(c.files[own]), c.kernel)
+			if c.helps == "" && (step.State != "ok" || step.Message != says) || c.helps != "" && (step.State != "warn" || !step.Ok ||
+				!strings.HasPrefix(step.Message, says+". Its driver is from ") || !strings.Contains(step.Message, "to the next service that gets the card") || !strings.Contains(step.Fix+step.Command, c.helps)) {
+				t.Errorf("its line is %v", step)
+			}
+			m.take(h, "k-1")
+		})
+	}
+}
+
 // A card disappears, and another one is numbered like it: nobody gets the wrong one.
 func TestCardGone(t *testing.T) {
 	m := server(t)
 	m.card("0000:03:00.0", "0x1002", "0x744c", "amdgpu", 128, "revision", "0xc8", "unique_id", "00000000000000a1")
 	m.card("0000:07:00.0", "0x1002", "0x744c", "amdgpu", 129, "revision", "0xcc", "unique_id", "00000000000000a2")
 	m.process(100, "/kild/k-web")
-	h := m.drm("a", map[string]Container{"k-web": {Workload: "web.1", Devices: []string{"GPU-00000000000000a1"}, Nodes: []string{"/dev/dri/renderD128", "/dev/kfd"}}})
+	h := m.drm("a", map[string]Container{"k-web": {Workload: "web.1", Cgroup: "/kild/k-web", Devices: []string{"GPU-00000000000000a1"}, Nodes: []string{"/dev/dri/renderD128", "/dev/kfd"}}})
 	ready(t, h)
 	if got := m.free(h); got != "GPU-00000000000000a2" {
 		t.Fatalf("free are %q", got)
@@ -305,11 +390,11 @@ func TestTwoMakersOnOneMachine(t *testing.T) {
 		t.Helper()
 		var mu sync.Mutex
 		var tried []string
-		res := (&Trial{}).Test(t.Context(), h, func(_ context.Context, v Vendor, model string) (string, error) {
+		res := (&Trial{}).Test(t.Context(), h, func(_ context.Context, v Vendor, model string) (string, func(), error) {
 			mu.Lock()
 			defer mu.Unlock()
 			tried = append(tried, v.Name)
-			return "", h.Ran(v, map[string]int{"amd": 2}[v.Name], "sh: can't open /dev/dri/renderD128: Operation not permitted")
+			return "", func() {}, h.Ran(v, map[string]int{"amd": 2}[v.Name], "sh: can't open /dev/dri/renderD128: Operation not permitted")
 		})
 		var got []string
 		for _, x := range res.Steps {

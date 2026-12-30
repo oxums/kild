@@ -209,12 +209,13 @@ func TestReaches(t *testing.T) {
 }
 
 // What a container can open is read from what it was made with, whoever's cards it has.
-func TestNodesIn(t *testing.T) {
-	got, err := NodesIn([]byte(`{"ociVersion":"1.2.0","mounts":[{"destination":"/dev","type":"tmpfs","source":"tmpfs"},{"destination":"/dev/dri/renderD128","type":"bind","source":"/dev/kild-gpus/226-128","options":["bind"]},{"destination":"/x","source":"/dev/kild-gpus-of-mine/1"}],"linux":{"devices":[{"path":"/dev/nvidia0","type":"c","major":195,"minor":0}]}}`))
-	if want := []string{"/dev/nvidia0", "/dev/dri/renderD128"}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("its devices are %q, %v, want %q", got, err, want)
+func TestReadSpec(t *testing.T) {
+	var c Container
+	err := c.ReadSpec([]byte(`{"ociVersion":"1.2.0","mounts":[{"destination":"/dev","type":"tmpfs","source":"tmpfs"},{"destination":"/dev/dri/renderD128","type":"bind","source":"/dev/kild-gpus/226-128","options":["bind"]},{"destination":"/x","source":"/dev/kild-gpus-of-mine/1"}],"linux":{"cgroupsPath":"/kild/k-1","devices":[{"path":"/dev/nvidia0","type":"c","major":195,"minor":0}]}}`))
+	if want := []string{"/dev/nvidia0", "/dev/dri/renderD128"}; err != nil || !slices.Equal(c.Nodes, want) || c.Cgroup != "/kild/k-1" {
+		t.Errorf("it is %+v, %v, with the devices %q wanted", c, err, want)
 	}
-	if _, err := NodesIn(nil); err == nil {
+	if err := c.ReadSpec(nil); err == nil {
 		t.Error("a container without a spec has no devices")
 	}
 }

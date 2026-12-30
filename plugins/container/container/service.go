@@ -154,7 +154,8 @@ func (b *backend) Stop(ctx context.Context, req *connect.Request[containerv1.Sto
 		return nil, err
 	}
 	if t != nil {
-		if st, err := t.Status(ctx); err == nil && st.Status != containerd.Stopped {
+		info, _ := ctr.Info(ctx, containerd.WithoutRefreshedMetadata)
+		if st, err := t.Status(ctx); err == nil && st.Status != containerd.Stopped && !hangs(info.Labels, t) {
 			w, _ := b.describe(ctx, ctr)
 			spec := w.GetSpec()
 			sig, ok := parseSignal(spec.GetStop().GetSignal())
@@ -171,13 +172,20 @@ func (b *backend) Stop(ctx context.Context, req *connect.Request[containerv1.Sto
 				grace = time.Duration(b.cfg.Get().StopGraceMs) * time.Millisecond
 			}
 			b.mu.Lock()
+			already := b.stopping[ctr.ID()]
 			b.stopping[ctr.ID()] = true
 			b.mu.Unlock()
 			b.sysLog(ctr.ID(), fmt.Sprintf("stopping: sent %s, killing after %s", sigName(sig), grace))
-			if err := t.Kill(ctx, sig); err != nil && !errdefs.IsNotFound(err) && !runtimeGone(err) { // already dead: nothing to stop
+			if err := b.send(ctx, ctr, t, sig); err != nil && !errdefs.IsNotFound(err) && !runtimeGone(err) { // already dead: nothing to stop
+				b.mu.Lock()
+				if !already {
+					delete(b.stopping, ctr.ID()) // it runs on, so its health counts again
+				}
+				b.mu.Unlock()
+				b.sysLog(ctr.ID(), "not stopped: "+err.Error())
 				return nil, connect.NewError(connect.CodeInternal, err)
 			}
-			go b.killAfter(t, grace)
+			go b.killAfter(t, grace, info.Labels[gpu.Label] != "")
 			b.publish(ctx, ctr.ID(), containerv1.EventType_EVENT_TYPE_STATE)
 		}
 	}
@@ -189,7 +197,7 @@ func (b *backend) Stop(ctx context.Context, req *connect.Request[containerv1.Sto
 }
 
 // killAfter sends SIGKILL when the task outlives its grace period.
-func (b *backend) killAfter(t containerd.Task, grace time.Duration) {
+func (b *backend) killAfter(t containerd.Task, grace time.Duration, withGPU bool) {
 	ch, err := t.Wait(b.ctx)
 	if err != nil {
 		return
@@ -199,7 +207,12 @@ func (b *backend) killAfter(t containerd.Task, grace time.Duration) {
 	case <-b.ctx.Done():
 	case <-time.After(grace):
 		b.sysLog(t.ID(), "grace period over: killing")
-		_ = t.Kill(context.WithoutCancel(b.ctx), syscall.SIGKILL, containerd.WithKillAll)
+		ctx := context.WithoutCancel(b.ctx)
+		if cl, err := b.conn(); err == nil && withGPU {
+			_ = b.endWithGPU(ctx, cl, t.ID())
+			return
+		}
+		_ = t.Kill(ctx, syscall.SIGKILL, containerd.WithKillAll)
 	}
 }
 
@@ -217,14 +230,14 @@ func (b *backend) Signal(ctx context.Context, req *connect.Request[containerv1.S
 	if !ok {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("unknown signal %q", req.Msg.Signal))
 	}
-	_, t, err := b.task(ctx, req.Msg.Handle)
+	ctr, t, err := b.task(ctx, req.Msg.Handle)
 	if err != nil {
 		return nil, err
 	}
 	if t == nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the workload is not running"))
 	}
-	if err := t.Kill(ctx, sig); err != nil {
+	if err := b.send(ctx, ctr, t, sig); err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	return connect.NewResponse(&containerv1.SignalResponse{}), nil

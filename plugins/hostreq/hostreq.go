@@ -306,6 +306,11 @@ var Btrfs = require.Requirement{
 // None of these is in a component's requirements: only a machine whose GPUs an
 // admin gives to services needs them, and core/gpu names them then. NVIDIA's
 // commands are from its guides and Ubuntu's for servers, checked on 2026-12-29.
+//
+// A Proxmox host says that it is Debian, with a kernel of its own ("6.8.12-1-pve").
+// That needs headers of another name, and its firmware package takes the place of
+// Debian's: to install one of those would remove Proxmox's kernel. By the package
+// lists of Proxmox VE 8 and 9, read on 2026-12-30.
 
 // cudaArch is what NVIDIA's repositories call the machine's architecture.
 const cudaArch = `A=$([ "$(uname -m)" = aarch64 ] && echo sbsa || echo x86_64)`
@@ -320,7 +325,7 @@ var NVIDIADriver = require.Requirement{
 			Command: "sudo apt-get update && sudo apt-get install -y ubuntu-drivers-common && sudo ubuntu-drivers install"},
 		{ID: "apt", Label: "Debian (NVIDIA's repository)", OS: []string{"debian"}, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "apt-get", NeedsRoot: true,
 			Command: `. /etc/os-release && ` + cudaArch + ` && for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ ! -f "$f" ] || sudo sed -i -E '/^(deb|Components:)/{/contrib/!s/ main/ main contrib/}' "$f"; done && ` +
-				`sudo apt-get update && sudo apt-get install -y curl ca-certificates "linux-headers-$(uname -r)" && cd "$(mktemp -d)" && ` +
+				`sudo apt-get update && sudo apt-get install -y curl ca-certificates "$(uname -r | grep -q pve && echo proxmox || echo linux)-headers-$(uname -r)" && cd "$(mktemp -d)" && ` +
 				`curl -fsSLO "https://developer.download.nvidia.com/compute/cuda/repos/debian$VERSION_ID/$A/cuda-keyring_1.1-1_all.deb" && sudo dpkg -i cuda-keyring_1.1-1_all.deb && ` +
 				`sudo apt-get update && sudo apt-get install -y nvidia-open`},
 		{ID: "dnf-rhel", Label: "RHEL / Rocky / Alma (NVIDIA's repository)", OS: el, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "dnf", NeedsRoot: true,
@@ -331,7 +336,7 @@ var NVIDIADriver = require.Requirement{
 		{ID: "dnf", Label: "Fedora (NVIDIA's repository)", OS: []string{"fedora"}, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "dnf", NeedsRoot: true,
 			Command: `N=$(rpm -E %fedora) && ` + cudaArch + ` && sudo dnf config-manager addrepo --overwrite --from-repofile="https://developer.download.nvidia.com/compute/cuda/repos/fedora$N/$A/cuda-fedora$N.repo" && ` +
 				`sudo dnf install -y kernel-devel-matched kernel-headers nvidia-open`},
-		pacman("nvidia-open nvidia-utils"),
+		pacman(`nvidia-open-dkms nvidia-utils $(sed 's/$/-headers/' /usr/lib/modules/*/pkgbase)`), // for every kernel that is installed; nvidia-open only fits the one named linux
 	},
 }
 
@@ -361,6 +366,27 @@ var NVIDIAToolkit = require.Requirement{
 var AMDDriver = linuxGPU("AMD", "https://instinct.docs.amd.com/projects/amdgpu-docs/en/latest/", []string{"/sys/module/amdgpu"},
 	"firmware-amd-graphics", "amd-gpu-firmware", "linux-firmware-amdgpu", "linux-firmware-amdgpu")
 
+// AMDNewer is a kernel whose driver for AMD's cards clears their memory (6.10).
+// Checked on 2026-12-30: Ubuntu 24.04 has 7.0, Debian 12 has 6.12, Proxmox VE 8
+// has 6.14. Those of Fedora, Arch, Alpine and Red Hat have it with their updates.
+// Debian 11 has none, and a list of packages that is not there would break every
+// later apt-get update.
+var AMDNewer = require.Requirement{
+	Name: "AMD graphics driver from Linux 6.10 or newer", DocsURL: "https://instinct.docs.amd.com/projects/amdgpu-docs/en/latest/",
+	Why:   "Clears what a program leaves in the memory of a card.",
+	Paths: []string{"/sys/module/amdgpu"},
+	Recipes: []require.Recipe{
+		{ID: "apt-ubuntu", Label: "Ubuntu 24.04. An older one has no such kernel, so upgrade the system first", OS: []string{"ubuntu"}, GOOS: linux, Manager: "apt-get", NeedsRoot: true,
+			Command: `sudo apt-get update && sudo apt-get install -y "linux-generic-hwe-$(. /etc/os-release && echo "$VERSION_ID")" && sudo reboot`},
+		{ID: "apt", Label: "Debian 12 (its backports), Proxmox VE 8. An older one has no such kernel, so upgrade the system first", OS: []string{"debian"}, GOOS: linux, Manager: "apt-get", NeedsRoot: true,
+			Command: `if uname -r | grep -q pve; then sudo apt-get update && sudo apt-get install -y proxmox-kernel-6.14; else ` +
+				`CN=$(. /etc/os-release && echo "$VERSION_CODENAME") && L=/etc/apt/sources.list.d/kild-backports.list && echo "deb http://deb.debian.org/debian $CN-backports main" | sudo tee $L >/dev/null && ` +
+				`{ sudo apt-get update || { sudo rm $L; false; }; } && sudo apt-get install -y -t "$CN-backports" "linux-image-$(dpkg --print-architecture)"; fi && sudo reboot`},
+		{ID: "dnf", Label: "Fedora / RHEL", OS: append([]string{"fedora"}, el...), GOOS: linux, Manager: "dnf", NeedsRoot: true, Command: "sudo dnf upgrade -y && sudo reboot"},
+		{ID: "apk", Label: "Alpine (as root), 3.21 or newer", OS: []string{"alpine"}, GOOS: linux, Manager: "apk", NeedsRoot: true, Command: "apk upgrade -U && reboot"},
+	},
+}
+
 var IntelDriver = linuxGPU("Intel", "https://dgpu-docs.intel.com/driver/installation.html", []string{"/sys/module/i915", "/sys/module/xe"},
 	`"$([ "${VERSION_ID:-99}" -ge 13 ] && echo firmware-intel-graphics || echo firmware-misc-nonfree)"`, "intel-gpu-firmware", "linux-firmware-intel", "linux-firmware-i915 linux-firmware-xe")
 
@@ -375,7 +401,8 @@ func linuxGPU(maker, docs string, paths []string, debian, fedora, arch, alpine s
 				Command: `sudo apt-get update && sudo apt-get install -y linux-firmware libdrm-common pci.ids $(apt-cache search --names-only "^linux-modules-extra-$(uname -r)\$" | cut -d ' ' -f 1)`},
 			{ID: "apt", Label: "Debian (with its section for firmware)", OS: []string{"debian"}, GOOS: linux, Manager: "apt-get", NeedsRoot: true,
 				Command: `. /etc/os-release && for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ ! -f "$f" ] || sudo sed -i -E '/^(deb|Components:)/{/non-free-firmware/!s/ main/ main non-free-firmware/}' "$f"; done && ` +
-					`sudo apt-get update && sudo apt-get install -y libdrm-common pci.ids ` + debian + ` && { ! uname -r | grep -q cloud || { A=$(dpkg --print-architecture) && ` +
+					`F=` + debian + ` && { ! uname -r | grep -q pve || F=pve-firmware; } && ` +
+					`sudo apt-get update && sudo apt-get install -y libdrm-common pci.ids "$F" && { ! uname -r | grep -q cloud || { A=$(dpkg --print-architecture) && ` +
 					`sudo apt-get install -y "linux-image-$A" && sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y "linux-image-$(uname -r)" "linux-image-cloud-$A"; }; }`},
 			{ID: "dnf-rhel", Label: "RHEL / Rocky / Alma", OS: el, GOOS: linux, Manager: "dnf", NeedsRoot: true,
 				Command: `sudo dnf install -y kernel-modules libdrm hwdata "$([ "$(rpm -E %rhel)" -ge 10 ] && echo ` + fedora + ` || echo linux-firmware)"`},

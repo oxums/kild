@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -24,8 +25,7 @@ type machine struct {
 }
 
 func newMachine(t *testing.T) *machine {
-	m := &machine{t, t.TempDir()}
-	t.Setenv("PATH", m.at("bin")+":"+os.Getenv("PATH"))
+	m := bare(t)
 	m.program("nvidia-smi", twoCards, 0)
 	for number, bus := range []string{"0000:01:00.0", "0000:0a:00.0"} {
 		m.number(bus, fmt.Sprint(number))
@@ -35,6 +35,14 @@ func newMachine(t *testing.T) *machine {
 	m.program("nvidia-cdi-hook", "NVIDIA CDI Hook version 1.20.3\ncommit: abc", 0)
 	m.write("lib/libcuda.so.565.57.01", "")
 	m.file("etc/cdi/nvidia.yaml", "")
+	return m
+}
+
+// bare is a machine without any card.
+func bare(t *testing.T) *machine {
+	m := &machine{t, t.TempDir()}
+	t.Setenv("PATH", m.at("bin")+":"+os.Getenv("PATH"))
+	m.program("sudo", "", 0) // the commands for the admin have it where the machine does
 	m.write("proc/1/cgroup", "0::/init.scope\n")
 	return m
 }
@@ -107,6 +115,7 @@ func (m *machine) host(backend string, own map[string]Container) *Host {
 	}
 	return &Host{Settings: Settings{GPU: true}, Vendors: []Vendor{v}, Dirs: []string{m.at("etc/cdi"), m.at("run/cdi")}, Backend: backend,
 		Containers: func(context.Context) (map[string]Container, error) { return own, nil },
+		Cgroup:     func(name string) string { return "/kild/" + name },
 		Trust:      func(name string) error { _, err := os.Stat(name); return err },
 		ClaimsDir:  m.at("claims"), Proc: m.at("proc")}
 }
@@ -182,6 +191,9 @@ func TestTake(t *testing.T) {
 	if sup := off.Support(t.Context()); sup.Ready || sup.Reason != Off || off.List(t.Context()) != nil {
 		t.Errorf("switched off, it says %v", sup)
 	}
+	if _, err := off.Take(t.Context(), "k-2", "web.2", Request{Count: 1}); err == nil || err.Error() != Off { // a start that was asked for before
+		t.Errorf("switched off, a start gets a card: %v", err)
+	}
 }
 
 // A device file that offers a container more than its own card gives it nothing of that.
@@ -237,7 +249,7 @@ func TestLastGPUOnce(t *testing.T) {
 func TestGPUsFromLabels(t *testing.T) {
 	m := newMachine(t)
 	m.process(100, "/kild/k-web")
-	h := m.host("a", map[string]Container{"k-web": {Workload: "web.1", Devices: Labelled("nvidia.com/gpu=GPU-1")}, "k-old": {}})
+	h := m.host("a", map[string]Container{"k-web": {Workload: "web.1", Cgroup: "/kild/k-web", Devices: Labelled("nvidia.com/gpu=GPU-1")}, "k-old": {}})
 	ready(t, h)
 	if got := m.free(h); got != "GPU-2" {
 		t.Fatalf("free are %q", got)
@@ -259,7 +271,7 @@ func TestGPUsFromLabels(t *testing.T) {
 func TestNumberedAnew(t *testing.T) {
 	m := newMachine(t)
 	m.process(100, "/kild/k-web")
-	h := m.host("a", map[string]Container{"k-web": {Workload: "web.1", Devices: []string{"GPU-1"}, Nodes: []string{"/dev/null", "/dev/zero"}}})
+	h := m.host("a", map[string]Container{"k-web": {Workload: "web.1", Cgroup: "/kild/k-web", Devices: []string{"GPU-1"}, Nodes: []string{"/dev/null", "/dev/zero"}}})
 	h.Settings.GPURefreshMs = 1
 	ready(t, h)
 	if got := m.free(h); got != "GPU-2" {
@@ -298,7 +310,7 @@ func TestGPUReleasedWithContainer(t *testing.T) {
 
 	m.take(h, "k-1")
 	m.process(200, "/kild/k-1")
-	own["k-1"] = Container{Workload: "w-k-1", Devices: []string{"GPU-1"}}
+	own["k-1"] = Container{Workload: "w-k-1", Cgroup: "/kild/k-1", Devices: []string{"GPU-1"}}
 	h.Release(t.Context(), "k-1")
 	if got := m.free(h); got != "GPU-2" {
 		t.Fatalf("while it runs, free are %q", got)
@@ -320,10 +332,74 @@ func TestGPUReleasedWithContainer(t *testing.T) {
 	if got := m.free(h); got != "GPU-1 GPU-2" {
 		t.Fatalf("after its end, free are %q", got)
 	}
-	own["k-1"] = Container{Workload: "w-k-1", Devices: []string{"GPU-1"}} // stopped, not removed
+	own["k-1"] = Container{Workload: "w-k-1", Cgroup: "/kild/k-1", Devices: []string{"GPU-1"}} // stopped, not removed
 	if got := m.free(h); got != "GPU-1 GPU-2" {
 		t.Fatalf("a stopped container keeps its card: free are %q", got)
 	}
+}
+
+// A container can make cgroups in its own one, and an ordinary user in that of
+// their session, of any name. Neither keeps the card of somebody else.
+func TestForeignCgroup(t *testing.T) {
+	m := newMachine(t)
+	h := m.host("a", map[string]Container{"k-web": {Workload: "web.1", Cgroup: "/kild/k-web", Devices: []string{"GPU-1"}}})
+	for pid, cgroup := range map[int]string{100: "/kild/k-web/app", 200: "/kild/k-evil/kild/k-web", 300: "/kild/k-evil/k-web", 400: "/user.slice/user-1000.slice/user@1000.service/kild/k-web"} {
+		m.process(pid, cgroup)
+	}
+	ready(t, h)
+	if got := m.free(h); got != "GPU-2" {
+		t.Fatalf("while it runs, free are %q", got)
+	}
+	if err := os.RemoveAll(m.at("proc/100")); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.free(h); got != "GPU-1 GPU-2" {
+		t.Errorf("after its end, free are %q", got)
+	}
+	m.take(h, "k-web") // and nothing of its last start is taken to be left
+}
+
+// A start's end that could not be written down is made up for by whoever looks
+// next, also that of the checklist's container, whose backend never looks again.
+func TestReleaseFails(t *testing.T) {
+	m := newMachine(t)
+	h, trial := m.host("a", nil), m.host("a-gpu-check", nil)
+	ready(t, h)
+	m.take(trial, "k-try")
+	trial.Containers = func(context.Context) (map[string]Container, error) { return nil, errors.New("containerd restarts") }
+	trial.Release(t.Context(), "k-try")
+	if got := m.free(h); got != "GPU-1 GPU-2" {
+		t.Errorf("free are %q", got)
+	}
+}
+
+// Somebody removes the list while a container is on its way: its card may be another one's by then.
+func TestClaimsRemoved(t *testing.T) {
+	m := newMachine(t)
+	h := m.host("a", nil)
+	m.take(h, "k-1")
+	if err := h.Starts(t.Context(), "k-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(m.at("claims/claims.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Starts(t.Context(), "k-1"); err == nil || !strings.Contains(err.Error(), "was removed while this container was on its way") {
+		t.Errorf("it starts all the same: %v", err)
+	}
+}
+
+// containerd takes the question for a backend's containers and never answers:
+// that backend gives no card, and the others go on.
+func TestContainersHang(t *testing.T) {
+	m := newMachine(t)
+	h := m.host("a", nil)
+	h.Settings.GPUTimeoutMs = 1000
+	h.Containers = func(ctx context.Context) (map[string]Container, error) { <-ctx.Done(); return nil, ctx.Err() }
+	if why := h.Look(t.Context()).Why(); !strings.Contains(why, "containers cannot be listed") {
+		t.Errorf("it says %q", why)
+	}
+	m.take(m.host("b", nil), "k-1")
 }
 
 // Somebody presses "Test connection" while a container is on its way: that
@@ -334,7 +410,7 @@ func TestLookWhileStarting(t *testing.T) {
 	h, test := m.host("a", own), m.host("a", own)
 	ready(t, h)
 	m.take(h, "k-1")
-	own["k-1"] = Container{Workload: "w-k-1", Devices: []string{"GPU-1"}} // made, and without a process yet
+	own["k-1"] = Container{Workload: "w-k-1", Cgroup: "/kild/k-1", Devices: []string{"GPU-1"}} // made, and without a process yet
 	ready(t, test)
 	for _, x := range []*Host{test, h, m.host("b", nil)} {
 		ready(t, x)
@@ -394,7 +470,8 @@ func TestSeen(t *testing.T) {
 		}
 	}
 	m.process(4, "/kild/k-10")
-	if h.Seen(1, "k-2") == nil || h.Seen(4, "k-1") == nil || h.Seen(99, "k-1") == nil {
+	m.process(5, "/kild/k-10/kild/k-1")
+	if h.Seen(1, "k-2") == nil || h.Seen(4, "k-1") == nil || h.Seen(5, "k-1") == nil || h.Seen(99, "k-1") == nil {
 		t.Error("a process in another cgroup, or none, was taken for the container's")
 	}
 }
@@ -581,6 +658,73 @@ func TestLookInBackground(t *testing.T) {
 	}
 }
 
+// A program that waits in the kernel does not end when it is killed. Nobody
+// waits for it, and no second one is started beside it.
+func TestHangingProgram(t *testing.T) {
+	var started atomic.Int32
+	ends := make(chan struct{})
+	ask := func() (string, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		defer cancel()
+		return awaitFunc(ctx, t.Name(), 20*time.Millisecond, func() ([]byte, error) {
+			started.Add(1)
+			<-ends
+			return []byte("a card"), nil
+		})
+	}
+	for range 3 {
+		if out, err := ask(); out != "" || !errors.Is(err, context.DeadlineExceeded) || started.Load() != 1 {
+			t.Fatalf("it says %q, %v, and %d were started", out, err, started.Load())
+		}
+	}
+	close(ends)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if out, err := ask(); err == nil && out == "a card" {
+			break
+		} else if time.Now().After(end) {
+			t.Fatalf("after it ended it says %q, %v", out, err)
+		}
+	}
+}
+
+// What a look reads may hang without a time limit. Then the last answer counts
+// for a while, and after that none does.
+func TestLookHangs(t *testing.T) {
+	m := newMachine(t)
+	h := m.host("a", nil)
+	h.Settings.GPURefreshMs = 1
+	ready(t, h)
+	ends := make(chan struct{})
+	h.Vendors[0].List = func(context.Context) (Listing, error) { <-ends; return Listing{}, errNoCard }
+	h.Settings.GPUTimeoutMs = 200
+	time.Sleep(5 * time.Millisecond)
+	if sup := h.Support(t.Context()); !sup.Ready {
+		t.Errorf("at first it says %v", sup)
+	}
+	const want = "have not answered yet"
+	if why := h.Look(t.Context()).Why(); !strings.Contains(why, want) {
+		t.Errorf("a look says %q", why)
+	}
+	begun := time.Now()
+	if sup, list := h.Support(t.Context()), h.List(t.Context()); sup.Ready || !strings.Contains(sup.Reason, want) || len(list) > 0 {
+		t.Errorf("after that it says %v, and lists %v", sup, list)
+	}
+	if _, err := h.Take(t.Context(), "k-1", "w", Request{Count: 1}); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("a start says %v", err)
+	}
+	if took := time.Since(begun); took >= h.Settings.tooLong() {
+		t.Errorf("each start waits for it anew: %s", took)
+	}
+	close(ends)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if why := h.Look(t.Context()).Why(); strings.Contains(why, "no GPU of NVIDIA, AMD or Intel") {
+			break
+		} else if time.Now().After(end) {
+			t.Fatalf("once it goes on it says %q", why)
+		}
+	}
+}
+
 // A split card end to end: each part has the nodes that open it, and no other part's.
 func TestSplitCard(t *testing.T) {
 	m := newMachine(t)
@@ -616,39 +760,63 @@ esac
 func TestTrial(t *testing.T) {
 	m := newMachine(t)
 	h := m.host("a", nil)
-	type starter = func(context.Context, Vendor, string) (string, error)
-	try := func(ctx context.Context, start starter) (state, says string, ok bool) {
+	trial := &Trial{}
+	test := func(ctx context.Context, try Try) (state, says string, ok bool) {
 		t.Helper()
-		res := (&Trial{}).Test(ctx, h, start)
+		res := trial.Test(ctx, h, try)
 		last := res.Steps[len(res.Steps)-1]
-		if want := map[bool]string{true: "gpu-test", false: "gpu-test-nvidia"}[start == nil]; last.Id != want {
+		if want := map[bool]string{true: "gpu-test", false: "gpu-test-nvidia"}[try == nil]; last.Id != want {
 			t.Fatalf("the checklist ends with %v", last)
 		}
 		return last.State, last.Message + " " + last.Command, res.Ok
 	}
-	if state, says, ok := try(t.Context(), func(_ context.Context, v Vendor, model string) (string, error) {
-		return "it ran on " + v.Title + " " + model, nil
-	}); state != "ok" || !ok || !strings.Contains(says, "NVIDIA GeForce RTX 4090") {
-		t.Errorf("a good end is %s: %s", state, says)
+	removed := false
+	if state, says, ok := test(t.Context(), func(_ context.Context, v Vendor, model string) (string, func(), error) {
+		return "it ran on " + v.Title + " " + model, func() { removed = true }, nil
+	}); state != "ok" || !ok || !strings.Contains(says, "NVIDIA GeForce RTX 4090") || !removed {
+		t.Errorf("a good end is %s: %s, and the container is removed: %v", state, says, removed)
 	}
-	if state, says, ok := try(t.Context(), func(context.Context, Vendor, string) (string, error) {
-		return "", h.Explain(errors.New("runc create failed: error running createContainer hook #0: exit status 1"))
+	if state, says, ok := test(t.Context(), func(context.Context, Vendor, string) (string, func(), error) {
+		return "", func() {}, h.Explain(errors.New("runc create failed: error running createContainer hook #0: exit status 1"))
 	}); state != "error" || ok || !strings.Contains(says, "could not prepare the container") || !strings.Contains(says, renew(m.at("etc/cdi/nvidia.yaml"))) {
 		t.Errorf("a failed hook is %s: %s", state, says)
 	}
-	if state, _, ok := try(t.Context(), nil); state != "skipped" || !ok {
+	if state, _, ok := test(t.Context(), nil); state != "skipped" || !ok {
 		t.Errorf("before the backend runs it is %s", state)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 1200*time.Millisecond) // the answer has to be there a second before
-	defer cancel()
+
+	trial = &Trial{}
 	end := make(chan struct{})
 	defer close(end)
-	if state, says, ok := try(ctx, func(context.Context, Vendor, string) (string, error) { <-end; return "", nil }); state != "warn" || !ok || !strings.Contains(says, "Test again in a minute") {
+	ctx, cancel := context.WithTimeout(t.Context(), 1200*time.Millisecond) // the answer has to be there a second before
+	defer cancel()
+	if state, says, ok := test(ctx, func(context.Context, Vendor, string) (string, func(), error) { <-end; return "", func() {}, nil }); state != "warn" || !ok || !strings.Contains(says, "Test again in a minute") {
 		t.Errorf("a container that is still on its way is %s: %s", state, says)
 	}
-	m.take(h, "k-1")
+
+	// The container hangs on its card, and removing it takes for ever: that is said at once, and to whoever tests again meanwhile.
+	trial = &Trial{}
+	hangs := func(context.Context, Vendor, string) (string, func(), error) {
+		return "", func() { <-end }, errors.New("it did not end")
+	}
+	never := func(context.Context, Vendor, string) (string, func(), error) { panic("there is no card for it") }
+	if state, says, ok := test(t.Context(), hangs); state != "error" || ok || !strings.Contains(says, "it did not end") {
+		t.Errorf("a container that hangs is %s: %s", state, says)
+	}
+	if _, err := h.Take(t.Context(), "k-1", TrialWorkload(NVIDIA, "a"), Request{Count: 1}); err != nil {
+		t.Fatal(err)
+	}
 	m.take(h, "k-2")
-	if state, says, ok := try(t.Context(), func(context.Context, Vendor, string) (string, error) { panic("there is no card for it") }); state != "skipped" || !ok || !strings.Contains(says, "No GPU of NVIDIA is free") {
+	if state, says, ok := test(t.Context(), never); state != "error" || ok || !strings.Contains(says, "it did not end") {
+		t.Errorf("and tested again meanwhile it is %s: %s", state, says)
+	}
+	trial = &Trial{} // Kild gave up on it, or was started again
+	if state, says, ok := test(t.Context(), never); state != "error" || ok || !strings.Contains(says, "the container of an earlier test still has the GPU") {
+		t.Errorf("with its container left it is %s: %s", state, says)
+	}
+	h.Release(t.Context(), "k-1")
+	m.take(h, "k-3")
+	if state, says, ok := test(t.Context(), never); state != "skipped" || !ok || !strings.Contains(says, "No GPU of NVIDIA is free") {
 		t.Errorf("with every card in use it is %s: %s", state, says)
 	}
 }

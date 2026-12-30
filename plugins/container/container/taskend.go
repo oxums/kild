@@ -2,11 +2,13 @@ package container
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/containerd/containerd/api/services/tasks/v1"
@@ -15,6 +17,8 @@ import (
 	"github.com/containerd/containerd/v2/core/containers"
 	"github.com/containerd/errdefs"
 	"github.com/containerd/typeurl/v2"
+
+	"github.com/lu2000luk/kild/core/gpu"
 )
 
 // shimRuncRoot is where containerd's runc v2 shim keeps its OCI runtime's
@@ -51,6 +55,9 @@ func (e taskEnd) end(ctx context.Context) (running bool, err error) {
 	if err = e.kill(ctx); err == nil || errdefs.IsNotFound(err) {
 		return false, nil
 	}
+	if errors.Is(err, errHangs) {
+		return true, err // the shim would only refuse, and containerd write that as an error to its log, every time
+	}
 	ferr := e.shim(ctx)
 	if ferr == nil {
 		return false, nil
@@ -83,9 +90,13 @@ func (e taskEnd) end(ctx context.Context) (running bool, err error) {
 
 // taskEnd wires end to containerd for one task of a managed container.
 func (b *backend) taskEnd(cl *containerd.Client, task containerd.Task, info containers.Container) taskEnd {
+	kill := containerd.WithProcessKill
+	if info.Labels[gpu.Label] != "" {
+		kill = func(ctx context.Context, _ containerd.Process) error { return b.endWithGPU(ctx, cl, task.ID()) }
+	}
 	return taskEnd{
 		kill: func(ctx context.Context) error {
-			_, err := task.Delete(ctx, containerd.WithProcessKill)
+			_, err := task.Delete(ctx, kill) // after that, one that still runs is refused
 			return err
 		},
 		shim: func(ctx context.Context) error {
@@ -95,6 +106,90 @@ func (b *backend) taskEnd(cl *containerd.Client, task containerd.Task, info cont
 		status:  func(ctx context.Context) (containerd.Status, error) { return task.Status(ctx) },
 		runtime: func(ctx context.Context) error { return b.runtimeDelete(ctx, info, task.ID()) },
 	}
+}
+
+var errHangs = errors.New("it was killed and does not end: it waits in the kernel, mostly for a GPU that failed. Nothing else gets that GPU until it has ended. Restart the machine if it stays")
+
+// endWithGPU is WithProcessKill for a container with a GPU: it waits until that has
+// ended, but not for ever. A process that waits for a card that failed does not
+// end, whatever it is sent. The rest of a removal has no limit, as without a GPU:
+// writing what a service left in memory to a slow disk may take longer.
+//
+// The kill after a grace period and the removal after that are one: whoever comes
+// second waits for what the first one finds out.
+func (b *backend) endWithGPU(ctx context.Context, cl *containerd.Client, id string) error {
+	_, err, _ := b.gpuEnds.Do(id, func() (any, error) { return nil, b.killWithGPU(ctx, cl, id) })
+	return err
+}
+
+func (b *backend) killWithGPU(ctx context.Context, cl *containerd.Client, id string) error {
+	ctr, err := cl.LoadContainer(ctx, id)
+	if err != nil {
+		return err
+	}
+	info, _ := ctr.Info(ctx, containerd.WithoutRefreshedMetadata)
+	task, err := ctr.Task(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if st, err := task.Status(ctx); err != nil || st.Status == containerd.Stopped {
+		return err
+	}
+	if hangs(info.Labels, task) {
+		return errHangs // nobody waits for it a second time
+	}
+	wait, cancel := b.limited(ctx, info.Labels)
+	defer cancel()
+	if err := containerd.WithProcessKill(wait, byName{task}); !timeOver(wait) {
+		return err // nil also when containerd went away meanwhile, and nobody knows whether it has ended
+	}
+	var has gpu.Container
+	_ = has.ReadSpec(info.Spec.GetValue())
+	gpu.ProgramsOf(task.Pid()).Kill(has.Cgroup) // should containerd be what hangs, it never got the signal
+	b.sysLog(id, errHangs.Error())
+	_, _ = ctr.SetLabels(ctx, map[string]string{labelHangs: fmt.Sprint(task.Pid())})
+	return errHangs
+}
+
+// limited gives what is sent to a container with a GPU a limit. Containerd's shim does
+// one thing at a time, and gVisor's kill returns only once every program in the
+// sandbox stands still, which one that hangs never does. Everything else waits for
+// that kill, and one by hand (ctr tasks kill --all) has no limit of its own.
+func (b *backend) limited(ctx context.Context, labels map[string]string) (context.Context, context.CancelFunc) {
+	if labels[gpu.Label] == "" {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, b.cfg.Get().Timeout())
+}
+
+// send sends the program of a container one signal. A late one killed nothing, so
+// what errHangs says would be wrong.
+func (b *backend) send(ctx context.Context, ctr containerd.Container, t containerd.Task, sig syscall.Signal) error {
+	info, _ := ctr.Info(ctx, containerd.WithoutRefreshedMetadata)
+	sent, cancel := b.limited(ctx, info.Labels)
+	defer cancel()
+	err := t.Kill(sent, sig)
+	if err != nil && timeOver(sent) && !timeOver(ctx) {
+		return fmt.Errorf("%s did not reach the container within %s (gpuTimeoutMs): the machine is busy, or a program in the container hangs, mostly because of a GPU that failed. Try again. Restart the machine if it stays like this", sigName(sig), b.cfg.Get().Timeout())
+	}
+	return err
+}
+
+// byName is a task that is killed also when its number is not known. It is 0 when the
+// shim did not answer within 2 s, which a busy machine is enough for, and then
+// WithProcessKill would do nothing and say that the task has ended.
+type byName struct{ containerd.Task }
+
+func (byName) Pid() uint32 { return 1 }
+
+// hangs reports whether a container was killed and did not end. Then it is
+// stopping until it has, however long that takes: it is not ready for traffic, and
+// nobody waits for it or sends it anything again, also when its shim says nothing for
+// a moment. If its number was not known when it was killed (0), that only holds until
+// its shim answers again.
+func hangs(labels map[string]string, t containerd.Task) bool {
+	mark := labels[labelHangs]
+	return mark != "" && (t.Pid() == 0 || mark == fmt.Sprint(t.Pid()))
 }
 
 // dropTask deletes the task of a start that failed; what cannot be deleted now is left for Delete, and logged.

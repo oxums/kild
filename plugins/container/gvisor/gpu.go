@@ -17,19 +17,23 @@ import (
 
 // GPUs (D381). gVisor's kernel takes the calls to NVIDIA's driver, checks them
 // and passes them on (nvproxy). It does so by itself for a sandbox that has
-// NVIDIA's device, from release 20260525.0 on (commit 0bf82b30d), so there is no
-// flag to set. It knows those calls for the driver versions it lists, and for no
-// other.
+// NVIDIA's device, so there is no flag to set. It knows those calls for the
+// driver versions it lists, and for no other.
 
-const gpuRelease = "20260525.0"
+// gpuRelease is the first that keeps a sandbox from every other device by its
+// cgroup, too (runsc/container/devices.go): what breaks out of the sandbox gets
+// no further than to its own card.
+const gpuRelease = "20261116.0"
 
 var releaseLine = regexp.MustCompile(`release-(\d{8}\.\d+)`)
 
-// gpuFlags are the runsc flags that open a way around Kild's choice of GPUs.
-var gpuFlags = map[string]string{
-	"--nvproxy-docker":                   "lets an image ask for every GPU of this machine with a variable",
-	"--nvproxy-allow-unsupported-driver": "passes calls on to a driver that gVisor does not know",
-	"--ignore-cgroups":                   "hides from Kild which sandbox runs, so it could not tell which GPU is free",
+// gpuFlags are the runsc flags that open a way around Kild's choice of GPUs,
+// unless they have the value fine.
+var gpuFlags = map[string]struct{ fine, why string }{
+	"--nvproxy-docker":                   {"false", "lets an image ask for every GPU of this machine with a variable"},
+	"--nvproxy-allow-unsupported-driver": {"false", "passes calls on to a driver that gVisor does not know"},
+	"--ignore-cgroups":                   {"false", "hides from Kild which sandbox runs, so it could not tell which GPU is free"},
+	"--device-cgroup":                    {"enforce", "takes away the wall between a program that breaks out of its sandbox and the other GPUs"},
 }
 
 // noGPU is why a sandbox cannot get such a device.
@@ -56,8 +60,8 @@ func gpuSupport(ctx context.Context, raw json.RawMessage, driver string) (string
 	}
 	for _, f := range c.RunscFlags {
 		name, value, _ := strings.Cut(strings.TrimSpace(f), "=")
-		if why := gpuFlags[name]; why != "" && value != "false" {
-			return "", &gpu.Problem{What: name + " " + why, Fix: "Take it out of More runsc flags in this backend's settings, or turn GPUs off"}
+		if x, ok := gpuFlags[name]; ok && value != x.fine {
+			return "", &gpu.Problem{What: name + " " + x.why, Fix: "Take it out of More runsc flags in this backend's settings, or turn GPUs off"}
 		}
 	}
 	runsc, err := exec.LookPath(firstOf(c.Runsc, "runsc"))
@@ -76,7 +80,7 @@ func gpuSupport(ctx context.Context, raw json.RawMessage, driver string) (string
 		return "", gpu.Install(hostreq.Runsc, fmt.Sprintf("%s does not say which release it is (%s), so Kild cannot tell whether it can pass GPUs on", runsc, firstOf(firstLine(out), "it prints nothing")), "Install a release of gVisor")
 	}
 	if m[1] < gpuRelease {
-		return "", gpu.Install(hostreq.Runsc, "gVisor passes GPUs on by itself from release "+gpuRelease+" on, and this one is "+m[1], "Update it")
+		return "", gpu.Install(hostreq.Runsc, "gVisor keeps a sandbox to its own GPU from release "+gpuRelease+" on, and this one is "+m[1], "Update it")
 	}
 	if driver == "" {
 		return "Release " + m[1], nil

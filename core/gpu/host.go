@@ -30,6 +30,15 @@ func (p *Problem) Error() string {
 	if p.Command != "" {
 		s += ": " + p.Command
 	}
+	return runnable(s)
+}
+
+// runnable are words with commands in them as the admin can run them here:
+// small systems have no sudo, and whoever works on one is root.
+func runnable(s string) string {
+	if _, err := exec.LookPath("sudo"); err != nil {
+		return strings.ReplaceAll(s, "sudo ", "")
+	}
 	return s
 }
 
@@ -43,6 +52,8 @@ type Host struct {
 	Backend string
 	// Containers reads all of the backend's containers, by name.
 	Containers func(ctx context.Context) (map[string]Container, error)
+	// Cgroup is the path of the cgroup that a new container gets.
+	Cgroup func(container string) string
 	// Check adds what else the backend needs for NVIDIA's cards to the checklist, once the driver is known.
 	Check func(ctx context.Context, s *State)
 	// Refuse is why the backend cannot give such a device to anybody, "" when it can. nil: it can.
@@ -57,6 +68,7 @@ type Host struct {
 	mu    sync.Mutex
 	last  *State
 	busy  chan struct{}     // a look is under way
+	since time.Time         // and began then
 	known map[string]Device // every card that was ever listed, to name one that is gone; only a look uses it
 }
 
@@ -69,8 +81,8 @@ type start struct{ dir, backend, container string }
 
 func (h *Host) start(container string) start { return start{h.claimsDir(), h.Backend, container} }
 
-func (h *Host) starting(container string) bool {
-	_, ok := starts.Load(h.start(container))
+func (h *Host) starting(backend, container string) bool {
+	_, ok := starts.Load(start{h.claimsDir(), backend, container})
 	return ok
 }
 
@@ -89,7 +101,7 @@ func (s *State) Add(id, name, msg string, err error) bool {
 	if err != nil {
 		step.State, step.Ok, step.Message = "error", false, err.Error()
 		if p := (*Problem)(nil); errors.As(err, &p) {
-			step.Message, step.Fix, step.Command = p.What, p.Fix, p.Command
+			step.Message, step.Fix, step.Command = p.What, runnable(p.Fix), runnable(p.Command)
 		}
 	}
 	s.Steps = append(s.Steps, step)
@@ -148,14 +160,19 @@ func (h *Host) Look(ctx context.Context) *State {
 	if busy == nil {
 		return s
 	}
+	h.mu.Lock()
+	left := h.Settings.tooLong() - time.Since(h.since)
+	h.mu.Unlock()
 	select {
 	case <-busy:
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		return h.last
 	case <-ctx.Done():
-		return s
+	case <-time.After(left): // it hangs, and nobody waits for it again
+		s, _ = h.now(ctx)
 	}
+	return s
 }
 
 // now is the last answer. If it is too old, a new look starts, and busy closes
@@ -166,7 +183,7 @@ func (h *Host) now(ctx context.Context) (s *State, busy <-chan struct{}) {
 	defer h.mu.Unlock()
 	if h.busy == nil && (h.last == nil || time.Since(h.last.at) >= h.Settings.refresh()) {
 		done := make(chan struct{})
-		h.busy = done
+		h.busy, h.since = done, time.Now()
 		go func() {
 			s := &State{}
 			h.fill(context.WithoutCancel(ctx), s)
@@ -177,7 +194,7 @@ func (h *Host) now(ctx context.Context) (s *State, busy <-chan struct{}) {
 			close(done)
 		}()
 	}
-	if s = h.last; s == nil {
+	if s = h.last; s == nil || h.busy != nil && time.Since(h.since) > h.Settings.tooLong() { // it hangs, and what it found before is worth nothing
 		s = &State{}
 		s.Add("gpu-driver", "GPU driver", "", errNoAnswer)
 	}
@@ -268,6 +285,9 @@ func (h *Host) open(v Vendor, s *State, devices []Device) {
 			}
 			if !s.Add(id, name, says, d.problem) {
 				d.Reason = d.problem.Error()
+			} else if d.warning != nil {
+				x := s.Steps[len(s.Steps)-1]
+				x.State, x.Message, x.Fix, x.Command = "warn", says+". "+d.warning.What, runnable(d.warning.Fix), runnable(d.warning.Command)
 			}
 		}
 		s.Devices = append(s.Devices, d)
@@ -420,7 +440,9 @@ func rule(major, minor int64) specs.LinuxDeviceCgroup {
 func (h *Host) update(ctx context.Context, change func([]claim) ([]claim, error)) error {
 	c := &claims{dir: h.claimsDir(), proc: h.proc(), trust: h.trust, grace: h.Settings.Timeout()}
 	return c.update(ctx, h.Settings.Timeout(), func(all []claim) ([]claim, error) {
-		own, err := h.Containers(ctx)
+		cctx, cancel := context.WithTimeout(ctx, h.Settings.Timeout()) // every backend of the machine waits for this one meanwhile
+		own, err := h.Containers(cctx)
+		cancel()
 		if err != nil {
 			return nil, fmt.Errorf("this backend's containers cannot be listed, so nobody knows which GPUs they have: %w", err)
 		}
@@ -455,6 +477,9 @@ var errLeft = &Problem{What: "a process of this service's last start is still th
 // writes g.IDs on it (Label), and calls Release when the start ended, however
 // it did.
 func (h *Host) Take(ctx context.Context, container, workload string, r Request) (*Given, error) {
+	if !h.Settings.GPU { // a start that was asked for before the switch was turned off
+		return nil, errors.New(Off)
+	}
 	s := h.Look(ctx)
 	if why := s.none(); why != "" {
 		return nil, fmt.Errorf("this machine cannot give a GPU to a service: %s", why)
@@ -475,7 +500,7 @@ func (h *Host) Take(ctx context.Context, container, workload string, r Request) 
 		if g.Devices, err = Choose(s.Devices, held, r); err != nil {
 			return nil, err
 		}
-		x := claim{Backend: h.Backend, Container: container, Workload: workload, Starting: true, PID: os.Getpid(), Since: time.Now().UnixMilli()}
+		x := claim{Backend: h.Backend, Container: container, Cgroup: h.Cgroup(container), Workload: workload, Starting: true, PID: os.Getpid(), Since: time.Now().UnixMilli()}
 		x.Began = began(h.proc(), x.PID)
 		for _, d := range g.Devices {
 			x.GPUs, x.Nodes, g.IDs = append(x.GPUs, d.UUID), append(x.Nodes, d.Nodes...), append(g.IDs, h.id(d))
@@ -502,11 +527,11 @@ func (h *Host) Take(ctx context.Context, container, workload string, r Request) 
 // go on with that when this process is gone.
 func (h *Host) Starts(ctx context.Context, container string) error {
 	return h.update(ctx, func(all []claim) ([]claim, error) {
-		for i := range all {
-			if x := &all[i]; x.Backend == h.Backend && x.Container == container && x.Starting {
-				x.Since = time.Now().UnixMilli()
-			}
+		i := slices.IndexFunc(all, func(x claim) bool { return x.Backend == h.Backend && x.Container == container && x.Starting })
+		if i < 0 {
+			return nil, fmt.Errorf("the list of GPUs in use (%s) was removed while this container was on its way, so its GPU may be another one's by now. Deploy again", h.claimsDir())
 		}
+		all[i].Since = time.Now().UnixMilli()
 		return all, nil
 	})
 }
@@ -514,12 +539,9 @@ func (h *Host) Starts(ctx context.Context, container string) error {
 // Seen reports whether a started process is where the claims look for it. If it
 // were not, its card would count as free while it runs.
 func (h *Host) Seen(pid int, container string) error {
-	data, err := os.ReadFile(fmt.Sprintf("%s/%d/cgroup", h.proc(), pid))
-	names := map[string]bool{}
-	addCgroups(names, string(data))
-	if err != nil || !names[container] {
-		return fmt.Errorf("the container's process %d is not in a cgroup named %s but in %q, so Kild could not tell when its GPU is free again. "+
-			"The runtime has to give each container a cgroup of its own, on the machine that Kild's agent runs on", pid, container, strings.TrimSpace(string(data)))
+	if want := h.Cgroup(container); !inside(h.proc(), pid, want) {
+		return fmt.Errorf("the container's process %d is not in the cgroup %s but in %q, so Kild could not tell when its GPU is free again. "+
+			"The runtime has to put each container into the cgroup that Kild names, on the machine that Kild's agent runs on", pid, want, line(h.proc(), fmt.Sprint(pid), "cgroup"))
 	}
 	return nil
 }

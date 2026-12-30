@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -25,6 +26,7 @@ type prober struct {
 	mu     sync.Mutex
 	health containerv1.Health
 	cancel context.CancelFunc
+	last   *overtime // the last command that ran out of time, in a workload with a GPU
 }
 
 func (p *prober) current() containerv1.Health {
@@ -34,6 +36,18 @@ func (p *prober) current() containerv1.Health {
 }
 
 func (p *prober) stop() { p.cancel() }
+
+// command runs a check's command. In a workload with a GPU none is started as long
+// as the last one is still there though it was killed: on a card that failed each
+// check would leave one more behind.
+func (p *prober) command(run func() error) error {
+	if p.last != nil && p.last.programs.Hang() {
+		return errors.New("the command of the last check is still there although it was killed, so no other one was started. It waits in the kernel, mostly for a GPU that failed. A restart of the machine ends it")
+	}
+	err := run()
+	p.last, _ = errors.AsType[*overtime](err)
+	return err
+}
 
 func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 	h := spec.GetHealth()
@@ -72,7 +86,7 @@ func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 			if h.GetHttp() != nil && p.current() == containerv1.Health_HEALTH_STARTING { // a command may be heavy: one at a time
 				err = beside(ctx, orDefault(d.LaterMs, 1000), ask)
 			} else {
-				err = ask(ctx)
+				err = p.command(func() error { return ask(ctx) })
 			}
 			if early && err != nil {
 				continue

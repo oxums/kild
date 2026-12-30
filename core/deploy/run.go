@@ -601,12 +601,16 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 	if err != nil {
 		return err
 	}
+	var failed error // one that cannot be stopped does not keep the others from it
 	for _, w := range ws {
 		if !stopped(w) {
-			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(grace.Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-				return err
+			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(grace.Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound && failed == nil {
+				failed = err
 			}
 		}
+	}
+	if failed != nil {
+		return failed
 	}
 	// The backend sends SIGKILL after the grace period; wait a little past it.
 	deadline := time.Now().Add(grace + 4*e.poll(snap))

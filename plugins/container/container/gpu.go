@@ -34,7 +34,9 @@ var defaultCDIDirs = []string{"/etc/cdi", "/var/run/cdi"}
 
 // newGPU are this machine's GPUs under a config that may not be saved yet.
 func (b *backend) newGPU(c Config, raw json.RawMessage) *gpu.Host {
-	h := &gpu.Host{Settings: c.Settings, Vendors: b.gpuVendors, Refuse: b.fl.NoGPU, Dirs: c.GPUCDIDirs, Backend: b.env.InstanceID, Containers: b.gpuContainers}
+	c.GPU = c.GPU && b.fl.VM == nil // a VM cannot have one. Its form does not ask, but the API takes what a form leaves out
+	h := &gpu.Host{Settings: c.Settings, Vendors: b.gpuVendors, Refuse: b.fl.NoGPU, Dirs: c.GPUCDIDirs, Backend: b.env.InstanceID, Containers: b.gpuContainers,
+		Cgroup: func(name string) string { return cgroupPathFor(c.CgroupParent, name) }}
 	if len(h.Dirs) == 0 { // also a config saved before the setting
 		h.Dirs = defaultCDIDirs
 	}
@@ -70,7 +72,7 @@ func (b *backend) gpuContainers(ctx context.Context) (map[string]gpu.Container, 
 		}
 		has := gpu.Container{Workload: info.Labels[labelWorkload], Devices: gpu.Labelled(info.Labels[gpu.Label])}
 		if len(has.Devices) > 0 {
-			if has.Nodes, err = gpu.NodesIn(info.Spec.GetValue()); err != nil {
+			if err := has.ReadSpec(info.Spec.GetValue()); err != nil {
 				return nil, fmt.Errorf("read the devices of %s: %w", c.ID(), err)
 			}
 		}
@@ -139,7 +141,7 @@ func (b *backend) test(ctx context.Context, raw json.RawMessage) *componentv1.Te
 // tryGPU starts the checklist's container on a backend of its own, which has
 // the config under test and shares the rest: this one never lists, keeps or
 // starts again what is in there.
-func (b *backend) tryGPU(c Config, raw json.RawMessage) func(ctx context.Context, v gpu.Vendor, model string) (string, error) {
+func (b *backend) tryGPU(c Config, raw json.RawMessage) gpu.Try {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.client == nil {
@@ -147,54 +149,62 @@ func (b *backend) tryGPU(c Config, raw json.RawMessage) func(ctx context.Context
 	}
 	const suffix = "-gpu-check"
 	client, images, runtime, ids := b.client, b.images, b.runtime, b.ids
-	return func(ctx context.Context, v gpu.Vendor, model string) (string, error) {
+	return func(ctx context.Context, v gpu.Vendor, model string) (string, func(), error) {
 		t := newBackend(b.env)
-		defer t.cancel()
 		t.fl, t.client, t.images, t.runtime, t.ids, t.gpuVendors = b.fl, client, images, runtime, ids, b.gpuVendors
 		t.fl.Info.ID = b.id() + suffix
 		t.gpu = t.newGPU(c, raw)
 		t.gpu.Backend += suffix
 		if _, err := t.cfg.Set(raw); err != nil {
-			return "", err
+			t.cancel()
+			return "", func() {}, err
 		}
-		spec := &containerv1.WorkloadSpec{WorkloadId: "kild" + suffix + "-" + v.Name + "-" + b.env.InstanceID, Image: &containerv1.Image{Ref: c.TestImage()}, Process: &containerv1.Process{Entrypoint: v.Try},
+		spec := &containerv1.WorkloadSpec{WorkloadId: gpu.TrialWorkload(v, b.env.InstanceID), Image: &containerv1.Image{Ref: c.TestImage()}, Process: &containerv1.Process{Entrypoint: v.Try},
 			Resources: &containerv1.Resources{Gpus: 1, GpuRequest: &containerv1.GpuRequest{Vendor: v.Name, Model: model}, MemoryBytes: 512 << 20}}
 		o := &op{handle: handleFor(spec.WorkloadId), spec: spec, hash: specHash(spec), createdMs: time.Now().UnixMilli(), cancel: func() {}, done: closed()}
-		defer func() {
-			_ = t.remove(ctx, o.handle, true)
+		remove := func() {
+			defer t.cancel()
+			if err := t.remove(ctx, o.handle, true); err != nil {
+				b.env.Logger.Warn("removing the container that tried a GPU", "handle", o.handle, "err", err)
+			}
 			for _, d := range []string{"logs", "files"} { // remove leaves them when there is no container
 				_ = os.RemoveAll(filepath.Join(b.env.StateDir, d, o.handle))
 			}
-		}()
+		}
 		err := t.create(ctx, o)
 		t.gpu.Release(ctx, o.handle)
 		if err != nil {
-			return "", err
+			return "", remove, err
 		}
-		_, task, err := t.task(ctx, o.handle)
-		if err != nil || task == nil {
-			return "", errors.Join(errors.New("the test container was gone right after its start"), err)
-		}
-		ctx, cancel := context.WithTimeout(ctx, c.Timeout())
-		defer cancel()
-		end, err := task.Wait(ctx)
-		if err != nil {
-			return "", err
-		}
-		code, _, err := (<-end).Result()
-		if ctx.Err() != nil {
-			return "", fmt.Errorf("the test container did not end within %s. A card may hang: restart the machine and test again", c.Timeout())
-		}
-		if err != nil {
-			return "", err
-		}
-		var said strings.Builder
-		for i := 0; code != 0 && said.Len() == 0 && i < 20; i++ { // the logging driver may be a moment behind
-			time.Sleep(50 * time.Millisecond)
-			for _, l := range readWhole(filepath.Join(b.env.StateDir, "logs", o.handle, outputLog)) {
-				said.WriteString(l.M + "\n")
-			}
-		}
-		return "A container got " + o.gpu.String() + ", and " + v.Tried, t.gpu.Ran(v, int(code), said.String())
+		return "A container got " + o.gpu.String() + ", and " + v.Tried, remove, t.ended(ctx, o, v, c.Timeout())
 	}
+}
+
+// ended waits for the checklist's container and says why it did not get to its card.
+func (b *backend) ended(ctx context.Context, o *op, v gpu.Vendor, limit time.Duration) error {
+	_, task, err := b.task(ctx, o.handle)
+	if err != nil || task == nil {
+		return errors.Join(errors.New("the test container was gone right after its start"), err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	end, err := task.Wait(ctx)
+	if err != nil {
+		return err
+	}
+	code, _, err := (<-end).Result()
+	if timeOver(ctx) {
+		return fmt.Errorf("the test container did not end within %s. A card may hang: restart the machine and test again", limit)
+	}
+	if err != nil {
+		return err
+	}
+	var said strings.Builder
+	for i := 0; code != 0 && said.Len() == 0 && i < 20; i++ { // the logging driver may be a moment behind
+		time.Sleep(50 * time.Millisecond)
+		for _, l := range readWhole(filepath.Join(b.env.StateDir, "logs", o.handle, outputLog)) {
+			said.WriteString(l.M + "\n")
+		}
+	}
+	return b.gpu.Ran(v, int(code), said.String())
 }

@@ -1,6 +1,7 @@
 package gpu
 
 import (
+	"cmp"
 	"context"
 	"encoding/csv"
 	"encoding/xml"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lu2000luk/kild/plugins/hostreq"
@@ -42,12 +44,7 @@ func smi(ctx context.Context, root string) (Listing, error) {
 	ask := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, exe, args...) //nolint:gosec // the driver's own program, with fixed arguments
 		cmd.Env = append(os.Environ(), "LC_ALL=C")
-		cmd.WaitDelay = time.Second
-		out, err := cmd.CombinedOutput()
-		if ctx.Err() != nil {
-			err = ctx.Err()
-		}
-		return string(out), err
+		return await(ctx, cmd)
 	}
 	out, err := ask("--query-gpu="+fields, "--format=csv,noheader,nounits")
 	driver, cards := parseCards(out)
@@ -89,6 +86,43 @@ func smi(ctx context.Context, root string) (Listing, error) {
 		}
 	}
 	return l, nil
+}
+
+// stuck has the programs that do not end although they were killed, because they
+// wait in the kernel for a card that failed.
+var stuck sync.Map
+
+// await runs a program and gives up on it a moment after its time is over.
+// os/exec would wait for one that hangs in the kernel as long as that hangs. As
+// long as it does, no second one is started beside it.
+func await(ctx context.Context, cmd *exec.Cmd) (string, error) {
+	cmd.WaitDelay = time.Second // for what holds its output open
+	return awaitFunc(ctx, cmd.Path, 2*cmd.WaitDelay, cmd.CombinedOutput)
+}
+
+func awaitFunc(ctx context.Context, name string, more time.Duration, program func() ([]byte, error)) (string, error) {
+	if _, hangs := stuck.Load(name); hangs {
+		return "", context.DeadlineExceeded
+	}
+	var out []byte
+	var err error
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		out, err = program()
+	}()
+	select {
+	case <-ended:
+	case <-ctx.Done(): // it is killed now, and mostly that ends it
+		select {
+		case <-ended:
+		case <-time.After(more):
+			stuck.Store(name, true)
+			go func() { <-ended; stuck.Delete(name) }()
+			return "", ctx.Err()
+		}
+	}
+	return string(out), cmp.Or(ctx.Err(), err)
 }
 
 const notItsOwn = "the driver does not say which device belongs to this card, so Kild could not keep it apart from others. That is so on Jetson boards, which Kild does not support"

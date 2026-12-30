@@ -370,7 +370,9 @@ func (e *Engine) sweepOrphans(ctx context.Context, c containerv1connect.Containe
 			if time.Since(born) < grace || Silent(w) {
 				continue
 			}
-			e.log.Info("deleting orphaned workload", "handle", w.Handle, "deployment", depID)
+			if w.State != containerv1.WorkloadState_WORKLOAD_STATE_STOPPING { // one that does not end is tried again in every pass
+				e.log.Info("deleting orphaned workload", "handle", w.Handle, "deployment", depID)
+			}
 			if !stopped(w) {
 				_, _ = c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle}))
 			}

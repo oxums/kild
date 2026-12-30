@@ -34,6 +34,7 @@ import (
 
 	"connectrpc.com/connect"
 	containerd "github.com/containerd/containerd/v2/client"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/image"
@@ -266,7 +267,8 @@ type backend struct {
 
 	statErrs   sync.Map // handle → the last stats error warned about (stats.go)
 	gpuTrial   gpu.Trial
-	gpuVendors []gpu.Vendor // others in tests
+	gpuEnds    singleflight.Group // kills of containers with a GPU, by handle (taskend.go)
+	gpuVendors []gpu.Vendor       // others in tests
 }
 
 func (b *backend) close() {

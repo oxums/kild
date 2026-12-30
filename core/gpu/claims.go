@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -31,10 +32,10 @@ const nodesDir = "/dev/kild-gpus"
 //
 //   - A backend's own containers count by the label on them (Label), so the
 //     file is never the only one that knows, and losing it loses nothing.
-//   - A claim counts as long as a process runs in the container's cgroup, which
-//     has the container's name. The kernel answers that also when Kild, the
-//     backend or its runtime are gone, so a card is neither given twice nor
-//     lost after a crash.
+//   - A claim counts as long as a process runs in the container's cgroup. The
+//     kernel answers that also when Kild, the backend or its runtime are gone,
+//     so a card is neither given twice nor lost after a crash. The cgroup counts
+//     by its whole path: in its own one a container may make others of any name.
 //   - Until there is a process, a claim counts while the one that wrote it
 //     lives, and a moment longer: a runtime may still be at work on the start.
 //   - What a container has are device nodes, that is numbers. An admin who puts
@@ -49,7 +50,8 @@ const claimsDir = "/run/kild-gpus"
 // claim says that a container has devices.
 type claim struct {
 	Backend   string   `json:"backend"`   // the component's instance
-	Container string   `json:"container"` // its name there, and that of its cgroup
+	Container string   `json:"container"` // its name there
+	Cgroup    string   `json:"cgroup"`
 	Workload  string   `json:"workload"`
 	GPUs      []string `json:"gpus"` // UUIDs
 	Nodes     []string `json:"nodes,omitempty"`
@@ -76,27 +78,32 @@ func (x claim) reaches(d Device) bool {
 type Container struct {
 	Workload string
 	Devices  []string // from Label
-	Nodes    []string // NodesIn, if it has Devices
+	// Nodes are the devices that core/gpu gave it, by their usual paths. They
+	// and its cgroup are only known (ReadSpec) of one that has Devices.
+	Nodes  []string
+	Cgroup string
 }
 
-// NodesIn are the devices that core/gpu gave a container, by their usual paths,
-// read from the spec it was made with (OCI, as JSON).
-func NodesIn(spec []byte) ([]string, error) {
+// ReadSpec reads the spec the container was made with (OCI, as JSON).
+func (c *Container) ReadSpec(spec []byte) error {
 	var s struct {
 		Mounts []specs.Mount
-		Linux  struct{ Devices []specs.LinuxDevice }
+		Linux  struct {
+			Devices     []specs.LinuxDevice
+			CgroupsPath string
+		}
 	}
 	err := json.Unmarshal(spec, &s)
-	var out []string
+	c.Cgroup = s.Linux.CgroupsPath
 	for _, d := range s.Linux.Devices {
-		out = append(out, d.Path)
+		c.Nodes = append(c.Nodes, d.Path)
 	}
 	for _, m := range s.Mounts {
 		if strings.HasPrefix(m.Source, nodesDir+"/") {
-			out = append(out, m.Destination)
+			c.Nodes = append(c.Nodes, m.Destination)
 		}
 	}
-	return out, err
+	return err
 }
 
 type claims struct {
@@ -153,12 +160,12 @@ func (c *claims) live(all []claim) ([]claim, error) {
 	if len(all) == 0 {
 		return all, nil
 	}
-	running, err := cgroupNames(c.proc)
+	running, err := cgroups(c.proc)
 	if err != nil {
 		return nil, err
 	}
 	return slices.DeleteFunc(all, func(x claim) bool {
-		if running[x.Container] {
+		if running[x.Cgroup] {
 			return false
 		}
 		return !x.Starting || began(c.proc, x.PID) != x.Began && time.Since(time.UnixMilli(x.Since)) > c.grace
@@ -168,11 +175,11 @@ func (c *claims) live(all []claim) ([]claim, error) {
 // mine replaces what the list says about a backend's containers by what the
 // backend knows: the labels on them, and which it is starting. A claim whose
 // container is gone stays as long as live finds a process of it.
-func (c *claims) mine(all []claim, backend string, own map[string]Container, starting func(container string) bool) []claim {
+func (c *claims) mine(all []claim, backend string, own map[string]Container, starting func(backend, container string) bool) []claim {
 	pid := os.Getpid()
 	me := began(c.proc, pid)
-	for i := range all {
-		if x := &all[i]; x.Backend == backend && x.PID == pid && x.Began == me && !starting(x.Container) {
+	for i := range all { // of every backend in this process: the checklist's container has one of its own, which never looks again
+		if x := &all[i]; x.PID == pid && x.Began == me && !starting(x.Backend, x.Container) {
 			x.Starting = false // its end could not be written down
 		}
 	}
@@ -183,7 +190,7 @@ func (c *claims) mine(all []claim, backend string, own map[string]Container, sta
 	for name, o := range own {
 		listed := slices.ContainsFunc(all, func(x claim) bool { return x.Backend == backend && x.Container == name })
 		if len(o.Devices) > 0 && !listed {
-			all = append(all, claim{Backend: backend, Container: name, Workload: o.Workload, GPUs: o.Devices, Nodes: o.Nodes})
+			all = append(all, claim{Backend: backend, Container: name, Cgroup: o.Cgroup, Workload: o.Workload, GPUs: o.Devices, Nodes: o.Nodes})
 		}
 	}
 	slices.SortFunc(all, func(a, b claim) int {
@@ -192,9 +199,8 @@ func (c *claims) mine(all []claim, backend string, own map[string]Container, sta
 	return all
 }
 
-// cgroupNames are the names of all cgroups with a process in them: every part
-// of every path, since a container may have more cgroups below its own.
-func cgroupNames(proc string) (map[string]bool, error) {
+// cgroups are the paths of all cgroups with a process in them or below them.
+func cgroups(proc string) (map[string]bool, error) {
 	list, err := os.ReadDir(proc)
 	if err != nil {
 		return nil, fmt.Errorf("the processes of this machine cannot be read, so nobody knows which GPUs are in use: %w", err)
@@ -218,26 +224,39 @@ func cgroupNames(proc string) (map[string]bool, error) {
 
 func addCgroups(out map[string]bool, file string) {
 	for line := range strings.Lines(file) { // "0::/kild/k-web", in the old hierarchy "4:memory:/kild/k-web"
-		f := strings.SplitN(strings.TrimSpace(line), ":", 3)
+		f := strings.SplitN(strings.TrimSuffix(line, "\n"), ":", 3)
 		if len(f) < 3 {
 			continue
 		}
-		for name := range strings.SplitSeq(f[2], "/") {
-			out[name] = true
+		at := f[2]
+		for strings.HasPrefix(at, "/../") { // this process is in a cgroup namespace of its own
+			at = at[len("/.."):]
+		}
+		for ; len(at) > 1; at = path.Dir(at) {
+			out[at] = true
 		}
 	}
 }
 
-// began is when a process started, in the kernel's own count; "" when there is none.
-func began(proc string, pid int) string {
+// stat is what the kernel says about a process, from what follows its name on
+// ("4711 (a name (with anything)) S …"): 0 is its state, 1 who started it, 17 how
+// many threads it has, 19 when it began. nil when there is none.
+func stat(proc string, pid int) []string {
 	data, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "stat"))
 	if err != nil {
-		return ""
+		return nil
 	}
-	// "4711 (a name (with anything)) S …": the start time is the 22nd field, the 20th after the name.
 	f := strings.Fields(string(data[strings.LastIndexByte(string(data), ')')+1:]))
 	if len(f) < 20 {
-		return ""
+		return nil
 	}
-	return f[19]
+	return f
+}
+
+// began is when a process started, in the kernel's own count; "" when there is none.
+func began(proc string, pid int) string {
+	if f := stat(proc, pid); f != nil {
+		return f[19]
+	}
+	return ""
 }

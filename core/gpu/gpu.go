@@ -108,9 +108,10 @@ type Device struct {
 	// was added, and then its nodes are another card's.
 	Nodes []string
 
-	bus     string // its place in the machine (PCI)
-	card    string // the UUID of the card that a part belongs to
-	problem error  // why it does not run, with what helps
+	bus     string   // its place in the machine (PCI)
+	card    string   // the UUID of the card that a part belongs to
+	problem error    // why it does not run, with what helps
+	warning *Problem // what an admin should know about it although it runs
 }
 
 // Node is a device node a container gets, by its numbers on this machine.
@@ -330,10 +331,16 @@ type Settings struct {
 	GPURefreshMs  int      `json:"gpuRefreshMs"`
 }
 
-// Timeout is how long one program of NVIDIA's, or the checklist's container, may take.
+// Timeout is how long one program of NVIDIA's, the checklist's container or the
+// end of a container with a GPU may take.
 func (s Settings) Timeout() time.Duration {
 	return time.Duration(cmp.Or(s.GPUTimeoutMs, 30_000)) * time.Millisecond
 }
+
+// tooLong is when a look at the cards is given up. What it asks has a time
+// limit of its own (Timeout), but for reading what a driver that hangs says in
+// /sys.
+func (s Settings) tooLong() time.Duration { return 4 * s.Timeout() }
 
 func (s Settings) refresh() time.Duration {
 	return time.Duration(cmp.Or(s.GPURefreshMs, 10_000)) * time.Millisecond
@@ -367,7 +374,7 @@ const SettingsSchema = `
       "description": "Test connection starts it with one free GPU of each maker and tries that in it: with nvidia-smi for NVIDIA, by opening the card for AMD and Intel. NVIDIA's program needs glibc, so an Alpine image does not work.",
       "x-ui": {"group": "GPUs", "order": 86.4, "advanced": true}},
     "gpuTimeoutMs": {"type": "integer", "default": 30000, "minimum": 1000, "maximum": 600000, "title": "Time limit for a GPU's answer",
-      "description": "How long nvidia-smi, each hook of NVIDIA's toolkit and the test container may take. A driver that hangs shows here first.",
+      "description": "How long nvidia-smi, each hook of NVIDIA's toolkit and the test container may take, and a container with a GPU to end after it was killed. A driver that hangs shows here first.",
       "x-ui": {"group": "GPUs", "order": 86.5, "unit": "ms", "advanced": true}},
     "gpuRefreshMs": {"type": "integer", "default": 10000, "minimum": 1000, "maximum": 3600000, "title": "Keep the list of GPUs for",
       "description": "The machine's cards are looked at again when the last answer is older than this.",

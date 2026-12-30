@@ -377,11 +377,10 @@ func (h *Host) toolkit(ctx context.Context, name string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, "--version") //nolint:gosec // a program that belongs to root, checked by the caller
 	cmd.Env = []string{hookEnv}
-	cmd.WaitDelay = time.Second
-	out, err := cmd.CombinedOutput()
-	m := versionLine.FindStringSubmatch(string(out))
+	out, err := await(ctx, cmd)
+	m := versionLine.FindStringSubmatch(out)
 	if m == nil {
-		why := firstLine(string(out))
+		why := firstLine(out)
 		if err != nil {
 			why = strings.TrimSpace(err.Error() + " " + why)
 		}

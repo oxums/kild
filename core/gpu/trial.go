@@ -3,7 +3,6 @@ package gpu
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -27,10 +26,17 @@ type run struct {
 	err  error
 }
 
-// Test answers "Test connection". start runs what the maker has for it (Vendor.Try)
-// in a container with a GPU of that model and removes it again; it is nil when
-// the backend does not run yet.
-func (t *Trial) Test(ctx context.Context, h *Host, start func(ctx context.Context, v Vendor, model string) (string, error)) *componentv1.TestConfigResponse {
+// Try runs what a maker has for it (Vendor.Try) in a container with a GPU of
+// that model. remove takes the container away again.
+type Try func(ctx context.Context, v Vendor, model string) (said string, remove func(), err error)
+
+// TrialWorkload is the id of a backend's container for a maker.
+func TrialWorkload(v Vendor, backend string) string {
+	return "kild-gpu-check-" + v.Name + "-" + backend
+}
+
+// Test answers "Test connection". try is nil when the backend does not run yet.
+func (t *Trial) Test(ctx context.Context, h *Host, try Try) *componentv1.TestConfigResponse {
 	if d, ok := ctx.Deadline(); ok { // an answer that comes too late is none at all
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, d.Add(-time.Second))
@@ -39,15 +45,15 @@ func (t *Trial) Test(ctx context.Context, h *Host, start func(ctx context.Contex
 	looked := h.Look(ctx)
 	s := &State{Steps: slices.Clone(looked.Steps)}
 	if looked.none() == "" {
-		t.run(ctx, h, s, start)
+		t.run(ctx, h, s, try)
 	}
 	why := s.Why()
 	return &componentv1.TestConfigResponse{Ok: why == "", Message: cmp.Or(why, "This machine can give its GPUs to services"), Steps: s.Steps}
 }
 
-func (t *Trial) run(ctx context.Context, h *Host, s *State, start func(context.Context, Vendor, string) (string, error)) {
+func (t *Trial) run(ctx context.Context, h *Host, s *State, try Try) {
 	const id, name = "gpu-test", "Container with a GPU"
-	if start == nil {
+	if try == nil {
 		s.Skip(id, name, "Save the settings and test again: this backend has to run before it can start a container")
 		return
 	}
@@ -59,15 +65,20 @@ func (t *Trial) run(ctx context.Context, h *Host, s *State, start func(context.C
 		if i < 0 {
 			i = slices.IndexFunc(list, free)
 		}
+		var on *containerv1.Gpu
 		if i >= 0 {
-			runs[v.Name] = t.start(ctx, v, list[i].Model, start)
+			on = list[i]
 		}
+		runs[v.Name] = t.start(ctx, v, on, try)
 	}
 	for _, v := range h.Vendors {
 		id, name := id+"-"+v.Name, name+" of "+v.Title
 		x := runs[v.Name]
 		if x == nil {
-			if slices.ContainsFunc(list, func(g *containerv1.Gpu) bool { return g.Vendor == v.Name && g.Healthy }) {
+			if slices.ContainsFunc(list, func(g *containerv1.Gpu) bool { return g.Vendor == v.Name && g.Holder == TrialWorkload(v, h.Backend) }) {
+				s.Add(id, name, "", &Problem{What: "the container of an earlier test still has the GPU of " + v.Title + ". One that does not even end when it is killed waits for a card that failed",
+					Fix: "Test again in a minute. If this stays, restart the machine", Command: "sudo reboot"})
+			} else if slices.ContainsFunc(list, func(g *containerv1.Gpu) bool { return g.Vendor == v.Name && g.Healthy }) {
 				s.Skip(id, name, "No GPU of "+v.Title+" is free to try it with")
 			}
 			continue
@@ -82,11 +93,12 @@ func (t *Trial) run(ctx context.Context, h *Host, s *State, start func(context.C
 	}
 }
 
-// start is the container that runs for a maker, or a new one.
-func (t *Trial) start(ctx context.Context, v Vendor, model string, start func(context.Context, Vendor, string) (string, error)) *run {
+// start is the test that runs for a maker, or a new one on the given card; nil
+// when there is neither.
+func (t *Trial) start(ctx context.Context, v Vendor, on *containerv1.Gpu, try Try) *run {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if x := t.busy[v.Name]; x != nil {
+	if x := t.busy[v.Name]; x != nil || on == nil {
 		return x
 	}
 	x := &run{done: make(chan struct{})}
@@ -95,11 +107,19 @@ func (t *Trial) start(ctx context.Context, v Vendor, model string, start func(co
 	}
 	t.busy[v.Name] = x
 	go func() { // the image may have to come first, and that takes longer than an answer may
-		x.said, x.err = start(context.WithoutCancel(ctx), v, model)
+		var remove func()
+		x.said, remove, x.err = try(context.WithoutCancel(ctx), v, on.Model)
+		failed := x.err != nil
+		if failed { // it is said at once: a container that hangs on its card goes late, or never
+			close(x.done)
+		}
+		remove()
 		t.mu.Lock()
 		delete(t.busy, v.Name)
 		t.mu.Unlock()
-		close(x.done)
+		if !failed { // and all is well when the card is free again, too
+			close(x.done)
+		}
 	}()
 	return x
 }
@@ -125,6 +145,9 @@ func (h *Host) Ran(v Vendor, code int, out string) error {
 func (h *Host) Explain(err error) error {
 	msg := err.Error()
 	switch {
+	case strings.Contains(msg, nodesDir): // crun before 1.4.3 looks for what it binds as the container's root, whom that folder keeps out
+		return &Problem{What: "the container's runtime could not give it the card's device: " + msg,
+			Fix: "crun can do that for a container with a user namespace from version 1.4.3 on (crun --version), and Ubuntu 22.04 has an older one. Install a newer crun, or set the runtime to runc in the settings of this backend"}
 	case strings.Contains(msg, "disallowed driver capabilities"): // gVisor
 		return &Problem{What: "the image wants to use the GPU for more than calculating, and gVisor gives no more than that: " + msg,
 			Fix: "Give the service the variable NVIDIA_DRIVER_CAPABILITIES with the value compute,utility, or run it on c/container"}
@@ -148,4 +171,5 @@ func (h *Host) renew() string {
 	return renew(h.last.file)
 }
 
-var errNoAnswer = errors.New("the GPUs of this machine have not answered yet. With several cards of NVIDIA that can take some seconds. If this stays, a card that failed hangs its driver: look in the kernel's log (" + kernelLog + ")")
+var errNoAnswer = &Problem{What: "the GPUs of this machine have not answered yet. With several cards of NVIDIA that can take some seconds",
+	Fix: "If this stays, a card that failed hangs its driver. The kernel's log says more", Command: kernelLog}

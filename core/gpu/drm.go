@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/sdk/go/require"
@@ -28,7 +29,8 @@ import (
 //     device rules of its container allow that node (amdkfd in Linux:
 //     kfd_ioctl_acquire_vm, kfd_devcgroup_check_permission).
 //
-// Both drivers clear the memory of a card before another program gets it.
+// Intel's drivers clear the memory of a card before another program gets it.
+// AMD's does so for all of it only since Linux 6.10 (clears).
 //
 // Everything here is read from /sys. No card is opened, so one that sleeps goes
 // on sleeping, and one that hangs holds nothing up.
@@ -125,9 +127,57 @@ func (k drm) list(root string) (Listing, error) {
 			d.Memory, _ = strconv.ParseUint(line(dir, "mem_info_vram_total"), 10, 64)
 		}
 		d.problem = k.trouble(root, *d, driver)
+		if d.problem == nil && k.vendor == amdDRM.vendor && !clears(root, dir) {
+			d.warning = leaves(root)
+		}
 	}
 	return l, nil
 }
+
+// leaves is what an admin should know about a card whose memory is not cleared.
+// Another kernel does not help where AMD's own package took the driver's place: it
+// builds its own for each kernel.
+func leaves(root string) *Problem {
+	const what = " and leaves a part of what a service had in the card's memory to the next service that gets the card: " +
+		"what it drew, or calculated with Vulkan or OpenCL. What ROCm had there is cleared"
+	const or = ". Or give the card only to services that may see each other's data"
+	if ownDriver(root) == "" {
+		return Install(hostreq.AMDNewer, "Its driver is from before Linux 6.10"+what, "Update the kernel and restart the machine"+or)
+	}
+	return &Problem{What: "Its driver is from AMD's own package, from before ROCm 6.3," + what,
+		Fix:     "Update that package (" + hostreq.AMDNewer.DocsURL + "), or remove it, so that the kernel's own driver takes over, and restart the machine" + or + ". This removes it",
+		Command: "if command -v apt-get >/dev/null; then sudo apt-get autoremove amdgpu-dkms; else sudo dnf remove amdgpu-dkms; fi && sudo reboot"}
+}
+
+// ownDriver is the version of the driver in AMD's package. The kernel's own has no number.
+func ownDriver(root string) string { return line(root, "sys/module/amdgpu/version") }
+
+// clears reports whether amdgpu clears all that a program leaves in the memory
+// of a card. For ROCm it always does. For everything else it does so from Linux
+// 6.10 on (amdgpu_gem_object_create), and before that from 5.18 on for cards
+// with error correction, which have the folder ras. The kernel's number does not
+// say it where another driver took the place of its own: RHEL and AMD's package
+// bring the newer one to older kernels, and AMD's from before ROCm 6.3 an older
+// one to newer kernels. The newer driver has a function the older one has not.
+func clears(root, dir string) bool {
+	release := line(root, "proc/sys/kernel/osrelease")
+	own := ownDriver(root)
+	if own == "" && require.Compare(release, "6.10") >= 0 {
+		return true
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ras")); err == nil && own == "" && require.Compare(release, "5.18") >= 0 {
+		return true
+	}
+	build := release + own + line(root, "sys/module/amdgpu/srcversion")
+	known, ok := newerDriver.Load(root + build)
+	if !ok { // many megabytes
+		known = strings.Contains(line(root, "proc/kallsyms"), " amdgpu_ttm_clear_buffer")
+		newerDriver.Store(root+build, known)
+	}
+	return known.(bool)
+}
+
+var newerDriver sync.Map // by its build: whether it clears
 
 // version is a driver's own, or the kernel's for one that comes with it.
 func version(root, driver string) string {
@@ -152,7 +202,7 @@ func (k drm) trouble(root string, d Device, driver string) error {
 	case driver == "radeon":
 		return &Problem{What: "its driver is the old one (radeon), which leaves what was in the card's memory to the next program and can do neither ROCm nor Vulkan",
 			Fix:     "Cards from 2012 on also work with the new one, amdgpu. Turn it on and restart the machine. Older ones cannot be given to services",
-			Command: `printf 'options radeon si_support=0 cik_support=0\noptions amdgpu si_support=1 cik_support=1\n' | sudo tee /etc/modprobe.d/amdgpu.conf && ` + newBoot + " && sudo reboot"}
+			Command: `printf 'options radeon si_support=0 cik_support=0\noptions amdgpu si_support=1 cik_support=1\n' | sudo tee /etc/modprobe.d/kild-amdgpu.conf && ` + newBoot + " && sudo reboot"}
 	case !slices.Contains(k.modules, driver):
 		return &Problem{What: "it is kept for virtual machines (the driver " + driver + " has it)",
 			Fix:     "To give it to services, take its number " + strings.TrimPrefix(k.pci, "0x") + ":" + strings.TrimPrefix(line(dir, "device"), "0x") + " out of that driver's settings and restart the machine. This finds them",
@@ -177,30 +227,43 @@ func lost(dir string) bool {
 	return len(data) > 1 && data[0] == 0xff && data[1] == 0xff
 }
 
-// newBoot writes the files again that the kernel loads its first drivers from.
-const newBoot = "{ sudo update-initramfs -u 2>/dev/null || sudo dracut --force 2>/dev/null || sudo mkinitcpio -P 2>/dev/null || sudo mkinitfs; }"
+// newBoot writes the files again that the kernel loads its first drivers from. It
+// looks for the program as root, since others may not find it.
+const newBoot = "sudo sh -c 'has() { command -v $1 >/dev/null; }; if has update-initramfs; then update-initramfs -u; elif has dracut; then dracut --force --regenerate-all; elif has mkinitcpio; then mkinitcpio -P; else mkinitfs; fi'"
 
 // unbound explains a card that no driver runs.
 func (k drm) unbound(root string) error {
 	var what, fix []string
 	for _, w := range strings.Fields(line(root, "proc/cmdline")) {
 		name, list, _ := strings.Cut(w, "=")
-		if w == "nomodeset" || strings.HasSuffix(name, "blacklist") && slices.ContainsFunc(strings.Split(list, ","), func(m string) bool { return slices.Contains(k.modules, m) }) {
-			what = append(what, "this machine starts with "+w+", which turns it off")
-			fix = append(fix, "if command -v grubby >/dev/null; then sudo grubby --update-kernel=ALL --remove-args='"+w+"'; else sudo sed -i 's/"+w+"//g' $(grep -rl '"+w+"' /etc/default/grub*) && sudo grub-mkconfig -o /boot/grub/grub.cfg; fi")
+		off := strings.Split(list, ",")
+		others := slices.DeleteFunc(slices.Clone(off), func(m string) bool { return slices.Contains(k.modules, m) })
+		if w != "nomodeset" && (!strings.HasSuffix(name, "blacklist") || len(others) == len(off)) {
+			continue
 		}
+		left, add := "", ""
+		if w != "nomodeset" && len(others) > 0 { // drivers that are turned off for another reason stay off
+			left = name + "=" + strings.Join(others, ",")
+			add = " --args='" + left + "'"
+		}
+		what = append(what, "this machine starts with "+w+", which turns it off")
+		fix = append(fix, "if command -v grubby >/dev/null; then sudo grubby --update-kernel=ALL --remove-args='"+w+"'"+add+"; else sudo sed -i 's/"+w+"/"+left+"/g' $(grep -rl '"+w+"' /etc/default/grub*) && sudo grub-mkconfig -o /boot/grub/grub.cfg; fi")
 	}
-	forbids := regexp.MustCompile(`(?m)^\s*(blacklist|install)\s+(` + strings.Join(k.modules, "|") + `)\b`)
+	help := "Hosting providers set that up on servers without a screen. Take it back and restart the machine"
+	if len(what) > 0 {
+		help += ". If the command finds no file, another boot loader has these words: systemd-boot in /etc/kernel/cmdline, others in a file below /boot"
+	}
+	names := `[[:space:]]+(` + strings.Join(k.modules, "|") + `)([[:space:]]|$)`
+	forbids := regexp.MustCompile(`(?m)^[[:space:]]*(blacklist|install)` + names)
 	files, _ := filepath.Glob(filepath.Join(root, "etc/modprobe.d/*.conf"))
 	for _, f := range files {
 		if forbids.MatchString(line(f)) {
 			what = append(what, f+" forbids it")
-			fix = append(fix, "sudo sed -i -E 's/^ *(blacklist|install) +("+strings.Join(k.modules, "|")+")/#&/' "+f)
+			fix = append(fix, "sudo sed -i -E 's/^[[:space:]]*(blacklist|install)"+names+"/#&/' "+f)
 		}
 	}
 	if len(what) > 0 {
-		return &Problem{What: "its driver does not run: " + strings.Join(what, ", and "), Fix: "Hosting providers set that up on servers without a screen. Take it back and restart the machine",
-			Command: strings.Join(fix, " && ") + " && sudo reboot"}
+		return &Problem{What: "its driver does not run: " + strings.Join(what, ", and "), Fix: help, Command: strings.Join(fix, " && ") + " && sudo reboot"}
 	}
 	release := line(root, "proc/sys/kernel/osrelease")
 	why := "it is part of this machine's kernel (" + release + "), so either its firmware is missing or the card is newer than the kernel"

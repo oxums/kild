@@ -1,6 +1,7 @@
 package container
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,11 +10,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/containerd/containerd/api/types/task"
+	containerd "github.com/containerd/containerd/v2/client"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/lu2000luk/kild/core/gpu"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -107,16 +112,45 @@ containerEdits:
 // whatever comes out of the container's own limits, too.
 func opens(t *testing.T, pid uint32, node string) bool {
 	t.Helper()
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
-	if err != nil {
-		t.Fatal(err)
-	}
-	group := "/sys/fs/cgroup" + strings.TrimSpace(strings.TrimPrefix(string(data), "0::"))
-	out, err := exec.Command("sh", "-c", `echo $$ >"$0/cgroup.procs" || { echo "cannot join $0"; exit 1; }; exec 3<>"$1"`, group, node).CombinedOutput() //nolint:gosec // this test's own paths
+	group := cgroupDir(t, pid)
+	out, err := exec.Command("sh", "-c", join+`exec 3<>"$1"`, group, node).CombinedOutput() //nolint:gosec // this test's own paths
 	if err != nil && !strings.Contains(string(out), "not permitted") {
 		t.Fatalf("open %s in %s: %v %s", node, group, err, out)
 	}
 	return err == nil
+}
+
+// join moves a shell into the cgroup $0.
+const join = `echo $$ >"$0/cgroup.procs" || { echo "cannot join $0"; exit 1; }; `
+
+func cgroupDir(t *testing.T, pid uint32) string {
+	t.Helper()
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "/sys/fs/cgroup" + strings.TrimSpace(strings.TrimPrefix(string(data), "0::"))
+}
+
+// pretend runs a program in a cgroup inside of a container's that is called
+// like the one of another container. A runtime may let a container do that.
+func pretend(t *testing.T, pid uint32, name string) {
+	t.Helper()
+	dir := filepath.Join(cgroupDir(t, pid), "kild", name)
+	cmd := exec.Command("sh", "-c", join+"echo in; exec sleep 3600", dir) //nolint:gosec // as above
+	said, err := cmd.StdoutPipe()
+	if err := errors.Join(err, os.MkdirAll(dir, 0o755), cmd.Start()); err != nil { //nolint:gosec // a cgroup
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = os.Remove(dir)
+		_ = os.Remove(filepath.Dir(dir))
+	})
+	if line, _ := bufio.NewReader(said).ReadString('\n'); line != "in\n" {
+		t.Fatalf("no program runs in %s: %s", dir, line)
+	}
 }
 
 func (b *backend) holders(ctx context.Context) string {
@@ -134,10 +168,11 @@ func gpuLive(t *testing.T, userNamespaces bool) {
 	remove := func(h string) {
 		_, _ = b.Delete(context.WithoutCancel(ctx), connect.NewRequest(&containerv1.DeleteRequest{Handle: h}))
 	}
+	var check *containerv1.HealthCheck
 	apply := func(name string, gpus uint32, maker string) string {
 		t.Helper()
 		res, err := b.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{PreferLocalImage: true, Spec: &containerv1.WorkloadSpec{WorkloadId: "kild-runtime-test-gpu-" + name,
-			Image: &containerv1.Image{Ref: "docker.io/library/alpine:3.20"}, Process: &containerv1.Process{Command: []string{"sleep", "3600"}},
+			Image: &containerv1.Image{Ref: "docker.io/library/alpine:3.20"}, Process: &containerv1.Process{Command: []string{"sleep", "3600"}}, Health: check,
 			Env: map[string]string{"MINE": "1", gpu.Visible: "all"}, Resources: &containerv1.Resources{Gpus: gpus, GpuRequest: &containerv1.GpuRequest{Vendor: maker}, MemoryBytes: 64 << 20}}}))
 		if err != nil {
 			t.Fatal(err)
@@ -155,7 +190,11 @@ func gpuLive(t *testing.T, userNamespaces bool) {
 		}
 		return task.Pid()
 	}
-	first, second, own, plain := apply("first", 1, "test"), apply("second", 1, "test"), apply("own", 1, "own"), apply("plain", 0, "")
+	first, second := apply("first", 1, "test"), apply("second", 1, "test")
+	check = &containerv1.HealthCheck{Probe: &containerv1.HealthCheck_Exec{Exec: "sleep 3600 | cat"}, IntervalMs: 200, TimeoutMs: 1000, Retries: 5, Continuous: true}
+	own := apply("own", 1, "own")
+	check = nil
+	plain := apply("plain", 0, "")
 	pids := []uint32{pid(first), pid(second), pid(own), pid(plain)}
 	if ids, err := os.ReadFile(fmt.Sprintf("/proc/%d/uid_map", pids[0])); err != nil || (strings.Fields(string(ids))[1] != "0") != userNamespaces {
 		t.Fatalf("root in the container is %q outside, %v", ids, err)
@@ -222,6 +261,18 @@ func gpuLive(t *testing.T, userNamespaces bool) {
 		t.Errorf("the containers' devices are %v and %v, %v", has[first], has[own], err)
 	}
 
+	// Containerd ends the shell of a check whose time is over, and not what that started. On a card that failed those
+	// would pile up. It also waits 10 s for their output, so five checks end in time only if they are ended before that.
+	for end := time.Now().Add(30 * time.Second); waitRunning(t, b, own).Health != containerv1.Health_HEALTH_UNHEALTHY; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("a check that never ends does not fail")
+		}
+	}
+	if list, err := os.ReadFile(cgroupDir(t, pids[2]) + "/cgroup.procs"); err != nil || len(strings.Fields(string(list))) > 8 {
+		t.Errorf("after 5 checks that ran out of time the container has the programs %q, %v; want its own and those of a check or two", list, err)
+	}
+
+	pretend(t, pids[3], first)
 	remove(first)
 	remove(own)
 	if got := b.holders(ctx); !strings.HasPrefix(got, "GPU-a= ") || !strings.HasSuffix(got, " GPU-c=") {
@@ -245,3 +296,116 @@ func TestDeviceCgroup(t *testing.T) { gpuLive(t, false) }
 
 // The same where root in the container is nobody on the machine: its hook has to work there, too.
 func TestGPUWithUserNamespaces(t *testing.T) { gpuLive(t, true) }
+
+// A shim that says nothing is what a busy machine and a kill that hangs look like. This
+// containerd is a real one, and what it says of that container depends on its release.
+// Nobody takes the container for ended or gone, nobody waits for it for ever, and what
+// it was sent gets there once its shim goes on.
+func TestShimSilent(t *testing.T) {
+	needContainerd(t)
+	b := startBackend(t, t.TempDir(), func(_ *backend, cfg map[string]any) { cfg["gpuTimeoutMs"] = 5000 })
+	if v, err := b.client.Version(t.Context()); err == nil {
+		t.Logf("containerd %s", v.Version)
+	}
+	silent := func(t *testing.T, name string) (h string, goOn func()) {
+		t.Helper()
+		res, err := b.Apply(t.Context(), connect.NewRequest(&containerv1.ApplyRequest{PreferLocalImage: true, Spec: &containerv1.WorkloadSpec{WorkloadId: "kild-runtime-test-silent-" + name,
+			Image: &containerv1.Image{Ref: "docker.io/library/alpine:3.20"}, Process: &containerv1.Process{Command: []string{"sleep", "3600"}}}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h = res.Msg.Workload.Handle
+		var shim int
+		goOn = func() { _ = syscall.Kill(shim, syscall.SIGCONT) }
+		t.Cleanup(func() {
+			if shim > 0 {
+				goOn()
+			}
+			_, _ = b.Delete(context.Background(), connect.NewRequest(&containerv1.DeleteRequest{Handle: h}))
+		})
+		waitRunning(t, b, h)
+		ctr, tsk, err := b.task(t.Context(), h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctr.SetLabels(t.Context(), withCard); err != nil { // nobody looks for the card here
+			t.Fatal(err)
+		}
+		status, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", tsk.Pid()))
+		_, parent, _ := strings.Cut(string(status), "\nPPid:")
+		if _, err := fmt.Sscan(parent, &shim); err != nil {
+			t.Fatal(err)
+		}
+		if comm, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", shim)); !strings.HasPrefix(string(comm), "containerd-shim") {
+			what := shim
+			shim = 0
+			t.Fatalf("the parent of its program is %d, %q, and no shim", what, comm)
+		}
+		if err := syscall.Kill(shim, syscall.SIGSTOP); err != nil {
+			t.Fatal(err)
+		}
+		return h, goOn
+	}
+	t.Run("stop", func(t *testing.T) {
+		t.Parallel()
+		h, goOn := silent(t, "stop")
+		time.AfterFunc(10500*time.Millisecond, goOn) // four answers of 2 s each are late by then, and the signal waits for up to 5 s
+		if _, err := b.Stop(t.Context(), connect.NewRequest(&containerv1.StopRequest{Handle: h, GracePeriodMs: 1})); err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) { // a sleep that is a container's first program ignores SIGTERM, so both have to get there
+			_, tsk, err := b.task(t.Context(), h)
+			if err != nil || tsk == nil {
+				t.Fatalf("its task is %v, %v", tsk, err)
+			}
+			if st, err := tsk.Status(t.Context()); err == nil && st.Status == containerd.Stopped {
+				break
+			} else if time.Now().After(end) {
+				t.Fatalf("it was stopped, and is still %s, %v", st.Status, err)
+			}
+		}
+	})
+	t.Run("removal", func(t *testing.T) {
+		t.Parallel()
+		h, goOn := silent(t, "removal")
+		defer time.AfterFunc(time.Minute, goOn).Stop() // should its removal wait for the shim
+		if err := b.remove(t.Context(), h, true); !errors.Is(err, errHangs) {
+			t.Errorf("while its shim is silent its removal says %v", err)
+		}
+		if _, err := b.load(t.Context(), b.client, h); err != nil {
+			t.Errorf("it still runs, and its record says %v", err)
+		}
+		goOn()
+		if err := b.remove(t.Context(), h, true); err != nil {
+			t.Errorf("after that its removal says %v", err)
+		}
+	})
+}
+
+// A containerd that hangs itself sends no signal. Then the backend does, and only to
+// what is in the container's cgroup.
+func TestKilledByHand(t *testing.T) {
+	here := strings.TrimPrefix(cgroupDir(t, uint32(os.Getpid())), "/sys/fs/cgroup") //nolint:gosec // a process's number
+	if here == "/" {
+		t.Skip("this test is in no cgroup, so nothing it starts would be ended")
+	}
+	for cgroup, want := range map[string]syscall.Signal{here: syscall.SIGKILL, "/kild/k-web": syscall.SIGTERM} {
+		cmd := exec.Command("sleep", "600")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		h := &hanging{state: task.Status_RUNNING, pid: uint32(cmd.Process.Pid)} //nolint:gosec // as above
+		b := h.backend(t, withCard)
+		c := h.store.has["k-x"]
+		c.Spec = &anypb.Any{Value: fmt.Appendf(nil, `{"linux": {"cgroupsPath": %q}}`, cgroup)}
+		h.store.has["k-x"] = c
+		if err := removal(t, b); !errors.Is(err, errHangs) {
+			t.Errorf("its removal says %v", err)
+		}
+		_ = cmd.Process.Signal(syscall.SIGTERM) // the first signal is the one that counts
+		_ = cmd.Wait()
+		if got := cmd.ProcessState.Sys().(syscall.WaitStatus).Signal(); got != want {
+			t.Errorf("with the container's cgroup %s a program in %s got %v, want %v", cgroup, here, got, want)
+		}
+	}
+}

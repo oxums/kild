@@ -13,6 +13,7 @@ import (
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/pkg/cio"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/sdk/go/cutoff"
 )
@@ -138,7 +139,17 @@ func (b *backend) runProcess(ctx context.Context, ctr containerd.Container, t co
 	if err != nil {
 		return -1, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("exec in %s: %w", ctr.ID(), err))
 	}
-	defer func() { _, _ = p.Delete(context.WithoutCancel(ctx), containerd.WithProcessKill) }()
+	info, _ := ctr.Info(ctx, containerd.WithoutRefreshedMetadata)
+	withGPU := info.Labels[gpu.Label] != ""
+	defer func() {
+		ctx, cancel := b.limited(context.WithoutCancel(ctx), info.Labels) // one that waits for a card that failed does not end, whatever it is sent
+		defer cancel()
+		if _, err := p.Delete(ctx, containerd.WithProcessKill); err != nil { // it may still write something, and by then the caller is gone
+			p.IO().Cancel()
+			p.IO().Wait()
+			_ = p.IO().Close()
+		}
+	}()
 	wait, err := p.Wait(ctx)
 	if err != nil {
 		return -1, connect.NewError(connect.CodeInternal, err)
@@ -165,10 +176,33 @@ func (b *backend) runProcess(ctx context.Context, ctr containerd.Container, t co
 	}
 	select {
 	case st := <-wait:
-		p.IO().Wait() // flush the last output
-		code, _, _ := st.Result()
-		return int32(code), nil //nolint:gosec // exit codes fit
+		flushed := make(chan struct{})
+		go func() { p.IO().Wait(); close(flushed) }()
+		select {
+		case <-flushed:
+		case <-ctx.Done(): // something it left behind goes on with its output
+		}
+		if code, _, err := st.Result(); err == nil || !timeOver(ctx) { // with an error it may still run
+			return int32(code), nil //nolint:gosec // exit codes fit
+		}
+		<-ctx.Done()
 	case <-ctx.Done():
+	}
+	if !withGPU {
 		return -1, ctx.Err()
 	}
+	left := gpu.ProgramsOf(p.Pid())
+	if started == nil { // a check, or a tool of Kild's own. Containerd ends only its first program, and then waits for the output of the others
+		left.Kill(spec.Linux.CgroupsPath)
+	}
+	return -1, &overtime{ctx.Err(), left}
 }
+
+// overtime is the error of a command in a workload with a GPU whose time was over
+// before it ended, with the programs that ran then.
+type overtime struct {
+	error
+	programs interface{ Hang() bool }
+}
+
+func (o *overtime) Unwrap() error { return o.error }

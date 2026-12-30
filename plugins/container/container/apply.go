@@ -686,6 +686,9 @@ func (b *backend) remove(ctx context.Context, handle string, all bool) error {
 
 // taskLeft explains a task that could not be deleted, with the command for the host.
 func taskLeft(handle, ns string, running bool, err error) error {
+	if errors.Is(err, errHangs) { // a kill by hand changes nothing, and would keep gVisor's shim busy
+		return fmt.Errorf("%s cannot be deleted yet: %w", handle, err)
+	}
 	if running {
 		return fmt.Errorf("containerd could not kill the task of %s: %w. Its process is stuck: kill it on the host with `sudo ctr -n %s tasks kill --signal SIGKILL --all %s`, then delete it here again",
 			handle, err, ns, handle)

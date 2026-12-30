@@ -18,7 +18,7 @@ func TestGPUSupport(t *testing.T) {
 	dir := t.TempDir()
 	for name, script := range map[string]string{
 		"new":   `case "$1" in --version) echo "runsc version release-20261229.0"; echo "spec: 1.2.0";; nvproxy) printf '550.90.07\n580.95.05\n580.126.09\n';; esac`,
-		"old":   `echo "runsc version release-20260518.0"`,
+		"old":   `echo "runsc version release-20261109.0"`,
 		"own":   `echo "runsc version VERSION_MISSING"`,
 		"plain": `case "$1" in --version) echo "runsc version release-20261229.0";; *) echo "nvproxy is not linked into this binary" >&2; exit 1;; esac`,
 	} {
@@ -35,11 +35,12 @@ func TestGPUSupport(t *testing.T) {
 		{"new", "", nil, "Release 20261229.0"},
 		{"new", "580.99.01", nil, "It knows 580.95.05, 580.126.09"},
 		{"new", "999.1", nil, "It knows 550.90.07, 580.95.05, 580.126.09"},
-		{"old", "580.95.05", nil, "from release 20260525.0 on, and this one is 20260518.0"},
+		{"old", "580.95.05", nil, "from release 20261116.0 on, and this one is 20261109.0"},
 		{"own", "580.95.05", nil, "does not say which release"},
 		{"plain", "580.95.05", nil, "built without support for GPUs"},
 		{"none", "580.95.05", nil, "not installed"},
-		{"new", "580.95.05", []string{"--debug", "--ignore-cgroups=false"}, "knows the driver"},
+		{"new", "580.95.05", []string{"--debug", "--ignore-cgroups=false", "--device-cgroup=enforce"}, "knows the driver"},
+		{"new", "580.95.05", []string{"--device-cgroup=best-effort"}, "breaks out of its sandbox"},
 		{"new", "580.95.05", []string{"--nvproxy-docker"}, "lets an image ask for every GPU"},
 		{"new", "580.95.05", []string{"--ignore-cgroups=true"}, "Take it out of More runsc flags"},
 	} {

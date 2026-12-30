@@ -407,6 +407,7 @@ type spy struct {
 	vmLists atomic.Int64                    // how often the engine looked at the virtual machines
 	onList  func([]*containerv1.Workload)   // may change what the backend reports (wake_test.go)
 	onStop  func(workload string)           // before a stop or a delete reaches the backend (workflow_seam_test.go)
+	noStop  func(workload string) error     // a refusal of the backend, before each stop reaches it (pause_test.go)
 	applied []*containerv1.ApplyRequest
 }
 
@@ -521,6 +522,14 @@ func (c *spyContainer) List(ctx context.Context, req *connect.Request[containerv
 }
 
 func (c *spyContainer) Stop(ctx context.Context, req *connect.Request[containerv1.StopRequest]) (*connect.Response[containerv1.StopResponse], error) {
+	c.s.mu.Lock()
+	refuse, wid := c.s.noStop, c.s.handles[req.Msg.Handle]
+	c.s.mu.Unlock()
+	if refuse != nil {
+		if err := refuse(wid); err != nil {
+			return nil, err
+		}
+	}
 	c.s.stopping(req.Msg.Handle, "SIGTERM to")
 	return c.ContainerServiceClient.Stop(ctx, req)
 }

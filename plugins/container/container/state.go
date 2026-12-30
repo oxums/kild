@@ -32,6 +32,7 @@ const (
 	labelRunAs    = "kild.run-as"     // "uid:gid" the process runs as (Workload.user)
 	labelImageCmd = "kild.image-cmd"  // the image's entrypoint+cmd, JSON (Workload.image_command)
 	labelStart    = "kild.start"      // startLabel (Workload.start)
+	labelHangs    = "kild.hangs"      // the process that did not end when it was killed (endWithGPU)
 	extSpec       = "kild.spec"
 )
 
@@ -161,6 +162,9 @@ func (b *backend) describe(ctx context.Context, c containerd.Container) (*contai
 		default: // its shim did not answer: not known, which is not the same as failed
 			w.State, w.Message = containerv1.WorkloadState_WORKLOAD_STATE_UNSPECIFIED, "containerd reports the task in state "+string(st.Status)
 		}
+	}
+	if w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING && hangs(info.Labels, task) {
+		w.State, w.Message = containerv1.WorkloadState_WORKLOAD_STATE_STOPPING, errHangs.Error()
 	}
 	b.mu.Lock()
 	if b.stopping[c.ID()] && w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {

@@ -381,12 +381,15 @@ func TestGPUNeedsNative(t *testing.T) {
 			t.Errorf("switched off, it says %v", d.Errors)
 		}
 	}
-	vm := &backend{fl: Flavor{VM: savedVM{}}}
+	vm := &backend{env: &sdk.Env{}, fl: Flavor{VM: savedVM{}}}
 	if _, err := vm.cfg.Set([]byte(`{"gpu": true}`)); err != nil { // its form has no such switch, the API does not mind
 		t.Fatal(err)
 	}
 	if d := vm.validateSpec(&containerv1.WorkloadSpec{WorkloadId: "w", Resources: &containerv1.Resources{Gpus: 1}}); !slices.ContainsFunc(d.Errors, func(e *componentv1.FieldError) bool { return strings.Contains(e.Message, "to a virtual machine") }) {
 		t.Errorf("a virtual machine is given a GPU: %v", d.Errors)
+	}
+	if vm.newGPU(*vm.cfg.Get(), nil).Settings.GPU {
+		t.Error("a virtual machine's backend looks for cards")
 	}
 }
 

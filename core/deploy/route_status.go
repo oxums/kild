@@ -194,7 +194,7 @@ func portOf(in routeInfo, st *ingressv1.RouteStatus, now time.Time, phase listen
 		p.State, p.Message = PortError, st.Message
 	case p.Endpoints == 0 && !st.UpstreamHealthy && in.asleep:
 		p.State = PortAsleep
-		p.Message = "The service is asleep and nothing wakes it from UDP (only web requests and TCP connections do). Wake it from its menu, or turn sleeping off in its Settings › Sleep."
+		p.Message = "The service is asleep and nothing wakes it from UDP (only web requests and TCP connections do). Start it from its menu, or turn sleeping off in its Settings › Sleep."
 	case p.Endpoints == 0 && !st.UpstreamHealthy:
 		p.State = PortNoReplica
 		p.Message = fmt.Sprintf("The router listens on %s port %d, but no replica of the service is running to send connections to, so they are closed at once. "+

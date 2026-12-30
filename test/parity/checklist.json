@@ -629,7 +629,7 @@
     },
     {
       "id": "envs.sleep-schedule",
-      "title": "Sleep schedules: whole environments sleep and wake by time zone, with excludes, Wake now and Sleep now",
+      "title": "Sleep schedules: whole environments sleep and wake by time zone, with excludes, Start and Sleep now",
       "row": "Serverless mode, cron jobs, pre-deploy command",
       "phase": "P2b",
       "area": "envs",

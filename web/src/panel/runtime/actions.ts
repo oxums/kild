@@ -50,7 +50,7 @@ registerActions([
     title: (c) => (res(c) ? `Start “${res(c)!.name}”` : "Start"),
     group: "Service",
     icon: Play,
-    keywords: ["serverless", "wake up", "cold start", "resume"],
+    keywords: ["serverless", "wake up", "wake now", "cold start", "resume"],
     when: (c) => !cannotWake(res(c)),
     disabled: (c) => one(c) || cannotWake(res(c)),
     run: (c) => wakeNow(envOf(c), c.targets[0]!),

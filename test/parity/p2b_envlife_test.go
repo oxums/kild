@@ -176,12 +176,12 @@ func TestEnvsSleepSchedule(t *testing.T) {
 		t.Errorf("an excluded service went %s", st.State)
 	}
 
-	// Wake now overrides the schedule for a while; Sleep now ends that.
+	// Start overrides the schedule for a while; Sleep now ends that.
 	c.ok(t, "POST", p.envPath()+"/wake", map[string]any{"hours": 1}, nil)
 	p.waitActive(t, web)
 	c.ok(t, "GET", sp, nil, &v)
 	if !v.Awake {
-		t.Error("after Wake now the schedule still wants it asleep")
+		t.Error("after Start the schedule still wants it asleep")
 	}
 	c.ok(t, "POST", p.envPath()+"/sleep", nil, nil)
 	p.waitStatus(t, web, "sleeping after Sleep now", func(s status) bool { return s.State == "sleeping" })

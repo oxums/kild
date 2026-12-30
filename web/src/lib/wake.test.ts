@@ -14,8 +14,11 @@ describe("a wake in the dashboard", () => {
     expect(wakeLabel("Waking up: waiting for a machine that can run it", undefined)).toBe("Waiting for room…");
     expect(wakeLabel("Waking up: pulling its image", undefined)).toBe("Pulling…");
     expect(wakeLabel("Waking up: pulling its image", pull({}))).toBe("Pulling 42%");
-    expect(wakeStep("Waking up: pulling its image", pull({}))).toMatch(/^Pulling its image: 42/);
-    expect(wakeStep("Waking up: waiting for its health check", pull({ phase: "done" }))).toMatch(/health check/);
+    expect(wakeStep("Waking up: pulling its image", pull({}))).toMatch(/^Pulling 42/);
+    expect(wakeStep("Waking up: waiting for a machine that can run it", undefined)).toMatch(/machine/);
+    // Short steps say nothing: also while it is looked up whether the image is there.
+    expect(wakeStep("Waking up: waiting for its health check", pull({ phase: "done" }))).toBe("");
+    expect(wakeStep("Waking up: starting", pull({ phase: "resolving" }))).toBe("");
   });
   it("tells a failed wake from one that goes on and from sleep", () => {
     expect(wakeFailure("sleeping", "Could not wake up: the disk filled up")).toBe("The disk filled up");

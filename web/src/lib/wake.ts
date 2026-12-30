@@ -19,15 +19,12 @@ export function wakeLabel(message: string | undefined, pull: ImagePull | undefin
   return /machine/i.test(message ?? "") ? "Waiting for room…" : "Waking…";
 }
 
-/** The banner's line: what it does now, with how far a pull is. */
+/** What a wake waits for where that can take minutes: its image, with how far the pull is, or a machine. "" while it just starts. */
 export function wakeStep(message: string | undefined, pull: ImagePull | undefined): string {
   if (pullActive(pull) && pull.phase !== "resolving") {
     if (pull.phase === "extracting") return "Unpacking its image.";
-    return ["Pulling its image: " + (pull.totalBytes > 0 ? pullSize(pull) : "finding its size"), etaLabel(pull.etaMs)].filter(Boolean).join(" · ");
+    return ["Pulling " + (pull.totalBytes > 0 ? pullSize(pull) : "its image"), etaLabel(pull.etaMs)].filter(Boolean).join(" · ");
   }
-  const step = (message ?? "").replace(/^waking up:?\s*/i, "");
-  if (/pulling/i.test(step)) return "Pulling its image: it was not on this machine.";
-  if (/machine/i.test(step)) return "Waiting for a machine that can run it.";
-  if (/health/i.test(step)) return "It runs; waiting for its health check.";
-  return "Starting; waiting requests are answered next.";
+  if (/pulling/i.test(message ?? "")) return "Pulling its image: it was not on this machine.";
+  return /machine/i.test(message ?? "") ? "Waiting for a machine that can run it." : "";
 }

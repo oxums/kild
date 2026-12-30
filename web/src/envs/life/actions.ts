@@ -1,4 +1,4 @@
-// envlife actions: history, lifetime, sleep schedule, sleep/wake now,
+// envlife actions: history, lifetime, sleep schedule, sleep now, start,
 // branching. One behaviour for the palette, the environment pill's context
 // menu and buttons; imported by ../actions.ts. Dialogs load lazily (LifeHost).
 import {

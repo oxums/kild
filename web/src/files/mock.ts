@@ -213,7 +213,7 @@ export function mockFiles(): FilesApi {
     },
     async replicas(id): Promise<ReplicasInfo> {
       await delay(60);
-      if (asleep(id)) return { replicas: [], shell: false, files: false, portForward: false, filesReason: "API is asleep (scaled to zero after 15 minutes without traffic). Wake it from its panel, or send it a request, to browse its files." };
+      if (asleep(id)) return { replicas: [], shell: false, files: false, portForward: false, filesReason: "API is asleep (scaled to zero after 15 minutes without traffic). Start it from its panel, or send it a request, to browse its files." };
       return { replicas: replicasOf(id), shell: true, files: true, portForward: true };
     },
     async readText(id, path) {

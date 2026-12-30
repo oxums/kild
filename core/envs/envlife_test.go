@@ -48,7 +48,7 @@ func TestScheduleWindows(t *testing.T) {
 			t.Errorf("%s: awake=%v, want %v", c.when, got, c.want)
 		}
 	}
-	// Wake now overrides; disabled is always awake.
+	// Start overrides; disabled is always awake.
 	until := at(t, "2026-12-19 13:00", "Europe/Rome")
 	s.WakeUntil = &until
 	if !s.Awake(at(t, "2026-12-19 12:00", "Europe/Rome")) {

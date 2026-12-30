@@ -45,8 +45,10 @@ function Strip({ show, look, lead, text, part = 0, inTab, children }: { show: bo
           animate={{ height: "auto", opacity: 1 }}
           exit={{ height: 0, opacity: 0 }}
           transition={spring}
+          data-strip
+          tabIndex={-1}
           // The panel's gap below it is inside what folds: outside, the panel would jump by it when the strip comes and goes.
-          className={cn("-mx-1 shrink-0 overflow-hidden px-1", !inTab && "-mb-4")}
+          className={cn("-mx-1 shrink-0 overflow-hidden px-1 outline-none", !inTab && "-mb-4")}
         >
           <div className="pb-4">
             <AutoHeight>
@@ -104,6 +106,7 @@ export function SilentBanner({ resource }: { resource: Resource }) {
 }
 
 export function SleepBanner({ envId, resource }: { envId: string; resource: Resource }) {
+  const bouncy = useSpring("bouncy");
   const status = resource.status;
   const waking = isWaking(resource);
   const pull = usePull(waking ? status?.deploymentId : undefined);
@@ -114,7 +117,7 @@ export function SleepBanner({ envId, resource }: { envId: string; resource: Reso
       show={status?.state === "sleeping"}
       look={waking ? "waking" : failed ? "failed" : "sleeping"}
       lead={waking ? "Waking up…" : failed ? "Couldn't wake up" : "Sleeping"}
-      text={waking ? (pullActive(pull) || /pulling|machine/i.test(status?.message ?? "") ? ` ${wakeStep(status?.message, pull)}` : "") : failed ? `${restOf(status?.message, "Could not wake up")} The next request tries again.` : restOf(status?.message || "the next request or connection wakes it", "Sleeping")}
+      text={waking ? ` ${wakeStep(status?.message, pull)}`.trimEnd() : failed ? `${restOf(status?.message, "Could not wake up")} The next request tries again.` : restOf(status?.message || "the next request or connection wakes it", "Sleeping")}
       part={pullActive(pull) ? (pullFraction(pull) ?? 0) : 0}
     >
       {failed && status && (
@@ -122,11 +125,23 @@ export function SleepBanner({ envId, resource }: { envId: string; resource: Reso
           Logs
         </Button>
       )}
-      {!waking && (
-        <Button size="xs" variant="primary" icon={Play} onClick={() => void wakeNow(envId, resource.id)}>
-          {failed ? "Try again" : "Start"}
-        </Button>
-      )}
+      <AnimatePresence initial={false} mode="popLayout">
+        {!waking && (
+          <motion.span key="start" className="flex" initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} transition={bouncy}>
+            <Button
+              size="xs"
+              variant="primary"
+              icon={Play}
+              onClick={(e) => {
+                e.currentTarget.closest<HTMLElement>("[data-strip]")?.focus(); // the button goes: the keyboard stays here
+                void wakeNow(envId, resource.id);
+              }}
+            >
+              {failed ? "Try again" : "Start"}
+            </Button>
+          </motion.span>
+        )}
+      </AnimatePresence>
     </Strip>
   );
 }

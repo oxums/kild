@@ -142,6 +142,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 3 | `swap` (D408, D409, D417 to D419) | Swap shared out by memory priority, or left to the system; fewer services put to sleep to protect a machine | nothing; protocol numbers next to `gpu` |
 | 3 | `askaccess` (D386, D387) | A coding sandbox asks for a host it may not reach: a card in the chat, or a model answers | `fx` (OXU-687) |
 | 3 | `tsnodes` (D463 to D465) | Nodes connect over Tailscale: a third choice, the tailnet's machines to pick from, the node port open on the tailnet alone | `nodehttps` (merged) |
+| 3 | `sleeppause` (D466) | A sleeping service is frozen instead of stopped, where its container backend can | nothing; protocol numbers next to `swap` |
 | 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
 | 3 | `couchdb` (D385) | CouchDB holds the system database; the server works on a copy | every other package, so the tables are settled |
 
@@ -174,7 +175,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D386 and D387 `askaccess`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D408, D409 and D417 to D419 `swap`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D436 to D439 `portvia`, D463 to D465 `tsnodes`, D440 to D444 `issues2` | one each; a second one is D466 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D386 and D387 `askaccess`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D408, D409 and D417 to D419 `swap`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D436 to D439 `portvia`, D463 to D465 `tsnodes`, D466 `sleeppause`, D440 to D444 `issues2` | one each; a second one is D467 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -182,6 +183,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | `container.v1 FingerprintResponse` | 8 `gpus` (the inventory) | `gpu` |
 | `container.v1 WorkloadStats` | 15 `gpus` | `gpu` |
 | `container.v1` | `Resources` 11; `WorkloadStats` 16 to 19; `Capabilities` 24 and 25; rpc `Reclaim` | `swap` |
+| `container.v1` | `Capabilities` 26 and 27; rpc `Pause` and `Unpause`; in `Workload` the next free number after those of `swap` | `sleeppause` |
 | `container.v1 WorkloadSpec` | nothing; 21 and up stay free (17 to 20 are taken) | |
 | `live.v1 ResourceMetrics` | 14 `gpu_percent`, 15 `gpu_memory_bytes`, 16 `gpu_memory_total_bytes` | `gpu` |
 | `volume.v1` | rpc `SnapshotGroup`; `Capabilities` 11 `snapshot_group` (8 stays reserved) | `timetravel` |
@@ -2019,6 +2021,47 @@ Settings: `coding.access.mode` (ask, model, never), `coding.access.model` (empty
 
 **Sources.** Tailscale on key expiry, auth keys, trust credentials, Tailscale SSH (tailscale.com/docs/features/access-control/key-expiry, …/auth-keys, tailscale.com/docs/reference/trust-credentials, tailscale.com/docs/features/tailscale-ssh), read 2026-12-30. k3s joins nodes over Tailscale with a key in `--vpn-auth` and marks it experimental (docs.k3s.io/networking/distributed-multicloud, read as a summary); a report on k3s where a restart of tailscaled silently cut a node off (dev.to/ryan0215), the reason for edge case 1. The builder reads how Coolify, Dokploy and Portainer offer Tailscale for their servers before drawing the card.
 
+#### `sleeppause`: pause a service instead of stopping it (D466)
+
+**State.** Asked for by the owner on 2026-12-30: "add a setting to services running on container backends that support it: Pause when sleeping, when enabled use cgroups pause instead of stopping and restarting". Checked against the code the same day; pros and cons were told to the owner. The details are this plan's.
+
+**What there is.** Falling asleep (`Sleep` in `core/deploy/sleep.go`) moves the routes to the activator, waits `setSettle`, then `stopWorkloads` stops and deletes the replicas, gives back their volumes and takes them off the network. Waking (`start` in `wake.go`) places them, applies them again and waits until they are ready. The container contract has no pause. Backends already read a paused container as RUNNING (c/container `state.go`, c/docker `service.go`).
+
+**Decision D466: with `pauseWhenSleeping`, a sleeping service is frozen where it is, and Kild stops it for real whenever somebody needs what it holds.** The deployment is Sleeping all the same: same state, events, pages and webhooks, and nothing new for whoever reads them. Two new calls in `container.v1`, `Pause` and `Unpause`, both safe to repeat, and a capability that says whether a backend has them, with the reason when not. Off by default, per service, applied without a restart (impact `none`): it counts the next time the service falls asleep, and switching it off stops one that is frozen.
+
+| Backend | How |
+|---|---|
+| c/container | containerd's task pause (the cgroup freezer through runc or crun) |
+| c/docker, Podman | The daemon's own pause; rootless Podman needs cgroup v2 |
+| c/gvisor | `runsc pause` through its shim, once F59 is settled; else the capability is off |
+| c/microvm | Firecracker pauses the machine, once F60 is settled; else off |
+| c/kubernetes, c/kvm | Not possible: a cluster has no such call, and virtual machines do not sleep |
+
+**What it gives and what it costs**, as the guide says it. *For*: awake in milliseconds instead of seconds; caches, sessions in memory and open connections stay; no work at the start. *Against*: its memory stays in use, only CPU is saved; timers and jobs in it stand still, as when it is stopped; its clock jumps, so a database connection it kept may be dead at the other end; a leak in it is not cured by a nap.
+
+**Everything that takes a sleeping service for a stopped one.** This is the risk of the package. One function, `settle` (thaw, then stop as today), is called before each of them, and a test goes through the list: a new version replaces it; stop, pause (D128), delete; its settings, variables or files change; a restore, a volume moved, resized or taken by another; time travel; a node that is emptied or its role changed; an upgrade of a database it belongs to; the network, egress rules or limits it runs with change. The builder searches for every use of `DeploySleeping`, `stopWorkloads`, volume leases and `forgetPlaces` and writes down for each why it is right. Where in doubt: settle.
+
+**Memory.** A frozen service holds its memory, so placement goes on counting it, and the host's protection (`memory_pressure.go`) stops frozen services first, before it puts any running one to sleep; that is no event and no notice, since they were asleep already. The `swap` package (D418) may move their cold memory out before; this package leaves it one function to ask which services are frozen. `deploy.sleep.pause_max` (0: no limit) stops a frozen one after that long.
+
+**Edge cases, each with a test.**
+1. A frozen program gets no SIGTERM, only SIGKILL (the kernel's v2 freezer holds back signals that are not fatal). Every backend thaws before it sends the stop signal, also when somebody else froze the container; else it waits for the grace period and dies without saving.
+2. The machine or the container component restarted, the container is gone or was thawed by hand: waking starts it the usual way; one that runs although its service sleeps is frozen again, or woken when it has traffic.
+3. The server dies between the change of state and the freeze, or the thaw and the new routes: the next pass finishes it. A thaw that fails ends in a normal start, never in a service that hangs.
+4. Several replicas: all frozen or none. One that cannot be frozen: all are stopped, as today, with one line in the log.
+5. Private traffic: the kernel accepts connections for a frozen program and nobody answers. The names on the private network stay, the counters of frozen services are read every `deploy.sleep.pause_check` (1 s), and new bytes wake it. So private traffic wakes a paused service, which a stopped one cannot do. The same for UDP and for connections that were open before. Kild's own probes, keepalives and closing of the far end must not: noise as in `deploy.sleep.idle_bytes`, judged for one check.
+6. Health and liveness checks, the port watcher (`listen.go`) and Docker's own health checks do not run while it is frozen, and a check that failed in that time restarts nothing after the thaw.
+7. Awake means: thawed, its readiness check passed once (`healthcheckPath`), then the held requests go. No Starting page for a thaw that takes less than `deploy.sleep.page_after`.
+8. The terminal, exec, the file browser on a container and dumps of a database: runc refuses an exec in a paused container. They wake it first, as they do with one that sleeps.
+9. Metrics show memory and no CPU; logs are followed without a gap; the time asleep is no hole in its uptime.
+10. A sleep in the middle of a write, an old version kept for workflow runs (`hold.go`, stopped as today), cron services (never), a rollout, functions with a container of their own (the same setting), an environment that sleeps as a whole.
+11. A backend that cannot: the switch is not shown; set through the API or a project file, it does nothing and one line under it says why, as `sleepWhenIdle` does on Kubernetes. A service that moves to such a backend keeps the setting.
+
+**On screen.** *Pause when sleeping*, a switch right below *Sleep when idle* and *Sleep after*: "Wakes in milliseconds. Keeps its memory while it sleeps." No new state, colour or badge; the deployment's line says "Asleep, paused". `kild service set <service> pauseWhenSleeping=true`, project files and the assistant know it, as every setting of a service.
+
+**Order of work.** One package, one landing. Contract, backends and their conformance tests; `settle` and its list; wake and private traffic; screen, guide with the table of pros and cons and Troubleshooting. Tests with real runtimes only in CI (`linux-root`, the Docker and Podman jobs, KVM). Then a fresh review at max that looks for places where a frozen service is taken for a stopped one.
+
+**Sources.** The kernel's freezer (docs.kernel.org/admin-guide/cgroup-v2, `cgroup.freeze`; the commit that added it: tasks can be killed, other signals wait), read as a summary on 2026-12-30. OpenFaaS paused idle functions with it: CPU stops, memory and network stay (openfaas.com/blog/fine-tuning-the-cold-start). Knative's container-freezer (github.com/knative-sandbox/container-freezer). `runsc` has pause and resume, and its shim calls them (pkg.go.dev/gvisor.dev/gvisor/pkg/shim). The builder reads these and the issues about them before the contract is written.
+
 #### `buildmachine`: any computer builds for the instance (D397)
 
 **State.** Asked for by the owner on 2026-12-27, for the next milestone. Not started. The commands, the two questions, "online only while it runs", renaming and unregistering from the UI, no build cache on the machine by default and `clear` are the owner's. The rest is this plan's.
@@ -2559,6 +2602,8 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F56 | c/container counts file cache as memory in use | `swap` | **Partly** (read 2026-12-30): `memory.current` less `inactive_file`, so cache in use counts. The gain of a sleep has to come from `anon` and `shmem`; what graphs and right-sizing show stays |
 | F57 | An OAuth client with the scope `auth_keys` makes a one-off, pre-approved key, and whether that key has to carry a tag | `tsnodes` | Tailscale's API reference first; then by a person with a real tailnet |
 | F58 | The network between machines carries full packets inside Tailscale's MTU of 1280, over IPv4 and over IPv6 | `tsnodes` | A test with real WireGuard over an interface of 1280 in the root network tests |
+| F59 | runsc behind containerd's shim pauses and goes on with open connections and timers intact | `sleeppause` | A test with real gVisor in `linux-root`, before its capability is on |
+| F60 | A paused Firecracker machine goes on after an hour with its network and clock usable | `sleeppause` | A test in the KVM job, with a short pause and a clock that is checked |
 
 ## Exit (lead, after each wave and after all)
 

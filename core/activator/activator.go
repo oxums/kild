@@ -240,7 +240,7 @@ func (a *Activator) serveHTTP(l *listener, w http.ResponseWriter, r *http.Reques
 	var err error
 	if load {
 		var waits bool
-		if addr, took, waits, err = a.awaitPage(r.Context(), l); waits {
+		if addr, took, waits, err = a.awaitPage(r, l); waits {
 			if a.page(l, w, r, PageWaking, nil) {
 				return
 			}

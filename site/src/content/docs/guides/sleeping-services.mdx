@@ -22,7 +22,7 @@ API: `POST /v1/resources/{id}/sleep` and `POST /v1/resources/{id}/wake`. A wake 
 
 ## What a visitor sees
 
-A service that wakes within `deploy.sleep.page_after` (5 seconds) answers as if it had been awake. If it takes longer, a browser that opens a page of it gets the page titled **Starting**. It looks like the page of a build: it counts down, loads again every 5 seconds (`router.pages.deploying_retry`) and shows the service as soon as it answers. It says what it waits for:
+A service that wakes within `deploy.sleep.page_after` (5 seconds) answers as if it had been awake. If it takes longer, a browser that opens a page of it gets the page titled **Starting**. It looks like the page of a build: it looks again every 5 seconds (`router.pages.deploying_retry`), and Kild holds that request, so the service appears the moment it is ready. It says what it waits for:
 
 | The page says | Meaning |
 |---|---|
@@ -66,9 +66,9 @@ A wake never asks the registry while the image is on the machine, also when `pul
 Most of a wake is the service's own start.
 
 1. Look at the deploy logs: "Awake in 3.2s" is the whole wait.
-2. **Give it a health check that says when it is ready**, not one that is slow itself. While a service starts, Kild asks at least every half second, and every second once that takes longer than five (`healthDefaults` of the container component), so it is seen soon after it is ready.
+2. **Give it a health check that says when it is ready**, not one that is slow itself. While a service starts, Kild asks at least every half second, and every second once that takes longer than five, whatever the interval of its liveness checks is. An HTTP check that hangs for a second is asked again beside the first.
 3. **Without a health check** it gets its first request as soon as it listens on its port, or after `deploy.sleep.listen_wait` (10 seconds).
-4. **Docker** needs version 25 or newer for the quick first checks. Older versions and Podman wait a whole interval (`deploy.health.probe_interval`, 2 seconds) before the first one.
+4. **On other container components:** Docker 25 and newer, and Podman, check every half second all the time a service starts. An older Docker waits a whole interval between checks: `deploy.health.probe_interval` (2 seconds), or the liveness interval (30 seconds) if liveness checks are on. Kubernetes checks every second.
 5. If it takes long to start whatever you do, raise **Sleep after**, or turn off **Sleep when idle**.
 
 ## Settings
@@ -82,6 +82,9 @@ Most of a wake is the service's own start.
 | `deploy.sleep.retry_after` | 30 s | After a failed wake, requests get its reason for this long before one tries again (at least 10 s) |
 | `deploy.sleep.machine_wait` | 10 min | How long a wake waits for a machine |
 | `deploy.sleep.listen_wait` | 10 s | Without a health check: how long it waits for the port |
+| `healthDefaults.firstMs`, `soonMs` (container component) | 0.1 s, 0.5 s | How soon a service that starts is checked first, and the longest wait between checks |
+| `healthDefaults.laterAfterMs`, `laterMs` (container component) | 5 s, 1 s | After this long it is checked less often, at least this often |
+| `healthDefaults.firstMs` (Docker, Kubernetes) | 0.5 s, 1 s | How often it is checked while it starts |
 | `deploy.start.prepare_timeout` | 30 min | How long pulling the image may take |
 | `pullStallMs` (container component) | 2 min | A pull that receives nothing for this long is ended |
 | `image.gc.needed_when_full` (on the machine) | on | A full disk may take needed images last |
@@ -97,7 +100,7 @@ Its **Deployments** tab says why it sleeps, and has **Start**:
 | **no traffic for 10m** | **Sleep when idle** is on | Raise **Sleep after**, or turn it off, in **Settings › Resources** |
 | **put to sleep by hand** | Somebody used **Sleep now** or `kild sleep` | **Start** |
 | **on the environment's schedule** | The environment has a sleep schedule | Change the schedule, or exclude the service from it |
-| **the environment was put to sleep** | Somebody put the whole environment to sleep | Wake the environment |
+| **the environment was put to sleep** | Somebody put the whole environment to sleep | Start the environment from its menu |
 | **the environment's lifetime ended** | It is a temporary environment | Extend its lifetime |
 | **the host ran low on memory** | Kild stopped it before the system would have killed something | Raise its **Memory priority**. How much memory was left is in its deploy logs and in the activity |
 

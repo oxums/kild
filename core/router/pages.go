@@ -204,6 +204,8 @@ func NormalizeCIDR(s string) string {
 // request. At 0 the page fetches itself again: the same kind of page swaps its
 // title and text in place and counts down again; anything else (the app is
 // back, or another page) replaces it. Without scripts a meta refresh reloads.
+// The waking page asks at once and the activator holds that request (Prefer: wait)
+// while it counts down, so it is replaced the moment the service is up.
 // [[kind]], [[title]], [[text]] and [[foot]] are filled here; the
 // <!--retry--> regions (countdown, script, meta refresh) are kept or cut.
 //

@@ -125,14 +125,17 @@ type woken struct {
 
 // awaitPage is await for a page load. waits: the wake has run for longer than a
 // page load is held, so its page is due. The wake goes on.
-func (a *Activator) awaitPage(ctx context.Context, l *listener) (addr string, took time.Duration, waits bool, err error) {
+func (a *Activator) awaitPage(r *http.Request, l *listener) (addr string, took time.Duration, waits bool, err error) {
+	ctx := r.Context()
 	var after time.Duration
 	if a.o.PageAfter != nil {
 		after = a.o.PageAfter(l.key)
 	}
 	if st := a.status(l.key); !st.Began.IsZero() {
 		if after -= time.Since(st.Began); after <= 0 { // the page loading again
-			return "", 0, true, nil
+			if after = preferWait(r); after <= 0 || l.held.Load()*2 > a.maxHeld() { // half of the places stay for requests that have no page
+				return "", 0, true, nil
+			}
 		}
 	}
 	done := make(chan woken, 1)
@@ -150,6 +153,17 @@ func (a *Activator) awaitPage(ctx context.Context, l *listener) (addr string, to
 	case <-ctx.Done():
 		return "", 0, false, ctx.Err()
 	}
+}
+
+// preferWait is how long Kild's page wants its request held while the wake goes on
+// (RFC 7240, "wait"): it then gets the service the moment that is up.
+func preferWait(r *http.Request) time.Duration {
+	s, ok := strings.CutPrefix(r.Header.Get("Prefer"), "wait=")
+	n, err := strconv.Atoi(s)
+	if !ok || err != nil || n > 3600 {
+		return 0
+	}
+	return time.Duration(n) * time.Second
 }
 
 // page answers with a page instead of the service; false: there is none.

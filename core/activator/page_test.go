@@ -248,3 +248,34 @@ func TestFailedPages(t *testing.T) {
 		t.Fatal("the next deployment takes over: the page must load again")
 	}
 }
+
+// Kild's page has its next request held, so the visitor gets the service the moment
+// it is up; what holds too long, or too many, get the page with the step of now.
+func TestThePageIsHeld(t *testing.T) {
+	held := atomic.Int32{}
+	held.Store(100)
+	s := newSleeper(t, Options{MaxHeld: func() int { return int(held.Load()) }})
+	s.set(Status{Step: StepHealth, Began: time.Now().Add(-time.Minute)})
+	ask := func(wait string) (int, time.Duration) {
+		began := time.Now()
+		res, _ := s.do(t, "GET", "", "Sec-Fetch-Dest", "empty", "Prefer", wait)
+		return res.StatusCode, time.Since(began)
+	}
+	if code, took := ask("wait=1"); code != 503 || took < 900*time.Millisecond {
+		t.Fatalf("not up within its wait: %d after %s", code, took)
+	}
+	for _, bad := range []string{"wait=", "wait=-1", "wait=99999999", "respond-async"} {
+		if code, took := ask(bad); code != 503 || took > 500*time.Millisecond {
+			t.Fatalf("%s: %d after %s", bad, code, took)
+		}
+	}
+	held.Store(1) // the one place is not for a page that asks again
+	if code, took := ask("wait=30"); code != 503 || took > 500*time.Millisecond {
+		t.Fatalf("no place: %d after %s", code, took)
+	}
+	held.Store(100)
+	time.AfterFunc(100*time.Millisecond, func() { s.wake(nil) })
+	if code, took := ask("wait=30"); code != 200 || took > 5*time.Second {
+		t.Fatalf("up meanwhile: %d after %s", code, took)
+	}
+}

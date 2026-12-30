@@ -28,4 +28,8 @@ func TestTCPLinesStayOutOfAnalytics(t *testing.T) {
 	if _, ok := analytics.LineFromRecord(r); !ok {
 		t.Error("a request the gate let through is not counted")
 	}
+	r.Attributes["method"], r.Attributes["path"] = "TCP", " from a probe → 10.89.0.2:8080: i/o timeout" // what the router says about a port
+	if _, ok := analytics.LineFromRecord(r); ok {
+		t.Error("a message about a port is counted as a page")
+	}
 }

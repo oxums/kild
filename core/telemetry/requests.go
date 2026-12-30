@@ -99,9 +99,17 @@ func (rq *requests) setBounds(spec string) {
 
 func fmtBound(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
 
+// IsConnection reports whether an access line is about a connection and no HTTP
+// request: one through a TCP address, or what the router says about a TCP or UDP
+// port ("nothing listens there"), where the path holds the message.
+func IsConnection(r *telemetryv1.LogRecord) bool {
+	m := r.Attributes["method"]
+	return r.Attributes["gate"] == GateTCP || m == "TCP" || m == "UDP"
+}
+
 // observe counts one access line. Callers hold p.mu.
 func (p *Pipeline) observe(r *telemetryv1.LogRecord) {
-	if r.Labels[KeyStream] != "http" || r.Attributes["gate"] == GateTCP || !setReqEnabled.Get(p.cfg, config.Instance) {
+	if r.Labels[KeyStream] != "http" || IsConnection(r) || !setReqEnabled.Get(p.cfg, config.Instance) {
 		return
 	}
 	rq := &p.req

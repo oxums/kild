@@ -48,6 +48,7 @@ import (
 	"github.com/lu2000luk/kild/core/flags"
 	"github.com/lu2000luk/kild/core/geoip"
 	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/lu2000luk/kild/core/telemetry"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
@@ -122,7 +123,7 @@ type Line struct {
 // visitors, D310).
 func LineFromRecord(r *telemetryv1.LogRecord) (Line, bool) {
 	if r == nil || r.Labels["stream"] != "http" || r.Labels["service"] == "" || r.Labels["project"] == "" || r.Attributes["preview"] == "true" ||
-		r.Attributes["gate"] == "tcp" { // a connection through a TCP address, not a visit (D325)
+		telemetry.IsConnection(r) { // a connection, not a visit (D325)
 		return Line{}, false
 	}
 	a := r.Attributes

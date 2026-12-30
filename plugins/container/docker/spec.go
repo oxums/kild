@@ -19,6 +19,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/image"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -113,6 +114,11 @@ func underSystemPath(p string) bool {
 	return false
 }
 
+// noGPU is what a service with a GPU is told here. This backend runs in the
+// server, which has no rights on the machine: it can see neither the driver nor
+// who else has which card (docs/36-p4b-build.md "gpu").
+const noGPU = "c/docker cannot give GPUs to services. Run this service on c/container or c/gvisor, or take the GPU off"
+
 // validate returns errors, warnings and ignored fields for spec.
 func validate(spec *containerv1.WorkloadSpec, c Config, e engineInfo) *componentv1.Diagnostics {
 	d := &componentv1.Diagnostics{}
@@ -161,6 +167,10 @@ func validate(spec *containerv1.WorkloadSpec, c Config, e engineInfo) *component
 			bad("/env/"+k, "pattern", "values cannot contain NUL")
 		}
 	}
+	for _, k := range gpu.Ignored(spec.Env) {
+		warn("/env/"+k, "ignored", gpu.IgnoredNote)
+		d.Ignored = append(d.Ignored, "/env/"+k)
+	}
 	if len(spec.Secrets) > 0 {
 		warn("/secrets", "unsupported", "secret references are not resolved by c/docker yet: pass resolved values in env")
 		d.Ignored = append(d.Ignored, "/secrets")
@@ -168,7 +178,7 @@ func validate(spec *containerv1.WorkloadSpec, c Config, e engineInfo) *component
 
 	r := spec.GetResources()
 	if r.GetGpus() > 0 {
-		bad("/resources/gpus", "unsupported", "c/docker has no GPU support yet")
+		bad("/resources/gpus", "unsupported", noGPU)
 	}
 	switch m := r.GetMemoryBytes(); {
 	case m == 0:
@@ -485,6 +495,7 @@ func buildCreate(spec *containerv1.WorkloadSpec, p plan, c Config, hash string, 
 	for _, k := range sortedKeys(env) {
 		body.Env = append(body.Env, k+"="+env[k])
 	}
+	body.Env = gpu.CleanEnv(body.Env)
 	for _, pt := range spec.Ports {
 		proto := "tcp"
 		if pt.Protocol == containerv1.Protocol_PROTOCOL_UDP {

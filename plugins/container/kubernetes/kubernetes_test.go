@@ -1057,6 +1057,28 @@ func TestSpecToJob(t *testing.T) {
 	}
 }
 
+// Where NVIDIA's runtime is the cluster's default one, a variable is enough to
+// get every GPU of a machine. A service's own do not get there (D381).
+func TestVariablesGetNoGPU(t *testing.T) {
+	s := goodSpec()
+	s.Env = map[string]string{"A": "1", "CUDA_VERSION": "9.0", "NVIDIA_VISIBLE_DEVICES": "all"}
+	if d := validate(s, Config{PodSecurity: "baseline", MaxMounts: 3}, nodes{}, imageFacts{}); len(d.Errors) > 0 || !slices.Contains(d.Ignored, "/env/NVIDIA_VISIBLE_DEVICES") {
+		t.Errorf("the service is not told: %v", d)
+	}
+	for range 2 { // as it came, and as it is read back from its Secret
+		if e := environment(s); e["NVIDIA_VISIBLE_DEVICES"] != "void" || e["A"] != "1" || e["CUDA_VERSION"] != "9.0" {
+			t.Errorf("the variables are %v", e)
+		}
+		data, err := payload(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, err = unpack(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestUnsupportedIsSaidBefore(t *testing.T) {
 	c := Config{PodSecurity: "baseline", MaxMounts: 3}
 	for path, edit := range map[string]func(*containerv1.WorkloadSpec){

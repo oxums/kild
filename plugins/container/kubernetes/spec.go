@@ -22,6 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/image"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -158,6 +159,10 @@ func validate(spec *containerv1.WorkloadSpec, c Config, n nodes, f imageFacts) *
 			bad("/env/"+k, "pattern", "values cannot contain NUL")
 		}
 		size += len(k) + len(spec.Env[k])
+	}
+	for _, k := range gpu.Ignored(spec.Env) {
+		warn("/env/"+k, "ignored", gpu.IgnoredNote)
+		d.Ignored = append(d.Ignored, "/env/"+k)
 	}
 	if len(spec.Secrets) > 0 {
 		warn("/secrets", "unsupported", "secret references are not resolved: pass resolved values in env")
@@ -458,6 +463,10 @@ func environment(s *containerv1.WorkloadSpec) map[string]string {
 		out["KILD_VOLUMES"] = "[" + strings.Join(list, ",") + "]"
 	}
 	for k, v := range s.Env {
+		out[k] = v
+	}
+	for _, kv := range gpu.Void(keys(s.Env)) { // an image's own variables are the cluster's to refuse (docs/05)
+		k, v, _ := strings.Cut(kv, "=")
 		out[k] = v
 	}
 	return out

@@ -10,8 +10,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -89,6 +92,75 @@ func TestBuildCreateAllowlist(t *testing.T) {
 	}
 	if got := decodeSpec(body.Labels); got.WorkloadId != "w1" || got.Labels["team"] != "a" {
 		t.Errorf("spec label round trip: %v", got)
+	}
+}
+
+// Where NVIDIA's runtime is Docker's default one, a variable is enough to get
+// every GPU of the machine. Neither an image nor a service gets one so (D381).
+func TestVariablesGetNoGPU(t *testing.T) {
+	var image string
+	var env []string
+	var asked int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/images/"):
+			if asked++; image == "unknown" && asked > 1 {
+				http.Error(w, `{"message":"the store is broken"}`, http.StatusInternalServerError)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"Architecture": "amd64", "Config": map[string]any{"Env": strings.Fields(image)}})
+		case r.URL.Path == "/containers/create":
+			var body createBody
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			env = body.Env
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodPost: // the start
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.Error(w, `{"message":"No such container"}`, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	b := newBackend(&sdk.Env{InstanceID: "vars", Logger: slog.New(slog.DiscardHandler)})
+	defer b.close()
+	if _, err := b.cfg.Set(json.RawMessage(`{"pullPolicy":"missing"}`)); err != nil {
+		t.Fatal(err)
+	}
+	b.cl = &client{endpoint: srv.URL, base: srv.URL, http: srv.Client(), stream: srv.Client()}
+	const none = "NVIDIA_VISIBLE_DEVICES=void"
+	for _, c := range []struct {
+		image, service string
+		want           []string
+	}{
+		{"PATH=/bin", "", []string{"A=1"}},
+		{"NVIDIA_VISIBLE_DEVICES=all", "", []string{"A=1", none}},
+		{"CUDA_VERSION=9.0", "", []string{"A=1", none}},
+		{"DOCKER_RESOURCE_GPU=all", "", []string{"A=1", "DOCKER_RESOURCE_GPU=void"}},
+		{"PATH=/bin", "NVIDIA_VISIBLE_DEVICES", []string{"A=1", none}},
+		{"NVIDIA_VISIBLE_DEVICES=all", "NVIDIA_VISIBLE_DEVICES", []string{"A=1", none}},
+		{"unknown", "", []string{"A=1", none}},
+	} {
+		image, env, asked = c.image, nil, 0
+		spec := &containerv1.WorkloadSpec{WorkloadId: "w1", Image: &containerv1.Image{Ref: "app:1"}, Env: map[string]string{"A": "1"}}
+		if c.service != "" {
+			spec.Env[c.service] = "all"
+			if d := validate(spec, testConfig(), engineInfo{}); len(d.Errors) > 0 || !slices.Contains(d.Ignored, "/env/"+c.service) {
+				t.Errorf("the service is not told: %v", d)
+			}
+		}
+		if err := b.create(t.Context(), &op{handle: "h", spec: spec}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(env, c.want) {
+			t.Errorf("an image with %q and a service with %q: the container has %q, want %q", c.image, c.service, env, c.want)
+		}
+	}
+	spec := goodSpec()
+	spec.Resources.Gpus = 1
+	if d := validate(spec, testConfig(), engineInfo{}); len(d.Errors) != 1 || d.Errors[0].Path != "/resources/gpus" || !strings.Contains(d.Errors[0].Message, "c/container or c/gvisor") {
+		t.Errorf("a service with a GPU: %v", d.Errors)
 	}
 }
 

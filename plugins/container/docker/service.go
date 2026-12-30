@@ -21,6 +21,7 @@ import (
 	"github.com/distribution/reference"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/image"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
@@ -389,11 +390,18 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	b.setOp(o, containerv1.WorkloadState_WORKLOAD_STATE_STARTING, "")
 	body := buildCreate(o.spec, p, *c, o.hash, time.UnixMilli(o.createdMs))
 	var img struct {
-		Config struct{ Entrypoint, Cmd []string } `json:"Config"`
+		Config struct{ Entrypoint, Cmd, Env []string } `json:"Config"`
 	}
 	if cl.do(ctx, "GET", "/images/"+ref+"/json", nil, nil, &img) == nil {
 		if v := encodeImageCmd(append(img.Config.Entrypoint, img.Config.Cmd...)); v != "" {
 			body.Labels[labelImageCmd] = v
+		}
+	} else {
+		img.Config.Env = []string{gpu.Visible} // nobody knows what it asks for
+	}
+	for _, kv := range gpu.Void(img.Config.Env) { // the daemon adds the image's own variables to these
+		if !slices.Contains(body.Env, kv) {
+			body.Env = append(body.Env, kv)
 		}
 	}
 	q := url.Values{"name": {o.handle}}
@@ -954,7 +962,7 @@ func (b *backend) Delete(ctx context.Context, req *connect.Request[containerv1.D
 func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.UpdateRequest]) (*connect.Response[containerv1.UpdateResponse], error) {
 	r := req.Msg.Resources
 	if r.GetGpus() > 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("c/docker has no GPU support yet"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(noGPU))
 	}
 	if m := r.GetMemoryBytes(); m != 0 && m < 6<<20 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the smallest memory limit is 6 MiB"))

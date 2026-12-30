@@ -1187,6 +1187,23 @@ c_node() {
 	has 'Join the Kild at https://kild.example.com over HTTP'
 	rm -f "$NT/way"
 	end
+	begin node-via-tailscale # the same address over the tailnet: kild looks at this machine's Tailscale before anything is installed
+	nd_reset
+	nd --node --via tailscale --server 100.64.0.2 --server https://kild.example.com --token "$T1"
+	rc_is 0
+	nd_calls 'agent join .*--via tailscale --server 100.64.0.2,https://kild.example.com --check$'
+	nd_calls 'agent join .*--via tailscale --server 100.64.0.2,https://kild.example.com --wait 1s$'
+	has 'Join the Kild at 100.64.0.2 over Tailscale'
+	nd_reset
+	: >"$NT/unreachable"
+	nd --node --via tailscale --server 100.64.0.2 --token "$T1"
+	rc_is 1
+	has 'nothing was installed'
+	has 'sh install.sh --node --via tailscale --server 100.64.0.2 --token <token>'
+	nd_joins 0
+	nd_clean
+	rm -f "$NT/unreachable"
+	end
 	begin node-proxy # sudo drops the environment, and nothing may show the password
 	nd_reset
 	NT_UID=1000 NT_SUDO=1 https_proxy="http://user:$NSECRET@proxy.example:3128" NO_PROXY=10.0.0.0/8 nj "$T1"

@@ -608,11 +608,14 @@ node (or: kild nodes add). Rerun it to finish or repair; a node that joined
 needs only --node to be repaired or upgraded:
   --node              join another Kild; no server here        [KILD_NODE]
   --server ADDRESS    where that Kild takes nodes in: a host or host:port this
-                      machine reaches directly (tcp), or its dashboard's
-                      address, such as https://kild.example.com (http); repeat
-                      it, or separate with commas              [KILD_JOIN_SERVER]
-  --via tcp|http      how this machine connects, now and later: tcp is faster,
-                      http is slower and works without an open port; without it
+                      machine reaches directly (tcp), its address on the
+                      tailnet (tailscale), or its dashboard's address, such as
+                      https://kild.example.com (http); repeat it, or separate
+                      with commas                              [KILD_JOIN_SERVER]
+  --via tcp|http|tailscale
+                      how this machine connects, now and later: tcp is faster,
+                      http is slower and works without an open port, tailscale
+                      is tcp over the tailnet both machines are on; without it
                       the first --server says it                 [KILD_JOIN_VIA]
   --token TOKEN       the join token; it works once            [KILD_JOIN_TOKEN]
   --replace           take the place of the node this machine was, or of the
@@ -772,7 +775,7 @@ node_args() {
 	JOIN_TOKEN=$(printf '%s' "$JOIN_TOKEN" | tr -d ' \t\r\n')
 	JOIN_SERVERS=$(printf '%s' "$JOIN_SERVERS" | tr ' \t\r\n' ',,,,' | tr -s ',' | sed 's/^,//; s/,$//')
 	case $JOIN_SERVERS in *[!][A-Za-z0-9.:,_/%-]*) usage_error "Bad --server: $JOIN_SERVERS" "An address is a host name or an IP address, with a port when it is not 7443, such as 203.0.113.7, kild.example.com:7443 or [2001:db8::7]:7443. The address the dashboard opens with works too: https://kild.example.com." "$_na_cmd" ;; esac
-	case $JOIN_VIA in '' | tcp | http) ;; *) usage_error "Bad --via: $JOIN_VIA" "A node connects over tcp (faster) or http (slower, works without an open port)." "$_na_cmd" ;; esac
+	case $JOIN_VIA in '' | tcp | http | tailscale) ;; *) usage_error "Bad --via: $JOIN_VIA" "A node connects over tcp (faster), http (slower, works without an open port) or tailscale (tcp over the tailnet both machines are on)." "$_na_cmd" ;; esac
 	[ "$JOIN_REPLACE$JOIN_SEPARATE" = 11 ] && usage_error "--replace and --separate exclude each other" "--replace takes the place of a node that joined before; --separate joins as one more node." "$_na_cmd --replace" "Keep one of them:"
 	_na_new="Copy the whole command again on the server (Settings, Nodes, Add a node), or make a new one there:"
 	if [ -z "$JOIN_TOKEN" ]; then
@@ -3355,14 +3358,15 @@ with_token() {
 
 # node_reach: does this machine get to the server, is it that Kild, and does
 # nothing in front of it ask for a login? The new binary looks before anything is
-# installed. It checks the certificate the token names. Where TCP is blocked it
-# says so to the server and, on a terminal, waits there: it goes on once the port
+# installed. It checks the certificate the token names, and for tailscale whether
+# this machine's own Tailscale can be used at all. Where that or TCP is blocked it
+# says so to the server and, on a terminal, waits there: it goes on once the way
 # is open or somebody picked HTTP. It prints the way to join by.
 node_reach() {
 	CUR=server
 	"$_nf_bin" agent join --help 2>/dev/null | grep -q -- --check || return 0 # an older version
 	_nr=$(with_token "$_nf_bin" agent join --config "$ETC_DIR/agent.yaml" ${JOIN_VIA:+--via "$JOIN_VIA"} --server "$JOIN_SERVERS" --check) && {
-		case $_nr in tcp | http) JOIN_VIA=$_nr ;; esac
+		case $_nr in tcp | http | tailscale) JOIN_VIA=$_nr ;; esac
 		return 0
 	}
 	fail server server-unreachable "This machine cannot join yet, so nothing was installed" "The lines above say why." \
@@ -3455,9 +3459,15 @@ node_flow() {
 		info plan "kild $NEW_VER is installed: check the files and the $MAIN service, fix what is off"
 	fi
 	if [ "$NODE_JOIN" = 1 ]; then
-		# Of a command for tcp the https:// address is only where a blocked machine says so.
-		case $JOIN_VIA in http) _nf_only='/:\/\//!d' ;; tcp) _nf_only='/:\/\//d' ;; *) _nf_only='' ;; esac
-		info plan "Join the Kild at $(printf '%s' "${JOIN_SERVERS:-<address>}" | tr ',' '\n' | sed "$_nf_only" | tr '\n' ',' | sed 's/,$//; s/,/, /g')${JOIN_VIA:+ over $(printf '%s' "$JOIN_VIA" | tr '[:lower:]' '[:upper:]')}${NODE_NAME:+ in the place of node $NODE_NAME}"
+		# Of a command for tcp or tailscale the https:// address is only where a blocked machine says so.
+		_nf_way=$(printf '%s' "$JOIN_VIA" | tr '[:lower:]' '[:upper:]')
+		case $JOIN_VIA in
+		http) _nf_only='/:\/\//!d' ;;
+		tcp) _nf_only='/:\/\//d' ;;
+		tailscale) _nf_only='/:\/\//d' _nf_way=Tailscale ;;
+		*) _nf_only='' ;;
+		esac
+		info plan "Join the Kild at $(printf '%s' "${JOIN_SERVERS:-<address>}" | tr ',' '\n' | sed "$_nf_only" | tr '\n' ',' | sed 's/,$//; s/,/, /g')${_nf_way:+ over $_nf_way}${NODE_NAME:+ in the place of node $NODE_NAME}"
 	else
 		info plan "Stay node $NODE_NAME: nothing to join"
 	fi

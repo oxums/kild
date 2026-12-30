@@ -402,6 +402,14 @@ func TestBuildsAsNobody(t *testing.T) {
 		}
 	})
 
+	t.Run("a device", func(t *testing.T) { // of the machine, which has device files for its GPUs (D448). One that is not "required" would only be left out
+		req, _ := s.offer(t, "gpu", map[string]string{"Dockerfile": alpine + "RUN --device=nvidia.com/gpu=all,required true\n"})
+		log, _, err := ask(ctx, t, c, req, nil)
+		if err == nil || !strings.Contains(log+err.Error(), "device support is disabled") {
+			t.Errorf("a step asked for a GPU: %v", err)
+		}
+	})
+
 	t.Run("cancel", func(t *testing.T) {
 		req, _ := s.offer(t, "e", map[string]string{"Dockerfile": alpine + "RUN (sleep 1001 &) ; echo LOOK; sleep 1000\n"})
 		var asked time.Time

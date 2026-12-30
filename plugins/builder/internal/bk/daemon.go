@@ -162,7 +162,10 @@ func (d *Daemon) ensure(ctx context.Context, c *Config, stateDir string, p *buil
 // single build: it runs nothing before hold returned and ends with this process.
 func (d *Daemon) start(ctx context.Context, c *Config, work, bin string, t Tools, toml string, hold func(pid int) error) error {
 	_ = os.Remove(strings.TrimPrefix(t.Addr, "unix://")) // a stale socket from a dead daemon
-	args := []string{filepath.Join(bin, "buildkitd"), "--addr", t.Addr, "--root", filepath.Join(work, "root"),
+	// BuildKit reads the device files of the machine's GPUs (CDI) by itself. It refuses a RUN --device that its client did
+	// not allow, but gives those of a maker whose installer it has built in (its contrib/cdisetup) to every build that asks.
+	// No build asks Kild's switch for GPUs, so none gets one (D448).
+	args := []string{filepath.Join(bin, "buildkitd"), "--addr", t.Addr, "--root", filepath.Join(work, "root"), "--cdi-disabled",
 		"--containerd-worker=false", "--oci-worker=true", "--oci-worker-gc=true",
 		"--oci-worker-gc-keepstorage=" + strconv.Itoa(max(512, c.DaemonKeepStorageMB))}
 	rootless := c.rootless()

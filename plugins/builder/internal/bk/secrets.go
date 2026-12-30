@@ -38,8 +38,9 @@ import (
 )
 
 // specVersion changes when what Kild starts the daemon with changes (v2: the
-// AWS credentials file), so daemons started by an older Kild restart once.
-const specVersion = "v2"
+// AWS credentials file, v3: no devices), so daemons started by an older Kild
+// restart once.
+const specVersion = "v3"
 
 // daemonSpec is the buildkitd.toml for this config, with gc (gcTOML) at its
 // end, and the spec it hashes to.

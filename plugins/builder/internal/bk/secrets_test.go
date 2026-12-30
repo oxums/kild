@@ -125,7 +125,7 @@ func TestDaemonSpec(t *testing.T) {
 	}
 	c.DaemonExtraArgs, c.Mirrors = nil, false
 	if toml4, _ := c.daemonSpec(""); toml4 != "" {
-		t.Fatal("mirrors off still writes them")
+		t.Fatalf("mirrors off still writes them:\n%s", toml4)
 	}
 }
 

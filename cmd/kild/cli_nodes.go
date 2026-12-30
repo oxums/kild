@@ -24,16 +24,39 @@ type nodeUsage struct {
 	DiskFree        int64   `json:"diskFree"`
 }
 
-// nodeBlocked: TCP does not get through to a machine, as it says itself.
+// nodeBlocked: TCP or Tailscale does not get through to a machine, as it says itself.
 type nodeBlocked struct {
+	Via      string `json:"via"`
 	Hostname string `json:"hostname"`
 	Reason   string `json:"reason"`
 	Command  string `json:"command"`
+	Rule     string `json:"rule"`
 	Waits    bool   `json:"waits"`
 	Switches bool   `json:"switches"`
 }
 
 func (b *nodeBlocked) who() string { return firstNonEmpty(b.Hostname, "a machine") }
+
+// way is what does not get through. A server from before Tailscale names none.
+func (b *nodeBlocked) way() string { return viaWord(firstNonEmpty(b.Via, "tcp")) }
+
+// opens prints what probably lets it through.
+func (b *nodeBlocked) opens(o *tw) {
+	for _, x := range [][2]string{{"This probably opens the way, on the server:", b.Command}, {"This probably opens the way, under grants in the tailnet's access controls:", b.Rule}} {
+		if x[1] != "" {
+			o.note("", x[0])
+			o.printf("    %s\n", o.paint(rAccent, x[1]))
+		}
+	}
+}
+
+// viaWord is a way's name for people.
+func viaWord(via string) string {
+	if via == "tailscale" {
+		return "Tailscale"
+	}
+	return strings.ToUpper(via)
+}
 
 type nodeView struct {
 	ID       string       `json:"id"`
@@ -91,6 +114,7 @@ type nodeListener struct {
 		Address string `json:"address"`
 		Kind    string `json:"kind"`
 	} `json:"own"`
+	Tailscale json.RawMessage `json:"tailscale"`
 }
 
 type nodeList struct {
@@ -180,9 +204,9 @@ func init() {
 			if n.Server {
 				words, runs = "ready, the server's own machine", "-"
 			} else if n.Blocked != nil {
-				words += ", TCP is blocked"
+				words += ", " + n.Blocked.way() + " is blocked"
 			}
-			rows = append(rows, []string{stdout.glyph(g) + " " + n.Name, words, firstNonEmpty(strings.ToUpper(n.Via), "-"), firstNonEmpty(n.Arch, "-"), firstNonEmpty(n.Version, "-"), n.forWhat(), runs, stdout.paint(rDim, n.ID)})
+			rows = append(rows, []string{stdout.glyph(g) + " " + n.Name, words, firstNonEmpty(viaWord(n.Via), "-"), firstNonEmpty(n.Arch, "-"), firstNonEmpty(n.Version, "-"), n.forWhat(), runs, stdout.paint(rDim, n.ID)})
 		}
 		table(stdout, []string{"NODE", "STATE", "VIA", "ARCH", "VERSION", "FOR", "RUNNING", "ID"}, rows)
 		for _, j := range l.Joining {
@@ -191,7 +215,7 @@ func init() {
 				stdout.step("open", gActive, b.next()+about)
 				continue
 			} else if b != nil {
-				stdout.step("open", gWarn, "TCP does not get through to "+b.who()+about)
+				stdout.step("open", gWarn, b.way()+" does not get through to "+b.who()+about)
 				stdout.note("", upperFirst(b.Reason)+". Open the way, or use HTTP instead: kild nodes set "+j.ID+" --via http")
 				continue
 			}
@@ -226,7 +250,8 @@ The node opens the connection to the server, so it needs no open port. You pick
 how it connects, with --via. tcp is faster and best for moving built images; the
 server listens for it on cluster.listen.default (:7443). http is slower and goes
 to the dashboard's own https:// address, so it works behind Cloudflare Tunnel or
-a reverse proxy, with no port open on either side.`,
+a reverse proxy, with no port open on either side. tailscale is tcp over the
+tailnet that both machines are on (kild nodes tailnet).`,
 		Example: `  kild nodes
   kild nodes add --via tcp
   kild nodes show berlin-1
@@ -347,8 +372,72 @@ you no longer trust: it does not wait for the machine to delete anything.`,
 	remove.Flags().BoolVar(&leaveWork, "leave-work", false, "stop nothing on the machine, even if it is connected; its sandboxes are marked lost")
 
 	for _, c := range []*cobra.Command{ls, sh, nodeAddCommand(), rename, nodeSetCommand(), nodeRoleCommand(), nodeWhereCommand(), simple("cordon", "Stop new work on a node; what runs there stays"), simple("uncordon", "Allow new work on a node again"),
-		drain, remove, simple("check", "Look again at what a node has installed"), simple("update", "Update a node to the server's version"), meshCommand(), nodeEmulationCommand()} {
+		drain, remove, simple("check", "Look again at what a node has installed"), simple("update", "Update a node to the server's version"), meshCommand(), nodeEmulationCommand(), nodeTailnetCommand()} {
 		n.AddCommand(verb(c))
+	}
+}
+
+// nodeTailnetCommand lists the machines of the tailnet that Add a node offers (D463).
+func nodeTailnetCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "tailnet", Short: "Machines of this server's tailnet that could become nodes",
+		Long: `Asks the server's own Tailscale for the Linux machines of its tailnet that are no
+nodes yet, those that are online first. Add one over Tailscale with
+kild nodes add <name> --via tailscale: no port has to be open for that.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := newClient(cmd, true)
+			if err != nil {
+				return err
+			}
+			var l nodeList
+			if err := c.do(cmd.Context(), http.MethodGet, "/v1/nodes", url.Values{"fresh": {"true"}}, nil, &l); err != nil {
+				return err
+			}
+			if l.Listener.Tailscale == nil {
+				return &cliError{What: "The server does not list the machines of its tailnet", Why: "It is older than this CLI (" + versionString() + ").",
+					Fix: "Update Kild on the server, then run this again.", Code: "server_too_old"}
+			}
+			var t struct {
+				State    string `json:"state"`
+				Address  string `json:"address"`
+				Name     string `json:"name"`
+				Problem  string `json:"problem"`
+				Machines []struct {
+					Name    string `json:"name"`
+					Node    string `json:"node"`
+					Address string `json:"address"`
+					Online  bool   `json:"online"`
+				} `json:"machines"`
+			}
+			if printed, err := rawOut(l.Listener.Tailscale, &t); printed || err != nil {
+				return err
+			}
+			if t.Problem != "" {
+				stdout.step("tailnet", gWarn, t.Problem)
+			}
+			if t.State != "up" {
+				return nil
+			}
+			stdout.step("server", gInfo, firstNonEmpty(t.Name, t.Address)+stdout.paint(rDim, stdout.dot()+t.Address))
+			if len(t.Machines) == 0 {
+				stdout.note("", "Every Linux machine of the tailnet is a node already, or there is no other one")
+				return nil
+			}
+			rows := [][]string{}
+			for _, m := range t.Machines {
+				g, words := gOK, "online"
+				if !m.Online {
+					g, words = gNone, "offline"
+				}
+				rows = append(rows, []string{stdout.glyph(g) + " " + m.Name, words, m.Address})
+			}
+			table(stdout, []string{"MACHINE", "STATE", "ADDRESS"}, rows)
+			if t.Problem == "" {
+				stdout.note("", "Make one a node: kild nodes add "+t.Machines[0].Node+" --via tailscale")
+			}
+			return nil
+		},
 	}
 }
 
@@ -363,8 +452,10 @@ joins. It works once and for cluster.join.ttl (1 hour). On a terminal, kild then
 waits and shows the machine's progress; stop with Ctrl+C, the command keeps working.
 
 --via says how the machine connects, and it keeps to that. tcp is faster and best
-for moving built images. http is slower and works without an open port. Left out,
-it is http where this Kild is reached through a tunnel or proxy, and tcp
+for moving built images. http is slower and works without an open port. tailscale
+is tcp over the tailnet both machines are on, with no port to open. Left out, it
+is tailscale where machines of the tailnet could become nodes (kild nodes
+tailnet), http where this Kild is reached through a tunnel or proxy, and tcp
 otherwise. Behind one, tcp needs --at: an address of this server that the machine
 reaches directly.
 
@@ -372,6 +463,7 @@ reaches directly.
 On a terminal kild asks. Elsewhere a machine without --role is for services only.`,
 		Example: `  kild nodes add
   kild nodes add berlin-1 --via http
+  kild nodes add berlin-1 --via tailscale
   kild nodes add builder-1 --role builds
   kild nodes add --via tcp --at 192.168.1.5 --keep
   kild nodes add --replace berlin-1   # the machine takes that node's place`,
@@ -458,12 +550,13 @@ type nodeVia struct {
 }
 
 var viaWords = map[string]string{
-	"tcp":  "It connects over TCP: faster, best for moving built images. The other way: kild nodes add --via http",
-	"http": "It connects over HTTP: slower, works without an open port. The other way: kild nodes add --via tcp",
+	"tcp":       "It connects over TCP: faster, best for moving built images. The other way: kild nodes add --via http",
+	"http":      "It connects over HTTP: slower, works without an open port. The other way: kild nodes add --via tcp",
+	"tailscale": "It connects over Tailscale, which has to be signed in to this server's tailnet there. Another way: kild nodes add --via tcp, or --via http",
 }
 
 func (v *nodeVia) flags(c *cobra.Command) {
-	c.Flags().StringVar(&v.via, "via", "", "how the machine connects: tcp (faster, best for moving built images) or http (slower, works without an open port)")
+	c.Flags().StringVar(&v.via, "via", "", "how the machine connects: tcp (faster, best for moving built images), http (slower, works without an open port) or tailscale (tcp over the tailnet both are on)")
 	c.Flags().StringVar(&v.at, "at", "", "for tcp: an address of the Kild server that the machine reaches directly, such as its LAN, Tailscale or public IP")
 	c.Flags().BoolVar(&v.keep, "keep", false, "use --at for the next nodes too (the setting cluster.advertise)")
 }
@@ -583,14 +676,13 @@ func printNode(raw json.RawMessage) error {
 			stdout.step("drain", gActive, "Waits for sandboxes in use and services with a volume until "+n.Drain.AsksAt.Local().Format("Jan 2 15:04")+", then asks")
 		}
 	}
-	if n.Blocked != nil && n.Blocked.Command != "" {
-		stdout.note("", "This probably opens the way, on the server:")
-		stdout.printf("    %s\n", stdout.paint(rAccent, n.Blocked.Command))
+	if n.Blocked != nil {
+		n.Blocked.opens(stdout)
 	}
 	facts := []string{}
 	at := n.Address
 	if n.Via != "" {
-		at = strings.TrimSpace(at + " over " + strings.ToUpper(n.Via))
+		at = strings.TrimSpace(at + " over " + viaWord(n.Via))
 	}
 	for _, f := range []string{n.OS, n.Arch, "kild " + firstNonEmpty(n.Version, "of an unknown version"), at} {
 		if f != "" {
@@ -612,7 +704,7 @@ func printNode(raw json.RawMessage) error {
 		at := "at the address its connection comes from"
 		if len(n.PublicAddresses) > 0 {
 			at = "at " + strings.Join(n.PublicAddresses, ", ")
-		} else if n.Via == "http" {
+		} else if n.Via == "http" || n.Via == "tailscale" {
 			at = "and Kild does not know at which address: kild nodes set " + n.Name + " --address <public IP>"
 		}
 		stdout.step("public", gNone, "Serves public traffic, "+at)
@@ -668,7 +760,7 @@ func waitJoin(ctx context.Context, c *apiClient, id, viaHTTP string, until time.
 				continue
 			}
 			told = true
-			sp.end(gWarn, "TCP does not get through to "+t.Blocked.who())
+			sp.end(gWarn, t.Blocked.way()+" does not get through to "+t.Blocked.who())
 			if err := t.Blocked.offer(ctx, c, at, viaHTTP); err != nil {
 				return err
 			}
@@ -690,7 +782,7 @@ func waitJoin(ctx context.Context, c *apiClient, id, viaHTTP string, until time.
 			}
 		}
 		if n.State == "ready" {
-			sp.end(gOK, n.Name+" is ready, over "+strings.ToUpper(n.Via)+stderr.paint(rDim, stderr.dot()+n.Usage.String()))
+			sp.end(gOK, n.Name+" is ready, over "+viaWord(n.Via)+stderr.paint(rDim, stderr.dot()+n.Usage.String()))
 			for _, w := range n.Warnings {
 				stderr.step("", gWarn, w)
 			}
@@ -701,9 +793,9 @@ func waitJoin(ctx context.Context, c *apiClient, id, viaHTTP string, until time.
 	return &cliError{What: "Nobody ran the command in time", Why: "It worked until " + until.Local().Format("15:04") + ".", Fix: "Make a new one:", Cmd: "kild nodes add", Code: "expired"}
 }
 
-// next is what happens once somebody picked a way for a machine whose TCP is blocked.
+// next is what happens once somebody picked a way for a machine that does not get through.
 func (b *nodeBlocked) next() string {
-	via := "TCP"
+	via := b.way()
 	if b.Switches {
 		via = "HTTP"
 	}
@@ -713,7 +805,7 @@ func (b *nodeBlocked) next() string {
 	case b.Switches:
 		return who + " goes on over HTTP within a few seconds"
 	default:
-		return who + " keeps trying TCP"
+		return who + " keeps trying " + via
 	}
 }
 
@@ -721,17 +813,14 @@ func (b *nodeBlocked) next() string {
 // one that waits goes on over HTTP by itself, another needs the other command.
 func (b *nodeBlocked) offer(ctx context.Context, c *apiClient, token, viaHTTP string) error {
 	stderr.note("", upperFirst(b.Reason)+".")
-	if b.Command != "" {
-		stderr.note("", "This probably opens the way, on the server:")
-		stderr.printf("    %s\n", stderr.paint(rAccent, b.Command))
-	}
+	b.opens(stderr)
 	switch {
 	case viaHTTP == "":
 	case !b.Waits:
 		stderr.note("", "Or run this there instead. It uses HTTP, which is slower and needs no open port:")
 		stdout.printf("\n%s\n\n", viaHTTP)
 	case interactive():
-		picked, err := pick("way", "How should it connect?", []choice{{"tcp", "Keep trying TCP", "once the port is open it goes on"}, {"http", "Use HTTP instead", "slower, works without an open port"}})
+		picked, err := pick("way", "How should it connect?", []choice{{"tcp", "Keep trying " + b.way(), "once the way is open it goes on"}, {"http", "Use HTTP instead", "slower, works without an open port"}})
 		if err != nil {
 			return err
 		}

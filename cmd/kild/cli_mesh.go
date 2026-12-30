@@ -78,7 +78,7 @@ func (p *meshPath) words() (glyph, string) {
 	case "direct":
 		return gOK, "direct"
 	case "carried":
-		return gInfo, "over " + strings.ToUpper(p.Via)
+		return gInfo, "over " + viaWord(p.Via)
 	case "relayed":
 		if p.PreferRelay {
 			return gInfo, "through the server, as you chose"

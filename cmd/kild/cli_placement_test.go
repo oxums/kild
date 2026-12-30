@@ -373,7 +373,9 @@ func TestNodesPickTheWay(t *testing.T) {
 		{nodeAddCommand(), nil, post, obj{}, "curl x | sh -s -- --node --via http"},
 		{nodeAddCommand(), []string{"berlin-1", "--via", "http"}, post, obj{"name": "berlin-1", "via": "http"}, "It connects over HTTP: slower, works without an open port. The other way: kild nodes add --via tcp"},
 		{nodeAddCommand(), []string{"--via", "tcp", "--at", "192.168.1.5", "--keep"}, post, obj{"via": "tcp", "server": "192.168.1.5", "keep": true}, "Kild is installed there already? echo x"},
+		{nodeAddCommand(), []string{"berlin-1", "--via", "tailscale"}, post, obj{"name": "berlin-1", "via": "tailscale"}, "curl x"},
 		{nodeSetCommand(), []string{"berlin-1", "--via", "tcp", "--at", "192.168.1.5"}, set, obj{"via": "tcp", "server": "192.168.1.5", "keep": false}, "198.51.100.7 over TCP"},
+		{nodeSetCommand(), []string{"berlin-1", "--via", "tailscale"}, set, obj{"via": "tailscale"}, "berlin-1"},
 		{nodeSetCommand(), []string{"kjt_1", "--via", "http"}, token, obj{"via": "http"}, "The machine goes on over HTTP within a few seconds"},
 	} {
 		out, errs, err := runPlacement(t.Context(), t, f, false, false, x.cmd, x.args...)
@@ -431,10 +433,67 @@ func TestJoinSaysTCPIsBlocked(t *testing.T) {
 	hasAll(t, "stdout", out, "curl x | sh -s -- --node --via http")
 }
 
+// TestNodesTailnet: the machines of the tailnet that could become nodes, how one becomes
+// one, and what is wrong when none can. Over Tailscale nobody is told to open a port in
+// a firewall.
+func TestNodesTailnet(t *testing.T) {
+	tail := obj{"state": "up", "address": "100.64.0.2", "name": "kild-host.tail1234.ts.net", "machines": []obj{
+		{"name": "berlin", "node": "berlin", "address": "100.64.0.5", "system": "linux", "online": true}, {"name": "rome", "node": "rome-2", "address": "100.64.0.6", "system": "linux", "online": false}}}
+	rule := `{"src": ["*"], "dst": ["100.64.0.2"], "ip": ["tcp:7443"]}`
+	node := obj{"id": "nd_1", "name": "edge-1", "via": "tailscale", "state": "unreachable", "stale": true, "address": "100.64.0.7", "public": true, "detail": "x",
+		"blocked": obj{"via": "tailscale", "reason": "100.64.0.2:7443 does not answer", "rule": rule}}
+	f := newFakeKild(t, map[string]http.HandlerFunc{
+		"GET /v1/nodes": func(w http.ResponseWriter, r *http.Request) {
+			listener := obj{"open": true, "tailscale": tail}
+			if tail == nil { // a server from before
+				delete(listener, "tailscale")
+			}
+			_ = json.NewEncoder(w).Encode(obj{"nodes": []obj{node}, "joining": []obj{}, "listener": listener})
+			if fresh := r.URL.Query().Get("fresh"); fresh != "" && fresh != "true" {
+				t.Errorf("asked with %q", r.URL.RawQuery)
+			}
+		},
+		"GET /v1/nodes/edge-1": reply(node),
+	})
+	run := func(asJSON bool, args ...string) string {
+		t.Helper()
+		out, _, err := runPlacement(t.Context(), t, f, asJSON, false, registered(append([]string{"nodes"}, args...)...), args[1:]...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if asJSON {
+			return out
+		}
+		return strings.Join(strings.Fields(out), " ")
+	}
+	hasAll(t, "tailnet", run(false, "tailnet"), "kild-host.tail1234.ts.net", "berlin online 100.64.0.5", "rome offline 100.64.0.6", "Make one a node: kild nodes add berlin --via tailscale")
+	var got struct{ Machines []struct{ Node string } }
+	if err := json.Unmarshal([]byte(run(true, "tailnet")), &got); err != nil || len(got.Machines) != 2 {
+		t.Errorf("--json: %v %+v", err, got)
+	}
+	hasAll(t, "list", run(false, "list"), "edge-1 unreachable, Tailscale is blocked Tailscale")
+	show, _, err := runPlacement(t.Context(), t, f, false, false, registered("nodes", "show"), "edge-1")
+	if err != nil || strings.Contains(show, "ufw") {
+		t.Errorf("%v %s", err, show)
+	}
+	hasAll(t, "show", strings.Join(strings.Fields(show), " "), "under grants in the tailnet's access controls: "+rule, "100.64.0.7 over Tailscale", "Kild does not know at which address: kild nodes set edge-1 --address <public IP>")
+
+	tail["machines"] = []obj{}
+	hasAll(t, "nobody", run(false, "tailnet"), "Every Linux machine of the tailnet is a node already, or there is no other one")
+	tail["state"], tail["problem"] = "stopped", "Tailscale is turned off on this host: sudo tailscale up"
+	if out := run(false, "tailnet"); !strings.Contains(out, "sudo tailscale up") || strings.Contains(out, "no other one") {
+		t.Error(out)
+	}
+	tail = nil
+	if _, _, err := runPlacement(t.Context(), t, f, false, false, registered("nodes", "tailnet")); err == nil || !strings.Contains(err.Error(), "does not list the machines of its tailnet") {
+		t.Errorf("an older server: %v", err)
+	}
+}
+
 // TestStorageCommandsTakeAServer: a command that is only added to its noun has no
 // --server and --token, ignores KILD_URL and KILD_TOKEN, and dies on Ctrl+C.
 func TestStorageCommandsTakeAServer(t *testing.T) {
-	for _, path := range []string{"volumes fix-permissions", "volumes move", "volumes delete-copy", "buckets ls", "buckets put", "buckets keys create", "snapshots delete", "nodes set", "nodes where", "nodes emulation", "nodes role"} {
+	for _, path := range []string{"volumes fix-permissions", "volumes move", "volumes delete-copy", "buckets ls", "buckets put", "buckets keys create", "snapshots delete", "nodes set", "nodes where", "nodes emulation", "nodes role", "nodes tailnet"} {
 		c, _, err := root.Find(strings.Fields(path))
 		if err != nil || c.CommandPath() != "kild "+path || c.Flags().Lookup("server") == nil {
 			t.Errorf("kild %s has no --server (%v)", path, err)

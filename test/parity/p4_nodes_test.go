@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
+	"github.com/lu2000luk/kild/core/tailscale"
+	"github.com/lu2000luk/kild/core/tailscale/tailscaletest"
 	_ "github.com/lu2000luk/kild/plugins/container/fake" // what the second machine runs
 	_ "github.com/lu2000luk/kild/plugins/network/fake"
 	_ "github.com/lu2000luk/kild/plugins/volume/fake"
@@ -96,4 +98,53 @@ func TestNodesJoin(t *testing.T) {
 	c.ok(t, "DELETE", "/v1/nodes/berlin?confirm=berlin", nil, nil)
 	c.fails(t, http.StatusNotFound, "", "GET", "/v1/sandboxes/"+sb.ID, nil)
 	c.fails(t, http.StatusNotFound, "node_not_found", "GET", "/v1/nodes/berlin", nil)
+}
+
+// A node over Tailscale (D463). tailscaled is tailscaletest's fake CLI, and the server's
+// address on that tailnet is loopback, where the second machine is.
+func TestNodesTailscale(t *testing.T) {
+	c := item(t, "nodes.tailscale")
+	port, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := tailscaletest.Running()
+	st.Status.Self.TailscaleIPs = []string{"127.0.0.1"}
+	st.Status.Peer = map[string]*tailscale.Peer{"nodekey:rome": {HostName: "rome", DNSName: "rome.tail1234.ts.net.", OS: "linux", TailscaleIPs: []string{"100.64.0.5"}, Online: true}}
+	cli, _ := fakeTailscale(t, st)
+	opsSet(t, c, "doctor.tailscale.cli", cli)
+	opsSet(t, c, "cluster.listen.default", "127.0.0.1:"+strconv.Itoa(port))
+	opsSet(t, c, "images.platforms.warn", false) // it says it is ARM64, and runs nothing for real
+
+	var list struct {
+		Listener struct {
+			Tailscale struct {
+				State    string
+				Machines []struct{ Node, Address string }
+			}
+		}
+	}
+	c.ok(t, "GET", "/v1/nodes?fresh=true", nil, &list)
+	ts := list.Listener.Tailscale
+	if ts.State != "up" || len(ts.Machines) != 1 || ts.Machines[0].Node != "rome" || ts.Machines[0].Address != "100.64.0.5" {
+		t.Fatalf("the tailnet: %+v", ts)
+	}
+	var join struct {
+		Token, Via, Command string
+		Servers             []string
+	}
+	c.ok(t, "POST", "/v1/nodes/join-tokens", map[string]any{"name": "rome"}, &join)
+	if at := "127.0.0.1:" + strconv.Itoa(port); join.Via != "tailscale" || join.Servers[0] != at || !strings.Contains(join.Command, " --via tailscale --server '"+at+"'") {
+		t.Errorf("the command: %+v", join)
+	}
+	nodetest.Join(t, join.Token, join.Servers[:1], "rome.example", func(m *nodetest.Machine) { m.Via = "tailscale" })
+	var n struct{ State, Via string }
+	eventually(t, func() string { return "the node never was ready: " + toJSON(n) }, func() bool {
+		c.ok(t, "GET", "/v1/nodes/rome", nil, &n)
+		return n.State == "ready"
+	})
+	if n.Via != "tailscale" {
+		t.Errorf("it connects over %q", n.Via)
+	}
+	c.ok(t, "DELETE", "/v1/nodes/rome?confirm=rome", nil, nil)
 }

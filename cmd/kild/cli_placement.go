@@ -29,16 +29,18 @@ func nodeSetCommand() *cobra.Command {
 publishes the machine's address in the DNS records Kild manages. Whoever controls
 that machine can read and change the traffic of those names: use it only for
 machines you trust. --address says where visitors reach it, when that is not the
-address its connection comes from, or it is connected over HTTP.
+address its connection comes from, or it is connected over HTTP or Tailscale.
 
 --via changes how the machine connects: tcp is faster, http works without an open
-port. The machine proves the new way first. When it does not work, it stays on the
-old one and kild says why. One that is away because tcp is blocked takes http the
-next time it asks. With the id of a join command (kild nodes list) instead of a
-node, --via http lets the machine go on that waits with it.`,
+port, tailscale is tcp over the tailnet both machines are on. The machine proves
+the new way first. When it does not work, it stays on the old one and kild says
+why. One that is away because its way is blocked takes http the next time it
+asks. With the id of a join command (kild nodes list) instead of a node, --via
+http lets the machine go on that waits with it.`,
 		Example: `  kild nodes set berlin-1 --region eu-central
   kild nodes set berlin-1 --via http
   kild nodes set berlin-1 --via tcp --at 192.168.1.5
+  kild nodes set berlin-1 --via tailscale
   kild nodes set berlin-1 --public --address 203.0.113.7
   kild nodes set berlin-1 --public=false
   kild nodes set server --region eu-west`,

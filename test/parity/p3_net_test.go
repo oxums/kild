@@ -153,20 +153,15 @@ func TestEgressGatewayAddress(t *testing.T) {
 	}
 }
 
-// A service published through this host's own Tailscale (D109): n/ts finds
-// the tailnet's name in tailscaled, asks it to serve the machine's name to
-// the router (tailscale serve --https=443), and the exposure lists the route
-// as ready. tailscaled is tailscaletest's fake CLI, built next to its state
-// file; the request path itself (tailscaled to the router, Host kept) is
-// tailscaled's own and is not faked here.
-func TestExposureTailscale(t *testing.T) {
-	c := item(t, "exposures.tailscale")
+// fakeTailscale builds tailscaletest's fake CLI next to the file with its state.
+func fakeTailscale(t *testing.T, st tailscaletest.State) (cli, stateFile string) {
+	t.Helper()
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	cli := filepath.Join(dir, "tailscale")
+	cli = filepath.Join(dir, "tailscale")
 	if runtime.GOOS == "windows" {
 		cli += ".exe"
 	}
@@ -175,11 +170,23 @@ func TestExposureTailscale(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build the fake tailscale: %v\n%s", err, out)
 	}
-	stateFile := filepath.Join(dir, "tailscale.json")
-	raw, _ := json.Marshal(tailscaletest.Running())
+	stateFile = filepath.Join(dir, "tailscale.json")
+	raw, _ := json.Marshal(st)
 	if err := os.WriteFile(stateFile, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return cli, stateFile
+}
+
+// A service published through this host's own Tailscale (D109): n/ts finds
+// the tailnet's name in tailscaled, asks it to serve the machine's name to
+// the router (tailscale serve --https=443), and the exposure lists the route
+// as ready. tailscaled is tailscaletest's fake CLI, built next to its state
+// file; the request path itself (tailscaled to the router, Host kept) is
+// tailscaled's own and is not faked here.
+func TestExposureTailscale(t *testing.T) {
+	c := item(t, "exposures.tailscale")
+	cli, stateFile := fakeTailscale(t, tailscaletest.Running())
 	const router = "http://127.0.0.1:18081"
 
 	var ci struct{ ID, Name string }

@@ -326,7 +326,7 @@ func TestNoSilentChangeOfWay(t *testing.T) {
 
 	// The same for HTTP, with TCP open beside it.
 	ok(t, v.s.SetVia(v.ctx, id.NodeID, nodes.Via{Via: link.ViaHTTP}))
-	eventually(t, "it uses HTTP", func() bool { return v.node(id.NodeID).Via == link.ViaHTTP && b.r.link().Server == f.URL })
+	eventually(t, "it uses HTTP", func() bool { return v.node(id.NodeID).Via == link.ViaHTTP && b.r.link().Server == f.URL && g.unused() }) // until the server let go of the TCP connection, the node is not away
 	bad := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
 	f.Answer.Store(&bad)
 	f.Cut()

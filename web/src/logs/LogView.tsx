@@ -7,7 +7,6 @@
 // Alt+C / Alt+R), Chrome DevTools' console level filter (levels with counts),
 // Grafana's time picker (relative presets plus an absolute range), Apple's
 // share sheet for the upload confirmation.
-import { Popover } from "@base-ui/react/popover";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowDownToLine,
@@ -31,7 +30,7 @@ import {
 } from "lucide-react";
 import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { LogQuery } from "@/api/api";
 import { mentionItem, traceMention } from "@/assistant/mention-menu";
 import { copyText } from "@/canvas/ops";
@@ -47,7 +46,8 @@ import { DropdownMenu } from "@/ui/dropdown";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SpinnerScan } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
-import { applyFilter, compileQuery, isActive, LEVELS, levelOf, linesToText, parseDuration, resolveTime, type Level, type LogFilter } from "./filter";
+import { applyFilter, compileQuery, isActive, levelOf, linesToText, presetLabel, resolveTime, timeText, type Level, type LogFilter } from "./filter";
+import { LEVEL_STYLE, LevelPopover, TimePopover } from "./FilterPopovers";
 import { ShareDialog, noLines, useShareProviders, type ShareRequest } from "./ShareDialog";
 import { useLogFilter } from "./store";
 import { colorize, type Span } from "./colorize";
@@ -77,13 +77,6 @@ export interface LogViewProps {
   onFilterChange?: (encoded: LogFilter) => void;
   className?: string;
 }
-
-const LEVEL_STYLE: Record<Level, { label: string; text: string; dot: string; bar: string }> = {
-  error: { label: "Error", text: "text-crashed", dot: "bg-crashed", bar: "bg-crashed" },
-  warn: { label: "Warn", text: "text-warning", dot: "bg-warning", bar: "bg-warning" },
-  info: { label: "Info", text: "text-fg", dot: "bg-fg-muted", bar: "bg-transparent" },
-  debug: { label: "Debug", text: "text-fg-subtle", dot: "bg-fg-faint", bar: "bg-transparent" },
-};
 
 const NONE: LogEntry[] = [];
 
@@ -391,7 +384,7 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, dep
           <ToolbarButton label="Levels" icon={Layers} badge={f.levels.length || undefined} />
         </LevelPopover>
         <TimePopover f={f} set={setF} hasDeployment={deploymentStart !== undefined}>
-          <ToolbarButton label="Time range" icon={Clock} badge={f.time ? "•" : undefined} />
+          <ToolbarButton label="Time range" icon={Clock} />
         </TimePopover>
         <DropdownMenu align="end" entries={shareEntries()} trigger={<IconButton label="Share" icon={Share} size="icon-sm" />} />
       </div>
@@ -559,10 +552,9 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, dep
 
 function timeLabel(f: LogFilter): string {
   const t = f.time!;
-  if (t.kind === "preset") return t.preset === "deployment" ? "This deployment" : `Last ${t.preset}`;
-  const fmt = (ms: number) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  if (t.from !== undefined && t.until !== undefined) return `${fmt(t.from)} – ${fmt(t.until)}`;
-  return t.from !== undefined ? `From ${fmt(t.from)}` : `Until ${fmt(t.until!)}`;
+  if (t.kind === "preset") return presetLabel(t.preset);
+  if (t.from !== undefined && t.until !== undefined) return `${timeText(t.from)} – ${timeText(t.until)}`;
+  return t.from !== undefined ? `From ${timeText(t.from)}` : `Until ${timeText(t.until!)}`;
 }
 
 function Chip({ label, onRemove, mono, spring }: { label: string; onRemove: () => void; mono?: boolean; spring: object }) {
@@ -641,7 +633,7 @@ function ToolbarButton({
   icon: Icon,
   badge,
   ...rest
-}: { label: string; icon: typeof Search; badge?: number | string; ref?: Ref<HTMLButtonElement> } & ButtonHTMLAttributes<HTMLButtonElement>) {
+}: { label: string; icon: typeof Search; badge?: number; ref?: Ref<HTMLButtonElement> } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <Tip content={label}>
       <button
@@ -665,136 +657,5 @@ function ToolbarButton({
         </AnimatePresence>
       </button>
     </Tip>
-  );
-}
-
-const popupClass = cn(
-  "origin-(--transform-origin) rounded-lg bg-overlay p-2 shadow-float outline-none backdrop-blur-xl",
-  "transition-[opacity,scale] duration-[calc(180ms*var(--k-dur,1))] ease-out",
-  "data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-[calc(120ms*var(--k-dur,1))]",
-);
-
-function Pop({ trigger, children, width }: { trigger: ReactElement; children: ReactNode; width: string }) {
-  return (
-    <Popover.Root>
-      <Popover.Trigger render={trigger} />
-      <Popover.Portal>
-        <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={12} className="z-50">
-          <Popover.Popup className={cn(popupClass, width)}>{children}</Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}
-
-type SetFilter = (next: Partial<LogFilter>) => void;
-
-function LevelPopover({ f, counts, set, children }: { f: LogFilter; counts: Record<Level, number>; set: SetFilter; children: ReactElement }) {
-  const toggle = (l: Level) => set({ levels: f.levels.includes(l) ? f.levels.filter((x) => x !== l) : LEVELS.filter((x) => x === l || f.levels.includes(x)) });
-  const quick = (ls: Level[], label: string) => {
-    const on = ls.length === f.levels.length && ls.every((l) => f.levels.includes(l));
-    return (
-      <button
-        type="button"
-        onClick={() => set({ levels: on ? [] : ls })}
-        className={cn("h-6 rounded-xs px-2 text-xs transition-colors", on ? "bg-tint/10 text-fg" : "text-fg-muted hover:bg-tint/[0.06] hover:text-fg")}
-      >
-        {label}
-      </button>
-    );
-  };
-  return (
-    <Pop trigger={children} width="w-64">
-      <div className="px-1 pb-1.5 text-2xs font-medium tracking-wide text-fg-subtle uppercase">Levels</div>
-      <div className="flex flex-wrap gap-1">
-        {LEVELS.map((l) => {
-          const on = f.levels.includes(l);
-          return (
-            <button
-              key={l}
-              type="button"
-              aria-pressed={on}
-              onClick={() => toggle(l)}
-              className={cn(
-                "flex h-6 items-center gap-1.5 rounded-full px-2 text-xs transition-[background-color,color,box-shadow,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-95",
-                on ? "bg-tint/12 text-fg shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)] hover:text-fg",
-              )}
-            >
-              <span className={cn("size-1.5 rounded-full", LEVEL_STYLE[l].dot)} />
-              {LEVEL_STYLE[l].label}
-              <span className="font-mono text-2xs text-fg-subtle tabular">{counts[l].toLocaleString()}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="mt-2 flex items-center gap-1 border-t border-line pt-2">
-        {quick(["error"], "Errors only")}
-        {quick(["error", "warn"], "Errors and warnings")}
-        <span className="flex-1" />
-        {f.levels.length > 0 && (
-          <button type="button" onClick={() => set({ levels: [] })} className="h-6 px-1.5 text-xs text-fg-subtle hover:text-fg">
-            All
-          </button>
-        )}
-      </div>
-    </Pop>
-  );
-}
-
-const toLocalInput = (ms?: number) => {
-  if (ms === undefined) return "";
-  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
-  return d.toISOString().slice(0, 19);
-};
-const fromLocalInput = (s: string) => (s ? new Date(s).getTime() : undefined);
-
-function TimePopover({ f, set, hasDeployment, children }: { f: LogFilter; set: SetFilter; hasDeployment: boolean; children: ReactElement }) {
-  const presets = useSetting("ui.logs.time_presets")
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => Number.isFinite(parseDuration(s)));
-  const range = f.time?.kind === "range" ? f.time : undefined;
-  const chip = (preset: string, label: string) => {
-    const on = f.time?.kind === "preset" && f.time.preset === preset;
-    return (
-      <button
-        key={preset}
-        type="button"
-        aria-pressed={on}
-        onClick={() => set({ time: on ? undefined : { kind: "preset", preset } })}
-        className={cn(
-          "h-6 rounded-full px-2.5 text-xs transition-[background-color,color,box-shadow,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-95",
-          on ? "bg-tint/12 text-fg shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)] hover:text-fg",
-        )}
-      >
-        {label}
-      </button>
-    );
-  };
-  const input = (label: string, value: number | undefined, onChange: (v?: number) => void) => (
-    <label className="flex items-center gap-2 text-xs text-fg-subtle">
-      <span className="w-9">{label}</span>
-      <input
-        type="datetime-local"
-        step={1}
-        value={toLocalInput(value)}
-        onChange={(e) => onChange(fromLocalInput(e.target.value))}
-        className="h-7 min-w-0 flex-1 rounded-xs bg-surface-2 px-2 font-mono text-2xs text-fg shadow-[inset_0_0_0_1px_var(--color-line)] outline-none [color-scheme:dark] focus:shadow-[inset_0_0_0_1px_var(--color-line-strong)]"
-      />
-    </label>
-  );
-  return (
-    <Pop trigger={children} width="w-72">
-      <div className="px-1 pb-1.5 text-2xs font-medium tracking-wide text-fg-subtle uppercase">Time</div>
-      <div className="flex flex-wrap gap-1">
-        {presets.map((p) => chip(p, `Last ${p}`))}
-        {hasDeployment && chip("deployment", "This deployment")}
-      </div>
-      <div className="mt-2 flex flex-col gap-1.5 border-t border-line pt-2">
-        {input("From", range?.from, (v) => set({ time: v === undefined && range?.until === undefined ? undefined : { kind: "range", from: v, until: range?.until } }))}
-        {input("To", range?.until, (v) => set({ time: v === undefined && range?.from === undefined ? undefined : { kind: "range", from: range?.from, until: v } }))}
-        <p className="px-1 text-2xs text-fg-faint">Tip: click a line's time to show from there.</p>
-      </div>
-    </Pop>
   );
 }

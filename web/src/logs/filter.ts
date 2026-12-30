@@ -125,6 +125,58 @@ export function resolveTime(t: TimeFilter | undefined, now: number, deploymentSt
   return Number.isFinite(d) ? { from: now - d } : {};
 }
 
+const UNIT = { s: "second", m: "minute", h: "hour", d: "day" };
+
+/** "15m" → "Last 15 minutes", "1h" → "Last hour". */
+export function presetLabel(preset: string): string {
+  if (preset === "deployment") return "This deployment";
+  const n = parseFloat(preset);
+  const unit = UNIT[preset.trim().slice(-1).toLowerCase() as "s"];
+  return n === 1 ? `Last ${unit}` : `Last ${n} ${unit}s`;
+}
+
+/** "14:02:07" today, "Dec 29, 14:02:07" otherwise. */
+export function timeText(ms: number, now = Date.now()): string {
+  const d = new Date(ms);
+  const day = d.toDateString() !== new Date(now).toDateString();
+  return d.toLocaleString(undefined, { ...(day && { month: "short", day: "numeric" }), hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+/** "2026-12-30 14:02:07" on this browser's clock: what a time field shows to edit. */
+export function editableTime(ms?: number): string {
+  if (ms === undefined) return "";
+  return new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace("T", " ");
+}
+
+/**
+ * A time somebody typed or pasted: "14:30", "yesterday 9:05", "10m ago", "2026-12-30 14:30",
+ * a log line's own timestamp. A clock time is the last one that was, never one to come.
+ * undefined: left open. null: not a time. end: it closes a range, so a day alone counts whole.
+ */
+export function parseWhen(text: string, now: number, end = false): number | undefined | null {
+  const s = text.trim().toLowerCase();
+  if (!s || (end && s === "now")) return undefined;
+  if (s === "now") return now;
+  const back = parseDuration(s.replace(/^-|\s*ago$/g, ""));
+  if (Number.isFinite(back)) return now - back;
+  const clock = /^(?:(today|yesterday)\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  if (clock) {
+    const [h, m, sec] = [clock[2], clock[3], clock[4] ?? 0].map(Number) as [number, number, number];
+    if (h > 23 || m > 59 || sec > 59) return null;
+    const d = new Date(now);
+    d.setHours(h, m, sec, 0);
+    if (clock[1] === "yesterday" || (!clock[1] && d.getTime() > now)) d.setDate(d.getDate() - 1);
+    return d.getTime();
+  }
+  const date = /^(\d{4}-\d{2}-\d{2})(?:[t\s]+(\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?)\s*(z|[+-]\d{2}:?\d{2})?)?$/.exec(s);
+  if (!date) return null;
+  const zone = (date[3] ?? "").toUpperCase().replace(/^([+-]\d{2})(\d{2})$/, "$1:$2");
+  const time = (date[2] ?? "00:00").replace(/^(\d):/, "0$1:").replace(",", ".");
+  const d = new Date(`${date[1]}T${time}${zone}`);
+  if (end && !date[2]) d.setDate(d.getDate() + 1);
+  return Number.isNaN(d.getTime()) ? null : d.getTime();
+}
+
 export function inRange(timeMs: number, r: { from?: number; until?: number }): boolean {
   return (r.from === undefined || timeMs >= r.from) && (r.until === undefined || timeMs < r.until);
 }

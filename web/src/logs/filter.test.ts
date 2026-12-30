@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../../../core/api/testdata/log-levels.json";
 import type { LogEntry } from "@/live/logs";
-import { applyFilter, compileQuery, decodeFilter, detectLevel, EMPTY_FILTER, encodeFilter, matchRanges, parseDuration, resolveTime, type LogFilter } from "./filter";
+import { applyFilter, compileQuery, decodeFilter, detectLevel, EMPTY_FILTER, encodeFilter, editableTime, matchRanges, parseDuration, parseWhen, presetLabel, resolveTime, type LogFilter } from "./filter";
 
 const line = (seq: number, text: string, timeMs = seq * 1000, stream = "stdout"): LogEntry => ({ seq, timeMs, stream, text, deploymentId: "d1" });
 const opts = { now: 100_000, stderrLevel: "error", maxMatches: 1000 };
@@ -61,6 +61,34 @@ describe("applyFilter", () => {
     expect(resolveTime({ kind: "preset", preset: "15m" }, 1_000_000)).toEqual({ from: 1_000_000 - 900_000 });
     expect(resolveTime({ kind: "preset", preset: "deployment" }, 0, 3000)).toEqual({ from: 3000 });
     expect(applyFilter(lines, { ...EMPTY_FILTER, time: { kind: "preset", preset: "deployment" } }, { re: null }, { ...opts, deploymentStart: 3000 }).lines).toHaveLength(2);
+  });
+});
+
+describe("a typed time", () => {
+  const at = (h: number, m = 0, s = 0, day = 30) => new Date(2026, 11, day, h, m, s).getTime();
+  const now = at(13, 8, 36);
+  it("reads clock times as the last one that was", () => {
+    expect(parseWhen("9:05", now)).toBe(at(9, 5));
+    expect(parseWhen("14:30:10", now)).toBe(at(14, 30, 10, 29));
+    expect(parseWhen("Yesterday 9:05", now)).toBe(at(9, 5, 0, 29));
+    expect(parseWhen("10m ago", now)).toBe(now - 600_000);
+    expect(parseWhen("-1h", now)).toBe(now - 3_600_000);
+  });
+  it("reads dates, its own text and a log line's timestamp", () => {
+    expect(parseWhen(editableTime(now), 0)).toBe(now);
+    expect(parseWhen("2026-12-30 9:05", now)).toBe(at(9, 5));
+    expect(parseWhen("2026-12-30T12:08:36.5Z", now)).toBe(Date.UTC(2026, 11, 30, 12, 8, 36, 500));
+    expect(parseWhen("2026-12-30t12:08:36+0200", now)).toBe(Date.UTC(2026, 11, 30, 10, 8, 36));
+    expect(parseWhen("2026-12-29", now)).toBe(at(0, 0, 0, 29));
+    expect(parseWhen("2026-12-29", now, true)).toBe(at(0));
+  });
+  it("leaves an end open, and says when it is not a time", () => {
+    expect(parseWhen(" ", now)).toBeUndefined();
+    expect(parseWhen("now", now, true)).toBeUndefined();
+    for (const s of ["25:00", "2026-13-40", "soon", "30/12"]) expect(parseWhen(s, now), s).toBeNull();
+  });
+  it("names presets", () => {
+    expect(["1h", "15m", "24h", "deployment"].map(presetLabel)).toEqual(["Last hour", "Last 15 minutes", "Last 24 hours", "This deployment"]);
   });
 });
 

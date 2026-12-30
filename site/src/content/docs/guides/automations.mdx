@@ -15,7 +15,7 @@ An automation can do two things: read the repository, and open pull requests in 
 
 Automations are off in every project until an instance admin turns them on: press **Turn on for this project** on the Automations page, or use the command below. They also need:
 
-- **coding tasks** turned on (`coding.enabled` in Settings › Coding);
+- **coding tasks** turned on (`coding.enabled` in Settings › Coding tasks);
 - a **model provider** (Settings › AI) and a price for its model, because every automation has a monthly budget. Kild knows the prices of the common models; for others, set one in Settings › AI › Spend › Prices;
 - a **source provider that can open pull requests**, such as the [GitHub App](/guides/github-app/).
 
@@ -110,7 +110,7 @@ Log lines, alert texts and request bodies can be written by strangers, and a str
 - Pull requests from forks start nothing: not their previews, not what a scan finds in their images, and not a message of your forge about one that a script sends to an incoming address (GitHub, Gitea, Forgejo, GitLab and Bitbucket).
 
 <Aside type="note">
-Read these pull requests as you would a stranger's. Two paths stay open to an agent that was talked into something: what it writes into the pull request itself, and the hosts on the list, some of which accept uploads. Take hosts off the list that your build does not need: in **Settings › Coding**, the button opens it with a switch for each language.
+Read these pull requests as you would a stranger's. Two paths stay open to an agent that was talked into something: what it writes into the pull request itself, and the hosts on the list, some of which accept uploads. Take hosts off the list that your build does not need: in **Settings › Coding tasks**, the button opens it with a switch for each language. Go's proxy asks any server it is given the name of, so a little can leave that way too: turn **Go** off when nothing you build uses it.
 </Aside>
 
 `coding.egress.enforce` decides which sandboxes the list applies to: those of automations (the default), those of every coding task, or none.
@@ -164,7 +164,7 @@ These appear on top of the page, and after "It cannot be turned on yet" or "It c
 | You see | Why | Fix |
 |---|---|---|
 | **Automations are off for this project** | Off is the default | An instance admin turns on `automations.enabled`: `kild config set automations.enabled true --scope project --id prj_…` |
-| **Coding tasks are turned off here** | Automations start coding tasks, and those have a switch of their own | An instance admin turns on `coding.enabled` in Settings › Coding |
+| **Coding tasks are turned off here** | Automations start coding tasks, and those have a switch of their own | An instance admin turns on `coding.enabled` in Settings › Coding tasks |
 | **No model provider is set up** | There is no model to ask, or its provider is off | Add one in Settings › AI › Providers |
 | **No source provider here can open pull requests** | GitHub is not connected | [Connect GitHub](/guides/github-app/) |
 | **Kild knows no price for the model coding tasks ask** | Without a price the budget cannot hold | Set one in Settings › AI › Spend › Prices, or choose another model |
@@ -193,7 +193,7 @@ These appear on top of the page, and after "It cannot be turned on yet" or "It c
 | **git clone of … failed** | The repository or base branch does not exist, or the image has no git | Check the name. If you set an image, use one with git |
 | **could not issue clone credentials for …** | The GitHub App is not installed on that repository | Add the repository to the App's installation on GitHub |
 | **the setup command … failed with exit …** | The command that prepares the checkout ended with an error. Its last lines follow | Run it in a sandbox with the same image. Change it under **Advanced**, or in `coding.setup` |
-| **this sandbox may not reach …** | The host is not in `coding.egress.allow` | If the build really needs it, an instance admin adds it in **Settings › Coding › Hosts coding sandboxes reach**. A pasted link works |
+| **this sandbox may not reach …** | The host is not in `coding.egress.allow` | If the build really needs it, an instance admin adds it in **Settings › Coding tasks › Hosts coding sandboxes reach**. A pasted link works |
 | **the sandbox did not start** | The text after it says why, often memory or disk | `kild doctor` on the server |
 | **Stopped at its time limit** | The run took longer than `automations.run.timeout` | Ask for less at once, or raise the setting |
 | **used … of its … for this month … Its work so far is kept** | The budget ended in the middle | Read the change, then open it or drop it. Raise the budget for the next run |

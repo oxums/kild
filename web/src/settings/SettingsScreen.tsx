@@ -987,6 +987,7 @@ function boxOf(def: SettingDef): string {
   if (def.widget && def.kind === "string") return "";
   if (def.kind === "bool") return "h-[18px] w-[30px] rounded-full";
   if (def.kind === "string") return "h-7 w-56";
+  if (def.widget === "hosts") return "h-7 w-26 rounded-sm";
   return (def.kind === "int" || def.kind === "float" || def.kind === "duration") && def.min !== undefined && !def.widget ? "h-7 w-72" : "";
 }
 

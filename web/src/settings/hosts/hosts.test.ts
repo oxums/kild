@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { serverDefs } from "../server-defs.gen";
-import { allowedBy, GROUPS, isShared, ownOf, readHosts, toEntry, withGroup } from "./hosts";
+import { allowedBy, GROUPS, isShared, ownOf, readHosts, tidy, toEntry, withGroup } from "./hosts";
 
 const defaults = serverDefs.find((d) => d.key === "coding.egress.allow")!.default as string[];
 const group = (n: string) => GROUPS.find((g) => g.name === n)!;
@@ -28,10 +28,15 @@ describe("hosts of coding sandboxes", () => {
       ["a.*.com", undefined],
       ["300.1.1.1", undefined],
       ["10.0.0.0/33", undefined],
+      ["10.0.0.0/08", undefined],
+      ["[1]", undefined],
       ["-a.example.com", undefined],
     ] as const)
       expect(toEntry(text), text).toBe(want);
     expect(readHosts('"a.example.com", b.example.com\nhttps://a.example.com/x')).toEqual({ hosts: ["a.example.com", "b.example.com"], bad: undefined });
+    expect(readHosts(JSON.stringify(["a.example.com", "2001:db8::/32"], null, 2)).hosts).toEqual(["a.example.com", "2001:db8::/32"]);
+    expect(readHosts("[]")).toEqual({ hosts: [], bad: "[]" });
+    expect(tidy(["GitHub.com", "github.com "])).toEqual(["github.com"]);
     expect(readHosts("a.example.com nope").bad).toBe("nope");
   });
   it("leaves a host that another group needs", () => {
@@ -43,7 +48,9 @@ describe("hosts of coding sandboxes", () => {
   it("sees what a wildcard covers", () => {
     expect(allowedBy(["*.gradle.org"], "plugins.gradle.org")).toBe("*.gradle.org");
     expect(allowedBy(["*.gradle.org"], "gradle.org")).toBeUndefined();
-    expect(isShared("*.amazonaws.com")).toBe(true);
-    expect(isShared("mine.s3.amazonaws.com")).toBe(false);
+  });
+  it("warns of places where anybody can receive code", () => {
+    for (const h of ["*.amazonaws.com", "*.s3.amazonaws.com", "*.googleapis.com", "*.windows.net", "storage.googleapis.com", "s3.dualstack.us-east-1.amazonaws.com", "nyc3.digitaloceanspaces.com", "s3.us-west-004.backblazeb2.com", "*.run.app", "jitpack.io", "0.0.0.0/0", "::/0"]) expect(isShared(h), h).toBe(true);
+    for (const h of ["mine.s3.amazonaws.com", "mine.nyc3.digitaloceanspaces.com", "app.vercel.app", "*.example.com", "10.0.0.0/8", "*.gradle.org"]) expect(isShared(h), h).toBe(false);
   });
 });

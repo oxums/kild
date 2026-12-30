@@ -37,26 +37,29 @@ var (
 			"always: the sandboxes of every coding task. never: no limit of their own. The project's own egress allow-list always applies as well."))
 	SetEgressAllow = config.Register(config.Def{Key: "coding.egress.allow", Kind: config.JSON, Scopes: []config.Scope{config.ScopeWorkspace, config.ScopeProject}, Group: "Coding",
 		// The groups of web/src/settings/hosts/hosts.ts, in its order. Never a storage service where
-		// anybody can open a bucket (storage.googleapis.com, *.amazonaws.com): code could leave there.
+		// anybody can open a bucket (storage.googleapis.com, *.amazonaws.com), or a page that keeps text
+		// without an account (go.dev/_/share, scans.gradle.com): code could leave there.
 		Default: []any{
 			"github.com", "*.github.com", "*.githubusercontent.com", "gitlab.com", "codeberg.org", "bitbucket.org",
 			"registry.npmjs.org", "registry.yarnpkg.com", "repo.yarnpkg.com", "nodejs.org", "jsr.io", "npm.jsr.io", "bun.sh", "bun.com", "deno.land", "dl.deno.land", "binaries.prisma.sh",
 			"pypi.org", "files.pythonhosted.org", "bootstrap.pypa.io", "www.python.org", "astral.sh", "releases.astral.sh",
 			"repo.maven.apache.org", "repo1.maven.org", "maven.google.com", "dl.google.com", "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org", "downloads.gradle.org",
-			"repo.spring.io", "jitpack.io", "repo.scala-sbt.org", "download.jetbrains.com", "download-cdn.jetbrains.com", "api.foojay.io", "api.adoptium.net",
-			"center2.conan.io", "cmake.org", "gitlab.kitware.com", "ftp.gnu.org", "sourceware.org", "archives.boost.io", "downloads.sourceforge.net", "*.dl.sourceforge.net", "apt.llvm.org",
-			"proxy.golang.org", "sum.golang.org", "go.dev",
+			"repo.spring.io", "repo.scala-sbt.org", "scala.jfrog.io", "download.jetbrains.com", "download-cdn.jetbrains.com", "api.foojay.io", "api.adoptium.net",
+			"center2.conan.io", "cmake.org", "gitlab.kitware.com", "gitlab.freedesktop.org", "ftp.gnu.org", "sourceware.org", "archives.boost.io", "downloads.sourceforge.net", "*.dl.sourceforge.net", "apt.llvm.org",
+			"proxy.golang.org", "sum.golang.org",
 			"crates.io", "index.crates.io", "static.crates.io", "static.rust-lang.org", "sh.rustup.rs",
 			"api.nuget.org", "www.nuget.org", "builds.dotnet.microsoft.com", "dot.net", "aka.ms",
 			"repo.packagist.org", "packagist.org", "getcomposer.org",
 			"rubygems.org", "index.rubygems.org", "cache.ruby-lang.org",
 			"swift.org", "www.swift.org", "download.swift.org",
-			"pub.dev", "hex.pm", "repo.hex.pm", "builds.hex.pm", "hackage.haskell.org", "downloads.haskell.org", "ziglang.org",
+			"pub.dev", "hex.pm", "repo.hex.pm", "builds.hex.pm", "hackage.haskell.org", "downloads.haskell.org", "get-ghcup.haskell.org", "stackage-haddock.haskell.org", "www.stackage.org", "ziglang.org",
 			"deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "dl-cdn.alpinelinux.org",
 		},
 		Title:       "Hosts coding sandboxes reach",
 		Description: `What a limited coding sandbox may reach (coding.egress.enforce). The repository's own host always works.`,
-		Widget:      "hosts"})
+		// No Check: a list with a mistake in instance.yaml or the environment would then count as not set,
+		// and the long default would apply. As it is, the task stops and says what is wrong (egressAllow).
+		Widget: "hosts"})
 	SetProtected = config.Register(config.Def{Key: "coding.protected_paths", Kind: config.JSON, Scopes: []config.Scope{config.ScopeWorkspace, config.ScopeProject}, Group: "Coding",
 		Default: []any{".github/**", ".gitlab-ci.yml", ".gitlab/**", ".forgejo/**", ".gitea/**", ".circleci/**", ".woodpecker/**", ".woodpecker.yml", ".woodpecker.yaml", ".drone.yml", ".drone.yaml", ".travis.yml", ".buildkite/**",
 			"Jenkinsfile", "azure-pipelines.yml", "bitbucket-pipelines.yml", ".kild/**"},

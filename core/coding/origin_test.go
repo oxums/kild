@@ -593,3 +593,15 @@ func TestCodingStatusPaths(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+// A list with a mistake stops the task. It never falls back to the default list.
+func TestCodingEgressMistake(t *testing.T) {
+	b := newBench(t)
+	b.set("coding.egress.enforce", "always")
+	for _, bad := range []any{[]string{"github.com", "https://repo.example.com"}, "github.com"} {
+		b.set("coding.egress.allow", bad)
+		if list, err := b.egressAllow(b.env.chain(), false, ""); err == nil && len(list) > 0 {
+			t.Errorf("%v: %v", bad, list)
+		}
+	}
+}

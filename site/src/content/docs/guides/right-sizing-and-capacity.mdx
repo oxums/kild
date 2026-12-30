@@ -9,7 +9,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 Kild keeps metrics for every service. Right-sizing turns them into suggestions: a memory limit that is too tight, a CPU limit nothing uses, a replica that idles, a web service nobody calls. Each one says how sure it is and why, and applying it is an ordinary staged edit you review and confirm.
 
-Suggestions show at the bottom of **Metrics**, and as a small gauge on each service on the canvas (a skull after an out-of-memory kill). Click the gauge to go to that service's suggestions; right-click it to [hide it](/guides/canvas/#icons-on-the-cards). Right-click a suggestion:
+Suggestions show at the bottom of **Metrics**, and as a small gauge on each service on the canvas. After an out-of-memory kill the service has no gauge: its failed deployment and **Metrics** say what to change. Click the gauge to go to that service's suggestions; right-click it to [hide it](/guides/canvas/#icons-on-the-cards). Right-click a suggestion:
 
 - **Apply…** stages the new value as a changeset. Review it, then apply it like any edit.
 - **Why?** opens the evidence: the window, how much of it had data, the peak, the percentile and the rule that fired.

@@ -1,10 +1,11 @@
 // The right-sizing chip on a service card (D214): a small gauge when the
-// service has a suggestion, red with a skull after an out-of-memory kill.
+// service has a suggestion. None for an out-of-memory kill (owner, 2026-12-30): the
+// card says Crashed, and the deployment and the Metrics page how to fix it.
 // Click opens its rows on the Metrics page; right-click has the top
 // suggestion's actions and hides the icon. One environment query feeds every card; the slot is
 // reserved by AnimatePresence only while shown, inside the title row's gap.
 import { useQueryClient } from "@tanstack/react-query";
-import { Gauge, Skull } from "lucide-react";
+import { Gauge } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { MouseEvent } from "react";
 import { router } from "@/app/router";
@@ -26,7 +27,7 @@ export function SizingChip({ envId, resourceId }: { envId: string; resourceId: s
   const { projectId } = useAppContext();
   const q = useSuggestions(envId);
   const visible = useCardIcon("sizing", resourceId);
-  const mine = visible && q.data ? sortSuggestions((q.data.suggestions ?? []).filter((s) => s.resourceId === resourceId)) : [];
+  const mine = visible && q.data ? sortSuggestions((q.data.suggestions ?? []).filter((s) => s.resourceId === resourceId && !s.oom)) : [];
   const top = mine[0];
   const refresh = () => void qc.invalidateQueries({ queryKey: insightKey.env(envId) });
   const open = () => projectId && void router.navigate({ to: "/p/$projectId/e/$envId/metrics", params: { projectId, envId }, search: { svc: resourceId } });
@@ -69,12 +70,12 @@ export function SizingChip({ envId, resourceId }: { envId: string; resourceId: s
             <button
               type="button"
               aria-label={`Right-sizing: ${tip}`}
-              className={`grid size-5 place-items-center rounded-xs transition-transform hover:bg-tint/[0.06] active:scale-90 ${top.oom ? "text-danger" : "text-fg-muted"}`}
+              className="grid size-5 place-items-center rounded-xs text-fg-muted transition-transform hover:bg-tint/[0.06] active:scale-90"
               onClick={(e) => (e.stopPropagation(), open())}
               onPointerDown={(e) => e.stopPropagation()}
               onContextMenu={(e: MouseEvent) => (e.stopPropagation(), openContextMenu(e, menu))}
             >
-              {top.oom ? <Skull className="size-3.5" /> : <Gauge className="size-3.5" />}
+              <Gauge className="size-3.5" />
             </button>
           </Tip>
         </motion.span>

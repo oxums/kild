@@ -23,7 +23,7 @@
 .k-node-shell[data-dragging] .k-note {
   box-shadow:
     0 0 0 1px var(--color-note-line),
-    0 24px 48px -16px color-mix(in oklab, var(--color-shadow) 70%, transparent);
+    0 8px 20px -10px color-mix(in oklab, var(--color-shadow) 50%, transparent);
 }
 .k-node-shell:focus-visible .k-note {
   outline: var(--k-focus-w, 2px) solid var(--color-focus);

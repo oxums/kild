@@ -113,7 +113,7 @@
   z-index: 10;
   border-radius: var(--radius-md);
   background: var(--color-overlay);
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-bar);
   backdrop-filter: blur(16px);
   cursor: pointer;
   --mm-node: var(--color-surface-3);
@@ -147,10 +147,10 @@
   --k-node-ring: 0 0 0 var(--k-status-ring, 2px) color-mix(in oklab, var(--color-queued) 35%, transparent);
 }
 .k-node[data-tone="crashed"] {
-  --k-node-ring: 0 0 0 var(--k-status-ring, 2px) color-mix(in oklab, var(--color-crashed) 45%, transparent), 0 0 24px -8px color-mix(in oklab, var(--color-crashed) 45%, transparent);
+  --k-node-ring: 0 0 0 var(--k-status-ring, 2px) color-mix(in oklab, var(--color-crashed) 45%, transparent);
 }
 .k-node[data-staged] {
-  --k-node-ring: 0 0 0 1.5px color-mix(in oklab, var(--color-staged) 65%, transparent), 0 0 26px -6px color-mix(in oklab, var(--color-staged) 40%, transparent);
+  --k-node-ring: 0 0 0 1.5px color-mix(in oklab, var(--color-staged) 65%, transparent);
 }
 /* Selected: thick white border around the service card only, drawn as a ring so nothing moves.
    Each attachment tab below is its own thing and gets its own ring when it is selected. */
@@ -165,7 +165,7 @@
 }
 .k-node-shell[data-dragging] .k-node {
   transform: scale(1.015);
-  box-shadow: var(--k-node-ring), 0 24px 48px -16px color-mix(in oklab, var(--color-shadow) 80%, transparent), 0 6px 16px -6px color-mix(in oklab, var(--color-shadow) 56%, transparent);
+  box-shadow: var(--k-node-ring), 0 8px 20px -10px color-mix(in oklab, var(--color-shadow) 50%, transparent);
 }
 /* Reduced motion keeps the colour and shadow fades, drops the movement. */
 @media (prefers-reduced-motion: reduce) {

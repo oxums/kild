@@ -84,12 +84,13 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 		return err
 	}
 	b.mu.Lock()
-	b.client, b.runtime, b.ids, b.started = cl, rt, ids, true
+	b.client, b.runtime, b.ids, b.started, b.gpu = cl, rt, ids, true, b.newGPU(*c, raw)
 	b.images = image.New(image.Options{Client: cl, Snapshotter: c.Snapshotter, Registries: regs, CertsDir: c.CertsDir,
 		MaxConcurrentDownloads: c.PullConcurrency, MinFreeBytes: uint64(c.PullMinFreeGiB * (1 << 30)), NoUnpack: b.fl.VM != nil,
 		ProgressInterval: time.Duration(c.PullProgressMs) * time.Millisecond, StallLimit: time.Duration(cmp.Or(c.PullStallMs, 120_000)) * time.Millisecond})
 	b.mu.Unlock()
 	b.env.Logger.Info("connected to containerd", "address", c.ContainerdAddress, "namespace", c.Namespace, "runtime", rt)
+	b.gpus().Support(b.ctx) // starts the first look at the GPUs, if they are on
 	go b.watchEvents()
 	b.adopt(b.ctx)
 	return nil

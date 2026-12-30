@@ -26,7 +26,7 @@ var DefaultLimits = Limits{MaxDepth: 4}
 
 // Widgets the form renderer knows (x-ui.widget).
 var Widgets = []string{"text", "textarea", "password", "number", "slider", "switch", "select", "radio",
-	"multiselect", "tags", "code", "duration", "color", "url", "email", "hidden"}
+	"multiselect", "tags", "stringlist", "code", "duration", "color", "url", "email", "hidden"}
 
 var allowed = map[string]bool{
 	"$schema": true, "$id": true, "$comment": true, "$defs": true, "$ref": true,

@@ -12,7 +12,9 @@
 // a dropped capability set, no-new-privileges, the default seccomp profile,
 // cgroup v2 limits, volume mounts resolved by c/container itself). There is no
 // field for privileged mode, host namespaces, devices, host paths or added
-// capabilities, so nothing upstream can ask for them.
+// capabilities, so nothing upstream can ask for them. A spec can ask for a
+// number of GPUs, and only core/gpu says which devices that means, once an
+// admin turned GPUs on (gpu.go).
 //
 // Logs: each shim runs this binary as its logging driver (`log-driver`), which
 // writes rotated JSON-lines files that outlive the component.
@@ -33,6 +35,7 @@ import (
 	"connectrpc.com/connect"
 	containerd "github.com/containerd/containerd/v2/client"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/image"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
@@ -95,6 +98,9 @@ type Config struct {
 	BinfmtDir             string   `json:"binfmtDir"`
 	VolumeRoots           []string `json:"volumeRoots"`
 	FilesListLimit        int      `json:"filesListLimit"`
+	// GPUs (D381, gpu.go).
+	gpu.Settings
+	GPUCDIDirs []string `json:"gpuCdiDirs"`
 }
 
 // HealthDefaults fill probe fields a spec leaves at zero.
@@ -185,7 +191,7 @@ var instanceSchema = func() []byte {
       "x-ui": {"group": "Architectures", "order": 80}},
     "emulatedArchitectures": {"type": "array", "items": {"type": "string", "enum": ["amd64", "arm64", "riscv64"]}, "uniqueItems": true, "default": ["amd64", "arm64", "riscv64"],
       "title": "Architectures to emulate", "description": "Which foreign architectures may run emulated. This node's own is always native.", "x-ui": {"group": "Architectures", "order": 81}},
-    "binfmtDir": {"type": "string", "default": "/proc/sys/fs/binfmt_misc", "title": "binfmt_misc directory", "description": "Where the kernel lists registered interpreters.", "x-ui": {"group": "Architectures", "order": 82, "advanced": true}},
+    "binfmtDir": {"type": "string", "default": "/proc/sys/fs/binfmt_misc", "title": "binfmt_misc directory", "description": "Where the kernel lists registered interpreters.", "x-ui": {"group": "Architectures", "order": 82, "advanced": true}},` + gpuSchema + `
     "eventRetryMs": {"type": "integer", "default": 1000, "minimum": 50, "maximum": 60000, "title": "Event reconnect delay", "x-ui": {"group": "Runtime", "order": 7, "unit": "ms", "advanced": true}},
     "cleanupTimeoutMs": {"type": "integer", "default": 20000, "minimum": 1000, "maximum": 600000, "title": "Runtime cleanup timeout",
       "description": "When a workload is deleted and containerd cannot delete its task (its runtime died), the OCI runtime's own forced delete clears what is left. How long that may take.", "x-ui": {"group": "Runtime", "order": 8, "unit": "ms", "advanced": true}},
@@ -216,6 +222,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			Requirements: []require.Requirement{hostreq.Containerd, hostreq.OCIRuntime, hostreq.Qemu},
 		},
 		Configure: b.configure,
+		Test:      b.test,
 		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
 			mux.Handle(containerv1connect.NewContainerServiceHandler(b, opts...))
 		},
@@ -226,7 +233,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 
 func newBackend(env *sdk.Env) *backend {
 	b := &backend{env: env, ops: map[string]*op{}, watchers: map[chan *containerv1.WatchResponse]watchFilter{},
-		stopping: map[string]bool{}, probes: map[string]*prober{}, samples: map[string]statSample{}, pulls: map[string]*containerv1.ImagePull{}}
+		stopping: map[string]bool{}, probes: map[string]*prober{}, samples: map[string]statSample{}, pulls: map[string]*containerv1.ImagePull{}, gpu: &gpu.Host{}, gpuVendor: gpu.NVIDIA}
 	b.ctx, b.cancel = context.WithCancel(context.Background())
 	return b
 }
@@ -255,8 +262,11 @@ type backend struct {
 	probes   map[string]*prober
 	samples  map[string]statSample
 	started  bool
+	gpu      *gpu.Host // this machine's GPUs (gpu.go)
 
-	statErrs sync.Map // handle → the last stats error warned about (stats.go)
+	statErrs  sync.Map // handle → the last stats error warned about (stats.go)
+	gpuTrial  gpu.Trial
+	gpuVendor gpu.Vendor // another one in tests
 }
 
 func (b *backend) close() {

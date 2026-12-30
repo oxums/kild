@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"sort"
@@ -18,6 +19,8 @@ import (
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/lu2000luk/kild/core/gpu"
+	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -61,7 +64,7 @@ func testConfig(t *testing.T) Config {
 	return c
 }
 
-func buildOCI(t *testing.T, s *containerv1.WorkloadSpec, c Config, img ocispec.ImageConfig) *specs.Spec {
+func buildOCI(t *testing.T, s *containerv1.WorkloadSpec, c Config, img ocispec.ImageConfig, gpus ...*gpu.Edits) *specs.Spec {
 	t.Helper()
 	handle := handleFor(s.WorkloadId)
 	in := buildInput{Spec: s, Handle: handle, Image: img, Cfg: c, CgroupsPath: cgroupPathFor(c.CgroupParent, handle)}
@@ -70,6 +73,9 @@ func buildOCI(t *testing.T, s *containerv1.WorkloadSpec, c Config, img ocispec.I
 	}
 	if c.UserNamespaces {
 		in.IDs = &idRange{Base: c.IDBase}
+	}
+	for _, e := range gpus {
+		in.GPU = e
 	}
 	ctx := namespaces.WithNamespace(context.Background(), "test")
 	sp, err := oci.GenerateSpecWithPlatform(ctx, nil, "linux/amd64", &containers.Container{ID: handle}, specOpts(in)...)
@@ -319,6 +325,72 @@ func TestHostileSpecs(t *testing.T) {
 		t.Errorf("ignored = %v", d.Ignored)
 	}
 	assertUnprivileged(t, "root user", buildOCI(t, s, c, ocispec.ImageConfig{Cmd: []string{"sh"}}), c)
+}
+
+// A container with a GPU has its devices, the driver's files, a hook and a
+// variable more than one without, and is the same in everything else.
+func TestGPUSpec(t *testing.T) {
+	c := testConfig(t)
+	s := &containerv1.WorkloadSpec{WorkloadId: "w", Image: &containerv1.Image{Ref: "alpine"}, Env: map[string]string{"A": "1", gpu.Visible: "all"}, Resources: &containerv1.Resources{MemoryBytes: 64 << 20}}
+	img := ocispec.ImageConfig{Cmd: []string{"sh"}, Env: []string{"NVIDIA_VISIBLE_DEVICES=all", "NVIDIA_CTK_DEBUG=true"}}
+	e := &gpu.Edits{Env: []string{"CARD=1", gpu.Visible + "=void"}, Devices: []specs.LinuxDevice{{Path: "/dev/nvidia1", Type: "c", Major: 195, Minor: 1}},
+		Mounts: []specs.Mount{{Destination: "/usr/lib/libcuda.so", Type: "bind", Source: "/usr/lib/libcuda.so", Options: []string{"bind", "ro"}}}, Hooks: []specs.Hook{{Path: "/usr/bin/nvidia-cdi-hook"}}}
+	without, with := buildOCI(t, s, c, img), buildOCI(t, s, c, img, e)
+	assertUnprivileged(t, "without a GPU", without, c)
+	if env := without.Process.Env; !slices.Contains(env, gpu.Visible+"=void") || slices.ContainsFunc(env, func(kv string) bool { return strings.HasSuffix(kv, "=all") || strings.HasPrefix(kv, "NVIDIA_CTK_") }) {
+		t.Errorf("without a GPU the variables are %q", env)
+	}
+	rules := with.Linux.Resources.Devices[len(without.Linux.Resources.Devices):]
+	if len(rules) != 1 || !rules[0].Allow || rules[0].Type != "c" || *rules[0].Major != 195 || *rules[0].Minor != 1 || rules[0].Access != "rw" {
+		t.Errorf("its rules are %+v", rules)
+	}
+	if !reflect.DeepEqual(with.Linux.Devices, e.Devices) || !reflect.DeepEqual(with.Hooks, &specs.Hooks{CreateContainer: e.Hooks}) || !reflect.DeepEqual(with.Mounts[len(without.Mounts):], e.Mounts) {
+		t.Errorf("it has the devices %v, the hooks %v and the mounts %v", with.Linux.Devices, with.Hooks, with.Mounts)
+	}
+	with.Linux.Devices, with.Linux.Resources.Devices, with.Hooks, with.Mounts = without.Linux.Devices, without.Linux.Resources.Devices, without.Hooks, with.Mounts[:len(without.Mounts)]
+	with.Process.Env = slices.DeleteFunc(with.Process.Env, func(kv string) bool { return kv == "CARD=1" })
+	if !reflect.DeepEqual(with, without) {
+		t.Errorf("a GPU changed more:\n%+v\n%+v", with, without)
+	}
+}
+
+// What cannot have a GPU is told so before a deploy, and how it can.
+func TestGPUNeedsNative(t *testing.T) {
+	c := testConfig(t)
+	c.GPU = true
+	foreign := containerv1.Architecture_ARCHITECTURE_RISCV64
+	if runtime.GOARCH == "riscv64" {
+		foreign = containerv1.Architecture_ARCHITECTURE_ARM64
+	}
+	for want, change := range map[string]func(*containerv1.WorkloadSpec){
+		"":                               func(s *containerv1.WorkloadSpec) { s.Architecture = hostArch() },
+		"Set its architecture to":        func(s *containerv1.WorkloadSpec) { s.Architecture = foreign },
+		"cannot start from a checkpoint": func(s *containerv1.WorkloadSpec) { s.RestoreFrom = "ck" },
+	} {
+		s := &containerv1.WorkloadSpec{WorkloadId: "w", Image: &containerv1.Image{Ref: "alpine"}, Resources: &containerv1.Resources{Gpus: 1, MemoryBytes: 64 << 20}}
+		change(s)
+		said := ""
+		for _, e := range validate(s, c).Errors {
+			if e.Path == "/resources/gpus" || e.Path == "/restoreFrom" {
+				said += e.Message
+			}
+		}
+		if (said == "") != (want == "") || !strings.Contains(said, want) {
+			t.Errorf("it says %q, not %q", said, want)
+		}
+		off := c
+		off.GPU = false
+		if d := validate(s, off); !slices.ContainsFunc(d.Errors, func(e *componentv1.FieldError) bool { return e.Message == gpu.Off }) {
+			t.Errorf("switched off, it says %v", d.Errors)
+		}
+	}
+	vm := &backend{fl: Flavor{VM: savedVM{}}}
+	if _, err := vm.cfg.Set([]byte(`{"gpu": true}`)); err != nil { // its form has no such switch, the API does not mind
+		t.Fatal(err)
+	}
+	if d := vm.validateSpec(&containerv1.WorkloadSpec{WorkloadId: "w", Resources: &containerv1.Resources{Gpus: 1}}); !slices.ContainsFunc(d.Errors, func(e *componentv1.FieldError) bool { return strings.Contains(e.Message, "to a virtual machine") }) {
+		t.Errorf("a virtual machine is given a GPU: %v", d.Errors)
+	}
 }
 
 func manyMounts(n int) []*containerv1.Mount {

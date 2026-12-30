@@ -971,6 +971,7 @@ in_box 'echo two-nodes >/root/proof'
 proof_is_there
 PROCESS=$(box_process)
 [ -n "$PROCESS" ] || fail "the sandbox has no process on B"
+b grep -q "/k-$BOX\$" "/proc/${PROCESS% *}/cgroup" || fail "the sandbox's process is not in a cgroup with its container's name, so nobody could tell when a GPU it has is free (core/gpu)"
 a ctr -n kild-gvisor containers ls -q | grep -qF "$BOX" && fail "the sandbox is on A too, and it was asked for on node-b"
 echo "sandbox $BOX is process ${PROCESS% *} on B"
 

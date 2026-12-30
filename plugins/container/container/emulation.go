@@ -110,6 +110,10 @@ func (b *backend) extendCaps(caps *containerv1.Capabilities) {
 	if b.fl.ExecFiles {
 		caps.Files = true
 	}
+	if b.fl.VM == nil {
+		caps.GpuSupport = b.gpus().Support(b.ctx)
+		caps.Gpu = caps.GpuSupport.Ready
+	}
 	if b.fl.Capabilities != nil {
 		b.fl.Capabilities(caps)
 	}
@@ -129,6 +133,10 @@ func (b *backend) validateSpec(spec *containerv1.WorkloadSpec) *componentv1.Diag
 		case !idGrammar.MatchString(r):
 			d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/restoreFrom", Code: "pattern", Message: "a checkpoint id is letters, digits, '.', '_' and '-'"})
 		}
+	}
+	if b.fl.VM != nil && spec.GetResources().GetGpus() > 0 { // also when somebody wrote "gpu" into its config
+		d.Errors = slices.DeleteFunc(d.Errors, func(e *componentv1.FieldError) bool { return e.Path == "/resources/gpus" })
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/resources/gpus", Code: "unsupported", Message: b.id() + " cannot give a GPU to a virtual machine. Run this service on c/container or c/gvisor"})
 	}
 	if b.fl.VM == nil {
 		if spec.GetSnapshot().GetHold() {

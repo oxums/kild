@@ -1,0 +1,88 @@
+package gvisor
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/lu2000luk/kild/core/gpu"
+	"github.com/lu2000luk/kild/plugins/hostreq"
+	sdk "github.com/lu2000luk/kild/sdk/go"
+)
+
+// GPUs (D381). gVisor's kernel takes the calls to NVIDIA's driver, checks them
+// and passes them on (nvproxy). It does so by itself for a sandbox that has
+// NVIDIA's device, from release 20260525.0 on (commit 0bf82b30d), so there is no
+// flag to set. It knows those calls for the driver versions it lists, and for no
+// other.
+
+const gpuRelease = "20260525.0"
+
+var releaseLine = regexp.MustCompile(`release-(\d{8}\.\d+)`)
+
+// gpuFlags are the runsc flags that open a way around Kild's choice of GPUs.
+var gpuFlags = map[string]string{
+	"--nvproxy-docker":                   "lets an image ask for every GPU of this machine with a variable",
+	"--nvproxy-allow-unsupported-driver": "passes calls on to a driver that gVisor does not know",
+	"--ignore-cgroups":                   "hides from Kild which sandbox runs, so it could not tell which GPU is free",
+}
+
+// gpuCheck adds gVisor's part to the checklist.
+func (g *gv) gpuCheck(ctx context.Context, raw json.RawMessage, s *gpu.State) {
+	said, err := gpuSupport(ctx, raw, s.Driver)
+	s.Add("gpu-gvisor", "gVisor and the driver", said, err)
+}
+
+func gpuSupport(ctx context.Context, raw json.RawMessage, driver string) (string, error) {
+	c, err := sdk.Decode[Config](raw)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range c.RunscFlags {
+		name, value, _ := strings.Cut(strings.TrimSpace(f), "=")
+		if why := gpuFlags[name]; why != "" && value != "false" {
+			return "", &gpu.Problem{What: name + " " + why, Fix: "Take it out of More runsc flags in this backend's settings, or turn GPUs off"}
+		}
+	}
+	runsc, err := exec.LookPath(firstOf(c.Runsc, "runsc"))
+	if err != nil {
+		return "", gpu.Install(hostreq.Runsc, "runsc (gVisor) is not installed or not on PATH", "Install it, or set runsc to its absolute path")
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(firstInt(c.VersionTimeout, 10_000))*time.Millisecond)
+	defer cancel()
+	ask := func(args ...string) (string, error) {
+		out, err := exec.CommandContext(ctx, runsc, args...).CombinedOutput() //nolint:gosec // the configured runsc with fixed arguments
+		return strings.TrimSpace(string(out)), err
+	}
+	out, _ := ask("--version")
+	m := releaseLine.FindStringSubmatch(out)
+	if m == nil {
+		return "", gpu.Install(hostreq.Runsc, fmt.Sprintf("%s does not say which release it is (%s), so Kild cannot tell whether it can pass GPUs on", runsc, firstOf(firstLine(out), "it prints nothing")), "Install a release of gVisor")
+	}
+	if m[1] < gpuRelease {
+		return "", gpu.Install(hostreq.Runsc, "gVisor passes GPUs on by itself from release "+gpuRelease+" on, and this one is "+m[1], "Update it")
+	}
+	if driver == "" {
+		return "Release " + m[1], nil
+	}
+	out, err = ask("nvproxy", "list-supported-drivers")
+	if err != nil {
+		return "", gpu.Install(hostreq.Runsc, "this gVisor was built without support for GPUs ("+firstOf(firstLine(out), err.Error())+")", "Install an official release")
+	}
+	known := strings.Fields(out)
+	if !slices.Contains(known, driver) {
+		branch, _, _ := strings.Cut(driver, ".")
+		near := slices.DeleteFunc(slices.Clone(known), func(v string) bool { return !strings.HasPrefix(v, branch+".") })
+		if len(near) == 0 {
+			near = known
+		}
+		return "", gpu.Install(hostreq.Runsc, fmt.Sprintf("gVisor %s does not know the driver %s. It knows %s", m[1], driver, strings.Join(near, ", ")),
+			"Install one of these drivers, or a newer gVisor that knows yours, or give GPUs to services on c/container instead. To update gVisor")
+	}
+	return "Release " + m[1] + " knows the driver " + driver, nil
+}

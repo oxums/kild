@@ -179,9 +179,10 @@ const props = `{
 const maxVolumes = 11
 
 // dropped are c/container settings that mean nothing here: the runtime is not
-// a choice, no other architecture is emulated, users are the VM's own, and no
-// snapshot of an image is made.
-var dropped = []string{"runtime", "allowedRuntimes", "emulation", "emulatedArchitectures", "binfmtDir", "userNamespaces", "idBase", "idRanges", "apparmorProfile", "snapshotter", "filesListLimit", "prepareProgressMs"}
+// a choice, no other architecture is emulated, users are the VM's own, no
+// snapshot of an image is made, and no VM gets a GPU.
+var dropped = []string{"runtime", "allowedRuntimes", "emulation", "emulatedArchitectures", "binfmtDir", "userNamespaces", "idBase", "idRanges", "apparmorProfile", "snapshotter", "filesListLimit", "prepareProgressMs",
+	"gpu", "gpuExclude", "gpuCdiDirs", "gpuMinToolkit", "gpuTestImage", "gpuTimeoutMs", "gpuRefreshMs"}
 
 // instanceSchema is c/container's with this component's settings. defaults is
 // the same as a config, under what the instance sets.

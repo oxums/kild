@@ -8,6 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
@@ -47,8 +48,12 @@ type Flavor struct {
 	// the runtime itself logged about the workload since the attempt began
 	// (appended to the workload's log) and the error to report in err's place.
 	StartFailed func(handle string, since time.Time, err error) (log []string, out error)
-	// VM: each workload is a virtual machine of its own (vm.go).
+	// VM: each workload is a virtual machine of its own (vm.go), and none gets a GPU.
 	VM VM
+	// GPU adds what the flavor's runtime needs for GPUs to the checklist, from
+	// the whole config raw. NoGPUParts is why it cannot give a part of a card.
+	GPU        func(ctx context.Context, raw json.RawMessage, s *gpu.State)
+	NoGPUParts string
 }
 
 // NewFlavor is the Factory of a backend built on this runtime library.
@@ -59,6 +64,7 @@ func NewFlavor(f Flavor) sdk.Factory {
 		return &sdk.Plugin{
 			Info:      f.Info,
 			Configure: b.configure,
+			Test:      b.test,
 			Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
 				mux.Handle(containerv1connect.NewContainerServiceHandler(b, opts...))
 			},

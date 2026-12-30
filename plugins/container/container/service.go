@@ -20,6 +20,7 @@ import (
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
@@ -63,6 +64,7 @@ func (b *backend) Fingerprint(ctx context.Context, _ *connect.Request[containerv
 	if b.fl.Fingerprint != nil {
 		b.fl.Fingerprint(ctx, res.Attributes)
 	}
+	res.Gpus = b.gpus().List(ctx)
 	return connect.NewResponse(res), nil
 }
 
@@ -304,15 +306,19 @@ func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.U
 	if b.fl.VM != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("a microVM's processors and memory are fixed while it runs. Redeploy to apply the new limits"))
 	}
-	if r.GetGpus() > 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("c/container has no GPU support yet"))
-	}
 	if m := r.GetMemoryBytes(); m != 0 && m < 6<<20 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the smallest memory limit is 6 MiB"))
 	}
 	ctr, t, err := b.task(ctx, req.Msg.Handle)
 	if err != nil {
 		return nil, err
+	}
+	info, err := ctr.Info(ctx, containerd.WithoutRefreshedMetadata)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if gpu.RequestOf(r) != gpu.RequestOf(specOf(info).GetResources()) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("a running workload keeps the GPUs it started with. Redeploy to change them"))
 	}
 	if t != nil {
 		s := &specs.Spec{Linux: &specs.Linux{}}

@@ -14,6 +14,7 @@ import (
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
@@ -40,11 +41,13 @@ type buildInput struct {
 	Binds       []bindMount
 	IDs         *idRange // nil: no user namespace
 	CgroupsPath string
+	GPU         *gpu.Edits // nil: no GPU
 }
 
 // specOpts turns a workload spec into OCI spec options. It is the allowlist:
-// only the options below exist, so privileged mode, host namespaces, devices,
-// added capabilities and host paths cannot be produced from any input.
+// only the options below exist, so privileged mode, host namespaces, added
+// capabilities and host paths cannot be produced from any input, and devices
+// only by core/gpu.
 func specOpts(in buildInput) []oci.SpecOpts {
 	s, c := in.Spec, in.Cfg
 	opts := []oci.SpecOpts{
@@ -74,6 +77,9 @@ func specOpts(in buildInput) []oci.SpecOpts {
 	}
 	if c.ApparmorProfile != "" {
 		opts = append(opts, oci.WithApparmorProfile(c.ApparmorProfile))
+	}
+	if in.GPU != nil {
+		opts = append(opts, withGPU(in.GPU))
 	}
 	return opts
 }
@@ -228,7 +234,8 @@ func numericUser(u string) (uint32, uint32, bool) {
 }
 
 // envFor is the image env, then the spec env, then the volume variables
-// (docs/11) unless the spec set them.
+// (docs/11) unless the spec set them, without what asks NVIDIA's toolkit for
+// GPUs.
 func envFor(in buildInput) []string {
 	env := append([]string{}, in.Image.Env...)
 	keys := make([]string, 0, len(in.Spec.Env))
@@ -250,7 +257,7 @@ func envFor(in buildInput) []string {
 			env = append(env, k+"="+vol[k])
 		}
 	}
-	return env
+	return gpu.CleanEnv(env)
 }
 
 // volumeEnv is KILD_VOLUME_NAME / KILD_VOLUME_MOUNT_PATH for the first volume,

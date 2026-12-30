@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/image"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
@@ -43,6 +44,7 @@ type op struct {
 	createdMs int64
 	auth      *image.Auth // for the pull, in memory only
 	lostAuth  bool        // it had one when the agent stopped in the middle of it
+	gpu       *gpu.Given  // what it got (gpu.go); nil: no GPU
 	cancel    context.CancelFunc
 	done      chan struct{}
 }
@@ -143,6 +145,9 @@ func (b *backend) run(ctx context.Context, o *op) {
 	defer close(o.done)
 	defer o.cancel()
 	err := b.create(ctx, o)
+	if o.gpu != nil { // from here on it has them as long as it runs
+		b.gpus().Release(ctx, o.handle)
+	}
 	switch {
 	case err == nil:
 		b.mu.Lock()
@@ -282,8 +287,12 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	if v := imgSpec.Config.StopSignal; v != "" {
 		labels[containerd.StopSignalLabel] = v
 	}
+	gpus, err := b.takeGPU(ctx, o, labels)
+	if err != nil {
+		return err
+	}
 	in := buildInput{Spec: o.spec, Handle: o.handle, Image: imgSpec.Config, Cfg: *c, Binds: binds, IDs: idr,
-		CgroupsPath: cgroupPathFor(c.CgroupParent, o.handle)}
+		CgroupsPath: cgroupPathFor(c.CgroupParent, o.handle), GPU: gpus}
 	if b.fl.VM != nil {
 		s := &vmStart{o: o, in: in, img: img, ref: ref, rt: rt, logDir: logDir, labels: labels, note: cold}
 		if ready != nil {
@@ -374,17 +383,35 @@ func (b *backend) launch(ctx context.Context, o *op, cl *containerd.Client, ctr 
 		b.discard(ctr)
 		return fmt.Errorf("find this binary for the logging driver: %w", err)
 	}
+	if o.gpu != nil {
+		if err := b.gpus().Starts(ctx, o.handle); err != nil {
+			b.discard(ctr)
+			return err
+		}
+	}
 	begun := b.starting(o.handle, o.spec.GetNetwork().GetNetnsPath())
+	failed := func(err error) error {
+		if err = b.startFailed(o.handle, begun, err); o.gpu != nil {
+			err = b.gpus().Explain(err)
+		}
+		return err
+	}
 	task, err := ctr.NewTask(ctx, cio.BinaryIO(exe, map[string]string{LogDriverArg: logDir}), topts...)
 	if err != nil {
 		b.discard(ctr)
-		return b.startFailed(o.handle, begun, err)
+		return failed(err)
 	}
 	user := runAs()
-	if err := task.Start(ctx); err != nil {
+	if o.gpu != nil {
+		err = b.gpus().Seen(int(task.Pid()), o.handle)
+	}
+	if err == nil {
+		err = task.Start(ctx)
+	}
+	if err != nil {
 		b.dropTask(ctx, cl, ctr, task)
 		b.discard(ctr)
-		return b.startFailed(o.handle, begun, err)
+		return failed(err)
 	}
 	_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10), labelRunAs: user})
 	b.sysLog(o.handle, fmt.Sprintf("started (pid %d, runtime %s)", task.Pid(), filepath.Base(rt)))

@@ -22,6 +22,7 @@ import (
 	"github.com/containerd/errdefs"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
@@ -281,6 +282,9 @@ func (b *backend) Checkpoint(ctx context.Context, req *connect.Request[container
 	if err != nil {
 		return nil, err
 	}
+	if info, err := ctr.Info(ctx, containerd.WithoutRefreshedMetadata); err == nil && info.Labels[gpu.Label] != "" {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s has a GPU, and what is in its memory cannot be saved. Stop it instead of pausing it", m.Handle))
+	}
 	dir := b.checkpointDir(m.CheckpointId)
 	status := containerd.Stopped // no task: the machine restarted
 	if t != nil {
@@ -482,6 +486,9 @@ func (b *backend) startTask(ctx context.Context, ctr containerd.Container, check
 		}
 	}
 	labels := info.Labels
+	if labels[gpu.Label] != "" { // somebody else may have its GPUs by now: only create hands them out
+		return errors.New("a workload with a GPU cannot continue from a checkpoint. Deploy it again")
+	}
 	exe, err := os.Executable()
 	if err == nil {
 		exe, err = filepath.EvalSymlinks(exe)

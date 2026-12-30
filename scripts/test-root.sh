@@ -80,6 +80,7 @@ pool_is_ours() { zpool list -vHP "$POOL" 2>/dev/null | grep -qF "$DIR/"; }
 
 cleanup() {
 	cd /
+	rm -f /dev/kild-test-gpu*
 	for cg in /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-microvm-test /sys/fs/cgroup/kild-obs-demo /sys/fs/cgroup/kild-builds/livetest*; do
 		[ ! -e "$cg/cgroup.kill" ] || echo 1 >"$cg/cgroup.kill" # containers first: they hold mounts
 	done
@@ -103,7 +104,7 @@ cleanup() {
 		mounts >&2
 		return
 	fi
-	rm -rf /run/containerd/runc/kild-runtime-test "$DIR" /tmp/kild-net /var/lib/kild-runtime-quota-ext4 /var/lib/kild-runtime-quota-xfs /var/lib/kild-runtime-test-vol /var/lib/kild-obs/demo
+	rm -rf /run/containerd/runc/kild-runtime-test "$DIR" /tmp/kild-net /var/lib/kild-runtime-quota-ext4 /var/lib/kild-runtime-quota-xfs /var/lib/kild-runtime-test-vol /var/lib/kild-runtime-test-gpu /var/lib/kild-obs/demo
 	rmdir /var/lib/kild-obs 2>/dev/null
 }
 
@@ -228,7 +229,7 @@ group_container() {
 		return
 	fi
 	pull_images
-	run "$pkg" "TestConformanceContainerd TestHostileLive TestHostileCorpusLive TestWakeLive TestExecInputLive TestStopSignalLive TestShiftOwnershipFinishesAnInterruptedWalk" \
+	run "$pkg" "TestConformanceContainerd TestHostileLive TestHostileCorpusLive TestWakeLive TestExecInputLive TestStopSignalLive TestShiftOwnershipFinishesAnInterruptedWalk TestDeviceCgroup TestGPUWithUserNamespaces" \
 		env KILD_TEST_CONTAINERD="$SOCK" KILD_TEST_C_CONTAINER="$DIR/bin/c-container" "$DIR/bin/container.test" -test.v -test.timeout "$TIMEOUT" && return
 	echo "-- the end of this containerd's log"
 	tail -n 50 "$DIR/containerd.log"

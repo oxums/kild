@@ -86,8 +86,8 @@ func TestConformanceContainerd(t *testing.T) {
 	conformance.Report(t, results)
 }
 
-// startBackend runs c/container in this process.
-func startBackend(t *testing.T, volRoot string) *backend {
+// startBackend runs c/container in this process. set changes it before it starts.
+func startBackend(t *testing.T, volRoot string, set ...func(b *backend, cfg map[string]any)) *backend {
 	t.Helper()
 	b := newBackend(&sdk.Env{InstanceID: "test", StateDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil))})
 	defaults := map[string]any{}
@@ -97,6 +97,9 @@ func startBackend(t *testing.T, volRoot string) *backend {
 	_ = json.Unmarshal(testCfg(t, volRoot), &over)
 	for k, v := range over {
 		defaults[k] = v
+	}
+	for _, f := range set {
+		f(b, defaults)
 	}
 	raw, _ = json.Marshal(defaults)
 	if err := b.configure(context.Background(), raw); err != nil {

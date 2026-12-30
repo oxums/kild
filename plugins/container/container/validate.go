@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/image"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -108,15 +109,17 @@ func validate(spec *containerv1.WorkloadSpec, c Config) *componentv1.Diagnostics
 			bad("/env/"+k, "pattern", "values cannot contain NUL")
 		}
 	}
+	for _, k := range gpu.Ignored(spec.Env) {
+		warn("/env/"+k, "ignored", gpu.IgnoredNote)
+		d.Ignored = append(d.Ignored, "/env/"+k)
+	}
 	if len(spec.Secrets) > 0 {
 		warn("/secrets", "unsupported", "secret references are not resolved by c/container yet: pass resolved values in env")
 		d.Ignored = append(d.Ignored, "/secrets")
 	}
 
 	r := spec.GetResources()
-	if r.GetGpus() > 0 {
-		bad("/resources/gpus", "unsupported", "c/container has no GPU support yet")
-	}
+	checkGPU(spec, c, bad)
 	switch m := r.GetMemoryBytes(); {
 	case m == 0:
 		warn("/resources/memoryBytes", "unbounded", "no memory limit: the workload may use the whole node")

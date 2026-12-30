@@ -85,6 +85,7 @@ type kernel struct {
 	ids   map[string]string
 	ns    map[string]string
 	order []string
+	lan   string                          // what their addresses there begin with
 	tweak func(*networkv1.SetMeshRequest) // stands in for what the core has no switch for
 	carry func(node string, own, its uint16) (here, there netip.AddrPort)
 	stop  context.CancelFunc
@@ -113,7 +114,7 @@ func newKernel(t *testing.T, machines int) *kernel {
 	if bin == "" {
 		t.Skip("set KILD_TEST_MESH to a built net-bridge and run as root, or run: just test-root mesh")
 	}
-	k := &kernel{t: t, lab: newLab(t), hosts: map[string]*component.Host{}, ids: map[string]string{}, ns: map[string]string{}}
+	k := &kernel{t: t, lan: "192.168.77.", lab: newLab(t), hosts: map[string]*component.Host{}, ids: map[string]string{}, ns: map[string]string{}}
 	clean := func() { _, _ = sh("sh ../../plugins/network/bridge/hosttest/cleanup.sh kild-tm") }
 	clean()
 	t.Cleanup(clean) // after the components are gone
@@ -222,7 +223,7 @@ func (k *kernel) start() {
 			defer l.mu.Unlock()
 			var out []nodes.Machine
 			for i, id := range k.order[1:] {
-				ip := fmt.Sprintf("192.168.77.%d", i+2)
+				ip := k.lan + strconv.Itoa(i+2)
 				out = append(out, nodes.Machine{ID: id, Name: id, Address: ip, Addresses: []string{ip}, Via: "tcp", Connected: true})
 			}
 			return out, true
@@ -230,7 +231,7 @@ func (k *kernel) start() {
 		Instance:   func(_ context.Context, m string) string { return m },
 		Network:    func(id string) (networkv1connect.NetworkServiceClient, error) { return k.client(id) },
 		BridgePool: func(context.Context) string { return "10.89.0.0/16" },
-		Addresses:  func(context.Context) []string { return []string{"192.168.77.1"} },
+		Addresses:  func(context.Context) []string { l.mu.Lock(); defer l.mu.Unlock(); return []string{k.lan + "1"} },
 		Taken:      func() []netip.Prefix { return nil },
 		Gone:       func(context.Context, string) (bool, error) { return false, nil },
 		Install:    func(context.Context, string) string { return "" },
@@ -470,6 +471,47 @@ ip netns exec kild-tm2 nft 'add table inet t; add chain inet t o { type filter h
 		t.Errorf("a change of one path ended nd_1's session with the server, and for up to 5 seconds nothing passes then: made at %s, now %s", before, after)
 	}
 	k.opens(api.ns, "http://web.internal/", "saw "+api.ip)
+}
+
+// F58: inside Tailscale the way is 1280 wide, and WireGuard adds 60 to 80 bytes to the 1280 that IPv6 needs. Their
+// kernels split those packets, and full ones get through, over the tailnet's IPv4 and its IPv6. What tailscaled does
+// with the pieces is not in this test: its filter lets them pass (net/packet and wgengine/filter in tailscale/tailscale).
+func TestLiveInsideTailscale(t *testing.T) {
+	k := newKernel(t, 2)
+	k.state(nodes.ServerID, "nd_1", Direct)
+	home, one := k.workload(nodes.ServerID, "env_a", "h1", "home"), k.workload("nd_1", "env_a", "a1", "one")
+	for i := range 2 {
+		k.sh("ip -n kild-tm%[1]d link set eth0 mtu 1280; ip -n kild-tm%[1]d addr add fd77::%[2]d/64 dev eth0 nodad", i, i+1)
+	}
+	split := func(what string) int {
+		n, err := strconv.Atoi(strings.TrimSpace(k.sh("ip netns exec kild-tm0 nstat -asz %[1]s | awk '$1 == \"%[1]s\" {print $2}'", what)))
+		must(t, err)
+		return n
+	}
+	for _, c := range []struct{ how, lan, peer, counter string }{
+		{"IPv4", "192.168.77.", "192.168.77.2:", "IpFragCreates"},
+		{"IPv6", "fd77::", "[fd77::2]:", "Ip6FragCreates"},
+	} {
+		k.lab.mu.Lock()
+		k.lan = c.lan
+		k.lab.mu.Unlock()
+		if c.how == "IPv6" {
+			k.sh("for i in 0 1; do ip -n kild-tm$i -4 addr flush dev eth0; done")
+		}
+		k.until("the tunnel fits, over "+c.how, 60*time.Second, func() bool {
+			return strings.Contains(k.sh("ip netns exec kild-tm0 wg show kild-tma-m0 endpoints"), c.peer) && strings.Contains(k.sh("ip -n kild-tm0 link show kild-tma-m0"), "mtu 1280 ")
+		})
+		k.state(nodes.ServerID, "nd_1", Direct)
+		k.opens(one.ns, "http://home.internal/", "saw "+one.ip)
+		before := split(c.counter)
+		if got, err := k.get(one.ns, "http://home.internal/big", ""); err != nil || got != strconv.Itoa(liveBig) {
+			t.Fatalf("over %s: %q %v", c.how, got, err)
+		}
+		if n := split(c.counter) - before; n < 1000 {
+			t.Errorf("over %s only %d packets were split: this proves nothing", c.how, n)
+		}
+		k.opens(home.ns, "http://one.internal/", "saw "+home.ip)
+	}
 }
 
 // 6: a packet of one environment for another, sent by a node that threw its own rules away.

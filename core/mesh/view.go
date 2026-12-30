@@ -16,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/nodes/link"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 )
 
@@ -37,7 +38,7 @@ type Path struct {
 	B           string     `json:"b"`
 	BName       string     `json:"bName"`
 	State       string     `json:"state" enum:"direct,carried,relayed,down,starting,unknown" doc:"carried: UDP does not get through between the server and this machine, so their packets go over the machine's own connection to the server."`
-	Via         string     `json:"via,omitempty" enum:"tcp,http" doc:"carried: how that connection is made."`
+	Via         string     `json:"via,omitempty" enum:"tcp,http,tailscale" doc:"carried: how that connection is made."`
 	LatencyMs   float64    `json:"latencyMs,omitempty" doc:"There and back, over the way in use. Missing: not measured yet."`
 	Since       *time.Time `json:"since,omitempty" doc:"When it got into this state."`
 	Reason      string     `json:"reason,omitempty" doc:"Why it is not direct."`
@@ -284,7 +285,7 @@ func (s *Service) view(p pair, x *path, now time.Time) Path {
 		switch {
 		case !ab.carried && !ba.carried:
 		case fresh:
-			v.State, v.Via, v.Reason = Carried, b.Via, "Its packets go over "+strings.ToUpper(b.Via)+" while UDP is tried"
+			v.State, v.Via, v.Reason = Carried, b.Via, "Its packets go over "+link.Word(b.Via)+" while UDP is tried"
 		default:
 			v.State, v.Via = Carried, b.Via
 			s.diagnose(&v, a, b, ab, ba, dead)
@@ -305,7 +306,7 @@ func (s *Service) view(p pair, x *path, now time.Time) Path {
 			var slow []string
 			for _, m := range []*machine{a, b} {
 				if s.sight(nodes.ServerID, m.id).carried || s.sight(m.id, nodes.ServerID).carried {
-					slow = append(slow, m.Name+" over "+strings.ToUpper(m.Via))
+					slow = append(slow, m.Name+" over "+link.Word(m.Via))
 				}
 			}
 			if len(slow) > 0 {

@@ -248,7 +248,7 @@ group_net() {
 group_mesh() {
 	pkg=core/mesh
 	build "$DIR/bin/mesh.test" "$pkg" && build "$DIR/bin/net-bridge" plugins/network/bridge/cmd/net-bridge || return
-	run "$pkg" "TestLiveAlone TestLiveAddressGivenAgain TestLargeResponseOverMesh TestCrossEnvironmentDropped TestSpoofedSourceRefused TestLiveAsymmetricUdp TestLiveNamesWithoutServer TestReachableAcrossNodes TestLiveWithoutUDP TestLiveLargePacketsLost" \
+	run "$pkg" "TestLiveAlone TestLiveAddressGivenAgain TestLargeResponseOverMesh TestLiveInsideTailscale TestCrossEnvironmentDropped TestSpoofedSourceRefused TestLiveAsymmetricUdp TestLiveNamesWithoutServer TestReachableAcrossNodes TestLiveWithoutUDP TestLiveLargePacketsLost" \
 		env KILD_TEST_MESH="$DIR/bin/net-bridge" "$DIR/bin/mesh.test" -test.v -test.timeout "$TIMEOUT"
 }
 

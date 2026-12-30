@@ -1120,6 +1120,34 @@ func TestHalfToldPathIsPutBack(t *testing.T) {
 	}
 }
 
+// Two machines in one network that both connect over Tailscale (D463) try each other there first: over the tailnet
+// it would be WireGuard inside WireGuard.
+func TestSameNetworkBeforeTailscale(t *testing.T) {
+	l := newLab(t)
+	at := map[string]string{"nd_1": "21", "nd_2": "22", "nd_3": "23"}
+	for _, id := range []string{"nd_1", "nd_2", "nd_3"} {
+		b := l.add(id)
+		b.at.Address, b.at.Via = "100.64.0."+at[id], "tailscale"
+		b.at.Addresses, b.host = []string{b.at.Address, "fd7a:115c:a1e0::" + at[id]}, []string{b.at.Address + "/32"}
+		if id != "nd_3" { // that one is elsewhere
+			b.at.Addresses, b.host = append(b.at.Addresses, "192.168.1."+at[id]), append(b.host, "192.168.1.0/24")
+		}
+	}
+	l.ticks(3)
+	for id, want := range map[string][]string{
+		"nd_1": {"192.168.1.22:51871", "100.64.0.22:51871"},
+		"nd_3": {"100.64.0.22:51871", "192.168.1.22:51871"},
+	} {
+		i := slices.IndexFunc(l.boxes[id].req.GetPeers(), func(p *networkv1.MeshPeer) bool { return p.NodeId == "nd_2" })
+		if i < 0 {
+			t.Fatalf("%s was not told about nd_2", id)
+		}
+		if got := l.boxes[id].req.Peers[i].Endpoints; !slices.Equal(got, want) {
+			t.Errorf("%s finds nd_2 at %v, want %v", id, got, want)
+		}
+	}
+}
+
 // Names follow what runs, from this server's own list.
 func TestNamesFollowWork(t *testing.T) {
 	l := newLab(t)

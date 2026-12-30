@@ -66,7 +66,7 @@ A wake never asks the registry while the image is on the machine, also when `pul
 Most of a wake is the service's own start.
 
 1. Look at the deploy logs: "Awake in 3.2s" is the whole wait.
-2. **Give it a health check that says when it is ready**, not one that is slow itself. While a service starts, Kild asks often (`healthDefaults.firstMs` of the container component), so it is seen soon after it is ready.
+2. **Give it a health check that says when it is ready**, not one that is slow itself. While a service starts, Kild asks at least every half second, and every second once that takes longer than five (`healthDefaults` of the container component), so it is seen soon after it is ready.
 3. **Without a health check** it gets its first request as soon as it listens on its port, or after `deploy.sleep.listen_wait` (10 seconds).
 4. **Docker** needs version 25 or newer for the quick first checks. Older versions and Podman wait a whole interval (`deploy.health.probe_interval`, 2 seconds) before the first one.
 5. If it takes long to start whatever you do, raise **Sleep after**, or turn off **Sleep when idle**.

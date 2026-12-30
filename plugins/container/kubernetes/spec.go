@@ -530,9 +530,11 @@ func probe(ct *corev1.Container, h *containerv1.HealthCheck, d HealthDefaults) {
 	case *containerv1.HealthCheck_Http:
 		p.HTTPGet = &corev1.HTTPGetAction{Path: cmp.Or(pr.Http.GetPath(), "/"), Port: intstr.FromInt32(int32(pr.Http.GetPort()))} //nolint:gosec // Validate: a port
 	}
-	if !h.Continuous { // asked until it passed once, and never again
-		p.FailureThreshold = never
-		ct.StartupProbe = p
+	// Until it passed once it is asked every second, the shortest the kubelet knows.
+	start := *p
+	start.PeriodSeconds, start.FailureThreshold = 1, never
+	ct.StartupProbe = &start
+	if !h.Continuous { // and never again
 		return
 	}
 	p.FailureThreshold = int32(retries(h, d)) //nolint:gosec // a small count

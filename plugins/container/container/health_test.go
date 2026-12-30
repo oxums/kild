@@ -5,25 +5,26 @@ import (
 	"time"
 )
 
-// A quick start is seen at once, a slow one costs few checks, and a running
-// service is asked at its interval only.
-func TestProbeWait(t *testing.T) {
-	const first, interval = 100 * time.Millisecond, 10 * time.Second
-	asks, ran := 0, time.Duration(0)
-	for ran < time.Minute {
-		w := probeWait(interval, first, ran, true)
-		if w < first || w > interval {
+// A quick start is seen at once, a slow one at most half a second late, from
+// five seconds on a second, also where the check itself runs every 30 seconds
+// (liveness). A running service is asked at its interval only.
+func TestPace(t *testing.T) {
+	var d HealthDefaults // a config saved before these fields
+	const interval = 30 * time.Second
+	for ran := time.Duration(0); ran < time.Minute; {
+		w, most := d.pace(interval, ran, true), 500*time.Millisecond
+		if ran >= 5*time.Second {
+			most = time.Second
+		}
+		if w < 100*time.Millisecond || w > most || ran >= 2500*time.Millisecond && w != most {
 			t.Fatalf("after %s: %s", ran, w)
 		}
-		ran, asks = ran+w, asks+1
+		ran += w
 	}
-	if asks > 35 {
-		t.Fatalf("%d checks in the first minute", asks)
-	}
-	if w := probeWait(interval, first, time.Second, false); w != interval {
+	if w := d.pace(interval, time.Second, false); w != interval {
 		t.Fatalf("running: %s", w)
 	}
-	if w := probeWait(50*time.Millisecond, first, 0, true); w != 50*time.Millisecond {
+	if w := d.pace(50*time.Millisecond, 0, true); w != 50*time.Millisecond {
 		t.Fatalf("an interval shorter than the first check: %s", w)
 	}
 }
@@ -39,7 +40,7 @@ func TestReadyIsSeenSoon(t *testing.T) {
 	for _, ready := range []time.Duration{50 * time.Millisecond, 400 * time.Millisecond, 2 * time.Second, 8 * time.Second} {
 		seen := time.Duration(0)
 		for seen < ready {
-			seen += probeWait(interval, 100*time.Millisecond, seen, true)
+			seen += HealthDefaults{}.pace(interval, seen, true)
 		}
 		if late := seen - ready; late > max(100*time.Millisecond, ready/4) {
 			t.Errorf("ready after %s, seen %s later", ready, late)

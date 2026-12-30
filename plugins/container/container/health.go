@@ -18,7 +18,7 @@ import (
 // period do not count, one success makes it healthy, `retries` consecutive
 // failures make it unhealthy. A deploy-time check (continuous=false) stops
 // after the first success. While a workload starts it is also asked in between
-// (firstMs, probeWait), so a service that is up at once does not wait a whole
+// (HealthDefaults.pace), so a service that is up at once does not wait a whole
 // interval; what those early checks find wrong is not counted and not logged.
 type prober struct {
 	mu     sync.Mutex
@@ -42,7 +42,6 @@ func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 	d := b.cfg.Get().HealthDefaults
 	interval, timeout := orDefault(h.IntervalMs, d.IntervalMs), orDefault(h.TimeoutMs, d.TimeoutMs)
 	retries := max(cmp.Or(h.Retries, d.Retries), 1)
-	first := orDefault(d.FirstMs, 100)
 	startPeriod := time.Duration(cmp.Or(h.StartPeriodMs, d.StartPeriodMs)) * time.Millisecond
 	ctx, cancel := context.WithCancel(b.ctx)
 	p := &prober{health: containerv1.Health_HEALTH_STARTING, cancel: cancel}
@@ -61,7 +60,7 @@ func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(probeWait(interval, first, time.Since(began), p.current() == containerv1.Health_HEALTH_STARTING)):
+			case <-time.After(d.pace(interval, time.Since(began), p.current() == containerv1.Health_HEALTH_STARTING)):
 			}
 			early := time.Since(asked) < interval
 			if !early {
@@ -113,13 +112,17 @@ func orDefault(v, def uint32) time.Duration {
 	return time.Duration(max(cmp.Or(v, def), 1)) * time.Millisecond
 }
 
-// probeWait is how long until the next check: a fifth of the start so far while
-// it starts, from first up to the interval.
-func probeWait(interval, first, ran time.Duration, starting bool) time.Duration {
+// pace is how long until the next check: a fifth of the start so far while it
+// starts, from FirstMs up to SoonMs, and later to LaterMs. Never longer than the interval.
+func (d HealthDefaults) pace(interval, ran time.Duration, starting bool) time.Duration {
 	if !starting {
 		return interval
 	}
-	return min(interval, max(first, ran/5))
+	most := orDefault(d.SoonMs, 500)
+	if ran >= orDefault(d.LaterAfterMs, 5000) {
+		most = orDefault(d.LaterMs, 1000)
+	}
+	return min(interval, most, max(orDefault(d.FirstMs, 100), ran/5))
 }
 
 func (b *backend) probeOnce(ctx context.Context, handle string, h *containerv1.HealthCheck, timeout time.Duration) error {

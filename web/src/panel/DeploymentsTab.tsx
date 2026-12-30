@@ -44,6 +44,7 @@ const toneVar: Record<StateTone, string> = {
   restarting: "var(--color-restarting)",
   paused: "var(--color-paused)",
   sleeping: "var(--color-warning)", // the full yellow for the border and glow; text has --color-sleeping
+  waiting: "var(--color-waiting)",
   queued: "var(--color-queued)",
   crashed: "var(--color-crashed)",
   old: "var(--color-old)",

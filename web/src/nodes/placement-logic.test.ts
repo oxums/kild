@@ -71,13 +71,13 @@ describe("what a card says", () => {
   });
   it("notes a move or a lost node, and nothing else", () => {
     expect(cardNote([vol()])).toBeUndefined();
-    expect(cardNote([vol({ state: "unreachable" })])).toMatchObject({ kind: "waits", label: "Waits for attic", status: "Unknown" });
+    expect(cardNote([vol({ state: "unreachable" })])).toMatchObject({ kind: "waits", label: "Waiting", tip: expect.stringContaining("attic does not answer") });
     expect(cardNote([vol({ state: "moving", move: move() })])).toMatchObject({ kind: "moving", label: "Moving to server" });
     // "Running" is not said of what nobody can see, or what a move has stopped.
     const status = (m: Partial<Move>) => cardNote([vol({ move: move(m) })])!.status;
     expect([status({}), status({ stoppedAt: ago(4) }), status({ stoppedAt: ago(9), servingAt: ago(2) })]).toEqual([undefined, "Stopped", undefined]);
     const silent = at(0, "node_b", { state: "unreachable" });
-    expect(cardNote([], [silent])).toMatchObject({ kind: "waits", label: "attic does not answer", status: "Unknown" });
+    expect(cardNote([], [silent])).toMatchObject({ kind: "waits", label: "Waiting", tip: expect.stringContaining("on attic, which does not answer") });
     expect(cardNote([], [silent, at(1, "server")])).toBeUndefined();
   });
   it("counts down without ever going below zero", () => {

@@ -151,7 +151,7 @@ export interface CardNote {
   kind: "moving" | "waits";
   label: string;
   tip: string;
-  /** What to say in place of "Running", which nobody can know now, or which a move has ended for a moment. */
+  /** What to say in place of "Running", which a move has ended for a moment. */
   status?: string;
 }
 /** What a card says about the machine of its data, or of all its replicas. Undefined almost always. */
@@ -160,8 +160,8 @@ export function cardNote(volumes: readonly VolumePlace[], replicas: readonly Rep
   if (moving?.move) return { ...(moving.move.stoppedAt && !moving.move.servingAt && { status: "Stopped" }),  kind: "moving", label: `Moving to ${moving.move.toName}`, tip: `${moving.move.message}. Right-click, Show the move, to follow it.` };
   const lost = volumes.filter((v) => v.state === "unreachable");
   const first = lost[0];
-  if (first) return { status: "Unknown", kind: "waits", label: `Waits for ${first.nodeName}`, tip: `${first.nodeName} does not answer, and ${names(lost.filter((v) => v.node === first.node).map((v) => v.name))} is on it. Open it for what to do.` };
-  if (replicas.length > 0 && replicas.every((r) => r.state === "unreachable")) return { status: "Unknown", kind: "waits", label: `${at(replicas[0]!)} does not answer`, tip: `${dotsText(replicas)}. Open it for what happens next.` };
+  if (first) return { kind: "waits", label: "Waiting", tip: `${first.nodeName} does not answer, and ${names(lost.filter((v) => v.node === first.node).map((v) => v.name))} is on it. Open it for what to do.` };
+  if (replicas.length > 0 && replicas.every((r) => r.state === "unreachable")) return { kind: "waits", label: "Waiting", tip: `${dotsText(replicas)}. Open it for what happens next.` };
   return undefined;
 }
 

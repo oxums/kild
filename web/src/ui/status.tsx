@@ -11,7 +11,7 @@ import { usePull } from "@/live/pull";
 import { SpinnerClassic } from "./spinners";
 import { Tip } from "./tooltip";
 
-export type StateTone = "live" | "building" | "restarting" | "paused" | "sleeping" | "queued" | "crashed" | "old";
+export type StateTone = "live" | "building" | "restarting" | "paused" | "sleeping" | "waiting" | "queued" | "crashed" | "old";
 type S = DeploymentState | "unknown";
 
 export function stateTone(state: S): StateTone {
@@ -63,6 +63,7 @@ export const toneText: Record<StateTone, string> = {
   restarting: "text-restarting",
   paused: "text-paused",
   sleeping: "text-sleeping",
+  waiting: "text-waiting",
   queued: "text-queued",
   crashed: "text-crashed",
   old: "text-old",
@@ -73,6 +74,7 @@ const toneBg: Record<StateTone, string> = {
   restarting: "bg-restarting",
   paused: "bg-paused",
   sleeping: "bg-sleeping",
+  waiting: "bg-waiting",
   queued: "bg-queued",
   crashed: "bg-crashed",
   old: "bg-old",
@@ -186,20 +188,26 @@ export function ServiceStatus({
   notDeployedLabel?: string;
   /** What its router can't serve (D78): shown as a "Not reachable" pill when no failed deploy is. */
   problem?: string;
-  /** It waits for a machine that does not answer, or its data moves (D356): said before the route problem, which it causes. */
-  waits?: { label: string; tip: string; status?: string };
+  /** It waits for a machine that does not answer: only "Waiting", in orange, and why on hover. Or its data moves (D356): a pill.
+   *  Either is said in place of the route problem, which it causes. */
+  waits?: { kind: "moving" | "waits"; label: string; tip: string; status?: string };
 }) {
   const known = serviceStatus(status, notDeployedLabel);
-  const s: ServiceStatusInfo = waits?.status && (known.tone === "live" || known.tone === "sleeping") ? { ...known, state: "unknown", label: waits.status, tone: "old" } : known;
+  const waiting = waits?.kind === "waits" && ["live", "sleeping", "crashed"].includes(known.tone);
+  const s: ServiceStatusInfo = waiting
+    ? { ...known, state: "unknown", label: waits.label, tone: "waiting" }
+    : waits?.status && (known.tone === "live" || known.tone === "sleeping")
+      ? { ...known, state: "unknown", label: waits.status, tone: "old" }
+      : known;
   // While its image is pulled: "Pulling 42%" instead of "Deploying…" (D83) or "Waking…" (D373); "Sending 42%" while it comes from the machine that built it (D412).
   const pulling = pullStatusLabel(usePull(status?.state === "deploying" || status?.state === "building" || isWakingMessage(status?.state, status?.message) ? status?.deploymentId : undefined));
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const pill: { key: string; label: string; tip: string; calm?: boolean } | null = s.lastDeployFailed
     ? { key: "failed", label: "Last deploy failed", tip: status?.message || "The newest deployment failed; the previous one is still serving." }
-    : waits
-      ? { key: "waits", label: waits.label, tip: waits.tip, calm: true }
-      : problem
+    : waits?.kind === "moving"
+      ? { key: "moving", label: waits.label, tip: waits.tip, calm: true }
+      : problem && !waits
         ? { key: "route", label: "Not reachable", tip: problem }
         : null;
   return (
@@ -230,7 +238,12 @@ export function ServiceStatus({
           </motion.span>
         )}
       </AnimatePresence>
-      <StatusLine state={s.state} label={pulling ?? s.label} tone={s.tone} className={cn("tabular", className)} />
+      <Tip content={waits?.tip} disabled={!waiting}>
+        <span className="inline-flex min-w-0">
+          <StatusLine state={s.state} label={pulling ?? s.label} tone={s.tone} className={cn("tabular", className)} />
+          {waiting && <span className="sr-only">. {waits.tip}</span>}
+        </span>
+      </Tip>
     </span>
   );
 }

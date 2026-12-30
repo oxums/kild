@@ -89,6 +89,8 @@
   --color-warning: #f5c451;
   /* A sleeping service: every palette's own yellow. themes.css darkens it for text on light. */
   --color-sleeping: var(--color-warning);
+  /* A service whose machine does not answer: orange, between the yellow and the red of every palette. */
+  --color-waiting: color-mix(in oklab, var(--color-warning), var(--color-crashed));
 
   /* Theme-relative tints (P2b): hover washes and hairlines (bg-tint/8), dialog
      scrims (bg-scrim/45), text on filled accent or danger (text-on-accent),

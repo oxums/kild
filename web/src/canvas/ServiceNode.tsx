@@ -213,7 +213,9 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const isVolume = r.kind === "volume";
   const note = cardNote(places.volumes, places.replicas);
   const known = r.status ? serviceStatus(r.status).tone : "old";
-  const tone = (known === "live" || known === "sleeping") && note?.status && !isGroup(r) ? "old" : known;
+  const waits = note?.kind === "waits";
+  const tone = (waits ? ["live", "sleeping", "crashed"] : note?.status ? ["live", "sleeping"] : []).includes(known) && !isGroup(r) ? "old" : known;
+  const replicas = waits ? [] : places.replicas; // "Waiting" says it all
   const own = <ServiceStatus status={r.status} notDeployedLabel="Not deployed" className="font-sans text-xs" problem={r.routeErrors?.[0]?.message} waits={note} />;
 
   return (
@@ -255,7 +257,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
         {isVolume ? (
           // A volume on its own: its usage, and how to attach it.
           <div id={`k-status-${id}`} className="absolute right-3.5 bottom-3 left-3.5 flex items-center justify-between gap-2 text-xs">
-            <span className={note ? "truncate text-warning" : "truncate text-fg-subtle"} title={note?.tip}>
+            <span className={note ? `truncate ${waits ? "text-waiting" : "text-warning"}` : "truncate text-fg-subtle"} title={note?.tip}>
               {note?.label ?? "Drop onto a service"}
             </span>
             <span className="font-mono text-2xs">
@@ -264,9 +266,9 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
           </div>
         ) : (
           <>
-            <div id={`k-status-${id}`} className="absolute bottom-3 left-3.5 right-16" style={{ paddingRight: cardDots(places.replicas).length * 9 || undefined }}>
+            <div id={`k-status-${id}`} className="absolute bottom-3 left-3.5 right-16" style={{ paddingRight: cardDots(replicas).length * 9 || undefined }}>
               {isGroup(r) ? <HaStatus envId={envId} id={id}>{own}</HaStatus> : own}
-              <NodeDots replicas={places.replicas} className="absolute inset-y-0 right-0 items-center" />
+              <NodeDots replicas={replicas} className="absolute inset-y-0 right-0 items-center" />
             </div>
             <div className="absolute top-3.5 right-3.5 bottom-3.5 w-9">
               <Sparklines id={id} series={cardSeries(r.kind, stats)} className="block size-full" />

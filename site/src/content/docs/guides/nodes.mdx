@@ -340,7 +340,7 @@ After 30 seconds without a sign of life a node counts as unreachable, and admins
 
 ### Services with a volume wait for you
 
-Their data is on that machine, and nothing may start empty. The canvas shows them as **Unknown**, with **Waits for berlin-1**. The service's page has **Bring it back**, and **Start it elsewhere…** with the other ways:
+Their data is on that machine, and nothing may start empty. The canvas shows them as **Waiting**, in orange; hover it to see for which machine. The service's page has **Bring it back**, and **Start it elsewhere…** with the other ways:
 
 - **Bring it back.** Start the machine. The service goes on with all its data. This is the only way that loses nothing.
 - **Restore from backup.** The newest backup is unpacked on another node, beside the volume. Look at it, then choose **Swap in**. What was written after the backup stays on the lost machine only.
@@ -625,7 +625,7 @@ Whatever happens here, the data stays where it was: a move that fails ends with 
 
 | You see | What it means | Fix |
 |---|---|---|
-| **Unreachable**, or a card with **Unknown** and **Waits for** *berlin-1* | Kild has not heard from the node. What runs there may still run | Start the machine. On it: `sudo kild agent status`, `sudo systemctl restart kild-agent` |
+| **Unreachable**, or a card that says **Waiting** in orange | Kild has not heard from the node. What runs there may still run | Start the machine. On it: `sudo kild agent status`, `sudo systemctl restart kild-agent` |
 | **does not answer, so the data of volume** *pgdata* **cannot be copied from it** | The only current data is on that machine | Bring it back, or choose one of [the other ways](#services-with-a-volume-wait-for-you) |
 | **may still be running and writing to the storage** | The volume is on shared storage, and two writers would damage it | Switch that machine off at its provider. Then `kild volumes move pgdata --to server --use-copy --source-is-off` |
 | **There is no backup to start from** | No backup of it ever succeeded | Bring the machine back. Only if that is impossible: `kild volumes move pgdata --empty` |

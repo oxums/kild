@@ -200,7 +200,7 @@ var instanceSchema = func() []byte {
         "timeoutMs": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 600000, "title": "Timeout", "x-ui": {"unit": "ms"}},
         "retries": {"type": "integer", "default": 3, "minimum": 1, "maximum": 100, "title": "Failures before unhealthy"},
         "startPeriodMs": {"type": "integer", "default": 0, "minimum": 0, "maximum": 3600000, "title": "Start period", "x-ui": {"unit": "ms"}},
-        "firstMs": {"type": "integer", "default": 500, "minimum": 10, "maximum": 3600000, "title": "First checks", "description": "How often the daemon checks a service while it starts, so that a quick start is seen at once. Needs Docker 25 or newer; older daemons and Podman wait a whole interval.", "x-ui": {"unit": "ms"}}}}
+        "firstMs": {"type": "integer", "default": 500, "minimum": 10, "maximum": 3600000, "title": "First checks", "description": "How often the daemon checks a service while it starts, so that a quick start is seen at once. Podman, or Docker 25 and newer; an older Docker waits a whole interval.", "x-ui": {"unit": "ms"}}}}
   }
 }`)
 }()

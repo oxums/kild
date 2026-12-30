@@ -1740,3 +1740,26 @@ func TestSnapshotWaitsForTheStorage(t *testing.T) {
 		t.Errorf("one no service used yet: %v after %s", err, time.Since(began))
 	}
 }
+
+// A service that starts is checked every second, whatever its interval is later on,
+// and no failure of it counts; readiness is asked only of a check that goes on.
+func TestStartProbe(t *testing.T) {
+	h := &containerv1.HealthCheck{Probe: &containerv1.HealthCheck_Http{Http: &containerv1.HttpProbe{Path: "/up", Port: 80}}, IntervalMs: 30_000, TimeoutMs: 5000, Retries: 3}
+	for _, continuous := range []bool{false, true} {
+		var ct corev1.Container
+		h.Continuous = continuous
+		probe(&ct, h, HealthDefaults{}) // firstMs unset: a config saved before it
+		s, r := ct.StartupProbe, ct.ReadinessProbe
+		if s == nil || s.PeriodSeconds != 1 || s.FailureThreshold != never || s.TimeoutSeconds != 5 || s.HTTPGet.Path != "/up" {
+			t.Fatalf("continuous %v: while it starts %+v", continuous, s)
+		}
+		if (r != nil) != continuous || r != nil && (r.PeriodSeconds != 30 || r.FailureThreshold != 3) {
+			t.Fatalf("continuous %v: later %+v", continuous, r)
+		}
+	}
+	var ct corev1.Container
+	probe(&ct, h, HealthDefaults{FirstMs: 4000})
+	if ct.StartupProbe.PeriodSeconds != 4 {
+		t.Fatalf("firstMs 4000: every %d s", ct.StartupProbe.PeriodSeconds)
+	}
+}

@@ -1,6 +1,9 @@
 package container
 
 import (
+	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -37,14 +40,50 @@ func TestReadyIsSeenSoon(t *testing.T) {
 	if interval != 2*time.Second || orDefault(0, 10_000) != 10*time.Second {
 		t.Fatalf("interval %s", interval)
 	}
-	for _, ready := range []time.Duration{50 * time.Millisecond, 400 * time.Millisecond, 2 * time.Second, 8 * time.Second} {
+	for _, ready := range []time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 400 * time.Millisecond, time.Second, 3 * time.Second, 6 * time.Second, 20 * time.Second} {
 		seen := time.Duration(0)
 		for seen < ready {
 			seen += HealthDefaults{}.pace(interval, seen, true)
 		}
-		if late := seen - ready; late > max(100*time.Millisecond, ready/4) {
+		if late := seen - ready; late > min(max(100*time.Millisecond, ready/4), time.Second) || ready < 5*time.Second && late > 500*time.Millisecond {
 			t.Errorf("ready after %s, seen %s later", ready, late)
 		}
 		t.Logf("ready after %s: seen after %s", ready, seen)
+	}
+}
+
+// An app that takes the first connection and never answers it is seen soon after
+// it is ready all the same; a check that honestly takes long still passes.
+func TestBeside(t *testing.T) {
+	var asked atomic.Int32
+	hang := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+	began := time.Now()
+	err := beside(t.Context(), 20*time.Millisecond, func(ctx context.Context) error {
+		if asked.Add(1) < 3 {
+			return hang(ctx)
+		}
+		return nil
+	})
+	if err != nil || asked.Load() != 3 || time.Since(began) > 5*time.Second {
+		t.Fatalf("%v after %d checks in %s", err, asked.Load(), time.Since(began))
+	}
+	if err := beside(t.Context(), 20*time.Millisecond, func(ctx context.Context) error {
+		select {
+		case <-time.After(150 * time.Millisecond):
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}); err != nil {
+		t.Fatalf("a slow check: %v", err)
+	}
+	no := errors.New("503")
+	if err := beside(t.Context(), time.Hour, func(context.Context) error { return no }); !errors.Is(err, no) {
+		t.Fatalf("an answer that says no: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if err := beside(ctx, 20*time.Millisecond, hang); err == nil {
+		t.Fatal("it went on after its workload was gone")
 	}
 }

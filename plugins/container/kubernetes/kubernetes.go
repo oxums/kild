@@ -88,6 +88,7 @@ type HealthDefaults struct {
 	TimeoutMs     uint32 `json:"timeoutMs"`
 	Retries       uint32 `json:"retries"`
 	StartPeriodMs uint32 `json:"startPeriodMs"`
+	FirstMs       uint32 `json:"firstMs"` // the checks while a workload starts; 0: a config saved before it
 }
 
 const connectionProps = `
@@ -133,7 +134,8 @@ var containerSchema = []byte(`{
         "intervalMs": {"type": "integer", "default": 10000, "minimum": 1000, "maximum": 3600000, "title": "Interval", "x-ui": {"unit": "ms"}},
         "timeoutMs": {"type": "integer", "default": 5000, "minimum": 1000, "maximum": 600000, "title": "Timeout", "x-ui": {"unit": "ms"}},
         "retries": {"type": "integer", "default": 3, "minimum": 1, "maximum": 100, "title": "Failures before unhealthy"},
-        "startPeriodMs": {"type": "integer", "default": 0, "minimum": 0, "maximum": 3600000, "title": "Start period", "x-ui": {"unit": "ms"}}}}
+        "startPeriodMs": {"type": "integer", "default": 0, "minimum": 0, "maximum": 3600000, "title": "Start period", "x-ui": {"unit": "ms"}},
+        "firstMs": {"type": "integer", "default": 1000, "minimum": 1000, "maximum": 3600000, "title": "First checks", "description": "How often a service is checked while it starts, until it passes once. Kubernetes counts in whole seconds.", "x-ui": {"unit": "ms"}}}}
   }
 }`)
 

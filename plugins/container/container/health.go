@@ -19,7 +19,8 @@ import (
 // failures make it unhealthy. A deploy-time check (continuous=false) stops
 // after the first success. While a workload starts it is also asked in between
 // (HealthDefaults.pace), so a service that is up at once does not wait a whole
-// interval; what those early checks find wrong is not counted and not logged.
+// interval; what those early checks find wrong is not counted and not logged. An
+// HTTP check that gets no answer meanwhile does not hold up the next (beside).
 type prober struct {
 	mu     sync.Mutex
 	health containerv1.Health
@@ -66,7 +67,13 @@ func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 			if !early {
 				asked = time.Now()
 			}
-			err := b.probeOnce(ctx, handle, h, timeout)
+			ask := func(ctx context.Context) error { return b.probeOnce(ctx, handle, h, timeout) }
+			var err error
+			if h.GetHttp() != nil && p.current() == containerv1.Health_HEALTH_STARTING { // a command may be heavy: one at a time
+				err = beside(ctx, max(orDefault(d.LaterMs, 1000), timeout/5), ask)
+			} else {
+				err = ask(ctx)
+			}
 			if early && err != nil {
 				continue
 			}
@@ -125,6 +132,32 @@ func (d HealthDefaults) pace(interval, ran time.Duration, starting bool) time.Du
 	return min(interval, most, max(orDefault(d.FirstMs, 100), ran/5))
 }
 
+// beside asks, and asks again beside it every so often while no answer comes: an
+// app that took the connection before it was ready may never answer that one, and
+// one that honestly takes seconds still has its whole timeout. The first answer
+// counts, a timeout too (hedged requests: Dean and Barroso, The Tail at Scale).
+func beside(ctx context.Context, every time.Duration, ask func(context.Context) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answers := make(chan error)
+	for {
+		go func() {
+			err := ask(ctx)
+			select {
+			case answers <- err:
+			case <-ctx.Done():
+			}
+		}()
+		select {
+		case err := <-answers:
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(every):
+		}
+	}
+}
+
 func (b *backend) probeOnce(ctx context.Context, handle string, h *containerv1.HealthCheck, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -145,7 +178,7 @@ func (b *backend) probeOnce(ctx context.Context, handle string, h *containerv1.H
 		return nil
 	case *containerv1.HealthCheck_Http:
 		pid := int(t.Pid())
-		transport := &http.Transport{DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) { return dialInNetns(ctx, pid, addr) }}
+		transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) { return dialInNetns(ctx, pid, addr) }}
 		if b.fl.VM != nil {
 			transport = b.httpIn(handle, timeout)
 		}

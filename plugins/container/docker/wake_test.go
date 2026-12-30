@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,7 +116,7 @@ func TestWakeLive(t *testing.T) {
 		t.Helper()
 		spec := &containerv1.WorkloadSpec{WorkloadId: "wake-live", Image: &containerv1.Image{Ref: ref},
 			Process: &containerv1.Process{Command: []string{"sh", "-c", "sleep 0.5; touch /tmp/ready; exec sleep 3600"}},
-			Health:  &containerv1.HealthCheck{Probe: &containerv1.HealthCheck_Exec{Exec: "test -f /tmp/ready"}, IntervalMs: 2000}}
+			Health:  &containerv1.HealthCheck{Probe: &containerv1.HealthCheck_Exec{Exec: "test -f /tmp/ready"}, IntervalMs: 30_000, Continuous: true}} // a liveness check, the slowest there is
 		began := time.Now()
 		defer func() { _, _ = b.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: h})) }()
 		if _, err := b.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec, PreferLocalImage: true})); err != nil {
@@ -151,5 +152,42 @@ func TestWakeLive(t *testing.T) {
 	}
 	if _, w := wake("a wake without its image"); w.Pull == nil {
 		t.Error("the wake pulled and did not say so")
+	}
+}
+
+// Podman knows no StartInterval: Kild has it check while the workload starts, also
+// after a check that timed out, and stops once it is healthy or gone.
+func TestPodmanChecksSoon(t *testing.T) {
+	for last, answer := range map[string]func(http.ResponseWriter){
+		"healthy": func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{"Status":"healthy"}`)) },
+		"gone":    func(w http.ResponseWriter) { http.Error(w, `{"message":"no such container"}`, http.StatusNotFound) },
+	} {
+		var asked atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch n := asked.Add(1); {
+			case r.URL.Path != "/v4.0.0/libpod/containers/web/healthcheck":
+				t.Errorf("asked %s", r.URL.Path)
+			case n == 1:
+				http.Error(w, `{"message":"healthcheck timed out"}`, http.StatusInternalServerError)
+			case n < 4:
+				_, _ = w.Write([]byte(`{"Status":"unhealthy"}`))
+			default:
+				answer(w)
+			}
+		}))
+		b := newBackend(&sdk.Env{InstanceID: "podman", Logger: slog.New(slog.DiscardHandler)})
+		if _, err := b.cfg.Set(json.RawMessage(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+		tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
+		}}
+		b.cl = &client{endpoint: srv.URL, base: srv.URL, http: &http.Client{Transport: tr}}
+		b.checkSoon("web", healthConfig{StartInterval: int64(time.Millisecond), StartPeriod: int64(10 * time.Second)})
+		if n := asked.Load(); n != 4 {
+			t.Errorf("%s: %d checks", last, n)
+		}
+		b.close()
+		srv.Close()
 	}
 }

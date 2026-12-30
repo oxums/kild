@@ -428,7 +428,34 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		return explainCreate(err)
 	}
 	b.sysLog(o.handle, "started on "+b.info().Engine)
+	if body.Healthcheck != nil && b.info().Engine == "podman" {
+		go b.checkSoon(o.handle, *body.Healthcheck)
+	}
 	return nil
+}
+
+// checkSoon has Podman run the health check every StartInterval until it passes:
+// its own timer has only the one interval, 30 s for a liveness check. Podman counts
+// no failure within the start period. A check that timed out answers 500; any other
+// error ends this (the container is gone, or this Podman cannot): the timer goes on.
+func (b *backend) checkSoon(handle string, hc healthConfig) {
+	for end := time.Now().Add(time.Duration(hc.StartPeriod)); time.Now().Before(end); {
+		select {
+		case <-b.ctx.Done():
+			return
+		case <-time.After(time.Duration(hc.StartInterval)):
+		}
+		cl, err := b.conn()
+		if err != nil {
+			return
+		}
+		var got struct {
+			Status string `json:"Status"`
+		}
+		if err := cl.do(b.ctx, "GET", "!/v4.0.0/libpod/containers/"+url.PathEscape(handle)+"/healthcheck", nil, nil, &got); err != nil && !isStatus(err, http.StatusInternalServerError) || got.Status == "healthy" {
+			return
+		}
+	}
 }
 
 // startIntervalAPI is the first Engine API with a health check's StartInterval;

@@ -760,6 +760,11 @@ jobs:
           restore-keys: go-wake-
       - name: Sleep, wake, and wake without the image
         run: just test-wake-docker
+      - name: The same on Podman, which has no start interval
+        run: |
+          sudo systemctl start podman.socket
+          sudo chmod 755 /run/podman && sudo chmod 666 /run/podman/podman.sock
+          KILD_DOCKER_CONFORMANCE='{"endpoint":"unix:///run/podman/podman.sock"}' go test ./plugins/container/docker -run '^TestWakeLive$' -count=1 -v -timeout 5m
 
   # The Terraform provider (D376): its own tests against Kild's API in memory, then the real OpenTofu, Terraform and
   # Pulumi against `kild dev`, which has only fake components. No account, no registry.

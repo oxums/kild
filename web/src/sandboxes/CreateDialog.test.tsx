@@ -116,5 +116,5 @@ it("a snapshot brings its own size", async () => {
 it("opens the fold when a node was asked for", async () => {
   defaults.mockResolvedValueOnce({ ...D, nodes: [{ id: "server", name: "Server", usable: true }, { id: "node_2", name: "berlin", usable: true }] as SandboxDefaults["nodes"] });
   await show({ node: "node_2" });
-  expect($('[aria-label="Node"]').textContent).toContain("berlin");
+  await vi.waitFor(() => expect($('[aria-label="Node"]')?.textContent).toContain("berlin")); // it opens once the defaults are there
 });

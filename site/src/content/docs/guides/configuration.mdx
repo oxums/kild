@@ -56,6 +56,17 @@ The file is read only when the server starts: restart after editing it with `sud
 
 The agent reads its own file, `/etc/kild/agent.yaml`, in the same format, for the `agent.*` settings (socket path, state directory, containerd address and so on).
 
+## Themes
+
+Pick how the dashboard looks in **Settings → Appearance**, or with **Theme…** in the command palette. It is saved for you, not for the whole instance.
+
+- **System** follows your computer. **Dark**, **Light** and **High contrast** stay as they are.
+- Below it are the themes of the appearance you see now. Choose **Light** to see the light ones.
+- With **System**, the button beside the heading shows the other list, so you can choose both: one for when your computer is dark, one for when it is light.
+- **Colour** tints the Kild theme. High contrast keeps its own colours and has no themes to choose from, also when **System** picks it because your computer asks for more contrast.
+
+The settings are [`ui.theme.mode`](/reference/settings/ui/#uithememode), [`ui.theme.dark`](/reference/settings/ui/#uithemedark), [`ui.theme.light`](/reference/settings/ui/#uithemelight) and [`ui.theme.color`](/reference/settings/ui/#uithemecolor).
+
 ## Environment variables
 
 Every setting has an environment variable: `KILD_` plus the key in upper case, with `.` and `-` turned into `_`.

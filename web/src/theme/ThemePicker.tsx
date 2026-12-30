@@ -1,7 +1,9 @@
 // The theme picker: appearance (system, dark, light, high contrast), a
 // Chrome-like row of colour seeds that tint the Kild palette, and live mini
-// previews of every named palette, grouped Dark and Light. It is the
-// Appearance card in Settings and the "Theme…" dialog (theme.picker).
+// previews of the named palettes of the appearance on screen. While Kild
+// matches the system, or a link points at the other appearance's setting, a
+// button in the heading turns the list over. It is the Appearance card in
+// Settings and the "Theme…" dialog (theme.picker).
 //
 // Patterns: GitHub's theme settings (with "Match system" you pick a day and a
 // night theme, https://docs.github.com/en/get-started/accessibility/managing-your-theme-settings),
@@ -12,16 +14,19 @@
 // app on every key press; Enter, Space or a click applies.
 import { Check, Contrast, Monitor, Moon, Pipette, Sun } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useId, useRef, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { copyText } from "@/panel/CopyButton";
+import { AutoHeight, Swap } from "@/ui/swap";
 import { previewSetting, writeSetting } from "@/settings/screen-write";
 import { useSetting } from "@/settings/store";
 import { setOverlay, useOverlay } from "@/shell/overlays";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
+import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Segmented } from "@/ui/segmented";
+import { SwapLabel } from "@/ui/swap-label";
 import { Tip } from "@/ui/tooltip";
 import { applyColor, applyPalette, paletteForSystem, setThemeMode } from "./actions";
 import { KILD, PALETTES, SEEDS, seedOf, type PaletteInfo, type PaletteKind, type Seed } from "./palettes";
@@ -64,26 +69,69 @@ function moveFocus(e: KeyboardEvent<HTMLElement>) {
 /** The roving tab stop: the selected item, else the first. */
 const tabStop = (selected: boolean, first: boolean, anySelected: boolean) => (selected || (!anySelected && first) ? 0 : -1);
 
-export function ThemePicker({ compact = false }: { compact?: boolean }) {
+const otherKind = (k: PaletteKind): PaletteKind => (k === "dark" ? "light" : "dark");
+
+/** Pure: the list a link or a search hit asks for. Both or neither: the one of the appearance on screen. */
+export function linkedKind(focus?: ReadonlySet<string>): PaletteKind | null {
+  const dark = !!focus?.has("ui.theme.dark");
+  return dark === !!focus?.has("ui.theme.light") ? null : dark ? "dark" : "light";
+}
+
+export function ThemePicker({ compact = false, focus }: { compact?: boolean; focus?: ReadonlySet<string> }) {
   const mode = useSetting("ui.theme.mode");
+  const kind = useTheme();
+  // The list turned over by hand or by a link; it goes back once the appearance changes.
+  const linked = linkedKind(focus);
+  const [turned, setTurned] = useState<PaletteKind | null>(linked);
+  const [last, setLast] = useState({ linked, kind });
+  if (last.linked !== linked || last.kind !== kind) {
+    setLast({ linked, kind });
+    setTurned(last.linked === linked ? null : linked);
+  }
+  const shown = turned ?? (kind === "hc" ? null : kind);
+  const setMode = (m: ThemeMode) => {
+    // Any other mode changes the appearance, which turns the list back then: not before, or it would turn twice.
+    if (m === kind) setTurned(null);
+    void setThemeMode(m);
+  };
   return (
     <div className={cn("flex flex-col gap-4", compact ? "py-1" : "px-4 py-4")}>
       <section data-setting="ui.theme.mode" className="flex flex-wrap items-center justify-between gap-2">
         <Label>Appearance</Label>
-        <Segmented size="sm" aria-label="Appearance" value={mode} onChange={(m) => void setThemeMode(m)} items={MODES} />
+        <Segmented size="sm" aria-label="Appearance" value={mode} onChange={setMode} items={MODES} />
       </section>
       <SeedRow />
-      <PaletteGroup kind="dark" mode={mode} />
-      <PaletteGroup kind="light" mode={mode} />
+      {/* The space above belongs to the list: without one there is none. */}
+      <div className="-mt-4">
+        <AutoHeight>
+          <Swap k={shown ? "themes" : "none"}>
+            {shown && (
+              <section data-setting={`ui.theme.${shown}`} className="flex flex-col gap-2 pt-4">
+                <div className="flex h-6 items-center justify-between gap-2">
+                  <Label hint={mode === "system" && shown !== kind ? `For a ${shown} system` : undefined}>{LISTS[shown]}</Label>
+                  {(mode === "system" || shown !== kind || (linked && linked !== kind)) && (
+                    <Button size="xs" variant="ghost" className="px-1" aria-label={`Show ${LISTS[otherKind(shown)].toLowerCase()}`} onClick={() => setTurned(otherKind(shown) === kind ? null : otherKind(shown))}>
+                      <SwapLabel active={otherKind(shown)} align="justify-items-end" items={{ dark: <><Moon aria-hidden />{LISTS.dark}</>, light: <><Sun aria-hidden />{LISTS.light}</> }} />
+                    </Button>
+                  )}
+                </div>
+                <Swap k={shown}>
+                  <PaletteList kind={shown} />
+                </Swap>
+              </section>
+            )}
+          </Swap>
+        </AutoHeight>
+      </div>
     </div>
   );
 }
 
 function Label({ children, hint }: { children: string; hint?: string }) {
   return (
-    <div className="flex items-baseline gap-2">
+    <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
       <h3 className="text-xs font-medium text-fg">{children}</h3>
-      {hint && <span className="text-2xs text-fg-subtle">{hint}</span>}
+      {hint && <span className="truncate text-2xs text-fg-subtle">{hint}</span>}
     </div>
   );
 }
@@ -203,7 +251,9 @@ function SeedRow() {
 
 // ------------------------------------------------------------------ palettes
 
-function PaletteGroup({ kind, mode }: { kind: PaletteKind; mode: ThemeMode }) {
+const LISTS = { dark: "Dark themes", light: "Light themes" } as const;
+
+function PaletteList({ kind }: { kind: PaletteKind }) {
   const id = useId();
   const value = useSetting(kind === "dark" ? "ui.theme.dark" : "ui.theme.light");
   const color = useSetting("ui.theme.color");
@@ -211,31 +261,30 @@ function PaletteGroup({ kind, mode }: { kind: PaletteKind; mode: ThemeMode }) {
   const seed = seedOf(color, custom);
   const list = PALETTES.filter((p) => p.kind === kind);
   const anySelected = list.some((p) => p.id === value);
-  const hint = mode === "system" ? `Used when your system is ${kind}` : mode === kind ? "In use" : undefined;
   return (
-    <section data-setting={`ui.theme.${kind}`} className="flex flex-col gap-2">
-      <Label hint={hint}>{kind === "dark" ? "Dark themes" : "Light themes"}</Label>
-      {/* a listbox of swatches (APG listbox): a native select cannot show previews */}
-      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role */}
-      <div role="listbox" aria-label={kind === "dark" ? "Dark themes" : "Light themes"} tabIndex={-1} onKeyDown={moveFocus} className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2">
-        {list.map((p, i) => (
-          <PaletteCard key={p.id} p={p} selected={value === p.id} tab={tabStop(value === p.id, i === 0, anySelected)} seed={p.id === KILD ? seed : null} ring={`${id}-ring`} />
-        ))}
-      </div>
-    </section>
+    // a listbox of swatches (APG listbox): a native select cannot show previews
+    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+    <div role="listbox" aria-label={LISTS[kind]} tabIndex={-1} onKeyDown={moveFocus} className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2">
+      {list.map((p, i) => (
+        <PaletteCard key={p.id} p={p} selected={value === p.id} tab={tabStop(value === p.id, i === 0, anySelected)} seed={p.id === KILD ? seed : null} ring={`${id}-ring`} />
+      ))}
+    </div>
   );
 }
 
 function PaletteCard({ p, selected, tab, seed, ring }: { p: PaletteInfo; selected: boolean; tab: number; seed: Seed | null; ring: string }) {
   const spring = useSpring("bouncy");
+  // Matching the system, the heading already says when the other list is used: no toast on top.
+  const system = useSetting("ui.theme.mode") === "system";
+  const apply = () => (system ? paletteForSystem : applyPalette)(p.kind, p.id);
   const menu = useContextMenu(() => [
-    { kind: "item", label: "Apply", icon: Check, onSelect: () => applyPalette(p.kind, p.id) },
-    { kind: "item", label: `Use when the system is ${p.kind}`, icon: Monitor, onSelect: () => paletteForSystem(p.kind, p.id) },
+    { kind: "item", label: "Apply", icon: Check, onSelect: apply },
+    ...(system ? [] : [{ kind: "item" as const, label: `Use when the system is ${p.kind}`, icon: Monitor, onSelect: () => paletteForSystem(p.kind, p.id) }]),
     { kind: "separator" },
     { kind: "item", label: "Copy name", onSelect: () => void copyText(p.label, "Name") },
   ]);
   return (
-    <Tip content={`${p.credit}. Right-click to use it for Match system.`} side="bottom">
+    <Tip content={system ? p.credit : `${p.credit}. Right-click to use it for Match system.`} side="bottom">
       <button
         type="button"
         // a listbox of swatches (APG listbox): a native select cannot show previews
@@ -245,7 +294,7 @@ function PaletteCard({ p, selected, tab, seed, ring }: { p: PaletteInfo; selecte
         aria-label={`${p.label}, ${p.kind} theme`}
         data-pick=""
         tabIndex={tab}
-        onClick={() => applyPalette(p.kind, p.id)}
+        onClick={apply}
         onContextMenu={menu}
         className="group relative flex flex-col gap-1.5 rounded-md p-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >

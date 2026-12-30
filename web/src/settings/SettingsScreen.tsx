@@ -148,7 +148,7 @@ const GROUPS: Record<string, GroupMeta> = {
     title: "Appearance",
     icon: SunMoon,
     blurb: "Dark, light or high contrast, or follow the system with a dark and a light theme of your choice. Tint Kild with a colour, or pick a palette. Also in the command palette (Theme…).",
-    preview: () => <ThemePicker />,
+    preview: (ctx) => <ThemePicker focus={ctx.focus} />,
     covers: ["ui.theme.mode", "ui.theme.dark", "ui.theme.light", "ui.theme.color", "ui.theme.custom_color"],
   },
   AI: {

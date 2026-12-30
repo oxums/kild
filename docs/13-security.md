@@ -35,7 +35,7 @@ The security advisories reviewed for Coolify, Dokploy and Portainer fall into a 
 - A tmpfs `/tmp`. A read-only root filesystem as an option.
 - No Docker socket anywhere.
 
-What a non-admin can never set, because the spec has no field for it: privileged mode, extra capabilities, devices, host network, PID, IPC or user namespaces, host-path mounts, `volumes_from`, security profile overrides, arbitrary sysctls.
+What a non-admin can never set, because the spec has no field for it: privileged mode, extra capabilities, devices (a number of GPUs is the one exception, see below), host network, PID, IPC or user namespaces, host-path mounts, `volumes_from`, security profile overrides, arbitrary sysctls.
 
 Runtimes need prompt patching: container runtimes have had escape bugs in each of the last two years. Kild pins runtime versions per release and the update channel carries runtime fixes.
 
@@ -111,6 +111,23 @@ Whoever may talk to Incus' socket is root on the host: Incus gives an instance a
 - The browser's viewer leaves out clipboard, sound and files, and has a limit for the memory of the screen itself (`ui.vm_display.max_pixels`), checked before the memory is taken. The pictures that are drawn on it are not counted: a machine that broke out of its own QEMU could still freeze this one tab, and nothing outside it.
 - It needs the role that the terminal needs, is checked again every `vm.display.check_interval`, and ends when the role, the sign-in or the terminal switch goes. Only the person who opened it can connect to it, from Kild's own page. Opening, closing and pictures are in the audit log; what was typed is not.
 - Everything waits for the slower side, and a viewer that takes nothing for `vm.display.write_timeout` is disconnected. The server keeps no picture.
+
+## GPUs
+
+A card's driver runs in the host's kernel, and a container that has the card talks to it directly. No namespace closes a hole in it, and gVisor filters the calls without taking them away. So GPUs are for projects whose code you trust (D381):
+
+- Off for every backend and every project until an admin turns them on.
+- A spec has a number of cards and a model, never a device. Which devices that means is decided on the machine, by `core/gpu`, and the container's cgroup refuses all others, whatever rights a program in it may win.
+- One card, one container, over all backends of the machine. A card is free when the last process of its container is gone, and not before (D447). The kernel says so by the whole path of the container's cgroup, so nobody else can keep a card taken with a process of their own.
+- From NVIDIA's device file only known things are taken: the card's own devices, the driver's files (read-only), and hooks that run in the container's namespaces with a clean environment. The file, those programs and every folder on the way to them have to belong to root and be closed to everybody else (D446).
+- AMD's and Intel's cards need no file and no program of the machine, so nothing of the kind is taken from there (D460). A container gets its card's render node, never the one that drives a screen. AMD's cards share a second device, `/dev/kfd`, which only lets a process use a card whose render node it may open. Kild's own nodes for this are in `/dev/kild-gpus`, a folder that only root may enter.
+- NVIDIA's container toolkit before 1.19.1 is refused, because a prepared image can take over the host through it (D445). Keep it and the driver up to date; NVIDIA's bulletins are at [github.com/NVIDIA/product-security](https://github.com/NVIDIA/product-security).
+- No variable of a service or an image gives anybody a card (D448).
+- No build gets a card or another device of the machine (D448): Kild starts its BuildKit with `--cdi-disabled`, and only an admin can take that back, in `daemonExtraArgs`. Whoever sets `buildkitAddress` to a BuildKit of their own decides it there: that one needs `[cdi] disabled = true` in its `buildkitd.toml`, because this part of BuildKit is on by default.
+- What a service leaves in a card's memory is cleared by the driver before the next one gets it. NVIDIA's open kernel module, `i915` and `xe` do so by default, and `amdgpu` does from Linux 6.10 on, read in their source ([36-p4b-build.md](36-p4b-build.md), [nvidia-scrub] and [linux-gpu]) and not tried.
+- **An older `amdgpu` leaves a part of it**: what a service drew, or calculated with Vulkan or OpenCL. What ROCm had is cleared, and from 5.18 on everything is on cards with error correction. The newest kernels of RHEL 9 and 10 have the newer driver, read in CentOS Stream. Where memory is left, the card's line in Test connection warns and has the command for a newer kernel. Until then give such a card only to services that may see each other's data.
+- AMD's old driver `radeon` clears nothing, so Kild does not give out its cards. NVIDIA's closed driver, which cards up to Volta need, cannot be read, so nobody here knows what it does.
+- A container with a card can read the names of the machine's other cards. It cannot open them.
 
 ## AI surfaces
 

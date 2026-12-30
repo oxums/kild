@@ -482,10 +482,11 @@ Offered only where the backend declares the `gpu` capability.
 
 | Backend | How |
 |---|---|
-| `c/container` | Container Device Interface |
+| `c/container` | NVIDIA: Container Device Interface. AMD and Intel: the card's devices, without a toolkit |
 | `c/kvm` | PCI passthrough |
 | `c/kubernetes` | The cluster's device plugin |
-| `c/gvisor` | Its GPU proxy, limited to the vendors and driver versions it supports |
+| `c/gvisor` | Its GPU proxy, for NVIDIA with the driver versions it supports |
+| `c/docker` | Open: it runs in the server, which cannot see the driver ([36-p4b-build.md](36-p4b-build.md), `gpu`) |
 | `c/microvm` | Not available |
 
 - Resource field: count, vendor and optional model. Whole devices first; sharing one device between services later.

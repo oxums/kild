@@ -75,6 +75,8 @@ It accepts other OCI runtime handlers generically (any runtime containerd can la
 
 containerd does not keep logs for us. A small logging binary attached to each shim writes rotated files and forwards to the telemetry pipeline.
 
+**GPUs** (D381; NVIDIA, AMD and Intel; the server's side is not built yet). Off until an admin turns on `gpu`. A spec says how many cards and which maker or model, never which device. `core/gpu` picks cards that no container of the machine has, and adds their devices after every rule that Kild writes itself. AMD's and Intel's cards need nothing else, only the driver in Linux (D460). For NVIDIA's it checks what the toolkit wrote about them, and adds the driver's files (read-only) and the toolkit's hooks. Test connection is the checklist: the driver, for NVIDIA the toolkit and the device file, and a container that opens a card. A workload with a GPU cannot be paused, saved or restored, and keeps its cards until it ends. Variables that ask NVIDIA's toolkit for cards are answered with `void`, whether GPUs are on or off (D448). Never tried on a real card.
+
 ### `c/gvisor` (P3)
 
 A separate component (D11) that shares a runtime library with `c/container` and adds what is specific to gVisor:
@@ -82,7 +84,8 @@ A separate component (D11) that shares a runtime library with `c/container` and 
 - **Platform selection**: systrap by default, the KVM platform on bare metal.
 - **Checkpoint and restore** by driving `runsc` directly, since the containerd shim does not expose it. This gives sandboxes pause, resume and snapshots on hosts without KVM.
 - **Compatibility preflight**: `Validate` warns about features gVisor does not support (io_uring, some syscalls, KVM inside the sandbox).
-- **Tuning**: root filesystem overlay mode, direct filesystem access, network stack mode, GPU proxy.
+- **Tuning**: root filesystem overlay mode, direct filesystem access, network stack mode.
+- **GPUs**: as `c/container`, through gVisor's own filter for NVIDIA's driver. From release 20261116.0 on, the first that limits a sandbox to its own card by its cgroup, only with a driver version that `runsc nvproxy list-supported-drivers` names, only for calculating, and no parts of a card (MIG). It cannot pass on the cards of AMD or Intel. Runsc flags that open a way around Kild's choice are refused while GPUs are on.
 - **Its own pinned `runsc` release and patch set**, independent of `c/container`'s release cadence.
 
 It is the recommended backend for anything marked untrusted on hosts without `/dev/kvm`.
@@ -152,6 +155,8 @@ Built as D365. A whole cluster is one target. Mapping:
 
 Objects are written with server-side apply under one field manager, so edits made with kubectl show up as drift in Test connection and the log, and are put back only with `onDrift: overwrite`. A field that somebody takes out has no owner any more, and the API would let the next apply set it again without a conflict; so an environment's network policy and its Service carry a hash of what Kild applied (`kild.dev/spec-hash`), and a field that is missing is drift too. Status comes back through informers with a resync. Networking uses the `foreign` attachment (see [06-networking.md](06-networking.md)). It is a component of its own Go module, installed as a package, so client-go is not in `kild`. What it cannot do, and how to connect a cluster, is in the guide [Kubernetes](../site/src/content/docs/guides/kubernetes.mdx).
 
+GPUs come with D383. Until then a service's variables that ask NVIDIA's toolkit for cards are replaced (D448). Those that are built into an image cannot be seen from here: on a cluster whose nodes have NVIDIA's runtime as the default, set `accept-nvidia-visible-devices-envvar-when-unprivileged = false` in their `/etc/nvidia-container-runtime/config.toml`.
+
 ### `c/docker` (optional, P2; Docker and Podman, D49)
 
 For hosts that already run Docker or Podman and want workloads there. Instead of driving crun or runc itself like `c/container`, it talks to the daemon's API over its socket. Not required by anything; `c/container` stays the default.
@@ -172,6 +177,7 @@ For hosts that already run Docker or Podman and want workloads there. Instead of
 - **Restart policy** defaults to `no`: Kild decides restarts, as with `c/container`. `unless-stopped` is a setting for hosts where workloads must come back after a reboot before Kild is up.
 - **Files** go through the archive API, so they also work on stopped workloads and on remote daemons. Listing uses `find` and `stat` inside the workload when it has them and falls back to the archive (much slower for large trees, capped by `filesListScanMiB`). Rename, remove and chmod need `mv`, `rm` and `chmod` (or busybox) in the image, and say so when the image lacks them. `/proc`, `/sys` and `/dev` are listed but never opened, as with `c/container`.
 - **Port forwarding** dials from inside the workload's network namespace: first with a relay the image already has (`nc`, `busybox nc`, `socat`; no extra image), otherwise in a helper container (`portForwardImage`, busybox by default) that shares the workload's network namespace, runs as `nobody` with no capabilities and is removed with the workload. With the helper off and no relay in the image, the error names both fixes.
+- **No GPUs** (D381): it runs in the server, which cannot see the machine's driver. Where NVIDIA's or AMD's runtime is the daemon's default, a variable would give a container every card, so `NVIDIA_VISIBLE_DEVICES`, its relatives and `AMD_VISIBLE_DEVICES` are answered with `void`, those of the image too (D448).
 - Passes the container conformance suite, with capability-gated cases skipped where the engine reports them unsupported.
 
 ## Architectures (D12)

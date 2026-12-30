@@ -544,7 +544,7 @@ function CanvasSkeleton() {
   const gap = useSetting("ui.canvas.grid_gap");
   const dot = useSetting("ui.canvas.grid_dot");
   const ghost = (
-    <div className="rounded-lg bg-surface p-3.5 shadow-node" style={{ width: w, height: h }}>
+    <div className="rounded-lg bg-surface p-3.5 shadow-[0_0_0_1px_var(--color-line),var(--shadow-node)]" style={{ width: w, height: h }}>
       <div className="flex h-6 items-center gap-2">
         <Skeleton className="size-5 rounded-[6px]" />
         <Skeleton className="h-3.5 w-24" />

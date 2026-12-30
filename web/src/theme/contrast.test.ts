@@ -156,3 +156,15 @@ describe("resolveTheme", () => {
     expect(resolveTheme("system", false, sys(false, true))).toBe("light");
   });
 });
+
+describe("shadows", () => {
+  // Tailwind copies a shadow token's value into its utility: a value there never changes with the theme.
+  it("every shadow token points at a variable that light and high contrast set", () => {
+    const names = [...base.matchAll(/^\s+--shadow-(\w+): (.+);/gm)];
+    expect(names.map((m) => m[1])).toEqual(["pop", "float", "node", "bar"]);
+    for (const [, n, v] of names) {
+      expect(v).toBe(`var(--k-shadow-${n})`);
+      for (const theme of ["light", "hc"]) expect(block(css, `:root[data-theme="${theme}"]`)[`--k-shadow-${n}`], `${n} in ${theme}`).toBeDefined();
+    }
+  });
+});

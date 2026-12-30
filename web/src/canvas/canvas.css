@@ -147,10 +147,10 @@
   --k-node-ring: 0 0 0 var(--k-status-ring, 2px) color-mix(in oklab, var(--color-queued) 35%, transparent);
 }
 .k-node[data-tone="crashed"] {
-  --k-node-ring: 0 0 0 var(--k-status-ring, 2px) color-mix(in oklab, var(--color-crashed) 45%, transparent);
+  --k-node-ring: 0 0 0 var(--k-status-ring, 2px) color-mix(in oklab, var(--color-crashed) 70%, transparent);
 }
 .k-node[data-staged] {
-  --k-node-ring: 0 0 0 1.5px color-mix(in oklab, var(--color-staged) 65%, transparent);
+  --k-node-ring: 0 0 0 2px color-mix(in oklab, var(--color-staged) 75%, transparent);
 }
 /* Selected: thick white border around the service card only, drawn as a ring so nothing moves.
    Each attachment tab below is its own thing and gets its own ring when it is selected. */
@@ -236,8 +236,7 @@
 .k-node-shell[data-target] .k-card {
   box-shadow:
     0 1px 0 color-mix(in oklab, var(--color-tint) 4%, transparent) inset,
-    0 0 0 2.5px color-mix(in oklab, var(--color-accent) 85%, transparent),
-    0 0 28px -6px color-mix(in oklab, var(--color-accent) 55%, transparent);
+    0 0 0 2.5px color-mix(in oklab, var(--color-accent) 85%, transparent);
 }
 .k-node-shell[data-target] .k-node {
   transform: scale(1.02);
@@ -245,7 +244,7 @@
 
 .k-staged-dot {
   background: var(--color-staged);
-  box-shadow: 0 0 0 2.5px var(--color-canvas), 0 0 10px 0 color-mix(in oklab, var(--color-staged) 60%, transparent);
+  box-shadow: 0 0 0 2.5px var(--color-canvas);
 }
 
 /* ---------- wires ---------- */

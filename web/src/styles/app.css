@@ -105,12 +105,12 @@
   --radius-xl: calc(22px * var(--k-radius, 1));
   --radius-2xl: calc(28px * var(--k-radius, 1));
 
-  /* Shadows: layered, soft, Apple-like. */
-  --shadow-pop: 0 0 0 1px #ffffff10, 0 8px 24px -6px #0009, 0 2px 6px -2px #0006;
-  --shadow-float: 0 0 0 1px #ffffff12, 0 16px 40px -12px #000c, 0 4px 12px -4px #0008;
-  /* On the canvas things lie flat: the edge separates them, the shadow only hints at it. */
-  --shadow-node: 0 1px 0 #ffffff0a inset, 0 1px 2px #0003;
-  --shadow-bar: 0 0 0 1px #ffffff10, 0 2px 6px -2px #0005;
+  /* The utilities take a shadow's value as it is written here, so it is a var(): themes.css changes
+     what it points at. The values are in :root below. */
+  --shadow-pop: var(--k-shadow-pop);
+  --shadow-float: var(--k-shadow-float);
+  --shadow-node: var(--k-shadow-node);
+  --shadow-bar: var(--k-shadow-bar);
 
   /* Easing (Emil Kowalski's curves). */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -127,6 +127,13 @@
   --k-dur: 1;
   font-size: calc(16px * var(--k-scale, 1));
   color-scheme: dark;
+  /* Shadows: layered, soft, Apple-like. */
+  --k-shadow-pop: 0 0 0 1px #ffffff10, 0 8px 24px -6px #0009, 0 2px 6px -2px #0006;
+  --k-shadow-float: 0 0 0 1px #ffffff12, 0 16px 40px -12px #000c, 0 4px 12px -4px #0008;
+  /* On the canvas things lie flat: the edge separates them, the shadow only hints at it. */
+  --k-shadow-node: 0 1px 0 #ffffff0a inset, 0 1px 2px #0003;
+  --k-shadow-bar: 0 0 0 1px #ffffff10, 0 2px 6px -2px #0005;
+
   /* Not @theme: no utilities, and Tailwind would drop them as unused. */
   --color-focus: color-mix(in oklab, var(--color-accent) 80%, white);
 

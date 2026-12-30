@@ -355,7 +355,7 @@ The error says **"No source map for index-3f2a.js."** and why. In the API each l
 | **Show in logs** opens an empty log | The lines are older than the log goes back | The same |
 | **That time has passed** (`until_is_past`) | The time until which to ignore it is not in the future | Choose a later one, or ignore it forever |
 | **Only for ignored errors** (`needs_ignored`), **Only for resolved errors** (`needs_resolved`) | In the API, `ignoreUntil` and `ignoreCount` go with the status `ignored`, and `resolvedIn` with `resolved` | Send the status with them |
-| **Not a deployment of this service** (`not_its_deployment`) | `resolvedIn` is the id of another service's deployment, or of one that is gone | Send `running`, `next`, or an id that `kild deployments` lists |
+| **Not a deployment of this service** (`not_its_deployment`) | `resolvedIn` is the id of another service's deployment, or of one that is gone | Send `running`, `next`, or an id that `kild service deployments` lists |
 | **Not a page of this list** (`bad_cursor`) | `after` is not the `next` of an answer before | Leave it out to start again |
 
 If the page itself fails, look at the server's log with `journalctl -u kild -n 50 --no-pager`, and run `kild doctor --remote`.

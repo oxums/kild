@@ -836,7 +836,7 @@ func (s *Server) resolvedIn(ctx context.Context, service, in string) (*domain.De
 	default:
 		d := s.deploymentsByID(ctx, []string{in})[in]
 		if d == nil || d.ResourceID != service {
-			return nil, problem(http.StatusUnprocessableEntity, "not_its_deployment", "Not a deployment of this service", "resolvedIn takes running, next or the id of a deployment of the error's own service (kild deployments lists them).")
+			return nil, problem(http.StatusUnprocessableEntity, "not_its_deployment", "Not a deployment of this service", "resolvedIn takes running, next or the id of a deployment of the error's own service (kild service deployments lists them).")
 		}
 		return d, nil
 	}

@@ -601,7 +601,9 @@ func TestOldVersionsThatNeverRest(t *testing.T) {
 	k.set("deploy.hold.idle_timeout", 600_000)
 	k.set("deploy.hold.max_turn", 1000)
 	k.start(nil)
-	a, b := k.up("a"), k.up("b")
+	a := k.up("a")
+	k.needs(a.ID) // before b takes over: from then on the engine asks
+	b := k.up("b")
 	k.needs(a.ID, b.ID)
 	k.up("c")
 	k.at(a.ID, "held")

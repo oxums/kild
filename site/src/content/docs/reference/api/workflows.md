@@ -17,7 +17,7 @@ POST /v1/environments/{id}/workflows/events
 
 Operation id `send-workflow-event` · token or session
 
-Workflows that start with it start, and runs that wait for it go on. A run that begins to wait for it within workflows.event.keep gets it too.
+Workflows that start with it start, and runs that wait for it go on. A run that is in progress now and waits for it later gets it too, unless the file of workflows is nearly full (workflows.store.refuse_at).
 
 ### Parameters
 
@@ -34,7 +34,7 @@ Workflows that start with it start, and runs that wait for it go on. A run that 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `data` | `any` |  | Any JSON, at most workflows.step.max_result. |
-| `id` | `string` |  | An event with an id is taken once within workflows.event.keep. |
+| `id` | `string` |  | An event with the same name and id is taken once within workflows.event.keep. |
 | `match` | `string` |  | Only runs that wait for the event with the same match go on, and those that name none. |
 | `name` | `string` | yes | Workflows start with it or wait for it. |
 
@@ -46,7 +46,7 @@ Workflows that start with it start, and runs that wait for it go on. A run that 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `again` | `boolean` |  | An event with this id came before (workflows.event.keep), so nothing was done. |
+| `again` | `boolean` |  | An event with this name and id came before (workflows.event.keep), so nothing was done. |
 | `id` | `string` | yes | The event's id. |
 | `started` | `string[]` | yes | Runs it started. |
 | `woken` | `integer (int64)` | yes | Runs that waited for it. |
@@ -180,6 +180,7 @@ After a deployment Kild asks every service and function that has Workflows turne
 | `enabled` | `boolean` | yes | False: an administrator turned workflows off for this server (workflows.enabled). |
 | `paused` | `WorkflowPausedEnv[]` | yes | Environments whose runs wait until someone continues them. |
 | `problems` | `WorkflowEnvProblem[]` | yes | What cannot be stored or read right now, and what to do. |
+| `versions` | `WorkflowOldVersion[]` | yes | Older versions that runs still belong to, the newest first. |
 | `workflows` | `Workflow[]` | yes |  |
 
 ## Runs of a project's workflows, the newest first
@@ -197,6 +198,7 @@ Operation id `list-workflow-runs` · token or session
 | `id` | path | `string` | yes | Project id. |
 | `environment` | query | `string` |  | Environment id. Empty: every one you may see. |
 | `service` | query | `string` |  | Service id. |
+| `deployment` | query | `string` |  | Deployment id: only runs in this version of the app. |
 | `workflow` | query | `string` |  | Name of a workflow. |
 | `status` | query | `"running" \| "waiting" \| "paused" \| "stopped" \| "done" \| "failed" \| "cancelled"[]` |  | Only these (repeat or comma-separate). |
 | `q` | query | `string` |  | The beginning of a run's id, or a key. |
@@ -469,7 +471,7 @@ POST /v1/projects/{id}/workflows/runs/{run}/rerun
 
 Operation id `rerun-workflow-run` · token or session
 
-A new run with the same input. With step, it takes over the results of the steps before that one and goes on from there. Answers with the run. Audited.
+A new run with the same input. With step, it takes over the results of the steps before that one and goes on from there. What failed or ran out of time beside it, after the code had asked for that step, begins again. Answers with the run. Audited.
 
 ### Parameters
 
@@ -723,6 +725,7 @@ Those in ids, or all that fit the filters. Runs the action does not fit are left
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | `"cancel" \| "pause" \| "resume" \| "retry" \| "move"` | yes |  |
+| `deployment` | `string` |  | Only runs in this version of the app: with move, they go on in the current one, and this one is needed no more. |
 | `dryRun` | `boolean` |  | Only count them. |
 | `environment` | `string` |  |  |
 | `ids` | `string[]` |  | These runs. Without them: all that fit the filters below. |
@@ -769,6 +772,7 @@ Kild does this by itself after a deployment. Wakes the service if it sleeps. Ans
 | `apps` | `WorkflowApp[]` | yes | The services that have Workflows turned on. |
 | `paused` | `WorkflowPausedEnv[]` | yes | Environments whose runs wait until someone continues them. |
 | `problems` | `WorkflowEnvProblem[]` | yes | What cannot be stored or read right now, and what to do. |
+| `versions` | `WorkflowOldVersion[]` | yes | Older versions that runs still belong to, the newest first. |
 | `workflows` | `Workflow[]` | yes |  |
 
 ## Rotate the token with which a service starts workflows

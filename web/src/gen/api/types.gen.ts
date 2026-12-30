@@ -25148,7 +25148,7 @@ export type TreeResource = {
     message?: string;
     name: string;
     /**
-     * Its newest deployment's state; absent when it was never deployed.
+     * Its newest deployment's state, and removed when that one is stopped and only kept for its workflow runs; absent when it was never deployed.
      */
     state?: string;
 };
@@ -26752,6 +26752,10 @@ export type Workflow = {
      */
     last: Array<WorkflowGlance>;
     name: string;
+    /**
+     * The version that serves does not have it: it was renamed or removed, or Workflows were turned off. It is listed as long as it has runs that are not over.
+     */
+    old?: boolean;
     schedules: Array<WorkflowSchedule>;
     serviceId: string;
     serviceName: string;
@@ -26787,6 +26791,10 @@ export type WorkflowApp = {
 
 export type WorkflowBulkInBody = {
     action: 'cancel' | 'pause' | 'resume' | 'retry' | 'move';
+    /**
+     * Only runs in this version of the app: with move, they go on in the current one, and this one is needed no more.
+     */
+    deployment?: string;
     /**
      * Only count them.
      */
@@ -26829,7 +26837,7 @@ export type WorkflowEventIn = {
      */
     data?: unknown;
     /**
-     * An event with an id is taken once within workflows.event.keep.
+     * An event with the same name and id is taken once within workflows.event.keep.
      */
     id?: string;
     /**
@@ -26849,6 +26857,47 @@ export type WorkflowGlance = {
     status: string;
 };
 
+export type WorkflowOldVersion = {
+    /**
+     * The next try to reach it.
+     */
+    again?: string;
+    commitSha?: string;
+    /**
+     * When it was deployed.
+     */
+    createdAt?: string;
+    deploymentId: string;
+    /**
+     * When it stops being kept if nobody goes on with its runs (workflows.versions.max_age). Absent while one of them goes on by itself.
+     */
+    endsAt?: string;
+    environmentId: string;
+    /**
+     * Its runs that are not over.
+     */
+    runs: number;
+    serviceId: string;
+    serviceName: string;
+    /**
+     * Unreachable since.
+     */
+    since?: string;
+    /**
+     * serving: it still gets requests, as during a stepwise release. finishing: it was replaced just now and ends the steps that run in it. asleep: it is kept, and starts when one of its runs goes on. gone: its runs stop or move when they go on (workflows.versions.on_gone).
+     */
+    state: 'serving' | 'finishing' | 'asleep' | 'waking' | 'awake' | 'gone';
+    title?: string;
+    /**
+     * Of them, the ones that are paused or stopped.
+     */
+    undecided: number;
+    /**
+     * Why its runs wait right now, and what to do.
+     */
+    unreachable?: string;
+};
+
 export type WorkflowOverview = {
     /**
      * The services that have Workflows turned on.
@@ -26862,6 +26911,10 @@ export type WorkflowOverview = {
      * What cannot be stored or read right now, and what to do.
      */
     problems: Array<WorkflowEnvProblem>;
+    /**
+     * Older versions that runs still belong to, the newest first.
+     */
+    versions: Array<WorkflowOldVersion>;
     workflows: Array<Workflow>;
 };
 
@@ -27062,7 +27115,7 @@ export type WorkflowSchedule = {
 
 export type WorkflowSent = {
     /**
-     * An event with this id came before (workflows.event.keep), so nothing was done.
+     * An event with this name and id came before (workflows.event.keep), so nothing was done.
      */
     again?: boolean;
     /**
@@ -27247,6 +27300,10 @@ export type WorkflowVersion = {
     commitSha?: string;
     createdAt: string;
     id: string;
+    /**
+     * Set when it was replaced and stays for the runs that began in it. asleep: it starts when one of them goes on.
+     */
+    kept?: 'finishing' | 'asleep' | 'waking' | 'awake';
     state: string;
     title: string;
 };
@@ -27283,6 +27340,10 @@ export type WorkflowsView = {
      * What cannot be stored or read right now, and what to do.
      */
     problems: Array<WorkflowEnvProblem>;
+    /**
+     * Older versions that runs still belong to, the newest first.
+     */
+    versions: Array<WorkflowOldVersion>;
     workflows: Array<Workflow>;
 };
 
@@ -49049,6 +49110,10 @@ export type ListWorkflowRunsData = {
          * Service id.
          */
         service?: string;
+        /**
+         * Deployment id: only runs in this version of the app.
+         */
+        deployment?: string;
         /**
          * Name of a workflow.
          */

@@ -5974,7 +5974,7 @@ export const wakeEnvironment = <ThrowOnError extends boolean = false>(options: O
 /**
  * Send an event to the workflows of an environment
  *
- * Workflows that start with it start, and runs that wait for it go on. A run that begins to wait for it within workflows.event.keep gets it too.
+ * Workflows that start with it start, and runs that wait for it go on. A run that is in progress now and waits for it later gets it too, unless the file of workflows is nearly full (workflows.store.refuse_at).
  */
 export const sendWorkflowEvent = <ThrowOnError extends boolean = false>(options: Options<SendWorkflowEventData, ThrowOnError>): RequestResult<SendWorkflowEventResponses, SendWorkflowEventErrors, ThrowOnError> => (options.client ?? client).post<SendWorkflowEventResponses, SendWorkflowEventErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -10996,7 +10996,7 @@ export const pauseWorkflowRun = <ThrowOnError extends boolean = false>(options: 
 /**
  * Run it again
  *
- * A new run with the same input. With step, it takes over the results of the steps before that one and goes on from there. Answers with the run. Audited.
+ * A new run with the same input. With step, it takes over the results of the steps before that one and goes on from there. What failed or ran out of time beside it, after the code had asked for that step, begins again. Answers with the run. Audited.
  */
 export const rerunWorkflowRun = <ThrowOnError extends boolean = false>(options: Options<RerunWorkflowRunData, ThrowOnError>): RequestResult<RerunWorkflowRunResponses, RerunWorkflowRunErrors, ThrowOnError> => (options.client ?? client).post<RerunWorkflowRunResponses, RerunWorkflowRunErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

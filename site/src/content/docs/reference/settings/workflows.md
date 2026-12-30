@@ -112,9 +112,9 @@ Lets services and functions turn on Workflows. Off: nothing starts and nothing g
 
 ### `workflows.event.keep`
 
-**Keep events for**
+**Keep every event for**
 
-An event that comes before its run waits for it still counts for this long. An event with the same id is taken once in this time.
+An event with the same name and id is taken once in this time. An event stays longer, up to workflows.retention, while a run is in progress that began before it: the run may wait for it later.
 
 | | |
 |---|---|
@@ -274,7 +274,7 @@ When a workflow goes on, its code has to ask for the steps it already did. If on
 
 **Keep ended runs for**
 
-Then a run is deleted with its input and results, sooner only when the file is nearly full (workflows.store.refuse_at). Runs in progress are never deleted.
+Then a run is deleted with its input and results, sooner only when the file is nearly full (workflows.store.refuse_at). Runs in progress are never deleted, and the events that came since they began stay for this time too.
 
 | | |
 |---|---|
@@ -333,7 +333,7 @@ An app that has not read the whole request within this time cannot be reached ri
 
 **Workflow requests per service**
 
-How many steps and functions of one service run at the same time. Lower it when workflows take the place of visitors.
+How many steps and functions of one service run at the same time. Lower it when workflows take the place of visitors. A version that was replaced and is kept for its runs has as many again, in a process of its own.
 
 | | |
 |---|---|
@@ -540,7 +540,7 @@ A step that takes longer counts as failed and is tried again. A workflow or a st
 
 **Refuse new runs at** · _advanced_
 
-When the workflow file of an environment is this full (projdb.file.max_bytes), the oldest ended runs are deleted before their time. If that is not enough, no new run starts, so that the running ones have room to finish.
+When the workflow file of an environment is this full (projdb.file.max_bytes), the oldest ended runs and events are deleted before their time. When that would not be enough, no new run starts and no event from outside is kept for later, so that the runs in progress have room to finish.
 
 | | |
 |---|---|
@@ -555,7 +555,7 @@ When the workflow file of an environment is this full (projdb.file.max_bytes), t
 
 **Say that workflows are stuck after**
 
-How long an app may be unreachable for its workflows before you are told.
+How long an app may be unreachable for its workflows before you are told. A version that was replaced and does not start any more for this long stops the runs that wait for it.
 
 | | |
 |---|---|
@@ -608,6 +608,34 @@ The wait doubles up to this. It uses up no tries, and a new deployment ends it a
 | Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_WORKFLOWS_UNREACHABLE_MAX_WAIT` |
+
+### `workflows.versions.keep_waiting`
+
+**Keep an old version while its runs sleep** · _visible to the dashboard_
+
+On: also a run that sleeps, or waits for an event or another run, keeps the version it began in, however long that takes. Off: such a version ends too after workflows.versions.max_age, and workflows.versions.on_gone says what becomes of the run when it goes on.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_VERSIONS_KEEP_WAITING` |
+
+### `workflows.versions.max_age`
+
+**Keep an old version for runs that wait for you** · _visible to the dashboard_
+
+A version that was replaced sleeps until the last run that began in it is done. If all that is left are runs that are paused or stopped, it ends this long after the last of them changed. They can still be moved to the current version then. When the file with the runs was found damaged, all old versions stay this long, in case somebody brings it back.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `259200000` |
+| Unit | ms |
+| Range | 3600000 – 31536000000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_VERSIONS_MAX_AGE` |
 
 ### `workflows.versions.on_gone`
 

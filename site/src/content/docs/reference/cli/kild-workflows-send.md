@@ -27,7 +27,7 @@ kild workflows send <event> [flags]
 |---|---|---|---|
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
 | `-d, --data` | `string` | none | the event's data: JSON, @file or - for standard input |
-| `--id` | `string` | none | an event with an id is taken once (workflows.event.keep) |
+| `--id` | `string` | none | an event with the same name and id is taken once (workflows.event.keep) |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--match` | `string` | none | only runs that wait for it with the same match go on, and those that name none |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |

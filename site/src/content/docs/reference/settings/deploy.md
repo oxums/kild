@@ -449,6 +449,112 @@ How long a new deployment may take to become healthy when its healthcheckTimeout
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_HEALTH_TIMEOUT` |
 
+## deploy.hold
+
+### `deploy.hold.check_interval`
+
+**Check old versions** · _advanced_
+
+How often Kild looks for old versions that no workflow run needs any more, and ends them.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_HOLD_CHECK_INTERVAL` |
+
+### `deploy.hold.digest_timeout`
+
+**Look up an image's digest** · _advanced_
+
+When a service with Workflows names its image by a tag, Kild asks the registry at every deployment which image that is, and the version keeps that one for good. The registry has this long to answer, then the image is started by its tag. 0: never asked.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 0 – 120000 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_HOLD_DIGEST_TIMEOUT` |
+
+### `deploy.hold.finish_timeout`
+
+**Finish running steps**
+
+When a service with workflows gets a new version, the steps that run in the old one have this long to end. One that takes longer is cut off and runs again.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_HOLD_FINISH_TIMEOUT` |
+
+### `deploy.hold.idle_timeout`
+
+**Old versions sleep after**
+
+An old version that is kept for its workflow runs starts when one of them goes on, and stops when no step ran in it for this long.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `120000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_HOLD_IDLE_TIMEOUT` |
+
+### `deploy.hold.max_awake`
+
+**Old versions awake at once**
+
+How many old versions of one service may run at the same time for their workflow runs, with one replica each. The others wait for their turn.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2` |
+| Range | 1 – 100 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_HOLD_MAX_AWAKE` |
+
+### `deploy.hold.max_turn`
+
+**Longest turn of an old version**
+
+When more old versions of a service have something to do than may be awake at once, the one that has been awake for the longest takes no new steps after this time. It sleeps as soon as those that run in it have ended, and gets another turn later.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_HOLD_MAX_TURN` |
+
+### `deploy.hold.resume_window`
+
+**Fetch answers after a restart** · _advanced_
+
+If Kild was started again while an old version finished its steps, that version is asked for the answers it still has for this long.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 0 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_HOLD_RESUME_WINDOW` |
+
 ## deploy.image_gate
 
 ### `deploy.image_gate.recheck`

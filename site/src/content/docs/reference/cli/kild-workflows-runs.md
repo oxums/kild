@@ -27,6 +27,7 @@ kild workflows runs [flags]
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
+| `--deployment` | `string` | none | only runs in this version of the app (dep_…) |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `-n, --limit` | `int` | `0` | how many (default: workflows.page.size) |
 | `-q, --query` | `string` | none | the beginning of a run's id, or a key |

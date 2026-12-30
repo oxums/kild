@@ -77,6 +77,10 @@ On **f/workerd**, Kild's prelude is the tracer. It keeps the current span in `As
 Process-tier functions ([f/source](/guides/function-languages/) in any of its languages, and images) run in a container. They get the standard `OTEL_*` variables instead, so any OpenTelemetry SDK you add reports to Kild with no configuration, and Kild's invocation span is their parent through `traceparent`.
 </Aside>
 
+Kild's span also says where the call came from and what was answered: the host, the client's address, the user agent, the scheme, the content type and size of the request and the answer, and the headers named in `telemetry.traces.request_headers` and `telemetry.traces.response_headers`. Cookies and authorization headers are never recorded.
+
+A service in a container can have the same from the router: see [Trace the requests of a service](/guides/request-tracing/).
+
 ## Settings
 
 | Setting | Default | What it does |

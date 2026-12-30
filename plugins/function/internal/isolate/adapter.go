@@ -483,6 +483,10 @@ func (a *Adapter) Invoke(ctx context.Context, req *functionv1.InvokeRequest) (*f
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	for _, h := range hr.GetHeaders() {
+		if strings.EqualFold(h.Name, "host") { // the name the function was called at, not the runtime's local address
+			r.Host = h.Value
+			continue
+		}
 		r.Header.Add(h.Name, h.Value)
 	}
 	if req.Traceparent != "" {

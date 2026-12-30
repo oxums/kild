@@ -29,7 +29,7 @@ import { openContextMenu, useContextMenu } from "@/ui/context-menu";
 import { Segmented } from "@/ui/segmented";
 import { Switch } from "@/ui/switch";
 import { SwapLabel } from "@/ui/swap-label";
-import { routerApi, type RouterFormat, type Rule, type TryResult } from "./api";
+import { routerApi, type Rule, type TryResult } from "./api";
 import { describeAction, describeWhen, errorsFor, move, newId, templates, terminal, actionLabel } from "./logic";
 import { MaintenanceCard } from "./MaintenanceCard";
 import { PagesEditor } from "./PagesEditor";
@@ -166,7 +166,13 @@ export function RouterTab({ envId, resource }: { envId: string; resource: Resour
 
       <TryPanel resourceId={resource.id} rules={draft} onResult={setCheck} />
 
-      <BuildingCard envId={envId} resource={resource} projectId={projectId} building={format.data?.building} />
+      <FollowCard envId={envId} resource={resource} projectId={projectId} field="buildingPage" setting="router.pages.building" title="Building page" project={format.data?.building.enabled}>
+        {(on) => (on === false ? "Off: while nothing serves, visitors get the error page." : `A page that refreshes every ${format.data?.building.retryAfter ?? 5} s while a deploy is on its way.`)}
+      </FollowCard>
+
+      <FollowCard envId={envId} resource={resource} projectId={projectId} field="tracing" setting="router.tracing.enabled" title="Request tracing" project={format.data?.tracing}>
+        {(on) => (on ? "Every request shows up in Traces." : "A trace for every request, with no change to your code.")}
+      </FollowCard>
 
       <PagesEditor
         title="Error pages"
@@ -184,44 +190,46 @@ export function RouterTab({ envId, resource }: { envId: string; resource: Resour
   );
 }
 
-type BuildingChoice = "project" | "on" | "off";
-
 /**
- * Building page (router.pages.building): while nothing of this service serves
- * and a deployment is on its way, visitors get a page that retries by itself.
- * The service follows the project's setting unless it picks On or Off here
- * (config.buildingPage, staged like every setting, applied without a deploy).
+ * A yes or no the service takes from its project until it picks one here
+ * (config[field], staged like every setting, applied without a deploy).
  */
-function BuildingCard({ envId, resource, projectId, building }: { envId: string; resource: Resource; projectId?: string; building?: RouterFormat["building"] }) {
-  const own = resource.config?.buildingPage;
-  const value: BuildingChoice = own === true ? "on" : own === false ? "off" : "project";
-  const set = (v: BuildingChoice) => {
+function FollowCard({ envId, resource, projectId, field, setting, title, project, children }: {
+  envId: string;
+  resource: Resource;
+  projectId?: string;
+  field: "buildingPage" | "tracing";
+  /** The project's setting, linked below the title. */
+  setting: string;
+  title: string;
+  /** What the project's setting says; undefined while it loads. */
+  project?: boolean;
+  /** One line on what is in effect. */
+  children(on: boolean | undefined): ReactNode;
+}) {
+  const own = resource.config?.[field];
+  const value = own === true ? "on" : own === false ? "off" : "project";
+  const set = (v: "project" | "on" | "off") => {
     if (v === value) return;
-    void stage(envId, resource.id, { config: { ...resource.config, buildingPage: v === "project" ? null : v === "on" } }, "building page");
+    void stage(envId, resource.id, { config: { ...resource.config, [field]: v === "project" ? null : v === "on" } }, title.toLowerCase());
   };
-  const def = building ? (building.enabled ? "on" : "off") : "…";
-  const effective = value === "project" ? building?.enabled : value === "on";
+  const def = project === undefined ? "…" : project ? "on" : "off";
   const menu = useContextMenu(() => [
     { kind: "item", label: `Follow the project (${def})`, icon: Undo2, disabled: value === "project" && "Already following it", onSelect: () => set("project") },
-    { kind: "item", label: "Always show it", icon: Power, disabled: value === "on" && "Already on", onSelect: () => set("on") },
-    { kind: "item", label: "Never show it", icon: Power, disabled: value === "off" && "Already off", onSelect: () => set("off") },
+    { kind: "item", label: "Always on", icon: Power, disabled: value === "on" && "Already on", onSelect: () => set("on") },
+    { kind: "item", label: "Always off", icon: Power, disabled: value === "off" && "Already off", onSelect: () => set("off") },
   ]);
   return (
     <div onContextMenu={menu} className="flex items-center justify-between gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5 shadow-[0_0_0_1px_var(--color-line)]">
       <div className="min-w-0">
-        <h3 id="building-h" className="text-sm font-semibold">
-          Building page
-        </h3>
+        <h3 className="text-sm font-semibold">{title}</h3>
         <p className="text-xs text-fg-muted">
-          {effective === false
-            ? "Off: while nothing serves, visitors get the error page."
-            : `A page that refreshes every ${building?.retryAfter ?? 5} s while a deploy is on its way.`}{" "}
-          <SettingLink k="router.pages.building" scope={projectId ? `project:${projectId}` : undefined} />
+          {children(value === "project" ? project : value === "on")} <SettingLink k={setting} scope={projectId ? `project:${projectId}` : undefined} />
         </p>
       </div>
       <Segmented
         size="sm"
-        aria-label="Building page"
+        aria-label={title}
         value={value}
         onChange={set}
         items={[

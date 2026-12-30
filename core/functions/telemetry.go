@@ -10,15 +10,14 @@ package functions
 // prelude; both give the code the global `kild` API (kild.d.ts).
 //
 // Sampling is by trace id (OTel's TraceIdRatioBased over the id's last 56
-// bits, otlp.Sampled), so Kild, the runtime and the receiver agree on every
+// bits, tracectx.Sampled), so Kild, the runtime and the receiver agree on every
 // span of a trace without talking to each other.
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +26,7 @@ import (
 	"github.com/lu2000luk/kild/core/dataapi"
 	"github.com/lu2000luk/kild/core/otlp"
 	"github.com/lu2000luk/kild/core/telemetry"
+	"github.com/lu2000luk/kild/core/tracectx"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
@@ -125,8 +125,10 @@ func (s *Service) telemetryEnv(projectID, envID, resID, depID, name string, sp *
 
 // invSpan is Kild's span of one invocation, sent when it ends (s.Spans).
 type invSpan struct {
-	traceID, spanID, parent string
-	start                   time.Time
+	tracectx.Span
+	start     time.Time
+	attrs     map[string]string // of the request and, once answered, of its answer
+	resHeader []string          // the answer's headers to record
 }
 
 // traceInvocation continues the request's traceparent (or starts a trace)
@@ -140,19 +142,44 @@ func (s *Service) traceInvocation(projectID, envID string, sp *Spec, h http.Head
 	if !sig.Traces {
 		return nil
 	}
-	traceID, parent, ok := parseTraceparent(h.Get("traceparent"))
+	span, ok := tracectx.Begin(h.Get("traceparent"), sig.Sample)
 	if !ok {
-		traceID, parent = randHex(16), ""
-	}
-	id, _ := hex.DecodeString(traceID)
-	if !otlp.Sampled(id, sig.Sample) {
 		return nil
 	}
-	in := &invSpan{traceID: traceID, spanID: randHex(8), parent: parent, start: time.Now()}
-	h.Set("traceparent", "00-"+in.traceID+"-"+in.spanID+"-01")
-	h.Del("tracestate") // its entries were the parent's; ours carries none
+	ch := s.chain(projectID, envID)
+	in := &invSpan{Span: span, start: time.Now(), attrs: map[string]string{}, resHeader: tracectx.Names(telemetry.SetTraceResponseHeaders.Get(s.Config, ch))}
+	in.add("server.address", hostname(h.Get("X-Forwarded-Host")))
+	client, _, _ := strings.Cut(h.Get("X-Forwarded-For"), ",")
+	in.add("client.address", strings.TrimSpace(client))
+	in.add("url.scheme", h.Get("X-Forwarded-Proto"))
+	in.add("user_agent.original", h.Get("User-Agent"))
+	tracectx.Headers(in.attrs, tracectx.Request, h, tracectx.Names(telemetry.SetTraceRequestHeaders.Get(s.Config, ch)))
+	span.Pass(h)
 	return in
 }
+
+func (in *invSpan) add(k, v string) {
+	if v != "" {
+		in.attrs[k] = v
+	}
+}
+
+// answered notes the answer: the sizes of both bodies (a negative one is unknown) and the headers to record.
+func (in *invSpan) answered(reqBytes int64, h http.Header, resBytes int64) {
+	if in == nil {
+		return
+	}
+	if reqBytes > 0 {
+		in.add("http.request.body.size", strconv.FormatInt(reqBytes, 10))
+	}
+	if resBytes >= 0 {
+		in.add("http.response.body.size", strconv.FormatInt(resBytes, 10))
+	}
+	tracectx.Headers(in.attrs, tracectx.Response, h, in.resHeader)
+}
+
+// hostname is a Host header's name, without its port.
+func hostname(host string) string { return (&url.URL{Host: host}).Hostname() }
 
 // end sends the invocation span and marks inv with its trace.
 func (s *Service) endInvocation(in *invSpan, projectID, envID, depID string, inv *Invocation, query string) {
@@ -160,10 +187,11 @@ func (s *Service) endInvocation(in *invSpan, projectID, envID, depID string, inv
 	if in == nil {
 		return
 	}
-	inv.TraceID, inv.SpanID = in.traceID, in.spanID
+	inv.TraceID, inv.SpanID = in.TraceID, in.SpanID
 	kind, name := "server", inv.Method+" "+inv.Path
 	attrs := map[string]string{"kild.trigger": inv.Trigger, "kild.invocation.id": inv.ID, "faas.trigger": "http",
 		"http.response.status_code": strconv.Itoa(inv.Status)}
+	maps.Copy(attrs, in.attrs)
 	switch inv.Trigger {
 	case TriggerSchedule:
 		kind, name, attrs["faas.trigger"] = "internal", "schedule "+inv.Detail, "timer"
@@ -180,7 +208,7 @@ func (s *Service) endInvocation(in *invSpan, projectID, envID, depID string, inv
 	if inv.Detail != "" {
 		attrs["kild.detail"] = inv.Detail
 	}
-	sp := &telemetryv1.Span{TraceId: in.traceID, SpanId: in.spanID, ParentSpanId: in.parent, Name: strings.TrimSpace(name), Service: inv.FunctionID, Kind: kind,
+	sp := &telemetryv1.Span{TraceId: in.TraceID, SpanId: in.SpanID, ParentSpanId: in.Parent, Name: strings.TrimSpace(name), Service: inv.FunctionID, Kind: kind,
 		StartMs: in.start.UnixMilli(), StartUs: in.start.UnixMicro(), DurationUs: time.Since(in.start).Microseconds(),
 		Error: inv.Error != "" || inv.Status >= 500 || inv.Status == 0, StatusMessage: inv.Error, Attributes: attrs,
 		Labels: map[string]string{telemetry.KeyProject: projectID, telemetry.KeyEnvironment: envID, telemetry.KeyService: inv.FunctionID, telemetry.KeyStream: "otlp"}}
@@ -188,28 +216,4 @@ func (s *Service) endInvocation(in *invSpan, projectID, envID, depID string, inv
 		sp.Labels[telemetry.KeyDeployment] = depID
 	}
 	s.Spans(sp)
-}
-
-// parseTraceparent reads a W3C traceparent (version 00 and future versions,
-// www.w3.org/TR/trace-context/#traceparent-header); ok is false when invalid.
-func parseTraceparent(v string) (traceID, parent string, ok bool) {
-	p := strings.Split(strings.TrimSpace(v), "-")
-	if len(p) < 4 || len(p[0]) != 2 || p[0] == "ff" || len(p[1]) != 32 || len(p[2]) != 16 || (p[0] == "00" && len(p) != 4) {
-		return "", "", false
-	}
-	for _, x := range p[:3] {
-		if _, err := hex.DecodeString(x); err != nil || strings.ToLower(x) != x {
-			return "", "", false
-		}
-	}
-	if strings.Trim(p[1], "0") == "" || strings.Trim(p[2], "0") == "" {
-		return "", "", false
-	}
-	return p[1], p[2], true
-}
-
-func randHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
 }

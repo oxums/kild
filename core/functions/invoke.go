@@ -2,6 +2,7 @@ package functions
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -184,6 +185,7 @@ func (s *Service) invokeOn(ctx context.Context, d *domain.Deployment, snap *depl
 	if res.Error == "" && res.Status >= 500 {
 		res.Error = fmt.Sprintf("The function answered %d %s; its logs say why", res.Status, http.StatusText(res.Status))
 	}
+	trace.answered(int64(len(req.Body)), res.Header, int64(len(res.Body)))
 	s.endInvocation(trace, snap.ProjectID, envID, d.ID, &res.Invocation, req.Query)
 	s.finish(ctx, envID, &res.Invocation)
 	if req.Trigger == TriggerTest {
@@ -205,6 +207,27 @@ func (s *Service) callTimeout(req Request, sp *Spec, chain config.Chain) time.Du
 	return min(timeout, SetMaxTimeout.Get(s.Config, config.Instance))
 }
 
+// runnerHeaders are a call's headers for a runner, with the Host the function is to see: the name
+// it was called at, else (a test, a schedule, a queue) its first domain.
+func runnerHeaders(h http.Header, r *domain.Resource) []*functionv1.Header {
+	host := h.Get("X-Forwarded-Host")
+	for _, d := range deploy.FunctionHosts(&deploy.Snapshot{Resource: r}) {
+		if host == "" && !strings.Contains(d, "*") {
+			host = d
+		}
+	}
+	out := []*functionv1.Header{{Name: "Host", Value: cmp.Or(host, "localhost")}}
+	for k, vs := range h {
+		if k == "Host" {
+			continue
+		}
+		for _, v := range vs {
+			out = append(out, &functionv1.Header{Name: k, Value: v})
+		}
+	}
+	return out
+}
+
 func (s *Service) invokeIsolate(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot, req Request, timeout time.Duration) (*Response, error) {
 	runner, err := s.Runner(ctx, nil, nil, snap.Resource)
 	if err != nil {
@@ -214,12 +237,7 @@ func (s *Service) invokeIsolate(ctx context.Context, d *domain.Deployment, snap 
 	if err != nil {
 		return nil, err
 	}
-	hr := &functionv1.HttpRequest{Method: req.Method, Path: req.Path, Query: req.Query, Body: req.Body}
-	for k, vs := range req.Header {
-		for _, v := range vs {
-			hr.Headers = append(hr.Headers, &functionv1.Header{Name: k, Value: v})
-		}
-	}
+	hr := &functionv1.HttpRequest{Method: req.Method, Path: req.Path, Query: req.Query, Body: req.Body, Headers: runnerHeaders(req.Header, snap.Resource)}
 	trig := map[string]functionv1.Trigger{TriggerSchedule: functionv1.Trigger_TRIGGER_SCHEDULE, TriggerQueue: functionv1.Trigger_TRIGGER_QUEUE}[req.Trigger]
 	if trig == functionv1.Trigger_TRIGGER_UNSPECIFIED {
 		trig = functionv1.Trigger_TRIGGER_HTTP

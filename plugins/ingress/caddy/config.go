@@ -160,6 +160,9 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 	if rt.ExposureToken != "" { // before the rules: kild-exposure-strip removes the token
 		handle = append(handle, visitorHandler(rt.ExposureToken))
 	}
+	if rt.Tracing != nil { // after the visitor's address, before whatever may answer (trace.go)
+		handle = append(handle, obj{"handler": "kild_trace", "ratio": rt.Tracing.SampleRatio})
+	}
 	if g := gatePre(rt); g != nil { // body limit, client address, country, the reserved path (gate.go)
 		handle = append(handle, g)
 	}

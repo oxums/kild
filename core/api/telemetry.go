@@ -114,7 +114,7 @@ func (s *Server) initTelemetry() {
 	s.logs.history = s.logHistory
 	if s.host != nil {
 		s.obs.coll = &telemetry.Collector{Host: &collectorHost{HostComponents: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Logins: s.regLogins()}, cfg: s.cfg, nodes: s.nodeSnapshots}, Config: s.cfg, Log: s.log.With("area", "telemetry"),
-			Labels: s.workloadLabels, OnLog: s.collectedLine, OnStats: s.collectedStats, Since: s.collectedSince, Deployment: s.deploymentLabels, Serves: s.routerServes,
+			Labels: s.workloadLabels, OnLog: s.collectedLine, OnSpan: s.routerSpan, OnStats: s.collectedStats, Since: s.collectedSince, Deployment: s.deploymentLabels, Serves: s.routerServes,
 			Networks: s.index.envIDs, OnTraffic: s.collectedTraffic}
 	}
 }
@@ -340,6 +340,12 @@ func (s *Server) projectOf(ctx context.Context, envID string) string {
 	s.obs.projects[envID] = e.ProjectID
 	s.obs.mu.Unlock()
 	return e.ProjectID
+}
+
+// routerSpan keeps the span of a request that a router traced.
+func (s *Server) routerSpan(sp *telemetryv1.Span) {
+	sp.Labels[telemetry.KeyProject] = s.projectOf(context.Background(), sp.Labels[telemetry.KeyEnvironment])
+	maskedSink{s.obs.pipe, s}.Spans(sp)
 }
 
 // shipLine sends a kept line to the store, tagged with its resource's place.

@@ -268,6 +268,17 @@ message HttpRoute {
   // Set when the endpoints are on more than one machine (D356): one of them may
   // vanish without a word, long before the core knows.
   Failover failover = 34;
+  // The router records a span for each request (D462). Unset: it does not.
+  Tracing tracing = 35;
+}
+
+// Tracing is what a router does about spans (D462). n/caddy continues the
+// request's traceparent and hands the upstream its own span as the parent;
+// routers that cannot change it per request only stamp their log entries.
+message Tracing {
+  double sample_ratio = 1; // share of traces kept, by trace id (OTel's TraceIdRatioBased)
+  repeated string request_headers = 2; // lower-case names recorded as attributes, where the router's log has them
+  repeated string response_headers = 3;
 }
 
 // Failover is what a router does about an endpoint whose machine is gone: a
@@ -548,6 +559,13 @@ message AccessLogEntry {
   // What the gate did: rate_limited, delayed, challenged, cleared, denied,
   // waf. Empty: nothing.
   string gate = 19;
+  // The router's own span of the request, on routes with tracing (D462);
+  // empty: none. trace_id is its trace.
+  string span_id = 20;
+  string parent_span_id = 21; // the caller's span; empty: the trace starts here
+  int64 start_us = 22;
+  int64 duration_us = 23;
+  map<string, string> attributes = 24; // further OpenTelemetry attributes of the span
 }
 
 message AccessLogsResponse {

@@ -21,6 +21,7 @@ import (
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
+	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
 var (
@@ -65,6 +66,8 @@ type Collector struct {
 	Labels func(instance string, labels map[string]string) map[string]string
 	// OnLog receives every line with its workload's kild.* labels.
 	OnLog func(labels map[string]string, l Line)
+	// OnSpan receives the span of every request a router traced (D462).
+	OnSpan func(sp *telemetryv1.Span)
 	// OnStats receives every workload reading with its kild.* labels.
 	OnStats func(labels map[string]string, s Stats)
 	// Since says where a workload's stream was last collected up to (zero:
@@ -88,6 +91,7 @@ type Collector struct {
 	listErr map[string]bool  // instance → its last List failed (logged once)
 	loads   map[string]*load // instance/handle → what is known of it
 	started time.Time
+	spans   spanBudget
 }
 
 // task is a stream that is followed.
@@ -611,6 +615,7 @@ func (c *Collector) access(ctx context.Context, inst, router string, cl ingressv
 					lb = withLabel(lb, LabelReplica, e.Replica)
 				}
 				c.OnLog(lb, accessLine(e, router))
+				c.routerSpan(lb, e, router)
 			}
 		}
 		err = stream.Err()

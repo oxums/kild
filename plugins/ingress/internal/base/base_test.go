@@ -28,3 +28,22 @@ func TestStatusOfPortNames(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+func TestRecordTraces(t *testing.T) {
+	b, err := New(&sdk.Env{}, idle{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.snapshot = &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{{Id: "on", Tracing: &ingressv1.Tracing{SampleRatio: 1}}, {Id: "off"}}}
+	b.setTracing()
+	const id = "4bf92f3577b34da6a3ce929d0e0e4736"
+	on := &ingressv1.AccessLogEntry{RouteId: "on", TraceId: id, TimeMs: 5, DurationMs: 2}
+	odd := &ingressv1.AccessLogEntry{RouteId: "on", TraceId: "nonsense"}
+	off := &ingressv1.AccessLogEntry{RouteId: "off", TraceId: id}
+	for _, e := range []*ingressv1.AccessLogEntry{on, odd, off} {
+		b.Record(e)
+	}
+	if on.TraceId != id || len(on.SpanId) != 16 || on.ParentSpanId != "" || on.StartUs != 5000 || on.DurationUs != 2000 || len(odd.TraceId) != 32 || off.SpanId != "" {
+		t.Errorf("on %v\nodd %v\noff %v", on, odd, off)
+	}
+}

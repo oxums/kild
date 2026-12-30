@@ -17,12 +17,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/lu2000luk/kild/core/tracectx"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
@@ -66,6 +68,8 @@ type Base struct {
 	snapshot *ingressv1.RouteSnapshot
 	rejected map[string]string
 	applyErr error
+
+	tracing atomic.Pointer[map[string]float64] // routes with tracing → their sample ratio
 
 	logMu     sync.Mutex
 	backlog   []*ingressv1.AccessLogEntry
@@ -113,6 +117,7 @@ func (b *Base) Snapshot() *ingressv1.RouteSnapshot {
 func (b *Base) Restore(ctx context.Context) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.setTracing()
 	b.applyErr = b.drv.Apply(ctx, b.snapshot)
 	return b.applyErr
 }
@@ -324,6 +329,7 @@ func (b *Base) ApplyRoutes(ctx context.Context, req *connect.Request[ingressv1.A
 		}
 	}
 	b.snapshot, b.rejected = proto.Clone(s).(*ingressv1.RouteSnapshot), rejected
+	b.setTracing()
 	b.applyErr = b.drv.Apply(ctx, b.snapshot)
 	if err := b.save(); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -367,8 +373,40 @@ func (b *Base) WatchStatus(ctx context.Context, _ *connect.Request[ingressv1.Wat
 	}
 }
 
+// setTracing notes the table's routes with tracing for the log readers, which never take mu.
+func (b *Base) setTracing() {
+	m := map[string]float64{}
+	for _, rt := range b.snapshot.HttpRoutes {
+		if rt.Tracing != nil {
+			m[rt.Id] = rt.Tracing.SampleRatio
+		}
+	}
+	b.tracing.Store(&m)
+}
+
+// trace gives the entry a span when its route has tracing (D462). These routers
+// cannot hand the app a span per request, so it stands alone in the entry's trace.
+func (b *Base) trace(e *ingressv1.AccessLogEntry) {
+	m := b.tracing.Load()
+	if m == nil || e.SpanId != "" {
+		return
+	}
+	ratio, on := (*m)[e.RouteId]
+	if !on {
+		return
+	}
+	// The request id is the trace id when it can be one (nginx's $request_id).
+	if s, ok := tracectx.Begin("00-"+strings.ReplaceAll(e.TraceId, "-", "")+"-0000000000000001-01", ratio); ok {
+		e.TraceId, e.SpanId = s.TraceID, s.SpanID
+		if e.StartUs == 0 { // the parser had no better: its time is the start of the request
+			e.StartUs, e.DurationUs = e.TimeMs*1000, int64(e.DurationMs)*1000
+		}
+	}
+}
+
 // Record keeps an access-log entry and hands it to followers.
 func (b *Base) Record(e *ingressv1.AccessLogEntry) {
+	b.trace(e)
 	keep := b.options().Backlog
 	b.logMu.Lock()
 	defer b.logMu.Unlock()

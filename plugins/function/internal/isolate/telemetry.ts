@@ -387,6 +387,14 @@ export async function flush(): Promise<void> {
   ]);
 }
 
+// The content type and length of a request or an answer (what a stream sends has no length).
+function content(s: KildSpan, kind: "request" | "response", h: Headers) {
+  const type = h.get("content-type");
+  const size = Number(h.get("content-length") ?? "");
+  if (type) s.setAttribute(`http.${kind}.header.content-type`, type);
+  if (size > 0) s.setAttribute(`http.${kind}.body.size`, size);
+}
+
 // Outgoing fetch: a client span, and the trace context passed on.
 function wrapFetch() {
   const orig = globalThis.fetch;
@@ -394,11 +402,13 @@ function wrapFetch() {
     if (!sig.traces || !als.getStore()) return orig(input, init);
     const req = new Request(input, init);
     const u = new URL(req.url);
-    const s = lite(req.method, CLIENT, { "http.request.method": req.method, "url.full": u.origin + u.pathname, "server.address": u.hostname });
+    const s = lite(req.method, CLIENT, { "http.request.method": req.method, "url.full": u.origin + u.pathname, "url.scheme": u.protocol.slice(0, -1), "server.address": u.hostname });
+    content(s, "request", req.headers);
     req.headers.set("traceparent", `00-${s.traceId}-${s.spanId}-${s.keep ? "01" : "00"}`);
     return als.run(s, () => orig(req)).then(
       (res) => {
         s.setAttribute("http.response.status_code", res.status);
+        content(s, "response", res.headers);
         if (res.status >= 400) s.setStatus("error");
         s.end();
         return res;
@@ -414,9 +424,16 @@ function wrapFetch() {
 
 /**
  * Runs one request: on workerd, inside a server span that continues the
- * request's traceparent. Deno traces requests itself.
+ * request's traceparent. Deno traces requests itself, and gets the content's
+ * type and length added to its span.
  */
 export function serve(req: Request, run: () => Promise<Response>): Promise<Response> {
+  if (mode === "deno" && sig.traces) {
+    const s = current();
+    if (!s) return run();
+    content(s, "request", req.headers);
+    return run().then((res) => (content(s, "response", res.headers), res));
+  }
   if (mode !== "lite" || !sig.traces) return run();
   const url = new URL(req.url);
   const p = parseTraceparent(req.headers.get("traceparent"));
@@ -424,13 +441,16 @@ export function serve(req: Request, run: () => Promise<Response>): Promise<Respo
   const s = new LiteSpan(req.method, SERVER, traceId, hex(8), p?.spanId ?? "", sampled(traceId), {
     "http.request.method": req.method,
     "url.path": url.pathname,
+    "url.scheme": url.protocol.slice(0, -1),
     "server.address": url.hostname,
     "user_agent.original": req.headers.get("user-agent"),
   });
+  content(s, "request", req.headers);
   return als.run(s, async () => {
     try {
       const res = await run();
       s.setAttribute("http.response.status_code", res.status);
+      content(s, "response", res.headers);
       if (res.status >= 500) s.setStatus("error");
       return res;
     } catch (e) {

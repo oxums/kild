@@ -104,5 +104,6 @@ func parseLog(line []byte) *ingressv1.AccessLogEntry {
 	u := func(s string) uint64 { v, _ := strconv.ParseUint(s, 10, 64); return v }
 	return &ingressv1.AccessLogEntry{TimeMs: int64(f(l.T) * 1000), RouteId: l.Route, Method: l.Method, Host: l.Host, Path: l.Path,
 		Status: uint32(u(l.Status)), BytesIn: u(l.In), BytesOut: u(l.Out), DurationMs: uint32(f(l.Dur) * 1000), UpstreamMs: uint32(f(l.Up) * 1000),
-		RemoteAddr: l.IP, UserAgent: l.UA, Referer: l.Ref, RuleId: l.Rule, TraceId: l.Rid}
+		RemoteAddr: l.IP, UserAgent: l.UA, Referer: l.Ref, RuleId: l.Rule, TraceId: l.Rid,
+		StartUs: int64((f(l.T) - f(l.Dur)) * 1e6), DurationUs: int64(f(l.Dur) * 1e6)} // its time is the end of the request
 }

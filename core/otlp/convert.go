@@ -15,6 +15,7 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 
 	"github.com/lu2000luk/kild/core/telemetry"
+	"github.com/lu2000luk/kild/core/tracectx"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
@@ -196,7 +197,7 @@ func (l Limits) Spans(c Claims, rss []*tracepb.ResourceSpans) ([]*telemetryv1.Sp
 					rejected++
 					continue
 				}
-				if !Sampled(s.TraceId, ratio) { // dropped on purpose (AttrSampleRatio), not rejected
+				if !tracectx.Sampled(s.TraceId, ratio) { // dropped on purpose (AttrSampleRatio), not rejected
 					continue
 				}
 				start := int64(s.StartTimeUnixNano / 1000)

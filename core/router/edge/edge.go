@@ -34,6 +34,8 @@ import (
 	"github.com/lu2000luk/kild/core/router"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/telemetry"
+	"github.com/lu2000luk/kild/core/tracectx"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -83,6 +85,11 @@ var (
 		config.Desc("Paused page: retry every", "Seconds the paused page counts down before it checks again, so it shows the app soon after someone resumes it. 0: no countdown."), config.UnitOf("s"), config.Range(0, 86400), envScopes, config.IsAdvanced())
 	SetBrowsersOnly = config.NewBool("router.pages.browsers_only", true,
 		config.Desc("Pages for browsers only", "Kild's pages (built-in or custom) go only to browsers loading a page: a browser User-Agent that is no bot, crawler or HTTP library, and Accept naming text/html. Every other request gets what it would get with no page: the proxy's own error, or a plain 503 with Retry-After (JSON when it accepts JSON). Off: any request whose Accept names text/html gets the page."), envScopes)
+	// Request tracing (D462).
+	SetTracing = config.NewBool("router.tracing.enabled", false,
+		config.Desc("Request tracing", "The router records a trace for every request to a service, with no change to its code. A service can turn it on or off for itself in its Router tab. Isolate functions trace themselves."), envScopes)
+	SetTraceRatio = config.NewFloat("router.tracing.sample_ratio", 1, config.Range(0, 1), config.StepOf(0.01),
+		config.Desc("Share of requests traced", "Chosen by trace id, so a trace is kept or dropped whole: 1 keeps all, 0.1 one in ten."), envScopes)
 	SetCertWarnDays = config.NewString("router.certs.warn_days", "30,14,7,1",
 		config.Desc("Certificate expiry warnings", "Days before an uploaded certificate expires at which its project is notified, comma-separated."), scopes)
 	SetCertCheck = config.NewDuration("router.certs.check_interval", 6*time.Hour,
@@ -176,6 +183,8 @@ type ServiceConfig struct {
 	Pages router.Pages  `json:"errorPages"`
 	// BuildingPage overrides router.pages.building for this service; absent: the setting.
 	BuildingPage *bool `json:"buildingPage"`
+	// Tracing overrides router.tracing.enabled for this service; absent: the setting.
+	Tracing *bool `json:"tracing"`
 	// MaxBodyBytes overrides router.body.max_bytes for this service (0: no limit of Kild's own); absent: the setting.
 	MaxBodyBytes *int64 `json:"maxBodyBytes"`
 }
@@ -187,6 +196,21 @@ func (s *Service) BuildingOn(sc ServiceConfig, c config.Chain) bool {
 		return *sc.BuildingPage
 	}
 	return SetBuildingPage.Get(s.cfg, c)
+}
+
+// tracing is how a route's requests are traced; nil: not at all. Streams of
+// Kild's own are no requests, and an isolate function traces itself.
+func (s *Service) tracing(rt *ingressv1.HttpRoute, sc ServiceConfig, c config.Chain) *ingressv1.Tracing {
+	on := SetTracing.Get(s.cfg, c)
+	if sc.Tracing != nil {
+		on = *sc.Tracing
+	}
+	if !on || rt.CoreStream || rt.RequestHeaders[deploy.FunctionHeader] != "" {
+		return nil
+	}
+	return &ingressv1.Tracing{SampleRatio: SetTraceRatio.Get(s.cfg, c),
+		RequestHeaders:  tracectx.Names(telemetry.SetTraceRequestHeaders.Get(s.cfg, c)),
+		ResponseHeaders: tracectx.Names(telemetry.SetTraceResponseHeaders.Get(s.cfg, c))}
 }
 
 // ConfigOf reads a resource's router config (empty on malformed specs, which
@@ -720,6 +744,7 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 				res = doc.Resources[rt.ResourceId]
 			}
 			sc := ConfigOf(res)
+			rt.Tracing = s.tracing(rt, sc, c)
 			if rt.CoreStream {
 				sc.Rules = tcpRules(sc.Rules)
 			} else if ManagedRules != nil {

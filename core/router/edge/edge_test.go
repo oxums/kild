@@ -255,3 +255,23 @@ func TestWakePage(t *testing.T) {
 		t.Errorf("auto_retry off: %s", html)
 	}
 }
+
+// A service's own choice wins over the project's; an isolate function traces itself.
+func TestTracing(t *testing.T) {
+	cfg := config.NewResolver(config.NewMemStore(), nil)
+	s := New(nil, cfg, nil, slog.New(slog.DiscardHandler))
+	yes, no := true, false
+	c := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: "p"}}
+	web := &ingressv1.HttpRoute{}
+	if s.tracing(web, ServiceConfig{}, c) != nil || s.tracing(web, ServiceConfig{Tracing: &yes}, c) == nil {
+		t.Error("off by default, on when the service says so")
+	}
+	must(t, cfg.Set(config.Ref{Scope: config.ScopeProject, ID: "p"}, SetTracing.Key, true, "test"))
+	if tr := s.tracing(web, ServiceConfig{}, c); tr == nil || tr.SampleRatio != 1 || len(tr.RequestHeaders) != 1 || len(tr.ResponseHeaders) != 3 {
+		t.Errorf("the project's setting: %v", tr)
+	}
+	fn := &ingressv1.HttpRoute{RequestHeaders: map[string]string{deploy.FunctionHeader: "env_1/res_1"}}
+	if s.tracing(web, ServiceConfig{Tracing: &no}, c) != nil || s.tracing(fn, ServiceConfig{}, c) != nil || s.tracing(&ingressv1.HttpRoute{CoreStream: true}, ServiceConfig{}, c) != nil {
+		t.Error("not for a service that says no, a function or a stream of Kild's own")
+	}
+}

@@ -1,0 +1,45 @@
+---
+title: Trace the requests of a service
+description: Turn on Request tracing and the router records a trace for every request to a service, with no change to its code. What is recorded, how your own spans join in, and how to keep fewer.
+sidebar:
+  order: 7
+---
+
+Open the service, go to **Router**, and set **Request tracing** to **On**. It applies without a deploy. The next request shows up in **Metrics → Traces**.
+
+For all services of a project, turn on `router.tracing.enabled` in the project's settings. A service follows its project until you pick On or Off for it.
+
+With the API or a project file, set `tracing` in the service's config: `true`, `false`, or `null` to follow the project.
+
+## What a trace holds
+
+One span per request, with its method and path, status, time, and:
+
+- the host, the client's address, the user agent, the scheme and the HTTP version;
+- the content type and the size of the request and of the answer;
+- how long the service itself took, and the router rule or firewall check that answered instead of it;
+- the headers named in `telemetry.traces.request_headers` and `telemetry.traces.response_headers`.
+
+Cookies and authorization headers are never recorded, and tokens in the query string are replaced by `REDACTED`.
+
+## Your own spans in the same trace
+
+The built-in router (Caddy) sends your app a `traceparent` header. An app with OpenTelemetry continues that trace by itself, so its spans appear under the router's. A caller that sends `traceparent` has its own trace continued too.
+
+The nginx, Traefik and Envoy routers record the request but do not pass the trace on: your app's spans form a trace of their own. They also do not record content types or other headers.
+
+Functions on Deno and workerd [trace themselves](/guides/function-tracing/) and need no switch.
+
+## Keep fewer
+
+| Setting | Default | What it does |
+|---|---|---|
+| `router.tracing.sample_ratio` | 1 | Share of requests traced, from 0 to 1. A trace is kept or dropped whole. |
+| `router.tracing.max_per_second` | 200 | The most traced requests kept per service and second. |
+
+## No traces?
+
+- The change is staged but not applied: apply it on the canvas.
+- The request did not go through the router: a TCP address, or one service calling another by its private name.
+- No version of the service was running when the request came.
+- `router.tracing.sample_ratio` is 0, or the service is over `router.tracing.max_per_second`. The server's log then says so.

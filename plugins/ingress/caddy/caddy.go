@@ -196,6 +196,7 @@ type router struct {
 	// The log path never takes mu: Caddy logs from request goroutines, and a
 	// reload holding mu waits for those requests to finish.
 	endpoints atomic.Pointer[map[string]*ingressv1.Endpoint] // "route|address" → endpoint
+	tracing   atomic.Pointer[map[string]*ingressv1.Tracing]  // route → what its spans record
 	pushed    atomic.Pointer[certStore]                      // the certificates the core sent (pushed.go), read by handshakes
 	logMu     sync.Mutex
 	backlog   []*ingressv1.AccessLogEntry
@@ -255,6 +256,7 @@ func (r *router) reload() error {
 		}
 	}
 	r.endpoints.Store(&idx)
+	r.tracing.Store(tracings(r.snapshot.HttpRoutes))
 	r.pushed.Store(newCertStore(r.snapshot))
 	// TCP/UDP first: they don't depend on Caddy (D78) and never wait for its reload.
 	var tcp, udp []*ingressv1.L4Route

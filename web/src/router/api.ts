@@ -93,6 +93,8 @@ export interface RouterFormat {
   builtinPages: Pages;
   /** The project's building page settings (router.pages.building, deploying_retry, building_accent). */
   building: { enabled: boolean; enabledFrom: SettingFrom; retryAfter: number; accent: string };
+  /** router.tracing.enabled: whether a service without its own choice is traced. */
+  tracing: boolean;
 }
 
 export interface TryRequest {

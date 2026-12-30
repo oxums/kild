@@ -8,6 +8,7 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 
 	"github.com/lu2000luk/kild/core/telemetry"
+	"github.com/lu2000luk/kild/core/tracectx"
 )
 
 // Exception is an error an SDK recorded, whole: before MaxValueLen cuts its
@@ -80,7 +81,7 @@ func (l Limits) spanExceptions(c Claims, rss []*tracepb.ResourceSpans) (out []Ex
 					if !ok {
 						continue
 					}
-					if len(s.TraceId) != 16 || !Sampled(s.TraceId, ratio) {
+					if len(s.TraceId) != 16 || !tracectx.Sampled(s.TraceId, ratio) {
 						e.TraceID, e.SpanID = "", ""
 					}
 					out = append(out, e)

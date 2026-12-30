@@ -104,5 +104,6 @@ func parseLog(line []byte) *ingressv1.AccessLogEntry {
 	t, _ := time.Parse(time.RFC3339Nano, l.StartUTC)
 	return &ingressv1.AccessLogEntry{TimeMs: t.UnixMilli(), RouteId: id, Method: l.RequestMethod, Host: l.RequestHost, Path: l.RequestPath,
 		Status: l.DownstreamStatus, BytesIn: l.RequestContentSize, BytesOut: l.DownstreamContentSize,
-		DurationMs: uint32(l.Duration / 1e6), UpstreamMs: uint32(l.OriginDuration / 1e6), RemoteAddr: l.ClientHost, UserAgent: l.UA, Referer: l.Ref, RuleId: l.Rule, TraceId: l.Rid}
+		DurationMs: uint32(l.Duration / 1e6), UpstreamMs: uint32(l.OriginDuration / 1e6), RemoteAddr: l.ClientHost, UserAgent: l.UA, Referer: l.Ref, RuleId: l.Rule, TraceId: l.Rid,
+		StartUs: t.UnixMicro(), DurationUs: l.Duration / 1000}
 }

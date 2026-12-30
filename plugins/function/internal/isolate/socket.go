@@ -48,8 +48,11 @@ func (a *Adapter) Socket(ctx context.Context, open *functionv1.SocketOpen, recv 
 	if hr.GetQuery() != "" {
 		u += "?" + hr.GetQuery()
 	}
-	h := http.Header{}
+	h, host := http.Header{}, ""
 	for _, x := range hr.GetHeaders() {
+		if strings.EqualFold(x.Name, "host") { // the name the function was called at, not the runtime's local address
+			host = x.Value
+		}
 		if k := http.CanonicalHeaderKey(x.Name); !strings.HasPrefix(k, "Sec-Websocket-") && k != "Connection" && k != "Upgrade" && k != "Host" {
 			h.Add(k, x.Value) // the dial writes its own handshake headers
 		}
@@ -60,7 +63,7 @@ func (a *Adapter) Socket(ctx context.Context, open *functionv1.SocketOpen, recv 
 	from := f.logs.seq()
 	timeout := timeoutOf(inv, f, cfg)
 	hctx, cancel := context.WithTimeout(ctx, timeout)
-	conn, res, err := websocket.Dial(hctx, u, &websocket.DialOptions{HTTPHeader: h, Subprotocols: open.Protocols, CompressionMode: websocket.CompressionDisabled})
+	conn, res, err := websocket.Dial(hctx, u, &websocket.DialOptions{HTTPHeader: h, Host: host, Subprotocols: open.Protocols, CompressionMode: websocket.CompressionDisabled})
 	cancel()
 	if err != nil {
 		out := &functionv1.InvokeResponse{Status: http.StatusBadGateway}

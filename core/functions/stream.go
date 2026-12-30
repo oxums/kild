@@ -182,6 +182,7 @@ func (s *Service) serveStream(w http.ResponseWriter, r *http.Request, runner str
 	case how.Error != "":
 		inv.Error = how.Error
 	}
+	trace.answered(r.ContentLength, head, sent)
 	broken := inv.Error != "" && sent != res.ContentLength // after a whole one, the client may already use the connection again; decided here, since recording takes inv over
 	s.recordStream(r.Context(), runner, snap.ProjectID, d.EnvironmentID, &inv, trace, r.URL.RawQuery, start, how)
 	if broken {

@@ -194,12 +194,7 @@ func (s *Service) OpenSocket(ctx context.Context, envID, resID string, req Reque
 		return refuse(&Response{Invocation: Invocation{Status: http.StatusServiceUnavailable, Error: err.Error()}})
 	}
 	timeout := s.callTimeout(req, sp, chain)
-	hr := &functionv1.HttpRequest{Method: req.Method, Path: req.Path, Query: req.Query}
-	for k, vs := range req.Header {
-		for _, v := range vs {
-			hr.Headers = append(hr.Headers, &functionv1.Header{Name: k, Value: v})
-		}
-	}
+	hr := &functionv1.HttpRequest{Method: req.Method, Path: req.Path, Query: req.Query, Headers: runnerHeaders(req.Header, snap.Resource)}
 	open := &functionv1.SocketOpen{
 		Invoke: &functionv1.InvokeRequest{FunctionId: d.ResourceID, InvocationId: inv.ID, Trigger: functionv1.Trigger_TRIGGER_HTTP, Request: hr,
 			TimeoutMs: uint32(timeout.Milliseconds()), Traceparent: req.Header.Get("traceparent")}, //nolint:gosec // bounded by max_timeout

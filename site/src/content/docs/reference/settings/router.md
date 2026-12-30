@@ -387,3 +387,46 @@ How many values an "in list" or address-range condition may have.
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ROUTER_RULES_MAX_VALUES` |
 
+## router.tracing
+
+### `router.tracing.enabled`
+
+**Request tracing**
+
+The router records a trace for every request to a service, with no change to its code. A service can turn it on or off for itself in its Router tab. Isolate functions trace themselves.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_TRACING_ENABLED` |
+
+### `router.tracing.max_per_second`
+
+**Traced requests per second**
+
+The most requests of one service whose traces are kept each second, so a flood of traffic does not fill the disk. Its log lines are kept either way.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `200` |
+| Range | 1 – 100000 |
+| Scopes | instance |
+| Environment | `KILD_ROUTER_TRACING_MAX_PER_SECOND` |
+
+### `router.tracing.sample_ratio`
+
+**Share of requests traced**
+
+Chosen by trace id, so a trace is kept or dropped whole: 1 keeps all, 0.1 one in ten.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `1` |
+| Range | 0 – 1 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_TRACING_SAMPLE_RATIO` |
+

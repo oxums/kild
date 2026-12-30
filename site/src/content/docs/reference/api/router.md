@@ -902,6 +902,7 @@ Fields, operators, actions and placeholders of router rules (core/router), what 
 | `placeholders` | `string[]` | yes | For redirect locations and rewrite paths, plus $1–$9. |
 | `supported` | `Caps` | yes | Fields and actions every enabled router can run; others are refused when staged. |
 | `terminal` | `string[]` | yes | Actions that end the request at the router. |
+| `tracing` | `boolean` | yes | router.tracing.enabled: whether a service without config.tracing has its requests traced. |
 
 ## The firewall's rules
 

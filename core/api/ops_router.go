@@ -85,13 +85,17 @@ func (s *Server) checkRouterConfig(k domain.ResourceKind, set map[string]any) er
 	raw, hasRules := set["routerRules"]
 	pages, hasPages := set["errorPages"]
 	building, hasBuilding := set["buildingPage"]
+	tracing, hasTracing := set["tracing"]
 	maxBody, hasMaxBody := set["maxBodyBytes"]
-	if !hasRules && !hasPages && !hasBuilding && !hasMaxBody {
+	if !hasRules && !hasPages && !hasBuilding && !hasTracing && !hasMaxBody {
 		return nil
 	}
 	var errs []string
 	if _, ok := building.(bool); hasBuilding && !ok {
 		errs = append(errs, fmt.Sprintf("config.buildingPage: %v is not true or false; set true to show the building page, false to hide it, or null to follow router.pages.building", building))
+	}
+	if _, ok := tracing.(bool); hasTracing && !ok {
+		errs = append(errs, fmt.Sprintf("config.tracing: %v is not true or false; set true to trace every request, false not to, or null to follow router.tracing.enabled", tracing))
 	}
 	if hasRules {
 		var rs []router.Rule
@@ -144,6 +148,7 @@ type RouterFormat struct {
 	Limits           RouterLimits `json:"limits"`
 	BuiltinPages     router.Pages `json:"builtinPages" doc:"Kild's own pages, a starting point for custom ones."`
 	Building         BuildingPage `json:"building" doc:"The building page's settings for the project."`
+	Tracing          bool         `json:"tracing" doc:"router.tracing.enabled: whether a service without config.tracing has its requests traced."`
 }
 
 // BuildingPage is how the project's building page is set (router.pages.*).
@@ -261,6 +266,7 @@ func (s *Server) registerRouter() {
 				Building: BuildingPage{Enabled: enabled, EnabledFrom: from, RetryAfter: max(1, edge.SetDeployingRetry.Get(s.cfg, c)), Accent: edge.SetPagesAccent.Get(s.cfg, c)},
 				Fields:   router.Fields, Ops: router.Ops, Actions: router.Actions, Terminal: []string{"block", "redirect", "respond"},
 				Supported: s.routerCaps(ctx), Placeholders: router.Placeholders, PagePlaceholders: router.PagePlaceholders, BuiltinPages: router.BuiltinPages(edge.SetAutoRetry.Get(s.cfg, c)),
+				Tracing: edge.SetTracing.Get(s.cfg, c),
 				Limits: RouterLimits{MaxRules: l.MaxRules, MaxConditions: l.MaxConditions, MaxValues: l.MaxValues, MaxBodyBytes: l.MaxBodyBytes, MaxPattern: l.MaxPattern,
 					MaxPageBytes: edge.SetPagesMax.Get(s.cfg, c), MaxBypass: edge.SetMaxBypass.Get(s.cfg, c)}}}, nil
 		})

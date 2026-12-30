@@ -168,7 +168,7 @@ export function TracesPage() {
   );
 }
 
-/** Nothing yet: the three places traces come from, the one that needs a hand last. */
+/** Nothing yet: the three places traces come from. */
 function NoTraces() {
   const row = "grid grid-cols-[1.25rem_1fr] items-start gap-x-2.5 px-3 py-2.5 text-[13px] leading-5";
   return (
@@ -180,7 +180,7 @@ function NoTraces() {
         <li className={row}>
           <Globe aria-hidden size={15} strokeWidth={1.8} className="mt-0.5 text-fg-muted" />
           <span className="text-fg-muted">
-            <span className="text-fg">Every request</span> to your services is traced
+            <span className="text-fg">Every request</span> to a service, once Request tracing is on in its Router tab
           </span>
         </li>
         <li className={row}>

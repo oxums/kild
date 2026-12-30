@@ -693,6 +693,13 @@ export declare type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
    * @generated from field: kild.ingress.v1.Failover failover = 34;
    */
   failover?: Failover | undefined;
+
+  /**
+   * The router records a span for each request (D462). Unset: it does not.
+   *
+   * @generated from field: kild.ingress.v1.Tracing tracing = 35;
+   */
+  tracing?: Tracing | undefined;
 };
 
 /**
@@ -700,6 +707,40 @@ export declare type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
  * Use `create(HttpRouteSchema)` to create a new message.
  */
 export declare const HttpRouteSchema: GenMessage<HttpRoute>;
+
+/**
+ * Tracing is what a router does about spans (D462). n/caddy continues the
+ * request's traceparent and hands the upstream its own span as the parent;
+ * routers that cannot change it per request only stamp their log entries.
+ *
+ * @generated from message kild.ingress.v1.Tracing
+ */
+export declare type Tracing = Message<"kild.ingress.v1.Tracing"> & {
+  /**
+   * share of traces kept, by trace id (OTel's TraceIdRatioBased)
+   *
+   * @generated from field: double sample_ratio = 1;
+   */
+  sampleRatio: number;
+
+  /**
+   * lower-case names recorded as attributes, where the router's log has them
+   *
+   * @generated from field: repeated string request_headers = 2;
+   */
+  requestHeaders: string[];
+
+  /**
+   * @generated from field: repeated string response_headers = 3;
+   */
+  responseHeaders: string[];
+};
+
+/**
+ * Describes the message kild.ingress.v1.Tracing.
+ * Use `create(TracingSchema)` to create a new message.
+ */
+export declare const TracingSchema: GenMessage<Tracing>;
 
 /**
  * Failover is what a router does about an endpoint whose machine is gone: a
@@ -1758,6 +1799,38 @@ export declare type AccessLogEntry = Message<"kild.ingress.v1.AccessLogEntry"> &
    * @generated from field: string gate = 19;
    */
   gate: string;
+
+  /**
+   * The router's own span of the request, on routes with tracing (D462);
+   * empty: none. trace_id is its trace.
+   *
+   * @generated from field: string span_id = 20;
+   */
+  spanId: string;
+
+  /**
+   * the caller's span; empty: the trace starts here
+   *
+   * @generated from field: string parent_span_id = 21;
+   */
+  parentSpanId: string;
+
+  /**
+   * @generated from field: int64 start_us = 22;
+   */
+  startUs: bigint;
+
+  /**
+   * @generated from field: int64 duration_us = 23;
+   */
+  durationUs: bigint;
+
+  /**
+   * further OpenTelemetry attributes of the span
+   *
+   * @generated from field: map<string, string> attributes = 24;
+   */
+  attributes: { [key: string]: string };
 };
 
 /**

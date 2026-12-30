@@ -90,7 +90,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`registry`](/reference/settings/registry/) | 36 |
 | [`release`](/reference/settings/release/) | 16 |
 | [`rotation`](/reference/settings/rotation/) | 11 |
-| [`router`](/reference/settings/router/) | 26 |
+| [`router`](/reference/settings/router/) | 29 |
 | [`runtime`](/reference/settings/runtime/) | 2 |
 | [`s3`](/reference/settings/s3/) | 34 |
 | [`sandbox`](/reference/settings/sandbox/) | 49 |
@@ -108,7 +108,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`superuser`](/reference/settings/superuser/) | 6 |
 | [`tcp_http`](/reference/settings/tcp_http/) | 14 |
 | [`teams`](/reference/settings/teams/) | 6 |
-| [`telemetry`](/reference/settings/telemetry/) | 55 |
+| [`telemetry`](/reference/settings/telemetry/) | 57 |
 | [`templates`](/reference/settings/templates/) | 17 |
 | [`terminal`](/reference/settings/terminal/) | 39 |
 | [`timetravel`](/reference/settings/timetravel/) | 20 |

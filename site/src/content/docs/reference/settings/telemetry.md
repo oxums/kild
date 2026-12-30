@@ -799,3 +799,31 @@ Length of one request-metrics point. Shorter is finer but stores more points.
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_REQUESTS_INTERVAL` |
 
+## telemetry.traces
+
+### `telemetry.traces.request_headers`
+
+**Request headers in traces**
+
+Request headers recorded on the spans of services with request tracing and of functions, comma-separated. Cookies, authorization and Kild's own headers are never recorded.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"content-type"` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_TELEMETRY_TRACES_REQUEST_HEADERS` |
+
+### `telemetry.traces.response_headers`
+
+**Response headers in traces**
+
+Response headers recorded on the spans of services with request tracing and of functions, comma-separated. Cookies are never recorded.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"content-type,content-encoding,cache-control"` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_TELEMETRY_TRACES_RESPONSE_HEADERS` |
+

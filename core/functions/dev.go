@@ -137,12 +137,7 @@ func (s *Service) DevInvoke(ctx context.Context, projectID, envID, resID, runner
 		req.Header.Set("x-kild-trigger-token", m.TriggerToken)
 		trig = map[string]functionv1.Trigger{TriggerSchedule: functionv1.Trigger_TRIGGER_SCHEDULE, TriggerQueue: functionv1.Trigger_TRIGGER_QUEUE}[req.Trigger]
 	}
-	hr := &functionv1.HttpRequest{Method: req.Method, Path: req.Path, Query: req.Query, Body: req.Body}
-	for k, vs := range req.Header {
-		for _, v := range vs {
-			hr.Headers = append(hr.Headers, &functionv1.Header{Name: k, Value: v})
-		}
-	}
+	hr := &functionv1.HttpRequest{Method: req.Method, Path: req.Path, Query: req.Query, Body: req.Body, Headers: runnerHeaders(req.Header, r)}
 	trace := s.traceInvocation(projectID, envID, sp, req.Header)
 	in := &functionv1.InvokeRequest{FunctionId: devID, InvocationId: domain.NewID("inv"), Trigger: trig, Request: hr,
 		TimeoutMs: uint32(timeout.Milliseconds()), Traceparent: req.Header.Get("traceparent")} //nolint:gosec // bounded by max_timeout
@@ -203,6 +198,7 @@ func (s *Service) devRecord(ctx context.Context, projectID, envID, resID string,
 	if res.Error == "" && res.Status >= 500 {
 		res.Error = fmt.Sprintf("The function answered %d %s; its logs say why", res.Status, http.StatusText(res.Status))
 	}
+	trace.answered(int64(len(req.Body)), res.Header, int64(len(res.Body)))
 	s.endInvocation(trace, projectID, envID, "", &res.Invocation, req.Query)
 	s.finish(ctx, envID, &res.Invocation)
 	res.maskAnswer()

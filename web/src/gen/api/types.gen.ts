@@ -19589,6 +19589,10 @@ export type RouterFormat = {
      * Actions that end the request at the router.
      */
     terminal: Array<string> | null;
+    /**
+     * router.tracing.enabled: whether a service without config.tracing has its requests traced.
+     */
+    tracing: boolean;
 };
 
 export type RouterLimits = {

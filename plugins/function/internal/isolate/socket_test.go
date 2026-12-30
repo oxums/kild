@@ -25,6 +25,10 @@ func fakeIsolate(t *testing.T) (*Adapter, *fn) {
 			http.Error(w, "no route", http.StatusNotFound)
 			return
 		}
+		if r.Host != "chat.example.com" {
+			http.Error(w, "called at "+r.Host, http.StatusBadRequest)
+			return
+		}
 		if r.Header.Get("X-Test") != "1" {
 			http.Error(w, "header missing", http.StatusBadRequest)
 			return
@@ -63,7 +67,7 @@ type pipe struct {
 func run(a *Adapter, path string, grace time.Duration) *pipe {
 	p := &pipe{in: make(chan *functionv1.SocketRequest, 8), out: make(chan *functionv1.SocketResponse, 8), err: make(chan error, 1)}
 	open := &functionv1.SocketOpen{
-		Invoke:       &functionv1.InvokeRequest{FunctionId: "fn1", Request: &functionv1.HttpRequest{Method: "GET", Path: path, Headers: []*functionv1.Header{{Name: "X-Test", Value: "1"}, {Name: "Sec-WebSocket-Key", Value: "forged"}}}},
+		Invoke:       &functionv1.InvokeRequest{FunctionId: "fn1", Request: &functionv1.HttpRequest{Method: "GET", Path: path, Headers: []*functionv1.Header{{Name: "Host", Value: "chat.example.com"}, {Name: "X-Test", Value: "1"}, {Name: "Sec-WebSocket-Key", Value: "forged"}}}},
 		Protocols:    []string{"other", "chat"},
 		DrainGraceMs: uint32(grace.Milliseconds()),
 	}

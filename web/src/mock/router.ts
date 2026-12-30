@@ -27,6 +27,7 @@ const format: RouterFormat = {
     building: `<!doctype html><meta charset="utf-8"><body style="margin:0;min-height:100vh;background:#111112;color:#f4f4f5;font:16px system-ui;display:flex;flex-direction:column;justify-content:space-between;padding:48px;box-sizing:border-box"><h1 style="margin:0;font-size:72px">{{state}}</h1><p>Retrying in <b style="color:{{accent}}">{{retry_after}}s</b></p>`,
   },
   building: { enabled: true, enabledFrom: "default", retryAfter: 5, accent: "#8f86f7" },
+  tracing: false,
 };
 
 function test(c: Cond, req: { method: string; path: string; headers: Record<string, string> }): boolean {

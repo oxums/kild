@@ -90,19 +90,28 @@ type accessLine struct {
 		Method   string              `json:"method"`
 		Host     string              `json:"host"`
 		URI      string              `json:"uri"`
+		Proto    string              `json:"proto"`
 		Headers  map[string][]string `json:"headers"`
+		TLS      struct {
+			Version uint16 `json:"version"`
+		} `json:"tls"`
 	} `json:"request"`
-	BytesRead  uint64  `json:"bytes_read"`
-	Size       uint64  `json:"size"`
-	Status     uint32  `json:"status"`
-	Duration   float64 `json:"duration"` // seconds
-	Route      string  `json:"kild_route"`
-	Upstream   string  `json:"kild_upstream"`
-	UpstreamMs any     `json:"kild_upstream_ms"` // a number, or "" when nothing was proxied
-	Trace      string  `json:"kild_trace"`
-	Rule       string  `json:"kild_rule"`    // the router rule that decided (rules.go)
-	Country    string  `json:"kild_country"` // gate.go
-	Gate       string  `json:"kild_gate"`    // what the gate did (gate.go)
+	RespHeaders map[string][]string `json:"resp_headers"`
+	BytesRead   uint64              `json:"bytes_read"`
+	Size        uint64              `json:"size"`
+	Status      uint32              `json:"status"`
+	Duration    float64             `json:"duration"` // seconds
+	Route       string              `json:"kild_route"`
+	Upstream    string              `json:"kild_upstream"`
+	UpstreamMs  any                 `json:"kild_upstream_ms"` // a number, or "" when nothing was proxied
+	Trace       string              `json:"kild_trace"`
+	Rule        string              `json:"kild_rule"`    // the router rule that decided (rules.go)
+	Country     string              `json:"kild_country"` // gate.go
+	Gate        string              `json:"kild_gate"`    // what the gate did (gate.go)
+	Span        string              `json:"kild_span"`    // trace.go
+	Parent      string              `json:"kild_parent_span"`
+	Client      string              `json:"kild_client"`
+	Scheme      string              `json:"kild_scheme"`
 }
 
 // parseAccess maps one Caddy access-log line to the fixed schema.
@@ -129,6 +138,9 @@ func (r *router) parseAccess(line []byte) *ingressv1.AccessLogEntry {
 		if ms, err := strconv.ParseFloat(v, 64); err == nil {
 			e.UpstreamMs = uint32(ms)
 		}
+	}
+	if m := r.tracing.Load(); m != nil {
+		a.span(e, (*m)[a.Route])
 	}
 	if ep := r.endpoint(a.Route, a.Upstream); ep != nil {
 		e.DeploymentId, e.Replica = ep.DeploymentId, ep.Replica

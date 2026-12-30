@@ -1,6 +1,6 @@
 ---
 title: Nodes
-description: Add a second machine with one command, over TCP or HTTP, and run services, databases and sandboxes on both, or let it build your images. What a node is for, which node a replica goes to, regions, moving a volume, what happens when a node is lost, public traffic on nodes, draining, updating, replacing and removing, settings and troubleshooting.
+description: Add a second machine with one command, over TCP, HTTP or Tailscale, and run services, databases and sandboxes on both, or let it build your images. What a node is for, which node a replica goes to, regions, moving a volume, what happens when a node is lost, public traffic on nodes, draining, updating, replacing and removing, settings and troubleshooting.
 sidebar:
   order: 25
 ---
@@ -134,11 +134,11 @@ When only Kild restarts, for an update for example, all of that goes on. Only wh
 
 ## Add a node
 
-The machine needs Linux with cgroup v2, root for the installation, and a way to reach your server: [over TCP or over HTTP](#tcp-or-http). It can be amd64 or arm64, whatever the server is: each machine pulls images for its own processor. A riscv64 machine works too, as an [experiment](/guides/riscv64/): it takes services, databases and crons, but no sandboxes or dev boxes, as gVisor does not exist for it.
+The machine needs Linux with cgroup v2, root for the installation, and a way to reach your server: [over TCP or HTTP](#tcp-or-http), or [over Tailscale](#over-tailscale). It can be amd64 or arm64, whatever the server is: each machine pulls images for its own processor. A riscv64 machine works too, as an [experiment](/guides/riscv64/): it takes services, databases and crons, but no sandboxes or dev boxes, as gVisor does not exist for it.
 
 <Steps>
 
-1. Open **Settings › Nodes** and choose **Add a node**, or run `kild nodes add` where you use the CLI. Pick [what it is for](#what-a-node-is-for), and **TCP** or **HTTP**: Kild has picked the likely one already. You get one command. It works once, for one hour.
+1. Open **Settings › Nodes** and choose **Add a node**, or run `kild nodes add` where you use the CLI. Pick [what it is for](#what-a-node-is-for), and **TCP**, **HTTP** or, on a tailnet, **Tailscale**: Kild has picked the likely one already. You get one command. It works once, for one hour.
 
 2. Run it on the other machine. It installs the agent and what gVisor sandboxes need, then joins. For **Builds only** it installs the agent alone:
 
@@ -168,7 +168,7 @@ Nodes connect to the server, never the other way round, so a node can sit behind
 | **Speed** | Faster, best for moving built images | Slower: everything takes the detour through what is in front of your Kild |
 | **An image layer of 300 MiB in our test** | 0.35 seconds | 0.66 seconds |
 
-Everything works with both: services, sandboxes, images, updates and the network between machines.
+Everything works with both: services, sandboxes, images, updates and the network between machines. If your server uses Tailscale, there is [a third choice](#over-tailscale).
 
 In the test both machines were on one host, with nginx in front of Kild. So the times show the work of each way alone, and HTTP takes two to three times as long. A real line is often slower than both, and then the detour counts, such as the one through Cloudflare's data centre.
 
@@ -192,7 +192,7 @@ Turn on **Use it for the next nodes too** and Kild keeps the address in `cluster
 kild nodes add --via tcp --at 192.168.1.5 --keep
 ```
 
-Kild opens port 7443 on the server with the first **Add a node**. When no node uses TCP and no command is open, the port closes again. To choose the port or the interface yourself, set `cluster.listen`, for example to `10.0.0.1:7443`. With `off` there is no port. Move the nodes on TCP to HTTP first, because they cannot connect any more then.
+Kild opens port 7443 on the server with the first **Add a node**. When no node uses TCP or Tailscale and no command is open, the port closes again. To choose the port or the interface yourself, set `cluster.listen`, for example to `10.0.0.1:7443`. With `off` there is no port. Move the nodes on TCP and Tailscale to HTTP first, because they cannot connect any more then.
 
 To move to another port later, put the new one in `cluster.advertise` first. Connected nodes learn it at once. Then change `cluster.listen`.
 
@@ -217,6 +217,38 @@ Kild tries its own address every 10 minutes (`cluster.https.check_interval`) and
 
 **Whoever carries the connection is trusted with nothing.** Inside it runs the same encrypted connection as over TCP, with the fingerprint from the join token and the node's own certificate. Cloudflare or your proxy sees noise. All it can do is cut the connection, and then the node connects again.
 
+### Over Tailscale
+
+If your server is on a [Tailscale](https://tailscale.com) network, a tailnet, **Add a node** has a third choice. It is TCP to the server's Tailscale address, so no port has to be open to the internet. Without Tailscale on the server nothing of this shows up.
+
+The other machine has to be on the same tailnet first:
+
+```sh
+curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up
+```
+
+Below **Tailscale**, Kild lists the Linux machines of your tailnet that are no nodes yet. Click one, and the node gets its name. The same in the CLI:
+
+```sh
+kild nodes tailnet                        # the machines of the tailnet
+kild nodes add berlin-1 --via tailscale
+```
+
+Kild picks Tailscale for you while one of these machines is online, unless you set an address in `cluster.advertise`.
+
+**Being on the tailnet gives a machine no right in your Kild.** It needs the join command like any other, and proves who it is with its own certificate.
+
+As for TCP, the server listens on port 7443 at all of its addresses. To let nodes in over the tailnet alone, name its Tailscale address: `kild config set cluster.listen 100.64.0.2:7443`. Nodes on TCP cannot connect at another address then, and the setting has to follow when the server's Tailscale address changes.
+
+- **The tailnet's rules** have to let the machine reach TCP port 7443 of the server. Tailscale's own default does. If yours do not, Kild shows the rule that is missing. It goes under `grants` in the tailnet's access controls.
+- **Sign-ins run out.** Unless your tailnet sets another time, Tailscale signs a machine out after 180 days, and then the node is away until somebody signs it in again. Turn that off for the server and each node: in Tailscale's admin console under **Machines**, in the machine's menu, choose **Disable key expiry**. Machines with a tag stay signed in anyway.
+- **The server's address may change**, when it is signed in as a new machine for example. Its nodes ask for the new one at the address of the dashboard. If HTTP is off for nodes, they only know the server's MagicDNS name: remove the old machine from the tailnet first, so that the new one gets it.
+- **A machine of somebody else's tailnet** can join once you share your server with them in Tailscale. The other way round it cannot: Tailscale lets a machine that is shared with you open no connection to yours, so Kild does not list it.
+- **In a container** (LXC, Docker), the host has to pass on `/dev/net/tun`. Without it, Tailscale runs in a mode that other programs cannot use. On Proxmox: `pct set <id> --dev0 /dev/net/tun`, then restart the container.
+- **Headscale** works the same way. The admin console is then the one of your own. Before version 0.29 it knows no `grants`: write the same rule under `acls`.
+
+Kild changes nothing in your tailnet, and removing a node leaves Tailscale on it as it was.
+
 ### Change it later
 
 You do not have to add the machine again. Open its page and use the button under **Connection**, or choose **Connection** in its menu. In the CLI:
@@ -224,13 +256,14 @@ You do not have to add the machine again. Open its page and use the button under
 ```sh
 kild nodes set berlin-1 --via http
 kild nodes set berlin-1 --via tcp --at 192.168.1.5
+kild nodes set berlin-1 --via tailscale
 ```
 
 The node tries the new way first, beside the connection it has. If that does not work, nothing changes, and Kild says why: **It stays on HTTP**. What runs there is not touched either way. An address you name is the one it tries first from then on.
 
-**When TCP stops getting through,** because a firewall changed for example, the node says so on its page and in `kild nodes list`: **TCP does not get through**, with the reason. What runs there keeps running. Open the port again and it comes back by itself, or choose **Use HTTP instead**. The node follows within 30 seconds. To have it go over by itself, turn on `cluster.https.fallback`: it then stays on HTTP until you change it back.
+**When TCP stops getting through,** because a firewall changed for example, the node says so on its page and in `kild nodes list`: **TCP does not get through**, with the reason. What runs there keeps running. Open the port again and it comes back by itself, or choose **Use HTTP instead**. The node follows within 30 seconds. To have it go over by itself, turn on `cluster.https.fallback`: it then stays on HTTP until you change it back. Nodes on Tailscale do the same: **Tailscale does not get through**.
 
-The same goes for a machine that is just joining: the command waits there and goes on by itself, once the port is open or you chose **Use HTTP instead** in **Add a node**.
+The same goes for a machine that is just joining: the command waits there and goes on by itself, once the way is open or you chose **Use HTTP instead** in **Add a node**.
 
 ### A machine behind a company proxy
 
@@ -278,7 +311,7 @@ Environments stay apart on every machine, exactly as on one. A server without no
 |---|---|
 | Solid, with a time | **Direct.** The time is one round trip |
 | Dashed | **Relayed.** The two cannot reach each other, so they talk through the server. It works, a little slower |
-| Dashes and dots | **Over HTTP** or **Over TCP.** UDP does not get through between the server and that machine, so their packets go [over its own connection to the server](#when-udp-does-not-get-through) |
+| Dashes and dots | **Over HTTP**, **Over TCP** or **Over Tailscale.** UDP does not get through between the server and that machine, so their packets go [over its own connection to the server](#when-udp-does-not-get-through) |
 | Red | **No connection.** The reason and the fix are beside it |
 
 Two nodes begin relayed and switch to direct once both hear each other. If a path stays relayed and you want it direct, open UDP port 51871 on both machines. Kild shows the command for the firewall it finds there; a firewall at your provider has its own page. Two machines behind home routers often cannot connect directly. That is fine: relaying needs no open port on either.
@@ -410,7 +443,8 @@ Everything on this page can be done with an [API](/reference/api/) token:
 | `GET /v1/environments/{env}/volumes/{id}/move` | Where a volume can go, how long it takes, and the move on its way |
 | `POST`, `DELETE` on the same path | Start a move, cancel it. Starting needs `?confirm=true` |
 | `DELETE /v1/environments/{env}/volumes/{id}/copies/{node}?confirm=true` | Delete an old copy |
-| `POST /v1/nodes/join-tokens` | The command that adds a machine. `via` is `tcp` or `http`; for TCP, `server` names an address of the server and `keep` uses it for the next nodes too. `role` is what the machine will be for |
+| `GET /v1/nodes` | The nodes, and under `listener` how machines connect: the ways there are, and in `tailscale` the machines of the tailnet that could become nodes. `fresh=true` asks Tailscale now instead of taking what Kild heard last |
+| `POST /v1/nodes/join-tokens` | The command that adds a machine. `via` is `tcp`, `http` or `tailscale`; for TCP, `server` names an address of the server and `keep` uses it for the next nodes too. `role` is what the machine will be for |
 | `PUT /v1/nodes/{id}/role` | What a node is for: `services_and_builds`, `services` or `builds`. Letting it build needs `?confirm=true` |
 | `PATCH /v1/nodes/join-tokens/{id}` | `via: http` lets a machine that waits with this command go on over HTTP |
 | `PATCH /v1/nodes/{id}` | `region`, `public` and `publicAddresses` of a node; `via`, `server` and `keep` for how it connects |
@@ -421,14 +455,15 @@ With `--json`, the commands on this page print the API's answer and do not follo
 
 - The join token holds the fingerprint of your Kild's own certificate authority. The machine compares it before it sends the secret, so somebody in between learns nothing.
 - The machine makes its own key, and the key never leaves it. Its certificate lasts 7 days and is renewed by itself; a removed node is refused at once.
-- A node can do five things on your server: join, renew, say that TCP does not get through, hold its connections and pull the images it runs. It cannot call Kild's API or read other machines' data, and it gets only the variables and files of what runs on it. A node that serves public traffic also gets the certificates and keys of the domains it serves, in a file only root can read, removed when it stops serving or is removed.
+- A node can do five things on your server: join, renew, say that TCP or Tailscale does not get through, hold its connections and pull the images it runs. It cannot call Kild's API or read other machines' data, and it gets only the variables and files of what runs on it. A node that serves public traffic also gets the certificates and keys of the domains it serves, in a file only root can read, removed when it stops serving or is removed.
 - A node gets the names and addresses of the environments it runs, and of no others. Each machine checks what arrives from the others, so a taken-over node cannot send into an environment it does not run, pass for another node, or answer to a name in its place.
 - A node pulls only the images of what runs on it, with a login of its own that ends when it is removed.
 - A node that you let build can do two things more, and only while a build of its own runs: fetch that build's source, and hand in one image, under the name the server chose. It gets the build secrets with it. It cannot change or read any other image, and Kild runs what arrived, never what the machine says about it. [What a build machine gets to see](/guides/build-machines/#what-a-build-machine-gets-to-see).
 - What containers may reach is set on each machine. A new node starts with the server's **Internet access** and **Also block**; what you allow on the server's own network (**Allow anyway**) is not opened on the node. A later change of these two on the server reaches every connected node within seconds, running services included, and a node that is away gets it as soon as it is back; until then **Nodes** shows a warning on it. What you change on one node alone stays there. A project's own policy (**Egress**) works the same way: its page names the nodes that do not have a change yet. When a project should leave through a gateway that does not work yet, its running services reach nothing outside until it does; they never go on from the machine's own address. Sandboxes and dev boxes get a changed policy with their next start. A node whose agent is older than the server's applies the policy to new connections and closes the open ones only after `kild nodes update berlin-1`.
 - The path that nodes on HTTP come in at answers no web page and no browser, and exists only while a node or an open command does. What stands in front of your Kild can cut it and learns nothing but how much is sent and when. It also tells Kild the caller's address. Kild shows that address and counts refused joins by it, and never decides by it who a machine is.
+- Tailscale only carries the connection. No right in Kild comes from being on the tailnet, and Kild asks the Tailscale on its own machine and nobody else.
 - Refused joins are slowed down, limited to 10 per address and hour, and written to the audit log, as is every change to a node.
-- Only instance admins see nodes and their addresses. Others see the names where they pick or read where something runs.
+- Only instance admins see nodes and their addresses, and the machines of the tailnet. Others see the names where they pick or read where something runs.
 
 Treat a node like the server: whoever is root on it can read what runs there. A node also reports its own free memory, and Kild believes it, so a machine you do not trust could draw work to itself. Add only machines you would run your work on.
 
@@ -479,13 +514,13 @@ Messages are listed in the words Kild uses, so you can search this page for the 
 | **TCP needs a direct address**, or **This Kild is reached through a tunnel or proxy, which does not carry TCP** | You picked TCP, and the only address Kild knows leads to a tunnel | Name [an address of the server](#the-address-for-tcp) that the machine reaches directly, or pick **HTTP** |
 | **This Kild knows no address of this server that other machines reach** | You opened the dashboard on the server itself, at `localhost` | Name the server's IP or Tailscale address. Or open the dashboard at the address others use |
 | **This address does not work for TCP** | The address leads to the tunnel, is one for web requests, or is `localhost` | Name one that leads straight to the server: its IP in the network both machines are in, its Tailscale address, or its public IP |
-| **Only TCP takes an address** | You named one and picked HTTP | Leave `--at` out, or pick TCP |
+| **Only TCP takes an address** | You named one and picked HTTP or Tailscale | Leave `--at` out, or pick TCP |
 | **HTTP uses the https:// address the dashboard opens with, and this Kild does not know it** | You opened the dashboard without HTTPS, or used the CLI on the server itself | `kild config set server.public_url https://kild.example.com` |
 | **HTTP is switched off for nodes** | `cluster.https.enabled` is off | `kild config set cluster.https.enabled true` |
 | **TCP is switched off for nodes** | `cluster.listen` is `off` | `kild config set cluster.listen :7443` |
-| **No machine can connect over** *HTTP* **now** | That way is not open here. One of the three reasons above follows | Do what it says, or pick the other way |
+| **No machine can connect over** *HTTP* **now** | That way is not open here. The reason follows, one of the three above or one [about Tailscale](#joining-over-tailscale) | Do what it says, or pick another way |
 | **The address could not be kept** | `cluster.advertise` is fixed in `instance.yaml` or by an environment variable, which the message names | Change it there, or turn **Use it for the next nodes too** off |
-| **No machine waits with this command** | You told a command to go on over HTTP, and no machine has said that TCP is blocked | Run the command for HTTP instead: `kild nodes add --via http` |
+| **No machine waits with this command** | You told a command to go on over HTTP, and no machine has said that it does not get through | Run the command for HTTP instead: `kild nodes add --via http` |
 | **Run it on** *berlin-1* **again: it uses HTTP then** | You chose HTTP, but the command does not run on that machine any more | Run the same command there again |
 | **--keep needs --at** | `--keep` keeps the address that `--at` names | Add it: `--at 192.168.1.5`. Or leave `--keep` out |
 | **Adding nodes is switched off** | The nodes flag is off | Turn it on under **Settings › Flags** |
@@ -526,6 +561,30 @@ The installer and `kild agent join` say these before anything is changed: **This
 
 A browser that opens `/v1/node-link` reads **A WebSocket is needed**, **No machine is expected** or **Not for browsers**. That is right: only machines use it.
 
+### Joining over Tailscale
+
+| You see | What it means | Fix |
+|---|---|---|
+| **Tailscale does not get through** | The machine does not reach the server over the tailnet. The reason follows, one of those below, and the machine keeps trying | Do what the reason asks for, and it goes on by itself. Or choose **Use HTTP instead** |
+| **Tailscale is not installed on** *that machine* | The server's Tailscale is not enough: both need it | There: `curl -fsSL https://tailscale.com/install.sh \| sh && sudo tailscale up`, and sign in to the server's tailnet |
+| **it needs /dev/net/tun**, or **Tailscale has no network device (/dev/net/tun) on that machine** | The machine is a container, and its host does not pass that device on | Proxmox: `pct set <id> --dev0 /dev/net/tun`, then restart the container. Or [use HTTP](#tcp-or-http) |
+| **runs on this machine without a network device (userspace mode)** | Somebody set Tailscale up so that other programs cannot use it | Take `--tun=userspace-networking` out of `/etc/default/tailscaled`, then `sudo systemctl restart tailscaled` |
+| **is signed in to no tailnet** | Nobody signed the machine in, or its sign-in ran out | `sudo tailscale up` there. So that it stays: [turn key expiry off](#over-tailscale) |
+| **Tailscale is turned off on this host** | Somebody ran `tailscale down` | `sudo tailscale up` |
+| **tailscaled is not running**, or **Tailscale is installed on that machine and does not run** | Tailscale is installed, and its service does not run | `sudo systemctl enable --now tailscaled` |
+| **waits for approval in the tailnet**, or **that machine waits for approval by an admin of the tailnet** | Your tailnet wants an admin to approve each new machine | Approve it in Tailscale's admin console under **Machines**, or where your Headscale is run |
+| **Tailscale is still connecting**, or **Tailscale on that machine is still connecting** | It started a moment ago, or does not get out to the internet | Wait a few seconds. If it stays: `sudo journalctl -u tailscaled -n 50 --no-pager` there |
+| **This machine is on the tailnet** *a.ts.net***, and the server on** *b.ts.net*, or **that machine is on another tailnet than this server** | Two tailnets do not see each other | `sudo tailscale login` there, with an account of the server's tailnet. Or share the server with the other one in Tailscale |
+| **The tailnet's rules (access controls), or a firewall on the server, probably keep it from TCP port** *7443*, or **the tailnet's rules, or a firewall on this server, probably keep that machine from TCP port** *7443* | Tailscale works on both sides, and the server does not answer there | Add the rule shown to `grants` in the tailnet's access controls. If the rules are fine, it is the server's own firewall. With firewalld (Fedora, Rocky, AlmaLinux), let in what comes over Tailscale: `sudo firewall-cmd --permanent --zone=trusted --add-interface=tailscale0 && sudo firewall-cmd --reload` |
+| **did not answer. If that is the server's Tailscale address** | A machine on TCP got no answer at an address that looks like one of Tailscale's | `tailscale status` on it has to list the server. Otherwise the same as for **TCP does not get through** |
+| **Tailscale on this server lets nobody in (shields up)** | The server refuses every connection from the tailnet | On the server: `sudo tailscale set --shields-up=false` |
+| **Tailscale on this server has no address yet** | It is still connecting | Wait a few seconds. If it stays: `sudo journalctl -u tailscaled -n 50 --no-pager` |
+| **Tailscale on this server did not answer**, or **This server has not heard from its Tailscale yet** | The `tailscale` program on the server failed, or takes long | Run `tailscale status` there, it says more. Kild asks again after 15 seconds (`cluster.tailscale.refresh`) |
+| **Nodes are let in at** *10.0.0.1* **only (cluster.listen)** | The node port is open at one address, and that is not the server's Tailscale address | `kild config set cluster.listen :7443` |
+| **The node port, which Tailscale needs too, is switched off** | `cluster.listen` is `off` | `kild config set cluster.listen :7443` |
+| **"tailscale" is no way to connect** | The Kild on that machine is older than the server | `sudo kild update` there, then run the command again |
+| **--via tailscale needs the server's address on the tailnet** | The command names only an `https://` address | Copy it again from **Add a node**, or add `--server 100.64.0.2` |
+
 ### Staying connected
 
 `sudo kild agent status` on the node shows these, and the node's page shows the ones the server knows.
@@ -534,7 +593,7 @@ A browser that opens `/v1/node-link` reads **A WebSocket is needed**, **No machi
 |---|---|---|
 | **TCP does not get through** | A firewall, a router or a provider stops the connection now. The reason follows, and what runs there keeps running | Open TCP port 7443 on the server again, or choose **Use HTTP instead**: [Change it later](#change-it-later) |
 | **It takes what you picked the next time it asks** | You chose another way while TCP was blocked | Nothing. It takes up to 30 seconds (`cluster.reconnect.max_backoff`) |
-| **Its connection over TCP breaks off again and again** | TCP gets through, and something ends each connection soon after, as some firewalls and routers do | Look at the firewall between the two for TCP port 7443, or choose **Use HTTP instead** |
+| **Its connection over TCP breaks off again and again** (or over Tailscale) | It gets through, and something ends each connection soon after, as some firewalls and routers do | Look at the firewall between the two for TCP port 7443, or choose **Use HTTP instead** |
 | **It cannot come back once its connection ends** | Here on the server, the way it uses is switched off or its port is taken. The reason follows | Do what it says, or change how the node connects while it is still there |
 | **The node did not answer** | You chose another way, and the connection ended before the node said how it went | Nothing. Kild tells it again as soon as it is back, and its page says how it connects then |
 | **This address cannot be kept yet** | You named an address for a node that is away, so nobody knows whether it leads to your server | Leave `--keep` out. Once the node is connected, run the command again with it |
@@ -676,10 +735,10 @@ They are under **Nodes**, **Placement** and **Network between nodes** on the Set
 
 | Setting | Default | |
 |---|---|---|
-| `cluster.listen` | empty | Where the server listens for nodes on TCP. Empty: port 7443 while one needs it. `off`: HTTP only |
+| `cluster.listen` | empty | Where the server listens for nodes on TCP and Tailscale. Empty: port 7443 while one needs it. `off`: HTTP only |
 | `cluster.advertise` | empty | The addresses nodes connect to, separated by commas: for TCP a name or an IP address, for HTTP one with `https://`. Empty: the one you open the dashboard with |
 | `cluster.https.enabled` | on | Nodes may connect over HTTP |
-| `cluster.https.fallback` | off | A node on TCP goes over to HTTP by itself when TCP does not get through |
+| `cluster.https.fallback` | off | A node on TCP or Tailscale goes over to HTTP by itself when its way does not get through |
 | `cluster.join.ttl` | 1 hour | How long a join command works |
 | `cluster.heartbeat.timeout` | 30 seconds | Silence before a node counts as unreachable |
 | `cluster.drain.timeout` | 1 hour | How long moving work away waits before it asks |
@@ -704,5 +763,5 @@ They are under **Nodes**, **Placement** and **Network between nodes** on the Set
 | `network.ipv6` | off | Also give containers an IPv6 address of your installation's own range |
 
 <Aside>
-Nodes are in beta. Joining, dropped connections, restarts, removal, the network between machines, replacing lost replicas and moving volumes have automatic tests. These have not been tried on real hardware yet: a real Cloudflare Tunnel in front of the server (the tests put nginx in its place), machines behind home routers and provider firewalls, a real power cut under load, moving a very large volume, and an arm64 node on an amd64 server. Have a backup before you move a volume that matters.
+Nodes are in beta. Joining, dropped connections, restarts, removal, the network between machines, replacing lost replicas and moving volumes have automatic tests. These have not been tried on real hardware yet: a real Cloudflare Tunnel in front of the server (the tests put nginx in its place), a real tailnet (the tests put a made-up Tailscale in its place), machines behind home routers and provider firewalls, a real power cut under load, moving a very large volume, and an arm64 node on an amd64 server. Have a backup before you move a volume that matters.
 </Aside>

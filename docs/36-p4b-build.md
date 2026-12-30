@@ -2053,7 +2053,7 @@ Settings: `coding.access.mode` (ask, model, never), `coding.access.model` (empty
 
 #### `tsnodes`: nodes connect over Tailscale (D463 to D465)
 
-**State.** Asked for by the owner on 2026-12-30: "if tailscale is configured allow using it to connect nodes more easily". The plan was told to the owner the same day. The details are this plan's.
+**State.** Asked for by the owner on 2026-12-30: "if tailscale is configured allow using it to connect nodes more easily". The plan was told to the owner the same day. The details are this plan's. **Part 1 is built (2026-12-30)**: D463, with the server, the agent, the API, the CLI, the installer, the screen and the guide. Part 2 (D464, D465, the warnings) is not.
 
 **What there is.** A node connects over TCP (faster, needs port 7443 of the server) or HTTP (D425, D426). A Tailscale address of the server is one of the suggestions behind **Change…** (`own()` in `core/nodes/way.go`, `OwnAddress.kind`). Kild uses the host's own tailscaled through its CLI (D109, `core/tailscale`), and may hold an OAuth client for Tailscale Services (`plugins/ingress/ts/api.go`). The network between machines (D353) tries each machine's own addresses, the Tailscale one included.
 
@@ -2083,11 +2083,43 @@ Settings: `coding.access.mode` (ask, model, never), `coding.access.model` (empty
 14. The switch of D465 without a Tailscale address yet, after a restart of the machine: Kild starts, and the port opens when the address is there.
 15. The OAuth client lost its scope or its tag, or Tailscale's API does not answer: the command is made without a key, and one line says so.
 
+**Part 1: which test holds which edge case.**
+
+| | Test, or why not |
+|---|---|
+| 1 | `TestTailnetTrouble` (core/nodes): seven states of the server's Tailscale, each on the card, on the node's page, in the doctor and when somebody asks for a command. `TestTailscaleIsAWay`: the card stays while a node uses it |
+| 2 | `TestTailnetTrouble`, "lets nobody in" |
+| 3 | `TestBlockedOnTailnet` (core/nodes), `TestOwnTailscale` and `TestTailnetSays` (core/agent): the rule to add is valid JSON and names this server and its port |
+| 4 | `TestOwnTailscale`; `TestTailnetMachines`: neither kind of shared machine is in the list (see below); the guide says what works |
+| 5 | `TestOwnTailscale`; `node-via-tailscale` in `scripts/test-install.sh`: the installer looks before it installs anything |
+| 6 | Part 2. The guide says how to turn the expiry off |
+| 7 | `TestTailnetAddressChanges` (core/nodes) |
+| 8 | `TestTailnetTrouble`, "waits for approval in Headscale": a tailnet that Tailscale does not run gets no link to Tailscale's console |
+| 9 | `TestOwnTailscale`; `TestBlockedOnTailnet`: a machine on TCP at 100.64.7.7 hears of a firewall, not of a tailnet |
+| 10 | `TestLiveInsideTailscale` and `TestSameNetworkBeforeTailscale` (core/mesh), F58 |
+| 11 | `TestTailnetMachines`: a name with a command and escape codes in it; `TestTailnetTrouble`: a name of the server that is no host name does not get into a command |
+| 12 | Part 1 changes nothing in Tailscale, so there is nothing to put back. The guide says so |
+| 13 | `TestTailnetMachines`. That a machine runs a Kild of its own shows on no tailnet: it is in the list, and the join command refuses there, as it always did |
+| 14, 15 | Part 2 |
+
+**What was changed against the plan, and why.**
+- **The machine says that it was told to use Tailscale** (`JoinRequest.via`); the server does not guess it from the address, which may be a provider's own network or was named for TCP by hand. An agent from before this refuses `--via tailscale` and names the ways it knows; the guide says to update it.
+- **Edge case 4: a machine that was shared into the tailnet does not work**, so it is not in the list. Tailscale quarantines a shared machine: it answers, and cannot open a connection, and a node has to open one. The other way round works: this server shared with somebody else's tailnet.
+- **No new API operation.** `GET /v1/nodes` is for admins of the instance only, so the machines stand in `listener.tailscale` there, and `?fresh=true` asks Tailscale now.
+- **Tailscale is asked when somebody looks or a node uses it, not at the start of Kild.** For the first seconds after a start the third card may be missing; it comes with the first answer.
+- **The card says "No port to open. Both machines are on your tailnet"** in place of "No open port": until D465 the server listens at all of its addresses. The guide says how to listen on the tailnet alone today (`cluster.listen` with that address).
+- **The machines are chips below the card.** "Linux" stands on none of them, since no other system is in the list. The search comes with more than six (`ui.nodes.tailnet_search_from`).
+- **"Connect over Tailscale" is "Connection, Tailscale" in the menu**, beside TCP and HTTP. The palette has the whole sentence on a node's page.
+- **An existing node can go over already** (`kild nodes set --via tailscale`, the button on its page): it was one more value for what D426 built. Tailscale is TCP underneath, so a node that goes over, or back, forgets the addresses of the way it leaves (`TestLeavesTheOldWay`). Before that rule it went back to its old TCP address by itself as soon as the tailnet was slow. Back to TCP needs an address that leads straight to the server: the one on the tailnet does not count.
+- **A timeout inside the tailnet names two reasons**, its rules and a firewall on the server: firewalld does not let `tailscale0` in by itself.
+- **An address in 100.64.0.0/10 on the machine counts as Tailscale's only on a device called `tailscale*`**: providers give out that range too.
+- **Only a command for Tailscale waits for Tailscale**, and the very first one after a start of Kild when no way is named. A tailscaled that hangs holds up no other.
+
 **Left out.** Installing Kild on a machine by itself through Tailscale SSH: every admin of Kild would be root on every machine the tailnet's rules let this server into, and a tagged server cannot use the check mode that asks a person. Offered to the owner. An embedded Tailscale (D109). Subnet routes or exit nodes for services (`e/ts` has those).
 
 **Order of work.** Part 1: D463, server, API, CLI, installer check, screen, guide. Part 2: D464 with the key, D465, warnings, existing nodes switch. A fresh review after each, at xhigh for part 2: it handles a credential and what is open.
 
-**Sources.** Tailscale on key expiry, auth keys, trust credentials, Tailscale SSH (tailscale.com/docs/features/access-control/key-expiry, …/auth-keys, tailscale.com/docs/reference/trust-credentials, tailscale.com/docs/features/tailscale-ssh), read 2026-12-30. k3s joins nodes over Tailscale with a key in `--vpn-auth` and marks it experimental (docs.k3s.io/networking/distributed-multicloud, read as a summary); a report on k3s where a restart of tailscaled silently cut a node off (dev.to/ryan0215), the reason for edge case 1. The builder reads how Coolify, Dokploy and Portainer offer Tailscale for their servers before drawing the card.
+**Sources.** Tailscale on key expiry, auth keys, trust credentials, Tailscale SSH (tailscale.com/docs/features/access-control/key-expiry, …/auth-keys, tailscale.com/docs/reference/trust-credentials, tailscale.com/docs/features/tailscale-ssh), read 2026-12-30. k3s joins nodes over Tailscale with a key in `--vpn-auth` and marks it experimental (docs.k3s.io/networking/distributed-multicloud, read as a summary); a report on k3s where a restart of tailscaled silently cut a node off (dev.to/ryan0215), the reason for edge case 1. Read by the builder before drawing the card, 2026-12-30: Coolify and Dokploy have no list and no check, a person types the Tailscale address where any other would stand (coolify.io/docs/core/infrastructure/servers/add-server, docs.dokploy.com/docs/core/guides/tailscale); Tailscale's own extension for VS Code lists the machines with what is online first (tailscale.com/docs/integrations/vscode-extension); a search only for long lists (nngroup.com/articles/dropdown-list). For the reasons and their fixes: tailscale.com/docs/features/sharing (a shared machine is quarantined), …/concepts/userspace-networking, …/features/containers/lxc/lxc-unprivileged, …/reference/syntax/grants, …/features/client/manage-preferences, and Tailscale's source for what `status --json` and `debug prefs` print (ipn/ipnstate/ipnstate.go, ipn/prefs.go).
 
 #### `sleeppause`: pause a service instead of stopping it (D466)
 
@@ -2692,7 +2724,7 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F55 | gVisor and Firecracker stay usable when part of their memory is in swap | `swap` | A test in each job that moves half of it out and measures the first answer |
 | F56 | c/container counts file cache as memory in use | `swap` | **Partly** (read 2026-12-30): `memory.current` less `inactive_file`, so cache in use counts. The gain of a sleep has to come from `anon` and `shmem`; what graphs and right-sizing show stays |
 | F57 | An OAuth client with the scope `auth_keys` makes a one-off, pre-approved key, and whether that key has to carry a tag | `tsnodes` | Tailscale's API reference first; then by a person with a real tailnet |
-| F58 | The network between machines carries full packets inside Tailscale's MTU of 1280, over IPv4 and over IPv6 | `tsnodes` | A test with real WireGuard over an interface of 1280 in the root network tests |
+| F58 | The network between machines carries full packets inside Tailscale's MTU of 1280, over IPv4 and over IPv6 | `tsnodes` | **Yes** (2026-12-30, run 52818486575, `TestLiveInsideTailscale`): real WireGuard over an interface of 1280, with a page each way and a file of 50 MB. The kernels split the packets and put them together again. What a real tailscaled does with the pieces was read in its source, not tried |
 | F59 | runsc behind containerd's shim pauses and goes on with open connections and timers intact | `sleeppause` | A test with real gVisor in `linux-root`, before its capability is on |
 | F60 | A paused Firecracker machine goes on after an hour with its network and clock usable | `sleeppause` | A test in the KVM job, with a short pause and a clock that is checked |
 | F61 | `memory.reclaim` takes memory from a frozen group, and its swap writes are counted and paced so that other services do not notice | `swap` | A test with real cgroups in `linux-root`, first thing in part 4 |

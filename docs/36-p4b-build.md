@@ -1340,7 +1340,7 @@ What its edge cases are tested by:
 
 **Proof in CI.** `two-nodes`: a build on the node, of a Dockerfile and of a repository, deployed on the server, and the other way round, with the node killed in the middle. `linux-root`: the emulation button on x64 and on ARM runners, a reboot played by clearing the handlers, a foreign handler left alone. An emulated build of a small Go, Node and Python app for ARM on x64 and for x64 on ARM. Hostile uploads against the registry with Go tests. Not provable there: speed on real hardware and builds over a slow line; the guide says so.
 
-**Order of work**, each part useful alone: (1) emulators for builds, so that the server builds for every processor without setup; (2) the emulation button; (3) builders on nodes, the right to upload, sending; (4) Build Lists with pool, strategies and fallbacks, also for the assistant, **Build elsewhere**, caches, "Why here?" and the settings. About one builder at `high` for 1, 2 and 4 and `max` for the upload right in 3, then a fresh review at `max`.
+**Order of work**, each part useful alone: (1) emulators for builds, so that the server builds for every processor without setup; (2) the emulation button; (3) builders on nodes, the right to upload, sending; (4) Build Lists with pool, strategies and fallbacks, also for the assistant, **Build elsewhere**, caches, "Why here?" and the settings. About one builder at `high` for 1, 2 and 4 and `xhigh` for the upload right in 3, then a fresh review at `max`.
 
 **Guide.** `guides/build-machines.mdx`: pick what a machine is for, the ARM and x64 example of the owner step by step, what is slower and why, making a Dockerfile cross-compile, what a build machine gets to see, Troubleshooting with every message.
 
@@ -1837,7 +1837,7 @@ Of the choice between the two ways:
 
 **Guide.** `guides/ports-through-another-server.mdx`: the picture with two machines, when to take which button, what it costs (traffic counts on both machines, one more hop of delay), the client's address, games over UDP, Troubleshooting with every message. `guides/tcp-over-https` links to it.
 
-**Order of work.** Part 1: `via`, the restricted table, the name, the probes, API, CLI. Part 2: sleeping services and the relay. Part 3: the popup, the step in Add a port, Switch, the server's page, guide, assistant, pictures at 1440 and 390. Each part is reviewed on its own; parts 1 and 2 at max, since they decide who gets in.
+**Order of work.** Part 1: `via`, the restricted table, the name, the probes, API, CLI. Part 2: sleeping services and the relay. Part 3: the popup, the step in Add a port, Switch, the server's page, guide, assistant, pictures at 1440 and 390. Each part is reviewed on its own; parts 1 and 2 at xhigh, since they decide who gets in.
 
 **Left out, on purpose.** Switching to another public server by itself, one port on several servers with one name, a relay in the kernel instead of the router (faster, and a second place where rules would have to hold), and a check from outside for people with one machine, which would need a service of ours on the internet.
 
@@ -1958,7 +1958,7 @@ Of the choice between the two ways:
 
 **Guide.** `guides/memory-and-swap.mdx`: what the bars mean, when swap helps and when it does not, how to add it for each filesystem, encryption, the ladder, what to set for each runtime, Troubleshooting with every message.
 
-**Order of work.** Part 1: the readings, the decision, the ladder on the server, the series (this alone stops fewer services, so it lands first). Part 2: swap in the protocol and the backends, shares, `memorySwap`, on every node. Part 3: the sheet, the service's setting, the graphs, what runtimes believe, guide, assistant. Part 4: paused services to swap (D467), once `sleeppause` is on master. Part 5: to disk (D468). A fresh review of each part, 1, 2 and 5 at max.
+**Order of work.** Part 1: the readings, the decision, the ladder on the server, the series (this alone stops fewer services, so it lands first). Part 2: swap in the protocol and the backends, shares, `memorySwap`, on every node. Part 3: the sheet, the service's setting, the graphs, what runtimes believe, guide, assistant. Part 4: paused services to swap (D467), once `sleeppause` is on master. Part 5: to disk (D468). A fresh review of each part, 1, 2 and 5 at xhigh.
 
 **Cite in commits.** [cgroup-v2], [defence-of-swap], [k8s-swap], [systemd-oomd-conf], [oomd-plugins], [senpai], [arc-meminfo], [zfs-swap], [node-containers].
 
@@ -1997,7 +1997,7 @@ Settings: `coding.access.mode` (ask, model, never), `coding.access.model` (empty
 
 **Guide.** `guides/coding-tasks.mdx`: "When it needs another host", what Allow means, the model and what it can never allow, automations, Troubleshooting with each message.
 
-**Order of work.** Part 1: rules, grant, card, API and CLI. Part 2: the model. Part 3: automations, notifications, guide. A fresh review at max after part 1 and part 2: it is a border.
+**Order of work.** Part 1: rules, grant, card, API and CLI. Part 2: the model. Part 3: automations, notifications, guide. A fresh review at xhigh after part 1 and part 2: it is a border.
 
 **Sources.** The lists and warnings of Claude Code on the web (code.claude.com/docs/en/cloud-environments) and of Codex (learn.chatgpt.com/docs/cloud/internet-access: open network access risks prompt injection and code carried out), both read as summaries on 2026-12-30. The builder reads how the permission prompts and the sandbox's network rules of Claude Code, Codex and Cursor word and group such questions, before drawing the card.
 
@@ -2035,7 +2035,7 @@ Settings: `coding.access.mode` (ask, model, never), `coding.access.model` (empty
 
 **Left out.** Installing Kild on a machine by itself through Tailscale SSH: every admin of Kild would be root on every machine the tailnet's rules let this server into, and a tagged server cannot use the check mode that asks a person. Offered to the owner. An embedded Tailscale (D109). Subnet routes or exit nodes for services (`e/ts` has those).
 
-**Order of work.** Part 1: D463, server, API, CLI, installer check, screen, guide. Part 2: D464 with the key, D465, warnings, existing nodes switch. A fresh review after each, at max for part 2: it handles a credential and what is open.
+**Order of work.** Part 1: D463, server, API, CLI, installer check, screen, guide. Part 2: D464 with the key, D465, warnings, existing nodes switch. A fresh review after each, at xhigh for part 2: it handles a credential and what is open.
 
 **Sources.** Tailscale on key expiry, auth keys, trust credentials, Tailscale SSH (tailscale.com/docs/features/access-control/key-expiry, …/auth-keys, tailscale.com/docs/reference/trust-credentials, tailscale.com/docs/features/tailscale-ssh), read 2026-12-30. k3s joins nodes over Tailscale with a key in `--vpn-auth` and marks it experimental (docs.k3s.io/networking/distributed-multicloud, read as a summary); a report on k3s where a restart of tailscaled silently cut a node off (dev.to/ryan0215), the reason for edge case 1. The builder reads how Coolify, Dokploy and Portainer offer Tailscale for their servers before drawing the card.
 
@@ -2076,7 +2076,7 @@ Settings: `coding.access.mode` (ask, model, never), `coding.access.model` (empty
 
 **On screen.** *Pause when sleeping*, a switch right below *Sleep when idle* and *Sleep after*: "Wakes in milliseconds. Keeps its memory while it sleeps." No new state, colour or badge; the deployment's line says "Asleep, paused". `kild service set <service> pauseWhenSleeping=true`, project files and the assistant know it, as every setting of a service.
 
-**Order of work.** One package, one landing. Contract, backends and their conformance tests; `settle` and its list; wake and private traffic; screen, guide with the table of pros and cons and Troubleshooting. Tests with real runtimes only in CI (`linux-root`, the Docker and Podman jobs, KVM). Then a fresh review at max that looks for places where a frozen service is taken for a stopped one.
+**Order of work.** One package, one landing. Contract, backends and their conformance tests; `settle` and its list; wake and private traffic; screen, guide with the table of pros and cons and Troubleshooting. Tests with real runtimes only in CI (`linux-root`, the Docker and Podman jobs, KVM). Then a fresh review at xhigh that looks for places where a frozen service is taken for a stopped one.
 
 **Sources.** The kernel's freezer (docs.kernel.org/admin-guide/cgroup-v2, `cgroup.freeze`; the commit that added it: tasks can be killed, other signals wait), read as a summary on 2026-12-30. OpenFaaS paused idle functions with it: CPU stops, memory and network stay (openfaas.com/blog/fine-tuning-the-cold-start). Knative's container-freezer (github.com/knative-sandbox/container-freezer). `runsc` has pause and resume, and its shim calls them (pkg.go.dev/gvisor.dev/gvisor/pkg/shim). The builder reads these and the issues about them before the contract is written.
 
@@ -2179,7 +2179,7 @@ Install as a service?     Yes / No            (No: it builds only while this com
 
 **Proof in CI.** `two-nodes`: a second machine registers without root, builds, leaves no file, container or volume behind after a build, is killed, is cleared, and is unregistered from both sides, with a foreign container and volume that must still be there; port 7443 is closed in one run, so that the https way is used, through a proxy that ends TLS. Windows and Apple runners: register, the service is installed and removed, and all texts, with a fake container engine, because those runners have no Linux containers. Not provable there: Docker Desktop itself. It needs one try each by a person on Windows and on a Mac.
 
-**Order of work.** (1) the tunnel over https, useful for all nodes at once (built: `nodehttps`); (2) register, run and unregister on Linux; (3) UI; (4) the service; (5) macOS and Windows with the container. One builder at `high`, `max` for the network rule and rights, then a fresh review at `max`.
+**Order of work.** (1) the tunnel over https, useful for all nodes at once (built: `nodehttps`); (2) register, run and unregister on Linux; (3) UI; (4) the service; (5) macOS and Windows with the container. One builder at `high`, `xhigh` for the network rule and rights, then a fresh review at `max`.
 
 **Guide.** A part of `guides/build-machines.mdx`: "Use your own computer", per system, what it gets to see, how to limit it, Troubleshooting with every message.
 

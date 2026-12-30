@@ -5,6 +5,7 @@ import { KeyRound, Pause, Pencil, Plus, Send, Webhook } from "lucide-react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
+import { usesSecret } from "./logic";
 import { cachedWebhook, resumeWebhook, rotateSecret, sendTest } from "./queries";
 import { openEditor, setHookUi } from "./store";
 
@@ -49,5 +50,5 @@ registerActions([
     },
   },
   { id: "webhooks.edit", title: () => `Edit “${selected()?.name ?? "webhook"}”…`, group: "Webhooks", icon: Pencil, when: onSelected, run: () => void (selected() && openEditor(selected()!)) },
-  { id: "webhooks.rotate", title: () => `Rotate secret of “${selected()?.name ?? "webhook"}”…`, group: "Webhooks", icon: KeyRound, when: onSelected, run: () => void (selected() && rotateSecret(queryClient, selected()!)) },
+  { id: "webhooks.rotate", title: () => `Rotate secret of “${selected()?.name ?? "webhook"}”…`, group: "Webhooks", icon: KeyRound, when: () => { const w = selected(); return !!w && usesSecret(w); }, run: () => void (selected() && rotateSecret(queryClient, selected()!)) },
 ]);

@@ -13,7 +13,7 @@ import { openContextMenu } from "@/ui/context-menu";
 import { DropdownMenu } from "@/ui/dropdown";
 import { Tip } from "@/ui/tooltip";
 import { moveFocus } from "../parts";
-import { healthOf, ms, PAUSED_BY_LABEL, rateLabel, type HealthState } from "./logic";
+import { healthOf, ms, PAUSED_BY_LABEL, rateLabel, usesSecret, type HealthState } from "./logic";
 import { endpointMenu, resendItems } from "./menus";
 import { CopyButton, FormatBadge, HealthDots, Pill, useNow } from "./parts";
 import { deleteWebhook, host, resumeWebhook, revealSecret, rotateSecret, sendTest } from "./queries";
@@ -240,14 +240,16 @@ export function EndpointHeader({ w }: { w: Webhook }) {
             <IconButton label="Pause" shortcut={["p"]} icon={Pause} size="icon-sm" variant="secondary" onClick={() => setHookUi({ pausing: w })} />
           )}
           <IconButton label="Edit" shortcut={["e"]} icon={Pencil} size="icon-sm" variant="secondary" onClick={() => openEditor(w)} />
-          <DropdownMenu
-            align="end"
-            trigger={<IconButton label="Signing secret" icon={KeyRound} size="icon-sm" variant="secondary" />}
-            entries={[
-              { kind: "item", label: "Show signing secret…", onSelect: () => void revealSecret(w) },
-              { kind: "item", label: "Rotate secret…", onSelect: () => void rotateSecret(qc, w) },
-            ]}
-          />
+          {usesSecret(w) && (
+            <DropdownMenu
+              align="end"
+              trigger={<IconButton label="Signing secret" icon={KeyRound} size="icon-sm" variant="secondary" />}
+              entries={[
+                { kind: "item", label: "Show signing secret…", onSelect: () => void revealSecret(w) },
+                { kind: "item", label: "Rotate secret…", onSelect: () => void rotateSecret(qc, w) },
+              ]}
+            />
+          )}
           <DropdownMenu
             align="end"
             trigger={<IconButton label="More" icon={Ellipsis} size="icon-sm" variant="secondary" />}

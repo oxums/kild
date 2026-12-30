@@ -6,7 +6,7 @@ import { Braces, Copy, Eye, Filter, Fingerprint, History, KeyRound, Link2, Pause
 import { copy } from "@/panel/ops";
 import type { MenuEntry } from "@/ui/menu-types";
 import { hooks } from "./api";
-import { curlOf, parseDurations, prettyJson, spanLabel } from "./logic";
+import { curlOf, parseDurations, prettyJson, spanLabel, usesSecret } from "./logic";
 import { deleteWebhook, errText, redeliver, resendFailed, resumeWebhook, revealSecret, rotateSecret, sendTest } from "./queries";
 import { hookSetting } from "./settings";
 import { openEditor, setHookUi } from "./store";
@@ -35,9 +35,13 @@ export function endpointMenu(qc: QueryClient, w: Webhook, opts: { select?: () =>
       : { kind: "item", label: "Pause…", icon: Pause, shortcut: ["p"], onSelect: () => setHookUi({ pausing: w }) },
     { kind: "submenu", label: "Resend failed since", icon: RotateCw, items: resendItems(w, opts.presets) },
     { kind: "separator" },
-    { kind: "item", label: "Show signing secret…", icon: Eye, onSelect: () => void revealSecret(w) },
-    { kind: "item", label: "Rotate secret…", icon: KeyRound, onSelect: () => void rotateSecret(qc, w) },
-    { kind: "separator" },
+    ...(usesSecret(w)
+      ? ([
+          { kind: "item", label: "Show signing secret…", icon: Eye, onSelect: () => void revealSecret(w) },
+          { kind: "item", label: "Rotate secret…", icon: KeyRound, onSelect: () => void rotateSecret(qc, w) },
+          { kind: "separator" },
+        ] satisfies MenuEntry[])
+      : []),
     { kind: "item", label: "Delete…", icon: Trash2, danger: true, shortcut: ["delete"], onSelect: () => void deleteWebhook(qc, w) },
   ];
 }

@@ -4,9 +4,12 @@ import type { Event } from "@/gen/kild/live/v1/live_pb";
 import { mockServer, startMock, stopMock } from "@/mock/index";
 import { loadResolved } from "@/settings/store";
 import { ApiError } from "@/api/api";
+import { setWebhooksApi } from "./api";
 import { applyWebhookEvent } from "./live";
 import { createMockWebhooks } from "./mock";
-import { wk } from "./queries";
+import { endpointMenu } from "./menus";
+import { createWebhook, wk } from "./queries";
+import { getHookUi, setHookUi } from "./store";
 import type { Webhook } from "./types";
 
 const set = (key: string, value: unknown) => ({ key, value, source: "override" as const, ref: { scope: "user" as const } });
@@ -107,5 +110,22 @@ describe("mock webhooks backend", () => {
     expect(webhook.prevSecretUntil).toBeTruthy();
     const after = await api.revealSecret(w!.id);
     expect(after).toMatchObject({ secret, previous: before.secret });
+  });
+
+  it("shows no signing secret to somebody who adds a Slack or Discord webhook", async () => {
+    const { api, projectId } = setup();
+    setWebhooksApi(api);
+    const qc = new QueryClient();
+    const secrets = (w: Webhook) => endpointMenu(qc, w).filter((e) => e.kind === "item" && /secret/.test(e.label)).length;
+    for (const url of ["https://discord.com/api/webhooks/1/a", "https://hooks.slack.com/services/T/B/x"]) {
+      const w = await createWebhook(qc, projectId, { name: "Chat", url, events: ["*"] });
+      expect(getHookUi().secret).toBeNull();
+      expect(secrets(w)).toBe(0);
+    }
+    const own = await createWebhook(qc, projectId, { name: "Own", url: "https://ci.example.com/hook", events: ["*"] });
+    expect(getHookUi().secret?.webhookId).toBe(own.id);
+    expect(secrets(own)).toBe(2);
+    setHookUi({ secret: null });
+    setWebhooksApi(null);
   });
 });

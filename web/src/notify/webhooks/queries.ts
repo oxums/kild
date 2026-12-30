@@ -5,7 +5,7 @@ import { useInfiniteQuery, useQuery, type InfiniteData, type QueryClient } from 
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { hooks } from "./api";
-import { etagOf, summaryOf, upsertDelivery, type DeliveryFilter } from "./logic";
+import { etagOf, summaryOf, upsertDelivery, usesSecret, type DeliveryFilter } from "./logic";
 import { useHookSetting } from "./settings";
 import { setHookUi, showSecret } from "./store";
 import type { DeliveryPage, DeliveryStatus, Webhook, WebhookDelivery, WebhookDeliverySummary, WebhookInput } from "./types";
@@ -90,7 +90,9 @@ export function putDelivery(qc: QueryClient, d: WebhookDelivery) {
 export async function createWebhook(qc: QueryClient, projectId: string, input: WebhookInput): Promise<Webhook> {
   const { webhook, secret } = await hooks.create(projectId, input);
   putWebhook(qc, webhook);
-  showSecret({ webhookId: webhook.id, title: `“${webhook.name}” is ready`, secret, why: "created" });
+  const title = `“${webhook.name}” is ready`;
+  if (usesSecret(webhook)) showSecret({ webhookId: webhook.id, title, secret, why: "created" });
+  else toast({ tone: "success", title, action: { label: "Send test", onClick: () => void sendTest(qc, webhook) } });
   return webhook;
 }
 

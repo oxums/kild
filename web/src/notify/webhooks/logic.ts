@@ -22,6 +22,9 @@ export function effectiveFormat(format: Format | "" | undefined, raw: string): E
   return "standard";
 }
 
+/** Whether its receiver can check the signature. Slack and Discord never do, so their webhooks show no secret. */
+export const usesSecret = (w: Webhook): boolean => w.effectiveFormat === "standard";
+
 export const FORMAT_LABEL: Record<Format, string> = { auto: "Auto", standard: "Standard Webhooks", slack: "Slack", discord: "Discord" };
 const SHORT: Record<EffectiveFormat, string> = { standard: "Standard", slack: "Slack", discord: "Discord" };
 

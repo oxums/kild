@@ -1,0 +1,124 @@
+package gpu
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+// Trial is the end of the checklist: a container with a GPU, started the way a
+// service gets one. There is one at a time.
+type Trial struct {
+	mu   sync.Mutex
+	busy *run
+}
+
+type run struct {
+	done chan struct{}
+	said string
+	err  error
+}
+
+// Test answers "Test connection". start runs nvidia-smi -L in a container with
+// a GPU of that model and removes it again; it is nil when the backend does not
+// run yet.
+func (t *Trial) Test(ctx context.Context, h *Host, start func(ctx context.Context, model string) (string, error)) *componentv1.TestConfigResponse {
+	if d, ok := ctx.Deadline(); ok { // an answer that comes too late is none at all
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, d.Add(-time.Second))
+		defer cancel()
+	}
+	s := &State{Steps: slices.Clone(h.Look(ctx).Steps)}
+	if s.Why() == "" {
+		t.run(ctx, h, s, start)
+	}
+	why := s.Why()
+	return &componentv1.TestConfigResponse{Ok: why == "", Message: cmp.Or(why, "This machine can give its GPUs to services"), Steps: s.Steps}
+}
+
+func (t *Trial) run(ctx context.Context, h *Host, s *State, start func(context.Context, string) (string, error)) {
+	const id, name = "gpu-test", "Container with a GPU"
+	if start == nil {
+		s.Skip(id, name, "Save the settings and test again: this backend has to run before it can start a container")
+		return
+	}
+	list := h.List(ctx)
+	free := slices.IndexFunc(list, func(g *containerv1.Gpu) bool { return g.Healthy && g.Holder == "" })
+	if free < 0 {
+		s.Skip(id, name, "No GPU is free to try it with")
+		return
+	}
+	t.mu.Lock()
+	x := t.busy
+	if x == nil {
+		x = &run{done: make(chan struct{})}
+		t.busy = x
+		go func() { // the image may have to come first, and that takes longer than an answer may
+			x.said, x.err = start(context.WithoutCancel(ctx), list[free].Model)
+			t.mu.Lock()
+			t.busy = nil
+			t.mu.Unlock()
+			close(x.done)
+		}()
+	}
+	t.mu.Unlock()
+	select {
+	case <-x.done:
+		s.Add(id, name, x.said, x.err)
+	case <-ctx.Done():
+		s.Add(id, name, "The test container is still on its way: its image may have to be downloaded first. Test again in a minute", nil)
+		s.Steps[len(s.Steps)-1].State = "warn"
+	}
+}
+
+// Ran is how nvidia-smi ended in the test container.
+func (h *Host) Ran(code int, out string) error {
+	out = strings.TrimSpace(out)
+	switch {
+	case code == 0:
+		return nil
+	case strings.Contains(out, "Insufficient Permissions"):
+		return &Problem{What: "the container may not open the GPU's devices (" + out + "). With SELinux, a rule that is off at first allows it",
+			Fix: "Turn it on", Command: "sudo setsebool -P container_use_xserver_devices 1"}
+	}
+	return &Problem{What: fmt.Sprintf("nvidia-smi ended with code %d in the test container: %s", code, cmp.Or(out, "it said nothing")),
+		Fix: "The device file may not fit the driver. Write it again", Command: h.renew()}
+}
+
+// Explain adds what helps to a runtime's words about a container with a GPU
+// that did not start.
+func (h *Host) Explain(err error) error {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "disallowed driver capabilities"): // gVisor
+		return &Problem{What: "the image wants to use the GPU for more than calculating, and gVisor gives no more than that: " + msg,
+			Fix: "Give the service the variable NVIDIA_DRIVER_CAPABILITIES with the value compute,utility, or run it on c/container"}
+	case strings.Contains(msg, "nvidia-smi") && (strings.Contains(msg, "not found") || strings.Contains(msg, "no such file")):
+		return &Problem{What: "the test container has no nvidia-smi that it can run: " + msg,
+			Fix: "NVIDIA's programs need glibc, so an Alpine image does not work: choose another one (gpuTestImage). If it is another image, the device file has no nvidia-smi in it. Write it again", Command: h.renew()}
+	case strings.Contains(msg, "CDI device"), strings.Contains(msg, "nvidia-cdi-hook"), strings.Contains(msg, "nvidia-ctk"), strings.Contains(msg, "hook"):
+		return &Problem{What: "NVIDIA's toolkit could not prepare the container for its GPU: " + msg,
+			Fix: "Mostly the device file does not fit the driver any more. Write it again, then deploy again", Command: h.renew()}
+	}
+	return err
+}
+
+// renew is the command that writes the device file in use again.
+func (h *Host) renew() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.last == nil || h.last.file == "" {
+		return renew("/etc/cdi/nvidia.yaml")
+	}
+	return renew(h.last.file)
+}
+
+var errNoAnswer = errors.New("nvidia-smi has not answered yet on this machine. With several cards it can take some seconds. If this stays, a card that failed hangs the driver: look for Xid messages in the kernel's log (" + kernelLog + ")")

@@ -301,6 +301,57 @@ var Btrfs = require.Requirement{
 	},
 }
 
+// ---- GPUs (D381) ----
+
+// These two are not in any component's requirements: only a machine whose GPUs
+// an admin gives to services needs them, and core/gpu names them then. Commands
+// from NVIDIA's guides and Ubuntu's for servers, checked on 2026-12-29.
+
+// cudaArch is what NVIDIA's repositories call the machine's architecture.
+const cudaArch = `A=$([ "$(uname -m)" = aarch64 ] && echo sbsa || echo x86_64)`
+
+var NVIDIADriver = require.Requirement{
+	Name: "NVIDIA driver", DocsURL: "https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/",
+	Why:      "Runs the cards. Its nvidia-smi lists them.",
+	Binaries: []string{"nvidia-smi"},
+	Recipes: []require.Recipe{
+		{ID: "apt-ubuntu", Label: "Ubuntu (signed for Secure Boot)", OS: []string{"ubuntu"}, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "apt-get", NeedsRoot: true,
+			DocsURL: "https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/",
+			Command: "sudo apt-get update && sudo apt-get install -y ubuntu-drivers-common && sudo ubuntu-drivers install"},
+		{ID: "apt", Label: "Debian (NVIDIA's repository)", OS: []string{"debian"}, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "apt-get", NeedsRoot: true,
+			Command: `. /etc/os-release && ` + cudaArch + ` && for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ ! -f "$f" ] || sudo sed -i -E '/^(deb|Components:)/{/contrib/!s/ main/ main contrib/}' "$f"; done && ` +
+				`sudo apt-get update && sudo apt-get install -y curl ca-certificates "linux-headers-$(uname -r)" && cd "$(mktemp -d)" && ` +
+				`curl -fsSLO "https://developer.download.nvidia.com/compute/cuda/repos/debian$VERSION_ID/$A/cuda-keyring_1.1-1_all.deb" && sudo dpkg -i cuda-keyring_1.1-1_all.deb && ` +
+				`sudo apt-get update && sudo apt-get install -y nvidia-open`},
+		{ID: "dnf-rhel", Label: "RHEL / Rocky / Alma (NVIDIA's repository)", OS: el, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "dnf", NeedsRoot: true,
+			Command: `N=$(rpm -E %rhel) && ` + cudaArch + ` && sudo dnf install -y dnf-plugins-core "https://dl.fedoraproject.org/pub/epel/epel-release-latest-$N.noarch.rpm" && sudo /usr/bin/crb enable && ` +
+				`sudo dnf config-manager --add-repo "https://developer.download.nvidia.com/compute/cuda/repos/rhel$N/$A/cuda-rhel$N.repo" && ` +
+				`{ [ "$N" -ge 10 ] || sudo dnf module enable -y nvidia-driver:open-dkms; } && ` +
+				`sudo dnf install -y "$([ "$N" -ge 9 ] && echo kernel-devel-matched || echo "kernel-devel-$(uname -r)")" kernel-headers nvidia-open`},
+		{ID: "dnf", Label: "Fedora (NVIDIA's repository)", OS: []string{"fedora"}, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "dnf", NeedsRoot: true,
+			Command: `N=$(rpm -E %fedora) && ` + cudaArch + ` && sudo dnf config-manager addrepo --overwrite --from-repofile="https://developer.download.nvidia.com/compute/cuda/repos/fedora$N/$A/cuda-fedora$N.repo" && ` +
+				`sudo dnf install -y kernel-devel-matched kernel-headers nvidia-open`},
+		pacman("nvidia-open nvidia-utils"),
+	},
+}
+
+var NVIDIAToolkit = require.Requirement{
+	Name: "NVIDIA Container Toolkit", DocsURL: "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html",
+	Why:      "Describes the cards to containers (its device file, CDI), and brings the driver's files into them.",
+	Binaries: []string{"nvidia-ctk"},
+	Recipes: []require.Recipe{
+		{ID: "apt", Label: "Debian / Ubuntu (NVIDIA's repository)", OS: []string{"debian", "ubuntu"}, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "apt-get", NeedsRoot: true,
+			Command: `sudo apt-get update && sudo apt-get install -y ca-certificates curl gnupg && ` +
+				`curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | sudo gpg --dearmor --yes -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg && ` +
+				`curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list >/dev/null && ` +
+				`sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit`},
+		{ID: "dnf", Label: "Fedora / RHEL (NVIDIA's repository)", OS: append([]string{"fedora"}, el...), GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "dnf", NeedsRoot: true,
+			Command: "curl -fsSL https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo | sudo tee /etc/yum.repos.d/nvidia-container-toolkit.repo >/dev/null && " +
+				"sudo dnf install -y nvidia-container-toolkit"},
+		pacman("nvidia-container-toolkit"),
+	},
+}
+
 // ---- routers and tunnels (the server) ----
 
 var Cloudflared = require.Requirement{

@@ -44,7 +44,7 @@ Set on the component instance (Settings › Components).
 | `filesChunkKiB` | integer | `64` | Read chunk size (unit KiB; range 4 – 4096; advanced) |
 | `filesMaxWriteMiB` | integer | `1024` | Largest file written: Uploads are staged in a temporary file on Kild's host before the archive API takes them. (unit MiB; range 1 – 1048576; advanced) |
 | `healthDefaults` | object | none | Health check defaults |
-| `healthDefaults.firstMs` | integer | `500` | First checks: How often the daemon checks a service while it starts, so that a quick start is seen at once. Needs Docker 25 or newer; older daemons and Podman wait a whole interval. (unit ms; range 10 – 3600000) |
+| `healthDefaults.firstMs` | integer | `500` | First checks: How often the daemon checks a service while it starts, so that a quick start is seen at once. Podman, or Docker 25 and newer; an older Docker waits a whole interval. (unit ms; range 10 – 3600000) |
 | `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3600000) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
 | `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3600000) |

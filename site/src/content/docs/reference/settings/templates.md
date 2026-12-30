@@ -11,7 +11,7 @@ sidebar:
 
 ### `templates.export.pin`
 
-**Pin exported images**
+**Pin exported images** · _advanced_
 
 How Save as template writes images: tag keeps them as written (postgres:17), digest pins the deployed image (postgres:17@sha256:…) so the template always gets the same bytes.
 
@@ -27,7 +27,7 @@ How Save as template writes images: tag keeps them as written (postgres:17), dig
 
 ### `templates.gallery.enabled`
 
-**Template gallery**
+**Template gallery** · _advanced_
 
 Offer the bundled templates. Off: only Compose files you paste can be deployed.
 
@@ -42,7 +42,7 @@ Offer the bundled templates. Off: only Compose files you paste can be deployed.
 
 ### `templates.private.max`
 
-**Workspace templates**
+**Workspace templates** · _advanced_
 
 Most templates one workspace may save. Delete some to save more.
 
@@ -56,7 +56,7 @@ Most templates one workspace may save. Delete some to save more.
 
 ### `templates.private.max_bytes`
 
-**Workspace template size**
+**Workspace template size** · _advanced_
 
 Largest template file a workspace may save.
 
@@ -242,7 +242,7 @@ Versions offered when adding Valkey, newest first; the first is the default.
 
 ### `templates.volume.size`
 
-**Template volume size**
+**Template volume size** · _advanced_
 
 Size of a volume a template creates when the template names none.
 

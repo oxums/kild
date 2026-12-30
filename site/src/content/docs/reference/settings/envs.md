@@ -256,9 +256,9 @@ How far ahead the next sleep or wake time is searched for display.
 
 ### `envs.sleep.wake_hours`
 
-**Wake now for** · _visible to the dashboard_
+**Start keeps it awake for** · _visible to the dashboard_
 
-Hours Wake now keeps a scheduled environment awake when no number is given.
+Hours Start keeps a scheduled environment awake when no number is given.
 
 | | |
 |---|---|

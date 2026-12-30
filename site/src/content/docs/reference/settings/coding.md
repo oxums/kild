@@ -55,12 +55,12 @@ Longest one command the agent runs may take (the clone and setup too).
 
 **Hosts coding sandboxes reach**
 
-Names ("registry.npmjs.org", "*.github.com") and address ranges a limited coding sandbox may reach (coding.egress.enforce). The repository's own host is always allowed. The model provider is not needed here: Kild's server asks the model, never the sandbox. A JSON list of strings.
+What a limited coding sandbox may reach (coding.egress.enforce). The repository's own host always works.
 
 | | |
 |---|---|
 | Type | `json` |
-| Default | `["github.com","*.github.com","*.githubusercontent.com","gitlab.com","codeberg.org","registry.npmjs.org","registry.yarnpkg.com","pypi.org","files.pythonhosted.org","crates.io","index.crates.io","static.crates.io","proxy.golang.org","sum.golang.org"]` |
+| Default | `["github.com","*.github.com","*.githubusercontent.com","gitlab.com","codeberg.org","bitbucket.org","registry.npmjs.org","registry.yarnpkg.com","repo.yarnpkg.com","nodejs.org","jsr.io","npm.jsr.io","bun.sh","bun.com","deno.land","dl.deno.land","binaries.prisma.sh","pypi.org","files.pythonhosted.org","bootstrap.pypa.io","www.python.org","astral.sh","releases.astral.sh","repo.maven.apache.org","repo1.maven.org","maven.google.com","dl.google.com","plugins.gradle.org","plugins-artifacts.gradle.org","services.gradle.org","downloads.gradle.org","repo.spring.io","repo.scala-sbt.org","scala.jfrog.io","download.jetbrains.com","download-cdn.jetbrains.com","api.foojay.io","api.adoptium.net","center2.conan.io","cmake.org","gitlab.kitware.com","gitlab.freedesktop.org","ftp.gnu.org","sourceware.org","archives.boost.io","downloads.sourceforge.net","*.dl.sourceforge.net","apt.llvm.org","proxy.golang.org","sum.golang.org","crates.io","index.crates.io","static.crates.io","static.rust-lang.org","sh.rustup.rs","api.nuget.org","www.nuget.org","builds.dotnet.microsoft.com","dot.net","aka.ms","repo.packagist.org","packagist.org","getcomposer.org","rubygems.org","index.rubygems.org","cache.ruby-lang.org","swift.org","www.swift.org","download.swift.org","pub.dev","hex.pm","repo.hex.pm","builds.hex.pm","hackage.haskell.org","downloads.haskell.org","get-ghcup.haskell.org","stackage-haddock.haskell.org","www.stackage.org","ziglang.org","deb.debian.org","security.debian.org","archive.ubuntu.com","security.ubuntu.com","ports.ubuntu.com","dl-cdn.alpinelinux.org"]` |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_CODING_EGRESS_ALLOW` |
 

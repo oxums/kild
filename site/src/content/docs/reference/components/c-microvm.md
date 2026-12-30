@@ -35,9 +35,12 @@ Set on the component instance (Settings › Components).
 | `consoleVerbose` | boolean | `false` | Everything on the console: VMs' kernels and Firecracker write all they have to say to the console, not only errors. Starts take longer. (advanced) |
 | `bootCheck` | boolean | `true` | Start a test VM: When the component starts, it starts an empty VM the way every service gets one, and deletes it. The Doctor shows the result. |
 | `healthDefaults` | object | none | Health check defaults |
-| `healthDefaults.firstMs` | integer | `100` | First checks: While a service starts it is asked this soon, then less and less often up to the interval, so that a quick start is seen at once. Failures in between do not count. (unit ms; range 10 – 3600000) |
+| `healthDefaults.firstMs` | integer | `100` | First checks: While a service starts or wakes it is asked this soon, then a little less often, so that a quick start is seen at once. Failures in between do not count. (unit ms; range 10 – 3600000) |
 | `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3600000) |
+| `healthDefaults.laterAfterMs` | integer | `5000` | Slow start after: A service that starts for longer than this is asked less often. (unit ms; range 1 – 3600000) |
+| `healthDefaults.laterMs` | integer | `1000` | Checks of a slow start: At least this often until it is healthy. An HTTP check that got no answer for this long is asked again beside the first, then after twice as long. (unit ms; range 10 – 3600000) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
+| `healthDefaults.soonMs` | integer | `500` | Checks while it starts: At least this often while a service starts or wakes. (unit ms; range 10 – 3600000) |
 | `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3600000) |
 | `healthDefaults.timeoutMs` | integer | `5000` | Timeout (unit ms; range 100 – 600000) |
 | `hostMemoryMiB` | integer | `128` | Host memory per VM: The most that Firecracker and its monitor may use on top of the VM's own memory. They usually need about 40 MiB. Kild adds 0.4% of the VM's memory by itself, for the tables that describe it. The machine's page cache for the VM's disks counts here too, and gives way. (unit MiB; range 32 – 4096; advanced) |

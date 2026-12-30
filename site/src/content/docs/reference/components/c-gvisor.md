@@ -35,9 +35,12 @@ Set on the component instance (Settings › Components).
 | `bootCheckCacheSeconds` | integer | `600` | Boot check result kept for: A failed start reuses a boot check result this recent instead of running it again; the Doctor reuses one that passed. 0: always run it. (unit s; range 0 – 86400; advanced) |
 | `bootCheckMemoryMiB` | integer | `1024` | Boot check memory limit: The memory limit of the boot check's last step (its process limit is the default process limit). Set it to what your smallest sandbox or service gets. (unit MiB; range 64 – 1048576; advanced) |
 | `healthDefaults` | object | none | Health check defaults |
-| `healthDefaults.firstMs` | integer | `100` | First checks: While a service starts it is asked this soon, then less and less often up to the interval, so that a quick start is seen at once. Failures in between do not count. (unit ms; range 10 – 3600000) |
+| `healthDefaults.firstMs` | integer | `100` | First checks: While a service starts or wakes it is asked this soon, then a little less often, so that a quick start is seen at once. Failures in between do not count. (unit ms; range 10 – 3600000) |
 | `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3600000) |
+| `healthDefaults.laterAfterMs` | integer | `5000` | Slow start after: A service that starts for longer than this is asked less often. (unit ms; range 1 – 3600000) |
+| `healthDefaults.laterMs` | integer | `1000` | Checks of a slow start: At least this often until it is healthy. An HTTP check that got no answer for this long is asked again beside the first, then after twice as long. (unit ms; range 10 – 3600000) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
+| `healthDefaults.soonMs` | integer | `500` | Checks while it starts: At least this often while a service starts or wakes. (unit ms; range 10 – 3600000) |
 | `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3600000) |
 | `healthDefaults.timeoutMs` | integer | `5000` | Timeout (unit ms; range 100 – 600000) |
 | `pullMinFreeGiB` | number | `2` | Free space floor for pulls (unit GiB; range 0 – 1048576) |

@@ -21431,7 +21431,7 @@ export type SleepSchedule = {
      */
     timeZone: string;
     /**
-     * Resource ids a request may wake during sleep hours. Others stay asleep and answer 503 until the schedule or Wake now wakes them.
+     * Resource ids a request may wake during sleep hours. Others stay asleep and answer 503 until the schedule or Start wakes them.
      */
     wakeOnRequest: Array<string> | null;
     wakeUntil?: string;
@@ -23537,6 +23537,19 @@ export type TemplateView = {
     version: number;
 };
 
+export type TemplateWorkspace = {
+    /**
+     * You may save and delete templates here.
+     */
+    canEdit: boolean;
+    id: string;
+    /**
+     * templates.private.max_bytes for this workspace.
+     */
+    maxBytes: number;
+    name: string;
+};
+
 export type TerminalClaimed = {
     replica: number;
     resourceId: string;
@@ -24536,6 +24549,10 @@ export type TplPrivateListBody = {
 
 export type TplPrivateSaveInBody = {
     /**
+     * When the workspace has a template with this id: rename saves a second one (-2), refuse answers 409 template_exists (a file without an id or title of its own is saved as a second one), replace changes the one there.
+     */
+    onTaken?: 'rename' | 'refuse' | 'replace';
+    /**
      * Its id in the workspace; default its x-kild.id or a slug of its title. A bundled template's id gets a my- prefix.
      */
     slug?: string;
@@ -24547,6 +24564,10 @@ export type TplPrivateSaveInBody = {
      * Shown in the hub; default its x-kild.title.
      */
     title?: string;
+};
+
+export type TplWorkspacesOutBody = {
+    workspaces: Array<TemplateWorkspace>;
 };
 
 export type TraceOut = {
@@ -28539,7 +28560,7 @@ export type SleepScheduleWritable = {
      */
     timeZone: string;
     /**
-     * Resource ids a request may wake during sleep hours. Others stay asleep and answer 503 until the schedule or Wake now wakes them.
+     * Resource ids a request may wake during sleep hours. Others stay asleep and answer 503 until the schedule or Start wakes them.
      */
     wakeOnRequest: Array<string> | null;
     wakeUntil?: string;
@@ -56347,6 +56368,31 @@ export type TemplateInputOptionsResponses = {
 };
 
 export type TemplateInputOptionsResponse = TemplateInputOptionsResponses[keyof TemplateInputOptionsResponses];
+
+export type ListTemplateWorkspacesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/templates/workspaces';
+};
+
+export type ListTemplateWorkspacesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListTemplateWorkspacesError = ListTemplateWorkspacesErrors[keyof ListTemplateWorkspacesErrors];
+
+export type ListTemplateWorkspacesResponses = {
+    /**
+     * OK
+     */
+    200: TplWorkspacesOutBody;
+};
+
+export type ListTemplateWorkspacesResponse = ListTemplateWorkspacesResponses[keyof ListTemplateWorkspacesResponses];
 
 export type GetTemplateData = {
     body?: never;

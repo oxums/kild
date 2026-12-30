@@ -8575,7 +8575,7 @@ Category chips of the template gallery, in this order. Categories not listed fol
 
 ### `ui.templates.columns`
 
-**Gallery columns** · _visible to the dashboard_
+**Gallery columns** · _advanced, visible to the dashboard_
 
 Template cards per row in the gallery.
 
@@ -8589,7 +8589,7 @@ Template cards per row in the gallery.
 
 ### `ui.templates.connect_selected`
 
-**Connect to the selected service** · _visible to the dashboard_
+**Connect to the selected service** · _advanced, visible to the dashboard_
 
 When adding a database with a service selected, fill that service into Connect to.
 
@@ -8617,7 +8617,7 @@ Biggest .env or Compose file you can drop or paste for an import.
 
 ### `ui.templates.env_overwrite`
 
-**Overwrite on .env import** · _visible to the dashboard_
+**Overwrite on .env import** · _advanced, visible to the dashboard_
 
 Start the .env import with Overwrite on, replacing variables that already exist.
 
@@ -8645,7 +8645,7 @@ In Save as template, wait this long after a change before asking the server for 
 
 ### `ui.templates.form_columns`
 
-**Template form columns** · _visible to the dashboard_
+**Template form columns** · _advanced, visible to the dashboard_
 
 Short fields of a template form sit side by side in two columns; toggles, long hints and wide choices always take the full width. 1 stacks every field.
 
@@ -8759,7 +8759,7 @@ Words that mark a variable as secret when importing a .env: those rows start sea
 
 ### `ui.templates.starters`
 
-**Empty canvas starters** · _visible to the dashboard_
+**Empty canvas starters** · _advanced, visible to the dashboard_
 
 Template ids offered as one-click buttons on an empty canvas, comma-separated.
 

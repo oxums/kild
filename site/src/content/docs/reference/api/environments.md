@@ -978,7 +978,7 @@ POST /v1/environments/{id}/sleep
 
 Operation id `sleep-environment` · token or session
 
-Every running service and database stops (dependents first, databases last); volumes, variables and deployments stay. Each wakes on its next request, or all at once with POST /wake. A Wake now override of its schedule ends.
+Every running service and database stops (dependents first, databases last); volumes, variables and deployments stay. Each wakes on its next request, or all at once with POST /wake. A Start override of its schedule ends.
 
 ### Parameters
 

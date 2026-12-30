@@ -9660,7 +9660,8 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 1,
     "max": 4,
-    "client": true
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.templates.connect_selected",
@@ -9672,7 +9673,8 @@ export const settingDefs: readonly SettingDef[] = [
     "scopes": [
       "user"
     ],
-    "client": true
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.templates.env_max_kib",
@@ -9700,7 +9702,8 @@ export const settingDefs: readonly SettingDef[] = [
     "scopes": [
       "user"
     ],
-    "client": true
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.templates.export_preview_debounce",
@@ -9731,7 +9734,8 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 1,
     "max": 2,
-    "client": true
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.templates.hub_card_width",
@@ -9851,7 +9855,8 @@ export const settingDefs: readonly SettingDef[] = [
     "scopes": [
       "user"
     ],
-    "client": true
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.terminal.copy_on_select",

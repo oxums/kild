@@ -111,7 +111,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Superuser setup](/reference/api/superuser-setup/) | 2 |
 | [TCP over HTTPS](/reference/api/tcp-over-https/) | 7 |
 | [Team](/reference/api/team/) | 21 |
-| [Templates](/reference/api/templates/) | 11 |
+| [Templates](/reference/api/templates/) | 12 |
 | [Token federation](/reference/api/token-federation/) | 7 |
 | [Tokens](/reference/api/tokens/) | 7 |
 | [Tool caches](/reference/api/tool-caches/) | 5 |
@@ -126,4 +126,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-980 operations in all.
+981 operations in all.

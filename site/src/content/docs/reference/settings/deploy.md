@@ -995,7 +995,7 @@ How long waking a service waits for a machine that can run it (one with room, or
 
 **Requests held while waking** · _advanced_
 
-Per port of a sleeping service; more get 503 at once.
+Per port of a sleeping service; more get 503 at once. Starting pages that wait take at most half.
 
 | | |
 |---|---|
@@ -1024,7 +1024,7 @@ A browser that opens a sleeping service waits this long for it. Then it gets a p
 
 **Try again after** · _advanced_
 
-After a wake failed, requests get its reason for this long instead of starting it over and over. Wake now in the dashboard does not wait.
+After a wake failed, requests get its reason for this long instead of starting it over and over. Start in the dashboard does not wait.
 
 | | |
 |---|---|

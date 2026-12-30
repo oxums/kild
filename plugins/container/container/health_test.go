@@ -64,7 +64,7 @@ func TestBeside(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil || asked.Load() != 3 || time.Since(began) > 5*time.Second {
+	if err != nil || asked.Load() < 3 || time.Since(began) > 5*time.Second {
 		t.Fatalf("%v after %d checks in %s", err, asked.Load(), time.Since(began))
 	}
 	if err := beside(t.Context(), 20*time.Millisecond, func(ctx context.Context) error {
@@ -78,6 +78,16 @@ func TestBeside(t *testing.T) {
 		t.Fatalf("a slow check: %v", err)
 	}
 	no := errors.New("503")
+	asked.Store(0)
+	if err := beside(t.Context(), 20*time.Millisecond, func(ctx context.Context) error {
+		if asked.Add(1) > 1 {
+			return no
+		}
+		time.Sleep(150 * time.Millisecond)
+		return ctx.Err()
+	}); err != nil {
+		t.Fatalf("a slow check whose app refuses a second one: %v", err)
+	}
 	if err := beside(t.Context(), time.Hour, func(context.Context) error { return no }); !errors.Is(err, no) {
 		t.Fatalf("an answer that says no: %v", err)
 	}

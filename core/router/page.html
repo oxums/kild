@@ -28,12 +28,13 @@ b{font-weight:500;color:{{accent}};font-variant-numeric:tabular-nums;display:inl
 anim=(e,c)=>{e.classList.remove(c);void e.offsetWidth;e.classList.add(c)},fmt=s=>s<60?s+"s":(s/60|0)+":"+String(s%60).padStart(2,"0");
 let every=+document.body.dataset.retry||5,left=every,timer,asking;
 const show=a=>{l.textContent=left>0?"Retrying in":"Retrying";n.textContent=left>0?fmt(left):"now";a&&anim(n,"tk")};
-const check=async()=>{if(asking)return;asking=1;const at=Date.now();try{const r=await fetch(location.href,{headers:{Accept:"text/html",...(k==="waking"&&{Prefer:"wait="+every})},cache:"no-store"}),
+const check=async()=>{if(asking)return;asking=1;let held;try{const r=await fetch(location.href,{headers:{Accept:"text/html",...(k==="waking"&&{Prefer:"wait="+every})},cache:"no-store",redirect:"manual",signal:AbortSignal.timeout?.((every+10)*1e3)}),
 d=r.status>=500&&new DOMParser().parseFromString(await r.text(),"text/html"),q=d&&d.querySelector('meta[name="kild-page"]');
-if(!q||q.content!==k)return location.replace(location.href);
+if(!q||q.content!==k)return location.hash?location.reload():location.replace(location.href);
+held=r.headers.has("Preference-Applied");
 for(const[a,id]of[[t,"t"],[m,"m"]]){const b=d.getElementById(id);if(b&&a.textContent!==b.textContent){a.textContent=b.textContent;anim(a,"in")}}
 const g=d.getElementById("f");if(g)f.textContent=g.textContent;document.title=d.title;every=+r.headers.get("Retry-After")||every}catch(e){}
-asking=0;clearTimeout(timer);left=every;show(1);timer=setTimeout(tick,1e3);if(k==="waking"&&Date.now()-at>900)check()};
+asking=0;clearTimeout(timer);left=every;show(1);timer=setTimeout(tick,1e3);if(held)check()};
 const tick=()=>{left--;show(1);if(left>0)timer=setTimeout(tick,1e3);else check()};
 show();timer=setTimeout(tick,1e3);if(k==="waking")check()})()
 </script><!--/retry--></body></html>

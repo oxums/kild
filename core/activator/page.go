@@ -125,7 +125,7 @@ type woken struct {
 
 // awaitPage is await for a page load. waits: the wake has run for longer than a
 // page load is held, so its page is due. The wake goes on.
-func (a *Activator) awaitPage(r *http.Request, l *listener) (addr string, took time.Duration, waits bool, err error) {
+func (a *Activator) awaitPage(w http.ResponseWriter, r *http.Request, l *listener) (addr string, took time.Duration, waits bool, err error) {
 	ctx := r.Context()
 	var after time.Duration
 	if a.o.PageAfter != nil {
@@ -136,6 +136,13 @@ func (a *Activator) awaitPage(r *http.Request, l *listener) (addr string, took t
 			if after = preferWait(r); after <= 0 || l.held.Load()*2 > a.maxHeld() { // half of the places stay for requests that have no page
 				return "", 0, true, nil
 			}
+			ctx, cancel := context.WithTimeout(ctx, after) // the wake has its own: it goes on
+			defer cancel()
+			if addr, took, err = a.await(ctx, l); err != nil && ctx.Err() != nil {
+				w.Header().Set("Preference-Applied", "wait") // it may ask again at once
+				return "", 0, r.Context().Err() == nil, r.Context().Err()
+			}
+			return addr, took, err != nil && !a.status(l.key).Began.IsZero(), err
 		}
 	}
 	done := make(chan woken, 1)

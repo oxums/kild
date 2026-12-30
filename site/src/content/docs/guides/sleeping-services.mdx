@@ -66,9 +66,9 @@ A wake never asks the registry while the image is on the machine, also when `pul
 Most of a wake is the service's own start.
 
 1. Look at the deploy logs: "Awake in 3.2s" is the whole wait.
-2. **Give it a health check that says when it is ready**, not one that is slow itself. While a service starts, Kild asks at least every half second, and every second once that takes longer than five, whatever the interval of its liveness checks is. An HTTP check that hangs for a second is asked again beside the first.
+2. **Give it a health check that says when it is ready**, not one that is slow itself. While a service starts, Kild asks at least every half second, and every second once that takes longer than five, whatever the interval of its liveness checks is. An HTTP check that hangs for a second is asked again beside the first, so keep it light.
 3. **Without a health check** it gets its first request as soon as it listens on its port, or after `deploy.sleep.listen_wait` (10 seconds).
-4. **On other container components:** Docker 25 and newer, and Podman, check every half second all the time a service starts. An older Docker waits a whole interval between checks: `deploy.health.probe_interval` (2 seconds), or the liveness interval (30 seconds) if liveness checks are on. Kubernetes checks every second.
+4. **On other container components:** Docker 25 and newer, and Podman, check every half second all the time a service starts. An older Docker waits a whole interval between checks: `deploy.health.probe_interval` (2 seconds), or the liveness interval (30 seconds) if liveness checks are on. Kubernetes checks every second. On all of these a check that hangs holds up the next until `deploy.health.probe_timeout` (5 seconds).
 5. If it takes long to start whatever you do, raise **Sleep after**, or turn off **Sleep when idle**.
 
 ## Settings
@@ -85,6 +85,7 @@ Most of a wake is the service's own start.
 | `healthDefaults.firstMs`, `soonMs` (container component) | 0.1 s, 0.5 s | How soon a service that starts is checked first, and the longest wait between checks |
 | `healthDefaults.laterAfterMs`, `laterMs` (container component) | 5 s, 1 s | After this long it is checked less often, at least this often |
 | `healthDefaults.firstMs` (Docker, Kubernetes) | 0.5 s, 1 s | How often it is checked while it starts |
+| `deploy.health.probe_timeout` | 5 s | How long one check may take |
 | `deploy.start.prepare_timeout` | 30 min | How long pulling the image may take |
 | `pullStallMs` (container component) | 2 min | A pull that receives nothing for this long is ended |
 | `image.gc.needed_when_full` (on the machine) | on | A full disk may take needed images last |

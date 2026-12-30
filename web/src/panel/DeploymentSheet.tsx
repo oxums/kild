@@ -37,7 +37,7 @@ import { LoginButton, loginFailure } from "@/registries/LoginOffer";
 import { DeploymentFix } from "@/fixes/Suggestions";
 import { DeploymentDiff } from "./DeploymentDiff";
 import { fixPermissions, permHintVolume } from "./volume-perms";
-import { wakeFailure } from "@/lib/wake";
+import { isWakingMessage, wakeFailure } from "@/lib/wake";
 import { useStatusText } from "./DeploymentsTab";
 import { PullCard } from "./PullCard";
 import { RolloutBar } from "@/release/RolloutBar";
@@ -107,7 +107,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const act = (id: string) => () => runAction(id, { subject }) as Promise<unknown> | undefined;
   // A failure's reason, shown as its own callout under the status.
   const silent = silentReason(d.state, d.message);
-  const look = listenLook(d.state, d.message);
+  const look = isWakingMessage(d.state, d.message) ? ({ label: "Waking…", tone: "building" } as const) : listenLook(d.state, d.message);
   const why = silent ?? ((d.state === "failed" || d.state === "crashed" || wakeFailure(d.state, d.message)) && d.message ? d.message : "");
   const hint = permHintVolume(d.message);
   const runnerFix = runnerFixOf(why);

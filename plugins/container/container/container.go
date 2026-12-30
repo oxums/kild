@@ -198,7 +198,7 @@ var instanceSchema = func() []byte {
         "firstMs": {"type": "integer", "default": 100, "minimum": 10, "maximum": 3600000, "title": "First checks", "description": "While a service starts or wakes it is asked this soon, then a little less often, so that a quick start is seen at once. Failures in between do not count.", "x-ui": {"unit": "ms"}},
         "soonMs": {"type": "integer", "default": 500, "minimum": 10, "maximum": 3600000, "title": "Checks while it starts", "description": "At least this often while a service starts or wakes.", "x-ui": {"unit": "ms"}},
         "laterAfterMs": {"type": "integer", "default": 5000, "minimum": 1, "maximum": 3600000, "title": "Slow start after", "description": "A service that starts for longer than this is asked less often.", "x-ui": {"unit": "ms"}},
-        "laterMs": {"type": "integer", "default": 1000, "minimum": 10, "maximum": 3600000, "title": "Checks of a slow start", "description": "At least this often until it is healthy. An HTTP check that got no answer for this long is asked once more beside the first.", "x-ui": {"unit": "ms"}}}}
+        "laterMs": {"type": "integer", "default": 1000, "minimum": 10, "maximum": 3600000, "title": "Checks of a slow start", "description": "At least this often until it is healthy. An HTTP check that got no answer for this long is asked again beside the first, then after twice as long.", "x-ui": {"unit": "ms"}}}}
   }
 }`)
 }()

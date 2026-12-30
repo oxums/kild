@@ -70,7 +70,7 @@ func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 			ask := func(ctx context.Context) error { return b.probeOnce(ctx, handle, h, timeout) }
 			var err error
 			if h.GetHttp() != nil && p.current() == containerv1.Health_HEALTH_STARTING { // a command may be heavy: one at a time
-				err = beside(ctx, max(orDefault(d.LaterMs, 1000), timeout/5), ask)
+				err = beside(ctx, orDefault(d.LaterMs, 1000), ask)
 			} else {
 				err = ask(ctx)
 			}
@@ -132,17 +132,21 @@ func (d HealthDefaults) pace(interval, ran time.Duration, starting bool) time.Du
 	return min(interval, most, max(orDefault(d.FirstMs, 100), ran/5))
 }
 
-// beside asks, and asks again beside it every so often while no answer comes: an
-// app that took the connection before it was ready may never answer that one, and
-// one that honestly takes seconds still has its whole timeout. The first answer
-// counts, a timeout too (hedged requests: Dean and Barroso, The Tail at Scale).
-func beside(ctx context.Context, every time.Duration, ask func(context.Context) error) error {
+// beside asks, and while no answer comes asks again beside it, after wait and then
+// less and less often: an app that took the connection before it was ready may never
+// answer that one, and one that honestly takes seconds still has its whole timeout.
+// The first success counts, or what the first one says (hedged requests: Dean and
+// Barroso, The Tail at Scale).
+func beside(ctx context.Context, wait time.Duration, ask func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	answers := make(chan error)
-	for {
+	for first := true; ; first = false {
 		go func() {
 			err := ask(ctx)
+			if err != nil && !first { // it may have been one too many for the app
+				return
+			}
 			select {
 			case answers <- err:
 			case <-ctx.Done():
@@ -153,7 +157,8 @@ func beside(ctx context.Context, every time.Duration, ask func(context.Context) 
 			return err
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(every):
+		case <-time.After(wait):
+			wait *= 2
 		}
 	}
 }

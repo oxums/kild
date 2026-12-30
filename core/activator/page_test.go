@@ -261,8 +261,8 @@ func TestThePageIsHeld(t *testing.T) {
 		res, _ := s.do(t, "GET", "", "Sec-Fetch-Dest", "empty", "Prefer", wait)
 		return res.StatusCode, time.Since(began)
 	}
-	if code, took := ask("wait=1"); code != 503 || took < 900*time.Millisecond {
-		t.Fatalf("not up within its wait: %d after %s", code, took)
+	if res, _ := s.do(t, "GET", "", "Prefer", "wait=1", "Sec-Fetch-Dest", "empty"); res.StatusCode != 503 || res.Header.Get("Preference-Applied") != "wait" {
+		t.Fatalf("not up within its wait: %d %v", res.StatusCode, res.Header)
 	}
 	for _, bad := range []string{"wait=", "wait=-1", "wait=99999999", "respond-async"} {
 		if code, took := ask(bad); code != 503 || took > 500*time.Millisecond {

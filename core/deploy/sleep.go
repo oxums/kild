@@ -46,7 +46,7 @@ var (
 		config.Desc("Wake wait", "How long a request is held while its sleeping service starts. Past it the client gets 503 with Retry-After, and the service goes on starting. A browser gets the Starting page sooner (deploy.sleep.page_after)."),
 		config.UnitOf("ms"), config.Range(1000, 3_600_000), scoped)
 	setMaxHeld = config.NewInt("deploy.sleep.max_held", 1000,
-		config.Desc("Requests held while waking", "Per port of a sleeping service; more get 503 at once."), config.Range(1, 1_000_000), config.IsAdvanced())
+		config.Desc("Requests held while waking", "Per port of a sleeping service; more get 503 at once. Starting pages that wait take at most half."), config.Range(1, 1_000_000), config.IsAdvanced())
 	setActivatorBind = config.NewString("deploy.sleep.activator_bind", "127.0.0.1",
 		config.Desc("Activator address", "Where the activator listens for traffic to sleeping services. It must be reachable from every router; the embedded router runs on this host."),
 		config.IsAdvanced())

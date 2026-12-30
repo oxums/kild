@@ -7,6 +7,7 @@ it("leaves the state word to the status label next to it", () => {
   const d = { state: "deploying", createdAt: "2026-12-14T16:00:00Z", updatedAt: "2026-12-14T16:00:00Z" } as Deployment;
   expect(statusDetail(d, now)).toBe("(16s)");
   expect(statusDetail({ ...d, state: "queued" }, now)).toBe("");
+  expect(statusDetail({ ...d, state: "sleeping", message: "Sleeping: no traffic for 10m. The next request wakes it" }, now)).toBe("no traffic for 10m");
 });
 
 it("names the machine that builds, once there is more than one", () => {

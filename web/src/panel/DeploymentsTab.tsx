@@ -329,7 +329,7 @@ export function statusDetail(d: Deployment, now: number): string {
     case "cancelled":
       return ago(d.finishedAt ?? d.updatedAt, now);
     case "sleeping":
-      return wakeFailure(d.state, d.message) ? d.message! : "";
+      return wakeFailure(d.state, d.message) ? d.message! : (/^Sleeping: ([^.]+)/.exec(d.message ?? "")?.[1] ?? "");
     case "draining":
       return keptDetail(d);
     case "queued":

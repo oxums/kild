@@ -1,6 +1,6 @@
 // The strip of a sleeping service (in its Deployments tab) or a paused one (above every tab): one row as tall as its small
-// button, with the reason in full (the server's message; it wraps, it is never cut)
-// and Start or Resume. While a wake is under way there is nothing to press: the classic
+// button. A sleeping one says only that, with the reason on hover, and has Start; a paused one
+// has its reason in full (it wraps, it is never cut) and Resume. While a wake is under way there is nothing to press: the classic
 // spinner, and what it waits for only where that takes long (its image, with a bar along
 // the lower edge, or a machine with room; D373).
 // A wake that failed says why and opens the deploy logs. It folds in and out, and
@@ -19,6 +19,7 @@ import { AutoHeight } from "@/screens/authorize-parts";
 import { SettingText } from "@/settings/SettingLink";
 import { Button } from "@/ui/button";
 import { SpinnerClassic } from "@/ui/spinners";
+import { Say } from "@/ui/tooltip";
 import { openDeployment } from "../panel-store";
 import { isResuming, isWaking, restOf } from "./logic";
 import { resumeNow, wakeNow } from "./ops";
@@ -32,7 +33,7 @@ const LOOK = {
   resuming: { tone: "var(--color-paused)", text: "text-paused", icon: <SpinnerClassic size={14} /> },
 };
 
-function Strip({ show, look, lead, text, part = 0, inTab, children }: { show: boolean; look: keyof typeof LOOK; lead: string; text: string; part?: number; inTab?: boolean; children: ReactNode }) {
+function Strip({ show, look, lead, text, part = 0, inTab, children }: { show: boolean; look: keyof typeof LOOK; lead: ReactNode; text: string; part?: number; inTab?: boolean; children: ReactNode }) {
   const spring = useSpring("gentle");
   const bouncy = useSpring("bouncy");
   const reduce = useReduce();
@@ -116,8 +117,8 @@ export function SleepBanner({ envId, resource }: { envId: string; resource: Reso
       inTab
       show={status?.state === "sleeping"}
       look={waking ? "waking" : failed ? "failed" : "sleeping"}
-      lead={waking ? "Waking up…" : failed ? "Couldn't wake up" : "Sleeping"}
-      text={waking ? ` ${wakeStep(status?.message, pull)}`.trimEnd() : failed ? `${restOf(status?.message, "Could not wake up")} The next request tries again.` : restOf(status?.message || "the next request or connection wakes it", "Sleeping")}
+      lead={waking ? "Waking up…" : failed ? "Couldn't wake up" : <Say more={restOf(status?.message || "the next request or connection wakes it", "Sleeping").replace(/^\W+(.)/, (_, c: string) => c.toUpperCase())}>Sleeping</Say>}
+      text={waking ? ` ${wakeStep(status?.message, pull)}`.trimEnd() : failed ? `${restOf(status?.message, "Could not wake up")} The next request tries again.` : ""}
       part={pullActive(pull) ? (pullFraction(pull) ?? 0) : 0}
     >
       {failed && status && (

@@ -29,7 +29,7 @@ it("shows nothing for a service that was never deployed", () => {
 });
 
 it.each([
-  ["Sleeping: no traffic for 10m. The next request wakes it", "Sleeping: no traffic for 10m. The next request wakes it.Start"],
+  ["Sleeping: no traffic for 10m. The next request wakes it", "Sleeping. No traffic for 10m. The next request wakes it.Start"], // after "Sleeping": the reason, for screen readers
   ["Waking up: starting", "Waking up…"],
   ["Waking up: waiting for its health check", "Waking up…"],
   ["Waking up: waiting for a machine that can run it", "Waking up… Waiting for a machine that can run it."],

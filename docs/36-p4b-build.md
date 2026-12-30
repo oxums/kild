@@ -138,6 +138,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 3 | `gpu2` (D383) | GPUs in virtual machines and on Kubernetes; AMD | `gpu`, `incus`, `kubernetes` |
 | 3 | `vmdisplay` (D396) | Open display: the screen of a virtual machine in the browser | `incus` |
 | 3 | `buildmachine` (D397) | `kild buildmachine`: any computer builds for the instance, while the command runs or as a service | `buildnodes` |
+| 3 | `portvia` (D436 to D439) | A service runs on one server and its TCP or UDP port opens on another; two buttons where a port cannot be reached | `nodehttps` (merged) |
 | 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
 | 3 | `couchdb` (D385) | CouchDB holds the system database; the server works on a copy | every other package, so the tables are settled |
 
@@ -170,7 +171,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D440 to D444 `issues2` | one each; a second one is D386 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D436 to D439 `portvia`, D440 to D444 `issues2` | one each; a second one is D386 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -183,6 +184,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | `function.v1 InvokeRequest` | 7 `wait_ms` | `workflows` |
 | `builder.v1` | rpc `PackSource`; `BuildRequest` 15 `remote`; `BuildResponse` 8 `usage`; `ArchiveSource` 3 `checkout` | `buildnodes` |
 | `node.v1` | `HeartbeatRequest` 5 `check_builds` and 6 `no_builds`, `HeartbeatResponse` 9 `builds` | `buildnodes` |
+| | rpcs `OpenProbe` and `DialProbe` | `portvia` |
 | `telemetry.v1` | nothing | |
 | `projdb` schemas | `issues`, `workflows` (a file for each environment) | the two packages |
 | Record kinds | `peer.client`, `peer.signkey`, `peer.visit` on the main instance; `peer.main`, `sso.unproven` on the others | `peers-auth` |
@@ -196,6 +198,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | Service settings | `config.gpu` | `gpu` |
 | | `config.workflows` | `workflows` |
 | | `config.timeTravel` (`auto` or `stays`) | `timetravel` |
+| | `via` in an entry of `config.domains` | `portvia` |
 | Platform variables | `KILD_WORKFLOW_KEY`, `KILD_WORKFLOW_URL`, `KILD_WORKFLOW_TOKEN` | `workflows` |
 | Repository folders | `sdk/terraform/` (a Go module of its own), `sdk/workflows/{ts,python,go}/` | `terraform`, `workflows`, `workflows2` |
 | Helper programs | names in `core/helpers/manifest.json`: `victoria-metrics`, `victoria-logs` and a new `victoria-traces` | `riscv` |
@@ -1686,6 +1689,97 @@ Of the choice between the two ways:
 
 **Cite in commits.** [cf-ws], [cf-conn-limits], [cf-detect], [cf-1xxx], [cf-access-paths], [cf-under-attack], [cf-botfight], [nginx-ws], [caddy-proxy], [traefik-ws], [derp], [ts-conn-types], [netbird-relay], [wstunnel], [wg-paper], [wg-limits], [tcp-over-tcp], [ledbat], [iw10], [happy-eyeballs], [rfc6455], [nng-tooltips], [nng-errors], [cloudflared-protocol], [netplan-try], [junos-confirmed], [option-cards], [nng-radio], [aria-radio], [hig-segmented].
 
+#### `portvia`: run on one server, open the port on another (D436 to D439)
+
+**State.** Planned 2026-12-30, not started. Asked for by the owner that day:
+
+> all nodes probably dont have a TCP address but one of them may have it, so in that case when creating a TCP address and its not reachable have 2 buttons: Switch deployments to [first server with tcp, if more have a dropdown] or Proxy truh [first server with tcp, if more have a dropdown], and automagically you can run on compute beefy server 1 and serve on network beefy server 2
+
+**Scope.** A public TCP or UDP port that nobody can reach where it is offers two buttons: **Switch to `<server>`**, which moves the service there, and **Proxy through `<server>`**, which leaves the service where it runs and opens the port there. Kild knows which servers qualify because it tried, not because somebody said so. The same choice is there while a port is being added. API, CLI, project file and assistant can do all of it. Out: websites (a router on several nodes already does that, D356), one port open on several servers at once, and moving to another public server without being asked.
+
+**What exists, read in the code on 2026-12-30.**
+
+- The forwarding is mostly there. A node that accepts public traffic gets every TCP and UDP route of the server (`router.NodeTable` in `core/router/nodes.go`), opens all those ports, and sends to the container over the network between nodes, wherever it runs. PROXY protocol works there too.
+- **Nothing tells people about it.** The name shown and copied is still the one from `vars.TCPHost`: the dashboard's name or `ui.forms.domains.tcp_host`. With the dashboard behind a tunnel that name carries websites only, so the port says Not reachable although it is open on the node.
+- **It is all or nothing.** Such a node opens every port of every service, and holds the certificates and keys of all names. Somebody who wants one game port there should not have to hand those over.
+- **A sleeping service has no port there** (the `shortcut` in `NodeTable`): its endpoint is a loopback address of the server.
+- **Not reachable means one thing today**: the name leads to Cloudflare (D401). A closed firewall, a home router or a provider's NAT is not noticed.
+- Taken ports are checked on the server's own machine only (`net.ports.check_host`).
+- **Moving**: a service with volumes has the move sheet and `POST /v1/environments/{env}/volumes/{id}/move`; one without data is placed by its settings.
+
+**Design.**
+
+- **One field says where a port opens (D436).** An entry of `domains` with `kind` `tcp` or `udp` gets `via`: a server. In the document it is the id, in the project file and the CLI the name. Empty means as today. With it the port opens on that server only, and the others, this one included, stop listening on it.
+  - The router reads it from the environment's head revision, as router rules are read (`core/router/edge`), so applying it restarts nothing. HTTP addresses for Kild TCP keep working: they take their endpoints before the tables are split, as for a closed port.
+  - **A server that only carries ports gets only those.** `NodeTable` learns a second kind of node: the L4 routes with its id in `via`, no HTTP route, no certificate, no key. `mesh.Route` lets it send into the environments of those services and no other. A node does not have to be `public` for this, and one that is keeps doing both. Its router starts with its first port and is removed after its last.
+  - Port numbers stay unique in the whole instance, so a port can change servers without changing its number.
+- **The address people use.** In this order: the name an admin gave the server for ports (`kild nodes set <node> --port-name tcp.example.com`), the record Kild makes when a DNS provider is connected (`<node>.<automatic domain>`, never proxied, as D401 has it), the server's public address. IPv6 goes in brackets. `KILD_TCP_PROXY_DOMAIN`, the copy button, the canvas, chat and Kild TCP's list all read it from one function next to `vars.TCPHost`. A running app sees its new address after its next deployment, and the confirmation says so.
+- **A server counts when it was reached from outside (D437).** The candidate opens a listener for a moment on the port that is wanted, or on a free one of the range. Another machine of the instance connects to its public address, and only the right random number that comes back counts, so a router or a proxy that takes any connection proves nothing [autonat2].
+  - **Who connects:** a machine with another public address than the candidate. From behind the same router the answer would be about that router [autonat-audit]. With no such machine the state is "Not checked", never "yes" and never "no".
+  - **Whom:** only addresses that the server's own list has for that node, one at a time, and an answer is never longer than the question. So nobody can have Kild knock at a stranger's door.
+  - **When:** on opening the choice (answers younger than `net.ports.via.check_age` are reused), before a port opens there, and every `net.ports.via.check_interval` for ports in use. The open port itself is then tried with a plain connection. UDP can be proven only before the port belongs to the app, and says so.
+  - **The server is a candidate too**, tried by a node. It is the answer when a service runs on a node behind a home router.
+  - **What this finds beyond the buttons:** a port without `via` that nobody reaches although its name leads here. The state `proxied` gets a sibling, `unreachable`, with its own picture in the popup (People, Firewall or router, This server) and the command for the firewall. It needs two failures in a row from outside.
+- **The order in the list.** Proven servers first; among them those in the service's region, then the shortest way to the machine it runs on (`core/mesh` measures it), then by name. One server: the button carries its name. Several: a split button, the first one on the button and all of them in the menu with their region, delay and state [nng-split] [geist-split]. A server that does not qualify is in the menu, greyed out, with the reason and its fix, because "why is it not there" is the next question.
+- **Two buttons, and what each does (D438).**
+  - **Proxy through** sets `via`. It asks once, in one sentence: port 25565 opens on `<server>`, people connect to `<address>`, traffic passes through both machines. If nothing else is staged it is applied at once. If there is, it joins the staged changes and says so.
+  - **Switch to** pins the service's placement to the server and sets `via` to it. With volumes it opens the move sheet with the server chosen, with its plan, its downtime and its confirmation. Without, it asks and says what restarts. `via` changes when the service runs there and not before, so the old way stays as long as it works. A move that fails leaves both as they were.
+  - Which one is the main button: Proxy, because it changes nothing about what runs and can be undone at once. Switch is the main one where the way between the machines goes over the node's own connection (D427) and the port is UDP, since that way is slow.
+  - Undo is **Open here again** in the port's menu, and it is offered in the toast.
+- **Asleep, and every backend the nodes cannot reach (D439).** Where an endpoint is a loopback address of the server, the server listens on its own address in the network between nodes, on a port of its own for each such route, and lets in only the server named in `via`; WireGuard vouches for the address. The carrying router sends PROXY v2 on that way, always, and the server's side accepts nothing without it [proxy-spec], so the visitor's address survives and the app gets the header only if its setting says so. This wakes a sleeping service on TCP. UDP still cannot wake one, as today.
+- **When the public server goes away.** The port says Not reachable, with why, and the same two buttons, now with other servers. The usual notification goes out. Kild does not switch by itself: the address would change under everyone who has it. Replicas are not touched.
+- **Who may.** Whoever may edit the service, as for any public port. An admin can take a server out with **Carries ports of others** on its page (on for servers, off for machines that only build), or for everybody with `net.ports.via.enabled`. A project that is bound to regions sees servers of those regions only. Opening, changing and closing are in the audit log.
+
+**The screen.** The popup "Not reachable" keeps its picture of where the connection stops. Below it the two buttons come first, then the HTTP address with Kild TCP, then the DNS steps, folded. While Kild tries the servers the buttons are there at full size with a shimmer in place of the name, so nothing moves when it arrives. After Proxy the picture gains a station (People, `<server>`, This server) and the broken line closes with a spring; with reduced motion it only fades. The row in Networking shows the address and a small "via `<server>`". The same popup content is a step in **Add a TCP or UDP port** when the port would not be reachable, so nobody deploys first to find out. The canvas draws nothing new; the card's tooltip names the server. The port's context menu has Copy address first, then Proxy through, Switch to, Test and Open here again. With one machine there is one line instead of the buttons: "A second server with an open port can take this over", with **Add a server**.
+
+**API.** `GET /v1/resources/{id}/ports/servers?kind=&port=` gives the candidates in order: id, name, state (`reached`, `not_reached`, `not_checked`, `not_allowed`, `offline`), address, reason, fix, delay, whether the way there is direct, and `runsHere`. `?check=true` tries again and waits. `via` is part of `domains` everywhere else. `routePorts` gets `via`, `viaName` and the state `unreachable`. `PATCH /v1/nodes/{id}` gets `carriesPorts` and `portName`. The answer of `POST .../ports/test` gets a step for each half: outside to the public server, and from there to the app. Live updates come with the topics that carry the port states today.
+
+**CLI, project file, assistant.** `kild ports [service]` lists ports with address and state. `kild ports via <service> <port> <server>` and `... --here` set it; `kild ports servers <service>` shows the candidates and why others are not; `--json` and `-y` as everywhere. Project file: `via: <server's name>` at the port. A name this instance does not have is a problem of the plan that lists the names there are. The assistant can list the candidates and stage `via`; Switch goes through its approval card.
+
+**Wire.** `node.v1`: `OpenProbe` (protocol, port or 0, a random number, seconds) answers with the port or why it is taken, and by which program where the agent can see that; `DialProbe` (address, protocol, port, the number, seconds) answers what happened: refused, no answer, something else answered, right. An agent without them is "Not checked: update it", with the command. No table, no migration.
+
+**Settings.** `net.ports.via.enabled` (on), `net.ports.via.check_interval` (5 min), `net.ports.via.check_age` (2 min), `net.ports.via.check_timeout` (3 s), `net.ports.via.probe_open` (15 s), `net.ports.via.failures` (2), `net.ports.via.relay_max` (1024 connections for each relayed port). All with title, description and range.
+
+**Edge cases.**
+
+1. The port is free here and taken on the other server. The probe says by what; the choice offers another number and says that the address changes. Pins `TestViaPortTaken`.
+2. A hoster's firewall outside the machine drops the port although the machine's own is open: 443 is reached, 25565 is not. So the wanted port itself is tried. Pins `TestViaProbesTheWantedPort`.
+3. Something in between accepts every connection. Pins `TestProbeWrongAnswer`.
+4. Both machines stand behind one router. Pins `TestNotCheckedFromSameAddress`.
+5. A node connected over HTTP: its address is unknown (D426). It is in the list with "Which address reaches it?" and a field right there. Pins `TestViaNodeOverHTTP`.
+6. A node says it has a public address that is not its own. The number does not come back. Pins `TestProbeStranger`.
+7. The carrying server vanishes, comes back, or gets a new address. Pins `TestViaServerAway` and `TestViaServerNewAddress`.
+8. It is removed from Kild, or emptied. Removing lists the ports that stop and asks; emptying moves services and leaves ports, and says so. Pins `TestRemoveNodeWithPorts`.
+9. The server that runs Kild is off: the port goes on with its last table, except for sleeping services. Pins `TestViaWithoutServer`.
+10. The service moves while the port is open: open connections end, new ones find the new place, the address stays. Pins `TestViaFollowsTheService`.
+11. The service moves onto the carrying server: `via` stays and there is no extra hop. Pins the same test.
+12. Switch fails halfway, or is cancelled. Pins `TestSwitchKeepsTheOldWay`.
+13. Two people press the two buttons at once. The second one gets the usual conflict and sees the new state. Pins `TestViaConflict`.
+14. A sleeping service is woken by a connection to the other server, and logs the visitor's address. Pins `TestViaWakes`.
+15. Another node, or a container, knocks at the relay port, with or without a PROXY header it made up. Pins `TestRelayRefusesOthers`.
+16. A carrying node asks for certificates or HTTP routes. It gets none. Pins `TestCarrierGetsNoKeys` in `core/router/nodes_test.go`.
+17. UDP packets larger than the network between nodes takes (1420 bytes and less; Bedrock and others send up to 1400 and more). They are fragmented, not lost, and the guide names the setting of the game. Pins `TestViaBigDatagrams` in CI with two machines.
+18. UDP replies find the right visitor with hundreds of them at once, and a session ends after the router's idle time. Pins the same job.
+19. A game or protocol that hands out a second port (FTP, some launchers). The guide says to open that one too, through the same server.
+20. A copied environment, and one for a pull request: new port number, same `via`. If that server refuses, the port opens here and the row says why. Pins `TestCopyKeepsVia`.
+21. Rolled back to a revision from before `via`. The port opens here again. Pins `TestRollbackVia`.
+22. An older Kild after going back: it does not know the field and opens the port here. The guide says so.
+23. Kubernetes and Docker as the backend, whose containers the nodes may not reach: the relay takes them. Pins `TestRelayForForeignBackend`.
+24. A closed port (`closed`) with `via`: closed wins. Pins `TestClosedWins`.
+25. IPv6 only on one of the machines. The probe says which of the two families was reached, and only that address is shown. Pins `TestViaIPv6Only`.
+26. The visitor's address. Without PROXY protocol the app sees a machine of the network, as behind any router. The popup offers PROXY protocol where the template knows that the app speaks it (Minecraft proxies, Postgres poolers, web servers), and never switches it on alone: an app that does not expect the header breaks [proxy-spec]. Pins `TestViaProxyProtocol`.
+27. A flood on the port. It hits the public server, and its limits are the router's own. The relay has `net.ports.via.relay_max`. Pins `TestRelayLimit`.
+
+**Tests in CI.** The two machines of `scripts/two-nodes.sh` get a run `--ports`: the server's port is closed by a firewall rule, the choice offers the node, Proxy opens the port there, a real TCP and a real UDP client get through, a sleeping service wakes, the node is powered off, the service moves. One run with UDP between the machines blocked (D427). No real provider's firewall and no real Cloudflare: they stay unproven, and the guide says so.
+
+**Guide.** `guides/ports-through-another-server.mdx`: the picture with two machines, when to take which button, what it costs (traffic counts on both machines, one more hop of delay), the client's address, games over UDP, Troubleshooting with every message. `guides/tcp-over-https` links to it.
+
+**Order of work.** Part 1: `via`, the restricted table, the name, the probes, API, CLI. Part 2: sleeping services and the relay. Part 3: the popup, the step in Add a port, Switch, the server's page, guide, assistant, pictures at 1440 and 390. Each part is reviewed on its own; parts 1 and 2 at max, since they decide who gets in.
+
+**Left out, on purpose.** Switching to another public server by itself, one port on several servers with one name, a relay in the kernel instead of the router (faster, and a second place where rules would have to hold), and a check from outside for people with one machine, which would need a service of ours on the internet.
+
+**Cite in commits.** [k3s-servicelb], [k8s-source-ip], [proxy-spec], [autonat2], [autonat-audit], [fly-services], [pangolin-raw], [nng-split], [geist-split].
+
 #### `buildmachine`: any computer builds for the instance (D397)
 
 **State.** Asked for by the owner on 2026-12-27, for the next milestone. Not started. The commands, the two questions, "online only while it runs", renaming and unregistering from the UI, no build cache on the machine by default and `clear` are the owner's. The rest is this plan's.
@@ -2142,6 +2236,15 @@ Not done and not checked: an SDK in a real browser against a running Kild (recor
 | [do-oom] | Search | DigitalOcean App Platform on builds that run out of memory |
 | [nng-sliders] | Search | nngroup.com/articles/gui-slider-controls: a slider alone is hard to set exactly |
 | [baymard-sliders] | Search | baymard.com/blog/slider-interfaces: offer a text field beside it |
+| [k3s-servicelb] | Page | docs.k3s.io/networking/networking-services: a port opens only on nodes where it is free, and labels choose which nodes open ports (`svccontroller.k3s.cattle.io/enablelb`, `lbpool`) |
+| [k8s-source-ip] | Page, the end from a summary | kubernetes.io/docs/tutorials/services/source-ip: a node that passes a connection to another replaces the client's address; `externalTrafficPolicy: Local` keeps it and drops what has no endpoint there |
+| [proxy-spec] | Page, the end from a summary | haproxy.org/download/3.1/doc/proxy-protocol.txt: a receiver must be told that the header comes and must not guess, and only trusted senders may use it |
+| [autonat2] | Page | github.com/libp2p/specs, autonat/autonat-v2.md: a dial back proves an address with a random number; dialling somebody else than the one who asks costs the one who asks |
+| [autonat-audit] | Search | probelab.io/blog/performance-audit-of-libp2ps-autonat: a dial back from an address the machine already talked to passes its NAT and proves nothing |
+| [fly-services] | Search | fly.io/docs/networking/services: TCP enters at the edge and goes on to where the app runs; `proxy_proto` carries the client's address |
+| [pangolin-raw] | Search | ramnode.com and github.com/fosrl/newt: raw TCP and UDP through a public server over WireGuard to a machine without an open port |
+| [nng-split] | Search | nngroup.com/articles/split-buttons: for choosing an action, with words on the default and on each entry |
+| [geist-split] | Search | vercel.com/geist/split-button: a clear default and one to four variants; the default is also the first entry of the menu |
 
 Seen in search results only and not used for a decision: Datadog's regression rules, Intel's generator of CDI files, Vercel's workflow "World" adapters. The release pages used for the riscv64 list were read through GitHub's API.
 
@@ -2180,6 +2283,9 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F33 | A source map has an entry for every call | `issues2` | **No.** When the current Vite puts a function into its caller, the place of the call points to the end of that function. Every reader of the map gets the same wrong line; the place where it failed is right |
 | F34 | An SDK stops sending traces when an answer with 200 names them in `X-Sentry-Rate-Limits` | `issues2` | Sentry's page on rate limits says so [sentry-rl]. Not tried |
 | F35 | BuildKit works as root of namespaces that a root process makes, without RootlessKit, `newuidmap`, `/etc/subuid` or a sysctl of the machine | `buildnodes` | **Yes** (2026-12-29, runs 52439938276 and 52440797503, x64 and ARM, BuildKit v0.35.2). Root of a build is the user 4000000000 there. The first build takes 9 s with BuildKit's download, a warm one 0.2 s. Out of memory ends that build alone, a cancel leaves nothing after 30 ms, a killed agent leaves no process, and Railpack works as well |
+| F50 | A provider's firewall outside the machine drops a port in a way that `DialProbe` tells apart from a program that is not there | `portvia` | By a person on two rented machines or on the owner's two servers: one port open, one closed at the provider |
+| F51 | n/caddy passes UDP packets larger than the network between nodes takes, in both directions | `portvia` | `TestViaBigDatagrams` in the two-machine job, before the interface is built |
+| F52 | A node's router can start and stop listening on one port without ending the open connections of the others | `portvia` | A test with the embedded Caddy, first thing in part 1 |
 
 ## Exit (lead, after each wave and after all)
 

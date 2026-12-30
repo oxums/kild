@@ -303,9 +303,9 @@ var Btrfs = require.Requirement{
 
 // ---- GPUs (D381) ----
 
-// These two are not in any component's requirements: only a machine whose GPUs
-// an admin gives to services needs them, and core/gpu names them then. Commands
-// from NVIDIA's guides and Ubuntu's for servers, checked on 2026-12-29.
+// None of these is in a component's requirements: only a machine whose GPUs an
+// admin gives to services needs them, and core/gpu names them then. NVIDIA's
+// commands are from its guides and Ubuntu's for servers, checked on 2026-12-29.
 
 // cudaArch is what NVIDIA's repositories call the machine's architecture.
 const cudaArch = `A=$([ "$(uname -m)" = aarch64 ] && echo sbsa || echo x86_64)`
@@ -350,6 +350,41 @@ var NVIDIAToolkit = require.Requirement{
 				"sudo dnf install -y nvidia-container-toolkit"},
 		pacman("nvidia-container-toolkit"),
 	},
+}
+
+// AMD's and Intel's drivers come with Linux. Kernels for servers and virtual
+// machines often leave them out, and no distribution puts the cards' firmware on
+// every machine. The lists of names (libdrm, pci.ids) say what a card is called.
+// Packages checked on 2026-12-30: Ubuntu keeps the drivers in linux-modules-extra
+// up to 24.04, Debian's kernel for clouds has none and starts before the full one
+// as long as it is installed, Fedora and RHEL have them in kernel-modules.
+var AMDDriver = linuxGPU("AMD", "https://instinct.docs.amd.com/projects/amdgpu-docs/en/latest/", []string{"/sys/module/amdgpu"},
+	"firmware-amd-graphics", "amd-gpu-firmware", "linux-firmware-amdgpu", "linux-firmware-amdgpu")
+
+var IntelDriver = linuxGPU("Intel", "https://dgpu-docs.intel.com/driver/installation.html", []string{"/sys/module/i915", "/sys/module/xe"},
+	`"$([ "${VERSION_ID:-99}" -ge 13 ] && echo firmware-intel-graphics || echo firmware-misc-nonfree)"`, "intel-gpu-firmware", "linux-firmware-intel", "linux-firmware-i915 linux-firmware-xe")
+
+// linuxGPU names a maker's firmware on Debian, Fedora, Arch and Alpine.
+func linuxGPU(maker, docs string, paths []string, debian, fedora, arch, alpine string) require.Requirement {
+	return require.Requirement{
+		Name: maker + " graphics driver", DocsURL: docs,
+		Why:   "Runs the cards. It is part of Linux, but not of every kernel, and the cards need their firmware.",
+		Paths: paths,
+		Recipes: []require.Recipe{
+			{ID: "apt-ubuntu", Label: "Ubuntu", OS: []string{"ubuntu"}, GOOS: linux, Manager: "apt-get", NeedsRoot: true,
+				Command: `sudo apt-get update && sudo apt-get install -y linux-firmware libdrm-common pci.ids $(apt-cache search --names-only "^linux-modules-extra-$(uname -r)\$" | cut -d ' ' -f 1)`},
+			{ID: "apt", Label: "Debian (with its section for firmware)", OS: []string{"debian"}, GOOS: linux, Manager: "apt-get", NeedsRoot: true,
+				Command: `. /etc/os-release && for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ ! -f "$f" ] || sudo sed -i -E '/^(deb|Components:)/{/non-free-firmware/!s/ main/ main non-free-firmware/}' "$f"; done && ` +
+					`sudo apt-get update && sudo apt-get install -y libdrm-common pci.ids ` + debian + ` && { ! uname -r | grep -q cloud || { A=$(dpkg --print-architecture) && ` +
+					`sudo apt-get install -y "linux-image-$A" && sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y "linux-image-$(uname -r)" "linux-image-cloud-$A"; }; }`},
+			{ID: "dnf-rhel", Label: "RHEL / Rocky / Alma", OS: el, GOOS: linux, Manager: "dnf", NeedsRoot: true,
+				Command: `sudo dnf install -y kernel-modules libdrm hwdata "$([ "$(rpm -E %rhel)" -ge 10 ] && echo ` + fedora + ` || echo linux-firmware)"`},
+			{ID: "dnf", Label: "Fedora", OS: []string{"fedora"}, GOOS: linux, Manager: "dnf", NeedsRoot: true, Command: "sudo dnf install -y kernel-modules libdrm hwdata " + fedora},
+			pacman(arch + " libdrm hwdata"),
+			{ID: "apk", Label: "Alpine (as root; start its kernel lts after that, the one named virt has no drivers for cards)", OS: []string{"alpine"}, GOOS: linux, Manager: "apk", NeedsRoot: true,
+				Command: "apk add linux-lts libdrm hwdata-pci " + alpine},
+		},
+	}
 }
 
 // ---- routers and tunnels (the server) ----

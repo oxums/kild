@@ -174,7 +174,7 @@ message Capabilities {
 message GpuSupport {
   bool ready = 1; // an admin turned it on, and the machine has everything it takes
   string reason = 2; // why it is not ready, and the setting or command that changes it
-  repeated string vendors = 3; // whose GPUs it can give: "nvidia"
+  repeated string vendors = 3; // whose GPUs it can give: "nvidia", "amd", "intel"
 }
 
 // VmSupport: the backend runs whole virtual machines from system images (D368).
@@ -215,18 +215,21 @@ message FingerprintResponse {
   repeated Gpu gpus = 8;
 }
 
-// Gpu is a GPU of a machine, or a part of one (MIG), which is never counted as
-// a GPU and has to be asked for by its own model.
+// Gpu is a GPU of a machine, or a part of one (MIG).
 message Gpu {
-  string id = 1; // its name in the machine's device file: "nvidia.com/gpu=GPU-…"
-  string uuid = 2; // "GPU-…", for a part "MIG-…"
-  string vendor = 3; // "nvidia"
-  string model = 4; // "GeForce RTX 4090"
-  uint64 memory_bytes = 5;
+  string id = 1; // "<vendor>.com/gpu=<uuid>", the name that device files use too
+  string uuid = 2; // "GPU-…", for a part "MIG-…"; "0000:03:00.0", its place in the machine, when it has no number of its own
+  string vendor = 3; // "nvidia", "amd" or "intel"
+  string model = 4; // "GeForce RTX 4090", "Radeon RX 7900 XTX", "Arc A770"
+  uint64 memory_bytes = 5; // 0: not known
   string driver = 6; // the version of the driver
   string holder = 7; // the workload_id that has it; empty: nobody
   bool healthy = 8; // false: no workload gets it, and reason says why
   string reason = 9;
+  // Only a workload whose gpu_request names this model gets it, and it does not
+  // count as a GPU of the machine: a part of a card, or the graphics that are
+  // built into a processor.
+  bool by_name = 10;
 }
 
 // ---- workload spec (docs/05-runtime-backends.md): an allowlist ----
@@ -275,7 +278,7 @@ message Resources {
 
 // GpuRequest narrows down which GPUs a workload gets. How many is Resources.gpus.
 message GpuRequest {
-  string vendor = 1; // "nvidia"; empty: any
+  string vendor = 1; // "nvidia", "amd" or "intel"; empty: any, on a machine whose GPUs are all of one maker
   string model = 2; // as in Gpu.model, optionally with the memory: "RTX 3060 12 GB"; empty: any
 }
 

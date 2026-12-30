@@ -27,8 +27,10 @@ func newMachine(t *testing.T) *machine {
 	m := &machine{t, t.TempDir()}
 	t.Setenv("PATH", m.at("bin")+":"+os.Getenv("PATH"))
 	m.program("nvidia-smi", twoCards, 0)
-	m.number("0000:01:00.0", "0")
-	m.number("0000:0a:00.0", "1")
+	for number, bus := range []string{"0000:01:00.0", "0000:0a:00.0"} {
+		m.number(bus, fmt.Sprint(number))
+		m.pci(bus, map[string]string{"vendor": "0x10de", "class": "0x030000", "device": "0x2684"})
+	}
 	m.program("nvidia-ctk", "NVIDIA Container Toolkit CLI version 1.20.3\ncommit: abc", 0)
 	m.program("nvidia-cdi-hook", "NVIDIA CDI Hook version 1.20.3\ncommit: abc", 0)
 	m.write("lib/libcuda.so.565.57.01", "")
@@ -46,6 +48,13 @@ func (m *machine) write(name, text string) {
 	}
 	if err := os.WriteFile(m.at(name), []byte(text), 0o755); err != nil { //nolint:gosec // a program for this test
 		m.Fatal(err)
+	}
+}
+
+// pci plugs something in, with what /sys says about it.
+func (m *machine) pci(bus string, files map[string]string) {
+	for name, text := range files {
+		m.write(pciDir+"/"+bus+"/"+name, text+"\n")
 	}
 }
 
@@ -96,7 +105,7 @@ func (m *machine) host(backend string, own map[string]Container) *Host {
 		}
 		return l, err
 	}
-	return &Host{Settings: Settings{GPU: true}, Vendor: v, Dirs: []string{m.at("etc/cdi"), m.at("run/cdi")}, Backend: backend,
+	return &Host{Settings: Settings{GPU: true}, Vendors: []Vendor{v}, Dirs: []string{m.at("etc/cdi"), m.at("run/cdi")}, Backend: backend,
 		Containers: func(context.Context) (map[string]Container, error) { return own, nil },
 		Trust:      func(name string) error { _, err := os.Stat(name); return err },
 		ClaimsDir:  m.at("claims"), Proc: m.at("proc")}
@@ -413,7 +422,7 @@ func TestHookEnvIsClean(t *testing.T) {
 	}
 	for _, bad := range []string{"{hookName: createContainer, path: /bin/sh, args: [sh, -c, id]}", "{hookName: createRuntime, path: /bin/sh}", "{hookName: createContainer, path: bin/nvidia-cdi-hook}"} {
 		m.file("etc/cdi/nvidia.yaml", "        - "+bad+"\n")
-		if _, err := h.Take(t.Context(), "k-2", "w", Request{Count: 1}); err == nil || !strings.Contains(err.Error(), "not a program of nvidia's toolkit") {
+		if _, err := h.Take(t.Context(), "k-2", "w", Request{Count: 1}); err == nil || !strings.Contains(err.Error(), "not a program of NVIDIA's toolkit") {
 			t.Errorf("a device file with the hook %s: %v", bad, err)
 		}
 	}
@@ -512,7 +521,7 @@ func TestChecklist(t *testing.T) {
 			m.write("etc/cdi/nvidia.yaml", strings.ReplaceAll(m.read("etc/cdi/nvidia.yaml"), "/dev/null", "/dev/mem"))
 		}, "gpu-file", []string{"does not name /dev/null", "create-device-nodes --control-devices --load-kernel-modules && sudo nvidia-ctk cdi generate --output="}},
 		"driver half started": {func(m *machine, h *Host) {
-			h.Vendor.Nodes = []string{"/dev/not-there"}
+			h.Vendors[0].Nodes = []string{"/dev/not-there"}
 			m.write("etc/cdi/nvidia.yaml", strings.ReplaceAll(m.read("etc/cdi/nvidia.yaml"), "/dev/null", "/dev/not-there"))
 		}, "gpu-file", []string{"/dev/not-there is not there", "sudo nvidia-ctk system create-device-nodes"}},
 		"WSL":    {func(m *machine, _ *Host) { m.write("dev/dxg", "") }, "gpu-driver", []string{"Windows (WSL)", "a machine that runs Linux itself"}},
@@ -559,7 +568,7 @@ func TestLookInBackground(t *testing.T) {
 	}
 	fresh := m.host("b", nil)
 	fresh.Settings.GPUTimeoutMs = 3000
-	if sup := fresh.Support(t.Context()); sup.Ready || !strings.Contains(sup.Reason, "has not answered yet") {
+	if sup := fresh.Support(t.Context()); sup.Ready || !strings.Contains(sup.Reason, "have not answered yet") {
 		t.Errorf("before the first answer: %v", sup)
 	}
 	if took := time.Since(began); took > 2*time.Second {
@@ -607,19 +616,22 @@ esac
 func TestTrial(t *testing.T) {
 	m := newMachine(t)
 	h := m.host("a", nil)
-	try := func(ctx context.Context, start func(context.Context, string) (string, error)) (state, says string, ok bool) {
+	type starter = func(context.Context, Vendor, string) (string, error)
+	try := func(ctx context.Context, start starter) (state, says string, ok bool) {
 		t.Helper()
 		res := (&Trial{}).Test(ctx, h, start)
 		last := res.Steps[len(res.Steps)-1]
-		if last.Id != "gpu-test" {
+		if want := map[bool]string{true: "gpu-test", false: "gpu-test-nvidia"}[start == nil]; last.Id != want {
 			t.Fatalf("the checklist ends with %v", last)
 		}
 		return last.State, last.Message + " " + last.Command, res.Ok
 	}
-	if state, says, ok := try(t.Context(), func(_ context.Context, model string) (string, error) { return "it ran on " + model, nil }); state != "ok" || !ok || !strings.Contains(says, "GeForce RTX 4090") {
+	if state, says, ok := try(t.Context(), func(_ context.Context, v Vendor, model string) (string, error) {
+		return "it ran on " + v.Title + " " + model, nil
+	}); state != "ok" || !ok || !strings.Contains(says, "NVIDIA GeForce RTX 4090") {
 		t.Errorf("a good end is %s: %s", state, says)
 	}
-	if state, says, ok := try(t.Context(), func(context.Context, string) (string, error) {
+	if state, says, ok := try(t.Context(), func(context.Context, Vendor, string) (string, error) {
 		return "", h.Explain(errors.New("runc create failed: error running createContainer hook #0: exit status 1"))
 	}); state != "error" || ok || !strings.Contains(says, "could not prepare the container") || !strings.Contains(says, renew(m.at("etc/cdi/nvidia.yaml"))) {
 		t.Errorf("a failed hook is %s: %s", state, says)
@@ -631,12 +643,12 @@ func TestTrial(t *testing.T) {
 	defer cancel()
 	end := make(chan struct{})
 	defer close(end)
-	if state, says, ok := try(ctx, func(context.Context, string) (string, error) { <-end; return "", nil }); state != "warn" || !ok || !strings.Contains(says, "Test again in a minute") {
+	if state, says, ok := try(ctx, func(context.Context, Vendor, string) (string, error) { <-end; return "", nil }); state != "warn" || !ok || !strings.Contains(says, "Test again in a minute") {
 		t.Errorf("a container that is still on its way is %s: %s", state, says)
 	}
 	m.take(h, "k-1")
 	m.take(h, "k-2")
-	if state, says, ok := try(t.Context(), func(context.Context, string) (string, error) { panic("there is no card for it") }); state != "skipped" || !ok || !strings.Contains(says, "No GPU is free") {
+	if state, says, ok := try(t.Context(), func(context.Context, Vendor, string) (string, error) { panic("there is no card for it") }); state != "skipped" || !ok || !strings.Contains(says, "No GPU of NVIDIA is free") {
 		t.Errorf("with every card in use it is %s: %s", state, says)
 	}
 }

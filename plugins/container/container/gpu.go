@@ -34,12 +34,11 @@ var defaultCDIDirs = []string{"/etc/cdi", "/var/run/cdi"}
 
 // newGPU are this machine's GPUs under a config that may not be saved yet.
 func (b *backend) newGPU(c Config, raw json.RawMessage) *gpu.Host {
-	h := &gpu.Host{Settings: c.Settings, Vendor: b.gpuVendor, Dirs: c.GPUCDIDirs, Backend: b.env.InstanceID, Containers: b.gpuContainers}
+	h := &gpu.Host{Settings: c.Settings, Vendors: b.gpuVendors, Refuse: b.fl.NoGPU, Dirs: c.GPUCDIDirs, Backend: b.env.InstanceID, Containers: b.gpuContainers}
 	if len(h.Dirs) == 0 { // also a config saved before the setting
 		h.Dirs = defaultCDIDirs
 	}
 	if b.fl.GPU != nil {
-		h.NoParts = b.fl.NoGPUParts
 		h.Check = func(ctx context.Context, s *gpu.State) { b.fl.GPU(ctx, raw, s) }
 	}
 	return h
@@ -71,14 +70,8 @@ func (b *backend) gpuContainers(ctx context.Context) (map[string]gpu.Container, 
 		}
 		has := gpu.Container{Workload: info.Labels[labelWorkload], Devices: gpu.Labelled(info.Labels[gpu.Label])}
 		if len(has.Devices) > 0 {
-			var s struct {
-				Linux struct{ Devices []specs.LinuxDevice }
-			}
-			if err := json.Unmarshal(info.Spec.GetValue(), &s); err != nil {
+			if has.Nodes, err = gpu.NodesIn(info.Spec.GetValue()); err != nil {
 				return nil, fmt.Errorf("read the devices of %s: %w", c.ID(), err)
-			}
-			for _, d := range s.Linux.Devices {
-				has.Nodes = append(has.Nodes, d.Path)
 			}
 		}
 		out[c.ID()] = has
@@ -106,10 +99,8 @@ func (b *backend) takeGPU(ctx context.Context, o *op, labels map[string]string) 
 // withGPU adds what core/gpu chose. Nothing else ever adds a device or a hook.
 func withGPU(e *gpu.Edits) oci.SpecOpts {
 	return func(ctx context.Context, cl oci.Client, ctr *containers.Container, s *specs.Spec) error {
-		for _, d := range e.Devices {
-			s.Linux.Devices = append(s.Linux.Devices, d)
-			s.Linux.Resources.Devices = append(s.Linux.Resources.Devices, specs.LinuxDeviceCgroup{Allow: true, Type: d.Type, Major: &d.Major, Minor: &d.Minor, Access: "rw"})
-		}
+		s.Linux.Devices = append(s.Linux.Devices, e.Devices...)
+		s.Linux.Resources.Devices = append(s.Linux.Resources.Devices, e.Rules...)
 		s.Mounts = append(s.Mounts, e.Mounts...)
 		s.Hooks = &specs.Hooks{CreateContainer: e.Hooks}
 		return oci.WithEnv(e.Env)(ctx, cl, ctr, s)
@@ -148,25 +139,26 @@ func (b *backend) test(ctx context.Context, raw json.RawMessage) *componentv1.Te
 // tryGPU starts the checklist's container on a backend of its own, which has
 // the config under test and shares the rest: this one never lists, keeps or
 // starts again what is in there.
-func (b *backend) tryGPU(c Config, raw json.RawMessage) func(ctx context.Context, model string) (string, error) {
+func (b *backend) tryGPU(c Config, raw json.RawMessage) func(ctx context.Context, v gpu.Vendor, model string) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.client == nil {
 		return nil
 	}
 	const suffix = "-gpu-check"
-	t := newBackend(b.env)
-	t.fl, t.client, t.images, t.runtime, t.ids, t.gpuVendor = b.fl, b.client, b.images, b.runtime, b.ids, b.gpuVendor
-	t.fl.Info.ID = b.id() + suffix
-	t.gpu = t.newGPU(c, raw)
-	t.gpu.Backend += suffix
-	return func(ctx context.Context, model string) (string, error) {
+	client, images, runtime, ids := b.client, b.images, b.runtime, b.ids
+	return func(ctx context.Context, v gpu.Vendor, model string) (string, error) {
+		t := newBackend(b.env)
 		defer t.cancel()
+		t.fl, t.client, t.images, t.runtime, t.ids, t.gpuVendors = b.fl, client, images, runtime, ids, b.gpuVendors
+		t.fl.Info.ID = b.id() + suffix
+		t.gpu = t.newGPU(c, raw)
+		t.gpu.Backend += suffix
 		if _, err := t.cfg.Set(raw); err != nil {
 			return "", err
 		}
-		spec := &containerv1.WorkloadSpec{WorkloadId: "kild" + suffix + "-" + b.env.InstanceID, Image: &containerv1.Image{Ref: c.TestImage()}, Process: &containerv1.Process{Entrypoint: []string{"nvidia-smi", "-L"}},
-			Resources: &containerv1.Resources{Gpus: 1, GpuRequest: &containerv1.GpuRequest{Model: model}, MemoryBytes: 512 << 20}}
+		spec := &containerv1.WorkloadSpec{WorkloadId: "kild" + suffix + "-" + v.Name + "-" + b.env.InstanceID, Image: &containerv1.Image{Ref: c.TestImage()}, Process: &containerv1.Process{Entrypoint: v.Try},
+			Resources: &containerv1.Resources{Gpus: 1, GpuRequest: &containerv1.GpuRequest{Vendor: v.Name, Model: model}, MemoryBytes: 512 << 20}}
 		o := &op{handle: handleFor(spec.WorkloadId), spec: spec, hash: specHash(spec), createdMs: time.Now().UnixMilli(), cancel: func() {}, done: closed()}
 		defer func() {
 			_ = t.remove(ctx, o.handle, true)
@@ -191,7 +183,7 @@ func (b *backend) tryGPU(c Config, raw json.RawMessage) func(ctx context.Context
 		}
 		code, _, err := (<-end).Result()
 		if ctx.Err() != nil {
-			return "", fmt.Errorf("nvidia-smi did not end within %s in the test container, though it does outside of one. A card may hang: restart the machine and test again", c.Timeout())
+			return "", fmt.Errorf("the test container did not end within %s. A card may hang: restart the machine and test again", c.Timeout())
 		}
 		if err != nil {
 			return "", err
@@ -203,6 +195,6 @@ func (b *backend) tryGPU(c Config, raw json.RawMessage) func(ctx context.Context
 				said.WriteString(l.M + "\n")
 			}
 		}
-		return "A container got " + o.gpu.String() + ", and nvidia-smi ran in it", t.gpu.Ran(int(code), said.String())
+		return "A container got " + o.gpu.String() + ", and " + v.Tried, t.gpu.Ran(v, int(code), said.String())
 	}
 }

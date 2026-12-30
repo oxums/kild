@@ -19,14 +19,18 @@ import (
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
-// GPUs against a real containerd (D381). No machine of ours has a card, so two
-// are made up: device nodes of drivers that every kernel has and that no
-// container may open by itself, with a device file and a hook program written
-// the way NVIDIA's toolkit writes them. Everything after that is what a real
-// card goes through.
+// GPUs against a real containerd (D381). No machine of ours has a card, so
+// three are made up: devices of drivers that every kernel has and that no
+// container may open by itself. Two are of a maker like NVIDIA, with a device
+// file and a hook program written the way its toolkit writes them, and the third
+// is of one like AMD, whose cards need nothing but their devices. Everything
+// after that is what a real card goes through.
 
 // gpuDir belongs to root with every folder above it, as a device file has to.
 const gpuDir = "/var/lib/kild-runtime-test-gpu"
+
+// ownNode is Kild's node for the third card, autofs.
+const ownNode = "/dev/kild-gpus/10-235"
 
 func gpuBackend(t *testing.T, userNamespaces bool) *backend {
 	t.Helper()
@@ -34,6 +38,7 @@ func gpuBackend(t *testing.T, userNamespaces bool) *backend {
 	nodes := map[string]int{"0": int(unix.Mkdev(10, 229)), "1": int(unix.Mkdev(10, 237)), "ctl": int(unix.Mkdev(1, 3))} // fuse, loop-control, null
 	clean := func() {
 		_ = os.RemoveAll(gpuDir)
+		_ = os.RemoveAll(filepath.Dir(ownNode))
 		for n := range nodes {
 			_ = os.Remove("/dev/kild-test-gpu" + n)
 		}
@@ -44,6 +49,9 @@ func gpuBackend(t *testing.T, userNamespaces bool) *backend {
 		if err := errors.Join(unix.Mknod("/dev/kild-test-gpu"+n, unix.S_IFCHR, dev), os.Chmod("/dev/kild-test-gpu"+n, 0o666)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := errors.Join(os.Mkdir(filepath.Dir(ownNode), 0o700), unix.Mknod(ownNode, unix.S_IFCHR|0o600, int(unix.Mkdev(10, 235)))); err != nil { // left by an agent that was cut off before it opened it to everybody
+		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
 		// A hook finds the container's files through the state on its input (runtime-spec, "State").
@@ -75,13 +83,22 @@ containerEdits:
 	t.Setenv("PATH", gpuDir+"/bin:"+os.Getenv("PATH"))
 	return startBackend(t, t.TempDir(), func(b *backend, cfg map[string]any) {
 		cfg["gpu"], cfg["gpuCdiDirs"], cfg["gpuTestImage"], cfg["userNamespaces"] = true, []string{gpuDir + "/cdi"}, "docker.io/library/alpine:3.20", userNamespaces
-		b.gpuVendor = gpu.Vendor{Name: "test", Kind: "kild.test/gpu", Nodes: []string{"/dev/kild-test-gpuctl"}, Files: []string{gpuDir + "/lib/"}, Hooks: []string{"kild-test-hook"},
-			List: func(context.Context) (gpu.Listing, error) {
-				card := func(uuid, node string) gpu.Device {
-					return gpu.Device{UUID: uuid, Model: "Card", Memory: 8 << 30, Nodes: []string{node}}
-				}
-				return gpu.Listing{Driver: "1", Devices: []gpu.Device{card("GPU-a", "/dev/kild-test-gpu0"), card("GPU-b", "/dev/kild-test-gpu1")}}, nil
-			}}
+		card := func(uuid, node string) gpu.Device {
+			return gpu.Device{UUID: uuid, Model: "Card", Memory: 8 << 30, Nodes: []string{node}}
+		}
+		b.gpuVendors = []gpu.Vendor{
+			{Name: "test", Title: "Test", Kind: "kild.test/gpu", Nodes: []string{"/dev/kild-test-gpuctl"}, Files: []string{gpuDir + "/lib/"}, Hooks: []string{"kild-test-hook"}, Try: gpu.NVIDIA.Try,
+				List: func(context.Context) (gpu.Listing, error) {
+					return gpu.Listing{Driver: "1", Devices: []gpu.Device{card("GPU-a", "/dev/kild-test-gpu0"), card("GPU-b", "/dev/kild-test-gpu1")}}, nil
+				}},
+			{Name: "own", Title: "Own", Kind: "own.test/gpu", Try: gpu.AMD.Try,
+				List: func(context.Context) (gpu.Listing, error) {
+					return gpu.Listing{Devices: []gpu.Device{card("GPU-c", "/dev/dri/renderD200")}}, nil
+				},
+				Own: func(gpu.Device) ([]gpu.Node, error) {
+					return []gpu.Node{{Path: "/dev/dri/renderD200", Major: 10, Minor: 235}, {Path: "/dev/kfd", Major: 1, Minor: 3}}, nil
+				}},
+		}
 	})
 }
 
@@ -117,11 +134,11 @@ func gpuLive(t *testing.T, userNamespaces bool) {
 	remove := func(h string) {
 		_, _ = b.Delete(context.WithoutCancel(ctx), connect.NewRequest(&containerv1.DeleteRequest{Handle: h}))
 	}
-	apply := func(name string, gpus uint32) string {
+	apply := func(name string, gpus uint32, maker string) string {
 		t.Helper()
 		res, err := b.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{PreferLocalImage: true, Spec: &containerv1.WorkloadSpec{WorkloadId: "kild-runtime-test-gpu-" + name,
 			Image: &containerv1.Image{Ref: "docker.io/library/alpine:3.20"}, Process: &containerv1.Process{Command: []string{"sleep", "3600"}},
-			Env: map[string]string{"MINE": "1", gpu.Visible: "all"}, Resources: &containerv1.Resources{Gpus: gpus, MemoryBytes: 64 << 20}}}))
+			Env: map[string]string{"MINE": "1", gpu.Visible: "all"}, Resources: &containerv1.Resources{Gpus: gpus, GpuRequest: &containerv1.GpuRequest{Vendor: maker}, MemoryBytes: 64 << 20}}}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,18 +155,18 @@ func gpuLive(t *testing.T, userNamespaces bool) {
 		}
 		return task.Pid()
 	}
-	first, second, plain := apply("first", 1), apply("second", 1), apply("plain", 0)
-	pids := []uint32{pid(first), pid(second), pid(plain)}
+	first, second, own, plain := apply("first", 1, "test"), apply("second", 1, "test"), apply("own", 1, "own"), apply("plain", 0, "")
+	pids := []uint32{pid(first), pid(second), pid(own), pid(plain)}
 	if ids, err := os.ReadFile(fmt.Sprintf("/proc/%d/uid_map", pids[0])); err != nil || (strings.Fields(string(ids))[1] != "0") != userNamespaces {
 		t.Fatalf("root in the container is %q outside, %v", ids, err)
 	}
-	if got := b.holders(ctx); got != "GPU-a=first GPU-b=second" && got != "GPU-a=second GPU-b=first" {
+	if got := b.holders(ctx); got != "GPU-a=first GPU-b=second GPU-c=own" && got != "GPU-a=second GPU-b=first GPU-c=own" {
 		t.Fatalf("the cards are given to %s", got)
-	} else if got == "GPU-a=second GPU-b=first" { // which one starts first is not decided
+	} else if strings.HasPrefix(got, "GPU-a=second") { // which one starts first is not decided
 		first, pids[0], pids[1] = second, pids[1], pids[0]
 	}
-	for i, want := range [][2]bool{{true, false}, {false, true}, {false, false}} {
-		if got := [2]bool{opens(t, pids[i], "/dev/kild-test-gpu0"), opens(t, pids[i], "/dev/kild-test-gpu1")}; got != want {
+	for i, want := range [][3]bool{{true, false, false}, {false, true, false}, {false, false, true}, {false, false, false}} {
+		if got := [3]bool{opens(t, pids[i], "/dev/kild-test-gpu0"), opens(t, pids[i], "/dev/kild-test-gpu1"), opens(t, pids[i], ownNode)}; got != want {
 			t.Errorf("the container %d can open the cards %v, want %v", i, got, want)
 		}
 	}
@@ -164,7 +181,15 @@ func gpuLive(t *testing.T, userNamespaces bool) {
 	if strings.Count(env, gpu.Visible) != 1 || !strings.Contains(env, gpu.Visible+"=void") || !strings.Contains(env, "KILD_TEST_CARD=yes") || !strings.Contains(env, "MINE=1") {
 		t.Errorf("its variables are %s", env)
 	}
-	if out, _, _, err := b.runTool(ctx, plain, nil, nil, "sh", "-c", "ls /dev /usr/bin/nvidia-smi /hook 2>/dev/null; env"); err != nil || strings.Contains(string(out), "kild-test") || strings.Contains(string(out), "nvidia-smi") || strings.Contains(string(out), "hook") || !strings.Contains(string(out), gpu.Visible+"=void") {
+	// The third as an ordinary user, whom the machine's own node would keep out.
+	out, said, _, err := b.runTool(ctx, own, nil, nil, "sh", "-c", `su -s /bin/sh nobody -c "$0" && echo opened; find /dev -type c; ls /hook 2>/dev/null`, gpu.AMD.Try[2])
+	if err != nil || !strings.HasPrefix(string(out), "opened\n") || !strings.Contains(string(out), "/dev/dri/renderD200\n") || !strings.Contains(string(out), "/dev/kfd\n") || strings.Count(string(out), "/dev/dri/") != 1 || strings.Contains(string(out), "kild-test") || strings.Contains(string(out), "hook") {
+		t.Errorf("the container with a card that needs no device file: %v: %s\n%s", err, said, out)
+	}
+	if st, err := os.Stat(filepath.Dir(ownNode)); err != nil || st.Mode().Perm() != 0o700 {
+		t.Errorf("everybody on the machine gets to Kild's own nodes: %v, %v", st, err)
+	}
+	if out, _, _, err := b.runTool(ctx, plain, nil, nil, "sh", "-c", "ls /dev /usr/bin/nvidia-smi /hook 2>/dev/null; env"); err != nil || strings.Contains(string(out), "kild-test") || strings.Contains(string(out), "dri") || strings.Contains(string(out), "nvidia-smi") || strings.Contains(string(out), "hook") || !strings.Contains(string(out), gpu.Visible+"=void") {
 		t.Errorf("a container that asked for no card has %s, %v", out, err)
 	}
 
@@ -172,7 +197,7 @@ func gpuLive(t *testing.T, userNamespaces bool) {
 		t.Errorf("a change of the limits that takes the card away: %v", err)
 	}
 
-	third := apply("third", 1)
+	third := apply("third", 1, "test")
 	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		w := b.opWorkload(third)
 		if w.GetState() == containerv1.WorkloadState_WORKLOAD_STATE_FAILED {
@@ -189,24 +214,25 @@ func gpuLive(t *testing.T, userNamespaces bool) {
 		t.Error(err)
 	}
 	before := b.holders(ctx)
-	if !strings.HasPrefix(before, "GPU-a=") || strings.Contains(before, "= ") || strings.HasSuffix(before, "=") {
+	if !strings.HasPrefix(before, "GPU-a=") || strings.Contains(before, "= ") || !strings.HasSuffix(before, " GPU-c=own") {
 		t.Errorf("without its list, the cards are given to %s", before)
 	}
 	has, err := b.gpuContainers(ctx)
-	if err != nil || strings.Join(has[first].Nodes, " ") != "/dev/kild-test-gpuctl /dev/kild-test-gpu0" {
-		t.Errorf("the container's devices are %v, %v", has[first], err)
+	if err != nil || strings.Join(has[first].Nodes, " ") != "/dev/kild-test-gpuctl /dev/kild-test-gpu0" || strings.Join(has[own].Nodes, " ") != "/dev/dri/renderD200 /dev/kfd" {
+		t.Errorf("the containers' devices are %v and %v, %v", has[first], has[own], err)
 	}
 
 	remove(first)
-	if got := b.holders(ctx); !strings.HasPrefix(got, "GPU-a= ") {
-		t.Errorf("after its end, the cards are given to %s", got)
+	remove(own)
+	if got := b.holders(ctx); !strings.HasPrefix(got, "GPU-a= ") || !strings.HasSuffix(got, " GPU-c=") {
+		t.Errorf("after their end, the cards are given to %s", got)
 	}
 	raw, _ := json.Marshal(b.cfg.Get())
 	res := b.test(ctx, raw)
-	if last := res.Steps[len(res.Steps)-1]; !res.Ok || last.Id != "gpu-test" || last.State != "ok" || !strings.Contains(last.Message, "GPU-a") {
+	if n := len(res.Steps); !res.Ok || res.Steps[n-2].Id != "gpu-test-test" || res.Steps[n-1].Id != "gpu-test-own" || !strings.Contains(res.Steps[n-2].Message, "GPU-a") || !strings.Contains(res.Steps[n-1].Message, "GPU-c") {
 		t.Errorf("Test connection says %v", res)
 	}
-	if got := b.holders(ctx); !strings.HasPrefix(got, "GPU-a= ") {
+	if got := b.holders(ctx); !strings.HasPrefix(got, "GPU-a= ") || !strings.HasSuffix(got, " GPU-c=") {
 		t.Errorf("after the test, the cards are given to %s", got)
 	}
 	if left, err := b.client.Containers(ctx, `labels."`+labelManaged+`"=="`+b.id()+`-gpu-check"`); err != nil || len(left) > 0 {

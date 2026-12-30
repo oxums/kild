@@ -70,6 +70,7 @@ type edits struct {
 type Edits struct {
 	Env     []string
 	Devices []specs.LinuxDevice
+	Rules   []specs.LinuxDeviceCgroup // what it may open
 	Mounts  []specs.Mount
 	Hooks   []specs.Hook // createContainer
 }
@@ -82,7 +83,7 @@ const hookEnv = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/b
 // files reads the device files of the maker, at least one, the last folder
 // first: a file there wins over one before it, as for every other program that
 // reads them.
-func (h *Host) files() ([]*file, error) {
+func (h *Host) files(v Vendor) ([]*file, error) {
 	var out []*file
 	for i := len(h.Dirs) - 1; i >= 0; i-- {
 		dir := h.Dirs[i]
@@ -105,7 +106,7 @@ func (h *Host) files() ([]*file, error) {
 			if err != nil {
 				return nil, err
 			}
-			if f.Kind == h.Vendor.Kind {
+			if f.Kind == v.Kind {
 				f.folder = i
 				out = append(out, f)
 			}
@@ -142,11 +143,11 @@ func renew(name string) string {
 	return "sudo nvidia-ctk cdi generate --output=" + name
 }
 
-// edits is what the given devices bring, checked. Files are read each time a
-// container starts, so an answer never comes from one that was replaced since.
-// checked remembers the hook programs that were looked at.
-func (h *Host) edits(ctx context.Context, files []*file, devices []Device, checked map[string]error) (*Edits, error) {
-	b := builder{h: h, ctx: ctx, checked: checked}
+// fromFiles is what the given devices bring by their device files, checked.
+// Those are read each time a container starts, so an answer never comes from one
+// that was replaced since. checked remembers the hook programs that were looked at.
+func (h *Host) fromFiles(ctx context.Context, v Vendor, files []*file, devices []Device, checked map[string]error) (*Edits, error) {
+	b := builder{h: h, v: v, ctx: ctx, checked: checked}
 	var used []*file
 	for _, d := range devices {
 		f, e, err := find(files, d.UUID)
@@ -169,7 +170,7 @@ func (h *Host) edits(ctx context.Context, files []*file, devices []Device, check
 			}
 		}
 	}
-	for _, n := range h.Vendor.Nodes {
+	for _, n := range v.Nodes {
 		if !b.has(n) {
 			return nil, &Problem{What: fmt.Sprintf("the device file %s does not name %s, without which no program can use a card: that part of the driver did not run when the file was written on %s", used[0].path, n, used[0].date()),
 				Fix: "Start it and write the file again", Command: makeNodes + " && " + renew(used[0].path)}
@@ -218,6 +219,7 @@ func find(files []*file, id string) (*file, *edits, error) {
 
 type builder struct {
 	h       *Host
+	v       Vendor
 	ctx     context.Context
 	out     Edits
 	checked map[string]error
@@ -236,7 +238,7 @@ func (b *builder) add(f *file, e *edits, own []string) error {
 		}
 	}
 	for _, n := range e.Nodes {
-		if b.has(n.Path) || !slices.Contains(own, n.Path) && !slices.Contains(b.h.Vendor.Nodes, n.Path) && !slices.Contains(b.h.Vendor.Extra, n.Path) {
+		if b.has(n.Path) || !slices.Contains(own, n.Path) && !slices.Contains(b.v.Nodes, n.Path) && !slices.Contains(b.v.Extra, n.Path) {
 			continue
 		}
 		if err := b.node(f, n.Path, n.HostPath); err != nil {
@@ -277,12 +279,12 @@ func (b *builder) node(f *file, name, from string) error {
 		return &Problem{What: fmt.Sprintf("the device file %s takes %s from %s, and Kild gives devices from their usual place only", f.path, name, from),
 			Fix: "Install the driver on the machine itself, not in a container, and write the file again", Command: renew(f.path)}
 	}
-	needless := drawing(name) || slices.Contains(b.h.Vendor.Extra, name)
+	needless := drawing(name) || slices.Contains(b.v.Extra, name)
 	major, minor, mode, err := node(name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && needless:
 		return nil
-	case errors.Is(err, fs.ErrNotExist) && slices.Contains(b.h.Vendor.Nodes, name):
+	case errors.Is(err, fs.ErrNotExist) && slices.Contains(b.v.Nodes, name):
 		return &Problem{What: name + " is not there, and no program can use a card without it: that part of the driver was not started since the machine was",
 			Fix: "Start it. NVIDIA's toolkit does that at every start of the machine if its service nvidia-cdi-refresh is on", Command: makeNodes}
 	case errors.Is(err, fs.ErrNotExist):
@@ -299,6 +301,7 @@ func (b *builder) node(f *file, name, from string) error {
 			Command: "echo 'options nvidia NVreg_DeviceFileMode=0666' | sudo tee /etc/modprobe.d/nvidia-device-mode.conf && sudo reboot"}
 	}
 	b.out.Devices = append(b.out.Devices, specs.LinuxDevice{Path: name, Type: "c", Major: major, Minor: minor, FileMode: &mode})
+	b.out.Rules = append(b.out.Rules, rule(major, minor))
 	return nil
 }
 
@@ -313,7 +316,7 @@ func openable(name string, mode fs.FileMode) bool {
 }
 
 func (b *builder) mount(f *file, from, to string) error {
-	if path.Clean(from) != from || !slices.ContainsFunc(b.h.Vendor.Files, func(dir string) bool { return strings.HasPrefix(from, dir) }) {
+	if path.Clean(from) != from || !slices.ContainsFunc(b.v.Files, func(dir string) bool { return strings.HasPrefix(from, dir) }) {
 		return nil
 	}
 	st, err := os.Stat(from)
@@ -350,8 +353,8 @@ func (b *builder) program(f *file, name string) error {
 		return err
 	}
 	err := func() error {
-		if !path.IsAbs(name) || !slices.Contains(b.h.Vendor.Hooks, path.Base(name)) {
-			return &Problem{What: fmt.Sprintf("the device file %s starts %s as root with every container, and that is not a program of %s's toolkit", f.path, name, b.h.Vendor.Name),
+		if !path.IsAbs(name) || !slices.Contains(b.v.Hooks, path.Base(name)) {
+			return &Problem{What: fmt.Sprintf("the device file %s starts %s as root with every container, and that is not a program of %s's toolkit", f.path, name, b.v.Title),
 				Fix: "Write it again", Command: renew(f.path)}
 		}
 		err := b.h.trust(name)

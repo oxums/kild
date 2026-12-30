@@ -5,12 +5,10 @@ import (
 	"encoding/csv"
 	"encoding/xml"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,12 +25,19 @@ const fields = "uuid,name,memory.total,driver_version,mig.mode.current,pci.bus_i
 // more than /proc does: whether the driver's two halves fit and which cards
 // answer. root is "/", another folder in tests.
 func smi(ctx context.Context, root string) (Listing, error) {
+	fail := func(err error) (Listing, error) { // what is wrong is wrong with all of them
+		l := Listing{Devices: plugged(root, "0x10de", "0x03")}
+		if _, runs := os.Stat(filepath.Join(root, "proc/driver/nvidia/version")); len(l.Devices) == 0 && runs != nil && ctx.Err() == nil {
+			err = errNoCard // at most programs that came with the system
+		}
+		return l, err
+	}
 	if _, err := os.Stat(filepath.Join(root, "dev/dxg")); err == nil {
 		return Listing{}, errors.New("this is Linux inside of Windows (WSL). There all cards of the machine are behind one device, so Kild could not give a service one card and keep it away from the others. GPUs need a machine that runs Linux itself")
 	}
 	exe, err := exec.LookPath("nvidia-smi")
 	if err != nil {
-		return Listing{}, noDriver(root)
+		return fail(noDriver(root))
 	}
 	ask := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, exe, args...) //nolint:gosec // the driver's own program, with fixed arguments
@@ -47,23 +52,23 @@ func smi(ctx context.Context, root string) (Listing, error) {
 	out, err := ask("--query-gpu="+fields, "--format=csv,noheader,nounits")
 	driver, cards := parseCards(out)
 	if len(cards) == 0 {
-		return Listing{}, explainSMI(out, err, root)
+		return fail(explainSMI(out, err, root))
 	}
 	l := Listing{Driver: driver}
 	if err != nil {
 		l.Trouble = trouble(out)
 	}
-	split := map[string]string{} // the numbers of the cards that are split into parts, by their UUIDs
+	split := map[string]card{} // the cards that are split into parts, by their UUIDs
 	for _, c := range cards {
-		number := cardNumber(root, c.bus)
+		c.number = cardNumber(root, c.bus)
 		if c.split {
-			split[c.UUID] = number
+			split[c.UUID] = c
 			continue
 		}
-		if number == "" {
+		if c.number == "" {
 			c.Reason = notItsOwn
 		} else {
-			c.Nodes = append([]string{"/dev/nvidia" + number}, drawNodes(root, c.bus)...)
+			c.Nodes = append([]string{"/dev/nvidia" + c.number}, drawNodes(root, c.bus)...)
 		}
 		l.Devices = append(l.Devices, c.Device)
 	}
@@ -90,8 +95,8 @@ const notItsOwn = "the driver does not say which device belongs to this card, so
 
 type card struct {
 	Device
-	bus   string // its PCI address, "00000000:01:00.0"
-	split bool
+	split  bool
+	number string // N in /dev/nvidiaN
 }
 
 // parseCards reads one line per card.
@@ -105,7 +110,7 @@ func parseCards(out string) (driver string, cards []card) {
 		}
 		mib, _ := strconv.ParseUint(f[2], 10, 64)
 		driver = f[3]
-		cards = append(cards, card{Device: Device{UUID: f[0], Model: strings.TrimPrefix(f[1], "NVIDIA "), Memory: mib << 20}, split: f[4] == "Enabled", bus: f[5]})
+		cards = append(cards, card{Device: Device{UUID: f[0], Model: strings.TrimPrefix(f[1], "NVIDIA "), Memory: mib << 20, bus: address(f[5])}, split: f[4] == "Enabled"})
 	}
 	return driver, cards
 }
@@ -125,7 +130,7 @@ var numberLine = regexp.MustCompile(`(?m)^Device Minor:\s*(\d+)\s*$`)
 // cardNumber is N in /dev/nvidiaN, "" when the driver does not say. Cards are
 // numbered anew at every start of the machine.
 func cardNumber(root, bus string) string {
-	data, _ := os.ReadFile(filepath.Join(root, "proc/driver/nvidia/gpus", address(bus), "information"))
+	data, _ := os.ReadFile(filepath.Join(root, "proc/driver/nvidia/gpus", bus, "information"))
 	if m := numberLine.FindSubmatch(data); m != nil {
 		return string(m[1])
 	}
@@ -133,7 +138,7 @@ func cardNumber(root, bus string) string {
 }
 
 func drawNodes(root, bus string) []string {
-	list, _ := filepath.Glob(filepath.Join(root, "sys/bus/pci/devices", address(bus), "drm/renderD*"))
+	list, _ := filepath.Glob(filepath.Join(root, pciDir, bus, "drm/renderD*"))
 	for i, name := range list {
 		list[i] = "/dev/dri/" + filepath.Base(name)
 	}
@@ -152,9 +157,9 @@ var (
 //	  MIG 1g.5gb      Device  0: (UUID: MIG-…)
 //
 // ids is nvidia-smi -q -x, which says where on the card "Device 0" is, and
-// rights the driver's list of the nodes that open each place. split has the
-// numbers of the cards.
-func parseParts(names, ids, rights string, split map[string]string) []Device {
+// rights the driver's list of the nodes that open each place. split are the
+// cards.
+func parseParts(names, ids, rights string, split map[string]card) []Device {
 	var log struct {
 		Cards []struct {
 			UUID  string `xml:"uuid"`
@@ -175,9 +180,9 @@ func parseParts(names, ids, rights string, split map[string]string) []Device {
 	nodes := map[string][]string{}
 	for _, c := range log.Cards {
 		for _, p := range c.Parts {
-			place := "gpu" + split[c.UUID] + "/gi" + p.Memory
+			place := "gpu" + split[c.UUID].number + "/gi" + p.Memory
 			if a, b := node[place+"/access"], node[place+"/ci"+p.Compute+"/access"]; a != "" && b != "" {
-				nodes[c.UUID+" "+p.Index] = []string{"/dev/nvidia" + split[c.UUID], a, b}
+				nodes[c.UUID+" "+p.Index] = []string{"/dev/nvidia" + split[c.UUID].number, a, b}
 			}
 		}
 	}
@@ -187,7 +192,7 @@ func parseParts(names, ids, rights string, split map[string]string) []Device {
 		if m := cardLine.FindStringSubmatch(line); m != nil {
 			model, uuid = strings.TrimPrefix(m[1], "NVIDIA "), m[2]
 		} else if m := partLine.FindStringSubmatch(line); m != nil {
-			d := Device{UUID: m[3], Model: model + " MIG " + m[1], Nodes: nodes[uuid+" "+m[2]]}
+			d := Device{UUID: m[3], Model: model + " MIG " + m[1], Nodes: nodes[uuid+" "+m[2]], card: uuid, bus: split[uuid].bus}
 			if s := partSize.FindStringSubmatch(m[1]); s != nil {
 				gib, _ := strconv.ParseUint(s[1], 10, 64)
 				d.Memory = gib << 30
@@ -212,7 +217,8 @@ func trouble(out string) string {
 	return strings.Join(said, " ")
 }
 
-const kernelLog = "sudo dmesg | grep -iE 'nvrm|nvidia|nouveau|xid' | tail -n 20"
+// kernelLog shows what the drivers of all makers said last.
+const kernelLog = `sudo dmesg | grep -iE 'nvrm|nvidia|nouveau|xid|amdgpu|radeon|i915|\bxe\b|drm|firmware' | tail -n 20`
 
 // explainSMI turns nvidia-smi's words into what happened, why and what helps.
 func explainSMI(out string, err error, root string) error {
@@ -227,8 +233,8 @@ func explainSMI(out string, err error, root string) error {
 	case strings.Contains(out, "couldn't communicate with the NVIDIA driver") || strings.Contains(out, "could not communicate with the NVIDIA driver"):
 		return notLoaded(root)
 	case strings.Contains(out, "No devices were found"):
-		return &Problem{What: "the NVIDIA driver runs and has no card. The card may be too old for this driver (Maxwell, Pascal and Volta need branch 580), belong to a virtual machine (vfio-pci), or not have started",
-			Fix: "The kernel's log says which", Command: kernelLog}
+		return &Problem{What: "the NVIDIA driver runs and has no card. The card may be too old for this driver (Maxwell, Pascal and Volta need branch 580), belong to a virtual machine (vfio-pci), not have started, or have dropped out from heat or too little power",
+			Fix: "The kernel's log says which. A card that dropped out comes back with a restart of the machine", Command: kernelLog}
 	case err != nil && said == "":
 		said = err.Error()
 	}
@@ -242,46 +248,29 @@ func noDriver(root string) error {
 		return &Problem{What: "the NVIDIA driver runs, but nvidia-smi is not installed. Kild reads the list of cards from it",
 			Fix: "Install the driver's programs of the same version. On Ubuntu", Command: `sudo apt-get install -y "nvidia-utils-$(grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' /proc/driver/nvidia/version | head -n 1 | cut -d. -f1)-server"`}
 	}
-	cards := pciCards(root)
-	if len(cards) == 0 {
-		return &Problem{What: "this machine has no NVIDIA card that Linux can see",
-			Fix: "Check that it is plugged in and has its own power cable. In a virtual machine, its host has to hand the card over", Command: "lspci -nn | grep -i nvidia"}
-	}
-	return Install(hostreq.NVIDIADriver, fmt.Sprintf("this machine has %d NVIDIA card(s), and no driver for them", len(cards)), "Install the driver, then restart the machine")
+	return Install(hostreq.NVIDIADriver, "this machine has no driver for its NVIDIA cards", "Install it, then restart the machine")
 }
 
 // notLoaded explains a driver that is installed and not in the kernel.
 func notLoaded(root string) error {
 	if _, err := os.Stat(filepath.Join(root, "sys/module/nouveau")); err == nil {
 		return &Problem{What: "the driver nouveau, which comes with Linux and cannot calculate, has the card, so NVIDIA's cannot start",
-			Fix: "Turn nouveau off and restart the machine", Command: "printf 'blacklist nouveau\\noptions nouveau modeset=0\\n' | sudo tee /etc/modprobe.d/disable-nouveau.conf && " +
-				"{ sudo update-initramfs -u 2>/dev/null || sudo dracut --force 2>/dev/null || sudo mkinitcpio -P; } && sudo reboot"}
+			Fix: "Turn nouveau off and restart the machine", Command: "printf 'blacklist nouveau\\noptions nouveau modeset=0\\n' | sudo tee /etc/modprobe.d/disable-nouveau.conf && " + newBoot + " && sudo reboot"}
 	}
 	return &Problem{What: "the NVIDIA driver is installed and does not run in the kernel",
 		Fix: "Load it to see why. \"Key was rejected\": Secure Boot wants a signed driver, so enrol its key (mokutil --import) or turn Secure Boot off. " +
 			"\"not found\": it was not built for this kernel, so restart the machine if the kernel was updated, otherwise install the kernel's headers and the driver again", Command: "sudo modprobe nvidia"}
 }
 
-// pciCards are the addresses of NVIDIA's graphics cards.
-func pciCards(root string) []string {
-	var out []string
-	list, _ := filepath.Glob(filepath.Join(root, "sys/bus/pci/devices/*"))
-	for _, dir := range list {
-		vendor, _ := os.ReadFile(filepath.Join(dir, "vendor"))
-		class, _ := os.ReadFile(filepath.Join(dir, "class"))
-		if strings.TrimSpace(string(vendor)) == "0x10de" && strings.HasPrefix(string(class), "0x03") { // display controllers
-			out = append(out, filepath.Base(dir))
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
 // Install is a problem that a package solves: the command for this machine's distribution.
 func Install(r require.Requirement, what, fix string) *Problem {
-	choices, chosen := require.Choose(r.Recipes, require.LocalFacts())
+	facts := require.LocalFacts()
+	choices, chosen := require.Choose(r.Recipes, facts)
 	if chosen == "" {
-		return &Problem{What: what, Fix: fix + ". Kild knows no command for this system (NVIDIA's programs need glibc, so none of them run on Alpine). NVIDIA's guide: " + r.DocsURL}
+		if fix += ". Kild knows no command for this system"; facts.OSID == "alpine" {
+			fix += ", since NVIDIA's programs need glibc and do not run on Alpine"
+		}
+		return &Problem{What: what, Fix: fix + ". The maker's guide: " + r.DocsURL}
 	}
 	return &Problem{What: what, Fix: fix + " (" + choices[0].Label + "; other systems: " + r.DocsURL + ")", Command: choices[0].Command}
 }

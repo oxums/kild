@@ -156,7 +156,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 		StartFailed:  g.startFailed,
 		Fingerprint:  g.fingerprint,
 		GPU:          g.gpuCheck,
-		NoGPUParts:   "gVisor cannot give a part of a card (MIG) to a sandbox. Run the service on c/container, or give the card out as a whole",
+		NoGPU:        noGPU,
 	})(env)
 }
 

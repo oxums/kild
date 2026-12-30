@@ -74,6 +74,27 @@ func node(name string) (major, minor int64, mode fs.FileMode, err error) {
 	return int64(unix.Major(sys.Rdev)), int64(unix.Minor(sys.Rdev)), st.Mode().Perm(), nil
 }
 
+// makeNode makes a node in nodesDir and says where it is. Its name has the
+// numbers, so one that is there already is right, unless its maker was cut off.
+func makeNode(n Node) (string, error) {
+	if err := os.Mkdir(nodesDir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", err
+	}
+	if err := rootOnly(nodesDir); err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("%s/%d-%d", nodesDir, n.Major, n.Minor)
+	if major, minor, mode, err := node(name); err == nil && major == n.Major && minor == n.Minor && mode == 0o666 {
+		return name, nil
+	}
+	_ = os.Remove(name)
+	number := unix.Mkdev(uint32(n.Major), uint32(n.Minor))              //nolint:gosec // the kernel's own numbers fit
+	if err := unix.Mknod(name, unix.S_IFCHR, int(number)); err != nil { //nolint:gosec // as above
+		return "", err
+	}
+	return name, os.Chmod(name, 0o666) //nolint:gosec // only root gets to it
+}
+
 // lock waits for the lock of the machine's claims. The kernel gives it back
 // when this process dies.
 func lock(ctx context.Context, name string) (unlock func(), err error) {

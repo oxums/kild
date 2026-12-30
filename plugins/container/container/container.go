@@ -233,7 +233,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 
 func newBackend(env *sdk.Env) *backend {
 	b := &backend{env: env, ops: map[string]*op{}, watchers: map[chan *containerv1.WatchResponse]watchFilter{},
-		stopping: map[string]bool{}, probes: map[string]*prober{}, samples: map[string]statSample{}, pulls: map[string]*containerv1.ImagePull{}, gpu: &gpu.Host{}, gpuVendor: gpu.NVIDIA}
+		stopping: map[string]bool{}, probes: map[string]*prober{}, samples: map[string]statSample{}, pulls: map[string]*containerv1.ImagePull{}, gpu: &gpu.Host{}, gpuVendors: gpu.Vendors}
 	b.ctx, b.cancel = context.WithCancel(context.Background())
 	return b
 }
@@ -264,9 +264,9 @@ type backend struct {
 	started  bool
 	gpu      *gpu.Host // this machine's GPUs (gpu.go)
 
-	statErrs  sync.Map // handle → the last stats error warned about (stats.go)
-	gpuTrial  gpu.Trial
-	gpuVendor gpu.Vendor // another one in tests
+	statErrs   sync.Map // handle → the last stats error warned about (stats.go)
+	gpuTrial   gpu.Trial
+	gpuVendors []gpu.Vendor // others in tests
 }
 
 func (b *backend) close() {

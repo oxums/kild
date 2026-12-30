@@ -14,11 +14,11 @@ import (
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
-// Trial is the end of the checklist: a container with a GPU, started the way a
-// service gets one. There is one at a time.
+// Trial is the end of the checklist: for each maker a container with a GPU,
+// started the way a service gets one. There is one at a time.
 type Trial struct {
 	mu   sync.Mutex
-	busy *run
+	busy map[string]*run // by maker
 }
 
 type run struct {
@@ -27,64 +27,91 @@ type run struct {
 	err  error
 }
 
-// Test answers "Test connection". start runs nvidia-smi -L in a container with
-// a GPU of that model and removes it again; it is nil when the backend does not
-// run yet.
-func (t *Trial) Test(ctx context.Context, h *Host, start func(ctx context.Context, model string) (string, error)) *componentv1.TestConfigResponse {
+// Test answers "Test connection". start runs what the maker has for it (Vendor.Try)
+// in a container with a GPU of that model and removes it again; it is nil when
+// the backend does not run yet.
+func (t *Trial) Test(ctx context.Context, h *Host, start func(ctx context.Context, v Vendor, model string) (string, error)) *componentv1.TestConfigResponse {
 	if d, ok := ctx.Deadline(); ok { // an answer that comes too late is none at all
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, d.Add(-time.Second))
 		defer cancel()
 	}
-	s := &State{Steps: slices.Clone(h.Look(ctx).Steps)}
-	if s.Why() == "" {
+	looked := h.Look(ctx)
+	s := &State{Steps: slices.Clone(looked.Steps)}
+	if looked.none() == "" {
 		t.run(ctx, h, s, start)
 	}
 	why := s.Why()
 	return &componentv1.TestConfigResponse{Ok: why == "", Message: cmp.Or(why, "This machine can give its GPUs to services"), Steps: s.Steps}
 }
 
-func (t *Trial) run(ctx context.Context, h *Host, s *State, start func(context.Context, string) (string, error)) {
+func (t *Trial) run(ctx context.Context, h *Host, s *State, start func(context.Context, Vendor, string) (string, error)) {
 	const id, name = "gpu-test", "Container with a GPU"
 	if start == nil {
 		s.Skip(id, name, "Save the settings and test again: this backend has to run before it can start a container")
 		return
 	}
 	list := h.List(ctx)
-	free := slices.IndexFunc(list, func(g *containerv1.Gpu) bool { return g.Healthy && g.Holder == "" })
-	if free < 0 {
-		s.Skip(id, name, "No GPU is free to try it with")
-		return
+	runs := map[string]*run{}
+	for _, v := range h.Vendors { // all of them at once
+		free := func(g *containerv1.Gpu) bool { return g.Vendor == v.Name && g.Healthy && g.Holder == "" }
+		i := slices.IndexFunc(list, func(g *containerv1.Gpu) bool { return free(g) && !g.ByName })
+		if i < 0 {
+			i = slices.IndexFunc(list, free)
+		}
+		if i >= 0 {
+			runs[v.Name] = t.start(ctx, v, list[i].Model, start)
+		}
 	}
-	t.mu.Lock()
-	x := t.busy
-	if x == nil {
-		x = &run{done: make(chan struct{})}
-		t.busy = x
-		go func() { // the image may have to come first, and that takes longer than an answer may
-			x.said, x.err = start(context.WithoutCancel(ctx), list[free].Model)
-			t.mu.Lock()
-			t.busy = nil
-			t.mu.Unlock()
-			close(x.done)
-		}()
-	}
-	t.mu.Unlock()
-	select {
-	case <-x.done:
-		s.Add(id, name, x.said, x.err)
-	case <-ctx.Done():
-		s.Add(id, name, "The test container is still on its way: its image may have to be downloaded first. Test again in a minute", nil)
-		s.Steps[len(s.Steps)-1].State = "warn"
+	for _, v := range h.Vendors {
+		id, name := id+"-"+v.Name, name+" of "+v.Title
+		x := runs[v.Name]
+		if x == nil {
+			if slices.ContainsFunc(list, func(g *containerv1.Gpu) bool { return g.Vendor == v.Name && g.Healthy }) {
+				s.Skip(id, name, "No GPU of "+v.Title+" is free to try it with")
+			}
+			continue
+		}
+		select {
+		case <-x.done:
+			s.Add(id, name, x.said, x.err)
+		case <-ctx.Done():
+			s.Add(id, name, "The test container is still on its way: its image may have to be downloaded first. Test again in a minute", nil)
+			s.Steps[len(s.Steps)-1].State = "warn"
+		}
 	}
 }
 
-// Ran is how nvidia-smi ended in the test container.
-func (h *Host) Ran(code int, out string) error {
+// start is the container that runs for a maker, or a new one.
+func (t *Trial) start(ctx context.Context, v Vendor, model string, start func(context.Context, Vendor, string) (string, error)) *run {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if x := t.busy[v.Name]; x != nil {
+		return x
+	}
+	x := &run{done: make(chan struct{})}
+	if t.busy == nil {
+		t.busy = map[string]*run{}
+	}
+	t.busy[v.Name] = x
+	go func() { // the image may have to come first, and that takes longer than an answer may
+		x.said, x.err = start(context.WithoutCancel(ctx), v, model)
+		t.mu.Lock()
+		delete(t.busy, v.Name)
+		t.mu.Unlock()
+		close(x.done)
+	}()
+	return x
+}
+
+// Ran is how Vendor.Try ended in the test container.
+func (h *Host) Ran(v Vendor, code int, out string) error {
 	out = strings.TrimSpace(out)
 	switch {
 	case code == 0:
 		return nil
+	case v.Own != nil:
+		return &Problem{What: fmt.Sprintf("the test container could not open the card (code %d): %s", code, cmp.Or(out, "it said nothing")), Fix: "The kernel's log usually says why", Command: kernelLog}
 	case strings.Contains(out, "Insufficient Permissions"):
 		return &Problem{What: "the container may not open the GPU's devices (" + out + "). With SELinux, a rule that is off at first allows it",
 			Fix: "Turn it on", Command: "sudo setsebool -P container_use_xserver_devices 1"}
@@ -121,4 +148,4 @@ func (h *Host) renew() string {
 	return renew(h.last.file)
 }
 
-var errNoAnswer = errors.New("nvidia-smi has not answered yet on this machine. With several cards it can take some seconds. If this stays, a card that failed hangs the driver: look for Xid messages in the kernel's log (" + kernelLog + ")")
+var errNoAnswer = errors.New("the GPUs of this machine have not answered yet. With several cards of NVIDIA that can take some seconds. If this stays, a card that failed hangs its driver: look in the kernel's log (" + kernelLog + ")")

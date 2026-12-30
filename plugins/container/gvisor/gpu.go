@@ -32,6 +32,17 @@ var gpuFlags = map[string]string{
 	"--ignore-cgroups":                   "hides from Kild which sandbox runs, so it could not tell which GPU is free",
 }
 
+// noGPU is why a sandbox cannot get such a device.
+func noGPU(d gpu.Device) string {
+	switch {
+	case d.Vendor != gpu.NVIDIA.Name:
+		return "gVisor can only pass NVIDIA's cards on to a sandbox. Run the service on c/container"
+	case d.Part():
+		return "gVisor cannot give a part of a card (MIG) to a sandbox. Run the service on c/container, or give the card out as a whole"
+	}
+	return ""
+}
+
 // gpuCheck adds gVisor's part to the checklist.
 func (g *gv) gpuCheck(ctx context.Context, raw json.RawMessage, s *gpu.State) {
 	said, err := gpuSupport(ctx, raw, s.Driver)

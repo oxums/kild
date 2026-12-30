@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	specs "github.com/opencontainers/runtime-spec/specs-go"
+
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
@@ -34,26 +36,28 @@ func (p *Problem) Error() string {
 // Host is the GPUs of this machine as one backend sees and gives them.
 type Host struct {
 	Settings Settings
-	Vendor   Vendor
+	Vendors  []Vendor
 	// Dirs are the folders with device files, the last one first choice.
 	Dirs []string
 	// Backend is this instance's name among those of the machine.
 	Backend string
 	// Containers reads all of the backend's containers, by name.
 	Containers func(ctx context.Context) (map[string]Container, error)
-	// Check adds what else the backend needs to the checklist, once the driver is known.
+	// Check adds what else the backend needs for NVIDIA's cards to the checklist, once the driver is known.
 	Check func(ctx context.Context, s *State)
-	// NoParts is why the backend cannot give a part of a card (MIG), "" when it can.
-	NoParts string
+	// Refuse is why the backend cannot give such a device to anybody, "" when it can. nil: it can.
+	Refuse func(d Device) string
 
-	// For tests: who may change a file, where the claims are, and the processes.
+	// For tests: who may change a file, where a node for a container comes from,
+	// where the claims are, and the processes.
 	Trust           func(name string) error
+	Make            func(n Node) (from string, err error)
 	ClaimsDir, Proc string
 
 	mu    sync.Mutex
 	last  *State
 	busy  chan struct{}     // a look is under way
-	known map[string]Device // every card nvidia-smi ever listed, to name one that is gone; only a look uses it
+	known map[string]Device // every card that was ever listed, to name one that is gone; only a look uses it
 }
 
 // starts has the containers between Take and Release. It belongs to the process
@@ -73,7 +77,7 @@ func (h *Host) starting(container string) bool {
 // State is what a look at the machine found.
 type State struct {
 	Steps   []*componentv1.TestStep // the checklist
-	Driver  string                  // its version, "" without one
+	Driver  string                  // the version of NVIDIA's, for Check; "" without one
 	Devices []Device
 	file    string // the device file in use
 	at      time.Time
@@ -97,7 +101,7 @@ func (s *State) Skip(id, name, msg string) {
 	s.Steps = append(s.Steps, &componentv1.TestStep{Id: id, Name: name, State: "skipped", Ok: true, Message: msg})
 }
 
-// Why is the first thing that keeps the machine from giving anybody a GPU, "" when it can.
+// Why is the first thing on the checklist that is wrong, "" when it is all right.
 func (s *State) Why() string {
 	for _, x := range s.Steps {
 		if x.State == "error" {
@@ -105,6 +109,14 @@ func (s *State) Why() string {
 		}
 	}
 	return ""
+}
+
+// none is why nobody can have any GPU of this machine, "" when there is one to give.
+func (s *State) none() string {
+	if slices.ContainsFunc(s.Devices, func(d Device) bool { return d.Reason == "" }) {
+		return ""
+	}
+	return s.Why()
 }
 
 func (h *Host) trust(name string) error {
@@ -118,8 +130,17 @@ func (h *Host) proc() string { return cmp.Or(h.Proc, "/proc") }
 
 func (h *Host) claimsDir() string { return cmp.Or(h.ClaimsDir, claimsDir) }
 
+// vendor is the maker of a device.
+func (h *Host) vendor(d Device) Vendor {
+	i := slices.IndexFunc(h.Vendors, func(v Vendor) bool { return v.Name == d.Vendor })
+	if i < 0 { // a device came from one of them
+		return Vendor{}
+	}
+	return h.Vendors[i]
+}
+
 // id is a device's name in the contract and for the runtimes.
-func (h *Host) id(uuid string) string { return h.Vendor.Kind + "=" + uuid }
+func (h *Host) id(d Device) string { return h.vendor(d).Kind + "=" + d.UUID }
 
 // Look waits for an answer that is not older than the settings allow.
 func (h *Host) Look(ctx context.Context) *State {
@@ -167,9 +188,95 @@ func (h *Host) now(ctx context.Context) (s *State, busy <-chan struct{}) {
 }
 
 func (h *Host) fill(ctx context.Context, s *State) {
-	lctx, cancel := context.WithTimeout(ctx, h.Settings.Timeout())
-	l, err := h.Vendor.List(lctx)
-	cancel()
+	if h.known == nil {
+		h.known = map[string]Device{}
+	}
+	for _, v := range h.Vendors {
+		lctx, cancel := context.WithTimeout(ctx, h.Settings.Timeout())
+		l, err := v.List(lctx)
+		cancel()
+		for i := range l.Devices {
+			l.Devices[i].Vendor = v.Name
+		}
+		m := &State{}
+		if v.Own != nil {
+			h.open(v, m, l.Devices)
+		} else if !errors.Is(err, errNoCard) {
+			h.described(ctx, v, m, l, err)
+		}
+		s.Steps, s.Devices, s.file = append(s.Steps, m.Steps...), append(s.Devices, m.Devices...), cmp.Or(s.file, m.file)
+	}
+	switch {
+	case len(s.Steps) == 0:
+		s.Add("gpu-driver", "GPU driver", "", &Problem{What: "this machine has no GPU of NVIDIA, AMD or Intel that Linux can see",
+			Fix: "Check that the card is plugged in and has its own power cable. In a virtual machine, its host has to hand the card over", Command: "lspci -nn | grep -iE 'vga|3d|display|accelerator'"})
+		return
+	case slices.ContainsFunc(s.Devices, func(d Device) bool { return d.Reason == "" && !d.ByName() }): // graphics of the processor make up for no card
+		for _, x := range s.Steps {
+			if x.State == "error" { // of one card or one maker, and another one works
+				x.State, x.Ok = "warn", true
+			}
+		}
+	case s.Why() == "" && !slices.ContainsFunc(s.Devices, func(d Device) bool { return d.Reason == "" }): // every card is kept
+		s.Add("gpu-kept", "GPUs for services", "", errors.New("no GPU of this machine can be given to a service: "+s.Devices[0].Reason))
+	}
+	if err := h.update(ctx, func(all []claim) ([]claim, error) { return all, nil }); err != nil {
+		s.Add("gpu-claims", "GPUs in use", "", err)
+		for i := range s.Devices {
+			s.Devices[i].Reason = cmp.Or(s.Devices[i].Reason, err.Error())
+		}
+	}
+}
+
+// kept is why nobody gets a card, however well it runs: an admin wants that, or
+// this backend cannot give one like it. "" when somebody may get it.
+func (h *Host) kept(d Device) string {
+	for _, x := range h.Settings.GPUExclude {
+		if x = strings.TrimPrefix(x, h.vendor(d).Kind+"="); x == d.UUID || address(x) == d.bus || x != "" && x == d.card {
+			return "an admin took it out of use, in the settings of this backend (gpuExclude)"
+		}
+	}
+	if h.Refuse != nil {
+		return h.Refuse(d)
+	}
+	return ""
+}
+
+// open looks at the cards of a maker whose driver is part of Linux. Each has a
+// line of its own, since each may need something else.
+func (h *Host) open(v Vendor, s *State, devices []Device) {
+	for _, id := range slices.Sorted(maps.Keys(h.known)) { // what Linux does not list any more
+		d := h.known[id]
+		if d.Vendor == v.Name && !slices.ContainsFunc(devices, func(x Device) bool { return x.UUID == id || x.bus == d.bus }) { // a card that lost its driver goes by its place
+			d.Nodes = nil // it may be another card's by now
+			d.problem = &Problem{What: "Linux does not see it any more: it was taken out, or it stopped answering, mostly from heat or too little power", Fix: "If it is still built in, look at the kernel's log and restart the machine", Command: kernelLog}
+			devices = append(devices, d)
+		}
+	}
+	for _, d := range devices {
+		h.known[d.UUID] = d
+		id, name := "gpu-"+d.UUID, fmt.Sprintf("%s %s [%s]", v.Title, d, d.UUID)
+		if d.Reason = h.kept(d); d.Reason != "" {
+			s.Skip(id, name, d.Reason)
+		} else {
+			says := "It is " + strings.Join(d.Nodes, " ") + ", run by the driver " + d.Driver
+			if d.ByName() {
+				says += ". It is part of the processor, so only a service that asks for it by its name gets it"
+			}
+			if strings.HasPrefix(d.Model, noName) {
+				says += ". The packages libdrm-common and pci.ids know what it is called (libdrm and hwdata on other systems than Debian and Ubuntu), if they are new enough"
+			}
+			if !s.Add(id, name, says, d.problem) {
+				d.Reason = d.problem.Error()
+			}
+		}
+		s.Devices = append(s.Devices, d)
+	}
+}
+
+// described looks at the cards of a maker whose toolkit describes them in
+// device files.
+func (h *Host) described(ctx context.Context, v Vendor, s *State, l Listing, err error) {
 	s.Driver = l.Driver
 	names := map[string]int{}
 	for _, d := range l.Devices {
@@ -181,7 +288,7 @@ func (h *Host) fill(ctx context.Context, s *State) {
 	}
 	driver := s.Add("gpu-driver", "GPU driver", found, err)
 	var version string
-	exe, err := exec.LookPath(h.Vendor.Hooks[len(h.Vendor.Hooks)-1])
+	exe, err := exec.LookPath(v.Hooks[len(v.Hooks)-1])
 	if err != nil {
 		err = upgrade("NVIDIA's container toolkit is not installed. It describes the cards to containers")
 	} else if err = h.trust(exe); err == nil {
@@ -191,19 +298,19 @@ func (h *Host) fill(ctx context.Context, s *State) {
 	if h.Check != nil {
 		h.Check(ctx, s)
 	}
+	why := s.Why() // it keeps all of them away from everybody
 	if !driver || !toolkit {
 		s.Skip("gpu-file", "Device file", "Comes with the driver and the toolkit")
-		return
-	}
-	files, err := h.files()
-	if err != nil {
+	} else if files, err := h.files(v); err != nil {
 		s.Add("gpu-file", "Device file", "", err)
-		return
+		why = err.Error()
+	} else {
+		s.file = files[0].path
+		h.compare(ctx, v, s, &l, files)
 	}
-	s.file = files[0].path
-	h.compare(ctx, s, l, files)
-	if err := h.update(ctx, func(all []claim) ([]claim, error) { return all, nil }); err != nil {
-		s.Add("gpu-claims", "GPUs in use", "", err)
+	for _, d := range l.Devices {
+		d.Driver, d.Reason = l.Driver, cmp.Or(h.kept(d), why, d.Reason)
+		s.Devices = append(s.Devices, d)
 	}
 }
 
@@ -222,38 +329,26 @@ func (h *Host) missing() error {
 	return p
 }
 
-// compare holds the cards the driver lists against those the device files describe.
-func (h *Host) compare(ctx context.Context, s *State, l Listing, files []*file) {
+// compare holds the cards the driver lists against those the device files
+// describe, and says about each what keeps it from being given away.
+func (h *Host) compare(ctx context.Context, v Vendor, s *State, l *Listing, files []*file) {
 	var first error
-	good, seen, checked := 0, map[string]bool{}, map[string]error{}
-	if h.known == nil {
-		h.known = map[string]Device{}
-	}
-	add := func(d Device, err error) {
-		if err == nil {
-			good++
-		} else {
-			d.Reason, first = err.Error(), cmp.Or(first, err)
-		}
-		seen[d.UUID] = true
-		s.Devices = append(s.Devices, d)
-	}
-	for _, d := range l.Devices {
-		h.known[d.UUID] = d
-		if slices.Contains(h.Settings.GPUExclude, d.UUID) || slices.Contains(h.Settings.GPUExclude, h.id(d.UUID)) {
-			d.Reason, seen[d.UUID] = "an admin took it out of use, in the settings of this backend (gpuExclude)", true
-			s.Devices = append(s.Devices, d)
+	seen, checked := map[string]bool{}, map[string]error{}
+	for i := range l.Devices {
+		d := &l.Devices[i]
+		h.known[d.UUID], seen[d.UUID] = *d, true
+		if h.kept(*d) != "" {
 			continue
 		}
 		var err error
 		if d.Reason != "" {
 			err = errors.New(d.Reason)
-		} else if d.Part() && h.NoParts != "" {
-			err = errors.New(h.NoParts)
 		} else {
-			_, err = h.edits(ctx, files, []Device{d}, checked)
+			_, err = h.fromFiles(ctx, v, files, []Device{*d}, checked)
 		}
-		add(d, err)
+		if err != nil {
+			d.Reason, first = err.Error(), cmp.Or(first, err)
+		}
 	}
 	for _, f := range files { // what the driver does not list any more
 		for _, x := range f.Devices {
@@ -261,18 +356,63 @@ func (h *Host) compare(ctx context.Context, s *State, l Listing, files []*file) 
 				continue
 			}
 			d := h.known[x.Name]
-			d.UUID, d.Nodes = x.Name, nil // they may be another card's by now
+			d.Vendor, d.UUID, d.Nodes, seen[x.Name] = v.Name, x.Name, nil, true // its nodes may be another card's by now
+			if h.kept(d) != "" {
+				continue
+			}
 			what := fmt.Sprintf("the driver does not list %s any more. Either it was removed or split, or it stopped answering (\"fallen off the bus\", Xid 79), mostly from heat or too little power", d)
 			if l.Trouble != "" {
 				what += ". nvidia-smi says: " + l.Trouble
 			}
-			add(d, &Problem{What: what, Fix: "If it is still built in, restart the machine and look at the kernel's log. If it was removed or split, write the device file again", Command: renew(f.path)})
+			err := &Problem{What: what, Fix: "If it is still built in, restart the machine and look at the kernel's log. If it was removed or split, write the device file again", Command: renew(f.path)}
+			d.Reason, first = err.Error(), cmp.Or(first, error(err))
+			l.Devices = append(l.Devices, d)
 		}
 	}
 	s.Add("gpu-file", "Device file", s.file+" is up to date", first)
-	if step := s.Steps[len(s.Steps)-1]; first != nil && good > 0 { // the others work
-		step.State, step.Ok = "warn", true
+}
+
+// edits are what the chosen devices, all of one maker, bring to a container now.
+func (h *Host) edits(ctx context.Context, devices []Device) (*Edits, error) {
+	v := h.vendor(devices[0])
+	if v.Own == nil {
+		files, err := h.files(v) // read again: the driver may have been updated since the look
+		if err != nil {
+			return nil, err
+		}
+		return h.fromFiles(ctx, v, files, devices, map[string]error{})
 	}
+	e := &Edits{}
+	for _, d := range devices {
+		nodes, err := v.Own(d)
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range nodes {
+			if slices.ContainsFunc(e.Mounts, func(m specs.Mount) bool { return m.Destination == n.Path }) {
+				continue // one that cards share
+			}
+			from, err := h.make(n)
+			if err != nil {
+				return nil, fmt.Errorf("the device %s cannot be given to the container, because Kild could not make a node of its own for it: %w. Kild's agent has to run as root on the machine itself, not in a container there", n.Path, err)
+			}
+			e.Mounts = append(e.Mounts, specs.Mount{Destination: n.Path, Type: "bind", Source: from, Options: []string{"bind", "rprivate"}})
+			e.Rules = append(e.Rules, rule(n.Major, n.Minor))
+		}
+	}
+	return e, nil
+}
+
+func (h *Host) make(n Node) (string, error) {
+	if h.Make != nil {
+		return h.Make(n)
+	}
+	return makeNode(n)
+}
+
+// rule lets a container open a device. Making new nodes is left out.
+func rule(major, minor int64) specs.LinuxDeviceCgroup {
+	return specs.LinuxDeviceCgroup{Allow: true, Type: "c", Major: &major, Minor: &minor, Access: "rw"}
 }
 
 // update runs change on the claims of the whole machine, which know this
@@ -316,14 +456,11 @@ var errLeft = &Problem{What: "a process of this service's last start is still th
 // it did.
 func (h *Host) Take(ctx context.Context, container, workload string, r Request) (*Given, error) {
 	s := h.Look(ctx)
-	if why := s.Why(); why != "" {
+	if why := s.none(); why != "" {
 		return nil, fmt.Errorf("this machine cannot give a GPU to a service: %s", why)
 	}
-	files, err := h.files() // read again: the driver may have been updated since the look
-	if err != nil {
-		return nil, err
-	}
 	g := &Given{}
+	var err error
 	take := func(all []claim) ([]claim, error) {
 		own := func(x claim) bool { return x.Backend == h.Backend && x.Container == container }
 		if slices.ContainsFunc(all, func(x claim) bool { return own(x) && !x.Starting }) {
@@ -335,15 +472,15 @@ func (h *Host) Take(ctx context.Context, container, workload string, r Request) 
 			held[d.UUID] = slices.ContainsFunc(all, func(x claim) bool { return x.reaches(d) })
 		}
 		var err error
-		if g.Devices, err = Choose(h.Vendor.Name, s.Devices, held, r); err != nil {
+		if g.Devices, err = Choose(s.Devices, held, r); err != nil {
 			return nil, err
 		}
 		x := claim{Backend: h.Backend, Container: container, Workload: workload, Starting: true, PID: os.Getpid(), Since: time.Now().UnixMilli()}
 		x.Began = began(h.proc(), x.PID)
 		for _, d := range g.Devices {
-			x.GPUs, x.Nodes, g.IDs = append(x.GPUs, d.UUID), append(x.Nodes, d.Nodes...), append(g.IDs, h.id(d.UUID))
+			x.GPUs, x.Nodes, g.IDs = append(x.GPUs, d.UUID), append(x.Nodes, d.Nodes...), append(g.IDs, h.id(d))
 		}
-		if g.Edits, err = h.edits(ctx, files, g.Devices, map[string]error{}); err != nil {
+		if g.Edits, err = h.edits(ctx, g.Devices); err != nil {
 			return nil, err
 		}
 		starts.Store(h.start(container), true)
@@ -404,10 +541,16 @@ func (h *Host) Support(ctx context.Context) *containerv1.GpuSupport {
 		return &containerv1.GpuSupport{Reason: Off}
 	}
 	s, _ := h.now(ctx)
-	if why := s.Why(); why != "" {
+	if why := s.none(); why != "" {
 		return &containerv1.GpuSupport{Reason: why}
 	}
-	return &containerv1.GpuSupport{Ready: true, Vendors: []string{h.Vendor.Name}}
+	sup := &containerv1.GpuSupport{Ready: true}
+	for _, d := range s.Devices {
+		if d.Reason == "" && !slices.Contains(sup.Vendors, d.Vendor) {
+			sup.Vendors = append(sup.Vendors, d.Vendor)
+		}
+	}
+	return sup
 }
 
 // List is the machine's GPUs, each with the workload that has it.
@@ -416,7 +559,7 @@ func (h *Host) List(ctx context.Context) []*containerv1.Gpu {
 		return nil
 	}
 	s, _ := h.now(ctx)
-	holder, why := map[string]string{}, s.Why()
+	holder, why := map[string]string{}, ""
 	if len(s.Devices) > 0 {
 		err := h.update(ctx, func(all []claim) ([]claim, error) {
 			for _, d := range s.Devices {
@@ -427,14 +570,14 @@ func (h *Host) List(ctx context.Context) []*containerv1.Gpu {
 			return all, nil
 		})
 		if err != nil {
-			why = cmp.Or(why, err.Error())
+			why = err.Error()
 		}
 	}
 	var out []*containerv1.Gpu
 	for _, d := range s.Devices {
 		reason := cmp.Or(d.Reason, why)
-		out = append(out, &containerv1.Gpu{Id: h.id(d.UUID), Uuid: d.UUID, Vendor: h.Vendor.Name, Model: d.Model, MemoryBytes: d.Memory, Driver: s.Driver,
-			Holder: holder[d.UUID], Healthy: reason == "", Reason: reason})
+		out = append(out, &containerv1.Gpu{Id: h.id(d), Uuid: d.UUID, Vendor: d.Vendor, Model: d.Model, MemoryBytes: d.Memory, Driver: d.Driver,
+			Holder: holder[d.UUID], Healthy: reason == "", Reason: reason, ByName: d.ByName()})
 	}
 	return out
 }

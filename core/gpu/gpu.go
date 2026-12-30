@@ -7,11 +7,12 @@
 //
 //   - One card belongs to one container, over all backends of the machine
 //     (claims.go).
-//   - What a container gets is read from the device file (CDI) the maker's
-//     toolkit wrote about this machine, and only what cdi.go lists is taken
-//     from it: the nodes the driver says are this card's now, files of the
-//     driver nobody can write to, and hooks that run inside the container's
-//     namespaces.
+//   - A container gets the device nodes the driver says are its card's now, and
+//     no other card's. AMD's and Intel's cards need nothing else of the machine
+//     (drm.go). NVIDIA's need files of the driver and hooks, which a device file
+//     (CDI) names that NVIDIA's toolkit wrote about this machine, and only what
+//     cdi.go lists is taken from it: files nobody can write to, and hooks that
+//     run inside the container's namespaces.
 //   - Device files and the programs their hooks start belong to root and are
 //     closed to everybody else, and the toolkit is not one with a known way out
 //     of the container (MinToolkit).
@@ -20,6 +21,7 @@ package gpu
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -44,8 +46,19 @@ const Label = "kild.gpus"
 
 // Vendor is a maker of GPUs.
 type Vendor struct {
-	Name string // as in GpuRequest.vendor
-	Kind string // the kind of its device files
+	Name  string // as in GpuRequest.vendor
+	Title string // as people write it
+	Kind  string // of the names of its cards, "<kind>=<uuid>"
+	// List asks for the cards of this machine. errNoCard: it has none of this maker.
+	List func(ctx context.Context) (Listing, error)
+	// Try is what the checklist's container runs to use its card, Tried what
+	// that shows.
+	Try   []string
+	Tried string
+	// Own are the device nodes of one card now, for a maker whose cards need
+	// nothing else. nil: device files say what they need, within the next four.
+	Own func(d Device) ([]Node, error)
+
 	// Nodes are the device nodes every container with a card needs beside the
 	// card's own (Device.Nodes), Extra those it may have too. No other one is
 	// ever given.
@@ -55,40 +68,64 @@ type Vendor struct {
 	Files []string
 	// Hooks are the programs its device files may start.
 	Hooks []string
-	// List asks for the cards of this machine.
-	List func(ctx context.Context) (Listing, error)
 }
 
-// Listing is what a maker's own tool says about this machine.
+// Listing is what is known about a maker's cards in this machine.
 type Listing struct {
-	Driver  string // its version
+	Driver  string // its version, for a driver that all cards share
 	Devices []Device
-	Trouble string // what it said about cards it could not list
+	Trouble string // what was said about cards that could not be listed
 }
 
-// NVIDIA is the only maker until D383.
+// NVIDIA's cards need its driver, which is no part of Linux, and its toolkit.
 var NVIDIA = Vendor{
-	Name: "nvidia", Kind: "nvidia.com/gpu",
+	Name: "nvidia", Title: "NVIDIA", Kind: "nvidia.com/gpu",
+	List: func(ctx context.Context) (Listing, error) { return smi(ctx, "/") },
+	Try:  []string{"nvidia-smi", "-L"}, Tried: "nvidia-smi ran in it",
 	Nodes: []string{"/dev/nvidiactl", "/dev/nvidia-uvm"}, Extra: []string{"/dev/nvidia-uvm-tools"},
 	Files: []string{"/usr/", "/lib/", "/lib64/", "/bin/", "/sbin/", "/etc/OpenCL/", "/etc/X11/", "/etc/egl/", "/etc/glvnd/", "/etc/nvidia/", "/etc/vulkan/"},
 	Hooks: []string{"nvidia-cdi-hook", "nvidia-ctk"},
-	List:  func(ctx context.Context) (Listing, error) { return smi(ctx, "/") },
 }
+
+// Vendors are the makers Kild knows.
+var Vendors = []Vendor{NVIDIA, AMD, Intel}
+
+// errNoCard: a maker has no card in this machine, so the checklist does not mention it.
+var errNoCard = errors.New("this machine has no such card")
 
 // Device is a GPU, or a part of one that its admin split (MIG).
 type Device struct {
-	UUID   string // "GPU-…", for a part "MIG-…"
+	Vendor string // Vendor.Name
+	UUID   string // "GPU-…", for a part "MIG-…"; for a card without a number of its own its place, "0000:03:00.0"
 	Model  string // "GeForce RTX 4090"; "" when only the device file knows it
-	Memory uint64 // bytes
-	Reason string // why nobody can have it, "" when somebody can
+	Memory uint64 // bytes; 0: not known, or it uses the machine's
+	Driver string // its version
+	// Builtin: it is part of the machine's processor.
+	Builtin bool
+	Reason  string // why nobody can have it, "" when somebody can
 	// Nodes are the device nodes that lead to this one and to no other, by what
 	// the driver says now. A device file may be older than the last card that
 	// was added, and then its nodes are another card's.
 	Nodes []string
+
+	bus     string // its place in the machine (PCI)
+	card    string // the UUID of the card that a part belongs to
+	problem error  // why it does not run, with what helps
+}
+
+// Node is a device node a container gets, by its numbers on this machine.
+type Node struct {
+	Path         string // in the container, and by its usual rights on the machine
+	Major, Minor int64
 }
 
 // Part tells a part of a card from a whole one.
 func (d Device) Part() bool { return strings.HasPrefix(d.UUID, "MIG-") }
+
+// ByName reports whether only a service that names its model gets the device.
+// Who asks for "a GPU" means neither a part of one nor the graphics that come
+// with the processor.
+func (d Device) ByName() bool { return d.Part() || d.Builtin }
 
 func (d Device) String() string {
 	switch {
@@ -118,6 +155,9 @@ func (r Request) String() string {
 	} else if r.Count != 1 {
 		what = "GPUs"
 	}
+	if r.Vendor != "" {
+		what += " (" + r.Vendor + ")"
+	}
 	return strconv.Itoa(r.Count) + " " + what
 }
 
@@ -126,11 +166,13 @@ var (
 	withMemory = regexp.MustCompile(`(?i)^(.*\S)\s+(\d+)\s*(?:GB|GiB|G)$`)
 )
 
-// plain is a model's name without case, spaces, dashes and the names of
-// NVIDIA's product lines, which people leave out.
+// brands are what people leave out of a model's name.
+var brands = []string{"nvidia", "geforce", "tesla", "quadro", "amd", "radeon", "instinct", "intel", "arc"}
+
+// plain is a model's name without case, spaces, dashes and the brands at its beginning.
 func plain(model string) string {
 	w := words.FindAllString(strings.ToLower(model), -1)
-	for len(w) > 1 && slices.Contains([]string{"nvidia", "geforce", "tesla", "quadro"}, w[0]) {
+	for len(w) > 1 && slices.Contains(brands, w[0]) {
 		w = w[1:]
 	}
 	return strings.Join(w, "")
@@ -138,10 +180,10 @@ func plain(model string) string {
 
 // Is reports whether the device is what a request calls model: the whole name,
 // so that an RTX 4070 is not an RTX 4070 Ti, and after it the memory if two
-// cards share a name. A part of a card is only ever taken by its own name.
+// cards share a name. "" is any that ByName leaves.
 func (d Device) Is(model string) bool {
 	if model == "" {
-		return !d.Part()
+		return !d.ByName()
 	}
 	if plain(model) == plain(d.Model) {
 		return true
@@ -155,40 +197,54 @@ func (d Device) Is(model string) bool {
 	return math.Abs(want-float64(d.Memory)/(1<<30)) <= want*0.08
 }
 
-// Choose picks the devices for a request among those nobody holds. Its errors
-// go to the person who deploys, so they never say who has the others.
-func Choose(vendor string, devices []Device, held map[string]bool, r Request) ([]Device, error) {
-	if r.Vendor != "" && !strings.EqualFold(r.Vendor, vendor) {
-		return nil, fmt.Errorf("this service asks for a GPU of %q, and Kild can only give those of %s here. Leave the maker out, or set it to %s", r.Vendor, vendor, vendor)
-	}
+// Choose picks the devices for a request among those nobody holds, all of one
+// maker. Its errors go to the person who deploys, so they never say who has the
+// others.
+func Choose(devices []Device, held map[string]bool, r Request) ([]Device, error) {
 	var free []Device
-	var models, broken []string
+	var models, named, makers, broken []string
+	add := func(list *[]string, s string) {
+		if !slices.Contains(*list, s) {
+			*list = append(*list, s)
+		}
+	}
 	fit, used := 0, 0
 	for _, d := range devices {
-		if d.Model != "" && !slices.Contains(models, d.String()) {
-			models = append(models, d.String())
+		if d.Model != "" {
+			add(&models, d.String())
 		}
-		switch {
-		case !d.Is(r.Model):
+		if r.Vendor != "" && !strings.EqualFold(r.Vendor, d.Vendor) {
 			continue
+		}
+		if !d.Is(r.Model) {
+			if r.Model == "" {
+				add(&named, d.String())
+			}
+			continue
+		}
+		fit++
+		switch {
 		case held[d.UUID]:
 			used++
 		case d.Reason != "":
 			broken = append(broken, d.Reason)
+			continue
 		default:
 			free = append(free, d)
 		}
-		fit++
+		add(&makers, d.Vendor)
 	}
 	switch {
+	case len(makers) > 1:
+		return nil, fmt.Errorf("this service asks for %s, and this machine has cards of more than one maker: %s. A program is made for one of them, so set the maker or the model in the service's GPU setting", r, strings.Join(makers, ", "))
 	case len(free) >= r.Count:
 		return free[:r.Count], nil
 	case len(devices) == 0:
 		return nil, fmt.Errorf("this service asks for %s, and this machine has no GPU", r)
-	case fit == 0 && r.Model == "":
-		return nil, fmt.Errorf("this service asks for %s, and this machine only has parts of cards: %s. Choose one of them by its name", r, strings.Join(models, ", "))
+	case fit == 0 && len(named) > 0:
+		return nil, fmt.Errorf("this service asks for %s, and this machine only has %s. A part of a card, and graphics that are built into a processor, go to services that ask for them by name, so set one of them as the model", r, strings.Join(named, ", "))
 	case fit == 0:
-		return nil, fmt.Errorf("this service asks for %s, and this machine has none. It has: %s. Choose one of them, or any model", r, strings.Join(models, ", "))
+		return nil, fmt.Errorf("this service asks for %s, and this machine has none. It has: %s. Choose one of them", r, strings.Join(models, ", "))
 	}
 	why := fmt.Sprintf("this service asks for %s, and %d of %d here can be given to it", r, len(free), fit)
 	if used > 0 {
@@ -200,12 +256,13 @@ func Choose(vendor string, devices []Device, held map[string]bool, r Request) ([
 	return nil, fmt.Errorf("%s. Stop a service that has one, ask for fewer, or choose another model", why)
 }
 
-// steers reports whether a variable asks NVIDIA's toolkit for devices or
-// changes what its hooks do. The others (NVIDIA_DRIVER_CAPABILITIES,
-// NVIDIA_REQUIRE_CUDA) only describe an image.
+// steers reports whether a variable asks NVIDIA's or AMD's toolkit for devices
+// or changes what NVIDIA's hooks do. The others (NVIDIA_DRIVER_CAPABILITIES,
+// NVIDIA_REQUIRE_CUDA) only describe an image, or choose among the cards a
+// program has (ROCR_VISIBLE_DEVICES, ZE_AFFINITY_MASK). Intel has no toolkit.
 func steers(name string) bool {
 	switch name {
-	case Visible, "NVIDIA_MIG_CONFIG_DEVICES", "NVIDIA_MIG_MONITOR_DEVICES", "NVIDIA_IMEX_CHANNELS", "NVIDIA_GPU_MEMORY_REQUEST", "NVIDIA_GPU_MEMORY_LIMIT":
+	case Visible, "NVIDIA_MIG_CONFIG_DEVICES", "NVIDIA_MIG_MONITOR_DEVICES", "NVIDIA_IMEX_CHANNELS", "NVIDIA_GPU_MEMORY_REQUEST", "NVIDIA_GPU_MEMORY_LIMIT", "AMD_VISIBLE_DEVICES":
 		return true
 	}
 	return strings.HasPrefix(name, "NVIDIA_CTK_") || strings.HasPrefix(name, "DOCKER_RESOURCE_") // the second: Docker Swarm's way
@@ -219,7 +276,8 @@ const Visible = "NVIDIA_VISIBLE_DEVICES"
 // Void are the variables that take back what others, of an image or a service,
 // ask for. An image with CUDA_VERSION and without Visible is from the time
 // before it, and gets every card. All of the toolkit's ways to give devices end
-// at the word "void" (its internal/config/image/cuda_image.go).
+// at the word "void" (its internal/config/image/cuda_image.go), and AMD's finds
+// no card of that name.
 func Void(env []string) []string {
 	var out []string
 	for _, kv := range env {
@@ -260,7 +318,7 @@ func Ignored(env map[string]string) []string {
 }
 
 // IgnoredNote is what a service is told about such a variable.
-const IgnoredNote = "Kild takes this variable away: it would ask NVIDIA's toolkit for GPUs behind Kild's back. Use the service's GPU setting instead"
+const IgnoredNote = "Kild takes this variable away: it would ask the toolkit of the GPU's maker for GPUs behind Kild's back. Use the service's GPU setting instead"
 
 // Settings are a backend's settings for GPUs.
 type Settings struct {
@@ -272,7 +330,7 @@ type Settings struct {
 	GPURefreshMs  int      `json:"gpuRefreshMs"`
 }
 
-// Timeout is how long one program of NVIDIA's may take.
+// Timeout is how long one program of NVIDIA's, or the checklist's container, may take.
 func (s Settings) Timeout() time.Duration {
 	return time.Duration(cmp.Or(s.GPUTimeoutMs, 30_000)) * time.Millisecond
 }
@@ -297,20 +355,20 @@ func (s Settings) TestImage() string {
 // SettingsSchema are the properties of Settings in a backend's instance schema.
 const SettingsSchema = `
     "gpu": {"type": "boolean", "default": false, "title": "Give GPUs to services",
-      "description": "Services may ask for the GPUs of this machine, once their project is allowed to. Only for projects whose code you trust: the GPU's driver runs in this machine's kernel, and a container with a GPU talks to it directly. Test connection checks the driver, NVIDIA's toolkit and the device file, and says what is missing.",
+      "description": "Services may ask for the NVIDIA, AMD and Intel GPUs of this machine, once their project is allowed to. Only for projects whose code you trust: the GPU's driver runs in this machine's kernel, and a container with a GPU talks to it directly. Test connection checks the cards and their drivers, for NVIDIA also its toolkit and device file, and says what is missing.",
       "x-ui": {"group": "GPUs", "order": 86}},
-    "gpuExclude": {"type": "array", "items": {"type": "string", "pattern": "^(nvidia\\.com/gpu=)?(GPU|MIG)-[0-9a-zA-Z-]+$"}, "uniqueItems": true, "default": [], "title": "GPUs taken out of use",
-      "description": "Ids of cards that no service gets, for example one that drives a screen. nvidia-smi -L lists them. A service that has one keeps it until it is deployed again.",
+    "gpuExclude": {"type": "array", "items": {"type": "string", "pattern": "^((nvidia|amd|intel)\\.com/gpu=)?((GPU|MIG)-[0-9a-zA-Z-]+|[0-9a-fA-F]{4,8}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-7])$"}, "uniqueItems": true, "default": [], "title": "GPUs taken out of use",
+      "description": "Cards that no service gets, for example one that drives a screen, by their ids or by their places in the machine, such as 0000:03:00.0. Test connection shows the ids of AMD's and Intel's cards, nvidia-smi -L those of NVIDIA's. The parts of a card go with it. A service that has one keeps it until it is deployed again.",
       "x-ui": {"group": "GPUs", "order": 86.1, "widget": "stringlist"}},
     "gpuMinToolkit": {"type": "string", "default": "` + MinToolkit + `", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$", "title": "Oldest NVIDIA Container Toolkit",
       "description": "Its programs run as root on this machine whenever a container with a GPU starts. Up to 1.19.0 a prepared image can take over the machine through them (CVE-2026-24260), so Kild uses nothing older than ` + MinToolkit + `, whatever is set here.",
       "x-ui": {"group": "GPUs", "order": 86.3, "advanced": true}},
     "gpuTestImage": {"type": "string", "default": "docker.io/library/ubuntu:24.04", "title": "Image of the test container",
-      "description": "Test connection starts it with one free GPU and runs nvidia-smi in it. It needs glibc: Alpine images do not work.",
+      "description": "Test connection starts it with one free GPU of each maker and tries that in it: with nvidia-smi for NVIDIA, by opening the card for AMD and Intel. NVIDIA's program needs glibc, so an Alpine image does not work.",
       "x-ui": {"group": "GPUs", "order": 86.4, "advanced": true}},
-    "gpuTimeoutMs": {"type": "integer", "default": 30000, "minimum": 1000, "maximum": 600000, "title": "Time limit for NVIDIA's programs",
-      "description": "How long nvidia-smi and each hook of the toolkit may take. A driver that hangs shows here first.",
+    "gpuTimeoutMs": {"type": "integer", "default": 30000, "minimum": 1000, "maximum": 600000, "title": "Time limit for a GPU's answer",
+      "description": "How long nvidia-smi, each hook of NVIDIA's toolkit and the test container may take. A driver that hangs shows here first.",
       "x-ui": {"group": "GPUs", "order": 86.5, "unit": "ms", "advanced": true}},
     "gpuRefreshMs": {"type": "integer", "default": 10000, "minimum": 1000, "maximum": 3600000, "title": "Keep the list of GPUs for",
-      "description": "nvidia-smi is asked again when its answer is older than this.",
+      "description": "The machine's cards are looked at again when the last answer is older than this.",
       "x-ui": {"group": "GPUs", "order": 86.6, "unit": "ms", "advanced": true}},`

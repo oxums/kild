@@ -334,18 +334,15 @@ func TestGPUSpec(t *testing.T) {
 	s := &containerv1.WorkloadSpec{WorkloadId: "w", Image: &containerv1.Image{Ref: "alpine"}, Env: map[string]string{"A": "1", gpu.Visible: "all"}, Resources: &containerv1.Resources{MemoryBytes: 64 << 20}}
 	img := ocispec.ImageConfig{Cmd: []string{"sh"}, Env: []string{"NVIDIA_VISIBLE_DEVICES=all", "NVIDIA_CTK_DEBUG=true"}}
 	e := &gpu.Edits{Env: []string{"CARD=1", gpu.Visible + "=void"}, Devices: []specs.LinuxDevice{{Path: "/dev/nvidia1", Type: "c", Major: 195, Minor: 1}},
+		Rules:  []specs.LinuxDeviceCgroup{{Allow: true, Type: "c", Major: new(int64(195)), Minor: new(int64(1)), Access: "rw"}},
 		Mounts: []specs.Mount{{Destination: "/usr/lib/libcuda.so", Type: "bind", Source: "/usr/lib/libcuda.so", Options: []string{"bind", "ro"}}}, Hooks: []specs.Hook{{Path: "/usr/bin/nvidia-cdi-hook"}}}
 	without, with := buildOCI(t, s, c, img), buildOCI(t, s, c, img, e)
 	assertUnprivileged(t, "without a GPU", without, c)
 	if env := without.Process.Env; !slices.Contains(env, gpu.Visible+"=void") || slices.ContainsFunc(env, func(kv string) bool { return strings.HasSuffix(kv, "=all") || strings.HasPrefix(kv, "NVIDIA_CTK_") }) {
 		t.Errorf("without a GPU the variables are %q", env)
 	}
-	rules := with.Linux.Resources.Devices[len(without.Linux.Resources.Devices):]
-	if len(rules) != 1 || !rules[0].Allow || rules[0].Type != "c" || *rules[0].Major != 195 || *rules[0].Minor != 1 || rules[0].Access != "rw" {
-		t.Errorf("its rules are %+v", rules)
-	}
-	if !reflect.DeepEqual(with.Linux.Devices, e.Devices) || !reflect.DeepEqual(with.Hooks, &specs.Hooks{CreateContainer: e.Hooks}) || !reflect.DeepEqual(with.Mounts[len(without.Mounts):], e.Mounts) {
-		t.Errorf("it has the devices %v, the hooks %v and the mounts %v", with.Linux.Devices, with.Hooks, with.Mounts)
+	if !reflect.DeepEqual(with.Linux.Resources.Devices[len(without.Linux.Resources.Devices):], e.Rules) || !reflect.DeepEqual(with.Linux.Devices, e.Devices) || !reflect.DeepEqual(with.Hooks, &specs.Hooks{CreateContainer: e.Hooks}) || !reflect.DeepEqual(with.Mounts[len(without.Mounts):], e.Mounts) {
+		t.Errorf("it has the devices %v, the rules %v, the hooks %v and the mounts %v", with.Linux.Devices, with.Linux.Resources.Devices, with.Hooks, with.Mounts)
 	}
 	with.Linux.Devices, with.Linux.Resources.Devices, with.Hooks, with.Mounts = without.Linux.Devices, without.Linux.Resources.Devices, without.Hooks, with.Mounts[:len(without.Mounts)]
 	with.Process.Env = slices.DeleteFunc(with.Process.Env, func(kv string) bool { return kv == "CARD=1" })

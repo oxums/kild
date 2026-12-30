@@ -50,10 +50,11 @@ type Flavor struct {
 	StartFailed func(handle string, since time.Time, err error) (log []string, out error)
 	// VM: each workload is a virtual machine of its own (vm.go), and none gets a GPU.
 	VM VM
-	// GPU adds what the flavor's runtime needs for GPUs to the checklist, from
-	// the whole config raw. NoGPUParts is why it cannot give a part of a card.
-	GPU        func(ctx context.Context, raw json.RawMessage, s *gpu.State)
-	NoGPUParts string
+	// GPU adds what the flavor's runtime needs for NVIDIA's GPUs to the
+	// checklist, from the whole config raw. NoGPU is why it cannot give such a
+	// device, "" when it can.
+	GPU   func(ctx context.Context, raw json.RawMessage, s *gpu.State)
+	NoGPU func(d gpu.Device) string
 }
 
 // NewFlavor is the Factory of a backend built on this runtime library.

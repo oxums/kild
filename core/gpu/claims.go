@@ -13,7 +13,17 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	specs "github.com/opencontainers/runtime-spec/specs-go"
 )
+
+// nodesDir has nodes of Kild's own for the cards of makers that need nothing
+// else (Vendor.Own). Most systems let only one group of their users open a card,
+// and nobody in a container with a user namespace is in it, so these are open to
+// everybody. On the machine nobody but root gets into the folder, and what a
+// container may open its cgroup decides. It is below /dev because devices do not
+// work in /run, and like that it is empty after a restart.
+const nodesDir = "/dev/kild-gpus"
 
 // One card, one container, over every backend of the machine. c/container and
 // c/gvisor each see only their own containers, so each writes down what those
@@ -55,21 +65,38 @@ func (x claim) reaches(d Device) bool {
 	if slices.Contains(x.GPUs, d.UUID) {
 		return true
 	}
-	if len(d.Nodes) == 0 {
-		return false
+	own := d.Nodes
+	if len(own) > 0 && d.Part() && slices.ContainsFunc(x.GPUs, func(uuid string) bool { return Device{UUID: uuid}.Part() }) {
+		own = own[len(own)-1:] // parts of a card share the others, each has a right of its own
 	}
-	own := d.Nodes[0] // the card
-	if d.Part() && slices.ContainsFunc(x.GPUs, func(uuid string) bool { return Device{UUID: uuid}.Part() }) {
-		own = d.Nodes[len(d.Nodes)-1] // parts of a card share it, each has a right of its own
-	}
-	return slices.Contains(x.Nodes, own)
+	return slices.ContainsFunc(own, func(n string) bool { return slices.Contains(x.Nodes, n) })
 }
 
 // Container is one of a backend's containers.
 type Container struct {
 	Workload string
 	Devices  []string // from Label
-	Nodes    []string // the device nodes in its spec, if it has Devices
+	Nodes    []string // NodesIn, if it has Devices
+}
+
+// NodesIn are the devices that core/gpu gave a container, by their usual paths,
+// read from the spec it was made with (OCI, as JSON).
+func NodesIn(spec []byte) ([]string, error) {
+	var s struct {
+		Mounts []specs.Mount
+		Linux  struct{ Devices []specs.LinuxDevice }
+	}
+	err := json.Unmarshal(spec, &s)
+	var out []string
+	for _, d := range s.Linux.Devices {
+		out = append(out, d.Path)
+	}
+	for _, m := range s.Mounts {
+		if strings.HasPrefix(m.Source, nodesDir+"/") {
+			out = append(out, m.Destination)
+		}
+	}
+	return out, err
 }
 
 type claims struct {

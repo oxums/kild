@@ -15,7 +15,7 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- rows are spring-animated motion.divs with context menus, which <tr> cannot be */
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, ArrowUpRight, ChartSpline, Copy, Ellipsis, Eye, EyeOff, Filter, ListRestart, RotateCw, ShieldOff, Telescope } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, ChartSpline, Copy, Ellipsis, Eye, EyeOff, Filter, ListRestart, RefreshCw, RotateCw, ShieldOff, Telescope } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { useAppContext } from "@/app/context";
@@ -57,6 +57,11 @@ export function AnalyticsTab({ envId, resource }: { envId: string; resource: Res
   const q = useQuery({ queryKey: analyticsKey.view(resource.id, range), queryFn: () => analyticsApi.view(resource.id, range), placeholderData: keepPreviousData });
   const v = q.data;
   const qc = useQueryClient();
+  const [turning, setTurning] = useState(false); // to the end of its turn, however fast the answer is
+  const refresh = () => {
+    setTurning(true);
+    void q.refetch();
+  };
 
   const recount = async () => {
     const ok = await confirm({
@@ -88,6 +93,7 @@ export function AnalyticsTab({ envId, resource }: { envId: string; resource: Res
         <Button size="xs" variant="ghost" icon={Filter} onClick={() => setEditing(true)}>
           Filters
         </Button>
+        <IconButton label="Refresh" size="icon-sm" icon={RefreshCw} onClick={refresh} className={cn(turning && "[&_svg]:animate-spin")} onAnimationIteration={() => !q.isFetching && setTurning(false)} />
         <DropdownMenu align="end" entries={more} trigger={<IconButton label="More" size="icon-sm" icon={Ellipsis} />} />
       </div>
       {q.isError && !v ? (

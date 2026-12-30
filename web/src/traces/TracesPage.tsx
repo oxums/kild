@@ -4,7 +4,7 @@
 // outliers stand out, hovering a dot highlights its row and clicking opens it.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { CircleAlert, Copy, Filter, Link2, ScrollText, Search, Waypoints, X } from "lucide-react";
+import { Box, CircleAlert, Copy, Filter, Globe, Laptop, Link2, ScrollText, Search, Waypoints, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { setAppContext } from "@/app/context";
 import { tracesRoute, type TracesSearch } from "@/app/router";
@@ -29,6 +29,7 @@ import { fmtUs, isTraceRange, TRACE_RANGES, traceQuerySuggestions, type TraceRan
 import { EnvSelect, useNow, useProjectEnv, useServiceColor } from "./parts";
 import { useObsSetting } from "./settings";
 import { getSetting } from "@/settings/store";
+import { CommandLine } from "@/screens/doctor-parts";
 import { MetricsTabs } from "@/screens/MetricsTabs";
 import type { TraceSummary } from "./types";
 
@@ -147,22 +148,55 @@ export function TracesPage() {
       {res.error ? (
         <EmptyState icon={Waypoints} title="Couldn't search traces" body={errText(res.error)} action={<Button onClick={() => res.refetch()}>Try again</Button>} />
       ) : res.data && !items.length ? (
-        <EmptyState
-          icon={Waypoints}
-          title={filtered ? "No traces match" : "No traces yet"}
-          body={
-            filtered
-              ? `Nothing in the last ${range} matches these filters. Widen the range, or clear a filter.`
-              : "Kild's router starts a span for every request. Services instrumented with OpenTelemetry send theirs automatically: Kild sets the OTEL_* variables in every container. To send from your machine, right-click a service and pick Copy OTEL variables, or run `kild otel <service>`."
-          }
-          action={filtered ? <Button onClick={() => go({ service: undefined, q: undefined, min: undefined, errors: undefined, range: "24h" })}>Clear filters, last 24h</Button> : undefined}
-        />
+        filtered ? (
+          <EmptyState
+            icon={Waypoints}
+            title="No traces match"
+            body={`Nothing in the last ${range} matches these filters. Widen the range, or clear a filter.`}
+            action={<Button onClick={() => go({ service: undefined, q: undefined, min: undefined, errors: undefined, range: "24h" })}>Clear filters, last 24h</Button>}
+          />
+        ) : (
+          <NoTraces />
+        )
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           <Scatter projectId={projectId} items={items} span={TRACE_RANGES[range]} hover={hover} onHover={setHover} onOpen={open} loading={!res.data} />
           <TraceList items={items} loading={!res.data} hover={hover} onHover={setHover} onOpen={open} projectId={projectId} names={names} onFilter={go} />
         </div>
       )}
+    </div>
+  );
+}
+
+/** Nothing yet: the three places traces come from, the one that needs a hand last. */
+function NoTraces() {
+  const row = "grid grid-cols-[1.25rem_1fr] items-start gap-x-2.5 px-3 py-2.5 text-[13px] leading-5";
+  return (
+    <div className="flex flex-col items-center">
+      <div className="-mb-6">
+        <EmptyState icon={Waypoints} title="No traces yet" />
+      </div>
+      <ul className="k-rise w-full max-w-96 divide-y divide-line rounded-lg bg-surface shadow-[inset_0_0_0_1px_var(--color-line)]">
+        <li className={row}>
+          <Globe aria-hidden size={15} strokeWidth={1.8} className="mt-0.5 text-fg-muted" />
+          <span className="text-fg-muted">
+            <span className="text-fg">Every request</span> to your services is traced
+          </span>
+        </li>
+        <li className={row}>
+          <Box aria-hidden size={15} strokeWidth={1.8} className="mt-0.5 text-fg-muted" />
+          <span className="text-fg-muted">
+            <span className="text-fg">OpenTelemetry</span> in a service reports here by itself
+          </span>
+        </li>
+        <li className={row}>
+          <Laptop aria-hidden size={15} strokeWidth={1.8} className="mt-0.5 text-fg-muted" />
+          <div className="min-w-0 text-fg-muted">
+            <span className="text-fg">Your machine</span> can send too, as a service
+            <CommandLine command="kild otel <service>" className="mt-1.5" />
+          </div>
+        </li>
+      </ul>
     </div>
   );
 }

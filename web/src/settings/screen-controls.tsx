@@ -12,6 +12,7 @@ import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
 import { LimitControl } from "@/buildlimits/LimitControl";
 import { AiWidget } from "./ai/controls";
+import { HostsControl } from "./hosts/HostsControl";
 import { formatTime, fromMs, nearestStop, numberIn, parseLadder, parseTime, snapPoints, spokenTime, timeBase, toMs, UNIT_MS, unitFor } from "./duration";
 import { InstanceControl } from "./instance-control";
 import { exactHuman, formatHuman, humanUnit, parseHuman } from "./number-format";
@@ -26,6 +27,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 export function SettingControl({ def, value, onChange, id, scope }: { def: SettingDef; value: unknown; onChange: Change; id: string; scope?: string }) {
   if (def.widget?.startsWith("ai-")) return <AiWidget def={def} value={value} onChange={onChange} id={id} scope={scope} />;
   if (def.widget === "build-limit") return <LimitControl def={def} value={Number(value)} onChange={onChange} id={id} scope={scope} />;
+  if (def.widget === "hosts") return <HostsControl def={def} value={value} onChange={onChange} id={id} />;
   if (def.widget === "textarea") return <NotesControl id={id} value={String(value ?? "")} onChange={onChange} />;
   if (def.widget?.startsWith("instance:"))
     return <InstanceControl def={def} value={value} onChange={onChange} id={id} fallback={<TextControl id={id} value={String(value ?? "")} onChange={onChange} />} />;

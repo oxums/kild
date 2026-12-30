@@ -105,12 +105,12 @@ Log lines, alert texts and request bodies can be written by strangers, and a str
 
 - The event reaches the agent as quoted data, with your project's secrets masked, apart from your prompt.
 - The sandbox holds no variables of your project and no key of the forge or the model. Kild's server asks the model, and Kild's server opens the pull request.
-- The sandbox reaches only the hosts in `coding.egress.allow`: the forges and the package registries, plus your repository's own host. If a command needs another one, the transcript names the host and the setting.
+- The sandbox reaches only the hosts in **Hosts coding sandboxes reach** (`coding.egress.allow`): the forges and the package registries of most languages, plus your repository's own host. If a command needs another one, the transcript names the host and the setting.
 - Files that run in CI, and Kild's own project file, are in `coding.protected_paths`. When an automation changes one, nothing opens until a person has read the change and pressed **Open pull request**. Your CI also runs other code of the repository, such as the scripts in `package.json`: add those files to the list when the CI of a pull request can reach secrets.
 - Pull requests from forks start nothing: not their previews, not what a scan finds in their images, and not a message of your forge about one that a script sends to an incoming address (GitHub, Gitea, Forgejo, GitLab and Bitbucket).
 
 <Aside type="note">
-Read these pull requests as you would a stranger's. Two paths stay open to an agent that was talked into something: what it writes into the pull request itself, and the hosts on the list, some of which accept uploads. Take hosts off the list that your build does not need.
+Read these pull requests as you would a stranger's. Two paths stay open to an agent that was talked into something: what it writes into the pull request itself, and the hosts on the list, some of which accept uploads. Take hosts off the list that your build does not need: in **Settings › Coding**, the button opens it with a switch for each language.
 </Aside>
 
 `coding.egress.enforce` decides which sandboxes the list applies to: those of automations (the default), those of every coding task, or none.
@@ -193,7 +193,7 @@ These appear on top of the page, and after "It cannot be turned on yet" or "It c
 | **git clone of … failed** | The repository or base branch does not exist, or the image has no git | Check the name. If you set an image, use one with git |
 | **could not issue clone credentials for …** | The GitHub App is not installed on that repository | Add the repository to the App's installation on GitHub |
 | **the setup command … failed with exit …** | The command that prepares the checkout ended with an error. Its last lines follow | Run it in a sandbox with the same image. Change it under **Advanced**, or in `coding.setup` |
-| **this sandbox may not reach …** | The host is not in `coding.egress.allow` | If the build really needs it, an instance admin adds it in Settings › Coding |
+| **this sandbox may not reach …** | The host is not in `coding.egress.allow` | If the build really needs it, an instance admin adds it in **Settings › Coding › Hosts coding sandboxes reach**. A pasted link works |
 | **the sandbox did not start** | The text after it says why, often memory or disk | `kild doctor` on the server |
 | **Stopped at its time limit** | The run took longer than `automations.run.timeout` | Ask for less at once, or raise the setting |
 | **used … of its … for this month … Its work so far is kept** | The budget ended in the middle | Read the change, then open it or drop it. Raise the budget for the next run |

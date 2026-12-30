@@ -36,12 +36,27 @@ var (
 		config.Desc("Limit what coding sandboxes reach", "automations: sandboxes of tasks an automation started reach only the hosts in coding.egress.allow (they work on text strangers can write, so an open network could carry your code away). "+
 			"always: the sandboxes of every coding task. never: no limit of their own. The project's own egress allow-list always applies as well."))
 	SetEgressAllow = config.Register(config.Def{Key: "coding.egress.allow", Kind: config.JSON, Scopes: []config.Scope{config.ScopeWorkspace, config.ScopeProject}, Group: "Coding",
-		Default: []any{"github.com", "*.github.com", "*.githubusercontent.com", "gitlab.com", "codeberg.org",
-			"registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org",
-			"crates.io", "index.crates.io", "static.crates.io", "proxy.golang.org", "sum.golang.org"},
-		Title: "Hosts coding sandboxes reach",
-		Description: `Names ("registry.npmjs.org", "*.github.com") and address ranges a limited coding sandbox may reach (coding.egress.enforce). The repository's own host is always allowed. ` +
-			`The model provider is not needed here: Kild's server asks the model, never the sandbox. A JSON list of strings.`})
+		// The groups of web/src/settings/hosts/hosts.ts, in its order. Never a storage service where
+		// anybody can open a bucket (storage.googleapis.com, *.amazonaws.com): code could leave there.
+		Default: []any{
+			"github.com", "*.github.com", "*.githubusercontent.com", "gitlab.com", "codeberg.org", "bitbucket.org",
+			"registry.npmjs.org", "registry.yarnpkg.com", "repo.yarnpkg.com", "nodejs.org", "jsr.io", "npm.jsr.io", "bun.sh", "bun.com", "deno.land", "dl.deno.land", "binaries.prisma.sh",
+			"pypi.org", "files.pythonhosted.org", "bootstrap.pypa.io", "www.python.org", "astral.sh", "releases.astral.sh",
+			"repo.maven.apache.org", "repo1.maven.org", "maven.google.com", "dl.google.com", "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org", "downloads.gradle.org",
+			"repo.spring.io", "jitpack.io", "repo.scala-sbt.org", "download.jetbrains.com", "download-cdn.jetbrains.com", "api.foojay.io", "api.adoptium.net",
+			"center2.conan.io", "cmake.org", "gitlab.kitware.com", "ftp.gnu.org", "sourceware.org", "archives.boost.io", "downloads.sourceforge.net", "*.dl.sourceforge.net", "apt.llvm.org",
+			"proxy.golang.org", "sum.golang.org", "go.dev",
+			"crates.io", "index.crates.io", "static.crates.io", "static.rust-lang.org", "sh.rustup.rs",
+			"api.nuget.org", "www.nuget.org", "builds.dotnet.microsoft.com", "dot.net", "aka.ms",
+			"repo.packagist.org", "packagist.org", "getcomposer.org",
+			"rubygems.org", "index.rubygems.org", "cache.ruby-lang.org",
+			"swift.org", "www.swift.org", "download.swift.org",
+			"pub.dev", "hex.pm", "repo.hex.pm", "builds.hex.pm", "hackage.haskell.org", "downloads.haskell.org", "ziglang.org",
+			"deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "dl-cdn.alpinelinux.org",
+		},
+		Title:       "Hosts coding sandboxes reach",
+		Description: `What a limited coding sandbox may reach (coding.egress.enforce). The repository's own host always works.`,
+		Widget:      "hosts"})
 	SetProtected = config.Register(config.Def{Key: "coding.protected_paths", Kind: config.JSON, Scopes: []config.Scope{config.ScopeWorkspace, config.ScopeProject}, Group: "Coding",
 		Default: []any{".github/**", ".gitlab-ci.yml", ".gitlab/**", ".forgejo/**", ".gitea/**", ".circleci/**", ".woodpecker/**", ".woodpecker.yml", ".woodpecker.yaml", ".drone.yml", ".drone.yaml", ".travis.yml", ".buildkite/**",
 			"Jenkinsfile", "azure-pipelines.yml", "bitbucket-pipelines.yml", ".kild/**"},

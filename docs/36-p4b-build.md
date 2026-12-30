@@ -1801,7 +1801,7 @@ Of the choice between the two ways:
 1. **Swap is nowhere.** `HostMemory` does not read it. c/docker sets memory plus swap to the limit, so nothing of a service with a limit can go to swap. c/container writes no `memory.swap.max`, so there everything may, critical services too.
 2. **Little available memory is enough.** `MemAvailable` under 5% counts although nobody waits for memory. Pressure (PSI) is another way to trigger, not a second condition.
 3. **ZFS looks like a full machine.** Its cache is not in `MemAvailable` [arc-meminfo], and Kild uses ZFS for volumes. Such a host can be "out of memory" with gigabytes that would come back.
-4. **The victim is picked by size, not by what it frees.** Among equals the biggest goes. Whether that size is file cache, which the kernel takes back anyway, is not asked.
+4. **The victim is picked by size, not by what it frees.** Among equals the biggest goes. That size is the working set: file cache not used lately is left out (`core/telemetry/cgroup`), but cache in use is still in it, and the kernel takes that back anyway.
 5. **Nothing gentler comes first.** No reclaim, no pause for builds, warm sandboxes or idle sandboxes, though they are Kild's own.
 6. **It can go round in circles.** A request wakes the service, the machine is short again, it sleeps again.
 7. **Only the server is protected** (the `shortcut` at the top of the file). Nodes have their kernel only.
@@ -2401,7 +2401,7 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F53 | `memory.reclaim` moves cold pages of a container to swap without the service noticing, on x64 and ARM kernels of the distributions Kild supports | `swap` | A test with real cgroups in `linux-root`, before the ladder is written |
 | F54 | A live change of the swap limit works on c/container, Docker and Podman without a restart | `swap` | One test each in their jobs |
 | F55 | gVisor and Firecracker stay usable when part of their memory is in swap | `swap` | A test in each job that moves half of it out and measures the first answer |
-| F56 | c/container counts file cache as memory in use | `swap` | Read `stats.go` first; it changes what "use" means in the order, the graphs and right-sizing |
+| F56 | c/container counts file cache as memory in use | `swap` | **Partly** (read 2026-12-30): `memory.current` less `inactive_file`, so cache in use counts. The gain of a sleep has to come from `anon` and `shmem`; what graphs and right-sizing show stays |
 
 ## Exit (lead, after each wave and after all)
 

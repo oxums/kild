@@ -141,6 +141,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 3 | `portvia` (D436 to D439) | A service runs on one server and its TCP or UDP port opens on another; two buttons where a port cannot be reached | `nodehttps` (merged) |
 | 3 | `swap` (D408, D409, D417 to D419) | Swap shared out by memory priority, or left to the system; fewer services put to sleep to protect a machine | nothing; protocol numbers next to `gpu` |
 | 3 | `askaccess` (D386, D387) | A coding sandbox asks for a host it may not reach: a card in the chat, or a model answers | `fx` (OXU-687) |
+| 3 | `tsnodes` (D463 to D465) | Nodes connect over Tailscale: a third choice, the tailnet's machines to pick from, the node port open on the tailnet alone | `nodehttps` (merged) |
 | 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
 | 3 | `couchdb` (D385) | CouchDB holds the system database; the server works on a copy | every other package, so the tables are settled |
 
@@ -173,7 +174,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D386 and D387 `askaccess`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D408, D409 and D417 to D419 `swap`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D436 to D439 `portvia`, D440 to D444 `issues2` | one each; a second one is D460 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D386 and D387 `askaccess`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D408, D409 and D417 to D419 `swap`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D436 to D439 `portvia`, D463 to D465 `tsnodes`, D440 to D444 `issues2` | one each; a second one is D466 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -1980,6 +1981,44 @@ Settings: `coding.access.mode` (ask, model, never), `coding.access.model` (empty
 
 **Sources.** The lists and warnings of Claude Code on the web (code.claude.com/docs/en/cloud-environments) and of Codex (learn.chatgpt.com/docs/cloud/internet-access: open network access risks prompt injection and code carried out), both read as summaries on 2026-12-30. The builder reads how the permission prompts and the sandbox's network rules of Claude Code, Codex and Cursor word and group such questions, before drawing the card.
 
+#### `tsnodes`: nodes connect over Tailscale (D463 to D465)
+
+**State.** Asked for by the owner on 2026-12-30: "if tailscale is configured allow using it to connect nodes more easily". The plan was told to the owner the same day. The details are this plan's.
+
+**What there is.** A node connects over TCP (faster, needs port 7443 of the server) or HTTP (D425, D426). A Tailscale address of the server is one of the suggestions behind **Change…** (`own()` in `core/nodes/way.go`, `OwnAddress.kind`). Kild uses the host's own tailscaled through its CLI (D109, `core/tailscale`), and may hold an OAuth client for Tailscale Services (`plugins/ingress/ts/api.go`). The network between machines (D353) tries each machine's own addresses, the Tailscale one included.
+
+**Decisions.**
+- **D463: Tailscale is a third choice beside TCP and HTTP, and underneath it is TCP to the server's Tailscale address.** No new protocol: the pinned root, the client certificate and the join token stay as they are, and being on the tailnet gives nobody any right in Kild. It is shown only while this server is on a tailnet (`Status.Up`). It is picked already when the tailnet has other Linux machines online that are no nodes, unless an admin named a direct address; else what D426 picks. A node keeps "Tailscale" as its way, as it keeps the others, and never leaves it by itself.
+- **D464: the command brings the other machine onto the tailnet when it is not there, and asks before it does.** Installed and signed in: nothing is asked. Else the installer offers Tailscale's own installer (`extra_tailscale` in `scripts/install.sh`) and `tailscale up`, with the sign-in link in the terminal. Without a terminal it stops before anything is installed and prints the commands. Where Kild's Tailscale OAuth client has the scope `auth_keys`, the command signs the machine in with a key that is made for it: one-off, pre-approved, with the tag of the client, as long as the join token at most. That key travels as the join token does (environment or standard input, never an argument), is made only when somebody turns it on for that command, is never stored or logged, and is revoked with the command.
+- **D465: the node port can be open on the tailnet alone.** `cluster.listen` takes `tailscale`: Kild listens on this machine's Tailscale addresses only, waits for them after a restart of the machine, and follows when they change. The switch says how many nodes connect another way over TCP before it cuts them off, and asks.
+
+**On screen.** *Add a node*: the third card "Tailscale", with "No open port. Both machines are on your tailnet." Below it the machines of the tailnet that are no nodes yet: name, system, online or not; a click puts the name into the command (`Give it a name`). More than six: a search. No list at all rather than an empty box. *A node*: "Tailscale" where TCP or HTTP stands; right-click, the page's menu and the palette have **Connect over Tailscale**. *Settings*: the switch of D465 beside the others of nodes. Nothing of this is there for who has no Tailscale, except one line in the guide.
+
+**API, CLI.** `via: "tailscale"` for tokens and nodes; `Listener.tailscale` with state, address, name, problem and machines (admins only: the list says what else is on the tailnet). `kild nodes add --via tailscale [--sign-in]`, `kild nodes set <node> --via tailscale`, `kild nodes tailnet` lists the machines. The status is read at most every `cluster.tailscale.refresh` (15 s) while somebody looks, never on each request.
+
+**Edge cases, each with a test or a sentence in the guide why not.**
+1. This server: Tailscale stopped, signed out, waiting for approval, restarting: the card stays while nodes use it, says why, with the command.
+2. `tailscale set --shields-up` here, which refuses every incoming connection: said before the command is made.
+3. The tailnet's rules do not let the machine reach the port: `timeout` at a Tailscale address gets its own words and a rule to copy, not "a firewall in between".
+4. The other machine is on another tailnet, or signed in to none; a machine that was shared into this one (works, and is listed as shared).
+5. No `/dev/net/tun` there (LXC, containers): Tailscale runs in userspace mode and an agent cannot dial through it. Checked before the command installs anything, with the fix.
+6. The sign-in of a machine runs out (180 days by default, never for tagged machines): a warning on the node and on this server from `cluster.tailscale.expiry_warning` (14 days) on, with the page where expiry is turned off. After it ran out the node says at the dashboard's address, over HTTP, why it is away.
+7. The server's Tailscale address changes (signed in again as a new machine): nodes hear the new one while they are connected; one that was away finds it through the MagicDNS name, which is sent along as the second address, or over HTTP.
+8. Headscale and other control servers: no link to Tailscale's console that leads nowhere.
+9. Two networks in 100.64.0.0/10: a provider's own (CGNAT) is no Tailscale. The kind of an address comes from tailscaled when it runs, not from the range.
+10. The network between machines inside Tailscale: WireGuard in WireGuard with its MTU of 1280, over IPv4 and IPv6. A direct way in the same network comes before the one over Tailscale (F58).
+11. A name from the tailnet is somebody else's text: cleaned, cut, never put into a command unquoted. A name that is taken or no valid node name is made into one that is.
+12. `kild agent leave` and removing a node leave Tailscale as it was, and say so when the command had installed it.
+13. A machine that runs Kild itself, phones, Windows and Macs: not in the list. This server neither.
+14. The switch of D465 without a Tailscale address yet, after a restart of the machine: Kild starts, and the port opens when the address is there.
+15. The OAuth client lost its scope or its tag, or Tailscale's API does not answer: the command is made without a key, and one line says so.
+
+**Left out.** Installing Kild on a machine by itself through Tailscale SSH: every admin of Kild would be root on every machine the tailnet's rules let this server into, and a tagged server cannot use the check mode that asks a person. Offered to the owner. An embedded Tailscale (D109). Subnet routes or exit nodes for services (`e/ts` has those).
+
+**Order of work.** Part 1: D463, server, API, CLI, installer check, screen, guide. Part 2: D464 with the key, D465, warnings, existing nodes switch. A fresh review after each, at max for part 2: it handles a credential and what is open.
+
+**Sources.** Tailscale on key expiry, auth keys, trust credentials, Tailscale SSH (tailscale.com/docs/features/access-control/key-expiry, …/auth-keys, tailscale.com/docs/reference/trust-credentials, tailscale.com/docs/features/tailscale-ssh), read 2026-12-30. k3s joins nodes over Tailscale with a key in `--vpn-auth` and marks it experimental (docs.k3s.io/networking/distributed-multicloud, read as a summary); a report on k3s where a restart of tailscaled silently cut a node off (dev.to/ryan0215), the reason for edge case 1. The builder reads how Coolify, Dokploy and Portainer offer Tailscale for their servers before drawing the card.
+
 #### `buildmachine`: any computer builds for the instance (D397)
 
 **State.** Asked for by the owner on 2026-12-27, for the next milestone. Not started. The commands, the two questions, "online only while it runs", renaming and unregistering from the UI, no build cache on the machine by default and `clear` are the owner's. The rest is this plan's.
@@ -2518,6 +2557,8 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F54 | A live change of the swap limit works on c/container, Docker and Podman without a restart | `swap` | One test each in their jobs |
 | F55 | gVisor and Firecracker stay usable when part of their memory is in swap | `swap` | A test in each job that moves half of it out and measures the first answer |
 | F56 | c/container counts file cache as memory in use | `swap` | **Partly** (read 2026-12-30): `memory.current` less `inactive_file`, so cache in use counts. The gain of a sleep has to come from `anon` and `shmem`; what graphs and right-sizing show stays |
+| F57 | An OAuth client with the scope `auth_keys` makes a one-off, pre-approved key, and whether that key has to carry a tag | `tsnodes` | Tailscale's API reference first; then by a person with a real tailnet |
+| F58 | The network between machines carries full packets inside Tailscale's MTU of 1280, over IPv4 and over IPv6 | `tsnodes` | A test with real WireGuard over an interface of 1280 in the root network tests |
 
 ## Exit (lead, after each wave and after all)
 

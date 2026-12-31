@@ -459,6 +459,51 @@ func TestWrongClock(t *testing.T) {
 	}
 }
 
+// Covers proves that everything is archived. The database's next answer can take
+// longer, which says less about its clock, and takes nothing of that back.
+func TestCoversThenASlowAnswer(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, newFakePG(170002, segTest))
+	r.set("pitr.flush_interval", 60_000) // it is asked by Covers alone
+	r.on()
+	r.protected()
+	last := r.pg.commit("the last one", 0)
+	w := r.m.worker(r.env.ID, r.db)
+	w.reading.Lock() // Covers stops here, between its proof and its answer
+	type answer struct {
+		until time.Time
+		ok    bool
+	}
+	said := make(chan answer, 1)
+	go func() { until, ok := r.m.Covers(r.ctx, r.env.ID, r.db); said <- answer{until, ok} }()
+	time.Sleep(time.Second)
+	w.set(func() { slow := *w.skew - time.Hour; w.skew = &slow })
+	w.reading.Unlock()
+	if a := <-said; !a.ok || a.until.Before(last.Ack) {
+		t.Fatalf("covers %s (%v), and the last commit was at %s", a.until, a.ok, last.Ack)
+	}
+}
+
+// A clock that is ahead proves nothing before Kild has compared it with its own:
+// the safety backup of a restore is not skipped.
+func TestCoversBeforeTheClockIsKnown(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, newFakePG(170002, segTest))
+	r.pg.offset = 3 * time.Hour
+	r.on()
+	r.protected()
+	w := r.m.worker(r.env.ID, r.db)
+	r.shutdown()
+	r.set("pitr.connect_timeout", 1000)
+	r.m.mu.Lock() // begun again, and the database has not answered yet
+	r.m.workers[confID(r.env.ID, r.db)] = &worker{m: r.m, env: w.env, res: w.res, project: w.project, phase: "streaming", chain: w.chain, bases: w.bases}
+	r.m.mu.Unlock()
+	r.pg.commit("nobody saw this", 0)
+	if until, ok := r.m.Covers(r.ctx, r.env.ID, r.db); ok {
+		t.Fatalf("covers %s, and nothing was asked since the last commit", until)
+	}
+}
+
 // A connection Kild closes must end at the database too, while the session
 // that made it goes on: Postgres keeps the slot of a connection it still has.
 func TestClosedConnectionEndsAtTheDatabase(t *testing.T) {

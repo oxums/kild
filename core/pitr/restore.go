@@ -48,10 +48,17 @@ func (m *Manager) Flush(ctx context.Context, envID, resID string, at time.Time) 
 	})
 }
 
-// catchUp waits, not for long, until everything that is committed now is archived.
-func (m *Manager) catchUp(ctx context.Context, envID, resID string) {
+// catchUp waits, not for long, until everything that is committed now is archived,
+// and returns the archive that has it. nil: Kild can't tell.
+func (m *Manager) catchUp(ctx context.Context, envID, resID string) (has *Chain) {
 	now := time.Now()
-	m.await(ctx, envID, resID, func(w *worker) bool { return w.skew != nil && !w.proved().Before(now) })
+	m.await(ctx, envID, resID, func(w *worker) bool {
+		if w.skew != nil && !w.proved().Before(now) {
+			has = clone(w.chain)
+		}
+		return has != nil
+	})
+	return has
 }
 
 func (m *Manager) await(ctx context.Context, envID, resID string, reached func(*worker) bool) {
@@ -131,8 +138,7 @@ func (m *Manager) Need(ctx context.Context, r *store.Restore, b *store.Backup) (
 
 // Covers implements backup.PITR.
 func (m *Manager) Covers(ctx context.Context, envID, resID string) (time.Time, bool) {
-	now := time.Now()
-	m.catchUp(ctx, envID, resID)
+	has := m.catchUp(ctx, envID, resID)
 	w := m.worker(envID, resID)
 	if w == nil {
 		return time.Time{}, false
@@ -144,8 +150,10 @@ func (m *Manager) Covers(ctx context.Context, envID, resID string) (time.Time, b
 		usable = basesOf(w.chain, bases)
 	}
 	// Everything until we asked, or until the server stopped and said that everything was sent.
+	// What catchUp proved stays so unless another archive began or a failover took some out. The
+	// clocks are not compared again: a slower answer since then would put the proof into doubt.
 	streaming := w.phase == "streaming"
-	fresh := streaming && !w.proved().Before(now) || w.complete
+	fresh := streaming && has != nil && w.chain != nil && w.chain.ID == has.ID && !w.chain.CoveredAt.Before(has.CoveredAt) || w.complete
 	until := time.Time{}
 	if w.chain != nil {
 		until = w.chain.CoveredAt

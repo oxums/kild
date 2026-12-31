@@ -16,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
@@ -307,6 +308,9 @@ func (m *Manager) start(ctx context.Context, rec *record, env map[string]string)
 	spec := m.spec(rec, image, join)
 	spec.Env, spec.RestoreFrom = env, rec.FromSnapshot
 	m.warm(ctx, rec, spec)
+	if spec.RestoreFrom == "" && spec.Snapshot == nil { // a template looks for itself (newDigest)
+		spec.Image.Digest = m.latest(ctx, rec)
+	}
 	for _, mt := range rec.Mounts {
 		spec.Mounts = append(spec.Mounts, &containerv1.Mount{VolumeId: mt.VolumeID, Path: mt.Path, LeaseGeneration: mt.Lease})
 	}
@@ -318,6 +322,32 @@ func (m *Manager) start(ctx context.Context, rec *record, env map[string]string)
 	w, err := m.waitRunning(ctx, c, rec, map[string]string{LabelSandbox: rec.ID}, res.Msg.GetWorkload())
 	rec.StartedFrom, rec.StartNote = startedFrom(w)
 	return err
+}
+
+// latest is the digest that the tag of a sandbox's image has now, or had when
+// its registry answered last. "": nobody knows, so the node takes what it has.
+func (m *Manager) latest(ctx context.Context, rec *record) string {
+	limit := setImageTimeout.Get(m.cfg, rec.env().chain())
+	if m.o.Digest == nil || limit == 0 || strings.Contains(rec.Image, "@") {
+		return ""
+	}
+	var last string
+	if r, err := m.st.GetRecord(ctx, KindImage, rec.Image); err == nil {
+		_ = json.Unmarshal(r.Data, &last)
+	}
+	ask, cancel := context.WithTimeout(registry.InProject(ctx, rec.ProjectID), limit)
+	defer cancel()
+	now, err := m.o.Digest(ask, rec.Image)
+	if err != nil || now == "" {
+		m.log.Debug("sandbox: asking for an image's newest version", "image", rec.Image, "err", err)
+		return last
+	}
+	if now != last {
+		if err := m.st.PutRecord(ctx, &store.Record{Kind: KindImage, ID: rec.Image, Scope: "instance", Data: mustJSON(now)}); err != nil {
+			m.log.Warn("sandbox: saving an image's version", "image", rec.Image, "err", err)
+		}
+	}
+	return now
 }
 
 // imageFor is a sandbox's image as its node has to ask for it.

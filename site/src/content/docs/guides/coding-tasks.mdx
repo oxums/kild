@@ -90,7 +90,7 @@ Kild has a small agent of its own. When the sandbox's image has [fx](https://fx.
 ### Put fx into your image
 
 <Aside type="note">
-The image that Kild uses when you choose none, `cr.hf.co/lu2000luk/boxes:build-debian`, has no fx yet, so Kild's own agent works there. `cr.hf.co/lu2000luk/boxes:ai-debian` has fx, Node.js and Python, but no Go, Rust or C compiler.
+The image that Kild uses when you choose none, `cr.hf.co/lu2000luk/boxes:build-debian`, has fx, with Node.js, Python, Go, Rust and a C compiler. When you build a new version of your own image under the same tag, the next task takes it.
 </Aside>
 
 Add two lines to the Dockerfile of the image that you set in `coding.image`:

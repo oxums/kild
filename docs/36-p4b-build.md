@@ -2381,12 +2381,7 @@ And while it was built, with a picture of the message field of the Coding page:
 
 > sending a message without stopping should auto count as steering and the icon should change to a send icon as soon as the user starts typing
 
-**One step is left for the owner: the default image has no fx yet** (F65). `coding.image` is `boxes:build-debian`, and only the `boxes:ai-*` images have fx. Those lack the compilers of `build-debian`, so the default stays: changing it would break tasks that build Rust or Go today. Until `build-debian` gets fx, Kild's own agent goes on doing the work. It takes two lines in its Dockerfile, and nothing in Kild:
-
-```dockerfile
-RUN curl -fsSL https://fx.sh/setup.sh | bash
-ENV PATH="/root/.local/bin:$PATH"
-```
+**The default image has fx since 2026-12-31** (F65): the owner built `boxes:build-debian` with fx 0.0.21, for x86-64. A machine that had the old image kept it, because nobody asked whether a tag had moved. Now a sandbox that starts from its image asks the registry first (`sandbox.image_check_timeout`), and takes the version it had last when nobody answers.
 
 **Scope.** Tasks, messages to a workspace and automations, and the conversation on the Coding page. Out: dev boxes, other agents (the gateway does not know that it is fx who asks, so another one can follow), and an address of the gateway for anything outside a coding sandbox.
 
@@ -2883,7 +2878,7 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F62 | CRIU saves and starts an ordinary web service again under runc and crun, with a volume and with its listening port, or refuses cleanly | `swap` | A test in `linux-root` with CRIU installed, first thing in part 5. If it is not dependable, plain containers stay at swap |
 | F63 | fx takes an OpenAI-compatible address over plain HTTP when it is loopback, and goes there directly, whatever `HTTPS_PROXY` says | `fx` | **Yes** (2026-12-29): its docs, its source and the CI job `fx`. Everywhere else it wants HTTPS |
 | F64 | One way to call fx does for 0.0.20 and 0.0.21 | `fx` | **Yes** (2026-12-29, CI job `fx`): the same flags, events and tools. Exit codes are 0, 1, 2, 130 and 143, and a run that was ended by a signal has no `result`. It has builds for Linux on x86_64 and arm64 only. Its installer checks no checksum, installs for one user into `~/.local/bin`, and fx updates itself unless `FX_AUTO_UPGRADE=0`, which Kild sets |
-| F65 | The images that Kild offers for coding have fx | `fx` | **Not the default one** (2026-12-29, CI run 52573386536): `boxes:build-debian` has none. `boxes:ai-debian` has 0.0.20 at `/root/.local/bin/fx`, and the tests of `fx` pass inside it with that program |
+| F65 | The images that Kild offers for coding have fx | `fx` | **Yes** (2026-12-31, read from the registry): `boxes:build-debian` has 0.0.21, byte for byte the release; x86-64 only. `boxes:ai-debian` has 0.0.20 at `/root/.local/bin/fx`, and the tests of `fx` pass inside it with that program |
 | F66 | The helper works in gVisor, in a microVM and on another machine | `fx` | One task on a real Kild with each. It needs only what `kild exec` needs there: input, output and a listener on 127.0.0.1 |
 
 ## Exit (lead, after each wave and after all)

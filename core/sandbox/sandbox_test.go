@@ -409,3 +409,54 @@ func TestDeleteOnTimeout(t *testing.T) {
 		t.Fatalf("snapshots: %+v, want one of %s", snaps, saved.ID)
 	}
 }
+
+// A tag that moved is noticed at the next start, and a registry that is away stops nobody.
+func TestStartsFromTheNewestImage(t *testing.T) {
+	w := newWorld(t)
+	const image = "ghcr.io/acme/tools:latest"
+	a, b := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	var has string
+	var err error
+	asked := 0
+	restart := func() {
+		w.m.Stop()
+		w.m = sandbox.New(sandbox.Options{Store: w.st, Config: w.cfg, Components: w.c, Logger: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now },
+			Digest: func(context.Context, string) (string, error) { asked++; return has, err }})
+	}
+	restart()
+	starts := func(image, want string) {
+		t.Helper()
+		sb := w.make(t, sandbox.SandboxCreate{Image: image})
+		wl, _, werr := w.m.Workload(w.ctx, sb.ID)
+		must(t, werr)
+		c, cerr := w.c.Container(w.cont)
+		must(t, cerr)
+		res, lerr := c.List(w.ctx, connect.NewRequest(&containerv1.ListRequest{}))
+		must(t, lerr)
+		for _, x := range res.Msg.Workloads {
+			if x.Handle == wl.Replica.Handle {
+				if got := x.Spec.GetImage().GetDigest(); got != want {
+					t.Fatalf("it runs %q, want %q", got, want)
+				}
+				return
+			}
+		}
+		t.Fatal("the backend does not have it")
+	}
+	err = errors.New("no answer")
+	starts(image, "") // never known: what the machine has
+	has, err = a, nil
+	starts(image, a)
+	has = b
+	starts(image, b)
+	has, err = "", errors.New("no answer")
+	restart()
+	starts(image, b)
+	asked = 0
+	starts("ghcr.io/acme/tools@"+a, "")
+	must(t, w.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sandbox.image_check_timeout", 0, ""))
+	starts(image, "")
+	if asked != 0 {
+		t.Errorf("the registry was asked %d times", asked)
+	}
+}

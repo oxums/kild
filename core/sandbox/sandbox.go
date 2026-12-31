@@ -44,6 +44,7 @@ const (
 	KindSandbox  = "sandbox"
 	KindSnapshot = "sandbox.snapshot"
 	KindLeftover = "sandbox.leftover"
+	KindImage    = "sandbox.image" // the digest that a tag had last, by its reference
 
 	LabelSandbox = "kild.sandbox"             // the sandbox id
 	LabelEnv     = "kild.sandbox.environment" // its environment (one List per environment)
@@ -117,6 +118,9 @@ var (
 		config.UnitOf("ms"), config.Range(0, 365*24*3_600_000), scopes)
 	setCreateTimeout = config.NewDuration("sandbox.create_timeout", 5*time.Minute,
 		config.Desc("Start timeout", "How long pulling the image and starting a sandbox may take before it fails."), config.UnitOf("ms"), config.Range(5_000, 3_600_000), scopes)
+	setImageTimeout = config.NewDuration("sandbox.image_check_timeout", 3*time.Second,
+		config.Desc("Look for a newer image", "A sandbox that starts from its image first asks the registry whether the tag has a new version, for at most this long. Without an answer it takes the version it had last. 0: never ask; a machine then keeps the version that it pulled first."),
+		config.UnitOf("ms"), config.Range(0, 60_000), config.IsAdvanced(), scopes)
 	setSaveTimeout = config.NewDuration("sandbox.save_timeout", 10*time.Minute,
 		config.Desc("Save and restore timeout", "How long saving a sandbox's memory and files, or bringing them back, may take. After that Kild goes by what the backend shows."),
 		config.UnitOf("ms"), config.Range(5_000, 24*3_600_000), config.IsAdvanced(), scopes)
@@ -269,7 +273,7 @@ type Options struct {
 	// Memory is what a node ("" the server's machine) has free and in all; ok
 	// false when unknown. nil: no machine waits for a sandbox (pool.go).
 	Memory func(node string) (free, total uint64, ok bool)
-	// Digest asks an image's registry for its digest now. nil: templates are not renewed for a new image.
+	// Digest asks an image's registry for its digest now. nil: nobody looks for a new version of an image.
 	Digest func(ctx context.Context, ref string) (string, error)
 	// Runs refuses an image that has no build for the machine of a backend
 	// instance, before anything is made; nil also when nobody knows. nil: nobody is asked.

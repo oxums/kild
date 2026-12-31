@@ -472,6 +472,11 @@ func (s *Server) stageOr(ctx context.Context, p *auth.Principal, e *domain.Envir
 		if err != nil {
 			return err
 		}
+		if len(cs.Patches) == 0 && cs.BaseRevision != e.HeadRevision { // an empty draft starts at what applies now, like a new one: against older settings, setting them again would be no change
+			if cs, err = tx.RebaseChangeset(ctx, cs.ID); err != nil {
+				return err
+			}
+		}
 		draft, _, err := tx.DraftDocument(ctx, cs.ID)
 		if err != nil {
 			return err

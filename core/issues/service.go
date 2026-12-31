@@ -729,7 +729,7 @@ func (s *Service) save(ctx context.Context) {
 			}
 		}
 		var w *writer
-		wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		wctx, cancel := context.WithTimeout(ctx, saveTimeout)
 		err := s.o.DB.Write(wctx, project, File, func(tx *sql.Tx) error {
 			w = &writer{tx: tx, ctx: wctx, now: now, set: set, deps: deps, recent: s.recent}
 			if groups[len(groups)-1].kind != KindLog {

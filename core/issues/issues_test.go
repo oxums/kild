@@ -44,6 +44,8 @@ type harness struct {
 	maps   map[string]map[string]string // deployment → path of a built file → its source map
 }
 
+func init() { saveTimeout = 5 * time.Minute }
+
 func newHarness(t *testing.T, set map[string]any) *harness {
 	t.Helper()
 	h := &harness{t: t, svc: svc, dir: t.TempDir(), clock: time.Date(2026, 12, 20, 14, 5, 0, 0, time.UTC), deps: map[string]Deployment{}, gone: map[string]bool{}}

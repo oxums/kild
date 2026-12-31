@@ -67,3 +67,6 @@ const (
 	batchMax      = 1000
 	batchBytesMax = 16 << 20
 )
+
+// saveTimeout ends a save that hangs. Tests have more: with the race detector on a busy machine 1000 errors take longer.
+var saveTimeout = 30 * time.Second

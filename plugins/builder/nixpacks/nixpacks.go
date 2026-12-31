@@ -32,6 +32,7 @@ import (
 
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
+	"github.com/lu2000luk/kild/plugins/builder/dockerfile"
 	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
 	"github.com/lu2000luk/kild/plugins/hostreq"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -265,9 +266,11 @@ func (f *frontend) Prepare(ctx context.Context, _ *bk.Builder, j *bk.Job) ([]str
 		return nil, nil, err
 	}
 	dir := filepath.Join(j.Checkout.Root, ".nixpacks")
-	if _, err := os.Stat(filepath.Join(dir, "Dockerfile")); err != nil {
+	text, err := j.Checkout.ReadFile(filepath.Join(dir, "Dockerfile"))
+	if err != nil {
 		return nil, nil, errors.New("nixpacks build --out wrote no .nixpacks/Dockerfile. Check the Nixpacks version (1.x is supported) and the build log above")
 	}
+	j.Mounts = dockerfile.Mounts(string(text))
 	plan := r.GetPlan()
 	if len(plan.GetSteps()) == 0 {
 		if raw, err := f.run(ctx, j.Checkout, "plan", j.Checkout.Root, "--format", "json"); err == nil {

@@ -137,6 +137,7 @@ func (f *frontend) Prepare(_ context.Context, _ *bk.Builder, j *bk.Job) ([]strin
 		plan = Parse(string(b))
 	}
 	plan.Builder, plan.DockerfilePath = ID, rel
+	j.Mounts = Mounts(string(b))
 	j.Log("Dockerfile " + rel)
 	if j.Emulates != "" && compilesDotnet(string(b), j.Req.BuildArgs) {
 		j.Log(bk.DotnetWarning(j.Emulates))
@@ -161,6 +162,7 @@ func (f *frontend) inline(j *bk.Job, text string) ([]string, *builderv1.Plan, er
 		plan = Parse(text)
 	}
 	plan.Builder, plan.DockerfilePath = ID, ""
+	j.Mounts = Mounts(text)
 	j.Log("inline Dockerfile (the service's Build settings)")
 	if j.Emulates != "" && compilesDotnet(text, j.Req.BuildArgs) {
 		j.Log(bk.DotnetWarning(j.Emulates))
@@ -231,6 +233,30 @@ func Parse(text string) *builderv1.Plan {
 		p.Warnings = append(p.Warnings, "the image runs as root: add a USER instruction to run as an unprivileged user")
 	}
 	return p
+}
+
+// Mounts are the cache mounts of a Dockerfile's steps. A step in a RUN of an ONBUILD
+// or a base image is not seen: its folder is only not filled beforehand.
+func Mounts(text string) (out []bk.CacheMount) {
+	for _, ins := range instructions(text) {
+		f := strings.Fields(ins)
+		if len(f) == 0 || !strings.EqualFold(f[0], "RUN") {
+			continue
+		}
+		for _, a := range f[1:] {
+			if !strings.HasPrefix(a, "--") {
+				break
+			}
+			v, ok := strings.CutPrefix(a, "--mount=")
+			if !ok {
+				continue
+			}
+			if m, ok := bk.ParseCacheMount(v); ok {
+				out = append(out, m)
+			}
+		}
+	}
+	return out
 }
 
 // instructions joins continuation lines and drops comments and blank lines.

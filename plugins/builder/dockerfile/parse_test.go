@@ -6,6 +6,14 @@ import (
 	"testing"
 )
 
+func TestMounts(t *testing.T) {
+	got := Mounts("FROM node:24 AS deps\nRUN --mount=type=cache,target=/root/.npm \\\n  --network=default \\\n  --mount=type=secret,id=npmrc npm ci\n" +
+		"run --mount=type=cache,id=go,dst=/go/pkg/mod echo --mount=type=cache,target=/no\n# RUN --mount=type=cache,target=/comment x\nCOPY --from=deps /a /b\n")
+	if len(got) != 2 || got[0].Target != "/root/.npm" || got[1].ID != "go" || got[1].Target != "/go/pkg/mod" {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestParse(t *testing.T) {
 	p := Parse(`# syntax=docker/dockerfile:1
 FROM golang:1.26 AS build

@@ -21,6 +21,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/toolcache/folders"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
 	"github.com/lu2000luk/kild/plugins/builder/dockerfile"
@@ -282,7 +283,9 @@ func (f *frontend) Prepare(ctx context.Context, b *bk.Builder, j *bk.Job) ([]str
 	var hashed []string
 	for _, s := range r.Secrets {
 		envs = append(envs, s.GetId()+"=")
-		hashed = append(hashed, s.GetId()+"="+s.GetValue())
+		if s.GetRef() != folders.SecretRef { // a new token for each build, which changes nothing about what is built
+			hashed = append(hashed, s.GetId()+"="+s.GetValue())
+		}
 	}
 	// Railpack's plan lists every --env name as a secret and its steps mount them
 	// (as `railpack build` passes them): without a mount per variable the frontend
@@ -299,7 +302,7 @@ func (f *frontend) Prepare(ctx context.Context, b *bk.Builder, j *bk.Job) ([]str
 	if err := os.MkdirAll(out, 0o750); err != nil {
 		return nil, nil, err
 	}
-	in, p, _, err := f.prepare(ctx, b, j.Checkout, out, extra)
+	in, p, raw, err := f.prepare(ctx, b, j.Checkout, out, extra)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -317,7 +320,16 @@ func (f *frontend) Prepare(ctx context.Context, b *bk.Builder, j *bk.Job) ([]str
 	args := []string{"--frontend", "gateway.v0", "--opt", "source=" + f.cfg.Get().FrontendImage,
 		"--local", "context=" + j.Checkout.Root, "--local", "dockerfile=" + out}
 	if ns := bk.MountNamespace(r.GetCache()); ns != "" {
-		args = append(args, "--opt", "build-arg:cache-key="+ns) // its frontend does not know BUILDKIT_CACHE_MOUNT_NS
+		// Its frontend does not know BUILDKIT_CACHE_MOUNT_NS and names a folder <cache-key>-<name>.
+		// With the slash a Dockerfile's step reaches the folder too, which is how it is filled.
+		args = append(args, "--opt", "build-arg:cache-key="+ns+"/"+cachePrefix)
+		if raw, j.Mounts, err = folderPlan(raw, plan.Language, r.GetFolders().GetTools()); err != nil {
+			j.Log("warning: the cache folders of the plan are left as they are: " + err.Error())
+		} else if raw != nil {
+			if err := os.WriteFile(filepath.Join(out, "railpack-plan.json"), raw, 0o600); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 	if len(hashed) > 0 {
 		sort.Strings(hashed)

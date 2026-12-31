@@ -59,6 +59,7 @@ type Job struct {
 	Tools    Tools
 	Log      func(text string) // into the current step
 	Emulates string            // the processor its steps are emulated for, "" when they are not
+	Mounts   []CacheMount      // the cache mounts of its steps, as far as Prepare can tell
 }
 
 // Builder implements builder.v1 for a Frontend.
@@ -424,6 +425,11 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		defer func() { _ = os.RemoveAll(logins) }()
 	}
 	run.Start = time.Now()
+	keep := b.keeper(j)
+	if keep != nil {
+		run.Steps = append(run.Steps, keep.steps()...)
+		keep.fill(ctx, emit)
+	}
 	solved, err := Run(ctx, j.Tools, Solve{LoginDir: logins, Frontend: frontend, ImageRef: ref, Insecure: c.RegistryInsecure, Platforms: r.Platforms, Emulates: j.Emulates, EmulatorHang: time.Duration(c.EmulatorHangSeconds) * time.Second,
 		BuildArgs: r.BuildArgs, Secrets: r.Secrets, Cache: r.Cache, Logins: r.RegistryLogins, Dir: dir, StatusLines: c.StatusLines}, func(ev *builderv1.BuildResponse) {
 		if s := ev.GetStepStarted(); s != nil {
@@ -431,6 +437,9 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		}
 		emit(ev)
 	})
+	if err == nil && keep != nil {
+		keep.keep(ctx, emit)
+	}
 	run.End = time.Now()
 	if err != nil {
 		return nil, wrap(ctx, connect.CodeAborted, err)

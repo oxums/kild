@@ -1,0 +1,128 @@
+//go:build linux
+
+package dockerfile
+
+// Cache folders filled from archives (D470), with a real BuildKit and the real helper:
+// just test-root builds
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/registry"
+	"github.com/lu2000luk/kild/core/toolcache/folders"
+	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+)
+
+func TestFoldersOfABuild(t *testing.T) {
+	if os.Getenv("KILD_TEST_BUILD_LIMITS") == "" || os.Geteuid() != 0 {
+		t.Skip("it needs root and the network: just test-root builds")
+	}
+	for _, as := range []string{"root", os.Getenv("KILD_TEST_BUILD_LIMITS")} { // BuildKit as root, and without
+		t.Run(as, func(t *testing.T) { foldersOfABuild(t, as) })
+		if as == os.Getenv("KILD_TEST_BUILD_LIMITS") {
+			break
+		}
+	}
+}
+
+func foldersOfABuild(t *testing.T, as string) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	client, _ := liveBuilder(t, ctx, as)
+	reg, err := registry.Open(registry.Options{Dir: t.TempDir(), Config: config.NewResolver(nil, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reg.Close(context.Background()) })
+	srv := httptest.NewServer(reg.Handler())
+	t.Cleanup(srv.Close)
+
+	var mu sync.Mutex
+	have := map[string][]byte{}
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		b, ok := have[r.URL.Path]
+		switch {
+		case r.Header.Get("Authorization") != "Bearer the-token":
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.Method == http.MethodPut:
+			have[r.URL.Path] = body
+		case ok:
+			w.Header().Set(folders.KeyHeader, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
+			w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+			_, _ = w.Write(b)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(gw.Close)
+
+	n := 0
+	build := func(ns, dockerfile string) string {
+		t.Helper()
+		n++
+		st, err := client.Build(ctx, connect.NewRequest(&builderv1.BuildRequest{BuildId: "f" + string(rune('0'+n)), CacheOwner: "shop/prod/web",
+			Source: &builderv1.Source{DockerfileInline: dockerfile}, ImageRef: strings.TrimPrefix(srv.URL, "http://") + "/kild/web:a",
+			Cache: &buildcachev1.CacheDescriptors{MountNamespace: ns},
+			Folders: &builderv1.FolderCaches{Url: gw.URL + "/", Token: "the-token", Tools: []string{"npm", "go", "hex"}, Owner: "web",
+				MaxBytes: 1 << 20, MaxFiles: 100, RestoreMs: 60_000, SaveMs: 60_000, RefreshMs: 60_000}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st.Close() }()
+		var said strings.Builder
+		for st.Receive() {
+			if s := st.Msg().GetLog().GetText(); s != "" {
+				said.WriteString(s + "\n")
+			}
+		}
+		t.Log(said.String())
+		if err := st.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return said.String()
+	}
+	// Two folders, one of them below the other's parent and owned by somebody else.
+	step := func(what string) string {
+		return "FROM docker.io/library/busybox:1.37\nRUN --mount=type=cache,target=/root/.npm --mount=type=cache,id=hex,target=/home/app/.hex/packages,uid=1000,gid=1000 " + what + "\n"
+	}
+	fill := step(`echo "saw [$(cat /root/.npm/_cacache/a 2>/dev/null)] first"; mkdir -p /root/.npm/_cacache && echo of-npm > /root/.npm/_cacache/a && echo token > /root/.npm/.npmrc && echo of-hex > /home/app/.hex/packages/p && chown 1000:1000 /home/app/.hex/packages/p`)
+	if s := build("ws/p/web/main", fill); !strings.Contains(s, "saw [] first") || strings.Count(s, "nothing kept yet") != 2 || strings.Count(s, ": kept, ") != 2 {
+		t.Error("the first build did not keep its folders")
+	}
+	// Another branch, on a BuildKit that has never seen it.
+	look := step(`echo "npm [$(cat /root/.npm/_cacache/a)] hex [$(cat /home/app/.hex/packages/p) $(stat -c %u /home/app/.hex/packages/p)] login [$(ls /root/.npm/.npmrc 2>/dev/null)]"`)
+	if s := build("ws/p/web/next", look); !strings.Contains(s, "npm [of-npm] hex [of-hex 1000] login []") || strings.Contains(s, ": kept, ") {
+		t.Error("another branch did not get the folders")
+	}
+	if s := build("ws/p/web/next", look+"# again\n"); strings.Count(s, "already on this machine") != 2 {
+		t.Error("folders that are there are filled again")
+	}
+	// A damaged archive, and a gateway that is gone: the build goes on.
+	mu.Lock()
+	for k := range have {
+		have[k] = []byte("no archive")
+	}
+	mu.Unlock()
+	if s := build("ws/p/web/third", step("echo third > /home/app/.hex/packages/q")); strings.Count(s, "not filled: the archive is damaged") != 2 {
+		t.Error("a damaged archive")
+	}
+	gw.Close()
+	if s := build("ws/p/web/fourth", step("echo fourth")); strings.Count(s, "not filled") != 2 || strings.Contains(s, "the-token") {
+		t.Error("a gateway that is gone")
+	}
+}

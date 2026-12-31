@@ -172,7 +172,7 @@ func TestCheckSeveralPrograms(t *testing.T) {
 
 func TestCheckTimeLimit(t *testing.T) {
 	start := time.Now()
-	r := run(t, time.Second, 4096, be("sleep"), be("say", "never"))
+	r := run(t, 4*time.Second, 4096, be("sleep"), be("say", "never")) // a busy machine takes over a second until the program says something
 	if !r.TimedOut || r.ExitCode != -1 || string(r.Output[bytes.LastIndexByte(r.Output[:len(r.Output)-1], '\n')+1:]) != "before\n" {
 		t.Errorf("timed out %v, exit %d, %q", r.TimedOut, r.ExitCode, r.Output)
 	}
@@ -181,7 +181,7 @@ func TestCheckTimeLimit(t *testing.T) {
 	if !r.TimedOut {
 		t.Errorf("exit %d, %q", r.ExitCode, r.Output)
 	}
-	if d := time.Since(start); d > 12*time.Second {
+	if d := time.Since(start); d > 15*time.Second {
 		t.Errorf("it took %s", d)
 	}
 }

@@ -327,6 +327,7 @@ A node belongs to this installation and is still not trusted by the others: whoe
 | Hold every change up by not answering | It is waited for once, then served on the side | `TestHangingNodeHoldsNobodyUp` |
 | Pull images it has no workload for, or push | Its login is checked at every request, with what this server placed on it right now. No writes, no lists | `TestRemovedNodeRegistry` |
 | Open a private sandbox port or a dev box's editor that nobody opened through it | A node with a public router gets those routes without the access token; the server asks for it itself on what the node passes on (D371) | `TestNodeGetsNoAccessToken`, `TestFrontGuardsPrivatePorts` |
+| Get into a service through the server, at a port that is not open on it | On the port for nodes, a connection that begins with a PROXY header is passed on only for the TCP ports that node's own table has, found by its address in the tunnel; it never gets the registry. What it may not have any more is cut, and it can have only so many at once | `TestRelayRefusesOthers`, `TestRelayOnePortTwoServices`, `TestRelayTellsNodesApart`, `TestSplitProxied`, `TestRelayLimit` |
 | Go on after it was removed | Its peer goes from every other machine at once, its login is refused at the next request | `TestRemovedNodeRegistry`, `TestMeshOffForOneNode` |
 | Reach the machines themselves | From the tunnel only pings and, on the server, the registry's port are open. Not the API, not SSH, not the LAN behind it. The other way round, a machine's address in the tunnel answers nobody on its LAN | `TestCrossEnvironmentDropped`, `TestMeshRules` |
 | Reach programs on the server's own loopback through the packets it has carried | They go to WireGuard's port there and nowhere else, and only the server says which port that is on each side | `TestCarrierReachesOnlyWireGuard` |
@@ -370,7 +371,7 @@ With one machine none of this exists: no router table is changed, no record and 
 - Replicas on the same machine get `placement.routers.prefer_local` times more requests. The others stay in the pool and take over within the same request.
 - What only the server can reach (functions, sandbox ports, a sleeping service, whose first request has to wake it) goes to the server's address in the network between nodes, on the registry's port, with a header that names the route. The server answers that door only for the addresses of nodes with a router, and checks a private sandbox port itself (D371).
 - Credentials of DNS providers and of exposures (`n/cf`, `n/ts`) are taken out, and so are the routes only an exposure serves.
-- A public TCP or UDP port whose service is not reachable from the node stays on the server only.
+- A public TCP port whose service only the server can reach (asleep, or in a cluster) goes to that same door, with a PROXY protocol header that says who the visitor is and which port they came to (D439, `core/deploy/relay.go`). UDP and a key-value store's public address stay on the server only.
 
 **Two routers are two routers.** Sticky sessions and canary weights come out the same on each, because both are worked out from the request and the table. Rate limits, cached responses and hit counts are kept per router: with two public nodes a limit of 100 a minute can let through 200.
 

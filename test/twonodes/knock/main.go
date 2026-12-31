@@ -2,7 +2,8 @@
 // its own, as no tool that is everywhere keeps hundreds of UDP clients apart and says what became of a big datagram.
 //
 //	knock serve TCP UDP                     sends back what comes, on these two ports (":7000 :7001")
-//	knock tcp HOST:PORT                     one visitor over TCP
+//	knock tcp HOST:PORT [SECONDS]           one visitor over TCP, who waits that long for an answer (5)
+//	knock told HOST:PORT SECONDS            the same, of an app that gets a PROXY protocol header: it has to have this visitor's address
 //	knock udp HOST:PORT VISITORS BYTES...   that many visitors at once over UDP, each with a datagram of every size
 //
 // It ends with 1 when a visitor does not get back what it sent, or gets what another one sent.
@@ -22,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lu2000luk/kild/core/netx"
 )
 
 const (
@@ -30,12 +33,14 @@ const (
 )
 
 func main() {
-	err := errors.New("usage: knock serve TCP UDP | tcp HOST:PORT | udp HOST:PORT VISITORS BYTES")
+	err := errors.New("usage: knock serve TCP UDP | tcp HOST:PORT [SECONDS] | told HOST:PORT SECONDS | udp HOST:PORT VISITORS BYTES")
 	switch a := os.Args[1:]; {
 	case len(a) == 3 && a[0] == "serve":
 		err = serve(a[1], a[2])
 	case len(a) == 2 && a[0] == "tcp":
-		err = tcp(a[1])
+		err = tcp(a[1], "5", false)
+	case len(a) == 3 && (a[0] == "tcp" || a[0] == "told"):
+		err = tcp(a[1], a[2], a[0] == "told")
 	case len(a) > 3 && a[0] == "udp":
 		err = udp(a[1], a[2:])
 	}
@@ -74,18 +79,29 @@ func serve(tcp, udp string) error {
 	}
 }
 
-func tcp(to string) error {
+func tcp(to, seconds string, header bool) error {
+	wait, err := time.ParseDuration(seconds + "s")
+	if err != nil {
+		return err
+	}
 	c, err := net.DialTimeout("tcp", to, 3*time.Second)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = c.Close() }()
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(wait))
 	said := fmt.Sprintf("knock %d\n", rand.Uint64()) //nolint:gosec // another one each time is enough
 	if _, err := io.WriteString(c, said); err != nil {
 		return err
 	}
-	if got, err := bufio.NewReader(c).ReadString('\n'); got != said {
+	r := bufio.NewReader(c)
+	if header { // the app sends back what it got, and that comes first
+		who, at, err := netx.ReadProxyHeader(r)
+		if err != nil || who.String() != c.LocalAddr().String() || at.String() != to {
+			return fmt.Errorf("the app was told %s came to %s (%v), and it was %s to %s", who, at, err, c.LocalAddr(), to)
+		}
+	}
+	if got, err := r.ReadString('\n'); got != said {
 		return fmt.Errorf("said %q and got %q (%v)", said, got, err)
 	}
 	fmt.Println("a TCP visitor got through")

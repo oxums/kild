@@ -23,7 +23,8 @@
 #   just two-nodes --ports    public ports through the node (D436 to D438): a service on the server, whose firewall drops
 #                             its TCP and its UDP port. Kild finds that out and finds the node, both open there, and
 #                             visitors get through: hundreds at once over UDP, with datagrams too big for the network
-#                             between the two, while Kild is stopped, and after the service moved
+#                             between the two, while Kild is stopped, and after the service moved. One of them wakes
+#                             the sleeping service, and with UDP shut between the two all goes on over TCP
 #   just two-nodes --run=CMD  no node: only the server, for the test CMD, which gets KILD_URL, KILD_TOKEN and in
 #                             KILD_MACHINE the name of its container (just test-workflows)
 #   just two-nodes --keep     leave the machines running afterwards, to look around
@@ -866,6 +867,31 @@ if [ "$ports" = 1 ]; then
 			echo "MEASURED  $2: $seen"
 		done
 	}
+	game_is() { # game_is STATE
+		seen=$(api GET "/v1/environments/$ENVIRONMENT/view" 2>/dev/null | pick ".resources[] | select(.id == \"$GAME\") | .status.state" 2>/dev/null)
+		[ "$seen" = "$1" ]
+	}
+	passes_on() { # node-b sends the TCP port's visitors to the server, and not to the container that is about to stop
+		seen=$(b sh -c 'find /var/lib/kild-agent -name routes.json -exec cat {} +' | pick ".l4Routes[] | select(.port == $TCP) | [.endpoints[].address] | join(\" \")")
+		[ "$seen" = "$A_MESH:5100" ]
+	}
+	wakes() { # wakes tcp|told WHEN: the first visitor to node-b after the service fell asleep gets through, at the first try
+		must_api "put the service to sleep" POST "/v1/resources/$GAME/sleep"
+		wait_until "the service does not sleep" game_is sleeping
+		wait_until "node-b does not send visitors of the sleeping service to A" passes_on
+		port_is tcp listening "$B_IP:$TCP" || fail "the TCP port of the sleeping service is not said to be open" "$seen"
+		began=$(date +%s)
+		knock "$1" "$B_IP:$TCP" 60 || fail "the first visitor to node-b does not get through to the sleeping service $2" "$seen"
+		echo "MEASURED  $2: the visitor who woke it had an answer after $(($(date +%s) - began)) s"
+		wait_until "the service is not awake $2" game_is active
+	}
+	header() { # header true|false: whether the app is told who the visitor is; off is without the field, as the dashboard has it
+		how=told also=',"proxyProtocol":true'
+		[ "$1" = true ] || how=tcp also=
+		must_api "change what the app is told of its visitors" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "{\"op\":\"update\",\"resourceId\":\"$GAME\",\"patch\":{\"config\":{\"domains\":[{\"host\":\"web.localhost\",\"port\":7000},{\"kind\":\"tcp\",\"host\":\"tcp.localhost\",\"port\":7000,\"publicPort\":$TCP,\"via\":\"node-b\"$also},{\"kind\":\"udp\",\"host\":\"udp.localhost\",\"port\":7001,\"publicPort\":$UDP,\"via\":\"node-b\"}]}}}"
+		apply
+		wait_until "a visitor to node-b does not get through with the PROXY header $1" knock "$how" "$B_IP:$TCP" 5
+	}
 	A_IP=$(ip_of "$A")
 
 	step 300 "A service on A with a public TCP and a public UDP port: visitors get through"
@@ -941,6 +967,32 @@ NFT
 	visitors "$B_IP" "with the service on node-b itself"
 	runs_at A server
 	visitors "$B_IP" "with the service back on A"
+
+	step 300 "The service sleeps: a visitor to node-b wakes it, and from then on node-b sends straight to it"
+	wakes tcp "through node-b"
+	visitors "$B_IP" "after it woke up"
+	seen=$(b bash -c 'exec 3<>/dev/tcp/$1/5100; printf "PROXY TCP4 192.0.2.1 192.0.2.2 1 %s\r\n\r\n" "$2" >&3; timeout 5 head -c 100 <&3' port "$A_MESH" "$TCP")
+	case $seen in *"400 Bad Request"*) ;; *) fail "the server takes another header than the one its routers send" "$seen" ;; esac
+	header true
+	wakes told "and the app is told who it was"
+	header false
+
+	step 600 "No UDP gets through between A and B any more: the ports go on over the connection node-b has (D427)"
+	for m in "$A $B_IP" "$B $A_IP"; do
+		quietly docker exec -i "${m% *}" nft -f - <<NFT || fail "could not shut UDP between the machines (see above)"
+table inet two_nodes {
+	chain in { type filter hook input priority -300; ip saddr ${m#* } meta l4proto udp drop; }
+	chain out { type filter hook output priority -300; ip daddr ${m#* } meta l4proto udp drop; }
+}
+NFT
+	done
+	began=$(date +%s)
+	wait_until "the packets between A and B do not go another way" path_is carried
+	echo "MEASURED  the packets go over TCP $(($(date +%s) - began)) s after UDP was shut"
+	visitors "$B_IP" "with UDP shut between the two"
+	wakes tcp "with UDP shut between the two"
+	for m in "$A" "$B"; do quietly docker exec "$m" nft delete table inet two_nodes || fail "could not open $m again (see above)"; done
+	wait_until "the path between A and B does not become direct again" path_is direct
 
 	step 120 "Kild is stopped on A: the ports on node-b go on"
 	quietly a systemctl stop kild || fail "the server does not stop (see above)"

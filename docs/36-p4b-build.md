@@ -144,6 +144,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 3 | `tsnodes` (D463 to D465) | Nodes connect over Tailscale: a third choice, the tailnet's machines to pick from, the node port open on the tailnet alone | `nodehttps` (merged) |
 | 3 | `sleeppause` (D466) | A sleeping service is frozen instead of stopped, where its container backend can | nothing; protocol numbers next to `swap` |
 | 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
+| 3 | `fx` (D457) | Coding tasks are done by fx (fx.sh) where the image has it, on the task's own model through a gateway in Kild | nothing |
 | 3 | `couchdb` (D385) | CouchDB holds the system database; the server works on a copy | every other package, so the tables are settled |
 
 **Why this order.** Wave 1 is what most installations use or what blocks nothing, and it stays out of `core/deploy`, where the `kubernetes` builder is working at the time of writing. Wave 2 holds the three packages that change how deployments and volumes behave, and `peers-auth`, which the owner asked for while `peers` was being built and which shares no file with them. Wave 3 widens what works by then, and ends with the feature whose value is the least certain. docs/17 marks error SDKs "later"; they are planned here as `issues2` so that they can be left out without touching anything else.
@@ -2366,6 +2367,136 @@ Not done and not checked: an SDK in a real browser against a running Kild (recor
 
 **Depends on** `issues`.
 
+#### `fx`: coding tasks by fx (D457 to D459)
+
+**State.** Built 2026-12-30. The guide is `guides/coding-tasks.mdx`. Asked for by the owner:
+
+> coding tasks, if the image has fx.sh already installed (the default coding task images have it) use it instead of our custom agent system, it just configures it automatically to use an openai-compatible endpoint that just points to an internal gateway that just ends up proxying to the coding task model, and detect when its done.
+
+And while it was built, with a picture of the message field of the Coding page:
+
+> make that chat UI way better
+
+> allow steering, aka sending a message without stopping that will be read after the agent's next turn, fx should already have a feature like that you can hook into
+
+> sending a message without stopping should auto count as steering and the icon should change to a send icon as soon as the user starts typing
+
+**One step is left for the owner: the default image has no fx yet** (F65). `coding.image` is `boxes:build-debian`, and only the `boxes:ai-*` images have fx. Those lack the compilers of `build-debian`, so the default stays: changing it would break tasks that build Rust or Go today. Until `build-debian` gets fx, Kild's own agent goes on doing the work. It takes two lines in its Dockerfile, and nothing in Kild:
+
+```dockerfile
+RUN curl -fsSL https://fx.sh/setup.sh | bash
+ENV PATH="/root/.local/bin:$PATH"
+```
+
+**Scope.** Tasks, messages to a workspace and automations, and the conversation on the Coding page. Out: dev boxes, other agents (the gateway does not know that it is fx who asks, so another one can follow), and an address of the gateway for anything outside a coding sandbox.
+
+**Design.** The agent's name stands quietly at the end of the conversation ("fx 0.0.21", "Kild's agent"), with the tokens in its tooltip, and Kild's own words about a task are one quiet line in the transcript. fx's tools have the same verbs and icons as Kild's. Errors name the setting, as everywhere.
+
+**Engineering.**
+
+- **Finding it.** One command in the sandbox says where fx is, its version, whether it has `fx acp`, the processor, and a folder outside the checkout that its user can write: `~/.kild-fx`, else in `/var/tmp` or `/tmp`. The helper is copied there once.
+- **The way to the model (D458).** `kild-fx` (`cmd/kild-fx`, `core/coding/fxlink`; 7 MB, under 3 MB packed, inside `kild` for x86_64 and arm64) is fx's parent. Its standard input and output are one HTTP/2 connection with Kild as the server, as in BuildKit [bk-gateway]. It asks `GET /run` for what to run, carries what Kild says to fx (`GET /input`) and what fx says (`POST /output`) as it comes, waits on `GET /stop` for the end, and passes on what fx asks at `127.0.0.1:41417`, and only that one path. HTTP/2 gives several requests at once, a limit for what a slow side holds back, and signs of life.
+
+| Way | Why not |
+|---|---|
+| Kild's public address | It may be behind Cloudflare Access or a proxy with a certificate of its own, or not exist. The sandbox would need it in its allow-list |
+| An address of the bridge, or the host | Not there in a microVM or on another machine. A door for everything else in the sandbox, too |
+| The way that previews of a sandbox's ports take | It goes the other way round: Kild reaches into the sandbox |
+| A unix socket in the sandbox | Each backend would need a mount of its own. fx takes no socket |
+| fx's own `gateway_endpoint` | It speaks Vercel's protocol, not Chat Completions |
+
+- **How Kild and fx speak** (`core/coding/acp.go`). `fx acp` is the Agent Client Protocol, as editors use it [acp]: one JSON object a line. Kild opens a session, or resumes one, and gives it the prompt. A message while it works is a prompt too, marked `_meta.fx.steer`, and `$/cancel_request` takes one back [fx-steer]. `fx ask`, the simpler way to run it, takes nothing once it runs.
+- **What the user says is read on the way.** The line of messages holds what the agent has not read. When a step of fx takes one, fx says so before it asks the model [fx-steer], and nobody takes it back from then on. Where it stands in the conversation is not in that word, so Kild looks for the message in fx's next request to the model: there it leaves the line and enters the conversation, in one write. That request may lack its words, because fx summed up first; the message is in the summary then, and counts as read. A step that is stopped before it asks has read it too, so Send now at that moment lets the agent answer although nothing waits. What fx refuses (longer than 64 KB, more than 64 of them) stays in line for the next answer. Kild's own agent asks for the line after each round of tools. A message starts the count of model turns again (`ai.loop.max_turns`), and leaves the time limit of the answer as it is.
+- **The gateway** (`core/ai/gateway`). A request is read into Kild's own messages, tools and pictures, and asked on `ai.Line`: what `ai.Run` did for each turn, taken out of it so that both use the same code. The answer goes back as `chat.completion.chunk` events, with the tokens in a last one without a choice [openai-chunks]. fx asks again by itself after a 503, a plain 429 and an answer whose connection breaks, and ends after everything else, also after an error in the middle of an answer. So Kild breaks the connection when a model is only away for a moment, and after `coding.fx.retry_for` it says that this is the end. `insufficient_quota` tells fx that asking again does not help [openai-errors]. A conversation that is too long, or a body over the limit, makes it write a summary and go on.
+- **Answers come back as they were.** A provider wants its signed reasoning back unchanged, and Chat Completions has no place for it. The gateway keeps each answer of the run and puts it back when it returns, found by the ids of its calls or by its text. Nothing in the sandbox can make one up.
+- **Two sources.** Text, calls, results and tokens come from what passes the gateway. fx's own messages say when a call is over and how a turn ended. Unknown messages and fields, broken lines and lines over 16 MiB are skipped. What fx asks of Kild gets a no: it may do everything in its sandbox, so only a hook of the repository asks.
+- **Subagents and summaries** of fx are requests like any other. They are counted, and not shown: the page has the call and its report. A result that fx sums up before its model reads it is in no request of the conversation, and its step says so.
+- **The end** is the first of these that is true: a limit; the task was cancelled, its time is up, or Kild stops; fx's answer to the last prompt, after which Kild closes its input and it ends; its exit code with the end of what it said; a broken connection. A model that refused comes before fx's answer, because fx calls that an answer too. To end fx, `GET /stop` is answered: SIGTERM, then `coding.fx.stop_grace`, then the command is cut off, and the backend kills everything that it started, also what left its session. Where the connection is gone the helper does the first part by itself.
+- **After a restart of Kild** the run is over, as before: its task is "interrupted", its token does not exist any more, and fx has ended because its connection did.
+- **What changed** is asked from git, against the commit that was checked out, so commits that an agent made count too. This holds for both agents now. Before, a sandbox that did not answer counted as "no change".
+
+**The chat.** The field was one grey line under a rule. It took nothing while the agent worked, and one failed answer ended the workspace. Now ([18](18-ui-design.md), "Coding page"):
+
+- **There is always a place to write, and what is said steers.** An agent at work reads a message at its next step and goes on with it in mind. Others let people choose between steering and a line that waits for the end of the answer, with keys or a setting for it [cursor-queue] [replit-steer] [kiro-steer]; for a plain message while it works, Copilot's command line does what the owner asked for here [copilot-steer]. So Enter steers, Ctrl or Cmd with it stops the agent to be read at once, and there is no third way. The button stops while nothing is typed and sends from the first letter on.
+- **Until it is read** a message stands above the field, where it is changed, removed or, with all others, read now [replit-queue]. What waits is a record of its own, because whoever works on a task saves a whole copy of it. The agent reads all of it at once, in the order it was said. After a stop, an error or a restart it waits until somebody says something or sends it. When the task is over it stands there as "not sent", to copy, and comes along with Start again.
+- **In the conversation** it stands where the agent read it, between the steps, and not where it was sent. The steps before it do not fold until the answer is there, and the time runs on.
+- **A stop or an error ends an answer, not the workspace.** It is said where the answer broke off, with Go on or Try again beside it [smashing-stream]. Both are ordinary messages. Where a pull request did not open, Try again opens it again: the agent was not asked, so telling it helps nobody.
+- **The answer first, the work on demand** [nng-chat]. The steps fold into "Worked for 48s" once the answer is there, and only where nothing in view moves by it. Each opens to its output or its change, and a changed file leads to its step.
+- **Answers as models write them** [gfm]: tables, quotes, lists in lists, checkboxes and struck text, also for the assistant and release notes, which draw their Markdown with the same code (`web/src/assistant/Markdown.tsx`). While it is written, nothing shows that would change its place or its kind a moment later.
+- **The end is followed only while the reader is there** [stick-bottom]. What somebody opens stays under their eyes, and a button leads back.
+- **Screen readers** hear each thing once, and whole. The log is silent, because words arrive in pieces [mdn-log], and one line beside it says what the agent does and what it answered.
+- **A workspace that rested wakes**, for a message and for its pull request. One whose sandbox is gone ends and says why, and Start again takes along the words that nothing answered.
+- **What fx did not hear**, because a limit came first, the model refused or the sandbox did not wake, it is told with the next message. A session that is out of date, because Kild's own agent answered since, is not used again.
+- **Of a long transcript** (`coding.events.max`) the oldest steps go first, so what was said stays.
+
+**Who could do harm.** Code in the sandbox: the repository's, what it installs, and the model when a text talked it into something. It can read fx's memory, environment and files, and speak in its place. Others put it the same way: a placeholder in the sandbox, the real key outside [openai-sandbox] [docker-sbx], because a key in the environment is one `env` away [sandbox-env].
+
+| It tries to | What stops it | Pinned by |
+|---|---|---|
+| Use the token after the run, or in another one | It is new for each run and ends with it: done, failed, cancelled, deleted, out of time, Kild stopped or restarted. Kild keeps it in memory only | `TestOnlyTheTokenWhileItLasts`, `TestFxDoesTheWork` |
+| Use it for something else in Kild | It is no API token, and the API does not know it. The gateway has no address outside the run's own connection | `TestTokenOfFxOpensNothing` |
+| Ask another model, or another path | One model, one path; everything else is refused | `TestOnlyOnePathAndOneModel` |
+| Get something of its own to the provider: a header, a field, a user, a web search | The request is built anew from the few fields that Kild knows | `TestNothingElseReachesTheProvider` |
+| Have Kild fetch an address for it, as a picture | Only pictures that are in the request | `TestImagesAndTools` |
+| Learn the provider's key, address or account from an error | The provider's words stay in the task. The sandbox hears one of six sentences | `TestErrorsOfTheProvider` |
+| Spend without end | Tokens, cost and turns of a run, and every limit of Settings › AI and of the automation, before each turn. A turn that nobody waits for any more is counted too, and those on their way when fx ends have `coding.fx.link_timeout` to arrive. Turns that run already finish, so at most `coding.fx.max_requests` go over | `TestTokensAndSpend`, `TestAnAbandonedTurnIsCounted`, `TestDrain`, `TestFxHelperLeaves`, `TestFxEnds` |
+| Fill Kild's memory | A place is taken before the body is read, a body and the number of its parts are bounded, a reader that stops is cut off, and a run has one stream of events. An answer that Kild puts back stands in a request once, however often it is named. Four requests of 16 MiB at once take 160 to 350 MiB, whatever they are made of. What fx asks of Kild itself is answered in a few hundred bytes, and at most 256 answers wait until it reads them | `TestBodyIsBounded`, `TestBadRequests`, `TestRequestsAtOnce`, `TestARequestIsNotCopiedOverAndOver`, `TestAnAnswerComesBackOnce`, `TestFxHelperLeaves`, `TestFxSays` |
+| Keep Kild's processors busy with requests that end in an error | Reading one takes time with its size alone. Blocked hosts are looked for in the first MiB of its results | `TestARequestIsNotCopiedOverAndOver`, `TestNotesLookAtSoMuch` |
+| Get the token out through what is kept: transcript, errors, a changed file, a pull request, Kild's log | It is replaced by `[token]` there, and in what the model reads. It has a form of its own, so those of earlier runs are found as well, as GitHub's prefixes do it [gh-tokens] | `TestTheTokenIsNotReadBack`, `TestFxDoesTheWork`, `TestFxHold`, `TestFxEnds` |
+| Get rid of the rules: with a file in the repository, or with settings for fx in it | The gateway puts them at the end of every system prompt. A repository cannot choose fx's connection (its `.fx.json` has no such field), and fx's own folder is outside the checkout | `TestFxSubagent`, `TestFxDoesTheWork` |
+| Say in fx's name that all went well | It only reaches the transcript. What changed is what git says, read by Kild, with protected paths and the person's click | `TestFxHold`, `TestFxBreaksGit` |
+| Make up an answer of the model, signed or not | Only answers that the model gave in this run are put back. Any other is plain text to the provider | `TestAnswersComeBackAsTheyWere` |
+
+**What stays possible.** Code in the sandbox can ask the task's model something of its own while the task runs. It pays with the task's limits, and a request that looks like a subagent's is counted without being shown. A token that is written in another form (base64) is not found and replaced; by then it is worth nothing. Not counted is a turn that a stop, a cancel or a time limit cuts off, and one that the model needs more than `coding.fx.link_timeout` for after fx has ended: the provider says what a turn came to only at its end. What fx or a command sends out goes where `coding.egress.*` lets it, as before.
+
+**What Kild's own tools can do and fx's cannot.** Listing a folder and deleting a file are no tools of fx: it uses its shell. When the allow-list stops a command, Kild's agent is told which host and which setting; fx is told the same, by the gateway, at the end of the result (of a very long conversation in its first MiB of results). fx's `web_search` works only with fx's own provider, so it is not there; `web_fetch` reads a page from inside the sandbox. A question to the person is answered by nobody, and the rules say so. fx reads `AGENTS.md`, and not a `CLAUDE.md` alone [fx-docs].
+
+**Settings.** `coding.agent` auto (workspace, project); `coding.fx.max_tokens` 20 million and `coding.fx.max_usd` 20 for each run (0: no limit); `coding.fx.max_requests` 4; `coding.fx.max_body` 16 MiB; `coding.fx.port` 41417; `coding.fx.stop_grace` 5 s; `coding.fx.link_timeout` 30 s; `coding.fx.retry_for` 5 minutes; `coding.queue.max` 20 messages that wait; `ui.coding.*` for the page. The time of a task, of a command and the number of turns are the ones that were there.
+
+**Edge cases.**
+
+1. No fx, another program of that name, one that is too old, one that does not start or does not answer, one without `fx acp`; the setting asks for either agent. Pins `TestFxOrNot`, `TestFxOlder`.
+2. A command that fails, one that commits, a file with an odd name, one that is deleted. Pins `TestFxDoesTheWork`, `TestChangedPaths`.
+3. The next message, with the session there and with the session gone. Pins `TestFxFollowUp`, `TestStory`.
+4. Cancel during a command, also of an fx that does not listen, with a process that left its session. Pins `TestFxCancel`, `TestEnds`.
+5. The model is away for a moment, breaks off in the middle of an answer, stays away, or refuses for good. Pins `TestFxModelFails`, `TestAModelThatStaysAway`.
+6. Exit without an answer, without a word, killed for its memory; the sandbox dies; its machine is gone; Kild stops. Pins `TestFxEnds`.
+7. Time is up. Pins `TestFxTimeLimit`.
+8. The task is deleted while fx still ends. Pins `TestFxDeleted`.
+9. Lines that are no messages, messages that nobody knows, 2,000 of them, a line of 2 MiB; fx asks Kild for something. Pins `TestFxStrangeOutput`, `TestFxSays`, `TestReadLine`.
+10. fx leaves a server running that holds its output open. Pins `TestFxLeavesSomething`, `TestDoesNotWaitForWhatFxLeaves`.
+11. A subagent. Pins `TestFxSubagent`.
+12. Port 41417 is taken in the sandbox. Pins `TestRunsWhatItIsTold`. A new port is a new connection to fx, so its session cannot go on, and case 3 follows.
+13. An automation changes a protected file, its budget ends in the middle. Pins `TestFxHold`, `TestCodingBudgetKeepsWork`.
+14. The checkout's `.git` is gone. Pins `TestFxBreaksGit`.
+15. Kild was built without the helper, or the processor is one that fx has no build for: Kild's own agent works and says why. Pins `TestFxHelper` for the reasons.
+16. Several messages while the agent works, one taken back, one during its last answer, two with the same words, the words of the last message again as its answer ends, all read now. Pins `TestFxSteer`, `TestFxSameWords`, `TestChatSteer`, `TestChatLine`, `TestChatNow`.
+17. A stop, also at the moment the answer ends, and a message right after it. Pins `TestChatStop`, `TestFxStop`, `TestChatRace`, `TestChatSayAfterStop`.
+18. The model fails and the next message goes on; the checkout never came, so nothing can. Pins `TestChatFails`, `TestChatNeverStarted`.
+19. Kild restarts with messages that nobody read, or before a task had its turn, and keeps the changed files. Pins `TestChatRestart`, `TestChatWaitsForASlot`.
+20. The pull request does not open; where a file should be is a link to nothing or a repository of its own. Pins `TestChatPropose`, `TestProposeNoFile`.
+21. The sandbox rested, or was deleted. Pins `TestChatRested`, `TestChatGone`.
+22. fx did not hear a message; Kild's own agent answered in between. Pins `TestFxCatchesUp`, `TestMissed`.
+23. An empty message, one too many, one to a task that is over or works alone, one without the right; a task that is ended or deleted with messages that nobody read. Pins `TestChatRefuses`, `TestCodingChatRights`, `TestChatCancel`.
+24. A transcript longer than what is kept. Pins `TestTrim`, and its twin in `logic.test.ts`.
+25. On the page: a message that does not arrive gives its words back, Esc stops nothing while something is typed, a pull request that would leave messages unanswered asks, the same words are sent twice, a button that goes away gives the focus to the field, a message is longer than one may be, a task ends with messages that nobody read. Pins `CodingPage.test.tsx`.
+26. Something is said while the task waits for its turn, or is overtaken by others. Pins `TestChatWaitsForASlot`, `TestHears`.
+27. An answer with a table, lists in lists, 50,000 spaces or a thousand columns, while it is written and whole. Pins `Markdown.test.tsx`.
+28. A message while fx starts, one that is too long for fx, `/compact`, which fx would take for a command; a stop before a message was read. Pins `TestFxSteerEarly`, `TestFxSteerTooMuch`, `TestFxSteerStop`.
+29. fx does not end once it is done. Pins `TestFxStays`.
+30. A stop in the moment an answer begins. Pins `TestChatStopAsItBegins`.
+31. A host is blocked, in the first answer and in later ones. Pins `TestChatEgressNote`.
+32. A step of fx has just taken a message when somebody takes it back, sends it now, stops the agent or ends the task, or when fx sums up, with the result of a command. Pins `TestFxHasIt`, `TestAResultInASummary`.
+33. A message that fx does without asking the model (`/rename`, from 0.0.21 on). Pins `TestFxSameWords`, `TestFxFollowUp`.
+
+**Proof.** The CI job `fx` runs when coding tasks, the gateway or the helper change (`just test-fx`, about a minute). It downloads fx 0.0.20 and 0.0.21, pinned by checksum, and runs a task to its pull request, a message after it, messages while it works, messages that fx did not hear, a stop, a cancel and a failing model, each with the real program and a made-up model behind the gateway. The commands of the sandbox run on the test machine, through the same service that a container backend offers.
+
+**Not done, not checked.** A real model, gVisor, a microVM and a second machine with a real Kild; fx on arm64 (its archive is pinned, no test ran there). The minimum version is 0.0.20 because nothing older was tried. A new release of fx is not noticed by itself: `scripts/test-fx.sh` names the ones that were tested, and newer ones are used. The chat was looked at in the mock. Left out of it: steering in the assistant's panel, going on after the pull request is open, files and pictures in a message, and one view of all changes before the pull request. Where a backend cannot pause, a quiet workspace is deleted after `sandbox.timeout` with the agent's work, as before; dev boxes stay up there (`OnlyCopy`), but a workspace has nobody who would stop it.
+
+**Cite in commits.** [fx-docs], [fx-src], [bk-gateway], [openai-sandbox], [openai-errors], [openai-chunks], [docker-sbx], [sandbox-env], [gh-tokens]. For the chat: [acp], [fx-steer], [copilot-steer], [replit-steer], [kiro-steer], [cursor-queue], [replit-queue], [stick-bottom], [smashing-stream], [nng-chat], [mdn-log], [gfm].
+
+**Depends on** nothing.
+
 #### `couchdb`: the system database in CouchDB (D385)
 
 **Scope.** `store.engine: couchdb`, experimental: everything Kild keeps for itself lives in a CouchDB the admin runs. Moving there and back with the existing `kild db copy`. A published list of limits. Out: several Kild servers on one database, a CouchDB that Kild runs for itself (it would be the database of the thing that starts it), Kild's other files (telemetry, registry, project files), which stay where they are on every engine.
@@ -2673,6 +2804,27 @@ Not done and not checked: an SDK in a real browser against a running Kild (recor
 | [arc-meminfo] | Search | lists.proxmox.com (January 2021), ssdnodes.com on the size of the ARC: `MemAvailable` leaves the ARC out, monitoring then shows a full machine; it shrinks when asked, not all at once; the size is in `/proc/spl/kstat/zfs/arcstats` |
 | [zfs-swap] | Search | launchpad.net bug 1847628, quoting the zfs-create manual: "Swapping to a ZFS volume is prone to deadlock and not recommended"; a file on ZFS cannot be used |
 | [node-containers] | Search | developers.redhat.com, "Node.js 20+ memory management in containers", and Heroku's node-memory-use: Node sizes its heap from the container's limit since 12, and from the host where there is none; memory outside the heap comes on top |
+| [fx-docs] | Opened 2026-12-29 | fx.sh/docs: connections, `fx ask`, events, exit codes, project instructions, updates, privacy. For 0.0.21 |
+| [fx-src] | Opened 2026-12-29 | github.com/vercel-labs/fx at v0.0.20 and v0.0.21: what it says and takes in `fx acp`, what it sends to a connection, when it asks again, what it does at SIGTERM |
+| [fx-steer] | Opened 2026-12-30 | A message while fx works is read after the tools that run, and can be taken back before that: fx.sh/docs/using-fx/acp/reference, fx.sh/docs/using-fx/working-with-fx "Steering". A probe in CI showed the same for 0.0.20 and 0.0.21 |
+| [acp] | Opened 2026-12-30 | The protocol between an editor and an agent, JSON-RPC a line each, with sessions, prompts and permissions: agentclientprotocol.com |
+| [bk-gateway] | Opened 2026-12-29 | A program in a build speaks gRPC over its standard input and output: github.com/moby/buildkit, `frontend/gateway/grpcclient/client.go` (`stdioConn`) and `frontend/gateway/gateway.go` (`http2.Server.ServeConn`) |
+| [openai-sandbox] | Opened 2026-12-29 | "Sandbox code uses a placeholder; a network proxy supplies the real secret for approved hosts.": developers.openai.com, Agents API, environments, security |
+| [openai-errors] | Opened 2026-12-29 | Error codes, and that asking again does not help with a quota: developers.openai.com/api/docs/guides/error-codes |
+| [openai-chunks] | Opened 2026-12-29 | Streamed answers of Chat Completions, and the last one with empty `choices` and the tokens: developers.openai.com, API reference, streaming events |
+| [docker-sbx] | Opened 2026-12-29 | "The real value stays on your host": docs.docker.com/ai/sandboxes/workflows/authentication |
+| [sandbox-env] | Opened 2026-12-29 | How a key in an agent's sandbox is read (`/proc/self/environ`), and the attack on Nx: upstash.com/kb/how-to-keep-api-keys-out-of-your-agents-sandbox |
+| [gh-tokens] | Search | A prefix makes a leaked token easy to find: github.blog, "Behind GitHub's new authentication token formats" |
+| [copilot-steer] | Opened 2026-12-30 | "By default, a plain prompt you send while Copilot is thinking is treated as steering": docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/steer-agents |
+| [replit-steer] | Opened 2026-12-30 | Steer is the default for a message while the agent works, Ctrl with Enter does the other thing: docs.replit.com/features/agent/steer-and-queue-messages |
+| [kiro-steer] | Opened 2026-12-30 | Read "at the next safe point" without breaking off what runs, several messages together: kiro.dev/docs/cli/chat/queue-steering |
+| [cursor-queue] | Opened 2026-12-29 | Enter puts a message in line, Ctrl or Cmd with it sends at once: cursor.com/docs/agent/overview, "Queued messages" |
+| [replit-queue] | Opened 2026-12-29 | Waiting messages in a drawer above the field, each to edit, delete or send now: docs.replit.com/features/agent/message-queue |
+| [stick-bottom] | Opened 2026-12-29 | Following the end of a growing column, and letting go when the reader scrolls up: github.com/stackblitz-labs/use-stick-to-bottom |
+| [smashing-stream] | Opened 2026-12-29 | Follow only near the end, say where an answer broke off and offer to go on: smashingmagazine.com/2026/05/designing-stable-interfaces-streaming-content |
+| [nng-chat] | Opened 2026-12-29 | The answer first, detail on demand: nngroup.com/articles/less-chat-more-answer |
+| [mdn-log] | Opened 2026-12-29 | The role `log`, and what it reads out: developer.mozilla.org, ARIA, log role |
+| [gfm] | Opened 2026-12-30 | GitHub's Markdown: tables with the line under their head, checkboxes in lists, struck text, the number a list starts with: github.github.com/gfm |
 
 Seen in search results only and not used for a decision: Datadog's regression rules, NVIDIA's Xid 79 ("GPU has fallen off the bus", docs.nvidia.com/deploy/xid-errors), Intel's generator of CDI files, Vercel's workflow "World" adapters. The release pages used for the riscv64 list were read through GitHub's API.
 
@@ -2729,6 +2881,10 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F60 | A paused Firecracker machine goes on after an hour with its network and clock usable | `sleeppause` | A test in the KVM job, with a short pause and a clock that is checked |
 | F61 | `memory.reclaim` takes memory from a frozen group, and its swap writes are counted and paced so that other services do not notice | `swap` | A test with real cgroups in `linux-root`, first thing in part 4 |
 | F62 | CRIU saves and starts an ordinary web service again under runc and crun, with a volume and with its listening port, or refuses cleanly | `swap` | A test in `linux-root` with CRIU installed, first thing in part 5. If it is not dependable, plain containers stay at swap |
+| F63 | fx takes an OpenAI-compatible address over plain HTTP when it is loopback, and goes there directly, whatever `HTTPS_PROXY` says | `fx` | **Yes** (2026-12-29): its docs, its source and the CI job `fx`. Everywhere else it wants HTTPS |
+| F64 | One way to call fx does for 0.0.20 and 0.0.21 | `fx` | **Yes** (2026-12-29, CI job `fx`): the same flags, events and tools. Exit codes are 0, 1, 2, 130 and 143, and a run that was ended by a signal has no `result`. It has builds for Linux on x86_64 and arm64 only. Its installer checks no checksum, installs for one user into `~/.local/bin`, and fx updates itself unless `FX_AUTO_UPGRADE=0`, which Kild sets |
+| F65 | The images that Kild offers for coding have fx | `fx` | **Not the default one** (2026-12-29, CI run 52573386536): `boxes:build-debian` has none. `boxes:ai-debian` has 0.0.20 at `/root/.local/bin/fx`, and the tests of `fx` pass inside it with that program |
+| F66 | The helper works in gVisor, in a microVM and on another machine | `fx` | One task on a real Kild with each. It needs only what `kild exec` needs there: input, output and a listener on 127.0.0.1 |
 
 ## Exit (lead, after each wave and after all)
 

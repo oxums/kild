@@ -1,0 +1,301 @@
+---
+title: Coding tasks
+description: An agent changes a repository in a sandbox and Kild opens the pull request. How to talk to it, which agent does the work (fx or Kild's own), what it can reach and spend, and what each message means.
+sidebar:
+  order: 37
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+You say what to change, as you would tell a colleague. An agent works on a checkout of your repository in a [sandbox](/guides/warm-sandboxes/), and Kild opens a pull request with what it changed. Nothing is pushed from the sandbox, and it holds none of your keys.
+
+You need a **model provider** (Settings › AI) and a **source provider that can open pull requests**, such as the [GitHub App](/guides/github-app/).
+
+Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
+
+## Start one
+
+<Steps>
+
+1. Open **Coding** in a project (press `G`, then `T`) and choose **New task**.
+
+2. Say what to do, and in which repository.
+
+3. Leave **Run unattended** on to get a pull request without another word. Turn it off to talk it through: the agent answers, you say what comes next, and **Open pull request** is your click.
+
+</Steps>
+
+From a terminal:
+
+```sh
+kild agent task run --repo acme/web "Fix the failing test in the payments package"
+kild agent task show code_…
+```
+
+An event or a schedule can start one too: see [Automations](/guides/automations/).
+
+## Talk to it
+
+With **Run unattended** off, a task is a conversation (a workspace). You see each step while the agent works. Once it has answered, the steps fold into one line, **Worked for 48s**, and the answer stands below it. Click the line to get them back, and a step to see its output or the change it made.
+
+| In the message field | What it does |
+|---|---|
+| `Enter` | Sends. An agent at work is not stopped by it: it reads the message at its next step and goes on with it in mind |
+| `Ctrl` `Enter` (`⌘` `Enter`) | Stops what the agent does, so that it reads the message now. With nothing typed: the messages that it has not read yet |
+| `Shift` `Enter` | A new line |
+| `Esc` | Stops the agent, when the field is empty. It also works after a click into the conversation |
+| `↑` | When the field is empty: takes the last message back that the agent has not read, or brings your last one again |
+
+With `ui.assistant.enter_sends` off, `Enter` makes a new line, `Ctrl` `Enter` sends and `Ctrl` `Shift` `Enter` sends now.
+
+- **The button** in the field stops the agent. With the first letter that you type it sends.
+- **What the agent has not read yet** stands above the field. It reads all of it at its next step, in the order you wrote it: after the command or the file that it is busy with, or right after its answer. Until then you can change a message, remove it, or have all of them read now. When the task ends before that, they stay as **not sent**.
+- **Stop** ends the answer, not the task. The files stay as they are. What the agent has not read waits until you send it, or say something else: then it reads both. **Go on** and **Try again**, under an answer that broke off, are ordinary messages.
+- **Files changed**, on the field's upper edge, lists what the pull request would have in it. Click a file to go to the step that changed it.
+- **Open pull request** ends the conversation. If it does not open, you see why, with **Try again** beside it, and you can go on.
+- **Start again**, once a task is over, opens a new one with your first message and all that got no answer, also what you were typing.
+- Right-click a message, an answer, a step, a file or the task for the same actions, and to copy. **Copy conversation** takes the whole of it as Markdown.
+
+From a terminal:
+
+```sh
+kild agent task run --chat --repo acme/web "Why is the login test flaky?"
+kild agent task send code_… "Fix it, and add a test"            # also while it works
+kild agent task send code_… --now "Leave the API as it is"      # stops what it does first
+kild agent task stop code_…     # ends the answer
+kild agent task pr code_…       # opens the pull request
+kild agent task cancel code_…   # ends the task for good
+```
+
+### When you come back later
+
+After 20 minutes without a word (`sandbox.timeout`) the sandbox pauses, and your next message wakes it. A paused sandbox is deleted after 7 days (`sandbox.paused_retention`), and the files that the agent changed go with it, so open the pull request before.
+
+<Aside type="caution">
+Only sandboxes on gVisor and microVMs can pause. On another backend a quiet sandbox is deleted after `sandbox.timeout`, with the agent's work. Raise it there, or open the pull request early.
+</Aside>
+
+## Who does the work
+
+Kild has a small agent of its own. When the sandbox's image has [fx](https://fx.sh), fx does the work instead. There is nothing to set up: Kild finds it, points it at the model that you chose for coding tasks, and follows it to its end. The transcript, the pull request, protected files and budgets are the same. The name stands at the end of the conversation, **fx 0.0.21** or **Kild's agent**, and the tokens so far in its tooltip.
+
+`coding.agent` in Settings › Coding tasks decides, for the server, a workspace or a project:
+
+| Value | What it does |
+|---|---|
+| `auto` (the default) | fx when the image has it, else Kild's own agent |
+| `fx` | Always fx. A task fails where it is missing |
+| `kild` | Always Kild's own agent |
+
+### Put fx into your image
+
+<Aside type="note">
+The image that Kild uses when you choose none, `cr.hf.co/lu2000luk/boxes:build-debian`, has no fx yet, so Kild's own agent works there. `cr.hf.co/lu2000luk/boxes:ai-debian` has fx, Node.js and Python, but no Go, Rust or C compiler.
+</Aside>
+
+Add two lines to the Dockerfile of the image that you set in `coding.image`:
+
+```dockerfile
+RUN curl -fsSL https://fx.sh/setup.sh | bash
+ENV PATH="/root/.local/bin:$PATH"
+```
+
+Kild needs fx 0.0.20 or newer. Know what this installer does:
+
+- It takes the newest release and **does not check its checksum**.
+- It installs for one user, into `~/.local/bin`. When the image runs as another user, install as that one, or use the lines below.
+- There are builds for Linux on x86_64 and arm64 only.
+- fx updates itself. Kild turns that off while it runs a task, so the version is the one in your image.
+
+To pin a version and check it:
+
+```dockerfile
+RUN curl -fsSLo /tmp/fx.tar.gz https://github.com/vercel-labs/fx/releases/download/v0.0.21/fx-linux-x86_64.tar.gz \
+ && echo "60aed37d851e524c262187e4b7a3403ed6a85581f0dbf735a1f71b01467a22b1  /tmp/fx.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/fx.tar.gz -C /usr/local/bin fx && rm /tmp/fx.tar.gz
+```
+
+For arm64 the file is `fx-linux-aarch64.tar.gz`, with `4577b9ee7bdd052a4ff77301b7205ddf39fad1ad7060a1535e9a9b18ef015bfa`.
+
+## What fx can reach and spend
+
+Code in the sandbox can read whatever fx reads: the repository's scripts, a package that `npm install` just ran, or the model itself when a text talked it into something. So fx gets no key of yours. It gets a token that is worth one thing: **asking this task's model, while this task runs**.
+
+- Kild asks the model, with the provider, model, effort and limits of Settings › AI. The key stays on the server.
+- The token opens no other model and nothing else in Kild. It is new for each run and stops working at its end, also after **Stop**, **Delete** and a restart of Kild.
+- fx reaches Kild over the input and output of the command that started it. The sandbox needs no open port and no network for it, so it works with `coding.egress.enforce`, in isolated sandboxes and on other machines.
+- If the token shows up in the transcript or in a changed file, you see `[token]` there.
+
+One run is a task, or one answer in a workspace, with all that you say meanwhile. It ends when it reaches one of these:
+
+| Setting | What it limits | Default |
+|---|---|---|
+| `coding.fx.max_tokens` | Model tokens of one run, those of its subagents too. 0: no limit | 20 million |
+| `coding.fx.max_usd` | What one run may cost, for models that have a price. 0: no limit | $20 |
+| `ai.loop.max_turns` | How often it may ask the model, without its subagents. A message of yours starts the count again | 40 |
+| `coding.task.timeout` | Its time | 30 minutes |
+
+The limits of Settings › AI › Spend, and the budget of an automation, hold as well. They are checked before each turn, so the last ones can go a little over.
+
+<Aside type="caution">
+A program in the sandbox can use the token as well, to ask the model something of its own, until a limit is reached. Read a pull request as you would a stranger's.
+</Aside>
+
+## What is different with fx
+
+- It has **subagents**. The transcript shows what one was asked and what it reported, not its steps. Its tokens count.
+- It reads the repository's `AGENTS.md`. It does not read a `CLAUDE.md` alone.
+- It lists folders and deletes files with its shell, where Kild's agent has tools for that.
+- It can read web pages (`web_fetch`), from inside the sandbox and only where that may go. It cannot search the web.
+- It looks up from a long command after 30 seconds at most, so it reads what you say within that time. Kild's own agent first waits for the end of the command.
+- It gets `coding.command.timeout` as a rule, and nothing stops a command at that time. The time limit of the task always holds.
+- It cannot ask you something while it works. It decides, and says what it assumed. A hook in the repository's `.fx/hooks.json` that wants somebody to agree gets a no.
+- In a workspace it remembers its whole conversation. If that is lost, it goes on with a summary, and the transcript says so.
+
+## More settings
+
+In Settings › Coding tasks: `coding.image` and `coding.setup` (what the sandbox has), `coding.sandbox.after` (what happens to it after a task), `coding.max_concurrent` (tasks at the same time), and `coding.pr.max_files` and `coding.pr.max_bytes` (how large a change may be).
+
+For the conversation:
+
+| Setting | What it does | Default |
+|---|---|---|
+| `coding.queue.max` | Messages that may wait until the agent reads them | 20 |
+| `coding.events.max` | Steps and messages that are kept with a task. Of a longer one the oldest steps go first, so what was said stays | 400 |
+| `ui.coding.steps_shown` | Steps that you see while the agent works; earlier ones fold | 4 |
+| `ui.coding.fold_work` | Fold the steps once it has answered | on |
+| `ui.coding.width` | How wide the conversation is | 720 px |
+| `ui.coding.message_lines` | Lines of a long message of yours before **Show more** | 12 |
+| `ui.coding.slow_after` | After how much silence the page says that a step may be stuck | 2 minutes |
+
+For fx, rarely needed:
+
+| Setting | What it does | Default |
+|---|---|---|
+| `coding.fx.max_requests` | Model requests of one run at the same time; more wait | 4 |
+| `coding.fx.max_body` | The largest request. fx sums up its conversation when it gets there | 16 MB |
+| `coding.fx.stop_grace` | How long fx may take to end after **Stop**, before it is killed with all that it started | 5 seconds |
+| `coding.fx.retry_for` | How long a model that is overloaded or away is asked again before fx stops. 0: not at all | 5 minutes |
+| `coding.fx.link_timeout` | How long the connection to fx may be silent, and how long fx may take to start, and to end | 30 seconds |
+| `coding.fx.port` | The port inside the sandbox where fx reaches its model | 41417 |
+
+With the API: `POST /v1/environments/{id}/coding-tasks` starts one, `GET /v1/coding-tasks/{id}` has the transcript and the messages that the agent has not read (`queue`), and `agent` says who did it. `POST …/messages` says something (`now: true` stops what the agent does, so that it is read at once), `DELETE …/messages/{messageId}` takes it back before it is read, `POST …/stop` ends the answer and `POST …/propose` opens the pull request. See the [reference](/reference/api/coding/).
+
+## Troubleshooting
+
+The reason stands at the end of the transcript. From a terminal: `kild agent task show code_…`.
+
+### The conversation does not go on
+
+| You see | Why | Fix |
+|---|---|---|
+| **Quiet for …. A long command may still run; stop it if it looks stuck.** | No step began or ended for `ui.coding.slow_after` | Wait, or press `Esc` and say what to do instead |
+| **Waiting for a free slot (coding.max_concurrent).** | As many tasks work as may | Wait, stop one, or raise the setting |
+| **… messages wait already, as many as may (coding.queue.max). Wait until the agent reads them, or remove one** | It has not come to its next step yet | As it says, or press `Ctrl` `Enter` |
+| **that message does not wait any more: the agent has it already, or somebody removed it** | It was read while you clicked | Nothing: read the conversation |
+| **the workspace's pull request is being opened, and an open one ends the workspace. If it does not open, send the message again** | You wrote after **Open pull request** | Ask for the rest in a new task, or in a comment on the pull request |
+| **the workspace is …, so it takes no more messages. Start a new task** | It has a pull request, or it was ended | **Start again** |
+| **a headless task takes no messages; start a workspace (headless false) to talk to the agent** | It works unattended | Stop it and start one with **Run unattended** off |
+| **a headless task cannot go on after a stop: cancel it instead** | The same, for `kild agent task stop` | `kild agent task cancel` |
+| **the workspace is …, and only an agent at work can be stopped. Cancel the task to end it** | It still starts, or it is over | Wait until it works, or end the task |
+| **the message is empty** | There were only spaces in it | Write something |
+| **This has … characters, and a message may have 20,000. Cut it to what matters, or send it in parts.** | One message holds no more | As it says. Of a long log the agent needs the command that prints it, not its lines |
+| **This has … characters, and a task may have 20,000. Cut it to what matters, or put the rest into a file of the repository.** | The same, for a new task. With **Start again** it holds all that got no answer | As it says |
+| **Kild restarted while the agent worked, so this answer broke off. The files are as it left them: send a message to go on.** | An update, or a restart of the server | **Try again** |
+| **could not resume the workspace's sandbox: …** | The paused sandbox did not wake; the reason follows | **Try again**. If it stays so, look at the sandbox on the Sandboxes page |
+| **the sandbox of this task was deleted, and its files with it (by somebody, by its timeout, see sandbox.timeout_action, or after sandbox.paused_retention): start the task again** | See [When you come back later](#when-you-come-back-later) | **Start again**: the new task gets your first message and the one that got no answer. For more time, raise `sandbox.paused_retention` |
+| **the sandbox of this task does not run any more, and nothing can reach its files (it is …): start the task again** | It ended by itself, or its machine was removed; the reason stands in the brackets | **Start again** |
+
+### Kild's own agent works, and I want fx
+
+When the image has no fx, nothing is said. When there is one that cannot do it, the transcript begins with **Kild's own agent does this:** and one of these. With `coding.agent` set to `fx` the task fails with the same words, between **coding.agent is fx, but** and **Or set coding.agent to auto in Settings → Coding: Kild's own agent does the work then**.
+
+| You see | Why | Fix |
+|---|---|---|
+| **this workspace image has no fx. Put it there (curl -fsSL https://fx.sh/setup.sh \| bash, and /root/.local/bin in PATH), or choose an image that has it in coding.image** | There is no `fx` in the `PATH`, or it is another program of that name (a viewer for JSON) | [Put fx into your image](#put-fx-into-your-image) |
+| **the fx of this workspace image is …, and Kild needs 0.0.20 or newer. Update it in the image (fx upgrade)** | It is too old | Build the image again, or add `RUN fx upgrade` |
+| **the fx of this workspace image (…) has no fx acp, which Kild needs to speak with it. Install a release from fx.sh** | It is a build that lacks what Kild needs | Install a release |
+| **the fx of this workspace image (…) does not work: it did not say its version. Try fx --version in the sandbox** | The program is broken, or made for another processor | Run it in a sandbox with the same image: what it prints says why |
+| **fx did not say its version in time (coding.fx.link_timeout)** | The machine is very busy | Try again, or raise the setting |
+| **fx has no build for the sandbox's processor (…)** | fx has builds for x86_64 and arm64 | Nothing to do: Kild's own agent works there |
+| **the sandbox's user can write neither to its home folder nor to /var/tmp or /tmp, where fx keeps its files** | The image runs as a user who may write nowhere | Give that user a home folder in the Dockerfile |
+| **the sandbox could not be asked for fx: …** | The first command in the sandbox failed; the reason follows | `kild doctor` on the server |
+| **Kild's helper for fx could not be copied into the sandbox: …**, or **(exit …): …** | Usually a full disk in the sandbox; the reason follows | Give the sandbox more room, or make the checkout smaller (`coding.clone.depth`) |
+| **this build of Kild lacks the helper that runs fx (just kild-fx builds it)** | Kild was built from its source without it | Run `just kild-fx`, then build Kild again. Releases have it |
+| **fx did not start: …** | fx ended before it asked the model anything; what it said follows | See the next table |
+
+**fx did not start** can be followed by one of these, or by a line of Kild's helper:
+
+| You see | Why | Fix |
+|---|---|---|
+| **fx did not answer in time (coding.fx.link_timeout)** | It started, and said nothing for that long: the machine is very busy | Try again, or raise the setting |
+| **it did not say which session it works in** | It answered with something that Kild does not know | Install a release that Kild was tested with (0.0.20, 0.0.21) |
+| **kild-fx: no connection to Kild: …**, **kild-fx: Kild did not say what to run: …** | The connection to the sandbox broke at the start | Start the task again |
+| **kild-fx: could not listen on 127.0.0.1: …** | The sandbox has no loopback network | Use another sandbox backend |
+| **kild-fx:** and a file's name | fx's settings could not be written; the reason follows | Usually a full disk |
+
+### It stopped in the middle
+
+fx's commands may have changed files by then, so Kild does not start again from the beginning. Read the transcript, then start a new task, or write to the workspace: it goes on from there.
+
+| You see | Why | Fix |
+|---|---|---|
+| **stopped at … tokens, the most one run may use (coding.fx.max_tokens): ask for a smaller step, or raise the limit in Settings → Coding** | The limit of one run | As it says |
+| **stopped at $…, the most one run may cost (coding.fx.max_usd): ask for a smaller step, or raise the limit in Settings → Coding** | The limit of one run | As it says |
+| **stopped after … model turns (ai.loop.max_turns): ask for a smaller step, or raise the limit in Settings → AI** | It asked the model that often | As it says |
+| **spend limit reached: …** | A monthly limit in Settings › AI › Spend. It says which, and when it starts again | Raise that limit, or use a key of your own |
+| **model provider …: …** | The provider refused, and asking again does not help. Its reason follows, with the setting | Fix what it says in Settings › AI |
+| **model provider …: …. It was asked again for … (coding.fx.retry_for)** | The provider was away for all of that time | Start it again later, or raise the setting |
+| **fx stopped with an error: …** | fx gave up on its answer; its words follow | Start it again. If it happens again, set `coding.agent` to `kild` for this project |
+| **fx ended with exit code 137: it was killed, most likely because the sandbox had no memory left (sandbox.memory.default)** | A build or a test needed more than the sandbox has | Raise `sandbox.memory.default` |
+| **fx ended with exit code …: …** | fx gave up; the last of what it said follows. **it said nothing about it** when there was nothing | Start it again. If it happens again, set `coding.agent` to `kild` for this project |
+| **the connection to fx in the sandbox broke: …** | The sandbox, or the machine that it runs on, went away | Look at the machine on the Nodes page, then start it again |
+| **Stopped at its time limit (coding.task.timeout). Split the task, or raise the limit in Settings → Coding.** | It took too long | As it says |
+| **Kild restarted while this task ran, so it stopped. Start it again (its sandbox, if any, is kept).** | An update, or a restart of the server | Start it again |
+
+### Lines in the transcript
+
+| You see | Why | Fix |
+|---|---|---|
+| **The model did not answer, so it is asked again. …** | The provider was away or asked to wait; its words follow. It is asked for up to `coding.fx.retry_for` | Nothing |
+| **The model broke off its answer, so it is asked again. …** | The connection to the provider broke in the middle; its words follow | Nothing |
+| **The model refused a request of a subagent, or for a summary. …** | The provider refused a request beside the conversation. fx often finds another way | Nothing, unless the task fails |
+| **fx could not go on with its session, so a new one starts with a summary: …** | fx's files are gone, or its port was taken by a program in the sandbox. It knows what was said, not every step | Nothing. When a server that you started there uses port 41417, change `coding.fx.port` |
+| **Not run: the answer broke off before its end.** | The model's answer stopped in the middle, so this step was not done. fx asks again | Nothing |
+| **No result: the task ended first.** | The task ended while this step ran | Nothing |
+| **The agent put this result into a summary, so it is not here.** | A long conversation came near the model's limit. fx summed it up, with what this step had just brought | Nothing |
+| **this sandbox may not reach …** | The host is not in `coding.egress.allow`. fx is told as well | If your build needs it, an instance admin adds it in **Settings › Coding tasks › Hosts coding sandboxes reach** |
+
+### The pull request does not open
+
+| You see | Why | Fix |
+|---|---|---|
+| **the agent changed no files, so there is nothing to open a pull request for. Read its transcript; a clearer prompt usually helps** | Nothing differs from the commit it started from | Name the files, or the command that must pass |
+| **git cannot read the checkout any more, so nobody knows what changed. The transcript shows the command that broke it** | A command removed or damaged `.git` | Start the task again |
+| **the sandbox did not say which files changed: …** | The sandbox stopped answering; the reason follows | Start the task again. For a workspace, press **Open pull request** once more |
+| **git took longer than coding.command.timeout to find the changed files. Raise it in Settings → Coding and try again** | A very large checkout, or a busy machine | As it says |
+| **the list of changed files is longer than sandbox.exec.max_output_bytes. Split the task, or raise the limit in Settings → Sandboxes** | Thousands of new files, often a build folder that `.gitignore` does not name | Add the folder to `.gitignore` |
+| **could not read … from the sandbox: …**, **the sandbox's files are not reachable, so the change cannot be read: …** | The sandbox stopped while Kild read the change | Start the task again. For a workspace, press **Open pull request** once more |
+| **… is a link that leads to no file, and a pull request from Kild has only files in it. Have the agent put files there or remove it, then try again** | The agent made or changed a link to a folder, or to nothing | As it says. An unattended task has to start again, with a word about it |
+| **… is a folder with a git repository of its own, and a pull request from Kild has only files in it. Have the agent put files there or remove it, then try again** | The agent cloned something into the checkout, or changed a submodule | Tell it to remove the folder, or the `.git` in it |
+| **the workspace is …; open the pull request when it is idle** | The agent works again, or somebody was faster than you | Wait for the answer, or press `Esc` to stop it |
+| **the agent changed … files, more than coding.pr.max_files**, **the change is larger than coding.pr.max_bytes** | The change is too large to review | Ask for less, or raise the setting |
+| **Kild restarted while the pull request was being opened. Look for branch … on the forge; if it is not there, open it again.** | An update, or a restart of the server | As it says |
+
+Messages about the clone, the setup command and the forge are the same as for [automations](/guides/automations/#a-run-fails).
+
+### A program in the sandbox gets an answer from Kild
+
+fx's address inside the sandbox serves fx, and nothing else. You see these when something else uses it:
+
+| Answer | Why |
+|---|---|
+| **This is not the token of the coding task that runs here.** | Another key, or none |
+| **This token has ended: it was for one run of a coding task.** | The run is over |
+| **Only POST /v1/chat/completions is served here.** | No other path exists, not even a list of models |
+| **only this task's model is served here: …** | Another model was asked for |
+| **only streamed answers are served here: send "stream": true** | A client that does not stream |
+| **A request may have … bytes (coding.fx.max_body).**, **a request may have 50000 messages, parts, calls and tools** | The request is too large |
+| **an image comes as a data: URL with base64** | Kild fetches no address for the sandbox |
+| **The model did not answer. The task in Kild says why.**, **The model's provider asks to wait. The task in Kild says why.**, **The model's provider refused this request. The task in Kild says why.**, **The model's provider refused Kild. The task in Kild says why.**, **This task has reached a limit. The task in Kild says which.** | The reason can name an address or a part of a key, so only the task's page has it |
+| **This conversation is longer than the model's context window.** | fx sums it up by itself and goes on |

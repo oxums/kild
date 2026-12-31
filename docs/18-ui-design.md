@@ -150,6 +150,19 @@ The service's CPU, RAM, network in and out and disk over a chosen range, in uPlo
 
 The top-bar **Metrics** entry: project-wide charts for the selected environment and the log explorer across all services.
 
+## Coding page
+
+The tasks on the left, the open one on the right (D457). `web/src/coding`.
+
+- **One column** (`ui.coding.width`). What was asked stands on the right in a bubble, the answer is plain text over the whole width, and between them is the work: a line for each step with its icon, verb and target, which opens to the output or the change. While the agent works the newest steps are in view; once it has answered they fold into "Worked for 48s".
+- **The message field** ends the column, as one raised surface without a rule above it. It grows with the text. Its one button stops the agent while nothing is typed, and with the first letter it sends. Beside it stand the keys that count now. While the agent works, light runs along its edge.
+- **Behind its upper edge** lies what the next click may be about: messages that the agent has not read, the files that changed, Open pull request.
+- **What is said while the agent works steers it.** Nobody chooses a mode: Enter sends, and the message stands behind the edge until the agent reads it "at its next step". Then its row closes and it springs in as a bubble where the agent read it, between the steps. The steps before it stay open until the answer is there, and the time runs on. Ctrl or Cmd with Enter stops the agent for it.
+- **In its place** a task that works alone or is over has a card of the same height, so nothing jumps.
+- **Under the last answer** one line says what happens now: the trace spinner while a sandbox starts or wakes, the stencil with "Thinking" and the time while the agent works, and a hint when it was quiet for too long.
+- **Esc stops the agent** from anywhere in the conversation, in the field while nothing is typed.
+- **Nobody loses words**: a draft stays with its task, a message that does not arrive goes back into the field, and when a task is over, what was not read stands there as "not sent". Start again takes all of it along.
+
 ## Icon picker
 
 A Notion-style popover, opened from a service's icon.

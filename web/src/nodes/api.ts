@@ -4,10 +4,10 @@
 // mesh.changed the same for the network between them (core/api/ops_mesh.go, D353).
 // ?mock=1 uses ./mock.ts, loaded on first use.
 import * as sdk from "@/gen/api/sdk.gen";
-import type { Blocked, Emulator, HostMemoryView, JoinToken, Listener, MachineEmulation, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, OwnAddress, Path, Renumbering, SwapArea, SwapService, SwapState, TailnetMachine, Work } from "@/gen/api/types.gen";
+import type { Blocked, CarriedPort, Emulator, HostMemoryView, JoinToken, Listener, MachineEmulation, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, OwnAddress, Path, Renumbering, SwapArea, SwapService, SwapState, TailnetMachine, Work } from "@/gen/api/types.gen";
 import { backendOf, o } from "@/traces/http";
 
-export type { Blocked, Emulator, HostMemoryView, JoinToken, Listener, MachineEmulation, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, OwnAddress, Renumbering, SwapArea, SwapService, SwapState, TailnetMachine, Work };
+export type { Blocked, CarriedPort, Emulator, HostMemoryView, JoinToken, Listener, MachineEmulation, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, OwnAddress, Renumbering, SwapArea, SwapService, SwapState, TailnetMachine, Work };
 export type { Move as MeshMove, Overview as MeshOverview, Path as MeshPath };
 export type NodeState = Node["state"];
 /** How a machine connects (D426, D463). */
@@ -39,8 +39,8 @@ export interface NodesApi {
   commandVia(id: string, via: Via): Promise<JoinToken>;
   /** confirm: the person was told that people connect to public ports there by a name that goes. */
   rename(id: string, name: string, confirm?: boolean): Promise<Node>;
-  /** What placement and visitors need to know about it (D356), how it connects, and who manages its swap (D408). For the server's own machine only its region and its swap. */
-  configure(id: string, to: { region?: string; swap?: "kild" | "system" | "default"; public?: boolean; publicAddresses?: string[] } & Partial<WayTo>): Promise<Node>;
+  /** What placement and visitors need to know about it (D356), which ports may open there (D436), how it connects, and who manages its swap (D408). For the server's own machine only its region and its swap. confirm: the person was told which ports stop. */
+  configure(id: string, to: { region?: string; swap?: "kild" | "system" | "default"; public?: boolean; publicAddresses?: string[]; carriesPorts?: boolean; portName?: string; confirm?: boolean } & Partial<WayTo>): Promise<Node>;
   /** What it is for. confirm: the person was told what that means; without it the server refuses what somebody has to know first, and says it (428). */
   setRole(id: string, role: Role, confirm: boolean): Promise<Node>;
   /**

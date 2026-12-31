@@ -13,7 +13,7 @@ import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast, type ToastOptions } from "@/ui/toast";
-import { nodesApi, SERVER, type Emulator, type JoinToken, type MachineEmulation, type MeshOverview, type MeshPath, type Node, type NodeList, type Role, type Via, type WayTo, type Work } from "./api";
+import { nodesApi, SERVER, type Emulator, type JoinToken, type MachineEmulation, type MeshOverview, type MeshPath, type CarriedPort, type Node, type NodeList, type Role, type Via, type WayTo, type Work } from "./api";
 import { archTitle, builds, cannotRemove, dataStays, drainPlan, failedChecks, isBuild, NOT_OURS, removePlan, rest, restarts, ROLES, runsServices, WAYS } from "./logic";
 import { envCount, latencyText, movesText, pairStart, pairText, pathTitle } from "./mesh-logic";
 import { PlanBody } from "./PlanBody";
@@ -87,6 +87,31 @@ export async function setRole(was: Node, role: Role): Promise<boolean> {
   readChoices(); // and which processors there are for them
   return true;
 }
+
+/** Changes which ports open on a node or by which name. The server knows whom that cuts off, says it (428), and only then somebody is asked. */
+async function configurePorts(n: Node, to: { carriesPorts?: boolean; portName?: string }, ask: { title: string; confirmLabel: string }, said: [loading: string, done: string, failed: string]) {
+  try {
+    await nodesApi.configure(n.id, to).then(putNode);
+    toast({ title: said[1], tone: "success" });
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.code !== "confirmation_required") throw e;
+    if (!(await confirm({ ...ask, body: e.detail?.replace(/\s*Repeat the request with .*$/s, ""), danger: true }))) return;
+    await act(nodesApi.configure(n.id, { ...to, confirm: true }), ...said);
+  }
+  void queryClient.invalidateQueries({ queryKey: ["port-servers"] });
+}
+/** Whether ports of services that run elsewhere may open on it (D436). */
+export const setCarriesPorts = (n: Node, on: boolean) => {
+  const failed = `Couldn't change whether ${n.name} carries ports`;
+  return configurePorts(n, { carriesPorts: on }, { title: `Close the ports on ${n.name}?`, confirmLabel: "Close them" }, [on ? `Letting ports open on ${n.name}…` : `Closing the ports on ${n.name}…`, on ? `Ports may open on ${n.name}` : `${n.name} carries no ports any more`, failed]).catch((e: unknown) =>
+    toast({ title: failed, description: errorText(e), tone: "danger" }),
+  );
+};
+/** The name people connect to those ports by; "" for its address. Fails when the server refuses the name. */
+export const setPortName = (n: Node, portName: string) =>
+  configurePorts(n, { portName }, { title: `Change the address of the ports on ${n.name}?`, confirmLabel: "Change it" }, ["Saving the name…", portName ? `People connect to ports on ${n.name} by ${portName}` : `People connect to ports on ${n.name} by its address`, "Couldn't save the name"]);
+/** The service of a port, where its ports are. */
+export const openPort = (p: CarriedPort) => router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: p.projectId, envId: p.environmentId }, search: { sel: p.resourceId, tab: "settings" } });
 
 /** Where visitors reach it, when that is not where its connection comes from. */
 export const setAddresses = (n: Node, publicAddresses: string[]) =>

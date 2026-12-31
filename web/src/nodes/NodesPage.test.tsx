@@ -351,6 +351,49 @@ describe("how a machine connects", () => {
   });
 });
 
+describe("the public ports a machine carries", () => {
+  const GAME = { projectId: "p", environmentId: "env_1", resourceId: "res_1", name: "game", kind: "tcp", port: 25565, state: "open" } as NonNullable<Node["ports"]>[number];
+  const carries = () => document.querySelector<HTMLElement>('[role="switch"][aria-label="berlin carries ports of others"]')!;
+  const said = `Nobody can connect to the public ports that open on berlin any more, until they open on another server. Ports: TCP 25565 of game. Repeat the request with "confirm": true.`;
+  beforeEach(() => {
+    at.search = { node: "node_1" };
+    list.nodes = [SERVER, node({ address: "203.0.113.7", ports: [GAME] })];
+    configure.mockImplementation(async (id, { confirm: yes, ...to }) => {
+      if (to.carriesPorts === false && !yes) throw new ApiError(428, "Confirmation required", said, "confirmation_required");
+      list = { ...list, nodes: list.nodes.map((n) => (n.id === id ? ({ ...n, ...to } as Node) : n)) };
+      return list.nodes.find((n) => n.id === id)!;
+    });
+  });
+
+  it("lists them, and asks in the server's words before they close", async () => {
+    await draw();
+    expect(document.querySelector('[aria-label="Ports that open here"]')!.textContent).toBe("gameTCP25565");
+    vi.mocked(confirm).mockResolvedValueOnce(false);
+    await act(async () => carries().click());
+    await settle();
+    expect(vi.mocked(confirm).mock.lastCall![0]).toMatchObject({ title: "Close the ports on berlin?", danger: true, body: said.replace(/ Repeat.*/, "") });
+    expect(carries().getAttribute("aria-checked")).toBe("true");
+    await act(async () => carries().click());
+    await settle();
+    expect(configure).toHaveBeenLastCalledWith("node_1", { carriesPorts: false, confirm: true });
+    expect(carries().getAttribute("aria-checked")).toBe("false");
+    expect(document.querySelector('input[placeholder="tcp.example.com"]')).toBeNull();
+  });
+
+  it("asks where people reach it only when Kild cannot tell", async () => {
+    await draw();
+    expect(text()).toContain("Name for ports");
+    expect(text()).not.toContain("Public addresses");
+    act(() => root.unmount());
+    root = createRoot(el);
+    list.nodes = [SERVER, node({ via: "http", address: "203.0.113.7" })];
+    queryClient.removeQueries({ queryKey: nk.list });
+    await draw();
+    expect(text()).toContain("Public addresses");
+    expect(text()).toContain("Where people reach its ports.");
+  });
+});
+
 describe("what a machine is for", () => {
   const could = node({ builds: CAN_BUILD });
   const question = (i = 0) => vi.mocked(confirm).mock.calls[i]![0];

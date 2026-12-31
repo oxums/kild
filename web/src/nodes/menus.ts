@@ -1,7 +1,7 @@
 // The context menu of a node, the same entries as its "more" button: the
 // fastest first, what removes something last and on its own. What cannot be
 // done now stays in place with the reason (never hidden, so nothing jumps).
-import { Activity, Ban, Cable, CircleCheckBig, Copy, Cpu, Gauge, Globe, Hammer, Hash, ListChecks, MapPin, MemoryStick, PanelRightOpen, PauseCircle, Pencil, Plus, Replace, RotateCw, Route, SlidersHorizontal, Stethoscope, TerminalSquare, Trash2, Truck, Undo2, Unplug } from "lucide-react";
+import { Activity, Ban, Cable, CircleCheckBig, Copy, Cpu, Gauge, Globe, Hammer, Hash, ListChecks, MapPin, MemoryStick, PanelRightOpen, PauseCircle, Pencil, Plus, Replace, RotateCw, Route, SlidersHorizontal, Stethoscope, TerminalSquare, Trash2, Truck, Undo2, Unplug, Waypoints } from "lucide-react";
 import { router } from "@/app/router";
 import type { MenuEntry } from "@/ui/menu-types";
 import type { MachineEmulation, MeshOverview, MeshPath, Node, Via } from "./api";
@@ -100,6 +100,7 @@ export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a
     emulationMenu(n, a),
     swapItem(n, a),
     { kind: "item", label: "Serves public traffic", icon: Globe, checked: n.public, disabled: !n.public && noServices(n), onSelect: () => void ops.setPublic(n, !n.public) },
+    { kind: "item", label: "Carries ports of others", icon: Waypoints, checked: n.carriesPorts, onSelect: () => void ops.setCarriesPorts(n, !n.carriesPorts) },
     sep,
     n.cordoned
       ? { kind: "item", label: "Allow new work", icon: CircleCheckBig, onSelect: () => void ops.setCordon(n, false) }

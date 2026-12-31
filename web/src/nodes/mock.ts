@@ -26,14 +26,14 @@
 // rack-2 is a container that cannot turn it on; riscv64 on ampere-1 does not
 // download at the first try.
 import { ApiError } from "@/api/api";
-import type { Deployment } from "@/api/types";
+import type { Deployment, PublicDomain } from "@/api/types";
 import { parseBytes } from "@/forms/validate";
 import { isPausedAsleep } from "@/lib/wake";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import type { Sandbox } from "@/sandboxes/api";
-import { SERVER, type Blocked, type Emulator, type HostMemoryView, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type SwapArea, type SwapService, type TailnetMachine, type Via, type WayTo, type Work } from "./api";
+import { SERVER, type Blocked, type CarriedPort, type Emulator, type HostMemoryView, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type SwapArea, type SwapService, type TailnetMachine, type Via, type WayTo, type Work } from "./api";
 import { ARCHS, builds, describe, inNetwork, joinCommand, ONLY_BUILDS, onlyBuilds, runsServices, wayArgs, WAYS } from "./logic";
 
 const MIN = 60_000;
@@ -234,6 +234,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         via: "http",
         address: "198.51.100.42",
         addresses: ["192.0.2.42"],
+        publicAddresses: ["198.51.100.42"],
         usage: { cpuCores: 12, load: 5.9, memoryTotal: 48 * GB, memoryAvailable: 11 * GB, swapTotal: 12 * GB, swapFree: 5.5 * GB, diskTotal: 480 * GB, diskFree: 160 * GB },
         drain: { startedAt: iso(now - 3 * MIN), asksAt: iso(now + 7 * MIN), asks: false, done: false },
         work: [work("sandbox", "sandbox_rck1", "build agent", { inUse: true }), work("dev box", "devbox_rck1", "api main", { inUse: true }), work("sandbox", STAYS, "old demo", { state: "paused", running: false })],
@@ -287,6 +288,11 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     const n = order.map((is) => can.find(is)).find(Boolean);
     return n && { node: n.id, name: n.name, architecture: n.arch, ...(!fits(n) && { emulated: true }) };
   };
+  /** Public ports that open on a machine for services, wherever those run (D436). */
+  const carried = (n: Node): CarriedPort[] =>
+    server.state.environments.flatMap((e) =>
+      (server.state.resources[e.id] ?? []).flatMap((r) => ((r.config?.domains ?? []) as PublicDomain[]).flatMap((d) => (!n.server && d.via === n.id && (d.kind === "tcp" || d.kind === "udp") && d.publicPort ? [{ projectId: e.projectId, environmentId: e.id, resourceId: r.id, name: r.name, kind: d.kind, port: d.publicPort }] : []))),
+    );
   /** What is built on a node now, as the deployments of the demo say it. */
   const made = (n: Node): Work[] =>
     server.state.deployments.flatMap((d): Work[] => {
@@ -549,7 +555,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         const closed = n.server ? undefined : shut(n.via);
         if (n.state === "draining") Object.assign(n, drained(n)); // its last build may have ended
         const cannot = n.role === "services_and_builds" && !n.stale && n.builds?.fix ? [`It is for builds too, and cannot build. ${words(n.builds)}`] : [];
-        return { ...n, closed, work: [...n.work, ...made(n)], warnings: [...n.warnings, ...(closed && !n.stale ? [`It cannot come back once its connection ends: ${closed}`] : []), ...cannot, ...said(n)] };
+        return { ...n, closed, ports: carried(n), work: [...n.work, ...made(n)], warnings: [...n.warnings, ...(closed && !n.stale ? [`It cannot come back once its connection ends: ${closed}`] : []), ...cannot, ...said(n)] };
       };
       const { tailscale } = st.listener;
       const free = tailscale.machines.filter((m) => !st.nodes.some((n) => n.name === m.node));
@@ -618,12 +624,17 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       changed(n.id);
       return work === "leave" ? `Nothing on ${n.name} was stopped, so this may still run there: ${n.work.map((w) => w.name).join(", ") || "nothing Kild knows of"}. On that machine, stop it and remove the agent: sudo kild agent leave` : "";
     },
-    async configure(id, to) {
+    async configure(id, { confirm, ...to }) {
       await wait();
       const n = Object.keys(to).every((k) => k === "region" || k === "swap") ? find(id) : joined(id);
       if (to.region && !/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(to.region)) throw new ApiError(422, "Region not valid", `"${to.region}" cannot name a region. Use 1 to 40 lowercase letters, digits and dashes, such as eu-west`, "invalid");
       const bad = to.publicAddresses?.find((a) => !/^(\d+\.){3}\d+$|^[0-9a-f:]*:[0-9a-f:]*$/i.test(a));
       if (bad) throw new ApiError(422, "Address not valid", `"${bad}" is no address visitors could reach. Give the machine's public IPv4 or IPv6 address, such as 203.0.113.7`, "invalid");
+      const open = carried(n);
+      if (open.length && !confirm && (to.carriesPorts === false || (to.portName !== undefined && to.portName !== (n.portName ?? "")))) {
+        const ends = to.carriesPorts === false ? `Nobody can connect to the public ports that open on ${n.name} any more, until they open on another server.` : `People who connect to ports on ${n.name} by ${n.portName || n.publicAddresses?.[0] || n.address} keep doing so only while that still leads there. Services get the new address with their next deployment.`;
+        throw new ApiError(428, "Confirmation required", `${ends} Ports: ${open.map((p) => `${p.kind.toUpperCase()} ${p.port} of ${p.name}`).join(", ")}. Repeat the request with "confirm": true.`, "confirmation_required");
+      }
       const { via, server, keep, swap, ...rest } = to;
       const at = direct({ via, server });
       if (via && (via !== n.via || at)) {

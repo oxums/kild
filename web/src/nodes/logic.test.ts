@@ -211,7 +211,7 @@ describe("what a machine is for", () => {
 
 describe("the menu of a node", () => {
   it("starts with Open and ends with Remove, on its own", () => {
-    expect(labels(node())).toEqual(["Open", "Run checks", "Copy address", "Rename…", "Manage swap…", "Serves public traffic", "Stop new work", "Move work away…", "Update", "Replace this machine…", "Remove…"]);
+    expect(labels(node())).toEqual(["Open", "Run checks", "Copy address", "Rename…", "Manage swap…", "Serves public traffic", "Carries ports of others", "Stop new work", "Move work away…", "Update", "Replace this machine…", "Remove…"]);
     expect(nodeMenu(node(), [], "1.5.0", a).at(-1)).toMatchObject({ danger: true });
   });
   it("has the other way to connect as one click, and asks for an address on the page where TCP needs one", () => {

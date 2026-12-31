@@ -22,7 +22,7 @@ import { Checklist } from "./Checklist";
 import { Connection } from "./Connection";
 import { AGENT_LOG, builds, cannotUpdate, checksOf, clock, describe, facts, isBuild, onlyBuilds, rest, restarts, runsSandboxes } from "./logic";
 import { addressOf, nodeMenu, type PageActions } from "./menus";
-import { NodeRole } from "./NodeRole";
+import { NodePorts, NodeRole } from "./NodeRole";
 import * as ops from "./ops";
 import { Processors } from "./Processors";
 import { Purpose } from "./Purpose";
@@ -128,6 +128,9 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
                 <NodeRole n={n} all={list.nodes} />
               </Section>
             )}
+            <Section title="Public ports" note={n.ports?.length ? String(n.ports.length) : ""}>
+              <NodePorts n={n} />
+            </Section>
             {processors}
           </>
         )}

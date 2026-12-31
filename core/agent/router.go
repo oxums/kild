@@ -69,13 +69,19 @@ type routerPort struct {
 	port          int
 }
 
+// routerPorts are what a router opens for websites: nothing when it only
+// carries ports of services (D436), so a web server on the machine can stay.
 func routerPorts(cfg json.RawMessage) []routerPort {
 	var c struct {
-		HTTP  int    `json:"httpPort"`
-		HTTPS int    `json:"httpsPort"`
-		Bind  string `json:"bindHost"`
+		HTTP      int    `json:"httpPort"`
+		HTTPS     int    `json:"httpsPort"`
+		Bind      string `json:"bindHost"`
+		PortsOnly bool   `json:"portsOnly"`
 	}
 	_ = json.Unmarshal(cfg, &c)
+	if c.PortsOnly {
+		return nil
+	}
 	return []routerPort{{"httpPort", c.Bind, c.HTTP}, {"httpsPort", c.Bind, c.HTTPS}}
 }
 

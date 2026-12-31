@@ -61,6 +61,7 @@ func init() { sdk.Register(ID, New) }
 type Config struct {
 	HTTPPort           int      `json:"httpPort"`
 	HTTPSPort          int      `json:"httpsPort"`
+	PortsOnly          bool     `json:"portsOnly"` // D436: neither of these two is opened
 	BindHost           string   `json:"bindHost"`
 	PublicIssuer       string   `json:"publicIssuer"`
 	ACMECA             string   `json:"acmeCA"`
@@ -98,6 +99,8 @@ var instanceSchema = []byte(`{
     "httpPort": {"type": "integer", "default": 80, "minimum": 1, "maximum": 65535, "title": "HTTP port",
       "description": "Plain HTTP: redirects to HTTPS and answers ACME HTTP-01 challenges. Ports below 1024 need root or CAP_NET_BIND_SERVICE.", "x-ui": {"group": "Ports", "order": 1}},
     "httpsPort": {"type": "integer", "default": 443, "minimum": 1, "maximum": 65535, "title": "HTTPS port", "x-ui": {"group": "Ports", "order": 2}},
+    "portsOnly": {"type": "boolean", "default": false, "title": "TCP and UDP ports only",
+      "description": "On a node that only carries ports of services: this router serves no websites and opens neither the HTTP nor the HTTPS port, so another web server on the machine can keep both. Kild sets it by itself.", "x-ui": {"group": "Ports", "order": 4, "advanced": true}},
     "bindHost": {"type": "string", "default": "", "title": "Listen address", "description": "Empty: every address of the host.", "x-ui": {"group": "Ports", "order": 3, "advanced": true}},
     "publicIssuer": {"type": "string", "enum": ["acme", "internal"], "default": "acme", "title": "Certificates for public domains",
       "description": "acme: from the ACME CA below (Let's Encrypt). internal: from Kild's local CA, for closed networks and tests.", "x-ui": {"group": "Certificates", "order": 10, "widget": "select"}},
@@ -412,6 +415,10 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 	for i, rt := range s.GetHttpRoutes() {
 		p := fmt.Sprintf("/httpRoutes/%d", i)
 		checkID(p+"/id", rt.Id)
+		if c.PortsOnly {
+			bad(p+"/id", "ports-only", "this router carries TCP and UDP ports only (portsOnly in its settings), so it serves no websites")
+			continue
+		}
 		if len(rt.Hosts) == 0 {
 			bad(p+"/hosts", "required", "a route needs at least one host")
 		}
@@ -466,7 +473,10 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		}
 	}
 	// TCP and UDP ports are separate spaces: tcp/5000 and udp/5000 can both be published.
-	ports := map[string]bool{"tcp/" + strconv.Itoa(c.HTTPPort): true, "tcp/" + strconv.Itoa(c.HTTPSPort): true}
+	ports := map[string]bool{}
+	if !c.PortsOnly {
+		ports["tcp/"+strconv.Itoa(c.HTTPPort)], ports["tcp/"+strconv.Itoa(c.HTTPSPort)] = true, true
+	}
 	for i, rt := range s.GetL4Routes() {
 		p := fmt.Sprintf("/l4Routes/%d", i)
 		checkID(p+"/id", rt.Id)

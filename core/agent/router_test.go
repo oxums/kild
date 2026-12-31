@@ -191,6 +191,25 @@ func TestRouterPortProblem(t *testing.T) {
 	}
 }
 
+// A router that only carries ports (D436, F52) needs neither port of websites, so
+// a web server on the machine can stay, until the router is to serve some too.
+func TestPortsOnlyRouterNeedsNoWebPort(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	ok(t, err)
+	defer func() { _ = l.Close() }()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	cfg := func(only string) json.RawMessage {
+		return json.RawMessage(`{"httpPort":` + port + `,"httpsPort":` + port + `,"bindHost":"127.0.0.1","portsOnly":` + only + `}`)
+	}
+	ok(t, checkRouterPorts(cfg("true"), nil))
+	ok(t, checkRouterPorts(cfg("true"), cfg("false")))
+	for what, old := range map[string]json.RawMessage{"a new router": nil, "one that carried ports until now": cfg("true")} {
+		if err := checkRouterPorts(cfg("false"), old); err == nil || !strings.Contains(err.Error(), "port "+port+" on this machine is used by") {
+			t.Errorf("%s takes the port of a web server: %v", what, err)
+		}
+	}
+}
+
 // A node whose agent is older than the server says that it does not know the
 // router. That is told as what to do about it.
 func TestOlderAgentDoesNotKnowTheRouter(t *testing.T) {

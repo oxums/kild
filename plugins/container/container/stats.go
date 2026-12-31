@@ -45,7 +45,8 @@ func (b *backend) sampleOne(ctx context.Context, c containerd.Container) (*conta
 	}
 	s := &containerv1.WorkloadStats{Handle: c.ID(), MemoryBytes: cg.MemoryBytes, MemoryLimitBytes: cg.MemoryLimitBytes,
 		Pids: uint32(cg.Pids), OomKills: cg.OOMKills, CpuThrottledUs: cg.CPUThrottledUsec, //nolint:gosec // pid counts fit
-		MemoryHighBytes: cg.MemoryHighBytes, MemoryHighEvents: cg.MemoryHighEvents, MemoryPressure: cg.MemoryPressure}
+		MemoryHighBytes: cg.MemoryHighBytes, MemoryHighEvents: cg.MemoryHighEvents, MemoryPressure: cg.MemoryPressure,
+		SwapBytes: cg.SwapBytes, MemoryAnonBytes: &cg.AnonBytes, MemoryFileBytes: cg.FileBytes, Refaults: cg.RefaultBytes}
 	if b.fl.VM != nil { // the host's cgroup knows a VM's time and I/O, the guest what its workload does with the memory
 		rx, tx, err := b.fl.VM.Stats(ctx, c.ID(), t.Pid(), s)
 		if err != nil {

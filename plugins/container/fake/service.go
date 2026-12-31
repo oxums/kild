@@ -31,7 +31,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		HostPorts: true, NativeArchitectures: []containerv1.Architecture{containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64},
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), Files: true, PortForward: true,
-		WarmPool: b.cfg.Get().warmPool(), MemorySoftLimit: true, LiveFileReload: true, VolumeInit: true, Vm: &containerv1.VmSupport{Version: "fake"}, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
+		WarmPool: b.cfg.Get().warmPool(), MemorySoftLimit: true, LiveFileReload: true, VolumeInit: true, Reclaim: true, Vm: &containerv1.VmSupport{Version: "fake"}, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
 	}}), nil
 }
 
@@ -328,6 +328,19 @@ func (b *backend) Delete(_ context.Context, req *connect.Request[containerv1.Del
 	}
 	b.broadcast(containerv1.EventType_EVENT_TYPE_DELETED, w, now)
 	return connect.NewResponse(&containerv1.DeleteResponse{}), nil
+}
+
+// Reclaim takes at most a quarter of what a workload has at a time.
+func (b *backend) Reclaim(_ context.Context, req *connect.Request[containerv1.ReclaimRequest]) (*connect.Response[containerv1.ReclaimResponse], error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	w, err := b.get(req.Msg.Handle)
+	if err != nil {
+		return nil, err
+	}
+	n := min(req.Msg.Bytes, w.stats(time.Now()).GetMemoryAnonBytes()/4)
+	w.swapped += n
+	return connect.NewResponse(&containerv1.ReclaimResponse{Bytes: n}), nil
 }
 
 func (b *backend) Update(_ context.Context, req *connect.Request[containerv1.UpdateRequest]) (*connect.Response[containerv1.UpdateResponse], error) {

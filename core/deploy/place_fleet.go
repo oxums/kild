@@ -161,6 +161,15 @@ func on(id string) (node, raw string) {
 
 // ---- containers ----
 
+// onServer is the client for what runs on the server's own machine alone: a node
+// that does not answer keeps nobody waiting.
+func onServer(c containerv1connect.ContainerServiceClient) containerv1connect.ContainerServiceClient {
+	if f, ok := c.(*fleetContainers); ok {
+		return f.ContainerServiceClient
+	}
+	return c
+}
+
 // Containers is the client of a container backend that also knows the same
 // backend on other machines. raw makes the client of one instance.
 func (f *Fleet) Containers(id string, raw func(string) (containerv1connect.ContainerServiceClient, error), conn func(string) (component.Conn, error)) (containerv1connect.ContainerServiceClient, error) {
@@ -291,6 +300,10 @@ func (c *fleetContainers) Delete(ctx context.Context, req *connect.Request[conta
 
 func (c *fleetContainers) Update(ctx context.Context, req *connect.Request[containerv1.UpdateRequest]) (*connect.Response[containerv1.UpdateResponse], error) {
 	return handled(ctx, c, &req.Msg.Handle, req, containerClient.Update, (*containerv1.UpdateResponse).GetWorkload)
+}
+
+func (c *fleetContainers) Reclaim(ctx context.Context, req *connect.Request[containerv1.ReclaimRequest]) (*connect.Response[containerv1.ReclaimResponse], error) {
+	return handled(ctx, c, &req.Msg.Handle, req, containerClient.Reclaim, nil)
 }
 
 func (c *fleetContainers) Files(ctx context.Context, req *connect.Request[filesv1.FilesRequest]) (*connect.Response[filesv1.FilesResponse], error) {

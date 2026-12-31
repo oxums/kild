@@ -38,6 +38,10 @@
 // FingerprintResponse.gpus is what the machine has, WorkloadStats.gpus how busy
 // a workload's GPUs are. The backend chooses the GPUs, never the core.
 //
+// P4b additions for memory (D418, backwards compatible; older backends answer
+// Unimplemented and leave Capabilities.reclaim false): Reclaim, and in
+// WorkloadStats what of a workload's memory comes free when it stops.
+//
 // Not yet in this version: Attach.
 syntax = "proto3";
 
@@ -63,6 +67,10 @@ service ContainerService {
   rpc Delete(DeleteRequest) returns (DeleteResponse);
   // Live limit changes where supported (capabilities.live_update).
   rpc Update(UpdateRequest) returns (UpdateResponse);
+  // Reclaim takes back memory that a running workload has not used for longest,
+  // to swap or by dropping cached files (Capabilities.reclaim). It runs on. Older
+  // backends answer Unimplemented.
+  rpc Reclaim(ReclaimRequest) returns (ReclaimResponse);
   rpc List(ListRequest) returns (ListResponse);
   // Reattach after a restart: rebuilds the backend's view from the runtime.
   rpc Recover(RecoverRequest) returns (RecoverResponse);
@@ -168,6 +176,7 @@ message Capabilities {
   WarmPool warm_pool = 20; // unset: WorkloadSpec.snapshot.hold and TendTemplates do not work (19 is taken, docs/33)
   VmSupport vm = 21; // set: it runs WorkloadSpec.vm, and only that
   GpuSupport gpu_support = 22; // unset: this backend never gives a workload a GPU
+  bool reclaim = 25; // Reclaim works (cgroup v2 memory.reclaim, since Linux 5.19)
 }
 
 // GpuSupport: the backend can give a workload whole GPUs of its own (D381).
@@ -632,6 +641,15 @@ message UpdateResponse {
   Workload workload = 1;
 }
 
+message ReclaimRequest {
+  string handle = 1;
+  uint64 bytes = 2; // how much at most
+}
+
+message ReclaimResponse {
+  uint64 bytes = 1; // how much less it holds now; may be less than asked for, also 0
+}
+
 message ListRequest {
   map<string, string> labels = 1; // all must match
 }
@@ -755,6 +773,12 @@ message WorkloadStats {
   uint64 memory_high_events = 13; // cumulative times over memory.high (memory.events high)
   double memory_pressure = 14; // memory PSI "some" avg10, percent of time stalled
   repeated GpuStats gpus = 15; // the GPUs it has; empty: none, or their use cannot be read
+  uint64 swap_bytes = 16; // of its memory, what is in swap; not part of memory_bytes
+  // What comes free when it stops: its own and shared memory that is not in swap.
+  // Unset: the backend cannot tell it from cached files.
+  optional uint64 memory_anon_bytes = 17;
+  uint64 memory_file_bytes = 18; // files it read or wrote, which the kernel takes back by itself
+  uint64 refaults = 19; // cumulative: bytes that were taken back and that it needed again
 }
 
 message GpuStats {

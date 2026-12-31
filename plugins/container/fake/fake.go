@@ -10,7 +10,9 @@
 // fake/oomAfter=30s, fake/failPull=true, fake/imageUser=1000:1000 (the
 // image's USER, for volume initialisation: volumes.go), fake/lastWords=text
 // (lines written to stderr as it exits), fake/prints=text (a line on stdout as
-// it starts).
+// it starts), fake/memoryBytes=1073741824 (how much memory it uses, of which
+// nine tenths are its own and the rest files), fake/memoryPressure=60 (percent
+// of the time it waits for memory).
 package fake
 
 import (

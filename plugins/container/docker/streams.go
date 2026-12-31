@@ -222,6 +222,18 @@ func rate(a, b uint64, dt float64) uint64 {
 	return uint64(float64(b-a) / dt)
 }
 
+// memoryKinds tells its own memory, which a stop frees, from files, which the
+// kernel takes back by itself (D418). Docker passes cgroup v2's memory.stat on; with v1 there is none.
+func (d statsDoc) memoryKinds(s *containerv1.WorkloadStats) {
+	m := d.MemoryStats.Stats
+	anon, ok := m["anon"]
+	if !ok {
+		return
+	}
+	anon += m["shmem"]
+	s.MemoryAnonBytes, s.MemoryFileBytes = &anon, m["file"]-min(m["shmem"], m["file"])
+}
+
 // memoryUsed is what `docker stats` shows: usage minus reclaimable page cache.
 func (d statsDoc) memoryUsed() uint64 {
 	u := d.MemoryStats.Usage
@@ -265,6 +277,7 @@ func (b *backend) Stats(ctx context.Context, req *connect.Request[containerv1.St
 			}
 			s := &containerv1.WorkloadStats{Handle: h, MemoryBytes: d.memoryUsed(), MemoryLimitBytes: d.MemoryStats.Limit,
 				Pids: uint32(d.PidsStats.Current), CpuThrottledUs: d.CPUStats.ThrottlingData.ThrottledTime / 1000} //nolint:gosec // pid counts fit
+			d.memoryKinds(s)
 			cur := d.counters(time.Now())
 			if p, had := prev[h]; had {
 				if dt := cur.t.Sub(p.t).Seconds(); dt > 0 {

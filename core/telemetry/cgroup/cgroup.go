@@ -14,6 +14,8 @@ package cgroup
 import (
 	"bufio"
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +39,10 @@ type Sample struct {
 	MemoryHighBytes  uint64  // memory.high in force; 0: none ("max")
 	MemoryHighEvents uint64  // cumulative times over memory.high (memory.events high)
 	MemoryPressure   float64 // memory PSI some avg10, percent
+	SwapBytes        uint64  // what of it is in swap
+	AnonBytes        uint64  // its own and shared memory that is not in swap: what comes free when it stops (D418)
+	FileBytes        uint64  // files it read or wrote, which the kernel takes back by itself
+	RefaultBytes     uint64  // cumulative: taken back and needed again
 }
 
 // Rate is the per-second view of two samples.
@@ -90,6 +96,40 @@ func single(s string) uint64 {
 	return n
 }
 
+// Stuck is how much memory of the programs in and below the cgroup at root may
+// not go to swap: that of a cgroup which may use none, or not as much as it holds.
+// Without memory.swap.max the kernel limits nobody.
+func Stuck(root string) uint64 {
+	var below uint64
+	entries, _ := os.ReadDir(root)
+	for _, e := range entries {
+		if e.IsDir() {
+			below += stuck(filepath.Join(root, e.Name()))
+		}
+	}
+	return below
+}
+
+func stuck(dir string) (own uint64) {
+	file := func(name string) string {
+		b, _ := os.ReadFile(filepath.Join(dir, name))
+		return strings.TrimSpace(string(b))
+	}
+	switch most := file("memory.swap.max"); most {
+	case "": // gone, or the kernel counts no memory here, and then not below it either
+		return 0
+	case "max":
+	default:
+		mem := keyed(file("memory.stat"))
+		held, free := mem["active_anon"]+mem["inactive_anon"], single(most) // as /proc/meminfo has it for all: not what is locked in memory
+		if free -= min(free, single(file("memory.swap.current"))); free == 0 {
+			return held
+		}
+		own = held - min(held, free)
+	}
+	return max(own, Stuck(dir))
+}
+
 // ioStat sums rbytes and wbytes over every device line of io.stat:
 // "8:0 rbytes=1 wbytes=2 rios=3 wios=4 dbytes=0 dios=0".
 func ioStat(s string) (read, write uint64) {
@@ -118,7 +158,11 @@ func parse(files map[string]string, t time.Time) Sample {
 	cpu := keyed(files["cpu.stat"])
 	s.CPUUsageUsec, s.CPUThrottledUsec = cpu["usage_usec"], cpu["throttled_usec"]
 	s.MemoryBytes = single(files["memory.current"])
-	if inactive := keyed(files["memory.stat"])["inactive_file"]; inactive < s.MemoryBytes {
+	mem := keyed(files["memory.stat"])
+	s.SwapBytes = single(files["memory.swap.current"])
+	s.AnonBytes, s.FileBytes = mem["anon"]+mem["shmem"], mem["file"]-min(mem["shmem"], mem["file"])               // the kernel counts shared memory as files
+	s.RefaultBytes = (mem["workingset_refault_anon"] + mem["workingset_refault_file"]) * uint64(os.Getpagesize()) //nolint:gosec // a page size
+	if inactive := mem["inactive_file"]; inactive < s.MemoryBytes {
 		s.MemoryBytes -= inactive
 	}
 	s.MemoryLimitBytes = single(files["memory.max"])

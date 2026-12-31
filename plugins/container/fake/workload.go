@@ -33,6 +33,7 @@ type workload struct {
 
 	VM *machine `json:"vm,omitempty"` // a virtual machine (vm.go)
 
+	swapped    uint64 // taken back (Reclaim)
 	spec       *containerv1.WorkloadSpec
 	lastState  containerv1.WorkloadState
 	lastHealth containerv1.Health
@@ -171,11 +172,22 @@ func (w *workload) stats(t time.Time) *containerv1.WorkloadStats {
 	mem := float64(limit) * baseMem * (0.9 + 0.25*sim.Smooth(s^0x77, t, 90*time.Second))
 	scale := math.Pow(10, 3+3*sim.Value1D(s^0x99, 0)) // 1 KB/s … 1 MB/s typical traffic, per workload
 	rx := scale * (0.1 + 2*load)
+	used := uint64(math.Min(mem, float64(limit)))
+	if b, err := strconv.ParseUint(w.hint("memoryBytes"), 10, 64); err == nil {
+		used = b
+	}
+	used -= min(used/2, w.swapped)
+	own := used / 10 * 9
+	waits, _ := strconv.ParseFloat(w.hint("memoryPressure"), 64)
 	return &containerv1.WorkloadStats{
 		Handle:           w.Handle,
 		Cpu:              cores * (0.02 + 0.75*load),
-		MemoryBytes:      uint64(math.Min(mem, float64(limit))),
+		MemoryBytes:      used,
 		MemoryLimitBytes: limit,
+		SwapBytes:        w.swapped,
+		MemoryPressure:   waits,
+		MemoryAnonBytes:  &own,
+		MemoryFileBytes:  used - own,
 		NetRxBps:         uint64(rx),
 		NetTxBps:         uint64(rx * (0.3 + 0.6*sim.Smooth(s^0x33, t, 30*time.Second))),
 		Pids:             uint32(4 + 30*sim.Smooth(s^0x11, t, 120*time.Second)),

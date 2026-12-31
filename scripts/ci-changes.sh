@@ -14,7 +14,7 @@ go ^(core|cmd|plugins|proto|gen|test|sdk/go)/|^go\.(mod|sum)$|^mise\.toml$
 windows _windows(_test)?\.go$|^cmd/kild-shim/
 web ^(web|assets)/|^mise\.toml$
 kildtcp ^tools/kild-tcp/
-root ^core/(agent|buildhost|gpu|mesh)/|^sdk/go/cutoff/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
+root ^core/(agent|buildhost|gpu|hostmem|mesh)/|^core/telemetry/cgroup/|^sdk/go/cutoff/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
 emulation ^core/(agent/)?emulation|^core/helpers/|^deploy/systemd/kild-agent\.service$|^plugins/builder/(internal/bk|dockerfile|railpack)/|^scripts/test-emulat
 kvm ^plugins/container/microvm/|^sdk/go/cutoff/|^tools/(guest-kernel|kild-init)/|^proto/kild/guest/|^\.github/workflows/kvm\.yml$
 nodes ^core/(agent|buildhost|buildnodes|nodes|mesh|placement|portprobe)/|^core/registry/(grant|nodes)|^core/api/(ops_(build_machines|nodes|ports_via|routers)|port_probes)|^core/deploy/(build_nodes|(volume_)?place|via)|^plugins/builder/internal/bk/pack|^plugins/network/|^plugins/ingress/caddy/l4|^proto/kild/node/|^scripts/two-nodes\.sh$|^test/twonodes/
@@ -58,6 +58,7 @@ if [ "${1:-}" = --self-test ]; then
 	t 'core/api/ops_nodes.go\n' 'go nodes'
 	t 'core/buildhost/host.go\n' 'go root nodes'
 	t 'core/gpu/host.go\n' 'go root'
+	t 'core/telemetry/cgroup/limit_linux.go\n' 'go root'
 	t 'core/deploy/build_nodes.go\n' 'go nodes'
 	t 'core/deploy/via.go\n' 'go nodes'
 	t 'plugins/container/microvm/vm.go\n' 'go kvm'

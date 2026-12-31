@@ -14,7 +14,8 @@ import (
 )
 
 // P2b scenarios: the memory soft limit (capabilities.memory_soft_limit) and
-// rewriting file mounts in place (capabilities.live_file_reload).
+// rewriting file mounts in place (capabilities.live_file_reload). P4b: taking
+// memory back (capabilities.reclaim).
 func init() {
 	Register("container",
 		Scenario{Name: "memory-soft-limit", Description: "with memory_soft_limit, a soft limit under the kill line is accepted and a soft limit at or over it is refused; without it, the reason says why", Run: func(t *T) {
@@ -46,6 +47,37 @@ func init() {
 			running := waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
 			if got := running.GetSpec().GetResources().GetMemoryHighBytes(); got != 96<<20 {
 				t.Errorf("the workload's spec lost the soft limit: %d", got)
+			}
+		}},
+		Scenario{Name: "reclaim", Description: "with reclaim, a running workload gives back at most about what was asked for and runs on; one that is gone is NotFound; without it the call is Unimplemented", Run: func(t *T) {
+			c := containerClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			ask := func(handle string) (uint64, error) {
+				res, err := c.Reclaim(t.Context(), connect.NewRequest(&containerv1.ReclaimRequest{Handle: handle, Bytes: 4 << 20}))
+				if err != nil {
+					return 0, err
+				}
+				return res.Msg.Bytes, nil
+			}
+			w := apply(t, spec("reclaim"))
+			waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
+			if !caps.Msg.Capabilities.GetReclaim() {
+				if _, err := ask(w.Handle); connect.CodeOf(err) != connect.CodeUnimplemented {
+					t.Errorf("reclaim is false, and the call answers %v, want Unimplemented", err)
+				}
+				t.Skipf("no memory is taken back here")
+			}
+			n, err := ask(w.Handle)
+			t.Must(err, "Reclaim")
+			if n > 64<<20 {
+				t.Errorf("asked for 4 MiB, and %d MiB came back", n>>20)
+			}
+			waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
+			_, err = c.Delete(t.Context(), connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle}))
+			t.Must(err, "Delete")
+			if _, err := ask(w.Handle); connect.CodeOf(err) != connect.CodeNotFound {
+				t.Errorf("a workload that is gone: got %v, want NotFound", err)
 			}
 		}},
 		Scenario{Name: "live-file-reload", Description: "with live_file_reload, Update with files rewrites a mounted file in place and refuses a path that is not mounted", Run: func(t *T) {

@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lu2000luk/kild/core/gpu"
+	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
@@ -31,7 +32,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_NONE,
 		LiveUpdate: b.fl.VM == nil, VolumeKinds: b.volumeKinds(), Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		NativeArchitectures: []containerv1.Architecture{hostArch()}, RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), //nolint:gosec // bounded by the schema
-		Files: true, PortForward: runtime.GOOS == "linux", VolumeInit: true,
+		Files: true, PortForward: runtime.GOOS == "linux", VolumeInit: true, Reclaim: b.fl.VM == nil && cgroup.CanReclaim(),
 	}
 	b.extendCaps(caps) // emulation, checkpoints, the flavor (emulation.go)
 	return connect.NewResponse(&containerv1.GetCapabilitiesResponse{Capabilities: caps}), nil
@@ -295,6 +296,36 @@ func (b *backend) Delete(ctx context.Context, req *connect.Request[containerv1.D
 	b.mu.Unlock()
 	b.broadcast(containerv1.EventType_EVENT_TYPE_DELETED, last)
 	return connect.NewResponse(&containerv1.DeleteResponse{}), nil
+}
+
+// Reclaim asks the kernel for memory that a workload has not used for longest (D418).
+func (b *backend) Reclaim(ctx context.Context, req *connect.Request[containerv1.ReclaimRequest]) (*connect.Response[containerv1.ReclaimResponse], error) {
+	if b.fl.VM != nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("a microVM's memory belongs to its guest, so the host cannot take a part of it back"))
+	}
+	ctr, t, err := b.task(ctx, req.Msg.Handle)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return connect.NewResponse(&containerv1.ReclaimResponse{}), nil // it stopped, so it holds nothing
+	}
+	spec, err := ctr.Spec(ctx)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if spec.Linux == nil || strings.Trim(spec.Linux.CgroupsPath, "/") == "" { // never the machine's own
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload %s names no cgroup", req.Msg.Handle))
+	}
+	n, err := cgroup.Reclaim(ctx, spec.Linux.CgroupsPath, req.Msg.Bytes)
+	switch {
+	case errors.Is(err, cgroup.ErrNoReclaim):
+		return nil, connect.NewError(connect.CodeUnimplemented, err)
+	case errors.Is(err, os.ErrNotExist): // it stopped in between
+	case err != nil:
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("take memory back from %s: %w", req.Msg.Handle, err))
+	}
+	return connect.NewResponse(&containerv1.ReclaimResponse{Bytes: n}), nil
 }
 
 func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.UpdateRequest]) (*connect.Response[containerv1.UpdateResponse], error) {

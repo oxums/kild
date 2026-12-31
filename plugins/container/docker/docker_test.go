@@ -51,6 +51,29 @@ func goodSpec() *containerv1.WorkloadSpec {
 	}
 }
 
+// What a stop frees is told apart from files, which the kernel takes back anyway. With cgroup v1 nobody can.
+func TestMemoryKinds(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"memory_stats":{"stats":{"anon":100,"shmem":20,"file":70,"inactive_file":30}}}`: "120 50",
+		`{"memory_stats":{"stats":{"anon":0,"shmem":9,"file":3}}}`:                        "9 0",
+		`{"memory_stats":{"stats":{"total_inactive_file":30,"rss":5}}}`:                   "unknown 0",
+	} {
+		var d statsDoc
+		if err := json.Unmarshal([]byte(in), &d); err != nil {
+			t.Fatal(err)
+		}
+		var s containerv1.WorkloadStats
+		d.memoryKinds(&s)
+		got := "unknown"
+		if s.MemoryAnonBytes != nil {
+			got = strconv.FormatUint(*s.MemoryAnonBytes, 10)
+		}
+		if got += " " + strconv.FormatUint(s.MemoryFileBytes, 10); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+}
+
 // The create request is the allowlist: nothing privileged can come out of it.
 func TestBuildCreateAllowlist(t *testing.T) {
 	c := testConfig()

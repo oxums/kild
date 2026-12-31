@@ -3,6 +3,7 @@
 package cgroup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -46,6 +47,64 @@ func Make(dir string, set []Limit) error {
 // Move puts a process, and what it starts from now on, into the cgroup at dir.
 func Move(dir string, pid int) error {
 	return os.WriteFile(filepath.Join(abs(dir), "cgroup.procs"), []byte(strconv.Itoa(pid)), 0)
+}
+
+// ErrNoReclaim: Reclaim needs a kernel that has the file.
+var ErrNoReclaim = errors.New("this kernel cannot be asked to take memory back from one service (memory.reclaim, since Linux 5.19)")
+
+// CanReclaim says whether this kernel has what Reclaim needs. The root has the file too.
+func CanReclaim() bool {
+	_, err := os.Stat(filepath.Join(Root, "memory.reclaim"))
+	return err == nil
+}
+
+// Reclaim asks the kernel to take back up to n bytes of the cgroup's memory that
+// was not used for longest, to swap where the kernel can be told so, else also by
+// dropping cached files, and says how much it took. It may take less, also none.
+// It asks piece by piece, because one write takes as long as the disk needs for all
+// of it, and stops a tenth before the time of ctx is over, so that the answer still arrives.
+func Reclaim(ctx context.Context, dir string, n uint64) (uint64, error) {
+	const piece = 8 << 20
+	if end, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, end.Add(-time.Until(end)/10))
+		defer cancel()
+	}
+	file := func(name string) string { return filepath.Join(abs(dir), name) }
+	held := func() uint64 { b, _ := os.ReadFile(file("memory.current")); return single(string(b)) }
+	fd, err := unix.Open(file("memory.reclaim"), unix.O_WRONLY|unix.O_CLOEXEC, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(abs(dir)); err != nil {
+			return 0, err // the workload is gone
+		}
+		return 0, ErrNoReclaim
+	}
+	if err != nil {
+		return 0, fmt.Errorf("open memory.reclaim: %w", err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	before, asked, took := held(), n, uint64(0)
+	for ; n > 0 && ctx.Err() == nil; n -= min(n, piece) {
+		size := strconv.FormatUint(min(n, piece), 10)
+		// Never os.WriteFile: to Go, EAGAIN means "not ready", and it waits for ever for a file that never says it is.
+		_, err := unix.Write(fd, []byte(size+" swappiness=200")) // cached files count as room already
+		if errors.Is(err, unix.EINVAL) {                         // before Linux 6.10
+			_, err = unix.Write(fd, []byte(size))
+		}
+		switch {
+		case err == nil:
+			took += min(n, piece)
+			continue
+		case errors.Is(err, unix.EINTR):
+			continue
+		case errors.Is(err, unix.ENODEV): // it went while it was asked
+			return 0, os.ErrNotExist
+		case !errors.Is(err, unix.EAGAIN):
+			return 0, fmt.Errorf("write to memory.reclaim: %w", err)
+		}
+		break // EAGAIN: it has no more to give. How much it gave of this piece shows below
+	}
+	return min(asked, max(took, before-min(before, held()))), nil
 }
 
 // End kills everything in the cgroup and below it and removes them. Nothing

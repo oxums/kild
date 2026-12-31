@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -132,6 +134,7 @@ type cliPortServer struct {
 	Usable   bool    `json:"usable"`
 	Current  bool    `json:"current"`
 	RunsHere bool    `json:"runsHere"`
+	CantRun  string  `json:"cannotRun"`
 	Address  string  `json:"address"`
 	Reason   string  `json:"reason"`
 	Fix      string  `json:"fix"`
@@ -261,12 +264,14 @@ when they do not.
 
 With a second server, a port can open there instead of here (kild ports via):
 for a service on a machine that nobody outside can reach. Its traffic goes over
-the network between the servers to where the service runs.`,
+the network between the servers to where the service runs. Or let the service run
+on that server too (kild ports switch).`,
 		Example: `  kild ports
   kild ports game
   kild ports servers game
   kild ports via game 25565 fra
-  kild ports via game 25565 --here`,
+  kild ports via game 25565 --here
+  kild ports switch game 25565 fra`,
 		Args: cobra.MaximumNArgs(1), ValidArgsFunction: completeServices, RunE: portsList}
 	envRefFlags(ports)
 	return ports
@@ -338,6 +343,9 @@ or any free one. The best server comes first.`,
 				if v.Command != "" {
 					stdout.printf("    %s\n", stdout.paint(rAccent, v.Command))
 				}
+				if v.CantRun != "" && v.Usable {
+					stdout.note("", "The port can open there, but "+r.Name+" cannot run there: "+strings.TrimSuffix(v.CantRun, ".")+".")
+				}
 			}
 			return nil
 		}}
@@ -397,9 +405,140 @@ about first.`,
 	return via
 }
 
+type cliPortSwitch struct {
+	ID      string `json:"id"`
+	ToName  string `json:"toName"`
+	State   string `json:"state"`
+	Message string `json:"message"`
+}
+
+func portSwitchCommand() *cobra.Command {
+	var noWait bool
+	var poll time.Duration
+	sw := &cobra.Command{
+		Use: "switch <service> [port] [server]", Short: "Run a service on the server its public port can open on",
+		Long: `Starts the service on that server, with the data of its volumes, and opens the
+port there once it runs. Until then people get to it the way they do now, and if
+it does not start there everything stays as it was. Ctrl+C stops following; the
+switch goes on. With the service alone: how its last switch is doing, or ended.
+
+To leave the service where it is and only open the port elsewhere: kild ports via.`,
+		Example: `  kild ports switch game 25565 fra
+  kild ports switch voice 9987/udp fra --no-wait
+  kild ports switch game 25565 server
+  kild ports switch game`,
+		Args: cobra.RangeArgs(1, 3), ValidArgsFunction: completeServices,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			line := "kild ports switch " + quoteArg(args[0])
+			if len(args) > 1 {
+				line += " " + args[1]
+			}
+			if len(args) == 2 && !interactive() {
+				return &cliError{What: "Which server?", Why: "The service runs on one server, which you name.", Fix: "See which there are with kild ports servers " + quoteArg(args[0]) + ", then name one:", Cmd: line + " <server>", Code: "usage"}
+			}
+			s, err := newScope(cmd)
+			if err != nil {
+				return err
+			}
+			_, e, r, err := s.service(args[0])
+			if err != nil {
+				return err
+			}
+			if len(args) == 1 {
+				var last cliPortSwitch
+				if err := s.c.do(cmd.Context(), http.MethodGet, "/v1/resources/"+url.PathEscape(r.ID)+"/ports/switch", nil, nil, &last); err != nil {
+					return err
+				}
+				if flagJSON {
+					return printJSON(last)
+				}
+				stdout.step("switch", map[string]glyph{"moving": gActive, "failed": gFail, "done": gOK}[last.State], last.Message)
+				return nil
+			}
+			cfg, err := s.tcpConfig(e.ID, r.ID)
+			if err != nil {
+				return err
+			}
+			p, err := findPort(r.Name, args[1], publicPorts(cfg), func(port string) string { return "kild ports switch " + quoteArg(args[0]) + " " + port + " <server>" })
+			if err != nil {
+				return err
+			}
+			to := ""
+			if len(args) == 3 {
+				to = args[2]
+			} else {
+				_, list, err := s.portServers(r.ID, p.Kind, p.Port, false)
+				if err != nil {
+					return err
+				}
+				v, err := pickPortServer(r.Name, p, slices.DeleteFunc(list, func(v cliPortServer) bool { return v.CantRun != "" || v.RunsHere && v.Current }), false, nil)
+				if err != nil {
+					return err
+				}
+				to = v.Name
+			}
+			return s.switchPort(r, p, to, line, noWait, poll)
+		}}
+	sw.Flags().BoolVar(&noWait, "no-wait", false, "do not wait until it runs there")
+	sw.Flags().DurationVar(&poll, "poll", time.Second, "how often to look")
+	return sw
+}
+
+func (s *scope) switchPort(r treeRes, p cliPort, to, line string, noWait bool, poll time.Duration) error {
+	ctx, at := s.cmd.Context(), "/v1/resources/"+url.PathEscape(r.ID)+"/ports/"
+	var sw cliPortSwitch
+	start := func(q url.Values) error {
+		return s.c.do(ctx, http.MethodPost, fmt.Sprintf("%s%s/%d/switch", at, p.Kind, p.Port), q, map[string]string{"to": to}, &sw)
+	}
+	var q url.Values
+	if flagYes {
+		q = url.Values{"confirm": {"true"}}
+	}
+	err := start(q)
+	if ce := (*cliError)(nil); errors.As(err, &ce) && ce.Code == "confirmation_required" {
+		what, _, _ := strings.Cut(ce.Why, " Repeat the request")
+		if ok, err := mustConfirm("switch", what+" Go on?", line+" "+quoteArg(to)); err != nil || !ok {
+			return err
+		}
+		err = start(url.Values{"confirm": {"true"}})
+	}
+	if err != nil {
+		return err
+	}
+	if sw.State == "moving" && !noWait {
+		sp := stderr.spin("switch", sw.Message+" (Ctrl+C stops following; it goes on)…")
+		for sw.State == "moving" {
+			select {
+			case <-ctx.Done():
+				sp.end(gNone, "")
+				stderr.note("", "Stopped following; it goes on. See how it is: kild ports switch "+quoteArg(r.Name))
+				return nil
+			case <-time.After(max(poll, time.Millisecond)):
+			}
+			if err := s.c.do(ctx, http.MethodGet, at+"switch", nil, nil, &sw); err != nil && ctx.Err() == nil {
+				sp.end(gFail, "")
+				stderr.note("", "The switch goes on without this command. See how it is: kild ports switch "+quoteArg(r.Name))
+				return err
+			}
+		}
+		sp.end(gNone, "")
+	}
+	switch {
+	case sw.State == "failed":
+		return &cliError{What: r.Name + " did not switch to " + sw.ToName, Why: sw.Message, Fix: "Try again once that is solved:", Cmd: line + " " + quoteArg(to), Code: "switch_failed"}
+	case flagJSON:
+		return printJSON(sw)
+	case sw.State == "moving":
+		stdout.step("switch", gActive, sw.Message+". See how it is: kild ports switch "+quoteArg(r.Name))
+	default:
+		stdout.step("switch", gOK, sw.Message)
+	}
+	return nil
+}
+
 func init() {
 	ports := portsCommand()
-	for _, c := range []*cobra.Command{portServersCommand(), portViaCommand()} {
+	for _, c := range []*cobra.Command{portServersCommand(), portViaCommand(), portSwitchCommand()} {
 		ports.AddCommand(cli(clientFlags(c)))
 	}
 	root.AddCommand(cli(clientFlags(ports)))

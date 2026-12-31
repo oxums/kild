@@ -192,3 +192,55 @@ func TestNodeWithPortsAsks(t *testing.T) {
 		t.Errorf("with --yes: %v, sent %v", err, f.body(t, "PATCH "+berlinURL))
 	}
 }
+
+// A switch says what it means before it starts, follows it to its end, and a failed one is an error with why.
+func TestPortSwitch(t *testing.T) {
+	const at = "/v1/resources/res_web/ports/tcp/25565/switch"
+	looks, end := 0, "done"
+	f := portsKild(t, map[string]http.HandlerFunc{
+		"POST " + at: func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("confirm") != "true" {
+				w.WriteHeader(http.StatusPreconditionRequired)
+				_ = json.NewEncoder(w).Encode(obj{"title": "Confirmation required", "detail": "web starts on berlin. People who are connected are cut off once. Repeat the request with ?confirm=true.", "status": 428, "code": "confirmation_required"})
+				return
+			}
+			reply(obj{"id": "psw_1", "toName": "berlin", "state": "moving", "message": "web starts on berlin"})(w, r)
+		},
+		"GET /v1/resources/res_web/ports/switch": func(w http.ResponseWriter, r *http.Request) {
+			if looks++; looks < 3 {
+				reply(obj{"id": "psw_1", "toName": "berlin", "state": "moving", "message": "web starts on berlin"})(w, r)
+				return
+			}
+			reply(obj{"id": "psw_1", "toName": "berlin", "state": end, "message": "web: how it ended."})(w, r)
+		},
+	})
+	_, _, err := runPlacement(t.Context(), t, f, false, false, portSwitchCommand(), "web", "25565/tcp", "berlin")
+	if why := wantCLIError(t, err, "confirmation_required", "kild ports switch web 25565/tcp berlin --yes"); !strings.Contains(why, "People who are connected are cut off once.") || strings.Contains(why, "Repeat the request") {
+		t.Errorf("the question: %s", why)
+	}
+	out, _, err := runPlacement(t.Context(), t, f, false, true, portSwitchCommand(), "web", "25565/tcp", "berlin", "--poll", "1ms")
+	if err != nil || looks != 3 {
+		t.Fatalf("%v after %d looks", err, looks)
+	}
+	hasAll(t, "the end", out, "web: how it ended.")
+	if b := f.body(t, "POST "+at); b["to"] != "berlin" {
+		t.Errorf("sent %v", b)
+	}
+	end, looks = "failed", 0
+	_, _, err = runPlacement(t.Context(), t, f, false, true, portSwitchCommand(), "web", "25565/tcp", "berlin", "--poll", "1ms")
+	if why := wantCLIError(t, err, "switch_failed", "kild ports switch web 25565/tcp berlin"); !strings.Contains(why, "how it ended") {
+		t.Errorf("a failed one: %s", why)
+	}
+	looks = 0
+	if out, _, err = runPlacement(t.Context(), t, f, false, true, portSwitchCommand(), "web", "25565/tcp", "berlin", "--no-wait"); err != nil || looks != 0 {
+		t.Errorf("--no-wait: %v, %d looks\n%s", err, looks, out)
+	}
+	hasAll(t, "without waiting", out, "web starts on berlin", "kild ports switch web")
+	looks = 3
+	if out, _, err = runPlacement(t.Context(), t, f, false, false, portSwitchCommand(), "web"); err != nil {
+		t.Errorf("the last one: %v", err)
+	}
+	hasAll(t, "the last one", out, "web: how it ended.")
+	_, _, err = runPlacement(t.Context(), t, f, false, true, portSwitchCommand(), "web", "25565/tcp")
+	wantCLIError(t, err, "usage", "kild ports switch web 25565/tcp <server>")
+}

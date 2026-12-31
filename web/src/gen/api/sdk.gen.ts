@@ -1723,7 +1723,7 @@ export const getCacheRules = <ThrowOnError extends boolean = false>(options?: Op
 /**
  * Change the rules
  *
- * Writes the settings cache.rules, cache.limits, cache.prune.max_age and cache.layers.max_bytes. Needs the right to manage the project, or the server. Applied a little later (cache.layers.sweep_delay).
+ * Writes the settings cache.rules, cache.limits, cache.prune.max_age, cache.layers.max_bytes and cache.images.max_bytes. Needs the right to manage the project, or the server. Applied a little later (cache.layers.sweep_delay).
  */
 export const setCacheRules = <ThrowOnError extends boolean = false>(options: Options<SetCacheRulesData, ThrowOnError>): RequestResult<SetCacheRulesResponses, SetCacheRulesErrors, ThrowOnError> => (options.client ?? client).put<SetCacheRulesResponses, SetCacheRulesErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -7209,7 +7209,7 @@ export const downloadInstanceExport = <ThrowOnError extends boolean = false>(opt
 /**
  * Host memory and the pressure policy
  *
- * Admins: this host's memory, its memory pressure (PSI), whether the pressure policy would act now, and the order services would be put to sleep in (memory.pressure.order).
+ * Admins: this host's memory and memory pressure (PSI), what Kild makes of it (fine, tight or short, and why), what was done to make room, and the order services would be put to sleep in (memory.pressure.order).
  */
 export const getHostMemory = <ThrowOnError extends boolean = false>(options?: Options<GetHostMemoryData, ThrowOnError>): RequestResult<GetHostMemoryResponses, GetHostMemoryErrors, ThrowOnError> => (options?.client ?? client).get<GetHostMemoryResponses, GetHostMemoryErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

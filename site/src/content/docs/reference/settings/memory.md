@@ -65,11 +65,26 @@ A service with an OOM kill threshold that stays above its memory limit (slowed d
 | Scopes | instance, project |
 | Environment | `KILD_MEMORY_OVER_LIMIT_WARN_AFTER` |
 
+### `memory.pressure.at_limit_percent`
+
+**At its own limit** · _advanced_
+
+A service that waits for memory and holds this share of its own memory limit waits because of that limit. No other service sleeps for it.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `90` |
+| Unit | % |
+| Range | 1 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_AT_LIMIT_PERCENT` |
+
 ### `memory.pressure.available_percent`
 
 **Low memory threshold**
 
-Pressure when available memory (MemAvailable, minus the memory reserved for Kild) drops under this share of the host's memory. 0: off.
+Little room: when what programs can still get (MemAvailable and what ZFS gives back, less the memory reserved for Kild) is under this share of the host's memory. A service sleeps only if programs also wait for memory, or if it is about to run out. 0: off.
 
 | | |
 |---|---|
@@ -80,16 +95,31 @@ Pressure when available memory (MemAvailable, minus the memory reserved for Kild
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRESSURE_AVAILABLE_PERCENT` |
 
-### `memory.pressure.check_interval`
+### `memory.pressure.build_wait`
 
-**Memory pressure check** · _advanced_
+**Builds wait for memory**
 
-How often host memory and pressure are read.
+While the host is short of memory, a build on it waits this long at most before it starts anyway. 0: builds never wait.
 
 | | |
 |---|---|
 | Type | `duration` (milliseconds) |
-| Default | `10000` |
+| Default | `600000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_BUILD_WAIT` |
+
+### `memory.pressure.check_interval`
+
+**Memory pressure check** · _advanced_
+
+How often host memory and pressure are read. That takes far less than a millisecond, and a leak can fill a machine within seconds.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
 | Unit | ms |
 | Range | 1000 – 600000 |
 | Scopes | instance |
@@ -110,11 +140,56 @@ After putting a service to sleep, wait this long for memory to come back before 
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRESSURE_COOLDOWN` |
 
+### `memory.pressure.critical_bytes`
+
+**Critical memory at least** · _advanced_
+
+The critical line is not below this, since 2% of a small host is next to nothing, and not above memory.pressure.available_percent.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `134217728` |
+| Unit | bytes |
+| Range | 0 – 68719476736 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_CRITICAL_BYTES` |
+
+### `memory.pressure.critical_cooldown`
+
+**Between actions when it is critical** · _advanced_
+
+Below the critical line the next service sleeps this long after the last one stopped, not after memory.pressure.cooldown.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 0 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_CRITICAL_COOLDOWN` |
+
+### `memory.pressure.critical_percent`
+
+**Critical memory** · _advanced_
+
+Below this share of the host's memory (on a small host memory.pressure.critical_bytes), with no swap left that services may use, a service sleeps at once: the kernel would kill next. 0: off.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2` |
+| Unit | % |
+| Range | 0 – 50 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_CRITICAL_PERCENT` |
+
 ### `memory.pressure.enabled`
 
 **Protect the host from memory pressure**
 
-When the host runs short of memory, put the least important services to sleep before the kernel kills processes.
+When the host runs short of memory, make room before the kernel kills processes: take back memory nobody uses, pause unused sandboxes, and in the end put the least important service to sleep.
 
 | | |
 |---|---|
@@ -122,6 +197,36 @@ When the host runs short of memory, put the least important services to sleep be
 | Default | `true` |
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRESSURE_ENABLED` |
+
+### `memory.pressure.lookahead`
+
+**Look ahead** · _advanced_
+
+With little room, the host also counts as short when memory and swap will be used up within this time at their present pace. 0: off.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_LOOKAHEAD` |
+
+### `memory.pressure.min_gain`
+
+**Least a sleep must free** · _advanced_
+
+A service is put to sleep only when that frees this share of the host's memory, unless it is a leak, or one of many small services that free as much together. File cache does not count, since the kernel takes that back by itself.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_MIN_GAIN` |
 
 ### `memory.pressure.order`
 
@@ -136,11 +241,26 @@ Comma-separated classes in order: over_limit (services above their soft memory l
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRESSURE_ORDER` |
 
+### `memory.pressure.outside_wait`
+
+**When something else takes the memory** · _advanced_
+
+When what grows is a program outside Kild, or a service that never sleeps, one service makes room and the admins are told. No other service sleeps for this long, since that would only feed it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 0 – 604800000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_OUTSIDE_WAIT` |
+
 ### `memory.pressure.psi_full_percent`
 
 **Memory stall threshold**
 
-Pressure when every task waited on memory for more than this share of the last 10 s (PSI full avg10). 0: off.
+Every task waited on memory for more than this share of the last 10 s (PSI full avg10). With room left, this has to last for memory.pressure.stall_sustain. 0: off.
 
 | | |
 |---|---|
@@ -151,11 +271,101 @@ Pressure when every task waited on memory for more than this share of the last 1
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRESSURE_PSI_FULL_PERCENT` |
 
+### `memory.pressure.psi_some_percent`
+
+**Memory wait threshold** · _advanced_
+
+With little room, the host is short when some task waited on memory for this share of the last 10 s (PSI some avg10). 0: only the stall threshold counts.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `10` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_PSI_SOME_PERCENT` |
+
+### `memory.pressure.refresh_interval`
+
+**Keep memory use known** · _advanced_
+
+How often the services' memory use is read while the host is fine. That is what counts when a container component does not answer any more on a host that is out of memory. 0: only when memory is low.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_REFRESH_INTERVAL` |
+
+### `memory.pressure.sandbox_idle`
+
+**Pause unused sandboxes** · _advanced_
+
+Before a service sleeps, a sandbox that nobody has used for this long is paused, unless it is on Run forever. Its memory and files are kept.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 0 – 604800000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_SANDBOX_IDLE` |
+
+### `memory.pressure.spare`
+
+**Leave a woken service alone** · _advanced_
+
+A service that was put to sleep for memory and is awake again is not the next one for this long, if there is another. It doubles each time, up to memory.pressure.spare_max.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 0 – 604800000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_SPARE` |
+
+### `memory.pressure.spare_max`
+
+**Leave it alone at most** · _advanced_
+
+The most memory.pressure.spare grows to.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `86400000` |
+| Unit | ms |
+| Range | 0 – 2592000000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_SPARE_MAX` |
+
+### `memory.pressure.stall_sustain`
+
+**Stall must last** · _advanced_
+
+With room left, how long every task must wait on memory before a service is put to sleep.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 0 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_STALL_SUSTAIN` |
+
 ### `memory.pressure.stats_timeout`
 
 **Memory use read timeout** · _advanced_
 
-How long reading the services' memory use may take when choosing who sleeps.
+How long reading the services' memory use, or taking memory back from them, may take.
 
 | | |
 |---|---|
@@ -166,11 +376,26 @@ How long reading the services' memory use may take when choosing who sleeps.
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRESSURE_STATS_TIMEOUT` |
 
+### `memory.pressure.step_interval`
+
+**Between steps** · _advanced_
+
+While the host has little memory left, how long one step, such as taking back unused memory, has to show before the next one. Steps come sooner when memory runs out before that.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_STEP_INTERVAL` |
+
 ### `memory.pressure.sustain`
 
 **Pressure must last**
 
-How long pressure must hold before a service is put to sleep (systemd-oomd waits 30 s).
+How long the host must be short before a service is put to sleep (systemd-oomd waits 30 s). Sooner when memory runs out before that.
 
 | | |
 |---|---|
@@ -180,6 +405,21 @@ How long pressure must hold before a service is put to sleep (systemd-oomd waits
 | Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRESSURE_SUSTAIN` |
+
+### `memory.pressure.sustain_fast`
+
+**When memory runs out** · _advanced_
+
+How long the host must be short instead of memory.pressure.sustain when its memory will be used up within that time. A build that takes a lot for some seconds is over by then.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 0 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRESSURE_SUSTAIN_FAST` |
 
 ### `memory.priority.critical.oom_score_adj`
 
@@ -295,6 +535,63 @@ PR environments' services that don't set their own priority get this one, below 
 | Options | `critical`, `normal`, `low` |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_MEMORY_PRIORITY_PREVIEW` |
+
+### `memory.reclaim.enabled`
+
+**Take back unused memory**
+
+When the host has little memory left, ask the kernel to move what services have not used for long to swap, the least important services first. They run on. Needs swap, Linux 5.19 and a container component that can do it (c/container, not c/docker). Services with a memory limit use no swap, so nothing is taken from them.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_RECLAIM_ENABLED` |
+
+### `memory.reclaim.low_priority_steps`
+
+**Take back more from low priority** · _advanced_
+
+When that is not enough, services of low priority or over their soft limit give this many times memory.reclaim.step at once, also of what they use.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `4` |
+| Range | 1 – 64 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_RECLAIM_LOW_PRIORITY_STEPS` |
+
+### `memory.reclaim.stall_percent`
+
+**Stop when it waits** · _advanced_
+
+No more is taken from a service that waited on memory for this share of the last 10 s.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `1` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_RECLAIM_STALL_PERCENT` |
+
+### `memory.reclaim.step`
+
+**Take back at a time** · _advanced_
+
+How much of a service's unused memory is taken in one step. Between two steps Kild looks whether the service waits for it.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `67108864` |
+| Unit | bytes |
+| Range | 1048576 – 4294967296 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_RECLAIM_STEP` |
 
 ### `memory.reserve.kild_bytes`
 

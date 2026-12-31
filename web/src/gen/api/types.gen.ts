@@ -9451,6 +9451,25 @@ export type HostFacts = {
 };
 
 export type HostMemory = {
+    /**
+     * Programs' own and shared memory that is not in swap. Only this can be moved there.
+     */
+    anonBytes: number;
+    /**
+     * The size of ZFS' cache (ARC).
+     */
+    arcBytes?: number;
+    /**
+     * The least ZFS keeps of it. The rest is given back when programs need it.
+     */
+    arcMinBytes?: number;
+    /**
+     * When it was read.
+     */
+    at: string;
+    /**
+     * What programs can still get without swapping, as the kernel estimates it (MemAvailable). ZFS' cache is not in it.
+     */
     availableBytes: number;
     /**
      * Memory PSI full avg10: percent of the last 10 s every task waited on memory.
@@ -9464,6 +9483,11 @@ export type HostMemory = {
      * False when the kernel has no pressure stall information (CONFIG_PSI off, or not Linux).
      */
     psi: boolean;
+    swapFreeBytes: number;
+    /**
+     * 0: no swap.
+     */
+    swapTotalBytes: number;
     totalBytes: number;
 };
 
@@ -9478,9 +9502,22 @@ export type HostMemoryView = {
      */
     order: Array<PressureVictim> | null;
     /**
-     * Why the host counts as short of memory now; empty when it does not.
+     * Why the host counts as short of memory now; empty when it does not. The same as reason while state is short.
      */
     pressured?: string;
+    /**
+     * Why, in words.
+     */
+    reason?: string;
+    room: MemoryRoom;
+    /**
+     * tight: little room, but nothing waits for it, so nothing sleeps. short: little room, and programs wait or it is about to run out.
+     */
+    state: 'fine' | 'tight' | 'short';
+    /**
+     * What was done to make room since the server started, newest first (the last 20).
+     */
+    steps: Array<MemoryStep>;
 };
 
 export type HourUsage = {
@@ -12687,6 +12724,10 @@ export type LayerRulesChange = {
      * Needed to save rules that delete every layer: the preview says what to send.
      */
     confirm?: string;
+    /**
+     * cache.images.max_bytes, only for the server.
+     */
+    imagesMaxBytes?: number;
     limits?: {
         [key: string]: number;
     };
@@ -12712,6 +12753,14 @@ export type LayerRulesEffect = {
      */
     confirm?: string;
     /**
+     * Their sizes.
+     */
+    imageBytes: number;
+    /**
+     * Pulled images that go, on all machines.
+     */
+    images: number;
+    /**
      * The largest of them that you can see.
      */
     items: Array<Layer>;
@@ -12724,6 +12773,10 @@ export type LayerRulesView = {
      */
     builderBytes: number;
     editable: boolean;
+    /**
+     * cache.images.max_bytes: the pulled images of each machine. 0: no limit.
+     */
+    imagesMaxBytes: number;
     /**
      * Bytes by kind, on each machine.
      */
@@ -13920,6 +13973,42 @@ export type Membership = {
     scope: string;
     scopeId: string;
     userId: string;
+};
+
+export type MemoryRoom = {
+    /**
+     * What the kernel can hand out without swapping (MemAvailable).
+     */
+    availableBytes: number;
+    /**
+     * availableBytes and zfsBytes, less reservedBytes.
+     */
+    bytes: number;
+    /**
+     * Less room than this is little (memory.pressure.available_percent).
+     */
+    lowBytes: number;
+    /**
+     * Kept for Kild (memory.reserve.kild_bytes).
+     */
+    reservedBytes: number;
+    /**
+     * What ZFS' cache gives back when programs need it.
+     */
+    zfsBytes: number;
+};
+
+export type MemoryStep = {
+    at: string;
+    environmentId?: string;
+    freedBytes?: number;
+    /**
+     * reclaim: took back memory that nobody used. sandbox: paused a sandbox nobody used. sleep: put a service to sleep. none: nothing would have helped, and people were told.
+     */
+    kind: 'reclaim' | 'sandbox' | 'sleep' | 'none';
+    projectId?: string;
+    resourceId?: string;
+    text: string;
 };
 
 export type Mention = {
@@ -16548,6 +16637,10 @@ export type PresignOutBody = {
 export type PressureVictim = {
     deploymentId: string;
     environmentId: string;
+    /**
+     * What comes free when it sleeps: its own memory, without the file cache that the kernel takes back anyway. Where the container backend cannot tell them apart, memoryBytes. 0: it does not answer.
+     */
+    freesBytes: number;
     memoryBytes: number;
     name: string;
     /**
@@ -16561,6 +16654,14 @@ export type PressureVictim = {
     priority: 'normal' | 'low';
     projectId: string;
     resourceId: string;
+    /**
+     * It was put to sleep for memory before and is awake again, so until then others go first (memory.pressure.spare).
+     */
+    sparedUntil?: string;
+    /**
+     * The next request starts it again. False: it has no address that does, so a person has to.
+     */
+    wakes: boolean;
 };
 
 export type Preview = {

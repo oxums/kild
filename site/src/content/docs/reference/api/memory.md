@@ -17,7 +17,7 @@ GET /v1/instance/memory
 
 Operation id `get-host-memory` · token or session
 
-Admins: this host's memory, its memory pressure (PSI), whether the pressure policy would act now, and the order services would be put to sleep in (memory.pressure.order).
+Admins: this host's memory and memory pressure (PSI), what Kild makes of it (fine, tight or short, and why), what was done to make room, and the order services would be put to sleep in (memory.pressure.order).
 
 ### Responses
 
@@ -30,5 +30,9 @@ Admins: this host's memory, its memory pressure (PSI), whether the pressure poli
 | `error` | `string` |  | Why host memory cannot be read here (not Linux, no /proc). |
 | `host` | `HostMemory` | yes |  |
 | `order` | `PressureVictim[]` | yes | The services that would be put to sleep, first first. |
-| `pressured` | `string` |  | Why the host counts as short of memory now; empty when it does not. |
+| `pressured` | `string` |  | Why the host counts as short of memory now; empty when it does not. The same as reason while state is short. |
+| `reason` | `string` |  | Why, in words. |
+| `room` | `MemoryRoom` | yes |  |
+| `state` | `"fine" \| "tight" \| "short"` | yes | tight: little room, but nothing waits for it, so nothing sleeps. short: little room, and programs wait or it is about to run out. |
+| `steps` | `MemoryStep[]` | yes | What was done to make room since the server started, newest first (the last 20). |
 

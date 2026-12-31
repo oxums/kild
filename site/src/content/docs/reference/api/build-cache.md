@@ -408,6 +408,7 @@ A project's rules count before the server's. The settings cache.prune.max_age an
 |---|---|---|---|
 | `builderBytes` | `integer (int64)` | yes | The builder's own limit (daemonKeepStorageMB). |
 | `editable` | `boolean` | yes |  |
+| `imagesMaxBytes` | `integer (int64)` | yes | cache.images.max_bytes: the pulled images of each machine. 0: no limit. |
 | `limits` | `object` | yes | Bytes by kind, on each machine. |
 | `locked` | `string` |  | Where the rules are set when not here: a file or an environment variable. |
 | `maxAgeMs` | `integer (int64)` | yes | cache.prune.max_age: how long everything else is kept. 0: no matter how long. |
@@ -425,7 +426,7 @@ PUT /v1/cache/rules
 
 Operation id `set-cache-rules` · token or session
 
-Writes the settings cache.rules, cache.limits, cache.prune.max_age and cache.layers.max_bytes. Needs the right to manage the project, or the server. Applied a little later (cache.layers.sweep_delay).
+Writes the settings cache.rules, cache.limits, cache.prune.max_age, cache.layers.max_bytes and cache.images.max_bytes. Needs the right to manage the project, or the server. Applied a little later (cache.layers.sweep_delay).
 
 ### Request body
 
@@ -436,6 +437,7 @@ Writes the settings cache.rules, cache.limits, cache.prune.max_age and cache.lay
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `confirm` | `string` |  | Needed to save rules that delete every layer: the preview says what to send. |
+| `imagesMaxBytes` | `integer (int64)` |  | cache.images.max_bytes, only for the server. |
 | `limits` | `object` |  |  |
 | `maxAgeMs` | `integer (int64)` |  | cache.prune.max_age |
 | `maxBytes` | `integer (int64)` |  | cache.layers.max_bytes, only for the server. |
@@ -452,6 +454,7 @@ Writes the settings cache.rules, cache.limits, cache.prune.max_age and cache.lay
 |---|---|---|---|
 | `builderBytes` | `integer (int64)` | yes | The builder's own limit (daemonKeepStorageMB). |
 | `editable` | `boolean` | yes |  |
+| `imagesMaxBytes` | `integer (int64)` | yes | cache.images.max_bytes: the pulled images of each machine. 0: no limit. |
 | `limits` | `object` | yes | Bytes by kind, on each machine. |
 | `locked` | `string` |  | Where the rules are set when not here: a file or an environment variable. |
 | `maxAgeMs` | `integer (int64)` | yes | cache.prune.max_age: how long everything else is kept. 0: no matter how long. |
@@ -480,6 +483,7 @@ Saves nothing.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `confirm` | `string` |  | Needed to save rules that delete every layer: the preview says what to send. |
+| `imagesMaxBytes` | `integer (int64)` |  | cache.images.max_bytes, only for the server. |
 | `limits` | `object` |  |  |
 | `maxAgeMs` | `integer (int64)` |  | cache.prune.max_age |
 | `maxBytes` | `integer (int64)` |  | cache.layers.max_bytes, only for the server. |
@@ -496,6 +500,8 @@ Saves nothing.
 |---|---|---|---|
 | `bytes` | `integer (int64)` | yes |  |
 | `confirm` | `string` |  | They delete every layer but those a pin or a build holds: send this text as confirm to save them. |
+| `imageBytes` | `integer (int64)` | yes | Their sizes. |
+| `images` | `integer (int64)` | yes | Pulled images that go, on all machines. |
 | `items` | `Layer[]` | yes | The largest of them that you can see. |
 | `layers` | `integer (int64)` | yes |  |
 

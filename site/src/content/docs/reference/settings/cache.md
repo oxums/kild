@@ -65,6 +65,21 @@ How often every machine hears which images sleeping, paused and starting service
 | Scopes | instance |
 | Environment | `KILD_CACHE_IMAGES_KEEP_EVERY` |
 
+### `cache.images.max_bytes`
+
+**Pulled images on each machine**
+
+How much the pulled images of a machine may take. Over it, the ones nothing runs go, those pulled longest ago first; what a service or sandbox runs, or starts from again, always stays. Checked after builds and every cache.prune.interval. 0: no limit.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `0` |
+| Unit | bytes |
+| Range | 0 – 1125899906842624 |
+| Scopes | instance |
+| Environment | `KILD_CACHE_IMAGES_MAX_BYTES` |
+
 ### `cache.images.prune_min_age`
 
 **Keep fresh images**

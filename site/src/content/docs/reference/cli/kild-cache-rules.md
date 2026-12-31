@@ -31,7 +31,7 @@ kild cache rules [flags]
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--project` | `string` | none | the rules of this project (id); default: the server's |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
-| `--set` | `string` | none | a JSON file with rules, limits, maxAgeMs and maxBytes; - reads it from stdin |
+| `--set` | `string` | none | a JSON file with rules, limits, maxAgeMs, maxBytes and imagesMaxBytes; - reads it from stdin |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 

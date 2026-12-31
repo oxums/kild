@@ -34,7 +34,7 @@ var (
 	setIPv6 = config.NewBool("network.ipv6", false, config.GroupOf(group),
 		config.Desc("IPv6 between containers", "Also give containers an IPv6 address out of a range that is this installation's alone, once there are several machines, from their next deployment on. Names then answer with it too, so a program that listens on IPv4 only (0.0.0.0) may be missed by clients that try one address and give up. Turned off again, environments that have IPv6 keep it."))
 	SetRegistry = config.NewBool("registry.mesh", true, config.GroupOf(group), config.IsAdvanced(),
-		config.Desc("Images for other nodes", "Let machines that joined pull the images Kild built from its own registry, through the network between nodes. Each has its own login and gets only the images of what runs on it."))
+		config.Desc("Images for other nodes", "Let machines that joined pull the images Kild built from its own registry, through the network between nodes. Each has its own login and gets only the images of what runs on it. Requests and connections for what only this server reaches, a sleeping service above all, come through the same port, so without it a visitor of another server wakes nothing."))
 
 	setInterval = config.NewDuration("mesh.check.interval", 5*time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(200, 600_000),
 		config.Desc("Look at paths every", "How often machines measure each other and the server reads what they found."))

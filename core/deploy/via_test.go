@@ -3,6 +3,7 @@ package deploy_test
 import (
 	"cmp"
 	"maps"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/netx"
+	"github.com/lu2000luk/kild/core/store"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -233,16 +236,28 @@ func TestViaWithoutServer(t *testing.T) {
 }
 
 // TestRollbackVia (edge 21): back to settings from before `via`, the port opens on
-// the server again, and the other one has nothing of it left.
+// the server again, and the other one has nothing of it left. An older version alone
+// leaves it where the settings say.
 func TestRollbackVia(t *testing.T) {
 	t.Parallel()
 	c := viaCluster(t, "fra")
 	c.boot(nil)
 	c.opens("", "server", nil)
-	c.waitState(c.deploy("v1").ID, domain.DeployActive, 15*time.Second)
+	old := c.waitState(c.deploy("v1").ID, domain.DeployActive, 15*time.Second)
 	c.until("open on the server", 10*time.Second, func() bool { return len(c.ports("server")) == 1 })
 	c.opens("fra", "server", nil)
 	c.until("open on fra", 10*time.Second, func() bool { return len(c.ports("fra")) == 1 && len(c.ports("server")) == 0 })
+	c.waitState(c.deploy("v2").ID, domain.DeployActive, 15*time.Second)
+	var back *domain.Deployment
+	must(t, c.st.Tx(c.ctx, func(tx store.Tx) (err error) {
+		back, err = c.engine().Rollback(c.ctx, tx, old, "Rollback")
+		return err
+	}))
+	c.waitState(back.ID, domain.DeployActive, 15*time.Second)
+	c.until("the older version serves on fra", 10*time.Second, func() bool {
+		p := c.ports("fra")
+		return len(p) == 1 && len(p[0].Endpoints) == 1 && p[0].Endpoints[0].DeploymentId == back.ID && len(c.ports("server")) == 0
+	})
 	c.opens("", "server", nil)
 	c.until("open on the server again", 10*time.Second, func() bool { return len(c.ports("server")) == 1 })
 	if p := c.openAt(""); p.Via != "" || p.Address != "tcp.test:16869" {
@@ -284,6 +299,76 @@ func TestViaProxyProtocol(t *testing.T) {
 	c.waitState(c.deploy("v2").ID, domain.DeployActive, 15*time.Second)
 	c.until("with the header", 10*time.Second, func() bool { l := c.ports("fra"); return len(l) == 1 && l[0].ProxyProtocol })
 	c.until("the port says so", 10*time.Second, func() bool { return c.portIs(openPort, deploy.PortListening).ProxyProtocol }) // it is told after the router has it
+}
+
+// TestViaWakes (edge 14): a connection to the other server wakes a sleeping service,
+// and comes with the visitor's address. Once it is awake that server sends the next
+// ones straight to it, and one that still has the older table is let through as well.
+func TestViaWakes(t *testing.T) {
+	t.Parallel()
+	c := viaCluster(t, "fra", "nyc")
+	c.boot(nil)
+	c.opens("fra", "server", nil)
+	d := c.waitState(c.deploy("v1").ID, domain.DeployActive, 15*time.Second)
+	c.until("open on fra", 10*time.Second, func() bool { return c.sends("fra", "server") })
+	_, err := c.engine().SleepResource(c.ctx, c.env.ID, c.resID)
+	must(t, err)
+	c.waitState(d.ID, domain.DeploySleeping, 10*time.Second)
+	passed := func() bool { // to the server, with whose it is
+		l := c.ports("fra")
+		return len(l) == 1 && len(l[0].Endpoints) == 1 && l[0].Endpoints[0].Address == "10.89.255.1:5100" && l[0].ProxyProtocol
+	}
+	c.until("fra passes connections to the server", 10*time.Second, passed)
+	if p := c.portIs(openPort, deploy.PortListening); p.ViaName != "fra" || p.ProxyProtocol {
+		t.Errorf("asleep, the port says %+v", p) // people get to it, and the app gets no header
+	}
+	knock := func(node string, port int) {
+		t.Helper()
+		here, there := net.Pipe()
+		defer func() { _ = here.Close() }()
+		go c.engine().Relay(c.of(node).id, there)
+		_ = here.SetDeadline(time.Now().Add(30 * time.Second))
+		_, err := here.Write(netx.ProxyHeader(&net.TCPAddr{IP: net.IPv4(203, 0, 113, 9), Port: 40000}, &net.TCPAddr{IP: net.IPv4(198, 51, 100, 7), Port: port}))
+		must(t, err)
+		if node == "fra" && port == openPort {
+			c.waitState(d.ID, domain.DeployActive, 15*time.Second)
+			return // the fake backend has no network, so nobody answers
+		}
+		if n, err := here.Read(make([]byte, 1)); err == nil {
+			t.Errorf("%s got %d bytes from port %d", node, n, port)
+		}
+	}
+	knock("nyc", openPort) // it does not have the port
+	knock("fra", openPort+1)
+	if d, err := c.st.GetDeployment(c.ctx, d.ID); err != nil || d.State != domain.DeploySleeping {
+		t.Fatalf("woken by a server without this port: %v %v", d.State, err)
+	}
+	knock("fra", openPort)
+	c.until("fra sends straight to it again", 10*time.Second, func() bool { return c.sends("fra", "server") && !c.ports("fra")[0].ProxyProtocol })
+	ts, err := c.st.ListDeploymentTransitions(c.ctx, d.ID)
+	must(t, err)
+	if n := len(slices.DeleteFunc(ts, func(x *domain.DeploymentTransition) bool {
+		return x.From != domain.DeploySleeping || x.ActorID != "system"
+	})); n != 1 {
+		t.Errorf("it was woken %d times by traffic", n)
+	}
+}
+
+// Without a door for other servers a sleeping service's port says what is missing and how to get it.
+func TestViaWithoutADoor(t *testing.T) {
+	t.Parallel()
+	c := viaCluster(t, "fra")
+	c.routers.shut = true
+	c.boot(nil)
+	c.opens("fra", "server", nil)
+	d := c.waitState(c.deploy("v1").ID, domain.DeployActive, 15*time.Second)
+	c.openAt("fra") // awake it needs none
+	_, err := c.engine().SleepResource(c.ctx, c.env.ID, c.resID)
+	must(t, err)
+	c.waitState(d.ID, domain.DeploySleeping, 10*time.Second)
+	if p := c.portIs(openPort, deploy.PortAsleep); !strings.Contains(p.Message, "kild config set registry.mesh true") || !strings.Contains(p.Message, "registry.enabled") || !strings.Contains(p.Message, "through fra") {
+		t.Errorf("the port says %q", p.Message)
+	}
 }
 
 // Another server found out that nobody gets to an open port: the port says so and

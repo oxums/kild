@@ -11,8 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/netx"
 )
 
 // Nodes pull the images Kild built through the network between nodes (D353): a
@@ -20,7 +22,9 @@ import (
 // as itself, and gets the images of what this server placed on it and nothing
 // else: not another project's, not the list of what there is, and no way to
 // write. The connection is plain HTTP inside WireGuard, so it is encrypted and
-// comes from a machine that has a key of this installation.
+// comes from a machine that has a key of this installation. The firewall lets
+// nodes in at this one port, so what else they need of the server is behind it
+// too (Around, Relay).
 
 // NodeAccess decides who may pull what. Both are asked on every request, so a
 // node that is removed is refused at once.
@@ -31,6 +35,9 @@ type NodeAccess struct {
 	Images func(ctx context.Context, node string) ([]string, error)
 	// Around, when set, sees every request on the nodes' port first and passes on those for the registry.
 	Around func(http.Handler) http.Handler
+	// Relay, when set, takes the connections on that port that begin with a PROXY protocol header: a node's
+	// router has a visitor for something only the server reaches (D439). They get nothing of the registry.
+	Relay func(net.Conn)
 }
 
 // NodeListener serves pulls to nodes on one address at a time.
@@ -38,6 +45,7 @@ type NodeListener struct {
 	r     *Registry
 	h     http.Handler
 	pulls http.Handler
+	relay func(net.Conn)
 
 	mu   sync.Mutex
 	addr netip.Addr
@@ -53,7 +61,7 @@ func (r *Registry) ForNodes(a NodeAccess) *NodeListener {
 	if a.Around != nil {
 		h = a.Around(h)
 	}
-	return &NodeListener{r: r, h: h, pulls: pulls}
+	return &NodeListener{r: r, h: h, pulls: pulls, relay: a.Relay}
 }
 
 // Pulls answers the same requests where they do not come through the network
@@ -100,6 +108,9 @@ func (l *NodeListener) Listen(addr netip.Addr) int {
 	}
 	l.addr, l.last = addr, ""
 	l.port = ln.Addr().(*net.TCPAddr).Port
+	if l.relay != nil {
+		ln = netx.SplitProxied(ln, func() time.Duration { return setReadHeaderTimeout.Get(l.r.cfg, config.Instance) }, l.relay)
+	}
 	l.srv = &http.Server{Handler: l.h, ReadHeaderTimeout: setReadHeaderTimeout.Get(l.r.cfg, config.Instance), IdleTimeout: setIdleTimeout.Get(l.r.cfg, config.Instance),
 		ErrorLog: slog.NewLogLogger(l.r.log.Handler(), slog.LevelDebug)}
 	srv := l.srv

@@ -40,7 +40,7 @@ type RouteError struct {
 const (
 	PortListening   = "listening"   // open, and the app answered (or nothing has tried yet)
 	PortNoReplica   = "no_replica"  // open, but no running replica to send connections to
-	PortAsleep      = "asleep"      // UDP of a sleeping service, or a port another server carries: nothing wakes it
+	PortAsleep      = "asleep"      // UDP of a sleeping service, or a port of another server that this one passes nothing on for: nothing wakes it
 	PortStarting    = "starting"    // open, but the service just started and its app does not listen yet (listen.go); or another server is opening it (via.go)
 	PortRefusing    = "refusing"    // open, but the app does not answer: nothing listens, or it refused or timed out the last connection
 	PortProxied     = "proxied"     // open, but its name leads to Cloudflare's proxy or a tunnel, which carry websites only (portnames.go)
@@ -55,7 +55,7 @@ const (
 type RoutePort struct {
 	Kind            string     `json:"kind" enum:"tcp,udp"`
 	Port            int        `json:"port" doc:"The public port."`
-	State           string     `json:"state" enum:"listening,no_replica,asleep,starting,refusing,proxied,unreachable,closed,error" doc:"listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's port that nothing wakes it by (UDP, or a port that another server carries); starting: open, the service started and its app does not listen yet, or the server it goes through is opening it (it turns to listening by itself); refusing: open, but the app does not answer (nothing listens for longer than the health check timeout or since it stopped listening, or it refused the last connection); proxied: open, but nobody can connect by its name, which leads to Cloudflare's proxy or a tunnel (websites only); unreachable: nobody from outside gets to it, another server tried or the server it goes through is away; closed: closed on purpose, only the service's HTTP addresses reach it; error: not open, or the router can't be reached."`
+	State           string     `json:"state" enum:"listening,no_replica,asleep,starting,refusing,proxied,unreachable,closed,error" doc:"listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's port that nothing wakes it by (UDP, or a port of another server while registry.mesh is off); starting: open, the service started and its app does not listen yet, or the server it goes through is opening it (it turns to listening by itself); refusing: open, but the app does not answer (nothing listens for longer than the health check timeout or since it stopped listening, or it refused the last connection); proxied: open, but nobody can connect by its name, which leads to Cloudflare's proxy or a tunnel (websites only); unreachable: nobody from outside gets to it, another server tried or the server it goes through is away; closed: closed on purpose, only the service's HTTP addresses reach it; error: not open, or the router can't be reached."`
 	Message         string     `json:"message" doc:"What is happening, why, and how to fix it."`
 	Via             string     `json:"via,omitempty" doc:"The server the port is open on instead of this one: a node's id (config.domains, via). Missing: this server, and the nodes that accept public traffic."`
 	ViaName         string     `json:"viaName,omitempty" doc:"Its name."`
@@ -174,6 +174,10 @@ func unreachable(router string, t *ingressv1.RouteSnapshot, cause error) []*ingr
 	return out
 }
 
+// noRelay is why the server passes nothing on for another one: there is no port for that (nodeRouters.Doors).
+const noRelay = "this server passes it on at the port of its image registry, and that is not open to other servers now. " +
+	"Turn it on: kild config set registry.mesh true. If it is on, see that the registry is too (registry.enabled) and what the log says of it: journalctl -u kild."
+
 // portOf turns a router's status of an L4 route into the port's state. phase is
 // what the app's port says itself (listen.go), and heard until when the router's
 // failed connections are out of date.
@@ -219,12 +223,12 @@ func portOf(in routeInfo, st *ingressv1.RouteStatus, now time.Time, phase listen
 		p.Message = fmt.Sprintf("%s is opening %s port %d. This takes a few seconds the first time, while its router starts.", in.viaName, up, in.port)
 	case st.State == ingressv1.RouteState_ROUTE_STATE_ERROR:
 		p.State, p.Message = PortError, st.Message
-	case p.Endpoints == 0 && !st.UpstreamHealthy && in.asleep && in.kind == "tcp" && in.via != "": // the activator only answers on this server
+	case p.Endpoints == 0 && !st.UpstreamHealthy && in.asleep && in.kind == "tcp" && in.via != "": // no relay
 		p.State = PortAsleep
-		p.Message = fmt.Sprintf("The service is asleep, and a connection through %s does not wake it. Start it from its menu, or turn sleeping off in its Settings › Sleep.", in.viaName)
-	case p.Endpoints == 0 && !st.UpstreamHealthy && in.onlyHere:
+		p.Message = fmt.Sprintf("The service is asleep, and a connection through %s does not wake it: %s Or turn sleeping off in the service's Settings › Sleep.", in.viaName, noRelay)
+	case p.Endpoints == 0 && !st.UpstreamHealthy && in.onlyHere: // no relay either; what runs in a cluster has no UDP
 		p.State = PortError
-		p.Message = fmt.Sprintf("%s listens on %s port %d, but it cannot reach the service: what runs it answers only on the server Kild itself is on. Open the port there instead: %s --here", router, up, in.port, in.openedBy())
+		p.Message = fmt.Sprintf("%s listens on %s port %d, but it does not reach the service, which answers only on the server Kild itself is on: %s Or open the port there instead: %s --here", router, up, in.port, noRelay, in.openedBy())
 	case p.Endpoints == 0 && !st.UpstreamHealthy && in.asleep:
 		p.State = PortAsleep
 		p.Message = "The service is asleep and nothing wakes it from UDP (only web requests and TCP connections do). Start it from its menu, or turn sleeping off in its Settings › Sleep."

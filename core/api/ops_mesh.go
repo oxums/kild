@@ -179,7 +179,7 @@ func (s *Server) nodeRegistry() *registry.NodeListener {
 		return nil
 	}
 	s.pulls.once.Do(func() {
-		s.pulls.lis = s.cache.reg.ForNodes(registry.NodeAccess{Login: s.nodes.RegistryNode, Images: s.nodeImageRefs, Around: s.routers.door})
+		s.pulls.lis = s.cache.reg.ForNodes(registry.NodeAccess{Login: s.nodes.RegistryNode, Images: s.nodeImageRefs, Around: s.routers.door, Relay: s.routers.relay})
 	})
 	return s.pulls.lis
 }

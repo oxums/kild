@@ -1,6 +1,7 @@
 package router
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"testing"
@@ -28,8 +29,8 @@ func ownTable() *ingressv1.RouteSnapshot {
 		{Id: "wild", Hosts: []string{"*.apps.test"}, Tls: &ingressv1.TlsPolicy{Mode: ingressv1.TlsMode_TLS_MODE_DNS01, DnsComponent: "dns/fake", DnsConfigJson: `{"token":"DNS TOKEN"}`}, Endpoints: []*ingressv1.Endpoint{ep("10.1.0.6:80", "dep_6", "0")}},
 		{Id: "plain", Hosts: []string{"plain.localhost"}, Tls: &ingressv1.TlsPolicy{Mode: ingressv1.TlsMode_TLS_MODE_OFF}, Endpoints: []*ingressv1.Endpoint{ep("10.1.0.7:80", "dep_7", "0")}},
 	}, L4Routes: []*ingressv1.L4Route{
-		{Id: "pg", Endpoints: []*ingressv1.Endpoint{ep("10.2.0.8:5432", "dep_8", "0")}},
-		{Id: "kv", Endpoints: []*ingressv1.Endpoint{ep("127.0.0.1:6379", "", "0")}},
+		{Id: "pg", Protocol: "tcp", Port: 5432, Endpoints: []*ingressv1.Endpoint{ep("10.2.0.8:5432", "dep_8", "0")}},
+		{Id: "kv", Protocol: "tcp", Port: 6379, ServerName: "kv.apps.test", Endpoints: []*ingressv1.Endpoint{ep("127.0.0.1:6379", "", "0")}},
 	}}
 }
 
@@ -140,6 +141,72 @@ func TestCarrierGetsNoKeys(t *testing.T) {
 	WithCertificates(got, []*ingressv1.HostCertificate{{Hosts: []string{"secret.test", "*.test"}, PrivateKeyPem: "KEY"}})
 	if len(WantsCertificate(got)) != 0 || len(got.Certificates) != 0 {
 		t.Fatalf("the machine got a certificate: %v", got.Certificates)
+	}
+}
+
+// TestPortsThroughTheServer (D439): a machine sends a TCP connection to the server
+// when it reaches no container of the service itself, and says whose it is. It never
+// does that for what it reaches, or where the server would not know whose it is.
+func TestPortsThroughTheServer(t *testing.T) {
+	const front = "10.89.255.1:5100"
+	state := func(e *ingressv1.Endpoint, s ingressv1.EndpointState) *ingressv1.Endpoint {
+		e.State = s
+		return e
+	}
+	draining := func(e *ingressv1.Endpoint) *ingressv1.Endpoint {
+		return state(e, ingressv1.EndpointState_ENDPOINT_STATE_DRAINING)
+	}
+	wakes := state(ep("127.0.0.1:9000", "dep_1", ""), ingressv1.EndpointState_ENDPOINT_STATE_ACTIVATOR)
+	cases := []struct {
+		name, proto, server string
+		front               string
+		has                 []*ingressv1.Endpoint
+		want                []string // addresses
+		header, gone        bool
+	}{
+		{name: "asleep", front: front, has: []*ingressv1.Endpoint{wakes}, want: []string{front}, header: true},
+		{name: "two in a cluster", front: front, has: []*ingressv1.Endpoint{ep("127.0.0.1:9001", "dep_1", "0"), ep("127.0.0.1:9002", "dep_1", "1")}, want: []string{front}, header: true},
+		{name: "awake", front: front, has: []*ingressv1.Endpoint{ep("10.2.0.8:1", "dep_1", "0")}, want: []string{"10.2.0.8:1"}},
+		{name: "one here, one in a cluster", front: front, has: []*ingressv1.Endpoint{ep("10.2.0.8:1", "dep_1", "0"), ep("127.0.0.1:9001", "dep_2", "0")}, want: []string{"10.2.0.8:1"}},
+		{name: "going to sleep", front: front, has: []*ingressv1.Endpoint{draining(ep("10.2.0.8:1", "dep_1", "0")), wakes}, want: []string{"10.2.0.8:1", front}, header: true},
+		{name: "stopping", front: front, has: []*ingressv1.Endpoint{draining(ep("10.2.0.8:1", "dep_1", "0"))}, want: []string{"10.2.0.8:1"}},
+		{name: "nothing runs", front: front},
+		{name: "asleep without a door", has: []*ingressv1.Endpoint{wakes}, gone: true},
+		{name: "udp", proto: "udp", front: front, has: []*ingressv1.Endpoint{wakes}, gone: true},
+		{name: "a store's address", server: "kv.apps.test", front: front, has: []*ingressv1.Endpoint{wakes}, gone: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			port := &ingressv1.L4Route{Id: "r:tcp:1", Protocol: cmp.Or(c.proto, "tcp"), Port: 25565, ServerName: c.server}
+			for _, e := range c.has {
+				port.Endpoints = append(port.Endpoints, proto.CloneOf(e))
+			}
+			before := proto.CloneOf(port)
+			look := func(what string, l []*ingressv1.L4Route, gone bool, want []string) {
+				t.Helper()
+				if gone && len(l) == 0 {
+					return
+				}
+				if len(l) != 1 || gone {
+					t.Fatalf("%s: %v", what, l)
+				}
+				var got []string
+				for _, e := range l[0].Endpoints {
+					got = append(got, e.Address)
+				}
+				if !slices.Equal(got, want) || l[0].ProxyProtocol != c.header {
+					t.Errorf("%s: goes to %v, header %v", what, got, l[0].ProxyProtocol)
+				}
+			}
+			table, _ := NodeTable(&ingressv1.RouteSnapshot{L4Routes: []*ingressv1.L4Route{port}}, nodeA(c.front))
+			look("with public traffic", table.L4Routes, c.gone, c.want)
+			if c.server == "" { // no service's port
+				look("only this port", PortsTable([]*ingressv1.L4Route{port}, nodeA(c.front)).L4Routes, false, c.want)
+			}
+			if !proto.Equal(port, before) {
+				t.Error("the server's own route was changed")
+			}
+		})
 	}
 }
 

@@ -13,7 +13,6 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/router"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -99,7 +98,7 @@ func (e *Engine) splitPorts(ctx context.Context, tables map[string]*ingressv1.Ro
 		e.log.Warn("reading which server each public port opens on (they stay where they are)", "err", err) // and every website gets its routes
 	}
 	said := map[string]map[string]string{} // resource id → what its newest settings say
-	vias := map[string]string{}
+	vias, reaches := map[string]string{}, e.nodesReach()
 	ports, infos := map[string][]*ingressv1.L4Route{}, map[string]routeInfo{}
 	for _, t := range tables {
 		t.L4Routes = slices.DeleteFunc(t.L4Routes, func(r *ingressv1.L4Route) bool {
@@ -131,7 +130,7 @@ func (e *Engine) splitPorts(ctx context.Context, tables map[string]*ingressv1.Ro
 			}
 			in := l4Info(AgentID(via, RouterInstance), r, m)
 			in.via, in.asleep = via, m.Sleeping
-			in.onlyHere = len(r.Endpoints) > 0 && !slices.ContainsFunc(r.Endpoints, func(ep *ingressv1.Endpoint) bool { return !router.Loopback(ep.Address) })
+			in.onlyHere = len(r.Endpoints) > 0 && !slices.ContainsFunc(r.Endpoints, reaches)
 			infos[r.Id] = in
 			return true
 		})

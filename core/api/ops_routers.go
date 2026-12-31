@@ -455,6 +455,21 @@ func (r *nodeRouters) door(next http.Handler) http.Handler {
 	})
 }
 
+// relay takes the TCP connections that a node's router opens on the same port for its
+// visitors: the engine knows which ports that node has open (D439).
+func (r *nodeRouters) relay(c net.Conn) {
+	if at, err := netip.ParseAddrPort(c.RemoteAddr().String()); err == nil {
+		list, _ := r.s.nodes.Places()
+		for _, p := range list {
+			if p.ID != nodes.ServerID && r.s.mesh.Address(p.ID) == at.Addr().Unmap() {
+				r.s.deploy.Relay(p.ID, c)
+				return
+			}
+		}
+	}
+	_ = c.Close()
+}
+
 func (r *nodeRouters) isRouter(remote string) bool {
 	at, err := netip.ParseAddrPort(remote)
 	if err != nil || !FlagPlacement.On(r.s.cfg, config.Instance) {

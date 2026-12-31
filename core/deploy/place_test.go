@@ -1480,6 +1480,7 @@ type testRouters struct {
 	had       map[string]bool   // these carried one before, and get a table without it
 	no        bool              // an admin let them carry none any more
 	gone      bool              // they were removed
+	shut      bool              // they get nothing from the server (registry.mesh is off)
 	unreached map[string]string // "tcp 25565" → why nobody gets there
 	routed    map[string][]string
 	errs      map[string]error
@@ -1537,6 +1538,9 @@ func (r *testRouters) Route(_ context.Context, routed map[string][]string) error
 	return nil
 }
 func (r *testRouters) Doors() (front, challenge string) {
+	if r.shut {
+		return "", ""
+	}
 	return "10.89.255.1:5100", "10.89.255.1:5100"
 }
 func (r *testRouters) Told(node string, _ []*ingressv1.RouteStatus, _, err error) {

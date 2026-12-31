@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -11,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/netx"
 )
 
 func login(user, password string) []string {
@@ -89,7 +92,11 @@ func TestNodeListener(t *testing.T) {
 		}
 	}
 	r2, _ := open(t, t.TempDir(), map[string]any{"registry.listen": "127.0.0.1:" + taken}) // as with registry.listen 0.0.0.0
-	l := r2.ForNodes(NodeAccess{Login: func(string, string) (string, bool) { return "", false }})
+	l := r2.ForNodes(NodeAccess{Login: func(string, string) (string, bool) { return "", false }, Relay: func(c net.Conn) {
+		who, _, err := netx.ReadProxyHeader(c)
+		_, _ = fmt.Fprint(c, who, " ", err)
+		_ = c.Close()
+	}})
 	if p := l.Listen(netip.MustParseAddr("203.0.113.9")); p != 0 {
 		t.Fatalf("listens on an address this machine does not have: %d", p)
 	}
@@ -106,6 +113,15 @@ func TestNodeListener(t *testing.T) {
 	if res.StatusCode != 401 {
 		t.Errorf("without a login: %d", res.StatusCode)
 	}
+	// A connection of a visitor (D439) is none of the registry's, whatever it says.
+	c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", p))
+	must(err)
+	_, err = fmt.Fprintf(c, "%sGET /v2/ HTTP/1.1\r\nHost: a\r\n\r\n", netx.ProxyHeader(&net.TCPAddr{IP: net.IPv4(203, 0, 113, 9), Port: 5}, &net.TCPAddr{IP: net.IPv4(198, 51, 100, 7), Port: 25565}))
+	must(err)
+	if got, _ := io.ReadAll(c); string(got) != "203.0.113.9:5 <nil>" {
+		t.Errorf("a visitor's connection got %q", got)
+	}
+	_ = c.Close()
 	if l.Listen(netip.Addr{}) != 0 {
 		t.Error("closed, and it has a port")
 	}

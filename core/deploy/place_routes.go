@@ -103,6 +103,7 @@ type nodeRoutes struct {
 	carried map[string][]nodes.CarriedPort               // node → its ports
 	vias    map[string]string                            // L4 route id → its server in the last sync; routes.mu guards it
 
+	relay     relay // Relay's (relay.go)
 	front     atomic.Pointer[frontTable]
 	dial      sync.Once
 	transport *http.Transport // Front's
@@ -178,6 +179,7 @@ func (e *Engine) syncNodeRouters(ctx context.Context, list []RouterNode, tables 
 			return nil
 		}
 		nr.front.Store(nil)
+		nr.relay.set(nil)
 		return e.routers.Route(ctx, nil)
 	}
 	id, err := e.DefaultRouter(ctx)
@@ -211,7 +213,8 @@ func (e *Engine) syncNodeRouters(ctx context.Context, list []RouterNode, tables 
 		}
 	}
 	nr.serve(own, list, ports)
-	reaches := func(ep *ingressv1.Endpoint) bool { return ep.DeploymentId != "" && !router.Loopback(ep.Address) }
+	nr.relay.set(relayPorts(list, own, ports))
+	reaches := e.nodesReach()
 	here := func(*ingressv1.Endpoint) bool { return false }
 	if whole {
 		_, front := router.NodeTable(own, router.Node{Front: "front", Reaches: reaches, Here: here})

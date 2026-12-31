@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +25,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/netx"
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
 	"github.com/lu2000luk/kild/core/portprobe"
 	"github.com/lu2000luk/kild/core/store"
@@ -749,6 +752,53 @@ func TestRightTakenWhileAway(t *testing.T) {
 			h.set("placement.dns.ttl", 1000)
 		}
 	}
+}
+
+// cameFrom is a connection whose other end has this address.
+type cameFrom struct {
+	net.Conn
+	addr netip.Addr
+}
+
+func (c cameFrom) RemoteAddr() net.Addr { return &net.TCPAddr{IP: c.addr.AsSlice(), Port: 40000} }
+
+// TestRelayTellsNodesApart (edges 14 and 15): which machine asks is what the network between
+// nodes says of its address, and only the one that carries the port wakes the service.
+func TestRelayTellsNodesApart(t *testing.T) {
+	h, owner, n := viaHarness(t)
+	owner.joins(n, "berlin", berlinAddress)
+	owner.joins(n, "rome", romeAddress)
+	env := owner.project("shop").Environment.ID
+	id := owner.game(env, 25565, "berlin")
+	owner.waitPort(id, "open on berlin", func(p routePort) bool { return p.State == "listening" })
+	owner.ok("POST", "/v1/resources/"+id+"/sleep", nil, nil)
+	owner.waitStatus(env, id, func(s statusOut) bool { return s.State == "sleeping" })
+	at := map[string]netip.Addr{"nobody": netip.MustParseAddr("127.0.0.1")}
+	for _, m := range owner.waitMesh("three machines", func(v meshView) bool { return len(v.Members) == 3 }).Members {
+		at[m.Name] = netip.MustParseAddr(m.Address)
+		if m.ID == "server" {
+			at["server"] = at[m.Name]
+		}
+	}
+	knock := func(who string) net.Conn {
+		here, there := net.Pipe()
+		t.Cleanup(func() { _ = here.Close() })
+		go h.api.Relay(cameFrom{there, at[who]})
+		_ = here.SetDeadline(time.Now().Add(15 * time.Second))
+		_, _ = here.Write(netx.ProxyHeader(&net.TCPAddr{IP: net.IPv4(192, 0, 2, 44), Port: 5}, &net.TCPAddr{IP: net.ParseIP(berlinAddress), Port: 25565}))
+		return here
+	}
+	for _, who := range []string{"nobody", "server", "rome"} {
+		if !at[who].IsValid() {
+			t.Fatalf("%s has no address: %v", who, at)
+		}
+		if _, err := knock(who).Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("%s is not sent away: %v", who, err)
+		}
+	}
+	owner.waitStatus(env, id, func(s statusOut) bool { return s.State == "sleeping" })
+	knock("berlin")
+	owner.waitStatus(env, id, func(s statusOut) bool { return s.State == "active" })
 }
 
 // TestRemoveNodeWithPorts (edge 8): whatever takes a public port from the people who

@@ -32,7 +32,7 @@ type Node struct {
 	// Here reports an endpoint on this machine, Reaches one its router can open
 	// a connection to: a service's container anywhere in the network between nodes.
 	Here, Reaches func(*ingressv1.Endpoint) bool
-	Front         string // where the server takes requests for what only it can reach, "10.89.255.1:5100"; "": it does not
+	Front         string // where the server takes requests and TCP connections for what only it can reach, "10.89.255.1:5100"; "": it does not
 	Challenge     string // where HTTP challenges go, the server's own router
 	Failover      *ingressv1.Failover
 	Prefer        uint32 // how many times more requests an endpoint on this machine gets than one elsewhere; 0 and 1: as many
@@ -77,32 +77,54 @@ func NodeTable(own *ingressv1.RouteSnapshot, n Node) (*ingressv1.RouteSnapshot, 
 		out.HttpRoutes = append(out.HttpRoutes, r)
 	}
 	for _, r := range own.GetL4Routes() {
-		if slices.ContainsFunc(r.Endpoints, func(e *ingressv1.Endpoint) bool { return !n.Reaches(e) }) {
-			// shortcut: a TCP or UDP port whose endpoint is the server itself (a sleeping service, a key-value store's public address)
-			// answers on the server only; carry it over the front once that speaks TCP.
-			continue
+		// shortcut: a key-value store's public address answers on the server only. The stores share one port, which does not
+		// say whose it is; pass it on once the relay is told the name in the TLS handshake too.
+		if r = proto.CloneOf(r); n.port(r) {
+			out.L4Routes = append(out.L4Routes, r)
 		}
-		r = proto.CloneOf(r)
-		n.prefer(r.Endpoints)
-		out.L4Routes = append(out.L4Routes, r)
 	}
 	return out, front
+}
+
+// port gives a TCP or UDP port its endpoints on this machine: those it can reach. When
+// that is none and the port is TCP, the server passes its connections on (deploy.Relay):
+// they go to Front, and the PROXY protocol header they start with says who the visitor is
+// and which port they came to. false: the server has endpoints for it, and this machine none.
+func (n Node) port(r *ingressv1.L4Route) bool {
+	all, live := r.Endpoints, false
+	r.Endpoints = nil
+	for _, e := range all {
+		if n.Reaches(e) {
+			r.Endpoints = append(r.Endpoints, e)
+			live = live || e.State != ingressv1.EndpointState_ENDPOINT_STATE_DRAINING
+		}
+	}
+	if !live && n.Front != "" && r.Protocol == "tcp" && r.ServerName == "" {
+		for _, e := range all {
+			if n.Reaches(e) || e.State == ingressv1.EndpointState_ENDPOINT_STATE_DRAINING ||
+				slices.ContainsFunc(r.Endpoints, func(o *ingressv1.Endpoint) bool { return o.Address == n.Front && o.DeploymentId == e.DeploymentId }) {
+				continue
+			}
+			e.Address, r.ProxyProtocol = n.Front, true
+			r.Endpoints = append(r.Endpoints, e)
+		}
+	}
+	n.prefer(r.Endpoints)
+	return len(r.Endpoints) > 0 || len(all) == 0
 }
 
 // PortsTable is what a machine gets that carries ports of services (D436): those
 // ports, and nothing else. It is made from the ports, not cut out of the server's
 // table, and copies only what a port needs, so no route of a website, certificate,
-// key or rule can get into it. An endpoint the machine cannot reach is left out.
+// key or rule can get into it.
 func PortsTable(ports []*ingressv1.L4Route, n Node) *ingressv1.RouteSnapshot {
 	out := &ingressv1.RouteSnapshot{ChallengeUpstream: n.Challenge} // so the router makes no certificate authority of its own
 	for _, r := range ports {
 		c := &ingressv1.L4Route{Id: r.Id, ResourceId: r.ResourceId, Protocol: r.Protocol, Port: r.Port, ProxyProtocol: r.ProxyProtocol}
 		for _, e := range r.Endpoints {
-			if n.Reaches(e) {
-				c.Endpoints = append(c.Endpoints, proto.CloneOf(e))
-			}
+			c.Endpoints = append(c.Endpoints, proto.CloneOf(e))
 		}
-		n.prefer(c.Endpoints)
+		n.port(c) // without an endpoint it stays open, and says so
 		out.L4Routes = append(out.L4Routes, c)
 	}
 	return out

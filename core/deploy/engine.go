@@ -301,6 +301,7 @@ func (e *Engine) Stop() {
 	}
 	e.wg.Wait()
 	if e.sleep.act != nil {
+		e.nodeRoutes.relay.set(nil)
 		e.sleep.act.Close()
 		e.idleForwards(0)
 	}

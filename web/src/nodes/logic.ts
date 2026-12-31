@@ -269,14 +269,17 @@ export const expired = (t: Pick<JoinToken, "expiresAt" | "nodeId">, got: number,
   return !t.nodeId && now >= end && got < end;
 };
 
+/** As long as a key of Tailscale's. */
+export const KEY = `tskey-auth-${"0".repeat(50)}`;
 /**
  * The command that adds a machine, as joinCommands in core/api makes it: one for
  * TCP or Tailscale also names the dashboard's address, where the machine says that
  * it is blocked. only: it only builds, so the installer asks for nothing else. Without a
  * token it is a text just as long, which keeps its place until the command is there.
+ * key: signs the machine in to the tailnet.
  */
-export const joinCommand = (ways: Listener["ways"], via: Via, serverVersion: string, replace: boolean, only = false, token = "0".repeat(161)) =>
-  `curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=${token} sh -s -- --node${version(serverVersion) ? ` --version ${serverVersion}` : ""}${wayArgs(ways, via, replace, only)}`;
+export const joinCommand = (ways: Listener["ways"], via: Via, serverVersion: string, replace: boolean, only = false, token = "0".repeat(161), key = "") =>
+  `curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | ${key && `KILD_TAILSCALE_KEY=${key} `}KILD_JOIN_TOKEN=${token} sh -s -- --node${version(serverVersion) ? ` --version ${serverVersion}` : ""}${wayArgs(ways, via, replace, only)}`;
 export const wayArgs = (ways: Listener["ways"], via: Via, replace: boolean, only = false) =>
   ` --via ${via}${[...new Set<Via>([via, "http"])]
     .flatMap((v) => ways.find((w) => w.via === v)?.servers ?? [])
@@ -392,7 +395,7 @@ export function removePlan(n: Node, now: number, leave = false): RemovePlan {
       { label: "Deleted", work: others.filter((w) => !isService(w)) },
       making,
     ].filter((g) => g.work.length),
-    note: "The machine itself is not wiped. To use it again, add it with a new command.",
+    note: `The machine itself is not wiped${n.via === "tailscale" ? ", and stays on your tailnet" : ""}. To use it again, add it with a new command.`,
     typed: others.length > 0,
     work: "delete",
   };

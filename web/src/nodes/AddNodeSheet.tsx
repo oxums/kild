@@ -39,10 +39,11 @@ import { Field, Input } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerAtom } from "@/ui/spinners";
 import { SwapLabel } from "@/ui/swap-label";
+import { Switch } from "@/ui/switch";
 import { nodesApi, type Node, type NodeJoin, type NodeList, type Role, type Via } from "./api";
 import { Checklist } from "./Checklist";
 import { AddressForm } from "./Connection";
-import { builds, checklist, clock, commandIn, expired, joinCommand, nameProblem, onlyBuilds, progressText, runsSandboxes, sentence, viasOf, WAYS } from "./logic";
+import { builds, checklist, clock, commandIn, expired, joinCommand, KEY, nameProblem, onlyBuilds, progressText, runsSandboxes, sentence, viasOf, WAYS } from "./logic";
 import { copy, checkNode, commandVia, newSandboxOn, overHttp } from "./ops";
 import { Notice } from "./parts";
 import { Roles } from "./Purpose";
@@ -66,7 +67,7 @@ export function AddNodeSheet(props: Props) {
 
 function Body({ open, onClose, list, at, fetching, ...props }: Props) {
   const [replace] = useState(props.replace); // as it was on opening: the link loses it before the sheet is gone
-  const [join, setJoin] = useState<{ t: NodeJoin; got: number; role: Role }>();
+  const [join, setJoin] = useState<{ t: NodeJoin; got: number; role: Role; signIn: boolean }>();
   /** What the machine will be for. One that takes a node's place is for what that was for. */
   const [role, setRole] = useState<Role>("services_and_builds");
   /** What somebody picked. Nobody yet: what this Kild prefers. */
@@ -74,6 +75,8 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
   /** The address of this server somebody named for TCP, and whether they want to name another. */
   const [named, setNamed] = useState<string>();
   const [asking, setAsking] = useState(false);
+  /** The command for Tailscale also brings the machine onto the tailnet: only when somebody wants that, as it then holds a key. */
+  const [signIn, setSignIn] = useState(false);
   const [error, setError] = useState<{ via: Via; e: unknown }>();
   const [name, setName] = useState("");
   const group = useId();
@@ -106,7 +109,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
   // What the machine does counts first: somebody may have changed it elsewhere.
   const via = node?.via ?? (blocked?.switches ? "http" : picked) ?? join?.t.via ?? list?.listener.via ?? "tcp";
   const fits = !!replace || !!nodeId || join?.role === role;
-  const made = (v: Via) => (fits ? join?.t.ways.find((w) => w.via === v && w.command) : undefined);
+  const made = (v: Via) => (fits && (v !== "tailscale" || !!nodeId || join?.signIn === signIn) ? join?.t.ways.find((w) => w.via === v && w.command) : undefined);
   const today = (v: Via) => list?.listener.ways.find((w) => w.via === v);
   const vias = viasOf(join?.t.ways ?? list?.listener.ways);
   const failure = error?.via === via ? error.e : undefined;
@@ -132,14 +135,18 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
 
   /** Makes a command, for the other ways too where they work. The one it takes over from stops working, unless a machine used it. */
   const making = useRef(false);
+  const turn = useRef(0);
   const make = async (at?: { server: string; keep: boolean }, called = name) => {
     const old = join?.t;
+    const mine = ++turn.current;
+    const key = via === "tailscale" && signIn;
     making.current = true;
     if (!at) setError(undefined); // the form stays until there is a command
     try {
       const server = at?.server ?? (via === "tcp" ? named : undefined);
-      const t = await nodesApi.join({ name: !nodeId && called && !nameProblem(called) ? called : undefined, replace: replace?.id, role: replace ? undefined : role, via: picked, server, keep: at?.keep || undefined });
-      setJoin({ t, got: Date.now(), role });
+      const t = await nodesApi.join({ name: !nodeId && called && !nameProblem(called) ? called : undefined, replace: replace?.id, role: replace ? undefined : role, via: key ? via : picked, signIn: key || undefined, server, keep: at?.keep || undefined });
+      if (mine !== turn.current) return void nodesApi.revoke(t.id).catch(() => {}); // somebody picked something else meanwhile, and nobody will see this one
+      setJoin({ t, got: Date.now(), role, signIn: key });
       setError(undefined);
       if (at) {
         setNamed(at.server);
@@ -147,19 +154,25 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
       }
       if (old) nodesApi.revoke(old.id).catch(() => {}); // used or over already: nothing to stop
     } catch (e) {
+      if (mine !== turn.current) return;
       if (at) throw e; // the form says it
       setError({ via, e });
     } finally {
-      making.current = false;
+      if (mine === turn.current) making.current = false;
       void queryClient.invalidateQueries({ queryKey: nk.all });
     }
   };
+  useEffect(() => {
+    if (open) return;
+    turn.current++; // closed while a command is made: nobody sees that one
+    making.current = false;
+  }, [open]);
   // One command per opening, also when React runs the effect twice, one more when a way was not open at first, and one for what else the machine is for.
   const wanted = open && !!list?.adding && !nodeId && !over && !held && !failure && !!way?.servers.length;
   const first = useEffectEvent(() => void (making.current || make()));
   useEffect(() => {
     if (wanted) first();
-  }, [wanted, via, join, role]);
+  }, [wanted, via, join, role, signIn]);
 
   // A command for TCP may use this server's address on the tailnet, and is then blocked there.
   const stuck = blocked?.switches || via === "tcp" || via === blocked?.via ? blocked : undefined;
@@ -250,11 +263,28 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
             ))}
           </div>
           {/* A machine that waits has this command, as above. */}
-          {!replace && (
-            <div className={cn("transition-opacity duration-200", blocked && !nodeId && "opacity-40")} inert={!!blocked}>
-              <Tailnet machines={via === "tailscale" && way?.servers.length ? list!.listener.tailscale.machines : NONE} name={name} still={!!nodeId} onPick={(to) => (setName(to), make(undefined, to))} />
-            </div>
-          )}
+          <div className={cn("transition-opacity duration-200", blocked && !nodeId && "opacity-40")} inert={!!blocked}>
+            {!replace && <Tailnet machines={via === "tailscale" && way?.servers.length ? list!.listener.tailscale.machines : NONE} name={name} still={!!nodeId} onPick={(to) => (setName(to), make(undefined, to))} />}
+            <Reveal show={via === "tailscale" && !!way?.servers.length && (signIn || !!list?.listener.tailscale.signIn)}>
+              <div className="px-px pt-3 pb-px">
+                {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is inside */}
+                <label className="flex items-start gap-2.5 text-xs text-fg-muted">
+                  <Switch checked={signIn} onCheckedChange={(on) => (setSignIn(on), setError(undefined))} aria-label="Sign the machine in to your tailnet" />
+                  <span>
+                    Sign the machine in to your tailnet
+                    <span className="block text-2xs text-fg-subtle">Puts a key for one machine in the command.</span>
+                  </span>
+                </label>
+                <Reveal show={signIn && !!join?.t.signInProblem}>
+                  <div className="pt-2">
+                    <Notice tone="warning">
+                      <SettingText text={`The machine has to sign in by itself. ${sentence(join?.t.signInProblem ?? "")}`} />
+                    </Notice>
+                  </div>
+                </Reveal>
+              </div>
+            </Reveal>
+          </div>
         </div>
 
         <Stack
@@ -273,7 +303,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
                 <CommandBox
                   ref={copyButton}
                   command={held?.command}
-                  like={vias.flatMap((v) => [made(v)?.command ?? "", joinCommand(vias.flatMap((x) => made(x) ?? long(today(x)) ?? []), v, list?.version ?? "", !!replace, !replace)])}
+                  like={vias.flatMap((v) => [made(v)?.command ?? "", joinCommand(vias.flatMap((x) => made(x) ?? long(today(x)) ?? []), v, list?.version ?? "", !!replace, !replace, undefined, v === "tailscale" && list?.listener.tailscale.signIn ? KEY : "")])}
                   state={over ? "over" : node ? "used" : closed ? "closed" : failure ? "error" : held ? "ready" : "making"}
                   error={failure}
                   say={over ?? (closed ? <Closed why={closed} /> : `${node?.name} used this command. It works only once.`)}
@@ -291,7 +321,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
                 </p>
               </section>
             ),
-            address: <AddressForm focus={asking} why={today("tcp")?.asks ? today("tcp")?.problem : undefined} own={list?.listener.own ?? []} submit="Make the command" onSubmit={(server, keep) => make({ server, keep })} onCancel={asks && !made(via) ? undefined : () => (setError(undefined), leave(changeButton))} />,
+            address: <AddressForm focus={asking} why={today("tcp")?.asks ? today("tcp")?.problem : undefined} own={list?.listener.own ?? []} submit="Make the command" onSubmit={(server, keep) => make({ server, keep })} onCancel={asks && !made(via) ? undefined : () => (setError(undefined), leave(changeButton), wanted && !making.current && void make())} />,
           }}
         />
 

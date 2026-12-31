@@ -55,14 +55,14 @@ MotionGlobalConfig.skipAnimations = true;
 const WEB = "https://kild.example.com";
 type Way = Listener["ways"][number];
 type Tailnet = Listener["tailscale"];
-const listening = (via: Way["via"], tcp: Partial<Way> = {}, http: Partial<Way> = {}, tailscale: Tailnet = { state: "missing", machines: [] }): Listener => {
+const listening = (via: Way["via"], tcp: Partial<Way> = {}, http: Partial<Way> = {}, tailscale: Tailnet = { state: "missing", signIn: false, machines: [] }): Listener => {
   const ways: Way[] = [{ via: "tcp", servers: ["203.0.113.10:4443"], asks: false, ...tcp }, { via: "http", servers: [WEB], asks: false, ...http }];
   if (tailscale.state === "up") ways.push({ via: "tailscale", servers: tailscale.problem ? [] : ["100.64.0.2:4443", "kild.example.ts.net:4443"], asks: false, problem: tailscale.problem });
   return { open: true, address: ":4443", via, ways, tailscale, servers: ways.find((w) => w.via === via)!.servers, own: [{ address: "192.0.2.10", kind: "lan" }, { address: "203.0.113.10", kind: "public" }] };
 };
 /** This server is on a tailnet with these machines. */
-const onTailnet = (names: string[], via: Way["via"] = "tailscale", problem?: string) =>
-  listening(via, {}, {}, { state: "up", address: "100.64.0.2", name: "kild.example.ts.net", problem, machines: names.map((name, i) => ({ name, node: name.toLowerCase(), address: `100.64.0.${i + 20}`, system: "linux", online: !name.startsWith("old") })) });
+const onTailnet = (names: string[], via: Way["via"] = "tailscale", problem?: string, signIn = false) =>
+  listening(via, {}, {}, { state: "up", signIn, address: "100.64.0.2", name: "kild.example.ts.net", problem, machines: names.map((name, i) => ({ name, node: name.toLowerCase(), address: `100.64.0.${i + 20}`, system: "linux", online: !name.startsWith("old") })) });
 const LISTENER = listening("tcp");
 const TUNNEL = listening("http", { servers: [], asks: true, problem: "This Kild is reached through a tunnel or proxy, which does not carry TCP" });
 const BLOCKED: Blocked = { via: "tcp", at: "2026-12-22T14:02:00Z", hostname: "rack-3", waits: true, switches: false, reason: "203.0.113.10:4443 does not answer: a firewall in between probably drops TCP port 4443", command: "sudo ufw allow 4443/tcp" };
@@ -80,6 +80,7 @@ let root: Root;
 let list: NodeList;
 let tokens: JoinToken[];
 let ttl: number;
+let noKey = "";
 const join = vi.fn<NodesApi["join"]>();
 const remove = vi.fn<NodesApi["remove"]>();
 const revoke = vi.fn<NodesApi["revoke"]>();
@@ -127,16 +128,17 @@ beforeEach(() => {
   root = createRoot(el);
   at.search = {};
   ttl = 30 * 60_000;
+  noKey = "";
   tokens = [];
   list = { version: "1.4.0", adding: true, listener: LISTENER, joining: [], nodes: [SERVER] };
   join.mockReset().mockImplementation(async (b) => {
     const { listener } = list;
     const ways = listener.ways.map((w) => (w.via === "tcp" && b.server ? { via: w.via, servers: [`${b.server}:4443`], asks: false } : w));
     const via = b.server ? "tcp" : (b.via ?? listener.via);
-    const t: JoinToken = { id: `join_${tokens.length + 1}`, name: b.name, replace: b.replace, role: b.role, via, servers: ways.find((w) => w.via === via)!.servers, expiresAt: new Date(Date.now() + ttl).toISOString() };
+    const t: JoinToken = { id: `join_${tokens.length + 1}`, name: b.name, replace: b.replace, role: b.role, via, servers: ways.find((w) => w.via === via)!.servers, expiresAt: new Date(Date.now() + ttl).toISOString(), ...(b.signIn && (noKey ? { signInProblem: noKey } : { signIn: true })) };
     tokens.push(t);
     list = { ...list, joining: [...list.joining, t] };
-    const said = ways.map((w) => (w.servers.length ? { ...w, command: `install --node ${t.id} --via ${w.via} ${w.servers[0]}${b.role === "builds" ? " --only-builds" : ""}`, rejoin: `sudo kild agent join ${t.id} --via ${w.via}` } : w));
+    const said = ways.map((w) => (w.servers.length ? { ...w, command: `install --node ${t.id} --via ${w.via} ${w.servers[0]}${b.role === "builds" ? " --only-builds" : ""}${t.signIn && w.via === "tailscale" ? " KEY" : ""}`, rejoin: `sudo kild agent join ${t.id} --via ${w.via}` } : w));
     return { ...t, listener, ways: said, command: "", rejoin: "" };
   });
   configure.mockReset().mockImplementation(async (id, to) => {
@@ -766,6 +768,97 @@ describe("Add a node", () => {
     await draw();
     expect(picked()).toMatch(/^Tailscale/);
     expect(names()).toEqual([]);
+  });
+  it("signs the machine in only for who asks for that command, and says when it cannot", async () => {
+    const SWITCH = '[role="switch"][aria-label="Sign the machine in to your tailnet"]';
+    const flip = async () => {
+      await act(async () => document.querySelector<HTMLElement>(SWITCH)!.click());
+      await settle();
+    };
+    list.listener = onTailnet(["nas"]); // Kild has no access that makes keys
+    await draw();
+    expect(document.querySelector(SWITCH)).toBeNull();
+    list = { ...list, listener: onTailnet(["nas"], "tailscale", undefined, true) };
+    await changed();
+    expect(join).toHaveBeenLastCalledWith(expect.objectContaining({ signIn: undefined })); // nobody asked yet
+    await flip();
+    expect(join).toHaveBeenCalledTimes(2);
+    expect(join).toHaveBeenLastCalledWith(expect.objectContaining({ via: "tailscale", signIn: true }));
+    expect(revoke).toHaveBeenLastCalledWith("join_1"); // one command at a time, and with it its key
+    expect(shown()).toContain("install --node join_2 --via tailscale 100.64.0.2:4443 KEY");
+    await pick("TCP"); // the same token, and nothing of the key
+    expect(join).toHaveBeenCalledTimes(2);
+    expect(shown()).not.toContain("KEY");
+    expect(document.querySelector(SWITCH)).toBeNull();
+    await pick("Tailscale");
+    await flip();
+    expect(join).toHaveBeenLastCalledWith(expect.objectContaining({ signIn: undefined }));
+    expect(shown()).not.toContain("KEY");
+    noKey = "Tailscale's API did not answer";
+    await flip();
+    expect(shown()).toContain("The machine has to sign in by itself. Tailscale's API did not answer.");
+    expect(shown()).toContain("install --node join_4 --via tailscale"); // the command is there all the same
+    list = { ...list, listener: onTailnet(["nas"]) }; // the access is gone: the reason stays with who asked
+    await changed();
+    expect(shown()).toContain("The machine has to sign in by itself.");
+    await flip();
+    expect(shown()).not.toContain("The machine has to sign in by itself.");
+  });
+  it("leaves no command behind that nobody sees, however quickly somebody picks", async () => {
+    list.listener = onTailnet(["berlin-1", "nas"]);
+    await draw();
+    const made = join.getMockImplementation()!;
+    const gates: (() => void)[] = [];
+    join.mockImplementation(async (b) => {
+      const t = await made(b);
+      await new Promise<void>((r) => gates.push(r));
+      return t;
+    });
+    await act(async () => machines()[0]!.click());
+    await act(async () => machines()[1]!.click());
+    expect(gates).toHaveLength(2);
+    gates[1]!(); // the later one is answered first
+    await settle();
+    gates[0]!();
+    await settle();
+    expect(shown()).toContain("install --node join_3 --via tailscale");
+    expect(revoke.mock.calls.map(([id]) => id).sort()).toEqual(["join_1", "join_2"]);
+  });
+  /** The next command takes until this is called. */
+  const slow = () => {
+    const made = join.getMockImplementation()!;
+    let answer = () => {};
+    join.mockImplementationOnce(async (b) => {
+      const t = await made(b);
+      await new Promise<void>((r) => (answer = r));
+      return t;
+    });
+    return async () => (answer(), await settle());
+  };
+  it("leaves no command behind when somebody closes it while one is made", async () => {
+    const answer = slow();
+    await draw();
+    at.search = {};
+    await draw();
+    await answer();
+    expect(revoke.mock.calls).toEqual([["join_1"]]);
+    at.search = { add: true };
+    await draw();
+    expect(shown()).toContain("install --node join_2");
+  });
+  it("makes the command after all when an address was refused while it was made", async () => {
+    await draw();
+    await press("Change…");
+    const answer = slow();
+    await pick("Builds only", "What it is for");
+    await type("Address of this server", "localhost");
+    join.mockRejectedValueOnce(new ApiError(422, "This address does not work for TCP", "localhost is what every machine calls itself.", "invalid"));
+    await press("Make the command");
+    await answer();
+    expect(revoke.mock.calls).toEqual([["join_2"]]); // nobody saw it
+    await press("Cancel");
+    expect(join).toHaveBeenCalledTimes(4);
+    expect(shown()).toContain("install --node join_3");
   });
   it("has a search for more than six machines of the tailnet, by name and address", async () => {
     const SEARCH = "Search the machines of your tailnet";

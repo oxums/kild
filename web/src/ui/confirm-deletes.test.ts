@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/api";
 import { confirm } from "./confirm";
-import { confirmDeletes, DELETES } from "./confirm-deletes";
+import { confirmDeletes, CUTS, DELETES } from "./confirm-deletes";
 
 vi.mock("./confirm", () => ({ confirm: vi.fn() }));
 afterEach(() => vi.clearAllMocks());
@@ -17,6 +17,12 @@ it("says what is deleted, and saves only after a yes", async () => {
   const send = refuses();
   expect(await confirmDeletes(send)).toBeNull();
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("asks about nodes that are cut off in their own words", async () => {
+  vi.mocked(confirm).mockResolvedValueOnce(true);
+  expect(await confirmDeletes(refuses(CUTS))).toBe("saved");
+  expect(vi.mocked(confirm).mock.calls[0]![0]).toMatchObject({ title: "Cut nodes off?", confirmLabel: "Save and cut off", danger: true });
 });
 
 it("leaves other refusals to the caller", async () => {

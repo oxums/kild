@@ -13,6 +13,7 @@ import { poolMockDefs } from "@/sandboxes/pool/mock";
 import { buildMockDefs } from "./buildLimits";
 import { mcpMockDefs } from "./mcp";
 import { getSetting, settingDef } from "@/settings/store";
+import { CUTS } from "@/ui/confirm-deletes";
 import type { ResolvedSetting } from "@/settings/types";
 import { componentUsageOf, handOverDefault, mockRecoveryKey, newRecoveryCode } from "./security";
 import { buildCatalog } from "./catalog";
@@ -851,8 +852,9 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       );
     },
     // The demo keeps one layer: every scope's override is stored as yours.
-    setSetting: (key, value, ref = { scope: "user" }) =>
+    setSetting: (key, value, ref = { scope: "user" }, confirmed = false) =>
       call(() => {
+        if (key === "cluster.listen" && value === "tailscale" && !confirmed) throw new ApiError(428, CUTS, `3 nodes connect over TCP and not at this server's Tailscale address: ampere-1, attic, edge. They stay until their connection ends and cannot come back after that. What runs there keeps running, and Kild does not reach it. Move them first: kild nodes set ampere-1 --via tailscale, or --via http. Repeat the request with "confirm": true to confirm.`, "confirmation_required");
         const def = settingDef(key);
         if (!def) throw new ApiError(404, "Unknown setting", key);
         if (typeof value === "number" && ((def.min !== undefined && value < def.min) || (def.max !== undefined && value > def.max)))

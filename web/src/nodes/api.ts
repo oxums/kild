@@ -31,7 +31,7 @@ export interface WayTo {
 export interface NodesApi {
   list(): Promise<NodeList>;
   /** Makes a command that adds a machine; its token is only in this answer. via: missing, the way this Kild prefers. role: missing with replace, which keeps the old one. */
-  join(body: { name?: string; replace?: string; role?: Role } & Partial<WayTo>): Promise<NodeJoin>;
+  join(body: { name?: string; replace?: string; role?: Role; /** For Tailscale: the command also brings the machine onto the tailnet (D464). */ signIn?: boolean } & Partial<WayTo>): Promise<NodeJoin>;
   /** How far a command got: nodeId once a machine used it. */
   joinToken(id: string): Promise<JoinToken>;
   revoke(id: string): Promise<void>;

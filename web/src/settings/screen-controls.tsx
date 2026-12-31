@@ -29,6 +29,7 @@ export function SettingControl({ def, value, onChange, id, scope }: { def: Setti
   if (def.widget === "build-limit") return <LimitControl def={def} value={Number(value)} onChange={onChange} id={id} scope={scope} />;
   if (def.widget === "hosts") return <HostsControl def={def} value={value} onChange={onChange} id={id} />;
   if (def.widget === "textarea") return <NotesControl id={id} value={String(value ?? "")} onChange={onChange} />;
+  if (def.widget === "node-listen") return <ListenControl id={id} value={String(value ?? "")} onChange={onChange} />;
   if (def.widget?.startsWith("instance:"))
     return <InstanceControl def={def} value={value} onChange={onChange} id={id} fallback={<TextControl id={id} value={String(value ?? "")} onChange={onChange} />} />;
   switch (def.kind) {
@@ -381,7 +382,24 @@ function ColorControl({ value, onChange, id, def }: { value: string; onChange: C
   );
 }
 
-function TextControl({ value, onChange, id, secret }: { value: string; onChange: Change; id: string; secret?: boolean }) {
+/** Where nodes connect (widget "node-listen", cluster.listen): an address, or this server's Tailscale address alone. */
+function ListenControl({ value, onChange, id }: { value: string; onChange: Change; id: string }) {
+  const alone = value === "tailscale";
+  const [before, setBefore] = useState(""); // what the switch goes back to
+  if (!alone && value !== before) setBefore(value);
+  return (
+    <div className="flex flex-col items-end gap-2">
+      {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is inside */}
+      <label className="flex items-center gap-2 text-xs text-fg-muted">
+        Tailscale only
+        <Switch aria-label="Tailscale only" checked={alone} onCheckedChange={(on) => onChange(on ? "tailscale" : before)} />
+      </label>
+      <TextControl id={id} value={alone ? "" : value} disabled={alone} onChange={onChange} />
+    </div>
+  );
+}
+
+function TextControl({ value, onChange, id, secret, disabled }: { value: string; onChange: Change; id: string; secret?: boolean; disabled?: boolean }) {
   const [text, setText] = useState<string | null>(null);
   const commit = () => {
     if (text !== null && text !== value) onChange(text);
@@ -391,6 +409,7 @@ function TextControl({ value, onChange, id, secret }: { value: string; onChange:
     <Input
       id={id}
       type={secret ? "password" : "text"}
+      disabled={disabled}
       className="h-7 w-56 text-xs"
       value={text ?? value}
       onChange={(e) => setText(e.target.value)}

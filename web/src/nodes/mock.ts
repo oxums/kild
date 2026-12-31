@@ -46,8 +46,8 @@ const WEB = "https://kild.example.com";
 type Way = Listener["ways"][number];
 const OPEN: Record<Via, Way> = { tcp: { via: "tcp", servers: [ADDRESS], asks: false }, http: { via: "http", servers: [WEB], asks: false }, tailscale: { via: "tailscale", servers: ["100.64.0.2:4443", "kild.example.ts.net:4443"], asks: false } };
 type Tailnet = Listener["tailscale"];
-const NO_TAILNET: Tailnet = { state: "missing", problem: "Tailscale is not installed on this server", machines: [] };
-const tailnet = (names: string[], problem?: string): Tailnet => ({ state: "up", address: "100.64.0.2", name: "kild.example.ts.net", problem, machines: names.map((name, i): TailnetMachine => ({ name, node: name, address: `100.64.0.${i + 20}`, system: "linux", online: !name.startsWith("old") })) });
+const NO_TAILNET: Tailnet = { state: "missing", signIn: false, problem: "Tailscale is not installed on this server", machines: [] };
+const tailnet = (names: string[], problem?: string): Tailnet => ({ state: "up", signIn: !problem, address: "100.64.0.2", name: "kild.example.ts.net", problem, machines: names.map((name, i): TailnetMachine => ({ name, node: name, address: `100.64.0.${i + 20}`, system: "linux", online: !name.startsWith("old") })) });
 /** How this Kild is reached (core/nodes/way.go): directly, and as the names in Add a node change it. */
 const listening = (via: Via, tcp: Partial<Way> = {}, http: Partial<Way> = {}, tailscale = NO_TAILNET): Listener => {
   const ways = [{ ...OPEN.tcp, ...tcp }, { ...OPEN.http, ...http }, ...(tailscale.state === "up" ? [tailscale.problem ? { ...OPEN.tailscale, servers: [], problem: tailscale.problem } : OPEN.tailscale] : [])];
@@ -67,6 +67,7 @@ const REACHED: Record<string, Listener> = {
 };
 /** As long as a real one, so that the box of the command is as high as it will be. */
 const SECRET = "mock-token-not-real-".repeat(9).slice(0, 161);
+const NO_KEY = "Tailscale says: requested tags [tag:kild-node] are invalid or not permitted (403). Give the OAuth client in Kild's component Tailscale the scope auth_keys, with a tag that owns the one of new nodes (cluster.tailscale.tag): https://login.tailscale.com/admin/settings/trust-credentials";
 /** The sandbox no delete gets rid of. */
 const STAYS = "sandbox_rck2";
 
@@ -207,6 +208,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         usage: { cpuCores: 24, load: 9.6, memoryTotal: 96 * GB, memoryAvailable: 71 * GB, diskTotal: 960 * GB, diskFree: 612 * GB },
         checks: [],
         steps: stepsAt(ALL, undefined, true),
+        warnings: [`Its sign-in to Tailscale ends on ${new Date(now + 9 * D).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}, and it cannot connect after that. Sign in again on it (sudo tailscale up --force-reauth), or turn key expiry off for it: https://login.tailscale.com/admin/machines`],
       }),
       node("node_attic", "attic", now - 71 * D, {
         region: "eu-west",
@@ -500,7 +502,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       const free = tailscale.machines.filter((m) => !st.nodes.some((n) => n.name === m.node));
       return clone({ ...st, listener: { ...st.listener, tailscale: { ...tailscale, machines: free } }, nodes: st.nodes.map(seen) });
     },
-    async join({ name, replace, role, via, ...to }) {
+    async join({ name, replace, role, via, signIn, ...to }) {
       await wait();
       if (name && st.nodes.some((n) => n.name === name)) throw new ApiError(409, "That name is taken", `Another node is called ${name}. Pick another name, or remove that node first.`, "name_taken");
       if (name && REACHED[name]) st.listener = REACHED[name];
@@ -512,12 +514,12 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       const used = ways.find((w) => w.via === want) ?? wayOf(want);
       if (!used.servers.length) throw (changed("listener"), refused(used));
       const id = rid("join");
-      const t: JoinToken = { id, name: name || undefined, replace, role: replace ? undefined : (role ?? "services"), via: used.via, servers: used.servers, expiresAt: iso(Date.now() + (name === "late" ? 8_000 : JOIN_TTL)) };
+      const t: JoinToken = { id, name: name || undefined, replace, role: replace ? undefined : (role ?? "services"), via: used.via, servers: used.servers, expiresAt: iso(Date.now() + (name === "late" ? 8_000 : JOIN_TTL)), ...(signIn && (name === "nokey" ? { signInProblem: NO_KEY } : { signIn })) };
       tokens.set(id, t);
       st.joining = [...st.joining, t];
       changed(id);
       if (!["late", "login"].includes(name ?? "")) void machine(t);
-      const commands = (w: Way) => (w.servers.length ? { command: joinCommand(ways, w.via, VERSION, !!replace, t.role === "builds", SECRET), rejoin: `echo ${SECRET} | sudo kild agent join -${wayArgs(ways, w.via, !!replace)}` } : {});
+      const commands = (w: Way) => (w.servers.length ? { command: joinCommand(ways, w.via, VERSION, !!replace, t.role === "builds", SECRET, t.signIn && w.via === "tailscale" ? "tskey-auth-demo-not-real-00000000000000000000000000000000000000" : ""), rejoin: `echo ${SECRET} | sudo kild agent join -${wayArgs(ways, w.via, !!replace)}` } : {});
       const { command = "", rejoin = "" } = commands(used);
       return clone<NodeJoin>({ ...t, token: SECRET, listener, command, rejoin, ways: ways.map((w) => ({ ...w, ...commands(w) })) });
     },

@@ -67,6 +67,8 @@ Operation id `abort-deployment` · token or session
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
+| `deleted` | `string[]` |  | What the same change deleted, by name. That stopped when the change was applied, before this deployment began to start. |
+| `deployStartedAt` | `string (date-time)` |  |  |
 | `emulated` | `boolean` |  | It runs under emulation (QEMU): its architecture is not the server's, so it runs several times slower (D91). |
 | `environmentId` | `string` | yes |  |
 | `finishedAt` | `string (date-time)` |  |  |
@@ -121,6 +123,8 @@ Reuses its frozen spec and image: no rebuild. Refused (409 domain_taken, port_ta
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
+| `deleted` | `string[]` |  | What the same change deleted, by name. That stopped when the change was applied, before this deployment began to start. |
+| `deployStartedAt` | `string (date-time)` |  |  |
 | `emulated` | `boolean` |  | It runs under emulation (QEMU): its architecture is not the server's, so it runs several times slower (D91). |
 | `environmentId` | `string` | yes |  |
 | `finishedAt` | `string (date-time)` |  |  |
@@ -267,6 +271,8 @@ Its routes keep their domains and answer the Paused page (503), then its replica
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
+| `deleted` | `string[]` |  | What the same change deleted, by name. That stopped when the change was applied, before this deployment began to start. |
+| `deployStartedAt` | `string (date-time)` |  |  |
 | `emulated` | `boolean` |  | It runs under emulation (QEMU): its architecture is not the server's, so it runs several times slower (D91). |
 | `environmentId` | `string` | yes |  |
 | `finishedAt` | `string (date-time)` |  |  |
@@ -319,6 +325,8 @@ Operation id `redeploy-resource` · token or session
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
+| `deleted` | `string[]` |  | What the same change deleted, by name. That stopped when the change was applied, before this deployment began to start. |
+| `deployStartedAt` | `string (date-time)` |  |  |
 | `emulated` | `boolean` |  | It runs under emulation (QEMU): its architecture is not the server's, so it runs several times slower (D91). |
 | `environmentId` | `string` | yes |  |
 | `finishedAt` | `string (date-time)` |  |  |
@@ -393,6 +401,8 @@ Starts its paused deployment again as a deploy does (a deployment that never ran
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
+| `deleted` | `string[]` |  | What the same change deleted, by name. That stopped when the change was applied, before this deployment began to start. |
+| `deployStartedAt` | `string (date-time)` |  |  |
 | `emulated` | `boolean` |  | It runs under emulation (QEMU): its architecture is not the server's, so it runs several times slower (D91). |
 | `environmentId` | `string` | yes |  |
 | `finishedAt` | `string (date-time)` |  |  |
@@ -447,6 +457,8 @@ Its routes move to the activator, then its replicas stop; the next request or TC
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
+| `deleted` | `string[]` |  | What the same change deleted, by name. That stopped when the change was applied, before this deployment began to start. |
+| `deployStartedAt` | `string (date-time)` |  |  |
 | `emulated` | `boolean` |  | It runs under emulation (QEMU): its architecture is not the server's, so it runs several times slower (D91). |
 | `environmentId` | `string` | yes |  |
 | `finishedAt` | `string (date-time)` |  |  |
@@ -501,6 +513,8 @@ Starts its replicas from the same deployment and answers once it serves. After d
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
+| `deleted` | `string[]` |  | What the same change deleted, by name. That stopped when the change was applied, before this deployment began to start. |
+| `deployStartedAt` | `string (date-time)` |  |  |
 | `emulated` | `boolean` |  | It runs under emulation (QEMU): its architecture is not the server's, so it runs several times slower (D91). |
 | `environmentId` | `string` | yes |  |
 | `finishedAt` | `string (date-time)` |  |  |

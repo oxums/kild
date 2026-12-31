@@ -9411,6 +9411,79 @@ Lifetimes offered for tokens a trust rule issues to CI. The server's default is 
 | Scopes | instance, user |
 | Environment | `KILD_UI_TOKENS_TTL_PRESETS` |
 
+## ui.travel
+
+### `ui.travel.cluster`
+
+**Join close points** · _advanced, visible to the dashboard_
+
+Points nearer to each other than this on the time line are drawn as one, with their number. A click on it zooms in.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `11` |
+| Unit | px |
+| Range | 4 – 60 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TRAVEL_CLUSTER` |
+
+### `ui.travel.news_for`
+
+**News on the canvas** · _advanced, visible to the dashboard_
+
+How long the bar on the canvas tells that a copy is ready, or that going back did not work, until somebody closes it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `86400000` |
+| Unit | ms |
+| Range | 0 – 604800000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TRAVEL_NEWS_FOR` |
+
+### `ui.travel.quick_picks`
+
+**Quick picks for going back** · _visible to the dashboard_
+
+Moments offered under the time line of an environment's history, separated by commas: deploy (right before the last deployment), or how long ago (m, h, d, w).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"deploy, 1h, 1d"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TRAVEL_QUICK_PICKS` |
+
+### `ui.travel.snap`
+
+**Snap to points** · _advanced, visible to the dashboard_
+
+How close to a point in time the playhead snaps to it. Hold Alt, Ctrl or ⌘ to move it freely.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `8` |
+| Unit | px |
+| Range | 0 – 40 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TRAVEL_SNAP` |
+
+### `ui.travel.undo_bar`
+
+**Undo on the canvas** · _visible to the dashboard_
+
+After an environment went back in time, a small bar on its canvas offers the undo for as long as there is one.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TRAVEL_UNDO_BAR` |
+
 ## ui.undo
 
 ### `ui.undo.depth`

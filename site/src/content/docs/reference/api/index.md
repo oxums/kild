@@ -64,7 +64,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Docs](/reference/api/docs/) | 2 |
 | [Doctor](/reference/api/doctor/) | 2 |
 | [Egress](/reference/api/egress/) | 6 |
-| [Environments](/reference/api/environments/) | 46 |
+| [Environments](/reference/api/environments/) | 47 |
 | [Errors](/reference/api/errors/) | 5 |
 | [Feature flags](/reference/api/feature-flags/) | 3 |
 | [Files](/reference/api/files/) | 10 |
@@ -126,4 +126,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-984 operations in all.
+985 operations in all.

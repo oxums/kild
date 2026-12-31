@@ -71,6 +71,23 @@ Allow environments to take points in time and to go back to one, with settings a
 | Scopes | instance |
 | Environment | `KILD_TIMETRAVEL_ENABLED` |
 
+## timetravel.follow
+
+### `timetravel.follow.max`
+
+**Longest wait for a run** · _advanced_
+
+GET /v1/time-travel/{run}?wait= answers after this long at the latest. Keep it under the timeouts of your scripts, agents and proxies.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `50000` |
+| Unit | ms |
+| Range | 0 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_TIMETRAVEL_FOLLOW_MAX` |
+
 ## timetravel.keep
 
 ### `timetravel.keep.daily`
@@ -135,7 +152,7 @@ For how many weeks the newest point of each week is kept.
 
 **Largest spread of a point** · _advanced_
 
-How far apart the parts of a point may be before the point is marked.
+How far apart the parts of a point may be before the point is marked. Deployments made this close together share the point from before them.
 
 | | |
 |---|---|
@@ -161,6 +178,23 @@ How many resources a run prepares at the same time.
 | Range | 1 – 64 |
 | Scopes | instance |
 | Environment | `KILD_TIMETRAVEL_PARALLEL` |
+
+## timetravel.plan
+
+### `timetravel.plan.deleted_within`
+
+**Deleted shortly before** · _advanced_
+
+A plan names what was deleted this long before its moment or less, with the last moment at which it was there. 0: never.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3600000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_TIMETRAVEL_PLAN_DELETED_WITHIN` |
 
 ## timetravel.point
 
@@ -234,9 +268,9 @@ How long a prepared run waits for somebody to switch. Then it ends, and its copi
 
 ### `timetravel.resources`
 
-**Resources in a point**
+**Data in a point**
 
-Ids of the services, databases and key-value stores whose data a point has, separated by commas. Empty: all that can.
+Ids of the services, databases and key-value stores whose data a point has, separated by commas. With a - before each: all but those, also what is added later. Empty: all that can.
 
 | | |
 |---|---|

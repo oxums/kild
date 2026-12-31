@@ -52,6 +52,8 @@ For people listed under the environment's Break glass. Lets one waiting deployme
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
+| `deleted` | `string[]` |  | What the same change deleted, by name. That stopped when the change was applied, before this deployment began to start. |
+| `deployStartedAt` | `string (date-time)` |  |  |
 | `emulated` | `boolean` |  | It runs under emulation (QEMU): its architecture is not the server's, so it runs several times slower (D91). |
 | `environmentId` | `string` | yes |  |
 | `finishedAt` | `string (date-time)` |  |  |

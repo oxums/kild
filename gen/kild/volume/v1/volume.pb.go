@@ -55,8 +55,12 @@ type Capabilities struct {
 	Shared        bool `protobuf:"varint,9,opt,name=shared,proto3" json:"shared,omitempty"`
 	Transfer      bool `protobuf:"varint,10,opt,name=transfer,proto3" json:"transfer,omitempty"`                                // Export and Import work
 	SnapshotGroup bool `protobuf:"varint,11,opt,name=snapshot_group,json=snapshotGroup,proto3" json:"snapshot_group,omitempty"` // SnapshotGroup works
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// SnapshotGroup takes them all in one step, so they show the same moment: what
+	// a database with files on several volumes needs. False, the safe answer: one
+	// after the other.
+	SnapshotAtomic bool `protobuf:"varint,12,opt,name=snapshot_atomic,json=snapshotAtomic,proto3" json:"snapshot_atomic,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -155,6 +159,13 @@ func (x *Capabilities) GetTransfer() bool {
 func (x *Capabilities) GetSnapshotGroup() bool {
 	if x != nil {
 		return x.SnapshotGroup
+	}
+	return false
+}
+
+func (x *Capabilities) GetSnapshotAtomic() bool {
+	if x != nil {
+		return x.SnapshotAtomic
 	}
 	return false
 }
@@ -3109,7 +3120,7 @@ var File_kild_volume_v1_volume_proto protoreflect.FileDescriptor
 
 const file_kild_volume_v1_volume_proto_rawDesc = "" +
 	"\n" +
-	"\x1bkild/volume/v1/volume.proto\x12\x0ekild.volume.v1\x1a!kild/component/v1/component.proto\x1a\x19kild/files/v1/files.proto\"\x9f\x02\n" +
+	"\x1bkild/volume/v1/volume.proto\x12\x0ekild.volume.v1\x1a!kild/component/v1/component.proto\x1a\x19kild/files/v1/files.proto\"\xc8\x02\n" +
 	"\fCapabilities\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1c\n" +
 	"\tsnapshots\x18\x02 \x01(\bR\tsnapshots\x12\x14\n" +
@@ -3121,7 +3132,8 @@ const file_kild_volume_v1_volume_proto_rawDesc = "" +
 	"\x06shared\x18\t \x01(\bR\x06shared\x12\x1a\n" +
 	"\btransfer\x18\n" +
 	" \x01(\bR\btransfer\x12%\n" +
-	"\x0esnapshot_group\x18\v \x01(\bR\rsnapshotGroup\"\x18\n" +
+	"\x0esnapshot_group\x18\v \x01(\bR\rsnapshotGroup\x12'\n" +
+	"\x0fsnapshot_atomic\x18\f \x01(\bR\x0esnapshotAtomic\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"[\n" +
 	"\x17GetCapabilitiesResponse\x12@\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1c.kild.volume.v1.CapabilitiesR\fcapabilities\"\xde\x01\n" +

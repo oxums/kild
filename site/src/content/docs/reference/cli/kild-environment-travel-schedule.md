@@ -9,7 +9,7 @@ sidebar:
 
 When points are taken, of what, and how long they stay
 
-What is left out stays as it is. Without anything it shows what is set. A point stays as long as one of the numbers has room for it. One you took yourself, or keep, stays until you delete it.
+What is left out stays as it is. Without anything it shows what is set. A point stays as long as one of the numbers has room for it, and with all four at 0 every one stays. One you took yourself, or keep, stays until you delete it.
 
 ## Usage
 
@@ -21,7 +21,7 @@ kild environment travel schedule [hourly|daily|weekly|"cron fields"|off] [flags]
 
 ```sh
   kild environment travel schedule hourly --before-deploy
-  kild environment travel schedule "*/15 * * * *" --of db --of uploads --keep-hourly 48
+  kild environment travel schedule "*/15 * * * *" --without uploads --keep-hourly 48
   kild environment travel schedule off
 ```
 
@@ -43,6 +43,7 @@ kild environment travel schedule [hourly|daily|weekly|"cron fields"|off] [flags]
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 | `--undo-keep` | `string` | none | how long an undo is possible after going back, such as 7d or 36h |
+| `--without` | `stringSlice` | none | all but these, also what is added later (repeatable) |
 
 ## Global flags
 

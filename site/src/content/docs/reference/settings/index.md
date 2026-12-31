@@ -111,11 +111,11 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`telemetry`](/reference/settings/telemetry/) | 57 |
 | [`templates`](/reference/settings/templates/) | 17 |
 | [`terminal`](/reference/settings/terminal/) | 39 |
-| [`timetravel`](/reference/settings/timetravel/) | 20 |
+| [`timetravel`](/reference/settings/timetravel/) | 22 |
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 704 |
+| [`ui`](/reference/settings/ui/) | 709 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

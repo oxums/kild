@@ -102,6 +102,15 @@ export declare type Capabilities = Message<"kild.volume.v1.Capabilities"> & {
    * @generated from field: bool snapshot_group = 11;
    */
   snapshotGroup: boolean;
+
+  /**
+   * SnapshotGroup takes them all in one step, so they show the same moment: what
+   * a database with files on several volumes needs. False, the safe answer: one
+   * after the other.
+   *
+   * @generated from field: bool snapshot_atomic = 12;
+   */
+  snapshotAtomic: boolean;
 };
 
 /**

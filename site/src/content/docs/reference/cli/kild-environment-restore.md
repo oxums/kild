@@ -10,8 +10,9 @@ sidebar:
 Stage an environment's configuration as it was at a revision
 
 Stages the difference into your draft: review it, then apply and deploy as usual.
-Nothing changes until then, and data is not rolled back. When the restore removes
-services, repeat with --confirm &lt;environment name>.
+Nothing changes until then. Data is not rolled back, but a volume that somebody
+exchanged since comes back, with what is in it: it says who gets one. When the
+restore removes something, repeat with --confirm &lt;environment name>.
 
 ## Usage
 
@@ -30,7 +31,7 @@ kild environment restore <revision> [flags]
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
-| `--confirm` | `string` | none | the environment's name, when restoring removes services |
+| `--confirm` | `string` | none | the environment's name, when restoring removes something |
 | `--env` | `string` | none | environment (name or id; default: the linked one) |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |

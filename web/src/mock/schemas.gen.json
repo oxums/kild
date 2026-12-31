@@ -676,7 +676,7 @@
               "value": "auto"
             },
             {
-              "description": "It keeps the settings, version and data of today. The plan names it every time.",
+              "description": "It keeps the settings, version and data of today, and the plan names it every time. A copy has it without its data.",
               "label": "Stays as it is when going back",
               "value": "stays"
             }
@@ -799,7 +799,7 @@
               "value": "auto"
             },
             {
-              "description": "It keeps the settings, version and data of today. The plan names it every time.",
+              "description": "It keeps the settings, version and data of today, and the plan names it every time. A copy has it without its data.",
               "label": "Stays as it is when going back",
               "value": "stays"
             }
@@ -2715,7 +2715,7 @@
               "value": "auto"
             },
             {
-              "description": "It keeps the settings, version and data of today. The plan names it every time.",
+              "description": "It keeps the settings, version and data of today, and the plan names it every time. A copy has it without its data.",
               "label": "Stays as it is when going back",
               "value": "stays"
             }
@@ -3202,6 +3202,34 @@
           "order": 1
         }
       },
+      "timeTravel": {
+        "default": "auto",
+        "enum": [
+          "auto",
+          "stays"
+        ],
+        "title": "When going back in time",
+        "type": "string",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "group": "Time travel",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Its settings, version and data are as they were then. Without earlier data of it, the environment can't go back in place.",
+              "label": "Goes back too",
+              "value": "auto"
+            },
+            {
+              "description": "It keeps the settings, version and data of today, and the plan names it every time. A copy has it without its data.",
+              "label": "Stays as it is when going back",
+              "value": "stays"
+            }
+          ],
+          "widget": "richselect"
+        }
+      },
       "watchPaths": {
         "description": "Gitignore-style patterns: a push deploys only when it changes a matching file.",
         "items": {
@@ -3258,6 +3286,11 @@
           "docs": "../site/src/content/docs/guides/static-sites.mdx#source",
           "icon": "code-xml",
           "order": 1
+        },
+        "Time travel": {
+          "description": "What happens to it when the environment goes back in time.",
+          "icon": "history",
+          "order": 50
         }
       }
     }
@@ -3506,7 +3539,7 @@
               "value": "auto"
             },
             {
-              "description": "It keeps the settings, version and data of today. The plan names it every time.",
+              "description": "It keeps the settings, version and data of today, and the plan names it every time. A copy has it without its data.",
               "label": "Stays as it is when going back",
               "value": "stays"
             }

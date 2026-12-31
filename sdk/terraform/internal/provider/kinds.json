@@ -1650,6 +1650,15 @@
     "title": "Single-page app",
     "type": "boolean"
    },
+   "timeTravel": {
+    "default": "auto",
+    "enum": [
+     "auto",
+     "stays"
+    ],
+    "title": "When going back in time",
+    "type": "string"
+   },
    "watchPaths": {
     "description": "Gitignore-style patterns: a push deploys only when it changes a matching file.",
     "items": {

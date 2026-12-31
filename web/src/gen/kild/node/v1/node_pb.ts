@@ -47,7 +47,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/node/v1/node.proto.
  */
 export const file_kild_node_v1_node: GenFile = /*@__PURE__*/
-  fileDesc("ChdraWxkL25vZGUvdjEvbm9kZS5wcm90bxIMa2lsZC5ub2RlLnYxInwKCU5vZGVGYWN0cxIQCghob3N0bmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEgoKAm9zGAMgASgJEgwKBGFyY2gYBCABKAkSDgoGa2VybmVsGAUgASgJEg8KB21hY2hpbmUYBiABKAkSEQoJYWRkcmVzc2VzGAcgAygJIpQBCgtKb2luUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAkSCwoDY3NyGAMgASgMEiYKBWZhY3RzGAQgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgdyZXBsYWNlGAUgASgIEhAKCHNlcGFyYXRlGAYgASgIEgsKA3ZpYRgHIAEoCSJcCgxKb2luUmVzcG9uc2USDwoHbm9kZV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2NlcnRpZmljYXRlGAMgASgMEhgKEHNlcnZlcl9hZGRyZXNzZXMYBCADKAkiLAoMUmVuZXdSZXF1ZXN0EgsKA2NzchgBIAEoDBIPCgdib290X2lkGAIgASgJIiQKDVJlbmV3UmVzcG9uc2USEwoLY2VydGlmaWNhdGUYASABKAwiiQEKFFJlcG9ydEJsb2NrZWRSZXF1ZXN0EhAKCHRva2VuX2lkGAEgASgJEg4KBnNlY3JldBgCIAEoCRIQCghob3N0bmFtZRgDIAEoCRIPCgdib290X2lkGAQgASgJEg8KB2FkZHJlc3MYBSABKAkSDAoEa2luZBgGIAEoCRINCgV3YWl0cxgHIAEoCCJDChVSZXBvcnRCbG9ja2VkUmVzcG9uc2USEAoIdXNlX2h0dHAYASABKAgSGAoQc2VydmVyX2FkZHJlc3NlcxgCIAMoCSKEAQoLVHVubmVsSGVsbG8SDwoHYm9vdF9pZBgBIAEoCRINCgVpbmRleBgCIAEoDRImCgVmYWN0cxgDIAEoCzIXLmtpbGQubm9kZS52MS5Ob2RlRmFjdHMSDwoHdGltZV9tcxgEIAEoAxINCgVodHRwcxgFIAEoCBINCgV0cmlhbBgGIAEoCCLGAQoNVHVubmVsV2VsY29tZRIRCglub2RlX25hbWUYASABKAkSFgoOc2VydmVyX3ZlcnNpb24YAiABKAkSEwoLY29ubmVjdGlvbnMYAyABKA0SHAoUaGVhcnRiZWF0X3RpbWVvdXRfbXMYBCABKAMSFgoObWF4X2JhY2tvZmZfbXMYBSABKAMSEAoIcmVuZXdfYXQYBiABKAESGAoQc2VydmVyX2FkZHJlc3NlcxgHIAMoCRITCgttYXhfc3RyZWFtcxgIIAEoDSJlCgdSZWZ1c2FsEgwKBGNvZGUYASABKAkSDwoHbWVzc2FnZRgCIAEoCRILCgNmaXgYAyABKAkSFgoOcmV0cnlfYWZ0ZXJfbXMYBCABKAMSFgoOc2VydmVyX3RpbWVfbXMYBSABKAMijwEKEEhlYXJ0YmVhdFJlcXVlc3QSFgoOc2VydmVyX3ZlcnNpb24YASABKAkSGAoQc2VydmVyX2FkZHJlc3NlcxgCIAMoCRIRCglub2RlX25hbWUYAyABKAkSDQoFcmVuZXcYBCABKAgSFAoMY2hlY2tfYnVpbGRzGAUgASgIEhEKCW5vX2J1aWxkcxgGIAEoCCLrAQoRSGVhcnRiZWF0UmVzcG9uc2USEQoJY3B1X2NvcmVzGAEgASgBEgwKBGxvYWQYAiABKAESFAoMbWVtb3J5X3RvdGFsGAMgASgEEhgKEG1lbW9yeV9hdmFpbGFibGUYBCABKAQSEgoKZGlza190b3RhbBgFIAEoBBIRCglkaXNrX2ZyZWUYBiABKAQSHgoWY2VydGlmaWNhdGVfZXhwaXJlc19tcxgHIAEoAxIUCgx1cGRhdGVfZXJyb3IYCCABKAkSKAoGYnVpbGRzGAkgASgLMhgua2lsZC5ub2RlLnYxLk5vZGVCdWlsZHMiQAoKTm9kZUJ1aWxkcxIPCgdwcm9ibGVtGAEgASgJEg4KBmRldGFpbBgCIAEoCRIRCglkaXNrX2ZyZWUYAyABKAQiIAoNVXBkYXRlUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgJIhAKDlVwZGF0ZVJlc3BvbnNlIlkKElNldFJlZ2lzdHJ5UmVxdWVzdBIMCgRob3N0GAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhAKCHBhc3N3b3JkGAMgASgJEhEKCW92ZXJfbGluaxgEIAEoCCIVChNTZXRSZWdpc3RyeVJlc3BvbnNlIjcKDVNldFZpYVJlcXVlc3QSDAoEaHR0cBgBIAEoCBIYChBzZXJ2ZXJfYWRkcmVzc2VzGAIgAygJIhAKDlNldFZpYVJlc3BvbnNlMugBCgtOb2RlU2VydmljZRI9CgRKb2luEhkua2lsZC5ub2RlLnYxLkpvaW5SZXF1ZXN0Ghoua2lsZC5ub2RlLnYxLkpvaW5SZXNwb25zZRJACgVSZW5ldxIaLmtpbGQubm9kZS52MS5SZW5ld1JlcXVlc3QaGy5raWxkLm5vZGUudjEuUmVuZXdSZXNwb25zZRJYCg1SZXBvcnRCbG9ja2VkEiIua2lsZC5ub2RlLnYxLlJlcG9ydEJsb2NrZWRSZXF1ZXN0GiMua2lsZC5ub2RlLnYxLlJlcG9ydEJsb2NrZWRSZXNwb25zZTK+AgoQTm9kZUFnZW50U2VydmljZRJMCglIZWFydGJlYXQSHi5raWxkLm5vZGUudjEuSGVhcnRiZWF0UmVxdWVzdBofLmtpbGQubm9kZS52MS5IZWFydGJlYXRSZXNwb25zZRJDCgZVcGRhdGUSGy5raWxkLm5vZGUudjEuVXBkYXRlUmVxdWVzdBocLmtpbGQubm9kZS52MS5VcGRhdGVSZXNwb25zZRJSCgtTZXRSZWdpc3RyeRIgLmtpbGQubm9kZS52MS5TZXRSZWdpc3RyeVJlcXVlc3QaIS5raWxkLm5vZGUudjEuU2V0UmVnaXN0cnlSZXNwb25zZRJDCgZTZXRWaWESGy5raWxkLm5vZGUudjEuU2V0VmlhUmVxdWVzdBocLmtpbGQubm9kZS52MS5TZXRWaWFSZXNwb25zZUIzWjFnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL25vZGUvdjE7bm9kZXYxYgZwcm90bzM");
+  fileDesc("ChdraWxkL25vZGUvdjEvbm9kZS5wcm90bxIMa2lsZC5ub2RlLnYxInwKCU5vZGVGYWN0cxIQCghob3N0bmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEgoKAm9zGAMgASgJEgwKBGFyY2gYBCABKAkSDgoGa2VybmVsGAUgASgJEg8KB21hY2hpbmUYBiABKAkSEQoJYWRkcmVzc2VzGAcgAygJIpQBCgtKb2luUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAkSCwoDY3NyGAMgASgMEiYKBWZhY3RzGAQgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgdyZXBsYWNlGAUgASgIEhAKCHNlcGFyYXRlGAYgASgIEgsKA3ZpYRgHIAEoCSJcCgxKb2luUmVzcG9uc2USDwoHbm9kZV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2NlcnRpZmljYXRlGAMgASgMEhgKEHNlcnZlcl9hZGRyZXNzZXMYBCADKAkiLAoMUmVuZXdSZXF1ZXN0EgsKA2NzchgBIAEoDBIPCgdib290X2lkGAIgASgJIiQKDVJlbmV3UmVzcG9uc2USEwoLY2VydGlmaWNhdGUYASABKAwiiQEKFFJlcG9ydEJsb2NrZWRSZXF1ZXN0EhAKCHRva2VuX2lkGAEgASgJEg4KBnNlY3JldBgCIAEoCRIQCghob3N0bmFtZRgDIAEoCRIPCgdib290X2lkGAQgASgJEg8KB2FkZHJlc3MYBSABKAkSDAoEa2luZBgGIAEoCRINCgV3YWl0cxgHIAEoCCJDChVSZXBvcnRCbG9ja2VkUmVzcG9uc2USEAoIdXNlX2h0dHAYASABKAgSGAoQc2VydmVyX2FkZHJlc3NlcxgCIAMoCSKEAQoLVHVubmVsSGVsbG8SDwoHYm9vdF9pZBgBIAEoCRINCgVpbmRleBgCIAEoDRImCgVmYWN0cxgDIAEoCzIXLmtpbGQubm9kZS52MS5Ob2RlRmFjdHMSDwoHdGltZV9tcxgEIAEoAxINCgVodHRwcxgFIAEoCBINCgV0cmlhbBgGIAEoCCLGAQoNVHVubmVsV2VsY29tZRIRCglub2RlX25hbWUYASABKAkSFgoOc2VydmVyX3ZlcnNpb24YAiABKAkSEwoLY29ubmVjdGlvbnMYAyABKA0SHAoUaGVhcnRiZWF0X3RpbWVvdXRfbXMYBCABKAMSFgoObWF4X2JhY2tvZmZfbXMYBSABKAMSEAoIcmVuZXdfYXQYBiABKAESGAoQc2VydmVyX2FkZHJlc3NlcxgHIAMoCRITCgttYXhfc3RyZWFtcxgIIAEoDSJlCgdSZWZ1c2FsEgwKBGNvZGUYASABKAkSDwoHbWVzc2FnZRgCIAEoCRILCgNmaXgYAyABKAkSFgoOcmV0cnlfYWZ0ZXJfbXMYBCABKAMSFgoOc2VydmVyX3RpbWVfbXMYBSABKAMijwEKEEhlYXJ0YmVhdFJlcXVlc3QSFgoOc2VydmVyX3ZlcnNpb24YASABKAkSGAoQc2VydmVyX2FkZHJlc3NlcxgCIAMoCRIRCglub2RlX25hbWUYAyABKAkSDQoFcmVuZXcYBCABKAgSFAoMY2hlY2tfYnVpbGRzGAUgASgIEhEKCW5vX2J1aWxkcxgGIAEoCCLrAQoRSGVhcnRiZWF0UmVzcG9uc2USEQoJY3B1X2NvcmVzGAEgASgBEgwKBGxvYWQYAiABKAESFAoMbWVtb3J5X3RvdGFsGAMgASgEEhgKEG1lbW9yeV9hdmFpbGFibGUYBCABKAQSEgoKZGlza190b3RhbBgFIAEoBBIRCglkaXNrX2ZyZWUYBiABKAQSHgoWY2VydGlmaWNhdGVfZXhwaXJlc19tcxgHIAEoAxIUCgx1cGRhdGVfZXJyb3IYCCABKAkSKAoGYnVpbGRzGAkgASgLMhgua2lsZC5ub2RlLnYxLk5vZGVCdWlsZHMiQAoKTm9kZUJ1aWxkcxIPCgdwcm9ibGVtGAEgASgJEg4KBmRldGFpbBgCIAEoCRIRCglkaXNrX2ZyZWUYAyABKAQiIAoNVXBkYXRlUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgJIhAKDlVwZGF0ZVJlc3BvbnNlIlkKElNldFJlZ2lzdHJ5UmVxdWVzdBIMCgRob3N0GAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhAKCHBhc3N3b3JkGAMgASgJEhEKCW92ZXJfbGluaxgEIAEoCCIVChNTZXRSZWdpc3RyeVJlc3BvbnNlIjcKDVNldFZpYVJlcXVlc3QSDAoEaHR0cBgBIAEoCBIYChBzZXJ2ZXJfYWRkcmVzc2VzGAIgAygJIhAKDlNldFZpYVJlc3BvbnNlIpEBChBPcGVuUHJvYmVSZXF1ZXN0EhAKCHByb3RvY29sGAEgASgJEgwKBHBvcnQYAiABKA0SCwoDbG93GAMgASgNEgwKBGhpZ2gYBCABKA0SEAoIcXVlc3Rpb24YBSABKAwSDgoGYW5zd2VyGAYgASgMEg8KB29wZW5fbXMYByABKA0SDwoHcGVla19tcxgIIAEoDSJQChFPcGVuUHJvYmVSZXNwb25zZRIMCgRwb3J0GAEgASgNEg0KBXRha2VuGAIgASgIEg0KBW93bmVyGAMgASgJEg8KB3Byb2JsZW0YBCABKAkiWwoQRGlhbFByb2JlUmVxdWVzdBIQCghwcm90b2NvbBgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEhAKCHF1ZXN0aW9uGAMgASgMEhIKCnRpbWVvdXRfbXMYBCABKA0iMAoRRGlhbFByb2JlUmVzcG9uc2USCwoDbWV0GAEgASgJEg4KBmFuc3dlchgCIAEoDDLoAQoLTm9kZVNlcnZpY2USPQoESm9pbhIZLmtpbGQubm9kZS52MS5Kb2luUmVxdWVzdBoaLmtpbGQubm9kZS52MS5Kb2luUmVzcG9uc2USQAoFUmVuZXcSGi5raWxkLm5vZGUudjEuUmVuZXdSZXF1ZXN0Ghsua2lsZC5ub2RlLnYxLlJlbmV3UmVzcG9uc2USWAoNUmVwb3J0QmxvY2tlZBIiLmtpbGQubm9kZS52MS5SZXBvcnRCbG9ja2VkUmVxdWVzdBojLmtpbGQubm9kZS52MS5SZXBvcnRCbG9ja2VkUmVzcG9uc2Uy3AMKEE5vZGVBZ2VudFNlcnZpY2USTAoJSGVhcnRiZWF0Eh4ua2lsZC5ub2RlLnYxLkhlYXJ0YmVhdFJlcXVlc3QaHy5raWxkLm5vZGUudjEuSGVhcnRiZWF0UmVzcG9uc2USQwoGVXBkYXRlEhsua2lsZC5ub2RlLnYxLlVwZGF0ZVJlcXVlc3QaHC5raWxkLm5vZGUudjEuVXBkYXRlUmVzcG9uc2USUgoLU2V0UmVnaXN0cnkSIC5raWxkLm5vZGUudjEuU2V0UmVnaXN0cnlSZXF1ZXN0GiEua2lsZC5ub2RlLnYxLlNldFJlZ2lzdHJ5UmVzcG9uc2USQwoGU2V0VmlhEhsua2lsZC5ub2RlLnYxLlNldFZpYVJlcXVlc3QaHC5raWxkLm5vZGUudjEuU2V0VmlhUmVzcG9uc2USTgoJT3BlblByb2JlEh4ua2lsZC5ub2RlLnYxLk9wZW5Qcm9iZVJlcXVlc3QaHy5raWxkLm5vZGUudjEuT3BlblByb2JlUmVzcG9uc2UwARJMCglEaWFsUHJvYmUSHi5raWxkLm5vZGUudjEuRGlhbFByb2JlUmVxdWVzdBofLmtpbGQubm9kZS52MS5EaWFsUHJvYmVSZXNwb25zZUIzWjFnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL25vZGUvdjE7bm9kZXYxYgZwcm90bzM");
 
 /**
  * NodeFacts is what a machine says about itself. All of it is a claim: shown to
@@ -787,6 +787,171 @@ export const SetViaResponseSchema: GenMessage<SetViaResponse> = /*@__PURE__*/
   messageDesc(file_kild_node_v1_node, 18);
 
 /**
+ * @generated from message kild.node.v1.OpenProbeRequest
+ */
+export type OpenProbeRequest = Message<"kild.node.v1.OpenProbeRequest"> & {
+  /**
+   * tcp or udp
+   *
+   * @generated from field: string protocol = 1;
+   */
+  protocol: string;
+
+  /**
+   * 0: any free one from low to high
+   *
+   * @generated from field: uint32 port = 2;
+   */
+  port: number;
+
+  /**
+   * @generated from field: uint32 low = 3;
+   */
+  low: number;
+
+  /**
+   * @generated from field: uint32 high = 4;
+   */
+  high: number;
+
+  /**
+   * 96 random bytes: longer than what is sent back, so the port multiplies nobody's traffic
+   *
+   * @generated from field: bytes question = 5;
+   */
+  question: Uint8Array;
+
+  /**
+   * 32 random bytes. Behind them goes the address the question came from
+   *
+   * @generated from field: bytes answer = 6;
+   */
+  answer: Uint8Array;
+
+  /**
+   * @generated from field: uint32 open_ms = 7;
+   */
+  openMs: number;
+
+  /**
+   * how long a client of a port that is open for a service may be held up meanwhile
+   *
+   * @generated from field: uint32 peek_ms = 8;
+   */
+  peekMs: number;
+};
+
+/**
+ * Describes the message kild.node.v1.OpenProbeRequest.
+ * Use `create(OpenProbeRequestSchema)` to create a new message.
+ */
+export const OpenProbeRequestSchema: GenMessage<OpenProbeRequest> = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 19);
+
+/**
+ * @generated from message kild.node.v1.OpenProbeResponse
+ */
+export type OpenProbeResponse = Message<"kild.node.v1.OpenProbeResponse"> & {
+  /**
+   * the one that waits; 0: none
+   *
+   * @generated from field: uint32 port = 1;
+   */
+  port: number;
+
+  /**
+   * another program has it
+   *
+   * @generated from field: bool taken = 2;
+   */
+  taken: boolean;
+
+  /**
+   * which, where the agent can see that
+   *
+   * @generated from field: string owner = 3;
+   */
+  owner: string;
+
+  /**
+   * why else it does not wait
+   *
+   * @generated from field: string problem = 4;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message kild.node.v1.OpenProbeResponse.
+ * Use `create(OpenProbeResponseSchema)` to create a new message.
+ */
+export const OpenProbeResponseSchema: GenMessage<OpenProbeResponse> = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 20);
+
+/**
+ * @generated from message kild.node.v1.DialProbeRequest
+ */
+export type DialProbeRequest = Message<"kild.node.v1.DialProbeRequest"> & {
+  /**
+   * tcp or udp
+   *
+   * @generated from field: string protocol = 1;
+   */
+  protocol: string;
+
+  /**
+   * IP address and port, never one of the machine that dials
+   *
+   * @generated from field: string address = 2;
+   */
+  address: string;
+
+  /**
+   * @generated from field: bytes question = 3;
+   */
+  question: Uint8Array;
+
+  /**
+   * @generated from field: uint32 timeout_ms = 4;
+   */
+  timeoutMs: number;
+};
+
+/**
+ * Describes the message kild.node.v1.DialProbeRequest.
+ * Use `create(DialProbeRequestSchema)` to create a new message.
+ */
+export const DialProbeRequestSchema: GenMessage<DialProbeRequest> = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 21);
+
+/**
+ * @generated from message kild.node.v1.DialProbeResponse
+ */
+export type DialProbeResponse = Message<"kild.node.v1.DialProbeResponse"> & {
+  /**
+   * answered, refused, silent, or no_route: this machine has no way to that kind
+   * of address, which says nothing about the other one
+   *
+   * @generated from field: string met = 1;
+   */
+  met: string;
+
+  /**
+   * what came back. Only the server knows whether it is the right one
+   *
+   * @generated from field: bytes answer = 2;
+   */
+  answer: Uint8Array;
+};
+
+/**
+ * Describes the message kild.node.v1.DialProbeResponse.
+ * Use `create(DialProbeResponseSchema)` to create a new message.
+ */
+export const DialProbeResponseSchema: GenMessage<DialProbeResponse> = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 22);
+
+/**
  * @generated from service kild.node.v1.NodeService
  */
 export const NodeService: GenService<{
@@ -878,6 +1043,28 @@ export const NodeAgentService: GenService<{
     methodKind: "unary";
     input: typeof SetViaRequestSchema;
     output: typeof SetViaResponseSchema;
+  },
+  /**
+   * Wait at a port of this machine for a secret question and answer it (D437), so
+   * that another machine can prove that people get there. The first message says
+   * how the port is; it closes when the call ends, or after open_ms.
+   *
+   * @generated from rpc kild.node.v1.NodeAgentService.OpenProbe
+   */
+  openProbe: {
+    methodKind: "server_streaming";
+    input: typeof OpenProbeRequestSchema;
+    output: typeof OpenProbeResponseSchema;
+  },
+  /**
+   * Ask that question at another machine's public address, and say what came back.
+   *
+   * @generated from rpc kild.node.v1.NodeAgentService.DialProbe
+   */
+  dialProbe: {
+    methodKind: "unary";
+    input: typeof DialProbeRequestSchema;
+    output: typeof DialProbeResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_node_v1_node, 1);

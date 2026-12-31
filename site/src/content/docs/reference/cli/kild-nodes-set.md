@@ -16,6 +16,12 @@ that machine can read and change the traffic of those names: use it only for
 machines you trust. --address says where visitors reach it, when that is not the
 address its connection comes from, or it is connected over HTTP or Tailscale.
 
+--carries-ports lets public TCP and UDP ports of services on other machines open
+on it (kild ports via), which gives it the traffic of those ports and nothing
+else. --port-name is the name people connect to them by: make its DNS record lead
+to the machine, without a proxy. Without one Kild uses the name it makes itself,
+or the machine's address.
+
 --via changes how the machine connects: tcp is faster, http works without an open
 port, tailscale is tcp over the tailnet both machines are on. The machine proves
 the new way first. When it does not work, it stays on the old one and kild says
@@ -38,6 +44,8 @@ kild nodes set <node> [flags]
   kild nodes set berlin-1 --via tailscale
   kild nodes set berlin-1 --public --address 203.0.113.7
   kild nodes set berlin-1 --public=false
+  kild nodes set berlin-1 --port-name tcp.example.com
+  kild nodes set berlin-1 --carries-ports off
   kild nodes set server --region eu-west
 ```
 
@@ -48,8 +56,10 @@ kild nodes set <node> [flags]
 | `--address` | `stringSlice` | none | where visitors reach it, comma-separated or repeated ("": the address its connection comes from) |
 | `--at` | `string` | none | for tcp: an address of the Kild server that the machine reaches directly, such as its LAN, Tailscale or public IP |
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
+| `--carries-ports` | `string` | none | on or off: public ports of services on other machines may open on it |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--keep` | `bool` | `false` | use --at for the next nodes too (the setting cluster.advertise) |
+| `--port-name` | `string` | none | the name people connect to those ports by, such as tcp.example.com ("": Kild's own, or its address) |
 | `--public` | `bool` | `false` | it serves public traffic (--public=false: no longer) |
 | `--region` | `string` | none | where the machine is, such as eu-west ("" for none) |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |

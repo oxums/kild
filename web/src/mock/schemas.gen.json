@@ -1306,7 +1306,7 @@
               "type": "integer"
             },
             "via": {
-              "description": "Generated domains (D126): the publisher the name was made for: router, or an n/cf or n/ts instance id. Staged with no host, the name is made under that publisher's base (default net.publish.via). Where it is served follows from the host: names one label under an n/cf's wildcard or an n/ts's tailnet go through it.",
+              "description": "Generated domains (D126): the publisher the name was made for: router, or an n/cf or n/ts instance id. Staged with no host, the name is made under that publisher's base (default net.publish.via). Where it is served follows from the host: names one label under an n/cf's wildcard or an n/ts's tailnet go through it. TCP and UDP ports (D436): the server the port opens on instead of this one, which sends the traffic on to where the service runs: a node's id, or its name in a project file. Absent or server: here.",
               "type": "string"
             }
           },
@@ -3330,6 +3330,7 @@
               "type": "integer"
             },
             "via": {
+              "description": "TCP and UDP ports: the server the port opens on instead of this one. A node's id, or its name in a project file.",
               "type": "string"
             }
           },

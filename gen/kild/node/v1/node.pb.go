@@ -1367,6 +1367,296 @@ func (*SetViaResponse) Descriptor() ([]byte, []int) {
 	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{18}
 }
 
+type OpenProbeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Protocol      string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"` // tcp or udp
+	Port          uint32                 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`        // 0: any free one from low to high
+	Low           uint32                 `protobuf:"varint,3,opt,name=low,proto3" json:"low,omitempty"`
+	High          uint32                 `protobuf:"varint,4,opt,name=high,proto3" json:"high,omitempty"`
+	Question      []byte                 `protobuf:"bytes,5,opt,name=question,proto3" json:"question,omitempty"` // 96 random bytes: longer than what is sent back, so the port multiplies nobody's traffic
+	Answer        []byte                 `protobuf:"bytes,6,opt,name=answer,proto3" json:"answer,omitempty"`     // 32 random bytes. Behind them goes the address the question came from
+	OpenMs        uint32                 `protobuf:"varint,7,opt,name=open_ms,json=openMs,proto3" json:"open_ms,omitempty"`
+	PeekMs        uint32                 `protobuf:"varint,8,opt,name=peek_ms,json=peekMs,proto3" json:"peek_ms,omitempty"` // how long a client of a port that is open for a service may be held up meanwhile
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenProbeRequest) Reset() {
+	*x = OpenProbeRequest{}
+	mi := &file_kild_node_v1_node_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenProbeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenProbeRequest) ProtoMessage() {}
+
+func (x *OpenProbeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_node_v1_node_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenProbeRequest.ProtoReflect.Descriptor instead.
+func (*OpenProbeRequest) Descriptor() ([]byte, []int) {
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *OpenProbeRequest) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *OpenProbeRequest) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *OpenProbeRequest) GetLow() uint32 {
+	if x != nil {
+		return x.Low
+	}
+	return 0
+}
+
+func (x *OpenProbeRequest) GetHigh() uint32 {
+	if x != nil {
+		return x.High
+	}
+	return 0
+}
+
+func (x *OpenProbeRequest) GetQuestion() []byte {
+	if x != nil {
+		return x.Question
+	}
+	return nil
+}
+
+func (x *OpenProbeRequest) GetAnswer() []byte {
+	if x != nil {
+		return x.Answer
+	}
+	return nil
+}
+
+func (x *OpenProbeRequest) GetOpenMs() uint32 {
+	if x != nil {
+		return x.OpenMs
+	}
+	return 0
+}
+
+func (x *OpenProbeRequest) GetPeekMs() uint32 {
+	if x != nil {
+		return x.PeekMs
+	}
+	return 0
+}
+
+type OpenProbeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Port          uint32                 `protobuf:"varint,1,opt,name=port,proto3" json:"port,omitempty"`      // the one that waits; 0: none
+	Taken         bool                   `protobuf:"varint,2,opt,name=taken,proto3" json:"taken,omitempty"`    // another program has it
+	Owner         string                 `protobuf:"bytes,3,opt,name=owner,proto3" json:"owner,omitempty"`     // which, where the agent can see that
+	Problem       string                 `protobuf:"bytes,4,opt,name=problem,proto3" json:"problem,omitempty"` // why else it does not wait
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenProbeResponse) Reset() {
+	*x = OpenProbeResponse{}
+	mi := &file_kild_node_v1_node_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenProbeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenProbeResponse) ProtoMessage() {}
+
+func (x *OpenProbeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_node_v1_node_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenProbeResponse.ProtoReflect.Descriptor instead.
+func (*OpenProbeResponse) Descriptor() ([]byte, []int) {
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *OpenProbeResponse) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *OpenProbeResponse) GetTaken() bool {
+	if x != nil {
+		return x.Taken
+	}
+	return false
+}
+
+func (x *OpenProbeResponse) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *OpenProbeResponse) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+type DialProbeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Protocol      string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"` // tcp or udp
+	Address       string                 `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`   // IP address and port, never one of the machine that dials
+	Question      []byte                 `protobuf:"bytes,3,opt,name=question,proto3" json:"question,omitempty"`
+	TimeoutMs     uint32                 `protobuf:"varint,4,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DialProbeRequest) Reset() {
+	*x = DialProbeRequest{}
+	mi := &file_kild_node_v1_node_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DialProbeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DialProbeRequest) ProtoMessage() {}
+
+func (x *DialProbeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_node_v1_node_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DialProbeRequest.ProtoReflect.Descriptor instead.
+func (*DialProbeRequest) Descriptor() ([]byte, []int) {
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *DialProbeRequest) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *DialProbeRequest) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *DialProbeRequest) GetQuestion() []byte {
+	if x != nil {
+		return x.Question
+	}
+	return nil
+}
+
+func (x *DialProbeRequest) GetTimeoutMs() uint32 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
+}
+
+type DialProbeResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// answered, refused, silent, or no_route: this machine has no way to that kind
+	// of address, which says nothing about the other one
+	Met           string `protobuf:"bytes,1,opt,name=met,proto3" json:"met,omitempty"`
+	Answer        []byte `protobuf:"bytes,2,opt,name=answer,proto3" json:"answer,omitempty"` // what came back. Only the server knows whether it is the right one
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DialProbeResponse) Reset() {
+	*x = DialProbeResponse{}
+	mi := &file_kild_node_v1_node_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DialProbeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DialProbeResponse) ProtoMessage() {}
+
+func (x *DialProbeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_node_v1_node_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DialProbeResponse.ProtoReflect.Descriptor instead.
+func (*DialProbeResponse) Descriptor() ([]byte, []int) {
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *DialProbeResponse) GetMet() string {
+	if x != nil {
+		return x.Met
+	}
+	return ""
+}
+
+func (x *DialProbeResponse) GetAnswer() []byte {
+	if x != nil {
+		return x.Answer
+	}
+	return nil
+}
+
 var File_kild_node_v1_node_proto protoreflect.FileDescriptor
 
 const file_kild_node_v1_node_proto_rawDesc = "" +
@@ -1467,16 +1757,41 @@ const file_kild_node_v1_node_proto_rawDesc = "" +
 	"\rSetViaRequest\x12\x12\n" +
 	"\x04http\x18\x01 \x01(\bR\x04http\x12)\n" +
 	"\x10server_addresses\x18\x02 \x03(\tR\x0fserverAddresses\"\x10\n" +
-	"\x0eSetViaResponse2\xe8\x01\n" +
+	"\x0eSetViaResponse\"\xce\x01\n" +
+	"\x10OpenProbeRequest\x12\x1a\n" +
+	"\bprotocol\x18\x01 \x01(\tR\bprotocol\x12\x12\n" +
+	"\x04port\x18\x02 \x01(\rR\x04port\x12\x10\n" +
+	"\x03low\x18\x03 \x01(\rR\x03low\x12\x12\n" +
+	"\x04high\x18\x04 \x01(\rR\x04high\x12\x1a\n" +
+	"\bquestion\x18\x05 \x01(\fR\bquestion\x12\x16\n" +
+	"\x06answer\x18\x06 \x01(\fR\x06answer\x12\x17\n" +
+	"\aopen_ms\x18\a \x01(\rR\x06openMs\x12\x17\n" +
+	"\apeek_ms\x18\b \x01(\rR\x06peekMs\"m\n" +
+	"\x11OpenProbeResponse\x12\x12\n" +
+	"\x04port\x18\x01 \x01(\rR\x04port\x12\x14\n" +
+	"\x05taken\x18\x02 \x01(\bR\x05taken\x12\x14\n" +
+	"\x05owner\x18\x03 \x01(\tR\x05owner\x12\x18\n" +
+	"\aproblem\x18\x04 \x01(\tR\aproblem\"\x83\x01\n" +
+	"\x10DialProbeRequest\x12\x1a\n" +
+	"\bprotocol\x18\x01 \x01(\tR\bprotocol\x12\x18\n" +
+	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x1a\n" +
+	"\bquestion\x18\x03 \x01(\fR\bquestion\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\x04 \x01(\rR\ttimeoutMs\"=\n" +
+	"\x11DialProbeResponse\x12\x10\n" +
+	"\x03met\x18\x01 \x01(\tR\x03met\x12\x16\n" +
+	"\x06answer\x18\x02 \x01(\fR\x06answer2\xe8\x01\n" +
 	"\vNodeService\x12=\n" +
 	"\x04Join\x12\x19.kild.node.v1.JoinRequest\x1a\x1a.kild.node.v1.JoinResponse\x12@\n" +
 	"\x05Renew\x12\x1a.kild.node.v1.RenewRequest\x1a\x1b.kild.node.v1.RenewResponse\x12X\n" +
-	"\rReportBlocked\x12\".kild.node.v1.ReportBlockedRequest\x1a#.kild.node.v1.ReportBlockedResponse2\xbe\x02\n" +
+	"\rReportBlocked\x12\".kild.node.v1.ReportBlockedRequest\x1a#.kild.node.v1.ReportBlockedResponse2\xdc\x03\n" +
 	"\x10NodeAgentService\x12L\n" +
 	"\tHeartbeat\x12\x1e.kild.node.v1.HeartbeatRequest\x1a\x1f.kild.node.v1.HeartbeatResponse\x12C\n" +
 	"\x06Update\x12\x1b.kild.node.v1.UpdateRequest\x1a\x1c.kild.node.v1.UpdateResponse\x12R\n" +
 	"\vSetRegistry\x12 .kild.node.v1.SetRegistryRequest\x1a!.kild.node.v1.SetRegistryResponse\x12C\n" +
-	"\x06SetVia\x12\x1b.kild.node.v1.SetViaRequest\x1a\x1c.kild.node.v1.SetViaResponseB3Z1github.com/lu2000luk/kild/gen/kild/node/v1;nodev1b\x06proto3"
+	"\x06SetVia\x12\x1b.kild.node.v1.SetViaRequest\x1a\x1c.kild.node.v1.SetViaResponse\x12N\n" +
+	"\tOpenProbe\x12\x1e.kild.node.v1.OpenProbeRequest\x1a\x1f.kild.node.v1.OpenProbeResponse0\x01\x12L\n" +
+	"\tDialProbe\x12\x1e.kild.node.v1.DialProbeRequest\x1a\x1f.kild.node.v1.DialProbeResponseB3Z1github.com/lu2000luk/kild/gen/kild/node/v1;nodev1b\x06proto3"
 
 var (
 	file_kild_node_v1_node_proto_rawDescOnce sync.Once
@@ -1490,7 +1805,7 @@ func file_kild_node_v1_node_proto_rawDescGZIP() []byte {
 	return file_kild_node_v1_node_proto_rawDescData
 }
 
-var file_kild_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_kild_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_kild_node_v1_node_proto_goTypes = []any{
 	(*NodeFacts)(nil),             // 0: kild.node.v1.NodeFacts
 	(*JoinRequest)(nil),           // 1: kild.node.v1.JoinRequest
@@ -1511,6 +1826,10 @@ var file_kild_node_v1_node_proto_goTypes = []any{
 	(*SetRegistryResponse)(nil),   // 16: kild.node.v1.SetRegistryResponse
 	(*SetViaRequest)(nil),         // 17: kild.node.v1.SetViaRequest
 	(*SetViaResponse)(nil),        // 18: kild.node.v1.SetViaResponse
+	(*OpenProbeRequest)(nil),      // 19: kild.node.v1.OpenProbeRequest
+	(*OpenProbeResponse)(nil),     // 20: kild.node.v1.OpenProbeResponse
+	(*DialProbeRequest)(nil),      // 21: kild.node.v1.DialProbeRequest
+	(*DialProbeResponse)(nil),     // 22: kild.node.v1.DialProbeResponse
 }
 var file_kild_node_v1_node_proto_depIdxs = []int32{
 	0,  // 0: kild.node.v1.JoinRequest.facts:type_name -> kild.node.v1.NodeFacts
@@ -1523,15 +1842,19 @@ var file_kild_node_v1_node_proto_depIdxs = []int32{
 	13, // 7: kild.node.v1.NodeAgentService.Update:input_type -> kild.node.v1.UpdateRequest
 	15, // 8: kild.node.v1.NodeAgentService.SetRegistry:input_type -> kild.node.v1.SetRegistryRequest
 	17, // 9: kild.node.v1.NodeAgentService.SetVia:input_type -> kild.node.v1.SetViaRequest
-	2,  // 10: kild.node.v1.NodeService.Join:output_type -> kild.node.v1.JoinResponse
-	4,  // 11: kild.node.v1.NodeService.Renew:output_type -> kild.node.v1.RenewResponse
-	6,  // 12: kild.node.v1.NodeService.ReportBlocked:output_type -> kild.node.v1.ReportBlockedResponse
-	11, // 13: kild.node.v1.NodeAgentService.Heartbeat:output_type -> kild.node.v1.HeartbeatResponse
-	14, // 14: kild.node.v1.NodeAgentService.Update:output_type -> kild.node.v1.UpdateResponse
-	16, // 15: kild.node.v1.NodeAgentService.SetRegistry:output_type -> kild.node.v1.SetRegistryResponse
-	18, // 16: kild.node.v1.NodeAgentService.SetVia:output_type -> kild.node.v1.SetViaResponse
-	10, // [10:17] is the sub-list for method output_type
-	3,  // [3:10] is the sub-list for method input_type
+	19, // 10: kild.node.v1.NodeAgentService.OpenProbe:input_type -> kild.node.v1.OpenProbeRequest
+	21, // 11: kild.node.v1.NodeAgentService.DialProbe:input_type -> kild.node.v1.DialProbeRequest
+	2,  // 12: kild.node.v1.NodeService.Join:output_type -> kild.node.v1.JoinResponse
+	4,  // 13: kild.node.v1.NodeService.Renew:output_type -> kild.node.v1.RenewResponse
+	6,  // 14: kild.node.v1.NodeService.ReportBlocked:output_type -> kild.node.v1.ReportBlockedResponse
+	11, // 15: kild.node.v1.NodeAgentService.Heartbeat:output_type -> kild.node.v1.HeartbeatResponse
+	14, // 16: kild.node.v1.NodeAgentService.Update:output_type -> kild.node.v1.UpdateResponse
+	16, // 17: kild.node.v1.NodeAgentService.SetRegistry:output_type -> kild.node.v1.SetRegistryResponse
+	18, // 18: kild.node.v1.NodeAgentService.SetVia:output_type -> kild.node.v1.SetViaResponse
+	20, // 19: kild.node.v1.NodeAgentService.OpenProbe:output_type -> kild.node.v1.OpenProbeResponse
+	22, // 20: kild.node.v1.NodeAgentService.DialProbe:output_type -> kild.node.v1.DialProbeResponse
+	12, // [12:21] is the sub-list for method output_type
+	3,  // [3:12] is the sub-list for method input_type
 	3,  // [3:3] is the sub-list for extension type_name
 	3,  // [3:3] is the sub-list for extension extendee
 	0,  // [0:3] is the sub-list for field type_name
@@ -1548,7 +1871,7 @@ func file_kild_node_v1_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_node_v1_node_proto_rawDesc), len(file_kild_node_v1_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   19,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

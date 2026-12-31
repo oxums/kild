@@ -89,6 +89,12 @@ const (
 	NodeAgentServiceSetRegistryProcedure = "/kild.node.v1.NodeAgentService/SetRegistry"
 	// NodeAgentServiceSetViaProcedure is the fully-qualified name of the NodeAgentService's SetVia RPC.
 	NodeAgentServiceSetViaProcedure = "/kild.node.v1.NodeAgentService/SetVia"
+	// NodeAgentServiceOpenProbeProcedure is the fully-qualified name of the NodeAgentService's
+	// OpenProbe RPC.
+	NodeAgentServiceOpenProbeProcedure = "/kild.node.v1.NodeAgentService/OpenProbe"
+	// NodeAgentServiceDialProbeProcedure is the fully-qualified name of the NodeAgentService's
+	// DialProbe RPC.
+	NodeAgentServiceDialProbeProcedure = "/kild.node.v1.NodeAgentService/DialProbe"
 )
 
 // NodeServiceClient is a client for the kild.node.v1.NodeService service.
@@ -247,6 +253,12 @@ type NodeAgentServiceClient interface {
 	// first and waits for the server's call on it. When that fails nothing changes,
 	// and the error says why.
 	SetVia(context.Context, *connect.Request[v1.SetViaRequest]) (*connect.Response[v1.SetViaResponse], error)
+	// Wait at a port of this machine for a secret question and answer it (D437), so
+	// that another machine can prove that people get there. The first message says
+	// how the port is; it closes when the call ends, or after open_ms.
+	OpenProbe(context.Context, *connect.Request[v1.OpenProbeRequest]) (*connect.ServerStreamForClient[v1.OpenProbeResponse], error)
+	// Ask that question at another machine's public address, and say what came back.
+	DialProbe(context.Context, *connect.Request[v1.DialProbeRequest]) (*connect.Response[v1.DialProbeResponse], error)
 }
 
 // NewNodeAgentServiceClient constructs a client for the kild.node.v1.NodeAgentService service. By
@@ -284,6 +296,18 @@ func NewNodeAgentServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(nodeAgentServiceMethods.ByName("SetVia")),
 			connect.WithClientOptions(opts...),
 		),
+		openProbe: connect.NewClient[v1.OpenProbeRequest, v1.OpenProbeResponse](
+			httpClient,
+			baseURL+NodeAgentServiceOpenProbeProcedure,
+			connect.WithSchema(nodeAgentServiceMethods.ByName("OpenProbe")),
+			connect.WithClientOptions(opts...),
+		),
+		dialProbe: connect.NewClient[v1.DialProbeRequest, v1.DialProbeResponse](
+			httpClient,
+			baseURL+NodeAgentServiceDialProbeProcedure,
+			connect.WithSchema(nodeAgentServiceMethods.ByName("DialProbe")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -293,6 +317,8 @@ type nodeAgentServiceClient struct {
 	update      *connect.Client[v1.UpdateRequest, v1.UpdateResponse]
 	setRegistry *connect.Client[v1.SetRegistryRequest, v1.SetRegistryResponse]
 	setVia      *connect.Client[v1.SetViaRequest, v1.SetViaResponse]
+	openProbe   *connect.Client[v1.OpenProbeRequest, v1.OpenProbeResponse]
+	dialProbe   *connect.Client[v1.DialProbeRequest, v1.DialProbeResponse]
 }
 
 // Heartbeat calls kild.node.v1.NodeAgentService.Heartbeat.
@@ -315,6 +341,16 @@ func (c *nodeAgentServiceClient) SetVia(ctx context.Context, req *connect.Reques
 	return c.setVia.CallUnary(ctx, req)
 }
 
+// OpenProbe calls kild.node.v1.NodeAgentService.OpenProbe.
+func (c *nodeAgentServiceClient) OpenProbe(ctx context.Context, req *connect.Request[v1.OpenProbeRequest]) (*connect.ServerStreamForClient[v1.OpenProbeResponse], error) {
+	return c.openProbe.CallServerStream(ctx, req)
+}
+
+// DialProbe calls kild.node.v1.NodeAgentService.DialProbe.
+func (c *nodeAgentServiceClient) DialProbe(ctx context.Context, req *connect.Request[v1.DialProbeRequest]) (*connect.Response[v1.DialProbeResponse], error) {
+	return c.dialProbe.CallUnary(ctx, req)
+}
+
 // NodeAgentServiceHandler is an implementation of the kild.node.v1.NodeAgentService service.
 type NodeAgentServiceHandler interface {
 	// The server's pulse on every connection, answered with the machine's use.
@@ -331,6 +367,12 @@ type NodeAgentServiceHandler interface {
 	// first and waits for the server's call on it. When that fails nothing changes,
 	// and the error says why.
 	SetVia(context.Context, *connect.Request[v1.SetViaRequest]) (*connect.Response[v1.SetViaResponse], error)
+	// Wait at a port of this machine for a secret question and answer it (D437), so
+	// that another machine can prove that people get there. The first message says
+	// how the port is; it closes when the call ends, or after open_ms.
+	OpenProbe(context.Context, *connect.Request[v1.OpenProbeRequest], *connect.ServerStream[v1.OpenProbeResponse]) error
+	// Ask that question at another machine's public address, and say what came back.
+	DialProbe(context.Context, *connect.Request[v1.DialProbeRequest]) (*connect.Response[v1.DialProbeResponse], error)
 }
 
 // NewNodeAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -364,6 +406,18 @@ func NewNodeAgentServiceHandler(svc NodeAgentServiceHandler, opts ...connect.Han
 		connect.WithSchema(nodeAgentServiceMethods.ByName("SetVia")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeAgentServiceOpenProbeHandler := connect.NewServerStreamHandler(
+		NodeAgentServiceOpenProbeProcedure,
+		svc.OpenProbe,
+		connect.WithSchema(nodeAgentServiceMethods.ByName("OpenProbe")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeAgentServiceDialProbeHandler := connect.NewUnaryHandler(
+		NodeAgentServiceDialProbeProcedure,
+		svc.DialProbe,
+		connect.WithSchema(nodeAgentServiceMethods.ByName("DialProbe")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.node.v1.NodeAgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeAgentServiceHeartbeatProcedure:
@@ -374,6 +428,10 @@ func NewNodeAgentServiceHandler(svc NodeAgentServiceHandler, opts ...connect.Han
 			nodeAgentServiceSetRegistryHandler.ServeHTTP(w, r)
 		case NodeAgentServiceSetViaProcedure:
 			nodeAgentServiceSetViaHandler.ServeHTTP(w, r)
+		case NodeAgentServiceOpenProbeProcedure:
+			nodeAgentServiceOpenProbeHandler.ServeHTTP(w, r)
+		case NodeAgentServiceDialProbeProcedure:
+			nodeAgentServiceDialProbeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -397,4 +455,12 @@ func (UnimplementedNodeAgentServiceHandler) SetRegistry(context.Context, *connec
 
 func (UnimplementedNodeAgentServiceHandler) SetVia(context.Context, *connect.Request[v1.SetViaRequest]) (*connect.Response[v1.SetViaResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.node.v1.NodeAgentService.SetVia is not implemented"))
+}
+
+func (UnimplementedNodeAgentServiceHandler) OpenProbe(context.Context, *connect.Request[v1.OpenProbeRequest], *connect.ServerStream[v1.OpenProbeResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.node.v1.NodeAgentService.OpenProbe is not implemented"))
+}
+
+func (UnimplementedNodeAgentServiceHandler) DialProbe(context.Context, *connect.Request[v1.DialProbeRequest]) (*connect.Response[v1.DialProbeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.node.v1.NodeAgentService.DialProbe is not implemented"))
 }

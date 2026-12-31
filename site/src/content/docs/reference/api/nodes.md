@@ -355,6 +355,7 @@ Operation id `get-node` · token or session
 | `arch` | `string` |  |  |
 | `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
+| `carriesPorts` | `boolean` | yes | TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
 | `checking` | `boolean` | yes |  |
@@ -372,6 +373,8 @@ Operation id `get-node` · token or session
 | `name` | `string` | yes |  |
 | `needsUpdate` | `boolean` | yes |  |
 | `os` | `string` |  |  |
+| `portName` | `string` |  | The name people connect to those ports by. |
+| `ports` | `CarriedPort[]` |  | Public ports that open here for services, wherever those run. |
 | `public` | `boolean` | yes | It accepts public traffic: a router runs on it, and the domains' DNS records can point to it. |
 | `publicAddresses` | `string[]` |  | Where visitors reach it, when that is not where its connection comes from. |
 | `region` | `string` |  | Which region it counts for when a service picks regions. |
@@ -413,8 +416,11 @@ Its id stays, and so does everything on it. Settings that name a node (sandbox.n
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `carriesPorts` | `boolean` |  | TCP and UDP ports of services that run on other machines may open on it. Off closes those that do, and asks first (428). |
+| `confirm` | `boolean` |  | Required when ports of services open on it and people could not connect by the address they have any more, or at all. |
 | `keep` | `boolean` |  | Use that address for the next nodes too (the setting cluster.advertise). Only once the node connects by it: 409 for one that is away. |
 | `name` | `string` |  | Empty: as it is. |
+| `portName` | `string` |  | The name people connect to those ports by, such as tcp.example.com. You make its DNS record. Empty text: the one Kild makes, else its address. |
 | `public` | `boolean` |  | It serves public traffic: a router runs there with the certificates of the names it serves, and its address is published. Only for machines you trust with those. |
 | `publicAddresses` | `string[]` |  | Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP or Tailscale. |
 | `region` | `string` |  | Which region it counts for, like eu-west: services can ask for replicas per region. Empty text: none. |
@@ -434,6 +440,7 @@ Its id stays, and so does everything on it. Settings that name a node (sandbox.n
 | `arch` | `string` |  |  |
 | `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
+| `carriesPorts` | `boolean` | yes | TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
 | `checking` | `boolean` | yes |  |
@@ -451,6 +458,8 @@ Its id stays, and so does everything on it. Settings that name a node (sandbox.n
 | `name` | `string` | yes |  |
 | `needsUpdate` | `boolean` | yes |  |
 | `os` | `string` |  |  |
+| `portName` | `string` |  | The name people connect to those ports by. |
+| `ports` | `CarriedPort[]` |  | Public ports that open here for services, wherever those run. |
 | `public` | `boolean` | yes | It accepts public traffic: a router runs on it, and the domains' DNS records can point to it. |
 | `publicAddresses` | `string[]` |  | Where visitors reach it, when that is not where its connection comes from. |
 | `region` | `string` |  | Which region it counts for when a service picks regions. |
@@ -497,6 +506,7 @@ Looks again at containerd, the network and gVisor, and starts a throwaway sandbo
 | `arch` | `string` |  |  |
 | `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
+| `carriesPorts` | `boolean` | yes | TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
 | `checking` | `boolean` | yes |  |
@@ -514,6 +524,8 @@ Looks again at containerd, the network and gVisor, and starts a throwaway sandbo
 | `name` | `string` | yes |  |
 | `needsUpdate` | `boolean` | yes |  |
 | `os` | `string` |  |  |
+| `portName` | `string` |  | The name people connect to those ports by. |
+| `ports` | `CarriedPort[]` |  | Public ports that open here for services, wherever those run. |
 | `public` | `boolean` | yes | It accepts public traffic: a router runs on it, and the domains' DNS records can point to it. |
 | `publicAddresses` | `string[]` |  | Where visitors reach it, when that is not where its connection comes from. |
 | `region` | `string` |  | Which region it counts for when a service picks regions. |
@@ -560,6 +572,7 @@ What runs there stays, and what is paused there may still wake up.
 | `arch` | `string` |  |  |
 | `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
+| `carriesPorts` | `boolean` | yes | TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
 | `checking` | `boolean` | yes |  |
@@ -577,6 +590,8 @@ What runs there stays, and what is paused there may still wake up.
 | `name` | `string` | yes |  |
 | `needsUpdate` | `boolean` | yes |  |
 | `os` | `string` |  |  |
+| `portName` | `string` |  | The name people connect to those ports by. |
+| `ports` | `CarriedPort[]` |  | Public ports that open here for services, wherever those run. |
 | `public` | `boolean` | yes | It accepts public traffic: a router runs on it, and the domains' DNS records can point to it. |
 | `publicAddresses` | `string[]` |  | Where visitors reach it, when that is not where its connection comes from. |
 | `region` | `string` |  | Which region it counts for when a service picks regions. |
@@ -626,6 +641,7 @@ Closes it for new work, starts its services on other nodes without a gap, and pa
 | `arch` | `string` |  |  |
 | `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
+| `carriesPorts` | `boolean` | yes | TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
 | `checking` | `boolean` | yes |  |
@@ -643,6 +659,8 @@ Closes it for new work, starts its services on other nodes without a gap, and pa
 | `name` | `string` | yes |  |
 | `needsUpdate` | `boolean` | yes |  |
 | `os` | `string` |  |  |
+| `portName` | `string` |  | The name people connect to those ports by. |
+| `ports` | `CarriedPort[]` |  | Public ports that open here for services, wherever those run. |
 | `public` | `boolean` | yes | It accepts public traffic: a router runs on it, and the domains' DNS records can point to it. |
 | `publicAddresses` | `string[]` |  | Where visitors reach it, when that is not where its connection comes from. |
 | `region` | `string` |  | Which region it counts for when a service picks regions. |
@@ -733,14 +751,14 @@ PUT /v1/nodes/{id}/role
 
 Operation id `set-node-role` · token or session
 
-Running services, building images, or both. An image is built on a machine that may build and has the processor the image is for, else on one that emulates it, and Kild brings it to where it runs. A machine that builds sees the source code, the build secrets and the logins for private base images of what it builds. What runs there stays, and a build there ends as it would have. For the server's own machine this sets placement.use_server and build.nodes.use_server. In the audit log: node.role.
+Running services, building images, or both. An image is built on a machine that may build and has the processor the image is for, else on one that emulates it, and Kild brings it to where it runs. A machine that builds sees the source code, the build secrets and the logins for private base images of what it builds. What runs there stays, and a build there ends as it would have. Public ports of services that run elsewhere close on a machine that only builds, unless carriesPorts is on for it (update-node-settings). For the server's own machine this sets placement.use_server and build.nodes.use_server. In the audit log: node.role.
 
 ### Parameters
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | `string` | yes | A node's id or name, or server. |
-| `confirm` | query | `boolean` |  | Required when the machine begins to build, ends running services, or is the last one for what it stops doing. The answer without it says what that means (428). |
+| `confirm` | query | `boolean` |  | Required when the machine begins to build, ends running services, closes public ports, or is the last one for what it stops doing. The answer without it says what that means (428). |
 
 ### Request body
 
@@ -765,6 +783,7 @@ Running services, building images, or both. An image is built on a machine that 
 | `arch` | `string` |  |  |
 | `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
+| `carriesPorts` | `boolean` | yes | TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
 | `checking` | `boolean` | yes |  |
@@ -782,6 +801,8 @@ Running services, building images, or both. An image is built on a machine that 
 | `name` | `string` | yes |  |
 | `needsUpdate` | `boolean` | yes |  |
 | `os` | `string` |  |  |
+| `portName` | `string` |  | The name people connect to those ports by. |
+| `ports` | `CarriedPort[]` |  | Public ports that open here for services, wherever those run. |
 | `public` | `boolean` | yes | It accepts public traffic: a router runs on it, and the domains' DNS records can point to it. |
 | `publicAddresses` | `string[]` |  | Where visitors reach it, when that is not where its connection comes from. |
 | `region` | `string` |  | Which region it counts for when a service picks regions. |
@@ -828,6 +849,7 @@ Also ends a drain.
 | `arch` | `string` |  |  |
 | `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
+| `carriesPorts` | `boolean` | yes | TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
 | `checking` | `boolean` | yes |  |
@@ -845,6 +867,8 @@ Also ends a drain.
 | `name` | `string` | yes |  |
 | `needsUpdate` | `boolean` | yes |  |
 | `os` | `string` |  |  |
+| `portName` | `string` |  | The name people connect to those ports by. |
+| `ports` | `CarriedPort[]` |  | Public ports that open here for services, wherever those run. |
 | `public` | `boolean` | yes | It accepts public traffic: a router runs on it, and the domains' DNS records can point to it. |
 | `publicAddresses` | `string[]` |  | Where visitors reach it, when that is not where its connection comes from. |
 | `region` | `string` |  | Which region it counts for when a service picks regions. |
@@ -891,6 +915,7 @@ One node at a time. Its sandboxes keep running while its agent restarts.
 | `arch` | `string` |  |  |
 | `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
+| `carriesPorts` | `boolean` | yes | TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
 | `checking` | `boolean` | yes |  |
@@ -908,6 +933,8 @@ One node at a time. Its sandboxes keep running while its agent restarts.
 | `name` | `string` | yes |  |
 | `needsUpdate` | `boolean` | yes |  |
 | `os` | `string` |  |  |
+| `portName` | `string` |  | The name people connect to those ports by. |
+| `ports` | `CarriedPort[]` |  | Public ports that open here for services, wherever those run. |
 | `public` | `boolean` | yes | It accepts public traffic: a router runs on it, and the domains' DNS records can point to it. |
 | `publicAddresses` | `string[]` |  | Where visitors reach it, when that is not where its connection comes from. |
 | `region` | `string` |  | Which region it counts for when a service picks regions. |

@@ -2968,6 +2968,25 @@ export type CaptureUrlView = {
     warning?: string;
 };
 
+export type CarriedPort = {
+    environmentId: string;
+    kind: 'tcp' | 'udp';
+    /**
+     * The service.
+     */
+    name: string;
+    /**
+     * The public port.
+     */
+    port: number;
+    projectId: string;
+    resourceId: string;
+    /**
+     * As at the service (routePorts).
+     */
+    state?: string;
+};
+
 export type CatalogFunction = {
     description: string;
     name: string;
@@ -14601,6 +14620,10 @@ export type Node = {
      */
     builds?: NodesCheck;
     /**
+     * TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds.
+     */
+    carriesPorts: boolean;
+    /**
      * Nodes renew it on their own.
      */
     certificateExpiresAt?: string;
@@ -14629,6 +14652,14 @@ export type Node = {
     name: string;
     needsUpdate: boolean;
     os?: string;
+    /**
+     * The name people connect to those ports by.
+     */
+    portName?: string;
+    /**
+     * Public ports that open here for services, wherever those run.
+     */
+    ports?: Array<CarriedPort>;
     /**
      * It accepts public traffic: a router runs on it, and the domains' DNS records can point to it.
      */
@@ -14830,6 +14861,14 @@ export type NodeRemoveOutBody = {
 
 export type NodeRenameInBody = {
     /**
+     * TCP and UDP ports of services that run on other machines may open on it. Off closes those that do, and asks first (428).
+     */
+    carriesPorts?: boolean;
+    /**
+     * Required when ports of services open on it and people could not connect by the address they have any more, or at all.
+     */
+    confirm?: boolean;
+    /**
      * Use that address for the next nodes too (the setting cluster.advertise). Only once the node connects by it: 409 for one that is away.
      */
     keep?: boolean;
@@ -14837,6 +14876,10 @@ export type NodeRenameInBody = {
      * Empty: as it is.
      */
     name?: string;
+    /**
+     * The name people connect to those ports by, such as tcp.example.com. You make its DNS record. Empty text: the one Kild makes, else its address.
+     */
+    portName?: string;
     /**
      * It serves public traffic: a router runs there with the certificates of the names it serves, and its address is published. Only for machines you trust with those.
      */
@@ -16260,6 +16303,64 @@ export type PortExpose = {
     via?: string;
 };
 
+export type PortServer = {
+    /**
+     * Where people would connect: host:port, or only the host while no port is given. Missing while Kild does not know it.
+     */
+    address?: string;
+    /**
+     * When it was tried.
+     */
+    checkedAt?: string;
+    /**
+     * The command that fixes it.
+     */
+    command?: string;
+    /**
+     * By the newest settings the port is open there now.
+     */
+    current: boolean;
+    /**
+     * What the way from there to where the service runs adds to every round trip. Missing: none, or not measured yet.
+     */
+    delayMs?: number;
+    /**
+     * The two servers talk directly. false: through a third one, or over a node's own connection to the server, which is slow for UDP.
+     */
+    direct: boolean;
+    fix?: string;
+    /**
+     * For via. server: the one Kild itself runs on, where a port opens without via.
+     */
+    id: string;
+    name: string;
+    /**
+     * The server to run the command on. Missing: wherever you use the CLI.
+     */
+    on?: string;
+    reason?: string;
+    region?: string;
+    /**
+     * The service runs there, so its traffic does not cross the network between the servers.
+     */
+    runsHere: boolean;
+    /**
+     * reached: another server of this Kild got to it from outside; not_reached: it tried and did not; not_checked: nobody could try, reason says why; taken: another program there has the port; not_allowed: an admin turned it off for this server or for all; offline: it is not connected, or cannot send anything to where the service runs.
+     */
+    state: 'reached' | 'not_reached' | 'not_checked' | 'taken' | 'not_allowed' | 'offline';
+    /**
+     * The port can open there and is not known to be out of reach: reached, or not_checked.
+     */
+    usable: boolean;
+};
+
+export type PortServersOutBody = {
+    /**
+     * Best first. The first one that is usable is the one to offer.
+     */
+    items: Array<PortServer>;
+};
+
 export type PortTest = {
     at: string;
     checks: Array<PortCheck> | null;
@@ -16276,7 +16377,7 @@ export type PortTest = {
     /**
      * The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port.
      */
-    state: 'listening' | 'no_replica' | 'asleep' | 'starting' | 'refusing' | 'proxied' | 'closed' | 'error' | 'not_running';
+    state: 'listening' | 'no_replica' | 'asleep' | 'starting' | 'refusing' | 'proxied' | 'unreachable' | 'closed' | 'error' | 'not_running';
     status?: RoutePort;
 };
 
@@ -19534,11 +19635,15 @@ export type RoutePort = {
      */
     active: number;
     /**
-     * Only when proxied: the message of appState.
+     * Where people connect, host:port. Missing while Kild does not know that server's public address.
+     */
+    address?: string;
+    /**
+     * Only when proxied or unreachable: the message of appState.
      */
     appMessage?: string;
     /**
-     * Only when proxied: what the state would be if its name led here.
+     * Only when proxied or unreachable: what the state would be if people got to it.
      */
     appState?: 'listening' | 'starting' | 'refusing';
     checkedAt: string;
@@ -19589,9 +19694,17 @@ export type RoutePort = {
      */
     router: string;
     /**
-     * listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); starting: open, the service started and its app does not listen yet (it turns to listening by itself); refusing: open, but the app does not answer (nothing listens for longer than the health check timeout or since it stopped listening, or it refused the last connection); proxied: open, but nobody can connect by its name, which leads to Cloudflare's proxy or a tunnel (websites only); closed: closed on purpose, only the service's HTTP addresses reach it; error: not open, or the router can't be reached.
+     * listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's port that nothing wakes it by (UDP, or a port that another server carries); starting: open, the service started and its app does not listen yet, or the server it goes through is opening it (it turns to listening by itself); refusing: open, but the app does not answer (nothing listens for longer than the health check timeout or since it stopped listening, or it refused the last connection); proxied: open, but nobody can connect by its name, which leads to Cloudflare's proxy or a tunnel (websites only); unreachable: nobody from outside gets to it, another server tried or the server it goes through is away; closed: closed on purpose, only the service's HTTP addresses reach it; error: not open, or the router can't be reached.
      */
-    state: 'listening' | 'no_replica' | 'asleep' | 'starting' | 'refusing' | 'proxied' | 'closed' | 'error';
+    state: 'listening' | 'no_replica' | 'asleep' | 'starting' | 'refusing' | 'proxied' | 'unreachable' | 'closed' | 'error';
+    /**
+     * The server the port is open on instead of this one: a node's id (config.domains, via). Missing: this server, and the nodes that accept public traffic.
+     */
+    via?: string;
+    /**
+     * Its name.
+     */
+    viaName?: string;
 };
 
 export type RouterError = {
@@ -44187,7 +44300,7 @@ export type SetNodeRoleData = {
     };
     query?: {
         /**
-         * Required when the machine begins to build, ends running services, or is the last one for what it stops doing. The answer without it says what that means (428).
+         * Required when the machine begins to build, ends running services, closes public ports, or is the last one for what it stops doing. The answer without it says what that means (428).
          */
         confirm?: boolean;
     };
@@ -52246,6 +52359,46 @@ export type ListResourcePortsResponses = {
 };
 
 export type ListResourcePortsResponse = ListResourcePortsResponses[keyof ListResourcePortsResponses];
+
+export type ListPortServersData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id. One that is only staged works too.
+         */
+        id: string;
+    };
+    query?: {
+        kind?: 'tcp' | 'udp';
+        /**
+         * The public port. 0 or missing: one that is not picked yet, so any free one is tried.
+         */
+        port?: number;
+        /**
+         * Try every server again. Else answers younger than net.ports.via.check_age are used.
+         */
+        check?: boolean;
+    };
+    url: '/v1/resources/{id}/ports/servers';
+};
+
+export type ListPortServersErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListPortServersError = ListPortServersErrors[keyof ListPortServersErrors];
+
+export type ListPortServersResponses = {
+    /**
+     * OK
+     */
+    200: PortServersOutBody;
+};
+
+export type ListPortServersResponse = ListPortServersResponses[keyof ListPortServersResponses];
 
 export type TestResourcePortData = {
     body?: never;

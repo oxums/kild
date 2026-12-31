@@ -766,6 +766,167 @@ export declare type SetViaResponse = Message<"kild.node.v1.SetViaResponse"> & {
 export declare const SetViaResponseSchema: GenMessage<SetViaResponse>;
 
 /**
+ * @generated from message kild.node.v1.OpenProbeRequest
+ */
+export declare type OpenProbeRequest = Message<"kild.node.v1.OpenProbeRequest"> & {
+  /**
+   * tcp or udp
+   *
+   * @generated from field: string protocol = 1;
+   */
+  protocol: string;
+
+  /**
+   * 0: any free one from low to high
+   *
+   * @generated from field: uint32 port = 2;
+   */
+  port: number;
+
+  /**
+   * @generated from field: uint32 low = 3;
+   */
+  low: number;
+
+  /**
+   * @generated from field: uint32 high = 4;
+   */
+  high: number;
+
+  /**
+   * 96 random bytes: longer than what is sent back, so the port multiplies nobody's traffic
+   *
+   * @generated from field: bytes question = 5;
+   */
+  question: Uint8Array;
+
+  /**
+   * 32 random bytes. Behind them goes the address the question came from
+   *
+   * @generated from field: bytes answer = 6;
+   */
+  answer: Uint8Array;
+
+  /**
+   * @generated from field: uint32 open_ms = 7;
+   */
+  openMs: number;
+
+  /**
+   * how long a client of a port that is open for a service may be held up meanwhile
+   *
+   * @generated from field: uint32 peek_ms = 8;
+   */
+  peekMs: number;
+};
+
+/**
+ * Describes the message kild.node.v1.OpenProbeRequest.
+ * Use `create(OpenProbeRequestSchema)` to create a new message.
+ */
+export declare const OpenProbeRequestSchema: GenMessage<OpenProbeRequest>;
+
+/**
+ * @generated from message kild.node.v1.OpenProbeResponse
+ */
+export declare type OpenProbeResponse = Message<"kild.node.v1.OpenProbeResponse"> & {
+  /**
+   * the one that waits; 0: none
+   *
+   * @generated from field: uint32 port = 1;
+   */
+  port: number;
+
+  /**
+   * another program has it
+   *
+   * @generated from field: bool taken = 2;
+   */
+  taken: boolean;
+
+  /**
+   * which, where the agent can see that
+   *
+   * @generated from field: string owner = 3;
+   */
+  owner: string;
+
+  /**
+   * why else it does not wait
+   *
+   * @generated from field: string problem = 4;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message kild.node.v1.OpenProbeResponse.
+ * Use `create(OpenProbeResponseSchema)` to create a new message.
+ */
+export declare const OpenProbeResponseSchema: GenMessage<OpenProbeResponse>;
+
+/**
+ * @generated from message kild.node.v1.DialProbeRequest
+ */
+export declare type DialProbeRequest = Message<"kild.node.v1.DialProbeRequest"> & {
+  /**
+   * tcp or udp
+   *
+   * @generated from field: string protocol = 1;
+   */
+  protocol: string;
+
+  /**
+   * IP address and port, never one of the machine that dials
+   *
+   * @generated from field: string address = 2;
+   */
+  address: string;
+
+  /**
+   * @generated from field: bytes question = 3;
+   */
+  question: Uint8Array;
+
+  /**
+   * @generated from field: uint32 timeout_ms = 4;
+   */
+  timeoutMs: number;
+};
+
+/**
+ * Describes the message kild.node.v1.DialProbeRequest.
+ * Use `create(DialProbeRequestSchema)` to create a new message.
+ */
+export declare const DialProbeRequestSchema: GenMessage<DialProbeRequest>;
+
+/**
+ * @generated from message kild.node.v1.DialProbeResponse
+ */
+export declare type DialProbeResponse = Message<"kild.node.v1.DialProbeResponse"> & {
+  /**
+   * answered, refused, silent, or no_route: this machine has no way to that kind
+   * of address, which says nothing about the other one
+   *
+   * @generated from field: string met = 1;
+   */
+  met: string;
+
+  /**
+   * what came back. Only the server knows whether it is the right one
+   *
+   * @generated from field: bytes answer = 2;
+   */
+  answer: Uint8Array;
+};
+
+/**
+ * Describes the message kild.node.v1.DialProbeResponse.
+ * Use `create(DialProbeResponseSchema)` to create a new message.
+ */
+export declare const DialProbeResponseSchema: GenMessage<DialProbeResponse>;
+
+/**
  * @generated from service kild.node.v1.NodeService
  */
 export declare const NodeService: GenService<{
@@ -856,6 +1017,28 @@ export declare const NodeAgentService: GenService<{
     methodKind: "unary";
     input: typeof SetViaRequestSchema;
     output: typeof SetViaResponseSchema;
+  },
+  /**
+   * Wait at a port of this machine for a secret question and answer it (D437), so
+   * that another machine can prove that people get there. The first message says
+   * how the port is; it closes when the call ends, or after open_ms.
+   *
+   * @generated from rpc kild.node.v1.NodeAgentService.OpenProbe
+   */
+  openProbe: {
+    methodKind: "server_streaming";
+    input: typeof OpenProbeRequestSchema;
+    output: typeof OpenProbeResponseSchema;
+  },
+  /**
+   * Ask that question at another machine's public address, and say what came back.
+   *
+   * @generated from rpc kild.node.v1.NodeAgentService.DialProbe
+   */
+  dialProbe: {
+    methodKind: "unary";
+    input: typeof DialProbeRequestSchema;
+    output: typeof DialProbeResponseSchema;
   },
 }>;
 

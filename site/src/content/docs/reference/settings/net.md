@@ -37,6 +37,137 @@ How often Kild looks up in DNS where the names of public TCP and UDP ports lead.
 | Scopes | instance |
 | Environment | `KILD_NET_PORTS_NAME_CHECK` |
 
+### `net.ports.via.check_age`
+
+**Reuse a check for** · _advanced_
+
+How long an answer to "do people get to this server?" counts when somebody picks a server for a port. A port that says nobody gets to it is tried again after this long too.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `120000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_CHECK_AGE` |
+
+### `net.ports.via.check_at_once`
+
+**Checks at once** · _advanced_
+
+How many ports of one server are checked at the same time. A check that finds no room for as long as one may take does not begin.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `4` |
+| Range | 1 – 100 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_CHECK_AT_ONCE` |
+
+### `net.ports.via.check_interval`
+
+**Check public ports from outside every**
+
+With a second server: how often another server of this Kild tries to reach the public TCP and UDP ports that are open, so that a port nobody gets to says so. The app behind the port does not notice. 0: never.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_CHECK_INTERVAL` |
+
+### `net.ports.via.check_timeout`
+
+**Give up on a check after** · _advanced_
+
+How long one server waits for an answer from another one's public port before it counts as not reachable.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3000` |
+| Unit | ms |
+| Range | 200 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_CHECK_TIMEOUT` |
+
+### `net.ports.via.enabled`
+
+**Ports through another server**
+
+A public TCP or UDP port may open on another server of this Kild, which sends the traffic on to where the service runs: for a service on a machine that nobody outside can reach. Off: ports that are open on another server carry nothing until this is on again.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_ENABLED` |
+
+### `net.ports.via.failures`
+
+**Failed checks before a port counts as not reachable** · _advanced_
+
+A single failed check may be the network's fault for a moment, so a port says so only after this many in a row.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2` |
+| Range | 1 – 100 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_FAILURES` |
+
+### `net.ports.via.peek`
+
+**Longest wait of a visitor during a check** · _advanced_
+
+While a port that is in use is checked, its router looks whether a new TCP connection is the check. A visitor who says nothing at first, as a client of MySQL does, waits this long before the app gets the connection.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300` |
+| Unit | ms |
+| Range | 20 – 5000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_PEEK` |
+
+### `net.ports.via.probe_open`
+
+**Longest check** · _advanced_
+
+How long a server may keep a port open for a check, with all its addresses and all servers that try it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 1000 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_PROBE_OPEN` |
+
+### `net.ports.via.retry`
+
+**Try a failed check again after** · _advanced_
+
+A port that a check just did not get to is tried again after this long, until that happened often enough in a row to say so. Checks that fail closer together count as one.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 1000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_RETRY` |
+
 ### `net.publish.capabilities_timeout`
 
 **Tunnel name lookup timeout** · _advanced_

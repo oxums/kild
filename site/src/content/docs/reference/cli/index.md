@@ -399,6 +399,9 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild peers watch`](/reference/cli/kild-peers-watch/) | Be told when it is silent, and when it is back |
 | [`kild plan`](/reference/cli/kild-plan/) | Show what kild apply would change |
 | [`kild platforms`](/reference/cli/kild-platforms/) | Which CPU architectures an image has builds for |
+| [`kild ports`](/reference/cli/kild-ports/) | Public TCP and UDP ports, how they are, and which server each opens on |
+| [`kild ports servers`](/reference/cli/kild-ports-servers/) | Which servers a port could open on, and whether people outside get to them |
+| [`kild ports via`](/reference/cli/kild-ports-via/) | Open a public port on another server, or on this one again (--here) |
 | [`kild preview`](/reference/cli/kild-preview/) | PR environments: list, approve fork PRs, remove |
 | [`kild preview approve`](/reference/cli/kild-preview-approve/) | Build a fork PR's current commit (without secrets or build cache) |
 | [`kild preview enable`](/reference/cli/kild-preview-enable/) | Create PR environments for the linked project's new pull requests |

@@ -43,6 +43,7 @@ Set on the component instance (Settings › Components).
 | `httpPort` | integer | `80` | HTTP port: Plain HTTP: redirects to HTTPS and answers ACME HTTP-01 challenges. Ports below 1024 need root or CAP_NET_BIND_SERVICE. (range 1 – 65535) |
 | `httpsPort` | integer | `443` | HTTPS port (range 1 – 65535) |
 | `bindHost` | string | `""` | Listen address: Empty: every address of the host. (advanced) |
+| `portsOnly` | boolean | `false` | TCP and UDP ports only: On a node that only carries ports of services: this router serves no websites and opens neither the HTTP nor the HTTPS port, so another web server on the machine can keep both. Kild sets it by itself. (advanced) |
 | `dialTimeoutMillis` | integer | `5000` | Upstream connect timeout (unit ms; range 100 – 120000; advanced) |
 | `fallbackFailMillis` | integer | `10000` | Fallback skip time: When the webhook inspector's recorder in front of a service cannot be reached, requests go straight to the service and the recorder is skipped this long before it is tried again. (unit ms; range 100 – 600000; advanced) |
 | `gracePeriodMillis` | integer | `30000` | Reload grace period: After a route change, requests still running on the previous config get this long to finish before they are cut (Caddy's grace_period). 0: wait forever. (unit ms; range 0 – 86400000; advanced) |

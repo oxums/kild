@@ -1,10 +1,15 @@
 package parity
 
 import (
+	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
 	"github.com/lu2000luk/kild/core/tailscale"
@@ -147,4 +152,68 @@ func TestNodesTailscale(t *testing.T) {
 		t.Errorf("it connects over %q", n.Via)
 	}
 	c.ok(t, "DELETE", "/v1/nodes/rome?confirm=rome", nil, nil)
+}
+
+// The tailnet alone (D464, D465): Tailscale's API is tailscaletest's, and the server's
+// address on that tailnet is another one of loopback.
+func TestNodesTailnetAlone(t *testing.T) {
+	c := item(t, "nodes.tailnet")
+	port, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := tailscaletest.Running()
+	st.Status.Self.TailscaleIPs = []string{"127.0.0.2"}
+	cli, _ := fakeTailscale(t, st)
+	opsSet(t, c, "doctor.tailscale.cli", cli)
+	opsSet(t, c, "cluster.listen.default", "127.0.0.1:"+strconv.Itoa(port))
+	opsSet(t, c, "cluster.advertise", "127.0.0.1") // the second machine is this one
+	opsSet(t, c, "images.platforms.warn", false)
+
+	api := tailscaletest.NewAPI(t)
+	var ci struct{ ID string }
+	name := fmt.Sprintf("Parity keys %d", seq.Add(1))
+	c.ok(t, "POST", "/v1/components", map[string]any{"component": "n/ts", "name": name,
+		"config": map[string]any{"cliPath": cli, "oauthClientId": "client", "oauthClientSecret": tailscaletest.Secret, "apiBase": api.URL}}, &ci)
+	t.Cleanup(func() { _ = c.call("DELETE", "/v1/components/"+ci.ID+"?confirm="+url.QueryEscape(name), nil, nil) })
+
+	type command struct {
+		ID, Token, Command, SignInProblem string
+		Servers                           []string
+	}
+	var join command
+	c.ok(t, "POST", "/v1/nodes/join-tokens", map[string]any{"name": "oslo", "via": "tcp"}, &join)
+	nodetest.Join(t, join.Token, join.Servers[:1], "oslo.example", func(m *nodetest.Machine) { m.Via = "tcp" })
+	eventually(t, func() string { return "the node never was ready" }, func() bool {
+		var n struct{ State string }
+		c.ok(t, "GET", "/v1/nodes/oslo", nil, &n)
+		return n.State == "ready"
+	})
+	const listen = "/v1/config/instance/cluster.listen"
+	c.fails(t, http.StatusPreconditionRequired, "confirmation_required", "PUT", listen, map[string]any{"value": "tailscale"})
+	t.Cleanup(func() { _ = c.call("DELETE", listen, nil, nil) })
+	c.ok(t, "PUT", listen, map[string]any{"value": "tailscale", "confirm": true}, nil)
+	open := func(ip string) bool {
+		conn, err := net.DialTimeout("tcp", ip+":"+strconv.Itoa(port), time.Second)
+		if err == nil {
+			_ = conn.Close()
+		}
+		return err == nil
+	}
+	eventually(t, func() string { return "the port never moved to the tailnet" }, func() bool { return open("127.0.0.2") && !open("127.0.0.1") })
+
+	var signs command
+	c.ok(t, "POST", "/v1/nodes/join-tokens", map[string]any{"via": "tailscale", "signIn": true}, &signs)
+	if len(api.Keys()) != 1 || !strings.Contains(signs.Command, "KILD_TAILSCALE_KEY="+api.Keys()[0].Key+" ") {
+		t.Fatalf("the command: %+v", signs)
+	}
+	for _, path := range []string{"/v1/nodes", "/v1/nodes/join-tokens/" + signs.ID, "/v1/audit?limit=50"} {
+		var said json.RawMessage
+		if c.ok(t, "GET", path, nil, &said); strings.Contains(string(said), api.Keys()[0].Key) {
+			t.Errorf("GET %s has the key", path)
+		}
+	}
+	c.ok(t, "DELETE", "/v1/nodes/join-tokens/"+signs.ID, nil, nil)
+	eventually(t, func() string { return "the key outlived its command" }, func() bool { return api.Keys()[0].Revoked })
+	c.ok(t, "DELETE", "/v1/nodes/oslo?confirm=oslo", nil, nil)
 }

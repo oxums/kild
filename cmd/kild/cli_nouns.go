@@ -784,9 +784,35 @@ func (cs apiChangeset) of(resID string) []apiChange {
 	return out
 }
 
+// made reports whether a staged change is one that an edit makes. Of variables, a
+// delete and the like every one counts: those are never applied as they are staged.
+// The first setting of a service is staged as its whole config or spec, and a service
+// that is new itself without any path.
+func (ch apiChange) made(edit map[string]any) bool {
+	patch, _ := edit["patch"].(map[string]any)
+	paths := []string{"", "spec"}
+	for k, v := range patch {
+		cfg, ok := v.(map[string]any)
+		if k != "name" && (k != "config" || !ok) {
+			return true
+		}
+		paths = append(paths, k)
+		for key := range cfg {
+			paths = append(paths, "config."+key)
+		}
+	}
+	return len(patch) == 0 || slices.Contains(paths, ch.Path)
+}
+
+// restarts reports whether applying what is staged of a resource starts it anew.
+func (cs apiChangeset) restarts(resID string) bool {
+	return slices.ContainsFunc(cs.of(resID), func(ch apiChange) bool { return ch.Impact != "none" })
+}
+
 // editOpts: every edit applies at once (only that change) unless --stage (D171).
 type editOpts struct {
 	stage, noDeploy bool
+	calm            bool // it restarts nothing: beside staged changes that would, it stays in the draft with them
 	message         string
 }
 
@@ -821,10 +847,10 @@ func (s *scope) edit(e apiEnv, resID string, change map[string]any, destructive 
 	if err := s.c.do(s.cmd.Context(), http.MethodPost, envPath(e.ID, "/changeset/changes"), nil, change, &cs); err != nil {
 		return nil, err
 	}
-	if len(cs.of(resID)) == 0 { // applied as it was staged (envs.changes.instant_apply), or it undid a staged change
+	if !slices.ContainsFunc(cs.of(resID), func(ch apiChange) bool { return ch.made(change) }) { // applied as it was staged (envs.changes.instant_apply), or it undid a staged change; what else waits there is not this command's
 		return &applyResult{Instant: true}, nil
 	}
-	if o.stage {
+	if o.stage || o.calm && cs.restarts(resID) {
 		return &applyResult{Staged: true}, nil
 	}
 	return s.apply(e, []string{resID}, destructive, o)

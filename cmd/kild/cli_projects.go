@@ -254,11 +254,13 @@ kild environment staging rename qa. Note: kild env is kild variables.`
 	root.AddCommand(verb(list))
 }
 
+// quoteArg is s as one word of a shell: people paste these lines, and whoever may
+// name a service must not have a command run that way.
 func quoteArg(s string) string {
-	if s == "" || strings.ContainsAny(s, " \t'\"$`\\") {
-		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-") == "" {
+		return s
 	}
-	return s
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func projectList(cmd *cobra.Command, _ string) error {

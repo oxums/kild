@@ -15,10 +15,36 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
+// changeNode sends a node its new settings. It asks first when the server wants
+// that: public ports of services open there. again is the command, for a script.
+func changeNode(ctx context.Context, c *apiClient, ref string, body map[string]any, again string) error {
+	var raw json.RawMessage
+	send := func() error {
+		sp := stderr.spin("node", "Asking "+ref+"…") // again after a question: a change of way takes some seconds
+		defer sp.end(gNone, "")
+		return c.do(ctx, http.MethodPatch, nodePath(ref, ""), nil, body, &raw)
+	}
+	err := withAddress(ctx, c, body, send)
+	var ce *cliError
+	if errors.As(err, &ce) && ce.Code == "confirmation_required" {
+		why, _, _ := strings.Cut(ce.Why, " Repeat the request with")
+		if ok, err := mustConfirm("ports", why+" Go on?", again); err != nil || !ok {
+			return err
+		}
+		body["confirm"] = true
+		err = withAddress(ctx, c, body, send)
+	}
+	if err != nil {
+		return err
+	}
+	return printNode(raw)
+}
+
 func nodeSetCommand() *cobra.Command {
-	var region string
+	var region, carries, portName string
 	var public bool
 	var addresses []string
 	var how nodeVia
@@ -30,6 +56,12 @@ publishes the machine's address in the DNS records Kild manages. Whoever control
 that machine can read and change the traffic of those names: use it only for
 machines you trust. --address says where visitors reach it, when that is not the
 address its connection comes from, or it is connected over HTTP or Tailscale.
+
+--carries-ports lets public TCP and UDP ports of services on other machines open
+on it (kild ports via), which gives it the traffic of those ports and nothing
+else. --port-name is the name people connect to them by: make its DNS record lead
+to the machine, without a proxy. Without one Kild uses the name it makes itself,
+or the machine's address.
 
 --via changes how the machine connects: tcp is faster, http works without an open
 port, tailscale is tcp over the tailnet both machines are on. The machine proves
@@ -43,6 +75,8 @@ http lets the machine go on that waits with it.`,
   kild nodes set berlin-1 --via tailscale
   kild nodes set berlin-1 --public --address 203.0.113.7
   kild nodes set berlin-1 --public=false
+  kild nodes set berlin-1 --port-name tcp.example.com
+  kild nodes set berlin-1 --carries-ports off
   kild nodes set server --region eu-west`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -61,6 +95,15 @@ http lets the machine go on that waits with it.`,
 					}
 				}
 				body["publicAddresses"] = list
+			}
+			if cmd.Flags().Changed("carries-ports") {
+				if carries = strings.ToLower(carries); carries != "on" && carries != "off" {
+					return &cliError{What: fmt.Sprintf("--carries-ports is on or off, not %q", carries), Why: "On: ports of services on other machines may open on it.", Fix: "For example:", Cmd: "kild nodes set " + quoteArg(args[0]) + " --carries-ports on", Code: "usage"}
+				}
+				body["carriesPorts"] = carries == "on"
+			}
+			if cmd.Flags().Changed("port-name") {
+				body["portName"] = strings.TrimSpace(portName)
 			}
 			if err := how.into(body, "kild nodes set "+args[0]); err != nil {
 				return err
@@ -95,21 +138,24 @@ http lets the machine go on that waits with it.`,
 				stderr.step("way", gOK, t.Blocked.next())
 				return nil
 			}
-			var raw json.RawMessage
-			err = withAddress(cmd.Context(), c, body, func() error {
-				sp := stderr.spin("node", "Asking "+args[0]+"…") // again after a question: a change of way takes some seconds
-				defer sp.end(gNone, "")
-				return c.do(cmd.Context(), http.MethodPatch, nodePath(args[0], ""), nil, body, &raw)
+			again := "kild nodes set " + quoteArg(args[0])
+			cmd.LocalFlags().VisitAll(func(f *pflag.Flag) { // Visit finds none: the set is made anew for every call
+				switch {
+				case !f.Changed, f.Name == "token": // a secret
+				case f.Name == "address":
+					again += " --address " + quoteArg(strings.Join(addresses, ","))
+				default:
+					again += " --" + f.Name + "=" + quoteArg(f.Value.String())
+				}
 			})
-			if err != nil {
-				return err
-			}
-			return printNode(raw)
+			return changeNode(cmd.Context(), c, args[0], body, again)
 		},
 	}
 	how.flags(c)
 	c.Flags().StringVar(&region, "region", "", `where the machine is, such as eu-west ("" for none)`)
 	c.Flags().BoolVar(&public, "public", false, "it serves public traffic (--public=false: no longer)")
+	c.Flags().StringVar(&carries, "carries-ports", "", "on or off: public ports of services on other machines may open on it")
+	c.Flags().StringVar(&portName, "port-name", "", `the name people connect to those ports by, such as tcp.example.com ("": Kild's own, or its address)`)
 	c.Flags().StringSliceVar(&addresses, "address", nil, `where visitors reach it, comma-separated or repeated ("": the address its connection comes from)`)
 	return c
 }

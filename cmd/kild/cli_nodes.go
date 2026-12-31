@@ -95,7 +95,15 @@ type nodeView struct {
 	Region          string   `json:"region"`
 	Public          bool     `json:"public"`
 	PublicAddresses []string `json:"publicAddresses"`
-	Work            []struct {
+	CarriesPorts    *bool    `json:"carriesPorts"` // an older server does not say
+	PortName        string   `json:"portName"`
+	Ports           []struct {
+		Kind  string `json:"kind"`
+		Port  int    `json:"port"`
+		Name  string `json:"name"`
+		State string `json:"state"`
+	} `json:"ports"`
+	Work []struct {
 		Kind    string `json:"kind"`
 		Name    string `json:"name"`
 		State   string `json:"state"`
@@ -266,7 +274,11 @@ tailnet that both machines are on (kild nodes tailnet).`,
 	sh := &cobra.Command{Use: "show <node>", Short: "A node's state, checks and what runs there", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return show(cmd, args[0]) }}
 
 	rename := &cobra.Command{Use: "rename <node> <new name>", Short: "Rename a node", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
-		return nodeAction(cmd, http.MethodPatch, nodePath(args[0], ""), nil, map[string]string{"name": args[1]})
+		c, err := newClient(cmd, true)
+		if err != nil {
+			return err
+		}
+		return changeNode(cmd.Context(), c, args[0], map[string]any{"name": args[1]}, "kild nodes rename "+quoteArg(args[0])+" "+quoteArg(args[1]))
 	}}
 	simple := func(verb, short string) *cobra.Command {
 		return &cobra.Command{Use: verb + " <node>", Short: short, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
@@ -708,6 +720,17 @@ func printNode(raw json.RawMessage) error {
 			at = "and Kild does not know at which address: kild nodes set " + n.Name + " --address <public IP>"
 		}
 		stdout.step("public", gNone, "Serves public traffic, "+at)
+	}
+	if n.CarriesPorts != nil && !n.Server {
+		switch {
+		case !*n.CarriesPorts && n.Role != "builds":
+			stdout.step("ports", gNone, "Carries no ports of services on other machines"+stdout.paint(rDim, stdout.dot()+"to let it: kild nodes set "+n.Name+" --carries-ports on"))
+		case n.PortName != "":
+			stdout.step("ports", gNone, "People connect to ports here by "+n.PortName)
+		}
+		for _, p := range n.Ports {
+			stdout.step("port", gNone, fmt.Sprintf("%s %d of %s", strings.ToUpper(p.Kind), p.Port, p.Name)+stdout.paint(rDim, stdout.dot()+firstNonEmpty(portStates[p.State].words, p.State)))
+		}
 	}
 	for _, ck := range n.Checks {
 		if ck.OK {

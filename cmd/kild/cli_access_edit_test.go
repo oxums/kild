@@ -63,7 +63,7 @@ func TestCheckPolicy(t *testing.T) {
 		"--disallow kild=nobody":  {Protected: true, Methods: cliMethods{Kild: &cliAllow{Allow: []string{"nobody"}}}},
 		"--remove-ip 10.0.0.300":  {Protected: true, Methods: cliMethods{Addresses: []string{"10.0.0.300"}}},
 		"--remove-bypass healthz": {Protected: true, Methods: cliMethods{Password: true}, Bypass: []string{"healthz"}},
-		"--remove-path /a*b":      {Protected: true, Methods: cliMethods{Password: true}, Paths: []string{"/a*b"}},
+		"--remove-path '/a*b'":    {Protected: true, Methods: cliMethods{Password: true}, Paths: []string{"/a*b"}},
 		"--remove-host https://x": {Protected: true, Methods: cliMethods{Password: true}, Hosts: []string{"https://x"}},
 	}
 	for fix, p := range bad {

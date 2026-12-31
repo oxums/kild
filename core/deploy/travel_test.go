@@ -262,7 +262,8 @@ func TestPauseBeatsSupervisor(t *testing.T) {
 }
 
 // TestPauseDuringRestart: a pause in the middle of a restart stops the replicas
-// that the restart starts after it too.
+// that the restart starts after it too. The restart is over then, also when it
+// never got to see how they ended.
 func TestPauseDuringRestart(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -281,6 +282,13 @@ func TestPauseDuringRestart(t *testing.T) {
 			time.Sleep(300 * time.Millisecond)
 		}
 		return nil
+	}
+	w.spy.onList = func(ws []*containerv1.Workload) { // it looks a moment too late each time
+		for _, x := range ws {
+			if x.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED {
+				x.State = containerv1.WorkloadState_WORKLOAD_STATE_CREATING
+			}
+		}
 	}
 	w.spy.mu.Unlock()
 	must(t, w.st.Tx(w.ctx, func(tx store.Tx) error { return w.engine().Restart(w.ctx, tx, v1) }))

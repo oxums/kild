@@ -267,6 +267,11 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 			return "", "", err
 		}
 		if err == nil {
+			if len(res.Msg.Workloads) == 0 && d.State != domain.DeployPaused { // removed while they started. After a pause none comes back, and how they ended may go unseen
+				if cur, err := e.st.GetDeployment(ctx, d.ID); err == nil && cur.State == domain.DeployPaused {
+					return domain.DeployPaused, "The service was paused before it ran again", nil
+				}
+			}
 			var pulls []*containerv1.ImagePull
 			creating := false
 			for _, w := range res.Msg.Workloads {

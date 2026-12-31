@@ -352,6 +352,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild nodes role`](/reference/cli/kild-nodes-role/) | Choose what a machine is for: services, builds or both |
 | [`kild nodes set`](/reference/cli/kild-nodes-set/) | Change a node's region, how it connects, or whether it serves public traffic |
 | [`kild nodes show`](/reference/cli/kild-nodes-show/) | A node's state, checks and what runs there |
+| [`kild nodes tailnet`](/reference/cli/kild-nodes-tailnet/) | Machines of this server's tailnet that could become nodes |
 | [`kild nodes uncordon`](/reference/cli/kild-nodes-uncordon/) | Allow new work on a node again |
 | [`kild nodes update`](/reference/cli/kild-nodes-update/) | Update a node to the server's version |
 | [`kild nodes where`](/reference/cli/kild-nodes-where/) | Which node each replica and volume of the linked environment is on, and why |

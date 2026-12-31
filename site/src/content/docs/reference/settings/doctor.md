@@ -156,7 +156,7 @@ How long the doctor waits for all container backends to answer with their own ch
 
 **tailscale program** · _advanced_
 
-The tailscale CLI the doctor and the setup wizard ask about this host's Tailscale: a name on PATH or a full path. n/ts and e/ts have their own setting.
+The tailscale CLI the doctor, the setup wizard and nodes over Tailscale ask about this host's Tailscale: a name on PATH or a full path. n/ts and e/ts have their own setting.
 
 | | |
 |---|---|
@@ -169,7 +169,7 @@ The tailscale CLI the doctor and the setup wizard ask about this host's Tailscal
 
 **tailscaled socket** · _advanced_
 
-tailscaled's socket for those checks. Empty: the CLI's default (/var/run/tailscale/tailscaled.sock).
+tailscaled's socket for that. Empty: the CLI's default (/var/run/tailscale/tailscaled.sock).
 
 | | |
 |---|---|
@@ -182,7 +182,7 @@ tailscaled's socket for those checks. Empty: the CLI's default (/var/run/tailsca
 
 **Tailscale check timeout** · _advanced_
 
-How long each tailscale command of those checks may take.
+How long each tailscale command of those may take.
 
 | | |
 |---|---|

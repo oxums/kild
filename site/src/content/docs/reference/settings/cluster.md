@@ -278,7 +278,7 @@ Silence after which a node counts as unreachable. What runs on it keeps running.
 
 **Say that TCP is blocked every** · _advanced_
 
-On a machine that uses TCP: how soon it says at the dashboard's address that TCP does not get through, and asks whether to use HTTP instead. One that joins asks this often. A node begins once it has been away for cluster.heartbeat.timeout, and waits longer each time, up to cluster.reconnect.max_backoff.
+On a machine that uses TCP or Tailscale: how soon it says at the dashboard's address that it does not get through, and asks whether to use HTTP instead. One that joins asks this often. A node begins once it has been away for cluster.heartbeat.timeout, and waits longer each time, up to cluster.reconnect.max_backoff.
 
 | | |
 |---|---|
@@ -308,7 +308,7 @@ How often the server looks whether its own HTTPS address lets nodes through, whi
 
 **Nodes over HTTP**
 
-Let machines connect through the dashboard's own HTTPS address, inside a WebSocket. It works behind Cloudflare Tunnel or a reverse proxy with no port open, and is slower than TCP. The same certificates protect the connection inside, so whoever carries it can neither read nor change it. Off: TCP only. A node on HTTP cannot come back then, so move those to TCP first.
+Let machines connect through the dashboard's own HTTPS address, inside a WebSocket. It works behind Cloudflare Tunnel or a reverse proxy with no port open, and is slower than TCP. The same certificates protect the connection inside, so whoever carries it can neither read nor change it. Off: TCP and Tailscale only. A node on HTTP cannot come back then, so move those first.
 
 | | |
 |---|---|
@@ -321,7 +321,7 @@ Let machines connect through the dashboard's own HTTPS address, inside a WebSock
 
 **Go over to HTTP alone**
 
-A node on TCP goes over to HTTP by itself when TCP does not get through any more, and stays there. Images and builds are slower then. Off: it says on its page that TCP is blocked, and waits for you to pick HTTP.
+A node on TCP or Tailscale goes over to HTTP by itself when that does not get through any more, and stays there. Images and builds are slower then. Off: it says so on its page, and waits for you to pick HTTP.
 
 | | |
 |---|---|
@@ -423,7 +423,7 @@ Heartbeats stay in memory; the time a node was last seen is saved at most this o
 
 **Node address**
 
-Where this server listens for other machines, such as :7443 or 10.0.0.1:7443. Empty: closed until the first Add a node, which opens cluster.listen.default, and closed again when no node on TCP and no open command is left. Applies at once. To move joined nodes to another port, name it in cluster.advertise first: they learn it from there. off: no port at all. A node on TCP cannot come back then, so move those to HTTP first.
+Where this server listens for other machines, such as :7443 or 10.0.0.1:7443. Empty: closed until the first Add a node, which opens cluster.listen.default, and closed again when no node on TCP or Tailscale and no open command is left. Applies at once. To move joined nodes to another port, name it in cluster.advertise first: they learn it from there. off: no port at all. A node on TCP or Tailscale cannot come back then, so move those to HTTP first.
 
 | | |
 |---|---|
@@ -517,6 +517,35 @@ How long before the end of the installation's certificate authority kild doctor 
 | Range | 0 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_ROOT_WARN_BEFORE` |
+
+### `cluster.tailscale.machines`
+
+**Machines of the tailnet** · _advanced_
+
+How many machines of the tailnet Add a node lists, those that are online first.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100` |
+| Range | 0 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_CLUSTER_TAILSCALE_MACHINES` |
+
+### `cluster.tailscale.refresh`
+
+**Ask Tailscale every** · _advanced_
+
+How often the server asks its own Tailscale for its address and the machines of the tailnet, while a node uses Tailscale or somebody looks at the nodes.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 1000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_CLUSTER_TAILSCALE_REFRESH` |
 
 ### `cluster.tunnel.connections`
 

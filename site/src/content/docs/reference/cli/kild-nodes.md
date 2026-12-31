@@ -17,7 +17,8 @@ The node opens the connection to the server, so it needs no open port. You pick
 how it connects, with --via. tcp is faster and best for moving built images; the
 server listens for it on cluster.listen.default (:7443). http is slower and goes
 to the dashboard's own https:// address, so it works behind Cloudflare Tunnel or
-a reverse proxy, with no port open on either side.
+a reverse proxy, with no port open on either side. tailscale is tcp over the
+tailnet that both machines are on (kild nodes tailnet).
 
 ## Usage
 
@@ -75,6 +76,7 @@ Aliases: `node`
 | [`kild nodes role`](/reference/cli/kild-nodes-role/) | Choose what a machine is for: services, builds or both |
 | [`kild nodes set`](/reference/cli/kild-nodes-set/) | Change a node's region, how it connects, or whether it serves public traffic |
 | [`kild nodes show`](/reference/cli/kild-nodes-show/) | A node's state, checks and what runs there |
+| [`kild nodes tailnet`](/reference/cli/kild-nodes-tailnet/) | Machines of this server's tailnet that could become nodes |
 | [`kild nodes uncordon`](/reference/cli/kild-nodes-uncordon/) | Allow new work on a node again |
 | [`kild nodes update`](/reference/cli/kild-nodes-update/) | Update a node to the server's version |
 | [`kild nodes where`](/reference/cli/kild-nodes-where/) | Which node each replica and volume of the linked environment is on, and why |

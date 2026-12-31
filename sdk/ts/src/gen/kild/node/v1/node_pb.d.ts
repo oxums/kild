@@ -147,6 +147,14 @@ export declare type JoinRequest = Message<"kild.node.v1.JoinRequest"> & {
    * @generated from field: bool separate = 6;
    */
   separate: boolean;
+
+  /**
+   * How somebody told it to connect: tcp, http or tailscale (D463). Empty: an agent
+   * from before, and the server goes by how the request came.
+   *
+   * @generated from field: string via = 7;
+   */
+  via: string;
 };
 
 /**
@@ -271,7 +279,11 @@ export declare type ReportBlockedRequest = Message<"kild.node.v1.ReportBlockedRe
   address: string;
 
   /**
-   * What happened there: refused, timeout, dns, route, pin, tls, cut or other.
+   * What happened there: refused, timeout, dns, route, pin, tls, cut or other. Over
+   * Tailscale also what is wrong with that on this machine: tailscale_missing,
+   * tailscale_off, tailscale_dead (tailscaled does not run), tailscale_approval,
+   * tailscale_starting, tailscale_userspace, tailscale_other (another tailnet) or
+   * tailscale_rules (the tailnet's rules, or a firewall on the server).
    * The server words it: nothing a machine says is shown as a fix.
    *
    * @generated from field: string kind = 6;

@@ -6957,6 +6957,20 @@ The card on the Nodes page while every image is built on the server and a node c
 | Scopes | instance, user |
 | Environment | `KILD_UI_NODES_OFFER_BUILDS` |
 
+### `ui.nodes.tailnet_search_from`
+
+**Search tailnet machines from** · _advanced, visible to the dashboard_
+
+Add a node lists the machines of your tailnet. A search field appears above them once there are more than this many.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `6` |
+| Range | 0 – 500 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_NODES_TAILNET_SEARCH_FROM` |
+
 ## ui.notify
 
 ### `ui.notify.bell_size`

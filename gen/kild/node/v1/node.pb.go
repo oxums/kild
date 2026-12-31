@@ -165,7 +165,10 @@ type JoinRequest struct {
 	// names, or the one the token was made for.
 	Replace bool `protobuf:"varint,5,opt,name=replace,proto3" json:"replace,omitempty"`
 	// Join as another node although an unreachable one has the same machine hash.
-	Separate      bool `protobuf:"varint,6,opt,name=separate,proto3" json:"separate,omitempty"`
+	Separate bool `protobuf:"varint,6,opt,name=separate,proto3" json:"separate,omitempty"`
+	// How somebody told it to connect: tcp, http or tailscale (D463). Empty: an agent
+	// from before, and the server goes by how the request came.
+	Via           string `protobuf:"bytes,7,opt,name=via,proto3" json:"via,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -240,6 +243,13 @@ func (x *JoinRequest) GetSeparate() bool {
 		return x.Separate
 	}
 	return false
+}
+
+func (x *JoinRequest) GetVia() string {
+	if x != nil {
+		return x.Via
+	}
+	return ""
 }
 
 type JoinResponse struct {
@@ -414,7 +424,11 @@ type ReportBlockedRequest struct {
 	Hostname string `protobuf:"bytes,3,opt,name=hostname,proto3" json:"hostname,omitempty"`
 	BootId   string `protobuf:"bytes,4,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"` // the hello's
 	Address  string `protobuf:"bytes,5,opt,name=address,proto3" json:"address,omitempty"`             // what it dialled
-	// What happened there: refused, timeout, dns, route, pin, tls, cut or other.
+	// What happened there: refused, timeout, dns, route, pin, tls, cut or other. Over
+	// Tailscale also what is wrong with that on this machine: tailscale_missing,
+	// tailscale_off, tailscale_dead (tailscaled does not run), tailscale_approval,
+	// tailscale_starting, tailscale_userspace, tailscale_other (another tailnet) or
+	// tailscale_rules (the tailnet's rules, or a firewall on the server).
 	// The server words it: nothing a machine says is shown as a fix.
 	Kind          string `protobuf:"bytes,6,opt,name=kind,proto3" json:"kind,omitempty"`
 	Waits         bool   `protobuf:"varint,7,opt,name=waits,proto3" json:"waits,omitempty"` // it goes on by itself once either way works
@@ -1365,14 +1379,15 @@ const file_kild_node_v1_node_proto_rawDesc = "" +
 	"\x04arch\x18\x04 \x01(\tR\x04arch\x12\x16\n" +
 	"\x06kernel\x18\x05 \x01(\tR\x06kernel\x12\x18\n" +
 	"\amachine\x18\x06 \x01(\tR\amachine\x12\x1c\n" +
-	"\taddresses\x18\a \x03(\tR\taddresses\"\xb7\x01\n" +
+	"\taddresses\x18\a \x03(\tR\taddresses\"\xc9\x01\n" +
 	"\vJoinRequest\x12\x19\n" +
 	"\btoken_id\x18\x01 \x01(\tR\atokenId\x12\x16\n" +
 	"\x06secret\x18\x02 \x01(\tR\x06secret\x12\x10\n" +
 	"\x03csr\x18\x03 \x01(\fR\x03csr\x12-\n" +
 	"\x05facts\x18\x04 \x01(\v2\x17.kild.node.v1.NodeFactsR\x05facts\x12\x18\n" +
 	"\areplace\x18\x05 \x01(\bR\areplace\x12\x1a\n" +
-	"\bseparate\x18\x06 \x01(\bR\bseparate\"\x88\x01\n" +
+	"\bseparate\x18\x06 \x01(\bR\bseparate\x12\x10\n" +
+	"\x03via\x18\a \x01(\tR\x03via\"\x88\x01\n" +
 	"\fJoinResponse\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +

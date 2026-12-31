@@ -8106,7 +8106,7 @@ export const listEmulation = <ThrowOnError extends boolean = false>(options?: Op
 /**
  * Make a command that adds a machine
  *
- * The answer holds the whole command. It works once and for cluster.join.ttl, and its token is shown only here. The token carries the hash of this installation's certificate, so the machine knows it talks to the right server before it sends the secret. Opens the node address if it was closed. ways holds the command for both ways a machine can connect, and command the one for via.
+ * The answer holds the whole command. It works once and for cluster.join.ttl, and its token is shown only here. The token carries the hash of this installation's certificate, so the machine knows it talks to the right server before it sends the secret. Opens the node address if it was closed. ways holds the command for each way a machine can connect, and command the one for via.
  */
 export const createNodeJoinToken = <ThrowOnError extends boolean = false>(options: Options<CreateNodeJoinTokenData, ThrowOnError>): RequestResult<CreateNodeJoinTokenResponses, CreateNodeJoinTokenErrors, ThrowOnError> => (options.client ?? client).post<CreateNodeJoinTokenResponses, CreateNodeJoinTokenErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -8140,7 +8140,7 @@ export const revokeNodeJoinToken = <ThrowOnError extends boolean = false>(option
 /**
  * A join command's progress
  *
- * nodeId is set once a machine used it, and blocked while one says that TCP does not get through. The token itself is never shown again.
+ * nodeId is set once a machine used it, and blocked while one says that TCP or Tailscale does not get through. The token itself is never shown again.
  */
 export const getNodeJoinToken = <ThrowOnError extends boolean = false>(options: Options<GetNodeJoinTokenData, ThrowOnError>): RequestResult<GetNodeJoinTokenResponses, GetNodeJoinTokenErrors, ThrowOnError> => (options.client ?? client).get<GetNodeJoinTokenResponses, GetNodeJoinTokenErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -8153,9 +8153,9 @@ export const getNodeJoinToken = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
- * Use HTTP instead for a machine whose TCP is blocked
+ * Use HTTP instead for a machine that does not get through
  *
- * For a machine that ran the command for tcp, does not get through, and waits (blocked). It asks every few seconds and goes on by itself. 409 when no machine has said so: then run the command for http, which the answer to creating it holds too.
+ * For a machine that ran the command for tcp or tailscale, does not get through, and waits (blocked). It asks every few seconds and goes on by itself. 409 when no machine has said so: then run the command for http, which the answer to creating it holds too.
  */
 export const updateNodeJoinToken = <ThrowOnError extends boolean = false>(options: Options<UpdateNodeJoinTokenData, ThrowOnError>): RequestResult<UpdateNodeJoinTokenResponses, UpdateNodeJoinTokenErrors, ThrowOnError> => (options.client ?? client).patch<UpdateNodeJoinTokenResponses, UpdateNodeJoinTokenErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

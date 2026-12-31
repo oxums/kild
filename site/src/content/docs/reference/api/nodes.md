@@ -280,6 +280,12 @@ Operation id `list-nodes` · token or session
 
 The machines of this Kild with their state, load and what runs on them, from what the server knows already: a node that hangs does not slow the page down. Live: node.changed on the nodes topic says when to read it again.
 
+### Parameters
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `fresh` | query | `boolean` |  | Ask the server's Tailscale now for the machines of the tailnet (listener.tailscale), and wait for it. Without it they are what it last said. |
+
 ### Responses
 
 **200** OK · `application/json`
@@ -347,7 +353,7 @@ Operation id `get-node` · token or session
 | `address` | `string` |  | Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing. |
 | `addresses` | `string[]` |  | The machine's own addresses. |
 | `arch` | `string` |  |  |
-| `blocked` | `Blocked` |  | It is away because TCP does not get through, as it says at the dashboard's address. |
+| `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
@@ -379,7 +385,7 @@ Operation id `get-node` · token or session
 | `usable` | `boolean` | yes | New work may be placed here. |
 | `usage` | `NodesUsage` |  |  |
 | `version` | `string` |  | The Kild version it runs. |
-| `via` | `"tcp" \| "http"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
 | `warnings` | `string[]` | yes |  |
 | `work` | `Work[]` | yes | What runs there. |
 
@@ -410,10 +416,10 @@ Its id stays, and so does everything on it. Settings that name a node (sandbox.n
 | `keep` | `boolean` |  | Use that address for the next nodes too (the setting cluster.advertise). Only once the node connects by it: 409 for one that is away. |
 | `name` | `string` |  | Empty: as it is. |
 | `public` | `boolean` |  | It serves public traffic: a router runs there with the certificates of the names it serves, and its address is published. Only for machines you trust with those. |
-| `publicAddresses` | `string[]` |  | Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP. |
+| `publicAddresses` | `string[]` |  | Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP or Tailscale. |
 | `region` | `string` |  | Which region it counts for, like eu-west: services can ask for replicas per region. Empty text: none. |
 | `server` | `string` |  | For tcp: an address of this server that the node reaches directly. Needed behind a tunnel or proxy (422 address_needed names this server's own). |
-| `via` | `"tcp" \| "http"` |  | Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP is blocked takes http the next time it asks. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP or Tailscale is blocked takes http the next time it asks. |
 
 ### Responses
 
@@ -426,7 +432,7 @@ Its id stays, and so does everything on it. Settings that name a node (sandbox.n
 | `address` | `string` |  | Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing. |
 | `addresses` | `string[]` |  | The machine's own addresses. |
 | `arch` | `string` |  |  |
-| `blocked` | `Blocked` |  | It is away because TCP does not get through, as it says at the dashboard's address. |
+| `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
@@ -458,7 +464,7 @@ Its id stays, and so does everything on it. Settings that name a node (sandbox.n
 | `usable` | `boolean` | yes | New work may be placed here. |
 | `usage` | `NodesUsage` |  |  |
 | `version` | `string` |  | The Kild version it runs. |
-| `via` | `"tcp" \| "http"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
 | `warnings` | `string[]` | yes |  |
 | `work` | `Work[]` | yes | What runs there. |
 
@@ -489,7 +495,7 @@ Looks again at containerd, the network and gVisor, and starts a throwaway sandbo
 | `address` | `string` |  | Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing. |
 | `addresses` | `string[]` |  | The machine's own addresses. |
 | `arch` | `string` |  |  |
-| `blocked` | `Blocked` |  | It is away because TCP does not get through, as it says at the dashboard's address. |
+| `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
@@ -521,7 +527,7 @@ Looks again at containerd, the network and gVisor, and starts a throwaway sandbo
 | `usable` | `boolean` | yes | New work may be placed here. |
 | `usage` | `NodesUsage` |  |  |
 | `version` | `string` |  | The Kild version it runs. |
-| `via` | `"tcp" \| "http"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
 | `warnings` | `string[]` | yes |  |
 | `work` | `Work[]` | yes | What runs there. |
 
@@ -552,7 +558,7 @@ What runs there stays, and what is paused there may still wake up.
 | `address` | `string` |  | Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing. |
 | `addresses` | `string[]` |  | The machine's own addresses. |
 | `arch` | `string` |  |  |
-| `blocked` | `Blocked` |  | It is away because TCP does not get through, as it says at the dashboard's address. |
+| `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
@@ -584,7 +590,7 @@ What runs there stays, and what is paused there may still wake up.
 | `usable` | `boolean` | yes | New work may be placed here. |
 | `usage` | `NodesUsage` |  |  |
 | `version` | `string` |  | The Kild version it runs. |
-| `via` | `"tcp" \| "http"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
 | `warnings` | `string[]` | yes |  |
 | `work` | `Work[]` | yes | What runs there. |
 
@@ -618,7 +624,7 @@ Closes it for new work, starts its services on other nodes without a gap, and pa
 | `address` | `string` |  | Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing. |
 | `addresses` | `string[]` |  | The machine's own addresses. |
 | `arch` | `string` |  |  |
-| `blocked` | `Blocked` |  | It is away because TCP does not get through, as it says at the dashboard's address. |
+| `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
@@ -650,7 +656,7 @@ Closes it for new work, starts its services on other nodes without a gap, and pa
 | `usable` | `boolean` | yes | New work may be placed here. |
 | `usage` | `NodesUsage` |  |  |
 | `version` | `string` |  | The Kild version it runs. |
-| `via` | `"tcp" \| "http"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
 | `warnings` | `string[]` | yes |  |
 | `work` | `Work[]` | yes | What runs there. |
 
@@ -757,7 +763,7 @@ Running services, building images, or both. An image is built on a machine that 
 | `address` | `string` |  | Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing. |
 | `addresses` | `string[]` |  | The machine's own addresses. |
 | `arch` | `string` |  |  |
-| `blocked` | `Blocked` |  | It is away because TCP does not get through, as it says at the dashboard's address. |
+| `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
@@ -789,7 +795,7 @@ Running services, building images, or both. An image is built on a machine that 
 | `usable` | `boolean` | yes | New work may be placed here. |
 | `usage` | `NodesUsage` |  |  |
 | `version` | `string` |  | The Kild version it runs. |
-| `via` | `"tcp" \| "http"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
 | `warnings` | `string[]` | yes |  |
 | `work` | `Work[]` | yes | What runs there. |
 
@@ -820,7 +826,7 @@ Also ends a drain.
 | `address` | `string` |  | Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing. |
 | `addresses` | `string[]` |  | The machine's own addresses. |
 | `arch` | `string` |  |  |
-| `blocked` | `Blocked` |  | It is away because TCP does not get through, as it says at the dashboard's address. |
+| `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
@@ -852,7 +858,7 @@ Also ends a drain.
 | `usable` | `boolean` | yes | New work may be placed here. |
 | `usage` | `NodesUsage` |  |  |
 | `version` | `string` |  | The Kild version it runs. |
-| `via` | `"tcp" \| "http"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
 | `warnings` | `string[]` | yes |  |
 | `work` | `Work[]` | yes | What runs there. |
 
@@ -883,7 +889,7 @@ One node at a time. Its sandboxes keep running while its agent restarts.
 | `address` | `string` |  | Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing. |
 | `addresses` | `string[]` |  | The machine's own addresses. |
 | `arch` | `string` |  |  |
-| `blocked` | `Blocked` |  | It is away because TCP does not get through, as it says at the dashboard's address. |
+| `blocked` | `Blocked` |  | It is away because TCP or Tailscale does not get through, as it says at the dashboard's address. |
 | `builds` | `NodesCheck` |  | Whether images can be built there, if it is for that. |
 | `certificateExpiresAt` | `string (date-time)` |  | Nodes renew it on their own. |
 | `checkedAt` | `string (date-time)` |  |  |
@@ -915,7 +921,7 @@ One node at a time. Its sandboxes keep running while its agent restarts.
 | `usable` | `boolean` | yes | New work may be placed here. |
 | `usage` | `NodesUsage` |  |  |
 | `version` | `string` |  | The Kild version it runs. |
-| `via` | `"tcp" \| "http"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | How it connects, as somebody picked. http is slower and works without an open port. |
 | `warnings` | `string[]` | yes |  |
 | `work` | `Work[]` | yes | What runs there. |
 
@@ -953,7 +959,7 @@ POST /v1/nodes/join-tokens
 
 Operation id `create-node-join-token` · token or session
 
-The answer holds the whole command. It works once and for cluster.join.ttl, and its token is shown only here. The token carries the hash of this installation's certificate, so the machine knows it talks to the right server before it sends the secret. Opens the node address if it was closed. ways holds the command for both ways a machine can connect, and command the one for via.
+The answer holds the whole command. It works once and for cluster.join.ttl, and its token is shown only here. The token carries the hash of this installation's certificate, so the machine knows it talks to the right server before it sends the secret. Opens the node address if it was closed. ways holds the command for each way a machine can connect, and command the one for via.
 
 ### Request body
 
@@ -968,7 +974,7 @@ The answer holds the whole command. It works once and for cluster.join.ttl, and 
 | `replace` | `string` |  | A node whose place the machine takes, with its name and id: after a new disk, or a restored backup. |
 | `role` | `"services_and_builds" \| "services" \| "builds"` |  | What the machine will be for. One that builds sees the source code, the build secrets and the logins for private base images of what it builds. Empty: services, or with replace what that node was for. |
 | `server` | `string` |  | For tcp: an address of this server that the machine reaches directly, such as 192.168.1.5, a Tailscale address or a public IP. Needed behind a tunnel or proxy (422 address_needed names this server's own). |
-| `via` | `"tcp" \| "http"` |  | How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. Empty: http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. tailscale: tcp over the tailnet both machines are on. Empty: tailscale where machines of the tailnet could become nodes, http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it. |
 
 ### Responses
 
@@ -978,7 +984,7 @@ The answer holds the whole command. It works once and for cluster.join.ttl, and 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `blocked` | `Blocked` |  | A machine ran it, and TCP does not get through. |
+| `blocked` | `Blocked` |  | A machine ran it, and TCP or Tailscale does not get through. |
 | `command` | `string` | yes | Run on the new machine: installs the agent and joins. It works once. |
 | `expiresAt` | `string (date-time)` | yes |  |
 | `id` | `string` | yes |  |
@@ -990,8 +996,8 @@ The answer holds the whole command. It works once and for cluster.join.ttl, and 
 | `role` | `"services_and_builds" \| "services" \| "builds"` |  | What the machine will be for. Missing for one that takes a node's place: it is for what that node was for. |
 | `servers` | `string[]` | yes | The addresses the node dials that way, in order. |
 | `token` | `string` |  | Shown once, when it is made. |
-| `via` | `"tcp" \| "http"` | yes | The way it was made for. Its token works for both. |
-| `ways` | `NodeJoinWay[]` | yes | The same for both ways. Only one of the commands can be used: they hold the same token. |
+| `via` | `"tcp" \| "http" \| "tailscale"` | yes | The way it was made for. Its token works for all. |
+| `ways` | `NodeJoinWay[]` | yes | The same for each way. Only one of the commands can be used: they hold the same token. |
 
 ## Make a join command useless
 
@@ -1021,7 +1027,7 @@ GET /v1/nodes/join-tokens/{id}
 
 Operation id `get-node-join-token` · token or session
 
-nodeId is set once a machine used it, and blocked while one says that TCP does not get through. The token itself is never shown again.
+nodeId is set once a machine used it, and blocked while one says that TCP or Tailscale does not get through. The token itself is never shown again.
 
 ### Parameters
 
@@ -1037,7 +1043,7 @@ nodeId is set once a machine used it, and blocked while one says that TCP does n
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `blocked` | `Blocked` |  | A machine ran it, and TCP does not get through. |
+| `blocked` | `Blocked` |  | A machine ran it, and TCP or Tailscale does not get through. |
 | `expiresAt` | `string (date-time)` | yes |  |
 | `id` | `string` | yes |  |
 | `name` | `string` |  | The name the node will get. |
@@ -1046,9 +1052,9 @@ nodeId is set once a machine used it, and blocked while one says that TCP does n
 | `role` | `"services_and_builds" \| "services" \| "builds"` |  | What the machine will be for. Missing for one that takes a node's place: it is for what that node was for. |
 | `servers` | `string[]` | yes | The addresses the node dials that way, in order. |
 | `token` | `string` |  | Shown once, when it is made. |
-| `via` | `"tcp" \| "http"` | yes | The way it was made for. Its token works for both. |
+| `via` | `"tcp" \| "http" \| "tailscale"` | yes | The way it was made for. Its token works for all. |
 
-## Use HTTP instead for a machine whose TCP is blocked
+## Use HTTP instead for a machine that does not get through
 
 ```http
 PATCH /v1/nodes/join-tokens/{id}
@@ -1056,7 +1062,7 @@ PATCH /v1/nodes/join-tokens/{id}
 
 Operation id `update-node-join-token` · token or session
 
-For a machine that ran the command for tcp, does not get through, and waits (blocked). It asks every few seconds and goes on by itself. 409 when no machine has said so: then run the command for http, which the answer to creating it holds too.
+For a machine that ran the command for tcp or tailscale, does not get through, and waits (blocked). It asks every few seconds and goes on by itself. 409 when no machine has said so: then run the command for http, which the answer to creating it holds too.
 
 ### Parameters
 
@@ -1072,7 +1078,7 @@ For a machine that ran the command for tcp, does not get through, and waits (blo
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `via` | `"tcp" \| "http"` | yes | http: the machine goes on that way. tcp: it goes on trying. |
+| `via` | `"tcp" \| "http" \| "tailscale"` | yes | http: the machine goes on that way. tcp, tailscale: it goes on trying the way of its command. |
 
 ### Responses
 
@@ -1082,7 +1088,7 @@ For a machine that ran the command for tcp, does not get through, and waits (blo
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `blocked` | `Blocked` |  | A machine ran it, and TCP does not get through. |
+| `blocked` | `Blocked` |  | A machine ran it, and TCP or Tailscale does not get through. |
 | `expiresAt` | `string (date-time)` | yes |  |
 | `id` | `string` | yes |  |
 | `name` | `string` |  | The name the node will get. |
@@ -1091,7 +1097,7 @@ For a machine that ran the command for tcp, does not get through, and waits (blo
 | `role` | `"services_and_builds" \| "services" \| "builds"` |  | What the machine will be for. Missing for one that takes a node's place: it is for what that node was for. |
 | `servers` | `string[]` | yes | The addresses the node dials that way, in order. |
 | `token` | `string` |  | Shown once, when it is made. |
-| `via` | `"tcp" \| "http"` | yes | The way it was made for. Its token works for both. |
+| `via` | `"tcp" \| "http" \| "tailscale"` | yes | The way it was made for. Its token works for all. |
 
 ## The network between nodes (instance admins)
 
@@ -1175,7 +1181,7 @@ For two nodes whose direct path works and is bad. The server passes that traffic
 | `reason` | `string` |  | Why it is not direct. |
 | `since` | `string (date-time)` |  | When it got into this state. |
 | `state` | `"direct" \| "carried" \| "relayed" \| "down" \| "starting" \| "unknown"` | yes | carried: UDP does not get through between the server and this machine, so their packets go over the machine's own connection to the server. |
-| `via` | `"tcp" \| "http"` |  | carried: how that connection is made. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | carried: how that connection is made. |
 
 ## Test the path between two machines
 
@@ -1219,7 +1225,7 @@ Both try every address of the other now, and measure it. Answers when they hear 
 | `reason` | `string` |  | Why it is not direct. |
 | `since` | `string (date-time)` |  | When it got into this state. |
 | `state` | `"direct" \| "carried" \| "relayed" \| "down" \| "starting" \| "unknown"` | yes | carried: UDP does not get through between the server and this machine, so their packets go over the machine's own connection to the server. |
-| `via` | `"tcp" \| "http"` |  | carried: how that connection is made. |
+| `via` | `"tcp" \| "http" \| "tailscale"` |  | carried: how that connection is made. |
 
 ## Machines and regions a service can choose
 

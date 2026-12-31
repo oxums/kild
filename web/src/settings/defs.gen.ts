@@ -477,6 +477,7 @@ export interface SettingValues {
   "ui.nodes.emulation_poll": number;
   "ui.nodes.mesh.picture_max": number;
   "ui.nodes.offer_builds": boolean;
+  "ui.nodes.tailnet_search_from": number;
   "ui.notify.bell_size": number;
   "ui.notify.mock_interval": number;
   "ui.notify.page_size": number;
@@ -7726,6 +7727,22 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "client": true
+  },
+  {
+    "key": "ui.nodes.tailnet_search_from",
+    "kind": "int",
+    "default": 6,
+    "title": "Search tailnet machines from",
+    "description": "Add a node lists the machines of your tailnet. A search field appears above them once there are more than this many.",
+    "group": "ui.nodes",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 500,
+    "client": true,
+    "advanced": true,
+    "zero": "Always"
   },
   {
     "key": "ui.notify.bell_size",

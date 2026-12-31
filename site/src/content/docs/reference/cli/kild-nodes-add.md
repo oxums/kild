@@ -14,8 +14,10 @@ joins. It works once and for cluster.join.ttl (1 hour). On a terminal, kild then
 waits and shows the machine's progress; stop with Ctrl+C, the command keeps working.
 
 --via says how the machine connects, and it keeps to that. tcp is faster and best
-for moving built images. http is slower and works without an open port. Left out,
-it is http where this Kild is reached through a tunnel or proxy, and tcp
+for moving built images. http is slower and works without an open port. tailscale
+is tcp over the tailnet both machines are on, with no port to open. Left out, it
+is tailscale where machines of the tailnet could become nodes (kild nodes
+tailnet), http where this Kild is reached through a tunnel or proxy, and tcp
 otherwise. Behind one, tcp needs --at: an address of this server that the machine
 reaches directly.
 
@@ -33,6 +35,7 @@ kild nodes add [name] [flags]
 ```sh
   kild nodes add
   kild nodes add berlin-1 --via http
+  kild nodes add berlin-1 --via tailscale
   kild nodes add builder-1 --role builds
   kild nodes add --via tcp --at 192.168.1.5 --keep
   kild nodes add --replace berlin-1   # the machine takes that node's place
@@ -52,7 +55,7 @@ kild nodes add [name] [flags]
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
-| `--via` | `string` | none | how the machine connects: tcp (faster, best for moving built images) or http (slower, works without an open port) |
+| `--via` | `string` | none | how the machine connects: tcp (faster, best for moving built images), http (slower, works without an open port) or tailscale (tcp over the tailnet both are on) |
 
 ## Global flags
 

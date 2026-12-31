@@ -1848,9 +1848,17 @@ export type Blocked = {
      */
     reason: string;
     /**
+     * Added to the grants in the tailnet's access controls, it probably opens the way.
+     */
+    rule?: string;
+    /**
      * Somebody picked another way or address for it: it takes that the next time it asks.
      */
     switches: boolean;
+    /**
+     * What does not get through.
+     */
+    via: 'tcp' | 'tailscale';
     /**
      * The machine keeps trying, and goes on by itself once TCP works or somebody picks HTTP.
      */
@@ -11949,7 +11957,7 @@ export type JoinInBody = {
 
 export type JoinToken = {
     /**
-     * A machine ran it, and TCP does not get through.
+     * A machine ran it, and TCP or Tailscale does not get through.
      */
     blocked?: Blocked;
     expiresAt: string;
@@ -11979,9 +11987,9 @@ export type JoinToken = {
      */
     token?: string;
     /**
-     * The way it was made for. Its token works for both.
+     * The way it was made for. Its token works for all.
      */
-    via: 'tcp' | 'http';
+    via: 'tcp' | 'http' | 'tailscale';
 };
 
 export type KvCapabilitiesView = {
@@ -13101,7 +13109,7 @@ export type Listener = {
      */
     address: string;
     /**
-     * Why the address for TCP is not open, and the fix.
+     * Why the address for TCP and Tailscale is not open, and the fix.
      */
     error?: string;
     /**
@@ -13117,15 +13125,19 @@ export type Listener = {
      */
     servers: Array<string>;
     /**
-     * The way a new command uses unless you pick the other: http where Kild is reached through a tunnel or proxy, tcp otherwise.
+     * This server's own Tailscale, and the machines there that could become nodes.
      */
-    via: 'tcp' | 'http';
+    tailscale: Tailnet;
+    /**
+     * The way a new command uses unless you pick another: tailscale where machines of the tailnet could become nodes, http where Kild is reached through a tunnel or proxy, tcp otherwise.
+     */
+    via: 'tcp' | 'http' | 'tailscale';
     /**
      * Why other machines probably cannot connect that way.
      */
     warning?: string;
     /**
-     * Both ways as they are now.
+     * The ways as they are now. tailscale only while this server is on a tailnet, or a node uses it.
      */
     ways: Array<Way>;
 };
@@ -14566,7 +14578,7 @@ export type Node = {
     addresses?: Array<string> | null;
     arch?: string;
     /**
-     * It is away because TCP does not get through, as it says at the dashboard's address.
+     * It is away because TCP or Tailscale does not get through, as it says at the dashboard's address.
      */
     blocked?: Blocked;
     /**
@@ -14645,7 +14657,7 @@ export type Node = {
     /**
      * How it connects, as somebody picked. http is slower and works without an open port.
      */
-    via?: 'tcp' | 'http';
+    via?: 'tcp' | 'http' | 'tailscale';
     warnings: Array<string>;
     /**
      * What runs there.
@@ -14702,7 +14714,7 @@ export type NodeImages = {
 
 export type NodeJoin = {
     /**
-     * A machine ran it, and TCP does not get through.
+     * A machine ran it, and TCP or Tailscale does not get through.
      */
     blocked?: Blocked;
     /**
@@ -14741,11 +14753,11 @@ export type NodeJoin = {
      */
     token?: string;
     /**
-     * The way it was made for. Its token works for both.
+     * The way it was made for. Its token works for all.
      */
-    via: 'tcp' | 'http';
+    via: 'tcp' | 'http' | 'tailscale';
     /**
-     * The same for both ways. Only one of the commands can be used: they hold the same token.
+     * The same for each way. Only one of the commands can be used: they hold the same token.
      */
     ways: Array<NodeJoinWay>;
 };
@@ -14768,7 +14780,7 @@ export type NodeJoinWay = {
      * What machines dial, in order. Empty: this way cannot be used yet.
      */
     servers: Array<string>;
-    via: 'tcp' | 'http';
+    via: 'tcp' | 'http' | 'tailscale';
 };
 
 export type NodeList = {
@@ -14815,7 +14827,7 @@ export type NodeRenameInBody = {
      */
     public?: boolean;
     /**
-     * Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP.
+     * Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP or Tailscale.
      */
     publicAddresses?: Array<string>;
     /**
@@ -14827,9 +14839,9 @@ export type NodeRenameInBody = {
      */
     server?: string;
     /**
-     * Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP is blocked takes http the next time it asks.
+     * Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP or Tailscale is blocked takes http the next time it asks.
      */
-    via?: 'tcp' | 'http';
+    via?: 'tcp' | 'http' | 'tailscale';
 };
 
 export type NodeRoleInBody = {
@@ -14861,16 +14873,16 @@ export type NodeTokenInBody = {
      */
     server?: string;
     /**
-     * How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. Empty: http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it.
+     * How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. tailscale: tcp over the tailnet both machines are on. Empty: tailscale where machines of the tailnet could become nodes, http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it.
      */
-    via?: 'tcp' | 'http';
+    via?: 'tcp' | 'http' | 'tailscale';
 };
 
 export type NodeTokenViaInBody = {
     /**
-     * http: the machine goes on that way. tcp: it goes on trying.
+     * http: the machine goes on that way. tcp, tailscale: it goes on trying the way of its command.
      */
-    via: 'tcp' | 'http';
+    via: 'tcp' | 'http' | 'tailscale';
 };
 
 export type NodesCheck = {
@@ -15570,7 +15582,7 @@ export type Path = {
     /**
      * carried: how that connection is made.
      */
-    via?: 'tcp' | 'http';
+    via?: 'tcp' | 'http' | 'tailscale';
 };
 
 export type Pattern = {
@@ -22820,6 +22832,43 @@ export type TcpClientDownload = {
     url: string;
 };
 
+export type Tailnet = {
+    /**
+     * The server's own address there.
+     */
+    address?: string;
+    /**
+     * The Linux machines of the tailnet that are no nodes yet, those that are online first. At most cluster.tailscale.machines.
+     */
+    machines: Array<TailnetMachine>;
+    /**
+     * What the tailnet calls it.
+     */
+    name?: string;
+    /**
+     * Why no machine gets in over Tailscale now, and the fix.
+     */
+    problem?: string;
+    /**
+     * up: this server is on a tailnet. missing: Tailscale is not installed on it.
+     */
+    state: 'up' | 'starting' | 'stopped' | 'login' | 'approval' | 'missing' | 'failed';
+};
+
+export type TailnetMachine = {
+    address: string;
+    /**
+     * What the tailnet calls it.
+     */
+    name: string;
+    /**
+     * The same as a name for a node: valid, and not taken.
+     */
+    node: string;
+    online: boolean;
+    system: string;
+};
+
 export type TakeInBody = {
     name?: string;
     /**
@@ -26438,7 +26487,7 @@ export type Way = {
      * What machines dial, in order. Empty: this way cannot be used yet.
      */
     servers: Array<string>;
-    via: 'tcp' | 'http';
+    via: 'tcp' | 'http' | 'tailscale';
 };
 
 export type Webhook = {
@@ -43528,7 +43577,12 @@ export type NodeLinkData = {
 export type ListNodesData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Ask the server's Tailscale now for the machines of the tailnet (listener.tailscale), and wait for it. Without it they are what it last said.
+         */
+        fresh?: boolean;
+    };
     url: '/v1/nodes';
 };
 

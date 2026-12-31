@@ -21,9 +21,11 @@ out; no port has to be open here.
 built images, and takes an address that leads straight to the server. http is
 slower and takes the https:// address the dashboard opens with. No port has to be
 open on the server for it, and it works through Cloudflare Tunnel, a reverse
-proxy, and a proxy this machine has to use. Where tcp does not get through, this
-command says so on the server too and waits: it goes on once the port is open, or
-once somebody picks Use HTTP instead there. The way can be changed later with
+proxy, and a proxy this machine has to use. tailscale is tcp to the server's
+Tailscale address: this machine's own Tailscale has to be signed in to the same
+tailnet. Where tcp or tailscale does not get through, this command says why, on
+the server too, and waits: it goes on once the way is open, or once somebody
+picks Use HTTP instead there. The way can be changed later with
 kild nodes set &lt;node> --via.
 
 A token on the command line is visible to other users of this machine while the
@@ -41,6 +43,7 @@ kild agent join [token] --server <address> [flags]
   echo kjn1_... | sudo kild agent join - --server https://kild.example.com
   echo kjn1_... | sudo kild agent join - --server 203.0.113.7
   echo kjn1_... | sudo kild agent join - --via tcp --server 10.0.0.1 --server https://kild.example.com
+  echo kjn1_... | sudo kild agent join - --via tailscale --server 100.64.0.2
   echo kjn1_... | sudo kild agent join - --server 203.0.113.7 --replace
   echo kjn1_... | sudo kild agent join - --server https://kild.example.com --check
 ```
@@ -52,8 +55,8 @@ kild agent join [token] --server <address> [flags]
 | `--check` | `bool` | `false` | only look whether the server can be reached from here and is the right one, and print the way to join by; the token stays unused and nothing changes |
 | `--replace` | `bool` | `false` | join again in the place of the node this machine was, or the one the command was made for |
 | `--separate` | `bool` | `false` | join as a node of its own although this machine looks like one that joined (copied from the same image) |
-| `--server` | `stringSlice` | none | for tcp the server's own host or IP, with a port when it is not 7443; for http the dashboard's address, with https:// in front. Several are tried in order. With tcp an https:// address is only where this machine says that tcp is blocked |
-| `--via` | `string` | none | how this machine connects: tcp (faster, best for moving built images) or http (slower, works without an open port); empty: where the first --server leads |
+| `--server` | `stringSlice` | none | for tcp the server's own host or IP, with a port when it is not 7443; for http the dashboard's address, with https:// in front; for tailscale the server's address on the tailnet. Several are tried in order. With tcp and tailscale an https:// address is only where this machine says that they are blocked |
+| `--via` | `string` | none | how this machine connects: tcp (faster, best for moving built images), http (slower, works without an open port) or tailscale (tcp over the tailnet both machines are on); empty: where the first --server leads |
 | `--wait` | `duration` | `30s` | how long to wait for the agent to connect; 0: do not wait |
 
 ## Global flags

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -277,3 +278,28 @@ func TestPruneLRU(t *testing.T) {
 }
 
 func hexSHA(b []byte) string { return KeyHash(string(b)) }
+
+// The sizes of all tools come in one call.
+func TestStatPerTool(t *testing.T) {
+	s := newStore(t)
+	for tool, n := range map[string]int{"npm": 2, "turbo": 1} {
+		for i := range n {
+			h := hdr("k"+strconv.Itoa(i), 4, "")
+			h.Key.Tool = tool
+			if _, err := s.Put(h, strings.NewReader("body"), 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	k := key("")
+	k.Tool = ""
+	res, err := s.Stat(k)
+	if err != nil || len(res.Tools) != 2 || res.Tools[0].Tool != "npm" || res.Tools[0].Entries != 2 || res.Tools[1].Entries != 1 || res.Tools[0].Bytes+res.Tools[1].Bytes != res.Bytes || res.Entries != 3 {
+		t.Errorf("%v %v", res, err)
+	}
+	if k.Tool = "npm"; true {
+		if res, err := s.Stat(k); err != nil || len(res.Tools) != 0 || res.Entries != 2 {
+			t.Errorf("one tool: %v %v", res, err)
+		}
+	}
+}

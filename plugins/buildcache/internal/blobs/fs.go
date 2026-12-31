@@ -24,10 +24,12 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -199,6 +201,37 @@ func info(t trailer, used time.Time) *buildcachev1.BlobInfo {
 	return &buildcachev1.BlobInfo{Size: t.Size, Sha256: t.SHA256, Meta: t.Meta, CreatedMs: t.Created, LastUsedMs: used.UnixMilli()}
 }
 
+// Sum adds up the blobs under a prefix, in all and per tool.
+type Sum struct {
+	all   buildcachev1.BlobStatResponse
+	tools map[string]*buildcachev1.ToolUsage
+}
+
+// Add counts one blob of a tool.
+func (s *Sum) Add(tool string, size uint64, used int64) {
+	t := s.tools[tool]
+	if t == nil {
+		if s.tools == nil {
+			s.tools = map[string]*buildcachev1.ToolUsage{}
+		}
+		t = &buildcachev1.ToolUsage{Tool: tool}
+		s.tools[tool] = t
+	}
+	t.Bytes, t.Entries, t.LastUsedMs = t.Bytes+size, t.Entries+1, max(t.LastUsedMs, used)
+	s.all.Bytes, s.all.Entries, s.all.LastUsedMs = s.all.Bytes+size, s.all.Entries+1, max(s.all.LastUsedMs, used)
+}
+
+// Response answers BlobStat for the prefix k.
+func (s *Sum) Response(k *buildcachev1.BlobKey) *buildcachev1.BlobStatResponse {
+	out := &buildcachev1.BlobStatResponse{Found: s.all.Entries > 0, Bytes: s.all.Bytes, Entries: s.all.Entries, LastUsedMs: s.all.LastUsedMs}
+	if k.GetTool() == "" {
+		for _, id := range slices.Sorted(maps.Keys(s.tools)) {
+			out.Tools = append(out.Tools, s.tools[id])
+		}
+	}
+	return out
+}
+
 // Stat is BlobStat: one blob, or the total under a prefix when the key is empty.
 func (s *Store) Stat(k *buildcachev1.BlobKey) (*buildcachev1.BlobStatResponse, error) {
 	if err := ValidPrefix(k); err != nil {
@@ -209,14 +242,12 @@ func (s *Store) Stat(k *buildcachev1.BlobKey) (*buildcachev1.BlobStatResponse, e
 		if err != nil {
 			return nil, err
 		}
-		res := &buildcachev1.BlobStatResponse{}
+		var sum Sum
 		for _, f := range files {
-			res.Bytes += f.size
-			res.Entries++
-			res.LastUsedMs = max(res.LastUsedMs, f.used.UnixMilli())
+			rel, _ := filepath.Rel(s.Root, f.path)
+			sum.Add(strings.Split(filepath.ToSlash(rel), "/")[2], f.size, f.used.UnixMilli())
 		}
-		res.Found = res.Entries > 0
-		return res, nil
+		return sum.Response(k), nil
 	}
 	if err := ValidKey(k.Key); err != nil {
 		return nil, err

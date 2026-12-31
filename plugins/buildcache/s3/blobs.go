@@ -121,14 +121,11 @@ func (b *bucketBlobs) Stat(k *buildcachev1.BlobKey) (*buildcachev1.BlobStatRespo
 		if err != nil {
 			return nil, err
 		}
-		res := &buildcachev1.BlobStatResponse{}
+		var sum blobs.Sum
 		for _, o := range objs {
-			res.Bytes += uint64(max(o.Size, 0))
-			res.Entries++
-			res.LastUsedMs = max(res.LastUsedMs, o.LastModified.UnixMilli())
+			sum.Add(strings.Split(strings.TrimPrefix(o.Key, b.root()), "/")[2], uint64(max(o.Size, 0)), o.LastModified.UnixMilli())
 		}
-		res.Found = res.Entries > 0
-		return res, nil
+		return sum.Response(k), nil
 	}
 	if err := blobs.ValidKey(k.Key); err != nil {
 		return nil, err

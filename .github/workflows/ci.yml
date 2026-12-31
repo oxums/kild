@@ -69,6 +69,7 @@ jobs:
       fx: ${{ steps.parts.outputs.fx }}
       workflows: ${{ steps.parts.outputs.workflows }}
       browsersdk: ${{ steps.parts.outputs.browsersdk }}
+      installer: ${{ steps.parts.outputs.installer }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -893,11 +894,34 @@ jobs:
   # The end-to-end job (Playwright against `kild dev`) is added with test/e2e at the end of P0;
   # `just e2e` is the entry point it will call.
 
+  # install.sh for a node, against stand-ins for Kild, Tailscale and the system (scripts/test-install.sh). The cases do not
+  # share anything, so they run side by side. What needs systemd and root is for a laptop.
+  installer:
+    name: installer
+    needs: changes
+    if: needs.changes.outputs.installer == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: A node, and how it gets onto the tailnet
+        run: |
+          set +e
+          pids=
+          for c in node tailnet_ask tailnet_key tailnet_tty; do
+            KILD_TEST_LOGS="$RUNNER_TEMP/$c" sh scripts/test-install.sh "$c" >"$RUNNER_TEMP/$c.txt" 2>&1 &
+            pids="$pids $!"
+          done
+          bad=0
+          for p in $pids; do wait "$p" || bad=1; done
+          for c in node tailnet_ask tailnet_key tailnet_tty; do echo "== $c"; cat "$RUNNER_TEMP/$c.txt"; done
+          exit "$bad"
+
   # One stable check to require in branch protection, whatever the matrix becomes.
   ok:
     name: ci ok
     if: always()
-    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, timetravel, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, fx, workflows, browser-sdk]
+    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, timetravel, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, fx, workflows, browser-sdk, installer]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

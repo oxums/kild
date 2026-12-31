@@ -42,9 +42,9 @@ export function useToolToken(projectId: string, tool: ToolId, readOnly: boolean,
 }
 
 /** A machine's pulled images (agent image store); node "": the server's own. */
-export function useNodeImages(node: string) {
+export function useNodeImages(node: string, enabled = true) {
   const every = useSetting("ui.cache.refresh_interval");
-  return useQuery({ queryKey: [...ck.images, node], queryFn: () => cache.images(node || undefined), refetchInterval: every, staleTime: 10_000 });
+  return useQuery({ queryKey: [...ck.images, node], queryFn: () => cache.images(node || undefined), enabled, refetchInterval: every, staleTime: 10_000 });
 }
 
 /**

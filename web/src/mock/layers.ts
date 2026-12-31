@@ -10,6 +10,7 @@
 import { ApiError } from "@/api/api";
 import type { LayersApi } from "@/cache/layers/api";
 import { H } from "@/cache/layers/logic";
+import { cache } from "@/cache/api";
 import type { Kind, Layer, LayerCleanup, LayerGroup, LayerPreview, LayerRulesView, LayerSelection, LayerService, Rule, RulesChange, Stays, StepRow, StepsView } from "@/cache/layers/types";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "./index";
@@ -79,7 +80,7 @@ export function createMockLayers(): LayersApi {
 
   let world: World[] = mode === "empty" ? [] : makeWorld();
   let run: LayerCleanup | undefined = { running: false, rules: true, layers: 14, done: 14, deleted: 14, freedBytes: 2.1 * GIB, endedAt: iso(born - 5 * H) };
-  let serverRules: Omit<RulesChange, "projectId" | "confirm"> = { rules: [{ id: "previews", previews: true, hours: 336 }, { id: "folders", kind: "folder", hours: 336, maxBytes: 20 * GIB, perProject: true }], limits: { deps: 10 * GIB }, maxAgeMs: 60 * 24 * H, maxBytes: 0 };
+  let serverRules: Omit<RulesChange, "projectId" | "confirm"> = { rules: [{ id: "previews", previews: true, hours: 336 }, { id: "folders", kind: "folder", hours: 336, maxBytes: 20 * GIB, perProject: true }], limits: { deps: 10 * GIB }, maxAgeMs: 60 * 24 * H, maxBytes: 0, imagesMaxBytes: 0 };
   const projectRules: Record<string, Rule[]> = {};
   const projectAge: Record<string, number> = {};
   const plans = new Map<string, { picks: string[]; confirm: boolean }>();
@@ -232,7 +233,7 @@ export function createMockLayers(): LayersApi {
     if (token) plans.set(token, { picks: go.map((l) => l.id), confirm: all });
     return { token, until: iso(Date.now() + 15 * 60_000), layers: go.length, bytes: sum(go), total: total.length, leftBytes: sum(total) - sum(go), items: [...go].sort((a, b) => b.bytes - a.bytes).slice(0, 50).map(seen), stays, slower: [...slow.values()].filter((x) => x.ms >= 1000).sort((a, b) => b.ms - a.ms).slice(0, 5), ...(all ? { confirm: CONFIRM } : {}) };
   };
-  const rulesOf = (projectId?: string): LayerRulesView => ({ rules: clone(projectId ? (projectRules[projectId] ?? []) : (serverRules.rules ?? [])), limits: projectId ? {} : { ...serverRules.limits }, maxAgeMs: projectAge[projectId ?? ""] ?? serverRules.maxAgeMs ?? 0, maxAgeOwn: !projectId || projectId in projectAge, maxBytes: projectId ? 0 : (serverRules.maxBytes ?? 0), builderBytes: 60 * GIB, savedMaxBytes: 20 * GIB, editable: !member, nextSweep: iso(born + 6 * H) });
+  const rulesOf = (projectId?: string): LayerRulesView => ({ rules: clone(projectId ? (projectRules[projectId] ?? []) : (serverRules.rules ?? [])), limits: projectId ? {} : { ...serverRules.limits }, maxAgeMs: projectAge[projectId ?? ""] ?? serverRules.maxAgeMs ?? 0, maxAgeOwn: !projectId || projectId in projectAge, maxBytes: projectId ? 0 : (serverRules.maxBytes ?? 0), imagesMaxBytes: serverRules.imagesMaxBytes ?? 0, builderBytes: 60 * GIB, savedMaxBytes: 20 * GIB, editable: !member, nextSweep: iso(born + 6 * H) });
   const effect = (c: RulesChange) => {
     const own = c.projectId && c.rules ? { ...projectRules, [c.projectId]: c.rules } : projectRules;
     judge(own, c.projectId ? serverRules : { ...serverRules, ...c });
@@ -258,6 +259,21 @@ export function createMockLayers(): LayersApi {
     judge(); // the saved rules again
     return out;
   };
+
+  /** The unused images over the limit, those pulled longest ago first, as the server picks them. */
+  async function imagesOver(limit = serverRules.imagesMaxBytes ?? 0) {
+    if (!limit) return [];
+    const v = await cache.images();
+    const out = [];
+    let left = v.totalBytes;
+    for (const im of [...v.images].sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""))) {
+      if (left <= limit) break;
+      if (im.inUse || im.neededBy?.length) continue;
+      out.push(im);
+      left -= im.sizeBytes;
+    }
+    return out;
+  }
 
   async function wait(ms: number) {
     await sleep(ms);
@@ -409,7 +425,8 @@ export function createMockLayers(): LayersApi {
     async previewRules(c) {
       await wait(140);
       const gone = effect(c);
-      return { layers: gone.length, bytes: sum(gone), items: gone.sort((a, b) => b.bytes - a.bytes).slice(0, 20).map(seen), ...(nothingLeft(new Set(gone)) ? { confirm: CONFIRM } : {}) };
+      const images = c.projectId ? [] : await imagesOver(c.imagesMaxBytes);
+      return { images: images.length, imageBytes: images.reduce((n, x) => n + x.sizeBytes, 0), layers: gone.length, bytes: sum(gone), items: gone.sort((a, b) => b.bytes - a.bytes).slice(0, 20).map(seen), ...(nothingLeft(new Set(gone)) ? { confirm: CONFIRM } : {}) };
     },
     async saveRules(c) {
       await wait(200);
@@ -418,8 +435,9 @@ export function createMockLayers(): LayersApi {
       if (c.projectId) {
         if (c.rules) projectRules[c.projectId] = clone(c.rules);
         if (c.maxAgeMs !== undefined) projectAge[c.projectId] = c.maxAgeMs;
-      } else serverRules = { ...serverRules, ...clone(Object.fromEntries((["rules", "limits", "maxAgeMs", "maxBytes"] as const).filter((k) => c[k] !== undefined).map((k) => [k, c[k]]))) };
+      } else serverRules = { ...serverRules, ...clone(Object.fromEntries((["rules", "limits", "maxAgeMs", "maxBytes", "imagesMaxBytes"] as const).filter((k) => c[k] !== undefined).map((k) => [k, c[k]]))) };
       if (gone.length) setTimeout(() => void remove(gone, true), 900);
+      if (!c.projectId) for (const im of await imagesOver()) await cache.removeImage(im.ref, im.namespace);
       return rulesOf(c.projectId);
     },
     async keep(i) {

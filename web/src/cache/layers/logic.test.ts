@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { bubbleText, bubbleUnit, covered, dailyRules, estimate, GIB, goesText, H, hoursText, layoutMap, move, nextTile, niceSize, parseSizes, parseTimes, rebase, ruleText, squarify, swarm, tankLimit, tankScale, ticks, tight, timeX, usersText, xDays } from "./logic";
+import { bubbleText, bubbleUnit, covered, dailyRules, estimate, GIB, goesText, H, hoursText, imageGroup, layoutMap, move, nextTile, niceSize, parseSizes, parseTimes, rebase, ruleText, squarify, swarm, tankLimit, tankScale, ticks, tight, timeX, usersText, xDays } from "./logic";
 import type { Kind, Layer, LayerGroup, LayerMap, Rule, RulesDraft } from "./types";
 
 const now = Date.parse("2026-12-28T12:00:00Z");
@@ -34,6 +34,13 @@ describe("tiles", () => {
     const boxes = layoutMap([group("huge", [layer("a", 1e12)]), group("tiny", [layer("b", 10)]), group("none", [])], 1000, 600, 26);
     expect(boxes.map((b) => b.group.id)).toEqual(["huge", "tiny"]);
     expect(boxes[1]!.w * boxes[1]!.h).toBeGreaterThan(3000);
+  });
+  test("pulled images are a group of their own, by their short names", () => {
+    const image = (ref: string, sizeBytes: number, namespace?: string) => ({ ref, digest: "", sizeBytes, inUse: false, namespace });
+    const g = imageGroup({ images: [image("docker.io/library/postgres:17", 90), image("docker.io/grafana/grafana:12", 30), image("ghcr.io/acme/web:main", 20), image("ghcr.io/acme/web:main", 10, "sandboxes")], totalBytes: 150, inUseBytes: 0, unusedBytes: 150, unused: 4 });
+    const [t] = layoutMap([g], 900, 600, 26);
+    expect(t!.tiles.map((x) => x.layer!.label)).toEqual(["postgres:17", "grafana/grafana:12", "ghcr.io/acme/web:main", "ghcr.io/acme/web:main"]);
+    expect(new Set(t!.tiles.map((x) => x.key)).size).toBe(4);
   });
   test("240 large layers are laid out within a frame or two", () => {
     const gs = Array.from({ length: 12 }, (_, g) => group(`p${g}`, Array.from({ length: 20 }, (_, i) => layer(`${g}-${i}`, 1000 - i * 40)), [{ bytes: 5000, layers: 1600, usedAt: "" }]));
@@ -155,13 +162,13 @@ describe("rules", () => {
   });
   test("a draft keeps what was changed in it, and takes the rest as others saved it", () => {
     const r = (id: string, hours: number): Rule => ({ id, hours });
-    const from: RulesDraft = { rules: [r("a", 1), r("b", 2), r("c", 3)], limits: { deps: 1, app: 1 }, maxAgeMs: 5, maxBytes: 0 };
+    const from: RulesDraft = { rules: [r("a", 1), r("b", 2), r("c", 3)], limits: { deps: 1, app: 1 }, maxAgeMs: 5, maxBytes: 0, imagesMaxBytes: 0 };
     // Here: b changed, c deleted, d new, a limit for deps and none for app.
-    const draft: RulesDraft = { rules: [r("d", 4), r("a", 1), r("b", 20)], limits: { deps: 9 }, maxAgeMs: 5, maxBytes: 7 };
+    const draft: RulesDraft = { rules: [r("d", 4), r("a", 1), r("b", 20)], limits: { deps: 9 }, maxAgeMs: 5, maxBytes: 7, imagesMaxBytes: 0 };
     expect(rebase(from, draft, structuredClone(from))).toEqual(draft);
     // Elsewhere: a pin was added, a and b deleted, a limit for base, another age.
-    const now: RulesDraft = { rules: [r("pin", 8), r("c", 3)], limits: { deps: 1, app: 1, base: 3 }, maxAgeMs: 6, maxBytes: 0 };
-    expect(rebase(from, draft, now)).toEqual({ rules: [r("pin", 8), r("d", 4), r("b", 20)], limits: { deps: 9, base: 3 }, maxAgeMs: 6, maxBytes: 7 });
+    const now: RulesDraft = { rules: [r("pin", 8), r("c", 3)], limits: { deps: 1, app: 1, base: 3 }, maxAgeMs: 6, maxBytes: 0, imagesMaxBytes: 0 };
+    expect(rebase(from, draft, now)).toEqual({ rules: [r("pin", 8), r("d", 4), r("b", 20)], limits: { deps: 9, base: 3 }, maxAgeMs: 6, maxBytes: 7, imagesMaxBytes: 0 });
     // Nothing of the rules changed here: they are as they were saved, in their order.
     expect(rebase(from, { ...from, maxBytes: 7 }, now)).toEqual({ ...now, maxBytes: 7 });
   });

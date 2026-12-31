@@ -9,15 +9,16 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 Every step of a build leaves a **layer** behind. The next build reuses it when nothing under it changed, which is why a second build takes seconds. Layers also take disk space, often tens of gigabytes.
 
-**Settings › Build cache** shows all of them. It has five tabs:
+**Settings › Build cache** shows all of them. It has six tabs:
 
 | Tab | Answers |
 |---|---|
 | **Map** | What takes the space? |
 | **Services** | Why was my build slow? |
+| **Images** | Which images did my machines pull, and does anything still use them? |
 | **Clean up** | What can go, and what does it cost? |
 | **Rules** | How long is it kept from now on? |
-| **Overview** | Saved caches, [tool caches](/guides/tool-caches/), the pull-through cache and pulled images |
+| **Overview** | Saved caches, [tool caches](/guides/tool-caches/) and the pull-through cache |
 
 You see the layers of projects you have access to. The rest is one grey tile without names, so the sum is always the real one.
 
@@ -110,6 +111,12 @@ BuildKit does not say which service made a layer, so Kild works it out: it looks
 
 Layers from before you updated Kild are there too, until the next build of their service.
 
+## Pulled images
+
+Every machine keeps the images it pulled to run your services and sandboxes. Admins see those of the server on the **Map**, and those of every machine under **Images**.
+
+Under **Rules**, drag the limit of **Pulled images** down, or set `cache.images.max_bytes`. Each machine then stays under it by itself: after builds and with every run of the rules, the images nothing uses go, those pulled longest ago first. What a service or sandbox runs, or a sleeping service starts from again, always stays, even above the limit. Going back to a removed image pulls it again.
+
 ## Good to know
 
 - **Builds with [limits](/guides/build-limits/) have caches of their own**, one for each build that runs at the same time. They are on the map as well.
@@ -130,6 +137,7 @@ The page writes `cache.rules` and `cache.limits` for you. The others are in **Se
 | `cache.prune.interval` | How often the rules run without a build (24 hours) |
 | `cache.layers.sweep_delay` | How long after a build they run (a minute) |
 | `cache.layers.max_bytes` | All layers of a machine together. 0: the builder's **Daemon cache limit** |
+| `cache.images.max_bytes` | The pulled images of each machine. 0: no limit |
 | `cache.layers.min_free_bytes` | BuildKit deletes layers by itself when the disk has less free space than this |
 | `cache.layers.timeout` | How long Kild waits for BuildKit to list its layers |
 | `cache.kinds` | Commands by kind |
@@ -163,5 +171,5 @@ The page writes `cache.rules` and `cache.limits` for you. The others are in **Se
 | **These rules are set by …**, **Set outside Kild** | `instance.yaml` or an environment variable has the rules | Change them there and restart Kild |
 | **BuildKit deleted nothing: …** | BuildKit refused. The reason is behind the colon | Look at the log it names. If the disk is full or read-only, fix that first |
 | **Nothing changed, but its layer was gone** | The layer was deleted before the next build | Keep the step longer, or set it to **Always** |
-| The disk is still full after a clean-up | Images and volumes take space too | **Overview › Images › Prune unused**, and `df -h` shows which disk it is |
+| The disk is still full after a clean-up | Images and volumes take space too | **Images › Prune unused**, and `df -h` shows which disk it is |
 | A layer comes back right after I deleted it | A build made it again | Nothing. It is in use |

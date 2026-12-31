@@ -1,7 +1,7 @@
-// Settings › Build cache (D395): one page, five tabs. Map (what takes the
-// space), Services (why was my build slow), Clean up (what can go), Rules (how
-// it is kept from now on) and Overview (saved caches, tool caches, the
-// pull-through cache and pulled images). Each tab has an address of its own.
+// Settings › Build cache (D395): one page, six tabs. Map (what takes the
+// space), Services (why was my build slow), Images (what the machines pulled),
+// Clean up (what can go), Rules (how it is kept from now on) and Overview
+// (saved caches, tool caches, the pull-through cache). Each tab has an address of its own.
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, Scissors } from "lucide-react";
@@ -23,13 +23,14 @@ import { useBox } from "./layers/parts";
 import { useLayerMap, useLayersLive, useReadOnly } from "./layers/queries";
 import { RulesTab } from "./layers/RulesTab";
 import { ServicesTab } from "./layers/ServicesTab";
-import type { Layer, Unsaved } from "./layers/types";
-import { CacheOverview } from "./Overview";
+import type { Shown, Unsaved } from "./layers/types";
+import { CacheOverview, PulledImages } from "./Overview";
 
-type Tab = "map" | "services" | "cleanup" | "rules" | "overview";
+type Tab = "map" | "services" | "images" | "cleanup" | "rules" | "overview";
 const TABS: { value: Tab; label: string }[] = [
   { value: "map", label: "Map" },
   { value: "services", label: "Services" },
+  { value: "images", label: "Images" },
   { value: "cleanup", label: "Clean up" },
   { value: "rules", label: "Rules" },
   { value: "overview", label: "Overview" },
@@ -48,7 +49,7 @@ export function CachePage() {
   useEffect(() => setAppContext({ view: "settings", selection: [] }), []);
   const show = (t: Tab, more: { project?: string; service?: string } = {}) => void navigate({ search: { project: search.project, ...more, tab: t === "map" ? undefined : t }, hash: "" });
   const readOnly = useReadOnly();
-  const [picked, setPicked] = useState<Layer | null>(null);
+  const [picked, setPicked] = useState<Shown | null>(null);
   const [list, setList] = useState<string | null>(null);
   // Rules that are not saved yet, by project ("" is the server's).
   const [unsaved, setUnsaved] = useState<Record<string, Unsaved | undefined>>({});
@@ -82,6 +83,7 @@ export function CachePage() {
           <div key={tab} id={VIEW} tabIndex={-1} className="k-rise flex min-h-0 flex-1 flex-col outline-none">
             {tab === "map" && <MapTab key={project} project={project} go={go} narrow={narrow} picked={picked} onPick={setPicked} />}
             {tab === "services" && <ServicesTab service={search.service ?? ""} go={go} narrow={narrow} />}
+            {tab === "images" && <div className="pt-2"><PulledImages /></div>}
             {tab === "cleanup" && <CleanupTab key={project} project={project} go={go} narrow={narrow} />}
             {tab === "rules" && <RulesTab project={project} narrow={narrow} unsaved={unsaved[project]} onUnsaved={(u) => setUnsaved({ ...unsaved, [project]: u })} />}
             {tab === "overview" && <CacheOverview />}

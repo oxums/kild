@@ -7,10 +7,11 @@ import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from "lucide-react";
 import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { projectsQuery } from "@/api/queries";
-import { useCacheUsage } from "../queries";
+import { useCacheUsage, useNodeImages } from "../queries";
 import { cn } from "@/lib/cn";
 import { ago, bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
+import { useIsAdmin } from "@/nodes/queries";
 import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
@@ -23,7 +24,7 @@ import { covered, GIB, goesText, H, hoursText, KIND_LABEL, KINDS, move, rebase, 
 import * as ops from "./ops";
 import { card, Dot, Failed, kindVar, useKeepSizes, useKeepTimes } from "./parts";
 import { useLayerMap, useLayerServices, useReadOnly, useRules, useRulesEffect } from "./queries";
-import type { Kind, LayerMap, LayerRulesView, Rule, RulesChange, RulesDraft, Unsaved } from "./types";
+import type { Kind, LayerMap, LayerRulesView, Rule, RulesChange, RulesDraft, ShownKind, Unsaved } from "./types";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const newId = () => `r${crypto.randomUUID().slice(0, 8)}`;
@@ -31,15 +32,16 @@ const newId = () => `r${crypto.randomUUID().slice(0, 8)}`;
 /** The draft lives in the page, so that a look at another tab or project does not lose it. */
 export function RulesTab({ project, narrow, unsaved, onUnsaved }: { project: string; narrow: boolean; unsaved?: Unsaved; onUnsaved(u?: Unsaved): void }) {
   const q = useRules(project);
+  const admin = useIsAdmin();
   if (q.isError && !q.data) return <Failed error={q.error} retry={() => q.refetch()} />;
-  if (!q.data) return <RulesSkeleton narrow={narrow} />;
+  if (!q.data) return <RulesSkeleton narrow={narrow} n={KINDS.length + (admin && !project ? 1 : 0)} />;
   return <Editor key={project} v={q.data} project={project} narrow={narrow} unsaved={unsaved} onUnsaved={onUnsaved} />;
 }
 
-const RulesSkeleton = ({ narrow }: { narrow: boolean }) => (
+const RulesSkeleton = ({ narrow, n }: { narrow: boolean; n: number }) => (
   <div className="flex flex-col gap-2.5">
-    <div className={cn("grid gap-2.5", narrow ? "grid-cols-2" : "grid-cols-6")}>
-      {KINDS.map((k) => (
+    <div className={cn("grid gap-2.5", narrow ? "grid-cols-2" : n === 7 ? "grid-cols-7" : "grid-cols-6")}>
+      {Array.from({ length: n }, (_, k) => (
         <Skeleton key={k} className="h-72 rounded-lg" />
       ))}
     </div>
@@ -48,9 +50,12 @@ const RulesSkeleton = ({ narrow }: { narrow: boolean }) => (
 );
 
 function Editor({ v, project, narrow, unsaved, onUnsaved }: { v: LayerRulesView; project: string; narrow: boolean; unsaved?: Unsaved; onUnsaved(u?: Unsaved): void }) {
-  const saved: RulesDraft = { rules: v.rules, limits: v.limits, maxAgeMs: v.maxAgeMs, maxBytes: v.maxBytes };
+  const saved: RulesDraft = { rules: v.rules, limits: v.limits, maxAgeMs: v.maxAgeMs, maxBytes: v.maxBytes, imagesMaxBytes: v.imagesMaxBytes };
   const d = unsaved ? rebase(unsaved.from, unsaved.to, saved) : saved;
   const m = useLayerMap(project).data;
+  // Pulled images belong to no project, and only admins may list them. Each machine keeps to the limit; the tank shows the server's.
+  const own = !!useIsAdmin() && !project;
+  const images = useNodeImages("", own).data;
   const dirty = !same(d, saved);
   const edit = (p: Partial<RulesDraft>) => {
     const to = { ...d, ...p };
@@ -72,10 +77,11 @@ function Editor({ v, project, narrow, unsaved, onUnsaved }: { v: LayerRulesView;
           {v.locked ? `These rules are set by ${v.locked}. Change them there.` : project ? "You can look at these rules. To change them you need the right to manage the project." : "You can look at these rules. Only admins of this server change them; a project can have its own."}
         </p>
       )}
-      <div className={cn("grid gap-2.5", narrow ? "grid-cols-2" : "grid-cols-6")}>
+      <div className={cn("grid gap-2.5", narrow ? "grid-cols-2" : own ? "grid-cols-7" : "grid-cols-6")}>
         {KINDS.map((k) => (
           <Tank key={k} kind={k} used={m?.kinds.find((x) => x.kind === k)?.bytes ?? 0} ready={!!m} limit={d.limits[k] ?? 0} was={saved.limits[k] ?? 0} editable={v.editable} onLimit={(n) => edit({ limits: n ? { ...d.limits, [k]: n } : Object.fromEntries(Object.entries(d.limits).filter(([x]) => x !== k)) })} />
         ))}
+        {own && <Tank kind="image" used={images?.totalBytes ?? 0} held={images?.inUseBytes} ready={!!images} limit={d.imagesMaxBytes} was={saved.imagesMaxBytes} editable={v.editable} onLimit={(n) => edit({ imagesMaxBytes: n })} />}
       </div>
       <div className={cn("grid gap-2.5", narrow ? "grid-cols-1" : "grid-cols-[1fr_290px]")}>
         <section className={cn(card, "p-4 text-[13px]")} aria-label="Rules">
@@ -133,7 +139,8 @@ function useNames() {
 
 // ---------------------------------------------------------------- tanks
 
-function Tank({ kind, used, limit, was, ready, editable, onLimit }: { kind: Kind; used: number; limit: number; was: number; ready: boolean; editable: boolean; onLimit(n: number): void }) {
+/** held: what is in use, and stays whatever the limit. */
+function Tank({ kind, used, held = 0, limit, was, ready, editable, onLimit }: { kind: ShownKind; used: number; held?: number; limit: number; was: number; ready: boolean; editable: boolean; onLimit(n: number): void }) {
   const spring = useSpring("bouncy");
   const sizes = useKeepSizes();
   const box = useRef<HTMLDivElement>(null);
@@ -142,7 +149,7 @@ function Tank({ kind, used, limit, was, ready, editable, onLimit }: { kind: Kind
   const scale = tankScale(used, was);
   const at = limit ? Math.min(1, limit / scale) : 1;
   const over = limit > 0 && used > limit;
-  const note = !limit ? "No limit" : over ? `${bytes(used - limit)} too much` : used > limit * 0.9 ? "Almost full" : `Room for ${bytes(limit - used)}`;
+  const note = !limit ? "No limit" : held > limit ? `${bytes(held)} is in use and stays` : over ? `${bytes(used - limit)} too much` : used > limit * 0.9 ? "Almost full" : `Room for ${bytes(limit - used)}`;
   const set = (e: PointerEvent) => {
     const r = box.current!.getBoundingClientRect();
     onLimit(tankLimit((r.bottom - e.clientY) / r.height, scale));
@@ -314,23 +321,24 @@ function Side({ m, v, change, dirty, project, onSaved, onDiscard }: { m: LayerMa
   const q = useRulesEffect(change, v.editable);
   const e = q.fresh ? q.data : undefined;
   const saved = useCacheUsage(project).data?.instances?.filter((i) => !i.none) ?? [];
+  const goes = [e?.layers ? `${e.layers} ${e.layers === 1 ? "layer" : "layers"}` : "", e?.images ? `${e.images} ${e.images === 1 ? "image" : "images"}` : ""].filter(Boolean).join(", ");
   const seen = e?.items.slice(0, 12).map((l) => `${l.label} (${bytes(l.bytes)})`).join(", ");
   return (
     <div className="flex flex-col gap-2.5 text-xs">
       <section className={cn(card, "p-4")} aria-label="Save">
         {/* As high as its longest text, so that the buttons under it never move. */}
-        <div className={cn("grid min-h-[4.25rem] content-center rounded-md p-3 text-pretty transition-colors", e?.layers ? "bg-warning/12" : "bg-tint/[0.04]")} aria-live="polite">
+        <div className={cn("grid min-h-[4.25rem] content-center rounded-md p-3 text-pretty transition-colors", goes ? "bg-warning/12" : "bg-tint/[0.04]")} aria-live="polite">
           {!v.editable ? (
             <span className="text-fg-subtle">The rules run after builds{v.nextSweep ? `, and next ${goesText({ goesAt: v.nextSweep }).toLowerCase()}` : ""}.</span>
           ) : q.isError ? (
             <span className="text-crashed">{q.error instanceof Error ? q.error.message : "Can't work out what these rules do"}</span>
           ) : !e ? (
             <Skeleton className="h-4 w-40" />
-          ) : e.layers ? (
+          ) : goes ? (
             <span className="text-fg">
-              {dirty ? "With these rules" : "By these rules"} <strong className="font-medium tabular">{bytes(e.bytes, 1)}</strong> {dirty ? "goes at once." : "goes next."}{" "}
-              <Tip content={seen || "Layers of projects you can't see"}>
-                <button type="button" className="cursor-help rounded-xs text-accent underline decoration-dotted underline-offset-3 outline-none k-ring">{e.layers} {e.layers === 1 ? "layer" : "layers"}</button>
+              {dirty ? "With these rules" : "By these rules"} <strong className="font-medium tabular">{bytes(e.bytes + e.imageBytes, 1)}</strong> {dirty ? "goes at once." : "goes next."}{" "}
+              <Tip content={seen || (e.layers ? "Layers of projects you can't see" : "Unused ones, those pulled longest ago first")}>
+                <button type="button" className="cursor-help rounded-xs text-accent underline decoration-dotted underline-offset-3 outline-none k-ring">{goes}</button>
               </Tip>
             </span>
           ) : (

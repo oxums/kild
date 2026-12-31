@@ -1440,6 +1440,7 @@ The owner saw four prototypes on 2026-12-27 and chose all of them, as tabs of on
 | Clean up | What can go, and what does it cost? | Layers on a time line by last use. A line is dragged; what is right of it goes away, with the space it frees and which builds get slower. Once, or every day |
 | Rules | How is it kept from now on? | One tank per kind of layer with a limit to drag, rules read as sentences in order, and where layers are kept |
 | Overview | What else is cached? | The page from before: saved caches per service, tool caches, the pull-through cache, pulled images. The same component without its own title. Links from before (`/settings/cache#tools`) open it |
+| Pulled images (D472) | Which images are on each machine, and who needs them? | Every image with its size, when it was pulled and what uses it, to delete one or all that nobody uses. The same images are a group on the Map, and Rules has their limit (`cache.images.max_bytes`) |
 
 The prototypes, with invented numbers: [Map](ui/cache/cache-A-map.png), [Services](ui/cache/cache-B-services.png), [Clean up](ui/cache/cache-C-cleanup.png), [Rules](ui/cache/cache-D-rules.png).
 

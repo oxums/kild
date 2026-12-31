@@ -32,8 +32,9 @@ vi.mock("@/mock/index", async () => {
   const { MockServer } = await import("@/mock/server");
   return { mockServer: () => (at.mock ??= new MockServer()) };
 });
-vi.mock("./Overview", () => ({ CacheOverview: () => <p>the overview</p> }));
-vi.mock("./queries", () => ({ useCacheUsage: () => ({ data: { instances: [] } }) }));
+vi.mock("./Overview", () => ({ CacheOverview: () => <p>the overview</p>, PulledImages: () => <p>the pulled images</p> }));
+vi.mock("./queries", () => ({ useCacheUsage: () => ({ data: { instances: [] } }), useNodeImages: () => ({ data: undefined, isPending: false, isError: true }) }));
+vi.mock("@/nodes/queries", async (real) => ({ ...(await real<object>()), useIsAdmin: () => true }));
 vi.mock("@/ui/confirm", () => ({ confirm: vi.fn(async () => true) }));
 vi.mock("@/ui/toast", () => ({ toast: vi.fn() }));
 const live = vi.hoisted(() => new Set<{ topic: string; on: (ev: object) => void }>());
@@ -140,6 +141,13 @@ describe("the tabs", () => {
     await until(() => text().includes("the first that fits counts"), "the rules");
     await click("Map");
     expect(at.search.tab).toBeUndefined();
+  });
+  it("has the pulled images in a tab of their own", async () => {
+    await draw();
+    await until(() => tile(".next/cache"), "a tile");
+    await click("Images");
+    expect(at.search.tab).toBe("images");
+    expect(text()).toContain("the pulled images");
   });
   it("opens old links with a # under Overview", async () => {
     await draw({}, "", "tools");

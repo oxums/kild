@@ -1,5 +1,6 @@
 // Pure helpers for the cache screens (tested in logic.test.ts).
-import type { CacheProjectUsage, ImagePruneProgress, MirrorStats, ToolCacheToken, ToolCacheView, ToolSetup, UpdateState, UpdateStatus } from "./types";
+import { stateLabel } from "@/ui/status";
+import type { CacheProjectUsage, ImagePruneProgress, MirrorStats, NodeImage, ToolCacheToken, ToolCacheView, ToolSetup, UpdateState, UpdateStatus } from "./types";
 
 export type HitTone = "good" | "fair" | "poor" | "none";
 
@@ -11,6 +12,15 @@ export function hitTone(rate: number, builds: number, good: number): HitTone {
 }
 
 export const hitColor: Record<HitTone, string> = { good: "bg-live", fair: "bg-warning", poor: "bg-crashed", none: "bg-old" };
+
+/** Who holds an image: ["In use", " by sandbox scratch"], ["Kept", " for api (sleeping)"], ["Unused", ""]. */
+export function imageUse(im: NodeImage): [word: "In use" | "Kept" | "Unused", who: string] {
+  const boxes = im.sandboxes ?? [];
+  const by = boxes.length ? ` by ${boxes.length === 1 ? "sandbox" : "sandboxes"} ${boxes.map((x) => x.name || x.id).join(", ")}` : "";
+  const needed = im.neededBy ?? [];
+  const who = needed.length ? ` for ${needed.map((x) => `${x.name} (${stateLabel(x.state).replace(/…$/, "").toLowerCase()})`).join(", ")}` : "";
+  return [im.inUse ? "In use" : needed.length ? "Kept" : "Unused", who + by];
+}
 
 /** A running prune's whole percent: by bytes, by images when no size is known. Holds 99 until it is done (a bar that sits at 100% looks stuck). */
 export function prunePct(p: Pick<ImagePruneProgress, "done" | "total" | "doneBytes" | "totalBytes">): number {

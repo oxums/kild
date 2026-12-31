@@ -51,7 +51,7 @@ In the dashboard the card shows each step too ("Pulling 42%", "Waiting for room�
 
 ## Images of sleeping services
 
-A sleeping service has no container, so nothing holds its image. Kild keeps it all the same: **Prune unused** in **Settings › Build cache › Overview** and `kild agent images prune` leave the images of sleeping, paused, starting and crashed services alone, on the server and on every node. The list of images shows them as **Kept for web (sleeping)**.
+A sleeping service has no container, so nothing holds its image. Kild keeps it all the same: **Prune unused** in **Settings › Build cache › Images** and `kild agent images prune` leave the images of sleeping, paused, starting and crashed services alone, on the server and on every node. The list of images shows them as **Kept for web (sleeping)**.
 
 There is one exception. When the disk is still below the free space floor (`image.pull.min_free_gib`, 2 GiB) after everything else was removed, nothing could be pulled any more. A prune then also removes needed images, oldest first, until there is room. To never do that, turn off `image.gc.needed_when_full` on that machine.
 

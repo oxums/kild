@@ -2,9 +2,10 @@
 import { ClipboardCopy, Fingerprint, Focus, Hammer, History, Layers, ListTree, Maximize2, Pin, PinOff, RefreshCcw, Scissors, SlidersHorizontal, Trash2 } from "lucide-react";
 import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import type { MenuEntry } from "@/ui/menu-types";
-import { hoursText, lastBuild } from "./logic";
+import { hoursText, IMAGES, lastBuild } from "./logic";
 import * as ops from "./ops";
-import type { Layer, LayerGroup, LayerService, StepRow, StepsView } from "./types";
+import { imageMenu } from "../menus";
+import type { Layer, LayerService, Shown, ShownGroup, StepRow, StepsView } from "./types";
 
 /** Why nothing can be changed about the layers of an outside BuildKit. */
 export const NOT_OURS = "This BuildKit is not Kild's (buildkitAddress). Its own rules decide";
@@ -29,13 +30,14 @@ export interface Go {
   service(projectId: string, serviceId: string): void;
   /** The map, with this layer chosen. */
   layer(l: Layer): void;
-  tab(tab: "cleanup" | "rules", project?: string): void;
+  tab(tab: "cleanup" | "rules" | "images", project?: string): void;
   list(project?: string): void;
   /** Nothing of Kild's decides about these layers. */
   readOnly: boolean;
 }
 
-export function layerMenu(l: Layer, go: Go, times: number[], onMap = false): MenuEntry[] {
+export function layerMenu(l: Shown, go: Go, times: number[], onMap = false): MenuEntry[] {
+  if (l.image) return imageMenu(l.image);
   const u = l.users[0];
   const b = lastBuild(l);
   const noTime = noKeep(l, go.readOnly);
@@ -57,7 +59,12 @@ export function layerMenu(l: Layer, go: Go, times: number[], onMap = false): Men
 const real = (id: string) => id !== "shared" && id !== "other";
 
 /** A project on the map, or a service when only one project is shown. */
-export function groupMenu(g: LayerGroup, project: string, go: Go): MenuEntry[] {
+export function groupMenu(g: ShownGroup, project: string, go: Go): MenuEntry[] {
+  if (g.id === IMAGES)
+    return [
+      { kind: "item", label: "List them", icon: ListTree, onSelect: () => go.tab("images") },
+      { kind: "item", label: "Set a limit", icon: SlidersHorizontal, onSelect: () => go.tab("rules") },
+    ];
   const own = real(g.id);
   const no = own ? false : "These layers are not one project's";
   return [

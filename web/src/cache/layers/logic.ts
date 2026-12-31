@@ -1,11 +1,12 @@
 // What the layer screens (D395) work out themselves: tiles, bubbles, times and
 // the words of rules. No React, tested in logic.test.ts.
 import { bytes } from "@/lib/format";
-import type { Kind, Layer, LayerGroup, LayerMap, Rule, RulesDraft } from "./types";
+import type { NodeImages } from "../types";
+import type { Kind, Layer, LayerGroup, LayerMap, Rule, RulesDraft, Shown, ShownGroup, ShownKind } from "./types";
 
 export const KINDS: Kind[] = ["base", "system", "deps", "folder", "app", "source"];
 
-export const KIND_LABEL: Record<Kind, string> = {
+export const KIND_LABEL: Record<ShownKind, string> = {
   base: "Base images",
   system: "System packages",
   deps: "Dependencies",
@@ -13,10 +14,11 @@ export const KIND_LABEL: Record<Kind, string> = {
   app: "App layers",
   source: "Source copies",
   own: "BuildKit's own",
+  image: "Pulled images",
 };
 
 /** The tokens the metrics use too: one hue per kind, tuned per theme. */
-export const KIND_COLOR: Record<Kind, string> = {
+export const KIND_COLOR: Record<ShownKind, string> = {
   base: "var(--color-cpu)",
   system: "var(--color-disk-read)",
   deps: "var(--color-ram)",
@@ -24,6 +26,7 @@ export const KIND_COLOR: Record<Kind, string> = {
   app: "var(--color-disk-write)",
   source: "var(--color-net-in)",
   own: "var(--color-fg-subtle)",
+  image: "var(--color-live)",
 };
 
 export const H = 3_600_000;
@@ -149,19 +152,36 @@ export function squarify(sizes: number[], box: Rect): Rect[] {
 export interface Tile extends Rect {
   key: string;
   /** Without one: the small layers of the group, added up. */
-  layer?: Layer;
+  layer?: Shown;
   bytes: number;
   layers: number;
 }
 export interface TileGroup extends Rect {
-  group: LayerGroup;
+  group: ShownGroup;
   tiles: Tile[];
 }
 
 const inset = (r: Rect, by: number): Rect => ({ x: r.x + by, y: r.y + by, w: Math.max(0, r.w - 2 * by), h: Math.max(0, r.h - 2 * by) });
 
+/** The group of the map that holds pulled images. */
+export const IMAGES = "images";
+
+/** "postgres:17" for docker.io/library/postgres:17. */
+export const shortRef = (ref: string) => ref.replace(/^docker\.io\/(library\/)?/, "");
+
+/** A machine's pulled images as one more group of the map. */
+export const imageGroup = (v: NodeImages): ShownGroup => ({
+  id: IMAGES,
+  name: KIND_LABEL.image,
+  bytes: v.totalBytes,
+  layers: v.images.length,
+  mayDelete: false,
+  rest: [],
+  top: v.images.map((im) => ({ kind: "image", image: im, cache: IMAGES, id: `${im.namespace ?? ""}|${im.ref}`, label: shortRef(im.ref), step: "", command: im.ref, bytes: im.sizeBytes, createdAt: im.createdAt ?? "", usedAt: im.createdAt ?? "", users: [], mayDelete: false, mayKeep: false })),
+});
+
 /** Lays the map out in w x h. Tiles under `min` px are put into the group's "small layers". */
-export function layoutMap(groups: LayerGroup[], w: number, h: number, min: number, head = 30, gap = 3): TileGroup[] {
+export function layoutMap(groups: ShownGroup[], w: number, h: number, min: number, head = 30, gap = 3): TileGroup[] {
   const shown = groups.filter((g) => g.bytes > 0).sort((a, b) => b.bytes - a.bytes);
   const total = shown.reduce((n, g) => n + g.bytes, 0);
   // A project of a few megabytes stays large enough to be seen and clicked.
@@ -177,7 +197,7 @@ export function layoutMap(groups: LayerGroup[], w: number, h: number, min: numbe
     for (;;) {
       const big = layers.slice(0, n);
       const rest = group.bytes - big.reduce((a, l) => a + l.bytes, 0);
-      const items: { layer?: Layer; bytes: number }[] = big.map((layer) => ({ layer, bytes: layer.bytes }));
+      const items: { layer?: Shown; bytes: number }[] = big.map((layer) => ({ layer, bytes: layer.bytes }));
       if (rest > 0) {
         const i = items.findIndex((x) => x.bytes < rest);
         items.splice(i < 0 ? items.length : i, 0, { bytes: rest });
@@ -421,6 +441,7 @@ export function rebase(from: RulesDraft, draft: RulesDraft, now: RulesDraft): Ru
     limits,
     maxAgeMs: from.maxAgeMs === draft.maxAgeMs ? now.maxAgeMs : draft.maxAgeMs,
     maxBytes: from.maxBytes === draft.maxBytes ? now.maxBytes : draft.maxBytes,
+    imagesMaxBytes: from.imagesMaxBytes === draft.imagesMaxBytes ? now.imagesMaxBytes : draft.imagesMaxBytes,
   };
 }
 

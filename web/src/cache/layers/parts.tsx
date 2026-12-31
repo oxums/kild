@@ -7,6 +7,8 @@ import { cn } from "@/lib/cn";
 import { ago, bytes, duration } from "@/lib/format";
 import { CopyButton } from "@/panel/CopyButton";
 import { useSetting } from "@/settings/store";
+import { imageUse } from "../logic";
+import { removeImage } from "../ops";
 import { Button } from "@/ui/button";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip, Truncated } from "@/ui/tooltip";
@@ -14,12 +16,13 @@ import { goesText, hoursText, KIND_COLOR, KIND_LABEL, KINDS, lastBuild, parseSiz
 import { noPin } from "./menus";
 import * as ops from "./ops";
 import { useLayer } from "./queries";
-import type { Kind, Layer, LayerMap } from "./types";
+import type { NodeImage, NodeImages } from "../types";
+import type { Layer, LayerMap, ShownKind } from "./types";
 import "./layers.css";
 
-export const kindVar = (k: Kind | undefined) => ({ "--kc": k ? KIND_COLOR[k] : "var(--color-fg-subtle)" }) as CSSProperties;
+export const kindVar = (k: ShownKind | undefined) => ({ "--kc": k ? KIND_COLOR[k] : "var(--color-fg-subtle)" }) as CSSProperties;
 
-export const Dot = ({ kind }: { kind: Kind }) => <span aria-hidden className="size-2 shrink-0 rounded-[3px]" style={{ background: KIND_COLOR[kind] }} />;
+export const Dot = ({ kind }: { kind: ShownKind }) => <span aria-hidden className="size-2 shrink-0 rounded-[3px]" style={{ background: KIND_COLOR[kind] }} />;
 
 export const card = "rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]";
 
@@ -55,7 +58,7 @@ export function Failed({ error, retry }: { error: unknown; retry(): void }) {
 }
 
 /** All there is, by kind, in what there may be. Hovering or choosing a kind lights it up everywhere. */
-export function UsageBar({ m, kind }: { m: LayerMap | undefined; kind: Kind | null }) {
+export function UsageBar({ m, kind }: { m: LayerMap | undefined; kind: ShownKind | null }) {
   const full = Math.max(m?.limitBytes ?? 0, m?.bytes ?? 0) || 1;
   const over = !!m?.limitBytes && m.bytes > m.limitBytes;
   const segs = (m?.kinds ?? []).map((k, i, all) => ({ ...k, left: (all.slice(0, i).reduce((n, x) => n + x.bytes, 0) / full) * 100, width: (k.bytes / full) * 100 }));
@@ -74,19 +77,18 @@ export function UsageBar({ m, kind }: { m: LayerMap | undefined; kind: Kind | nu
   );
 }
 
-export function Legend({ m, kind, onKind, children }: { m: LayerMap | undefined; kind: Kind | null; onKind(k: Kind | null): void; children?: ReactNode }) {
-  const kinds = m?.kinds.some((k) => k.kind === "own") ? [...KINDS, "own" as const] : KINDS;
+export function Legend({ m, images, kind, onKind, children }: { m: LayerMap | undefined; images?: NodeImages | "wait"; kind: ShownKind | null; onKind(k: ShownKind | null): void; children?: ReactNode }) {
+  const kinds: ShownKind[] = [...KINDS, ...(m?.kinds.some((k) => k.kind === "own") ? ["own" as const] : []), ...(images ? ["image" as const] : [])];
   return (
     <div className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-fg-muted">
       {kinds.map((k) => (
         <button key={k} type="button" aria-pressed={kind === k} onClick={() => onKind(kind === k ? null : k)} className={cn("flex h-7 items-center gap-1.5 rounded-full px-2 transition-[background-color,opacity] duration-[calc(160ms*var(--k-dur,1))] outline-none hover:bg-tint/[0.06] k-ring", kind === k && "bg-tint/[0.08] text-fg", kind && kind !== k && "opacity-55")}>
           <Dot kind={k} />
           {KIND_LABEL[k]}
-          <span className="min-w-[5ch] font-mono text-2xs text-fg-subtle tabular">{m ? bytes(m.kinds.find((x) => x.kind === k)?.bytes ?? 0) : ""}</span>
+          <span className="min-w-[5ch] font-mono text-2xs text-fg-subtle tabular">{k === "image" ? (typeof images === "object" ? bytes(images.totalBytes) : "") : m ? bytes(m.kinds.find((x) => x.kind === k)?.bytes ?? 0) : ""}</span>
         </button>
       ))}
-      <span className="flex-1" />
-      {children}
+      <span className="ml-auto flex items-center gap-1">{children}</span>
     </div>
   );
 }
@@ -176,6 +178,48 @@ export function LayerPanel({ l, total, project, readOnly, onOpen }: { l: Layer; 
           <span>
             <Button size="sm" variant="ghost" icon={Trash2} className="text-crashed" disabled={!d?.mayDelete} onClick={() => ops.deleteLayer(l)}>
               Delete
+            </Button>
+          </span>
+        </Tip>
+      </div>
+    </div>
+  );
+}
+
+/** One pulled image: who holds it, and when it goes. */
+export function ImagePanel({ im, total, limit, onAll }: { im: NodeImage; total: number; limit: number; onAll(): void }) {
+  const [use, who] = imageUse(im);
+  const held = use !== "Unused";
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 text-xs">
+        <div className="mb-3 flex h-5 items-center gap-2 text-fg-muted">
+          <Dot kind="image" />
+          Pulled image
+        </div>
+        <div className="group relative mb-3 rounded-md bg-canvas p-2.5 pr-8 shadow-[0_0_0_1px_var(--color-line)]">
+          <code className="line-clamp-4 font-mono text-xs leading-4.5 wrap-anywhere text-fg" title={im.ref}>{im.ref}</code>
+          <span className="absolute top-1 right-1">
+            <CopyButton text={im.ref} what="image reference" />
+          </span>
+        </div>
+        <p className="mb-3 flex items-baseline gap-1.5">
+          <span className="font-display text-2xl text-fg tabular">{bytes(im.sizeBytes, 1)}</span>
+          <span className="text-fg-subtle">{total > 0 ? `${((im.sizeBytes / total) * 100).toFixed(1)}% of all images` : ""}</span>
+        </p>
+        <dl className="grid grid-cols-[76px_1fr] gap-y-2 leading-4.5">
+          <Fact name="Use"><span className={cn(held && "text-live")}>{use}</span>{who}</Fact>
+          <Fact name="Pulled">{im.createdAt ? ago(im.createdAt) : "Not known"}</Fact>
+          <Fact name="Goes away">{held ? "Not while it is needed" : limit ? `When images take over ${bytes(limit)}` : "When you prune"}</Fact>
+        </dl>
+      </div>
+      <div className="flex items-center gap-1.5 border-t border-line p-3">
+        <Button size="sm" onClick={onAll}>All images</Button>
+        <span className="flex-1" />
+        <Tip content={held ? `${use}${who}` : undefined}>
+          <span>
+            <Button size="sm" variant="ghost" icon={Trash2} className="text-crashed" disabled={held} onClick={() => void removeImage(im.ref, im.sizeBytes, im.namespace)}>
+              Remove
             </Button>
           </span>
         </Tip>

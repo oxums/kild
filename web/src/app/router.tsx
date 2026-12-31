@@ -346,7 +346,7 @@ export const mcpRoute = createRoute({
 
 /** The build cache (D395). tab: empty is the map; project: only this one's layers or rules; service: "project/service" under Services. */
 export interface CacheSearch {
-  tab?: "services" | "cleanup" | "rules" | "overview";
+  tab?: "services" | "images" | "cleanup" | "rules" | "overview";
   project?: string;
   service?: string;
 }
@@ -354,7 +354,7 @@ export const cacheSettingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings/cache",
   validateSearch: (s: Record<string, unknown>): CacheSearch => ({
-    tab: s.tab === "services" || s.tab === "cleanup" || s.tab === "rules" || s.tab === "overview" ? s.tab : undefined,
+    tab: s.tab === "services" || s.tab === "images" || s.tab === "cleanup" || s.tab === "rules" || s.tab === "overview" ? s.tab : undefined,
     project: str(s.project),
     service: str(s.service),
   }),

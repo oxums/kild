@@ -3,8 +3,8 @@
 // registry's pull-through cache per upstream (stats, check, empty, the
 // containerd / BuildKit config), tool caches per project (Turborepo, Nx,
 // Bazel… on or off, size, hits, clear, and their settings for use outside
-// Kild), and the node's pulled images (disk in use and unused, prune unused,
-// remove one). Image updates moved to Settings › App updates (web/src/updates).
+// Kild). PulledImages is the tab Images: a machine's images (disk in use and
+// unused, prune unused, remove one). Image updates moved to Settings › App updates (web/src/updates).
 // Layout follows macOS System Settings like the rest of Settings: inset cards
 // of rows; every row has a context menu with the same actions as its buttons.
 import { Boxes, ChevronDown, Cloud, CloudOff, Hammer, HardDrive, MoreHorizontal, Package, Scissors, Server, SquareTerminal, Wifi, type LucideIcon } from "lucide-react";
@@ -31,9 +31,8 @@ import { SpinnerFill } from "@/ui/spinners";
 import { Switch } from "@/ui/switch";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SwapLabel } from "@/ui/swap-label";
-import { stateLabel } from "@/ui/status";
 import { Tip, Truncated } from "@/ui/tooltip";
-import { capPct, defaultShell, hitColor, hitTone, mirrorHitRate, prunePct, quotaRecent, renderSetup, sortUsage, toolHits, type ToolShell } from "./logic";
+import { capPct, defaultShell, hitColor, hitTone, imageUse, mirrorHitRate, prunePct, quotaRecent, renderSetup, sortUsage, toolHits, type ToolShell } from "./logic";
 import { imageMenu, projectMenu, serviceMenu, toolMenu, upstreamMenu } from "./menus";
 import * as ops from "./ops";
 import { useCacheUsage, useImagePrune, useMirrorHosts, useMirrors, useNodeImages, useToolCaches, useToolToken } from "./queries";
@@ -49,7 +48,6 @@ export function CacheOverview() {
       <Usage />
       <ToolCaches />
       <Mirrors />
-      <Images />
     </div>
   );
 }
@@ -513,7 +511,8 @@ function Mirrors() {
 
 // ---------------------------------------------------------------- pulled images
 
-function Images() {
+/** The tab Images. */
+export function PulledImages() {
   // None while the server is the only machine: the page stays as it was. One that only builds pulls none to run.
   const nodes = useJoinedNodes().filter((n) => !onlyBuilds(n));
   const [picked, setPicked] = useState("");
@@ -643,6 +642,7 @@ function PruneButton({ unused, unusedBytes, node }: { unused: number; unusedByte
 
 function ImageRow({ im, first, node }: { im: NodeImage; first: boolean; node?: string }) {
   const menu = useContextMenu(() => imageMenu(im, node));
+  const [use, who] = imageUse(im);
   const at = im.ref.lastIndexOf(":");
   const [name, tag] = at > im.ref.lastIndexOf("/") ? [im.ref.slice(0, at), im.ref.slice(at + 1)] : [im.ref, ""];
   return (
@@ -650,7 +650,7 @@ function ImageRow({ im, first, node }: { im: NodeImage; first: boolean; node?: s
       {!first && <Divider />}
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is also a button */}
       <div className={rowCls} onContextMenu={menu}>
-        <span className={cn("grid size-7 shrink-0 place-items-center rounded-md bg-surface-3", im.inUse || im.neededBy?.length ? "text-live" : "text-fg-subtle")}>
+        <span className={cn("grid size-7 shrink-0 place-items-center rounded-md bg-surface-3", use !== "Unused" ? "text-live" : "text-fg-subtle")}>
           <Package size={14} />
         </span>
         <div className="min-w-0 flex-1">
@@ -666,9 +666,8 @@ function ImageRow({ im, first, node }: { im: NodeImage; first: boolean; node?: s
             )}
           </div>
           <div className="truncate text-2xs text-fg-subtle">
-            {im.inUse ? <span className="text-live">In use</span> : im.neededBy?.length ? <span className="text-live">Kept</span> : "Unused"}
-            {im.neededBy?.length ? ` for ${im.neededBy.map((x) => `${x.name} (${stateLabel(x.state).replace(/…$/, "").toLowerCase()})`).join(", ")}` : ""}
-            {im.sandboxes?.length ? ` by ${im.sandboxes.length === 1 ? "sandbox" : "sandboxes"} ${im.sandboxes.map((x) => x.name || x.id).join(", ")}` : ""}
+            <span className={cn(use !== "Unused" && "text-live")}>{use}</span>
+            {who}
             {im.createdAt && ` · pulled ${ago(im.createdAt)}`}
           </div>
         </div>

@@ -67,7 +67,7 @@ var projects = map[string]project{
 	"nuget": {files: map[string]string{"a.csproj": `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Serilog" Version="4.2.0" /></ItemGroup></Project>`},
 		install: "dotnet restore", offline: "mkdir -p /tmp/no-packages && dotnet restore --source /tmp/no-packages"},
 	"hex": {files: map[string]string{"mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n  def project, do: [app: :a, version: \"0.1.0\", deps: [{:jason, \"1.4.4\"}]]\nend\n"},
-		install: "export MIX_HOME=/tmp/mix; mix local.hex --force && mix deps.get", offline: "MIX_HOME=/tmp/mix HEX_OFFLINE=1 mix deps.get"},
+		install: "export MIX_HOME=/tmp/mix; mix local.hex --force && mix deps.get", offline: "touch /tmp/mark && sleep 1 && MIX_HOME=/tmp/mix mix deps.get && ls $HOME/.hex/packages/hexpm/jason-1.4.4.tar && ! find $HOME/.hex/packages -name '*.tar' -newer /tmp/mark | grep .", network: true},
 	"rebar3": {files: map[string]string{"rebar.config": "{deps, [{jsx, \"3.1.0\"}]}.\n", "src/a.app.src": "{application, a, [{vsn, \"1\"}, {applications, [kernel, stdlib]}]}.\n"},
 		install: "rebar3 get-deps", offline: "rebar3 get-deps", network: true},
 	"dart": {files: map[string]string{"pubspec.yaml": "name: a\nenvironment:\n  sdk: ^3.0.0\ndependencies:\n  path: 1.9.0\n"},
@@ -144,6 +144,11 @@ func realTool(t *testing.T, id string) {
 	run(": kept, ", p.install)
 	for _, made := range []string{"node_modules", "target", "v", ".venv", "vendor", "obj", "deps", "_build", ".dart_tool", ".gradle", "a"} {
 		if err := os.RemoveAll(filepath.Join(dir, made)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if id == "yarn" { // root's is in no home
+		if err := os.RemoveAll("/usr/local/share/.cache/yarn"); err != nil {
 			t.Fatal(err)
 		}
 	}

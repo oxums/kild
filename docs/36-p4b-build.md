@@ -2820,15 +2820,15 @@ And while it was built, with a picture of the message field of the Coding page:
 
 | Tool | Kept | Not kept, and why |
 |---|---|---|
-| npm | `_cacache` | `_logs`, `.npmrc` beside it. npm drops the request's `authorization` before it stores an answer [ct-npm] |
-| pnpm, Yarn, Bun, Deno | The store or cache of downloads | pnpm's `projects` (links to folders of one machine), Deno's compiled files |
+| npm | `_cacache` | `_logs`, `.npmrc` beside it. Each entry of the index with a login in it: npm keeps a request's headers when the answer varies by them [ct-npm] |
+| pnpm, Yarn, Bun, Deno | The store or cache of downloads | pnpm's `projects` (links to folders of one machine), Deno's compiled files, Bun's git clones, and what each tool wrote about a download when its address has a login |
 | Next.js, webpack | `.next/cache`, `node_modules/.cache` | Nothing. For the one service alone [ct-next] |
 | Cargo | `registry/index`, `registry/cache`, `git/db` | `credentials.toml`, unpacked sources (made again quickly), `FETCH_HEAD`, which has the address with a login in it [ct-cargo] |
 | Cargo target | `target` | `incremental`. Off by default: often gigabytes |
-| uv, pip, Poetry | Downloads and the index | Of pip and Poetry each answer that was stored with an `Authorization` header [ct-pip]; uv's `git-v*` and environments [ct-uv] |
+| uv, pip, Poetry | Downloads and the index | Each answer that was stored with an `Authorization` header [ct-pip]; uv's `git-v*`, wheels of a URL or a path, and environments [ct-uv] |
 | Go | `cache/download`, and the build cache for the one service | Unpacked modules (made again quickly) |
-| Gradle, Maven, sbt | `modules-*` and `wrapper/dists`; `repository`; coursier's `v1` | `gradle.properties`, `init.d`, `settings.xml`, `~/.sbt` with its credentials, lock files |
-| NuGet, Composer, Bundler, Dart | Packages | `auth.json`, `~/.bundle/config`, `pub-credentials.json`, git clones |
+| Gradle, Maven, sbt | `modules-*` and `wrapper/dists`; `repository`; coursier's `v1` | `gradle.properties`, `init.d`, `settings.xml`, `~/.sbt` with its credentials, lock files. Of Maven what `mvn install` put there: it is the project's own, and `_remote.repositories` says so |
+| NuGet, Composer, Bundler, Dart | Packages | `auth.json`, `~/.bundle/config`, `pub-credentials.json`, git clones, Bundler's and Dart's folders of other sources (their names can have a token in them), NuGet packages from a folder |
 | Mix and Hex, rebar3 | `packages`; `hex` | `hex.config`, which has the keys [ct-hex]; `~/.config/rebar3/hex.config` |
 | moon | Its remote cache over HTTP, the same paths as Bazel's [ct-moon] | |
 
@@ -2839,9 +2839,10 @@ And while it was built, with a picture of the message field of the Coding page:
 - **The builder fills, not the build.** The first plan was a script in the build with a secret mount. It would need a shell, `curl` and `tar` in every image, and a token that every step can read. Instead the builder runs a step of its own before and after the build, with the same cache mounts (`BUILDKIT_CACHE_MOUNT_NS` and the mount's id) and `--network=none`, and does the transfer itself.
 - **Which mounts.** Read from the Dockerfile before the build (`RUN --mount=type=cache`), or from Railpack's plan. A mount with a variable in its name is left alone. Its end decides the tool, the longest one wins.
 - **Empty only.** A folder with something in it is never touched. What is in it is as good as the archive, and newer.
-- **Stored** when the build is done and the exact key is missing, or older than `toolcache.folders.refresh`. A failed save is a line in the log.
+- **Logins.** The list of what is kept leaves the login files out. It is not enough: npm, uv, pip and Poetry store a request's `Authorization` header with an answer that varies by it, and others write down the address they fetched from, with the login in it. So the files a tool writes about its downloads are read, and one with either in it stays out. What is in a package is never touched, as a missing file there would break a build.
+- **Stored** when the build is done and the exact key is missing. Build output, and a folder that no lockfile describes, are stored again after `toolcache.folders.refresh`. A failed save is a line in the log, and is not tried again for as long, or every build would pack a folder that is too large.
 - **Merged reads** go through the pool first and then the project's own part. A write goes to one of the two.
-- **`shared_write = protected`** gives a project a part of the pool that only such projects read and write, so an unprotected environment elsewhere cannot reach it.
+- **`shared_write = protected`** gives a project a part of the pool that only builds of protected environments in such projects write, and it reads no other, so an unprotected environment elsewhere cannot reach it. The other projects read that part too. A person who may write `shared` writes the project's own part there, not the pool.
 - **A project with a store of its own** shares nothing: nobody would find or prune it there.
 - **Other build machines** ask the server, which adds the token. It never goes there.
 
@@ -2849,21 +2850,24 @@ And while it was built, with a picture of the message field of the Coding page:
 
 **Edge cases.**
 
-1. A login file lies beside or in a cache folder. Pins `TestTableRoundTrip`, `TestPipLoginStaysOut`.
-2. An archive with `..`, an absolute path, a link out, a link that a later entry writes through, a device, a wrong size, a bomb, a cut end. Pins `TestInside`, `TestBadArchives`.
+1. A login file lies beside or in a cache folder. Pins `TestTableRoundTrip`, `TestLoginsStayOut`.
+2. An archive with `..`, an absolute path, a link out, a link that a later entry writes through, a device, a wrong size, a bomb of data or of names, a cut end, two names that are one on a Mac. Pins `TestInside`, `TestBadArchives`, `TestNamesAreCounted`, `TestLinkBelowLinkOfAnotherCase`.
 3. A setuid file. Pins `TestSetuidIsGone`.
 4. The folder has something in it. Pins `TestWarmFolderStays`.
-5. A folder over the limits. Pins `TestPackLimits`.
+5. A folder over the limits, and the builds after it. Pins `TestPackLimits`, `TestKeeper`.
 6. A lockfile that is a link out of the repository, and a repository with none. Pins `TestLocks`.
 7. A mount with an id, a user, a variable, `from=`. Pins `TestParseCacheMount`.
-8. A pull request, a fork, a protected project. Pins `TestFoldersOfBuilds`, `TestPullRequestNeverWritesTheShared`, `TestProtectedProjectReadsProtectedOnly`.
+8. A pull request, a fork, a protected project. Pins `TestFoldersOfBuilds`, `TestPullRequestNeverWritesTheShared`, `TestProtectedProjectReadsProtectedOnly`, `TestOnlyProtectedBuildsWriteTheProtectedPart`.
 9. Sharing is turned off at each level while a build runs with an older token. Pins `TestSharingOff`.
 10. What is shared counts once. Pins `TestSharedIsCountedOnce`.
 11. A project with another store. Pins `TestStoreOfItsOwnSharesNothing`.
-12. Build output of one service never reaches another. Pins `TestFoldersOfBuilds`.
+12. Build output of one service never reaches another, and Go's through its helper no other project. Pins `TestFoldersOfBuilds`, `TestGoStaysWithTheProject`.
 13. A command outside Kild fails or is stopped: its folder is not kept. Pins `TestOutside`.
 14. A new tool in the table without a logo, a name or a line for a Dockerfile. Pins `TestEveryToolIsWhole`, `tools.test.ts`.
 15. The switch of one project leaves the one of the server as it is. Pins `tools.test.ts`.
+16. A package that the project itself made lies between the downloads (`mvn install`). Pins `TestOwnPackagesStayOut`.
+17. Functions' own cache mounts. Pins `TestKeeper`.
+18. A tool that has its folder elsewhere than the home directory says (Yarn as root, Composer, Java). Pins `TestOutsideVars`.
 
 **Proof.** CI jobs `toolcaches` (the real tools) and `linux root` (`TestFoldersOfABuild`); the parity item `toolcache.shared`.
 

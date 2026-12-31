@@ -51,7 +51,7 @@ That is all. The build log then has a step **fill cache folders** before the bui
 
 The folder may be somewhere else, for example in the home of another user: the end of the path counts. A folder is stored under a key made of the tool's lockfiles. When they changed, the newest folder is used and the tool downloads what is new.
 
-Kild keeps a list of what is a cache in each folder and leaves the rest out, above all files with logins such as `credentials.toml`, `hex.config`, `gradle.properties` and `settings.xml`.
+Kild keeps a list of what is a cache in each folder and leaves the rest out, above all files with logins such as `credentials.toml`, `hex.config`, `gradle.properties` and `settings.xml`. When a tool wrote a login next to a download, as npm and pip do with some private registries, that entry stays out too, and the tool fetches it again. Packages your own build put in the folder (`mvn install`) stay out as well.
 
 <Aside type="note">
 Railpack does this for npm, pnpm, Yarn, Bun, Next.js, webpack, uv, pip, Cargo, Go's build cache, Gradle, Maven, Composer, Hex and Bundler. NuGet, Deno and Go modules need the line in a Dockerfile.
@@ -100,8 +100,8 @@ It counts at once, also for builds that run. Nothing is deleted: what is shared 
 
 - **A pull request reads what is shared and never writes it.** A fork gets nothing.
 - **Workspaces never share.**
-- **Build output is never shared**: `.next/cache`, webpack's cache, Cargo's `target` and Go's build cache stay with their service.
-- A project with `toolcache.shared_write = protected` shares only with projects that have the same.
+- **Build output in folders is never shared**: `.next/cache`, webpack's cache, Cargo's `target` and Go's build cache stay with their service, and `kild cacheprog` with its project. The results of tools with a remote cache, such as Turborepo and Gradle, are shared.
+- A project with `toolcache.shared_write = protected` reads only what protected environments of such projects wrote. The other projects can read what it wrote.
 - A project with a build cache component of its own (`toolcache.instance`) shares nothing.
 
 What is shared has a limit of its own, `cache.share_max_bytes` (0: as much as one project may have), and counts against no project's quota. Who manages the workspace can clear it: **Clear for all projects** in a tool's menu, or `kild cache clear-tool npm --shared`.
@@ -183,7 +183,7 @@ kild cache run npm -- npm ci
 kild cache run cargo,npm --write-shared -- make build   # a trusted CI runner
 ```
 
-The folder is filled when it is empty, the command runs, and the folder is kept when the command went well. `kild cache run` ends with the command's own exit code, and runs it without the cache when Kild cannot be reached. The folder is where the tool's variable says (`CARGO_HOME`, `npm_config_cache` and so on), else where the tool has it on Linux. On macOS and Windows some tools have it elsewhere: name it with `--path`.
+The folder is filled when it is empty, the command runs, and the folder is kept when the command went well. `kild cache run` ends with the command's own exit code, and runs it without the cache when Kild cannot be reached. The folder is where the tool's variable says (`CARGO_HOME`, `npm_config_cache` and so on), else where the tool has it, and the command gets that variable. Some tools have none, such as Maven: when its folder is somewhere else, name it with `--path`.
 
 ### Go
 
@@ -207,7 +207,7 @@ Without the variables, or when Kild can't be reached, it is a plain local cache 
 | `cache.share_max_bytes` | as one project | The limit of what the projects of a workspace share. |
 | `toolcache.folders.max_bytes`, `.max_files` | 2 GiB, 300 000 | A larger folder is not kept. |
 | `toolcache.folders.fill_timeout`, `.keep_timeout` | 1 minute each | The longest a build waits for its folders. |
-| `toolcache.folders.refresh` | 1 day | A folder that is kept already is stored again after this long. |
+| `toolcache.folders.refresh` | 1 day | Build output, and a folder without a lockfile, are stored again after this long. A folder that could not be kept is not tried again before that. |
 
 When the quota is full, pruning starts at once and brings the project down to 90 percent, so the next upload fits. bc/s3 prunes by last write, since S3 has no last read time.
 
@@ -224,6 +224,7 @@ The build log says why, in the steps **fill cache folders** and **keep cache fol
 | `already on this machine` | The folder is still there from the build before | Nothing: this is the fastest case. |
 | `the build left nothing in it` | The tool has its folder somewhere else in this image | Mount the folder the tool uses: `npm config get cache`, `pnpm store path`, `yarn cache dir`. |
 | `the folder is over the limit (toolcache.folders.max_bytes, toolcache.folders.max_files)` | It holds too much | Raise the setting, or clean the folder in the build. |
+| `this machine's disk has too little room for it` | The build machine has less than three times the archive free | Free some disk, for example with **Prune** in Build cache. |
 | `the archive is damaged or was not made by Kild` | An upload broke, or somebody wrote something else there | Nothing: the build goes on, and the next one replaces it. To be sure, clear the tool's cache. |
 | `Tool caches skipped: fork pull requests get no tool cache…` | The code is from a fork | Nothing: a fork must not read or change your cache. |
 
@@ -237,7 +238,7 @@ The build log says why, in the steps **fill cache folders** and **keep cache fol
 | 413 | The entry is over `toolcache.blob.max_bytes`, or (Gradle, Maven) the quota is full | Raise the limit, or let pruning make room. |
 | 429 | Over `toolcache.rate` requests per second for this token | Raise `toolcache.rate` and `toolcache.rate_burst`. |
 | 503 | No build cache component keeps tool caches | Add bc/local or bc/s3, or set `toolcache.instance`. |
-| 507 | The project's quota is full | Raise `toolcache.quota.max_bytes`. |
+| 507 | The quota is full, of the project or of what the projects share (the answer says which) | Raise `toolcache.quota.max_bytes` or `cache.share_max_bytes`. |
 
 ccache's HTTP storage doesn't speak HTTPS. If Kild is only reachable over HTTPS, set `toolcache.endpoint` to an `http://` address of the server that the build reaches on a private network.
 

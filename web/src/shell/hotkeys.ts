@@ -65,7 +65,8 @@ export function matchesChord(e: KeyboardEvent, chord: Shortcut): boolean {
   return want.alt && want.shift === e.shiftKey && e.code !== "" && e.code === PLACES[key];
 }
 
-function typingIn(t: EventTarget | null): boolean {
+/** Whether keys pressed there write text. */
+export function typingIn(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
   if (!el) return false;
   return el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT";

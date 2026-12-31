@@ -30,6 +30,8 @@ import { backendsQuery, qk, useChangeset, useEnvironmentView } from "@/api/queri
 import { queryClient } from "@/app/queryClient";
 import type { Resource, SchemaGroupMeta } from "@/api/types";
 import { SchemaForm } from "@/forms/SchemaForm";
+import { onlyOn } from "@/nodes/placement-logic";
+import { openedOn } from "@/ports/logic";
 import { changedKeys, rebaseDraft, validateAll } from "@/forms/validate";
 import { deriveKind, switchKind, withoutServiceSource, withSourceSwitch, type SourceKind } from "./source-kind";
 import { FunctionSourceSection } from "@/functions/SourceSection";
@@ -102,6 +104,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const reduce = useReduce();
   const superuserHidden = useSuperuserHidden(resource.id);
   const staged = (useChangeset(envId)?.changes ?? []).filter((c) => c.resourceId === resource.id && (c.path.startsWith("config") || c.path.startsWith("source") || c.path === "hostname" || c.path.startsWith("bindings."))).length;
+  const portsWait = !!useChangeset(envId)?.changes.some((c) => c.resourceId === resource.id && c.path === "config.domains");
   const envView = useEnvironmentView(envId).data;
   const others = envView?.resources;
   const clash = host ? others?.find((r) => r.id !== resource.id && r.hostname === host) : undefined;
@@ -332,6 +335,13 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
             httpPort: resource.httpPort,
             routeErrors: resource.routeErrors,
             routePorts: resource.routePorts,
+            ports: {
+              moving: resource.portSwitch,
+              data: resource.volumes.length > 0,
+              staged: portsWait,
+              runOn: resource.kind === "service" ? (to) => setDraft((d) => ({ ...d, ...onlyOn(d.placement, to) })) : undefined,
+              opened: (kind, port, to) => setDraft((d) => ({ ...d, domains: openedOn(d.domains, kind, port, to) ?? d.domains })),
+            },
             applied: resource.appliedDomains ?? [],
             resourceId: resource.id,
             envId,

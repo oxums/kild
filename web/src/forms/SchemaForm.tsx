@@ -47,6 +47,7 @@ import { BytesSlider, RateSlider, Unit, UnitText, type Common } from "./widgets/
 import { Truncated } from "@/ui/tooltip";
 import type { PublishCheck } from "@/publishing/api";
 import { CheckList } from "@/publishing/Checks";
+import type { PortContext } from "@/ports/logic";
 import { ReleaseField } from "@/release/ReleaseField";
 import { PlacementField, ReplicasFromRegions } from "@/nodes/Placement";
 import { SwapField } from "@/nodes/SwapField";
@@ -92,6 +93,8 @@ export interface FormContext {
   routeErrors?: RouteError[];
   /** Its public TCP/UDP ports' states (D98), shown on the port rows. */
   routePorts?: RoutePort[];
+  /** What a public port on another server needs to know of it (D436 to D438). */
+  ports?: PortContext;
   /** The web domains it has without the staged edits, so that a row can tell which are not deployed. */
   applied?: AppliedDomain[];
   /** The resource, for actions such as Test connection. */
@@ -356,7 +359,7 @@ function SchemaField({
     return (
       <div className="flex flex-col gap-1.5 pb-3">
         <span className="text-xs font-medium text-fg-muted">{label}</span>
-        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} routePorts={context?.routePorts} applied={context?.applied} resourceId={context?.resourceId} target={context?.target} runner={context?.runner} isolate={context?.isolate} streams={context?.streams} envId={context?.envId} disabled={readOnly} />
+        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} routePorts={context?.routePorts} ports={context?.ports} applied={context?.applied} resourceId={context?.resourceId} target={context?.target} runner={context?.runner} isolate={context?.isolate} streams={context?.streams} envId={context?.envId} disabled={readOnly} />
       </div>
     );
 

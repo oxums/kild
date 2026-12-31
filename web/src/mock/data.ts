@@ -215,8 +215,9 @@ export function seed(now = Date.now()): MockState {
       svc({
         id: "res_mc", environmentId: "env_sq", kind: "service", name: "Minecraft", icon: { kind: "emoji", value: "⛏️" },
         source: { image: "itzg/minecraft-server:latest" }, internalHost: "minecraft.internal", position: { x: 0, y: 220 },
-        config: { ...defaultsOf(serviceSchema), image: "itzg/minecraft-server:latest", domains: [{ kind: "tcp", host: "tcp.example.com", port: 25565, publicPort: 16869 }] },
-        routePorts: [{ kind: "tcp", port: 16869, state: "starting", message: PORT_STARTING, endpoints: 1, connections: 12, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
+        config: { ...defaultsOf(serviceSchema), image: "itzg/minecraft-server:latest", domains: [{ kind: "tcp", host: "tcp.example.com", port: 25565, publicPort: 16869 }, { kind: "udp", host: "udp.example.com", port: 24454, publicPort: 16872, via: "node_ampere" }] },
+        routePorts: [{ kind: "tcp", port: 16869, state: "starting", message: PORT_STARTING, endpoints: 1, connections: 12, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() },
+          { kind: "udp", port: 16872, state: "listening", message: "Open on ampere-1: people connect to 203.0.113.21:16872.", via: "node_ampere", viaName: "ampere-1", address: "203.0.113.21:16872", endpoints: 1, connections: 4, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
         status: { state: "active", deploymentId: "dep_mc_1", message: `Starting: ${STARTING}`, since: iso(40_000) },
       }),
       svc({

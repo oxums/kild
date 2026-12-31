@@ -127,10 +127,14 @@ it("says why nobody gets to a port on another server, beside the address people 
   const why = "berlin does not answer. The port works again by itself when it is back.";
   const li = await show([{ ...TCP, via: "nd_1" }], [{ ...port("unreachable", why), via: "nd_1", viaName: "berlin", address: "203.0.113.7:16869" }]);
   expect(button("Not reachable")).toBeTruthy();
-  expect(li.querySelector("p")!.textContent).toBe(why);
   expect(li.textContent).toContain("203.0.113.7:16869");
+  expect(li.textContent).toContain("via berlin");
   expect(li.textContent).not.toContain("tcp.example.com");
+  expect(li.textContent).not.toContain(why); // its popup says it
   expect(await menu()).toContain("Copy error details");
+  act(closeContextMenu);
+  await click(button("Not reachable")!);
+  expect(document.querySelector("[role=dialog]")!.textContent).toContain(why);
 });
 
 it("tells a web address that is only staged from one that is deployed", async () => {
@@ -159,7 +163,9 @@ it("says why nobody can connect by a port's name in a popup, and nowhere else", 
   await click([...document.querySelectorAll<HTMLElement>("[data-k-menu] [role^=menuitem]")].find((m) => m.textContent === "Why, and how to fix it")!);
   await act(async () => new Promise((r) => setTimeout(r, 200))); // the menu closes first
   expect(popup()!.textContent).toContain("a name of their own");
-  await show([TCP], [port("listening")]); // fixed meanwhile
+  await show([TCP], [port("listening")]); // fixed meanwhile: it says so to who looks at it
+  expect(popup()!.textContent).toContain("People can connect now");
+  await click(button("Open")!);
   expect(popup()).toBeNull();
 
   await at({ kind: "udp" }, { ...TCP, kind: "udp" });

@@ -1,7 +1,7 @@
 // Domain types as the web app sees them. JSON names follow core/api's views
 // (gen/openapi/kild.json); api/http.ts maps the generated types onto these
 // where they differ (nullable lists, string enums narrowed to unions).
-import type { BuiltOn, DocumentDiff } from "@/gen/api/types.gen";
+import type { BuiltOn, DocumentDiff, PortSwitch } from "@/gen/api/types.gen";
 
 export type ID = string;
 export type ISODate = string;
@@ -338,6 +338,8 @@ export interface Resource {
   routeErrors?: RouteError[];
   /** States of the public TCP/UDP ports a running deployment serves (D98). A port of the settings that is missing is not deployed or not running. Live: routes.status events. */
   routePorts?: RoutePort[];
+  /** It is on its way to the server that one of its public ports opens on (D438). Live: port.switch.updated events. */
+  portSwitch?: PortSwitch;
   /** Its own bindings, aspect → component instance id (D136); `backend` is the container backend. An absent aspect inherits the default. */
   bindings?: Record<string, string>;
   /** Its place in a high-availability group (D360); `of` is the group's database. Absent: a resource of its own. */

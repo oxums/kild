@@ -3,7 +3,7 @@
 // "deploy" builds or pulls anew. The server classifies (core/api/impact.go,
 // the schema's x-kild-impact); this is the same rule for forms that have not
 // staged yet, and for the mock backend.
-import type { Impact, JsonSchema, Resource, StagedChange } from "@/api/types";
+import type { Impact, JsonSchema, PublicDomain, Resource, StagedChange } from "@/api/types";
 import { slugLabel } from "./dns";
 
 const RANK: Record<Impact, number> = { none: 0, restart: 1, deploy: 2 };
@@ -25,6 +25,12 @@ export function configImpact(schema: JsonSchema | undefined, key: string): Impac
 
 const builds = (r: Resource) => !!r.source?.repo || !!r.config?.dockerfileInline;
 
+/** Only the servers that public ports open on differ: the routers read those by themselves (core/api viaOnly). */
+function viaOnly(a: unknown, b: unknown): boolean {
+  const without = (v: unknown) => JSON.stringify(((v ?? []) as PublicDomain[]).map((d) => (d.kind === "tcp" || d.kind === "udp" ? { ...d, via: undefined } : d)));
+  return without(a) === without(b);
+}
+
 /** One staged change's impact, as the server computes it (core/api fieldImpact). */
 export function changeImpact(c: Pick<StagedChange, "op" | "path" | "before" | "after">, r: Resource | undefined): Impact {
   if (c.op !== "update" || !r) return "deploy";
@@ -38,6 +44,7 @@ export function changeImpact(c: Pick<StagedChange, "op" | "path" | "before" | "a
       // The private hostname follows the name while it is automatic.
       return r.hostnameAuto && slugLabel(String(c.before ?? "")) !== slugLabel(String(c.after ?? "")) ? "restart" : "none";
     case "config":
+      if (c.path === "config.domains" && viaOnly(c.before, c.after)) return "none";
       return configImpact(r.configSchema, rest.join("."));
     case "variables":
     case "sharedVariables":

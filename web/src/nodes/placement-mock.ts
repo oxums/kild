@@ -205,7 +205,7 @@ export function createMockPlacement(server: MockServer, machines: () => Node[], 
       return clone({
         on,
         strategy: "spread" as const,
-        nodes: all.map((n) => ({ id: n.id, name: name(n), region: n.region, arch: n.arch, usable: !whyNot(n), reason: whyNot(n) })),
+        nodes: all.map((n) => ({ id: n.id, name: name(n), region: n.region, arch: n.arch, usable: !whyNot(n), reason: whyNot(n), noPorts: (n.id !== "server" && !n.carriesPorts) || undefined })),
         regions: regions.map((r) => ({ name: r, nodes: all.filter((n) => n.region === r).length, usable: all.filter((n) => n.region === r && !whyNot(n)).length })),
       });
     },

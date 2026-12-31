@@ -9,7 +9,7 @@
 // apart), Apple HIG "Lists and tables" (short text, readable when narrow).
 import type { Popover } from "@base-ui/react/popover";
 import { AnimatePresence, motion } from "motion/react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { Tip } from "@/ui/tooltip";
@@ -54,7 +54,7 @@ export type RowTone = "problem" | "wait" | "idle" | "ok";
 export const toneClass: Record<RowTone, string> = { problem: "text-danger", wait: "text-warning", idle: "text-fg-muted", ok: "text-live" };
 
 /** The state in a few words; `tip` says what, why and how to fix it. With onClick, or as a popover's `trigger`, it is a button that opens more. */
-export function RowState({ word, tone, tip, open, onClick, trigger: Button = "button", className: part }: { word: string; tone: RowTone; tip: string; open?: boolean; onClick?: () => void; trigger?: "button" | typeof Popover.Trigger; className?: string }) {
+export function RowState({ word, tone, tip, open, onClick, trigger: Button = "button", className: part, ref }: { word: string; tone: RowTone; tip: string; open?: boolean; onClick?: () => void; trigger?: "button" | typeof Popover.Trigger; className?: string; ref?: Ref<HTMLSpanElement> }) {
   const spring = useSpring("snappy");
   const reduce = useReduce();
   const text = (
@@ -66,7 +66,7 @@ export function RowState({ word, tone, tip, open, onClick, trigger: Button = "bu
   );
   const className = cn("relative inline-flex font-medium transition-colors duration-200", toneClass[tone]);
   return (
-    <span className={cn(metaPart, part)}>
+    <span ref={ref} className={cn(metaPart, part)}>
       <Tip content={tip}>
         {onClick || Button !== "button" ? (
           <Button type="button" aria-expanded={open} onClick={onClick} className={cn(className, "cursor-pointer rounded-xs underline-offset-2 hover:underline k-ring")}>

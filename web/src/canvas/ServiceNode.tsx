@@ -37,6 +37,7 @@ import { ScanShield } from "@/scan/ScanShield";
 import { StaticBadge } from "@/static/StaticBadge";
 import { SizingChip } from "@/insight/SizingChip";
 import { cardDots, cardNote } from "@/nodes/placement-logic";
+import { portsElsewhere } from "@/ports/logic";
 import { usePlaces } from "@/nodes/placement-queries";
 import { NodeDots } from "@/nodes/Replicas";
 
@@ -266,7 +267,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
           </div>
         ) : (
           <>
-            <div id={`k-status-${id}`} className="absolute bottom-3 left-3.5 right-16" style={{ paddingRight: cardDots(replicas).length * 9 || undefined }}>
+            <div id={`k-status-${id}`} title={portsElsewhere(r.routePorts)} className="absolute bottom-3 left-3.5 right-16" style={{ paddingRight: cardDots(replicas).length * 9 || undefined }}>
               {isGroup(r) ? <HaStatus envId={envId} id={id}>{own}</HaStatus> : own}
               <NodeDots replicas={replicas} className="absolute inset-y-0 right-0 items-center" />
             </div>

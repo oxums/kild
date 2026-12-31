@@ -1,10 +1,13 @@
 // Mounted once in the app shell: keeps placement current (one subscription
-// instead of one per card), says how a move ended when nobody watches it, and
-// draws the move sheet, whose code loads when it is first opened.
+// instead of one per card), says how a move ended when nobody watches it and how
+// a switch for a public port did, and draws the move sheet, whose code loads
+// when it is first opened.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useAppContext } from "@/app/context";
 import { parseJsonBytes } from "@/live/frames";
 import { useLiveStatus, useTopic } from "@/live/LiveProvider";
+import type { PortSwitch } from "@/ports/api";
+import { tellSwitch } from "@/ports/ops";
 import { toast } from "@/ui/toast";
 import { closeMove, openMove, showEnd, useMoveUi } from "./move-store";
 import type { Move } from "./placement-api";
@@ -33,6 +36,7 @@ export function PlacementHost() {
   });
   useTopic(on && envId ? `env.${envId}` : null, (ev) => {
     if (ev.kind === "deployment.updated") return void readEnvPlacement(envId!);
+    if (ev.kind === "port.switch.updated" && ev.payload.case === "json") return tellSwitch(parseJsonBytes<PortSwitch>(ev.payload.value));
     if (ev.kind !== "volume.move.updated" || ev.payload.case !== "json") return;
     const m = parseJsonBytes<Move>(ev.payload.value);
     applyMove(m);

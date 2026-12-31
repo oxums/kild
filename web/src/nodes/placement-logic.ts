@@ -42,6 +42,13 @@ export function clean(v: PlacementValue): PlacementValue | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/** What a service's settings become when it runs on one machine only: as many replicas as its regions counted. */
+export function onlyOn(v: unknown, node: string): { placement: PlacementValue; replicas?: number } {
+  const was = asPlacement(v);
+  const sum = regionSum(was);
+  return { placement: clean({ nodes: [node], spread: was.spread })!, ...(sum !== undefined && { replicas: sum }) };
+}
+
 /** "2 in eu-west and 1 in us-east" */
 export const regionsText = (v: PlacementValue) =>
   names(

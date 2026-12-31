@@ -66,9 +66,15 @@ import { canonHost, coverNote, publisherOfEntry, relabel, wildcardCover } from "
 import { KIND_ICON, PublisherChip } from "@/publishing/PublisherChip";
 import { isInternalHost, isPlainHttpHost, showTrustHint, useLocalCa, useTrustProbe, type LocalCa } from "./local-ca";
 import { Meta, metaPart, RowState, type RowTone, toneClass, whenWide } from "./DomainMeta";
-import { NotReachable } from "./NotReachable";
+import { NotReachable, unreached } from "./NotReachable";
 import { TrustChip, TrustPanel } from "./TrustCert";
 import { openShare } from "@/access/share-store";
+import { usePlacementOn, usePlacementOptions } from "@/nodes/placement-queries";
+import { usePortServers, type PortSwitch } from "@/ports/api";
+import { Elsewhere } from "@/ports/Elsewhere";
+import { whyNot, type PortContext } from "@/ports/logic";
+import { portMenu } from "@/ports/menu";
+import { showSwitch, type PortRef } from "@/ports/ops";
 import { getPanel } from "@/panel/panel-store";
 import { useAppliedTcpPorts, useTcpAddresses } from "@/tcphttp/api";
 import { plural, portBlocked } from "@/tcphttp/logic";
@@ -185,6 +191,11 @@ const portTitle = (d: PublicDomain, servicePort?: number) =>
       ? `This domain goes to port ${d.targetPort}${servicePort && servicePort !== d.targetPort ? `, not the service's PORT (${servicePort})` : ""}. Click to change it, or clear it to follow PORT.`
       : `Follows the service's PORT${servicePort ? ` (${servicePort})` : ""}: set PORT in Variables to move it, or click to send this domain to another port.`;
 
+/** A new port on another server; run: the service goes there too. */
+interface AddOn {
+  server: string;
+  run?: boolean;
+}
 type Adding = null | "custom" | "tcp" | "udp" | "tunnel";
 /** A function's domains: its runner component (f/deno), whether it is an isolate, and whether its answers stream. */
 type FnTarget = { runner?: string; isolate?: boolean; streams?: boolean };
@@ -207,6 +218,7 @@ export function Domains({
   servicePort,
   routeErrors,
   routePorts,
+  ports,
   applied,
   resourceId,
   target,
@@ -235,6 +247,8 @@ export function Domains({
   routeErrors?: RouteError[];
   /** Its TCP/UDP ports' states (D98): shown on the port rows. */
   routePorts?: RoutePort[];
+  /** What a port on another server needs to know of the service (D436 to D438). */
+  ports?: PortContext;
   /** The web domains it has without the staged edits (undefined: unknown, and nothing is said about it). */
   applied?: AppliedDomain[];
   /** The resource, for Test connection (undefined: no test). */
@@ -329,10 +343,14 @@ export function Domains({
     if (ok) put(i, { ...d, host, via: p.via });
   };
   // No publicPort: the server picks a free one from its pool and keeps it.
-  const addPort = (kind: "tcp" | "udp", port: number, proxyProtocol?: boolean) => {
-    commit([...list, withProxy({ kind, host: `${kind}.${routerBase}`, port }, !!proxyProtocol)]);
+  const addPort = (kind: "tcp" | "udp", port: number, proxyProtocol?: boolean, on?: AddOn) => {
+    commit([...list, { ...withProxy({ kind, host: `${kind}.${routerBase}`, port }, !!proxyProtocol), ...(on && { via: on.server }) }]);
+    if (on?.run) ports?.runOn?.(on.server);
     setAdding(null);
   };
+  const portOf = (d: PublicDomain): PortRef | undefined => (isPort(d) && d.publicPort && envId && resourceId ? { envId, resourceId, kind: d.kind as "tcp" | "udp", port: d.publicPort } : undefined);
+  const follow = (d: PublicDomain, to: string) => ports?.opened?.(d.kind as "tcp" | "udp", d.publicPort!, to);
+  const movingOf = (d: PublicDomain) => (ports?.moving && isPort(d) && ports.moving.kind === d.kind && ports.moving.port === d.publicPort ? ports.moving : undefined);
   /** The publishers as menu rows: the default ticked, those that can't make names disabled with why. */
   const publisherEntries = (onPick: (p: PublisherView) => void, current?: string): MenuEntry[] =>
     pubs.publishers.map((p) => ({
@@ -382,7 +400,9 @@ export function Domains({
     const problem = routeErrorOf(d, routeErrors, servicePort, fn);
     const state = problem ? (isPort(d) ? "Not open" : "Not served") : staged(d) ? "Not deployed" : seen && (seen.state !== "listening" || d.closed) ? portWord(d, seen) : undefined;
     const why = problem ?? (seen && BROKEN.includes(seen.state) && !d.closed ? seen.message : undefined);
-    const fix: MenuEntry[] = !problem && seen?.state === "proxied" && !d.closed ? [{ kind: "item", label: "Why, and how to fix it", icon: LifeBuoy, onSelect: () => setWhyFor(i) }] : [];
+    const at = portOf(d);
+    const servers: MenuEntry[] = at ? portMenu({ of: at, d, port: seen, service: serviceName, moving: movingOf(d), readOnly: ro, at: noAddress(d, seen) ? undefined : addressOf(d, seen), onVia: (to) => follow(d, to) }) : [];
+    const fix: MenuEntry[] = !problem && unreached(seen) && !d.closed ? [{ kind: "item", label: "Why, and how to fix it", icon: LifeBuoy, onSelect: () => setWhyFor(i) }] : [];
     const details: MenuEntry[] = why ? [{ kind: "item", label: "Copy error details", icon: ClipboardList, onSelect: () => void copyText(why, "error details") }] : [];
     const records: MenuEntry[] =
       d.kind === "custom" && d.host && !wildcardCover(pubs.publishers, d.host)
@@ -426,6 +446,7 @@ export function Domains({
       ...(state ? [{ kind: "label" as const, label: state }] : []),
       ...fix,
       { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: !d.host ? "It has no address yet" : isPort(d) && !d.publicPort ? "The public port is assigned when you save" : noAddress(d, seen) || false, onSelect: () => void copy(addressOf(d, seen), isPort(d) ? "address" : "domain") },
+      ...servers,
       ...second,
       ...via,
       // Share links and the access policy (D199): a web row shares the port it reaches.
@@ -488,6 +509,11 @@ export function Domains({
                   onTestOpen={(open) => setTesting(open ? i : null)}
                   whyOpen={whyFor === i}
                   onWhyOpen={(open) => setWhyFor(open ? i : null)}
+                  of={portOf(d)}
+                  service={serviceName}
+                  ports={ports}
+                  moving={movingOf(d)}
+                  onVia={(to) => follow(d, to)}
                   addresses={d.kind === "tcp" ? { made: httpOf(d).query.list.length, blocked: httpOf(d).blocked, open: () => setHttpOpen(d.publicPort!) } : undefined}
                   trustOpen={trusting === i}
                   onTrustOpen={(open) => setTrusting(open ? i : null)}
@@ -548,8 +574,9 @@ export function Domains({
               where={{ environmentId: envId, resourceId }}
               taken={list.map((d) => d.host)}
               onCancel={() => setAdding(null)}
-              onAdd={(host, port, proxyProtocol) => {
-                if (adding === "tcp" || adding === "udp") return addPort(adding, port ?? defPort, proxyProtocol);
+              ports={ports}
+              onAdd={(host, port, proxyProtocol, on) => {
+                if (adding === "tcp" || adding === "udp") return addPort(adding, port ?? defPort, proxyProtocol, on);
                 commit([...list, withTarget({ kind: "custom", host }, port)]);
                 setAdding(null);
               }}
@@ -672,6 +699,11 @@ function DomainRow({
   onTestOpen,
   whyOpen,
   onWhyOpen,
+  of,
+  service,
+  ports,
+  moving,
+  onVia,
   addresses,
   trustOpen,
   onTrustOpen,
@@ -724,6 +756,14 @@ function DomainRow({
   /** Not reachable: the popup that says why is open. */
   whyOpen?: boolean;
   onWhyOpen?: (open: boolean) => void;
+  /** TCP/UDP: this port, once it is saved. */
+  of?: PortRef;
+  service: string;
+  ports?: PortContext;
+  /** The service goes to another server for this port. */
+  moving?: PortSwitch;
+  /** The port was opened on that server. */
+  onVia: (to: string) => void;
   /** TCP: its HTTP addresses, the way around a name that leads elsewhere. */
   addresses?: { made: number; blocked: string | false; open(): void };
   /** Custom: the DNS records to create are shown. */
@@ -763,9 +803,13 @@ function DomainRow({
   // TCP/UDP: the server's state (D98). "idle": no running deployment has the port.
   const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" || port.state === "closed" ? "ok" : port.state === "error" || ((port.state === "proxied" || port.state === "unreachable") && !d.closed) ? "problem" : "wait";
   const waiting = pending || (d.kind === "custom" && !cover && !check.data?.ready) || (isP && !d.publicPort) || portTone === "wait";
-  const tone: RowTone = problem || portTone === "problem" ? "problem" : waiting ? "wait" : portTone === "idle" || staged ? "idle" : "ok";
+  const tone: RowTone = moving ? "wait" : problem || portTone === "problem" ? "problem" : waiting ? "wait" : portTone === "idle" || staged ? "idle" : "ok";
   // Its popup says why and how to fix it, and nothing else on the row does.
-  const unreachable = !problem && portTone === "problem" && port?.state === "proxied" ? port : undefined;
+  const unreachable = !problem && portTone === "problem" && unreached(port) ? port : undefined;
+  // It stays while somebody looks at it: the way opens, and the popup shows that.
+  const why = unreachable ?? (whyOpen && port && !problem && !d.closed ? port : undefined);
+  const serverName = usePlacementOptions().data?.nodes.find((n) => n.id === d.via)?.name;
+  const opensOn = isP && d.via ? ((port?.via === d.via && port.viaName) || serverName || "another server") : undefined;
   const status = problem
     ? problem
     : unreachable
@@ -789,7 +833,7 @@ function DomainRow({
           : check.error
             ? `Couldn't check DNS: ${errorText(check.error)}`
             : "Checking whether its DNS record is in place.";
-  const word = problem ? (isP ? "Not open" : "Not served") : portTone === "problem" ? portWord(d, port) : pending ? "No address yet" : isP ? (portTone ? portWord(d, port) : "Not saved yet") : waiting ? (check.data ? "Waiting for DNS" : check.error ? "DNS check failed" : "Checking DNS") : staged ? "Not deployed" : undefined;
+  const word = moving ? `Moving to ${moving.toName}` : problem ? (isP ? "Not open" : "Not served") : portTone === "problem" ? portWord(d, port) : pending ? "No address yet" : isP ? (portTone ? portWord(d, port) : "Not saved yet") : waiting ? (check.data ? "Waiting for DNS" : check.error ? "DNS check failed" : "Checking DNS") : staged ? "Not deployed" : undefined;
   // In full under the line: what is broken, and what a click here can't fix.
   const reason = problem ?? (portTone === "problem" ? (unreachable ? undefined : port?.message) : pending && !onFill ? status : undefined);
   // narrower, the longest word has no room beside PROXY v2: then all go below, so that a new state moves nothing
@@ -838,7 +882,7 @@ function DomainRow({
     );
 
   return (
-    <div className="group/dom @container px-2.5 py-2">
+    <div data-port-row className="group/dom @container px-2.5 py-2">
       <div className="flex items-center gap-2">
         <Tip content={status}>
           <span
@@ -910,9 +954,18 @@ function DomainRow({
             </Tip>
           </span>
         )}
-        {unreachable ? (
-          <NotReachable at={address} name={address.slice(d.kind === "udp" ? "udp://".length : 0, portAt)} port={unreachable} open={!!whyOpen} onOpenChange={(o) => onWhyOpen?.(o)} addresses={addresses} onTest={canTest ? () => onTestOpen?.(true) : undefined} className={wideWord} />
+        {why ? (
+          <NotReachable at={address} name={address.slice(d.kind === "udp" ? "udp://".length : 0, portAt)} port={why} via={d.via} word={word ?? "Open"} tone={tone} of={of} service={service} data={ports?.data} moving={moving} staged={!!of && ports?.staged && (port?.via ?? "server") !== (d.via ?? "server")} blocked={disabled && "Read only"} onVia={onVia} open={!!whyOpen} onOpenChange={(o) => onWhyOpen?.(o)} addresses={addresses} onTest={canTest ? () => onTestOpen?.(true) : undefined} className={wideWord} />
+        ) : moving ? (
+          <RowState word={word!} tone="wait" className={wideWord} tip={`${moving.message}. Click to see how far it is.`} onClick={() => showSwitch(moving)} />
         ) : word && <RowState word={word} tone={tone} className={wideWord} tip={canTest ? `${status}${port?.active ? ` ${port.active} connected now.` : ""} Click to test it.` : status} open={canTest ? !!testOpen : undefined} onClick={canTest ? () => onTestOpen?.(!testOpen) : undefined} />}
+        {opensOn && (
+          <span className={metaPart}>
+            <Tip content={`The port is open on ${opensOn}. What comes in there goes to where the service runs.`}>
+              <span className="truncate">via {opensOn}</span>
+            </Tip>
+          </span>
+        )}
         {!problem && port && port.active > 0 && <span className={cn(metaPart, whenWide, "tabular")}>{port.active} connected</span>}
         {waiting && !pending && !isP && (
           <span className={metaPart}>
@@ -1015,7 +1068,7 @@ function PortTestResult({ r, said }: { r: PortTest; said?: string }) {
   const tone = r.state === "listening" || r.state === "closed" ? "text-live" : r.state === "error" || r.state === "proxied" || r.state === "unreachable" ? "text-danger" : r.state === "not_running" ? "text-fg-muted" : "text-warning";
   return (
     <>
-      {r.message !== said && r.state !== "proxied" && <p className={cn("text-xs", tone)}>{r.message}</p>}
+      {r.message !== said && r.state !== "proxied" && r.state !== "unreachable" && <p className={cn("text-xs", tone)}>{r.message}</p>}
       {r.checks.length > 0 && (
         <ul className="flex flex-col gap-0.5">
           {r.checks.map((c) => (
@@ -1095,6 +1148,7 @@ function AddForm({
   publishers,
   where,
   taken,
+  ports,
   onAdd,
   onCancel,
 }: {
@@ -1109,8 +1163,10 @@ function AddForm({
   /** For the availability check. */
   where?: Where;
   taken: string[];
-  /** port: undefined for a web domain that follows the service's PORT. proxyProtocol: TCP only. */
-  onAdd: (host: string, port: number | undefined, proxyProtocol?: boolean) => void | Promise<void>;
+  /** For a new TCP or UDP port: the service it is for. */
+  ports?: PortContext;
+  /** port: undefined for a web domain that follows the service's PORT. proxyProtocol: TCP only. on: open it on another server. */
+  onAdd: (host: string, port: number | undefined, proxyProtocol?: boolean, on?: AddOn) => void | Promise<void>;
   onCancel: () => void;
 }) {
   const tcpOverride = useSetting("ui.forms.domains.tcp_host");
@@ -1127,6 +1183,7 @@ function AddForm({
   const [proxy, setProxy] = useState(!!initial?.proxyProtocol);
   const proxyId = useId();
   const saveRef = useRef<HTMLButtonElement>(null);
+  const spring = useSpring("snappy");
   const needsHost = kind === "custom";
   const name = needsHost ? canonHost(host) : genBase ? `${sub}.${genBase}` : (initial?.host ?? "");
   const hErr = needsHost ? hostError(name, taken) : null;
@@ -1139,7 +1196,7 @@ function AddForm({
   const avail = useAvailability(name, fresh, where);
   const aErr = avail.data && !avail.data.available ? (avail.data.message ?? "That name is taken.") : null;
   const cover = needsHost && !hErr ? wildcardCover(publishers, name) : undefined;
-  const submit = async () => {
+  const submit = async (on?: AddOn) => {
     setTried(true);
     if (hErr || lErr || pErr) return;
     if (fresh) {
@@ -1147,7 +1204,7 @@ function AddForm({
       const r = await avail.now().catch(() => undefined);
       if (r && !r.available) return;
     }
-    await onAdd(name, follows ? undefined : p, kind === "tcp" ? proxy : undefined);
+    await onAdd(name, follows ? undefined : p, kind === "tcp" ? proxy : undefined, on);
   };
   const keys = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") {
@@ -1171,8 +1228,13 @@ function AddForm({
   // A tunnel carries websites only: say it before the port has a name nobody can connect by.
   const raw = kind === "tcp" || kind === "udp" ? tcpHost(initial?.host || `${kind}.${routerBase}`, tcpOverride) : "";
   const tunnel = raw ? wildcardCover(publishers, raw) : undefined;
+  // With several servers Kild knows more: it tried this one from outside.
+  const elsewhere = usePlacementOn() && !web && !initial && !!where?.resourceId;
+  const servers = usePortServers(where?.resourceId, kind === "udp" ? "udp" : "tcp", 0, elsewhere);
+  const here = servers.data?.items.find((s) => s.id === "server");
+  const nobody = elsewhere && !!here && !here.usable;
   const tunnelNote =
-    tunnel && tunnel.kind !== "router"
+    tunnel && tunnel.kind !== "router" && !nobody
       ? `${raw} leads into ${tunnel.name}, which carries websites only, so nobody can connect to the port by that name unless it has a DNS record of its own (DNS only). ${kind === "tcp" ? "Add it, then make an HTTP address for it (people connect with Kild TCP), or set" : "Set"} another name first: Settings › Networking › TCP/UDP address host.`
       : null;
   const note = err ?? ([hostNote, portNote, tunnelNote].filter(Boolean).join(" ") || null);
@@ -1236,7 +1298,7 @@ function AddForm({
         <Button size="xs" variant="ghost" onClick={onCancel} title="Esc">
           Cancel
         </Button>
-        <Button ref={saveRef} size="xs" variant="primary" onClick={submit} title="Enter">
+        <Button ref={saveRef} size="xs" variant={nobody ? "secondary" : "primary"} onClick={() => submit()} title={nobody ? "Add it on this server all the same" : "Enter"}>
           {initial ? "Save" : "Add"}
         </Button>
       </div>
@@ -1253,6 +1315,29 @@ function AddForm({
           {note}
         </span>
       )}
+      <AnimatePresence initial={false}>
+        {nobody && (
+          <motion.div key="elsewhere" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="-mx-px overflow-hidden px-px">
+            <section className="mt-1 mb-px flex flex-col gap-2 rounded-sm bg-surface-2 p-2.5 text-xs shadow-[0_0_0_1px_var(--color-line)]">
+              <Tip content={whyNot(here)}>
+                <h4 className="w-fit font-medium text-fg">Nobody gets to {kind.toUpperCase()} ports of this server</h4>
+              </Tip>
+              <Elsewhere
+                kind={kind === "udp" ? "udp" : "tcp"}
+                answer={{ ...servers.data!, items: servers.data!.items.filter((s) => s.id !== "server") }}
+                error={servers.error}
+                trying={servers.isFetching}
+                stuck
+                data={!!ports?.data}
+                runBlocked={ports?.data ? "Add the port first, then switch: its data moves along" : ports?.runOn ? undefined : "Where it runs cannot be set for it"}
+                onAgain={() => void servers.refetch()}
+                onProxy={(to) => submit({ server: to.id })}
+                onRun={(to) => submit({ server: to.id, run: true })}
+              />
+            </section>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

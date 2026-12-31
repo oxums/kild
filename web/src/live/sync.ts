@@ -43,6 +43,8 @@ import { applyTraffic } from "@/canvas/wireset";
 import type { Event } from "@/gen/kild/live/v1/live_pb";
 import { getSetting, hearResolved, loadResolved } from "@/settings/store";
 import type { ResolvedSetting } from "@/settings/types";
+import type { PortSwitch } from "@/ports/api";
+import { withSwitch } from "@/ports/logic";
 import { metricsStore, wireStore } from "./stores";
 import type { LiveClient } from "./client";
 import { parseJsonBytes } from "./frames";
@@ -155,6 +157,10 @@ function applyOne(view: EnvironmentView, ev: Event, me: string | undefined): Env
         ...view,
         resources: upsert(view.resources, { ...r, routeErrors: b.errors?.length ? b.errors : undefined, routePorts: b.ports === undefined ? r.routePorts : b.ports.length ? b.ports : undefined }),
       };
+    }
+    case "port.switch.updated": {
+      const sw = body<PortSwitch>(ev, undefined);
+      return sw ? withSwitch(view, sw) : view;
     }
     case "wires.updated": {
       const wires = body<WireRef[]>(ev, view.wires);

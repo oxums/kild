@@ -65,6 +65,8 @@ export class MockServer implements MockHub {
   /** Which machine builds a service's next image, and which node it runs on (src/nodes/mock.ts, once a page asked for the machines). */
   builder: (resourceId: string) => Deployment["builtOn"] = () => undefined;
   runsOn: (resourceId: string) => string | undefined = () => undefined;
+  /** A change to a service's public ports applied: its routers follow (src/ports/mock.ts). */
+  portsMoved: (resourceId: string) => void = () => {};
   private pulledImages = new Set<string>();
   private conns = new Set<MockSocket>();
   private log: Event[] = [];
@@ -521,6 +523,7 @@ export class MockServer implements MockHub {
       revision: env.headRevision,
       message: `Applied at once: ${now.map((c) => c.summary).join("; ")}`,
     });
+    if (now.some((c) => c.path === "config.domains")) setTimeout(() => this.portsMoved(rid), 0); // after the change itself went out
     return true;
   }
 

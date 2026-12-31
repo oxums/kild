@@ -235,9 +235,9 @@ func TestRoutingInboxAndChannels(t *testing.T) {
 		t.Error("no notification.created on the owner's topic")
 	}
 
-	// Below the default severity: nobody, except explicit UserIDs that may read the project.
-	must(t, w.svc.Send(ctx, Notification{Event: "deployment.live", Severity: Info, Title: "live", ProjectID: w.project.ID, UserIDs: []string{w.viewer.ID, w.outsider.ID}}))
-	if len(w.inboxOf(t, w.viewer)) != 2 || len(w.inboxOf(t, w.owner)) != 1 || len(w.inboxOf(t, w.outsider)) != 0 {
+	// Below the default severity: nobody, except explicit UserIDs that may read the project, as every admin may.
+	must(t, w.svc.Send(ctx, Notification{Event: "deployment.live", Severity: Info, Title: "live", ProjectID: w.project.ID, UserIDs: []string{w.viewer.ID, w.outsider.ID, w.admin.ID}}))
+	if len(w.inboxOf(t, w.viewer)) != 2 || len(w.inboxOf(t, w.owner)) != 1 || len(w.inboxOf(t, w.outsider)) != 0 || len(w.inboxOf(t, w.admin)) != 1 {
 		t.Error("explicit UserIDs routing wrong")
 	}
 	// Critical: the critical webhook fires, member's in-app channel accepts.
@@ -249,12 +249,12 @@ func TestRoutingInboxAndChannels(t *testing.T) {
 
 	// Instance-wide: admins only. Personal instance notice: just that user, nothing on the instance topic.
 	must(t, w.svc.Send(ctx, Notification{Event: "update.failed", Title: "update rolled back"}))
-	if len(w.inboxOf(t, w.admin)) != 1 || len(w.inboxOf(t, w.outsider)) != 0 || len(w.inboxOf(t, w.viewer)) != 3 {
+	if len(w.inboxOf(t, w.admin)) != 2 || len(w.inboxOf(t, w.outsider)) != 0 || len(w.inboxOf(t, w.viewer)) != 3 {
 		t.Error("instance notice should reach admins only")
 	}
 	before, _ := w.st.HeadSeq(ctx)
 	must(t, w.svc.Send(ctx, Notification{Event: "token.expiring", Title: "token expires", UserIDs: []string{w.outsider.ID}}))
-	if len(w.inboxOf(t, w.outsider)) != 1 || len(w.inboxOf(t, w.admin)) != 1 {
+	if len(w.inboxOf(t, w.outsider)) != 1 || len(w.inboxOf(t, w.admin)) != 2 {
 		t.Error("personal notice routing wrong")
 	}
 	ievs, _ := w.st.EventsAfter(ctx, before, []string{domain.TopicInstance}, 0)

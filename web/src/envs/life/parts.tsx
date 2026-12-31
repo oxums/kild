@@ -1,8 +1,12 @@
 // Small pieces shared by the envlife dialogs: what a deletion removes, the
 // typed confirmation (GitHub's type-the-name pattern), and date words.
 import { Box, Database, HardDrive, Monitor, Package } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { retryable } from "@/api/api";
+import { problemOf } from "@/backups/logic";
+import { ProblemCard } from "@/backups/parts";
 import { cn } from "@/lib/cn";
+import { Button } from "@/ui/button";
 import { Field, Input } from "@/ui/input";
 import type { DeleteItem } from "./api";
 
@@ -56,6 +60,28 @@ export function DeleteList({
         </li>
       </ul>
     </div>
+  );
+}
+
+/** Why something can't be read, in its place. Asking again is offered where it can help. */
+export function Unread({
+  error,
+  again,
+}: {
+  error: unknown;
+  again: () => Promise<unknown>;
+}) {
+  return (
+    <ProblemCard
+      problem={problemOf(error)}
+      actions={
+        retryable(error) && (
+          <Button size="xs" onClick={again}>
+            Try again
+          </Button>
+        )
+      }
+    />
   );
 }
 
@@ -115,6 +141,21 @@ export function relative(iso: string, now = Date.now()): string {
   if (abs < 3_600_000) return fmt.format(Math.round(ms / 60_000), "minute");
   if (abs < 172_800_000) return fmt.format(Math.round(ms / 3_600_000), "hour");
   return fmt.format(Math.round(ms / 86_400_000), "day");
+}
+
+/** What a dialog asks about: it stays while the exit animation plays, and each opening starts fresh (its seq is the key). */
+export function useDialog<T extends object>() {
+  const [open, setOpen] = useState(false);
+  const [about, setAbout] = useState<(T & { seq: number }) | null>(null);
+  return {
+    open,
+    about,
+    show(x: T) {
+      setAbout((o) => ({ ...x, seq: (o?.seq ?? 0) + 1 }));
+      setOpen(true);
+    },
+    close: () => setOpen(false),
+  };
 }
 
 /** A tinted pill for states. */

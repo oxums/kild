@@ -2,6 +2,7 @@ package timetravel
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -151,6 +152,101 @@ func TestCrashedThen(t *testing.T) {
 	files := deploy.VolumeKey(r.env.ID, r.doc().Resources[r.id["api"]].Volumes[0].Volume)
 	if got := r.here(); !strings.HasPrefix(got, "api: stopped\n") || r.v.read(files) != "one" {
 		t.Fatalf("%s, and its data is %s", got, r.v.read(files))
+	}
+}
+
+// TestDeletedWithIt: one change deletes a service and gives another a new
+// version. Right before that is deployed the first is gone already. The plan
+// says so, with the last moment that has both.
+func TestDeletedWithIt(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.point()
+	r.edit(func(doc *domain.Document) {
+		doc.Resources[r.id["web"]].Spec = json.RawMessage(`{"source":{"image":"web:2"}}`)
+		delete(doc.Resources, r.id["api"])
+	})
+	at := r.moment()
+	r.deploy("web")
+	of := func(at time.Time) *Row {
+		pl := r.plan(at, Everything)
+		if i := slices.IndexFunc(pl.Rows, func(x Row) bool { return x.Resource == r.id["api"] }); i >= 0 {
+			return &pl.Rows[i]
+		}
+		return nil
+	}
+	x := of(at)
+	if x == nil || x.Does != DoesLeave || x.Before == nil || !strings.Contains(x.Why, "deleted right before that") {
+		t.Fatalf("%+v", x)
+	}
+	both := *x.Before
+	if x = of(both); x == nil || x.Does != DoesRevive || x.Source != FromPoint {
+		t.Fatalf("the moment before: %+v", x)
+	}
+
+	// A later change doesn't hide it, for as long as the setting says.
+	r.image("web", "web:3")
+	next := r.moment()
+	if x = of(next); x == nil || !x.Before.Equal(both) {
+		t.Fatalf("one change later: %+v", x)
+	}
+	r.set("timetravel.plan.deleted_within", 1)
+	if x = of(next); x != nil {
+		t.Fatalf("it was deleted longer before that: %+v", x)
+	}
+	r.set("timetravel.plan.deleted_within", 0)
+	if x = of(at); x != nil {
+		t.Fatalf("nobody wants to know: %+v", x)
+	}
+
+	// Made and deleted within that time, twice: the last time before the moment counts.
+	r.set("timetravel.plan.deleted_within", 3_600_000)
+	r.edit(func(doc *domain.Document) { r.add(doc, domain.KindService, "short", "short:1") })
+	id := r.id["short"]
+	short := r.doc().Resources[id]
+	r.edit(func(doc *domain.Document) { delete(doc.Resources, id) })
+	r.edit(func(doc *domain.Document) { doc.Resources[r.id["web"]].Name = "site" })
+	first := r.moment()
+	r.edit(func(doc *domain.Document) { doc.Resources[id] = short })
+	r.edit(func(doc *domain.Document) { delete(doc.Resources, id) })
+	for _, at := range []time.Time{first, r.moment()} {
+		row := r.plan(at, Everything).row("short")
+		if row.Before == nil || row.Before.After(first) != at.After(first) {
+			t.Fatalf("%s: %+v", at, row)
+		}
+		rev, err := r.st.RevisionAt(r.ctx, r.env.ID, *row.Before)
+		if must(t, err); rev.Document.Resources[id] == nil {
+			t.Fatalf("it was not there at %s", row.Before)
+		}
+	}
+}
+
+// TestNotYetThen: what runs today and did not run yet by then, or was paused, is
+// not started. The plan says so, and only while it changes something.
+func TestNotYetThen(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.edit(func(doc *domain.Document) { r.add(doc, domain.KindService, "mail", "mail:1") })
+	must(t, r.h.Stop(r.ctx, r.env.ID, r.id["web"], false))
+	time.Sleep(3 * time.Millisecond)
+	p := r.point()
+	says := func(what, name, starts string, notes ...string) {
+		t.Helper()
+		if row := r.plan(p.At, what).row(name); row.Starts != starts || !slices.Equal(row.Notes, notes) {
+			t.Fatalf("%s: starts %q, notes %q", name, row.Starts, row.Notes)
+		}
+	}
+	says(Everything, "mail", "stopped")
+	says(Everything, "web", "paused")
+	r.deploy("mail")
+	must(t, r.h.Start(r.ctx, r.env.ID, r.id["web"], r.paused1("web"), false))
+	says(Everything, "mail", "stopped", "It had not run yet by then, so it is not started. Deploy it to run it.")
+	says(Everything, "web", "paused", "It was paused by then, so it is not started. Resume it to run it.")
+	says(OnlyData, "mail", "")
+	says(OnlyData, "web", "")
+	r.is(r.drive(r.start(p.At, ModeBack, Everything).ID), Done)
+	if got := r.here(); !strings.Contains(got, "mail: stopped") || !strings.Contains(got, "web: paused runs web:1") {
+		t.Fatal(got)
 	}
 }
 
@@ -822,16 +918,25 @@ func TestPlaces(t *testing.T) {
 		}
 		return out
 	}
-	for _, c := range []struct{ then, now, want string }{
-		{"a:/x b:/y", "a:/x b:/y", "a=a b=b"},
-		{"a:/x b:/y", "a:/y b:/x", "a=a b=b"}, // they changed places: each keeps its data
-		{"a:/x", "c:/x", "a=c"},
-		{"a:/x b:/y", "c:/x", "a=c"},
-		{"a:/x b:/y", "a:/y c:/x", "a=a"}, // b was at /y, and a is there now
-		{"b:/y a:/x", "a:/y", "a=a"},
-		{"a:/x", "", ""},
+	went := map[string]string{"a": "n"}
+	for _, c := range []struct {
+		then, now, want string
+		today           map[string]string
+	}{
+		{"a:/x b:/y", "a:/x b:/y", "a=a b=b", nil},
+		{"a:/x b:/y", "a:/y b:/x", "a=a b=b", nil}, // they changed places: each keeps its data
+		{"a:/x", "c:/x", "a=c", nil},
+		{"a:/x b:/y", "c:/x", "a=c", nil},
+		{"a:/x b:/y", "a:/y c:/x", "a=a", nil}, // b was at /y, and a is there now
+		{"b:/y a:/x", "a:/y", "a=a", nil},
+		{"a:/x", "", "", nil},
+		{"a:/x", "n:/x a:/old", "a=n", went}, // somebody looks into the one from before
+		{"a:/x", "n:/z a:/old", "a=n", went},
+		{"a:/x", "a:/x n:/new", "a=n", went},                        // and there, where that was once
+		{"a:/x", "a:/x n:/new", "a=a", map[string]string{"a": "a"}}, // by hand
+		{"a:/x", "c:/x", "a=c", went},                               // another one by hand
 	} {
-		at := places(of(c.then), of(c.now))
+		at := places(of(c.then), of(c.now), func(v domain.VolumeAttachment) string { return c.today[v.Volume] })
 		var got []string
 		for _, v := range of(c.then) {
 			if at[v.Volume] != "" {
@@ -887,14 +992,13 @@ func TestMarksAreOfNow(t *testing.T) {
 		r := newRig(t)
 		mark(r, Stays)
 		r.deploy("api")
-		r.backup("files", "of the backup")
-		p := r.point()
+		p := r.point()          // it has its data all the same
 		r.image("api", "api:2") // and it has no mark any more
 		r.write("two")
 		now := r.here()
 		x := r.drive(r.start(p.At, ModeBack, Everything).ID)
 		r.is(x, Done)
-		r.same("after going back", r.here(), strings.Replace(wantThen, "/files=one", "/files=of the backup", 1))
+		r.same("after going back", r.here(), wantThen)
 		if marked(r.doc().Resources[r.id["api"]]) {
 			t.Fatal("the mark of then is back")
 		}
@@ -909,12 +1013,19 @@ func TestMarksAreOfNow(t *testing.T) {
 		r.is(x, Done)
 		r.write("after")
 		mark(r, Stays)
+		r.edit(func(doc *domain.Document) { configure(doc.Resources[r.id["web"]], "timeTravel", Stays) }) // it has no data
 		mine, log := of(r), len(r.h.log)
-		if n, err := r.m.Newer(r.ctx, x.ID); err != nil || n.Problem != nil || len(n.Resources) != 0 {
-			t.Fatalf("%+v, %v", n, err)
+		n, err := r.m.Newer(r.ctx, x.ID)
+		must(t, err)
+		slices.Sort(n.Stays)
+		if n.Problem != nil || len(n.Resources) != 0 || !slices.Equal(n.Stays, []string{"api", "web"}) || !slices.Equal(n.Drops, []string{"api"}) {
+			t.Fatalf("%+v", n)
 		}
-		r.is(r.undo(x.ID), Undone)
-		want := strings.Replace(wantNow, "runs api:2 /files=three", "runs api:1 /files=after", 1)
+		x = r.undo(x.ID)
+		if r.is(x, Undone); len(x.Notes) != 1 || !strings.HasPrefix(x.Notes[0], "Marked since, so left as it is: ") || !strings.HasSuffix(x.Notes[0], ". What api had before is deleted with the rest.") {
+			t.Fatalf("%q", x.Notes)
+		}
+		want := strings.Replace(wantNow, "runs api:2 /files=three", "runs api:1 /files=after", 1) + "\nweb: active runs web:1"
 		r.same("after the undo", r.here(), want)
 		if of(r) != mine || slices.Contains(r.h.log[log:], "stop api") {
 			t.Fatalf("it was stopped: %q", r.h.log[log:])
@@ -953,6 +1064,9 @@ func TestMarksAreOfNow(t *testing.T) {
 		x := r.drive(r.start(p.At, ModeBack, Everything).ID)
 		r.is(x, Done)
 		r.same("after going back", r.here(), strings.Replace(wantThen, "runs api:1 /files=one", "runs api:2 /files=three", 1))
+		if n, err := r.m.Newer(r.ctx, x.ID); err != nil || len(n.Stays) != 0 {
+			t.Fatalf("%+v, %v", n, err)
+		}
 		r.write("after")
 		mark(r, nil)
 		r.is(r.undo(x.ID), Undone)

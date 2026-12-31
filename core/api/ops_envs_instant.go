@@ -176,7 +176,14 @@ func setAt(v any, ptr string, val any, set bool) {
 func (s *Server) deployChanges(ctx context.Context, tx store.Tx, e *domain.Environment, before *domain.Document, rev *domain.Revision, title string) ([]DeploymentView, error) {
 	out := []DeploymentView{}
 	var serving map[string]*domain.Deployment
-	for _, rd := range deployDiff(before, rev.Document).Resources { // + services mounting a changed shared file
+	diff := deployDiff(before, rev.Document).Resources // + services mounting a changed shared file
+	var deleted []string
+	for _, rd := range diff {
+		if rd.Change == domain.ResourceRemoved && rd.Kind != domain.KindVolume && (before.Resources[rd.ID].HA == nil || before.Resources[rd.ID].HA.Of == "") { // what a group is made of goes with its database
+			deleted = append(deleted, rd.Name)
+		}
+	}
+	for _, rd := range diff {
 		r := rev.Document.Resources[rd.ID]
 		switch {
 		case rd.Change == domain.ResourceRemoved:
@@ -188,7 +195,7 @@ func (s *Server) deployChanges(ctx context.Context, tx store.Tx, e *domain.Envir
 			if impact == ImpactNone || (rd.Change == domain.ResourceAdded && staticAwaitsUpload(r)) {
 				continue
 			}
-			req := deploy.Request{Env: e, Doc: rev.Document, Revision: rev.Number, Resource: rd.ID, Title: title}
+			req := deploy.Request{Env: e, Doc: rev.Document, Revision: rev.Number, Resource: rd.ID, Title: title, Deleted: deleted}
 			if impact == ImpactRestart {
 				if serving == nil {
 					var err error

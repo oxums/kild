@@ -12,13 +12,13 @@ import { Tip, Truncated } from "@/ui/tooltip";
 import { STEP_LABEL, testRunning, toneBg, type Tone } from "./logic";
 import type { Backup, Problem, StepState } from "./types";
 
-/** Now, refreshed every `ms`, for relative times ("in 5m") that stay right without impure renders. */
-export function useNow(ms = 30_000): number {
-  const [now, setNow] = useState(() => Date.now());
+/** Now, refreshed every `ms`, for relative times ("in 5m") that stay right without impure renders. clock: another one than this browser's. */
+export function useNow(ms = 30_000, clock: () => number = Date.now): number {
+  const [now, setNow] = useState(clock);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
+    const t = setInterval(() => setNow(clock()), ms);
     return () => clearInterval(t);
-  }, [ms]);
+  }, [ms, clock]);
   return now;
 }
 
@@ -84,7 +84,7 @@ export function RestoreTestBadge({ test }: { test: Backup["restoreTest"] }) {
 /** An error the way every Kild error reads: what happened, why, and the exact fix. */
 export function ProblemCard({ problem, actions, className }: { problem: Problem; actions?: ReactNode; className?: string }) {
   return (
-    <div role="alert" className={cn("rounded-md bg-crashed/8 p-3 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-crashed)_30%,transparent)]", className)}>
+    <div role="alert" className={cn("rounded-md bg-crashed/8 p-3 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-crashed)_30%,transparent)]", className)}>
       <div className="flex items-start gap-2">
         <AlertTriangle size={14} className="mt-0.5 shrink-0 text-crashed" aria-hidden />
         <div className="min-w-0 flex-1 text-xs wrap-anywhere">

@@ -63,7 +63,7 @@ var (
 	SetSchedule = config.NewString("timetravel.schedule", "",
 		config.Desc("Points in time", "When Kild takes a point of an environment: hourly, daily, weekly, or five cron fields (minute hour day month weekday). Empty: only by hand."), scoped, config.CheckedBy(func(s string) error { _, err := parseSchedule(s); return err }))
 	SetResources = config.NewString("timetravel.resources", "",
-		config.Desc("Resources in a point", "Ids of the services, databases and key-value stores whose data a point has, separated by commas. Empty: all that can."), scoped)
+		config.Desc("Data in a point", "Ids of the services, databases and key-value stores whose data a point has, separated by commas. With a - before each: all but those, also what is added later. Empty: all that can."), scoped)
 	SetKeepLast = config.NewInt("timetravel.keep.last", 10,
 		config.Desc("Newest points", "How many of the newest points stay, however close together they were taken, such as those before several deployments in one hour. All four at 0: every point is kept."), config.Range(0, 10_000), scoped)
 	SetKeepHourly = config.NewInt("timetravel.keep.hourly", 24,
@@ -81,7 +81,7 @@ var (
 	setMinFree = config.NewInt("timetravel.disk.min_free", 15,
 		config.Desc("Free disk for points", "Below this much free disk no point is taken and the oldest that nobody kept are deleted, one at a time."), config.UnitOf("%"), config.Range(0, 90), scoped)
 	setMaxSpread = config.NewDuration("timetravel.max_spread", 5*time.Second,
-		config.Desc("Largest spread of a point", "How far apart the parts of a point may be before the point is marked."), config.UnitOf("ms"), config.Range(0, 3_600_000), scoped, config.IsAdvanced())
+		config.Desc("Largest spread of a point", "How far apart the parts of a point may be before the point is marked. Deployments made this close together share the point from before them."), config.UnitOf("ms"), config.Range(0, 3_600_000), scoped, config.IsAdvanced())
 	setParallel = config.NewInt("timetravel.parallel", 2,
 		config.Desc("Copies at once", "How many resources a run prepares at the same time."), config.Range(1, 64), config.IsAdvanced())
 	setPrepare = config.NewDuration("timetravel.prepare.timeout", 6*time.Hour,
@@ -96,6 +96,10 @@ var (
 		config.Desc("Wait timeout", "How long a switch waits for a deployment that can't start yet, for example because no machine has room. Then it goes back. Also how long the way back waits for a volume that can't leave its size group."), config.UnitOf("ms"), config.Range(1_000, 24*3_600_000), config.IsAdvanced())
 	setCheck = config.NewDuration("timetravel.check_interval", 30*time.Second,
 		config.Desc("Time travel check", "How often Kild looks which points are due and what can be deleted."), config.UnitOf("ms"), config.Range(1_000, 3_600_000), config.IsAdvanced())
+	setJustGone = config.NewDuration("timetravel.plan.deleted_within", time.Hour,
+		config.Desc("Deleted shortly before", "A plan names what was deleted this long before its moment or less, with the last moment at which it was there. 0: never."), config.UnitOf("ms"), config.Range(0, 24*3_600_000), scoped, config.IsAdvanced())
+	setFollow = config.NewDuration("timetravel.follow.max", 50*time.Second,
+		config.Desc("Longest wait for a run", "GET /v1/time-travel/{run}?wait= answers after this long at the latest. Keep it under the timeouts of your scripts, agents and proxies."), config.UnitOf("ms"), config.Range(0, 3_600_000), config.IsAdvanced())
 	setPoll = config.NewDuration("timetravel.poll_interval", time.Second,
 		config.Desc("Time travel poll", "How often a run looks how far a restore is."), config.UnitOf("ms"), config.Range(20, 60_000), config.IsAdvanced())
 )
@@ -229,9 +233,12 @@ type Stores interface {
 
 // Notice is something people should know.
 type Notice struct {
-	Event, Title, Body       string // Event is timetravel.done, .failed or .points_paused
+	Event, Title, Body       string // Event is timetravel.done, .failed, .ready or .points_paused
 	Bad                      bool
 	ProjectID, EnvironmentID string
+	Run                      string   // "" when it is about points
+	Copy                     string   // the environment to look at, once it is ready
+	By                       []string // who asked: they hear of it also when all went well
 }
 
 // Options wire a Manager.
@@ -255,8 +262,18 @@ type Manager struct {
 	taking map[string]bool               // environments whose points somebody works with now, or that switch
 	later  map[string]time.Time          // environment → when its next point may be tried, after one failed
 	wake   chan struct{}
+	ended  <-chan struct{} // closed once the server stops; nil until Run
 	wg     sync.WaitGroup
 	crash  func(at string) error // tests: stop here as if the server had died
+
+	looks  sync.Mutex
+	looked map[string]seen // the runs that somebody waits for, by id
+}
+
+// seen is a run as somebody read it.
+type seen struct {
+	run *run
+	at  time.Time
 }
 
 // New builds the manager. Run starts it.
@@ -271,7 +288,7 @@ func New(o Options) *Manager {
 	if o.Notify == nil {
 		o.Notify = func(context.Context, Notice) {}
 	}
-	return &Manager{Options: o, runs: map[string]context.CancelFunc{}, taking: map[string]bool{}, later: map[string]time.Time{}, wake: make(chan struct{}, 1)}
+	return &Manager{Options: o, runs: map[string]context.CancelFunc{}, taking: map[string]bool{}, later: map[string]time.Time{}, looked: map[string]seen{}, wake: make(chan struct{}, 1)}
 }
 
 func (m *Manager) now() time.Time { return m.Now().UTC().Truncate(time.Millisecond) }
@@ -284,7 +301,9 @@ func (m *Manager) at(step string) error {
 	return m.crash(step)
 }
 
-func (m *Manager) poke() {
+// Wake looks at once at what there is to do, and not at the next look
+// (timetravel.check_interval).
+func (m *Manager) Wake() {
 	select {
 	case m.wake <- struct{}{}:
 	default:
@@ -294,6 +313,9 @@ func (m *Manager) poke() {
 // Run takes the points that are due and drives every open run until ctx ends.
 // What the last run of the server did not finish goes on.
 func (m *Manager) Run(ctx context.Context) {
+	m.mu.Lock()
+	m.ended = ctx.Done()
+	m.mu.Unlock()
 	defer m.wg.Wait()
 	for {
 		if err := m.pass(ctx); err != nil && ctx.Err() == nil {
@@ -430,6 +452,23 @@ func inWords(err error, doc *domain.Document) string {
 		}
 	}
 	return s
+}
+
+// Length is a length of time in words: 7 days, 36 hours, 90 minutes.
+func Length(d time.Duration) string {
+	for _, u := range []struct {
+		of   time.Duration
+		name string
+	}{{24 * time.Hour, "day"}, {time.Hour, "hour"}, {time.Minute, "minute"}, {time.Second, "second"}} {
+		switch n := d / u.of; {
+		case n == 0 || d%u.of != 0:
+		case n == 1:
+			return "1 " + u.name
+		default:
+			return fmt.Sprintf("%d %ss", n, u.name)
+		}
+	}
+	return d.String()
 }
 
 func names(list []string) string {

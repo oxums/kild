@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { instantsOf, lengthText, rfc3339, since, skippedEdges, toWall, shortStamp } from "./time";
+import { instantsOf, lengthText, rfc3339, since, skippedEdges, stamp, toWall, shortStamp } from "./time";
 
 const iso = (a: number[] | null) => a?.map((t) => new Date(t).toISOString().replace(".000", ""));
 
@@ -40,6 +40,13 @@ describe("wall time to instants", () => {
     expect(at("2026-10-25T00:30:15Z")).toBe("02:30:15 +02:00");
     expect(at("2026-10-25T01:30:15Z")).toBe("02:30:15 +01:00");
     expect(at("2026-10-25T02:30:15Z")).toBe("03:30:15");
+  });
+
+  it("names the year of another year, on the clocks there", () => {
+    const at = (iso: string, tz = "UTC") => stamp(Date.parse(iso), tz, Date.parse("2027-01-02T00:00:00Z"));
+    expect(at("2026-12-31T23:30:00Z")).toMatch(/2026/);
+    expect(at("2027-01-01T10:00:00Z")).not.toMatch(/2027/);
+    expect(at("2026-12-31T23:30:00Z", "Europe/Rome")).not.toMatch(/202[67]/); // the new year has begun there
   });
 
   it("words", () => {

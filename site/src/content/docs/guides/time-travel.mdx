@@ -1,0 +1,355 @@
+---
+title: Time travel
+description: Take a whole environment back to an earlier moment, settings and data together, as a copy or in place with an undo. Points in time, the plan, workflows, disk use, limits and troubleshooting.
+sidebar:
+  order: 21
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Time travel takes a whole environment back to an earlier moment: its settings, the versions that ran, and its data. Open that moment **as a copy** to look at it, or go back **in place**, with an undo for 7 days.
+
+Settings go back to any moment since the environment was made. Data goes back to a **point in time**, which is a snapshot of every volume and a copy of every key-value store. A Postgres with [point-in-time recovery](/guides/point-in-time-recovery/) goes back to any second.
+
+No points are taken until you [turn them on](#take-points).
+
+## What goes back
+
+| | In place | In a copy |
+|---|---|---|
+| Services, functions, databases | The version and the settings that ran then | The same. What runs by the clock is paused |
+| Volumes | From a point | From a point |
+| Postgres with point-in-time recovery | To the second | To the second |
+| Kild's own key-value stores | From a point | From a point |
+| Databases that have only backups | The last backup before that moment | The same |
+| Buckets, queues, virtual machines | Never. [Mark them](#leave-something-out), and they stay as they are | Empty |
+| Workflow runs in progress | They wait, then [most go on](#workflows) | None. New ones wait until you let them |
+| Custom domains, public ports | As they were then | None. A copy has addresses of its own |
+| Sealed variables | As they were then | Left out: set them again |
+
+A database only gets data that the version of then can read. When Kild does not know that, it says so and offers no button.
+
+## What it needs
+
+- **Volumes on btrfs or ZFS.** Docker's own volumes and plain folders have no snapshots.
+- **Kild's own key-value store.** A Redis of your own can't copy one moment of a store.
+- **One volume per database**, or ZFS, which takes several in one step.
+
+The button at the top left of the band says what can't have a point, with the reason and the fix.
+
+### Leave something out
+
+An environment with a bucket, a queue, a virtual machine or a volume without snapshots goes back in place only when you say what happens to that one. In its **Settings**, under **Time travel**, set **When going back in time** to **Stays as it is when going back**. It then keeps the settings, version and data of today, and every plan names it. **Leave it as it is** in a plan does the same, as a button or in the menu of its row, and **Let it go back too** in that menu takes it back.
+
+Points have its data all the same, where they can, so you can change your mind later. A copy has it without its data.
+
+## Take points
+
+<Steps>
+
+1. Right-click the environment's name at the top, or press `Ctrl K` (`⌘K` on a Mac), and pick **Points in time…**.
+
+2. Press **Every hour** on the empty band. The first point is taken at once.
+
+</Steps>
+
+The button at the top left of the band says how often, and changes it: **Hourly**, **Daily**, **Weekly** or **Custom**, how long points stay, and **Before each deployment** for one from right before every deployment. Under **Data in a point**, untick what is too large or not worth it. What you add later is in the next point by itself.
+
+The camera takes one now. So does **Take a point in time** in the environment's menu. Nothing stops for a point.
+
+| Keep | Starts at | What stays |
+|---|---|---|
+| **Last** | 10 | The newest ones, however close together |
+| **Hourly** | 24 | The newest of each hour |
+| **Daily** | 7 | The newest of each day |
+| **Weekly** | 4 | The newest of each week |
+
+A point stays as long as one of the four has room for it. With all four at 0, every point stays. One that you take yourself, or **Keep** in its menu, stays until you delete it, also when its environment is deleted. Without **Keep**, it goes at once when the schedule has no room for it, and Kild asks first. Nothing can go back to it then, so delete it first.
+
+<Aside type="caution" title="A point is not a backup">
+It lies on the same disk as the data, and is lost with it. Keep [scheduled backups](/reference/cli/kild-backup/) on another machine too.
+</Aside>
+
+From the terminal:
+
+```sh
+kild environment travel schedule hourly --before-deploy
+kild environment travel schedule --without uploads
+kild environment travel point --name "before the import"
+kild environment travel                                   # points, runs and what can go back
+```
+
+## Look before you go back
+
+Choose a moment on the band. Nothing happens until you press a button.
+
+- **Drag** the playhead. It snaps to points; hold `Alt` to move it freely.
+- **Click a mark.** Each is a deployment or a change of the settings, and takes you to right before it. A number stands for several: click it to look closer.
+- **Pick** *Before the last deployment*, *An hour ago* or *A day ago*, or type the time. A pick goes to the nearest moment there is, and says when that was.
+- **With the keyboard**, `←` and `→` go from point to point, `Shift` a minute, `PageUp` and `PageDown` an hour.
+- **Choose a change** in the list below. **Go back here, data too…** goes to the last moment it was like that, right before the next change. **Restore settings…** only puts its settings into your draft. Everything keeps the data it has today, however often the environment went back. Only a volume that somebody exchanged since, by hand or with a backup, comes back with what is in it: the question names what gets it. To take that back, restore the settings from right before it: a volume that left the settings is still on the disk.
+
+A solid line means that every second is there. Between dots, a moment gets the data of the point before it. A ring is a backup, for data that has nothing else.
+
+The plan below then says for each resource which data it gets and from when, what is in the way, and how to fix that. **Everything** takes back settings, versions and data. **Only the data** keeps today's settings and versions.
+
+```sh
+kild environment travel plan --to "1h ago"
+kild environment travel plan --point "before the import" --data-only
+```
+
+## Open a moment as a copy
+
+**Open as a copy…** makes a new environment from that moment. The one that runs is not touched. Use it to look at old data, to fetch what somebody deleted, or to try a fix.
+
+```sh
+kild environment travel copy --to "2026-12-21 14:02" --name before-the-bug
+```
+
+What runs by the clock is paused in a copy, and workflows wait, so that no invoice is sent twice. Everything else starts, with its own addresses. You don't have to wait for it: a notification says when the copy is ready, and opens it. Delete the copy when you are done: it needs disk space for what changes in it.
+
+## Go back in place
+
+<Steps>
+
+1. Choose the moment, read the plan, and press **Go back here…**.
+
+2. The dialog says what is taken out. Turn on **Ask me before it stops** if you want to choose when: you get a notification once everything is ready, and have a day to press **Switch now…**. Then type the environment's name and press **Go back**.
+
+3. Kild copies all data beside what runs and checks it. Nothing stops yet, and **Stop** ends it without a trace.
+
+4. The environment stops, switches to the copies, and starts again, databases first. What was there right before is kept as a point for as long as the undo.
+
+</Steps>
+
+If something does not stop or does not start, the environment goes back to how it was by itself, and the run says why. If Kild or the machine stops in the middle, it goes on where it was after the start.
+
+From the first step on, deployments, settings, restarts and restores of this environment are refused, and say why. A push that arrives meanwhile is skipped: deploy it afterwards. You can close the page. The bar at the top of the canvas shows how far it is, and a notification says how it ended.
+
+```sh
+kild environment travel back --to 14:02
+kild environment travel back --to 14:02 --wait   # copy and check now, then:
+kild environment travel switch
+```
+
+### Undo
+
+**Undo…** is at the top of the canvas and in the environment's menu, for 7 days. It stays there when you open copies or try something else afterwards. The environment is then again as it was when it stopped, data and settings. The dialog says what goes with it, such as deployments and settings from after the switch, and what you marked since and it leaves as it is.
+
+What was written in between is not lost at once: it stays in volumes beside the others for another 7 days. What was added since is removed, and the dialog names it.
+
+```sh
+kild environment travel undo
+```
+
+After several times back, undo the newest first. **Undo…** of the others is off until then.
+
+## Workflows
+
+[Workflow](/reference/cli/kild-workflows/) runs do not go back in time. They are paused before anything stops, and afterwards:
+
+- A run whose service has the same program as before **goes on**, with the data of then. It does not notice what is missing. A run that charged a card and then finds no order is the case to think of.
+- A run whose program is another one **stops and asks you**, or moves to it ([`workflows.versions.on_gone`](/reference/settings/workflows/)).
+- A run of a service that does not run then **waits** until it does. When it had no workflows yet, turn on **Workflows** in its settings and deploy it.
+- A run of a service that is not there any more **waits for an undo**, and is deleted when that is not possible any more.
+
+The plan counts the runs in progress of each service and says which of these happens. Cancel those that should not go on: `kild workflows cancel <run>`.
+
+## Secrets that changed since
+
+A password that [Kild rotated](/guides/secret-rotation/) after that moment is the old one again when you go back with everything. The dialog names each. Rotate it once more afterwards.
+
+A token that somebody revoked stays revoked, whatever comes back.
+
+## What it costs
+
+- **Disk.** A snapshot shares everything with the volume until something changes. Each point then holds what was changed or deleted since. The band shows the total.
+- **An undo** needs as much as was changed since the switch, for 7 days. Copies made from a base backup or a dump are as large as the database.
+- **On ZFS**, a volume from before stays as long as a point of it does.
+- Below 15 % of free disk no point is taken, and the oldest that nobody kept are deleted one at a time.
+
+## With the API and with agents
+
+Everything above is in the [API](/reference/api/environments/): `POST /v1/environments/{id}/time-travel/plan` first, then start with the `token` it returns, so that nothing starts on a plan that is no longer true. **Go back to that moment?** and **Undo it?** (status 428) say what goes with it: send the request again with the environment's name as `confirm`. `GET /v1/time-travel/{run}?wait=30` answers when the run is over or waits for you, and after 30 seconds at the latest. To go back or undo, a token or a person needs **Edit** and **Deploy**, on a protected environment **Manage** too, and for a copy also **Create** on the project. Who may only look sees everything, with the buttons off.
+
+An [agent](/guides/connect-an-ai-agent/) can look at points, plans and runs with any token. To go back, switch or undo, it needs one with **Everything**, and most agents ask you first.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| [`timetravel.schedule`](/reference/settings/timetravel/#timetravelschedule) | none | When points are taken. Set it for a project to have it in all of its environments |
+| [`timetravel.before_deploy`](/reference/settings/timetravel/#timetravelbefore_deploy) | off | A point before every deployment |
+| [`timetravel.undo.keep`](/reference/settings/timetravel/#timetravelundokeep) | 7 days | How long an undo is possible |
+| [`timetravel.disk.min_free`](/reference/settings/timetravel/#timetraveldiskmin_free) | 15 % | Below this, points are deleted instead of taken |
+| [`timetravel.ready.timeout`](/reference/settings/timetravel/#timetravelreadytimeout) | 1 day | How long **Ask me before it stops** waits |
+| [`timetravel.enabled`](/reference/settings/timetravel/#timetravelenabled) | on | Off: no new points and no new runs. An undo still works |
+
+All others are on the [settings page](/reference/settings/timetravel/).
+
+## Good to know
+
+- The environment is down while it switches, for as long as its services take to stop and start. After the first time, the dialog says how long that was. An image that is gone is built again in that time.
+- A [high-availability group](/guides/postgres-high-availability/) can't go back in place. As a copy it becomes a single Postgres.
+- A point stays on the machine it was taken on.
+- Right after going back, a restore or a guided upgrade, a database only goes to moments that a newer point, backup or archive covers.
+- An archive ends when its database is deleted. When going back brings that database back, turn [point-in-time recovery](/guides/point-in-time-recovery/) on again.
+- `pg_cron` runs in a copy too.
+- On Docker, Kild can't delete Docker's own volumes. The run names each one that is left over.
+
+## Troubleshooting
+
+Every message says what happened, why, and how to fix it. The words in bold are the ones you see; … stands for a name or a number.
+
+| Look at | For |
+|---|---|
+| `kild environment travel` | Points, what was wrong with the last one, runs, and what can go back |
+| `kild environment travel plan --to …` | What is in the way of one moment |
+| `kild environment travel show` | How far a run is, each step, and its notes |
+| `kild service logs <name>` | Why something did not start |
+| `journalctl -u kild -n 100 --no-pager` on the server | Kild's own log |
+
+### It can't have points
+
+| Message | Do |
+|---|---|
+| **Its volumes are Docker's own, and Docker can't take snapshots of them** | Run it on a container backend that uses btrfs or ZFS, or [leave it out](#leave-something-out) |
+| **It is on a volume without snapshots** (…) | Move it to btrfs or ZFS, or leave it out |
+| **It has … volumes, and … can't take them in one step** | A database needs all of its files from one moment. Give it one volume, or use ZFS on a machine with the newest agent |
+| **Its volume driver … does not answer** | Look at it under **Settings › Components** |
+| **Kild can't tell where its volumes are** | The rest of the message is the reason. Fix that |
+| **Its keys are in …, which can't copy one moment of a store** | Move it to Kild's own key-value store, or leave it out |
+| **Kild has no earlier versions of the files in a bucket**, or **of a queue's messages** | Leave it out |
+| **Kild can't take a virtual machine's disk back yet** | Leave it out |
+
+**Its data can't go back yet** on the band means that this is so for all of it: press **Why?**.
+
+### A point was not taken
+
+| Message | Meaning | Do |
+|---|---|---|
+| **Time travel is off** | An administrator turned it off for this server | `kild config set timetravel.enabled true` |
+| **There is nothing to take a point of** | Nothing here has data that can be in one | The message names each reason. The history of the settings works without points |
+| **No points are taken: the disk is nearly full** | Points would fill it up | Free space on it, or `kild config set timetravel.disk.min_free 5` |
+| **The last point could not be taken**, **The point could not be taken** | The rest of the message is the reason | Take one again when that is fixed |
+| **The last point does not have everything**, **The point is not complete** | Something was missing in it | Fix what it names, or pick what a point has under **Data in a point** |
+| **The point from before this deployment does not have its data** | The deployment went on without it | Fix that before the next one |
+| **Another one is still being taken after …** | It hangs, or a volume is very busy | `kild environment travel list` shows it |
+
+### A button is off
+
+| It says | Do |
+|---|---|
+| **Time travel is off (timetravel.enabled)** | `kild config set timetravel.enabled true`. What was begun before can still be undone |
+| **You need edit rights on this environment**, or **edit and deploy rights** | Somebody who manages the project can give them to you |
+| **It is protected: you need edit and deploy rights, and the right to manage it** | The same |
+| **You need the right to add environments to this project** | The same. It is needed for a copy |
+| **It is still being taken** | The point is ready in a moment |
+| **There is no point from before it** | Points were only taken after that deployment. Turn on **Before each deployment** for the next ones |
+| **A copy always has everything** | Choose **Everything** |
+| **Undo the newer one first** | It went back once more after that one |
+
+### Points
+
+| Message | Do |
+|---|---|
+| **That point does not exist** | It was deleted. `kild environment travel list` shows those there are |
+| **That point is being taken** | Try again in a moment |
+| **That point is being deleted** | Pick another one |
+| **A run needs that point** | Wait until that run is over, or until its undo is |
+| **The point is not deleted yet** | A driver or a machine did not answer. Kild goes on by itself |
+| **Without …** beside a point | That resource is not in it. The reason follows |
+| **Its data is from …, not from one moment** | The parts are further apart than `timetravel.max_spread` |
+
+### What a plan says
+
+| Message | Meaning | Do |
+|---|---|---|
+| **That moment has not come yet** | It is in the future, often because of the time zone | Without an offset, a time is in your own time zone |
+| **The environment did not exist then** | It was made later | Pick a later moment |
+| … **can't go back** | It has a bucket, a queue, or data without earlier versions | Do what the message says, or press **Leave it as it is** |
+| **There is no data of it from then or before** | No point, backup or archive goes back that far | Press one of the times under it: they are the nearest that work |
+| **Its data from then or before was written by another version or with another password, and what ran then can't use it** | The version that ran at that moment could not read it | Pick a later moment |
+| **Its archive and backups from then or before are of another volume than the one it had then** | The database had been restored or moved in between | Pick a later moment |
+| … **had data then and was not running on it, so Kild can't tell what can read it** | It was stopped or paused, and nothing says which version wrote the data | Pick a moment when it ran |
+| … **had its data on … then, and nothing mounts … now** | With only the data, a part of its files would be missing | Go back with **Everything** |
+| **Kild rotated the login … on …**, and **the data of … is from before that** | The settings and the data would not have the same password | Pick the moment its data is from, or go back with **Everything** |
+| … **stays as it is, and Kild rotated its login** … | The settings of then have a password it may not take any more | Go back with **Only the data**, or pick a moment after that |
+| … **is or was a high-availability group** | Groups can't go back in place yet | Open it as a copy, or make it a single Postgres first |
+| … **can't go back now** | Its machine is away | Bring that machine back. If it is gone for good, restore a backup of it first |
+| … **is on Kubernetes volume claims** | A snapshot of one can't leave its environment | Go back in place, or restore its backup elsewhere |
+| **The image … ran then was deleted, and Kild does not know a commit to build it from** | That version can't start again | Go back with **Only the data** |
+| **The settings of then don't go together with what stays** | For example, two services would have one name or one domain | Rename or remove what is named there, or go back with **Only the data** |
+| **The settings of then can't be deployed now**, **The settings of then can't be copied** | The rest of the message is the reason | Do what it says, or pick another moment |
+| **Kild can't tell where …'s volumes will be** | Its volume driver or machine does not answer | Fix that, then look at the plan again |
+| **The data of … from then is on …, and its settings look for it on …** | The volume driver was changed since | Set it back in its Settings first |
+| **A copy has the settings and the data of then** | A copy with **Only the data** does not exist | Choose **Everything** |
+| **Not all of it is from the same moment** | Some data is older than the rest | Press **All from …** |
+| **It was deleted … before that** | It is not in that moment, but it was there shortly before | Press the time under it: the last moment at which it was there |
+| **It was deleted since, and the settings of now stay** | **Only the data** brings nothing back that is gone | Go back with **Everything** |
+| **It had no data yet by then** | It starts empty. With **Only the data** it keeps what it has | Pick a later moment if you want data in it |
+| **It did not exist then** | It is removed. An undo brings it back | [Leave it out](#leave-something-out) to keep it |
+| **None of the volumes it had then is mounted now** | **Only the data** has no place for that data | Go back with **Everything** |
+
+### It does not start, or ends
+
+| Message | Meaning | Do |
+|---|---|---|
+| **The plan changed since you looked at it**, **Something changed since you looked** | Somebody changed something, or a point is gone | Look at the plan again |
+| **It can't go back to that moment** | The plan has something in the way | See [above](#what-a-plan-says) |
+| … **is travelling in time** | One run at a time | Wait, or end it: `kild environment travel stop` |
+| **Preparing the copies took too long** | A large restore, or a slow disk. Nothing was changed | Raise `timetravel.prepare.timeout`, or go back to a point: its copies take seconds |
+| **The copy of … could not be made**, **The copy of … is not there** | The rest of the message is the reason. Nothing was changed | Fix it and start again |
+| **The disk is full** | There is no room for the copies | Free space: old points, old backups, unused images and volumes |
+| **It is not ready to switch** | Copies are still being made | `kild environment travel show` says when |
+| **It can't switch any more**, **It can't be stopped any more** | It has ended, or has switched already | Start again, or undo it when it is done |
+| **The settings changed since this was prepared** | Somebody applied a change while it waited | End it and look at the plan again |
+| … **would not find its data** | Its volume driver was changed while it waited | Set it back and start again |
+| **Nobody switched in time, so it ended and its copies were deleted** | `timetravel.ready.timeout` was over | Start again |
+| **That run does not exist** | The id is wrong, or its project was deleted | `kild environment travel list` |
+
+### It went back to how it was
+
+The switch failed, and the environment is as before. The first message is the reason.
+
+| Message | Meaning | Do |
+|---|---|---|
+| **The workflows could not be paused** | Kild does not stop anything while one may write | Start again. If it stays: `kild workflows pause-environment --env …` |
+| … **could not be stopped** | It did not end in time, or its machine is silent | Look at that machine and at its logs |
+| … **did not start** | The version of then does not run any more, for example because a variable or another service is missing | Press **Logs of …**, fix what they say, then start again |
+| … **does not run yet** | It waits for something, such as room on a machine | It starts by itself after that |
+| **A volume could not leave its size group** | Its volume driver refused | **Settings › Components**, then start again |
+| … **could not go back to that moment** | The rest of the message is the reason | Do what it says |
+| **It tries again** … | The way back did not work at once | Kild goes on by itself. Fix what the message names |
+
+### Undo
+
+| Message | Meaning | Do |
+|---|---|---|
+| **There is nothing to undo**, **A copy has no undo** | That run changed nothing here | A copy can be deleted |
+| **The undo is over**, **The time for it is over** | The data from before was deleted | Go back to an older point instead, if one is left |
+| **A newer run comes first** | It went back once more after that | Undo that one first |
+| **It can't be undone** | A volume from before is gone | Go back to an older point instead, if one is left |
+| **It can't be undone now** | A machine with the data from before is away | Bring it back, then undo |
+| **Kild can't tell whether it can be undone** | A driver does not answer | Look at **Settings › Components**, then try again |
+| **The settings from before don't go together with what stays as it is** | Something was added since with the same name or domain | Rename or remove what is named there |
+| **The settings changed just now** | Somebody changed them at the same moment | Undo it again |
+| **It could not be undone** | The environment stays as it is now | Do what the message says, then undo it again |
+
+### Afterwards
+
+| Message | Meaning | Do |
+|---|---|---|
+| **It had not run yet by then, so it is not started** | The settings had it, and no deployment of it had worked | Deploy it to run it |
+| **It was paused by then, so it is not started** | It comes back paused | Resume it to run it |
+| **It was stopped by then, so it is not started** | It comes back as it was: stopped | Deploy it to run it |
+| **It had crashed by then, so it is not started** | The same, after a crash | Find out why it did, then deploy it |
+| **Its workflows stay paused** … | They could not be told to go on. Kild tries again | At once: `kild workflows resume-environment --force --env …` |
+| **Its workflows wait until you let them go on** | In every copy | `kild workflows resume-environment --env …` |
+| … **did not start**, in a copy | The rest of the copy runs | Look at its logs, then deploy it there |
+| **It waits** … | A copy starts after that | Do what the message says |
+| **Its archive is over, and does not begin again by itself** | Point-in-time recovery ended when the database was deleted | `kild backup pitr on …` |
+| **Docker still has the volume** … | Kild can't delete that one | `docker volume rm …` |
+| **That deployment had other data** | You rolled back to a deployment from before going back, or from before its undo. The data of now is on another volume | Deploy that version as a new deployment: it runs on the data of now. Or undo going back |
+| **The copy could not be opened**, **The copy was deleted** | The rest of the message is the reason | Start again if you still need it |
+| **The environment was deleted** | It is not there to go back | Nothing |

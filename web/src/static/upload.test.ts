@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError } from "@/api/api";
+import { ApiError, retryable } from "@/api/api";
 import type { CommitView, Entry, UploadView } from "./api";
-import { backoffMs, hashAll, listKey, pool, reroot, resumable, retryable, runUpload, siteFiles, storageKey, withRetry, type LocalFile, type Progress, type UploadOptions } from "./upload";
+import { backoffMs, hashAll, listKey, pool, reroot, resumable, runUpload, siteFiles, storageKey, withRetry, type LocalFile, type Progress, type UploadOptions } from "./upload";
 
 // The "hash" of a test file is its text, so equal content shares a hash (jsdom's Blob can't be read back by Response).
 const texts = new WeakMap<Blob, string>();

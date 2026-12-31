@@ -24,6 +24,8 @@ export interface MockHooks {
   reset(): void;
   /** Shows a state of point-in-time recovery (src/backups/pitr/mock.ts SCENES), once a database's backups were opened. */
   pitr?(scene: string, envId?: string, resourceId?: string): void;
+  /** Shows a state of time travel (src/envs/travel/mock.ts SCENES), once a canvas was opened. */
+  travel?(scene: string, envId?: string): void;
   /** Refuses upgrades: "ha" for a database with several servers, "forbidden" for a person without the rights, nothing to stop. After the upgrade sheet was opened. */
   upgrade?(refusal?: "ha" | "forbidden", resourceId?: string): void;
   /** What can go wrong under "How to fix": no_agent, unreachable, slow, went_away, missing, none, no_provider, no_answer; nothing to stop (src/fixes/mock.ts). After a card was opened. */

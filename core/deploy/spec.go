@@ -31,6 +31,7 @@ const (
 type Snapshot struct {
 	Resource  *domain.Resource `json:"resource,omitempty"`
 	Title     string           `json:"title,omitempty"`
+	Deleted   []string         `json:"deleted,omitempty"` // by the same change (Request.Deleted)
 	CommitSha string           `json:"commitSha,omitempty"`
 	RepoURL   string           `json:"repoUrl,omitempty"` // git repositories only (a link people can open)
 	Repo      string           `json:"repo,omitempty"`    // as source providers name it: github.com/o/n, or an upload's name

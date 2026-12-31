@@ -273,6 +273,17 @@ describe("connectLiveToQueries", () => {
     off();
   });
 
+  it("reads again all it knows of an environment whose events it missed, and nothing of another", async () => {
+    let missed: (topics: string[]) => Promise<void> = async () => {};
+    const off = connectLiveToQueries({ ...client, setResyncHandler: (f: typeof missed) => ((missed = f), () => {}) } as unknown as LiveClient, qc);
+    // A run is kept under its own id, which says nothing of its environment.
+    const keys = [["time-travel", "e1"], ["envlife", "history", "e1"], ["time-travel-run", "r1"], ["time-travel", "e2"]];
+    for (const k of keys) qc.setQueryData(k, {});
+    await missed(["env.e1"]);
+    expect(keys.map((k) => qc.getQueryState(k)!.isInvalidated)).toEqual([true, true, true, false]);
+    off();
+  });
+
   it("routes drafts by the signed-in user from the session cache", async () => {
     qc.setQueryData(qk.env("e1"), view());
     qc.setQueryData(qk.session, { user: { id: "u_me", email: "", name: "Me", role: "owner" }, setupComplete: true });

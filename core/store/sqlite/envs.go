@@ -158,6 +158,12 @@ func (c *conn) RevisionAt(ctx context.Context, envID string, at time.Time) (*dom
 	return queryOne(ctx, c.db, scanRev(true), `SELECT `+revCols+`, document FROM revisions WHERE environment_id = ? AND created_at <= ? ORDER BY number DESC LIMIT 1`, envID, ms(at))
 }
 
+func (c *conn) RevisionsSince(ctx context.Context, envID string, number int64, since time.Time, limit int) ([]*domain.Revision, error) {
+	return queryAll(ctx, c.db, scanRev(true), `SELECT `+revCols+`, document FROM revisions WHERE environment_id = ? AND number <= ? AND number >= COALESCE(
+		(SELECT number FROM revisions WHERE environment_id = ? AND created_at <= ? ORDER BY number DESC LIMIT 1), 0) ORDER BY number DESC LIMIT ?`,
+		envID, number, envID, ms(since), limit)
+}
+
 // Only the resources are objects by their id in a document. What is older than
 // the id is not read (by a day, for a clock that was set back).
 func (c *conn) LastRevisionWith(ctx context.Context, envID, resourceID string) (*domain.Revision, error) {

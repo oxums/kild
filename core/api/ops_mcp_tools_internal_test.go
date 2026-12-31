@@ -195,6 +195,32 @@ func TestMCPSearchOperations(t *testing.T) {
 	}
 }
 
+// Who asks an agent to go back in time says it in many ways, and hardly ever "time travel".
+func TestMCPFindsTimeTravel(t *testing.T) {
+	s, p := mcpOwner(t)
+	b := curated(s, p)
+	for query, want := range map[string]string{
+		"go back in time":                             "start-time-travel",
+		"restore the environment to yesterday":        "plan-time-travel",
+		"roll back data and settings":                 "plan-time-travel",
+		"undo a bad migration with its data":          "plan-time-travel",
+		"copy of production as it was an hour ago":    "plan-time-travel",
+		"snapshot of the whole environment":           "take-point-in-time",
+		"save a restore point before I change things": "take-point-in-time",
+		"undo going back":                             "undo-time-travel",
+		"what can I go back to":                       "get-time-travel",
+	} {
+		args, _ := json.Marshal(map[string]any{"query": query, "includeSchema": false})
+		var got []string
+		for _, o := range searchResult(t, b, string(args)).Operations {
+			got = append(got, o.Name)
+		}
+		if !slices.Contains(got, want) {
+			t.Errorf("%q does not find %s: %v", query, want, got)
+		}
+	}
+}
+
 // An agent that takes a setting back sees what that deletes before it says yes,
 // as a person does. More to keep is never a question.
 func TestMCPResetSaysWhatGoes(t *testing.T) {

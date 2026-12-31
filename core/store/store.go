@@ -178,6 +178,10 @@ type Ops interface {
 	// RevisionAt returns the settings an environment had at a moment. When the
 	// clock was set back, the last of those that say they are not newer.
 	RevisionAt(ctx context.Context, envID string, at time.Time) (*domain.Revision, error)
+	// RevisionsSince returns, newest first and with their documents, the settings
+	// an environment had from a moment on until revision number: what it had at
+	// that moment, and what was made after it. limit is how many at most.
+	RevisionsSince(ctx context.Context, envID string, number int64, since time.Time, limit int) ([]*domain.Revision, error)
 	// LastRevisionWith returns the newest settings of an environment that have a
 	// resource: what it was like when it was deleted, or the head.
 	LastRevisionWith(ctx context.Context, envID, resourceID string) (*domain.Revision, error)

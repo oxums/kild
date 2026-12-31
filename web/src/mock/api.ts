@@ -389,7 +389,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
           icon: input.icon ?? ({ kind: "emoji", value: "✨" } satisfies Icon),
           createdAt: new Date().toISOString(),
         };
-        const environment = { id: server.newId("env"), projectId: project.id, name: "production", protected: false, headRevision: 0 };
+        const environment = { id: server.newId("env"), projectId: project.id, name: "production", protected: false, headRevision: 0, createdAt: project.createdAt };
         s().projects.push(project);
         s().environments.push(environment);
         s().resources[environment.id] = [];

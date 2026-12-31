@@ -9,7 +9,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 With point-in-time recovery, a Postgres database can go back to any second of the last 7 days: to just before a wrong `DELETE`, a bad migration or a broken deployment. Kild reads the database's write-ahead log (the list of every change) as it is written, stores it encrypted at a [backup destination](/reference/cli/kild-backup-destinations/), and takes a full base backup every day. A restore starts from a base backup and replays the log up to the moment you pick.
 
-It is off for every database until you turn it on.
+It is off for every database until you turn it on. To take the whole environment back, with every volume and its settings, see [Time travel](/guides/time-travel/).
 
 **Use it next to dumps, not instead of them.**
 

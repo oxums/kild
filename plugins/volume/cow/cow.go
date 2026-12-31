@@ -320,8 +320,9 @@ func diagErr(diag *componentv1.Diagnostics) error {
 func (d *Driver) GetCapabilities(context.Context, *connect.Request[volumev1.GetCapabilitiesRequest]) (*connect.Response[volumev1.GetCapabilitiesResponse], error) {
 	d.mu.Lock()
 	quota := d.be != nil && d.be.Quota()
+	_, atomic := d.be.(Grouper)
 	d.mu.Unlock()
-	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Snapshots: true, SnapshotGroup: true, Quota: quota, Resize: true, SetOwner: true, Transfer: true}}), nil
+	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Snapshots: true, SnapshotGroup: true, SnapshotAtomic: atomic, Quota: quota, Resize: true, SetOwner: true, Transfer: true}}), nil
 }
 
 func (d *Driver) Validate(_ context.Context, req *connect.Request[volumev1.ValidateRequest]) (*connect.Response[volumev1.ValidateResponse], error) {

@@ -182,6 +182,24 @@ func (r *rig) version(name, image string) {
 func (r *rig) broken(name, image string) {
 	r.t.Helper()
 	r.version(name, image)
+	r.crashes(name)
+}
+
+// mountOf is where doc mounts a volume. Empty: nowhere.
+func mountOf(doc *domain.Document, volume string) mount {
+	for id, x := range doc.Resources {
+		for _, v := range x.Volumes {
+			if v.Volume == volume {
+				return mount{id, v.MountPath}
+			}
+		}
+	}
+	return mount{}
+}
+
+// crashes deploys a service that does not start.
+func (r *rig) crashes(name string) {
+	r.t.Helper()
 	var id string
 	must(r.t, r.h.Deploy(r.ctx, Deploy{EnvironmentID: r.env.ID, ResourceID: r.id[name], Title: "by hand"}, func(_ store.Tx, dep string) error { id = dep; return nil }))
 	d, err := r.st.GetDeployment(r.ctx, id)
@@ -215,7 +233,11 @@ func (r *rig) write(what string) {
 			r.kv.write(id, what)
 		} else if d := r.active(r.env.ID, id); d != nil {
 			for _, v := range deploy.ReadSnapshot(d).Volumes {
-				r.v.write(deploy.VolumeKey(r.env.ID, v.VolumeID), what)
+				text := what
+				if v.MountPath == "/old" { // somebody only looks into it
+					text = "looked into"
+				}
+				r.v.write(deploy.VolumeKey(r.env.ID, v.VolumeID), text)
 			}
 		}
 	}
@@ -436,6 +458,7 @@ type driver struct {
 	fail        map[string]error // by call
 	dead        map[string]error // volume → what its machine says: it is away, or was removed
 	noGroup     bool             // an older agent
+	noSnaps     bool             // folders on a plain disk
 	late        error            // a group is taken, and the answer is this
 	slow        time.Duration    // for one snapshot that is not part of a group
 	total, free uint64
@@ -517,7 +540,7 @@ func missing(what, id string) error {
 func (d *driver) GetCapabilities(context.Context, *connect.Request[volumev1.GetCapabilitiesRequest]) (*connect.Response[volumev1.GetCapabilitiesResponse], error) {
 	defer d.mu.Unlock()
 	d.mu.Lock()
-	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Snapshots: true, SnapshotGroup: !d.noGroup}}), d.fail["capabilities"]
+	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Snapshots: !d.noSnaps, SnapshotGroup: !d.noGroup, SnapshotAtomic: !d.noGroup}}), d.fail["capabilities"]
 }
 
 func (d *driver) Get(_ context.Context, q *connect.Request[volumev1.GetRequest]) (*connect.Response[volumev1.GetResponse], error) {
@@ -649,7 +672,7 @@ func (d *driver) Clone(_ context.Context, q *connect.Request[volumev1.CloneReque
 }
 
 func (d *driver) Delete(_ context.Context, q *connect.Request[volumev1.DeleteRequest]) (*connect.Response[volumev1.DeleteResponse], error) {
-	if who := d.r.h.uses(q.Msg.VolumeId); who != "" {
+	if who := d.r.h.uses(q.Msg.VolumeId, domain.DeployActive, domain.DeploySleeping, domain.DeployPaused); who != "" {
 		d.r.t.Errorf("the volume %s was deleted while %s has it", q.Msg.VolumeId, who)
 	}
 	done, err := d.lock("delete", q.Msg.VolumeId)
@@ -936,9 +959,9 @@ func (h *host) note(f string, args ...any) {
 	h.log = append(h.log, fmt.Sprintf(f, args...))
 }
 
-// uses names who mounts a volume now.
-func (h *host) uses(key string) string {
-	for _, state := range []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping, domain.DeployPaused} {
+// uses names a deployment in one of the states that has a volume.
+func (h *host) uses(key string, states ...domain.DeploymentState) string {
+	for _, state := range states {
 		l, _ := h.r.st.ListDeployments(context.Background(), store.DeploymentFilter{States: []domain.DeploymentState{state}}, store.Page{Limit: 1000})
 		for _, d := range l.Items {
 			for _, v := range deploy.ReadSnapshot(d).Volumes {
@@ -1190,7 +1213,7 @@ func (h *host) Start(ctx context.Context, envID, resID, depID string, hold bool)
 	}
 	for _, v := range s.Volumes {
 		key := deploy.VolumeKey(envID, v.VolumeID)
-		if who := h.uses(key); who != "" && !strings.Contains(who, resNames(s)) {
+		if who := h.uses(key, domain.DeployActive, domain.DeploySleeping); who != "" && !strings.Contains(who, resNames(s)) {
 			h.r.t.Errorf("%s starts on a volume %s has", s.Resource.Name, who)
 		}
 		if who := h.fills(envID, key, v.GroupID); who != "" && h.tight {

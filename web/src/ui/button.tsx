@@ -61,7 +61,7 @@ export function useBusy() {
       clearTimeout(timer.current);
     };
   }, []);
-  const track = (p: Promise<unknown>) => {
+  const track = <T,>(p: Promise<T>) => {
     setBusy(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => alive.current && setSpinning(true), getSetting("ui.feedback.spinner_delay"));

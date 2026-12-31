@@ -48,6 +48,7 @@ export const MOCK_EVENTS: EventType[] = [
   { name: "timetravel.done", group: "Backups", title: "Environment went back in time", description: "An environment went back to an earlier moment, that was undone, or a copy of it as it was is open.", severity: "info" },
   { name: "timetravel.failed", group: "Backups", title: "Going back in time failed", description: "An environment could not go back to an earlier moment. It runs as before, unless the message says otherwise.", severity: "warning" },
   { name: "timetravel.points_paused", group: "Backups", title: "Points in time missing", description: "An environment gets no points in time for now, or they don't have everything. For example because its disk is nearly full, or a machine does not answer.", severity: "warning" },
+  { name: "timetravel.ready", group: "Backups", title: "Ready to go back in time", description: "Every copy of an earlier moment is made and checked, and the environment waits for somebody to say when it switches.", severity: "info" },
   { name: "update.available", group: "Updates", title: "Update available", description: "A new Kild release is out on your channel.", severity: "info" },
   { name: "update.rolled_back", group: "Updates", title: "Update rolled back", description: "A self-update failed its health check and went back.", severity: "warning" },
   { name: "webhook.disabled", group: "Webhooks", title: "Webhook disabled", description: "A webhook failed too often and was turned off.", severity: "warning" },

@@ -28,7 +28,7 @@ async function deleteEnv(c: ActionCtx) {
   if (!e) return;
   const ok = await confirm({
     title: `Delete environment “${e.name}”?`,
-    body: "Its services stop, and its revisions, deployments, variables and volume data are deleted for good. Other environments are not touched.",
+    body: "Its services stop, and its revisions, deployments, variables, volume data and points in time are deleted for good. Points you keep stay on the disk, out of reach: delete them first. Other environments are not touched.",
     confirmLabel: "Delete environment",
     danger: true,
     typeToConfirm: e.name,

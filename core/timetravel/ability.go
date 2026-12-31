@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -40,6 +41,7 @@ type Ability struct {
 	Fix      string              `json:"fix,omitempty"`
 	Windows  []pitr.Window       `json:"windows" nullable:"false" doc:"Where any second can be reached."`
 	Gaps     []pitr.Gap          `json:"gaps" nullable:"false"`
+	Backups  []time.Time         `json:"backups" nullable:"false" doc:"With way backup: of when those are that it can go back to, newest first."`
 }
 
 // thing is a resource with data, and where that is.
@@ -109,7 +111,7 @@ func (m *Manager) look(ctx context.Context, p *place, doc, now *domain.Document,
 		if r.Kind == domain.KindVolume || r.HA != nil && r.HA.Part != domain.HADatabase {
 			continue
 		}
-		t := &thing{Ability: Ability{Resource: id, Name: r.Name, Kind: r.Kind, Way: WayNone, Windows: []pitr.Window{}, Gaps: []pitr.Gap{}}, r: r, holder: id, volumes: r.Volumes, held: r.Volumes}
+		t := &thing{Ability: Ability{Resource: id, Name: r.Name, Kind: r.Kind, Way: WayNone, Windows: []pitr.Window{}, Gaps: []pitr.Gap{}, Backups: []time.Time{}}, r: r, holder: id, volumes: r.Volumes, held: r.Volumes}
 		if now.Resources[id] != nil {
 			t.Stays = stays(now, id)
 		} else {
@@ -139,8 +141,10 @@ func (m *Manager) look(ctx context.Context, p *place, doc, now *domain.Document,
 			m.volumes(ctx, p, doc, t, served, caps)
 			if x := lines[id]; x != nil && t.Engine == "postgres" {
 				t.over = len(x.Windows) > 0 && !slices.ContainsFunc(x.Windows, func(w pitr.Window) bool { return w.Live })
-				if t.Gaps = x.Gaps; len(x.Windows) > 0 {
-					t.Way, t.Windows = WayMoment, x.Windows
+				t.Gaps = x.Gaps
+				for _, w := range x.Windows {
+					w.From = *whole(&w.From) // or its start, in the milliseconds of a browser, is not in it yet
+					t.Way, t.Windows = WayMoment, append(t.Windows, w)
 				}
 			}
 			for _, b := range backups {
@@ -154,8 +158,13 @@ func (m *Manager) look(ctx context.Context, p *place, doc, now *domain.Document,
 					t.Way, t.Why = WayNone, t.Why+" Its archive and its backups fill only one of its volumes."
 				}
 			}
-			if t.Way == WayNone && len(t.backups) > 0 {
-				t.Way = WayBackup
+			if t.Way == WayNone {
+				h := have{resource: id, volumes: t.volumes, engine: t.Engine != "", backups: t.backups}
+				for _, b := range t.backups {
+					if h.backup(func(at time.Time) bool { return !at.After(*b.FinishedAt) }) != nil { // with several volumes it takes one of each
+						t.Way, t.Backups = WayBackup, append(t.Backups, *whole(b.FinishedAt))
+					}
+				}
 			}
 		}
 		t.Points = t.points
@@ -213,9 +222,9 @@ func (m *Manager) snapshots(ctx context.Context, t *thing, caps map[string]*can)
 		return false, "Its volume driver " + t.place.Name + " does not answer: " + strings.TrimSuffix(plain(c.err).Error(), ".") + ".", "Look at it under Settings, Components, " + markIt + "."
 	case !c.GetSnapshots():
 		return false, "It is on a volume without snapshots (" + t.place.Name + ").", "Move it to btrfs or ZFS, " + markIt + "."
-	case t.Engine != "" && len(t.held) > 1 && !c.GetSnapshotGroup():
+	case t.Engine != "" && len(t.held) > 1 && !c.GetSnapshotAtomic():
 		return false, fmt.Sprintf("It has %d volumes, and %s can't take them in one step. A database needs all of its files from the same moment.", len(t.held), t.place.Name),
-			"Give it one volume, or use btrfs or ZFS on a machine with the newest agent, " + markIt + "."
+			"Give it one volume, or use ZFS on a machine with the newest agent, " + markIt + "."
 	}
 	return true, "", ""
 }

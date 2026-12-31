@@ -94,8 +94,10 @@ func partsAt(parts []Part) (at time.Time) {
 // pick chooses the data for the moment t: never newer than t, and else as close
 // to it as there is. A point that was taken exactly then is copied, which takes
 // seconds; an archive is replayed to t. before and after are the nearest moments
-// that can be reached when t itself can't.
+// that can be reached when t itself can't, in the milliseconds t comes in: a part
+// of one that is cut off would make a moment at which they are not there yet.
 func pick(t time.Time, h *have) (s *source, before, after *time.Time) {
+	defer func() { before, after = whole(before), whole(after) }()
 	try := func(c source) {
 		if c.at.After(t) {
 			if after == nil || c.at.Before(*after) {
@@ -155,6 +157,15 @@ func pick(t time.Time, h *have) (s *source, before, after *time.Time) {
 		before = &s.at
 	}
 	return s, before, after
+}
+
+// whole rounds up to milliseconds.
+func whole(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	up := t.Add(time.Millisecond - 1).Truncate(time.Millisecond)
+	return &up
 }
 
 // backup is the newest backup of each volume that is good, or nil when one has none.

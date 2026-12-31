@@ -17,7 +17,7 @@ Roles are set per instance (`owner`, `admin`, `user`), per workspace (`admin`, `
 
 An **environment** is a complete, isolated copy of a project's resources, such as `production` or `staging`, with its own variables and its own network.
 
-Each environment's desired state is a **document**: every resource, its settings, variables and bindings. The document is versioned. Each applied change makes a new **revision**, and the revision chain is append-only, so you can always see what changed, when and by whom.
+Each environment's desired state is a **document**: every resource, its settings, variables and bindings. The document is versioned. Each applied change makes a new **revision**, and the revision chain is append-only, so you can always see what changed, when and by whom. [Time travel](/guides/time-travel/) takes an environment back to an earlier moment, with its data.
 
 ## Resources and services
 

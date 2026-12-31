@@ -113,10 +113,13 @@ type Deployment struct {
 	UpdatedAt     time.Time       `json:"updatedAt"`
 	FinishedAt    *time.Time      `json:"finishedAt,omitempty"`
 
-	// Derived on read from the stored transitions (entering and leaving Building);
-	// nil for image deployments and in change events.
+	// Derived on read from the stored transitions, nil in change events. The two
+	// of the build (entering and leaving Building) are nil for image deployments.
 	BuildStartedAt  *time.Time `json:"buildStartedAt,omitempty"`
 	BuildFinishedAt *time.Time `json:"buildFinishedAt,omitempty"`
+	// DeployStartedAt is when it began to start, after its queue, gates and
+	// build. Until then what ran before it went on.
+	DeployStartedAt *time.Time `json:"deployStartedAt,omitempty"`
 
 	// Behind is set by Store.DeploymentsAt alone: a newer one had been made by
 	// then and did not serve, so the settings may be ahead of what ran.

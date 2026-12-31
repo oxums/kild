@@ -318,11 +318,12 @@ type ViewLimits struct {
 // DeploymentView is a deployment without its (large) snapshot, plus display fields.
 type DeploymentView struct {
 	domain.Deployment
-	Title     string `json:"title"`
-	CommitSha string `json:"commitSha,omitempty"`
-	RepoURL   string `json:"repoUrl,omitempty"`
-	Node      string `json:"node,omitempty" doc:"The name of the machine it failed on (nodeId). While nodeId is empty this is the server's own name, and GET /v1/deployments/{id}/placement says where each replica is."`
-	NodeID    string `json:"nodeId,omitempty" doc:"The machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when it failed on several, in a cluster, or before Kild wrote that down."`
+	Title     string   `json:"title"`
+	Deleted   []string `json:"deleted,omitempty" nullable:"false" doc:"What the same change deleted, by name. That stopped when the change was applied, before this deployment began to start."`
+	CommitSha string   `json:"commitSha,omitempty"`
+	RepoURL   string   `json:"repoUrl,omitempty"`
+	Node      string   `json:"node,omitempty" doc:"The name of the machine it failed on (nodeId). While nodeId is empty this is the server's own name, and GET /v1/deployments/{id}/placement says where each replica is."`
+	NodeID    string   `json:"nodeId,omitempty" doc:"The machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when it failed on several, in a cluster, or before Kild wrote that down."`
 	// ContainerBackend is the container component instance that runs it ("agent:container" when the agent hosts it).
 	ContainerBackend string `json:"containerBackend,omitempty"`
 	TriggeredByName  string `json:"triggeredByName,omitempty" doc:"The name of the user who started it, as it was then (triggeredBy is their id)."`
@@ -336,6 +337,7 @@ type DeploymentView struct {
 type deploymentMeta struct {
 	Resource  *domain.Resource  `json:"resource,omitempty"`
 	Title     string            `json:"title,omitempty"`
+	Deleted   []string          `json:"deleted,omitempty"`
 	CommitSha string            `json:"commitSha,omitempty"`
 	RepoURL   string            `json:"repoUrl,omitempty"`
 	Node      string            `json:"node,omitempty"`
@@ -359,7 +361,7 @@ var thisHost = func() string {
 func deploymentView(d *domain.Deployment) DeploymentView {
 	var m deploymentMeta
 	_ = json.Unmarshal(d.Snapshot, &m)
-	v := DeploymentView{Deployment: *d, Title: m.Title, CommitSha: m.CommitSha, RepoURL: m.RepoURL, Node: m.NodeName, NodeID: m.Node, ContainerBackend: m.Bindings[deploy.KindContainer], TriggeredByName: m.ByName,
+	v := DeploymentView{Deployment: *d, Title: m.Title, Deleted: m.Deleted, CommitSha: m.CommitSha, RepoURL: m.RepoURL, Node: m.NodeName, NodeID: m.Node, ContainerBackend: m.Bindings[deploy.KindContainer], TriggeredByName: m.ByName,
 		Architecture: m.Arch, Emulated: m.Emulated}
 	if v.Node == "" {
 		v.Node = thisHost

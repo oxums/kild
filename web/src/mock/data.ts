@@ -115,9 +115,9 @@ export function seed(now = Date.now()): MockState {
     { id: "prj_sidequest", workspaceId: "wsp_personal", name: "side-quest", icon: { kind: "emoji", value: "🗺️" }, createdAt: iso(9 * day) },
   ];
   const environments: Environment[] = [
-    { id: "env_prod", projectId: "prj_example", name: "production", protected: true, headRevision: 12 },
-    { id: "env_staging", projectId: "prj_example", name: "staging", protected: false, headRevision: 7 },
-    { id: "env_sq", projectId: "prj_sidequest", name: "production", protected: false, headRevision: 3 },
+    { id: "env_prod", projectId: "prj_example", name: "production", protected: true, headRevision: 12, createdAt: iso(20 * day) },
+    { id: "env_staging", projectId: "prj_example", name: "staging", protected: false, headRevision: 7, createdAt: iso(12 * day) },
+    { id: "env_sq", projectId: "prj_sidequest", name: "production", protected: false, headRevision: 3, createdAt: iso(9 * day) },
   ];
 
   const svc = (r: Partial<Resource> & Pick<Resource, "id" | "environmentId" | "kind" | "name" | "icon" | "internalHost" | "position">): Resource => ({

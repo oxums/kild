@@ -16,15 +16,16 @@ import (
 
 const deployCols = `id, environment_id, resource_id, revision, state, step, attempt, lease_owner, lease_until, snapshot, image_digest, message, triggered_by, rollback_of, created_at, updated_at, finished_at`
 
-// readCols adds the build window, read from the transitions in the same query
+// readCols adds the build window and the start, read from the transitions in the same query
 // (indexed by deployment, so no N+1). Queries using it alias deployments as d.
 const readCols = deployCols + `, (SELECT MIN(t.at) FROM deployment_transitions t WHERE t.deployment_id = d.id AND t.to_state = 'building'),
-	(SELECT MIN(t.at) FROM deployment_transitions t WHERE t.deployment_id = d.id AND t.from_state = 'building')`
+	(SELECT MIN(t.at) FROM deployment_transitions t WHERE t.deployment_id = d.id AND t.from_state = 'building'),
+	(SELECT MIN(t.at) FROM deployment_transitions t WHERE t.deployment_id = d.id AND t.to_state IN ('deploying', 'active'))`
 
 func scanDeployRead(r scanner) (*domain.Deployment, error) {
-	var started, built sql.NullInt64
-	d, err := scanDeployInto(r, &started, &built)
-	d.BuildStartedAt, d.BuildFinishedAt = ptrMS(started), ptrMS(built)
+	var began, built, started sql.NullInt64
+	d, err := scanDeployInto(r, &began, &built, &started)
+	d.BuildStartedAt, d.BuildFinishedAt, d.DeployStartedAt = ptrMS(began), ptrMS(built), ptrMS(started)
 	return d, err
 }
 

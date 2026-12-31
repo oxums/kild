@@ -1,8 +1,11 @@
 // Mounted once (from ../EnvsHost): renders whichever envlife surface is open,
-// keeps lifetimes, schedules and history live, and opens the lifetime dialog
-// from an expiry notification's link (?lifetime=extend or ?lifetime=1).
+// keeps lifetimes, schedules, history and time travel live, and opens what a
+// notification links to: the lifetime dialog (?lifetime=extend or ?lifetime=1),
+// a run of time travel (?travel=<run>) or the points (?travel=points).
+import { useLocation } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useAppContext } from "@/app/context";
+import { useTravelLive } from "../travel/queries";
 import { useLifeLive } from "./live";
 import { setLifeUi, useLifeUi } from "./store";
 
@@ -33,18 +36,29 @@ export function LifeHost() {
   const ctx = useAppContext();
   useLifeLive(ctx.projectId ?? undefined, ctx.envId ?? undefined);
   const envId = ctx.envId;
+  // Also when the link leads to the environment that is open already.
+  const search = useLocation({ select: (l) => l.searchStr });
   useEffect(() => {
-    if (!envId) return;
     const url = new URL(window.location.href);
+    if (!envId || !url.pathname.split("/").includes(envId)) return;
     const v = url.searchParams.get("lifetime");
-    if (!v) return;
-    setLifeUi({ lifetime: { envId, extend: v === "extend" } });
+    const run = url.searchParams.get("travel");
+    if (v) setLifeUi({ lifetime: { envId, extend: v === "extend" } });
+    else if (run)
+      setLifeUi({
+        history:
+          run === "points" ? { envId, list: "points" } : { envId, run },
+      });
+    else return;
     url.searchParams.delete("lifetime");
+    url.searchParams.delete("travel");
     window.history.replaceState(window.history.state, "", url);
-  }, [envId]);
+  }, [envId, search]);
 
   const ui = useLifeUi();
   const history = useLast(ui.history);
+  useTravelLive(envId);
+  useTravelLive(history && history.envId !== envId ? history.envId : null);
   const lifetime = useLast(ui.lifetime);
   const sleep = useLast(ui.sleep);
   const branch = useLast(ui.branch);
@@ -55,7 +69,7 @@ export function LifeHost() {
         <HistorySheet
           key={history.seq}
           envId={history.envId}
-          revision={history.revision}
+          start={history}
           open={!!ui.history}
           onClose={() => setLifeUi({ history: null })}
         />

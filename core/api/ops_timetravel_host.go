@@ -593,7 +593,7 @@ func (h travelHost) PauseRuns(ctx context.Context, envID string) error {
 			if err = h.s.workflows().eng.PauseEnvironment(project, envID, "it goes back in time"); !errors.As(err, new(workflows.Conflict)) {
 				break
 			}
-			err = fmt.Errorf("An app has not taken a request of its workflow within %s (workflows.send.timeout), so a step may still begin", workflows.SetSend.Get(h.s.cfg, config.Instance)) //nolint:staticcheck // a sentence of the message
+			err = fmt.Errorf("An app has not taken a request of its workflow within %s (workflows.send.timeout), so a step may still begin", timetravel.Length(workflows.SetSend.Get(h.s.cfg, config.Instance))) //nolint:staticcheck // a sentence of the message
 		}
 		done <- err
 	}()

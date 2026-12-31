@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/lu2000luk/kild/core/envs"
 	"github.com/lu2000luk/kild/core/functions"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/timetravel"
 )
 
 // Environment history (docs/17 "Environment history and time travel", P2b:
@@ -57,8 +59,9 @@ type HistoryPoint struct {
 type RestorePlan struct {
 	Revision int64               `json:"revision"`
 	Diff     domain.DocumentDiff `json:"diff" doc:"From your draft (or the head) to the revision, values masked."`
-	Removes  []string            `json:"removes" doc:"Resources restoring removes (their data is deleted on deploy)."`
-	Empty    []string            `json:"empty" doc:"Databases, volumes and machines whose disk is deleted that restoring brings back: they come back as configuration only, without their old data. plan-time-travel says what can come back with its data."`
+	Removes  []string            `json:"removes" doc:"Resources restoring removes, with their data."`
+	Swapped  []string            `json:"swapped" nullable:"false" doc:"What gets a volume that it had then and does not have today (or did not have last, when it was deleted), with what is in it: somebody exchanged it, took it off or moved it since, or restored a backup."`
+	Empty    []string            `json:"empty" doc:"Databases, volumes and machines that restoring brings back and that may come without their old data: the volume is not in the settings of today, and Kild does not know whether its data is still on the disk, or the disk of the machine is deleted. plan-time-travel says what can come back with its data."`
 }
 
 func (s *Server) registerEnvsHistory() {
@@ -240,7 +243,7 @@ func (s *Server) registerEnvsHistory() {
 	huma.Register(s.api, huma.Operation{OperationID: "restore-history", Method: http.MethodPost, Path: "/v1/environments/{id}/history/{number}/restore", Tags: tags,
 		Summary: "Restore configuration to a revision",
 		Description: "Stages the difference between your draft (or the head) and that revision into your draft: a normal changeset you review, apply and deploy. " +
-			"Nothing changes until then; history is never rewritten. Configuration only: data stays as it is. To go back with the data, look at plan-time-travel first. Returns the draft (204 when already equal)."},
+			"Nothing changes until then; history is never rewritten. Configuration only: nothing that is in a volume changes, and each resource keeps the volume it has today where going back in time (start-time-travel) took the one of then out of use. One that somebody exchanged or took off since comes back: the preview has the names in swapped, and in empty what may be without its data. To go back with the data, look at plan-time-travel first. Returns the draft (204 when already equal)."},
 		func(ctx context.Context, in *restoreIn) (*changesetOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -263,6 +266,15 @@ func (s *Server) registerEnvsHistory() {
 						fmt.Sprintf(`"confirm": %q (the environment name)`, e.Name))
 				}
 				cs, err := tx.OpenChangeset(ctx, e.ID, p.User.ID)
+				if err != nil {
+					return err
+				}
+				draft, clash := cs.ID, (*domain.ConflictError)(nil)
+				if cs, err = tx.RebaseChangeset(ctx, draft); errors.As(err, &clash) { // nothing of it is left after this anyway
+					if err = tx.DiscardChangeset(ctx, draft); err == nil {
+						cs, err = tx.OpenChangeset(ctx, e.ID, p.User.ID)
+					}
+				}
 				if err != nil {
 					return err
 				}
@@ -297,8 +309,9 @@ func (s *Server) registerEnvsHistory() {
 		})
 }
 
-// restorePlan compares what the caller sees (their draft, else the head)
-// with a revision, and returns the patches that make it so.
+// restorePlan compares what the caller sees (their draft on the head, else the
+// head) with a revision, and returns the patches that make it so. What data
+// there is, the head says: what a draft deletes is still there.
 func (s *Server) restorePlan(ctx context.Context, ops store.Ops, userID string, e *domain.Environment, number int64) (*RestorePlan, []domain.Patch, error) {
 	old, err := ops.GetRevision(ctx, e.ID, number)
 	if err != nil {
@@ -314,15 +327,27 @@ func (s *Server) restorePlan(ctx context.Context, ops store.Ops, userID string, 
 		return nil, nil, err
 	}
 	for _, cs := range drafts {
-		if cs.AuthorID == userID && len(cs.Patches) > 0 {
-			if target, _, err = ops.DraftDocument(ctx, cs.ID); err != nil {
-				return nil, nil, err
-			}
+		if cs.AuthorID != userID || len(cs.Patches) == 0 {
+			continue
+		}
+		base, err := ops.GetRevision(ctx, e.ID, cs.BaseRevision)
+		if err != nil {
+			return nil, nil, err
+		}
+		var clash *domain.ConflictError
+		if target, err = domain.Rebase(base.Document, head.Document, head.Number, cs.Patches); errors.As(err, &clash) {
+			target = head.Document
+		} else if err != nil {
+			return nil, nil, fmt.Errorf("%w: %v", store.ErrInvalid, err)
 		}
 	}
-	old.Document.KeepTokens(target) // the store would (AppendRevision); the draft shows no change that does not happen
-	diff := domain.Diff(target, old.Document)
-	plan := &RestorePlan{Revision: number, Diff: envs.RedactDiff(diff), Removes: []string{}, Empty: []string{}}
+	doc, swapped, err := timetravel.Restore(ctx, ops, e.ID, old, head.Document)
+	if err != nil {
+		return nil, nil, err
+	}
+	doc.KeepTokens(target) // the store would (AppendRevision); the draft shows no change that does not happen
+	diff := domain.Diff(target, doc)
+	plan := &RestorePlan{Revision: number, Diff: envs.RedactDiff(diff), Removes: []string{}, Swapped: swapped, Empty: []string{}}
 	for _, r := range diff.Resources {
 		if r.Change == domain.ResourceAdded && r.Kind == domain.KindVM {
 			lost, err := s.deploy.VMLost(ctx, ops, e.ID, r.ID)
@@ -337,13 +362,18 @@ func (s *Server) restorePlan(ctx context.Context, ops store.Ops, userID string, 
 		switch {
 		case r.Change == domain.ResourceRemoved:
 			plan.Removes = append(plan.Removes, r.Name)
-		case r.Change == domain.ResourceAdded && (r.Kind == domain.KindDatabase || r.Kind == domain.KindVolume):
+		case r.Change == domain.ResourceAdded && (r.Kind == domain.KindDatabase && !hasData(head.Document, doc.Resources[r.ID]) || r.Kind == domain.KindVolume && head.Document.Resources[r.ID] == nil):
 			plan.Empty = append(plan.Empty, r.Name)
 		}
 	}
 	sort.Strings(plan.Removes)
 	sort.Strings(plan.Empty)
-	return plan, domain.PatchesBetween(target, old.Document), nil
+	return plan, domain.PatchesBetween(target, doc), nil
+}
+
+// hasData says that all volumes of what comes back are still in now: only the resource was deleted.
+func hasData(now *domain.Document, r *domain.Resource) bool {
+	return len(r.Volumes) > 0 && !slices.ContainsFunc(r.Volumes, func(v domain.VolumeAttachment) bool { return now.Resources[v.Volume] == nil })
 }
 
 func historyEntry(r *domain.Revision, names map[string]string, head int64) HistoryEntry {

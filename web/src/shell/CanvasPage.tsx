@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { isNoteId } from "@/canvas/notes";
 import { useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { setAppContext } from "@/app/context";
 import { rememberLocation } from "@/app/last";
 import { canvasRoute, type PanelTab } from "@/app/router";
@@ -25,6 +25,8 @@ import { fileIn } from "@/panel/files/ops";
 import { getSetting, useSetting, useSettingDef } from "@/settings/store";
 import { writeSetting } from "@/settings/screen-write";
 import { SelectionPanel } from "./SelectionPanel";
+
+const UndoBar = lazy(() => import("@/envs/travel/UndoBar").then((m) => ({ default: m.UndoBar })));
 
 export function parseViewport(vp?: string) {
   if (!vp) return undefined;
@@ -81,6 +83,9 @@ export function CanvasPage() {
           onViewportChange={(vp) => getSetting("ui.canvas.viewport_in_url") && setSearch({ vp: formatViewport(vp) })}
           onOpenResource={(id, t) => setSearch({ sel: id, tab: (t as PanelTab | undefined) ?? search.tab })}
         />
+        <Suspense fallback={null}>
+          <UndoBar key={envId} envId={envId} />
+        </Suspense>
       </div>
       <AnimatePresence initial={false} mode="popLayout">
         {selection.length > 0 && (

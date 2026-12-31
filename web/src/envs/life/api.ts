@@ -1,8 +1,10 @@
 // envlife REST seam: environment history, lifetimes, sleep schedules and
 // database branching (core/api/ops_envs_{history,lifetime,sleep,branch}.go).
 // Same transport as the other environment dialogs (../api: session cookie,
-// Idempotency-Key, problems as ApiError with what/why/fix).
+// Idempotency-Key, problems as ApiError with what/why/fix). The history has demo
+// data (?mock=1), with the past in ../travel/mock.ts.
 import type { Environment } from "@/api/types";
+import { backendOf } from "@/traces/http";
 import { enc, get, send, type DocumentDiff } from "../api";
 
 // ---- history ----
@@ -58,6 +60,9 @@ export interface RestorePlan {
   revision: number;
   diff: DocumentDiff;
   removes: string[];
+  /** Gets a volume that it had then and does not have today, with what is in it. */
+  swapped: string[];
+  /** Comes back, maybe without its old data: that is not in the settings of today. */
   empty: string[];
 }
 
@@ -203,19 +208,41 @@ export const lifeKeys = {
 
 const e = (id: string) => `/v1/environments/${enc(id)}`;
 
+export interface HistoryApi {
+  history(envId: string, after?: string): Promise<HistoryPage>;
+  point(envId: string, n: number): Promise<HistoryPoint>;
+  /** to: 0 or nothing is now. */
+  compare(envId: string, from: number, to?: number): Promise<DocumentDiff>;
+  restorePlan(envId: string, n: number): Promise<RestorePlan>;
+  restore(envId: string, n: number, confirm?: string): Promise<unknown>;
+}
+
+const past = backendOf<HistoryApi>(
+  {
+    history: (envId, after) =>
+      get(
+        `${e(envId)}/history?limit=100${after ? `&after=${enc(after)}` : ""}`,
+      ),
+    point: (envId, n) => get(`${e(envId)}/history/${n}?contents=false`),
+    compare: (envId, from, to = 0) =>
+      get(`${e(envId)}/history/compare?from=${from}&to=${to}`),
+    restorePlan: (envId, n) => get(`${e(envId)}/history/${n}/restore`),
+    restore: (envId, n, confirm) =>
+      send("POST", `${e(envId)}/history/${n}/restore`, { confirm }),
+  },
+  () => import("../travel/mock").then((m) => m.mockHistory()),
+);
+/** Tests: replace the backend of the history. */
+export const setHistoryApi = past.setOverride;
+
 export const lifeApi = {
-  history: (envId: string, after?: string) =>
-    get<HistoryPage>(
-      `${e(envId)}/history?limit=100${after ? `&after=${enc(after)}` : ""}`,
-    ),
-  point: (envId: string, n: number) =>
-    get<HistoryPoint>(`${e(envId)}/history/${n}?contents=false`),
+  history: (envId: string, after?: string) => past.api.history(envId, after),
+  point: (envId: string, n: number) => past.api.point(envId, n),
   compare: (envId: string, from: number, to = 0) =>
-    get<DocumentDiff>(`${e(envId)}/history/compare?from=${from}&to=${to}`),
-  restorePlan: (envId: string, n: number) =>
-    get<RestorePlan>(`${e(envId)}/history/${n}/restore`),
+    past.api.compare(envId, from, to),
+  restorePlan: (envId: string, n: number) => past.api.restorePlan(envId, n),
   restore: (envId: string, n: number, confirm?: string) =>
-    send<unknown>("POST", `${e(envId)}/history/${n}/restore`, { confirm }),
+    past.api.restore(envId, n, confirm),
 
   lifetime: (envId: string) => get<LifetimeView>(`${e(envId)}/lifetime`),
   setLifetime: (envId: string, input: LifetimeInput) =>

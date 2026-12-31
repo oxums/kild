@@ -8,6 +8,7 @@ package api
 // bodies. ops_timetravel_host.go is what stops, switches and starts.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/flags"
+	"github.com/lu2000luk/kild/core/keep"
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/timetravel"
@@ -36,6 +38,7 @@ var _ = flags.Adopt(timetravel.SetEnabled, flags.Beta)
 func init() {
 	notify.RegisterEvent(notify.EventType{Name: "timetravel.done", Group: "Backups", Title: "Environment went back in time", Description: "An environment went back to an earlier moment, that was undone, or a copy of it as it was is open.", Severity: notify.Info})
 	notify.RegisterEvent(notify.EventType{Name: "timetravel.failed", Group: "Backups", Title: "Going back in time failed", Description: "An environment could not go back to an earlier moment. It runs as before, unless the message says otherwise.", Severity: notify.Warning})
+	notify.RegisterEvent(notify.EventType{Name: "timetravel.ready", Group: "Backups", Title: "Ready to go back in time", Description: "Every copy of an earlier moment is made and checked, and the environment waits for somebody to say when it switches.", Severity: notify.Info})
 	notify.RegisterEvent(notify.EventType{Name: "timetravel.points_paused", Group: "Backups", Title: "Points in time missing", Description: "An environment gets no points in time for now, or they don't have everything. For example because its disk is nearly full, or a machine does not answer.", Severity: notify.Warning})
 }
 
@@ -57,7 +60,12 @@ func (s *Server) newTimeTravel() *timetravel.Manager {
 			if n.Bad {
 				sev = notify.Warning
 			}
-			if err := s.p2.notify.Send(ctx, notify.Notification{Event: n.Event, Severity: sev, Title: n.Title, Body: n.Body, ProjectID: n.ProjectID, EnvironmentID: n.EnvironmentID}); err != nil {
+			// The web app opens the run, or the points, on its history (web/src/envs/life/LifeHost.tsx).
+			link := "/p/" + n.ProjectID + "/e/" + n.EnvironmentID + "?travel=" + cmp.Or(n.Run, "points")
+			if n.Copy != "" {
+				link = "/p/" + n.ProjectID + "/e/" + n.Copy
+			}
+			if err := s.p2.notify.Send(ctx, notify.Notification{Event: n.Event, Severity: sev, Title: n.Title, Body: n.Body, ProjectID: n.ProjectID, EnvironmentID: n.EnvironmentID, Link: link, UserIDs: n.By}); err != nil {
 				s.log.Warn("notification not sent", "event", n.Event, "err", err)
 			}
 		}}
@@ -132,16 +140,25 @@ func (s *Server) travelEnv(ctx context.Context, act authz.Action, envID string, 
 	if err != nil || !whole {
 		return p, e, pr, err
 	}
+	if err := s.travelWhole(ctx, p, e, pr); err != nil {
+		return nil, nil, nil, err
+	}
+	return p, e, pr, nil
+}
+
+// travelWhole says whether somebody may do what changes all of an environment
+// or copies it, besides the right to edit it.
+func (s *Server) travelWhole(ctx context.Context, p *auth.Principal, e *domain.Environment, pr *domain.Project) error {
 	need := []authz.Action{authz.Deploy}
 	if e.Protected {
 		need = append(need, authz.Manage)
 	}
 	for _, a := range need {
 		if err := s.Authz.Check(ctx, p, a, authz.EnvResource(e, pr)); err != nil {
-			return nil, nil, nil, err
+			return err
 		}
 	}
-	return p, e, pr, nil
+	return nil
 }
 
 // travelMoment is the moment that was asked for: at, or a point's.
@@ -177,11 +194,15 @@ func (s *Server) registerTimeTravel() {
 	tags := []string{"Environments"}
 
 	type stateOut struct{ Body *timetravel.State }
-	state := func(ctx context.Context, envID string, runs int) (*stateOut, error) {
-		v, err := s.timetravel.State(ctx, envID)
+	state := func(ctx context.Context, p *auth.Principal, e *domain.Environment, pr *domain.Project, runs int) (*stateOut, error) {
+		v, err := s.timetravel.State(ctx, e.ID)
 		if err != nil {
 			return nil, s.fail(travelProblem(err))
 		}
+		called(e, v.Runs...)
+		v.CanEdit = s.Authz.Check(ctx, p, authz.Edit, authz.EnvResource(e, pr)) == nil
+		v.CanGoBack = v.CanEdit && s.travelWhole(ctx, p, e, pr) == nil
+		v.CanCopy = v.CanGoBack && s.Authz.Check(ctx, p, authz.Create, authz.ProjectResource(pr)) == nil
 		if len(v.Runs) > runs {
 			v.Runs = v.Runs[:runs]
 		}
@@ -195,18 +216,19 @@ func (s *Server) registerTimeTravel() {
 		Summary: "What an environment can go back to", Description: "What Kild can do with each resource that has data, the points in time there are, its runs, and when points are taken. " +
 			"Changes arrive as timetravel.point, timetravel.point.deleted and timetravel.run on env.<id>."},
 		func(ctx context.Context, in *stateIn) (*stateOut, error) {
-			if _, _, _, err := s.travelEnv(ctx, authz.Read, in.ID, false); err != nil {
+			p, e, pr, err := s.travelEnv(ctx, authz.Read, in.ID, false)
+			if err != nil {
 				return nil, s.fail(err)
 			}
-			return state(ctx, in.ID, in.Runs)
+			return state(ctx, p, e, pr, in.Runs)
 		})
 
 	type travelSetIn struct {
 		ID   string `path:"id" doc:"The environment."`
 		Body struct {
 			Schedule      *string  `json:"schedule,omitempty" maxLength:"200" doc:"When Kild takes a point: hourly, daily, weekly, or five cron fields. Empty: only by hand."`
-			Resources     []string `json:"resources,omitempty" nullable:"false" maxItems:"1000" doc:"Ids of the services, databases and key-value stores whose data a point has. An empty list: all that can."`
-			KeepLast      *int     `json:"keepLast,omitempty" minimum:"0" maximum:"10000" doc:"How many of the newest points stay, however close together they were taken."`
+			Resources     []string `json:"resources,omitempty" nullable:"false" maxItems:"1000" doc:"Ids of the services, databases and key-value stores whose data a point has. With a - before each: all but those, also what is added later. An empty list: all that can."`
+			KeepLast      *int     `json:"keepLast,omitempty" minimum:"0" maximum:"10000" doc:"How many of the newest points stay, however close together they were taken. With all four at 0 every point stays."`
 			KeepHourly    *int     `json:"keepHourly,omitempty" minimum:"0" maximum:"10000" doc:"For how many hours the newest point of each is kept."`
 			KeepDaily     *int     `json:"keepDaily,omitempty" minimum:"0" maximum:"10000"`
 			KeepWeekly    *int     `json:"keepWeekly,omitempty" minimum:"0" maximum:"10000"`
@@ -233,7 +255,7 @@ func (s *Server) registerTimeTravel() {
 					return nil, s.fail(err)
 				}
 				for _, id := range b.Resources {
-					if head.Document.Resources[id] == nil {
+					if id = strings.TrimPrefix(id, "-"); head.Document.Resources[id] == nil {
 						return nil, s.fail(fmt.Errorf("%w: %s is no resource of this environment. GET /v1/environments/%s/time-travel lists those that have data", store.ErrInvalid, id, e.ID))
 					}
 				}
@@ -281,9 +303,10 @@ func (s *Server) registerTimeTravel() {
 				s.publishSetting(ctx, ref, key)
 			}
 			if len(sets) > 0 {
+				s.timetravel.Again(e.ID) // the first point of a schedule is due at once
 				s.auditQuiet(ctx, audit.Entry{Action: "environment.time_travel.settings", TargetKind: "environment", TargetID: e.ID, TargetName: e.Name, WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, After: sets})
 			}
-			return state(ctx, e.ID, 20)
+			return state(ctx, p, e, pr, 20)
 		})
 
 	// ---- points ----
@@ -301,8 +324,8 @@ func (s *Server) registerTimeTravel() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "take-point-in-time", Method: http.MethodPost, Path: "/v1/environments/{id}/time-travel/points", Tags: tags,
-		Summary: "Take a point in time of an environment now", DefaultStatus: http.StatusCreated,
-		Description: "A snapshot of every volume and a copy of every key-value store that a point can have, as close to the same moment as the volume drivers can. Nothing stops for it. Answers when it is done; missed says what it could not have, and why."},
+		Summary: "Take a point in time of an environment now, to go back to it later", DefaultStatus: http.StatusCreated,
+		Description: "A restore point: a snapshot of every volume and a copy of every key-value store that a point can have, as close to the same moment as the volume drivers can. Take one before a risky change. Nothing stops for it. Answers when it is done; missed says what it could not have, and why."},
 		func(ctx context.Context, in *pointTakeIn) (*pointOut, error) {
 			p, e, pr, err := s.travelEnv(ctx, authz.Edit, in.ID, false)
 			if err != nil {
@@ -322,14 +345,26 @@ func (s *Server) registerTimeTravel() {
 		Body  struct {
 			Name *string `json:"name,omitempty" maxLength:"100"`
 			Keep *bool   `json:"keep,omitempty" doc:"true: Kild never deletes it by itself."`
+
+			ConfirmDelete bool `json:"confirmDelete,omitempty" doc:"Needed for keep false when the schedule has no room for the point: it is deleted at once then. The 428 says so."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "update-point-in-time", Method: http.MethodPatch, Path: "/v1/environments/{id}/time-travel/points/{point}", Tags: tags,
-		Summary: "Name a point in time, or keep it for good"},
+		Summary: "Name a point in time, or keep it for good", Description: "Answers 428 when a point that is not kept any longer would be deleted at once, until confirmDelete is sent."},
 		func(ctx context.Context, in *pointEditIn) (*pointOut, error) {
 			_, e, pr, err := s.travelEnv(ctx, authz.Edit, in.ID, false)
 			if err != nil {
 				return nil, s.fail(err)
+			}
+			if in.Body.Keep != nil && !*in.Body.Keep && !in.Body.ConfirmDelete {
+				var ls []keep.Loss
+				goes, err := s.timetravel.Drops(ctx, e.ID, in.Point)
+				if goes {
+					ls = append(ls, keep.Loss{Note: "The schedule has no room for this point, and deletes it at once."})
+				}
+				if err := s.askDeletes(ctx, ls, err, `"confirmDelete": true`); err != nil {
+					return nil, err
+				}
 			}
 			pt, err := s.timetravel.Mark(ctx, e.ID, in.Point, in.Body.Name, in.Body.Keep)
 			if err != nil {
@@ -377,8 +412,9 @@ func (s *Server) registerTimeTravel() {
 	}
 	type travelPlanOut struct{ Body *timetravel.Plan }
 	huma.Register(s.api, huma.Operation{OperationID: "plan-time-travel", Method: http.MethodPost, Path: "/v1/environments/{id}/time-travel/plan", Tags: tags,
-		Summary: "What going back to a moment would do", Description: "Changes nothing. One row per resource: whether its data comes back, of exactly when, and what it runs afterwards. " +
-			"back and copy say whether it can be done, in place and as a copy, or everything that is in the way with the fix for each. same is the newest moment before at of which one point has all the data."},
+		Summary: "Plan to roll back an environment with its data and settings to an earlier moment", Description: "Use it to restore, revert, undo or copy: a rollback to yesterday, to an hour ago, or to right before a bad migration or deployment. It changes nothing and shows what would happen. " +
+			"One row per resource: whether its data comes back, of exactly when, and what it runs afterwards. " +
+			"back and copy say whether it can be done, in place and as a copy, or everything that is in the way with the fix for each. Where the data would be of different moments, same is the newest one before at of which one point has all of it. start-time-travel then does it."},
 		func(ctx context.Context, in *travelPlanIn) (*travelPlanOut, error) {
 			_, e, _, err := s.travelEnv(ctx, authz.Read, in.ID, false)
 			if err != nil {
@@ -407,7 +443,7 @@ func (s *Server) registerTimeTravel() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "start-time-travel", Method: http.MethodPost, Path: "/v1/environments/{id}/time-travel/runs", Tags: tags,
-		Summary: "Go back to a moment, as a copy or in place", DefaultStatus: http.StatusAccepted,
+		Summary: "Go back in time: restore an environment with its data, as a copy or in place", DefaultStatus: http.StatusAccepted,
 		Description: "Answers at once; the run says how far it is. Everything that comes back is copied and checked beside what runs, and until all of it is ready nothing that runs is touched. " +
 			"back then stops the environment, switches in one step and starts it again; when something does not start, it goes back to how it was by itself. What it had before stays for timetravel.undo.keep, for the undo. " +
 			"back answers 428 with what will happen until confirm is the environment's name. Needs edit and deploy rights, on a protected environment the right to manage it; a copy also the right to add environments to the project."},
@@ -444,17 +480,43 @@ func (s *Server) registerTimeTravel() {
 						goes = "its data goes back to " + travelWhen(at) + ", with the settings of today"
 					}
 					return nil, problem(http.StatusPreconditionRequired, "confirmation_required", "Go back to that moment?",
-						fmt.Sprintf("“%s” stops for a while, and %s. What was written since is out of use then, and an undo can bring it back for %s. Repeat the request with \"confirm\": %q (the environment's name) to do it.",
-							e.Name, goes, travelDays(timetravel.SetUndoKeep.Get(s.cfg, s.envChain(ctx, e))), e.Name))
+						fmt.Sprintf("“%s” stops for a while, and %s. What was written since is out of use then: an undo can bring it back for %s, after that it is deleted. Repeat the request with \"confirm\": %q (the environment's name) to do it.",
+							e.Name, goes, timetravel.Length(timetravel.SetUndoKeep.Get(s.cfg, s.envChain(ctx, e))), e.Name))
 				}
 			}
-			r, err := s.timetravel.Start(ctx, timetravel.Request{Ask: timetravel.Ask{EnvironmentID: e.ID, At: at, What: b.What}, Mode: b.Mode, Token: b.Token, Auto: b.Auto == nil || *b.Auto, Name: name, By: p.User.ID,
+			r, err := s.timetravel.Start(ctx, timetravel.Request{Ask: timetravel.Ask{EnvironmentID: e.ID, At: at, What: b.What}, Mode: b.Mode, Token: b.Token, Auto: b.Auto == nil || *b.Auto, Name: name, By: p.User.ID, ByName: cmp.Or(p.User.Name, p.User.Email),
 				OnTx: s.travelAudit(ctx, "started", e, pr)})
 			return &travelRunOut{r}, s.fail(travelProblem(err))
 		})
 
 	type travelRunIn struct {
 		Run string `path:"run" doc:"The run."`
+	}
+	type travelRunsIn struct {
+		ID    string `path:"id" doc:"The environment."`
+		Limit int    `query:"limit" default:"20" minimum:"1" maximum:"1000"`
+	}
+	type travelRunsOut struct {
+		Body []*timetravel.Run `nullable:"false"`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "list-time-travel-runs", Method: http.MethodGet, Path: "/v1/environments/{id}/time-travel/runs", Tags: tags,
+		Summary: "The times an environment went back", Description: "Newest first, with those under way and those that made a copy. Asks nothing but the database: get-time-travel has them too, with all that can be gone back to."},
+		func(ctx context.Context, in *travelRunsIn) (*travelRunsOut, error) {
+			_, e, _, err := s.travelEnv(ctx, authz.Read, in.ID, false)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			runs, err := s.timetravel.Runs(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			called(e, runs...)
+			return &travelRunsOut{runs[:min(len(runs), in.Limit)]}, nil
+		})
+
+	type travelRunSeeIn struct {
+		Run  string `path:"run" doc:"The run."`
+		Wait int    `query:"wait" minimum:"0" maximum:"3600" doc:"Seconds. Answers as soon as the run is over or waits for a switch, and after this long at the latest (at most timetravel.follow.max). Left out: at once."`
 	}
 	type travelRunViewOut struct {
 		Body struct {
@@ -463,12 +525,17 @@ func (s *Server) registerTimeTravel() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-time-travel-run", Method: http.MethodGet, Path: "/v1/time-travel/{run}", Tags: tags,
-		Summary: "How far a run is", Description: "Each copy with its state, each service with what it does now, and until when it can be undone. Changes arrive as timetravel.run on env.<id>."},
-		func(ctx context.Context, in *travelRunIn) (*travelRunViewOut, error) {
-			r, _, _, _, err := s.travelRun(ctx, authz.Read, in.Run, false)
-			if err != nil {
-				return nil, s.fail(err)
+		Summary: "How far a run is", Description: "Each copy with its state, each service with what it does now, and until when it can be undone. Changes arrive as timetravel.run on env.<id>. " +
+			"After start-time-travel, call it with wait (30, for example) until state is done, ready, undone, failed or aborted."},
+		func(ctx context.Context, in *travelRunSeeIn) (*travelRunViewOut, error) {
+			r, _, e, _, err := s.travelRun(ctx, authz.Read, in.Run, false)
+			if err == nil && in.Wait > 0 {
+				r, err = s.timetravel.Follow(ctx, r.ID, time.Duration(in.Wait)*time.Second)
 			}
+			if err != nil {
+				return nil, s.fail(travelProblem(err))
+			}
+			called(e, r)
 			out := &travelRunViewOut{}
 			if out.Body.Run = r; r.UndoUntil != nil {
 				out.Body.Since, err = s.timetravel.Newer(ctx, r.ID)
@@ -548,6 +615,16 @@ func (s *Server) travelRun(ctx context.Context, act authz.Action, id string, who
 	return r, p, e, pr, err
 }
 
+// called gives runs in place the name their environment has today, which is
+// what an undo asks for: it may have been renamed since.
+func called(e *domain.Environment, runs ...*timetravel.Run) {
+	for _, r := range runs {
+		if r.Into == e.ID {
+			r.IntoName = e.Name
+		}
+	}
+}
+
 // travelUndoes says what an undo takes back.
 func travelUndoes(e *domain.Environment, r *timetravel.Run, n *timetravel.Since) string {
 	also := ""
@@ -563,26 +640,22 @@ func travelUndoes(e *domain.Environment, r *timetravel.Run, n *timetravel.Since)
 		}
 		also = " Taken back with it: " + strings.Join(what, ", and ") + "."
 	}
+	if len(n.Added) > 0 {
+		also += " Removes what was added since: " + strings.Join(n.Added, ", ") + "."
+	}
+	if len(n.Stays) > 0 {
+		also += " Marked since, so left as it is now: " + strings.Join(n.Stays, ", ") + "."
+	}
+	keeps := timetravel.Length(time.Duration(n.UndoKeepMs) * time.Millisecond)
+	if len(n.Drops) > 0 {
+		also += " What " + strings.Join(n.Drops, ", ") + " had before is deleted after " + keeps + "."
+	}
 	when := ""
 	if r.DownFrom != nil {
 		when = ", as of " + travelWhen(*r.DownFrom)
 	}
 	return fmt.Sprintf("“%s” stops for a while and is again as it was right before it went back%s. What was written since stays in volumes beside it for %s.%s Repeat the request with \"confirm\": %q (the environment's name) to do it.",
-		e.Name, when, travelDays(time.Duration(n.UndoKeepMs)*time.Millisecond), also, e.Name)
-}
-
-// travelDays is a length of time in words: 7 days, 36h, 1h30m.
-func travelDays(d time.Duration) string {
-	if day := 24 * time.Hour; d >= 2*day && d%day == 0 {
-		return fmt.Sprintf("%d days", d/day)
-	}
-	s := d.String()
-	for _, zero := range []string{"m0s", "h0m"} { // 1h0m0s, 1h0m, 1h
-		if strings.HasSuffix(s, zero) {
-			s = s[:len(s)-2]
-		}
-	}
-	return s
+		e.Name, when, keeps, also, e.Name)
 }
 
 // cut shortens a name to n characters.

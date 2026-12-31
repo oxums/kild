@@ -13,15 +13,15 @@ const ASKS: Record<string, { title: string; confirmLabel: string }> = {
   [CUTS]: { title: "Cut nodes off?", confirmLabel: "Save and cut off" },
 };
 
-/** What send(true) answered, or null when the person said no. */
-export async function confirmDeletes<T>(send: (confirmed: boolean) => Promise<T>): Promise<T | null> {
+/** What send(true) answered, or null when the person said no. about: what it is of, said before what goes. */
+export async function confirmDeletes<T>(send: (confirmed: boolean) => Promise<T>, { about = "", ...words }: { about?: string; title?: string; confirmLabel?: string } = {}): Promise<T | null> {
   try {
     return await send(false);
   } catch (e) {
     const ask = e instanceof ApiError && e.status === 428 ? ASKS[e.message] : undefined;
     if (!ask) throw e;
-    const body = ((e as ApiError).detail ?? "").replace(/ Repeat the request with .*$/s, "");
-    if (!(await confirm({ ...ask, body, danger: true }))) return null;
+    const body = `${about} ${((e as ApiError).detail ?? "").replace(/ Repeat the request with .*$/s, "")}`.trim();
+    if (!(await confirm({ ...ask, ...words, body, danger: true }))) return null;
     return send(true);
   }
 }

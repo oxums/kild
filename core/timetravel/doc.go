@@ -1,6 +1,7 @@
 package timetravel
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -30,16 +31,7 @@ func goBack(then, now *domain.Document, fresh map[string]string, label string, k
 	if next.Resources == nil {
 		next.Resources = map[string]*domain.Resource{}
 	}
-	next.KeepTokens(now)      // of what was deleted since, the store does (AppendRevision)
-	take := func(id string) { // as it is now
-		next.Resources[id] = clone(now.Resources[id])
-		if g := now.Resources[id].VolumeGroup; g != "" {
-			if next.VolumeGroups == nil {
-				next.VolumeGroups = map[string]domain.VolumeGroup{}
-			}
-			next.VolumeGroups[g] = now.VolumeGroups[g]
-		}
-	}
+	next.KeepTokens(now) // of what was deleted since, the store does (AppendRevision)
 	for id, r := range next.Resources {
 		cur := now.Resources[id]
 		switch {
@@ -58,10 +50,10 @@ func goBack(then, now *domain.Document, fresh map[string]string, label string, k
 	}
 	for _, id := range sortedIDs(now) {
 		if r := now.Resources[id]; r.Kind != domain.KindVolume && keeps(id) {
-			take(id)
+			asNow(next, now, id)
 			for _, v := range r.Volumes {
 				if now.Resources[v.Volume] != nil {
-					take(v.Volume)
+					asNow(next, now, v.Volume)
 				}
 			}
 		}
@@ -97,6 +89,112 @@ func goBack(then, now *domain.Document, fresh map[string]string, label string, k
 		}
 	}
 	return aside(next, now, label)
+}
+
+// asNow puts a resource of now into next, as it is.
+func asNow(next, now *domain.Document, id string) {
+	next.Resources[id] = clone(now.Resources[id])
+	if g := now.Resources[id].VolumeGroup; g != "" {
+		if next.VolumeGroups == nil {
+			next.VolumeGroups = map[string]domain.VolumeGroup{}
+		}
+		next.VolumeGroups[g] = now.VolumeGroups[g]
+	}
+}
+
+// restored is the settings of then for an environment that keeps its data. now
+// is what it has today, was and is say where the data was then and is today, and
+// touched has the volumes that runs made, copied or took out of use.
+// What a resource had then, it gets in the volume that has that data today: with
+// the one of then, today's data would leave the settings without a word. A
+// volume that somebody exchanged for another one is a setting like any other: it
+// comes back, also when it is not in the settings of now, with the data it had
+// last. That stayed on the disk. What runs took out of use stays beside.
+func restored(then, now *domain.Document, was, is layout, touched map[string]bool) *domain.Document {
+	next := then.Clone()
+	type place struct {
+		id    string // whose it is
+		i     int    // in its volumes
+		then  string // the volume of then
+		today string // the one that has its data today. "": nobody knows
+		here  string // what is at its path today
+		last  int64  // when that data was there last
+	}
+	var places []place
+	for _, id := range sortedIDs(then) {
+		for i, v := range then.Resources[id].Volumes {
+			p, spot := place{id: id, i: i, then: v.Volume, here: at(now.Resources[id], v.MountPath)}, mount{id, v.MountPath}
+			if p.today = is.today(was, v.Volume, spot); p.today == "" && p.here == p.then {
+				p.today = p.then
+			}
+			p.last = is[is.of(p.today)].at(spot)
+			places = append(places, p)
+		}
+	}
+	slices.SortStableFunc(places, func(a, b place) int { return cmp.Compare(b.last, a.last) }) // and not to who only looked into it
+	ids := maps.Clone(touched)                                                                 // and of all that had one of the places
+	if ids == nil {
+		ids = map[string]bool{}
+	}
+	took := map[string]string{} // each volume that was given, with the one of then whose place it has
+	give := func(p place, v string) {
+		next.Resources[p.id].Volumes[p.i].Volume = v
+		took[v], ids[v], ids[p.then] = p.then, true, true
+	}
+	there := func(volume string) string {
+		if now.Resources[volume] == nil {
+			return ""
+		}
+		return volume
+	}
+	for _, wants := range []func(p place) string{ // the better right to a volume comes first
+		func(p place) string { return there(p.today) },
+		func(p place) string { return there(p.then) },
+		func(p place) string {
+			if touched[p.then] { // the clean-up of a run deleted it
+				return p.here
+			}
+			return ""
+		},
+		func(p place) string { return p.then },
+	} {
+		places = slices.DeleteFunc(places, func(p place) bool {
+			v := wants(p)
+			if v == "" || took[v] != "" {
+				return false
+			}
+			give(p, v)
+			return true
+		})
+	}
+	for _, p := range places { // another one has it by now, who had one too: they change places
+		v := p.then
+		for took[v] != "" {
+			v = took[v]
+		}
+		give(p, v)
+	}
+
+	var came, stay []string // both as they are now. What is where it was then is as it was then
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
+		switch {
+		case !mounted(next, id):
+			stay = append(stay, id)
+		case took[id] != id && now.Resources[id] != nil:
+			came = append(came, id)
+		default:
+			continue
+		}
+		delete(next.Resources, id)
+	}
+	for _, id := range append(came, stay...) {
+		if x := now.Resources[id]; x != nil {
+			name := freeName(next, x.Name) // something else of then may have it
+			asNow(next, now, id)
+			next.Resources[id].Name = name
+		}
+	}
+	return next
 }
 
 // onlyData is now with the volumes of each swap in the places of the ones they replace.
@@ -209,7 +307,7 @@ func mounted(doc *domain.Document, volume string) bool { return ownerOf(doc, vol
 
 // spare says that doc has a volume that nothing mounts.
 func spare(doc *domain.Document, volume string) bool {
-	return doc != nil && doc.Resources[volume] != nil && !mounted(doc, volume)
+	return doc != nil && doc.Resources[volume] != nil && doc.Resources[volume].Kind == domain.KindVolume && !mounted(doc, volume)
 }
 
 // grouped says that a resource has a volume in a size group.
@@ -220,11 +318,14 @@ func grouped(doc *domain.Document, id string) bool {
 	})
 }
 
-// places says for each volume of then which one of now is in its place: itself
-// where it is still mounted, else the one that is mounted at the same path.
-func places(then, now []domain.VolumeAttachment) map[string]string {
+// places says for each volume of then which one of now is in its place: the one
+// that has its data by now, or itself, also at another path, else the one that
+// is mounted at the same path.
+func places(then, now []domain.VolumeAttachment, today func(v domain.VolumeAttachment) string) map[string]string {
 	out, taken := map[string]string{}, map[string]bool{}
 	for _, same := range []func(a, b domain.VolumeAttachment) bool{
+		func(a, b domain.VolumeAttachment) bool { return today(a) == b.Volume },
+		func(a, b domain.VolumeAttachment) bool { return a == b },
 		func(a, b domain.VolumeAttachment) bool { return a.Volume == b.Volume },
 		func(a, b domain.VolumeAttachment) bool { return a.MountPath == b.MountPath },
 	} {
@@ -236,6 +337,25 @@ func places(then, now []domain.VolumeAttachment) map[string]string {
 		}
 	}
 	return out
+}
+
+// has says that a resource, as it is or was last, has the volume of an
+// attachment: at that path, or at another one when nothing is there.
+func has(r *domain.Resource, v domain.VolumeAttachment) bool {
+	here := at(r, v.MountPath)
+	return here == v.Volume || r != nil && here == "" && slices.ContainsFunc(r.Volumes, func(w domain.VolumeAttachment) bool { return w.Volume == v.Volume })
+}
+
+// at is the volume a resource has at a path. "": none.
+func at(r *domain.Resource, path string) string {
+	if r != nil {
+		for _, v := range r.Volumes {
+			if v.MountPath == path {
+				return v.Volume
+			}
+		}
+	}
+	return ""
 }
 
 // ownerOf is what mounts a volume. "": nothing does.

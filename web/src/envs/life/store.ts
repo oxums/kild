@@ -4,7 +4,17 @@
 import { useSyncExternalStore } from "react";
 
 export interface LifeUi {
-  history: { envId: string; revision?: number } | null;
+  history: {
+    envId: string;
+    revision?: number;
+    /** A moment to look at, and the point it is the time of. */
+    at?: number;
+    point?: string;
+    /** A run of time travel. */
+    run?: string;
+    list?: "points";
+    ask?: "undo" | "schedule";
+  } | null;
   lifetime: { envId: string; extend?: boolean } | null;
   sleep: { envId: string } | null;
   branch: { envId: string; from?: string } | null;

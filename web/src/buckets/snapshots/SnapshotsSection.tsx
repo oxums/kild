@@ -5,13 +5,14 @@
 // When the volume driver can't snapshot, the reason and the fix are shown and
 // the actions stay visible, disabled with that reason.
 import { useQuery } from "@tanstack/react-query";
-import { Camera, Copy, CopyPlus, Info, MoreHorizontal, PenLine, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { Camera, Copy, CopyPlus, History, Info, MoreHorizontal, PenLine, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type MouseEvent } from "react";
 import { envQuery } from "@/api/queries";
 import type { EnvironmentView } from "@/api/types";
 import { volumeIn } from "@/canvas/attach";
 import * as canvasOps from "@/canvas/ops";
+import { setLifeUi } from "@/envs/life/store";
 import { cn } from "@/lib/cn";
 import { ago, bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
@@ -36,6 +37,8 @@ const reasonChip: Record<SnapshotReason, { label: string; cls: string }> = {
   manual: { label: "manual", cls: "bg-accent/12 text-accent" },
   backup: { label: "backup", cls: "bg-live/12 text-live" },
   "pre-restore": { label: "pre-restore", cls: "bg-warning/12 text-warning" },
+  "pre-update": { label: "pre-update", cls: "bg-warning/12 text-warning" },
+  point: { label: "point in time", cls: "bg-tint/[0.07] text-fg-muted" },
 };
 
 /** notDeployed: the volume has no data on disk yet, so there is nothing to snapshot (and no list to load). */
@@ -63,8 +66,9 @@ export function SnapshotsSection({ envId, volumeId, notDeployed }: { envId: stri
     { kind: "item", label: "Clone to new volume", icon: CopyPlus, disabled: off, onSelect: () => void cloneSnapshot(envId, volumeId, s) },
     { kind: "separator" },
     { kind: "item", label: "Copy name", icon: Copy, onSelect: () => canvasOps.copyText(s.name, "snapshot name") },
+    ...(s.reason === "point" ? [{ kind: "item" as const, label: "Points in time…", icon: History, onSelect: () => setLifeUi({ history: { envId, list: "points" } }) }] : []),
     { kind: "separator" },
-    { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteSnapshot(envId, volumeId, s) },
+    { kind: "item", label: "Delete…", icon: Trash2, danger: true, disabled: s.reason === "point" ? "It is part of a point in time: delete that" : false, onSelect: () => void deleteSnapshot(envId, volumeId, s) },
   ];
 
   const items = list.data ?? [];

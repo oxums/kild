@@ -82,20 +82,38 @@ type apiTravelRun struct {
 		State   string     `json:"state"`
 		Message string     `json:"message"`
 	} `json:"items"`
-	Services []struct {
-		ID      string `json:"resourceId"`
-		Name    string `json:"name"`
-		State   string `json:"state"`
-		Message string `json:"message"`
-	} `json:"services"`
-	Notes      []string   `json:"notes"`
-	Error      *apiErr    `json:"error"`
-	ReadyUntil *time.Time `json:"readyUntil"`
-	DownFrom   *time.Time `json:"downFrom"`
-	DownTo     *time.Time `json:"downTo"`
-	DoneAt     *time.Time `json:"doneAt"`
-	UndoUntil  *time.Time `json:"undoUntil"`
-	KeptUntil  *time.Time `json:"keptUntil"`
+	Services   []apiTravelService `json:"services"`
+	NotStarted *apiTravelService  `json:"notStarted"`
+	Notes      []string           `json:"notes"`
+	Error      *apiErr            `json:"error"`
+	ReadyUntil *time.Time         `json:"readyUntil"`
+	DownFrom   *time.Time         `json:"downFrom"`
+	DownTo     *time.Time         `json:"downTo"`
+	DoneAt     *time.Time         `json:"doneAt"`
+	UndoUntil  *time.Time         `json:"undoUntil"`
+	KeptUntil  *time.Time         `json:"keptUntil"`
+}
+
+type apiTravelService struct {
+	ID         string `json:"resourceId"`
+	Name       string `json:"name"`
+	State      string `json:"state"`
+	Deployment string `json:"deploymentId"`
+	Message    string `json:"message"`
+}
+
+// logs are the commands that show why something did not start.
+func (r *apiTravelRun) logs() (rows [][2]string) {
+	list := r.Services
+	if r.NotStarted != nil {
+		list = append(list[:len(list):len(list)], *r.NotStarted)
+	}
+	for _, s := range list {
+		if s.State == "failed" && s.Deployment != "" {
+			rows = append(rows, [2]string{"kild logs " + quoteArg(r.IntoName+"/"+s.Name) + " --deployment " + s.Deployment, "why " + sanitize(s.Name) + " did not start"})
+		}
+	}
+	return rows
 }
 
 func (r *apiTravelRun) open() bool {
@@ -105,6 +123,9 @@ func (r *apiTravelRun) open() bool {
 type apiTravelSince struct {
 	Revisions  int      `json:"revisions"`
 	Resources  []string `json:"resources"`
+	Added      []string `json:"added"`
+	Stays      []string `json:"stays"`
+	Drops      []string `json:"drops"`
 	UndoKeepMs int64    `json:"undoKeepMs"`
 	Problem    *apiErr  `json:"problem"`
 }
@@ -134,12 +155,13 @@ type apiTravelPoint struct {
 }
 
 type apiTravelAbility struct {
-	ID    string `json:"resourceId"`
-	Name  string `json:"name"`
-	Way   string `json:"way"`
-	Stays bool   `json:"stays"`
-	Why   string `json:"why"`
-	Fix   string `json:"fix"`
+	ID     string `json:"resourceId"`
+	Name   string `json:"name"`
+	Way    string `json:"way"`
+	Points bool   `json:"points"`
+	Stays  bool   `json:"stays"`
+	Why    string `json:"why"`
+	Fix    string `json:"fix"`
 }
 
 type apiTravelState struct {
@@ -215,7 +237,9 @@ func travelRow(r apiTravelRow, at time.Time, copied bool) (g glyph, text string)
 	case "settings":
 		g, text = gInfo, "its settings"
 	case "left_out":
-		g, text = gWarn, "stays out, it is not in the settings of today"
+		if g, text = gWarn, "stays out"; r.Why == "" {
+			text += ", it is not in the settings of today"
+		}
 	case "blocked":
 		g, text = gFail, "its data can't come back"
 	case "absent":
@@ -274,10 +298,10 @@ func printTravelPlan(t *tw, name string, p *apiTravelPlan, copied bool) {
 		for _, n := range r.Notes {
 			t.note("", sanitize(n))
 		}
-		if r.Does == "blocked" {
+		if says := map[string]string{"blocked": "It can go to ", "left_out": "It was there until "}[r.Does]; says != "" {
 			for _, at := range []*time.Time{r.Before, r.After} {
 				if at != nil {
-					t.note("", "It can go to "+localMoment(*at)+": --to "+at.Format(time.RFC3339Nano))
+					t.note("", says+localMoment(*at)+": --to "+at.Format(time.RFC3339Nano))
 				}
 			}
 		}
@@ -290,7 +314,7 @@ func printTravelPlan(t *tw, name string, p *apiTravelPlan, copied bool) {
 		t.step("secrets", gWarn, sanitize(strings.Join(p.Rotated, ", "))+t.dot()+"rotated since, so the old value is in use again")
 		t.note("fix", "Rotate it once more afterwards: kild rotation now <variable>")
 	}
-	if p.Same != nil && !p.Same.Equal(p.At) {
+	if p.Same != nil {
 		t.step("tip", gInfo, "All data is from one moment with --to "+p.Same.Format(time.RFC3339Nano))
 	}
 }
@@ -442,7 +466,7 @@ func printTravelRun(t *tw, v *apiTravelView) error {
 	if r.Error != nil {
 		t.problem("error", r.Error.cli("It did not work", "", ""))
 	}
-	var rows [][2]string
+	rows := r.logs()
 	switch {
 	case r.State == "ready":
 		rows = append(rows, [2]string{travelCmd + " switch " + r.ID, "switch now; the environment stops for a while"}, [2]string{travelCmd + " stop " + r.ID, "end it; nothing was changed"})
@@ -644,7 +668,7 @@ func (f *travelFollow) end(r *apiTravelRun, raw json.RawMessage) error {
 		down = " It was down for " + firstNonEmpty(dur(r.DownTo.Sub(*r.DownFrom).Milliseconds()), "a moment") + "."
 	}
 	var text string
-	var rows [][2]string
+	rows := r.logs()
 	switch {
 	case r.State == "ready":
 		text = "Every copy is ready. Nothing was changed yet."
@@ -669,6 +693,9 @@ func (f *travelFollow) end(r *apiTravelRun, raw json.RawMessage) error {
 		return &cliError{What: "It was stopped", Why: "Somebody stopped it. Nothing was changed.", Fix: "Start it again when it is wanted.", Code: "stopped"}
 	default:
 		e := r.Error.cli("It did not work", "See what it did:", travelCmd+" show "+r.ID)
+		if e.Cmd == "" && len(rows) > 0 {
+			e.Cmd = rows[0][0]
+		}
 		e.Why = strings.TrimSpace(e.Why + " " + strings.TrimPrefix(travelStateText(r), "It did not work. ") + down)
 		return e
 	}
@@ -713,14 +740,23 @@ func travelList(cmd *cobra.Command, env string) error {
 	if st.NextAt != nil {
 		t.step("next", gNone, localMoment(*st.NextAt))
 	}
-	t.step("keeps", gNone, fmt.Sprintf("the newest %d, %d hourly, %d daily, %d weekly", s.KeepLast, s.KeepHourly, s.KeepDaily, s.KeepWeekly)+t.paint(rDim, t.dot()+sizeText(st.UsedBytes)+" used"))
+	keeps := fmt.Sprintf("the newest %d, %d hourly, %d daily, %d weekly", s.KeepLast, s.KeepHourly, s.KeepDaily, s.KeepWeekly)
+	if s.KeepLast+s.KeepHourly+s.KeepDaily+s.KeepWeekly == 0 {
+		keeps = "every point"
+	}
+	t.step("keeps", gNone, keeps+t.paint(rDim, t.dot()+sizeText(st.UsedBytes)+" used"))
 	for _, p := range []*apiErr{st.Paused, st.Failed} {
 		if p != nil {
 			t.problem("points", p.cli("No points are taken", "", ""))
 		}
 	}
-	var can []string
+	only := slices.ContainsFunc(s.Resources, func(x string) bool { return !strings.HasPrefix(x, "-") })
+	var can, out []string
 	for _, a := range st.Abilities {
+		left := a.Points && (slices.Contains(s.Resources, "-"+a.ID) || only && !slices.Contains(s.Resources, a.ID))
+		if left {
+			out = append(out, a.Name)
+		}
 		switch {
 		case a.Stays:
 			t.step("", gInfo, sanitize(a.Name)+t.dot()+"stays as it is when going back")
@@ -729,13 +765,17 @@ func travelList(cmd *cobra.Command, env string) error {
 			if a.Fix != "" {
 				t.note("fix", sanitize(a.Fix))
 			}
+		case left && a.Way == "points": // it is named below
 		default:
-			how := map[string]string{"moment": "to any second", "points": "to a point", "backup": "to its last backup"}[a.Way]
+			how := map[string]string{"moment": "to any second", "points": "to a point", "backup": "to a backup"}[a.Way]
 			can = append(can, a.Name+" "+how)
 		}
 	}
 	if len(can) > 0 {
 		t.step("back", gOK, sanitize(strings.Join(can, ", ")))
+	}
+	if len(out) > 0 {
+		t.step("", gInfo, "Left out of points: "+sanitize(strings.Join(out, ", ")))
 	}
 	if len(st.Points) > 0 {
 		t.blank()
@@ -829,7 +869,7 @@ func travelStart(cmd *cobra.Command, w travelWhen, mode, name string, onlyData, 
 			}
 			return travelBlocked(stderr, e.Name, "can't go back to that moment in place", p.Back, fix, alt)
 		}
-		why := e.Name + " stops for a while. What was written since is out of use then; an undo brings it back for " + windowText(p.UndoKeepMs) + "."
+		why := e.Name + " stops for a while. What was written since is out of use then: an undo brings it back for " + windowText(p.UndoKeepMs) + ", after that it is deleted."
 		if err := typeName(e.Name, why, travelCmd+" back"+again+" --yes"); err != nil {
 			return err
 		}
@@ -871,6 +911,15 @@ func travelUndo(cmd *cobra.Command, env string, args []string, f travelFollow) e
 			what = append(what, "what was changed or deployed since ("+strings.Join(s.Resources, ", ")+")")
 		}
 		why += " Taken back with it: " + strings.Join(what, ", and ") + "."
+	}
+	if s := v.Since; s != nil && len(s.Added) > 0 {
+		why += " Removes what was added since: " + strings.Join(s.Added, ", ") + "."
+	}
+	if s := v.Since; s != nil && len(s.Stays) > 0 {
+		why += " Marked since, so left as it is now: " + strings.Join(s.Stays, ", ") + "."
+	}
+	if s := v.Since; s != nil && len(s.Drops) > 0 {
+		why += " What " + strings.Join(s.Drops, ", ") + " had before is deleted after " + windowText(s.UndoKeepMs) + "."
 	}
 	if err := typeName(r.IntoName, sanitize(why), travelCmd+" undo "+r.ID+" --yes"); err != nil {
 		return err
@@ -1147,7 +1196,14 @@ func travelPointCmd(envFlagOf func(*cobra.Command, *string), add func(*cobra.Com
 		if err != nil {
 			return err
 		}
-		raw, err := bdo(cmd.Context(), c, http.MethodPatch, travelPath(e.ID, "/points/"+url.PathEscape(p.ID)), nil, body, &p)
+		var raw json.RawMessage
+		err = confirmDeletes(rerunLine(), func(yes bool) (err error) {
+			if yes {
+				body["confirmDelete"] = true
+			}
+			raw, err = bdo(cmd.Context(), c, http.MethodPatch, travelPath(e.ID, "/points/"+url.PathEscape(p.ID)), nil, body, &p)
+			return err
+		})
 		if err != nil {
 			return err
 		}
@@ -1208,14 +1264,14 @@ func travelPointCmd(envFlagOf func(*cobra.Command, *string), add func(*cobra.Com
 
 func travelScheduleCmd(envFlagOf func(*cobra.Command, *string)) *cobra.Command {
 	var env, undoKeep string
-	var of []string
+	var of, without []string
 	var all, before bool
 	var last, hourly, daily, weekly int
 	c := &cobra.Command{
 		Use: "schedule [hourly|daily|weekly|\"cron fields\"|off]", Short: "When points are taken, of what, and how long they stay", Args: cobra.MaximumNArgs(1),
-		Long: "What is left out stays as it is. Without anything it shows what is set. A point stays as long as one of the numbers has room for it. One you took yourself, or keep, stays until you delete it.",
+		Long: "What is left out stays as it is. Without anything it shows what is set. A point stays as long as one of the numbers has room for it, and with all four at 0 every one stays. One you took yourself, or keep, stays until you delete it.",
 		Example: `  kild environment travel schedule hourly --before-deploy
-  kild environment travel schedule "*/15 * * * *" --of db --of uploads --keep-hourly 48
+  kild environment travel schedule "*/15 * * * *" --without uploads --keep-hourly 48
   kild environment travel schedule off`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, e, _, err := linkedEnv(cmd, env)
@@ -1247,19 +1303,20 @@ func travelScheduleCmd(envFlagOf func(*cobra.Command, *string)) *cobra.Command {
 				}
 				body["undoKeepMs"] = ms
 			}
-			if all && typed("of") {
-				return usageErr("Say either --of or --all", "--all is every resource that can have one.", travelCmd+" schedule --all")
+			which := slices.DeleteFunc([]string{"--of", "--without", "--all"}, func(flag string) bool { return !typed(flag[2:]) })
+			if len(which) > 1 {
+				return usageErr("Say either "+strings.Join(which, " or "), "--of is only those, --without is all but those, --all is every resource that can have one.", travelCmd+" schedule --all")
 			}
 			if all {
 				body["resources"] = []string{}
 			}
-			if typed("of") {
+			if typed("of") || typed("without") {
 				st, _, err := getTravel(cmd.Context(), c, e.ID)
 				if err != nil {
 					return err
 				}
 				ids := []string{}
-				for _, want := range of {
+				for _, want := range append(of, without...) {
 					i := slices.IndexFunc(st.Abilities, func(a apiTravelAbility) bool { return a.ID == want || strings.EqualFold(a.Name, want) })
 					if i < 0 {
 						names := []string{}
@@ -1268,7 +1325,11 @@ func travelScheduleCmd(envFlagOf func(*cobra.Command, *string)) *cobra.Command {
 						}
 						return &cliError{What: "No resource with data is named " + strconv.Quote(want), Why: "Those of " + e.Name + " are: " + firstNonEmpty(strings.Join(names, ", "), "none") + ".", Fix: "Check the spelling, or take all of them with --all.", Code: "not_found"}
 					}
-					ids = append(ids, st.Abilities[i].ID)
+					id := st.Abilities[i].ID
+					if typed("without") {
+						id = "-" + id
+					}
+					ids = append(ids, id)
 				}
 				body["resources"] = ids
 			}
@@ -1295,6 +1356,7 @@ func travelScheduleCmd(envFlagOf func(*cobra.Command, *string)) *cobra.Command {
 	envFlagOf(c, &env)
 	f := c.Flags()
 	f.StringSliceVar(&of, "of", nil, "only these resources, by name or id (repeatable)")
+	f.StringSliceVar(&without, "without", nil, "all but these, also what is added later (repeatable)")
 	f.BoolVar(&all, "all", false, "every resource that can have a point")
 	f.IntVar(&last, "keep-last", 0, "how many of the newest points stay, however close together")
 	f.IntVar(&hourly, "keep-hourly", 0, "for how many hours the newest point of each stays")
@@ -1303,6 +1365,7 @@ func travelScheduleCmd(envFlagOf func(*cobra.Command, *string)) *cobra.Command {
 	f.BoolVar(&before, "before-deploy", false, "take one right before every deployment (=false: don't)")
 	f.StringVar(&undoKeep, "undo-keep", "", "how long an undo is possible after going back, such as 7d or 36h")
 	_ = c.RegisterFlagCompletionFunc("of", completeServices)
+	_ = c.RegisterFlagCompletionFunc("without", completeServices)
 	c.ValidArgs = []string{"hourly", "daily", "weekly", "off"}
 	return c
 }

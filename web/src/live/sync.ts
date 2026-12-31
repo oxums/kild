@@ -395,6 +395,8 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
         pending.delete(id);
         jobs.push(qc.refetchQueries({ queryKey: qk.env(id), exact: true }));
         jobs.push(qc.invalidateQueries({ queryKey: ["deployments"] }));
+        // What else was asked about it: history, lifetime, sleep, time travel, whose runs have a name of their own.
+        jobs.push(qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "time-travel-run" || (q.queryKey[0] !== "env" && q.queryKey.includes(id)) }));
       } else if (t === "instance" || t.startsWith("component.")) {
         jobs.push(qc.invalidateQueries({ queryKey: qk.components }), qc.invalidateQueries({ queryKey: ["component"] }));
       } else if (t.startsWith("config.")) {

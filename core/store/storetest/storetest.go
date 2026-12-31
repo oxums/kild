@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -323,6 +324,30 @@ func testRevisions(t *testing.T, s store.Store) {
 	}
 	_, err = s.RevisionAt(ctx, e.ID, head.CreatedAt.Add(-time.Millisecond))
 	wantErr(t, err, store.ErrNotFound)
+	for _, x := range []struct {
+		number int64
+		since  time.Time
+		limit  int
+		want   []int64
+	}{
+		{2, rev.CreatedAt, 9, []int64{2}},
+		{2, rev.CreatedAt.Add(-time.Millisecond), 9, []int64{2, 1}}, // what it had then is one of them
+		{2, head.CreatedAt.Add(-time.Hour), 9, []int64{2, 1}},
+		{2, head.CreatedAt, 1, []int64{2}},
+		{1, head.CreatedAt, 9, []int64{1}},
+	} {
+		got, err := s.RevisionsSince(ctx, e.ID, x.number, x.since, x.limit)
+		must(t, err)
+		var is []int64
+		for _, r := range got {
+			if is = append(is, r.Number); len(r.Document.Resources) != int(r.Number)-1 {
+				t.Fatalf("revision %d has the document of another: %+v", r.Number, r.Document)
+			}
+		}
+		if !slices.Equal(is, x.want) {
+			t.Fatalf("until %d from %s, %d at most: %v, want %v", x.number, x.since, x.limit, is, x.want)
+		}
+	}
 	if rev.Number != 2 || rev.AuthorID != "usr_test" {
 		t.Fatalf("rev %+v", rev)
 	}
@@ -569,16 +594,33 @@ func testDeployments(t *testing.T, s store.Store) {
 	if len(tr) != 3 || tr[2].To != domain.DeployFailed {
 		t.Fatalf("transitions %+v", tr)
 	}
+	// What ran before one goes on until that starts, after its gates and its build.
+	waited := &domain.Deployment{EnvironmentID: e.ID, ResourceID: "res_job", Revision: 1}
+	must(t, s.CreateDeployment(ctx, waited))
+	from := domain.DeployQueued
+	for _, to := range []domain.DeploymentState{domain.DeployWaiting, domain.DeployDeploying, domain.DeployActive} {
+		time.Sleep(3 * time.Millisecond) // the clock of transitions has milliseconds
+		_, err := s.TransitionDeployment(ctx, waited.ID, from, to, "", "")
+		must(t, err)
+		from = to
+	}
+	tr, _ = s.ListDeploymentTransitions(ctx, waited.ID)
+	if got, err := s.GetDeployment(ctx, waited.ID); err != nil || got.BuildFinishedAt != nil || got.DeployStartedAt == nil || !got.DeployStartedAt.Equal(tr[2].At) {
+		t.Fatalf("it started at %v, want %v (%v)", got.DeployStartedAt, tr[2].At, err)
+	}
+	if got, err := s.GetDeployment(ctx, d.ID); err != nil || got.BuildFinishedAt == nil || got.DeployStartedAt != nil { // its build failed
+		t.Fatalf("%+v, %v", got, err)
+	}
 	newer := &domain.Deployment{EnvironmentID: e.ID, ResourceID: "res_api", Revision: 1}
 	other := &domain.Deployment{EnvironmentID: e.ID, ResourceID: "res_db", Revision: 1}
 	must(t, s.CreateDeployment(ctx, newer))
 	must(t, s.CreateDeployment(ctx, other))
 	latest, _ := s.LatestDeployments(ctx, e.ID)
-	if len(latest) != 2 || latest["res_api"].ID != newer.ID {
+	if len(latest) != 3 || latest["res_api"].ID != newer.ID {
 		t.Fatalf("latest %+v", latest)
 	}
 	open, _ := s.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: e.ID, Unfinished: true}, store.Page{})
-	if len(open.Items) != 2 || open.Items[0].ID != other.ID {
+	if len(open.Items) != 3 || open.Items[0].ID != other.ID {
 		t.Fatalf("unfinished, newest first: %+v", open.Items)
 	}
 	back := &domain.Deployment{EnvironmentID: e.ID, ResourceID: "res_api", Revision: 1, RollbackOf: newer.ID}

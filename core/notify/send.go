@@ -358,8 +358,23 @@ func (s *Service) recipients(ctx context.Context, n *Notification) (map[string]b
 			set[m.UserID] = true // every workspace or project role may read the project
 		}
 	}
-	// UserIDs outside the readers are dropped: a notice never reaches someone who may not see the project.
-	return set, nil
+	// UserIDs outside the readers are dropped: a notice never reaches someone who may not see the project. Who manages the server may see all.
+	var others []string
+	for _, id := range n.UserIDs {
+		if id != "" && !set[id] {
+			others = append(others, id)
+		}
+	}
+	if len(others) == 0 {
+		return set, nil
+	}
+	us, err := s.st.GetUsers(ctx, others)
+	for id, u := range us {
+		if u.Role == domain.InstanceOwner || u.Role == domain.InstanceAdmin {
+			set[id] = true
+		}
+	}
+	return set, err
 }
 
 // matches applies a channel's filters to n.

@@ -330,6 +330,12 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether sending again can help: the network, a timeout, a busy or failing server. */
+export function retryable(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return !(e instanceof DOMException && e.name === "AbortError");
+  return e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500;
+}
+
 let impl: KildApi | null = null;
 
 /** Called once at boot by src/app/boot.ts with the http or mock implementation. */

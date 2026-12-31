@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -122,6 +123,9 @@ func TestGoBack(t *testing.T) {
 	if x.DownFrom == nil || x.DownTo == nil || x.UndoUntil == nil || x.DownTo.Before(*x.DownFrom) {
 		t.Fatalf("%+v", x)
 	}
+	if len(x.Removes) != 1 || x.Removes[0].Name != "later" || !x.Removes[0].Data {
+		t.Fatalf("what goes with its data: %+v", x.Removes)
+	}
 	points, err := r.m.Points(r.ctx, r.env.ID)
 	must(t, err)
 	if last := points[len(points)-1]; last.Reason != BySwitch || last.Run != x.ID || len(last.Parts) != 4 {
@@ -222,6 +226,100 @@ web: active runs web:1`)
 	r.is(r.undo(x.ID), Undone)
 	r.same("after the undo", r.here(), now)
 	r.problem(second(r.m.Start(r.ctx, Request{Ask: Ask{EnvironmentID: r.env.ID, At: p.At, What: OnlyData}, Mode: ModeCopy, Token: r.plan(p.At, OnlyData).Token})), "only_everything")
+}
+
+// restores checks which data api and db would have with the settings of older revisions.
+func (r *rig) restores(when, want string, revisions ...int64) {
+	r.t.Helper()
+	for _, n := range revisions {
+		doc, _ := r.later(n)
+		for name, path := range map[string]string{"api": "/files", "db": "/pgdata"} {
+			if got := r.read(at(doc.Resources[r.id[name]], path)); got != want {
+				r.t.Fatalf("%s: with the settings of revision %d %s has %q, want %q", when, n, name, got, want)
+			}
+		}
+	}
+}
+
+func (r *rig) head() int64 {
+	r.t.Helper()
+	rev, err := r.st.GetRevision(r.ctx, r.env.ID, 0)
+	must(r.t, err)
+	return rev.Number
+}
+
+// TestRestoredAfterRuns: with what the runs wrote down, settings of any day have
+// the data of today, however often it went back and forth since.
+func TestRestoredAfterRuns(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	p := history(r)
+	days := []int64{1, r.head()}
+	next := func(when, text string) {
+		t.Helper()
+		r.write(text)
+		days = append(days, r.head())
+		r.restores(when, text, days...)
+	}
+	x := r.drive(r.start(p.At, ModeBack, Everything).ID)
+	r.is(x, Done)
+	next("after going back", "four")
+	doc, _ := r.later(days[1])
+	if got := r.read(at(doc.Resources[r.id["later"]], "/junk")); got != "three" { // it goes with the run, and nothing took its place
+		t.Fatalf("what was added since comes back with %q", got)
+	}
+	r.is(r.undo(x.ID), Undone)
+	next("after the undo", "five")
+	y := r.drive(r.start(p.At, ModeBack, OnlyData).ID)
+	r.is(y, Done)
+	next("after only the data went back", "six")
+	z := r.drive(r.start(p.At, ModeBack, Everything).ID)
+	r.is(z, Done)
+	next("after going back again", "seven")
+	r.edit(func(doc *domain.Document) { delete(doc.Resources, r.id["web"]) }) // so the next one has to start it
+	r.h.fails["web"] = "It crashed."
+	r.is(r.drive(r.start(p.At, ModeBack, Everything).ID), Failed) // and back by itself
+	delete(r.h.fails, "web")
+	next("after a run that failed", "eight")
+
+	r.edit(func(doc *domain.Document) { doc.Resources[r.id["api"]].Volumes = nil })
+	r.restores("with its volume taken off", "eight", days...)
+	r.edit(func(doc *domain.Document) { delete(doc.Resources, r.id["api"]) })
+	r.restores("with api deleted", "eight", days...)
+	must(t, r.m.DeletePoint(r.ctx, r.env.ID, p.ID))
+	for _, id := range []string{z.ID, y.ID, x.ID} {
+		r.week(id)
+	}
+	r.restores("a week later", "eight", days...)
+}
+
+// TestRestoredUnusedThen: at the moment it went back to, nothing used the volume
+// that api had right before. That somebody attached it is a setting: with the
+// settings of that day it comes back with what was in it last, and is named.
+func TestRestoredUnusedThen(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	p := r.point()
+	r.edit(func(doc *domain.Document) { // by hand, for example from a backup
+		api := doc.Resources[r.id["api"]]
+		api.Volumes = r.add(doc, domain.KindService, "helper", "", "restored").Volumes
+		api.Volumes[0].MountPath = "/files"
+		delete(doc.Resources, r.id["helper"])
+	})
+	r.deploy("api")
+	r.write("two")
+	day := r.head()
+	r.restores("by hand", "two", day)
+	x := r.drive(r.start(p.At, ModeBack, Everything).ID)
+	r.is(x, Done)
+	r.write("three")
+	r.restores("after going back", "three", 1)
+	if doc, swapped := r.later(day); r.read(at(doc.Resources[r.id["api"]], "/files")) != "two" || !slices.Contains(swapped, "api") {
+		t.Fatalf("after going back: %s, and the question names %q", at(doc.Resources[r.id["api"]], "/files"), swapped)
+	}
+	r.is(r.undo(x.ID), Undone)
+	r.write("four")
+	r.restores("after the undo", "four", day)
 }
 
 // ---- stopped in every step ----
@@ -390,6 +488,86 @@ func TestRunSurvivesRestart(t *testing.T) {
 	}
 }
 
+// TestFollow: who waits for a run hears of it when it is over or waits for them,
+// and no later than they asked for or the server allows. A server that stops does
+// not wait for them.
+func TestFollow(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	p := history(r)
+	x, err := r.m.Start(r.ctx, Request{Ask: Ask{EnvironmentID: r.env.ID, At: p.At, What: Everything}, Mode: ModeBack, Token: r.plan(p.At, Everything).Token})
+	must(t, err)
+	follow := func(wait time.Duration) *Run {
+		t.Helper()
+		x, err := r.m.Follow(r.ctx, x.ID, wait)
+		must(t, err)
+		return x
+	}
+	r.set("timetravel.poll_interval", 60_000)
+	r.is(follow(50*time.Millisecond), Preparing) // nobody works on it yet
+	r.set("timetravel.follow.max", 50)
+	r.is(follow(time.Hour), Preparing)
+	r.set("timetravel.follow.max", 3_600_000)
+	ends, stop := context.WithCancel(r.ctx)
+	stop()
+	was := r.m
+	r.m = New(r.options())
+	r.m.Run(ends)
+	r.is(follow(time.Hour), Preparing)
+	r.m = was
+	r.set("timetravel.poll_interval", 20)
+	ready := make(chan *Run, 1)
+	go func() {
+		x, err := r.m.Follow(r.ctx, x.ID, time.Hour)
+		if err != nil {
+			t.Error(err)
+		}
+		ready <- x
+	}()
+	r.drive(x.ID)
+	r.is(<-ready, Ready) // it waits for somebody, because auto is false
+	must(t, second(r.m.Abort(r.ctx, x.ID, nil)))
+	r.is(follow(time.Hour), Aborted)
+	r.problem(second(r.m.Follow(r.ctx, "trv_nobody", time.Hour)), "run_gone")
+}
+
+// counting is a store that counts how often a run is read.
+type counting struct {
+	store.Store
+	n *atomic.Int64
+}
+
+func (s counting) GetRecord(ctx context.Context, kind, id string) (*store.Record, error) {
+	if kind == KindRun {
+		s.n.Add(1)
+	}
+	return s.Store.GetRecord(ctx, kind, id)
+}
+
+// TestFollowTogether: however many wait for a run, it is read once per look.
+func TestFollowTogether(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	p := history(r)
+	x, err := r.m.Start(r.ctx, Request{Ask: Ask{EnvironmentID: r.env.ID, At: p.At, What: Everything}, Mode: ModeBack, Token: r.plan(p.At, Everything).Token})
+	must(t, err)
+	r.set("timetravel.poll_interval", 50)
+	var n atomic.Int64
+	r.m.Store = counting{r.st, &n}
+	var wg sync.WaitGroup
+	for range 30 {
+		wg.Go(func() {
+			if x, err := r.m.Follow(r.ctx, x.ID, time.Second); err != nil || x.State != Preparing {
+				t.Errorf("%+v, %v", x, err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := n.Load(); n < 30 || n > 60 { // each once when it comes, then at most once in 50 ms for all
+		t.Fatalf("30 waited for a second, and it was read %d times", n)
+	}
+}
+
 // TestStoppedAtEveryStep: somebody ends it, in every step before the switch. All is as it was, and nothing of it is left.
 func TestStoppedAtEveryStep(t *testing.T) {
 	t.Parallel()
@@ -502,6 +680,11 @@ func TestNotStartedGoesBack(t *testing.T) {
 	x := r.drive(r.start(p.At, ModeBack, Everything).ID)
 	r.is(x, Failed)
 	r.problem(x.Error, "not_started", "db did not start", "It did not answer in time")
+	if n := x.NotStarted; n == nil || n.Name != "db" { // the way back gave it another deployment, and its logs don't say why
+		t.Fatalf("%+v", n)
+	} else if d, err := r.st.GetDeployment(r.ctx, n.Deployment); err != nil || d.State != domain.DeployFailed {
+		t.Fatalf("%+v, %v", d, err)
+	}
 	r.same("the environment", r.here(), wantNow)
 	r.drive(x.ID)
 	if len(r.v.all()) != 5 {
@@ -559,7 +742,7 @@ func TestWaits(t *testing.T) {
 	}
 	x = r.drive(r.start(p.At, ModeBack, Everything).ID)
 	r.is(x, Failed)
-	r.problem(x.Error, "not_started", "api did not start", "still waited after 1s (timetravel.wait.timeout): no machine has room.")
+	r.problem(x.Error, "not_started", "api did not start", "still waited after 1 second (timetravel.wait.timeout): no machine has room.")
 	r.same("the environment", r.here(), wantNow)
 
 	r.m.crash = nil
@@ -663,8 +846,21 @@ func TestMomentInGap(t *testing.T) {
 		t.Skip("the clock of this machine is too coarse")
 	}
 	row := r.plan(ask, Everything).row("db")
-	if row.Before == nil || row.After == nil || !row.Before.Equal(before) || !row.After.Equal(after) {
+	if row.Before == nil || row.After == nil || !row.Before.Equal(before) || !row.After.Equal(*whole(&after)) {
 		t.Fatalf("%+v, want the nearest moments %s and %s", row, before, after)
+	}
+	if row := r.plan(*row.After, Everything).row("db"); row.Source != FromMoment || row.Does != DoesReturn {
+		t.Fatalf("the moment it offers does not work either: %+v", row)
+	}
+	// The start of an archive as a browser has it, without what is less than a millisecond.
+	st, err := r.m.State(r.ctx, r.env.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(st.Abilities, func(a Ability) bool { return a.Name == "db" })
+	from := st.Abilities[i].Windows[1].From.Truncate(time.Millisecond)
+	if row := r.plan(from, Everything).row("db"); row.At == nil || !row.At.Equal(from) {
+		t.Fatalf("the archive begins at %s, and then its data is %+v", from, row)
 	}
 }
 
@@ -672,7 +868,7 @@ func TestResourceDidNotExist(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	p := history(r)
-	if row := r.plan(p.At, Everything).row("later"); row.Does != DoesRemove || row.InCopy != "absent" || row.Why == "" {
+	if row := r.plan(p.At, Everything).row("later"); row.Does != DoesRemove || row.InCopy != "absent" || row.Why == "" || len(row.Volumes) != 1 {
 		t.Fatalf("%+v", row)
 	}
 	x := r.drive(r.start(p.At, ModeBack, Everything).ID)
@@ -765,6 +961,9 @@ func TestPlanStale(t *testing.T) {
 	old := r.plan(p.At, Everything)
 	r.image("api", "api:3")
 	ask := Ask{EnvironmentID: r.env.ID, At: p.At, What: Everything}
+	r.problem(second(r.m.Start(r.ctx, Request{Ask: ask, Mode: ModeBack, Token: old.Token})), "plan_stale")
+	old = r.plan(p.At, Everything)
+	must(t, r.cfg.Set(environment(r), "timetravel.undo.keep", 60_000, "")) // whoever read that an undo stays for a week has not agreed to a minute
 	r.problem(second(r.m.Start(r.ctx, Request{Ask: ask, Mode: ModeBack, Token: old.Token})), "plan_stale")
 	x, err := r.m.Start(r.ctx, Request{Ask: ask, Mode: ModeBack, Token: r.plan(p.At, Everything).Token})
 	must(t, err)
@@ -1280,13 +1479,23 @@ func TestUndoAfterDeploy(t *testing.T) {
 	x := r.drive(r.start(p.At, ModeBack, Everything).ID)
 	r.is(x, Done)
 	r.image("api", "api:9")
+	later := r.id["later"]
+	r.edit(func(doc *domain.Document) {
+		r.add(doc, domain.KindService, "newest", "newest:1", "own")
+		r.add(doc, domain.KindBucket, "uploads", "")
+		doc.Resources[later] = &domain.Resource{Kind: domain.KindService, Name: "later", Icon: domain.Icon{Kind: domain.IconLucide, Value: "box"}, Spec: json.RawMessage(`{"source":{"image":"later:2"}}`)}
+	})
+	r.deploy("newest")
 	n, err := r.m.Newer(r.ctx, x.ID)
 	must(t, err)
-	if n.Revisions != 1 || !slices.Equal(n.Resources, []string{"api"}) {
+	if n.Revisions != 2 || !slices.Equal(n.Resources, []string{"api", "later"}) || !slices.Equal(n.Added, []string{"newest"}) { // later was there before, and is again as it was
 		t.Fatalf("%+v", n)
 	}
 	r.is(r.undo(x.ID), Undone)
-	r.same("after the undo", r.here(), wantNow)
+	r.same("after the undo", r.here(), strings.Replace(wantNow, "/junk=three", "/junk=three\nuploads: bucket", 1)) // buckets stay as they are
+	if !slices.ContainsFunc(r.beside(), func(name string) bool { return strings.HasPrefix(name, "own (from ") }) {
+		t.Fatalf("the volume of what was added since: %q", r.beside())
+	}
 }
 
 func TestUndoGone(t *testing.T) {
@@ -1454,7 +1663,7 @@ func TestNothingNeededIsDeleted(t *testing.T) {
 		t.Parallel()
 		r, _, x := went(t)
 		r.edit(func(doc *domain.Document) {
-			r.add(doc, domain.KindService, "rescue", "rescue:1").Volumes = []domain.VolumeAttachment{{Volume: r.id["files"], MountPath: "/old"}}
+			r.add(doc, domain.KindService, "rescue", "rescue:1").Volumes = []domain.VolumeAttachment{{Volume: r.id["files"], MountPath: "/rescue"}}
 		})
 		r.deploy("rescue")
 		r.write("rescued")
@@ -1475,7 +1684,7 @@ func TestNothingNeededIsDeleted(t *testing.T) {
 		t.Parallel()
 		r, _, x := went(t)
 		r.edit(func(doc *domain.Document) {
-			r.add(doc, domain.KindService, "rescue", "rescue:1").Volumes = []domain.VolumeAttachment{{Volume: r.id["files"], MountPath: "/old"}}
+			r.add(doc, domain.KindService, "rescue", "rescue:1").Volumes = []domain.VolumeAttachment{{Volume: r.id["files"], MountPath: "/rescue"}}
 		})
 		r.deploy("rescue")
 		r.write("rescued")
@@ -1646,7 +1855,148 @@ func TestOldDeployment(t *testing.T) {
 	r.problem(r.m.OldDeployment(r.ctx, r.m.Store, before), "other_data", "files", "kild environment travel undo "+x.ID)
 	must(t, r.m.OldDeployment(r.ctx, r.m.Store, mine))
 	must(t, r.m.OldDeployment(r.ctx, r.m.Store, first)) // it has no data
+
+	// Somebody looks into the old one, in the same service: the data of now is where it was.
+	now := r.doc().Resources[r.id["api"]].Volumes[0]
+	r.attach("api", r.id["files"], "/old")
+	r.deploy("api")
+	r.problem(r.m.OldDeployment(r.ctx, r.m.Store, before), "other_data", "had at /files.")
+	// With another path, or places that were exchanged, a deployment from before that has the same data.
+	more := r.extra("more")
+	r.mounts("api", "/data", now.Volume, "/more", more)
+	both := r.active(r.env.ID, r.id["api"])
+	must(t, r.m.OldDeployment(r.ctx, r.m.Store, mine))
+	r.mounts("api", "/more", now.Volume, "/data", more)
+	must(t, r.m.OldDeployment(r.ctx, r.m.Store, both))
+	// Another one is in its place by hand since both: that is a setting, and a rollback takes it back.
+	r.mounts("api", "/files", more, "/data", now.Volume)
+	must(t, r.m.OldDeployment(r.ctx, r.m.Store, mine))
+	r.problem(r.m.OldDeployment(r.ctx, r.m.Store, before), "other_data")
+	r.mounts("api", "/else", now.Volume, "/old", r.id["files"]) // nothing is where before had its data
+	r.problem(r.m.OldDeployment(r.ctx, r.m.Store, before), "other_data", "had at /files.")
+	r.mounts("api", "/else", r.id["files"]) // by hand, and all it has
+	must(t, r.m.OldDeployment(r.ctx, r.m.Store, before))
 	r.is(r.undo(x.ID), Undone)
 	must(t, r.m.OldDeployment(r.ctx, r.m.Store, before))
 	r.problem(r.m.OldDeployment(r.ctx, r.m.Store, mine), "other_data", "deploy its commit or image")
+
+	// Its volume was taken off by hand, so the next run does not put it aside. The data of now is on another one all the same.
+	r.detach("api")
+	r.is(r.drive(r.start(p.At, ModeBack, Everything).ID), Done)
+	r.problem(r.m.OldDeployment(r.ctx, r.m.Store, before), "other_data", "had at /files.")
+
+	// Its volume was attached by hand, and the run put it aside: it is the one with that data, and Kild deletes it.
+	r.mounts("api", "/files", r.extra("backup"))
+	by := r.active(r.env.ID, r.id["api"])
+	r.is(r.drive(r.start(p.At, ModeBack, Everything).ID), Done)
+	r.problem(r.m.OldDeployment(r.ctx, r.m.Store, by), "other_data", "is out of use")
+
+	// One that lay there unused before, and does again: the data of now is on another one.
+	spare := r.extra("spare")
+	y := r.drive(r.start(p.At, ModeBack, Everything).ID)
+	r.is(y, Done)
+	r.mounts("api", "/files", spare)
+	by = r.active(r.env.ID, r.id["api"])
+	must(t, r.m.OldDeployment(r.ctx, r.m.Store, by))
+	r.is(r.undo(y.ID), Undone)
+	r.problem(r.m.OldDeployment(r.ctx, r.m.Store, by), "other_data", "had at /files.")
+
+	// Where the service has nothing again: what the run made is out of use, and what somebody added since then is theirs.
+	r.detach("api")
+	z := r.drive(r.start(p.At, ModeBack, Everything).ID)
+	r.is(z, Done)
+	made := r.active(r.env.ID, r.id["api"])
+	r.mounts("api", "/files", r.extra("added"))
+	by = r.active(r.env.ID, r.id["api"])
+	r.is(r.undo(z.ID), Undone)
+	r.problem(r.m.OldDeployment(r.ctx, r.m.Store, made), "other_data", "is out of use")
+	must(t, r.m.OldDeployment(r.ctx, r.m.Store, by))
+
+	// A run went back to when the service had nothing, and put that one aside.
+	none := r.point()
+	r.mounts("api", "/files", r.extra("last"))
+	by = r.active(r.env.ID, r.id["api"])
+	r.is(r.drive(r.start(none.At, ModeBack, Everything).ID), Done)
+	r.problem(r.m.OldDeployment(r.ctx, r.m.Store, by), "other_data", "is out of use")
+}
+
+// TestOldDeploymentUnused: a run took a volume off, so nobody rolls back to it, also
+// while somebody looks into it. One that a run found unused and left alone is
+// as good as before, and so is one that is at another path since.
+func TestOldDeploymentUnused(t *testing.T) {
+	t.Parallel()
+	for _, who := range []string{"api", "web"} {
+		t.Run(who+" looks into it", func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t)
+			v := r.extra("spare")
+			x := r.back(r.point())
+			r.mounts("api", "/files", v)
+			by := r.active(r.env.ID, r.id["api"])
+			r.is(r.undo(x), Undone)
+			r.attach(who, v, "/old")
+			r.deploy(who)
+			r.problem(r.m.OldDeployment(r.ctx, r.m.Store, by), "other_data", "had at /files.")
+		})
+	}
+	for _, name := range []string{"undone", "stays"} { // what another run after that leaves as it is
+		t.Run("looked into, and another run, "+name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t)
+			p, v := r.point(), r.extra("backup")
+			r.mounts("api", "/files", v)
+			by := r.active(r.env.ID, r.id["api"])
+			r.back(p)
+			r.attach("api", v, "/old")
+			if name == "stays" {
+				r.edit(func(doc *domain.Document) { configure(doc.Resources[r.id["api"]], "timeTravel", Stays) })
+			}
+			r.deploy("api")
+			x := r.back(r.point())
+			if name == "undone" {
+				r.is(r.undo(x), Undone)
+			}
+			r.problem(r.m.OldDeployment(r.ctx, r.m.Store, by), "other_data")
+		})
+	}
+	for _, name := range []string{"plain", "stays"} {
+		t.Run("exchanged before, "+name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t)
+			if name == "stays" {
+				r.edit(func(doc *domain.Document) { configure(doc.Resources[r.id["api"]], "timeTravel", Stays) })
+				r.deploy("api")
+			}
+			first := r.active(r.env.ID, r.id["api"])
+			if name == "stays" { // one before that left it in use
+				r.back(r.point())
+			}
+			r.mounts("api", "/files", r.extra("backup"))
+			x := r.back(r.point())
+			must(t, r.m.OldDeployment(r.ctx, r.m.Store, first))
+			r.is(r.undo(x), Undone)
+			must(t, r.m.OldDeployment(r.ctx, r.m.Store, first))
+		})
+	}
+	t.Run("moved before, and it stays", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t)
+		first := r.active(r.env.ID, r.id["api"])
+		r.edit(func(doc *domain.Document) { configure(doc.Resources[r.id["api"]], "timeTravel", Stays) })
+		r.mounts("api", "/else", r.id["files"], "/more", r.extra("more"))
+		r.back(r.point())
+		must(t, r.m.OldDeployment(r.ctx, r.m.Store, first))
+	})
+	t.Run("moved before, and two undone", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t)
+		first := r.active(r.env.ID, r.id["api"])
+		r.mounts("api", "/else", r.id["files"], "/more", r.extra("more"))
+		p := r.point()
+		x := r.back(p)
+		y := r.back(p)
+		r.is(r.undo(y), Undone)
+		r.is(r.undo(x), Undone)
+		must(t, r.m.OldDeployment(r.ctx, r.m.Store, first))
+	})
 }

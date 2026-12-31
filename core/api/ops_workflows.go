@@ -39,6 +39,7 @@ import (
 	"github.com/lu2000luk/kild/core/router/edge"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry"
+	"github.com/lu2000luk/kild/core/timetravel"
 	"github.com/lu2000luk/kild/core/vars"
 	"github.com/lu2000luk/kild/core/webhooks/outbound"
 	"github.com/lu2000luk/kild/core/workflows"
@@ -290,7 +291,7 @@ func (s *Server) workflowsDamaged(project, name, moved string, cause error) bool
 			Title: "The workflow runs of " + called + " are gone",
 			Body: fmt.Sprintf("SQLite found the file %s damaged (%v). Kild moved it to %s and began an empty one. Runs in progress and the history are gone, and if the environment was paused, it is not any more. "+
 				"Kild asks the apps for their workflows again, so schedules and events work. Older versions of the apps stay for %s more (workflows.versions.max_age), in case the runs come back. To get them back, stop Kild, delete the new file and the ones beside it that end in -wal and -shm, put the file from before in its place, and start Kild. "+
-				"Take it from your own backup of Kild's data folder (kild export does not contain it), or save what sqlite3 3.40 or newer can still read: sqlite3 '%[3]s' .recover | sqlite3 '%[1]s'", file, cause, moved, travelDays(workflows.SetVersionAge.Get(s.cfg, s.envChain(ctx, &domain.Environment{ID: env, ProjectID: project})))),
+				"Take it from your own backup of Kild's data folder (kild export does not contain it), or save what sqlite3 3.40 or newer can still read: sqlite3 '%[3]s' .recover | sqlite3 '%[1]s'", file, cause, moved, timetravel.Length(workflows.SetVersionAge.Get(s.cfg, s.envChain(ctx, &domain.Environment{ID: env, ProjectID: project})))),
 			DedupKey: workflows.EventStuck + ":" + moved, Link: "/p/" + project + "/workflows"}); err != nil {
 			s.log.Warn("a notification about a damaged workflow file was not sent", "project", project, "environment", env, "err", err)
 		}

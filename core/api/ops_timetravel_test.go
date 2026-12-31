@@ -6,6 +6,8 @@ package api_test
 //
 //   - files, keys, settings and versions of then; what came since goes, what was
 //     deleted comes back, a paused service stays paused; the undo of all that
+//   - settings from before it went back, restored after that, bring no data back, also for a service that
+//     was deleted since; what somebody exchanged by hand comes back and is named
 //   - only the data; a copy, which touches nothing and is protected like its source
 //   - what a run holds, for everybody but itself, and that it lets go of it
 //   - who may see points, open a copy and go back, also in a protected environment and with a token,
@@ -20,6 +22,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -34,6 +37,7 @@ import (
 	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/kvs"
 	"github.com/lu2000luk/kild/core/rotation"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/workflows"
@@ -75,6 +79,16 @@ func (w *travels) wait(what string, f func() bool) {
 		}
 	}
 	w.Fatalf("timed out waiting for %s", what)
+}
+
+// told waits for the notification that opens path in the web app.
+func (w *travels) told(path string) {
+	w.Helper()
+	w.wait("a notification that opens "+path, func() bool {
+		var inbox struct{ Items []struct{ Link string } }
+		w.owner.ok("GET", "/v1/me/notifications", nil, &inbox)
+		return slices.Contains(inbox.Items, struct{ Link string }{path})
+	})
 }
 
 type travelPoint struct {
@@ -196,9 +210,14 @@ func (w *travels) settle(env string) {
 				return false
 			}
 		}
-		for _, r := range w.doc(env).Resources {
+		for id, r := range w.doc(env).Resources {
 			if r.Kind == domain.KindService && on[r.Name] == nil {
 				return false
+			}
+			if r.Kind == domain.KindKV { // its store is made a moment after its settings
+				if _, err := w.h.st.GetRecord(w.ctx, kvs.KindRecord, id); err != nil {
+					return false
+				}
 			}
 		}
 		return true
@@ -348,6 +367,21 @@ func TestTravelBack(t *testing.T) {
 	eventually(t, "the old one to be gone", func() bool { return len(w.images(w.id)) == 3 })
 	w.wantImages(w.id, now)
 	dataNow := w.file(w.id, "web")
+	var ran struct {
+		Items []struct {
+			ResourceID string
+			Deleted    []string
+		}
+	}
+	w.owner.ok("GET", w.env+"/deployments", nil, &ran)
+	for _, d := range ran.Items { // newest first
+		if d.ResourceID == web {
+			if !slices.Equal(d.Deleted, []string{"old"}) {
+				t.Fatalf("what the same change deleted: %q", d.Deleted)
+			}
+			break
+		}
+	}
 
 	// The plan says what each does, and nothing moved yet.
 	plan := w.plan(map[string]any{"point": p.ID})
@@ -361,7 +395,7 @@ func TestTravelBack(t *testing.T) {
 		t.Fatalf("%+v %+v", plan.Back, plan.Copy)
 	}
 	start := map[string]any{"point": p.ID, "mode": "back", "token": plan.Token}
-	if d := w.owner.fails(428, "confirmation_required", "POST", w.env+"/time-travel/runs", start).Detail; !strings.Contains(d, "stops for a while") || !strings.Contains(d, "for 7 days") || !strings.Contains(d, `"confirm": "production"`) {
+	if d := w.owner.fails(428, "confirmation_required", "POST", w.env+"/time-travel/runs", start).Detail; !strings.Contains(d, "stops for a while") || !strings.Contains(d, "for 7 days, after that it is deleted") || !strings.Contains(d, `"confirm": "production"`) {
 		t.Fatal(d)
 	}
 	w.owner.fails(409, "plan_stale", "POST", w.env+"/time-travel/runs", map[string]any{"point": p.ID, "mode": "back", "token": "0123456789abcdef", "confirm": "production"})
@@ -371,6 +405,7 @@ func TestTravelBack(t *testing.T) {
 	var r travelRun
 	w.owner.ok("POST", w.env+"/time-travel/runs", start, &r)
 	r = w.until(r.ID, "done")
+	w.told("/p/" + w.p.Project.ID + "/e/" + w.id + "?travel=" + r.ID)
 	w.settle(w.id)
 	w.reads(w.id, "one", "web", "old", "sessions")
 	w.wantImages(w.id, map[string]string{"web": "nginx:1 active", "old": "nginx:1 active", "still": "nginx:1 paused"})
@@ -385,10 +420,25 @@ func TestTravelBack(t *testing.T) {
 	w.create("newest", "service", nil)
 	w.apply()
 	w.write(w.id, "three", "web", "sessions")
-	if d := w.owner.fails(428, "confirmation_required", "POST", "/v1/time-travel/"+r.ID+"/undo", map[string]any{}).Detail; !strings.Contains(d, "one change of settings") || !strings.Contains(d, "newest") {
+	if d := w.owner.fails(428, "confirmation_required", "POST", "/v1/time-travel/"+r.ID+"/undo", map[string]any{}).Detail; !strings.Contains(d, "one change of settings") || !strings.Contains(d, "Removes what was added since: newest.") {
 		t.Fatal(d)
 	}
-	w.owner.ok("POST", "/v1/time-travel/"+r.ID+"/undo", map[string]any{"confirm": "production"}, nil)
+	// It has another name by now: that is what the undo asks for, and what a client is told.
+	w.owner.ok("PATCH", w.env, map[string]any{"name": "live"}, nil)
+	var v struct{ Run travelRun }
+	var st struct{ Runs []travelRun }
+	var runs []travelRun
+	w.owner.ok("GET", "/v1/time-travel/"+r.ID, nil, &v)
+	w.owner.ok("GET", w.env+"/time-travel", nil, &st)
+	w.owner.ok("GET", w.env+"/time-travel/runs", nil, &runs)
+	if v.Run.IntoName != "live" || st.Runs[0].IntoName != "live" || runs[0].IntoName != "live" {
+		t.Fatalf("%q %q %q", v.Run.IntoName, st.Runs[0].IntoName, runs[0].IntoName)
+	}
+	w.owner.fails(428, "confirmation_required", "POST", "/v1/time-travel/"+r.ID+"/undo", map[string]any{"confirm": "production"})
+	w.owner.ok("POST", "/v1/time-travel/"+r.ID+"/undo", map[string]any{"confirm": v.Run.IntoName}, &r)
+	if r.IntoName != "live" {
+		t.Fatalf("the news of the undo names %q", r.IntoName)
+	}
 	w.until(r.ID, "undone")
 	w.settle(w.id)
 	w.reads(w.id, "two", "web", "sessions")
@@ -396,7 +446,7 @@ func TestTravelBack(t *testing.T) {
 	if w.file(w.id, "web") != dataNow {
 		t.Fatal("the undo put its files somewhere else")
 	}
-	for _, confirm := range []string{"", "production"} { // nobody confirms what can't be done
+	for _, confirm := range []string{"", "live"} { // nobody confirms what can't be done
 		w.owner.fails(409, "nothing_to_undo", "POST", "/v1/time-travel/"+r.ID+"/undo", map[string]any{"confirm": confirm})
 	}
 
@@ -410,6 +460,148 @@ func TestTravelBack(t *testing.T) {
 		if !seen[want] {
 			t.Errorf("no %s in the audit log: %v", want, seen)
 		}
+	}
+}
+
+// TestRestoreAfterTravel: settings from before an environment went back come back
+// without its data of before, and the undo still has that.
+func TestRestoreAfterTravel(t *testing.T) {
+	w := newTravels(t)
+	web := w.service("web")
+	w.apply()
+	w.write(w.id, "one", "web")
+	p := w.point("")
+	w.change(map[string]any{"op": "update", "resourceId": web, "patch": map[string]any{"source": map[string]any{"image": "nginx:2"}}})
+	w.apply()
+	w.write(w.id, "two", "web")
+	before := w.file(w.id, "web")
+	var h struct{ Head int64 }
+	w.owner.ok("GET", w.env+"/history", nil, &h)
+	r := w.goes("back", map[string]any{"point": p.ID})
+	w.until(r.ID, "done")
+	w.settle(w.id)
+	w.write(w.id, "three", "web")
+
+	then := fmt.Sprintf("%s/history/%d/restore", w.env, h.Head)
+	type plan struct{ Swapped, Removes, Empty []string }
+	restore := func(when, want string, names plan) {
+		t.Helper()
+		var p plan
+		if w.owner.ok("GET", then, nil, &p); !slices.Equal(p.Swapped, names.Swapped) || !slices.Equal(p.Removes, names.Removes) || !slices.Equal(p.Empty, names.Empty) {
+			t.Fatalf("%s: %+v, want %+v", when, p, names)
+		}
+		w.owner.ok("POST", then, map[string]any{"confirm": "production"}, nil)
+		w.apply()
+		w.wantImages(w.id, map[string]string{"web": "nginx:2 active"})
+		w.reads(w.id, want, "web")
+	}
+	restore("it went back", "three", plan{})
+	for _, done := range []bool{false, true} { // also for a service that is gone, or goes with the draft: its volume is still there
+		w.change(map[string]any{"op": "update", "resourceId": web, "patch": map[string]any{"source": map[string]any{"image": "nginx:3"}}})
+		w.apply()
+		w.change(map[string]any{"op": "delete", "resourceId": web})
+		if done {
+			w.apply()
+		}
+		restore(fmt.Sprintf("web is deleted, applied: %v", done), "three", plan{})
+	}
+	if b, err := os.ReadFile(before); string(b) != "two" {
+		t.Fatalf("what the undo needs: %q %v", b, err)
+	}
+	w.owner.ok("POST", "/v1/time-travel/"+r.ID+"/undo", map[string]any{"confirm": "production"}, nil)
+	w.until(r.ID, "undone")
+	w.settle(w.id)
+	w.reads(w.id, "two", "web")
+
+	_, r0 := named(t, w.doc(w.id), "web")
+	vol, other := r0.Volumes[0].Volume, w.create("other", "volume", nil)
+	w.change(map[string]any{"op": "update", "resourceId": web, "patch": map[string]any{"volumes": []map[string]any{{"volume": other, "mountPath": "/data"}}}})
+	w.apply()
+	w.write(w.id, "four", "web")
+	first := then
+	w.owner.ok("GET", w.env+"/history", nil, &h)
+	right := fmt.Sprintf("%s/history/%d/restore", w.env, h.Head)
+	restore("another volume by hand", "two", plan{Swapped: []string{"web"}, Removes: []string{"other"}})
+	then = right // a restore can be taken back: what it took out of the settings is still on the disk
+	restore("right before that", "four", plan{Empty: []string{"other"}})
+	then = first
+	w.change(map[string]any{"op": "update", "resourceId": web, "patch": map[string]any{"volumes": []map[string]any{{"volume": other, "mountPath": "/data"}, {"volume": vol, "mountPath": "/old"}}}})
+	w.apply()
+	restore("somebody looks into the old one", "two", plan{Swapped: []string{"web"}, Removes: []string{"other"}})
+	then = right
+	restore("right before the first of them", "four", plan{Empty: []string{"other"}})
+	then = first
+	w.change(map[string]any{"op": "delete", "resourceId": web})
+	w.apply()
+	restore("web is deleted, and had the other one", "two", plan{Swapped: []string{"web"}, Removes: []string{"other"}})
+	w.change(map[string]any{"op": "update", "resourceId": web, "patch": map[string]any{"volumes": []map[string]any{}}})
+	w.apply()
+	restore("its volume was taken off", "two", plan{Swapped: []string{"web"}})
+
+	// A database that was deleted has its data while its volumes are there.
+	db := w.create("db", "database", nil)
+	vol = w.create("db-data", "volume", nil)
+	w.change(map[string]any{"op": "update", "resourceId": db, "patch": map[string]any{"volumes": []map[string]any{{"volume": vol, "mountPath": "/data"}}}})
+	settings := func() {
+		w.owner.ok("POST", w.env+"/changeset/apply", map[string]any{"deploy": false, "confirmDestructive": true}, nil)
+	}
+	settings()
+	w.owner.ok("GET", w.env+"/history", nil, &h)
+	then = fmt.Sprintf("%s/history/%d/restore", w.env, h.Head)
+	for _, gone := range [][]string{{db}, {vol, db}} {
+		for _, id := range gone {
+			w.change(map[string]any{"op": "delete", "resourceId": id})
+		}
+		settings()
+		var p plan
+		if w.owner.ok("GET", then, nil, &p); len(gone) == 1 && len(p.Empty) != 0 || len(gone) == 2 && !slices.Equal(p.Empty, []string{"db", "db-data"}) {
+			t.Fatalf("%d of them are gone, and %q come back empty", len(gone), p.Empty)
+		}
+		w.owner.ok("POST", then, map[string]any{}, nil)
+		settings()
+	}
+
+	// With another one at another path, and the first one deleted, that comes back empty: nobody gets what was in it.
+	other = w.create("db-new", "volume", nil)
+	w.change(map[string]any{"op": "update", "resourceId": db, "patch": map[string]any{"volumes": []map[string]any{{"volume": other, "mountPath": "/new"}}}})
+	w.change(map[string]any{"op": "delete", "resourceId": vol})
+	settings()
+	var p2 plan
+	if w.owner.ok("GET", then, nil, &p2); len(p2.Swapped) != 0 || !slices.Equal(p2.Removes, []string{"db-new"}) || !slices.Equal(p2.Empty, []string{"db-data"}) {
+		t.Fatalf("its volume is gone, and it has another one: %+v", p2)
+	}
+}
+
+// TestRestoreOverAnOldDraft: a draft from before the environment went back does
+// not keep a restore from putting everything as it was then, whether it says
+// something else or something that clashes with what is there now.
+func TestRestoreOverAnOldDraft(t *testing.T) {
+	w := newTravels(t)
+	web, api := w.service("web"), w.service("api")
+	image := func(id, image string) {
+		w.change(map[string]any{"op": "update", "resourceId": id, "patch": map[string]any{"source": map[string]any{"image": image}}})
+	}
+	w.apply()
+	p := w.point("")
+	image(web, "nginx:2")
+	w.apply()
+	var h struct{ Head int64 }
+	w.owner.ok("GET", w.env+"/history", nil, &h)
+	then := fmt.Sprintf("%s/history/%d/restore", w.env, h.Head)
+	for name, id := range map[string]string{"another service": api, "the same one": web} {
+		image(id, "nginx:9")
+		w.until(w.goes("back", map[string]any{"point": p.ID}).ID, "done")
+		w.settle(w.id)
+		var plan struct {
+			Diff struct{ Resources []struct{ Name string } }
+		}
+		w.owner.ok("GET", then, nil, &plan)
+		if len(plan.Diff.Resources) == 0 || !slices.ContainsFunc(plan.Diff.Resources, func(r struct{ Name string }) bool { return r.Name == "web" }) {
+			t.Fatalf("a draft of %s: the preview does not say that web changes: %+v", name, plan)
+		}
+		w.owner.ok("POST", then, map[string]any{}, nil)
+		w.apply()
+		w.wantImages(w.id, map[string]string{"web": "nginx:2 active", "api": "nginx:1 active"})
 	}
 }
 
@@ -444,6 +636,7 @@ func TestTravelCopy(t *testing.T) {
 
 	r := w.goes("copy", map[string]any{"point": p.ID, "name": "what it was"})
 	r = w.until(r.ID, "done")
+	w.told("/p/" + w.p.Project.ID + "/e/" + r.IntoEnvironmentID)
 	w.settle(r.IntoEnvironmentID)
 	w.reads(r.IntoEnvironmentID, "one", "web", "sessions")
 	w.wantImages(r.IntoEnvironmentID, map[string]string{"web": "nginx:1 active"})
@@ -551,13 +744,27 @@ func TestTravelHolds(t *testing.T) {
 	if w.owner.ok("POST", w.env+"/time-travel/points", map[string]any{"keep": false}, &p); p.Kept {
 		t.Fatalf("%+v", p)
 	}
+
+	// Somebody who no longer keeps a point is asked first when it goes at once.
+	one := w.env + "/time-travel/points/" + p.ID
+	w.owner.ok("PATCH", one, map[string]any{"keep": true}, nil)
+	w.owner.ok("PUT", w.env+"/time-travel", map[string]any{"keepLast": 1, "keepHourly": 0, "keepDaily": 0, "keepWeekly": 0}, nil)
+	w.owner.ok("PATCH", one, map[string]any{"keep": false}, nil) // it is the newest
+	w.owner.ok("PATCH", one, map[string]any{"keep": true}, nil)
+	w.owner.ok("POST", w.env+"/time-travel/points", map[string]any{"keep": false}, nil)
+	w.owner.ok("PATCH", one, map[string]any{"name": "mine"}, nil)
+	if d := w.owner.fails(428, "confirmation_required", "PATCH", one, map[string]any{"keep": false}).Detail; !strings.HasPrefix(d, "The schedule has no room for this point, and deletes it at once.") {
+		t.Fatal(d)
+	}
+	w.owner.ok("PATCH", one, map[string]any{"keep": false, "confirmDelete": true}, nil)
+	eventually(t, "the point to be deleted", func() bool { return w.owner.do("DELETE", one, nil, nil).StatusCode == 404 }) // 428 while it is there
 }
 
 // Whoever may not see an environment does not see its past. Reading is not
 // going back, and a protected environment goes back for those who manage it.
 func TestTravelRights(t *testing.T) {
 	w := newTravels(t)
-	w.service("web")
+	web := w.service("web")
 	w.apply()
 	w.write(w.id, "one", "web")
 	p := w.point("")
@@ -576,7 +783,7 @@ func TestTravelRights(t *testing.T) {
 		return w.h.bearer(tok.Secret)
 	}
 	project := bearer(map[string]any{"type": "prj", "projectId": w.p.Project.ID})
-	staging := bearer(map[string]any{"type": "pat", "scopes": []string{"read", "stage"}})
+	staging := bearer(map[string]any{"type": "pat", "scopes": []string{"read", "stage", "deploy"}})
 
 	type call struct {
 		method, path string
@@ -614,12 +821,25 @@ func TestTravelRights(t *testing.T) {
 		}
 	}
 
+	type rights struct{ CanEdit, CanGoBack, CanCopy bool }
+	can := func(who string, c *client, want rights) { // the page offers what is not refused
+		t.Helper()
+		var got rights
+		if c.ok("GET", w.env+"/time-travel", nil, &got); got != want {
+			t.Errorf("%s: %+v, want %+v", who, got, want)
+		}
+	}
+
 	refused("nobody", w.h.client(), 401, all...)
 	refused("a stranger", stranger, 404, all...)
-	for who, c := range map[string]*client{"a viewer": viewer, "a deployer": deployer, "a token that stages": staging} {
+	for who, c := range map[string]*client{"a viewer": viewer, "a deployer": deployer, "a token that stages and deploys": staging} {
 		may(who, c, reads...)
 		refused(who, c, 403, slices.Concat(points, back, copied)...)
+		can(who, c, rights{})
 	}
+	can("the owner", w.owner, rights{true, true, true})
+	can("an editor", editor, rights{true, true, true})
+	can("a project's token", project, rights{true, true, false})
 	// A token of a project makes no environments.
 	refused("a project's token", project, 403, copied...)
 	may("a project's token", project, reads...)
@@ -627,6 +847,7 @@ func TestTravelRights(t *testing.T) {
 	// Protected: an editor who may deploy there takes points, and nothing more.
 	w.owner.ok("PATCH", w.env, map[string]any{"protected": true, "protection": map[string]any{"users": []string{editorID}}}, nil)
 	refused("an editor of a protected one", editor, 403, slices.Concat(back, copied)...)
+	can("an editor of a protected one", editor, rights{CanEdit: true})
 	refused("a project's token at a protected one", project, 403, slices.Concat(back, copied)...)
 	may("an editor of a protected one", editor, slices.Concat(reads, points[:2])...)
 	w.owner.ok("PATCH", w.env, map[string]any{"protected": false}, nil)
@@ -652,6 +873,14 @@ func TestTravelRights(t *testing.T) {
 	log := []call{{"GET", "/v1/restores/" + x.ID, nil}, {"GET", "/v1/restores/" + x.ID + "/logs", nil}}
 	may("a viewer of the source", viewer, log...)
 	refused("a stranger to the source", stranger, 404, log...)
+
+	// Whose data a point has: these, or all but these. Each has to be one of the environment.
+	var st struct{ Schedule struct{ Resources []string } }
+	w.owner.ok("PUT", w.env+"/time-travel", map[string]any{"resources": []string{"-" + web}}, &st)
+	if !slices.Equal(st.Schedule.Resources, []string{"-" + web}) {
+		t.Errorf("%q", st.Schedule.Resources)
+	}
+	refused("the owner, with one that is not there", w.owner, 422, call{"PUT", w.env + "/time-travel", map[string]any{"resources": []string{"-res_nothing"}}})
 }
 
 // A window that is closed, or an approval, is asked for before anything stops.
@@ -685,6 +914,23 @@ func TestTravelGates(t *testing.T) {
 	w.until(r.ID, "done")
 	w.settle(w.id)
 	w.reads(w.id, "one", "web")
+}
+
+// A schedule that was just set takes its first point at once, and not at the next
+// look (timetravel.check_interval).
+func TestTravelSchedule(t *testing.T) {
+	w := newTravels(t)
+	w.service("web")
+	w.apply()
+	w.slow = 10 * time.Second
+	w.owner.ok("PUT", w.env+"/time-travel", map[string]any{"schedule": "hourly"}, nil)
+	w.wait("the first point of the schedule", func() bool {
+		var v struct {
+			Points []struct{ Reason, State string }
+		}
+		w.owner.ok("GET", w.env+"/time-travel", nil, &v)
+		return len(v.Points) == 1 && v.Points[0].Reason == "schedule" && v.Points[0].State == "done"
+	})
 }
 
 // A rotation changes a login in a database and in the settings: a run never

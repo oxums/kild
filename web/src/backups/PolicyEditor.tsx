@@ -228,7 +228,7 @@ function Schedule({ value, tz, onChange, onZone }: { value: string; tz: string; 
 const whenFmt = (tz: string) => new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zoneOr(tz) });
 
 /** A cron field: the English description is its hint (an error replaces it in place), the next runs list under it. */
-function CronInput({ id, label = "Cron", value, tz, onChange }: { id: string; label?: string; value: string; tz: string; onChange(v: string): void }) {
+export function CronInput({ id, label = "Cron", value, tz, onChange }: { id: string; label?: string; value: string; /** undefined: the server's own, which has no name; so nobody can say when that is here. */ tz: string | undefined; onChange(v: string): void }) {
   const count = useSetting("ui.backups.next_runs");
   const snappy = useSpring("snappy");
   const [now, setNow] = useState(Date.now);
@@ -236,16 +236,16 @@ function CronInput({ id, label = "Cron", value, tz, onChange }: { id: string; la
     const t = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(t);
   }, []);
-  const e = explainSchedule(value, tz);
-  const runs = e.ok && count > 0 ? nextRunsIn(e.cron, new Date(now), count, tz) : [];
-  const fmt = whenFmt(tz);
+  const e = explainSchedule(value, tz ?? "UTC");
+  const runs = e.ok && count > 0 && tz ? nextRunsIn(e.cron, new Date(now), count, tz) : [];
+  const fmt = whenFmt(tz ?? "UTC");
   return (
     <div className="flex flex-col">
-      <Field label={label} htmlFor={id} hint={e.ok ? e.text : undefined} error={e.ok ? undefined : e.text}>
+      <Field label={label} htmlFor={id} hint={e.ok ? (tz ? e.text : e.text.replace(/ UTC$/, " on the server's clock")) : undefined} error={e.ok ? undefined : e.text}>
         <Input id={id} mono spellCheck={false} autoComplete="off" placeholder="0 3 * * *" value={value} aria-invalid={!e.ok || undefined} onChange={(ev) => onChange(ev.target.value)} />
       </Field>
       {/* Reserved rows: the list never pushes the form when it appears or changes length. */}
-      <ol aria-label="Next runs" className="flex flex-col" style={{ minHeight: count * 20 }}>
+      <ol aria-label="Next runs" className="flex flex-col" style={{ minHeight: tz ? count * 20 : 0 }}>
         <AnimatePresence initial={false}>
           {runs.map((d, i) => (
             <motion.li key={d.getTime()} layout="position" initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={snappy} className="flex h-5 items-center gap-2 text-2xs">
@@ -282,7 +282,7 @@ function RetentionField({ value, onChange }: { value: Retention; onChange(v: Ret
       </div>
       <div className="grid grid-cols-5 gap-1.5">
         {TIERS.map((t) => (
-          <Stepper key={t.key} label={t.label} hint={t.hint} value={value[t.key]} max={max} onChange={(n) => onChange({ ...value, [t.key]: n })} />
+          <KeepStepper key={t.key} label={t.label} hint={t.hint} value={value[t.key]} max={max} onChange={(n) => onChange({ ...value, [t.key]: n })} />
         ))}
       </div>
       <p className="text-2xs text-pretty text-fg-subtle">{retentionSummary(value)}.</p>
@@ -290,7 +290,8 @@ function RetentionField({ value, onChange }: { value: Retention; onChange(v: Ret
   );
 }
 
-function Stepper({ label, hint, value, max, onChange }: { label: string; hint: string; value: number; max: number; onChange(n: number): void }) {
+/** How many of one kind stay, with a step up and down. */
+export function KeepStepper({ label, hint, of = "backups", value, max, onChange }: { label: string; hint: string; of?: string; value: number; max: number; onChange(n: number): void }) {
   const spring = useSpring("bouncy");
   const clamp = (n: number) => Math.max(0, Math.min(max, Math.round(n) || 0));
   const btn = "k-ring grid size-5 place-items-center rounded-full text-fg-subtle transition-[color,background-color,scale] duration-150 hover:bg-tint/[0.06] hover:text-fg active:scale-90 disabled:opacity-30";
@@ -309,7 +310,7 @@ function Stepper({ label, hint, value, max, onChange }: { label: string; hint: s
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -8, opacity: 0 }}
               transition={spring}
-              aria-label={`${label} backups to keep`}
+              aria-label={`${label} ${of} to keep`}
               inputMode="numeric"
               value={value}
               onChange={(e) => onChange(clamp(Number(e.target.value)))}

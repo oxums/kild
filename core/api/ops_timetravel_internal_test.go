@@ -20,15 +20,6 @@ import (
 	"github.com/lu2000luk/kild/core/vars"
 )
 
-func TestTravelDays(t *testing.T) {
-	for d, want := range map[time.Duration]string{7 * 24 * time.Hour: "7 days", 24 * time.Hour: "24h", 36 * time.Hour: "36h", 90 * time.Minute: "1h30m", 30 * time.Minute: "30m", 10 * time.Minute: "10m",
-		time.Minute: "1m", 90 * time.Second: "1m30s", time.Hour + 5*time.Second: "1h0m5s"} {
-		if got := travelDays(d); got != want {
-			t.Errorf("%v: %q, want %q", d, got, want)
-		}
-	}
-}
-
 type lockedStore struct{ store.Store }
 
 func (lockedStore) ListRecords(context.Context, store.RecordFilter, store.Page) (store.List[*store.Record], error) {

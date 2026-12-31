@@ -3,6 +3,7 @@ package timetravel
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -252,6 +253,12 @@ func TestPointAllOrNone(t *testing.T) {
 	if len(r.v.shots()) != 0 {
 		t.Fatalf("left behind: %q", r.v.shots())
 	}
+
+	r = newRig(t) // a store that was added a moment ago
+	must(t, r.st.DeleteRecord(r.ctx, kindKeys, r.id["cache"]))
+	if p := r.point(); len(p.Parts) != 2 || len(p.Missed) != 1 || !strings.HasPrefix(p.Missed[0].Why, "Kild has not made this store yet") {
+		t.Fatalf("%+v", p)
+	}
 }
 
 // TestPointLeavesNothing: a driver took its snapshots and then failed to say so.
@@ -448,6 +455,39 @@ func TestPointDeletedHalfWay(t *testing.T) {
 	}
 }
 
+// TestDataInAPoint: what stays as it is when going back is in a point all the
+// same, because the mark may go again. Somebody who leaves one out has all that is
+// added later; somebody who names what a point has does not.
+func TestDataInAPoint(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	has := func(list, want string) {
+		t.Helper()
+		must(t, r.cfg.Set(environment(r), SetResources.Key, list, ""))
+		p := r.point()
+		var names []string
+		for _, x := range p.Parts {
+			names = append(names, x.Name)
+		}
+		slices.Sort(names)
+		if got := strings.Join(names, " "); got != want || len(p.Missed) > 0 {
+			t.Fatalf("with %q a point has %q, want %q, and lacks %+v", list, got, want, p.Missed)
+		}
+	}
+	r.edit(func(doc *domain.Document) { configure(doc.Resources[r.id["api"]], "timeTravel", Stays) })
+	has("", "api cache db")
+	has("-"+r.id["cache"]+",-"+r.id["db"], "api")
+	has("-"+r.id["cache"], "api db")
+	r.edit(func(doc *domain.Document) { r.add(doc, domain.KindService, "new", "new:1", "newdata") })
+	r.deploy("new")
+	has("-"+r.id["cache"], "api db new")
+	has(r.id["db"]+", "+r.id["cache"], "cache db")
+
+	r.h.named = true // nothing on volumes can be in one, and what is marked is no reason to warn
+	r.edit(func(doc *domain.Document) { configure(doc.Resources[r.id["db"]], "timeTravel", Stays) })
+	has("", "cache")
+}
+
 func TestSchedule(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
@@ -483,6 +523,9 @@ func TestSchedule(t *testing.T) {
 	}
 	_, err := r.m.Take(r.ctx, r.env.ID, "", "", false)
 	r.problem(err, "time_travel_off", "timetravel.enabled true")
+	p := r.plan(r.m.now(), Everything) // no button for what would be refused
+	r.in(p.Back, "time_travel_off", "timetravel.enabled true")
+	r.in(p.Copy, "time_travel_off", "timetravel.enabled true")
 }
 
 // TestCloseTogether: several deployments in one hour each keep the point from before them, up to a number of them.
@@ -502,6 +545,53 @@ func TestCloseTogether(t *testing.T) {
 	r.pass()
 	if l := r.points(); len(l) != 2 || l[0].ID != all[1].ID || l[1].ID != all[2].ID {
 		t.Fatalf("%+v", l)
+	}
+}
+
+// TestDrops: what is said of a point before somebody lets it go is what the next look does with it.
+func TestDrops(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.keepAll()
+	p := r.point()
+	must(t, second(r.m.Mark(r.ctx, r.env.ID, p.ID, nil, new(true))))
+	r.point()
+	r.point()
+	for last, want := range map[int]bool{0: false, 3: false, 2: true} { // 0: all of them
+		r.set("timetravel.keep.last", last)
+		if goes, err := r.m.Drops(r.ctx, r.env.ID, p.ID); err != nil || goes != want {
+			t.Fatalf("with the last %d kept: %v, %v", last, goes, err)
+		}
+	}
+	r.set("timetravel.keep.last", 2)
+	must(t, second(r.m.Mark(r.ctx, r.env.ID, p.ID, nil, new(false))))
+	r.pass()
+	if l := r.points(); len(l) != 2 || l[0].ID == p.ID {
+		t.Fatalf("%+v", l)
+	}
+	if goes, err := r.m.Drops(r.ctx, r.env.ID, p.ID); err != nil || goes { // it is gone, and Mark says so
+		t.Fatalf("%v, %v", goes, err)
+	}
+}
+
+// TestAgain: after a try that failed the next one waits, but not for somebody who saves the schedule.
+func TestAgain(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	must(t, r.cfg.Set(environment(r), "timetravel.schedule", "hourly", ""))
+	r.v.breaks("group", errors.New("the pool is busy"))
+	r.kv.fail = errors.New("the disk is broken")
+	r.pass()
+	r.v.breaks("group", nil)
+	r.kv.fail = nil
+	r.pass()
+	if n := len(r.points()); n != 0 {
+		t.Fatalf("it did not wait: %d points", n)
+	}
+	r.m.Again(r.env.ID)
+	r.pass()
+	if n := len(r.points()); n != 1 {
+		t.Fatalf("%d points after saving", n)
 	}
 }
 
@@ -559,32 +649,52 @@ func TestPointsClockBack(t *testing.T) {
 	}
 }
 
-// TestBeforeDeploy: one point for several deployments that were made together, and none by default.
+// TestBeforeDeploy: one point for several deployments that were made together,
+// and none by default. One that was made later has its own, also when both were
+// built at the same time: what the first one did lies between them.
 func TestBeforeDeploy(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	d := &domain.Deployment{EnvironmentID: r.env.ID, CreatedAt: time.Now()}
-	must(t, r.m.BeforeDeploy(r.ctx, d))
+	var id string
+	must(t, r.h.Deploy(r.ctx, Deploy{EnvironmentID: r.env.ID, ResourceID: r.id["api"], Title: "by hand"}, func(_ store.Tx, dep string) error { id = dep; return nil }))
+	a, err := r.st.GetDeployment(r.ctx, id)
+	must(t, err)
+	made := func(after time.Duration) *domain.Deployment {
+		d := *a
+		d.ID, d.ResourceID, d.CreatedAt = domain.NewID("dep"), r.id["web"], a.CreatedAt.Add(after)
+		return &d
+	}
+	of := func(d *domain.Deployment) (n int) {
+		for _, p := range r.points() {
+			if p.Reason == ByDeploy && p.Deployment == d.ID {
+				n++
+			}
+		}
+		return n
+	}
+	must(t, r.m.BeforeDeploy(r.ctx, a))
 	if len(r.points()) != 0 {
 		t.Fatal("nobody asked for it")
 	}
 	must(t, r.cfg.Set(environment(r), "timetravel.before_deploy", true, ""))
-	time.Sleep(3 * time.Millisecond)
-	must(t, r.m.BeforeDeploy(r.ctx, d))
-	must(t, r.m.BeforeDeploy(r.ctx, d))
-	if l := r.points(); len(l) != 1 || l[0].Reason != ByDeploy {
-		t.Fatalf("%+v", l)
+	r.ahead.Store(int64(time.Minute)) // it took so long to build
+	must(t, r.m.BeforeDeploy(r.ctx, a))
+	must(t, r.m.BeforeDeploy(r.ctx, a)) // once more after a restart
+	must(t, r.m.BeforeDeploy(r.ctx, made(3*time.Second)))
+	if len(r.points()) != 1 || of(a) != 1 {
+		t.Fatalf("%+v", r.points())
 	}
-	time.Sleep(3 * time.Millisecond)
-	must(t, r.m.BeforeDeploy(r.ctx, &domain.Deployment{EnvironmentID: r.env.ID, CreatedAt: time.Now()}))
-	if len(r.points()) != 2 {
-		t.Fatal("a later deployment has no point of its own")
+	r.point() // somebody's own is from some moment before, not from right before
+	later := made(30 * time.Second)
+	must(t, r.m.BeforeDeploy(r.ctx, later))
+	if len(r.points()) != 3 || of(later) != 1 {
+		t.Fatalf("a later deployment has no point of its own: %+v", r.points())
 	}
 	done, err := r.m.claim(r.ctx, r.env.ID) // one that never ends must not hold a deployment up for good
 	must(t, err)
 	defer done()
 	r.set("timetravel.point.timeout", 1000)
-	r.problem(r.m.BeforeDeploy(r.ctx, &domain.Deployment{EnvironmentID: r.env.ID, CreatedAt: time.Now()}), "point_failed", "still being taken after 1s (timetravel.point.timeout)")
+	r.problem(r.m.BeforeDeploy(r.ctx, &domain.Deployment{EnvironmentID: r.env.ID, CreatedAt: time.Now()}), "point_failed", "still being taken after 1 second (timetravel.point.timeout)")
 }
 
 // TestBeforeDeployLacksIt: the deployment's logs say that its data is in no
@@ -647,9 +757,12 @@ func TestReadyEnds(t *testing.T) {
 	r := newRig(t)
 	p := history(r)
 	left := r.left()
-	x, err := r.m.Start(r.ctx, Request{Ask: Ask{EnvironmentID: r.env.ID, At: p.At, What: Everything}, Mode: ModeBack, Token: r.plan(p.At, Everything).Token})
+	x, err := r.m.Start(r.ctx, Request{Ask: Ask{EnvironmentID: r.env.ID, At: p.At, What: Everything}, Mode: ModeBack, Token: r.plan(p.At, Everything).Token, By: "usr_ada"})
 	must(t, err)
 	r.is(r.drive(x.ID), Ready)
+	if len(r.said) != 1 || r.said[0].Event != "timetravel.ready" || r.said[0].Run != x.ID || !slices.Contains(r.said[0].By, "usr_ada") {
+		t.Fatalf("whoever asked has to say when: %+v", r.said)
+	}
 	r.ahead.Store(int64(25 * time.Hour))
 	r.is(r.drive(x.ID), Aborted)
 	r.drive(x.ID)
@@ -701,7 +814,64 @@ web: active runs web:1`)
 	}
 }
 
+// TestAllFromOneMoment: another moment is offered only where not everything
+// would be from one already.
+func TestAllFromOneMoment(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	p := r.point()
+	time.Sleep(3 * time.Millisecond)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	for _, at := range []time.Time{p.At, now} {
+		if pl := r.plan(at, Everything); pl.Same != nil || pl.row("db").Point != p.ID {
+			t.Fatalf("all of it is from the point, and it offers %v: %+v", pl.Same, pl.row("db"))
+		}
+	}
+	r.arch[r.id["db"]] = &pitr.Timeline{Windows: []pitr.Window{{ChainID: "arc_1", From: now.Add(-time.Hour), To: now.Add(time.Hour)}}}
+	if pl := r.plan(now, Everything); pl.Same == nil || !pl.Same.Equal(p.At) || pl.row("db").Source != FromMoment {
+		t.Fatalf("the files are older than the rows, and it offers %v: %+v", pl.Same, pl.row("db"))
+	}
+}
+
 // ---- the pure parts ----
+
+func TestLength(t *testing.T) {
+	t.Parallel()
+	for d, want := range map[time.Duration]string{7 * 24 * time.Hour: "7 days", 24 * time.Hour: "1 day", 36 * time.Hour: "36 hours", 6 * time.Hour: "6 hours", 90 * time.Minute: "90 minutes", time.Minute: "1 minute",
+		90 * time.Second: "90 seconds", 1500 * time.Millisecond: "1.5s", 0: "0s"} {
+		if got := Length(d); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
+		}
+	}
+}
+
+// TestOfferedMoments: a moment that is offered can be asked for. It comes back
+// in milliseconds, and archives and backups begin and end somewhere in one.
+func TestOfferedMoments(t *testing.T) {
+	t.Parallel()
+	at := func(us int) time.Time {
+		return time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC).Add(time.Duration(us) * time.Microsecond)
+	}
+	dump := func(us int) *store.Backup {
+		end := at(us)
+		return &store.Backup{ResourceID: "db", Engine: "postgres", FinishedAt: &end}
+	}
+	for name, h := range map[string]*have{
+		"archives": {windows: []pitr.Window{{ChainID: "a", From: at(0), To: at(10_400)}, {ChainID: "b", From: at(50_600), To: at(90_000)}}},
+		"backups":  {backups: []*store.Backup{dump(50_600), dump(10_400)}},
+	} {
+		h.resource, h.engine, h.volumes = "db", true, []domain.VolumeAttachment{{Volume: "v"}}
+		_, before, after := pick(at(30_000), h)
+		if before == nil || after == nil || !before.Equal(at(11_000)) || !after.Equal(at(51_000)) {
+			t.Fatalf("%s: %v and %v", name, before, after)
+		}
+		for _, x := range []time.Time{*before, *after} {
+			if s, _, _ := pick(x, h); s == nil || x.Sub(s.at) >= time.Millisecond {
+				t.Errorf("%s: %s was offered, and there is %+v", name, x, s)
+			}
+		}
+	}
+}
 
 func TestSameServer(t *testing.T) {
 	t.Parallel()
@@ -758,6 +928,193 @@ func TestSizeGroups(t *testing.T) {
 		t.Fatal(n)
 	}
 	must(t, again.Validate())
+}
+
+// TestRestored: settings of before don't bring data of before back. What has the
+// place of a volume since keeps it, whatever somebody did with either.
+func TestRestored(t *testing.T) {
+	t.Parallel()
+	r := &rig{t: t, id: map[string]string{}}
+	then := domain.NewDocument()
+	r.add(then, domain.KindService, "api", "api:1", "files", "cache")
+	r.add(then, domain.KindService, "web", "web:1", "pages")
+	api, web, files, cache, pages := r.id["api"], r.id["web"], r.id["files"], r.id["cache"], r.id["pages"]
+	first := map[string]string{files: "res_files2", cache: "res_cache2", pages: "res_pages2"}
+	went := goBack(then, then, first, "before 1 Jan 00:00", keptBy(then))
+	went.Resources[api].Spec = []byte(`{"source":{"image":"api:2"}}`)
+	undone := goBack(then, went, nil, "from 1 Jan 00:00", keptBy(then))
+	twice := goBack(went, went, map[string]string{"res_files2": "res_files3", "res_cache2": "res_cache3", "res_pages2": "res_pages3"}, "before 2 Jan 00:00", keptBy(went))
+	change := func(doc *domain.Document, f func(doc *domain.Document)) *domain.Document {
+		doc = doc.Clone()
+		f(doc)
+		return doc
+	}
+	drop := func(ids ...string) func(doc *domain.Document) {
+		return func(doc *domain.Document) {
+			for _, id := range ids {
+				delete(doc.Resources, id)
+			}
+		}
+	}
+	mine := func(doc *domain.Document) string { // a volume of their own instead of what web has
+		v := r.add(doc, domain.KindService, "tmp", "", "mine").Volumes
+		delete(doc.Resources, r.id["tmp"])
+		v[0].MountPath = "/pages"
+		doc.Resources[web].Volumes = v
+		return v[0].Volume
+	}
+	byHand := went.Clone()
+	mine(byHand)
+	look := func(doc *domain.Document, in, volume string) *domain.Document { // somebody looks into a volume that is out of use
+		return change(doc, func(doc *domain.Document) {
+			if doc.Resources[in] == nil {
+				doc.Resources[in] = clone(doc.Resources[web])
+				doc.Resources[in].Name, doc.Resources[in].Volumes = in, nil
+			}
+			doc.Resources[in].Volumes = append(doc.Resources[in].Volumes, domain.VolumeAttachment{Volume: volume, MountPath: "/old"})
+		})
+	}
+	lay := func(files2, cache2, pages2 string) layout { // as a run writes it down
+		return layout{
+			files: {Volume: files2, Places: []spot{{mount{api, "/files"}, 1}}},
+			cache: {Volume: cache2, Places: []spot{{mount{api, "/cache"}, 1}}},
+			pages: {Volume: pages2, Places: []spot{{mount{web, "/pages"}, 1}}},
+		}
+	}
+	with := func(l layout, key string, d data) layout {
+		l = maps.Clone(l)
+		l[key] = d
+		return l
+	}
+	once, undo, again := lay("res_files2", "res_cache2", "res_pages2"), lay(files, cache, pages), lay("res_files3", "res_cache3", "res_pages3")
+	touched := map[string]bool{files: true, cache: true, pages: true, "res_look": true}
+	for _, n := range []string{"2", "3"} {
+		touched["res_files"+n], touched["res_cache"+n], touched["res_pages"+n] = true, true, true
+	}
+	noWeb := change(then, drop(web, pages))
+	looked := func(path string) *domain.Document { // somebody looks into the old one, and it went back again
+		return change(look(went, web, "res_look"), func(doc *domain.Document) {
+			for _, id := range []string{"res_look", "res_pages3"} {
+				doc.Resources[id] = clone(doc.Resources["res_pages2"])
+				doc.Resources[id].Name = id
+			}
+			doc.Resources[web].Volumes[0] = domain.VolumeAttachment{Volume: "res_pages3", MountPath: path}
+		})
+	}
+	lookAgain := with(lay("res_files2", "res_cache2", "res_pages3"), pages+"@1", data{Volume: "res_look", Places: []spot{{mount{web, "/old"}, 1}}})
+	byHandOld := with(once, pages+"@2", data{Volume: pages, Places: []spot{{mount{web, "/pages"}, 2}}})
+	const second, aside = "res_files2 res_cache2 res_pages2", "cache (before 1 Jan 00:00), files (before 1 Jan 00:00), pages (before 1 Jan 00:00)"
+	old := files + " " + cache + " " + pages
+	for name, c := range map[string]struct {
+		then, now *domain.Document
+		was, is   layout // as the last run before each wrote it down
+		mounts    string // of api and web
+		loose     string
+	}{
+		"it went back":         {then, went, nil, once, second, aside},
+		"and they are deleted": {then, change(went, drop(files, cache, pages)), nil, once, second, ""},
+		"somebody took them out, and no run touched them": {then, change(went, drop(files, cache, pages)), nil, nil, old, ""},
+		"the undo": {went, undone, once, undo, old,
+			"cache (from 1 Jan 00:00), files (from 1 Jan 00:00), pages (from 1 Jan 00:00)"},
+		"it went back twice": {then, twice, nil, again, "res_files3 res_cache3 res_pages3",
+			"cache (before 1 Jan 00:00), cache (before 2 Jan 00:00), files (before 1 Jan 00:00), files (before 2 Jan 00:00), pages (before 1 Jan 00:00), pages (before 2 Jan 00:00)"},
+		"it is at another path": {then, change(went, func(doc *domain.Document) { doc.Resources[web].Volumes[0].MountPath = "/srv" }), nil, once, second, aside},
+		"both changed places": {then, change(went, func(doc *domain.Document) {
+			v := doc.Resources[api].Volumes
+			v[0].MountPath, v[1].MountPath = v[1].MountPath, v[0].MountPath
+		}), nil, once, second, aside},
+		"nothing has it":             {then, change(went, func(doc *domain.Document) { doc.Resources[web].Volumes = nil }), nil, once, second, aside},
+		"its service is gone":        {then, change(went, drop(web)), nil, once, second, aside},
+		"another by hand since":      {then, byHand, nil, once, second, aside},
+		"and its service is gone":    {then, change(byHand, drop(web)), nil, once, second, aside},
+		"or that was only taken off": {then, change(byHand, func(doc *domain.Document) { doc.Resources[web].Volumes = nil }), nil, once, second, aside},
+		"another one has it": {then, change(went, func(doc *domain.Document) {
+			r.add(doc, domain.KindService, "site", "site:1").Volumes = doc.Resources[web].Volumes
+			delete(doc.Resources, web)
+		}), nil, once, second, aside},
+		"somebody looks into the old one": {then, change(went, func(doc *domain.Document) {
+			r.add(doc, domain.KindService, "look", "look:1").Volumes = []domain.VolumeAttachment{{Volume: pages, MountPath: "/old"}}
+		}), nil, once, second, aside},
+		"in the same service":                   {then, look(went, web, pages), nil, once, second, aside},
+		"and it went back again":                {then, looked("/pages"), nil, lookAgain, "res_files2 res_cache2 res_pages3", "cache (before 1 Jan 00:00), files (before 1 Jan 00:00), pages, pages (before 1 Jan 00:00), res_look"},
+		"with the new at another path":          {then, looked("/srv"), nil, lookAgain, "res_files2 res_cache2 res_pages3", "cache (before 1 Jan 00:00), files (before 1 Jan 00:00), pages, pages (before 1 Jan 00:00), res_look"},
+		"and the new one was taken off":         {then, look(change(went, func(doc *domain.Document) { doc.Resources[web].Volumes = nil }), web, pages), nil, once, second, aside},
+		"and another one by hand has its place": {then, look(byHand, web, pages), nil, once, second, aside},
+		"somebody looked into it then, and it was undone": {look(went, web, pages), undone, once, undo, old + " res_pages2",
+			"cache (from 1 Jan 00:00), files (from 1 Jan 00:00)"},
+		"the same, and what had both is gone": {look(went, web, pages), change(undone, drop(web)), once, undo, old + " res_pages2",
+			"cache (from 1 Jan 00:00), files (from 1 Jan 00:00)"},
+		"in another service, and both are gone": {look(went, "res_000", pages), change(undone, drop(web)), once, undo, old,
+			"cache (from 1 Jan 00:00), files (from 1 Jan 00:00)"},
+		"one has what the other had, which is gone": {then, change(went, func(doc *domain.Document) {
+			doc.Resources[web].Volumes[0].Volume = "res_files2"
+			delete(doc.Resources, api)
+		}), nil, once, second, aside},
+		"and then to when there was none": {then, change(twice, drop(web, "res_pages3")), nil, with(again, pages, data{Volume: "res_pages2", Places: []spot{{mount{web, "/pages"}, 1}}, Out: true}),
+			"res_files3 res_cache3 res_pages2", "cache (before 1 Jan 00:00), cache (before 2 Jan 00:00), files (before 1 Jan 00:00), files (before 2 Jan 00:00), pages (before 1 Jan 00:00)"},
+		"nothing used it then": {change(then, func(doc *domain.Document) { doc.Resources[web].Volumes = nil }), went, nil, once, "res_files2 res_cache2",
+			"cache (before 1 Jan 00:00), files (before 1 Jan 00:00), pages, pages (before 1 Jan 00:00)"},
+		"somebody had attached the old one again": {change(went, func(doc *domain.Document) { doc.Resources[web].Volumes[0].Volume = pages }), went, once, byHandOld, "res_files2 res_cache2 " + pages,
+			"cache (before 1 Jan 00:00), files (before 1 Jan 00:00), pages"},
+		"which is deleted by now": {change(went, func(doc *domain.Document) { doc.Resources[web].Volumes[0].Volume = pages }), change(went, drop(pages)), once, byHandOld, second,
+			"cache (before 1 Jan 00:00), files (before 1 Jan 00:00)"},
+		"somebody attached the old one, and took it off": {then, change(went, func(doc *domain.Document) { doc.Resources[web].Volumes = nil }), nil, byHandOld, "res_files2 res_cache2 " + pages,
+			"cache (before 1 Jan 00:00), files (before 1 Jan 00:00), pages 2"},
+		"only the old one is left": {then, change(went, func(doc *domain.Document) {
+			doc.Resources[web].Volumes = nil
+			delete(doc.Resources, "res_pages2")
+		}), nil, once, "res_files2 res_cache2 " + pages, "cache (before 1 Jan 00:00), files (before 1 Jan 00:00)"},
+		"it did not exist then": {then, goBack(noWeb, then, map[string]string{files: "res_files2", cache: "res_cache2"}, "before 1 Jan 00:00", keptBy(then)), nil,
+			with(once, pages, data{Volume: pages, Places: []spot{{mount{web, "/pages"}, 1}}, Out: true}), "res_files2 res_cache2 " + pages, "cache (before 1 Jan 00:00), files (before 1 Jan 00:00)"},
+		"another by hand": {then, change(then, func(doc *domain.Document) { mine(doc) }), nil, nil, old, ""},
+		"by hand, at another path": {then, change(then, func(doc *domain.Document) {
+			mine(doc)
+			doc.Resources[web].Volumes[0].MountPath = "/mine"
+		}), nil, nil, old, ""},
+		"nothing happened": {then, then, nil, nil, old, ""},
+	} {
+		was, is, ids := layout{}, layout{}, touched
+		if maps.Copy(was, c.was); c.is == nil {
+			ids = nil
+		}
+		maps.Copy(is, c.is)
+		was.change(c.then, 2)
+		is.change(c.now, 3)
+		next := restored(c.then, c.now, was, is, ids)
+		if err := next.Validate(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var mounts, loose []string
+		for _, id := range []string{api, web} {
+			for _, v := range next.Resources[id].Volumes {
+				mounts = append(mounts, v.Volume)
+				if next.Resources[v.Volume] == nil {
+					t.Fatalf("%s: %s mounts %s, and there is none", name, next.Resources[id].Name, v.Volume)
+				}
+			}
+		}
+		for id, x := range next.Resources {
+			if x.Kind == domain.KindVolume && !mounted(next, id) {
+				loose = append(loose, x.Name)
+			}
+		}
+		slices.Sort(loose)
+		if strings.Join(mounts, " ") != c.mounts || strings.Join(loose, ", ") != c.loose {
+			t.Errorf("%s: %q beside %q, want %q beside %q", name, mounts, loose, c.mounts, c.loose)
+		}
+		if s := string(next.Resources[api].Spec); s != string(c.then.Resources[api].Spec) {
+			t.Errorf("%s: its settings are not those of then: %s", name, s)
+		}
+		if v := next.Resources[web].Volumes; len(v) > 0 && v[0].MountPath != "/pages" {
+			t.Errorf("%s: at %s", name, v[0].MountPath)
+		}
+	}
+
+	// Something else of then may have the name of a volume of now.
+	next := restored(then, change(went, func(doc *domain.Document) { doc.Resources[web].Name, doc.Resources["res_pages2"].Name = "site", "web" }), nil, once, touched)
+	if must(t, next.Validate()); next.Resources[web].Name != "web" || next.Resources["res_pages2"].Name != "web 2" {
+		t.Fatalf("%q and %q", next.Resources[web].Name, next.Resources["res_pages2"].Name)
+	}
 }
 
 // TestSizeGroupAtTheDriver: what is out of use leaves the group there too, before the new volumes join it, in a switch and in its undo.
@@ -828,6 +1185,10 @@ func TestState(t *testing.T) {
 	if len(s.Abilities) != 4 || s.Abilities[0].Name != "api" || s.Abilities[0].Way != WayPoints || !s.Abilities[1].Stays || s.Abilities[1].Way != WayNone {
 		t.Fatalf("%+v", s.Abilities)
 	}
+	must(t, r.cfg.Set(environment(r), "backup.schedule.timezone", "Europe/Rome", ""))
+	if s, err = r.m.State(r.ctx, r.env.ID); err != nil || s.Schedule.TimeZone != "Europe/Rome" {
+		t.Fatalf("%+v, %v", s.Schedule, err)
+	}
 	must(t, r.cfg.Set(environment(r), "timetravel.schedule", "hourly", ""))
 	for range 3 {
 		r.pass()
@@ -856,6 +1217,39 @@ func TestState(t *testing.T) {
 	r.v.breaks("list snapshots", errors.New("the driver is away"))
 	if _, err = r.m.State(r.ctx, r.env.ID); err != nil {
 		t.Fatalf("a driver that is away takes the page with it: %v", err)
+	}
+}
+
+// TestBackupsOnly: without snapshots its backups are the moments there are, and
+// a service with two volumes needs one of each.
+func TestBackupsOnly(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.v.noSnaps = true
+	r.edit(func(doc *domain.Document) { r.add(doc, domain.KindService, "wiki", "wiki:1", "pages", "media") })
+	r.deploy("wiki")
+	way := func(name string) Ability {
+		s, err := r.m.State(r.ctx, r.env.ID)
+		must(t, err)
+		return s.Abilities[slices.IndexFunc(s.Abilities, func(a Ability) bool { return a.Name == name })]
+	}
+	if a := way("db"); a.Way != WayNone || a.Points || a.Backups == nil || len(a.Backups) != 0 {
+		t.Fatalf("%+v", a)
+	}
+	first, second := r.backup("db", "one"), r.backup("db", "two")
+	if a := way("db"); a.Way != WayBackup || a.Why == "" || len(a.Backups) != 2 || !a.Backups[0].Equal(*second.FinishedAt) || !a.Backups[1].Equal(*first.FinishedAt) {
+		t.Fatalf("%+v", a)
+	}
+	if row := r.plan(way("db").Backups[1], Everything).row("db"); row.Does != DoesReturn || row.Source != FromBackup || !row.At.Equal(*first.FinishedAt) {
+		t.Fatalf("%+v", row)
+	}
+	r.backup("pages", "of one volume")
+	if a := way("wiki"); a.Way != WayNone || len(a.Backups) != 0 {
+		t.Fatalf("%+v", a)
+	}
+	media := r.backup("media", "of the other")
+	if a := way("wiki"); a.Way != WayBackup || len(a.Backups) != 1 || !a.Backups[0].Equal(*media.FinishedAt) {
+		t.Fatalf("%+v", a)
 	}
 }
 

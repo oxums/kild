@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/backup"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/envs"
@@ -48,7 +49,7 @@ type Plan struct {
 	What          string     `json:"what" enum:"everything,data"`
 	Token         string     `json:"token" doc:"Names this plan. Send it with the run: when something changed since, the run is refused and a new plan has to be looked at."`
 	Point         string     `json:"pointId,omitempty" doc:"The point that was taken at exactly that moment."`
-	Same          *time.Time `json:"same" doc:"The newest moment that is not newer than at, of which one point has all the data. Ask for the plan of it to have everything from the same moment."`
+	Same          *time.Time `json:"same" doc:"Where the data would be of different moments: the newest one that is not newer than at, of which one point has all of it. Ask for the plan of it to have everything from the same moment."`
 	Revision      int64      `json:"revision" doc:"The settings of that moment."`
 	RevisionAt    time.Time  `json:"revisionAt"`
 	Head          int64      `json:"head" doc:"The settings of now."`
@@ -90,11 +91,11 @@ type Row struct {
 	Runs       string              `json:"runs,omitempty" enum:"same,then,build,missing" doc:"What it runs afterwards. same: the version of now. then: the version of that moment. build: that version's image is gone, so its commit is built again. missing: gone, and it can't be built."`
 	Deployment string              `json:"deploymentId,omitempty" doc:"The deployment that ran at that moment."`
 	Commit     string              `json:"commitSha,omitempty"`
-	Starts     string              `json:"starts,omitempty" enum:"running,paused,stopped" doc:"What it did at that moment, and does afterwards. stopped: it had never run by then, had crashed, or somebody had stopped it."`
+	Starts     string              `json:"starts,omitempty" enum:"running,paused,stopped" doc:"What it did at that moment, and does afterwards. stopped: it had never run by then, had crashed, or somebody had stopped it. The notes say so when it runs today."`
 	InCopyRuns string              `json:"inCopyStarts,omitempty" enum:"running,paused,stopped" doc:"paused: it runs on a schedule, and a copy starts none by itself."`
 	Why        string              `json:"why,omitempty"`
 	Fix        string              `json:"fix,omitempty"`
-	Before     *time.Time          `json:"before,omitempty" doc:"The nearest moment before at that can be reached, when at itself can't."`
+	Before     *time.Time          `json:"before,omitempty" doc:"The nearest moment before at that can be reached, when at itself can't. With left_out: the last one at which it was there."`
 	After      *time.Time          `json:"after,omitempty" doc:"The nearest one after it."`
 	Notes      []string            `json:"notes,omitempty"`
 }
@@ -112,6 +113,7 @@ type draft struct {
 	p         *place
 	asOf      time.Time // of when the settings and the deployments are: at, or right before a run stopped the environment
 	runs      []*run    // of the environment, in the order they were started
+	was, is   layout    // only the data: where that was at that moment, and is now
 	made      maker
 	restored  restorer
 	on        map[string][]string // the deployments made by then, by volume, newest first; read when somebody asks
@@ -148,6 +150,10 @@ func (m *Manager) Plan(ctx context.Context, a Ask) (*Plan, error) {
 	if _, err := m.copied(ctx, d, "copy"); err != nil {
 		return nil, err
 	}
+	if !SetEnabled.Get(m.Config, config.Instance) { // Start refuses it too
+		off := Obstacle{Code: errOff.Code, Why: errOff.What + ". " + errOff.Why, Fix: errOff.Fix}
+		d.Back.Problems, d.Copy.Problems = slices.Insert(d.Back.Problems, 0, off), slices.Insert(d.Copy.Problems, 0, off)
+	}
 	d.seal()
 	return &d.Plan, nil
 }
@@ -155,7 +161,7 @@ func (m *Manager) Plan(ctx context.Context, a Ask) (*Plan, error) {
 // seal names the plan by everything a person decides on when they read it.
 func (d *draft) seal() {
 	d.Back.OK, d.Copy.OK = len(d.Back.Problems) == 0, len(d.Copy.Problems) == 0
-	is := []any{d.At, d.What, d.Revision, d.Head, d.Back.OK, d.Copy.OK, d.Rotated}
+	is := []any{d.At, d.What, d.Revision, d.Head, d.Back.OK, d.Copy.OK, d.Rotated, d.UndoKeepMs}
 	for _, r := range d.Rows {
 		is = append(is, []any{r.Resource, r.Does, r.InCopy, r.Source, r.At, r.Point, r.Runs, r.Deployment, r.Starts, r.InCopyRuns})
 	}
@@ -196,6 +202,11 @@ func (m *Manager) draft(ctx context.Context, a Ask) (*draft, error) {
 		return nil, problem("moment_too_early", "The environment did not exist then", p.env.Name+" was made on "+p.env.CreatedAt.UTC().Format(time.RFC3339)+".", "Pick a later moment.", store.ErrInvalid)
 	} else if err != nil {
 		return nil, err
+	}
+	if a.What == OnlyData {
+		if d.was, d.is, err = layouts(ctx, m.Store, p.env.ID, d.runs, d.then.Number, d.now.Number, d.now.Document); err != nil {
+			return nil, err
+		}
 	}
 	d.Plan = Plan{EnvironmentID: p.env.ID, At: a.At, What: a.What, Revision: d.then.Number, RevisionAt: d.then.CreatedAt, Head: d.now.Number, Rows: []Row{},
 		Back: Verdict{Problems: []Obstacle{}}, Copy: Verdict{Problems: []Obstacle{}}, CopyNotes: []string{}, Rotated: []string{}, UndoKeepMs: SetUndoKeep.Get(m.Config, p.chain).Milliseconds()}
@@ -269,15 +280,61 @@ func (m *Manager) draft(ctx context.Context, a Ask) (*draft, error) {
 		}
 	}
 	var need []*have
+	moments := map[int64]bool{}
 	for _, c := range d.picks {
-		if c.src != nil {
-			need = append(need, c.h)
+		if c.src == nil {
+			continue
+		}
+		at := c.src.at
+		if c.src.point != nil {
+			at = c.src.point.At // its parts are milliseconds apart
+		}
+		need, moments[at.UnixNano()] = append(need, c.h), true
+	}
+	if len(moments) > 1 {
+		if s := sameMoment(a.At, need); s != nil {
+			d.Same = &s.At
 		}
 	}
-	if s := sameMoment(a.At, need); s != nil {
-		d.Same = &s.At
+	if d.What == Everything {
+		err = m.justGone(ctx, d)
 	}
-	return d, nil
+	return d, err
+}
+
+// justGone names what was deleted shortly before the moment, and when it was
+// there last: somebody who goes back because of that may well mean that moment.
+// A change deletes at once, also when the rest of it is still being built.
+func (m *Manager) justGone(ctx context.Context, d *draft) error {
+	// shortcut: of the last 100 changes. More of them within the hour are a script's, and need reading in parts.
+	revs, err := m.Store.RevisionsSince(ctx, d.p.env.ID, d.then.Number, d.asOf.Add(-setJustGone.Get(m.Config, d.p.chain)), 100)
+	if err != nil {
+		return err
+	}
+	named := map[string]bool{}
+	for i := range len(revs) - 1 {
+		next, prev := revs[i], revs[i+1]
+		for _, id := range sortedIDs(prev.Document) {
+			r := prev.Document.Resources[id]
+			if named[id] || r.Kind == domain.KindVolume || isPart(r) || next.Document.Resources[id] != nil || d.then.Document.Resources[id] != nil || d.now.Document.Resources[id] != nil {
+				continue
+			}
+			named[id] = true
+			last := next.CreatedAt.UTC().Add(-time.Millisecond)
+			d.Rows = append(d.Rows, Row{Resource: id, Name: r.Name, Kind: r.Kind, Does: DoesLeave, InCopy: "absent", Why: "It was deleted " + shortly(d.asOf.Sub(next.CreatedAt)) + " before that.", Before: &last})
+		}
+	}
+	return nil
+}
+
+// shortly is about how long, in words.
+func shortly(d time.Duration) string {
+	for _, unit := range []time.Duration{time.Hour, time.Minute, time.Second} {
+		if d >= unit {
+			return Length(d.Truncate(unit))
+		}
+	}
+	return "right"
 }
 
 // waits says what the workflow runs in progress of a service do in place: what
@@ -316,14 +373,7 @@ func (d *draft) block(v *Verdict, resID, name, code, why, fix string) {
 func (m *Manager) choose(ctx context.Context, d *draft, t *thing, points []*Point, there map[string]*volumev1.VolumeSnapshot, silent map[string]string) (err error) {
 	then, now := d.then.Document, d.now.Document
 	row := Row{Resource: t.Resource, Name: t.Name, Kind: t.Kind, Engine: t.Engine, Does: DoesReturn, InCopy: DoesReturn}
-	named := func(volumes []domain.VolumeAttachment) (out []string) {
-		for _, v := range volumes {
-			if r := then.Resources[v.Volume]; r != nil {
-				out = append(out, r.Name)
-			}
-		}
-		return out
-	}
+	named := func(volumes []domain.VolumeAttachment) []string { return volumeNames(then, volumes) }
 	row.Volumes = named(t.volumes)
 	today := now.Resources[t.Resource]
 	c := &choice{t: t, volumes: t.volumes, row: len(d.Rows)}
@@ -334,7 +384,7 @@ func (m *Manager) choose(ctx context.Context, d *draft, t *thing, points []*Poin
 	}
 	switch {
 	case today != nil && Keeps(now, t.Resource), today == nil && (t.Stays || t.Kind == domain.KindVM):
-		row.Does, row.InCopy, row.Why = DoesStay, DoesEmpty, "A person marked it: it stays as it is."
+		row.Does, row.InCopy = DoesStay, DoesEmpty // a person marked it, in these words: no more to explain
 		if !t.Stays {
 			row.Why = t.Why
 		}
@@ -362,7 +412,7 @@ func (m *Manager) choose(ctx context.Context, d *draft, t *thing, points []*Poin
 		}
 	}
 	if d.What == OnlyData && t.store == "" { // a volume goes where the one of now is
-		at := places(t.volumes, today.Volumes)
+		at := places(t.volumes, today.Volumes, d.where(t.Resource))
 		homeless := func(v domain.VolumeAttachment) bool { return at[v.Volume] == "" }
 		c.volumes = slices.DeleteFunc(slices.Clone(t.volumes), homeless)
 		lost := named(slices.DeleteFunc(slices.Clone(t.volumes), func(v domain.VolumeAttachment) bool { return !homeless(v) }))
@@ -603,6 +653,15 @@ func (m *Manager) unreadable(ctx context.Context, d *draft, c *choice) string {
 	return ""
 }
 
+func volumeNames(doc *domain.Document, l []domain.VolumeAttachment) (out []string) {
+	for _, v := range l {
+		if r := doc.Resources[v.Volume]; r != nil {
+			out = append(out, r.Name)
+		}
+	}
+	return out
+}
+
 // rest writes the rows of what has no data, and of what did not exist then, and
 // says of each what it runs afterwards.
 func (m *Manager) rest(ctx context.Context, d *draft, with map[string]bool) error {
@@ -615,7 +674,7 @@ func (m *Manager) rest(ctx context.Context, d *draft, with map[string]bool) erro
 		row := Row{Resource: id, Name: r.Name, Kind: r.Kind, Does: DoesSetting, InCopy: DoesSetting}
 		switch gone := now.Resources[id] == nil; {
 		case !gone && Keeps(now, id):
-			row.Does, row.Why = DoesStay, "A person marked it: it stays as it is."
+			row.Does = DoesStay
 		case gone && (d.What == OnlyData || stays(then, id)):
 			row.Does, row.InCopy, row.Why = DoesLeave, "absent", "It was deleted since."
 		case gone:
@@ -628,7 +687,7 @@ func (m *Manager) rest(ctx context.Context, d *draft, with map[string]bool) erro
 		if then.Resources[id] != nil || r.Kind == domain.KindVolume || r.HA != nil && r.HA.Part != domain.HADatabase {
 			continue
 		}
-		row := Row{Resource: id, Name: r.Name, Kind: r.Kind, Does: DoesRemove, InCopy: "absent", Why: "It did not exist then."}
+		row := Row{Resource: id, Name: r.Name, Kind: r.Kind, Does: DoesRemove, InCopy: "absent", Volumes: volumeNames(now, r.Volumes), Why: "It did not exist then."}
 		switch code, why, fix := mustStay(now, then, id); {
 		case Keeps(now, id), d.What == OnlyData && code != "group":
 			row.Does = DoesStay
@@ -674,8 +733,13 @@ func (m *Manager) version(ctx context.Context, d *draft, row *Row) error {
 			row.Starts = ""
 		}
 	}
+	// The page looks for "so it is not started" (web/src/envs/travel/logic.ts).
+	runsNow := !same && cur != nil && !crashed(cur) && !stopped(cur) && !pausedAt(cur)
 	if x == nil {
-		return nil // it had never run by then
+		if runsNow {
+			row.Notes = append(row.Notes, "It had not run yet by then, so it is not started. Deploy it to run it.")
+		}
+		return nil
 	}
 	row.Deployment, row.Commit = x.ID, deploy.ReadSnapshot(x).CommitSha
 	if crashed(x) || stopped(x) {
@@ -689,7 +753,9 @@ func (m *Manager) version(ctx context.Context, d *draft, row *Row) error {
 		return nil
 	}
 	if row.InCopyRuns = "running"; pausedAt(x) {
-		row.InCopyRuns = "paused"
+		if row.InCopyRuns = "paused"; runsNow {
+			row.Notes = append(row.Notes, "It was paused by then, so it is not started. Resume it to run it.")
+		}
 	}
 	if !same {
 		row.Starts = row.InCopyRuns
@@ -825,7 +891,7 @@ func (m *Manager) back(ctx context.Context, d *draft, st store.Ops) (*next, erro
 	}
 	label := "before " + m.now().In(backup.Timezone(m.Config, d.p.chain)).Format("2 Jan 15:04")
 	if n.doc = goBack(d.then.Document, d.now.Document, n.fresh, label, keptBy(d.now.Document)); d.What == OnlyData {
-		n.doc, n.items = dataOnly(d.now.Document, n.items, label)
+		n.doc, n.items = d.dataOnly(label, n.items)
 	}
 	if err := n.doc.Validate(); err != nil {
 		d.block(&d.Back, "", "", "settings_do_not_fit", "The settings of then don't go together with what stays: "+inWords(err, n.doc)+".", "Rename or remove what is named there, or go back with only the data.")
@@ -853,14 +919,14 @@ type next struct {
 
 // dataOnly keeps the settings of now and puts each new volume where the volume
 // is that a resource mounts at the same place now.
-func dataOnly(now *domain.Document, items []*Item, label string) (*domain.Document, []*Item) {
+func (d *draft) dataOnly(label string, items []*Item) (*domain.Document, []*Item) {
 	swaps := map[string]string{}
 	for _, it := range items {
-		r := now.Resources[it.Resource]
+		r := d.now.Document.Resources[it.Resource]
 		if r == nil || r.Kind == domain.KindKV || it.Source == FromNone {
 			continue
 		}
-		at := places(it.mounts(), r.Volumes)
+		at := places(it.mounts(), r.Volumes, d.where(it.Resource))
 		for i := range it.Copies { // choose left out those without a place
 			c := &it.Copies[i]
 			c.Place = at[c.Volume]
@@ -868,7 +934,12 @@ func dataOnly(now *domain.Document, items []*Item, label string) (*domain.Docume
 		}
 	}
 	items = slices.DeleteFunc(items, func(it *Item) bool { return it.Source == FromNone })
-	return onlyData(now, swaps, label), items
+	return onlyData(d.now.Document, swaps, label), items
+}
+
+// where says of what a resource mounted then which volume has that data now.
+func (d *draft) where(id string) func(v domain.VolumeAttachment) string {
+	return func(v domain.VolumeAttachment) string { return d.is.today(d.was, v.Volume, mount{id, v.MountPath}) }
 }
 
 // drivers refuses data that is on another volume driver than the one the

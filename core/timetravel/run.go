@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -67,9 +68,12 @@ type Run struct {
 	IntoName      string     `json:"intoName"`
 	Items         []*Item    `json:"items" nullable:"false"`
 	Services      []*Service `json:"services" nullable:"false" doc:"What it stops and starts, in the order it starts them."`
+	Removes       []Removed  `json:"removes,omitempty" nullable:"false" doc:"In place: what goes away, because it did not exist then."`
 	Notes         []string   `json:"notes" nullable:"false" doc:"What a copy left out, and what did not go as it should."`
 	Error         *Problem   `json:"error" doc:"Why it failed, or went back by itself."`
+	NotStarted    *Service   `json:"notStarted,omitempty" doc:"What did not start, so that all of it went back by itself. The logs of this deployment say why."`
 	By            string     `json:"by,omitempty"`
+	ByName        string     `json:"byName,omitempty" doc:"The name of who started it, as it was then."`
 	CreatedAt     time.Time  `json:"createdAt"`
 	UpdatedAt     time.Time  `json:"updatedAt"`
 	ReadyAt       *time.Time `json:"readyAt"`
@@ -80,6 +84,13 @@ type Run struct {
 	UndoUntil     *time.Time `json:"undoUntil" doc:"Until when it can be undone. Then the data from before is deleted."`
 	UndoneBy      string     `json:"undoneBy,omitempty"`
 	KeptUntil     *time.Time `json:"keptUntil" doc:"When it was undone, or went back by itself: until when what was written in between stays, in volumes beside the rest. Then it is deleted."`
+}
+
+// Removed is something that goes away with a run in place.
+type Removed struct {
+	Resource string `json:"resourceId"`
+	Name     string `json:"name"`
+	Data     bool   `json:"data" doc:"It has data, which goes with it."`
 }
 
 // Item is the data of one resource that is brought back.
@@ -158,6 +169,8 @@ type work struct {
 	Downs    [][2]time.Time         `json:"downs,omitempty"`   // when it had the environment stopped
 	Old      []old                  `json:"old,omitempty"`     // what is out of use since, and is deleted when its time is over
 	Loose    []old                  `json:"loose,omitempty"`   // what nothing mounts since and nobody deletes: it only leaves its size group
+	Data     layout                 `json:"data"`              // where all data is after the switch. nil: from before Kild wrote that down
+	Undone   layout                 `json:"undone,omitempty"`  // the same after its undo
 	Grouped  *time.Time             `json:"grouped,omitempty"` // since when some of both may still be in one that they should have left
 	Held     bool                   `json:"held,omitempty"`    // its workflows could not be told to go on
 	Over     *time.Time             `json:"over,omitempty"`    // the first look that found its time over
@@ -232,6 +245,22 @@ func (r *run) downAt(at time.Time) (from time.Time, down bool) {
 	return time.Time{}, false
 }
 
+// swaps are the volumes a run in place brings, each by the one whose place it takes.
+func (r *run) swaps() map[string]string {
+	if r.What != OnlyData {
+		return r.Work.Fresh
+	}
+	out := map[string]string{}
+	for _, it := range r.Items {
+		for _, c := range it.Copies {
+			if c.Place != "" {
+				out[c.Place] = c.New
+			}
+		}
+	}
+	return out
+}
+
 // copies is all the data a run made.
 func (r *run) copies() (out []old) {
 	for _, it := range r.Items {
@@ -276,12 +305,13 @@ func (r *run) service(res string) *Service {
 // Request starts a run.
 type Request struct {
 	Ask
-	Mode  string
-	Token string // the plan's
-	Auto  bool   // back: switch as soon as everything is ready
-	Name  string // copy: the new environment's
-	By    string
-	OnTx  func(tx store.Tx, r *Run) error // in the transaction it starts in
+	Mode   string
+	Token  string // the plan's
+	Auto   bool   // back: switch as soon as everything is ready
+	Name   string // copy: the new environment's
+	By     string // who starts it, and their name
+	ByName string
+	OnTx   func(tx store.Tx, r *Run) error // in the transaction it starts in
 }
 
 // Start begins a run. A plan that is not today's any more is refused: what a
@@ -312,7 +342,7 @@ func (m *Manager) Start(ctx context.Context, q Request) (*Run, error) {
 	}
 	verdict := d.Back
 	r := &run{Run: Run{ID: domain.NewID("trv"), ProjectID: d.p.proj.ID, EnvironmentID: d.p.env.ID, Mode: q.Mode, What: d.What, At: d.At, State: Preparing, Auto: q.Auto || q.Mode == ModeCopy,
-		Into: d.p.env.ID, IntoName: d.p.env.Name, Services: []*Service{}, Notes: []string{}, By: q.By, CreatedAt: m.now(), UpdatedAt: m.now()},
+		Into: d.p.env.ID, IntoName: d.p.env.Name, Services: []*Service{}, Notes: []string{}, By: q.By, ByName: q.ByName, CreatedAt: m.now(), UpdatedAt: m.now()},
 		Work: work{Head: d.Head, Revision: d.Revision, Then: map[string]then{}, Label: "before " + m.now().In(backup.Timezone(m.Config, d.p.chain)).Format("2 Jan 15:04")}}
 	if q.Mode == ModeCopy {
 		verdict, n = d.Copy, c
@@ -323,6 +353,11 @@ func (m *Manager) Start(ctx context.Context, q Request) (*Run, error) {
 		return nil, problem(first(x.Code, "can_not_go_back"), "It can't go back to that moment", x.Why, x.Fix, store.ErrConflict)
 	}
 	r.Items, r.Work.Fresh, r.Work.IDs = n.items, n.fresh, n.ids
+	for _, x := range d.Rows {
+		if q.Mode == ModeBack && x.Does == DoesRemove {
+			r.Removes = append(r.Removes, Removed{Resource: x.Resource, Name: x.Name, Data: len(x.Volumes) > 0 || x.Kind == domain.KindKV || x.Kind == domain.KindVM})
+		}
+	}
 	for _, x := range n.notes {
 		r.Notes = append(r.Notes, x.Detail)
 	}
@@ -373,7 +408,7 @@ func (m *Manager) Start(ctx context.Context, q Request) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.poke()
+	m.Wake()
 	return &r.Run, nil
 }
 
@@ -434,6 +469,50 @@ func (m *Manager) Get(ctx context.Context, id string) (*Run, error) {
 	return &r.Run, nil
 }
 
+// Follow is a run once it is over or waits for somebody, and as it is after wait at the latest.
+func (m *Manager) Follow(ctx context.Context, id string, wait time.Duration) (*Run, error) {
+	m.mu.Lock()
+	ended := m.ended
+	m.mu.Unlock()
+	late := time.After(min(wait, setFollow.Get(m.Config, config.Instance)))
+	every := setPoll.Get(m.Config, config.Instance)
+	for last, age := false, time.Duration(0); ; age = every { // the first look is always a new one
+		r, err := m.peek(ctx, id, age)
+		if err != nil {
+			return nil, err
+		}
+		if !r.open() || r.State == Ready && !r.Auto || last {
+			x := r.Run // others have the same one
+			return &x, nil
+		}
+		select {
+		case <-time.After(every):
+		case <-late:
+			last = true
+		case <-ended: // a server that stops waits for its requests
+			last = true
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// peek is a run as it was at most age ago: all who wait for it read it once.
+func (m *Manager) peek(ctx context.Context, id string, age time.Duration) (*run, error) {
+	m.looks.Lock()
+	defer m.looks.Unlock()
+	if x, ok := m.looked[id]; ok && time.Since(x.at) < age {
+		return x.run, nil
+	}
+	r, err := m.load(ctx, m.Store, id)
+	if err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(m.looked, func(_ string, x seen) bool { return time.Since(x.at) > time.Minute }) // nobody waits for those any more
+	m.looked[id] = seen{r, time.Now()}
+	return r, nil
+}
+
 func (m *Manager) load(ctx context.Context, st store.Ops, id string) (*run, error) {
 	r, err := get[run](ctx, st, KindRun, id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -477,7 +556,7 @@ func (m *Manager) Abort(ctx context.Context, id string, onTx func(tx store.Tx, r
 		stop()
 	}
 	m.mu.Unlock()
-	m.poke()
+	m.Wake()
 	return &r.Run, nil
 }
 
@@ -544,7 +623,7 @@ func (m *Manager) drive(parent context.Context, id string) {
 			m.Logger.Warn("a run stopped for now", "run", id, "err", err)
 		}
 		if again {
-			m.poke()
+			m.Wake()
 		}
 	})
 }
@@ -652,13 +731,14 @@ func (m *Manager) fail(ctx context.Context, r *run, p *Problem) error {
 	return err
 }
 
+func (m *Manager) day(t time.Time) string {
+	return t.In(backup.Timezone(m.Config, config.Instance)).Format("2 Jan 15:04")
+}
+
 // tell notifies people of how a run ended.
 func (m *Manager) tell(ctx context.Context, r *run) {
-	n := Notice{ProjectID: r.ProjectID, EnvironmentID: r.EnvironmentID, Event: "timetravel.done"}
-	day := func(t time.Time) string {
-		return t.In(backup.Timezone(m.Config, config.Instance)).Format("2 Jan 15:04")
-	}
-	at := day(r.At)
+	n := Notice{ProjectID: r.ProjectID, EnvironmentID: r.EnvironmentID, Run: r.ID, By: []string{r.By, r.UndoneBy}, Event: "timetravel.done"}
+	at := m.day(r.At)
 	switch {
 	case r.State == Failed:
 		n.Event, n.Bad, n.Title = "timetravel.failed", true, r.IntoName+" did not go back to "+at
@@ -676,7 +756,7 @@ func (m *Manager) tell(ctx context.Context, r *run) {
 	case r.Error != nil: // the undo was given up
 		n.Event, n.Bad, n.Title, n.Body = "timetravel.failed", true, "Going back to "+at+" was not undone in "+r.IntoName, "It is as it was before the undo."
 	case r.Mode == ModeCopy:
-		n.Title, n.Body = r.IntoName+" is ready", "It is a copy as of "+at+"."
+		n.Title, n.Body, n.Copy = r.IntoName+" is ready", "It is a copy as of "+at+".", r.Into
 	default:
 		n.Title = r.IntoName + " went back to " + at
 	}
@@ -693,9 +773,9 @@ func (m *Manager) tell(ctx context.Context, r *run) {
 		n.Bad, n.Body = true, n.Body+" "+names(down)+" did not start, and the logs of the deployment say why."
 	}
 	if r.UndoUntil != nil {
-		n.Body += " It can be undone until " + day(*r.UndoUntil) + "."
+		n.Body += " It can be undone until " + m.day(*r.UndoUntil) + "."
 	} else if r.KeptUntil != nil && r.Step == "" {
-		n.Body += " What was written in between stays in volumes beside the rest until " + day(*r.KeptUntil) + "."
+		n.Body += " What was written in between stays in volumes beside the rest until " + m.day(*r.KeptUntil) + "."
 	}
 	n.Body = strings.TrimSpace(n.Body)
 	m.Notify(ctx, n)
@@ -746,7 +826,7 @@ func (m *Manager) prepare(ctx context.Context, r *run) error {
 	case errors.Is(failed, errCrash), errors.Is(failed, errGivenUp):
 		return failed
 	case errors.Is(context.Cause(work), errTooLong):
-		return m.fail(ctx, r, problem("prepare_timeout", "Preparing the copies took too long", "It was not done after "+limit.String()+" (timetravel.prepare.timeout). Nothing was changed.", "Raise the limit, or go back to a point: its copies are made in seconds.", nil))
+		return m.fail(ctx, r, problem("prepare_timeout", "Preparing the copies took too long", "It was not done after "+Length(limit)+" (timetravel.prepare.timeout). Nothing was changed.", "Raise the limit, or go back to a point: its copies are made in seconds.", nil))
 	case failed != nil:
 		x := asProblem(failed, "copy_failed", "The copy of "+which.Name+" could not be made")
 		if _, err := m.step(ctx, r.ID, Preparing, func(r *run) {
@@ -760,11 +840,15 @@ func (m *Manager) prepare(ctx context.Context, r *run) error {
 	if err := m.at("prepared"); err != nil {
 		return err
 	}
-	_, err = m.step(ctx, r.ID, Preparing, func(r *run) {
+	r, err = m.step(ctx, r.ID, Preparing, func(r *run) {
 		now := m.now()
 		until := now.Add(setReady.Get(m.Config, p.chain))
 		r.State, r.ReadyAt, r.ReadyUntil = Ready, &now, &until
 	})
+	if err == nil && !r.Auto {
+		m.Notify(ctx, Notice{ProjectID: r.ProjectID, EnvironmentID: r.EnvironmentID, Run: r.ID, By: []string{r.By}, Event: "timetravel.ready", Title: r.IntoName + " is ready to go back to " + m.day(r.At),
+			Body: "Every copy is made and checked, and nothing was changed yet. Switch before " + m.day(*r.ReadyUntil) + ", or it ends by itself."})
+	}
 	return err
 }
 

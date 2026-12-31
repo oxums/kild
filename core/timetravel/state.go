@@ -3,6 +3,7 @@ package timetravel
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -27,27 +28,44 @@ type State struct {
 	NextAt        *time.Time `json:"nextAt" doc:"When the next point is due."`
 	Paused        *Problem   `json:"paused" doc:"Why no points are taken for now."`
 	Failed        *Problem   `json:"failed" doc:"Why the last point of the schedule could not be taken, or what it lacks."`
+
+	// For whoever asks: the API fills these in.
+	CanEdit   bool `json:"canEdit" doc:"You may take, change and delete points, and say when Kild takes them."`
+	CanGoBack bool `json:"canGoBack" doc:"You may go back in place, and switch, stop and undo that."`
+	CanCopy   bool `json:"canCopy" doc:"You may open a copy."`
 }
 
 // Schedule is when points of an environment are taken, of what, and how long they stay.
 type Schedule struct {
 	Schedule     string   `json:"schedule" doc:"hourly, daily, weekly, or five cron fields. Empty: only by hand."`
-	Resources    []string `json:"resources" nullable:"false" doc:"Whose data a point has. None: all that can."`
+	Resources    []string `json:"resources" nullable:"false" doc:"Ids of those whose data a point has. With a - before each: all but those, also what is added later. None: all that can."`
 	KeepLast     int      `json:"keepLast" doc:"How many of the newest points stay, however close together they were taken."`
 	KeepHourly   int      `json:"keepHourly"`
 	KeepDaily    int      `json:"keepDaily"`
 	KeepWeekly   int      `json:"keepWeekly"`
 	BeforeDeploy bool     `json:"beforeDeploy" doc:"Take one right before a deployment of a service, database or function starts."`
 	UndoKeepMs   int64    `json:"undoKeepMs" doc:"How long the data from before stays after going back."`
+	TimeZone     string   `json:"timeZone" doc:"The time zone the schedule is read in, and in which an hour, a day and a week of the points to keep begin (backup.schedule.timezone). Empty: the server's own, which has no name."`
 }
 
 func (m *Manager) schedule(c config.Chain) Schedule {
 	s := Schedule{Schedule: SetSchedule.Get(m.Config, c), Resources: listed(SetResources.Get(m.Config, c)), BeforeDeploy: SetBeforeDeploy.Get(m.Config, c), UndoKeepMs: SetUndoKeep.Get(m.Config, c).Milliseconds(),
-		KeepLast: SetKeepLast.Get(m.Config, c), KeepHourly: SetKeepHourly.Get(m.Config, c), KeepDaily: SetKeepDaily.Get(m.Config, c), KeepWeekly: SetKeepWeekly.Get(m.Config, c)}
+		KeepLast: SetKeepLast.Get(m.Config, c), KeepHourly: SetKeepHourly.Get(m.Config, c), KeepDaily: SetKeepDaily.Get(m.Config, c), KeepWeekly: SetKeepWeekly.Get(m.Config, c), TimeZone: zoneName(backup.Timezone(m.Config, c))}
 	if s.Resources == nil {
 		s.Resources = []string{}
 	}
 	return s
+}
+
+// zoneName is the IANA name of a time zone. Go calls the server's own "Local"
+// when it comes from /etc/localtime, which is a link to it nearly everywhere.
+func zoneName(l *time.Location) string {
+	if name := l.String(); name != "Local" {
+		return name
+	}
+	to, _ := os.Readlink("/etc/localtime")
+	_, name, _ := strings.Cut(to, "zoneinfo/")
+	return name
 }
 
 // State says how an environment's time travel is now.

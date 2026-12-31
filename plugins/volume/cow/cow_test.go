@@ -221,6 +221,26 @@ func TestDamagedMetaIsNeverCleared(t *testing.T) {
 	}
 }
 
+// together is a backend that takes several volumes in one step, as ZFS does.
+type together struct{ cow.Copy }
+
+func (together) SnapshotGroup(context.Context, []*cow.Record) error { return nil }
+
+// TestSnapshotAtomic: a database with several volumes needs them from one
+// moment, so a driver that takes one after the other does not say it can.
+func TestSnapshotAtomic(t *testing.T) {
+	for be, want := range map[cow.Backend]bool{&failing{}: false, together{}: true} {
+		d, _ := newDriver(t, be)
+		res, err := d.GetCapabilities(context.Background(), connect.NewRequest(&volumev1.GetCapabilitiesRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := res.Msg.Capabilities; !c.SnapshotGroup || c.SnapshotAtomic != want {
+			t.Errorf("%T: %v, want snapshotAtomic %v", be, c, want)
+		}
+	}
+}
+
 // TestSnapshotGroupAllOrNone: when the second volume can't be copied, the first one's snapshot goes too.
 func TestSnapshotGroupAllOrNone(t *testing.T) {
 	f := &failing{fail: map[string]bool{"snapshot v2": true}}

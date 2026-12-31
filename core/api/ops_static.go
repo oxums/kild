@@ -47,6 +47,8 @@ var staticSchema = mustJSON(map[string]any{
 		"Proxy":      x{"icon": "arrow-right-left", "description": "Paths the router sends to a service instead.", "docs": staticDocs + "#proxy", "order": 4},
 		"Networking": x{"icon": "network", "description": "The addresses the site answers on.", "docs": staticDocs + "#domains", "order": 5},
 		"Analytics":  x{"icon": "chart-line", "description": "Visitors and pages, counted at the router.", "order": 6},
+
+		"Time travel": timeTravelGroup,
 	}},
 	"properties": map[string]any{
 		"repo":          x{"x-kild-impact": "deploy", "type": "string", "title": "Repository", "description": "Empty: the site is deployed by uploading a folder (kild up --static ./dist, or drop it on the Deployments tab).", "x-ui": x{"widget": "connection", "icon": "svgl:github", "placeholder": "github.com/owner/repo", "group": "Source", "order": 1}},
@@ -70,7 +72,8 @@ var staticSchema = mustJSON(map[string]any{
 		"domains": x{"x-kild-impact": "restart", "type": "array", "title": "Public domains", "items": x{"type": "object", "properties": x{
 			"kind": x{"type": "string", "enum": []string{"generated", "custom", "tunnel"}}, "host": x{"type": "string"}, "exposure": x{"type": "string"}, "via": x{"type": "string"},
 		}}, "x-ui": x{"widget": "domains", "group": "Networking", "order": 1}},
-		"analytics": analyticsProp,
+		"analytics":  analyticsProp,
+		"timeTravel": timeTravelProperty,
 	},
 })
 

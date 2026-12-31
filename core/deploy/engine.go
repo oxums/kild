@@ -358,6 +358,9 @@ type Request struct {
 	Revision int64
 	Resource string // resource id
 	Title    string
+	// Deleted is what the same change deleted, by name. That stopped when the
+	// change was applied, before this deployment began to start.
+	Deleted []string
 	// Source details when a push triggered it.
 	CommitSha, CommitMessage, Author, Branch string
 	PRNumber                                 string
@@ -382,7 +385,7 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 		return nil, fmt.Errorf("resource %s: %w", req.Resource, store.ErrNotFound)
 	}
 	sp := specOf(r)
-	snap := &Snapshot{Resource: r, Title: req.Title, ProjectID: req.Env.ProjectID, CommitSha: req.CommitSha,
+	snap := &Snapshot{Resource: r, Title: req.Title, Deleted: req.Deleted, ProjectID: req.Env.ProjectID, CommitSha: req.CommitSha,
 		Hostname: domain.NetworkName(req.Doc, req.Resource), Image: firstOf(req.Image, sp.Source.Image), Trigger: triggerOf(ctx, req)}
 	if repo := firstOf(req.Repo, sp.Source.Repo); repo != "" {
 		snap.Repo = strings.TrimPrefix(strings.TrimPrefix(repo, "https://"), "http://")
@@ -561,7 +564,7 @@ func (e *Engine) Rollback(ctx context.Context, tx store.Tx, target *domain.Deplo
 	if err := e.oldData(ctx, tx, target); err != nil { // travel_seam.go
 		return nil, err
 	}
-	snap.Title, snap.Error, snap.Trigger = title, "", TriggerRollback
+	snap.Title, snap.Error, snap.Trigger, snap.Deleted = title, "", TriggerRollback, nil
 	return e.insert(ctx, tx, target.EnvironmentID, target.ResourceID, domain.NewID(domain.PrefixDeployment), target.Revision, &snap, target.ID, "")
 }
 

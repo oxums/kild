@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Copy, Lock, Plus } from "lucide-react";
 import { useState } from "react";
-import { actionItem } from "@/actions/registry";
+import { actionCtx, actionItem, getAction } from "@/actions/registry";
 import { useAppContext } from "@/app/context";
 import { useProjects } from "@/api/queries";
 import { environmentMention, mentionItem, projectMention } from "@/assistant/mention-menu";
@@ -97,6 +97,9 @@ export function ProjectEnvSelector() {
     actionItem("gates.schedule"),
     { kind: "separator" },
     actionItem("env.history"),
+    actionItem("env.points"),
+    actionItem("env.point"),
+    ...(getAction("env.undoTravel")?.when?.(actionCtx()) ? [actionItem("env.undoTravel")] : []),
     actionItem("env.lifetime"),
     actionItem("env.sleepSchedule"),
     actionItem("env.sleepNow"),

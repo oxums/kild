@@ -55,23 +55,23 @@ export function offsetText(t: number, tz: string): string {
 export const rfc3339 = (t: number, tz: string) => toWall(t, tz) + offsetText(t, tz);
 
 const fmts = new Map<string, Intl.DateTimeFormat>();
-function fmt(tz: string, day: boolean) {
+function fmt(tz: string, day: "" | "day" | "year") {
   const k = `${tz}|${day}`;
   let f = fmts.get(k);
   if (!f) {
-    f = new Intl.DateTimeFormat(undefined, { timeZone: tz, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", ...(day && { weekday: "short", day: "numeric", month: "short" }) });
+    f = new Intl.DateTimeFormat(undefined, { timeZone: tz, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", ...(day && { day: "numeric", month: "short", ...(day === "year" ? { year: "numeric" } : { weekday: "short" }) }) });
     fmts.set(k, f);
   }
   return f;
 }
 /** "14:02:07" */
-export const clock = (t: number, tz: string) => fmt(tz, false).format(t);
-/** "Mon 21 Dec, 14:02:07" */
-export const stamp = (t: number, tz: string) => fmt(tz, true).format(t);
+export const clock = (t: number, tz: string) => fmt(tz, "").format(t);
+/** "Mon 21 Dec, 14:02:07"; with its year instead of the weekday when that is another one than now's. */
+export const stamp = (t: number, tz: string, now = Date.now()) => fmt(tz, toWall(t, tz).slice(0, 4) === toWall(now, tz).slice(0, 4) ? "day" : "year").format(t);
 /** The time alone today, with its day otherwise; with its offset in the hour that clocks going back repeat. */
 export function shortStamp(t: number, tz: string, now: number): string {
   const wall = toWall(t, tz);
-  const s = wall.slice(0, 10) === toWall(now, tz).slice(0, 10) ? clock(t, tz) : stamp(t, tz);
+  const s = wall.slice(0, 10) === toWall(now, tz).slice(0, 10) ? clock(t, tz) : stamp(t, tz, now);
   return instantsOf(wall, tz)?.length === 2 ? `${s} ${offsetText(t, tz)}` : s;
 }
 

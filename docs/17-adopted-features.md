@@ -150,8 +150,8 @@ Off by default, turned on per database. Needs a volume driver with copy-on-write
 
 ### Environment history and time travel (P2b view, P4b data)
 
-- **P2b**: a timeline on every environment. Scrubbing it shows the canvas, settings, variables (names and changed markers, not secret values) and deployments as they were at that moment. It is read from the revision chain, so it costs almost nothing to build. "Restore configuration to this point" creates a normal changeset.
-- **P4b**: "restore everything to this point", which also brings volumes and databases back using snapshots and point-in-time recovery. Shown only when every stateful resource in the environment can do it.
+- **P2b**: a timeline on every environment. Scrubbing it shows the canvas, settings, variables (names and changed markers, not secret values) and deployments as they were at that moment. It is read from the revision chain, so it costs almost nothing to build. "Restore settings" creates a normal changeset.
+- **P4b**: going back with the data too (D379), using snapshots and point-in-time recovery: as a copy, or in place with an undo. Offered only when every stateful resource in the environment can do it or is marked to stay as it is; otherwise each one that can't is named, with its fix.
 
 ### Environment lifetimes (P2b)
 

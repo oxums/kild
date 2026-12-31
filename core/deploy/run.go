@@ -726,6 +726,9 @@ func (e *Engine) restartJob(ctx context.Context, job *domain.Job) error {
 	if err := e.restartReplicas(ctx, d, &snap, nil); err != nil {
 		return err
 	}
+	if cur, err := e.st.GetDeployment(ctx, d.ID); err == nil && cur.State != domain.DeployActive {
+		return nil // it was paused meanwhile: it did not restart
+	}
 	return e.st.Tx(ctx, func(tx store.Tx) error {
 		return tx.Emit(activity.Event(ctx, snap.ProjectID, activity.Entry{Kind: activity.DeployRestarted, EnvironmentID: d.EnvironmentID,
 			ResourceID: d.ResourceID, DeploymentID: d.ID, Revision: d.Revision, Text: "Restarted " + resName(&snap)}))

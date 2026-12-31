@@ -179,6 +179,7 @@ var mcpDocs = []struct{ key, title, file string }{
 	{"cli", "CLI reference", "reference/cli/index.md"},
 	{"troubleshooting", "Troubleshooting", "guides/troubleshooting.mdx"},
 	{"errors", "Errors found in logs", "guides/errors.mdx"},
+	{"travel", "Time travel", "guides/time-travel.mdx"},
 }
 
 // toolDocs is the page a tool's description links.

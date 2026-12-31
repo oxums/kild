@@ -190,8 +190,9 @@ func init() {
 		Use:   "restore <revision>",
 		Short: "Stage an environment's configuration as it was at a revision",
 		Long: `Stages the difference into your draft: review it, then apply and deploy as usual.
-Nothing changes until then, and data is not rolled back. When the restore removes
-services, repeat with --confirm <environment name>.`,
+Nothing changes until then. Data is not rolled back, but a volume that somebody
+exchanged since comes back, with what is in it: it says who gets one. When the
+restore removes something, repeat with --confirm <environment name>.`,
 		Example: "  kild environment restore 41",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -203,14 +204,28 @@ services, repeat with --confirm <environment name>.`,
 			if err != nil {
 				return err
 			}
-			if err := c.do(cmd.Context(), http.MethodPost, envPath(e.ID, "/history/"+strconv.FormatInt(n, 10)+"/restore"), nil, map[string]any{"confirm": restConfirm}, nil); err != nil {
+			path := envPath(e.ID, "/history/"+strconv.FormatInt(n, 10)+"/restore")
+			var plan struct {
+				Swapped []string `json:"swapped"`
+				Empty   []string `json:"empty"`
+			}
+			if err := c.do(cmd.Context(), http.MethodGet, path, nil, nil, &plan); err != nil {
+				return err
+			}
+			if len(plan.Swapped) > 0 {
+				stdout.step("volume", gWarn, "Get another one, with its data: "+sanitize(strings.Join(plan.Swapped, ", ")))
+			}
+			if len(plan.Empty) > 0 {
+				stdout.step("data", gWarn, "Back, maybe without their old data: "+sanitize(strings.Join(plan.Empty, ", ")))
+			}
+			if err := c.do(cmd.Context(), http.MethodPost, path, nil, map[string]any{"confirm": restConfirm}, nil); err != nil {
 				return err
 			}
 			stdout.step("staged", gOK, fmt.Sprintf("revision %d of %s is in your draft: review and apply it in the dashboard", n, e.Name))
 			return nil
 		},
 	}
-	restCmd.Flags().StringVar(&restConfirm, "confirm", "", "the environment's name, when restoring removes services")
+	restCmd.Flags().StringVar(&restConfirm, "confirm", "", "the environment's name, when restoring removes something")
 	add(restCmd, &restEnv)
 
 	var brEnv, brFrom, brConfirm string

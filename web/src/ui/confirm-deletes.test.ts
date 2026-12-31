@@ -25,6 +25,12 @@ it("asks about nodes that are cut off in their own words", async () => {
   expect(vi.mocked(confirm).mock.calls[0]![0]).toMatchObject({ title: "Cut nodes off?", confirmLabel: "Save and cut off", danger: true });
 });
 
+it("asks with words of its own where they are given", async () => {
+  vi.mocked(confirm).mockResolvedValueOnce(true);
+  await confirmDeletes(refuses(), { about: "Nightly.", title: "Stop keeping it?", confirmLabel: "Stop" });
+  expect(vi.mocked(confirm).mock.calls[0]![0]).toMatchObject({ title: "Stop keeping it?", confirmLabel: "Stop", body: "Nightly. This deletes 2 backups of db. That can't be undone." });
+});
+
 it("leaves other refusals to the caller", async () => {
   await expect(confirmDeletes(refuses("Confirmation required"))).rejects.toMatchObject({ status: 428 });
   expect(confirm).not.toHaveBeenCalled();

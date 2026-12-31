@@ -58,6 +58,7 @@ type Point struct {
 	Wide          bool      `json:"wide" doc:"Its parts are further apart than timetravel.max_spread."`
 	By            string    `json:"by,omitempty" doc:"Who took it."`
 	Run           string    `json:"run,omitempty" doc:"The run it was taken for."`
+	Deployment    string    `json:"deploymentId,omitempty" doc:"The deployment it was taken right before. Those that were made together with it share it."`
 }
 
 // Part is the data of one volume or key-value store in a point.
@@ -303,6 +304,15 @@ func (m *Manager) wait(envID string, failed error) {
 	}
 }
 
+// Again takes the point that is due now, also when the last one failed a moment
+// ago: somebody saved the schedule.
+func (m *Manager) Again(envID string) {
+	m.mu.Lock()
+	delete(m.later, envID)
+	m.mu.Unlock()
+	m.Wake()
+}
+
 // claim makes the caller the only one who works with an environment's points.
 func (m *Manager) claim(ctx context.Context, envID string) (func(), error) {
 	for {
@@ -373,7 +383,7 @@ func (m *Manager) noted(ctx context.Context, p *place, pt *Point, failed error) 
 		x = asProblem(failed, "point_failed", "The last point could not be taken")
 	case len(pt.Missed) > 0:
 		title = "Points of " + p.env.Name + " are not complete"
-		x = problem("point_incomplete", "The last point does not have everything", lacking(pt), "Fix that, or pick what a point has under Resources in a point (timetravel.resources).", nil)
+		x = problem("point_incomplete", "The last point does not have everything", lacking(pt), "Fix that, or pick what a point has under Data in a point (timetravel.resources).", nil)
 	case was.Paused == nil && was.Failed == nil:
 		return nil
 	}
@@ -446,14 +456,23 @@ func (m *Manager) BeforeDeploy(ctx context.Context, d *domain.Deployment) error 
 	defer cancel()
 	done, err := m.claim(sub, envID)
 	if err != nil {
-		return problem("point_failed", "The point could not be taken", "Another one is still being taken after "+limit.String()+" (timetravel.point.timeout).", "Look at the points: kild environment travel list", err)
+		return problem("point_failed", "The point could not be taken", "Another one is still being taken after "+Length(limit)+" (timetravel.point.timeout).", "Look at the points: kild environment travel list", err)
 	}
 	defer done()
 	list, err := m.Points(ctx, envID)
-	if err != nil || slices.ContainsFunc(list, func(x *Point) bool { return x.State == PointDone && !x.At.Before(d.CreatedAt) }) {
+	if err != nil {
 		return err
 	}
-	pt, err := m.take(ctx, p, Point{Reason: ByDeploy})
+	for _, x := range list {
+		if x.State != PointDone || x.Deployment == "" || x.At.Before(d.CreatedAt) {
+			continue
+		}
+		// One that was made later and built at the same time has another moment before it.
+		if a, err := m.Store.GetDeployment(ctx, x.Deployment); err == nil && a.CreatedAt.Sub(d.CreatedAt).Abs() <= setMaxSpread.Get(m.Config, p.chain) {
+			return nil
+		}
+	}
+	pt, err := m.take(ctx, p, Point{Reason: ByDeploy, Deployment: d.ID})
 	if err == nil && slices.ContainsFunc(pt.Missed, func(x Missed) bool { return x.Resource == d.ResourceID }) {
 		return problem("point_incomplete", "The point from before this deployment does not have its data", lacking(pt), "Fix that before the next one.", nil)
 	}
@@ -482,9 +501,9 @@ func (m *Manager) take(ctx context.Context, p *place, want Point) (*Point, error
 	if err != nil {
 		return nil, err
 	}
-	var only []string
+	var list []string
 	if want.Run == "" { // the way back from a run needs all there is
-		only = listed(SetResources.Get(m.Config, p.chain))
+		list = listed(SetResources.Get(m.Config, p.chain))
 	}
 	pt := want
 	pt.ID, pt.ProjectID, pt.EnvironmentID, pt.Revision, pt.State, pt.At = domain.NewID("tpt"), p.proj.ID, p.env.ID, head.Number, PointTaking, m.now()
@@ -493,7 +512,7 @@ func (m *Manager) take(ctx context.Context, p *place, want Point) (*Point, error
 	var cannot []string
 	for _, t := range things {
 		switch {
-		case t.Stays, len(only) > 0 && !slices.Contains(only, t.Resource):
+		case !chosen(list, t.Resource), t.Stays && !t.points && !t.unsure: // the data of what stays is in there where it can be: the mark may go again
 		case t.unsure: // it may have data, and a point that says nothing of it would look complete
 			pt.Missed = append(pt.Missed, Missed{Resource: t.Resource, Name: t.Name, Why: t.Why})
 		case !t.points:
@@ -546,7 +565,7 @@ func (m *Manager) take(ctx context.Context, p *place, want Point) (*Point, error
 		return nil, err
 	}
 	if len(pt.Parts) == 0 || ctx.Err() != nil {
-		why := "It took longer than " + setPoint.Get(m.Config, p.chain).String() + " (timetravel.point.timeout)."
+		why := "It took longer than " + Length(setPoint.Get(m.Config, p.chain)) + " (timetravel.point.timeout)."
 		if len(pt.Missed) > 0 {
 			why = lacking(&pt)
 		}
@@ -825,7 +844,32 @@ func (m *Manager) Point(ctx context.Context, st store.Ops, envID, id string) (*P
 
 var errTaking = problem("point_taking", "That point is being taken", "It is not finished.", "Try again in a moment: kild environment travel list shows when it is done.", store.ErrConflict)
 
-// Mark names a point or keeps it from being deleted.
+// Drops says whether the next look deletes a point that is kept once nobody
+// keeps it any more.
+func (m *Manager) Drops(ctx context.Context, envID, id string) (bool, error) {
+	p, err := m.placeOf(ctx, m.Store, envID)
+	if err != nil {
+		return false, err
+	}
+	list, err := m.Points(ctx, envID)
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(list, func(x *Point) bool { return x.ID == id && x.Kept })
+	if i < 0 {
+		return false, nil
+	}
+	runs, err := all[run](ctx, m.Store, KindRun, envID)
+	if err != nil {
+		return false, err
+	}
+	list[i].Kept = false
+	over := expired(list, retention(m.Config, p.chain), backup.Timezone(m.Config, p.chain), func(x *Point) bool { return m.needed(x, runs) })
+	return slices.Contains(over, list[i]), nil
+}
+
+// Mark names a point or keeps it from being deleted. One that nobody keeps any
+// more goes at once when the schedule has no room for it.
 func (m *Manager) Mark(ctx context.Context, envID, id string, name *string, keep *bool) (*Point, error) {
 	var p *Point
 	err := m.Store.Tx(ctx, func(tx store.Tx) (err error) {
@@ -846,6 +890,9 @@ func (m *Manager) Mark(ctx context.Context, envID, id string, name *string, keep
 		}
 		return m.savePoint(ctx, tx, p)
 	})
+	if err == nil && !p.Kept {
+		m.Wake()
+	}
 	return p, err
 }
 
@@ -932,10 +979,21 @@ func (m *Manager) savePoint(ctx context.Context, tx store.Tx, p *Point) error {
 // storeOf is the store a key-value resource has its keys in.
 func (m *Manager) storeOf(ctx context.Context, resID string) (string, error) {
 	rec, err := m.Stores.Record(ctx, resID)
-	if err != nil {
+	if errors.Is(err, store.ErrNotFound) { // just added, or its component is away
+		return "", problem("", "", "Kild has not made this store yet. Take a point again in a moment.", "", err)
+	} else if err != nil {
 		return "", err
 	}
 	return rec.StoreID(), nil
+}
+
+// chosen says whether list, the value of timetravel.resources, has a resource:
+// it names it, or it only names others that are left out.
+func chosen(list []string, id string) bool {
+	if slices.Contains(list, "-"+id) {
+		return false
+	}
+	return slices.Contains(list, id) || !slices.ContainsFunc(list, func(x string) bool { return !strings.HasPrefix(x, "-") })
 }
 
 func listed(s string) (out []string) {

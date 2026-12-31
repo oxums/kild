@@ -1,9 +1,11 @@
 package timetravel
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -19,7 +21,8 @@ import (
 // The only place that deletes data of a run. It is called for one that ended,
 // again and again until nothing is left, and keeps everything it isn't sure of:
 // what the settings or a deployment use, what anything was deployed on since,
-// what has a snapshot, and all of it while something can still be undone.
+// what lay in the project at the moment a later run went back to, what has a
+// snapshot, and all of it while something can still be undone.
 
 // clean deletes what a run that ended left behind, once its time is over.
 func (m *Manager) clean(ctx context.Context, r *run) error {
@@ -64,6 +67,17 @@ func (m *Manager) clean(ctx context.Context, r *run) error {
 		if slices.ContainsFunc(runs, func(x *run) bool { return x.ID != r.ID && (x.open() || m.held(x)) }) {
 			return nil // its undo brings settings back that name these volumes
 		}
+		_, today := left(runs, math.MaxInt64)
+		unsure := slices.ContainsFunc(runs, func(x *run) bool { return x.Mode == ModeBack && x.last() > r.last() && x.Work.Data == nil }) // from before Kild wrote that down
+		if _, err := m.Store.GetEnvironment(ctx, r.EnvironmentID); errors.Is(err, store.ErrNotFound) {
+			today, unsure = nil, false // it is deleted, and all its data goes
+		} else if err != nil {
+			return err
+		}
+		list = slices.DeleteFunc(slices.Clone(list), func(o old) bool { // a later one went back to when that was in the project, and nothing used it
+			d := today[today.of(o.Volume)]
+			return o.Volume != "" && (unsure || d.Volume == o.Volume && !d.Out)
+		})
 	}
 	late := m.forget(ctx, r) // first: a volume may have to stay for months, because a point lies on it
 	left, err := m.drop(ctx, r, list)
@@ -357,6 +371,81 @@ func (m *Manager) Holds(ctx context.Context, envID, resID string) (string, error
 	return envID, nil
 }
 
+// Restore is the settings of an older revision for an environment that keeps its
+// data, and the names of what gets another volume than it has today (or had
+// last, when it was deleted), with what is in that one (see restored), or does
+// without the one that has its data today.
+func Restore(ctx context.Context, st store.Ops, envID string, then *domain.Revision, now *domain.Document) (next *domain.Document, swapped []string, err error) {
+	runs, err := all[run](ctx, st, KindRun, envID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var was, is layout                         // only read when something had another volume then, or none
+	same := func(a, b *domain.Document) bool { // all of a is there in b
+		for id, r := range a.Resources {
+			if slices.ContainsFunc(r.Volumes, func(v domain.VolumeAttachment) bool { return at(b.Resources[id], v.MountPath) != v.Volume }) {
+				return false
+			}
+		}
+		return true
+	}
+	if !same(then.Document, now) || !same(now, then.Document) {
+		if was, is, err = layouts(ctx, st, envID, runs, then.Number, math.MaxInt64, now); err != nil {
+			return nil, nil, err
+		}
+	}
+	next, swapped = restored(then.Document, now, was, is, touched(runs)), []string{}
+	for _, id := range sortedIDs(next) {
+		r, last := next.Resources[id], now.Resources[id]
+		other := func(v domain.VolumeAttachment) bool { return now.Resources[v.Volume] != nil && !has(last, v) }
+		if last == nil && slices.ContainsFunc(r.Volumes, other) {
+			rev, err := st.LastRevisionWith(ctx, envID, id)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return nil, nil, err
+			} else if err == nil && !passed(runs, rev.Number) {
+				last = rev.Document.Resources[id]
+			}
+		}
+		without := func(v domain.VolumeAttachment) bool {
+			today := is[was.of(v.Volume)].Volume
+			return mounted(now, today) && !mounted(next, today)
+		}
+		if slices.ContainsFunc(r.Volumes, other) || then.Document.Resources[id] != nil && slices.ContainsFunc(then.Document.Resources[id].Volumes, without) {
+			swapped = append(swapped, r.Name)
+		}
+	}
+	slices.Sort(swapped)
+	return next, swapped, nil
+}
+
+// passed says that today's settings don't come from those of a revision: a run
+// went back to before them since, or they were undone.
+func passed(runs []*run, number int64) bool {
+	return slices.ContainsFunc(runs, func(r *run) bool {
+		return r.Work.After <= number && number < r.Work.Back || r.What == Everything && r.Work.Back == 0 && r.Work.Revision < number && number < r.Work.After
+	})
+}
+
+// touched are the volumes that runs made, copied or took out of use.
+func touched(runs []*run) map[string]bool {
+	out := map[string]bool{}
+	for _, r := range runs {
+		for _, it := range r.Items {
+			for _, c := range it.Copies {
+				out[c.New], out[c.Volume], out[c.Place] = true, true, true
+			}
+		}
+		for _, o := range r.Work.Old {
+			out[o.Volume] = true
+		}
+	}
+	delete(out, "")
+	return out
+}
+
+// last is the revision of the last settings that a run wrote. 0: it wrote none.
+func (r *run) last() int64 { return max(r.Work.After, r.Work.Back) }
+
 // Images are the deployments whose images an open run or an undo needs, for the registry's cleanup.
 func (m *Manager) Images(ctx context.Context) ([]string, error) {
 	runs, err := all[run](ctx, m.Store, KindRun)
@@ -380,8 +469,8 @@ func (m *Manager) Images(ctx context.Context) ([]string, error) {
 }
 
 // OldDeployment says why nobody can roll back to a deployment: the environment
-// went back in time since, or that was undone, and it would run on data that is
-// out of use and gets deleted.
+// went back in time since, or that was undone, and it would run on other data
+// than what the resource has today.
 func (m *Manager) OldDeployment(ctx context.Context, st store.Ops, d *domain.Deployment) error {
 	vols := deploy.ReadSnapshot(d).Volumes
 	if len(vols) == 0 {
@@ -395,32 +484,60 @@ func (m *Manager) OldDeployment(ctx context.Context, st store.Ops, d *domain.Dep
 	if err != nil {
 		return err
 	}
+	since := slices.DeleteFunc(slices.Clone(runs), func(r *run) bool {
+		return r.last() <= d.Revision || slices.ContainsFunc(runs, func(x *run) bool { // or it was undone, with all since a moment after the deployment
+			return d.Revision < x.Work.After && x.Work.After <= r.last() && r.last() < x.Work.Back
+		})
+	})
+	if len(since) == 0 {
+		return nil
+	}
+	slices.SortFunc(since, func(a, b *run) int { return cmp.Compare(a.last(), b.last()) })
+	was, is, err := layouts(ctx, st, d.EnvironmentID, runs, d.Revision, head.Number, head.Document)
+	if err != nil {
+		return err
+	}
+	from, _ := left(runs, math.MaxInt64)
 	now := head.Document.Resources[d.ResourceID]
+	loses := now != nil && slices.ContainsFunc(now.Volumes, func(a domain.VolumeAttachment) bool { // something of today, which the deployment does not have
+		return !slices.ContainsFunc(vols, func(v deploy.Mount) bool { return v.VolumeID == a.Volume })
+	})
 	for _, v := range vols {
-		if now != nil && slices.ContainsFunc(now.Volumes, func(a domain.VolumeAttachment) bool { return a.Volume == v.VolumeID }) {
+		place := mount{d.ResourceID, v.MountPath}
+		x := is[is.of(v.VolumeID)]
+		if at(now, v.MountPath) == v.VolumeID || is.today(was, v.VolumeID, place) == v.VolumeID && !x.Out && (!loses || x.at(place) >= from) { // somebody put it there after the last run
 			continue
 		}
-		for _, r := range runs {
-			if !r.touched(v.VolumeID) {
-				continue
+		data := was.of(v.VolumeID)
+		i := slices.IndexFunc(since, func(r *run) bool { // which gave it another one, or took it out of use
+			_, l := left([]*run{r}, math.MaxInt64)
+			x, ok := l[data]
+			if r.leaves(v.VolumeID) || ok && x.Volume != v.VolumeID {
+				return true
+			} else if !ok || !loses || x.last().Revision == r.last() { // it left it in use
+				return false
 			}
-			fix := "To run its version on the data of now, deploy its commit or image as a new deployment."
-			if r.undoable(m.now()) {
-				fix = "To have the settings and the data from before again, undo that: kild environment travel undo " + r.ID + ". " + fix
-			}
-			return problem("other_data", "That deployment had other data", fmt.Sprintf("%s went back in time since (%s), and the volume %s of that deployment is out of use. Kild deletes it, and what was written to it would be lost.", r.IntoName, r.At.UTC().Format(time.RFC3339), v.Name), fix, store.ErrConflict)
+			before, err := st.GetRevision(ctx, d.EnvironmentID, r.last()-1)
+			return err != nil || mounted(before.Document, v.VolumeID) // else the run found it unused, and changed nothing
+		})
+		if i < 0 {
+			continue
 		}
+		r := since[i]
+		why := "the data of now is on another volume than the one that deployment had at " + v.MountPath + "."
+		if !mounted(head.Document, v.VolumeID) && r.leaves(v.VolumeID) {
+			why = "the volume " + v.Name + " of that deployment is out of use. Kild deletes it, and what was written to it would be lost."
+		}
+		fix := "To run its version on the data of now, deploy its commit or image as a new deployment."
+		if r.undoable(m.now()) {
+			fix = "To have the settings and the data from before again, undo that: kild environment travel undo " + r.ID + ". " + fix
+		}
+		return problem("other_data", "That deployment had other data", fmt.Sprintf("%s went back in time since (%s), and %s", r.IntoName, r.At.UTC().Format(time.RFC3339), why), fix, store.ErrConflict)
 	}
 	return nil
 }
 
-// touched says that a run in place made a volume, or took it out of use.
-func (r *run) touched(volume string) bool {
-	if r.Mode != ModeBack || r.Work.After == 0 {
-		return false
-	}
-	return slices.ContainsFunc(r.Work.Old, func(o old) bool { return o.Volume == volume }) ||
-		slices.ContainsFunc(r.Items, func(it *Item) bool {
-			return slices.ContainsFunc(it.Copies, func(c Copy) bool { return c.New == volume })
-		})
+// leaves says that a run took a volume out of use, and deletes it when its time is over.
+func (r *run) leaves(volume string) bool {
+	return slices.ContainsFunc(r.Work.Old, func(o old) bool { return o.Volume == volume })
 }

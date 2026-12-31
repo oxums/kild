@@ -7,7 +7,7 @@
 //
 // runUpload is pure apart from its dependencies (tested in upload.test.ts);
 // deployToSite wires it to the API, the settings and the progress store.
-import { ApiError } from "@/api/api";
+import { ApiError, retryable } from "@/api/api";
 import type { PackFile } from "@/lib/pack";
 import type { CommitView, Entry, StaticApi, UploadView } from "./api";
 
@@ -99,12 +99,6 @@ export async function pool<T, R>(items: readonly T[], n: number, fn: (item: T, i
   const bad = settled.find((s) => s.status === "rejected");
   if (bad) throw (bad as PromiseRejectedResult).reason;
   return out;
-}
-
-/** Whether sending again can help: the network, a timeout, a busy or failing server. */
-export function retryable(e: unknown): boolean {
-  if (!(e instanceof ApiError)) return !(e instanceof DOMException && e.name === "AbortError");
-  return e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500;
 }
 
 /** The wait before try number `attempt` (1 = the first retry): base·2^(attempt-1), at most max; Retry-After wins when longer. */

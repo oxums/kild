@@ -111,6 +111,10 @@ message Capabilities {
   bool shared = 9;
   bool transfer = 10; // Export and Import work
   bool snapshot_group = 11; // SnapshotGroup works
+  // SnapshotGroup takes them all in one step, so they show the same moment: what
+  // a database with files on several volumes needs. False, the safe answer: one
+  // after the other.
+  bool snapshot_atomic = 12;
 }
 
 message GetCapabilitiesRequest {}

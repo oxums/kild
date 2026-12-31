@@ -691,6 +691,11 @@ func TestDeletedInSwitch(t *testing.T) {
 	if x.KeptUntil == nil || len(r.v.all()) != 5 {
 		t.Fatalf("kept until %v, volumes %q", x.KeptUntil, r.v.all())
 	}
+	// Another run came after it, from before Kild wrote down where data is.
+	later, err := r.m.load(r.ctx, r.st, id)
+	must(t, err)
+	later.ID, later.Work.After, later.Work.Data, later.Work.Clean = id+"x", later.last()+1, nil, true
+	must(t, put(r.ctx, r.st, KindRun, later.ID, r.env.ID, later))
 	r.week(id)
 	if v := r.v.all(); len(v) != 0 {
 		t.Fatalf("volumes: %q", v)

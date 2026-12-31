@@ -337,6 +337,9 @@ func snapshotGroup(t *T) {
 		got[0].GetCreatedAtMs() == 0 || res.Msg.SpreadMs < 0 {
 		t.Errorf("SnapshotGroup answered %v with a spread of %d ms, want %s of %s and %s of %s, in the order asked", got, res.Msg.SpreadMs, one, a.VolumeId, two, b.VolumeId)
 	}
+	if atomic := caps.Msg.Capabilities.GetSnapshotAtomic(); atomic != (res.Msg.SpreadMs == 0) {
+		t.Errorf("snapshotAtomic is %v and the spread is %d ms: 0 is for all of them in one step, and for nothing else", atomic, res.Msg.SpreadMs)
+	}
 	for v, want := range map[string]string{a.VolumeId: one, b.VolumeId: two} {
 		if got := listSnapshots(t, v, labels); len(got) != 1 || got[0].SnapshotId != want {
 			t.Errorf("ListSnapshots for %s after a group: %v, want %s with its labels", v, snapshotIDs(got), want)

@@ -1,21 +1,29 @@
-// envlife actions: history, lifetime, sleep schedule, sleep now, start,
-// branching. One behaviour for the palette, the environment pill's context
+// envlife actions: history, points in time, lifetime, sleep schedule, sleep now,
+// start, branching. One behaviour for the palette, the environment pill's context
 // menu and buttons; imported by ../actions.ts. Dialogs load lazily (LifeHost).
 import {
   AlarmClock,
+  Camera,
+  CalendarClock,
   Clock3,
   GitFork,
   Hourglass,
   Moon,
   Play,
+  RotateCcw,
   TimerReset,
 } from "lucide-react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { Environment } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { serverNow } from "@/live/client";
 import { errorText } from "@/panel/ops";
 import { toast } from "@/ui/toast";
+import type { Run, State } from "../travel/api";
+import { canUndo, deniedOf } from "../travel/logic";
+import { takePoint } from "../travel/ops";
+import { tk } from "../travel/queries";
 import { lifeApi, lifeKeys } from "./api";
 import { setLifeUi } from "./store";
 
@@ -31,6 +39,12 @@ const named = (c: ActionCtx, f: (n: string) => string, plain: string) => {
   const e = envOf(c);
   return e ? f(e.name) : plain;
 };
+
+/** The run that can be undone, once the canvas has asked for the runs. */
+const undoable = (c: ActionCtx) =>
+  queryClient
+    .getQueryData<Run[]>(tk.runs(c.envId ?? ""))
+    ?.find((r) => canUndo(r, serverNow()));
 
 async function sleepWake(c: ActionCtx, wake: boolean) {
   const e = envOf(c);
@@ -75,6 +89,41 @@ registerActions([
     ],
     disabled: needEnv,
     run: (c) => setLifeUi({ history: { envId: c.envId! } }),
+  },
+  {
+    id: "env.point",
+    title: "Take a point in time",
+    group: "Environment",
+    icon: Camera,
+    keywords: ["snapshot", "backup", "restore point", "checkpoint", "save"],
+    disabled: (c) =>
+      needEnv(c) ||
+      deniedOf(queryClient.getQueryData<State>(tk.state(c.envId!))).take, // where the history was read
+    run: (c) => takePoint(c.envId!),
+  },
+  {
+    id: "env.points",
+    title: "Points in time…",
+    group: "Environment",
+    icon: CalendarClock,
+    keywords: ["time travel", "go back", "rollback", "restore", "schedule"],
+    disabled: needEnv,
+    run: (c) => setLifeUi({ history: { envId: c.envId!, list: "points" } }),
+  },
+  {
+    id: "env.undoTravel",
+    title: "Undo going back…",
+    group: "Environment",
+    icon: RotateCcw,
+    keywords: ["time travel", "revert", "restore"],
+    when: (c) => !!undoable(c),
+    run: (c) => {
+      const r = undoable(c);
+      if (r)
+        setLifeUi({
+          history: { envId: r.environmentId, run: r.id, ask: "undo" },
+        });
+    },
   },
   {
     id: "env.lifetime",

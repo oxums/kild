@@ -43,7 +43,7 @@ func (m *Manager) Switch(ctx context.Context, id string, onTx func(tx store.Tx, 
 	if err != nil {
 		return nil, err
 	}
-	m.poke()
+	m.Wake()
 	return &r.Run, nil
 }
 
@@ -141,15 +141,7 @@ func (m *Manager) still(ctx context.Context, r *run) error {
 // target is the settings a run in place switches to, and those of the moment (nil for only the data).
 func (m *Manager) target(ctx context.Context, r *run, now *domain.Revision) (next, then *domain.Document, err error) {
 	if r.What == OnlyData {
-		swaps := map[string]string{}
-		for _, it := range r.Items {
-			for _, c := range it.Copies {
-				if c.Place != "" {
-					swaps[c.Place] = c.New
-				}
-			}
-		}
-		return onlyData(now.Document, swaps, r.Work.Label), nil, nil
+		return onlyData(now.Document, r.swaps(), r.Work.Label), nil, nil
 	}
 	if then, err = m.settings(ctx, r); err != nil {
 		return nil, nil, err
@@ -253,6 +245,10 @@ func (m *Manager) turn(ctx context.Context, r *run, err error) error {
 	m.Logger.Warn("a switch goes back", "run", r.ID, "step", r.Step, "err", err)
 	x := asProblem(err, "switch_failed", r.IntoName+" could not go back to that moment")
 	_, serr := m.step(ctx, r.ID, Switching, func(r *run) {
+		if i := slices.IndexFunc(r.Services, func(s *Service) bool { return s.State == "failed" }); i >= 0 { // the way back gives it another deployment
+			s := *r.Services[i]
+			r.NotStarted = &s
+		}
 		r.State, r.Error, r.Work.Made = Undoing, x, nil
 		if r.Step = StepStop; r.Work.After == 0 { // nothing was changed yet
 			r.Step = StepStart
@@ -349,7 +345,7 @@ func (m *Manager) stop(ctx context.Context, r *run, doc *domain.Document, id str
 		}
 		why := strings.TrimSuffix(plain(err).Error(), ".") + "."
 		if sub.Err() != nil {
-			why = fmt.Sprintf("It did not end within %s (timetravel.stop.timeout): %s", limit, why)
+			why = fmt.Sprintf("It did not end within %s (timetravel.stop.timeout): %s", Length(limit), why)
 		}
 		return problem("not_stopped", name+" could not be stopped", why, fix, err)
 	}
@@ -407,6 +403,20 @@ func (m *Manager) apply(ctx context.Context, r *run) error {
 	if err != nil {
 		return err
 	}
+	runs, err := all[run](ctx, m.Store, KindRun, r.EnvironmentID)
+	if err != nil {
+		return err
+	}
+	was, is, err := layouts(ctx, m.Store, r.EnvironmentID, runs, r.Work.Revision, head.Number, head.Document)
+	if err != nil {
+		return err
+	}
+	if then != nil {
+		was.change(then, r.Work.Revision) // as they ran
+	}
+	kept := func(id string) bool { // as goBack does it
+		return Keeps(head.Document, id) || head.Document.Resources[id] == nil && then != nil && stays(then, id)
+	}
 	var records []kvs.Record
 	for _, it := range r.Items {
 		if it.Kind != domain.KindKV || len(it.Copies) == 0 {
@@ -423,12 +433,12 @@ func (m *Manager) apply(ctx context.Context, r *run) error {
 	}
 	return m.commit(ctx, r, Switching, doc, head.Number, "Went back to "+r.when(), records, func(tx store.Tx, r *run, rev int64, before map[string]*kvs.Record) error {
 		for _, it := range r.Items {
-			if err := m.carry(ctx, tx, r, it, head.Document.Resources[it.Resource]); err != nil {
+			if err := m.carry(ctx, tx, r, it, head.Document.Resources[it.Resource], was, is); err != nil {
 				return err
 			}
 		}
 		r.Step, r.Work.Before, r.Work.After, r.Work.Stores, r.Work.Made = StepStart, head.Number, rev, before, nil
-		r.Work.Old, r.Work.Loose = slices.Clone(unused), loose
+		r.Work.Old, r.Work.Loose, r.Work.Data = slices.Clone(unused), loose, r.lay(was, is, then, head.Document, doc, kept, rev)
 		for _, rec := range before { // where the keys from before are
 			if rec != nil {
 				r.Work.Old = append(r.Work.Old, old{Store: rec.StoreID()})
@@ -448,13 +458,15 @@ func (m *Manager) apply(ctx context.Context, r *run) error {
 
 // carry gives the new volumes of a resource the backup schedules of the ones
 // whose places they take. Those keep theirs, for the undo.
-func (m *Manager) carry(ctx context.Context, tx store.Tx, r *run, it *Item, now *domain.Resource) error {
+func (m *Manager) carry(ctx context.Context, tx store.Tx, r *run, it *Item, now *domain.Resource, was, is layout) error {
 	if it.Kind == domain.KindKV {
 		return nil
 	}
 	at := map[string]string{}
 	if now != nil {
-		at = places(it.mounts(), now.Volumes)
+		at = places(it.mounts(), now.Volumes, func(v domain.VolumeAttachment) string {
+			return is.today(was, v.Volume, mount{it.Resource, v.MountPath})
+		})
 	}
 	for _, c := range it.Copies {
 		if err := backup.CarryPolicy(ctx, tx, r.EnvironmentID, first(c.Place, at[c.Volume], c.Volume), c.New); err != nil {
@@ -782,11 +794,15 @@ func (m *Manager) run(ctx context.Context, r *run, state, id, name string, d *De
 		why = strings.TrimSuffix(why, ".") + "."
 		switch {
 		case !waits:
-			return errors.Join(problem("not_started", name+" did not start", why, "Its deployment's logs say more. Then start again.", err), set("failed", why))
+			then := "start again."
+			if r.Mode == ModeCopy { // that stays
+				then = "deploy it there."
+			}
+			return errors.Join(problem("not_started", name+" did not start", why, "Its deployment's logs say more. Then "+then, err), set("failed", why))
 		case r.Mode == ModeCopy: // nobody is without it meanwhile
 			return errors.Join(problem("waits", name+" does not run yet", why, "It starts by itself after that.", err), set("waiting", why))
 		case !m.now().Before(end):
-			return errors.Join(problem("not_started", name+" did not start", "It still waited after "+limit.String()+" (timetravel.wait.timeout): "+why, "Do what it waits for, then start again.", err), set("failed", why))
+			return errors.Join(problem("not_started", name+" did not start", "It still waited after "+Length(limit)+" (timetravel.wait.timeout): "+why, "Do what it waits for, then start again.", err), set("failed", why))
 		}
 		if why != told {
 			if err := set("waiting", why); err != nil {
@@ -840,6 +856,23 @@ func (m *Manager) finish(ctx context.Context, r *run) error {
 		}
 	}
 	was := r.State
+	var left, drops []string // as it is, by an undo
+	if was == Undoing && r.Work.ByHand && !r.Work.GaveUp {
+		before, err := m.Store.GetRevision(ctx, r.EnvironmentID, r.Work.Before)
+		if err != nil {
+			return err
+		}
+		head, err := m.Store.GetRevision(ctx, r.EnvironmentID, 0)
+		if err != nil {
+			return err
+		}
+		for _, id := range markedSince(before.Document, head.Document) {
+			name := head.Document.Resources[id].Name
+			if left = append(left, name); r.hadOther(before.Document, id) {
+				drops = append(drops, name)
+			}
+		}
+	}
 	r, err = m.step(ctx, r.ID, was, func(r *run) {
 		now, done := m.now(), r.DoneAt
 		r.Step, r.DoneAt = "", &now
@@ -867,7 +900,13 @@ func (m *Manager) finish(ctx context.Context, r *run) error {
 			r.DownFrom, r.DownTo, r.Work.Made = w.From, w.To, w.Made
 			r.Work.ByHand, r.Work.GaveUp, r.Work.Ran, r.Work.Went = false, false, nil, nil
 		case r.Work.ByHand:
-			r.State, r.KeptUntil = Undone, &until
+			if r.State, r.KeptUntil = Undone, &until; len(left) > 0 {
+				note := "Marked since, so left as it is: " + strings.Join(left, ", ") + "."
+				if len(drops) > 0 {
+					note += " What " + strings.Join(drops, ", ") + " had before is deleted with the rest."
+				}
+				r.Notes = append(r.Notes, note)
+			}
 		default:
 			if r.State = Failed; r.Work.After != 0 {
 				r.KeptUntil = &until
@@ -994,7 +1033,10 @@ func (m *Manager) copyOf(then *domain.Document, ids map[string]string, name stri
 // Since is what an undo takes back besides the run: what was changed after it.
 type Since struct {
 	Revisions  int      `json:"revisions" doc:"Changes of settings since."`
-	Resources  []string `json:"resources" nullable:"false" doc:"What was changed, added or deployed since, by name."`
+	Resources  []string `json:"resources" nullable:"false" doc:"What was changed or deployed since, by name."`
+	Added      []string `json:"added" nullable:"false" doc:"What was added since, by name. An undo removes it. Its volumes stay, and nothing uses them."`
+	Stays      []string `json:"stays" nullable:"false" doc:"What an undo leaves as it is, by name: somebody marked it since (config.timeTravel)."`
+	Drops      []string `json:"drops" nullable:"false" doc:"What of that had other data before the environment went back. It is deleted when undoKeepMs is over."`
 	UndoKeepMs int64    `json:"undoKeepMs" doc:"How long what was written since stays after an undo, in volumes beside the rest."`
 	Problem    *Problem `json:"problem" doc:"Why it can't be undone now, and how to fix that."`
 }
@@ -1010,7 +1052,7 @@ func (m *Manager) Newer(ctx context.Context, id string) (*Since, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Since{Resources: []string{}, UndoKeepMs: SetUndoKeep.Get(m.Config, p.chain).Milliseconds()}
+	out := &Since{Resources: []string{}, Added: []string{}, Stays: []string{}, Drops: []string{}, UndoKeepMs: SetUndoKeep.Get(m.Config, p.chain).Milliseconds()}
 	if err = m.canUndo(ctx, m.Store, r); err == nil {
 		_, err = m.undoFits(ctx, r, false)
 	}
@@ -1031,14 +1073,18 @@ func (m *Manager) Newer(ctx context.Context, id string) (*Since, error) {
 	if err != nil {
 		return nil, err
 	}
-	kept, err := m.kept(ctx, r, head.Document)
+	before, err := m.Store.GetRevision(ctx, r.EnvironmentID, r.Work.Before)
 	if err != nil {
 		return nil, err
+	}
+	kept := keptBy(before.Document, head.Document)
+	added := func(id string) bool { // what was there before comes back as it was then
+		return then.Document.Resources[id] == nil && before.Document.Resources[id] == nil && head.Document.Resources[id] != nil
 	}
 	out.Revisions = int(head.Number - then.Number)
 	named := map[string]bool{}
 	for _, x := range domain.Diff(then.Document, head.Document).Resources {
-		if !kept(x.ID) {
+		if !kept(x.ID) && !added(x.ID) {
 			named[x.Name] = true
 		}
 	}
@@ -1047,12 +1093,46 @@ func (m *Manager) Newer(ctx context.Context, id string) (*Since, error) {
 		return nil, err
 	}
 	for _, w := range list {
-		if w.Deployment != r.Work.Made[w.Resource] && !slices.ContainsFunc(r.Work.Was, func(b was) bool { return b.Deployment == w.Deployment }) {
+		if !added(w.Resource) && w.Deployment != r.Work.Made[w.Resource] && !slices.ContainsFunc(r.Work.Was, func(b was) bool { return b.Deployment == w.Deployment }) {
 			named[head.Document.Resources[w.Resource].Name] = true
 		}
 	}
 	out.Resources = append(out.Resources, slices.Sorted(maps.Keys(named))...)
+	for _, id := range markedSince(before.Document, head.Document) {
+		name := head.Document.Resources[id].Name
+		if out.Stays = append(out.Stays, name); r.hadOther(before.Document, id) {
+			out.Drops = append(out.Drops, name)
+		}
+	}
+	for _, id := range sortedIDs(head.Document) {
+		if x := head.Document.Resources[id]; added(id) && !kept(id) && x.Kind != domain.KindVolume && !isPart(x) {
+			out.Added = append(out.Added, x.Name)
+		}
+	}
 	return out, nil
+}
+
+// isPart says that a group is made of it, which goes and stays with its
+// database and is not named beside it.
+func isPart(x *domain.Resource) bool { return x.HA != nil && x.HA.Of != "" }
+
+// markedSince is what somebody marked after a run went back. An undo leaves it
+// as it is.
+func markedSince(before, now *domain.Document) (ids []string) {
+	for _, id := range sortedIDs(now) {
+		if stays(now, id) && !stays(before, id) && !isPart(now.Resources[id]) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// hadOther says that a run took data of a resource out of use.
+func (r *run) hadOther(before *domain.Document, id string) bool {
+	x := before.Resources[id]
+	return r.Work.Stores[id] != nil || x != nil && slices.ContainsFunc(x.Volumes, func(v domain.VolumeAttachment) bool {
+		return slices.ContainsFunc(r.Work.Old, func(o old) bool { return o.Volume == v.Volume })
+	})
 }
 
 // Undo takes a run back: the settings and the data from right before it. What
@@ -1081,6 +1161,11 @@ func (m *Manager) Undo(ctx context.Context, id, by string, onTx func(tx store.Tx
 		if err := m.Host.Busy(ctx, tx, r.EnvironmentID); err != nil {
 			return err
 		}
+		e, err := tx.GetEnvironment(ctx, r.EnvironmentID)
+		if err != nil {
+			return err
+		}
+		r.IntoName = e.Name // it may have been renamed since, and the news of the undo names it
 		now, err := tx.GetRevision(ctx, r.EnvironmentID, 0)
 		if err != nil {
 			return err
@@ -1112,7 +1197,7 @@ func (m *Manager) Undo(ctx context.Context, id, by string, onTx func(tx store.Tx
 	if err != nil {
 		return nil, err
 	}
-	m.poke()
+	m.Wake()
 	return &r.Run, nil
 }
 
@@ -1415,7 +1500,7 @@ func (m *Manager) again(ctx context.Context, r *run, err error) error {
 		return serr
 	}
 	if !told {
-		m.Notify(ctx, Notice{ProjectID: r.ProjectID, EnvironmentID: r.EnvironmentID, Event: "timetravel.failed", Bad: true, Title: r.IntoName + " is not back yet", Body: why})
+		m.Notify(ctx, Notice{ProjectID: r.ProjectID, EnvironmentID: r.EnvironmentID, Run: r.ID, By: []string{r.By, r.UndoneBy}, Event: "timetravel.failed", Bad: true, Title: r.IntoName + " is not back yet", Body: why})
 	}
 	return err
 }
@@ -1446,6 +1531,7 @@ func (m *Manager) revert(ctx context.Context, r *run) error {
 			}
 		}
 	}
+	made := len(unused)
 	for i, o := range unused {
 		if o.Volume != "" && o.Driver == "" && !o.Named && mounted(head.Document, o.Volume) { // it started empty: where that was is worth a question, but not the way back
 			if x, err := m.oldOf(ctx, r, head.Document, o.Volume); err == nil {
@@ -1477,8 +1563,22 @@ func (m *Manager) revert(ctx context.Context, r *run) error {
 		}
 		loose = append(loose, o)
 	}
+	was, err := m.Store.GetRevision(ctx, r.EnvironmentID, r.Work.Before)
+	if err != nil {
+		return err
+	}
+	runs, err := all[run](ctx, m.Store, KindRun, r.EnvironmentID)
+	if err != nil {
+		return err
+	}
+	before, is, err := layouts(ctx, m.Store, r.EnvironmentID, runs, r.Work.Before, head.Number, head.Document)
+	if err != nil {
+		return err
+	}
+	before.change(was.Document, r.Work.Before)
 	return m.commit(ctx, r, Undoing, doc, head.Number, "Undo: as before going back to "+r.when(), records, func(_ store.Tx, r *run, rev int64, _ map[string]*kvs.Record) error {
 		r.Step, r.Work.Back, r.Work.Old, r.Work.Loose, r.Work.Grouped = StepStart, rev, unused, loose, nil
+		r.Work.Undone = is.undo(before, was.Document, head.Document, doc, kept, unused[:made], rev)
 		for _, s := range r.Services {
 			if doc.Resources[s.Resource] == nil {
 				s.State = "gone"

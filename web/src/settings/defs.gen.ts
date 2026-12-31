@@ -673,6 +673,11 @@ export interface SettingValues {
   "ui.traces.name_width": number;
   "ui.traces.page_size": number;
   "ui.traces.row_height": number;
+  "ui.travel.cluster": number;
+  "ui.travel.news_for": number;
+  "ui.travel.quick_picks": string;
+  "ui.travel.snap": number;
+  "ui.travel.undo_bar": boolean;
   "ui.undo.depth": number;
   "ui.undo.toast_duration": number;
   "ui.update.history": number;
@@ -10670,6 +10675,79 @@ export const settingDefs: readonly SettingDef[] = [
     "unit": "px",
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.travel.cluster",
+    "kind": "int",
+    "default": 11,
+    "title": "Join close points",
+    "description": "Points nearer to each other than this on the time line are drawn as one, with their number. A click on it zooms in.",
+    "group": "ui.travel",
+    "scopes": [
+      "user"
+    ],
+    "min": 4,
+    "max": 60,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.travel.news_for",
+    "kind": "duration",
+    "default": 86400000,
+    "title": "News on the canvas",
+    "description": "How long the bar on the canvas tells that a copy is ready, or that going back did not work, until somebody closes it.",
+    "group": "ui.travel",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 604800000,
+    "step": 3600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.travel.quick_picks",
+    "kind": "string",
+    "default": "deploy, 1h, 1d",
+    "title": "Quick picks for going back",
+    "description": "Moments offered under the time line of an environment's history, separated by commas: deploy (right before the last deployment), or how long ago (m, h, d, w).",
+    "group": "ui.travel",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.travel.snap",
+    "kind": "int",
+    "default": 8,
+    "title": "Snap to points",
+    "description": "How close to a point in time the playhead snaps to it. Hold Alt, Ctrl or ⌘ to move it freely.",
+    "group": "ui.travel",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 40,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.travel.undo_bar",
+    "kind": "bool",
+    "default": true,
+    "title": "Undo on the canvas",
+    "description": "After an environment went back in time, a small bar on its canvas offers the undo for as long as there is one.",
+    "group": "ui.travel",
+    "scopes": [
+      "user"
+    ],
+    "client": true
   },
   {
     "key": "ui.undo.depth",

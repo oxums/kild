@@ -115,7 +115,7 @@ var (
 	timeTravelProperty = x{"x-kild-impact": "none", "type": "string", "title": "When going back in time", "enum": []string{"auto", timetravel.Stays}, "default": "auto",
 		"x-ui": x{"widget": "richselect", "group": "Time travel", "options": []x{
 			opt("auto", "Goes back too", "Its settings, version and data are as they were then. Without earlier data of it, the environment can't go back in place.", "Default", "accent"),
-			opt(timetravel.Stays, "Stays as it is when going back", "It keeps the settings, version and data of today. The plan names it every time."),
+			opt(timetravel.Stays, "Stays as it is when going back", "It keeps the settings, version and data of today, and the plan names it every time. A copy has it without its data."),
 		}}}
 )
 

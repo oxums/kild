@@ -93,6 +93,7 @@ export interface Environment {
   name: string;
   protected: boolean;
   headRevision: number;
+  createdAt?: string;
 }
 
 export type DeploymentState =

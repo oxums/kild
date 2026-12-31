@@ -91,7 +91,7 @@ export interface Presigned {
   expiresAt: ISODate;
 }
 
-export type SnapshotReason = "manual" | "backup" | "pre-restore";
+export type SnapshotReason = "manual" | "backup" | "pre-restore" | "pre-update" | "point";
 
 export interface Snapshot {
   id: ID;

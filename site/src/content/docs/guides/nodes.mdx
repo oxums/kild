@@ -221,11 +221,7 @@ Kild tries its own address every 10 minutes (`cluster.https.check_interval`) and
 
 If your server is on a [Tailscale](https://tailscale.com) network, a tailnet, **Add a node** has a third choice. It is TCP to the server's Tailscale address, so no port has to be open to the internet. Without Tailscale on the server nothing of this shows up.
 
-The other machine has to be on the same tailnet first:
-
-```sh
-curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up
-```
+A machine that is on no tailnet yet gets there with the same command. It asks first, installs Tailscale with Tailscale's own script, and prints a link to sign in with. Where nobody can answer, it stops before anything is installed and prints what to run. A machine that is on the tailnet already is asked nothing.
 
 Below **Tailscale**, Kild lists the Linux machines of your tailnet that are no nodes yet. Click one, and the node gets its name. The same in the CLI:
 
@@ -238,16 +234,62 @@ Kild picks Tailscale for you while one of these machines is online, unless you s
 
 **Being on the tailnet gives a machine no right in your Kild.** It needs the join command like any other, and proves who it is with its own certificate.
 
-As for TCP, the server listens on port 7443 at all of its addresses. To let nodes in over the tailnet alone, name its Tailscale address: `kild config set cluster.listen 100.64.0.2:7443`. Nodes on TCP cannot connect at another address then, and the setting has to follow when the server's Tailscale address changes.
-
 - **The tailnet's rules** have to let the machine reach TCP port 7443 of the server. Tailscale's own default does. If yours do not, Kild shows the rule that is missing. It goes under `grants` in the tailnet's access controls.
-- **Sign-ins run out.** Unless your tailnet sets another time, Tailscale signs a machine out after 180 days, and then the node is away until somebody signs it in again. Turn that off for the server and each node: in Tailscale's admin console under **Machines**, in the machine's menu, choose **Disable key expiry**. Machines with a tag stay signed in anyway.
+- **Sign-ins run out.** Unless your tailnet sets another time, Tailscale signs a machine out after 180 days, and then the node is away until somebody signs it in again. Kild shows a warning for nodes and for the server 14 days before (`cluster.tailscale.expiry_warning`). Turn that off for the server and each node: in Tailscale's admin console under **Machines**, in the machine's menu, choose **Disable key expiry**. Machines with a tag stay signed in anyway.
 - **The server's address may change**, when it is signed in as a new machine for example. Its nodes ask for the new one at the address of the dashboard. If HTTP is off for nodes, they only know the server's MagicDNS name: remove the old machine from the tailnet first, so that the new one gets it.
 - **A machine of somebody else's tailnet** can join once you share your server with them in Tailscale. The other way round it cannot: Tailscale lets a machine that is shared with you open no connection to yours, so Kild does not list it.
 - **In a container** (LXC, Docker), the host has to pass on `/dev/net/tun`. Without it, Tailscale runs in a mode that other programs cannot use. On Proxmox: `pct set <id> --dev0 /dev/net/tun`, then restart the container.
 - **Headscale** works the same way. The admin console is then the one of your own. Before version 0.29 it knows no `grants`: write the same rule under `acls`.
 
-Kild changes nothing in your tailnet, and removing a node leaves Tailscale on it as it was.
+Removing a node leaves Tailscale on it as it is, also where the command installed it. To take the machine off the tailnet too, run `sudo tailscale logout` there.
+
+#### Sign the machine in without a link
+
+Turn on **Sign the machine in to your tailnet** below **Tailscale**, or run:
+
+```sh
+kild nodes add berlin-1 --sign-in
+```
+
+The command then holds a key that Tailscale makes for it. Put `--yes` at the end of the command, and it asks nothing, for example in a cloud-init script.
+
+The key signs in one machine, once, and works no longer than the command. Kild shows it in the command and keeps it nowhere, and has Tailscale end it when the command was used or revoked. Until then, whoever has the command can bring one machine onto your tailnet, so treat it like a password.
+
+Kild needs access to Tailscale's API for this. You set that up once:
+
+1. In your tailnet's [access controls](https://login.tailscale.com/admin/acls), add two tags under `tagOwners`. If `tag:kild` is there already, leave its line as it is:
+
+   ```json
+   "tagOwners": {
+     "tag:kild": [],
+     "tag:kild-node": ["tag:kild"]
+   }
+   ```
+
+   A machine that Kild signs in belongs to `tag:kild-node`, not to a person, so its sign-in never runs out. `cluster.tailscale.tag` names another tag.
+2. If your rules do not let every machine reach every other, let `tag:kild-node` reach the server under `grants`, with your server's Tailscale address:
+
+   ```json
+   {"src": ["tag:kild-node"], "dst": ["100.64.0.2"], "ip": ["tcp:7443"]}
+   ```
+3. Under [Trust credentials](https://login.tailscale.com/admin/settings/trust-credentials), make an OAuth client with the scope **Auth Keys** (write) and the tag `tag:kild`. If Kild publishes services in your tailnet, give the client the scopes for that too.
+4. Put the client's ID and secret into the component **Tailscale** on the **Components** page.
+
+Without this, the switch is not there, and the machine signs in with a link. A tailnet that Headscale runs gets no key either: the command names your Headscale, and the machine shows a link.
+
+#### Let nodes in over the tailnet alone
+
+As for TCP, the server listens on port 7443 at all of its addresses. To open the port on the tailnet only, turn on **Tailscale only** beside **Node address** in the settings, or run:
+
+```sh
+kild config set cluster.listen tailscale
+```
+
+- Kild listens at the server's Tailscale addresses then, and at no other. It follows when they change. Whoever reaches such an address another way than over the tailnet is refused, and the server's log says who.
+- The port is the one in `cluster.listen.default`. If nodes use another one now, Kild says how to keep it before it saves.
+- A new command uses Tailscale, or HTTP where the dashboard has an https address.
+- **Nodes that come another way over TCP cannot come back** once their connection ends. Kild names them and asks before it saves. In `instance.yaml` and in environment variables nobody can be asked: there the log names them after the start. Move them first, to Tailscale or HTTP. Nodes on HTTP are not affected.
+- After a restart of the server the port opens as soon as Tailscale is there. While Tailscale is off, no node gets in over it, and Kild never opens another address instead.
 
 ### Change it later
 
@@ -444,7 +486,7 @@ Everything on this page can be done with an [API](/reference/api/) token:
 | `POST`, `DELETE` on the same path | Start a move, cancel it. Starting needs `?confirm=true` |
 | `DELETE /v1/environments/{env}/volumes/{id}/copies/{node}?confirm=true` | Delete an old copy |
 | `GET /v1/nodes` | The nodes, and under `listener` how machines connect: the ways there are, and in `tailscale` the machines of the tailnet that could become nodes. `fresh=true` asks Tailscale now instead of taking what Kild heard last |
-| `POST /v1/nodes/join-tokens` | The command that adds a machine. `via` is `tcp`, `http` or `tailscale`; for TCP, `server` names an address of the server and `keep` uses it for the next nodes too. `role` is what the machine will be for |
+| `POST /v1/nodes/join-tokens` | The command that adds a machine. `via` is `tcp`, `http` or `tailscale`; for TCP, `server` names an address of the server and `keep` uses it for the next nodes too. For Tailscale, `signIn` puts a key into the command that signs the machine in; `signInProblem` says why there is none. `role` is what the machine will be for |
 | `PUT /v1/nodes/{id}/role` | What a node is for: `services_and_builds`, `services` or `builds`. Letting it build needs `?confirm=true` |
 | `PATCH /v1/nodes/join-tokens/{id}` | `via: http` lets a machine that waits with this command go on over HTTP |
 | `PATCH /v1/nodes/{id}` | `region`, `public` and `publicAddresses` of a node; `via`, `server` and `keep` for how it connects |
@@ -462,6 +504,7 @@ With `--json`, the commands on this page print the API's answer and do not follo
 - What containers may reach is set on each machine. A new node starts with the server's **Internet access** and **Also block**; what you allow on the server's own network (**Allow anyway**) is not opened on the node. A later change of these two on the server reaches every connected node within seconds, running services included, and a node that is away gets it as soon as it is back; until then **Nodes** shows a warning on it. What you change on one node alone stays there. A project's own policy (**Egress**) works the same way: its page names the nodes that do not have a change yet. When a project should leave through a gateway that does not work yet, its running services reach nothing outside until it does; they never go on from the machine's own address. Sandboxes and dev boxes get a changed policy with their next start. A node whose agent is older than the server's applies the policy to new connections and closes the open ones only after `kild nodes update berlin-1`.
 - The path that nodes on HTTP come in at answers no web page and no browser, and exists only while a node or an open command does. What stands in front of your Kild can cut it and learns nothing but how much is sent and when. It also tells Kild the caller's address. Kild shows that address and counts refused joins by it, and never decides by it who a machine is.
 - Tailscale only carries the connection. No right in Kild comes from being on the tailnet, and Kild asks the Tailscale on its own machine and nobody else.
+- A key that signs a machine in to your tailnet is made only for a command that somebody asked it for, and only by admins who may add nodes. It is in that one answer. Kild's database, logs and audit log hold no key, only its number at Tailscale, with which Kild ends it. On the new machine it is in the environment of the installer, which only root and the user who runs it can read, and never on a command line or in a file.
 - Refused joins are slowed down, limited to 10 per address and hour, and written to the audit log, as is every change to a node.
 - Only instance admins see nodes and their addresses, and the machines of the tailnet. Others see the names where they pick or read where something runs.
 
@@ -569,7 +612,8 @@ A browser that opens `/v1/node-link` reads **A WebSocket is needed**, **No machi
 | **Tailscale is not installed on** *that machine* | The server's Tailscale is not enough: both need it | There: `curl -fsSL https://tailscale.com/install.sh \| sh && sudo tailscale up`, and sign in to the server's tailnet |
 | **it needs /dev/net/tun**, or **Tailscale has no network device (/dev/net/tun) on that machine** | The machine is a container, and its host does not pass that device on | Proxmox: `pct set <id> --dev0 /dev/net/tun`, then restart the container. Or [use HTTP](#tcp-or-http) |
 | **runs on this machine without a network device (userspace mode)** | Somebody set Tailscale up so that other programs cannot use it | Take `--tun=userspace-networking` out of `/etc/default/tailscaled`, then `sudo systemctl restart tailscaled` |
-| **is signed in to no tailnet** | Nobody signed the machine in, or its sign-in ran out | `sudo tailscale up` there. So that it stays: [turn key expiry off](#over-tailscale) |
+| **is signed in to no tailnet** | Nobody signed the machine in | `sudo tailscale up` there. So that it stays: [turn key expiry off](#over-tailscale) |
+| **This machine's sign-in to Tailscale ran out**, or **the sign-in of that machine to Tailscale ran out** | Tailscale signs a machine out after 180 days | `sudo tailscale up --force-reauth` there. So that it stays: [turn key expiry off](#over-tailscale) |
 | **Tailscale is turned off on this host** | Somebody ran `tailscale down` | `sudo tailscale up` |
 | **tailscaled is not running**, or **Tailscale is installed on that machine and does not run** | Tailscale is installed, and its service does not run | `sudo systemctl enable --now tailscaled` |
 | **waits for approval in the tailnet**, or **that machine waits for approval by an admin of the tailnet** | Your tailnet wants an admin to approve each new machine | Approve it in Tailscale's admin console under **Machines**, or where your Headscale is run |
@@ -581,9 +625,42 @@ A browser that opens `/v1/node-link` reads **A WebSocket is needed**, **No machi
 | **Tailscale on this server has no address yet** | It is still connecting | Wait a few seconds. If it stays: `sudo journalctl -u tailscaled -n 50 --no-pager` |
 | **Tailscale on this server did not answer**, or **This server has not heard from its Tailscale yet** | The `tailscale` program on the server failed, or takes long | Run `tailscale status` there, it says more. Kild asks again after 15 seconds (`cluster.tailscale.refresh`) |
 | **Nodes are let in at** *10.0.0.1* **only (cluster.listen)** | The node port is open at one address, and that is not the server's Tailscale address | `kild config set cluster.listen :7443` |
+| **Nodes are let in over Tailscale only: pick that way (--via tailscale)**, or *address* **is not this server's Tailscale address** | `cluster.listen` is `tailscale`, and this command or node uses TCP at another address | Pick **Tailscale** or **HTTP**. Or let nodes in at every address: `kild config set cluster.listen :7443` |
+| **nodes are let in over Tailscale only (cluster.listen), and Kild waits for this server's address there** | The port is closed, as this server has no address on its tailnet now. The reason follows | Do what it says. The port opens by itself |
+| **this server cannot listen on its Tailscale address** *100.64.0.2* **yet** | Tailscale named the address, and the server's network does not have it yet | Wait a few seconds. If it stays: `sudo systemctl restart tailscaled` |
+| In the server's log: **refused a machine at the node port: nodes are let in over Tailscale only** | It came to this server's Tailscale address from an address outside the tailnet. A machine behind a subnet router that keeps addresses (`--snat-subnet-routes=false`) does so too | If it is a node of yours: install Tailscale on it. Or let nodes in at every address: `kild config set cluster.listen :7443` |
 | **The node port, which Tailscale needs too, is switched off** | `cluster.listen` is `off` | `kild config set cluster.listen :7443` |
 | **"tailscale" is no way to connect** | The Kild on that machine is older than the server | `sudo kild update` there, then run the command again |
 | **--via tailscale needs the server's address on the tailnet** | The command names only an `https://` address | Copy it again from **Add a node**, or add `--server 100.64.0.2` |
+
+#### Bringing the machine onto the tailnet
+
+The first ones are said on the new machine, before Kild is installed there. The join command still works after them.
+
+| You see | What it means | Fix |
+|---|---|---|
+| **This machine is on no tailnet, so nothing was installed**, or **Tailscale does not run on this machine, so nothing was installed** | The command would ask whether to change that, and there is nobody to ask | Run what it prints, then the command again. Or run it in a terminal. A command that signs the machine in does it with `--yes` at its end |
+| **This command has no key that signs it in, and a link needs a terminal** | You ran it with `--yes`, which answers no question about a sign-in | Make the command with [Sign the machine in](#sign-the-machine-in-without-a-link), or run it in a terminal without `--yes` |
+| **Tailscale is switched off on this machine, so nothing was installed** | Somebody ran `tailscale down`, and Kild does not undo that by itself | `sudo tailscale up`, then the command again |
+| **The key of this command did not sign this machine in** | The key was used already, or the command ran out. Tailscale's own words follow | On a terminal, sign in with the link that comes next. Else make a new command |
+| **This machine is still on no tailnet, so Kild was not installed** | Nobody opened the link, or Tailscale refused the sign-in | Run what it prints, then the command again |
+| **Could not download Tailscale's installer, so nothing was installed** | The machine does not reach tailscale.com | Fix its connection or name its proxy, or install Tailscale [another way](https://tailscale.com/download/linux) |
+| **Tailscale's own installer failed, so Kild was not installed** | It does not know the system, or a package could not be installed. Its last lines stand above | Do what they say, or install Tailscale by hand |
+| **tailscaled did not start, so Kild was not installed** | Tailscale's service does not run, or there is none | Run what it prints, then the command again |
+| **KILD_TAILSCALE_UP_TIMEOUT must be a number of seconds** | It holds something else, such as `1m` | `KILD_TAILSCALE_UP_TIMEOUT=120`, or leave it out: 60 |
+| **KILD_TAILSCALE_KEY is no Tailscale key** | The command changed while it was copied | Copy the whole command again |
+| **Bad --login-server** | It names no web address | The address of your Headscale, such as `https://headscale.example.com` |
+| **The machine has to sign in by itself** | You asked for a key, and Kild got none. The reason follows. The command works without | See the next ones, or sign in with the link |
+| **Kild has no access to Tailscale's API that makes keys** | The component Tailscale is not there or has no credentials, or Headscale runs your tailnet | [Set it up](#sign-the-machine-in-without-a-link) |
+| **the Tailscale API refused** *POST /tailnet/-/keys* | The OAuth client has no scope `auth_keys`, or its tag does not own the one of new nodes. Tailscale's own words follow | Steps 1 and 3 [here](#sign-the-machine-in-without-a-link) |
+| **Tailscale refused Kild's OAuth client** | Its ID or secret is wrong, or it was deleted | Make a new one and put it into the component |
+| **Kild could not reach the Tailscale API** | The server does not reach `api.tailscale.com` | Check its internet access |
+| **Tailscale made another key than Kild asked for** | The key would have worked longer, more than once or for other tags, so nobody got it, and Kild ended it. If it could not, it says so | Sign in with the link. If it stays, it is a bug in Kild |
+| **Kild could not read who runs this server's tailnet** | `tailscale debug prefs` does not answer on the server. A key could be for the wrong tailnet, so none is made, and a command does not name your Headscale | Update Tailscale on the server. With Headscale, sign the machine in first: `sudo tailscale up --login-server https://headscale.example.com` |
+| **The command was revoked** | Somebody revoked it while Tailscale made its key | Make a new command |
+| **a Tailscale tag is tag: and a name of letters, digits and hyphens** | `cluster.tailscale.tag` holds something else | `kild config set cluster.tailscale.tag tag:kild-node` |
+| In the server's log: **the Tailscale key of a join command that is over could not be revoked** | Tailscale's API did not answer, or Kild lost its access. Kild goes on trying | Nothing: the key works for one machine and ends with the command. To end it now, delete it under [Keys](https://login.tailscale.com/admin/settings/keys) |
+| **Only a command for Tailscale signs a machine in to the tailnet**, or **--sign-in is for a node over Tailscale** | You asked for a key and picked another way | Leave out `--via` and `--at` |
 
 ### Staying connected
 
@@ -595,6 +672,10 @@ A browser that opens `/v1/node-link` reads **A WebSocket is needed**, **No machi
 | **It takes what you picked the next time it asks** | You chose another way while TCP was blocked | Nothing. It takes up to 30 seconds (`cluster.reconnect.max_backoff`) |
 | **Its connection over TCP breaks off again and again** (or over Tailscale) | It gets through, and something ends each connection soon after, as some firewalls and routers do | Look at the firewall between the two for TCP port 7443, or choose **Use HTTP instead** |
 | **It cannot come back once its connection ends** | Here on the server, the way it uses is switched off or its port is taken. The reason follows | Do what it says, or change how the node connects while it is still there |
+| **Its sign-in to Tailscale ends on** *a day*, or **ended on** | Tailscale signs this node's machine out then, and it cannot connect after that | `sudo tailscale up --force-reauth` on the node before that day. So that it stays: [turn key expiry off](#over-tailscale) |
+| **This server's sign-in to Tailscale ends on** *a day*, or **ended on** | The same for the server: then no node gets in over Tailscale | Run the command it shows on the server, or turn key expiry off for the server |
+| **The node port changes from** *9000* **to** *7443* | Part of the same question: nodes that are away look for the server at the old port | To keep it, first: `kild config set cluster.listen.default :9000` |
+| **This cuts nodes off** | You let nodes in over Tailscale only, and those it names use TCP another way | Move them first: `kild nodes set berlin-1 --via tailscale`. Or confirm, and add them again later |
 | **The node did not answer** | You chose another way, and the connection ended before the node said how it went | Nothing. Kild tells it again as soon as it is back, and its page says how it connects then |
 | **This address cannot be kept yet** | You named an address for a node that is away, so nobody knows whether it leads to your server | Leave `--keep` out. Once the node is connected, run the command again with it |
 | **It stays on HTTP**, or **It stays on TCP** | The node tried the way you chose, and it did not work, so nothing changed. The reason follows, in the words of [Joining](#joining) or [Joining over HTTP](#joining-over-http) | Fix that, then choose it again |
@@ -735,10 +816,12 @@ They are under **Nodes**, **Placement** and **Network between nodes** on the Set
 
 | Setting | Default | |
 |---|---|---|
-| `cluster.listen` | empty | Where the server listens for nodes on TCP and Tailscale. Empty: port 7443 while one needs it. `off`: HTTP only |
+| `cluster.listen` | empty | Where the server listens for nodes on TCP and Tailscale. Empty: port 7443 while one needs it. `tailscale`: at the server's Tailscale addresses only. `off`: HTTP only |
 | `cluster.advertise` | empty | The addresses nodes connect to, separated by commas: for TCP a name or an IP address, for HTTP one with `https://`. Empty: the one you open the dashboard with |
 | `cluster.https.enabled` | on | Nodes may connect over HTTP |
 | `cluster.https.fallback` | off | A node on TCP or Tailscale goes over to HTTP by itself when its way does not get through |
+| `cluster.tailscale.tag` | `tag:kild-node` | The tag of machines that a command signs in to your tailnet |
+| `cluster.tailscale.expiry_warning` | 14 days | How long before a sign-in to Tailscale ends Kild warns |
 | `cluster.join.ttl` | 1 hour | How long a join command works |
 | `cluster.heartbeat.timeout` | 30 seconds | Silence before a node counts as unreachable |
 | `cluster.drain.timeout` | 1 hour | How long moving work away waits before it asks |

@@ -89,6 +89,7 @@ message Capabilities {
   bool services = 15; // implements SetServices (KV and queue connection strings, D316)
   bool host_paths = 16; // implements SetHostPaths (egress gateways for f/wasm, D341)
   bool core_ranges = 17; // honours NetworkSpec.ipv4_cidr and ipv6_cidr (D353)
+  bool egress_grants = 18; // honours EgressPolicy.grant_domains (D386)
 }
 
 message GetCapabilitiesRequest {}
@@ -193,6 +194,12 @@ message EgressPolicy {
   repeated string allow_domains = 3;
   // The path out. Unset: masquerade through the host (e/direct).
   EgressPath path = 4;
+  // Names a person allowed while the workload runs (D386), each exact. They
+  // work like allow_domains, except that an answer only ever opens public
+  // addresses: what the node's deny list holds stays shut for them, also where
+  // the node allows it to everybody else, so a name that changes its address
+  // never opens the inside. Sent only to components with egress_grants.
+  repeated string grant_domains = 5;
 }
 
 // EgressPath is how an egress component's traffic leaves (D89). Exactly one

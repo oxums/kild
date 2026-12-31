@@ -241,6 +241,8 @@ group_net() {
 	as_builder mkdir -p bin/linux/net
 	build bin/linux/net/net-bridge "$pkg/cmd/net-bridge" && build bin/linux/net/kild cmd/kild || return
 	run "$pkg" "" timeout "$TIMEOUT" sh hosttest/conformance.sh
+	build "$DIR/bin/bridge.test" "$pkg" || return
+	run "$pkg (live)" TestGrantLive env KILD_TEST_NET=1 "$DIR/bin/bridge.test" -test.v -test.run '^TestGrantLive$' -test.timeout "$TIMEOUT"
 }
 
 # The network between nodes (D353): three network namespaces as machines, each with net-bridge, kernel WireGuard

@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -229,6 +230,10 @@ type record struct {
 	OnlyCopy       bool    `json:"onlyCopy,omitempty"`
 	// EgressAllow is its own allow-list (SandboxCreate); it holds again after every resume.
 	EgressAllow []string `json:"egressAllow,omitzero"` // empty: nothing; absent: no list of its own
+	// EgressGrants are hosts that a person allowed it while it ran (SetGrants).
+	EgressGrants []string `json:"egressGrants,omitempty"`
+	// EgressUnsure: the network may let it reach more than this record says, since a change got no answer. The reaper asks again.
+	EgressUnsure bool `json:"egressUnsure,omitempty"`
 	// FromFiles: it starts from saved files and not from the memory saved with them.
 	FromFiles bool `json:"fromFiles,omitempty"`
 	// Since is when the pause or resume in progress began (settle.go).
@@ -299,8 +304,12 @@ type Manager struct {
 	attached map[string]int        // sandbox id → terminal and SSH sessions attached (timer.go)
 	commands map[string]int        // sandbox id → commands running now (exec.go)
 	caps     map[string]*containerv1.Capabilities
-	reaping  map[string]bool // node id ("" the server's machine) → a pass over it runs
-	pool     *pool           // warm starts (pool.go)
+	unkept   map[string][]string // sandbox id → of its grants only these may stay, while the store does not take that (network.go)
+	reaping  map[string]bool     // node id ("" the server's machine) → a pass over it runs
+	pool     *pool               // warm starts (pool.go)
+
+	changed atomic.Bool   // a project's outbound policy may be another one since the reaper looked (network.go)
+	wake    chan struct{} // the reaper looks now
 
 	ctx  context.Context
 	stop context.CancelFunc
@@ -316,8 +325,10 @@ func New(o Options) *Manager {
 		o.Now = time.Now
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{st: o.Store, cfg: o.Config, comps: o.Components, log: o.Logger, o: o,
-		locks: map[string]*sync.Mutex{}, booting: map[string]context.CancelFunc{}, pulls: map[string]*pullWatch{}, attached: map[string]int{}, commands: map[string]int{}, caps: map[string]*containerv1.Capabilities{}, reaping: map[string]bool{}, pool: newPool(), ctx: ctx, stop: cancel}
+	m := &Manager{st: o.Store, cfg: o.Config, comps: o.Components, log: o.Logger, o: o,
+		locks: map[string]*sync.Mutex{}, booting: map[string]context.CancelFunc{}, pulls: map[string]*pullWatch{}, attached: map[string]int{}, commands: map[string]int{}, caps: map[string]*containerv1.Capabilities{}, unkept: map[string][]string{}, reaping: map[string]bool{}, pool: newPool(), wake: make(chan struct{}, 1), ctx: ctx, stop: cancel}
+	m.changed.Store(true) // while nobody ran, nobody saw a change either
+	return m
 }
 
 // Env is the environment a call works in.

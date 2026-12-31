@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +36,8 @@ type memDP struct {
 	conn      map[string]connectSpec // by device
 	connCalls int                    // ensureConnect calls
 	memMesh                          // mesh_test.go
+	loaded    []learned              // what was open when the rules were loaded last
+	meanwhile func()                 // runs while an answer is being opened
 }
 
 func newMem() *memDP {
@@ -81,7 +84,7 @@ func (m *memDP) applyRules(_ context.Context, _, script string) error {
 	if m.ruleErr != nil {
 		return m.ruleErr
 	}
-	m.script = script
+	m.script, m.loaded = script, slices.Clone(m.learned)
 	return nil
 }
 func (m *memDP) readCounters(context.Context, string) (counters, error) {
@@ -128,9 +131,18 @@ func (m *memDP) deletePath(_ context.Context, p pathSpec) error {
 	return nil
 }
 func (m *memDP) allowLearned(_ context.Context, _ string, els []learned) error {
+	if m.meanwhile != nil {
+		m.meanwhile()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.learned = append(m.learned, els...)
+	return nil
+}
+func (m *memDP) forgetLearned(_ context.Context, _ string, workloads []netip.Addr, keep map[netip.Addr]bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.learned = slices.DeleteFunc(m.learned, func(e learned) bool { return slices.Contains(workloads, e.Workload) && !keep[e.Addr] })
 	return nil
 }
 func (m *memDP) probe(_ context.Context, ns string, _ netip.Addr, _ string, _ time.Duration, _ int) (int, string, error) {

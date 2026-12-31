@@ -962,6 +962,68 @@ func TestEgressPathOnNode(t *testing.T) {
 	named("needs_server", "proxy")
 }
 
+// A host that a person allowed a limited sandbox: it is reachable at once, also
+// after a pause, and only as far as the project's own list goes.
+func TestGrant(t *testing.T) {
+	w, f := newFarm(t)
+	project := &networkv1.EgressPolicy{}
+	w.m = sandbox.New(sandbox.Options{Store: w.st, Config: w.cfg, Components: w.c, Logger: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }, Nodes: f,
+		FreeMemory: func() (uint64, bool) { return 0, true },
+		Egress:     func(context.Context, string, string) (*networkv1.EgressPolicy, error) { return project, nil }})
+	sb := w.make(t, sandbox.SandboxCreate{Name: "limited", EgressAllow: []string{"github.com"}})
+	has := func(want ...string) {
+		t.Helper()
+		n, err := w.c.Network(w.c.inst[1].ID)
+		must(t, err)
+		l, err := n.ListAttachments(w.ctx, connect.NewRequest(&networkv1.ListAttachmentsRequest{}))
+		must(t, err)
+		i := slices.IndexFunc(l.Msg.Attachments, func(a *networkv1.Attachment) bool { return a.WorkloadId == sb.ID })
+		if i < 0 {
+			t.Fatal("not attached")
+		}
+		if e := l.Msg.Attachments[i].GetEgress(); !e.GetAllowlist() || !slices.Equal(e.GrantDomains, want) || slices.ContainsFunc(want, func(h string) bool { return slices.Contains(e.AllowDomains, h) }) {
+			t.Fatalf("%v, want the grants %v", e, want)
+		}
+	}
+	const host = "repo.example.com"
+	has()
+	must(t, w.m.Grantable(w.ctx, sb.ID, host))
+	has() // asking opens nothing
+	must(t, w.m.SetGrants(w.ctx, sb.ID, []string{host}))
+	must(t, w.m.SetGrants(w.ctx, sb.ID, []string{host}))
+	has(host)
+	_, err := w.m.Pause(w.ctx, sb.ID)
+	must(t, err)
+	must(t, w.m.SetGrants(w.ctx, sb.ID, []string{host, "cdn.example.com"})) // answered while it is paused
+	_, err = w.m.Resume(w.ctx, sb.ID, 0)
+	must(t, err)
+	has(host, "cdn.example.com")
+
+	refused := func(id, host, text string) {
+		t.Helper()
+		for _, err := range []error{w.m.Grantable(w.ctx, id, host), w.m.SetGrants(w.ctx, id, []string{host})} {
+			if err == nil || !strings.Contains(err.Error(), text) {
+				t.Errorf("%s: %v, want %q", host, err, text)
+			}
+		}
+	}
+	for _, bad := range []string{"*.example.com", "10.0.0.1", "10.0.0.0/8", "localhost", ""} {
+		refused(sb.ID, bad, "not a name like")
+	}
+	project = &networkv1.EgressPolicy{Allowlist: true, AllowDomains: []string{"github.com", "*.example.com"}}
+	refused(sb.ID, "other.example.org", "The project's own list does not cover other.example.org")
+	project.AllowDomains = []string{"github.com", "cdn.example.com", "new.example.com"} // the project took one away
+	must(t, w.m.SetGrants(w.ctx, sb.ID, []string{host, "cdn.example.com", "new.example.com"}))
+	has("cdn.example.com", "new.example.com")
+	gone, leaves := context.WithCancel(w.ctx) // whoever takes it back need not wait for it
+	leaves()
+	_ = w.m.SetGrants(gone, sb.ID, nil)
+	must(t, w.m.SetGrants(w.ctx, sb.ID, nil))
+	has()
+	refused(w.make(t, sandbox.SandboxCreate{Name: "open"}).ID, host, "no list to add to")
+	refused(w.make(t, sandbox.SandboxCreate{Name: "none", Network: sandbox.NetNone, EgressAllow: []string{"github.com"}}).ID, host, "no list to add to")
+}
+
 // With a network between nodes (D353) a sandbox on a node joins its environment's
 // network, its image is asked for where the node can get it, and the router reaches
 // its ports at the address the server knows. While the path is down it says why.

@@ -38,6 +38,11 @@ func checkEgress(p *networkv1.EgressPolicy) error {
 			return fmt.Errorf("/egress/allowDomains/%d: %q is not a name like api.stripe.com or *.github.com", i, d)
 		}
 	}
+	for i, d := range p.GrantDomains {
+		if !allow.ValidHost(d) {
+			return fmt.Errorf("/egress/grantDomains/%d: %q is not one exact name like repo.example.com", i, d)
+		}
+	}
 	if path := p.GetPath(); path != nil {
 		wg := path.GetWireguard()
 		switch {
@@ -116,7 +121,7 @@ func allowed(p *networkv1.EgressPolicy, host string) bool {
 		}
 		return false
 	}
-	return allow.Match(p.AllowDomains, host)
+	return allow.Match(p.AllowDomains, host) || allow.Match(p.GrantDomains, host)
 }
 
 // SetHostPaths keeps a holder's paths and names a pretend device per path,

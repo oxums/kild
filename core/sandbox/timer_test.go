@@ -115,6 +115,27 @@ func TestTimer(t *testing.T) {
 			t.Fatalf("after a restart: %+v", got.Timer)
 		}
 	}
+
+	// The first pass after a crash does not take the hours of a session off its sandbox, nor those without a server. Also when
+	// the session came while the start was settling the old ones.
+	again := func() *sandbox.Manager {
+		w.now = w.now.Add(3 * time.Hour)
+		return sandbox.New(sandbox.Options{Store: w.st, Config: w.cfg, Components: w.c, Logger: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }})
+	}
+	m2.Attach(sb.ID)
+	m2.Stop()
+	m3 := again()
+	m3.Attach(sb.ID)
+	m3.Start()
+	time.Sleep(200 * time.Millisecond) // it settles
+	m3.Stop()
+	m4 := again()
+	m4.Reap(ctx)
+	got, err := m4.Get(ctx, sb.ID)
+	must(t, err)
+	if got.State != sandbox.StateRunning || got.Timer.State != sandbox.TimerTicking || got.Timer.BaseLeftMs != (20*time.Minute).Milliseconds() {
+		t.Fatalf("after two crashes: %s %+v", got.State, got.Timer)
+	}
 }
 
 // TestRunForever: no timeout and no retention ends it, until someone switches

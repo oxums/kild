@@ -1,7 +1,9 @@
 package bridge
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -48,6 +50,7 @@ type pathSpec struct {
 
 // learned is one address a workload may reach until Timeout passes.
 type learned struct {
+	Name           string // that was asked for
 	Workload, Addr netip.Addr
 	Timeout        time.Duration
 }
@@ -72,6 +75,11 @@ func checkEgressPolicy(p *networkv1.EgressPolicy) error {
 	for i, d := range p.AllowDomains {
 		if !allow.ValidPattern(d) {
 			return fmt.Errorf("/egress/allowDomains/%d: %q is not a name like api.stripe.com or *.github.com", i, d)
+		}
+	}
+	for i, d := range p.GrantDomains {
+		if !allow.ValidHost(d) {
+			return fmt.Errorf("/egress/grantDomains/%d: %q is not one exact name like repo.example.com", i, d)
 		}
 	}
 	path := p.GetPath()
@@ -213,7 +221,7 @@ func narrows(was, now *networkv1.EgressPolicy) bool {
 	if !now.GetAllowlist() {
 		return false
 	}
-	return !was.GetAllowlist() || lost(was.AllowCidrs, now.AllowCidrs) || lost(was.AllowDomains, now.AllowDomains)
+	return !was.GetAllowlist() || lost(was.AllowCidrs, now.AllowCidrs) || lost(was.AllowDomains, now.AllowDomains) || lost(was.GrantDomains, now.GrantDomains)
 }
 
 // lost says whether was has an entry that now does not have.
@@ -454,30 +462,26 @@ func pathRules(p pathSpec, fam string) [][]string {
 }
 
 // learn opens the addresses an allowed name resolved to, for the workload
-// that asked, before the answer reaches it.
+// that asked, before the answer reaches it. A name that a person granted opens
+// public addresses only (D386): the deny list holds for it whole, without what
+// the node allows anyway, or whoever owns the name could point it at the inside.
 func (n *network) learn(client netip.Addr, resp []byte) {
 	if !client.IsValid() {
 		return
 	}
 	n.mu.Lock()
-	var domains []string
-	for _, as := range n.atts {
-		p := as.a.GetEgress()
-		if !p.GetAllowlist() || len(p.AllowDomains) == 0 {
-			continue
-		}
-		if as.a.Ipv4 == client.String() || as.a.Ipv6 == client.String() {
-			domains = p.AllowDomains
-			break
-		}
-	}
-	c := n.cfg.Get()
-	table := n.table()
-	n.mu.Unlock()
-	if len(domains) == 0 {
+	as := n.attOf(client)
+	if p := as.policy(); !p.GetAllowlist() || len(p.AllowDomains)+len(p.GrantDomains) == 0 {
+		n.mu.Unlock()
 		return
 	}
-	els := answersFor(resp, domains, client, time.Duration(c.EgressDNSMinTTL)*time.Second, time.Duration(c.EgressDNSMaxTTL)*time.Second)
+	c, p, table := n.cfg.Get(), as.a.GetEgress(), n.table()
+	lo, hi := time.Duration(c.EgressDNSMinTTL)*time.Second, time.Duration(c.EgressDNSMaxTTL)*time.Second
+	els := slices.DeleteFunc(answersFor(resp, slices.Concat(p.AllowDomains, p.GrantDomains), client, lo, hi), func(e learned) bool { return !n.opens(p, e.Name, e.Addr) })
+	els = as.led(els, cmp.Or(c.EgressGrantMax, 1024), c.CounterSetSize) // settings saved by an older version have no such limit
+	n.writes.Add(1)
+	n.mu.Unlock()
+	defer n.writes.Done() // whoever takes something back waits for it: nothing opens behind their back
 	if len(els) == 0 {
 		return
 	}
@@ -486,6 +490,98 @@ func (n *network) learn(client netip.Addr, resp []byte) {
 	if err := n.dp.allowLearned(ctx, table, els); err != nil {
 		n.env.Logger.Warn("egress allow-list: could not open answered addresses", "client", client, "err", err)
 	}
+}
+
+// attOf is the attachment that has this address; nil: none. Callers hold n.mu.
+func (n *network) attOf(addr netip.Addr) *attState {
+	for _, as := range n.atts {
+		if as.a.Ipv4 == addr.String() || as.a.Ipv6 == addr.String() {
+			return as
+		}
+	}
+	return nil
+}
+
+func (as *attState) policy() *networkv1.EgressPolicy {
+	if as == nil {
+		return nil
+	}
+	return as.a.GetEgress()
+}
+
+// opens says whether p lets a workload reach addr as what name leads to. While
+// it is not known what the node denies (before the first rules), a grant opens
+// nothing. Callers hold n.mu.
+func (n *network) opens(p *networkv1.EgressPolicy, name string, addr netip.Addr) bool {
+	if allow.Match(p.GetAllowDomains(), name) { // needs no grant
+		return true
+	}
+	return allow.Match(p.GetGrantDomains(), name) && len(n.denied) > 0 &&
+		!slices.ContainsFunc(n.denied, func(d netip.Prefix) bool { return d.Contains(addr) || d.Contains(allow.Embedded(addr)) })
+}
+
+// ledTo is an address that a workload was let through to, and the name that led there.
+type ledTo struct {
+	name string
+	addr netip.Addr
+}
+
+// led notes where names led the workload, and returns what of it opens. Grants
+// open at most this many addresses at a time: all workloads share one set, and
+// whoever owns a granted name answers with as many as they like. The list itself
+// has no such limit: a workload that asks for more than names loses what is open
+// once something is taken from it, and asks again. Callers hold n.mu.
+func (as *attState) led(els []learned, grants, names int) []learned {
+	if as.names == nil {
+		as.names, as.granted = map[ledTo]time.Time{}, map[ledTo]time.Time{}
+	}
+	now := time.Now()
+	for in, most := range map[*map[ledTo]time.Time]int{&as.names: names, &as.granted: grants} {
+		if len(*in)+len(els) > most {
+			maps.DeleteFunc(*in, func(_ ledTo, until time.Time) bool { return until.Before(now) })
+		}
+	}
+	return slices.DeleteFunc(els, func(e learned) bool {
+		listed := allow.Match(as.policy().GetAllowDomains(), e.Name)
+		in, most := as.granted, grants
+		if listed {
+			in, most = as.names, names
+		}
+		to, until := ledTo{e.Name, e.Addr}, now.Add(e.Timeout)
+		if _, known := in[to]; !known && len(in) >= most {
+			if !listed {
+				return true
+			}
+			clear(in)
+		}
+		if until.After(in[to]) { // a shorter answer does not close what a longer one opened
+			in[to] = until
+		}
+		return false
+	})
+}
+
+// forget closes what names opened for a workload and its policy does not cover
+// (any more). For one that comes now that is all: another had its address before.
+// Callers hold n.mu.
+func (n *network) forget(ctx context.Context, as *attState) error {
+	n.writes.Wait() // what is being opened now is there then, and nothing more begins
+	keep := map[netip.Addr]bool{}
+	for _, in := range []map[ledTo]time.Time{as.names, as.granted} {
+		maps.DeleteFunc(in, func(to ledTo, until time.Time) bool {
+			return until.Before(time.Now()) || !n.opens(as.a.GetEgress(), to.name, to.addr)
+		})
+		for to := range in {
+			keep[to.addr] = true
+		}
+	}
+	var workload []netip.Addr
+	for _, s := range []string{as.a.Ipv4, as.a.Ipv6} {
+		if a, err := netip.ParseAddr(s); err == nil {
+			workload = append(workload, a)
+		}
+	}
+	return n.dp.forgetLearned(ctx, n.table(), workload, keep)
 }
 
 // answersFor returns the A and AAAA records of a response whose question
@@ -503,6 +599,7 @@ func answersFor(resp []byte, domains []string, client netip.Addr, lo, hi time.Du
 	if err := p.SkipAllQuestions(); err != nil {
 		return nil
 	}
+	name := strings.ToLower(q.Name.String()) // one name, however it is written
 	var out []learned
 	for {
 		h, err := p.AnswerHeader()
@@ -514,12 +611,12 @@ func answersFor(resp []byte, domains []string, client netip.Addr, lo, hi time.Du
 		case dnsmessage.TypeA:
 			r, err := p.AResource()
 			if err == nil && client.Is4() {
-				out = append(out, learned{Workload: client, Addr: netip.AddrFrom4(r.A), Timeout: ttl})
+				out = append(out, learned{Name: name, Workload: client, Addr: netip.AddrFrom4(r.A), Timeout: ttl})
 			}
 		case dnsmessage.TypeAAAA:
 			r, err := p.AAAAResource()
 			if err == nil && client.Is6() {
-				out = append(out, learned{Workload: client, Addr: netip.AddrFrom16(r.AAAA), Timeout: ttl})
+				out = append(out, learned{Name: name, Workload: client, Addr: netip.AddrFrom16(r.AAAA), Timeout: ttl})
 			}
 		default:
 			if err := p.SkipAnswer(); err != nil {
@@ -541,6 +638,47 @@ func learnedScript(table string, els []learned) string {
 		fmt.Fprintf(&b, "add element inet %s egdns%s { %s . %s timeout %ds }\n", table, fam, e.Workload, e.Addr, int(e.Timeout.Seconds()))
 	}
 	return b.String()
+}
+
+// forgetScript is the nft script that removes what the workloads learned (as
+// `nft -j list set` says it), but for the addresses to keep. A pair whose time
+// ran out since cannot be deleted, so each is added first (nft's "destroy"
+// needs Linux 6.3).
+func forgetScript(table string, listed []byte, workloads []netip.Addr, keep map[netip.Addr]bool) (string, error) {
+	var doc struct {
+		Nftables []struct {
+			Set struct {
+				Name string            `json:"name"`
+				Elem []json.RawMessage `json:"elem"`
+			} `json:"set"`
+		} `json:"nftables"`
+	}
+	if err := json.Unmarshal(listed, &doc); err != nil {
+		return "", fmt.Errorf("read what the allow-lists have open: %w", err)
+	}
+	var b strings.Builder
+	for _, x := range doc.Nftables {
+		if x.Set.Name != "egdns4" && x.Set.Name != "egdns6" {
+			continue
+		}
+		for _, raw := range x.Set.Elem {
+			var e struct {
+				Elem struct {
+					Val struct {
+						Concat []netip.Addr `json:"concat"`
+					} `json:"val"`
+				} `json:"elem"`
+			}
+			if err := json.Unmarshal(raw, &e); err != nil || len(e.Elem.Val.Concat) != 2 {
+				return "", fmt.Errorf("read what the allow-lists have open: unknown element %s", raw)
+			}
+			if to := e.Elem.Val.Concat; slices.Contains(workloads, to[0]) && !keep[to[1]] {
+				el := fmt.Sprintf("element inet %s %s { %s . %s", table, x.Set.Name, to[0], to[1])
+				fmt.Fprintf(&b, "add %s timeout 1s }\ndelete %s }\n", el, el)
+			}
+		}
+	}
+	return b.String(), nil
 }
 
 // Probe fetches a URL from inside a throwaway attachment with the given

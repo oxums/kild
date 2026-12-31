@@ -125,6 +125,29 @@ func (l *linux) allowLearned(ctx context.Context, table string, els []learned) e
 	return err
 }
 
+func (l *linux) forgetLearned(ctx context.Context, table string, workloads []netip.Addr, keep map[netip.Addr]bool) error {
+	for _, f := range families {
+		listed, err := l.run(ctx, "", "nft", "-j", "list", "set", "inet", table, "egdns"+f.suffix)
+		if err != nil {
+			if notFound(err) {
+				continue // no rules yet
+			}
+			return err
+		}
+		script, err := forgetScript(table, []byte(listed), workloads, keep)
+		if err != nil {
+			return err
+		}
+		if script == "" {
+			continue
+		}
+		if _, err := l.run(ctx, script, "nft", "-f", "-"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // probe fetches url from inside a namespace. Every socket is opened by a
 // goroutine locked to a thread that entered the namespace; that thread is
 // never unlocked, so Go discards it instead of reusing it elsewhere (the

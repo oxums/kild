@@ -39,6 +39,8 @@ type dataplane interface {
 	deletePath(ctx context.Context, p pathSpec) error
 	// allowLearned adds (workload, address) pairs to the DNS-learned allow set.
 	allowLearned(ctx context.Context, table string, els []learned) error
+	// forgetLearned removes these workloads' pairs from it, but for the addresses to keep.
+	forgetLearned(ctx context.Context, table string, workloads []netip.Addr, keep map[netip.Addr]bool) error
 	// probe fetches url from inside namespace ns, resolving through gw.
 	probe(ctx context.Context, ns string, gw netip.Addr, url string, timeout time.Duration, max int) (status int, body string, err error)
 

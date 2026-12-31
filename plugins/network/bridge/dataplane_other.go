@@ -47,6 +47,9 @@ func (unsupported) countsBridgedTraffic() bool     { return false }
 func (unsupported) ensurePath(context.Context, pathSpec) error            { return errNotLinux }
 func (unsupported) deletePath(context.Context, pathSpec) error            { return errNotLinux }
 func (unsupported) allowLearned(context.Context, string, []learned) error { return errNotLinux }
+func (unsupported) forgetLearned(context.Context, string, []netip.Addr, map[netip.Addr]bool) error {
+	return errNotLinux
+}
 func (unsupported) probe(context.Context, string, netip.Addr, string, time.Duration, int) (int, string, error) {
 	return 0, "", errNotLinux
 }

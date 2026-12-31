@@ -343,7 +343,7 @@ func validateSpec(s *networkv1.NetworkSpec) *componentv1.Diagnostics {
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, HostPorts: true, Dns: true, TrafficCounters: true, CrossEnvironment: true, Limits: true,
-		EgressAllowlist: true, EgressPaths: true, EgressCounters: true, Probe: true, Connect: true, Services: true, HostPaths: true, Mesh: true, CoreRanges: true,
+		EgressAllowlist: true, EgressGrants: true, EgressPaths: true, EgressCounters: true, Probe: true, Connect: true, Services: true, HostPaths: true, Mesh: true, CoreRanges: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS, networkv1.AttachmentKind_ATTACHMENT_KIND_TAP},
 	}}), nil
 }

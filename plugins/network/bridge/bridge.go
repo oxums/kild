@@ -30,6 +30,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -76,6 +77,7 @@ type Config struct {
 	EgressRulePrio   int `json:"egressRulePriority"`
 	EgressDNSMinTTL  int `json:"egressDnsMinTtlSeconds"`
 	EgressDNSMaxTTL  int `json:"egressDnsMaxTtlSeconds"`
+	EgressGrantMax   int `json:"egressGrantMaxAddresses"`
 	EgressProbeBytes int `json:"egressProbeMaxBytes"`
 	// kild connect's tunnel mode (connect.go).
 	ConnectMTU int `json:"connectMtu"`
@@ -129,8 +131,10 @@ var instanceSchema = []byte(`{
       "description": "An address an allowed name resolved to stays allowed at least this long, even if the DNS answer's TTL is shorter (clients often reuse addresses past the TTL).", "x-ui": {"group": "Egress paths", "order": 53, "unit": "s", "advanced": true}},
     "egressDnsMaxTtlSeconds": {"type": "integer", "default": 3600, "minimum": 1, "maximum": 604800, "title": "Allow-list: longest address lifetime",
       "description": "An address learned from DNS is forgotten after this long at most, so an allow-list follows a name that moves.", "x-ui": {"group": "Egress paths", "order": 54, "unit": "s", "advanced": true}},
+    "egressGrantMaxAddresses": {"type": "integer", "default": 1024, "minimum": 16, "maximum": 65536, "title": "Allowed host: most addresses",
+      "description": "A host that a person allowed for one coding task opens at most this many addresses at a time, counted for all such hosts of a sandbox. Further ones stay shut until older ones run out.", "x-ui": {"group": "Egress paths", "order": 55, "advanced": true}},
     "egressProbeMaxBytes": {"type": "integer", "default": 4096, "minimum": 64, "maximum": 1048576, "title": "Address check: body kept",
-      "description": "How much of the check URL's answer is returned.", "x-ui": {"group": "Egress paths", "order": 55, "advanced": true}},
+      "description": "How much of the check URL's answer is returned.", "x-ui": {"group": "Egress paths", "order": 56, "advanced": true}},
     "connectMtu": {"type": "integer", "default": 1420, "minimum": 1280, "maximum": 9000, "title": "kild connect tunnel MTU",
       "description": "MTU of the WireGuard interface laptops join with kild connect. 1420 is wg-quick's default: a 1500 link minus WireGuard's 80 bytes. Lower it when connections stall behind PPPoE or another tunnel.", "x-ui": {"group": "kild connect", "order": 60, "advanced": true}}
   }
@@ -183,9 +187,11 @@ type netState struct {
 }
 
 type attState struct {
-	a   *networkv1.Attachment
-	seq int
-	cut uint8 // counts the changes that took away what it may reach while attached, 1 to 255; 0: none (renderEgressCut)
+	a       *networkv1.Attachment
+	seq     int
+	cut     uint8               // counts the changes that took away what it may reach while attached, 1 to 255; 0: none (renderEgressCut)
+	names   map[ledTo]time.Time // where names on its list led it, and until when that is open (learn); of this run only
+	granted map[ledTo]time.Time // the same for names that a person granted
 }
 
 type network struct {
@@ -204,6 +210,8 @@ type network struct {
 	hosts    map[string][]*networkv1.EgressPath  // holder → its host paths (hostpaths.go)
 	prefix   string                              // the prefix the saved state was built with
 	rules    *ownRules                           // what the workloads run under, also from before a restart; nil: not known
+	denied   []netip.Prefix                      // what the loaded rules deny, without the node's exceptions (learn)
+	writes   sync.WaitGroup                      // addresses being opened right now (learn); begun and waited for under mu
 	broken   error                               // last reconcile failure, reported by Health
 	counters countersCache
 	mesh     meshState // the private network between nodes (mesh.go)
@@ -721,6 +729,7 @@ func (n *network) applyRules(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	n.denied = pol.Deny
 	in := ruleInput{Table: n.table(), BridgeGlob: n.prefix + "b*", Egress: pol, SetSize: c.CounterSetSize,
 		BurstMillis: c.LimitBurstMillis, Priority: c.FirewallPriority}
 	for _, p := range c.HostPorts {
@@ -788,7 +797,7 @@ func gwString(p netip.Prefix) string {
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, Dns: true, TrafficCounters: n.dp.countsBridgedTraffic(), CrossEnvironment: true, Limits: true,
-		EgressAllowlist: true, EgressPaths: true, EgressCounters: n.dp.countsBridgedTraffic(), Probe: true, Connect: true, Services: true, HostPaths: true, Mesh: true, CoreRanges: true,
+		EgressAllowlist: true, EgressGrants: true, EgressPaths: true, EgressCounters: n.dp.countsBridgedTraffic(), Probe: true, Connect: true, Services: true, HostPaths: true, Mesh: true, CoreRanges: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS},
 	}}), nil
 }
@@ -985,8 +994,9 @@ func (n *network) Attach(ctx context.Context, req *connect.Request[networkv1.Att
 	if err := checkEgressPolicy(r.GetEgress()); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	old, cut := clone(as.a), as.cut
-	if !created && narrows(old.Egress, r.Egress) {
+	old := clone(as.a)
+	less := created || narrows(old.Egress, r.Egress)
+	if less && !created {
 		as.cut = as.cut%255 + 1
 	}
 	as.a.Aliases, as.a.Limits, as.a.Egress = append([]string(nil), r.Aliases...), clone(r.GetLimits()), clone(r.GetEgress())
@@ -998,7 +1008,7 @@ func (n *network) Attach(ctx context.Context, req *connect.Request[networkv1.Att
 			_ = n.dp.deleteWorkload(ctx, n.nsName(as.seq), n.vethName(as.seq))
 			delete(n.atts, as.a.Id)
 		} else {
-			as.a, as.cut = old, cut
+			as.a = old // and not cut: the rules may have loaded all the same, and what opened under them carries that number
 		}
 		return internal(err)
 	}
@@ -1011,6 +1021,11 @@ func (n *network) Attach(ctx context.Context, req *connect.Request[networkv1.Att
 	}
 	if err := n.raisePaths(ctx, n.workloadPaths()); err != nil {
 		return nil, fail(err)
+	}
+	if less && as.a.GetEgress().GetAllowlist() { // before the rules, which look at every open connection again
+		if err := n.forget(ctx, as); err != nil {
+			return nil, fail(err)
+		}
 	}
 	if err := n.applyRules(ctx); err != nil {
 		return nil, fail(err)

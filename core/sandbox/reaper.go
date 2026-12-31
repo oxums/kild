@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
 )
 
 // Start settles sandboxes a restart left half-way and runs the timeout loop until Stop.
@@ -22,7 +21,8 @@ func (m *Manager) Start() {
 			select {
 			case <-m.ctx.Done():
 				return
-			case <-time.After(setReapEvery.Get(m.cfg, config.Instance)):
+			case <-m.wake:
+			case <-time.After(m.ReapEvery()):
 			}
 		}
 	}()
@@ -47,34 +47,58 @@ func (m *Manager) recover(ctx context.Context) {
 		return
 	}
 	for _, rec := range recs {
-		if rec.Clock.Attached { // its sessions ended with the server: as if the last one just left
-			rec.Clock = settleAttached(rec.Clock, m.o.Now(), setHoldIdle.Get(m.cfg, rec.env().chain()))
-			if err := m.save(ctx, rec); err != nil {
-				m.log.Warn("sandbox: settling its terminals after a restart", "sandbox", rec.ID, "err", err)
-			}
+		if rec.Clock.Attached || rec.State == StateCreating {
+			m.wg.Go(func() { m.recoverOne(ctx, rec.ID) }) // others are at work by now, and one may take long
 		}
-		if rec.State == StateCreating {
-			rec.State, rec.Message = StateFailed, "The server restarted while it was starting. Delete it and create it again."
-			if err := m.save(ctx, rec); err != nil {
-				m.log.Warn("sandbox: settling after a restart", "sandbox", rec.ID, "err", err)
-			}
-		}
+	}
+}
+
+func (m *Manager) recoverOne(ctx context.Context, id string) {
+	defer m.lock(id)()
+	rec, err := m.load(ctx, m.st, id)
+	if err != nil {
+		return
+	}
+	if rec.Clock.Attached && m.count(id, 0) == 0 { // its sessions ended with the server: as if the last one just left
+		rec.Clock = settleAttached(rec.Clock, m.o.Now(), setHoldIdle.Get(m.cfg, rec.env().chain()))
+	}
+	if rec.State == StateCreating {
+		rec.State, rec.Message = StateFailed, "The server restarted while it was starting. Delete it and create it again."
+	}
+	if err := m.save(ctx, rec); err != nil {
+		m.log.Warn("sandbox: settling after a restart", "sandbox", id, "err", err)
 	}
 }
 
 // Reap pauses or deletes sandboxes whose time ran out (base and extra at 0,
 // while ticking), deletes paused ones past sandbox.paused_retention, settles
-// pauses and resumes whose answer was lost, and deletes leftover checkpoints.
+// pauses, resumes and changes of the network whose answer was lost, and deletes
+// leftover checkpoints.
 func (m *Manager) Reap(ctx context.Context) { m.reapAll(ctx).Wait() }
 
 // reapAll starts a pass over every machine side by side, so one that answers
 // slowly holds up nobody else's, and skips one whose last pass still runs.
 func (m *Manager) reapAll(ctx context.Context) *sync.WaitGroup {
 	var wg sync.WaitGroup
+	changed := m.changed.Swap(false)
 	recs, err := all[record](ctx, m.st, KindSandbox, nil)
 	if err != nil {
+		if changed {
+			m.changed.Store(true)
+		}
 		m.log.Warn("sandbox: listing sandboxes", "err", err)
 		return &wg
+	}
+	for _, rec := range recs {
+		if hosts, settled := m.grants(rec); !changed || len(hosts) == 0 && settled { // unsettled: its first host opens right now
+			continue
+		}
+		m.wg.Add(1)
+		wg.Go(func() { // side by side: one that is being saved holds up nobody else
+			defer m.wg.Done()
+			defer m.lock(rec.ID)()
+			m.sure(ctx, rec.ID, true)
+		})
 	}
 	by := map[string][]*record{}
 	for _, rec := range recs {
@@ -115,6 +139,12 @@ func (m *Manager) reapNode(ctx context.Context, node string, recs []*record) {
 		if ctx.Err() != nil || m.away(rec.Backend) {
 			return // its node is out of reach: handled once it is back
 		}
+		if _, settled := m.grants(rec); !settled {
+			if unlock, ok := m.tryLock(rec.ID); ok { // else it starts or stops: the next pass is soon
+				m.sure(ctx, rec.ID, false)
+				unlock()
+			}
+		}
 		chain := rec.env().chain()
 		switch {
 		case rec.State == StatePausing || rec.State == StateResuming:
@@ -126,6 +156,10 @@ func (m *Manager) reapNode(ctx context.Context, node string, recs []*record) {
 				})
 			}
 		case rec.State != StateCreating && m.timedOut(rec, now):
+			if rec.Clock.Attached {
+				m.recoverOne(ctx, rec.ID) // not settled since the start: the hours of its session, and those without a server, are not its own
+				continue
+			}
 			if _, known := m.capabilities(ctx, rec.Backend); !known {
 				if _, err := m.comps.Container(rec.Backend); !errors.Is(err, component.ErrNotFound) {
 					continue // its backend does not answer, so whether it can be saved is not known: never delete it for that

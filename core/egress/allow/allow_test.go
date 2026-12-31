@@ -1,6 +1,7 @@
 package allow
 
 import (
+	"net/netip"
 	"slices"
 	"testing"
 )
@@ -43,6 +44,27 @@ func TestWithin(t *testing.T) {
 	} {
 		if got := Within(ceiling, entry); got != want {
 			t.Errorf("Within(%q) = %v, want %v", entry, got, want)
+		}
+	}
+}
+
+func TestValidHost(t *testing.T) {
+	for host, want := range map[string]bool{"repo.example.com": true, "1.repo.example.com": true, "xn--bcher-kva.example": true, "*.example.com": false, "10.0.0.1": false, "127.1": false, "0x7f.1": false, "x.0x7f000001": false, "example.com/x": false, "localhost": false, "": false} {
+		if ValidHost(host) != want {
+			t.Errorf("%q: %v", host, !want)
+		}
+	}
+	for host, want := range map[string]bool{"2130706433": true, "::1": true, "fe80::1": true, "0x7f000001": true, "a1.example.com": false} {
+		if IsAddress(host) != want {
+			t.Errorf("%q is an address: %v", host, !want)
+		}
+	}
+}
+
+func TestEmbedded(t *testing.T) {
+	for in, want := range map[string]string{"64:ff9b::a00:1": "10.0.0.1", "::ffff:10.0.0.1": "10.0.0.1", "10.0.0.1": "10.0.0.1", "2606:2800::1": "2606:2800::1", "64:ff9b:1::a00:1": "64:ff9b:1::a00:1"} {
+		if got := Embedded(netip.MustParseAddr(in)).String(); got != want {
+			t.Errorf("%s stands for %s, want %s", in, got, want)
 		}
 	}
 }

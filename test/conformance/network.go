@@ -147,6 +147,17 @@ func init() {
 				l7 := &networkv1.EgressPath{Id: "conf-l7-" + randID(), RedirectTcpPort: 21000}
 				policies = append(policies, &networkv1.EgressPolicy{Path: l7}, &networkv1.EgressPolicy{Path: l7, Allowlist: true, AllowCidrs: []string{"203.0.113.0/24"}}, nil)
 			}
+			if res.Msg.Capabilities.GetEgressGrants() {
+				granted := func(names ...string) *networkv1.EgressPolicy {
+					return &networkv1.EgressPolicy{Allowlist: true, AllowCidrs: []string{"203.0.113.0/24"}, GrantDomains: names}
+				}
+				policies = append(policies, granted("repo.example.com"), granted("repo.example.com", "cdn.example.com"), granted("cdn.example.com"), nil)
+				for _, bad := range []string{"*.example.com", "10.0.0.1", "localhost"} {
+					if _, err := c.Attach(t.Context(), connect.NewRequest(&networkv1.AttachRequest{NetworkId: s.Id, WorkloadId: "wl-a", Egress: granted(bad)})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+						t.Errorf("a grant of %s, which is not one exact name: want InvalidArgument, got %v", bad, err)
+					}
+				}
+			}
 			for i, p := range policies {
 				got, err := c.Attach(t.Context(), connect.NewRequest(&networkv1.AttachRequest{NetworkId: s.Id, WorkloadId: "wl-a", Aliases: []string{"wl-a"}, Egress: p}))
 				t.Must(err, fmt.Sprintf("Attach with policy %d", i))

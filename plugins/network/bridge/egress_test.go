@@ -2,7 +2,9 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -162,16 +164,271 @@ func TestRestartEndsNothing(t *testing.T) {
 	}
 }
 
-func TestAnswersFor(t *testing.T) {
-	resp := func(name string, ttl uint32) []byte {
-		b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: 1, Response: true})
-		_ = b.StartQuestions()
-		_ = b.Question(dnsmessage.Question{Name: dnsmessage.MustNewName(name), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET})
-		_ = b.StartAnswers()
-		_ = b.AResource(dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName(name), Class: dnsmessage.ClassINET, TTL: ttl}, dnsmessage.AResource{A: [4]byte{192, 0, 2, 5}})
-		out, _ := b.Finish()
-		return out
+// A name that a person granted opens what is public, never the inside: not when
+// it moves there later, not in the clothes of IPv6, and not where the node opened
+// the range to everybody. A name on the list itself still reaches that range.
+func TestGrantedNameStaysOutside(t *testing.T) {
+	mem := newMem()
+	n := testNet(t, mem, map[string]any{"egressAllow": []string{"10.0.5.0/24"}})
+	ctx := context.Background()
+	if _, err := n.EnsureNetwork(ctx, connect.NewRequest(&networkv1.EnsureNetworkRequest{Spec: &networkv1.NetworkSpec{Id: "env-a", EnvironmentId: "env-a", Ipv4: true, Ipv6: true}})); err != nil {
+		t.Fatal(err)
 	}
+	attach := func(p *networkv1.EgressPolicy) *networkv1.Attachment {
+		t.Helper()
+		res, err := n.Attach(ctx, connect.NewRequest(&networkv1.AttachRequest{NetworkId: "env-a", WorkloadId: "sbx-1", Egress: p}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg.Attachment
+	}
+	list := []string{"npm.corp.example"}
+	a := attach(&networkv1.EgressPolicy{Allowlist: true, AllowDomains: list})
+	opens := func(name, addr string) bool {
+		t.Helper()
+		mem.learned = nil
+		ip := netip.MustParseAddr(addr)
+		b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: 1, Response: true})
+		q := dnsmessage.Question{Name: dnsmessage.MustNewName(name + "."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}
+		client := a.Ipv4
+		if ip.Is6() {
+			q.Type, client = dnsmessage.TypeAAAA, a.Ipv6
+		}
+		h := dnsmessage.ResourceHeader{Name: q.Name, Class: q.Class, TTL: 60}
+		_, _ = b.StartQuestions(), b.Question(q)
+		_ = b.StartAnswers()
+		if ip.Is6() {
+			_ = b.AAAAResource(h, dnsmessage.AAAAResource{AAAA: ip.As16()})
+		} else {
+			_ = b.AResource(h, dnsmessage.AResource{A: ip.As4()})
+		}
+		out, _ := b.Finish()
+		n.learn(netip.MustParseAddr(client), out)
+		return len(mem.learned) == 1 && mem.learned[0].Addr == ip
+	}
+	const granted = "repo.example.com"
+	if opens(granted, "93.184.215.14") {
+		t.Error("it opened before anybody said yes")
+	}
+	attach(&networkv1.EgressPolicy{Allowlist: true, AllowDomains: list, GrantDomains: []string{granted}})
+	if strings.Contains(mem.script, "jump eg_cut") {
+		t.Error("a grant ends connections that are open")
+	}
+	for addr, want := range map[string]bool{
+		"93.184.215.14": true, "2606:2800:21f:cb07::1": true, "64:ff9b::5db8:d70e": true, // the last is 93.184.215.14 where only IPv6 is
+		"10.0.0.1": false, "10.0.5.7": false, "127.0.0.1": false, "169.254.169.254": false, "168.63.129.16": false, "100.64.0.1": false,
+		"::1": false, "fd00:ec2::254": false, "fe80::1": false, "::ffff:10.0.0.1": false, "64:ff9b::a00:1": false, "64:ff9b:1::a00:1": false,
+	} {
+		if opens(granted, addr) != want {
+			t.Errorf("%s answers %s: open is %v", granted, addr, !want)
+		}
+	}
+	if opens("x."+granted, "93.184.215.14") {
+		t.Error("a name below the granted one is open")
+	}
+	if !opens("npm.corp.example", "10.0.5.7") {
+		t.Error("a name on the list no longer reaches the range that the node opened")
+	}
+	attach(&networkv1.EgressPolicy{Allowlist: true, AllowDomains: list})
+	if opens(granted, "93.184.215.14") || !strings.Contains(mem.script, "jump eg_cut") {
+		t.Error("a grant that was taken back is still open")
+	}
+	for _, bad := range []string{"*.example.com", "10.0.0.1", "10.0.0.1/8", "localhost"} {
+		if _, err := n.Attach(ctx, connect.NewRequest(&networkv1.AttachRequest{NetworkId: "env-a", WorkloadId: "x", Egress: &networkv1.EgressPolicy{Allowlist: true, GrantDomains: []string{bad}}})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("a grant of %s: %v", bad, err)
+		}
+	}
+}
+
+func answerA(name string, ttl uint32, addr string) []byte {
+	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: 1, Response: true})
+	_ = b.StartQuestions()
+	_ = b.Question(dnsmessage.Question{Name: dnsmessage.MustNewName(name), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET})
+	_ = b.StartAnswers()
+	_ = b.AResource(dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName(name), Class: dnsmessage.ClassINET, TTL: ttl}, dnsmessage.AResource{A: netip.MustParseAddr(addr).As4()})
+	out, _ := b.Finish()
+	return out
+}
+
+// What a name opened closes with it: when the grant or the entry is taken back,
+// and for the next workload that gets the same address.
+func TestLearnedIsForgotten(t *testing.T) {
+	mem := newMem()
+	n := testNet(t, mem, map[string]any{"egressDnsMinTtlSeconds": 60, "egressDnsMaxTtlSeconds": 3600})
+	ctx := context.Background()
+	if _, err := n.EnsureNetwork(ctx, connect.NewRequest(&networkv1.EnsureNetworkRequest{Spec: &networkv1.NetworkSpec{Id: "env-a", EnvironmentId: "env-a", Ipv4: true}})); err != nil {
+		t.Fatal(err)
+	}
+	attach := func(workload string, grants ...string) *networkv1.Attachment {
+		t.Helper()
+		res, err := n.Attach(ctx, connect.NewRequest(&networkv1.AttachRequest{NetworkId: "env-a", WorkloadId: workload,
+			Egress: &networkv1.EgressPolicy{Allowlist: true, AllowDomains: []string{"registry.example.com"}, GrantDomains: grants}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg.Attachment
+	}
+	open := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, e := range mem.learned {
+			got = append(got, e.Addr.String())
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("open: %v, want %v", got, want)
+		}
+	}
+	a := attach("sbx-1", "repo.example.com", "cdn.example.com")
+	client := netip.MustParseAddr(a.Ipv4)
+	n.learn(client, answerA("registry.example.com.", 60, "93.184.215.1"))
+	n.learn(client, answerA("repo.example.com.", 60, "93.184.215.2"))
+	n.learn(client, answerA("cdn.example.com.", 60, "93.184.215.3"))
+	n.learn(client, answerA("cdn.example.com.", 60, "93.184.215.1")) // the address of both
+	open("93.184.215.1", "93.184.215.2", "93.184.215.3", "93.184.215.1")
+	attach("sbx-1", "repo.example.com", "cdn.example.com", "new.example.com") // more takes nothing away
+	open("93.184.215.1", "93.184.215.2", "93.184.215.3", "93.184.215.1")
+	attach("sbx-1", "repo.example.com")
+	open("93.184.215.1", "93.184.215.2", "93.184.215.1")
+
+	if _, err := n.Detach(ctx, connect.NewRequest(&networkv1.DetachRequest{AttachmentId: a.Id})); err != nil {
+		t.Fatal(err)
+	}
+	if b := attach("sbx-2"); b.Ipv4 != a.Ipv4 {
+		t.Fatalf("it has %s, not the address of the one before (%s): this proves nothing", b.Ipv4, a.Ipv4)
+	}
+	open()
+
+	attach("sbx-2", "repo.example.com")
+	n.mu.Lock()
+	n.denied = nil // a restart whose first rules did not load
+	n.mu.Unlock()
+	n.learn(client, answerA("repo.example.com.", 60, "10.0.0.1"))
+	n.learn(client, answerA("registry.example.com.", 60, "93.184.215.1"))
+	open("93.184.215.1")
+}
+
+// A host is taken back while an answer about it is on its way to the kernel: taking back waits, so what the answer opened
+// is closed with the rest, before the new rules look at the open connections.
+func TestLearnedWhileTakenBack(t *testing.T) {
+	mem := newMem()
+	n := testNet(t, mem, map[string]any{"egressDnsMinTtlSeconds": 60, "egressDnsMaxTtlSeconds": 3600})
+	ctx := context.Background()
+	if _, err := n.EnsureNetwork(ctx, connect.NewRequest(&networkv1.EnsureNetworkRequest{Spec: &networkv1.NetworkSpec{Id: "env-a", EnvironmentId: "env-a", Ipv4: true}})); err != nil {
+		t.Fatal(err)
+	}
+	attach := func(grants ...string) *networkv1.Attachment {
+		res, err := n.Attach(ctx, connect.NewRequest(&networkv1.AttachRequest{NetworkId: "env-a", WorkloadId: "sbx-1",
+			Egress: &networkv1.EgressPolicy{Allowlist: true, AllowDomains: []string{"registry.example.com"}, GrantDomains: grants}}))
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		return res.Msg.Attachment
+	}
+	client := netip.MustParseAddr(attach("repo.example.com").Ipv4)
+	n.learn(client, answerA("registry.example.com.", 60, "93.184.215.1"))
+	back := make(chan struct{})
+	mem.meanwhile = func() {
+		mem.meanwhile = nil
+		go func() { defer close(back); attach() }()
+		for n.mu.TryLock() { // until it has begun, or is through although this is not written yet
+			n.mu.Unlock()
+			select {
+			case <-back:
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}
+	n.learn(client, answerA("repo.example.com.", 60, "93.184.215.2"))
+	<-back
+	if len(mem.learned) != 1 || mem.learned[0].Addr.String() != "93.184.215.1" || !slices.Equal(mem.loaded, mem.learned) {
+		t.Errorf("open: %v, when the rules were loaded: %v", mem.learned, mem.loaded)
+	}
+}
+
+// Rules that nft did not confirm may have loaded all the same: what opened under them has their number, so the next ones have another.
+func TestCutCountsWhatFailed(t *testing.T) {
+	mem := newMem()
+	n := testNet(t, mem, nil)
+	ctx := context.Background()
+	if _, err := n.EnsureNetwork(ctx, connect.NewRequest(&networkv1.EnsureNetworkRequest{Spec: &networkv1.NetworkSpec{Id: "env-a", EnvironmentId: "env-a", Ipv4: true}})); err != nil {
+		t.Fatal(err)
+	}
+	attach := func(grants ...string) error {
+		_, err := n.Attach(ctx, connect.NewRequest(&networkv1.AttachRequest{NetworkId: "env-a", WorkloadId: "sbx-1", Egress: &networkv1.EgressPolicy{Allowlist: true, GrantDomains: grants}}))
+		return err
+	}
+	if err := attach("repo.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	mem.ruleErr = errors.New("killed")
+	if attach() == nil {
+		t.Fatal("it says that all is well")
+	}
+	mem.ruleErr = nil
+	if err := attach(); err != nil {
+		t.Fatal(err)
+	}
+	for _, as := range n.atts {
+		if as.cut != 2 || !strings.Contains(mem.script, "0xff != 2") {
+			t.Errorf("number %d", as.cut)
+		}
+	}
+}
+
+// All workloads share the set of what names opened, so one granted name cannot fill it, however it is written and
+// however long its answers hold. What is on the list has no such limit, and does not count.
+func TestGrantOpensFew(t *testing.T) {
+	p := &networkv1.EgressPolicy{Allowlist: true, AllowDomains: []string{"registry.example.com"}, GrantDomains: []string{"repo.example.com"}}
+	as := &attState{a: &networkv1.Attachment{Egress: p}}
+	client := netip.MustParseAddr("10.89.0.2")
+	for i, c := range []struct {
+		name     string
+		ttl      uint32
+		from, to int
+		want     int
+	}{
+		{"repo.example.com.", 60, 0, 2, 2},
+		{"repo.example.com.", 60, 1, 5, 2},
+		{"Repo.Example.com.", 60, 0, 3, 3},
+		{"repo.example.com.", 0, 0, 3, 3}, // shorter than what is open
+		{"repo.example.com.", 60, 9, 10, 0},
+		{"registry.example.com.", 60, 20, 25, 5},
+		{"registry.example.com.", 60, 0, 25, 25}, // more than is remembered
+		{"repo.example.com.", 60, 9, 10, 0},
+	} {
+		got := 0
+		for x := c.from; x < c.to; x++ {
+			got += len(as.led(answersFor(answerA(c.name, c.ttl, "93.184.0."+strconv.Itoa(x)), []string{"repo.example.com", "registry.example.com"}, client, 0, time.Hour), 3, 10))
+		}
+		if got != c.want {
+			t.Errorf("%d: %d addresses open, not %d", i, got, c.want)
+		}
+	}
+}
+
+func TestForgetScript(t *testing.T) {
+	a, b := netip.MustParseAddr("10.89.0.2"), netip.MustParseAddr("93.184.215.14")
+	listed := []byte(`{"nftables": [{"metainfo": {"version": "1.0.9", "release_name": "Old Doc Yak #3", "json_schema_version": 1}},
+	{"set": {"family": "inet", "name": "egdns4", "table": "t", "type": ["ipv4_addr", "ipv4_addr"], "handle": 9, "size": 65535, "flags": ["timeout"], "elem": [
+	{"elem": {"val": {"concat": ["10.89.0.2", "93.184.215.14"]}, "timeout": 60, "expires": 58}},
+	{"elem": {"val": {"concat": ["10.89.0.2", "93.184.215.15"]}, "timeout": 60, "expires": 1}},
+	{"elem": {"val": {"concat": ["10.89.0.3", "93.184.215.15"]}, "timeout": 60, "expires": 58}}]}}]}`)
+	want := "add element inet t egdns4 { 10.89.0.2 . 93.184.215.15 timeout 1s }\ndelete element inet t egdns4 { 10.89.0.2 . 93.184.215.15 }\n"
+	if got, err := forgetScript("t", listed, []netip.Addr{a}, map[netip.Addr]bool{b: true}); err != nil || got != want {
+		t.Errorf("%q %v", got, err)
+	}
+	if got, err := forgetScript("t", []byte(`{"nftables": [{"set": {"name": "egdns4", "table": "t"}}]}`), []netip.Addr{a}, nil); err != nil || got != "" {
+		t.Errorf("nothing learned: %q %v", got, err)
+	}
+	if _, err := forgetScript("t", []byte(`{"nftables": [{"set": {"name": "egdns4", "elem": ["10.89.0.2"]}}]}`), []netip.Addr{a}, nil); err == nil {
+		t.Error("what it cannot read may stay open, and it says nothing")
+	}
+}
+
+func TestAnswersFor(t *testing.T) {
+	resp := func(name string, ttl uint32) []byte { return answerA(name, ttl, "192.0.2.5") }
 	client := netip.MustParseAddr("10.89.0.2")
 	got := answersFor(resp("api.example.com.", 1), []string{"api.example.com"}, client, time.Minute, time.Hour)
 	if len(got) != 1 || got[0].Addr.String() != "192.0.2.5" || got[0].Timeout != time.Minute {

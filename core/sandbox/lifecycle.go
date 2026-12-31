@@ -624,6 +624,7 @@ func (m *Manager) drop(ctx context.Context, rec *record, force bool) (string, er
 	}
 	m.mu.Lock()
 	delete(m.locks, rec.ID)
+	delete(m.unkept, rec.ID)
 	m.mu.Unlock()
 	return left, nil
 }

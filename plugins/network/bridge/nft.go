@@ -116,7 +116,7 @@ func render(in ruleInput) string {
 		w("add set %s tx%s { type %s; size %d; flags dynamic; }", t, f.suffix, f.addr, in.SetSize)
 		w("add set %s rx%s { type %s; size %d; flags dynamic; }", t, f.suffix, f.addr, in.SetSize)
 		// Egress (D89): per-workload allow-lists (static ranges, and addresses
-		// learned from DNS answers with a timeout, never flushed) and counters
+		// learned from DNS answers with a timeout, never flushed: forget) and counters
 		// of what leaves the environment networks.
 		w("add set %s egtx%s { type %s; size %d; flags dynamic; }", t, f.suffix, f.addr, in.SetSize)
 		w("add set %s egrx%s { type %s; size %d; flags dynamic; }", t, f.suffix, f.addr, in.SetSize)

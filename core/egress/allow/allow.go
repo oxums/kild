@@ -61,6 +61,20 @@ func ValidPattern(p string) bool {
 	return true
 }
 
+// IsAddress reports an address, also in the ways of writing one that programs take: 127.1, 0x7f000001.
+func IsAddress(host string) bool {
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	last := host[strings.LastIndexByte(host, '.')+1:]
+	return strings.HasPrefix(last, "0x") || last != "" && strings.Trim(last, "0123456789") == ""
+}
+
+// ValidHost reports whether p is one exact name.
+func ValidHost(p string) bool {
+	return ValidPattern(p) && !strings.HasPrefix(p, "*") && !IsAddress(p)
+}
+
 // Match reports whether name (as asked in a DNS question) is allowed by any pattern.
 func Match(patterns []string, name string) bool {
 	name = strings.TrimSuffix(strings.ToLower(name), ".")
@@ -74,6 +88,18 @@ func Match(patterns []string, name string) bool {
 		}
 	}
 	return false
+}
+
+var nat64 = netip.MustParsePrefix("64:ff9b::/96") // RFC 6052: how a host that has only IPv6 reaches IPv4
+
+// Embedded is the IPv4 address that a stands for where names are answered for
+// NAT64 or as IPv4 in IPv6; any other address is itself. What is said about
+// private addresses has to be said about this one too.
+func Embedded(a netip.Addr) netip.Addr {
+	if b := a.As16(); a.Is6() && nat64.Contains(a) {
+		return netip.AddrFrom4([4]byte(b[12:]))
+	}
+	return a.Unmap()
 }
 
 // Within reports whether entry allows nothing beyond what ceiling allows: an

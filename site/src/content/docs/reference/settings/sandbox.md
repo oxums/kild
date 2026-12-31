@@ -210,6 +210,23 @@ The image a sandbox starts from when the request names none. It needs a shell an
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_IMAGE` |
 
+## sandbox.image_check_timeout
+
+### `sandbox.image_check_timeout`
+
+**Look for a newer image** · _advanced_
+
+A sandbox that starts from its image first asks the registry whether the tag has a new version, for at most this long. Without an answer it takes the version it had last. 0: never ask; a machine then keeps the version that it pulled first.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3000` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_SANDBOX_IMAGE_CHECK_TIMEOUT` |
+
 ## sandbox.max_per_environment
 
 ### `sandbox.max_per_environment`

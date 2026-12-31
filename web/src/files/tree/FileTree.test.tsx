@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { FileTree, type TreeHandle, type TreeItem } from "./FileTree";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -14,6 +14,8 @@ async function until(ok: () => boolean, ms = 4000) {
 }
 // The tree code loads lazily (its own chunk): wait for it once.
 const ready = import("./TreeView");
+// The tree renders with preact, whose hooks keep a 35 ms timer that needs cancelAnimationFrame: let it fire before jsdom goes.
+afterAll(() => new Promise((r) => setTimeout(r, 50)));
 
 describe("FileTree (mounted in jsdom)", { timeout: 20_000 }, () => {
   it("loads the root, re-projects on view change and reloads folders", async () => {

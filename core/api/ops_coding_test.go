@@ -3,10 +3,15 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lu2000luk/kild/core/ai/gateway"
 	"github.com/lu2000luk/kild/core/coding"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 )
@@ -69,5 +74,120 @@ func TestCodingChatRights(t *testing.T) {
 	editor.fails(404, "", "DELETE", path+"/messages/msg_1", nil)
 	if viewer.ok("GET", path, nil, &v); v.Queue == nil || len(v.Queue) != 0 {
 		t.Errorf("queue %+v", v.Queue)
+	}
+}
+
+// Who may only read sees what a sandbox asks for, and answers nothing. An editor answers for the task. For the whole
+// project does only who may change the setting: another one gets a no before anything is open.
+func TestCodingAccessRights(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	h.api.CodingLookup(func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("93.184.215.14")}, nil
+	})
+	owner := h.setupOwner()
+	p := owner.project("web")
+	viewer, _ := h.member(owner, p, "vera@example.com", domain.ProjectViewer)
+	editor, _ := h.member(owner, p, "ed@example.com", domain.ProjectEditor)
+	stranger, _ := h.member(owner, p, "sam@example.com", "")
+	allow := []string{"github.com"}
+	var sb struct{ ID, State string }
+	owner.ok("POST", "/v1/environments/"+p.Environment.ID+"/sandboxes?wait=true", map[string]any{"name": "code", "image": "example/dev", "network": "isolated"}, &sb)
+	limited, err := h.st.GetRecord(context.Background(), "sandbox", sb.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited.Data = append([]byte(`{"egressAllow":["github.com"],`), limited.Data[1:]...) // as core/coding makes one
+	if err := h.st.PutRecord(context.Background(), limited); err != nil {
+		t.Fatal(err)
+	}
+
+	put := func(kind string, v any) {
+		t.Helper()
+		data, _ := json.Marshal(v)
+		if err := h.st.PutRecord(context.Background(), &store.Record{Kind: kind, ID: "code_1", Scope: "environment", ScopeID: p.Environment.ID, Data: data}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(coding.RecordKind, map[string]any{"id": "code_1", "environmentId": p.Environment.ID, "projectId": p.Project.ID, "workspaceId": p.Project.WorkspaceID, "sandboxId": sb.ID, "allow": allow, "state": coding.StateIdle})
+	put("coding.access", []coding.AccessAsk{
+		{ID: "ask_1", Host: "one.example.com", State: coding.AccessWaiting, Command: "curl one.example.com"},
+		{ID: "ask_2", Host: "two.example.com", State: coding.AccessWaiting},
+		{ID: "ask_3", Host: "three.example.com", State: coding.AccessWaiting},
+	})
+
+	const path = "/v1/coding-tasks/code_1"
+	say := func(how string) any { return map[string]any{"answer": how} }
+	for _, how := range []string{"allow", "deny", "always"} {
+		viewer.fails(403, "", "POST", path+"/access/ask_1", say(how))
+		stranger.fails(404, "", "POST", path+"/access/ask_1", say(how))
+	}
+	stranger.fails(404, "", "GET", path+"/access", nil)
+	editor.fails(403, "", "POST", path+"/access/ask_1", say("always"))
+	editor.fails(422, "", "POST", path+"/access/ask_1", say("maybe"))
+	editor.fails(404, "", "POST", path+"/access/ask_9", say("deny"))
+
+	type access struct {
+		Items                []coding.AccessAsk
+		MayAnswer, MayAlways bool
+	}
+	for name, c := range map[string]struct {
+		*client
+		answer, always bool
+	}{"viewer": {viewer, false, false}, "editor": {editor, true, false}, "owner": {owner, true, true}} {
+		var a access
+		var v struct{ Access access }
+		c.ok("GET", path+"/access", nil, &a)
+		c.ok("GET", path, nil, &v)
+		if len(a.Items) != 3 || a.Items[0].State != coding.AccessWaiting || a.MayAnswer != c.answer || a.MayAlways != c.always || v.Access.MayAnswer != c.answer || len(v.Access.Items) != 3 {
+			t.Errorf("%s: %+v, %+v", name, a, v)
+		}
+	}
+
+	var said coding.AccessAsk
+	if editor.ok("POST", path+"/access/ask_1", say("allow"), &said); said.State != coding.AccessAllowed || said.By == "" || said.Always {
+		t.Errorf("%+v", said)
+	}
+	if f := viewer.fails(403, "", "POST", path+"/access/ask_1", say("deny")); f.Status == 409 {
+		t.Error("who may not answer is told who did")
+	}
+	editor.ok("POST", path+"/access/ask_2", say("deny"), nil)
+	editor.fails(409, "conflict", "POST", path+"/access/ask_2", say("allow"))
+	reach := func() (list []string) {
+		for _, v := range h.cfg.Resolve("coding.egress.allow", config.Chain{{Scope: config.ScopeProject, ID: p.Project.ID}}).Value.([]any) {
+			list = append(list, v.(string))
+		}
+		return list
+	}
+	was := reach()
+	if owner.ok("POST", path+"/access/ask_3", say("always"), &said); said.State != coding.AccessAllowed || !said.Always {
+		t.Errorf("%+v", said)
+	}
+	if now := reach(); slices.Contains(was, "three.example.com") || !slices.Equal(now, append(was, "three.example.com")) {
+		t.Errorf("the list was %v and is %v", was, now)
+	}
+	for action, n := range map[string]int{"allow": 1, "deny": 1, "always": 1} {
+		if l := owner.audited("action=coding.access." + action); len(l) != n {
+			t.Errorf("%s stands %d times in the audit log", action, len(l))
+		}
+	}
+	// An agent over MCP can list the questions of its own sandbox, and answer none.
+	if said, err := owner.mcpAsks("tools=operations&groups=all", "answer-coding-access", map[string]any{"id": "code_1", "askId": "ask_1", "answer": "allow"}); !strings.Contains(fmt.Sprint(err), "no tool") {
+		t.Errorf("over MCP: %s, %v", said, err)
+	}
+	if said := owner.mcp("tools=operations&groups=all", "list-coding-access", map[string]any{"id": "code_1"}); !strings.Contains(said, "two.example.com") {
+		t.Errorf("over MCP: %s", said)
+	}
+}
+
+// Names that lead to this Kild, which no sandbox may ask for.
+func TestCodingOwnNames(t *testing.T) {
+	h := newHarness(t)
+	h.set("server.public_url", "https://kild.example.net")
+	h.set("ui.forms.domains.base", "apps.example.org")
+	for host, own := range map[string]bool{"kild.example.net": true, "apps.example.org": true, "shop.apps.example.org": true, "example.net": false, "notapps.example.org": false, "example.com": false} {
+		if got := h.api.CodingOwnName(host); got != own {
+			t.Errorf("%s: %v", host, got)
+		}
 	}
 }

@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -130,6 +131,51 @@ type apiCodingTask struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// apiAccess are the hosts that a coding task asked for.
+type apiAccess struct {
+	Items     []apiAsk `json:"items"`
+	MayAnswer bool     `json:"mayAnswer"`
+	MayAlways bool     `json:"mayAlways"`
+}
+
+type apiAsk struct {
+	ID      string `json:"id"`
+	Host    string `json:"host"`
+	Command string `json:"command"`
+	Reason  string `json:"reason"`
+	State   string `json:"state"`
+	Why     string `json:"why"`
+	Always  bool   `json:"always"`
+	ByName  string `json:"byName"`
+}
+
+func (a apiAccess) waiting() []apiAsk {
+	return slices.DeleteFunc(slices.Clone(a.Items), func(q apiAsk) bool { return q.State != "waiting" })
+}
+
+// says is what became of a question, in a line.
+func (q apiAsk) says() (glyph, string) {
+	host, by := oneLine(q.Host, 260), ""
+	if q.ByName != "" {
+		by = ", by " + oneLine(q.ByName, 80)
+	}
+	switch q.State {
+	case "waiting":
+		return gWarn, host + stdout.paint(rDim, stdout.dot()+oneLine(firstNonEmpty(q.Command, q.Reason), 160))
+	case "allowed":
+		line := "Allowed " + host
+		if q.Always {
+			line += " for the project"
+		}
+		return gOK, line + by
+	case "denied":
+		return gDone, "Not allowed: " + host + by
+	case "refused":
+		return gDone, "Not allowed: " + host + stdout.paint(rDim, stdout.dot()+oneLine(q.Why, 300))
+	}
+	return gDone, "Not answered: " + host
+}
+
 type apiTaskEvent struct {
 	Type    string          `json:"type"`
 	Text    string          `json:"text"`
@@ -165,7 +211,7 @@ func automationGlyph(state string) glyph {
 		return gOK
 	case "failed":
 		return gFail
-	case "held":
+	case "held", "asking":
 		return gWarn
 	case "cancelled", "skipped", "nothing":
 		return gDone
@@ -178,7 +224,7 @@ func automationGlyph(state string) glyph {
 // runWord is a run's state as people read it.
 func runWord(state string) string {
 	switch state {
-	case "held":
+	case "held", "asking":
 		return "waits for you"
 	case "nothing":
 		return "nothing to change"
@@ -314,6 +360,7 @@ func followTask(ctx context.Context, c *apiClient, id string, poll time.Duration
 		var v struct {
 			Task   apiCodingTask  `json:"task"`
 			Events []apiTaskEvent `json:"events"`
+			Access apiAccess      `json:"access"`
 		}
 		if err := c.do(ctx, http.MethodGet, "/v1/coding-tasks/"+url.PathEscape(id), nil, nil, &v); err != nil {
 			if ctx.Err() != nil {
@@ -321,7 +368,7 @@ func followTask(ctx context.Context, c *apiClient, id string, poll time.Duration
 			}
 			return nil, err
 		}
-		over := slices.Contains([]string{"held", "idle", "done", "failed", "cancelled"}, v.Task.State)
+		over := slices.Contains([]string{"held", "idle", "done", "failed", "cancelled"}, v.Task.State) || v.Task.State == "asking" && (!interactive() || !v.Access.MayAnswer)
 		n := len(v.Events)
 		var last apiTaskEvent
 		if n > 0 {
@@ -349,6 +396,12 @@ func followTask(ctx context.Context, c *apiClient, id string, poll time.Duration
 		if over {
 			return &v.Task, nil
 		}
+		if open := v.Access.waiting(); v.Task.State == "asking" && len(open) > 0 {
+			if err := askHost(ctx, c, id, open[0], v.Access.MayAlways); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			stderr.note("", "Stopped following; the task goes on. Look again: kild agent task show "+id)
@@ -356,6 +409,44 @@ func followTask(ctx context.Context, c *apiClient, id string, poll time.Duration
 		case <-time.After(poll):
 		}
 	}
+}
+
+func taskAskPath(task, ask string) string {
+	path := "/v1/coding-tasks/" + url.PathEscape(task) + "/access"
+	if ask != "" {
+		path += "/" + url.PathEscape(ask)
+	}
+	return path
+}
+
+// answerHost answers a question; when somebody was faster it says so, and that is fine.
+func answerHost(ctx context.Context, c *apiClient, task string, q apiAsk, answer string) (*apiAsk, error) {
+	var a apiAsk
+	return &a, c.do(ctx, http.MethodPost, taskAskPath(task, q.ID), nil, map[string]string{"answer": answer}, &a)
+}
+
+// askHost puts a question of the agent to whoever follows the task.
+func askHost(ctx context.Context, c *apiClient, task string, q apiAsk, always bool) error {
+	stderr.step("asks", gWarn, "It wants to reach "+oneLine(q.Host, 260))
+	if why := firstNonEmpty(q.Command, q.Reason); why != "" {
+		stderr.note("", oneLine(why, 600))
+	}
+	choices := []choice{{key: "deny", label: "Don't allow"}, {key: "allow", label: "Allow", hint: "this host, for this task"}}
+	if always {
+		choices = append(choices, choice{key: "always", label: "Always for this project"})
+	}
+	yes, err := pick("", "Allow "+oneLine(q.Host, 260)+"?", choices)
+	if err != nil {
+		return err
+	}
+	if _, err = answerHost(ctx, c, task, q, yes.key); err != nil {
+		var ae *cliError
+		if errors.As(err, &ae) && ae.Code == "conflict" { // the task goes on, or asks again
+			stderr.step("", gWarn, oneLine(ae.Error(), 400))
+			return nil
+		}
+	}
+	return err
 }
 
 func printTaskEvent(e apiTaskEvent) {
@@ -402,6 +493,9 @@ func taskEnd(t *apiCodingTask) error {
 		return nil
 	case "held":
 		stderr.note("", "Read the change, then open its pull request: kild agent task release "+t.ID)
+		return nil
+	case "asking":
+		stderr.note("", "Answer, and it goes on by itself: kild agent task access "+t.ID)
 		return nil
 	case "failed":
 		if t.Reason == "no_change" {
@@ -996,12 +1090,17 @@ func taskCommand() *cobra.Command {
 			Queue  []struct {
 				Text string `json:"text"`
 			} `json:"queue"`
+			Access apiAccess `json:"access"`
 		}
 		if printed, err := rawOut(raw, &v); printed || err != nil {
 			return err
 		}
 		for _, e := range v.Events {
 			printTaskEvent(e)
+		}
+		for _, q := range v.Access.Items {
+			g, line := q.says()
+			stdout.step("host", g, line)
 		}
 		t := v.Task
 		waits := "not read"
@@ -1021,6 +1120,9 @@ func taskCommand() *cobra.Command {
 		}
 		if t.State == "held" {
 			stdout.note("", "Read the change and open its pull request: kild agent task release "+t.ID)
+		}
+		if t.State == "asking" {
+			stdout.note("", "Answer, and it goes on by itself: kild agent task allow "+t.ID+" (or deny)")
 		}
 		return nil
 	}
@@ -1286,6 +1388,95 @@ it with kild agent task show <task> --json and pass its hold.digest back.`,
 		},
 	}
 	release.Flags().StringVar(&digest, "digest", "", "the change you read (hold.digest); skips the question")
+	access := &cobra.Command{
+		Use: "access <task>", Short: "Hosts a coding task asked for",
+		Long: `The sandbox of a coding task reaches the hosts in coding.egress.allow. For another one the
+agent asks, and waits until somebody answers: kild agent task allow, or deny.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := newClient(cmd, true)
+			if err != nil {
+				return err
+			}
+			var raw json.RawMessage
+			if err := c.do(cmd.Context(), http.MethodGet, taskAskPath(args[0], ""), nil, nil, &raw); err != nil {
+				return err
+			}
+			var v apiAccess
+			if printed, err := rawOut(raw, &v); printed || err != nil {
+				return err
+			}
+			if len(v.Items) == 0 {
+				stdout.step("", gInfo, "It asked for no host.")
+				return nil
+			}
+			for _, q := range v.Items {
+				g, line := q.says()
+				stdout.step(q.State, g, line)
+			}
+			if open := v.waiting(); len(open) > 0 {
+				stdout.note("", "Allow one: kild agent task allow "+args[0]+" "+open[0].Host)
+			}
+			return nil
+		},
+	}
+	// answers makes the commands that answer: about the hosts that are named, or the only one that waits.
+	answers := func(use, short, long, answer string) *cobra.Command {
+		var always bool
+		cmd := &cobra.Command{Use: use + " <task> [host…]", Short: short, Long: long, Args: cobra.MinimumNArgs(1)}
+		if answer == "allow" {
+			cmd.Flags().BoolVar(&always, "always", false, "for every coding task of the project (adds it to coding.egress.allow)")
+		}
+		cmd.RunE = func(cmd *cobra.Command, args []string) error {
+			c, err := newClient(cmd, true)
+			if err != nil {
+				return err
+			}
+			var v apiAccess
+			if err := c.do(cmd.Context(), http.MethodGet, taskAskPath(args[0], ""), nil, nil, &v); err != nil {
+				return err
+			}
+			open := v.waiting()
+			hosts := args[1:]
+			switch {
+			case len(open) == 0:
+				return &cliError{What: "Nothing waits for an answer", Why: "This task asks for no host now.", Fix: "See what it asked for:", Cmd: "kild agent task access " + args[0], Code: "conflict"}
+			case len(hosts) == 0 && len(open) > 1:
+				names := make([]string, len(open))
+				for i, q := range open {
+					names[i] = q.Host
+				}
+				return &cliError{What: "Which host?", Why: "It asks for " + strings.Join(names, ", ") + ".", Fix: "Name it:", Cmd: "kild agent task " + use + " " + args[0] + " " + names[0], Code: "input_required"}
+			case len(hosts) == 0:
+				hosts = []string{open[0].Host}
+			}
+			said := []*apiAsk{}
+			for _, host := range hosts {
+				i := slices.IndexFunc(open, func(q apiAsk) bool { return strings.EqualFold(q.Host, host) })
+				if i < 0 {
+					return &cliError{What: "It does not ask for " + oneLine(host, 260), Why: "Only what waits can be answered.", Fix: "See what it asks for:", Cmd: "kild agent task access " + args[0], Code: "not_found"}
+				}
+				how := answer
+				if always {
+					how = "always"
+				}
+				a, err := answerHost(cmd.Context(), c, args[0], open[i], how)
+				if err != nil {
+					return err
+				}
+				said = append(said, a)
+				if !flagJSON {
+					g, line := a.says()
+					stderr.step("", g, line)
+				}
+			}
+			if flagJSON {
+				return printJSON(said)
+			}
+			return nil
+		}
+		return cmd
+	}
 	cancel := &cobra.Command{Use: "cancel <task>", Short: "End a coding task for good", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := newClient(cmd, true)
 		if err != nil {
@@ -1300,7 +1491,12 @@ it with kild agent task show <task> --json and pass its hold.digest back.`,
 	for _, c := range []*cobra.Command{
 		{Use: "list", Aliases: []string{"ls"}, Short: "An environment's coding tasks", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return list(cmd, "") }},
 		{Use: "show <task>", Short: "A task's transcript and pull request", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return show(cmd, args[0]) }},
-		run, send, stop, pr, release, cancel,
+		run, send, stop, pr, release, access,
+		answers("allow", "Let a coding task reach a host it asks for", `The host is open at once, for this task alone, and the agent goes on by itself. Without a
+host it is the one that waits. --always is for the whole project, and needs the right to
+change coding.egress.allow. The project then has a copy of the whole list.`, "allow"),
+		answers("deny", "Tell a coding task to do without a host", `The agent goes on without the host. It may ask again after your next message.`, "deny"),
+		cancel,
 	} {
 		task.AddCommand(verb(c))
 	}

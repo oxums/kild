@@ -250,6 +250,15 @@ func (c *client) audited(query string) (out []struct{ Action, ActorKind, ActorID
 // out of their own cookies, and returns what the answer says.
 func (c *client) mcp(query, tool string, args map[string]any) string {
 	c.h.t.Helper()
+	said, err := c.mcpAsks(query, tool, args)
+	if err != nil {
+		c.h.t.Fatalf("%s over MCP: %+v", tool, err)
+	}
+	return said
+}
+
+func (c *client) mcpAsks(query, tool string, args map[string]any) (string, any) {
+	c.h.t.Helper()
 	u, _ := url.Parse(c.h.srv.URL)
 	key := ""
 	for _, k := range c.hc.Jar.Cookies(u) {
@@ -264,9 +273,9 @@ func (c *client) mcp(query, tool string, args map[string]any) string {
 	c.do("POST", "/mcp?"+query, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}}, &out,
 		"Authorization: Bearer "+key, "MCP-Protocol-Version: 2026-07-28", "Mcp-Method: tools/call", "Mcp-Name: "+tool)
 	if len(out.Result.Content) != 1 {
-		c.h.t.Fatalf("%s over MCP: %+v", tool, out)
+		return "", out
 	}
-	return out.Result.Content[0].Text
+	return out.Result.Content[0].Text, nil
 }
 
 func (c *client) told(title string) bool {
@@ -1147,6 +1156,7 @@ var harmless = map[string]string{
 	"ends with the session":                          "claim-terminal-guest exec-resource exec-sandbox exec-sandbox-stream run-superuser-command open-vm-display",
 	"runs once and comes to its end, and what it leaves is code in the project": "run-automation create-coding-task send-coding-message drop-coding-message stop-coding-task propose-coding-task release-coding-task run-devbox-prebuild",
 	"the assistant cannot be asked for one of lastingOps":                       "approve-assistant-action",
+	"lets a coding sandbox out to a host, as set-setting may, and nobody in":    "answer-coding-access",
 	"opens one app, not Kild": "create-share extend-share create-access-token set-service-access-password set-instance-access-default set-workspace-access-default " +
 		"set-project-access-default create-maintenance-bypass-link create-tcp-address update-tcp-address expose-sandbox-port sign-out-all " +
 		"list-shares list-sandbox-ports open-tcp-address",

@@ -4,12 +4,17 @@ package api
 // edits a repository in a sandbox and opens a pull request through the
 // source provider; the pull request's preview environment deploys through
 // the previews flow. Live: coding.task.updated, coding.task.deleted,
-// coding.task.queue (messages that a workspace's agent has not read) and
+// coding.task.queue (messages that a workspace's agent has not read),
+// coding.access.asked and .answered (hosts that a sandbox asks for, D386) and
 // (streamed text, tool calls) coding.task.event on env.<id>.
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -18,8 +23,11 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/coding"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/dataapi"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/previews"
+	"github.com/lu2000luk/kild/core/store"
 )
 
 // CodingTaskList is an environment's coding tasks.
@@ -32,8 +40,65 @@ type CodingTaskView struct {
 	Task               *coding.CodingTask     `json:"task"`
 	Events             []ai.LoopEvent         `json:"events"`
 	Queue              []coding.QueuedMessage `json:"queue" nullable:"false" doc:"Messages that the agent of a workspace has not read yet, in the order they were said. It reads all of them at its next step."`
+	Access             CodingAccess           `json:"access" doc:"Hosts that its sandbox asked for."`
 	PreviewEnvironment string                 `json:"previewEnvironmentId,omitempty" doc:"The preview environment of its pull request, once the forge's webhook created it."`
 	PreviewState       string                 `json:"previewState,omitempty"`
+}
+
+// CodingAccess are the hosts that a coding task asked for.
+type CodingAccess struct {
+	Items     []coding.AccessAsk `json:"items" nullable:"false" doc:"In the order they were asked for."`
+	MayAnswer bool               `json:"mayAnswer" doc:"Whether you may allow or deny a host for the task (editor)."`
+	MayAlways bool               `json:"mayAlways" doc:"Whether you may allow a host for the project (always): whoever may change coding.egress.allow there. The project then has a copy of the whole list."`
+}
+
+// codingAsks lists what a task asked for, as the caller sees it.
+func (s *Server) codingAsks(ctx context.Context, p *auth.Principal, id string, env coding.Env) (CodingAccess, error) {
+	items, err := s.aiState().coding.Access(ctx, id)
+	if err != nil {
+		return CodingAccess{}, err
+	}
+	_, _, _, no := s.settingTarget(ctx, config.ScopeProject, coding.SetEgressAllow.Key, env.ProjectID)
+	return CodingAccess{Items: items, MayAnswer: s.can(ctx, p, authz.Edit, env.ID), MayAlways: no == nil}, nil
+}
+
+// alwaysReach puts host on the project's list of what coding sandboxes reach.
+func (s *Server) alwaysReach(ctx context.Context, env coding.Env, ref config.Ref, host, by string) error {
+	st := s.aiState()
+	st.listed.Lock()
+	defer st.listed.Unlock()
+	key := coding.SetEgressAllow.Key
+	list, ok := s.cfg.Resolve(key, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: env.WorkspaceID}, ref}).Value.([]any)
+	if !ok {
+		return fmt.Errorf("%w: %s is not a list of host names. Put it right in Settings → Coding", store.ErrInvalid, key)
+	}
+	if slices.Contains(list, any(host)) {
+		return nil
+	}
+	if err := s.changeSetting(ctx, ref, key, append(slices.Clone(list), host), by); err != nil {
+		return err
+	}
+	s.settingSaved(ctx, ref, key, "setting.changed")
+	return nil
+}
+
+// kildsName reports a name that leads to this Kild or to an app it publishes under its own domain: no coding sandbox
+// may ask for one.
+func (s *Server) kildsName(host string) bool {
+	if s.ownHost(host) {
+		return true
+	}
+	if base := strings.ToLower(strings.Trim(strings.TrimSpace(config.UIDomainsBase.Get(s.cfg, config.Instance)), ".")); base != "" && (host == base || strings.HasSuffix(host, "."+base)) {
+		return true
+	}
+	for _, key := range []string{"server.public_url", setPublicURL.Key, dataapi.SetPublicURL.Key} {
+		if v, ok := s.cfg.Resolve(key, config.Instance).Value.(string); ok && v != "" {
+			if u, err := url.Parse(v); err == nil && strings.EqualFold(u.Hostname(), host) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func codingEnv(e *domain.Environment, pr *domain.Project) coding.Env {
@@ -114,11 +179,14 @@ func (s *Server) registerCoding() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			t, evs, _, err := s.codingAccess(ctx, p, authz.Read, in.ID)
+			t, evs, env, err := s.codingAccess(ctx, p, authz.Read, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
 			v := CodingTaskView{Task: t, Events: evs, Queue: []coding.QueuedMessage{}}
+			if v.Access, err = s.codingAsks(ctx, p, t.ID, env); err != nil {
+				return nil, s.fail(err)
+			}
 			if !t.Headless {
 				if v.Queue, err = c.Queue(ctx, t.ID); err != nil {
 					return nil, s.fail(err)
@@ -263,6 +331,66 @@ func (s *Server) registerCoding() {
 				return nil, s.fail(err)
 			}
 			return &taskOut{t}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "list-coding-access", Method: http.MethodGet, Path: "/v1/coding-tasks/{id}/access", Tags: tags,
+		Summary: "List the hosts a coding task asked for", Description: "A limited sandbox (coding.egress.enforce) reaches the hosts in coding.egress.allow. For another one its task asks, and waits (state asking) until somebody answers. " +
+			"Live: coding.access.asked and coding.access.answered on env.<id>, each with all of the task's questions."},
+		func(ctx context.Context, in *idPath) (*struct{ Body CodingAccess }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			t, _, env, err := s.codingAccess(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			v, err := s.codingAsks(ctx, p, t.ID, env)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body CodingAccess }{v}, nil
+		})
+
+	type answerAccessIn struct {
+		ID    string `path:"id"`
+		AskID string `path:"askId"`
+		Body  struct {
+			Answer string `json:"answer" enum:"allow,deny,always" doc:"allow: this one host, for this task. always: for every coding task of the project, by adding it to the project's coding.egress.allow."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "answer-coding-access", Method: http.MethodPost, Path: "/v1/coding-tasks/{id}/access/{askId}", Tags: tags,
+		Summary: "Allow or deny a host", Description: "The sandbox reaches an allowed host at once, by any path and only at public addresses, and the agent goes on by itself. The first answer counts: 409 says who gave it. " +
+			"allow and deny need the editor role. always needs the right to change coding.egress.allow of the project."},
+		func(ctx context.Context, in *answerAccessIn) (*struct{ Body *coding.AccessAsk }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			t, _, env, err := s.codingAccess(ctx, p, authz.Edit, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			var ref config.Ref
+			if in.Body.Answer == coding.AnswerAlways {
+				if _, ref, _, err = s.settingTarget(ctx, config.ScopeProject, coding.SetEgressAllow.Key, env.ProjectID); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			a, err := c.AnswerAccess(ctx, env, in.ID, in.AskID, in.Body.Answer, coding.Answerer{ID: p.User.ID, Name: cmp.Or(p.User.Name, p.User.Email)}, func(host string) error {
+				return s.alwaysReach(ctx, env, ref, host, p.User.ID)
+			})
+			if a != nil { // also when the project's list did not change: the task has it
+				did := in.Body.Answer
+				if did == coding.AnswerAlways && !a.Always {
+					did = coding.AnswerAllow
+				}
+				s.auditAccess(ctx, "coding.access."+did, t.ID, t.Title, env.ProjectID, map[string]any{"environmentId": env.ID, "kind": "coding", "askId": a.ID, "host": a.Host, "command": a.Command, "reason": a.Reason})
+			}
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body *coding.AccessAsk }{a}, nil
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "propose-coding-task", Method: http.MethodPost, Path: "/v1/coding-tasks/{id}/propose", Tags: tags,

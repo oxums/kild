@@ -241,3 +241,45 @@ func TestPlanShowsAutomations(t *testing.T) {
 		t.Errorf("part %d is missing:\n%s", i, b.String())
 	}
 }
+
+// What a sandbox asks for, and the answers to it.
+func TestAgentTaskAccess(t *testing.T) {
+	const at = "/v1/coding-tasks/code_1"
+	asks := `{"items":[{"id":"ask_1","host":"one.example.com","command":"npm ci","state":"waiting"},{"id":"ask_2","host":"two.example.com","state":"waiting"},{"id":"ask_3","host":"10.0.0.1","state":"refused","why":"it is an address"},{"id":"ask_4","host":"old.example.com","state":"allowed","always":true,"byName":"Ada"}],"mayAnswer":true,"mayAlways":true}`
+	f := newFakeKild(t, map[string]http.HandlerFunc{
+		"GET " + at + "/access":              rawReply(asks),
+		"POST " + at + "/access/ask_1":       rawReply(`{"id":"ask_1","host":"one.example.com","state":"allowed","always":true,"byName":"Ada"}`),
+		"POST " + at + "/access/ask_2":       rawReply(`{"id":"ask_2","host":"two.example.com","state":"denied","byName":"Ada"}`),
+		"GET " + at:                          rawReply(`{"task":{"id":"code_1","state":"asking","message":"Waiting for you: it wants to reach one.example.com and 1 more."},"events":[],"queue":[],"access":` + asks + `}`),
+		"GET /v1/coding-tasks/code_2/access": rawReply(`{"items":[],"mayAnswer":true,"mayAlways":false}`),
+	})
+	out, err := runCmd(t, taskCommand(), f, false, "access", "code_1")
+	for _, want := range []string{"one.example.com", "npm ci", "Not allowed: 10.0.0.1", "it is an address", "Allowed old.example.com for the project, by Ada", "kild agent task allow code_1 one.example.com"} {
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("no %q: %s %v", want, out, err)
+		}
+	}
+	if out, err = runCmd(t, taskCommand(), f, false, "show", "code_1"); err != nil || !strings.Contains(out, "one.example.com") || !strings.Contains(out, "kild agent task allow code_1") {
+		t.Errorf("%s %v", out, err)
+	}
+	if out, err = runCmd(t, taskCommand(), f, false, "allow", "code_1", "ONE.example.com", "--always"); err != nil || !strings.Contains(out, "Allowed one.example.com for the project, by Ada") || f.body(t, "POST "+at+"/access/ask_1")["answer"] != "always" {
+		t.Errorf("%s %v", out, err)
+	}
+	if out, err = runCmd(t, taskCommand(), f, false, "deny", "code_1", "two.example.com"); err != nil || !strings.Contains(out, "Not allowed: two.example.com") || f.body(t, "POST "+at+"/access/ask_2")["answer"] != "deny" {
+		t.Errorf("%s %v", out, err)
+	}
+	for want, args := range map[string][]string{"Which host?": {"allow", "code_1"}, "It does not ask for x.example.com": {"allow", "code_1", "x.example.com"}, "Nothing waits for an answer": {"deny", "code_2"}} {
+		_, err := runCmd(t, taskCommand(), f, false, args...)
+		if e := (*cliError)(nil); !errors.As(err, &e) || e.What != want || e.Cmd == "" {
+			t.Errorf("%v: %+v", args, err)
+		}
+	}
+	// Without a terminal nobody can be asked: it says how to answer, and ends.
+	run := newFakeKild(t, map[string]http.HandlerFunc{
+		"POST " + at + "/messages": rawReply(`{"id":"code_1","state":"working","updatedAt":"2026-12-28T12:00:00Z"}`),
+		"GET " + at:                rawReply(`{"task":{"id":"code_1","state":"asking"},"events":[],"queue":[],"access":` + asks + `}`),
+	})
+	if out, err := runCmd(t, taskCommand(), run, false, "send", "code_1", "go on"); err != nil || !strings.Contains(out, "kild agent task access code_1") {
+		t.Errorf("%s %v", out, err)
+	}
+}

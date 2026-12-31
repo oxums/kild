@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/dns"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/tcphttp"
@@ -28,7 +30,12 @@ import (
 
 type hostOwner struct{ env, id, name string }
 
-// hostsOf lists the web domain hosts a document gives out, canonical, by owner.
+// hostKey is a host as hosts are compared: as DNS has it, so that no other spelling
+// (capitals, full-width letters, a trailing dot) gets a name that somebody has.
+// What is no name there is compared as it is written.
+func hostKey(h string) string { return cmp.Or(dns.Canon(h), deploy.CanonHost(h)) }
+
+// hostsOf lists the web domain hosts a document gives out, as compared (hostKey), by owner.
 func hostsOf(doc *domain.Document, env string, add func(string, hostOwner)) {
 	if doc == nil {
 		return
@@ -42,7 +49,7 @@ func hostsOf(doc *domain.Document, env string, add func(string, hostOwner)) {
 			m, _ := raw.(map[string]any)
 			kind, _ := m["kind"].(string)
 			if h, _ := m["host"].(string); kind != "tcp" && kind != "udp" && h != "" {
-				add(deploy.CanonHost(h), hostOwner{env, rid, r.Name})
+				add(hostKey(h), hostOwner{env, rid, r.Name})
 			}
 		}
 	}
@@ -81,7 +88,7 @@ func ownerWords(o hostOwner, e *domain.Environment, envs map[string]*domain.Envi
 func tcpHosts(ctx context.Context, ops store.Ops, used map[string]hostOwner) error {
 	list, err := tcphttp.HostOwners(ctx, ops)
 	for h, a := range list {
-		used[deploy.CanonHost(h)] = hostOwner{a.EnvironmentID, tcphttp.RoutePrefix + a.ID, "TCP address " + a.ID}
+		used[hostKey(h)] = hostOwner{a.EnvironmentID, tcphttp.RoutePrefix + a.ID, "TCP address " + a.ID}
 	}
 	return err
 }
@@ -125,8 +132,8 @@ func (s *Server) prepareHosts(ctx context.Context, tx store.Tx, e *domain.Enviro
 		if h = deploy.CanonHost(h); kind == "tcp" || kind == "udp" || h == "" {
 			continue
 		}
-		m["host"] = h // stored as compared: Shop.Example.com. is shop.example.com
-		if had[h] {
+		m["host"] = h // Shop.Example.com. is stored as shop.example.com
+		if had[hostKey(h)] {
 			continue
 		}
 		if !hostShapeOK(h, kind == "custom") {
@@ -143,7 +150,7 @@ func (s *Server) prepareHosts(ctx context.Context, tx store.Tx, e *domain.Enviro
 		return err
 	}
 	for _, h := range fresh {
-		if o, ok := used[h]; ok {
+		if o, ok := used[hostKey(h)]; ok {
 			return problem(http.StatusConflict, "domain_taken", "Domain in use",
 				fmt.Sprintf("%s already belongs to %s, and a domain goes to one service only. Pick another name, or remove it there first.", h, ownerWords(o, e, envs)))
 		}
@@ -268,11 +275,11 @@ func (s *Server) registerDomainAvailability() {
 				return nil, s.fail(err)
 			}
 			taken := ""
-			if o, ok := used[out.Host]; ok {
+			if o, ok := used[hostKey(out.Host)]; ok {
 				taken = ownerWords(o, e, envs)
 			} else if s.deploy != nil {
 				for _, h := range s.deploy.SelfHosts() {
-					if deploy.CanonHost(h.Host) == out.Host {
+					if hostKey(h.Host) == hostKey(out.Host) {
 						taken = "Kild's own dashboard (net.publish.kild.hosts)"
 					}
 				}
@@ -280,7 +287,7 @@ func (s *Server) registerDomainAvailability() {
 				scan:
 					for _, t := range tables {
 						for _, r := range t.HttpRoutes {
-							if strings.HasPrefix(r.ResourceId, "sandbox_") && slices.ContainsFunc(r.Hosts, func(h string) bool { return deploy.CanonHost(h) == out.Host }) {
+							if strings.HasPrefix(r.ResourceId, "sandbox_") && slices.ContainsFunc(r.Hosts, func(h string) bool { return hostKey(h) == hostKey(out.Host) }) {
 								taken = "a sandbox's exposed port"
 								break scan
 							}

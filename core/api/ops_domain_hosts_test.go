@@ -57,3 +57,38 @@ func TestDomainHostsUnique(t *testing.T) {
 	// Unchanged hosts are never re-checked: editing web's port keeps working.
 	owner.ok("POST", envA+"/changeset/changes", change(webA, []map[string]any{{"kind": "custom", "host": "shop.example.com", "targetPort": 9000}}), nil)
 }
+
+// TestDomainInOtherLetters: DNS reads capitals, full-width letters, another dot and one at the end as the plain name.
+// So a whole document (kild apply, a project file) gets a name in no other spelling than the plain one either.
+func TestDomainInOtherLetters(t *testing.T) {
+	h := newHarness(t)
+	owner := h.setupOwner()
+	put := func(env string, hosts ...string) (path string, body map[string]any, etag string) {
+		t.Helper()
+		var doc struct{ Document map[string]any }
+		res := owner.do("GET", "/v1/environments/"+env+"/document", nil, &doc)
+		var domains []map[string]any
+		for _, host := range hosts {
+			domains = append(domains, map[string]any{"kind": "custom", "host": host})
+		}
+		for _, r := range doc.Document["resources"].(map[string]any) {
+			r.(map[string]any)["spec"].(map[string]any)["config"] = map[string]any{"domains": domains}
+		}
+		return "/v1/environments/" + env + "/document", map[string]any{"document": doc.Document}, "If-Match: " + res.Header.Get("ETag")
+	}
+	var envs []string
+	for _, name := range []string{"pa", "pb"} {
+		env := owner.project(name).Environment.ID
+		owner.stageService(env, "web")
+		owner.ok("POST", "/v1/environments/"+env+"/changeset/apply", map[string]any{"deploy": false}, nil)
+		envs = append(envs, env)
+	}
+	path, body, etag := put(envs[0], "shop.example.com", "b\u00fccher.example.com")
+	owner.ok("PUT", path, body, nil, etag)
+	for _, host := range []string{"shop.example.com", "Shop.Example.com.", "\uff53hop.example.com", "shop\u3002example.com", "xn--bcher-kva.example.com", "B\u00dcCHER.example.com"} {
+		path, body, etag = put(envs[1], host)
+		owner.fails(409, "domain_taken", "PUT", path, body, etag)
+	}
+	path, body, etag = put(envs[1], "\uff53hop2.example.com")
+	owner.ok("PUT", path, body, nil, etag)
+}

@@ -115,6 +115,7 @@ type Want struct {
 	held    error     // why the records stay as they are this pass
 	port    bool      // also the name of a public TCP or UDP port: never proxied
 	direct  bool      // so its records hold this server's address: a name it could point at goes through the proxy itself
+	own     []string  // the addresses of the one machine it names (Carrier); nil: it names none
 }
 
 // Rec is a record in JSON form.
@@ -256,8 +257,9 @@ func (s *Service) matchZone(ctx context.Context, zones []ZoneInfo, host string) 
 		best[0].Zone, strings.Join(names, " and "), best[0].Zone)
 }
 
-// Hosts lists the custom domains of every head, and the automatic domains'
-// wildcard when domains.auto.zone is set; four queries however many projects.
+// Hosts lists the custom domains of every head, and when domains.auto.zone is
+// set the automatic domains' wildcard and the names of the machines that ports go
+// through; four queries however many projects.
 func (s *Service) Hosts(ctx context.Context) ([]*Want, error) {
 	var projects []string
 	chains := map[string]config.Chain{} // project → its config chain
@@ -276,7 +278,7 @@ func (s *Service) Hosts(ctx context.Context) ([]*Want, error) {
 		page.After = l.Next
 	}
 	var out []*Want
-	ports := map[string]bool{}
+	ports, web, vias := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	if len(projects) > 0 {
 		envs, err := s.Store.ListEnvironments(ctx, projects...)
 		if err != nil {
@@ -296,7 +298,7 @@ func (s *Service) Hosts(ctx context.Context) ([]*Want, error) {
 			if h := heads[env]; h != nil {
 				out = append(out, wantsOf(h.Document, proj[env], env)...)
 				chain := append(slices.Clone(chains[proj[env]]), config.Ref{Scope: config.ScopeEnvironment, ID: env})
-				portNames(h.Document, config.UIDomainsTCPHost.Get(s.Config, chain), config.PublicHost(s.Config), ports)
+				portNames(h.Document, config.UIDomainsTCPHost.Get(s.Config, chain), config.PublicHost(s.Config), ports, web, vias)
 			}
 		}
 	}
@@ -304,7 +306,11 @@ func (s *Service) Hosts(ctx context.Context) ([]*Want, error) {
 		w.port = ports[w.Host]
 	}
 	if w := s.autoWant(); w != nil {
-		out = append([]*Want{w}, out...) // the first of a name counts, and no service gets this one
+		own, err := s.carrierWants(ctx, web, ports, vias)
+		if err != nil {
+			return nil, err
+		}
+		out = append(append(own, w), out...) // the first of a name counts, and no service gets these
 	}
 	slices.SortStableFunc(out, func(a, b *Want) int { return strings.Compare(a.Host, b.Host) })
 	return slices.CompactFunc(out, func(a, b *Want) bool { return a.Host == b.Host }), nil
@@ -325,16 +331,19 @@ func (s *Service) autoWant() *Want {
 type domainEntry struct {
 	Kind   string `json:"kind"`
 	Host   string `json:"host"`
+	Via    string `json:"via"`
 	Closed bool   `json:"closed"`
 }
 
-// portNames adds the names people connect to a document's public TCP and UDP ports by.
+// portNames adds the names people connect to a document's public TCP and UDP ports by to
+// ports, those of its websites to web, and the servers its ports open on to vias.
 // Cloudflare's proxy carries websites only, so such a name cannot go through it.
 // The automatic domains' wildcard stays as it is set: a record beside it that is
 // not proxied would show this server's address without being asked. The port says
 // that its name is proxied (core/deploy/portnames.go). Nobody connects to a closed
-// port by its name, so that one stays as it is set too.
-func portNames(doc *domain.Document, override, public string, to map[string]bool) {
+// port by its name, so that one stays as it is set too; nor to one that another
+// server carries (via), which has a name of its own.
+func portNames(doc *domain.Document, override, public string, ports, web, vias map[string]bool) {
 	for _, r := range doc.Resources {
 		if r == nil || len(r.Spec) == 0 {
 			continue
@@ -348,8 +357,13 @@ func portNames(doc *domain.Document, override, public string, to map[string]bool
 			continue
 		}
 		for _, d := range spec.Config.Domains {
-			if (d.Kind == "tcp" || d.Kind == "udp") && !d.Closed {
-				to[Canon(vars.TCPHost(d.Host, override, public))] = true
+			switch {
+			case d.Kind != "tcp" && d.Kind != "udp":
+				web[Canon(d.Host)] = true
+			case d.Via != "" && d.Via != placement.Server:
+				vias[d.Via] = true
+			case !d.Closed:
+				ports[Canon(vars.TCPHost(d.Host, override, public))] = true
 			}
 		}
 	}
@@ -399,6 +413,13 @@ func (s *Service) addresses(ctx context.Context) (v4, v6 []string) {
 	met, _ := s.metMachines(ctx) // only for show: a pass stops when it cannot read them
 	v4, v6, _ = s.ownAddresses(ctx, met, ms)
 	return v4, v6
+}
+
+// Addresses are the public addresses of this server that records lead to: those
+// an admin set, else what its public name resolves to. None while neither is known.
+func (s *Service) Addresses(ctx context.Context) []string {
+	v4, v6 := s.addresses(ctx)
+	return append(v4, v6...)
 }
 
 // ownAddresses is addresses, and why they are not known when the lookup failed
@@ -451,12 +472,25 @@ func (s *Service) plan(ctx context.Context, zones []ZoneInfo, w *Want, v4, v6 []
 		w.State, w.Message = StateAmbiguous, ambiguous
 		return
 	}
-	if _, err := s.Store.GetRecord(ctx, KindManual, w.Host); err == nil {
+	if rec, err := s.Store.GetRecord(ctx, KindManual, w.Host); err == nil && byHand(rec.Data, w) {
 		w.State = StateManual
 		w.Message = "You manage this domain's records by hand: " + s.noZoneMessage(w) + " To let Kild do it: kild dns apply " + w.Host + "."
 		return
 	}
 	ttl := uint32(SetTTL.Get(s.Config, config.Instance))
+	marker := Rec{markerName(w.Name), "TXT", Marker{s.owner, w.ResourceID, w.Host}.String(), ttl, false}
+	if w.own != nil {
+		if len(w.own) == 0 {
+			label, _, _ := strings.Cut(w.Host, ".")
+			w.State = StateError
+			w.Message = "Kild does not know at which address people reach the server " + label + " now, so the records of its name stay as they are. Give it one: kild nodes set " + label + " --address <its public IP>."
+			return
+		}
+		v4, v6 = families(w.own)
+		w.addresses(v4, v6, min(ttl, s.nodeTTL()), false)
+		w.Records = append(w.Records, marker)
+		return
+	}
 	proxied := SetProxied.Get(s.Config, config.Instance) && z.Caps.GetProxied()
 	w.direct = proxied && w.port
 	proxied = proxied && !w.port
@@ -465,7 +499,8 @@ func (s *Service) plan(ctx context.Context, zones []ZoneInfo, w *Want, v4, v6 []
 		target = Canon(config.PublicHost(s.Config))
 	}
 	if len(ms) > 0 {
-		ttl = min(ttl, uint32(max(1, placement.SetDNSTTL.Get(s.Config, config.Instance).Seconds())))
+		ttl = min(ttl, s.nodeTTL())
+		marker.TTL = ttl
 	}
 	switch {
 	case (w.direct || len(ms) > 0 && !s.followed(target)) && len(v4)+len(v6) > 0: // a target outside Kild's zone names this server only
@@ -486,7 +521,12 @@ func (s *Service) plan(ctx context.Context, zones []ZoneInfo, w *Want, v4, v6 []
 		}
 		w.addresses(v4, v6, ttl, proxied)
 	}
-	w.Records = append(w.Records, Rec{markerName(w.Name), "TXT", Marker{s.owner, w.ResourceID, w.Host}.String(), ttl, false})
+	w.Records = append(w.Records, marker)
+}
+
+// nodeTTL is how long resolvers may keep the address of a machine that may go away.
+func (s *Service) nodeTTL() uint32 {
+	return uint32(max(1, placement.SetDNSTTL.Get(s.Config, config.Instance).Seconds()))
 }
 
 func (w *Want) addresses(v4, v6 []string, ttl uint32, proxied bool) {

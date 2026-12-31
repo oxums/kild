@@ -58,28 +58,42 @@ type Node struct {
 	Public bool   `json:"public" doc:"It accepts public traffic: a router runs on it, and the domains' DNS records can point to it."`
 	// What an admin set, empty: found by itself.
 	PublicAddresses []string `json:"publicAddresses,omitempty" doc:"Where visitors reach it, when that is not where its connection comes from."`
+	CarriesPorts    bool     `json:"carriesPorts" doc:"TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds."`
+	PortName        string   `json:"portName,omitempty" doc:"The name people connect to those ports by."`
 	Facts
-	Address      string     `json:"address,omitempty" doc:"Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing."`
-	Via          string     `json:"via,omitempty" enum:"tcp,http,tailscale" doc:"How it connects, as somebody picked. http is slower and works without an open port."`
-	Direct       string     `json:"direct,omitempty" doc:"The address of this server that somebody named for it. It tries that first for TCP."`
-	Blocked      *Blocked   `json:"blocked,omitempty" doc:"It is away because TCP or Tailscale does not get through, as it says at the dashboard's address."`
-	Closed       string     `json:"closed,omitempty" doc:"The server itself takes no node its way now: what is switched off or in the way, and the fix. Connected, it stays until its connection ends."`
-	JoinedAt     *time.Time `json:"joinedAt,omitempty"`
-	LastSeen     *time.Time `json:"lastSeen,omitempty"`
-	Certificate  *time.Time `json:"certificateExpiresAt,omitempty" doc:"Nodes renew it on their own."`
-	Cordoned     bool       `json:"cordoned"`
-	Drain        *Drain     `json:"drain,omitempty"`
-	NeedsUpdate  bool       `json:"needsUpdate"`
-	UpdateFailed string     `json:"updateFailed,omitempty"`
-	Updating     bool       `json:"updating"`
-	Usage        *Usage     `json:"usage,omitempty"`
-	Stale        bool       `json:"stale" doc:"The numbers are from its last answer, not from now."`
-	Checks       []Check    `json:"checks" nullable:"false"`
-	CheckedAt    *time.Time `json:"checkedAt,omitempty"`
-	Checking     bool       `json:"checking"`
-	Steps        []Step     `json:"steps" nullable:"false" doc:"The checklist of a machine that is joining."`
-	Warnings     []string   `json:"warnings" nullable:"false"`
-	Work         []Work     `json:"work" nullable:"false" doc:"What runs there."`
+	Address      string        `json:"address,omitempty" doc:"Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing."`
+	Via          string        `json:"via,omitempty" enum:"tcp,http,tailscale" doc:"How it connects, as somebody picked. http is slower and works without an open port."`
+	Direct       string        `json:"direct,omitempty" doc:"The address of this server that somebody named for it. It tries that first for TCP."`
+	Blocked      *Blocked      `json:"blocked,omitempty" doc:"It is away because TCP or Tailscale does not get through, as it says at the dashboard's address."`
+	Closed       string        `json:"closed,omitempty" doc:"The server itself takes no node its way now: what is switched off or in the way, and the fix. Connected, it stays until its connection ends."`
+	JoinedAt     *time.Time    `json:"joinedAt,omitempty"`
+	LastSeen     *time.Time    `json:"lastSeen,omitempty"`
+	Certificate  *time.Time    `json:"certificateExpiresAt,omitempty" doc:"Nodes renew it on their own."`
+	Cordoned     bool          `json:"cordoned"`
+	Drain        *Drain        `json:"drain,omitempty"`
+	NeedsUpdate  bool          `json:"needsUpdate"`
+	UpdateFailed string        `json:"updateFailed,omitempty"`
+	Updating     bool          `json:"updating"`
+	Usage        *Usage        `json:"usage,omitempty"`
+	Stale        bool          `json:"stale" doc:"The numbers are from its last answer, not from now."`
+	Checks       []Check       `json:"checks" nullable:"false"`
+	CheckedAt    *time.Time    `json:"checkedAt,omitempty"`
+	Checking     bool          `json:"checking"`
+	Steps        []Step        `json:"steps" nullable:"false" doc:"The checklist of a machine that is joining."`
+	Warnings     []string      `json:"warnings" nullable:"false"`
+	Work         []Work        `json:"work" nullable:"false" doc:"What runs there."`
+	Ports        []CarriedPort `json:"ports,omitempty" nullable:"false" doc:"Public ports that open here for services, wherever those run."`
+}
+
+// CarriedPort is a public port of a service that a machine carries (D436).
+type CarriedPort struct {
+	Kind          string `json:"kind" enum:"tcp,udp"`
+	Port          int    `json:"port" doc:"The public port."`
+	ResourceID    string `json:"resourceId"`
+	Name          string `json:"name" doc:"The service."`
+	ProjectID     string `json:"projectId"`
+	EnvironmentID string `json:"environmentId"`
+	State         string `json:"state,omitempty" doc:"As at the service (routePorts)."`
 }
 
 // away reports whether a node counts as unreachable. Callers hold mu. After a
@@ -190,7 +204,7 @@ func (s *Service) view(m *member) Node {
 	r := &m.rec
 	state, detail := s.status(m)
 	builds := m.buildCheck()
-	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Role: r.role(), Builds: &builds, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, Facts: r.Facts, Address: r.Address, Via: r.via(), Direct: r.Direct, Blocked: s.blockedNow(m), Closed: s.shut(r.via()),
+	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Role: r.role(), Builds: &builds, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, CarriesPorts: r.carries(), PortName: r.PortName, Facts: r.Facts, Address: r.Address, Via: r.via(), Direct: r.Direct, Blocked: s.blockedNow(m), Closed: s.shut(r.via()),
 		JoinedAt: &r.JoinedAt, Certificate: &r.Expires, Cordoned: r.Cordoned, Usage: m.usage, Stale: !s.connected(m),
 		UpdateFailed: m.updateErr, Updating: !m.updating.IsZero() && s.now().Sub(m.updating) < dur(s.cfg, SetUpdateTimeout) && m.updateErr == "",
 		Checks: append([]Check{}, m.checks...), Checking: m.checking, Steps: s.steps(m), Warnings: []string{}, Work: []Work{}}
@@ -356,6 +370,7 @@ type Machine struct {
 	Via        string   // how that is made: link.ViaTCP, link.ViaHTTP or link.ViaTailscale
 	Connected  bool
 	OnlyBuilds bool
+	Carries    bool // ports of services that run elsewhere may go through it (D436)
 }
 
 // Machines lists the nodes that have connected at least once; false until they are known.
@@ -365,7 +380,7 @@ func (s *Service) Machines() ([]Machine, bool) {
 	out := make([]Machine, 0, len(s.members))
 	for _, m := range s.members {
 		if !m.rec.ConnectedAt.IsZero() {
-			x := Machine{ID: m.id, Name: m.rec.Name, Addresses: slices.Concat(m.rec.PublicAddrs, m.rec.Facts.Addresses), Via: m.rec.via(), Connected: s.connected(m), OnlyBuilds: m.rec.role() == RoleBuilds}
+			x := Machine{ID: m.id, Name: m.rec.Name, Addresses: slices.Concat(m.rec.PublicAddrs, m.rec.Facts.Addresses), Via: m.rec.via(), Connected: s.connected(m), OnlyBuilds: m.rec.role() == RoleBuilds, Carries: m.rec.carries()}
 			if !m.rec.HTTPS {
 				x.Address = m.rec.Address
 			}
@@ -385,6 +400,9 @@ type Place struct {
 	Since                  time.Time // when it was last heard of, by this server's clock and never before this server started
 	Public                 bool
 	Addresses              []string // where visitors reach it
+	Interfaces             []string // the addresses it says it has itself
+	Carries                bool     // ports of services that run elsewhere may go through it (D436)
+	PortName               string   // the name people connect to those by
 	MemoryFree             int64    // negative: it never said
 	MemoryTotal            int64
 	DiskFree               uint64 // 0: it never said
@@ -393,10 +411,10 @@ type Place struct {
 // cgnat is the range providers and Tailscale share out behind one address.
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 
-// public says whether visitors from the internet could reach this address. A
+// Public says whether visitors from the internet could reach this address. A
 // machine in the server's own network connects from a private one, and that
 // must not get into public DNS records by itself; an admin may still name it.
-func public(address string) bool {
+func Public(address string) bool {
 	ip, err := netip.ParseAddr(address)
 	ip = ip.Unmap()
 	return err == nil && ip.IsGlobalUnicast() && !ip.IsPrivate() && !cgnat.Contains(ip)
@@ -415,7 +433,7 @@ func (s *Service) Places() ([]Place, bool) {
 		}
 		r := &m.rec
 		p := Place{ID: id, Name: r.Name, Region: r.Region, Arch: r.Facts.Arch, OnlyBuilds: r.role() == RoleBuilds, Away: s.away(m), Connected: s.connected(m), Since: m.lastSeen, Public: r.Public,
-			Addresses: slices.Clone(r.PublicAddrs), MemoryFree: -1}
+			Addresses: slices.Clone(r.PublicAddrs), Interfaces: slices.Clone(r.Facts.Addresses), Carries: r.carries(), PortName: r.PortName, MemoryFree: -1}
 		if s.started.After(p.Since) {
 			p.Since = s.started
 		}
@@ -429,7 +447,7 @@ func (s *Service) Places() ([]Place, bool) {
 		} else if p.OnlyBuilds {
 			p.Out = onlyBuilds
 		}
-		if len(p.Addresses) == 0 && !r.HTTPS && public(r.Address) {
+		if len(p.Addresses) == 0 && !r.HTTPS && Public(r.Address) {
 			p.Addresses = []string{r.Address}
 		}
 		if m.usage != nil {
@@ -438,7 +456,7 @@ func (s *Service) Places() ([]Place, bool) {
 		}
 		out = append(out, p)
 	}
-	return out, s.loaded
+	return out, s.loaded || s.none
 }
 
 // regionRE keeps regions usable in a project file, a URL and an environment variable.
@@ -454,12 +472,18 @@ func CheckRegion(name string) error {
 
 // Serving is what an admin says about a machine; nil: as it is.
 type Serving struct {
-	Region    *string
-	Public    *bool
-	Addresses *[]string
+	Region       *string
+	Public       *bool
+	Addresses    *[]string
+	CarriesPorts *bool
+	PortName     *string
 }
 
-// SetServing changes which region a node counts for and whether it serves public traffic.
+// hostRE is a name with at least one dot, as DNS has it.
+var hostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// SetServing changes which region a node counts for, whether it serves public
+// traffic, and whether and by which name it carries ports of services.
 func (s *Service) SetServing(ctx context.Context, ref string, v Serving) error {
 	m, err := s.find(ref)
 	if err != nil {
@@ -477,9 +501,22 @@ func (s *Service) SetServing(ctx context.Context, ref string, v Serving) error {
 			}
 		}
 	}
+	if v.PortName != nil {
+		name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(*v.PortName)), ".")
+		if name != "" && (len(name) > 253 || !hostRE.MatchString(name)) {
+			return problem(422, "invalid", "Name not valid", fmt.Sprintf("%q is no name people could connect to. Give a full DNS name that leads to this machine, such as tcp.example.com, without a port; leave it empty to use the machine's address", *v.PortName))
+		}
+		v.PortName = &name
+	}
 	err = s.update(ctx, m.id, func(r *record) error {
 		if v.Region != nil {
 			r.Region = *v.Region
+		}
+		if v.CarriesPorts != nil {
+			r.Carries = v.CarriesPorts
+		}
+		if v.PortName != nil {
+			r.PortName = *v.PortName
 		}
 		if v.Public != nil {
 			r.Public = *v.Public

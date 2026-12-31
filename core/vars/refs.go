@@ -453,6 +453,9 @@ type Platform struct {
 	TCPHost string
 	// PublicHost is the host of server.public_url when it names this server to other machines ("" otherwise, config.PublicHost).
 	PublicHost string
+	// Via is where people reach the ports a server carries for services that run
+	// elsewhere, by its id (config.domains, via; D436). "": not known.
+	Via func(server string) string
 	// Known once a deployment exists:
 	DeploymentID string
 	Git          Git
@@ -498,9 +501,9 @@ func PlatformVars(p Platform) []PlatformVar {
 		values["PORT"] = strconv.Itoa(port)
 	}
 	for _, d := range sp.Config.Domains {
-		if (d.Kind == "tcp" || d.Kind == "udp") && values["KILD_"+strings.ToUpper(d.Kind)+"_PROXY_DOMAIN"] == "" {
-			k := "KILD_" + strings.ToUpper(d.Kind)
-			values[k+"_PROXY_DOMAIN"], values[k+"_APPLICATION_PORT"] = BracketHost(TCPHost(d.Host, p.TCPHost, p.PublicHost)), itoa(d.Port)
+		k := "KILD_" + strings.ToUpper(d.Kind)
+		if _, have := values[k+"_PROXY_DOMAIN"]; !have && (d.Kind == "tcp" || d.Kind == "udp") { // the first one's, also while nobody knows its address
+			values[k+"_PROXY_DOMAIN"], values[k+"_APPLICATION_PORT"] = BracketHost(PortHost(d.Host, d.Via, p.Via, p.TCPHost, p.PublicHost)), itoa(d.Port)
 			values[k+"_PROXY_PORT"] = itoa(d.PublicPort)
 		}
 	}
@@ -565,6 +568,18 @@ func TCPHost(host, override, public string) string {
 		return "localhost"
 	}
 	return host
+}
+
+// PortHost is the host people connect to for a public port: TCPHost, or with via
+// the address of the server that carries it, which carrier knows.
+func PortHost(host, via string, carrier func(server string) string, override, public string) string {
+	switch {
+	case via == "":
+		return TCPHost(host, override, public)
+	case carrier == nil:
+		return ""
+	}
+	return carrier(via)
 }
 
 // BracketHost puts an IPv6 literal in brackets ([2001:db8::1]), as a URL
@@ -645,6 +660,7 @@ type spec struct {
 		Domains []struct {
 			Kind       string `json:"kind"`
 			Host       string `json:"host"`
+			Via        string `json:"via"`
 			Port       int    `json:"port"`
 			PublicPort int    `json:"publicPort"`
 		} `json:"domains"`

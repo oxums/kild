@@ -100,6 +100,8 @@ type record struct {
 	Region      string    `json:"region,omitempty"`          // placement (D356)
 	Public      bool      `json:"public,omitempty"`          // it runs a router and serves public traffic
 	PublicAddrs []string  `json:"publicAddresses,omitempty"` // where visitors reach it; empty: where its connection comes from
+	Carries     *bool     `json:"carriesPorts,omitempty"`    // it may carry ports of services that run elsewhere (D436); nil: unless it only builds
+	PortName    string    `json:"portName,omitempty"`        // the name people connect to those ports by
 	Role        string    `json:"role,omitempty"`            // what it is for (D413); empty: RoleServices
 }
 
@@ -108,6 +110,14 @@ type drain struct {
 	By          string    `json:"by,omitempty"`
 	WasCordoned bool      `json:"wasCordoned,omitempty"` // what cancelling goes back to
 	Done        bool      `json:"done,omitempty"`
+}
+
+// carries reports whether ports of services that run elsewhere may go through it.
+func (r *record) carries() bool {
+	if r.Carries != nil {
+		return *r.Carries
+	}
+	return r.role() != RoleBuilds
 }
 
 func (r *record) serial() *big.Int { return number(r.Serial) }
@@ -275,6 +285,7 @@ type Service struct {
 	authority *authority
 	members   map[string]*member
 	loaded    bool
+	none      bool // the list was read, and is empty: known also when the rest could not be loaded
 	loadErr   error
 	tokens    int       // open join tokens, as last counted: they keep the listener open
 	tokensEnd time.Time // when the last of them expires
@@ -372,10 +383,6 @@ func (s *Service) Start(ctx context.Context) error {
 }
 
 func (s *Service) load(ctx context.Context) error {
-	a, err := loadAuthority(ctx, s.st)
-	if err != nil {
-		return err
-	}
 	members := map[string]*member{}
 	for after := ""; ; {
 		l, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: kindNode}, store.Page{After: after, Limit: 500})
@@ -393,6 +400,13 @@ func (s *Service) load(ctx context.Context) error {
 		if after = l.Next; after == "" {
 			break
 		}
+	}
+	s.mu.Lock()
+	s.none = len(members) == 0
+	s.mu.Unlock()
+	a, err := loadAuthority(ctx, s.st)
+	if err != nil {
+		return err
 	}
 	s.mu.Lock()
 	s.authority, s.members, s.loaded = a, members, true
@@ -560,6 +574,14 @@ func (s *Service) Exists() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.members) > 0
+}
+
+// Away reports whether a node of this Kild has no connection now. Most are back in a moment.
+func (s *Service) Away(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.members[id]
+	return m != nil && !s.connected(m)
 }
 
 // Has reports whether a node is part of this Kild, reachable or not. Until the

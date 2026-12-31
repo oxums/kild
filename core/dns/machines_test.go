@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/store"
 	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
 	"github.com/lu2000luk/kild/plugins/dns/fake"
 )
@@ -41,6 +42,38 @@ func TestNeverRemoveLastAddress(t *testing.T) {
 		if got := strings.Join(Answering(now, time.Minute, c.own, c.ms), " "); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// writes says when somebody begins to write a record.
+type writes struct {
+	store.Store
+	begun chan struct{}
+}
+
+func (w writes) PutRecord(ctx context.Context, r *store.Record) error {
+	close(w.begun)
+	return w.Store.PutRecord(ctx, r)
+}
+
+// TestOwnNamesInATransaction: the first pass of a new Kild writes its owner, and waits for
+// an apply that is writing. That one asks for the machines' names and must not wait for the pass.
+func TestOwnNamesInATransaction(t *testing.T) {
+	f := newFx(t)
+	begun, owner := make(chan struct{}), make(chan error, 1)
+	f.svc.Store = writes{f.st, begun}
+	ctx, cancel := context.WithTimeout(f.ctx, 10*time.Second)
+	defer cancel()
+	if err := f.st.Tx(ctx, func(store.Tx) error {
+		go func() { _, err := f.svc.Owner(ctx); owner <- err }()
+		<-begun
+		_, err := f.svc.OwnNames(ctx)
+		return err
+	}); err != nil {
+		t.Fatalf("an apply and the first pass wait for each other: %v", err)
+	}
+	if err := <-owner; err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -303,6 +336,224 @@ func TestSetsKeepNamesTogether(t *testing.T) {
 	}
 	if !slices.Equal(got, []int{2, 1, 3}) || len(sets(nil, 2)) != 0 {
 		t.Fatalf("%v", got)
+	}
+}
+
+// A machine that public ports go through has a name of its own (D436): its addresses only, never proxied, and never
+// at the cost of a service's own domain. One that no port goes through has none, whatever a port's settings say.
+func TestNameOfAMachineWithPorts(t *testing.T) {
+	f := newFx(t)
+	m := f.provider("dns_a", "apps.test")
+	m.Configure(60, "", true)
+	f.set("dns.cloudflare.proxied", true)
+	f.set("dns.address.ipv4", "192.0.2.1")
+	f.set("domains.auto.zone", "apps.test")
+	f.set("ui.forms.domains.base", "apps.test")
+	synced, known := 0, true
+	list := []Carrier{{Label: "Fra", Addresses: []string{"192.0.2.7", "2001:db8::7"}, Now: true}, {Label: "shop", Addresses: []string{"192.0.2.8"}, Now: true}, {Label: "nowhere", Now: true},
+		{ID: "nd_idle", Label: "idle", Addresses: []string{"192.0.2.6"}}}
+	f.svc.Resync = func() { synced++ }
+	f.svc.Carriers = func() ([]Carrier, bool) { return list, known }
+	f.svc.Machines = func() ([]Machine, bool) { return []Machine{{Addresses: []string{"192.0.2.2"}}}, true } // serves websites too
+	f.vias = []string{"nd_idle"}                                                                             // whoever may edit a service can write that
+	f.domains("shop.apps.test")
+	const name = "fra.apps.test"
+	if h := f.svc.CarrierHost("Fra"); h != name || f.svc.Created(f.ctx, h) {
+		t.Fatalf("%q before any pass", h)
+	}
+	f.mustPass()
+	for typ, want := range map[string]string{"A": "192.0.2.7", "AAAA": "2001:db8::7"} {
+		if r := one(t, m, "apps.test", "fra", typ); r.Data != want || r.Proxied {
+			t.Errorf("%s %v", typ, r)
+		}
+	}
+	if got := data(m, "apps.test", "*", "A"); got != "192.0.2.1 192.0.2.2" {
+		t.Errorf("the wildcard: %s", got)
+	}
+	if got := data(m, "apps.test", "shop", "A"); strings.Contains(got, "192.0.2.8") {
+		t.Errorf("the service lost its domain to a machine with that name: %s", got)
+	}
+	none(t, m, "apps.test", "nowhere", "A")
+	none(t, m, "apps.test", "idle", "A")
+	if !f.svc.Created(f.ctx, name) || synced != 2 { // the other one: the proxied wildcard needs its certificate by DNS
+		t.Errorf("the ports do not hear of the name: %d", synced)
+	}
+	f.mustPass()
+	if synced != 2 {
+		t.Error("nothing changed, and the routes are made again")
+	}
+	list[0].Addresses = []string{"192.0.2.9"} // it moved
+	f.mustPass()
+	if data(m, "apps.test", "fra", "A") != "192.0.2.9" || synced != 2 {
+		t.Errorf("A %s", data(m, "apps.test", "fra", "A"))
+	}
+	none(t, m, "apps.test", "fra", "AAAA")
+	known = false // the server has just started
+	if err := f.pass(); !errors.Is(err, errMachines) || data(m, "apps.test", "fra", "A") == "" {
+		t.Fatalf("the name went with a restart: %v", err)
+	}
+	if d := f.svc.nextSilent(); d != time.Minute { // as the message says
+		t.Errorf("looks again in %v", d)
+	}
+	f.domains("shop.apps.test", "new.apps.test")
+	if st := f.status("new.apps.test"); st.State != StatePending || !strings.Contains(st.Message, "kild nodes") {
+		t.Errorf("a new domain does not say what it waits for: %+v", st)
+	}
+	f.domains("shop.apps.test")
+	known, list[0].Now = true, false // its last port closed
+	f.mustPass()
+	none(t, m, "apps.test", "fra", "A")
+	if f.svc.Created(f.ctx, name) || synced != 3 {
+		t.Errorf("the ports still show it: %d", synced)
+	}
+}
+
+// The name by which people reach a machine's ports is never somebody else's: whoever took it would get everybody who
+// connects to them. And one that something else had first stays there, Kild's own name above all.
+func TestNameOfAMachineIsTheMachines(t *testing.T) {
+	f := newFx(t)
+	m := f.provider("dns_a", "apps.test")
+	f.set("dns.address.ipv4", "192.0.2.1")
+	f.set("domains.auto.zone", "apps.test")
+	f.set("ui.forms.domains.base", "apps.test")
+	f.set("server.public_url", "https://kild.apps.test:8443")
+	list := []Carrier{{ID: "nd_fra", Label: "fra", Addresses: []string{"192.0.2.7"}, Now: true}}
+	asked := 0
+	f.svc.Carriers = func() ([]Carrier, bool) { return list, true }
+	f.svc.Served = func(context.Context) (map[string]bool, error) {
+		asked++
+		return map[string]bool{"demo.apps.test": true}, nil // a sandbox's port
+	}
+	f.ports, f.vias = []string{"tcp.apps.test"}, []string{"nd_fra"}
+	f.domains("shop.apps.test")
+	f.mustPass()
+	const name = "fra.apps.test"
+	if data(m, "apps.test", "fra", "A") != "192.0.2.7" || !f.svc.Created(f.ctx, name) {
+		t.Fatal("the machine has no name of its own")
+	}
+
+	list[0].Now = false // nothing runs there any more, and a port's settings still name the machine
+	f.ports = []string{"tcp.apps.test", name}
+	f.domains("shop.apps.test", name) // not through the API, which refuses it
+	asked = 0
+	f.mustPass()
+	none(t, m, "apps.test", "fra", "CNAME")
+	if data(m, "apps.test", "fra", "A") != "192.0.2.7" || !f.svc.Created(f.ctx, name) {
+		t.Errorf("a service took the name of the machine's ports: A %q", data(m, "apps.test", "fra", "A"))
+	}
+	if asked != 0 {
+		t.Error("every pass asks for all routes, also when no machine is new")
+	}
+
+	for _, l := range []string{"shop", "tcp", "demo", "kild"} {
+		list = append(list, Carrier{Label: l, Addresses: []string{"192.0.2.8"}, Now: true})
+	}
+	f.mustPass()
+	for _, c := range list[1:] {
+		if a := data(m, "apps.test", c.Label, "A"); strings.Contains(a, "192.0.2.8") || f.svc.Created(f.ctx, f.svc.CarrierHost(c.Label)) {
+			t.Errorf("a machine took %s, which led somewhere: A %q, and its ports say that people reach them by it: %v", c.Label, a, f.svc.Created(f.ctx, f.svc.CarrierHost(c.Label)))
+		}
+	}
+	if own, err := f.svc.OwnNames(f.ctx); err != nil || !slices.Equal(own, []string{name}) {
+		t.Errorf("the machines' names: %v %v", own, err)
+	}
+	f.svc.made = nil // the server started again
+	if own, err := f.svc.OwnNames(f.ctx); err != nil || !slices.Equal(own, []string{name}) || !f.svc.Created(f.ctx, name) || f.svc.Created(f.ctx, "shop.apps.test") {
+		t.Errorf("the machines' names after a start: %v %v", own, err)
+	}
+
+	// Nobody knows its address for now: people come back to the name, so it stays the machine's, as it is.
+	list[0].Addresses = nil
+	f.mustPass()
+	if own, err := f.svc.OwnNames(f.ctx); err != nil || !slices.Equal(own, []string{name}) || data(m, "apps.test", "fra", "A") != "192.0.2.7" {
+		t.Errorf("the name of a machine without an address: %v %v, A %q", own, err, data(m, "apps.test", "fra", "A"))
+	}
+	if st := f.status(name); st.State != StateError || !strings.Contains(st.Message, "kild nodes set fra --address") {
+		t.Errorf("it does not say so: %+v", st)
+	}
+
+	f.vias = nil // no port's settings name it any more: the name is free, and the service that asked for it has it
+	f.domains("shop.apps.test", name)
+	f.mustPass()
+	one(t, m, "apps.test", "fra", "CNAME")
+	if own, err := f.svc.OwnNames(f.ctx); err != nil || len(own) != 0 {
+		t.Errorf("still a machine's: %v %v", own, err)
+	}
+}
+
+// "Create the records for me" is off for a service's domain, and the service gives the domain back. A machine or the
+// automatic domains that have the name from then on are not concerned. Their own switch works.
+func TestManualIsNotForMachines(t *testing.T) {
+	f := newFx(t)
+	m := f.provider("dns_a", "apps.test")
+	f.set("dns.address.ipv4", "192.0.2.1")
+	f.set("ui.forms.domains.base", "apps.test")
+	manual := func(host string) {
+		t.Helper()
+		if err := f.svc.SetManual(f.ctx, host); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.domains("fra.apps.test", "*.apps.test")
+	manual("fra.apps.test")
+	manual("*.apps.test")
+	f.domains()
+	f.set("domains.auto.zone", "apps.test")
+	f.svc.Carriers = func() ([]Carrier, bool) {
+		return []Carrier{{ID: "nd_fra", Label: "fra", Addresses: []string{"192.0.2.7"}, Now: true}}, true
+	}
+	f.mustPass()
+	if a, all := data(m, "apps.test", "fra", "A"), data(m, "apps.test", "*", "A"); a != "192.0.2.7" || all != "192.0.2.1" {
+		t.Fatalf("a service switched the names off: A %q and %q", a, all)
+	}
+	manual("fra.apps.test")
+	m.Remove("apps.test", &dnsv1.Record{Name: "fra", Type: "A"})
+	f.mustPass()
+	none(t, m, "apps.test", "fra", "A")
+}
+
+// Another provider for the zone, or one for a closer zone: the name goes there, and is the machine's all the time.
+func TestNameOfAMachineMovesZone(t *testing.T) {
+	const name = "fra.apps.example.test"
+	for what, move := range map[string]func(f *fx) (m *fake.Memory, zone, label string){
+		"a closer zone": func(f *fx) (*fake.Memory, string, string) {
+			return f.provider("dns_b", "apps.example.test"), "apps.example.test", "fra"
+		},
+		"another provider": func(f *fx) (*fake.Memory, string, string) {
+			m := f.provider("dns_0", "example.test")
+			if err := f.svc.Use(f.ctx, "example.test", "dns_0"); err != nil {
+				t.Fatal(err)
+			}
+			return m, "example.test", "fra.apps"
+		},
+	} {
+		f := newFx(t)
+		old := f.provider("dns_a", "example.test")
+		f.set("dns.address.ipv4", "192.0.2.1")
+		f.set("domains.auto.zone", "example.test")
+		f.set("ui.forms.domains.base", "apps.example.test")
+		f.svc.Carriers = func() ([]Carrier, bool) {
+			return []Carrier{{ID: "nd_fra", Label: "fra", Addresses: []string{"192.0.2.7"}, Now: true}}, true
+		}
+		f.domains()
+		f.mustPass()
+		one(t, old, "example.test", "fra.apps", "A")
+		m, zone, label := move(f)
+		m.FailNext(fake.Failure{Err: errors.New("not now")})
+		if err := f.pass(); err == nil || data(old, "example.test", "fra.apps", "A") != "192.0.2.7" {
+			t.Errorf("%s takes nothing, and the old one has A %q: %v", what, data(old, "example.test", "fra.apps", "A"), err)
+		}
+		f.svc.made = nil // a restart meanwhile
+		if own, err := f.svc.OwnNames(f.ctx); err != nil || !slices.Equal(own, []string{name}) {
+			t.Errorf("%s: the machines' names half way: %v %v", what, own, err)
+		}
+		f.mustPass()
+		f.mustPass() // the old one goes once the new one is there
+		one(t, m, zone, label, "A")
+		none(t, old, "example.test", "fra.apps", "A")
+		if own, err := f.svc.OwnNames(f.ctx); err != nil || !slices.Equal(own, []string{name}) || !f.svc.Created(f.ctx, name) {
+			t.Errorf("%s: the machines' names: %v %v", what, own, err)
+		}
 	}
 }
 

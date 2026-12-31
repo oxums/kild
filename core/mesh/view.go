@@ -362,7 +362,7 @@ func (s *Service) diagnose(v *Path, a, b *machine, ab, ba sight, dead time.Durat
 		port := cmp.Or(int(e.m.status.GetListenPort()), setListenPort.Get(s.cfg, config.Instance))
 		v.Reason = fmt.Sprintf("Packets from %s arrive at %s and are dropped there, most likely by its firewall", s.nameOf(e.other.id), s.nameOf(e.m.id))
 		v.Fix, v.On = fmt.Sprintf("Let UDP port %d in on %s", port, s.nameOf(e.m.id)), e.m.Name
-		v.Command = opens(e.m.status.GetFirewall(), port)
+		v.Command = opens(e.m.status.GetFirewall(), "udp", port, port)
 		if e.m.status.GetFirewall() == networkv1.HostFirewall_HOST_FIREWALL_UNSPECIFIED {
 			v.Fix += ". This is for nftables: use the names of your own table and chain"
 		}
@@ -383,14 +383,60 @@ func (s *Service) diagnose(v *Path, a, b *machine, ab, ba sight, dead time.Durat
 	}
 }
 
-func opens(f networkv1.HostFirewall, port int) string {
+func opens(f networkv1.HostFirewall, proto string, low, high int) string {
+	ports := strconv.Itoa(low)
+	if high > low {
+		ports += "-" + strconv.Itoa(high)
+	}
 	switch f {
 	case networkv1.HostFirewall_HOST_FIREWALL_UFW:
-		return fmt.Sprintf("sudo ufw allow %d/udp", port)
+		return fmt.Sprintf("sudo ufw allow %s/%s", strings.Replace(ports, "-", ":", 1), proto)
 	case networkv1.HostFirewall_HOST_FIREWALL_FIREWALLD:
-		return fmt.Sprintf("sudo firewall-cmd --add-port=%d/udp && sudo firewall-cmd --permanent --add-port=%d/udp", port, port)
+		return fmt.Sprintf("sudo firewall-cmd --add-port=%s/%s && sudo firewall-cmd --permanent --add-port=%s/%s", ports, proto, ports, proto)
 	}
-	return fmt.Sprintf("sudo nft insert rule inet filter input udp dport %d accept", port)
+	return fmt.Sprintf("sudo nft insert rule inet filter input %s dport %s accept", proto, ports)
+}
+
+// Opens is the command that lets ports in at a machine's own firewall, ""
+// while nobody knows which one it has.
+func (s *Service) Opens(id, proto string, low, high int) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m := s.live[id]; m != nil && m.status.GetFirewall() != networkv1.HostFirewall_HOST_FIREWALL_UNSPECIFIED {
+		return opens(m.status.Firewall, proto, low, high)
+	}
+	return ""
+}
+
+// Way is how two machines talk now.
+func (s *Service) Way(a, b string) Path {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case a == b:
+		return Path{A: a, B: b, State: Direct}
+	case !s.ready || s.live[a] == nil || s.live[b] == nil:
+		return Path{A: a, B: b, State: Unknown}
+	}
+	p := pairOf(a, b)
+	return s.view(p, s.pathOf(p), s.o.Now())
+}
+
+// Seen is where one machine gets another's packets from, invalid while none
+// come over a path of their own: what the networks in between make of its address.
+func (s *Service) Seen(at, other string) netip.Addr {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	see := s.sight(at, other)
+	if !s.ready || !see.heard || see.carried || !see.alive(s.dur(setDeadAfter)) {
+		return netip.Addr{}
+	}
+	for _, p := range s.live[at].status.Peers {
+		if from, err := netip.ParseAddrPort(p.Endpoint); err == nil && p.NodeId == other {
+			return from.Addr().Unmap()
+		}
+	}
+	return netip.Addr{}
 }
 
 // announce tells open pages when something they show changed. Latencies count

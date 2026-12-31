@@ -183,6 +183,14 @@ func TestL4Vars(t *testing.T) {
 	if m := get(Platform{Resource: r, PublicHost: "2001:db8::1"}); m["KILD_TCP_PROXY_DOMAIN"] != "[2001:db8::1]" || m["KILD_UDP_PROXY_DOMAIN"] != "udp.example.com" {
 		t.Errorf("public host: %v", m)
 	}
+	// The first port is open on another server (D436), whose address nobody knows: the second one's is not put for it.
+	r = &domain.Resource{Kind: domain.KindService, Spec: json.RawMessage(`{"config":{"domains":[{"kind":"tcp","host":"tcp.example.com","port":25565,"publicPort":28221,"via":"nd_1"},{"kind":"tcp","host":"tcp.example.com","port":8123,"publicPort":28223}]}}`)}
+	if m := get(Platform{Resource: r, Via: func(string) string { return "" }}); m["KILD_TCP_PROXY_DOMAIN"] != "" || m["KILD_TCP_PROXY_PORT"] != "28221" || m["KILD_TCP_APPLICATION_PORT"] != "25565" {
+		t.Errorf("an address nobody knows: %v", m)
+	}
+	if m := get(Platform{Resource: r, Via: func(string) string { return "203.0.113.7" }}); m["KILD_TCP_PROXY_DOMAIN"] != "203.0.113.7" || m["KILD_TCP_PROXY_PORT"] != "28221" {
+		t.Errorf("another server's address: %v", m)
+	}
 	if got := TCPHost("tcp.x.localhost", " 10.0.0.2 ", "pub"); got != "10.0.0.2" {
 		t.Errorf("override: %q", got)
 	}

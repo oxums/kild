@@ -296,7 +296,7 @@ func (s *Service) own() []OwnAddress {
 		switch {
 		case up && slices.Contains(tailnet, ip) || !up && link.Tailnet(ip.String()):
 			kind = kinds[1]
-		case public(ip.String()):
+		case Public(ip.String()):
 			kind = kinds[2]
 		}
 		by[kind] = append(by[kind], ip)

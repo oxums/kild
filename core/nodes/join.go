@@ -360,7 +360,7 @@ type caller struct {
 }
 
 // shared: everybody who comes through the same proxy has this address.
-func (c caller) shared() bool { return c.https && !public(c.addr.String()) }
+func (c caller) shared() bool { return c.https && !Public(c.addr.String()) }
 
 func callerOf(ctx context.Context) caller { c, _ := ctx.Value(callerKey{}).(caller); return c }
 

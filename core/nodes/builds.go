@@ -211,6 +211,19 @@ func (s *Service) ForServices() bool {
 	return false
 }
 
+// CarriesAs reports whether ports of services would go through a machine that is for role.
+func (s *Service) CarriesAs(id, role string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.members[id]
+	if m == nil {
+		return false
+	}
+	r := m.rec
+	r.Role = role
+	return r.carries()
+}
+
 // SetRole changes what a machine is for. What runs there stays where it is: a
 // service goes elsewhere with its next deployment, a build ends as it would have.
 func (s *Service) SetRole(ctx context.Context, ref, role string) error {

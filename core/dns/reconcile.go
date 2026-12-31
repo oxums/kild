@@ -90,8 +90,8 @@ func fqdn(name, zone string) string {
 // Owner is this instance's owner id, written into every marker; made once
 // and kept in record dns.self so a restore keeps it.
 func (s *Service) Owner(ctx context.Context) (string, error) {
-	s.zmu.Lock()
-	defer s.zmu.Unlock()
+	s.omu.Lock()
+	defer s.omu.Unlock()
 	if s.owner != "" {
 		return s.owner, nil
 	}
@@ -132,13 +132,13 @@ func (s *Service) survey(ctx context.Context) (*Pass, error) {
 	if err != nil {
 		return nil, err
 	}
+	ms, known := s.machines()
+	if _, all := s.carriers(); !known || !all { // before Hosts: once known they stay known
+		return nil, errMachines
+	}
 	wants, err := s.Hosts(ctx)
 	if err != nil {
 		return nil, err
-	}
-	ms, known := s.machines()
-	if !known {
-		return nil, errMachines
 	}
 	met, err := s.metMachines(ctx)
 	if err != nil {
@@ -154,7 +154,7 @@ func (s *Service) survey(ctx context.Context) (*Pass, error) {
 	for _, w := range wants {
 		s.plan(ctx, zones, w, v4, v6, ms)
 		// Without the server's own address the records would name the nodes alone.
-		if lookup != nil && len(w.Records) > 0 && (w.direct || len(ms) > 0 && (w.Records[0].Type == "A" || w.Records[0].Type == "AAAA")) {
+		if lookup != nil && w.own == nil && len(w.Records) > 0 && (w.direct || len(ms) > 0 && (w.Records[0].Type == "A" || w.Records[0].Type == "AAAA")) {
 			w.held = fmt.Errorf("the address records stay as they are: this server's own public address is not known right now, because looking up %s (server.public_url) failed: %w; Kild tries again on its own, or set the address so no lookup is needed: kild config set dns.address.ipv4 <your public IPv4>", config.PublicHost(s.Config), lookup)
 		}
 	}
@@ -230,7 +230,13 @@ func (s *Service) reconcile(ctx context.Context, force bool, only string, repair
 	byZone := map[string][]*Want{}
 	keep := map[string]bool{}  // hosts whose records stay as they are this pass
 	held := map[string]error{} // and why, for zones to try again soon
+	own := map[string]bool{}   // names of machines: one that moves to another zone stays theirs meanwhile
 	for _, w := range p.Wants {
+		if own[w.Host] = w.own != nil; own[w.Host] && w.Zone != nil && !slices.ContainsFunc(p.Managed, func(m *Managed) bool {
+			return m.Host == w.Host && m.Instance == w.Zone.Instance && m.Zone == w.Zone.Zone && m.State == StateCreated
+		}) {
+			keep[w.Host] = true // where it was, until it is in its new zone
+		}
 		switch {
 		case w.Zone == nil:
 		case w.State == "" && w.held != nil:
@@ -256,7 +262,7 @@ func (s *Service) reconcile(ctx context.Context, force bool, only string, repair
 		if !force && !s.due(k) {
 			continue
 		}
-		if err := cmp.Or(s.reconcileZone(ctx, z, byZone[k], keep, mine, orphans, repair), held[k]); err != nil {
+		if err := cmp.Or(s.reconcileZone(ctx, z, byZone[k], keep, own, mine, orphans, repair), held[k]); err != nil {
 			s.failed(ctx, z, err)
 			errs = append(errs, fmt.Errorf("%s at %s: %w", z.Zone, z.InstanceName, err))
 			continue
@@ -326,7 +332,7 @@ func (s *Service) notify(ctx context.Context, n notify.Notification) {
 type dnsClient = dnsv1connect.DNSServiceClient
 
 // reconcileZone converges one zone under its lock.
-func (s *Service) reconcileZone(ctx context.Context, z ZoneInfo, wants []*Want, keep map[string]bool, mine, orphans []*Managed, repair map[string]bool) (err error) {
+func (s *Service) reconcileZone(ctx context.Context, z ZoneInfo, wants []*Want, keep, own map[string]bool, mine, orphans []*Managed, repair map[string]bool) (err error) {
 	defer s.lock(zoneKey(z.Instance, z.Zone))()
 	byName := map[string]*Managed{}
 	for _, m := range mine {
@@ -361,6 +367,9 @@ func (s *Service) reconcileZone(ctx context.Context, z ZoneInfo, wants []*Want, 
 		}
 		if err := s.dropManaged(ctx, KindManaged, m); err != nil {
 			return err
+		}
+		if !own[m.Host] {
+			s.note(nil, m.Host, false)
 		}
 	}
 
@@ -483,6 +492,7 @@ func (s *Service) reconcileZone(ctx context.Context, z ZoneInfo, wants []*Want, 
 			if e := s.putManaged(ctx, KindManaged, st.m); e != nil && err == nil {
 				err = e
 			}
+			s.note(st.want, st.m.Host, st.m.State == StateCreated)
 		}
 	}()
 

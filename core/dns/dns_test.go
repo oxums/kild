@@ -115,6 +115,7 @@ type fx struct {
 	env   string
 	ports []string // names of public TCP ports the service has too
 	shut  bool     // those are closed
+	vias  []string // servers that more of its ports open on, closed just now
 }
 
 func newFx(t *testing.T) *fx {
@@ -178,6 +179,9 @@ func (f *fx) domains(hosts ...string) {
 	}
 	for _, h := range f.ports {
 		list = append(list, map[string]any{"kind": "tcp", "host": h, "closed": f.shut})
+	}
+	for _, id := range f.vias {
+		list = append(list, map[string]any{"kind": "tcp", "via": id, "closed": true})
 	}
 	spec, _ := json.Marshal(map[string]any{"config": map[string]any{"domains": list}})
 	rev, err := f.st.GetRevision(f.ctx, f.env, 0)

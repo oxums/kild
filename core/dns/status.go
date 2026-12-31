@@ -77,7 +77,7 @@ func (s *Service) Status(ctx context.Context, host, target string, probe bool) (
 		}
 	}
 	v4, v6 := s.addresses(ctx)
-	ms, _ := s.machines()
+	ms, known := s.machines()
 	v4, v6 = s.withMachines(v4, v6, ms)
 	s.plan(ctx, zones, w, v4, v6, ms)
 	st := &DomainStatus{Host: host, Zone: w.Zone, Mode: "auto", State: w.State, Message: w.Message, Records: w.Records}
@@ -108,6 +108,9 @@ func (s *Service) Status(ctx context.Context, host, target string, probe bool) (
 				}
 				st.Created = m.State == StateCreated || m.State == StateDrift
 			}
+		}
+		if _, all := s.carriers(); (!known || !all) && st.State == StatePending {
+			st.Message = strings.Replace(errMachines.Error(), "the", "The", 1) + "."
 		}
 		if t := s.RetryAt(w.Zone.Instance, w.Zone.Zone); !t.IsZero() {
 			st.RetryAt = &t
@@ -266,8 +269,25 @@ func (s *Service) SetManual(ctx context.Context, host string) error {
 	if host = Canon(host); host == "" {
 		return errors.New("not a domain name")
 	}
-	data, _ := json.Marshal(map[string]string{"host": host})
+	all, err := s.Hosts(ctx)
+	if err != nil {
+		return err
+	}
+	auto := slices.ContainsFunc(all, func(w *Want) bool { return w.Host == host && w.Auto })
+	data, _ := json.Marshal(map[string]any{"host": host, "auto": auto})
 	return s.Store.PutRecord(ctx, &store.Record{Kind: KindManual, ID: host, Scope: "instance", Data: data})
+}
+
+// byHand reports whether data, a record of KindManual, is about w. The record outlives the
+// domain it was made for. A service that once had the name of a machine, or that of all
+// automatic domains, does not switch Kild's records of it off.
+func byHand(data []byte, w *Want) bool {
+	var m struct{ Auto *bool }
+	_ = json.Unmarshal(data, &m)
+	if m.Auto == nil { // made before that was kept, and before machines had names
+		return w.own == nil
+	}
+	return *m.Auto || !w.Auto
 }
 
 // Use picks the provider instance for a zone two of them hold.

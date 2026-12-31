@@ -124,6 +124,26 @@ func newRig(t *testing.T, change ...func(*Options)) *rig {
 	return r
 }
 
+// A Kild without other machines knows that it has none, also when the key it would let them in with cannot be read.
+func TestNoNodesIsKnown(t *testing.T) {
+	r := newRig(t)
+	broken := func(kind string) bool {
+		must(t, r.st.PutRecord(r.ctx, &store.Record{Kind: kind, ID: "root", Scope: "instance", Data: []byte(`{"root":"","name":7}`)}))
+		s := New(r.o)
+		if s.load(r.ctx) == nil {
+			t.Fatal("it could be read")
+		}
+		_, known := s.Places()
+		return known
+	}
+	if !broken(kindAuthority) {
+		t.Error("no nodes, and it does not know")
+	}
+	if broken(kindNode) {
+		t.Error("a node that cannot be read is no node")
+	}
+}
+
 func (r *rig) token(name, replace string) *JoinToken {
 	r.t.Helper()
 	tok, err := r.s.CreateToken(r.ctx, NewToken{Name: name, Replace: replace})

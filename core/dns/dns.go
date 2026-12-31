@@ -22,6 +22,7 @@ package dns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -131,19 +132,27 @@ type Service struct {
 	// Machines are the other machines that serve public traffic (D356), nil:
 	// none. false: not known yet, just after a start, so nothing is changed.
 	Machines func() ([]Machine, bool)
+	// Carriers are the machines that public ports of services can go through (D436),
+	// nil: none. false: not known yet which of them have one now.
+	Carriers func() ([]Carrier, bool)
+	// Served are the names that lead to something on this server now, also what no
+	// revision knows of: sandboxes, TCP addresses, Kild through a tunnel (nil: none).
+	Served func(ctx context.Context) (map[string]bool, error)
 	// Probe checks host's certificate (nil: a TLS dial to host:443).
 	Probe func(ctx context.Context, host string) error
 
 	locks    sync.Map // zone key → *sync.Mutex
 	poke     chan struct{}
 	gen      chanCounter
-	zmu      sync.Mutex
+	omu      sync.Mutex // one Owner at a time, also while it is written
+	zmu      sync.Mutex // never held over a write: OwnNames takes it in the middle of one
 	zones    []ZoneInfo
 	zoneErrs []InstanceError
 	zonesAt  time.Time
 	backoff  sync.Map // zone key → *retry
 	owner    string
 	tls      map[string]tlsEntry
+	made     map[string]bool // a machine's own name (Carrier) → its records are in the zone, as the last pass left them; nil: nobody asked yet
 }
 
 type retry struct {
@@ -208,6 +217,7 @@ func (s *Service) Poke() {
 // dns.reconcile.interval, until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	wait := 5 * time.Second // let components start first
+	waits := false
 	for {
 		t := time.NewTimer(wait)
 		select {
@@ -219,7 +229,11 @@ func (s *Service) Run(ctx context.Context) {
 		case <-t.C:
 		}
 		if Flag.On(s.Config, config.Instance) {
-			_ = s.ReconcileAll(ctx, false) // failures are kept per zone (backoff, states, notifications)
+			was := waits
+			waits = errors.Is(s.ReconcileAll(ctx, false), errMachines) // other failures are kept per zone (backoff, states, notifications)
+			if waits && !was {
+				s.Log.Warn("no DNS records change", "err", errMachines)
+			}
 		}
 		wait = SetInterval.Get(s.Config, config.Instance)
 		// A due retry comes sooner than the interval.

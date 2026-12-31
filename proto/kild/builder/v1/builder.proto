@@ -185,6 +185,22 @@ message BuildRequest {
   string cache_owner = 13;
   CachePolicy cache_policy = 14; // unset: the builder's own settings alone
   Remote remote = 15; // set when another machine than the server's builds (D412)
+  FolderCaches folders = 16; // unset: cache mounts are never filled from archives (D470)
+}
+
+// FolderCaches lets a builder fill the empty cache mounts of a build from
+// archives and store them afterwards (D470). The token is the builder's alone:
+// the steps of the build never see it.
+message FolderCaches {
+  string url = 1; // where the tool caches are, up to and with /v1/cache/
+  string token = 2; // empty: the login in the url is enough
+  repeated string tools = 3; // the ids of those that are on
+  string owner = 4; // what a tool makes of the code is kept apart by this: the service
+  uint64 max_bytes = 5; // one unpacked folder; a bigger one is not kept
+  uint64 max_files = 6;
+  int64 restore_ms = 7; // how long filling may take in all, and storing
+  int64 save_ms = 8;
+  int64 refresh_ms = 9; // an archive that no lockfile names is stored again when it is older
 }
 
 // Remote is what the agent of another machine needs to build there (D412). It

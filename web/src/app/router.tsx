@@ -202,11 +202,11 @@ export const sandboxesRoute = createRoute({
   component: lazyRouteComponent(() => import("@/shell/routePages"), "SandboxesRoute"),
 });
 
-// Coding tasks (D107): task: the open task; new: the New task dialog is open.
+// Coding tasks (D107): task: the open task; new: the New task dialog is open; again: the task whose words it begins with.
 export const codingRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/p/$projectId/e/$envId/coding",
-  validateSearch: (s: Record<string, unknown>): { task?: string; new?: true } => ({ task: str(s.task), new: s.new === true || s.new === "true" ? true : undefined }),
+  validateSearch: (s: Record<string, unknown>): { task?: string; new?: true; again?: string } => ({ task: str(s.task), new: s.new === true || s.new === "true" ? true : undefined, again: str(s.again) }),
   component: lazyRouteComponent(() => import("@/coding/CodingRoute"), "CodingRoute"),
 });
 

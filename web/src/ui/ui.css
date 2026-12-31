@@ -228,6 +228,9 @@
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }
 }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .k-glimmer { animation: none; background: none; color: var(--k-glimmer, var(--color-fg-subtle)); }
+}
 :root[data-motion="reduce"] .k-glimmer { animation: none; background: none; color: var(--k-glimmer, var(--color-fg-subtle)); }
 /* In the colour of the spinner beside it, where grey text of the person follows. */
 .k-glimmer-accent {
@@ -243,8 +246,9 @@
  * width (a turning conic gradient is not), and moving them repaints nothing. */
 .k-spark {
   border: 1px solid color-mix(in oklab, var(--color-fg) 16%, var(--color-surface-2));
-  box-shadow: 0 8px 24px -8px #0008;
+  box-shadow: 0 8px 24px -8px color-mix(in oklab, var(--color-shadow) 53%, transparent);
 }
+:root[data-theme="hc"] .k-spark { border-color: var(--color-line); }
 .k-spark-run {
   position: absolute;
   inset: -1px;

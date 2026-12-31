@@ -148,14 +148,25 @@ const verbs: [RegExp, string][] = [
 const asks = /^(create|update|delete|ack|silence|unsilence)-(project|environment|dashboard|monitor|saved-query|issue|volume-snapshot)$/;
 const askVerbs: Record<string, string> = { update: "change", ack: "acknowledge" };
 
-// The coding agent's tools (core/coding): verb and the argument to show.
-const codingVerbs: Record<string, [string, string]> = {
+// The tools of the coding agents, Kild's own (core/coding) and fx: verb and
+// the argument to show; "tool:action" where one tool does several things.
+export const codingVerbs: Record<string, [string, string]> = {
   run: ["Ran", "command"],
   read_file: ["Read", "path"],
   write_file: ["Wrote", "path"],
   edit_file: ["Edited", "path"],
   list_files: ["Listed", "path"],
   delete_file: ["Deleted", "path"],
+  shell: ["Ran", "command"],
+  "shell:interact": ["Went on with", "session_id"],
+  "shell:stop": ["Stopped", "session_id"],
+  glob_files: ["Listed", "pattern"],
+  grep_files: ["Searched for", "pattern"],
+  web_fetch: ["Read", "url"],
+  subagent: ["Looked after a subagent", ""],
+  "subagent:message": ["Asked a subagent:", "message"],
+  "subagent:wait": ["Waited for a subagent", ""],
+  toolbox: ["Looked for a tool", ""],
 };
 
 /** Its call became a card that waits for a click. */
@@ -165,7 +176,7 @@ export const waits = (result?: string) => !!result?.includes('"status":"awaiting
 export function toolLabel(name: string, input?: unknown, asked = false): string {
   if (asked && !asks.test(name) && name !== "create-coding-task") return `Asked to ${name.startsWith("exec-") ? "run a command" : name.replace(/-/g, " ").replace("issue", "error")}`;
   const args = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  const cv = codingVerbs[name];
+  const cv = codingVerbs[`${name}:${String(args.action)}`] ?? codingVerbs[name];
   if (cv) return `${cv[0]} ${preview(String(args[cv[1]] ?? (cv[1] === "path" ? "." : "")), 60)}`.trim();
   const body = (args.body && typeof args.body === "object" ? args.body : {}) as Record<string, unknown>;
   if (name === "add-dashboard-panel") return `Added panel ${preview(String(body.title ?? ""), 60)}`.trim();

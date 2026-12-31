@@ -40,7 +40,7 @@ const task = (p: Partial<CodingTask> = {}): CodingTask => ({
   id: "code_1", state: "held", headless: true, title: "Fix it", prompt: "fix", repository: "acme/web", source: "g/github", baseBranch: "", branch: "kild/fix",
   environmentId: "env_1", projectId: "prj_1", createdBy: "u", createdAt: "", updatedAt: "", hold: hold(), ...p,
 });
-const view = (t: CodingTask): CodingTaskView => ({ task: t, events: [] });
+const view = (t: CodingTask, events: CodingTaskView["events"] = []): CodingTaskView => ({ task: t, events, queue: [] });
 
 const release = vi.fn<CodingApi["release"]>();
 const cancel = vi.fn<CodingApi["cancel"]>();
@@ -191,11 +191,11 @@ describe("following a task live", () => {
   const working = (s: number) => task({ state: "working", hold: undefined, updatedAt: T(s) });
   const said = (words: string) => [{ type: "text" as const, text: words, at: "" }];
   it("reads the transcript again when the agent stops, not while it writes", async () => {
-    get.mockResolvedValue({ task: working(1), events: said("Loo") });
+    get.mockResolvedValue(view(working(1), said("Loo")));
     await draw(<Page />);
     await send("coding.task.updated", working(2));
     expect(get).toHaveBeenCalledTimes(1);
-    get.mockResolvedValue({ task: task({ updatedAt: T(3) }), events: said("Looking at it.") });
+    get.mockResolvedValue(view(task({ updatedAt: T(3) }), said("Looking at it.")));
     await send("coding.task.updated", task({ updatedAt: T(3) }));
     expect(get).toHaveBeenCalledTimes(2);
     expect(shown()!.events).toEqual(said("Looking at it."));

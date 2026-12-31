@@ -3,40 +3,49 @@
 // workspace you talk to. It answers at once; the task boots in the list.
 import { Code2 } from "lucide-react";
 import { useState } from "react";
-import { errText } from "@/traces/http";
+import { why } from "@/automations/logic";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input, Textarea } from "@/ui/input";
+import { Kbd } from "@/ui/kbd";
 import { Switch } from "@/ui/switch";
-import { codingApi, type CodingTask } from "./api";
-import { repoOf } from "./logic";
+import { codingApi, type CodingTask, type CodingTaskView } from "./api";
+import { draftOf } from "./drafts";
+import { repoOf, terminal, tooLong } from "./logic";
 import { putTask } from "./queries";
+import { unanswered } from "./turns";
 
 const LAST_REPO = "kild.coding.repository";
 
-export function NewTaskDialog({ envId, open, onOpenChange, onCreated }: { envId: string; open: boolean; onOpenChange(o: boolean): void; onCreated(t: CodingTask): void }) {
-  const [prompt, setPrompt] = useState("");
-  const [repo, setRepo] = useState(() => localStorage.getItem(LAST_REPO) ?? "");
-  const [base, setBase] = useState("");
-  const [headless, setHeadless] = useState(true);
+/** All that was asked of a task and not answered, also what somebody was typing when it ended: its field is gone. */
+const words = (v: CodingTaskView) => [...unanswered(v), terminal(v.task.state) ? draftOf(v.task.id).trim() : ""].filter(Boolean).join("\n\n");
+
+/** from: a task to start again. The dialog begins with its words. */
+export function NewTaskDialog({ envId, from, open, onOpenChange, onCreated }: { envId: string; from?: CodingTaskView; open: boolean; onOpenChange(o: boolean): void; onCreated(t: CodingTask): void }) {
+  const [prompt, setPrompt] = useState(() => (from ? words(from) : ""));
+  const [repo, setRepo] = useState(() => from?.task.repository ?? localStorage.getItem(LAST_REPO) ?? "");
+  const [base, setBase] = useState(from?.task.baseBranch ?? "");
+  const [headless, setHeadless] = useState(from?.task.headless ?? true);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const submit = async () => {
     setError(null);
     if (!prompt.trim()) return setError("Say what to do, as you would tell a colleague.");
+    const long = tooLong(prompt.trim(), "task");
+    if (long) return setError(long);
     const repository = repoOf(repo);
     if (!repository.includes("/")) return setError("Give the repository as owner/name, for example acme/web (a URL works too).");
     setPending(true);
     try {
-      const t = await codingApi.create(envId, { prompt: prompt.trim(), repository, baseBranch: base.trim() || undefined, headless });
+      const t = await codingApi.create(envId, { prompt: prompt.trim(), repository, source: repository === from?.task.repository ? from.task.source : undefined, baseBranch: base.trim() || undefined, headless });
       localStorage.setItem(LAST_REPO, repository);
       putTask(t);
       onCreated(t);
       onOpenChange(false);
       setPrompt("");
     } catch (e) {
-      setError(errText(e));
+      setError(why(e));
     } finally {
       setPending(false);
     }
@@ -66,8 +75,17 @@ export function NewTaskDialog({ envId, open, onOpenChange, onCreated }: { envId:
           void submit();
         }}
       >
-        <Field label="What to do" hint="⌘↵ starts it.">
+        <Field
+          label="What to do"
+          htmlFor="coding-prompt"
+          hint={
+            <>
+              <Kbd keys={["mod", "enter"]} /> starts it.
+            </>
+          }
+        >
           <Textarea
+            id="coding-prompt"
             autoFocus
             rows={4}
             value={prompt}
@@ -81,11 +99,11 @@ export function NewTaskDialog({ envId, open, onOpenChange, onCreated }: { envId:
           />
         </Field>
         <div className="grid grid-cols-[1fr_10rem] gap-3">
-          <Field label="Repository" hint="owner/name or a URL.">
-            <Input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="acme/web" spellCheck={false} />
+          <Field label="Repository" htmlFor="coding-repo" hint="owner/name or a URL.">
+            <Input id="coding-repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="acme/web" spellCheck={false} />
           </Field>
-          <Field label="Base branch" hint="Empty: the default.">
-            <Input value={base} onChange={(e) => setBase(e.target.value)} placeholder="main" spellCheck={false} />
+          <Field label="Base branch" htmlFor="coding-base" hint="Empty: the default.">
+            <Input id="coding-base" value={base} onChange={(e) => setBase(e.target.value)} placeholder="main" spellCheck={false} />
           </Field>
         </div>
         <div className="flex items-start justify-between gap-4 rounded-md bg-surface-2 px-3 py-2.5">

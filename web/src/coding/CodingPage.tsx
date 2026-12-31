@@ -1,32 +1,33 @@
-// Coding tasks (docs/10, D107): the environment's agent tasks on the left
-// with their state, the chosen one on the right as a live transcript (text,
-// compact tool chips), its changed files, pull request and preview. A
-// workspace takes messages; a headless task opens its pull request alone.
-// The transcript is TaskTranscript, which the automations page shows too.
-// Booting a sandbox shows loading.dev's trace spinner, agent work the
-// classic one (CLAUDE.md). Every row has a context menu with the actions
-// that are also header buttons.
-import { ArrowUp, Ban, Code2, ExternalLink, FileCode2, GitPullRequest, MonitorPlay, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+// Coding tasks (docs/10, D107; the chat: docs/18, D457): the environment's
+// agent tasks on the left with their state, the chosen one on the right as a
+// live conversation (TaskTranscript, which the automations page shows too),
+// with the message field, the changed files and their pull request at its end
+// (Composer). Booting a sandbox shows loading.dev's trace spinner, agent work
+// the classic one (CLAUDE.md). Every row has a context menu with the actions
+// that are also in the open task's menu.
+import { Code2, FolderGit2, GitBranch, MoreHorizontal, Plus, Workflow } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { router } from "@/app/router";
+import { why } from "@/automations/logic";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
-import { useSetting } from "@/settings/store";
-import { errText } from "@/traces/http";
 import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { DropdownMenu } from "@/ui/dropdown";
 import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
-import { codingApi, type CodingTask, type CodingTaskView } from "./api";
-import { automationHref, cancelTask, deleteTask, openPR, proposeTask, taskMenu } from "./actions";
-import { booting, busy, can, stateLabel, stateTone, terminal, type Tone } from "./logic";
+import { Tip } from "@/ui/tooltip";
+import { automationHref, copyQuietly, proposeTask, stopAnswer, taskMenu } from "./actions";
+import type { CodingTask, CodingTaskView } from "./api";
+import { Foot, useSend } from "./Composer";
+import { compose, toField } from "./drafts";
+import { booting, busy, can, stateLabel, stateTone, type Tone } from "./logic";
 import { NewTaskDialog } from "./NewTaskDialog";
-import { putTask, useCodingLive, useCodingTask, useCodingTasks } from "./queries";
-import { TaskTranscript } from "./TaskTranscript";
+import { useCodingLive, useCodingTask, useCodingTasks } from "./queries";
+import { Conversation, ConversationSkeleton, Who } from "./TaskTranscript";
 
 const toneClass: Record<Tone, string> = { live: "text-live", building: "text-building", queued: "text-queued", crashed: "text-crashed", old: "text-old", staged: "text-staged" };
 
@@ -40,9 +41,10 @@ function StateMark({ t }: { t: CodingTask }) {
   );
 }
 
-export function CodingPage({ envId, selected, creating, onSelect, onCreating }: { envId: string; selected?: string; creating: boolean; onSelect(id: string | undefined): void; onCreating(o: boolean): void }) {
+export function CodingPage({ envId, selected, creating, again, onSelect, onCreating }: { envId: string; selected?: string; creating: boolean; again?: string; onSelect(id: string | undefined): void; onCreating(o: boolean): void }) {
   useCodingLive(envId);
   const list = useCodingTasks(envId);
+  const from = useCodingTask(again); // the words of the task that starts again
   const tasks = list.data ?? [];
   const current = tasks.find((t) => t.id === selected) ?? (selected ? undefined : tasks[0]);
 
@@ -65,7 +67,7 @@ export function CodingPage({ envId, selected, creating, onSelect, onCreating }: 
           ))}
         </div>
       ) : list.error ? (
-        <EmptyState icon={Code2} title="Couldn't load coding tasks" body={errText(list.error)} action={<Button size="sm" onClick={() => list.refetch()}>Try again</Button>} />
+        <EmptyState icon={Code2} title="Couldn't load coding tasks" body={why(list.error)} action={<Button size="sm" onClick={() => list.refetch()}>Try again</Button>} />
       ) : tasks.length === 0 ? (
         <EmptyState
           icon={Code2}
@@ -79,7 +81,7 @@ export function CodingPage({ envId, selected, creating, onSelect, onCreating }: 
         />
       ) : (
         <div className="flex min-h-0 flex-1 gap-4">
-          <ul className="flex w-80 shrink-0 flex-col gap-1 overflow-y-auto pb-12" aria-label="Coding tasks">
+          <ul className="flex w-80 shrink-0 flex-col gap-1 overflow-y-auto pb-12 max-lg:w-64" aria-label="Coding tasks">
             <AnimatePresence initial={false}>
               {tasks.map((t) => (
                 <Row key={t.id} t={t} active={current?.id === t.id} onOpen={() => onSelect(t.id)} onGone={() => onSelect(undefined)} />
@@ -92,7 +94,7 @@ export function CodingPage({ envId, selected, creating, onSelect, onCreating }: 
         </div>
       )}
 
-      <NewTaskDialog envId={envId} open={creating} onOpenChange={onCreating} onCreated={(t) => onSelect(t.id)} />
+      <NewTaskDialog key={from.data?.task.id ?? ""} from={from.data} envId={envId} open={creating && !(again && from.isPending)} onOpenChange={onCreating} onCreated={(t) => onSelect(t.id)} />
     </div>
   );
 }
@@ -108,8 +110,9 @@ function Row({ t, active, onOpen, onGone }: { t: CodingTask; active: boolean; on
         onContextMenu={menu}
         aria-current={active || undefined}
         className={cn(
-          "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-accent",
-          active ? "bg-surface-2 shadow-[0_0_0_1px_var(--color-line)]" : "hover:bg-tint/[0.04]",
+          // Edge and ring lie inside: the list cuts off what is outside.
+          "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset",
+          active ? "bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line)]" : "hover:bg-tint/[0.04]",
         )}
       >
         <StateMark t={t} />
@@ -128,16 +131,39 @@ function Row({ t, active, onOpen, onGone }: { t: CodingTask; active: boolean; on
 
 function Detail({ id, onGone }: { id: string; onGone(): void }) {
   const q = useCodingTask(id);
-  if (q.isPending) return <Skeleton className="m-4 h-24 rounded-md" />;
-  if (q.error) return <EmptyState icon={Code2} title="Couldn't load the task" body={errText(q.error)} action={<Button size="sm" onClick={() => q.refetch()}>Try again</Button>} />;
+  if (q.isPending) return <ConversationSkeleton />;
+  if (q.error) return <EmptyState icon={Code2} title="Couldn't load the task" body={why(q.error)} action={<Button size="sm" onClick={() => q.refetch()}>Try again</Button>} />;
   return <TaskView v={q.data} onGone={onGone} />;
 }
 
 function TaskView({ v, onGone }: { v: CodingTaskView; onGone(): void }) {
   const t = v.task;
-  const c = can(t);
-  const menu = taskMenu(t, onGone);
-  const openPreview = () => void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: t.projectId, envId: v.previewEnvironmentId! } });
+  const s = useSend(v);
+  const [asked, setAsked] = useState<string>();
+  const { send } = s;
+  const { id, state } = t; // talk is the same as long as these are, or every turn is drawn again
+  const opens = !can(t).propose;
+  const talk = can(t).message
+    ? undefined
+    : {
+        write: (text: string) => compose(id, text),
+        send: (text: string) => {
+          toField();
+          void send(text);
+        },
+        stop: state === "working" ? () => void stopAnswer({ id }) : undefined,
+        propose: opens ? () => void proposeTask({ id }).catch(() => {}) : undefined,
+      };
+  return (
+    <>
+      <Head t={t} onGone={onGone} />
+      <Conversation v={v} sending={s.sending?.inLine ? undefined : s.sending?.text} talk={talk} asked={asked} onSeen={() => setAsked(undefined)} foot={t.state === "held" ? <Who v={v} /> : <Foot v={v} s={s} onAsk={setAsked} onGone={onGone} />} />
+    </>
+  );
+}
+
+function Head({ t, onGone }: { t: CodingTask; onGone(): void }) {
+  const menu = useContextMenu(() => taskMenu(t, onGone));
   const automation = automationHref(t);
   const openAutomation = (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab or window, as for any link
@@ -145,114 +171,37 @@ function TaskView({ v, onGone }: { v: CodingTaskView; onGone(): void }) {
     router.history.push(automation!);
   };
   return (
-    <>
-      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-        <StateMark t={t} />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-[15px] font-semibold">{t.title}</h2>
-          <p className="truncate text-2xs text-fg-subtle">
-            <span className={toneClass[stateTone(t.state)]}>{stateLabel[t.state]}</span> · <span className="font-mono">{t.repository}</span> · <span className="font-mono">{t.branch}</span>
-            {t.automation && (
-              <>
-                {" · started by "}
-                <a href={automation} onClick={openAutomation} className="rounded-xs underline decoration-dotted underline-offset-2 hover:text-fg">
-                  {t.automation.name}
-                </a>
-              </>
-            )}
-            {t.usage && ` · ${(t.usage.inputTokens + t.usage.outputTokens).toLocaleString()} tokens`}
-          </p>
+    <header onContextMenu={menu} className="flex shrink-0 items-center gap-3 py-3 pr-3 pl-4">
+      <StateMark t={t} />
+      <div className="min-w-0 flex-1">
+        <h2 title={t.title} className="truncate font-display text-[15px] font-semibold">
+          {t.title}
+        </h2>
+        <div className="flex min-w-0 items-center gap-3 text-2xs text-fg-subtle [&_svg]:shrink-0">
+          <span className={cn("shrink-0", toneClass[stateTone(t.state)])}>{stateLabel[t.state]}</span>
+          <span className="flex min-w-0 items-center gap-1">
+            <FolderGit2 size={12} aria-hidden />
+            <span title={t.repository} className="truncate">
+              {t.repository}
+            </span>
+          </span>
+          <Tip content={`Copy ${t.branch}`} side="bottom">
+            <button type="button" onClick={() => copyQuietly(t.branch, "branch")} className="k-ring flex min-w-0 items-center gap-1 rounded-xs transition-colors duration-[calc(140ms*var(--k-dur,1))] hover:text-fg">
+              <GitBranch size={12} aria-hidden />
+              <span className="truncate">{t.branch}</span>
+            </button>
+          </Tip>
+          {t.automation && (
+            <Tip content={`Started by the automation ${t.automation.name}`} side="bottom">
+              <a href={automation} onClick={openAutomation} className="k-ring flex min-w-0 items-center gap-1 rounded-xs transition-colors duration-[calc(140ms*var(--k-dur,1))] hover:text-fg">
+                <Workflow size={12} aria-hidden />
+                <span className="truncate">{t.automation.name}</span>
+              </a>
+            </Tip>
+          )}
         </div>
-        {t.pullRequest ? (
-          <Button size="sm" icon={ExternalLink} onClick={() => openPR(t)}>
-            #{t.pullRequest.number}
-          </Button>
-        ) : (
-          !t.headless && (
-            <Button size="sm" icon={GitPullRequest} disabled={!!c.propose} title={c.propose || "Commit the changed files to its branch and open a pull request"} onClick={() => proposeTask(t).catch(() => {})}>
-              Open pull request
-            </Button>
-          )
-        )}
-        {v.previewEnvironmentId && (
-          <Button size="sm" icon={MonitorPlay} title={`Preview ${v.previewState ?? ""}`.trim()} onClick={openPreview}>
-            Preview
-          </Button>
-        )}
-        {!terminal(t.state) ? (
-          <IconButton label={t.state === "held" ? "Drop the change" : "Stop"} size="icon-sm" icon={Ban} onClick={() => cancelTask(t).catch(() => {})} />
-        ) : (
-          <IconButton label="Delete" size="icon-sm" icon={Trash2} onClick={() => deleteTask(t).then((gone) => gone && onGone(), () => {})} />
-        )}
-        <DropdownMenu align="end" entries={menu} trigger={<IconButton label="More" size="icon-sm" icon={MoreHorizontal} />} />
-      </header>
-      <Changed files={t.changed ?? []} />
-      <TaskTranscript taskId={t.id} environmentId={t.environmentId} />
-      {!t.headless && !terminal(t.state) && <Composer t={t} />}
-    </>
-  );
-}
-
-function Changed({ files }: { files: string[] }) {
-  const spring = useSpring("bouncy");
-  if (!files.length) return null;
-  return (
-    <div className="flex items-center gap-1.5 overflow-x-auto border-b border-line px-4 py-2 text-2xs" aria-label="Changed files">
-      <FileCode2 size={13} className="shrink-0 text-fg-subtle" />
-      <AnimatePresence initial={false}>
-        {files.map((f) => (
-          <motion.span key={f} layout="position" initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 font-mono text-fg-muted">
-            {f}
-          </motion.span>
-        ))}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function Composer({ t }: { t: CodingTask }) {
-  const [draft, setDraft] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const enterSends = useSetting("ui.assistant.enter_sends");
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const why = can(t).message;
-  const submit = async () => {
-    const text = draft.trim();
-    if (!text || why) return;
-    setError(null);
-    setDraft("");
-    try {
-      putTask(await codingApi.message(t.id, text));
-    } catch (e) {
-      setDraft(text);
-      setError(errText(e));
-    }
-  };
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-    if (enterSends ? !e.shiftKey : e.metaKey || e.ctrlKey) {
-      e.preventDefault();
-      void submit();
-    }
-  };
-  return (
-    <div className="border-t border-line p-3">
-      <div className="flex items-end gap-2 rounded-[14px] border border-line bg-surface-2 py-1.5 pr-1.5 pl-3 transition-[border-color] duration-[calc(160ms*var(--k-dur,1))] focus-within:border-line-strong">
-        <textarea
-          ref={ref}
-          rows={1}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKey}
-          placeholder={why || "Tell the agent what to change next…"}
-          aria-label="Message the agent"
-          className="field-sizing-content max-h-[180px] min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[13px] text-fg outline-none placeholder:text-fg-subtle"
-        />
-        <IconButton label="Send" icon={ArrowUp} variant="primary" size="icon-sm" disabled={!draft.trim() || !!why} onClick={() => void submit()} className="rounded-full" />
       </div>
-      <div role="alert" className="min-h-4 pt-1 text-2xs leading-4 text-danger">
-        {error}
-      </div>
-    </div>
+      <DropdownMenu align="end" entries={() => taskMenu(t, onGone)} trigger={<IconButton label="More" size="icon-sm" icon={MoreHorizontal} />} />
+    </header>
   );
 }

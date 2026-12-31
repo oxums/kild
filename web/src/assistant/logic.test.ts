@@ -87,6 +87,11 @@ describe("words", () => {
     expect(toolLabel("frobnicate-things")).toBe("frobnicate things");
     expect(toolLabel("run", { command: "npm   test" })).toBe("Ran npm test");
     expect(toolLabel("write_file", { path: "src/health.js", content: "x" })).toBe("Wrote src/health.js");
+    expect(toolLabel("shell", { action: "run", command: "go test ./..." })).toBe("Ran go test ./...");
+    expect(toolLabel("shell", { action: "stop", session_id: "shell-1" })).toBe("Stopped shell-1");
+    expect(toolLabel("grep_files", { pattern: "healthz" })).toBe("Searched for healthz");
+    expect(toolLabel("subagent", { action: "message", message: "Read the diff" })).toBe("Asked a subagent: Read the diff");
+    expect(toolLabel("subagent", { action: "status" })).toBe("Looked after a subagent");
   });
   it("splits suggestions and previews", () => {
     expect(suggestionsOf(" a | |b|")).toEqual(["a", "b"]);

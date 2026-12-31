@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CodingTask, TaskHold } from "./api";
-import { appendEvent, blocksOf, busy, can, heldNote, repoOf, reveal, shownPath, stateLabel, stateTone, terminal, whyHeld } from "./logic";
+import { appendEvent, busy, can, heldNote, repoOf, reveal, shownPath, stateLabel, stateTone, terminal, tooLong, whyHeld } from "./logic";
 
 const task = (p: Partial<CodingTask>): CodingTask =>
   ({ id: "code_1", state: "idle", headless: false, changed: ["a.js"], title: "t", prompt: "p", repository: "acme/web", source: "g/github", baseBranch: "", branch: "kild/t", environmentId: "e", projectId: "p", createdBy: "u", createdAt: "", updatedAt: "", ...p }) as CodingTask;
@@ -16,48 +16,28 @@ describe("coding logic", () => {
     expect(can(task({ changed: [] })).propose).toMatch(/no files/);
     expect(can(task({ headless: true, state: "working" })).message).toMatch(/Headless/);
     expect(can(task({ state: "done" })).cancel).toMatch(/ended/);
+    for (const state of ["queued", "booting", "cloning", "working", "idle"] as const) expect(can(task({ state })).message).toBe(false); // it waits in line
+    expect(can(task({ state: "proposing" })).message).toMatch(/being opened/);
+    expect(can(task({ state: "failed" })).message).toMatch(/ended/);
+    expect([can(task({ state: "working" })).stop, can(task({})).stop, can(task({ state: "working", headless: true })).stop]).toEqual([false, expect.stringMatching(/not at work/), expect.stringMatching(/cancel it/)]);
     expect(stateTone("failed")).toBe("crashed");
+  });
+  it("says when a task is too long, and what to do", () => {
+    expect(tooLong("x".repeat(20_000), "task")).toBeUndefined();
+    expect(tooLong("x".repeat(20_001), "task")).toBe("This has 20,001 characters, and a task may have 20,000. Cut it to what matters, or put the rest into a file of the repository.");
   });
   it("joins streamed text and keeps the newest events", () => {
     const at = "";
     let l = appendEvent([], { type: "text", text: "a", at }, 2);
     l = appendEvent(l, { type: "text", text: "b", at }, 2);
     expect(l).toEqual([{ type: "text", text: "ab", at }]);
-    l = appendEvent(l, { type: "tool_call", tool: "run", at }, 2);
-    l = appendEvent(l, { type: "tool_result", tool: "run", at }, 2);
-    expect(l.map((e) => e.type)).toEqual(["tool_call", "tool_result"]);
+    l = appendEvent(l, { type: "tool_call", tool: "run", toolId: "1", at }, 2);
+    l = appendEvent(l, { type: "tool_result", tool: "run", toolId: "1", at }, 2);
+    expect(l.map((e) => e.type)).toEqual(["text", "tool_result"]); // what was said outlives what was done
+    l = appendEvent(l, { type: "user", text: "more", at }, 2);
+    l = appendEvent(l, { type: "text", text: "yes", at }, 2);
+    expect(l.map((e) => e.text)).toEqual(["more", "yes"]);
   });
-  it("pairs tool results with their calls and groups consecutive calls", () => {
-    const b = blocksOf([
-      { type: "text", text: "Looking.", at: "" },
-      { type: "tool_call", toolId: "1", tool: "run", input: { command: "ls" }, at: "" },
-      { type: "tool_call", toolId: "2", tool: "read_file", at: "" },
-      { type: "tool_result", toolId: "1", result: "a.js", at: "" },
-      { type: "user", text: "thanks", at: "" },
-      { type: "text", text: " ", at: "" },
-    ]);
-    expect(b.map((x) => x.kind)).toEqual(["text", "tools", "user"]);
-    const second = b[1];
-    const tools = second?.kind === "tools" ? second.tools : [];
-    expect(tools.map((t) => [t.name, t.pending, t.result])).toEqual([["run", false, "a.js"], ["read_file", true, undefined]]);
-  });
-});
-
-it("shows a tool result whose call is missing, as a tool with its result", () => {
-  const b = blocksOf([
-    { type: "tool_result", toolId: "9", tool: "run", result: "exit 1", isError: true, at: "" },
-    { type: "tool_call", toolId: "1", tool: "read_file", at: "" },
-    { type: "tool_result", toolId: "1", result: "x", at: "" },
-  ]);
-  expect(b).toEqual([
-    {
-      kind: "tools",
-      tools: [
-        { id: "9", name: "run", result: "exit 1", isError: true, pending: false },
-        { id: "1", name: "read_file", input: undefined, result: "x", isError: undefined, pending: false },
-      ],
-    },
-  ]);
 });
 
 describe("a held change", () => {

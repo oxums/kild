@@ -7,7 +7,7 @@ import { queryClient } from "@/app/queryClient";
 import { useLiveStatus, useTopic } from "@/live/LiveProvider";
 import { parseJsonBytes } from "@/live/frames";
 import { getSetting } from "@/settings/store";
-import { codingApi, type CodingTask, type CodingTaskView, type LoopEvent } from "./api";
+import { codingApi, type CodingTask, type CodingTaskView, type LoopEvent, type QueuedMessage } from "./api";
 import { appendEvent, busy } from "./logic";
 
 export const qks = {
@@ -98,6 +98,12 @@ export function useCodingLive(envId: string) {
         if (ev.payload.case === "json") {
           const e = parseJsonBytes<LoopEvent>(ev.payload.value);
           queryClient.setQueryData<CodingTaskView>(qks.task(ev.id), (v) => (v ? { ...v, events: appendEvent(v.events ?? [], e, getSetting("ui.coding.transcript_rows")) } : v));
+        }
+        return;
+      case "coding.task.queue":
+        if (ev.payload.case === "json") {
+          const { queue } = parseJsonBytes<{ queue: QueuedMessage[] }>(ev.payload.value);
+          queryClient.setQueryData<CodingTaskView>(qks.task(ev.id), (v) => (v ? { ...v, queue } : v));
         }
     }
   });

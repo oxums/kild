@@ -17,7 +17,8 @@ import { useSetting } from "@/settings/store";
 import { Spinner } from "@/ui/spinners";
 import { toolSpinner, type ToolUI } from "./logic";
 
-export function Thinking({ tools }: { tools: readonly ToolUI[] }) {
+/** word: what it does instead, for as long as a tool runs. */
+export function Thinking({ tools, word = "Thinking" }: { tools: readonly ToolUI[]; word?: string }) {
   const ms = useSetting("ui.assistant.tool_spinner_duration");
   const reduce = useReduce();
   const fall = useSpring("snappy");
@@ -56,7 +57,7 @@ export function Thinking({ tools }: { tools: readonly ToolUI[] }) {
         </AnimatePresence>
       </span>
       <span aria-hidden className="k-glimmer">
-        Thinking
+        {word}
       </span>
       <span className="sr-only">{label}</span>
     </output>

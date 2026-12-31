@@ -13,13 +13,11 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
-import { copyText } from "@/panel/CopyButton";
 import { SettingText } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
-import { toast } from "@/ui/toast";
-import { cancelTask, releaseTask } from "./actions";
+import { cancelTask, copyQuietly, releaseTask } from "./actions";
 import type { CodingTask, HeldFile, TaskHold } from "./api";
 import { changeId, heldNote, reveal, shownPath, whyHeld } from "./logic";
 
@@ -104,9 +102,6 @@ function Held({ task, hold, fresh }: { task: CodingTask; hold: TaskHold; fresh: 
     </>
   );
 }
-
-/** Copies without repeating the text in the toast: a whole file does not fit there. */
-const copyQuietly = (text: string, what: string) => void copyText(text, what).then((ok) => ok && toast({ title: `Copied the ${what}`, tone: "success" }));
 
 function FileRow({ f }: { f: HeldFile }) {
   const [open, setOpen] = useState(!!f.protected); // the ones that need a look are open from the start

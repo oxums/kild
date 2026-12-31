@@ -1,5 +1,4 @@
 // Pure parts of the coding view: what a state means and what can be done.
-import type { ToolUI } from "@/assistant/logic";
 import { shownKey } from "@/kv/logic";
 import type { CodingTask, LoopEvent, TaskHold, TaskState } from "./api";
 
@@ -41,21 +40,44 @@ export const booting = (s: TaskState) => s === "booting" || s === "cloning";
 export const busy = (s: TaskState) => s === "booting" || s === "cloning" || s === "working" || s === "proposing" || s === "queued";
 
 /** Why an action is unavailable (a reason string) or false when it can run. */
-export function can(t: CodingTask): Record<"cancel" | "message" | "propose" | "release", string | false> {
+export function can(t: CodingTask): Record<"cancel" | "message" | "stop" | "propose" | "release", string | false> {
   const held = t.state === "held";
+  const over = terminal(t.state) && "It already ended";
   return {
-    cancel: terminal(t.state) ? "It already ended" : false,
-    message: t.headless ? "Headless tasks take no messages" : held ? "Its change waits for you: open the pull request or drop it" : t.state !== "idle" ? "Wait until it is waiting for you" : false,
-    propose: held ? "Read the waiting change first, then open it from there" : t.headless ? "Headless tasks open their pull request themselves" : t.state !== "idle" ? "Wait until it is waiting for you" : !t.changed?.length ? "It changed no files yet" : false,
+    cancel: over,
+    message: t.headless ? "Headless tasks take no messages" : held ? "Its change waits for you: open the pull request or drop it" : over || (t.state === "proposing" && "Its pull request is being opened"),
+    stop: t.headless ? "A headless task cannot go on after a stop: cancel it" : t.state === "working" ? false : "The agent is not at work",
+    propose: held ? "Read the waiting change first, then open it from there" : t.headless ? "Headless tasks open their pull request themselves" : over || (t.state !== "idle" ? "Wait until the agent is done" : !t.changed?.length ? "It changed no files yet" : false),
     release: held && t.hold ? false : "No change waits for you",
   };
+}
+
+const LONGEST = 20_000; // maxLength in core/coding
+
+/** Why the agent does not get text: there is too much of it. Counted as the server counts, so an emoji is one. */
+export function tooLong(text: string, what: "task" | "message"): string | undefined {
+  const n = text.length > LONGEST ? [...text].length : 0;
+  if (n <= LONGEST) return undefined;
+  const rest = what === "task" ? "put the rest into a file of the repository" : "send it in parts";
+  return `This has ${n.toLocaleString("en-US")} characters, and a ${what} may have ${LONGEST.toLocaleString("en-US")}. Cut it to what matters, or ${rest}.`;
+}
+
+/** Who does the work, in a few words: fx and its version, or Kild's own agent. */
+export const agentLabel = (agent: string) => (agent === "kild" ? "Kild's agent" : agent);
+
+/** At most so many events, the newest. What was said outlives what was done for it, as on the server (core/coding trim). */
+function trim(list: LoopEvent[], max: number): LoopEvent[] {
+  for (const goes of [(e: LoopEvent) => !!e.toolId || e.type === "turn", (e: LoopEvent) => e.type !== "user", () => true]) {
+    let over = list.length - max;
+    if (over > 0) list = list.filter((e) => !(over > 0 && goes(e) && over--));
+  }
+  return list;
 }
 
 /** Folds a live event into a transcript (consecutive text joins, like the server stores it). */
 export function appendEvent(list: LoopEvent[], e: LoopEvent, max: number): LoopEvent[] {
   const last = list[list.length - 1];
-  const next = e.type === "text" && last?.type === "text" ? [...list.slice(0, -1), { ...last, text: (last.text ?? "") + (e.text ?? "") }] : [...list, e];
-  return next.length > max ? next.slice(next.length - max) : next;
+  return trim(e.type === "text" && last?.type === "text" ? [...list.slice(0, -1), { ...last, text: (last.text ?? "") + (e.text ?? "") }] : [...list, e], max);
 }
 
 /** owner/name from what people paste: URLs, git@ remotes, .git suffixes. */
@@ -66,38 +88,6 @@ export function repoOf(input: string): string {
   else s = s.replace(/^[a-z]+:\/\/[^/]+\//i, "");
   const parts = s.split("/").filter(Boolean);
   return parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : s;
-}
-
-export type Block =
-  | { kind: "user" | "text" | "error"; text: string }
-  | { kind: "tools"; tools: ToolUI[] };
-
-/** The transcript as blocks: consecutive tool calls form one row of chips, each with its result. */
-export function blocksOf(events: LoopEvent[]): Block[] {
-  const out: Block[] = [];
-  const byId = new Map<string, ToolUI>();
-  for (const e of events) {
-    if (e.type === "tool_call") {
-      const t: ToolUI = { id: e.toolId ?? String(byId.size), name: e.tool ?? "tool", input: e.input, pending: true };
-      byId.set(t.id, t);
-      const last = out[out.length - 1];
-      if (last?.kind === "tools") last.tools.push(t);
-      else out.push({ kind: "tools", tools: [t] });
-    } else if (e.type === "tool_result") {
-      const t = byId.get(e.toolId ?? "");
-      if (t) Object.assign(t, { result: e.result, isError: e.isError, pending: false });
-      else {
-        // Its call is not here (cut off as too old, or missed live): what it said still shows, as a tool of its own.
-        const alone: ToolUI = { id: e.toolId ?? `result-${out.length}`, name: e.tool ?? "tool", result: e.result, isError: e.isError, pending: false };
-        const last = out[out.length - 1];
-        if (last?.kind === "tools") last.tools.push(alone);
-        else out.push({ kind: "tools", tools: [alone] });
-      }
-    } else if ((e.type === "text" || e.type === "user" || e.type === "error") && e.text?.trim()) {
-      out.push({ kind: e.type, text: e.text });
-    }
-  }
-  return out;
 }
 
 // ---- a change that waits for a person (state held, D354) ----

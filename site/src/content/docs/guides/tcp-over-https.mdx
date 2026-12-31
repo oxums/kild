@@ -179,9 +179,9 @@ A public TCP port also has a plain address, like `tcp.example.com:16869`. Whethe
 
 From the server's own network its IP address works in every case, like `192.168.1.20:16869`.
 
-Kild looks the name up every minute. A port nobody can get to says **Not reachable** in the service's **Settings › Networking**, however well the app answers. Click it to see where the connection stops and both ways to fix it. This happens on its own when the base for generated domains is the one your tunnel answers (`*.example.com`): the names of ports are made under it too.
+Kild looks the name up every minute. A port nobody can get to says **Not reachable** in the service's **Settings › Networking**, however well the app answers. Click it to see where the connection stops and how to fix it. This happens on its own when the base for generated domains is the one your tunnel answers (`*.example.com`): the names of ports are made under it too.
 
-There are two ways out:
+With a second machine that people get to, the port can [open over there](/guides/ports-through-another-server/) while the service stays where it is. Without one there are two ways out:
 
 1. **Make an HTTP address** for the port. It goes through Cloudflare like any website, and people connect with kild-tcp. It works at once. TCP only.
 2. **Give the port a name that leads straight to the server.** At Cloudflare, add an **A** record for `tcp.example.com` with this server's IP address and the proxy **off** (DNS only). It wins over `*.example.com`. This shows the server's address to everybody, and the port has to be open to the internet: at home, that means a port forward on your router. For another name for all ports, `kild config set ui.forms.domains.tcp_host game.example.com`.

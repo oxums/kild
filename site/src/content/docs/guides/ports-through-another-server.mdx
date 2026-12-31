@@ -1,0 +1,194 @@
+---
+title: Open a port on another server
+description: Run a game, a database or a voice server on one machine and let people connect to it on another. What to press when a public port says Not reachable, Proxy or Switch, how Kild finds out which server people get to, addresses, UDP, sleeping services, security and troubleshooting.
+sidebar:
+  order: 26
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Often the machine with the most memory is not the one people can reach: it stands at home, behind a tunnel, or behind a firewall you cannot change. With a [second machine](/guides/nodes/) that people do get to, the service can stay where it is, and its public TCP or UDP port opens over there:
+
+```
+people  →  small server, open to the internet  →  big server, where the game runs
+```
+
+This is for TCP and UDP ports. Websites do not need it: a node with [public traffic](/guides/nodes/#public-traffic-on-a-node) serves them by itself.
+
+## When a port says Not reachable
+
+Click **Not reachable** in the service's **Settings › Networking**. Kild shows where the connection stops, tries your other servers from outside, and offers two buttons:
+
+| | Proxy through `fra` | Switch to `fra` |
+|---|---|---|
+| **What happens** | The port opens on `fra`, which sends everything on to where the service runs | The service moves to `fra`, and the port opens there |
+| **What restarts** | Nothing | The service, once. With a volume, its data moves along |
+| **Take it when** | The service needs the bigger machine | It should be as fast as possible, or it runs just as well there |
+| **What it costs** | One more hop, and traffic counts on both machines | A short break |
+
+With more than two servers, the arrow beside each button has all of them, the best one first. One that cannot take the port is grey, and says why.
+
+**Proxy** can be undone at once: with **Undo**, or later with **Open here again** in the port's menu. **Switch** starts the service on the other server first. The port follows once it runs there, and people keep their connection until then. With a blue-green release that is once you approve it. When it does not start, everything stays as it was. Kild tries the port on the other server first, and says so before you switch when people do not get there.
+
+Both change the address people connect to. Copy the new one from the port's row. Services that read `KILD_TCP_PROXY_DOMAIN` get it with their next deployment.
+
+The same two choices are in the menu of every public port (right-click it), and in **TCP proxy** and **UDP port** when you add one that nobody could reach.
+
+### In the terminal
+
+```sh
+kild ports                          # every public port, its address and whether people get to it
+kild ports servers game 25565       # the servers it could open on, and why others cannot
+kild ports via game 25565 fra       # Proxy: open it on fra
+kild ports via game 25565 --here    # and back
+kild ports switch game 25565 fra    # Switch: run it on fra, and open it there
+kild ports switch game              # how the last switch is doing, or ended
+```
+
+Where TCP and UDP have the same number, write `9987/udp`.
+
+### In a project file and through the API
+
+```yaml
+domains:
+  - kind: tcp
+    port: 25565
+    publicPort: 25565
+    via: fra
+```
+
+`GET /v1/resources/{id}/ports/servers` lists the servers. `via` at the port in the service's `domains` is Proxy, `POST /v1/resources/{id}/ports/{kind}/{port}/switch` is Switch, and `GET /v1/resources/{id}/ports/switch` says how far it is. The assistant can do both, and asks before it switches.
+
+## How Kild knows where people get
+
+It tries. The server opens the port for a moment, and another machine of yours connects to its public address. Only the right answer counts, so a router that takes every connection proves nothing. Ports that are open are tried again every five minutes (`net.ports.via.check_interval`). The app behind the port does not notice.
+
+- **Not tried** means that nobody could: no other machine stands outside, or one runs an older Kild. You can pick such a server all the same.
+- **A firewall that lets in only your own servers looks open to Kild.** Only somebody outside could tell.
+- **A database for one office looks closed.** If you let only some addresses in on purpose, all is well.
+
+## The address people use
+
+Kild takes the first of these:
+
+1. the **name for ports** you gave the server, on its page or with `kild nodes set fra --port-name tcp.example.com`. Make its DNS record lead to the server, "DNS only" at Cloudflare;
+2. the name Kild keeps for it when a [DNS provider](/guides/dns/) is connected;
+3. its public IP address. When a server connects over HTTP or Tailscale, Kild cannot tell what that is: `kild nodes set fra --address 203.0.113.7`.
+
+## Which servers may carry ports
+
+**Settings › Nodes**, a server, **Public ports** lists what opens there. **Carries ports of others** is on for every server except for those that only build. Turn it off to keep a server out of it:
+
+```sh
+kild nodes set fra --carries-ports off
+```
+
+**It gets those ports and nothing else**: no website, certificate or key. It does see their traffic, as every machine on the way does, so use TLS for passwords and data.
+
+To turn it off for the whole Kild: `kild config set net.ports.via.enabled false`.
+
+## Good to know
+
+- **The visitor's address.** The app sees an address inside Kild's own network, not the visitor's. If it speaks the PROXY protocol (Velocity, PgBouncer, nginx and others), turn on **PROXY protocol** in the port's menu and in the app. An app that does not expect it breaks.
+- **UDP is fast when the two servers reach each other over UDP.** Where they do not, packets go [over the node's own connection](/guides/nodes/#when-udp-does-not-get-through), which is slow for games and voice. The button says so, and Switch comes first then.
+- **Large UDP packets** are split on the way between the servers, since that network carries 1,420 bytes at most. If a game stutters, set its packet size (MTU) to 1,300 or less.
+- **A second port.** Some games and FTP tell the player to connect to another port. Open that one on the same server too.
+- **Sleeping services** wake up for a TCP visitor on the other server as well.
+- **When the server Kild runs on is off**, ports on other servers go on. Sleeping services do not wake then.
+- **After going back to an older Kild**, the ports open on the server Kild runs on again.
+- **Port numbers are unique in the whole Kild**, so a port keeps its number wherever it opens.
+
+## Troubleshooting
+
+### On the button or in the list of servers
+
+**"Nobody outside gets to TCP port 25565 of fra: a connection from server to 203.0.113.7 got no answer"** A firewall drops it. Run the command that is shown on that machine, for example `sudo ufw allow 25565/tcp`, and let the port in at your provider's firewall too, if it has one. Then **Try them again**. "Was turned away" instead of "got no answer" is a firewall that says no. "Was answered by something else" is a router or proxy that takes every connection.
+
+**"The name … leads to Cloudflare, which carries websites only"** Give ports a name of their own that leads straight to the server: a DNS record that is "DNS only" (grey cloud), then `kild config set ui.forms.domains.tcp_host <name>`.
+
+**"Another program on fra has TCP port 25565"** Give the port another number, or stop that program. `sudo ss -lntp` on that machine shows it (`-lnup` for UDP).
+
+**"fra is not connected to Kild now"** `kild nodes show fra` says why. See [When a node is unreachable](/guides/nodes/#when-a-node-is-unreachable).
+
+**"fra carries no ports of services" or "fra only builds images"** An admin turned it off, or never turned it on: `kild nodes set fra --carries-ports on`.
+
+**"Ports through other servers are turned off in this Kild"** `kild config set net.ports.via.enabled true`.
+
+**"fra is being emptied, and once it is off nobody gets to its ports"** Take it only if the machine stays on. If it does: `kild nodes uncordon fra`.
+
+**"fra runs an older Kild, which cannot check ports"** `kild nodes update fra`. You can pick it all the same.
+
+**"Kild does not know at which address people reach fra"** `kild nodes set fra --address <its public IP>`, or **Public addresses** on its page.
+
+**"… could try it, but from the same network as fra, or from one Kild cannot tell apart from it, and that says nothing about the way from outside"** All your machines stand behind one router. Try it from a phone without Wi-Fi.
+
+**"fra cannot send anything to the server the service runs on. …"** The two do not reach each other. The rest of the message says what is in the way. See [the network between machines](/guides/nodes/#the-network-between-machines).
+
+### When you switch
+
+**"… cannot run on fra. …"** The rest says why: not enough memory, another processor than the image is for, no new work there, or the service is part of a database group or runs on Kubernetes. Pick another server, or take **Proxy**.
+
+**"… does not run now, so there is nothing to switch."** Deploy it first. Or set where it runs under **Settings › Resources**, and the server at the port.
+
+**"… has no public TCP port 25565 in the settings that apply now."** `kild ports` lists the ones there are. If you just added it, apply your changes first.
+
+**"TCP port 25565 is taken on fra"** Another program there has it. Stop that program or give the port another number, then switch again.
+
+**"But they do not get there yet. …"** The port was tried on fra, and nobody outside gets to it. Run the command that is shown, then switch. If you switch first, nobody can connect until you have run it.
+
+**"Nobody could try whether they get there. …"** The rest says why. You can switch all the same.
+
+**"… is on its way to fra for TCP port 25565."** Wait until it is there, or cancel it: `kild service <service> deployments abort`, or with a volume `kild volumes move <volume> --cancel`. Then try again.
+
+**"… stays where it was, and TCP port 25565 opens where it did. …"** The service did not start on the other server, its deployment was cancelled, fra was removed from Kild, or somebody changed where it runs in between. The rest of the message says which. Its settings are as they were.
+
+**"… runs on fra now. TCP port 25565 was changed meanwhile, so it stays as it is."** Somebody removed the port or opened it elsewhere while the service was on its way. Look at **Settings › Networking**.
+
+**"… runs on fra now, and TCP port 25565 opens where it did. …"** The service moved, and fra may not open the port any more: the rest says why. Fix that, then switch again: only the port is left to do.
+
+**"… was deleted meanwhile."** The service is gone, so there is nothing to switch.
+
+**"This service did not go to another server for one of its public ports yet."** `kild ports switch <service> <port> <server>` starts one.
+
+### On the port
+
+**"fra, which this port is open on, has not answered since …, so most likely nobody can connect."** The port works again by itself when the server is back. To open it elsewhere now, click **Not reachable**.
+
+**"The server this port was open on is not part of this Kild any more, so nobody can connect."** Pick another one, or `kild ports via <service> <port> --here`.
+
+**"fra is opening TCP port 25565. This takes a few seconds the first time, while its router starts."** If it stays like this, the server's page says what is wrong.
+
+**"fra could not open TCP port 25565 yet. …"** Its router did not start, or does not have the newest routes. Kild tries again by itself. `kild nodes show fra` says more.
+
+**"fra cannot open TCP port 25565 for this service. Its router says: …"** Mostly another program took the port. It opens by itself once that one is gone.
+
+**"The service is asleep, and a connection through fra does not wake it: …"** Servers hand such connections on at the port of the image registry, and that is closed: `kild config set registry.mesh true`. Or turn sleeping off for the service.
+
+**"The router of fra listens on TCP port 25565, but it does not reach the service, which answers only on the server Kild itself is on: …"** The same setting, for a service on Kubernetes: `kild config set registry.mesh true`.
+
+**It says Open, and people still cannot connect.** Check that they use the address in the port's row and not the old one. Then press **Test connection**: it tries the way from outside and the way from there to the app.
+
+### In the terminal and in project files
+
+**"TCP 25565 of game does not open on fra yet"** Other changes to the service wait in your draft, and applying them restarts it. When that is fine: `kild service apply game`.
+
+**"There is no server "…" for the port to open on. There are: …"** Take one of those names, or `server` for the one Kild runs on.
+
+**"… carries no ports of services: it only builds images, or an admin turned that off."** Pick another server, or `kild nodes set <server> --carries-ports on`.
+
+**"A server that accepts public traffic needs TCP ports 80 and 443 for websites, and on fra services have them: …"** Open those on another server first: `kild ports via <service> <port>/tcp <server>`.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `net.ports.via.enabled` | `true` | Whether ports may open on other servers at all |
+| `net.ports.via.check_interval` | `5m` | How often open ports are tried from outside. `0`: never |
+| `net.ports.via.check_age` | `2m` | How long an answer counts when you pick a server |
+| `net.ports.via.failures` | `2` | So many tries in a row fail before a port says Not reachable |
+| `net.ports.via.switch_interval` | `1s` | How often Kild looks whether a service that switches runs there |
+| `net.ports.via.relay_max` | `1024` | Connections of one port that this server passes on at once, for sleeping services and Kubernetes |
+
+<Aside type="note">
+The checks are done with your own machines. No provider's firewall is asked about its rules, so if one of them has its own page, look there first when a port stays closed.
+</Aside>

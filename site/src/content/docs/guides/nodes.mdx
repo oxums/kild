@@ -128,6 +128,10 @@ Whoever is root on such a node can read and change the traffic of the domains it
 
 Good to know with several routers: rate limits, cached answers and hit counts are per router, so with two of them a visitor can get twice the limit. Sticky sessions and canary shares are the same on all.
 
+### TCP and UDP ports on a node
+
+A single public port of a service can open on a node that people get to, wherever the service runs. The node needs no public traffic for that, and gets nothing but that port. See [Open a port on another server](/guides/ports-through-another-server/).
+
 ### When the server itself is off
 
 Other nodes keep running and serving what they have, with their last routes and certificates. Nothing can be changed until it is back: no deployments, no dashboard, no DNS changes, no waking of sleeping services, no replacement of lost replicas. Machines that reach each other only [through the server](#the-network-between-machines) lose each other until then. The server is the one machine you cannot do without for long.

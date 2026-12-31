@@ -3,6 +3,7 @@ package parity
 import (
 	"fmt"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -10,7 +11,7 @@ import (
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
 )
 
-// P4b ports through another server (docs/36, D436, D437) through the public API. The second machine is a pretend one,
+// P4b ports through another server (docs/36, D436 to D438) through the public API. The second machine is a pretend one,
 // so no traffic flows here. Who gets to which port is in core/api, on a model of the Internet, and real visitors get
 // through real machines in scripts/two-nodes.sh --ports.
 func TestPortThroughAnotherServer(t *testing.T) {
@@ -66,7 +67,7 @@ func TestPortThroughAnotherServer(t *testing.T) {
 		Listener struct{ Address string }
 	}
 	c.ok(t, "POST", "/v1/nodes/join-tokens", map[string]any{"name": "berlin"}, &join)
-	nodetest.Join(t, join.Token, []string{join.Listener.Address}, "berlin.example")
+	nodetest.Join(t, join.Token, []string{join.Listener.Address}, "berlin.example", func(m *nodetest.Machine) { m.Arch.Store(runtime.GOARCH) })
 	var n nodeState
 	eventually(t, func() string { return "berlin never was ready: " + toJSON(n) }, func() bool {
 		c.ok(t, "GET", "/v1/nodes/berlin", nil, &n)
@@ -87,6 +88,23 @@ func TestPortThroughAnotherServer(t *testing.T) {
 		t.Errorf("it was deployed %d times", len(d))
 	}
 
+	// Switch: where it runs only the port is left to do, and kild dev's own components run services on this machine only,
+	// which it says before it changes anything. That a service goes along is in core/api (TestSwitch).
+	url := fmt.Sprintf("/v1/resources/%s/ports/tcp/%d/switch", id, here.Port)
+	if e := c.fails(t, http.StatusConflict, "cannot_run_there", "POST", url+"?confirm=true", map[string]any{"to": "berlin"}); !strings.Contains(e.Detail, "only runs on the server's own machine") || !strings.Contains(e.Detail, "Proxy") {
+		t.Errorf("why it cannot go to berlin: %q", e.Detail)
+	}
+	if got := port(); got.Via != n.ID {
+		t.Errorf("a switch that cannot be moved the port: %s", toJSON(got))
+	}
+	if e := c.fails(t, http.StatusPreconditionRequired, "confirmation_required", "POST", url, map[string]any{"to": "server"}); !strings.Contains(e.Detail, "only its port goes there") {
+		t.Errorf("the question for the port alone: %q", e.Detail)
+	}
+	c.ok(t, "POST", url+"?confirm=true", map[string]any{"to": "server"}, nil)
+	eventually(t, func() string { return "the port never came home: " + toJSON(port()) }, func() bool { return port().Via == "" })
+	p.update(t, id, on("berlin"))
+	eventually(t, func() string { return "the port never went to berlin again: " + toJSON(port()) }, func() bool { return port().Via == n.ID })
+
 	// What would take the port from people asks first.
 	named := "TCP " + strconv.Itoa(here.Port) + " of game"
 	for what, e := range map[string]problem{
@@ -100,7 +118,7 @@ func TestPortThroughAnotherServer(t *testing.T) {
 	c.ok(t, "DELETE", "/v1/nodes/berlin?confirm=berlin", nil, nil)
 	eventually(t, func() string { return "the port does not say that its server is gone: " + toJSON(port()) }, func() bool {
 		got := port()
-		return got.State == "unreachable" && strings.Contains(got.Message, "Settings › Networking")
+		return got.State == "unreachable" && strings.Contains(got.Message, "kild ports via game")
 	})
 	p.update(t, id, on("server"))
 	eventually(t, func() string { return "the port never came back: " + toJSON(port()) }, func() bool {

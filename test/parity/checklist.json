@@ -2233,7 +2233,7 @@
     },
     {
       "id": "runtime.port-via",
-      "title": "A public port through another server: with one server there is one to choose, the port opens on a second one at once and without a restart, says the address people connect to there, and what would take it from them asks first and names it",
+      "title": "A public port through another server: with one server there is one to choose, the port opens on a second one at once and without a restart, says the address people connect to there, and what would take it from them asks first and names it; Switch brings the port back to where the service runs after a question, and says before anything changes when a server cannot run the service",
       "row": "TCP port assignment",
       "phase": "P4",
       "area": "runtime",

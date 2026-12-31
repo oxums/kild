@@ -1,0 +1,3 @@
+# kild-folders for each processor: scripts/build-kild-folders.sh writes them, kild embeds them.
+*
+!.gitignore

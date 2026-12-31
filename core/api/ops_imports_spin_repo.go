@@ -12,7 +12,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +31,7 @@ import (
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/webhooks/outbound"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/lu2000luk/kild/plugins/gitauth"
 	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/sdk/go/require"
 )
@@ -95,7 +95,9 @@ func (s *Server) cloneTree(ctx context.Context, g *builderv1.GitSource, dir stri
 		}
 		r.env = append(r.env, "GIT_SSH_COMMAND=ssh -F /dev/null -i '"+key+"' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='"+hosts+"'")
 	case g.GetPassword() != "":
-		cfg = append(cfg, [2]string{"http.extraHeader", "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(g.GetUsername()+":"+g.GetPassword()))})
+		if k, v, ok := gitauth.Header(remote, g.GetUsername(), g.GetPassword()); ok {
+			cfg = append(cfg, [2]string{k, v})
+		}
 	default:
 		if err := gitPins(ctx); err != nil {
 			return nil, err

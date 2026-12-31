@@ -52,7 +52,7 @@ const (
 
 var (
 	setGitHubCache = config.NewDuration("sources.github.cache_ttl", 30*time.Second, config.UnitOf("ms"), config.Range(0, 3_600_000),
-		config.Desc("Repository list cache", "How long the repository picker reuses the list it read from GitHub (Refresh skips it). 0: read GitHub every time."))
+		config.Desc("Repository list cache", "How long the repository picker reuses the list it read from GitHub, GitLab, Gitea or git (Refresh skips it). 0: read it every time."))
 	setGitHubTimeout = config.NewDuration("sources.github.timeout", 30*time.Second, config.UnitOf("ms"), config.Range(1000, 600_000),
 		config.Desc("GitHub request timeout", "How long reading the App, its installations or its repositories may take."))
 )
@@ -60,6 +60,7 @@ var (
 type sourcesState struct {
 	mu    sync.Mutex
 	repos map[string]cachedRepos // instance id → its repositories
+	other map[string]cachedList  // the same of the other sources (ops_sources_pick.go)
 	yours map[string]cachedYours // user id + "/" + instance id → the repositories they can access
 }
 
@@ -130,7 +131,8 @@ type GitHubRepo struct {
 }
 
 func (s *Server) registerSources() {
-	ss := &sourcesState{repos: map[string]cachedRepos{}, yours: map[string]cachedYours{}}
+	ss := &sourcesState{repos: map[string]cachedRepos{}, other: map[string]cachedList{}, yours: map[string]cachedYours{}}
+	s.registerSourcePicker(ss)
 	s.src = ss // repoGate (ops_envs_sources.go) reads the same repository cache
 	tags := []string{"Sources"}
 
@@ -255,6 +257,7 @@ func (s *Server) registerSources() {
 func (ss *sourcesState) forget() {
 	ss.mu.Lock()
 	clear(ss.repos)
+	clear(ss.other)
 	ss.mu.Unlock()
 }
 

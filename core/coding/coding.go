@@ -30,7 +30,6 @@ package coding
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -405,14 +404,16 @@ func (e Env) chain() config.Chain {
 // NewTask is a new task.
 type NewTask struct {
 	Prompt     string `json:"prompt" minLength:"1" maxLength:"20000" doc:"What to do, as you would tell a colleague."`
-	Repository string `json:"repository" minLength:"3" maxLength:"300" doc:"owner/name of the repository."`
+	Repository string `json:"repository" minLength:"3" maxLength:"300" doc:"The repository: owner/name (group/subgroup/name on GitLab), or any URL of it, also of a page inside it. A URL picks the source provider of its host."`
 	BaseBranch string `json:"baseBranch,omitempty" maxLength:"250" doc:"Branch to start from and open the pull request against. Default: the repository's default branch."`
-	Source     string `json:"source,omitempty" doc:"Source provider instance (g/*). Default: the one that can open pull requests."`
+	Source     string `json:"source,omitempty" doc:"Source provider instance (g/*). Default: the one that has the repository and can open pull requests."`
 	Headless   bool   `json:"headless" doc:"true: run unattended and open a pull request. false: a workspace you talk to, which opens one when you ask."`
 	Title      string `json:"title,omitempty" maxLength:"200" doc:"Pull request title. Default: the prompt's first line."`
 	// Origin is set by automations (core/automations), never by the API.
 	Origin *Origin `json:"-"`
 }
+
+var errOff = fmt.Errorf("%w: coding tasks are turned off here: turn on coding.enabled in Settings → Coding", store.ErrInvalid)
 
 var repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$`)
 
@@ -420,7 +421,7 @@ var repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$`)
 func (s *Service) Submit(ctx context.Context, env Env, actor string, in NewTask) (*CodingTask, error) {
 	chain := env.chain()
 	if !Enabled(s.Config, chain) {
-		return nil, fmt.Errorf("%w: coding tasks are turned off here: turn on coding.enabled in Settings → Coding", store.ErrInvalid)
+		return nil, errOff
 	}
 	in.Prompt, in.Repository = strings.TrimSpace(in.Prompt), strings.TrimSpace(in.Repository)
 	if in.Prompt == "" {
@@ -462,7 +463,7 @@ func (s *Service) Submit(ctx context.Context, env Env, actor string, in NewTask)
 // source provider: source, or the one it picks.
 func (s *Service) Ready(ctx context.Context, env Env, source string) (string, error) {
 	if !Enabled(s.Config, env.chain()) {
-		return "", fmt.Errorf("%w: coding tasks are turned off here: turn on coding.enabled in Settings → Coding", store.ErrInvalid)
+		return "", errOff
 	}
 	if _, err := s.AI.ProviderFor(ctx, env.chain(), true); err != nil {
 		return "", err
@@ -488,32 +489,49 @@ func (s *Service) source(ctx context.Context, want string) (string, error) {
 	if want != "" {
 		return want, nil
 	}
-	list, err := s.Sources.Instances(ctx, "g")
+	able, _, err := s.able(ctx)
 	if err != nil {
 		return "", err
 	}
-	var able []*domain.ComponentInstance
+	return able[0], nil
+}
+
+// able lists the providers that can open pull requests, the default one first. down are those that do not answer.
+func (s *Service) able(ctx context.Context) (able, down []string, err error) {
+	list, err := s.Sources.Instances(ctx, "g")
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, ci := range list {
 		if !ci.Enabled {
 			continue
 		}
 		c, err := s.Sources.Source(ci.ID)
 		if err != nil {
+			down = append(down, ci.ID)
 			continue
 		}
 		res, err := c.GetCapabilities(ctx, connect.NewRequest(&sourcev1.GetCapabilitiesRequest{}))
-		if err != nil || !res.Msg.GetCapabilities().GetProposeChanges() {
+		if err != nil {
+			down = append(down, ci.ID)
+			continue
+		}
+		if !res.Msg.GetCapabilities().GetProposeChanges() {
 			continue
 		}
 		if ci.IsDefault {
-			return ci.ID, nil
+			able = append([]string{ci.ID}, able...)
+		} else {
+			able = append(able, ci.ID)
 		}
-		able = append(able, ci)
+	}
+	if len(able) == 0 && len(down) > 0 {
+		return nil, nil, fmt.Errorf("%w: %s does not run, and no other source provider here can open pull requests: start it in Settings → Components", store.ErrInvalid, strings.Join(down, ", "))
 	}
 	if len(able) == 0 {
-		return "", fmt.Errorf("%w: no source provider here can open pull requests: set up GitHub (g/github) in Settings → Components", store.ErrInvalid)
+		return nil, nil, fmt.Errorf("%w: no source provider here can open pull requests: connect GitHub, GitLab or Gitea (g/github, g/gitlab, g/gitea) in Settings → Components", store.ErrInvalid)
 	}
-	return able[0].ID, nil
+	return able, down, nil
 }
 
 // spawn runs fn in the background when a slot is free, for at most limit (0: coding.task.timeout).
@@ -833,8 +851,7 @@ func (s *Service) prepare(ctx context.Context, env Env, r *record) error {
 	s.step(ctx, r, StateCloning, "Checking out "+r.Repository+".")
 	clone := "git"
 	if cred.Msg.Password != "" { // one-shot header: not in the environment, not in .git/config
-		basic := base64.StdEncoding.EncodeToString([]byte(cred.Msg.Username + ":" + cred.Msg.Password))
-		clone += " -c " + shellQuote("http.extraHeader=Authorization: Basic "+basic)
+		clone += cloneAuth(cred.Msg)
 	}
 	clone += " clone --quiet"
 	if d := SetDepth.Get(s.Config, config.Instance); d > 0 {

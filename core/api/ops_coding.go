@@ -82,7 +82,7 @@ func (s *Server) registerCoding() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-coding-task", Method: http.MethodPost, Path: "/v1/environments/{id}/coding-tasks", Tags: tags,
 		DefaultStatus: http.StatusCreated, Summary: "Start a coding task",
-		Description: "Starts a sandbox (coding.image) in this environment, checks the repository out with a short-lived read-only credential and runs the agent: fx when the image has it, else Kild's own (coding.agent). " +
+		Description: "Starts a sandbox (coding.image) in this environment, checks the repository out and runs the agent: fx when the image has it, else Kild's own (coding.agent). " +
 			"headless: it works unattended and opens a pull request through the source provider (nothing is pushed from the sandbox); the pull request's preview environment " +
 			"then deploys as usual. Otherwise it is a workspace: send messages, then propose. Needs the editor role."},
 		func(ctx context.Context, in *createIn) (*taskOut, error) {
@@ -94,7 +94,12 @@ func (s *Server) registerCoding() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			t, err := c.Submit(ctx, codingEnv(e, pr), p.User.ID, in.Body)
+			env := codingEnv(e, pr)
+			may := func(source string) error { return s.Teams().MayUseSource(ctx, p, source, pr) }
+			if in.Body.Source, in.Body.Repository, err = c.Pick(ctx, env, in.Body.Source, in.Body.Repository, may); err != nil {
+				return nil, s.fail(err)
+			}
+			t, err := c.Submit(ctx, env, p.User.ID, in.Body)
 			if err != nil {
 				return nil, s.fail(err)
 			}

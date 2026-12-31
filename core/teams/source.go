@@ -12,12 +12,12 @@ import (
 
 // setGitHubShare is registered here only; core/api's sources read it by key.
 var setGitHubShare = config.NewEnum("sources.github.share", "members", []string{"members", "admins", "grants"},
-	config.Desc("Who may use the GitHub App's repositories",
-		"members: anyone who may edit a project can list and connect its repositories. admins: only instance and workspace admins. grants: the g/github instance's access list (Settings → Components → the instance → Access) decides; an empty list allows everyone."),
+	config.Desc("Who may use the connected repositories",
+		"members: anyone who may edit a project can list and connect the repositories of GitHub, GitLab, Gitea and git sources. admins: only instance and workspace admins. grants: the source instance's access list (Settings → Components → the instance → Access) decides; an empty list allows everyone."),
 	config.In(config.ScopeInstance, config.ScopeWorkspace))
 
-// MayUseSource decides whether p may connect a repository of a g/github
-// instance to a project (the repository picker calls it). The decision
+// MayUseSource decides whether p may use a repository of a source
+// instance in a project (the repository pickers and coding tasks call it). The decision
 // follows sources.github.share for the project's workspace.
 func (s *Service) MayUseSource(ctx context.Context, p *auth.Principal, instanceID string, project *domain.Project) error {
 	if err := s.authz.Check(ctx, p, authz.Edit, authz.ProjectResource(project)); err != nil {
@@ -42,7 +42,7 @@ func (s *Service) MayUseSource(ctx context.Context, p *auth.Principal, instanceI
 		if Allowed(grants, project.WorkspaceID, project.ID, p.User.ID) || p.IsAdmin() {
 			return nil
 		}
-		return deny("This GitHub App is shared only with some workspaces, projects or people (sources.github.share is grants). Ask an admin to add this project in Settings → Components → GitHub → Access.")
+		return deny("This source is shared only with some workspaces, projects or people (sources.github.share is grants). Ask an admin to add this project in Settings → Components → the source → Access.")
 	}
 	return nil
 }

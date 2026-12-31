@@ -305,7 +305,7 @@ func (d *Devboxes) RequestPrebuild(ctx context.Context, env DevEnv, t PrebuildTa
 	if err := t.check(); err != nil {
 		return nil, err
 	}
-	src, err := d.cloneSource(ctx, t.Source)
+	src, err := d.CloneSource(ctx, t.Source)
 	if err != nil {
 		return nil, err
 	}
@@ -680,7 +680,7 @@ func (x *devRun) fromPrebuild(pb *Prebuild) (bool, error) {
 	}
 	pull := "git -c safe.directory='*'"
 	if cred.Password != "" {
-		pull += " -c " + shellQuote("http.extraHeader=Authorization: Basic "+basicAuth(cred.Username, cred.Password))
+		pull += cloneAuth(cred)
 	}
 	pull += " pull --quiet --ff-only"
 	if err := x.sh("", pull, nil); err != nil {

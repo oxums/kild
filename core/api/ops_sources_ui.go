@@ -39,6 +39,9 @@ var (
 	_ = config.NewDuration("ui.sources.address_check_delay", 350*time.Millisecond, sourcesUI(
 		config.Desc("Address check delay", "While you type a callback or webhook address in Create GitHub App or Update URLs, wait this long after the last key before showing the URLs GitHub will be given."),
 		config.Range(0, 3000), config.StepOf(50), config.UnitOf("ms"), config.IsAdvanced())...)
+	_ = config.NewDuration("ui.sources.branch_search_delay", 250*time.Millisecond, sourcesUI(
+		config.Desc("Branch search delay", "In a branch picker, how long after you stop typing the forge is asked for more branches with that name."),
+		config.Range(0, 3000), config.StepOf(50), config.UnitOf("ms"), config.IsAdvanced())...)
 	_ = config.NewDuration("ui.sources.urls_recheck", 5*time.Minute, sourcesUI(
 		config.Desc("App URLs recheck", "How long Settings › GitHub trusts what it last read of a GitHub App's webhook URL and homepage before asking GitHub again (to show “URLs differ”). Update URLs always reads them fresh."),
 		config.Range(0, 3_600_000), config.StepOf(10_000), config.UnitOf("ms"), config.IsAdvanced())...)

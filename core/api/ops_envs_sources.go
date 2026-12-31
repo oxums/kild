@@ -9,16 +9,16 @@ import (
 
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/build"
+	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/functions"
-	"github.com/lu2000luk/kild/plugins/source/github"
 )
 
 // repoGate enforces sources.github.share wherever a service's repository is
 // set or changed (staging a create or a source edit, apply, put-document, IaC
-// apply): a repository a connected GitHub App reaches is refused unless
-// teams.MayUseSource allows it. Public repositories no App reaches still
+// apply): a repository a connected source reaches is refused unless
+// teams.MayUseSource allows it. Public repositories no source reaches still
 // deploy by anonymous clone, as the Sources screen says. Default mode
 // (members) returns at once, without a query.
 func (s *Server) repoGate(ctx context.Context, p *auth.Principal, projectID string, repos []string) error {
@@ -28,13 +28,13 @@ func (s *Server) repoGate(ctx context.Context, p *auth.Principal, projectID stri
 	if open, err := s.sharedWithAll(ctx, projectID); open || err != nil {
 		return err
 	}
-	for _, snap := range s.githubInstances(ctx) {
-		list, err := s.githubRepos(ctx, s.src, snap.ID, false)
-		if err != nil {
-			continue // the App can't be read: builds can't use it either, so only anonymous (public) clones work
-		}
+	for _, snap := range s.sourceSnapshots(ctx) {
+		list, _ := s.sourceRepos(ctx, s.src, p.User.ID, snap, false) // one that can't be read: builds can't use it either, so only anonymous (public) clones work
 		for _, repo := range repos {
-			if !slices.ContainsFunc(list.Repositories, func(r github.Repo) bool { return build.SameRepo(repo, r.FullName) }) {
+			host := coding.RepoHost(repo)
+			if !slices.ContainsFunc(list, func(r SourceRepo) bool {
+				return build.SameRepo(repo, r.FullName) && (host == "" || r.WebURL == "" || host == coding.RepoHost(r.WebURL))
+			}) {
 				continue
 			}
 			err := s.mayUseGitHub(ctx, p, snap.ID, projectID)
@@ -42,7 +42,7 @@ func (s *Server) repoGate(ctx context.Context, p *auth.Principal, projectID stri
 				Problem() (int, string, string, string)
 			}); ok {
 				_, code, title, detail := pe.Problem()
-				return problem(http.StatusForbidden, code, title, fmt.Sprintf("%s is reached through the GitHub App %s. %s", repo, snap.Name, detail))
+				return problem(http.StatusForbidden, code, title, fmt.Sprintf("%s is reached through the source %s. %s", repo, snap.Name, detail))
 			}
 			if err != nil {
 				return err
@@ -119,7 +119,7 @@ func (s *Server) applyRepoGate(ctx context.Context, p *auth.Principal, e *domain
 	return s.repoGate(ctx, p, e.ProjectID, newRepos(head.Document, doc))
 }
 
-// sharedWithAll: sources.github.share is members (the default) for the project's workspace, or no GitHub sources exist.
+// sharedWithAll: sources.github.share is members (the default) for the project's workspace, or no sources exist.
 func (s *Server) sharedWithAll(ctx context.Context, projectID string) (bool, error) {
 	if s.src == nil {
 		return true, nil

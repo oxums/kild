@@ -33,7 +33,7 @@ var (
 	setForgeOAuthStateTTL = config.NewDuration("sources.forge.oauth_state_ttl", 10*time.Minute, config.UnitOf("ms"), config.Range(60_000, 3_600_000),
 		config.Desc("OAuth sign-in window", "How long a GitLab or Gitea sign-in link works after Sign in is pressed."))
 	setForgeTimeout = config.NewDuration("sources.forge.timeout", 30*time.Second, config.UnitOf("ms"), config.Range(1000, 600_000),
-		config.Desc("Forge request timeout", "How long a GitLab, Gitea or git source component may take to answer a sign-in or status request."))
+		config.Desc("Forge request timeout", "How long a GitLab, Gitea or git source component may take to answer a sign-in or status request, or a repository picker."))
 )
 
 const forgeCallbackPath = "/v1/sources/oauth/callback"

@@ -388,6 +388,15 @@ func devEnv(e *domain.Environment, pr *domain.Project) coding.DevEnv {
 	return coding.DevEnv{ID: e.ID, ProjectID: pr.ID, WorkspaceID: pr.WorkspaceID}
 }
 
+// devboxSource refuses a source that p may not use (sources.github.share). want is the one asked for, or "".
+func (s *Server) devboxSource(ctx context.Context, p *auth.Principal, pr *domain.Project, want string) error {
+	id, err := s.devbx.CloneSource(ctx, want)
+	if err != nil {
+		return err
+	}
+	return s.Teams().MayUseSource(ctx, p, id, pr)
+}
+
 // devboxEnv is where a new dev box or prebuild runs: the given environment of
 // the project, else its first one.
 func (s *Server) devboxEnv(ctx context.Context, p *auth.Principal, act authz.Action, projectID, envID string) (*domain.Environment, *domain.Project, error) {
@@ -587,6 +596,9 @@ func (s *Server) registerDevboxes() {
 			if err != nil {
 				return nil, s.devboxFail(err)
 			}
+			if err := s.devboxSource(ctx, p, pr, in.Body.Source); err != nil {
+				return nil, s.devboxFail(err)
+			}
 			b, err := d.Create(ctx, devEnv(e, pr), p.User.ID, in.Body)
 			if err != nil {
 				return nil, s.devboxFail(err)
@@ -745,6 +757,18 @@ func (s *Server) registerDevboxes() {
 			if err != nil {
 				return nil, s.devboxFail(err)
 			}
+			old, err := d.PrebuildSettings(ctx, pr.ID)
+			if err != nil {
+				return nil, s.devboxFail(err)
+			}
+			for _, t := range in.Body.Targets {
+				if slices.Contains(old.Targets, t) { // an admin's may stay
+					continue
+				}
+				if err := s.devboxSource(ctx, p, pr, t.Source); err != nil {
+					return nil, s.devboxFail(err)
+				}
+			}
 			c, err := d.SetPrebuildSettings(ctx, devEnv(e, pr), in.Body)
 			if err != nil {
 				return nil, s.devboxFail(err)
@@ -770,6 +794,9 @@ func (s *Server) registerDevboxes() {
 			}
 			e, pr, err := s.devboxEnv(ctx, p, authz.Edit, in.ID, c.EnvironmentID)
 			if err != nil {
+				return nil, s.devboxFail(err)
+			}
+			if err := s.devboxSource(ctx, p, pr, in.Body.Source); err != nil {
 				return nil, s.devboxFail(err)
 			}
 			pb, err := d.RequestPrebuild(ctx, devEnv(e, pr), in.Body, "")

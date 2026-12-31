@@ -653,7 +653,7 @@ func (d *Devboxes) Create(ctx context.Context, env DevEnv, owner string, in Devb
 	if in.Service != "" && !in.Attach {
 		return nil, problem(422, "invalid", "Service needs attach", "A service's variables come with the environment's network: set attach too.")
 	}
-	src, err := d.cloneSource(ctx, in.Source)
+	src, err := d.CloneSource(ctx, in.Source)
 	if err != nil {
 		return nil, err
 	}
@@ -726,8 +726,8 @@ func repoBase(repo string) string { return repo[strings.LastIndex(repo, "/")+1:]
 
 func gibs(n int64) string { return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30)) }
 
-// cloneSource picks the source provider: the one asked for, else the default g/*, else the only one.
-func (d *Devboxes) cloneSource(ctx context.Context, want string) (string, error) {
+// CloneSource picks the source provider: the one asked for, else the default g/*, else the only one.
+func (d *Devboxes) CloneSource(ctx context.Context, want string) (string, error) {
 	if want != "" {
 		return want, nil
 	}

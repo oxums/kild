@@ -11,7 +11,6 @@ package coding
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -384,17 +383,13 @@ func (d *Devboxes) cloneCommand(ctx context.Context, r *devRecord, into string) 
 	}
 	clone := "git"
 	if cred.Password != "" {
-		clone += " -c " + shellQuote("http.extraHeader=Authorization: Basic "+basicAuth(cred.Username, cred.Password))
+		clone += cloneAuth(cred)
 	}
 	clone += " clone --quiet"
 	if r.Branch != "" {
 		clone += " --branch " + shellQuote(r.Branch)
 	}
 	return "mkdir -p " + shellQuote(path.Dir(into)) + " && " + clone + " -- " + shellQuote(cred.CloneUrl) + " " + shellQuote(into), nil
-}
-
-func basicAuth(user, pass string) string {
-	return base64.StdEncoding.EncodeToString([]byte(user + ":" + pass))
 }
 
 func (d *Devboxes) credential(ctx context.Context, source, repo string) (*sourcev1.IssueCloneCredentialsResponse, error) {

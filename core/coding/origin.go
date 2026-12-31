@@ -525,7 +525,7 @@ func (a *TaskAutomation) texts(title, summary, task string) (commit, body string
 
 // open commits files on the task's branch and opens the pull request.
 func (s *Service) open(ctx context.Context, env Env, r *record, summary string, files []*sourcev1.ChangedFile) error {
-	req := &sourcev1.ProposeChangeRequest{Repository: r.Repository, BaseBranch: r.BaseBranch, Branch: r.Branch, Title: r.Title, Draft: SetDraft.Get(s.Config, env.chain()), Files: files}
+	req := &sourcev1.ProposeChangeRequest{Repository: r.Repository, BaseBranch: r.BaseBranch, Branch: r.Branch, Title: r.Title, Draft: SetDraft.Get(s.Config, env.chain()), Files: files, BaseCommit: r.Base}
 	if a := r.Automation; a != nil {
 		req.CommitMessage, req.Body = a.texts(r.Title, summary, r.ID)
 	} else {
@@ -541,7 +541,7 @@ func (s *Service) open(ctx context.Context, env Env, r *record, summary string, 
 	if err != nil {
 		var ce *connect.Error
 		if errors.As(err, &ce) && ce.Code() == connect.CodeUnimplemented {
-			return fmt.Errorf("%s cannot open pull requests: use a source provider that can (g/github)", r.Source)
+			return fmt.Errorf("%s cannot open pull requests: use a source provider that can (g/github, g/gitlab, g/gitea)", r.Source)
 		}
 		return fmt.Errorf("%s could not open the pull request: %w", r.Source, err)
 	}

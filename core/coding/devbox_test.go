@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1168,7 +1169,7 @@ func TestPrebuildNoSecrets(t *testing.T) {
 			t.Fatal("a git helper token in a prebuild")
 		}
 		s := e.Env["KILD_SCRIPT"] + strings.Join(e.Args, " ")
-		if strings.Contains(s, basicAuth("x-access-token", testPassword)) && !strings.Contains(s, "http.extraHeader=Authorization: Basic") {
+		if strings.Contains(s, base64.StdEncoding.EncodeToString([]byte("x-access-token:"+testPassword))) && !strings.Contains(s, "http.https://github.com/.extraHeader=Authorization: Basic") {
 			t.Fatalf("a credential outside a one-shot header: %q", s)
 		}
 		if strings.Contains(s, testPassword) || strings.Contains(s, "git config") && strings.Contains(s, "extraHeader") {
@@ -1176,7 +1177,7 @@ func TestPrebuildNoSecrets(t *testing.T) {
 		}
 	}
 	raw, _ := json.Marshal(p)
-	if strings.Contains(string(raw), testPassword) || strings.Contains(string(raw), basicAuth("x-access-token", testPassword)) || strings.Contains(string(raw), "postgres://secret") {
+	if strings.Contains(string(raw), testPassword) || strings.Contains(string(raw), base64.StdEncoding.EncodeToString([]byte("x-access-token:"+testPassword))) || strings.Contains(string(raw), "postgres://secret") {
 		t.Fatal("a secret in the prebuild record")
 	}
 	n := len(w.boxes.creates)

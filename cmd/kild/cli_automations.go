@@ -1121,7 +1121,7 @@ go on with kild agent task send, and open the pull request with kild agent task 
 			if err != nil {
 				return err
 			}
-			name, branch, _ := strings.Cut(repo, "@")
+			name, branch := repoAt(repo)
 			body := map[string]any{"prompt": prompt, "repository": name, "baseBranch": firstNonEmpty(base, branch), "source": source, "title": title, "headless": !chat}
 			var raw json.RawMessage
 			if err := s.c.do(cmd.Context(), http.MethodPost, envPath(e.ID, "/coding-tasks"), nil, body, &raw); err != nil {
@@ -1305,4 +1305,17 @@ it with kild agent task show <task> --json and pass its hold.digest back.`,
 		task.AddCommand(verb(c))
 	}
 	return task
+}
+
+// repoAt splits owner/name@branch; the repository may be a URL with an @ of its own (git@host:owner/name).
+func repoAt(s string) (repo, branch string) {
+	from := strings.Index(s, "://") + 1
+	if from > 0 {
+		from += 2
+	}
+	from += max(strings.Index(s[from:], "/"), 0)
+	if i := strings.Index(s[from:], "@"); i >= 0 {
+		return s[:from+i], s[from+i+1:]
+	}
+	return s, ""
 }

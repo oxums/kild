@@ -4,13 +4,16 @@ import (
 	"archive/tar"
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -58,28 +61,28 @@ func TestTableRoundTrip(t *testing.T) {
 		{"/opt/pnpm/store", "pnpm", "pnpm", []string{"v10/files/00/aa"}, []string{".npmrc", "v10/projects/x"}},
 		{"/usr/local/share/.cache/yarn", "yarn", "yarn", []string{"v6/npm-a/node_modules/a/package.json"}, []string{".yarnrc"}},
 		{"/app/.yarn/cache", "yarn", "yarn-berry", []string{"a-npm-1.zip"}, []string{".yarnrc.yml"}},
-		{"/root/.bun/install/cache", "bun", "bun", []string{"left-pad@1.0.0/index.js"}, nil},
+		{"/root/.bun/install/cache", "bun", "bun", []string{"left-pad@1.0.0/index.js"}, []string{"0a1b.git/config"}},
 		{"/deno-dir", "deno", "deno", []string{"npm/registry.npmjs.org/a/1/x.js", "remote/https/deno.land/aa"}, []string{"gen/file/app/main.js", "location_data/x"}},
 		{"/app/.next/cache", "next", "next", []string{"webpack/client/0.pack", "swc/x"}, nil},
 		{"node_modules/.cache", "webpack", "webpack", []string{"default-development/0.pack", "babel-loader/x.json"}, nil},
-		{"/root/.cargo/registry", "cargo", "registry", []string{"index/index.crates.io-1/.cache/se/rd/serde", "cache/index.crates.io-1/serde-1.crate"}, []string{"credentials.toml", "src/index.crates.io-1/serde-1/lib.rs"}},
+		{"/root/.cargo/registry", "cargo", "registry", []string{"index/index.crates.io-1/.cache/se/rd/serde", "cache/index.crates.io-1/serde-1.crate"}, []string{"credentials.toml", "src/index.crates.io-1/serde-1/lib.rs", "index/own-1/.git/FETCH_HEAD"}},
 		{"/usr/local/cargo/git", "cargo", "git", []string{"db/dep-1/HEAD"}, []string{"db/dep-1/FETCH_HEAD", "credentials.toml"}},
 		{"target", "cargo-target", "target", []string{"release/deps/libserde.rlib"}, []string{"release/incremental/app/x"}},
-		{"/opt/uv-cache", "uv", "uv", []string{"wheels-v8/pypi/a/a.http", "archive-v0/x/a.py", "sdists-v11/pypi/b/1/w.whl"}, []string{"sdists-v11/path/private/x", "git-v2/db/x/FETCH_HEAD", "environments-v2/x"}},
+		{"/opt/uv-cache", "uv", "uv", []string{"wheels-v8/pypi/a/a.http", "archive-v0/x/a.py", "sdists-v11/pypi/b/1/w.whl"}, []string{"wheels-v8/url/x/a.http", "sdists-v11/path/private/x", "git-v2/db/x/FETCH_HEAD", "environments-v2/x"}},
 		{"/opt/pip-cache", "pip", "pip", []string{"http-v2/a/b/x", "http-v2/a/b/x.body"}, []string{"pip.conf", "wheels/aa/own.whl"}},
 		{"/root/.cache/pypoetry", "poetry", "poetry", []string{"artifacts/aa/x.whl", "cache/repositories/PyPI/_http/x"}, []string{"auth.toml", "virtualenvs/app/bin/python"}},
 		{"/root/.gradle", "gradle", "gradle", []string{"caches/modules-2/files-2.1/a/a.jar", "wrapper/dists/gradle-9/x"}, []string{"gradle.properties", "init.d/evil.gradle", "caches/modules-2/modules-2.lock"}},
 		{"/root/.gradle/caches", "gradle", "gradle-caches", []string{"modules-2/files-2.1/a/a.jar"}, []string{"build-cache-1/x"}},
-		{"/root/.m2/repository", "maven", "maven", []string{"org/a/a-1.jar"}, nil},
-		{"/root/.m2", "maven", "maven-home", []string{"repository/org/a/a-1.jar"}, []string{"settings.xml", "settings-security.xml"}},
-		{"/root/.cache/coursier", "sbt", "coursier", []string{"v1/https/repo1.maven.org/a.jar"}, []string{"arc/x"}},
+		{"/root/.m2/repository", "maven", "maven", []string{"org/a/1/a-1.jar", "org/a/1/_remote.repositories"}, []string{"org/a/maven-metadata-local.xml", "own/b/1/b-1.pom"}},
+		{"/root/.m2", "maven", "maven-home", []string{"repository/org/a/1/a-1.jar", "repository/org/a/1/_remote.repositories"}, []string{"settings.xml", "settings-security.xml"}},
+		{"/root/.cache/coursier", "sbt", "coursier", []string{"v1/https/repo1.maven.org/a.jar"}, []string{"arc/x", "v1/https/user%40repo.example.com/a.jar"}},
 		{"/root/.ivy2", "sbt", "ivy", []string{"cache/org/a.jar"}, []string{".credentials", "local/own/a.jar"}},
 		{"/go/pkg/mod", "go", "mod", []string{"cache/download/golang.org/x/@v/v1.zip"}, []string{"cache/vcs/aa/config", "golang.org/x@v1/x.go"}},
 		{"/root/.cache/go-build", "go", "go-build", []string{"00/aa-a"}, nil},
 		{"/root/.nuget/packages", "nuget", "nuget", []string{"newtonsoft.json/13/x.nupkg"}, nil},
 		{"/tmp/cache", "composer", "composer", []string{"files/a/b/x.zip", "repo/https---repo.packagist.org/p.json"}, []string{"auth.json", "vcs/x/config"}},
 		{"/usr/local/bundle/cache", "bundler", "gem-home", []string{"rack-3.gem"}, []string{"config"}},
-		{"/root/.bundle/cache", "bundler", "gems", []string{"gems/rubygems.org.443.x/rack-3.gem"}, []string{"config"}},
+		{"/root/.bundle/cache", "bundler", "gems", []string{"gems/rubygems.org.443.x/rack-3.gem"}, []string{"config", "gems/gem.example.com.TOKEN.443.x/own-1.gem"}},
 		{"/root/.hex", "hex", "hex", []string{"packages/hexpm/jason-1.tar"}, []string{"hex.config"}},
 		{"/root/.hex/packages", "hex", "hex-packages", []string{"hexpm/jason-1.tar"}, nil},
 		{"/root/.cache/rebar3", "rebar3", "rebar3", []string{"hex/hexpm/packages/cowboy-2.tar"}, []string{"plugins/x/ebin/x.beam"}},
@@ -94,6 +97,9 @@ func TestTableRoundTrip(t *testing.T) {
 			all := map[string]string{}
 			for _, k := range c.keep {
 				all[k] = "kept"
+				if filepath.Base(k) == "_remote.repositories" {
+					all[k] = "a-1.jar>central="
+				}
 			}
 			for _, k := range c.out {
 				all[k] = secret
@@ -119,20 +125,99 @@ func TestTableRoundTrip(t *testing.T) {
 	}
 }
 
-// Pip keeps the login of a private index next to an answer that varies by it.
-func TestPipLoginStaysOut(t *testing.T) {
-	_, f, _ := Find("/root/.cache/pip")
-	from, to := t.TempDir(), t.TempDir()
-	write(t, from, map[string]string{"http-v2/a": "cc=4,\x82\xa4vary\x81\xadAuthorization\xa9Basic eDp5", "http-v2/b": "cc=4,\x82"})
-	var b bytes.Buffer
-	if _, err := Pack(&b, from, "/root/.cache/pip", f, lim); err != nil {
-		t.Fatal(err)
+// The files a tool writes about its downloads can have a login in them: a header it
+// sent, or an address (each seen with the real tool and a private registry, or read in
+// its source). They stay out, and what is in a package never does.
+func TestLoginsStayOut(t *testing.T) {
+	long := strings.Repeat("a package ", 20_000) // before pip 23.3 the headers come after the body
+	address := "https://me:" + "s3cret@registry.example.com/a.tgz"
+	example := "see " + address
+	for _, c := range []struct {
+		target      string
+		login, good map[string]string
+	}{
+		{"/root/.npm", map[string]string{"_cacache/index-v5/a": `{"metadata":{"reqHeaders":{"authorization":"Bearer x"}}}`, "_cacache/index-v5/b": `{"key":"` + address + `"}`},
+			map[string]string{"_cacache/index-v5/c": `{"key":"https://registry.npmjs.org/@scope/a"}`, "_cacache/content-v2/d": example}},
+		{"/usr/local/share/.cache/yarn", map[string]string{"v6/a/node_modules/a/.yarn-metadata.json": `{"remote":{"resolved":"` + address + `"}}`},
+			map[string]string{"v6/a/node_modules/a/README.md": example, "v6/b/node_modules/b/.yarn-metadata.json": `{"repository":"git+ssh://git@github.com/a/b.git"}`}},
+		{"/root/.cache/uv", map[string]string{"simple-v16/index/a/b.rkyv": "\x00authorization\x00Basic eDp5", "wheels-v5/index/a/b.http": "\x93" + address},
+			map[string]string{"simple-v16/pypi/c.rkyv": "\x00accept", "archive-v0/x/requests/utils.py": example}},
+		{"/root/.cache/pip", map[string]string{"http/a": long + "\xa4vary\x81\xadAuthorization\xa9Basic eDp5", "http-v2/b": strings.Repeat("x", 64<<10-7) + address},
+			map[string]string{"http-v2/c": "cc=4,\x82", "http-v2/c.body": long}},
+		{"/root/.cache/pypoetry", map[string]string{"cache/repositories/own/_http/a": long + "Authorization: Basic eDp5"}, map[string]string{"artifacts/a/b.whl": "PK"}},
+		{"/root/.nuget/packages", map[string]string{"a/1/.nupkg.metadata": `{"source":"` + address + `"}`}, map[string]string{"a/1/a.nupkg": "PK", "b/1/.nupkg.metadata": `{"source":"https://api.nuget.org/v3/index.json"}`}},
+		{"/root/.m2/repository", map[string]string{"a/b/1/b-1.jar.lastUpdated": strings.ReplaceAll(address, ":", `\:`) + " " + address}, map[string]string{"a/b/1/b-1.pom": example, "a/b/1/_remote.repositories": "b-1.pom>central="}},
+		{"/tmp/cache", map[string]string{"repo/x/p.json": `{"url":"` + strings.ReplaceAll(address, "/", `\/`) + `"}`}, map[string]string{"files/a/b.zip": "PK"}},
+	} {
+		tool, f, _ := Find(c.target)
+		from, to := t.TempDir(), t.TempDir()
+		write(t, from, c.login)
+		write(t, from, c.good)
+		var b bytes.Buffer
+		if _, err := Pack(&b, from, c.target, f, lim); err != nil {
+			t.Fatal(tool.ID, err)
+		}
+		if _, err := Unpack(&b, to, f, lim, false); err != nil {
+			t.Fatal(tool.ID, err)
+		}
+		if got, want := files(t, to), slices.Sorted(maps.Keys(c.good)); !slices.Equal(got, want) {
+			t.Errorf("%s: %v came back, want %v", tool.ID, got, want)
+		}
 	}
-	if _, err := Unpack(&b, to, f, lim, false); err != nil {
-		t.Fatal(err)
+}
+
+// What this machine made and did not fetch: another project would get it under the
+// same name.
+func TestOwnPackagesStayOut(t *testing.T) {
+	for target, all := range map[string]map[string]string{
+		"/root/.m2/repository": {"com/own/lib/1/lib-1.jar": "own", "com/own/lib/1/_remote.repositories": "#NOTE\nlib-1.jar>=\n", "com/own/gradle/1/gradle-1.pom": "own",
+			"org/a/1/a-1.jar": "good", "org/a/1/_remote.repositories": "#NOTE\na-1.jar>central=\n"},
+		"/root/.nuget/packages": {"own/1/own.nupkg": "own", "own/1/.nupkg.metadata": `{"source":"/src/packages"}`, "a/1/a.nupkg": "good", "a/1/.nupkg.metadata": `{"source":"https://api.nuget.org/v3/index.json"}`},
+	} {
+		_, f, _ := Find(target)
+		from, to := t.TempDir(), t.TempDir()
+		write(t, from, all)
+		var b bytes.Buffer
+		if _, err := Pack(&b, from, target, f, lim); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Unpack(&b, to, f, lim, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := files(t, to); len(got) != 2 || strings.Contains(strings.Join(got, " "), "own") {
+			t.Errorf("%s: %v came back", target, got)
+		}
 	}
-	if got := files(t, to); !slices.Equal(got, []string{"http-v2/b"}) {
-		t.Fatal(got)
+}
+
+// A small archive with long names must not fill the memory.
+func TestNamesAreCounted(t *testing.T) {
+	var es []entry
+	for i := range 400 {
+		es = append(es, entry{tar.Header{Name: fmt.Sprintf("l%d", i), Linkname: strings.Repeat("a/", 2000) + "a", Typeflag: tar.TypeSymlink}, ""})
+	}
+	if _, err := Unpack(archive(t, es...), t.TempDir(), Folder{}, Limits{Bytes: 1 << 20, Files: 500}, false); !errors.Is(err, ErrTooBig) {
+		t.Error(err)
+	}
+	deep := entry{tar.Header{Name: strings.Repeat("d/", 60) + "f", Typeflag: tar.TypeReg}, "x"} // directories without a header count
+	if _, err := Unpack(archive(t, deep), t.TempDir(), Folder{}, Limits{Bytes: 1 << 20, Files: 50}, false); !errors.Is(err, ErrTooBig) {
+		t.Error(err)
+	}
+}
+
+// On a disk that takes d/A and d/a for one folder, a link in it would lead out through
+// the other name. Map order decides which comes first, so it is tried often.
+func TestLinkBelowLinkOfAnotherCase(t *testing.T) {
+	for range 20 {
+		dir := filepath.Join(t.TempDir(), "x", "y")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Unpack(archive(t, entry{tar.Header{Name: "t/f", Typeflag: tar.TypeReg}, "x"}, entry{tar.Header{Name: "d/A", Linkname: "../t", Typeflag: tar.TypeSymlink}, ""},
+			entry{tar.Header{Name: "d/a/x", Linkname: "../../y", Typeflag: tar.TypeSymlink}, ""}), dir, Folder{}, lim, false)
+		if to, lerr := os.Readlink(filepath.Join(dir, "t", "x")); lerr == nil {
+			t.Fatalf("a link to %s in t (%v)", to, err)
+		}
 	}
 }
 
@@ -261,12 +346,16 @@ func TestSetuidIsGone(t *testing.T) {
 
 func TestWarmFolderStays(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, map[string]string{restoring + "old/x": "a restore that was killed"})
+	write(t, dir, map[string]string{restoring + "old/x": "a restore that was killed", restoring + "new/x": "one that another build does now"})
+	old := time.Now().Add(-2 * leftover)
+	if err := os.Chtimes(filepath.Join(dir, restoring+"old"), old, old); err != nil {
+		t.Fatal(err)
+	}
 	b := archive(t, entry{tar.Header{Name: "a", Typeflag: tar.TypeReg}, "new"}).Bytes()
 	if _, err := Unpack(bytes.NewReader(b), dir, Folder{}, lim, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := files(t, dir); !slices.Equal(got, []string{"a"}) {
+	if got := files(t, dir); !slices.Equal(got, []string{restoring + "new/x", "a"}) {
 		t.Fatal(got)
 	}
 	if _, err := Unpack(bytes.NewReader(b), dir, Folder{}, lim, false); !errors.Is(err, ErrNotEmpty) {

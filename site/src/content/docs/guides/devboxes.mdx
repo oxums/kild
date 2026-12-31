@@ -269,7 +269,7 @@ Attaching can reach the environment's databases and read its secrets, so it need
 
 The checkout's git asks Kild for a credential on every use, through a helper the dev box keeps at `/workspaces/.kild/git-credential-kild`; git stores none. The helper needs `server.public_url` set so the dev box can reach Kild.
 
-The project's source gives dev boxes a short-lived **read-only** credential: clone, fetch and pull work. To push, add a token of your own for the repository's host. Kild never creates write tokens; you bring yours, once, and every dev box of yours uses it.
+The project's source gives dev boxes a credential to read with: clone, fetch and pull work. GitHub's is short-lived and **read-only**. For GitLab, Gitea and Forgejo it is the source's own access token, unless an admin sets a **Read-only token for checkouts** there (Settings › GitLab, Gitea & git): do that when people you would not give that token to have dev boxes or coding tasks. To push, add a token of your own for the repository's host. Kild never creates write tokens; you bring yours, once, and every dev box of yours uses it.
 
 ```sh
 kild devbox git-credentials add github.com                 # asks for the token without echo

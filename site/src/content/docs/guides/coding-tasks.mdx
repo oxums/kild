@@ -9,7 +9,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 You say what to change, as you would tell a colleague. An agent works on a checkout of your repository in a [sandbox](/guides/warm-sandboxes/), and Kild opens a pull request with what it changed. Nothing is pushed from the sandbox, and it holds none of your keys.
 
-You need a **model provider** (Settings › AI) and a **source provider that can open pull requests**, such as the [GitHub App](/guides/github-app/).
+You need a **model provider** (Settings › AI) and a **source provider that can open pull requests**, such as the [GitHub App](/guides/github-app/), or GitLab, Gitea or Forgejo with an access token (Settings › GitLab, Gitea & git).
 
 Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
 
@@ -19,7 +19,7 @@ Something does not work? Copy a few words of the message and search for them in 
 
 1. Open **Coding** in a project (press `G`, then `T`) and choose **New task**.
 
-2. Say what to do, and in which repository.
+2. Say what to do, and pick the repository. The list has those of every source that is connected; you can also type `owner/name`, or paste any address of it: a clone URL, or the page that you have open. **Base branch** lists its branches; empty is the default one.
 
 3. Leave **Run unattended** on to get a pull request without another word. Turn it off to talk it through: the agent answers, you say what comes next, and **Open pull request** is your click.
 
@@ -29,6 +29,7 @@ From a terminal:
 
 ```sh
 kild agent task run --repo acme/web "Fix the failing test in the payments package"
+kild agent task run --repo https://gitlab.com/group/sub/lib@develop "Update the changelog"   # any host that is connected
 kild agent task show code_…
 ```
 
@@ -184,6 +185,24 @@ With the API: `POST /v1/environments/{id}/coding-tasks` starts one, `GET /v1/cod
 ## Troubleshooting
 
 The reason stands at the end of the transcript. From a terminal: `kild agent task show code_…`.
+
+### It does not start
+
+| You see | Why | Fix |
+|---|---|---|
+| **no source provider here opens pull requests on …. Connect it in Settings → Components** | The address is on a host that Kild does not know | Connect it (GitLab and Gitea take the address of your own server), or pick a repository from the list |
+| **no source provider here can open pull requests: connect GitHub, GitLab or Gitea …** | Only plain git or uploads are connected | Connect one of them |
+| **"…" is not a repository: give it as owner/name (acme/web), or paste its URL** | It has no owner, or a space in it | As it says |
+| **Repositories not shared with you** | An admin limits who may use the connected repositories (`sources.github.share`). It holds for coding tasks too | Ask an admin |
+| **Some repositories are missing.** in the list | A source could not be read. Point at the words to see which, and why | What it says; you can still type or paste a repository |
+| **branch … already exists on …** | The branch of an earlier task has the same name | Delete it, or start again |
+
+### The pull request
+
+- **Draft** (`coding.pr.draft`) is `Draft:` in the title on GitLab, and `WIP:` on Gitea and Forgejo.
+- **Gitea and Forgejo cannot change whether a file is executable** through their API. The pull request names such files, with the command that does it. They cannot turn a link or a folder into a file either: such a change is refused, and the message names the path.
+- **Gitea 1.21 or newer** (Forgejo 1.21 or newer) is needed to open pull requests.
+- **403 or insufficient_scope**: the access token of the source may only read. Give it `api` on GitLab, `write:repository` on Gitea and Forgejo.
 
 ### The conversation does not go on
 

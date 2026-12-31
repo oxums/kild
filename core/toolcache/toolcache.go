@@ -65,7 +65,7 @@ func remote(id, name, group string, saves, inBuilds bool) Tool {
 	t := Tool{ID: id, Name: name, Group: group, Keeps: "Task results", Remote: true, SavesTime: saves, InBuilds: inBuilds}
 	what := "Serve " + name + "'s remote cache at /v1/cache/" + id + "/ and set it up in builds."
 	if f, ok := folders.Lookup(id); ok {
-		t.Keeps, t.Folders = "Task results and downloads", at(f)
+		t.Keeps, t.Folders = "Results and downloads", at(f)
 		what += " Its folders (" + strings.Join(t.Folders, ", ") + ") are kept for builds that start with empty ones."
 	}
 	t.enabled = enabledSetting(id, name+" cache", true, what+" Off: its requests are refused (the tool builds without the cache) and nothing is injected or kept.")

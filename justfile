@@ -100,7 +100,7 @@ check-drift:
 
 # Build kild for this machine into bin/ (web bundle first, when web/ exists)
 [group('build')]
-build: web-build build-go
+build: web-build kild-fx build-go
 
 # Compile every Go package and build bin/kild, without touching the web bundle
 [group('build')]
@@ -113,10 +113,15 @@ build-go:
 
 # Cross-compile a static Linux binary: `just build-linux` or `just build-linux arm64`
 [group('build')]
-build-linux arch="amd64": web-build
+build-linux arch="amd64": web-build kild-fx
     GOOS=linux GOARCH={{ arch }} go build -trimpath -o "{{ bin_dir }}/kild-linux-{{ arch }}" ./cmd/kild
     GOOS=linux GOARCH={{ arch }} go build -trimpath -o "{{ bin_dir }}/kild-shim-linux-{{ arch }}" ./cmd/kild-shim
     @echo "✓ built {{ bin_dir }}/kild-linux-{{ arch }}"
+
+# Build kild-fx, which runs fx in coding sandboxes, into core/coding/fxbin, which kild embeds (D457)
+[group('build')]
+kild-fx:
+    sh scripts/build-kild-fx.sh
 
 # Compile and vet Kild for riscv64 (experimental, D378), and build bin/kild-linux-riscv64 without the web bundle
 [group('build')]
@@ -233,6 +238,12 @@ test-timetravel:
 [group('test')]
 test-wake-docker:
     KILD_DOCKER_CONFORMANCE=1 KILD_DOCKER_RUN=container/exec-input go test ./plugins/container/docker -run '^(TestWakeLive|TestConformance)$' -count=1 -v -timeout 10m
+
+# The model is made up; fx's releases are downloaded and checked. About a minute.
+# Test coding tasks with the real fx (Linux): `just test-fx` or `just test-fx 0.0.21`
+[group('test')]
+test-fx *versions:
+    sh scripts/test-fx.sh {{ versions }}
 
 # The attack list, cancelling, limits, types and roles of SQL over HTTP, each image in a container of its own.
 # Test functions' SQL against real databases (Docker): `just test-sql` or `just test-sql postgres:17`

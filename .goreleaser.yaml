@@ -14,6 +14,8 @@ before:
     # Builds web/dist, which package web (web/bundle_embed.go) embeds under the `webembed`
     # build tag below. Without the tag (CI's `go build ./...`) it compiles with no bundle.
     - just web-build
+    # core/coding embeds it (D457). Without it kild works too, and coding tasks never use fx.
+    - just kild-fx
 
 builds:
   - id: kild

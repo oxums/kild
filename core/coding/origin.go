@@ -19,6 +19,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/ai"
+	"github.com/lu2000luk/kild/core/ai/gateway"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/egress/allow"
 	"github.com/lu2000luk/kild/core/filebrowser"
@@ -249,6 +250,24 @@ func statusPaths(out string) map[string]bool {
 	return m
 }
 
+// changedPaths reads what differs from a commit: `git diff --name-status -z
+// --no-renames`, an empty field, and the files that git does not track.
+func changedPaths(out string) map[string]bool {
+	m := map[string]bool{}
+	diff, others, _ := strings.Cut("\x00"+out, "\x00\x00")
+	for f := range slices.Chunk(strings.Split(strings.TrimPrefix(diff, "\x00"), "\x00"), 2) {
+		if p, ok := repoPath(f[len(f)-1]); ok {
+			m[p] = f[0] == "D"
+		}
+	}
+	for _, p := range strings.Split(others, "\x00") {
+		if p, ok := repoPath(p); ok {
+			m[p] = false
+		}
+	}
+	return m
+}
+
 func repoPath(p string) (string, bool) {
 	c := path.Clean(p)
 	if c == "." || c == ".." || strings.HasPrefix(c, "/") || strings.HasPrefix(c, "../") || !utf8.ValidString(c) || strings.ContainsRune(c, '\\') {
@@ -286,10 +305,9 @@ func (s *Service) collect(ctx context.Context, env Env, r *record) ([]*sourcev1.
 			continue
 		}
 		info, rc, err := t.Open(ctx, s.workdir()+"/"+p, 0, limit-total+1)
-		if err != nil {
-			if errors.Is(filebrowser.Err(err), store.ErrNotFound) {
-				files = append(files, &sourcev1.ChangedFile{Path: p, Deleted: true})
-				continue
+		if err != nil { // never read as deleted: a sandbox that is gone has no files either
+			if what := s.noFile(ctx, env, r, p); what != "" {
+				return nil, fmt.Errorf("%s is %s, and a pull request from Kild has only files in it. Have the agent put files there or remove it, then try again", p, what)
 			}
 			return nil, fmt.Errorf("could not read %s from the sandbox: %w", p, filebrowser.Err(err))
 		}
@@ -302,9 +320,25 @@ func (s *Service) collect(ctx context.Context, env Env, r *record) ([]*sourcev1.
 		if total += int64(buf.Len()); total > limit {
 			return nil, fmt.Errorf("the change is larger than coding.pr.max_bytes (%d bytes): split the task or raise the limit", limit)
 		}
-		files = append(files, &sourcev1.ChangedFile{Path: p, Content: buf.Bytes(), Executable: info.GetMode()&0o111 != 0})
+		files = append(files, &sourcev1.ChangedFile{Path: p, Content: gateway.Blot(buf.Bytes()), Executable: info.GetMode()&0o111 != 0})
 	}
 	return files, nil
+}
+
+// noFile says what stands at p in place of a file; "": the sandbox does not know.
+func (s *Service) noFile(ctx context.Context, env Env, r *record, p string) string {
+	q := shellQuote(p)
+	res, err := s.exec(ctx, env, r.SandboxID, "if [ -L "+q+" ]; then echo link; elif [ -d "+q+" ]; then echo folder; fi", s.workdir())
+	if err != nil {
+		return ""
+	}
+	switch strings.TrimSpace(res.Stdout) { // nothing else that the sandbox says is repeated
+	case "link":
+		return "a link that leads to no file"
+	case "folder":
+		return "a folder with a git repository of its own"
+	}
+	return ""
 }
 
 // digest names a change: every path, mode and byte of it.
@@ -388,7 +422,7 @@ func (s *Service) Release(ctx context.Context, env Env, id, seen string) (*Codin
 	s.mu.Lock()
 	busy := s.running[id] != nil
 	if !busy {
-		s.running[id] = func() {} // the place is taken: two clicks open one pull request
+		s.running[id] = &job{stop: func(error) {}} // the place is taken: two clicks open one pull request
 	}
 	s.mu.Unlock()
 	if busy {

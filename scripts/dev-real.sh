@@ -70,6 +70,8 @@ fi
 [ -f "$repo/web/dist/index.html" ] || fail "web/dist is empty: run without KILD_DEV_SKIP_WEB=1"
 
 bin=$repo/bin/linux/kild-dev-real
+echo "▸ building kild-fx, which runs fx in coding sandboxes"
+(cd "$repo" && sh scripts/build-kild-fx.sh)
 echo "▸ building kild for linux/$arch with the dashboard embedded"
 (cd "$repo" && GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -tags webembed -o "$bin" ./cmd/kild)
 

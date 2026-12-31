@@ -96,6 +96,8 @@ type apiAutomationRun struct {
 }
 
 type apiCodingTask struct {
+	failed        bool   // the last thing in its transcript is an error
+	notOpened     bool   // which says why its pull request did not open
 	ID            string `json:"id"`
 	EnvironmentID string `json:"environmentId"`
 	Title         string `json:"title"`
@@ -104,6 +106,8 @@ type apiCodingTask struct {
 	State         string `json:"state"`
 	Message       string `json:"message"`
 	Reason        string `json:"reason"`
+	Agent         string `json:"agent"`
+	Headless      bool   `json:"headless"`
 	PR            *struct {
 		Number int    `json:"number"`
 		URL    string `json:"url"`
@@ -123,15 +127,18 @@ type apiCodingTask struct {
 		} `json:"files"`
 	} `json:"hold"`
 	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 type apiTaskEvent struct {
 	Type    string          `json:"type"`
 	Text    string          `json:"text"`
+	Code    string          `json:"code"`
 	Tool    string          `json:"tool"`
 	Input   json.RawMessage `json:"input"`
 	Result  string          `json:"result"`
 	IsError bool            `json:"isError"`
+	At      time.Time       `json:"at"`
 }
 
 // plainText drops escape sequences and control characters: agents and events
@@ -299,10 +306,10 @@ func (s *scope) showRun(r *apiAutomationRun) {
 	}
 }
 
-// followTask prints a coding task's transcript as it grows until it stops
-// moving. Ctrl+C stops following, not the task.
-func followTask(ctx context.Context, c *apiClient, id string, poll time.Duration) (*apiCodingTask, error) {
-	seen, last := 0, ""
+// followTask prints what came to a coding task's transcript after since, as it
+// grows, until the task stops moving. Ctrl+C stops following, not the task.
+func followTask(ctx context.Context, c *apiClient, id string, poll time.Duration, since time.Time) (*apiCodingTask, error) {
+	said := ""
 	for {
 		var v struct {
 			Task   apiCodingTask  `json:"task"`
@@ -314,23 +321,31 @@ func followTask(ctx context.Context, c *apiClient, id string, poll time.Duration
 			}
 			return nil, err
 		}
-		if len(v.Events) < seen {
-			seen = 0 // the server dropped old ones (coding.events.max)
-		}
 		over := slices.Contains([]string{"held", "idle", "done", "failed", "cancelled"}, v.Task.State)
 		n := len(v.Events)
-		if !over && n > seen && v.Events[n-1].Type == "text" {
-			n-- // still being written: the server adds to it, so it is printed once it is whole
+		var last apiTaskEvent
+		if n > 0 {
+			last = v.Events[n-1]
 		}
-		if !flagJSON {
-			for _, e := range v.Events[seen:n] {
+		if !over && last.Type == "text" || over && last.Type == "error" {
+			n-- // a text still grows, so it is printed once it is whole; and how it failed is the command's own answer
+		}
+		v.Task.failed = over && last.Type == "error"
+		v.Task.notOpened = v.Task.failed && last.Code == "pull_request"
+		seen := since
+		for _, e := range v.Events[:n] {
+			if !e.At.After(seen) {
+				continue
+			}
+			since = e.At
+			if !flagJSON {
 				printTaskEvent(e)
 			}
-			if m := v.Task.Message; m != last && m != "" {
-				stderr.step(v.Task.State, automationGlyph(v.Task.State), oneLine(m, 400))
-			}
 		}
-		seen, last = n, v.Task.Message
+		if m := v.Task.Message; !flagJSON && m != said && m != "" && m != last.Text {
+			stderr.step(v.Task.State, automationGlyph(v.Task.State), oneLine(m, 400))
+		}
+		said = v.Task.Message
 		if over {
 			return &v.Task, nil
 		}
@@ -349,12 +364,16 @@ func printTaskEvent(e apiTaskEvent) {
 		if t := strings.TrimSpace(plainText(e.Text)); t != "" {
 			stdout.printf("%s\n", t)
 		}
+	case "user":
+		stdout.printf("%s\n", stdout.paint(rBold, "> "+oneLine(e.Text, 600)))
 	case "tool_call":
 		stdout.printf("%s %s\n", stdout.paint(rDim, stdout.glyph(gActive)+" "+e.Tool), stdout.paint(rDim, oneLine(string(e.Input), 160)))
 	case "tool_result":
 		if e.IsError {
 			stdout.printf("%s\n", stdout.paint(rDim, "  "+oneLine(e.Result, 240)))
 		}
+	case "note":
+		stderr.note("", oneLine(e.Text, 600))
 	case "error":
 		stderr.step("", gFail, oneLine(e.Text, 400))
 	}
@@ -364,15 +383,29 @@ func printTaskEvent(e apiTaskEvent) {
 func taskEnd(t *apiCodingTask) error {
 	switch t.State {
 	case "done":
-		if t.PR != nil {
+		if t.PR != nil && !flagJSON {
 			stdout.printf("%s\n", t.PR.URL)
 		}
+		return nil
+	case "idle":
+		if t.notOpened {
+			fix, cmd := "Once that is put right, open it again:", "kild agent task pr "+t.ID
+			if t.Reason == "no_change" {
+				fix, cmd = "Ask for a change first:", "kild agent task send "+t.ID+" \"…\""
+			}
+			return &cliError{What: "The pull request did not open", Why: oneLine(t.Message, 600), Fix: fix, Cmd: cmd, Code: "task_failed"}
+		}
+		if t.failed {
+			return &cliError{What: "The agent could not go on", Why: oneLine(t.Message, 600), Fix: "The task goes on with your next message:", Cmd: "kild agent task send " + t.ID + " \"Try again.\"", Code: "task_failed"}
+		}
+		stderr.note("", "Say what comes next: kild agent task send "+t.ID+" \"…\", or open its pull request: kild agent task pr "+t.ID)
 		return nil
 	case "held":
 		stderr.note("", "Read the change, then open its pull request: kild agent task release "+t.ID)
 		return nil
 	case "failed":
 		if t.Reason == "no_change" {
+			stderr.note("", "No pull request: "+oneLine(t.Message, 600))
 			return nil
 		}
 		return &cliError{What: "The coding task failed", Why: oneLine(t.Message, 600), Fix: "Its transcript says more:", Cmd: "kild agent task show " + t.ID, Code: "task_failed"}
@@ -772,7 +805,7 @@ update-dependencies or triage-vulnerability; every other flag changes it.
 				}
 			}
 			if r.TaskID != "" {
-				if _, err := followTask(cmd.Context(), s.c, r.TaskID, poll); err != nil {
+				if _, err := followTask(cmd.Context(), s.c, r.TaskID, poll, time.Time{}); err != nil {
 					return err
 				}
 				for i := 0; i < 10; i++ { // the run follows its task a moment later
@@ -960,6 +993,9 @@ func taskCommand() *cobra.Command {
 		var v struct {
 			Task   apiCodingTask  `json:"task"`
 			Events []apiTaskEvent `json:"events"`
+			Queue  []struct {
+				Text string `json:"text"`
+			} `json:"queue"`
 		}
 		if printed, err := rawOut(raw, &v); printed || err != nil {
 			return err
@@ -968,7 +1004,18 @@ func taskCommand() *cobra.Command {
 			printTaskEvent(e)
 		}
 		t := v.Task
-		stdout.step(t.State, automationGlyph(t.State), oneLine(firstNonEmpty(t.Message, t.Title), 400)+stdout.paint(rDim, stdout.dot()+t.Repository+branchSuffix(t.Branch)))
+		waits := "not read"
+		if slices.Contains([]string{"done", "failed", "cancelled"}, t.State) {
+			waits = "not sent"
+		}
+		for _, m := range v.Queue {
+			stdout.step(waits, gNone, oneLine(m.Text, 200))
+		}
+		more := stdout.dot() + t.Repository + branchSuffix(t.Branch)
+		if t.Agent != "" {
+			more += stdout.dot() + oneLine(t.Agent, 40)
+		}
+		stdout.step(t.State, automationGlyph(t.State), oneLine(firstNonEmpty(t.Message, t.Title), 400)+stdout.paint(rDim, more))
 		if t.PR != nil {
 			stdout.step("pr", gOK, t.PR.URL)
 		}
@@ -976,6 +1023,32 @@ func taskCommand() *cobra.Command {
 			stdout.note("", "Read the change and open its pull request: kild agent task release "+t.ID)
 		}
 		return nil
+	}
+	// follow prints what a task does after since, and answers with how that ended.
+	follow := func(cmd *cobra.Command, c *apiClient, id string, poll time.Duration, since time.Time) error {
+		t, err := followTask(cmd.Context(), c, id, poll, since)
+		if err != nil {
+			return err
+		}
+		if flagJSON {
+			if err := printJSON(t); err != nil {
+				return err
+			}
+		}
+		return taskEnd(t)
+	}
+	// post does something to a task and reads the task it answers with.
+	post := func(cmd *cobra.Command, id, rest string, body any) (*apiClient, *apiCodingTask, json.RawMessage, error) {
+		c, err := newClient(cmd, true)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		var raw json.RawMessage
+		if err := c.do(cmd.Context(), http.MethodPost, path(id, rest), nil, body, &raw); err != nil {
+			return nil, nil, nil, err
+		}
+		var t apiCodingTask
+		return c, &t, raw, json.Unmarshal(raw, &t)
 	}
 	list := func(cmd *cobra.Command, _ string) error {
 		s, err := newScope(cmd)
@@ -1010,22 +1083,26 @@ func taskCommand() *cobra.Command {
 	task := noun(&cobra.Command{
 		Use: "task", Aliases: []string{"tasks"}, Short: "Coding tasks: an agent changes a repository and opens a pull request",
 		Long: `An agent works on a repository in a sandbox of the environment, unattended, and opens
-a pull request. Nothing is pushed from the sandbox, and it holds no credentials.`,
+a pull request; or you talk it through with it first (--chat). Nothing is pushed from
+the sandbox, and it holds none of your credentials.`,
 		Example: `  kild agent task run --repo acme/web "Fix the failing test in the payments package"
+  kild agent task run --repo acme/web --chat "How does the login work?"
   kild agent task
   kild agent task show code_01J…`,
 	}, []string{"project", "env"}, list, show, nil)
 
 	var repo, base, source, title string
-	var noWait bool
+	var noWait, chat bool
 	var poll time.Duration
 	run := &cobra.Command{
 		Use: "run <prompt>", Short: "Start a coding task and follow it to its pull request",
 		Long: `Starts an agent on a repository and prints its transcript until the pull request is
 open; its address is the last line on standard output. Ctrl+C stops following, not
-the task. The prompt - reads standard input.`,
+the task. The prompt - reads standard input. With --chat the agent answers and waits:
+go on with kild agent task send, and open the pull request with kild agent task pr.`,
 		Example: `  kild agent task run --repo acme/web "Fix the failing test in the payments package"
   kild agent task run --repo acme/web@develop - < task.md
+  kild agent task run --repo acme/web --chat "How does the login work?"
   kild agent task run --repo acme/web --no-wait --json "Update the README"`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1045,7 +1122,7 @@ the task. The prompt - reads standard input.`,
 				return err
 			}
 			name, branch, _ := strings.Cut(repo, "@")
-			body := map[string]any{"prompt": prompt, "repository": name, "baseBranch": firstNonEmpty(base, branch), "source": source, "title": title, "headless": true}
+			body := map[string]any{"prompt": prompt, "repository": name, "baseBranch": firstNonEmpty(base, branch), "source": source, "title": title, "headless": !chat}
 			var raw json.RawMessage
 			if err := s.c.do(cmd.Context(), http.MethodPost, envPath(e.ID, "/coding-tasks"), nil, body, &raw); err != nil {
 				return err
@@ -1061,20 +1138,7 @@ the task. The prompt - reads standard input.`,
 				stdout.printf("%s\n", t.ID)
 				return nil
 			}
-			end, err := followTask(cmd.Context(), s.c, t.ID, poll)
-			if err != nil {
-				return err
-			}
-			if flagJSON {
-				if err := printJSON(end); err != nil {
-					return err
-				}
-				if end.State == "failed" && end.Reason != "no_change" || end.State == "cancelled" {
-					return taskEnd(end)
-				}
-				return nil
-			}
-			return taskEnd(end)
+			return follow(cmd, s.c, t.ID, poll, time.Time{})
 		},
 	}
 	f := run.Flags()
@@ -1082,8 +1146,84 @@ the task. The prompt - reads standard input.`,
 	f.StringVar(&base, "base", "", "branch to start from and open the pull request against (default: the repository's default branch)")
 	f.StringVar(&source, "source", "", "source provider instance (default: the one that can open pull requests)")
 	f.StringVar(&title, "title", "", "pull request title (default: the prompt's first line)")
+	f.BoolVar(&chat, "chat", false, "a workspace to talk to: it answers, then waits for your messages")
 	f.BoolVar(&noWait, "no-wait", false, "print the task's id and return at once")
 	f.DurationVar(&poll, "poll", time.Second, "how often the task is checked while following it; env KILD_POLL")
+
+	var now, dontWait bool
+	var look time.Duration
+	send := &cobra.Command{
+		Use: "send <task> <message>", Short: "Say something to a task you chat with, and follow the answer",
+		Long: `Sends a message to a workspace (kild agent task run --chat, or Run unattended off in
+the dashboard) and prints what its agent does until it has answered. An agent at work
+reads the message at its next step, and goes on with it in mind. With --now it stops
+what it does and reads the message at once, with others that wait; alone, --now has it
+read those. The message - reads standard input.`,
+		Example: `  kild agent task send code_01J… "Also add a test for an empty cart"
+  kild agent task send code_01J… --now "Leave the API as it is"
+  kild agent task send code_01J… - < review.md`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if now {
+				return cobra.MinimumNArgs(1)(cmd, args)
+			}
+			return cobra.MinimumNArgs(2)(cmd, args)
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			text, err := readPrompt(strings.Join(args[1:], " "), cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			c, t, raw, err := post(cmd, args[0], "/messages", map[string]any{"text": text, "now": now})
+			if err != nil {
+				return err
+			}
+			if !dontWait {
+				return follow(cmd, c, t.ID, look, t.UpdatedAt)
+			}
+			if printed, err := rawOut(raw, t); printed || err != nil {
+				return err
+			}
+			stderr.step("", gOK, "Sent. Read the answer: kild agent task show "+t.ID)
+			return nil
+		},
+	}
+	send.Flags().BoolVar(&now, "now", false, "do not wait for its next step: stop what the agent does")
+	send.Flags().BoolVar(&dontWait, "no-wait", false, "return as soon as the message is there")
+	send.Flags().DurationVar(&look, "poll", time.Second, "how often the task is checked while following it; env KILD_POLL")
+	stop := &cobra.Command{
+		Use: "stop <task>", Short: "Stop what the agent does now; the task goes on",
+		Long: `Ends the answer the agent of a workspace is giving. Its files stay as they are and it
+waits for your next message; what it has not read waits too. To end the task, cancel it.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			_, t, raw, err := post(cmd, args[0], "/stop", nil)
+			if err != nil {
+				return err
+			}
+			if printed, err := rawOut(raw, t); printed || err != nil {
+				return err
+			}
+			did := "The agent stops."
+			if t.State == "idle" {
+				did = "The agent waits already."
+			}
+			stderr.step("", gOK, did+" Say what comes next: kild agent task send "+t.ID+" \"…\"")
+			return nil
+		},
+	}
+	pr := &cobra.Command{
+		Use: "pr <task>", Short: "Open the pull request of a task you chat with",
+		Long: `Commits what the agent of a workspace changed and opens the pull request; its address
+is the last line on standard output. An open pull request ends the workspace.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, t, _, err := post(cmd, args[0], "/propose", nil)
+			if err != nil {
+				return err
+			}
+			return follow(cmd, c, t.ID, time.Second, t.UpdatedAt)
+		},
+	}
 
 	var digest string
 	release := &cobra.Command{
@@ -1142,18 +1282,11 @@ it with kild agent task show <task> --json and pass its hold.digest back.`,
 			if err := c.do(cmd.Context(), http.MethodPost, path(args[0], "/release"), nil, map[string]string{"digest": digest}, nil); err != nil {
 				return err
 			}
-			t, err := followTask(cmd.Context(), c, args[0], time.Second)
-			if err != nil {
-				return err
-			}
-			if flagJSON {
-				return printJSON(t)
-			}
-			return taskEnd(t)
+			return follow(cmd, c, args[0], time.Second, time.Time{})
 		},
 	}
 	release.Flags().StringVar(&digest, "digest", "", "the change you read (hold.digest); skips the question")
-	cancel := &cobra.Command{Use: "cancel <task>", Short: "Stop a coding task", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cancel := &cobra.Command{Use: "cancel <task>", Short: "End a coding task for good", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := newClient(cmd, true)
 		if err != nil {
 			return err
@@ -1161,13 +1294,13 @@ it with kild agent task show <task> --json and pass its hold.digest back.`,
 		if err := c.do(cmd.Context(), http.MethodPost, path(args[0], "/cancel"), nil, nil, nil); err != nil {
 			return err
 		}
-		stderr.step("", gOK, "Stopped "+args[0])
+		stderr.step("", gOK, "Ended "+args[0])
 		return nil
 	}}
 	for _, c := range []*cobra.Command{
 		{Use: "list", Aliases: []string{"ls"}, Short: "An environment's coding tasks", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return list(cmd, "") }},
 		{Use: "show <task>", Short: "A task's transcript and pull request", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return show(cmd, args[0]) }},
-		run, release, cancel,
+		run, send, stop, pr, release, cancel,
 	} {
 		task.AddCommand(verb(c))
 	}

@@ -66,6 +66,7 @@ jobs:
       store: ${{ steps.parts.outputs.store }}
       wake: ${{ steps.parts.outputs.wake }}
       terraform: ${{ steps.parts.outputs.terraform }}
+      fx: ${{ steps.parts.outputs.fx }}
       workflows: ${{ steps.parts.outputs.workflows }}
       browsersdk: ${{ steps.parts.outputs.browsersdk }}
     steps:
@@ -798,6 +799,30 @@ jobs:
         if: matrix.part != 'provider'
         run: just test-terraform ${{ matrix.part }}
 
+  # Coding tasks with real releases of fx (D457), pinned by checksum: to the pull request, the next message, a stop, a
+  # cancel, and a model that fails. The model is made up, behind Kild's gateway.
+  fx:
+    name: fx
+    needs: changes
+    if: needs.changes.outputs.fx == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-fx-${{ hashFiles('go.sum') }}
+          restore-keys: go-fx-
+      - name: Tasks with the real fx
+        run: just test-fx
+
   # The SDK of workflows, Kild's end of the conversations both are tested against (sdk/workflows/PROTOCOL.md),
   # and the two together: a real Kild with an app in Bun. Then the same with real containers (test/workflows/crash.ts):
   # 200 runs while Kild and the app are killed again and again, the power is cut and a new version comes.
@@ -870,7 +895,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, timetravel, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, workflows, browser-sdk]
+    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, timetravel, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, fx, workflows, browser-sdk]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -39,60 +40,137 @@ func TestTriggerSays(t *testing.T) {
 	}
 }
 
-// kild agent task run follows the task, also when the server drops old events, and stops where it stops moving.
-func TestFollowTask(t *testing.T) {
-	answers := []string{
-		`{"task":{"id":"code_1","state":"working","message":"Working."},"events":[{"type":"text","text":"a"},{"type":"text","text":"b"}]}`,
-		`{"task":{"id":"code_1","state":"working","message":"Working."},"events":[{"type":"text","text":"b"}]}`,
-		`{"task":{"id":"code_1","state":"done","message":"Opened.","pullRequest":{"number":7,"url":"https://git.example.org/7"}},"events":[]}`,
-	}
+// follows plays a task as the server answers for it, one look after the other, and returns what following it printed.
+func follows(t *testing.T, since string, looks ...string) (*apiCodingTask, string) {
+	t.Helper()
 	n := 0
 	c := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(answers[min(n, len(answers)-1)]))
+		_, _ = w.Write([]byte(looks[min(n, len(looks)-1)]))
 		n++
 	})
-	got, err := followTask(context.Background(), c, "code_1", time.Millisecond)
-	if err != nil || got.State != "done" || got.PR == nil || got.PR.Number != 7 || n != 3 {
-		t.Fatalf("%+v %v after %d", got, err, n)
+	var b bytes.Buffer
+	was, ewas := stdout, stderr
+	stdout, stderr = &tw{w: &b, width: 100}, &tw{w: &b, width: 100}
+	defer func() { stdout, stderr = was, ewas }()
+	from, _ := time.Parse(time.RFC3339, since)
+	got, err := followTask(context.Background(), c, "code_1", time.Millisecond, from)
+	if err != nil || n != len(looks) {
+		t.Fatalf("%v after %d looks", err, n)
 	}
-	for state, code := range map[string]string{"failed": "task_failed", "cancelled": "cancelled", "held": "", "done": ""} {
+	return got, b.String()
+}
+
+// kild agent task run follows the task, also when the server drops old events, and stops where it stops moving.
+func TestFollowTask(t *testing.T) {
+	got, out := follows(t, "",
+		`{"task":{"id":"code_1","state":"working","message":"Working."},"events":[{"type":"tool_call","tool":"look","at":"2026-12-28T12:00:01Z"},{"type":"tool_call","tool":"read","at":"2026-12-28T12:00:02Z"}]}`,
+		`{"task":{"id":"code_1","state":"working","message":"Working."},"events":[{"type":"tool_call","tool":"read","at":"2026-12-28T12:00:02Z"},{"type":"tool_call","tool":"write","at":"2026-12-28T12:00:03Z"}]}`,
+		`{"task":{"id":"code_1","state":"done","message":"Opened.","pullRequest":{"number":7,"url":"https://git.example.org/7"}},"events":[]}`)
+	if got.State != "done" || got.PR == nil || got.PR.Number != 7 {
+		t.Fatalf("%+v", got)
+	}
+	for _, once := range []string{"look", "read", "write", "Working.", "Opened."} {
+		if strings.Count(out, once) != 1 {
+			t.Errorf("%q is not there once in\n%s", once, out)
+		}
+	}
+	for state, code := range map[string]string{"failed": "task_failed", "cancelled": "cancelled", "held": "", "done": "", "idle": ""} {
 		err := taskEnd(&apiCodingTask{ID: "code_1", State: state, Message: "why"})
 		if (err == nil) != (code == "") || err != nil && !strings.Contains(err.Error(), "coding task") {
 			t.Errorf("%s: %v", state, err)
 		}
 	}
-	if err := taskEnd(&apiCodingTask{State: "failed", Reason: "no_change"}); err != nil {
-		t.Errorf("nothing to change is not a failure: %v", err)
+	var b bytes.Buffer
+	was := stderr
+	stderr = &tw{w: &b, width: 400}
+	err := taskEnd(&apiCodingTask{State: "failed", Reason: "no_change", Message: "the agent changed no files"})
+	if stderr = was; err != nil || !strings.Contains(b.String(), "No pull request: the agent changed no files") {
+		t.Errorf("nothing to change is said, and is no failure: %v, %q", err, b.String())
 	}
 }
 
 // A text that grows between two looks is printed whole, once.
 func TestFollowTaskGrowingText(t *testing.T) {
-	answers := []string{
-		`{"task":{"id":"code_1","state":"working"},"events":[{"type":"text","text":"I will"}]}`,
-		`{"task":{"id":"code_1","state":"working"},"events":[{"type":"text","text":"I will look at the log."}]}`,
-		`{"task":{"id":"code_1","state":"working"},"events":[{"type":"text","text":"I will look at the log."},{"type":"tool_call","tool":"run"},{"type":"text","text":"Fou"}]}`,
-		`{"task":{"id":"code_1","state":"done"},"events":[{"type":"text","text":"I will look at the log."},{"type":"tool_call","tool":"run"},{"type":"text","text":"Found it."}]}`,
+	const first, call = `{"type":"text","text":"I will look at the log.","at":"2026-12-28T12:00:01Z"}`, `{"type":"tool_call","tool":"run","at":"2026-12-28T12:00:02Z"}`
+	_, out := follows(t, "",
+		`{"task":{"id":"code_1","state":"working"},"events":[{"type":"text","text":"I will","at":"2026-12-28T12:00:01Z"}]}`,
+		`{"task":{"id":"code_1","state":"working"},"events":[`+first+`]}`,
+		`{"task":{"id":"code_1","state":"working"},"events":[`+first+`,`+call+`,{"type":"text","text":"Fou","at":"2026-12-28T12:00:03Z"}]}`,
+		`{"task":{"id":"code_1","state":"done"},"events":[`+first+`,`+call+`,{"type":"text","text":"Found it.","at":"2026-12-28T12:00:03Z"}]}`)
+	if strings.Count(out, "I will") != 1 || !strings.Contains(out, "I will look at the log.") || !strings.Contains(out, "Found it.") || strings.Contains(out, "Fou\n") {
+		t.Errorf("%q", out)
 	}
-	n := 0
-	c := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(answers[min(n, len(answers)-1)]))
-		n++
+}
+
+// Only what comes after a message is printed, and how it failed is said once: by the command.
+func TestFollowTaskSince(t *testing.T) {
+	const old = `{"type":"text","text":"An old answer.","at":"2026-12-28T12:00:01Z"},{"type":"user","text":"And now?","at":"2026-12-28T12:00:05Z"}`
+	got, out := follows(t, "2026-12-28T12:00:05Z",
+		`{"task":{"id":"code_1","state":"working"},"events":[`+old+`,{"type":"tool_call","tool":"look","at":"2026-12-28T12:00:06Z"}]}`,
+		`{"task":{"id":"code_1","state":"idle","message":"the key is not valid any more"},"events":[`+old+`,{"type":"tool_call","tool":"look","at":"2026-12-28T12:00:06Z"},{"type":"error","text":"the key is not valid any more","at":"2026-12-28T12:00:07Z"}]}`)
+	if strings.Contains(out, "old answer") || strings.Count(out, "look") != 1 || strings.Contains(out, "not valid") {
+		t.Errorf("%s", out)
+	}
+	if err := taskEnd(got); err == nil || !strings.Contains(err.Error(), "not valid") || !strings.Contains(err.(*cliError).Cmd, "kild agent task send code_1") {
+		t.Errorf("%v", err)
+	}
+}
+
+// A workspace from the terminal: a message, one that is read at once, a stop, and the pull request.
+func TestAgentTaskChat(t *testing.T) {
+	const at, post = "/v1/coding-tasks/code_1", "POST /v1/coding-tasks/code_1"
+	idle := `{"id":"code_1","state":"idle","updatedAt":"2026-12-28T12:00:00Z"}`
+	f := newFakeKild(t, map[string]http.HandlerFunc{
+		post + "/messages":            rawReply(`{"id":"code_1","state":"working","updatedAt":"2026-12-28T12:00:00Z"}`),
+		post + "/stop":                rawReply(idle),
+		post + "/propose":             rawReply(`{"id":"code_1","state":"proposing","updatedAt":"2026-12-28T12:00:09Z"}`),
+		"GET /v1/coding-tasks/code_2": rawReply(`{"task":{"id":"code_2","state":"failed"},"events":[],"queue":[{"id":"msg_1","text":"And the tests?"}]}`),
+		"GET " + at: func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"task":{"id":"code_1","state":"idle","message":"Waiting for your next message, or Open pull request."},"events":[{"type":"text","text":"Before.","at":"2026-12-28T11:00:00Z"},{"type":"user","text":"Where is it?","at":"2026-12-28T12:00:02Z"},{"type":"text","text":"It is in login.go.","at":"2026-12-28T12:00:03Z"}],"queue":[{"id":"msg_1","text":"And the tests?"}]}`))
+		},
 	})
-	var b bytes.Buffer
-	was := stdout
-	stdout = &tw{w: &b, width: 100}
-	defer func() { stdout = was }()
-	if _, err := followTask(context.Background(), c, "code_1", time.Millisecond); err != nil {
-		t.Fatal(err)
+	out, err := runCmd(t, taskCommand(), f, false, "send", "code_1", "--now", "Where", "is it?")
+	if err != nil || !strings.Contains(out, "> Where is it?\nIt is in login.go.") || strings.Contains(out, "Before.") || !strings.Contains(out, "kild agent task send code_1") {
+		t.Errorf("%s %v", out, err)
 	}
-	if got := b.String(); strings.Count(got, "I will") != 1 || !strings.Contains(got, "I will look at the log.") || !strings.Contains(got, "Found it.") || strings.Contains(got, "Fou\n") {
-		t.Errorf("%q", got)
+	if b := f.body(t, post+"/messages"); b["text"] != "Where is it?" || b["now"] != true {
+		t.Errorf("sent %v", b)
+	}
+	if out, err = runCmd(t, taskCommand(), f, false, "send", "code_1", "--no-wait", "Go on"); err != nil || strings.Contains(out, "login.go") || !strings.Contains(out, "Sent") {
+		t.Errorf("%s %v", out, err)
+	}
+	if out, err = runCmd(t, taskCommand(), f, false, "send", "code_1", "--now", "--no-wait"); err != nil || f.body(t, post+"/messages")["text"] != "" {
+		t.Errorf("what waits, now: %s %v", out, err)
+	}
+	if _, err = runCmd(t, taskCommand(), f, false, "send", "code_1"); err == nil {
+		t.Error("it sent nothing")
+	}
+	if out, err = runCmd(t, taskCommand(), f, false, "stop", "code_1"); err != nil || !strings.Contains(out, "waits already") {
+		t.Errorf("%s %v", out, err)
+	}
+	if out, err = runCmd(t, taskCommand(), f, false, "show", "code_1"); err != nil || !strings.Contains(out, "Before.") || !strings.Contains(out, "And the tests?") || !strings.Contains(out, "not read") {
+		t.Errorf("%s %v", out, err)
+	}
+	if out, err = runCmd(t, taskCommand(), f, false, "show", "code_2"); err != nil || !strings.Contains(out, "not sent") || !strings.Contains(out, "And the tests?") {
+		t.Errorf("%s %v", out, err)
+	}
+	if _, err = runCmd(t, taskCommand(), f, false, "pr", "code_1"); err != nil || f.count(post+"/propose") != 1 {
+		t.Errorf("%v", err)
+	}
+	for reason, cmd := range map[string]string{"": "kild agent task pr code_1", "no_change": "kild agent task send code_1 \"…\""} { // it does not open, and the agent was not asked
+		f := newFakeKild(t, map[string]http.HandlerFunc{
+			post + "/propose": rawReply(`{"id":"code_1","state":"proposing","updatedAt":"2026-12-28T12:00:09Z"}`),
+			"GET " + at:       rawReply(`{"task":{"id":"code_1","state":"idle","message":"the forge is away","reason":"` + reason + `"},"events":[{"type":"error","code":"pull_request","text":"the forge is away","at":"2026-12-28T12:00:12Z"}]}`),
+		})
+		_, err := runCmd(t, taskCommand(), f, false, "pr", "code_1")
+		if e := (*cliError)(nil); !errors.As(err, &e) || e.What != "The pull request did not open" || e.Why != "the forge is away" || e.Cmd != cmd {
+			t.Errorf("%s: %+v", reason, err)
+		}
 	}
 }
 
 func TestAgentTaskCommand(t *testing.T) {
-	for _, path := range [][]string{{"agent", "task", "run"}, {"agent", "task", "release"}, {"automations", "create"}, {"automations", "secret"}, {"automations", "events"}} {
+	for _, path := range [][]string{{"agent", "task", "run"}, {"agent", "task", "send"}, {"agent", "task", "stop"}, {"agent", "task", "pr"}, {"agent", "task", "release"}, {"automations", "create"}, {"automations", "secret"}, {"automations", "events"}} {
 		c, rest, err := root.Find(path)
 		if err != nil || len(rest) != 0 || c.Name() != path[len(path)-1] || c.Short == "" {
 			t.Errorf("%v: %v %v", path, c, err)

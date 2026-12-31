@@ -3,7 +3,8 @@ package api
 // Coding workspaces and headless coding tasks (core/coding, D107): an agent
 // edits a repository in a sandbox and opens a pull request through the
 // source provider; the pull request's preview environment deploys through
-// the previews flow. Live: coding.task.updated, coding.task.deleted and
+// the previews flow. Live: coding.task.updated, coding.task.deleted,
+// coding.task.queue (messages that a workspace's agent has not read) and
 // (streamed text, tool calls) coding.task.event on env.<id>.
 
 import (
@@ -28,10 +29,11 @@ type CodingTaskList struct {
 
 // CodingTaskView is a task with its transcript and its preview environment.
 type CodingTaskView struct {
-	Task               *coding.CodingTask `json:"task"`
-	Events             []ai.LoopEvent     `json:"events"`
-	PreviewEnvironment string             `json:"previewEnvironmentId,omitempty" doc:"The preview environment of its pull request, once the forge's webhook created it."`
-	PreviewState       string             `json:"previewState,omitempty"`
+	Task               *coding.CodingTask     `json:"task"`
+	Events             []ai.LoopEvent         `json:"events"`
+	Queue              []coding.QueuedMessage `json:"queue" nullable:"false" doc:"Messages that the agent of a workspace has not read yet, in the order they were said. It reads all of them at its next step."`
+	PreviewEnvironment string                 `json:"previewEnvironmentId,omitempty" doc:"The preview environment of its pull request, once the forge's webhook created it."`
+	PreviewState       string                 `json:"previewState,omitempty"`
 }
 
 func codingEnv(e *domain.Environment, pr *domain.Project) coding.Env {
@@ -80,7 +82,7 @@ func (s *Server) registerCoding() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-coding-task", Method: http.MethodPost, Path: "/v1/environments/{id}/coding-tasks", Tags: tags,
 		DefaultStatus: http.StatusCreated, Summary: "Start a coding task",
-		Description: "Starts a sandbox (coding.image) in this environment, checks the repository out with a short-lived read-only credential and runs the agent. " +
+		Description: "Starts a sandbox (coding.image) in this environment, checks the repository out with a short-lived read-only credential and runs the agent: fx when the image has it, else Kild's own (coding.agent). " +
 			"headless: it works unattended and opens a pull request through the source provider (nothing is pushed from the sandbox); the pull request's preview environment " +
 			"then deploys as usual. Otherwise it is a workspace: send messages, then propose. Needs the editor role."},
 		func(ctx context.Context, in *createIn) (*taskOut, error) {
@@ -101,7 +103,7 @@ func (s *Server) registerCoding() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-coding-task", Method: http.MethodGet, Path: "/v1/coding-tasks/{id}", Tags: tags,
-		Summary: "Get a coding task", Description: "With its transcript (coding.events.max most recent events) and, once the forge reported the pull request, its preview environment."},
+		Summary: "Get a coding task", Description: "With its transcript (up to coding.events.max events; of a longer one the oldest tool calls are gone first) and, once the forge reported the pull request, its preview environment."},
 		func(ctx context.Context, in *idPath) (*struct{ Body CodingTaskView }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -111,7 +113,12 @@ func (s *Server) registerCoding() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			v := CodingTaskView{Task: t, Events: evs}
+			v := CodingTaskView{Task: t, Events: evs, Queue: []coding.QueuedMessage{}}
+			if !t.Headless {
+				if v.Queue, err = c.Queue(ctx, t.ID); err != nil {
+					return nil, s.fail(err)
+				}
+			}
 			if v.Events == nil {
 				v.Events = []ai.LoopEvent{}
 			}
@@ -128,7 +135,7 @@ func (s *Server) registerCoding() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "cancel-coding-task", Method: http.MethodPost, Path: "/v1/coding-tasks/{id}/cancel", Tags: tags,
-		Summary: "Cancel a coding task", Description: "Stops the agent. Its sandbox stays (coding.sandbox.after) so you can look around; delete the task to remove it."},
+		Summary: "Cancel a coding task", Description: "Ends the task for good. Its sandbox stays (coding.sandbox.after) so you can look around; delete the task to remove it. To stop only what a workspace's agent does now, stop it."},
 		func(ctx context.Context, in *idPath) (*taskOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -192,11 +199,13 @@ func (s *Server) registerCoding() {
 	type msgIn struct {
 		ID   string `path:"id"`
 		Body struct {
-			Text string `json:"text" minLength:"1" maxLength:"20000"`
+			Text string `json:"text,omitempty" maxLength:"20000" doc:"May be missing only with now: the agent then reads what waits already."`
+			Now  bool   `json:"now,omitempty" doc:"While the agent works: stop what it does, so that it reads this and all that waits at once, instead of at its next step."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "send-coding-message", Method: http.MethodPost, Path: "/v1/coding-tasks/{id}/messages", Tags: tags,
-		Summary: "Talk to a coding workspace", Description: "The agent continues with this message; follow coding.task.event for its answer. Only when the workspace is idle."},
+		Summary: "Talk to a coding workspace", Description: "An idle workspace answers at once; follow coding.task.event on env.<id>. An agent at work is steered by it: it reads the message at its next step, after the tools that run now, and goes on. " +
+			"Until then the message waits in queue (up to coding.queue.max; live as coding.task.queue), and it can be removed. After an answer that was stopped or failed, what was not read waits until you send something."},
 		func(ctx context.Context, in *msgIn) (*taskOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -206,7 +215,45 @@ func (s *Server) registerCoding() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			t, err := c.Send(ctx, env, in.ID, in.Body.Text)
+			t, err := c.Send(ctx, env, in.ID, in.Body.Text, in.Body.Now)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &taskOut{t}, nil
+		})
+
+	type dropMsgIn struct {
+		ID        string `path:"id"`
+		MessageID string `path:"messageId"`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "drop-coding-message", Method: http.MethodDelete, Path: "/v1/coding-tasks/{id}/messages/{messageId}", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Summary: "Take a message back", Description: "Takes a message of a workspace's queue back before the agent reads it. 404 when it has read it already."},
+		func(ctx context.Context, in *dropMsgIn) (*empty, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.codingAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			if err := c.DropMessage(ctx, in.ID, in.MessageID); err != nil {
+				return nil, s.fail(err)
+			}
+			return nil, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "stop-coding-task", Method: http.MethodPost, Path: "/v1/coding-tasks/{id}/stop", Tags: tags,
+		Summary: "Stop what a workspace's agent does now", Description: "The workspace goes on: its files stay as they are, and it waits for the next message (state idle, a few seconds later at most: coding.fx.stop_grace). " +
+			"So do the messages in queue. Cancel ends a task for good; a headless task has nothing to go on with, so it can only be cancelled."},
+		func(ctx context.Context, in *idPath) (*taskOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.codingAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			t, err := c.StopAnswer(ctx, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}

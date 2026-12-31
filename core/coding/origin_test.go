@@ -1,6 +1,8 @@
 package coding
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,7 +51,8 @@ type parts struct {
 	mu      sync.Mutex
 	specs   []*containerv1.WorkloadSpec
 	attach  []*networkv1.AttachRequest
-	noAllow bool // the network component cannot enforce allow-lists
+	noAllow bool                                      // the network component cannot enforce allow-lists
+	machine containerv1connect.ContainerServiceClient // where commands run and files are; nil: the fake
 }
 
 func (p *parts) Instances(_ context.Context, kind string) ([]*domain.ComponentInstance, error) {
@@ -57,6 +61,9 @@ func (p *parts) Instances(_ context.Context, kind string) ([]*domain.ComponentIn
 
 func (p *parts) Container(id string) (containerv1connect.ContainerServiceClient, error) {
 	c, err := p.HostComponents.Container(id)
+	if p.machine != nil {
+		c = onMachine{c, p.machine}
+	}
 	return seenContainer{c, p}, err
 }
 
@@ -103,6 +110,7 @@ type forge struct {
 	mu  sync.Mutex
 	prs []*sourcev1.ProposeChangeRequest
 	err error
+	url string // of the repository; "": one that nothing clones
 }
 
 func (f *forge) Source(string) (sourcev1connect.SourceServiceClient, error) { return f, nil }
@@ -115,7 +123,7 @@ func (f *forge) GetCapabilities(context.Context, *connect.Request[sourcev1.GetCa
 }
 
 func (f *forge) IssueCloneCredentials(context.Context, *connect.Request[sourcev1.IssueCloneCredentialsRequest]) (*connect.Response[sourcev1.IssueCloneCredentialsResponse], error) {
-	return connect.NewResponse(&sourcev1.IssueCloneCredentialsResponse{CloneUrl: "https://git.example.org/acme/web.git", Username: "x-access-token", Password: forgeToken}), nil
+	return connect.NewResponse(&sourcev1.IssueCloneCredentialsResponse{CloneUrl: cmp.Or(f.url, "https://git.example.org/acme/web.git"), Username: "x-access-token", Password: forgeToken}), nil
 }
 
 func (f *forge) ProposeChange(_ context.Context, r *connect.Request[sourcev1.ProposeChangeRequest]) (*connect.Response[sourcev1.ProposeChangeResponse], error) {
@@ -154,6 +162,25 @@ type bench struct {
 	parts *parts
 	forge *forge
 	cfg   *config.Resolver
+	model atomic.Pointer[func(http.ResponseWriter, *http.Request) bool] // sees each turn first; false: it has answered it
+}
+
+// logbook is all that is logged, debug lines too.
+type logbook struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logbook) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logbook) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 func call(name string, in map[string]string) aifake.ToolCall {
@@ -180,7 +207,8 @@ func newBench(t *testing.T, turns ...aifake.Turn) *bench {
 	fail(err)
 	cfg := config.NewResolver(st.ConfigStore(), nil)
 	fail(cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sandbox.start_poll_interval", 10, ""))
-	quiet := slog.New(slog.DiscardHandler)
+	book := &logbook{}
+	quiet := slog.New(slog.NewTextHandler(book, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	h := component.New(component.Options{Store: component.NewMemStore(), Config: cfg, StateDir: filepath.Join(dir, "components"), Logger: quiet})
 	h.RegisterBuiltins()
 	fail(h.Start(ctx))
@@ -204,7 +232,17 @@ func newBench(t *testing.T, turns ...aifake.Turn) *bench {
 	fail(pl.Configure(ctx, script))
 	mux := http.NewServeMux()
 	pl.Mount(mux)
-	srv := httptest.NewServer(mux)
+	b := &bench{t: t, ctx: ctx, cfg: cfg}
+	t.Cleanup(func() {
+		if log := book.String(); anyToken.MatchString(log) {
+			t.Errorf("a token of fx is in the log: %s", log)
+		}
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hook := b.model.Load(); hook == nil || !strings.HasSuffix(r.URL.Path, "/Stream") || (*hook)(w, r) {
+			mux.ServeHTTP(w, r)
+		}
+	}))
 
 	ws := &domain.Workspace{Name: "Team"}
 	fail(st.CreateWorkspace(ctx, ws, ""))
@@ -225,12 +263,20 @@ func newBench(t *testing.T, turns ...aifake.Turn) *bench {
 		cancel()
 		_ = st.Close()
 	})
-	return &bench{Service: s, t: t, ctx: ctx, env: Env{ID: e.ID, ProjectID: pr.ID, WorkspaceID: ws.ID}, parts: p, forge: f, cfg: cfg}
+	b.Service, b.env, b.parts, b.forge = s, Env{ID: e.ID, ProjectID: pr.ID, WorkspaceID: ws.ID}, p, f
+	return b
 }
 
 func (b *bench) set(key string, v any) {
 	b.t.Helper()
 	if err := b.cfg.Set(config.Ref{Scope: config.ScopeProject, ID: b.env.ProjectID}, key, v, ""); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+func (b *bench) everywhere(key string, v any) {
+	b.t.Helper()
+	if err := b.cfg.Set(config.Ref{Scope: config.ScopeInstance}, key, v, ""); err != nil {
 		b.t.Fatal(err)
 	}
 }
@@ -472,7 +518,7 @@ func TestCancelWhileReleasing(t *testing.T) {
 	for name, release := range map[string]func(b *bench, task *CodingTask){
 		"before the release has read the task": func(b *bench, task *CodingTask) {
 			b.mu.Lock()
-			b.running[task.ID] = func() {}
+			b.running[task.ID] = &job{stop: func(error) {}}
 			b.mu.Unlock()
 		},
 		"while the release waits for a free slot": func(b *bench, task *CodingTask) {

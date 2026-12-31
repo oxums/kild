@@ -1145,7 +1145,7 @@ var harmless = map[string]string{
 	"ends the session":                               "sign-out",
 	"somebody who is signed in over there allows it": "link-peer add-peer add-peer-probe watch-peer",
 	"ends with the session":                          "claim-terminal-guest exec-resource exec-sandbox exec-sandbox-stream run-superuser-command open-vm-display",
-	"runs once and comes to its end, and what it leaves is code in the project": "run-automation create-coding-task send-coding-message propose-coding-task release-coding-task run-devbox-prebuild",
+	"runs once and comes to its end, and what it leaves is code in the project": "run-automation create-coding-task send-coding-message drop-coding-message stop-coding-task propose-coding-task release-coding-task run-devbox-prebuild",
 	"the assistant cannot be asked for one of lastingOps":                       "approve-assistant-action",
 	"opens one app, not Kild": "create-share extend-share create-access-token set-service-access-password set-instance-access-default set-workspace-access-default " +
 		"set-project-access-default create-maintenance-bypass-link create-tcp-address update-tcp-address expose-sandbox-port sign-out-all " +

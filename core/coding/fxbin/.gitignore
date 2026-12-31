@@ -1,0 +1,3 @@
+# kild-fx for the sandboxes' processors: scripts/build-kild-fx.sh writes them, kild embeds them.
+*
+!.gitignore

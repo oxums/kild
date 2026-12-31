@@ -486,6 +486,7 @@ type cacheRules struct {
 	MaxAgeMs     int64            `json:"maxAgeMs"`
 	MaxAgeOwn    bool             `json:"maxAgeOwn"`
 	MaxBytes     int64            `json:"maxBytes"`
+	ImagesMax    int64            `json:"imagesMaxBytes"`
 	BuilderBytes int64            `json:"builderBytes"`
 }
 
@@ -496,5 +497,6 @@ type cacheRulesChange struct {
 	Limits    *map[string]int64 `json:"limits,omitempty"`
 	MaxAgeMs  *int64            `json:"maxAgeMs,omitempty"`
 	MaxBytes  *int64            `json:"maxBytes,omitempty"`
+	ImagesMax *int64            `json:"imagesMaxBytes,omitempty"`
 	Confirm   string            `json:"confirm,omitempty"`
 }

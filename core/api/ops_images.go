@@ -22,6 +22,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/image"
 	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
@@ -43,6 +44,10 @@ var setImagesTimeout = config.NewDuration("cache.images.timeout", 30*time.Second
 var setImagesKeepEvery = config.NewDuration("cache.images.keep_every", time.Minute,
 	config.Desc("Tell machines which images to keep", "How often every machine hears which images sleeping, paused and starting services need, so that no prune there removes them. Only sent when the list changed."),
 	config.UnitOf("ms"), config.Range(1000, 24*60*60*1000), config.IsAdvanced())
+
+var setImagesMax = config.NewInt("cache.images.max_bytes", 0,
+	config.Desc("Pulled images on each machine", "How much the pulled images of a machine may take. Over it, the ones nothing runs go, those pulled longest ago first; what a service or sandbox runs, or starts from again, always stays. Checked after builds and every cache.prune.interval. 0: no limit."),
+	config.UnitOf("bytes"), config.Range(0, 1<<50))
 
 // agentImages is the agent connection's image store (*agent.Client).
 type agentImages interface {
@@ -167,23 +172,7 @@ func (s *Server) keepImages(ctx context.Context, sent map[string]string) {
 		}
 		return
 	}
-	to := map[string]agentImages{}
-	if ai, ok := s.agent.(agentImages); ok {
-		to[nodes.ServerID] = ai
-	}
-	if s.nodes != nil {
-		list, err := s.nodes.List(ctx)
-		if err != nil && ctx.Err() == nil {
-			s.log.Warn("which images services need: listing the nodes", "err", err)
-		}
-		for _, n := range list {
-			if n.Server || n.State == "joining" || n.State == "unreachable" {
-				continue
-			}
-			to[n.ID] = agent.Over(s.nodes.Client(n.ID))
-		}
-	}
-	for node, ai := range to {
+	for node, ai := range s.imageStores(ctx) {
 		refs := imageRefs(slices.DeleteFunc(slices.Clone(needs), func(n deploy.ImageNeed) bool { return !n.On(node) }))
 		key := strings.Join(refs, "\n")
 		if was, ok := sent[node]; ok && was == key {
@@ -199,6 +188,82 @@ func (s *Server) keepImages(ctx context.Context, sent map[string]string) {
 		case ctx.Err() == nil:
 			s.log.Debug("tell a machine which images to keep (tried again)", "node", node, "err", err)
 		}
+	}
+}
+
+// imageStores are the image stores that answer, by machine.
+func (s *Server) imageStores(ctx context.Context) map[string]agentImages {
+	to := map[string]agentImages{}
+	if ai, ok := s.agent.(agentImages); ok {
+		to[nodes.ServerID] = ai
+	}
+	if s.nodes != nil {
+		list, err := s.nodes.List(ctx)
+		if err != nil && ctx.Err() == nil {
+			s.log.Warn("machines with images: listing the nodes", "err", err)
+		}
+		for _, n := range list {
+			if n.Server || n.State == "joining" || n.State == "unreachable" {
+				continue
+			}
+			to[n.ID] = agent.Over(s.nodes.Client(n.ID))
+		}
+	}
+	return to
+}
+
+// sweepImages holds every machine's pulled images to cache.images.max_bytes.
+// With dry it removes nothing and adds up what would go.
+func (s *Server) sweepImages(ctx context.Context, limit int64, dry bool) (n int, freed int64) {
+	if limit <= 0 || s.deploy == nil {
+		return 0, 0
+	}
+	if dry { // a page waits for it
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, link.SetCallTimeout.Get(s.cfg, config.Instance))
+		defer cancel()
+	}
+	needs, err := s.deploy.NeededImages(ctx)
+	if err != nil { // never prune blind
+		s.log.Warn("the limit for pulled images was not applied", "err", err)
+		return 0, 0
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for node, st := range s.imageStores(ctx) {
+		wg.Go(func() {
+			key := node // as prunes name it: the server's own machine is ""
+			if node == nodes.ServerID {
+				key = ""
+			}
+			if !dry {
+				if _, busy := imagePruning.LoadOrStore(key, true); busy {
+					return
+				}
+				defer imagePruning.Delete(key)
+			}
+			refs := imageRefs(slices.DeleteFunc(slices.Clone(needs), func(n deploy.ImageNeed) bool { return !n.On(node) }))
+			res, err := pruneImages(ctx, st, refs, setImagesPruneAge.Get(s.cfg, config.Instance), setImagesTimeout.Get(s.cfg, config.Instance), limit, dry, s.tellPrune(ctx, key))
+			mu.Lock()
+			n, freed = n+len(res.Removed), freed+res.ReclaimedBytes
+			mu.Unlock()
+			switch {
+			case err != nil && ctx.Err() == nil:
+				s.log.Warn("the limit for pulled images was not applied to a machine (tried again)", "node", node, "err", problemText(err))
+			case !dry && len(res.Removed) > 0:
+				s.log.Info("applied the limit for pulled images", "node", node, "removed", len(res.Removed), "freed_bytes", res.ReclaimedBytes)
+			}
+		})
+	}
+	wg.Wait()
+	return n, freed
+}
+
+// tellPrune sends a machine's prune to the open pages.
+func (s *Server) tellPrune(ctx context.Context, node string) func(ImagePruneProgress) {
+	return func(pr ImagePruneProgress) {
+		pr.Node = node
+		s.bus.PublishEphemeral(store.NewEvent(ctx, domain.TopicInstance, eventImagesPrune, pr.ID, pr))
 	}
 }
 
@@ -361,11 +426,7 @@ func (s *Server) registerImages() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			res, err := pruneImages(ctx, st, imageRefs(needs), setImagesPruneAge.Get(s.cfg, config.Instance), setImagesTimeout.Get(s.cfg, config.Instance), in.Body.DryRun,
-				func(pr ImagePruneProgress) {
-					pr.Node = node
-					s.bus.PublishEphemeral(store.NewEvent(ctx, domain.TopicInstance, eventImagesPrune, pr.ID, pr))
-				})
+			res, err := pruneImages(ctx, st, imageRefs(needs), setImagesPruneAge.Get(s.cfg, config.Instance), setImagesTimeout.Get(s.cfg, config.Instance), 0, in.Body.DryRun, s.tellPrune(ctx, node))
 			if err != nil {
 				return nil, err
 			}
@@ -463,7 +524,9 @@ type prunedImages struct {
 // meanwhile is skipped (the agent refuses it); another failure stops the
 // prune with what was removed so far kept. timeout bounds each agent call.
 // needed are kept too, unless the agent finds its disk still full at the end.
-func pruneImages(ctx context.Context, st agentImages, needed []string, minAge, timeout time.Duration, dryRun bool, send func(ImagePruneProgress)) (prunedImages, error) {
+// With a limit only as many go as bring all images under it, those pulled
+// longest ago first.
+func pruneImages(ctx context.Context, st agentImages, needed []string, minAge, timeout time.Duration, limit int64, dryRun bool, send func(ImagePruneProgress)) (prunedImages, error) {
 	lctx, cancel := context.WithTimeout(ctx, timeout)
 	list, err := st.Images(lctx)
 	cancel()
@@ -474,7 +537,17 @@ func pruneImages(ctx context.Context, st agentImages, needed []string, minAge, t
 	pr := ImagePruneProgress{ID: domain.NewID("imgprune"), State: "running"}
 	var todo []*agentv1.Image
 	kept, held := image.Kept(needed), false
+	var total int64
 	for _, im := range list {
+		total += int64(im.SizeBytes)
+	}
+	if limit > 0 {
+		list = slices.SortedStableFunc(slices.Values(list), func(a, b *agentv1.Image) int { return cmp.Compare(a.CreatedAtMs, b.CreatedAtMs) })
+	}
+	for _, im := range list {
+		if limit > 0 && total-pr.TotalBytes <= limit {
+			break
+		}
 		if im.InUse || time.Since(time.UnixMilli(im.CreatedAtMs)) < minAge {
 			continue
 		}
@@ -514,7 +587,7 @@ func pruneImages(ctx context.Context, st agentImages, needed []string, minAge, t
 		pr.Done++
 		pr.DoneBytes += int64(im.SizeBytes)
 	}
-	if held { // the agent knows its disk; one that does not know the list yet would take them all
+	if held && limit == 0 { // the agent knows its disk; one that does not know the list yet would take them all
 		kctx, cancel := context.WithTimeout(ctx, timeout)
 		err := st.KeepImages(kctx, needed)
 		if err == nil {

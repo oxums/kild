@@ -386,6 +386,7 @@ func (s *Server) cachePruneLoop(ctx context.Context) {
 		case <-t.C:
 		}
 		s.sweepLayers(ctx, true)
+		s.sweepImages(ctx, int64(setImagesMax.Get(s.cfg, config.Instance)), false)
 		list, err := s.st.ListProjects(ctx, store.ProjectFilter{}, store.Page{Limit: 100_000})
 		if err != nil {
 			s.log.Warn("scheduled build cache prune skipped", "err", err)

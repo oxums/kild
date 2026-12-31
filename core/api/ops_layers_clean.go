@@ -470,6 +470,7 @@ func (s *Server) armSweep() {
 		if !s.sweepLayers(c.ctx, false) && c.ctx.Err() == nil {
 			s.armSweep()
 		}
+		s.sweepImages(c.ctx, int64(setImagesMax.Get(s.cfg, config.Instance)), false)
 	})
 }
 
@@ -531,6 +532,7 @@ type LayerRulesView struct {
 	MaxAgeOwn     bool             `json:"maxAgeOwn" doc:"It is set here. False: a project has the server's."`
 	MaxBytes      int64            `json:"maxBytes" doc:"cache.layers.max_bytes: all layers of a machine. 0: the builder's own limit."`
 	BuilderBytes  int64            `json:"builderBytes" doc:"The builder's own limit (daemonKeepStorageMB)."`
+	ImagesMax     int64            `json:"imagesMaxBytes" doc:"cache.images.max_bytes: the pulled images of each machine. 0: no limit."`
 	SavedMaxBytes int64            `json:"savedMaxBytes" doc:"cache.prune.max_bytes: saved build caches of a project."`
 	Editable      bool             `json:"editable"`
 	Locked        string           `json:"locked,omitempty" doc:"Where the rules are set when not here: a file or an environment variable."`
@@ -567,7 +569,7 @@ func (s *Server) rulesView(ctx context.Context, project string) (*LayerRulesView
 		rules = []layers.Rule{}
 	}
 	out := &LayerRulesView{Rules: rules, Limits: map[string]int64{}, MaxAgeMs: setCachePruneMaxAge.Get(s.cfg, chain).Milliseconds(),
-		MaxBytes: int64(setLayersMax.Get(s.cfg, config.Instance)), SavedMaxBytes: int64(setCachePruneMaxBytes.Get(s.cfg, chain)), Editable: may}
+		MaxBytes: int64(setLayersMax.Get(s.cfg, config.Instance)), ImagesMax: int64(setImagesMax.Get(s.cfg, config.Instance)), SavedMaxBytes: int64(setCachePruneMaxBytes.Get(s.cfg, chain)), Editable: may}
 	for k, n := range limits {
 		out.Limits[string(k)] = n
 	}
@@ -598,6 +600,8 @@ type LayerRulesEffect struct {
 	Layers  int     `json:"layers"`
 	Bytes   int64   `json:"bytes"`
 	Items   []Layer `json:"items" nullable:"false" doc:"The largest of them that you can see."`
+	Images  int     `json:"images" doc:"Pulled images that go, on all machines."`
+	Pulled  int64   `json:"imageBytes" doc:"Their sizes."`
 	Confirm string  `json:"confirm,omitempty" doc:"They delete every layer but those a pin or a build holds: send this text as confirm to save them."`
 }
 
@@ -609,6 +613,7 @@ type LayerRulesChange struct {
 	Limits   *map[string]int64 `json:"limits,omitempty"`
 	MaxAgeMs *int64            `json:"maxAgeMs,omitempty" minimum:"0" doc:"cache.prune.max_age"`
 	MaxBytes *int64            `json:"maxBytes,omitempty" minimum:"0" doc:"cache.layers.max_bytes, only for the server."`
+	Images   *int64            `json:"imagesMaxBytes,omitempty" minimum:"0" doc:"cache.images.max_bytes, only for the server."`
 	Confirm  string            `json:"confirm,omitempty" doc:"Needed to save rules that delete every layer: the preview says what to send."`
 }
 
@@ -645,6 +650,12 @@ func (b *LayerRulesChange) changes() (map[string]any, error) {
 			return nil, fmt.Errorf("%w: maxBytes is for the whole server. For a project set limits", store.ErrInvalid)
 		}
 		out[setLayersMax.Key] = *b.MaxBytes
+	}
+	if b.Images != nil {
+		if b.ProjectID != "" {
+			return nil, fmt.Errorf("%w: imagesMaxBytes is for the whole server: pulled images belong to no project", store.ErrInvalid)
+		}
+		out[setImagesMax.Key] = *b.Images
 	}
 	for k, v := range out {
 		def, _ := config.Lookup(k)
@@ -731,6 +742,9 @@ func (s *Server) rulesEffect(ctx context.Context, b *LayerRulesChange) (*LayerRu
 	}
 	if everything && more && out.Layers > 0 {
 		out.Confirm = confirmAll
+	}
+	if b.ProjectID == "" {
+		out.Images, out.Pulled = s.sweepImages(ctx, int64(setImagesMax.Get(cfg, config.Instance)), true)
 	}
 	slices.SortStableFunc(out.Items, func(a, b Layer) int { return cmp.Compare(b.Bytes, a.Bytes) })
 	out.Items = out.Items[:min(len(out.Items), 50)]
@@ -893,7 +907,7 @@ func (s *Server) registerLayerCleaning() {
 
 	type saveRulesIn struct{ Body LayerRulesChange }
 	huma.Register(s.api, huma.Operation{OperationID: "set-cache-rules", Method: http.MethodPut, Path: "/v1/cache/rules", Tags: tags,
-		Summary: "Change the rules", Description: "Writes the settings cache.rules, cache.limits, cache.prune.max_age and cache.layers.max_bytes. Needs the right to manage the project, or the server. Applied a little later (cache.layers.sweep_delay)."},
+		Summary: "Change the rules", Description: "Writes the settings cache.rules, cache.limits, cache.prune.max_age, cache.layers.max_bytes and cache.images.max_bytes. Needs the right to manage the project, or the server. Applied a little later (cache.layers.sweep_delay)."},
 		func(ctx context.Context, in *saveRulesIn) (*struct{ Body LayerRulesView }, error) {
 			if err := s.saveRules(ctx, &in.Body); err != nil {
 				return nil, s.fail(err)

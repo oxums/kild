@@ -141,7 +141,7 @@ func init() {
 			return runCacheRules(cmd.Context(), c, project)
 		}}
 	rules.Flags().StringVar(&project, "project", "", "the rules of this project (id); default: the server's")
-	rules.Flags().StringVar(&set, "set", "", "a JSON file with rules, limits, maxAgeMs and maxBytes; - reads it from stdin")
+	rules.Flags().StringVar(&set, "set", "", "a JSON file with rules, limits, maxAgeMs, maxBytes and imagesMaxBytes; - reads it from stdin")
 	rules.Flags().StringVar(&clean.confirm, "confirm", "", `for scripts, when the rules delete every layer: "delete everything"`)
 
 	for _, c := range []*cobra.Command{layers, steps, cleanCmd, keep, rules} {
@@ -439,7 +439,7 @@ func runCacheRules(ctx context.Context, c *apiClient, project string) error {
 			out["maxAgeMs"] = v.MaxAgeMs
 		}
 		if project == "" {
-			out["maxBytes"] = v.MaxBytes
+			out["maxBytes"], out["imagesMaxBytes"] = v.MaxBytes, v.ImagesMax
 		}
 		return printJSON(out)
 	}
@@ -458,6 +458,9 @@ func runCacheRules(ctx context.Context, c *apiClient, project string) error {
 	}
 	if n := cmp.Or(v.MaxBytes, v.BuilderBytes); n > 0 && project == "" {
 		stdout.step("total", gNone, "at most "+humanBytes(n))
+	}
+	if v.ImagesMax > 0 && project == "" {
+		stdout.step("images", gNone, "at most "+humanBytes(v.ImagesMax)+" of pulled images on each machine")
 	}
 	return nil
 }
@@ -479,11 +482,13 @@ func setCacheRules(ctx context.Context, c *apiClient, project, file, words strin
 		return &cliError{What: "Can't read the rules", Why: err.Error(), Fix: "Start from the ones there are:", Cmd: "kild cache rules --json", Code: "bad_flag"}
 	}
 	if body.ProjectID = project; project != "" {
-		body.MaxBytes = nil // only the server has one
+		body.MaxBytes, body.ImagesMax = nil, nil // only the server has them
 	}
 	var e struct {
 		Layers  int    `json:"layers"`
 		Bytes   int64  `json:"bytes"`
+		Images  int    `json:"images"`
+		Pulled  int64  `json:"imageBytes"`
 		Confirm string `json:"confirm"`
 	}
 	if err := c.do(ctx, http.MethodPost, "/v1/cache/rules/preview", nil, body, &e); err != nil {
@@ -491,6 +496,9 @@ func setCacheRules(ctx context.Context, c *apiClient, project, file, words strin
 	}
 	if e.Layers > 0 {
 		stderr.step("cache", gWarn, fmt.Sprintf("These rules delete %d layers now (%s)", e.Layers, humanBytes(e.Bytes)))
+	}
+	if e.Images > 0 {
+		stderr.step("images", gWarn, fmt.Sprintf("They remove %d unused pulled images now (%s)", e.Images, humanBytes(e.Pulled)))
 	}
 	switch {
 	case e.Confirm != "" && words == e.Confirm:
@@ -500,9 +508,9 @@ func setCacheRules(ctx context.Context, c *apiClient, project, file, words strin
 		if err := confirmDanger("deleting every layer", e.Confirm, ""); err != nil {
 			return err
 		}
-	case e.Layers > 0 && !flagYes:
+	case e.Layers+e.Images > 0 && !flagYes:
 		if !interactive() {
-			return &cliError{What: "Rules that delete layers need confirmation", Why: "There is no terminal to ask in.", Fix: "Confirm with --yes.", Code: "confirmation_required"}
+			return &cliError{What: "Rules that delete something need confirmation", Why: "There is no terminal to ask in.", Fix: "Confirm with --yes.", Code: "confirmation_required"}
 		}
 		if ok, err := confirm("rules", "Save them?", false); err != nil || !ok {
 			if err == nil {

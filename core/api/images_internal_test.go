@@ -65,7 +65,7 @@ func TestPruneImagesProgress(t *testing.T) {
 		{Ref: "box", SizeBytes: 300, CreatedAtMs: old, Namespace: "kild-gvisor"},
 	}, fail: map[string]error{"raced": connect.NewError(connect.CodeFailedPrecondition, errors.New("in use"))}}
 	var got []ImagePruneProgress
-	res, err := pruneImages(context.Background(), f, nil, time.Minute, time.Second, false, func(p ImagePruneProgress) { got = append(got, p) })
+	res, err := pruneImages(context.Background(), f, nil, time.Minute, time.Second, 0, false, func(p ImagePruneProgress) { got = append(got, p) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,13 +79,34 @@ func TestPruneImagesProgress(t *testing.T) {
 
 	f.fail["a"] = connect.NewError(connect.CodeUnavailable, errors.New("containerd down"))
 	got = nil
-	if _, err := pruneImages(context.Background(), f, nil, time.Minute, time.Second, false, func(p ImagePruneProgress) { got = append(got, p) }); err == nil || got[len(got)-1].State != "failed" || got[len(got)-1].Error == "" {
+	if _, err := pruneImages(context.Background(), f, nil, time.Minute, time.Second, 0, false, func(p ImagePruneProgress) { got = append(got, p) }); err == nil || got[len(got)-1].State != "failed" || got[len(got)-1].Error == "" {
 		t.Fatalf("failure: err %v, progress %+v", err, got)
 	}
 
 	f.removed = nil
-	if res, err := pruneImages(context.Background(), f, nil, time.Minute, time.Second, true, func(ImagePruneProgress) { t.Fatal("dry run sent progress") }); err != nil || len(res.Removed) != 3 || len(f.removed) != 0 {
+	if res, err := pruneImages(context.Background(), f, nil, time.Minute, time.Second, 0, true, func(ImagePruneProgress) { t.Fatal("dry run sent progress") }); err != nil || len(res.Removed) != 3 || len(f.removed) != 0 {
 		t.Fatalf("dry run %+v %v %v", res, err, f.removed)
+	}
+}
+
+// A limit takes the unused images pulled longest ago, and no more than it has to.
+func TestPruneImagesToLimit(t *testing.T) {
+	at := func(h int) int64 { return time.Now().Add(-time.Duration(h) * time.Hour).UnixMilli() }
+	list := []*agentv1.Image{
+		{Ref: "large-new", SizeBytes: 500, CreatedAtMs: at(1)},
+		{Ref: "runs", SizeBytes: 300, InUse: true, CreatedAtMs: at(9)},
+		{Ref: "docker.io/library/sleeps:1", SizeBytes: 100, CreatedAtMs: at(8)},
+		{Ref: "middle", SizeBytes: 60, CreatedAtMs: at(5)},
+		{Ref: "oldest", SizeBytes: 50, CreatedAtMs: at(7)},
+	}
+	for limit, want := range map[int64][]string{2000: {}, 1010: {}, 1000: {"oldest"}, 900: {"oldest", "middle"}, 1: {"oldest", "middle", "large-new"}} {
+		for _, dry := range []bool{true, false} {
+			f := &fakeImages{list: list, last: []string{"never asked for"}}
+			res, err := pruneImages(context.Background(), f, []string{"sleeps:1"}, time.Minute, time.Second, limit, dry, func(ImagePruneProgress) {})
+			if err != nil || !slices.Equal(res.Removed, want) || !dry && len(f.removed) != len(want) {
+				t.Errorf("limit %d, dry %v: %v (removed %v), want %v, %v", limit, dry, res.Removed, f.removed, want, err)
+			}
+		}
 	}
 }
 
@@ -100,12 +121,12 @@ func TestPruneKeepsNeededImages(t *testing.T) {
 	}
 	needs := []deploy.ImageNeed{{Image: "grafana/grafana", ResourceID: "r1", Name: "grafana", State: "sleeping"}, {Image: "sha256:2", ResourceID: "r2", Name: "app", State: "paused"}}
 	f := &fakeImages{list: list}
-	res, err := pruneImages(context.Background(), f, imageRefs(needs), time.Minute, time.Second, false, func(ImagePruneProgress) {})
+	res, err := pruneImages(context.Background(), f, imageRefs(needs), time.Minute, time.Second, 0, false, func(ImagePruneProgress) {})
 	if err != nil || !slices.Equal(res.Removed, []string{"docker.io/library/old:1"}) || len(f.kept) != 2 {
 		t.Fatalf("removed %v, told the agent to keep %v, err %v", res.Removed, f.kept, err)
 	}
 	f = &fakeImages{list: list, last: []string{"docker.io/grafana/grafana:latest"}}
-	if res, _ = pruneImages(context.Background(), f, imageRefs(needs), time.Minute, time.Second, false, func(ImagePruneProgress) {}); len(res.Removed) != 2 {
+	if res, _ = pruneImages(context.Background(), f, imageRefs(needs), time.Minute, time.Second, 0, false, func(ImagePruneProgress) {}); len(res.Removed) != 2 {
 		t.Fatalf("a full disk: removed %v", res.Removed)
 	}
 	v := toNodeImages(list, nil, needs)

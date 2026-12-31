@@ -484,8 +484,8 @@ func (s *Server) annotateQuota(ctx context.Context, e *domain.Environment, pr *d
 	}
 }
 
-// withConfig is r with one config key set (a copy).
-func withConfig(r *domain.Resource, key string, v float64) *domain.Resource {
+// withConfig is r with one config key set, or without it for nil (a copy).
+func withConfig(r *domain.Resource, key string, v any) *domain.Resource {
 	var spec map[string]any
 	_ = json.Unmarshal(r.Spec, &spec)
 	if spec == nil {
@@ -496,7 +496,9 @@ func withConfig(r *domain.Resource, key string, v float64) *domain.Resource {
 	if cfg == nil {
 		cfg = map[string]any{}
 	}
-	cfg[key] = v
+	if cfg[key] = v; v == nil {
+		delete(cfg, key)
+	}
 	spec["config"] = cfg
 	c := *r
 	c.Spec = mustJSON(spec)

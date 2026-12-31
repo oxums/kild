@@ -77,6 +77,9 @@ func (e *Engine) nodeTitle(node string) string {
 	return node
 }
 
+// CmdArg is cmdArg for the messages of core/api.
+func CmdArg(s string) string { return cmdArg(s) }
+
 // cmdArg is a name as a shell takes it, for the commands in messages.
 func cmdArg(s string) string {
 	if s != "" && !strings.ContainsAny(s, " \t'\"$`\\&|;<>()*?#!") {

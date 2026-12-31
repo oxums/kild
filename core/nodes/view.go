@@ -550,6 +550,8 @@ type Option struct {
 	Region string `json:"region,omitempty"`
 	Usable bool   `json:"usable" doc:"It takes new work now."`
 	Reason string `json:"reason,omitempty" doc:"Why it takes none."`
+	// NoPorts is the exception, so that is what is said.
+	NoPorts bool `json:"noPorts,omitempty" doc:"It carries no public ports of services that run elsewhere."`
 }
 
 // Names lists the nodes for a picker, oldest first; empty while no machine joined.
@@ -560,7 +562,7 @@ func (s *Service) Names() []Option {
 	defer s.mu.Unlock()
 	for _, id := range ids {
 		if m := s.members[id]; m != nil {
-			o := Option{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch, Region: m.rec.Region}
+			o := Option{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch, Region: m.rec.Region, NoPorts: !m.rec.carries()}
 			st, _ := s.status(m)
 			if o.Usable = st == StateReady; !o.Usable {
 				o.Reason = "It is " + stateWord(st)

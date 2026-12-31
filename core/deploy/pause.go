@@ -37,6 +37,11 @@ const msgResuming = "Resuming: starting it again"
 // command runs on resume); a paused one that ran goes in as stepPreDeployed.
 const stepUnstarted = "unstarted"
 
+// NeverRan reports whether a paused deployment starts for the first time when somebody resumes it.
+func NeverRan(d *domain.Deployment) bool {
+	return d.State == domain.DeployPaused && d.Step == stepUnstarted
+}
+
 // pausedOf is the resource's paused deployment other than skip (nil: none).
 func (e *Engine) pausedOf(ctx context.Context, envID, resID, skip string) (*domain.Deployment, error) {
 	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, ResourceID: resID, States: []domain.DeploymentState{domain.DeployPaused}}, store.Page{Limit: 10})

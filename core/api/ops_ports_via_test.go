@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,7 +33,9 @@ import (
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
 	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	cfake "github.com/lu2000luk/kild/plugins/container/fake"
 	dnsfake "github.com/lu2000luk/kild/plugins/dns/fake"
+	nfake "github.com/lu2000luk/kild/plugins/network/fake"
 )
 
 // Public ports through another server and who gets to them (D436, D437). The
@@ -95,6 +98,7 @@ func (n *internet) dial(who, from, proto, to string, question []byte) (met strin
 // machine is one on this Internet. Its first address is where its own connections come from.
 func (n *internet) machine(name string, addresses ...string) func(*nodetest.Machine) {
 	return func(m *nodetest.Machine) {
+		m.Arch.Store(runtime.GOARCH)                              // it can run what the server runs
 		if m.Addresses = addresses; addresses[0] == hereAddress { // behind the server's own router
 			m.Addresses = []string{"192.168.1.7"}
 		}
@@ -153,14 +157,25 @@ func (n *internet) questions(to string) (out []string) {
 }
 
 // viaHarness is a Kild on hereAddress with fakes that can deploy. The checks of open ports run when a test says so.
-func viaHarness(t *testing.T) (*harness, *client, *internet) {
-	h := nodeHarness(t)
+func viaHarness(t *testing.T, opts ...func(*api.Options)) (*harness, *client, *internet) {
+	h := nodeHarness(t, opts...)
 	for k, v := range map[string]any{"mesh.check.interval": 200, "dns.address.ipv4": hereAddress, "net.ports.via.check_interval": 86_400_000, "net.ports.via.failures": 1, "net.ports.test_timeout": 200, "placement.recheck": 1000} {
 		if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, k, v, ""); err != nil {
 			t.Fatal(k, err)
 		}
 	}
+	// What a node's check asks for: one that has it takes services once it is not cordoned.
+	h.as("c/container", cfake.New, "netns", "volume.dir")
+	h.as("c/gvisor", cfake.New, "netns", "volume.dir", "sandbox")
+	h.as("net/bridge", nfake.New)
 	h.fakes()
+	if len(opts) > 0 { // withAgent
+		for kind, id := range map[string]string{"c": "agent:container", "net": "agent:bridge", "v": "agent:dir"} {
+			if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "deploy.instance."+kind, id, ""); err != nil {
+				t.Fatal(kind, err)
+			}
+		}
+	}
 	n := &internet{waits: map[string][2][]byte{}, taken: map[string]string{}, shut: map[string]bool{}, other: map[string]bool{}, lies: map[string]uint32{}, hangs: map[string]bool{}}
 	h.api.AskPorts(func(_ context.Context, proto string, to netip.AddrPort, question []byte) (string, []byte, error) {
 		met, answer := n.dial("server", hereAddress, proto, to.String(), question)
@@ -356,6 +371,41 @@ func TestViaProbesTheWantedPort(t *testing.T) {
 	if got = owner.portServers(id, 25565, "")["berlin"]; got.State != "not_reached" || !strings.Contains(got.Reason, "was answered by something else") {
 		t.Errorf("a proxy that takes every connection: %+v", got)
 	}
+}
+
+// TestLeavingServerComesLast: people get to a server that is being emptied, but it
+// is about to be switched off, so it is not the one to offer. One that only takes
+// no new work is as good as any.
+func TestLeavingServerComesLast(t *testing.T) {
+	_, owner, n := viaHarness(t)
+	owner.joins(n, "berlin", berlinAddress)
+	owner.joins(n, "rome", romeAddress)
+	id, _ := owner.stageService(owner.project("shop").Environment.ID, "game")
+	first := func() portServer {
+		t.Helper()
+		var v struct{ Items []portServer }
+		owner.ok("GET", "/v1/resources/"+id+"/ports/servers?port=25565", nil, &v)
+		for _, s := range v.Items {
+			if !s.RunsHere {
+				return s
+			}
+		}
+		t.Fatal("no other server")
+		return portServer{}
+	}
+	was := first() // the nearer one
+	if was.State != "reached" || was.Reason != "" {
+		t.Errorf("before: %+v", was)
+	}
+	owner.ok("POST", "/v1/nodes/"+was.Name+"/drain?confirm=true", nil, nil)
+	if got := first(); got.Name == was.Name {
+		t.Errorf("while %s is emptied: %+v", was.Name, got)
+	}
+	got := owner.portServers(id, 25565, "")[was.Name]
+	if got.State != "reached" || !got.Usable || got.Command != "kild nodes uncordon "+was.Name {
+		t.Errorf("%s: %+v", was.Name, got)
+	}
+	says(t, was.Name, got.Reason, was.Name+" is being emptied")
 }
 
 // TestNotCheckedFromSameAddress (edge 4): both machines stand behind one router,
@@ -906,6 +956,13 @@ func TestViaConflict(t *testing.T) {
 	if got := bob.waitPort(id, "where alice opened it", func(p routePort) bool { return p.ViaName == "berlin" }); got.Address == first.Address {
 		t.Errorf("the port: %+v", got)
 	}
+
+	// Carol sends it home, and alice, who has nothing staged, to berlin again.
+	carol, _ := h.member(owner, p, "carol@example.com", "editor")
+	carol.ok("POST", changes, portChange(id, viaPort(25565, "")), nil)
+	owner.waitPort(id, "home", func(p routePort) bool { return p.ViaName == "" })
+	owner.ok("POST", changes, portChange(id, viaPort(25565, "berlin")), nil)
+	owner.waitPort(id, "on berlin again", func(p routePort) bool { return p.ViaName == "berlin" })
 }
 
 // TestPortTakenMeanwhile: a port that a service gave away does not come back with an older version of it, nor does

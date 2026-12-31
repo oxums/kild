@@ -715,7 +715,7 @@ func (e *Engine) applySplits(ctx context.Context, tables map[string]*ingressv1.R
 				continue
 			}
 			keep := r.Stable
-			if r.Target >= 500 {
+			if r.takesPorts() {
 				keep = r.ID
 			}
 			var eps []*ingressv1.Endpoint
@@ -729,6 +729,18 @@ func (e *Engine) applySplits(ctx context.Context, tables map[string]*ingressv1.R
 			}
 		}
 	}
+}
+
+// takesPorts reports whether connections to public ports go to the new version: one port is all or nothing.
+func (r *Rollout) takesPorts() bool { return r.Target >= 500 }
+
+// PortsWait reports whether a release keeps the public ports with the version before deployment id for now.
+func (e *Engine) PortsWait(ctx context.Context, id string) (bool, error) {
+	r, err := e.GetRollout(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && !r.takesPorts(), err
 }
 
 // newer reports a deployment newer than r's among eps: a later rolling

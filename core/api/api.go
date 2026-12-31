@@ -226,6 +226,7 @@ type Server struct {
 	fleet      *deploy.Fleet // which machine runs what (ops_placement.go, D356)
 	routers    *nodeRouters  // of nodes that accept public traffic or carry ports (ops_routers.go)
 	probes     *portProbes   // whether people outside get to the public ports (port_probes.go)
+	switches   portSwitches  // services on their way to the server their port opens on (ops_ports_switch.go)
 	pulls      nodePulls
 	// behindProxy is the host a request came to through Cloudflare, so other
 	// machines reach only the web there (nodeProxied).
@@ -282,6 +283,7 @@ func New(o Options) (*Server, error) {
 	s.deploy = s.newEngine()
 	s.routers = newNodeRouters(s)
 	s.probes = newPortProbes(s)
+	s.switches.live = map[string]*PortSwitch{}
 	s.deploy.SetNodeRouters(s.routers)
 	s.initTelemetry()
 	s.comps = newComponentHistory(s.cfg)

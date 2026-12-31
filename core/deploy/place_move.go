@@ -364,7 +364,7 @@ func (e *Engine) targets(ctx context.Context, p *MovePlan, mounts []Mount) error
 		if err != nil {
 			return err
 		}
-		r.Replicas, r.Regions = 1, nil
+		r.Replicas, r.Regions, r.Nodes = 1, nil, nil // from then on it runs where its volume is, whatever its settings name
 		req, nodes = r.Request, ns
 	} else {
 		req, nodes = placement.Request{Replicas: 1}, e.fleet.List()

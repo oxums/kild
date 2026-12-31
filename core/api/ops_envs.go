@@ -440,7 +440,7 @@ func (s *Server) viewCtxTx(ctx context.Context, ops store.Ops, e *domain.Environ
 	if err != nil {
 		return nil, err
 	}
-	return &viewCtx{envID: e.ID, head: head.Number, doc: head.Document, applied: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, routes: s.deploy.RouteErrors, ports: s.deploy.RoutePorts, inline: s.inlineMax(), defPort: deploy.DefaultPort(s.cfg, e.ProjectID, e.ID),
+	return &viewCtx{envID: e.ID, head: head.Number, doc: head.Document, applied: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, routes: s.deploy.RouteErrors, ports: s.deploy.RoutePorts, switched: s.switches.of, inline: s.inlineMax(), defPort: deploy.DefaultPort(s.cfg, e.ProjectID, e.ID),
 		vols: s.volumeUsages(e.ID)}, nil
 }
 

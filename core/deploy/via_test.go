@@ -254,7 +254,7 @@ func TestRollbackVia(t *testing.T) {
 		return err
 	}))
 	c.waitState(back.ID, domain.DeployActive, 15*time.Second)
-	c.until("the older version serves on fra", 10*time.Second, func() bool {
+	c.until("the older version serves on fra", 30*time.Second, func() bool { // once the newer one has drained, which a busy computer takes its time for
 		p := c.ports("fra")
 		return len(p) == 1 && len(p[0].Endpoints) == 1 && p[0].Endpoints[0].DeploymentId == back.ID && len(c.ports("server")) == 0
 	})

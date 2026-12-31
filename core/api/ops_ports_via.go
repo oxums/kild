@@ -389,6 +389,7 @@ type PortServer struct {
 	Current   bool       `json:"current" doc:"By the newest settings the port is open there now."`
 	RunsHere  bool       `json:"runsHere" doc:"The service runs there, so its traffic does not cross the network between the servers."`
 	Address   string     `json:"address,omitempty" doc:"Where people would connect: host:port, or only the host while no port is given. Missing while Kild does not know it."`
+	CannotRun string     `json:"cannotRun,omitempty" doc:"Why the service itself cannot run there, so switch-port-server is refused. Missing: it can, or nothing of it runs."`
 	Reason    string     `json:"reason,omitempty"`
 	Fix       string     `json:"fix,omitempty"`
 	Command   string     `json:"command,omitempty" doc:"The command that fixes it."`
@@ -398,25 +399,12 @@ type PortServer struct {
 	CheckedAt *time.Time `json:"checkedAt,omitempty" doc:"When it was tried."`
 }
 
-// runsOn are the machines a service's replicas are on: this one while none is placed.
-func (s *Server) runsOn(resID string) []string {
-	var out []string
-	for _, r := range s.fleet.Book.All() {
-		if r.ResourceID == resID && r.Replica >= 0 && r.Node != "" && !slices.Contains(out, r.Node) {
-			out = append(out, r.Node)
-		}
-	}
-	if len(out) == 0 {
-		return []string{placement.Server}
-	}
-	return out
-}
-
 // portServers looks which servers a port could open on, best first: those people
-// get to, then those in the service's region, then the shortest way to it. port 0
-// is one that is not picked yet. again: earlier answers do not count.
-func (s *Server) portServers(ctx context.Context, e *domain.Environment, r *domain.Resource, id string, k portKey, again, admin bool) []PortServer {
-	homes, age := s.runsOn(id), setViaCheckAge.Get(s.cfg, config.Instance)
+// get to, then those in the service's region, then the shortest way to it. One that is being
+// emptied comes behind them. port 0 is one that is not picked yet. homes: where the
+// service runs. only: look at this server alone, "" for all. again: earlier answers do not count.
+func (s *Server) portServers(ctx context.Context, e *domain.Environment, r *domain.Resource, homes []string, k portKey, only string, again, admin bool) []PortServer {
+	age := setViaCheckAge.Get(s.cfg, config.Instance)
 	cur, isOpen := viasOf(r)[k]
 	at := func(host string) string {
 		if host == "" || k.port == 0 {
@@ -442,8 +430,15 @@ func (s *Server) portServers(ctx context.Context, e *domain.Environment, r *doma
 	here := PortServer{ID: placement.Server, Name: placement.Server, Region: placement.SetServerRegion.Get(s.cfg, config.Instance), Current: isOpen && cur == "", RunsHere: slices.Contains(homes, placement.Server), Direct: true}
 	list, _ := s.nodes.Places()
 	out := make([]PortServer, len(list)+1)
+	leaving := map[string]bool{}
+	for _, p := range list {
+		leaving[p.ID] = p.Draining
+	}
 	var wg sync.WaitGroup
 	wg.Go(func() {
+		if only != "" && only != placement.Server {
+			return
+		}
 		host := s.hostHere(e, r, k)
 		here.Address = at(host)
 		if s.away(&here, homes); here.State == "" {
@@ -459,6 +454,9 @@ func (s *Server) portServers(ctx context.Context, e *domain.Environment, r *doma
 		out[0] = here
 	})
 	for i, p := range list {
+		if only != "" && only != p.ID {
+			continue
+		}
 		wg.Go(func() {
 			c := PortServer{ID: p.ID, Name: p.Name, Region: p.Region, Current: isOpen && cur == p.ID, RunsHere: slices.Contains(homes, p.ID), Direct: true}
 			switch {
@@ -475,12 +473,16 @@ func (s *Server) portServers(ctx context.Context, e *domain.Environment, r *doma
 				if s.away(&c, homes); c.State == "" {
 					probe(&c)
 				}
+				if p.Draining && c.State == portReached {
+					c.Reason, c.Fix, c.Command = p.Name+" is being emptied, and once it is off nobody gets to its ports", "Take it only if it stays on", "kild nodes uncordon "+p.Name
+				}
 			}
 			c.Address = at(s.routers.portAddress(p)) // after the check: of several addresses, the one it got to
 			out[i+1] = c
 		})
 	}
 	wg.Wait()
+	out = slices.DeleteFunc(out, func(c PortServer) bool { return c.ID == "" }) // not looked at
 	near := map[string]bool{}
 	for i := range out {
 		c := &out[i]
@@ -491,12 +493,14 @@ func (s *Server) portServers(ctx context.Context, e *domain.Environment, r *doma
 	}
 	rank := func(c PortServer) int {
 		switch {
+		case !c.Usable:
+			return 3
+		case leaving[c.ID]: // somebody is about to switch it off
+			return 2
 		case c.State == portReached:
 			return 0
-		case c.Usable:
-			return 1
 		}
-		return 2
+		return 1
 	}
 	far := func(c PortServer) int { // a way nobody measured is no short one
 		switch {
@@ -538,7 +542,7 @@ func (s *Server) away(c *PortServer, homes []string) {
 		c.State, c.Reason, c.Fix, c.Command, c.On = portOffline, c.Name+" cannot send anything to the server the service runs on. "+best.Reason, best.Fix, best.Command, best.On
 	case mesh.Unknown: // the network between the servers is off, or one of the two is away
 		node := c.ID
-		if node == placement.Server {
+		if node == placement.Server && len(homes) > 0 {
 			node = homes[0]
 		}
 		var pb *nodes.Problem
@@ -575,7 +579,8 @@ func (s *Server) registerPortServers() {
 	}
 	type portServersOut struct {
 		Body struct {
-			Items []PortServer `json:"items" nullable:"false" doc:"Best first. The first one that is usable is the one to offer."`
+			Items   []PortServer `json:"items" nullable:"false" doc:"Best first. The first one that is usable is the one to offer."`
+			Running bool         `json:"running" doc:"The service runs, so it can also go to the server (switch-port-server). false: set where it runs (config.placement) in its settings instead."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "list-port-servers", Method: http.MethodGet, Path: "/v1/resources/{id}/ports/servers", Tags: []string{"Networking"},
@@ -594,13 +599,23 @@ func (s *Server) registerPortServers() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			where, running, err := s.deploy.Elsewhere(ctx, e.ID, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
 			out, admin := &portServersOut{}, s.isAdmin(ctx, p)
 			out.Body.Items, err = inTurn(ctx, s.probes, p.UserID(), func() []PortServer {
-				return s.portServers(context.WithoutCancel(ctx), e, r, in.ID, portKey{in.Kind, in.Port}, in.Check, admin)
+				return s.portServers(context.WithoutCancel(ctx), e, r, where.On, portKey{in.Kind, in.Port}, "", in.Check, admin)
 			})
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			for i := range out.Body.Items {
+				if c := &out.Body.Items[i]; running && !c.RunsHere {
+					c.CannotRun = cmp.Or(where.No, where.Why[c.ID])
+				}
+			}
+			out.Body.Running = running
 			return out, nil
 		})
 }

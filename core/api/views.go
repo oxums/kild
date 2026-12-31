@@ -183,6 +183,8 @@ type ResourceView struct {
 	RouteErrors []deploy.RouteError `json:"routeErrors,omitempty" doc:"Routes of this service its router can't serve now: a TCP/UDP port that can't be opened (in use, no privilege), a route left out as invalid, web routes the router can't load. Each says what to do. Live: routes.status events."`
 	// RoutePorts: the states of its public TCP/UDP ports a running deployment serves (D98); live as routes.status.
 	RoutePorts []deploy.RoutePort `json:"routePorts,omitempty" doc:"States of the public TCP/UDP ports a running deployment serves: listening, no running replica, asleep, starting (the app does not listen yet), the app not answering, a name that leads to Cloudflare's proxy or a tunnel, or an error, with what the router saw. A port of the settings that is missing is not deployed or not running. Live: routes.status events."`
+	// PortSwitch: it is on its way to the server that one of its public ports opens on (D438).
+	PortSwitch *PortSwitch `json:"portSwitch,omitempty" doc:"The service is on its way to another server, on which this public port opens next (switch-port-server). Live: port.switch.updated events."`
 }
 
 // ResourceHA is a resource's place in a high-availability group.
@@ -403,18 +405,19 @@ var defaultIcon = domain.Icon{Kind: domain.IconLucide, Value: "box"}
 
 // viewCtx is what resource views are built from, read once per request.
 type viewCtx struct {
-	envID   string
-	head    int64 // revision number of doc
-	doc     *domain.Document
-	applied *domain.Document // the head revision's document, also when doc is a draft (ResourceView.Applied)
-	layout  map[string]domain.Position
-	latest  map[string]*domain.Deployment
-	serving map[string]*domain.Deployment
-	restart func(resID string) bool                // restarting now (fake backend)
-	routes  func(resID string) []deploy.RouteError // what its router can't serve (D78)
-	ports   func(resID string) []deploy.RoutePort  // its public TCP/UDP ports' states (D98)
-	inline  int64                                  // file content up to this size comes with the view (ui.files.inline_max_bytes)
-	defPort int                                    // deploy.service.default_port: a service's PORT when it sets none
+	envID    string
+	head     int64 // revision number of doc
+	doc      *domain.Document
+	applied  *domain.Document // the head revision's document, also when doc is a draft (ResourceView.Applied)
+	layout   map[string]domain.Position
+	latest   map[string]*domain.Deployment
+	serving  map[string]*domain.Deployment
+	restart  func(resID string) bool                // restarting now (fake backend)
+	routes   func(resID string) []deploy.RouteError // what its router can't serve (D78)
+	ports    func(resID string) []deploy.RoutePort  // its public TCP/UDP ports' states (D98)
+	switched func(resID string) *PortSwitch         // it goes to another server (D438)
+	inline   int64                                  // file content up to this size comes with the view (ui.files.inline_max_bytes)
+	defPort  int                                    // deploy.service.default_port: a service's PORT when it sets none
 
 	hostDoc *domain.Document // doc that hosts was computed for
 	hosts   map[string]string
@@ -498,6 +501,9 @@ func (v *viewCtx) resource(id string, r *domain.Resource) ResourceView {
 	}
 	if v.ports != nil {
 		out.RoutePorts = v.ports(id)
+	}
+	if v.switched != nil {
+		out.PortSwitch = v.switched(id)
 	}
 	return out
 }
@@ -861,7 +867,7 @@ func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.En
 		}
 		e := *env
 		e.HeadRevision = head.Number
-		vc = &viewCtx{envID: env.ID, head: head.Number, doc: head.Document, applied: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, routes: s.deploy.RouteErrors, ports: s.deploy.RoutePorts, inline: s.inlineMax(), defPort: deploy.DefaultPort(s.cfg, env.ProjectID, env.ID),
+		vc = &viewCtx{envID: env.ID, head: head.Number, doc: head.Document, applied: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, routes: s.deploy.RouteErrors, ports: s.deploy.RoutePorts, switched: s.switches.of, inline: s.inlineMax(), defPort: deploy.DefaultPort(s.cfg, env.ProjectID, env.ID),
 			vols: s.volumeUsages(env.ID)}
 		if !contents {
 			vc.inline = -1

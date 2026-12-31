@@ -136,6 +136,7 @@ func (s *Server) startNodes(ctx context.Context) {
 		s.log.Error("the network between nodes stays as it is until kild restarts", "err", err)
 	}
 	s.wg.Go(func() { s.probes.run(ctx) }) // whether people outside get to the public ports (port_probes.go)
+	s.wg.Go(func() { s.followSwitches(ctx) })
 }
 
 // nodeHost is where machines most likely reach this server: the dashboard's

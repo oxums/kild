@@ -646,6 +646,7 @@ func nameStep(host, ip string, proxied bool, err error) PortCheck {
 
 func (s *Server) registerPorts() {
 	s.registerPortServers()
+	s.registerPortSwitch()
 	tags := []string{"Networking"}
 	type portsOut struct {
 		Body struct {

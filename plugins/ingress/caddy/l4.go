@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/netx"
+	"github.com/lu2000luk/kild/core/portprobe"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -163,6 +164,7 @@ func addrString(a net.Addr) string {
 
 type l4Proxy struct {
 	ln    net.Listener
+	free  func() // tells core/portprobe that the port is closed
 	addrs []string
 	route atomic.Pointer[ingressv1.L4Route]
 	opts  atomic.Pointer[l4Opts]
@@ -216,12 +218,16 @@ func (s *l4Set) apply(o l4Opts, routes []*ingressv1.L4Route) {
 		s.byID[rt.Id] = port
 		p := s.proxies[port]
 		if p == nil {
-			ln, err := netx.Listen("tcp", net.JoinHostPort(o.bind, strconv.Itoa(int(port))))
+			var ln net.Listener
+			free, err := portprobe.Hold("tcp", int(port), func() (err error) {
+				ln, err = netx.Listen("tcp", net.JoinHostPort(o.bind, strconv.Itoa(int(port))))
+				return err
+			})
 			if err != nil {
 				s.errs[rt.Id] = listenHint("tcp", port, err)
 				continue
 			}
-			p = &l4Proxy{ln: ln, addrs: netx.Addrs(ln), done: make(chan struct{}), conns: map[net.Conn]struct{}{}}
+			p = &l4Proxy{ln: ln, free: free, addrs: netx.Addrs(ln), done: make(chan struct{}), conns: map[net.Conn]struct{}{}}
 			p.route.Store(rt)
 			p.opts.Store(&o)
 			s.proxies[port] = p
@@ -272,6 +278,7 @@ func (p *l4Proxy) close() {
 	close(p.done)
 	if p.ln != nil { // nil: a server name on the HTTPS port
 		_ = p.ln.Close()
+		p.free()
 	}
 	p.mu.Lock()
 	p.closed = true
@@ -333,10 +340,18 @@ func (p *l4Proxy) splice(c net.Conn) {
 		return
 	}
 	defer p.untrack(c)
+	rt, o := p.route.Load(), p.opts.Load()
+	var head []byte // what the client said before it was clear that it is one
+	if d := portprobe.At("tcp", int(rt.Port)); d != nil {
+		answered, read := d.Meet(c)
+		if answered {
+			return // Kild asked whether people get here (D437): nothing for the app
+		}
+		head = read
+	}
 	p.st.conns.Add(1)
 	p.st.active.Add(1)
 	defer p.st.active.Add(-1)
-	rt, o := p.route.Load(), p.opts.Load()
 	eps := liveEndpoints(rt.Endpoints)
 	if len(eps) == 0 {
 		p.st.refused.Add(1)
@@ -362,6 +377,11 @@ func (p *l4Proxy) splice(c net.Conn) {
 	defer p.untrack(up)
 	if rt.ProxyProtocol && rt.Protocol != "udp" {
 		if _, err := up.Write(netx.ProxyHeader(c.RemoteAddr(), c.LocalAddr())); err != nil {
+			return
+		}
+	}
+	if len(head) > 0 {
+		if _, err := up.Write(head); err != nil {
 			return
 		}
 	}

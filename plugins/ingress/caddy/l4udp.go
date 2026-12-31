@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/netx"
+	"github.com/lu2000luk/kild/core/portprobe"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -29,6 +30,7 @@ import (
 
 type udpProxy struct {
 	pcs   []net.PacketConn
+	free  func() // tells core/portprobe that the port is closed
 	addrs []string
 	route atomic.Pointer[ingressv1.L4Route]
 	opts  atomic.Pointer[l4Opts]
@@ -80,12 +82,16 @@ func (s *udpSet) apply(o l4Opts, routes []*ingressv1.L4Route) {
 		s.byID[rt.Id] = port
 		p := s.proxies[port]
 		if p == nil {
-			pcs, err := netx.ListenPacket("udp", net.JoinHostPort(o.bind, strconv.Itoa(int(port))))
+			var pcs []net.PacketConn
+			free, err := portprobe.Hold("udp", int(port), func() (err error) {
+				pcs, err = netx.ListenPacket("udp", net.JoinHostPort(o.bind, strconv.Itoa(int(port))))
+				return err
+			})
 			if err != nil {
 				s.errs[rt.Id] = listenHint("udp", port, err)
 				continue
 			}
-			p = &udpProxy{pcs: pcs, sess: map[string]*udpSession{}, done: make(chan struct{})}
+			p = &udpProxy{pcs: pcs, free: free, sess: map[string]*udpSession{}, done: make(chan struct{})}
 			for _, pc := range pcs {
 				p.addrs = append(p.addrs, pc.LocalAddr().String())
 			}
@@ -132,6 +138,7 @@ func (p *udpProxy) close() {
 	for _, pc := range p.pcs {
 		_ = pc.Close()
 	}
+	p.free()
 	p.mu.Lock()
 	for k, s := range p.sess {
 		_ = s.up.Close()
@@ -182,6 +189,12 @@ func (p *udpProxy) serve(pc net.PacketConn) {
 			case <-time.After(5 * time.Millisecond):
 			}
 			continue
+		}
+		if d := portprobe.At("udp", int(p.route.Load().Port)); d != nil {
+			if out := d.Packet(buf[:n], from); out != nil { // Kild asked whether people get here (D437)
+				_, _ = pc.WriteTo(out, from)
+				continue
+			}
 		}
 		s := p.session(pc, from)
 		if s == nil {

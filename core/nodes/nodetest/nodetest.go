@@ -44,6 +44,12 @@ type Machine struct {
 	Check   func(context.Context, *agentv1.RunCheckRequest) (*agentv1.RunCheckResponse, error) // nil: an agent from before checks
 	Emulate func(architecture string, on bool) *agentv1.Emulator                               // nil: an agent from before emulation; on is what is asked, "" only asks
 
+	// OpenProbe and DialProbe are what it does to find out who gets to its public ports; nil: an agent from before that.
+	OpenProbe func(ctx context.Context, r *nodev1.OpenProbeRequest, send func(*nodev1.OpenProbeResponse) error) error
+	DialProbe func(context.Context, *nodev1.DialProbeRequest) *nodev1.DialProbeResponse
+
+	Addresses []string // of its network interfaces, as it says; 203.0.113.7 when a change says nothing
+
 	Via string // the way of its command, as it says; "": an agent from before D463
 
 	Builds atomic.Pointer[nodev1.NodeBuilds] // what it says of building images; nil: an agent from before builds
@@ -68,13 +74,13 @@ type Machine struct {
 // Join makes a machine join with token and connects it. change sees it before that.
 func Join(t testing.TB, token string, servers []string, hostname string, change ...func(*Machine)) *Machine {
 	t.Helper()
-	m := &Machine{t: t, addrs: servers, insts: map[string]string{}, facts: &nodev1.NodeFacts{Hostname: hostname, Version: "dev", Os: "Test Linux 1", Arch: "arm64", Addresses: []string{"203.0.113.7"}}}
+	m := &Machine{t: t, addrs: servers, insts: map[string]string{}, facts: &nodev1.NodeFacts{Hostname: hostname, Version: "dev", Os: "Test Linux 1", Arch: "arm64"}, Addresses: []string{"203.0.113.7"}}
 	m.Lacks.Store("")
 	m.Arch.Store(m.facts.Arch)
 	for _, f := range change {
 		f(m)
 	}
-	m.facts.Arch = m.Arch.Load().(string)
+	m.facts.Arch, m.facts.Addresses = m.Arch.Load().(string), m.Addresses
 	tok, err := link.ParseToken(token)
 	m.ok(err)
 	key, csr, err := link.NewRequest()
@@ -318,6 +324,20 @@ func (p pulse) Heartbeat(context.Context, *connect.Request[nodev1.HeartbeatReque
 	return connect.NewResponse(&nodev1.HeartbeatResponse{CpuCores: 4, Load: 0.5, MemoryTotal: 8 << 30, MemoryAvailable: 6 << 30, DiskTotal: 100 << 30, DiskFree: 90 << 30, Builds: p.m.Builds.Load()}), nil
 }
 
+func (p pulse) OpenProbe(ctx context.Context, r *connect.Request[nodev1.OpenProbeRequest], out *connect.ServerStream[nodev1.OpenProbeResponse]) error {
+	if p.m.OpenProbe == nil {
+		return p.UnimplementedNodeAgentServiceHandler.OpenProbe(ctx, r, out)
+	}
+	return p.m.OpenProbe(ctx, r.Msg, out.Send)
+}
+
+func (p pulse) DialProbe(ctx context.Context, r *connect.Request[nodev1.DialProbeRequest]) (*connect.Response[nodev1.DialProbeResponse], error) {
+	if p.m.DialProbe == nil {
+		return p.UnimplementedNodeAgentServiceHandler.DialProbe(ctx, r)
+	}
+	return connect.NewResponse(p.m.DialProbe(ctx, r.Msg)), nil
+}
+
 func (m *Machine) GetInfo(context.Context, *connect.Request[agentv1.GetInfoRequest]) (*connect.Response[agentv1.GetInfoResponse], error) {
 	return connect.NewResponse(&agentv1.GetInfoResponse{Version: "dev", Os: "Test Linux 1", Checks: []*agentv1.Check{{Name: "containerd", Ok: true}, {Name: "cgroup v2", Ok: true}}}), nil
 }
@@ -358,6 +378,18 @@ func (m *Machine) PutComponent(_ context.Context, r *connect.Request[agentv1.Put
 		ci = m.add(r.Msg.Name, r.Msg.Component)
 	}
 	return connect.NewResponse(&agentv1.PutComponentResponse{Component: ci}), nil
+}
+
+func (m *Machine) DeleteComponent(ctx context.Context, r *connect.Request[agentv1.DeleteComponentRequest]) (*connect.Response[agentv1.DeleteComponentResponse], error) {
+	m.mu.Lock()
+	id := m.insts[r.Msg.Name]
+	delete(m.insts, r.Msg.Name)
+	m.comps = slices.DeleteFunc(m.comps, func(c *agentv1.ComponentInstance) bool { return c.Name == r.Msg.Name })
+	m.mu.Unlock()
+	if err := m.host.Delete(ctx, id); err != nil {
+		return nil, connect.NewError(connect.CodeNotFound, err)
+	}
+	return connect.NewResponse(&agentv1.DeleteComponentResponse{}), nil
 }
 
 func (m *Machine) RunCheck(ctx context.Context, r *connect.Request[agentv1.RunCheckRequest]) (*connect.Response[agentv1.RunCheckResponse], error) {

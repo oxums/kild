@@ -2,6 +2,7 @@ package caddy
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"io"
 	"net"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/netx"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
@@ -230,5 +233,129 @@ func TestHoldersFirst(t *testing.T) {
 	kept, why = r.prune(holdersFirst(next, cur))
 	if len(kept.L4Routes) != 2 || len(kept.HttpRoutes) != 1 || why["a"] == "" || why["s"] == "" {
 		t.Fatalf("names: kept %v, left out %v", kept.L4Routes, why)
+	}
+}
+
+// TestPortsOnlyRouter (D436, F52): a machine that only carries ports has a table
+// without web routes. Its router takes neither the HTTP nor the HTTPS port, so
+// it runs beside a web server that has both, and a port that opens or closes
+// leaves the open connections of the others alone. A service may have those two as
+// well, once that web server is gone.
+func TestPortsOnlyRouter(t *testing.T) {
+	cfg, httpPort, httpsPort := testConfig(t, map[string]any{"portsOnly": true})
+	var web []net.Listener // the machine's own web server
+	for _, p := range []int{httpPort, httpsPort} {
+		l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = l.Close() }()
+		web = append(web, l)
+	}
+	r := startRouter(t, cfg)
+
+	// Both apps answer with who asked, so a connection that was made again shows.
+	app := upstream(t, func(c net.Conn) {
+		buf := make([]byte, 16)
+		for {
+			if _, err := c.Read(buf); err != nil {
+				_ = c.Close()
+				return
+			}
+			_, _ = io.WriteString(c, c.RemoteAddr().String())
+		}
+	})
+	udpApp, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = udpApp.Close() }()
+	go func() {
+		buf := make([]byte, 16)
+		for {
+			_, from, err := udpApp.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			_, _ = udpApp.WriteTo([]byte(from.String()), from)
+		}
+	}()
+
+	route := func(proto string, port uint32, addr string) *ingressv1.L4Route {
+		return &ingressv1.L4Route{Id: proto + ":" + strconv.Itoa(int(port)), Protocol: proto, Port: port,
+			Endpoints: []*ingressv1.Endpoint{{Address: addr, State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, DeploymentId: "d", Replica: "0"}}}
+	}
+	gen := uint64(0)
+	apply := func(routes ...*ingressv1.L4Route) {
+		t.Helper()
+		gen++
+		res, err := r.ApplyRoutes(context.Background(), connect.NewRequest(&ingressv1.ApplyRoutesRequest{
+			Snapshot: &ingressv1.RouteSnapshot{Generation: gen, ChallengeUpstream: "127.0.0.1:1", L4Routes: routes}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, st := range res.Msg.Statuses {
+			if st.State == ingressv1.RouteState_ROUTE_STATE_ERROR || !st.GetL4().GetListening() {
+				t.Fatalf("%s: %v", st.RouteId, st)
+			}
+		}
+	}
+	dial := func(proto string, port uint32) net.Conn {
+		t.Helper()
+		c, err := net.Dial(proto, net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+	// ask is who the app sees at the other end, "" once the connection is over.
+	ask := func(c net.Conn) string {
+		_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+		_, _ = c.Write([]byte("?"))
+		buf := make([]byte, 64)
+		n, _ := c.Read(buf)
+		return string(buf[:n])
+	}
+
+	first := route("tcp", freeTCPPort(t), app.Addr().String())
+	voice := route("udp", freeTCPPort(t), udpApp.LocalAddr().String())
+	second := route("tcp", freeTCPPort(t), app.Addr().String())
+	apply(first, voice)
+	a, b := dial("tcp", first.Port), dial("udp", voice.Port)
+	seenA, seenB := ask(a), ask(b)
+	if seenA == "" || seenB == "" {
+		t.Fatalf("the ports do not answer: tcp %q, udp %q", seenA, seenB)
+	}
+	apply(first, voice, second) // one more port opens
+	c := dial("tcp", second.Port)
+	seenC := ask(c)
+	if got := ask(a); got != seenA || seenC == "" {
+		t.Fatalf("a port that opened: %q became %q, the new one says %q", seenA, got, seenC)
+	}
+	if got := ask(b); got != seenB {
+		t.Fatalf("a port that opened ended a UDP session: %q became %q", seenB, got)
+	}
+	apply(voice, second) // and one closes
+	if got := ask(a); got != "" {
+		t.Fatalf("a closed port still carries its connection: %q", got)
+	}
+	if got := ask(b); got != seenB {
+		t.Fatalf("a port that closed ended a UDP session of another: %q became %q", seenB, got)
+	}
+	if got := ask(c); got != seenC {
+		t.Fatalf("a port that closed ended a connection of another: %q became %q", seenC, got)
+	}
+	apply()
+	if c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(second.Port))), time.Second); err == nil {
+		_ = c.Close()
+		t.Fatal("the last port is still open without a route")
+	}
+	for _, l := range web {
+		_ = l.Close()
+	}
+	apply(route("tcp", uint32(httpPort), app.Addr().String()), route("tcp", uint32(httpsPort), app.Addr().String()))
+	if ask(dial("tcp", uint32(httpPort))) == "" || ask(dial("tcp", uint32(httpsPort))) == "" {
+		t.Fatal("a service does not get the ports that no website needs here")
 	}
 }

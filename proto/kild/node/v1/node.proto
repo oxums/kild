@@ -70,6 +70,12 @@ service NodeAgentService {
   // first and waits for the server's call on it. When that fails nothing changes,
   // and the error says why.
   rpc SetVia(SetViaRequest) returns (SetViaResponse);
+  // Wait at a port of this machine for a secret question and answer it (D437), so
+  // that another machine can prove that people get there. The first message says
+  // how the port is; it closes when the call ends, or after open_ms.
+  rpc OpenProbe(OpenProbeRequest) returns (stream OpenProbeResponse);
+  // Ask that question at another machine's public address, and say what came back.
+  rpc DialProbe(DialProbeRequest) returns (DialProbeResponse);
 }
 
 // NodeFacts is what a machine says about itself. All of it is a claim: shown to
@@ -232,3 +238,35 @@ message SetViaRequest {
 }
 
 message SetViaResponse {}
+
+message OpenProbeRequest {
+  string protocol = 1; // tcp or udp
+  uint32 port = 2; // 0: any free one from low to high
+  uint32 low = 3;
+  uint32 high = 4;
+  bytes question = 5; // 96 random bytes: longer than what is sent back, so the port multiplies nobody's traffic
+  bytes answer = 6; // 32 random bytes. Behind them goes the address the question came from
+  uint32 open_ms = 7;
+  uint32 peek_ms = 8; // how long a client of a port that is open for a service may be held up meanwhile
+}
+
+message OpenProbeResponse {
+  uint32 port = 1; // the one that waits; 0: none
+  bool taken = 2; // another program has it
+  string owner = 3; // which, where the agent can see that
+  string problem = 4; // why else it does not wait
+}
+
+message DialProbeRequest {
+  string protocol = 1; // tcp or udp
+  string address = 2; // IP address and port, never one of the machine that dials
+  bytes question = 3;
+  uint32 timeout_ms = 4;
+}
+
+message DialProbeResponse {
+  // answered, refused, silent, or no_route: this machine has no way to that kind
+  // of address, which says nothing about the other one
+  string met = 1;
+  bytes answer = 2; // what came back. Only the server knows whether it is the right one
+}

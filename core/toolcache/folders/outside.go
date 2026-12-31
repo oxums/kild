@@ -46,8 +46,11 @@ func (f Folder) place(home, dir string) string {
 			return filepath.Join(v, filepath.FromSlash(below))
 		}
 	}
-	first := ""
-	for _, at := range f.At {
+	first, isRoot := "", os.Geteuid() == 0
+	for i, at := range f.At {
+		if i > 0 && strings.HasPrefix(at, "usr/") && !isRoot {
+			continue
+		}
 		in := []string{filepath.Join(home, filepath.FromSlash(at))}
 		if f.Project {
 			in[0] = filepath.Join(dir, filepath.FromSlash(at))
@@ -63,7 +66,7 @@ func (f Folder) place(home, dir string) string {
 				return p
 			}
 		}
-		if first == "" {
+		if first == "" || strings.HasPrefix(at, "usr/") { // where Yarn has it when root runs it
 			first = in[0]
 		}
 	}
@@ -101,6 +104,18 @@ func (o *Outside) Fill(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// Vars tell the command where the folders are. Not every tool has its own where the
+// home directory says: Java asks the user database, Composer looks for XDG variables.
+func (o *Outside) Vars() (out []string) {
+	for _, f := range o.todo {
+		// Yarn 2 and newer would put a project's own cache there; cargo's target is where its config says.
+		if f.Env != "" && !strings.Contains(f.Env, "/") && f.tool != "yarn" && !f.Project {
+			out = append(out, f.Env+"="+f.dir)
+		}
+	}
+	return out
 }
 
 func within(dir, p string) bool {

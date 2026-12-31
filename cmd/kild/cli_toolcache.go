@@ -391,7 +391,7 @@ func runToolRun(cmd *cobra.Command, project string, tools []string, at string, a
 	if err := cmd.Context().Err(); err != nil {
 		return err
 	}
-	if err := runCommand(args, os.Environ()); err != nil {
+	if err := runCommand(args, append(os.Environ(), o.Vars()...)); err != nil {
 		return err // what a failed command left is not kept
 	}
 	if tok.Write != "" {

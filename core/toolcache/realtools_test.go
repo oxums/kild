@@ -59,15 +59,15 @@ var projects = map[string]project{
 	"composer": {files: map[string]string{"composer.json": `{"require":{"psr/log":"3.0.2"}}`},
 		install: "composer install --no-interaction", offline: "COMPOSER_DISABLE_NETWORK=1 composer install --no-interaction"},
 	"bundler": {files: map[string]string{"Gemfile": "source 'https://rubygems.org'\ngem 'rack', '3.1.8'\n"},
-		install: "BUNDLE_GLOBAL_GEM_CACHE=true BUNDLE_PATH=v bundle install", offline: "BUNDLE_GLOBAL_GEM_CACHE=true BUNDLE_PATH=v BUNDLE_FROZEN=true bundle install --prefer-local"},
+		install: "BUNDLE_GLOBAL_GEM_CACHE=true BUNDLE_PATH=v bundle install", offline: "BUNDLE_GLOBAL_GEM_CACHE=true BUNDLE_PATH=v BUNDLE_FROZEN=true bundle install | tee log && ! grep 'Fetching rack' log", network: true},
 	"maven": {files: map[string]string{"pom.xml": `<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>a</groupId><artifactId>a</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId><version>2.0.16</version></dependency></dependencies></project>`},
-		install: "mvn -q -B dependency:resolve", offline: "mvn -q -B -o dependency:resolve"},
+		install: "mvn -q -B -Dmaven.repo.local=$HOME/.m2/repository dependency:resolve", offline: "mvn -q -B -o -Dmaven.repo.local=$HOME/.m2/repository dependency:resolve"},
 	"gradle": {files: map[string]string{"settings.gradle": "", "build.gradle": "plugins { id 'java' }\nrepositories { mavenCentral() }\ndependencies { implementation 'org.slf4j:slf4j-api:2.0.16' }\ntask get { doLast { println configurations.compileClasspath.files } }\n"},
 		install: "gradle --no-daemon -q get", offline: "gradle --no-daemon -q --offline get"},
 	"nuget": {files: map[string]string{"a.csproj": `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Serilog" Version="4.2.0" /></ItemGroup></Project>`},
 		install: "dotnet restore", offline: "mkdir -p /tmp/no-packages && dotnet restore --source /tmp/no-packages"},
 	"hex": {files: map[string]string{"mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n  def project, do: [app: :a, version: \"0.1.0\", deps: [{:jason, \"1.4.4\"}]]\nend\n"},
-		install: "mix local.hex --force && mix deps.get", offline: "mix local.hex --force --if-missing && HEX_OFFLINE=1 mix deps.get"},
+		install: "export MIX_HOME=/tmp/mix; mix local.hex --force && mix deps.get", offline: "MIX_HOME=/tmp/mix HEX_OFFLINE=1 mix deps.get"},
 	"rebar3": {files: map[string]string{"rebar.config": "{deps, [{jsx, \"3.1.0\"}]}.\n", "src/a.app.src": "{application, a, [{vsn, \"1\"}, {applications, [kernel, stdlib]}]}.\n"},
 		install: "rebar3 get-deps", offline: "rebar3 get-deps", network: true},
 	"dart": {files: map[string]string{"pubspec.yaml": "name: a\nenvironment:\n  sdk: ^3.0.0\ndependencies:\n  path: 1.9.0\n"},
@@ -108,10 +108,10 @@ func realTool(t *testing.T, id string) {
 		}
 		t.Setenv("GOFLAGS", "-modcacherw") // or TempDir cannot be removed
 	}
-	sh := func(cmd string) {
+	sh := func(cmd string, vars ...string) {
 		t.Helper()
 		c := exec.CommandContext(t.Context(), "sh", "-ec", cmd) //nolint:gosec // from the table
-		c.Dir = dir
+		c.Dir, c.Env = dir, append(os.Environ(), vars...)
 		out, err := c.CombinedOutput()
 		t.Logf("$ %s\n%s", cmd, out)
 		if err != nil {
@@ -129,7 +129,7 @@ func realTool(t *testing.T, id string) {
 				}
 			}}
 		o.Fill(t.Context())
-		sh(cmd)
+		sh(cmd, o.Vars()...)
 		o.Keep(t.Context())
 		t.Log(said.String())
 		if !strings.Contains(said.String(), fill) {

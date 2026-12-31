@@ -22,6 +22,9 @@ type SandboxExec struct {
 	TimeoutMs int               `json:"timeoutMs,omitempty" minimum:"0" doc:"Stop waiting after this long (exit code 124). Default: sandbox.exec.timeout."`
 	// Quiet is not activity: the timeout is not refilled (dev boxes' idle probe, core/coding).
 	Quiet bool `json:"-"`
+	// Input follows Stdin, for as long as the command runs. Whoever gives one
+	// ends it after Exec: a Read that waits is not interrupted.
+	Input io.Reader `json:"-"`
 }
 
 // SandboxExecResult is a finished command.
@@ -107,6 +110,18 @@ func (m *Manager) Exec(ctx context.Context, id string, req SandboxExec, out func
 	go func() {
 		if req.Stdin != "" {
 			if err := st.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Stdin{Stdin: []byte(req.Stdin)}}); err != nil {
+				return
+			}
+		}
+		for buf := make([]byte, 32<<10); req.Input != nil; {
+			n, err := req.Input.Read(buf)
+			if n > 0 && st.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Stdin{Stdin: buf[:n]}}) != nil {
+				return
+			}
+			if errors.Is(err, io.EOF) {
+				break
+			} else if err != nil { // not all of it came, so the command is not told that this is the end
+				cancel()
 				return
 			}
 		}

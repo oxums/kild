@@ -334,9 +334,9 @@ func (s *Service) OwnKey(ctx context.Context, user, instance string) (string, er
 
 // LoopEvent is one thing that happened in a loop, streamed to the caller (NDJSON).
 type LoopEvent struct {
-	Type       string          `json:"type" enum:"text,tool_call,tool_output,tool_result,turn,error,done,user"` // user: a follow-up message (coding workspaces); tool_output: a running tool's output so far (commands)
+	Type       string          `json:"type" enum:"text,tool_call,tool_output,tool_result,turn,error,done,user,note"` // user: a follow-up message (coding workspaces); tool_output: a running tool's output so far (commands); note: Kild's own words about a coding task
 	Text       string          `json:"text,omitempty"`
-	Code       string          `json:"code,omitempty" doc:"On error: a stable code the UI can act on (no_provider: none is set up; spend_limit: a spend limit is reached, the text says which)."`
+	Code       string          `json:"code,omitempty" doc:"On error: a stable code the UI can act on (no_provider: none is set up; spend_limit: a spend limit is reached, the text says which; pull_request: the pull request of a coding workspace did not open, and its agent was not asked). On note: stopped, when somebody stopped the answer."`
 	ToolID     string          `json:"toolId,omitempty"`
 	Tool       string          `json:"tool,omitempty"`
 	Input      json.RawMessage `json:"input,omitempty"`
@@ -383,6 +383,9 @@ type Loop struct {
 	// Exec runs one tool call; the result is data for the model.
 	Exec func(ctx context.Context, call *aiv1.Block) (result string, isError bool)
 	Emit func(LoopEvent)
+	// Said is asked after each round of tools for what the user said meanwhile:
+	// the model reads it next. nil: nobody says anything.
+	Said func() []string
 	// MaxTurns overrides ai.loop.max_turns when > 0.
 	MaxTurns int
 	// Coding: use the coding tasks' provider, model and effort (ai.coding.*).
@@ -408,11 +411,11 @@ func notRun(call *aiv1.Block) *aiv1.Block {
 	return &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT, ToolUseId: call.Id, IsError: true, Text: "Not run: the answer ended before this call was made."}
 }
 
-// mend answers the tool calls of msgs that have no result, so a conversation
+// Mend answers the tool calls of msgs that have no result, so a conversation
 // an answer broke off in can go on. The results go into the next user message,
 // ahead of its text as providers want it: callers key what they know about a
 // message by its index, so none may move.
-func mend(msgs []*aiv1.Message) []*aiv1.Message {
+func Mend(msgs []*aiv1.Message) []*aiv1.Message {
 	answered := map[string]bool{}
 	for _, m := range msgs {
 		for _, b := range m.Content {
@@ -439,6 +442,18 @@ func mend(msgs []*aiv1.Message) []*aiv1.Message {
 	return msgs
 }
 
+// ErrorEvent says why a loop ended.
+func ErrorEvent(err error) LoopEvent {
+	e := LoopEvent{Type: "error", Text: err.Error()}
+	switch {
+	case errors.Is(err, ErrNoProvider):
+		e.Code = "no_provider"
+	case errors.Is(err, ErrSpend):
+		e.Code = "spend_limit"
+	}
+	return e
+}
+
 // Run turns until the model stops asking for tools, a limit, or an error
 // (also emitted). Returns the last stop reason. However it ends, l.Messages
 // can be continued: every tool call has a result, and what the model said
@@ -451,31 +466,10 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		}
 	}
 	fail := func(err error) (string, error) {
-		e := LoopEvent{Type: "error", Text: err.Error()}
-		switch {
-		case errors.Is(err, ErrNoProvider):
-			e.Code = "no_provider"
-		case errors.Is(err, ErrSpend):
-			e.Code = "spend_limit"
-		}
-		emit(e)
+		emit(ErrorEvent(err))
 		return "error", err
 	}
-	id, err := s.ProviderFor(ctx, l.Chain, l.Coding)
-	_, model, effort := Choice(s.Config, l.Chain, l.Coding)
-	if l.Instance != "" && l.Instance != id {
-		id, model, effort, err = l.Instance, "", "", nil
-	}
-	if err != nil {
-		return fail(err)
-	}
-	if l.Model != "" {
-		model = l.Model
-	}
-	if l.Effort != "" {
-		effort = l.Effort
-	}
-	c, err := s.Client(id)
+	line, err := s.Open(ctx, l)
 	if err != nil {
 		return fail(err)
 	}
@@ -483,38 +477,12 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 	if maxTurns <= 0 {
 		maxTurns = SetMaxTurns.Get(s.Config, l.Chain)
 	}
-	key, err := s.OwnKey(ctx, l.UserID, id)
-	if err != nil {
-		return fail(err)
-	}
-	meter, err := s.newMeter(ctx, l, id, key != "")
-	if err != nil {
-		return fail(err)
-	}
 	limit := SetToolResultMax.Get(s.Config, l.Chain)
-	maxTokens := l.MaxTokens
-	if maxTokens <= 0 {
-		maxTokens = SetMaxTokens.Get(s.Config, l.Chain)
-	}
-	var search *aiv1.WebSearch // the same on every turn, so the cached prefix holds
-	if !l.Coding && !l.NoWebSearch {
-		search = WebSearch(s.Config, l.Chain)
-	}
 	stop := ""
-	l.Messages = mend(l.Messages)
+	l.Messages = Mend(l.Messages)
 	for turn := 0; turn < maxTurns; turn++ {
-		if err := meter.check(ctx); err != nil {
-			return fail(err)
-		}
-		if l.Check != nil {
-			if err := l.Check(ctx); err != nil {
-				return fail(err)
-			}
-		}
-		req := &aiv1.StreamRequest{Model: model, System: l.System, Messages: l.Messages, Tools: l.Tools,
-			MaxTokens: uint32(max(maxTokens, 0)), Effort: effort, ApiKey: key, User: l.UserID, WebSearch: search, Fast: l.Fast} //nolint:gosec // ranged
 		var said strings.Builder
-		done, err := s.turn(ctx, c, req, SetIdleTimeout.Get(s.Config, l.Chain), func(e LoopEvent) {
+		done, err := line.Turn(ctx, Request{System: l.System, Messages: l.Messages, Tools: l.Tools}, func(e LoopEvent) {
 			if e.Type == "text" {
 				said.WriteString(e.Text)
 			}
@@ -524,23 +492,11 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 			if text := strings.TrimSpace(said.String()); text != "" {
 				l.Messages = append(l.Messages, &aiv1.Message{Role: "assistant", Content: []*aiv1.Block{{Type: aiv1.BlockType_BLOCK_TYPE_TEXT, Text: text}}})
 			}
-			return fail(fmt.Errorf("model provider %s: %w", id, err))
-		}
-		if alerts := meter.add(context.WithoutCancel(ctx), done, model); s.OnAlert != nil {
-			for _, a := range alerts {
-				s.OnAlert(context.WithoutCancel(ctx), a)
-			}
-		}
-		if l.Spent != nil {
-			a := meter.amount(done, model)
-			if u := done.Usage; u.GetInputTokens()+u.GetCacheReadTokens()+u.GetCacheWriteTokens() == 0 { // no turn reads nothing: the provider did not say, so the cost is not known
-				a.Unpriced = max(a.Unpriced, 1)
-			}
-			l.Spent(context.WithoutCancel(ctx), a)
+			return fail(err)
 		}
 		l.Messages = append(l.Messages, done.Message)
 		stop = done.StopReason
-		emit(LoopEvent{Type: "turn", StopReason: stop, Model: done.Model, Fast: done.Fast, Usage: Tokens(done.Usage), Text: done.Refusal})
+		emit(TurnEvent(done))
 		if stop == "pause_turn" { // a server-side tool paused the turn: continue it
 			continue
 		}
@@ -555,7 +511,7 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 				r := notRun(call)
 				emit(LoopEvent{Type: "tool_result", ToolID: call.Id, Tool: call.Name, Result: r.Text, IsError: true})
 			}
-			l.Messages = mend(l.Messages)
+			l.Messages = Mend(l.Messages)
 			return stop, nil
 		}
 		results := &aiv1.Message{Role: "user"}
@@ -579,8 +535,131 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		if ctx.Err() != nil {
 			return fail(ctx.Err())
 		}
+		if l.Said != nil {
+			for _, text := range l.Said() {
+				l.Messages = append(l.Messages, UserText(text))
+				turn = -1 // the limit is for going on alone
+			}
+		}
 	}
-	return fail(fmt.Errorf("stopped after %d model turns (ai.loop.max_turns): ask for a smaller step, or raise the limit in Settings → AI", maxTurns))
+	return fail(ErrTurns(maxTurns))
+}
+
+// ErrTurns ends a request that asked the model limit times (ai.loop.max_turns).
+func ErrTurns(limit int) error {
+	return fmt.Errorf("stopped after %d model turns (ai.loop.max_turns): ask for a smaller step, or raise the limit in Settings → AI", limit)
+}
+
+// Line is the way to the model of one Loop: what answers, whose key pays and
+// which limits hold are picked once, and every turn is checked and counted the
+// same way. Run asks on one, and so does an agent that is not Kild's own
+// (core/ai/gateway), from several requests at a time.
+type Line struct {
+	Instance string // the provider instance
+	Model    string // as asked for; empty: the provider's default model
+
+	s         *Service
+	l         *Loop
+	c         aiv1connect.AIServiceClient
+	meter     *meter
+	effort    string
+	key       string
+	maxTokens int
+	search    *aiv1.WebSearch // the same on every turn, so the cached prefix holds
+}
+
+// Open picks what answers l.
+func (s *Service) Open(ctx context.Context, l *Loop) (*Line, error) {
+	id, err := s.ProviderFor(ctx, l.Chain, l.Coding)
+	_, model, effort := Choice(s.Config, l.Chain, l.Coding)
+	if l.Instance != "" && l.Instance != id {
+		id, model, effort, err = l.Instance, "", "", nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if l.Model != "" {
+		model = l.Model
+	}
+	if l.Effort != "" {
+		effort = l.Effort
+	}
+	line := &Line{Instance: id, Model: model, s: s, l: l, effort: effort, maxTokens: l.MaxTokens}
+	if line.c, err = s.Client(id); err != nil {
+		return nil, err
+	}
+	if line.key, err = s.OwnKey(ctx, l.UserID, id); err != nil {
+		return nil, err
+	}
+	if line.meter, err = s.newMeter(ctx, l, id, line.key != ""); err != nil {
+		return nil, err
+	}
+	if line.maxTokens <= 0 {
+		line.maxTokens = SetMaxTokens.Get(s.Config, l.Chain)
+	}
+	if !l.Coding && !l.NoWebSearch {
+		line.search = WebSearch(s.Config, l.Chain)
+	}
+	return line, nil
+}
+
+// Request is one model turn's.
+type Request struct {
+	System   string
+	Messages []*aiv1.Message
+	Tools    []*aiv1.Tool
+	// MaxTokens shortens the reply; it never makes it longer than the settings allow.
+	MaxTokens int
+}
+
+// Turn asks the model once: the spend limits and Loop.Check come first, and
+// what it cost is counted. An error of a limit comes back as it is
+// (ErrSpend), one of the provider with its name.
+func (t *Line) Turn(ctx context.Context, r Request, emit func(LoopEvent)) (*aiv1.Done, error) {
+	if err := t.meter.check(ctx); err != nil {
+		return nil, err
+	}
+	if t.l.Check != nil {
+		if err := t.l.Check(ctx); err != nil {
+			return nil, err
+		}
+	}
+	maxTokens := max(t.maxTokens, 0)
+	if r.MaxTokens > 0 && (maxTokens == 0 || r.MaxTokens < maxTokens) {
+		maxTokens = r.MaxTokens
+	}
+	done, err := t.s.turn(ctx, t.c, &aiv1.StreamRequest{Model: t.Model, System: r.System, Messages: r.Messages, Tools: r.Tools,
+		MaxTokens: uint32(min(maxTokens, 1<<30)), Effort: t.effort, ApiKey: t.key, User: t.l.UserID, WebSearch: t.search, Fast: t.l.Fast}, //nolint:gosec // ranged
+		SetIdleTimeout.Get(t.s.Config, t.l.Chain), emit)
+	if err != nil {
+		return nil, fmt.Errorf("model provider %s: %w", t.Instance, err)
+	}
+	if alerts := t.meter.add(context.WithoutCancel(ctx), done, t.Model); t.s.OnAlert != nil {
+		for _, a := range alerts {
+			t.s.OnAlert(context.WithoutCancel(ctx), a)
+		}
+	}
+	if t.l.Spent != nil {
+		a := t.meter.amount(done, t.Model)
+		if u := done.Usage; u.GetInputTokens()+u.GetCacheReadTokens()+u.GetCacheWriteTokens() == 0 { // no turn reads nothing: the provider did not say, so the cost is not known
+			a.Unpriced = max(a.Unpriced, 1)
+		}
+		t.l.Spent(context.WithoutCancel(ctx), a)
+	}
+	return done, nil
+}
+
+// PromptTokens is all that a turn read, what came from a cache included.
+func (t *Line) PromptTokens(u *aiv1.Usage) uint64 {
+	if t.meter.component == "ai/anthropic" { // counts what came from a cache apart, unlike the others
+		return u.GetInputTokens() + u.GetCacheReadTokens() + u.GetCacheWriteTokens()
+	}
+	return u.GetInputTokens()
+}
+
+// TurnEvent is the event of a finished turn.
+func TurnEvent(done *aiv1.Done) LoopEvent {
+	return LoopEvent{Type: "turn", StopReason: done.StopReason, Model: done.Model, Fast: done.Fast, Usage: Tokens(done.Usage), Text: done.Refusal}
 }
 
 // WebSearch is the provider web search the settings of chain ask for (nil: off).
@@ -627,6 +706,10 @@ func (s *Service) turn(ctx context.Context, c aiv1connect.AIServiceClient, req *
 		if errors.Is(context.Cause(ctx), errStalled) {
 			return fmt.Errorf("the model sent nothing for %s, so Kild stopped waiting (ai.turn.idle_timeout): the provider may be overloaded or the connection stuck. "+
 				"Send your message again; if it keeps happening, check the provider's status page and its logs in Settings → Components, or raise ai.turn.idle_timeout in Settings → AI", idle)
+		}
+		// The provider is told our deadline, and may say that it passed a moment before our own clock does. Who asked looks at ctx.
+		if end, ok := ctx.Deadline(); ok && connect.CodeOf(err) == connect.CodeDeadlineExceeded && time.Until(end) < time.Second {
+			<-ctx.Done()
 		}
 		return err
 	}

@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/ai"
 	"github.com/lu2000luk/kild/core/component"
@@ -102,6 +105,43 @@ func TestLoopStopsAtMaxTurns(t *testing.T) {
 		Exec:     func(context.Context, *aiv1.Block) (string, bool) { return "12:00", false }}
 	if _, err := s.Run(ctx, l); err == nil || !strings.Contains(err.Error(), "ai.loop.max_turns") {
 		t.Fatalf("want the max turns error, got %v", err)
+	}
+}
+
+// What the user says while tools run is read with their results, and the turns are counted from there.
+func TestLoopHearsTheUser(t *testing.T) {
+	s, _, ctx := newService(t)
+	asked := 0
+	l := &ai.Loop{Chain: config.Instance, System: "test", Tools: []*aiv1.Tool{getTime}, MaxTurns: 1,
+		Messages: []*aiv1.Message{ai.UserText("Call get_time please.")},
+		Exec:     func(context.Context, *aiv1.Block) (string, bool) { return "12:00", false },
+		Said:     func() []string { asked++; return []string{"and the date", "please"} }}
+	if _, err := s.Run(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range l.Messages {
+		got = append(got, m.Role+" "+ai.Text(m))
+	}
+	if want := "user Call get_time please., assistant Checking the time., user , user and the date, user please, assistant It is the time the tool said."; strings.Join(got, ", ") != want || asked != 1 {
+		t.Errorf("asked %d times: %q", asked, got)
+	}
+}
+
+// The provider's clock may be the first to say that the time is up. The caller's says so too then, and which limit it was.
+func TestTimeIsUp(t *testing.T) {
+	s, _, ctx := newService(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = connect.NewErrorWriter().Write(w, r, connect.NewError(connect.CodeDeadlineExceeded, context.DeadlineExceeded))
+	}))
+	t.Cleanup(srv.Close)
+	s.Components = comps{srv}
+	for left, over := range map[time.Duration]bool{300 * time.Millisecond: true, time.Minute: false} { // false: a limit of its own
+		ctx, cancel := context.WithTimeout(ctx, left)
+		defer cancel()
+		if _, err := s.Run(ctx, &ai.Loop{Chain: config.Instance, Messages: []*aiv1.Message{ai.UserText("hello")}}); connect.CodeOf(err) != connect.CodeDeadlineExceeded || (ctx.Err() != nil) != over {
+			t.Errorf("%s before the end: %v, and the caller's clock says %v", left, err, ctx.Err())
+		}
 	}
 }
 

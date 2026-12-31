@@ -41,7 +41,7 @@ function StateMark({ t }: { t: CodingTask }) {
   );
 }
 
-export function CodingPage({ envId, selected, creating, again, onSelect, onCreating }: { envId: string; selected?: string; creating: boolean; again?: string; onSelect(id: string | undefined): void; onCreating(o: boolean): void }) {
+export function CodingPage({ envId, projectId, selected, creating, again, onSelect, onCreating }: { envId: string; projectId?: string; selected?: string; creating: boolean; again?: string; onSelect(id: string | undefined): void; onCreating(o: boolean): void }) {
   useCodingLive(envId);
   const list = useCodingTasks(envId);
   const from = useCodingTask(again); // the words of the task that starts again
@@ -94,7 +94,7 @@ export function CodingPage({ envId, selected, creating, again, onSelect, onCreat
         </div>
       )}
 
-      <NewTaskDialog key={from.data?.task.id ?? ""} from={from.data} envId={envId} open={creating && !(again && from.isPending)} onOpenChange={onCreating} onCreated={(t) => onSelect(t.id)} />
+      <NewTaskDialog key={from.data?.task.id ?? ""} from={from.data} envId={envId} projectId={projectId} open={creating && !(again && from.isPending)} onOpenChange={onCreating} onCreated={(t) => onSelect(t.id)} />
     </div>
   );
 }

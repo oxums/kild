@@ -219,6 +219,26 @@ export function mockSources(): SourcesApi {
       const login = s().account?.login;
       return { items: structuredClone(s().repos).map((r) => ({ ...r, yours: !!login && r.owner === login })), problems: [] };
     },
+    async all() {
+      await wait();
+      const login = s().account?.login;
+      const github = s().canUse && s().apps.length ? s().repos : [];
+      const others = [
+        { instanceId: "cmp_gitlab", component: "g/gitlab", webUrl: "https://gitlab.com", names: ["acme/platform/billing", "acme/platform/ledger", "acme/web"] },
+        { instanceId: "cmp_gitea", component: "g/gitea", webUrl: "https://git.acme.dev", names: ["infra/ansible", "infra/dns"] },
+      ].flatMap(({ names, webUrl, ...i }) => names.map((fullName) => ({ ...i, fullName, private: fullName !== "acme/web", defaultBranch: "main", webUrl: `${webUrl}/${fullName}`, yours: false, pullRequests: true })));
+      return {
+        items: [...github.map((r) => ({ ...r, component: "g/github", yours: !!login && r.owner === login, pullRequests: true })).toSorted((a, b) => Number(b.yours) - Number(a.yours) || b.pushedAt.localeCompare(a.pushedAt)), ...others],
+        problems: [],
+        sources: s().apps.length ? 3 : 2,
+      };
+    },
+    async branches({ q = "" }) {
+      await wait();
+      const all = ["main", "develop", "fix/login", "release/1.x", ...Array.from({ length: 140 }, (_, i) => `feature/kild-${i + 100}`)];
+      const found = all.filter((n) => n.includes(q));
+      return { names: found.slice(0, 100), defaultBranch: "main", more: found.length > 100 };
+    },
     async manifest(_org, a) {
       await wait();
       if (!s().canManage) throw new ApiError(403, "Only admins can create the GitHub App", "Ask an instance admin to create it in Settings → GitHub.", "forbidden");

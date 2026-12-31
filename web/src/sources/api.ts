@@ -6,6 +6,9 @@
 import { ApiError } from "@/api/api";
 import { toApiError } from "@/api/http";
 import { bootMode } from "@/app/boot";
+import * as sdk from "@/gen/api/sdk.gen";
+import type { SourceBranches, SourceRepos } from "@/gen/api/types.gen";
+import { o } from "@/traces/http";
 import type { Addresses, GitHubHookView, GitHubManifest, GitHubRepoList, GitHubSources, GitHubURLs, SourceAccess } from "./types";
 
 export interface SourcesApi {
@@ -13,6 +16,10 @@ export interface SourcesApi {
   github(refresh?: boolean): Promise<GitHubSources>;
   /** Every repository across the app's installations; refresh skips the server's cache. */
   repos(q: { projectId?: string; refresh?: boolean }): Promise<GitHubRepoList>;
+  /** Every repository of every connected source: GitHub, GitLab, Gitea, git (D469). */
+  all(projectId: string): Promise<SourceRepos>;
+  /** Some branches of a repository; q finds the others. */
+  branches(q: { projectId: string; instanceId: string; repository: string; q?: string }): Promise<SourceBranches>;
   /** Admins: the form to post to GitHub to create the app (under `org` if given), with the chosen addresses. */
   manifest(org?: string, addrs?: Addresses): Promise<GitHubManifest>;
   /** Admins: the URLs a new app would get for these addresses, and the addresses to choose from. */
@@ -70,6 +77,8 @@ const live: SourcesApi = {
     const r = await call<GitHubRepoList>(`/v1/sources/github/repositories${qs({ projectId: q.projectId, refresh: q.refresh })}`);
     return { items: r.items ?? [], problems: r.problems ?? [] };
   },
+  all: async (projectId) => (await sdk.listSourceRepositories({ ...o, query: { projectId } })).data,
+  branches: async ({ instanceId, ...query }) => (await sdk.listSourceBranches({ ...o, path: { instance: instanceId }, query })).data,
   manifest: (org, a) => call(`/v1/sources/github/manifest${qs({ org, callbackUrl: a?.callbackUrl, webhookUrl: a?.webhookUrl })}`),
   urls: (a) => call(`/v1/sources/github/urls${qs({ callbackUrl: a?.callbackUrl, webhookUrl: a?.webhookUrl })}`),
   appUrls: (id, a) => call(`/v1/sources/github/${encodeURIComponent(id)}/urls${qs({ callbackUrl: a?.callbackUrl, webhookUrl: a?.webhookUrl })}`),

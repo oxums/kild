@@ -263,7 +263,8 @@ export function mockCoding(): CodingApi {
       const e = server.state.environments.find((x) => x.id === envId);
       if (!e) throw notFound(`no environment ${envId} (it may have been deleted)`);
       if (!body.prompt.trim()) throw invalid("say what the task should do (prompt)");
-      if (!/^[\w.-]+\/[\w.-]+$/.test(body.repository)) throw invalid(`repository "${body.repository}": give it as owner/name, e.g. acme/web`);
+      const repository = body.repository.trim().replace(/^(?:[a-z]+:\/\/[^/]+\/|[\w.-]+@[\w.-]+:)/i, "").replace(/\/?(?:\.git)?$/, "");
+      if (!/^[\w.-]+(\/[\w.-]+)+$/.test(repository)) throw invalid(`"${body.repository}" is not a repository: give it as owner/name (acme/web), or paste its URL`);
       const now = new Date().toISOString();
       const id = `code_${Math.random().toString(36).slice(2, 12)}`;
       const title = body.title?.trim() || (body.prompt.trim().split("\n")[0] ?? "").slice(0, 72);
@@ -271,7 +272,7 @@ export function mockCoding(): CodingApi {
         id,
         environmentId: envId,
         projectId: e.projectId,
-        repository: body.repository,
+        repository,
         source: body.source ?? "g/github",
         baseBranch: body.baseBranch ?? "",
         branch: `kild/${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)}-${id.slice(-4)}`,

@@ -1,15 +1,29 @@
 import { describe, expect, it } from "vitest";
 import type { CodingTask, TaskHold } from "./api";
-import { appendEvent, busy, can, heldNote, repoOf, reveal, shownPath, stateLabel, stateTone, terminal, tooLong, whyHeld } from "./logic";
+import { appendEvent, busy, can, findRepos, heldNote, knownRepo, repoOf, reveal, shownPath, stateLabel, stateTone, terminal, tooLong, twoHosts, whyHeld } from "./logic";
 
 const task = (p: Partial<CodingTask>): CodingTask =>
   ({ id: "code_1", state: "idle", headless: false, changed: ["a.js"], title: "t", prompt: "p", repository: "acme/web", source: "g/github", baseBranch: "", branch: "kild/t", environmentId: "e", projectId: "p", createdBy: "u", createdAt: "", updatedAt: "", ...p }) as CodingTask;
 
 describe("coding logic", () => {
-  it("reads repositories from what people paste", () => {
-    expect(repoOf("https://github.com/acme/web.git")).toBe("acme/web");
-    expect(repoOf("git@github.com:acme/web.git")).toBe("acme/web");
-    expect(repoOf(" acme/web/ ")).toBe("acme/web");
+  it("knows a connected repository by its name or any address of it", () => {
+    const r = (instanceId: string, host: string, fullName: string, description = "") => ({ instanceId, fullName, webUrl: `https://${host}/${fullName}`, description });
+    const [hub, sub, lib, lab] = [r("hub", "github.com", "acme/Web", "The shop"), r("lab", "gitlab.com", "group/sub"), r("lab", "gitlab.com", "group/sub/lib"), r("lab", "gitlab.com", "acme/web")];
+    const all = [hub, sub, lib, lab];
+    for (const s of [" acme/web ", "https://github.com/acme/web.git", "https://me@github.com/acme/web/pull/7?a=1", "github.com/acme/web/", "git@github.com:acme/web.git"]) expect(knownRepo(s, all)).toBe(hub);
+    expect(knownRepo("acme/web", all, "lab")).toBe(lab);
+    expect(knownRepo("acme/web", all, "gone")).toBeUndefined(); // never another one than was picked
+    expect(findRepos("acme/web", all, "lab")[0]).toBe(lab);
+    expect([hub, lab, lib].map((r) => twoHosts(r, all))).toEqual(["github.com", "gitlab.com", undefined]);
+    expect(knownRepo("https://gitlab.com/group/sub/lib/-/tree/main", all)).toBe(lib);
+    for (const s of ["", "acme", "https://github.com/acme/web2", "https://codeberg.org/acme/web"]) expect(knownRepo(s, all)).toBeUndefined();
+    expect(findRepos("shop", all)).toEqual([hub]);
+    expect(findRepos("lib group", all)).toEqual([lib]);
+    expect(findRepos("group/sub", all)).toEqual([sub, hub, lib, lab]); // chosen already: the others are one click away
+    expect(findRepos("https://gitlab.com/group/sub", all)).toEqual([sub]);
+  });
+  it("reads owner/name out of URLs and remotes", () => {
+    for (const s of ["https://github.com/acme/web.git", "git@github.com:acme/web.git", " acme/web/ "]) expect(repoOf(s)).toBe("acme/web");
   });
   it("says why an action is unavailable", () => {
     expect(can(task({})).propose).toBe(false);

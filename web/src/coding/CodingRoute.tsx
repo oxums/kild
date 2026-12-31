@@ -13,6 +13,7 @@ export function CodingRoute() {
   return (
     <CodingPage
       envId={envId}
+      projectId={projectId}
       selected={task}
       creating={!!creating}
       again={again}

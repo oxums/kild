@@ -1,4 +1,5 @@
 // Pure parts of the coding view: what a state means and what can be done.
+import type { SourceRepo } from "@/gen/api/types.gen";
 import { shownKey } from "@/kv/logic";
 import type { CodingTask, LoopEvent, TaskHold, TaskState } from "./api";
 
@@ -80,7 +81,7 @@ export function appendEvent(list: LoopEvent[], e: LoopEvent, max: number): LoopE
   return trim(e.type === "text" && last?.type === "text" ? [...list.slice(0, -1), { ...last, text: (last.text ?? "") + (e.text ?? "") }] : [...list, e], max);
 }
 
-/** owner/name from what people paste: URLs, git@ remotes, .git suffixes. */
+/** owner/name from what people paste, for what works with GitHub alone (dev boxes): URLs, git@ remotes, .git suffixes. */
 export function repoOf(input: string): string {
   let s = input.trim().replace(/\.git$/, "").replace(/\/+$/, "");
   const ssh = /^[\w.-]+@[\w.-]+:(.+)$/.exec(s);
@@ -89,6 +90,44 @@ export function repoOf(input: string): string {
   const parts = s.split("/").filter(Boolean);
   return parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : s;
 }
+
+/** What people paste, as host/owner/name: URLs, git@ remotes, .git suffixes. A name stays as it is. */
+const plain = (s: string) =>
+  s
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z]+:\/\/(?:[^/@]*@)?/, "")
+    .replace(/^[\w.-]+@([\w.-]+):/, "$1/")
+    .replace(/[?#].*$/, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "");
+
+type Repo = Pick<SourceRepo, "fullName" | "webUrl" | "instanceId">;
+
+/** The connected repository that a text names or links to, also with the address of a page inside it. source: the one picked, and no other then. */
+export function knownRepo<T extends Repo>(text: string, repos: readonly T[], source?: string): T | undefined {
+  const t = plain(text);
+  if (!t) return undefined;
+  const named = repos.filter((r) => r.fullName.toLowerCase() === t);
+  return (
+    (source ? named.find((r) => r.instanceId === source) : named[0]) ??
+    // The longest: of group/sub and group/sub/lib, the second is meant.
+    repos.filter((r) => r.webUrl && `${t}/`.startsWith(`${plain(r.webUrl)}/`)).toSorted((a, b) => b.fullName.length - a.fullName.length)[0]
+  );
+}
+
+/** The repositories a text finds. For a name chosen already: that one, then all others. For its address: that one. */
+export function findRepos<T extends Repo & { description?: string }>(text: string, repos: readonly T[], source?: string): T[] {
+  const t = plain(text);
+  if (!t) return [...repos];
+  const known = knownRepo(text, repos, source);
+  if (known) return known.fullName.toLowerCase() === t ? [known, ...repos.filter((r) => r !== known)] : [known];
+  return repos.filter((r) => t.split(/\s+/).every((w) => `${r.fullName} ${r.description ?? ""}`.toLowerCase().includes(w)));
+}
+
+/** The host of a repository, when another source has one of the same name. */
+export const twoHosts = (r: Repo | undefined, repos: readonly Repo[]): string | undefined =>
+  r && repos.some((o) => o.instanceId !== r.instanceId && o.fullName.toLowerCase() === r.fullName.toLowerCase()) ? plain(r.webUrl ?? "").split("/")[0] || r.instanceId : undefined;
 
 // ---- a change that waits for a person (state held, D354) ----
 

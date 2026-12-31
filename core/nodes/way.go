@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net"
@@ -79,7 +80,19 @@ func (s *Service) addresses(ctx context.Context, via string) []string {
 	if guess || link.SetListen.Get(s.cfg, config.Instance) == link.ListenOff {
 		return nil
 	}
+	if s.tailnetOnly() {
+		set = slices.DeleteFunc(slices.Clone(set), func(a string) bool { return !s.onlyThere(a) })
+	}
 	return set
+}
+
+// onlyThere: an address leads to this server's tailnet, where the port is open when it is
+// open nowhere else.
+func (s *Service) onlyThere(addr string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ip, err := netip.ParseAddr(hostOf(addr))
+	return err == nil && slices.Contains(s.tailnet.ips, ip.Unmap()) || s.tailnet.name != "" && strings.EqualFold(hostOf(addr), s.tailnet.name)
 }
 
 // straight are the addresses that lead straight to this server: what an admin set,
@@ -143,6 +156,9 @@ func (s *Service) way(ctx context.Context, via, given string) Way {
 		w.Servers = link.Only(via, append([]string{given}, w.Servers...))
 	}
 	off := s.off(via)
+	if via == link.ViaTCP && len(w.Servers) > 0 && s.tailnetOnly() {
+		off = "" // an address on the tailnet, which somebody named
+	}
 	if off == "" && via == link.ViaTailscale {
 		s.mu.Lock()
 		off = s.tailnetShut()
@@ -154,6 +170,11 @@ func (s *Service) way(ctx context.Context, via, given string) Way {
 	case via == link.ViaTailscale && len(w.Servers) == 0:
 		w.Problem = "This server has not heard from its Tailscale yet. Try again in a few seconds"
 	case via == link.ViaTailscale:
+		s.mu.Lock()
+		if s.tailnet.state == stateUp && !s.tailnet.known {
+			w.Problem = nobodyKnows + ". If it is not Tailscale but, say, a Headscale, sign the machine in there first: sudo tailscale up --login-server <its address>"
+		}
+		s.mu.Unlock()
 	case via == link.ViaHTTP && len(w.Servers) == 0:
 		w.Problem = "HTTP uses the https:// address the dashboard opens with, and this Kild does not know it. Set it: kild config set server.public_url https://<name>"
 	case via == link.ViaHTTP:
@@ -174,6 +195,8 @@ func (s *Service) off(via string) string {
 		return "HTTP is switched off for nodes. Turn it on: kild config set cluster.https.enabled true"
 	case via == link.ViaTCP && link.SetListen.Get(s.cfg, config.Instance) == link.ListenOff:
 		return "TCP is switched off for nodes. Turn it on: kild config set cluster.listen :" + link.DefaultPort
+	case via == link.ViaTCP && s.tailnetOnly():
+		return "Nodes are let in over Tailscale only: pick that way (--via tailscale). Or let them in at every address: kild config set cluster.listen :" + link.DefaultPort
 	case via == link.ViaTailscale && link.SetListen.Get(s.cfg, config.Instance) == link.ListenOff:
 		return "The node port, which Tailscale needs too, is switched off. Turn it on: kild config set cluster.listen :" + link.DefaultPort
 	}
@@ -201,7 +224,16 @@ func (s *Service) Trouble(ctx context.Context) string {
 	s.mu.Lock()
 	http := s.uses(link.ViaHTTP)
 	for _, via := range []string{link.ViaTCP, link.ViaTailscale} {
-		if why := s.shut(via); (s.uses(via) || prefers == via && s.expected()) && !slices.Contains(out, why) {
+		why := ""
+		if prefers == via && s.expected() {
+			why = s.shut(via)
+		}
+		for _, m := range s.members { // the same for all of one way, but those that come over the tailnet by an address for TCP
+			if m.rec.via() == via {
+				why = cmp.Or(why, s.closed(&m.rec))
+			}
+		}
+		if !slices.Contains(out, why) {
 			out = append(out, why)
 		}
 	}
@@ -264,14 +296,22 @@ func (s *Service) example() string {
 // preferred is the way a new command uses unless somebody picks another one:
 // Tailscale where machines wait on the tailnet that could become nodes. HTTP where the
 // dashboard opens over HTTPS, since Kild never serves that itself: a tunnel or proxy
-// is in front. TCP otherwise, and where an admin set a direct address.
+// is in front. TCP otherwise, and where an admin set a direct address, unless the port
+// is open on the tailnet alone.
 func (s *Service) preferred(ctx context.Context) string {
 	set := link.Only(link.ViaTCP, link.Addresses(link.SetAdvertise.Get(s.cfg, config.Instance), s.port()))
+	only := s.tailnetOnly()
+	if only {
+		set = nil
+	}
 	if len(set) == 0 && len(s.way(ctx, link.ViaTailscale, "").Servers) > 0 && s.waiting() {
 		return link.ViaTailscale
 	}
 	if len(s.addresses(ctx, link.ViaHTTP)) > 0 && (len(set) == 0 || len(s.addresses(ctx, link.ViaTCP)) == 0) {
 		return link.ViaHTTP
+	}
+	if only {
+		return link.ViaTailscale
 	}
 	return link.ViaTCP
 }
@@ -289,7 +329,7 @@ func (s *Service) own() []OwnAddress {
 	for _, a := range s.o.Own() {
 		ip, err := netip.ParseAddr(a)
 		ip = ip.Unmap()
-		if err != nil || !ip.IsGlobalUnicast() || only.IsValid() && !only.IsUnspecified() && ip != only {
+		if err != nil || !ip.IsGlobalUnicast() || only.IsValid() && !only.IsUnspecified() && ip != only || s.tailnetOnly() && !slices.Contains(tailnet, ip) {
 			continue
 		}
 		kind := kinds[0]
@@ -326,6 +366,8 @@ func (s *Service) direct(ctx context.Context, typed string) (string, error) {
 		return "", bad(a + " is an address for web requests, which machines use over HTTP")
 	case itself(hostOf(a)):
 		return "", bad(hostOf(a) + " is what every machine calls itself")
+	case s.tailnetOnly() && !s.onlyThere(a):
+		return "", problem(409, "way_closed", "No machine can connect at this address", hostOf(a)+" is not this server's Tailscale address. "+s.off(link.ViaTCP))
 	case s.o.Proxied(ctx) && strings.EqualFold(hostOf(a), s.o.Host(ctx)):
 		return "", bad(hostOf(a) + " leads to the tunnel or proxy in front of this Kild, which does not pass TCP on")
 	}
@@ -371,6 +413,7 @@ var reasons = map[string]string{
 
 	"tailscale_missing":   "Tailscale is not installed on that machine",
 	"tailscale_off":       "Tailscale on that machine is off, or signed in to no tailnet. Run on it: sudo tailscale up",
+	"tailscale_expired":   "the sign-in of that machine to Tailscale ran out. Run on it: sudo tailscale up --force-reauth",
 	"tailscale_dead":      "Tailscale is installed on that machine and does not run. Run on it: sudo systemctl enable --now tailscaled",
 	"tailscale_approval":  "that machine waits for approval by an admin of the tailnet",
 	"tailscale_starting":  "Tailscale on that machine is still connecting",

@@ -82,6 +82,7 @@ type record struct {
 	Machine     string    `json:"machine,omitempty"` // salted hash of its machine id: a hint only
 	Address     string    `json:"address,omitempty"` // where its connection last came from
 	HTTPS       bool      `json:"https,omitempty"`   // it connects over HTTP, so Address is what a proxy says
+	At          string    `json:"at,omitempty"`      // this server's address where it came in, not over HTTP
 	Direct      string    `json:"direct,omitempty"`  // this server's address that somebody named for it, for TCP
 	Serial      string    `json:"serial"`            // hex; the newest certificate a tunnel was opened with
 	Issued      string    `json:"issued,omitempty"`  // hex; the newest one made for it
@@ -257,6 +258,8 @@ type Options struct {
 	PortOwner func(port string) string
 	// Tailscale asks the server's own Tailscale; nil: it has none. Its settings may be missing.
 	Tailscale func(context.Context) (*tailscale.Status, *tailscale.Prefs, error)
+	// TailscaleAPI is Kild's access to Tailscale's API; nil, also what it returns: it has none.
+	TailscaleAPI func() *tailscale.API
 	// Notify tells the instance's admins; nil: nobody is told.
 	Notify func(ctx context.Context, title, body string, bad bool)
 	Now    func() time.Time // nil: time.Now
@@ -287,13 +290,15 @@ type Service struct {
 	loaded    bool
 	none      bool // the list was read, and is empty: known also when the rest could not be loaded
 	loadErr   error
-	tokens    int       // open join tokens, as last counted: they keep the listener open
-	tokensEnd time.Time // when the last of them expires
-	lis       *listener
+	tokens    int         // open join tokens, as last counted: they keep the listener open
+	tokensEnd time.Time   // when the last of them expires
+	lis       []*listener // the open node port: at one address, or at each of this server's on its tailnet
 	lisErr    string
+	lisPart   string              // why an address beside the first one is shut, as it was logged; under lisMu
 	webLis    *listener           // on https
 	fronts    map[string]*front   // by the dashboard's address, of which there can be more than one
 	asking    map[string]*Blocked // machines with a join command whose TCP is blocked, by token
+	keys      map[string]*signKey // Tailscale keys of join commands that were not revoked yet, by token
 	moving    int                 // nodes that go over to TCP now: the port has to be open
 	tailnet   tailnet             // what Tailscale on this server said last (tailnet.go)
 	tailnetAt time.Time           // when that was
@@ -332,10 +337,13 @@ func New(o Options) *Service {
 			return nil, nil, tailscale.Missing("tailscale", nil)
 		}
 	}
+	if o.TailscaleAPI == nil {
+		o.TailscaleAPI = func() *tailscale.API { return nil }
+	}
 	if o.Notify == nil {
 		o.Notify = func(context.Context, string, string, bool) {}
 	}
-	return &Service{o: o, st: o.Store, cfg: o.Config, log: o.Logger, fails: gate.NewLimiter(100_000), members: map[string]*member{}, asking: map[string]*Blocked{}, fronts: map[string]*front{}, ctx: context.Background(),
+	return &Service{o: o, st: o.Store, cfg: o.Config, log: o.Logger, fails: gate.NewLimiter(100_000), members: map[string]*member{}, asking: map[string]*Blocked{}, keys: map[string]*signKey{}, fronts: map[string]*front{}, ctx: context.Background(),
 		extra: map[string]http.Handler{}, https: &handed{conns: make(chan net.Conn), done: make(chan struct{})}}
 }
 
@@ -431,10 +439,11 @@ func (s *Service) loop(ctx context.Context) {
 		s.mu.Lock()
 		tails := s.uses(link.ViaTailscale)
 		s.mu.Unlock()
-		if tails { // they hear of a new address of this server
+		if tails || s.tailnetOnly() { // they hear of a new address of this server, and the port moves there
 			s.watchTailnet(ctx)
 		}
 		s.syncListener(ctx)
+		s.endKeys(ctx)
 		s.saveSeen(ctx)
 		s.announce(ctx)
 		s.watchDrains(ctx)
@@ -449,18 +458,18 @@ func (s *Service) loop(ctx context.Context) {
 
 func (s *Service) closeAll() {
 	s.mu.Lock()
-	lis, web := s.lis, s.webLis
+	open, web := s.lis, s.webLis
 	s.lis = nil
-	var open []func()
+	var ends []func()
 	for _, m := range s.members {
-		open = append(open, m.cut()...)
+		ends = append(ends, m.cut()...)
 	}
 	s.mu.Unlock()
-	if lis != nil {
-		lis.close()
+	for _, l := range open {
+		l.close()
 	}
 	web.close()
-	for _, end := range open {
+	for _, end := range ends {
 		end()
 	}
 }

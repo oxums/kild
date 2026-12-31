@@ -71,7 +71,7 @@ func (m *machine) report(f *nodetest.Front, q *nodev1.ReportBlockedRequest) (*no
 func (r *rig) portOpen() bool {
 	r.s.mu.Lock()
 	defer r.s.mu.Unlock()
-	return r.s.lis != nil
+	return len(r.s.lis) > 0
 }
 
 // HTTP behind a tunnel or proxy, TCP otherwise, unless a direct address is known.

@@ -103,7 +103,7 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 			rec.ConnectedAt = now.UTC()
 		}
 		moved = rec.HTTPS != who.https
-		rec.Facts, rec.Address, rec.HTTPS, rec.LastSeen = facts, addr, who.https, now.UTC()
+		rec.Facts, rec.Address, rec.At, rec.HTTPS, rec.LastSeen = facts, addr, who.at, who.https, now.UTC()
 		return nil
 	})
 	if errors.Is(err, errReplaced) || errors.Is(err, errNoNode) {
@@ -448,6 +448,7 @@ type Listener struct {
 	Tailscale Tailnet `json:"tailscale" doc:"This server's own Tailscale, and the machines there that could become nodes."`
 }
 
+// listener is one address the port is open at.
 type listener struct {
 	addr string
 	port string
@@ -556,31 +557,33 @@ func (l *slots) Accept() (net.Conn, error) {
 	return c, nil
 }
 
-// wanted is the address the listener should have, "" for none: cluster.listen
+// wanted are the addresses the port should be open at, none for closed: cluster.listen
 // when set, else the default while somebody may use TCP. With nodes on HTTP alone
 // no port is open.
-func (s *Service) wanted() string {
+func (s *Service) wanted() []string {
 	switch a := link.SetListen.Get(s.cfg, config.Instance); {
 	case a == link.ListenOff:
-		return ""
+		return nil
+	case a == link.ListenTailscale:
+		return s.tailnetListen()
 	case a != "":
-		return a
+		return []string{a}
 	case s.needsPort():
-		return link.SetListenDefault.Get(s.cfg, config.Instance)
+		return []string{link.SetListenDefault.Get(s.cfg, config.Instance)}
 	}
-	return ""
+	return nil
 }
 
 // port is where nodes dial.
 func (s *Service) port() string {
 	s.mu.Lock()
-	if l := s.lis; l != nil {
-		s.mu.Unlock()
-		return l.port
-	}
+	open := s.lis
 	s.mu.Unlock()
+	if len(open) > 0 {
+		return open[0].port
+	}
 	a := link.SetListen.Get(s.cfg, config.Instance)
-	if a == "" || a == link.ListenOff {
+	if a == "" || a == link.ListenOff || a == link.ListenTailscale {
 		a = link.SetListenDefault.Get(s.cfg, config.Instance)
 	}
 	if _, p, err := net.SplitHostPort(a); err == nil && p != "" {

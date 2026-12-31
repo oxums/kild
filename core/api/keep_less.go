@@ -12,6 +12,7 @@ import (
 	"github.com/lu2000luk/kild/core/dr"
 	"github.com/lu2000luk/kild/core/inspector"
 	"github.com/lu2000luk/kild/core/keep"
+	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/pgha"
 	"github.com/lu2000luk/kild/core/pitr"
 	"github.com/lu2000luk/kild/core/static"
@@ -98,4 +99,21 @@ func (s *Server) placeOf(ctx context.Context) func(keep.Loss) string {
 // deletesFor are the losses with something in them.
 func deletesFor(ls ...keep.Loss) []keep.Loss {
 	return slices.DeleteFunc(ls, func(l keep.Loss) bool { return l.Count == 0 && l.Note == "" })
+}
+
+// askCuts is the refusal (428) that says which nodes giving cluster.listen another value cuts
+// off, nil for none. value and how are those of settingDeletes and askDeletes.
+func (s *Server) askCuts(ctx context.Context, ref config.Ref, key string, value any, how string) error {
+	if key != link.SetListen.Key || s.nodes == nil {
+		return nil
+	}
+	now, err := s.cfg.With(ref, key, value)
+	if err != nil {
+		return err
+	}
+	why, err := s.nodes.Cuts(ctx, link.SetListen.Get(now, config.Instance))
+	if err != nil || why == "" {
+		return err
+	}
+	return problem(http.StatusPreconditionRequired, "confirmation_required", "This cuts nodes off", why+" Repeat the request with "+how+" to confirm.")
 }

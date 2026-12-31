@@ -26,6 +26,7 @@ type tail struct {
 	st    tailscale.Status
 	prefs tailscale.Prefs
 	err   error
+	mute  bool // it does not tell its settings
 	asked int
 }
 
@@ -46,11 +47,14 @@ func (x *tail) ask(context.Context) (*tailscale.Status, *tailscale.Prefs, error)
 	if err == nil {
 		err = json.Unmarshal(b, st)
 	}
+	if x.mute {
+		return st, nil, err
+	}
 	return st, &prefs, err
 }
 
-// at puts this server at an address of the tailnet.
-func (x *tail) at(ip string) { x.edit(func() { x.st.Self.TailscaleIPs = []string{ip} }) }
+// at puts this server at these addresses of the tailnet.
+func (x *tail) at(ips ...string) { x.edit(func() { x.st.Self.TailscaleIPs = ips }) }
 
 // peers are the other machines of the tailnet.
 func (x *tail) peers(list ...*tailscale.Peer) {

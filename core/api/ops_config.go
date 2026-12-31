@@ -94,7 +94,7 @@ func (s *Server) registerConfig() {
 		ID    string       `query:"id" doc:"The scope's id (workspace, project or environment). Not used for instance; defaults to you for user."`
 		Body  struct {
 			Value   json.RawMessage `json:"value"`
-			Confirm bool            `json:"confirm,omitempty" doc:"Required for settings marked dangerous, and for a number of things to keep that deletes some of what is kept now: the answer says what (428)."`
+			Confirm bool            `json:"confirm,omitempty" doc:"Required for settings marked dangerous, and for a number of things to keep that deletes some of what is kept now, and for a cluster.listen that keeps nodes from coming back: the answer says what (428)."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "set-setting", Method: http.MethodPut, Path: "/v1/config/{scope}/{key}", Tags: tags,
@@ -118,6 +118,9 @@ func (s *Server) registerConfig() {
 				if err := s.askDeletes(ctx, ls, err, `"confirm": true`); err != nil {
 					return nil, err
 				}
+				if err := s.askCuts(ctx, ref, in.Key, in.Body.Value, `"confirm": true`); err != nil {
+					return nil, s.fail(err)
+				}
 			}
 			if err := s.changeSetting(ctx, ref, in.Key, in.Body.Value, p.User.ID); err != nil {
 				return nil, s.fail(err)
@@ -129,7 +132,7 @@ func (s *Server) registerConfig() {
 		Scope   config.Scope `path:"scope" enum:"instance,workspace,project,environment,user"`
 		Key     string       `path:"key"`
 		ID      string       `query:"id"`
-		Confirm bool         `query:"confirm" doc:"Required when the value that applies then keeps less, and so deletes some of what is kept now: the answer says what (428)."`
+		Confirm bool         `query:"confirm" doc:"Required when the value that applies then keeps less, and so deletes some of what is kept now, or keeps nodes from coming back: the answer says what (428)."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "reset-setting", Method: http.MethodDelete, Path: "/v1/config/{scope}/{key}", Tags: tags,
 		Summary: "Remove an override", Description: "Returns the value now in effect (inherited from the next layer)."},
@@ -142,6 +145,9 @@ func (s *Server) registerConfig() {
 				ls, err := s.settingDeletes(ctx, ref, in.Key, nil)
 				if err := s.askDeletes(ctx, ls, err, "?confirm=true"); err != nil {
 					return nil, err
+				}
+				if err := s.askCuts(ctx, ref, in.Key, nil, "?confirm=true"); err != nil {
+					return nil, s.fail(err)
 				}
 			}
 			if err := s.changeSetting(ctx, ref, in.Key, nil, p.User.ID); err != nil {

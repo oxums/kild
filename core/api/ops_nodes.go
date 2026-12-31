@@ -86,6 +86,7 @@ func (s *Server) newNodes() *nodes.Service {
 			prefs, _ := c.Prefs(ctx) // what they add is a warning
 			return st, prefs, nil
 		},
+		TailscaleAPI: s.tailscaleAPI,
 		Notify: func(ctx context.Context, title, body string, bad bool) {
 			n := notify.Notification{Event: "node.back", Severity: notify.Info, Title: title, Body: body}
 			if bad {
@@ -95,6 +96,23 @@ func (s *Server) newNodes() *nodes.Service {
 				s.log.Warn("telling admins about a node", "err", err)
 			}
 		}})
+}
+
+// tailscaleAPI is Kild's access to Tailscale's API: the credentials of the component
+// Tailscale (n/ts), the oldest first. nil without any.
+func (s *Server) tailscaleAPI() *tailscale.API {
+	if s.host == nil {
+		return nil
+	}
+	list := s.host.InstancesOf("n/ts")
+	slices.SortFunc(list, func(a, b component.Record) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	for _, r := range list {
+		var c tailscale.Credentials
+		if r.Enabled && json.Unmarshal(r.Config, &c) == nil && c.Set() {
+			return c.API(nodes.SignInHelp)
+		}
+	}
+	return nil
 }
 
 func (s *Server) startNodes(ctx context.Context) {
@@ -886,6 +904,9 @@ func (s *Server) nodeDoctor(ctx context.Context) []doctor.Check {
 		out = append(out, doctor.Check{ID: "node.address", Group: doctor.GroupComponents, Title: "Address nodes connect to", Status: doctor.Warn, Value: "does not let them in",
 			Detail: why, Fix: "Settings, Nodes, Add a node shows the same"})
 	}
+	for _, why := range s.nodes.ServerWarnings() {
+		out = append(out, doctor.Check{ID: "node.tailscale", Group: doctor.GroupComponents, Title: "Tailscale for nodes", Status: doctor.Warn, Value: "sign-in ends", Detail: why, Fix: "Do either before that day, and nodes notice nothing"})
+	}
 	for _, n := range list {
 		c := doctor.Check{ID: "node." + n.ID, Group: doctor.GroupComponents, Title: "Node " + n.Name, Status: doctor.OK, Value: strings.ReplaceAll(n.State, "_", " ")}
 		if !n.Stale {
@@ -961,7 +982,7 @@ func (s *Server) nodesAdmin(ctx context.Context, act authz.Action) (context.Cont
 func (s *Server) serverNode() nodes.Node {
 	f, u := agent.ThisMachine(cmp.Or(s.dataDir, "."))
 	return nodes.Node{ID: nodes.ServerID, Name: nodes.ServerID, Server: true, Role: s.serverRole(), Region: placement.SetServerRegion.Get(s.cfg, config.Instance), Public: true, CarriesPorts: true, PublicAddresses: []string{}, State: nodes.StateReady, Usable: true, Facts: nodes.FactsOf(f), Usage: nodes.UsageOf(u),
-		Checks: []nodes.Check{}, Steps: []nodes.Step{}, Warnings: []string{}, Work: []nodes.Work{}}
+		Checks: []nodes.Check{}, Steps: []nodes.Step{}, Warnings: s.nodes.ServerWarnings(), Work: []nodes.Work{}}
 }
 
 // notServer refuses to change the server's own machine: it is where Kild itself runs.
@@ -976,7 +997,10 @@ func notServer(ref, what string) error {
 // joinCommands are the two commands of one way. One for TCP or Tailscale also names the
 // dashboard's address: where that is blocked, the machine says so there.
 func (s *Server) joinCommands(t *nodes.JoinToken, via string) (install, rejoin string) {
-	args := " --via " + via
+	args, key := " --via "+via, ""
+	if via == link.ViaTailscale && t.SignInKey != "" {
+		key = "KILD_TAILSCALE_KEY=" + t.SignInKey + " " // as the token below
+	}
 	for _, v := range slices.Compact([]string{via, link.ViaHTTP}) {
 		i := slices.IndexFunc(t.Ways, func(w nodes.Way) bool { return w.Via == v })
 		if i < 0 {
@@ -1000,8 +1024,12 @@ func (s *Server) joinCommands(t *nodes.JoinToken, via string) (install, rejoin s
 			version += " --base-url '" + src.Base + "'"
 		}
 	}
+	login := ""
+	if via == link.ViaTailscale && t.LoginServer != "" {
+		login = " --login-server '" + t.LoginServer + "'"
+	}
 	// The token stays out of the process list, which everyone on that machine can read.
-	return "curl -fsSL " + installURL + " | KILD_JOIN_TOKEN=" + t.Token + " sh -s -- --node" + version + args + needs + rejoin,
+	return "curl -fsSL " + installURL + " | " + key + "KILD_JOIN_TOKEN=" + t.Token + " sh -s -- --node" + version + args + login + needs + rejoin,
 		"echo " + t.Token + " | sudo kild agent join -" + args + rejoin
 }
 
@@ -1081,6 +1109,7 @@ func (s *Server) registerNodes() {
 			Via     string `json:"via,omitempty" enum:"tcp,http,tailscale" doc:"How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. tailscale: tcp over the tailnet both machines are on. Empty: tailscale where machines of the tailnet could become nodes, http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it."`
 			Server  string `json:"server,omitempty" maxLength:"300" doc:"For tcp: an address of this server that the machine reaches directly, such as 192.168.1.5, a Tailscale address or a public IP. Needed behind a tunnel or proxy (422 address_needed names this server's own)."`
 			Keep    bool   `json:"keep,omitempty" doc:"Use that address for the next nodes too (the setting cluster.advertise)."`
+			SignIn  bool   `json:"signIn,omitempty" doc:"For tailscale: the command also signs the machine in to the tailnet, where it is not. Kild has Tailscale make a key for it that works once, for the tag in cluster.tailscale.tag, and no longer than the command; it is only in this answer. Whoever has the command can bring one machine onto the tailnet. When no key can be made (listener.tailscale.signIn, signInProblem) the command works without."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-node-join-token", Method: http.MethodPost, Path: "/v1/nodes/join-tokens", Tags: tags, DefaultStatus: http.StatusCreated,
@@ -1101,7 +1130,7 @@ func (s *Server) registerNodes() {
 					return nil, s.fail(err)
 				}
 			}
-			t, err := s.nodes.CreateToken(ctx, nodes.NewToken{Name: strings.TrimSpace(in.Body.Name), Replace: strings.TrimSpace(in.Body.Replace), Role: in.Body.Role,
+			t, err := s.nodes.CreateToken(ctx, nodes.NewToken{Name: strings.TrimSpace(in.Body.Name), Replace: strings.TrimSpace(in.Body.Replace), Role: in.Body.Role, SignIn: in.Body.SignIn,
 				Via: nodes.Via{Via: in.Body.Via, Server: strings.TrimSpace(in.Body.Server), Keep: in.Body.Keep}})
 			if err != nil {
 				return nil, s.fail(err)

@@ -1,7 +1,10 @@
 package api_test
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"slices"
@@ -12,7 +15,9 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/api"
+	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
 	"github.com/lu2000luk/kild/core/store"
@@ -357,6 +362,112 @@ func TestNodeOverTailscale(t *testing.T) {
 	own.Edit(t, func(s *tailscaletest.State) { s.Status.BackendState = "Stopped" })
 	if owner.ok("GET", "/v1/nodes?fresh=true", nil, &list); list.Listener.Tailscale.State != "stopped" || !strings.Contains(list.Listener.Tailscale.Problem, "sudo tailscale up") {
 		t.Errorf("%+v", list)
+	}
+}
+
+// TestNodeCommandSignsIn: the key that brings a machine onto the tailnet is in the command
+// for Tailscale and nowhere else, only for who asked for it, and not once Kild has none.
+func TestNodeCommandSignsIn(t *testing.T) {
+	st := tailscaletest.Running()
+	st.Status.Self.TailscaleIPs = []string{"127.0.0.1"}
+	own := tailscaletest.New(t, st)
+	keys := tailscaletest.NewAPI(t)
+	h := nodeHarness(t)
+	h.as("n/ts", cfake.New)
+	h.set("cluster.advertise", "192.168.1.5")
+	owner := h.setupOwner()
+	type command struct {
+		nodeJoin
+		SignIn        bool
+		SignInProblem string
+	}
+	ask := func(signIn bool) (j command) {
+		t.Helper()
+		owner.ok("POST", "/v1/nodes/join-tokens", map[string]any{"via": "tailscale", "signIn": signIn}, &j)
+		return j
+	}
+	if j := ask(true); j.SignIn || !strings.Contains(j.SignInProblem, "auth_keys") || strings.Contains(j.Command, "KILD_TAILSCALE_KEY") || !strings.Contains(j.Command, "KILD_JOIN_TOKEN=") {
+		t.Fatalf("without credentials: %+v", j)
+	}
+	creds, err := json.Marshal(keys.Credentials())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.host.Create(store.WithActor(context.Background(), "system"), component.CreateRequest{ID: domain.NewID(domain.PrefixComponent), Component: "n/ts", Name: "Tailnet", Config: creds}); err != nil {
+		t.Fatal(err)
+	}
+	if j := ask(false); j.SignIn || strings.Contains(j.Command, "KILD_TAILSCALE_KEY") || len(keys.Keys()) != 0 {
+		t.Fatalf("nobody asked for a key: %+v", j)
+	}
+	j := ask(true)
+	if len(keys.Keys()) != 1 {
+		t.Fatalf("%+v", j)
+	}
+	key := keys.Keys()[0].Key
+	if !j.SignIn || !strings.Contains(j.Command, " | KILD_TAILSCALE_KEY="+key+" KILD_JOIN_TOKEN="+j.Token+" sh -s -- --node") {
+		t.Errorf("%+v", j)
+	}
+	for _, w := range j.Ways { // only the command that uses it has it
+		if has := strings.Contains(w.Command, key); has != (w.Via == "tailscale") {
+			t.Errorf("%s: %s", w.Via, w.Command)
+		}
+	}
+	if strings.Contains(j.Rejoin, key) {
+		t.Error(j.Rejoin)
+	}
+	for _, path := range []string{"/v1/nodes?fresh=true", "/v1/nodes/join-tokens/" + j.ID, "/v1/audit?limit=200", "/v1/admin/doctor?group=components"} {
+		res := owner.do("GET", path, nil, nil)
+		raw, err := io.ReadAll(res.Body)
+		if err != nil || strings.Contains(string(raw), "FAKESECRET") || strings.Contains(string(raw), tailscaletest.Secret) {
+			t.Errorf("GET %s holds a secret (%v)", path, err)
+		}
+	}
+	h.user(owner, "m@example.com", "user").fails(http.StatusForbidden, "admin_only", "POST", "/v1/nodes/join-tokens", map[string]any{"via": "tailscale", "signIn": true})
+	if len(keys.Keys()) != 1 {
+		t.Error("somebody who may not add nodes had a key made")
+	}
+
+	// A tailnet of Headscale's: Tailscale's keys are for another one, and the command says where to sign in.
+	own.Edit(t, func(s *tailscaletest.State) { s.Control = "https://headscale.example.com" })
+	owner.ok("GET", "/v1/nodes?fresh=true", nil, nil)
+	if j := ask(true); j.SignIn || !strings.Contains(j.Command, " --login-server 'https://headscale.example.com'") || strings.Contains(j.Ways[0].Command, "login-server") {
+		t.Errorf("%+v", j)
+	}
+}
+
+// TestListenOnTailnetAsks: a port for the tailnet alone says which nodes it cuts off, before
+// anything changes, whichever request makes it so.
+func TestListenOnTailnetAsks(t *testing.T) {
+	st := tailscaletest.Running()
+	st.Status.Self.TailscaleIPs = []string{"100.64.0.2"}
+	tailscaletest.New(t, st)
+	h := nodeHarness(t)
+	owner := h.setupOwner()
+	const path = "/v1/config/instance/cluster.listen"
+	listen := func() string { return link.SetListen.Get(h.cfg, config.Instance) }
+	put := func(v string, confirm bool) (int, string) {
+		t.Helper()
+		var pr struct{ Code, Title, Detail string }
+		res := owner.do("PUT", path, map[string]any{"value": v, "confirm": confirm}, &pr)
+		return res.StatusCode, pr.Code + " " + pr.Title + " " + pr.Detail
+	}
+	if code, said := put("tailscale", false); code != http.StatusOK { // there is no node yet
+		t.Fatal(code, said)
+	}
+	owner.ok("DELETE", path, nil, nil)
+	var j nodeJoin
+	owner.ok("POST", "/v1/nodes/join-tokens", map[string]any{"name": "berlin", "via": "tcp"}, &j)
+	nodetest.Join(t, j.Token, []string{j.Listener.Address}, "berlin.example", func(m *nodetest.Machine) { m.Via = "tcp" })
+	owner.waitNode("berlin", func(n nodeView) bool { return n.State != "joining" })
+	code, said := put("tailscale", false)
+	if code != http.StatusPreconditionRequired || !strings.Contains(said, "confirmation_required This cuts nodes off berlin connects over TCP") || !strings.Contains(said, "kild nodes set berlin --via tailscale") || !strings.HasSuffix(said, `Repeat the request with "confirm": true to confirm.`) {
+		t.Fatal(code, said)
+	}
+	if listen() == link.ListenTailscale {
+		t.Fatal("it was saved without the confirmation")
+	}
+	if code, said := put("tailscale", true); code != http.StatusOK || listen() != link.ListenTailscale {
+		t.Fatal(code, said, listen())
 	}
 }
 

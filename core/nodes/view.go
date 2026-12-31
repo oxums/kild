@@ -151,12 +151,12 @@ func (s *Service) status(m *member) (state, detail string) {
 			return st, link.Word(b.Via) + " does not get through to it. It takes what you picked the next time it asks, within " + dur(s.cfg, link.SetMaxBackoff).String()
 		}
 		return st, link.Word(b.Via) + " does not get through: " + b.Reason + "." + keeps + " Open the way for " + link.Word(b.Via) + ", or use HTTP instead: kild nodes set " + name + " --via http"
-	case m.rec.ConnectedAt.IsZero() && s.shut(m.rec.via()) != "":
-		return StateJoining, upper(s.shut(m.rec.via()))
+	case m.rec.ConnectedAt.IsZero() && s.closed(&m.rec) != "":
+		return StateJoining, upper(s.closed(&m.rec))
 	case m.rec.ConnectedAt.IsZero():
 		return StateJoining, "It has its certificate and has not connected yet"
-	case s.away(m) && s.shut(m.rec.via()) != "":
-		return StateUnreachable, sentence(upper(s.shut(m.rec.via()))) + " What runs on it keeps running"
+	case s.away(m) && s.closed(&m.rec) != "":
+		return StateUnreachable, sentence(upper(s.closed(&m.rec))) + " What runs on it keeps running"
 	case s.away(m):
 		return StateUnreachable, fmt.Sprintf("Unreachable since %s. What runs on it keeps running. Check that the machine is on and online, then on it: sudo journalctl -u kild-agent -n 50", since(m.lastSeen, s.now()))
 	case m.rec.Drain != nil && m.rec.Drain.Done:
@@ -204,7 +204,7 @@ func (s *Service) view(m *member) Node {
 	r := &m.rec
 	state, detail := s.status(m)
 	builds := m.buildCheck()
-	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Role: r.role(), Builds: &builds, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, CarriesPorts: r.carries(), PortName: r.PortName, Facts: r.Facts, Address: r.Address, Via: r.via(), Direct: r.Direct, Blocked: s.blockedNow(m), Closed: s.shut(r.via()),
+	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Role: r.role(), Builds: &builds, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, CarriesPorts: r.carries(), PortName: r.PortName, Facts: r.Facts, Address: r.Address, Via: r.via(), Direct: r.Direct, Blocked: s.blockedNow(m), Closed: s.closed(r),
 		JoinedAt: &r.JoinedAt, Certificate: &r.Expires, Cordoned: r.Cordoned, Usage: m.usage, Stale: !s.connected(m),
 		UpdateFailed: m.updateErr, Updating: !m.updating.IsZero() && s.now().Sub(m.updating) < dur(s.cfg, SetUpdateTimeout) && m.updateErr == "",
 		Checks: append([]Check{}, m.checks...), Checking: m.checking, Steps: s.steps(m), Warnings: []string{}, Work: []Work{}}
@@ -245,6 +245,9 @@ func (s *Service) view(m *member) Node {
 	}
 	if n.Closed != "" && s.connected(m) {
 		n.Warnings = append(n.Warnings, "It cannot come back once its connection ends: "+n.Closed)
+	}
+	if why := s.nodeSignIn(r); why != "" {
+		n.Warnings = append(n.Warnings, why)
 	}
 	if left := r.Expires.Sub(s.now()); left < 0 && !s.connected(m) {
 		n.Warnings = append(n.Warnings, fmt.Sprintf("Its certificate ran out. It renews by itself when it comes back before %s", stamp(r.Expires.Add(dur(s.cfg, link.SetExpiredGrace)))))

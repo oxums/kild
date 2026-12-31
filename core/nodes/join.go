@@ -48,6 +48,8 @@ type joinDoc struct {
 	UsedKey   string    `json:"usedKey,omitempty"` // hash of the public key that used it
 	UsedNode  string    `json:"usedNode,omitempty"`
 	RevokedAt time.Time `json:"revokedAt,omitzero"`
+	SignIn    bool      `json:"signIn,omitempty"`       // it signs the machine in to the tailnet
+	Key       string    `json:"tailscaleKey,omitempty"` // the id of the key for that at Tailscale, never the key, until it is revoked
 }
 
 // JoinToken is a new or open join command.
@@ -63,13 +65,20 @@ type JoinToken struct {
 	NodeID    string    `json:"nodeId,omitempty" doc:"The node that used it."`
 	Blocked   *Blocked  `json:"blocked,omitempty" doc:"A machine ran it, and TCP or Tailscale does not get through."`
 
+	SignIn        bool   `json:"signIn,omitempty" doc:"Its command for tailscale signs the machine in to the tailnet, with a key that works once and no longer than the command."`
+	SignInProblem string `json:"signInProblem,omitempty" doc:"Why it does not, though that was asked for, and the fix. The command works without: the machine signs in with a link."`
+
 	Ways []Way `json:"-"` // with the address somebody named; only when it is made
+
+	SignInKey   string `json:"-"` // secret, for the command alone; only when it is made
+	LoginServer string `json:"-"` // who runs the tailnet when that is not Tailscale; only when it is made
 }
 
 // NewToken is what a join command is made for.
 type NewToken struct {
 	Name, Replace string
 	Role          string // "": RoleServices
+	SignIn        bool   // for Tailscale: the command signs the machine in to the tailnet
 	Via                  // Via "": the way this Kild prefers
 }
 
@@ -107,6 +116,12 @@ func (s *Service) CreateToken(ctx context.Context, o NewToken) (*JoinToken, erro
 	}
 	if n, most := len(s.ids()), link.SetMaxNodes.Get(s.cfg, config.Instance); n >= most && replace == "" {
 		return nil, problem(409, "too_many_nodes", "Too many nodes", fmt.Sprintf("this Kild has %d nodes, the most cluster.nodes.max allows. Remove one, or raise the setting", n))
+	}
+	if o.SignIn {
+		if via != "" && via != link.ViaTailscale || o.Server != "" {
+			return nil, problem(422, "invalid", "Not valid", "Only a command for Tailscale signs a machine in to the tailnet. Pick tailscale, or leave signIn out")
+		}
+		via = link.ViaTailscale
 	}
 	if o.Server != "" {
 		if via == link.ViaHTTP {
@@ -173,15 +188,22 @@ func (s *Service) CreateToken(ctx context.Context, o NewToken) (*JoinToken, erro
 	if http := ways[1]; len(http.Servers) > 0 {
 		s.look(http.Servers[0], true)
 	}
-	s.audit(ctx, "node.join_token.create", id, name, map[string]any{"replaces": replace, "via": via, "role": o.Role, "expiresAt": doc.ExpiresAt})
+	key, why := "", ""
+	if o.SignIn { // last, so that no key is made for a command that nobody gets
+		key, why, err = s.signIn(ctx, id, &doc)
+	}
+	s.audit(ctx, "node.join_token.create", id, name, map[string]any{"replaces": replace, "via": via, "role": o.Role, "expiresAt": doc.ExpiresAt, "signsIn": doc.SignIn})
+	if err != nil {
+		return nil, err
+	}
 	out := s.shown(ctx, id, &doc)
-	out.Token, out.Ways = t.String(), ways
+	out.Token, out.Ways, out.SignInKey, out.SignInProblem, out.LoginServer = t.String(), ways, key, why, s.loginServer()
 	return out, nil
 }
 
 // shown is a join command as people see it, without its secret.
 func (s *Service) shown(ctx context.Context, id string, d *joinDoc) *JoinToken {
-	t := &JoinToken{ID: id, Name: d.Name, Replace: d.Replace, Role: d.Role, Via: cmp.Or(d.Via, link.ViaTCP), ExpiresAt: d.ExpiresAt, NodeID: d.UsedNode}
+	t := &JoinToken{ID: id, Name: d.Name, Replace: d.Replace, Role: d.Role, Via: cmp.Or(d.Via, link.ViaTCP), ExpiresAt: d.ExpiresAt, NodeID: d.UsedNode, SignIn: d.SignIn}
 	t.Servers = s.way(ctx, t.Via, d.Server).Servers
 	if d.open(s.now()) {
 		t.Blocked = s.blockedAt(id)
@@ -314,8 +336,11 @@ func (s *Service) revokeFor(ctx context.Context, tx store.Ops, node string) erro
 
 // countTokens reads how many commands still work.
 func (s *Service) countTokens(ctx context.Context) error {
-	n, end, open := 0, time.Time{}, map[string]bool{}
+	n, end, open, keys := 0, time.Time{}, map[string]bool{}, map[string]*signKey{}
 	err := s.eachToken(ctx, func(id string, d *joinDoc) error {
+		if d.Key != "" && s.now().Before(d.ExpiresAt) {
+			keys[id] = &signKey{id: d.Key, ends: d.ExpiresAt, over: !d.open(s.now())}
+		}
 		if d.open(s.now()) {
 			n++
 			open[id] = true
@@ -330,6 +355,13 @@ func (s *Service) countTokens(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.tokens, s.tokensEnd = n, end
+	for id, k := range keys {
+		if old := s.keys[id]; old != nil {
+			old.over = old.over || k.over
+			continue
+		}
+		s.keys[id] = k
+	}
 	maps.DeleteFunc(s.asking, func(id string, _ *Blocked) bool { return !open[id] })
 	s.mu.Unlock()
 	return nil
@@ -356,7 +388,8 @@ type callerKey struct{}
 type caller struct {
 	addr  netip.Addr
 	certs []*x509.Certificate
-	https bool // it came through the dashboard's address, and addr is what the proxies say
+	https bool   // it came through the dashboard's address, and addr is what the proxies say
+	at    string // this server's address where it came in, "" with https
 }
 
 // shared: everybody who comes through the same proxy has this address.
@@ -523,7 +556,7 @@ func (s *Service) join(ctx context.Context, who caller, m *nodev1.JoinRequest, c
 		return nil, nil, err
 	}
 	rec.Took = rec.Took || takes && !again && !rec.ConnectedAt.IsZero()
-	rec.Facts, rec.Address, rec.HTTPS, rec.Direct = facts, who.addr.Unmap().String(), who.https, cmp.Or(d.Server, rec.Direct)
+	rec.Facts, rec.Address, rec.At, rec.HTTPS, rec.Direct = facts, who.addr.Unmap().String(), who.at, who.https, cmp.Or(d.Server, rec.Direct)
 	rec.Tailscale = m.Via == link.ViaTailscale && !who.https
 	rec.Serial, rec.Issued, rec.Proven, rec.Refused = serial.Text(16), serial.Text(16), false, nil // the machine turned away as a copy may be the one that was put in its place
 	rec.Expires = now.Add(dur(s.cfg, link.SetCertLifetime)).UTC()
@@ -554,6 +587,9 @@ func (s *Service) join(ctx context.Context, who caller, m *nodev1.JoinRequest, c
 		s.tokens = max(0, s.tokens-1)
 	}
 	delete(s.asking, id)
+	if k := s.keys[id]; k != nil {
+		k.over = true // it signed this machine in, or was not needed
+	}
 	mem.rec, mem.twin, mem.rotate = rec, "", false
 	old := mem.cut() // the machine that was this node loses its connections now
 	mem.builds = nil

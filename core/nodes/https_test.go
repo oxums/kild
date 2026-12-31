@@ -84,7 +84,7 @@ func TestNodeThroughHTTPS(t *testing.T) {
 		t.Fatalf("%+v, and the command dials %v", l, tok.Servers)
 	}
 	r.s.mu.Lock()
-	open := r.s.lis != nil
+	open := len(r.s.lis) > 0
 	r.s.mu.Unlock()
 	if open {
 		t.Fatal("a port is open although cluster.listen is off")

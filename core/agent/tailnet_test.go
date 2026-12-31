@@ -76,6 +76,11 @@ func TestOwnTailscale(t *testing.T) {
 	is("not running", server, "tailscale_dead", "tailscaled is not running")
 	set(func(s *tailscaletest.State) { s.Status.BackendState = "NeedsLogin" })
 	is("signed out", server, "tailscale_off", "signed in to no tailnet", "sudo tailscale up")
+	set(func(s *tailscaletest.State) {
+		over := time.Now().Add(-time.Hour)
+		s.Status.BackendState, s.Status.Self.KeyExpiry = "NeedsLogin", &over
+	})
+	is("its sign-in ran out", server, "tailscale_expired", "ran out", "sudo tailscale up --force-reauth")
 	set(func(s *tailscaletest.State) { s.Status.BackendState = "Stopped" })
 	is("turned off", server, "tailscale_off", "Tailscale is turned off on this host", "sudo tailscale up")
 	set(func(s *tailscaletest.State) { s.Status.BackendState = "NeedsMachineAuth" })
@@ -243,4 +248,26 @@ func TestLeavesTheOldWay(t *testing.T) {
 		t.Errorf("it says %v", err)
 	}
 	step("to TCP", link.ViaTCP, []string{lan}, lan, web)
+}
+
+// Whoever leaves hears that Tailscale stays, from what a join really leaves on the disk:
+// the way there is TCP, and a provider may use the same range of addresses.
+func TestOnServersTailnet(t *testing.T) {
+	had := hasAddress
+	t.Cleanup(func() { hasAddress = had })
+	for _, c := range []struct {
+		device  bool
+		servers []string
+		want    bool
+	}{
+		{true, []string{"100.64.0.2:7443", "kild.tail1234.ts.net:7443", "https://kild.example.com"}, true},
+		{true, []string{"[fd7a:115c:a1e0::2]:7443"}, true},
+		{true, []string{"192.168.1.5:7443", "https://kild.example.com"}, false},
+		{false, []string{"100.64.0.2:7443"}, false},
+	} {
+		hasAddress = func() bool { return c.device }
+		if got := OnServersTailnet(&link.Identity{Servers: c.servers, Via: link.Under(link.ViaTailscale)}); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
 }

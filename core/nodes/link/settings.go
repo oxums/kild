@@ -5,6 +5,8 @@
 package link
 
 import (
+	"errors"
+	"regexp"
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
@@ -12,6 +14,19 @@ import (
 
 // ListenOff as cluster.listen: the server opens no port for nodes.
 const ListenOff = "off"
+
+// ListenTailscale as cluster.listen: the port is open at this server's own Tailscale
+// addresses and at no other, also while those are not known (D465).
+const ListenTailscale = "tailscale"
+
+var tag = regexp.MustCompile(`^tag:[A-Za-z][A-Za-z0-9-]{0,99}$`)
+
+func checkTag(v string) error {
+	if !tag.MatchString(v) {
+		return errors.New("a Tailscale tag is tag: and a name of letters, digits and hyphens that starts with a letter, such as tag:kild-node")
+	}
+	return nil
+}
 
 const (
 	group     = "Nodes"
@@ -22,8 +37,8 @@ const (
 // the ones it needs in the welcome of every tunnel, and falls back to its own
 // (the defaults, or /etc/kild/agent.yaml) only before the first.
 var (
-	SetListen = config.NewString("cluster.listen", "", config.GroupOf(group),
-		config.Desc("Node address", "Where this server listens for other machines, such as :7443 or 10.0.0.1:7443. Empty: closed until the first Add a node, which opens cluster.listen.default, and closed again when no node on TCP or Tailscale and no open command is left. Applies at once. To move joined nodes to another port, name it in cluster.advertise first: they learn it from there. off: no port at all. A node on TCP or Tailscale cannot come back then, so move those to HTTP first."))
+	SetListen = config.NewString("cluster.listen", "", config.GroupOf(group), config.WidgetOf("node-listen"),
+		config.Desc("Node address", "Where this server listens for other machines, such as :7443 or 10.0.0.1:7443. Empty: at cluster.listen.default, and only while a node or an open command on TCP or Tailscale needs it. tailscale: at this server's Tailscale addresses alone, with the port of cluster.listen.default; nodes that come another way over TCP cannot connect then. off: no port at all, so move nodes on TCP or Tailscale to HTTP first. Applies at once. To move joined nodes to another port, name it in cluster.advertise first: they learn it from there."))
 	SetListenDefault = config.NewString("cluster.listen.default", ":7443", config.GroupOf(group), config.IsAdvanced(),
 		config.Desc("Default node address", "What Add a node opens when cluster.listen is empty."))
 	SetAdvertise = config.NewString("cluster.advertise", "", config.GroupOf(group),
@@ -40,6 +55,10 @@ var (
 		config.Desc("Ask Tailscale every", "How often the server asks its own Tailscale for its address and the machines of the tailnet, while a node uses Tailscale or somebody looks at the nodes."))
 	SetTailscaleMachines = config.NewInt("cluster.tailscale.machines", 100, config.GroupOf(group), config.IsAdvanced(), config.Range(0, 1000), config.ZeroMeans("none"),
 		config.Desc("Machines of the tailnet", "How many machines of the tailnet Add a node lists, those that are online first."))
+	SetTailscaleExpiry = config.NewDuration("cluster.tailscale.expiry_warning", 14*24*time.Hour, config.GroupOf(group), config.UnitOf("ms"), config.Range(0, 180*24*3_600_000), config.ZeroMeans("never"),
+		config.Desc("Warn before a Tailscale sign-in ends", "A machine's sign-in to a tailnet ends after 180 days, unless it is tagged or key expiry is off for it. How long before that a node on Tailscale, and this server, show a warning."))
+	SetTailscaleTag = config.NewString("cluster.tailscale.tag", "tag:kild-node", config.GroupOf(group), config.CheckedBy(checkTag),
+		config.Desc("Tailscale tag of new nodes", "What a machine is on your tailnet when the command of Add a node signs it in: it belongs to this tag and not to a person. The tag has to be under tagOwners in the tailnet's access controls, owned by the tag of Kild's OAuth client (the component Tailscale). Do not give it rights a node should not have."))
 	SetJoinTTL = config.NewDuration("cluster.join.ttl", time.Hour, config.GroupOf(group), config.UnitOf("ms"), config.Range(60_000, 7*24*3_600_000),
 		config.Desc("Join command lifetime", "How long the command from Add a node works. It works once."))
 	SetJoinAttempts = config.NewInt("cluster.join.max_attempts", 10, config.GroupOf(group), config.IsAdvanced(), config.Range(1, 10_000),

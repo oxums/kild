@@ -42,6 +42,15 @@ var hasAddress = func() bool {
 	})
 }
 
+// OnServersTailnet: this node reaches its server through Tailscale, or did, and is still on
+// that tailnet. Its way does not say so: on the disk it is TCP (link.Under).
+func OnServersTailnet(id *link.Identity) bool {
+	return hasAddress() && slices.ContainsFunc(id.Servers, func(a string) bool {
+		host, _, _ := net.SplitHostPort(a)
+		return link.Tailnet(host)
+	})
+}
+
 func hasTun() bool {
 	_, err := os.Stat(tunDevice)
 	return err == nil || runtime.GOOS != "linux"
@@ -70,6 +79,8 @@ func ownTailscale(ctx context.Context, cfg *config.Resolver, servers []string) (
 		return "tailscale_userspace", "Tailscale is not installed on this machine, and " + needsTun + ". Then install it and sign in to the server's tailnet: " + installTailscale
 	case errors.As(err, &p) && p.Code == "missing":
 		return "tailscale_missing", "Tailscale is not installed on this machine. Install it and sign in to the server's tailnet: " + installTailscale
+	case errors.As(err, &p) && p.Code == "login" && st.Over():
+		return "tailscale_expired", "This machine's sign-in to Tailscale ran out. Sign in again: sudo tailscale up --force-reauth. Tagged machines, and those with key expiry off, never have to"
 	case errors.As(err, &p) && p.Code == "login":
 		return "tailscale_off", "Tailscale on this machine is signed in to no tailnet. Sign in to the server's: sudo tailscale up"
 	case errors.As(err, &p) && p.Code == "stopped" && runs:

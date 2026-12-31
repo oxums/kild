@@ -58,7 +58,10 @@
 #   KILD_IPTABLES=iptables  KILD_DOCKER_CHAIN=DOCKER-USER  KILD_BRIDGE_MATCH=kild-b+  KILD_MESH_MATCH=kild-m+
 #     (the Docker FORWARD fix; the matches must follow net/bridge's namePrefix)
 #   KILD_COSIGN_IDENTITY (regexp) KILD_COSIGN_ISSUER  GITHUB_TOKEN (API rate limit)
-#   KILD_TAILSCALE_SCRIPT_URL=https://tailscale.com/install.sh  (--with tailscale)
+#   KILD_TAILSCALE_SCRIPT_URL=https://tailscale.com/install.sh  (--with tailscale,
+#                                     and --node --via tailscale where it is missing)
+#   KILD_TAILSCALE_KEY (a key for one machine, from a command that signs in),
+#   KILD_TAILSCALE_UP_TIMEOUT=60      seconds signing in with it may take
 #   NO_COLOR, CLICOLOR_FORCE, FORCE_COLOR, KILD_ASCII=1, COLUMNS
 #
 # ---- Test-only knobs (scripts/test-install.sh; never needed by people) --------
@@ -206,6 +209,14 @@ JOIN_BUILDS=$(flag_env "${KILD_JOIN_BUILDS:-}")
 unset JOIN_TOKEN
 JOIN_TOKEN=${KILD_JOIN_TOKEN:-}
 unset KILD_JOIN_TOKEN
+# A secret too: signs this machine in to the tailnet, once (node_tailnet). No child
+# process gets it, and there is no flag for it, since ps would show that.
+unset TS_KEY
+TS_KEY=${KILD_TAILSCALE_KEY:-}
+unset KILD_TAILSCALE_KEY
+TS_LOGIN=${KILD_LOGIN_SERVER:-}
+TS_UP_TIMEOUT=${KILD_TAILSCALE_UP_TIMEOUT:-60}
+TS_STAYS=''
 HELP=0
 PORT_FROM_USER=0
 [ -n "${KILD_PORT:-}" ] && PORT_FROM_USER=1
@@ -532,6 +543,7 @@ same_flags() {
 	if [ "$NODE" = 1 ] && [ "$UNINSTALL" = 0 ]; then
 		[ -n "$JOIN_VIA" ] && _sf="$_sf --via $JOIN_VIA"
 		[ -n "$JOIN_SERVERS" ] && _sf="$_sf --server $JOIN_SERVERS"
+		[ -n "$TS_LOGIN" ] && _sf="$_sf --login-server $TS_LOGIN"
 		[ -n "$JOIN_TOKEN" ] && _sf="$_sf --token <token>"
 		[ "$JOIN_REPLACE" = 1 ] && _sf="$_sf --replace"
 		[ "$JOIN_SEPARATE" = 1 ] && _sf="$_sf --separate"
@@ -617,6 +629,11 @@ needs only --node to be repaired or upgraded:
                       http is slower and works without an open port, tailscale
                       is tcp over the tailnet both machines are on; without it
                       the first --server says it                 [KILD_JOIN_VIA]
+                      A machine that is on no tailnet is brought onto it: this
+                      asks before it installs Tailscale and signs in, or does
+                      it with --yes and the key of the command [KILD_TAILSCALE_KEY]
+  --login-server URL  with tailscale: who runs the tailnet, when that is not
+                      Tailscale (Headscale)                  [KILD_LOGIN_SERVER]
   --token TOKEN       the join token; it works once            [KILD_JOIN_TOKEN]
   --replace           take the place of the node this machine was, or of the
                       one the command was made for             [KILD_JOIN_REPLACE]
@@ -646,7 +663,7 @@ parse_args() {
 		_a_opt=$1 _a_val='' _a_has=0
 		case $_a_opt in --*=*) _a_val=${_a_opt#*=} _a_opt=${_a_opt%%=*} _a_has=1 ;; esac
 		case $_a_opt in
-		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file | --with | --install-dir | --init | --server | --via | --token)
+		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file | --with | --install-dir | --init | --server | --via | --login-server | --token)
 			if [ "$_a_has" = 0 ]; then
 				[ $# -ge 2 ] || usage_error "$_a_opt needs a value" "It was the last word on the command line."
 				_a_val=$2
@@ -670,6 +687,7 @@ parse_args() {
 			--init) INIT=$_a_val ;;
 			--server) JOIN_SERVERS=${_a_srv:+$_a_srv,}$_a_val _a_srv=${_a_srv:+$_a_srv,}$_a_val ;;
 			--via) JOIN_VIA=$_a_val ;;
+			--login-server) TS_LOGIN=$_a_val ;;
 			--token) JOIN_TOKEN=$_a_val ;;
 			esac
 			;;
@@ -715,7 +733,7 @@ parse_args() {
 	for _a_w in $(printf '%s' "$WITH" | tr ',' ' '); do
 		case $_a_w in tailscale) ;; *) usage_error "Unknown extra: $_a_w" "--with takes a comma-separated list of extras; the only one so far is tailscale." ;; esac
 	done
-	[ "$NODE" = 0 ] && [ "$UNINSTALL" = 0 ] && [ -n "$JOIN_SERVERS$JOIN_VIA$JOIN_TOKEN" ] && usage_error "--server, --via and --token only work with --node" "They say which Kild this machine joins; without --node this script installs a server of its own." "sh install.sh --node --server <address> --token <token>"
+	[ "$NODE" = 0 ] && [ "$UNINSTALL" = 0 ] && [ -n "$JOIN_SERVERS$JOIN_VIA$JOIN_TOKEN$TS_LOGIN" ] && usage_error "--server, --via, --login-server and --token only work with --node" "They say which Kild this machine joins; without --node this script installs a server of its own." "sh install.sh --node --server <address> --token <token>"
 	[ "$NODE" = 0 ] && [ "$JOIN_REPLACE$JOIN_SEPARATE$JOIN_BUILDS" != 000 ] && usage_error "--replace, --separate and --only-builds only work with --node" "They say how this machine joins another Kild." "sh install.sh --node --server <address> --token <token> --replace"
 	case $PRINT_UNIT in '' | server | agent | docker-forward | update | update-path | server-run | agent-run | update-run | server-log | agent-log | update-log) ;; *) usage_error "Unknown unit: $PRINT_UNIT" "--print-unit takes server, agent, update, docker-forward, update-path, server-run, agent-run, update-run, server-log, agent-log or update-log." ;; esac
 	case $INIT in sysv) INIT=sysvinit ;; esac
@@ -776,6 +794,13 @@ node_args() {
 	JOIN_SERVERS=$(printf '%s' "$JOIN_SERVERS" | tr ' \t\r\n' ',,,,' | tr -s ',' | sed 's/^,//; s/,$//')
 	case $JOIN_SERVERS in *[!][A-Za-z0-9.:,_/%-]*) usage_error "Bad --server: $JOIN_SERVERS" "An address is a host name or an IP address, with a port when it is not 7443, such as 203.0.113.7, kild.example.com:7443 or [2001:db8::7]:7443. The address the dashboard opens with works too: https://kild.example.com." "$_na_cmd" ;; esac
 	case $JOIN_VIA in '' | tcp | http | tailscale) ;; *) usage_error "Bad --via: $JOIN_VIA" "A node connects over tcp (faster), http (slower, works without an open port) or tailscale (tcp over the tailnet both machines are on)." "$_na_cmd" ;; esac
+	# It ends up in a command line of root's.
+	case $TS_LOGIN in '') ;; https://?* | http://?*) case $TS_LOGIN in *[!][A-Za-z0-9.:/_%-]*) _na_bad=1 ;; *) _na_bad=0 ;; esac ;; *) _na_bad=1 ;; esac
+	[ -n "$TS_LOGIN" ] && [ "$_na_bad" = 1 ] && usage_error "Bad --login-server: $TS_LOGIN" "It is the address of the Headscale that runs the tailnet, such as https://headscale.example.com." "$_na_cmd"
+	case $TS_UP_TIMEOUT in '' | *[!0-9]*) usage_error "KILD_TAILSCALE_UP_TIMEOUT must be a number of seconds: $TS_UP_TIMEOUT" "It is how long signing in to the tailnet with the key of the command may take." ;; esac
+	TS_KEY=$(printf '%s' "$TS_KEY" | tr -d ' \t\r\n')
+	case $TS_KEY in '') ;; tskey-*[!A-Za-z0-9-]* | tskey-) _na_bad=2 ;; tskey-*) ;; *) _na_bad=2 ;; esac
+	[ "${_na_bad:-0}" = 2 ] && usage_error "KILD_TAILSCALE_KEY is no Tailscale key" "One starts with tskey- and holds only letters, digits and hyphens: it changed while it was copied." "kild nodes add --via tailscale --sign-in" "Copy the whole command again on the server (Settings, Nodes, Add a node), or make a new one there:"
 	[ "$JOIN_REPLACE$JOIN_SEPARATE" = 11 ] && usage_error "--replace and --separate exclude each other" "--replace takes the place of a node that joined before; --separate joins as one more node." "$_na_cmd --replace" "Keep one of them:"
 	_na_new="Copy the whole command again on the server (Settings, Nodes, Add a node), or make a new one there:"
 	if [ -z "$JOIN_TOKEN" ]; then
@@ -2627,6 +2652,55 @@ ts_field() {
 }
 ts_version() { tailscale version 2>/dev/null | head -n 1; }
 ts_install() { run sh "$STAGE/tailscale-install.sh" >"$STAGE/tailscale.log" 2>&1; }
+# ts_svc: the service tailscaled is here. Alpine's package calls it tailscale.
+ts_svc() { if [ "$INIT" = openrc ] && [ -e "$UNIT_DIR/tailscale" ]; then printf tailscale; else printf tailscaled; fi; }
+# ts_start: tailscaled runs now and after a restart; why not is in $STAGE/ts.err.
+ts_start() {
+	: >"$STAGE/ts.err"
+	if has_systemd; then
+		systemctl is-active --quiet tailscaled 2>/dev/null || run systemctl enable --now --quiet tailscaled 2>"$STAGE/ts.err"
+		return
+	fi
+	[ -z "$(ts_field BackendState tailscale status --json)" ] || return 0
+	case $INIT in
+	openrc | runit | sysvinit)
+		if [ ! -e "$UNIT_DIR/$(ts_svc)" ]; then
+			echo "there is no service for it in $UNIT_DIR" >"$STAGE/ts.err"
+			return 1
+		fi
+		svc_enable "$(ts_svc)"
+		svc_ctl start "$(ts_svc)" || { tail -n 3 "$STAGE/svc.log" >"$STAGE/ts.err" && return 1; }
+		;;
+	*)
+		echo "it does not run, and nothing on this machine starts services" >"$STAGE/ts.err"
+		return 1
+		;;
+	esac
+}
+# ts_start_cmd: what a person runs to start it, now and after a restart.
+ts_start_cmd() {
+	_tc=$(ts_svc)
+	if has_systemd; then
+		printf 'sudo systemctl enable --now tailscaled'
+		return
+	elif [ "$INIT" = none ] || [ ! -e "$UNIT_DIR/$_tc" ]; then
+		printf "sudo sh -c 'tailscaled >/var/log/tailscaled.log 2>&1 &'"
+		return
+	fi
+	case $INIT in
+	openrc) printf 'sudo rc-update add %s default && ' "$_tc" ;;
+	runit)
+		if ! $SUDO test -e "$SV_ACTIVE/$_tc"; then # runsvdir starts it then, within 5 s
+			printf 'sudo ln -s %s %s && sleep 6' "$UNIT_DIR/$_tc" "$SV_ACTIVE/"
+			return
+		fi
+		;;
+	sysvinit) if have update-rc.d; then printf 'sudo update-rc.d %s defaults && ' "$_tc"; elif have chkconfig; then printf 'sudo chkconfig --add %s && ' "$_tc"; fi ;;
+	esac
+	svc_hint start "$_tc"
+}
+# ts_why_cmd: what shows why it does not run.
+ts_why_cmd() { if has_systemd; then printf 'journalctl -u tailscaled -n 30 --no-pager'; else ts_start_cmd; fi; }
 
 # extra_tailscale USER: install Tailscale if missing, start it, make USER its operator.
 extra_tailscale() {
@@ -2661,12 +2735,10 @@ extra_tailscale() {
 		info extras "would start tailscaled and make $_ts_op its operator"
 		return 0
 	fi
-	if has_systemd && ! systemctl is-active --quiet tailscaled 2>/dev/null; then
-		if ! run systemctl enable --now --quiet tailscaled 2>"$STAGE/ts.err"; then
-			warn extras "tailscaled did not start: $(head -c 200 "$STAGE/ts.err" | tr '\n' ' ')"
-			cmdl "journalctl -u tailscaled -n 30 --no-pager"
-			return 0
-		fi
+	if ! ts_start; then
+		warn extras "tailscaled did not start: $(head -c 200 "$STAGE/ts.err" | tr '\n' ' ')"
+		cmdl "$(ts_why_cmd)"
+		return 0
 	fi
 	_ts_state=$(ts_field BackendState tailscale status --json)
 	if [ "$(ts_field OperatorUser $SUDO tailscale debug prefs)" = "$_ts_op" ]; then
@@ -3356,6 +3428,102 @@ with_token() {
 		exec "$0" "$@" </dev/null' "$@"
 }
 
+# node_tailnet: a command for tailscale brings this machine onto the tailnet first when
+# it is on none, and asks before it does (D464). Where it is signed in nothing is asked
+# and nothing changes. What else can be wrong with Tailscale the check in node_reach says.
+node_tailnet() {
+	CUR=net
+	_nt_state=missing _nt_up="sudo tailscale up${TS_LOGIN:+ --login-server=$TS_LOGIN}" _nt_first=''
+	if have tailscale; then
+		_nt_state=$(ts_field BackendState tailscale status --json)
+	elif [ -e /sys/class/net/tailscale0 ] || { is_container && [ ! -c /dev/net/tun ]; }; then
+		return 0 # it runs in a container beside this, or cannot run here: the check explains
+	fi
+	_nt_what="This machine is on no tailnet"
+	case $_nt_state in
+	Running | Starting | NeedsMachineAuth) return 0 ;;
+	missing)
+		_nt_ask="Install Tailscale and sign in to the tailnet of that Kild?"
+		_nt_first="curl -fsSL $TS_SCRIPT_URL | sh"
+		;;
+	Stopped)
+		# Without a flag it changes no setting, and does not ask for the ones it has.
+		_nt_what="Tailscale is switched off on this machine" _nt_ask="Switch it on?" _nt_up="sudo tailscale up"
+		;;
+	'')
+		_nt_what="Tailscale does not run on this machine" _nt_ask="Start it, and sign in if it is on no tailnet?"
+		_nt_first=$(ts_start_cmd)
+		;;
+	*) _nt_ask="Sign in to the tailnet of that Kild?" ;;
+	esac
+	if [ "$DRY" = 1 ]; then
+		info net "$_nt_what; would ask: $_nt_ask"
+		return 0
+	fi
+	if ! can_prompt; then
+		_nt_why="There is no terminal to ask in whether to change that." _nt_fix="Run this, then the same command again. The join token was not used:"
+		[ "$YES" = 1 ] && _nt_why="This command has no key that signs it in, and a link needs a terminal."
+		[ "$_nt_state" = Stopped ] && _nt_why="Somebody did that on purpose, so only somebody at a terminal changes it."
+		if [ -n "$TS_KEY" ] && [ "$_nt_state" != Stopped ]; then
+			_nt_fix="Run the same command again with --yes at its end, or this and then the same command. The join token was not used:"
+		fi
+		{ [ "$YES" = 1 ] && [ -n "$TS_KEY" ] && [ "$_nt_state" != Stopped ]; } ||
+			fail net tailnet-needed "$_nt_what, so nothing was installed" "$_nt_why" "$_nt_fix" "${_nt_first:+$_nt_first && }$_nt_up"
+	fi
+	confirm net "$_nt_what. $_nt_ask" y || return 0 # the check says what is missing, and waits for it
+	if [ "$_nt_state" = missing ]; then
+		download "$TS_SCRIPT_URL" "$STAGE/tailscale-install.sh" ||
+			fail net tailscale-download "Could not download Tailscale's installer, so nothing was installed" \
+				"$TS_SCRIPT_URL did not answer: no internet, or a proxy or firewall blocks it$(proxy_note) ($(head -c 160 "$STAGE/dl.err" 2>/dev/null | tr '\n' ' '))." \
+				"Fix the connection, or install Tailscale your own way (https://tailscale.com/download/linux), then run the same command again. The join token was not used."
+		if ! spin net "Installing Tailscale with its official script" ts_install; then
+			tail -n 6 "$STAGE/tailscale.log" 2>/dev/null | while IFS= read -r _nt_l; do detail "$_nt_l"; done
+			fail net tailscale-install "Tailscale's own installer failed, so Kild was not installed" "The lines above are what it said." \
+				"Fix that, or install Tailscale by hand (https://tailscale.com/download/linux), then run the same command again. The join token was not used."
+		fi
+		ok net "Installed Tailscale $(ts_version)"
+		TS_STAYS="Kild was not installed, but Tailscale was"
+	fi
+	ts_start || ts_down
+	_nt_n=0
+	while [ "$_nt_n" -lt 10 ]; do # it needs a moment after its start
+		_nt_state=$(ts_field BackendState tailscale status --json)
+		case $_nt_state in '' | NoState) ;; *) break ;; esac
+		_nt_n=$((_nt_n + 1))
+		sleep 1
+	done
+	if [ -z "$_nt_state" ]; then
+		echo "it does not answer" >"$STAGE/ts.err"
+		ts_down
+	fi
+	if [ -n "$TS_KEY" ] && [ "$_nt_state" != Stopped ] && ! ts_joined; then
+		if ! spin net "Signing in to the tailnet" ts_key_up; then
+			warn net "The key of this command did not sign this machine in: $(sed 's/tskey-[A-Za-z0-9-]*/tskey-.../g' "$STAGE/ts.log" | tail -n 3 | tr '\n' ' ' | cut -c1-300)"
+			detail "It works once, and as long as the command does."
+		fi
+	fi
+	TS_KEY=''
+	if ! ts_joined && can_prompt; then
+		info net "Running $_nt_up; follow what it prints"
+		fix_sh "$_nt_up" </dev/tty
+	fi
+	ts_joined || fail net tailnet-needed "This machine is still on no tailnet, so Kild was not installed" "Signing in did not finish." \
+		"Run this, then the same command again. The join token was not used:" "$_nt_up"
+	ok net "On the tailnet as $(ts_field DNSName tailscale status --json | sed 's/\.$//')"
+	TS_STAYS="Kild was not installed, but this machine is on the tailnet now"
+}
+# ts_down: tailscaled does not run, and nobody can sign in without it.
+ts_down() {
+	fail net tailscaled-down "tailscaled did not start, so Kild was not installed" "It says: $(head -c 200 "$STAGE/ts.err" | tr '\n' ' ')" \
+		"Start it, or read why it does not, then run the same command again. The join token was not used:" "$(ts_why_cmd)"
+}
+# ts_joined: signed in; one that waits for an approval counts, the check in node_reach says so.
+ts_joined() { case $(ts_field BackendState tailscale status --json) in Running | Starting | NeedsMachineAuth) ;; *) return 1 ;; esac }
+# ts_key_up: sign in with TS_KEY. It goes through a pipe: a command line is for everybody to read.
+ts_key_up() {
+	printf '%s\n' "$TS_KEY" | run tailscale up --auth-key=file:/dev/stdin --timeout="${TS_UP_TIMEOUT}s" ${TS_LOGIN:+--login-server="$TS_LOGIN"} >"$STAGE/ts.log" 2>&1
+}
+
 # node_reach: does this machine get to the server, is it that Kild, and does
 # nothing in front of it ask for a login? The new binary looks before anything is
 # installed. It checks the certificate the token names, and for tailscale whether
@@ -3369,7 +3537,7 @@ node_reach() {
 		case $_nr in tcp | http | tailscale) JOIN_VIA=$_nr ;; esac
 		return 0
 	}
-	fail server server-unreachable "This machine cannot join yet, so nothing was installed" "The lines above say why." \
+	fail server server-unreachable "This machine cannot join yet, so ${TS_STAYS:-nothing was installed}" "The lines above say why." \
 		"Fix that and rerun the same command. The join token was not used:" "sh install.sh$(same_flags)"
 }
 
@@ -3446,6 +3614,7 @@ node_flow() {
 		fail node node-unsupported "kild $NEW_VER cannot be a node" "It has no 'kild agent join' command: nodes came with a later version." \
 			"Install the version the server runs (on the server: kild version). Nothing was changed here:" "sh install.sh --version <version>$(same_flags)"
 	fi
+	[ "$NODE_JOIN" = 1 ] && [ "$JOIN_VIA" = tailscale ] && node_tailnet
 	[ "$NODE_JOIN" = 1 ] && [ "$DRY" = 0 ] && node_reach
 	node_needs
 
@@ -3472,7 +3641,7 @@ node_flow() {
 		info plan "Stay node $NODE_NAME: nothing to join"
 	fi
 	if [ "$DRY" = 0 ] && can_prompt; then
-		confirm plan "Continue?" y || { info plan "Cancelled; nothing was changed"; exit 0; }
+		confirm plan "Continue?" y || { info plan "Cancelled; ${TS_STAYS:-nothing was changed}"; exit 0; }
 	fi
 	rail
 
@@ -3618,6 +3787,8 @@ uninstall_flow() {
 		_uf_stop="Kild's agent, so its server cannot reach this machine any more (files stay in $DATA_DIR)" _uf_what="Kild's agent"
 		node_name
 		JOINED_WITH=$(state_get joined_with)
+		# Its way does not say it, that is tcp on the disk: an address of a tailnet does.
+		have tailscale && $SUDO grep -Eq '"(100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|\[fd7a:115c:a1e0:)' "$IDENTITY" 2>/dev/null && ts_joined && TS_STAYS=1
 		if [ -n "$NODE_NAME" ]; then
 			warn remove "This machine is still node $NODE_NAME of another Kild"
 			detail "Its services and sandboxes keep running after an uninstall, and then nothing manages them. Clean up first: remove the node on the server, and when the server is gone, leave it from here:"
@@ -3715,7 +3886,12 @@ uninstall_flow() {
 		run rmdir "$MARKER_DIR" 2>/dev/null || :
 		ok remove "Removed $MARKER (the CLI on this host is back in user mode)"
 	fi
-	[ "$NODE" = 1 ] || uninstall_tailscale
+	if [ "$NODE" = 0 ]; then
+		uninstall_tailscale
+	elif [ -n "$TS_STAYS" ]; then
+		info remove "Tailscale stays as it is, so this machine is still on the tailnet. To take it off that too:"
+		cmdl "sudo tailscale logout"
+	fi
 	if [ "$_found" = 0 ] && [ "$PURGE" = 0 ]; then
 		info remove "Nothing to remove: no $NAME units in $UNIT_DIR and no $BIN$( [ -n "$(same_flags)" ] || printf ' (installed with --name/--prefix? pass the same flags)')"
 		exit 0

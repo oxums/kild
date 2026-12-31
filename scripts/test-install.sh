@@ -8,7 +8,9 @@
 #   … test-install.sh cleanup         remove everything named kild-install-*
 #   UPDATE_GOLDEN=1 … test-install.sh golden    rewrite scripts/testdata/install/golden.txt
 #   KILD_TEST_LOGS=/tmp/logs sh scripts/test-install.sh node    install.sh --node against
-#                                     stand-ins: needs no root and no Linux (Git Bash works)
+#                                     stand-ins: needs no root and no Linux (Git Bash works);
+#                                     or tailnet_ask, tailnet_key, tailnet_tty: how it gets
+#                                     onto the tailnet. They can run side by side
 #
 # Needs two Linux builds made on Windows first (WSL has no Go):
 #   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-X main.version=0.0.1-t" -o bin/linux/kild-install-v1 ./cmd/kild
@@ -979,6 +981,8 @@ node_token() { printf 'kjn1_%064d_%026d_%s%032d' "$1" "$1" "$NSECRET" "$1"; }
 nd_setup() {
 	NT=$(mktemp -d "${TMPDIR:-/tmp}/kild-node-test.XXXXXX") || exit 1
 	NSECRET=5ec4e75ec4e75ec4e75ec4e75ec4e75e # in every token below, so one grep finds a leak
+	# Never the Tailscale of the machine this runs on.
+	NPATH=$(printf '%s\n' "$PATH" | tr ':' '\n' | while IFS= read -r d; do { [ ! -e "$d/tailscale" ] && [ ! -e "$d/tailscale.exe" ]; } || [ -e "$d/sh" ] && printf '%s:' "$d"; done)
 	mkdir -p "$NT/bin" "$NT/units"
 	: >"$NT/joins"
 	printf 'ID=debian\nPRETTY_NAME="Debian 13"\n' >"$NT/os-release"
@@ -1036,6 +1040,31 @@ EOF
 	for f in chown journalctl rc-service rc-update supervise-daemon crun runsc ip nft; do
 		printf '#!/bin/sh\necho "%s $*" >>"%s/calls"\n' "$f" "$NT" >"$NT/bin/$f"
 	done
+	printf '[ "$1 $2" = "tailscale start" ] && echo NeedsLogin >"%s/ts"\nexit 0\n' "$NT" >>"$NT/bin/rc-service"
+	# A stand-in tailscale: its state is in $NT/ts, and it takes the key $NT/tskey.
+	cat >"$NT/bin/tailscale" <<EOF
+#!/bin/sh
+echo "tailscale \$*" >>"$NT/calls"
+env | grep tskey- >>"$NT/calls"
+case \$1 in
+version) echo 1.90.0 ;;
+status) [ -s "$NT/ts" ] && printf '{\n  "BackendState": "%s",\n  "Self": {\n    "DNSName": "edge-1.tail1.ts.net."\n  }\n}\n' "\$(cat "$NT/ts")" ;;
+up)
+	k=''
+	case " \$* " in *" --auth-key=file:/dev/stdin "*) k=\$(cat /dev/stdin) ;; esac
+	if [ -n "\$k" ]; then
+		[ "\$k" = "\$(cat "$NT/tskey" 2>/dev/null)" ] || { echo "backend error: invalid key: \$k is not valid" >&2; exit 1; }
+		rm "$NT/tskey" # it works once
+	else
+		echo "To authenticate, visit: https://login.tailscale.com/a/123"
+		[ -e "$NT/ts-nobody" ] && exit 1
+	fi
+	echo Running >"$NT/ts"
+	;;
+esac
+exit 0
+EOF
+	echo Running >"$NT/ts"
 	chmod 755 "$NT"/bin/* "$NT"/kild-*
 	T1=$(node_token 1) T2=$(node_token 2) T3=$(node_token 3)
 }
@@ -1043,13 +1072,14 @@ nd_reset() { rm -rf "$NT/root" "$NT/units" "$NT"/down* "$NT/link" && mkdir -p "$
 # nd_run ARGS...: sh ARGS with the stand-ins; NV picks the kild (1).
 nd_run() {
 	: >"$NT/calls"
-	env PATH="$NT/bin:$PATH" NO_COLOR=1 COLUMNS=100 LANG=C.UTF-8 KILD_INSTALL_NO_TTY=1 KILD_DOCKER_FORWARD=0 KILD_HEALTH_TIMEOUT="${NH:-5}" KILD_JOIN_WAIT=1 \
+	env PATH="$NT/bin:$NPATH" NO_COLOR=1 COLUMNS=100 LANG=C.UTF-8 KILD_INSTALL_NO_TTY=1 KILD_DOCKER_FORWARD=0 KILD_HEALTH_TIMEOUT="${NH:-5}" KILD_JOIN_WAIT=1 \
 		KILD_INSTALL_UNAME_S="${NOS:-Linux}" KILD_INSTALL_UNAME_M="${NARCH:-x86_64}" KILD_INSTALL_OS_RELEASE="$NT/os-release" KILD_INSTALL_WSL=0 KILD_INSTALL_CONTAINER=0 \
-		KILD_INSTALL_NO_SYSTEMD=0 KILD_INSTALL_INIT="${NINIT:-systemd}" KILD_UNIT_DIR="$NT/units" KILD_BINARY="$NT/kild-${NV:-1}" KILD_PREFIX="$NT/root" \
+		KILD_INSTALL_NO_SYSTEMD="${NNOSYSTEMD:-0}" KILD_INSTALL_INIT="${NINIT:-systemd}" KILD_UNIT_DIR="$NT/units" KILD_BINARY="$NT/kild-${NV:-1}" KILD_PREFIX="$NT/root" \
 		"${KILD_TEST_SH:-sh}" "$@" >"$LOG" 2>&1
 	RC=$?
-	if grep -rqs "$NSECRET" "$LOG" "$NT/calls" "$NT/root" "$NT/units"; then bad "the token's secret is in the output, a command line or a file"; fi
+	nd_secrets
 }
+nd_secrets() { if grep -rqs -e "$NSECRET" -e 'tskey-auth-[a-zA-Z0-9]' "$LOG" "$NT/calls" "$NT/root" "$NT/units"; then bad "a secret is in the output, a command line, the environment of a child or a file"; fi; }
 nd() { nd_run "$INST" "$@" </dev/null; }
 nj() { nd --node --server 10.0.0.1 --token "$@"; } # TOKEN [ARGS...]
 nd_joins() { [ "$(grep -c . "$NT/joins")" = "$1" ] || bad "tokens handed to kild agent join: $(grep -c . "$NT/joins"), want $1"; }
@@ -1093,10 +1123,10 @@ c_node() {
 	nd_bad bad-server 'Bad --server' --node --server 'a;b' --token "$T1"
 	has 'https://kild.example.com'
 	nd_bad bad-via 'Bad --via: udp' --node --server a --token "$T1" --via udp
-	nd_bad via-without-node '--server, --via and --token only work with --node' --via http
+	nd_bad via-without-node '--server, --via, --login-server and --token only work with --node' --via http
 	nd_bad both '--replace and --separate exclude each other' --node --server a --token "$T1" --replace --separate
 	nd_bad replace-only 'need a join token' --node --replace
-	nd_bad without-node '--server, --via and --token only work with --node' --server a
+	nd_bad without-node '--server, --via, --login-server and --token only work with --node' --server a
 	nd_bad unit 'A node has no server service' --node --print-unit server
 	begin node-os
 	NOS=Darwin nj "$T1"
@@ -1203,6 +1233,7 @@ c_node() {
 	nd_joins 0
 	nd_clean
 	rm -f "$NT/unreachable"
+	if grep -q 'tailscale up' "$NT/calls"; then bad "it touched a machine that is on the tailnet"; fi
 	end
 	begin node-proxy # sudo drops the environment, and nothing may show the password
 	nd_reset
@@ -1422,10 +1453,283 @@ c_node() {
 	rm -rf "$NT"
 }
 
+# install.sh --node --via tailscale on a machine that is on no tailnet (D464).
+nt_setup() {
+	nd_setup
+	NKEY=tskey-auth-kABC123CNTRL-0123456789abcdef
+	nt() { nd --node --via tailscale --server 100.64.0.2 --token "$T1" "$@"; }
+	nt_reset() { # STATE
+		nd_reset
+		echo "$1" >"$NT/ts"
+		[ -n "$1" ] || : >"$NT/ts"
+		echo "$NKEY" >"$NT/tskey"
+		rm -f "$NT/ts-nobody"
+	}
+	nt_untouched() { if grep -q 'tailscale up\|tailscale set' "$NT/calls"; then bad "it changed Tailscale"; fi; }
+}
+
+# What it refuses, where it does nothing, and where nobody can be asked.
+c_tailnet_ask() {
+	nt_setup
+	nd_bad login-server 'Bad --login-server' --node --via tailscale --server a --token "$T1" --login-server 'https://h.example.com;reboot'
+	nd_bad login-server-scheme 'Bad --login-server' --node --via tailscale --server a --token "$T1" --login-server h.example.com
+	# shellcheck disable=SC2016 # it must not run
+	KILD_TAILSCALE_KEY='tskey-auth-a$(reboot)' nd_bad ts-key 'KILD_TAILSCALE_KEY is no Tailscale key' --node --via tailscale --server a --token "$T1"
+	KILD_TAILSCALE_KEY=hello nd_bad ts-key-other 'KILD_TAILSCALE_KEY is no Tailscale key' --node --via tailscale --server a --token "$T1"
+	KILD_TAILSCALE_UP_TIMEOUT=1m nd_bad ts-timeout 'KILD_TAILSCALE_UP_TIMEOUT must be a number' --node --via tailscale --server a --token "$T1"
+
+	begin tailnet-on # nothing to do: the key stays unused
+	for st in Running Starting NeedsMachineAuth; do
+		nt_reset "$st"
+		KILD_TAILSCALE_KEY=$NKEY nt --yes
+		rc_is 0
+		nt_untouched
+		nd_joins 1
+	done
+	end
+	begin tailnet-other-way # a key does nothing for a node that joins another way
+	nt_reset NeedsLogin
+	KILD_TAILSCALE_KEY=$NKEY nd --node --via tcp --server 10.0.0.1 --token "$T1" --yes
+	rc_is 0
+	nt_untouched
+	end
+
+	begin tailnet-no-terminal
+	nt_reset NeedsLogin
+	nt
+	rc_is 1
+	has 'This machine is on no tailnet, so nothing was installed'
+	has 'There is no terminal to ask in'
+	has 'sudo tailscale up$'
+	nt_untouched
+	nd_clean
+	nd_joins 0
+	nt --login-server https://h.example.com:8080
+	has 'sudo tailscale up --login-server=https://h.example.com:8080$'
+	nt --yes
+	rc_is 1
+	has 'This command has no key that signs it in'
+	KILD_TAILSCALE_KEY=$NKEY nt
+	rc_is 1
+	has 'with --yes at its end'
+	nt_untouched
+	nt_reset Stopped
+	KILD_TAILSCALE_KEY=$NKEY nt --yes
+	rc_is 1
+	has 'Tailscale is switched off on this machine, so nothing was installed'
+	has 'Somebody did that on purpose'
+	nt_untouched
+	nt_reset ''
+	nt
+	rc_is 1
+	has 'Tailscale does not run on this machine'
+	end
+	begin tailnet-dry-run
+	nt_reset NeedsLogin
+	KILD_TAILSCALE_KEY=$NKEY nt --yes --dry-run
+	rc_is 0
+	has 'This machine is on no tailnet; would ask: Sign in to the tailnet of that Kild?'
+	nt_untouched
+	nd_clean
+	end
+	rm -rf "$NT"
+}
+
+c_tailnet_key() { # with the key of the command, and without a word
+	nt_setup
+	begin tailnet-key
+	for uid in 0 1000; do
+		nt_reset NeedsLogin
+		NT_UID=$uid NT_SUDO=1 KILD_TAILSCALE_KEY=$NKEY KILD_LOGIN_SERVER=https://h.example.com nt --yes
+		rc_is 0
+		nd_calls 'tailscale up --auth-key=file:/dev/stdin --timeout=60s --login-server=https://h.example.com$'
+		has 'On the tailnet as edge-1.tail1.ts.net'
+		has 'node edge-1 is connected'
+		nd_joins 1
+		[ ! -e "$NT/tskey" ] || bad "the key was not used"
+	done
+	end
+	begin tailnet-key-refused
+	nt_reset NeedsLogin
+	rm "$NT/tskey"
+	KILD_TAILSCALE_KEY=$NKEY nt --yes
+	rc_is 1
+	has 'The key of this command did not sign this machine in'
+	has 'tskey-\.\.\.'
+	has 'This machine is still on no tailnet, so Kild was not installed'
+	nd_joins 0
+	nd_clean
+	end
+	begin tailnet-key-then-unreachable # it says what stays
+	nt_reset NeedsLogin
+	: >"$NT/unreachable"
+	KILD_TAILSCALE_KEY=$NKEY nt --yes
+	rc_is 1
+	has 'cannot join yet, so Kild was not installed, but this machine is on the'
+	nd_clean
+	rm -f "$NT/unreachable"
+	end
+
+	begin tailnet-install
+	mv "$NT/bin/tailscale" "$NT/tailscale"
+	if PATH="$NT/bin:$NPATH" command -v tailscale >/dev/null || [ -e /sys/class/net/tailscale0 ]; then
+		echo '  (this machine has its own Tailscale: installing it is not checked)'
+	else
+		cat >"$NT/get-tailscale.sh" <<EOF
+echo tailscale-install >>"$NT/calls"
+env | grep tskey- >>"$NT/calls"
+[ ! -e "$NT/no-distro" ] || { echo "Could not detect the distribution"; exit 1; }
+cp "$NT/tailscale" "$NT/bin/tailscale"
+echo NeedsLogin >"$NT/ts"
+EOF
+		export KILD_TAILSCALE_SCRIPT_URL="file://$NT/get-tailscale.sh"
+		nt_reset ''
+		nt
+		rc_is 1
+		has 'get-tailscale.sh | sh && sudo tailscale up$'
+		nd_clean
+		[ ! -e "$NT/bin/tailscale" ] || bad "it installed Tailscale without asking"
+		: >"$NT/no-distro"
+		KILD_TAILSCALE_KEY=$NKEY nt --yes
+		rc_is 1
+		has "Tailscale's own installer failed, so Kild was not installed"
+		has 'Could not detect the distribution'
+		rm "$NT/no-distro"
+		KILD_TAILSCALE_KEY=$NKEY KILD_TAILSCALE_SCRIPT_URL=file:///nowhere/x.sh nt --yes
+		rc_is 1
+		has "Could not download Tailscale's installer, so nothing was installed"
+		nd_joins 0
+		KILD_TAILSCALE_KEY=$NKEY nt --yes
+		rc_is 0
+		has 'Installed Tailscale 1.90.0'
+		has 'On the tailnet as edge-1.tail1.ts.net'
+		nd_joins 1
+		unset KILD_TAILSCALE_SCRIPT_URL
+	fi
+	cp "$NT/tailscale" "$NT/bin/tailscale"
+	end
+
+	begin tailnet-uninstall # Kild goes, Tailscale stays and that is said
+	nt_reset Running
+	nt
+	# As core/nodes/link writes it: the way is tcp there.
+	printf '{"nodeId":"node_1","name":"edge-1","servers":["100.64.0.2:7443","kild.tail1.ts.net:7443","https://kild.example.com"],"via":"tcp"}\n' >"$NT/root/var/lib/kild-agent/node/identity.json"
+	nd --node --uninstall --yes
+	rc_is 0
+	has 'Tailscale stays as it is, so this machine is still on the tailnet'
+	has 'sudo tailscale logout$'
+	nt_untouched
+	nt_reset Running
+	nd --node --server 10.0.0.1 --token "$T1"
+	printf '{"nodeId":"node_1","name":"edge-1","servers":["10.0.0.1:7443","https://100.example.com"],"via":"tcp"}\n' >"$NT/root/var/lib/kild-agent/node/identity.json"
+	nd --node --uninstall --yes
+	hasnt 'Tailscale stays'
+	end
+
+	begin tailnet-openrc # no systemd: its service is started by what is there, and the key is not blamed
+	nt_reset ''
+	: >"$NT/units/tailscale"
+	NNOSYSTEMD=1 NINIT=openrc KILD_TAILSCALE_KEY=$NKEY nt --yes
+	rc_is 0
+	nd_calls 'rc-update add tailscale default'
+	nd_calls 'rc-service tailscale start'
+	has 'On the tailnet as edge-1.tail1.ts.net'
+	nd_joins 1
+	nt_reset ''
+	: >"$NT/units/tailscale"
+	NNOSYSTEMD=1 NINIT=openrc nt
+	rc_is 1
+	has 'Tailscale does not run on this machine, so nothing was installed'
+	has 'sudo rc-update add tailscale default && sudo rc-service tailscale start && sudo tailscale up'
+	nt_reset ''
+	: >"$NT/units/tailscaled"
+	mkdir -p "$NT/active"
+	for f in sv svlogd setsid; do # it asks for them, and this machine may have none
+		printf '#!/bin/sh\nexit 0\n' >"$NT/bin/$f"
+		chmod +x "$NT/bin/$f"
+	done
+	export KILD_RUNIT_SVDIR="$NT/active"
+	NNOSYSTEMD=1 NINIT=runit nt # Void installs the service and links it nowhere
+	rc_is 1
+	has "sudo ln -s $NT/units/tailscaled $NT/active/ && sleep 6 && sudo tailscale up"
+	: >"$NT/active/tailscaled"
+	NNOSYSTEMD=1 NINIT=runit nt
+	has "sudo sv up $NT/active/tailscaled && sudo tailscale up"
+	unset KILD_RUNIT_SVDIR
+	NNOSYSTEMD=1 NINIT=sysvinit nt
+	rc_is 1
+	has 'sudo service tailscaled start && sudo tailscale up'
+	hasnt 'sudo rc-'
+	rm "$NT/units/tailscaled" "$NT/bin/sv" "$NT/bin/svlogd" "$NT/bin/setsid"
+	nt_reset ''
+	NNOSYSTEMD=1 NINIT=openrc KILD_TAILSCALE_KEY=$NKEY nt --yes
+	rc_is 1
+	has 'tailscaled did not start, so Kild was not installed'
+	has "sudo sh -c 'tailscaled >/var/log/tailscaled.log"
+	hasnt 'The key of this command'
+	nt_untouched
+	nd_joins 0
+	end
+	rm -rf "$NT"
+}
+
+c_tailnet_tty() {
+	nt_setup
+	begin tailnet-terminal
+	if ! command -v script >/dev/null; then
+		echo '  (no script(1) here: what it asks on a terminal is not checked)'
+	else
+		nt_tty() { # ANSWER [KEY]
+			: >"$NT/calls"
+			printf '%s\n%s\n' "$1" "$1" | KILD_TAILSCALE_KEY=${2:-} script -qec "env 'PATH=$NT/bin:$NPATH' NO_COLOR=1 COLUMNS=100 LANG=C.UTF-8 KILD_DOCKER_FORWARD=0 KILD_JOIN_WAIT=1 KILD_INSTALL_UNAME_S=Linux \
+				KILD_INSTALL_UNAME_M=x86_64 KILD_INSTALL_OS_RELEASE=$NT/os-release KILD_INSTALL_WSL=0 KILD_INSTALL_CONTAINER=0 KILD_INSTALL_NO_SYSTEMD=0 KILD_INSTALL_INIT=systemd \
+				KILD_UNIT_DIR=$NT/units KILD_BINARY=$NT/kild-1 KILD_PREFIX=$NT/root sh $INST --node --via tailscale --server 100.64.0.2 --token \$(cat $NT/t1)" "$LOG.raw" >/dev/null 2>&1
+			RC=$?
+			tr -d '\r' <"$LOG.raw" | sed '/^Script started/d' >"$LOG"
+			rm -f "$LOG.raw" # util-linux writes the command, and with it the token's file name, on its first line
+			nd_secrets
+		}
+		echo "$T1" >"$NT/t1"
+		nt_reset NeedsLogin
+		nt_tty y
+		rc_is 0
+		has 'This machine is on no tailnet. Sign in to the tailnet of that Kild? yes'
+		has 'visit: https://login.tailscale.com/a/123'
+		nd_calls '^tailscale up$'
+		nd_joins 1
+		nt_reset NeedsLogin
+		nt_tty y "$NKEY"
+		rc_is 0
+		hasnt 'visit: https'
+		nt_reset NeedsLogin
+		rm "$NT/tskey" # refused: the link is there still
+		nt_tty y "$NKEY"
+		rc_is 0
+		has 'did not sign this machine in'
+		has 'visit: https'
+		nt_reset Stopped
+		nt_tty y "$NKEY"
+		rc_is 0
+		has 'Tailscale is switched off on this machine. Switch it on? yes'
+		nd_calls '^tailscale up$'
+		nt_reset NeedsLogin
+		nt_tty n "$NKEY"
+		nt_untouched
+		nd_joins 0
+		nt_reset NeedsLogin
+		: >"$NT/ts-nobody"
+		nt_tty y
+		rc_is 1
+		has 'Signing in did not finish'
+	fi
+	end
+	rm -rf "$NT"
+}
+
 # ------------------------------------------------------------------- main ----
-if [ "$*" = node ]; then # stand-ins only: no root, no builds, nothing to clean up
+if case "$*" in node | tailnet_ask | tailnet_key | tailnet_tty) true ;; *) false ;; esac then # stand-ins only: no root, no builds, nothing to clean up
 	mkdir -p "$LOGS"
-	c_node
+	"c_$1"
 	echo "passed: $PASS  failed: $FAILN${FAILED:+ ($FAILED )}"
 	[ "$FAILN" = 0 ]
 	exit
@@ -1444,7 +1748,7 @@ mkdir -p /var/lib/kild-install-release
 make_release
 : >"$PIDS"
 
-all="golden units help dryrun happy rerun rootless force upgrade rollback resume uninstall purge agentskip dockerfwd subid piped tty nosystemd local_binary userland node failures"
+all="golden units help dryrun happy rerun rootless force upgrade rollback resume uninstall purge agentskip dockerfwd subid piped tty nosystemd local_binary userland node tailnet_ask tailnet_key tailnet_tty failures"
 # shellcheck disable=SC2086 # the case list is space-separated words
 [ $# = 0 ] && set -- $all
 for c in "$@"; do

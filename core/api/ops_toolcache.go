@@ -28,42 +28,53 @@ import (
 	"github.com/lu2000luk/kild/core/toolcache"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
 // ToolCacheView is one tool's cache in a project.
 type ToolCacheView struct {
-	ID         string  `json:"id" doc:"turbo, nx, bazel, gradle, maven, ccache, sccache, go"`
-	Name       string  `json:"name"`
-	Enabled    bool    `json:"enabled" doc:"toolcache.<id>.enabled for this project."`
-	InBuilds   bool    `json:"inBuilds" doc:"Kild sets it up in its own builds (Go needs the kild CLI, so only outside Kild)."`
-	SavesTime  bool    `json:"savesTime" doc:"The tool reports how long a cached task took, so time saved is known."`
-	Bytes      uint64  `json:"bytes"`
-	Entries    uint64  `json:"entries"`
-	LastUsedMs int64   `json:"lastUsedMs,omitempty"`
-	Hits       uint64  `json:"hits"`
-	Misses     uint64  `json:"misses"`
-	Uploads    uint64  `json:"uploads"`
-	Refused    uint64  `json:"refused" doc:"Requests refused: quota, size, scope, rate or token."`
-	HitRate    float64 `json:"hitRate" doc:"hits / (hits + misses), 0..1; 0 before any lookup."`
-	SavedMs    int64   `json:"savedMs,omitempty" doc:"Task time the hits saved, where the tool reports it (savesTime)."`
-	QuotaHitAt int64   `json:"quotaHitAt,omitempty" doc:"When an upload last found the quota full (unix ms)."`
-	URL        string  `json:"url" doc:"The tool's cache URL at the gateway."`
+	ID            string   `json:"id" doc:"turbo, npm, cargo…"`
+	Name          string   `json:"name"`
+	Group         string   `json:"group" doc:"The language it belongs to: JavaScript, Rust, Python…"`
+	Keeps         string   `json:"keeps" doc:"What is kept: downloads, build output or task results."`
+	Remote        bool     `json:"remote" doc:"The tool has a remote cache of its own, which the gateway speaks. The others keep folders."`
+	Folders       []string `json:"folders" nullable:"false" doc:"The tool's cache folders. A build that mounts one gets it filled where it is empty."`
+	Enabled       bool     `json:"enabled" doc:"toolcache.<id>.enabled for this project."`
+	InBuilds      bool     `json:"inBuilds" doc:"Kild sets it up in its own builds (for Go only its folders: its remote cache needs the kild CLI)."`
+	SavesTime     bool     `json:"savesTime" doc:"The tool reports how long a cached task took, so time saved is known."`
+	Bytes         uint64   `json:"bytes" doc:"Of this project alone."`
+	Entries       uint64   `json:"entries"`
+	SharedBytes   uint64   `json:"sharedBytes" doc:"What all projects of the workspace share of this tool. It counts against no project."`
+	SharedEntries uint64   `json:"sharedEntries"`
+	LastUsedMs    int64    `json:"lastUsedMs,omitempty"`
+	Hits          uint64   `json:"hits"`
+	Misses        uint64   `json:"misses"`
+	Uploads       uint64   `json:"uploads"`
+	Refused       uint64   `json:"refused" doc:"Requests refused: quota, size, scope, rate or token."`
+	HitRate       float64  `json:"hitRate" doc:"hits / (hits + misses), 0..1; 0 before any lookup."`
+	SavedMs       int64    `json:"savedMs,omitempty" doc:"Task time the hits saved, where the tool reports it (savesTime)."`
+	QuotaHitAt    int64    `json:"quotaHitAt,omitempty" doc:"When an upload last found the quota full (unix ms)."`
+	URL           string   `json:"url" doc:"The tool's cache URL at the gateway."`
 }
 
 // ToolCachesView is a project's tool caches.
 type ToolCachesView struct {
-	Enabled     bool            `json:"enabled" doc:"toolcache.enabled for this project."`
-	Available   bool            `json:"available" doc:"A running build cache component keeps tool caches."`
-	Reason      string          `json:"reason,omitempty" doc:"Why not, and how to fix it."`
-	InstanceID  string          `json:"instanceId,omitempty"`
-	Component   string          `json:"component,omitempty"`
-	Bytes       uint64          `json:"bytes"`
-	QuotaBytes  uint64          `json:"quotaBytes" doc:"toolcache.quota.max_bytes (or the build cache's limit); 0: none."`
-	MaxAgeMs    int64           `json:"maxAgeMs" doc:"toolcache.prune.max_age."`
-	MaxBlob     int64           `json:"maxBlobBytes" doc:"toolcache.blob.max_bytes."`
-	SharedWrite string          `json:"sharedWrite" doc:"toolcache.shared_write."`
-	Tools       []ToolCacheView `json:"tools"`
+	Enabled          bool            `json:"enabled" doc:"toolcache.enabled for this project."`
+	Available        bool            `json:"available" doc:"A running build cache component keeps tool caches."`
+	Reason           string          `json:"reason,omitempty" doc:"Why not, and how to fix it."`
+	InstanceID       string          `json:"instanceId,omitempty"`
+	Component        string          `json:"component,omitempty"`
+	Bytes            uint64          `json:"bytes" doc:"Of this project alone."`
+	Sharing          bool            `json:"sharing" doc:"The project uses one cache with the other projects of its workspace (cache.share_projects)."`
+	SharingOff       string          `json:"sharingOff,omitempty" enum:"server,workspace,project" doc:"The first level that turned sharing off. A project can turn it on again only when it was the project."`
+	SharedBytes      uint64          `json:"sharedBytes" doc:"What the projects of the workspace share, all of them together."`
+	SharedQuotaBytes uint64          `json:"sharedQuotaBytes" doc:"cache.share_max_bytes (or as much as one project may have); 0: none."`
+	QuotaBytes       uint64          `json:"quotaBytes" doc:"toolcache.quota.max_bytes (or the build cache's limit); 0: none."`
+	MaxAgeMs         int64           `json:"maxAgeMs" doc:"toolcache.prune.max_age."`
+	MaxBlob          int64           `json:"maxBlobBytes" doc:"toolcache.blob.max_bytes."`
+	SharedWrite      string          `json:"sharedWrite" doc:"toolcache.shared_write."`
+	Tools            []ToolCacheView `json:"tools"`
 }
 
 // ToolCacheToken is a token with each tool's settings.
@@ -73,6 +84,16 @@ type ToolCacheToken struct {
 	Read      []string          `json:"read" doc:"Scopes read, in order."`
 	Write     string            `json:"write,omitempty" doc:"The scope written; empty: read-only."`
 	Setups    []toolcache.Setup `json:"setups"`
+	Folders   ToolFolderLimits  `json:"folders" doc:"What kild cache run keeps to."`
+}
+
+// ToolFolderLimits are the project's toolcache.folders settings.
+type ToolFolderLimits struct {
+	MaxBytes      int64 `json:"maxBytes"`
+	MaxFiles      int64 `json:"maxFiles"`
+	RefreshMs     int64 `json:"refreshMs"`
+	FillTimeoutMs int64 `json:"fillTimeoutMs"`
+	KeepTimeoutMs int64 `json:"keepTimeoutMs"`
 }
 
 func (s *Server) initToolCache() {
@@ -125,12 +146,12 @@ func (s *Server) gatewayBase(ctx context.Context) string {
 }
 
 // toolCacheSecrets is deploy.ToolCacheSecrets.
-func (s *Server) toolCacheSecrets(ctx context.Context, d *domain.Deployment, projectID, pr string, timeout time.Duration) (map[string]string, []string) {
+func (s *Server) toolCacheSecrets(ctx context.Context, d *domain.Deployment, projectID, pr string, timeout time.Duration) (map[string]string, *builderv1.FolderCaches, []string) {
 	p, err := s.st.GetProject(ctx, projectID)
 	if err != nil {
-		return nil, []string{"Tool caches skipped: cannot read the project (" + err.Error() + ")."}
+		return nil, nil, []string{"Tool caches skipped: cannot read the project (" + err.Error() + ")."}
 	}
-	b := toolcache.Build{Workspace: p.WorkspaceID, Project: p.ID, Environment: d.EnvironmentID, Deployment: d.ID, PR: pr, Timeout: timeout}
+	b := toolcache.Build{Workspace: p.WorkspaceID, Project: p.ID, Environment: d.EnvironmentID, Service: d.ResourceID, Deployment: d.ID, PR: pr, Timeout: timeout}
 	if pv, err := previews.Get(ctx, s.st, d.EnvironmentID); err == nil {
 		b.Fork = pv.Fork
 		if b.PR == "" {
@@ -146,8 +167,14 @@ func (s *Server) toolCacheSecrets(ctx context.Context, d *domain.Deployment, pro
 func (s *Server) toolCaches(ctx context.Context, pr *domain.Project) ToolCachesView {
 	tc := s.cache.tc
 	chain := toolcache.Chain(pr.WorkspaceID, pr.ID)
-	out := ToolCachesView{Enabled: toolcache.SetEnabled.Get(s.cfg, chain), QuotaBytes: tcQuota(s, chain), MaxAgeMs: toolcache.SetMaxAge.Get(s.cfg, chain).Milliseconds(),
-		MaxBlob: int64(toolcache.SetMaxBlob.Get(s.cfg, chain)), SharedWrite: toolcache.SetSharedWrite.Get(s.cfg, chain), Tools: []ToolCacheView{}}
+	out := ToolCachesView{Enabled: toolcache.SetEnabled.Get(s.cfg, chain), QuotaBytes: tc.Quota(pr.WorkspaceID, pr.ID), MaxAgeMs: toolcache.SetMaxAge.Get(s.cfg, chain).Milliseconds(),
+		MaxBlob: int64(toolcache.SetMaxBlob.Get(s.cfg, chain)), SharedWrite: toolcache.SetSharedWrite.Get(s.cfg, chain), Tools: []ToolCacheView{},
+		Sharing: toolcache.Shares(s.cfg, pr.WorkspaceID, pr.ID), SharedQuotaBytes: tc.Quota(pr.WorkspaceID, toolcache.SharedProject)}
+	for i, level := range []string{"server", "workspace", "project"} {
+		if out.SharingOff == "" && !toolcache.SetShare.Get(s.cfg, chain[:i+1]) {
+			out.SharingOff = level
+		}
+	}
 	in, err := tc.Pick(ctx, chain)
 	var cl buildcachev1connect.BuildCacheServiceClient
 	if err == nil {
@@ -162,7 +189,7 @@ func (s *Server) toolCaches(ctx context.Context, pr *domain.Project) ToolCachesV
 	base := s.gatewayBase(ctx)
 	for _, t := range toolcache.Tools {
 		st := stats[t.ID]
-		v := ToolCacheView{ID: t.ID, Name: t.Name, Enabled: toolcache.ToolEnabled(s.cfg, chain, t.ID), InBuilds: t.InBuilds, SavesTime: t.SavesTime,
+		v := ToolCacheView{ID: t.ID, Name: t.Name, Group: t.Group, Keeps: t.Keeps, Remote: t.Remote, Folders: append([]string{}, t.Folders...), Enabled: toolcache.ToolEnabled(s.cfg, chain, t.ID), InBuilds: t.InBuilds, SavesTime: t.SavesTime,
 			Hits: st.Hits, Misses: st.Misses, Uploads: st.Puts, Refused: st.Refused, SavedMs: st.SavedMs, QuotaHitAt: st.QuotaHit, LastUsedMs: st.LastUse,
 			URL: base + toolcache.Base + t.ID}
 		if st.Hits+st.Misses > 0 {
@@ -170,34 +197,52 @@ func (s *Server) toolCaches(ctx context.Context, pr *domain.Project) ToolCachesV
 		}
 		out.Tools = append(out.Tools, v)
 	}
-	if cl != nil { // one prefix stat per tool, all at once: the page waits for the slowest, not the sum
+	if cl != nil { // the project's part and the shared one, at once
 		cctx, cancel := context.WithTimeout(ctx, setCacheUsageTimeout.Get(s.cfg, config.Instance))
 		defer cancel()
+		var own, shared map[string]*buildcachev1.ToolUsage
 		var wg sync.WaitGroup
+		wg.Go(func() { own = usageOf(cctx, cl, pr.WorkspaceID, pr.ID) })
+		wg.Go(func() { shared = usageOf(cctx, cl, pr.WorkspaceID, toolcache.SharedProject) })
+		wg.Wait()
 		for i := range out.Tools {
 			v := &out.Tools[i]
-			wg.Go(func() {
-				res, err := cl.BlobStat(cctx, connect.NewRequest(&buildcachev1.BlobStatRequest{Key: &buildcachev1.BlobKey{WorkspaceId: pr.WorkspaceID, ProjectId: pr.ID, Tool: v.ID}}))
-				if err == nil {
-					v.Bytes, v.Entries = res.Msg.Bytes, res.Msg.Entries
-					v.LastUsedMs = max(v.LastUsedMs, res.Msg.LastUsedMs)
-				}
-			})
+			o, sh := own[v.ID], shared[v.ID]
+			v.Bytes, v.Entries, v.LastUsedMs = o.GetBytes(), o.GetEntries(), max(v.LastUsedMs, o.GetLastUsedMs())
+			v.SharedBytes, v.SharedEntries = sh.GetBytes(), sh.GetEntries()
+			out.Bytes += v.Bytes
+			out.SharedBytes += v.SharedBytes
 		}
-		wg.Wait()
-	}
-	for _, v := range out.Tools {
-		out.Bytes += v.Bytes
 	}
 	return out
 }
 
-func tcQuota(s *Server, chain config.Chain) uint64 {
-	q := int64(toolcache.SetQuota.Get(s.cfg, chain))
-	if q == 0 {
-		q = int64(setCachePruneMaxBytes.Get(s.cfg, chain))
+// usageOf is what each tool has in a project, in one call. A component from before
+// sizes came per tool is asked for one after the other.
+func usageOf(ctx context.Context, cl buildcachev1connect.BuildCacheServiceClient, ws, project string) map[string]*buildcachev1.ToolUsage {
+	out := map[string]*buildcachev1.ToolUsage{}
+	stat := func(tool string) *buildcachev1.BlobStatResponse {
+		res, err := cl.BlobStat(ctx, connect.NewRequest(&buildcachev1.BlobStatRequest{Key: &buildcachev1.BlobKey{WorkspaceId: ws, ProjectId: project, Tool: tool}}))
+		if err != nil {
+			return nil
+		}
+		return res.Msg
 	}
-	return uint64(max(q, 0))
+	all := stat("")
+	for _, t := range all.GetTools() {
+		out[t.Tool] = t
+	}
+	if len(out) == 0 && all.GetEntries() > 0 {
+		for _, id := range toolcache.IDs() {
+			r := stat(id)
+			out[id] = &buildcachev1.ToolUsage{Bytes: r.GetBytes(), Entries: r.GetEntries(), LastUsedMs: r.GetLastUsedMs()}
+		}
+	}
+	return out
+}
+
+func unknownTool(id string) error {
+	return problem(http.StatusUnprocessableEntity, "unknown_tool", "Unknown tool", fmt.Sprintf("%q is not a tool cache. Use one of: %s.", id, strings.Join(toolcache.IDs(), ", ")))
 }
 
 func (s *Server) toolCacheAudit(ctx context.Context, pr *domain.Project, action, tool string, meta any) {
@@ -215,7 +260,7 @@ func (s *Server) registerToolCache() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "list-tool-caches", Method: http.MethodGet, Path: "/v1/projects/{id}/tool-caches", Tags: tags,
 		Summary:     "A project's tool caches",
-		Description: "Per tool (Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache, Go): on or off, size, entries, hits, misses and time saved where the tool reports it. available is false, with the reason, when no running build cache component keeps tool caches."},
+		Description: "Per tool (Turborepo, npm, Cargo, Gradle and others): on or off, size, entries, hits, misses and time saved where the tool reports it, and how much of it the projects of the workspace share. available is false, with the reason, when no running build cache component keeps tool caches."},
 		func(ctx context.Context, in *projIn) (*struct{ Body ToolCachesView }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -230,7 +275,7 @@ func (s *Server) registerToolCache() {
 
 	type toolIn struct {
 		ID   string `path:"id" doc:"Project id."`
-		Tool string `path:"tool" enum:"turbo,nx,bazel,gradle,maven,ccache,sccache,go"`
+		Tool string `path:"tool" doc:"The tool's id, as in the list."`
 		Body struct {
 			Enabled bool `json:"enabled"`
 		}
@@ -238,6 +283,9 @@ func (s *Server) registerToolCache() {
 	huma.Register(s.api, huma.Operation{OperationID: "set-tool-cache", Method: http.MethodPut, Path: "/v1/projects/{id}/tool-caches/{tool}", Tags: tags,
 		Summary: "Turn one tool's cache on or off for a project", Description: "Sets toolcache.<tool>.enabled for the project. Off: the gateway refuses the tool's requests (it builds without the cache) and builds get nothing injected for it. Needs manage rights."},
 		func(ctx context.Context, in *toolIn) (*struct{ Body ToolCachesView }, error) {
+			if _, ok := toolcache.Lookup(in.Tool); !ok {
+				return nil, unknownTool(in.Tool)
+			}
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
@@ -255,12 +303,16 @@ func (s *Server) registerToolCache() {
 
 	type clearIn struct {
 		ID      string `path:"id" doc:"Project id."`
-		Tool    string `path:"tool" enum:"turbo,nx,bazel,gradle,maven,ccache,sccache,go"`
+		Tool    string `path:"tool" doc:"The tool's id, as in the list."`
+		Shared  bool   `query:"shared" doc:"Clear what the projects of the workspace share of the tool, not what this project has of its own. Needs to manage the workspace."`
 		Confirm string `query:"confirm" required:"true" doc:"The tool's id (turbo, nx…), typed by the user."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "clear-tool-cache", Method: http.MethodDelete, Path: "/v1/projects/{id}/tool-caches/{tool}", Tags: tags,
-		Summary: "Clear one tool's cache", Description: "Removes every entry of the tool in the project (all scopes: shared, pull requests, people). The next builds are cold for that tool. Needs deploy rights; confirm with the tool's id."},
+		Summary: "Clear one tool's cache", Description: "Removes every entry of the tool in the project (all scopes: shared, pull requests, people). What it shares with other projects stays, unless shared is set: then only that goes, for all of them. The next builds are cold for that tool. Needs deploy rights; confirm with the tool's id."},
 		func(ctx context.Context, in *clearIn) (*struct{ Body CacheFreed }, error) {
+			if _, ok := toolcache.Lookup(in.Tool); !ok {
+				return nil, unknownTool(in.Tool)
+			}
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
@@ -272,11 +324,18 @@ func (s *Server) registerToolCache() {
 			if strings.TrimSpace(in.Confirm) != in.Tool {
 				return nil, problem(http.StatusUnprocessableEntity, "confirm_mismatch", "Name does not match", fmt.Sprintf("Type %q exactly to clear its cache.", in.Tool))
 			}
-			res, err := s.cache.tc.Clear(ctx, pr.WorkspaceID, pr.ID, in.Tool)
+			whose := pr.ID
+			if in.Shared {
+				if _, err := s.Authz.Workspace(ctx, p, authz.Manage, pr.WorkspaceID); err != nil {
+					return nil, s.fail(err)
+				}
+				whose = toolcache.SharedProject
+			}
+			res, err := s.cache.tc.Clear(ctx, pr.WorkspaceID, whose, in.Tool)
 			if err != nil {
 				return nil, problem(http.StatusServiceUnavailable, "tool_cache_unavailable", "Tool cache unavailable", err.Error())
 			}
-			s.toolCacheAudit(ctx, pr, "tool_cache.cleared", in.Tool, map[string]any{"freedBytes": res.FreedBytes, "entries": res.Removed})
+			s.toolCacheAudit(ctx, pr, "tool_cache.cleared", in.Tool, map[string]any{"freedBytes": res.FreedBytes, "entries": res.Removed, "shared": in.Shared})
 			return &struct{ Body CacheFreed }{CacheFreed{FreedBytes: res.FreedBytes, RemovedEntries: res.Removed}}, nil
 		})
 
@@ -291,7 +350,7 @@ func (s *Server) registerToolCache() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-tool-cache-token", Method: http.MethodPost, Path: "/v1/cache/token", Tags: tags,
 		Summary:     "A tool cache token for use outside Kild",
-		Description: "A signed, expiring token for the gateway at /v1/cache/<tool>/, with each tool's settings (variables and files). By default it reads your own scope, then the shared one, and writes your own, so a laptop never changes what builds read. What `kild cache env` prints."},
+		Description: "A signed, expiring token for the gateway at /v1/cache/<tool>/, with each tool's settings (variables and files). By default it reads your own scope, then the shared one, and writes your own, so a laptop never changes what builds read. Who can deploy also reads what the projects of the workspace share. What `kild cache env` prints."},
 		func(ctx context.Context, in *tokenIn) (*struct{ Body ToolCacheToken }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -311,7 +370,7 @@ func (s *Server) registerToolCache() {
 			}
 			for _, t := range in.Body.Tools {
 				if _, ok := toolcache.Lookup(t); !ok {
-					return nil, problem(http.StatusUnprocessableEntity, "unknown_tool", "Unknown tool", fmt.Sprintf("%q is not a tool cache: use turbo, nx, bazel, gradle, maven, ccache, sccache or go.", t))
+					return nil, unknownTool(t)
 				}
 			}
 			inst, err := s.cache.tc.Pick(ctx, chain)
@@ -328,6 +387,9 @@ func (s *Server) registerToolCache() {
 			own := toolcache.UserScope(p.User.ID)
 			c := toolcache.Claims{Workspace: pr.WorkspaceID, Project: pr.ID, Instance: inst.ID, Read: []string{own, toolcache.ScopeShared}, Write: own,
 				Tools: in.Body.Tools, Subject: p.User.ID, Expires: time.Now().Add(ttl).Unix()}
+			if deploys, err := s.Authz.Project(ctx, p, authz.Deploy, pr.ID); err == nil && deploys != nil { // as with a build they can start
+				c.Merged = s.cache.tc.Merges(ctx, pr.WorkspaceID, pr.ID, inst.ID)
+			}
 			switch {
 			case in.Body.ReadOnly:
 				c.Write = ""
@@ -338,7 +400,9 @@ func (s *Server) registerToolCache() {
 				c.Main = time.Now().Unix()
 			}
 			tok := s.cache.tc.Mint(c)
-			out := ToolCacheToken{Token: tok, ExpiresAt: time.Unix(c.Expires, 0).UTC(), Read: c.Read, Write: c.Write, Setups: []toolcache.Setup{}}
+			out := ToolCacheToken{Token: tok, ExpiresAt: time.Unix(c.Expires, 0).UTC(), Read: c.Read, Write: c.Write, Setups: []toolcache.Setup{}, Folders: ToolFolderLimits{
+				MaxBytes: int64(toolcache.SetFolderBytes.Get(s.cfg, chain)), MaxFiles: int64(toolcache.SetFolderFiles.Get(s.cfg, chain)), RefreshMs: toolcache.SetFolderRefresh.Get(s.cfg, chain).Milliseconds(),
+				FillTimeoutMs: toolcache.SetFolderFill.Get(s.cfg, chain).Milliseconds(), KeepTimeoutMs: toolcache.SetFolderKeep.Get(s.cfg, chain).Milliseconds()}}
 			base := s.gatewayBase(ctx)
 			for _, t := range toolcache.Tools {
 				if c.Allows(t.ID) {
@@ -349,15 +413,19 @@ func (s *Server) registerToolCache() {
 			return &struct{ Body ToolCacheToken }{out}, nil
 		})
 
+	var ids []any
+	for _, id := range toolcache.IDs() {
+		ids = append(ids, id)
+	}
 	oapi := s.api.OpenAPI()
 	oapi.AddOperation(&huma.Operation{OperationID: "tool-cache-gateway", Method: http.MethodGet, Path: "/v1/cache/{tool}/{key}", Tags: tags,
 		Summary: "The tool cache gateway",
 		Description: "Each tool's own cache protocol, authenticated with a tool cache token (POST /v1/cache/token; bearer, or the basic auth password): " +
-			"turbo (Turborepo's /v8/artifacts API), nx (/v1/cache/{hash}), bazel (/ac/ and /cas/, the CAS body checked against its hash), gradle and maven (GET, HEAD, PUT), " +
-			"ccache (GET, HEAD, PUT, DELETE), sccache (WebDAV), go (kild cacheprog: the output id in X-Kild-Output-Id). A miss is 404; an expired token 401; " +
+			"turbo (Turborepo's /v8/artifacts API), nx (/v1/cache/{hash}), bazel and moon (/ac/ and /cas/, the CAS body checked against its hash), gradle and maven (GET, HEAD, PUT), " +
+			"ccache (GET, HEAD, PUT, DELETE), sccache (WebDAV), go (kild cacheprog: the output id in X-Kild-Output-Id). The folders of tools (npm, cargo and the others) are archives at _folders/<folder>/<processor>/<lockfiles>, which `kild cache run` uses. A miss is 404; an expired token 401; " +
 			"a write outside the token's scope 403; an entry over toolcache.blob.max_bytes 413, refused before its body is read; a full quota 507 (413 for Gradle and Maven).",
 		Parameters: []*huma.Param{
-			{Name: "tool", In: "path", Required: true, Schema: &huma.Schema{Type: "string", Enum: []any{"turbo", "nx", "bazel", "gradle", "maven", "ccache", "sccache", "go"}}},
+			{Name: "tool", In: "path", Required: true, Schema: &huma.Schema{Type: "string", Enum: ids}},
 			{Name: "key", In: "path", Required: true, Schema: &huma.Schema{Type: "string"}},
 		},
 		Responses: map[string]*huma.Response{"200": {Description: "The entry", Content: map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}},

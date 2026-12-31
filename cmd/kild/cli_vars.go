@@ -245,6 +245,11 @@ func runWithVariables(s *service, rv *resolvedVars, args []string, keepLocal boo
 			stderr.step("run", gWarn, w)
 		}
 	}
+	return runCommand(args, env)
+}
+
+// runCommand runs args and exits with its code.
+func runCommand(args, env []string) error {
 	c := exec.Command(args[0], args[1:]...) //nolint:gosec // running the user's command is the point
 	c.Env, c.Stdin, c.Stdout, c.Stderr = env, os.Stdin, os.Stdout, os.Stderr
 	if err := c.Start(); err != nil {

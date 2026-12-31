@@ -18,6 +18,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/audit"
+	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
@@ -39,6 +40,8 @@ type ToolCacheView struct {
 	Group         string   `json:"group" doc:"The language it belongs to: JavaScript, Rust, Python…"`
 	Keeps         string   `json:"keeps" doc:"What is kept: downloads, build output or task results."`
 	Remote        bool     `json:"remote" doc:"The tool has a remote cache of its own, which the gateway speaks. The others keep folders."`
+	Dockerfile    string   `json:"dockerfile,omitempty" doc:"The instruction that mounts the tool's folder in a Dockerfile."`
+	Command       string   `json:"command,omitempty" doc:"How to use the folder outside Kild."`
 	Folders       []string `json:"folders" nullable:"false" doc:"The tool's cache folders. A build that mounts one gets it filled where it is empty."`
 	Enabled       bool     `json:"enabled" doc:"toolcache.<id>.enabled for this project."`
 	InBuilds      bool     `json:"inBuilds" doc:"Kild sets it up in its own builds (for Go only its folders: its remote cache needs the kild CLI)."`
@@ -68,6 +71,7 @@ type ToolCachesView struct {
 	Bytes            uint64          `json:"bytes" doc:"Of this project alone."`
 	Sharing          bool            `json:"sharing" doc:"The project uses one cache with the other projects of its workspace (cache.share_projects)."`
 	SharingOff       string          `json:"sharingOff,omitempty" enum:"server,workspace,project" doc:"The first level that turned sharing off. A project can turn it on again only when it was the project."`
+	SharedManage     bool            `json:"sharedManage" doc:"You may clear what is shared, as you manage the workspace."`
 	SharedBytes      uint64          `json:"sharedBytes" doc:"What the projects of the workspace share, all of them together."`
 	SharedQuotaBytes uint64          `json:"sharedQuotaBytes" doc:"cache.share_max_bytes (or as much as one project may have); 0: none."`
 	QuotaBytes       uint64          `json:"quotaBytes" doc:"toolcache.quota.max_bytes (or the build cache's limit); 0: none."`
@@ -164,12 +168,14 @@ func (s *Server) toolCacheSecrets(ctx context.Context, d *domain.Deployment, pro
 	return s.cache.tc.ForBuild(ctx, b, s.gatewayBase(ctx))
 }
 
-func (s *Server) toolCaches(ctx context.Context, pr *domain.Project) ToolCachesView {
+func (s *Server) toolCaches(ctx context.Context, p *auth.Principal, pr *domain.Project) ToolCachesView {
 	tc := s.cache.tc
 	chain := toolcache.Chain(pr.WorkspaceID, pr.ID)
 	out := ToolCachesView{Enabled: toolcache.SetEnabled.Get(s.cfg, chain), QuotaBytes: tc.Quota(pr.WorkspaceID, pr.ID), MaxAgeMs: toolcache.SetMaxAge.Get(s.cfg, chain).Milliseconds(),
 		MaxBlob: int64(toolcache.SetMaxBlob.Get(s.cfg, chain)), SharedWrite: toolcache.SetSharedWrite.Get(s.cfg, chain), Tools: []ToolCacheView{},
 		Sharing: toolcache.Shares(s.cfg, pr.WorkspaceID, pr.ID), SharedQuotaBytes: tc.Quota(pr.WorkspaceID, toolcache.SharedProject)}
+	_, err := s.Authz.Workspace(ctx, p, authz.Manage, pr.WorkspaceID)
+	out.SharedManage = err == nil
 	for i, level := range []string{"server", "workspace", "project"} {
 		if out.SharingOff == "" && !toolcache.SetShare.Get(s.cfg, chain[:i+1]) {
 			out.SharingOff = level
@@ -192,6 +198,8 @@ func (s *Server) toolCaches(ctx context.Context, pr *domain.Project) ToolCachesV
 		v := ToolCacheView{ID: t.ID, Name: t.Name, Group: t.Group, Keeps: t.Keeps, Remote: t.Remote, Folders: append([]string{}, t.Folders...), Enabled: toolcache.ToolEnabled(s.cfg, chain, t.ID), InBuilds: t.InBuilds, SavesTime: t.SavesTime,
 			Hits: st.Hits, Misses: st.Misses, Uploads: st.Puts, Refused: st.Refused, SavedMs: st.SavedMs, QuotaHitAt: st.QuotaHit, LastUsedMs: st.LastUse,
 			URL: base + toolcache.Base + t.ID}
+		setup := toolcache.SetupFor(t.ID, base, "", false, pr.ID)
+		v.Dockerfile, v.Command = setup.Dockerfile, setup.Command
 		if st.Hits+st.Misses > 0 {
 			v.HitRate = float64(st.Hits) / float64(st.Hits+st.Misses)
 		}
@@ -270,7 +278,7 @@ func (s *Server) registerToolCache() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body ToolCachesView }{s.toolCaches(ctx, pr)}, nil
+			return &struct{ Body ToolCachesView }{s.toolCaches(ctx, p, pr)}, nil
 		})
 
 	type toolIn struct {
@@ -298,7 +306,7 @@ func (s *Server) registerToolCache() {
 				return nil, s.fail(err)
 			}
 			s.toolCacheAudit(ctx, pr, "tool_cache.toggled", in.Tool, map[string]any{"enabled": in.Body.Enabled})
-			return &struct{ Body ToolCachesView }{s.toolCaches(ctx, pr)}, nil
+			return &struct{ Body ToolCachesView }{s.toolCaches(ctx, p, pr)}, nil
 		})
 
 	type clearIn struct {

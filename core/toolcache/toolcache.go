@@ -163,7 +163,7 @@ var scoped = config.In(config.ScopeInstance, config.ScopeWorkspace, config.Scope
 
 // Settings.
 var (
-	SetShare = config.NewBool("cache.share_projects", true, scoped, config.GroupOf("Tool caches"),
+	SetShare = config.NewBool("cache.share_projects", true, scoped, config.ClientVisible(), config.GroupOf("Tool caches"),
 		config.Desc("Share between projects", "The projects of a workspace use one cache for their build tools, so what one has downloaded or built the others need not. It holds what builds of an environment's own branch wrote, never a pull request's. Whoever can deploy in one of them can then read what the builds of the others cached, private packages too, and put something in it: turn it off where projects do not trust each other. Off for the server or the workspace: off for all its projects, whatever they say."))
 	SetShareQuota = config.NewInt("cache.share_max_bytes", 0, config.In(config.ScopeInstance, config.ScopeWorkspace), config.GroupOf("Tool caches"),
 		config.Desc("Size of the shared cache", "What the projects of a workspace share is kept up to this size, next to what each has of its own. Past it uploads are refused and the oldest entries are pruned. 0: as much as one project may have, cache.prune.max_bytes."),

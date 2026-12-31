@@ -13,7 +13,8 @@ var (
 	UICacheServices    = NewInt("ui.cache.services_shown", 6, ui(Desc("Services shown per project", "How many services (largest first) each project lists before a Show all button."), Range(1, 100))...)
 	UICacheHitRateGood = NewInt("ui.cache.hit_rate_good", 60, ui(Desc("Good hit rate", "A cache hit rate at or above this percentage shows green; below it amber, and under a third of it red."), Range(1, 100), UnitOf("%"))...)
 	UICacheToolFull    = NewDuration("ui.cache.tool_full_window", 24*time.Hour, ui(Desc("Tool cache full warning", "A tool cache shows a Full badge when the project's quota (toolcache.quota.max_bytes) turned one of its uploads away within this long."), Range(60_000, 30*24*3_600_000), StepOf(60_000), UnitOf("ms"), IsAdvanced())...)
-	UICacheToolShell   = NewEnum("ui.cache.tool_shell", "auto", []string{"auto", "sh", "fish", "powershell", "cmd"}, ui(Desc("Shell for tool cache settings", "The shell the Use outside Kild sheet writes variables for. auto: PowerShell on Windows, sh elsewhere."))...)
+	UICacheToolLogos   = NewInt("ui.cache.tool_logos", 8, ui(Desc("Logos of folded tools", "How many logos the row shows that folds the tool caches a project has not used."), Range(0, 12), IsAdvanced())...)
+	UICacheToolShell   = NewEnum("ui.cache.tool_shell", "auto", []string{"auto", "sh", "fish", "powershell", "cmd"}, ui(Desc("Shell for tool cache settings", "The shell the Set up sheet of tool caches writes variables for. auto: PowerShell on Windows, sh elsewhere."))...)
 
 	// The layers (web/src/cache/layers, D395).
 	UICacheStale        = NewDuration("ui.cache.stale_after", 30*24*time.Hour, ui(Desc("Long unused layers", "Layers nothing used for this long are striped on the Build cache map."), Range(3_600_000, 365*24*3_600_000), StepOf(3_600_000), UnitOf("ms"))...)

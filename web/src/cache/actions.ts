@@ -92,7 +92,7 @@ registerActions([
     title: "Tool caches…",
     group: "Build cache",
     icon: Hammer,
-    keywords: ["turborepo", "turbo", "nx", "bazel", "gradle", "maven", "ccache", "sccache", "go", "gocacheprog", "remote cache", "build tools"],
+    keywords: ["turborepo", "turbo", "nx", "moon", "npm", "pnpm", "yarn", "bun", "deno", "next.js", "webpack", "cargo", "rust", "uv", "pip", "poetry", "composer", "bundler", "hex", "mix", "elixir", "erlang", "nuget", "dart", "share", "bazel", "gradle", "maven", "ccache", "sccache", "go", "gocacheprog", "remote cache", "build tools"],
     run: () => void router.navigate({ to: "/settings/cache", search: { tab: "overview" }, hash: "tools" }),
   },
   {

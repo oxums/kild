@@ -49,7 +49,7 @@ export interface CacheApi {
   toolCaches(projectId: string): Promise<ToolCachesView>;
   setToolCache(projectId: string, tool: ToolId, enabled: boolean): Promise<ToolCachesView>;
   /** Removes every entry of the tool; `confirm` is the tool's id, typed by the user. */
-  clearToolCache(projectId: string, tool: ToolId, confirm: string): Promise<CacheFreed>;
+  clearToolCache(projectId: string, tool: ToolId, confirm: string, shared?: boolean): Promise<CacheFreed>;
   /** A token with each tool's settings, for use outside Kild (what `kild cache env` prints). */
   toolToken(input: ToolTokenInput): Promise<ToolCacheToken>;
 
@@ -106,7 +106,7 @@ const live: CacheApi = {
 
   toolCaches: (projectId) => get(`/v1/projects/${enc(projectId)}/tool-caches`),
   setToolCache: async (projectId, tool, enabled) => (await (await call(`/v1/projects/${enc(projectId)}/tool-caches/${enc(tool)}`, { method: "PUT", json: { enabled } })).json()) as ToolCachesView,
-  clearToolCache: async (projectId, tool, confirm) => (await (await call(`/v1/projects/${enc(projectId)}/tool-caches/${enc(tool)}?confirm=${enc(confirm)}`, { method: "DELETE" })).json()) as CacheFreed,
+  clearToolCache: async (projectId, tool, confirm, shared) => (await (await call(`/v1/projects/${enc(projectId)}/tool-caches/${enc(tool)}?confirm=${enc(confirm)}${shared ? "&shared=true" : ""}`, { method: "DELETE" })).json()) as CacheFreed,
   toolToken: (input) => post("/v1/cache/token", input),
 
   updates: async (projectId) => (await get<UpdateState[] | null>(`/v1/image-updates?projectId=${enc(projectId)}`)) ?? [],

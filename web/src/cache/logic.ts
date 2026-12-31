@@ -137,5 +137,14 @@ export function toolHits(t: Pick<ToolCacheView, "hits" | "misses" | "savesTime" 
   return { lookups, title: `${t.hits} of ${lookups} lookups came from the cache${saved}` };
 }
 
+/** The tools a project uses, and the others, each in the server's order so that nothing jumps about. */
+export function splitTools<T extends Pick<ToolCacheView, "bytes" | "hits" | "misses" | "lastUsedMs">>(tools: T[]): { used: T[]; rest: T[] } {
+  const uses = (t: T) => !!(t.bytes || t.hits || t.misses || t.lastUsedMs);
+  return { used: tools.filter(uses), rest: tools.filter((t) => !uses(t)) };
+}
+
+/** `kild cache run npm -- npm ci` for one project, wherever it runs. */
+export const runCommand = (command: string, projectId: string) => command.replace(" -- ", ` --project ${projectId} -- `);
+
 /** Whether the quota turned an upload away recently (`withinMs`). */
 export const quotaRecent = (t: Pick<ToolCacheView, "quotaHitAt">, now: number, withinMs: number) => !!t.quotaHitAt && now - t.quotaHitAt < withinMs;

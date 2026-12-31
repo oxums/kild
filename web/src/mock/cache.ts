@@ -34,6 +34,8 @@ interface State {
   /** project/tool → off, or emptied. */
   toolOff: Record<string, true>;
   toolCleared: Record<string, true>;
+  /** Those that are off by default, turned on. */
+  toolOn: Record<string, true>;
   upstreams: MirrorUpstream[];
   updates: Record<string, UpdateState>;
   images: NodeImage[];
@@ -64,6 +66,7 @@ function createMockCache(): CacheApi {
     cleared: {},
     toolOff: {},
     toolCleared: {},
+    toolOn: {},
     upstreams: [up("docker.io", "https://registry-1.docker.io", 14, 412, 61, 3), up("ghcr.io", "https://ghcr.io", 4, 88, 12), up("quay.io", "https://quay.io", 0, 0, 0)],
     updates: {},
     images: [
@@ -144,20 +147,58 @@ function createMockCache(): CacheApi {
       });
   }
 
-  const TOOLS: [ToolId, string, boolean][] = [["turbo", "Turborepo", true], ["nx", "Nx", true], ["bazel", "Bazel", true], ["gradle", "Gradle", true], ["maven", "Maven", true], ["ccache", "ccache", true], ["sccache", "sccache", true], ["go", "Go", false]];
+  // id, name, language, what is kept, its folders (none: a remote cache alone), the Dockerfile line. As core/toolcache has them.
+  const TOOLS: [ToolId, string, string, string, string?, string?][] = [
+    ["turbo", "Turborepo", "JavaScript", "Task results"],
+    ["nx", "Nx", "JavaScript", "Task results"],
+    ["moon", "moon", "JavaScript", "Task results"],
+    ["npm", "npm", "JavaScript", "Downloads", "~/.npm", "RUN --mount=type=cache,target=/root/.npm npm ci"],
+    ["pnpm", "pnpm", "JavaScript", "Downloads", "~/.local/share/pnpm/store", "RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile"],
+    ["yarn", "Yarn", "JavaScript", "Downloads", "~/.cache/yarn", "RUN --mount=type=cache,target=/usr/local/share/.cache/yarn yarn install --frozen-lockfile"],
+    ["bun", "Bun", "JavaScript", "Downloads", "~/.bun/install/cache", "RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile"],
+    ["deno", "Deno", "JavaScript", "Downloads", "~/.cache/deno", "RUN --mount=type=cache,target=/root/.cache/deno deno task build"],
+    ["next", "Next.js", "JavaScript", "Build output", ".next/cache", "RUN --mount=type=cache,target=/app/.next/cache npm run build"],
+    ["webpack", "webpack", "JavaScript", "Build output", "node_modules/.cache", "RUN --mount=type=cache,target=/app/node_modules/.cache npm run build"],
+    ["cargo", "Cargo", "Rust", "Downloads", "~/.cargo/registry", "RUN --mount=type=cache,target=/usr/local/cargo/registry cargo build --release --locked"],
+    ["cargo-target", "Cargo target", "Rust", "Build output", "target", "RUN --mount=type=cache,target=/app/target cargo build --release --locked && cp target/release/app /app/bin"],
+    ["uv", "uv", "Python", "Downloads", "~/.cache/uv", "RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --link-mode=copy"],
+    ["pip", "pip", "Python", "Downloads", "~/.cache/pip", "RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt"],
+    ["poetry", "Poetry", "Python", "Downloads", "~/.cache/pypoetry", "RUN --mount=type=cache,target=/root/.cache/pypoetry poetry install --only main"],
+    ["go", "Go", "Go", "Task results and downloads", "~/go/pkg/mod", "RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go build -o /app ."],
+    ["gradle", "Gradle", "Java", "Task results and downloads", "~/.gradle", "RUN --mount=type=cache,target=/root/.gradle ./gradlew build"],
+    ["maven", "Maven", "Java", "Task results and downloads", "~/.m2/repository", "RUN --mount=type=cache,target=/root/.m2/repository mvn package"],
+    ["sbt", "sbt", "Java", "Downloads", "~/.cache/coursier", "RUN --mount=type=cache,target=/root/.cache/coursier sbt stage"],
+    ["nuget", "NuGet", ".NET", "Downloads", "~/.nuget/packages", "RUN --mount=type=cache,target=/root/.nuget/packages dotnet publish -c Release -o /app"],
+    ["composer", "Composer", "PHP", "Downloads", "~/.cache/composer", "RUN --mount=type=cache,target=/tmp/cache composer install --no-dev"],
+    ["bundler", "Bundler", "Ruby", "Downloads", "~/.bundle/cache", "RUN --mount=type=cache,target=/usr/local/bundle/cache bundle install"],
+    ["hex", "Mix and Hex", "Elixir and Erlang", "Downloads", "~/.hex/packages", "RUN --mount=type=cache,target=/root/.hex/packages mix deps.get --only prod"],
+    ["rebar3", "rebar3", "Elixir and Erlang", "Downloads", "~/.cache/rebar3", "RUN --mount=type=cache,target=/root/.cache/rebar3 rebar3 as prod release"],
+    ["dart", "Dart and Flutter", "Dart", "Downloads", "~/.pub-cache", "RUN --mount=type=cache,target=/root/.pub-cache dart pub get"],
+    ["bazel", "Bazel", "Any language", "Task results"],
+    ["ccache", "ccache", "C and C++", "Task results"],
+    ["sccache", "sccache", "C and C++", "Task results"],
+  ];
+  const IN_USE = ["turbo", "npm", "next", "cargo", "go", "hex", "gradle", "pip"];
+  // The demo keeps one layer of settings, so off is off for every project.
+  const shares = () => server.state.settings["cache.share_projects"] !== false;
   const base = `${location.origin}/v1/cache`;
   function toolsOf(projectId: string): ToolCachesView {
     const p = s().projects.find((x) => x.id === projectId);
     if (!p) throw fail(404, "Project not found", "It may have been deleted. Refresh the page.");
     const legacy = /legacy/i.test(p.name);
-    const tools = TOOLS.map(([id, name, inBuilds]): ToolCacheView => {
+    const sharing = shares();
+    const tools = TOOLS.map(([id, name, group, keeps, folder, dockerfile]): ToolCacheView => {
       const k = `${projectId}/${id}`;
-      const used = rnd(k) > 0.45 && !st.toolCleared[k]; // about half the tools are in use
+      const used = IN_USE.includes(id) && rnd(k) > 0.25 && !st.toolCleared[k];
+      const pool = sharing && keeps !== "Build output" && IN_USE.includes(id) && !st.toolCleared[`_shared/${id}`];
       const hits = used ? Math.floor(40 + rnd(`${k}h`) * 900) : 0;
       const misses = used ? Math.floor(5 + rnd(`${k}m`) * 300) : 0;
       return {
-        id, name, inBuilds, savesTime: id === "turbo", enabled: !st.toolOff[k],
-        bytes: used ? Math.round((20 + rnd(`${k}b`) * 1800) * MB) : 0, entries: used ? Math.floor(30 + rnd(`${k}e`) * 4000) : 0,
+        id, name, group, keeps, remote: !dockerfile || ["go", "gradle", "maven"].includes(id), folders: folder ? [folder] : [], dockerfile,
+        command: dockerfile && `kild cache run ${id} -- ${dockerfile.replace(/^RUN (--mount=\S+ )+/, "").split(" && ")[0]}`,
+        inBuilds: id !== "go", savesTime: id === "turbo", enabled: id === "cargo-target" ? !!st.toolOn[k] : !st.toolOff[k],
+        sharedBytes: pool ? Math.round((200 + rnd(`${id}s`) * 2400) * MB) : 0, sharedEntries: pool ? Math.floor(3 + rnd(`${id}t`) * 900) : 0,
+        bytes: used ? Math.round((20 + rnd(`${k}b`) * (sharing ? 180 : 1800)) * MB) : 0, entries: used ? Math.floor(30 + rnd(`${k}e`) * 4000) : 0,
         lastUsedMs: used ? now - rnd(`${k}l`) * 30 * H : undefined, hits, misses, uploads: misses, refused: used && rnd(`${k}r`) > 0.7 ? Math.floor(rnd(`${k}r`) * 12) : 0,
         hitRate: hits + misses ? hits / (hits + misses) : 0, savedMs: id === "turbo" && used ? hits * 4200 : undefined,
         quotaHitAt: used && rnd(`${k}q`) > 0.8 ? now - 3 * H : undefined, url: `${base}/${id}`,
@@ -167,11 +208,13 @@ function createMockCache(): CacheApi {
       enabled: true, available: !legacy, reason: legacy ? "no running build cache component keeps tool caches: bc/none and bc/registry cannot, and a component built before tool caches existed does not. Add bc/local (one node) or bc/s3 (shared) in Settings > Components, or set toolcache.instance" : undefined,
       instanceId: legacy ? undefined : "bc-local-1", component: legacy ? undefined : "bc/local", bytes: tools.reduce((n, t) => n + t.bytes, 0), quotaBytes: 20 * 2 ** 30,
       maxAgeMs: 14 * 24 * H, maxBlobBytes: 2 * 2 ** 30, sharedWrite: "environments", tools,
+      sharing: sharing && !legacy, sharingOff: sharing ? undefined : "project", sharedManage: true, sharedBytes: tools.reduce((n, t) => n + t.sharedBytes, 0), sharedQuotaBytes: 20 * 2 ** 30,
     };
   }
   function setupOf(id: ToolId, name: string, token: string, writes: boolean, projectId: string): ToolSetup {
     const u = `${base}/${id}`;
-    const v: Record<ToolId, Omit<ToolSetup, "tool" | "name" | "url">> = {
+    const v: Record<string, Omit<ToolSetup, "tool" | "name" | "url">> = {
+      moon: { vars: { MOON_REMOTE_HOST: u, MOON_REMOTE_API: "http", MOON_REMOTE_AUTH_TOKEN: "KILD_CACHE_TOKEN", KILD_CACHE_TOKEN: token } },
       turbo: { vars: { TURBO_API: u, TURBO_TOKEN: token, TURBO_TEAM: projectId } },
       nx: { vars: { NX_SELF_HOSTED_REMOTE_CACHE_SERVER: u, NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: token } },
       bazel: { files: [{ id: "kild_bazelrc", path: "/etc/bazel.bazelrc (or add the lines to .bazelrc)", content: `build --remote_cache=${u}\nbuild --remote_header=Authorization=Bearer ${token}\nbuild --remote_local_fallback\n${writes ? "" : "build --remote_upload_local_results=false\n"}` }], notes: ["Bazel prints a warning and builds locally when the cache cannot be reached."] },
@@ -298,18 +341,19 @@ function createMockCache(): CacheApi {
     },
     async setToolCache(projectId, tool, enabled) {
       await sleep(250);
-      if (enabled) delete st.toolOff[`${projectId}/${tool}`];
-      else st.toolOff[`${projectId}/${tool}`] = true;
+      const k = `${projectId}/${tool}`;
+      delete st[enabled ? "toolOff" : "toolOn"][k];
+      st[enabled ? "toolOn" : "toolOff"][k] = true;
       return toolsOf(projectId);
     },
-    async clearToolCache(projectId, tool, confirm) {
+    async clearToolCache(projectId, tool, confirm, shared) {
       await sleep(400);
       if (confirm !== tool) throw fail(422, "Name does not match", `Type "${tool}" exactly to clear its cache.`, "confirm_mismatch");
       const v = toolsOf(projectId);
       if (!v.available) throw fail(503, "Tool cache unavailable", v.reason ?? "", "tool_cache_unavailable");
       const t = v.tools!.find((x) => x.id === tool)!;
-      st.toolCleared[`${projectId}/${tool}`] = true;
-      return { freedBytes: t.bytes, removedEntries: t.entries };
+      st.toolCleared[`${shared ? "_shared" : projectId}/${tool}`] = true;
+      return shared ? { freedBytes: t.sharedBytes, removedEntries: t.sharedEntries } : { freedBytes: t.bytes, removedEntries: t.entries };
     },
     async toolToken(input) {
       await sleep(300);

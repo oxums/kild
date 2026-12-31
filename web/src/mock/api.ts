@@ -852,10 +852,10 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       );
     },
     // The demo keeps one layer: every scope's override is stored as yours.
-    setSetting: (key, value, ref = { scope: "user" }, confirmed = false) =>
-      call(() => {
+    setSetting: async (key, value, ref = { scope: "user" }, confirmed = false) => {
+      const def = settingDef(key) ?? (await import("@/settings/server-defs.gen")).serverDefs.find((d) => d.key === key);
+      return call(() => {
         if (key === "cluster.listen" && value === "tailscale" && !confirmed) throw new ApiError(428, CUTS, `3 nodes connect over TCP and not at this server's Tailscale address: ampere-1, attic, edge. They stay until their connection ends and cannot come back after that. What runs there keeps running, and Kild does not reach it. Move them first: kild nodes set ampere-1 --via tailscale, or --via http. Repeat the request with "confirm": true to confirm.`, "confirmation_required");
-        const def = settingDef(key);
         if (!def) throw new ApiError(404, "Unknown setting", key);
         if (typeof value === "number" && ((def.min !== undefined && value < def.min) || (def.max !== undefined && value > def.max)))
           throw new ApiError(422, "Out of range", `${def.title} must be between ${def.min} and ${def.max}.`);
@@ -864,7 +864,8 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         const r: ResolvedSetting = { key, value, source: "override", ref };
         server.publish(ref.scope === "instance" ? "config.instance" : "config.user", "config.changed", key, { case: "json", value: new TextEncoder().encode(JSON.stringify(r)) });
         return r;
-      }),
+      });
+    },
     resetSetting: (key, ref) =>
       call(() => {
         delete s().settings[key];

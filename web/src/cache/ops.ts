@@ -1,10 +1,13 @@
 // Cache operations shared by buttons, menus and palette actions: dangerous
 // ones confirm (typed for anything that empties a cache, GitHub's
 // repo-delete pattern), every failure is a what / why / fix toast.
+import { api } from "@/api/api";
 import { queryClient } from "@/app/queryClient";
 import { copy, toastProblem } from "@/backups/ops";
 import { bytes } from "@/lib/format";
 import { confirm } from "@/ui/confirm";
+import { writeSetting } from "@/settings/screen-write";
+import { resolvedSetting } from "@/settings/store";
 import { toast } from "@/ui/toast";
 import { cache } from "./api";
 import { renderSetup, shortDigest, type ToolShell } from "./logic";
@@ -156,18 +159,56 @@ export async function toggleTool(projectId: string, t: Pick<ToolCacheView, "id" 
   queryClient.setQueryData<ToolCachesView>(key, (v) => v && { ...v, tools: (v.tools ?? []).map((x) => (x.id === t.id ? { ...x, enabled } : x)) });
   try {
     queryClient.setQueryData(key, await cache.setToolCache(projectId, t.id, enabled));
-    toast({ title: `${t.name} cache ${enabled ? "on" : "off"}`, description: enabled ? "Its next builds read and fill it." : "Its requests are refused, so it builds without the cache, and builds get nothing set up for it.", tone: "success", duration: 2500 });
+    toast({ title: `${t.name} cache ${enabled ? "on" : "off"}`, description: enabled ? "The next builds read and fill it." : "Builds do without it. What is kept stays until it is pruned.", tone: "success", duration: 2500 });
   } catch (err) {
     queryClient.setQueryData(key, before);
     toastProblem(err, `Couldn't turn ${t.name}'s cache ${enabled ? "on" : "off"}`);
   }
 }
 
+export const SHARE = "cache.share_projects";
+
+/** One tool cache for the workspace's projects, or this project's own. "": the whole server. Nothing is deleted. */
+export async function setSharing(projectId: string, on: boolean) {
+  let ok = true;
+  if (projectId) {
+    // Not writeSetting: it would show the project's value as the server's (settings/store.ts keeps one per key).
+    const ref = { scope: "project", id: projectId } as const;
+    queryClient.setQueryData<ToolCachesView>(ck.tools(projectId), (v) => v && { ...v, sharing: on, sharingOff: on ? undefined : "project" });
+    try {
+      await (on ? api.resetSetting(SHARE, ref) : api.setSetting(SHARE, false, ref));
+    } catch (err) {
+      ok = false;
+      toastProblem(err, `Couldn't ${on ? "share" : "stop sharing"} this project's tool caches`);
+    }
+  } else ok = await writeSetting(SHARE, on, resolvedSetting(SHARE), { scope: "instance" });
+  if (ok) toast({ title: on ? "Tool caches are shared" : "Tool caches are not shared", description: on ? "The next builds read what the workspace's other projects cached." : "What is shared stays for the others. The next builds fill a cache of their own.", tone: "success", duration: 3500 });
+  await queryClient.invalidateQueries({ queryKey: ["cache", "tools"] });
+}
+
+/** Empties what the workspace's projects share of one tool. */
+export async function clearShared(projectId: string, t: Pick<ToolCacheView, "id" | "name" | "sharedBytes">) {
+  const ok = await confirm({
+    title: `Clear ${t.name}'s shared cache?`,
+    body: `${bytes(t.sharedBytes)} go, for every project of the workspace. Their next ${t.name} runs do the work again and fill it.`,
+    confirmLabel: "Clear for all projects",
+    danger: true,
+    typeToConfirm: t.id,
+  });
+  if (!ok) return;
+  try {
+    freedToast(await cache.clearToolCache(projectId, t.id, t.id, true), `Cleared ${t.name}`);
+  } catch (err) {
+    toastProblem(err, `Couldn't clear ${t.name}'s shared cache`);
+  }
+  void refresh();
+}
+
 /** Empties one tool's cache in a project (every scope). Typed confirm: the tool's id. */
 export async function clearTool(projectId: string, projectName: string, t: Pick<ToolCacheView, "id" | "name" | "bytes" | "entries">) {
   const ok = await confirm({
     title: `Clear ${t.name}'s cache in ${projectName}?`,
-    body: `${t.entries} ${t.entries === 1 ? "entry" : "entries"} (${bytes(t.bytes)}) go, from the shared cache, pull requests and people's own. The next ${t.name} runs do the work again and fill it.`,
+    body: `${t.entries} ${t.entries === 1 ? "entry" : "entries"} (${bytes(t.bytes)}) go, from this project's builds, pull requests and people. The next ${t.name} runs do the work again and fill it.`,
     confirmLabel: "Clear cache",
     danger: true,
     typeToConfirm: t.id,

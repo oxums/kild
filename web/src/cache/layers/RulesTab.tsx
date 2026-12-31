@@ -8,6 +8,7 @@ import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react"
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { projectsQuery } from "@/api/queries";
 import { useCacheUsage, useNodeImages } from "../queries";
+import { ShareCard } from "../ShareCard";
 import { cn } from "@/lib/cn";
 import { ago, bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
@@ -123,6 +124,7 @@ function Editor({ v, project, narrow, unsaved, onUnsaved }: { v: LayerRulesView;
         </section>
         <Side m={m} v={v} change={change} dirty={dirty} project={project} onSaved={() => onUnsaved()} onDiscard={() => (onUnsaved(), ops.keepFocus())} />
       </div>
+      <ShareCard project={project} editable={v.editable} className={card} />
     </div>
   );
 }

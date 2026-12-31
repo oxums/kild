@@ -19,4 +19,11 @@ Two logos are drawn in `web/src/mcp/logos.tsx` instead, because SVGL has none:
   `ui/desktop/src/images/glyph.svg`), Apache-2.0. Cropped to the shape and
   drawn in the text colour.
 
-Both are trademarks of their owners and only identify the product.
+The build tools' logos in `tools/` (`web/src/cache/ToolLogo.tsx`) are from Simple Icons
+16.42.0 (https://simpleicons.org), CC0 1.0, and are drawn in the text colour: Bazel,
+Composer, Elixir, Erlang, Gradle, Maven, Moon, Mozilla, NuGet, Poetry, RubyGems and
+webpack. A tool without a logo of its own has its project's: Mix and Hex has Elixir's,
+rebar3 Erlang's, Bundler RubyGems', sccache Mozilla's, and from SVGL pip has Python's,
+Cargo Rust's and sbt Scala's. ccache has none, so it keeps two letters.
+
+All are trademarks of their owners and only identify the product.

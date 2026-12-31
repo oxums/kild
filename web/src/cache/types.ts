@@ -208,19 +208,35 @@ export interface UpdateState {
 
 // ---- tool caches (core/api/ops_toolcache.go, D206) ----
 
-export type ToolId = "turbo" | "nx" | "bazel" | "gradle" | "maven" | "ccache" | "sccache" | "go";
+/** The server's list: turbo, npm, cargo… */
+export type ToolId = string;
 
 export interface ToolCacheView {
   id: ToolId;
   name: string;
+  /** Its language: JavaScript, Rust… */
+  group: string;
+  /** Downloads, Build output or Task results. */
+  keeps: string;
+  /** It has a remote cache of its own; the others keep folders. */
+  remote: boolean;
+  folders: string[];
+  /** The line that mounts its folder in a Dockerfile. */
+  dockerfile?: string;
+  /** How to use the folder outside Kild. */
+  command?: string;
   /** toolcache.<id>.enabled for the project. */
   enabled: boolean;
   /** Kild sets it up in its own builds (Go needs the kild CLI, so only outside Kild). */
   inBuilds: boolean;
   /** The tool reports how long a cached task took (Turborepo). */
   savesTime: boolean;
+  /** Of this project alone. */
   bytes: number;
   entries: number;
+  /** What the workspace's projects share of it. */
+  sharedBytes: number;
+  sharedEntries: number;
   lastUsedMs?: number;
   hits: number;
   misses: number;
@@ -243,9 +259,18 @@ export interface ToolCachesView {
   reason?: string;
   instanceId?: string;
   component?: string;
+  /** Of this project alone. */
   bytes: number;
   /** 0: no limit. */
   quotaBytes: number;
+  /** One cache with the workspace's other projects (cache.share_projects). */
+  sharing: boolean;
+  /** The first level that turned it off. */
+  sharingOff?: "server" | "workspace" | "project";
+  /** You may clear what is shared. */
+  sharedManage: boolean;
+  sharedBytes: number;
+  sharedQuotaBytes: number;
   maxAgeMs: number;
   maxBlobBytes: number;
   sharedWrite: "environments" | "protected";

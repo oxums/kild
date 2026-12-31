@@ -33,7 +33,7 @@ vi.mock("@/mock/index", async () => {
   return { mockServer: () => (at.mock ??= new MockServer()) };
 });
 vi.mock("./Overview", () => ({ CacheOverview: () => <p>the overview</p>, PulledImages: () => <p>the pulled images</p> }));
-vi.mock("./queries", () => ({ useCacheUsage: () => ({ data: { instances: [] } }), useNodeImages: () => ({ data: undefined, isPending: false, isError: true }) }));
+vi.mock("./queries", async (real) => ({ ...(await real<object>()), useCacheUsage: () => ({ data: { instances: [] } }), useToolCaches: () => ({}), useNodeImages: () => ({ data: undefined, isPending: false, isError: true }) }));
 vi.mock("@/nodes/queries", async (real) => ({ ...(await real<object>()), useIsAdmin: () => true }));
 vi.mock("@/ui/confirm", () => ({ confirm: vi.fn(async () => true) }));
 vi.mock("@/ui/toast", () => ({ toast: vi.fn() }));

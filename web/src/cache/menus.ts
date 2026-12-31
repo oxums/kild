@@ -1,15 +1,15 @@
 // Context menus for cache surfaces: projects and services in the usage list,
 // pull-through upstreams, followed services, and the entries the canvas
 // service menu adds. Every entry is also a button somewhere.
-import { Box, Check, ClipboardCopy, Eraser, Fingerprint, Link, Power, PowerOff, Rocket, Scissors, SkipForward, SquareTerminal, Trash2, Wifi, RefreshCcwDot } from "lucide-react";
+import { Box, Check, ClipboardCopy, Eraser, Fingerprint, Link, Power, PowerOff, Rocket, Scissors, SkipForward, SquareTerminal, Trash2, Wifi, RefreshCcwDot, SlidersHorizontal, Users } from "lucide-react";
 import { actionItem } from "@/actions/registry";
 import { router } from "@/app/router";
 import { mentionItem, projectMention, resourceMention } from "@/assistant/mention-menu";
 import { resourceOf } from "@/canvas/ops";
 import type { MenuEntry } from "@/ui/menu-types";
-import { cannotApply, updateBusy, type ToolShell } from "./logic";
+import { cannotApply, runCommand, updateBusy, type ToolShell } from "./logic";
 import * as ops from "./ops";
-import type { CacheProjectUsage, CacheServiceUsage, MirrorUpstream, NodeImage, ToolCacheView, UpdateState } from "./types";
+import type { CacheProjectUsage, CacheServiceUsage, MirrorUpstream, NodeImage, ToolCachesView, ToolCacheView, UpdateState } from "./types";
 
 const sep: MenuEntry = { kind: "separator" };
 
@@ -90,15 +90,32 @@ export function updateMenu(u: UpdateState): MenuEntry[] {
 }
 
 /** A tool cache row: copy its settings, open them, switch it, clear it. */
-export function toolMenu(project: { id: string; name: string }, t: ToolCacheView, shell: ToolShell, openSheet: () => void, off: string | false): MenuEntry[] {
+export function toolMenu(project: { id: string; name: string }, v: Pick<ToolCachesView, "sharedManage">, t: ToolCacheView, shell: ToolShell, openSheet: () => void, off: string | false): MenuEntry[] {
+  const { dockerfile, command } = t;
   return [
-    { kind: "item", label: "Copy settings", icon: ClipboardCopy, disabled: off, onSelect: () => void ops.copyToolSettings(project.id, t.id, t.name, shell) },
-    { kind: "item", label: "Use outside Kild…", icon: SquareTerminal, disabled: off, onSelect: openSheet },
-    { kind: "item", label: "Copy cache URL", icon: Link, onSelect: () => void ops.copy(t.url, `${t.name} cache URL`) },
+    ...(dockerfile ? [{ kind: "item", label: "Copy Dockerfile line", icon: ClipboardCopy, onSelect: () => void ops.copy(dockerfile, "Dockerfile line") } satisfies MenuEntry] : []),
+    ...(command ? [{ kind: "item", label: "Copy command", icon: SquareTerminal, onSelect: () => void ops.copy(runCommand(command, project.id), "command") } satisfies MenuEntry] : []),
+    ...(t.remote
+      ? ([
+          { kind: "item", label: "Copy settings", icon: ClipboardCopy, disabled: off, onSelect: () => void ops.copyToolSettings(project.id, t.id, t.name, shell) },
+          { kind: "item", label: "Copy cache URL", icon: Link, onSelect: () => void ops.copy(t.url, `${t.name} cache URL`) },
+        ] satisfies MenuEntry[])
+      : []),
+    { kind: "item", label: "Set up…", icon: SlidersHorizontal, disabled: off, onSelect: openSheet },
     sep,
     t.enabled
       ? { kind: "item", label: "Turn off", icon: PowerOff, onSelect: () => void ops.toggleTool(project.id, t, false) }
       : { kind: "item", label: "Turn on", icon: Power, onSelect: () => void ops.toggleTool(project.id, t, true) },
-    { kind: "item", label: "Clear cache…", icon: Trash2, danger: true, disabled: t.bytes || t.entries ? false : "Nothing cached", onSelect: () => void ops.clearTool(project.id, project.name, t) },
+    { kind: "item", label: "Clear cache…", icon: Trash2, danger: true, disabled: t.bytes || t.entries ? false : "This project has nothing of its own", onSelect: () => void ops.clearTool(project.id, project.name, t) },
+    ...(t.sharedBytes ? [{ kind: "item", label: "Clear for all projects…", icon: Trash2, danger: true, disabled: v.sharedManage ? false : "Only who manages the workspace may clear what its projects share", onSelect: () => void ops.clearShared(project.id, t) } satisfies MenuEntry] : []),
+  ];
+}
+
+/** The row that says whether a project shares its tool caches. */
+export function shareMenu(project: string, v: Pick<ToolCachesView, "sharing" | "sharingOff">): MenuEntry[] {
+  const above = v.sharingOff && v.sharingOff !== "project" ? `Off for the whole ${v.sharingOff}` : false;
+  return [
+    { kind: "item", label: v.sharing ? "Stop sharing" : "Share", icon: Users, disabled: above, onSelect: () => void ops.setSharing(project, !v.sharing) },
+    { kind: "item", label: "Open the setting", icon: SlidersHorizontal, onSelect: () => void router.navigate({ to: "/settings", search: { scope: `project:${project}` }, hash: ops.SHARE }) },
   ];
 }

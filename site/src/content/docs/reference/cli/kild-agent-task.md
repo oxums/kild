@@ -10,7 +10,8 @@ sidebar:
 Coding tasks: an agent changes a repository and opens a pull request
 
 An agent works on a repository in a sandbox of the environment, unattended, and opens
-a pull request. Nothing is pushed from the sandbox, and it holds no credentials.
+a pull request; or you talk it through with it first (--chat). Nothing is pushed from
+the sandbox, and it holds none of your credentials.
 
 ## Usage
 
@@ -24,6 +25,7 @@ Aliases: `tasks`
 
 ```sh
   kild agent task run --repo acme/web "Fix the failing test in the payments package"
+  kild agent task run --repo acme/web --chat "How does the login work?"
   kild agent task
   kild agent task show code_01J…
 ```
@@ -54,10 +56,13 @@ Aliases: `tasks`
 
 | Command | What it does |
 |---|---|
-| [`kild agent task cancel`](/reference/cli/kild-agent-task-cancel/) | Stop a coding task |
+| [`kild agent task cancel`](/reference/cli/kild-agent-task-cancel/) | End a coding task for good |
 | [`kild agent task list`](/reference/cli/kild-agent-task-list/) | An environment's coding tasks |
+| [`kild agent task pr`](/reference/cli/kild-agent-task-pr/) | Open the pull request of a task you chat with |
 | [`kild agent task release`](/reference/cli/kild-agent-task-release/) | Read a change that waits for you, then open its pull request |
 | [`kild agent task run`](/reference/cli/kild-agent-task-run/) | Start a coding task and follow it to its pull request |
+| [`kild agent task send`](/reference/cli/kild-agent-task-send/) | Say something to a task you chat with, and follow the answer |
 | [`kild agent task show`](/reference/cli/kild-agent-task-show/) | A task's transcript and pull request |
+| [`kild agent task stop`](/reference/cli/kild-agent-task-stop/) | Stop what the agent does now; the task goes on |
 
 Part of [`kild agent`](/reference/cli/kild-agent/).

@@ -36,11 +36,14 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild agent leave`](/reference/cli/kild-agent-leave/) | Stop being a node: remove what the other Kild ran here, and its certificate (root) |
 | [`kild agent status`](/reference/cli/kild-agent-status/) | Show the agent's checks and host components |
 | [`kild agent task`](/reference/cli/kild-agent-task/) | Coding tasks: an agent changes a repository and opens a pull request |
-| [`kild agent task cancel`](/reference/cli/kild-agent-task-cancel/) | Stop a coding task |
+| [`kild agent task cancel`](/reference/cli/kild-agent-task-cancel/) | End a coding task for good |
 | [`kild agent task list`](/reference/cli/kild-agent-task-list/) | An environment's coding tasks |
+| [`kild agent task pr`](/reference/cli/kild-agent-task-pr/) | Open the pull request of a task you chat with |
 | [`kild agent task release`](/reference/cli/kild-agent-task-release/) | Read a change that waits for you, then open its pull request |
 | [`kild agent task run`](/reference/cli/kild-agent-task-run/) | Start a coding task and follow it to its pull request |
+| [`kild agent task send`](/reference/cli/kild-agent-task-send/) | Say something to a task you chat with, and follow the answer |
 | [`kild agent task show`](/reference/cli/kild-agent-task-show/) | A task's transcript and pull request |
+| [`kild agent task stop`](/reference/cli/kild-agent-task-stop/) | Stop what the agent does now; the task goes on |
 | [`kild analytics`](/reference/cli/kild-analytics/) | Router analytics: visitors, requests, top pages, and the counting filters |
 | [`kild analytics presets`](/reference/cli/kild-analytics-presets/) | The filter presets, with their version and what they match |
 | [`kild analytics recount`](/reference/cli/kild-analytics-recount/) | Rebuild the counts from the raw HTTP logs with the current filters |

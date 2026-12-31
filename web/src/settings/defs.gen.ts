@@ -214,8 +214,12 @@ export interface SettingValues {
   "ui.canvas.zoom_max": number;
   "ui.canvas.zoom_min": number;
   "ui.canvas.zoom_step": number;
+  "ui.coding.fold_work": boolean;
+  "ui.coding.message_lines": number;
   "ui.coding.slow_after": number;
+  "ui.coding.steps_shown": number;
   "ui.coding.transcript_rows": number;
+  "ui.coding.width": number;
   "ui.color.accent": string;
   "ui.color.building": string;
   "ui.color.cpu": string;
@@ -3865,6 +3869,33 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.coding.fold_work",
+    "kind": "bool",
+    "default": true,
+    "title": "Fold finished work",
+    "description": "Once the agent has answered, all it did for that folds into one line (Worked for 48s) that opens again. Off: the steps stay where they are.",
+    "group": "ui.coding",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.coding.message_lines",
+    "kind": "int",
+    "default": 12,
+    "title": "Long messages",
+    "description": "Lines of your own message shown before Show more.",
+    "group": "ui.coding",
+    "scopes": [
+      "user"
+    ],
+    "min": 2,
+    "max": 500,
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.coding.slow_after",
     "kind": "duration",
     "default": 120000,
@@ -3882,11 +3913,25 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.coding.steps_shown",
+    "kind": "int",
+    "default": 4,
+    "title": "Steps shown while it works",
+    "description": "The agent's newest steps (commands, edits, files it read) on a coding task's page. Earlier ones fold into one line.",
+    "group": "ui.coding",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 50,
+    "client": true
+  },
+  {
     "key": "ui.coding.transcript_rows",
     "kind": "int",
-    "default": 300,
+    "default": 2000,
     "title": "Transcript rows",
-    "description": "Most recent agent events a coding task shows.",
+    "description": "Events of a coding task the page holds at most. Of a longer one the oldest tool calls go first.",
     "group": "ui.coding",
     "scopes": [
       "user"
@@ -3896,6 +3941,22 @@ export const settingDefs: readonly SettingDef[] = [
     "step": 10,
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.coding.width",
+    "kind": "int",
+    "default": 720,
+    "title": "Conversation width",
+    "description": "Width of the column a coding task's conversation and its message field stand in.",
+    "group": "ui.coding",
+    "scopes": [
+      "user"
+    ],
+    "min": 480,
+    "max": 1600,
+    "step": 20,
+    "unit": "px",
+    "client": true
   },
   {
     "key": "ui.color.accent",

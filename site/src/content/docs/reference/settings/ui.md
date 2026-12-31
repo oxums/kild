@@ -3496,6 +3496,33 @@ Factor applied by the zoom buttons and shortcuts.
 
 ## ui.coding
 
+### `ui.coding.fold_work`
+
+**Fold finished work** · _visible to the dashboard_
+
+Once the agent has answered, all it did for that folds into one line (Worked for 48s) that opens again. Off: the steps stay where they are.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CODING_FOLD_WORK` |
+
+### `ui.coding.message_lines`
+
+**Long messages** · _advanced, visible to the dashboard_
+
+Lines of your own message shown before Show more.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `12` |
+| Range | 2 – 500 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CODING_MESSAGE_LINES` |
+
 ### `ui.coding.slow_after`
 
 **Quiet task hint** · _advanced, visible to the dashboard_
@@ -3511,19 +3538,48 @@ A working task that said nothing for this long shows a hint that it may be stuck
 | Scopes | instance, user |
 | Environment | `KILD_UI_CODING_SLOW_AFTER` |
 
-### `ui.coding.transcript_rows`
+### `ui.coding.steps_shown`
 
-**Transcript rows** · _advanced, visible to the dashboard_
+**Steps shown while it works** · _visible to the dashboard_
 
-Most recent agent events a coding task shows.
+The agent's newest steps (commands, edits, files it read) on a coding task's page. Earlier ones fold into one line.
 
 | | |
 |---|---|
 | Type | `int` |
-| Default | `300` |
+| Default | `4` |
+| Range | 1 – 50 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CODING_STEPS_SHOWN` |
+
+### `ui.coding.transcript_rows`
+
+**Transcript rows** · _advanced, visible to the dashboard_
+
+Events of a coding task the page holds at most. Of a longer one the oldest tool calls go first.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2000` |
 | Range | 20 – 5000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_CODING_TRANSCRIPT_ROWS` |
+
+### `ui.coding.width`
+
+**Conversation width** · _visible to the dashboard_
+
+Width of the column a coding task's conversation and its message field stand in.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `720` |
+| Unit | px |
+| Range | 480 – 1600 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CODING_WIDTH` |
 
 ## ui.color
 

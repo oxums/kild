@@ -9,6 +9,20 @@ sidebar:
 
 ## Coding
 
+### `coding.agent`
+
+**Coding agent**
+
+Who does the work. auto: fx (fx.sh) when the workspace image has it, else Kild's own agent. fx: always fx, and a task fails where it is missing. kild: always Kild's own agent. Both ask the model of coding tasks (ai.coding.model) through Kild, with the same limits.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"auto"` |
+| Options | `auto`, `fx`, `kild` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_AGENT` |
+
 ### `coding.branch_prefix`
 
 **Branch prefix**
@@ -40,7 +54,7 @@ Commits of history fetched (git clone --depth). 0: the whole history.
 
 **Command time limit**
 
-Longest one command the agent runs may take (the clone and setup too).
+Longest one command the agent runs may take (the clone and setup too). fx gets it as a rule.
 
 | | |
 |---|---|
@@ -95,7 +109,7 @@ Coding workspaces and headless tasks: an agent edits a repository in a sandbox a
 
 **Transcript length** · _advanced_
 
-Most recent agent events kept with a task (text, tool calls, results).
+Events kept with a task. Of a longer one the oldest tool calls go first, so the conversation itself stays.
 
 | | |
 |---|---|
@@ -104,6 +118,124 @@ Most recent agent events kept with a task (text, tool calls, results).
 | Range | 10 – 100000 |
 | Scopes | instance |
 | Environment | `KILD_CODING_EVENTS_MAX` |
+
+### `coding.fx.link_timeout`
+
+**Lost connection to fx** · _advanced_
+
+The connection between Kild and fx is given up after this long without a sign of life, and fx ends. fx also has this long to start, and to end once it is done. Answers that were on their way when it ended have it to arrive and be counted.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 2000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_CODING_FX_LINK_TIMEOUT` |
+
+### `coding.fx.max_body`
+
+**Size of a request of fx** · _advanced_
+
+Largest model request that Kild takes from fx, images included. For each task Kild's server works on up to coding.fx.max_requests of them at once: count on six times their size in memory.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `16777216` |
+| Unit | B |
+| Range | 1048576 – 268435456 |
+| Scopes | instance |
+| Environment | `KILD_CODING_FX_MAX_BODY` |
+
+### `coding.fx.max_requests`
+
+**Requests of fx at once** · _advanced_
+
+Model requests that one run of fx, with its subagents, has open at the same time; more wait.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `4` |
+| Range | 1 – 32 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_FX_MAX_REQUESTS` |
+
+### `coding.fx.max_tokens`
+
+**Tokens per run of fx**
+
+fx may use this many model tokens for a task, or for one answer in a workspace with all that is said meanwhile. Its subagents count too. The limits of Settings → AI hold as well.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20000000` |
+| Unit | tokens |
+| Range | 0 – 1000000000000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_FX_MAX_TOKENS` |
+
+### `coding.fx.max_usd`
+
+**Cost per run of fx**
+
+fx may spend this much on a task, or on one answer in a workspace with all that is said meanwhile. Models without a price count only towards the token limit.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `20` |
+| Unit | USD |
+| Range | 0 – 1000000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_FX_MAX_USD` |
+
+### `coding.fx.port`
+
+**Port of fx's model** · _advanced_
+
+The port on 127.0.0.1 inside the sandbox where fx reaches its model. When something else uses it, fx gets another one, and a workspace's next message then starts a new session with a summary.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `41417` |
+| Range | 1024 – 65535 |
+| Scopes | instance |
+| Environment | `KILD_CODING_FX_PORT` |
+
+### `coding.fx.retry_for`
+
+**Ask the model again** · _advanced_
+
+A model that is overloaded or away is asked again, with a longer wait each time. When it has not answered for this long, fx stops and says why.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_FX_RETRY_FOR` |
+
+### `coding.fx.stop_grace`
+
+**Time for fx to stop** · _advanced_
+
+How long a cancelled fx may take to end by itself before it is killed with all that it started.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 0 – 300000 |
+| Scopes | instance |
+| Environment | `KILD_CODING_FX_STOP_GRACE` |
 
 ### `coding.hold.preview_bytes`
 
@@ -124,7 +256,7 @@ How much of the changed files' text is kept with a task that waits for a person,
 
 **Workspace image**
 
-The sandbox image of coding workspaces. It needs git and a shell; add the languages your repositories build with.
+The sandbox image of coding workspaces. It needs git and a shell; add the languages your repositories build with. With fx (fx.sh) in it, fx does the work (coding.agent).
 
 | | |
 |---|---|
@@ -202,6 +334,20 @@ When an automation's task changes one of these, its pull request waits until a p
 | Scopes | instance, workspace, project |
 | Environment | `KILD_CODING_PROTECTED_PATHS` |
 
+### `coding.queue.max`
+
+**Unread messages** · _advanced_
+
+Messages that may wait in a coding workspace until its agent reads them, which it does at its next step.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Range | 1 – 1000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_QUEUE_MAX` |
+
 ### `coding.sandbox.after`
 
 **After a headless task**
@@ -233,7 +379,7 @@ A shell command run in the checkout before the agent starts, e.g. npm ci. Empty:
 
 **Task time limit**
 
-A headless task, or one workspace message, stops after this long.
+A headless task, or one answer in a workspace with all that is said meanwhile, stops after this long.
 
 | | |
 |---|---|

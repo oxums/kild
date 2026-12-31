@@ -3600,6 +3600,10 @@ export type CodeInfo = {
 
 export type CodingTask = {
     /**
+     * Who does the work: kild, or fx and its version (coding.agent). Absent before it starts.
+     */
+    agent?: string;
+    /**
      * The automation run that started it; absent: a person did.
      */
     automation?: TaskAutomation;
@@ -3666,6 +3670,10 @@ export type CodingTaskView = {
      */
     previewEnvironmentId?: string;
     previewState?: string;
+    /**
+     * Messages that the agent of a workspace has not read yet, in the order they were said. It reads all of them at its next step.
+     */
+    queue: Array<QueuedMessage>;
     task: CodingTask;
 };
 
@@ -13436,7 +13444,7 @@ export type LookInBody = {
 export type LoopEvent = {
     at: string;
     /**
-     * On error: a stable code the UI can act on (no_provider: none is set up; spend_limit: a spend limit is reached, the text says which).
+     * On error: a stable code the UI can act on (no_provider: none is set up; spend_limit: a spend limit is reached, the text says which; pull_request: the pull request of a coding workspace did not open, and its agent was not asked). On note: stopped, when somebody stopped the answer.
      */
     code?: string;
     /**
@@ -13451,7 +13459,7 @@ export type LoopEvent = {
     text?: string;
     tool?: string;
     toolId?: string;
-    type: 'text' | 'tool_call' | 'tool_output' | 'tool_result' | 'turn' | 'error' | 'done' | 'user';
+    type: 'text' | 'tool_call' | 'tool_output' | 'tool_result' | 'turn' | 'error' | 'done' | 'user' | 'note';
     usage?: TokenUsage;
 };
 
@@ -14494,7 +14502,14 @@ export type MovedOutBody = {
 };
 
 export type MsgInBody = {
-    text: string;
+    /**
+     * While the agent works: stop what it does, so that it reads this and all that waits at once, instead of at its next step.
+     */
+    now?: boolean;
+    /**
+     * May be missing only with now: the agent then reads what waits already.
+     */
+    text?: string;
 };
 
 export type NewBucketKeyView = {
@@ -17976,6 +17991,15 @@ export type QueueWireAttribute = {
     data?: string;
     type: string;
     value?: string;
+};
+
+export type QueuedMessage = {
+    at: string;
+    /**
+     * msg_… id.
+     */
+    id: string;
+    text: string;
 };
 
 export type QuietHours = {
@@ -32665,6 +32689,34 @@ export type SendCodingMessageResponses = {
 
 export type SendCodingMessageResponse = SendCodingMessageResponses[keyof SendCodingMessageResponses];
 
+export type DropCodingMessageData = {
+    body?: never;
+    path: {
+        id: string;
+        messageId: string;
+    };
+    query?: never;
+    url: '/v1/coding-tasks/{id}/messages/{messageId}';
+};
+
+export type DropCodingMessageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DropCodingMessageError = DropCodingMessageErrors[keyof DropCodingMessageErrors];
+
+export type DropCodingMessageResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DropCodingMessageResponse = DropCodingMessageResponses[keyof DropCodingMessageResponses];
+
 export type ProposeCodingTaskData = {
     body?: never;
     path: {
@@ -32721,6 +32773,36 @@ export type ReleaseCodingTaskResponses = {
 };
 
 export type ReleaseCodingTaskResponse = ReleaseCodingTaskResponses[keyof ReleaseCodingTaskResponses];
+
+export type StopCodingTaskData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/coding-tasks/{id}/stop';
+};
+
+export type StopCodingTaskErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StopCodingTaskError = StopCodingTaskErrors[keyof StopCodingTaskErrors];
+
+export type StopCodingTaskResponses = {
+    /**
+     * OK
+     */
+    200: CodingTask;
+};
+
+export type StopCodingTaskResponse = StopCodingTaskResponses[keyof StopCodingTaskResponses];
 
 export type GetCompatData = {
     body?: never;

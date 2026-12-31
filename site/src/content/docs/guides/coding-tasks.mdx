@@ -76,6 +76,53 @@ After 20 minutes without a word (`sandbox.timeout`) the sandbox pauses, and your
 Only sandboxes on gVisor and microVMs can pause. On another backend a quiet sandbox is deleted after `sandbox.timeout`, with the agent's work. Raise it there, or open the pull request early.
 </Aside>
 
+## When it needs another host
+
+The sandbox reaches the package registries of most languages, the forges and your repository's own host, and nothing else. When a command needs another one, the task asks you, in the conversation: **Let this task reach a host?**
+
+| Answer | What it does |
+|---|---|
+| **Allow** | This task reaches that host until it ends, also after a pause |
+| **Don't allow** | The agent does without it. It may ask again after your next message |
+| **Always for this project**, behind the arrow | Puts the host on the list of the project, for all of its tasks. Only instance admins have this choice. The project has a list of its own from then on: what you change for the whole instance later does not reach it |
+
+After your answer the agent runs the command again by itself. Allowed is that one name with every page on it, not the names below it, and only while it leads to a public address.
+
+- **With the keyboard:** `↑` in the empty field goes to the question. There `Enter` allows and `Esc` does not.
+- **Take your time.** After two minutes (`coding.access.hold`) the agent rests, so that another task can work. Your answer sets it to work again, also tomorrow, with a new time limit.
+- **Say something else instead**, and the agent reads that. The question is closed.
+- **Look at the name.** The command and the reason on the card can be made up by a page that the agent read. A host where anybody can upload, such as a paste site or a file store, is a way out for your code.
+
+From a terminal:
+
+```sh
+kild agent task access code_…                    # what it asked for
+kild agent task allow code_… npm.example.com     # --always: for the project
+kild agent task deny code_… npm.example.com
+```
+
+A host that somebody puts on the list opens for the tasks that run already, too, as soon as they need it.
+
+Some hosts are refused without asking you. The agent is told why, and you find it in the conversation: see [Troubleshooting](#it-asks-for-a-host).
+
+### Change what tasks reach
+
+| Setting | What it does | Default |
+|---|---|---|
+| `coding.egress.allow` | The hosts that every task reaches. **Hosts coding sandboxes reach** has a switch for each language | registries and forges |
+| `coding.egress.enforce` | Which tasks are limited: `always` is all of them, `automations` only those that nobody started by hand, `never` none | `always` |
+| `coding.access.mode` | `ask`, or `never`: then the agent is only told that it cannot reach the host | `ask` |
+| `coding.access.max` | For how many hosts one task may ask | 10 |
+| `coding.access.listed_max` | How many hosts open without a question for a running task, because somebody put them on the list meanwhile | 100 |
+| `coding.access.hold` | How long the agent stays ready while it asks | 2 minutes |
+| `coding.access.lookup_timeout` | How long Kild looks up the addresses of a host | 5 seconds |
+| `coding.access.label_max` | The longest part of a name between two dots | 40 |
+| `ui.coding.answer_delay` | How long a new question takes no click, since it comes while you type | 0.5 seconds |
+
+<Aside type="caution">
+A limited sandbox stays out of your own networks, also out of the project's private network. A task whose tests need a service there works with `coding.egress.enforce` set to `automations` for that project. Code that a stranger slipped into a package can then send your repository anywhere.
+</Aside>
+
 ## Who does the work
 
 Kild has a small agent of its own. When the sandbox's image has [fx](https://fx.sh), fx does the work instead. There is nothing to set up: Kild finds it, points it at the model that you chose for coding tasks, and follows it to its end. The transcript, the pull request, protected files and budgets are the same. The name stands at the end of the conversation, **fx 0.0.21** or **Kild's agent**, and the tokens so far in its tooltip.
@@ -124,7 +171,7 @@ Code in the sandbox can read whatever fx reads: the repository's scripts, a pack
 
 - Kild asks the model, with the provider, model, effort and limits of Settings › AI. The key stays on the server.
 - The token opens no other model and nothing else in Kild. It is new for each run and stops working at its end, also after **Stop**, **Delete** and a restart of Kild.
-- fx reaches Kild over the input and output of the command that started it. The sandbox needs no open port and no network for it, so it works with `coding.egress.enforce`, in isolated sandboxes and on other machines.
+- fx reaches Kild over the input and output of the command that started it. The sandbox needs no open port and no network for it, so it works in limited and isolated sandboxes and on other machines.
 - If the token shows up in the transcript or in a changed file, you see `[token]` there.
 
 One run is a task, or one answer in a workspace, with all that you say meanwhile. It ends when it reaches one of these:
@@ -150,7 +197,7 @@ A program in the sandbox can use the token as well, to ask the model something o
 - It can read web pages (`web_fetch`), from inside the sandbox and only where that may go. It cannot search the web.
 - It looks up from a long command after 30 seconds at most, so it reads what you say within that time. Kild's own agent first waits for the end of the command.
 - It gets `coding.command.timeout` as a rule, and nothing stops a command at that time. The time limit of the task always holds.
-- It cannot ask you something while it works. It decides, and says what it assumed. A hook in the repository's `.fx/hooks.json` that wants somebody to agree gets a no.
+- It asks you for a host, and nothing else while it works. It decides, and says what it assumed. A hook in the repository's `.fx/hooks.json` that wants somebody to agree gets a no.
 - In a workspace it remembers its whole conversation. If that is lost, it goes on with a summary, and the transcript says so.
 
 ## More settings
@@ -180,7 +227,7 @@ For fx, rarely needed:
 | `coding.fx.link_timeout` | How long the connection to fx may be silent, and how long fx may take to start, and to end | 30 seconds |
 | `coding.fx.port` | The port inside the sandbox where fx reaches its model | 41417 |
 
-With the API: `POST /v1/environments/{id}/coding-tasks` starts one, `GET /v1/coding-tasks/{id}` has the transcript and the messages that the agent has not read (`queue`), and `agent` says who did it. `POST …/messages` says something (`now: true` stops what the agent does, so that it is read at once), `DELETE …/messages/{messageId}` takes it back before it is read, `POST …/stop` ends the answer and `POST …/propose` opens the pull request. See the [reference](/reference/api/coding/).
+With the API: `POST /v1/environments/{id}/coding-tasks` starts one, `GET /v1/coding-tasks/{id}` has the transcript and the messages that the agent has not read (`queue`), and `agent` says who did it. `POST …/messages` says something (`now: true` stops what the agent does, so that it is read at once), `DELETE …/messages/{messageId}` takes it back before it is read, `POST …/stop` ends the answer and `POST …/propose` opens the pull request. `GET …/access` lists the hosts that the task asked for, and `POST …/access/{askId}` answers with `allow`, `deny` or `always`. An agent that is connected over [MCP](/guides/connect-an-ai-agent/) can read the questions, not answer them. See the [reference](/reference/api/coding/).
 
 ## Troubleshooting
 
@@ -224,6 +271,41 @@ The reason stands at the end of the transcript. From a terminal: `kild agent tas
 | **could not resume the workspace's sandbox: …** | The paused sandbox did not wake; the reason follows | **Try again**. If it stays so, look at the sandbox on the Sandboxes page |
 | **the sandbox of this task was deleted, and its files with it (by somebody, by its timeout, see sandbox.timeout_action, or after sandbox.paused_retention): start the task again** | See [When you come back later](#when-you-come-back-later) | **Start again**: the new task gets your first message and the one that got no answer. For more time, raise `sandbox.paused_retention` |
 | **the sandbox of this task does not run any more, and nothing can reach its files (it is …): start the task again** | It ended by itself, or its machine was removed; the reason stands in the brackets | **Start again** |
+
+### It asks for a host
+
+**… cannot be allowed: …** stands in the conversation or in the answer to your click, with one of these reasons:
+
+| You see | Why | Fix |
+|---|---|---|
+| **it is an address, and only a name can be allowed here. If you know it, add it to coding.egress.allow** | Kild opens names | Use the name in the command. A range can stand in `coding.egress.allow` |
+| **it is a wildcard, and only one exact name can be allowed here** | The same | Add the wildcard to `coding.egress.allow` |
+| **it is a name of your own network, and a limited coding sandbox stays out of that. The project's next tasks reach it with coding.egress.enforce set to automations** | It ends in `.local`, `.internal` or `.home.arpa`, or has no dot | See [Change what tasks reach](#change-what-tasks-reach) |
+| **it is a name of this Kild itself** | A sandbox gets no way to your dashboard or your services' addresses here | Nothing: use the CLI or MCP yourself |
+| **it leads to a private address (…), and a limited coding sandbox stays out of your network. To open it to the project's next tasks, add the name to coding.egress.allow and the address to egressAllow of the network component** | The name is public, and its address is inside | As it says. `egressAllow` is a setting of [net/bridge](/reference/components/net-bridge/) and holds for all services |
+| **a part of it is longer than … characters, and data can leave in a name. If you know it, add it to coding.egress.allow**, **a part of it looks like a key, …** | Code or a key could be hidden in the name | Add it to the list if you know it |
+| **The project's own list does not cover …** | The project limits all of its services with `egress.allow`, and a sandbox never gets more | Add it on the project's **Egress** page |
+| **The network component … is older than this Kild. …** | It cannot open one more name while a sandbox runs | `kild update` on the server, `kild nodes update <name>` for a node |
+
+And these:
+
+| You see | Why | Fix |
+|---|---|---|
+| **… cannot be allowed at the moment: there is no such host** | A typing mistake, or a name that only your own name server knows | Correct the command. The next try asks again |
+| **… cannot be allowed at the moment: …** | The network component or the machine does not answer; the reason follows | Try again. If it stays, `kild doctor` |
+| **this sandbox may not reach …. The user has said something meanwhile: read that first, and try again if you still need it** | Your message was there before the question | Nothing: the agent asks when it still needs the host |
+| **… was faster: … is allowed**, or **denied** | Somebody else answered first | Nothing |
+| **the agent went on without …. If it still needs it, tell it so, and it asks again** | A message came first, or a stop | As it says |
+| **the task has ended, so nothing waits for … any more. Start it again, and it asks again** | It was cancelled, or its sandbox is gone | **Start again** |
+| **… is allowed for this task, but the project's list did not change: …** | Always worked for this task only; the reason follows | Add it in **Settings › Coding tasks** |
+| **You may only look** | You may read the task, and not edit its environment | Ask somebody who may |
+| **… is allowed, but it leads to a private address (…), and a limited coding sandbox stays out of your network. …** | The name changed its address after the answer | Ask who runs that host |
+| **… is allowed, and stays shut all the same: …** | Something closed it after the answer, such as the project's own list; the reason follows | As the reason says |
+| **… is allowed, but cannot be reached at the moment, so try again later: …** | The network component or the project's way out does not answer; the reason follows | Try again. If it stays, `kild doctor` |
+| **your answer is kept, but the task could not go on: …. Send it a message, and it does. A headless one goes on when Kild starts again** | Kild could not save that the agent works again; the reason follows, often a full disk | As it says |
+| **this sandbox may not reach …, and this task has asked for … hosts already, as many as it may (coding.access.max)** | Some builds name very many hosts | Put them on the list, or raise the setting |
+| **this sandbox may not reach …. The list has that by now, but this task has opened … hosts from it already, as many as it may (coding.access.listed_max)** | A wildcard on the list stands for very many hosts | Start a new task, which has the whole list, or raise the setting |
+| **Coding sandboxes reach only the hosts of a list, and the network component … cannot limit what a sandbox reaches, so this one was not started with an open network. …** | The machine uses another network component than `net/bridge` | Use `net/bridge`, or `kild config set coding.egress.enforce automations` |
 
 ### Kild's own agent works, and I want fx
 
@@ -283,7 +365,7 @@ fx's commands may have changed files by then, so Kild does not start again from 
 | **Not run: the answer broke off before its end.** | The model's answer stopped in the middle, so this step was not done. fx asks again | Nothing |
 | **No result: the task ended first.** | The task ended while this step ran | Nothing |
 | **The agent put this result into a summary, so it is not here.** | A long conversation came near the model's limit. fx summed it up, with what this step had just brought | Nothing |
-| **this sandbox may not reach …** | The host is not in `coding.egress.allow`. fx is told as well | If your build needs it, an instance admin adds it in **Settings › Coding tasks › Hosts coding sandboxes reach** |
+| **this sandbox may not reach …** | The host is not in `coding.egress.allow`, and nobody is asked: `coding.access.mode` is `never`, or an automation started the task | If your build needs it, an instance admin adds it in **Settings › Coding tasks › Hosts coding sandboxes reach** |
 
 ### The pull request does not open
 

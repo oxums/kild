@@ -105,7 +105,7 @@ Log lines, alert texts and request bodies can be written by strangers, and a str
 
 - The event reaches the agent as quoted data, with your project's secrets masked, apart from your prompt.
 - The sandbox holds no variables of your project and no key of the forge or the model. Kild's server asks the model, and Kild's server opens the pull request.
-- The sandbox reaches only the hosts in **Hosts coding sandboxes reach** (`coding.egress.allow`): the forges and the package registries of most languages, plus your repository's own host. If a command needs another one, the transcript names the host and the setting.
+- The sandbox reaches only the hosts in **Hosts coding sandboxes reach** (`coding.egress.allow`): the forges and the package registries of most languages, plus your repository's own host. If a command needs another one, the transcript names the host and the setting. Nobody is asked, as in a [task that you start](/guides/coding-tasks/#when-it-needs-another-host).
 - Files that run in CI, and Kild's own project file, are in `coding.protected_paths`. When an automation changes one, nothing opens until a person has read the change and pressed **Open pull request**. Your CI also runs other code of the repository, such as the scripts in `package.json`: add those files to the list when the CI of a pull request can reach secrets.
 - Pull requests from forks start nothing: not their previews, not what a scan finds in their images, and not a message of your forge about one that a script sends to an incoming address (GitHub, Gitea, Forgejo, GitLab and Bitbucket).
 
@@ -113,7 +113,7 @@ Log lines, alert texts and request bodies can be written by strangers, and a str
 Read these pull requests as you would a stranger's. Two paths stay open to an agent that was talked into something: what it writes into the pull request itself, and the hosts on the list, some of which accept uploads. Take hosts off the list that your build does not need: in **Settings › Coding tasks**, the button opens it with a switch for each language. Go's proxy asks any server it is given the name of, so a little can leave that way too: turn **Go** off when nothing you build uses it.
 </Aside>
 
-`coding.egress.enforce` decides which sandboxes the list applies to: those of automations (the default), those of every coding task, or none.
+`coding.egress.enforce` decides which sandboxes the list applies to: those of every coding task (the default), those of automations, or none.
 
 ## A change that waits for you
 

@@ -344,7 +344,8 @@ jobs:
   # server, a cut link, drain and remove. scripts/two-nodes.sh does it all, here and on a laptop with Docker.
   # Once more with nothing between the two but a reverse proxy on 443 (D425): join over HTTP, services on both,
   # images, over to TCP and back, and how long a big image takes each way (the lines that start with MEASURED).
-  # And twice for builds on the node (D412): over TCP and through that proxy.
+  # And twice for builds on the node (D412): over TCP and through that proxy. And once for public ports that open on
+  # the node because nobody gets to the server's (D436).
   two-nodes:
     name: two nodes (${{ matrix.way }})
     needs: changes
@@ -357,6 +358,7 @@ jobs:
           - { way: over HTTP, args: --http }
           - { way: "builds, over TCP", args: --builds }
           - { way: "builds, over HTTP", args: --http --builds }
+          - { way: public ports, args: --ports }
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

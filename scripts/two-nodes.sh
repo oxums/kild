@@ -20,6 +20,10 @@
 #   just two-nodes --builds   the node builds images, from a repository too, and the server runs them (D412 to D414); then
 #                             the other way round, a cut connection, a killed server and a node without power in the middle
 #                             of a build, of which nothing may stay on the node, nor a secret; with --http over the proxy
+#   just two-nodes --ports    public ports through the node (D436 to D438): a service on the server, whose firewall drops
+#                             its TCP and its UDP port. Kild finds that out and finds the node, both open there, and
+#                             visitors get through: hundreds at once over UDP, with datagrams too big for the network
+#                             between the two, while Kild is stopped, and after the service moved
 #   just two-nodes --run=CMD  no node: only the server, for the test CMD, which gets KILD_URL, KILD_TOKEN and in
 #                             KILD_MACHINE the name of its container (just test-workflows)
 #   just two-nodes --keep     leave the machines running afterwards, to look around
@@ -64,21 +68,22 @@ die() {
 	exit 2
 }
 
-keep=0 clean=0 mesh=0 placement=0 http=0 builds=0 run=
+keep=0 clean=0 mesh=0 placement=0 http=0 builds=0 ports=0 run=
 for arg in "$@"; do
 	case $arg in
 	--mesh) mesh=1 ;;
 	--placement) placement=1 ;;
 	--http) http=1 ;;
 	--builds) builds=1 ;;
+	--ports) ports=1 ;;
 	--run=*) run=${arg#--run=} ;;
 	--keep) keep=1 ;;
 	--clean) clean=1 ;;
 	-h | --help)
-		sed -n '5,44s/^# \{0,1\}//p' "$0"
+		sed -n '5,48s/^# \{0,1\}//p' "$0"
 		exit 0
 		;;
-	*) die "there is no option '$arg'. Options: --mesh, --placement, --http, --builds, --run=COMMAND, --keep, --clean, --help" ;;
+	*) die "there is no option '$arg'. Options: --mesh, --placement, --http, --builds, --ports, --run=COMMAND, --keep, --clean, --help" ;;
 	esac
 done
 case $FACTOR in
@@ -109,7 +114,10 @@ cleanup || die "could not remove what an earlier run left (see above). Look at i
 
 if [ -n "$BINARY" ]; then
 	[ -x "$BINARY" ] || die "KILD_TWO_NODES_BINARY is '$BINARY', and that is not a program." "Name a kild built for this Linux, or unset it to build one from this source."
-else
+fi
+if [ -n "$BINARY" ] && [ "$ports" = 1 ]; then
+	command -v go >/dev/null || die "go is not on PATH, and it builds the visitors for --ports (test/twonodes/knock)." "Install it with 'mise install'."
+elif [ -z "$BINARY" ]; then
 	command -v go >/dev/null || die "go is not on PATH, and it builds the kild to test." "Install it with 'mise install', or name a built one in KILD_TWO_NODES_BINARY."
 fi
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/$NAME.XXXXXX") || die "could not make a temporary directory in ${TMPDIR:-/tmp}. Set TMPDIR to one you can write to."
@@ -173,7 +181,7 @@ dump() {
 		echo "-- $m: failed units, sandboxes, agent"
 		docker exec "$m" sh -c 'systemctl --no-pager --failed; ctr -n kild-gvisor tasks ls; timeout 10 kild agent status' </dev/null ||
 			{ echo "-- $m: the end of its console" && docker logs --tail 50 "$m"; }
-		[ "$mesh$placement$http$builds" = 0000 ] || docker exec "$m" sh -c 'echo "-- network between nodes"; wg show; ip -br addr; ip route; nft list ruleset; ls /etc/containerd/certs.d' </dev/null
+		[ "$mesh$placement$http$builds$ports" = 00000 ] || docker exec "$m" sh -c 'echo "-- network between nodes"; wg show; ip -br addr; ip route; nft list ruleset; ls /etc/containerd/certs.d' </dev/null
 		for unit in kild kild-agent containerd; do
 			echo "-- $m: journal of $unit"
 			docker exec "$m" journalctl -u "$unit" -n "$LOG_LINES" --no-pager -o short-iso-precise </dev/null
@@ -181,6 +189,12 @@ dump() {
 	done
 	[ "$placement" = 0 ] || a sh -c 'cat /run/two-nodes/load.* 2>/dev/null | sort | uniq -c | sort -rn | head -n 20'
 	[ "$http" = 0 ] || { echo "-- the proxy" && docker logs --tail 50 "$P"; }
+	if [ "$ports" = 1 ]; then
+		echo "-- the ports, the servers for them, and what the router on $B has"
+		kild_a ports -p two-nodes -e production
+		kild_a ports servers game "$TCP/tcp" -p two-nodes -e production --check
+		docker exec "$B" sh -c 'find /var/lib/kild-agent -name routes.json -exec cat {} +; ss -Hlntup' </dev/null
+	fi
 	if [ -n "${DEPLOYMENT:-}" ]; then
 		echo "-- the last build, and the processes and folders of builds on $B"
 		api GET "/v1/deployments/$DEPLOYMENT"
@@ -281,7 +295,10 @@ fi
 
 step 240 "Start two machines"
 quietly timeout "$(left)" docker build --tag "$NAME" "$ROOT/test/twonodes" || { echo "two-nodes: the machines' image does not build (see above)" >&2; exit 1; }
-docker network create --label "$LABEL" "$NAME" >/dev/null || { echo "two-nodes: Docker made no network (see above)" >&2; exit 1; }
+# For --ports the two have addresses that count as public (TEST-NET-3), or Kild would not say that nobody gets to one.
+subnet=
+[ "$ports" = 0 ] || subnet=203.0.113.0/24
+docker network create --label "$LABEL" ${subnet:+--subnet "$subnet"} "$NAME" >/dev/null || { echo "two-nodes: Docker made no network (see above)" >&2; exit 1; }
 far=$NAME # the network B is in
 if [ "$http" = 1 ]; then
 	far=$NAME-far
@@ -495,7 +512,7 @@ wait_until "node-b is not ready" node_is ready
 
 # ---- services on both (D356) ----
 
-if [ "$placement$http$builds" != 000 ]; then
+if [ "$placement$http$builds$ports" != 0000 ]; then
 	way=direct
 	[ "$http" = 0 ] || way=carried
 	wait_until "the path between A and B is not $way" path_is "$way"
@@ -812,6 +829,152 @@ SH
 	seen=$(b sh -c 'ls -d /var/lib/kild-agent-builds* 2>/dev/null')
 	[ -z "$seen" ] || fail "node-b keeps the folder of its builds" "$seen"
 	answers http://web.localhost/ || fail "the service does not answer any more" "It answered: $seen"
+
+	echo
+	echo "two-nodes: all $N steps passed in $(($(date +%s) - BEGAN)) s"
+	exit 0
+fi
+
+# ---- public ports through the other machine (D436, D437) ----
+
+if [ "$ports" = 1 ]; then
+	TCP=25565 UDP=25566
+	knock() { # knock ARGS...: a visitor, from this computer; what became of it in $seen
+		seen=$(timeout "$(left)" "$WORK/knock" "$@" 2>&1)
+	}
+	port_is() { # port_is KIND STATE ADDRESS
+		seen=$(kild_a ports game -p two-nodes -e production --json 2>/dev/null | pick ".[] | select(.kind == \"$1\") | .state + \" at \" + (.address // \"no address\")" 2>/dev/null)
+		[ "$seen" = "$2 at $3" ]
+	}
+	server_is() { # server_is PORT/KIND NAME STATE: what the choice of servers says of one, after new tries
+		seen=$(kild_a ports servers game "$1" -p two-nodes -e production --check --json 2>/dev/null | pick ".items[] | select(.name == \"$2\") | .state" 2>/dev/null)
+		[ "$seen" = "$3" ]
+	}
+	settle() { # settle KEY VALUE
+		must_api "set $1" PUT "/v1/config/instance/$1" "{\"value\":$2}"
+	}
+	runs_at() { # runs_at MACHINE NODE: the service moves there
+		must_api "let the service run on $2" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "{\"op\":\"update\",\"resourceId\":\"$GAME\",\"patch\":{\"config\":{\"placement\":{\"nodes\":[\"$2\"]}}}}"
+		apply
+		wait_until "the service does not run on $1" runs_on "$GAME" "$2"
+	}
+	visitors() { # visitors ADDRESS WHEN: over TCP, and five and three hundred at once over UDP. Their datagrams are what fits
+		# into the network between the two, games' usual ones, a whole Ethernet frame, and one no network takes whole
+		wait_until "visitors do not get to the TCP port of $1 $2" knock tcp "$1:$TCP"
+		for n in 5 300; do
+			wait_until "$n visitors do not get to the UDP port of $1 $2" knock udp "$1:$UDP" "$n" 1200 1400 1472 4000
+			echo "MEASURED  $2: $seen"
+		done
+	}
+	A_IP=$(ip_of "$A")
+
+	step 300 "A service on A with a public TCP and a public UDP port: visitors get through"
+	(cd "$ROOT" && CGO_ENABLED=0 GOOS=linux timeout "$(left)" go build -trimpath -buildvcs=false -o "$WORK/knock" ./test/twonodes/knock) || fail "the visitors do not build (see above)"
+	mkdir "$WORK/image" && cp "$WORK/knock" "$WORK/image/" && printf 'FROM scratch\nCOPY knock /knock\nCMD ["/knock", "serve", ":7000", ":7001"]\n' >"$WORK/image/Dockerfile"
+	quietly docker build --tag "$NAME-knock" "$WORK/image" || fail "the service's image does not build (see above)"
+	docker save "$NAME-knock" | quietly docker exec -i "$A" ctr -n two-nodes images import - || fail "the service's image did not get to A (see above)"
+	docker image rm "$NAME-knock" >/dev/null
+	push "docker.io/library/$NAME-knock:latest" there
+	settle ui.forms.domains.tcp_host "\"$A_IP\""
+	settle net.ports.via.check_interval 2000 # a port that nobody gets to says so soon
+	settle net.ports.via.check_age 1000
+	settle net.ports.via.retry 1000
+	must_api "make a project" POST /v1/projects '{"name":"two-nodes"}'
+	ENVIRONMENT=$(printf '%s' "$answer" | pick .environment.id) || fail "the new project has no environment" "$answer"
+	# The website is there so that the server's own table has a route that node-b must not get.
+	deploy game 127.0.0.1:5100/kild/two-nodes:1 "{\"placement\":{\"nodes\":[\"server\"]},\"domains\":[{\"host\":\"web.localhost\",\"port\":7000},{\"kind\":\"tcp\",\"host\":\"tcp.localhost\",\"port\":7000,\"publicPort\":$TCP},{\"kind\":\"udp\",\"host\":\"udp.localhost\",\"port\":7001,\"publicPort\":$UDP}]}"
+	GAME=$ID
+	apply
+	wait_until "the service does not run on A" runs_on "$GAME" server
+	visitors "$A_IP" "straight to A"
+	wait_until "the TCP port is not said to be open" port_is tcp listening "$A_IP:$TCP"
+	wait_until "Kild does not see that people get to the TCP port of A" server_is "$TCP/tcp" server reached
+	server_is "$UDP/udp" server reached || fail "Kild does not see that people get to the UDP port of A" "$seen"
+
+	step 120 "A firewall on A drops both ports: they say so, and Kild knows that node-b is reached"
+	quietly docker exec -i "$A" nft -f - <<NFT || fail "could not close the ports of A (see above)"
+table inet two_nodes {
+	chain in {
+		type filter hook input priority -300
+		iifname "eth0" tcp dport $TCP drop
+		iifname "eth0" udp dport $UDP drop
+	}
+}
+NFT
+	wait_until "the TCP port does not say that nobody gets to it" port_is tcp unreachable "$A_IP:$TCP"
+	wait_until "the UDP port does not say that nobody gets to it" port_is udp unreachable "$A_IP:$UDP"
+	for p in "$TCP/tcp" "$UDP/udp"; do
+		server_is "$p" server not_reached || fail "Kild does not see that nobody gets to port $p of A" "$seen"
+		server_is "$p" node-b reached || fail "Kild does not find out that people get to port $p of node-b" "$seen"
+	done
+	kild_a ports servers game "$TCP/tcp" -p two-nodes -e production --json | pick ".items[0] | .name == \"node-b\" and .address == \"$B_IP:$TCP\"" >/dev/null || fail "node-b is not the first choice" "$(kild_a ports servers game "$TCP/tcp" -p two-nodes -e production)"
+
+	step 180 "Both ports open on node-b, beside its own web server: visitors get through there, and node-b gets nothing else"
+	seen=$(b sh -c 'find /var/lib/kild-agent -name routes.json')
+	[ -z "$seen" ] || fail "node-b has a router before it carries anything" "$seen"
+	quietly docker cp "$WORK/knock" "$B:/usr/local/bin/knock" || fail "could not copy the program to B (see above)"
+	docker exec -d "$B" sh -c 'knock serve :80 :10080 & exec knock serve :443 :10443'
+	own_web() { # the ports of websites are the web server's and nobody else's
+		seen=$(b ss -Hltnp '( sport = :80 or sport = :443 )')
+		[ "$(printf '%s\n' "$seen" | grep -c '"knock"')" = 2 ] && [ "$(printf '%s\n' "$seen" | wc -l)" = 2 ]
+	}
+	wait_until "B's web server does not start" own_web
+	quietly kild_a ports via game "$TCP/tcp" node-b -p two-nodes -e production --yes || fail "kild ports via failed (see above)"
+	quietly kild_a ports via game "$UDP/udp" node-b -p two-nodes -e production --yes || fail "kild ports via failed (see above)"
+	visitors "$B_IP" "through node-b"
+	port_is tcp listening "$B_IP:$TCP" || fail "the TCP port is not said to be open on node-b" "$seen"
+	port_is udp listening "$B_IP:$UDP" || fail "the UDP port is not said to be open on node-b" "$seen"
+	quietly a nft delete table inet two_nodes || fail "could not open the ports of A again (see above)"
+	knock tcp "$A_IP:$TCP" && fail "the TCP port is still open on A"
+	knock udp "$A_IP:$UDP" 1 100 && fail "the UDP port is still open on A"
+	seen=$(b sh -c 'find /var/lib/kild-agent -name routes.json -exec cat {} +' | pick '"\(.l4Routes | length) ports, websites: \(.httpRoutes // [] | length), certificates: \(.certificates // [] | length)"')
+	[ "$seen" = "2 ports, websites: 0, certificates: 0" ] || fail "node-b has something else than the two ports it carries" "$seen"
+	own_web || fail "node-b's own web server does not have ports 80 and 443 to itself" "$seen"
+	A_MESH=$(kild_a nodes mesh --json | pick '.members[] | select(.id == "server") | .address')
+	for header in 'X-Kild-Front: any' 'X-None: any'; do # what a router with websites asks the server for, and a certificate's challenge
+		seen=$(b curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "$header" "http://$A_MESH:5100/.well-known/acme-challenge/any")
+		[ "$seen" = 403 ] || fail "the server lets node-b ask for more than its ports ($header)" "It answered: $seen"
+	done
+
+	step 240 "The service moves to node-b and back: the address stays"
+	runs_at B node-b
+	visitors "$B_IP" "with the service on node-b itself"
+	runs_at A server
+	visitors "$B_IP" "with the service back on A"
+
+	step 120 "Kild is stopped on A: the ports on node-b go on"
+	quietly a systemctl stop kild || fail "the server does not stop (see above)"
+	visitors "$B_IP" "while Kild is stopped"
+	quietly a systemctl start kild || fail "the server does not start again (see above)"
+	wait_until "node-b did not come back after the server's stop" node_is ready
+	wait_until "the TCP port is not said to be open after the server's stop" port_is tcp listening "$B_IP:$TCP"
+
+	step $((HEARTBEAT + 180)) "node-b is powered off and on: its ports say so, and work again by themselves"
+	docker kill "$B" >/dev/null || fail "could not power B off (see above)"
+	wait_until "the TCP port does not say that node-b is away" port_is tcp unreachable "$B_IP:$TCP"
+	docker start "$B" >/dev/null || fail "could not power B on (see above)"
+	[ "$(ip_of "$B")" = "$B_IP" ] || fail "Docker gave B another address, so nothing after this would prove anything" "$(ip_of "$B")"
+	wait_until "node-b is not ready again" node_is ready
+	visitors "$B_IP" "after node-b was off"
+	wait_until "the TCP port is not said to be open after node-b was off" port_is tcp listening "$B_IP:$TCP"
+
+	step 90 "Both open on A again, and node-b listens no more"
+	quietly kild_a ports via game "$TCP/tcp" --here -p two-nodes -e production --yes || fail "kild ports via --here failed (see above)"
+	quietly kild_a ports via game "$UDP/udp" --here -p two-nodes -e production --yes || fail "kild ports via --here failed (see above)"
+	visitors "$A_IP" "straight to A again"
+	closed() { ! knock tcp "$B_IP:$TCP" && ! knock udp "$B_IP:$UDP" 1 100; }
+	wait_until "node-b still listens on the ports" closed
+
+	step 150 "Another program on node-b has the port: Kild says so, and opens it there by itself once that one is gone"
+	docker exec -d "$B" sh -c 'echo $$ >/run/knock.pid; exec knock serve "$1" "$2"' sh ":$TCP" ":$UDP"
+	wait_until "Kild does not see that another program on node-b has the port" server_is "$TCP/tcp" node-b taken
+	kild_a ports via game "$TCP/tcp" node-b -p two-nodes -e production --yes >/dev/null 2>&1 && fail "kild ports via takes a server where the port is taken"
+	# As somebody does who will stop that program next.
+	must_api "open the TCP port on node-b all the same" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "{\"op\":\"update\",\"resourceId\":\"$GAME\",\"patch\":{\"config\":{\"domains\":[{\"host\":\"web.localhost\",\"port\":7000},{\"kind\":\"tcp\",\"host\":\"tcp.localhost\",\"port\":7000,\"publicPort\":$TCP,\"via\":\"node-b\"},{\"kind\":\"udp\",\"host\":\"udp.localhost\",\"port\":7001,\"publicPort\":$UDP}]}}}"
+	wait_until "the TCP port does not say that node-b cannot open it" port_is tcp error "$B_IP:$TCP"
+	b sh -c 'kill "$(cat /run/knock.pid)"' || fail "could not stop the program on B (see above)"
+	wait_until "node-b does not open the port that is free again" port_is tcp listening "$B_IP:$TCP"
+	knock tcp "$B_IP:$TCP" || fail "a visitor does not get through node-b" "$seen"
 
 	echo
 	echo "two-nodes: all $N steps passed in $(($(date +%s) - BEGAN)) s"

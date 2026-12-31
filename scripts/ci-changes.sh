@@ -17,7 +17,7 @@ kildtcp ^tools/kild-tcp/
 root ^core/(agent|buildhost|gpu|mesh)/|^sdk/go/cutoff/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
 emulation ^core/(agent/)?emulation|^core/helpers/|^deploy/systemd/kild-agent\.service$|^plugins/builder/(internal/bk|dockerfile|railpack)/|^scripts/test-emulat
 kvm ^plugins/container/microvm/|^sdk/go/cutoff/|^tools/(guest-kernel|kild-init)/|^proto/kild/guest/|^\.github/workflows/kvm\.yml$
-nodes ^core/(agent|buildhost|buildnodes|nodes|mesh|placement)/|^core/registry/(grant|nodes)|^core/api/ops_(build_machines|nodes)|^core/deploy/(build_nodes|(volume_)?place)|^plugins/builder/internal/bk/pack|^plugins/network/|^proto/kild/node/|^scripts/two-nodes\.sh$
+nodes ^core/(agent|buildhost|buildnodes|nodes|mesh|placement|portprobe)/|^core/registry/(grant|nodes)|^core/api/(ops_(build_machines|nodes|ports_via|routers)|port_probes)|^core/deploy/(build_nodes|(volume_)?place|via)|^plugins/builder/internal/bk/pack|^plugins/network/|^plugins/ingress/caddy/l4|^proto/kild/node/|^scripts/two-nodes\.sh$|^test/twonodes/
 pitr ^core/pitr/
 timetravel ^core/(timetravel|projdb)/|^core/backup/(swappatch|travel_seam|copycheck|restore)|^core/kvs/travel|^core/api/ops_timetravel|^plugins/volume/(btrfs|cow|zfs)/
 pgupgrade ^core/pgupgrade/
@@ -59,6 +59,7 @@ if [ "${1:-}" = --self-test ]; then
 	t 'core/buildhost/host.go\n' 'go root nodes'
 	t 'core/gpu/host.go\n' 'go root'
 	t 'core/deploy/build_nodes.go\n' 'go nodes'
+	t 'core/deploy/via.go\n' 'go nodes'
 	t 'plugins/container/microvm/vm.go\n' 'go kvm'
 	t 'tools/kild-tcp/src/main.rs\n' 'kildtcp'
 	t 'core/update/swap_windows.go\n' 'go windows'

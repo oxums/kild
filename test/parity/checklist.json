@@ -2184,6 +2184,17 @@
       "issue": "P4b workflows",
       "go": "TestWorkflowKeepsItsVersion",
       "note": "Needs bun, as workflows.run does. With real containers, 200 runs, crashes and a power cut it is test/workflows/crash.ts (CI job workflows)."
+    },
+    {
+      "id": "runtime.port-via",
+      "title": "A public port through another server: with one server there is one to choose, the port opens on a second one at once and without a restart, says the address people connect to there, and what would take it from them asks first and names it",
+      "row": "TCP port assignment",
+      "phase": "P4",
+      "area": "runtime",
+      "status": "active",
+      "issue": "P4b portvia",
+      "go": "TestPortThroughAnotherServer",
+      "note": "Real traffic over TCP and UDP through a real second machine: scripts/two-nodes.sh --ports (CI job two nodes)."
     }
   ]
 }

@@ -124,7 +124,7 @@ export function Field({
           aria-hidden={error ? true : undefined}
           className={cn(
             "col-start-1 row-start-1 text-fg-subtle transition-[opacity,translate] duration-[calc(160ms*var(--k-dur,1))] ease-out",
-            error && "-translate-y-0.5 opacity-0",
+            error && "pointer-events-none -translate-y-0.5 opacity-0",
           )}
         >
           {settingNode(hint)}
@@ -133,7 +133,7 @@ export function Field({
           role={error ? "alert" : undefined}
           className={cn(
             "col-start-1 row-start-1 text-danger transition-[opacity,translate] duration-[calc(160ms*var(--k-dur,1))] ease-out",
-            !error && "translate-y-0.5 opacity-0",
+            !error && "pointer-events-none translate-y-0.5 opacity-0", // it lies over the hint, which may have a link
           )}
         >
           {settingNode(error)}

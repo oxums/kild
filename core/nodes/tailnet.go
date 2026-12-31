@@ -381,9 +381,54 @@ func (s *Service) besideTailnet() []string {
 	return names
 }
 
+// cutByOff is Cuts for a port that is switched off: only nodes on HTTP come back.
+func (s *Service) cutByOff(ctx context.Context) (string, error) {
+	if link.SetListen.Get(s.cfg, config.Instance) == link.ListenOff {
+		return "", nil
+	}
+	open, err := s.Tokens(ctx)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.notLoaded(); err != nil {
+		return "", err
+	}
+	var names, out []string
+	for _, m := range s.members {
+		if m.rec.via() != link.ViaHTTP {
+			names = append(names, m.rec.Name)
+		}
+	}
+	if len(names) > 0 {
+		slices.Sort(names)
+		out = append(out, cutOff(names, "over TCP or Tailscale", "--via http"))
+	}
+	if slices.ContainsFunc(open, func(t JoinToken) bool { return t.Via != link.ViaHTTP }) {
+		out = append(out, "A command for TCP or Tailscale that nobody ran yet stops working too.")
+	}
+	return strings.Join(out, " "), nil
+}
+
+// cutOff says that these nodes cannot come back, and how to move them first.
+func cutOff(names []string, how, move string) string {
+	who, first, list := names[0]+" connects", names[0], ""
+	if n := len(names); n > 1 {
+		if most := 10; n > most {
+			names = append(names[:most:most], fmt.Sprintf("and %d more", n-most))
+		}
+		who, list = fmt.Sprintf("%d nodes connect", n), ": "+strings.Join(names, ", ")
+	}
+	return who + " " + how + list + ". They stay until their connection ends and cannot come back after that. What runs there keeps running, and Kild does not reach it. Move them first: kild nodes set " + first + " " + move + "."
+}
+
 // Cuts is what giving cluster.listen this value takes away, "" for nothing: the nodes
 // that come over TCP another way cannot come back.
 func (s *Service) Cuts(ctx context.Context, listen string) (string, error) {
+	if listen == link.ListenOff {
+		return s.cutByOff(ctx)
+	}
 	if listen != link.ListenTailscale || s.tailnetOnly() {
 		return "", nil
 	}
@@ -405,16 +450,8 @@ func (s *Service) Cuts(ctx context.Context, listen string) (string, error) {
 		stay = stay || s.staysOn(&m.rec)
 	}
 	var out []string
-	if n := len(names); n > 0 {
-		who, first := names[0]+" connects", names[0]
-		if n > 1 {
-			if most := 10; n > most {
-				names = append(names[:most], fmt.Sprintf("and %d more", n-most))
-			}
-			who = fmt.Sprintf("%d nodes connect", n)
-			first = strings.Join(names, ", ")
-		}
-		out = append(out, who+" over TCP and not at this server's Tailscale address"+map[bool]string{true: ": " + first}[n > 1]+". They stay until their connection ends and cannot come back after that. What runs there keeps running, and Kild does not reach it. Move them first: kild nodes set "+names[0]+" --via tailscale, or --via http.")
+	if len(names) > 0 {
+		out = append(out, cutOff(names, "over TCP and not at this server's Tailscale address", "--via tailscale, or --via http"))
 	}
 	if n := len(slices.DeleteFunc(open, func(t JoinToken) bool { return t.Via != link.ViaTCP })); n > 0 {
 		out = append(out, "A command for TCP that nobody ran yet stops working too.")

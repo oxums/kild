@@ -269,7 +269,10 @@ func TestWhatTheTailnetAloneCuts(t *testing.T) {
 	if strings.Contains(why, "paris") || strings.Contains(why, "does not work on this server") {
 		t.Errorf("%q", why)
 	}
-	for _, to := range []string{"", ":7443", link.ListenOff} { // as it always was
+	if why := cuts(link.ListenOff); !strings.HasPrefix(why, "3 nodes connect over TCP or Tailscale: berlin, paris, rome.") || !strings.Contains(why, "kild nodes set berlin --via http.") || !strings.HasSuffix(why, "A command for TCP or Tailscale that nobody ran yet stops working too.") {
+		t.Errorf("off: %q", why)
+	}
+	for _, to := range []string{"", ":7443"} { // as it always was
 		if why := cuts(to); why != "" {
 			t.Errorf("%q: %q", to, why)
 		}
@@ -306,6 +309,10 @@ func TestWhatTheTailnetAloneCuts(t *testing.T) {
 	}
 	if why := cuts(link.ListenTailscale); why != "" {
 		t.Errorf("it is like that already: %q", why)
+	}
+	r.set("cluster.listen", link.ListenOff)
+	if why := cuts(link.ListenOff); why != "" {
+		t.Errorf("it is off already: %q", why)
 	}
 }
 

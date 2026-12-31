@@ -2244,7 +2244,7 @@ Part 2:
 - **What the installer changed is not noted.** Edge case 12 wanted the sentence only where the command had installed Tailscale. It stands wherever a node's server has an address of a tailnet and the machine is on one: it is as true there, and there is no mark that can be wrong. The way of a node does not say it, since that is TCP on its disk.
 - **`tailscale` takes its port from `cluster.listen.default`**, so there is no second setting for it. In userspace mode Tailscale hands connections on to loopback, so Kild listens there.
 - **While Tailscale is off, the addresses Kild knew stay open**, as nobody but this machine can use them. After a restart of Kild none is open until Tailscale names one.
-- **The question names the nodes** (428, "This cuts nodes off"), wherever the setting comes to be `tailscale`: in the app, the CLI, the API, and when somebody removes an override and the config file says so. `off` cuts off as many and asks nothing, as before: that is for the owner to say.
+- **The question names the nodes** (428, "This cuts nodes off"), wherever the setting comes to be `tailscale`: in the app, the CLI, the API, and when somebody removes an override and the config file says so. `off` asks in the same way.
 - **The day a node's sign-in ends comes from the server's own Tailscale**, not from the agent, so a node with an older agent has the warning too.
 
 **Left out.** Installing Kild on a machine by itself through Tailscale SSH: every admin of Kild would be root on every machine the tailnet's rules let this server into, and a tagged server cannot use the check mode that asks a person. Offered to the owner. An embedded Tailscale (D109). Subnet routes or exit nodes for services (`e/ts` has those).

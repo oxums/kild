@@ -438,6 +438,7 @@ type DeploymentFilter struct {
 	States        []domain.DeploymentState
 	Unfinished    bool // not terminal: what the pipeline resumes after a restart
 	Latest        bool // only each resource's newest deployment (then filtered by the rest)
+	Rollbacks     bool // only those that deploy an older version again
 }
 
 type JobFilter struct {

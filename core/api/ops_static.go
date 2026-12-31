@@ -360,7 +360,10 @@ func (s *Server) registerStatic() {
 			}
 			var d *domain.Deployment
 			err = s.st.Tx(ctx, func(tx store.Tx) error {
-				var err error
+				err := s.checkRollback(ctx, tx, target)
+				if err != nil {
+					return err
+				}
 				if d, err = s.deploy.Rollback(ctx, tx, target, "Rollback to "+deploymentView(target).Title); err != nil {
 					return err
 				}

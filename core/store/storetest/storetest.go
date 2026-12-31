@@ -581,6 +581,11 @@ func testDeployments(t *testing.T, s store.Store) {
 	if len(open.Items) != 2 || open.Items[0].ID != other.ID {
 		t.Fatalf("unfinished, newest first: %+v", open.Items)
 	}
+	back := &domain.Deployment{EnvironmentID: e.ID, ResourceID: "res_api", Revision: 1, RollbackOf: newer.ID}
+	must(t, s.CreateDeployment(ctx, back))
+	if again, err := s.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: e.ID, Rollbacks: true, Unfinished: true}, store.Page{}); err != nil || len(again.Items) != 1 || again.Items[0].ID != back.ID {
+		t.Fatalf("rollbacks: %+v %v", again.Items, err)
+	}
 }
 
 // testDeploymentsAt: which deployment a resource had at a moment.

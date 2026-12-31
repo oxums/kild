@@ -59,7 +59,7 @@ func TestStaticAPI(t *testing.T) {
 	p := owner.project("docs")
 	env := p.Environment.ID
 	owner.ok("POST", "/v1/environments/"+env+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{
-		"name": "Docs", "kind": "static", "config": map[string]any{"spa": true}}}, nil)
+		"name": "Docs", "kind": "static", "config": map[string]any{"spa": true, "domains": []map[string]any{{"kind": "custom", "host": "panel.example.com"}}}}}, nil)
 	owner.ok("POST", "/v1/environments/"+env+"/changeset/apply", map[string]any{"deploy": false}, nil)
 	site := resourcesOrDraft(owner, env)["Docs"]
 	if site == "" {
@@ -112,6 +112,8 @@ func TestStaticAPI(t *testing.T) {
 		return c.Deployment.ID
 	}
 	first := deploy("<h1>one</h1>")
+	owner.ok("POST", "/v1/environments/"+env+"/changeset/changes", portChange(site), nil) // it gives its name away
+	owner.ok("POST", "/v1/environments/"+env+"/changeset/apply", map[string]any{"deploy": false}, nil)
 
 	// The second upload shares the asset: only the new page is missing.
 	var u staticUploadOut
@@ -152,6 +154,9 @@ func TestStaticAPI(t *testing.T) {
 	owner.ok("GET", base+"/files?deployment="+first, nil, &files)
 
 	owner.fails(404, "", "POST", base+"/rollback", map[string]any{"deployment": second + "x"})
+	h.set("server.public_url", "https://panel.example.com") // which is the dashboard's now
+	owner.fails(409, "domain_taken", "POST", base+"/rollback", map[string]any{"deployment": first})
+	h.set("server.public_url", "")
 	var rb struct{ ID string }
 	owner.ok("POST", base+"/rollback", map[string]any{"deployment": first}, &rb)
 	if st := owner.waitDeployment(rb.ID); st != "active" {

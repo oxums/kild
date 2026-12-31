@@ -258,7 +258,7 @@ func (s *Server) registerDeploy() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "rollback-deployment", Method: http.MethodPost, Path: "/v1/deployments/{id}/rollback", Tags: tags,
-		Summary: "Deploy an earlier deployment's snapshot again", Description: "Reuses its frozen spec and image: no rebuild.", DefaultStatus: http.StatusCreated},
+		Summary: "Deploy an earlier deployment's snapshot again", Description: "Reuses its frozen spec and image: no rebuild. Refused (409 domain_taken, port_taken) when it had a domain or public port that the service does not have any more and that somebody else has by now.", DefaultStatus: http.StatusCreated},
 		func(ctx context.Context, in *idPath) (*struct{ Body DeploymentView }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -273,6 +273,9 @@ func (s *Server) registerDeploy() {
 			}
 			var d *domain.Deployment
 			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				if err := s.checkRollback(ctx, tx, target); err != nil {
+					return err
+				}
 				d, err = s.deploy.Rollback(ctx, tx, target, "Rollback to "+deploymentView(target).Title)
 				return err
 			})

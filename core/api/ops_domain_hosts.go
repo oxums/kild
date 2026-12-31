@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -29,8 +30,12 @@ import (
 // same question before staging, and also counts sandbox ports and Kild's own
 // names, and says which publisher's wildcard already covers the host.
 
-// covers is the name of the owner's that a wildcard would take in, "" when it is the host itself.
-type hostOwner struct{ env, id, name, covers string }
+// covers is the name of the owner's that a wildcard would take in, "" when it is the host itself. old: only an
+// older version of the owner's has it, which runs since a rollback (addOlder).
+type hostOwner struct {
+	env, id, name, covers string
+	old                   bool
+}
 
 // clash says why a host can't go to a service: whose it is, in ownerWords.
 func (o hostOwner) clash(words string) string {
@@ -82,8 +87,12 @@ func hostShapeOK(h string, wildcard bool) bool {
 	return true
 }
 
-// ownerWords names who has a host, without naming another project's services.
+// ownerWords names who has a host or a port, without naming another project's services.
 func ownerWords(o hostOwner, e *domain.Environment, envs map[string]*domain.Environment) string {
+	if o.old {
+		o.old = false
+		return ownerWords(o, e, envs) + " (an older version of it runs since a rollback and has it; its settings do not, so deploying it again gives it back)"
+	}
 	switch oe := envs[o.env]; {
 	case o.env == "":
 		return o.name
@@ -136,6 +145,33 @@ func (s *Server) otherHosts(ctx context.Context, ops store.Ops, used map[string]
 	return nil
 }
 
+// addOlder adds to used what services have that run an older version since a rollback, by of (hostsOf or portsOf):
+// that leaves the settings alone, so no head says it. Of environment own it leaves out what skip says.
+func addOlder[K comparable](ctx context.Context, ops store.Ops, used map[K]hostOwner, own string, skip func(K, hostOwner) bool, of func(*domain.Document, string, func(K, hostOwner))) error {
+	for page := (store.Page{Limit: 500}); ; {
+		list, err := ops.ListDeployments(ctx, store.DeploymentFilter{Rollbacks: true, Unfinished: true}, page)
+		if err != nil {
+			return err
+		}
+		for _, d := range list.Items {
+			of(&domain.Document{Resources: map[string]*domain.Resource{d.ResourceID: deploy.ReadSnapshot(d).Resource}}, d.EnvironmentID, func(k K, o hostOwner) {
+				if _, has := used[k]; !has && (o.env != own || !skip(k, o)) {
+					o.old = true
+					used[k] = o
+				}
+			})
+		}
+		if list.Next == "" {
+			return nil
+		}
+		page.After = list.Next
+	}
+}
+
+// atApply is what addOlder leaves out of the environment that is staged in: applying looks at that, since it knows
+// which of its services are deployed again.
+func atApply[K comparable](K, hostOwner) bool { return true }
+
 // dashboardHost is the name people open this server's dashboard by, as compared
 // (hostKey): "" when server.public_url is not set, or has localhost or an IP address.
 func (s *Server) dashboardHost() string {
@@ -146,8 +182,8 @@ func (s *Server) dashboardHost() string {
 	return hostKey(h)
 }
 
-// usedHosts is every web host of the other environments' heads and of doc
-// (this environment's draft or head), and those no document has, but not
+// usedHosts is every web host of the other environments' heads and rollbacks and
+// of doc (this environment's draft or head), and those no document has, but not
 // resource id's own.
 func (s *Server) usedHosts(ctx context.Context, ops store.Ops, e *domain.Environment, doc *domain.Document, id string) (map[string]hostOwner, map[string]*domain.Environment, error) {
 	heads, envs, err := otherHeads(ctx, ops, e.ID)
@@ -163,6 +199,9 @@ func (s *Server) usedHosts(ctx context.Context, ops store.Ops, e *domain.Environ
 			used[h] = o
 		}
 	})
+	if err := addOlder(ctx, ops, used, e.ID, atApply, hostsOf); err != nil {
+		return nil, nil, err
+	}
 	return used, envs, s.otherHosts(ctx, ops, used)
 }
 
@@ -213,8 +252,9 @@ func (s *Server) prepareHosts(ctx context.Context, tx store.Tx, e *domain.Enviro
 
 // checkHostsAtDeploy refuses applying a document in which a resource has a web host
 // that it does not have in prev, the head it replaces, and that another
-// environment's head has (it may have taken it after it was staged here), nobody
-// gets (otherHosts), or another of its resources has.
+// environment's head has (it may have taken it after it was staged here), or a
+// rollback brought back (addOlder), nobody gets (otherHosts), or another of its
+// resources has.
 func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Ops, e *domain.Environment, prev, doc *domain.Document) error {
 	had := map[string]bool{}
 	hostsOf(prev, e.ID, func(h string, o hostOwner) { had[o.id+" "+h] = true })
@@ -225,15 +265,15 @@ func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Ops, e *domain
 			mine[h] = o
 		}
 	})
-	var dup string
+	var dup, other string
 	for h, o := range mine {
-		if slices.ContainsFunc(all[h], func(x hostOwner) bool { return x.id != o.id }) && (dup == "" || h < dup) {
-			dup = h
+		if i := slices.IndexFunc(all[h], func(x hostOwner) bool { return x.id != o.id }); i >= 0 && (dup == "" || h < dup) {
+			dup, other = h, all[h][i].name
 		}
 	}
 	if dup != "" {
 		return problem(http.StatusConflict, "domain_taken", "Domain in use twice",
-			fmt.Sprintf("Two services in %s would both have %s. Remove it from one of them (Settings › Networking, or the project file), then apply.", e.Name, dup))
+			fmt.Sprintf("“%s” and “%s” in %s would both have %s, and a domain goes to one place only. Remove it from one of them (Settings › Networking, or the project file), then apply.", mine[dup].name, other, e.Name, dup))
 	}
 	if len(mine) == 0 {
 		return nil
@@ -245,6 +285,10 @@ func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Ops, e *domain
 	used := map[string]hostOwner{}
 	for env, h := range heads {
 		hostsOf(h.Document, env, func(h string, o hostOwner) { used[h] = o })
+	}
+	skip := func(h string, o hostOwner) bool { return had[o.id+" "+h] || mine[h].id == o.id } // it is deployed again without it, or is the one that asks
+	if err := addOlder(ctx, tx, used, e.ID, skip, hostsOf); err != nil {
+		return err
 	}
 	if err := s.otherHosts(ctx, tx, used); err != nil {
 		return err
@@ -259,6 +303,37 @@ func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Ops, e *domain
 			return problem(http.StatusConflict, "domain_taken", "Domain in use",
 				fmt.Sprintf("“%s” in %s has %s, which %s. Give “%s” another name (Settings › Networking, or the project file), then apply.",
 					mine[h].name, e.Name, h, o.clash(ownerWords(o, e, envs)), mine[h].name))
+		}
+	}
+	return nil
+}
+
+// checkRollback refuses to deploy an earlier version again whose domains or public
+// ports the service does not have any more, and somebody else has by now.
+func (s *Server) checkRollback(ctx context.Context, tx store.Ops, to *domain.Deployment) error {
+	was := deploy.ReadSnapshot(to).Resource
+	if was == nil {
+		return nil // Rollback says so
+	}
+	e, err := tx.GetEnvironment(ctx, to.EnvironmentID)
+	if err != nil {
+		return err
+	}
+	head, err := tx.GetRevision(ctx, e.ID, 0)
+	if err != nil {
+		return err
+	}
+	doc := cmp.Or(head.Document, &domain.Document{}).Clone() // also without the service: a deleted one runs again after this
+	doc.Resources[to.ResourceID] = was
+	for _, check := range []func(context.Context, store.Ops, *domain.Environment, *domain.Document, *domain.Document) error{s.checkPortsAtDeploy, s.checkHostsAtDeploy} {
+		if err := check(ctx, tx, e, head.Document, doc); err != nil {
+			var p *Problem
+			if errors.As(err, &p) { // the change it asks for is one of the settings, and these are of the past
+				what, _, _ := strings.Cut(p.Detail, " Give “")
+				what, _, _ = strings.Cut(what, " Remove it from one of them")
+				p.Detail = what + fmt.Sprintf(" “%s” had it in the version you want back, and does not have it in its settings of today. Roll back to a version without it, or free it where it is now.", was.Name)
+			}
+			return err
 		}
 	}
 	return nil

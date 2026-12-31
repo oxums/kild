@@ -55,10 +55,8 @@ type portKey struct {
 	port  int
 }
 
-type portOwner struct{ id, name string }
-
 // portsOf lists the public TCP/UDP ports a document gives out, with their owner.
-func portsOf(doc *domain.Document, add func(portKey, portOwner)) {
+func portsOf(doc *domain.Document, env string, add func(portKey, hostOwner)) {
 	if doc == nil {
 		return
 	}
@@ -71,26 +69,26 @@ func portsOf(doc *domain.Document, add func(portKey, portOwner)) {
 			m, _ := raw.(map[string]any)
 			kind, _ := m["kind"].(string)
 			if pp := int(cfgNum(m, "publicPort")); (kind == "tcp" || kind == "udp") && pp > 0 {
-				add(portKey{kind, pp}, portOwner{rid, r.Name})
+				add(portKey{kind, pp}, hostOwner{env: env, id: rid, name: r.Name})
 			}
 		}
 	}
 }
 
 // usedPorts lists the public ports every other environment's head revision
-// (and draft, when given) gives out, by owner resource.
-func (s *Server) usedPorts(ctx context.Context, tx store.Ops, envID string, draft *domain.Document) (map[portKey]portOwner, error) {
-	used := map[portKey]portOwner{}
-	add := func(k portKey, o portOwner) { used[k] = o }
-	heads, _, err := otherHeads(ctx, tx, envID)
+// (and draft, when given) and rollbacks give out, by owner. skip: see addOlder.
+func (s *Server) usedPorts(ctx context.Context, tx store.Ops, envID string, draft *domain.Document, skip func(portKey, hostOwner) bool) (map[portKey]hostOwner, map[string]*domain.Environment, error) {
+	used := map[portKey]hostOwner{}
+	add := func(k portKey, o hostOwner) { used[k] = o }
+	heads, envs, err := otherHeads(ctx, tx, envID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	for _, h := range heads {
-		portsOf(h.Document, add)
+	for env, h := range heads {
+		portsOf(h.Document, env, add)
 	}
-	portsOf(draft, add)
-	return used, nil
+	portsOf(draft, envID, add)
+	return used, envs, addOlder(ctx, tx, used, envID, skip, portsOf)
 }
 
 // otherHeads is the head revision of every environment of the instance but
@@ -274,7 +272,7 @@ func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Enviro
 	if err := s.checkRouterL4(ctx, e, draft, id, here); err != nil {
 		return err
 	}
-	used, err := s.usedPorts(ctx, tx, e.ID, draft)
+	used, envs, err := s.usedPorts(ctx, tx, e.ID, draft, atApply)
 	if err != nil {
 		return err
 	}
@@ -292,6 +290,10 @@ func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Enviro
 		_, taken := used[k]
 		sticky := had[k] && (was[k] == "" || open[k]) // one that comes back from another server may have been taken here meanwhile
 		return !taken && (m["via"] != nil || sticky || !checkHost || hostFree(k.proto, k.port))
+	}
+	name := id
+	if r := draft.Resources[id]; r != nil {
+		name = r.Name
 	}
 	prev := map[portKey][]int{} // (kind, inner port) → the public ports it has now: an edit without publicPort keeps them
 	if r := draft.Resources[id]; r != nil {
@@ -332,18 +334,14 @@ func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Enviro
 			m["publicPort"] = k.port
 		} else if !free(k, m) {
 			if o, ok := used[k]; ok {
-				name := o.name
-				if r := draft.Resources[o.id]; r != nil {
-					name = r.Name
-				}
 				return problem(http.StatusConflict, "port_taken", "Public port taken",
-					fmt.Sprintf("%s port %d is already published by “%s”. Leave publicPort empty to get a free one, or pick another.", kind, k.port, firstNonEmpty(name, o.id)))
+					fmt.Sprintf("%s port %d is already published by %s. Leave publicPort empty to get a free one, or pick another.", kind, k.port, ownerWords(o, e, envs)))
 			}
 			flag := map[string]string{"tcp": "-ltnp", "udp": "-lunp"}[kind]
 			return problem(http.StatusConflict, "port_in_use", "Port in use on this host",
 				fmt.Sprintf("Another program on this host listens on %s port %d (find it with `sudo ss %s 'sport = :%d'`). Leave publicPort empty to get a free one.", kind, k.port, flag, k.port))
 		}
-		used[k] = portOwner{id: id}
+		used[k] = hostOwner{env: e.ID, id: id, name: name}
 	}
 	return nil
 }
@@ -391,22 +389,28 @@ func (s *Server) checkRouterL4(ctx context.Context, e *domain.Environment, draft
 	return nil
 }
 
-// checkPortsAtDeploy refuses applying a document whose new public ports (not
-// in prev, the head it replaces) another environment's head has (two drafts
-// staged the same port; the first applied keeps it).
+// checkPortsAtDeploy refuses applying a document in which a resource has a public
+// port that it does not have in prev, the head it replaces, and that another
+// environment's head has (two drafts staged the same port; the first applied
+// keeps it), or a rollback brought back (addOlder), or another of its resources has.
 func (s *Server) checkPortsAtDeploy(ctx context.Context, tx store.Ops, e *domain.Environment, prev, doc *domain.Document) error {
-	had := map[portKey]bool{}
-	portsOf(prev, func(k portKey, _ portOwner) { had[k] = true })
-	mine := map[portKey]portOwner{}
-	portsOf(doc, func(k portKey, o portOwner) {
-		if !had[k] {
+	type owned struct {
+		portKey
+		id string
+	}
+	had := map[owned]bool{}
+	portsOf(prev, e.ID, func(k portKey, o hostOwner) { had[owned{k, o.id}] = true })
+	mine, all := map[portKey]hostOwner{}, map[portKey][]hostOwner{}
+	portsOf(doc, e.ID, func(k portKey, o hostOwner) {
+		all[k] = append(all[k], o)
+		if !had[owned{k, o.id}] {
 			mine[k] = o
 		}
 	})
 	if len(mine) == 0 {
 		return nil
 	}
-	used, err := s.usedPorts(ctx, tx, e.ID, nil)
+	used, envs, err := s.usedPorts(ctx, tx, e.ID, nil, func(k portKey, o hostOwner) bool { return had[owned{k, o.id}] || mine[k].id == o.id })
 	if err != nil {
 		return err
 	}
@@ -418,11 +422,16 @@ func (s *Server) checkPortsAtDeploy(ctx context.Context, tx store.Ops, e *domain
 		return strings.Compare(a.proto+strconv.Itoa(a.port), b.proto+strconv.Itoa(b.port))
 	})
 	for _, k := range keys {
+		if i := slices.IndexFunc(all[k], func(o hostOwner) bool { return o.id != mine[k].id }); i >= 0 {
+			return problem(http.StatusConflict, "port_taken", "Public port used twice",
+				fmt.Sprintf("“%s” and “%s” in %s would both publish %s port %d, and a port leads to one service only. "+
+					"Give “%s” another port (its Settings › Networking, or publicPort in the project file), then apply.", mine[k].name, all[k][i].name, e.Name, k.proto, k.port, mine[k].name))
+		}
 		if o, ok := used[k]; ok {
 			return problem(http.StatusConflict, "port_taken", "Public port taken",
-				fmt.Sprintf("“%s” in %s publishes %s port %d, which “%s” in another environment has already. "+
+				fmt.Sprintf("“%s” in %s publishes %s port %d, which %s has already. "+
 					"Give “%s” another port, then apply: in its Settings › Networking, delete the port and add it again (Kild picks a free one), or change publicPort in the project file.",
-					mine[k].name, e.Name, k.proto, k.port, firstNonEmpty(o.name, o.id), mine[k].name))
+					mine[k].name, e.Name, k.proto, k.port, ownerWords(o, e, envs), mine[k].name))
 		}
 	}
 	return nil
@@ -507,7 +516,7 @@ func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *doma
 		out.State = "not_running"
 		inHead := false
 		if head != nil {
-			portsOf(&domain.Document{Resources: map[string]*domain.Resource{id: head.Document.Resources[id]}}, func(k portKey, _ portOwner) {
+			portsOf(&domain.Document{Resources: map[string]*domain.Resource{id: head.Document.Resources[id]}}, "", func(k portKey, _ hostOwner) {
 				inHead = inHead || k == portKey{kind, port}
 			})
 		}

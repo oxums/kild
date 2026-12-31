@@ -107,6 +107,9 @@ func (c *conn) ListDeployments(ctx context.Context, f store.DeploymentFilter, p 
 	if f.Unfinished {
 		q += ` AND finished_at IS NULL`
 	}
+	if f.Rollbacks {
+		q += ` AND rollback_of <> ''`
+	}
 	if f.Latest { // deployments_resource (environment_id, resource_id, id) answers the subquery
 		q += ` AND id = (SELECT MAX(x.id) FROM deployments x WHERE x.environment_id = d.environment_id AND x.resource_id = d.resource_id)`
 	}

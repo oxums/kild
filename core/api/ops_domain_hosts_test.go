@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lu2000luk/kild/core/config"
 )
@@ -155,9 +156,9 @@ func TestNobodyGetsTheDashboardsName(t *testing.T) {
 	h.set("server.public_url", "https://old.example.org")
 	owner.ok("POST", env+"/changeset/changes", portChange(first, custom("old.example.org"), custom("*.example.org"), custom("new.example.net")), nil)
 	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": true}, nil)
-	owner.waitStatus(proj.Environment.ID, first, func(s statusOut) bool { return s.State == "active" })
+	had := owner.waitStatus(proj.Environment.ID, first, func(s statusOut) bool { return s.State == "active" }).DeploymentID
 
-	// But it cannot hand it on to another one.
+	// But it cannot hand it on to another one, and once it gave it away no older version brings it back.
 	put := func(what string, of map[string][]any, want ...string) {
 		t.Helper()
 		var doc struct{ Document map[string]any }
@@ -169,7 +170,11 @@ func TestNobodyGetsTheDashboardsName(t *testing.T) {
 	}
 	put("a name that moves", map[string][]any{first: {custom("new.example.net")}, web: {custom("old.example.org")}}, "“web”")
 	owner.ok("POST", env+"/changeset/changes", portChange(first, custom("new.example.net")), nil)
-	apply()
+	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": true}, nil)
+	owner.waitStatus(proj.Environment.ID, first, func(s statusOut) bool { return s.State == "active" && s.DeploymentID != had })
+	refused("a rollback", owner.fails(409, "domain_taken", "POST", "/v1/deployments/"+had+"/rollback", nil), "“first”", "in the version you want back")
+	h.set("server.public_url", "https://panel.example.net")
+	owner.ok("POST", "/v1/deployments/"+had+"/rollback", nil, nil)
 
 	// A star is one level to most routers and all of them to some.
 	h.set("server.public_url", "https://kild.apps.example.com")
@@ -290,4 +295,82 @@ func TestNobodyGetsTheDashboardsName(t *testing.T) {
 			t.Errorf("%s taken: %v %v, want %v", host, got, err, want)
 		}
 	}
+}
+
+// TestNameOfAnOlderVersion: what a rollback brings back is taken for as long as that version runs, though no settings
+// say so. And an older version comes back with a name only while nobody else has it, also when its service was deleted.
+func TestNameOfAnOlderVersion(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	a, b := owner.project("pa").Environment.ID, owner.project("pb").Environment.ID
+	const name = "shop.example.com"
+	stage := func(env, id string, hosts ...string) (path string, change map[string]any) {
+		var domains []map[string]any
+		for _, host := range hosts {
+			domains = append(domains, map[string]any{"kind": "custom", "host": host})
+		}
+		return "/v1/environments/" + env + "/changeset/changes", portChange(id, domains...)
+	}
+	apply := func(env string) (path string, body map[string]any) {
+		return "/v1/environments/" + env + "/changeset/apply", map[string]any{"deploy": true, "confirmDestructive": true}
+	}
+	last := ""
+	deployed := func(env, id string) string {
+		t.Helper()
+		was := last
+		last = owner.waitStatus(env, id, func(s statusOut) bool { return s.State == "active" && s.DeploymentID != was }).DeploymentID
+		return last
+	}
+	put := func(env, id string, hosts ...string) string {
+		t.Helper()
+		path, change := stage(env, id, hosts...)
+		owner.ok("POST", path, change, nil)
+		path, change = apply(env)
+		owner.ok("POST", path, change, nil)
+		return deployed(env, id)
+	}
+	web, _ := owner.stageService(a, "web")
+	other, _ := owner.stageService(b, "other")
+	old := put(a, web, name)
+	put(a, web, "www.example.com")
+	owner.ok("POST", "/v1/deployments/"+old+"/rollback", nil, nil)
+	deployed(a, web)
+
+	path, change := stage(b, other, name)
+	says(t, "another project", owner.fails(409, "domain_taken", "POST", path, change).Detail, "a service in another project", "an older version of it runs")
+	second, _ := owner.stageService(a, "second")
+	path, change = stage(a, second, name)
+	owner.ok("POST", path, change, nil)
+	path, body := apply(a)
+	says(t, "another service beside it", owner.fails(409, "domain_taken", "POST", path, body).Detail, "“second”", "“web” in this environment", "deploying it again")
+	path, change = stage(a, second)
+	owner.ok("POST", path, change, nil)
+	put(a, web, name) // the service itself can have it back
+
+	// It moves within one apply: the older version that has it goes with it.
+	owner.ok("POST", "/v1/deployments/"+old+"/rollback", nil, nil)
+	deployed(a, web)
+	path, change = stage(a, second, name)
+	owner.fails(409, "domain_taken", "POST", path, change) // it is web's in the settings
+	path, change = stage(a, web)
+	owner.ok("POST", path, change, nil)
+	put(a, second, name)
+	says(t, "a rollback beside it", owner.fails(409, "domain_taken", "POST", "/v1/deployments/"+old+"/rollback", nil).Detail, "“web” and “second”", "in the version you want back")
+
+	for _, id := range []string{web, second} {
+		owner.ok("POST", "/v1/environments/"+a+"/changeset/changes", map[string]any{"op": "delete", "resourceId": id}, nil)
+	}
+	path, body = apply(a)
+	owner.ok("POST", path, body, nil)
+	var free struct{ Available bool }
+	for end := time.Now().Add(15 * time.Second); !free.Available; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the name of a deleted service stays taken")
+		}
+		owner.ok("GET", "/v1/domains/available?host="+name+"&environmentId="+b+"&resourceId="+other, nil, &free)
+	}
+	last = ""
+	put(b, other, name)
+	says(t, "a deleted service", owner.fails(409, "domain_taken", "POST", "/v1/deployments/"+old+"/rollback", nil).Detail, "“web”", "a service in another project", "in the version you want back")
 }

@@ -851,6 +851,51 @@ func TestViaConflict(t *testing.T) {
 	}
 }
 
+// TestPortTakenMeanwhile: a port that a service gave away does not come back with an older version of it, nor does
+// a document give two services one. So a number leads to one service, whichever server it is open on.
+func TestPortTakenMeanwhile(t *testing.T) {
+	_, owner, n := viaHarness(t)
+	berlin, rome := owner.joins(n, "berlin", berlinAddress), owner.joins(n, "rome", romeAddress)
+	a, b := owner.project("pa").Environment.ID, owner.project("pb").Environment.ID
+	id := owner.game(a, 25565, "berlin")
+	old := owner.waitStatus(a, id, func(s statusOut) bool { return s.State == "active" }).DeploymentID
+	owner.ok("POST", "/v1/environments/"+a+"/changeset/changes", portChange(id), nil)
+	owner.ok("POST", "/v1/environments/"+a+"/changeset/apply", map[string]any{"deploy": true}, nil)
+	owner.waitStatus(a, id, func(s statusOut) bool { return s.State == "active" && s.DeploymentID != old })
+	other := owner.game(b, 25565, "rome")
+	waitCarries(t, rome, 25565, true)
+	says(t, "the old version", owner.fails(http.StatusConflict, "port_taken", "POST", "/v1/deployments/"+old+"/rollback", nil).Detail,
+		"“game”", "tcp port 25565", "a service in another project", "in the version you want back")
+	waitCarries(t, berlin, 25565, false)
+
+	second, _ := owner.stageService(b, "second")
+	owner.ok("POST", "/v1/environments/"+b+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	var doc struct{ Document map[string]any }
+	res := owner.do("GET", "/v1/environments/"+b+"/document", nil, &doc)
+	doc.Document["resources"].(map[string]any)[second].(map[string]any)["spec"].(map[string]any)["config"] = map[string]any{"domains": []any{viaPort(25565, "berlin")}}
+	says(t, "one port twice", owner.fails(http.StatusConflict, "port_taken", "PUT", "/v1/environments/"+b+"/document", map[string]any{"document": doc.Document}, "If-Match: "+res.Header.Get("ETag")).Detail,
+		"“second” and “game”", "tcp port 25565", "one service only")
+
+	owner.ok("POST", "/v1/environments/"+b+"/changeset/changes", portChange(other, viaPort(25566, "rome")), nil)
+	owner.ok("POST", "/v1/environments/"+b+"/changeset/apply", map[string]any{"deploy": true}, nil)
+	owner.ok("POST", "/v1/deployments/"+old+"/rollback", nil, nil) // nobody has it any more
+	waitCarries(t, berlin, 25565, true)
+
+	// Its settings do not have the port, and that version does. Then the service is deleted, and only the old version is left.
+	again := portChange(other, viaPort(25565, "rome"))
+	says(t, "a port of an older version", owner.fails(http.StatusConflict, "port_taken", "POST", "/v1/environments/"+b+"/changeset/changes", again).Detail,
+		"a service in another project", "an older version of it runs")
+	owner.ok("POST", "/v1/environments/"+a+"/changeset/changes", map[string]any{"op": "delete", "resourceId": id}, nil)
+	owner.ok("POST", "/v1/environments/"+a+"/changeset/apply", map[string]any{"deploy": true, "confirmDestructive": true}, nil)
+	for end := time.Now().Add(15 * time.Second); owner.do("POST", "/v1/environments/"+b+"/changeset/changes", again, nil).StatusCode >= 300; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the port of a deleted service stays taken")
+		}
+	}
+	owner.ok("POST", "/v1/environments/"+b+"/changeset/apply", map[string]any{"deploy": true}, nil)
+	owner.fails(http.StatusConflict, "port_taken", "POST", "/v1/deployments/"+old+"/rollback", nil)
+}
+
 // Project files name a server, the document has its id, and one there is none of is a problem of the plan that names
 // those there are. What was opened where is in the audit log.
 func TestViaInProjectFiles(t *testing.T) {

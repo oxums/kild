@@ -124,21 +124,56 @@ func (s *Service) Send(ctx context.Context, env Env, id, text string, now bool) 
 	if text != "" {
 		q = append(q, m)
 	}
+	if r.Parked {
+		all, err := s.asks(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if len(waiting(all)) == 0 { // all is answered, and it could not go on then
+			var said []QueuedMessage
+			if text != "" {
+				said = append(said, m)
+				closes(all, "") // the user went on, so a no can be asked again
+			}
+			if err := s.goOn(ctx, env, r, all, said...); err != nil {
+				return nil, err
+			}
+			return &r.CodingTask, nil
+		}
+	}
 	switch {
 	case len(q) == 0: // all was read a moment ago
 		return &r.CodingTask, nil
-	case r.State == StateIdle:
-		if err := s.answer(ctx, env, r, q); err != nil {
+	case r.State == StateIdle || r.Parked && r.Step == "": // or it asks for a host, and hears this instead of the answer
+		drops := s.drops(ctx, r, "")
+		r.Parked = false
+		if err := s.answer(ctx, env, r, q, drops...); err != nil {
 			return nil, err
 		}
+		s.lets(id)
 		return &r.CodingTask, nil
 	}
+	j := s.at(id)
 	if text != "" {
-		if err := s.Store.Tx(ctx, putQueue(ctx, r, q)); err != nil {
+		writes := []func(store.Tx) error{putQueue(ctx, r, q)}
+		if r.Step == "" {
+			writes = append(writes, s.drops(ctx, r, "")...)
+		}
+		if err := s.Store.Tx(ctx, func(tx store.Tx) error {
+			for _, write := range writes {
+				if err := write(tx); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
 			return nil, err
 		}
+		if j != nil {
+			j.ring() // who waits for an answer reads this instead
+		}
 	}
-	switch j := s.at(id); {
+	switch {
 	case j == nil:
 	case j.over: // it was stopped and still ends: a moment later this would be answered at once
 		j.next = true
@@ -190,29 +225,36 @@ func (s *Service) StopAnswer(ctx context.Context, id string) (*CodingTask, error
 		return nil, fmt.Errorf("%w: a headless task cannot go on after a stop: cancel it instead", store.ErrInvalid)
 	case r.State == StateIdle: // it was faster
 		return &r.CodingTask, nil
-	case r.State != StateWorking:
+	case r.State != StateWorking && (r.State != StateAsking || r.Step != ""):
 		return nil, fmt.Errorf("%w: the workspace is %s, and only an agent at work can be stopped. Cancel the task to end it", store.ErrConflict, r.State)
 	}
-	if j := s.at(id); j != nil { // its own end saves it (finish)
+	drops := s.drops(ctx, r, "")
+	if j := s.at(id); j != nil && !r.Parked { // its own end saves it (finish)
+		if len(drops) > 0 {
+			if err := s.Store.Tx(ctx, drops[0]); err != nil {
+				return nil, err
+			}
+		}
 		j.end(false)
 		r.Message = "Stopping."
 		return &r.CodingTask, nil
 	}
-	r.State, r.Message = StateIdle, "Stopped." // nobody works on it: its last end could not be saved
-	if err := s.save(ctx, r); err != nil {
+	r.State, r.Message, r.Parked = StateIdle, "Stopped.", false // nobody works on it: it asks for a host, or its last end could not be saved
+	if err := s.save(ctx, r, drops...); err != nil {
 		return nil, err
 	}
+	s.lets(id)
 	return &r.CodingTask, nil
 }
 
-// answer lets the agent answer q, which is all that waits in line. The caller holds flip.
-func (s *Service) answer(ctx context.Context, env Env, r *record, q []QueuedMessage) error {
+// answer lets the agent answer q, which is all that waits in line. also is what belongs to the same change. The caller holds flip.
+func (s *Service) answer(ctx context.Context, env Env, r *record, q []QueuedMessage, also ...func(store.Tx) error) error {
 	was := r.CodingTask
 	r.State, r.Reason, r.Message = StateWorking, "", ""
 	if len(s.slots) == cap(s.slots) && !s.AtWork(r.ID) { // the slot of the answer before is about to be free
 		r.Message = waitsForSlot
 	}
-	if err := s.reads(ctx, r, q, nil); err != nil {
+	if err := s.reads(ctx, r, q, nil, also...); err != nil {
 		r.CodingTask = was
 		return err
 	}
@@ -221,14 +263,14 @@ func (s *Service) answer(ctx context.Context, env Env, r *record, q []QueuedMess
 }
 
 // reads puts said into the conversation and leaves rest in line, in one write. The caller holds flip.
-func (s *Service) reads(ctx context.Context, r *record, said, rest []QueuedMessage) error {
+func (s *Service) reads(ctx context.Context, r *record, said, rest []QueuedMessage, also ...func(store.Tx) error) error {
 	events, messages := r.Events, r.Messages
 	for _, m := range said {
 		r.Events = append(r.Events, ai.LoopEvent{Type: "user", Text: m.Text, At: time.Now()})
 		r.hears(m.Text)
 	}
 	shown := r.Events[len(events):]
-	if err := s.save(ctx, r, putQueue(ctx, r, append([]QueuedMessage{}, rest...))); err != nil {
+	if err := s.save(ctx, r, append(also, putQueue(ctx, r, append([]QueuedMessage{}, rest...)))...); err != nil {
 		r.Events, r.Messages = events, messages
 		return err
 	}
@@ -286,16 +328,24 @@ func (r *record) hears(text string) {
 	}
 }
 
-// awake gets a task's sandbox ready to work in. One where nobody said anything for a while is paused.
-func (s *Service) awake(ctx context.Context, r *record) error {
-	sb, err := s.Sandboxes.Get(ctx, r.SandboxID)
+// lost says that a task's sandbox is gone for good, as Get tells of it; nil: it is not, or nobody can say.
+func lost(sb *sandbox.Sandbox, err error) error {
 	switch {
 	case isNotFound(err):
 		return fmt.Errorf("the sandbox of this task was deleted, and its files with it (by somebody, by its timeout, see sandbox.timeout_action, or after sandbox.paused_retention): %w", errGone)
-	case err != nil || sb.State == sandbox.StateRunning:
-		return nil // what is wrong, the first command says
-	case sb.State == sandbox.StateStopped || sb.State == sandbox.StateFailed || sb.State == sandbox.StateLost:
+	case err == nil && (sb.State == sandbox.StateStopped || sb.State == sandbox.StateFailed || sb.State == sandbox.StateLost):
 		return fmt.Errorf("the sandbox of this task does not run any more, and nothing can reach its files (it is %s. %s): %w", sb.State, sb.Message, errGone)
+	}
+	return nil
+}
+
+// awake gets a task's sandbox ready to work in. One where nobody said anything for a while is paused.
+func (s *Service) awake(ctx context.Context, r *record) error {
+	sb, err := s.Sandboxes.Get(ctx, r.SandboxID)
+	if gone := lost(sb, err); gone != nil {
+		return gone
+	} else if err != nil || sb.State == sandbox.StateRunning {
+		return nil // what is wrong, the first command says
 	}
 	s.step(ctx, r, r.State, "Waking the sandbox.")
 	if err := s.wake(ctx, r); err != nil {

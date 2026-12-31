@@ -142,6 +142,9 @@ type played struct {
 	noFile string // what stands where a file was changed: link or folder
 	fx     string // the version that is there; "": none
 	helper func(kild http.RoundTripper, run fxlink.Run) int32
+	run    func(command string) (says string, code int32) // of the agent and of coding.setup
+
+	noPause bool // its backend cannot
 }
 
 func (p *played) Exec(_ context.Context, st *connect.BidiStream[containerv1.ExecRequest, containerv1.ExecResponse]) error {
@@ -198,6 +201,10 @@ func (p *played) Exec(_ context.Context, st *connect.BidiStream[containerv1.Exec
 		_, err = fmt.Fprintln(out, p.noFile)
 	case strings.Contains(line, "git rev-parse"):
 		_, err = fmt.Fprintln(out, strings.Repeat("a", 40))
+	case p.run != nil && (strings.Contains(line, "fetch ") || strings.Contains(line, " clone ")):
+		var says string
+		says, code = p.run(line)
+		_, err = io.WriteString(out, says)
 	case strings.Contains(line, "git ") && p.git != nil:
 		_, err = io.WriteString(out, p.git(line))
 	}

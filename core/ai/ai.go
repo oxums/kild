@@ -334,7 +334,7 @@ func (s *Service) OwnKey(ctx context.Context, user, instance string) (string, er
 
 // LoopEvent is one thing that happened in a loop, streamed to the caller (NDJSON).
 type LoopEvent struct {
-	Type       string          `json:"type" enum:"text,tool_call,tool_output,tool_result,turn,error,done,user,note"` // user: a follow-up message (coding workspaces); tool_output: a running tool's output so far (commands); note: Kild's own words about a coding task
+	Type       string          `json:"type" enum:"text,tool_call,tool_output,tool_result,turn,error,done,user,note,access"` // user: a follow-up message (coding workspaces); tool_output: a running tool's output so far (commands); note: Kild's own words about a coding task; access: its sandbox asked for a host
 	Text       string          `json:"text,omitempty"`
 	Code       string          `json:"code,omitempty" doc:"On error: a stable code the UI can act on (no_provider: none is set up; spend_limit: a spend limit is reached, the text says which; pull_request: the pull request of a coding workspace did not open, and its agent was not asked). On note: stopped, when somebody stopped the answer."`
 	ToolID     string          `json:"toolId,omitempty"`
@@ -342,6 +342,7 @@ type LoopEvent struct {
 	Input      json.RawMessage `json:"input,omitempty"`
 	Result     string          `json:"result,omitempty"`
 	IsError    bool            `json:"isError,omitempty"`
+	Access     string          `json:"access,omitempty" doc:"On access: the group of the questions that were asked here (list-coding-access)."`
 	StopReason string          `json:"stopReason,omitempty"`
 	Model      string          `json:"model,omitempty"`
 	Fast       bool            `json:"fast,omitempty" doc:"The provider's fast tier answered."`
@@ -408,7 +409,11 @@ type Loop struct {
 // notRun answers a tool call that was never run; every provider refuses a
 // conversation in which one has no result.
 func notRun(call *aiv1.Block) *aiv1.Block {
-	return &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT, ToolUseId: call.Id, IsError: true, Text: "Not run: the answer ended before this call was made."}
+	return noResult(call, "Not run: the answer ended before this call was made.")
+}
+
+func noResult(call *aiv1.Block, why string) *aiv1.Block {
+	return &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT, ToolUseId: call.Id, IsError: true, Text: why}
 }
 
 // Mend answers the tool calls of msgs that have no result, so a conversation
@@ -432,7 +437,7 @@ func Mend(msgs []*aiv1.Message) []*aiv1.Message {
 		}
 		for _, b := range m.Content {
 			if b.Type == aiv1.BlockType_BLOCK_TYPE_TOOL_USE && !answered[b.Id] {
-				open = append(open, notRun(b))
+				open = append(open, noResult(b, "No result: the answer broke off here. This may have run, so look before you do it again."))
 			}
 		}
 	}

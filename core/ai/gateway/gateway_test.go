@@ -347,7 +347,13 @@ func TestNotesLookAtSoMuch(t *testing.T) {
 	o := options(&events{})
 	o.Limits.Body = 16 << 20
 	seen := 0
-	o.Note = func(_, r string) string { seen += len(r); return "NOTE" }
+	o.Notes = func(_ context.Context, all []gateway.Result) (notes []string, _ func() []string) {
+		for _, r := range all {
+			seen += len(r.Text)
+			notes = append(notes, "NOTE")
+		}
+		return notes, nil
+	}
 	g, srv := start(t, l, o)
 	big := strings.Repeat("a", 400<<10)
 	want(t, post(t, srv, g.Token, ask(user("go"), assistant("", call("a", "shell", `{}`), call("b", "shell", `{}`), call("c", "shell", `{}`)), toolResult("a", big), toolResult("b", big), toolResult("c", big))), 200)
@@ -650,11 +656,15 @@ func TestAnswersComeBackAsTheyWere(t *testing.T) {
 	ev := &events{}
 	o := options(ev)
 	o.Rules = "RULES"
-	o.Note = func(tool, r string) string {
-		if tool == "shell" && strings.Contains(r, "refused") {
-			return "NOTE"
+	o.Notes = func(_ context.Context, all []gateway.Result) (notes []string, _ func() []string) {
+		for _, r := range all {
+			note := ""
+			if r.Tool == "shell" && strings.Contains(r.Text, "refused") {
+				note = "NOTE"
+			}
+			notes = append(notes, note)
 		}
-		return ""
+		return notes, nil
 	}
 	g, srv := start(t, l, o)
 	first := post(t, srv, g.Token, ask(m{"role": "system", "content": "base"}, m{"role": "system", "content": "more"}, user("go")))

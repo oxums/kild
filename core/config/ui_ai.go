@@ -24,5 +24,6 @@ var (
 	UICodingSteps           = NewInt("ui.coding.steps_shown", 4, ui(Desc("Steps shown while it works", "The agent's newest steps (commands, edits, files it read) on a coding task's page. Earlier ones fold into one line."), Range(1, 50))...)
 	UICodingFold            = NewBool("ui.coding.fold_work", true, ui(Desc("Fold finished work", "Once the agent has answered, all it did for that folds into one line (Worked for 48s) that opens again. Off: the steps stay where they are."))...)
 	UICodingMessageLines    = NewInt("ui.coding.message_lines", 12, ui(Desc("Long messages", "Lines of your own message shown before Show more."), Range(2, 500), IsAdvanced())...)
+	UICodingAnswerDelay     = NewDuration("ui.coding.answer_delay", 500*time.Millisecond, ui(Desc("New question rests", "When a coding task asks for a host, Allow and Don't allow take no click for this long, so one that was meant for something else does not answer it."), Range(0, 5000), StepOf(100), UnitOf("ms"), IsAdvanced())...)
 	UICodingSlowAfter       = NewDuration("ui.coding.slow_after", 2*time.Minute, ui(Desc("Quiet task hint", "A working task that said nothing for this long shows a hint that it may be stuck."), Range(10_000, 3_600_000), StepOf(10_000), UnitOf("ms"), IsAdvanced())...)
 )

@@ -36,6 +36,8 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net"
+	"net/netip"
 	"path"
 	"regexp"
 	"runtime/debug"
@@ -144,7 +146,7 @@ type CodingTask struct {
 	Source        string          `json:"source" doc:"The source provider instance (g/*) that clones and opens the pull request."`
 	BaseBranch    string          `json:"baseBranch"`
 	Branch        string          `json:"branch"`
-	State         string          `json:"state" enum:"queued,booting,cloning,working,idle,proposing,held,done,failed,cancelled" doc:"held: the change waits for a person (hold), who opens its pull request (release) or cancels it."`
+	State         string          `json:"state" enum:"queued,booting,cloning,working,asking,idle,proposing,held,done,failed,cancelled" doc:"asking: it waits until a person allows or denies a host (list-coding-access), and goes on by itself then. held: the change waits for a person (hold), who opens its pull request (release) or cancels it."`
 	Message       string          `json:"message,omitempty" doc:"What it is doing, or what went wrong and how to fix it."`
 	Reason        string          `json:"reason,omitempty" enum:"interrupted,timeout,no_change,budget" doc:"Why it ended or waits, for programs."`
 	Automation    *TaskAutomation `json:"automation,omitempty" doc:"The automation run that started it; absent: a person did."`
@@ -170,6 +172,8 @@ type record struct {
 	Session  string            `json:"session,omitempty"` // fx's, for the next message
 	Heard    int               `json:"heard,omitempty"`   // so many of the messages are in it
 	Allow    []string          `json:"allow"`             // what its sandbox may reach; nil: no limit of its own
+	Step     string            `json:"step,omitempty"`    // what is left before its agent can begin (prepare); "": nothing
+	Parked   bool              `json:"parked,omitempty"`  // it waits for an answer (StateAsking), and nobody works on it
 
 	origin *Origin // while an automation's task runs
 	due    bool    // its agent read a message as it was stopped, so nothing answered that
@@ -191,9 +195,13 @@ type Service struct {
 	Log       *slog.Logger
 	// Publish sends an ephemeral live event (the agent's streamed text).
 	Publish func(domain.Event)
+	// Own reports a name of this Kild itself, which no sandbox may ask for. Lookup finds a host's addresses (nil: as this server does).
+	Own    func(host string) bool
+	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 
 	mu      sync.Mutex
-	running map[string]*job // by task
+	running map[string]*job   // by task
+	kept    map[string]func() // ends keeps, by task
 	slots   chan struct{}
 	base    context.Context
 	stop    context.CancelFunc
@@ -207,12 +215,22 @@ type job struct {
 	stop context.CancelCauseFunc // why it has to end; nil: the task is cancelled
 	over bool                    // it was stopped, and may take a moment to end
 	next bool                    // what waits in line is answered after that; else the line waits for a person
+	halt bool                    // a person wants it to stop, whatever else ended it
 	fx   *fxRun                  // is given what the user says; nil: Kild's own agent asks for it, or nobody works yet
+	bell chan struct{}           // closed at the next answer to a question (access.go)
+}
+
+// ring tells who waits for an answer that there is one. The caller holds flip.
+func (j *job) ring() {
+	if j.bell != nil {
+		close(j.bell)
+	}
+	j.bell = make(chan struct{})
 }
 
 // end stops an answer. The caller holds flip.
 func (j *job) end(next bool) {
-	j.over, j.next = true, next
+	j.over, j.next, j.halt = true, next, true
 	j.stop(errStopped)
 }
 
@@ -223,21 +241,37 @@ func New(s *Service) *Service {
 	if s.Publish == nil {
 		s.Publish = func(domain.Event) {}
 	}
-	s.running = map[string]*job{}
+	s.running, s.kept = map[string]*job{}, map[string]func(){}
 	s.slots = make(chan struct{}, SetConcurrent.Get(s.Config, config.Instance))
 	s.base, s.stop = context.WithCancel(context.Background())
+	if s.Lookup == nil {
+		s.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		}
+	}
+	s.Config.OnChange(func(_ config.Ref, key string) {
+		if key == SetEgressAllow.Key && s.base.Err() == nil {
+			s.wg.Go(func() { s.onList(s.base) })
+		}
+	})
 	return s
 }
 
-// Start fails tasks a restart interrupted: their loop was in this process.
+// Start fails tasks a restart interrupted: their loop was in this process. One that waits for an answer goes on waiting.
 func (s *Service) Start(ctx context.Context) {
+	defer s.wg.Go(s.settles)
 	recs, err := s.list(ctx, store.RecordFilter{Kind: RecordKind})
 	if err != nil {
 		s.Log.Warn("coding: recover tasks", "err", err)
 		return
 	}
 	for _, r := range recs {
-		if !Terminal(r.State) && r.State != StateIdle && r.State != StateHeld {
+		switch {
+		case r.State == StateAsking:
+			r.Parked = true // nobody works on it: an answer from now on sets it to work
+			_ = s.save(ctx, r)
+			s.wg.Go(func() { s.stillAsks(s.base, r.ID) }) // saving a sandbox may take minutes
+		case !Terminal(r.State) && r.State != StateIdle && r.State != StateHeld:
 			s.interrupt(r)
 			_ = s.save(ctx, r)
 		}
@@ -350,22 +384,28 @@ func (s *Service) Get(ctx context.Context, id string) (*CodingTask, []ai.LoopEve
 	return &r.CodingTask, r.Events, nil
 }
 
-func (s *Service) list(ctx context.Context, f store.RecordFilter) ([]*record, error) {
-	var out []*record
+func (s *Service) list(ctx context.Context, f store.RecordFilter) (out []*record, err error) {
+	err = s.each(ctx, f, func(rec *store.Record) {
+		var r record
+		if json.Unmarshal(rec.Data, &r) == nil {
+			out = append(out, &r)
+		}
+	})
+	return out, err
+}
+
+func (s *Service) each(ctx context.Context, f store.RecordFilter, fn func(*store.Record)) error {
 	page := store.Page{Limit: 1000}
 	for {
 		l, err := s.Store.ListRecords(ctx, f, page)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, rec := range l.Items {
-			var r record
-			if json.Unmarshal(rec.Data, &r) == nil {
-				out = append(out, &r)
-			}
+			fn(rec)
 		}
 		if l.Next == "" {
-			return out, nil
+			return nil
 		}
 		page.After = l.Next
 	}
@@ -446,7 +486,7 @@ func (s *Service) Submit(ctx context.Context, env Env, actor string, in NewTask)
 	r := &record{CodingTask: CodingTask{ID: id, EnvironmentID: env.ID, ProjectID: env.ProjectID, WorkspaceID: env.WorkspaceID, Title: title, Prompt: in.Prompt,
 		Headless: in.Headless, Repository: in.Repository, Source: src, BaseBranch: strings.TrimSpace(in.BaseBranch),
 		Branch: SetBranchPrefix.Get(s.Config, chain) + slug(title) + "-" + id[len(id)-6:], State: StateQueued,
-		Message: waitsForSlot, CreatedBy: actor, CreatedAt: now}, Touched: map[string]bool{}}
+		Message: waitsForSlot, CreatedBy: actor, CreatedAt: now}, Touched: map[string]bool{}, Step: stepBox}
 	var limit time.Duration
 	if o := in.Origin; o != nil {
 		r.Automation, r.Branch, limit = &o.TaskAutomation, o.Branch, o.Timeout
@@ -540,7 +580,7 @@ func (s *Service) spawn(id string, env Env, limit time.Duration, fn func(ctx con
 		limit = SetTimeout.Get(s.Config, env.chain())
 	}
 	ctx, cancel := context.WithCancelCause(s.base)
-	me := &job{stop: cancel}
+	me := &job{stop: cancel, bell: make(chan struct{})}
 	s.mu.Lock()
 	s.running[id] = me
 	s.mu.Unlock()
@@ -591,7 +631,7 @@ func (s *Service) at(id string) *job {
 // AtWork reports whether a task's agent runs now, rather than waiting for the next message.
 func (s *Service) AtWork(id string) bool { return s.at(id) != nil }
 
-// flip is held by whoever ends a task or lets it go on (Cancel, Release, Send, finish): each reads it and saves it, one after the other.
+// flip is held by whoever ends a task or lets it go on (Cancel, Delete, Release, Send, finish): each reads it and saves it, one after the other.
 // shortcut: a mutex stays per task until a restart, drop them in Delete if that ever shows.
 func (s *Service) flip(id string) (unlock func()) {
 	m, _ := s.flips.LoadOrStore(id, &sync.Mutex{})
@@ -620,14 +660,15 @@ func (s *Service) Cancel(ctx context.Context, id string) (*CodingTask, error) {
 	}
 	if !Terminal(r.State) {
 		now := time.Now().UTC()
-		waits := r.State == StateHeld // nobody works on it, also when a Release is about to ask for it
-		r.State, r.Message, r.FinishedAt, r.Hold = StateCancelled, "Cancelled.", &now, nil
+		waits := r.State == StateHeld || r.Parked // nobody works on it, also when a Release is about to ask for it
+		r.State, r.Message, r.FinishedAt, r.Hold, r.Parked = StateCancelled, "Cancelled.", &now, nil, false
 		if !atWork || waits { // while it works, its own end does this (finish)
 			s.after(ctx, r)
 		}
-		if err := s.save(ctx, r); err != nil {
+		if err := s.save(ctx, r, s.drops(ctx, r, "The task was cancelled.")...); err != nil {
 			return nil, err
 		}
+		s.lets(id)
 	}
 	return &r.CodingTask, nil
 }
@@ -637,21 +678,25 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if _, err := s.Cancel(ctx, id); err != nil {
 		return err
 	}
+	defer s.flip(id)() // whoever still works on it saves it before, or finds it gone
 	r, err := s.load(ctx, id)
 	if err != nil {
 		return err
 	}
 	if r.SandboxID != "" {
-		if err := s.Sandboxes.Delete(ctx, r.SandboxID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err := s.Sandboxes.Delete(ctx, r.SandboxID); err != nil && !isNotFound(err) {
 			s.Log.Warn("coding: delete sandbox", "task", id, "err", err)
+			s.takesBack(ctx, r, nil)
 		}
 	}
 	return s.Store.Tx(ctx, func(tx store.Tx) error {
 		if err := tx.DeleteRecord(ctx, RecordKind, id); err != nil {
 			return err
 		}
-		if err := tx.DeleteRecord(ctx, queueKind, id); err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
+		for _, kind := range []string{queueKind, accessKind} {
+			if err := tx.DeleteRecord(ctx, kind, id); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
 		}
 		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(r.EnvironmentID), "coding.task.deleted", id, map[string]string{"id": id}))
 	})
@@ -708,8 +753,34 @@ func (s *Service) finish(ctx context.Context, env Env, r *record, err error) {
 		}
 		return
 	}
-	j, stopped := s.at(r.ID), errors.Is(context.Cause(ctx), errStopped)
+	j, cause := s.at(r.ID), context.Cause(ctx)
+	stopped, answered := errors.Is(cause, errStopped) || j != nil && j.halt, false
+	if r.State == StateAsking {
+		r.State = r.before()
+	}
+	all, aerr := s.asks(sctx, r.ID)
+	if aerr != nil {
+		s.Log.Warn("coding: the questions of a task", "task", r.ID, "err", aerr)
+	}
+	if rests, ends := errors.Is(cause, errAsks), s.base.Err() != nil; err != nil && !stopped && (rests || ends || errors.Is(cause, context.DeadlineExceeded)) {
+		if len(waiting(all)) > 0 || rests && ends { // it goes on after the answer, whatever ended it
+			s.park(sctx, r, all)
+			return
+		}
+		answered = rests // a moment before it could rest
+	}
+	if len(waiting(all)) > 0 && closes(all, "The task went on without it.") {
+		if perr := s.Store.Tx(sctx, putAsks(sctx, r, all, eventAnswered)); perr != nil {
+			s.Log.Warn("coding: the questions of a task", "task", r.ID, "err", perr)
+		}
+	}
 	switch {
+	case answered:
+		gerr := s.goOn(sctx, env, r, all)
+		if gerr == nil {
+			return
+		}
+		s.fails(r, "", ai.ErrorEvent(gerr))
 	case err != nil && s.base.Err() != nil: // the server is stopping
 		s.interrupt(r)
 	case err != nil && r.Hold != nil: // its pull request did not open: the change still waits
@@ -759,17 +830,65 @@ func (s *Service) finish(ctx context.Context, env Env, r *record, err error) {
 	}
 }
 
-// after does with a finished headless task's sandbox what coding.sandbox.after says.
-func (s *Service) after(ctx context.Context, r *record) {
-	if !r.Headless || r.SandboxID == "" || !Terminal(r.State) {
+// before is the state of a task that asks, without its question.
+func (r *record) before() string {
+	if r.Step != "" {
+		return StateCloning
+	}
+	return StateWorking
+}
+
+// park leaves a task to wait for its answers, with nobody at work on it. The caller holds flip.
+func (s *Service) park(ctx context.Context, r *record, all []ask) {
+	r.State, r.Message, r.Parked = StateAsking, asksFor(waiting(all)), true
+	s.keeps(ctx, r)
+	if sb, err := s.Sandboxes.Get(ctx, r.SandboxID); r.Headless && err == nil && sb.CanCheckpoint { // a workspace may be in use, and rests by itself (sandbox.timeout)
+		if _, err := s.Sandboxes.Pause(ctx, r.SandboxID); err != nil {
+			s.Log.Warn("coding: pausing the sandbox of a task that asks", "task", r.ID, "sandbox", r.SandboxID, "err", err)
+		}
+	}
+	if err := s.save(ctx, r); err != nil {
+		s.Log.Warn("coding: save task", "task", r.ID, "err", err)
+	}
+}
+
+// stillAsks is what a restart leaves of a task that asks: it waits for its answers, or goes on when it had them already.
+func (s *Service) stillAsks(ctx context.Context, id string) {
+	defer s.flip(id)()
+	r, err := s.load(ctx, id)
+	if err != nil || r.State != StateAsking || s.at(id) != nil { // somebody answered or ended it meanwhile
 		return
 	}
-	switch SetAfter.Get(s.Config, Env{ID: r.EnvironmentID, ProjectID: r.ProjectID, WorkspaceID: r.WorkspaceID}.chain()) {
-	case "delete":
-		if err := s.Sandboxes.Delete(ctx, r.SandboxID); err == nil || errors.Is(err, store.ErrNotFound) {
+	all, err := s.asks(ctx, id)
+	if err == nil && len(waiting(all)) > 0 {
+		s.park(ctx, r, all)
+		return
+	}
+	if err == nil {
+		err = s.goOn(ctx, Env{ID: r.EnvironmentID, ProjectID: r.ProjectID, WorkspaceID: r.WorkspaceID}, r, all)
+	}
+	if err != nil {
+		s.Log.Warn("coding: a task that asked for a host", "task", id, "err", err)
+	}
+}
+
+// after takes back what people allowed the sandbox of a task that is over, and does with a headless one's what coding.sandbox.after says.
+func (s *Service) after(ctx context.Context, r *record) {
+	if r.SandboxID == "" || !Terminal(r.State) {
+		return
+	}
+	what := "keep"
+	if r.Headless {
+		what = SetAfter.Get(s.Config, Env{ID: r.EnvironmentID, ProjectID: r.ProjectID, WorkspaceID: r.WorkspaceID}.chain())
+	}
+	if what == "delete" {
+		if err := s.Sandboxes.Delete(ctx, r.SandboxID); err == nil || isNotFound(err) {
 			r.SandboxID = ""
+			return
 		}
-	case "pause":
+	}
+	s.takesBack(ctx, r, nil)
+	if what == "pause" {
 		_, _ = s.Sandboxes.Pause(ctx, r.SandboxID)
 	}
 }
@@ -780,17 +899,24 @@ func (s *Service) run(ctx context.Context, env Env, id string, in NewTask) {
 		return
 	}
 	r.origin = in.Origin
-	err = s.prepare(ctx, env, r)
-	if err == nil {
-		r.hears("")
-		err = s.loop(ctx, env, r)
-		if err != nil && r.Automation != nil && (errors.Is(err, ErrBudget) || errors.Is(err, ai.ErrSpend)) {
-			err = s.keepWork(ctx, env, r, err)
-		} else if err == nil && r.Headless {
-			err = s.propose(ctx, env, r, lastText(r))
+	s.finish(ctx, env, r, s.does(ctx, env, r))
+}
+
+// does all that is left of a task, or of an answer in a workspace.
+func (s *Service) does(ctx context.Context, env Env, r *record) error {
+	if r.Step != "" {
+		if err := s.prepare(ctx, env, r); err != nil {
+			return err
 		}
+		r.hears("")
 	}
-	s.finish(ctx, env, r, err)
+	err := s.loop(ctx, env, r)
+	if err != nil && r.Automation != nil && (errors.Is(err, ErrBudget) || errors.Is(err, ai.ErrSpend)) {
+		return s.keepWork(ctx, env, r, err)
+	} else if err == nil && r.Headless {
+		return s.propose(ctx, env, r, lastText(r))
+	}
+	return err
 }
 
 func (s *Service) work(ctx context.Context, env Env, id string) {
@@ -798,7 +924,7 @@ func (s *Service) work(ctx context.Context, env Env, id string) {
 	if err != nil {
 		return
 	}
-	s.finish(ctx, env, r, s.loop(ctx, env, r))
+	s.finish(ctx, env, r, s.does(ctx, env, r))
 }
 
 func lastText(r *record) string {
@@ -817,10 +943,63 @@ func (s *Service) workdir() string { return path.Clean(SetWorkdir.Get(s.Config, 
 
 func shellQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
 
-// prepare boots the sandbox and checks the repository out.
+// What is left of prepare (record.Step).
+const (
+	stepBox   = "sandbox"
+	stepClone = "clone"
+	stepSetup = "setup"
+)
+
+// prepare boots the sandbox, checks the repository out and runs the setup
+// command, from the step on where it stands: one that failed at a host off the
+// list waits for a person, and is run again after a yes (access.go).
 func (s *Service) prepare(ctx context.Context, env Env, r *record) error {
-	chain := env.chain()
-	s.step(ctx, r, StateBooting, "Starting the sandbox.")
+	setup := strings.TrimSpace(SetSetup.Get(s.Config, env.chain()))
+	if o := r.origin; o != nil {
+		setup = firstNonEmpty(o.Setup, setup)
+	}
+	w := &atWork{env: env, r: r, t: &transcript{s: s, r: r, ctx: ctx, over: map[string]bool{}}, state: StateCloning}
+	// run runs command, and then again after each host that a person allows. shown is what they see of it.
+	run := func(shown, command, again, cwd string) (res *sandbox.SandboxExecResult, note string, err error) {
+		s.step(ctx, r, w.state, w.message)
+		for {
+			if res, err = s.exec(ctx, env, r.SandboxID, command, cwd); err != nil || res.ExitCode == 0 {
+				return res, "", err
+			}
+			more := false
+			if more, note = s.retry(ctx, w, shown, shown, res.Stderr+res.Stdout); ctx.Err() != nil || !more {
+				return res, note, ctx.Err()
+			}
+			command = again
+		}
+	}
+	if r.Step == stepSetup {
+		if err := s.awake(ctx, r); err != nil {
+			return err
+		}
+	} else if err := s.checkout(ctx, w, run); err != nil {
+		return err
+	}
+	if setup != "" {
+		r.Step, w.message = stepSetup, "Running the setup command."
+		res, note, err := run(setup, setup, setup, s.workdir())
+		if err != nil {
+			return fmt.Errorf("the setup command could not run: %w", err)
+		}
+		if res.ExitCode != 0 {
+			return fmt.Errorf("the setup command (coding.setup) failed with exit %d: %s", res.ExitCode, tail(res.Stderr+res.Stdout+"\n"+note, 2000))
+		}
+	}
+	r.Step = ""
+	return nil
+}
+
+// checkout boots r's sandbox, unless there is one, and clones into it.
+func (s *Service) checkout(ctx context.Context, w *atWork, run func(shown, command, again, cwd string) (*sandbox.SandboxExecResult, string, error)) error {
+	env, r := w.env, w.r
+	if r.Step == stepBox {
+		s.step(ctx, r, StateBooting, "Starting the sandbox.")
+	}
 	src, err := s.Sources.Source(r.Source)
 	if err != nil {
 		return fmt.Errorf("source provider %s is not running (%v): start it in Settings → Components", r.Source, err)
@@ -829,26 +1008,16 @@ func (s *Service) prepare(ctx context.Context, env Env, r *record) error {
 	if err != nil {
 		return fmt.Errorf("%s could not issue clone credentials for %s: %w", r.Source, r.Repository, err)
 	}
-	image, setup := SetImage.Get(s.Config, chain), strings.TrimSpace(SetSetup.Get(s.Config, chain))
-	if o := r.origin; o != nil {
-		image, setup = firstNonEmpty(o.Image, image), firstNonEmpty(o.Setup, setup)
+	again := r.Step == stepClone
+	if again {
+		err = s.awake(ctx, r)
+	} else {
+		err = s.boot(ctx, env, r, cred.Msg.CloneUrl)
 	}
-	create := sandbox.SandboxCreate{Name: "code-" + r.ID[len(r.ID)-6:], Image: image, Metadata: map[string]string{MetaTask: r.ID}, PauseOnTimeout: r.Automation != nil}
-	if r.Allow, err = s.egressAllow(chain, r.Automation != nil, cred.Msg.CloneUrl); err != nil {
+	if err != nil {
 		return err
 	}
-	if r.Allow != nil { // never the environment's own network, where its databases listen
-		create.EgressAllow, create.Network = r.Allow, sandbox.NetIsolated
-	}
-	sb, err := s.Sandboxes.Create(ctx, sandbox.Env{ID: env.ID, ProjectID: env.ProjectID, WorkspaceID: env.WorkspaceID}, r.CreatedBy, create, true)
-	if err != nil {
-		return fmt.Errorf("could not start the sandbox: %w", err)
-	}
-	r.SandboxID = sb.ID
-	if sb.State != sandbox.StateRunning {
-		return fmt.Errorf("the sandbox did not start: %s", sb.Message)
-	}
-	s.step(ctx, r, StateCloning, "Checking out "+r.Repository+".")
+	r.Step, w.message = stepClone, "Checking out "+r.Repository+"."
 	clone := "git"
 	if cred.Msg.Password != "" { // one-shot header: not in the environment, not in .git/config
 		clone += cloneAuth(cred.Msg)
@@ -861,24 +1030,44 @@ func (s *Service) prepare(ctx context.Context, env Env, r *record) error {
 		clone += " --branch " + shellQuote(r.BaseBranch)
 	}
 	clone += " -- " + shellQuote(cred.Msg.CloneUrl) + " " + shellQuote(s.workdir())
-	if res, err := s.exec(ctx, env, r.SandboxID, clone, ""); err != nil {
+	anew := "rm -rf -- " + shellQuote(s.workdir()) + " && " + clone // git leaves what it had when only the checkout failed
+	if again {
+		clone = anew
+	}
+	res, note, err := run("git clone "+r.Repository, clone, anew, "")
+	if err != nil {
 		return fmt.Errorf("could not clone %s: %w", r.Repository, err)
 	} else if res.ExitCode != 0 {
 		return fmt.Errorf("git clone of %s failed (exit %d): %s. Check that the repository and branch exist and that the coding image has git (coding.image)",
-			r.Repository, res.ExitCode, strings.TrimSpace(res.Stderr+res.Stdout+"\n"+egressNote(r.Allow, "", res.Stderr+res.Stdout)))
+			r.Repository, res.ExitCode, strings.TrimSpace(res.Stderr+res.Stdout+"\n"+note))
 	}
 	if res, err := s.exec(ctx, env, r.SandboxID, "git rev-parse --verify --quiet HEAD", s.workdir()); err == nil && commitID.MatchString(strings.TrimSpace(res.Stdout)) { // a new repository has no commit
 		r.Base = strings.TrimSpace(res.Stdout)
 	}
-	if setup != "" {
-		s.step(ctx, r, StateCloning, "Running the setup command.")
-		res, err := s.exec(ctx, env, r.SandboxID, setup, s.workdir())
-		if err != nil {
-			return fmt.Errorf("the setup command could not run: %w", err)
-		}
-		if res.ExitCode != 0 {
-			return fmt.Errorf("the setup command (coding.setup) failed with exit %d: %s", res.ExitCode, tail(res.Stderr+res.Stdout+"\n"+egressNote(r.Allow, setup, res.Stderr+res.Stdout), 2000))
-		}
+	return nil
+}
+
+// boot starts r's sandbox.
+func (s *Service) boot(ctx context.Context, env Env, r *record, cloneURL string) (err error) {
+	chain := env.chain()
+	image := SetImage.Get(s.Config, chain)
+	if o := r.origin; o != nil {
+		image = firstNonEmpty(o.Image, image)
+	}
+	create := sandbox.SandboxCreate{Name: "code-" + r.ID[len(r.ID)-6:], Image: image, Metadata: map[string]string{MetaTask: r.ID}, PauseOnTimeout: r.Automation != nil}
+	if r.Allow, err = s.egressAllow(chain, r.Automation != nil, cloneURL); err != nil {
+		return err
+	}
+	if r.Allow != nil { // never the environment's own network, where its databases listen
+		create.EgressAllow, create.Network = r.Allow, sandbox.NetIsolated
+	}
+	sb, err := s.Sandboxes.Create(ctx, sandbox.Env{ID: env.ID, ProjectID: env.ProjectID, WorkspaceID: env.WorkspaceID}, r.CreatedBy, create, true)
+	if err != nil {
+		return fmt.Errorf("could not start the sandbox: %w", err)
+	}
+	r.SandboxID = sb.ID
+	if sb.State != sandbox.StateRunning {
+		return fmt.Errorf("the sandbox did not start: %s", sb.Message)
 	}
 	return nil
 }
@@ -960,7 +1149,11 @@ func (s *Service) files(ctx context.Context, sbID string) (*filebrowser.Target, 
 const maxRead = 256 << 10
 
 // tool runs one call of the coding agent.
-func (s *Service) tool(ctx context.Context, env Env, r *record, call *aiv1.Block) (string, bool) {
+func (s *Service) tool(ctx context.Context, w *atWork, call *aiv1.Block) (string, bool) {
+	env, r := w.env, w.r
+	if call.Name == toolAccess {
+		return s.requests(ctx, w, call)
+	}
 	var in struct {
 		Command, Path, Content string
 		OldText                string `json:"old_text"`
@@ -978,16 +1171,16 @@ func (s *Service) tool(ctx context.Context, env Env, r *record, call *aiv1.Block
 		if res.TimedOut {
 			out += " (timed out: coding.command.timeout)"
 		}
+		if res.ExitCode != 0 { // before the output, whose end is cut when it is long (ai.tool_result.max_bytes)
+			if note := s.failed(ctx, w, call.Id, in.Command, res.Stderr+res.Stdout); note != "" {
+				out += "\n" + note
+			}
+		}
 		if res.Stdout != "" {
 			out += "\nstdout:\n" + res.Stdout
 		}
 		if res.Stderr != "" {
 			out += "\nstderr:\n" + res.Stderr
-		}
-		if res.ExitCode != 0 {
-			if note := egressNote(r.Allow, in.Command, res.Stderr+res.Stdout); note != "" {
-				out += "\n" + note
-			}
 		}
 		return out, res.ExitCode != 0
 	}
@@ -1102,7 +1295,7 @@ func (s *Service) show(r *record, e ai.LoopEvent) {
 }
 
 func (t *transcript) add(e ai.LoopEvent) {
-	if e.Type == "error" { // the end of it all: finish says why, once, and in the task's words
+	if e.Type == "error" || e.Tool == toolAccess { // the end of it all: finish says why, once, and in the task's words. And a question shows as one
 		return
 	}
 	if e.At.IsZero() {
@@ -1189,8 +1382,9 @@ func (s *Service) loop(ctx context.Context, env Env, r *record) error {
 	if err := s.awake(ctx, r); err != nil {
 		return err
 	}
-	s.step(ctx, r, StateWorking, "The agent is working.")
 	t := &transcript{s: s, r: r, ctx: ctx, over: map[string]bool{}}
+	w := &atWork{env: env, r: r, t: t, state: StateWorking, message: "The agent is working."}
+	s.step(ctx, r, w.state, w.message)
 	hears := func() []string {
 		defer s.flip(r.ID)()
 		return t.reads(nil)
@@ -1205,10 +1399,14 @@ func (s *Service) loop(ctx context.Context, env Env, r *record) error {
 		msgs = append(msgs, m)
 	}
 	l := &ai.Loop{Chain: env.chain(), Coding: true, WorkspaceID: env.WorkspaceID, UserID: r.CreatedBy, System: System, Tools: Tools, Messages: msgs, Emit: t.add, Said: hears,
-		Exec: func(ctx context.Context, call *aiv1.Block) (string, bool) { return s.tool(ctx, env, r, call) }}
+		Exec: func(ctx context.Context, call *aiv1.Block) (string, bool) { return s.tool(ctx, w, call) }}
 	if o := r.origin; o != nil {
 		l.System, l.Check, l.Spent = System+systemAutomation, o.Check, o.Spent
 	}
+	if s.asksPeople(env, r) {
+		l.System, l.Tools = System+systemAccess, append(slices.Clone(Tools), accessTool)
+	}
+	w.keeps = func() { r.keeps(l.Messages) }
 	s.live.Store(r.ID, t.events)
 	defer func() { // who still reads the transcript has this one
 		s.live.Delete(r.ID)
@@ -1216,16 +1414,12 @@ func (s *Service) loop(ctx context.Context, env Env, r *record) error {
 		defer t.mu.Unlock()
 		t.done, t.r = true, &record{Events: r.Events}
 	}()
-	done, err := s.withFx(ctx, env, r, t, l, ai.Text(msgs[len(msgs)-1]))
+	done, err := s.withFx(ctx, w, l, ai.Text(msgs[len(msgs)-1]))
 	if !done {
 		r.Agent = "kild"
 		_, err = s.AI.Run(ctx, l)
 	}
-	r.Messages = r.Messages[:0]
-	for _, m := range l.Messages {
-		b, _ := protojson.Marshal(m)
-		r.Messages = append(r.Messages, b)
-	}
+	r.keeps(l.Messages)
 	r.changes()
 	// git knows what fx's own tools and any command changed. A workspace goes on after a stop and after its time limit, so it is asked then, too.
 	if cause := context.Cause(ctx); cause == nil && done || !r.Headless && !errors.Is(cause, context.Canceled) {
@@ -1239,6 +1433,15 @@ func (s *Service) loop(ctx context.Context, env Env, r *record) error {
 		end()
 	}
 	return err
+}
+
+// keeps stores a conversation.
+func (r *record) keeps(msgs []*aiv1.Message) {
+	r.Messages = make([]json.RawMessage, 0, len(msgs))
+	for _, m := range msgs {
+		b, _ := protojson.Marshal(m)
+		r.Messages = append(r.Messages, b)
+	}
 }
 
 func firstNonEmpty(a, b string) string {

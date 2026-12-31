@@ -2,12 +2,14 @@ package coding
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"net/url"
 	"path"
 	"regexp"
@@ -25,6 +27,7 @@ import (
 	"github.com/lu2000luk/kild/core/filebrowser"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/webhooks/outbound"
 	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
 )
 
@@ -33,9 +36,9 @@ import (
 // pull request, and the allow-list of what a coding sandbox may reach.
 
 var (
-	SetEgressEnforce = config.NewEnum("coding.egress.enforce", "automations", []string{"automations", "always", "never"}, scoped, config.GroupOf("Coding"),
-		config.Desc("Limit what coding sandboxes reach", "automations: sandboxes of tasks an automation started reach only the hosts in coding.egress.allow (they work on text strangers can write, so an open network could carry your code away). "+
-			"always: the sandboxes of every coding task. never: no limit of their own. The project's own egress allow-list always applies as well."))
+	SetEgressEnforce = config.NewEnum("coding.egress.enforce", "always", []string{"always", "automations", "never"}, scoped, config.GroupOf("Coding"),
+		config.Desc("Limit what coding sandboxes reach", "always: the sandbox of a coding task reaches only the hosts in coding.egress.allow, and asks you for others (coding.access.mode), so your code and keys do not leave by a command that a stranger's text or package slipped in. "+
+			"automations: only the tasks that an automation started. never: no limit of their own. The project's own egress allow-list always applies as well."))
 	SetEgressAllow = config.Register(config.Def{Key: "coding.egress.allow", Kind: config.JSON, Scopes: []config.Scope{config.ScopeWorkspace, config.ScopeProject}, Group: "Coding",
 		// The groups of web/src/settings/hosts/hosts.ts, in its order. Never a storage service where
 		// anybody can open a bucket (storage.googleapis.com, *.amazonaws.com), or a page that keeps text
@@ -184,30 +187,98 @@ func (s *Service) egressAllow(chain config.Chain, automation bool, cloneURL stri
 }
 
 var (
-	netFailure = regexp.MustCompile(`(?i)refused|timed? ?out|unreachable|could not resolve|couldn't connect|failed to connect|enotfound|eai_again|no route to host|not permitted|prohibited|network is|connection (reset|closed)|dial tcp`)
-	urlHost    = regexp.MustCompile(`(?i)\b(?:https?|git|ssh)://(?:[^\s/@'"]+@)?([a-z0-9][a-z0-9.-]*[a-z0-9])`)
-	namedHost  = regexp.MustCompile(`(?i)(?:connect to|resolve host:?|getaddrinfo [a-z_]+|host:?|lookup|dial tcp:? lookup)\s+['"]?([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)`)
+	// How programs say what the network answers here: "no route to host" over IPv4 and "permission denied" over IPv6.
+	blocked = `no route to host|noroutetohost|(?:host|network|destination|address)[ _](?:is )?unreachable|e(?:host|net)unreach|(?:administratively|host|net) prohibited|network_access_denied|errno 113\b|` +
+		`connect eacces|\[eacces\]|\bconnect(?: error)?: (?:permission denied|operation not permitted)|errno 13\] permission denied\W*$`
+	netBlocked = regexp.MustCompile(`(?i)` + blocked)
+	// And what else they say when a connection failed. Only words of a connection count: "timeout" and "not permitted" stand in the output of tests and linters.
+	netFailure = regexp.MustCompile(`(?i)` + blocked + `|connect\w*(?: to \S+)?[ _](?:timed?[ _]?out|refused)|econnrefused|refused (?:the |to )?connect|etimedout|i/o timeout|operation timed out|` +
+		`resolve (?:host|proxy)|failed to resolve '|name or service not known|name resolution|enotfound|eai_again|(?:can'?t|cannot|couldn'?t|could not|unable to|failed to) connect|connect call failed|connection attempts? failed|` +
+		`dial tcp|\bconnect(?:ing|ion)? to .*(?:permission denied|operation not permitted)`)
+	// What runs in the sandbox itself or beside it: this machine, a socket, a name without a dot.
+	atHome = regexp.MustCompile(`(?i)\blocalhost\b|\b127\.\d|\b0\.0\.0\.0\b|(?:^|[\s\[(|'"])::1\b|\.sock\b|\bunix:|dial unix|on socket|` +
+		`(?:connect(?:ing|ion)? to|server (?:at|on)|connect [a-z]+|host(?: name)?)\s+['"]?[a-z0-9][a-z0-9_-]*(?::\d+(?:[^\d:a-f]|$)|['"]| port \d)|` +
+		`(?:: lookup|resolve host:|getaddrinfo [a-z_]+)\s+['"]?[a-z0-9][a-z0-9_-]*(?:['":]| on |\s*$)`)
+	helpLine  = regexp.MustCompile(`(?i)\b(?:see|docs?|documentation|help|background|more info\w*|learn|visit|report|changelog|sponsor\w*|fund\w*|support|donat\w*)\b`)
+	anyURL    = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
+	urlHost   = regexp.MustCompile(`(?i)\b(?:https?|git|ssh|wss?|ftp|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?)://(?:[^\s/@'"]+@)?(?:([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)|\[([0-9a-f:.]+)\])`)
+	namedHost = regexp.MustCompile(`(?i)(?:connect(?:ing|ion)? to|resolve host:?|getaddrinfo [a-z_]+|host:?|lookup|server (?:at|on)|connect [a-z]+)\s+['"]?([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)|\bhost=['"]([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)`)
 )
 
-// egressNote explains a command that failed at the allow-list: which hosts it
-// named that are not on it, and the setting ("" when that is not what happened).
-func egressNote(list []string, command, output string) string {
-	if list == nil || !netFailure.MatchString(output) {
-		return ""
+// How far above a failure the program may have said what it was after.
+const linesAbove = 30
+
+// offTheList finds the hosts that a command failed at because they are not on
+// list. They stand in the line that says so or beside it, else in the command,
+// else in the nearest address above. A page that the output only mentions is
+// none of them. A bare address is one when nothing says a name, and it is not of
+// a network of one's own.
+func offTheList(list []string, command, output string) (hosts []string) {
+	if list == nil {
+		return nil
 	}
-	var hosts []string
-	for _, text := range []string{output, command} {
+	var addresses []string
+	find := func(text string) (named bool) {
 		for _, re := range []*regexp.Regexp{urlHost, namedHost} {
 			for _, m := range re.FindAllStringSubmatch(text, -1) {
-				if h := strings.ToLower(m[1]); !allow.Within(list, h) && !slices.Contains(hosts, h) && len(hosts) < 5 {
-					hosts = append(hosts, h)
+				h, to := strings.ToLower(cmp.Or(m[1], m[2])), &hosts
+				if allow.IsAddress(h) {
+					if ip, err := netip.ParseAddr(h); err != nil || outbound.Blocked(ip) {
+						named = true // of this machine or its network: no list has to do with it
+						continue
+					}
+					to = &addresses
+				} else if named = true; !strings.Contains(h, ".") {
+					continue
+				}
+				if !allow.Within(list, h) && !slices.Contains(*to, h) && len(*to) < 5 {
+					*to = append(*to, h)
+				}
+			}
+		}
+		return named
+	}
+	lines, named := strings.Split(output, "\n"), false
+	shut, last := -1, -1 // of the lines that say so and name nobody: the first that says what this network answers, and the last of all
+	beside := func(i int) bool {
+		return i >= 0 && i < len(lines) && !helpLine.MatchString(anyURL.ReplaceAllString(lines[i], "")) && find(lines[i])
+	}
+	for i, line := range lines {
+		if !netFailure.MatchString(line) {
+			continue
+		}
+		if find(line) || atHome.MatchString(line) {
+			named = true
+			continue
+		}
+		if netBlocked.MatchString(line) {
+			if above, below := beside(i-1), beside(i+1); above || below {
+				named = true
+				continue
+			} else if shut < 0 {
+				shut = i
+			}
+		}
+		last = i
+	}
+	if last >= 0 && !named {
+		find(command)
+		for _, at := range []int{shut, last} { // the last is where a long trace says what it was about
+			for i := at - 2; shut >= 0 && i >= at-linesAbove && len(hosts) == 0; i-- {
+				if beside(i) {
+					break
 				}
 			}
 		}
 	}
 	if len(hosts) == 0 {
-		return ""
+		return addresses
 	}
+	return hosts
+}
+
+// offList is what the agent hears about hosts that nobody is asked about.
+func offList(hosts []string) string {
 	return fmt.Sprintf("Kild: this sandbox may not reach %s, because coding sandboxes only reach the hosts in coding.egress.allow. "+
 		"If the repository really needs it, an instance admin can add it in Settings → Coding (kild config get coding.egress.allow shows the list).", strings.Join(hosts, ", "))
 }

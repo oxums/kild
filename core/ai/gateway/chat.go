@@ -2,11 +2,13 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,9 +30,14 @@ type request struct {
 	helper    bool
 	results   []result // its tool messages, in order
 	said      []string // by the user's side since the last answer
+	later     func()   // adds what Notes had to wait for
 }
 
-type result struct{ id, text string }
+type result struct {
+	id, text string
+	tool     string
+	block    *aiv1.Block // as the model reads it, notes included
+}
 
 var errModel = errors.New("only this task's model is served here")
 
@@ -38,8 +45,9 @@ var errModel = errors.New("only this task's model is served here")
 // a body of small ones would take many times its size in memory.
 const maxItems = 50_000
 
-// maxNoted bounds how much of a request's results Options.Note looks at: all of them come again with each request.
-// shortcut: in a longer conversation what comes after that gets no note, keep the notes by call if one is ever missed.
+// maxNoted bounds how much of a request's results from before this run Options.Notes looks at: all of them come again with
+// each request. Those of this run it hears once.
+// shortcut: in a longer conversation what comes after that gets no note, keep these notes too if one is ever missed.
 const maxNoted = 1 << 20
 
 // piece is JSON inside a request's body, and not a copy of it: json.RawMessage
@@ -102,7 +110,7 @@ func first(list piece) (one, rest piece) {
 	return list, nil
 }
 
-func (g *Gateway) read(body []byte) (*request, error) {
+func (g *Gateway) read(ctx context.Context, body []byte) (*request, error) {
 	if !utf8.Valid(body) { // a command printed them. encoding/json makes three bytes of each
 		body = bytes.ToValidUTF8(body, []byte("?"))
 	}
@@ -151,10 +159,80 @@ func (g *Gateway) read(body []byte) (*request, error) {
 	}); err != nil {
 		return nil, fmt.Errorf("tools: %w", err)
 	}
+	if len(req.tools) > 0 && len(g.o.Own) > 0 {
+		req.tools = append(slices.DeleteFunc(req.tools, func(t *aiv1.Tool) bool { return g.isOwn(t.Name) }), g.o.Own...)
+	}
 	system := strings.Join(c.system, "\n\n")
 	req.helper = g.o.Helper != nil && g.o.Helper(system, c.lastUser)
 	req.system = strings.TrimSpace(system + "\n\n" + g.o.Rules)
+	g.note(ctx, req)
 	return req, nil
+}
+
+// note adds the notes to the results of a request: those that are known, and with req.later those that take their time.
+func (g *Gateway) note(ctx context.Context, req *request) {
+	if g.o.Notes == nil {
+		return
+	}
+	var ask []Result
+	var at []int
+	old := 0
+	g.mu.Lock()
+	for i, r := range req.results {
+		note, known := g.notes[r.id]
+		if known {
+			req.results[i].add(note)
+			continue
+		}
+		call := g.given[r.id]
+		if call == nil {
+			if old += len(r.text); old > maxNoted {
+				continue
+			}
+		}
+		ask, at = append(ask, Result{ID: r.id, Tool: r.tool, Input: call.GetInput(), Text: r.text, New: call != nil}), append(at, i)
+	}
+	g.mu.Unlock()
+	if len(ask) == 0 {
+		return
+	}
+	notes, later := g.o.Notes(ctx, ask)
+	for i, note := range notes {
+		req.results[at[i]].add(note)
+	}
+	keep := func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for i, a := range ask {
+			if a.New {
+				g.notes[a.ID] = notes[i]
+			}
+		}
+	}
+	if later == nil {
+		keep()
+		return
+	}
+	req.later = func() {
+		for i, more := range later() {
+			req.results[at[i]].add(more)
+			notes[i] = strings.TrimSpace(notes[i] + "\n" + more)
+		}
+		if ctx.Err() == nil { // else it gave up waiting: the agent asks again, and may hear more then
+			keep()
+		}
+	}
+}
+
+func (r *result) add(note string) {
+	if note != "" {
+		r.text += "\n" + note
+		r.block.Text = r.text
+	}
+}
+
+func (g *Gateway) isOwn(tool string) bool {
+	return slices.ContainsFunc(g.o.Own, func(t *aiv1.Tool) bool { return t.Name == tool })
 }
 
 // object is a copy of raw when it is a JSON object, else other.
@@ -174,7 +252,6 @@ type conversation struct {
 	lastUser string
 	ids      map[string]string // a call's id as handed out to the provider's own, in answers that were put back
 	tools    map[string]string // a call's id to its tool
-	noted    int               // bytes of results that Note has seen
 	back     map[*answer]bool  // put back already: an answer stands once in a conversation
 }
 
@@ -209,17 +286,13 @@ func (c *conversation) add(raw piece) error {
 			c.user(true, blocks...)
 		}
 	case "tool":
-		if c.noted += len(text); c.g.o.Note != nil && c.noted <= maxNoted {
-			if note := c.g.o.Note(c.tools[m.ToolCallID], text); note != "" {
-				text += "\n" + note
-			}
-		}
-		c.req.results = append(c.req.results, result{m.ToolCallID, text})
 		id := m.ToolCallID
 		if own, ok := c.ids[id]; ok {
 			id = own
 		}
-		c.user(false, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT, ToolUseId: id, Text: text})
+		b := &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT, ToolUseId: id, Text: text}
+		c.req.results = append(c.req.results, result{m.ToolCallID, text, c.tools[m.ToolCallID], b})
+		c.user(false, b)
 	case "assistant":
 		c.req.said = nil
 		return c.assistant(blocks, text, m.ToolCalls)
@@ -263,14 +336,13 @@ func (c *conversation) assistant(blocks []*aiv1.Block, text string, calls piece)
 	}
 	if a := c.g.recall(text, ids); a != nil && !c.back[a] {
 		c.back[a] = true
-		n := 0
-		for _, b := range a.msg.Content {
-			if b.Type == aiv1.BlockType_BLOCK_TYPE_TOOL_USE {
-				c.ids[a.ids[n]] = b.Id
-				n++
-			}
+		for i, b := range c.g.calls(a.msg) {
+			c.ids[a.ids[i]] = b.Id
 		}
-		c.req.messages = append(c.req.messages, a.msg)
+		c.req.messages = append(append(c.req.messages, a.before...), a.msg)
+		if len(a.own) > 0 {
+			c.user(false, slices.Clone(a.own)...)
+		}
 	} else if len(blocks) > 0 {
 		c.req.messages = append(c.req.messages, &aiv1.Message{Role: "assistant", Content: blocks})
 	}
@@ -285,7 +357,7 @@ func (g *Gateway) recall(text string, ids []string) *answer {
 	if len(ids) == 0 {
 		return g.texts[strings.TrimSpace(text)]
 	}
-	a := g.calls[ids[0]]
+	a := g.answers[ids[0]]
 	if a == nil || len(a.ids) != len(ids) {
 		return nil
 	}
@@ -361,6 +433,12 @@ type stream struct {
 	at    int64
 	wait  time.Duration
 	begun bool
+	text  strings.Builder // all that it said
+}
+
+func (s *stream) say(text string) {
+	s.text.WriteString(text)
+	s.delta(map[string]any{"content": text})
 }
 
 func (s *stream) event(data []byte) {

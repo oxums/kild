@@ -848,7 +848,7 @@ func TestFxSubagent(t *testing.T) {
 		t.Errorf("usage %+v, %d of it shown", r.Usage, shown)
 	}
 	for _, q := range b.requests() {
-		if !strings.HasSuffix(q.System, fmt.Sprintf(systemFx, "10m0s")) {
+		if !strings.HasSuffix(q.System, fmt.Sprintf(systemFx, "10m0s")+systemAccess) {
 			t.Errorf("a request without the rules: %q", q.System)
 		}
 	}

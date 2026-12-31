@@ -62,9 +62,15 @@ type Options struct {
 	// Helper reports a request that is not the agent's own conversation (a
 	// subagent's, a summary): it is answered and counted, but Emit does not hear it.
 	Helper func(system, lastUser string) bool
-	// Note is added to a tool's result before the model reads it ("": nothing). It
-	// says the same about the same result every time, or prompt caches miss.
-	Note func(tool, result string) string
+	// Notes says what is added to the results of tools before the model reads them, one
+	// for each ("": nothing). later, when it is not nil, adds more that takes its time.
+	// It hears the results of this run once. Those of a run before it come with every
+	// request: about them it says the same every time, or prompt caches miss.
+	Notes func(ctx context.Context, results []Result) (notes []string, later func() []string)
+	// Own are tools beside the agent's. The agent does not know of them: Call answers
+	// for them on this side, and what they said is put back into the conversation.
+	Own  []*aiv1.Tool
+	Call func(ctx context.Context, call *aiv1.Block) string
 	// Asks hears each request of the agent's own conversation before the model does,
 	// with what the user's side said since the last answer, a text each. It reports
 	// whether the user said something new: the turns are counted from there. nil: never.
@@ -74,6 +80,14 @@ type Options struct {
 	// Used hears what a helper's turn took. Both may be called at the same time.
 	Emit func(ai.LoopEvent)
 	Used func(*ai.TokenUsage)
+}
+
+// Result is what a tool of the agent said.
+type Result struct {
+	ID, Tool string
+	Input    []byte // as the model gave it; nil when it is not New
+	Text     string
+	New      bool // of a call in this run
 }
 
 // Asker is an *ai.Line.
@@ -99,21 +113,28 @@ type Gateway struct {
 	used   ai.Amount
 	turns  int
 	made   int
-	cause  error              // the limit that ended it
-	failed error              // why the last turn of the agent's own conversation failed
-	noted  bool               // a failure was told in a note since that conversation last had an answer
-	down   time.Time          // since when the model does not answer; zero: it did
-	last   string             // the last text in that conversation, until Said takes it
-	ids    map[string]bool    // tool call ids handed out
-	open   map[string]string  // calls of the agent's own conversation without a result yet: id to tool
-	calls  map[string]*answer // answers by the id of their first call
-	texts  map[string]*answer // answers without a call by their text
+	cause  error             // the limit that ended it
+	failed error             // why the last turn of the agent's own conversation failed
+	noted  bool              // a failure was told in a note since that conversation last had an answer
+	down   time.Time         // since when the model does not answer; zero: it did
+	last   string            // the last text in that conversation, until Said takes it
+	ids    map[string]bool   // tool call ids handed out
+	open   map[string]string // calls of the agent's own conversation without a result yet: id to tool
+
+	answers map[string]*answer     // by the id of their first call
+	texts   map[string]*answer     // those without a call, by their text
+	given   map[string]*aiv1.Block // calls by the id that the agent knows
+	notes   map[string]string      // what Notes said of their results
 }
 
-// answer is what the model said, and the ids that its calls got.
+// answer is what the model said, and the ids that its calls got. The agent
+// does not know of calls to Options.Own: before are whole turns with nothing
+// else in them, own the results of those that stood beside its calls.
 type answer struct {
-	msg *aiv1.Message
-	ids []string
+	msg    *aiv1.Message
+	ids    []string
+	before []*aiv1.Message
+	own    []*aiv1.Block
 }
 
 // Ask serves the model of l, with the limits of o in front of l's own Check.
@@ -155,7 +176,8 @@ func Ask(ctx context.Context, s *ai.Service, l *ai.Loop, o Options) (*Gateway, e
 // New serves line until ctx ends.
 func New(ctx context.Context, line Asker, model string, o Options) *Gateway {
 	return &Gateway{Token: prefix + rand.Text(), Model: model, ctx: ctx, o: o, line: line, slots: make(chan struct{}, max(o.Limits.AtOnce, 1)),
-		run: strings.ToLower(rand.Text()[:8]), ids: map[string]bool{}, open: map[string]string{}, calls: map[string]*answer{}, texts: map[string]*answer{}}
+		run: strings.ToLower(rand.Text()[:8]), ids: map[string]bool{}, open: map[string]string{}, answers: map[string]*answer{}, texts: map[string]*answer{},
+		given: map[string]*aiv1.Block{}, notes: map[string]string{}}
 }
 
 // limitError ends the agent: asking again does not help.
@@ -266,19 +288,22 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else if err != nil {
 		return
 	}
-	req, err := g.read(Blot(body))
+	ctx, leaves := context.WithCancel(r.Context()) // the request, but not longer than the agent
+	defer leaves()
+	defer context.AfterFunc(g.ctx, leaves)()
+	req, err := g.read(ctx, Blot(body))
 	if errors.Is(err, errModel) {
 		refuse(w, http.StatusNotFound, "model_not_found", err.Error())
 	} else if err != nil {
 		refuse(w, http.StatusBadRequest, "invalid_request_error", fmt.Sprintf("%.500s", err))
 	} else {
-		g.answer(w, req)
+		g.answer(ctx, w, req)
 	}
 }
 
 // answer asks the model. The turn goes on to its end when the caller leaves or
 // stops reading: cut short, it would be used and not counted.
-func (g *Gateway) answer(w http.ResponseWriter, req *request) {
+func (g *Gateway) answer(ctx context.Context, w http.ResponseWriter, req *request) {
 	heard := false
 	if !req.helper {
 		for _, r := range req.results {
@@ -294,47 +319,108 @@ func (g *Gateway) answer(w http.ResponseWriter, req *request) {
 	if heard {
 		g.turns = 0
 	}
+	g.mu.Unlock()
+	if req.later != nil {
+		if req.later(); ctx.Err() != nil { // nobody reads the answer any more
+			return
+		}
+	}
+	out := &stream{w: w, id: "chatcmpl-" + rand.Text(), model: g.Model, at: time.Now().Unix(), wait: g.o.Limits.Write}
+	for all := (&answer{}); ; {
+		done, more := g.turn(ctx, req, out, all)
+		if done != nil {
+			out.end(done, g.line.PromptTokens(done.Usage))
+		}
+		if !more {
+			return
+		}
+	}
+}
+
+// turn asks the model once, for all. done is the end of the answer; more: the
+// model has only called tools of Options.Own, and goes on with what they said.
+func (g *Gateway) turn(ctx context.Context, req *request, out *stream, all *answer) (done *aiv1.Done, more bool) {
+	g.mu.Lock()
 	if !req.helper && g.cause == nil && g.o.Limits.Turns > 0 && g.turns >= g.o.Limits.Turns {
 		g.cause = ai.ErrTurns(g.o.Limits.Turns)
 	}
 	cause := g.cause
 	g.mu.Unlock()
 	if cause != nil {
-		refuse(w, http.StatusTooManyRequests, "insufficient_quota", told["insufficient_quota"])
-		return
+		out.fail(http.StatusTooManyRequests, "insufficient_quota", told["insufficient_quota"])
+		return nil, false
 	}
-	out := &stream{w: w, id: "chatcmpl-" + rand.Text(), model: g.Model, at: time.Now().Unix(), wait: g.o.Limits.Write}
-	var ids []string
+	first := true
 	done, err := g.line.Turn(g.ctx, ai.Request{System: req.system, Messages: ai.Mend(req.messages), Tools: req.tools, MaxTokens: req.maxTokens}, func(e ai.LoopEvent) {
+		if e.Type != "text" && e.Type != "tool_call" || g.isOwn(e.Tool) {
+			return
+		}
 		if e.Type == "tool_call" {
 			e.ToolID = g.handOut(e.ToolID, e.Tool, req.helper)
-			ids = append(ids, e.ToolID)
-		} else if e.Type != "text" {
-			return
+			all.ids = append(all.ids, e.ToolID)
 		}
 		if !req.helper {
 			g.o.Emit(e)
 		}
-		if e.Type == "text" {
-			out.delta(map[string]any{"content": e.Text})
-		} else {
-			out.call(len(ids)-1, e.ToolID, e.Tool, string(e.Input))
+		if e.Type == "tool_call" {
+			out.call(len(all.ids)-1, e.ToolID, e.Tool, string(e.Input))
+			return
 		}
+		if first && out.text.Len() > 0 { // its words before a tool of ours, which the agent does not see
+			out.say("\n\n")
+		}
+		first = false
+		out.say(e.Text)
 	})
 	if err != nil {
-		for _, r := range ids { // the agent throws a broken answer away
-			g.close(result{r, "Not run: the answer broke off before its end."}, true)
+		for _, id := range all.ids { // the agent throws a broken answer away
+			g.close(result{id: id, text: "Not run: the answer broke off before its end."}, true)
 		}
 		g.fail(req, out, err)
-		return
+		return nil, false
 	}
-	g.keep(done, ids, req.helper)
+	var own []*aiv1.Block
+	for _, b := range done.Message.GetContent() {
+		if b.Type == aiv1.BlockType_BLOCK_TYPE_TOOL_USE && g.isOwn(b.Name) {
+			own = append(own, b)
+		}
+	}
+	more = len(own) > 0 && len(all.ids) == 0 && done.StopReason == "tool_use"
+	g.keep(done, all, strings.TrimSpace(out.text.String()), req.helper, more)
 	if req.helper {
 		g.o.Used(ai.Tokens(done.Usage))
 	} else {
 		g.o.Emit(ai.TurnEvent(done))
 	}
-	out.end(done, g.line.PromptTokens(done.Usage))
+	if done.StopReason != "tool_use" { // cut off: what they ask for may be incomplete
+		return done, false
+	}
+	results := make([]*aiv1.Block, len(own))
+	for i, b := range own {
+		results[i] = &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT, ToolUseId: b.Id, Text: g.o.Call(ctx, b)}
+	}
+	if ctx.Err() != nil && len(own) > 0 {
+		return nil, false
+	}
+	if more {
+		turns := []*aiv1.Message{done.Message, {Role: "user", Content: results}}
+		all.before, req.messages = append(all.before, turns...), append(req.messages, turns...)
+		return nil, true
+	}
+	g.mu.Lock()
+	all.own = results
+	g.mu.Unlock()
+	return done, false
+}
+
+// calls are the tool calls of msg that the agent knows of.
+func (g *Gateway) calls(msg *aiv1.Message) (out []*aiv1.Block) {
+	for _, b := range msg.GetContent() {
+		if b.Type == aiv1.BlockType_BLOCK_TYPE_TOOL_USE && !g.isOwn(b.Name) {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 // tooLong is how a provider says that a conversation does not fit; an agent shortens it then.
@@ -432,16 +518,23 @@ func (g *Gateway) handOut(id, tool string, helper bool) string {
 	return id
 }
 
-// keep remembers an answer as the provider gave it.
-func (g *Gateway) keep(done *aiv1.Done, ids []string, helper bool) {
-	a, text := &answer{done.Message, ids}, strings.TrimSpace(ai.Text(done.Message))
+// keep remembers an answer as the provider gave it. said is all that the agent
+// read of it; more: it is not over.
+func (g *Gateway) keep(done *aiv1.Done, a *answer, said string, helper, more bool) {
+	a.msg = done.Message
+	text := strings.TrimSpace(ai.Text(done.Message))
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.down = time.Time{}
-	if len(ids) > 0 {
-		g.calls[ids[0]] = a
-	} else if text != "" {
-		g.texts[text] = a
+	for i, b := range g.calls(done.Message) {
+		if i < len(a.ids) {
+			g.given[a.ids[i]] = b
+		}
+	}
+	if len(a.ids) > 0 {
+		g.answers[a.ids[0]] = a
+	} else if said != "" && !more {
+		g.texts[said] = a
 	}
 	if helper {
 		return

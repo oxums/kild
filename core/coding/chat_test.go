@@ -38,6 +38,9 @@ type talk struct {
 	shown []ai.LoopEvent // live
 }
 
+// settings of the project before the workspace of newTalkOn starts (newTalkSet).
+var settings map[string]any
+
 func newTalk(t *testing.T, turns ...aifake.Turn) *talk {
 	t.Helper()
 	return newTalkOn(t, nil, turns...)
@@ -51,7 +54,7 @@ func newTalkOn(t *testing.T, box *played, turns ...aifake.Turn) *talk {
 		_, machine = newNode(t, box)
 	}
 	k := &talk{bench: newBench(t, turns...), asked: make(chan *aiv1.StreamRequest, 100), lets: make(chan error, 100)}
-	k.parts.machine = machine
+	k.parts.machine, k.parts.noPause = machine, box != nil && box.noPause
 	k.Publish = func(e domain.Event) {
 		var v ai.LoopEvent
 		if json.Unmarshal(e.Payload, &v) == nil && e.Kind == "coding.task.event" {
@@ -79,6 +82,9 @@ func newTalkOn(t *testing.T, box *played, turns ...aifake.Turn) *talk {
 		}
 	}
 	k.model.Store(&hook)
+	for key, v := range settings {
+		k.set(key, v)
+	}
 	task, err := k.Submit(k.ctx, k.env, "usr_test", NewTask{Prompt: "do it", Repository: "acme/web"})
 	if err != nil {
 		t.Fatal(err)
@@ -411,12 +417,16 @@ func TestChatNeverStarted(t *testing.T) {
 // restarts puts a new service in the place of the old one, as a restart of Kild does.
 func (k *talk) restarts() *record {
 	k.t.Helper()
+	k.restart()
+	return k.rests(StateIdle)
+}
+
+func (k *talk) restart() {
 	k.Stop()
-	s := New(&Service{Store: k.Store, Config: k.cfg, AI: k.AI, Sandboxes: k.Sandboxes, Sources: k.forge, Log: k.Log})
+	s := New(&Service{Store: k.Store, Config: k.cfg, AI: k.AI, Sandboxes: k.Sandboxes, Sources: k.forge, Log: k.Log, Lookup: k.Lookup, Own: k.Own})
 	k.t.Cleanup(s.Stop)
 	s.Start(k.ctx)
 	k.Service = s
-	return k.rests(StateIdle)
 }
 
 // A restart breaks the answer off. The next one still knows the task, and the page the files that changed.
@@ -473,7 +483,7 @@ func TestChatStopAsItBegins(t *testing.T) {
 func TestChatEgressNote(t *testing.T) {
 	try := aifake.Turn{ToolCalls: []aifake.ToolCall{call("run", map[string]string{"command": "cat Failed to connect to evil.example port 443: Connection refused"})}}
 	b := newBench(t, try, aifake.Turn{Text: "Blocked."}, try, aifake.Turn{Text: "Blocked again."})
-	b.set("coding.egress.enforce", "always")
+	b.set("coding.access.mode", "never")
 	task, err := b.Submit(b.ctx, b.env, "usr_test", NewTask{Prompt: "do it", Repository: "acme/web"})
 	if err != nil {
 		t.Fatal(err)

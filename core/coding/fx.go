@@ -216,7 +216,8 @@ func (s *Service) findFx(ctx context.Context, r *record) (*fxBox, error) {
 
 // withFx lets fx do the work. done is false when it is not to, or did nothing
 // at all: Kild's own agent does it then.
-func (s *Service) withFx(ctx context.Context, env Env, r *record, t *transcript, l *ai.Loop, text string) (done bool, err error) {
+func (s *Service) withFx(ctx context.Context, w *atWork, l *ai.Loop, text string) (done bool, err error) {
+	env, r, t := w.env, w.r, w.t
 	want := SetAgent.Get(s.Config, env.chain())
 	if want == "kild" {
 		return false, nil
@@ -379,6 +380,10 @@ func (f *fxRun) do(ctx context.Context) error {
 	if f.r.origin != nil {
 		rules += systemAutomation
 	}
+	var own []*aiv1.Tool
+	if s.asksPeople(f.env, f.r) {
+		rules, own = rules+systemAccess, []*aiv1.Tool{accessTool}
+	}
 	alive := func() { // each turn is activity, as a command of Kild's own agent is: it refills the sandbox's time
 		if _, err := s.Sandboxes.KeepAlive(context.WithoutCancel(ctx), f.r.SandboxID); err != nil {
 			s.Log.Debug("coding: keeping fx's sandbox", "task", f.r.ID, "err", err)
@@ -389,11 +394,9 @@ func (f *fxRun) do(ctx context.Context) error {
 		Limits: gateway.Limits{AtOnce: atOnce, Body: int64(SetFxBody.Get(s.Config, config.Instance)), Write: f.silence, Tokens: uint64(SetFxTokens.Get(s.Config, chain)), //nolint:gosec // ranged
 			CostMicros: uint64(SetFxUSD.Get(s.Config, chain) * 1e6), Turns: ai.SetMaxTurns.Get(s.Config, chain), Retry: SetFxRetry.Get(s.Config, chain)},
 		Rules: rules, Helper: fxHelps, Asks: f.asks,
-		Note: func(tool, result string) string {
-			if text := shellSaid(result); tool == "web_fetch" || tool == "shell" && !strings.HasPrefix(text, "exit 0\n") {
-				return egressNote(f.r.Allow, "", text)
-			}
-			return ""
+		Notes: f.notes, Own: own, Call: func(ctx context.Context, call *aiv1.Block) string {
+			said, _ := s.requests(ctx, f.work(), call)
+			return said
 		},
 		Emit: func(e ai.LoopEvent) {
 			if e.Tool == "shell" {
@@ -501,6 +504,59 @@ func (f *fxRun) do(ctx context.Context) error {
 	return f.end(ctx, code, err, tail(gateway.Blot(string(errs)), 2000))
 }
 
+// work is what a question of fx belongs to.
+func (f *fxRun) work() *atWork {
+	return &atWork{env: f.env, r: f.r, t: f.t, state: StateWorking, message: "The agent is working.", still: f.still, keeps: func() { // under mu, by still
+		if f.heard > 0 {
+			f.r.Session, f.r.Heard = f.session, f.heard
+		}
+		f.r.keeps(f.l.Messages)
+	}}
+}
+
+// notes says what kept fx's commands from the network, and asks a person for the hosts (access.go): later waits for them.
+func (f *fxRun) notes(ctx context.Context, results []gateway.Result) (notes []string, later func() []string) {
+	s, w := f.s, f.work()
+	all, _ := s.asks(ctx, f.r.ID)
+	notes, open := make([]string, len(results)), make([][]string, len(results))
+	for i, res := range results {
+		text := shellSaid(res.Text)
+		if res.Tool == "web_fetch" && len(text) > 4096 || res.Tool == "shell" && strings.HasPrefix(text, "exit 0\n") || res.Tool != "web_fetch" && res.Tool != "shell" { // that long it is a page, whose words are not a failure
+			continue
+		}
+		if !res.New { // the same words as then, or the model reads all of it anew
+			mine := slices.DeleteFunc(slices.Clone(all), func(a ask) bool { return a.Call != res.ID })
+			if notes[i] = told(mine, false); len(mine) > 0 {
+				continue
+			}
+		}
+		var in struct{ Command, URL string }
+		_ = json.Unmarshal(res.Input, &in)
+		hosts, note := s.missed(ctx, f.r, firstNonEmpty(in.Command, in.URL), text)
+		more := ""
+		if res.New {
+			more, open[i] = s.ask(ctx, w, want{call: res.ID, command: firstNonEmpty(in.Command, in.URL), hosts: hosts})
+		} else if len(hosts) > 0 {
+			more = offList(hosts)
+		}
+		notes[i] = strings.TrimSpace(note + "\n" + more)
+	}
+	ids := slices.Concat(open...)
+	if len(ids) == 0 {
+		return notes, nil
+	}
+	return notes, func() []string {
+		s.waits(ctx, w, ids)
+		more := make([]string, len(results))
+		for i := range results {
+			if len(open[i]) > 0 {
+				more[i] = s.tells(w, open[i])
+			}
+		}
+		return more
+	}
+}
+
 // hearsUser gives fx what the user says from now on, until enough is called.
 func (f *fxRun) hearsUser(ctx context.Context) (enough func()) {
 	defer f.s.flip(f.r.ID)()
@@ -577,7 +633,7 @@ func shellSaid(result string) string {
 	if r.Cut {
 		*r.Output += "\n…"
 	}
-	return strings.TrimRight(head+"\n"+*r.Output, "\n") + result[dec.InputOffset():] // what follows is Kild's (egressNote)
+	return strings.TrimRight(head+"\n"+*r.Output, "\n") + result[dec.InputOffset():] // what follows is Kild's (notes)
 }
 
 // fxSession is the name of a session, far longer than fx's own are: it is kept with the task.

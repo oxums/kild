@@ -21,6 +21,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry"
@@ -28,7 +29,7 @@ import (
 
 func init() {
 	for _, e := range []notify.EventType{
-		{Name: "memory.pressure", Group: "Memory", Title: "Service stopped to protect the host", Description: "The host ran short of memory and Kild put a lower-priority service to sleep before the kernel started killing processes.", Severity: notify.Warning},
+		{Name: "memory.pressure", Group: "Memory", Title: "Service stopped to protect the host", Description: "The host ran short of memory and Kild put a lower-priority service to sleep before the kernel started killing processes. When none would help, admins hear what uses the memory.", Severity: notify.Warning},
 		{Name: "memory.over_limit", Group: "Memory", Title: "Service held over its memory limit", Description: "A service with an OOM kill threshold stayed above its memory limit (slowed down, not killed) for memory.over_limit.warn_after.", Severity: notify.Warning},
 	} {
 		notify.RegisterEvent(e)
@@ -40,6 +41,9 @@ func (s *Server) memoryNotify(ctx context.Context, event, projectID, envID, resI
 		return
 	}
 	link := "/p/" + projectID + "/e/" + envID + "?service=" + resID
+	if projectID == "" { // about the machine, for the admins
+		link = "/settings/nodes"
+	}
 	if err := s.p2.notify.Send(context.WithoutCancel(ctx), notify.Notification{Event: event, Severity: notify.Warning, Title: title, Body: body, Link: link,
 		ProjectID: projectID, EnvironmentID: envID, ResourceID: resID, DedupKey: event + ":" + resID + ":" + title}); err != nil {
 		s.log.Warn("memory notification not sent", "event", event, "err", err)
@@ -48,10 +52,11 @@ func (s *Server) memoryNotify(ctx context.Context, event, projectID, envID, resI
 
 // HostMemoryView is the host's memory and the pressure policy's view of it.
 type HostMemoryView struct {
-	Host      deploy.HostMemory       `json:"host"`
-	Pressured string                  `json:"pressured,omitempty" doc:"Why the host counts as short of memory now; empty when it does not."`
-	Error     string                  `json:"error,omitempty" doc:"Why host memory cannot be read here (not Linux, no /proc)."`
-	Order     []deploy.PressureVictim `json:"order" doc:"The services that would be put to sleep, first first."`
+	Host      deploy.HostMemory `json:"host"`
+	Pressured string            `json:"pressured,omitempty" doc:"Why the host counts as short of memory now; empty when it does not. The same as reason while state is short."`
+	deploy.MemoryState
+	Error string                  `json:"error,omitempty" doc:"Why host memory cannot be read here (not Linux, no /proc)."`
+	Order []deploy.PressureVictim `json:"order" doc:"The services that would be put to sleep, first first."`
 }
 
 func (s *Server) registerMemory() {
@@ -59,17 +64,20 @@ func (s *Server) registerMemory() {
 		s.memoryNotify(ctx, "memory.pressure", projectID, envID, resID, title, body)
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-host-memory", Method: http.MethodGet, Path: "/v1/instance/memory", Tags: []string{"Memory"},
-		Summary: "Host memory and the pressure policy", Description: "Admins: this host's memory, its memory pressure (PSI), whether the pressure policy would act now, and the order services would be put to sleep in (memory.pressure.order)."},
+		Summary: "Host memory and the pressure policy", Description: "Admins: this host's memory and memory pressure (PSI), what Kild makes of it (fine, tight or short, and why), what was done to make room, and the order services would be put to sleep in (memory.pressure.order)."},
 		func(ctx context.Context, _ *struct{}) (*struct{ Body HostMemoryView }, error) {
 			if _, err := s.instanceAdmin(ctx, authz.Read); err != nil {
 				return nil, s.fail(err)
 			}
-			out := HostMemoryView{}
+			out := HostMemoryView{MemoryState: deploy.MemoryState{State: string(hostmem.Fine), Steps: []deploy.MemoryStep{}}}
 			h, err := deploy.ReadHostMemory()
 			if err != nil {
 				out.Error = err.Error()
 			} else {
-				out.Host, out.Pressured = h, s.deploy.Pressured(h)
+				out.Host, out.MemoryState = h, s.deploy.MemoryState(h)
+				if out.State == string(hostmem.Short) {
+					out.Pressured = out.Reason
+				}
 			}
 			if out.Order, err = s.deploy.PressureOrder(ctx); err != nil {
 				return nil, s.fail(err)

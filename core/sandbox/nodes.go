@@ -376,23 +376,75 @@ func (m *Manager) owners(ctx context.Context, n int) (ownerOf, error) {
 // usedBy says what a sandbox belongs to, and whether someone or something is
 // using it now: a session, a command, a hold, Run forever, its owner's work, or activity a moment ago.
 func (m *Manager) usedBy(owner ownerOf, r *record) (kind string, inUse bool) {
+	kind, inUse, _ = m.usedWithin(owner, r, link.SetDrainIdle.Get(m.cfg, config.Instance))
+	return kind, inUse
+}
+
+// usedWithin is usedBy with its own length of a moment, and for how long nobody used it.
+func (m *Manager) usedWithin(owner ownerOf, r *record, moment time.Duration) (kind string, inUse bool, quiet time.Duration) {
 	kind = "sandbox"
 	if k, busy := owner(r.Metadata); k != "" {
 		kind, inUse = k, busy
 	}
 	if !r.uses() || inUse {
-		return kind, inUse && r.uses()
+		return kind, inUse && r.uses(), 0
 	}
 	if r.State != StateRunning {
-		return kind, true // half-way through something
+		return kind, true, 0 // half-way through something
 	}
 	now := m.o.Now()
 	c := m.clockAt(r, now)
-	quiet := time.Duration(c.BaseMs-c.BaseLeftMs) * time.Millisecond // the base refills with every use, so this is at most the time since
+	quiet = time.Duration(c.BaseMs-c.BaseLeftMs) * time.Millisecond // the base refills with every use, so this is at most the time since
 	m.mu.Lock()
 	busy := m.attached[r.ID] > 0 || m.commands[r.ID] > 0
 	m.mu.Unlock()
-	return kind, busy || c.Held || r.RunForever || quiet < link.SetDrainIdle.Get(m.cfg, config.Instance)
+	return kind, busy || c.Held || r.RunForever || quiet < moment, quiet
+}
+
+// LongestIdle finds the sandbox on the server's own machine that nobody has used
+// for longest, at least idle, and how to pause it if that is still so (D418). One
+// whose timeout deletes it, or that somebody gave more time, is left alone. nil: there is none.
+func (m *Manager) LongestIdle(ctx context.Context, idle time.Duration) (name string, pause func(context.Context) error) {
+	recs, err := all[record](ctx, m.st, KindSandbox, nil)
+	if err != nil {
+		m.log.Warn("sandbox: listing sandboxes", "err", err)
+		return "", nil
+	}
+	recs = slices.DeleteFunc(recs, func(r *record) bool { return r.State != StateRunning || nodeOf(r.Backend) != "" })
+	free := func(owner ownerOf, r *record) (bool, time.Duration) {
+		_, inUse, quiet := m.usedWithin(owner, r, idle)
+		return r.State == StateRunning && !inUse && !r.DeleteOnTimeout && m.clockAt(r, m.o.Now()).ExtraLeftMs == 0 && m.checkpoints(ctx, r.Backend), quiet
+	}
+	owner, err := m.owners(ctx, len(recs))
+	if err != nil {
+		m.log.Warn("sandbox: asking whose the sandboxes are", "err", err)
+		return "", nil
+	}
+	var best *record
+	var longest time.Duration
+	for _, r := range recs {
+		if ok, quiet := free(owner, r); ok && quiet >= longest {
+			best, longest = r, quiet
+		}
+	}
+	if best == nil {
+		return "", nil
+	}
+	return best.Name, func(ctx context.Context) error {
+		unlock, ok := m.tryLock(best.ID)
+		if !ok {
+			return problem(409, "conflict", "It is in use", "Something else is done with this sandbox now.")
+		}
+		defer unlock()
+		rec, err := m.load(ctx, m.st, best.ID)
+		if err != nil {
+			return err
+		}
+		if ok, _ := free(owner, rec); !ok {
+			return problem(409, "conflict", "It is in use", "Somebody used this sandbox a moment ago.")
+		}
+		return m.pause(ctx, rec)
+	}
 }
 
 // ClearNode pauses what runs on a node: what nobody uses, or with force

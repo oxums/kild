@@ -315,6 +315,8 @@ type Devboxes struct {
 	NodeImage func(id, image string) (string, error)
 	// Build builds a Dockerfile and answers the image; nil: Dockerfiles are refused with the fix.
 	Build func(ctx context.Context, b DevBuild) (string, error)
+	// WaitForMemory waits before a prebuild while the server is short of memory, and says so once. nil: it never is.
+	WaitForMemory func(ctx context.Context, say func(why string))
 	// Vars opens a service's variables (its running deployment's).
 	Vars func(ctx context.Context, envID, resourceID string) (map[string]string, error)
 	// Allowed reports whether a person may still use an environment (membership, D294).

@@ -134,7 +134,8 @@ func (s *Server) devboxes() *coding.Devboxes { return s.devbx }
 func (s *Server) initDevboxes() {
 	comps := s.deploy.Components()
 	s.devbx = coding.NewDevboxes(&coding.Devboxes{Store: s.st, Config: s.cfg, Boxes: s.sbx(), Sources: aiComps{s}, Log: s.log.With("area", "devbox"),
-		Volumes: func(id string) (volumev1connect.VolumeServiceClient, error) { return comps.Volume(id) },
+		Volumes:       func(id string) (volumev1connect.VolumeServiceClient, error) { return comps.Volume(id) },
+		WaitForMemory: func(ctx context.Context, say func(string)) { _, _ = s.deploy.WaitForMemory(ctx, say) },
 		VolumeDriver: func(ctx context.Context, envID string) (string, error) {
 			e, err := s.st.GetEnvironment(ctx, envID)
 			if err != nil {

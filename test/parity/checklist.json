@@ -2174,6 +2174,17 @@
       "note": "The Waking page itself is tested in core/activator and, behind Kild Access with the embedded Caddy, in plugins/ingress/caddy: kild dev's fake ingress routes no traffic. A pulled image and the prune need a real backend."
     },
     {
+      "id": "runops.memory-ladder",
+      "title": "Short of memory: the server says whether it is fine, tight or short and why, what it did to make room, and who would sleep with what that frees",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P4",
+      "area": "runops",
+      "status": "active",
+      "issue": "OXU-689",
+      "go": "TestHostMemoryState",
+      "note": "The decision is tested on recorded machines in core/hostmem (TestSeries), what the engine does about it in core/deploy (TestMemoryLadder), and the kernel's part in just test-root memory."
+    },
+    {
       "id": "workflows.run",
       "title": "Durable workflows: Kild finds the workflows of an app, a run waits for an event and goes on after the app died meanwhile, without a lost step or a used-up try, starting twice with one key is one run, and nobody but Kild may call them",
       "row": "Serverless mode, cron jobs, pre-deploy command",

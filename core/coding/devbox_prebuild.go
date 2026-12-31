@@ -315,7 +315,7 @@ func (d *Devboxes) RequestPrebuild(ctx context.Context, env DevEnv, t PrebuildTa
 		return nil, err
 	}
 	key := pbKey(env.ProjectID, t.Repository, t.Branch)
-	ctx2, cancel := context.WithTimeout(d.base, SetDevCreateTimeout.Get(d.Config, env.chain()))
+	ctx2, cancel := context.WithCancel(d.base)
 	run := &pbRun{id: p.ID, cancel: cancel, done: make(chan struct{})}
 	d.mu.Lock()
 	prev := d.pb[key]
@@ -339,7 +339,18 @@ func (d *Devboxes) RequestPrebuild(ctx context.Context, env DevEnv, t PrebuildTa
 		if prev != nil {
 			<-prev.done // one prebuild per branch at a time
 		}
-		d.buildPrebuild(ctx2, env, p.ID)
+		if d.WaitForMemory != nil {
+			d.WaitForMemory(ctx2, func(why string) {
+				waits := *p
+				waits.Message = why
+				if err := d.savePrebuild(ctx2, &waits); err != nil {
+					d.Log.Warn("devbox: a prebuild's page does not say that it waits for memory", "prebuild", p.ID, "err", err)
+				}
+			})
+		}
+		ctx3, stop := context.WithTimeout(ctx2, SetDevCreateTimeout.Get(d.Config, env.chain()))
+		defer stop()
+		d.buildPrebuild(ctx3, env, p.ID)
 	}()
 	return p, nil
 }
@@ -364,7 +375,9 @@ func (d *Devboxes) buildPrebuild(ctx context.Context, env DevEnv, id string) {
 		}
 		return d.savePrebuild(bg, p)
 	}
-	err = d.prebuildSteps(x, p)
+	if err = ctx.Err(); err == nil { // else a newer push came while it waited
+		err = d.prebuildSteps(x, p)
+	}
 	switch {
 	case err == nil:
 	case ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled):

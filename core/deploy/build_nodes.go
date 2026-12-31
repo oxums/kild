@@ -66,14 +66,35 @@ func (e *Engine) choose(ctx context.Context, in build.IsolatedBuild, builder str
 	here := func() error {
 		return e.isolate(ctx, in, builder, b, req, func() error { return run(b) }, unknown)
 	}
-	if !e.builders.Offers() {
+	offers := e.builders.Offers()
+	if !offers && e.memoryShort() == "" {
 		return here()
 	}
 	if _, forge := e.builds(builder); forge != "" {
 		return here()
 	}
+	if !offers {
+		if err := jobs.Aside(ctx, func() error { return e.waitToBuild(ctx, in, build.Place{}) }); err != nil {
+			return err
+		}
+		return here()
+	}
 	j := e.buildJob(in, builder, b, req, unknown)
-	j.Server, j.Node = here, run
+	var on build.Place
+	if in.At != nil {
+		j.At = func(p build.Place) {
+			if p.Node == placement.Server {
+				on = p
+			}
+			in.At(p)
+		}
+	}
+	j.Server, j.Node = func() error {
+		if err := e.waitToBuild(ctx, in, on); err != nil {
+			return err
+		}
+		return here()
+	}, run
 	return jobs.Aside(ctx, func() error { return e.builders.Build(ctx, j) }) // it waits in a queue of its own, and others do the work
 }
 
@@ -109,6 +130,11 @@ func (c *buildClock) run(on bool) {
 // answers where that was.
 func (e *Engine) placed(ctx context.Context, d *domain.Deployment, snap *Snapshot, c *buildClock) (at func(build.Place), over func() *BuiltOn) {
 	d = &domain.Deployment{ID: d.ID, ResourceID: d.ResourceID, EnvironmentID: d.EnvironmentID} // the rest is changed while this is asked
+	// The server started again while it waited.
+	if snap.BuiltOn != nil && snap.BuiltOn.Wait != "" {
+		snap.BuiltOn = nil
+		e.saveBuiltOn(ctx, d.ID, nil)
+	}
 	window := setPullSpeedWindow.Get(e.cfg, e.chain(snap.ProjectID, ""))
 	var mu sync.Mutex
 	var sending *pullTracker
@@ -138,7 +164,9 @@ func (e *Engine) placed(ctx context.Context, d *domain.Deployment, snap *Snapsho
 			mu.Lock()
 			defer mu.Unlock()
 			c.run(p.Wait == "")
-			on = &BuiltOn{Node: p.Node, Name: p.Name, Architecture: p.Arch, Emulated: p.Emulated, Wait: p.Wait}
+			if on = nil; p != (build.Place{}) { // else it waited for memory, and there is one machine only
+				on = &BuiltOn{Node: p.Node, Name: p.Name, Architecture: p.Arch, Emulated: p.Emulated, Wait: p.Wait}
+			}
 			e.saveBuiltOn(ctx, d.ID, on)
 			return
 		}

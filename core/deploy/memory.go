@@ -11,6 +11,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/hostmem"
 )
 
 // Memory policy (P2b, docs/17 "Memory pressure policy" and "OOM kill
@@ -140,12 +141,17 @@ func (e *Engine) isPreview(ctx context.Context, envID string) bool {
 
 // planMemory resolves a deployment's memory settings.
 func (e *Engine) planMemory(ctx context.Context, snap *Snapshot, envID string) memoryPlan {
+	return e.memoryPlanIn(snap, envID, func() bool { return e.isPreview(ctx, envID) })
+}
+
+// memoryPlanIn is planMemory for who knows whether it is a PR environment.
+func (e *Engine) memoryPlanIn(snap *Snapshot, envID string, preview func() bool) memoryPlan {
 	ms := memoryOf(snap.Resource)
 	chain := e.chain(snap.ProjectID, envID)
 	p := memoryPlan{Priority: ms.MemoryPriority, Limit: uint64(max(0, ms.MemoryLimit))}
 	if p.Priority == "" || p.Priority == "auto" {
 		p.Priority = setPriorityDefault.Get(e.cfg, chain)
-		if e.isPreview(ctx, envID) {
+		if preview() {
 			p.Priority = setPriorityPreview.Get(e.cfg, chain)
 		}
 	}
@@ -166,7 +172,7 @@ func (e *Engine) planMemory(ctx context.Context, snap *Snapshot, envID string) m
 		case err != nil:
 			p.KillAtErr = fmt.Errorf("%w. Fix Kill at in Settings → Resources", err)
 		case k <= p.Limit:
-			p.KillAtErr = fmt.Errorf("the kill line %s is not above the memory limit %s; set Kill at higher (e.g. +25%%) in Settings → Resources", humanBytes(k), humanBytes(p.Limit))
+			p.KillAtErr = fmt.Errorf("the kill line %s is not above the memory limit %s; set Kill at higher (e.g. +25%%) in Settings → Resources", hostmem.Size(k), hostmem.Size(p.Limit))
 		default:
 			p.KillAt = k
 		}
@@ -204,14 +210,4 @@ func (e *Engine) runtimeEnv(p memoryPlan, env map[string]string) {
 		env["JAVA_TOOL_OPTIONS"] = strings.TrimSpace(jo + " -XX:MaxRAM=" + strconv.FormatUint(p.Limit, 10))
 	}
 	set("DOTNET_GCHeapHardLimit", "0x"+strconv.FormatUint(pct(setDotnetPercent), 16))
-}
-
-func humanBytes(b uint64) string {
-	switch {
-	case b >= 1<<30:
-		return strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.2f", float64(b)/(1<<30)), "0"), ".") + " GiB"
-	case b >= 1<<20:
-		return strconv.FormatUint(b>>20, 10) + " MiB"
-	}
-	return strconv.FormatUint(b, 10) + " bytes"
 }

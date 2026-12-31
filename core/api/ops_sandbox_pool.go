@@ -34,7 +34,7 @@ type SandboxPoolSet struct {
 func (s *Server) poolMemory(node string) (free, total uint64, ok bool) {
 	if node == "" {
 		h, err := deploy.ReadHostMemory()
-		return h.AvailableBytes, h.TotalBytes, err == nil && h.TotalBytes > 0
+		return h.Room(0), h.TotalBytes, err == nil && h.TotalBytes > 0
 	}
 	places, _ := s.nodes.Places()
 	for _, p := range places {

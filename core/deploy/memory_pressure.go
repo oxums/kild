@@ -1,10 +1,14 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -12,37 +16,41 @@ import (
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
-// Host memory pressure (docs/17 "Memory pressure policy"): before the kernel
-// starts killing processes, Kild puts the least important services to sleep,
-// one at a time. Pressure is MemAvailable under a share of the host's memory
-// (after the memory reserved for Kild), or memory PSI "full" avg10 over a
-// threshold, held for a while: the triggers of systemd-oomd
-// (ManagedOOMMemoryPressureLimit=, …DurationSec=, freedesktop.org
-// systemd-oomd.service(8)) and Facebook's oomd, with sleeping instead of
-// killing. The order is memory.pressure.order: services over their soft
-// limit first, then low, then normal priority; never critical. Inside a
-// class PR environments go first, then the largest users. Each action is in
-// the activity feed and notified ("Stopped X to protect …").
+// Host memory pressure (docs/17 "Memory pressure policy", D417, D418): before
+// the kernel starts killing processes, Kild makes room, gentlest first, and in
+// the end puts the least important service to sleep, one at a time.
 //
-// shortcut: reads the host this server runs on; workloads on remote agents
-// are protected by their own kernel only. Upgrade when agents report memory
-// pressure (kild.agent) and the loop runs per node.
+// core/hostmem decides, from the readings of the last minute: whether the
+// machine is short (little room and somebody who waits, or room that is about to
+// run out), what to try, and who sleeps. This file gives it the numbers and does
+// what it says (memory_ladder.go). The triggers are those of systemd-oomd
+// (freedesktop.org systemd-oomd.service(8)) and of Facebook's oomd, which also
+// asks for two signs at once, with sleeping instead of killing. Each action is
+// in the activity feed and notified.
+//
+// shortcut: this server's own machine only; workloads on nodes are protected by
+// their kernel alone. Upgrade when agents take the readings (docs/36 `swap`, part 2).
 
 var (
 	setPressureOn = config.NewBool("memory.pressure.enabled", true, memGroup,
-		config.Desc("Protect the host from memory pressure", "When the host runs short of memory, put the least important services to sleep before the kernel kills processes."))
-	setPressureEvery = config.NewDuration("memory.pressure.check_interval", 10*time.Second, memGroup, config.IsAdvanced(),
-		config.Desc("Memory pressure check", "How often host memory and pressure are read."), config.UnitOf("ms"), config.Range(1000, 600_000))
+		config.Desc("Protect the host from memory pressure", "When the host runs short of memory, make room before the kernel kills processes: take back memory nobody uses, pause unused sandboxes, and in the end put the least important service to sleep."))
+	setPressureEvery = config.NewDuration("memory.pressure.check_interval", 2*time.Second, memGroup, config.IsAdvanced(),
+		config.Desc("Memory pressure check", "How often host memory and pressure are read. That takes far less than a millisecond, and a leak can fill a machine within seconds."), config.UnitOf("ms"), config.Range(1000, 600_000))
+	setPressureStep = config.NewDuration("memory.pressure.step_interval", 10*time.Second, memGroup, config.IsAdvanced(),
+		config.Desc("Between steps", "While the host has little memory left, how long one step, such as taking back unused memory, has to show before the next one. Steps come sooner when memory runs out before that."), config.UnitOf("ms"), config.Range(1000, 600_000))
 	setPressureAvail = config.NewInt("memory.pressure.available_percent", 5, memGroup, config.UnitOf("%"), config.Range(0, 90),
-		config.Desc("Low memory threshold", "Pressure when available memory (MemAvailable, minus the memory reserved for Kild) drops under this share of the host's memory. 0: off."))
+		config.Desc("Low memory threshold", "Little room: when what programs can still get (MemAvailable and what ZFS gives back, less the memory reserved for Kild) is under this share of the host's memory. A service sleeps only if programs also wait for memory, or if it is about to run out. 0: off."))
 	setPressurePSI = config.NewFloat("memory.pressure.psi_full_percent", 20, memGroup, config.UnitOf("%"), config.Range(0, 100),
-		config.Desc("Memory stall threshold", "Pressure when every task waited on memory for more than this share of the last 10 s (PSI full avg10). 0: off."))
+		config.Desc("Memory stall threshold", "Every task waited on memory for more than this share of the last 10 s (PSI full avg10). With room left, this has to last for memory.pressure.stall_sustain. 0: off."))
 	setPressureHold = config.NewDuration("memory.pressure.sustain", 30*time.Second, memGroup,
-		config.Desc("Pressure must last", "How long pressure must hold before a service is put to sleep (systemd-oomd waits 30 s)."), config.UnitOf("ms"), config.Range(0, 3_600_000))
+		config.Desc("Pressure must last", "How long the host must be short before a service is put to sleep (systemd-oomd waits 30 s). Sooner when memory runs out before that."), config.UnitOf("ms"), config.Range(0, 3_600_000))
+	setPressureFast = config.NewDuration("memory.pressure.sustain_fast", 10*time.Second, memGroup, config.IsAdvanced(),
+		config.Desc("When memory runs out", "How long the host must be short instead of memory.pressure.sustain when its memory will be used up within that time. A build that takes a lot for some seconds is over by then."), config.UnitOf("ms"), config.Range(0, 3_600_000))
 	setPressureCool = config.NewDuration("memory.pressure.cooldown", time.Minute, memGroup,
 		config.Desc("Between actions", "After putting a service to sleep, wait this long for memory to come back before the next one."), config.UnitOf("ms"), config.Range(1000, 3_600_000))
 	setPressureOrder = config.NewString("memory.pressure.order", "over_limit,low,normal", memGroup,
@@ -52,81 +60,116 @@ var (
 	setKildOOMScore = config.NewInt("memory.reserve.kild_oom_score_adj", -900, memGroup, config.IsAdvanced(), config.Range(-1000, 0), config.NeedsRestart(),
 		config.Desc("Kild's kill priority", "oom_score_adj of the Kild server: the kernel kills it last. Lowering it needs root or CAP_SYS_RESOURCE."))
 	setPressureStats = config.NewDuration("memory.pressure.stats_timeout", 10*time.Second, memGroup, config.IsAdvanced(),
-		config.Desc("Memory use read timeout", "How long reading the services' memory use may take when choosing who sleeps."), config.UnitOf("ms"), config.Range(500, 120_000))
+		config.Desc("Memory use read timeout", "How long reading the services' memory use, or taking memory back from them, may take."), config.UnitOf("ms"), config.Range(500, 120_000))
+	setPressureSome = config.NewFloat("memory.pressure.psi_some_percent", 10, memGroup, config.IsAdvanced(), config.UnitOf("%"), config.Range(0, 100),
+		config.Desc("Memory wait threshold", "With little room, the host is short when some task waited on memory for this share of the last 10 s (PSI some avg10). 0: only the stall threshold counts."))
+	setPressureCritical = config.NewInt("memory.pressure.critical_percent", 2, memGroup, config.IsAdvanced(), config.UnitOf("%"), config.Range(0, 50),
+		config.Desc("Critical memory", "Below this share of the host's memory (on a small host memory.pressure.critical_bytes), with no swap left that services may use, a service sleeps at once: the kernel would kill next. 0: off."))
+	setPressureCriticalBytes = config.NewInt("memory.pressure.critical_bytes", 128<<20, memGroup, config.IsAdvanced(), config.UnitOf("bytes"), config.Range(0, 64<<30),
+		config.Desc("Critical memory at least", "The critical line is not below this, since 2% of a small host is next to nothing, and not above memory.pressure.available_percent."))
+	setPressureCoolCritical = config.NewDuration("memory.pressure.critical_cooldown", 15*time.Second, memGroup, config.IsAdvanced(), config.UnitOf("ms"), config.Range(0, 3_600_000),
+		config.Desc("Between actions when it is critical", "Below the critical line the next service sleeps this long after the last one stopped, not after memory.pressure.cooldown."))
+	setPressureAtLimit = config.NewInt("memory.pressure.at_limit_percent", 90, memGroup, config.IsAdvanced(), config.UnitOf("%"), config.Range(1, 100),
+		config.Desc("At its own limit", "A service that waits for memory and holds this share of its own memory limit waits because of that limit. No other service sleeps for it."))
+	setPressureRefresh = config.NewDuration("memory.pressure.refresh_interval", time.Minute, memGroup, config.IsAdvanced(), config.UnitOf("ms"), config.Range(0, 24*3_600_000),
+		config.Desc("Keep memory use known", "How often the services' memory use is read while the host is fine. That is what counts when a container component does not answer any more on a host that is out of memory. 0: only when memory is low."))
+	setPressureAhead = config.NewDuration("memory.pressure.lookahead", 10*time.Minute, memGroup, config.IsAdvanced(), config.UnitOf("ms"), config.Range(0, 24*3_600_000),
+		config.Desc("Look ahead", "With little room, the host also counts as short when memory and swap will be used up within this time at their present pace. 0: off."))
+	setPressureStall = config.NewDuration("memory.pressure.stall_sustain", time.Minute, memGroup, config.IsAdvanced(), config.UnitOf("ms"), config.Range(0, 3_600_000),
+		config.Desc("Stall must last", "With room left, how long every task must wait on memory before a service is put to sleep."))
+	setPressureGain = config.NewInt("memory.pressure.min_gain", 5, memGroup, config.IsAdvanced(), config.UnitOf("%"), config.Range(0, 100),
+		config.Desc("Least a sleep must free", "A service is put to sleep only when that frees this share of the host's memory, unless it is a leak, or one of many small services that free as much together. File cache does not count, since the kernel takes that back by itself."))
+	setPressureSpare = config.NewDuration("memory.pressure.spare", 10*time.Minute, memGroup, config.IsAdvanced(), config.UnitOf("ms"), config.Range(0, 7*24*3_600_000),
+		config.Desc("Leave a woken service alone", "A service that was put to sleep for memory and is awake again is not the next one for this long, if there is another. It doubles each time, up to memory.pressure.spare_max."))
+	setPressureOutside = config.NewDuration("memory.pressure.outside_wait", 10*time.Minute, memGroup, config.IsAdvanced(), config.UnitOf("ms"), config.Range(0, 7*24*3_600_000),
+		config.Desc("When something else takes the memory", "When what grows is a program outside Kild, or a service that never sleeps, one service makes room and the admins are told. No other service sleeps for this long, since that would only feed it."))
+	setPressureSpareMax = config.NewDuration("memory.pressure.spare_max", 24*time.Hour, memGroup, config.IsAdvanced(), config.UnitOf("ms"), config.Range(0, 30*24*3_600_000),
+		config.Desc("Leave it alone at most", "The most memory.pressure.spare grows to."))
+	setPressureBuilds = config.NewDuration("memory.pressure.build_wait", 10*time.Minute, memGroup, config.UnitOf("ms"), config.Range(0, 24*3_600_000),
+		config.Desc("Builds wait for memory", "While the host is short of memory, a build on it waits this long at most before it starts anyway. 0: builds never wait."))
+	setPressureSandbox = config.NewDuration("memory.pressure.sandbox_idle", 5*time.Minute, memGroup, config.IsAdvanced(), config.UnitOf("ms"), config.Range(0, 7*24*3_600_000),
+		config.Desc("Pause unused sandboxes", "Before a service sleeps, a sandbox that nobody has used for this long is paused, unless it is on Run forever. Its memory and files are kept."))
+	setReclaimOn = config.NewBool("memory.reclaim.enabled", true, memGroup,
+		config.Desc("Take back unused memory", "When the host has little memory left, ask the kernel to move what services have not used for long to swap, the least important services first. They run on. Needs swap, Linux 5.19 and a container component that can do it (c/container, not c/docker). Services with a memory limit use no swap, so nothing is taken from them."))
+	setReclaimStep = config.NewInt("memory.reclaim.step", 64<<20, memGroup, config.IsAdvanced(), config.UnitOf("bytes"), config.Range(1<<20, 4<<30),
+		config.Desc("Take back at a time", "How much of a service's unused memory is taken in one step. Between two steps Kild looks whether the service waits for it."))
+	setReclaimLow = config.NewInt("memory.reclaim.low_priority_steps", 4, memGroup, config.IsAdvanced(), config.Range(1, 64),
+		config.Desc("Take back more from low priority", "When that is not enough, services of low priority or over their soft limit give this many times memory.reclaim.step at once, also of what they use."))
+	setReclaimStall = config.NewFloat("memory.reclaim.stall_percent", 1, memGroup, config.IsAdvanced(), config.UnitOf("%"), config.Range(0, 100),
+		config.Desc("Stop when it waits", "No more is taken from a service that waited on memory for this share of the last 10 s."))
 )
 
 // PressureNotify tells people about a pressure action (core/notify via the API); nil: not notified.
+// Without a project it is for the people who run this Kild.
 var PressureNotify func(ctx context.Context, projectID, envID, resID, title, body string)
+
+// IdleSandbox finds the sandbox on this machine that nobody has used for longest,
+// at least idle, and how to pause it. nil: there is none (core/sandbox via the API).
+var IdleSandbox func(ctx context.Context, idle time.Duration) (name string, pause func(context.Context) error)
 
 // PressureLoop watches host memory until ctx ends.
 func (e *Engine) PressureLoop(ctx context.Context) {
 	if err := protectSelf(setKildOOMScore.Get(e.cfg, config.Instance)); err != nil {
 		e.log.Info("could not lower Kild's own kill priority; run as root or grant CAP_SYS_RESOURCE to keep Kild alive under memory pressure", "err", err)
 	}
-	var since, last time.Time
-	warned := false
+	defer e.press.work.Wait()
 	for sleep(ctx, setPressureEvery.Get(e.cfg, config.Instance)) {
-		if !setPressureOn.Get(e.cfg, config.Instance) {
-			since = time.Time{}
-			continue
-		}
-		h, err := ReadHostMemory()
-		if err != nil {
-			if !warned {
-				e.log.Info("memory pressure policy off", "why", err)
-				warned = true
-			}
-			continue
-		}
-		why := e.pressured(h)
-		if why == "" {
-			since = time.Time{}
-			continue
-		}
-		now := time.Now()
-		if since.IsZero() {
-			since = now
-		}
-		if now.Sub(since) < setPressureHold.Get(e.cfg, config.Instance) || now.Sub(last) < setPressureCool.Get(e.cfg, config.Instance) {
-			continue
-		}
-		last = now
-		if err := e.relieve(ctx, why); err != nil && ctx.Err() == nil {
-			e.log.Warn("memory pressure: no service could be put to sleep", "why", why, "err", err)
-		}
+		e.checkMemory(ctx)
 	}
 }
 
-// pressured says why the host is short of memory ("" when it is not).
-func (e *Engine) pressured(h HostMemory) string {
-	if h.TotalBytes == 0 {
-		return ""
-	}
-	reserve := uint64(setReserveKild.Get(e.cfg, config.Instance)) //nolint:gosec // bounded by the range
-	avail := h.AvailableBytes - min(reserve, h.AvailableBytes)
-	if pct := setPressureAvail.Get(e.cfg, config.Instance); pct > 0 && avail*100 < h.TotalBytes*uint64(pct) { //nolint:gosec // 0..90
-		return fmt.Sprintf("host memory available %s of %s (under %d%%, %s reserved for Kild)", humanBytes(avail), humanBytes(h.TotalBytes), pct, humanBytes(reserve))
-	}
-	if th := setPressurePSI.Get(e.cfg, config.Instance); th > 0 && h.PSI && h.PressureFull >= th {
-		return fmt.Sprintf("tasks stalled on memory %.0f%% of the last 10 s (over %.0f%%)", h.PressureFull, th)
-	}
-	return ""
+func (e *Engine) pressureRules() hostmem.Rules {
+	on := config.Instance
+	return hostmem.Rules{LowPercent: setPressureAvail.Get(e.cfg, on), CriticalPercent: setPressureCritical.Get(e.cfg, on),
+		CriticalBytes: uint64(setPressureCriticalBytes.Get(e.cfg, on)), Reserve: uint64(setReserveKild.Get(e.cfg, on)), //nolint:gosec // bounded by the range
+		SomePercent: setPressureSome.Get(e.cfg, on), FullPercent: setPressurePSI.Get(e.cfg, on),
+		Hold: setPressureHold.Get(e.cfg, on), HoldFast: setPressureFast.Get(e.cfg, on), StallHold: setPressureStall.Get(e.cfg, on), Lookahead: setPressureAhead.Get(e.cfg, on)}
 }
 
-// pressureCandidate is a running service that may be put to sleep.
+// pressureCandidate is a service that runs on this machine.
 type pressureCandidate struct {
-	d        *domain.Deployment
-	snap     Snapshot
-	plan     memoryPlan
-	use      uint64
-	preview  bool
-	overSoft bool
+	d         *domain.Deployment
+	snap      Snapshot
+	plan      memoryPlan
+	awake     bool // it never sleeps: a machine, or a cron service
+	container string
+	handles   []string // its replicas here
+	use       uint64
+	overSoft  bool // a replica holds more than its soft limit
+	guess     bool // nobody could say what it uses
+	svc       hostmem.Service
 }
 
-// pressureCandidates lists running services that may be put to sleep, with their memory use.
-func (e *Engine) pressureCandidates(ctx context.Context) ([]pressureCandidate, error) {
+// class is its place in memory.pressure.order, -1 when it never sleeps.
+func (c *pressureCandidate) class(order []string) int {
+	if c.awake || c.plan.Priority == PriorityCritical {
+		return -1
+	}
+	return slices.IndexFunc(order, func(o string) bool { return o == "over_limit" && c.overSoft || o == c.plan.Priority })
+}
+
+// servicesHere lists the services that run on this machine, without their memory use.
+func (e *Engine) servicesHere(ctx context.Context) ([]pressureCandidate, error) {
+	previews := map[string]bool{}
+	for page := (store.Page{Limit: 500}); ; {
+		list, err := e.st.ListRecords(ctx, store.RecordFilter{Kind: "preview"}, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range list.Items {
+			previews[r.ID] = true
+		}
+		if page.After = list.Next; page.After == "" {
+			break
+		}
+	}
+	away := map[string]bool{} // public ports that are open on another server
+	for _, list := range e.CarriedPorts() {
+		for _, p := range list {
+			away[l4ID(p.ResourceID, p.Kind, p.Port)] = true
+		}
+	}
 	var out []pressureCandidate
-	bindings := map[string]bool{}
 	for page := (store.Page{Limit: 500}); ; {
 		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployActive}}, page)
 		if err != nil {
@@ -134,97 +177,189 @@ func (e *Engine) pressureCandidates(ctx context.Context) ([]pressureCandidate, e
 		}
 		for _, d := range list.Items {
 			snap := ReadSnapshot(d)
-			if snap.Resource == nil || snap.Foreign || isVM(&snap) || specOf(snap.Resource).Config.CronSchedule != "" || !e.hasServerReplica(d.ID) {
-				continue // a machine does not sleep: it would stay the first in line, and nothing else be stopped
-			}
-			c := pressureCandidate{d: d, snap: snap, plan: e.planMemory(ctx, &snap, d.EnvironmentID), preview: e.isPreview(ctx, d.EnvironmentID)}
-			if c.plan.Priority == PriorityCritical {
+			if snap.Resource == nil || snap.Foreign || !e.hasServerReplica(d.ID) {
 				continue
 			}
-			bindings[snap.Bindings[KindContainer]] = true
+			cfg := specOf(snap.Resource).Config
+			preview := previews[d.EnvironmentID]
+			c := pressureCandidate{d: d, snap: snap, plan: e.memoryPlanIn(&snap, d.EnvironmentID, func() bool { return preview }), container: snap.Bindings[KindContainer],
+				awake: isVM(&snap) || cfg.CronSchedule != ""} // a machine does not sleep: it would stay the first in line, and nothing else be stopped
+			c.svc = hostmem.Service{ID: d.ID, Name: resName(&snap), Preview: preview, Wakes: startsAgain(snap.Resource, d.ResourceID, away)}
+			if k := snap.Resource.Kind; k != domain.KindService && k != domain.KindFunction && k != domain.KindStatic {
+				c.svc.Fixed = c.plan.Priority != PriorityLow // it holds data: a page that comes back from disk is a slow query
+			}
 			out = append(out, c)
 		}
-		if list.Next == "" {
-			break
+		if page.After = list.Next; page.After == "" {
+			return out, nil
 		}
-		page.After = list.Next
 	}
-	use := e.memoryUse(ctx, bindings)
-	for i := range out {
-		c := &out[i]
-		c.use = use[c.d.ID]
-		c.overSoft = c.plan.KillAt > 0 && c.use > c.plan.Limit
-	}
-	return out, nil
 }
 
-// memoryUse sums each deployment's replicas' memory (one stats sample per container backend).
-func (e *Engine) memoryUse(ctx context.Context, bindings map[string]bool) map[string]uint64 {
-	out := map[string]uint64{}
-	ctx, cancel := context.WithTimeout(ctx, setPressureStats.Get(e.cfg, config.Instance))
-	defer cancel()
-	for b := range bindings {
-		c, err := e.comps.Container(b)
-		if err != nil {
-			continue
+// startsAgain says whether the next request or connection starts a service again. Nothing
+// does from UDP, nor from a port in away, by L4 route id (as route_status.go says).
+func startsAgain(r *domain.Resource, id string, away map[string]bool) bool {
+	for _, dm := range specOf(r).Config.Domains {
+		if dm.Kind != "udp" && !away[l4ID(id, dm.Kind, dm.PublicPort)] {
+			return true
 		}
-		lr, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelManaged: "1"}}))
-		if err != nil {
-			continue
-		}
-		dep := map[string]string{}
-		for _, w := range lr.Msg.Workloads {
-			dep[w.Handle] = w.Spec.GetLabels()[LabelDeployment]
-		}
-		st, err := c.Stats(ctx, connect.NewRequest(&containerv1.StatsRequest{}))
-		if err != nil {
-			continue
-		}
-		if st.Receive() { // one sample
-			for _, w := range st.Msg().Stats {
-				out[dep[w.Handle]] += w.MemoryBytes
-			}
-		}
-		_ = st.Close()
 	}
-	return out
+	return r.Kind == domain.KindFunction
 }
 
-// orderCandidates sorts by memory.pressure.order, then PR environments, then memory use.
-func orderCandidates(cs []pressureCandidate, order []string) []pressureCandidate {
-	class := func(c pressureCandidate) int {
-		for i, o := range order {
-			if (o == "over_limit" && c.overSoft) || o == c.plan.Priority {
-				return i
+// uses is what the workloads of a container backend used when it was last asked.
+type uses struct {
+	old   bool                     // it was asked again and did not answer
+	of    map[string][]workloadUse // the services' by deployment
+	stuck uint64                   // what those with a limit hold: it may not go to swap
+}
+
+type workloadUse struct {
+	*containerv1.WorkloadStats
+	gives bool   // its memory can be taken back
+	limit uint64 // it has this much of its own, 0: no limit. For that Docker's numbers name all of the machine's memory
+}
+
+// own is a workload's own and shared memory, or all of it from a backend that cannot tell it from cache.
+func own(w *containerv1.WorkloadStats) uint64 {
+	if w.MemoryAnonBytes != nil {
+		return *w.MemoryAnonBytes
+	}
+	return w.MemoryBytes
+}
+
+// measure asks the backends of these services what they use now, one stats
+// sample each, all at once: one that hangs does not hide the others. some and all
+// say who answered.
+func (e *Engine) measure(ctx context.Context, cs []pressureCandidate) (some, all bool) {
+	p := &e.press
+	var work sync.WaitGroup
+	asked := map[string]bool{}
+	all = true
+	for i := range cs {
+		b := cs[i].container
+		if asked[b] {
+			continue
+		}
+		asked[b] = true
+		work.Go(func() {
+			now, err := e.usesOn(ctx, b)
+			left := errors.Is(ctx.Err(), context.Canceled) // nobody waits for the answer any more, which says nothing about the backend
+			if err != nil && !left {
+				e.log.Info("memory pressure: a container backend does not say what its services use, so what it said last counts", "backend", b, "err", err)
+			}
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if err != nil {
+				all = false
+				if left {
+					return
+				}
+				now = p.uses[b]
+				now.old = true
+			} else {
+				some = true
+			}
+			if p.uses == nil {
+				p.uses = map[string]uses{}
+			}
+			p.uses[b] = now
+		})
+	}
+	work.Wait()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	maps.DeleteFunc(p.uses, func(b string, _ uses) bool { return !asked[b] }) // none of its services runs here any more
+	return some, all
+}
+
+// count adds what the services used when they were last measured. On a machine
+// that thrashes a backend may not answer in time. Then one nobody measured is
+// taken to free just enough: one asleep too many is better than a machine that
+// hangs because nobody slept. The caller has p.mu.
+func (e *Engine) count(cs []pressureCandidate) {
+	order, near := pressureOrder(setPressureOrder.Get(e.cfg, config.Instance)), setPressureAtLimit.Get(e.cfg, config.Instance)
+	p, now := &e.press, time.Now()
+	maps.DeleteFunc(p.dry, func(_ string, until time.Time) bool { return now.After(until) })
+	for i := range cs {
+		c := &cs[i]
+		_, dry := p.dry[c.d.ID]
+		c.svc.Fixed = c.svc.Fixed || dry
+		u := p.uses[c.container]
+		for _, w := range u.of[c.d.ID] {
+			c.add(w, near)
+		}
+		if u.old || u.of == nil {
+			c.svc.Stall, c.svc.AtLimit, c.svc.Fixed = 0, false, true // that it waited then says nothing about now
+			if len(c.handles) == 0 {
+				c.svc.Gain, c.guess = p.enough, true
 			}
 		}
-		return -1
+		c.svc.Class = c.class(order)
+		c.svc.Pushed = c.plan.Priority == PriorityLow || c.overSoft
 	}
-	var out []pressureCandidate
-	for _, c := range cs {
-		if class(c) >= 0 {
-			out = append(out, c)
+}
+
+// usesOn asks a container backend for one sample of what runs on this machine.
+func (e *Engine) usesOn(ctx context.Context, b string) (u uses, err error) {
+	c, err := e.comps.Container(b)
+	if err != nil {
+		return u, err
+	}
+	c = onServer(c)
+	lr, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelManaged: "1"}}))
+	if err != nil {
+		return u, err
+	}
+	specs := map[string]*containerv1.WorkloadSpec{}
+	for _, w := range lr.Msg.Workloads {
+		specs[w.Handle] = w.Spec
+	}
+	st, err := c.Stats(ctx, connect.NewRequest(&containerv1.StatsRequest{}))
+	if err != nil {
+		return u, err
+	}
+	defer func() { _ = st.Close() }()
+	if !st.Receive() { // one sample
+		if err := st.Err(); err != nil {
+			return u, err
+		}
+		return u, errors.New("it sent no sample")
+	}
+	gives := e.givesBack(ctx, b, c)
+	u.of = map[string][]workloadUse{}
+	for _, w := range st.Msg().Stats {
+		r := specs[w.Handle].GetResources()
+		x := workloadUse{WorkloadStats: w, gives: gives, limit: r.GetMemoryHighBytes()}
+		if m := r.GetMemoryBytes(); m > 0 { // both backends give it no swap then (part 2 of docs/36 `swap` does)
+			x.gives, x.limit = false, cmp.Or(x.limit, m)
+			u.stuck += own(w)
+		}
+		if id := specs[w.Handle].GetLabels()[LabelDeployment]; id != "" {
+			u.of[id] = append(u.of[id], x)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b pressureCandidate) int {
-		if ca, cb := class(a), class(b); ca != cb {
-			return ca - cb
-		}
-		if a.preview != b.preview {
-			if a.preview {
-				return -1
-			}
-			return 1
-		}
-		switch {
-		case a.use > b.use:
-			return -1
-		case a.use < b.use:
-			return 1
-		}
-		return 0
-	})
-	return out
+	return u, nil
+}
+
+// add counts one replica. near is how much of its own limit it holds when that is what makes it wait, percent.
+func (c *pressureCandidate) add(w workloadUse, near int) {
+	mine := own(w.WorkloadStats)
+	held := mine
+	if w.MemoryAnonBytes != nil {
+		held += w.MemoryFileBytes
+	}
+	c.handles = append(c.handles, w.Handle)
+	c.use += w.MemoryBytes
+	c.overSoft = c.overSoft || c.plan.KillAt > 0 && w.MemoryBytes > c.plan.Limit
+	s := &c.svc
+	s.Gain += mine
+	s.Swap += w.SwapBytes
+	s.Keep += c.plan.LowBytes
+	s.Stall = max(s.Stall, w.MemoryPressure)
+	s.Refaults += w.Refaults
+	s.AtLimit = s.AtLimit || w.limit > 0 && held >= w.limit/100*uint64(near) //nolint:gosec // bounded by the range
+	s.Fixed = s.Fixed || !w.gives
 }
 
 func pressureOrder(s string) []string {
@@ -237,29 +372,39 @@ func pressureOrder(s string) []string {
 	return out
 }
 
-// relieve puts the first service in order to sleep, records and notifies it.
-func (e *Engine) relieve(ctx context.Context, why string) error {
+// relieve puts a service to sleep to make room, records and notifies it.
+func (e *Engine) relieve(ctx context.Context, why string, c *pressureCandidate) error {
 	ctx = store.WithActor(ctx, "system")
-	cs, err := e.pressureCandidates(ctx)
-	if err != nil {
-		return err
-	}
-	cs = orderCandidates(cs, pressureOrder(setPressureOrder.Get(e.cfg, config.Instance)))
-	if len(cs) == 0 {
-		return fmt.Errorf("every running service is critical or outside memory.pressure.order (%s); add a class there or lower a service's memoryPriority", setPressureOrder.Get(e.cfg, config.Instance))
-	}
-	c := cs[0]
-	name := resName(&c.snap)
+	name := c.svc.Name
 	reason := c.plan.Priority + " priority"
 	if c.overSoft {
-		reason = fmt.Sprintf("over its %s memory limit", humanBytes(c.plan.Limit))
+		reason = fmt.Sprintf("over its %s memory limit", hostmem.Size(c.plan.Limit))
 	}
-	msg := fmt.Sprintf("Stopped %s to protect the host's other services: %s. It was %s, using %s. The next request wakes it; set its memoryPriority higher to keep it running.",
-		name, why, reason, humanBytes(c.use))
+	wake, short := "The next request wakes it", "The next request wakes it"
+	if !c.svc.Wakes {
+		wake = "No request wakes it: start it with Wake in its menu, or `kild wake " + name + "`"
+		short = "No request wakes it, so start it again when there is room"
+	}
+	tried := e.triedFirst() // before it stops, which may end this
 	// Short: the panel shows all of it. The numbers are in the logs, the activity and the notification.
-	if err := e.Sleep(ctx, c.d, "Sleeping: the host ran low on memory. The next request wakes it; a higher memory priority keeps it running"); err != nil {
-		return err
+	if err := e.Sleep(ctx, c.d, "Sleeping: the host ran low on memory. "+short+"; a higher memory priority keeps it running"); err != nil {
+		if e.runsOn(ctx, c, err) {
+			return err
+		}
+		e.log.Warn("memory pressure: a service sleeps, but what was left of it could not be cleaned up", "service", name, "err", err)
 	}
+	if d, err := e.st.GetDeployment(ctx, c.d.ID); err != nil {
+		return err
+	} else if d.State != domain.DeploySleeping {
+		return fmt.Errorf("it is %s now", d.State) // replaced meanwhile
+	}
+	frees, freed := ", and stopping it frees "+hostmem.Size(c.svc.Gain), c.svc.Gain
+	if c.guess {
+		frees, freed = ". How much memory it used is not known, since its container component does not answer", 0
+	}
+	msg := fmt.Sprintf("Stopped %s to protect the host's other services: %s. %sIt was %s%s. %s. Set its memoryPriority higher to keep it running.",
+		name, why, tried, reason, frees, wake)
+	e.noteStep(MemoryStep{Kind: "sleep", Text: "Put " + name + " to sleep", FreedBytes: freed, ProjectID: c.snap.ProjectID, EnvironmentID: c.d.EnvironmentID, ResourceID: c.d.ResourceID})
 	e.logs(c.d.ResourceID, c.d.ID, "system", msg)
 	e.log.Warn("memory pressure: put a service to sleep", "deployment", c.d.ID, "service", name, "why", why)
 	if err := e.st.Tx(context.WithoutCancel(ctx), func(tx store.Tx) error {
@@ -274,32 +419,82 @@ func (e *Engine) relieve(ctx context.Context, why string) error {
 	return nil
 }
 
-// Pressured says why the host counts as short of memory now ("" when it does not).
-func (e *Engine) Pressured(h HostMemory) string { return e.pressured(h) }
+// runsOn is for a service whose sleep failed. When some of it did not stop, it is
+// active again: it takes requests and can be asked again, and what did stop is
+// started again (supervise). False: all of it stopped, and only what comes after that failed.
+func (e *Engine) runsOn(ctx context.Context, c *pressureCandidate, why error) bool {
+	ctx = context.WithoutCancel(ctx)
+	id := c.d.ID
+	l := e.sleep.lock(id)
+	l.Lock()
+	defer l.Unlock()
+	d, err := e.st.GetDeployment(ctx, id)
+	if err != nil || d.State != domain.DeploySleeping {
+		return true // somebody woke it, or it is replaced
+	}
+	if b, err := e.comps.Container(c.container); err == nil {
+		limit, cancel := context.WithTimeout(ctx, setPressureStats.Get(e.cfg, config.Instance)) // it may hang, and what follows must not fail for that
+		defer cancel()
+		res, err := b.List(limit, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: id}}))
+		if err == nil && !slices.ContainsFunc(res.Msg.Workloads, func(w *containerv1.Workload) bool { return !stopped(w) && !Silent(w) }) {
+			return false
+		}
+	}
+	msg := "Running. It could not be put to sleep when the host ran low on memory, since its container component did not stop it: " + connectMsg(why)
+	if _, err := e.transition(ctx, d, domain.DeployActive, "", msg); err != nil {
+		e.log.Warn("memory pressure: a service runs on, but is shown as asleep", "deployment", id, "err", err)
+		return true
+	}
+	e.logs(d.ResourceID, d.ID, "system", msg+". Check that component (Components, or kild doctor)")
+	return true
+}
 
 // PressureVictim is a service in the order the pressure policy would put it to sleep.
 type PressureVictim struct {
-	DeploymentID  string `json:"deploymentId"`
-	ProjectID     string `json:"projectId"`
-	EnvironmentID string `json:"environmentId"`
-	ResourceID    string `json:"resourceId"`
-	Name          string `json:"name"`
-	Priority      string `json:"priority" enum:"normal,low"`
-	MemoryBytes   uint64 `json:"memoryBytes"`
-	OverLimit     bool   `json:"overLimit" doc:"Above its soft memory limit (OOM kill threshold on)."`
-	Preview       bool   `json:"preview" doc:"In a PR environment."`
+	DeploymentID  string     `json:"deploymentId"`
+	ProjectID     string     `json:"projectId"`
+	EnvironmentID string     `json:"environmentId"`
+	ResourceID    string     `json:"resourceId"`
+	Name          string     `json:"name"`
+	Priority      string     `json:"priority" enum:"normal,low"`
+	MemoryBytes   uint64     `json:"memoryBytes"`
+	FreesBytes    uint64     `json:"freesBytes" doc:"What comes free when it sleeps: its own memory, without the file cache that the kernel takes back anyway. Where the container backend cannot tell them apart, memoryBytes. 0: it does not answer."`
+	OverLimit     bool       `json:"overLimit" doc:"Above its soft memory limit (OOM kill threshold on)."`
+	Preview       bool       `json:"preview" doc:"In a PR environment."`
+	Wakes         bool       `json:"wakes" doc:"The next request starts it again. False: it has no address that does, so a person has to."`
+	SparedUntil   *time.Time `json:"sparedUntil,omitempty" doc:"It was put to sleep for memory before and is awake again, so until then others go first (memory.pressure.spare)."`
 }
 
 // PressureOrder lists the services the pressure policy would put to sleep, first first.
 func (e *Engine) PressureOrder(ctx context.Context) ([]PressureVictim, error) {
-	cs, err := e.pressureCandidates(ctx)
+	cs, err := e.servicesHere(ctx)
 	if err != nil {
 		return nil, err
 	}
+	limit, cancel := context.WithTimeout(ctx, setPressureStats.Get(e.cfg, config.Instance))
+	defer cancel()
+	e.measure(limit, cs)
+	at := map[string]*pressureCandidate{}
+	for i := range cs {
+		at[cs[i].d.ID] = &cs[i]
+	}
+	now, plan := time.Now(), e.ladderPlan(0)
+	p := &e.press
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e.count(cs)
 	out := []PressureVictim{}
-	for _, c := range orderCandidates(cs, pressureOrder(setPressureOrder.Get(e.cfg, config.Instance))) {
-		out = append(out, PressureVictim{DeploymentID: c.d.ID, ProjectID: c.snap.ProjectID, EnvironmentID: c.d.EnvironmentID, ResourceID: c.d.ResourceID,
-			Name: resName(&c.snap), Priority: c.plan.Priority, MemoryBytes: c.use, OverLimit: c.overSoft, Preview: c.preview})
+	for _, s := range p.ladder.Order(now, p.remember(cs, now, plan.Cooldown), plan) {
+		c := at[s.ID]
+		v := PressureVictim{DeploymentID: c.d.ID, ProjectID: c.snap.ProjectID, EnvironmentID: c.d.EnvironmentID, ResourceID: c.d.ResourceID,
+			Name: s.Name, Priority: c.plan.Priority, MemoryBytes: c.use, FreesBytes: s.Gain, OverLimit: c.overSoft, Preview: s.Preview, Wakes: s.Wakes}
+		if c.guess {
+			v.FreesBytes = 0
+		}
+		if s.SpareUntil.After(now) {
+			v.SparedUntil = &s.SpareUntil
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }

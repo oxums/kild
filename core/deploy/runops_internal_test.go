@@ -20,42 +20,6 @@ func TestParseKillAt(t *testing.T) {
 	}
 }
 
-func TestHostMemoryParsers(t *testing.T) {
-	var h HostMemory
-	parseMeminfo("MemTotal:        8000000 kB\nMemFree: 1 kB\nMemAvailable:    2000000 kB\n", &h)
-	parsePSI("some avg10=1.50 avg60=0.20 avg300=0.00 total=1\nfull avg10=0.75 avg60=0.10 avg300=0.00 total=1\n", &h)
-	if h.TotalBytes != 8000000*1024 || h.AvailableBytes != 2000000*1024 || h.PressureSome != 1.5 || h.PressureFull != 0.75 {
-		t.Errorf("parsed %+v", h)
-	}
-}
-
-func TestOrderCandidates(t *testing.T) {
-	c := func(prio string, use uint64, preview, over bool) pressureCandidate {
-		return pressureCandidate{plan: memoryPlan{Priority: prio}, use: use, preview: preview, overSoft: over}
-	}
-	got := orderCandidates([]pressureCandidate{
-		c(PriorityNormal, 900, false, false),
-		c(PriorityLow, 100, false, false),
-		c(PriorityCritical, 5000, false, false), // never chosen
-		c(PriorityLow, 300, false, false),
-		c(PriorityLow, 50, true, false),
-		c(PriorityNormal, 10, false, true), // over its soft limit: first
-	}, pressureOrder("over_limit, low, normal, critical"))
-	var uses []uint64
-	for _, x := range got {
-		uses = append(uses, x.use)
-	}
-	want := []uint64{10, 50, 300, 100, 900}
-	if len(uses) != len(want) {
-		t.Fatalf("order %v, want %v", uses, want)
-	}
-	for i := range want {
-		if uses[i] != want[i] {
-			t.Fatalf("order %v, want %v", uses, want)
-		}
-	}
-}
-
 func TestDeployDiffSharedFiles(t *testing.T) {
 	doc := func(content string) *domain.Document {
 		return &domain.Document{

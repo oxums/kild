@@ -87,10 +87,11 @@ func (s *Server) registerSandboxes() {
 		Path: s.mesh.Reaches, Dead: s.mesh.Dead, Where: s.mesh.Where, Image: s.nodeImage, // over the network between nodes (D353)
 		FreeMemory: func() (uint64, bool) {
 			h, err := deploy.ReadHostMemory()
-			return h.AvailableBytes, err == nil
+			return h.Room(0), err == nil
 		},
 		Memory: s.poolMemory, Digest: s.remoteDigest, Runs: s.sandboxRuns, PoolChanged: s.sandboxPoolChanged})
 	s.sandboxes = m
+	deploy.IdleSandbox = m.LongestIdle
 	s.registerSandboxPorts(m) // exposed ports (ops_sandbox_ports.go)
 	s.registerSandboxPool(m)  // warm starts (ops_sandbox_pool.go)
 	tags := []string{"Sandboxes"}

@@ -421,6 +421,47 @@ func TestClearNode(t *testing.T) {
 	}
 }
 
+// TestLongestIdle: when the server is short of memory, the sandbox there that
+// nobody has used for longest is paused, and only if that is still so.
+func TestLongestIdle(t *testing.T) {
+	w, _ := newFarm(t)
+	const idle = 5 * time.Minute
+	w.make(t, sandbox.SandboxCreate{Name: "elsewhere", Node: "berlin-1"})
+	old := w.make(t, sandbox.SandboxCreate{Name: "old", Node: "server"})
+	busy := w.make(t, sandbox.SandboxCreate{Name: "busy", Node: "server"})
+	w.make(t, sandbox.SandboxCreate{Name: "forever", Node: "server", RunForever: true})
+	w.make(t, sandbox.SandboxCreate{Name: "throwaway", Node: "server", DeleteOnTimeout: true})
+	release := w.m.Attach(busy.ID)
+	defer release()
+	w.now = w.now.Add(time.Minute)
+	young := w.make(t, sandbox.SandboxCreate{Name: "young", Node: "server"})
+	if name, pause := w.m.LongestIdle(w.ctx, idle); pause != nil {
+		t.Fatalf("%s was used a minute ago", name)
+	}
+	w.now = w.now.Add(idle)
+	name, pause := w.m.LongestIdle(w.ctx, idle)
+	if name != "old" {
+		t.Fatalf("%q, want old", name)
+	}
+	must(t, pause(w.ctx))
+	sb, err := w.m.Get(w.ctx, old.ID)
+	must(t, err)
+	if sb.State != sandbox.StatePaused {
+		t.Fatalf("it is %s", sb.State)
+	}
+	if name, pause = w.m.LongestIdle(w.ctx, idle); name != "young" {
+		t.Fatalf("%q, want young", name)
+	}
+	done := w.m.Attach(young.ID) // somebody comes back at that moment
+	defer done()
+	if err := pause(w.ctx); code(err) != "conflict" {
+		t.Fatalf("it is in use: %v", err)
+	}
+	if name, pause = w.m.LongestIdle(w.ctx, idle); pause != nil {
+		t.Fatalf("nothing is left to pause: %s", name)
+	}
+}
+
 // A sandbox used a moment ago counts as in use, and so does one whose owner works in it.
 func TestInUse(t *testing.T) {
 	w, f := newFarm(t)

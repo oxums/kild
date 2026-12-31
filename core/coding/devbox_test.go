@@ -713,6 +713,45 @@ func (w *devWorld) waitPrebuild(id string, states ...string) *Prebuild {
 	}
 }
 
+// A prebuild waits while the server is short of memory, without that taking
+// anything of its time, and a newer push still ends it.
+func TestPrebuildWaitsForMemory(t *testing.T) {
+	w := newDevWorld(t)
+	w.config("web", `{"image": "x"}`)
+	room := make(chan struct{})
+	w.d.WaitForMemory = func(ctx context.Context, say func(string)) {
+		say("Waiting for memory")
+		if _, limited := ctx.Deadline(); limited {
+			t.Error("its time runs already")
+		}
+		select {
+		case <-room:
+		case <-ctx.Done():
+		}
+	}
+	first := w.prebuild("main")
+	second := w.prebuild("main")
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := w.d.GetPrebuild(w.ctx, first.ID); isNotFound(err) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the older push still waits")
+		}
+	}
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		p, err := w.d.GetPrebuild(w.ctx, second.ID)
+		if err != nil || p.State != PrebuildBuilding || time.Now().After(end) {
+			t.Fatalf("it does not wait, or does not say so: %+v %v", p, err)
+		}
+		if p.Message == "Waiting for memory" {
+			break
+		}
+	}
+	close(room)
+	w.waitPrebuild(second.ID, PrebuildReady)
+}
+
 // TestPrebuildNewestWins is edge case 4: a push while the previous push's
 // prebuild still runs cancels it (and deletes what it made); a new dev box
 // starts from the newest ready one.

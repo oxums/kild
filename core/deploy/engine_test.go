@@ -54,6 +54,7 @@ type world struct {
 	env   *domain.Environment
 	doc   *domain.Document
 	resID string
+	from  time.Time // of memory_test.go's readings
 	// lookup answers for DNS; nil: the system's.
 	lookup func(ctx context.Context, host string) ([]string, error)
 
@@ -85,7 +86,7 @@ func newWorld(t *testing.T) *world {
 	h := component.New(component.Options{Store: component.NewMemStore(), Config: cfg, StateDir: filepath.Join(dir, "components"), Logger: slog.New(slog.DiscardHandler)})
 	h.RegisterBuiltins()
 	must(t, h.Start(ctx))
-	w := &world{t: t, ctx: ctx, st: st, cfg: cfg, inst: map[string]string{}}
+	w := &world{from: time.Now().Add(-15 * time.Minute), t: t, ctx: ctx, st: st, cfg: cfg, inst: map[string]string{}}
 	for _, f := range []struct{ kind, cfg string }{
 		{"c", `{"pullSeconds":0.01,"startSeconds":0.05,"stopSeconds":0.02,"healthSeconds":0.1,"logLinesPerMinute":0,"tickMillis":20}`},
 		{"b", `{"stepSeconds":0.01,"linesPerStep":1}`},
@@ -402,12 +403,14 @@ type spy struct {
 	scopes  []*buildcachev1.Scope           // every cache Resolve call
 	onBuild func(*builderv1.BuildRequest)   // called before each Build reaches the builder
 	onSpec  func(*containerv1.WorkloadSpec) // called with each Apply's spec
+	onStats func(context.Context) error     // a refusal of the backend, before each Stats reaches it (memory_test.go)
 	onApply func() error                    // a refusal of the backend, before each Apply reaches it
 	limits  *builderv1.Capabilities         // what the builder says it can, instead of its own answer
 	vmLists atomic.Int64                    // how often the engine looked at the virtual machines
 	onList  func([]*containerv1.Workload)   // may change what the backend reports (wake_test.go)
 	onStop  func(workload string)           // before a stop or a delete reaches the backend (workflow_seam_test.go)
 	noStop  func(workload string) error     // a refusal of the backend, before each stop reaches it (pause_test.go)
+	noClean error                           // what the backend says to every delete (memory_test.go)
 	applied []*containerv1.ApplyRequest
 }
 
@@ -521,6 +524,18 @@ func (c *spyContainer) List(ctx context.Context, req *connect.Request[containerv
 	return res, err
 }
 
+func (c *spyContainer) Stats(ctx context.Context, req *connect.Request[containerv1.StatsRequest]) (*connect.ServerStreamForClient[containerv1.StatsResponse], error) {
+	c.s.mu.Lock()
+	f := c.s.onStats
+	c.s.mu.Unlock()
+	if f != nil {
+		if err := f(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return c.ContainerServiceClient.Stats(ctx, req)
+}
+
 func (c *spyContainer) Stop(ctx context.Context, req *connect.Request[containerv1.StopRequest]) (*connect.Response[containerv1.StopResponse], error) {
 	c.s.mu.Lock()
 	refuse, wid := c.s.noStop, c.s.handles[req.Msg.Handle]
@@ -536,6 +551,12 @@ func (c *spyContainer) Stop(ctx context.Context, req *connect.Request[containerv
 
 func (c *spyContainer) Delete(ctx context.Context, req *connect.Request[containerv1.DeleteRequest]) (*connect.Response[containerv1.DeleteResponse], error) {
 	c.s.stopping(req.Msg.Handle, "deleted")
+	c.s.mu.Lock()
+	err := c.s.noClean
+	c.s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 	return c.ContainerServiceClient.Delete(ctx, req)
 }
 

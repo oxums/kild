@@ -9,6 +9,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/hostmem"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
@@ -35,7 +36,7 @@ func (e *Engine) applyMemory(d *domain.Deployment, snap *Snapshot, spec *contain
 		if ok, why := e.softLimit(ctx, e.instanceFor(spec.WorkloadId, snap.Bindings[KindContainer])); ok {
 			res.MemoryHighBytes, res.MemoryBytes, res.MemoryOomGroup = p.Limit, p.KillAt, p.OOMGroup
 		} else {
-			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("OOM kill threshold not applied: %s. The service is held to %s as a hard limit", why, humanBytes(p.Limit)))
+			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("OOM kill threshold not applied: %s. The service is held to %s as a hard limit", why, hostmem.Size(p.Limit)))
 			p.KillAt = 0
 		}
 	}
@@ -66,7 +67,7 @@ func (e *Engine) softLimit(ctx context.Context, binding string) (bool, string) {
 // (OOM kill threshold on) or out of its plain limit.
 func oomText(w *containerv1.Workload, limit float64) string {
 	if r := w.GetSpec().GetResources(); r.GetMemoryHighBytes() > 0 {
-		return fmt.Sprintf("Killed: over the %s kill line (limit %s)", humanBytes(r.GetMemoryBytes()), humanBytes(r.GetMemoryHighBytes()))
+		return fmt.Sprintf("Killed: over the %s kill line (limit %s)", hostmem.Size(r.GetMemoryBytes()), hostmem.Size(r.GetMemoryHighBytes()))
 	}
 	return fmt.Sprintf("Killed for running out of memory (limit %s)", bytesStr(limit))
 }

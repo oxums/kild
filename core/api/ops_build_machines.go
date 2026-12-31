@@ -39,6 +39,7 @@ func (s *Server) newBuilders() *buildnodes.Manager {
 		Audit: func(ctx context.Context, action, node string, meta any) {
 			s.auditQuiet(ctx, audit.Entry{Action: action, TargetKind: "node", TargetID: node, TargetName: s.nodes.Name(node), Meta: meta})
 		},
+		Cache:   http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.cache.tc.ServeHTTP(w, r) }), // set later in New
 		Changed: s.machineChanged,
 		Short:   func(node string) string { return s.deploy.NoBuilds(node) }, // the engine is made after this
 	})

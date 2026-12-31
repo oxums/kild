@@ -196,8 +196,8 @@ func TestBuildOnAnotherMachine(t *testing.T) {
 		}
 	}
 	caches := deploy.ToolCacheSecrets // api.New sets it
-	deploy.ToolCacheSecrets = func(context.Context, *domain.Deployment, string, string, time.Duration) (map[string]string, []string) {
-		return map[string]string{"TURBO_TOKEN": "of the server's cache"}, nil
+	deploy.ToolCacheSecrets = func(context.Context, *domain.Deployment, string, string, time.Duration) (map[string]string, *builderv1.FolderCaches, []string) {
+		return map[string]string{"TURBO_TOKEN": "of the server's cache"}, nil, nil
 	}
 	t.Cleanup(func() { deploy.ToolCacheSecrets = caches })
 

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"runtime"
 	"slices"
@@ -98,6 +99,9 @@ type Options struct {
 	Audit func(ctx context.Context, action, node string, meta any)
 	// Short says why no build should start on a node now, "" when one may. nil: always.
 	Short func(node string) string
+	// Cache is the tool cache gateway, where a build's cache folders come from and go to
+	// (D470). nil: builds on other machines start with empty ones.
+	Cache http.Handler
 	// Changed hears that a machine has another build, or none any more. nil: nobody listens.
 	Changed func(node string)
 

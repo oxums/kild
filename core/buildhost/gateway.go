@@ -35,6 +35,9 @@ type gateway struct {
 
 const gatewayUser = "build"
 
+// cachePath is where the build's cache folders are (D470). It builds without them.
+const cachePath = "/cache/"
+
 func openGateway(server http.RoundTripper, right string, limit, every time.Duration, log *slog.Logger) (*gateway, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -51,7 +54,7 @@ func openGateway(server http.RoundTripper, right string, limit, every time.Durat
 			p.Out.Header.Del("Authorization") // this machine's certificate says who asks
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if r.Context().Err() == nil { // BuildKit waits for it still
+			if r.Context().Err() == nil && !strings.HasPrefix(r.URL.Path, to+cachePath) { // BuildKit waits for it still
 				g.broken.Store(true)
 			}
 			log.Debug("a build asked the server", "path", r.URL.Path, "err", err)
@@ -66,7 +69,7 @@ func openGateway(server http.RoundTripper, right string, limit, every time.Durat
 			http.Error(w, "this address is for one build of Kild", http.StatusUnauthorized)
 			return
 		}
-		if r.URL.Path != "/source" && r.URL.Path != "/v2" && !strings.HasPrefix(r.URL.Path, "/v2/") {
+		if r.URL.Path != "/source" && r.URL.Path != "/v2" && !strings.HasPrefix(r.URL.Path, "/v2/") && !strings.HasPrefix(r.URL.Path, cachePath) {
 			http.NotFound(w, r)
 			return
 		}
@@ -116,6 +119,9 @@ func (b *untouched) Close() error               { return nil }
 func (g *gateway) give(r *builderv1.BuildRequest) {
 	if a := r.GetSource().GetArchive(); a != nil {
 		a.Url = (&url.URL{Scheme: "http", User: url.UserPassword(gatewayUser, g.password), Host: g.addr, Path: "/source"}).String()
+	}
+	if r.Folders != nil {
+		r.Folders.Url = (&url.URL{Scheme: "http", User: url.UserPassword(gatewayUser, g.password), Host: g.addr, Path: cachePath}).String()
 	}
 	_, image, _ := strings.Cut(r.ImageRef, "/")
 	r.ImageRef = g.addr + "/" + image

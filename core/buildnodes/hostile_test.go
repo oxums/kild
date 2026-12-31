@@ -394,3 +394,46 @@ func TestLocal(t *testing.T) {
 		l.wait()
 	})
 }
+
+// Cache folders (D470): the machine asks through this server with the right of its build,
+// and never gets the token, another tool's protocol or anything after the end.
+func TestCacheFoldersOfAMachine(t *testing.T) {
+	f := newFleet(t, map[string]any{"build.nodes.audit_refusals": 100})
+	var asked []string
+	f.o.Cache = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.URL.String()+" "+r.Header.Get("Authorization"))
+	})
+	f.add("b", "arm64", nil)
+	right := ""
+	m := f.add("a", "amd64", func(ctx context.Context, c *call) error {
+		right = c.req.Remote.Right
+		if w := c.ask("GET", "/cache/npm/_folders/npm/amd64/abc", nil, "Authorization", "Bearer mine"); w.Code != http.StatusOK {
+			t.Errorf("its folder: %d", w.Code)
+		}
+		for _, p := range []string{"/cache/turbo/v8/artifacts/abc", "/cache/npm/abc", "/cache/_folders/x", "/cache/npm/_folders/a?scope=shared%00", "/cache/npm/_folders/a%2f..%2fb", "/cache//_folders/x"} {
+			before := len(asked)
+			if w := c.ask("GET", p, nil); w.Code != http.StatusForbidden && (len(asked) == before || strings.ContainsAny(asked[len(asked)-1], "?%")) {
+				t.Errorf("%s: %d, the cache was asked for %q", p, w.Code, asked[before:])
+			}
+		}
+		if w := f.from("nd_b", "GET", "/build/"+right+"/cache/npm/_folders/npm/amd64/abc", nil); w.Code != http.StatusForbidden {
+			t.Errorf("another machine: %d", w.Code)
+		}
+		return good(ctx, c)
+	})
+	o := f.order("dep_1", "amd64")
+	o.Request.Folders = &builderv1.FolderCaches{Url: "http://127.0.0.1:9/v1/cache/", Token: "the-cache-token", Tools: []string{"npm"}}
+	if err := o.build(); err != nil {
+		t.Fatal(err)
+	}
+	if r := m.first(); len(r.Folders.GetTools()) != 1 || strings.Contains(fmt.Sprint(r), "the-cache-token") || r.Folders.Url != "" {
+		t.Errorf("the machine got %v", r.Folders)
+	}
+	if len(asked) == 0 || asked[0] != "GET http://kild/v1/cache/npm/_folders/npm/amd64/abc Bearer the-cache-token" {
+		t.Errorf("the cache was asked for %q", asked)
+	}
+	before := len(asked)
+	if w := f.from("nd_a", "PUT", "/build/"+right+"/cache/npm/_folders/npm/amd64/abc", []byte("x")); w.Code != http.StatusForbidden || len(asked) != before {
+		t.Errorf("after the end: %d", w.Code)
+	}
+}

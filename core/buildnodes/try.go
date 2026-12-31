@@ -23,6 +23,7 @@ import (
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/router/gate"
+	"github.com/lu2000luk/kild/core/toolcache/folders"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
@@ -247,6 +248,11 @@ func (t *try) request(ctx context.Context) (*builderv1.BuildRequest, build.Limit
 	if !j.Untrusted { // its Dockerfile could send them anywhere
 		r.RegistryLogins = from.RegistryLogins
 	}
+	if f := from.GetFolders(); f != nil && t.m.o.Cache != nil { // it asks through this server, which adds the token
+		f = proto.CloneOf(f)
+		f.Url, f.Token = "", ""
+		r.Folders = f
+	}
 	r.Remote = &builderv1.Remote{
 		Right: t.right, Deployment: j.Deployment, BuilderConfig: string(settings),
 		CpuMillis:   uint32(max(minCPU, t.place.CPUCores*10*float64(t.percent(setCPU)))),
@@ -452,7 +458,8 @@ func (t *try) progress(ctx context.Context, g *registry.Grant) (stop func()) {
 // ---- what a machine asks for ----
 
 // ServeHTTP answers a machine: /build/<right>/source is the source of its build,
-// and /build/<right>/v2/ takes its image. That the machine is who it says is
+// /build/<right>/v2/ takes its image, and below /build/<right>/cache/ are its cache
+// folders. That the machine is who it says is
 // proved already (nodes.Service.Handle).
 func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	node := m.o.node(r.Context())
@@ -462,9 +469,12 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var src *source
 	var grant *registry.Grant
 	var which Running
-	over := true
+	token, over := "", true
 	if t != nil {
 		src, grant, which, over = t.src, t.grant, t.build, t.over
+		if !over {
+			token = t.j.Request.GetFolders().GetToken()
+		}
 	}
 	m.mu.Unlock()
 	refuse := func(what string) {
@@ -479,6 +489,11 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse("with the right of a build on another machine")
 	case grant != nil && (rest == "v2" || strings.HasPrefix(rest, "v2/")): // it knows when it is over
 		http.StripPrefix("/build/"+right, grant).ServeHTTP(w, r)
+	case token != "" && m.o.Cache != nil && cacheFolder.MatchString(rest):
+		in := r.Clone(r.Context())
+		in.URL.Path, in.URL.RawPath, in.URL.RawQuery = "/v1/"+rest, "", ""
+		in.Header.Set("Authorization", "Bearer "+token)
+		m.o.Cache.ServeHTTP(w, in)
 	case rest != "source" || r.Method != http.MethodGet && r.Method != http.MethodHead:
 		refuse("/" + rest)
 	case over:
@@ -489,6 +504,10 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		src.serve(w, r)
 	}
 }
+
+// cacheFolder is what a machine may ask of the tool caches: the folders of its build,
+// which the token limits further, and nothing in a tool's own protocol.
+var cacheFolder = regexp.MustCompile(`^cache/[a-z0-9-]+/` + folders.Path + `[A-Za-z0-9._/-]+$`)
 
 // refuse writes down what a machine tried and may not do.
 func (m *Manager) refuse(node string, b Running, what string) {

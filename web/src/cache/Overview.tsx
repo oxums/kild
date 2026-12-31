@@ -371,15 +371,18 @@ function ToolRow({ project, v, t, off, onSheet }: { project: { id: string; name:
           <div className="flex items-center gap-2 text-[13px] text-fg">
             <span className="truncate">{t.name}</span>
             {full && (
-              <Tip content={`The project's tool caches were full ${ago(t.quotaHitAt!)}: an upload was turned away and the oldest entries are being pruned. Raise toolcache.quota.max_bytes if it keeps happening.`}>
+              <Tip content={`The project's tool caches were full ${ago(t.quotaHitAt!)}: an upload was turned away and the oldest entries are being pruned. If it keeps happening, raise toolcache.quota.max_bytes${v.sharing ? ", or cache.share_max_bytes for what the projects share" : ""}.`}>
                 <span className="rounded-full bg-warning/15 px-1.5 text-[10px] leading-4 font-medium text-warning">full</span>
               </Tip>
             )}
           </div>
           <Truncated as="div" className="text-2xs text-fg-subtle">
-            {t.keeps}
-            {hits.lookups > 0 && <span className="min-[501px]:hidden">{` · ${Math.round(t.hitRate * 100)}% hits`}</span>}
+            <span className="min-[501px]:hidden">
+              {bytes(t.bytes + t.sharedBytes)}
+              {hits.lookups > 0 && ` · ${Math.round(t.hitRate * 100)}% hits`}
+            </span>
             <span className="max-[500px]:hidden">
+              {t.keeps}
               {t.lastUsedMs ? ` · used ${ago(t.lastUsedMs)}` : ""}
               {t.savesTime && t.savedMs ? ` · saved ${duration(t.savedMs)}` : ""}
               {t.refused ? ` · ${t.refused} refused` : ""}
@@ -390,10 +393,10 @@ function ToolRow({ project, v, t, off, onSheet }: { project: { id: string; name:
           <HitRate rate={t.hitRate} builds={hits.lookups} title={hits.title} />
         </span>
         <Tip content={t.sharedBytes ? `${bytes(t.bytes)} of this project, ${bytes(t.sharedBytes)} shared with the others` : `${t.entries} ${t.entries === 1 ? "entry" : "entries"} of this project`}>
-          <span className="w-20 text-right font-mono text-xs text-fg-muted tabular max-[500px]:w-12">{bytes(t.bytes + t.sharedBytes)}</span>
+          <span className="w-20 text-right font-mono text-xs text-fg-muted tabular max-[500px]:hidden">{bytes(t.bytes + t.sharedBytes)}</span>
         </Tip>
         <Switch checked={t.enabled} onCheckedChange={(on) => void ops.toggleTool(project.id, t, on)} aria-label={`${t.name} cache`} />
-        <span className="flex w-7 justify-end opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-[800px]:hidden">
+        <span className="flex w-7 justify-end opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-[800px]:opacity-100">
           <More menu={entries} />
         </span>
       </div>

@@ -36,7 +36,7 @@ export function ShareRow({ project, v, className }: { project: string; v: Pick<T
         </Tip>
       )}
       <Switch checked={v.sharing} disabled={!!above || (!v.sharing && !v.sharingOff)} onCheckedChange={(on) => void setSharing(project, on)} aria-label="Share with other projects" />
-      <span className="flex w-7 justify-end opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-[800px]:hidden">
+      <span className="flex w-7 justify-end opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-[800px]:opacity-100">
         <IconButton label="More" size="icon-sm" icon={MoreHorizontal} onClick={(e) => openContextMenu({ clientX: e.clientX, clientY: e.clientY, currentTarget: e.currentTarget }, shareMenu(project, v))} />
       </span>
     </div>

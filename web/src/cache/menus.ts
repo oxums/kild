@@ -113,7 +113,7 @@ export function toolMenu(project: { id: string; name: string }, v: Pick<ToolCach
 
 /** The row that says whether a project shares its tool caches. */
 export function shareMenu(project: string, v: Pick<ToolCachesView, "sharing" | "sharingOff">): MenuEntry[] {
-  const above = v.sharingOff && v.sharingOff !== "project" ? `Off for the whole ${v.sharingOff}` : false;
+  const above = v.sharingOff && v.sharingOff !== "project" ? `Off for the whole ${v.sharingOff}` : !v.sharing && !v.sharingOff && "This project keeps its cache in another place";
   return [
     { kind: "item", label: v.sharing ? "Stop sharing" : "Share", icon: Users, disabled: above, onSelect: () => void ops.setSharing(project, !v.sharing) },
     { kind: "item", label: "Open the setting", icon: SlidersHorizontal, onSelect: () => void router.navigate({ to: "/settings", search: { scope: `project:${project}` }, hash: ops.SHARE }) },

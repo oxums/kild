@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/lu2000luk/kild/core/build"
+	"github.com/lu2000luk/kild/core/dns"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/vars"
 	"github.com/oklog/ulid/v2"
@@ -62,6 +63,9 @@ type CopyOptions struct {
 	// ("web-pr-12.preview.example.dev"): previews use a separate zone that
 	// shares no cookies with production.
 	DomainZone string
+	// NotHost is the dashboard's name, which no generated domain may become: what
+	// answers there is sent people's session cookies.
+	NotHost string
 	// Repo limits Branch and AutoDeploy to services following this
 	// repository (any spelling, see build.SameRepo); "" = every repository service.
 	Repo string
@@ -201,12 +205,15 @@ func Copy(src *domain.Document, o CopyOptions) (*domain.Document, []Note) {
 					switch d["kind"] {
 					case "generated":
 						nh := RenameHost(host, o.DomainSuffix, o.DomainZone)
+						if o.NotHost != "" && dns.Canon(nh) == dns.Canon(o.NotHost) {
+							nh = RenameHost(nh, "2", "")
+						}
 						d["host"] = nh
 						keep = append(keep, d)
 						if nh != host {
 							notes = append(notes, Note{ResourceID: id, Resource: r.Name, Kind: NoteDomain, Key: nh, Detail: r.Name + " answers on " + nh + " (the original keeps " + host + ")."})
 						}
-					case "custom":
+					case "custom", "tunnel": // a tunnel's name leads to one service, too
 						notes = append(notes, Note{ResourceID: id, Resource: r.Name, Kind: NoteCustomDomain, Key: host,
 							Detail: "Custom domain " + host + " stays with the original environment. Add another one in " + r.Name + "'s Settings › Networking."})
 					case "tcp", "udp": // a copied public port would clash with the original's, and the router serves only one of them

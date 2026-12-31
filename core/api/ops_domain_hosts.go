@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -28,7 +29,16 @@ import (
 // same question before staging, and also counts sandbox ports and Kild's own
 // names, and says which publisher's wildcard already covers the host.
 
-type hostOwner struct{ env, id, name string }
+// covers is the name of the owner's that a wildcard would take in, "" when it is the host itself.
+type hostOwner struct{ env, id, name, covers string }
+
+// clash says why a host can't go to a service: whose it is, in ownerWords.
+func (o hostOwner) clash(words string) string {
+	if o.covers != "" {
+		return "covers " + o.covers + ", which belongs to " + words
+	}
+	return "already belongs to " + words + ", and a domain goes to one place only"
+}
 
 // hostKey is a host as hosts are compared: as DNS has it, so that no other spelling
 // (capitals, full-width letters, a trailing dot) gets a name that somebody has.
@@ -49,7 +59,7 @@ func hostsOf(doc *domain.Document, env string, add func(string, hostOwner)) {
 			m, _ := raw.(map[string]any)
 			kind, _ := m["kind"].(string)
 			if h, _ := m["host"].(string); kind != "tcp" && kind != "udp" && h != "" {
-				add(hostKey(h), hostOwner{env, rid, r.Name})
+				add(hostKey(h), hostOwner{env: env, id: rid, name: r.Name})
 			}
 		}
 	}
@@ -88,14 +98,16 @@ func ownerWords(o hostOwner, e *domain.Environment, envs map[string]*domain.Envi
 // otherHosts adds the hosts that no document gives out, so no domain takes one.
 // Of a TCP address (D324): its service would be sent the sign-ins of the address's
 // clients. A server's own, by which people reach the ports it carries (D436):
-// they would be the service's. And Kild's own through a tunnel.
+// they would be the service's. And the dashboard's: the service would be sent the
+// session cookie of everybody who signs in there, also by a wildcard that covers the
+// name (unless Kild has a route of its own for it, which goes first).
 func (s *Server) otherHosts(ctx context.Context, ops store.Ops, used map[string]hostOwner) error {
 	list, err := tcphttp.HostOwners(ctx, ops)
 	if err != nil {
 		return err
 	}
 	for h, a := range list {
-		used[hostKey(h)] = hostOwner{a.EnvironmentID, tcphttp.RoutePrefix + a.ID, "TCP address " + a.ID}
+		used[hostKey(h)] = hostOwner{env: a.EnvironmentID, id: tcphttp.RoutePrefix + a.ID, name: "TCP address " + a.ID}
 	}
 	names, err := s.routers.names(ctx)
 	if err != nil {
@@ -104,12 +116,34 @@ func (s *Server) otherHosts(ctx context.Context, ops store.Ops, used map[string]
 	for h, node := range names {
 		used[h] = hostOwner{name: "the server " + node + " (people reach the ports it carries by that name; an admin can give it another: kild nodes set " + node + " --port-name <host>)"}
 	}
+	routed := map[string]bool{}
 	if s.deploy != nil {
 		for _, h := range s.deploy.SelfHosts() {
-			used[hostKey(h.Host)] = hostOwner{name: "Kild's own dashboard (net.publish.kild.hosts)"}
+			k := hostKey(h.Host)
+			routed[k], used[k] = true, hostOwner{name: "Kild's own dashboard (net.publish.kild.hosts)"}
+		}
+	}
+	if own := s.dashboardHost(); own != "" && !routed[own] {
+		o := hostOwner{name: "Kild's own dashboard (its address, server.public_url: a service there would be sent people's sign-ins; an admin can move the dashboard: kild config set server.public_url https://<another name>)"}
+		used[own] = o
+		o.covers = own
+		for _, up, ok := strings.Cut(own, "."); ok; _, up, ok = strings.Cut(up, ".") { // to some routers (nginx, Envoy) a star is several levels
+			if _, has := used["*."+up]; !has {
+				used["*."+up] = o
+			}
 		}
 	}
 	return nil
+}
+
+// dashboardHost is the name people open this server's dashboard by, as compared
+// (hostKey): "" when server.public_url is not set, or has localhost or an IP address.
+func (s *Server) dashboardHost() string {
+	h := config.PublicHost(s.cfg)
+	if h == "" || net.ParseIP(h) != nil {
+		return ""
+	}
+	return hostKey(h)
 }
 
 // usedHosts is every web host of the other environments' heads and of doc
@@ -171,29 +205,32 @@ func (s *Server) prepareHosts(ctx context.Context, tx store.Tx, e *domain.Enviro
 	for _, h := range fresh {
 		if o, ok := used[hostKey(h)]; ok {
 			return problem(http.StatusConflict, "domain_taken", "Domain in use",
-				fmt.Sprintf("%s already belongs to %s, and a domain goes to one service only. Pick another name, or remove it there first.", h, ownerWords(o, e, envs)))
+				fmt.Sprintf("%s %s. Pick another name, or remove it there first.", h, o.clash(ownerWords(o, e, envs))))
 		}
 	}
 	return nil
 }
 
-// checkHostsAtDeploy refuses applying a document whose new web hosts (not in
-// prev, the head it replaces) another environment's head has (it may have
-// taken them after they were staged here), or that two of its resources now share.
+// checkHostsAtDeploy refuses applying a document in which a resource has a web host
+// that it does not have in prev, the head it replaces, and that another
+// environment's head has (it may have taken it after it was staged here), nobody
+// gets (otherHosts), or another of its resources has.
 func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Ops, e *domain.Environment, prev, doc *domain.Document) error {
 	had := map[string]bool{}
-	hostsOf(prev, e.ID, func(h string, _ hostOwner) { had[h] = true })
-	mine := map[string]hostOwner{}
-	var dup string
+	hostsOf(prev, e.ID, func(h string, o hostOwner) { had[o.id+" "+h] = true })
+	mine, all := map[string]hostOwner{}, map[string][]hostOwner{}
 	hostsOf(doc, e.ID, func(h string, o hostOwner) {
-		if had[h] {
-			return
+		all[h] = append(all[h], o)
+		if !had[o.id+" "+h] {
+			mine[h] = o
 		}
-		if x, ok := mine[h]; ok && x.id != o.id {
+	})
+	var dup string
+	for h, o := range mine {
+		if slices.ContainsFunc(all[h], func(x hostOwner) bool { return x.id != o.id }) && (dup == "" || h < dup) {
 			dup = h
 		}
-		mine[h] = o
-	})
+	}
 	if dup != "" {
 		return problem(http.StatusConflict, "domain_taken", "Domain in use twice",
 			fmt.Sprintf("Two services in %s would both have %s. Remove it from one of them (Settings › Networking, or the project file), then apply.", e.Name, dup))
@@ -220,8 +257,8 @@ func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Ops, e *domain
 	for _, h := range hosts {
 		if o, ok := used[h]; ok {
 			return problem(http.StatusConflict, "domain_taken", "Domain in use",
-				fmt.Sprintf("“%s” in %s has %s, which already belongs to %s, and a domain goes to one service only. Give “%s” another name (Settings › Networking, or the project file), then apply.",
-					mine[h].name, e.Name, h, ownerWords(o, e, envs), mine[h].name))
+				fmt.Sprintf("“%s” in %s has %s, which %s. Give “%s” another name (Settings › Networking, or the project file), then apply.",
+					mine[h].name, e.Name, h, o.clash(ownerWords(o, e, envs)), mine[h].name))
 		}
 	}
 	return nil
@@ -295,14 +332,14 @@ func (s *Server) registerDomainAvailability() {
 			}
 			taken := ""
 			if o, ok := used[hostKey(out.Host)]; ok {
-				taken = ownerWords(o, e, envs)
+				taken = o.clash(ownerWords(o, e, envs))
 			} else if s.deploy != nil {
 				if tables, err := s.deploy.RouteTables(ctx); err == nil {
 				scan:
 					for _, t := range tables {
 						for _, r := range t.HttpRoutes {
 							if strings.HasPrefix(r.ResourceId, "sandbox_") && slices.ContainsFunc(r.Hosts, func(h string) bool { return hostKey(h) == hostKey(out.Host) }) {
-								taken = "a sandbox's exposed port"
+								taken = hostOwner{}.clash("a sandbox's exposed port")
 								break scan
 							}
 						}
@@ -311,7 +348,7 @@ func (s *Server) registerDomainAvailability() {
 			}
 			if taken != "" {
 				out.Available, out.Code = false, "taken"
-				out.Message = out.Host + " already belongs to " + taken + ", and a domain goes to one place only. Pick another name, or remove it there first."
+				out.Message = out.Host + " " + taken + ". Pick another name, or remove it there first."
 			}
 			return &struct{ Body DomainAvailability }{out}, nil
 		})

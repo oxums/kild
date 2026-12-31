@@ -108,6 +108,21 @@ func TestCopyDuplicate(t *testing.T) {
 	if len(doms) != 1 || doms[0].(map[string]any)["host"] != "web-x7k2-staging.kild.localhost" {
 		t.Fatalf("domains: %v", doms)
 	}
+	// The dashboard's name goes to no copy, however it is written.
+	beside, _ := Copy(src, CopyOptions{DomainSuffix: "staging", NotHost: "WEB-x7k2-staging.kild.localhost."})
+	if d := specOf(t, beside.Resources[webID])["config"].(map[string]any)["domains"].([]any)[0].(map[string]any)["host"]; d != "web-x7k2-staging-2.kild.localhost" {
+		t.Errorf("beside the dashboard: %v", d)
+	}
+	// Nor does a name that leads here through a tunnel: it would lead to both.
+	tunnel := src.Clone()
+	tunnel.Resources[webID].Spec = json.RawMessage(`{"config":{"domains":[{"kind":"tunnel","host":"shop.example.com","exposure":"cf"}]}}`)
+	beside, kept := Copy(tunnel, CopyOptions{DomainSuffix: "staging"})
+	if l := specOf(t, beside.Resources[webID])["config"].(map[string]any)["domains"]; l != nil {
+		t.Errorf("a copy has the name of a tunnel: %v", l)
+	}
+	if n := noteKinds(kept)[NoteCustomDomain]; len(n) != 1 || n[0] != "shop.example.com" {
+		t.Errorf("and says it so: %v", n)
+	}
 	if sp["future"] != "kept" || sp["source"].(map[string]any)["branch"] != "main" || sp["config"].(map[string]any)["autoDeploy"] != false {
 		t.Fatalf("spec changed beyond domains: %v", sp)
 	}

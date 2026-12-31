@@ -934,7 +934,7 @@ func (m *Manager) copied(ctx context.Context, d *draft, name string) (*next, err
 		return nil, nil
 	}
 	n := &next{}
-	doc, m2, notes := copyOf(d.then.Document, nil, name)
+	doc, m2, notes := m.copyOf(d.then.Document, nil, name)
 	n.doc, n.ids = doc, m2
 	n.items, n.fresh = d.items(func(old string) string { return m2[old] })
 	for _, it := range n.items {

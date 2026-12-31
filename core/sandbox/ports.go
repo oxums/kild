@@ -109,8 +109,11 @@ type Routing struct {
 	Sync func(ctx context.Context, sandboxID string) (map[int]string, error)
 	// Resync asks for a sync soon (a sandbox with ports paused, resumed or went).
 	Resync func()
-	// Taken reports whether a service's route already serves host.
+	// Taken reports whether host already leads to something.
 	Taken func(ctx context.Context, host string) (bool, error)
+	// Own reports whether host is the dashboard's: what answers there is sent the
+	// session cookie of everybody who signs in.
+	Own func(host string) bool
 	// Publish resolves a port's via ("": the setting) to the publisher's id
 	// and the base its names go under, or a *Problem saying why it can't
 	// make names (D126). nil: the router, under ui.forms.domains.base.
@@ -251,6 +254,15 @@ func (m *Manager) Expose(ctx context.Context, id, actor string, req PortExpose) 
 		return nil, nil, problem(409, "invalid_pattern", "The exposed port host is not valid",
 			fmt.Sprintf("sandbox.ports.host_pattern gives %q: use letters, digits and dashes with {port} and {sandbox}, each label at most 63 characters.", host))
 	}
+	own := func(h, had string) bool { return m.o.Routing.Own != nil && h != had && m.o.Routing.Own(h) }
+	var had SandboxPort
+	if i >= 0 {
+		had = rec.Ports[i]
+	}
+	if own(host, had.Host) {
+		return nil, nil, problem(409, "invalid_pattern", "That name is Kild's own",
+			fmt.Sprintf("sandbox.ports.host_pattern gives %s, the address of Kild's dashboard (server.public_url): a sandbox there would be sent people's sign-ins. Put {port} and {sandbox} in the pattern (kild config set sandbox.ports.host_pattern \"{port}-{sandbox}\").", host))
+	}
 	dom := strings.Trim(strings.ToLower(strings.TrimSpace(req.Domain)), ".")
 	if dom != "" {
 		switch {
@@ -258,13 +270,15 @@ func (m *Manager) Expose(ctx context.Context, id, actor string, req PortExpose) 
 			return nil, nil, problem(422, "invalid", "Domain not valid", fmt.Sprintf("%q is not a domain name: use something like app.example.com (no scheme, path or wildcard).", req.Domain))
 		case dom == host:
 			dom = ""
+		case own(dom, had.Domain):
+			return nil, nil, problem(409, "domain_taken", "That name is Kild's own", dom+" is the address of Kild's dashboard (server.public_url): a sandbox there would be sent people's sign-ins. Pick another domain.")
 		case m.o.Routing.Taken != nil:
 			taken, err := m.o.Routing.Taken(ctx, dom)
 			if err != nil {
 				return nil, nil, err
 			}
-			if taken && (i < 0 || rec.Ports[i].Domain != dom) {
-				return nil, nil, problem(409, "domain_taken", "That domain is in use", dom+" already serves a service or another sandbox. Remove it there first, or pick another domain.")
+			if taken && had.Domain != dom {
+				return nil, nil, problem(409, "domain_taken", "That domain is in use", dom+" already leads to a service, another sandbox, a TCP address or one of the servers. Remove it there first, or pick another domain.")
 			}
 		}
 	}

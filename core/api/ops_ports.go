@@ -179,7 +179,7 @@ func (s *Server) fillGeneratedHosts(ctx context.Context, e *domain.Environment, 
 		return nil
 	}
 	var todo []map[string]any
-	taken := map[string]bool{}
+	taken := map[string]bool{s.dashboardHost(): true}
 	for _, raw := range list {
 		m, ok := raw.(map[string]any)
 		if !ok {

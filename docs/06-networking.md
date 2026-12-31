@@ -227,7 +227,7 @@ Known gaps: hosts that run Docker Engine with `FORWARD` policy `DROP` drop Kild'
 
 ### Exposures: Cloudflare Tunnel and Tailscale (D88)
 
-A service publishes a name through an exposure with a domain `{"kind":"tunnel","exposure":"<instance id>","host":"app.example.com"}` (Networking › Through a tunnel). The deploy engine gives the router that host as a TLS-off route carrying `exposure`, and sends the exposure a copy; the exposure forwards to the router's URL keeping `Host`, so rules, pages, maintenance and access logs work as on any route. No port opens on the host. `GET /v1/ingress/exposures` lists every exposure with the host suffixes it can publish and the state of each route (Certificates and pages › Tunnels).
+A service publishes a name through an exposure with a domain `{"kind":"tunnel","exposure":"<instance id>","host":"app.example.com"}` (Networking › Through a tunnel). It leads to that one service, so a copy of the environment, or one for a pull request, leaves it with the original, like a custom domain. The deploy engine gives the router that host as a TLS-off route carrying `exposure`, and sends the exposure a copy; the exposure forwards to the router's URL keeping `Host`, so rules, pages, maintenance and access logs work as on any route. No port opens on the host. `GET /v1/ingress/exposures` lists every exposure with the host suffixes it can publish and the state of each route (Certificates and pages › Tunnels).
 
 | Piece | Where | Notes |
 |---|---|---|

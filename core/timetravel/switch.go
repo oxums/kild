@@ -899,7 +899,7 @@ func (m *Manager) opening(ctx context.Context, r *run) error {
 		}
 		name := r.IntoName
 		for i := 2; ; i++ {
-			doc, _, _ := copyOf(then, r.Work.IDs, name)
+			doc, _, _ := m.copyOf(then, r.Work.IDs, name)
 			e := &domain.Environment{ID: r.Into, ProjectID: r.ProjectID, Name: name, Protected: src.Protected, Protection: src.Protection}
 			err = m.Host.Open(ctx, e, doc, r.Work.IDs, r.By, "A copy of "+src.Name+" as of "+r.when(), func(tx store.Tx) error {
 				cur, err := m.load(ctx, tx, r.ID)
@@ -983,9 +983,9 @@ func (m *Manager) opening(ctx context.Context, r *run) error {
 }
 
 // copyOf is the settings of then as an environment of its own has them.
-func copyOf(then *domain.Document, ids map[string]string, name string) (*domain.Document, map[string]string, []envs.Note) {
+func (m *Manager) copyOf(then *domain.Document, ids map[string]string, name string) (*domain.Document, map[string]string, []envs.Note) {
 	keyed, all := envs.Rekey(then, func(old string, r *domain.Resource) string { return first(ids[old], envs.FreshIDs(old, r)) })
-	doc, notes := envs.Copy(keyed, envs.CopyOptions{DomainSuffix: name})
+	doc, notes := envs.Copy(keyed, envs.CopyOptions{DomainSuffix: name, NotHost: config.PublicHost(m.Config)})
 	return doc, all, notes
 }
 

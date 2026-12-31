@@ -54,22 +54,8 @@ func (s *Server) registerSandboxPorts(m *sandbox.Manager) {
 			return out, err
 		},
 		Resync: s.deploy.ResyncRoutes,
-		Taken: func(ctx context.Context, host string) (bool, error) {
-			tables, err := s.deploy.RouteTables(ctx)
-			if err != nil {
-				return false, err
-			}
-			for _, t := range tables {
-				for _, r := range t.HttpRoutes {
-					for _, h := range r.Hosts {
-						if h == host {
-							return true, nil
-						}
-					}
-				}
-			}
-			return false, nil
-		},
+		Taken:  s.hostTaken,
+		Own:    func(host string) bool { return hostKey(host) == s.dashboardHost() },
 		Publish: func(ctx context.Context, env sandbox.Env, via string) (string, string, error) {
 			chain := s.edge.Chain(ctx, env.ProjectID, env.ID)
 			if via == "" {

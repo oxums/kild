@@ -230,8 +230,17 @@ func (s *Server) servedHosts(ctx context.Context) (map[string]bool, error) {
 	return out, nil
 }
 
-// hostTaken reports whether a host serves something already (D153).
+// hostTaken reports whether a host serves something already (D153), or is the
+// dashboard's or a server's own (see otherHosts).
 func (s *Server) hostTaken(ctx context.Context, host string) (bool, error) {
+	key := hostKey(host)
+	if key == s.dashboardHost() {
+		return true, nil
+	}
+	names, err := s.routers.names(ctx)
+	if err != nil || names[key] != "" {
+		return true, err
+	}
 	served, err := s.servedHosts(ctx)
-	return served[hostKey(host)], err
+	return served[key], err
 }

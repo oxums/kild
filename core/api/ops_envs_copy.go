@@ -10,6 +10,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/envs"
 	"github.com/lu2000luk/kild/core/previews"
@@ -78,7 +79,7 @@ func (s *Server) registerEnvsCopy() {
 					return err
 				}
 				keyed, ids := envs.Rekey(head.Document, envs.FreshIDs)
-				doc, notes := envs.Copy(keyed, envs.CopyOptions{DomainSuffix: name})
+				doc, notes := envs.Copy(keyed, envs.CopyOptions{DomainSuffix: name, NotHost: config.PublicHost(s.cfg)})
 				if err := doc.Validate(); err != nil {
 					return fmt.Errorf("%w: the copy is not a valid document: %v", store.ErrInvalid, err)
 				}

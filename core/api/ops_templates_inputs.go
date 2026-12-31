@@ -184,7 +184,7 @@ func (s *Server) planDomains(p *templates.Plan, chain config.Chain) error {
 			return problem(http.StatusUnprocessableEntity, "domain_limit", "Too many TCP/UDP proxies for "+r.Name,
 				fmt.Sprintf("The template gives %s %d public TCP/UDP ports; this project allows %d per service (ui.forms.domains.max_tcp). Raise it in Settings › Networking (kild config set ui.forms.domains.max_tcp %d), or leave that service out.", r.Name, ports, maxPorts, ports))
 		}
-		taken := map[string]bool{}
+		taken := map[string]bool{s.dashboardHost(): true}
 		told := false
 		for j := range r.Domains {
 			d := &r.Domains[j]

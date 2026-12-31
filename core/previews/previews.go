@@ -507,7 +507,7 @@ func (m *Manager) create(ctx context.Context, src string, b base, ev *sourcev1.S
 		return err
 	}
 	fork := ev.PrFromFork
-	opts := envs.CopyOptions{DomainSuffix: name, DomainZone: setZone.Get(m.o.Config, chain), Repo: ev.Repository}
+	opts := envs.CopyOptions{DomainSuffix: name, DomainZone: setZone.Get(m.o.Config, chain), NotHost: config.PublicHost(m.o.Config), Repo: ev.Repository}
 	on, off := true, false
 	if fork {
 		opts.AutoDeploy, opts.Fork = &off, true

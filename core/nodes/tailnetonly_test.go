@@ -43,13 +43,15 @@ func TestPortOnTheTailnetAlone(t *testing.T) {
 		l := r.s.Listener(r.ctx)
 		return strings.Contains(l.Tailscale.Problem, "Tailscale is not installed") && l.Address == "tailscale"
 	})
-	time.Sleep(1200 * time.Millisecond) // a turn of the loop
-	r.s.mu.Lock()
-	why := r.s.lisErr
-	r.s.mu.Unlock()
-	if !strings.Contains(why, "over Tailscale only") || !strings.Contains(why, tailscale.InstallCommand) {
-		t.Errorf("%q", why)
+	says := func(what string, words ...string) {
+		t.Helper()
+		eventually(t, what, func() bool {
+			r.s.mu.Lock()
+			defer r.s.mu.Unlock()
+			return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(r.s.lisErr, w) })
+		})
 	}
+	says("why it is closed", "over Tailscale only", tailscale.InstallCommand)
 	is("closed without Tailscale")
 
 	x.edit(func() { x.err = nil })
@@ -63,12 +65,7 @@ func TestPortOnTheTailnetAlone(t *testing.T) {
 	x.at("100.127.255.7")
 	r.advance(16 * time.Second)
 	is("an address that is not on this machine")
-	r.s.mu.Lock()
-	why = r.s.lisErr
-	r.s.mu.Unlock()
-	if !strings.Contains(why, "100.127.255.7") || !strings.Contains(why, "again every second") {
-		t.Errorf("%q", why)
-	}
+	says("why it is closed now", "100.127.255.7", "again every second")
 	for _, bad := range []string{"0.0.0.0", "::", "::ffff:0.0.0.0", "::%1", "192.168.1.77", "8.8.8.8"} { // from a Tailscale that is broken, or worse
 		x.at(bad)
 		r.s.ReadTailnet(r.ctx)

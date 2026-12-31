@@ -82,7 +82,7 @@ func TestToolCacheBuildTwice(t *testing.T) {
 			t.Errorf("Turborepo's figures: %+v", x)
 		}
 	}
-	if !v.Available || len(v.Tools) != 8 {
+	if !v.Available || len(v.Tools) != 28 {
 		t.Errorf("tool caches: available %v, %d tools", v.Available, len(v.Tools))
 	}
 
@@ -91,5 +91,61 @@ func TestToolCacheBuildTwice(t *testing.T) {
 	c.ok(t, "DELETE", "/v1/projects/"+p.ID+"/tool-caches/turbo?confirm=turbo", nil, nil)
 	if code, _ := turbo("GET", ""); code != http.StatusNotFound {
 		t.Errorf("after clearing: %d, want a miss", code)
+	}
+}
+
+// The projects of a workspace share what their builds may share (D471): a second
+// project hits what the first wrote for it, until it says it does not want to, and
+// that counts at once, for a token from before too.
+func TestToolCacheShared(t *testing.T) {
+	c := item(t, "toolcache.shared")
+	a, b := newProject(t, c), newProject(t, c)
+	token := func(p project, body map[string]any) string {
+		t.Helper()
+		var tok struct{ Token string }
+		body["projectId"], body["tools"] = p.ID, []string{"turbo"}
+		c.ok(t, "POST", "/v1/cache/token", body, &tok)
+		return tok.Token
+	}
+	hash := strings.TrimPrefix(a.ID, "prj_")
+	do := func(method, token, body string) int {
+		t.Helper()
+		req, err := http.NewRequest(method, c.base+"/v1/cache/turbo/v8/artifacts/"+hash, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	laptop, trusted := token(a, map[string]any{}), token(a, map[string]any{"writeShared": true})
+	other := token(b, map[string]any{})
+	if code := do("PUT", laptop, "from a laptop"); code != http.StatusAccepted {
+		t.Fatalf("a laptop's upload: %d", code)
+	}
+	if code := do("GET", other, ""); code != http.StatusNotFound {
+		t.Fatalf("what a laptop wrote reached another project: %d", code)
+	}
+	if code := do("PUT", trusted, "from the main branch"); code != http.StatusAccepted {
+		t.Fatalf("a trusted upload: %d", code)
+	}
+	if code := do("GET", other, ""); code != http.StatusOK {
+		t.Fatalf("the other project: %d, want a hit", code)
+	}
+	c.ok(t, "PUT", "/v1/config/project/cache.share_projects?id="+b.ID, map[string]any{"value": false}, nil)
+	if code := do("GET", other, ""); code != http.StatusNotFound {
+		t.Errorf("after it stopped sharing: %d, want a miss", code)
+	}
+	var v struct {
+		Sharing    bool
+		SharingOff string
+	}
+	c.ok(t, "GET", "/v1/projects/"+b.ID+"/tool-caches", nil, &v)
+	if v.Sharing || v.SharingOff != "project" {
+		t.Errorf("the other project says %+v", v)
 	}
 }

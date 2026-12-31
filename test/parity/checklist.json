@@ -1640,6 +1640,16 @@
       "go": "TestToolCacheBuildTwice"
     },
     {
+      "id": "toolcache.shared",
+      "title": "Tool caches shared by a workspace: what a trusted token writes in one project is a hit in another, what a laptop writes is not, and turning cache.share_projects off for the other project makes it a miss at once",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P3",
+      "area": "deploy",
+      "status": "active",
+      "issue": "P3b wave 2",
+      "go": "TestToolCacheShared"
+    },
+    {
       "id": "gate.challenge",
       "title": "Edge gate: the cap template stages, a challenge provider links to a fake Cap (a wrong secret is named by Test, the stored secret is never returned), Try sends a browser to /.kild/challenge and gives a program 403, a bad rate limit and a country rule without GeoIP are refused when staged, unlinking asks first",
       "row": "Private networks, automatic domains",

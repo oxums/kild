@@ -320,6 +320,9 @@ func leaveKild(ctx context.Context, cfgPath string, keep bool) error {
 		stderr.step("leave", gOK, "Deleted "+w.name)
 	}
 	stderr.note("", "On the server, if it still lists this machine: kild nodes remove "+name)
+	if id != nil && agent.OnServersTailnet(id) {
+		stderr.note("", "Tailscale stays as it is, so this machine is still on the tailnet. To take it off that too: sudo tailscale logout")
+	}
 	stderr.note("", "The data in volumes, files of dev boxes and snapshots are kept in "+agent.StateDir(cfg)+". To take Kild off this machine: install.sh --node --uninstall (add --purge to delete those files)")
 	if failed > 0 {
 		return fmt.Errorf("%s could not be deleted; the certificate is gone. Look at the agent's log (%s) and see what is left with: sudo ctr namespaces ls, then sudo ctr -n <namespace> containers ls", plural(failed, "container"), initsys.Host().Logs(agent.UnitName(), 50))

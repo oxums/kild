@@ -358,30 +358,34 @@ func init() {
 	root.AddCommand(cfgCmd)
 }
 
-// deletesTitle is the title of the refusal that says what a lower "how much to
-// keep" deletes (core/api/keep_less.go).
-const deletesTitle = "This deletes what is kept today"
+// asked are the refusals that say what a change costs, by their titles
+// (core/api/keep_less.go): what is asked then, and what was kept by a no.
+var asked = map[string]struct{ question, no string }{
+	"This deletes what is kept today": {"Save it and delete that?", "It would have deleted what is kept today."},
+	"This cuts nodes off":             {"Save it and cut them off?", "It would have cut nodes off."},
+}
 
 // confirmDeletes sends a change and, when the server says that it deletes
-// something, shows what and asks before sending it again confirmed. --yes says
-// yes, and what goes is printed all the same.
+// something or cuts nodes off, shows what and asks before sending it again
+// confirmed. --yes says yes, and what goes is printed all the same.
 func confirmDeletes(again string, send func(yes bool) error) error {
 	err := send(false)
 	var ce *cliError
-	if !errors.As(err, &ce) || ce.What != deletesTitle {
+	if !errors.As(err, &ce) || asked[ce.What].question == "" {
 		return err
 	}
+	ask := asked[ce.What]
 	why, _, _ := strings.Cut(ce.Why, " Repeat the request with")
 	if !flagYes && !interactive() {
 		return &cliError{What: ce.What, Why: why + " There is no terminal to ask in.", Fix: "Run it again with --yes if that is what you want:", Cmd: again + " --yes", Code: "confirmation_required"}
 	}
 	stderr.step("keep", gWarn, why)
-	ok, err := confirm("keep", "Save it and delete that?", false)
+	ok, err := confirm("keep", ask.question, false)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return &cliError{What: "Nothing changed", Why: "It would have deleted what is kept today.", Code: "cancelled"}
+		return &cliError{What: "Nothing changed", Why: ask.no, Code: "cancelled"}
 	}
 	return send(true)
 }

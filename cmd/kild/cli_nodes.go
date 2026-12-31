@@ -378,6 +378,9 @@ you no longer trust: it does not wait for the machine to delete anything.`,
 			if out.Left != "" {
 				stderr.step("", gWarn, out.Left)
 			}
+			if n.Via == "tailscale" {
+				stderr.note("", "That machine is still on the tailnet. To take it off that too, run there: sudo tailscale logout")
+			}
 			return nil
 		},
 	}
@@ -455,7 +458,7 @@ kild nodes add <name> --via tailscale: no port has to be open for that.`,
 
 func nodeAddCommand() *cobra.Command {
 	var replace, role string
-	var noWait bool
+	var noWait, signIn bool
 	var how nodeVia
 	add := &cobra.Command{
 		Use: "add [name]", Short: "Make the command that adds a machine",
@@ -471,11 +474,17 @@ tailnet), http where this Kild is reached through a tunnel or proxy, and tcp
 otherwise. Behind one, tcp needs --at: an address of this server that the machine
 reaches directly.
 
+--sign-in is for a machine that is on no tailnet yet: the command brings it there,
+with a key that Tailscale makes for it. The key works for one machine and no longer
+than the command; whoever has the command can use it. Without --sign-in the machine
+shows a link to sign in with.
+
 --role says what the machine is for: services, builds or both. ` + buildsSee + `.
 On a terminal kild asks. Elsewhere a machine without --role is for services only.`,
 		Example: `  kild nodes add
   kild nodes add berlin-1 --via http
   kild nodes add berlin-1 --via tailscale
+  kild nodes add berlin-1 --sign-in   # over Tailscale, and onto the tailnet first
   kild nodes add builder-1 --role builds
   kild nodes add --via tcp --at 192.168.1.5 --keep
   kild nodes add --replace berlin-1   # the machine takes that node's place`,
@@ -494,6 +503,12 @@ On a terminal kild asks. Elsewhere a machine without --role is for services only
 			}
 			if err := how.into(body, "kild nodes add"); err != nil {
 				return err
+			}
+			if signIn {
+				if how.via != "" && how.via != "tailscale" || how.at != "" {
+					return &cliError{What: "--sign-in is for a node over Tailscale", Why: "It brings the new machine onto the tailnet.", Fix: "Leave --via and --at out:", Cmd: "kild nodes add --sign-in", Code: "usage"}
+				}
+				body["via"], body["signIn"] = "tailscale", true
 			}
 			if role != "" {
 				if body["role"], err = nodeRole(role); err != nil {
@@ -516,9 +531,12 @@ On a terminal kild asks. Elsewhere a machine without --role is for services only
 				Command   string    `json:"command"`
 				Rejoin    string    `json:"rejoin"`
 				ExpiresAt time.Time `json:"expiresAt"`
+				SignIn    bool      `json:"signIn"`
+				Problem   string    `json:"signInProblem"`
 				Ways      []struct {
 					Via     string `json:"via"`
 					Command string `json:"command"`
+					Problem string `json:"problem"`
 				} `json:"ways"`
 				Listener nodeListener `json:"listener"`
 			}
@@ -527,7 +545,14 @@ On a terminal kild asks. Elsewhere a machine without --role is for services only
 			}
 			stderr.step("run", gActive, "On the new machine, as root or with sudo. It installs Kild's agent and joins; it works once, until "+j.ExpiresAt.Local().Format("15:04"))
 			stdout.printf("\n%s\n\n", j.Command) // plain and unwrapped, to copy or pipe
-			stderr.note("", viaWords[j.Via])
+			if j.SignIn {
+				stderr.note("", "It connects over Tailscale, and is signed in to the tailnet with a key that is in the command: only show it to who may bring a machine there")
+			} else {
+				stderr.note("", viaWords[j.Via])
+			}
+			if j.Problem != "" {
+				stderr.step("tailnet", gWarn, "The machine has to sign in by itself: "+j.Problem)
+			}
 			if body["role"] == nil && replace == "" {
 				stderr.note("", "It will run services and build nothing. To let it build images too: kild nodes add --role both")
 			}
@@ -535,19 +560,23 @@ On a terminal kild asks. Elsewhere a machine without --role is for services only
 			if j.Listener.Warning != "" {
 				stderr.step("address", gWarn, j.Listener.Warning)
 			}
-			if noWait || !stderr.tty {
-				return nil
-			}
 			http := ""
 			for _, w := range j.Ways {
 				if w.Via == "http" {
 					http = w.Command
 				}
+				if w.Via == "tailscale" && w.Via == j.Via && w.Problem != "" && j.Problem == "" {
+					stderr.step("tailnet", gWarn, w.Problem)
+				}
+			}
+			if noWait || !stderr.tty {
+				return nil
 			}
 			return waitJoin(cmd.Context(), c, j.ID, http, j.ExpiresAt)
 		},
 	}
 	how.flags(add)
+	add.Flags().BoolVar(&signIn, "sign-in", false, "for Tailscale: the command also brings the machine onto the tailnet, with a key made for it")
 	add.Flags().StringVar(&role, "role", "", "what the machine is for: services, builds or both")
 	add.Flags().StringVar(&replace, "replace", "", "a node whose place the machine takes, with its name: after a new disk or a restored backup")
 	add.Flags().BoolVar(&noWait, "no-wait", false, "only print the command")

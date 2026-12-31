@@ -26,6 +26,7 @@ import { createMockNodes } from "./mock";
 import { NodesPage } from "./NodesPage";
 import { removeNode } from "./ops";
 import { nk } from "./queries";
+import { RenameDialog } from "./RenameDialog";
 
 const at = vi.hoisted(() => ({ search: {} as { node?: string; add?: true; replace?: string }, go: vi.fn() }));
 vi.mock("@/app/router", () => ({
@@ -68,7 +69,7 @@ const BLOCKED: Blocked = { via: "tcp", at: "2026-12-22T14:02:00Z", hostname: "ra
 const RULE = '{"src": ["*"], "dst": ["100.64.0.2"], "ip": ["tcp:4443"]}';
 const KEPT_OUT: Blocked = { ...BLOCKED, via: "tailscale", reason: "100.64.0.2:4443 does not answer: the tailnet's rules, or a firewall on this server, probably keep that machine from TCP port 4443", command: undefined, rule: RULE };
 const node = (p: Partial<Node> = {}): Node => ({
-  id: "node_1", name: "berlin", server: false, role: "services", via: "tcp", state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
+  id: "node_1", name: "berlin", server: false, role: "services", via: "tcp", state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false, carriesPorts: true,
   version: "1.4.0", arch: "arm64", lastSeen: "2026-12-22T14:02:00Z", checks: [], steps: [], warnings: [], work: [], ...p,
 });
 const SERVER = node({ id: "server", name: "server", server: true, role: "services_and_builds", via: undefined, arch: "amd64" });
@@ -166,6 +167,28 @@ afterEach(() => {
   vi.clearAllMocks();
   setNodesApi(null);
   setSandboxesApi(null);
+});
+
+it("asks before a new name takes the address of public ports away, and stays open on No", async () => {
+  const n = node({ id: "nd_1", name: "berlin" });
+  const rename = vi.fn<NodesApi["rename"]>(async (_id, name, sure) => {
+    if (!sure) throw new ApiError(428, "Confirmation required", 'People can no longer connect by berlin.example.com. Ports: TCP 25565 of game. Repeat the request with "confirm": true.', "confirmation_required");
+    return { ...n, name };
+  });
+  setNodesApi({ list: async () => structuredClone(list), rename } as unknown as NodesApi);
+  const close = vi.fn();
+  await draw(<RenameDialog node={n} onClose={close} />);
+  const field = document.querySelector<HTMLInputElement>("#k-node-name")!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "rome");
+  await act(async () => field.dispatchEvent(new Event("input", { bubbles: true })));
+  vi.mocked(confirm).mockResolvedValueOnce(false);
+  await press("Rename");
+  expect(vi.mocked(confirm).mock.lastCall![0]).toMatchObject({ title: "Rename berlin to rome?", body: "People can no longer connect by berlin.example.com. Ports: TCP 25565 of game.", danger: true });
+  expect(rename).toHaveBeenCalledTimes(1);
+  expect(close).not.toHaveBeenCalled();
+  await press("Rename");
+  expect(rename).toHaveBeenLastCalledWith("nd_1", "rome", true);
+  expect(close).toHaveBeenCalled();
 });
 
 describe("the Nodes page", () => {

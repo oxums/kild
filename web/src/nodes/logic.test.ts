@@ -12,7 +12,7 @@ const IDS: NodesStep["id"][] = ["command", "certificate", "connected", "containe
 const steps = (s: string): NodesStep[] => [...s].map((c, i) => ({ id: IDS[i]!, title: "", state: c === "d" ? "done" : c === "r" ? "running" : c === "f" ? "failed" : "waiting" }));
 const check = (step: NodesCheck["step"], p: Partial<NodesCheck> = {}): NodesCheck => ({ step, name: step, ok: true, ...p });
 const node = (p: Partial<Node> = {}): Node => ({
-  id: "node_1", name: "berlin", server: false, role: "services", via: "tcp", state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
+  id: "node_1", name: "berlin", server: false, role: "services", via: "tcp", state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false, carriesPorts: true,
   version: "1.4.0", address: "203.0.113.21", lastSeen: at(14, 2), checks: [], steps: steps("dddddd"), warnings: [], work: [], ...p,
 });
 const server = node({ id: "server", name: "server", server: true, role: "services_and_builds" });

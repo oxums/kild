@@ -37,7 +37,8 @@ export interface NodesApi {
   revoke(id: string): Promise<void>;
   /** For a machine that ran it and does not get through: it goes on over HTTP, or waits for its own way again. */
   commandVia(id: string, via: Via): Promise<JoinToken>;
-  rename(id: string, name: string): Promise<Node>;
+  /** confirm: the person was told that people connect to public ports there by a name that goes. */
+  rename(id: string, name: string, confirm?: boolean): Promise<Node>;
   /** What placement and visitors need to know about it (D356), and how it connects. For the server's own machine only its region. */
   configure(id: string, to: { region?: string; public?: boolean; publicAddresses?: string[] } & Partial<WayTo>): Promise<Node>;
   /** What it is for. confirm: the person was told what that means; without it the server refuses what somebody has to know first, and says it (428). */
@@ -76,7 +77,7 @@ const live: NodesApi = {
   joinToken: async (id) => (await sdk.getNodeJoinToken({ ...o, path: { id } })).data,
   revoke: async (id) => void (await sdk.revokeNodeJoinToken({ ...o, path: { id } })),
   commandVia: async (id, via) => (await sdk.updateNodeJoinToken({ ...o, path: { id }, body: { via } })).data,
-  rename: async (id, name) => (await sdk.updateNodeSettings({ ...o, path: { id }, body: { name } })).data,
+  rename: async (id, name, confirm) => (await sdk.updateNodeSettings({ ...o, path: { id }, body: { name, confirm: confirm || undefined } })).data,
   configure: async (id, body) => (await sdk.updateNodeSettings({ ...o, path: { id }, body })).data,
   setRole: async (id, role, confirm) => (await sdk.setNodeRole({ ...o, path: { id }, body: { role }, query: { confirm: confirm || undefined } })).data,
   remove: async (id, name, work) => {

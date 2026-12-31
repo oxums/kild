@@ -1,10 +1,12 @@
 // Rename a node. Its id stays, so nothing else changes; the one exception, a
 // setting that names it, is said before.
 import { useRef, useState } from "react";
+import { ApiError } from "@/api/api";
 import { SettingText } from "@/settings/SettingLink";
 import { errText } from "@/traces/http";
 import { useOpenKey } from "@/traces/parts";
 import { Button } from "@/ui/button";
+import { confirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/input";
 import { nodesApi, type Node } from "./api";
@@ -24,13 +26,18 @@ function Body({ n, open, onClose }: { n: Node; open: boolean; onClose(): void })
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const wrong = nameProblem(name);
-  const save = async () => {
+  const save = async (sure = false): Promise<void> => {
     if (wrong) return setError(wrong);
     if (name === n.name) return onClose();
     try {
-      putNode(await nodesApi.rename(n.id, name));
+      putNode(await nodesApi.rename(n.id, name, sure));
       onClose();
     } catch (e) {
+      // Public ports open there, and people connect by a name that follows the server's (D436).
+      if (!sure && e instanceof ApiError && e.code === "confirmation_required") {
+        if (await confirm({ title: `Rename ${n.name} to ${name}?`, body: e.detail?.replace(/\s*Repeat the request with .*$/, ""), confirmLabel: "Rename", danger: true })) await save(true);
+        return;
+      }
       setError(errText(e));
     }
   };
@@ -46,7 +53,7 @@ function Body({ n, open, onClose }: { n: Node; open: boolean; onClose(): void })
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={save}>
+          <Button variant="primary" onClick={() => save()}>
             Rename
           </Button>
         </>

@@ -401,13 +401,18 @@ export interface RoutePort {
   kind: "tcp" | "udp";
   /** The public port. */
   port: number;
-  /** listening: open, the app answered or nothing tried yet; no_replica: nothing running behind it; asleep: a sleeping service's UDP port; starting: the app does not listen yet, and still has its health check timeout; refusing: the app refused the last connection, or does not listen in time; proxied: nobody can connect by its name, which leads to Cloudflare's proxy or a tunnel (websites only); closed: closed on purpose, only its HTTP addresses reach it; error: not open or the router can't be reached. */
-  state: "listening" | "no_replica" | "asleep" | "starting" | "refusing" | "proxied" | "closed" | "error";
+  /** listening: open, the app answered or nothing tried yet; no_replica: nothing running behind it; asleep: a sleeping service's port that nothing wakes it by; starting: the app does not listen yet, and still has its health check timeout, or the server it goes through is opening it; refusing: the app refused the last connection, or does not listen in time; proxied: nobody can connect by its name, which leads to Cloudflare's proxy or a tunnel (websites only); unreachable: nobody from outside gets to it, or the server it goes through is away; closed: closed on purpose, only its HTTP addresses reach it; error: not open or the router can't be reached. */
+  state: "listening" | "no_replica" | "asleep" | "starting" | "refusing" | "proxied" | "unreachable" | "closed" | "error";
   /** What is happening, why, and how to fix it. */
   message: string;
+  /** The server it is open on instead of this one (D436): a node's id, and its name. */
+  via?: string;
+  viaName?: string;
+  /** Where people connect, host:port; absent while the server does not know. */
+  address?: string;
   /** Only when proxied: the name is also Kild's own address, so its record has to stay. */
   nameShared?: boolean;
-  /** Only when proxied: the state it would have if its name led here, and that state's message. */
+  /** Only when proxied or unreachable: the state it would have if people got to it, and that state's message. */
   appState?: "listening" | "starting" | "refusing";
   appMessage?: string;
   endpoints: number;
@@ -780,7 +785,7 @@ export interface PublicDomain {
   proxyProtocol?: boolean;
   /** tcp: the router does not listen on publicPort; only the service's HTTP addresses reach it. */
   closed?: boolean;
-  /** generated: the publisher the name was made under (D126): "router" or an n/cf or n/ts instance id. Staged with no host, the server makes the name under its base. */
+  /** generated: the publisher the name was made under (D126): "router" or an n/cf or n/ts instance id. Staged with no host, the server makes the name under its base. tcp and udp: the server the port is open on instead of this one, a node's id (D436). */
   via?: string;
 }
 

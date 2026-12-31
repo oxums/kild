@@ -64,7 +64,7 @@ function gather(envId: string, store: CanvasStore, onlySelected: boolean, light:
       const rect = store.rect(r.id)!;
       const port = r.config?.port ?? r.httpPort;
       const links = cardLinks(r);
-      const domains = Array.isArray(r.config?.domains) ? (r.config.domains as { kind?: string; host?: string; publicPort?: number }[]) : [];
+      const domains = Array.isArray(r.config?.domains) ? (r.config.domains as { kind?: string; host?: string; publicPort?: number; via?: string }[]) : [];
       const color = brandColor(r.icon, r.name, light);
       return {
         id: r.id,
@@ -74,7 +74,10 @@ function gather(envId: string, store: CanvasStore, onlySelected: boolean, light:
         color: color === NEUTRAL ? neutral : cssHex(color),
         url: links[0]?.url,
         more: links.length > 1 ? links.length - 1 : undefined,
-        tcp: domains.filter((d) => (d.kind === "tcp" || d.kind === "udp") && d.host && d.publicPort).map((d) => `${d.host}:${d.publicPort}`),
+        tcp: domains
+          .filter((d) => (d.kind === "tcp" || d.kind === "udp") && d.host && d.publicPort)
+          // Open on another server (D436): at that one's address, once the port says it.
+          .flatMap((d) => (d.via ? (r.routePorts?.find((p) => p.kind === d.kind && p.port === d.publicPort && p.via === d.via)?.address ?? []) : `${d.host}:${d.publicPort}`)),
         internal: r.internalHost ? `${r.internalHost}${typeof port === "number" || typeof port === "string" ? `:${port}` : ""}` : undefined,
         volumes: r.volumes.map((x) => ({ name: x.name, size: x.sizeBytes ? bytes(x.sizeBytes) : undefined })),
       };

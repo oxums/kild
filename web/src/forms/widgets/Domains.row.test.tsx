@@ -123,6 +123,16 @@ describe("the state of a port", () => {
   });
 });
 
+it("says why nobody gets to a port on another server, beside the address people use there", async () => {
+  const why = "berlin does not answer. The port works again by itself when it is back.";
+  const li = await show([{ ...TCP, via: "nd_1" }], [{ ...port("unreachable", why), via: "nd_1", viaName: "berlin", address: "203.0.113.7:16869" }]);
+  expect(button("Not reachable")).toBeTruthy();
+  expect(li.querySelector("p")!.textContent).toBe(why);
+  expect(li.textContent).toContain("203.0.113.7:16869");
+  expect(li.textContent).not.toContain("tcp.example.com");
+  expect(await menu()).toContain("Copy error details");
+});
+
 it("tells a web address that is only staged from one that is deployed", async () => {
   const web = [{ kind: "generated" as const, host: "mc.apps.example.com" }];
   let li = await show(web, [], [], web);

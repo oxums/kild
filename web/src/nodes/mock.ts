@@ -168,6 +168,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     warnings: [],
     work: [],
     public: false,
+    carriesPorts: n.role !== "builds",
     ...n,
   });
 

@@ -125,6 +125,14 @@ export const label = (d: PublicDomain, override = getSetting("ui.forms.domains.t
 /** The state of a TCP/UDP port entry from the server (D98), if a running deployment serves it. */
 export const portStateOf = (d: PublicDomain, ports: RoutePort[] | undefined) =>
   isPort(d) && d.publicPort ? ports?.find((p) => p.kind === d.kind && p.port === d.publicPort) : undefined;
+/** What people connect to: label's, or for a port that is open on another server (D436) that one's address, once it says so. */
+export const addressOf = (d: PublicDomain, port: RoutePort | undefined, override?: string) =>
+  isPort(d) && d.via ? `${d.kind === "udp" ? "udp://" : ""}${(port?.via === d.via && port.address) || `…:${d.publicPort || "…"}`}` : label(d, override);
+/** Why nobody can be given that address yet, "" when they can. */
+export const noAddress = (d: PublicDomain, port: RoutePort | undefined) =>
+  !isPort(d) || !d.via ? "" : port?.via !== d.via ? "The server it opens on has not opened it yet" : port.address ? "" : `Kild does not know at which address people reach ${port.viaName}`;
+/** The address in a sentence; the port's number while nobody knows it. */
+const spoken = (d: PublicDomain, port: RoutePort | undefined) => (noAddress(d, port) ? `${d.kind === "udp" ? "UDP" : "TCP"} port ${d.publicPort}` : addressOf(d, port));
 /** A TCP entry with the PROXY protocol header on or off. */
 export const withProxy = (d: PublicDomain, on: boolean): PublicDomain => {
   const next = { ...d };
@@ -142,9 +150,9 @@ export const withClosed = (d: PublicDomain, on: boolean): PublicDomain => {
 /** Whether d closes or opens its port only once it is deployed. */
 const closesLater = (d: PublicDomain, port: RoutePort | undefined) => !!port && (port.state === "closed") !== !!d.closed;
 /** A port state in a few words, for the row. */
-const STATE_WORD: Record<PortTest["state"], string> = { listening: "Open", no_replica: "No replica running", asleep: "Asleep", starting: "Starting", refusing: "Not answering", proxied: "Not reachable", closed: "Only over HTTPS", error: "Not open", not_running: "Not deployed" };
+const STATE_WORD: Record<PortTest["state"], string> = { listening: "Open", no_replica: "No replica running", asleep: "Asleep", starting: "Starting", refusing: "Not answering", proxied: "Not reachable", unreachable: "Not reachable", closed: "Only over HTTPS", error: "Not open", not_running: "Not deployed" };
 /** The states that say something is wrong; the others are as they should be, or pass by themselves. */
-const BROKEN: PortTest["state"][] = ["no_replica", "refusing", "proxied", "error"];
+const BROKEN: PortTest["state"][] = ["no_replica", "refusing", "proxied", "unreachable", "error"];
 /** What a port is called in its row and menu: what the next deploy does to it, or how it is. */
 const portWord = (d: PublicDomain, port: RoutePort | undefined) => (closesLater(d, port) ? (d.closed ? "Closes on deploy" : "Opens on deploy") : STATE_WORD[port?.state ?? "not_running"]);
 /** Not served by a running deployment: why, and what to do. */
@@ -282,7 +290,7 @@ export function Domains({
     const d = list[i]!;
     const ok = await confirm({
       title: isPort(d) ? `Delete this ${portName(d)}?` : `Delete ${d.host}?`,
-      body: `${label(d)} stops answering once this change is deployed.${d.kind === "custom" ? " You can add it again; its DNS record stays with your provider." : ""}`,
+      body: `${spoken(d, portStateOf(d, routePorts))} stops answering once this change is deployed.${d.kind === "custom" ? " You can add it again; its DNS record stays with your provider." : ""}`,
       confirmLabel: "Delete",
       danger: true,
     });
@@ -352,18 +360,18 @@ export function Domains({
   /** Closes the public port behind its HTTP addresses, or opens it again; staged, like every edit here. */
   const setClosed = async (d: PublicDomain, on: boolean) => {
     const n = httpOf(d).query.list.length;
-    const at = label(d);
+    const at = spoken(d, portStateOf(d, routePorts));
     const ok = await confirm({
       title: on ? `Close port ${d.publicPort}?` : `Open port ${d.publicPort} again?`,
       body: on
         ? `Everyone who connects straight to ${at} loses access once this change is deployed, other services and programs included, and their open connections may end. ${n ? `Only ${serviceName}'s ${plural(n, "HTTP address", "HTTP addresses")} will reach the port, with kild-tcp.` : `${serviceName} has no HTTP address, so nobody outside will reach the port until you make one.`} The number stays reserved, so you can open it again.`
-        : `Once this change is deployed, anyone who reaches this server can connect to ${at}. The access policy guards the HTTP addresses, not the port.`,
+        : `Once this change is deployed, anyone who reaches ${d.via ? "the server it opens on" : "this server"} can connect to ${at}. The access policy guards the HTTP addresses, not the port.`,
       confirmLabel: on ? "Close the port" : "Open the port",
       danger: true,
     });
     if (ok) commit(list.map((x) => (x.kind === "tcp" && x.publicPort === d.publicPort ? withClosed(x, on) : x)));
   };
-  const closing = (d: PublicDomain) => ({ closed: !!d.closed, staged: closesLater(d, portStateOf(d, routePorts)), at: label(d), readOnly: ro, set: (on: boolean) => setClosed(d, on) });
+  const closing = (d: PublicDomain) => ({ closed: !!d.closed, staged: closesLater(d, portStateOf(d, routePorts)), at: spoken(d, portStateOf(d, routePorts)), readOnly: ro, set: (on: boolean) => setClosed(d, on) });
   const httpGone = http.list.filter((a) => !list.some((d) => d.kind === "tcp" && d.publicPort === a.publicPort));
 
   const cname = generated?.host ?? `${slugLabel(serviceName) || "app"}.${routerBase}`;
@@ -417,7 +425,7 @@ export function Domains({
     return [
       ...(state ? [{ kind: "label" as const, label: state }] : []),
       ...fix,
-      { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: !d.host ? "It has no address yet" : isPort(d) && !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => void navigator.clipboard.writeText(label(d)) },
+      { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: !d.host ? "It has no address yet" : isPort(d) && !d.publicPort ? "The public port is assigned when you save" : noAddress(d, seen) || false, onSelect: () => void navigator.clipboard.writeText(addressOf(d, seen)) },
       ...second,
       ...via,
       // Share links and the access policy (D199): a web row shares the port it reaches.
@@ -729,7 +737,7 @@ function DomainRow({
   /** Opens the row's menu at the button. */
   onMore: (e: React.MouseEvent) => void;
 }) {
-  const address = label(d, useSetting("ui.forms.domains.tcp_host"));
+  const address = addressOf(d, port, useSetting("ui.forms.domains.tcp_host"));
   const portAt = isPort(d) ? address.lastIndexOf(":") : address.length;
   const spring = useSpring("snappy");
   const bouncy = useSpring("bouncy");
@@ -753,7 +761,7 @@ function DomainRow({
   });
   const pending = !d.host;
   // TCP/UDP: the server's state (D98). "idle": no running deployment has the port.
-  const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" || port.state === "closed" ? "ok" : port.state === "error" || (port.state === "proxied" && !d.closed) ? "problem" : "wait";
+  const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" || port.state === "closed" ? "ok" : port.state === "error" || ((port.state === "proxied" || port.state === "unreachable") && !d.closed) ? "problem" : "wait";
   const waiting = pending || (d.kind === "custom" && !cover && !check.data?.ready) || (isP && !d.publicPort) || portTone === "wait";
   const tone: RowTone = problem || portTone === "problem" ? "problem" : waiting ? "wait" : portTone === "idle" || staged ? "idle" : "ok";
   // Its popup says why and how to fix it, and nothing else on the row does.
@@ -867,7 +875,7 @@ function DomainRow({
           {!pending && isP && <span className="shrink-0">{address.slice(portAt)}</span>}
         </span>
         <span className="flex shrink-0 items-center opacity-60 transition-opacity duration-150 group-focus-within/dom:opacity-100 group-hover/dom:opacity-100">
-          {!pending && (!isP || !!d.publicPort) && <CopyButton text={address} what={isP ? "address" : "domain"} className="size-7" />}
+          {!pending && (!isP || !!d.publicPort) && !noAddress(d, port) && <CopyButton text={address} what={isP ? "address" : "domain"} className="size-7" />}
           {isP && (
             <IconButton
               label={!resourceId ? "Test connection (save the service first)" : !d.publicPort ? "Test connection (the public port is assigned when you save)" : testOpen ? "Test again" : "Test connection"}
@@ -1004,7 +1012,7 @@ function DomainRow({
 /** A connection test's outcome: the verdict, each check, and how to reach the port from elsewhere. */
 /** said: what the row says already, so it is not said twice. Not reachable has its own popup. */
 function PortTestResult({ r, said }: { r: PortTest; said?: string }) {
-  const tone = r.state === "listening" || r.state === "closed" ? "text-live" : r.state === "error" || r.state === "proxied" ? "text-danger" : r.state === "not_running" ? "text-fg-muted" : "text-warning";
+  const tone = r.state === "listening" || r.state === "closed" ? "text-live" : r.state === "error" || r.state === "proxied" || r.state === "unreachable" ? "text-danger" : r.state === "not_running" ? "text-fg-muted" : "text-warning";
   return (
     <>
       {r.message !== said && r.state !== "proxied" && <p className={cn("text-xs", tone)}>{r.message}</p>}

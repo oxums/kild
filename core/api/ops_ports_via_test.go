@@ -722,14 +722,16 @@ func TestOnlyBuildsCarriesNoPorts(t *testing.T) {
 }
 
 // TestRightTakenWhileAway (edge 8): a machine that is away when it loses the right to carry ports still has them open.
-// They close as soon as it is back, however long it was away.
+// They close as soon as it is back, however long it was away, also when it takes its time to say that it has them.
 func TestRightTakenWhileAway(t *testing.T) {
 	h, owner, n := viaHarness(t)
 	m := owner.joins(n, "berlin", berlinAddress)
 	id := owner.game(owner.project("shop").Environment.ID, 25565, "berlin")
 	const berlin = "/v1/nodes/berlin"
 	h.set("placement.recheck", 60_000)
-	for _, away := range []time.Duration{0, 2200 * time.Millisecond} { // the second time longer than two times placement.dns.ttl
+	h.set("deploy.routes.resync_interval", 3_600_000) // nothing else sends berlin its table
+	m.Slow.Store(1500)
+	for _, away := range []time.Duration{0, 0, 2200 * time.Millisecond} { // the last time longer than two times placement.dns.ttl
 		owner.ok("PATCH", berlin, map[string]any{"carriesPorts": true}, nil)
 		owner.waitPort(id, "open on berlin", func(p routePort) bool { return p.State == "listening" })
 		waitCarries(t, m, 25565, true)
@@ -743,7 +745,9 @@ func TestRightTakenWhileAway(t *testing.T) {
 		time.Sleep(away)
 		m.Connect()
 		waitCarries(t, m, 25565, false)
-		h.set("placement.dns.ttl", 1000)
+		if m.Slow.Swap(0) == 0 {
+			h.set("placement.dns.ttl", 1000)
+		}
 	}
 }
 

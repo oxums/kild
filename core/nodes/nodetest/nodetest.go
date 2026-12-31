@@ -36,7 +36,8 @@ import (
 // Machine is a joined and connected machine.
 type Machine struct {
 	ID, Name string
-	Hang     atomic.Bool // it takes calls and never answers, except for its heartbeat
+	Hang     atomic.Bool  // it takes calls and never answers, except for its heartbeat
+	Slow     atomic.Int64 // milliseconds until it says which components it has
 	Lacks    atomic.Value
 	Arch     atomic.Value                              // the processor its checks name
 	Login    atomic.Pointer[nodev1.SetRegistryRequest] // what it was given for the server's image registry
@@ -360,6 +361,7 @@ func (m *Machine) CheckRequirements(_ context.Context, r *connect.Request[agentv
 }
 
 func (m *Machine) ListComponents(context.Context, *connect.Request[agentv1.ListComponentsRequest]) (*connect.Response[agentv1.ListComponentsResponse], error) {
+	time.Sleep(time.Duration(m.Slow.Load()) * time.Millisecond)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return connect.NewResponse(&agentv1.ListComponentsResponse{Components: slices.Clone(m.comps)}), nil

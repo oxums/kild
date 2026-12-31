@@ -42,7 +42,7 @@ type Client struct {
 
 // Problem is a failure with its fix, in the doctor's three parts.
 type Problem struct {
-	Code    string // missing, timeout, stopped, socket, denied, login, approval, starting, https, funnel, tagged, conflict, exit-node, failed
+	Code    string // missing, timeout, stopped, socket, denied, login, approval, starting, https, funnel, tagged, conflict, exit-node, failed; of the API: credentials, api, unreachable
 	What    string // what happened
 	Why     string // why it matters or why it happened
 	Fix     string // what to do, as prose
@@ -201,12 +201,28 @@ type Peer struct {
 	TailscaleIPs   []string
 	Tags           []string
 	Online         bool
-	ExitNode       bool // this peer is the exit node in use
-	ExitNodeOption bool // this peer offers itself as one
-	ShareeNode     bool // of somebody this machine is shared with
-	Expired        bool // its key ran out
+	ExitNode       bool       // this peer is the exit node in use
+	ExitNodeOption bool       // this peer offers itself as one
+	ShareeNode     bool       // of somebody this machine is shared with
+	Expired        bool       // its key ran out
+	KeyExpiry      *time.Time // when that is or was; nil: never
 	Capabilities   []string
 	CapMap         map[string]json.RawMessage
+}
+
+// Ends is when the machine's sign-in runs out or ran out (180 days by default, never for
+// tagged machines: tailscale.com/docs/features/access-control/key-expiry), the zero time
+// for never.
+func (p *Peer) Ends() time.Time {
+	if p == nil || p.KeyExpiry == nil {
+		return time.Time{}
+	}
+	return *p.KeyExpiry
+}
+
+// Over reports whether this machine's sign-in ran out, for which tailscaled says NeedsLogin.
+func (s *Status) Over() bool {
+	return s.BackendState == "NeedsLogin" && s.Self != nil && (s.Self.Expired || !s.Self.Ends().IsZero() && time.Now().After(s.Self.Ends()))
 }
 
 // Status reads `tailscale status --json`.
@@ -270,6 +286,11 @@ func (s *Status) Up() error {
 	case "Running":
 		return nil
 	case "NeedsLogin", "NoState", "":
+		if s.Over() {
+			return &Problem{Code: "login", What: "this host's sign-in to Tailscale ran out",
+				Why: "Tailscale ends one after 180 days, unless key expiry is off for the machine", Fix: "Sign in again, with " + u + " as the operator",
+				Command: "sudo tailscale up --force-reauth --operator=" + u}
+		}
 		p := &Problem{Code: "login", What: "this host's Tailscale is not logged in",
 			Why: "tailscaled runs but has not joined a tailnet", Fix: "Log in, and make " + u + " the operator in the same step", Command: "sudo tailscale up --operator=" + u}
 		if s.AuthURL != "" {

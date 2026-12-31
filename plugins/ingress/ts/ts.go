@@ -77,16 +77,11 @@ type Config struct {
 	StatusMillis  int    `json:"statusMillis"`
 
 	// Tailscale API (version 3): define Services instead of an admin.
-	APIKey            string   `json:"apiKey"`
-	OAuthClientID     string   `json:"oauthClientId"`
-	OAuthClientSecret string   `json:"oauthClientSecret"`
-	Tailnet           string   `json:"tailnet"`
-	ServiceTags       []string `json:"serviceTags"`
-	APIBase           string   `json:"apiBase"`
-	APISeconds        int      `json:"apiTimeoutSeconds"`
-	CertsPerWeek      int      `json:"certificatesPerWeek"`
-	CertWarn          int      `json:"certificateWarn"`
-	DeleteServices    *bool    `json:"deleteServices"`
+	tailscale.Credentials
+	ServiceTags    []string `json:"serviceTags"`
+	CertsPerWeek   int      `json:"certificatesPerWeek"`
+	CertWarn       int      `json:"certificateWarn"`
+	DeleteServices *bool    `json:"deleteServices"`
 
 	// D168: the origin front's pool to the router and its Server-Timing entry.
 	KeepAliveConns   int   `json:"originKeepAliveConnections"`
@@ -98,7 +93,6 @@ type Config struct {
 // Defaults for the version 3 settings (the schema's defaults; a config
 // written before them has zero values).
 const (
-	defaultAPIBase      = "https://api.tailscale.com"
 	defaultCertsPerWeek = 50 // Let's Encrypt: new certificates per registered domain per 7 days
 	defaultCertWarn     = 40
 	defaultCmdSeconds   = 15 // commandTimeoutSeconds
@@ -120,23 +114,12 @@ func (c *Config) limits() (limit, warn int) {
 
 func (c *Config) deleteServices() bool { return c.DeleteServices == nil || *c.DeleteServices }
 
-func (c *Config) hasCredentials() bool {
-	return c.APIKey != "" || c.OAuthClientID != "" && c.OAuthClientSecret != ""
-}
-
 // newAPI is the Tailscale API client for c, nil without credentials.
 func (c *Config) newAPI() *api {
-	if !c.hasCredentials() {
-		return nil
+	if a := c.API(scopeHelp); a != nil {
+		return &api{a}
 	}
-	a := &api{base: strings.TrimSuffix(cmp.Or(strings.TrimSpace(c.APIBase), defaultAPIBase), "/"), tailnet: cmp.Or(c.Tailnet, "-"),
-		hc: &http.Client{Timeout: time.Duration(cmp.Or(c.APISeconds, 15)) * time.Second}}
-	if c.OAuthClientID != "" { // preferred: an OAuth client doesn't expire
-		a.id, a.secret = c.OAuthClientID, c.OAuthClientSecret
-	} else {
-		a.key = c.APIKey
-	}
-	return a
+	return nil
 }
 
 // marker is the comment on the Services this instance defines: how Kild
@@ -338,7 +321,7 @@ func validateConfig(raw json.RawMessage) *componentv1.Diagnostics {
 	}
 	d.Errors = append(d.Errors, front.ValidateConfig(c.OriginListen, nil)...)
 	if u, err := url.Parse(c.APIBase); c.APIBase != "" && (err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "") {
-		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/apiBase", Code: "format", Message: "the Tailscale API address is a URL like " + defaultAPIBase})
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/apiBase", Code: "format", Message: "the Tailscale API address is a URL like " + tailscale.DefaultAPIBase})
 	}
 	switch {
 	case c.OAuthClientID != "" && c.OAuthClientSecret == "":
@@ -409,7 +392,7 @@ func (x *exposure) tsAPI() *api {
 	key := [5]string{c.APIKey, c.OAuthClientID, c.OAuthClientSecret, c.Tailnet, fmt.Sprint(c.APIBase, c.APISeconds)}
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.apiCfg != key || x.api == nil && c.hasCredentials() {
+	if x.apiCfg != key || x.api == nil && c.Set() {
 		x.api, x.apiCfg = c.newAPI(), key
 	}
 	return x.api
@@ -1013,7 +996,7 @@ func (x *exposure) ExposureStatus() *ingressv1.ExposureStatus {
 	if x.status != nil && x.status.Self != nil && len(x.status.Self.Tags) == 0 {
 		add("warning", "", untagged("", self))
 	}
-	if !c.hasCredentials() {
+	if !c.Set() {
 		add("warning", "", &tailscale.Problem{Code: "manual_services", What: "Kild can't define Tailscale Services: no API credentials",
 			Why: "every name other than " + cmp.Or(self, "this machine's own") + " is a Tailscale Service that must be defined and approved before it answers, so an admin does both by hand for each new name",
 			Fix: scopeHelp + ". Or define each Service in the admin console › Services (endpoint tcp:443, tag " + defaultServiceTag + ") and approve this host",

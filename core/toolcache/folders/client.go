@@ -2,6 +2,7 @@ package folders
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -105,8 +106,10 @@ func (c Client) Get(ctx context.Context, tool, group, key string, w io.Writer, m
 	if f.Size < 0 || uint64(f.Size) > most {
 		return nil, ErrTooBig
 	}
-	if n, err := io.Copy(w, res.Body); err != nil || n != f.Size {
+	if n, err := io.Copy(w, res.Body); err != nil {
 		return nil, fmt.Errorf("the archive arrived cut short: %w", err)
+	} else if n != f.Size {
+		return nil, errors.New("the archive arrived cut short")
 	}
 	return f, nil
 }
@@ -118,8 +121,10 @@ func (c Client) Put(ctx context.Context, tool, group, key string, body io.Reader
 		return err
 	}
 	defer func() { _ = res.Body.Close() }()
-	if _, err := answer(res, key); err != nil || res.StatusCode == http.StatusNotFound {
+	if f, err := answer(res, key); err != nil {
 		return fmt.Errorf("it was not stored: %w", err)
+	} else if f == nil {
+		return errors.New("it was not stored: the tool cache answered 404")
 	}
 	return nil
 }

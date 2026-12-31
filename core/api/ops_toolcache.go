@@ -335,7 +335,7 @@ func (s *Server) registerToolCache() {
 			whose := pr.ID
 			if in.Shared {
 				if _, err := s.Authz.Workspace(ctx, p, authz.Manage, pr.WorkspaceID); err != nil {
-					return nil, s.fail(err)
+					return nil, problem(http.StatusForbidden, "shared_cache", "Not yours to clear", "What the projects of the workspace share belongs to all of them, so it takes somebody who manages the workspace. Ask them, or clear this project's own part without shared.")
 				}
 				whose = toolcache.SharedProject
 			}

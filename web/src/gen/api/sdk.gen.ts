@@ -3101,7 +3101,7 @@ export const getDeploymentPlacement = <ThrowOnError extends boolean = false>(opt
 /**
  * Deploy an earlier deployment's snapshot again
  *
- * Reuses its frozen spec and image: no rebuild.
+ * Reuses its frozen spec and image: no rebuild. Refused (409 domain_taken, port_taken) when it had a domain or public port that the service does not have any more and that somebody else has by now.
  */
 export const rollbackDeployment = <ThrowOnError extends boolean = false>(options: Options<RollbackDeploymentData, ThrowOnError>): RequestResult<RollbackDeploymentResponses, RollbackDeploymentErrors, ThrowOnError> => (options.client ?? client).post<RollbackDeploymentResponses, RollbackDeploymentErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -12459,7 +12459,7 @@ export const pauseResource = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * States of a service's public TCP and UDP ports
  *
- * Listening, no running replica, asleep (UDP), starting (the app does not listen yet), the app not answering, its name behind Cloudflare's proxy, closed on purpose, or an error, with what the router saw. Live: routes.status events on the environment's topic.
+ * Listening, no running replica, asleep (nothing wakes it by this port, as with UDP), starting (the app does not listen yet), the app not answering, its name behind Cloudflare's proxy, closed on purpose, or an error, with what the router saw. Live: routes.status events on the environment's topic.
  */
 export const listResourcePorts = <ThrowOnError extends boolean = false>(options: Options<ListResourcePortsData, ThrowOnError>): RequestResult<ListResourcePortsResponses, ListResourcePortsErrors, ThrowOnError> => (options.client ?? client).get<ListResourcePortsResponses, ListResourcePortsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

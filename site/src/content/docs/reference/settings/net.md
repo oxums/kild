@@ -153,6 +153,49 @@ How long a server may keep a port open for a check, with all its addresses and a
 | Scopes | instance |
 | Environment | `KILD_NET_PORTS_VIA_PROBE_OPEN` |
 
+### `net.ports.via.relay_linger`
+
+**Silent visitors of a closed service** · _advanced_
+
+How long a relayed connection stays once the service has closed its side and the visitor neither says anything nor hangs up. It ends after once to twice this time.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_RELAY_LINGER` |
+
+### `net.ports.via.relay_max`
+
+**Relayed connections for each port** · _advanced_
+
+How many connections of one public port this server passes on at once for another server. It does that for a sleeping service and for one in a cluster, which only this server reaches; all others go straight to the service. More are closed at once.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1024` |
+| Range | 1 – 100000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_RELAY_MAX` |
+
+### `net.ports.via.relay_max_server`
+
+**Relayed connections for each server** · _advanced_
+
+The same for all ports of one other server together, so that it cannot use up what this server has for everybody. A connection to a sleeping service can take twelve open files, and Kild's own service may have 65,536 (LimitNOFILE).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2048` |
+| Range | 1 – 1000000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_RELAY_MAX_SERVER` |
+
 ### `net.ports.via.retry`
 
 **Try a failed check again after** · _advanced_

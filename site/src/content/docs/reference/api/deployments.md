@@ -97,7 +97,7 @@ POST /v1/deployments/{id}/rollback
 
 Operation id `rollback-deployment` · token or session
 
-Reuses its frozen spec and image: no rebuild.
+Reuses its frozen spec and image: no rebuild. Refused (409 domain_taken, port_taken) when it had a domain or public port that the service does not have any more and that somebody else has by now.
 
 ### Parameters
 

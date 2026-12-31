@@ -550,7 +550,7 @@ GET /v1/resources/{id}/ports
 
 Operation id `list-resource-ports` · token or session
 
-Listening, no running replica, asleep (UDP), starting (the app does not listen yet), the app not answering, its name behind Cloudflare's proxy, closed on purpose, or an error, with what the router saw. Live: routes.status events on the environment's topic.
+Listening, no running replica, asleep (nothing wakes it by this port, as with UDP), starting (the app does not listen yet), the app not answering, its name behind Cloudflare's proxy, closed on purpose, or an error, with what the router saw. Live: routes.status events on the environment's topic.
 
 ### Parameters
 

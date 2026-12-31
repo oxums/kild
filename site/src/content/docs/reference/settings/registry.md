@@ -13,7 +13,7 @@ sidebar:
 
 **Images for other nodes** · _advanced_
 
-Let machines that joined pull the images Kild built from its own registry, through the network between nodes. Each has its own login and gets only the images of what runs on it.
+Let machines that joined pull the images Kild built from its own registry, through the network between nodes. Each has its own login and gets only the images of what runs on it. Requests and connections for what only this server reaches, a sleeping service above all, come through the same port, so without it a visitor of another server wakes nothing.
 
 | | |
 |---|---|

@@ -71,7 +71,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`memory`](/reference/settings/memory/) | 25 |
 | [`mesh`](/reference/settings/mesh/) | 22 |
 | [`monitors`](/reference/settings/monitors/) | 17 |
-| [`net`](/reference/settings/net/) | 28 |
+| [`net`](/reference/settings/net/) | 31 |
 | [`network`](/reference/settings/network/) | 2 |
 | [`node`](/reference/settings/node/) | 2 |
 | [`notify`](/reference/settings/notify/) | 23 |

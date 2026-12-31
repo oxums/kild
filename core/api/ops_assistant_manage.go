@@ -8,6 +8,7 @@ package api
 // name it must confirm from here too.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/monitors"
+	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -32,6 +34,7 @@ var assistantManage = []string{
 	"create-project", "update-project", "delete-project", "create-environment", "update-environment", "delete-environment",
 	"update-dashboard", "delete-dashboard", "create-monitor", "update-monitor", "delete-monitor", "ack-monitor", "silence-monitor", "unsilence-monitor",
 	"create-saved-query", "update-saved-query", "delete-saved-query", "delete-issue", "delete-volume-snapshot",
+	"switch-port-server",
 }
 
 // manageTarget is actTargetOf for assistantManage and for what else is not named by a resource's id alone; nil: neither.
@@ -89,6 +92,18 @@ func (s *Server) manageTarget(ctx context.Context, p *auth.Principal, op string,
 			t.title, t.detail, t.confirm = "Delete the environment "+e.Name, "With all it holds: "+contentText(doc), e.Name
 		}
 		return t, nil
+	case "switch-port-server":
+		e, pr, _, r, err := s.resource(ctx, p, authz.Read, id)
+		if err != nil {
+			return nil, err
+		}
+		to, err := s.portServer(argString(in, "to"))
+		if err != nil {
+			return nil, err
+		}
+		port := strings.ToUpper(argString(in, "kind")) + " port " + strings.Trim(string(in["port"]), `"`)
+		return &actTarget{env: e, pr: pr, shown: []string{"to", "kind", "port", "confirm"}, title: "Run " + r.Name + " on " + s.nodes.Name(cmp.Or(to, placement.Server)),
+			detail: "Its data goes with it, and " + port + " opens there. People who are connected are cut off once.", confirm: "true"}, nil
 	case "take-volume-snapshot", "restore-volume-snapshot", "delete-volume-snapshot":
 		e, pr, err := s.Authz.Env(ctx, p, authz.Read, argString(in, "env"))
 		if err != nil {

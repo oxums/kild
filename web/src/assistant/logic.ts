@@ -109,6 +109,7 @@ export function applyLine(items: ItemUI[], l: StreamLine): ItemUI[] {
 }
 
 const verbs: [RegExp, string][] = [
+  [/^list-port-servers$/, "Looked where the port can open"],
   [/^list-/, "Listed"],
   [/^get-/, "Read"],
   [/^search-/, "Searched"],
@@ -174,6 +175,7 @@ export const waits = (result?: string) => !!result?.includes('"status":"awaiting
 
 /** A tool call in a few words: "Staged template postgres", "Listed environments", "Ran npm test". */
 export function toolLabel(name: string, input?: unknown, asked = false): string {
+  if (name === "switch-port-server") return `Asked to switch to ${preview(String(((input ?? {}) as { to?: unknown }).to ?? "another server"), 60)}`;
   if (asked && !asks.test(name) && name !== "create-coding-task") return `Asked to ${name.startsWith("exec-") ? "run a command" : name.replace(/-/g, " ").replace("issue", "error")}`;
   const args = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const cv = codingVerbs[`${name}:${String(args.action)}`] ?? codingVerbs[name];
@@ -232,7 +234,7 @@ const toolKinds: [RegExp, PixelKind, string][] = [
   [/(^|[-_])logs?([-_]|$)/, "knot", "Reading logs"],
   [/variable|secret/, "vault", "Reading variables"],
   [/^(stage|discard|propose)-|^deploy-template$/, "beacon", "Staging a change"],
-  [/^(create|update|delete|take|restore|pause|resume|sleep|ack|silence|unsilence)-(?!coding)/, "beacon", "Preparing a change"],
+  [/^(create|update|delete|take|restore|pause|resume|sleep|switch|ack|silence|unsilence)-(?!coding)/, "beacon", "Preparing a change"],
   // Before listing, so list-dashboards reads as metrics.
   [/metric|telemetr|dashboard|chart|usage|stats$/, "lockstep", "Reading metrics"],
   [/^(list|search)[-_]/, "lenticular", "Listing"],

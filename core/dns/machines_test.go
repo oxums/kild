@@ -305,3 +305,18 @@ func TestSetsKeepNamesTogether(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+// The automatic domains of every project are under one wildcard record, so no service gets it by asking for that name.
+func TestNoServiceGetsTheWildcard(t *testing.T) {
+	f := newFx(t)
+	m := f.provider("dns_a", "apps.test")
+	f.set("dns.address.ipv4", "192.0.2.1")
+	f.set("domains.auto.zone", "apps.test")
+	f.set("ui.forms.domains.base", "apps.test")
+	f.domains("*.apps.test")
+	f.mustPass()
+	none(t, m, "apps.test", "*", "CNAME")
+	if got := data(m, "apps.test", "*", "A"); got != "192.0.2.1" {
+		t.Errorf("the wildcard: A %q", got)
+	}
+}

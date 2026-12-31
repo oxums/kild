@@ -304,9 +304,9 @@ func (s *Service) Hosts(ctx context.Context) ([]*Want, error) {
 		w.port = ports[w.Host]
 	}
 	if w := s.autoWant(); w != nil {
-		out = append(out, w)
+		out = append([]*Want{w}, out...) // the first of a name counts, and no service gets this one
 	}
-	slices.SortFunc(out, func(a, b *Want) int { return strings.Compare(a.Host, b.Host) })
+	slices.SortStableFunc(out, func(a, b *Want) int { return strings.Compare(a.Host, b.Host) })
 	return slices.CompactFunc(out, func(a, b *Want) bool { return a.Host == b.Host }), nil
 }
 

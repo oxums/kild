@@ -156,11 +156,14 @@ func (s *Server) toolCacheSecrets(ctx context.Context, d *domain.Deployment, pro
 		return nil, nil, []string{"Tool caches skipped: cannot read the project (" + err.Error() + ")."}
 	}
 	b := toolcache.Build{Workspace: p.WorkspaceID, Project: p.ID, Environment: d.EnvironmentID, Service: d.ResourceID, Deployment: d.ID, PR: pr, Timeout: timeout}
-	if pv, err := previews.Get(ctx, s.st, d.EnvironmentID); err == nil {
+	switch pv, err := previews.Get(ctx, s.st, d.EnvironmentID); {
+	case err == nil:
 		b.Fork = pv.Fork
 		if b.PR == "" {
 			b.PR = fmt.Sprint(pv.Number)
 		}
+	case !errors.Is(err, previews.ErrNotPreview): // it could be a fork's
+		return nil, nil, []string{"Tool caches skipped: cannot see whether this is a pull request (" + err.Error() + ")."}
 	}
 	if e, err := s.st.GetEnvironment(ctx, d.EnvironmentID); err == nil {
 		b.Protected = e.Protected

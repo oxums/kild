@@ -286,6 +286,7 @@ type Service struct {
 
 	localOnce sync.Once
 	localURL  string // of the gateway for a builder on this machine
+	localErr  error
 	localSrv  *http.Server
 }
 
@@ -335,10 +336,10 @@ func Shares(r *config.Resolver, workspace, project string) bool {
 // The public one can have a proxy before it that refuses large bodies. The token is
 // asked for here as well.
 func (s *Service) Local() (string, error) {
-	var err error
 	s.localOnce.Do(func() {
-		var ln net.Listener
-		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			s.localErr = err
 			return
 		}
 		s.localURL = "http://" + ln.Addr().String() + Base
@@ -346,7 +347,7 @@ func (s *Service) Local() (string, error) {
 		go func() { _ = s.localSrv.Serve(ln) }() // until Run ends
 	})
 	if s.localURL == "" {
-		return "", fmt.Errorf("the gateway has no local port: %w", err)
+		return "", fmt.Errorf("the gateway has no local port: %w", s.localErr)
 	}
 	return s.localURL, nil
 }

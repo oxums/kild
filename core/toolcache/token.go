@@ -46,8 +46,11 @@ type Claims struct {
 	Nonce     string   `json:"n"`            // tells tokens apart (rate limits)
 	// Merged: whoever has it may use what the projects of the workspace share (D471): a
 	// build, or a person who can deploy. Whether they share is looked up per request.
-	Merged bool  `json:"g,omitempty"`
-	Main   int64 `json:"m,omitempty"` // made in a session that came through the main instance (D388), then: unix seconds
+	Merged bool `json:"g,omitempty"`
+	// Protected: of a build of a protected environment. Where only those write "shared"
+	// (toolcache.shared_write), only this writes what other such projects read.
+	Protected bool  `json:"e,omitempty"`
+	Main      int64 `json:"m,omitempty"` // made in a session that came through the main instance (D388), then: unix seconds
 }
 
 // Allows reports whether the token covers tool.

@@ -126,7 +126,7 @@ func TestSharingOff(t *testing.T) {
 func TestProtectedProjectReadsProtectedOnly(t *testing.T) {
 	s := testService(t, nil, true)
 	set(t, s, config.Ref{Scope: config.ScopeProject, ID: "strict"}, SetSharedWrite.Key, "protected")
-	strict, open := tok(s, merged("strict", nil)), tok(s, merged("open", nil))
+	strict, open := tok(s, merged("strict", func(c *Claims) { c.Protected = true })), tok(s, merged("open", nil))
 	put(t, s, open, "/v1/cache/gradle/aa", "of any environment")
 	if got := get(t, s, strict, "/v1/cache/gradle/aa"); got != "" {
 		t.Errorf("the strict project reads %q", got)
@@ -134,6 +134,42 @@ func TestProtectedProjectReadsProtectedOnly(t *testing.T) {
 	put(t, s, strict, "/v1/cache/gradle/bb", "of a protected one")
 	if got := get(t, s, open, "/v1/cache/gradle/bb"); got != "of a protected one" {
 		t.Errorf("the other project reads %q", got)
+	}
+}
+
+// What protected projects trust each other with, only their builds of protected
+// environments write: no person, and no build from before the setting.
+func TestOnlyProtectedBuildsWriteTheProtectedPart(t *testing.T) {
+	s := testService(t, nil, true)
+	before := tok(s, merged("strict", nil)) // of any environment, or of a person who may write "shared"
+	for _, p := range []string{"strict", "other"} {
+		set(t, s, config.Ref{Scope: config.ScopeProject, ID: p}, SetSharedWrite.Key, "protected")
+	}
+	put(t, s, before, "/v1/cache/gradle/aa", "of who knows")
+	other := tok(s, merged("other", func(c *Claims) { c.Protected = true }))
+	if got := get(t, s, other, "/v1/cache/gradle/aa"); got != "" {
+		t.Errorf("another protected project reads %q", got)
+	}
+	if got := get(t, s, before, "/v1/cache/gradle/aa"); got != "of who knows" {
+		t.Errorf("the project itself reads %q", got)
+	}
+	_, kept, _ := s.ForBuild(context.Background(), Build{Workspace: "w1", Project: "strict", Service: "s1", Protected: true, Timeout: time.Hour}, "")
+	put(t, s, kept.Token, "/v1/cache/npm/_folders/npm/amd64/aaaa", "of a protected environment")
+	if got := get(t, s, other, "/v1/cache/npm/_folders/npm/amd64/aaaa"); got != "of a protected environment" {
+		t.Errorf("another protected project reads %q", got)
+	}
+}
+
+// Go's build cache is what was built from a project's code.
+func TestGoStaysWithTheProject(t *testing.T) {
+	s := testService(t, nil, true)
+	const k = "/v1/cache/go/aa"
+	w := do(t, s, req{method: "PUT", path: k, token: tok(s, merged("p1", nil)), body: "built", hdr: map[string]string{OutputHeader: "ab"}})
+	if w.Code != http.StatusCreated {
+		t.Fatal(w.Code, w.Body)
+	}
+	if one, two := get(t, s, tok(s, merged("p1", nil)), k), get(t, s, tok(s, merged("p2", nil)), k); one != "built" || two != "" {
+		t.Errorf("its project reads %q, another %q", one, two)
 	}
 }
 

@@ -412,6 +412,7 @@ func xmlEscape(s string) string {
 const OutputHeader = "X-Kild-Output-Id"
 
 func serveGo(rq *request) {
+	rq.merges = false // what was built from the project's code, as its folder
 	switch rq.r.Method {
 	case http.MethodGet, http.MethodHead:
 		rq.serveBlob(rq.rest, func(h http.Header, in *buildcachev1.BlobInfo) { h.Set(OutputHeader, in.Meta["output"]) })

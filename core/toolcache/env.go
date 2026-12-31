@@ -168,7 +168,7 @@ func (s *Service) ForBuild(ctx context.Context, b Build, base string) (map[strin
 		return nil, nil, []string{"Tool caches skipped: " + err.Error() + "."}
 	}
 	claims := Claims{Workspace: b.Workspace, Project: b.Project, Instance: in.ID, Read: read, Write: write, Merged: s.Merges(ctx, b.Workspace, b.Project, in.ID),
-		Subject: b.Deployment, Expires: s.o.now().Add(b.Timeout + SetBuildGrace.Get(s.o.Config, config.Instance)).Unix()}
+		Protected: b.Protected, Subject: b.Deployment, Expires: s.o.now().Add(b.Timeout + SetBuildGrace.Get(s.o.Config, config.Instance)).Unix()}
 	kept := s.foldersFor(b, claims)
 	if ep := strings.TrimRight(SetEndpoint.Get(s.o.Config, config.Instance), "/"); ep != "" {
 		base = ep

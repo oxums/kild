@@ -187,10 +187,14 @@ func (rq *request) key(p place, k string) *buildcachev1.BlobKey {
 }
 
 // writes is where the request may write. Only a token that writes "shared" anyway
-// writes what the projects share: a pull request has a scope of its own.
+// writes what the projects share: a pull request has a scope of its own. The protected
+// part is for builds of protected environments, and neither for a person's token nor for
+// one from before the project had the setting.
 func (rq *request) writes() place {
 	if rq.c.Write == ScopeShared && rq.merges {
-		return place{SharedProject, rq.poolScopes()[0]}
+		if to := rq.poolScopes()[0]; to != scopeProtected || rq.c.Protected {
+			return place{SharedProject, to}
+		}
 	}
 	return place{rq.c.Project, rq.c.Write}
 }

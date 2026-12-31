@@ -145,6 +145,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 3 | `sleeppause` (D466) | A sleeping service is frozen instead of stopped, where its container backend can | nothing; protocol numbers next to `swap` |
 | 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
 | 3 | `fx` (D457) | Coding tasks are done by fx (fx.sh) where the image has it, on the task's own model through a gateway in Kild | nothing |
+| 3 | `cachetools` (D470, D471) | 20 more tools in Tool caches, each with its logo, and one cache for the projects of a workspace | nothing |
 | 3 | `couchdb` (D385) | CouchDB holds the system database; the server works on a copy | every other package, so the tables are settled |
 
 **Why this order.** Wave 1 is what most installations use or what blocks nothing, and it stays out of `core/deploy`, where the `kubernetes` builder is working at the time of writing. Wave 2 holds the three packages that change how deployments and volumes behave, and `peers-auth`, which the owner asked for while `peers` was being built and which shares no file with them. Wave 3 widens what works by then, and ends with the feature whose value is the least certain. docs/17 marks error SDKs "later"; they are planned here as `issues2` so that they can be left out without touching anything else.
@@ -176,7 +177,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D386, D387, D473 and D474 `askaccess`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D408, D409 and D417 to D419 `swap`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D436 to D439 `portvia`, D463 to D465 `tsnodes`, D466 `sleeppause`, D467 and D468 `swap`, D440 to D444 `issues2`, D445 to D449 and D460 `gpu` | one each; a second one is D471 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D386, D387, D473 and D474 `askaccess`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D408, D409 and D417 to D419 `swap`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D436 to D439 `portvia`, D463 to D465 `tsnodes`, D466 `sleeppause`, D467 and D468 `swap`, D470 and D471 `cachetools`, D440 to D444 `issues2`, D445 to D449 and D460 `gpu` | one each; a second one is D469 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -2809,6 +2810,65 @@ And while it was built, with a picture of the message field of the Coding page:
 
 **Depends on** nothing.
 
+#### `cachetools`: more build tools, and one cache for all projects (D470, D471)
+
+**State.** Built 2026-12-31.
+
+**Scope.** Tool caches knew eight tools, all with a remote cache protocol. People who build web services mostly use tools that have none: npm, Cargo, Hex. They keep a folder. Kild's builds already mount such folders, so a second build of the same branch on the same machine is fast. A new branch, a pull request, another build machine and a machine after a clean-up start with an empty one. That is what this package fills. Out: a cache for tools that no build of a web service runs.
+
+**Research.** [ct-actions] is the model for keys: an exact key from the lockfile, and the newest of the same kind as a fallback. [ct-dance] shows that BuildKit's cache mounts can be filled and read from outside by a step that mounts them. What each tool keeps, and what of it is a secret, is from the tool's own source or manual, one line each in the table below. For the page: secondary things behind one row that says how many there are [ct-nng].
+
+| Tool | Kept | Not kept, and why |
+|---|---|---|
+| npm | `_cacache` | `_logs`, `.npmrc` beside it. npm drops the request's `authorization` before it stores an answer [ct-npm] |
+| pnpm, Yarn, Bun, Deno | The store or cache of downloads | pnpm's `projects` (links to folders of one machine), Deno's compiled files |
+| Next.js, webpack | `.next/cache`, `node_modules/.cache` | Nothing. For the one service alone [ct-next] |
+| Cargo | `registry/index`, `registry/cache`, `git/db` | `credentials.toml`, unpacked sources (made again quickly), `FETCH_HEAD`, which has the address with a login in it [ct-cargo] |
+| Cargo target | `target` | `incremental`. Off by default: often gigabytes |
+| uv, pip, Poetry | Downloads and the index | Of pip and Poetry each answer that was stored with an `Authorization` header [ct-pip]; uv's `git-v*` and environments [ct-uv] |
+| Go | `cache/download`, and the build cache for the one service | Unpacked modules (made again quickly) |
+| Gradle, Maven, sbt | `modules-*` and `wrapper/dists`; `repository`; coursier's `v1` | `gradle.properties`, `init.d`, `settings.xml`, `~/.sbt` with its credentials, lock files |
+| NuGet, Composer, Bundler, Dart | Packages | `auth.json`, `~/.bundle/config`, `pub-credentials.json`, git clones |
+| Mix and Hex, rebar3 | `packages`; `hex` | `hex.config`, which has the keys [ct-hex]; `~/.config/rebar3/hex.config` |
+| moon | Its remote cache over HTTP, the same paths as Bazel's [ct-moon] | |
+
+**Left out, and why.** Vite: a build does not use its cache. TypeScript, ESLint, Jest, Vitest, golangci-lint, Playwright's browsers: not a part of building a service. Metro and React Native: no web service. Kotlin and Clojure have no row as Gradle's and Maven's are theirs. Pants, Buck2 and sbt 2: their remote cache is gRPC only. Lage and Rush: no plain HTTP cache of their own [ct-rush]. Swift: its folder is git clones, whose addresses can hold a login. Zig, Haskell: few services.
+
+**Engineering.**
+
+- **The builder fills, not the build.** The first plan was a script in the build with a secret mount. It would need a shell, `curl` and `tar` in every image, and a token that every step can read. Instead the builder runs a step of its own before and after the build, with the same cache mounts (`BUILDKIT_CACHE_MOUNT_NS` and the mount's id) and `--network=none`, and does the transfer itself.
+- **Which mounts.** Read from the Dockerfile before the build (`RUN --mount=type=cache`), or from Railpack's plan. A mount with a variable in its name is left alone. Its end decides the tool, the longest one wins.
+- **Empty only.** A folder with something in it is never touched. What is in it is as good as the archive, and newer.
+- **Stored** when the build is done and the exact key is missing, or older than `toolcache.folders.refresh`. A failed save is a line in the log.
+- **Merged reads** go through the pool first and then the project's own part. A write goes to one of the two.
+- **`shared_write = protected`** gives a project a part of the pool that only such projects read and write, so an unprotected environment elsewhere cannot reach it.
+- **A project with a store of its own** shares nothing: nobody would find or prune it there.
+- **Other build machines** ask the server, which adds the token. It never goes there.
+
+**Settings.** `toolcache.<tool>.enabled` for each; `toolcache.folders.max_bytes` 2 GiB, `.max_files` 300 000, `.fill_timeout` and `.keep_timeout` 1 min, `.refresh` 24 h; `cache.share_projects` on; `cache.share_max_bytes` 0 (as one project); `ui.cache.tool_logos` 8.
+
+**Edge cases.**
+
+1. A login file lies beside or in a cache folder. Pins `TestTableRoundTrip`, `TestPipLoginStaysOut`.
+2. An archive with `..`, an absolute path, a link out, a link that a later entry writes through, a device, a wrong size, a bomb, a cut end. Pins `TestInside`, `TestBadArchives`.
+3. A setuid file. Pins `TestSetuidIsGone`.
+4. The folder has something in it. Pins `TestWarmFolderStays`.
+5. A folder over the limits. Pins `TestPackLimits`.
+6. A lockfile that is a link out of the repository, and a repository with none. Pins `TestLocks`.
+7. A mount with an id, a user, a variable, `from=`. Pins `TestParseCacheMount`.
+8. A pull request, a fork, a protected project. Pins `TestFoldersOfBuilds`, `TestPullRequestNeverWritesTheShared`, `TestProtectedProjectReadsProtectedOnly`.
+9. Sharing is turned off at each level while a build runs with an older token. Pins `TestSharingOff`.
+10. What is shared counts once. Pins `TestSharedIsCountedOnce`.
+11. A project with another store. Pins `TestStoreOfItsOwnSharesNothing`.
+12. Build output of one service never reaches another. Pins `TestFoldersOfBuilds`.
+13. A command outside Kild fails or is stopped: its folder is not kept. Pins `TestOutside`.
+14. A new tool in the table without a logo, a name or a line for a Dockerfile. Pins `TestEveryToolIsWhole`, `tools.test.ts`.
+15. The switch of one project leaves the one of the server as it is. Pins `tools.test.ts`.
+
+**Proof.** CI jobs `toolcaches` (the real tools) and `linux root` (`TestFoldersOfABuild`); the parity item `toolcache.shared`.
+
+**Known limits.** An exact hit does not make the fallback newer. What a project had in its own part before sharing stays there and is read, not moved. Saving takes a part of the deploy's time, at most `keep_timeout`. Railpack's mounts have new names, so they are empty once after this update. A person's token that includes the pool works until it ends, also after that person lost the right to deploy, as every tool cache token does (D231).
+
 #### `couchdb`: the system database in CouchDB (D385)
 
 **Scope.** `store.engine: couchdb`, experimental: everything Kild keeps for itself lives in a CouchDB the admin runs. Moving there and back with the existing `kild db copy`. A published list of limits. Out: several Kild servers on one database, a CouchDB that Kild runs for itself (it would be the database of the thing that starts it), Kild's other files (telemetry, registry, project files), which stay where they are on every engine.
@@ -3167,6 +3227,17 @@ And while it was built, with a picture of the message field of the Coding page:
 | [nng-chat] | Opened 2026-12-29 | The answer first, detail on demand: nngroup.com/articles/less-chat-more-answer |
 | [mdn-log] | Opened 2026-12-29 | The role `log`, and what it reads out: developer.mozilla.org, ARIA, log role |
 | [gfm] | Opened 2026-12-30 | GitHub's Markdown: tables with the line under their head, checkboxes in lists, struck text, the number a list starts with: github.github.com/gfm |
+| [ct-actions] | Opened | Keys and fallbacks: github.com/actions/cache, `caching-strategies.md` |
+| [ct-dance] | Opened | Cache mounts in and out of BuildKit: github.com/reproducible-containers/buildkit-cache-dance; docs.docker.com/build/ci/github-actions/cache |
+| [ct-npm] | Opened | make-fetch-happen, `lib/cache/entry.js`; docs.npmjs.com/cli/v8/commands/npm-cache |
+| [ct-next] | Opened | nextjs.org/docs/app/guides/ci-build-caching |
+| [ct-cargo] | Opened | doc.rust-lang.org/cargo/guide/cargo-home.html |
+| [ct-pip] | Opened | pip, `_vendor/cachecontrol/serialize.py`: the request's headers are stored with the answer |
+| [ct-uv] | Opened | uv, `crates/uv-cache/src/lib.rs`; docs.astral.sh/uv/concepts/cache |
+| [ct-hex] | Opened | Hex, `lib/hex/state.ex`; rebar3, `rebar_dir.erl` and `rebar_packages.erl` |
+| [ct-moon] | Opened | moonrepo.dev/docs/guides/remote-cache |
+| [ct-rush] | Opened | rushjs.io/pages/maintainer/build_cache |
+| [ct-nng] | Opened | nngroup.com/articles/progressive-disclosure |
 
 Seen in search results only and not used for a decision: Datadog's regression rules, NVIDIA's Xid 79 ("GPU has fallen off the bus", docs.nvidia.com/deploy/xid-errors), Intel's generator of CDI files, Vercel's workflow "World" adapters. The release pages used for the riscv64 list were read through GitHub's API.
 
@@ -3227,6 +3298,9 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F64 | One way to call fx does for 0.0.20 and 0.0.21 | `fx` | **Yes** (2026-12-29, CI job `fx`): the same flags, events and tools. Exit codes are 0, 1, 2, 130 and 143, and a run that was ended by a signal has no `result`. It has builds for Linux on x86_64 and arm64 only. Its installer checks no checksum, installs for one user into `~/.local/bin`, and fx updates itself unless `FX_AUTO_UPGRADE=0`, which Kild sets |
 | F65 | The images that Kild offers for coding have fx | `fx` | **Yes** (2026-12-31, read from the registry): `boxes:build-debian` has 0.0.21, byte for byte the release; x86-64 only. `boxes:ai-debian` has 0.0.20 at `/root/.local/bin/fx`, and the tests of `fx` pass inside it with that program |
 | F66 | The helper works in gVisor, in a microVM and on another machine | `fx` | One task on a real Kild with each. It needs only what `kild exec` needs there: input, output and a listener on 127.0.0.1 |
+| F67 | Bundler keeps downloaded gems in `~/.bundle/cache/gems` when `global_gem_cache` is on | `cachetools` | CI job `toolcaches`, tool `bundler` |
+| F68 | A step of the builder finds the same cache mount as the build, by its id and `BUILDKIT_CACHE_MOUNT_NS`, for a Dockerfile and for Railpack | `cachetools` | `TestFoldersOfABuild` with a real BuildKit in `linux root` |
+| F69 | Each tool takes its folder from an archive, on another machine and without the internet | `cachetools` | CI job `toolcaches`. pnpm, Poetry, sbt, moon, Next.js, webpack and Cargo's `target` are not in it |
 | F70 | A name that is granted while a sandbox runs opens at once, and stays shut when it starts to answer with a private address | `askaccess` | **Yes** (2026-12-31, `TestGrantLive` in `linux-root`, with nftables and a name server that changes its mind): open 28 ms after the yes. Shut when the name leads to a private address. Taken back, its address is shut, an open connection ends, and the next sandbox with the same address inherits nothing |
 | F71 | fx waits as long as a person needs when the model's next turn is held back | `askaccess` | **Yes, as far as it was tried** (2026-12-31, `TestFxAsks` in the CI job `fx`, with 0.0.20 and 0.0.21): the next turn waits until the answer and has it. Those waits were short. Kild tells fx to wait a day for a model, and lets the agent rest after `coding.access.hold` in any case |
 

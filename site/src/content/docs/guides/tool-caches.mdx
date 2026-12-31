@@ -1,17 +1,68 @@
 ---
-title: Tool caches (Turborepo, Nx, Bazel, Gradle and more)
-description: Share the remote caches of Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache and Go between Kild's builds, your laptop and other CI, with pull requests kept from poisoning what everyone reads.
+title: Tool caches (npm, Cargo, Gradle, Turborepo and more)
+description: What npm, Cargo, pip, Hex, Gradle, Turborepo and 22 other build tools download or build is kept for the next build, on every build machine, your laptop and other CI, with pull requests kept from poisoning what everyone reads.
 sidebar:
   order: 10
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Build tools with a remote cache skip work any machine has done before. Kild serves those caches itself, behind one gateway, and keeps the entries in your build cache component next to BuildKit's layers.
+Kild keeps what build tools download and build, so the next build does not do it again. There are two kinds:
+
+- **Tools that keep a folder**, such as npm and Cargo. Kild [fills the folder](#tools-that-keep-a-folder) when a build starts with an empty one: a new branch, a pull request, another build machine, or after a clean-up.
+- **Tools with a remote cache**, such as Turborepo and Gradle. Kild [is that cache](#tools-with-a-remote-cache).
+
+Both are kept in your build cache component, next to BuildKit's layers. A cache problem is always a miss: an expired token, a full limit, a missing store or a damaged archive never fails a build.
+
+## Tools that keep a folder
+
+Builds with Railpack and Nixpacks mount the folders they know by themselves. In a Dockerfile, mount the folder on the step that uses it. The line for each tool is in **Settings › Build cache › Overview › Tool caches**: right-click the tool and choose **Copy Dockerfile line**.
+
+```dockerfile
+RUN --mount=type=cache,target=/root/.npm npm ci
+```
+
+That is all. The build log then has a step **fill cache folders** before the build and **keep cache folders for other builds** after it.
+
+| Tool | Mount | What is kept | Shared between projects |
+|---|---|---|---|
+| npm | `/root/.npm` | Downloads | Yes |
+| pnpm | `/root/.local/share/pnpm/store` | Downloads | Yes |
+| Yarn | `/usr/local/share/.cache/yarn` or `/root/.yarn/berry/cache` | Downloads | Yes |
+| Bun | `/root/.bun/install/cache` | Downloads | Yes |
+| Deno | `/root/.cache/deno` | Downloads | Yes |
+| Next.js | `/app/.next/cache` | Build output | No |
+| webpack, Babel | `/app/node_modules/.cache` | Build output | No |
+| Cargo | `/usr/local/cargo/registry` and `/usr/local/cargo/git` | Downloads | Yes |
+| Cargo target | `/app/target` (off until you turn it on) | Build output | No |
+| uv | `/root/.cache/uv` | Downloads | Yes |
+| pip | `/root/.cache/pip` | Downloads | Yes |
+| Poetry | `/root/.cache/pypoetry` | Downloads | Yes |
+| Go | `/go/pkg/mod` and `/root/.cache/go-build` | Modules, build output | Modules only |
+| Gradle | `/root/.gradle` | Downloads and the wrapper | Yes |
+| Maven, Clojure | `/root/.m2/repository` | Downloads | Yes |
+| sbt | `/root/.cache/coursier` | Downloads | Yes |
+| NuGet | `/root/.nuget/packages` | Downloads | Yes |
+| Composer | `/tmp/cache` | Downloads | Yes |
+| Bundler | `/usr/local/bundle/cache` | Downloads | Yes |
+| Mix and Hex | `/root/.hex/packages` | Downloads | Yes |
+| rebar3 | `/root/.cache/rebar3` | Downloads | Yes |
+| Dart and Flutter | `/root/.pub-cache` | Downloads | Yes |
+
+The folder may be somewhere else, for example in the home of another user: the end of the path counts. A folder is stored under a key made of the tool's lockfiles. When they changed, the newest folder is used and the tool downloads what is new.
+
+Kild keeps a list of what is a cache in each folder and leaves the rest out, above all files with logins such as `credentials.toml`, `hex.config`, `gradle.properties` and `settings.xml`.
+
+<Aside type="note">
+Railpack does this for npm, pnpm, Yarn, Bun, Next.js, webpack, uv, pip, Cargo, Go's build cache, Gradle, Maven, Composer, Hex and Bundler. NuGet, Deno and Go modules need the line in a Dockerfile.
+</Aside>
+
+## Tools with a remote cache
 
 | Tool | Cache URL | How the tool finds it |
 |---|---|---|
 | Turborepo | `/v1/cache/turbo` | `TURBO_API`, `TURBO_TOKEN`, `TURBO_TEAM` |
+| moon | `/v1/cache/moon` | `MOON_REMOTE_*` (moon 1.32+, over HTTP) |
 | Nx | `/v1/cache/nx` | `NX_SELF_HOSTED_REMOTE_CACHE_SERVER`, `NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN` |
 | Bazel | `/v1/cache/bazel` | a bazelrc with `--remote_cache` and an `Authorization` header |
 | Gradle | `/v1/cache/gradle` | an init script with an `HttpBuildCache` |
@@ -20,21 +71,42 @@ Build tools with a remote cache skip work any machine has done before. Kild serv
 | sccache | `/v1/cache/sccache` | `SCCACHE_WEBDAV_*` (its WebDAV backend) |
 | Go | `/v1/cache/go` | `GOCACHEPROG="kild cacheprog"` (Go 1.24+, outside Kild's builds) |
 
-A cache problem is always a miss for the tool: an expired token, a full quota, a slow or missing store or an entry that is too large never fails a build. The tool builds without the cache and says so in its own way.
-
 ## What you need
 
 - A build cache component that keeps tool caches: **bc/local** (one node) or **bc/s3** (shared by several build nodes). bc/none and bc/registry cannot, and a component from before tool caches answers that it does not. Add one in **Settings › Components**.
 - Tool caches are on by default (`toolcache.enabled`, a beta flag). Each tool has its own switch.
 
-Open **Settings › Build cache › Overview** and go to **Tool caches** (or the palette: *Tool caches…*). Pick a project to see each tool's size, entries, hit rate, the time Turborepo says the hits saved, and when the project's quota last turned an upload away. Every row has a switch, and its menu (right-click) copies the settings, opens them, copies the cache URL or clears the tool's cache.
+Open **Settings › Build cache › Overview** and go to **Tool caches** (or the palette: *Tool caches…*). The tools this project uses come first, with size and hit rate; the others are behind the last row. Each has a switch, and its menu (right-click) copies its settings or clears its cache.
 
 ```sh
-kild cache tools                 # the same figures for the linked project
+kild cache tools                 # the tools the linked project uses; --all for every one
 kild cache clear-tool turbo      # asks first; --yes for scripts
 ```
 
-## In Kild's builds
+## Shared between projects
+
+The projects of a workspace share one cache, so what one has downloaded the others need not. It is on by default (`cache.share_projects`).
+
+<Aside type="caution">
+Whoever can deploy in one of the projects can read what the builds of the others cached, private packages too, and can put something in it that their next builds use. Turn it off when you keep projects of people who do not trust each other.
+</Aside>
+
+| To turn it off for | Do this |
+|---|---|
+| One project | **Tool caches**, the switch **Share with other projects**, or `kild config set cache.share_projects false --scope project --id <id>` |
+| The whole server | **Settings › Build cache › Rules**, or `kild config set cache.share_projects false` |
+
+It counts at once, also for builds that run. Nothing is deleted: what is shared stays for the others, and the project fills a cache of its own.
+
+- **A pull request reads what is shared and never writes it.** A fork gets nothing.
+- **Workspaces never share.**
+- **Build output is never shared**: `.next/cache`, webpack's cache, Cargo's `target` and Go's build cache stay with their service.
+- A project with `toolcache.shared_write = protected` shares only with projects that have the same.
+- A project with a build cache component of its own (`toolcache.instance`) shares nothing.
+
+What is shared has a limit of its own, `cache.share_max_bytes` (0: as much as one project may have), and counts against no project's quota. Who manages the workspace can clear it: **Clear for all projects** in a tool's menu, or `kild cache clear-tool npm --shared`.
+
+## The settings of remote caches in Kild's builds
 
 Each build gets a short-lived token and every enabled tool's settings as **build secrets**, and the build log says which ones. A secret your service defines itself with the same name wins. In a Dockerfile, mount the ones your tool needs on the step that runs it (Dockerfile syntax 1.10 or newer for `env=`):
 
@@ -102,7 +174,16 @@ kild cache env turbo --shell fish | source
 kild cache env bazel > ~/.bazelrc.kild   # tools that read a file print the file
 ```
 
-`kild cache env` asks for a token (default lifetime `toolcache.token.lifetime`, `--ttl 7d` for another) that reads your own scope, then the shared one, and writes your own. `--read-only` writes nothing. `--write-shared` writes the shared scope, for a trusted CI runner of your default branch; it needs deploy rights. **Use outside Kild** on the Tool caches screen shows the same output with a copy button. The token goes in the tool's settings as a bearer token, or as the password with any user name.
+`kild cache env` asks for a token (default lifetime `toolcache.token.lifetime`, `--ttl 7d` for another) that reads your own scope, then the shared one, and writes your own. `--read-only` writes nothing. `--write-shared` writes the shared scope, for a trusted CI runner of your default branch; it needs deploy rights. **Set up** on the Tool caches screen shows the same output with a copy button. The token goes in the tool's settings as a bearer token, or as the password with any user name.
+
+### Tools that keep a folder
+
+```sh
+kild cache run npm -- npm ci
+kild cache run cargo,npm --write-shared -- make build   # a trusted CI runner
+```
+
+The folder is filled when it is empty, the command runs, and the folder is kept when the command went well. `kild cache run` ends with the command's own exit code, and runs it without the cache when Kild cannot be reached. The folder is where the tool's variable says (`CARGO_HOME`, `npm_config_cache` and so on), else where the tool has it on Linux. On macOS and Windows some tools have it elsewhere: name it with `--path`.
 
 ### Go
 
@@ -123,10 +204,30 @@ Without the variables, or when Kild can't be reached, it is a plain local cache 
 | `toolcache.prune.max_age` | 14 days | Entries no build read or wrote for this long go. |
 | `toolcache.blob.max_bytes` | 2 GiB | A larger upload is refused before its body is read. |
 | `toolcache.prune.interval` | 1 hour | How often every project is pruned. |
+| `cache.share_max_bytes` | as one project | The limit of what the projects of a workspace share. |
+| `toolcache.folders.max_bytes`, `.max_files` | 2 GiB, 300 000 | A larger folder is not kept. |
+| `toolcache.folders.fill_timeout`, `.keep_timeout` | 1 minute each | The longest a build waits for its folders. |
+| `toolcache.folders.refresh` | 1 day | A folder that is kept already is stored again after this long. |
 
 When the quota is full, pruning starts at once and brings the project down to 90 percent, so the next upload fits. bc/s3 prunes by last write, since S3 has no last read time.
 
-## When it doesn't hit
+## Troubleshooting
+
+### A folder is not filled or not kept
+
+The build log says why, in the steps **fill cache folders** and **keep cache folders for other builds**.
+
+| The log says | Why | Fix |
+|---|---|---|
+| Nothing about cache folders | No step mounts a folder Kild knows, the mount's name has a variable in it, or the tool is off | Copy the line from the tool's menu; turn the tool on in Tool caches. |
+| `nothing kept yet` | The first build with this tool | Nothing: this build fills it. |
+| `already on this machine` | The folder is still there from the build before | Nothing: this is the fastest case. |
+| `the build left nothing in it` | The tool has its folder somewhere else in this image | Mount the folder the tool uses: `npm config get cache`, `pnpm store path`, `yarn cache dir`. |
+| `the folder is over the limit (toolcache.folders.max_bytes, toolcache.folders.max_files)` | It holds too much | Raise the setting, or clean the folder in the build. |
+| `the archive is damaged or was not made by Kild` | An upload broke, or somebody wrote something else there | Nothing: the build goes on, and the next one replaces it. To be sure, clear the tool's cache. |
+| `Tool caches skipped: fork pull requests get no tool cache…` | The code is from a fork | Nothing: a fork must not read or change your cache. |
+
+### A tool with a remote cache doesn't hit
 
 | What the tool sees | Why | Fix |
 |---|---|---|

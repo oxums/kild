@@ -153,7 +153,7 @@ Package-manager cache mounts (npm, pip, cargo, Go modules) are persisted under t
 
 ### Tool caches (P3b)
 
-The contract gains blob `Get`, `Put` and `Stat`, and the core's cache gateway serves remote caches for build tools on top of them: Turborepo, Nx, Bazel, Gradle, Maven, sccache, ccache, Go, and the package managers. Settings are injected into builds automatically. The full list and the rules are in [17-adopted-features.md](17-adopted-features.md).
+The contract gains blob `Get`, `Put` and `Stat`, and the core's cache gateway serves remote caches for build tools on top of them: Turborepo, Nx, Bazel, Gradle, Maven, sccache, ccache, Go, and moon. Settings are injected into builds automatically. The folders of tools without a remote cache (npm, Cargo, Hex and others) are filled where a build finds them empty and kept afterwards (D470), and the projects of a workspace share what is not made from their own code (D471). The full list and the rules are in [17-adopted-features.md](17-adopted-features.md).
 
 ### Architectures
 

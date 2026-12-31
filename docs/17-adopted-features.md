@@ -436,7 +436,7 @@ Remote caches for build tools, served by the core's cache gateway and stored thr
 | sccache (Rust, C, C++) | WebDAV or the S3 gateway |
 | ccache | HTTP remote storage |
 | Go | `GOCACHEPROG`, with a helper shipped as `kild cacheprog` |
-| Package managers (npm, pnpm, yarn, bun, pip, uv, cargo, Go modules, Maven, Gradle, Composer, Bundler, NuGet) | Persisted cache mounts in builds, plus optional pull-through proxies for the package registries |
+| Package managers (npm, pnpm, yarn, bun, pip, uv, cargo, Go modules, Maven, Gradle, Composer, Bundler, NuGet) | Persisted cache mounts in builds, filled from archives where they are empty (D470); optional pull-through proxies for the package registries later |
 
 - **Injection**: the builder detects the tool and injects the endpoint and a short-lived token as build secrets. Nothing to configure in the repository.
 - **Outside Kild**: `kild cache env` prints the same settings for a laptop or an external CI job, using a personal or project token.

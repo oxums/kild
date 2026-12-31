@@ -130,7 +130,7 @@ Each machine gets one try per build.
 
 If the server may not build, these fail and say so. GitHub Actions, GitLab CI and Forgejo go on building on their own machines.
 
-Two things work on the server only, for now: **Settings › [Build cache](/guides/build-cache/)** shows the server's layers and its rules count for them, and [tool caches](/guides/tool-caches/) such as Turborepo's are not used on other machines.
+Two things work on the server only, for now: **Settings › [Build cache](/guides/build-cache/)** shows the server's layers and its rules count for them, and [tool caches with a remote cache](/guides/tool-caches/#tools-with-a-remote-cache), such as Turborepo's, are not used on other machines. Folders such as npm's and Cargo's are: the machine gets them from the server.
 
 If a node builds a service from a base image in a registry at a private address, Kild does not look there for newer versions of that image, because only the node says that the build used it. To allow it, an admin [adds that registry](/guides/private-registries/) to `registry.mirror.upstreams`.
 

@@ -42,6 +42,7 @@ func init() { sdk.Register(ID, New) }
 type Config struct {
 	URL                   string `json:"url"`
 	Token                 string `json:"token"`
+	CloneToken            string `json:"cloneToken"`
 	OAuthClientID         string `json:"oauthClientId"`
 	OAuthClientSecret     string `json:"oauthClientSecret"`
 	WebhookSecret         string `json:"webhookSecret"`
@@ -66,6 +67,9 @@ var instanceSchema = []byte(`{
     "token": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Access token",
       "description": "A personal, group or project access token with the api scope (User settings → Access tokens). Leave empty to sign in with OAuth instead.",
       "x-ui": {"group": "GitLab", "order": 2, "widget": "password"}},
+    "cloneToken": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Read-only token for checkouts",
+      "description": "Optional: a second token with only read_repository scope. Builds, dev boxes and coding sandboxes then check out with it and never see the access token, which can write.",
+      "x-ui": {"group": "GitLab", "order": 3, "widget": "password"}},
     "oauthClientId": {"type": "string", "default": "", "title": "OAuth application id",
       "description": "Optional: an application (User settings → Applications, scope api) whose redirect URI is <Kild URL>/v1/sources/oauth/callback. Then use \"Sign in with GitLab\".",
       "x-ui": {"group": "OAuth", "order": 10}},
@@ -99,7 +103,7 @@ var instanceSchema = []byte(`{
 func decode(raw json.RawMessage) (Config, error) {
 	c, err := forge.Decode[Config](instanceSchema, raw)
 	c.URL = strings.TrimRight(strings.TrimSpace(c.URL), "/")
-	c.Token = strings.TrimSpace(c.Token)
+	c.Token, c.CloneToken = strings.TrimSpace(c.Token), strings.TrimSpace(c.CloneToken)
 	return c, err
 }
 

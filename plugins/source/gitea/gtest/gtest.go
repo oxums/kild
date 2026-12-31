@@ -7,11 +7,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/lu2000luk/kild/plugins/internal/forge/forgetest"
 )
 
 // Token is the access token the fake accepts.
@@ -26,13 +30,18 @@ type Fake struct {
 	statuses map[string][]map[string]any
 	comments map[string][]map[string]any
 	nextID   int64
+	Files    map[string]string // "acme/web:README.md" → git mode, on every branch
+	Old      bool              // it does not know old_ref_name
+	Refuse   bool              // no commit works
+	Commits  []map[string]any  // bodies of POST contents
+	PRs      []map[string]any  // bodies of POST pulls
 	// Forgejo lists compare files at the top; Gitea per commit.
 	Forgejo bool
 }
 
 // New starts a fake with acme/web and acme/api.
 func New() *Fake {
-	f := &Fake{repos: map[string]map[string]string{}, statuses: map[string][]map[string]any{}, comments: map[string][]map[string]any{}, nextID: 100}
+	f := &Fake{repos: map[string]map[string]string{}, statuses: map[string][]map[string]any{}, comments: map[string][]map[string]any{}, nextID: 100, Files: map[string]string{}}
 	for _, r := range []string{"acme/web", "acme/api"} {
 		f.repos[r] = map[string]string{"main": SHA(r + "@1")}
 	}
@@ -125,6 +134,57 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case len(rest) == 0:
 		f.json(w, 200, f.view(full))
+	case at(0) == "branches" && len(rest) == 1 && r.Method == http.MethodGet:
+		out := []any{}
+		for _, name := range slices.Sorted(maps.Keys(branches)) {
+			out = append(out, map[string]any{"name": name})
+		}
+		f.json(w, 200, out)
+	case at(0) == "git" && at(1) == "trees":
+		dir := "" // a commit's
+		for name := range f.Files {
+			p := strings.TrimPrefix(name, full+":")
+			for i := range p {
+				if p[i] == '/' && forgetest.ID(p[:i]) == at(2) {
+					dir = p[:i]
+				}
+			}
+		}
+		out := []any{}
+		all := forgetest.Dir(f.Files, full, dir)
+		for _, name := range slices.Sorted(maps.Keys(all)) { // in one order, or the pages overlap
+			out = append(out, map[string]any{"path": name, "sha": all[name].SHA, "mode": all[name].Mode})
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page")) // one to a page
+		f.json(w, 200, map[string]any{"tree": out[min(page-1, len(out)):min(page, len(out))], "truncated": page < len(out)})
+	case at(0) == "branches" && r.Method == http.MethodPost:
+		var b map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		branches[b["new_branch_name"]] = b["old_ref_name"]
+		if f.Old {
+			branches[b["new_branch_name"]] = branches["main"]
+		}
+		f.json(w, 201, map[string]any{"name": b["new_branch_name"], "commit": map[string]any{"id": branches[b["new_branch_name"]]}})
+	case at(0) == "branches" && r.Method == http.MethodDelete:
+		delete(branches, strings.Join(rest[1:], "/"))
+		w.WriteHeader(204)
+	case at(0) == "contents" && r.Method == http.MethodPost:
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		if f.Refuse {
+			f.json(w, 422, map[string]string{"message": "no"})
+			return
+		}
+		name, _ := b["branch"].(string)
+		b["parent"] = branches[name]
+		branches[name] = SHA(full + "@" + name)
+		f.Commits = append(f.Commits, b)
+		f.json(w, 201, map[string]any{"commit": map[string]any{"sha": branches[name]}})
+	case at(0) == "pulls" && r.Method == http.MethodPost:
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		f.PRs = append(f.PRs, b)
+		f.json(w, 201, map[string]any{"number": len(f.PRs), "html_url": fmt.Sprintf("%s/%s/pulls/%d", f.Srv.URL, full, len(f.PRs))})
 	case at(0) == "branches" || at(0) == "tags":
 		name := strings.Join(rest[1:], "/")
 		sha, ok := branches[name]

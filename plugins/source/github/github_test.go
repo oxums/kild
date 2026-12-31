@@ -451,6 +451,12 @@ func TestValidateAndList(t *testing.T) {
 	if d := val("acme/missing", "main"); len(d.Errors) != 1 || d.Errors[0].Path != "/repository" || !strings.Contains(d.Errors[0].Message, "https://github.test/apps/kild-test/installations/new") {
 		t.Fatalf("not installed: %v", d)
 	}
+	if d := val("https://git.example.com/acme/web", ""); len(d.Errors) != 1 || d.Errors[0].Code != "format" {
+		t.Fatalf("another host: %v", d)
+	}
+	if d := val("https://github.test/acme/web.git", "main"); len(d.Errors) != 0 {
+		t.Fatalf("its own URL: %v", d)
+	}
 	if d := val("not a repo", ""); len(d.Errors) != 1 || d.Errors[0].Code != "format" {
 		t.Fatalf("garbage: %v", d)
 	}

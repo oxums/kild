@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
+	"github.com/lu2000luk/kild/plugins/internal/forge"
 )
 
 // ProposeChange commits files on a new branch and opens a pull request,
@@ -40,20 +41,24 @@ func (s *source) ProposeChange(ctx context.Context, req *connect.Request[sourcev
 		}
 		base = repo.DefaultBranch
 	}
-	var ref struct {
-		Object struct {
-			SHA string `json:"sha"`
-		} `json:"object"`
-	}
-	if err := do(http.MethodGet, "/git/ref/"+escapePath(refPath(base)), nil, &ref, "read branch "+base, "contents: read"); err != nil {
-		return nil, err
+	from := m.BaseCommit
+	if from == "" {
+		var ref struct {
+			Object struct {
+				SHA string `json:"sha"`
+			} `json:"object"`
+		}
+		if err := do(http.MethodGet, "/git/ref/"+escapePath(refPath(base)), nil, &ref, "read branch "+base, "contents: read"); err != nil {
+			return nil, err
+		}
+		from = ref.Object.SHA
 	}
 	var parent struct {
 		Tree struct {
 			SHA string `json:"sha"`
 		} `json:"tree"`
 	}
-	if err := do(http.MethodGet, "/git/commits/"+ref.Object.SHA, nil, &parent, "read the head commit of "+base, "contents: read"); err != nil {
+	if err := do(http.MethodGet, "/git/commits/"+from, nil, &parent, "read commit "+from, "contents: read"); err != nil {
 		return nil, err
 	}
 	tree := make([]map[string]any, 0, len(m.Files))
@@ -85,7 +90,7 @@ func (s *source) ProposeChange(ctx context.Context, req *connect.Request[sourcev
 	if err := do(http.MethodPost, "/git/trees", map[string]any{"base_tree": parent.Tree.SHA, "tree": tree}, &newTree, "build the tree", "contents: write"); err != nil {
 		return nil, err
 	}
-	body := map[string]any{"message": firstSet(m.CommitMessage, m.Title), "tree": newTree.SHA, "parents": []string{ref.Object.SHA}}
+	body := map[string]any{"message": firstSet(m.CommitMessage, m.Title), "tree": newTree.SHA, "parents": []string{from}}
 	if m.AuthorName != "" && m.AuthorEmail != "" {
 		body["author"] = map[string]string{"name": m.AuthorName, "email": m.AuthorEmail}
 	}
@@ -104,7 +109,50 @@ func (s *source) ProposeChange(ctx context.Context, req *connect.Request[sourcev
 	}
 	if err := do(http.MethodPost, "/pulls", map[string]any{"title": m.Title, "head": m.Branch, "base": base, "body": m.Body, "draft": m.Draft}, &pr,
 		"open the pull request", "pull_requests: write"); err != nil {
+		return nil, forge.NoPull(err, "pull request", m.Branch, rr.full())
+	}
+	return connect.NewResponse(&sourcev1.ProposeChangeResponse{Commit: commit.SHA, PrNumber: pr.Number, PrUrl: pr.HTMLURL, BaseCommit: from}), nil
+}
+
+// ListBranches lists a repository's branches. GitHub can only look for the
+// beginning of a name (GET /repos/{owner}/{repo}/git/matching-refs/{ref}).
+func (s *source) ListBranches(ctx context.Context, req *connect.Request[sourcev1.ListBranchesRequest]) (*connect.Response[sourcev1.ListBranchesResponse], error) {
+	st := s.st()
+	rr, err := parseRepo(req.Msg.Repository)
+	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&sourcev1.ProposeChangeResponse{Commit: commit.SHA, PrNumber: pr.Number, PrUrl: pr.HTMLURL, BaseCommit: ref.Object.SHA}), nil
+	var repo ghRepository
+	if _, err := st.repoDo(ctx, rr, call{method: http.MethodGet, path: rr.path(""), out: &repo, what: "read " + rr.full(), perm: "metadata: read"}); err != nil {
+		return nil, err
+	}
+	send := func(r call) (*resp, error) { return st.repoDo(ctx, rr, r) }
+	m, what := forge.NewMatcher(req.Msg), "list the branches of "+rr.full()
+	if q := strings.TrimSpace(req.Msg.Query); q != "" {
+		err = paginate(st, call{method: http.MethodGet, path: rr.path("/git/matching-refs/heads/" + escapePath(q)), what: what, perm: "contents: read"}, send, func(p *[]struct {
+			Ref string `json:"ref"`
+		}) bool {
+			for _, b := range *p {
+				if !m.Add(strings.TrimPrefix(b.Ref, "refs/heads/")) {
+					return false
+				}
+			}
+			return true
+		})
+	} else {
+		err = paginate(st, call{method: http.MethodGet, path: rr.path("/branches"), what: what, perm: "contents: read"}, send, func(p *[]struct {
+			Name string `json:"name"`
+		}) bool {
+			for _, b := range *p {
+				if !m.Add(b.Name) {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&sourcev1.ListBranchesResponse{Names: m.Names, DefaultBranch: repo.DefaultBranch, More: m.More}), nil
 }

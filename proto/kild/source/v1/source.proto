@@ -17,6 +17,9 @@ service SourceService {
   rpc Validate(ValidateRequest) returns (ValidateResponse);
   // Repository picker contents.
   rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse);
+  // The branches of a repository, for pickers. Providers without branches
+  // (g/upload) and older ones answer UNIMPLEMENTED.
+  rpc ListBranches(ListBranchesRequest) returns (ListBranchesResponse);
   // Verifies the signature and returns zero or more common events.
   rpc ParseWebhook(ParseWebhookRequest) returns (ParseWebhookResponse);
   rpc ListChangedFiles(ListChangedFilesRequest) returns (ListChangedFilesResponse);
@@ -131,6 +134,18 @@ message ListRepositoriesRequest {
 
 message ListRepositoriesResponse {
   repeated Repository repositories = 1;
+}
+
+message ListBranchesRequest {
+  string repository = 1; // full name or URL
+  string query = 2; // only names that contain it (g/github: that start with it)
+  uint32 limit = 3; // 0: all, as far as the provider reads
+}
+
+message ListBranchesResponse {
+  repeated string names = 1; // without refs/heads/
+  string default_branch = 2;
+  bool more = 3; // there are more than limit
 }
 
 message ParseWebhookRequest {
@@ -308,11 +323,15 @@ message ProposeChangeRequest {
   bool draft = 8;
   string author_name = 9; // commit author; empty: the provider's app identity
   string author_email = 10;
+  // The commit the files were changed on. The new commit goes on top of it, so
+  // that what others pushed to base_branch since is merged, or shows as a
+  // conflict, and is never undone. Empty: the head of base_branch.
+  string base_commit = 11;
 }
 
 message ProposeChangeResponse {
   string commit = 1; // the new commit on branch
   uint32 pr_number = 2;
   string pr_url = 3;
-  string base_commit = 4; // the base branch head the commit was made on
+  string base_commit = 4; // the commit it was made on
 }

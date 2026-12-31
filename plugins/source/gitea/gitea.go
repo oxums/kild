@@ -41,6 +41,7 @@ func init() { sdk.Register(ID, New) }
 type Config struct {
 	URL                   string `json:"url"`
 	Token                 string `json:"token"`
+	CloneToken            string `json:"cloneToken"`
 	OAuthClientID         string `json:"oauthClientId"`
 	OAuthClientSecret     string `json:"oauthClientSecret"`
 	WebhookSecret         string `json:"webhookSecret"`
@@ -64,6 +65,9 @@ var instanceSchema = []byte(`{
     "token": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Access token",
       "description": "Settings → Applications → Generate new token, with read:user and write:repository and write:issue. Leave empty to sign in with OAuth instead.",
       "x-ui": {"group": "Server", "order": 2, "widget": "password"}},
+    "cloneToken": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Read-only token for checkouts",
+      "description": "Optional: a second token with only read:repository. Builds, dev boxes and coding sandboxes then check out with it and never see the access token, which can write.",
+      "x-ui": {"group": "Server", "order": 3, "widget": "password"}},
     "oauthClientId": {"type": "string", "default": "", "title": "OAuth2 client id",
       "description": "Optional: an OAuth2 application (Settings → Applications) whose redirect URI is <Kild URL>/v1/sources/oauth/callback. Then use \"Sign in\".",
       "x-ui": {"group": "OAuth", "order": 10}},
@@ -94,7 +98,7 @@ var instanceSchema = []byte(`{
 func decode(raw json.RawMessage) (Config, error) {
 	c, err := forge.Decode[Config](instanceSchema, raw)
 	c.URL = strings.TrimRight(strings.TrimSpace(c.URL), "/")
-	c.Token = strings.TrimSpace(c.Token)
+	c.Token, c.CloneToken = strings.TrimSpace(c.Token), strings.TrimSpace(c.CloneToken)
 	return c, err
 }
 

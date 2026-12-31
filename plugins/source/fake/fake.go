@@ -35,6 +35,7 @@ import (
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
 	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
+	"github.com/lu2000luk/kild/plugins/internal/forge"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
@@ -200,6 +201,21 @@ func (s *source) ListRepositories(_ context.Context, req *connect.Request[source
 		res.Repositories = append(res.Repositories, s.repository(name))
 	}
 	return connect.NewResponse(res), nil
+}
+
+// ListBranches knows the default branch and two more.
+func (s *source) ListBranches(_ context.Context, req *connect.Request[sourcev1.ListBranchesRequest]) (*connect.Response[sourcev1.ListBranchesResponse], error) {
+	if _, err := s.mustRepo(req.Msg.Repository); err != nil {
+		return nil, err
+	}
+	def := s.cfg.Get().DefaultBranch
+	m := forge.NewMatcher(req.Msg)
+	for _, b := range []string{def, "develop", "release/1.x"} {
+		if !m.Add(b) {
+			break
+		}
+	}
+	return connect.NewResponse(&sourcev1.ListBranchesResponse{Names: m.Names, DefaultBranch: def, More: m.More}), nil
 }
 
 type hook struct {

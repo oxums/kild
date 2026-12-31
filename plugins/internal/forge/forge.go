@@ -65,9 +65,18 @@ type Client struct {
 	Now       func() time.Time
 }
 
-// NewHTTP is an HTTP client with a timeout and its own transport.
+// NewHTTP is an HTTP client with a timeout and its own transport. It follows no redirect to another host: Go would
+// send GitLab's PRIVATE-TOKEN there.
 func NewHTTP(timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout, Transport: http.DefaultTransport.(*http.Transport).Clone()}
+	return &http.Client{Timeout: timeout, Transport: http.DefaultTransport.(*http.Transport).Clone(), CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if from := via[0].URL; r.URL.Host != from.Host && (r.URL.Hostname() != from.Hostname() || r.URL.Scheme != "https") {
+			return fmt.Errorf("it sends Kild on to %s, and the token goes to no other host. Set the instance's URL to that address if it is the same forge", r.URL.Host)
+		}
+		if len(via) >= 10 {
+			return errors.New("it sends Kild in a circle")
+		}
+		return nil
+	}}
 }
 
 // Call is one request.

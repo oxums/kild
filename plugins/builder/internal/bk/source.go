@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/lu2000luk/kild/plugins/gitauth"
 	"github.com/lu2000luk/kild/plugins/hostreq"
 )
 
@@ -228,9 +228,8 @@ func clone(ctx context.Context, c *Config, g *builderv1.GitSource, dir string, l
 	env = append(env, sshEnv...)
 	cfg := [][2]string{{"core.hooksPath", os.DevNull}, {"core.symlinks", "true"}, {"advice.detachedHead", "false"},
 		{"protocol.file.allow", map[bool]string{true: "always", false: "never"}[c.AllowLocalSources]}}
-	if g.GetPassword() != "" {
-		auth := base64.StdEncoding.EncodeToString([]byte(g.GetUsername() + ":" + g.GetPassword()))
-		cfg = append(cfg, [2]string{"http.extraHeader", "Authorization: Basic " + auth})
+	if k, v, ok := gitauth.Header(g.GetUrl(), g.GetUsername(), g.GetPassword()); ok {
+		cfg = append(cfg, [2]string{k, v})
 	}
 	env = append(env, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(cfg)))
 	for i, kv := range cfg {

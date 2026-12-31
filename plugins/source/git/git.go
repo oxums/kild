@@ -37,6 +37,7 @@ import (
 
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
+	"github.com/lu2000luk/kild/plugins/gitauth"
 	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/plugins/internal/forge"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -408,7 +409,10 @@ func (s *source) git(ctx context.Context, c Config, r remote, dir string, args .
 		if user == "" {
 			user = "git"
 		}
-		cfg = append(cfg, [2]string{"credential.helper", ""}, [2]string{"http.extraHeader", "Authorization: Basic " + basicAuth(user, c.Password)})
+		cfg = append(cfg, [2]string{"credential.helper", ""})
+		if k, v, ok := gitauth.Header(r.URL, user, c.Password); ok {
+			cfg = append(cfg, [2]string{k, v})
+		}
 	}
 	if c.AllowFile {
 		protos += ":file"

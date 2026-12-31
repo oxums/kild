@@ -366,6 +366,33 @@ func newFakeGH(t *testing.T) *fakeGH {
 		}
 		f.json(w, 404, map[string]any{"message": "Not Found"})
 	})
+	// Branches: all of them, or those that start with a text.
+	inst("GET /repos/{o}/{r}/branches", func(w http.ResponseWriter, r *http.Request) {
+		rp := f.repo(w, r)
+		if rp == nil {
+			return
+		}
+		var out []any
+		for _, ref := range slices.Sorted(maps.Keys(rp.refs)) {
+			if name, ok := strings.CutPrefix(ref, "heads/"); ok {
+				out = append(out, map[string]any{"name": name})
+			}
+		}
+		f.paged(w, r, out, func(p []any) any { return p })
+	})
+	inst("GET /repos/{o}/{r}/git/matching-refs/{ref...}", func(w http.ResponseWriter, r *http.Request) {
+		rp := f.repo(w, r)
+		if rp == nil {
+			return
+		}
+		var out []any
+		for _, ref := range slices.Sorted(maps.Keys(rp.refs)) {
+			if strings.HasPrefix(ref, r.PathValue("ref")) {
+				out = append(out, map[string]any{"ref": "refs/" + ref})
+			}
+		}
+		f.paged(w, r, out, func(p []any) any { return p })
+	})
 	// Git Data API and pull requests (ProposeChange).
 	inst("GET /repos/{o}/{r}/git/commits/{sha}", func(w http.ResponseWriter, r *http.Request) {
 		if f.repo(w, r) == nil {

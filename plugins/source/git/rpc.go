@@ -3,11 +3,11 @@ package git
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,10 +21,6 @@ import (
 	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
 	"github.com/lu2000luk/kild/plugins/internal/forge"
 )
-
-func basicAuth(user, pass string) string {
-	return base64.StdEncoding.EncodeToString([]byte(user + ":" + pass))
-}
 
 // lsRemote lists a remote's branches and tags (peeled tags resolve to their commit).
 func (s *source) lsRemote(ctx context.Context, c Config, r remote) (map[string]string, error) {
@@ -126,6 +122,25 @@ func (s *source) ListRepositories(_ context.Context, req *connect.Request[source
 		out.Repositories = append(out.Repositories, &sourcev1.Repository{Id: r.full(), FullName: r.full(), CloneUrl: redact(r.URL), Private: true})
 	}
 	return connect.NewResponse(out), nil
+}
+
+func (s *source) ListBranches(ctx context.Context, req *connect.Request[sourcev1.ListBranchesRequest]) (*connect.Response[sourcev1.ListBranchesResponse], error) {
+	r, err := s.find(req.Msg.Repository)
+	if err != nil {
+		return nil, err
+	}
+	c, _ := s.state()
+	heads, err := s.heads(ctx, c, r, false)
+	if err != nil {
+		return nil, err
+	}
+	m := forge.NewMatcher(req.Msg)
+	for _, ref := range slices.Sorted(maps.Keys(heads)) {
+		if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok && !m.Add(name) {
+			break
+		}
+	}
+	return connect.NewResponse(&sourcev1.ListBranchesResponse{Names: m.Names, DefaultBranch: s.defaultBranch(ctx, c, r), More: m.More}), nil
 }
 
 // mirror fetches the remote into a blobless bare mirror (trees and commits only, enough for diffs).

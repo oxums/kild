@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -257,6 +258,27 @@ func init() {
 			t.Must(err, "ListChangedFiles")
 			if strings.Join(files.Msg.Paths, ",") != "index.js" {
 				t.Errorf("changed files %v, want [index.js]", files.Msg.Paths)
+			}
+		}},
+		Scenario{Name: "list-branches", Description: "ListBranches knows the default branch, keeps to the query and the limit; optional (UNIMPLEMENTED)", Run: func(t *T) {
+			c, repo := sourceClient(t), sourceRepo(t).FullName
+			list := func(q string, limit uint32) *sourcev1.ListBranchesResponse {
+				res, err := c.ListBranches(t.Context(), connect.NewRequest(&sourcev1.ListBranchesRequest{Repository: repo, Query: q, Limit: limit}))
+				if connect.CodeOf(err) == connect.CodeUnimplemented {
+					t.Skipf("no ListBranches")
+				}
+				t.Must(err, "ListBranches")
+				return res.Msg
+			}
+			all := list("", 0)
+			if !slices.Contains(all.Names, all.DefaultBranch) {
+				t.Errorf("the default branch %q is not in %v", all.DefaultBranch, all.Names)
+			}
+			if one := list(all.DefaultBranch, 1); len(one.Names) != 1 || !strings.Contains(one.Names[0], all.DefaultBranch) {
+				t.Errorf("a search for %q with limit 1 found %v", all.DefaultBranch, one.Names)
+			}
+			if none := list("no-such-branch-"+randID(), 0); len(none.Names) != 0 {
+				t.Errorf("a search for nothing found %v", none.Names)
 			}
 		}},
 		Scenario{Name: "propose-change", Description: "ProposeChange opens a pull request on a new branch (writes to the forge); the same branch twice is refused; UNIMPLEMENTED without propose_changes", Run: func(t *T) {

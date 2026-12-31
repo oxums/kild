@@ -9,12 +9,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/lu2000luk/kild/plugins/internal/forge/forgetest"
 )
 
 // Token is the access token the fake accepts.
@@ -31,7 +35,10 @@ type Fake struct {
 	deployments []map[string]any
 	notes       map[string][]map[string]any
 	nextID      int64
-	accessToken string // OAuth: the token the last grant issued
+	Files       map[string]string // "acme/web:README.md" → git mode, on every branch
+	Commits     []map[string]any  // bodies of POST repository/commits
+	MRs         []map[string]any  // bodies of POST merge_requests
+	accessToken string            // OAuth: the token the last grant issued
 	refreshes   int
 }
 
@@ -48,7 +55,7 @@ type Project struct {
 // New starts a fake with acme/web, acme/api and group/sub/lib.
 func New() *Fake {
 	f := &Fake{projects: map[string]*Project{}, statuses: map[string][]map[string]any{}, pipelines: map[string][]map[string]any{},
-		notes: map[string][]map[string]any{}, nextID: 1000}
+		notes: map[string][]map[string]any{}, nextID: 1000, Files: map[string]string{}}
 	for i, p := range []string{"acme/web", "acme/api", "group/sub/lib"} {
 		f.projects[p] = &Project{ID: int64(i + 1), Path: p, DefaultBranch: "main", Branches: map[string]string{"main": SHA(p + "@1")}, Tags: map[string]string{}}
 	}
@@ -217,6 +224,40 @@ func (f *Fake) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.json(w, 200, map[string]any{"name": seg(2), "commit": map[string]any{"id": sha, "message": "commit " + sha[:7], "author_name": "Ada"}})
+	case sub == "repository/branches":
+		out := []any{}
+		for _, name := range slices.Sorted(maps.Keys(p.Branches)) {
+			if strings.Contains(name, q.Get("search")) {
+				out = append(out, map[string]any{"name": name})
+			}
+		}
+		f.json(w, 200, out)
+	case sub == "repository/tree":
+		out := []any{}
+		for name, e := range forgetest.Dir(f.Files, path, q.Get("path")) {
+			out = append(out, map[string]any{"name": name, "id": e.SHA, "mode": e.Mode})
+		}
+		if len(out) == 0 && q.Get("path") != "" {
+			f.json(w, 404, map[string]string{"message": "404 invalid revision or path Not Found"})
+			return
+		}
+		f.json(w, 200, out)
+	case sub == "repository/commits" && r.Method == http.MethodPost:
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		name, _ := b["branch"].(string)
+		if _, taken := p.Branches[name]; taken {
+			f.json(w, 400, map[string]string{"message": "A branch called '" + name + "' already exists."})
+			return
+		}
+		p.Branches[name] = SHA(path + "@" + name)
+		f.Commits = append(f.Commits, b)
+		f.json(w, 201, map[string]any{"id": p.Branches[name]})
+	case sub == "merge_requests" && r.Method == http.MethodPost:
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		f.MRs = append(f.MRs, b)
+		f.json(w, 201, map[string]any{"iid": len(f.MRs), "web_url": fmt.Sprintf("%s/%s/-/merge_requests/%d", f.Srv.URL, path, len(f.MRs))})
 	case seg(0) == "repository" && seg(1) == "compare":
 		// Deterministic per range, like the real diff of two fixed commits.
 		h := SHA(q.Get("from") + ".." + q.Get("to"))

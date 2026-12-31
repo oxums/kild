@@ -17,6 +17,7 @@ import (
 
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
+	"github.com/lu2000luk/kild/plugins/internal/forge"
 )
 
 // githubFileCap is how many files GitHub's compare API lists at most.
@@ -73,6 +74,9 @@ func (s *source) Validate(ctx context.Context, req *connect.Request[sourcev1.Val
 		d.Errors = append(d.Errors, &componentv1.FieldError{Path: path, Code: code, Message: connectMessage(err)})
 	}
 	rr, err := parseRepo(req.Msg.Repository)
+	if h, own := forge.HostOf(strings.TrimSpace(req.Msg.Repository)), forge.HostOf(st.cfg.WebURL); err == nil && h != "" && own != "" && !strings.EqualFold(h, own) {
+		err = connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%q is on %s, not on this GitHub (%s)", req.Msg.Repository, h, own))
+	}
 	if err != nil {
 		fail("/repository", "format", err)
 		return res, nil

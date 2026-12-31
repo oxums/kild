@@ -49,7 +49,7 @@ func (st *state) project(ctx context.Context, path string) (glProject, error) {
 
 func (s *source) GetCapabilities(context.Context, *connect.Request[sourcev1.GetCapabilitiesRequest]) (*connect.Response[sourcev1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&sourcev1.GetCapabilitiesResponse{Capabilities: &sourcev1.Capabilities{
-		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true, SignIn: false,
+		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true, SignIn: false, ProposeChanges: true,
 	}}), nil
 }
 
@@ -187,9 +187,11 @@ func (s *source) IssueCloneCredentials(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, err
 	}
-	tok, err := st.secret(ctx)
-	if err != nil {
-		return nil, err
+	tok := st.cfg.CloneToken
+	if tok == "" {
+		if tok, err = st.secret(ctx); err != nil {
+			return nil, err
+		}
 	}
 	// GitLab accepts any username with a token as the password; oauth2 is what its docs use.
 	return connect.NewResponse(&sourcev1.IssueCloneCredentialsResponse{CloneUrl: p.HTTPURLToRepo, Username: "oauth2", Password: tok,

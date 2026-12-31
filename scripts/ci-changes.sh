@@ -14,7 +14,7 @@ go ^(core|cmd|plugins|proto|gen|test|sdk/go)/|^go\.(mod|sum)$|^mise\.toml$
 windows _windows(_test)?\.go$|^cmd/kild-shim/
 web ^(web|assets)/|^mise\.toml$
 kildtcp ^tools/kild-tcp/
-root ^core/(agent|buildhost|gpu|hostmem|mesh)/|^core/telemetry/cgroup/|^sdk/go/cutoff/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
+root ^core/(agent|buildhost|gpu|hostmem|mesh|toolcache/folders)/|^cmd/kild-folders/|^core/telemetry/cgroup/|^sdk/go/cutoff/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
 emulation ^core/(agent/)?emulation|^core/helpers/|^deploy/systemd/kild-agent\.service$|^plugins/builder/(internal/bk|dockerfile|railpack)/|^scripts/test-emulat
 kvm ^plugins/container/microvm/|^sdk/go/cutoff/|^tools/(guest-kernel|kild-init)/|^proto/kild/guest/|^\.github/workflows/kvm\.yml$
 nodes ^core/(agent|buildhost|buildnodes|nodes|mesh|placement|portprobe)/|^core/registry/(grant|nodes)|^core/api/(ops_(build_machines|nodes|ports_via|routers)|port_probes)|^core/deploy/(build_nodes|(volume_)?place|via)|^plugins/builder/internal/bk/pack|^plugins/network/|^plugins/ingress/caddy/l4|^proto/kild/node/|^scripts/two-nodes\.sh$|^test/twonodes/
@@ -31,6 +31,7 @@ terraform ^sdk/terraform/|^core/iac/|^core/api/ops_iac|^scripts/test-terraform\.
 browsersdk ^core/issues/|^core/api/(ops_issues|testdata/browsersdk)
 fx ^cmd/kild-fx/|^core/coding/|^core/ai/(ai\.go$|gateway/)|^core/sandbox/exec|^core/nodes/link/tunnel|^scripts/(build-kild-fx|test-fx)\.sh$
 installer ^scripts/((test-)?install\.sh$|testdata/install/)
+toolcaches ^core/toolcache/|^scripts/test-toolcaches\.sh$
 workflows ^sdk/workflows/|^core/workflows/|^core/api/ops_workflows|^core/deploy/hold|^test/(workflows/|parity/p4b_workflows)
 P
 }
@@ -71,6 +72,8 @@ if [ "${1:-}" = --self-test ]; then
 	t 'core/deploy/hold.go\n' 'go workflows'
 	t 'scripts/install.sh\n' 'installer'
 	t 'core/ai/gateway/chat.go\n' 'go fx'
+	t 'core/toolcache/env.go\n' 'go toolcaches'
+	t 'core/toolcache/folders/table.go\n' 'go root toolcaches'
 	[ "$(decide all </dev/null | grep -c '=false')" = 0 ] || { echo "ci-changes: 'all' leaves something out" >&2; exit 1; }
 	echo "ci-changes: ok"
 	exit 0

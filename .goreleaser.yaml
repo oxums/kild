@@ -16,6 +16,7 @@ before:
     - just web-build
     # core/coding embeds it (D457). Without it kild works too, and coding tasks never use fx.
     - just kild-fx
+    - just kild-folders
 
 builds:
   - id: kild

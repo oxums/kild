@@ -100,7 +100,7 @@ check-drift:
 
 # Build kild for this machine into bin/ (web bundle first, when web/ exists)
 [group('build')]
-build: web-build kild-fx build-go
+build: web-build kild-fx kild-folders build-go
 
 # Compile every Go package and build bin/kild, without touching the web bundle
 [group('build')]
@@ -113,7 +113,7 @@ build-go:
 
 # Cross-compile a static Linux binary: `just build-linux` or `just build-linux arm64`
 [group('build')]
-build-linux arch="amd64": web-build kild-fx
+build-linux arch="amd64": web-build kild-fx kild-folders
     GOOS=linux GOARCH={{ arch }} go build -trimpath -o "{{ bin_dir }}/kild-linux-{{ arch }}" ./cmd/kild
     GOOS=linux GOARCH={{ arch }} go build -trimpath -o "{{ bin_dir }}/kild-shim-linux-{{ arch }}" ./cmd/kild-shim
     @echo "✓ built {{ bin_dir }}/kild-linux-{{ arch }}"
@@ -122,6 +122,11 @@ build-linux arch="amd64": web-build kild-fx
 [group('build')]
 kild-fx:
     sh scripts/build-kild-fx.sh
+
+# Build kild-folders, which fills the cache folders of builds, into plugins/builder/internal/bk/foldersbin, which kild embeds (D470)
+[group('build')]
+kild-folders:
+    sh scripts/build-kild-folders.sh
 
 # Compile and vet Kild for riscv64 (experimental, D378), and build bin/kild-linux-riscv64 without the web bundle
 [group('build')]

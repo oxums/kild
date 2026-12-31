@@ -354,8 +354,9 @@ group_builds() {
 		result skip "$pkg" "this machine has no cgroup v2"
 		return
 	fi
+	as_builder sh scripts/build-kild-folders.sh || { result FAIL "$pkg" "kild-folders does not compile"; return; } # it is embedded
 	build "$DIR/bin/builds.test" "$pkg" || return
-	tests="TestLimitedBuildRootful TestLayersOfServices"
+	tests="TestLimitedBuildRootful TestLayersOfServices TestFoldersOfABuild"
 	[ "$BUILDER" = root ] || tests="$tests TestLimitedBuildRootless" # nobody else to build as
 	# Ubuntu keeps user namespaces from programs without an AppArmor profile, which rootless BuildKit is.
 	userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)

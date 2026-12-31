@@ -67,6 +67,7 @@ jobs:
       wake: ${{ steps.parts.outputs.wake }}
       terraform: ${{ steps.parts.outputs.terraform }}
       fx: ${{ steps.parts.outputs.fx }}
+      toolcaches: ${{ steps.parts.outputs.toolcaches }}
       workflows: ${{ steps.parts.outputs.workflows }}
       browsersdk: ${{ steps.parts.outputs.browsersdk }}
       installer: ${{ steps.parts.outputs.installer }}
@@ -828,6 +829,29 @@ jobs:
       - name: Tasks with the real fx
         run: just test-fx
 
+  # Every tool whose folders Kild keeps installs, and installs again from what was kept without the internet (D470).
+  toolcaches:
+    name: tool caches
+    needs: changes
+    if: needs.changes.outputs.toolcaches == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-toolcaches-${{ hashFiles('go.sum') }}
+          restore-keys: go-toolcaches-
+      - name: The real tools
+        run: sh scripts/test-toolcaches.sh
+
   # The SDK of workflows, Kild's end of the conversations both are tested against (sdk/workflows/PROTOCOL.md),
   # and the two together: a real Kild with an app in Bun. Then the same with real containers (test/workflows/crash.ts):
   # 200 runs while Kild and the app are killed again and again, the power is cut and a new version comes.
@@ -923,7 +947,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, timetravel, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, fx, workflows, browser-sdk, installer]
+    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, timetravel, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, fx, toolcaches, workflows, browser-sdk, installer]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

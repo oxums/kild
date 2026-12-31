@@ -380,7 +380,8 @@ func (m *machine) connect(index uint32) (cut func(), err error) {
 	mux.Handle(nodev1connect.NewNodeAgentServiceHandler(pulse{m: m}))
 	mux.Handle("/components/gvisor/", http.StripPrefix("/components/gvisor", second(containerv1connect.NewContainerServiceHandler(m))))
 	ctx, stop := context.WithCancel(m.r.ctx)
-	go func() { _ = link.Serve(ctx, tun, mux, dur(m.r.cfg, link.SetHeartbeatTimeout), 100) }()
+	timeout := dur(m.r.cfg, link.SetHeartbeatTimeout) // read here: a test that restarts the server replaces cfg
+	go func() { _ = link.Serve(ctx, tun, mux, timeout, 100) }()
 	// The server lists it a moment after its welcome; a call in between takes another one. It may also turn it down there.
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
 		if t := m.listed(index); t != nil && t != before { // nil: it only noticed that the one before is gone

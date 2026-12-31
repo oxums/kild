@@ -28,7 +28,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`cache`](/reference/settings/cache/) | 21 |
 | [`challenge`](/reference/settings/challenge/) | 7 |
 | [`chat`](/reference/settings/chat/) | 14 |
-| [`cluster`](/reference/settings/cluster/) | 40 |
+| [`cluster`](/reference/settings/cluster/) | 42 |
 | [`coding`](/reference/settings/coding/) | 28 |
 | [`compat`](/reference/settings/compat/) | 7 |
 | [`component`](/reference/settings/component/) | 68 |

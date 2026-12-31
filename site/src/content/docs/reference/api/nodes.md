@@ -1001,6 +1001,7 @@ The answer holds the whole command. It works once and for cluster.join.ttl, and 
 | `replace` | `string` |  | A node whose place the machine takes, with its name and id: after a new disk, or a restored backup. |
 | `role` | `"services_and_builds" \| "services" \| "builds"` |  | What the machine will be for. One that builds sees the source code, the build secrets and the logins for private base images of what it builds. Empty: services, or with replace what that node was for. |
 | `server` | `string` |  | For tcp: an address of this server that the machine reaches directly, such as 192.168.1.5, a Tailscale address or a public IP. Needed behind a tunnel or proxy (422 address_needed names this server's own). |
+| `signIn` | `boolean` |  | For tailscale: the command also signs the machine in to the tailnet, where it is not. Kild has Tailscale make a key for it that works once, for the tag in cluster.tailscale.tag, and no longer than the command; it is only in this answer. Whoever has the command can bring one machine onto the tailnet. When no key can be made (listener.tailscale.signIn, signInProblem) the command works without. |
 | `via` | `"tcp" \| "http" \| "tailscale"` |  | How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. tailscale: tcp over the tailnet both machines are on. Empty: tailscale where machines of the tailnet could become nodes, http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it. |
 
 ### Responses
@@ -1022,6 +1023,8 @@ The answer holds the whole command. It works once and for cluster.join.ttl, and 
 | `replace` | `string` |  | The node whose place the machine takes. |
 | `role` | `"services_and_builds" \| "services" \| "builds"` |  | What the machine will be for. Missing for one that takes a node's place: it is for what that node was for. |
 | `servers` | `string[]` | yes | The addresses the node dials that way, in order. |
+| `signIn` | `boolean` |  | Its command for tailscale signs the machine in to the tailnet, with a key that works once and no longer than the command. |
+| `signInProblem` | `string` |  | Why it does not, though that was asked for, and the fix. The command works without: the machine signs in with a link. |
 | `token` | `string` |  | Shown once, when it is made. |
 | `via` | `"tcp" \| "http" \| "tailscale"` | yes | The way it was made for. Its token works for all. |
 | `ways` | `NodeJoinWay[]` | yes | The same for each way. Only one of the commands can be used: they hold the same token. |
@@ -1078,6 +1081,8 @@ nodeId is set once a machine used it, and blocked while one says that TCP or Tai
 | `replace` | `string` |  | The node whose place the machine takes. |
 | `role` | `"services_and_builds" \| "services" \| "builds"` |  | What the machine will be for. Missing for one that takes a node's place: it is for what that node was for. |
 | `servers` | `string[]` | yes | The addresses the node dials that way, in order. |
+| `signIn` | `boolean` |  | Its command for tailscale signs the machine in to the tailnet, with a key that works once and no longer than the command. |
+| `signInProblem` | `string` |  | Why it does not, though that was asked for, and the fix. The command works without: the machine signs in with a link. |
 | `token` | `string` |  | Shown once, when it is made. |
 | `via` | `"tcp" \| "http" \| "tailscale"` | yes | The way it was made for. Its token works for all. |
 
@@ -1123,6 +1128,8 @@ For a machine that ran the command for tcp or tailscale, does not get through, a
 | `replace` | `string` |  | The node whose place the machine takes. |
 | `role` | `"services_and_builds" \| "services" \| "builds"` |  | What the machine will be for. Missing for one that takes a node's place: it is for what that node was for. |
 | `servers` | `string[]` | yes | The addresses the node dials that way, in order. |
+| `signIn` | `boolean` |  | Its command for tailscale signs the machine in to the tailnet, with a key that works once and no longer than the command. |
+| `signInProblem` | `string` |  | Why it does not, though that was asked for, and the fix. The command works without: the machine signs in with a link. |
 | `token` | `string` |  | Shown once, when it is made. |
 | `via` | `"tcp" \| "http" \| "tailscale"` | yes | The way it was made for. Its token works for all. |
 

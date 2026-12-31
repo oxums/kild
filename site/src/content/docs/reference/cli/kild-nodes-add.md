@@ -21,6 +21,11 @@ tailnet), http where this Kild is reached through a tunnel or proxy, and tcp
 otherwise. Behind one, tcp needs --at: an address of this server that the machine
 reaches directly.
 
+--sign-in is for a machine that is on no tailnet yet: the command brings it there,
+with a key that Tailscale makes for it. The key works for one machine and no longer
+than the command; whoever has the command can use it. Without --sign-in the machine
+shows a link to sign in with.
+
 --role says what the machine is for: services, builds or both. A machine that builds sees the source code, the build secrets and the logins for private base images of what it builds.
 On a terminal kild asks. Elsewhere a machine without --role is for services only.
 
@@ -36,6 +41,7 @@ kild nodes add [name] [flags]
   kild nodes add
   kild nodes add berlin-1 --via http
   kild nodes add berlin-1 --via tailscale
+  kild nodes add berlin-1 --sign-in   # over Tailscale, and onto the tailnet first
   kild nodes add builder-1 --role builds
   kild nodes add --via tcp --at 192.168.1.5 --keep
   kild nodes add --replace berlin-1   # the machine takes that node's place
@@ -53,6 +59,7 @@ kild nodes add [name] [flags]
 | `--replace` | `string` | none | a node whose place the machine takes, with its name: after a new disk or a restored backup |
 | `--role` | `string` | none | what the machine is for: services, builds or both |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `--sign-in` | `bool` | `false` | for Tailscale: the command also brings the machine onto the tailnet, with a key made for it |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 | `--via` | `string` | none | how the machine connects: tcp (faster, best for moving built images), http (slower, works without an open port) or tailscale (tcp over the tailnet both are on) |

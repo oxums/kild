@@ -12010,6 +12010,14 @@ export type JoinToken = {
      */
     servers: Array<string>;
     /**
+     * Its command for tailscale signs the machine in to the tailnet, with a key that works once and no longer than the command.
+     */
+    signIn?: boolean;
+    /**
+     * Why it does not, though that was asked for, and the fix. The command works without: the machine signs in with a link.
+     */
+    signInProblem?: string;
+    /**
      * Shown once, when it is made.
      */
     token?: string;
@@ -14795,6 +14803,14 @@ export type NodeJoin = {
      */
     servers: Array<string>;
     /**
+     * Its command for tailscale signs the machine in to the tailnet, with a key that works once and no longer than the command.
+     */
+    signIn?: boolean;
+    /**
+     * Why it does not, though that was asked for, and the fix. The command works without: the machine signs in with a link.
+     */
+    signInProblem?: string;
+    /**
      * Shown once, when it is made.
      */
     token?: string;
@@ -14930,6 +14946,10 @@ export type NodeTokenInBody = {
      * For tcp: an address of this server that the machine reaches directly, such as 192.168.1.5, a Tailscale address or a public IP. Needed behind a tunnel or proxy (422 address_needed names this server's own).
      */
     server?: string;
+    /**
+     * For tailscale: the command also signs the machine in to the tailnet, where it is not. Kild has Tailscale make a key for it that works once, for the tag in cluster.tailscale.tag, and no longer than the command; it is only in this answer. Whoever has the command can bring one machine onto the tailnet. When no key can be made (listener.tailscale.signIn, signInProblem) the command works without.
+     */
+    signIn?: boolean;
     /**
      * How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. tailscale: tcp over the tailnet both machines are on. Empty: tailscale where machines of the tailnet could become nodes, http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it.
      */
@@ -21272,7 +21292,7 @@ export type SetInBody = {
 
 export type SetInBody1 = {
     /**
-     * Required for settings marked dangerous, and for a number of things to keep that deletes some of what is kept now: the answer says what (428).
+     * Required for settings marked dangerous, and for a number of things to keep that deletes some of what is kept now, and for a cluster.listen that keeps nodes from coming back: the answer says what (428).
      */
     confirm?: boolean;
     value: unknown;
@@ -22986,6 +23006,10 @@ export type Tailnet = {
      * Why no machine gets in over Tailscale now, and the fix.
      */
     problem?: string;
+    /**
+     * Kild can make a key that signs a new machine in to this tailnet (signIn of a join command): it has credentials for Tailscale's API.
+     */
+    signIn: boolean;
     /**
      * up: this server is on a tailnet. missing: Tailscale is not installed on it.
      */
@@ -33997,7 +34021,7 @@ export type ResetSettingData = {
     query?: {
         id?: string;
         /**
-         * Required when the value that applies then keeps less, and so deletes some of what is kept now: the answer says what (428).
+         * Required when the value that applies then keeps less, and so deletes some of what is kept now, or keeps nodes from coming back: the answer says what (428).
          */
         confirm?: boolean;
     };

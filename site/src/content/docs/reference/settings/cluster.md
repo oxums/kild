@@ -423,7 +423,7 @@ Heartbeats stay in memory; the time a node was last seen is saved at most this o
 
 **Node address**
 
-Where this server listens for other machines, such as :7443 or 10.0.0.1:7443. Empty: closed until the first Add a node, which opens cluster.listen.default, and closed again when no node on TCP or Tailscale and no open command is left. Applies at once. To move joined nodes to another port, name it in cluster.advertise first: they learn it from there. off: no port at all. A node on TCP or Tailscale cannot come back then, so move those to HTTP first.
+Where this server listens for other machines, such as :7443 or 10.0.0.1:7443. Empty: at cluster.listen.default, and only while a node or an open command on TCP or Tailscale needs it. tailscale: at this server's Tailscale addresses alone, with the port of cluster.listen.default; nodes that come another way over TCP cannot connect then. off: no port at all, so move nodes on TCP or Tailscale to HTTP first. Applies at once. To move joined nodes to another port, name it in cluster.advertise first: they learn it from there.
 
 | | |
 |---|---|
@@ -518,6 +518,21 @@ How long before the end of the installation's certificate authority kild doctor 
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_ROOT_WARN_BEFORE` |
 
+### `cluster.tailscale.expiry_warning`
+
+**Warn before a Tailscale sign-in ends**
+
+A machine's sign-in to a tailnet ends after 180 days, unless it is tagged or key expiry is off for it. How long before that a node on Tailscale, and this server, show a warning.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1209600000` |
+| Unit | ms |
+| Range | 0 – 15552000000 |
+| Scopes | instance |
+| Environment | `KILD_CLUSTER_TAILSCALE_EXPIRY_WARNING` |
+
 ### `cluster.tailscale.machines`
 
 **Machines of the tailnet** · _advanced_
@@ -546,6 +561,19 @@ How often the server asks its own Tailscale for its address and the machines of 
 | Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_TAILSCALE_REFRESH` |
+
+### `cluster.tailscale.tag`
+
+**Tailscale tag of new nodes**
+
+What a machine is on your tailnet when the command of Add a node signs it in: it belongs to this tag and not to a person. The tag has to be under tagOwners in the tailnet's access controls, owned by the tag of Kild's OAuth client (the component Tailscale). Do not give it rights a node should not have.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"tag:kild-node"` |
+| Scopes | instance |
+| Environment | `KILD_CLUSTER_TAILSCALE_TAG` |
 
 ### `cluster.tunnel.connections`
 

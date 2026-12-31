@@ -88,7 +88,7 @@ Returns the value now in effect (inherited from the next layer).
 | `scope` | path | `"instance" \| "workspace" \| "project" \| "environment" \| "user"` | yes |  |
 | `key` | path | `string` | yes |  |
 | `id` | query | `string` |  |  |
-| `confirm` | query | `boolean` |  | Required when the value that applies then keeps less, and so deletes some of what is kept now: the answer says what (428). |
+| `confirm` | query | `boolean` |  | Required when the value that applies then keeps less, and so deletes some of what is kept now, or keeps nodes from coming back: the answer says what (428). |
 
 ### Responses
 
@@ -132,7 +132,7 @@ Validated against the setting's definition. Returns the value now in effect at t
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `confirm` | `boolean` |  | Required for settings marked dangerous, and for a number of things to keep that deletes some of what is kept now: the answer says what (428). |
+| `confirm` | `boolean` |  | Required for settings marked dangerous, and for a number of things to keep that deletes some of what is kept now, and for a cluster.listen that keeps nodes from coming back: the answer says what (428). |
 | `value` | `any` | yes |  |
 
 ### Responses

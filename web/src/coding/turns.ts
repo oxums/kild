@@ -4,7 +4,7 @@
 import { codingVerbs, toolLabel, type ToolUI } from "@/assistant/logic";
 import { duration } from "@/lib/format";
 import { lineDiff } from "@/screens/diff";
-import type { CodingTask, CodingTaskView, LoopEvent } from "./api";
+import type { AccessAsk, CodingTask, CodingTaskView, LoopEvent } from "./api";
 
 /** One tool call of the agent. */
 export interface Step extends ToolUI {
@@ -12,7 +12,8 @@ export interface Step extends ToolUI {
   tookMs?: number;
 }
 
-export type Block = { kind: "text"; text: string } | { kind: "error" | "note"; text: string; code?: string } | { kind: "steps"; steps: Step[] };
+/** access: hosts that the sandbox asked for, with one id for all of them (Question). */
+export type Block = { kind: "text"; text: string } | { kind: "access"; group: string; hosts: string } | { kind: "error" | "note"; text: string; code?: string } | { kind: "steps"; steps: Step[] };
 
 /** The code of the error that kept a pull request from opening (core/coding CodeNotOpened). The agent was not asked, so it says nothing about its answer. */
 export const NOT_OPENED = "pull_request";
@@ -21,7 +22,7 @@ export interface Turn {
   ask: string;
   /** Sent, and not yet in what the server keeps. */
   sending?: boolean;
-  /** Everything up to the last step: tools, and what the agent said between them. */
+  /** Everything up to the last step: tools, the hosts it asked for, and what the agent said between them. */
   work: Block[];
   /** What comes after it: the answer, and how it ended when that is not with an answer. */
   rest: Block[];
@@ -55,7 +56,8 @@ export function blocksOf(events: LoopEvent[]): Block[] {
       if (!s) add({ id: e.toolId ?? `result-${byId.size}`, name: e.tool ?? "tool", result: e.result, isError: e.isError, pending: false, at: 0 });
       // fx says that a tool is over before its result comes: the first of the two is its end.
       else Object.assign(s, { result: e.result, isError: e.isError, tookMs: s.pending && s.at ? Math.max(0, time(e.at) - s.at) : s.tookMs, pending: false });
-    } else if (e.type === "text" && e.text?.trim()) out.push({ kind: "text", text: e.text });
+    } else if (e.type === "access" && e.access) out.push({ kind: "access", group: e.access, hosts: e.text ?? "" });
+    else if (e.type === "text" && e.text?.trim()) out.push({ kind: "text", text: e.text });
     else if ((e.type === "error" || e.type === "note") && e.text?.trim()) out.push({ kind: e.type, text: e.text, code: e.code });
   }
   return out;
@@ -63,7 +65,7 @@ export function blocksOf(events: LoopEvent[]): Block[] {
 
 function turnOf(ask: string, events: LoopEvent[]): Turn {
   const blocks = blocksOf(events);
-  const at = blocks.findLastIndex((b) => b.kind === "steps") + 1;
+  const at = blocks.findLastIndex((b) => b.kind === "steps" || b.kind === "access") + 1;
   const own = events.filter((e) => e.code !== NOT_OPENED);
   const last = own.findLast((e) => e.type === "note" || e.type === "error" || (e.type === "text" && e.text?.trim()));
   const from = time(events[0]?.at);
@@ -244,9 +246,13 @@ export function conversationText(t: CodingTask, events: LoopEvent[]): string {
     const v = stepView(s);
     return `- ${v.verb}${v.arg ? ` \`${v.arg.replaceAll("\n", " ").replaceAll("`", "'")}\`` : ""}${v.exit ? ` (exit ${v.exit})` : ""}`;
   };
-  const say = (b: Block) => (b.kind === "steps" ? b.steps.map(step).join("\n") : b.kind === "text" ? b.text.trim() : `> ${b.text}`);
+  const say = (b: Block) => (b.kind === "steps" ? b.steps.map(step).join("\n") : b.kind === "text" ? b.text.trim() : b.kind === "access" ? `- Asked for \`${b.hosts}\`` : `> ${b.text}`);
   const turns = turnsOf(t.prompt, events).map((x) => [`**You**\n\n${x.ask}`, ...(x.work.length + x.rest.length ? [`**${who}**`] : []), ...[...x.work, ...x.rest].map(say)].join("\n\n"));
   return [`# ${t.title}`, `${t.repository}, branch \`${t.branch}\``, ...turns].join("\n\n") + "\n";
 }
 
-export const workedFor = (t: Turn) => `Worked for ${duration(Math.max(1000, t.tookMs))}`;
+/** How long it waited for people to answer. Nobody worked then. */
+export const waited = (work: Block[], asks: AccessAsk[] = []) =>
+  work.reduce((sum, b) => sum + (b.kind === "access" ? Math.max(0, ...asks.filter((a) => a.group === b.group && a.answeredAt).map((a) => time(a.answeredAt) - time(a.at))) : 0), 0);
+
+export const workedFor = (t: Turn, waitedMs = 0) => `Worked for ${duration(Math.max(1000, t.tookMs - waitedMs))}`;

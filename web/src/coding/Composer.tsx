@@ -27,9 +27,10 @@ import { Tip } from "@/ui/tooltip";
 import { cancelTask, copyQuietly, deleteTask, dropWaiting, editWaiting, openPR, proposeTask, sendWaiting, startAgain, stopAnswer } from "./actions";
 import { codingApi, type CodingTask, type CodingTaskView, type QueuedMessage } from "./api";
 import { compose, FIELD, setDraft, toField, useDraft } from "./drafts";
+import { Fold } from "./Fold";
 import { busy, can, terminal, tooLong } from "./logic";
 import { putTask, qks } from "./queries";
-import { Fold } from "./Steps";
+import { justAnswered, toQuestion } from "./Question";
 import { Who } from "./TaskTranscript";
 import { lastEdits, turnsOf } from "./turns";
 
@@ -98,13 +99,17 @@ function Field({ v, s }: { v: CodingTaskView; s: Sending }) {
   const draft = useDraft(t.id);
   const enterSends = useSetting("ui.assistant.enter_sends");
   const speed = useSetting("ui.motion.speed");
+  const delay = useSetting("ui.coding.answer_delay");
   const ref = useRef<HTMLTextAreaElement>(null);
   const why = can(t).message;
   const working = t.state === "working";
+  const stops = !can(t).stop;
+  const asking = t.state === "asking";
+  const asks = asking && v.access.mayAnswer;
   const words = draft.trim();
   const events = v.events ?? [];
   const queue = v.queue ?? [];
-  const act = working && !words ? "stop" : "send"; // with the first letter it is there to send
+  const act = stops && !words ? "stop" : "send"; // with the first letter it is there to send
   const sendKeys = enterSends ? ["enter"] : ["mod", "enter"];
 
   useEffect(() => ref.current?.focus({ preventScroll: true }), []); // it was opened to be talked to; Esc gives the keys back
@@ -125,11 +130,13 @@ function Field({ v, s }: { v: CodingTaskView; s: Sending }) {
       submit(enterSends ? mod : e.shiftKey);
     } else if (e.key === "Escape" && !draft) {
       e.preventDefault();
-      if (working) void stopAnswer(t);
+      if (e.repeat || justAnswered(delay)) return;
+      if (stops) void stopAnswer(t);
       else ref.current?.blur();
     } else if (e.key === "ArrowUp" && !draft) {
       const last = queue[queue.length - 1];
       e.preventDefault();
+      if (asks && toQuestion()) return;
       if (last) void editWaiting(t, last);
       else compose(t.id, events.findLast((x) => x.type === "user")?.text ?? t.prompt);
     }
@@ -161,14 +168,14 @@ function Field({ v, s }: { v: CodingTaskView; s: Sending }) {
         readOnly={!!why}
         onChange={(e) => setDraft(t.id, e.target.value)}
         onKeyDown={onKey}
-        placeholder={why ? `${why}…` : working ? "Add something while it works…" : busy(t.state) ? "Add something while it starts…" : "Tell the agent what to change next…"}
+        placeholder={why ? `${why}…` : working ? "Add something while it works…" : asking && stops ? (asks ? "Answer above, or tell it something else…" : "Tell it something else…") : busy(t.state) ? "Add something while it starts…" : "Tell the agent what to change next…"}
         aria-label="Message the agent"
         className="mt-3 field-sizing-content block max-h-[40vh] min-h-[34px] w-full resize-none bg-transparent px-4 pb-1 text-[14px] leading-[1.55] text-fg outline-none placeholder:text-fg-subtle"
       />
       <div className="flex h-11 items-center gap-2 pr-2 pb-1.5 pl-4 text-2xs text-fg-subtle">
         <Who v={v} />
         <span className="flex-1" />
-        <Hint kind={!working ? "" : words ? "steer" : "stop"} sendKeys={sendKeys} nowKeys={keysForNow(enterSends)} />
+        <Hint kind={asks && !words ? "answer" : !working ? "" : words ? "steer" : "stop"} sendKeys={sendKeys} nowKeys={keysForNow(enterSends)} />
         <Act act={act} ready={act === "stop" || (!!words && !why)} pending={s.spinning} keys={act === "stop" ? ["esc"] : sendKeys} onClick={() => (toField(), act === "stop" ? stopAnswer(t) : submit(false))} />
       </div>
     </div>
@@ -176,12 +183,16 @@ function Field({ v, s }: { v: CodingTaskView; s: Sending }) {
 }
 
 /** What the keys do now. It stands beside the button and moves nothing. */
-function Hint({ kind, sendKeys, nowKeys }: { kind: "" | "steer" | "stop"; sendKeys: string[]; nowKeys: string[] }) {
+function Hint({ kind, sendKeys, nowKeys }: { kind: "" | "answer" | "steer" | "stop"; sendKeys: string[]; nowKeys: string[] }) {
   return (
     <AnimatePresence initial={false} mode="popLayout">
       {kind && (
         <motion.span key={kind} aria-hidden initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap @md:flex">
-          {kind === "stop" ? (
+          {kind === "answer" ? (
+            <>
+              <Kbd keys={["up"]} /> to the question
+            </>
+          ) : kind === "stop" ? (
             <>
               <Kbd keys={["esc"]} /> stops
             </>

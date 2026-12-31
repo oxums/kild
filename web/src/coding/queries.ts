@@ -7,7 +7,7 @@ import { queryClient } from "@/app/queryClient";
 import { useLiveStatus, useTopic } from "@/live/LiveProvider";
 import { parseJsonBytes } from "@/live/frames";
 import { getSetting } from "@/settings/store";
-import { codingApi, type CodingTask, type CodingTaskView, type LoopEvent, type QueuedMessage } from "./api";
+import { codingApi, type AccessAsk, type CodingTask, type CodingTaskView, type LoopEvent, type QueuedMessage } from "./api";
 import { appendEvent, busy } from "./logic";
 
 export const qks = {
@@ -40,6 +40,10 @@ export function putTask(t: CodingTask) {
   });
   queryClient.setQueryData<CodingTaskView>(qks.task(t.id), (v) => (v && !older(t, Date.parse(v.task.updatedAt)) ? { ...v, task: t } : v));
 }
+
+/** Takes in the hosts that a task asked for, all of them. */
+export const putAsks = (id: string, items: AccessAsk[]) =>
+  queryClient.setQueryData<CodingTaskView>(qks.task(id), (v) => (v ? { ...v, access: { ...v.access, items } } : v));
 
 /** Reads a task again after the server said the one on screen is out of date. */
 export async function reloadTask(id: string): Promise<CodingTask> {
@@ -105,6 +109,10 @@ export function useCodingLive(envId: string) {
           const { queue } = parseJsonBytes<{ queue: QueuedMessage[] }>(ev.payload.value);
           queryClient.setQueryData<CodingTaskView>(qks.task(ev.id), (v) => (v ? { ...v, queue } : v));
         }
+        return;
+      case "coding.access.asked":
+      case "coding.access.answered":
+        if (ev.payload.case === "json") putAsks(ev.id, parseJsonBytes<{ access: AccessAsk[] }>(ev.payload.value).access);
     }
   });
 }

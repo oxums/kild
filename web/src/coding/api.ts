@@ -1,13 +1,15 @@
 // The coding tasks REST seam (core/api/ops_coding.go, D107). Live changes
 // arrive as coding.task.updated / coding.task.deleted, the agent's streamed
-// text and tool calls as coding.task.event, and the messages that it has not
-// read as coding.task.queue, on env.<id>. ?mock=1 uses ./mock.ts, loaded on first use.
+// text and tool calls as coding.task.event, the messages that it has not read
+// as coding.task.queue, and the hosts it asks for as coding.access.asked and
+// .answered, on env.<id>. ?mock=1 uses ./mock.ts, loaded on first use.
 import * as sdk from "@/gen/api/sdk.gen";
-import type { CodingTask, CodingTaskView, HeldFile, LoopEvent, NewTask, QueuedMessage, TaskHold } from "@/gen/api/types.gen";
+import type { AccessAsk, CodingAccess, CodingTask, CodingTaskView, HeldFile, LoopEvent, NewTask, QueuedMessage, TaskHold } from "@/gen/api/types.gen";
 import { arr, backendOf, o } from "@/traces/http";
 
-export type { CodingTask, CodingTaskView, HeldFile, LoopEvent, NewTask, QueuedMessage, TaskHold };
+export type { AccessAsk, CodingAccess, CodingTask, CodingTaskView, HeldFile, LoopEvent, NewTask, QueuedMessage, TaskHold };
 export type TaskState = CodingTask["state"];
+export type Answer = "allow" | "deny" | "always";
 
 export interface CodingApi {
   list(envId: string): Promise<CodingTask[]>;
@@ -22,6 +24,8 @@ export interface CodingApi {
   /** Ends the answer the agent is giving; the workspace stays. */
   stop(id: string): Promise<CodingTask>;
   propose(id: string): Promise<CodingTask>;
+  /** Answers for a host that the sandbox asks for. always: for every task of the project. */
+  answer(id: string, askId: string, answer: Answer): Promise<AccessAsk>;
   /** Opens the pull request of a held change; digest: hold.digest of the change the person read (409 when it is another one by now). */
   release(id: string, digest: string): Promise<CodingTask>;
 }
@@ -36,6 +40,7 @@ const live: CodingApi = {
   drop: async (id, messageId) => void (await sdk.dropCodingMessage({ ...o, path: { id, messageId } })),
   stop: async (id) => (await sdk.stopCodingTask({ ...o, path: { id } })).data,
   propose: async (id) => (await sdk.proposeCodingTask({ ...o, path: { id } })).data,
+  answer: async (id, askId, answer) => (await sdk.answerCodingAccess({ ...o, path: { id, askId }, body: { answer } })).data,
   release: async (id, digest) => (await sdk.releaseCodingTask({ ...o, path: { id }, body: { digest } })).data,
 };
 

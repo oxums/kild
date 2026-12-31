@@ -10,7 +10,7 @@ import { pretty } from "@/assistant/logic";
 import { Markdown } from "@/assistant/Markdown";
 import { cn } from "@/lib/cn";
 import { duration } from "@/lib/format";
-import { useReduce, useSpring } from "@/lib/motion";
+import { useReduce } from "@/lib/motion";
 import { parseAnsi } from "@/logs/ansi";
 import { Highlighted } from "@/logs/Highlighted";
 import { CopyButton } from "@/panel/CopyButton";
@@ -18,40 +18,14 @@ import { SettingText } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
 import { useContextMenu } from "@/ui/context-menu";
 import { copyQuietly } from "./actions";
-import { foldable, stepView, workedFor, workText, type Block, type Step, type StepKind, type StepView, type Turn } from "./turns";
+import { Chevron, Fold, row } from "./Fold";
+import { Question, Reaching } from "./Question";
+import { foldable, stepView, waited, workedFor, workText, type Block, type Step, type StepKind, type StepView, type Turn } from "./turns";
 
 /** The step that somebody asked to see from elsewhere (a changed file). It opens on its way, and what holds it does too. */
 export const Asked = createContext<{ step?: string; seen(): void }>({ seen: () => {} });
 
 const icons: Record<StepKind, LucideIcon> = { run: SquareTerminal, read: FileText, write: FilePlus2, edit: FilePen, delete: FileX2, list: FolderSearch, search: Search, web: Globe, agent: Bot, other: Wrench };
-
-const row = "k-ring group/row -mx-1.5 flex h-7 max-w-[calc(100%+0.75rem)] min-w-0 items-center gap-2 rounded-sm px-1.5 text-left text-[13px] text-fg-muted transition-[background-color,color] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.05]";
-
-const Chevron = ({ open, always }: { open: boolean; always?: boolean }) => (
-  <ChevronDown
-    size={13}
-    aria-hidden
-    className={cn(
-      "shrink-0 text-fg-subtle transition-[rotate,opacity] duration-[calc(180ms*var(--k-dur,1))] ease-out",
-      open ? "rotate-0" : "-rotate-90",
-      !open && !always && "opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100",
-    )}
-  />
-);
-
-/** Opens and closes in place. now: at once, for who is on the way to something inside. */
-export function Fold({ open, now, children }: { open: boolean; now?: boolean; children: ReactNode }) {
-  const spring = useSpring("snappy");
-  return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={now ? { duration: 0 } : spring} className="-mx-1.5 max-w-[calc(100%+0.75rem)] overflow-hidden px-1.5">
-          {children}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-}
 
 function StepRow({ step }: { step: Step }) {
   const [open, setOpen] = useState(false);
@@ -180,12 +154,17 @@ function Steps({ steps, all }: { steps: Step[]; all: boolean }) {
   );
 }
 
+/** Of the step at its end. */
+const commandOf = (b?: Block) => (b?.kind === "steps" ? (b.steps[b.steps.length - 1]!.input as { command?: string } | undefined)?.command : undefined);
+
 function Blocks({ blocks, all }: { blocks: Block[]; all: boolean }) {
   return blocks.map((b, i) =>
     b.kind === "steps" ? (
       <Steps key={i} steps={b.steps} all={all} />
     ) : b.kind === "text" ? (
       <Said key={i} text={b.text} />
+    ) : b.kind === "access" ? (
+      <Question key={b.group} group={b.group} told={commandOf(blocks[i - 1])} />
     ) : (
       <Word key={i} b={b} />
     ),
@@ -234,7 +213,7 @@ export function Work({ turn, live, latest, still }: { turn: Turn; live: boolean;
         {line && (
           <motion.div key="line" initial={{ height: 0, opacity: 0 }} animate={{ height: 28, opacity: 1 }} transition={{ duration: 0.2 }} className="max-w-full min-w-0">
             <button type="button" onClick={() => setAs(shown ? "folded" : "opened")} aria-expanded={shown} className={row}>
-              <span className="shrink-0 tabular-nums">{workedFor(turn)}</span>
+              <span className="shrink-0 tabular-nums">{workedFor(turn, waited(turn.work, use(Reaching)?.access.items))}</span>
               <span className="truncate text-fg-subtle">{workText(turn.work)}</span>
               <Chevron open={shown} always />
             </button>

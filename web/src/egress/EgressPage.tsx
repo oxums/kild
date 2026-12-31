@@ -169,7 +169,7 @@ function Policy({ v, save }: { v: EgressView; save(u: EgressUpdate, s: string): 
       m === "allowlist" &&
       !(await confirm({
         title: "Only allow listed destinations?",
-        body: `Within seconds, running services can't connect to anything that is not on the list, and connections they have open to it are closed. ${allow.length ? "Connections to a listed name break once and work again as soon as the program looks the name up anew." : "The list is empty, so nothing gets out."} Sandboxes and dev boxes get it with their next start. DNS keeps working; services can still reach each other.`,
+        body: `Within seconds, running services can't connect to anything that is not on the list, and connections they have open to it are closed. ${allow.length ? "Connections to a listed name break once and work again as soon as the program looks the name up anew." : "The list is empty, so nothing gets out."} Sandboxes and dev boxes get it with their next start, a coding sandbox with an allowed host at once. DNS keeps working; services can still reach each other.`,
         confirmLabel: "Allow listed only",
         danger: true,
       }))

@@ -12,10 +12,10 @@ import { copy } from "@/sandboxes/actions";
 import { confirm } from "@/ui/confirm";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
-import { codingApi, type CodingTask, type CodingTaskView, type QueuedMessage } from "./api";
+import { codingApi, type AccessAsk, type Answer, type CodingTask, type CodingTaskView, type QueuedMessage } from "./api";
 import { compose, toField } from "./drafts";
 import { busy, can, changeId } from "./logic";
-import { dropTask, putTask, qks, reloadTask } from "./queries";
+import { dropTask, putAsks, putTask, qks, reloadTask } from "./queries";
 import { conversationText } from "./turns";
 
 /** Copies without repeating the text in the toast: a whole file or answer does not fit there. */
@@ -45,6 +45,20 @@ export async function cancelTask(t: CodingTask) {
 
 /** Ends the answer the agent is giving. Nothing is lost by it, so nothing asks. */
 export const stopAnswer = (t: Pick<CodingTask, "id">) => codingApi.stop(t.id).then(putTask, failed("Couldn't stop the agent"));
+
+/** Answers for a host that the sandbox asks for. The first answer counts, so one that came too late only says who was faster. */
+export async function answerHost(taskId: string, a: AccessAsk, answer: Answer) {
+  const items = () => queryClient.getQueryData<CodingTaskView>(qks.task(taskId))?.access.items ?? [];
+  try {
+    const now = await codingApi.answer(taskId, a.id, answer);
+    putAsks(taskId, items().map((x) => (x.id === a.id ? now : x)));
+  } catch (e) {
+    await reloadTask(taskId).catch(() => {});
+    const is = items().find((x) => x.id === a.id);
+    if (e instanceof ApiError && e.status === 409 && is && is.state !== "waiting") toast({ title: "Already answered", description: why(e) });
+    else failed(answer === "deny" ? `Couldn't say no to ${a.host}` : `Couldn't allow ${a.host}`)(e);
+  }
+}
 
 /** Takes a message that the agent has not read back into the field. */
 export function editWaiting(t: CodingTask, m: QueuedMessage) {

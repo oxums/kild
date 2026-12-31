@@ -8,7 +8,7 @@
 // streaming content"; github.com/stackblitz-labs/use-stick-to-bottom).
 import { ArrowDown, Code2, Copy, GitPullRequest, PencilLine, Play, Reply, RotateCcw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Thinking } from "@/assistant/Thinking";
 import { why } from "@/automations/logic";
 import { cn } from "@/lib/cn";
@@ -27,9 +27,10 @@ import { copyQuietly } from "./actions";
 import type { CodingTask, CodingTaskView } from "./api";
 import { HeldChange } from "./HeldChange";
 import { agentLabel, booting, busy, stateLabel } from "./logic";
+import { Question, Reaching } from "./Question";
 import { useCodingLive, useCodingTask } from "./queries";
 import { Asked, Said, Word, Work } from "./Steps";
-import { answerFrom, answerOf, isLong, NOT_OPENED, quote, turnsOf, type Turn } from "./turns";
+import { answerFrom, answerOf, isLong, NOT_OPENED, quote, turnsOf, waited, type Turn } from "./turns";
 
 export function TaskTranscript({ taskId, environmentId }: { taskId: string; environmentId: string }) {
   useCodingLive(environmentId);
@@ -117,7 +118,7 @@ function useFollow() {
     };
     const onClick = (e: MouseEvent) => {
       const by = e.target instanceof Element && e.target.closest("[data-opens] [aria-expanded]");
-      if (!by) return;
+      if (!by || by.ariaHasPopup) return; // a menu opens above it all
       following.current = false;
       opened.current = by;
     };
@@ -180,7 +181,11 @@ export function Conversation({ v, sending, talk, foot, asked, onSeen = nobody }:
   const { scroller, column, footer, away, still, onScroll, leave, toEnd } = useFollow();
   const turns = turnsOf(t.prompt, events, sending);
   const from = answerFrom(turns); // what was said since then is read on the way, and belongs to the same answer
-  const working = t.state === "working";
+  const working = t.state === "working" || t.state === "asking";
+  // A question whose place in the conversation is not known stands at its end.
+  const placed = new Set(events.map((e) => e.access));
+  const loose = new Set(v.access.items.filter((a) => a.state === "waiting" && !placed.has(a.group)).map((a) => a.group));
+  const reaching = useMemo(() => ({ task: t, access: v.access }), [t, v.access]);
   // Old tasks keep why they failed only beside the transcript.
   const last = events[events.length - 1];
   const failed = t.state === "failed" && last?.type !== "error" ? t.message || "It failed." : undefined;
@@ -215,6 +220,7 @@ export function Conversation({ v, sending, talk, foot, asked, onSeen = nobody }:
   };
 
   return (
+    <Reaching value={reaching}>
     <Asked value={{ step: asked, seen }}>
       {/* A click on its words gives it the focus: the arrow keys scroll it then, and Esc stops the agent as it does in the field. */}
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the same is a button beside the field */}
@@ -228,8 +234,11 @@ export function Conversation({ v, sending, talk, foot, asked, onSeen = nobody }:
               // The number of a turn is its name: what is being sent becomes the one that the server keeps, in place.
               <TurnView key={i} turn={turn} live={working && i >= from && !turn.sending} latest={i >= from} last={i === turns.length - 1} still={still} talk={talk} />
             ))}
+            {[...loose].map((group) => (
+              <Question key={group} group={group} />
+            ))}
             {failed && <Word b={{ kind: "error", text: failed }} />}
-            <Now key={from} t={t} turn={turns[turns.length - 1]!} from={turns[from]!.from} />
+            <Now key={from} t={t} turn={turns[turns.length - 1]!} from={turns[from]!.from + waited(turns.slice(from).flatMap((x) => x.work), v.access.items)} />
             <div ref={change} className="shrink-0 empty:hidden">
               <HeldChange task={t} />
             </div>
@@ -244,6 +253,7 @@ export function Conversation({ v, sending, talk, foot, asked, onSeen = nobody }:
       </div>
       <Spoken t={t} turn={turns[turns.length - 1]!} waits={!!v.queue?.length} />
     </Asked>
+    </Reaching>
   );
 }
 
@@ -294,7 +304,7 @@ const TurnView = memo(function TurnView({ turn, live, latest, last, still, talk 
             b.kind === "text" ? (
               <Said key={i} text={b.text} streaming={live && i === turn.rest.length - 1} />
             ) : (
-              b.kind !== "steps" && (
+              b.kind !== "steps" && b.kind !== "access" && (
                 <Word key={i} b={b}>
                   {over && last && b === end && again && (
                     <Button size="xs" variant="ghost" icon={notOpened ? GitPullRequest : turn.end === "failed" ? RotateCcw : Play} title={notOpened ? "Opens the pull request again" : undefined} onClick={again}>
@@ -351,7 +361,7 @@ function Ask({ turn, talk }: { turn: Turn; talk?: Talk }) {
 
 /** The line under the conversation while somebody is at work: what happens now, for how long, and whether it may be stuck. */
 function Now({ t, turn, from }: { t: CodingTask; turn: Turn; from: number }) {
-  if (!busy(t.state)) return null;
+  if (!busy(t.state) || t.state === "asking") return null; // its question says it
   const steps = turn.work.flatMap((b) => (b.kind === "steps" ? b.steps : []));
   return (
     <div className="-mt-2.5 flex h-7 items-center gap-2 text-[13px] text-fg-subtle">
@@ -387,6 +397,6 @@ function Clock({ t, turn, began }: { t: CodingTask; turn: Turn; began: number })
 function Spoken({ t, turn, waits }: { t: CodingTask; turn: Turn; waits: boolean }) {
   const end = turn.rest[turn.rest.length - 1];
   const how = turn.end !== "answered" || end?.kind === "error" ? turn.rest.findLast((b) => b.kind === "error" || b.kind === "note") : undefined;
-  const said = t.state === "idle" && !turn.sending ? (how && how.kind !== "steps" ? how.text : `The agent answered. ${answerOf(turn).replace(/\*\*|~~|`|^#+ /gm, "").slice(0, 500)}`) : busy(t.state) ? (waits ? "The agent reads your message at its next step." : "") : `${stateLabel[t.state]}. ${t.message}`;
+  const said = t.state === "idle" && !turn.sending ? (how && "text" in how ? how.text : `The agent answered. ${answerOf(turn).replace(/\*\*|~~|`|^#+ /gm, "").slice(0, 500)}`) : busy(t.state) && t.state !== "asking" ? (waits ? "The agent reads your message at its next step." : "") : `${stateLabel[t.state]}. ${t.message}`;
   return <output className="sr-only">{said.trim()}</output>;
 }

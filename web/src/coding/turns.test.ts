@@ -1,12 +1,24 @@
 import { describe, expect, it } from "vitest";
 import type { CodingTask, LoopEvent } from "./api";
-import { answerFrom, answerOf, blocksOf, conversationText, foldable, isLong, lastEdits, quote, stepView, turnsOf, unanswered, workedFor, workText, type Step } from "./turns";
+import { answerFrom, answerOf, blocksOf, conversationText, foldable, isLong, lastEdits, quote, stepView, turnsOf, unanswered, waited, workedFor, workText, type Step } from "./turns";
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 29, 10, 0, s)).toISOString();
 const call = (toolId: string, tool: string, input: unknown, s = 0): LoopEvent => ({ type: "tool_call", toolId, tool, input, at: at(s) });
 const result = (toolId: string, r: string | undefined, s = 0, isError?: boolean): LoopEvent => ({ type: "tool_result", toolId, result: r, isError, at: at(s) });
 const say = (type: "text" | "user" | "note" | "error", text: string, s = 0, code?: string): LoopEvent => ({ type, text, code, at: at(s) });
 const step = (name: string, input: unknown, more: Partial<Step> = {}): Step => ({ id: "1", name, input, pending: false, ...more });
+
+it("keeps a question among the work, where it came up", () => {
+  const events = [say("text", "Looking."), call("1", "run", { command: "npm ci" }), { type: "access", access: "acc_1", text: "a.example.com", at: at(1) } as LoopEvent];
+  const [t] = turnsOf("do it", events);
+  expect(t).toMatchObject({ rest: [], over: false });
+  expect(t!.work.map((b) => b.kind)).toEqual(["text", "steps", "access"]);
+  expect(conversationText({ title: "x", repository: "a/b", branch: "c", prompt: "do it" } as CodingTask, events)).toContain("- Asked for `a.example.com`");
+  // Nobody worked while it waited: the longest of its hosts counts.
+  const ask = (s: number, group = "acc_1") => ({ id: "ask_1", group, host: "a.example.com", state: "allowed", at: at(1), answeredAt: at(s) }) as const;
+  expect(waited(t!.work, [ask(31), ask(61), ask(99, "acc_2")])).toBe(60_000);
+  expect(workedFor({ ...t!, tookMs: 70_000 }, 60_000)).toBe("Worked for 10s");
+});
 
 describe("blocksOf", () => {
   it("pairs results with their calls and groups calls in a row", () => {
@@ -47,7 +59,7 @@ describe("turnsOf", () => {
       ["and now?", ["steps"], ["note"], "stopped"],
       ["go on", [], ["error"], "failed"],
     ]);
-    expect(t.map(workedFor)).toEqual(["Worked for 8s", "Worked for 10s", "Worked for 1s"]);
+    expect(t.map((x) => workedFor(x))).toEqual(["Worked for 8s", "Worked for 10s", "Worked for 1s"]);
     expect(t.map(answerOf)).toEqual(["Done.", "", ""]);
   });
   it("gives the same turn while nothing came to it", () => {
@@ -59,7 +71,7 @@ describe("turnsOf", () => {
     const answer: LoopEvent[] = [say("user", "more", 0), say("text", "Done.", 9), { type: "turn", at: at(9) }];
     const [, t] = turnsOf("do it", [...answer, say("error", "the forge is away", 50, "pull_request")]);
     expect(t).toMatchObject({ end: "answered", whole: true, tookMs: 9000, rest: [{ kind: "text" }, { kind: "error", text: "the forge is away", code: "pull_request" }] });
-    expect(unanswered({ task: { prompt: "do it" } as CodingTask, events: [...answer, say("error", "the forge is away", 50, "pull_request")], queue: [] })).toEqual(["do it"]);
+    expect(unanswered({ task: { prompt: "do it" } as CodingTask, events: [...answer, say("error", "the forge is away", 50, "pull_request")], queue: [], access: { items: [], mayAnswer: true, mayAlways: true } })).toEqual(["do it"]);
   });
   it("adds what is on its way, and starts with the prompt alone", () => {
     expect(turnsOf("do it", [], "and this")).toMatchObject([{ ask: "do it", work: [], rest: [] }, { ask: "and this", sending: true }]);
@@ -67,7 +79,7 @@ describe("turnsOf", () => {
 });
 
 it("asks a task that starts again all that nothing answered", () => {
-  const v = (events: LoopEvent[], ...queue: string[]) => ({ task: { prompt: "do it" } as CodingTask, events, queue: queue.map((text) => ({ id: text, text, at: at(0) })) });
+  const v = (events: LoopEvent[], ...queue: string[]) => ({ task: { prompt: "do it" } as CodingTask, events, queue: queue.map((text) => ({ id: text, text, at: at(0) })), access: { items: [], mayAnswer: true, mayAlways: true } });
   const turn: LoopEvent = { type: "turn", at: at(0) };
   expect(unanswered(v([say("error", "gone")]))).toEqual(["do it"]);
   expect(unanswered(v([say("text", "Done."), turn, say("user", "more"), say("text", "Done."), turn, say("user", "and this"), say("error", "gone")], "later"))).toEqual(["do it", "and this", "later"]);

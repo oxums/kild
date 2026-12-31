@@ -4,11 +4,12 @@
 // and live events on env.<id>. The agent plays a script with fx's tools: it adds
 // an endpoint, its test fails, and it repairs that. An unattended task whose prompt mentions a
 // workflow changes one, and waits for a person (held); one that mentions an old
-// image is done by Kild's own agent; a message with "no model" fails.
+// image is done by Kild's own agent; a message with "no model" fails; one that
+// mentions a private registry makes the sandbox ask for its hosts.
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
-import type { CodingApi, CodingTask, CodingTaskView, HeldFile, LoopEvent, NewTask, QueuedMessage } from "./api";
+import type { AccessAsk, CodingApi, CodingTask, CodingTaskView, HeldFile, LoopEvent, NewTask, QueuedMessage } from "./api";
 import { appendEvent, terminal } from "./logic";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -17,8 +18,8 @@ const invalid = (detail: string) => new ApiError(422, "Not valid", `invalid: ${d
 const conflict = (detail: string) => new ApiError(409, "Conflict", `conflict: ${detail}`, "conflict");
 const notFound = (detail: string) => new ApiError(404, "Not found", `not found: ${detail}`, "not_found");
 
-/** What the agent does: it says something, or uses a tool for so many ms. */
-type Act = { say: string } | { tool: string; input: Record<string, unknown>; ms: number; result: string; isError?: boolean };
+/** What the agent does: it says something, asks for hosts and goes on with what follows the answers, or uses a tool for so many ms. */
+type Act = { say: string } | { hosts: string[]; command?: string; reason?: string; then(denied: string[]): Act[] } | { tool: string; input: Record<string, unknown>; ms: number; result: string; isError?: boolean };
 
 const SERVER = `const http = require("node:http");
 const home = require("./home");
@@ -42,8 +43,26 @@ test("GET /healthz answers ok", async () => {
 });
 `;
 
+const shell = (own: boolean) => (command: string, ms: number, result: string, isError?: boolean): Act => ({ tool: own ? "run" : "shell", input: own ? { command } : { action: "run", command }, ms, result, isError });
+
+/** A package from a registry that is not on the list, and the server that its files come from. */
+function registry(own: boolean): Act[] {
+  const sh = shell(own);
+  const command = "npm install @acme/ui --registry=https://npm.acme.dev";
+  const end = (denied: string[]): Act[] =>
+    denied.length
+      ? [{ say: `Without ${denied.map((h) => `\`${h}\``).join(" and ")} I cannot install \`@acme/ui\`, so I left the buttons as they are. Shall I write them by hand?` }]
+      : [sh(command, 1400, "exit 0\nadded 3 packages in 1s"), { say: "`@acme/ui` is installed, and the buttons come from it now." }];
+  return [
+    { say: "The buttons should come from your own registry, so I install the package.\n\n" },
+    sh(command, 900, "exit 1\nnpm error code ECONNREFUSED\nnpm error request to https://npm.acme.dev/@acme%2fui failed, reason: connect ECONNREFUSED\nnpm error request to https://cdn.acme.dev/ui.tgz failed, reason: connect ECONNREFUSED", true),
+    { hosts: ["npm.acme.dev", "cdn.acme.dev"], command, then: end },
+  ];
+}
+
 function script(first: boolean, own: boolean, text: string): Act[] {
-  const sh = (command: string, ms: number, result: string, isError?: boolean): Act => ({ tool: own ? "run" : "shell", input: own ? { command } : { action: "run", command }, ms, result, isError });
+  const sh = shell(own);
+  if (/private registry/i.test(text)) return registry(own);
   const edit = (path: string, before: string, after: string): Act => ({ tool: "edit_file", input: own ? { path, old_text: before, new_text: after } : { path, old_string: before, new_string: after }, ms: 260, result: `edited ${path}` });
   if (!first)
     return [
@@ -101,6 +120,26 @@ export function mockCoding(): CodingApi {
     v.queue = queue;
     emit(v.task.environmentId, "coding.task.queue", v.task.id, { queue });
   };
+  /** What a task that asks goes on with, by task. */
+  const parked = new Map<string, (denied: string[]) => Act[]>();
+  const asks = (v: CodingTaskView, a: { hosts: string[]; command?: string; reason?: string }, at = new Date().toISOString()) => {
+    const group = `acc_${crypto.randomUUID()}`;
+    v.access.items.push(...a.hosts.map((host): AccessAsk => ({ id: `ask_${crypto.randomUUID()}`, group, host, command: a.command, reason: a.reason, state: "waiting", at })));
+    return group;
+  };
+  const waiting = (v: CodingTaskView) => v.access.items.filter((a) => a.state === "waiting");
+  const wants = (v: CodingTaskView) => {
+    const [first, ...more] = waiting(v).map((a) => a.host);
+    return `Waiting for you: it wants to reach ${first}${more.length ? ` and ${more.length} more` : ""}.`;
+  };
+  const answered = (v: CodingTaskView) => emit(v.task.environmentId, "coding.access.answered", v.task.id, { access: v.access.items });
+  /** Nobody answers any more. */
+  const closes = (v: CodingTaskView, why: string) => {
+    parked.delete(v.task.id);
+    if (!waiting(v).length) return;
+    for (const a of waiting(v)) Object.assign(a, { state: "gone", why, answeredAt: new Date().toISOString() });
+    answered(v);
+  };
   const alive = (v: CodingTaskView) => tasks.get(v.task.id) === v && v.task.state !== "cancelled";
 
   /** The agent reads all that waits, in the order it was said. */
@@ -115,9 +154,8 @@ export function mockCoding(): CodingApi {
     const own = /old image/i.test(v.task.prompt);
     const run: { why?: "stopped" | "next" } = {};
     runs.set(v.task.id, run);
-    const on = () => alive(v) && !run.why;
     const nap = async (ms: number) => {
-      for (let i = 0; i < ms && on(); i += 50) await sleep(Math.min(50, ms - i));
+      for (let i = 0; i < ms && alive(v) && !run.why; i += 50) await sleep(Math.min(50, ms - i));
     };
     if (Date.now() - Date.parse(v.task.updatedAt) > 20 * 60_000) { // it rested: its sandbox is paused
       save(v, { state: "working", message: "Waking the sandbox." });
@@ -129,8 +167,23 @@ export function mockCoding(): CodingApi {
     text = reads(v) || text;
     await nap(700);
     const gone = /no model/i.test(text) && "model provider ai/anthropic: the key is not valid any more. Put a new one in Settings → AI";
-    const acts = gone ? [] : script(first, own, text);
+    await play(v, gone ? [] : script(first, own, text), run, own, text, gone);
+  }
+
+  async function play(v: CodingTaskView, acts: Act[], run: { why?: "stopped" | "next" }, own: boolean, text: string, gone: string | false) {
+    const on = () => alive(v) && !run.why;
+    const nap = async (ms: number) => {
+      for (let i = 0; i < ms && on(); i += 50) await sleep(Math.min(50, ms - i));
+    };
     for (let a; (a = acts.shift()); ) {
+      if ("hosts" in a) {
+        if (!on()) break;
+        const group = asks(v, a);
+        emit(v.task.environmentId, "coding.access.asked", v.task.id, { access: v.access.items });
+        event(v, { type: "access", access: group, text: a.hosts.join(", ") });
+        parked.set(v.task.id, a.then);
+        return save(v, { state: "asking", message: wants(v) });
+      }
       if ("say" in a) {
         for (const w of a.say.split(/(?<= )/)) {
           if (!on()) break;
@@ -210,7 +263,18 @@ export function mockCoding(): CodingApi {
     if (alive(v)) await agent(v, v.task.prompt);
   }
 
-  /** One conversation is there from the start, as somebody left it a while ago. */
+  /** All that was asked has an answer: it goes on, and tries again. */
+  function goOn(v: CodingTaskView) {
+    const then = parked.get(v.task.id);
+    parked.delete(v.task.id);
+    const run = {};
+    runs.set(v.task.id, run);
+    save(v, { state: "working", message: "The agent is working." });
+    const last = v.access.items[v.access.items.length - 1]!.group;
+    void play(v, then?.(v.access.items.filter((a) => a.group === last && a.state === "denied").map((a) => a.host)) ?? [], run, v.task.agent === "kild", "", false);
+  }
+
+  /** Two conversations are there from the start, as somebody left them a while ago. In one the sandbox asks for hosts. */
   function seed() {
     const e = server!.state.environments.find((x) => x.id === "env_prod");
     if (!e) return;
@@ -221,7 +285,7 @@ export function mockCoding(): CodingApi {
     const play = (acts: Act[]) => {
       for (const [i, a] of acts.entries()) {
         if ("say" in a) put({ type: "text", text: a.say }, 1800);
-        else {
+        else if ("tool" in a) {
           put({ type: "tool_call", toolId: `s${events.length}-${i}`, tool: a.tool, input: a.input }, 900);
           put({ type: "tool_result", toolId: `s${events.length - 1}-${i}`, tool: a.tool, result: a.result, isError: a.isError }, a.ms * 3);
         }
@@ -252,7 +316,29 @@ export function mockCoding(): CodingApi {
       createdBy: "you",
       updatedAt: new Date(at).toISOString(),
     };
-    tasks.set(task.id, { task, events, queue: [] });
+    const talk = events.splice(0);
+    at = Date.now() - 9 * 60_000;
+    const acts = registry(false);
+    const ends = acts.pop() as Extract<Act, { hosts: string[] }>;
+    play(acts);
+    const asking: CodingTask = {
+      ...task,
+      id: "code_asks",
+      prompt: "Take the buttons from @acme/ui in our private registry.",
+      title: "Take the buttons from @acme/ui",
+      branch: "kild/take-the-buttons-from-acme-ui-p7d2",
+      state: "asking",
+      changed: undefined,
+      createdAt: new Date(Date.now() - 9 * 60_000).toISOString(),
+      updatedAt: new Date(at).toISOString(),
+    };
+    const v: CodingTaskView = { task: asking, events: [...events], queue: [], access: { items: [], mayAnswer: true, mayAlways: true } };
+    put({ type: "access", access: asks(v, ends, new Date(at).toISOString()), text: ends.hosts.join(", ") }, 0);
+    v.events = [...events];
+    asking.message = wants(v);
+    parked.set(asking.id, ends.then);
+    tasks.set(asking.id, v);
+    tasks.set(task.id, { task, events: talk, queue: [], access: { items: [], mayAnswer: true, mayAlways: true } });
   }
   seed();
 
@@ -285,7 +371,7 @@ export function mockCoding(): CodingApi {
         createdBy: "you",
         updatedAt: now,
       };
-      const v: CodingTaskView = { task, events: [], queue: [] };
+      const v: CodingTaskView = { task, events: [], queue: [], access: { items: [], mayAnswer: true, mayAlways: true } };
       tasks.set(id, v);
       emit(envId, "coding.task.updated", id, task);
       void start(v);
@@ -293,6 +379,7 @@ export function mockCoding(): CodingApi {
     },
     cancel: async (id) => {
       const v = find(id);
+      closes(v, "The task was cancelled.");
       if (!terminal(v.task.state)) save(v, { state: "cancelled", hold: undefined, message: "Cancelled.", finishedAt: new Date().toISOString() });
       return clone(v.task);
     },
@@ -312,7 +399,8 @@ export function mockCoding(): CodingApi {
       await sleep(120); // a network
       if (text) v.queue = [...v.queue, { id: `msg_${Math.random().toString(36).slice(2, 12)}`, text, at: new Date().toISOString() }];
       const run = runs.get(id);
-      if (v.task.state === "idle") next(v);
+      if (v.task.state === "asking") closes(v, "The task went on without it.");
+      if (v.task.state === "idle" || v.task.state === "asking") next(v);
       else {
         line(v, v.queue);
         if (now && v.queue.length && v.task.state === "working" && run) run.why = "next";
@@ -327,12 +415,31 @@ export function mockCoding(): CodingApi {
     stop: async (id) => {
       const v = find(id);
       const run = runs.get(id);
+      if (v.task.state === "asking") {
+        closes(v, "The task went on without it.");
+        event(v, { type: "note", text: "Stopped.", code: "stopped" });
+        save(v, { state: "idle", message: "Stopped." });
+      }
       if (v.task.state !== "working" && v.task.state !== "idle") throw conflict(`the workspace is ${v.task.state}, and only an agent at work can be stopped. Cancel the task to end it`);
       if (v.task.state === "working" && run) {
         run.why = "stopped";
         save(v, { message: "Stopping." });
       }
       return clone(v.task);
+    },
+    answer: async (id, askId, answer) => {
+      const v = find(id);
+      const a = v.access.items.find((x) => x.id === askId);
+      if (!a) throw notFound(`this task has no question ${askId}. List them: kild agent task access ${id}`);
+      if (a.state === "allowed" || a.state === "denied") throw conflict(`${a.byName} was faster: ${a.host} is ${a.state}`);
+      if (terminal(v.task.state)) throw conflict(`the task has ended, so nothing waits for ${a.host} any more. Start it again, and it asks again`);
+      if (a.state !== "waiting") throw conflict(`the agent went on without ${a.host}. If it still needs it, tell it so, and it asks again`);
+      await sleep(120);
+      Object.assign(a, { state: answer === "deny" ? "denied" : "allowed", always: answer === "always" || undefined, by: "you", byName: "you", answeredAt: new Date().toISOString() });
+      answered(v);
+      if (waiting(v).length) save(v, { message: wants(v) });
+      else goOn(v);
+      return clone(a);
     },
     propose: async (id) => {
       const v = find(id);

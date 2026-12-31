@@ -40,7 +40,7 @@ const task = (p: Partial<CodingTask> = {}): CodingTask => ({
   id: "code_1", state: "held", headless: true, title: "Fix it", prompt: "fix", repository: "acme/web", source: "g/github", baseBranch: "", branch: "kild/fix",
   environmentId: "env_1", projectId: "prj_1", createdBy: "u", createdAt: "", updatedAt: "", hold: hold(), ...p,
 });
-const view = (t: CodingTask, events: CodingTaskView["events"] = []): CodingTaskView => ({ task: t, events, queue: [] });
+const view = (t: CodingTask, events: CodingTaskView["events"] = []): CodingTaskView => ({ task: t, events, queue: [], access: { items: [], mayAnswer: true, mayAlways: true } });
 
 const release = vi.fn<CodingApi["release"]>();
 const cancel = vi.fn<CodingApi["cancel"]>();

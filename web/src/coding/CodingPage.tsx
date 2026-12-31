@@ -33,7 +33,7 @@ const toneClass: Record<Tone, string> = { live: "text-live", building: "text-bui
 
 function StateMark({ t }: { t: CodingTask }) {
   if (booting(t.state)) return <SpinnerTrace size={14} className="text-building" />;
-  if (busy(t.state)) return <SpinnerClassic size={14} className={toneClass[stateTone(t.state)]} />;
+  if (busy(t.state) && t.state !== "asking") return <SpinnerClassic size={14} className={toneClass[stateTone(t.state)]} />;
   return (
     <span className="grid size-3.5 place-items-center">
       <span className={cn("size-1.5 rounded-full bg-current transition-colors duration-[calc(300ms*var(--k-dur,1))]", toneClass[stateTone(t.state)])} />
@@ -141,8 +141,9 @@ function TaskView({ v, onGone }: { v: CodingTaskView; onGone(): void }) {
   const s = useSend(v);
   const [asked, setAsked] = useState<string>();
   const { send } = s;
-  const { id, state } = t; // talk is the same as long as these are, or every turn is drawn again
+  const { id } = t; // talk is the same as long as these are, or every turn is drawn again
   const opens = !can(t).propose;
+  const stops = !can(t).stop;
   const talk = can(t).message
     ? undefined
     : {
@@ -151,7 +152,7 @@ function TaskView({ v, onGone }: { v: CodingTaskView; onGone(): void }) {
           toField();
           void send(text);
         },
-        stop: state === "working" ? () => void stopAnswer({ id }) : undefined,
+        stop: stops ? () => void stopAnswer({ id }) : undefined,
         propose: opens ? () => void proposeTask({ id }).catch(() => {}) : undefined,
       };
   return (

@@ -8,6 +8,7 @@ export const stateLabel: Record<TaskState, string> = {
   booting: "Starting sandbox",
   cloning: "Checking out",
   working: "Working",
+  asking: "Needs your OK",
   idle: "Waiting for you",
   proposing: "Opening pull request",
   held: "Needs your OK",
@@ -28,6 +29,7 @@ export function stateTone(s: TaskState): Tone {
       return "old";
     case "idle":
     case "held":
+    case "asking":
       return "staged";
     case "queued":
       return "queued";
@@ -38,7 +40,8 @@ export function stateTone(s: TaskState): Tone {
 export const terminal = (s: TaskState) => s === "done" || s === "failed" || s === "cancelled";
 /** Booting a sandbox (loading.dev trace), versus the agent building (classic). */
 export const booting = (s: TaskState) => s === "booting" || s === "cloning";
-export const busy = (s: TaskState) => s === "booting" || s === "cloning" || s === "working" || s === "proposing" || s === "queued";
+/** Not at rest: what is said now waits in line. */
+export const busy = (s: TaskState) => s === "booting" || s === "cloning" || s === "working" || s === "asking" || s === "proposing" || s === "queued";
 
 /** Why an action is unavailable (a reason string) or false when it can run. */
 export function can(t: CodingTask): Record<"cancel" | "message" | "stop" | "propose" | "release", string | false> {
@@ -47,8 +50,8 @@ export function can(t: CodingTask): Record<"cancel" | "message" | "stop" | "prop
   return {
     cancel: over,
     message: t.headless ? "Headless tasks take no messages" : held ? "Its change waits for you: open the pull request or drop it" : over || (t.state === "proposing" && "Its pull request is being opened"),
-    stop: t.headless ? "A headless task cannot go on after a stop: cancel it" : t.state === "working" ? false : "The agent is not at work",
-    propose: held ? "Read the waiting change first, then open it from there" : t.headless ? "Headless tasks open their pull request themselves" : over || (t.state !== "idle" ? "Wait until the agent is done" : !t.changed?.length ? "It changed no files yet" : false),
+    stop: t.headless ? "A headless task cannot go on after a stop: cancel it" : t.state === "working" || (t.state === "asking" && t.agent) ? false : "The agent is not at work",
+    propose: held ? "Read the waiting change first, then open it from there" : t.headless ? "Headless tasks open their pull request themselves" : over || (t.state === "asking" ? "Answer its question first" : t.state !== "idle" ? "Wait until the agent is done" : !t.changed?.length ? "It changed no files yet" : false),
     release: held && t.hold ? false : "No change waits for you",
   };
 }

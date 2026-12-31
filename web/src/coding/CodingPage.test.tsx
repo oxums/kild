@@ -10,7 +10,7 @@ import { queryClient } from "@/app/queryClient";
 import { confirm } from "@/ui/confirm";
 import { toast, Toaster } from "@/ui/toast";
 import { proposeTask } from "./actions";
-import { setCodingApi, type CodingApi, type CodingTask, type CodingTaskView, type LoopEvent, type QueuedMessage } from "./api";
+import { setCodingApi, type AccessAsk, type CodingApi, type CodingTask, type CodingTaskView, type LoopEvent, type QueuedMessage } from "./api";
 import { CodingPage } from "./CodingPage";
 import { setDraft } from "./drafts";
 
@@ -49,7 +49,8 @@ const work: LoopEvent[] = [
 const answered: LoopEvent[] = [...work, { type: "text", text: "The **login** works.", at: T(10) }];
 const waits: QueuedMessage[] = [{ id: "msg_1", text: "And the tests?", at: T(8) }, { id: "msg_2", text: "And the docs?", at: T(9) }];
 
-const api = { list: vi.fn<CodingApi["list"]>(), get: vi.fn<CodingApi["get"]>(), message: vi.fn<CodingApi["message"]>(), drop: vi.fn<CodingApi["drop"]>(), stop: vi.fn<CodingApi["stop"]>(), propose: vi.fn<CodingApi["propose"]>(), cancel: vi.fn<CodingApi["cancel"]>() };
+const api = { list: vi.fn<CodingApi["list"]>(), get: vi.fn<CodingApi["get"]>(), message: vi.fn<CodingApi["message"]>(), drop: vi.fn<CodingApi["drop"]>(), stop: vi.fn<CodingApi["stop"]>(), propose: vi.fn<CodingApi["propose"]>(), cancel: vi.fn<CodingApi["cancel"]>(), answer: vi.fn<CodingApi["answer"]>() };
+let access: CodingTaskView["access"];
 const text = () => document.querySelector("section")!.textContent ?? "";
 const line = (name = "Not read yet") => [...document.querySelectorAll(`[aria-label="${name}"] li`)].map((li) => li.textContent);
 const button = (name: string, n = 0) => [...document.querySelectorAll("section button")].filter((b) => (b.getAttribute("aria-label") ?? b.textContent)?.includes(name))[n] as HTMLButtonElement;
@@ -58,6 +59,17 @@ const field = () => document.querySelector<HTMLTextAreaElement>("#coding-message
 const beside = () => field().parentElement!.querySelector("button")!.getAttribute("aria-label");
 const settle = async () => {
   for (let i = 0; i < 6; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+};
+/** For what is only true once something has left the page: a slow machine takes its time for that. */
+const soon = async (check: () => void) => {
+  for (let i = 0; i < 100; i++) {
+    try {
+      return check();
+    } catch {
+      await act(async () => new Promise((r) => setTimeout(r, 20)));
+    }
+  }
+  check();
 };
 const click = async (b: HTMLElement) => {
   await act(async () => (b.focus(), b.click())); // as a browser does
@@ -81,7 +93,7 @@ const happens = async (kind: string, body: unknown) => {
 let el: HTMLDivElement;
 let root: Root;
 const open = async (t: CodingTask, events: LoopEvent[] = answered, queue: QueuedMessage[] = [], page: Partial<ComponentProps<typeof CodingPage>> = {}) => {
-  const v: CodingTaskView = { task: t, events, queue };
+  const v: CodingTaskView = { task: t, events, queue, access };
   api.list.mockResolvedValue([t]);
   api.get.mockResolvedValue(v);
   await act(async () => root.render(<QueryClientProvider client={queryClient}><CodingPage envId="env_1" selected="code_1" creating={false} onSelect={() => {}} onCreating={() => {}} {...page} /><Toaster /></QueryClientProvider>));
@@ -93,6 +105,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
   setApi({ settings: async () => ({ defs: [], values: [] }) } as unknown as KildApi);
   for (const f of Object.values(api)) f.mockReset();
+  access = { items: [], mayAnswer: true, mayAlways: true };
   setCodingApi(api as unknown as CodingApi);
   setDraft("code_1", "");
   el = document.createElement("div");
@@ -278,7 +291,7 @@ it("offers to go on after a failed and after a stopped answer", async () => {
   expect(text()).toContain("the key is not valid any more");
   await click(button("Try again"));
   expect(api.message).toHaveBeenLastCalledWith("code_1", "Try again.", false);
-  api.get.mockResolvedValue({ task: task(), events: [...broke, { type: "user", text: "Try again.", at: T(11) }, { type: "note", code: "stopped", text: "Stopped.", at: T(12) }], queue: [] });
+  api.get.mockResolvedValue({ task: task(), events: [...broke, { type: "user", text: "Try again.", at: T(11) }, { type: "note", code: "stopped", text: "Stopped.", at: T(12) }], queue: [], access });
   await act(() => queryClient.invalidateQueries());
   await settle();
   await click(button("Go on"));
@@ -297,7 +310,7 @@ it("has a card in place of the field when nobody can answer", async () => {
   await click(button("Stop"));
   expect(vi.mocked(confirm).mock.lastCall![0]).toMatchObject({ danger: true, confirmLabel: "Stop task" });
   expect(api.cancel).not.toHaveBeenCalled();
-  api.get.mockResolvedValue({ task: done, events: answered, queue: [] });
+  api.get.mockResolvedValue({ task: done, events: answered, queue: [], access });
   await happens("coding.task.updated", done);
   expect(text()).toContain("Pull request #7 is open");
   expect(button("Start again").disabled).toBe(false);
@@ -330,4 +343,116 @@ it("asks before a pull request that leaves messages unanswered", async () => {
   expect(vi.mocked(confirm).mock.lastCall![0].body).toContain("has not read 2 messages yet");
   await click(button("Open pull request"));
   expect(api.propose).toHaveBeenCalledExactlyOnceWith("code_1");
+});
+
+// ---- a host that the sandbox asks for ----
+
+const ask = (host: string, p: Partial<AccessAsk> = {}): AccessAsk => ({ id: `ask_${host}`, group: "acc_1", host, state: "waiting", command: "npm ci", at: T(9), ...p });
+const asked: LoopEvent[] = [...work, ...did("4", "shell", { action: "run", command: "npm ci" }, "exit 1\nrefused", 9, 9), { type: "access", access: "acc_1", text: "a.example.com, b.example.com", at: T(9) }];
+const asking = (p: Partial<CodingTask> = {}) => task({ state: "asking", message: "Waiting for you: it wants to reach a.example.com and 1 more.", ...p });
+const host = (name: string) => [...document.querySelectorAll<HTMLElement>("[data-asks]")].find((x) => x.textContent!.includes(name))!;
+const answers = () => api.answer.mock.calls.map(([, id, how]) => `${id} ${how}`);
+/** The question takes no answer at first (ui.coding.answer_delay). */
+const rested = () => act(async () => new Promise((r) => setTimeout(r, 520)));
+
+it("asks for each host of a command, and folds into a line when all have an answer", async () => {
+  access = { items: [ask("a.example.com"), ask("b.example.com")], mayAnswer: true, mayAlways: true };
+  api.answer.mockImplementation(async (_, id, how) => ({ ...access.items.find((a) => a.id === id)!, state: how === "deny" ? "denied" : "allowed", always: how === "always", by: "u", byName: "Ada" }));
+  await open(asking(), asked);
+  expect(text()).toContain("Let this task reach 2 hosts?");
+  expect(text()).not.toContain("$ npm ci"); // it stands right above
+  expect(text()).toContain("Needs your OK");
+  expect(document.querySelector("section output")!.textContent).toBe("Needs your OK. Waiting for you: it wants to reach a.example.com and 1 more.");
+  await click(button("Allow"));
+  expect(answers()).toEqual([]); // meant for something else
+  await rested();
+  await click(button("Allow"));
+  expect(answers()).toEqual(["ask_a.example.com allow"]);
+  expect(document.activeElement).toBe(host("b.example.com")); // the next one
+  await key("Enter", {}, host("b.example.com")); // the second of two quick ones: nobody has read this host yet
+  expect(answers()).toHaveLength(1);
+  await soon(() => expect(text()).toContain("a.example.comAllowed"));
+  await rested();
+  await key("Escape", {}, host("b.example.com"));
+  expect(answers()).toEqual(["ask_a.example.com allow", "ask_b.example.com deny"]);
+  expect(api.stop).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(field());
+  await key("Escape"); // and here it would stop the agent
+  await rested();
+  await key("Escape", { repeat: true });
+  expect(api.stop).not.toHaveBeenCalled();
+  await soon(() => expect(text()).not.toContain("Let this task reach"));
+  expect(text()).toContain("Alloweda.example.comby Ada");
+  expect(text()).toContain("Not allowedb.example.comby Ada");
+});
+
+it("answers with the keys only where the question has the focus", async () => {
+  access = { items: [ask("a.example.com")], mayAnswer: true, mayAlways: false };
+  api.answer.mockResolvedValue({ ...ask("a.example.com"), state: "allowed", byName: "Ada" });
+  await open(asking(), asked);
+  await rested();
+  expect(button("For longer")).toBeUndefined(); // only for who may change the setting
+  await key("Enter");
+  expect(answers()).toEqual([]);
+  await key("ArrowUp");
+  expect(document.activeElement).toBe(host("a.example.com"));
+  await key("Enter", { repeat: true }, host("a.example.com"));
+  await key("Enter", { ctrlKey: true }, host("a.example.com"));
+  button("Don't allow").focus();
+  await key("Escape", {}, button("Don't allow")); // for a menu that is gone: it neither answers nor stops
+  expect(document.activeElement).toBe(host("a.example.com"));
+  expect(answers()).toEqual([]);
+  expect(api.stop).not.toHaveBeenCalled();
+  await key("Enter", {}, host("a.example.com"));
+  expect(answers()).toEqual(["ask_a.example.com allow"]);
+});
+
+it("shows a question and its answer as they happen, also without its place in the conversation", async () => {
+  await open(task({ state: "working" }), asked);
+  await happens("coding.access.asked", { access: [ask("a.example.com"), ask("late.example.com", { group: "acc_2", command: undefined, reason: "For the docs." })] });
+  await happens("coding.task.updated", asking({ updatedAt: T(10) }));
+  expect(text()).toContain("Let this task reach a host?");
+  expect(host("late.example.com").closest("section")!.textContent).toContain("Agent: For the docs.");
+  expect(field().placeholder).toBe("Answer above, or tell it something else…");
+  await happens("coding.access.answered", { access: [ask("a.example.com", { state: "allowed", why: "It is on the list now." }), ask("late.example.com", { group: "acc_2", state: "gone" })] });
+  expect(text()).toContain("Alloweda.example.com");
+  await soon(() => expect(host("late.example.com")).toBeUndefined());
+});
+
+it("says who was faster, and who decides when it is not the reader", async () => {
+  access = { items: [ask("a.example.com")], mayAnswer: true, mayAlways: true };
+  await open(asking(), asked);
+  await rested();
+  api.answer.mockRejectedValue(new ApiError(409, "Conflict", "conflict: Ada was faster: a.example.com is allowed", "conflict"));
+  api.get.mockResolvedValue({ task: asking({ state: "working", updatedAt: T(11) }), events: asked, queue: [], access: { ...access, items: [ask("a.example.com", { state: "allowed", byName: "Ada" })] } });
+  await click(button("Don't allow"));
+  expect(document.body.textContent).toContain("Already answered");
+  expect(document.body.textContent).toContain("Ada was faster");
+  expect(text()).toContain("by Ada");
+
+  act(() => root.unmount());
+  root = createRoot(el);
+  queryClient.clear();
+  access = { items: [ask("a.example.com")], mayAnswer: false, mayAlways: false };
+  await open(asking(), asked);
+  expect(text()).toContain("You may only look");
+  expect(field().placeholder).toBe("Tell it something else…");
+  expect(button("Allow")).toBeUndefined();
+});
+
+it("stops an agent that asks, but not one that has not begun", async () => {
+  access = { items: [ask("a.example.com")], mayAnswer: true, mayAlways: true };
+  api.stop.mockResolvedValue(task());
+  await open(asking(), asked);
+  expect(beside()).toBe("Stop");
+  await rested(); // since the answer of the test before
+  await key("Escape");
+  expect(api.stop).toHaveBeenCalledTimes(1);
+  act(() => root.unmount());
+  root = createRoot(el);
+  queryClient.clear();
+  await open(asking({ agent: undefined }), [asked[asked.length - 1]!]);
+  expect(text()).toContain("$ npm ci");
+  expect(beside()).toBe("Send");
+  expect(field().placeholder).toBe("Add something while it starts…");
 });

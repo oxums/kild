@@ -27,6 +27,15 @@
   descent-override: 24%;
   line-gap-override: 0%;
 }
+/* Inter with a wider @ alone, for the assistant's text field: a mention's icon stands in its place. */
+@font-face {
+  font-family: "Kild At";
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+40;
+  size-adjust: 145%;
+}
 /* Windows' mono font is narrower (0.55em, JetBrains Mono 0.6em): a query broke onto a second line, and the page jumped, when the font came. */
 @font-face {
   font-family: "JetBrains Mono Fallback";

@@ -156,7 +156,7 @@ function MentionMenu({ id, items, active, query, loading, error, onHover, onPick
 }
 
 /** The textarea and the marks over it set their letters alike. */
-const field = "bg-transparent px-3 pt-2.5 pb-1 text-[13px] leading-[1.5]";
+const field = "bg-transparent px-3 pt-2.5 pb-1 text-[13px] leading-[1.5] [font-family:'Kild_At',var(--font-sans)] [word-spacing:1.5px]"; // a wider @ and space: a mark has room for its icon, and beside the word before it
 
 /** here: the environment the page stands for, also on a page of the whole project; where: what is open, sent with the message. */
 export function Composer({ disabled, where, here, model, inputs }: { disabled: string | false; where: Where; here: Where; model?: string; inputs?: readonly string[] | null }) {

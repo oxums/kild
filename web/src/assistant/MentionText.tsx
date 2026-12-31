@@ -100,11 +100,12 @@ export function MentionText({ text, mentions }: { text: string; mentions?: Menti
 function Mark({ m, text }: { m: Mention; text: string }) {
   const color = useMentionColor(m);
   return (
-    <span style={color} className="rounded-[5px] bg-[color-mix(in_oklab,var(--m)_18%,transparent)] box-decoration-clone">
+    // Room around the words that moves none of them: what the padding adds, the margin takes back.
+    <span style={color} className="-mx-[3px] rounded-[6px] bg-[color-mix(in_oklab,var(--m)_18%,transparent)] px-[3px] py-[2px]">
       <span className="relative">
         @
-        <span className="absolute inset-0 grid place-items-center rounded-[4px] bg-[linear-gradient(color-mix(in_oklab,var(--m)_18%,transparent)),linear-gradient(var(--color-surface-2))]">
-          <MentionIcon m={m} size={11} />
+        <span className="absolute inset-x-0 -inset-y-[2px] flex items-center pl-px bg-[linear-gradient(color-mix(in_oklab,var(--m)_18%,transparent)),linear-gradient(var(--color-surface-2))]">
+          <MentionIcon m={m} size={13} />
         </span>
       </span>
       {text.slice(1)}

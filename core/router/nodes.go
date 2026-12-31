@@ -89,6 +89,25 @@ func NodeTable(own *ingressv1.RouteSnapshot, n Node) (*ingressv1.RouteSnapshot, 
 	return out, front
 }
 
+// PortsTable is what a machine gets that carries ports of services (D436): those
+// ports, and nothing else. It is made from the ports, not cut out of the server's
+// table, and copies only what a port needs, so no route of a website, certificate,
+// key or rule can get into it. An endpoint the machine cannot reach is left out.
+func PortsTable(ports []*ingressv1.L4Route, n Node) *ingressv1.RouteSnapshot {
+	out := &ingressv1.RouteSnapshot{ChallengeUpstream: n.Challenge} // so the router makes no certificate authority of its own
+	for _, r := range ports {
+		c := &ingressv1.L4Route{Id: r.Id, ResourceId: r.ResourceId, Protocol: r.Protocol, Port: r.Port, ProxyProtocol: r.ProxyProtocol}
+		for _, e := range r.Endpoints {
+			if n.Reaches(e) {
+				c.Endpoints = append(c.Endpoints, proto.CloneOf(e))
+			}
+		}
+		n.prefer(c.Endpoints)
+		out.L4Routes = append(out.L4Routes, c)
+	}
+	return out
+}
+
 // ofSandbox reports a sandbox's exposed port, which only the server reaches.
 func ofSandbox(r *ingressv1.HttpRoute) bool { return strings.HasPrefix(r.ResourceId, "sandbox_") }
 

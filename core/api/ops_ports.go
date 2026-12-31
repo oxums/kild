@@ -266,7 +266,12 @@ func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Enviro
 				"A closed port is reached through the service's HTTP addresses, and those carry TCP only: closed, this UDP port would reach nobody. Leave `closed` out, or delete the UDP port.")
 		}
 	}
-	if err := s.checkRouterL4(ctx, e, draft, id, mine); err != nil {
+	was := viasOf(draft.Resources[id])           // which server its ports open on now
+	if err := s.setVias(mine, was); err != nil { // ops_ports_via.go, D436
+		return err
+	}
+	here := slices.DeleteFunc(slices.Clone(mine), func(m map[string]any) bool { return m["via"] != nil })
+	if err := s.checkRouterL4(ctx, e, draft, id, here); err != nil {
 		return err
 	}
 	used, err := s.usedPorts(ctx, tx, e.ID, draft)
@@ -282,10 +287,11 @@ func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Enviro
 	}
 	lo, hi := config.UIDomainsTCPMin.Get(s.cfg, chain), config.UIDomainsTCPMax.Get(s.cfg, chain)
 	hi = max(hi, lo)
-	checkHost := setPortHostCheck.Get(s.cfg, config.Instance)
-	free := func(k portKey) bool {
+	checkHost, open := setPortHostCheck.Get(s.cfg, config.Instance), s.openHere(id)
+	free := func(k portKey, m map[string]any) bool {
 		_, taken := used[k]
-		return !taken && (had[k] || !checkHost || hostFree(k.proto, k.port))
+		sticky := had[k] && (was[k] == "" || open[k]) // one that comes back from another server may have been taken here meanwhile
+		return !taken && (m["via"] != nil || sticky || !checkHost || hostFree(k.proto, k.port))
 	}
 	prev := map[portKey][]int{} // (kind, inner port) → the public ports it has now: an edit without publicPort keeps them
 	if r := draft.Resources[id]; r != nil {
@@ -307,14 +313,14 @@ func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Enviro
 		}
 		k := portKey{kind, int(cfgNum(m, "publicPort"))}
 		for _, pp := range prev[portKey{kind, inner}] {
-			if k.port == 0 && free(portKey{kind, pp}) {
+			if k.port == 0 && free(portKey{kind, pp}, m) {
 				k.port = pp
 				m["publicPort"] = pp
 			}
 		}
 		if k.port == 0 {
 			for try := 0; try < 200; try++ {
-				if c := (portKey{kind, lo + rand.IntN(hi-lo+1)}); free(c) { //nolint:gosec // not security sensitive
+				if c := (portKey{kind, lo + rand.IntN(hi-lo+1)}); free(c, m) { //nolint:gosec // not security sensitive
 					k = c
 					break
 				}
@@ -324,7 +330,7 @@ func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Enviro
 					fmt.Sprintf("Every %s port between %d and %d is taken. Widen the range (`kild config set ui.forms.domains.tcp_port_max %d`) or remove unused ports.", kind, lo, hi, min(hi+10000, 65535)))
 			}
 			m["publicPort"] = k.port
-		} else if !free(k) {
+		} else if !free(k, m) {
 			if o, ok := used[k]; ok {
 				name := o.name
 				if r := draft.Resources[o.id]; r != nil {
@@ -435,7 +441,7 @@ type PortCheck struct {
 type PortTest struct {
 	Kind    string            `json:"kind" enum:"tcp,udp"`
 	Port    int               `json:"port"`
-	State   string            `json:"state" enum:"listening,no_replica,asleep,starting,refusing,proxied,closed,error,not_running" doc:"The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port."`
+	State   string            `json:"state" enum:"listening,no_replica,asleep,starting,refusing,proxied,unreachable,closed,error,not_running" doc:"The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port."`
 	Message string            `json:"message" doc:"What is happening, why, and how to fix it."`
 	Checks  []PortCheck       `json:"checks"`
 	Hints   []string          `json:"hints,omitempty" doc:"How to reach the port from elsewhere (WSL, firewalls)."`
@@ -475,8 +481,10 @@ func dialCheck(ctx context.Context, name, addr string, timeout time.Duration) Po
 }
 
 // testPort syncs the routes, then connects to the public port (on this
-// host's loopback, both families) and to each replica behind it.
-func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *domain.Revision, id, kind string, port int) PortTest {
+// host's loopback, both families, unless another server carries it), has another
+// server try it from outside, and connects to each replica behind it. try: false
+// for people who may only look, who see what the last check from outside found.
+func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *domain.Revision, id, kind string, port int, try bool) PortTest {
 	out := PortTest{Kind: kind, Port: port, At: time.Now().UTC(), Hints: portHints(kind, port)}
 	sync := func() error {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -515,17 +523,45 @@ func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *doma
 	proxied, checked, err := s.deploy.CheckPortName(nctx, st.Host())
 	cancel()
 	if checked {
-		out.Checks = append(out.Checks, nameStep(st.Host(), proxied, err))
+		ip := "this server's IP address"
+		if st.Via != "" {
+			ip = "the public IP address of " + st.ViaName
+		}
+		out.Checks = append(out.Checks, nameStep(st.Host(), ip, proxied, err))
 	}
 	if proxied != (st.State == deploy.PortProxied) { // its record changed since the last look
 		_ = sync()
 		st = cmp.Or(find(), st)
 	}
 	out.Status, out.State, out.Message = st, st.State, st.Message
-	if st.State == deploy.PortClosed {
-		out.Hints = nil // about letting people in
+	if st.State == deploy.PortClosed || st.Via != "" {
+		out.Hints = nil // about letting people in here
 	}
-	if kind == "tcp" && setPortHostCheck.Get(s.cfg, config.Instance) && st.State != deploy.PortError && st.State != deploy.PortClosed {
+	way := PortCheck{}
+	switch {
+	case st.State == deploy.PortUnreachable && st.AppState == "": // the server it goes through does nothing for it now
+		out.Checks = append(out.Checks, PortCheck{Name: st.ViaName + " carries the port", Result: "failed", Detail: st.Message})
+	case st.State != deploy.PortError && st.State != deploy.PortClosed:
+		if st.State != deploy.PortProxied {
+			seen := s.probes.outsideSteps(ctx, *st, try)
+			out.Checks = append(out.Checks, seen...)
+			failed := slices.IndexFunc(seen, func(c PortCheck) bool { return c.Result == "failed" })
+			switch reached := slices.ContainsFunc(seen, func(c PortCheck) bool { return c.Result == "ok" }); {
+			case !try:
+			case reached && st.State == deploy.PortUnreachable: // somebody let people in since the last check
+				_ = sync()
+				st = cmp.Or(find(), st)
+				out.Status, out.State, out.Message = st, st.State, st.Message
+			case !reached && failed >= 0:
+				out.State, out.Message = deploy.PortUnreachable, seen[failed].Detail
+			}
+		}
+		if st.Via != "" {
+			way = wayStep(st)
+			out.Checks = append(out.Checks, way)
+		}
+	}
+	if kind == "tcp" && st.Via == "" && setPortHostCheck.Get(s.cfg, config.Instance) && st.State != deploy.PortError && st.State != deploy.PortClosed {
 		for _, h := range []string{"127.0.0.1", "::1"} {
 			addr := net.JoinHostPort(h, strconv.Itoa(port))
 			if h == "::1" && !netx.HasIPv6() {
@@ -557,20 +593,40 @@ func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *doma
 			}
 			out.Checks = append(out.Checks, c)
 		}
-		if refused == len(ups) && out.State == deploy.PortListening {
+		if refused == len(ups) && out.State == deploy.PortListening && way.Result != "ok" { // the server that carries it may get there when this one does not
+			router := "The router"
+			if st.Via != "" {
+				router += " of " + st.ViaName
+			}
 			out.State = deploy.PortRefusing
-			out.Message = fmt.Sprintf("The router listens on TCP port %d, but no replica accepted a connection just now. Make sure the app listens on its port on 0.0.0.0, not 127.0.0.1.", port)
+			out.Message = fmt.Sprintf("%s listens on TCP port %d, but no replica accepted a connection just now. Make sure the app listens on its port on 0.0.0.0, not 127.0.0.1.", router, port)
 		}
 	}
 	return out
 }
 
-// nameStep is the step of a connection test about the name people connect by.
-func nameStep(host string, proxied bool, err error) PortCheck {
+// wayStep is the step of a connection test about the way from the server that carries a port to the app.
+func wayStep(st *deploy.RoutePort) PortCheck {
+	c := PortCheck{Name: st.ViaName + " gets to the app", Result: "ok"}
+	switch {
+	case st.State == deploy.PortNoReplica || st.State == deploy.PortAsleep:
+		c.Result, c.Detail = "failed", "It has no running replica to send connections to."
+	case st.Endpoints == 0:
+		c.Result, c.Detail = "skipped", "It has not said yet what it sends connections to. Test again in a moment."
+	case st.LastErrorAt != nil && (st.LastOKAt == nil || st.LastErrorAt.After(*st.LastOKAt)):
+		c.Result, c.Detail = "failed", "Its last connection to the app failed: "+st.LastError
+	case st.LastOKAt == nil:
+		c.Result, c.Detail = "skipped", "Nobody has connected through it yet, so it has not tried."
+	}
+	return c
+}
+
+// nameStep is the step of a connection test about the name people connect by. ip is where it should lead, in words.
+func nameStep(host, ip string, proxied bool, err error) PortCheck {
 	c := PortCheck{Name: host + " leads past Cloudflare's proxy", Result: "ok"}
 	switch {
 	case errors.Is(err, deploy.ErrNoRecord):
-		c = PortCheck{Name: host + " has a DNS record", Result: "failed", Detail: "It has none, so nobody can connect by this name. Add an A record for it with this server's IP address (at Cloudflare: DNS only, the grey cloud)."}
+		c = PortCheck{Name: host + " has a DNS record", Result: "failed", Detail: "It has none, so nobody can connect by this name. Add an A record for it with " + ip + " (at Cloudflare: DNS only, the grey cloud)."}
 	case err != nil:
 		c.Result, c.Detail = "skipped", fmt.Sprintf("The name could not be looked up (%v). Check this server's DNS, then test again.", err)
 	case proxied:
@@ -580,6 +636,7 @@ func nameStep(host string, proxied bool, err error) PortCheck {
 }
 
 func (s *Server) registerPorts() {
+	s.registerPortServers()
 	tags := []string{"Networking"}
 	type portsOut struct {
 		Body struct {
@@ -610,6 +667,7 @@ func (s *Server) registerPorts() {
 	huma.Register(s.api, huma.Operation{OperationID: "test-resource-port", Method: http.MethodPost, Path: "/v1/resources/{id}/ports/{kind}/{port}/test", Tags: tags,
 		Summary: "Test a public TCP or UDP port",
 		Description: "Syncs the routes, then connects to the public port on this host (127.0.0.1 and ::1) and to each replica behind it, and says what works, what doesn't and how to fix it. " +
+			"With a second server, that one tries the port from outside; to people who may only look, the test says what the last such check found. A port that another server carries is tried there, from outside, and the server says whether it gets to the app. " +
 			"UDP ports report the router's state only (UDP has no handshake)."},
 		func(ctx context.Context, in *testIn) (*struct{ Body PortTest }, error) {
 			p, err := me(ctx)
@@ -620,6 +678,15 @@ func (s *Server) registerPorts() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body PortTest }{s.testPort(ctx, e, head, in.ID, in.Kind, in.Port)}, nil
+			if _, _, err := s.Authz.Env(ctx, p, authz.Stage, e.ID); err != nil {
+				return &struct{ Body PortTest }{s.testPort(ctx, e, head, in.ID, in.Kind, in.Port, false)}, nil
+			}
+			out, err := inTurn(ctx, s.probes, p.UserID()+" tests", func() PortTest {
+				return s.testPort(context.WithoutCancel(ctx), e, head, in.ID, in.Kind, in.Port, true)
+			})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body PortTest }{out}, nil
 		})
 }

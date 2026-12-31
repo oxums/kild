@@ -468,7 +468,7 @@ func (e *Engine) freezeVariables(ctx context.Context, tx store.Tx, req Request, 
 		if r == nil {
 			return nil
 		}
-		p := vars.Platform{Project: pr, Env: req.Env, ResourceID: id, Resource: r, Host: hosts[id], Version: e.version, DefaultPort: defPort, TCPHost: tcpHost, PublicHost: config.PublicHost(e.cfg)}
+		p := vars.Platform{Project: pr, Env: req.Env, ResourceID: id, Resource: r, Host: hosts[id], Version: e.version, DefaultPort: defPort, TCPHost: tcpHost, PublicHost: config.PublicHost(e.cfg), Via: e.carrierHost}
 		if id == req.Resource {
 			p.DeploymentID, p.Git = depID, snap.Git
 			for _, m := range snap.Volumes {

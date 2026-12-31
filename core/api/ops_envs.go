@@ -1054,8 +1054,8 @@ func (s *Server) emitRevision(ctx context.Context, tx store.Tx, p *auth.Principa
 	env := *e
 	env.HeadRevision = rev.Number
 	evs = append(evs, store.NewEvent(ctx, topic, "environment.updated", e.ID, &env))
-	if len(evs) == 0 {
-		return nil
+	if err := s.recordVias(ctx, tx, e, before, rev.Document); err != nil { // D436
+		return err
 	}
 	return tx.Emit(evs...)
 }

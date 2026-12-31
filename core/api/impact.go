@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -118,6 +119,9 @@ func fieldImpact(a, b *domain.Document, id, uiPath string) Impact {
 		}
 		return ImpactNone
 	case "config":
+		if rest == "domains" && viaOnly(ra, rb) {
+			return ImpactNone
+		}
 		return configImpact(rb.Kind, rest)
 	case "variables":
 		va, inA := ra.Variables[rest]
@@ -136,6 +140,21 @@ func fieldImpact(a, b *domain.Document, id, uiPath string) Impact {
 		return ImpactRestart
 	}
 	return ImpactDeploy // source, bindings and anything new
+}
+
+// viaOnly reports whether a service's domains differ only in which server its
+// public ports open on: the routers read that from the head revision (core/deploy/via.go).
+func viaOnly(a, b *domain.Resource) bool {
+	without := func(r *domain.Resource) []any {
+		list, _ := specOf(r).Config["domains"].([]any)
+		for _, raw := range list {
+			if m, _ := raw.(map[string]any); isPort(m) {
+				delete(m, "via")
+			}
+		}
+		return list
+	}
+	return reflect.DeepEqual(without(a), without(b))
 }
 
 // resourceImpact is the most any field of rd needs (deploy for adds and removes).

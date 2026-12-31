@@ -31,7 +31,7 @@ var vmSchema = mustJSON(map[string]any{
 		"memoryLimit": x{"x-kild-impact": "restart", "type": "integer", "title": "Memory", "default": 2 * gib, "minimum": 256 * mib, "maximum": 256 * gib, "x-ui": x{"widget": "bytes", "group": "Resources", "order": 2, "help": "A change shuts the machine down and starts it again."}},
 		"sizeBytes":   x{"x-kild-impact": "deploy", "type": "integer", "title": "Disk", "default": 20 * gib, "minimum": 1 * gib, "maximum": 8192 * gib, "x-ui": x{"widget": "bytes", "group": "Resources", "order": 3, "help": "A disk only grows. Cloud systems take the new space at their next start."}},
 		"domains": x{"x-kild-impact": "deploy", "type": "array", "title": "Public domains", "items": x{"type": "object", "properties": x{
-			"kind": x{"type": "string", "enum": []string{"generated", "custom", "tcp", "udp", "tunnel"}}, "host": x{"type": "string"}, "exposure": x{"type": "string"}, "via": x{"type": "string"},
+			"kind": x{"type": "string", "enum": []string{"generated", "custom", "tcp", "udp", "tunnel"}}, "host": x{"type": "string"}, "exposure": x{"type": "string"}, "via": x{"type": "string", "description": "TCP and UDP ports: the server the port opens on instead of this one. A node's id, or its name in a project file."},
 			"port": x{"type": "integer", "minimum": 1, "maximum": 65535}, "publicPort": x{"type": "integer", "minimum": 1, "maximum": 65535},
 			"targetPort": x{"type": "integer", "minimum": 0, "maximum": 65535, "description": "The port inside the machine this domain reaches. 0 or absent: 80."},
 		}}, "x-ui": x{"widget": "domains", "group": "Networking", "order": 1}},

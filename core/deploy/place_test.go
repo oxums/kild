@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,6 +32,7 @@ import (
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
 	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
 	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
 )
@@ -140,6 +142,14 @@ type clusterComps struct {
 
 func (c clusterComps) Container(id string) (containerv1connect.ContainerServiceClient, error) {
 	return c.HostComponents.Container(id)
+}
+
+// Ingress watches the server's router alone: the spy keeps one table.
+func (c clusterComps) Ingress(id string) (ingressv1connect.IngressServiceClient, error) {
+	if id != c.router {
+		return c.HostComponents.Ingress(id)
+	}
+	return c.spy.Ingress(id)
 }
 
 func (c clusterComps) Instances(ctx context.Context, kind string) ([]*domain.ComponentInstance, error) {
@@ -1464,20 +1474,60 @@ func testWakeElsewhere(t *testing.T, leave func(*cluster)) {
 
 // testRouters is what core/api tells the engine about routers on nodes: every node has one.
 type testRouters struct {
-	c      *cluster
-	mu     sync.Mutex
-	routed map[string][]string
-	errs   map[string]error
+	c         *cluster
+	mu        sync.Mutex
+	portsOnly bool              // the nodes accept no public traffic: they get a router only for ports they carry
+	had       map[string]bool   // these carried one before, and get a table without it
+	no        bool              // an admin let them carry none any more
+	gone      bool              // they were removed
+	unreached map[string]string // "tcp 25565" → why nobody gets there
+	routed    map[string][]string
+	errs      map[string]error
 }
 
-func (r *testRouters) List(context.Context) []deploy.RouterNode {
+func (r *testRouters) List(_ context.Context, carry []string) []deploy.RouterNode {
 	r.c.mmu.Lock()
 	defer r.c.mmu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var out []deploy.RouterNode
 	for _, m := range r.c.ms[1:] {
-		out = append(out, deploy.RouterNode{ID: m.id, Ready: !m.cut})
+		if slices.Contains(carry, m.id) {
+			if r.had == nil {
+				r.had = map[string]bool{}
+			}
+			r.had[m.id] = true
+		}
+		if !r.portsOnly || r.had[m.id] {
+			out = append(out, deploy.RouterNode{ID: m.id, Ready: !m.cut, Public: !r.portsOnly, Carries: slices.Contains(carry, m.id) && !r.no})
+		}
 	}
 	return out
+}
+
+func (r *testRouters) Carrier(node string) deploy.Carrier {
+	m := r.c.of(node)
+	r.c.mmu.Lock()
+	defer r.c.mmu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.gone {
+		return deploy.Carrier{Name: "a server that was removed", Why: "It is gone."}
+	}
+	c := deploy.Carrier{Name: m.name, Address: m.name + ".example.com"}
+	switch {
+	case m.cut:
+		c.Why = m.name + " does not answer."
+	case r.no:
+		c.Why = m.name + " carries no ports."
+	}
+	return c
+}
+
+func (r *testRouters) Unreached(p deploy.RoutePort) (string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.unreached[p.Kind+" "+strconv.Itoa(p.Port)], true
 }
 
 func (r *testRouters) Route(_ context.Context, routed map[string][]string) error {

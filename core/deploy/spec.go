@@ -148,6 +148,8 @@ type settings struct {
 		ProxyProtocol bool `json:"proxyProtocol"`
 		// tcp: the router does not listen on PublicPort; the service's HTTP addresses still carry it (core/tcphttp)
 		Closed bool `json:"closed"`
+		// tcp, udp: the server PublicPort is open on instead of this one (via.go, D436); generated: the publisher of Host (D126)
+		Via string `json:"via"`
 	} `json:"domains"`
 	SimulateCrash        bool `json:"simulateCrash"`
 	SimulateBuildFailure bool `json:"simulateBuildFailure"`

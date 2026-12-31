@@ -25,6 +25,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/router"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
@@ -33,21 +34,30 @@ import (
 // tables, every node that accepts public traffic gets the default router's, with
 // what core/router.NodeTable changes for it, and the certificates the server's
 // router has. A node that does not answer keeps its last table and certificates
-// and gets the newest ones with the first sync after it is back.
+// and gets the newest ones with the first sync after it is back. A node that only
+// carries ports of services gets those and nothing else (via.go).
 
 // RouterInstance is the name of a node's router under its agent.
 const RouterInstance = "router"
 
-// RouterNode is a node that accepts public traffic.
+// RouterNode is a node with a router.
 type RouterNode struct {
-	ID    string
-	Ready bool // it answers, and its router runs
+	ID      string
+	Ready   bool // it answers, and its router runs
+	Public  bool // it accepts public traffic: its router serves every domain. false: only the ports it carries
+	Carries bool // ports go through it. false: whatever says so, they close on it
 }
 
 // NodeRouters is what the engine asks about routers on other nodes (core/api over core/nodes and core/mesh).
 type NodeRouters interface {
-	// List is every node that accepts public traffic. It also starts their routers, and removes one from a node that no longer does.
-	List(ctx context.Context) []RouterNode
+	// List is every node that accepts public traffic, and those of carry, which ports go through, that may carry any
+	// or did a moment ago. It also starts their routers, and removes one from a node that needs none any more.
+	List(ctx context.Context, carry []string) []RouterNode
+	// Carrier is what people see of a server that ports go through.
+	Carrier(node string) Carrier
+	// Unreached says why nobody from outside gets to a public port that is open, "" when that is not known (D437).
+	// everywhere: at none of the machines it is open on.
+	Unreached(p RoutePort) (why string, everywhere bool)
 	// Route says which environments these nodes send traffic into (core/mesh).
 	Route(ctx context.Context, routed map[string][]string) error
 	// Doors are where a node reaches Engine.Front ("": it cannot), and the router that gets HTTP challenges.
@@ -86,7 +96,12 @@ type nodeRoutes struct {
 	certsAt time.Time
 	noCerts error
 	routed  bool                 // some node was told to route
-	served  map[string]time.Time // route and deployment → when a table last had them
+	served  map[string]time.Time // route and deployment → when a table last had them; for a carried port with its node before them
+	whole   map[string]time.Time // node → when it last got every route, not only the ports it carries
+
+	said    map[string]map[string]*ingressv1.RouteStatus // node → L4 route id → what its router said last of a port it carries
+	carried map[string][]nodes.CarriedPort               // node → its ports
+	vias    map[string]string                            // L4 route id → its server in the last sync; routes.mu guards it
 
 	front     atomic.Pointer[frontTable]
 	dial      sync.Once
@@ -148,15 +163,16 @@ func (e *Engine) DefaultRouter(ctx context.Context) (string, error) {
 	return list[0].ID, nil
 }
 
-// syncNodeRouters sends every node with a router its table. It waits for them
-// only for a moment: a machine that is slow or gone must not hold up a
-// deployment, and routers get over an endpoint that went (failover).
-func (e *Engine) syncNodeRouters(ctx context.Context, list []RouterNode, tables map[string]*ingressv1.RouteSnapshot, meta map[string]RouteMeta) error {
+// syncNodeRouters sends every node with a router its table: every route, or the
+// ports it carries. It waits for them only for a moment: a machine that is slow
+// or gone must not hold up a deployment, and routers get over an endpoint that
+// went (failover).
+func (e *Engine) syncNodeRouters(ctx context.Context, list []RouterNode, tables map[string]*ingressv1.RouteSnapshot, meta map[string]RouteMeta, ports map[string][]*ingressv1.L4Route) error {
 	nr := &e.nodeRoutes
 	if len(list) == 0 {
 		nr.mu.Lock()
 		was := nr.routed
-		nr.routed, nr.certs, nr.sent = false, nil, nil
+		nr.routed, nr.certs, nr.sent, nr.said = false, nil, nil, nil
 		nr.mu.Unlock()
 		if !was {
 			return nil
@@ -183,23 +199,42 @@ func (e *Engine) syncNodeRouters(ctx context.Context, list []RouterNode, tables 
 			envs[x.EnvironmentID] = true
 		}
 	}
-	routed, serves := map[string][]string{}, slices.Sorted(maps.Keys(envs))
+	routed, serves, whole := map[string][]string{}, slices.Sorted(maps.Keys(envs)), false
 	for _, n := range list {
-		routed[n.ID] = serves
+		if !n.Carries { // not any more: the settings of services may still name it
+			delete(ports, n.ID)
+		}
+		routed[n.ID] = carriedEnvs(ports[n.ID], meta)
+		if n.Public {
+			whole = true
+			routed[n.ID] = slices.Compact(slices.Sorted(slices.Values(slices.Concat(serves, routed[n.ID]))))
+		}
 	}
-	nr.serve(own)
+	nr.serve(own, list, ports)
 	reaches := func(ep *ingressv1.Endpoint) bool { return ep.DeploymentId != "" && !router.Loopback(ep.Address) }
 	here := func(*ingressv1.Endpoint) bool { return false }
-	_, front := router.NodeTable(own, router.Node{Front: "front", Reaches: reaches, Here: here})
-	nr.front.Store(&frontTable{to: front, guards: router.Guards(own)}) // first: a port made private is private also when the nodes cannot be told
+	if whole {
+		_, front := router.NodeTable(own, router.Node{Front: "front", Reaches: reaches, Here: here})
+		nr.front.Store(&frontTable{to: front, guards: router.Guards(own)}) // first: a port made private is private also when the nodes cannot be told
+	} else {
+		nr.front.Store(nil)
+		nr.mu.Lock()
+		nr.certs = nil
+		nr.mu.Unlock()
+	}
 	if err := e.routers.Route(ctx, routed); err != nil {
 		return fmt.Errorf("let the routers on nodes reach their services: %w", err)
 	}
 	door, challenge := e.routers.Doors()
 	side := router.Node{Front: door, Challenge: challenge, Failover: e.failover(), Prefer: uint32(setPreferLocal.Get(e.cfg, config.Instance)), //nolint:gosec // a setting with a range
 		Reaches: reaches, Here: here}
-	first, _ := router.NodeTable(own, side)
-	certs, all := e.nodeCertificates(ctx, id, router.WantsCertificate(first))
+	var certs []*ingressv1.HostCertificate
+	all := true
+	if whole {
+		first, _ := router.NodeTable(own, side)
+		certs, all = e.nodeCertificates(ctx, id, router.WantsCertificate(first))
+	}
+	var late atomic.Bool
 	var wg sync.WaitGroup
 	for _, n := range list {
 		if !n.Ready {
@@ -207,10 +242,19 @@ func (e *Engine) syncNodeRouters(ctx context.Context, list []RouterNode, tables 
 		}
 		mine := side
 		mine.Here = func(ep *ingressv1.Endpoint) bool { return e.elsewhere(ep) == n.ID }
-		t, _ := router.NodeTable(own, mine)
-		router.WithCertificates(t, certs)
-		t.KeepCertificates = !all
-		wg.Go(func() { e.tellRouter(context.WithoutCancel(ctx), n.ID, t) })
+		t := router.PortsTable(ports[n.ID], mine)
+		if n.Public {
+			every, _ := router.NodeTable(own, mine)
+			router.WithCertificates(every, certs)
+			every.KeepCertificates = !all
+			every.L4Routes = append(every.L4Routes, t.L4Routes...)
+			t = every
+		}
+		wg.Go(func() {
+			if e.tellRouter(context.WithoutCancel(ctx), n.ID, t, ports[n.ID]) && late.Load() {
+				e.routes.request() // the sync that sent it did not wait to hear how its ports are
+			}
+		})
 	}
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
@@ -219,6 +263,7 @@ func (e *Engine) syncNodeRouters(ctx context.Context, list []RouterNode, tables 
 	case <-ctx.Done():
 	case <-time.After(SetAskTimeout.Get(e.cfg, config.Instance)):
 	}
+	late.Store(true)
 	return nil
 }
 
@@ -263,14 +308,15 @@ func (e *Engine) nodeCertificates(ctx context.Context, id string, hosts []string
 }
 
 // tellRouter gives one node's router its table, unless it holds that one. One
-// call per node at a time; what comes meanwhile asks for another sync.
-func (e *Engine) tellRouter(ctx context.Context, node string, t *ingressv1.RouteSnapshot) {
+// call per node at a time; what comes meanwhile asks for another sync. ports are
+// those it carries: news says that one of them changed.
+func (e *Engine) tellRouter(ctx context.Context, node string, t *ingressv1.RouteSnapshot, ports []*ingressv1.L4Route) (news bool) {
 	nr := &e.nodeRoutes
 	nr.mu.Lock()
 	if nr.busy[node] {
 		nr.again[node] = true
 		nr.mu.Unlock()
-		return
+		return false
 	}
 	if nr.busy == nil {
 		nr.busy, nr.again = map[string]bool{}, map[string]bool{}
@@ -280,12 +326,15 @@ func (e *Engine) tellRouter(ctx context.Context, node string, t *ingressv1.Route
 	nr.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, setRouterTimeout.Get(e.cfg, config.Instance))
 	defer cancel()
-	now, statuses, err := e.applyOn(ctx, node, t, held)
+	now, statuses, err := e.applyOn(ctx, node, t, held, ports)
 	nr.mu.Lock()
 	if nr.sent == nil {
 		nr.sent = map[string]sentTable{}
 	}
 	nr.sent[node] = now
+	if err == nil {
+		news = nr.hear(node, ports, statuses)
+	}
 	nr.busy[node] = false
 	again := nr.again[node]
 	nr.again[node] = false
@@ -298,9 +347,10 @@ func (e *Engine) tellRouter(ctx context.Context, node string, t *ingressv1.Route
 	if again {
 		e.routes.request()
 	}
+	return news
 }
 
-func (e *Engine) applyOn(ctx context.Context, node string, t *ingressv1.RouteSnapshot, held sentTable) (sentTable, []*ingressv1.RouteStatus, error) {
+func (e *Engine) applyOn(ctx context.Context, node string, t *ingressv1.RouteSnapshot, held sentTable, ports []*ingressv1.L4Route) (sentTable, []*ingressv1.RouteStatus, error) {
 	in, err := e.comps.Ingress(AgentID(node, RouterInstance))
 	if err != nil {
 		return sentTable{}, nil, err
@@ -312,7 +362,7 @@ func (e *Engine) applyOn(ctx context.Context, node string, t *ingressv1.RouteSna
 	}
 	now := sentTable{sum: sha256.Sum256(raw)}
 	if held.gen != 0 && held.sum == now.sum {
-		if st, err := in.GetStatus(ctx, connect.NewRequest(&ingressv1.GetStatusRequest{})); err == nil && st.Msg.AppliedGeneration == held.gen {
+		if st, err := in.GetStatus(ctx, connect.NewRequest(&ingressv1.GetStatusRequest{})); err == nil && st.Msg.AppliedGeneration == held.gen && !portShut(st.Msg.Statuses, ports) {
 			return held, st.Msg.Statuses, nil
 		}
 	}
@@ -335,18 +385,37 @@ func (e *Engine) applyOn(ctx context.Context, node string, t *ingressv1.RouteSna
 	return sentTable{}, nil, errors.New("its router keeps an older route table and refuses this server's. Restart its agent: sudo systemctl restart kild-agent")
 }
 
+// portShut reports whether a router could not open one of the ports it carries. It
+// tries again only with a table, and whatever had the port may be gone by now.
+func portShut(statuses []*ingressv1.RouteStatus, ports []*ingressv1.L4Route) bool {
+	return slices.ContainsFunc(statuses, func(st *ingressv1.RouteStatus) bool {
+		return st.State == ingressv1.RouteState_ROUTE_STATE_ERROR && st.L4 != nil && !st.L4.Listening &&
+			slices.ContainsFunc(ports, func(r *ingressv1.L4Route) bool { return r.Id == st.RouteId })
+	})
+}
+
 // servedFor is how long after a deployment left the routes a node may still send log lines about it.
 const servedFor = 10 * time.Minute
 
 // serve notes what the nodes' routers have in their tables from now on.
-func (nr *nodeRoutes) serve(own *ingressv1.RouteSnapshot) {
+func (nr *nodeRoutes) serve(own *ingressv1.RouteSnapshot, list []RouterNode, ports map[string][]*ingressv1.L4Route) {
 	nr.mu.Lock()
 	defer nr.mu.Unlock()
 	nr.routed = true
 	if nr.served == nil {
-		nr.served = map[string]time.Time{}
+		nr.served, nr.whole = map[string]time.Time{}, map[string]time.Time{}
 	}
 	now := time.Now()
+	for _, n := range list {
+		if n.Public {
+			nr.whole[n.ID] = now
+		}
+		for _, r := range ports[n.ID] {
+			for _, ep := range r.Endpoints {
+				nr.served[n.ID+"\x00"+r.Id+"\x00"+ep.DeploymentId] = now
+			}
+		}
+	}
 	for _, r := range own.HttpRoutes {
 		if r.Exposure == "" {
 			for _, ep := range r.Endpoints {
@@ -354,17 +423,25 @@ func (nr *nodeRoutes) serve(own *ingressv1.RouteSnapshot) {
 			}
 		}
 	}
-	maps.DeleteFunc(nr.served, func(_ string, at time.Time) bool { return now.Sub(at) > servedFor })
+	old := func(_ string, at time.Time) bool { return now.Sub(at) > servedFor }
+	maps.DeleteFunc(nr.served, old)
+	maps.DeleteFunc(nr.whole, old)
+	maps.DeleteFunc(nr.said, func(node string, _ map[string]*ingressv1.RouteStatus) bool {
+		return !slices.ContainsFunc(list, func(n RouterNode) bool { return n.ID == node })
+	})
 }
 
-// RouterServes reports whether the nodes' routers were given a route with a
+// RouterServes reports whether a node's router was given a route with a
 // deployment: what a node's access log says about any other is made up.
-func (e *Engine) RouterServes(route, deployment string) bool {
+func (e *Engine) RouterServes(node, route, deployment string) bool {
 	nr := &e.nodeRoutes
 	nr.mu.Lock()
 	defer nr.mu.Unlock()
-	_, ok := nr.served[route+"\x00"+deployment]
-	return ok
+	key := route + "\x00" + deployment
+	_, carried := nr.served[node+"\x00"+key]
+	_, whole := nr.whole[node]
+	_, ok := nr.served[key]
+	return strings.Count(key, "\x00") == 1 && (carried || whole && ok)
 }
 
 // Front answers what a node's router sends to the server because only the

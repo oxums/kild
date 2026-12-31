@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
@@ -109,6 +110,7 @@ func TestPlanPortHosts(t *testing.T) {
 }
 
 func TestNameStep(t *testing.T) {
+	const berlin = "the public IP address of berlin"
 	for _, c := range []struct {
 		proxied    bool
 		err        error
@@ -116,11 +118,143 @@ func TestNameStep(t *testing.T) {
 	}{
 		{false, nil, "ok", ""},
 		{true, nil, "failed", "websites only"},
-		{false, deploy.ErrNoRecord, "failed", "Add an A record"},
+		{false, deploy.ErrNoRecord, "failed", "Add an A record for it with " + berlin},
 		{true, errors.New("i/o timeout"), "skipped", "i/o timeout"},
 	} {
-		if got := nameStep("tcp.example.com", c.proxied, c.err); got.Result != c.want || !strings.Contains(got.Detail, c.says) || !strings.Contains(got.Name, "tcp.example.com") {
+		if got := nameStep("tcp.example.com", berlin, c.proxied, c.err); got.Result != c.want || !strings.Contains(got.Detail, c.says) || !strings.Contains(got.Name, "tcp.example.com") {
 			t.Errorf("%+v: %+v", c, got)
 		}
+	}
+}
+
+// What a test says about the way from the server that carries a port to the app: only
+// what is known. A port that waits for something else has not lost its app.
+func TestWayStep(t *testing.T) {
+	before, now := time.Now().Add(-time.Minute), time.Now()
+	for _, c := range []struct {
+		st         deploy.RoutePort
+		want, says string
+	}{
+		{deploy.RoutePort{State: deploy.PortListening, Endpoints: 1, LastOKAt: &now, LastErrorAt: &before}, "ok", ""},
+		{deploy.RoutePort{State: deploy.PortListening, Endpoints: 1}, "skipped", "Nobody has connected"},
+		{deploy.RoutePort{State: deploy.PortRefusing, Endpoints: 1, LastOKAt: &before, LastErrorAt: &now, LastError: "connection refused"}, "failed", "connection refused"},
+		{deploy.RoutePort{State: deploy.PortStarting}, "skipped", "not said yet"},
+		{deploy.RoutePort{State: deploy.PortNoReplica}, "failed", "no running replica"},
+		{deploy.RoutePort{State: deploy.PortAsleep}, "failed", "no running replica"},
+	} {
+		c.st.ViaName = "berlin"
+		if got := wayStep(&c.st); got.Name != "berlin gets to the app" || got.Result != c.want || !strings.Contains(got.Detail, c.says) {
+			t.Errorf("%+v: %+v", c.st, got)
+		}
+	}
+}
+
+func probesFor(t *testing.T, settings map[string]any) *portProbes {
+	t.Helper()
+	cfg := config.NewResolver(config.NewMemStore(), nil)
+	for k, v := range settings {
+		if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, k, v, "test"); err != nil {
+			t.Fatal(k, err)
+		}
+	}
+	return newPortProbes(&Server{cfg: cfg})
+}
+
+// A port says that nobody gets to it once a machine failed often enough, and that this holds
+// for everybody only when it does at every machine the port is open on.
+func TestPortVerdict(t *testing.T) {
+	x := probesFor(t, map[string]any{"net.ports.via.failures": 2, "net.ports.via.retry": 30_000, "net.ports.via.check_age": 120_000})
+	k := portKey{"tcp", 25565}
+	at := func(node, state string, fails int) verdict {
+		v := verdict{state: state, why: node + " is shut", fails: fails, at: time.Now().Add(-time.Minute)}
+		x.seen[probeKey{node, k.proto, k.port}] = v
+		return v
+	}
+	is := func(what string, nodes []string, want string, wantAll bool) {
+		t.Helper()
+		why, all := x.verdictOf(k, &openPort{nodes: nodes})
+		if all != wantAll || want == "" && why != "" || !strings.HasPrefix(why, want) {
+			t.Errorf("%s: %q, everywhere: %v", what, why, all)
+		}
+	}
+	both, every := []string{"a", "b"}, 5*time.Minute
+	is("before the first check", nil, "", false)
+	once := at("a", portNotReached, 1)
+	is("a single failure", both, "", false)
+	at("b", portNotReached, 2)
+	is("one of two", both, "b is shut", false)
+	often := at("a", portNotReached, 2)
+	is("both", both, "a is shut", true)
+	fine := at("b", portReached, 0)
+	is("one of two", both, "a is shut", false)
+	at("a", portNotChecked, 2)
+	is("nobody can tell any more", both, "", false)
+
+	for _, c := range []struct { // all of them a minute old
+		what string
+		v    verdict
+		want bool
+	}{{"never", verdict{}, true}, {"failed once", once, true}, {"failed often", often, false}, {"reached", fine, false}, {"nobody could try", verdict{idle: true, at: once.at}, true}} {
+		if got := x.due(c.v, every); got != c.want {
+			t.Errorf("due again after %s: %v", c.what, got)
+		}
+	}
+}
+
+// Nobody takes the checks away from the others: a person has one request at a time, which goes on when
+// they leave, and a check that finds no room gives up without a word about the port.
+func TestChecksInTurn(t *testing.T) {
+	x := probesFor(t, map[string]any{"net.ports.via.check_at_once": 1, "net.ports.via.probe_open": 1000})
+	began := make(chan string, 3)
+	start := func(ctx context.Context, who, what string, until chan struct{}) chan error {
+		ended := make(chan error, 1)
+		go func() {
+			got, err := inTurn(ctx, x, who, func() string {
+				began <- what
+				<-until
+				return what
+			})
+			if err == nil && got != what {
+				err = errors.New("the answer is " + got)
+			}
+			ended <- err
+		}()
+		return ended
+	}
+	first, others := make(chan struct{}), make(chan struct{})
+	close(others)
+	ctx, leave := context.WithCancel(t.Context())
+	left := start(ctx, "ada", "ada's first", first)
+	if got := <-began; got != "ada's first" {
+		t.Fatal(got)
+	}
+	leave()
+	if err := <-left; !errors.Is(err, context.Canceled) {
+		t.Errorf("she left: %v", err)
+	}
+	second := start(t.Context(), "ada", "ada's second", others)
+	if err := <-start(t.Context(), "bob", "bob's", others); err != nil {
+		t.Error(err)
+	}
+	if got := <-began; got != "bob's" {
+		t.Errorf("%s began while her first one goes on", got)
+	}
+	select {
+	case err := <-second:
+		t.Errorf("her second one did not wait: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(first)
+	if err := <-second; err != nil {
+		t.Error(err)
+	}
+
+	x.room("berlin") <- struct{}{}
+	k := probeKey{"berlin", "tcp", 25565}
+	if v := x.try(k); v.state != portNotChecked || !strings.Contains(v.why, "did not begin") {
+		t.Errorf("no room: %+v", v)
+	}
+	if _, ok := x.known(k, time.Hour); ok {
+		t.Error("a check that did not begin is remembered as one")
 	}
 }

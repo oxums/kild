@@ -126,6 +126,27 @@ func TestCopyDuplicate(t *testing.T) {
 	}
 }
 
+// A port number is open only once in this Kild, on whichever server (via, D436). So a copy, or the environment of a
+// pull request, opens none anywhere, and says which ones it left out.
+func TestCopyOpensNoPorts(t *testing.T) {
+	src := fixture(t)
+	src.Resources[apiID].Spec = spec(t, map[string]any{"source": map[string]any{"image": "nginx:1"}, "config": map[string]any{"domains": []any{
+		map[string]any{"kind": "tcp", "host": "tcp.kild.localhost", "port": 25565, "publicPort": 25565, "via": "nd_1"},
+		map[string]any{"kind": "udp", "host": "udp.kild.localhost", "port": 9987, "publicPort": 9987, "via": "nd_1"},
+		map[string]any{"kind": "generated", "host": "api-a1b2.kild.localhost", "port": 80, "via": "cmp_1"}, // the publisher of a website's address (D126), no server
+	}}})
+	for name, o := range map[string]CopyOptions{"copy": {DomainSuffix: "staging"}, "pull request": {DomainSuffix: "pr-1", Fork: true}} {
+		out, notes := Copy(src, o)
+		list, _ := specOf(t, out.Resources[apiID])["config"].(map[string]any)["domains"].([]any)
+		if len(list) != 1 || list[0].(map[string]any)["kind"] != "generated" || list[0].(map[string]any)["via"] != "cmp_1" {
+			t.Errorf("%s: %v", name, list)
+		}
+		if got := noteKinds(notes)[NoteTCPProxy]; len(got) != 3 { // and that of Web
+			t.Errorf("%s: left out without a word: %v", name, got)
+		}
+	}
+}
+
 func TestCopyForkPreview(t *testing.T) {
 	off := false
 	src := fixture(t)

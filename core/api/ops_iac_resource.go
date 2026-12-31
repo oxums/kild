@@ -385,7 +385,7 @@ func (s *Server) iacEnvironment(ctx context.Context, envID string) (*IaCEnvironm
 		return nil, err
 	}
 	doc := domain.WithoutHA(head.Document)
-	body := iac.Export(doc)
+	body := s.exportFile(doc)
 	ids := map[string]string{}
 	for id, k := range domain.EffectiveHostnames(doc) {
 		ids[k] = id
@@ -749,7 +749,9 @@ func (s *Server) iacFill(e *domain.Environment, r *iac.Resource, live *domain.Re
 		v, bad := iacSecret(name, r.Variables[name], have, c.Secrets)
 		r.Variables[name], ps = v, append(ps, bad...)
 	}
-	return append(ps, iacWithin(s.placementProblems(&iac.Body{Resources: map[string]*iac.Resource{c.key: r}}), c.key)...)
+	b := &iac.Body{Resources: map[string]*iac.Resource{c.key: r}}
+	vias := s.viaProblems(b, &domain.Document{Resources: map[string]*domain.Resource{c.key: live}})
+	return append(ps, iacWithin(append(s.placementProblems(b), vias...), c.key)...)
 }
 
 func iacWithin(ps []iac.Problem, key string) []iac.Problem {
@@ -1097,7 +1099,7 @@ func (w *iacWrite) run(ctx context.Context, tx store.Tx) error {
 		c.key = c.rename
 	}
 	if !c.shared && !c.remove {
-		res.State = &IaCResourceState{Key: c.key, ID: pl.id, Resource: iac.Export(pl.Document).Resources[c.key], Managed: rec.view()}
+		res.State = &IaCResourceState{Key: c.key, ID: pl.id, Resource: s.exportFile(pl.Document).Resources[c.key], Managed: rec.view()}
 	}
 	changed := pl.Changed()
 	if c.DryRun {

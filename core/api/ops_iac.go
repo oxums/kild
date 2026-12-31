@@ -329,9 +329,10 @@ func (s *Server) iacPlan(ctx context.Context, ops store.Ops, run *iacRun, in *Ia
 			}
 			live, envID, base = domain.WithoutHA(rev.Document), e.ID, rev.Number // a file knows a group as one database (D360)
 		}
+		vias := s.viaProblems(body, live) // names of servers become ids before anything is compared (ops_ports_via.go, D436)
 		sec := iacSecrets{ctx: ctx, sealer: s.st.Sealer(), ks: ops, projectID: run.project.ID, envID: envID, dry: dry, blind: e != nil && !run.can(authz.Edit, e)}
 		ep, ps := iac.PlanEnv(n, envID, base, live, body, iac.Options{Secrets: sec, Env: in.Env})
-		ps = append(ps, s.placementProblems(body)...) // regions and nodes there are none of (ops_placement.go, D356)
+		ps = append(append(ps, s.placementProblems(body)...), vias...) // regions and nodes there are none of (ops_placement.go, D356)
 		if len(ps) == 0 {
 			if ps, err = s.vmProblems(ctx, ops, envID, body, ep.Document); err != nil { // machines (ops_vms.go, D368)
 				return nil, err
@@ -677,7 +678,7 @@ func (s *Server) iacPull(ctx context.Context, ops store.Ops, p *auth.Principal, 
 		if rev := heads[run.envs[n].ID]; rev != nil {
 			doc = iac.WithoutPlan(domain.WithoutHA(rev.Document))
 		}
-		bodies[n] = iac.Export(doc)
+		bodies[n] = s.exportFile(doc)
 	}
 	chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: run.project.WorkspaceID}, {Scope: config.ScopeProject, ID: run.project.ID}}
 	f, base := iac.PullFile(run.project.Name, bodies, iac.SetBaseEnvironment.Get(s.cfg, chain), nil)

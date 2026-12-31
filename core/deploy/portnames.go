@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -60,6 +61,7 @@ type nameCheck struct {
 
 type portName struct {
 	proxied bool
+	leads   []netip.Addr
 	asked   time.Time
 }
 
@@ -130,6 +132,23 @@ func (e *Engine) NameProxied(host string) bool {
 	return e.names.names[publicName(host)].proxied
 }
 
+// NameLeads are the addresses a public port's host led to when it was looked up
+// last: itself when it is one. None while that is not known.
+func (e *Engine) NameLeads(host string) []netip.Addr {
+	if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		return []netip.Addr{ip.Unmap()}
+	}
+	e.names.mu.Lock()
+	defer e.names.mu.Unlock()
+	return e.names.names[publicName(host)].leads
+}
+
+// IsCloudflare reports whether an address belongs to Cloudflare's proxy.
+func (e *Engine) IsCloudflare(ip netip.Addr) bool {
+	ranges, _ := parseRanges(setCloudflareRanges.Get(e.cfg, config.Instance))
+	return slices.ContainsFunc(ranges, func(p netip.Prefix) bool { return p.Contains(ip.Unmap()) })
+}
+
 // nameRanges are the addresses to compare names with; none: the check is off.
 func (e *Engine) nameRanges() []netip.Prefix {
 	if setNameCheck.Get(e.cfg, config.Instance) <= 0 {
@@ -151,21 +170,26 @@ func (e *Engine) CheckPortName(ctx context.Context, host string) (proxied, check
 		return false, false, nil
 	}
 	addrs, err := e.lookupHost(ctx, h)
-	proxied = err == nil && len(addrs) > 0 && !slices.ContainsFunc(addrs, func(a string) bool {
-		ip, perr := netip.ParseAddr(a)
-		return perr != nil || !slices.ContainsFunc(ranges, func(p netip.Prefix) bool { return p.Contains(ip.Unmap()) })
+	var leads []netip.Addr
+	for _, a := range addrs {
+		if ip, perr := netip.ParseAddr(a); perr == nil {
+			leads = append(leads, ip.Unmap())
+		}
+	}
+	proxied = err == nil && len(leads) > 0 && !slices.ContainsFunc(leads, func(ip netip.Addr) bool {
+		return !slices.ContainsFunc(ranges, func(p netip.Prefix) bool { return p.Contains(ip) })
 	})
 	e.names.mu.Lock()
 	defer e.names.mu.Unlock()
 	if no := (*net.DNSError)(nil); errors.As(err, &no) && no.IsNotFound {
 		err = ErrNoRecord
 	} else if err != nil {
-		proxied = e.names.names[h].proxied // DNS is out of order: what it said before stays
+		proxied, leads = e.names.names[h].proxied, e.names.names[h].leads // DNS is out of order: what it said before stays
 	}
 	if e.names.names == nil {
 		e.names.names = map[string]portName{}
 	}
-	e.names.names[h] = portName{proxied, time.Now()}
+	e.names.names[h] = portName{proxied, leads, time.Now()}
 	return proxied, true, err
 }
 
@@ -213,7 +237,7 @@ func (p *RoutePort) sayProxied(dashboard bool) {
 	if p.State != PortListening {
 		more = " Besides that: " + p.Message
 	}
-	fix := "point the name straight at this server: a DNS record that is \"DNS only\" (grey cloud) with its IP address, and the port open to the internet."
+	fix := "point the name straight at " + cmp.Or(p.ViaName, "this server") + ": a DNS record that is \"DNS only\" (grey cloud) with its IP address, and the port open to the internet."
 	if dashboard {
 		fix = "give ports a name of their own: a DNS record that is \"DNS only\" (grey cloud) with this server's IP address, then kild config set ui.forms.domains.tcp_host <name>."
 	}

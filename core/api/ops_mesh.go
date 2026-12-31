@@ -285,8 +285,11 @@ func (s *Server) nodeImage(node, ref string) (string, error) {
 // ---- what the nodes page shows ----
 
 // nodeWarnings adds what the network between the nodes, the routers and the Internet access rules have to say about one.
-func (s *Server) nodeWarnings(n *nodes.Node) {
+func (s *Server) nodeWarnings(n *nodes.Node, ports map[string][]nodes.CarriedPort) {
 	n.Warnings = append(append(n.Warnings, s.mesh.Warnings(n.ID)...), s.routers.Warnings(n.ID)...)
+	if n.Ports = ports[n.ID]; len(n.Ports) > 0 && n.Drain != nil {
+		n.Warnings = append(n.Warnings, "Draining it does not move the ports that open here, so nobody can connect to them once it is off: "+portNames(n.Ports)+". Open them on another server first: kild ports via <service> <port> <server>")
+	}
 	if why := s.deploy.NodeRulesLate(n.ID); why != "" {
 		n.Warnings = append(n.Warnings, "It does not have the server's changed Internet access rules yet: "+why)
 	}
@@ -295,8 +298,9 @@ func (s *Server) nodeWarnings(n *nodes.Node) {
 // listNodes are the nodes, each with its warnings.
 func (s *Server) listNodes(ctx context.Context) ([]nodes.Node, error) {
 	list, err := s.nodes.List(ctx)
+	ports := s.deploy.CarriedPorts()
 	for i := range list {
-		s.nodeWarnings(&list[i])
+		s.nodeWarnings(&list[i], ports)
 	}
 	return list, err
 }

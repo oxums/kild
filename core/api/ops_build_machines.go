@@ -114,6 +114,9 @@ func (s *Server) roleQuestion(n *nodes.Node, role string) string {
 			say = append(say, "No other machine runs services, so every deployment waits until one does")
 		}
 	}
+	if ports := s.deploy.CarriedPorts()[n.ID]; len(ports) > 0 && !s.nodes.CarriesAs(n.ID, role) {
+		say = append(say, "A machine that only builds carries no ports, so nobody can connect to these any more until they open on another server: "+portNames(ports)+". To keep them there, first run kild nodes set "+n.Name+" --carries-ports on")
+	}
 	return strings.Join(say, ". ")
 }
 
@@ -144,17 +147,21 @@ func (s *Server) setRole(ctx context.Context, ref, role string, confirmed bool) 
 	if n.Server {
 		return s.setServerRole(ctx, role)
 	}
-	return s.nodes.SetRole(ctx, n.ID, role)
+	if err := s.nodes.SetRole(ctx, n.ID, role); err != nil {
+		return err
+	}
+	s.deploy.ResyncRoutes() // whether it carries ports may depend on it
+	return nil
 }
 
 // meshMachines are those with a private network between them. One that only
 // builds needs none and may lack what it takes, unless something from before
-// still runs there.
+// still runs there or an admin lets it carry ports.
 func (s *Server) meshMachines() ([]nodes.Machine, bool) {
 	list, known := s.nodes.Machines()
 	placed := s.nodePlaced.Load()
 	return slices.DeleteFunc(list, func(m nodes.Machine) bool {
-		if !m.OnlyBuilds || placed == nil || !s.fleet.Book.Loaded() || len(s.fleet.Book.On(m.ID)) > 0 {
+		if !m.OnlyBuilds || m.Carries || placed == nil || !s.fleet.Book.Loaded() || len(s.fleet.Book.On(m.ID)) > 0 {
 			return false
 		}
 		for id, boxes := range *placed {

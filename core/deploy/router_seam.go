@@ -25,7 +25,8 @@ type RouteMeta struct {
 	// PortHosts are the names people connect to its public TCP and UDP ports by, by L4 route id (portnames.go).
 	PortHosts map[string]string
 
-	closed map[int]portSay // its public TCP ports, by number (closeRoutes)
+	closed map[int]portSay   // its public TCP ports, by number (closeRoutes)
+	vias   map[string]string // its public ports, by L4 route id → the server its deployment was made with (via.go)
 }
 
 // DecorateRoutes, when set, adds router rules, custom pages, maintenance and

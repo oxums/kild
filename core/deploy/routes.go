@@ -153,7 +153,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		closed[d.ResourceID] = sayPorts(closed[d.ResourceID], d, &snap)
 		meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource), closed: closed[d.ResourceID],
 			Sleeping: d.State == domain.DeploySleeping || meta[d.ResourceID].Sleeping, Paused: d.State == domain.DeployPaused || meta[d.ResourceID].Paused,
-			PortHosts: e.portHosts(&snap, d.ResourceID, d.EnvironmentID, meta[d.ResourceID].PortHosts)}
+			PortHosts: e.portHosts(&snap, d.ResourceID, d.EnvironmentID, meta[d.ResourceID].PortHosts), vias: viaPorts(meta[d.ResourceID].vias, snap.Resource, d.ResourceID)}
 	}
 	for rid, d := range pending {
 		if m, ok := meta[rid]; ok { // something serves (or should: its replicas may be down)
@@ -402,13 +402,20 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 	if RoutesSyncing != nil {
 		RoutesSyncing(ctx, tables, meta)
 	}
-	shut, statuses := closeRoutes(tables, meta) // after RoutesSyncing: the HTTP addresses keep the closed ports
+	shut, statuses := closeRoutes(tables, meta)            // after RoutesSyncing: the HTTP addresses keep the closed ports
+	ports, carried, err := e.splitPorts(ctx, tables, meta) // and those of other servers (via.go)
+	if err != nil {
+		return err
+	}
 	var others []RouterNode
 	if e.routers != nil {
-		others = e.routers.List(ctx) // none on an installation with one machine
+		others = e.routers.List(ctx, slices.Sorted(maps.Keys(ports))) // none on an installation with one machine
 	}
-	e.spanRoutes(tables, len(others) > 0)
+	e.nameCarriers(carried)
+	e.nodeRoutes.note(ports, meta)
+	e.spanRoutes(tables, slices.ContainsFunc(others, func(n RouterNode) bool { return n.Public }))
 	infos := routeInfos(tables, meta)
+	maps.Copy(infos, carried)
 	e.checkNames(infos)
 	maps.Copy(infos, shut)
 	var errs []error
@@ -451,11 +458,13 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 		}
 	}
 	if e.routers != nil {
-		if err := e.syncNodeRouters(ctx, others, tables, meta); err != nil && ctx.Err() == nil {
+		if err := e.syncNodeRouters(ctx, others, tables, meta, ports); err != nil && ctx.Err() == nil {
 			behind = true
 			e.log.Warn("sending the routers on nodes their routes (tried again soon)", "err", err)
 		}
 	}
+	statuses = append(statuses, e.carriedStatuses(carried)...)
+	maps.Copy(infos, carried)
 	e.noteRouteErrors(ctx, infos, statuses)
 	// Only now: until a router has its new table it still sends traffic to the
 	// activator, and one that did not get it goes on doing so.

@@ -3,6 +3,8 @@ package api_test
 import (
 	"net/url"
 	"testing"
+
+	"github.com/lu2000luk/kild/core/config"
 )
 
 // TestDomainHostsUnique (D153): a web host goes to one service in the
@@ -53,6 +55,14 @@ func TestDomainHostsUnique(t *testing.T) {
 	owner.fails(409, "domain_taken", "POST", envB+"/changeset/apply", map[string]any{"deploy": false})
 	if c := check("shop.example.com", b.Environment.ID, webB); c.Available {
 		t.Fatalf("taken by another environment's head: %+v", c)
+	}
+	// Kild's own dashboard through a tunnel: nobody gets its visitors.
+	if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "net.publish.kild.hosts", "cf=kild.example.com", ""); err != nil {
+		t.Fatal(err)
+	}
+	owner.fails(409, "domain_taken", "POST", envA+"/changeset/changes", change(webA, []map[string]any{{"kind": "custom", "host": "Kild.example.com"}}))
+	if c := check("kild.example.com", a.Environment.ID, webA); c.Available || c.Code != "taken" {
+		t.Fatalf("the dashboard's name: %+v", c)
 	}
 	// Unchanged hosts are never re-checked: editing web's port keeps working.
 	owner.ok("POST", envA+"/changeset/changes", change(webA, []map[string]any{{"kind": "custom", "host": "shop.example.com", "targetPort": 9000}}), nil)

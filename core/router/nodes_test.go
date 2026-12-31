@@ -120,6 +120,29 @@ func TestNodeTableHoldsBack(t *testing.T) {
 	}
 }
 
+// TestCarrierGetsNoKeys (D436, edge 16): a machine that carries a port of a service
+// gets that port and nothing else, whatever else is in the port's route.
+func TestCarrierGetsNoKeys(t *testing.T) {
+	port := &ingressv1.L4Route{Id: "res_8:tcp:25565", ResourceId: "res_8", Protocol: "tcp", Port: 25565, ProxyProtocol: true,
+		ServerName: "secret.test", TlsTerminate: true, // of a key-value store's address: no part of a port
+		Endpoints: []*ingressv1.Endpoint{ep("10.1.0.8:5432", "dep_8", "0"), ep("10.2.0.8:5432", "dep_8", "1"), ep("127.0.0.1:9000", "dep_9", "0")}}
+	before := proto.CloneOf(port)
+	got := PortsTable([]*ingressv1.L4Route{port}, nodeA("10.89.255.1:5100"))
+	if !proto.Equal(port, before) {
+		t.Fatal("the server's own route was changed")
+	}
+	want := &ingressv1.RouteSnapshot{ChallengeUpstream: "10.89.255.1:5100", L4Routes: []*ingressv1.L4Route{{Id: "res_8:tcp:25565", ResourceId: "res_8", Protocol: "tcp", Port: 25565, ProxyProtocol: true,
+		Endpoints: []*ingressv1.Endpoint{ep("10.1.0.8:5432", "dep_8", "0"), ep("10.2.0.8:5432", "dep_8", "1")}}}}
+	want.L4Routes[0].Endpoints[1].Weight = 100 // the one on this machine first
+	if !proto.Equal(got, want) {
+		t.Fatalf("got  %v\nwant %v", got, want)
+	}
+	WithCertificates(got, []*ingressv1.HostCertificate{{Hosts: []string{"secret.test", "*.test"}, PrivateKeyPem: "KEY"}})
+	if len(WantsCertificate(got)) != 0 || len(got.Certificates) != 0 {
+		t.Fatalf("the machine got a certificate: %v", got.Certificates)
+	}
+}
+
 // A private sandbox port is opened with a token, and a node that forwards for
 // it never sees that: the server asks for it (D371). What a service's rules say
 // stays with its route.

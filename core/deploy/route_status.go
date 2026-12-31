@@ -25,8 +25,8 @@ import (
 //
 // Public TCP/UDP ports also get a positive state (RoutePort, D98): listening,
 // no running replica, asleep, the app refusing connections, a name that nobody
-// can connect by (portnames.go), or an error, with
-// what the router saw (L4Status). A change of either is sent as
+// can connect by (portnames.go), nobody from outside getting through (D437), or
+// an error, with what the router saw (L4Status). A change of either is sent as
 // "routes.status" on the environment's topic.
 
 // RouteError is a route of a service its router can't serve.
@@ -38,14 +38,15 @@ type RouteError struct {
 
 // Port states (RoutePort.State).
 const (
-	PortListening = "listening"  // open, and the app answered (or nothing has tried yet)
-	PortNoReplica = "no_replica" // open, but no running replica to send connections to
-	PortAsleep    = "asleep"     // UDP of a sleeping service: nothing wakes it
-	PortStarting  = "starting"   // open, but the service just started and its app does not listen yet (listen.go)
-	PortRefusing  = "refusing"   // open, but the app does not answer: nothing listens, or it refused or timed out the last connection
-	PortProxied   = "proxied"    // open, but its name leads to Cloudflare's proxy or a tunnel, which carry websites only (portnames.go)
-	PortClosed    = "closed"     // closed on purpose: only the service's HTTP addresses reach it (closed_ports.go)
-	PortError     = "error"      // the router can't open it (in use, no privilege, invalid) or can't be reached
+	PortListening   = "listening"   // open, and the app answered (or nothing has tried yet)
+	PortNoReplica   = "no_replica"  // open, but no running replica to send connections to
+	PortAsleep      = "asleep"      // UDP of a sleeping service, or a port another server carries: nothing wakes it
+	PortStarting    = "starting"    // open, but the service just started and its app does not listen yet (listen.go); or another server is opening it (via.go)
+	PortRefusing    = "refusing"    // open, but the app does not answer: nothing listens, or it refused or timed out the last connection
+	PortProxied     = "proxied"     // open, but its name leads to Cloudflare's proxy or a tunnel, which carry websites only (portnames.go)
+	PortUnreachable = "unreachable" // open, but nobody from outside gets to it (D437), or the server that carries it is away
+	PortClosed      = "closed"      // closed on purpose: only the service's HTTP addresses reach it (closed_ports.go)
+	PortError       = "error"       // the router can't open it (in use, no privilege, invalid) or can't be reached
 )
 
 // RoutePort is the state of a public TCP or UDP port of a service, from the
@@ -54,11 +55,14 @@ const (
 type RoutePort struct {
 	Kind            string     `json:"kind" enum:"tcp,udp"`
 	Port            int        `json:"port" doc:"The public port."`
-	State           string     `json:"state" enum:"listening,no_replica,asleep,starting,refusing,proxied,closed,error" doc:"listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); starting: open, the service started and its app does not listen yet (it turns to listening by itself); refusing: open, but the app does not answer (nothing listens for longer than the health check timeout or since it stopped listening, or it refused the last connection); proxied: open, but nobody can connect by its name, which leads to Cloudflare's proxy or a tunnel (websites only); closed: closed on purpose, only the service's HTTP addresses reach it; error: not open, or the router can't be reached."`
+	State           string     `json:"state" enum:"listening,no_replica,asleep,starting,refusing,proxied,unreachable,closed,error" doc:"listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's port that nothing wakes it by (UDP, or a port that another server carries); starting: open, the service started and its app does not listen yet, or the server it goes through is opening it (it turns to listening by itself); refusing: open, but the app does not answer (nothing listens for longer than the health check timeout or since it stopped listening, or it refused the last connection); proxied: open, but nobody can connect by its name, which leads to Cloudflare's proxy or a tunnel (websites only); unreachable: nobody from outside gets to it, another server tried or the server it goes through is away; closed: closed on purpose, only the service's HTTP addresses reach it; error: not open, or the router can't be reached."`
 	Message         string     `json:"message" doc:"What is happening, why, and how to fix it."`
+	Via             string     `json:"via,omitempty" doc:"The server the port is open on instead of this one: a node's id (config.domains, via). Missing: this server, and the nodes that accept public traffic."`
+	ViaName         string     `json:"viaName,omitempty" doc:"Its name."`
+	Address         string     `json:"address,omitempty" doc:"Where people connect, host:port. Missing while Kild does not know that server's public address."`
 	NameShared      bool       `json:"nameShared,omitempty" doc:"Only when proxied: the name is also the one Kild itself is opened at, so its DNS record has to stay and ports need a name of their own (ui.forms.domains.tcp_host)."`
-	AppState        string     `json:"appState,omitempty" enum:"listening,starting,refusing" doc:"Only when proxied: what the state would be if its name led here."`
-	AppMessage      string     `json:"appMessage,omitempty" doc:"Only when proxied: the message of appState."`
+	AppState        string     `json:"appState,omitempty" enum:"listening,starting,refusing" doc:"Only when proxied or unreachable: what the state would be if people got to it."`
+	AppMessage      string     `json:"appMessage,omitempty" doc:"Only when proxied or unreachable: the message of appState."`
 	Endpoints       int        `json:"endpoints" doc:"Running replicas behind the port."`
 	ListenAddresses []string   `json:"listenAddresses,omitempty" doc:"Where the router listens (0.0.0.0:p and [::]:p)."`
 	LastError       string     `json:"lastError,omitempty" doc:"The last failed connection from the router to the app."`
@@ -85,6 +89,7 @@ type RouteStatusEvent struct {
 
 type routeInfo struct {
 	resID, envID string
+	name         string // tcp, udp: the service's
 	kind         string
 	port         int
 	router       string
@@ -95,6 +100,12 @@ type routeInfo struct {
 	host         string   // tcp, udp: the name people connect by
 	appPort      int      // tcp: the port of the app behind it
 	deployments  []string // whose replicas those are
+
+	via, viaName string // the server that carries it (via.go), "" for this one
+	out          string // why that carries nothing now
+	opening      bool   // it has said nothing of the port yet
+	trouble      string // why its router does not do as it is told
+	onlyHere     bool   // what runs behind it answers on this machine alone
 }
 
 // routeInfos maps every route id of tables to its service and port.
@@ -116,7 +127,7 @@ func routeInfos(tables map[string]*ingressv1.RouteSnapshot, meta map[string]Rout
 
 // l4Info is a public port and the replicas its route sends connections to.
 func l4Info(router string, rt *ingressv1.L4Route, m RouteMeta) routeInfo {
-	in := routeInfo{resID: rt.ResourceId, envID: m.EnvironmentID, kind: rt.Protocol, port: int(rt.Port), router: router, proxyProto: rt.ProxyProtocol}
+	in := routeInfo{resID: rt.ResourceId, envID: m.EnvironmentID, name: m.Name, kind: rt.Protocol, port: int(rt.Port), router: router, proxyProto: rt.ProxyProtocol}
 	for _, e := range rt.Endpoints {
 		in.upstreams = append(in.upstreams, e.Address)
 		if !slices.Contains(in.deployments, e.DeploymentId) {
@@ -167,7 +178,14 @@ func unreachable(router string, t *ingressv1.RouteSnapshot, cause error) []*ingr
 // what the app's port says itself (listen.go), and heard until when the router's
 // failed connections are out of date.
 func portOf(in routeInfo, st *ingressv1.RouteStatus, now time.Time, phase listenPhase, heard time.Time) RoutePort {
-	p := RoutePort{Kind: in.kind, Port: in.port, Router: in.router, CheckedAt: now, ProxyProtocol: in.proxyProto, upstreams: in.upstreams, deployments: in.deployments, host: in.host}
+	p := RoutePort{Kind: in.kind, Port: in.port, Router: in.router, CheckedAt: now, ProxyProtocol: in.proxyProto, upstreams: in.upstreams, deployments: in.deployments, host: in.host, Via: in.via, ViaName: in.viaName}
+	router := "The router"
+	if in.via != "" {
+		router += " of " + in.viaName
+	}
+	if in.host != "" {
+		p.Address = net.JoinHostPort(in.host, strconv.Itoa(in.port))
+	}
 	at := func(ms int64) *time.Time {
 		if ms <= 0 {
 			return nil
@@ -190,34 +208,49 @@ func portOf(in routeInfo, st *ingressv1.RouteStatus, now time.Time, phase listen
 	case in.closed:
 		p.State = PortClosed
 		p.Message = fmt.Sprintf("Closed: nothing listens on TCP port %d of this server. Only the service's HTTP addresses reach it, with kild-tcp. The port stays this service's; open it again in its Settings › Networking.", in.port)
+	case in.out != "":
+		p.State = PortUnreachable
+		p.Message = fmt.Sprintf("%s To open the port elsewhere: %s <server>, or --here for the server Kild itself runs on.", in.out, in.openedBy())
+	case in.opening && in.trouble != "":
+		p.State = PortError
+		p.Message = fmt.Sprintf("%s could not open %s port %d yet. %s. Kild tries again by itself; the server's page says more: kild nodes show %s", in.viaName, up, in.port, strings.TrimSuffix(in.trouble, "."), in.viaName)
+	case in.opening:
+		p.State = PortStarting
+		p.Message = fmt.Sprintf("%s is opening %s port %d. This takes a few seconds the first time, while its router starts.", in.viaName, up, in.port)
 	case st.State == ingressv1.RouteState_ROUTE_STATE_ERROR:
 		p.State, p.Message = PortError, st.Message
+	case p.Endpoints == 0 && !st.UpstreamHealthy && in.asleep && in.kind == "tcp" && in.via != "": // the activator only answers on this server
+		p.State = PortAsleep
+		p.Message = fmt.Sprintf("The service is asleep, and a connection through %s does not wake it. Start it from its menu, or turn sleeping off in its Settings › Sleep.", in.viaName)
+	case p.Endpoints == 0 && !st.UpstreamHealthy && in.onlyHere:
+		p.State = PortError
+		p.Message = fmt.Sprintf("%s listens on %s port %d, but it cannot reach the service: what runs it answers only on the server Kild itself is on. Open the port there instead: %s --here", router, up, in.port, in.openedBy())
 	case p.Endpoints == 0 && !st.UpstreamHealthy && in.asleep:
 		p.State = PortAsleep
 		p.Message = "The service is asleep and nothing wakes it from UDP (only web requests and TCP connections do). Start it from its menu, or turn sleeping off in its Settings › Sleep."
 	case p.Endpoints == 0 && !st.UpstreamHealthy:
 		p.State = PortNoReplica
-		p.Message = fmt.Sprintf("The router listens on %s port %d, but no replica of the service is running to send connections to, so they are closed at once. "+
-			"Check the service's latest deployment and its logs (crashed, stopped, or still starting).", up, in.port)
+		p.Message = fmt.Sprintf("%s listens on %s port %d, but no replica of the service is running to send connections to, so they are closed at once. "+
+			"Check the service's latest deployment and its logs (crashed, stopped, or still starting).", router, up, in.port)
 	case phase == phaseStarting:
 		p.State = PortStarting
-		p.Message = fmt.Sprintf("The router listens on %s port %d, but nothing listens on port %d in the service yet: it is still starting. "+
-			"This is usual while an app loads, and the port answers by itself once it is done. Its logs say how far it is.", up, in.port, in.appPort)
+		p.Message = fmt.Sprintf("%s listens on %s port %d, but nothing listens on port %d in the service yet: it is still starting. "+
+			"This is usual while an app loads, and the port answers by itself once it is done. Its logs say how far it is.", router, up, in.port, in.appPort)
 	case phase == phaseOverdue || phase == phaseStopped:
 		p.State = PortRefusing
 		what := fmt.Sprintf("nothing listens on port %d in the service, though it started a while ago", in.appPort)
 		if phase == phaseStopped {
 			what = fmt.Sprintf("nothing listens on port %d in the service any more, though its process still runs", in.appPort)
 		}
-		p.Message = fmt.Sprintf("The router listens on %s port %d, but %s. Make sure the app listens on that port on 0.0.0.0 (all interfaces), not 127.0.0.1, "+
-			"and read the end of its logs. The port answers by itself once the app does.", up, in.port, what)
+		p.Message = fmt.Sprintf("%s listens on %s port %d, but %s. Make sure the app listens on that port on 0.0.0.0 (all interfaces), not 127.0.0.1, "+
+			"and read the end of its logs. The port answers by itself once the app does.", router, up, in.port, what)
 	case p.LastErrorAt != nil && (p.LastOKAt == nil || p.LastErrorAt.After(*p.LastOKAt)):
 		p.State = PortRefusing
-		p.Message = fmt.Sprintf("The router listens on %s port %d, but the app refused the last connection (%s). "+
-			"Make sure it listens on its port on 0.0.0.0 (all interfaces), not 127.0.0.1, and has finished starting; its logs show the connections that failed.", up, in.port, p.LastError)
+		p.Message = fmt.Sprintf("%s listens on %s port %d, but the app refused the last connection (%s). "+
+			"Make sure it listens on its port on 0.0.0.0 (all interfaces), not 127.0.0.1, and has finished starting; its logs show the connections that failed.", router, up, in.port, p.LastError)
 	default:
 		p.State = PortListening
-		p.Message = fmt.Sprintf("Open: the router listens on %s port %d", up, in.port)
+		p.Message = fmt.Sprintf("Open: the%s listens on %s port %d", strings.TrimPrefix(router, "The"), up, in.port)
 		if len(p.ListenAddresses) > 0 {
 			p.Message += " (" + strings.Join(p.ListenAddresses, ", ") + ")"
 		}
@@ -226,6 +259,9 @@ func portOf(in routeInfo, st *ingressv1.RouteStatus, now time.Time, phase listen
 		} else {
 			p.Message += "; no connection has reached the app yet."
 		}
+	}
+	if in.via != "" && in.host == "" && in.out == "" && !in.opening {
+		p.Message += fmt.Sprintf(" Kild does not know at which address people reach %s; an admin can name it: kild nodes set %s --address <its public IP>", in.viaName, in.viaName)
 	}
 	return p
 }
@@ -245,8 +281,18 @@ func (e *Engine) noteRouteErrors(ctx context.Context, infos map[string]routeInfo
 		}
 		if in.kind == "tcp" || in.kind == "udp" {
 			p := e.listen.judge(in, st, now)
-			if (p.State == PortListening || p.State == PortStarting || p.State == PortRefusing) && e.NameProxied(p.host) {
-				p.sayProxied(p.host == config.PublicHost(e.cfg))
+			if !in.opening && (p.State == PortListening || p.State == PortStarting || p.State == PortRefusing) {
+				if e.NameProxied(p.host) {
+					p.sayProxied(p.host == config.PublicHost(e.cfg))
+				} else if e.routers != nil {
+					switch why, everywhere := e.routers.Unreached(p); {
+					case why == "":
+					case everywhere:
+						p.AppState, p.AppMessage, p.State, p.Message = p.State, p.Message, PortUnreachable, why
+					default:
+						p.Message += " But not everybody gets to it. " + why
+					}
+				}
 			}
 			ports[in.resID] = append(ports[in.resID], p)
 			envOf[in.resID] = in.envID
@@ -308,6 +354,7 @@ func samePorts(a, b []RoutePort) bool {
 	return slices.EqualFunc(a, b, func(x, y RoutePort) bool {
 		return x.Kind == y.Kind && x.Port == y.Port && x.State == y.State && x.Message == y.Message && x.Endpoints == y.Endpoints &&
 			x.LastError == y.LastError && x.ProxyProtocol == y.ProxyProtocol && slices.Equal(x.ListenAddresses, y.ListenAddresses) &&
+			x.Via == y.Via && x.ViaName == y.ViaName && x.Address == y.Address &&
 			(x.LastOKAt == nil) == (y.LastOKAt == nil)
 	})
 }

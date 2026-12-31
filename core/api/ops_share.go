@@ -205,28 +205,33 @@ func (s *Server) registerShares() {
 		})
 }
 
-// hostTaken reports whether a host serves something already (D153), or is a
-// TCP address's, which no router may have a route for just now.
-func (s *Server) hostTaken(ctx context.Context, host string) (bool, error) {
+// servedHosts are the names that lead to something on this server now, and those
+// of TCP addresses, which no router may have a route for just now.
+func (s *Server) servedHosts(ctx context.Context) (map[string]bool, error) {
+	out := map[string]bool{}
 	tcp, err := tcphttp.HostOwners(ctx, s.st)
 	if err != nil {
-		return false, fmt.Errorf("check the host: %w", err)
+		return nil, fmt.Errorf("check which names TCP addresses have: %w", err)
 	}
-	if tcp[strings.ToLower(host)] != nil {
-		return true, nil
+	for h := range tcp {
+		out[hostKey(h)] = true
 	}
 	tables, err := s.deploy.RouteTables(ctx)
 	if err != nil {
-		return false, fmt.Errorf("check the share host: %w", err)
+		return nil, fmt.Errorf("check which names lead somewhere: %w", err)
 	}
 	for _, t := range tables {
 		for _, r := range t.HttpRoutes {
 			for _, h := range r.Hosts {
-				if strings.EqualFold(h, host) {
-					return true, nil
-				}
+				out[hostKey(h)] = true
 			}
 		}
 	}
-	return false, nil
+	return out, nil
+}
+
+// hostTaken reports whether a host serves something already (D153).
+func (s *Server) hostTaken(ctx context.Context, host string) (bool, error) {
+	served, err := s.servedHosts(ctx)
+	return served[hostKey(host)], err
 }

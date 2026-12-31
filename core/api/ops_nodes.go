@@ -61,6 +61,9 @@ func (s *Server) newNodes() *nodes.Service {
 			s.forgetRegistryLogin(e.SubjectID)
 			s.mesh.Kick() // who is there, or how it can be reached, may be different now
 			s.builders.Kick()
+			if !s.nodes.Away(e.SubjectID) { // one that is back may still have ports open that it lost meanwhile; one that is gone leaves DNS
+				s.deploy.ResyncRoutes()
+			}
 		},
 		Host: s.nodeHost, Proxied: s.nodeProxied, Public: s.nodePublic, Inspect: s.inspectNode, Machine: agent.MachineHash,
 		Own: func() []string {
@@ -113,6 +116,7 @@ func (s *Server) startNodes(ctx context.Context) {
 	if err := s.mesh.Start(ctx); err != nil {
 		s.log.Error("the network between nodes stays as it is until kild restarts", "err", err)
 	}
+	s.wg.Go(func() { s.probes.run(ctx) }) // whether people outside get to the public ports (port_probes.go)
 }
 
 // nodeHost is where machines most likely reach this server: the dashboard's
@@ -956,7 +960,7 @@ func (s *Server) nodesAdmin(ctx context.Context, act authz.Action) (context.Cont
 
 func (s *Server) serverNode() nodes.Node {
 	f, u := agent.ThisMachine(cmp.Or(s.dataDir, "."))
-	return nodes.Node{ID: nodes.ServerID, Name: nodes.ServerID, Server: true, Role: s.serverRole(), Region: placement.SetServerRegion.Get(s.cfg, config.Instance), Public: true, PublicAddresses: []string{}, State: nodes.StateReady, Usable: true, Facts: nodes.FactsOf(f), Usage: nodes.UsageOf(u),
+	return nodes.Node{ID: nodes.ServerID, Name: nodes.ServerID, Server: true, Role: s.serverRole(), Region: placement.SetServerRegion.Get(s.cfg, config.Instance), Public: true, CarriesPorts: true, PublicAddresses: []string{}, State: nodes.StateReady, Usable: true, Facts: nodes.FactsOf(f), Usage: nodes.UsageOf(u),
 		Checks: []nodes.Check{}, Steps: []nodes.Step{}, Warnings: []string{}, Work: []nodes.Work{}}
 }
 
@@ -1035,7 +1039,7 @@ func (s *Server) registerNodes() {
 		if err != nil {
 			return nil, s.fail(err)
 		}
-		s.nodeWarnings(n)
+		s.nodeWarnings(n, s.deploy.CarriedPorts())
 		if c, ok := s.routers.Check(n.ID, n.Public, firstAddresses(n)); ok {
 			n.Checks = append(n.Checks, c)
 		}
@@ -1187,6 +1191,9 @@ func (s *Server) registerNodes() {
 			Region          *string   `json:"region,omitempty" maxLength:"40" doc:"Which region it counts for, like eu-west: services can ask for replicas per region. Empty text: none."`
 			Public          *bool     `json:"public,omitempty" doc:"It serves public traffic: a router runs there with the certificates of the names it serves, and its address is published. Only for machines you trust with those."`
 			PublicAddresses *[]string `json:"publicAddresses,omitempty" maxItems:"10" doc:"Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP or Tailscale."`
+			CarriesPorts    *bool     `json:"carriesPorts,omitempty" doc:"TCP and UDP ports of services that run on other machines may open on it. Off closes those that do, and asks first (428)."`
+			PortName        *string   `json:"portName,omitempty" maxLength:"253" doc:"The name people connect to those ports by, such as tcp.example.com. You make its DNS record. Empty text: the one Kild makes, else its address."`
+			Confirm         bool      `json:"confirm,omitempty" doc:"Required when ports of services open on it and people could not connect by the address they have any more, or at all."`
 			Via             string    `json:"via,omitempty" enum:"tcp,http,tailscale" doc:"Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP or Tailscale is blocked takes http the next time it asks."`
 			Server          string    `json:"server,omitempty" maxLength:"300" doc:"For tcp: an address of this server that the node reaches directly. Needed behind a tunnel or proxy (422 address_needed names this server's own)."`
 			Keep            bool      `json:"keep,omitempty" doc:"Use that address for the next nodes too (the setting cluster.advertise). Only once the node connects by it: 409 for one that is away."`
@@ -1201,7 +1208,7 @@ func (s *Server) registerNodes() {
 			if err == nil && in.Body.Keep { // it writes a setting, and those ask for this (settingTarget)
 				err = s.Auth.Lasting(principalFrom(ctx))
 			}
-			if err == nil && in.ID == nodes.ServerID && in.Body.Region != nil && in.Body.Name == "" && in.Body.Public == nil && in.Body.PublicAddresses == nil && in.Body.Via+in.Body.Server == "" {
+			if err == nil && in.ID == nodes.ServerID && in.Body.Region != nil && in.Body.Name == "" && in.Body.Public == nil && in.Body.PublicAddresses == nil && in.Body.CarriesPorts == nil && in.Body.PortName == nil && in.Body.Via+in.Body.Server == "" {
 				if err = nodes.CheckRegion(*in.Body.Region); err == nil {
 					err = s.cfg.Set(config.Ref{Scope: config.ScopeInstance}, placement.SetServerRegion.Key, *in.Body.Region, store.Actor(ctx))
 				}
@@ -1209,6 +1216,10 @@ func (s *Server) registerNodes() {
 					return nil, s.fail(err)
 				}
 				return &nodeOut{s.serverNode()}, nil
+			}
+			if err == nil && in.ID == nodes.ServerID && in.Body.PortName != nil {
+				err = problem(http.StatusConflict, "server_machine", "This is the server's own machine",
+					"The name people connect to ports on it by is a setting of its own, not one of a node. Set it: kild config set ui.forms.domains.tcp_host <name>")
 			}
 			if err == nil {
 				err = notServer(in.ID, "renamed or connected another way, and it always serves public traffic")
@@ -1220,15 +1231,29 @@ func (s *Server) registerNodes() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			if name := strings.TrimSpace(in.Body.Name); name != "" && name != n.Name {
+			name := strings.TrimSpace(in.Body.Name)
+			if !in.Body.Confirm {
+				if err := s.confirmPorts(ctx, n, name, in.Body.CarriesPorts, in.Body.PortName); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			if in.Body.Public != nil && *in.Body.Public && !n.Public {
+				web := slices.DeleteFunc(s.deploy.CarriedPorts()[n.ID], func(p nodes.CarriedPort) bool { return p.Kind != "tcp" || p.Port != 80 && p.Port != 443 })
+				if len(web) > 0 {
+					return nil, s.fail(problem(http.StatusConflict, "port_in_use", "Services have the ports for websites",
+						"A server that accepts public traffic needs TCP ports 80 and 443 for websites, and on "+n.Name+" services have them: "+portNames(web)+". Open those on another server first: kild ports via <service> <port>/tcp <server>"))
+				}
+			}
+			if name != "" && name != n.Name {
 				if err := s.nodes.Rename(ctx, n.ID, name); err != nil {
 					return nil, s.fail(err)
 				}
 			}
-			if v := (nodes.Serving{Region: in.Body.Region, Public: in.Body.Public, Addresses: in.Body.PublicAddresses}); v != (nodes.Serving{}) {
+			if v := (nodes.Serving{Region: in.Body.Region, Public: in.Body.Public, Addresses: in.Body.PublicAddresses, CarriesPorts: in.Body.CarriesPorts, PortName: in.Body.PortName}); v != (nodes.Serving{}) {
 				if err := s.nodes.SetServing(ctx, n.ID, v); err != nil {
 					return nil, s.fail(err)
 				}
+				s.deploy.ResyncRoutes() // who may carry ports, and the address people see
 			}
 			if at := strings.TrimSpace(in.Body.Server); in.Body.Via != "" || at != "" { // last: it may fail
 				if err := s.nodes.SetVia(ctx, n.ID, nodes.Via{Via: cmp.Or(in.Body.Via, link.ViaTCP), Server: at, Keep: in.Body.Keep}); err != nil {
@@ -1243,7 +1268,7 @@ func (s *Server) registerNodes() {
 
 	type nodeRoleIn struct {
 		ID      string `path:"id" doc:"A node's id or name, or server."`
-		Confirm bool   `query:"confirm" doc:"Required when the machine begins to build, ends running services, or is the last one for what it stops doing. The answer without it says what that means (428)."`
+		Confirm bool   `query:"confirm" doc:"Required when the machine begins to build, ends running services, closes public ports, or is the last one for what it stops doing. The answer without it says what that means (428)."`
 		Body    struct {
 			Role string `json:"role" enum:"services_and_builds,services,builds" doc:"services: services, databases, crons, sandboxes and dev boxes. builds: images are built there."`
 		}
@@ -1253,6 +1278,7 @@ func (s *Server) registerNodes() {
 		Summary: "Choose what a machine is for",
 		Description: "Running services, building images, or both. An image is built on a machine that may build and has the processor the image is for, else on one that emulates it, and Kild brings it to where it runs. " +
 			"A machine that builds sees the source code, the build secrets and the logins for private base images of what it builds. What runs there stays, and a build there ends as it would have. " +
+			"Public ports of services that run elsewhere close on a machine that only builds, unless carriesPorts is on for it (update-node-settings). " +
 			"For the server's own machine this sets placement.use_server and build.nodes.use_server. In the audit log: node.role."},
 		func(ctx context.Context, in *nodeRoleIn) (*nodeOut, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Manage)
@@ -1299,6 +1325,9 @@ func (s *Server) registerNodes() {
 				if names := workNames(n.Work, func(nodes.Work) bool { return true }); names != "" {
 					what += " with " + names
 				}
+				if ports := s.deploy.CarriedPorts()[n.ID]; len(ports) > 0 {
+					what += " closes the public ports that open on it, so nobody can connect to them until they open on another server: " + portNames(ports) + ". It"
+				}
 				return nil, confirmRequired(what, fmt.Sprintf("?confirm=%s (the node's name)", n.Name))
 			}
 			// Half a removal is worse than a slow one, so a closed page does not stop it.
@@ -1306,6 +1335,7 @@ func (s *Server) registerNodes() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			s.deploy.ResyncRoutes() // the ports that opened there say so
 			out := &nodeRemoveOut{}
 			out.Body.Left = left
 			return out, nil
@@ -1393,6 +1423,9 @@ func (s *Server) registerNodes() {
 					} else {
 						detail += ". In use, and waited for: " + names
 					}
+				}
+				if ports := s.deploy.CarriedPorts()[n.ID]; len(ports) > 0 {
+					detail += ". Public ports that stay open there, and close when you switch it off: " + portNames(ports)
 				}
 				return nil, problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required", detail+". Repeat the request with ?confirm=true.")
 			}

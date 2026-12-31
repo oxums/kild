@@ -29,9 +29,10 @@ import (
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
-// Routers on nodes that accept public traffic (D356): starting and removing
-// them, the door they reach the server through, and which machines the DNS
-// records name. core/deploy/place_routes.go sends them their routes.
+// Routers on nodes that accept public traffic (D356) or carry ports of services
+// that run elsewhere (D436): starting and removing them, the door the first kind
+// reaches the server through, and which machines the DNS records name.
+// core/deploy/place_routes.go sends them their routes.
 
 const nodeRouter = "n/caddy"
 
@@ -40,21 +41,29 @@ type nodeRouters struct {
 	ctx     context.Context // the server's; set by startNodes
 	started time.Time
 
-	mu    sync.Mutex
-	state map[string]*routerState
-	dns   string // what the DNS records were last made for
+	mu     sync.Mutex
+	state  map[string]*routerState
+	listed bool   // a route sync said which nodes carry ports
+	dns    string // what the DNS records were last made for
 }
 
 // routerState is what is known about one node's router since this server started.
 type routerState struct {
 	asked   bool // what the node runs was read since it connected
 	has     bool // it runs a router
+	limited bool // that serves ports only: its setting portsOnly
 	busy    bool
 	tried   time.Time
+	want    bool      // it is to have one, by the newest sync
+	wanted  bool      // and by the one that tried last
 	up      bool      // it has had the newest routes since it connected
 	ok      time.Time // when it last had them
-	err     string
+	fail    string    // why its router is not as it should be
+	err     string    // why it does not have the newest routes
 	leaving time.Time // when it stopped accepting public traffic
+	whole   bool      // it accepts public traffic, or did a moment ago and resolvers still name it
+	carried time.Time // when a port last went through it
+	lately  bool      // that is not long ago: it keeps its router and its name for ports
 }
 
 func newNodeRouters(s *Server) *nodeRouters {
@@ -70,35 +79,57 @@ func (r *nodeRouters) of(id string) *routerState {
 
 // List never waits for a node: what has to be asked or changed there happens
 // beside it, and asks for another sync when it is done.
-func (r *nodeRouters) List(context.Context) []deploy.RouterNode {
-	if !r.s.nodes.Exists() || r.ctx == nil {
+func (r *nodeRouters) List(_ context.Context, carry []string) []deploy.RouterNode {
+	if r.ctx == nil {
+		return nil
+	}
+	if !r.s.nodes.Exists() {
+		r.mu.Lock()
+		had := r.dns != ""
+		r.mu.Unlock()
+		if had { // the last one was removed: its name and its addresses leave DNS
+			r.follow()
+		}
 		return nil
 	}
 	list, known := r.s.nodes.Places()
 	if !known {
 		return nil
 	}
-	on := FlagPlacement.On(r.s.cfg, config.Instance)
-	now := time.Now()
+	on, via := FlagPlacement.On(r.s.cfg, config.Instance), setVia.Get(r.s.cfg, config.Instance)
+	now, grace := time.Now(), 2*placement.SetDNSTTL.Get(r.s.cfg, config.Instance)
 	var out []deploy.RouterNode
 	r.mu.Lock()
+	r.listed = true
 	for _, p := range list {
 		st := r.of(p.ID)
 		if !p.Connected {
-			st.asked, st.has, st.up = false, false, false // it may come back without one
+			st.asked, st.has, st.limited, st.up = false, false, false, false // it may come back without one
+			st.tried = time.Time{}                                           // and is looked at as soon as it is back
 		}
-		public := on && p.Public
+		public, carries := on && p.Public, via && p.Carries && slices.Contains(carry, p.ID)
 		if public {
 			st.leaving = time.Time{}
-			out = append(out, deploy.RouterNode{ID: p.ID, Ready: p.Connected && st.has})
 		} else if st.leaving.IsZero() {
 			st.leaving = now
 		}
-		// A router that is not wanted any more goes once resolvers have forgotten the node's address.
-		drop := !public && st.has && now.Sub(st.leaving) >= 2*placement.SetDNSTTL.Get(r.s.cfg, config.Instance)
-		if p.Connected && !st.busy && (!st.asked || public && !st.has || drop) && now.Sub(st.tried) >= placement.SetRecheck.Get(r.s.cfg, config.Instance) {
-			st.busy, st.tried = true, now
-			r.s.wg.Go(func() { r.tend(r.ctx, p.ID, public, drop) })
+		if carries {
+			st.carried = now
+		}
+		st.whole = public || st.whole && now.Sub(st.leaving) < grace
+		st.lately = now.Sub(st.carried) < grace // after its last port it gets a table without one first
+		if public || st.lately {
+			out = append(out, deploy.RouterNode{ID: p.ID, Ready: p.Connected && st.has, Public: st.whole && !st.limited, Carries: carries})
+		}
+		// A router that is not wanted any more goes once resolvers have forgotten the node's address, one for ports only at once.
+		want, gone, left := public || carries, !public && !st.lately, now.Sub(st.leaving) >= grace
+		drop := gone && st.has && (st.limited || left)
+		st.want = want
+		due := want && !st.wanted || now.Sub(st.tried) >= placement.SetRecheck.Get(r.s.cfg, config.Instance) // the first port opens at once, a try that failed waits
+		if p.Connected && !st.busy && (!st.asked || want && (!st.has || st.limited == st.whole) || drop) && due {
+			st.busy, st.tried, st.wanted = true, now, want
+			limited := !st.whole
+			r.s.wg.Go(func() { r.tend(r.ctx, p.ID, want, limited, gone, left) })
 		}
 	}
 	maps.DeleteFunc(r.state, func(id string, _ *routerState) bool {
@@ -109,54 +140,78 @@ func (r *nodeRouters) List(context.Context) []deploy.RouterNode {
 	return out
 }
 
-// tend reads whether a node runs a router, and starts or removes it.
-func (r *nodeRouters) tend(ctx context.Context, id string, want, drop bool) {
+// portsOnly is the setting of a node's router that serves no websites.
+const portsOnly = "portsOnly"
+
+// tend reads whether a node runs a router, and starts, changes or removes it.
+// limited: it is to serve ports only. gone: no port goes through it any more and no
+// website, left: resolvers forgot its address, too. A node that was away when that
+// happened still has its ports open, so the first look closes them.
+func (r *nodeRouters) tend(ctx context.Context, id string, want, limited, gone, left bool) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	c := agent.Over(r.s.nodes.Client(id))
-	has := false
+	has, is, cfg := false, false, map[string]any{}
 	list, err := r.s.nodeInstances(ctx, c)
 	for _, ci := range list {
-		has = has || ci.Name == deploy.RouterInstance && ci.Component == nodeRouter
+		if ci.Name == deploy.RouterInstance && ci.Component == nodeRouter {
+			has = true
+			_ = json.Unmarshal(ci.Config, &cfg)
+			is, _ = cfg[portsOnly].(bool)
+		}
 	}
 	switch {
 	case err != nil:
-	case want && !has:
-		if _, err = c.PutComponent(ctx, deploy.RouterInstance, nodeRouter, r.config(ctx)); err == nil {
-			has = true
-			r.s.log.Info("started the router on a node", "node", r.s.nodes.Name(id))
+	case want && (!has || is != limited): // an admin may have changed other settings of one that runs
+		if !has {
+			cfg = r.config(ctx)
 		}
-	case has && drop:
+		if delete(cfg, portsOnly); limited {
+			cfg[portsOnly] = true
+		}
+		if _, err = c.PutComponent(ctx, deploy.RouterInstance, nodeRouter, mustJSON(cfg)); err == nil {
+			has, is = true, limited
+			r.s.log.Info("started the router on a node", "node", r.s.nodes.Name(id), "ports_only", limited)
+		}
+	case has && gone && (is || left):
 		if err = c.DeleteComponent(ctx, deploy.RouterInstance); err == nil { // its certificates go with it
-			has = false
+			has, is = false, false
 			r.s.log.Info("removed the router from a node that no longer accepts public traffic", "node", r.s.nodes.Name(id))
 		}
 	}
 	r.mu.Lock()
 	st := r.of(id)
-	was := st.err
-	st.busy, st.asked, st.has, st.err = false, err == nil, has, ""
-	if err != nil && want {
-		st.err = "Its router did not start: " + nodes.Clean(deploy.ConnectMsg(err), 400)
+	was := st.fail
+	if st.limited && !is { // from now on it is to serve websites too, and has served none
+		st.up, st.ok = false, time.Time{}
 	}
-	changed := was != st.err
+	st.busy, st.asked, st.has, st.limited, st.fail = false, err == nil, has, is, ""
+	if err != nil && want {
+		st.fail = "Its router did not start: " + nodes.Clean(deploy.ConnectMsg(err), 400)
+		if has {
+			st.fail = "Its router cannot open the ports for websites: " + nodes.Clean(deploy.ConnectMsg(err), 400)
+		}
+	}
+	changed, again := was != st.fail, has || st.want && !want // it gets its table, also one without ports; or it is wanted only since this began
 	r.mu.Unlock()
 	if changed {
 		r.changed(id)
 	}
-	if want && has {
+	if again {
 		r.s.deploy.ResyncRoutes()
 	}
 }
 
 // config is what a node's router starts with: the names the server's own serves over plain HTTP. The rest is its defaults, and an admin's to change.
-func (r *nodeRouters) config(ctx context.Context) []byte {
+func (r *nodeRouters) config(ctx context.Context) map[string]any {
 	var own struct {
-		Plain []string `json:"plainHttpSuffixes,omitempty"`
+		Plain []string `json:"plainHttpSuffixes"`
 	}
-	r.ownRouter(ctx, &own)
-	raw, _ := json.Marshal(own)
-	return raw
+	cfg := map[string]any{}
+	if r.ownRouter(ctx, &own); len(own.Plain) > 0 {
+		cfg["plainHttpSuffixes"] = own.Plain
+	}
+	return cfg
 }
 
 // ownRouter reads the configuration of the server's default router.
@@ -230,12 +285,12 @@ var outOfService = time.Unix(0, 0)
 // Machines are the nodes the DNS records should name, and since when each does
 // not answer. false until that is known after a start: no record changes before.
 func (r *nodeRouters) Machines() ([]dns.Machine, bool) {
-	if !r.s.nodes.Exists() || !FlagPlacement.On(r.s.cfg, config.Instance) {
+	if !FlagPlacement.On(r.s.cfg, config.Instance) {
 		return nil, true
 	}
 	list, known := r.s.nodes.Places()
-	if !known {
-		return nil, false
+	if len(list) == 0 || !known { // a list that could not be read is not an empty one
+		return nil, known
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -252,7 +307,7 @@ func (r *nodeRouters) Machines() ([]dns.Machine, bool) {
 		st := r.of(p.ID)
 		m := dns.Machine{Addresses: p.Addresses}
 		switch {
-		case p.Connected && st.up:
+		case p.Connected && st.up && !st.limited:
 		case st.ok.IsZero() && early:
 			return nil, false
 		case p.Connected || st.ok.IsZero(): // it is back, and its router may still send visitors to what was replaced
@@ -274,7 +329,9 @@ func (r *nodeRouters) follow() {
 		return
 	}
 	list, ok := r.Machines()
-	key := fmt.Sprint(list) // with since when each is silent: core/dns waits for the rest
+	carriers, all := r.Carriers()
+	ok = ok && all
+	key := fmt.Sprint(list, carriers) // with since when each is silent: core/dns waits for the rest
 	r.mu.Lock()
 	changed := ok && r.dns != key
 	if ok {
@@ -325,15 +382,15 @@ func firstAddresses(n *nodes.Node) []string {
 // routerServes keeps a node's router from writing access logs of services it does not serve.
 func (s *Server) routerServes(router, route, deployment string) bool {
 	node, _, ok := deploy.ParseAgentID(router)
-	return !ok || node == "" || s.deploy.RouterServes(route, deployment)
+	return !ok || node == "" || s.deploy.RouterServes(node, route, deployment)
 }
 
 // Warnings are what a node's page says about its router.
 func (r *nodeRouters) Warnings(id string) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if st := r.state[id]; st != nil && st.err != "" && st.leaving.IsZero() {
-		return []string{st.err}
+	if st := r.state[id]; st != nil && cmp.Or(st.fail, st.err) != "" && (st.leaving.IsZero() || st.lately) {
+		return []string{cmp.Or(st.fail, st.err)}
 	}
 	return nil
 }
@@ -346,11 +403,11 @@ func (r *nodeRouters) Check(id string, public bool, addresses []string) (nodes.C
 	r.mu.Lock()
 	st := *r.of(id)
 	r.mu.Unlock()
-	c := nodes.Check{Step: "network", Name: "public traffic", OK: st.up}
+	c := nodes.Check{Step: "network", Name: "public traffic", OK: st.up && !st.limited}
 	where := strings.Join(addresses, ", ")
 	switch {
-	case !st.up:
-		c.Fix = cmp.Or(st.err, "Its router is being set up")
+	case !c.OK:
+		c.Fix = cmp.Or(st.fail, st.err, "Its router is being set up")
 	case where == "":
 		c.OK, c.Fix = false, "Kild does not know which address visitors reach this node at. Give it one: kild nodes set "+r.s.nodes.Name(id)+" --address <public IP>"
 	case dns.SetAutoZone.Get(r.s.cfg, config.Instance) == "":

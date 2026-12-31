@@ -75,6 +75,8 @@ func hostShapeOK(h string, wildcard bool) bool {
 // ownerWords names who has a host, without naming another project's services.
 func ownerWords(o hostOwner, e *domain.Environment, envs map[string]*domain.Environment) string {
 	switch oe := envs[o.env]; {
+	case o.env == "":
+		return o.name
 	case o.env == e.ID:
 		return "“" + o.name + "” in this environment"
 	case oe != nil && oe.ProjectID == e.ProjectID:
@@ -83,20 +85,37 @@ func ownerWords(o hostOwner, e *domain.Environment, envs map[string]*domain.Envi
 	return "a service in another project on this server"
 }
 
-// tcpHosts adds the hosts of TCP addresses (D324), so no domain takes one:
-// its service would be sent the sign-ins of the address's clients.
-func tcpHosts(ctx context.Context, ops store.Ops, used map[string]hostOwner) error {
+// otherHosts adds the hosts that no document gives out, so no domain takes one.
+// Of a TCP address (D324): its service would be sent the sign-ins of the address's
+// clients. A server's own, by which people reach the ports it carries (D436):
+// they would be the service's. And Kild's own through a tunnel.
+func (s *Server) otherHosts(ctx context.Context, ops store.Ops, used map[string]hostOwner) error {
 	list, err := tcphttp.HostOwners(ctx, ops)
+	if err != nil {
+		return err
+	}
 	for h, a := range list {
 		used[hostKey(h)] = hostOwner{a.EnvironmentID, tcphttp.RoutePrefix + a.ID, "TCP address " + a.ID}
 	}
-	return err
+	names, err := s.routers.names(ctx)
+	if err != nil {
+		return err
+	}
+	for h, node := range names {
+		used[h] = hostOwner{name: "the server " + node + " (people reach the ports it carries by that name; an admin can give it another: kild nodes set " + node + " --port-name <host>)"}
+	}
+	if s.deploy != nil {
+		for _, h := range s.deploy.SelfHosts() {
+			used[hostKey(h.Host)] = hostOwner{name: "Kild's own dashboard (net.publish.kild.hosts)"}
+		}
+	}
+	return nil
 }
 
 // usedHosts is every web host of the other environments' heads and of doc
-// (this environment's draft or head), and of TCP addresses, but not resource
-// id's own.
-func usedHosts(ctx context.Context, ops store.Ops, e *domain.Environment, doc *domain.Document, id string) (map[string]hostOwner, map[string]*domain.Environment, error) {
+// (this environment's draft or head), and those no document has, but not
+// resource id's own.
+func (s *Server) usedHosts(ctx context.Context, ops store.Ops, e *domain.Environment, doc *domain.Document, id string) (map[string]hostOwner, map[string]*domain.Environment, error) {
 	heads, envs, err := otherHeads(ctx, ops, e.ID)
 	if err != nil {
 		return nil, nil, err
@@ -110,7 +129,7 @@ func usedHosts(ctx context.Context, ops store.Ops, e *domain.Environment, doc *d
 			used[h] = o
 		}
 	})
-	return used, envs, tcpHosts(ctx, ops, used)
+	return used, envs, s.otherHosts(ctx, ops, used)
 }
 
 // prepareHosts refuses a domains edit whose new web hosts are malformed or
@@ -145,7 +164,7 @@ func (s *Server) prepareHosts(ctx context.Context, tx store.Tx, e *domain.Enviro
 	if len(fresh) == 0 {
 		return nil
 	}
-	used, envs, err := usedHosts(ctx, tx, e, draft, id)
+	used, envs, err := s.usedHosts(ctx, tx, e, draft, id)
 	if err != nil {
 		return err
 	}
@@ -190,7 +209,7 @@ func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Ops, e *domain
 	for env, h := range heads {
 		hostsOf(h.Document, env, func(h string, o hostOwner) { used[h] = o })
 	}
-	if err := tcpHosts(ctx, tx, used); err != nil {
+	if err := s.otherHosts(ctx, tx, used); err != nil {
 		return err
 	}
 	hosts := make([]string, 0, len(mine))
@@ -228,7 +247,7 @@ func (s *Server) registerDomainAvailability() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "check-domain-available", Method: http.MethodGet, Path: "/v1/domains/available", Tags: []string{"Networking"},
 		Summary: "Check whether a domain is free",
-		Description: "Whether host can be given to a service: a valid name that no other service (in any environment, or your draft), sandbox port, TCP address or Kild's own name has. " +
+		Description: "Whether host can be given to a service: a valid name that no other service (in any environment, or your draft), sandbox port, TCP address, server whose ports people reach by it, or Kild's own name has. " +
 			"Staging and applying enforce the same rule (409 domain_taken). wildcard names the publisher whose wildcard already covers host: such a custom domain needs no DNS record."},
 		func(ctx context.Context, q *in) (*struct{ Body DomainAvailability }, error) {
 			p, err := me(ctx)
@@ -270,7 +289,7 @@ func (s *Server) registerDomainAvailability() {
 					doc = head.Document
 				}
 			}
-			used, envs, err := usedHosts(ctx, s.st, e, doc, q.ResourceID)
+			used, envs, err := s.usedHosts(ctx, s.st, e, doc, q.ResourceID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -278,12 +297,7 @@ func (s *Server) registerDomainAvailability() {
 			if o, ok := used[hostKey(out.Host)]; ok {
 				taken = ownerWords(o, e, envs)
 			} else if s.deploy != nil {
-				for _, h := range s.deploy.SelfHosts() {
-					if hostKey(h.Host) == hostKey(out.Host) {
-						taken = "Kild's own dashboard (net.publish.kild.hosts)"
-					}
-				}
-				if tables, err := s.deploy.RouteTables(ctx); taken == "" && err == nil {
+				if tables, err := s.deploy.RouteTables(ctx); err == nil {
 				scan:
 					for _, t := range tables {
 						for _, r := range t.HttpRoutes {

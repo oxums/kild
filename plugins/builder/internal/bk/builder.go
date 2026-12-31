@@ -75,6 +75,7 @@ type Builder struct {
 	mu      sync.Mutex
 	running int
 
+	unkept    sync.Map // cache folders that could not be stored: until when it is not tried again
 	firstRead sync.Map // caches whose daemon was started to see what is in them
 }
 

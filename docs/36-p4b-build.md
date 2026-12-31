@@ -1946,7 +1946,7 @@ Of the choice between the two ways:
 
 #### `swap`: use swap well, and stop fewer services (D408, D409, D417 to D419, D467, D468)
 
-**State.** Planned 2026-12-30, builder waiting for a free place. Asked for by the owner that day:
+**State.** Part 1 built 2026-12-31, on `check/swap`; parts 2 and 3 follow, 4 and 5 wait for `sleeppause`. Asked for by the owner on 2026-12-30:
 
 > plan adding Swap detection and features like based on memory priority moving to swap is allowed and also in the nodes page the user can right click a node and click Manage swap to choose if kild should use it or leave its management up to the OS (kild will kill containers based on what it thinks the ram is)
 
@@ -1958,7 +1958,7 @@ Of the choice between the two ways:
 
 **What exists, read in the code on 2026-12-30.** `core/deploy/memory.go` turns a priority into `memory.low` and `oom_score_adj`; `memory_pressure.go` puts one service after another to sleep. This is why it does so too often:
 
-1. **Swap is nowhere.** `HostMemory` does not read it. c/docker sets memory plus swap to the limit, so nothing of a service with a limit can go to swap. c/container writes no `memory.swap.max`, so there everything may, critical services too.
+1. **Swap is nowhere.** `HostMemory` does not read it. c/docker and c/container both set memory plus swap to the limit (`docker/spec.go`, `container/spec.go`), so nothing of a service with a limit can go to swap, and of one without a limit everything may, critical services too.
 2. **Little available memory is enough.** `MemAvailable` under 5% counts although nobody waits for memory. Pressure (PSI) is another way to trigger, not a second condition.
 3. **ZFS looks like a full machine.** Its cache is not in `MemAvailable` [arc-meminfo], and Kild uses ZFS for volumes. Such a host can be "out of memory" with gigabytes that would come back.
 4. **The victim is picked by size, not by what it frees.** Among equals the biggest goes. That size is the working set: file cache not used lately is left out (`core/telemetry/cgroup`), but cache in use is still in it, and the kernel takes that back anyway.
@@ -1989,7 +1989,7 @@ Of the choice between the two ways:
   - Pain that comes from one service at its own limit is not the machine's problem. It is seen in that service's `memory.pressure` with room on the machine, and leads to a hint there, not to somebody else's sleep.
 - **What happens then, gentlest first (D418).** Each step is followed by a new reading, and the next comes only if it is still short:
   1. **Tight**: ask the kernel to take back cold memory from the least important services, a bit at a time (`memory.reclaim`), as long as they do not stall [senpai]. It goes to swap or drops cache; nobody stops.
-  2. Kild's own: no new builds and prebuilds, warm sandboxes let go, component caches trimmed.
+  2. Kild's own: no new builds and prebuilds, warm sandboxes let go.
   3. Services over their soft limit are held there harder; low ones get a temporary `memory.high`, taken back when it is over.
   4. Idle sandboxes are paused, unless they are on Run forever.
   5. **Put one service to sleep**, and only one that helps: the gain is its anonymous and shared memory that is not in swap, not its cache. If no service frees `memory.pressure.min_gain`, none is stopped and the notification says what does use the memory, also when it is not Kild's (a program on the host, with its name).
@@ -2024,9 +2024,9 @@ Of the choice between the two ways:
 
 **API, CLI, project file, assistant.** `GET /v1/instance/memory` stays for the server and `GET /v1/nodes/{id}/memory` is the same for each machine, with `swap` (areas, managed by, given out, in use), `state`, `reason`, `room` in its parts, and the last actions. `PATCH /v1/nodes/{id}` gets `swap: kild|system`. `memorySwap` in the service's config: `auto`, `off`, or a size. `kild nodes swap <node> [kild|system]`, `kild nodes memory <node>`. The assistant can read both and stage `memorySwap`.
 
-**Wire.** `container.v1`: `Resources` 11 `memory_swap_bytes` (optional: unset means leave it alone, 0 none), `WorkloadStats` 16 `swap_bytes`, 17 `memory_anon_bytes`, 18 `memory_file_bytes`, 19 `refaults`; `Capabilities` 24 `swap_limit`, 25 `reclaim`; rpc `Reclaim` (workload, bytes; answers how much). `node.v1`: `HeartbeatRequest` 7 `swap_managed`, `HeartbeatResponse` 10 `memory` (the reading). Check the numbers against `gpu` before the first commit. No table, no migration.
+**Wire.** `container.v1`: `Resources` 11 `memory_swap_bytes` (optional: unset means leave it alone, 0 none), `WorkloadStats` 16 `swap_bytes`, 17 `memory_anon_bytes`, 18 `memory_file_bytes`, 19 `refaults`; `Capabilities` 24 `swap_limit`, 25 `reclaim`; rpc `Reclaim` (workload, bytes; answers how much). `node.v1`: `HeartbeatRequest` 8 `swap_managed` (7 is `via` of D463), `HeartbeatResponse` 10 `memory` (the reading). Check the numbers against `gpu` before the first commit. No table, no migration.
 
-**Settings.** `memory.swap.manage` (the default for machines: `kild`), `memory.swap.keep_percent` (10), `memory.swap.min_share` (64 MiB), `memory.swap.discount.fast` and `.slow` (50% and 10%), `memory.swap.suggest_size`, `memory.priority.<class>.swap_percent`, `memory.pressure.refaults`, `memory.pressure.critical_percent` (2), `memory.pressure.min_gain` (5% of the machine), `memory.pressure.spare` (10 min, doubling to a day), `memory.reclaim.enabled`, `memory.reclaim.step`, `memory.runtime.unlimited_percent`. The old keys keep their names and meaning; `memory.pressure.available_percent` becomes the line for little room.
+**Settings.** `memory.swap.manage` (the default for machines: `kild`), `memory.swap.keep_percent` (10), `memory.swap.min_share` (64 MiB), `memory.swap.discount.fast` and `.slow` (50% and 10%), `memory.swap.suggest_size`, `memory.priority.<class>.swap_percent`, `memory.pressure.critical_percent` (2), `.critical_bytes`, `.critical_cooldown`, `.at_limit_percent`, `.refresh_interval`, `.lookahead`, `.sustain_fast`, `.outside_wait`, `.stall_sustain`, `.step_interval`, `.psi_some_percent`, `.build_wait`, `.sandbox_idle`, `memory.pressure.min_gain` (5% of the machine), `memory.pressure.spare` (10 min, doubling to a day), `memory.reclaim.enabled`, `memory.reclaim.step`, `memory.reclaim.low_priority_steps`, `memory.reclaim.stall_percent`, `memory.runtime.unlimited_percent`. The old keys keep their names and meaning; `memory.pressure.available_percent` becomes the line for little room.
 
 **Edge cases.**
 
@@ -2037,16 +2037,16 @@ Of the choice between the two ways:
 5. Docker counts memory and swap together. Pins `TestDockerMemorySwap`: off, an amount, no limit, a live change.
 6. gVisor and microVMs hold the guest's memory as memory of one process. Swap works for the whole, `memorySwap` is the limit, and what is inside sees nothing of it. Pins one test each in their jobs; if one does badly, Automatic is Off there and says why.
 7. Kubernetes and Incus: the cluster and Incus decide. The setting is refused with what to set there. Pins `TestForeignSwap`.
-8. `memory.reclaim` missing (before kernel 5.19), or it gives less than asked. Pins `TestReclaimGivesLess`.
+8. `memory.reclaim` missing (before kernel 5.19), or it gives less than asked. Pins `TestReclaimGivesLess`, `TestReclaimTooMuchLive`, and `reclaim` in the conformance suite. The kernel answers EAGAIN then, and Go's own files (`os.WriteFile`) take that for "not ready" and wait for ever; the file is written to directly. One that gives nothing, or whose backend answers with an error, is not asked again for `memory.pressure.cooldown`, so that others are. Pins `TestGivesNothing`.
 9. Reclaim must not make a service slow: it stops when that service's own PSI or refaults rise. Pins `TestReclaimBacksOff`.
-10. A big build, a backup or an image pull fills the page cache: tight, never short. Pins `TestCacheIsNotPressure`.
-11. ZFS with a full cache. Pins `TestARCIsRoom`; without `arcstats` nothing is added.
-12. A leak: the service at fault grows and grows. The gain and its growth pick it, not its quiet neighbour. Pins `TestLeakIsPicked`.
+10. A big build, a backup or an image pull fills the page cache: tight, never short. Pins the rows `full`, `backup`, `build` and `build-dip` of `TestSeries`.
+11. ZFS with a full cache. Pins `TestARCIsRoom` (in `TestDecide`) and the row `zfs` of `TestSeries`; without `arcstats` nothing is added.
+12. A leak: the service at fault grows and grows. The gain and its growth pick it, not its quiet neighbour, also when somebody had just woken it. Pins `TestLeakIsPicked`, `TestWokenLeak`.
 13. A leak in a critical service. Nothing else is stopped again and again for it; after `memory.pressure.min_gain` is not reached, people are told. Pins `TestCriticalLeak`.
 14. A program outside of Kild eats the memory. Same. Pins `TestForeignEater`.
-15. Sleep, wake, sleep. Pins `TestNotTheSameAgain`.
-16. Memory vanishes in a second. No ladder: the critical line acts at once, and the kernel's order by priority stays below it. Pins `TestFastDrop`.
-17. A thrashing machine makes readings late. The loop has a time limit for each reading and uses the last good one. Pins `TestSlowReadings`.
+15. Sleep, wake, sleep. Pins `TestNotTheSameAgain` (in `TestOrder`), `TestSpareGrows` and the end of `TestMemoryLadder`.
+16. Memory vanishes in a second. No ladder: the critical line acts at once, and the kernel's order by priority stays below it. Pins `TestFastDrop` (in `TestLadder`) and the row `drop` of `TestSeries`.
+17. A thrashing machine makes readings late. The loop has a time limit for each reading and uses the last good one. The same for a backend or the database: the loop goes on, takes late answers later, and does not wait for them once somebody has to sleep. Pins `TestSlowReadings`, `TestSlowWalk`, `TestMemoryLoopGoesOn`, `TestMemoryStatsMissing`, `TestOneBackendHangs`, `TestOwnLimitAndABackendHangs`, `TestFirstListTakesLong`, `TestRareLooks`, `TestTellingTakesLong`, `TestOldNumbers`.
 18. The server is away: the agent does its three steps and never puts anything to sleep. Pins `TestAgentAlone`.
 19. An older agent, or going back to an older Kild: limits that were written stay until the next deployment, and mean "less swap", not "less memory". Pins `TestOldAgentSwap`.
 20. Several replicas and PR environments of one service on one machine share fairly. The sum of what is given out may exceed the swap; what counts as room may not. Pins `TestSharesAddUp`.
@@ -2054,14 +2054,67 @@ Of the choice between the two ways:
 22. Secrets in swap. What a service holds in memory can end up on the disk in clear text and stay there after a power cut. The sheet says so for areas that are not encrypted, with the command for a random key at each start; it does not count for zram. A service can be Off. Kild itself keeps the master key out: `mlock` where it may. Pins `TestKeyIsLocked`.
 23. WSL and Docker Desktop: swap belongs to the virtual machine. It works; the hint names `.wslconfig`. Pins the text only.
 24. LXC: `/proc/swaps` shows the host's. Kild believes the group's own limit. Pins with recorded files.
+25. Swap is free, and nobody may use it: services with a memory limit, builds and sandboxes cannot. It is no room then. Pins `TestUsableSwap`, `TestStuck`, `TestStuckLive`, `TestSwapNobodyMayUse`, and every series of `TestSeries` once more with another 4 GiB of swap that nobody may use.
+26. A sleep that fails, takes minutes, or comes too late because a new version took over. A service that did not stop is active again, since it still runs and takes requests, and is asked again after a cooldown. One that stopped and could not be cleaned up sleeps. The next one is due a step later, none is picked twice, and nobody hears that something was stopped that was not. Pins `TestFailedSleep`, `TestSlowSleep`, `TestMemorySleepFails`, `TestMemoryCleanupFails`, `TestReplacedMeanwhile`.
+27. The machine goes back and forth between short and not. The gentle steps start over only after a calm `memory.pressure.cooldown`, else a sleep would never come. Pins `TestBackAndForth`.
+28. Nobody can sleep, or every line is 0. Pins `TestNobodyToSleep`.
+29. Docker names all of the machine's memory as the limit of a service without one. It is not "at its own limit" with 90% of the machine. Pins `TestOneServiceFillsTheMachine`.
+30. A service waits at its own limit on a machine with little room, for hours. Nobody sleeps for it, nobody is told, and builds do not wait. Pins `TestOwnLimitIsNoAlarm`.
+31. The server starts again while builds wait, or builds want to start before the first reading. Pins `TestBuildWaitsForMemory`.
+32. A TCP port that is open on another server (D436): a connection there wakes nobody, so such a service is not taken for one that comes back by itself. Pins `TestStartsAgain`.
 
 **How it is proven.** The decision is a pure function, so it gets recorded readings: `testdata` holds series of real machines (quiet, build, leak, ZFS, thrashing), taken in CI by a small program with real cgroups in `linux-root`. A test runs the old and the new decision over all of them and counts the services put to sleep. **The new one must sleep fewer in every series that did not need it, and be no later in any that did.** That table goes into the pull request and the guide. Swap itself: a file on a loop device in `linux-root`, on x64 and ARM.
+
+**Part 1 as built.** `core/hostmem` has the readings, the decision (`Decide`), the ladder and the order; `core/deploy/memory_ladder.go` does what they say. What differs from the design above, and why:
+
+- *The wire of part 1 is `Reclaim` with its capability, and 16 to 19 of `WorkloadStats`.* The gain of a sleep cannot be told without them.
+- *Pain has a second kind: running out.* In the series `leak` and `foreign`, without swap, nobody waited for memory until the kernel killed. So room and swap that will be used up within `memory.pressure.lookahead` (10 min) at their present pace count like waiting does. Pages that come back are no sign: PSI showed each such case earlier, so there is no `memory.pressure.refaults`.
+- *Readings every 2 s, not 10* (`memory.pressure.check_interval`): one machine went from 22% free to killed in 6 s. Steps keep their 10 s (`memory.pressure.step_interval`), sooner when memory runs out before that. One reading takes far less than a millisecond.
+- *Waiting has to last as well as little room.* A machine that is used well has little room for days, and a short wait there is no reason to stop anybody. PSI fades slowly, so it is also looked at whether the last 6 s added to it (`settles`: half a minute of waiting, then calm).
+- *Two lengths of "it lasted".* `memory.pressure.sustain` (30 s) as before, and `memory.pressure.sustain_fast` (10 s) where memory will be gone within that time. A build takes all but 4% for 8 to 9 s and gives it back, so acting at once would stop a service for nothing.
+- *The loop never waits for long.* The list, the numbers, the traffic and the idle sandbox are looked up beside it, for `memory.pressure.stats_timeout` (10 s) at most. The loop waits half an interval for them, then goes on reading and takes them when they are there. Once a service has to sleep it goes by what each used last, and one nobody measured is taken to free just enough. So that this is not old, it is read every minute on a fine machine too (`memory.pressure.refresh_interval`). All container components are asked at the same time, so one that hangs hides nobody else's numbers.
+- *The critical line is at least 128 MiB (`memory.pressure.critical_bytes`), or what counts as little where that is less*, since 2% of a small machine is next to nothing. It needs swap to be full or full in a moment too.
+- *Free swap counts only as far as somebody may use it*: not more than the programs' own memory that is not in swap (`Active(anon)` and `Inactive(anon)`), less what its cgroups may not move there. What is left over of the free swap is useless, and stays so while the rest fills up: that is a pace too. That is read from the kernel (`memory.swap.max` of every cgroup, `cgroup.Stuck`) and not from the container components: so builds, sandboxes and programs outside of Kild count too, and it is known while a component hangs. It is read only where it matters, at a step while there is little room. A Kild that runs in a container sees only its own cgroups: then what services with a memory limit hold counts, as their component says it, and builds and sandboxes are not seen. It is asked only at a step, and takes about 0.06 ms for each cgroup (`TestStuckLive`).
+- *Step 1 only with free swap, and until part 2 only from services without a memory limit.* Files that nobody uses count as room already, so there is nothing to win from the others. Where the kernel knows it (Linux 6.10), it is asked for swap alone (`swappiness=200` in `memory.reclaim`). Never from databases, unless their priority is low. It is asked for in pieces of 8 MiB, so that a call on a slow disk ends with its time limit.
+- *Step 2.* Builds and prebuilds on the server wait, at most `memory.pressure.build_wait` (10 min), without that taking of their time, and start once the machine was not short for `memory.pressure.step_interval`. What somebody sits in front of (a dev box' or a sandbox' image) does not wait. Known limit: a build that was given to the server does not move to another machine that gets free. Warm sandboxes are let go by `sandbox.pool.keep_free` already, and component caches are files, which the kernel takes by itself.
+- *Step 3 takes four steps at once from low priority* (and with part 2 from what is over its soft limit), also if they wait for it, instead of a `memory.high` for a while. That slows a service down without a word, and has to be taken back also after a crash of Kild.
+- *An unused sandbox goes before a service, but one service waits for only one of them*, for one step. Otherwise a row of ten sandboxes would hold a sleep up for minutes.
+- *When what grows may not sleep* (critical, or no service at all), one service sleeps to make room for people to look, then nobody for `memory.pressure.outside_wait` (10 min), and admins are told what uses the memory. Growth is counted in memory and swap together, and what a service that went to sleep freed is taken out of it.
+- *Somebody woke the leak itself*: from one cooldown after that it is not spared any more, or its neighbours would sleep for it one after another. What a service takes while it starts is no leak.
+- *A leak is picked also below `min_gain`*, and where every service of a class is small but together they free enough, one with at least half of their average. Only when no class frees enough by itself all of them are looked at together.
+- *A service at its own limit* explains why somebody waits, not why there is little room: then only running out makes the machine short. That counts only while every component answers: one that hangs may have the services that wait, and then the machine counts as what waits. Known limits: a build or a sandbox at its own limit is not recognised. Docker does not say how long a service waits, so none of its services is recognised, and when others there wait too, a service of c/container at its limit gets the blame for them.
+- *Swap as room, at a discount for its speed,* comes with part 2. Part 1 counts it for the critical line and for when memory runs out.
+- *Known limits.* Who was spared is forgotten when the server starts again. A machine alone in a build that is too big for it is seen 2 to 3 s before the kernel acts (`big-build`): nothing tells it from one that fits any earlier.
+
+The 17 series were recorded in CI on virtual machines with 4 processors and 16 GB, with real cgroups (`core/hostmem/record_linux_test.go` says how to record more). `TestSeries` plays each with the old and the new rules, from every second the old check could fall on. Nothing in a series reacts to a sleep, so where more than one sleeps, the first counts.
+
+| Series | What happens | A sleep was needed | Kernel kills at | Before: how many slept (first at) | Now |
+|---|---|---|---|---|---|
+| `backup` | Files are copied and fill the page cache | no |  | 2 (30 to 39 s) | nobody |
+| `build` | A build that fits | no |  | nobody | nobody |
+| `build-dip` | A build takes all but 4% for some seconds | no |  | nobody | nobody |
+| `full` | Well used for minutes, nobody waits | no |  | 2 (30 to 39 s) | nobody |
+| `own-limit` | One service waits at its own memory limit | no |  | 2 (44 to 53 s) | nobody |
+| `quiet` | Nothing happens | no |  | nobody | nobody |
+| `zfs` | ZFS' cache holds a third of the memory | no |  | 2 (30 to 39 s) | nobody |
+| `big-build` | A build that does not fit | yes | 119 s | nobody | 1 (116 to 117 s) |
+| `critical-leak` | A leak in a critical service | yes | 66 s | nobody or 1 (64 to 65 s) | 1 (44 to 45 s) |
+| `drop` | Memory is gone within seconds | yes |  | 1 (50 to 59 s) | 2 (20 to 21 s) |
+| `foreign` | A program outside of Kild leaks | yes | 60 s | nobody | 1 (44 to 45 s) |
+| `leak` | A leak, no swap | yes | 52 s | nobody | 1 (40 to 41 s) |
+| `leak-swap` | A leak, with swap | yes | 106 s | 1 (64 to 73 s) | 2 (64 to 65 s) |
+| `settles` | Waits for half a minute, then calms down (*) | yes |  | 2 (42 to 51 s) | 1 (42 to 43 s) |
+| `slow-leak` | A slow leak | yes |  | 4 (68 to 77 s) | 3 (68 to 69 s) |
+| `thrash` | More in use than fits, with swap | yes |  | 2 (42 to 51 s) | 2 (42 to 43 s) |
+| `thrash-full` | The same, and swap is full | yes | 20 s | nobody | 1 (14 to 15 s) |
+
+(*) `settles` was recorded as one that needs no sleep, and changed to yes: its first 40 s are the same as those of `thrash`, so nobody can tell them apart in time. The new rules stop one service there, and the old ones two.
 
 **Guide.** `guides/memory-and-swap.mdx`: what the bars mean, when swap helps and when it does not, how to add it for each filesystem, encryption, the ladder, what to set for each runtime, Troubleshooting with every message.
 
 **Order of work.** Part 1: the readings, the decision, the ladder on the server, the series (this alone stops fewer services, so it lands first). Part 2: swap in the protocol and the backends, shares, `memorySwap`, on every node. Part 3: the sheet, the service's setting, the graphs, what runtimes believe, guide, assistant. Part 4: paused services to swap (D467), once `sleeppause` is on master. Part 5: to disk (D468). A fresh review of each part, 1, 2 and 5 at xhigh.
 
-**Cite in commits.** [cgroup-v2], [defence-of-swap], [k8s-swap], [systemd-oomd-conf], [oomd-plugins], [senpai], [arc-meminfo], [zfs-swap], [node-containers].
+**Cite in commits.** [cgroup-v2], [defence-of-swap], [k8s-swap], [systemd-oomd-conf], [oomd-plugins], [senpai], [memory-reclaim], [btrfs-swapfile], [arc-meminfo], [zfs-swap], [node-containers].
 
 #### `askaccess`: a coding sandbox asks for a host (D386, D387)
 
@@ -2877,6 +2930,9 @@ And while it was built, with a picture of the message field of the Coding page:
 | [k8s-swap] | Page, the relevant part from a summary | kubernetes.io/docs/concepts/cluster-administration/swap-memory-management: LimitedSwap gives a container (its request / the node's memory) x the swap for pods; critical ones and those with request = limit get none; encrypt swap; hard disks suit badly |
 | [systemd-oomd-conf] | Search | man7.org/linux/man-pages/man5/oomd.conf.5.html: `SwapUsedLimit`, `DefaultMemoryPressureLimit` (60%) and its duration; candidates by swap use above 5% of the whole |
 | [oomd-plugins] | Search | docs/core_plugins.md of facebookincubator/oomd (Debian's copy of 0.5.0): detectors such as `pressure_rising_beyond`, `memory_reclaim` and `swap_free` are combined before anything is stopped |
+| [senpai] | Page | senpai.py in facebookincubator/senpai and src/oomd/plugins/Senpai.cpp in facebookincubator/oomd: asks for memory back in small steps, backs off as soon as the group's PSI is over a small target, limits how fast it swaps, and stops when swap is nearly full |
+| [memory-reclaim] | Page | Documentation/admin-guide/cgroup-v2.rst of Linux 5.18, 5.19 and 6.12: `memory.reclaim` is in 5.19 and not in 5.18, exists in the root group too, answers EAGAIN when it got less than asked, and takes `swappiness=` in 6.12 |
+| [btrfs-swapfile] | Page | btrfs.readthedocs.io, ch-swapfile: kernel 5.0, one device, `single` data, no copy on write, no snapshot while it is on; `btrfs filesystem mkswapfile` since btrfs-progs 6.1 |
 | [arc-meminfo] | Search | lists.proxmox.com (January 2021), ssdnodes.com on the size of the ARC: `MemAvailable` leaves the ARC out, monitoring then shows a full machine; it shrinks when asked, not all at once; the size is in `/proc/spl/kstat/zfs/arcstats` |
 | [zfs-swap] | Search | launchpad.net bug 1847628, quoting the zfs-create manual: "Swapping to a ZFS volume is prone to deadlock and not recommended"; a file on ZFS cannot be used |
 | [node-containers] | Search | developers.redhat.com, "Node.js 20+ memory management in containers", and Heroku's node-memory-use: Node sizes its heap from the container's limit since 12, and from the host where there is none; memory outside the heap comes on top |
@@ -2904,7 +2960,7 @@ And while it was built, with a picture of the message field of the Coding page:
 
 Seen in search results only and not used for a decision: Datadog's regression rules, NVIDIA's Xid 79 ("GPU has fallen off the bus", docs.nvidia.com/deploy/xid-errors), Intel's generator of CDI files, Vercel's workflow "World" adapters. The release pages used for the riscv64 list were read through GitHub's API.
 
-**From memory, not checked online:** [senpai], Meta's program that asks for memory back in small steps as long as PSI stays low; `memory.reclaim` since kernel 5.19; Java's `MaxRAMPercentage`; the steps for a swap file on btrfs; what a "standard webhooks" signature looks like beyond what `core/webhooks/outbound/sign.go` does; the node label `nvidia.com/gpu.product`; SQLite turning off its shortcut for `DELETE` without a condition when a pre-update hook is set; `GORISCV64` defaulting to `rva20u64`. Each one is pinned by a test or named in its brief as the first thing to confirm.
+**From memory, not checked online:** Java's `MaxRAMPercentage`; what a "standard webhooks" signature looks like beyond what `core/webhooks/outbound/sign.go` does; the node label `nvidia.com/gpu.product`; SQLite turning off its shortcut for `DELETE` without a condition when a pre-update hook is set; `GORISCV64` defaulting to `rva20u64`. Each one is pinned by a test or named in its brief as the first thing to confirm.
 
 ## Facts to verify
 
@@ -2947,10 +3003,10 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F50 | A provider's firewall outside the machine drops a port in a way that `DialProbe` tells apart from a program that is not there | `portvia` | By a person on two rented machines or on the owner's two servers: one port open, one closed at the provider |
 | F51 | n/caddy passes UDP packets larger than the network between nodes takes, in both directions | `portvia` | **Yes** (2026-12-30, `scripts/two-nodes.sh --ports`, runs 52784590302 and 52805450028). Datagrams of 1200, 1400, 1472 and 4000 bytes come back whole. With 5 visitors at once none had to be sent again. With 300 at once 10 to 460 of 1200 had to, as many as without the second machine, and none was lost |
 | F52 | A node's router can start and stop listening on one port without ending the open connections of the others | `portvia` | **Yes** (2026-12-30, `TestPortsOnlyRouter`, with the embedded Caddy and open TCP and UDP connections). One thing had to change: n/caddy kept ports 80 and 443 from services, and the agent looked whether they were free, also where no website was |
-| F53 | `memory.reclaim` moves cold pages of a container to swap without the service noticing, on x64 and ARM kernels of the distributions Kild supports | `swap` | A test with real cgroups in `linux-root`, before the ladder is written |
+| F53 | `memory.reclaim` moves cold pages of a container to swap without the service noticing, on x64 and ARM kernels of the distributions Kild supports | `swap` | **Yes** (2026-12-31, Ubuntu 22.04 and 24.04, x64 and ARM): 257 to 285 MiB came back for 256 MiB asked for in steps of 32, and the service waited 0.00% of the time. `TestReclaimColdLive` in `linux-root` |
 | F54 | A live change of the swap limit works on c/container, Docker and Podman without a restart | `swap` | One test each in their jobs |
 | F55 | gVisor and Firecracker stay usable when part of their memory is in swap | `swap` | A test in each job that moves half of it out and measures the first answer |
-| F56 | c/container counts file cache as memory in use | `swap` | **Partly** (read 2026-12-30): `memory.current` less `inactive_file`, so cache in use counts. The gain of a sleep has to come from `anon` and `shmem`; what graphs and right-sizing show stays |
+| F56 | c/container counts file cache as memory in use | `swap` | **Partly** (read 2026-12-30): `memory.current` less `inactive_file`, so cache in use counts. The gain of a sleep has to come from `anon` and `shmem`; what graphs and right-sizing show stays. **Measured** 2026-12-31 (`TestGainIsNotCacheLive`): kernels with the multi-gen LRU keep files that were read on the inactive list, so there they do not count, on others they do. `anon` and `shmem` are right on both |
 | F57 | An OAuth client with the scope `auth_keys` makes a one-off, pre-approved key, and whether that key has to carry a tag | `tsnodes` | **Yes, and it has to** (read 2026-12-31): Tailscale's API description has `reusable`, `ephemeral`, `preauthorized`, `tags` and `expirySeconds`, and a key made with an OAuth client must name tags that the client has or that its tag owns. **Open**: whether Tailscale takes a life below one day, which the page of the console does not offer and the API's description does not rule out. If not, Kild gives out no longer key: it revokes it and says so. By a person with a real tailnet |
 | F58 | The network between machines carries full packets inside Tailscale's MTU of 1280, over IPv4 and over IPv6 | `tsnodes` | **Yes** (2026-12-30, run 52818486575, `TestLiveInsideTailscale`): real WireGuard over an interface of 1280, with a page each way and a file of 50 MB. The kernels split the packets and put them together again. What a real tailscaled does with the pieces was read in its source, not tried |
 | F59 | runsc behind containerd's shim pauses and goes on with open connections and timers intact | `sleeppause` | A test with real gVisor in `linux-root`, before its capability is on |

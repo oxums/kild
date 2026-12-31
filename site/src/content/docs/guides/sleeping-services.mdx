@@ -71,6 +71,28 @@ Most of a wake is the service's own start.
 4. **On other container components:** Docker 25 and newer, and Podman, check every half second all the time a service starts. An older Docker waits a whole interval between checks: `deploy.health.probe_interval` (2 seconds), or the liveness interval (30 seconds) if liveness checks are on. Kubernetes checks every second. On all of these a check that hangs holds up the next until `deploy.health.probe_timeout` (5 seconds).
 5. If it takes long to start whatever you do, raise **Sleep after**, or turn off **Sleep when idle**.
 
+## When the server runs short of memory
+
+Kild makes room before the system kills a program, gentlest first. Little free memory alone stops nothing: programs also have to wait for memory, or it is about to run out.
+
+1. Memory that services have not used for long is taken back, the least important services first. They run on. This needs swap, Linux 5.19 and Kild's own container component (Docker cannot do it), and leaves out services with a memory limit, since those use no swap.
+2. New builds and prebuilds on the server wait.
+3. A sandbox that nobody uses is paused.
+4. Only then a service sleeps, one at a time, and only one whose own memory helps. `memory.pressure.order` says which priority goes first. Among equals it is a service that leaks, then PR environments, then what gets no requests. When almost nothing is left, this comes at once.
+
+**Critical** services never sleep, and one you woke is left alone for a while if there is another, unless its memory grows and grows. When what takes the memory is a critical service or a program outside Kild, one service makes room and admins are told; the others keep running. Admins see what was done, and who would be next, at `GET /v1/instance/memory`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `memory.pressure.enabled` | on | All of this |
+| `memory.pressure.available_percent` | 5% | Less room than this is little |
+| `memory.pressure.sustain` | 30 s | How long it has to last before a service sleeps |
+| `memory.pressure.min_gain` | 5% | A service sleeps only if that frees this much of the server's memory, or if it leaks. Many small ones count together |
+| `memory.pressure.order` | `over_limit,low,normal` | Who sleeps first |
+| `memory.pressure.build_wait` | 10 min | How long a build waits for memory at most |
+| `memory.pressure.outside_wait` | 10 min | When something that may not sleep takes the memory: how long nobody else sleeps for it |
+| `memory.reclaim.enabled` | on | Take back unused memory |
+
 ## Settings
 
 | Setting | Default | What it does |
@@ -106,6 +128,14 @@ Its **Deployments** tab has **Start**. Point at **Sleeping** there, or open the 
 | **the host ran low on memory** | Kild stopped it before the system would have killed something | Raise its **Memory priority**. How much memory was left is in its deploy logs and in the activity |
 
 ## Troubleshooting
+
+**"Waiting for memory on the server: …"** A build waits because the server is short of memory. It starts when there is room, or after `memory.pressure.build_wait`. To build now, stop something you do not need, or let [another machine](/guides/build-machines/) build.
+
+**"Waiting for memory: … is at its own limit of …"** Only this service is short, also when the line says that the host has room. Raise its memory limit in **Settings › Resources**, or check for a leak.
+
+**"It could not be put to sleep when the host ran low on memory, since its container component did not stop it: …"** The service runs on, and another one makes room. The end of the line is what the component said. Look at it in **Components**, or run `kild doctor` on the server.
+
+**"The server is short of memory"** (notification) Putting a service to sleep would not help, or not any more: none that may sleep frees enough, or what takes the memory would take that too. The message says which, and names what uses the memory. Stop what you do not need, set memory limits, or give the server more memory or swap.
 
 **"It is still starting after 1m0s"** Nothing failed: the command or the API call stopped waiting, and the wake goes on. The card of the service shows its step. Raise `deploy.sleep.wake_timeout` to wait longer.
 

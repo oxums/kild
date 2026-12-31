@@ -19,6 +19,7 @@ import (
 	"github.com/lu2000luk/kild/core/compat/internal/compattest"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/kvs"
+	"github.com/lu2000luk/kild/core/netx"
 )
 
 // TestSignIn is case 2: HELLO before and with AUTH, and every AUTH form.
@@ -477,7 +478,7 @@ func TestRate(t *testing.T) {
 
 // proxyHeader is a PROXY protocol v2 header with a client's address and extra bytes after it.
 func proxyHeader(client string, tlv int) string {
-	h := []byte(proxySig)
+	h := []byte(netx.ProxySignature)
 	a := netip.MustParseAddr(client)
 	fam, body := byte(0x11), slices.Concat(a.AsSlice(), []byte{10, 0, 0, 1, 1, 2, 3, 4})
 	if a.Is6() {
@@ -518,9 +519,9 @@ func TestFromOutside(t *testing.T) {
 	for what, in := range map[string]string{
 		"no header":       encode("AUTH", "default", r.pass),
 		"version 1":       "PROXY TCP4 203.0.113.9 10.0.0.1 1 2\r\n" + encode("PING"),
-		"a unix address":  proxySig + "\x21\x31\x00\x04abcd" + encode("PING"),
-		"a short address": proxySig + "\x21\x11\x00\x02ab" + encode("PING"),
-		"another version": proxySig + "\x11\x11\x00\x00" + encode("PING"),
+		"a unix address":  netx.ProxySignature + "\x21\x31\x00\x04abcd" + encode("PING"),
+		"a short address": netx.ProxySignature + "\x21\x11\x00\x02ab" + encode("PING"),
+		"another version": netx.ProxySignature + "\x11\x11\x00\x00" + encode("PING"),
 	} {
 		c := dial(t, public)
 		c.send(in)
@@ -529,7 +530,7 @@ func TestFromOutside(t *testing.T) {
 		}
 	}
 	local := dial(t, public) // the router's own check
-	local.send(proxySig + "\x20\x00\x00\x00" + encode("PING"))
+	local.send(netx.ProxySignature + "\x20\x00\x00\x00" + encode("PING"))
 	if got := local.reply(); got != "+PONG" {
 		t.Error(got)
 	}

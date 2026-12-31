@@ -14,7 +14,6 @@ package resp
 import (
 	"bufio"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +32,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/kvs"
+	"github.com/lu2000luk/kild/core/netx"
 )
 
 var (
@@ -270,11 +270,11 @@ func (s *Server) handle(nc net.Conn, via compat.Via) {
 	c.w.Writer = bufio.NewWriterSize(deadlines{nc, func() time.Duration { return SetWriteTimeout.Get(s.cfg, config.Instance) }, s.closeWait, func() bool { return c.why.Load() != nil }}, 16<<10)
 	_ = nc.SetReadDeadline(time.Now().Add(SetAuthTimeout.Get(s.cfg, config.Instance)))
 	if via.Public() {
-		a, err := proxied(c.r.Reader)
+		a, _, err := netx.ReadProxyHeader(c.r.Reader)
 		if err != nil { // not the router
 			return
 		}
-		c.via.Client = a
+		c.via.Client = a.Addr() // invalid for the router's own checks
 	} else if a, err := netip.ParseAddrPort(nc.RemoteAddr().String()); err == nil {
 		c.via.Client = a.Addr()
 	}
@@ -627,36 +627,6 @@ func (c *conn) signOut() {
 	if was {
 		_ = c.nc.SetReadDeadline(time.Now().Add(SetAuthTimeout.Get(c.s.cfg, config.Instance)))
 	}
-}
-
-var proxySig = "\r\n\r\n\x00\r\nQUIT\n"
-
-// proxied reads a PROXY protocol v2 header [proxy] and returns the client's
-// address (invalid for LOCAL, the router's own checks).
-//
-// [proxy]: https://www.haproxy.org/download/2.8/doc/proxy-protocol.txt
-func proxied(r *bufio.Reader) (netip.Addr, error) {
-	h := make([]byte, 16)
-	if _, err := io.ReadFull(r, h); err != nil {
-		return netip.Addr{}, err
-	}
-	if string(h[:12]) != proxySig || h[12]>>4 != 2 {
-		return netip.Addr{}, errors.New("no PROXY protocol v2 header")
-	}
-	body := make([]byte, binary.BigEndian.Uint16(h[14:]))
-	if _, err := io.ReadFull(r, body); err != nil {
-		return netip.Addr{}, err
-	}
-	if h[12]&15 == 0 {
-		return netip.Addr{}, nil
-	}
-	switch {
-	case h[13]>>4 == 1 && len(body) >= 12:
-		return netip.AddrFrom4([4]byte(body[:4])), nil
-	case h[13]>>4 == 2 && len(body) >= 36:
-		return netip.AddrFrom16([16]byte(body[:16])).Unmap(), nil
-	}
-	return netip.Addr{}, errors.New("the PROXY header has no IP address")
 }
 
 // Public is the loopback listener the router's public routes end at.

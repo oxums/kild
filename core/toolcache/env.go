@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/toolcache/folders"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 )
 
 // File is a settings file a tool reads.
@@ -25,6 +27,9 @@ type Setup struct {
 	Vars  map[string]string `json:"vars,omitempty"`
 	Files []File            `json:"files,omitempty"`
 	Notes []string          `json:"notes,omitempty"`
+	// Of a tool with folders:
+	Dockerfile string `json:"dockerfile,omitempty" doc:"The instruction that mounts the tool's folder in a Dockerfile. Kild fills and keeps it; Railpack builds need nothing."`
+	Command    string `json:"command,omitempty" doc:"How to use the folder outside Kild: it is filled before the command and kept after it."`
 }
 
 // SetupFor returns the settings for tool against the gateway at base (the
@@ -34,6 +39,9 @@ func SetupFor(tool, base, token string, writes bool, project string) Setup {
 	u := strings.TrimRight(base, "/") + Base + tool
 	s := Setup{Tool: tool, Name: t.Name, URL: u, Vars: map[string]string{}}
 	http := strings.HasPrefix(u, "http://")
+	if f, ok := folders.Lookup(tool); ok {
+		s.Dockerfile, s.Command = f.Line, "kild cache run "+tool+" -- "+f.Command()
+	}
 	switch tool {
 	case "turbo":
 		s.Vars["TURBO_API"] = u
@@ -50,6 +58,15 @@ func SetupFor(tool, base, token string, writes bool, project string) Setup {
 		s.Files = []File{{ID: "kild_bazelrc", Path: "/etc/bazel.bazelrc (or add the lines to .bazelrc)",
 			Content: "build --remote_cache=" + u + "\nbuild --remote_header=Authorization=Bearer " + token + "\nbuild --remote_local_fallback\n" + upload}}
 		s.Notes = append(s.Notes, "Bazel prints a warning and builds locally when the cache cannot be reached.")
+	case "moon":
+		s.Vars["MOON_REMOTE_HOST"] = u
+		s.Vars["MOON_REMOTE_API"] = "http"
+		s.Vars["MOON_REMOTE_AUTH_TOKEN"] = "KILD_CACHE_TOKEN" //nolint:gosec // moon wants the name of the variable
+		s.Vars["KILD_CACHE_TOKEN"] = token
+		if !writes {
+			s.Vars["MOON_REMOTE_CACHE_LOCAL_READ_ONLY"] = "true"
+		}
+		s.Notes = append(s.Notes, "moon 1.32 or newer.")
 	case "gradle":
 		insecure := ""
 		if http {
@@ -99,11 +116,11 @@ func SetupFor(tool, base, token string, writes bool, project string) Setup {
 
 // Build is what decides a build's token.
 type Build struct {
-	Workspace, Project, Environment, Deployment string
-	PR                                          string // the pull request number; "" when not one
-	Fork                                        bool
-	Protected                                   bool // the environment is protected
-	Timeout                                     time.Duration
+	Workspace, Project, Environment, Service, Deployment string
+	PR                                                   string // the pull request number; "" when not one
+	Fork                                                 bool
+	Protected                                            bool // the environment is protected
+	Timeout                                              time.Duration
 }
 
 // ScopesFor applies the poisoning rule (D231): forks get nothing; pull
@@ -123,39 +140,53 @@ func (s *Service) ScopesFor(b Build) (read []string, write, why string) {
 	return []string{ScopeShared}, ScopeShared, ""
 }
 
-// ForBuild returns the build secrets that set up every enabled tool, and
-// log lines saying what was injected or why not. A problem only means the
-// build runs without tool caches.
-func (s *Service) ForBuild(ctx context.Context, b Build, base string) (map[string]string, []string) {
+// Merges says whether a token of the project for this store may be one of those that
+// use what the workspace's projects share. A project with a store of its own shares
+// nothing: nobody would find it there, or prune it.
+func (s *Service) Merges(ctx context.Context, ws, project, instance string) bool {
+	if !Shares(s.o.Config, ws, project) {
+		return false
+	}
+	in, err := s.Pick(ctx, Chain(ws, SharedProject))
+	return err == nil && in.ID == instance
+}
+
+// ForBuild returns the build secrets that set up every enabled tool, what the
+// builder needs to fill cache folders, and log lines saying what was injected or why
+// not. A problem only means the build runs without tool caches.
+func (s *Service) ForBuild(ctx context.Context, b Build, base string) (map[string]string, *builderv1.FolderCaches, []string) {
 	chain := Chain(b.Workspace, b.Project)
 	if !SetEnabled.Get(s.o.Config, chain) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	read, write, why := s.ScopesFor(b)
 	if why != "" {
-		return nil, []string{"Tool caches skipped: " + why + "."}
+		return nil, nil, []string{"Tool caches skipped: " + why + "."}
 	}
 	in, err := s.Pick(ctx, chain)
 	if err != nil {
-		return nil, []string{"Tool caches skipped: " + err.Error() + "."}
+		return nil, nil, []string{"Tool caches skipped: " + err.Error() + "."}
 	}
+	claims := Claims{Workspace: b.Workspace, Project: b.Project, Instance: in.ID, Read: read, Write: write, Merged: s.Merges(ctx, b.Workspace, b.Project, in.ID),
+		Subject: b.Deployment, Expires: s.o.now().Add(b.Timeout + SetBuildGrace.Get(s.o.Config, config.Instance)).Unix()}
+	kept := s.foldersFor(b, claims)
 	if ep := strings.TrimRight(SetEndpoint.Get(s.o.Config, config.Instance), "/"); ep != "" {
 		base = ep
 	}
 	if base == "" {
-		return nil, []string{"Tool caches skipped: Kild has no public URL builds can reach. Set toolcache.endpoint (or server.public_url)."}
+		return nil, kept, []string{"Tool caches skipped: Kild has no public URL builds can reach. Set toolcache.endpoint (or server.public_url)."}
 	}
 	var tools []string
 	for _, t := range Tools {
-		if t.InBuilds && t.enabled.Get(s.o.Config, chain) {
+		if t.Remote && t.InBuilds && t.enabled.Get(s.o.Config, chain) {
 			tools = append(tools, t.ID)
 		}
 	}
 	if len(tools) == 0 {
-		return nil, nil
+		return nil, kept, nil
 	}
-	tok := s.Mint(Claims{Workspace: b.Workspace, Project: b.Project, Instance: in.ID, Read: read, Write: write, Tools: tools,
-		Subject: b.Deployment, Expires: s.o.now().Add(b.Timeout + SetBuildGrace.Get(s.o.Config, config.Instance)).Unix()})
+	claims.Tools = tools
+	tok := s.Mint(claims)
 	out := map[string]string{"KILD_CACHE_TOKEN": tok}
 	for _, id := range tools {
 		st := SetupFor(id, base, tok, true, b.Project)
@@ -172,5 +203,32 @@ func (s *Service) ForBuild(ctx context.Context, b Build, base string) (map[strin
 		names[i] = t.Name
 	}
 	sort.Strings(names)
-	return out, []string{fmt.Sprintf("Tool caches: %s, reading %s and writing %q (build secrets: TURBO_TOKEN, kild_bazelrc and the others; see the docs to mount them)", strings.Join(names, ", "), strings.Join(read, " then "), write)}
+	with := ""
+	if claims.Merged {
+		with = " with the workspace's other projects"
+	}
+	return out, kept, []string{fmt.Sprintf("Tool caches: %s, reading %s and writing %q%s (build secrets: TURBO_TOKEN, kild_bazelrc and the others; see the docs to mount them)", strings.Join(names, ", "), strings.Join(read, " then "), write, with)}
+}
+
+// foldersFor is what the builder needs to fill the build's cache folders, nil when it
+// is to leave them as they are. Its token is the builder's: no step gets it.
+func (s *Service) foldersFor(b Build, c Claims) *builderv1.FolderCaches {
+	chain := Chain(b.Workspace, b.Project)
+	for _, t := range Tools {
+		if len(t.Folders) > 0 && t.enabled.Get(s.o.Config, chain) {
+			c.Tools = append(c.Tools, t.ID)
+		}
+	}
+	if len(c.Tools) == 0 {
+		return nil
+	}
+	at, err := s.Local()
+	if err != nil {
+		s.o.Log.Warn("cache folders of builds are not filled", "err", err)
+		return nil
+	}
+	return &builderv1.FolderCaches{Url: at, Token: s.Mint(c), Tools: c.Tools, Owner: b.Service,
+		MaxBytes: uint64(SetFolderBytes.Get(s.o.Config, chain)), MaxFiles: uint64(SetFolderFiles.Get(s.o.Config, chain)), //nolint:gosec // bounded by config
+		RestoreMs: SetFolderFill.Get(s.o.Config, chain).Milliseconds(), SaveMs: SetFolderKeep.Get(s.o.Config, chain).Milliseconds(),
+		RefreshMs: SetFolderRefresh.Get(s.o.Config, chain).Milliseconds()}
 }

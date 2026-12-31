@@ -2,6 +2,7 @@ package toolcache
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,30 +51,46 @@ func (l *limiter) sweep(now time.Time) {
 	}
 }
 
-// quota is a project's limit in bytes (0: none).
-func (s *Service) quota(chain config.Chain) uint64 {
-	q := int64(SetQuota.Get(s.o.Config, chain))
+// Quota is a project's limit in bytes (0: none), or that of what the projects of a
+// workspace share.
+func (s *Service) Quota(ws, project string) uint64 {
+	chain := Chain(ws, project)
+	var q int64
+	if project == SharedProject {
+		chain = chain[:2]
+		q = int64(SetShareQuota.Get(s.o.Config, chain))
+	} else {
+		q = int64(SetQuota.Get(s.o.Config, chain))
+	}
 	if q == 0 && s.o.DefaultQuota != nil {
 		q = s.o.DefaultQuota(chain)
 	}
 	return uint64(max(q, 0))
 }
 
-func (s *Service) usageOf(project string) *usageEntry {
+func (s *Service) usageOf(ws, project string) *usageEntry {
 	s.usageMu.Lock()
 	defer s.usageMu.Unlock()
-	u := s.usage[project]
+	k := usageKey(ws, project)
+	u := s.usage[k]
 	if u == nil {
 		u = &usageEntry{}
-		s.usage[project] = u
+		s.usage[k] = u
 	}
 	return u
+}
+
+func usageKey(ws, project string) string {
+	if project == SharedProject {
+		return ws + "/" + project
+	}
+	return project
 }
 
 // measured is a project's tool cache size, measured again when older than
 // toolcache.usage.refresh (one prefix BlobStat), plus what was put since.
 func (s *Service) measured(ctx context.Context, cl blobClient, ws, project string) (uint64, error) {
-	u := s.usageOf(project)
+	u := s.usageOf(ws, project)
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if !u.at.IsZero() && s.o.now().Sub(u.at) < SetUsageTTL.Get(s.o.Config, config.Instance) {
@@ -87,16 +104,16 @@ func (s *Service) measured(ctx context.Context, cl blobClient, ws, project strin
 	return u.bytes, nil
 }
 
-func (s *Service) grew(project string, n uint64) {
-	u := s.usageOf(project)
+func (s *Service) grew(ws, project string, n uint64) {
+	u := s.usageOf(ws, project)
 	u.mu.Lock()
 	u.bytes += n
 	u.mu.Unlock()
 }
 
-func (s *Service) forget(project string) {
+func (s *Service) forget(ws, project string) {
 	s.usageMu.Lock()
-	delete(s.usage, project)
+	delete(s.usage, usageKey(ws, project))
 	s.usageMu.Unlock()
 }
 
@@ -119,13 +136,13 @@ func (s *Service) Prune(ctx context.Context, ws, project string) (*buildcachev1.
 	if err != nil {
 		return nil, err
 	}
-	q := s.quota(chain)
+	q := s.Quota(ws, project)
 	if q > 0 {
 		q = q / 10 * 9 // leave room, so a full cache does not refuse the very next upload
 	}
 	res, err := cl.BlobDelete(ctx, connect.NewRequest(&buildcachev1.BlobDeleteRequest{Key: &buildcachev1.BlobKey{WorkspaceId: ws, ProjectId: project},
 		MaxBytes: q, MaxAgeMs: SetMaxAge.Get(s.o.Config, chain).Milliseconds()}))
-	s.forget(project)
+	s.forget(ws, project)
 	if err != nil {
 		return nil, err
 	}
@@ -135,6 +152,12 @@ func (s *Service) Prune(ctx context.Context, ws, project string) (*buildcachev1.
 // Run prunes, writes metrics and saves statistics until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	defer s.saveStats()
+	defer func() {
+		s.localOnce.Do(func() {}) // none is opened from now on
+		if s.localSrv != nil {
+			_ = s.localSrv.Close()
+		}
+	}()
 	prune := time.NewTimer(SetPruneEvery.Get(s.o.Config, config.Instance))
 	metrics := time.NewTimer(SetMetricsEvery.Get(s.o.Config, config.Instance))
 	defer prune.Stop()
@@ -175,6 +198,13 @@ func (s *Service) pruneAll(ctx context.Context) {
 		s.o.Log.Warn("scheduled tool cache prune skipped", "err", err)
 		return
 	}
+	seen := map[string]bool{}
+	for _, p := range list { // what they share as well, also after it was turned off: it ages away then
+		if !seen[p[0]] {
+			seen[p[0]] = true
+			list = append(list, [2]string{p[0], SharedProject})
+		}
+	}
 	for _, p := range list {
 		if !SetEnabled.Get(s.o.Config, Chain(p[0], p[1])) {
 			continue
@@ -210,7 +240,7 @@ func (s *Service) writeMetrics() {
 		u.mu.Lock()
 		n, at := u.bytes, u.at
 		u.mu.Unlock()
-		if !at.IsZero() {
+		if !at.IsZero() && !strings.Contains(p, "/") { // what projects share is no project's
 			pts = append(pts, &telemetryv1.MetricPoint{Name: "toolcache_bytes", TimeMs: ms, Value: float64(n), Labels: map[string]string{telemetry.KeyProject: p}})
 		}
 	}

@@ -1,0 +1,8 @@
+[
+  {"note": "moon asks first whether the server is there", "req": {"method": "GET", "path": "/v1/cache/moon/status"}, "status": 200},
+  {"note": "the instance name comes before ac and cas", "req": {"method": "GET", "path": "/v1/cache/moon/moon-outputs/ac/d910ef2a3b13c5a0d90692191f5c24b82d17753a8bd47bf788dfbc2b93579f12"}, "status": 404},
+  {"req": {"method": "PUT", "path": "/v1/cache/moon/moon-outputs/cas/2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", "body": "x"}, "status": 200},
+  {"req": {"method": "PUT", "path": "/v1/cache/moon/moon-outputs/ac/d910ef2a3b13c5a0d90692191f5c24b82d17753a8bd47bf788dfbc2b93579f12", "body": "action result"}, "status": 200},
+  {"req": {"method": "GET", "path": "/v1/cache/moon/moon-outputs/ac/d910ef2a3b13c5a0d90692191f5c24b82d17753a8bd47bf788dfbc2b93579f12"}, "status": 200, "bodyIs": "action result"},
+  {"req": {"method": "GET", "path": "/v1/cache/moon/moon-outputs/cas/2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}, "status": 200, "bodyIs": "x"}
+]

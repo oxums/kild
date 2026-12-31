@@ -19,6 +19,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/toolcache/folders"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
 	"github.com/lu2000luk/kild/plugins/buildcache/fake"
@@ -134,8 +135,8 @@ type exchange struct {
 
 func TestAdapterExchanges(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join("testdata", "exchanges", "*.json"))
-	if err != nil || len(files) != len(Tools) {
-		t.Fatalf("want one exchange file per tool (%d), got %d: %v", len(Tools), len(files), err)
+	if err != nil || len(files) != len(adapters) {
+		t.Fatalf("want one exchange file per tool with a protocol (%d), got %d: %v", len(adapters), len(files), err)
 	}
 	for _, f := range files {
 		t.Run(strings.TrimSuffix(filepath.Base(f), ".json"), func(t *testing.T) {
@@ -238,7 +239,7 @@ func TestKeyValidation(t *testing.T) {
 
 func TestForkGetsNoCache(t *testing.T) {
 	s := testService(t, nil, true)
-	secrets, notes := s.ForBuild(context.Background(), Build{Workspace: "w1", Project: "p1", Environment: "e1", PR: "7", Fork: true, Timeout: time.Hour}, "https://kild.example")
+	secrets, _, notes := s.ForBuild(context.Background(), Build{Workspace: "w1", Project: "p1", Environment: "e1", PR: "7", Fork: true, Timeout: time.Hour}, "https://kild.example")
 	if len(secrets) != 0 {
 		t.Fatalf("a fork pull request got secrets: %v", secrets)
 	}
@@ -292,11 +293,13 @@ func TestExpiredTokenIsAMiss(t *testing.T) {
 	old := tok(s, func(c *Claims) { c.Expires = time.Now().Add(-time.Hour).Unix() })
 	paths := map[string]string{
 		"turbo": "v8/artifacts/abc", "nx": "v1/cache/abc", "bazel": "ac/" + strings.Repeat("a", 64),
-		"gradle": "abc", "maven": "v1.1/g/a/c/buildinfo.xml", "ccache": "ab/cdef", "sccache": "a/b/c", "go": "abc",
+		"gradle": "abc", "maven": "v1.1/g/a/c/buildinfo.xml", "ccache": "ab/cdef", "sccache": "a/b/c", "go": "abc", "moon": "ac/" + strings.Repeat("a", 64),
 	}
 	for _, tl := range Tools {
 		p, ok := paths[tl.ID]
-		if !ok {
+		if !tl.Remote {
+			p = folders.Path + "x/amd64/abc"
+		} else if !ok {
 			t.Fatalf("no path for %s", tl.ID)
 		}
 		w := do(t, s, req{method: http.MethodGet, path: Base + tl.ID + "/" + p, token: old, basic: tl.ID == "gradle" || tl.ID == "maven"})
@@ -394,7 +397,7 @@ func TestCapabilityFalse(t *testing.T) {
 	if _, err := s.Pick(context.Background(), Chain("w1", "p1")); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("Pick: %v, want ErrUnavailable", err)
 	}
-	secrets, notes := s.ForBuild(context.Background(), Build{Workspace: "w1", Project: "p1", Environment: "e1", Timeout: time.Hour}, "https://kild.example")
+	secrets, _, notes := s.ForBuild(context.Background(), Build{Workspace: "w1", Project: "p1", Environment: "e1", Timeout: time.Hour}, "https://kild.example")
 	if len(secrets) != 0 || len(notes) != 1 || !strings.Contains(notes[0], "bc/local") {
 		t.Errorf("a store without tool caches: secrets %v, notes %v (the note should say how to fix it)", secrets, notes)
 	}

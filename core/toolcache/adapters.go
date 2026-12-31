@@ -9,6 +9,7 @@ package toolcache
 // GOCACHEPROG protocol (cmd/go/internal/cacheprog).
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +20,8 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/toolcache/folders"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 )
 
@@ -35,12 +38,19 @@ var adapters = map[string]*adapter{
 	"turbo":   {json: true, tooLarge: http.StatusRequestEntityTooLarge, quotaFull: http.StatusInsufficientStorage, serve: serveTurbo},
 	"nx":      {tooLarge: http.StatusRequestEntityTooLarge, quotaFull: http.StatusInsufficientStorage, serve: serveNx},
 	"bazel":   {tooLarge: http.StatusRequestEntityTooLarge, quotaFull: http.StatusInsufficientStorage, serve: serveBazel},
+	"moon":    {tooLarge: http.StatusRequestEntityTooLarge, quotaFull: http.StatusInsufficientStorage, serve: serveMoon},
 	"gradle":  {tooLarge: http.StatusRequestEntityTooLarge, quotaFull: http.StatusRequestEntityTooLarge, serve: servePlain(false)},
 	"maven":   {tooLarge: http.StatusRequestEntityTooLarge, quotaFull: http.StatusRequestEntityTooLarge, serve: servePlain(false)},
 	"ccache":  {tooLarge: http.StatusRequestEntityTooLarge, quotaFull: http.StatusInsufficientStorage, serve: servePlain(true)},
 	"sccache": {tooLarge: http.StatusRequestEntityTooLarge, quotaFull: http.StatusInsufficientStorage, serve: serveWebDAV},
 	"go":      {tooLarge: http.StatusRequestEntityTooLarge, quotaFull: http.StatusInsufficientStorage, serve: serveGo},
 }
+
+// foldersOnly is the adapter of a tool with no cache protocol: serveFolder answers
+// what there is.
+var foldersOnly = &adapter{tooLarge: http.StatusRequestEntityTooLarge, quotaFull: http.StatusInsufficientStorage, serve: func(rq *request) {
+	rq.fail(http.StatusNotFound, "not_found", rq.tool.Name+" has no remote cache of its own. Kild keeps its folders: in builds with RUN --mount=type=cache, elsewhere with `kild cache run "+rq.tool.ID+" -- <command>`.", "")
+}}
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -74,8 +84,8 @@ func serveTurbo(rq *request) {
 		status := "enabled"
 		if rq.cl == nil {
 			status = "disabled"
-		} else if q := rq.s.quota(rq.chain); q > 0 {
-			if used, err := rq.s.measured(rq.r.Context(), rq.cl, rq.c.Workspace, rq.c.Project); err == nil && used >= q {
+		} else if q := rq.s.Quota(rq.c.Workspace, rq.writes().project); q > 0 {
+			if used, err := rq.s.measured(rq.r.Context(), rq.cl, rq.c.Workspace, rq.writes().project); err == nil && used >= q {
 				status = "over_limit"
 			}
 		}
@@ -170,8 +180,7 @@ func serveNx(rq *request) {
 		rq.serveBlob(hash, nil)
 	case http.MethodPut:
 		if ValidKey(hash) && rq.c.Write != "" && rq.cl != nil {
-			k := rq.key(hash)
-			k.Scope = rq.c.Write
+			k := rq.key(rq.writes(), hash)
 			if res, err := rq.cl.BlobStat(rq.r.Context(), connect.NewRequest(&buildcachev1.BlobStatRequest{Key: k})); err == nil && res.Msg.Found {
 				rq.fail(http.StatusConflict, "exists", "Cannot override an existing record.", "")
 				return
@@ -212,6 +221,105 @@ func serveBazel(rq *request) {
 		}
 	default:
 		rq.method(http.MethodGet, http.MethodHead, http.MethodPut)
+	}
+}
+
+// ---- moon: Bazel's protocol over HTTP, after it asked for <url>/status
+// (moonrepo.dev/docs/guides/remote-cache, crates/cache-remote/src/http_remote_storage.rs) ----
+
+func serveMoon(rq *request) {
+	if rq.rest == "status" {
+		if rq.method(http.MethodGet, http.MethodHead) {
+			rq.w.WriteHeader(http.StatusOK)
+		}
+		return
+	}
+	serveBazel(rq)
+}
+
+// ---- the folders of tools (package folders): GET, HEAD and PUT
+// <url>/_folders/<folder>/<processor>[/<whose>]/<lockfiles> ----
+
+// latest names the newest archive of a group.
+const latest = "latest"
+
+func serveFolder(rq *request) {
+	rq.ad = foldersOnly // its errors are plain text for every tool
+	parts := strings.Split(strings.TrimPrefix(rq.rest, folders.Path), "/")
+	t, _ := folders.Lookup(rq.tool.ID)
+	f, ok := t.Folder(parts[0])
+	n := 3
+	if f.Own { // made from a project's code: it stays there, whoever asks
+		n, rq.merges = 4, false
+	}
+	exact := parts[len(parts)-1]
+	if !ok || len(parts) != n || exact == latest || !ValidKey(rq.rest) {
+		rq.fail(http.StatusNotFound, "not_found", "Not a cache folder of "+rq.tool.Name+".", "")
+		return
+	}
+	group := strings.TrimSuffix(rq.rest, exact)
+	switch rq.r.Method {
+	case http.MethodGet, http.MethodHead:
+		k := rq.rest
+		if rq.r.Header.Get(folders.OlderHeader) != "" {
+			if in, _ := rq.stat(k); in == nil {
+				k = rq.newest(group, k)
+			}
+		}
+		rq.serveBlob(k, func(h http.Header, _ *buildcachev1.BlobInfo) { h.Set(folders.KeyHeader, strings.TrimPrefix(k, group)) })
+	case http.MethodPut:
+		if _, ok := rq.putBlob(rq.rest, "", nil); ok {
+			rq.name(group+latest, rq.rest)
+			rq.w.WriteHeader(http.StatusCreated)
+		}
+	default:
+		rq.method(http.MethodGet, http.MethodHead, http.MethodPut)
+	}
+}
+
+// newest is the key of the newest archive of a group, and reading is limited to
+// where it is. Without one the exact key comes back, which is a miss.
+func (rq *request) newest(group, exact string) string {
+	places, ok := rq.places()
+	if !ok || rq.cl == nil {
+		return exact
+	}
+	for _, p := range places {
+		f := rq.openAt(p, group+latest)
+		if f == nil {
+			continue
+		}
+		var name []byte
+		for f.stream.Receive() {
+			if c, ok := f.stream.Msg().Part.(*buildcachev1.BlobGetResponse_Chunk); ok && len(name) <= 512 {
+				name = append(name, c.Chunk...)
+			}
+		}
+		f.close()
+		k := string(name)
+		if rest, ok := strings.CutPrefix(k, group); !ok || strings.Contains(rest, "/") || !ValidKey(k) {
+			continue
+		}
+		rq.only = &p
+		if in, _ := rq.stat(k); in != nil {
+			return k
+		}
+		rq.only = nil
+	}
+	return exact
+}
+
+// name writes down which archive of a group is the newest. When it cannot, builds
+// with another lockfile find the one before.
+func (rq *request) name(k, exact string) {
+	ctx, cancel := context.WithTimeout(rq.r.Context(), SetBackendTimeout.Get(rq.s.o.Config, config.Instance))
+	defer cancel()
+	st := rq.cl.BlobPut(ctx)
+	if st.Send(&buildcachev1.BlobPutRequest{Part: &buildcachev1.BlobPutRequest_Header{Header: &buildcachev1.BlobPutHeader{Key: rq.key(rq.writes(), k), Size: int64(len(exact))}}}) == nil {
+		_ = st.Send(&buildcachev1.BlobPutRequest{Part: &buildcachev1.BlobPutRequest_Chunk{Chunk: []byte(exact)}})
+	}
+	if _, err := st.CloseAndReceive(); err != nil {
+		rq.s.o.Log.Debug("the newest cache folder could not be named", "tool", rq.tool.ID, "err", err)
 	}
 }
 

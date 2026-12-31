@@ -15,6 +15,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/s3gw"
+	"github.com/lu2000luk/kild/core/toolcache/folders"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
 )
@@ -69,17 +70,26 @@ type request struct {
 	chain config.Chain
 	cl    blobClient // nil: no store
 	why   string     // why cl is nil
+	// merges: what trusted builds share is that of the workspace's projects (D471).
+	merges bool
+	only   *place // nil: every place the token reads
 }
+
+// place is where an entry is: a project, or SharedProject, and a scope in it.
+type place struct{ project, scope string }
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, Base)
 	id, rest, _ := strings.Cut(rest, "/")
 	t, ok := Lookup(id)
 	if !ok {
-		http.Error(w, fmt.Sprintf("no tool cache %q here: the tools are turbo, nx, bazel, gradle, maven, ccache, sccache and go", id), http.StatusNotFound)
+		http.Error(w, fmt.Sprintf("no tool cache %q here: the tools are %s", id, strings.Join(IDs(), ", ")), http.StatusNotFound)
 		return
 	}
 	ad := adapters[id]
+	if ad == nil {
+		ad = foldersOnly
+	}
 	rq := &request{w: w, r: r, s: s, tool: t, ad: ad, rest: rest}
 	if !SetEnabled.Get(s.o.Config, config.Instance) {
 		rq.fail(http.StatusForbidden, "disabled", "Tool caches are off on this Kild instance (toolcache.enabled). The tool builds without the cache.", ResDenied)
@@ -127,6 +137,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		rq.cl = cl
 	}
+	rq.merges = c.Merged && Shares(s.o.Config, c.Workspace, c.Project)
+	if strings.HasPrefix(rest, folders.Path) {
+		serveFolder(rq)
+		return
+	}
 	ad.serve(rq)
 }
 
@@ -167,8 +182,46 @@ func (rq *request) badKey(k string) {
 	rq.fail(http.StatusBadRequest, "bad_key", fmt.Sprintf("%.80q is not a valid cache key: use 1 to 512 characters of A-Z a-z 0-9 . _ - in segments joined by /, without . or .. segments.", k), ResRefused)
 }
 
-func (rq *request) key(k string) *buildcachev1.BlobKey {
-	return &buildcachev1.BlobKey{WorkspaceId: rq.c.Workspace, ProjectId: rq.c.Project, Tool: rq.tool.ID, Key: k}
+func (rq *request) key(p place, k string) *buildcachev1.BlobKey {
+	return &buildcachev1.BlobKey{WorkspaceId: rq.c.Workspace, ProjectId: p.project, Tool: rq.tool.ID, Scope: p.scope, Key: k}
+}
+
+// writes is where the request may write. Only a token that writes "shared" anyway
+// writes what the projects share: a pull request has a scope of its own.
+func (rq *request) writes() place {
+	if rq.c.Write == ScopeShared && rq.merges {
+		return place{SharedProject, rq.poolScopes()[0]}
+	}
+	return place{rq.c.Project, rq.c.Write}
+}
+
+// poolScopes are the parts of what the projects share that this one uses, the one it
+// writes first. A project where only protected environments write "shared" must not
+// read what the other environments of another project wrote.
+func (rq *request) poolScopes() []string {
+	if SetSharedWrite.Get(rq.s.o.Config, rq.chain) == "protected" {
+		return []string{scopeProtected}
+	}
+	return []string{ScopeShared, scopeProtected}
+}
+
+// places are where to look, in order: what the projects share comes before what the
+// project had of its own in "shared", which it goes on reading.
+func (rq *request) places() ([]place, bool) {
+	if rq.only != nil {
+		return []place{*rq.only}, true
+	}
+	scopes, ok := rq.readScopes()
+	var out []place
+	for _, sc := range scopes {
+		if sc == ScopeShared && rq.merges {
+			for _, pool := range rq.poolScopes() {
+				out = append(out, place{SharedProject, pool})
+			}
+		}
+		out = append(out, place{rq.c.Project, sc})
+	}
+	return out, ok
 }
 
 // readScopes are the scopes to look in, in order: the named one when the
@@ -190,7 +243,6 @@ type found struct {
 	info   *buildcachev1.BlobInfo
 	stream *connect.ServerStreamForClient[buildcachev1.BlobGetResponse]
 	cancel context.CancelFunc
-	scope  string
 }
 
 func (f *found) close() {
@@ -203,51 +255,55 @@ func (f *found) close() {
 // open finds key in the readable scopes. A store that is missing, slow or
 // failing is a miss: the tool builds without the cache.
 func (rq *request) open(k string) (*found, error) {
-	scopes, ok := rq.readScopes()
+	places, ok := rq.places()
 	if !ok {
 		return nil, errScope
 	}
 	if rq.cl == nil {
 		return nil, nil
 	}
-	for _, sc := range scopes {
-		key := rq.key(k)
-		key.Scope = sc
-		ctx, cancel := context.WithCancel(rq.r.Context())
-		timer := time.AfterFunc(SetBackendTimeout.Get(rq.s.o.Config, config.Instance), cancel)
-		st, err := rq.cl.BlobGet(ctx, connect.NewRequest(&buildcachev1.BlobGetRequest{Key: key}))
-		if err == nil && st.Receive() {
-			timer.Stop()
-			if in, ok := st.Msg().Part.(*buildcachev1.BlobGetResponse_Info); ok {
-				return &found{info: in.Info, stream: st, cancel: cancel, scope: sc}, nil
-			}
+	for _, p := range places {
+		if f := rq.openAt(p, k); f != nil {
+			return f, nil
 		}
-		timer.Stop()
-		if st != nil {
-			if serr := st.Err(); serr != nil && connect.CodeOf(serr) != connect.CodeNotFound {
-				rq.s.o.Log.Debug("tool cache lookup failed: a miss", "tool", rq.tool.ID, "scope", sc, "err", serr)
-			}
-			_ = st.Close()
-		}
-		cancel()
 	}
 	return nil, nil
+}
+
+func (rq *request) openAt(p place, k string) *found {
+	ctx, cancel := context.WithCancel(rq.r.Context())
+	timer := time.AfterFunc(SetBackendTimeout.Get(rq.s.o.Config, config.Instance), cancel)
+	st, err := rq.cl.BlobGet(ctx, connect.NewRequest(&buildcachev1.BlobGetRequest{Key: rq.key(p, k)}))
+	if err == nil && st.Receive() {
+		timer.Stop()
+		if in, ok := st.Msg().Part.(*buildcachev1.BlobGetResponse_Info); ok {
+			return &found{info: in.Info, stream: st, cancel: cancel}
+		}
+	}
+	timer.Stop()
+	if st != nil {
+		if serr := st.Err(); serr != nil && connect.CodeOf(serr) != connect.CodeNotFound {
+			rq.s.o.Log.Debug("tool cache lookup failed: a miss", "tool", rq.tool.ID, "scope", p.scope, "err", serr)
+		}
+		_ = st.Close()
+	}
+	cancel()
+	return nil
 }
 
 var errScope = errors.New("scope not readable")
 
 // stat finds key's info in the readable scopes (nil: a miss).
 func (rq *request) stat(k string) (*buildcachev1.BlobInfo, error) {
-	scopes, ok := rq.readScopes()
+	places, ok := rq.places()
 	if !ok {
 		return nil, errScope
 	}
 	if rq.cl == nil {
 		return nil, nil
 	}
-	for _, sc := range scopes {
-		key := rq.key(k)
-		key.Scope = sc
+	for _, p := range places {
+		key := rq.key(p, k)
 		ctx, cancel := context.WithTimeout(rq.r.Context(), SetBackendTimeout.Get(rq.s.o.Config, config.Instance))
 		res, err := rq.cl.BlobStat(ctx, connect.NewRequest(&buildcachev1.BlobStatRequest{Key: key}))
 		cancel()
@@ -366,8 +422,8 @@ func (rq *request) putBlob(k, sha string, meta map[string]string) (*buildcachev1
 		rq.fail(rq.ad.tooLarge, "too_large", fmt.Sprintf("This entry is %d bytes, over the %d-byte limit (toolcache.blob.max_bytes). It is not cached.", size, limit), ResRefused)
 		return nil, false
 	}
-	key := rq.key(k)
-	key.Scope = scope
+	to := rq.writes()
+	key := rq.key(to, k)
 	if rq.r.Header.Get("If-None-Match") == "*" {
 		ctx, cancel := context.WithTimeout(rq.r.Context(), SetBackendTimeout.Get(rq.s.o.Config, config.Instance))
 		res, err := rq.cl.BlobStat(ctx, connect.NewRequest(&buildcachev1.BlobStatRequest{Key: key}))
@@ -377,12 +433,16 @@ func (rq *request) putBlob(k, sha string, meta map[string]string) (*buildcachev1
 			return nil, false
 		}
 	}
-	if q := rq.s.quota(rq.chain); q > 0 {
-		used, err := rq.s.measured(rq.r.Context(), rq.cl, rq.c.Workspace, rq.c.Project)
+	if q := rq.s.Quota(rq.c.Workspace, to.project); q > 0 {
+		used, err := rq.s.measured(rq.r.Context(), rq.cl, rq.c.Workspace, to.project)
 		if err == nil && used+uint64(max(size, 0)) > q {
-			rq.s.kick(rq.c.Workspace, rq.c.Project)
+			rq.s.kick(rq.c.Workspace, to.project)
 			rq.s.quotaHit(rq.c.Project, rq.tool.ID)
-			rq.fail(rq.ad.quotaFull, "over_limit", fmt.Sprintf("The project's tool caches are full (%d of %d bytes, toolcache.quota.max_bytes). The oldest entries are being pruned; this entry is not cached.", used, q), ResRefused)
+			whose, setting := "project's", SetQuota.Key
+			if to.project == SharedProject {
+				whose, setting = "projects' shared", SetShareQuota.Key
+			}
+			rq.fail(rq.ad.quotaFull, "over_limit", fmt.Sprintf("The %s tool caches are full (%d of %d bytes, %s). The oldest entries are being pruned; this entry is not cached.", whose, used, q, setting), ResRefused)
 			return nil, false
 		}
 	}
@@ -411,7 +471,7 @@ func (rq *request) putBlob(k, sha string, meta map[string]string) (*buildcachev1
 	}
 	res, err := st.CloseAndReceive()
 	if err == nil {
-		rq.s.grew(rq.c.Project, res.Msg.Info.GetSize())
+		rq.s.grew(rq.c.Workspace, to.project, res.Msg.Info.GetSize())
 		rq.s.count(rq.c.Project, rq.tool.ID, ResPut, res.Msg.Info.GetSize(), 0, 0)
 		return res.Msg.Info, true
 	}
@@ -447,8 +507,7 @@ func (rq *request) deleteBlob(k string) {
 		rq.fail(http.StatusServiceUnavailable, "unavailable", rq.why, ResError)
 		return
 	}
-	key := rq.key(k)
-	key.Scope = rq.c.Write
+	key := rq.key(rq.writes(), k)
 	if _, err := rq.cl.BlobDelete(rq.r.Context(), connect.NewRequest(&buildcachev1.BlobDeleteRequest{Key: key})); err != nil {
 		rq.fail(http.StatusServiceUnavailable, "unavailable", "The cache store failed: "+cacheMsg(err), ResError)
 		return

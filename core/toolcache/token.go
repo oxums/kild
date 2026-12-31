@@ -18,6 +18,14 @@ import (
 // person's token from `kild cache env` writes theirs.
 const ScopeShared = "shared"
 
+// SharedProject is whose entries are those the projects of a workspace share. No
+// project has such an id.
+const SharedProject = "_shared"
+
+// scopeProtected is the part of it that builds of protected environments wrote, of
+// projects where no other may (toolcache.shared_write).
+const scopeProtected = "protected"
+
 // PRScope is a pull request's own scope.
 func PRScope(n string) string { return "pr-" + n }
 
@@ -36,7 +44,10 @@ type Claims struct {
 	Subject   string   `json:"s,omitempty"`  // a deployment or user id, for logs
 	Expires   int64    `json:"x"`            // unix seconds
 	Nonce     string   `json:"n"`            // tells tokens apart (rate limits)
-	Main      int64    `json:"m,omitempty"`  // made in a session that came through the main instance (D388), then: unix seconds
+	// Merged: whoever has it may use what the projects of the workspace share (D471): a
+	// build, or a person who can deploy. Whether they share is looked up per request.
+	Merged bool  `json:"g,omitempty"`
+	Main   int64 `json:"m,omitempty"` // made in a session that came through the main instance (D388), then: unix seconds
 }
 
 // Allows reports whether the token covers tool.

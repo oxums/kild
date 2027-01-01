@@ -2838,21 +2838,21 @@ And while it was built, with a picture of the message field of the Coding page:
 
 | Tool | A folder, git, or an address in the project | Private registry |
 |---|---|---|
-| npm | The index has `pacote:` keys for what was packed here, `make-fetch-happen:` for what came over HTTP. Only the second and the content it names are kept | As the public one |
-| pnpm | One store for all, and `index.db` does not say from where. The folder is kept for the project alone | The same |
-| Yarn 1 | `.yarn-metadata.json` has the address. Kept is what has a registry's `/-/` in it | As the public one |
+| npm | The index has `pacote:` keys for what was packed here, `make-fetch-happen:` for what came over HTTP, which a dependency from GitHub or an address does as well. Kept is an address that ends as a registry's does (`/-/name-1.0.0.tgz`), and JSON | As the public one, when it has such addresses |
+| pnpm | One store for all, and `index.db` does not say from where. The folder is kept for the one service, and by its image as well: results of install scripts are in it, without the C library they are for | The same |
+| Yarn 1 | `.yarn-metadata.json` has the address. Kept is one that ends as a registry's does. GitLab's archives have `/-/` in them too | As the public one |
 | Yarn 2+ | The name of the zip has the protocol. Kept is `-npm-` | As the public one |
-| Bun | `@G@`, `@GH@`, `@T@` and `*.git`. Left out | As the public one |
+| Bun | `@G@`, `@GH@`, `@T@` and `*.git`; a package with a patch of the project has `_patch_hash=`; compiled sources are in `@t@`, and `links` has all of them. Kept is `name@version` without a patch | As the public one |
 | Deno | Nothing of a folder is in the cache | As the public one |
 | Cargo | A registry in a folder has no host before its `-`: left out. Clones of git: for the project alone | As the public one |
-| uv | `wheels-v*/url`, `path` and `git-v*` are left out. An unpacked wheel in `archive-v*` is kept only when one of an index leads to it. An index in a folder has `.rev` in place of `.http`: left out | As the public one |
-| pip | Kept are answers over HTTP. `wheels`, which has what was built here, is not | As the public one |
+| uv | `wheels-v*/url`, `path` and `git-v*` are left out. An unpacked wheel in `archive-v*` is kept only when a wheel of an index leads to it. An index in a folder has `.rev` in place of `.http`: left out | As the public one |
+| pip | The name of a file is a hash of its address, and its headers are in it. Kept is what has PyPI's (`x-pypi-*`). `wheels`, which has what was built here, is not | Left out |
 | Poetry | Kept are files that `poetry.lock` lists under an index | As the public one |
 | Go | A `replace` with a folder is not in the cache. `cache/vcs` is left out. A module that was fetched straight from git looks as one from a proxy | Cannot be told: shared |
 | Gradle, sbt | A repository in a folder is read in place. Ivy's folder mixes them: for the project alone | As the public one |
-| Maven | `mvn install` leaves `>=` in `_remote.repositories`, Gradle's `publishToMavenLocal` no such file: left out. With a `file:` or `${basedir}` repository in the `pom.xml`: for the project alone | As the public one |
+| Maven | `mvn install` leaves `>=` in `_remote.repositories`, Gradle's `publishToMavenLocal` no such file: left out. Else it has the repository's id alone. Kept are `central`, `clojars` and the ids that a `pom.xml` gives an `http` address | As the public one, when the `pom.xml` names it |
 | NuGet | `.nupkg.metadata` has the source. Kept is `http` | As the public one |
-| Composer | Kept are packages with a `notification-url` and an archive over HTTP in the lockfile | Kept when the registry has one |
+| Composer | A file has the SHA-1 of its address as its name. Kept are those of packages with a `notification-url` in the lockfile | Kept when the registry has one |
 | Bundler | Kept are the gems that `Gemfile.lock` has under rubygems.org alone | Left out |
 | Hex, rebar3, Dart | The folders have packages of a registry only | As the public one |
 
@@ -2861,11 +2861,11 @@ Packages of a private registry are what D471 and its setting say: whoever can de
 **Compiled dependencies (D479).** The rule: never a stale program.
 
 - **Own code is never in the archive**, so the tool has nothing of it to take for right. A rollback to an older commit compiles it like any other commit.
-- **Cargo** compares each crate with its fingerprint: compiler, flags, features, profile, and the fingerprints of its dependencies [ct-fingerprint]. So an older archive may fill the folder. The `.d` files name the version of the source, and by that what left the lockfile is found. Cargo has another folder layout since 1.100; both are known.
-- **Mix** decides with the manifest of a dependency. Up to 1.19 it looks whether `.mix/compile.fetch` is there (1.16: how old it is) and never at the version of what is compiled [ct-mix]. So only the same lockfile, `mix.exs` and `config/*.exs` count, only a folder that was empty for them is packed, and `deps` and `_build` go together: with one of the two alone Mix would compile against, or skip, something else.
-- **rebar3** does not compile a dependency that has a valid `.app` [ct-rebar]. The same rule, with `rebar.config` in the key.
-- **The name of the archive** has the processor and the recipe: the Dockerfile with the bases it names, or the plan of Railpack or Nixpacks. Toolchain, target and libc come from there. The digest of a base is not asked for: the builder would send a request to any host a Dockerfile names. The compiler is checked by the tools themselves. What is left is a C library that changes behind the same tag; the guide says so.
-- **No other row gets compiled output.** Maven, sbt and NuGet download compiled packages, and `obj` and `target` have the project's code in them. Dart compiles the whole program at once. Gradle has its remote cache for that. Of a wheel uv and pip build from source the first is kept (`sdists-v*`), the second is not, as pip does not write from where it came.
+- **Cargo** compares each crate with its fingerprint: compiler, flags, features, profile, and the fingerprints of its dependencies [ct-fingerprint]. So an older archive may fill the folder. The `.d` files name the sources, and by that what left the lockfile is found, and crates in `vendor/`: the lockfile calls those the registry's, and after a rollback Cargo took the newer one for right. Cargo has another folder layout since 1.100; both are known.
+- **Mix** decides with the manifest of a dependency. Up to 1.19 it looks whether `.mix/compile.fetch` is there (1.16: how old it is) and never at the version of what is compiled [ct-mix]. So every `*.exs` counts that is no test and no migration, as `config.exs` can import any, and only a folder that was empty for them is packed. `deps` and `_build` are filled only when both are empty. A Hex package that was compiled with one of the project's own (`override: true`) is left out: when that one changes, Mix does not compile it again.
+- **rebar3** does not compile a dependency that has a valid `.app` [ct-rebar]. The same rule, with `rebar.config` in the key. With `_checkouts` nothing is kept.
+- **The name of the archive** has the processor and the recipe: the Dockerfile with the bases it names and the values of the arguments it declares, but for those with the commit in them, or the plan of Railpack or Nixpacks. A folder that has something of another recipe in it is never stored: no tool sees that a C library is another one. Which one a folder is of Kild remembers until it restarts; then it waits for an empty one. Go's build cache (cgo) follows the same rule. Toolchain, target and libc come from there. The digest of a base is not asked for: the builder would send a request to any host a Dockerfile names. The compiler is checked by the tools themselves. What is left is a C library that changes behind the same tag, or in a script that the Dockerfile calls; the guide says so.
+- **No other row gets compiled output.** Maven, sbt and NuGet download compiled packages, and `obj` and `target` have the project's code in them. Dart compiles the whole program at once. Gradle has its remote cache for that. A wheel that uv or pip built is not kept: its name says `linux_x86_64` for glibc and musl alike.
 - **Railpack** has `cargo_target` and it is filled like any mount. For Elixir it compiles into a layer and has no such folder.
 
 **Left out, and why.** Vite: a build does not use its cache. TypeScript, ESLint, Jest, Vitest, golangci-lint, Playwright's browsers: not a part of building a service. Metro and React Native: no web service. Kotlin and Clojure have no row as Gradle's and Maven's are theirs. Pants, Buck2 and sbt 2: their remote cache is gRPC only. Lage and Rush: no plain HTTP cache of their own [ct-rush]. Swift: its folder is git clones, whose addresses can hold a login. Zig, Haskell: few services.
@@ -2874,8 +2874,8 @@ Packages of a private registry are what D471 and its setting say: whoever can de
 
 - **The builder fills, not the build.** The first plan was a script in the build with a secret mount. It would need a shell, `curl` and `tar` in every image, and a token that every step can read. Instead the builder runs a step of its own before and after the build, with the same cache mounts (`BUILDKIT_CACHE_MOUNT_NS` and the mount's id) and `--network=none`, and does the transfer itself.
 - **Which mounts.** Read from the Dockerfile before the build (`RUN --mount=type=cache`), or from Railpack's plan. A mount with a variable in its name is left alone. Its end decides the tool, the longest one wins.
-- **Whose files.** An archive has no owners. What is unpacked belongs to who owns the folder, and is open to group and others when the folder is: root packs, and `node` can write. When a build fails, its mounts with a user are looked at, and files of somebody else in them are given to the owner. So a folder that is wrong costs one build.
-- **Too large.** Of downloads the newest whole packages are kept until the limits. Build output is kept whole or not at all.
+- **Whose files.** An archive has no owners. What is unpacked belongs to who owns the folder, and is open to group and others when the folder is: root packs, and `node` can write. When a build fails, its mounts with a user are looked at, and files of somebody else in them are given to the owner (`uid=`, `gid=`) or opened (`mode=`). So a folder that is wrong costs one build.
+- **Too large.** Of downloads the newest whole packages are kept until the limits. Build output is kept whole or not at all, and so is each Gradle that the wrapper unpacked, as it looks for a file next to it only. Storing takes at most half of what is left of the build's own time.
 - **Which older archive.** The project's own last one first. Another project's only up to `toolcache.folders.others_max_bytes`, as most of it would be unpacked for nothing, and only while it has none of its own. So that is all a project ever takes over from others.
 - **Empty only.** A folder with something in it is never touched. What is in it is as good as the archive, and newer.
 - **Logins.** The list of what is kept leaves the login files out. It is not enough: npm, uv, pip and Poetry store a request's `Authorization` header with an answer that varies by it, and others write down the address they fetched from, with the login in it. So the files a tool writes about its downloads are read, and one with either in it stays out. What is in a package is never touched, as a missing file there would break a build.
@@ -2907,17 +2907,21 @@ Packages of a private registry are what D471 and its setting say: whoever can de
 16. A package that the project itself made lies between the downloads (`mvn install`). Pins `TestOwnPackagesStayOut`.
 17. Functions' own cache mounts. Pins `TestKeeper`.
 18. A tool that has its folder elsewhere than the home directory says (Yarn as root, Composer, Java). Pins `TestOutsideVars`.
-
 19. Root packs and another user unpacks, and a folder that has another user's files already. Pins `TestFoldersOfABuild`.
 20. What a project made itself lies among the downloads, for each tool. Pins `pick_test.go`.
 21. Own code, a path dependency, a dependency's version or setting changes, and a rollback, each on an empty machine. Pins `TestRealTools` with `cargo-compiled`, `mix-compiled`, `rebar3-compiled` and the older versions of the first two.
-22. One of the two folders of Mix is there and the other is empty. Pins `TestKeeper`.
+22. One of the two folders of Mix is there and the other is empty. Pins `TestPairs`.
 23. A project becomes protected while tokens from before are in use. Pins `TestOnlyProtectedBuildsWriteTheProtectedPart`, `TestProtectedSharedCacheGivesNoWriter`.
 24. The last project of a workspace is deleted. Pins `TestPruneOfAnEmptyWorkspace`.
+25. The image changes and the folder stays. Pins `TestPureCargo`, `TestRecipe`.
+26. A crate in `vendor/`, a Hex package compiled with the project's own. Pins `TestVendoredCratesStayOut`, `TestMixCompiledWithOwn`.
+27. The build's time is nearly over when its folders are stored. Pins `TestKeepLeavesTheBuildItsTime`.
 
 **Proof.** CI jobs `toolcaches` (the real tools) and `linux root` (`TestFoldersOfABuild`); the parity item `toolcache.shared`.
 
-**Known limits.** An exact hit does not make the fallback newer. What a project had in its own part before sharing stays there and is read, not moved. Saving takes a part of the deploy's time, at most `keep_timeout`. Railpack's mounts have new names, so they are empty once after this update. A person's token that includes the pool works until it ends, also after that person lost the right to deploy, as every tool cache token does (D231).
+**Reviews.** Three fresh looks. The second found that a file's place in a folder does not say whose it is (Bun, npm, pip, Yarn 1, Maven), and that a folder from before a change of the image was stored as the new one's.
+
+**Known limits.** After a restart of Kild or a change of the recipe a folder of compiled output is not stored until it was empty once. Packages of an index that pip does not know as PyPI, npm registries without `/-/` in their addresses (GitHub Packages) and Maven repositories that no `pom.xml` names are downloaded again. An exact hit does not make the fallback newer. What a project had in its own part before sharing stays there and is read, not moved. Saving takes a part of the deploy's time, at most `keep_timeout`. Railpack's mounts have new names, so they are empty once after this update. A person's token that includes the pool works until it ends, also after that person lost the right to deploy, as every tool cache token does (D231).
 
 #### `couchdb`: the system database in CouchDB (D385)
 

@@ -43,10 +43,11 @@ type project struct {
 }
 
 var projects = map[string]project{
-	"npm": {files: map[string]string{"package.json": `{"name":"a","version":"1.0.0","dependencies":{"is-odd":"3.0.1"}}`},
-		lock: "npm install --package-lock-only", install: "npm ci", offline: "npm ci --offline"},
-	"yarn": {files: map[string]string{"package.json": `{"name":"a","version":"1.0.0","license":"MIT","dependencies":{"is-odd":"3.0.1"}}`},
-		install: "yarn install", offline: "yarn install --offline --frozen-lockfile"},
+	// own_marker is in a package of the project itself: it is in the folder, and not in what others get of it.
+	"npm": {files: map[string]string{"package.json": `{"name":"a","version":"1.0.0","dependencies":{"is-odd":"3.0.1","own":"file:own-1.0.0.tgz"}}`, "own/package.json": `{"name":"own","version":"1.0.0"}`},
+		lock: "npm pack ./own && npm install --package-lock-only", install: "npm ci && grep -rq own-1.0.0.tgz $HOME/.npm/_cacache/index-v5", offline: "! grep -r own-1.0.0.tgz $HOME/.npm && npm ci --offline"},
+	"yarn": {files: map[string]string{"package.json": `{"name":"a","version":"1.0.0","license":"MIT","dependencies":{"is-odd":"3.0.1","own":"file:./own"}}`, "own/package.json": `{"name":"own","version":"1.0.0"}`, "own/index.js": "own_marker"},
+		install: "yarn install && grep -rq own_marker $YARN_CACHE_FOLDER", offline: "! grep -r own_marker $YARN_CACHE_FOLDER && yarn install --offline --frozen-lockfile"},
 	"pnpm": {files: map[string]string{"package.json": `{"name":"a","version":"1.0.0","dependencies":{"is-odd":"3.0.1"}}`},
 		install: "pnpm install", offline: "pnpm install --offline --frozen-lockfile"},
 	"bun": {files: map[string]string{"package.json": `{"name":"a","version":"1.0.0","dependencies":{"is-odd":"3.0.1"}}`},
@@ -59,8 +60,9 @@ var projects = map[string]project{
 		lock: "go mod tidy", install: "go build -o a .", offline: "GOPROXY=off GONOSUMDB=* go build -o a ."},
 	"pip": {files: map[string]string{"requirements.txt": "six==1.17.0\n"},
 		install: "python3 -m venv v && v/bin/pip install -r requirements.txt", offline: "python3 -m venv v && v/bin/pip install -r requirements.txt | tee log && grep -q 'Using cached' log", network: true},
-	"uv": {files: map[string]string{"pyproject.toml": "[project]\nname = \"a\"\nversion = \"0.1.0\"\nrequires-python = \">=3.9\"\ndependencies = [\"six==1.17.0\"]\n"},
-		install: "uv sync", offline: "uv sync --offline --locked"},
+	"uv": {files: map[string]string{"pyproject.toml": "[project]\nname = \"a\"\nversion = \"0.1.0\"\nrequires-python = \">=3.9\"\ndependencies = [\"six==1.17.0\", \"own\"]\n[tool.uv.sources]\nown = { path = \"own\" }\n",
+		"own/pyproject.toml": "[project]\nname = \"own\"\nversion = \"0.1.0\"\nrequires-python = \">=3.9\"\n[build-system]\nrequires = [\"uv_build\"]\nbuild-backend = \"uv_build\"\n", "own/src/own/__init__.py": "own_marker = 1\n"},
+		install: "uv sync && grep -rq own_marker $UV_CACHE_DIR", offline: "! grep -r own_marker $UV_CACHE_DIR && uv sync --offline --locked"},
 	"poetry": {files: map[string]string{"pyproject.toml": "[project]\nname = \"a\"\nversion = \"0.1.0\"\nrequires-python = \">=3.9\"\ndependencies = [\"six==1.17.0\"]\n[tool.poetry]\npackage-mode = false\n"},
 		install: "poetry install", offline: "poetry install", network: true},
 	"composer": {files: map[string]string{"composer.json": `{"require":{"psr/log":"3.0.2"}}`},
@@ -68,7 +70,7 @@ var projects = map[string]project{
 	"bundler": {files: map[string]string{"Gemfile": "source 'https://rubygems.org'\ngem 'rack', '3.1.8'\n"},
 		install: "BUNDLE_GLOBAL_GEM_CACHE=true BUNDLE_PATH=v bundle install", offline: "BUNDLE_GLOBAL_GEM_CACHE=true BUNDLE_PATH=v BUNDLE_FROZEN=true bundle install | tee log && ! grep 'Fetching rack' log", network: true},
 	"maven": {files: map[string]string{"pom.xml": `<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>a</groupId><artifactId>a</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId><version>2.0.16</version></dependency></dependencies></project>`},
-		install: "mvn -q -B -Dmaven.repo.local=$HOME/.m2/repository dependency:resolve", offline: "mvn -q -B -o -Dmaven.repo.local=$HOME/.m2/repository dependency:resolve"},
+		install: "mvn -q -B -Dmaven.repo.local=$HOME/.m2/repository install dependency:resolve && ls $HOME/.m2/repository/a/a/1", offline: "! ls $HOME/.m2/repository/a && mvn -q -B -o -Dmaven.repo.local=$HOME/.m2/repository dependency:resolve"},
 	"gradle": {files: map[string]string{"settings.gradle": "", "build.gradle": "plugins { id 'java' }\nrepositories { mavenCentral() }\ndependencies { implementation 'org.slf4j:slf4j-api:2.0.16' }\ntask get { doLast { println configurations.compileClasspath.files } }\n"},
 		install: "gradle --no-daemon -q get", offline: "gradle --no-daemon -q --offline get"},
 	"nuget": {files: map[string]string{"a.csproj": `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Serilog" Version="4.2.0" /></ItemGroup></Project>`},

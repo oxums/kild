@@ -10,6 +10,8 @@ The package is not on npm yet. It is one file: copy [`ts/src/index.ts`](ts/src/i
 
 Another language: [PROTOCOL.md](PROTOCOL.md) is everything an SDK has to do, and [`conversations`](conversations) tests it.
 
+The pages, the settings and every message with its fix are in the guide [Workflows](../../site/src/content/docs/guides/workflows.mdx).
+
 ## Start
 
 1. Write a workflow.

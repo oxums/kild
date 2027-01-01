@@ -466,3 +466,24 @@ describe("servers", () => {
     expect(((await send("go").catch((e) => e)) as WorkflowError).code).toBe("no_env");
   });
 });
+
+// templates/workflows.yaml is the first thing many people see of this: it has to run as it stands there.
+// (TestWorkflowsTemplate in core/templates says that its copy of the SDK is this one.)
+test("the template's app runs, lists its workflow and works", async () => {
+  const doc: any = Bun.YAML.parse(readFileSync(new URL("../../../../templates/workflows.yaml", import.meta.url), "utf8"));
+  const code = doc.services["hello-workflows"].volumes[0].content.replaceAll("$$", "$").replace("./kild-workflows.ts", new URL("./index.ts", import.meta.url).href);
+  const app = Bun.spawn([process.execPath, "run", "-"], { stdin: new Blob([code]), env: { ...process.env, PORT: "0", KILD_WORKFLOW_KEY: KEY }, stdout: "pipe", stderr: "inherit" });
+  try {
+    const said = new TextDecoder().decode((await app.stdout.getReader().read()).value);
+    const call = async (over: any): Promise<any> => {
+      const body = JSON.stringify(ask({ workflow: "welcome", ...over }));
+      return (await fetch(`http://127.0.0.1:${said.match(/port (\d+)/)![1]}${PATH}`, { method: "POST", body, headers: sign(body) })).json();
+    };
+    expect((await call({ type: "describe" })).workflows).toMatchObject([{ name: "welcome", on: [{ event: "user.created" }] }]);
+    const first = await call({ event: { name: "user.created", data: { name: "Ada" }, at: "2026-12-28T10:00:00Z" } });
+    expect(first.steps[0]).toMatchObject({ id: "write the letter", state: "done", result: "Hello Ada, good to have you here." });
+  } finally {
+    app.kill();
+    await app.exited;
+  }
+});

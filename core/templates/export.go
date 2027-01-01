@@ -115,7 +115,7 @@ type Exported struct {
 var ConfigKeys = []string{
 	"healthcheckPath", "healthcheckTimeout", "livenessChecks", "livenessInterval", "livenessThreshold",
 	"drainingSeconds", "autoDeploy", "waitForCi", "watchPaths", "builder", "staticDir", "skipBuilds",
-	"volumeOwner", "architecture", "ingressLimit", "egressLimit",
+	"volumeOwner", "architecture", "ingressLimit", "egressLimit", "workflows",
 	"imageUpdates", "imageUpdateTrack", "imageUpdatePattern", "imageUpdateSkip", "imageUpdateSoak", "imageUpdateRollback",
 }
 

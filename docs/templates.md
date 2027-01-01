@@ -86,7 +86,7 @@ x-kild:
 | `when` | Keep the service only while this condition holds (see Conditions). |
 | `superuser` | How to get into the app the first time: a setup link or the admin login (see Superuser setup). |
 | `group` | The canvas group the resource joins (its label). |
-| `config` | Service settings the template sets (D290), plain values only, from this list: `healthcheckPath`, `healthcheckTimeout`, `livenessChecks`, `livenessInterval`, `livenessThreshold`, `drainingSeconds`, `autoDeploy`, `waitForCi`, `watchPaths`, `builder`, `staticDir`, `skipBuilds`, `volumeOwner`, `architecture`, `ingressLimit`, `egressLimit`, `imageUpdates`, `imageUpdateTrack`, `imageUpdatePattern`, `imageUpdateSkip`, `imageUpdateSoak`, `imageUpdateRollback`. Any other key fails to load. A database that adopts a bundled template keeps its own `group`, `config`, `domains` and `superuser`. |
+| `config` | Service settings the template sets (D290), plain values only, from this list: `healthcheckPath`, `healthcheckTimeout`, `livenessChecks`, `livenessInterval`, `livenessThreshold`, `drainingSeconds`, `autoDeploy`, `waitForCi`, `watchPaths`, `builder`, `staticDir`, `skipBuilds`, `volumeOwner`, `architecture`, `ingressLimit`, `egressLimit`, `workflows`, `imageUpdates`, `imageUpdateTrack`, `imageUpdatePattern`, `imageUpdateSkip`, `imageUpdateSoak`, `imageUpdateRollback`. Any other key fails to load. A database that adopts a bundled template keeps its own `group`, `config`, `domains` and `superuser`. |
 
 Top-level volumes take `x-kild: {size, backup}`.
 

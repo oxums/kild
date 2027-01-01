@@ -283,7 +283,10 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           aria-label="Deployment logs"
           className={cn("overflow-x-auto overflow-y-hidden [scrollbar-width:none]", found.open > 0 && "mr-12")}
           value={tab}
-          onChange={setTab}
+          onChange={(t) => {
+            setTab(t);
+            if (t !== "build" && t !== "runtime") writeUrl(d.id, t); // the logs write theirs with the filter
+          }}
           items={[
             { value: "build", label: builds(d) ? "Build logs" : "Deploy logs" },
             { value: "runtime", label: "Runtime logs" },
@@ -419,13 +422,13 @@ function DeploymentLogs({ d, tab, onFilter }: { d: Deployment; tab: LogTab; onFi
   );
 }
 
-// ---- URL: ?dep=<deployment>[:runtime|:maps]&logs=<filter> ----
+// ---- URL: ?dep=<deployment>[:runtime|:diff|:security|:maps]&logs=<filter> ----
 
 function useWriteUrl() {
   const navigate = useNavigate();
-  return (depId: string, tab: LogTab, f: LogFilter) => {
-    const dep = tab === "runtime" ? `${depId}:runtime` : depId;
-    const logs = isActive(f) || f.only || f.regex || f.caseSensitive ? encodeFilter(f) : undefined;
+  return (depId: string, tab: SheetTab, f?: LogFilter) => {
+    const dep = tab === "build" ? depId : `${depId}:${tab}`;
+    const logs = f && (isActive(f) || f.only || f.regex || f.caseSensitive) ? encodeFilter(f) : undefined;
     const cur = new URLSearchParams(window.location.search);
     if (cur.get("dep") === dep && (cur.get("logs") ?? undefined) === logs) return;
     void navigate({ to: ".", search: (s: Record<string, unknown>) => ({ ...s, dep, logs }), replace: true });
@@ -447,7 +450,7 @@ function useSheetUrl() {
     const rid = search.sel?.split(",")[0];
     if (!search.dep || !rid || open) return;
     const [depId, t] = search.dep.split(":");
-    if (t === "maps") return openDeployment(rid, depId!, "maps");
+    if (t === "maps" || t === "diff" || t === "security") return openDeployment(rid, depId!, t);
     const tab: LogTab = t === "runtime" ? "runtime" : "build";
     if (search.logs) setLogFilter(`${depId}:${tab}`, decodeFilter(search.logs));
     openDeployment(rid, depId!, tab);

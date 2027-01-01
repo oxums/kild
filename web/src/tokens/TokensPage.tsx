@@ -51,6 +51,7 @@ export function TokensPage() {
   useEffect(() => setAppContext({ view: "settings", selection: [] }), []);
   useTokensLive();
   const dir = useQuery(projectsQuery).data;
+  const pending = useTokens().isPending;
   const clearNew = () => void navigate({ search: (s) => ({ ...s, new: undefined, type: undefined }), replace: true });
 
   return (
@@ -62,20 +63,23 @@ export function TokensPage() {
         <span className="text-xs text-fg-subtle">Every token expires. Kild stores only a hash of each secret.</span>
       </div>
       <TokensSection creating={search.new === "token"} createType={search.type} onCreated={clearNew} onNew={(type) => navigate({ search: (s) => ({ ...s, new: "token", type }) })} />
-      <Section title="Linked CLIs" icon={SquareTerminal} blurb="Terminals you signed in with kild link and approved in this browser. Each has its own token; revoke one to sign that machine out.">
-        <LinkedClis card={card} dir={dir} />
-      </Section>
-      <Section
-        title="Connect an AI agent"
-        icon={Bot}
-        blurb="Claude Code, Codex, Cursor and other agents work with Kild through its MCP server. Their page makes the token and the command that uses it."
-        action={
-          <Link to="/settings/mcp" className={buttonVariants({ size: "sm" })}>
-            Connect an agent <ChevronRight size={14} />
-          </Link>
-        }
-      />
-      <TrustsSection adding={search.new === "trust"} onAdded={clearNew} projectFromUrl={search.project} />
+      {/* Shown once the list above has its height. */}
+      <div className={cn(pending && "invisible")}>
+        <Section title="Linked CLIs" icon={SquareTerminal} blurb="Terminals you signed in with kild link and approved in this browser. Each has its own token; revoke one to sign that machine out.">
+          <LinkedClis card={card} dir={dir} />
+        </Section>
+        <Section
+          title="Connect an AI agent"
+          icon={Bot}
+          blurb="Claude Code, Codex, Cursor and other agents work with Kild through its MCP server. Their page makes the token and the command that uses it."
+          action={
+            <Link to="/settings/mcp" className={buttonVariants({ size: "sm" })}>
+              Connect an agent <ChevronRight size={14} />
+            </Link>
+          }
+        />
+        <TrustsSection adding={search.new === "trust"} onAdded={clearNew} projectFromUrl={search.project} />
+      </div>
     </div>
   );
 }

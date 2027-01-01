@@ -69,9 +69,9 @@ export function BackupsPage() {
   );
 }
 
-function Section({ title, icon: Icon, blurb, action, children }: { title: string; icon: typeof Database; blurb?: string; action?: ReactNode; children: ReactNode }) {
+function Section({ title, icon: Icon, blurb, action, className, children }: { title: string; icon: typeof Database; blurb?: string; action?: ReactNode; className?: string; children: ReactNode }) {
   return (
-    <section className="mb-9">
+    <section className={cn("mb-9", className)}>
       <header className="mb-2 flex items-center gap-2.5">
         <span className="grid size-6 place-items-center rounded-[7px] bg-surface-3 text-fg">
           <Icon size={13} strokeWidth={2} />
@@ -395,7 +395,8 @@ function Policies({ envId, onEnv }: { envId: string; onEnv(id: string): void }) 
           ))
         )}
       </Section>
-      <Section title="Restore tests" icon={ShieldCheck} blurb="Resources whose newest backup is restored on a schedule into a throwaway workload to prove it works.">
+      {/* Shown once the list above has its height. */}
+      <Section title="Restore tests" className={cn(q.isPending && "invisible")} icon={ShieldCheck} blurb="Resources whose newest backup is restored on a schedule into a throwaway workload to prove it works.">
         {q.isPending ? (
           <SkeletonRows n={1} />
         ) : !tests.length ? (

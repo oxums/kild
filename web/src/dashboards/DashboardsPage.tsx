@@ -11,6 +11,7 @@ import { getAppContext, setAppContext } from "@/app/context";
 import { dashboardsRoute } from "@/app/router";
 import { lastLocation } from "@/app/last";
 import { dashboardMention, mentionItem } from "@/assistant/mention-menu";
+import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { useObsLive } from "@/monitors/live";
 import { copy } from "@/panel/ops";
@@ -96,7 +97,8 @@ export function DashboardsList({ projectId, embedded = false, actionsSlot }: { p
           <Group title="Built-in">
             {list.data ? builtin.map((d) => <Card key={d.id} d={d} onOpen={() => open(d)} menu={() => menu(d)} />) : Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-[76px] rounded-lg" />)}
           </Group>
-          <Group title="Custom">
+          {/* Shown once the list above has its height. */}
+          <Group title="Custom" className={cn(!list.data && "invisible")}>
             {list.data &&
               (custom.length ? (
                 custom.map((d) => <Card key={d.id} d={d} onOpen={() => open(d)} menu={() => menu(d)} />)
@@ -142,9 +144,9 @@ export function DashboardsList({ projectId, embedded = false, actionsSlot }: { p
   );
 }
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function Group({ title, className, children }: { title: string; className?: string; children: React.ReactNode }) {
   return (
-    <section className="mb-6">
+    <section className={cn("mb-6", className)}>
       <h2 className="mb-2 text-xs font-medium text-fg-muted">{title}</h2>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">{children}</div>
     </section>

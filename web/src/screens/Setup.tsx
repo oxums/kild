@@ -146,7 +146,8 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
   };
 
   // Until the session is known, which step this is isn't (a reload mid-recovery must not flash another step).
-  if (sessionQ.isPending) return <AuthLayout>{null}</AuthLayout>;
+  // The wordmark comes with it: alone it would stand in the middle and then jump up.
+  if (sessionQ.isPending) return <AuthLayout key="wait" mark={false}>{null}</AuthLayout>;
 
   if (welcome !== null) return <Welcome name={welcome} onDone={() => void navigate({ to: "/" })} />;
 

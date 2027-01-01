@@ -88,6 +88,12 @@ const json = (file: string): any => {
   }
 };
 const tail = (file: string, n = 600) => (existsSync(file) ? readFileSync(file, "utf8").trim().slice(-n) : "");
+/** What a build says went wrong: it stands at the first error, and a long stack of the bundler's own after it. */
+const firstError = (file: string) => {
+  const text = (existsSync(file) ? readFileSync(file, "utf8") : "").replace(/\x1b\[[\d;]*m/g, "");
+  const at = text.search(/^.*error/im);
+  return at < 0 ? text.trim().slice(-600) : text.slice(at, at + 900).replace(/\n\s+at .*/g, "").trim();
+};
 
 // ---------------------------------------------------------------- where things are
 
@@ -278,13 +284,16 @@ let broken = { app: "", at: 0, why: "" };
 const checkout = set("dir") || (!set("ref") && !/^watch/.test(command) ? ROOT : "");
 const target = () => checkout || set("ref") || "master";
 
-/** web/ as it is now, as a git tree. What is not committed goes into an index and objects of our own: nothing changes in that checkout. */
-function treeNow(): { tree: string; env: Record<string, string> } {
+/** What the app is built from: web/, and what it takes from sdk/ (src/workflows/Empty.tsx). */
+const PARTS = ["web", "sdk"];
+/** The code as it is now, as a git tree, and a name for the parts of the app. What is not committed goes into an index and objects of our own: nothing changes in that checkout. */
+function treeNow(): { tree: string; top: string; env: Record<string, string> } {
+  const named = (top: string, env: Record<string, string>) => ({ top, env, tree: createHash("sha1").update(sh(["git", "ls-tree", top, "--", ...PARTS], { env }).out).digest("hex") });
   const dir = checkout;
   if (!dir) {
     const r = sh(["git", "rev-parse", "--verify", "-q", `${target()}:web`], { ok: true });
     if (!r.ok) fail(`There is no ${target()} with a web folder`, "git does not know it", "name a branch or commit with --ref, or a checkout with --dir");
-    return { tree: r.out, env: {} };
+    return named(sh(["git", "rev-parse", `${target()}^{tree}`]).out, {});
   }
   const git = sh(["git", "-C", dir, "rev-parse", "--absolute-git-dir", "--show-toplevel"], { ok: true });
   if (!git.ok) fail(`${dir} is no checkout`, "git does not know it", "give --dir one of those that `git worktree list` shows");
@@ -293,19 +302,19 @@ function treeNow(): { tree: string; env: Record<string, string> } {
   const index = join(own, "index");
   cpSync(join(gitDir, "index"), index);
   const env = { GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: join(own, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: join(GIT, "objects") };
-  sh(["git", "-C", top, "add", "-A", "web"], { env });
-  return { tree: sh(["git", "rev-parse", `${sh(["git", "-C", top, "write-tree"], { env }).out}:web`], { env }).out, env };
+  sh(["git", "-C", top, "add", "-A", ...PARTS], { env });
+  return named(sh(["git", "-C", top, "write-tree"], { env }).out, env);
 }
 
 /** Puts the newest app and properties in place. Returns whether anything changed. */
 async function refresh(): Promise<boolean> {
   const next = treeNow();
   if (next.tree === tree && existsSync(dist)) return false;
-  const unpack = (what: string, to: string) => {
+  const unpack = (what: string, to: string, ...parts: string[]) => {
     rmSync(to, { recursive: true, force: true });
     mkdirSync(to, { recursive: true });
     const tar = join(own, "web.tar");
-    sh(["git", "archive", "-o", tar, what], { env: next.env });
+    sh(["git", "archive", "-o", tar, what, ...parts], { env: next.env });
     sh(["tar", "-xf", "../web.tar"], { cwd: to });
     rmSync(tar);
   };
@@ -313,20 +322,21 @@ async function refresh(): Promise<boolean> {
     const r = sh(["bun", "install", "--frozen-lockfile", "--ignore-scripts"], { cwd: dir, ok: true });
     if (!r.ok) throw new Error(`bun install in ${dir}: ${r.err.slice(-500)}`);
   };
-  const spec = sh(["git", "rev-parse", "--verify", "-q", `${next.tree}:bombadil`], { env: next.env, ok: true });
+  const spec = sh(["git", "rev-parse", "--verify", "-q", `${next.top}:web/bombadil`], { env: next.env, ok: true });
   if (!spec.ok) fail(`${target()} has no web/bombadil`, "It is older than Bombadil here", "take a newer branch or commit");
   unpack(spec.out, join(own, "spec"));
   install(join(own, "spec"));
 
   // The app is the rest of web/: a change of a property alone builds nothing.
-  const parts = sh(["git", "ls-tree", next.tree], { env: next.env }).out.split("\n").filter((l) => !l.endsWith("\tbombadil"));
+  const parts = sh(["git", "ls-tree", next.top, "--", "web/", ...PARTS.slice(1)], { env: next.env }).out.split("\n").filter((l) => !l.endsWith("\tweb/bombadil"));
   const maps = yes("coverage");
   const app = join(STATE, "apps", createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 12) + (maps ? "-maps" : ""));
   if (broken.app === app && Date.now() - broken.at < 3600_000) throw new Error(broken.why);
   if (!existsSync(app)) {
     space();
-    const src = join(own, "src");
-    unpack(next.tree, src);
+    const all = join(own, "src");
+    const src = join(all, "web");
+    unpack(next.top, all, ...PARTS.filter((p) => sh(["git", "rev-parse", "--verify", "-q", `${next.top}:${p}`], { env: next.env, ok: true }).ok));
     install(src);
     say(`building the app of ${target()} (${next.tree.slice(0, 9)})`);
     // One heavy command at a time on this machine, as for everybody.
@@ -334,12 +344,12 @@ async function refresh(): Promise<boolean> {
     const log = join(own, "build.log");
     const code = await run([...heavy, "bun", "node_modules/vite/bin/vite.js", "build"], log, { cwd: src, env: { KILD_SOURCEMAPS: maps ? "1" : "0" } });
     if (code !== 0) {
-      broken = { app, at: Date.now(), why: `The app of ${target()} does not build: ${tail(log)}` };
+      broken = { app, at: Date.now(), why: `The app of ${target()} does not build: ${firstError(log)}` };
       throw new Error(broken.why);
     }
     mkdirSync(join(STATE, "apps"), { recursive: true });
     if (!existsSync(app)) renameSync(join(src, "dist"), app);
-    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    rmSync(all, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
   utimesSync(app, new Date(), new Date());
   [tree, dist] = [next.tree, app];

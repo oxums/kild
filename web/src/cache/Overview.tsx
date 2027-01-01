@@ -473,7 +473,7 @@ function SetupDialog({ project, tool, tools, onTool, onClose }: { project: { id:
       description={t?.remote === false ? "Kild fills the tool's folder when it is empty, and keeps it after the build." : "Builds on Kild get these settings by themselves. For a laptop or another CI, copy them."}
       footer={<Button onClick={onClose}>Done</Button>}
     >
-      <div className="flex h-[27rem] max-h-[60vh] flex-col gap-3 overflow-y-auto">
+      <div className="-m-1 flex h-[27rem] max-h-[60vh] flex-col gap-3 overflow-y-auto p-1">
         {t && (
           <>
             <Select

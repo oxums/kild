@@ -93,7 +93,7 @@ To turn it off for the whole Kild: `kild config set net.ports.via.enabled false`
 - **UDP is fast when the two servers reach each other over UDP.** Where they do not, packets go [over the node's own connection](/guides/nodes/#when-udp-does-not-get-through), which is slow for games and voice. The button says so, and Switch comes first then.
 - **Large UDP packets** are split on the way between the servers, since that network carries 1,420 bytes at most. If a game stutters, set its packet size (MTU) to 1,300 or less.
 - **A second port.** Some games and FTP tell the player to connect to another port. Open that one on the same server too.
-- **Sleeping services** wake up for a TCP visitor on the other server as well.
+- **Sleeping services** wake up for a TCP visitor on the other server as well. For a UDP visitor too, if they are [paused instead of stopped](/guides/sleeping-services/#pause-instead-of-stop).
 - **When the server Kild runs on is off**, ports on other servers go on. Sleeping services do not wake then.
 - **After going back to an older Kild**, the ports open on the server Kild runs on again.
 - **Port numbers are unique in the whole Kild**, so a port keeps its number wherever it opens.

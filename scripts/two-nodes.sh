@@ -24,7 +24,8 @@
 #                             its TCP and its UDP port. Kild finds that out and finds the node, both open there, and
 #                             visitors get through: hundreds at once over UDP, with datagrams too big for the network
 #                             between the two, while Kild is stopped, and after the service moved. One of them wakes
-#                             the sleeping service, and with UDP shut between the two all goes on over TCP
+#                             the sleeping service, one over UDP wakes it when it is paused (D466), and with UDP shut
+#                             between the two all goes on over TCP
 #   just two-nodes --run=CMD  no node: only the server, for the test CMD, which gets KILD_URL, KILD_TOKEN and in
 #                             KILD_MACHINE the name of its container (just test-workflows)
 #   just two-nodes --keep     leave the machines running afterwards, to look around
@@ -976,6 +977,26 @@ NFT
 	header true
 	wakes told "and the app is told who it was"
 	header false
+
+	step 300 "Paused while it sleeps (D466), it keeps its UDP port on node-b, and a visitor there wakes it"
+	pauses() { # pauses true|false: whether it keeps its containers while it sleeps; applies as it is staged
+		must_api "set whether the service is paused when it sleeps" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "{\"op\":\"update\",\"resourceId\":\"$GAME\",\"patch\":{\"config\":{\"pauseWhenSleeping\":$1}}}"
+	}
+	is_paused() {
+		seen=$(api GET "/v1/environments/$ENVIRONMENT/view" 2>/dev/null | pick ".resources[] | select(.id == \"$GAME\") | .status | .state + \": \" + .message" 2>/dev/null)
+		case $seen in "sleeping: Asleep, paused"*) ;; *) return 1 ;; esac
+	}
+	pauses true
+	must_api "put the service to sleep" POST "/v1/resources/$GAME/sleep"
+	wait_until "the service does not sleep" game_is sleeping
+	is_paused || fail "the service was stopped and not paused" "$seen"
+	sleep 6 # node-b tries the port from outside in that time (net.ports.via.check_interval)
+	is_paused || fail "something else than a visitor woke the paused service" "$seen"
+	port_is udp listening "$B_IP:$UDP" || fail "the UDP port of the paused service is not said to be open" "$seen"
+	knock udp "$B_IP:$UDP" 1 100 || fail "a UDP visitor to node-b does not get through to the paused service" "$seen"
+	echo "MEASURED  while it was paused: $seen"
+	wait_until "the service is not awake" game_is active
+	pauses false
 
 	step 600 "No UDP gets through between A and B any more: the ports go on over the connection node-b has (D427)"
 	for m in "$A $B_IP" "$B $A_IP"; do

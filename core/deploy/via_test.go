@@ -409,3 +409,37 @@ func TestViaOfAPortThatLeaves(t *testing.T) {
 	c.waitState(c.deploy("v2").ID, domain.DeployActive, 15*time.Second)
 	c.until("closed with its deployment", 10*time.Second, func() bool { return len(c.ports("fra")) == 0 && len(c.ports("server")) == 0 })
 }
+
+// TestViaPausedKeepsUDP: a paused service still gets its datagrams itself, so its UDP port stays open on the other
+// server, which goes on sending to it. That they wake it is the container component's (TestPauseLive) and the CI
+// job's with two machines (scripts/two-nodes.sh --ports). A stopped service has nobody there.
+func TestViaPausedKeepsUDP(t *testing.T) {
+	t.Parallel()
+	c := viaCluster(t, "fra")
+	c.world.set("deploy.sleep.pause_check", 100)
+	c.world.set("deploy.sleep.pause_quiet", 200)
+	c.boot(nil)
+	settings := func(pause bool) {
+		cfg := c.only("server")
+		maps.Copy(cfg, map[string]any{"sleepWhenIdle": true, "pauseWhenSleeping": pause,
+			"domains": []map[string]any{{"kind": "udp", "host": "udp.test", "port": 25565, "publicPort": openPort, "via": c.of("fra").id}}})
+		c.service(cfg, false)
+		c.saved()
+	}
+	settings(true)
+	d := c.up("v1")
+	c.until("open on fra", 10*time.Second, func() bool { return c.sends("fra", "server") })
+	d = c.freeze(d)
+	c.engine().ResyncRoutes()
+	time.Sleep(500 * time.Millisecond) // longer than a table takes
+	if !c.sends("fra", "server") {
+		t.Fatalf("paused, fra has %v", c.ports("fra"))
+	}
+	_, err := c.engine().WakeNow(c.ctx, c.env.ID, c.resID)
+	must(t, err)
+	settings(false)
+	_, err = c.engine().SleepResource(c.ctx, c.env.ID, c.resID)
+	must(t, err)
+	c.waitState(d.ID, domain.DeploySleeping, 10*time.Second)
+	c.until("nobody is there once it is stopped", 10*time.Second, func() bool { return !c.sends("fra", "server") })
+}

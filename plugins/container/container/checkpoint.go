@@ -511,6 +511,7 @@ func (b *backend) startTask(ctx context.Context, ctr containerd.Container, check
 		}
 		return b.startFailed(ctr.ID(), begun, err)
 	}
+	b.giveSwap(ctx, ctr, specOf(info).GetResources())
 	return nil
 }
 

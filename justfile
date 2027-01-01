@@ -233,11 +233,11 @@ test-timetravel:
     '{{ just_executable() }}' test-root timetravel
 
 # How long a sleeping service takes to wake (D373), and that a missing image is pulled and told; and that a command whose
-# input breaks off never takes it for a whole one. A minute. The same for containerd is part of `just test-root container`.
+# input breaks off never takes it for a whole one, and that a swap limit holds. A minute. The same for containerd is part of `just test-root container`.
 # Prove waking on a real Docker daemon (25 or newer)
 [group('test')]
 test-wake-docker:
-    KILD_DOCKER_CONFORMANCE=1 KILD_DOCKER_RUN=container/exec-input go test ./plugins/container/docker -run '^(TestWakeLive|TestConformance)$' -count=1 -v -timeout 10m
+    KILD_DOCKER_CONFORMANCE=1 KILD_DOCKER_RUN='container/(exec-input|swap-limit)' go test ./plugins/container/docker -run '^(TestWakeLive|TestConformance)$' -count=1 -v -timeout 10m
 
 # The model is made up; fx's releases are downloaded and checked. About a minute.
 # Test coding tasks with the real fx (Linux): `just test-fx` or `just test-fx 0.0.21`

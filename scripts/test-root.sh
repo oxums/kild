@@ -390,7 +390,7 @@ group_memory() {
 		return
 	fi
 	build "$DIR/bin/hostmem.test" "$pkg" || return
-	run "$pkg" "TestReclaimColdLive TestReclaimTooMuchLive TestStuckLive TestGainIsNotCacheLive" env KILD_TEST_MEMORY=1 "$DIR/bin/hostmem.test" -test.v -test.run Live -test.timeout "$TIMEOUT"
+	run "$pkg" "TestReclaimColdLive TestReclaimTooMuchLive TestStuckLive TestGainIsNotCacheLive TestLowerSwapLive" env KILD_TEST_MEMORY=1 "$DIR/bin/hostmem.test" -test.v -test.run Live -test.timeout "$TIMEOUT"
 }
 
 # Virtual machines (D357), in parts that CI runs side by side (.github/workflows/kvm.yml).
@@ -405,7 +405,7 @@ group_microvm() { # group_microvm PART
 		;;
 	start) vms="TestBootCheck TestDistrolessGuest TestJailedFirecracker TestVsockIsolation" ;;
 	suite) vms=TestConformanceMicrovm ;;
-	failures) vms="TestRealGuestOom TestRealGuestPanic TestRealLogFlood TestRealClock" ;;
+	failures) vms="TestRealGuestOom TestRealGuestPanic TestRealLogFlood TestRealClock TestVMInSwap" ;;
 	state) vms="TestMicrovmReattach TestRealVolume TestReachByName" ;;
 	snapshots) vms="TestTenStarts TestCloneUniqueness TestSnapshotHasNoSecrets TestPauseAndResume TestPauseTrouble TestPauseDuringExec TestClockAfterResume TestStaleConnectionsReset TestRealSnapshotCorrupt TestHeldVM" ;;
 	builds) vms="TestBuildInMicrovm TestRealBuildMicrovmOom" ;; # fetches BuildKit and a base image

@@ -68,6 +68,10 @@ func objName(prefix, kind, id string) string {
 }
 
 func specHash(s *containerv1.WorkloadSpec) string {
+	if r := s.GetResources(); r != nil && r.MemorySwapBytes != nil { // changed while it runs (Update), so it makes no other workload
+		s = proto.CloneOf(s)
+		s.Resources.MemorySwapBytes = nil
+	}
 	b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(s)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:12])
@@ -532,7 +536,7 @@ func buildCreate(spec *containerv1.WorkloadSpec, p plan, c Config, hash string, 
 		DNS:           spec.GetNetwork().GetDnsServers(), DNSSearch: spec.GetNetwork().GetDnsSearch(),
 	}
 	if m := int64(r.GetMemoryBytes()); m > 0 { //nolint:gosec // bounded by validation
-		hc.Memory, hc.MemorySwap = m, m // swap = limit: no swap use
+		hc.Memory, hc.MemorySwap = m, withSwap(r)
 	}
 	memoryPolicy(r, &hc)
 	for _, l := range p.NoLimits {

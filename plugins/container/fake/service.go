@@ -31,7 +31,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		HostPorts: true, NativeArchitectures: []containerv1.Architecture{containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64},
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), Files: true, PortForward: true,
-		WarmPool: b.cfg.Get().warmPool(), MemorySoftLimit: true, LiveFileReload: true, VolumeInit: true, Reclaim: true, Vm: &containerv1.VmSupport{Version: "fake"}, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
+		WarmPool: b.cfg.Get().warmPool(), MemorySoftLimit: true, LiveFileReload: true, VolumeInit: true, Reclaim: true, SwapLimit: &containerv1.SwapLimit{Ready: true, Live: true}, Vm: &containerv1.VmSupport{Version: "fake"}, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
 	}}), nil
 }
 
@@ -165,7 +165,7 @@ func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.Appl
 			w = x
 		}
 	}
-	if w != nil && proto.Equal(w.spec, spec) {
+	if w != nil && proto.Equal(withoutSwap(w.spec), withoutSwap(spec)) {
 		return connect.NewResponse(&containerv1.ApplyResponse{Workload: w.proto(now)}), nil // idempotent
 	}
 	if w != nil && b.claim(w, spec, now) {

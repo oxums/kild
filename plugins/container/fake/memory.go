@@ -7,9 +7,20 @@ import (
 	"path/filepath"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
+
+// withoutSwap is a spec without its swap limit, which changes while a workload runs and makes it no other one.
+func withoutSwap(s *containerv1.WorkloadSpec) *containerv1.WorkloadSpec {
+	if s.GetResources() == nil || s.Resources.MemorySwapBytes == nil {
+		return s
+	}
+	s = proto.CloneOf(s)
+	s.Resources.MemorySwapBytes = nil
+	return s
+}
 
 // rewriteFiles replaces mounted files' content by path (live reload, P2b),
 // also in the workload's pretend file tree so the file browser shows it; a

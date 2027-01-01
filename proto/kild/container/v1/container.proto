@@ -176,7 +176,18 @@ message Capabilities {
   WarmPool warm_pool = 20; // unset: WorkloadSpec.snapshot.hold and TendTemplates do not work (19 is taken, docs/33)
   VmSupport vm = 21; // set: it runs WorkloadSpec.vm, and only that
   GpuSupport gpu_support = 22; // unset: this backend never gives a workload a GPU
+  SwapLimit swap_limit = 24; // unset: Resources.memory_swap_bytes is ignored
   bool reclaim = 25; // Reclaim works (cgroup v2 memory.reclaim, since Linux 5.19)
+}
+
+// SwapLimit: whether the backend holds a workload to Resources.memory_swap_bytes (D409).
+message SwapLimit {
+  bool ready = 1;
+  string reason = 2; // why it is not, with the fix
+  bool live = 3; // Update changes it while the workload runs, also where live_update is false
+  // It counts swap together with memory (Docker): so only a workload with memory_bytes
+  // can have a limit, and WorkloadStats.swap_bytes does not say what is there.
+  bool needs_memory_limit = 4;
 }
 
 // GpuSupport: the backend can give a workload whole GPUs of its own (D381).
@@ -283,6 +294,11 @@ message Resources {
   uint64 memory_low_bytes = 8; // best-effort protection from reclaim (memory.low); 0: none
   int32 oom_score_adj = 9; // -1000..1000: who the kernel kills first under host pressure
   GpuRequest gpu_request = 10; // which GPUs, when gpus is above 0; unset: any
+  // How much of its memory may be in swap (capabilities.swap_limit): 0 none, -1
+  // any amount. Unset: none for a workload with memory_bytes, else any amount. It
+  // is no part of what makes a workload another one: Apply with a new value
+  // leaves a running one alone, and Update changes it.
+  optional int64 memory_swap_bytes = 11;
 }
 
 // GpuRequest narrows down which GPUs a workload gets. How many is Resources.gpus.

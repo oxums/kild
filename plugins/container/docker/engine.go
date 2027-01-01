@@ -34,6 +34,7 @@ type engineInfo struct {
 	CgroupVersion string
 	CgroupDriver  string
 	NoLimits      []string // limits the daemon cannot enforce: "memory", "cpu", "pids"
+	SwapLimit     bool
 	Emulated      []containerv1.Architecture
 	UnprivPort    string // local hosts only: net.ipv4.ip_unprivileged_port_start
 	Warnings      []string
@@ -63,6 +64,7 @@ type infoDoc struct {
 	CgroupVersion   string                     `json:"CgroupVersion"`
 	CgroupDriver    string                     `json:"CgroupDriver"`
 	MemoryLimit     bool                       `json:"MemoryLimit"`
+	SwapLimit       bool                       `json:"SwapLimit"`
 	CPUCfsQuota     bool                       `json:"CpuCfsQuota"`
 	PidsLimit       bool                       `json:"PidsLimit"`
 	Warnings        []string                   `json:"Warnings"`
@@ -164,6 +166,7 @@ func probe(ctx context.Context, c *Config) (*client, engineInfo, error) {
 			e.Rootless = true
 		}
 	}
+	e.SwapLimit = in.SwapLimit
 	have := map[string]bool{"memory": in.MemoryLimit, "cpu": in.CPUCfsQuota, "pids": in.PidsLimit}
 	if e.Engine == "podman" {
 		// Podman's compat /info under-reports (CpuCfsQuota is false even for

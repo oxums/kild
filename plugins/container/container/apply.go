@@ -413,6 +413,7 @@ func (b *backend) launch(ctx context.Context, o *op, cl *containerd.Client, ctr 
 		b.discard(ctr)
 		return failed(err)
 	}
+	b.giveSwap(ctx, ctr, o.spec.GetResources())
 	_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10), labelRunAs: user})
 	b.sysLog(o.handle, fmt.Sprintf("started (pid %d, runtime %s)", task.Pid(), filepath.Base(rt)))
 	b.startProbe(o.handle, o.spec)

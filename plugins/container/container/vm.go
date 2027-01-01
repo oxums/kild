@@ -364,7 +364,7 @@ func Owner(s *containerv1.WorkloadSpec) string {
 
 // canClaim: what is fixed when a VM starts is what the workload wants, and it is the same environment's.
 func canClaim(has, want *containerv1.WorkloadSpec) bool {
-	return has.GetSnapshot().GetHold() && Owner(has) != "" && Owner(has) == Owner(want) && proto.Equal(has.Resources, want.Resources) &&
+	return has.GetSnapshot().GetHold() && Owner(has) != "" && Owner(has) == Owner(want) && sameButSwap(has.Resources, want.Resources) &&
 		has.GetNetwork().GetNetnsPath() == want.GetNetwork().GetNetnsPath() && proto.Equal(has.Nested, want.Nested) && len(want.Mounts) == 0
 }
 
@@ -377,6 +377,7 @@ func (b *backend) claimVM(ctx context.Context, s *vmStart, ctr containerd.Contai
 	if err := b.fl.VM.Claim(ctx, s.vm); err != nil {
 		return err
 	}
+	b.giveSwap(ctx, ctr, s.o.spec.GetResources())
 	runAs := b.booted(s.o, s.ref, nil)
 	err := ctr.Update(context.WithoutCancel(ctx), func(_ context.Context, _ *containerd.Client, c *containers.Container) error {
 		for k := range c.Labels {

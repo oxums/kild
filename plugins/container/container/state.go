@@ -50,6 +50,10 @@ func handleFor(workloadID string) string {
 }
 
 func specHash(s *containerv1.WorkloadSpec) string {
+	if r := s.GetResources(); r != nil && r.MemorySwapBytes != nil { // changed while it runs (Update), so it makes no other workload
+		s = proto.CloneOf(s)
+		s.Resources.MemorySwapBytes = nil
+	}
 	b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(s)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:12])

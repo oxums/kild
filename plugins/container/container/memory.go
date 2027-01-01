@@ -1,6 +1,7 @@
 package container
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
@@ -40,6 +42,60 @@ func softLimitSupport() (bool, string) {
 		return false, "the memory cgroup controller is not enabled at /sys/fs/cgroup; enable it (cgroup.subtree_control) to use a soft memory limit"
 	}
 	return true, ""
+}
+
+// swapSupport says whether this host holds a workload to a swap limit (D409). It is
+// written to the cgroup itself and not through the runtime: that way it is the same
+// for crun, gVisor and a VM's monitor, and can change while they run.
+func swapSupport() *containerv1.SwapLimit {
+	l := &containerv1.SwapLimit{Ready: cgroup.CanLimitSwap(), Live: true}
+	if _, why := softLimitSupport(); !l.Ready {
+		l.Reason = cmp.Or(why, "this kernel does not count swap for each service. Boot it with swapaccount=1")
+	}
+	return l
+}
+
+// ownSwap says whether a workload has a swap limit of its own.
+func ownSwap(r *containerv1.Resources) bool { return r != nil && r.MemorySwapBytes != nil }
+
+// swapMax is how much of a workload's memory may be in swap, below 0 any amount.
+func swapMax(r *containerv1.Resources) int64 {
+	if !ownSwap(r) && r.GetMemoryBytes() == 0 {
+		return -1
+	}
+	return r.GetMemorySwapBytes()
+}
+
+// sameButSwap compares resources without the swap limit, which can change while a workload runs.
+func sameButSwap(a, b *containerv1.Resources) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	a = proto.CloneOf(a)
+	a.MemorySwapBytes = b.MemorySwapBytes
+	return proto.Equal(a, b)
+}
+
+// limitSwap holds a running workload to its swap limit.
+func limitSwap(ctx context.Context, ctr containerd.Container, r *containerv1.Resources) error {
+	spec, err := ctr.Spec(ctx)
+	if err != nil {
+		return err
+	}
+	if spec.Linux == nil || strings.Trim(spec.Linux.CgroupsPath, "/") == "" { // never the machine's own
+		return errors.New("it names no cgroup")
+	}
+	return cgroup.LimitSwap(spec.Linux.CgroupsPath, swapMax(r))
+}
+
+// giveSwap gives a workload that just started its swap limit, if it has one of its own.
+func (b *backend) giveSwap(ctx context.Context, ctr containerd.Container, r *containerv1.Resources) {
+	if !ownSwap(r) {
+		return
+	}
+	if err := limitSwap(ctx, ctr, r); err != nil && !errors.Is(err, os.ErrNotExist) { // it ended already
+		b.sysLog(ctr.ID(), fmt.Sprintf("its swap limit could not be set, so it is as without one: %v", err))
+	}
 }
 
 // applyMemoryPolicy adds the P2b memory settings to a spec's resources

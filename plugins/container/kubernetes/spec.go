@@ -182,7 +182,7 @@ func validate(spec *containerv1.WorkloadSpec, c Config, n nodes, f imageFacts) *
 		bad("/resources/memoryBytes", "range", "memory limit is not realistic")
 	}
 	for f, set := range map[string]bool{"pids": r.GetPids() > 0, "ioWeight": r.GetIoWeight() > 0, "memoryHighBytes": r.GetMemoryHighBytes() > 0,
-		"memoryLowBytes": r.GetMemoryLowBytes() > 0, "memoryOomGroup": r.GetMemoryOomGroup(), "oomScoreAdj": r.GetOomScoreAdj() != 0} {
+		"memoryLowBytes": r.GetMemoryLowBytes() > 0, "memoryOomGroup": r.GetMemoryOomGroup(), "oomScoreAdj": r.GetOomScoreAdj() != 0, "memorySwapBytes": r != nil && r.MemorySwapBytes != nil} {
 		if set { // a pod cannot say it
 			d.Ignored = append(d.Ignored, "/resources/"+f)
 		}

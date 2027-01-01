@@ -32,7 +32,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_NONE,
 		LiveUpdate: b.fl.VM == nil, VolumeKinds: b.volumeKinds(), Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		NativeArchitectures: []containerv1.Architecture{hostArch()}, RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), //nolint:gosec // bounded by the schema
-		Files: true, PortForward: runtime.GOOS == "linux", VolumeInit: true, Reclaim: b.fl.VM == nil && cgroup.CanReclaim(),
+		Files: true, PortForward: runtime.GOOS == "linux", VolumeInit: true, Reclaim: b.fl.VM == nil && cgroup.CanReclaim(), SwapLimit: swapSupport(),
 	}
 	b.extendCaps(caps) // emulation, checkpoints, the flavor (emulation.go)
 	return connect.NewResponse(&containerv1.GetCapabilitiesResponse{Capabilities: caps}), nil
@@ -347,9 +347,6 @@ func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.U
 		}
 		return connect.NewResponse(&containerv1.UpdateResponse{Workload: w}), nil
 	}
-	if b.fl.VM != nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("a microVM's processors and memory are fixed while it runs. Redeploy to apply the new limits"))
-	}
 	if m := r.GetMemoryBytes(); m != 0 && m < 6<<20 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the smallest memory limit is 6 MiB"))
 	}
@@ -361,16 +358,26 @@ func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.U
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if gpu.RequestOf(r) != gpu.RequestOf(specOf(info).GetResources()) {
+	now := specOf(info).GetResources()
+	if gpu.RequestOf(r) != gpu.RequestOf(now) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("a running workload keeps the GPUs it started with. Redeploy to change them"))
 	}
-	if t != nil {
+	same := sameButSwap(r, now)
+	if b.fl.VM != nil && !same {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("a microVM's processors and memory are fixed while it runs. Redeploy to apply the new limits"))
+	}
+	if t != nil && !same {
 		s := &specs.Spec{Linux: &specs.Linux{}}
 		if err := withResources(r, b.cfg.Get().DefaultPids)(ctx, nil, nil, s); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 		if err := t.Update(ctx, containerd.WithResources(s.Linux.Resources)); err != nil {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("live limit change refused: %w. Redeploy to apply it", err))
+		}
+	}
+	if t != nil && (ownSwap(r) || ownSwap(now)) { // else what the runtime wrote is right
+		if err := limitSwap(ctx, ctr, r); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the swap limit of %s could not be changed: %w. Redeploy to apply it", req.Msg.Handle, err))
 		}
 	}
 	// Keep the stored spec in step (the spec hash stays: it names what was applied).

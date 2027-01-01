@@ -727,3 +727,49 @@ func TestFilesLive(t *testing.T) {
 		t.Errorf("stat removed: %v", err)
 	}
 }
+
+// Docker counts memory and swap together, and takes no swap limit without one for memory (D409, edge case 5).
+func TestDockerMemorySwap(t *testing.T) {
+	const m = 128 << 20
+	n := func(v int64) *int64 { return &v }
+	for name, c := range map[string]struct {
+		memory uint64
+		swap   *int64
+		want   int64
+	}{
+		"nothing said":             {m, nil, m},
+		"none":                     {m, n(0), m},
+		"an amount":                {m, n(64 << 20), m + 64<<20},
+		"any":                      {m, n(-1), -1},
+		"without a memory limit":   {0, n(64 << 20), 0},
+		"nothing said, no limit":   {0, nil, 0},
+		"any without memory limit": {0, n(-1), 0},
+	} {
+		spec := goodSpec()
+		spec.Resources.MemoryBytes, spec.Resources.MemorySwapBytes = c.memory, c.swap
+		hc := buildCreate(spec, plan{Instance: "inst", Handle: "kild-w1", Image: "x", Network: "n"}, Config{}, "hash", time.UnixMilli(1000)).HostConfig
+		if hc.Memory != int64(c.memory) || hc.MemorySwap != c.want { //nolint:gosec // small
+			t.Errorf("%s: memory %d and swap %d, want %d", name, hc.Memory, hc.MemorySwap, c.want)
+		}
+		if got, want := swapNow(spec.Resources), c.want; c.memory > 0 && got != want && (want != -1 || got != anySwap) {
+			t.Errorf("%s, while it runs: %d, want %d", name, got, want)
+		}
+	}
+	a, b := goodSpec(), goodSpec()
+	b.Resources.MemorySwapBytes = n(64 << 20)
+	if specHash(a) != specHash(b) || b.Resources.MemorySwapBytes == nil {
+		t.Error("another swap limit makes another container")
+	}
+	for name, c := range map[string]struct {
+		e           engineInfo
+		ready, live bool
+	}{"docker": {engineInfo{Engine: "docker", SwapLimit: true}, true, true}, "no accounting": {engineInfo{Engine: "docker"}, false, true},
+		// Podman's Docker API never says yes on cgroup v2.
+		"podman":                 {engineInfo{Engine: "podman", CgroupVersion: "2"}, true, false},
+		"podman, no controllers": {engineInfo{Engine: "podman", CgroupVersion: "2", NoLimits: []string{"memory"}}, false, false},
+		"podman, cgroup v1":      {engineInfo{Engine: "podman", CgroupVersion: "1"}, false, false}} {
+		if l := swapLimit(c.e); l.Ready != c.ready || l.Live != c.live || !l.NeedsMemoryLimit || (l.Reason == "") != c.ready {
+			t.Errorf("%s: %+v", name, l)
+		}
+	}
+}

@@ -223,7 +223,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		NativeArchitectures: []containerv1.Architecture{native}, EmulatedArchitectures: e.Emulated,
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), //nolint:gosec // bounded by the schema
 		Files: true, PortForward: true,
-		MemorySoftLimit: false, MemorySoftLimitReason: softLimitReason, // P2b (memory.go)
+		MemorySoftLimit: false, MemorySoftLimitReason: softLimitReason, SwapLimit: swapLimit(e), // P2b (memory.go)
 	}}), nil
 }
 
@@ -976,7 +976,7 @@ func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.U
 	}
 	body := map[string]any{"NanoCpus": int64(r.GetCpuMillis()) * 1_000_000, "PidsLimit": pids, "BlkioWeight": r.GetIoWeight()}
 	if m := r.GetMemoryBytes(); m > 0 {
-		body["Memory"], body["MemorySwap"] = m, m
+		body["Memory"], body["MemorySwap"] = m, swapNow(r)
 	}
 	cl, _ := b.conn()
 	if err := cl.do(ctx, "POST", "/containers/"+url.PathEscape(req.Msg.Handle)+"/update", nil, body, nil); err != nil {

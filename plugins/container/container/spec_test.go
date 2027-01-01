@@ -18,6 +18,7 @@ import (
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"go.yaml.in/yaml/v3"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/lu2000luk/kild/core/gpu"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
@@ -525,5 +526,28 @@ func TestSysfsForUserNamespaceInHostNetns(t *testing.T) {
 	c.UserNamespaces = false
 	if m := sysMount(c, "/run/netns/kild-w1"); m.Type != "sysfs" {
 		t.Errorf("no user namespace: %+v, want sysfs", m)
+	}
+}
+
+// A swap limit changes while a workload runs, so it is no part of what it is (D409).
+func TestSwapMakesNoOtherWorkload(t *testing.T) {
+	n := func(v int64) *int64 { return &v }
+	a := &containerv1.WorkloadSpec{WorkloadId: "w", Resources: &containerv1.Resources{MemoryBytes: 1 << 30}}
+	b := proto.CloneOf(a)
+	b.Resources.MemorySwapBytes = n(5)
+	if specHash(a) != specHash(b) || *b.Resources.MemorySwapBytes != 5 || !sameButSwap(a.Resources, b.Resources) {
+		t.Error("another swap limit makes another workload")
+	}
+	b.Resources.MemoryBytes++
+	if specHash(a) == specHash(b) || sameButSwap(a.Resources, b.Resources) || sameButSwap(nil, b.Resources) {
+		t.Error("another memory limit does not")
+	}
+	for _, c := range []struct {
+		r    *containerv1.Resources
+		want int64
+	}{{nil, -1}, {&containerv1.Resources{}, -1}, {&containerv1.Resources{MemoryBytes: 1}, 0}, {&containerv1.Resources{MemorySwapBytes: n(7)}, 7}, {&containerv1.Resources{MemoryBytes: 1, MemorySwapBytes: n(-1)}, -1}} {
+		if got := swapMax(c.r); got != c.want {
+			t.Errorf("%v: %d, want %d", c.r, got, c.want)
+		}
 	}
 }

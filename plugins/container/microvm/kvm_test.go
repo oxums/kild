@@ -26,6 +26,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -44,6 +45,7 @@ import (
 	specv "github.com/opencontainers/image-spec/specs-go"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
@@ -503,6 +505,50 @@ func TestRealGuestPanic(t *testing.T) {
 		w := v.until(h, broken, exited)
 		if !strings.Contains(w.Message, "panicked") || !strings.Contains(w.Message, "kill init") {
 			v.Errorf("%s: %s", w.State, w.Message)
+		}
+	})
+}
+
+// TestVMInSwap: a VM has the swap limit it is given, at its start and later, and still
+// answers when much of its memory is in swap (F55).
+func TestVMInSwap(t *testing.T) {
+	onVMs(t, nil, func(v vmTest) { // it skips where no VM runs, so the machine gets its swap after that
+		area := filepath.Join(t.TempDir(), "swap")
+		if out, err := exec.Command("sh", "-c", "dd if=/dev/zero of="+area+" bs=1M count=256 status=none && chmod 600 "+area+" && mkswap "+area+" && swapon "+area).CombinedOutput(); err != nil { //nolint:gosec // the test's own
+			v.Fatalf("%v: %s", err, out)
+		}
+		t.Cleanup(func() { _ = exec.Command("swapoff", area).Run() }) //nolint:gosec // the test's own
+		s := probeSpec("swap", "serve")
+		s.Resources.MemorySwapBytes = proto.Int64(200 << 20)
+		h := v.apply(s)
+		v.until(h, running)
+		v.run(h, "facts") // all it needs for an answer was in use once
+		_, f := v.host(h)
+		c := cgroupOf(f.Cgroup)
+		if got := c.read("memory.swap.max"); got != strconv.Itoa(200<<20) {
+			v.Fatalf("it may have %q in swap, not 200 MiB", got)
+		}
+		was, _ := strconv.Atoi(c.read("memory.current"))
+		ctx, cancel := context.WithTimeout(v.Context(), 30*time.Second)
+		defer cancel()
+		_, err := cgroup.Reclaim(ctx, f.Cgroup, uint64(was)/2) //nolint:gosec // not negative
+		v.Must(err, "taking half of its memory")
+		in, _ := strconv.Atoi(c.read("memory.swap.current"))
+		at := time.Now()
+		_, code := v.run(h, "facts")
+		took := time.Since(at)
+		v.Logf("a VM of %d MiB had %d MiB of it moved to swap, and answered after %s", was>>20, in>>20, took.Round(time.Millisecond))
+		if in < was/4 {
+			v.Errorf("only %d of its %d MiB went to swap", in>>20, was>>20)
+		}
+		if code != 0 || took > 10*time.Second {
+			v.Errorf("exit code %d after %s", code, took)
+		}
+		s.Resources.MemorySwapBytes = proto.Int64(16 << 20)
+		_, err = v.c().Update(v.Context(), connect.NewRequest(&containerv1.UpdateRequest{Handle: h, Resources: s.Resources}))
+		v.Must(err, "Update")
+		if got := c.read("memory.swap.max"); got != strconv.Itoa(16<<20) {
+			v.Errorf("after the update it may have %q in swap, not 16 MiB", got)
 		}
 	})
 }

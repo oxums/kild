@@ -4,10 +4,12 @@ package conformance
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
@@ -15,7 +17,7 @@ import (
 
 // P2b scenarios: the memory soft limit (capabilities.memory_soft_limit) and
 // rewriting file mounts in place (capabilities.live_file_reload). P4b: taking
-// memory back (capabilities.reclaim).
+// memory back (capabilities.reclaim), and swap (capabilities.swap_limit).
 func init() {
 	Register("container",
 		Scenario{Name: "memory-soft-limit", Description: "with memory_soft_limit, a soft limit under the kill line is accepted and a soft limit at or over it is refused; without it, the reason says why", Run: func(t *T) {
@@ -79,6 +81,54 @@ func init() {
 			if _, err := ask(w.Handle); connect.CodeOf(err) != connect.CodeNotFound {
 				t.Errorf("a workload that is gone: got %v, want NotFound", err)
 			}
+		}},
+		Scenario{Name: "swap-limit", Description: "with swap_limit, a workload starts with its swap limit, Apply with another one leaves it running, and Update changes it where live says so; without it the reason says why", Run: func(t *T) {
+			c := containerClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			can := caps.Msg.Capabilities.GetSwapLimit()
+			if can != nil && !can.Ready && can.Reason == "" {
+				t.Errorf("swap_limit is not ready without a reason: say why and how to fix it")
+			}
+			if !can.GetReady() {
+				t.Skipf("no swap limit here: %s", can.GetReason())
+			}
+			s := spec("swap")
+			s.Resources.MemorySwapBytes = proto.Int64(64 << 20)
+			w := apply(t, s)
+			waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
+			// What the kernel holds it to, where the workload sees its own cgroup. A guest kernel shows none.
+			holds := func(want string) {
+				out, code := execOut(t, w.Handle, false, "cat", "/sys/fs/cgroup/memory.swap.max")
+				got := strings.TrimSpace(out)
+				if n, err := strconv.ParseInt(got, 10, 64); err == nil && n > 1<<50 {
+					got = "max" // more than any machine has: how Docker is told so for a container that runs
+				}
+				if code == 0 && got != want {
+					t.Errorf("memory.swap.max is %q, want %s", got, want)
+				}
+			}
+			holds("67108864")
+			before := find(t, w.Handle)
+			s.Resources.MemorySwapBytes = proto.Int64(32 << 20)
+			res, err := c.Apply(t.Context(), connect.NewRequest(&containerv1.ApplyRequest{Spec: s}))
+			t.Must(err, "Apply with another swap limit")
+			if got := res.Msg.Workload; got.Handle != w.Handle || got.CreatedAtMs != before.CreatedAtMs || got.State != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
+				t.Errorf("another swap limit made another workload: %v at %d, it was %v at %d", got.State, got.CreatedAtMs, before.State, before.CreatedAtMs)
+			}
+			if !can.Live {
+				return
+			}
+			for _, x := range []struct {
+				limit *int64
+				want  string
+			}{{proto.Int64(16 << 20), "16777216"}, {proto.Int64(-1), "max"}, {nil, "0"}} {
+				s.Resources.MemorySwapBytes = x.limit
+				_, err := c.Update(t.Context(), connect.NewRequest(&containerv1.UpdateRequest{Handle: w.Handle, Resources: s.Resources}))
+				t.Must(err, "Update to "+x.want)
+				holds(x.want)
+			}
+			waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
 		}},
 		Scenario{Name: "live-file-reload", Description: "with live_file_reload, Update with files rewrites a mounted file in place and refuses a path that is not mounted", Run: func(t *T) {
 			c := containerClient(t)

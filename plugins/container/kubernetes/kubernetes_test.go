@@ -1785,3 +1785,19 @@ func TestStartProbe(t *testing.T) {
 		t.Fatalf("firstMs 4000: every %d s", ct.StartupProbe.PeriodSeconds)
 	}
 }
+
+// The cluster decides about swap, so a limit is not passed on in silence, and the reason names what to set (D409).
+func TestForeignSwap(t *testing.T) {
+	s := goodSpec()
+	if d := validate(s, Config{PodSecurity: "baseline", MaxMounts: 3}, nodes{}, imageFacts{}); slices.Contains(d.Ignored, "/resources/memorySwapBytes") {
+		t.Errorf("nobody asked for a limit: %v", d.Ignored)
+	}
+	if s.Resources == nil {
+		s.Resources = &containerv1.Resources{}
+	}
+	none := int64(0)
+	s.Resources.MemorySwapBytes = &none
+	if d := validate(s, Config{PodSecurity: "baseline", MaxMounts: 3}, nodes{}, imageFacts{}); len(d.Errors) > 0 || !slices.Contains(d.Ignored, "/resources/memorySwapBytes") {
+		t.Errorf("the limit is dropped without a word: %v", d)
+	}
+}

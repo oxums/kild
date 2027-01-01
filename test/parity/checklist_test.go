@@ -25,7 +25,7 @@ type Item struct {
 	Status string `json:"status"`
 	Issue  string `json:"issue"`
 	Go     string `json:"go,omitempty"`
-	UI     string `json:"ui,omitempty"`
+	Web    string `json:"web,omitempty"` // the Bombadil property of web/bombadil that watches it in the browser
 	Note   string `json:"note,omitempty"`
 }
 
@@ -78,7 +78,7 @@ func unwritten(t *testing.T) {
 
 var metaTests = []string{"TestChecklistDrift"}
 
-// TestChecklistDrift keeps checklist.json, the Go tests, the Playwright specs
+// TestChecklistDrift keeps checklist.json, the Go tests, the Bombadil properties
 // and the docs/11 parity table in step. It needs no server.
 func TestChecklistDrift(t *testing.T) {
 	logSummary(t)
@@ -91,11 +91,11 @@ func TestChecklistDrift(t *testing.T) {
 		if !slices.Contains(phases, it.Phase) || !slices.Contains(statuses, it.Status) {
 			t.Errorf("%s: phase %q / status %q not one of %v / %v", id, it.Phase, it.Status, phases, statuses)
 		}
-		if it.Status == "out-of-scope" && (it.Go != "" || it.UI != "") {
+		if it.Status == "out-of-scope" && (it.Go != "" || it.Web != "") {
 			t.Errorf("%s: out-of-scope items have no tests", id)
 		}
-		if it.Status != "out-of-scope" && it.Go == "" && it.UI == "" {
-			t.Errorf("%s: needs a Go test (go), a Playwright spec (ui) or both", id)
+		if it.Status != "out-of-scope" && it.Go == "" && it.Web == "" {
+			t.Errorf("%s: needs a Go test (go), a Bombadil property (web) or both", id)
 		}
 		// P3 and P4 are being built (docs/28, docs/33). A P4 item is out of scope until its package turns it on.
 		if it.Phase == "P4" && it.Status == "pending" || it.Phase != "P3" && it.Phase != "P4" && it.Status == "out-of-scope" {
@@ -129,29 +129,14 @@ func TestChecklistDrift(t *testing.T) {
 		}
 	}
 
-	// Playwright: parity("id", …) calls in web/e2e/parity/tests.
-	specs, _ := filepath.Glob("../../web/e2e/parity/tests/*.spec.ts")
-	if len(specs) == 0 {
-		t.Error("no Playwright specs in web/e2e/parity/tests")
-	}
-	inUI := map[string]bool{}
-	re := regexp.MustCompile(`parity\(\s*"([^"]+)"`)
-	for _, f := range specs {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
-			it, ok := checklist[m[1]]
-			if !ok || it.UI == "" {
-				t.Errorf("%s: parity(%q) is not a checklist item with a ui spec", filepath.Base(f), m[1])
-			}
-			inUI[m[1]] = true
-		}
+	// Bombadil: what an item names is a property that web/bombadil/spec.ts runs.
+	spec, err := os.ReadFile("../../web/bombadil/spec.ts")
+	if err != nil {
+		t.Fatal(err)
 	}
 	for id, it := range checklist {
-		if it.UI != "" && !inUI[id] {
-			t.Errorf("%s: checklist.json promises a ui spec (%q) but no parity(%q, …) exists", id, it.UI, id)
+		if it.Web != "" && !regexp.MustCompile(`\b`+regexp.QuoteMeta(it.Web)+`\b`).Match(spec) {
+			t.Errorf("%s: checklist.json names the Bombadil property %s, which web/bombadil/spec.ts does not have", id, it.Web)
 		}
 	}
 

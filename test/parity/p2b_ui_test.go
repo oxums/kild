@@ -4,7 +4,7 @@ import "testing"
 
 // P2b ui: canvas notes (core/api/ops_notes.go, docs/17-adopted-features.md
 // "Architecture export and canvas notes"). Themes and export are browser-only
-// and checked in web/e2e/parity/tests/p2b-ui.spec.ts.
+// and watched by Bombadil (web/bombadil).
 
 // Notes belong to the project: one added in production shows on staging's
 // canvas too; moving several is one request; delete removes it everywhere.

@@ -4,7 +4,7 @@
 
 [tools]
 go = "1.26.12"                # go.mod states the minimum (1.26.4); this is the toolchain we build with
-node = "26.15.0"              # runs Vite and Playwright
+node = "26.15.0"              # runs Vite
 bun = "1.4.4"                 # package installs and scripts in web/
 buf = "1.76.0"                # protobuf lint, breaking checks, codegen
 just = "1.48.1"               # task runner (see justfile)

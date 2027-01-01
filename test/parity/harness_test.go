@@ -2,7 +2,7 @@
 // docs/11-platform-core.md) as end-to-end tests against a real `kild dev
 // --reset` with fake components, through the public API only.
 //
-//	KILD_PARITY=1 go test ./test/parity/...      (or: just parity-go)
+//	KILD_PARITY=1 go test ./test/parity/...      (or: just parity)
 //
 // Without KILD_PARITY=1 only the checklist drift check runs; every other test
 // skips and says how to run it. Tunables (environment):
@@ -42,7 +42,7 @@ var (
 	owner   *client
 )
 
-const runHint = "KILD_PARITY=1 go test ./test/parity/... (or: just parity-go)"
+const runHint = "KILD_PARITY=1 go test ./test/parity/... (or: just parity)"
 
 func TestMain(m *testing.M) {
 	if !enabled {

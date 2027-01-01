@@ -39,7 +39,7 @@
 | Sandbox client SDKs | TypeScript and Python, generated from OpenAPI | What agent frameworks use |
 | Installer | POSIX shell | Runs before anything else exists on the host |
 | Docs site | Astro Starlight (MDX) | Static, fast, searchable |
-| End-to-end tests | TypeScript (Playwright) | Drives the real UI |
+| Tests of the UI as a whole | TypeScript (Bombadil) | Uses the real UI by itself and watches what always holds |
 | Conformance kit | Go | Ships inside the CLI as `kild conformance` |
 
 Rule for adding a language: a module gets a different language only when it is a separate process behind a contract and the language removes real work. Nothing in the core's own process is written in anything but Go.
@@ -92,7 +92,7 @@ Do not depend on MinIO (its repository is archived) or on any library that needs
 | Tables | TanStack Table |
 | Command palette | cmdk, with Base UI Combobox as the fallback |
 | i18n | Paraglide |
-| Lint, format, test | Oxlint and oxfmt (or Biome), Vitest, Playwright |
+| Lint, format, test | Oxlint and oxfmt (or Biome), Vitest, Bombadil |
 | Package manager | Bun (installs only) |
 
 The bundle is embedded with `go:embed`, precompressed with Brotli and gzip, served with immutable caching for hashed assets and a single-page fallback for everything that is not under `/api`.
@@ -111,7 +111,7 @@ plugins/<kind>/<name>/    first-party components
 guest/init/               Rust guest init and agent
 web/                      UI
 templates/                database and app templates
-test/conformance/  test/e2e/  test/upgrade/
+test/conformance/  test/parity/  test/upgrade/
 site/                     docs site
 docs/                     this plan
 ```

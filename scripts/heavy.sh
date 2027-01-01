@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run a heavy command (go build/test of many packages, vite build, tsc -b, the
-# full vitest run, just e2e, Linux cross-builds, WSL demos, image builds) one at
+# full vitest run, Linux cross-builds, WSL demos, image builds) one at
 # a time across every agent on this machine, with capped parallelism.
 #   scripts/heavy.sh go test ./core/...
 # Waits for the machine-wide lock, first come, first served; a lock whose owner died, or older than

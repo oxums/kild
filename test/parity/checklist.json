@@ -9,8 +9,7 @@
       "area": "deploy",
       "status": "active",
       "issue": "OXU-636",
-      "go": "TestVarsServiceVariable",
-      "ui": "variables tab lists the service's variables"
+      "go": "TestVarsServiceVariable"
     },
     {
       "id": "vars.reference-service",
@@ -50,8 +49,7 @@
       "area": "deploy",
       "status": "active",
       "issue": "OXU-636",
-      "go": "TestVarsPlatform",
-      "ui": "variables tab shows the variables added by Kild"
+      "go": "TestVarsPlatform"
     },
     {
       "id": "vars.reference-platform",
@@ -153,8 +151,7 @@
       "area": "deploy",
       "status": "active",
       "issue": "OXU-636",
-      "go": "TestStagedEditStaysStaged",
-      "ui": "staged changes bar counts a new service; Review → Apply & deploy → Running"
+      "go": "TestStagedEditStaysStaged"
     },
     {
       "id": "staged.review-diff",
@@ -409,8 +406,7 @@
       "area": "deploy",
       "status": "active",
       "issue": "OXU-636/OXU-638 (gap)",
-      "ui": "deployment sheet shows runtime logs",
-      "note": "FAILS (verified 2026-12-13, still there): the Runtime logs tab shows \"No runtime output kept for this deployment.\" No server code writes buildStartedAt/buildFinishedAt into a deployment (core/api/views.go deploymentMeta is never filled by core/deploy), and DeploymentSheet.splitLines (web/src/panel/DeploymentSheet.tsx:196) files every line before buildFinishedAt (Infinity when absent) under Build logs. Fix: record build start/finish on the deployment (core/deploy), and treat a missing buildFinishedAt on an image deploy as 'no build'."
+      "web": "runtimeLogsShow"
     },
     {
       "id": "obs.http-logs",
@@ -450,8 +446,7 @@
       "area": "obs",
       "status": "active",
       "issue": "OXU-637",
-      "go": "TestObsMetrics",
-      "ui": "metrics tab draws CPU and RAM charts"
+      "go": "TestObsMetrics"
     },
     {
       "id": "canvas.wires",
@@ -461,8 +456,7 @@
       "area": "ui",
       "status": "active",
       "issue": "OXU-638",
-      "go": "TestCanvasWires",
-      "ui": "the demo project's wire between Web app and Redis"
+      "go": "TestCanvasWires"
     },
     {
       "id": "canvas.positions",
@@ -493,8 +487,7 @@
       "area": "ui",
       "status": "active",
       "issue": "OXU-644",
-      "go": "TestCanvasNotes",
-      "ui": "N adds a note, Markdown renders, Escape finishes"
+      "go": "TestCanvasNotes"
     },
     {
       "id": "canvas.themes",
@@ -504,7 +497,7 @@
       "area": "ui",
       "status": "active",
       "issue": "OXU-644",
-      "ui": "the theme setting applies before paint and the palette switches it"
+      "web": "sameViewAgain"
     },
     {
       "id": "canvas.export",
@@ -514,7 +507,7 @@
       "area": "ui",
       "status": "active",
       "issue": "OXU-644",
-      "ui": "the export dialog previews Mermaid and downloads an SVG"
+      "web": "exportDraws"
     },
     {
       "id": "envs.create",

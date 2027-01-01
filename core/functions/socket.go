@@ -392,6 +392,7 @@ wait:
 			break wait
 		}
 	}
+	told := make(chan struct{})
 	switch e.by {
 	case "client":
 		sock.Close(e.c)
@@ -399,12 +400,20 @@ wait:
 		client.Close(e.c)
 	default:
 		sock.Close(e.c)
-		go client.Close(e.c)
+		go func() { defer close(told); client.Close(e.c) }()
 	}
-	if e.by != "function" { // let the close reach the runner before the stream goes
+	if e.by != "function" { // let the close reach the runner before the stream goes, and the client before its connection does
+		limit, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
 		select {
 		case <-fnDone:
-		case <-time.After(5 * time.Second):
+		case <-limit.Done():
+		}
+		if e.by == "kild" {
+			select {
+			case <-told:
+			case <-limit.Done():
+			}
 		}
 	}
 	inv := sock.inv

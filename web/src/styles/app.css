@@ -27,6 +27,15 @@
   descent-override: 24%;
   line-gap-override: 0%;
 }
+/* The same for Inter, in which nearly every text is: lines broke elsewhere when it came, and pages jumped. Values: https://github.com/unjs/fontaine */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("Liberation Sans");
+  size-adjust: 107.12%;
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
+}
 /* Inter with a wider @ alone, for the assistant's text field: a mention's icon stands in its place. */
 @font-face {
   font-family: "Kild At";
@@ -51,7 +60,7 @@
  */
 @theme {
   --font-display: "Cal Sans", "Cal Sans Fallback", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter Fallback", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono Fallback", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Surfaces, darkest to lightest. */

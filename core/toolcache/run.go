@@ -200,7 +200,9 @@ func (s *Service) pruneAll(ctx context.Context) {
 	}
 	seen := map[string]bool{}
 	for _, p := range list { // what they share as well, also after it was turned off: it ages away then
-		if !seen[p[0]] {
+		if p[1] == SharedProject { // of a workspace that may have no project left
+			seen[p[0]] = true
+		} else if !seen[p[0]] {
 			seen[p[0]] = true
 			list = append(list, [2]string{p[0], SharedProject})
 		}

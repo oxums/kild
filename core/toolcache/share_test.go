@@ -145,14 +145,13 @@ func TestOnlyProtectedBuildsWriteTheProtectedPart(t *testing.T) {
 	for _, p := range []string{"strict", "other"} {
 		set(t, s, config.Ref{Scope: config.ScopeProject, ID: p}, SetSharedWrite.Key, "protected")
 	}
-	put(t, s, before, "/v1/cache/gradle/aa", "of who knows")
+	for _, m := range []string{"PUT", "DELETE"} { // neither the part others read nor the project's own
+		w := do(t, s, req{method: m, path: "/v1/cache/ccache/aa", token: before, body: "of who knows"})
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), SetSharedWrite.Key) {
+			t.Errorf("%s with a token from before: %d %s", m, w.Code, w.Body)
+		}
+	}
 	other := tok(s, merged("other", func(c *Claims) { c.Protected = true }))
-	if got := get(t, s, other, "/v1/cache/gradle/aa"); got != "" {
-		t.Errorf("another protected project reads %q", got)
-	}
-	if got := get(t, s, before, "/v1/cache/gradle/aa"); got != "of who knows" {
-		t.Errorf("the project itself reads %q", got)
-	}
 	_, kept, _ := s.ForBuild(context.Background(), Build{Workspace: "w1", Project: "strict", Service: "s1", Protected: true, Timeout: time.Hour}, "")
 	put(t, s, kept.Token, "/v1/cache/npm/_folders/npm/amd64/aaaa", "of a protected environment")
 	if got := get(t, s, other, "/v1/cache/npm/_folders/npm/amd64/aaaa"); got != "of a protected environment" {
@@ -213,7 +212,7 @@ func TestFoldersOfBuilds(t *testing.T) {
 	ctx := context.Background()
 	b := Build{Workspace: "w1", Project: "p1", Environment: "e1", Service: "s1", Deployment: "d1", Timeout: time.Hour}
 	vars, kept, _ := s.ForBuild(ctx, b, "http://kild.test")
-	if kept == nil || !slices.Contains(kept.Tools, "npm") || slices.Contains(kept.Tools, "cargo-target") || slices.Contains(kept.Tools, "turbo") {
+	if kept == nil || !slices.Contains(kept.Tools, "npm") || !slices.Contains(kept.Tools, "cargo") || slices.Contains(kept.Tools, "turbo") {
 		t.Fatalf("folders %v", kept)
 	}
 	for k, v := range vars {
@@ -294,6 +293,50 @@ func TestFoldersOfBuilds(t *testing.T) {
 	}
 }
 
+// An older archive is the project's own first, and one of another project only when it
+// is small: nobody is to unpack 2 GiB for what the next five seconds download.
+func TestOlderArchives(t *testing.T) {
+	s := testService(t, nil, true)
+	set(t, s, instance, SetFolderOthers.Key, 10)
+	const group = "/v1/cache/npm/_folders/npm/amd64/"
+	older := func(project, key string) string {
+		t.Helper()
+		w := do(t, s, req{method: "GET", path: group + key, token: tok(s, merged(project, nil)), hdr: map[string]string{folders.OlderHeader: "1"}})
+		return w.Body.String()
+	}
+	put(t, s, tok(s, merged("p1", nil)), group+"a1", "small p1")
+	put(t, s, tok(s, merged("p2", nil)), group+"b1", "large, of p2")
+	if got := older("p1", "a2"); got != "small p1" {
+		t.Errorf("p1 begins with %q", got)
+	}
+	if got := older("p2", "b2"); got != "large, of p2" { // its own, whatever its size
+		t.Errorf("p2 begins with %q", got)
+	}
+	if got := older("p3", "c1"); got != "small p1" { // the newest is too large
+		t.Errorf("a new project begins with %q", got)
+	}
+	if got := older("p3", "b1"); got != "large, of p2" {
+		t.Errorf("the archive of the same lockfile: %q", got)
+	}
+}
+
+// What cannot be told from the project's own, or has it in it, no other project reads.
+func TestMixedFoldersStayWithTheProject(t *testing.T) {
+	s := testService(t, nil, true)
+	for path, mixed := range map[string]string{"pnpm/_folders/pnpm/amd64/a": "", "cargo/_folders/git/amd64/a": "", "maven/_folders/maven/amd64/a": "1"} {
+		hdr := map[string]string{folders.MixedHeader: mixed}
+		if w := do(t, s, req{method: "PUT", path: "/v1/cache/" + path, token: tok(s, merged("p1", nil)), body: "own", hdr: hdr}); w.Code != http.StatusCreated {
+			t.Fatal(w.Code, w.Body)
+		}
+		if got := get(t, s, tok(s, merged("p2", nil)), "/v1/cache/"+path); got != "" {
+			t.Errorf("%s: another project reads %q", path, got)
+		}
+		if w := do(t, s, req{method: "GET", path: "/v1/cache/" + path, token: tok(s, merged("p1", nil)), hdr: hdr}); w.Body.String() != "own" {
+			t.Errorf("%s: its own project reads %q", path, w.Body)
+		}
+	}
+}
+
 func TestEveryToolIsWhole(t *testing.T) {
 	for _, x := range Tools {
 		_, hasFolders := folders.Lookup(x.ID)
@@ -313,7 +356,7 @@ func TestEveryToolIsWhole(t *testing.T) {
 			t.Errorf("%s is in no list", f.ID)
 		}
 		target := strings.TrimPrefix(strings.Fields(f.Line)[1], "--mount=type=cache,target=")
-		if got, _, _ := folders.Find(target); got.ID != f.ID {
+		if got, _, _ := folders.Find(target, nil); got.ID != f.ID {
 			t.Errorf("the line of %s mounts a folder of %q", f.ID, got.ID)
 		}
 	}

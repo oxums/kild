@@ -94,6 +94,9 @@ func (g *gateway) RoundTrip(r *http.Request) (*http.Response, error) {
 			g.down.Store(0)
 			return res, nil
 		}
+		if r.Context().Err() != nil { // whoever asked went away: that says nothing of the line
+			return nil, err
+		}
 		g.down.CompareAndSwap(0, time.Now().UnixNano())
 		if body.read.Load() || time.Since(time.Unix(0, g.down.Load())) > g.limit {
 			return nil, err

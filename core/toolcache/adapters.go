@@ -240,8 +240,17 @@ func serveMoon(rq *request) {
 // ---- the folders of tools (package folders): GET, HEAD and PUT
 // <url>/_folders/<folder>/<processor>[/<whose>]/<lockfiles> ----
 
-// latest names the newest archive of a group.
+// latest names the newest archive of a group. In what the projects share each has one
+// of its own as well.
 const latest = "latest"
+
+func (rq *request) latest() string { return latest + "-" + rq.c.Project }
+
+// mostOfOthers is how large an archive of another project may be that stands in for one
+// this project does not have: most of it is for nothing.
+func (rq *request) mostOfOthers() uint64 {
+	return uint64(max(SetFolderOthers.Get(rq.s.o.Config, rq.chain), 0)) //nolint:gosec // not below 0
+}
 
 func serveFolder(rq *request) {
 	rq.ad = foldersOnly // its errors are plain text for every tool
@@ -249,11 +258,14 @@ func serveFolder(rq *request) {
 	t, _ := folders.Lookup(rq.tool.ID)
 	f, ok := t.Folder(parts[0])
 	n := 3
-	if f.Own { // made from a project's code: it stays there, whoever asks
-		n, rq.merges = 4, false
+	if f.Own { // made from a project's code
+		n = 4
+	}
+	if f.Own || f.Mixed || rq.r.Header.Get(folders.MixedHeader) != "" { // it stays there, whoever asks
+		rq.merges = false
 	}
 	exact := parts[len(parts)-1]
-	if !ok || len(parts) != n || exact == latest || !ValidKey(rq.rest) {
+	if !ok || len(parts) != n || strings.HasPrefix(exact, latest) || !ValidKey(rq.rest) {
 		rq.fail(http.StatusNotFound, "not_found", "Not a cache folder of "+rq.tool.Name+".", "")
 		return
 	}
@@ -268,8 +280,15 @@ func serveFolder(rq *request) {
 		}
 		rq.serveBlob(k, func(h http.Header, _ *buildcachev1.BlobInfo) { h.Set(folders.KeyHeader, strings.TrimPrefix(k, group)) })
 	case http.MethodPut:
-		if _, ok := rq.putBlob(rq.rest, "", nil); ok {
-			rq.name(group+latest, rq.rest)
+		if in, ok := rq.putBlob(rq.rest, "", nil); ok {
+			if to := rq.writes(); to.project == SharedProject {
+				rq.name(to, group+rq.latest(), rq.rest)
+				if in.GetSize() <= rq.mostOfOthers() { // else no other project takes it, and they go on with the one before
+					rq.name(to, group+latest, rq.rest)
+				}
+			} else {
+				rq.name(to, group+latest, rq.rest)
+			}
 			rq.w.WriteHeader(http.StatusCreated)
 		}
 	default:
@@ -278,14 +297,28 @@ func serveFolder(rq *request) {
 }
 
 // newest is the key of the newest archive of a group, and reading is limited to
-// where it is. Without one the exact key comes back, which is a miss.
+// where it is: the project's own before one of another project, which has to be small
+// enough. Without one the exact key comes back, which is a miss.
 func (rq *request) newest(group, exact string) string {
 	places, ok := rq.places()
 	if !ok || rq.cl == nil {
 		return exact
 	}
+	type try struct {
+		place
+		name   string
+		others bool
+	}
+	var tries, last []try
 	for _, p := range places {
-		f := rq.openAt(p, group+latest)
+		if p.project == SharedProject {
+			tries, last = append(tries, try{p, rq.latest(), false}), append(last, try{p, latest, true})
+		} else {
+			tries = append(tries, try{p, latest, false})
+		}
+	}
+	for _, p := range append(tries, last...) {
+		f := rq.openAt(p.place, group+p.name)
 		if f == nil {
 			continue
 		}
@@ -300,8 +333,8 @@ func (rq *request) newest(group, exact string) string {
 		if rest, ok := strings.CutPrefix(k, group); !ok || strings.Contains(rest, "/") || !ValidKey(k) {
 			continue
 		}
-		rq.only = &p
-		if in, _ := rq.stat(k); in != nil {
+		rq.only = &p.place
+		if in, _ := rq.stat(k); in != nil && (!p.others || in.Size <= rq.mostOfOthers()) {
 			return k
 		}
 		rq.only = nil
@@ -311,11 +344,11 @@ func (rq *request) newest(group, exact string) string {
 
 // name writes down which archive of a group is the newest. When it cannot, builds
 // with another lockfile find the one before.
-func (rq *request) name(k, exact string) {
+func (rq *request) name(to place, k, exact string) {
 	ctx, cancel := context.WithTimeout(rq.r.Context(), SetBackendTimeout.Get(rq.s.o.Config, config.Instance))
 	defer cancel()
 	st := rq.cl.BlobPut(ctx)
-	if st.Send(&buildcachev1.BlobPutRequest{Part: &buildcachev1.BlobPutRequest_Header{Header: &buildcachev1.BlobPutHeader{Key: rq.key(rq.writes(), k), Size: int64(len(exact))}}}) == nil {
+	if st.Send(&buildcachev1.BlobPutRequest{Part: &buildcachev1.BlobPutRequest_Header{Header: &buildcachev1.BlobPutHeader{Key: rq.key(to, k), Size: int64(len(exact))}}}) == nil {
 		_ = st.Send(&buildcachev1.BlobPutRequest{Part: &buildcachev1.BlobPutRequest_Chunk{Chunk: []byte(exact)}})
 	}
 	if _, err := st.CloseAndReceive(); err != nil {

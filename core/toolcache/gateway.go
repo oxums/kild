@@ -187,16 +187,27 @@ func (rq *request) key(p place, k string) *buildcachev1.BlobKey {
 }
 
 // writes is where the request may write. Only a token that writes "shared" anyway
-// writes what the projects share: a pull request has a scope of its own. The protected
-// part is for builds of protected environments, and neither for a person's token nor for
-// one from before the project had the setting.
+// writes what the projects share: a pull request has a scope of its own.
 func (rq *request) writes() place {
 	if rq.c.Write == ScopeShared && rq.merges {
-		if to := rq.poolScopes()[0]; to != scopeProtected || rq.c.Protected {
-			return place{SharedProject, to}
-		}
+		return place{SharedProject, rq.poolScopes()[0]}
 	}
 	return place{rq.c.Project, rq.c.Write}
+}
+
+// mayWrite answers the request when it may not. Where only builds of protected
+// environments write "shared", a person's token does not, nor one from before the
+// project had the setting.
+func (rq *request) mayWrite() bool {
+	switch {
+	case rq.c.Write == "":
+		rq.fail(http.StatusForbidden, "read_only", "This token is read-only: the tool can read the cache but not change it.", ResDenied)
+	case rq.c.Write == ScopeShared && !rq.c.Protected && SetSharedWrite.Get(rq.s.o.Config, rq.chain) == "protected":
+		rq.fail(http.StatusForbidden, "protected", "Only builds of protected environments write this project's shared cache (toolcache.shared_write is protected), and this token is not of one. Get a token that writes your own part (`kild cache env` without --write-shared), or set toolcache.shared_write to environments in the project's Settings > Build cache.", ResDenied)
+	default:
+		return true
+	}
+	return false
 }
 
 // poolScopes are the parts of what the projects share that this one uses, the one it
@@ -412,8 +423,7 @@ func (rq *request) putBlob(k, sha string, meta map[string]string) (*buildcachev1
 		rq.fail(http.StatusForbidden, "forbidden", fmt.Sprintf("This token writes the %q scope only; %q is written by trusted builds (toolcache.shared_write). Pull requests read the shared cache and write their own.", scope, sc), ResDenied)
 		return nil, false
 	}
-	if scope == "" {
-		rq.fail(http.StatusForbidden, "read_only", "This token is read-only: the tool can read the cache but not add to it.", ResDenied)
+	if !rq.mayWrite() {
 		return nil, false
 	}
 	if rq.cl == nil {
@@ -503,8 +513,7 @@ func (rq *request) deleteBlob(k string) {
 		rq.badKey(k)
 		return
 	}
-	if rq.c.Write == "" {
-		rq.fail(http.StatusForbidden, "read_only", "This token is read-only.", ResDenied)
+	if !rq.mayWrite() {
 		return
 	}
 	if rq.cl == nil {

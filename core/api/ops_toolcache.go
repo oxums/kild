@@ -131,9 +131,16 @@ func (s *Server) initToolCache() {
 			if err != nil {
 				return nil, err
 			}
-			out := make([][2]string, len(list.Items))
-			for i, p := range list.Items {
-				out[i] = [2]string{p.WorkspaceID, p.ID}
+			spaces, err := s.st.ListWorkspaces(ctx, store.WorkspaceFilter{}, store.Page{Limit: 100_000})
+			if err != nil {
+				return nil, err
+			}
+			out := make([][2]string, 0, len(list.Items)+len(spaces.Items))
+			for _, w := range spaces.Items { // first: what projects shared that are gone ages away too
+				out = append(out, [2]string{w.ID, toolcache.SharedProject})
+			}
+			for _, p := range list.Items {
+				out = append(out, [2]string{p.WorkspaceID, p.ID})
 			}
 			return out, nil
 		},
@@ -193,6 +200,7 @@ func (s *Server) toolCaches(ctx context.Context, p *auth.Principal, pr *domain.P
 		out.Reason = err.Error()
 	} else {
 		out.Available, out.InstanceID, out.Component = true, in.ID, in.Component
+		out.Sharing = tc.Merges(ctx, pr.WorkspaceID, pr.ID, in.ID) // not with a store of its own
 	}
 	stats := tc.Stats(pr.ID)
 	base := s.gatewayBase(ctx)
@@ -214,7 +222,9 @@ func (s *Server) toolCaches(ctx context.Context, p *auth.Principal, pr *domain.P
 		var own, shared map[string]*buildcachev1.ToolUsage
 		var wg sync.WaitGroup
 		wg.Go(func() { own = usageOf(cctx, cl, pr.WorkspaceID, pr.ID) })
-		wg.Go(func() { shared = usageOf(cctx, cl, pr.WorkspaceID, toolcache.SharedProject) })
+		if _, err := s.Authz.Project(ctx, p, authz.Deploy, pr.ID); err == nil { // it says something of the other projects: for those who can read it
+			wg.Go(func() { shared = usageOf(cctx, cl, pr.WorkspaceID, toolcache.SharedProject) })
+		}
 		wg.Wait()
 		for i := range out.Tools {
 			v := &out.Tools[i]
@@ -378,6 +388,9 @@ func (s *Server) registerToolCache() {
 			chain := toolcache.Chain(pr.WorkspaceID, pr.ID)
 			if !toolcache.SetEnabled.Get(s.cfg, chain) {
 				return nil, problem(http.StatusConflict, "tool_cache_off", "Tool caches are off", "toolcache.enabled is off for this project. Turn on Tool caches in the project's Settings > Build cache.")
+			}
+			if in.Body.WriteShared && !in.Body.ReadOnly && toolcache.SetSharedWrite.Get(s.cfg, chain) == "protected" {
+				return nil, problem(http.StatusConflict, "shared_cache_protected", "Only protected environments write it", "toolcache.shared_write is protected for this project: its shared cache takes only what builds of protected environments made. Leave writeShared (--write-shared) out to write a part of your own, or set toolcache.shared_write to environments in the project's Settings > Build cache.")
 			}
 			for _, t := range in.Body.Tools {
 				if _, ok := toolcache.Lookup(t); !ok {

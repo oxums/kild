@@ -105,6 +105,7 @@ func at(t folders.Tool) (out []string) {
 const (
 	downloads = "Downloads"
 	output    = "Build output"
+	compiled  = "Downloads and compiled dependencies"
 )
 
 // Tools in display order: by language, the most used first. What was left out and
@@ -120,8 +121,8 @@ var Tools = []Tool{
 	folder("deno", "Deno", "JavaScript", downloads, true),
 	folder("next", "Next.js", "JavaScript", output, true),
 	folder("webpack", "webpack", "JavaScript", output, true),
-	folder("cargo", "Cargo", "Rust", downloads, true),
-	folder("cargo-target", "Cargo target", "Rust", output, false),
+	folder("cargo", "Cargo", "Rust", compiled, true),
+	remote("sccache", "sccache", "Rust", false, true), // C and C++ as well
 	folder("uv", "uv", "Python", downloads, true),
 	folder("pip", "pip", "Python", downloads, true),
 	folder("poetry", "Poetry", "Python", downloads, true),
@@ -132,12 +133,11 @@ var Tools = []Tool{
 	folder("nuget", "NuGet", ".NET", downloads, true),
 	folder("composer", "Composer", "PHP", downloads, true),
 	folder("bundler", "Bundler", "Ruby", downloads, true),
-	folder("hex", "Mix and Hex", "Elixir and Erlang", downloads, true),
-	folder("rebar3", "rebar3", "Elixir and Erlang", downloads, true),
+	folder("hex", "Mix and Hex", "Elixir and Erlang", compiled, true),
+	folder("rebar3", "rebar3", "Elixir and Erlang", compiled, true),
 	folder("dart", "Dart and Flutter", "Dart", downloads, true),
 	remote("bazel", "Bazel", "Any language", false, true),
 	remote("ccache", "ccache", "C and C++", false, true),
-	remote("sccache", "sccache", "C and C++", false, true),
 }
 
 // IDs of the tools, in display order.
@@ -169,18 +169,21 @@ var (
 		config.Desc("Size of the shared cache", "What the projects of a workspace share is kept up to this size, next to what each has of its own. Past it uploads are refused and the oldest entries are pruned. 0: as much as one project may have, cache.prune.max_bytes."),
 		config.UnitOf("bytes"), config.Range(0, 1<<50), config.ZeroMeans("Same as one project"))
 	SetFolderBytes = config.NewInt("toolcache.folders.max_bytes", 2<<30, scoped, config.GroupOf("Tool caches"), config.IsAdvanced(),
-		config.Desc("Largest cache folder", "A folder with more in it is not kept, and an archive with more is not unpacked."),
+		config.Desc("Largest cache folder", "Of downloads over this only the newest are kept, and build output and compiled dependencies not at all. An archive with more is not unpacked."),
 		config.UnitOf("bytes"), config.Range(1<<20, 100<<30))
 	SetFolderFiles = config.NewInt("toolcache.folders.max_files", 300_000, scoped, config.GroupOf("Tool caches"), config.IsAdvanced(),
-		config.Desc("Most files in a cache folder", "A folder with more files is not kept, and an archive with more is not unpacked."), config.Range(100, 10_000_000))
+		config.Desc("Most files in a cache folder", "Of downloads with more files only the newest are kept, and build output and compiled dependencies not at all. An archive with more is not unpacked."), config.Range(100, 10_000_000))
+	SetFolderOthers = config.NewInt("toolcache.folders.others_max_bytes", 256<<20, scoped, config.GroupOf("Tool caches"), config.IsAdvanced(),
+		config.Desc("Largest archive of another project", "A folder with no archive for its lockfile begins with an older one of the project, or else with the newest of another project that is no larger than this: most of it would be unpacked for nothing. 0: never with another project's."),
+		config.UnitOf("bytes"), config.Range(0, 100<<30), config.ZeroMeans("Never"))
 	SetFolderFill = config.NewDuration("toolcache.folders.fill_timeout", time.Minute, scoped, config.GroupOf("Tool caches"), config.IsAdvanced(),
 		config.Desc("Time to fill cache folders", "How long a build may spend on filling its empty cache folders in all. What is not there by then is downloaded as without a cache."),
 		config.UnitOf("ms"), config.Range(1000, 3_600_000))
 	SetFolderKeep = config.NewDuration("toolcache.folders.keep_timeout", time.Minute, scoped, config.GroupOf("Tool caches"), config.IsAdvanced(),
-		config.Desc("Time to keep cache folders", "How long a build may spend on packing and storing its cache folders once the image is there. What is not stored by then is tried again by the next build."),
+		config.Desc("Time to keep cache folders", "How long a build may spend on packing and storing its cache folders once the image is there. A folder that takes longer is tried again after toolcache.folders.refresh, and one that had no time left by the next build."),
 		config.UnitOf("ms"), config.Range(1000, 3_600_000))
 	SetFolderRefresh = config.NewDuration("toolcache.folders.refresh", 24*time.Hour, scoped, config.GroupOf("Tool caches"), config.IsAdvanced(),
-		config.Desc("Renew build output after", "Folders such as .next/cache change with every build. The kept one is replaced when it is older than this. Folders of downloads are kept once for each lockfile."),
+		config.Desc("Renew build output after", "Folders such as .next/cache change with every build. The kept one is replaced when it is older than this. Folders of downloads are kept once for each lockfile. One that is too large, or takes too long to store, is tried again after this time as well."),
 		config.UnitOf("ms"), config.Range(0, 30*24*3_600_000))
 	SetEnabled = config.NewBool("toolcache.enabled", true, scoped, config.GroupOf("Tool caches"),
 		config.Desc("Tool caches", "Remote caches for build tools (Turborepo, Nx, Bazel, Gradle and others) behind one gateway, and the folders of tools that have none (npm, Cargo, Hex and others), stored in the build cache component. Off: the gateway refuses every request, and builds get nothing injected or filled."))

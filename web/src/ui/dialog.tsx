@@ -4,7 +4,7 @@
 // that lead elsewhere wait until it is closed (shell/hotkeys.ts).
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 import { IconButton } from "./button";
 import "./ui.css";
@@ -25,6 +25,26 @@ interface Common {
   initialFocus?: RefObject<HTMLElement | null>;
 }
 
+/**
+ * Where the keyboard goes when the dialog closes: back where it was. Base UI looks only once the dialog is there, when
+ * a field with autoFocus has it already, and that field is gone when the dialog closes.
+ */
+function useReturnFocus(open: boolean) {
+  const [was, setWas] = useState(false);
+  const [from, setFrom] = useState<Element | null>(null);
+  if (open !== was) {
+    setWas(open);
+    if (open) setFrom(document.activeElement);
+  }
+  const ref = useRef<HTMLDivElement>(null);
+  const finalFocus = () => {
+    const now = document.activeElement;
+    if (now && now !== document.body && !ref.current?.contains(now)) return false; // it is elsewhere already, perhaps in the next dialog
+    return from instanceof HTMLElement && from.isConnected && from !== document.body ? from : true;
+  };
+  return { ref, finalFocus };
+}
+
 function Header({ title, description }: { title: ReactNode; description?: ReactNode }) {
   return (
     <div className="flex items-start gap-3 px-5 pt-4">
@@ -38,6 +58,7 @@ function Header({ title, description }: { title: ReactNode; description?: ReactN
 }
 
 export function Dialog({ open, onOpenChange, title, description, children, footer, size = "md", className, initialFocus }: Common & { size?: "sm" | "md" | "lg" }) {
+  const returning = useReturnFocus(open);
   return (
     <Base.Root open={open} onOpenChange={(o) => onOpenChange(o)}>
       <Base.Portal>
@@ -45,6 +66,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         <Base.Popup
           data-modal
           initialFocus={initialFocus}
+          {...returning}
           className={cn(
             "fixed top-[min(18vh,160px)] left-1/2 z-50 flex max-h-[calc(100vh-min(18vh,160px)-32px)] -translate-x-1/2 flex-col overflow-hidden rounded-lg bg-surface shadow-float outline-none k-no-ring",
             "transition-[opacity,scale,translate] duration-[calc(260ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.3,0.64,1)]",
@@ -65,6 +87,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
 }
 
 export function Sheet({ open, onOpenChange, side = "right", title, description, children, footer, className, initialFocus }: Common & { side?: "right" | "bottom" }) {
+  const returning = useReturnFocus(open);
   return (
     <Base.Root open={open} onOpenChange={(o) => onOpenChange(o)}>
       <Base.Portal>
@@ -72,6 +95,7 @@ export function Sheet({ open, onOpenChange, side = "right", title, description, 
         <Base.Popup
           data-modal
           initialFocus={initialFocus}
+          {...returning}
           className={cn(
             "k-no-ring fixed z-50 flex flex-col overflow-hidden bg-surface shadow-float outline-none",
             "transition-[translate,opacity] duration-[calc(420ms*var(--k-dur,1))] ease-drawer data-ending-style:duration-[calc(240ms*var(--k-dur,1))]",

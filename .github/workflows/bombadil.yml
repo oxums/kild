@@ -1,0 +1,50 @@
+# Bombadil, long: uses the web app by itself with demo data and looks for what must never happen (docs/14, "Bombadil").
+# Every night, and by hand: gh workflow run bombadil.yml -f time=20m. ci.yml has the short run.
+name: bombadil
+
+on:
+  schedule:
+    - cron: "41 1 * * *"
+  workflow_dispatch:
+    inputs:
+      time:
+        description: How long it looks
+        default: 60m
+
+concurrency:
+  group: bombadil-${{ github.ref }}
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  long:
+    name: long run
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.bun/install/cache
+            .cache/bombadil/chrome-*
+          key: bombadil-${{ hashFiles('web/bun.lock', 'web/bombadil/Dockerfile', 'web/bombadil/bun.lock') }}
+      - name: Look for faults
+        env:
+          TIME: ${{ inputs.time || '60m' }}
+        run: |
+          code=0
+          just bombadil --time "$TIME" --seed "$((GITHUB_RUN_NUMBER * 100))" --out "$RUNNER_TEMP/found" || code=$?
+          { echo '```'; cat "$RUNNER_TEMP/found/FOUND.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: What it found
+        if: ${{ !success() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bombadil
+          path: ${{ runner.temp }}/found

@@ -234,6 +234,34 @@ jobs:
         if: hashFiles('web/package.json') != ''
         run: just web-build
 
+  # A short look at the web app as a whole, with demo data (docs/14, "Bombadil"). bombadil.yml looks longer, every night.
+  bombadil:
+    name: bombadil
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.bun/install/cache
+            .cache/bombadil/chrome-*
+          key: bombadil-${{ hashFiles('web/bun.lock', 'web/bombadil/Dockerfile', 'web/bombadil/bun.lock') }}
+      # A run must not fail by chance. These six depend on timing, or still find faults that are older than the change:
+      # bombadil.yml fails for them, every night.
+      - name: Look for faults
+        run: just bombadil --time 3m --round 36s --run 34s --stop-at-first yes --show-only nothingJumps,escOnlyCloses,textReadable,focusShows,ourMenuOnly,backAndForward --out "$RUNNER_TEMP/found"
+      - name: What it found
+        if: ${{ !success() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bombadil
+          path: ${{ runner.temp }}/found
+          if-no-files-found: ignore
+
   # The command on every system: ports, config directories and file modes differ. macOS and Windows
   # runners cost nothing for a public repository. The window is only linted and built on Linux here;
   # release.yml builds it for every system whenever tools/kild-tcp changes.
@@ -917,9 +945,6 @@ jobs:
       - name: Test
         run: KILD_TEST_BROWSER_SDK=1 go test -count=1 -v -run TestRealBrowserSDK ./core/api/
 
-  # The end-to-end job (Playwright against `kild dev`) is added with test/e2e at the end of P0;
-  # `just e2e` is the entry point it will call.
-
   # install.sh for a node, against stand-ins for Kild, Tailscale and the system (scripts/test-install.sh). The cases do not
   # share anything, so they run side by side. What needs systemd and root is for a laptop.
   installer:
@@ -947,7 +972,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, timetravel, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, fx, toolcaches, workflows, browser-sdk, installer]
+    needs: [changes, go, go-windows, proto, web, bombadil, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, timetravel, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, fx, toolcaches, workflows, browser-sdk, installer]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

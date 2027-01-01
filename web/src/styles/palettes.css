@@ -660,7 +660,7 @@
   --color-fg-muted: #4b5f66;
   --color-fg-subtle: #5f747b;
   --color-fg-faint: #73888b;
-  --color-accent: var(--k-accent-light, #268bd2);
+  --color-accent: var(--k-accent-light, #227dbc); /* blue a step darker: 3:1 on its own tint too */
   --color-on-accent: #fdf6e3;
   /* green, yellow and cyan darkened to read on base3. */
   --color-live: var(--k-live-light, #687800);

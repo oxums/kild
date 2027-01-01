@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -225,12 +226,13 @@ func TestReclaimColdLive(t *testing.T) {
 	needMemory(t)
 	swapFile(t, 1024)
 	s := run(t, "cold", nil, 0, "serve 300 20")
-	worst := func(secs int) (w int) {
-		for range secs {
-			n, _ := strconv.Atoi(strings.TrimPrefix(<-s.out.c, "worst "))
-			w = max(w, n)
+	worst := func(secs int) int { // of the middle second: one slow read of a disk that others use too says nothing
+		w := make([]int, secs)
+		for i := range w {
+			w[i], _ = strconv.Atoi(strings.TrimPrefix(<-s.out.c, "worst "))
 		}
-		return w
+		slices.Sort(w)
+		return w[secs/2]
 	}
 	worst(2)
 	quiet, was := worst(3), s.read(t)
@@ -244,7 +246,7 @@ func TestReclaimColdLive(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	during, now := worst(3), s.read(t)
-	t.Logf("256 MiB asked for, %s came back: in memory %s, then %s; in swap %s; its slowest round took %d µs before and %d µs then; it stalled %.2f%%",
+	t.Logf("256 MiB asked for, %s came back: in memory %s, then %s; in swap %s; the slowest round of a usual second took %d µs before and %d µs then; it stalled %.2f%%",
 		Size(freed), Size(was.AnonBytes), Size(now.AnonBytes), Size(now.SwapBytes), quiet, during, now.MemoryPressure)
 	if freed < 200*mib || now.AnonBytes > was.AnonBytes-200*mib || now.SwapBytes < 200*mib {
 		t.Error("its cold memory did not go to swap")

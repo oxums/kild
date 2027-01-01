@@ -251,7 +251,7 @@ jobs:
             .cache/bombadil/chrome-*
           key: bombadil-${{ hashFiles('web/bun.lock', 'web/bombadil/Dockerfile', 'web/bombadil/bun.lock') }}
       # A run must not fail by chance. These six depend on timing, or still find faults that are older than the change:
-      # bombadil.yml fails for them, every night.
+      # bombadil.yml looks at them every night and writes issues.
       - name: Look for faults
         run: just bombadil --time 3m --round 36s --run 34s --stop-at-first yes --show-only nothingJumps,escOnlyCloses,textReadable,focusShows,ourMenuOnly,backAndForward --out "$RUNNER_TEMP/found"
       - name: What it found

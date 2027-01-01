@@ -45,7 +45,9 @@ The conformance kit and the fake components are written in P0, before any real c
 
 **Reading.** `.cache/bombadil/FOUND.txt` has one entry for each different violation: the property, what was wrong, the fewest steps that lead there, and its name. A single run writes the same to `.cache/bombadil/once/FOUND.txt`. Look first whether the property is true: then fix the app, and run `again` with the name. If it is wrong to ask for that, correct the property. Steps that are not shortened did not lead there every time, which mostly means that time matters (a request that was slow).
 
-A fault that is known and not fixed yet stands in `web/bombadil/known.json`, with the beginning of its sentence and why it is there. It is still shown, and fails no run. Remove its line with the fix. `--show-only <properties>` does the same for whole properties. The short run in CI has it for those that depend on timing or still find older faults, so that it never fails by chance; the nightly run fails for all.
+A fault that is known and not fixed yet stands in `web/bombadil/known.json`, with the beginning of its sentence and why it is there. It is still shown, and fails no run. Remove its line with the fix. `--show-only <properties>` does the same for whole properties. The short run in CI has it for those that depend on timing or still find older faults, so that it never fails by chance.
+
+**Issues.** What the nightly run finds becomes issues with the label `bombadil`, one for each fault (`web/bombadil/issues.ts`), with the steps and the two commands that do them again. Seen again, the same issue says when and how often, without a message to anybody. Write `Fixes #12` in the commit that mends it. If it comes back, it is opened again, unless somebody closed it as not planned. One that was not seen for 14 days is closed. At most 20 new ones come from one run. The run itself is red only when it could not look.
 
 **Writing.** `web/bombadil/everywhere.ts` holds what is true on every page; each area has a file of its own; `spec.ts` exports all, and what it does not export does not run. There are three kinds:
 

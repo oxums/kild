@@ -1,5 +1,7 @@
 # Bombadil, long: uses the web app by itself with demo data and looks for what must never happen (docs/14, "Bombadil").
 # Every night, and by hand: gh workflow run bombadil.yml -f time=20m. ci.yml has the short run.
+# What it finds on master becomes issues with the label "bombadil" (web/bombadil/issues.ts), so finding something is
+# no failed run: a red one means that it could not look.
 name: bombadil
 
 on:
@@ -41,10 +43,36 @@ jobs:
           code=0
           just bombadil --time "$TIME" --seed "$((GITHUB_RUN_NUMBER * 100))" --out "$RUNNER_TEMP/found" || code=$?
           { echo '```'; cat "$RUNNER_TEMP/found/FOUND.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
-          exit "$code"
+          [ "$code" -eq 2 ] || exit "$code" # 2: it found something
       - name: What it found
-        if: ${{ !success() }}
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: bombadil
           path: ${{ runner.temp }}/found
+          if-no-files-found: ignore
+
+  # On its own, so that what runs the app and its packages cannot write issues.
+  issues:
+    name: issues
+    needs: long
+    if: always() && needs.long.result != 'cancelled' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: bun
+      - uses: actions/download-artifact@v8
+        with:
+          name: bombadil
+          path: ${{ runner.temp }}/found
+      - name: One issue for each fault
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun web/bombadil/issues.ts "$RUNNER_TEMP/found"

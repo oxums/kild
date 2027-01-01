@@ -147,10 +147,15 @@ export function Toaster() {
   const alwaysExpand = useSetting("ui.feedback.toast_expand");
   const gap = useSetting("ui.feedback.toast_gap");
   const [hoveredRaw, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const section = useRef<HTMLElement>(null);
+  // A button that goes while it has the keyboard says nothing, and the toasts would stay for ever.
+  const stillFocused = () => setFocused((was) => was && !!section.current?.contains(document.activeElement));
+  useEffect(stillFocused, [list]);
   const [dragging, setDragging] = useState(false);
   const [heights, setHeights] = useState<Record<string, number>>({});
   const hidden = useDocumentHidden();
-  const hovered = hoveredRaw && list.length > 0;
+  const hovered = (hoveredRaw || focused) && list.length > 0;
   const expanded = alwaysExpand || hovered || dragging;
   const paused = hovered || dragging || hidden;
   const top = position.startsWith("top");
@@ -165,11 +170,15 @@ export function Toaster() {
     : frontH + Math.max(0, Math.min(shown.length, max) - 1) * 10;
 
   return createPortal(
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- it only hears that a button inside has the keyboard
     <section
+      ref={section}
       aria-label="Notifications"
       aria-live="polite"
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => !dragging && setHovered(false)}
+      onFocus={(e) => e.target.matches(":focus-visible") && setFocused(true)} // or Tab leads to buttons nobody sees
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setFocused(false)}
       style={{ height: list.length ? total : 0 }}
       className={cn(
         "pointer-events-auto fixed z-[70] w-[min(356px,calc(100vw-32px))]",
@@ -177,7 +186,7 @@ export function Toaster() {
         center ? "left-1/2 -translate-x-1/2" : "right-4",
       )}
     >
-      <AnimatePresence initial={false}>
+      <AnimatePresence initial={false} onExitComplete={() => requestAnimationFrame(stillFocused)}>
         {shown.map((t, i) => (
           <ToastItem
             key={t.id}
@@ -323,6 +332,7 @@ function ToastItem({
       onDragStart={() => onDrag(true)}
       onDragEnd={onDragEnd}
       style={{ zIndex: 100 - index, [top ? "top" : "bottom"]: 0, transformOrigin: top ? "bottom center" : "top center" } as CSSProperties}
+      inert={hiddenBehind} // or Tab leads into it
       className={cn(
         "group/toast absolute right-0 left-0 overflow-hidden rounded-md border border-line bg-surface-2/95 shadow-float backdrop-blur-xl",
         hiddenBehind && "pointer-events-none",

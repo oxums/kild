@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,7 +33,9 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/image"
+	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
@@ -425,4 +428,250 @@ func TestExecInputLive(t *testing.T) {
 	if out, err := run(30*time.Second, nil, "ls /tmp/closed /tmp/cut 2>/dev/null"); err != nil || out != "/tmp/closed" {
 		t.Fatalf("commands that saw a whole input: %q %v", out, err)
 	}
+}
+
+// TestPauseLive is what a paused service asks of the kernel and containerd
+// (D466): nothing runs and nothing is lost, only what somebody waits for wakes
+// it, and it still ends in an orderly way.
+func TestPauseLive(t *testing.T) {
+	needContainerd(t)
+	b := startBackend(t, t.TempDir())
+	ctx := t.Context()
+	res, err := b.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{PreferLocalImage: true, Spec: &containerv1.WorkloadSpec{WorkloadId: "kild-runtime-test-pause",
+		Image: &containerv1.Image{Ref: "docker.io/library/alpine:3.20"}, Stop: &containerv1.StopPolicy{Signal: "SIGTERM", GracePeriodMs: 20_000},
+		Health:  &containerv1.HealthCheck{Probe: &containerv1.HealthCheck_Exec{Exec: "true"}, IntervalMs: 300, Continuous: true},
+		Process: &containerv1.Process{Command: []string{"sh", "-c", `trap 'exit 7' TERM; nc -lk -p 8080 -e cat & nc -lu -p 5353 >/tmp/udp & i=0; while :; do i=$((i+1)); echo $i >/tmp/n; sleep 0.05; done`}}}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := res.Msg.Workload.Handle
+	defer func() {
+		_, _ = b.Delete(context.Background(), connect.NewRequest(&containerv1.DeleteRequest{Handle: h}))
+	}()
+	waitRunning(t, b, h)
+	_, task, err := b.task(ctx, h)
+	if err != nil || task == nil {
+		t.Fatal(err)
+	}
+	pid := int(task.Pid())
+	count := func() string {
+		s, _ := os.ReadFile(fmt.Sprintf("/proc/%d/root/tmp/n", pid))
+		return strings.TrimSpace(string(s))
+	}
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("never: %s", what)
+			}
+		}
+	}
+	pause := func() (*containerv1.Workload, error) {
+		res, err := b.Pause(ctx, connect.NewRequest(&containerv1.PauseRequest{Handle: h, QuietMs: 200}))
+		if err != nil {
+			return nil, err
+		}
+		return res.Msg.Workload, nil
+	}
+	paused := func() *containerv1.Workload {
+		t.Helper()
+		list, err := b.List(ctx, connect.NewRequest(&containerv1.ListRequest{Paused: true}))
+		if err != nil || len(list.Msg.Workloads) != 1 {
+			t.Fatalf("the paused ones: %v (%v)", list, err)
+		}
+		return list.Msg.Workloads[0]
+	}
+	goOn := func() {
+		t.Helper()
+		if _, err := b.Unpause(ctx, connect.NewRequest(&containerv1.UnpauseRequest{Handle: h})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dial := func() net.Conn {
+		t.Helper()
+		c, err := dialInNetns(ctx, pid, "127.0.0.1:8080")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+		return c
+	}
+	echo := func(c net.Conn, s string) {
+		t.Helper()
+		buf := make([]byte, len(s))
+		if _, err := c.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(c, buf); err != nil || string(buf) != s {
+			t.Fatalf("it answered %q (%v), want %q", buf, err, s)
+		}
+	}
+
+	var kept net.Conn
+	until("it listens", func() bool {
+		kept, err = dialInNetns(ctx, pid, "127.0.0.1:8080")
+		return err == nil
+	})
+	defer func() { _ = kept.Close() }()
+	_ = kept.(*net.TCPConn).SetKeepAliveConfig(net.KeepAliveConfig{Enable: true, Idle: time.Second, Interval: time.Second, Count: 5})
+	echo(kept, "before")
+	if _, err := pause(); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("a pause right after traffic: %v", err)
+	}
+	var first *containerv1.Workload
+	until("it is at rest", func() bool { first, err = pause(); return err == nil }) // its health command may just run
+	if first.Health != containerv1.Health_HEALTH_UNSPECIFIED {
+		t.Errorf("a paused workload's health is unknown, not %s", first.Health)
+	}
+	used := func() cgroup.Sample { // what its graphs show
+		t.Helper()
+		ctr, _, err := b.task(ctx, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, s, ok := b.sampleOne(ctx, ctr)
+		if !ok {
+			t.Fatal("a paused workload has no metrics")
+		}
+		return s.cg
+	}
+	still, before := count(), used()
+	time.Sleep(3 * time.Second) // keepalives come meanwhile
+	if now := used(); now.CPUUsageUsec-before.CPUUsageUsec > 10_000 || now.MemoryBytes == 0 {
+		t.Errorf("a paused workload used %d us of CPU in 3 s, and has %d bytes of memory", now.CPUUsageUsec-before.CPUUsageUsec, now.MemoryBytes)
+	}
+	if w := paused(); count() != still || w.Wanted || w.PausedAtMs != first.PausedAtMs {
+		t.Fatalf("after 3 s: count %s, was %s; %v", count(), still, w)
+	}
+
+	// Update writes all labels back as it read them, so it waits for a pause that is under way: it would take its mark away.
+	unlock, updated := b.pauseLock(h), make(chan error, 1)
+	go func() {
+		_, err := b.Update(ctx, connect.NewRequest(&containerv1.UpdateRequest{Handle: h, Resources: first.GetSpec().GetResources()}))
+		updated <- err
+	}()
+	select {
+	case err := <-updated:
+		t.Errorf("an Update went through in the middle of a pause: %v", err)
+		updated <- nil
+	case <-time.After(time.Second):
+	}
+	unlock()
+	if err := <-updated; err != nil {
+		t.Fatal(err)
+	}
+	if w := paused(); w.PausedAtMs != first.PausedAtMs || count() != still {
+		t.Fatalf("after an Update: count %s, was %s; %v", count(), still, w)
+	}
+
+	// The process of Kild ends, and another one finds it: still paused, and nothing asks it.
+	b2 := startBackend(t, t.TempDir())
+	b2.mu.Lock()
+	asks := b2.probes[h] != nil
+	b2.mu.Unlock()
+	if w := paused(); asks || w.PausedAtMs != first.PausedAtMs || count() != still {
+		t.Fatalf("after a restart: asks its health %v, %v", asks, w)
+	}
+
+	// A request on the connection it kept wakes it, and gets its answer.
+	if _, err := kept.Write([]byte("after")); err != nil {
+		t.Fatal(err)
+	}
+	until("data on an old connection wakes it", func() bool { return paused().Wanted })
+	goOn()
+	buf := make([]byte, 5)
+	if _, err := io.ReadFull(kept, buf); err != nil || string(buf) != "after" {
+		t.Fatalf("the answer after the pause: %q (%v)", buf, err)
+	}
+	until("it counts on", func() bool { return count() != still })
+	until("its health is asked again", func() bool {
+		list, _ := b.listAll(ctx, nil)
+		return slices.ContainsFunc(list, func(w *containerv1.Workload) bool {
+			return w.Handle == h && w.Health == containerv1.Health_HEALTH_HEALTHY
+		})
+	})
+
+	// A command somebody runs in it is not left hanging.
+	ctr, _, err := b.task(ctx, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	began, ended := make(chan struct{}), make(chan error, 1)
+	go func() {
+		_, err := b.runProcess(ctx, ctr, task, []string{"sleep", "2"}, nil, false, 0, 0, nil, io.Discard, io.Discard, func(resizer) { close(began) })
+		ended <- err
+	}()
+	<-began
+	if _, err := pause(); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "a command runs in it") {
+		t.Fatalf("a pause while a command runs: %v", err)
+	}
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+
+	// One with a GPU is stopped instead: it would keep its card.
+	label := func(v string) {
+		t.Helper()
+		if _, err := ctr.SetLabels(ctx, map[string]string{gpu.Label: v}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	label("some card")
+	if _, err := pause(); connect.CodeOf(err) != connect.CodeUnimplemented || !strings.Contains(err.Error(), "has a GPU") {
+		t.Fatalf("a pause with a GPU: %v", err)
+	}
+	label("")
+
+	// A new connection wakes it; one that hangs up does not.
+	until("it is at rest again", func() bool { _, err = pause(); return err == nil })
+	_ = kept.Close()
+	time.Sleep(200 * time.Millisecond)
+	if paused().Wanted {
+		t.Error("a far end that hung up wakes it")
+	}
+	c := dial()
+	until("a new connection wakes it", func() bool { return paused().Wanted })
+	goOn()
+	echo(c, "new")
+	_ = c.Close()
+
+	// So does a packet on a UDP port.
+	until("it is at rest again", func() bool { _, err = pause(); return err == nil })
+	u, err := nsDial(ctx, uint32(pid), "udp", "127.0.0.1:5353") //nolint:gosec // a pid
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = u.Close() }()
+	_, _ = u.Write([]byte("hello"))
+	until("a UDP packet wakes it", func() bool { return paused().Wanted })
+	goOn()
+
+	// Somebody lets it go on with ctr: it is listed, and not as paused.
+	until("it is at rest again", func() bool { _, err = pause(); return err == nil })
+	if err := task.Resume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if w := paused(); w.PausedAtMs != 0 {
+		t.Errorf("resumed by hand, and still paused since %d", w.PausedAtMs)
+	}
+
+	// Paused by hand as well: a stop still asks it, and it answers.
+	if err := task.Pause(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: h})); err != nil {
+		t.Fatal(err)
+	}
+	until("it stopped", func() bool {
+		list, _ := b.listAll(ctx, nil)
+		for _, w := range list {
+			if w.Handle == h && w.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED {
+				if w.ExitCode != 7 {
+					t.Errorf("it ended with %d, want 7: it was killed without being asked", w.ExitCode)
+				}
+				return true
+			}
+		}
+		return false
+	})
 }

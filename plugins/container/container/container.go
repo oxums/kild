@@ -219,7 +219,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			Description:    "Runs workloads as hardened containers with containerd and crun. The default backend.",
 			Contracts:      map[string][]string{"container": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: false,
-			Provides:     []string{"netns", "exec.tty", "restart-survival", "volume.dir"},
+			Provides:     []string{"netns", "exec.tty", "restart-survival", "volume.dir", "pause"},
 			Requirements: []require.Requirement{hostreq.Containerd, hostreq.OCIRuntime, hostreq.Qemu},
 		},
 		Configure: b.configure,
@@ -269,6 +269,10 @@ type backend struct {
 	gpuTrial   gpu.Trial
 	gpuEnds    singleflight.Group // kills of containers with a GPU, by handle (taskend.go)
 	gpuVendors []gpu.Vendor       // others in tests
+
+	pausing  [64]sync.Mutex // pauseLock (pause.go)
+	commands map[string]int // handle → commands that run in it now (pause.go); under mu
+	looks    sync.Map       // handle → look, of paused workloads
 }
 
 func (b *backend) close() {

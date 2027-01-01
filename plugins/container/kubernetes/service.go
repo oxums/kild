@@ -195,7 +195,8 @@ func (b *backend) GetCapabilities(ctx context.Context, _ *connect.Request[contai
 	c := &containerv1.Capabilities{Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_NONE,
 		VolumeKinds: []string{claimKind}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_FOREIGN, RestartSurvival: true, PortForward: true, MaxMounts: 3,
 		MemorySoftLimitReason: "a pod has a hard memory limit only",
-		SwapLimit:             &containerv1.SwapLimit{Reason: "the cluster decides who may use swap, not Kild. Set memorySwap.swapBehavior in the kubelet's configuration on its nodes"}}
+		SwapLimit:             &containerv1.SwapLimit{Reason: "the cluster decides who may use swap, not Kild. Set memorySwap.swapBehavior in the kubelet's configuration on its nodes"},
+		PauseReason:           "Kubernetes cannot pause a pod, and services do not sleep in a cluster"}
 	if l, err := b.live(); err == nil {
 		c.MaxMounts = uint32(max(1, l.cfg.MaxMounts)) //nolint:gosec // the schema caps it at 16
 		for _, a := range l.nodes(ctx).archs {

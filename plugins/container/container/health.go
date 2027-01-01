@@ -88,6 +88,9 @@ func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 			} else {
 				err = p.command(func() error { return ask(ctx) })
 			}
+			if ctx.Err() != nil {
+				return // stopped or paused in the middle of a check: it says nothing
+			}
 			if early && err != nil {
 				continue
 			}

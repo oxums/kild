@@ -33,7 +33,9 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		LiveUpdate: b.fl.VM == nil, VolumeKinds: b.volumeKinds(), Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		NativeArchitectures: []containerv1.Architecture{hostArch()}, RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), //nolint:gosec // bounded by the schema
 		Files: true, PortForward: runtime.GOOS == "linux", VolumeInit: true, Reclaim: b.fl.VM == nil && cgroup.CanReclaim(), SwapLimit: swapSupport(),
+		PauseReason: b.noPause(),
 	}
+	caps.Pause = caps.PauseReason == ""
 	b.extendCaps(caps) // emulation, checkpoints, the flavor (emulation.go)
 	return connect.NewResponse(&containerv1.GetCapabilitiesResponse{Capabilities: caps}), nil
 }
@@ -176,6 +178,9 @@ func (b *backend) Stop(ctx context.Context, req *connect.Request[containerv1.Sto
 			already := b.stopping[ctr.ID()]
 			b.stopping[ctr.ID()] = true
 			b.mu.Unlock()
+			if err := b.goOn(ctx, ctr, t, false); err != nil { // one that stands still never sees the signal
+				b.env.Logger.Warn("stopping a paused workload", "handle", ctr.ID(), "err", err)
+			}
 			b.sysLog(ctr.ID(), fmt.Sprintf("stopping: sent %s, killing after %s", sigName(sig), grace))
 			if err := b.send(ctx, ctr, t, sig); err != nil && !errdefs.IsNotFound(err) && !runtimeGone(err) { // already dead: nothing to stop
 				b.mu.Lock()
@@ -237,6 +242,9 @@ func (b *backend) Signal(ctx context.Context, req *connect.Request[containerv1.S
 	}
 	if t == nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the workload is not running"))
+	}
+	if err := b.goOn(ctx, ctr, t, true); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if err := b.send(ctx, ctr, t, sig); err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
@@ -381,11 +389,13 @@ func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.U
 		}
 	}
 	// Keep the stored spec in step (the spec hash stays: it names what was applied).
+	unlock := b.pauseLock(req.Msg.Handle) // all labels are written back as they were read: a pause in between would lose its mark
 	err = ctr.Update(ctx, func(_ context.Context, _ *containerd.Client, c *containers.Container) error {
 		spec := specOf(*c)
 		spec.Resources = proto.Clone(r).(*containerv1.Resources)
 		return setSpecExtension(c, spec)
 	})
+	unlock()
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -394,6 +404,33 @@ func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.U
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&containerv1.UpdateResponse{Workload: w}), nil
+}
+
+// read is describe for a list: nil when it was deleted this moment.
+func (b *backend) read(ctx context.Context, c containerd.Container) *containerv1.Workload {
+	w, err := b.describe(ctx, c)
+	if errdefs.IsNotFound(err) {
+		return nil
+	}
+	if err != nil { // one that cannot be read is still there, and calling it failed would get a healthy service deleted
+		info, _ := c.Info(ctx, containerd.WithoutRefreshedMetadata)
+		spec := specOf(info)
+		w = &containerv1.Workload{Handle: c.ID(), WorkloadId: spec.WorkloadId, Spec: spec, CreatedAtMs: labelMs(info.Labels, labelCreated),
+			State: containerv1.WorkloadState_WORKLOAD_STATE_UNSPECIFIED, Message: "its state cannot be read: " + err.Error()}
+	}
+	return w
+}
+
+// matching keeps the workloads whose spec has all these labels.
+func matching(list []*containerv1.Workload, labels map[string]string) []*containerv1.Workload {
+	return slices.DeleteFunc(list, func(w *containerv1.Workload) bool {
+		for k, v := range labels {
+			if w.GetSpec().GetLabels()[k] != v {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // listAll returns managed workloads and applies not yet backed by a
@@ -413,17 +450,9 @@ func (b *backend) listAll(ctx context.Context, labels map[string]string) ([]*con
 		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("containerd did not list the workloads: %w", err))
 	}
 	read := func(c containerd.Container) {
-		w, err := b.describe(ctx, c)
-		if errdefs.IsNotFound(err) {
-			return // deleted this moment
+		if w := b.read(ctx, c); w != nil {
+			byHandle[w.Handle] = w
 		}
-		if err != nil { // one that cannot be read is still there, and calling it failed would get a healthy service deleted
-			info, _ := c.Info(ctx, containerd.WithoutRefreshedMetadata)
-			spec := specOf(info)
-			w = &containerv1.Workload{Handle: c.ID(), WorkloadId: spec.WorkloadId, Spec: spec, CreatedAtMs: labelMs(info.Labels, labelCreated),
-				State: containerv1.WorkloadState_WORKLOAD_STATE_UNSPECIFIED, Message: "its state cannot be read: " + err.Error()}
-		}
-		byHandle[w.Handle] = w
 	}
 	for _, c := range cs {
 		read(c)
@@ -445,18 +474,7 @@ func (b *backend) listAll(ctx context.Context, labels map[string]string) ([]*con
 		}
 	}
 	b.attachPulls(byHandle)
-	var out []*containerv1.Workload
-	for _, w := range byHandle {
-		match := true
-		for k, v := range labels {
-			if w.GetSpec().GetLabels()[k] != v {
-				match = false
-			}
-		}
-		if match {
-			out = append(out, w)
-		}
-	}
+	out := matching(slices.Collect(maps.Values(byHandle)), labels)
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].CreatedAtMs < out[j].CreatedAtMs || out[i].CreatedAtMs == out[j].CreatedAtMs && out[i].Handle < out[j].Handle
 	})
@@ -464,7 +482,12 @@ func (b *backend) listAll(ctx context.Context, labels map[string]string) ([]*con
 }
 
 func (b *backend) List(ctx context.Context, req *connect.Request[containerv1.ListRequest]) (*connect.Response[containerv1.ListResponse], error) {
-	list, err := b.listAll(ctx, req.Msg.Labels)
+	list, err := []*containerv1.Workload(nil), error(nil)
+	if req.Msg.Paused {
+		list, err = b.listPaused(ctx, req.Msg.Labels)
+	} else {
+		list, err = b.listAll(ctx, req.Msg.Labels)
+	}
 	if err != nil {
 		return nil, err
 	}

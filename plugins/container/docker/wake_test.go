@@ -155,6 +155,57 @@ func TestWakeLive(t *testing.T) {
 	}
 }
 
+// TestStopPausedByHandLive: a container somebody paused with the daemon's own
+// command is still asked to stop, and answers (D466).
+func TestStopPausedByHandLive(t *testing.T) {
+	cfg := os.Getenv("KILD_DOCKER_CONFORMANCE")
+	if cfg == "" {
+		t.Skip("set KILD_DOCKER_CONFORMANCE to run against a real daemon")
+	}
+	m := defaultsOver(t, cfg)
+	m["namePrefix"] = "kild-docker-"
+	full, _ := json.Marshal(m)
+	b := newBackend(&sdk.Env{InstanceID: "pausedlive", Logger: slog.New(slog.DiscardHandler)})
+	defer b.close()
+	if err := b.configure(t.Context(), full); err != nil {
+		t.Fatal(err)
+	}
+	h := handleFor("kild-docker-", "paused-live")
+	defer func() {
+		_, _ = b.Delete(context.Background(), connect.NewRequest(&containerv1.DeleteRequest{Handle: h}))
+	}()
+	spec := &containerv1.WorkloadSpec{WorkloadId: "paused-live", Image: &containerv1.Image{Ref: "docker.io/library/alpine:3.20"},
+		Process: &containerv1.Process{Command: []string{"sh", "-c", "trap 'exit 7' TERM; while :; do sleep 0.1; done"}}}
+	if _, err := b.Apply(t.Context(), connect.NewRequest(&containerv1.ApplyRequest{Spec: spec, PreferLocalImage: true})); err != nil {
+		t.Fatal(err)
+	}
+	wait := func(want containerv1.WorkloadState) *containerv1.Workload {
+		t.Helper()
+		for end := time.Now().Add(90 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			if w, err := b.describe(t.Context(), h); err == nil && w.State == want {
+				return w
+			}
+		}
+		t.Fatalf("it never became %s", want)
+		return nil
+	}
+	wait(containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
+	time.Sleep(500 * time.Millisecond) // the shell sets its trap
+	cl, err := b.conn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.do(t.Context(), "POST", "/containers/"+h+"/pause", nil, nil, nil); err != nil {
+		t.Skip("this daemon pauses nothing: ", err) // rootless Podman without cgroup v2 delegation
+	}
+	if _, err := b.Stop(t.Context(), connect.NewRequest(&containerv1.StopRequest{Handle: h, GracePeriodMs: 20_000})); err != nil {
+		t.Fatal(err)
+	}
+	if w := wait(containerv1.WorkloadState_WORKLOAD_STATE_EXITED); w.ExitCode != 7 {
+		t.Errorf("it ended with %d, want 7: it was killed without being asked", w.ExitCode)
+	}
+}
+
 // Podman knows no StartInterval: Kild has it check while the workload starts, also
 // after a check that timed out, and stops once it is healthy or gone.
 func TestPodmanChecksSoon(t *testing.T) {

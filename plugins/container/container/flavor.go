@@ -48,6 +48,8 @@ type Flavor struct {
 	// the runtime itself logged about the workload since the attempt began
 	// (appended to the workload's log) and the error to report in err's place.
 	StartFailed func(handle string, since time.Time, err error) (log []string, out error)
+	// NoPause says why Pause does not work with this flavor ("": it does).
+	NoPause string
 	// VM: each workload is a virtual machine of its own (vm.go), and none gets a GPU.
 	VM VM
 	// GPU adds what the flavor's runtime needs for NVIDIA's GPUs to the

@@ -27,7 +27,8 @@ func (b *backend) sampleOne(ctx context.Context, c containerd.Container) (*conta
 	if err != nil {
 		return nil, statSample{}, false
 	}
-	if st, err := t.Status(ctx); err != nil || st.Status != containerd.Running {
+	st, err := t.Status(ctx)
+	if err != nil || st.Status != containerd.Running && st.Status != containerd.Paused { // a paused one keeps its memory
 		return nil, statSample{}, false
 	}
 	spec, err := c.Spec(ctx)

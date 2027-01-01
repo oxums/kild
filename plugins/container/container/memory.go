@@ -173,9 +173,11 @@ func (b *backend) rewriteFiles(ctx context.Context, ctr containerd.Container, ha
 		}
 		spec.Files[i].Content = f.Content
 	}
+	unlock := b.pauseLock(handle) // as in Update
 	err = ctr.Update(ctx, func(_ context.Context, _ *containerd.Client, c *containers.Container) error {
 		return setSpecExtension(c, proto.Clone(spec).(*containerv1.WorkloadSpec))
 	})
+	unlock()
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}

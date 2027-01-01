@@ -169,6 +169,9 @@ func (b *backend) adopt(ctx context.Context) {
 	}
 	for _, c := range cs {
 		w, err := b.describe(ctx, c)
+		if err == nil && w.PausedAtMs != 0 {
+			continue // its service sleeps (pause.go)
+		}
 		if err == nil && w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
 			b.startProbe(c.ID(), w.Spec)
 		}

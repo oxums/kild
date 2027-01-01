@@ -97,17 +97,7 @@ func init() {
 			s.Resources.MemorySwapBytes = proto.Int64(64 << 20)
 			w := apply(t, s)
 			waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
-			// What the kernel holds it to, where the workload sees its own cgroup. A guest kernel shows none.
-			holds := func(want string) {
-				out, code := execOut(t, w.Handle, false, "cat", "/sys/fs/cgroup/memory.swap.max")
-				got := strings.TrimSpace(out)
-				if n, err := strconv.ParseInt(got, 10, 64); err == nil && n > 1<<50 {
-					got = "max" // more than any machine has: how Docker is told so for a container that runs
-				}
-				if code == 0 && got != want {
-					t.Errorf("memory.swap.max is %q, want %s", got, want)
-				}
-			}
+			holds := func(want string) { swapMax(t, w.Handle, want) }
 			holds("67108864")
 			before := find(t, w.Handle)
 			s.Resources.MemorySwapBytes = proto.Int64(32 << 20)
@@ -164,4 +154,16 @@ func init() {
 			}
 		}},
 	)
+}
+
+// swapMax checks what the kernel holds a workload's swap to, where the workload sees its own cgroup. A guest kernel shows none.
+func swapMax(t *T, handle, want string) {
+	out, code := execOut(t, handle, false, "cat", "/sys/fs/cgroup/memory.swap.max")
+	got := strings.TrimSpace(out)
+	if n, err := strconv.ParseInt(got, 10, 64); err == nil && n > 1<<50 {
+		got = "max" // more than any machine has: how Docker is told so for a container that runs
+	}
+	if code == 0 && got != want {
+		t.Errorf("memory.swap.max is %q, want %s", got, want)
+	}
 }

@@ -42,6 +42,11 @@
 // Unimplemented and leave Capabilities.reclaim false): Reclaim, and in
 // WorkloadStats what of a workload's memory comes free when it stops.
 //
+// P4b additions (backwards compatible; older backends answer Unimplemented and
+// leave Capabilities.pause false): Pause and Unpause (a sleeping service stands
+// still and keeps its memory, D466), ListRequest.paused, and
+// Workload.paused_at_ms and wanted.
+//
 // Not yet in this version: Attach.
 syntax = "proto3";
 
@@ -64,6 +69,17 @@ service ContainerService {
   rpc Watch(WatchRequest) returns (stream WatchResponse);
   rpc Stop(StopRequest) returns (StopResponse);
   rpc Signal(SignalRequest) returns (SignalResponse);
+  // Pause holds every process of a running workload where it is: it uses no CPU
+  // and keeps its memory, its connections and its address (Capabilities.pause).
+  // Safe to repeat. FailedPrecondition while the workload is not at rest:
+  // somebody waits for an answer from it, a command runs in it (Exec), or data
+  // came or went within quiet_ms. Unimplemented for one that has a GPU: it
+  // would keep the card.
+  // Stop, Signal and Apply let a paused workload go on first. Delete ends it as
+  // it is.
+  rpc Pause(PauseRequest) returns (PauseResponse);
+  // Unpause lets it go on. Safe to repeat, also for one that was never paused.
+  rpc Unpause(UnpauseRequest) returns (UnpauseResponse);
   rpc Delete(DeleteRequest) returns (DeleteResponse);
   // Live limit changes where supported (capabilities.live_update).
   rpc Update(UpdateRequest) returns (UpdateResponse);
@@ -178,6 +194,8 @@ message Capabilities {
   GpuSupport gpu_support = 22; // unset: this backend never gives a workload a GPU
   SwapLimit swap_limit = 24; // unset: Resources.memory_swap_bytes is ignored
   bool reclaim = 25; // Reclaim works (cgroup v2 memory.reclaim, since Linux 5.19)
+  bool pause = 26; // Pause and Unpause work, and Workload.wanted says when to end a pause
+  string pause_reason = 27; // why pause is false
 }
 
 // SwapLimit: whether the backend holds a workload to Resources.memory_swap_bytes (D409).
@@ -546,6 +564,13 @@ message Workload {
   repeated string image_command = 14;
   StartInfo start = 15; // how it was started the last time
   VmStatus vm = 16; // of a workload with WorkloadSpec.vm
+  // Since when Pause holds it. 0: it is not held now. Its state stays RUNNING,
+  // and its health is unknown: nothing can ask it.
+  int64 paused_at_ms = 17;
+  // It is paused and somebody waits for it: a new connection, or data on an
+  // open one or on a UDP port, since the pause began. Not for a keepalive, nor
+  // for a far end that hangs up. In doubt it is set.
+  bool wanted = 18;
 }
 
 message ImagePull {
@@ -639,6 +664,26 @@ message SignalRequest {
 
 message SignalResponse {}
 
+message PauseRequest {
+  string handle = 1;
+  // No data may have come or gone for this long on a connection that somebody
+  // else opened, and for a tenth of it on one of the workload's own.
+  // 0: only what waits for an answer counts.
+  uint32 quiet_ms = 2;
+}
+
+message PauseResponse {
+  Workload workload = 1;
+}
+
+message UnpauseRequest {
+  string handle = 1;
+}
+
+message UnpauseResponse {
+  Workload workload = 1;
+}
+
 message DeleteRequest {
   string handle = 1;
 }
@@ -668,6 +713,9 @@ message ReclaimResponse {
 
 message ListRequest {
   map<string, string> labels = 1; // all must match
+  // Only what Pause was asked to hold, also when something else let it go on
+  // since (paused_at_ms is 0 then). Cheap: it is asked every second.
+  bool paused = 2;
 }
 
 message ListResponse {

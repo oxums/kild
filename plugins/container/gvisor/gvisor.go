@@ -154,6 +154,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 		Checkpoints:  true,
 		Starting:     g.starting,
 		StartFailed:  g.startFailed,
+		NoPause:      "Kild cannot see who waits for a sandbox that stands still. A sleeping one is stopped",
 		Fingerprint:  g.fingerprint,
 		GPU:          g.gpuCheck,
 		NoGPU:        noGPU,

@@ -265,6 +265,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 		},
 		StartFailed: func(_ string, _ time.Time, err error) ([]string, error) { return nil, plain(err) },
 		VM:          m,
+		NoPause:     "a machine that stands still does not answer its network, so callers lose it. A sleeping one is stopped",
 	})(env)
 	if err != nil {
 		return nil, err

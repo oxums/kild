@@ -6,7 +6,9 @@
 // restarted backend reattaches to its running workloads (Recover, List).
 //
 // Runtime hints for tests and demos: fake/exitAfter=5s (0s: exits as it
-// starts, never running), fake/exitCode=1,
+// starts, never running), fake/exitCode=1, fake/busy=true (Pause refuses:
+// somebody always waits for an answer), fake/wantedAfter=2s (somebody wants it
+// that long after a pause began),
 // fake/oomAfter=30s, fake/failPull=true, fake/imageUser=1000:1000 (the
 // image's USER, for volume initialisation: volumes.go), fake/lastWords=text
 // (lines written to stderr as it exits), fake/prints=text (a line on stdout as
@@ -60,6 +62,7 @@ type Config struct {
 	MaxMounts         int       `json:"maxMounts"`
 	APIToken          string    `json:"apiToken"`
 	WarmPool          bool      `json:"warmPool"`
+	Pause             bool      `json:"pause"`
 	Kernel            string    `json:"kernel"`
 	Guest             string    `json:"guest"`
 	TemplateMiB       float64   `json:"templateMiB"`
@@ -87,6 +90,7 @@ var instanceSchema = sim.WithChaos(`{
     "logHistory": {"type": "integer", "default": 1000, "minimum": 0, "maximum": 100000, "title": "Log lines kept", "x-ui": {"group": "Simulation", "order": 21, "advanced": true}},
     "maxMounts": {"type": "integer", "default": 3, "minimum": 1, "maximum": 16, "title": "Volumes per workload", "x-ui": {"group": "Node", "order": 6, "advanced": true}},
     "warmPool": {"type": "boolean", "default": false, "title": "Warm pool", "description": "Behave like a backend that starts sandboxes from templates (c/microvm).", "x-ui": {"group": "Warm pool", "order": 30, "advanced": true}},
+    "pause": {"type": "boolean", "default": true, "title": "Can pause", "description": "Hold a sleeping workload instead of stopping it.", "x-ui": {"group": "Node", "order": 7, "advanced": true}},
     "kernel": {"type": "string", "default": "6.8.0-fake", "title": "Kernel reported", "description": "Snapshots with memory only fit the kernel they were saved under.", "x-ui": {"group": "Warm pool", "order": 31, "advanced": true}},
     "emulatedArchitectures": {"type": "array", "items": {"type": "string", "enum": ["amd64", "arm64", "riscv64"]}, "default": [], "title": "Emulated architectures", "x-ui": {"group": "Simulation", "order": 23, "advanced": true}},
     "guest": {"type": "string", "default": "1", "title": "Guest version", "description": "A template made with another one still works, and a new one is made.", "x-ui": {"group": "Warm pool", "order": 32, "advanced": true}},
@@ -107,7 +111,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			Description:    "Runs pretend workloads in memory, with live logs and metrics. For dev mode, UI work and tests.",
 			Contracts:      map[string][]string{"container": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
-			Provides: []string{"netns", "exec.tty", "restart-survival", "volume.dir"}, // volume.dir: it mounts (pretend) volumes as c/container does
+			Provides: []string{"netns", "exec.tty", "restart-survival", "volume.dir", "pause"}, // volume.dir: it mounts (pretend) volumes as c/container does
 		},
 		Configure: b.configure,
 		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {

@@ -224,6 +224,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), //nolint:gosec // bounded by the schema
 		Files: true, PortForward: true,
 		MemorySoftLimit: false, MemorySoftLimitReason: softLimitReason, SwapLimit: swapLimit(e), // P2b (memory.go)
+		PauseReason: noPause,
 	}}), nil
 }
 
@@ -771,10 +772,18 @@ func (b *backend) removeContainer(ctx context.Context, cl *client, handle string
 	return nil
 }
 
+// noPause: the daemon could pause a container, but Kild does not see what
+// arrives for it on the daemon's own networks, so nothing would wake it and
+// whoever calls it would wait for good.
+const noPause = "Kild does not see the traffic on Docker's and Podman's own networks, so nothing would wake a paused service. A sleeping one is stopped"
+
 // stopCall asks the daemon to stop with a grace of secs; it blocks until then.
 func (b *backend) stopCall(ctx context.Context, cl *client, handle string, secs int) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(secs)*time.Second+time.Duration(b.cfg.Get().RequestTimeoutMs)*time.Millisecond)
 	defer cancel()
+	if d, err := b.inspect(ctx, handle); err == nil && d.State.Status == "paused" { // by hand: it never sees the signal, and Podman refuses to stop it
+		_ = cl.do(ctx, "POST", "/containers/"+url.PathEscape(handle)+"/unpause", nil, nil, nil)
+	}
 	res, err := cl.send(ctx, cl.stream, "POST", "/containers/"+url.PathEscape(handle)+"/stop", url.Values{"t": {strconv.Itoa(secs)}}, nil, nil)
 	if err != nil {
 		if isStatus(err, http.StatusNotModified) {

@@ -8,12 +8,10 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"runtime"
 	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
-	"golang.org/x/sys/unix"
 )
 
 // nsDial dials one literal address from a fresh OS thread that joined the
@@ -26,16 +24,8 @@ func nsDial(ctx context.Context, pid uint32, network, addr string) (net.Conn, er
 	}
 	ch := make(chan result, 1)
 	go func() {
-		runtime.LockOSThread() // never unlocked: the runtime retires the thread
-		fd, err := unix.Open(fmt.Sprintf("/proc/%d/ns/net", pid), unix.O_RDONLY|unix.O_CLOEXEC, 0)
-		if err != nil {
+		if err := joinNetns(pid); err != nil {
 			ch <- result{nil, err}
-			return
-		}
-		err = unix.Setns(fd, unix.CLONE_NEWNET)
-		_ = unix.Close(fd)
-		if err != nil {
-			ch <- result{nil, fmt.Errorf("join the workload's network namespace: %w", err)}
 			return
 		}
 		var d net.Dialer

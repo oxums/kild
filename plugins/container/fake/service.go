@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,7 +26,12 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 	for _, a := range b.cfg.Get().Emulated {
 		emulated = append(emulated, containerv1.Architecture(containerv1.Architecture_value["ARCHITECTURE_"+strings.ToUpper(a)]))
 	}
+	noPause := ""
+	if !b.cfg.Get().Pause {
+		noPause = "it is switched off in the settings of this fake backend"
+	}
 	return connect.NewResponse(&containerv1.GetCapabilitiesResponse{Capabilities: &containerv1.Capabilities{
+		Pause: noPause == "", PauseReason: noPause,
 		EmulatedArchitectures: emulated,
 		Isolation:             containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_MEMORY, // P3: as c/gvisor (checkpoint.go)
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
@@ -166,6 +172,10 @@ func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.Appl
 		}
 	}
 	if w != nil && proto.Equal(withoutSwap(w.spec), withoutSwap(spec)) {
+		if w.Frozen > 0 {
+			w.Frozen = 0 // it is to run
+			return connect.NewResponse(&containerv1.ApplyResponse{Workload: w.proto(now)}), b.save()
+		}
 		return connect.NewResponse(&containerv1.ApplyResponse{Workload: w.proto(now)}), nil // idempotent
 	}
 	if w != nil && b.claim(w, spec, now) {
@@ -197,7 +207,7 @@ func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.Appl
 	}
 	w.spec, w.CreatedMs, w.StopAt, w.ExitCode = cloneSpec(spec), now.UnixMilli(), 0, 0
 	w.PullMs, w.StartMs, w.StopMs, w.HealthMs = next.PullMs, next.StartMs, ms(c.StopSeconds), ms(c.HealthSeconds)
-	w.Source, w.Note, w.Broken, w.Paused = next.Source, next.Note, next.Broken, ""
+	w.Source, w.Note, w.Broken, w.Paused, w.Frozen = next.Source, next.Note, next.Broken, "", 0
 	w.LogEveryMs = 0
 	if c.LogLinesPerMinute > 0 {
 		w.LogEveryMs = max(1, int64(60000/c.LogLinesPerMinute))
@@ -279,7 +289,7 @@ func (b *backend) stopWorkload(handle string, code int32) (*containerv1.Workload
 		return nil, err
 	}
 	if st, _ := w.state(now); st != containerv1.WorkloadState_WORKLOAD_STATE_EXITED && st != containerv1.WorkloadState_WORKLOAD_STATE_FAILED && w.StopAt == 0 {
-		w.StopAt, w.ExitCode = now.UnixMilli(), code
+		w.StopAt, w.ExitCode, w.Frozen = now.UnixMilli(), code, 0
 		if err := b.save(); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
@@ -312,6 +322,51 @@ func (b *backend) Signal(_ context.Context, req *connect.Request[containerv1.Sig
 	}
 	_, err := b.stopWorkload(req.Msg.Handle, code)
 	return connect.NewResponse(&containerv1.SignalResponse{}), err
+}
+
+func (b *backend) Pause(_ context.Context, req *connect.Request[containerv1.PauseRequest]) (*connect.Response[containerv1.PauseResponse], error) {
+	w, err := b.freeze(req.Msg.Handle, true)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&containerv1.PauseResponse{Workload: w}), nil
+}
+
+func (b *backend) Unpause(_ context.Context, req *connect.Request[containerv1.UnpauseRequest]) (*connect.Response[containerv1.UnpauseResponse], error) {
+	w, err := b.freeze(req.Msg.Handle, false)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&containerv1.UnpauseResponse{Workload: w}), nil
+}
+
+func (b *backend) freeze(handle string, on bool) (*containerv1.Workload, error) {
+	now := time.Now()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	w, err := b.get(handle)
+	if err != nil {
+		return nil, err
+	}
+	st, _ := w.state(now)
+	switch {
+	case on && !b.cfg.Get().Pause:
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("this fake backend does not pause workloads"))
+	case st != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload %s is not running", handle))
+	case on && w.hint("busy") == "true":
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload %s is not at rest: a request on port 80 has no answer yet", handle))
+	case on == (w.Frozen > 0):
+		return w.proto(now), nil
+	}
+	w.Frozen = 0
+	if on {
+		w.Frozen = now.UnixMilli()
+	}
+	if err := b.save(); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return w.proto(now), nil
 }
 
 func (b *backend) Delete(_ context.Context, req *connect.Request[containerv1.DeleteRequest]) (*connect.Response[containerv1.DeleteResponse], error) {
@@ -393,7 +448,11 @@ func (b *backend) list(labels map[string]string) []*containerv1.Workload {
 }
 
 func (b *backend) List(_ context.Context, req *connect.Request[containerv1.ListRequest]) (*connect.Response[containerv1.ListResponse], error) {
-	return connect.NewResponse(&containerv1.ListResponse{Workloads: b.list(req.Msg.Labels)}), nil
+	list := b.list(req.Msg.Labels)
+	if req.Msg.Paused {
+		list = slices.DeleteFunc(list, func(w *containerv1.Workload) bool { return w.PausedAtMs == 0 })
+	}
+	return connect.NewResponse(&containerv1.ListResponse{Workloads: list}), nil
 }
 
 func (b *backend) Recover(context.Context, *connect.Request[containerv1.RecoverRequest]) (*connect.Response[containerv1.RecoverResponse], error) {

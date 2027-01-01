@@ -30,6 +30,7 @@ type workload struct {
 	Source     int32  `json:"source,omitempty"` // a containerv1.StartSource (pool.go)
 	Note       string `json:"note,omitempty"`   // why it started cold
 	Broken     string `json:"broken,omitempty"` // it never runs, and this is why
+	Frozen     int64  `json:"frozen,omitempty"` // Pause holds it since (Paused above is a checkpoint)
 
 	VM *machine `json:"vm,omitempty"` // a virtual machine (vm.go)
 
@@ -100,7 +101,7 @@ func (w *workload) state(t time.Time) (containerv1.WorkloadState, containerv1.He
 	case now < w.runningAt():
 		return containerv1.WorkloadState_WORKLOAD_STATE_STARTING, containerv1.Health_HEALTH_UNSPECIFIED
 	}
-	if w.spec.GetHealth() == nil {
+	if w.spec.GetHealth() == nil || w.Frozen > 0 {
 		return containerv1.WorkloadState_WORKLOAD_STATE_RUNNING, containerv1.Health_HEALTH_UNSPECIFIED
 	}
 	if now < w.runningAt()+w.HealthMs {
@@ -133,6 +134,10 @@ func (w *workload) proto(t time.Time) *containerv1.Workload {
 	now := t.UnixMilli()
 	if now >= w.runningAt() && st != containerv1.WorkloadState_WORKLOAD_STATE_FAILED {
 		out.StartedAtMs = w.runningAt()
+	}
+	if w.Frozen > 0 && st == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
+		d := w.hintDuration("wantedAfter")
+		out.PausedAtMs, out.Wanted = w.Frozen, d > 0 && now >= w.Frozen+d.Milliseconds()
 	}
 	switch st {
 	case containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
@@ -179,6 +184,9 @@ func (w *workload) stats(t time.Time) *containerv1.WorkloadStats {
 	used -= min(used/2, w.swapped)
 	own := used / 10 * 9
 	waits, _ := strconv.ParseFloat(w.hint("memoryPressure"), 64)
+	if w.Frozen > 0 {
+		load, scale, rx, cores = 0, 0, 0, 0
+	}
 	return &containerv1.WorkloadStats{
 		Handle:           w.Handle,
 		Cpu:              cores * (0.02 + 0.75*load),

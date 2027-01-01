@@ -106,6 +106,7 @@ func (r *endReader) Read(p []byte) (int, error) {
 // environment and limits, and returns its exit code.
 func (b *backend) runProcess(ctx context.Context, ctr containerd.Container, t containerd.Task, cmd []string, env map[string]string,
 	tty bool, cols, rows uint32, stdin io.Reader, stdout, stderr io.Writer, started func(resizer)) (int32, error) {
+	defer b.command(ctr.ID())()
 	if b.fl.VM != nil {
 		return b.fl.VM.Exec(ctx, ctr.ID(), VMExec{Args: cmd, Env: env, TTY: tty, Cols: cols, Rows: rows, Stdin: stdin, Stdout: stdout, Stderr: stderr, Started: started})
 	}

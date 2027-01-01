@@ -333,7 +333,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 	return connect.NewResponse(&containerv1.GetCapabilitiesResponse{Capabilities: &containerv1.Capabilities{
 		Isolation: containerv1.Isolation_ISOLATION_VM, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_FS,
 		Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS, NativeArchitectures: []containerv1.Architecture{archOf(b.arch)},
-		RestartSurvival: true, Vm: v}}), nil
+		RestartSurvival: true, Vm: v, PauseReason: "a virtual machine does not sleep"}}), nil
 }
 
 func archOf(goarch string) containerv1.Architecture {

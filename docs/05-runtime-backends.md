@@ -47,6 +47,7 @@ The contract is declarative at the top and streaming underneath:
 | `NetworkAttach` | Join a platform network (see [06-networking.md](06-networking.md)) |
 | `VolumeAttach`, `VolumeDetach` | |
 | `Checkpoint`, `Restore` | Optional; filesystem or memory |
+| `Pause`, `Unpause` | Optional (`capabilities.pause`, or `pause_reason`): the workload stands still with its memory, its address and its connections, for a service that sleeps (D466). `Pause` refuses with FailedPrecondition while somebody waits for an answer, a command runs in it or data moves, `List` with `paused` names those that are paused and whether somebody wants them now, and `Stop`, `Signal` and `Apply` let one go on first |
 
 Declarative `Apply` and `Watch` are what let Kubernetes and Incus fit. Imperative runtimes implement them with a helper in the Go SDK that turns `Apply` into create and start calls and keeps a small reconcile loop.
 

@@ -99,6 +99,11 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 	}
 	if ctr, err := b.load(ctx, cl, handle); err == nil {
 		if labels, _ := ctr.Labels(ctx); labels[labelHash] == hash {
+			if t, err := ctr.Task(ctx, nil); err == nil && labels[labelPaused] != "" { // it is to run
+				if err := b.goOn(ctx, ctr, t, true); err != nil {
+					return nil, connect.NewError(connect.CodeInternal, err)
+				}
+			}
 			w, err := b.describe(ctx, ctr)
 			if err != nil {
 				return nil, connect.NewError(connect.CodeInternal, err)
@@ -648,6 +653,7 @@ func (b *backend) remove(ctx context.Context, handle string, all bool) error {
 	delete(b.stopping, handle)
 	delete(b.samples, handle)
 	b.mu.Unlock()
+	b.looks.Delete(handle)
 	ctr, err := b.load(ctx, cl, handle)
 	if errdefs.IsNotFound(err) {
 		if b.fl.VM != nil {

@@ -672,6 +672,14 @@ wait:
 
 // terminate ends p (gracefully unless kill) and clears the process fields.
 func (in *instance) terminate(p *proc, kill bool) {
+	hangUp := func() {
+		if t, ok := p.client.Transport.(*countingTransport); ok {
+			if tr, ok := t.next.(*http.Transport); ok {
+				tr.CloseIdleConnections()
+			}
+		}
+	}
+	hangUp() // first: a component waits a second for each connection that its host leaves open (goAwayTimeout in net/http)
 	if !p.exited() {
 		if kill {
 			p.kill()
@@ -689,11 +697,7 @@ func (in *instance) terminate(p *proc, kill bool) {
 	if p.cleanup != nil {
 		p.cleanup()
 	}
-	if t, ok := p.client.Transport.(*countingTransport); ok {
-		if tr, ok := t.next.(*http.Transport); ok {
-			tr.CloseIdleConnections()
-		}
-	}
+	hangUp()
 	in.mu.Lock()
 	if in.proc == p {
 		in.proc, in.snap.PID, in.snap.StartedAt = nil, 0, nil

@@ -168,6 +168,24 @@ func TestLifecycleIsObservable(t *testing.T) {
 	}
 }
 
+// A stop has nothing to wait for: not the second that net/http gives a connection that the host forgot to close.
+func TestStopIsQuick(t *testing.T) {
+	h, _ := newHost(t, nil, fastSettings(t, nil), "")
+	best := time.Hour
+	for range 3 { // a busy computer may be slow once
+		s := create(t, h, cfg(""))
+		from := time.Now()
+		if err := h.Stop(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, h, s.ID, "the stop", func(s component.Snapshot) bool { return s.State == component.StateStopped })
+		best = min(best, time.Since(from))
+	}
+	if best > 900*time.Millisecond {
+		t.Errorf("the quickest of three stops took %s", best)
+	}
+}
+
 func TestKillIsRestartedWithBackoff(t *testing.T) {
 	h, rec := newHost(t, nil, fastSettings(t, nil), "")
 	s := create(t, h, cfg(""))

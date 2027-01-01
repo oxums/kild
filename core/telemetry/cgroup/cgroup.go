@@ -160,6 +160,7 @@ func parse(files map[string]string, t time.Time) Sample {
 	s.MemoryBytes = single(files["memory.current"])
 	mem := keyed(files["memory.stat"])
 	s.SwapBytes = single(files["memory.swap.current"])
+	s.SwapBytes -= min(s.SwapBytes, mem["swapcached"])                                                            // read back into memory, with its place in swap kept
 	s.AnonBytes, s.FileBytes = mem["anon"]+mem["shmem"], mem["file"]-min(mem["shmem"], mem["file"])               // the kernel counts shared memory as files
 	s.RefaultBytes = (mem["workingset_refault_anon"] + mem["workingset_refault_file"]) * uint64(os.Getpagesize()) //nolint:gosec // a page size
 	if inactive := mem["inactive_file"]; inactive < s.MemoryBytes {

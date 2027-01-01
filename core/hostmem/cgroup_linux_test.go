@@ -7,6 +7,7 @@ package hostmem
 // recorder (record_linux_test.go) takes all of the machine.
 
 import (
+	"bufio"
 	"crypto/rand"
 	"fmt"
 	"io"
@@ -112,6 +113,10 @@ func program(a []string) {
 				touch(b)
 			}
 		}
+	case "answer": // hot and cold MiB
+		answerProgram(mapped(n(1)), mapped(n(2)), asked())
+	case "disk": // a file
+		diskProgram(a[1])
 	case "read": // a file, again and again
 		fmt.Println("ready")
 		for {
@@ -126,12 +131,19 @@ func program(a []string) {
 	}
 }
 
+// asked reads what a program is sent, line by line.
+func asked() func() (string, bool) {
+	in := bufio.NewScanner(os.Stdin)
+	return func() (string, bool) { ok := in.Scan(); return in.Text(), ok }
+}
+
 type onlyReader struct{ io.Reader }
 
 // started is a program in a cgroup of its own.
 type started struct {
 	dir string
 	cmd *exec.Cmd
+	in  io.Writer
 	out *lines
 }
 
@@ -165,6 +177,9 @@ func start(t *testing.T, name string, limits []cgroup.Limit, adj int, argv []str
 	s.cmd.Env = append(os.Environ(), env...)
 	s.cmd.Stdout, s.cmd.Stderr = s.out, os.Stderr
 	s.cmd.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: fd, Pdeathsig: syscall.SIGKILL}
+	if s.in, err = s.cmd.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +253,7 @@ func TestReclaimColdLive(t *testing.T) {
 	quiet, was := worst(3), s.read(t)
 	var freed uint64
 	for range 8 {
-		n, err := cgroup.Reclaim(t.Context(), s.dir, 32*mib)
+		n, err := cgroup.Reclaim(t.Context(), s.dir, 32*mib, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -269,7 +284,7 @@ func TestReclaimTooMuchLive(t *testing.T) {
 		}
 		got, start := make(chan answer, 1), time.Now()
 		go func() {
-			n, err := cgroup.Reclaim(t.Context(), s.dir, 1<<30)
+			n, err := cgroup.Reclaim(t.Context(), s.dir, 1<<30, 0)
 			got <- answer{n, err}
 		}()
 		select {
@@ -343,7 +358,7 @@ func TestLowerSwapLive(t *testing.T) {
 	s := run(t, "lower", nil, 0, "hold 200")
 	reclaim := func(n uint64) uint64 {
 		t.Helper()
-		if _, err := cgroup.Reclaim(t.Context(), s.dir, n); err != nil {
+		if _, err := cgroup.Reclaim(t.Context(), s.dir, n, 0); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(200 * time.Millisecond)

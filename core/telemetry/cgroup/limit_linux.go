@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -85,8 +86,13 @@ func CanReclaim() bool {
 // dropping cached files, and says how much it took. It may take less, also none.
 // It asks piece by piece, because one write takes as long as the disk needs for all
 // of it, and stops a tenth before the time of ctx is over, so that the answer still arrives.
-func Reclaim(ctx context.Context, dir string, n uint64) (uint64, error) {
-	const piece = 8 << 20
+// perSecond, if not 0, is about how many bytes it takes in a second: in small pieces with
+// pauses, so that others hardly feel it on the disk and it ends soon after ctx does.
+func Reclaim(ctx context.Context, dir string, n, perSecond uint64) (uint64, error) {
+	piece := uint64(8 << 20)
+	if perSecond > 0 {
+		piece = 1 << 20
+	}
 	if end, ok := ctx.Deadline(); ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, end.Add(-time.Until(end)/10))
@@ -106,7 +112,19 @@ func Reclaim(ctx context.Context, dir string, n uint64) (uint64, error) {
 	}
 	defer func() { _ = unix.Close(fd) }()
 	before, asked, took := held(), n, uint64(0)
-	for ; n > 0 && ctx.Err() == nil; n -= min(n, piece) {
+	for start := time.Now(); n > 0 && ctx.Err() == nil; n -= min(n, piece) {
+		if perSecond > 0 {
+			ahead := time.Duration(float64(asked-n)/float64(perSecond)*float64(time.Second)) - time.Since(start)
+			if t := time.NewTimer(ahead); ahead > 0 { // a slow disk is no reason to hurry afterwards: see start below
+				select {
+				case <-t.C:
+				case <-ctx.Done():
+					continue
+				}
+			} else {
+				start = start.Add(-ahead)
+			}
+		}
 		size := strconv.FormatUint(min(n, piece), 10)
 		// Never os.WriteFile: to Go, EAGAIN means "not ready", and it waits for ever for a file that never says it is.
 		_, err := unix.Write(fd, []byte(size+" swappiness=200")) // cached files count as room already
@@ -127,6 +145,73 @@ func Reclaim(ctx context.Context, dir string, n uint64) (uint64, error) {
 		break // EAGAIN: it has no more to give. How much it gave of this piece shows below
 	}
 	return min(asked, max(took, before-min(before, held()))), nil
+}
+
+// BringBack asks the kernel to read what the programs in the cgroup have in swap, about most bytes of it,
+// all at once. By themselves they would wait for one piece after another as they use it (F61: 1.5 s instead
+// of 10 s for 300 MiB). It is a hint, which a kernel before 5.15 does not take.
+func BringBack(ctx context.Context, dir string, most uint64) error {
+	read := func(name string) uint64 { b, _ := os.ReadFile(filepath.Join(abs(dir), name)); return single(string(b)) }
+	if read("memory.swap.current") == 0 {
+		return nil
+	}
+	held := func() uint64 { return read("memory.current") }
+	before := held()
+	enough := func() bool { n := held(); return ctx.Err() != nil || n-min(before, n) >= most }
+	var last error
+	for _, d := range tree(abs(dir)) {
+		b, _ := os.ReadFile(filepath.Join(d, "cgroup.procs"))
+		for _, pid := range strings.Fields(string(b)) {
+			if enough() {
+				return last
+			}
+			if err := bringBack(pid, enough); err != nil && !errors.Is(err, unix.ESRCH) && !errors.Is(err, os.ErrNotExist) { // it ended
+				last = err
+			}
+		}
+	}
+	return last
+}
+
+func bringBack(pid string, enough func() bool) error {
+	n, err := strconv.Atoi(pid)
+	if err != nil || n <= 0 {
+		return nil
+	}
+	fd, err := unix.PidfdOpen(n, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(fd) }()
+	maps, err := os.ReadFile(filepath.Join("/proc", pid, "maps"))
+	if err != nil {
+		return err
+	}
+	const piece = 2 << 20 // the program cannot change its memory while one of these is asked for
+	for l := range strings.Lines(string(maps)) {
+		w := strings.Fields(l) // "7f0c8000-7f0c9000 rw-p 00000000 00:00 0 [heap]"
+		if len(w) < 5 || len(w[1]) < 4 || w[1][1] != 'w' || w[4] != "0" && (len(w) < 6 || !shared(w[5])) {
+			continue // a file, or nothing that can have changed
+		}
+		from, to, _ := strings.Cut(w[0], "-")
+		a, aerr := strconv.ParseUint(from, 16, 64)
+		z, zerr := strconv.ParseUint(to, 16, 64)
+		for ; aerr == nil && zerr == nil && a < z; a += min(z-a, piece) {
+			if enough() {
+				return nil
+			}
+			v := unix.RemoteIovec{Base: uintptr(a), Len: int(min(z-a, piece))} //nolint:gosec // at most piece
+			if _, _, e := unix.Syscall6(unix.SYS_PROCESS_MADVISE, uintptr(fd), uintptr(unsafe.Pointer(&v)), 1, unix.MADV_WILLNEED, 0, 0); e == unix.EINVAL || e == unix.ENOSYS || e == unix.EPERM {
+				return fmt.Errorf("this kernel does not read a program's memory back ahead of time: %w", e)
+			} // any other: that part is gone by now
+		}
+	}
+	return nil
+}
+
+// shared says whether what is mapped there is memory that programs share, which can be in swap, and no file on a disk.
+func shared(name string) bool {
+	return slices.ContainsFunc([]string{"/memfd:", "/dev/zero", "/dev/shm/", "/SYSV"}, func(p string) bool { return strings.HasPrefix(name, p) })
 }
 
 // End kills everything in the cgroup and below it and removes them. Nothing

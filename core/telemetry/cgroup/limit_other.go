@@ -26,7 +26,10 @@ var ErrNoReclaim = ErrUnsupported
 func CanReclaim() bool { return false }
 
 // Reclaim is Linux only.
-func Reclaim(context.Context, string, uint64) (uint64, error) { return 0, ErrUnsupported }
+func Reclaim(context.Context, string, uint64, uint64) (uint64, error) { return 0, ErrUnsupported }
+
+// BringBack is Linux only.
+func BringBack(context.Context, string, uint64) error { return ErrUnsupported }
 
 // End is Linux only.
 func End(string, time.Duration) error { return ErrUnsupported }

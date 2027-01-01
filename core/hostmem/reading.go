@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lu2000luk/kild/core/telemetry/cgroup"
@@ -37,6 +38,17 @@ type HostMemory struct {
 	PressureSome   float64   `json:"pressureSome" doc:"Memory PSI some avg10: percent of the last 10 s some task waited on memory."`
 	PressureFull   float64   `json:"pressureFull" doc:"Memory PSI full avg10: percent of the last 10 s every task waited on memory."`
 	PSI            bool      `json:"psi" doc:"False when the kernel has no pressure stall information (CONFIG_PSI off, or not Linux)."`
+	Waits          Waits     `json:"-"`
+}
+
+// Waits are counters that only grow until the machine starts again: how long requests to the disk that
+// swap is on took, all together, and how long some program waited for a processor (Quiet, D467).
+// The share of time a disk has something to do (io_ticks) would say less: modern ones do many things
+// at once, and since Linux 5.0 a short request counts as a whole tick (iostat(1), on %util).
+type Waits struct {
+	Disk, CPU time.Duration
+	KnowsDisk bool // false: swap is on no disk, or nobody knows on which
+	KnowsCPU  bool
 }
 
 // Read reads this machine's memory. proc is /proc, or a copy of it in tests.
@@ -52,9 +64,14 @@ func Read(proc string) (HostMemory, error) {
 	h.meminfo(string(b))
 	file := func(name string) string { b, _ := os.ReadFile(filepath.Join(proc, name)); return string(b) } // one that is missing leaves its fields 0
 	h.psi(file("pressure/memory"))
+	h.Waits.CPU, h.Waits.KnowsCPU = psiTotal(file("pressure/cpu"))
+	if proc == "/proc" && h.SwapTotalBytes > 0 {
+		h.Waits.Disk, h.Waits.KnowsDisk = diskTime(file("diskstats"), swapOn.disks(file("swaps")))
+	}
 	h.arcstats(file("spl/kstat/zfs/arcstats"))
 	if strings.Contains(file("1/environ"), "container=lxc") { // meminfo can show the host's swap, of which this container may have less, or none
 		h.swapLimit(file("../sys/fs/cgroup/memory.swap.max"), file("../sys/fs/cgroup/memory.swap.current"))
+		h.Waits.KnowsDisk = false // the host's, of which it is not told much
 	}
 	return h, nil
 }
@@ -174,6 +191,53 @@ func (h *HostMemory) psi(s string) {
 			h.PressureFull, h.PSI = x, true
 		}
 	}
+}
+
+// psiTotal reads how long some task waited since the machine started: "some avg10=… total=<µs>".
+func psiTotal(s string) (time.Duration, bool) {
+	line, _, _ := strings.Cut(s, "\n")
+	_, v, ok := strings.Cut(line, " total=")
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	return time.Duration(n) * time.Microsecond, ok && err == nil && strings.HasPrefix(line, "some ")
+}
+
+// diskTime adds up how long the requests to these disks took (the 11th number behind a name in
+// /proc/diskstats: docs.kernel.org/admin-guide/iostats.html). false: there is none, or one is not listed.
+func diskTime(stats string, disks []string) (all time.Duration, ok bool) {
+	found := 0
+	for line := range strings.Lines(stats) {
+		if w := strings.Fields(line); len(w) >= 14 && slices.Contains(disks, w[2]) {
+			ms, _ := strconv.ParseInt(w[13], 10, 64)
+			all += time.Duration(ms) * time.Millisecond
+			found++
+		}
+	}
+	return all, found > 0 && found == len(disks)
+}
+
+// swapOn remembers which disks swap is on: that takes many small files to find out, and hardly ever changes.
+var swapOn swapDisks
+
+type swapDisks struct {
+	mu    sync.Mutex
+	areas string
+	on    []string
+}
+
+// disks are the disks the swap in /proc/swaps is on, nil when one of its areas is on something else.
+func (d *swapDisks) disks(swaps string) []string {
+	var areas string // without how much of each is used
+	for line := range strings.Lines(swaps) {
+		if w := strings.Fields(line); len(w) > 0 {
+			areas += w[0] + " "
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.areas != areas {
+		d.areas, d.on = areas, SwapDisks(os.DirFS("/"))
+	}
+	return d.on
 }
 
 // Process is a program and the memory that is its alone.

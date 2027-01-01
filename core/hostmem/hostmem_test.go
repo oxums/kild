@@ -615,6 +615,35 @@ func TestPausedFirst(t *testing.T) {
 	is("the system manages the swap, and the verdict counts on none of it", swapped(true), "a day", "an hour")
 }
 
+// What is paused gives its memory before it has to stop: as long as there is swap, it is asked for all of it. One
+// that has next to nothing left in memory frees nothing when it stops, and is spared then.
+func TestPausedGivesFirst(t *testing.T) {
+	for _, v := range []Verdict{{State: Tight}, short, act} {
+		h := newHouse()
+		h.m = Means{SwapFree: 2 * gb}
+		h.svcs = append(h.svcs, Service{ID: "nap", Class: -1, Gain: 20 * mb, Swap: gb, Paused: t0})
+		if do := h.next(v); !slices.Equal(do.Reclaim, []string{"nap"}) {
+			t.Errorf("%+v: %+v", v, do)
+		}
+		for _, left := range []uint64{10 * mb, 2 * mb} { // too little to ask for, so its stop is not worth it either: it loses a gigabyte of work
+			h.find("nap").Gain = left
+			for range 3 {
+				h.now = h.now.Add(cooldown)
+				if do := h.next(v); slices.Contains(do.Stop, "nap") {
+					t.Errorf("%+v: it is stopped for %d MiB", v, left/mb)
+					break
+				}
+			}
+		}
+	}
+	h := newHouse() // swap is what is missing
+	h.m = Means{SwapFree: 10 * mb}
+	h.svcs = append(h.svcs, Service{ID: "nap", Class: -1, Swap: gb, Paused: t0})
+	if do := h.next(act); !slices.Equal(do.Stop, []string{"nap"}) {
+		t.Errorf("it holds the swap that others need: %+v", do)
+	}
+}
+
 // A service that is paused keeps its memory: nobody else took it. And what it took before is no leak that goes on.
 func TestPausedIsNoLeak(t *testing.T) {
 	h := newHouse()

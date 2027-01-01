@@ -391,7 +391,7 @@ group_memory() {
 		return
 	fi
 	build "$DIR/bin/hostmem.test" "$pkg" || return
-	run "$pkg" "TestReclaimColdLive TestReclaimTooMuchLive TestStuckLive TestGainIsNotCacheLive TestLowerSwapLive" env KILD_TEST_MEMORY=1 "$DIR/bin/hostmem.test" -test.v -test.run Live -test.timeout "$TIMEOUT"
+	run "$pkg" "TestReclaimColdLive TestReclaimTooMuchLive TestStuckLive TestGainIsNotCacheLive TestLowerSwapLive TestFrozenGivesMemoryLive" env KILD_TEST_MEMORY=1 "$DIR/bin/hostmem.test" -test.v -test.run Live -test.timeout "$TIMEOUT"
 }
 
 # Virtual machines (D357), in parts that CI runs side by side (.github/workflows/kvm.yml).

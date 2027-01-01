@@ -68,6 +68,7 @@ type Plan struct {
 // Means is what there is to be gentle with, and how good the numbers are.
 type Means struct {
 	SwapFree  uint64    // that services may use
+	Keep      bool      // nothing is taken back from anybody
 	NoSwap    bool      // swap is the system's own business, so what comes free there is no room (Rules.NoSwap)
 	Sandboxes bool      // one runs that nobody uses
 	At        time.Time // when the services were measured
@@ -217,20 +218,24 @@ func (l *Ladder) see(now time.Time, svcs []Service, m Means, p Plan) {
 // paused picks who stops of those that are only paused, the longest paused first.
 // They serve nobody, so all of them go before a service that runs has to sleep.
 // One at a time, and once a sleep is due as many as free what that has to: a row
-// of small ones would hold it up.
+// of small ones would hold it up. One whose memory went to swap long ago (D467)
+// frees next to none, so it goes only when the swap is what others need.
 func paused(svcs []Service, v Verdict, m Means, p Plan) (ids []string) {
 	least, sum := uint64(1), uint64(0)
 	if v.Act {
 		least = max(least, p.MinGain)
 	}
+	swap := !m.NoSwap && m.SwapFree < max(p.MinGain, p.Step)
 	for _, s := range slices.SortedStableFunc(slices.Values(svcs), func(a, b Service) int { return a.Paused.Compare(b.Paused) }) {
-		if s.Paused.IsZero() || sum >= least {
+		frees := s.Gain
+		if swap {
+			frees += s.Swap
+		}
+		gone := s.Swap > 0 && frees < p.Step/4 // as little as cold asks nobody for. One that has nothing anywhere is being stopped already, and worth the wait
+		if s.Paused.IsZero() || sum >= least || gone {
 			continue
 		}
-		ids, sum = append(ids, s.ID), sum+s.Gain
-		if !m.NoSwap {
-			sum += s.Swap // it comes free too, and is room for others
-		}
+		ids, sum = append(ids, s.ID), sum+frees
 	}
 	return ids
 }
@@ -239,13 +244,22 @@ func paused(svcs []Service, v Verdict, m Means, p Plan) (ids []string) {
 // class only when that one has nothing more to give. Without free swap there is
 // nothing to win, since files that nobody uses count as room already. One that
 // waits, or needs again what was taken, has none too many (as senpai backs off).
+// Those that are paused come before all others, with all they have: nobody uses it.
 func (l *Ladder) cold(svcs []Service, m Means, p Plan, harder bool) (ids []string) {
-	if p.Step == 0 || m.SwapFree < p.Step {
+	if p.Step == 0 || m.Keep || m.SwapFree < p.Step {
 		return nil
 	}
 	var before map[string]Service
 	if len(l.seen) > 0 {
 		before = l.seen[0].svcs
+	}
+	for _, s := range svcs {
+		if !s.Paused.IsZero() && !s.Fixed && s.Gain >= p.Step/4 {
+			ids = append(ids, s.ID)
+		}
+	}
+	if len(ids) > 0 {
+		return ids
 	}
 	class := -1
 	for _, s := range slices.SortedStableFunc(slices.Values(svcs), func(a, b Service) int { return cmp.Compare(a.Class, b.Class) }) {

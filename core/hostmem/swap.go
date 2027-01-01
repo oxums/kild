@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -70,8 +71,21 @@ func (s Swap) Slow() bool {
 }
 
 // ReadSwap finds out what a machine's swap is made of. root is the machine's /.
-func ReadSwap(root fs.FS) Swap {
-	m := machine{root}
+func ReadSwap(root fs.FS) Swap { return machine{FS: root}.swap() }
+
+// SwapDisks are the disks a machine's swap is on, as /proc/diskstats names them. Compressed memory is on
+// none. nil: one of the others is on something that is no disk of this machine, or is not known.
+func SwapDisks(root fs.FS) (out []string) {
+	on := map[string]bool{}
+	for _, a := range (machine{root, on}).swap().Areas {
+		if a.Device != "memory" && (a.Device == "" || a.Device == "network" || a.ZFS) {
+			return nil
+		}
+	}
+	return slices.Sorted(maps.Keys(on))
+}
+
+func (m machine) swap() Swap {
 	s := Swap{Zswap: strings.HasPrefix(m.read("sys/module/zswap/parameters/enabled"), "Y"), Container: m.container(), Areas: []SwapArea{}}
 	s.Swappiness, _ = strconv.Atoi(m.read("proc/sys/vm/swappiness"))
 	_, s.RootFS, _ = m.mount("/")
@@ -107,7 +121,10 @@ func ReadSwap(root fs.FS) Swap {
 	return s
 }
 
-type machine struct{ fs.FS }
+type machine struct {
+	fs.FS
+	disks map[string]bool // those that device found, if it is to remember them
+}
 
 func (m machine) read(name string) string {
 	b, _ := fs.ReadFile(m.FS, name) // one that is missing says nothing
@@ -201,12 +218,6 @@ func (m machine) device(name string, a *SwapArea, depth int) {
 	case has("nbd", "rbd", "drbd"):
 		a.Device = "network"
 		return
-	case has("mmcblk"):
-		a.Device = "card"
-		return
-	case has("nvme"):
-		a.Device = "nvme"
-		return
 	}
 	a.Encrypted = a.Encrypted || strings.HasPrefix(m.read(blocks+name+"/dm/uuid"), "CRYPT-")
 	if below, _ := fs.ReadDir(m.FS, blocks+name+"/slaves"); len(below) > 0 {
@@ -223,6 +234,17 @@ func (m machine) device(name string, a *SwapArea, depth int) {
 	disk := name
 	if in, _ := fs.Glob(m.FS, blocks+"*/"+name+"/partition"); len(in) > 0 {
 		disk = strings.Split(in[0], "/")[3]
+	}
+	if m.disks != nil {
+		m.disks[disk] = true
+	}
+	switch {
+	case has("mmcblk"):
+		a.Device = "card"
+		return
+	case has("nvme"):
+		a.Device = "nvme"
+		return
 	}
 	maker := m.read(blocks + disk + "/device/vendor")
 	switch m.read(blocks + disk + "/queue/rotational") {

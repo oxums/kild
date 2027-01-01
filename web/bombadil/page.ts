@@ -94,6 +94,21 @@ export function seen(w: Win): Seen {
   d.addEventListener("focusin", (e) => !(e.target as Element).closest(`[data-modal], ${MENU}`) && (s.focus = e.target as Element));
   d.addEventListener("focusout", (e) => !e.relatedTarget && !d.querySelector(`[data-modal], ${MENU}`) && (s.focus = null));
   w.setInterval(() => d.querySelector(MODAL) && (s.modal = w.performance.now()), 50);
+
+  // Chrome drops the popstate of a Back or Forward that comes while a debugger has the page paused, and Bombadil pauses it
+  // to read it: the address changes and the app never hears of it. An entry that was there before is such a step.
+  const entries = (w as any).navigation;
+  let at: string, known: Set<string>;
+  const arrived = () => ((at = entries.currentEntry?.key), (known = new Set(entries.entries().map((e: any) => e.key))));
+  arrived();
+  w.addEventListener("popstate", arrived, true);
+  w.setInterval(() => {
+    const key = entries.currentEntry?.key;
+    if (key === at) return;
+    const lost = known.has(key);
+    arrived();
+    if (lost) w.dispatchEvent(new w.PopStateEvent("popstate", { state: w.history.state }));
+  }, 50);
   return s;
 }
 

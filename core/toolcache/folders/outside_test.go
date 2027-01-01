@@ -81,7 +81,7 @@ func TestOutside(t *testing.T) {
 func TestOutsideVars(t *testing.T) {
 	c, _ := store(t)
 	dir, at := t.TempDir(), t.TempDir()
-	for tool, want := range map[string]string{"composer": "COMPOSER_CACHE_DIR=" + at, "gradle": "GRADLE_USER_HOME=" + at, "yarn": "", "cargo": "", "cargo-target": ""} {
+	for tool, want := range map[string]string{"composer": "COMPOSER_CACHE_DIR=" + at, "gradle": "GRADLE_USER_HOME=" + at, "yarn": "", "cargo": ""} {
 		o := Outside{Client: c, Tools: []string{tool}, Dir: dir, At: at, Log: func(string, bool) {}}
 		o.Fill(t.Context())
 		if got := strings.Join(o.Vars(), " "); got != want {

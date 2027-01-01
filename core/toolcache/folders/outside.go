@@ -31,9 +31,11 @@ type Outside struct {
 type outsideFolder struct {
 	tool, group, key string
 	Folder
-	dir   string
-	found *Found
-	asked bool
+	lock Lock
+	dir  string
+	// cold: there was nothing in it, filled: until the archive of its lockfile came, and
+	// damaged: that one could not be unpacked, so it is replaced.
+	cold, filled, damaged bool
 }
 
 func (f *outsideFolder) name() string { return f.tool + " (" + f.dir + ")" }
@@ -80,15 +82,22 @@ func (o *Outside) Fill(ctx context.Context) {
 		o.Log("no cache folder is filled: "+err.Error(), true)
 		return
 	}
-	arch := runtime.GOARCH
+	who := Whose{Arch: runtime.GOARCH, Recipe: runtime.GOOS}
 	if runtime.GOOS != "linux" { // Kild's builds are Linux, and share theirs
-		arch = runtime.GOOS + "-" + arch
+		who.Arch = runtime.GOOS + "-" + who.Arch
+	}
+	if b, err := os.ReadFile("/etc/os-release"); err == nil { // whose libraries a compiled dependency has in it
+		who.Recipe = string(b)
 	}
 	locks := Locks(o.Dir)
+	warm := map[string]bool{} // tools whose pair of folders has something in it
 	for _, id := range o.Tools {
 		t, _ := Lookup(id)
 		for _, f := range t.Folders {
-			w := &outsideFolder{tool: id, Folder: f, dir: f.place(home, o.Dir)}
+			w := &outsideFolder{tool: id, Folder: f, dir: f.place(home, o.Dir), lock: locks[id+"/"+f.ID]}
+			if f.Own && (w.lock.Hash == NoLock || f.Want != nil && len(w.lock.Want) == 0) {
+				continue // nothing says that it is of this tool
+			}
 			if o.At != "" {
 				if w.dir, err = filepath.Abs(o.At); err != nil {
 					w.dir = o.At
@@ -97,13 +106,28 @@ func (o *Outside) Fill(ctx context.Context) {
 			if slices.ContainsFunc(o.todo, func(x *outsideFolder) bool { return within(x.dir, w.dir) || within(w.dir, x.dir) }) {
 				continue // the same folder under its other name
 			}
-			w.group, w.key = Key(f, arch, "outside\n"+filepath.Base(o.Dir)+"\n"+f.At[0], locks[id])
+			who.Owner = "outside\n" + filepath.Base(o.Dir) + "\n" + f.At[0]
+			w.group, w.key = Key(f, who, w.lock)
+			_, err := os.Stat(w.dir)
+			w.cold = errors.Is(err, os.ErrNotExist) || empty(w.dir)
+			warm[id] = warm[id] || f.Pair && !w.cold
 			o.todo = append(o.todo, w)
-			if err := o.fill(ctx, w); err != nil {
-				o.Log(w.name()+": not filled: "+err.Error(), true)
-			}
 		}
 	}
+	for _, w := range o.todo {
+		if !w.cold || w.Pair && warm[w.tool] {
+			w.cold = false
+			o.Log(w.name()+": already on this machine", false)
+		} else if err := o.fill(ctx, w); err != nil {
+			o.Log(w.name()+": not filled: "+err.Error(), true)
+		}
+	}
+}
+
+func (o *Outside) client(f *outsideFolder) Client {
+	c := o.Client
+	c.Mixed = f.Mixed || f.lock.Mixed
+	return c
 }
 
 // Vars tell the command where the folders are. Not every tool has its own where the
@@ -136,31 +160,15 @@ func (o *Outside) fill(ctx context.Context, f *outsideFolder) (err error) {
 			_ = os.Remove(f.dir) // only when it is still empty
 		}
 	}()
-	root, err := os.OpenRoot(f.dir)
-	if err != nil {
-		return err
-	}
-	empty, err := Empty(root)
-	if err = errors.Join(err, root.Close()); err != nil {
-		return err
-	}
-	if !empty {
-		f.found, err = o.Client.Stat(ctx, f.tool, f.group, f.key)
-		if f.asked = err == nil; f.asked {
-			o.Log(f.name()+": already on this machine", false)
-		}
-		return err
-	}
 	a, err := os.CreateTemp("", "kild-cache-*")
 	if err != nil {
 		return err
 	}
 	defer func() { _, _ = a.Close(), os.Remove(a.Name()) }()
-	found, err := o.Client.Get(ctx, f.tool, f.group, f.key, a, o.Limits.Bytes)
+	found, err := o.client(f).Get(ctx, f.tool, f.group, f.key, a, o.Limits.Bytes)
 	if err != nil {
 		return err
 	}
-	f.asked = true
 	if found == nil {
 		o.Log(f.name()+": nothing kept yet", false)
 		return nil
@@ -170,11 +178,10 @@ func (o *Outside) fill(ctx context.Context, f *outsideFolder) (err error) {
 	}
 	st, err := Unpack(a, f.dir, f.Folder, o.Limits, false)
 	if err != nil {
-		return err // a damaged one is replaced, as found says nothing
+		f.damaged = !errors.Is(err, ErrNotEmpty)
+		return err
 	}
-	if found.Exact {
-		f.found = found
-	}
+	f.filled = found.Exact
 	o.Log(f.name()+": filled with "+humanize.IBytes(st.Bytes), false)
 	return nil
 }
@@ -182,13 +189,13 @@ func (o *Outside) fill(ctx context.Context, f *outsideFolder) (err error) {
 // Due says whether a folder is stored after a build: the gateway has no archive for
 // its lockfile, or an old one of a folder whose content no lockfile says.
 func (f Folder) Due(key string, found *Found, refresh time.Duration, now time.Time) bool {
-	return found == nil || (f.Own || key == NoLock) && now.Sub(found.Made) > refresh
+	return found == nil || (f.Own && !f.Exact || strings.HasPrefix(key, NoLock)) && now.Sub(found.Made) > refresh
 }
 
 // Keep stores the folders the gateway lacks.
 func (o *Outside) Keep(ctx context.Context) {
 	for _, f := range o.todo {
-		if !f.asked || !f.Due(f.key, f.found, o.Refresh, time.Now()) {
+		if f.Exact && (!f.cold || f.filled) { // what was in it can be of another lockfile
 			continue
 		}
 		if _, err := os.Stat(f.dir); err != nil {
@@ -203,12 +210,15 @@ func (o *Outside) Keep(ctx context.Context) {
 }
 
 func (o *Outside) keep(ctx context.Context, f *outsideFolder) (size uint64, err error) {
+	if found, err := o.client(f).Stat(ctx, f.tool, f.group, f.key); err != nil || !f.damaged && !f.Due(f.key, found, o.Refresh, time.Now()) {
+		return 0, err
+	}
 	a, err := os.CreateTemp("", "kild-cache-*")
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _, _ = a.Close(), os.Remove(a.Name()) }()
-	st, err := Pack(a, f.dir, path.Clean(filepath.ToSlash(f.dir)), f.Folder, o.Limits)
+	st, err := Pack(a, f.dir, path.Clean(filepath.ToSlash(f.dir)), f.Folder, f.lock.Want, o.Limits)
 	if err != nil || st.Bytes == 0 {
 		return 0, err
 	}
@@ -219,5 +229,5 @@ func (o *Outside) keep(ctx context.Context, f *outsideFolder) (size uint64, err 
 	if err != nil {
 		return 0, err
 	}
-	return st.Bytes, o.Client.Put(ctx, f.tool, f.group, f.key, a, n)
+	return st.Bytes, o.client(f).Put(ctx, f.tool, f.group, f.key, a, n)
 }

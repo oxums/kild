@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// ErrRefused: the archive is larger than the store takes (toolcache.blob.max_bytes).
+var ErrRefused = errors.New("the archive is too large")
+
 // Path is where the archives of a tool are below its address at the gateway. No
 // tool's own keys begin like this.
 const Path = "_folders/"
@@ -22,6 +25,10 @@ const SecretRef = "toolcache"
 // KeyHeader says which archive an answer is: the exact one or an older one.
 const KeyHeader = "X-Kild-Cache-Key"
 
+// MixedHeader says that the folder has what is the project's own in it: the archive is
+// not for other projects, nor theirs for it.
+const MixedHeader = "X-Kild-Cache-Mixed"
+
 // OlderHeader asks for the newest archive of the group when the exact one is missing.
 const OlderHeader = "X-Kild-Cache-Older"
 
@@ -31,6 +38,7 @@ type Client struct {
 	Base  string // up to and with /v1/cache/
 	Token string
 	HTTP  *http.Client // nil: http.DefaultClient
+	Mixed bool         // MixedHeader
 }
 
 // Found is an archive the gateway has.
@@ -50,6 +58,9 @@ func (c Client) do(ctx context.Context, method, tool, group, key string, body io
 	}
 	if older {
 		r.Header.Set(OlderHeader, "1")
+	}
+	if c.Mixed {
+		r.Header.Set(MixedHeader, "1")
 	}
 	if body != nil {
 		r.ContentLength = size
@@ -74,6 +85,9 @@ func answer(res *http.Response, key string) (*Found, error) {
 		return nil, nil
 	case res.StatusCode >= 300:
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 500))
+		if res.StatusCode == http.StatusRequestEntityTooLarge {
+			return nil, fmt.Errorf("%w: %s", ErrRefused, strings.TrimSpace(string(b)))
+		}
 		return nil, fmt.Errorf("the tool cache answered %d: %s", res.StatusCode, strings.TrimSpace(string(b)))
 	}
 	f := &Found{Exact: res.Header.Get(KeyHeader) == key, Size: res.ContentLength}
@@ -103,7 +117,10 @@ func (c Client) Get(ctx context.Context, tool, group, key string, w io.Writer, m
 	if f == nil || err != nil {
 		return nil, err
 	}
-	if f.Size < 0 || uint64(f.Size) > most {
+	if f.Size < 0 {
+		return nil, errors.New("the tool cache did not say how large the archive is: something between it and this machine takes the Content-Length away, often a proxy that compresses")
+	}
+	if uint64(f.Size) > most {
 		return nil, ErrTooBig
 	}
 	if n, err := io.Copy(w, res.Body); err != nil {

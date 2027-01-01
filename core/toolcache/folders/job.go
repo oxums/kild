@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 )
 
@@ -16,6 +17,7 @@ import (
 // Job is one run of the helper.
 type Job struct {
 	Save    bool    `json:"save"`  // else restore
+	Heal    bool    `json:"heal"`  // else: give what is in the folders the folder's owner
 	Nonce   string  `json:"nonce"` // so that BuildKit never takes the step for one it has done
 	Limits  Limits  `json:"limits"`
 	Folders []Mount `json:"folders"`
@@ -27,12 +29,18 @@ type Mount struct {
 	Tool   string `json:"tool"`
 	Folder string `json:"folder"`
 	At     string `json:"at"` // where the build has it
+	// Want is what the lockfiles name (Lock.Want). Pair: the mounts with the same are
+	// filled when all of them are empty, or none is.
+	Want []string `json:"want,omitempty"`
+	Pair string   `json:"pair,omitempty"`
 }
 
 // Result is what became of one mount.
 type Result struct {
 	Stats
-	Archive uint64 `json:"archive"`         // bytes of the archive
+	Archive uint64 `json:"archive"`          // bytes of the archive
+	TooBig  bool   `json:"tooBig,omitempty"` // over the limits
+	Healed  uint64 `json:"healed,omitempty"`
 	Skipped bool   `json:"skipped"`         // nothing to pack, or nothing to do as the folder has something in it
 	Error   string `json:"error,omitempty"` // it was left as it was, or empty
 }
@@ -68,14 +76,28 @@ func (j Job) Run(in, out string, chown bool) error {
 		return err
 	}
 	res := make([]Result, len(j.Folders))
+	half := []string{} // pairs that have something in them already
+	for _, m := range j.Folders {
+		if m.Pair != "" && !empty(m.Dir) {
+			half = append(half, m.Pair)
+		}
+	}
 	for i, m := range j.Folders {
 		t, _ := Lookup(m.Tool)
 		f, ok := t.Folder(m.Folder)
 		switch {
 		case !ok:
 			res[i].Error = "this version of Kild does not know the folder"
+		case j.Heal:
+			if n, err := Heal(m.Dir); err != nil {
+				res[i].Error = err.Error()
+			} else {
+				res[i].Healed = n
+			}
 		case j.Save:
-			res[i] = pack(ArchivePath(out, i), m.Dir, m.At, f, j.Limits)
+			res[i] = pack(ArchivePath(out, i), m, f, j.Limits)
+		case slices.Contains(half, m.Pair):
+			res[i].Skipped = true
 		default:
 			res[i] = restore(ArchivePath(in, i), m.Dir, f, j.Limits, chown)
 		}
@@ -87,12 +109,22 @@ func (j Job) Run(in, out string, chown bool) error {
 	return os.WriteFile(filepath.Join(out, resultFile), b, 0o644) //nolint:gosec // as in WriteJob
 }
 
-func pack(file, dir, at string, f Folder, lim Limits) (r Result) {
+func empty(dir string) bool {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = root.Close() }()
+	yes, err := Empty(root)
+	return yes && err == nil
+}
+
+func pack(file string, m Mount, f Folder, lim Limits) (r Result) {
 	w, err := os.Create(file) //nolint:gosec // a number in the helper's output
 	if err != nil {
 		return Result{Error: err.Error()}
 	}
-	r.Stats, err = Pack(w, dir, at, f, lim)
+	r.Stats, err = Pack(w, m.Dir, m.At, f, m.Want, lim)
 	if err = errors.Join(err, w.Close()); err == nil && r.Bytes > 0 {
 		if st, err := os.Stat(file); err == nil {
 			r.Archive = uint64(st.Size()) //nolint:gosec // a file's size
@@ -101,7 +133,7 @@ func pack(file, dir, at string, f Folder, lim Limits) (r Result) {
 	}
 	_ = os.Remove(file)
 	if r.Skipped = true; err != nil {
-		r.Error = err.Error()
+		r.Error, r.TooBig = err.Error(), errors.Is(err, ErrTooBig)
 	}
 	return r
 }

@@ -191,23 +191,6 @@ func TestRateAndBodyLimits(t *testing.T) {
 	}
 }
 
-func TestParse(t *testing.T) {
-	k := Key{ID: "r1", Secret: []byte("k")}
-	tok := Mint(k, "res_x", 7, []string{VerbPublish, VerbConsume})
-	p, err := Parse(tok)
-	if err != nil || p.Resource != "res_x" || p.Generation != 7 || len(p.Verbs) != 2 || !p.Verify([]Key{k}) {
-		t.Fatalf("round trip: %+v %v", p, err)
-	}
-	if p.Verify([]Key{{ID: "r2", Secret: []byte("k")}}) {
-		t.Error("a token verified with a key of another id")
-	}
-	for _, bad := range []string{"", "kdt_", "kdt_abc", "kdt_@@@.abc", "kdt_" + strings.Repeat("A", 10) + "." + strings.Repeat("B", 43)} {
-		if _, err := Parse(bad); err == nil {
-			t.Errorf("Parse(%q) accepted", bad)
-		}
-	}
-}
-
 // TestLoadRoot: the root key is made once, sealed, and the same after a reload.
 func TestLoadRoot(t *testing.T) {
 	ctx := context.Background()

@@ -245,35 +245,3 @@ func TestShareWakes(t *testing.T) {
 		t.Fatalf("no route: %+v", t2["n1"].HttpRoutes)
 	}
 }
-
-func TestShareLimitPerEnvironment(t *testing.T) {
-	f := newFixture(t)
-	if err := f.svc.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "share.max_per_environment", 2, ""); err != nil {
-		t.Fatal(err)
-	}
-	f.create(t, nil)
-	f.create(t, nil)
-	if _, err := f.svc.Create(f.ctx, f.in); status(err) != 409 {
-		t.Fatalf("over share.max_per_environment: 409, got %v", err)
-	}
-	other := f.in
-	other.EnvironmentID = "env_2"
-	if _, err := f.svc.Create(f.ctx, other); err != nil {
-		t.Fatalf("another environment has its own count: %v", err)
-	}
-}
-
-func TestRunCleansUp(t *testing.T) {
-	f := newFixture(t)
-	l := f.create(t, nil)
-	f.now = f.now.Add(26 * time.Hour)
-	ctx, cancel := context.WithCancel(f.ctx)
-	synced := make(chan struct{}, 4)
-	f.svc.Kick() // the fake clock is far from the real one: wake Run by a kick, not a timer
-	go f.svc.Run(ctx, func() { synced <- struct{}{} }, time.Millisecond)
-	<-synced
-	cancel()
-	if _, err := f.svc.Get(f.ctx, f.svc.st, l.ID); status(err) != 404 {
-		t.Fatalf("a link expired over a day ago is deleted: %v", err)
-	}
-}

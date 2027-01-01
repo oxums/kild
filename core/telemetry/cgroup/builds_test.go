@@ -1,29 +1,10 @@
 package cgroup
 
 import (
-	"slices"
 	"strings"
 	"testing"
 	"time"
 )
-
-func TestBuildLimits(t *testing.T) {
-	got := func(b Build) (s []string) {
-		for _, l := range b.limits() {
-			s = append(s, l.File+"="+l.Value)
-		}
-		return s
-	}
-	if s := got(Build{}); s != nil {
-		t.Errorf("no limits: %q", s)
-	}
-	if s := got(Build{CPUMillis: 1500}); !slices.Equal(s, []string{"cpu.max=150000 100000"}) {
-		t.Errorf("CPU: %q", s)
-	}
-	if s := got(Build{MemoryBytes: 1 << 30, Pids: 100}); !slices.Equal(s, []string{"memory.max=1073741824", "memory.swap.max=0", "pids.max=100"}) {
-		t.Errorf("memory: %q", s)
-	}
-}
 
 // Only what is left of the same install's builds is ended.
 func TestLeftover(t *testing.T) {

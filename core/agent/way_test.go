@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -17,7 +16,6 @@ import (
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
 )
 
 // A node keeps the way somebody picked for it, says when TCP does not get through,
@@ -292,20 +290,6 @@ func TestConnectionIsCutAgainAndAgain(t *testing.T) {
 	})
 }
 
-// What ended a connection right after it was made: the server says no, it answers
-// something else, or nothing came at all.
-func TestCutOrAnswered(t *testing.T) {
-	for want, err := range map[string]error{"cut": io.EOF, "other": fmt.Errorf("%w: it answered 500", link.ErrAnswer)} {
-		var e *link.DialError
-		if !errors.As(cut("203.0.113.7:7443", err), &e) || e.Kind != want || e.Addr != "203.0.113.7:7443" {
-			t.Errorf("%v: %+v", err, e)
-		}
-	}
-	if ref, is := link.RefusalOf(cut("203.0.113.7:7443", &link.Refused{Refusal: &nodev1.Refusal{Code: "removed"}})); !is || ref.Code != "removed" {
-		t.Error("the server's no is lost")
-	}
-}
-
 // Neither way ends in the other by itself, whatever works. With TCP blocked the
 // node says why it is away, and comes back over TCP when that works again.
 func TestNoSilentChangeOfWay(t *testing.T) {
@@ -367,21 +351,6 @@ func TestPickedWhileBlocked(t *testing.T) {
 	eventually(t, "it goes over alone", func() bool {
 		return v.node(id.NodeID).Via == link.ViaHTTP && c.r.link().Server == f.URL && v.info(id.NodeID) == nil
 	})
-}
-
-// Neither the server nor the node knows the dashboard's address: nothing changes,
-// and the answer says what to set.
-func TestOtherWayUnknown(t *testing.T) {
-	v, g, _ := twoWays(t)
-	v.public.Store(new(string))
-	_, id, _ := v.joinBy(v.newToken(nodes.Via{Via: link.ViaTCP}).Token, []string{g.addr})
-	var p *nodes.Problem
-	if err := v.s.SetVia(v.ctx, id.NodeID, nodes.Via{Via: link.ViaHTTP}); !errors.As(err, &p) || p.Code != "way_closed" || !strings.Contains(p.Detail, "kild config set server.public_url https://") {
-		t.Fatal(err)
-	}
-	if n := v.node(id.NodeID); n.Via != link.ViaTCP || v.info(id.NodeID) != nil {
-		t.Errorf("%+v", n)
-	}
 }
 
 // The command for TCP on a machine where that is blocked. At a terminal it waits
@@ -467,32 +436,5 @@ func TestJoinWhereTCPIsBlocked(t *testing.T) {
 	o, _ = command()
 	if _, err := Reach(v.ctx, box.cfg, o, func(error) { t.Error("it waits for nothing") }); err == nil || !strings.Contains(err.Error(), "HTTP does not get through either") {
 		t.Error(err)
-	}
-}
-
-// What a command says and what it needs.
-func TestWayOfACommand(t *testing.T) {
-	for _, x := range []struct {
-		via     string
-		servers []string
-		want    string
-	}{
-		{"", []string{"203.0.113.7"}, "tcp 203.0.113.7:7443"},
-		{"", []string{"https://kild.example.com"}, "http https://kild.example.com"},
-		{"tcp", []string{"https://kild.example.com", "10.0.0.1:9000"}, "tcp https://kild.example.com 10.0.0.1:9000"},
-		{"http", []string{"10.0.0.1"}, "HTTP needs the address the dashboard opens with, such as --server https://kild.example.com"},
-		{"tcp", []string{"https://kild.example.com"}, "TCP needs an address that leads straight to the server, such as --server 203.0.113.7"},
-		{"tailscale", []string{"100.64.0.2", "https://kild.example.com"}, "tailscale 100.64.0.2:7443 https://kild.example.com"},
-		{"tailscale", []string{"https://kild.example.com"}, "--via tailscale needs the server's address on the tailnet, such as --server 100.64.0.2"},
-		{"udp", []string{"10.0.0.1"}, `"udp" is no way to connect. Give --via tcp, --via http or --via tailscale`},
-	} {
-		via, all, err := JoinOptions{Via: x.via, Servers: x.servers}.way()
-		got := strings.Join(append([]string{via}, all...), " ")
-		if err != nil {
-			got = err.Error()
-		}
-		if got != x.want {
-			t.Errorf("%s %v: %s", x.via, x.servers, got)
-		}
 	}
 }

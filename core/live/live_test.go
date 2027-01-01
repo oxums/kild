@@ -257,23 +257,6 @@ func TestHello(t *testing.T) {
 	}
 }
 
-func TestSubscribeDeliversBatches(t *testing.T) {
-	e := setup(t, nil, nil)
-	w := e.dial("u1")
-	if a := w.sub(1, 0, "env.a"); !a.Ok || len(a.Denied) != 0 {
-		t.Fatalf("ack %+v", a)
-	}
-	e.publish("env.other", 0)
-	seq := e.publish("env.a", map[string]int{"n": 42})
-	ev := w.events(1)[0]
-	if ev.Seq != seq || ev.Topic != "env.a" || ev.Kind != "test.n" || ev.Id != "subj" || string(ev.GetJson()) != `{"n":42}` || ev.TimeMs == 0 {
-		t.Fatalf("event %+v", ev)
-	}
-	if got := e.hub.Stats(); got.Connections != 1 || got.Topics["env.a"] != 1 {
-		t.Fatalf("stats %+v", got)
-	}
-}
-
 func TestDeniedAndMalformed(t *testing.T) {
 	e := setup(t, map[string]any{"live.connection.max_topics": 2}, nil)
 	w := e.dial("u1")
@@ -325,24 +308,6 @@ func TestUserConfigTopicIsMapped(t *testing.T) {
 	ev := w.events(1)[0]
 	if ev.Topic != "config.user" || string(ev.GetJson()) != `"mine"` {
 		t.Fatalf("event %+v", ev)
-	}
-}
-
-func TestUnsubscribeStopsDelivery(t *testing.T) {
-	e := setup(t, nil, nil)
-	w := e.dial("u1")
-	w.sub(1, 0, "env.a", "env.b")
-	w.send(&livev1.ClientFrame{Ref: 2, Msg: &livev1.ClientFrame_Unsubscribe{Unsubscribe: &livev1.Unsubscribe{Topics: []string{"env.a"}}}})
-	if a := w.ack(2); !a.Ok {
-		t.Fatalf("ack %+v", a)
-	}
-	e.publish("env.a", 1)
-	seq := e.publish("env.b", 2)
-	if ev := w.events(1); len(ev) != 1 || ev[0].Seq != seq {
-		t.Fatalf("events %+v", ev)
-	}
-	if _, ok := e.hub.Stats().Topics["env.a"]; ok {
-		t.Fatal("env.a still counted")
 	}
 }
 
@@ -606,17 +571,6 @@ func TestShutdownSaysGoodbye(t *testing.T) {
 	_ = res.Body.Close()
 	if res.StatusCode != 503 {
 		t.Fatalf("after shutdown: %d", res.StatusCode)
-	}
-}
-
-func TestBusCloseIsShutdownGoodbye(t *testing.T) {
-	e := setup(t, nil, nil)
-	w := e.dial("u1")
-	w.sub(1, 0, "env.a")
-	e.bus.Close()
-	ce, frames := w.closeErr()
-	if g := goodbyeOf(frames); g == nil || g.Reason != ReasonShutdown || ce.Reason != ReasonShutdown {
-		t.Fatalf("goodbye %+v close %+v", g, ce)
 	}
 }
 

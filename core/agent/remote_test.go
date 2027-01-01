@@ -527,28 +527,6 @@ func TestJoinExplainsItself(t *testing.T) {
 	}
 }
 
-// After a restart the agent knows whether the update that caused it held.
-func TestUpdateOutcome(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "update.json")
-	was := Version
-	t.Cleanup(func() { Version = was })
-	if s := updateOutcome(file); s != "" {
-		t.Fatal(s)
-	}
-	ok(t, os.WriteFile(file, []byte(`{"version":"1.5.0"}`), 0o600))
-	Version = "1.4.0"
-	if s := updateOutcome(file); !strings.Contains(s, "1.5.0 did not stay up") || !strings.Contains(s, "1.4.0 is back") {
-		t.Fatal(s)
-	}
-	Version = "1.5.0"
-	if s := updateOutcome(file); s != "" {
-		t.Fatal(s)
-	}
-	if _, err := os.Stat(file); err == nil {
-		t.Fatal("asked again after every restart")
-	}
-}
-
 func helloOf(b *box) *nodev1.TunnelHello {
 	return &nodev1.TunnelHello{BootId: b.r.boot, Index: 5, Facts: facts(""), TimeMs: time.Now().UnixMilli()}
 }

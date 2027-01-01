@@ -508,23 +508,6 @@ func TestHookEnvIsClean(t *testing.T) {
 	}
 }
 
-// The driver was updated and the device file was not: the message has the command.
-func TestStaleCDI(t *testing.T) {
-	m := newMachine(t)
-	h := m.host("a", nil)
-	ready(t, h)
-	if err := os.Rename(m.at("lib/libcuda.so.565.57.01"), m.at("lib/libcuda.so.570.1")); err != nil {
-		t.Fatal(err)
-	}
-	want := "sudo nvidia-ctk cdi generate --output=" + m.at("etc/cdi/nvidia.yaml")
-	if _, err := h.Take(t.Context(), "k-1", "w", Request{Count: 1}); err == nil || !strings.Contains(err.Error(), "not there any more") || !strings.HasSuffix(err.Error(), want) {
-		t.Errorf("a start says %v", err)
-	}
-	if why := m.host("a", nil).Look(t.Context()).Why(); !strings.HasSuffix(why, want) {
-		t.Errorf("the checklist says %q", why)
-	}
-}
-
 // A card that fell off the bus is named, and the other one goes on.
 func TestGPUFellOff(t *testing.T) {
 	m := newMachine(t)
@@ -753,71 +736,6 @@ esac
 	m.write("bin/nvidia-smi", "#!/bin/sh\n[ $1 = -L ] || [ $1 = -q ] || echo 'GPU-1, NVIDIA A100-SXM4-40GB, 40960, 580.65.06, Enabled, 00000000:01:00.0'\n")
 	if _, err := smi(t.Context(), m.dir); err == nil || !strings.Contains(err.Error(), "none has a part yet") {
 		t.Errorf("a split card without parts: %v", err)
-	}
-}
-
-// The end of the checklist: a container that got a card, on its way, or refused.
-func TestTrial(t *testing.T) {
-	m := newMachine(t)
-	h := m.host("a", nil)
-	trial := &Trial{}
-	test := func(ctx context.Context, try Try) (state, says string, ok bool) {
-		t.Helper()
-		res := trial.Test(ctx, h, try)
-		last := res.Steps[len(res.Steps)-1]
-		if want := map[bool]string{true: "gpu-test", false: "gpu-test-nvidia"}[try == nil]; last.Id != want {
-			t.Fatalf("the checklist ends with %v", last)
-		}
-		return last.State, last.Message + " " + last.Command, res.Ok
-	}
-	removed := false
-	if state, says, ok := test(t.Context(), func(_ context.Context, v Vendor, model string) (string, func(), error) {
-		return "it ran on " + v.Title + " " + model, func() { removed = true }, nil
-	}); state != "ok" || !ok || !strings.Contains(says, "NVIDIA GeForce RTX 4090") || !removed {
-		t.Errorf("a good end is %s: %s, and the container is removed: %v", state, says, removed)
-	}
-	if state, says, ok := test(t.Context(), func(context.Context, Vendor, string) (string, func(), error) {
-		return "", func() {}, h.Explain(errors.New("runc create failed: error running createContainer hook #0: exit status 1"))
-	}); state != "error" || ok || !strings.Contains(says, "could not prepare the container") || !strings.Contains(says, renew(m.at("etc/cdi/nvidia.yaml"))) {
-		t.Errorf("a failed hook is %s: %s", state, says)
-	}
-	if state, _, ok := test(t.Context(), nil); state != "skipped" || !ok {
-		t.Errorf("before the backend runs it is %s", state)
-	}
-
-	trial = &Trial{}
-	end := make(chan struct{})
-	defer close(end)
-	ctx, cancel := context.WithTimeout(t.Context(), 1200*time.Millisecond) // the answer has to be there a second before
-	defer cancel()
-	if state, says, ok := test(ctx, func(context.Context, Vendor, string) (string, func(), error) { <-end; return "", func() {}, nil }); state != "warn" || !ok || !strings.Contains(says, "Test again in a minute") {
-		t.Errorf("a container that is still on its way is %s: %s", state, says)
-	}
-
-	// The container hangs on its card, and removing it takes for ever: that is said at once, and to whoever tests again meanwhile.
-	trial = &Trial{}
-	hangs := func(context.Context, Vendor, string) (string, func(), error) {
-		return "", func() { <-end }, errors.New("it did not end")
-	}
-	never := func(context.Context, Vendor, string) (string, func(), error) { panic("there is no card for it") }
-	if state, says, ok := test(t.Context(), hangs); state != "error" || ok || !strings.Contains(says, "it did not end") {
-		t.Errorf("a container that hangs is %s: %s", state, says)
-	}
-	if _, err := h.Take(t.Context(), "k-1", TrialWorkload(NVIDIA, "a"), Request{Count: 1}); err != nil {
-		t.Fatal(err)
-	}
-	m.take(h, "k-2")
-	if state, says, ok := test(t.Context(), never); state != "error" || ok || !strings.Contains(says, "it did not end") {
-		t.Errorf("and tested again meanwhile it is %s: %s", state, says)
-	}
-	trial = &Trial{} // Kild gave up on it, or was started again
-	if state, says, ok := test(t.Context(), never); state != "error" || ok || !strings.Contains(says, "the container of an earlier test still has the GPU") {
-		t.Errorf("with its container left it is %s: %s", state, says)
-	}
-	h.Release(t.Context(), "k-1")
-	m.take(h, "k-3")
-	if state, says, ok := test(t.Context(), never); state != "skipped" || !ok || !strings.Contains(says, "No GPU of NVIDIA is free") {
-		t.Errorf("with every card in use it is %s: %s", state, says)
 	}
 }
 

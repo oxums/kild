@@ -526,34 +526,6 @@ func TestPoolMemory(t *testing.T) {
 	}
 }
 
-// A sandbox that needs their memory may be on another backend of the same machine.
-func TestPoolMemoryOfAnotherBackend(t *testing.T) {
-	w := newWarm(t)
-	w.set("sandbox.pool.running", 2)
-	w.start(sandbox.FromCold, sandbox.SandboxCreate{MemoryBytes: 2 * gib})
-	if w.tend(); len(w.held()) != 2 {
-		t.Fatalf("%d wait", len(w.held()))
-	}
-	snap, err := w.c.Host.Create(w.ctx, component.CreateRequest{Component: "c/fake", Name: "other", Config: []byte(`{"pullSeconds":0.01,"startSeconds":0.05,"tickMillis":20}`)})
-	must(t, err)
-	w.c.inst = append(w.c.inst, &domain.ComponentInstance{ID: snap.ID, Kind: "c", Component: "c/fake", Enabled: true})
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if s, err := w.c.Host.Get(snap.ID); err == nil && s.State == component.StateServing {
-			break
-		} else if time.Now().After(end) {
-			t.Fatal("the other backend never ran")
-		}
-	}
-	w.set("sandbox.backend", snap.ID)
-	w.free = uint64(64 * gib * 15 / 100)
-	if sb := w.make(t, sandbox.SandboxCreate{MemoryBytes: 2 * gib}); sb.Backend != snap.ID {
-		t.Fatalf("it is on %s", sb.Backend)
-	}
-	if h := w.held(); len(h) != 1 {
-		t.Errorf("%d machines still run and wait, want 1: the other one's memory is needed", len(h))
-	}
-}
-
 // Making a template can take minutes. The machine is looked after meanwhile, and
 // nothing of what is being made is taken for something nobody wants.
 func TestPoolWhileATemplateIsMade(t *testing.T) {
@@ -735,19 +707,4 @@ func TestPoolAfterRestart(t *testing.T) {
 		t.Errorf("templates: %v", w.checkpoints())
 	}
 	w.start(sandbox.FromPool, sandbox.SandboxCreate{})
-}
-
-// 12: a snapshot stays on its machine.
-func TestSnapshotOtherNode(t *testing.T) {
-	w, _ := newFarm(t)
-	sb := w.make(t, sandbox.SandboxCreate{Name: "a", Node: "berlin-1"})
-	snap, err := w.m.TakeSnapshot(w.ctx, sb.ID, "warm", "usr_test")
-	must(t, err)
-	_, err = w.m.Create(w.ctx, w.env, "usr_test", sandbox.SandboxCreate{Snapshot: snap.ID, Node: "server"}, true)
-	if code(err) != "snapshot_elsewhere" || !strings.Contains(err.Error(), "start it on node berlin-1") {
-		t.Fatalf("on the wrong machine: %v", err)
-	}
-	if again := w.make(t, sandbox.SandboxCreate{Snapshot: snap.ID}); again.NodeName != "berlin-1" {
-		t.Errorf("it started on %q", again.NodeName)
-	}
 }

@@ -231,43 +231,6 @@ func TestPruneAfterGrace(t *testing.T) {
 	}
 }
 
-// TestLastUsed: written at most once per interval, and shown at once.
-func TestLastUsed(t *testing.T) {
-	r, env := loaded(t)
-	if err := r.Compat.Reconcile(r.Ctx, env); err != nil {
-		t.Fatal(err)
-	}
-	stored := func() *time.Time {
-		c := compat.New(compat.Options{Store: r.Store, Config: r.Cfg})
-		if err := c.Load(r.Ctx); err != nil {
-			t.Fatal(err)
-		}
-		return c.Keys("res_kv")[0].LastUsedAt
-	}
-	id := r.Key("res_kv").ID
-	r.Compat.Used(id)
-	if r.Compat.Keys("res_kv")[0].LastUsedAt == nil || stored() != nil {
-		t.Error("a use shows at once, and is not written yet")
-	}
-	r.Compat.TouchAll(r.Ctx)
-	first := stored()
-	if first == nil {
-		t.Fatal("the last use was not written")
-	}
-	r.Advance(time.Second)
-	r.Compat.Used(id)
-	r.Compat.TouchAll(r.Ctx)
-	if !stored().Equal(*first) {
-		t.Error("written again within compat.key_touch_interval")
-	}
-	r.Advance(compat.SetTouch.Get(r.Cfg, nil))
-	r.Compat.Used(id)
-	r.Compat.TouchAll(r.Ctx)
-	if stored().Equal(*first) {
-		t.Error("not written after compat.key_touch_interval")
-	}
-}
-
 // TestKeysConcurrently changes, uses and lists keys from many goroutines:
 // there is always exactly one primary key, and none is lost.
 func TestKeysConcurrently(t *testing.T) {

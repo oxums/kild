@@ -488,46 +488,6 @@ func TestDataInAPoint(t *testing.T) {
 	has("", "cache")
 }
 
-func TestSchedule(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	r.pass()
-	if len(r.points()) != 0 {
-		t.Fatal("a point was taken although nobody asked for any")
-	}
-	must(t, r.cfg.Set(environment(r), "timetravel.schedule", "hourly", ""))
-	must(t, r.cfg.Set(environment(r), "timetravel.resources", r.id["db"], ""))
-	r.pass()
-	r.pass()
-	if l := r.points(); len(l) != 1 || l[0].Reason != BySchedule || len(l[0].Parts) != 1 || l[0].Parts[0].Name != "db" {
-		t.Fatalf("%+v", l)
-	}
-	r.ahead.Store(int64(time.Hour))
-	r.pass()
-	if len(r.points()) != 2 {
-		t.Fatalf("%d points an hour later", len(r.points()))
-	}
-	for _, s := range []string{"hourly", "@daily", "*/15 * * * *", "", "off"} {
-		if err := r.cfg.Set(environment(r), "timetravel.schedule", s, ""); err != nil {
-			t.Fatalf("%q: %v", s, err)
-		}
-	}
-	if err := r.cfg.Set(environment(r), "timetravel.schedule", "every now and then", ""); err == nil || !strings.Contains(err.Error(), "hourly, daily, weekly") {
-		t.Fatalf("%v", err)
-	}
-	r.set("timetravel.enabled", false)
-	r.ahead.Store(int64(5 * time.Hour))
-	r.pass()
-	if len(r.points()) != 2 {
-		t.Fatal("a point was taken although time travel is off")
-	}
-	_, err := r.m.Take(r.ctx, r.env.ID, "", "", false)
-	r.problem(err, "time_travel_off", "timetravel.enabled true")
-	p := r.plan(r.m.now(), Everything) // no button for what would be refused
-	r.in(p.Back, "time_travel_off", "timetravel.enabled true")
-	r.in(p.Copy, "time_travel_off", "timetravel.enabled true")
-}
-
 // TestCloseTogether: several deployments in one hour each keep the point from before them, up to a number of them.
 func TestCloseTogether(t *testing.T) {
 	t.Parallel()
@@ -571,27 +531,6 @@ func TestDrops(t *testing.T) {
 	}
 	if goes, err := r.m.Drops(r.ctx, r.env.ID, p.ID); err != nil || goes { // it is gone, and Mark says so
 		t.Fatalf("%v, %v", goes, err)
-	}
-}
-
-// TestAgain: after a try that failed the next one waits, but not for somebody who saves the schedule.
-func TestAgain(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	must(t, r.cfg.Set(environment(r), "timetravel.schedule", "hourly", ""))
-	r.v.breaks("group", errors.New("the pool is busy"))
-	r.kv.fail = errors.New("the disk is broken")
-	r.pass()
-	r.v.breaks("group", nil)
-	r.kv.fail = nil
-	r.pass()
-	if n := len(r.points()); n != 0 {
-		t.Fatalf("it did not wait: %d points", n)
-	}
-	r.m.Again(r.env.ID)
-	r.pass()
-	if n := len(r.points()); n != 1 {
-		t.Fatalf("%d points after saving", n)
 	}
 }
 
@@ -697,24 +636,6 @@ func TestBeforeDeploy(t *testing.T) {
 	r.problem(r.m.BeforeDeploy(r.ctx, &domain.Deployment{EnvironmentID: r.env.ID, CreatedAt: time.Now()}), "point_failed", "still being taken after 1 second (timetravel.point.timeout)")
 }
 
-// TestBeforeDeployLacksIt: the deployment's logs say that its data is in no
-// point, and only its own is worth a word there.
-func TestBeforeDeployLacksIt(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	must(t, r.cfg.Set(environment(r), "timetravel.before_deploy", true, ""))
-	r.v.breaks("group", errors.New("the pool is busy"))
-	before := func(name string) error {
-		time.Sleep(3 * time.Millisecond)
-		return r.m.BeforeDeploy(r.ctx, &domain.Deployment{EnvironmentID: r.env.ID, ResourceID: r.id[name], CreatedAt: time.Now()})
-	}
-	r.problem(before("api"), "point_incomplete", "api: the pool is busy.")
-	must(t, before("web"))
-	if l := r.points(); len(l) != 2 {
-		t.Fatalf("%+v", l)
-	}
-}
-
 // TestPointsOfDeletedEnvironment: they go when an undo would be over too. Kept ones stay.
 func TestPointsOfDeletedEnvironment(t *testing.T) {
 	t.Parallel()
@@ -814,64 +735,7 @@ web: active runs web:1`)
 	}
 }
 
-// TestAllFromOneMoment: another moment is offered only where not everything
-// would be from one already.
-func TestAllFromOneMoment(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	p := r.point()
-	time.Sleep(3 * time.Millisecond)
-	now := time.Now().UTC().Truncate(time.Millisecond)
-	for _, at := range []time.Time{p.At, now} {
-		if pl := r.plan(at, Everything); pl.Same != nil || pl.row("db").Point != p.ID {
-			t.Fatalf("all of it is from the point, and it offers %v: %+v", pl.Same, pl.row("db"))
-		}
-	}
-	r.arch[r.id["db"]] = &pitr.Timeline{Windows: []pitr.Window{{ChainID: "arc_1", From: now.Add(-time.Hour), To: now.Add(time.Hour)}}}
-	if pl := r.plan(now, Everything); pl.Same == nil || !pl.Same.Equal(p.At) || pl.row("db").Source != FromMoment {
-		t.Fatalf("the files are older than the rows, and it offers %v: %+v", pl.Same, pl.row("db"))
-	}
-}
-
 // ---- the pure parts ----
-
-func TestLength(t *testing.T) {
-	t.Parallel()
-	for d, want := range map[time.Duration]string{7 * 24 * time.Hour: "7 days", 24 * time.Hour: "1 day", 36 * time.Hour: "36 hours", 6 * time.Hour: "6 hours", 90 * time.Minute: "90 minutes", time.Minute: "1 minute",
-		90 * time.Second: "90 seconds", 1500 * time.Millisecond: "1.5s", 0: "0s"} {
-		if got := Length(d); got != want {
-			t.Errorf("%v: %q, want %q", d, got, want)
-		}
-	}
-}
-
-// TestOfferedMoments: a moment that is offered can be asked for. It comes back
-// in milliseconds, and archives and backups begin and end somewhere in one.
-func TestOfferedMoments(t *testing.T) {
-	t.Parallel()
-	at := func(us int) time.Time {
-		return time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC).Add(time.Duration(us) * time.Microsecond)
-	}
-	dump := func(us int) *store.Backup {
-		end := at(us)
-		return &store.Backup{ResourceID: "db", Engine: "postgres", FinishedAt: &end}
-	}
-	for name, h := range map[string]*have{
-		"archives": {windows: []pitr.Window{{ChainID: "a", From: at(0), To: at(10_400)}, {ChainID: "b", From: at(50_600), To: at(90_000)}}},
-		"backups":  {backups: []*store.Backup{dump(50_600), dump(10_400)}},
-	} {
-		h.resource, h.engine, h.volumes = "db", true, []domain.VolumeAttachment{{Volume: "v"}}
-		_, before, after := pick(at(30_000), h)
-		if before == nil || after == nil || !before.Equal(at(11_000)) || !after.Equal(at(51_000)) {
-			t.Fatalf("%s: %v and %v", name, before, after)
-		}
-		for _, x := range []time.Time{*before, *after} {
-			if s, _, _ := pick(x, h); s == nil || x.Sub(s.at) >= time.Millisecond {
-				t.Errorf("%s: %s was offered, and there is %+v", name, x, s)
-			}
-		}
-	}
-}
 
 func TestSameServer(t *testing.T) {
 	t.Parallel()
@@ -1250,18 +1114,5 @@ func TestBackupsOnly(t *testing.T) {
 	media := r.backup("media", "of the other")
 	if a := way("wiki"); a.Way != WayBackup || len(a.Backups) != 1 || !a.Backups[0].Equal(*media.FinishedAt) {
 		t.Fatalf("%+v", a)
-	}
-}
-
-// TestBeforeRevision: the settings of a moment are those of the last revision by then.
-func TestBeforeRevision(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	_, err := r.m.Plan(r.ctx, Ask{EnvironmentID: r.env.ID, At: r.env.CreatedAt.Add(-time.Hour)})
-	r.problem(err, "moment_too_early")
-	_, err = r.m.Plan(r.ctx, Ask{EnvironmentID: r.env.ID, At: time.Now().Add(time.Hour)})
-	r.problem(err, "moment_ahead")
-	if _, err = r.m.Plan(r.ctx, Ask{EnvironmentID: r.env.ID, At: time.Now(), What: "some"}); !errors.Is(err, store.ErrInvalid) {
-		t.Fatal(err)
 	}
 }

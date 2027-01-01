@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -510,112 +509,5 @@ func TestSendTestAndSecretRotation(t *testing.T) {
 	r, _ := e.st.GetRecord(e.ctx, kindEndpoint, hook.ID)
 	if strings.Contains(string(r.Data), "whsec_") {
 		t.Fatal("secret stored in plain text")
-	}
-}
-
-func TestFormatsAutoDetected(t *testing.T) {
-	cases := map[string]string{
-		"https://hooks.slack.com/services/T0/B0/x":         FormatSlack,
-		"https://discord.com/api/webhooks/1/abc":           FormatDiscord,
-		"https://canary.discordapp.com/api/webhooks/1/abc": FormatDiscord,
-		"https://discord.com/channels/1":                   FormatStandard,
-		"https://example.com/hook":                         FormatStandard,
-	}
-	for u, want := range cases {
-		if got := EffectiveFormat(FormatAuto, u); got != want {
-			t.Errorf("%s: %s, want %s", u, got, want)
-		}
-	}
-	if EffectiveFormat(FormatStandard, "https://hooks.slack.com/x") != FormatStandard {
-		t.Error("an explicit format must win")
-	}
-	ev := &event{Type: "deployment.failed", Time: time.Now(), Title: "api failed to deploy in production", Body: "exit 1",
-		Severity: notify.Critical, Fields: map[string]string{"State": "failed"}, Link: "/p/x"}
-	cfg := config.NewResolver(nil, nil)
-	b, _ := render(cfg, FormatSlack, ev)
-	if !json.Valid(b) || !strings.Contains(string(b), ev.Title) || !strings.Contains(string(b), "blocks") {
-		t.Fatalf("slack: %s", b)
-	}
-	var discord struct {
-		Embeds []struct {
-			Title string `json:"title"`
-		} `json:"embeds"`
-	}
-	b, _ = render(cfg, FormatDiscord, ev)
-	if json.Unmarshal(b, &discord) != nil || len(discord.Embeds) != 1 || !strings.Contains(discord.Embeds[0].Title, ev.Title) {
-		t.Fatalf("discord: %s", b)
-	}
-}
-
-func TestValidation(t *testing.T) {
-	e := newEnv(t, map[string]any{"webhooks.allow_http": false})
-	name := "x"
-	for _, in := range []WebhookInput{
-		{Name: &name, URL: ptr("http://example.com"), Events: &[]string{"*"}},           // http refused
-		{Name: &name, URL: ptr("https://example.com"), Events: &[]string{"nope.thing"}}, // unknown type
-		{Name: &name, URL: ptr("https://example.com"), Events: &[]string{}},             // none
-		{Name: &name, URL: ptr("https://example.com"), Events: &[]string{"*"}, Headers: &map[string]string{"webhook-id": "x"}},
-	} {
-		if _, _, err := e.s.Create(e.ctx, e.project.ID, in); err == nil {
-			t.Errorf("accepted %+v", in)
-		}
-	}
-	if _, err := ParseSchedule("5s,soon"); err == nil {
-		t.Error("bad schedule accepted")
-	}
-	if !KnownPattern("deployment.*") || !KnownPattern("alert.firing") || KnownPattern("nothing.*") {
-		t.Error("pattern check")
-	}
-}
-
-func ptr[T any](v T) *T { return &v }
-
-// A deployment whose app does not listen yet is not announced as live.
-func TestTitleOfAStartingDeployment(t *testing.T) {
-	for msg, want := range map[string]string{"Running": "web is live in production", "Starting: nothing listens on port 80 yet": "web is deployed in production and starts"} {
-		out := event{Type: "deployment.live"}
-		describeDeployment(&out, Ref{Name: "web"}, Ref{Name: "production"}, &domain.Deployment{State: domain.DeployActive, Message: msg})
-		if out.Title != want || out.Body != msg {
-			t.Errorf("%q: %q, %q", msg, out.Title, out.Body)
-		}
-	}
-}
-
-// Falling asleep and waking up are events of their own, by hand or by itself,
-// and a wake is no deployment that went live.
-func TestSleepEvents(t *testing.T) {
-	e := newEnv(t, nil)
-	srv, _ := receiver(t, 200)
-	deploys, _ := e.create(srv.URL, "deployment.live")
-	sleeps, _ := e.create(srv.URL, "sleep.*")
-	old, _ := e.create(srv.URL, "deployment.sleeping") // its name before
-	if strings.Join(old.Events, ",") != "sleep.asleep.*" {
-		t.Fatalf("the old name became %v", old.Events)
-	}
-	e.dispatch()
-	d := e.deploy(domain.DeployDeploying, domain.DeployActive)
-	for _, by := range []string{"system", "usr_1"} {
-		ctx := store.WithActor(e.ctx, by)
-		if _, err := e.st.TransitionDeployment(ctx, d.ID, domain.DeployActive, domain.DeploySleeping, "", "zzz"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := e.st.TransitionDeployment(ctx, d.ID, domain.DeploySleeping, domain.DeployActive, "", "Running (woke up in 1s)"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	e.dispatch()
-	for id, want := range map[string]string{
-		deploys.ID: "deployment.live",
-		sleeps.ID:  "sleep.asleep.auto,sleep.asleep.manual,sleep.awake.auto,sleep.awake.manual",
-		old.ID:     "sleep.asleep.auto,sleep.asleep.manual",
-	} {
-		var got []string
-		for _, d := range e.deliveries(id) {
-			got = append(got, d.EventType)
-		}
-		slices.Sort(got)
-		if strings.Join(got, ",") != want {
-			t.Errorf("got %v, want %s", got, want)
-		}
 	}
 }

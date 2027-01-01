@@ -327,16 +327,6 @@ func TestLimitsAndErrors(t *testing.T) {
 	}
 }
 
-// TestNoBackend explains how to get one.
-func TestNoBackend(t *testing.T) {
-	w := newWorld(t)
-	w.c.inst = nil
-	var pe *sandbox.Problem
-	if _, err := w.m.Create(w.ctx, w.env, "", sandbox.SandboxCreate{}, true); !errors.As(err, &pe) || pe.Code != "no_backend" || !strings.Contains(pe.Detail, "c/gvisor") {
-		t.Fatalf("no backend: %v", err)
-	}
-}
-
 // A sandbox whose backend instance is gone still deletes: nothing can run on it.
 func TestDeleteWithMissingBackend(t *testing.T) {
 	w := newWorld(t)

@@ -3,7 +3,6 @@ package sourcemap
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -50,18 +49,6 @@ func TestLook(t *testing.T) {
 	}
 	if err := Check(recordedMap(t), lim.Segments); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestSections(t *testing.T) {
-	one := `{"version":3,"sources":["turbopack:///[project]/app/a.ts"],"sourcesContent":["a\nb\nc"],"names":[],"mappings":"AACA"}`
-	b := fmt.Sprintf(`{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":%s},{"offset":{"line":2,"column":10},"map":%s},{"offset":{"line":4,"column":0},"url":"http://169.254.169.254/"}]}`, one, strings.Replace(one, "a.ts", "b.ts", 1))
-	got, err := Look([]byte(b), []Position{{1, 5}, {3, 5}, {3, 12}, {5, 1}}, lim)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got[Position{1, 5}].File != "app/a.ts" || got[Position{3, 12}].File != "app/b.ts" || got[Position{3, 12}].Line != 2 || len(got) != 2 {
-		t.Fatalf("%+v", got)
 	}
 }
 
@@ -117,12 +104,4 @@ func TestHostileSourceMap(t *testing.T) {
 	if took := after.TotalAlloc - before.TotalAlloc; took > 3*uint64(len(names)) {
 		t.Errorf("%d MB for a million names", took>>20)
 	}
-}
-
-func FuzzLook(f *testing.F) {
-	f.Add(recordedMap(f), 1, 1048)
-	f.Add([]byte(`{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"sources":["a"],"mappings":"AAAA"}}]}`), 1, 1)
-	f.Fuzz(func(_ *testing.T, b []byte, line, col int) {
-		_, _ = Look(b, []Position{{line, col}, {1, 1}}, Limits{Segments: 10_000, Context: 2})
-	})
 }

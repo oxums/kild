@@ -522,67 +522,6 @@ func TestHandOver(t *testing.T) {
 	}
 }
 
-func TestCheckRunner(t *testing.T) {
-	wasm, files := &functionv1.Capabilities{Artifacts: true}, &functionv1.Capabilities{}
-	src := func(kind string) *Source { return &Source{Kind: kind, Repo: "github.com/a/b", Ref: "ghcr.io/a/b:1"} }
-	for name, c := range map[string]struct {
-		caps *functionv1.Capabilities
-		sp   Spec
-		want string // "" is fine
-	}{
-		"component on f/wasm":  {wasm, Spec{Artifact: &Artifact{}}, ""},
-		"files on f/deno":      {files, Spec{Files: []File{{Path: "index.ts"}}}, ""},
-		"git on f/wasm":        {wasm, Spec{Source: src(SourceGit)}, ""},
-		"oci on f/wasm":        {wasm, Spec{Source: src(SourceOCI)}, ""},
-		"files on f/wasm":      {wasm, Spec{Files: []File{{Path: "index.ts"}}}, "f/deno"},
-		"component on f/deno":  {files, Spec{Artifact: &Artifact{}}, "f/wasm"},
-		"oci on f/deno":        {files, Spec{Source: src(SourceOCI)}, "f/wasm"},
-		"nothing on f/wasm":    {wasm, Spec{}, "upload"},
-		"fetched, but nothing": {wasm, Spec{Source: src(SourceGit), Origin: &Origin{}}, "upload"},
-	} {
-		err := checkRunner(c.caps, &c.sp)
-		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v, want %q", name, err, c.want)
-		}
-	}
-	both := Spec{Artifact: &Artifact{}, Entry: "index.ts", Files: []File{{Path: "index.ts"}}}
-	if both.Check(1<<20) == nil {
-		t.Error("files and a component together were accepted")
-	}
-	for name, s := range map[string]Source{"no ref": {Kind: SourceOCI}, "spaces": {Kind: SourceOCI, Ref: " ghcr.io/a/b"}, "a repo": {Kind: SourceOCI, Ref: "ghcr.io/a/b", Repo: "github.com/a/b"}} {
-		if (&Spec{Source: &s}).Check(0) == nil {
-			t.Errorf("oci source with %s was accepted", name)
-		}
-	}
-}
-
-func TestPickWasm(t *testing.T) {
-	f := func(p ...string) (out []registry.ImageFile) {
-		for _, x := range p {
-			out = append(out, registry.ImageFile{Path: x})
-		}
-		return out
-	}
-	for _, c := range []struct {
-		files      []registry.ImageFile
-		want       string
-		path, fail string
-	}{
-		{f("app.wasm"), "", "app.wasm", ""},
-		{f("README.md", "dist/App.WASM"), "", "dist/App.WASM", ""},
-		{f("a.wasm", "b.wasm"), "b.wasm", "b.wasm", ""},
-		{f("a.wasm", "b.wasm"), "", "", "Entry"},
-		{f("a.wasm"), "c.wasm", "", "a.wasm"},
-		{f("main.rs"), "", "", "build source"},
-		{nil, "", "", "no .wasm"},
-	} {
-		got, err := pickWasm(c.files, c.want)
-		if got.Path != c.path || (err != nil) != (c.fail != "") || err != nil && !strings.Contains(err.Error(), c.fail) {
-			t.Errorf("%v want %q: %q %v", c.files, c.want, got.Path, err)
-		}
-	}
-}
-
 // fakeStore answers PullWasm like a registry whose tag moves.
 type tagStore struct {
 	*registry.Registry

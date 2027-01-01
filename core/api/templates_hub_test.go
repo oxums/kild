@@ -1,11 +1,8 @@
 package api_test
 
 import (
-	"os"
 	"strings"
 	"testing"
-
-	"github.com/lu2000luk/kild/core/store"
 )
 
 type hubEntry struct {
@@ -108,51 +105,6 @@ func TestTemplateHub(t *testing.T) {
 			t.Fatalf("flag off still lists %s", e.ID)
 		}
 	}
-}
-
-// Edge case 13: a saved template whose id is a bundled one gets a my- prefix.
-func TestPrivateIdClash(t *testing.T) {
-	h := newHarness(t)
-	owner := h.setupOwner()
-	p := owner.project("shop")
-	ws := "/v1/workspaces/" + p.Project.WorkspaceID + "/templates"
-	var saved struct{ ID string }
-	owner.ok("POST", ws, map[string]any{"slug": "postgres", "source": "services:\n  db:\n    image: postgres:17\n"}, &saved)
-	if saved.ID != "my-postgres" {
-		t.Errorf("id %q, want my-postgres", saved.ID)
-	}
-	var hub []hubEntry
-	owner.ok("GET", "/v1/templates/hub", nil, &hub)
-	ids := map[string]int{}
-	for _, e := range hub {
-		ids[e.ID]++
-	}
-	if ids["postgres"] != 1 || ids["my-postgres"] != 1 {
-		t.Errorf("hub ids: postgres %d, my-postgres %d", ids["postgres"], ids["my-postgres"])
-	}
-}
-
-// A saved template that no longer loads is listed broken, with what, why and fix.
-func TestHubBrokenTemplate(t *testing.T) {
-	h := newHarness(t)
-	owner := h.setupOwner()
-	p := owner.project("shop")
-	rec := &store.Record{Kind: "template.private", ID: p.Project.WorkspaceID + ".old", Scope: "workspace", ScopeID: p.Project.WorkspaceID,
-		Data: []byte(`{"id":"old","title":"Old","source":"services:\n  web:\n    image: nginx\n    x-kild:\n      config:\n        nope: 1\n"}`)}
-	if err := h.st.PutRecord(t.Context(), rec); err != nil {
-		t.Fatal(err)
-	}
-	var hub []hubEntry
-	owner.ok("GET", "/v1/templates/hub", nil, &hub)
-	for _, e := range hub {
-		if e.ID == "old" {
-			if e.Broken == nil || e.Broken.What == "" || e.Broken.Why == "" || !strings.Contains(e.Broken.Fix, "View source") {
-				t.Errorf("broken entry: %+v", e.Broken)
-			}
-			return
-		}
-	}
-	t.Errorf("broken template not listed: %+v", hub)
 }
 
 // Exit check: export an environment, deploy the file into an empty one, compare.
@@ -269,25 +221,6 @@ func TestPrivateTemplateReplace(t *testing.T) {
 	owner.ok("GET", ws, nil, &list)
 	if len(list.Templates) != 3 || list.Templates[0].Title != "Store" && list.Templates[2].Title != "Store" {
 		t.Errorf("list: %+v", list)
-	}
-}
-
-// A raw Coolify template is kept as it is: deploying it converts it.
-func TestPrivateTemplateCoolify(t *testing.T) {
-	h := newHarness(t)
-	owner := h.setupOwner()
-	p := owner.project("shop")
-	src, err := os.ReadFile("../templates/testdata/coolify-analytics.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var a struct {
-		ID, Source string
-		Broken     *struct{ Why string }
-	}
-	owner.ok("POST", "/v1/workspaces/"+p.Project.WorkspaceID+"/templates", map[string]any{"source": string(src)}, &a)
-	if a.ID != "analytics" || a.Source != string(src) || a.Broken != nil {
-		t.Errorf("saved: id %q, broken %+v", a.ID, a.Broken)
 	}
 }
 

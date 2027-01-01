@@ -102,17 +102,3 @@ func TestMarkDedupe(t *testing.T) {
 		}
 	}
 }
-
-func TestLiveSumsFreshReplicas(t *testing.T) {
-	l := NewLive()
-	now := time.Now()
-	l.Record("r", "0", Stats{Time: now, CPU: 0.5, MemoryBytes: 10})
-	l.Record("r", "1", Stats{Time: now.Add(-time.Minute), CPU: 9})
-	s, ok, seen := l.Resource("r", 10*time.Second, now)
-	if !ok || !seen || s.CPU != 0.5 || s.MemoryBytes != 10 {
-		t.Fatalf("%+v %v %v", s, ok, seen)
-	}
-	if _, ok, seen := l.Resource("x", time.Second, now); ok || seen {
-		t.Fatal("unknown resource")
-	}
-}

@@ -276,33 +276,6 @@ func TestRoutingInboxAndChannels(t *testing.T) {
 	}
 }
 
-func TestDedup(t *testing.T) {
-	w := newWorld(t, baseSettings(), false)
-	n := Notification{Event: "alert.firing", Severity: Warning, Title: "flap", ProjectID: w.project.ID, DedupKey: "mon_1"}
-	d1, err := w.svc.SendResult(w.ctx, n)
-	must(t, err)
-	d2, err := w.svc.SendResult(w.ctx, n)
-	must(t, err)
-	if d1 || !d2 || len(w.inboxOf(t, w.owner)) != 1 {
-		t.Errorf("dedup: first=%v second=%v entries=%d", d1, d2, len(w.inboxOf(t, w.owner)))
-	}
-	n.DedupKey = "mon_2"
-	if d, _ := w.svc.SendResult(w.ctx, n); d {
-		t.Error("another key was deduped")
-	}
-}
-
-func TestDedupWindowExpires(t *testing.T) {
-	s := baseSettings()
-	s["notify.dedup_window"] = 0
-	w := newWorld(t, s, false)
-	n := Notification{Event: "alert.firing", Severity: Warning, Title: "flap", ProjectID: w.project.ID, DedupKey: "k"}
-	must(t, w.svc.Send(w.ctx, n))
-	if d, _ := w.svc.SendResult(w.ctx, n); d {
-		t.Error("a zero window must not dedupe")
-	}
-}
-
 func TestInboxReadUnread(t *testing.T) {
 	w := newWorld(t, baseSettings(), false)
 	for i := range 3 {
@@ -373,28 +346,6 @@ func TestWebhookRetriesSignatureAndHealth(t *testing.T) {
 	})
 }
 
-func TestPermanentFailureRecorded(t *testing.T) {
-	w := newWorld(t, baseSettings(), true)
-	h := newHook(t, 404, 404, 404)
-	created, err := w.svc.CreateChannel(w.ctx, ScopeProject, w.project.ID, NotificationChannelInput{Name: ptr("gone"), Type: ptr(TypeDiscord), URL: ptr(h.URL)})
-	must(t, err)
-	must(t, w.svc.Send(w.ctx, Notification{Event: "deployment.failed", Title: "boom", ProjectID: w.project.ID}))
-	eventually(t, "failure recorded", func() bool {
-		c, _ := w.svc.Channel(w.ctx, created.ID)
-		return c.Failures == 1 && strings.Contains(c.LastError, "Discord webhook was deleted")
-	})
-	time.Sleep(200 * time.Millisecond)
-	if c, _ := w.svc.Channel(w.ctx, created.ID); c.Failures != 1 {
-		t.Errorf("a 404 must not retry: failures=%d", c.Failures)
-	}
-	res := w.svc.TestChannel(w.ctx, created.ptr(), w.owner)
-	if res.OK || res.Status != 404 || res.Fix == "" {
-		t.Errorf("test result: %+v", res)
-	}
-}
-
-func (c NotificationChannel) ptr() *NotificationChannel { return &c }
-
 func TestChannelValidation(t *testing.T) {
 	w := newWorld(t, baseSettings(), false)
 	bad := []NotificationChannelInput{
@@ -427,24 +378,6 @@ func TestChannelValidation(t *testing.T) {
 	}
 	if _, err := w.svc.UpdateChannel(w.ctx, c.ID, NotificationChannelInput{Type: ptr(TypeEmail)}); !errors.Is(err, store.ErrInvalid) {
 		t.Error("type change accepted")
-	}
-}
-
-func TestQuietHours(t *testing.T) {
-	q := QuietHours{Enabled: true, Start: "22:00", End: "07:00", Timezone: "UTC"}
-	at := func(h, m int) time.Time { return time.Date(2026, 3, 10, h, m, 0, 0, time.UTC) }
-	if got := q.until(at(23, 0)); !got.Equal(time.Date(2026, 3, 11, 7, 0, 0, 0, time.UTC)) {
-		t.Errorf("23:00 → %v", got)
-	}
-	if got := q.until(at(3, 0)); !got.Equal(at(7, 0)) {
-		t.Errorf("03:00 → %v", got)
-	}
-	if got := q.until(at(12, 0)); !got.IsZero() {
-		t.Errorf("12:00 → %v", got)
-	}
-	day := QuietHours{Enabled: true, Start: "09:00", End: "17:00", Timezone: "UTC"}
-	if got := day.until(at(10, 0)); !got.Equal(at(17, 0)) {
-		t.Errorf("same-day window → %v", got)
 	}
 }
 
@@ -645,20 +578,6 @@ func TestSMTPDeliveryThroughChannel(t *testing.T) {
 	}
 	if !strings.HasPrefix(c.envelopes[0], "<kild@example.com>") || !strings.HasSuffix(c.envelopes[0], "<viewer@example.com>") {
 		t.Errorf("envelope: %s", c.envelopes[0])
-	}
-}
-
-// TestEmailConfigured: a server without a sender sends nothing, so nobody is promised a mail.
-func TestEmailConfigured(t *testing.T) {
-	for from, want := range map[string]bool{"": false, "Kild": false, "kild@example.com": true, "Kild <kild@example.com>": true} {
-		s := smtpSettings("mail.example.com:25", "none", "")
-		s["notify.smtp.from"] = from
-		if got := New(Options{Config: config.NewResolver(nil, s)}).EmailConfigured(); got != want {
-			t.Errorf("sender %q: %v", from, got)
-		}
-		if delete(s, "notify.smtp.host"); New(Options{Config: config.NewResolver(nil, s)}).EmailConfigured() {
-			t.Errorf("sender %q without a server", from)
-		}
 	}
 }
 

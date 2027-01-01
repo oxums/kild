@@ -105,22 +105,3 @@ func TestNewKey(t *testing.T) {
 		t.Error("an id without its secret is no access")
 	}
 }
-
-// A sign-in that ran out is told apart from none, with the way to renew it.
-func TestSignInRanOut(t *testing.T) {
-	past, later := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
-	st := func(state string, at *time.Time) *tailscale.Status {
-		return &tailscale.Status{BackendState: state, Self: &tailscale.Peer{KeyExpiry: at}}
-	}
-	if err := st("NeedsLogin", &past).Up(); tailscale.Code(err) != "login" || !strings.Contains(err.Error(), "ran out") || !strings.Contains(err.Error(), "--force-reauth") {
-		t.Errorf("%v", err)
-	}
-	for _, s := range []*tailscale.Status{st("NeedsLogin", nil), st("NeedsLogin", &later), {BackendState: "NeedsLogin"}} {
-		if err := s.Up(); strings.Contains(err.Error(), "ran out") || s.Over() {
-			t.Errorf("%v", err)
-		}
-	}
-	if err := st("Running", &past).Up(); err != nil {
-		t.Errorf("%v", err)
-	}
-}

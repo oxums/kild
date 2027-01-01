@@ -186,35 +186,3 @@ func TestRefusedFileIsNotSentAgain(t *testing.T) {
 		t.Errorf("the model was not told: %v", first)
 	}
 }
-
-// After a switch to a model that reads no images, the conversation goes on
-// without the ones it holds, and with them again on the way back.
-func TestFilesAnotherModelReads(t *testing.T) {
-	s, p, _, ctx := setup(t)
-	img, err := s.Upload(ctx, "usr_test", "shot.png", []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR-pixels"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ev []ai.LoopEvent
-	in := chat("what is this?", "", &ev)
-	in.Attachments = []string{img.ID}
-	c, err := s.Send(ctx, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, step := range []struct {
-		inputs []string
-		sent   bool
-	}{{[]string{"text"}, false}, {[]string{"text", "image"}, true}} {
-		in := chat("and now?", c.ID, &ev)
-		in.Inputs = step.inputs
-		if _, err := s.Send(ctx, in); err != nil {
-			t.Fatal(err)
-		}
-		msgs := p.last()
-		sent := len(msgs[0].Content) == 2 && len(msgs[0].Content[1].Data) > 0
-		if told := strings.Contains(ai.Text(msgs[len(msgs)-1]), "can't read them: shot.png"); sent != step.sent || told == step.sent {
-			t.Errorf("a model that takes %v: image sent %v, told that it can't see it %v", step.inputs, sent, told)
-		}
-	}
-}

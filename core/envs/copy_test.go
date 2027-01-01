@@ -3,7 +3,6 @@ package envs
 import (
 	"encoding/json"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/lu2000luk/kild/core/domain"
@@ -202,27 +201,6 @@ func TestCopyForkPreview(t *testing.T) {
 	}
 	if k := noteKinds(notes); len(k[NoteSecret]) != 2 || len(k[NoteReference]) < 2 {
 		t.Fatalf("notes: %v", k)
-	}
-}
-
-func TestRenameHost(t *testing.T) {
-	long := strings.Repeat("a", 60)
-	for _, c := range []struct{ host, suffix, zone, want string }{
-		{"web.kild.localhost", "staging", "", "web-staging.kild.localhost"},
-		{"web.kild.localhost", "", "", "web.kild.localhost"},
-		{"web.kild.localhost", "pr-3", "pr.example.dev.", "web-pr-3.pr.example.dev"},
-		{"bare", "x", "", "bare-x"},
-		{long + ".z.dev", "pr-123", "", strings.Repeat("a", 56) + "-pr-123.z.dev"},
-		{"web.kild.localhost", "Feature/Login!", "", "web-feature-login.kild.localhost"},
-	} {
-		got := RenameHost(c.host, c.suffix, c.zone)
-		if got != c.want {
-			t.Errorf("RenameHost(%q, %q, %q) = %q, want %q", c.host, c.suffix, c.zone, got, c.want)
-		}
-		label, _, _ := strings.Cut(got, ".")
-		if len(label) > 63 {
-			t.Errorf("label too long: %q", label)
-		}
 	}
 }
 

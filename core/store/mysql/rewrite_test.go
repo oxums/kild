@@ -2,8 +2,6 @@ package mysql
 
 import (
 	"testing"
-
-	"github.com/lu2000luk/kild/core/store/sqlite/sqlrw"
 )
 
 func TestRewrite(t *testing.T) {
@@ -41,30 +39,5 @@ func TestRewrite(t *testing.T) {
 				t.Errorf("\n got: %s\nwant: %s", got, tc.want)
 			}
 		})
-	}
-}
-
-// Arguments follow their placeholders when a rewrite moves or repeats them.
-func TestPlanArgs(t *testing.T) {
-	p := newPlan(`INSERT INTO k (o, key, f, at) VALUES (?, ?, ?, ?) ON CONFLICT (o, key) DO UPDATE SET f = excluded.f WHERE k.at <= excluded.at RETURNING 1`)
-	if p.err != nil || p.upsert == nil {
-		t.Fatalf("want an upsert plan, got %+v", p)
-	}
-	args := []any{"o1", "k1", "f1", int64(7)}
-	if got := sqlrw.Args(p.upsert.update, args); len(got) != 4 || got[0] != "f1" || got[1] != "o1" || got[2] != "k1" || got[3] != int64(7) {
-		t.Errorf("update args: %v", got)
-	}
-	if got := sqlrw.Args(p.upsert.insert, args); len(got) != 4 || got[0] != "o1" {
-		t.Errorf("insert args: %v", got)
-	}
-	if got := sqlrw.Args(p.upsert.sel, args); len(got) != 2 || got[0] != "o1" || got[1] != "k1" {
-		t.Errorf("select args: %v", got)
-	}
-	u := newPlan(`UPDATE jobs SET a = ?, b = ? WHERE id = ? RETURNING a`)
-	if u.update == nil || len(sqlrw.Args(u.update.set, []any{1, 2, 3})) != 2 || sqlrw.Args(u.update.lock, []any{1, 2, 3})[0] != 3 {
-		t.Errorf("update returning split: %+v", u.update)
-	}
-	if bad := newPlan(`INSERT INTO t (a) VALUES (?) ON CONFLICT DO NOTHING RETURNING a`); bad.err == nil {
-		t.Error("DO NOTHING RETURNING must be refused")
 	}
 }

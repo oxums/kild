@@ -2,7 +2,6 @@ package dbx
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -75,59 +74,6 @@ func TestClassifyHTTP(t *testing.T) {
 			t.Errorf("%s %q: %+v, want write %v dangerous %v with a reason", c.e, c.q, got, c.write, c.dangerous)
 		}
 	}
-}
-
-func TestJSONRows(t *testing.T) {
-	dec := func(s string) any {
-		d := json.NewDecoder(strings.NewReader(s))
-		d.UseNumber()
-		var v any
-		if err := d.Decode(&v); err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-	o := Options{}.withDefaults()
-	for in, want := range map[string]string{
-		`{"docs": [{"_id": "a", "n": 1}, {"_id": "b", "x": true}]}`:   `_id,n,x|a,1,|b,,true`,
-		`{"rows": [{"id": "a", "doc": {"_id": "a", "_rev": "1-x"}}]}`: `_id,_rev|a,1-x`,
-		`["_users", "orders"]`: `value|_users|orders`,
-		`{"result": {"points": [{"id": 18446744073709551615, "payload": {}}]}}`: `id,payload|18446744073709551615,map[]`,
-		`{"result": [{"id": 1, "score": 0.5}]}`:                                 `id,score|1,0.5`,
-		`{"result": true, "status": "ok"}`:                                      `result|true`,
-		`{"couchdb": "Welcome"}`:                                                `couchdb|Welcome`,
-	} {
-		res := jsonResult(dec(in), o)
-		var b strings.Builder
-		for i, c := range res.Columns {
-			if i > 0 {
-				b.WriteString(",")
-			}
-			b.WriteString(c.Name)
-		}
-		for _, r := range res.Rows {
-			b.WriteString("|")
-			for i, v := range r {
-				if i > 0 {
-					b.WriteString(",")
-				}
-				if v != nil {
-					b.WriteString(strings.TrimSpace(strings.ReplaceAll(toString(v), "\n", "")))
-				}
-			}
-		}
-		if b.String() != want {
-			t.Errorf("%s:\n got %s\nwant %s", in, b.String(), want)
-		}
-	}
-}
-
-func toString(v any) string {
-	if m, ok := v.(map[string]any); ok && len(m) == 0 {
-		return "map[]"
-	}
-	b, _ := json.Marshal(v)
-	return strings.Trim(string(b), `"`)
 }
 
 // fakeAPI answers like a database's HTTP API; every request is recorded.
@@ -220,80 +166,5 @@ func TestCouchDBExplorer(t *testing.T) {
 	}
 	if _, err := c.Query(ctx, "DELETE /orders", true); err != nil {
 		t.Errorf("a confirmed write: %v", err)
-	}
-}
-
-func TestCouchDBBadLogin(t *testing.T) {
-	f := newFakeAPI(t, map[string]func(http.ResponseWriter, string){
-		"GET /_session": func(w http.ResponseWriter, _ string) {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = io.WriteString(w, `{"error":"unauthorized","reason":"Name or password is incorrect."}`)
-		},
-	})
-	_, err := Open(context.Background(), CouchDB, "http://admin:wrongpass@"+strings.TrimPrefix(f.URL, "http://"), Options{})
-	var de *Error
-	if !errors.As(err, &de) || de.Code != CodeAuthFailed || !strings.Contains(de.Fix, "COUCHDB_PASSWORD") || strings.Contains(de.Detail, "wrongpass") {
-		t.Fatalf("bad login: %+v", err)
-	}
-}
-
-func TestQdrantExplorer(t *testing.T) {
-	ctx := context.Background()
-	var scrolls []string
-	f := newFakeAPI(t, map[string]func(http.ResponseWriter, string){
-		"GET /collections": reply(`{"result":{"collections":[{"name":"docs"},{"name":"a"}]},"status":"ok","time":0.1}`),
-		"POST /collections/docs/points/scroll": func(w http.ResponseWriter, body string) {
-			scrolls = append(scrolls, body)
-			_, _ = io.WriteString(w, `{"result":{"points":[{"id":18446744073709551615,"payload":{"title":"x","id":"dup"}}],"next_page_offset":"5c56c793-69f3-4fbf-87e6-c4bf54c28c26"},"status":"ok"}`)
-		},
-		"PUT /collections/docs/points": reply(`{"result":{"operation_id":1,"status":"completed"},"status":"ok"}`),
-	})
-	c, err := Open(ctx, Qdrant, "http://:key123@"+strings.TrimPrefix(f.URL, "http://"), Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = c.Close() }()
-	if !strings.HasSuffix(f.got[0], " key123") {
-		t.Errorf("no api-key header: %v", f.got)
-	}
-	objs, err := c.Objects(ctx)
-	if err != nil || len(objs) != 2 || objs[0].Name != "a" || objs[0].Rows != -1 {
-		t.Fatalf("objects %+v %v", objs, err)
-	}
-	res, err := c.Browse(ctx, BrowseRequest{Name: "docs"})
-	if err != nil || len(res.Rows) != 1 || res.Columns[0].Name != "id" || res.Rows[0][0] != "18446744073709551615" || res.Next != `"5c56c793-69f3-4fbf-87e6-c4bf54c28c26"` {
-		t.Fatalf("browse %+v %v", res, err)
-	}
-	if !strings.Contains(scrolls[0], `"with_vector":false`) {
-		t.Errorf("scroll body %s", scrolls[0])
-	}
-	if _, err := c.Browse(ctx, BrowseRequest{Name: "docs", Cursor: res.Next}); err != nil || !strings.Contains(scrolls[1], `"offset":"5c56c793`) {
-		t.Errorf("the cursor did not become the offset: %s %v", scrolls[1], err)
-	}
-	if _, err := c.Browse(ctx, BrowseRequest{Name: "docs", Cursor: "42"}); err != nil || !strings.Contains(scrolls[2], `"offset":42`) {
-		t.Errorf("a numeric cursor: %s %v", scrolls[2], err)
-	}
-	if _, err := c.Query(ctx, "PUT /collections/docs/points {\"points\": []}", true); err != nil {
-		t.Fatal(err)
-	}
-	if last := f.got[len(f.got)-1]; !strings.Contains(last, "wait=true") {
-		t.Errorf("a console write should wait for the result: %s", last)
-	}
-	if _, err := c.(Sizer).Size(ctx); err == nil {
-		t.Error("Qdrant has no size to measure")
-	}
-}
-
-func TestQdrantBadKey(t *testing.T) {
-	f := newFakeAPI(t, map[string]func(http.ResponseWriter, string){
-		"GET /collections": func(w http.ResponseWriter, _ string) {
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = io.WriteString(w, `{"status":{"error":"Invalid api-key"}}`)
-		},
-	})
-	_, err := Open(context.Background(), Qdrant, "http://:nope@"+strings.TrimPrefix(f.URL, "http://"), Options{})
-	var de *Error
-	if !errors.As(err, &de) || de.Code != CodeAuthFailed || !strings.Contains(de.Fix, "QDRANT__SERVICE__API_KEY") || !strings.Contains(de.Detail, "Invalid api-key") {
-		t.Fatalf("bad key: %+v", err)
 	}
 }

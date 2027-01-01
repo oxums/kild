@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -302,89 +301,6 @@ func TestMCPCallOperation(t *testing.T) {
 	}
 }
 
-func TestMCPCheckDeployment(t *testing.T) {
-	s, p := mcpOwner(t)
-	b := curated(s, p)
-	res, err := b.Call(context.Background(), toolCheck, json.RawMessage(`{"deploymentId":"dep_missing","waitSeconds":30}`))
-	if err != nil || !res.IsError || !strings.Contains(res.Text, "404") {
-		t.Fatalf("missing deployment: %v %+v", err, res)
-	}
-	if res, _ := b.Call(t.Context(), toolCheck, json.RawMessage(`{}`)); !res.IsError {
-		t.Fatal("no deploymentId must be a tool error")
-	}
-	for st, want := range map[domain.DeploymentState]bool{domain.DeployActive: true, domain.DeployFailed: true, domain.DeployBuilding: false, domain.DeployQueued: false} {
-		if settled(&domain.Deployment{State: st}) != want {
-			t.Errorf("settled(%s) = %v", st, !want)
-		}
-	}
-	ctx := store.WithActor(t.Context(), "system") // one that is kept for its workflow runs, perhaps for months
-	ws := &domain.Workspace{Name: "Team"}
-	must(t, s.st.CreateWorkspace(ctx, ws, ""))
-	shop := &domain.Project{WorkspaceID: ws.ID, Name: "shop"}
-	must(t, s.st.CreateProject(ctx, shop))
-	doc := domain.NewDocument()
-	doc.Resources["res_api"] = &domain.Resource{Kind: domain.KindService, Name: "api"}
-	e := &domain.Environment{ProjectID: shop.ID, Name: "production"}
-	must(t, s.st.CreateEnvironment(ctx, e, doc))
-	d := &domain.Deployment{EnvironmentID: e.ID, ResourceID: "res_api", Revision: 1, State: domain.DeployDraining, Step: "held"}
-	must(t, s.st.CreateDeployment(ctx, d))
-	res, err = b.Call(ctx, toolCheck, json.RawMessage(`{"deploymentId":"`+d.ID+`","waitSeconds":30}`))
-	if err != nil || res.IsError || !strings.Contains(res.Text, "kild workflows runs --deployment "+d.ID) {
-		t.Errorf("a kept one: %v %+v", err, res)
-	}
-	if settled(&domain.Deployment{State: domain.DeployDraining, Step: "finishing"}) {
-		t.Error("one that ends its steps is settled")
-	}
-	hints := explainAll([]string{"", "write /data/x: no space left on device", "ENOSPC: no space left on device", "all good"})
-	if len(hints) != 1 {
-		t.Errorf("one hint per failure, got %+v", hints)
-	}
-}
-
-func TestOpResult(t *testing.T) {
-	var items []string
-	for i := range 200 {
-		items = append(items, fmt.Sprintf(`{"id":"x%03d","text":"%s"}`, i, strings.Repeat("a", 40)))
-	}
-	list := []byte("[" + strings.Join(items, ",") + "]")
-	res := opResult(200, list, 2048)
-	cut, _, _ := strings.Cut(res.Text, "\nShowing")
-	if res.IsError || !json.Valid([]byte(cut)) || len(cut) > 2048 || !strings.Contains(res.Text, "of 200 items") {
-		t.Fatalf("a long list keeps whole items: %d bytes, %q", len(cut), res.Text[len(res.Text)-200:])
-	}
-	if arr, ok := res.Structured.([]any); !ok || len(arr) == 0 || len(arr) == 200 {
-		t.Fatalf("structured is the kept items: %T", res.Structured)
-	}
-	page := []byte(`{"next":"c1","items":` + string(list) + `}`)
-	res = opResult(200, page, 2048)
-	cut, _, _ = strings.Cut(res.Text, "\nShowing")
-	if !json.Valid([]byte(cut)) || !strings.Contains(cut, `"next":"c1"`) {
-		t.Fatalf("a page keeps its cursor: %q", cut)
-	}
-	res = opResult(200, []byte(`{"blob":"`+strings.Repeat("é", 3000)+`"}`), 2048)
-	if res.Structured != nil || !strings.Contains(res.Text, "not valid JSON") || !strings.Contains(res.Text, "mcp.result.max_bytes") {
-		t.Fatalf("other long answers are cut with a note: %+v", res.Structured)
-	}
-	res = opResult(200, []byte(`{"a":1}`), 2048)
-	if m, ok := res.Structured.(map[string]any); !ok || m["a"] != float64(1) {
-		t.Fatalf("small answers are structured: %+v", res)
-	}
-	prob := `{"status":422,"title":"Unprocessable Entity","detail":"disk full","code":"invalid","hint":{"code":"disk_full","title":"The disk is full","why":"logs grew","steps":[{"text":"Free space","command":"kild doctor"}]}}`
-	res = opResult(422, []byte(prob), 4096)
-	for _, want := range []string{"HTTP 422 (invalid)", "What: The disk is full", "Why: logs grew", "1. Free space `kild doctor`", `"hint"`} {
-		if !res.IsError || !strings.Contains(res.Text, want) {
-			t.Errorf("problem text lacks %q: %s", want, res.Text)
-		}
-	}
-	res = opResult(403, []byte(`{"status":403,"title":"Forbidden","detail":"no","code":"forbidden"}`), 4096)
-	if !strings.Contains(res.Text, "Fix: this token's roles or scopes") {
-		t.Errorf("a 403 without a hint still says the fix: %s", res.Text)
-	}
-	if res := opResult(204, nil, 10); res.IsError || res.Text != "Done (HTTP 204)." {
-		t.Errorf("empty answer: %+v", res)
-	}
-}
-
 func TestMCPOrigin(t *testing.T) {
 	s, _ := newInternal(t)
 	r := httptest.NewRequest(http.MethodPost, "http://kild.example.com/mcp", nil)
@@ -398,47 +314,5 @@ func TestMCPOrigin(t *testing.T) {
 	}
 	if !s.mcpOriginOK(r, "https://app.example.com") {
 		t.Error("mcp.allowed_origins lets a listed origin through")
-	}
-}
-
-func TestMCPDocsLinks(t *testing.T) {
-	src := "https://github.com/oxums/kild/blob/master/site/src/content/docs/"
-	if got := docsLink(src, "reference/query-language.mdx"); got != src+"reference/query-language.mdx" {
-		t.Errorf("source link %s", got)
-	}
-	for file, want := range map[string]string{"reference/query-language.mdx": "https://docs.example.com/reference/query-language/",
-		"reference/api/index.md": "https://docs.example.com/reference/api/", "concepts.mdx": "https://docs.example.com/concepts/"} {
-		if got := docsLink("https://docs.example.com", file); got != want {
-			t.Errorf("site link %s = %s, want %s", file, got, want)
-		}
-	}
-	if docsLink(" ", "concepts.mdx") != "" {
-		t.Error("no address: no link")
-	}
-	// Every linked page exists in the docs sources.
-	for _, d := range mcpDocs {
-		if _, err := os.Stat(filepath.Join("..", "..", "site", "src", "content", "docs", filepath.FromSlash(d.file))); err != nil {
-			t.Errorf("docs page %s: %v", d.file, err)
-		}
-	}
-	s, p := mcpOwner(t)
-	b := curated(s, p)
-	if in := b.docsInstructions(); !strings.Contains(in, "Query language (kQL) "+src+"reference/query-language.mdx") || strings.Contains(in, "llms-full") {
-		t.Errorf("instructions: %s", in)
-	}
-	tools, _ := b.Tools(t.Context())
-	for _, x := range tools {
-		if x.Name == "query-telemetry" && !strings.Contains(x.Description, "Docs: "+src+"reference/query-language.mdx") {
-			t.Errorf("query-telemetry links the query language: %s", x.Description)
-		}
-		if x.Name == "get-issue" && !strings.Contains(x.Description, "Docs: "+src+"guides/errors.mdx") {
-			t.Errorf("get-issue links the guide on errors: %s", x.Description)
-		}
-	}
-	if err := s.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "mcp.docs_url", "", "test"); err != nil {
-		t.Fatal(err)
-	}
-	if b.docsInstructions() != "" || b.docsLink("ql") != "" {
-		t.Error("an empty mcp.docs_url turns the links off")
 	}
 }

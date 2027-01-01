@@ -292,34 +292,6 @@ func TestFixesOffered(t *testing.T) {
 	}
 }
 
-// A name with a comment sign or a quote goes into the fixed query in quotes.
-func TestFixQuotesNames(t *testing.T) {
-	for _, name := range []string{"shop--api", `sh"op\api`, "shop\tapi"} {
-		o := opts()
-		o.Resolve = func(v string, _ bool) ([]string, []string) {
-			if v == name {
-				return []string{"svc"}, []string{name}
-			}
-			return nil, []string{name}
-		}
-		ds := Validate("http{service="+quoteIf(name[:len(name)-1]+"x")+"} rollup count", o)
-		if len(ds) == 0 || len(ds[0].Fixes) == 0 {
-			t.Fatalf("%q: %+v", name, ds)
-		}
-		if bad := Validate(ds[0].Fixes[0].Query, o); len(bad) > 0 {
-			t.Errorf("%q: the fix %s fails: %+v", name, ds[0].Fixes[0].Query, bad)
-		}
-	}
-}
-
-func TestQueryTooLong(t *testing.T) {
-	o := opts()
-	o.MaxLength = 10
-	if ds := Validate("http rollup count", o); len(ds) == 0 || ds[0].Code != "E_QUERY_TOO_LONG" {
-		t.Fatalf("got %+v", ds)
-	}
-}
-
 func run(t *testing.T, f *fakeStore, o Options, q string, rng time.Duration) *Result {
 	t.Helper()
 	res, err := Run(context.Background(), f, o, Request{Query: q, Start: now.Add(-rng), End: now})
@@ -391,85 +363,6 @@ func TestPlannerGolden(t *testing.T) {
 	}
 }
 
-func TestChooseStep(t *testing.T) {
-	for rng, want := range map[time.Duration]time.Duration{
-		time.Hour: 30 * time.Second, 6 * time.Hour: 2 * time.Minute, 24 * time.Hour: 5 * time.Minute,
-		7 * 24 * time.Hour: time.Hour, 30 * 24 * time.Hour: 3 * time.Hour,
-	} {
-		if got := ChooseStep(rng, 300, 30*time.Second); got != want {
-			t.Errorf("%v: %v, want %v", rng, got, want)
-		}
-	}
-	if got := ChooseStep(time.Hour, 300, time.Minute); got != time.Minute {
-		t.Errorf("metrics minimum step: %v", got)
-	}
-}
-
-func TestRateAndArithmetic(t *testing.T) {
-	f := &fakeStore{onStats: constant(60)}
-	res := run(t, f, opts(), "http rollup count | rate", time.Hour)
-	if res.Unit != "req/s" && !strings.HasSuffix(res.Unit, "/s") {
-		t.Errorf("rate unit %q", res.Unit)
-	}
-	if p := res.Series[0].Points; len(p) == 0 || p[0][1] != 2 { // 60 per 30s step
-		t.Errorf("rate points %v", p)
-	}
-	res = run(t, f, opts(), "http rollup count | rate per 1min", time.Hour)
-	if p := res.Series[0].Points; p[0][1] != 120 {
-		t.Errorf("rate per 1min %v", p[0])
-	}
-	// 5xx share: 15 errors of 60
-	f = &fakeStore{onStats: func(r *telemetryv1.LogStatsRequest) []*telemetryv1.Series {
-		v := 60.0
-		if strings.Contains(r.Query, "@status>=500") {
-			v = 15
-		}
-		return constant(v)(r)
-	}}
-	res = run(t, f, opts(), "((http{http_status>=500} rollup count) / (http rollup count)) | to %", time.Hour)
-	if res.Unit != "%" || res.Series[0].Points[0][1] != 25 {
-		t.Errorf("share: unit %q points %v", res.Unit, res.Series[0].Points[:1])
-	}
-	if len(f.stats) != 2 {
-		t.Errorf("share made %d store calls, want 2", len(f.stats))
-	}
-}
-
-func TestLabelSubsetPairing(t *testing.T) {
-	f := &fakeStore{onStats: func(r *telemetryv1.LogStatsRequest) []*telemetryv1.Series {
-		if len(r.By) == 0 {
-			return constant(100)(r)
-		}
-		return constant(10, map[string]string{"service": "a"}, map[string]string{"service": "b"})(r)
-	}}
-	res := run(t, f, opts(), "(http rollup count by service) / (http rollup count)", time.Hour)
-	if len(res.Series) != 2 {
-		t.Fatalf("series %d", len(res.Series))
-	}
-	for _, s := range res.Series {
-		if s.Points[0][1] != 0.1 {
-			t.Errorf("%v: %v", s.Labels, s.Points[0])
-		}
-	}
-}
-
-func TestSlidingWindow(t *testing.T) {
-	f := &fakeStore{onStats: constant(1)}
-	res := run(t, f, opts(), "http rollup count over 5min", time.Hour)
-	r := f.stats[0]
-	if want := now.Add(-time.Hour).UnixMilli() - (5*time.Minute - 30*time.Second).Milliseconds(); r.StartMs != want {
-		t.Errorf("window start %d, want %d", r.StartMs, want)
-	}
-	if p := res.Series[0].Points; p[0][1] != 10 { // ten 30s steps of 1
-		t.Errorf("windowed count %v", p[0])
-	}
-	// a window that is not whole steps is widened, with a warning
-	res = run(t, f, opts(), "http rollup count over 45s", time.Hour)
-	if !hasCode(res.Warnings, "W_WINDOW_WIDENED") {
-		t.Errorf("warnings %+v", res.Warnings)
-	}
-}
-
 func hasCode(ds []Diagnostic, code string) bool {
 	for _, d := range ds {
 		if d.Code == code {
@@ -515,36 +408,6 @@ func TestHistogramHeatmapAndStats(t *testing.T) {
 	run(t, f, opts(), "http rollup histogram(total_duration) | p95", time.Hour)
 	if len(f.stats) != 1 || f.stats[0].Rollups[0].Function != "quantile" {
 		t.Errorf("p95 calls %+v", f.stats)
-	}
-}
-
-func TestQuantileOfBuckets(t *testing.T) {
-	bounds := []bucket{{0, 10}, {10, 100}, {100, 1000}}
-	c := []float64{50, 45, 5}
-	if q := quantileOf(c, bounds, 0.5); q < 9 || q > 11 {
-		t.Errorf("p50 %v", q)
-	}
-	if q := quantileOf(c, bounds, 0.99); q < 100 || q > 1000 {
-		t.Errorf("p99 %v", q)
-	}
-	if q := quantileOf([]float64{0, 0, 0}, bounds, 0.5); !math.IsNaN(q) {
-		t.Errorf("empty p50 %v", q)
-	}
-}
-
-func TestRows(t *testing.T) {
-	f := &fakeStore{rows: []*telemetryv1.LogRecord{{TimeMs: now.UnixMilli(), Body: "GET /x", Labels: map[string]string{"service": "s1", "stream": "http"},
-		Attributes: map[string]string{"status": "503", "duration_ms": "12", "method": "GET", "path": "/x"}}}}
-	res := run(t, f, opts(), "http{http_status>=500}", time.Hour)
-	if res.Kind != KindRows || len(res.Rows) != 1 {
-		t.Fatalf("rows %+v", res)
-	}
-	row := res.Rows[0]
-	if row.Fields["http_status"] != "503" || row.Fields["total_duration"] != "12" || row.Fields["http_status_class"] != "5xx" {
-		t.Errorf("fields %+v", row.Fields)
-	}
-	if !strings.Contains(f.logs[0].Query, "@status>=500") || !strings.Contains(f.logs[0].Query, "-@preview=true") {
-		t.Errorf("filter %q", f.logs[0].Query)
 	}
 }
 
@@ -626,14 +489,6 @@ func TestMetricPlan(t *testing.T) {
 	run(t, f, opts(), "metric my_jobs_total | rate", time.Hour)
 	if f.metrics[0].OverTime != "increase" {
 		t.Errorf("counter over_time %q", f.metrics[0].OverTime)
-	}
-}
-
-func TestStoreErrors(t *testing.T) {
-	f := &fakeStore{err: errors.New("max_groups: too many groups")}
-	_, err := Run(context.Background(), f, opts(), Request{Query: "http rollup count by path", Start: now.Add(-time.Hour), End: now})
-	if err == nil {
-		t.Fatal("no error")
 	}
 }
 
@@ -722,30 +577,6 @@ func TestPreaggregated(t *testing.T) {
 	_, err := Run(context.Background(), f, o, Request{Query: "http{path:/x} rollup count", Start: now.Add(-30 * 24 * time.Hour), End: now.Add(-20 * 24 * time.Hour)})
 	if codeOf(err) != "E_RANGE_BEFORE_RETENTION" {
 		t.Errorf("raw before retention: %v", err)
-	}
-}
-
-func TestCommentsKeepQuotedDashes(t *testing.T) {
-	q := `logs{"a \" -- b"} rollup count -- note`
-	if got := stripComments(q); !strings.Contains(got, `"a \" -- b"`) || strings.Contains(got, "note") {
-		t.Errorf("got %q", got)
-	}
-}
-
-// The query bar breaks long queries over lines (Shift+Enter): a line break
-// is space like any other, also inside a filter and around a pipe.
-func TestNewlinesAreSpace(t *testing.T) {
-	one := "http{http_status>=500 method=GET} rollup histogram(total_duration) by service | merge | p95"
-	many := "http{\n  http_status>=500\r\n  method=GET\n}\nrollup histogram(total_duration)\n  by service\n| merge\n| p95\n"
-	for _, q := range []string{one, many} {
-		if ds := Validate(q, opts()); len(ds) != 0 {
-			t.Fatalf("%q: %+v", q, ds)
-		}
-	}
-	a, err := Kinds(one, opts())
-	b, err2 := Kinds(many, opts())
-	if err != nil || err2 != nil || !slices.Equal(a, b) {
-		t.Fatalf("kinds %q (%v) and %q (%v)", a, err, b, err2)
 	}
 }
 

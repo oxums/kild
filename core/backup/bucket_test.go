@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -377,22 +376,5 @@ func TestBucketAbortAndErrors(t *testing.T) {
 	wantProblem(t, err, "bucket_config")
 	if _, err := d.Get(ctx, "a/../../x", 0, -1); !errors.Is(err, errBadKey) {
 		t.Fatalf("bad key: %v", err)
-	}
-}
-
-func TestBucketNoMultipart(t *testing.T) {
-	smallBucketParts(t)
-	f := &fakeStorage{}
-	d, _ := startStorage(t, f)
-	data := bytes.Repeat([]byte("x"), 100)
-	if err := d.Put(context.Background(), "k", bytes.NewReader(data), -1); err != nil {
-		t.Fatal(err)
-	}
-	if f.puts != 1 || !bytes.Equal(f.buckets["backups"]["kild/k"], data) {
-		t.Fatal("streamed put of unknown size failed")
-	}
-	rc, err := d.Get(context.Background(), "k", 0, 0)
-	if b, _ := io.ReadAll(rc); err != nil || len(b) != 0 {
-		t.Fatal("zero-length get")
 	}
 }

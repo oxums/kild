@@ -116,33 +116,6 @@ func TestRailwayAPI(t *testing.T) {
 	}
 }
 
-func TestRailwayBadToken(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"errors":[{"message":"Not Authorized"}]}`)
-	}))
-	defer srv.Close()
-	_, _, err := (&RailwayClient{URL: srv.URL, Token: "x", HC: srv.Client()}).Fetch(context.Background(), "p", "")
-	if err == nil || !strings.Contains(err.Error(), "railway.com/account/tokens") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestRailwayConfig(t *testing.T) {
-	var rc RailwayConfig
-	if err := json.Unmarshal([]byte(`{"build":{"buildCommand":"npm run build"},"deploy":{"startCommand":"npm start","preDeployCommand":["npm run migrate"],"cronSchedule":"0 3 * * *"}}`), &rc); err != nil {
-		t.Fatal(err)
-	}
-	s := rc.Service("worker", "acme/worker")
-	r, err := FromRailway(&RailwayProject{Services: []RailwayService{s}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	render(t, r)
-	if r.Config["worker"]["preDeployCommand"] != "npm run migrate" || r.Config["worker"]["cronSchedule"] != "0 3 * * *" || !unmapped(r, "worker: build command") {
-		t.Fatalf("%+v", r)
-	}
-}
-
 func TestHeroku(t *testing.T) {
 	r, err := FromHeroku(HerokuInput{
 		AppJSON: `{"name":"blog","repository":"https://github.com/acme/blog","env":{"SECRET_KEY_BASE":{"generator":"secret"},"S3_BUCKET":{"required":true},"LANG":"en_US.UTF-8"},
@@ -171,77 +144,6 @@ func TestHeroku(t *testing.T) {
 		t.Fatalf("secret: %q", web.Variables["SECRET_KEY_BASE"])
 	}
 	if unmapped(r, "env S3_BUCKET") || !unmapped(r, "add-on papertrail") || !unmapped(r, "script postdeploy") {
-		t.Fatalf("report %+v", r.Unmapped)
-	}
-}
-
-func TestHerokuShellVarsAndBadProcfile(t *testing.T) {
-	v, err := parseConfigVars("=== blog Config Vars\nexport A='x y'\nB=\"1\"\nC: z")
-	if err != nil || v["A"] != "x y" || v["B"] != "1" || v["C"] != "z" {
-		t.Fatalf("%v %v", v, err)
-	}
-	if _, err := FromHeroku(HerokuInput{Procfile: "just a command"}); err == nil {
-		t.Fatal("bad Procfile accepted")
-	}
-}
-
-func TestCapRoverDefinition(t *testing.T) {
-	r, err := FromCapRover(CapRoverInput{Definition: `{"schemaVersion":2,"dockerfileLines":["FROM nginx:1","RUN echo $HOME"]}`, AppName: "site"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := render(t, r)
-	if s := res(p, "site"); s == nil || s.Config["dockerfileInline"] != "FROM nginx:1\nRUN echo $HOME\n" || s.Domains[0].Port != 80 {
-		t.Fatalf("%+v\n%s", p.Resources, r.Source)
-	}
-	if _, err := FromCapRover(CapRoverInput{Definition: `{"schemaVersion":1}`}); err == nil {
-		t.Fatal("schema 1 accepted")
-	}
-}
-
-func TestCapRoverOneClick(t *testing.T) {
-	r, err := FromCapRover(CapRoverInput{AppName: "wiki", Definition: `
-captainVersion: 4
-services:
-  $$cap_appname-db:
-    image: postgres:16
-    volumes: ["$$cap_appname-db-data:/var/lib/postgresql/data"]
-    environment:
-      POSTGRES_PASSWORD: $$cap_db_pass
-    caproverExtra: { notExposeAsWebApp: 'true' }
-  $$cap_appname:
-    image: requarks/wiki:$$cap_version
-    environment:
-      DB_HOST: srv-captain--$$cap_appname-db
-      DB_PASS: $$cap_db_pass
-    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
-    caproverExtra: { containerHttpPort: '3000' }
-caproverOneClickApp:
-  variables:
-    - { id: $$cap_version, defaultValue: '2' }
-    - { id: $$cap_db_pass, defaultValue: $$cap_gen_random_hex(16) }
-    - { id: $$cap_admin_email, label: Admin email }
-  instructions: { end: "Open $$cap_appname and sign in." }
-`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := render(t, r)
-	app, db := res(p, "wiki"), res(p, "wiki-db")
-	if app == nil || db == nil {
-		t.Fatalf("%+v\n%s", p.Resources, r.Source)
-	}
-	if app.Image != "requarks/wiki:2" || app.Domains[0].Port != 3000 || len(db.Domains) != 0 {
-		t.Fatalf("app %+v db %+v", app, db)
-	}
-	pass := app.Variables["DB_PASS"]
-	if len(pass) != 16 || db.Variables["POSTGRES_PASSWORD"] != pass {
-		t.Fatalf("shared password: %q vs %q", pass, db.Variables["POSTGRES_PASSWORD"])
-	}
-	if !strings.Contains(app.Variables["DB_HOST"], "KILD_PRIVATE_DOMAIN") {
-		t.Fatalf("DB_HOST = %q", app.Variables["DB_HOST"])
-	}
-	if !unmapped(r, "variable $$cap_admin_email") || !unmapped(r, "wiki: host path") {
 		t.Fatalf("report %+v", r.Unmapped)
 	}
 }

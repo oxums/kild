@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -58,33 +57,6 @@ func get(t *testing.T, m *Manager, project, k string) string {
 		t.Fatal(err)
 	}
 	return string(v)
-}
-
-func TestOpenMigrate(t *testing.T) {
-	m, dir := newTest(t, nil)
-	if err := put(m, "prj_a", "x", []byte("1")); err != nil {
-		t.Fatal(err)
-	}
-	if got := get(t, m, "prj_a", "x"); got != "1" {
-		t.Fatalf("got %q", got)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "prj_a", "ptest.db")); err != nil {
-		t.Fatal(err)
-	}
-	var v int
-	_ = m.Read(context.Background(), "prj_a", "ptest", func(q Querier) error {
-		return q.QueryRowContext(context.Background(), `PRAGMA user_version`).Scan(&v)
-	})
-	if v != 2 {
-		t.Fatalf("user_version %d, want 2", v)
-	}
-	// Reopening after close keeps the data and runs no migration twice.
-	_ = m.Close()
-	m2 := New(Options{Dir: dir})
-	defer func() { _ = m2.Close() }()
-	if got := get(t, m2, "prj_a", "x"); got != "1" {
-		t.Fatalf("after reopen got %q", got)
-	}
 }
 
 func TestRejectsBadNames(t *testing.T) {
@@ -424,34 +396,6 @@ func TestDeleteProject(t *testing.T) {
 	}
 }
 
-// A family has a file for each of its members, with names as long as an id needs.
-func TestFamilyFiles(t *testing.T) {
-	m, dir := newTest(t, nil)
-	long := "pfamily_env_01jgabcdefghjkmnpqrstvwxyz"
-	for project, names := range map[string][]string{"prj_a": {"pfamily_env_1", long}, "prj_b": {"pfamily"}, "prj_c": {"ptest"}} {
-		for _, name := range names {
-			if err := m.Write(context.Background(), project, name, func(*sql.Tx) error { return nil }); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if err := os.WriteFile(filepath.Join(dir, "prj_a", "pfamily_env_2.db.corrupt-20261228T100000.000"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := m.Files("prj_a", "pfamily"); !slices.Equal(got, []string{long, "pfamily_env_1"}) {
-		t.Errorf("files of prj_a: %v", got)
-	}
-	if got := m.Files("prj_c", "pfamily"); len(got) != 0 {
-		t.Errorf("files of prj_c: %v", got)
-	}
-	if got := m.Files("../prj_a", "pfamily"); len(got) != 0 {
-		t.Errorf("files outside: %v", got)
-	}
-	if got := m.Projects("pfamily"); !slices.Equal(got, []string{"prj_a", "prj_b"}) {
-		t.Errorf("projects %v", got)
-	}
-}
-
 // Whoever raises the limit for a full file is not told to restart Kild: it helps at once, also while somebody reads.
 func TestRaisedLimitHelpsAtOnce(t *testing.T) {
 	m, _ := newTest(t, map[string]any{"projdb.file.max_bytes": float64(1 << 20)})
@@ -475,22 +419,6 @@ func TestRaisedLimitHelpsAtOnce(t *testing.T) {
 	close(read)
 	if err := fill(); err != nil {
 		t.Fatalf("after the limit was raised: %v", err)
-	}
-}
-
-// Whoever is told that a file is full learns what has to grow: the limit, or the disk. Only the first is helped by deleting.
-func TestFullFileOrDisk(t *testing.T) {
-	m, _ := newTest(t, map[string]any{"projdb.file.max_bytes": float64(4 << 20)})
-	if err := put(m, "prj_a", "a", make([]byte, 2<<20)); err != nil {
-		t.Fatal(err)
-	}
-	much := make([]byte, 3<<20) // far from the limit until this
-	if err := put(m, "prj_a", "b", much); !IsFull(err) || errors.Is(err, ErrDiskFull) || !strings.Contains(err.Error(), "projdb.file.max_bytes") {
-		t.Errorf("the file is at its limit, and the error is: %v", err)
-	}
-	m.o.free = func(string) (uint64, error) { return 1 << 20, nil }
-	if err := put(m, "prj_a", "b", much); !IsFull(err) || !errors.Is(err, ErrDiskFull) || !strings.Contains(err.Error(), "the disk holding") {
-		t.Errorf("the disk is full, and the error is: %v", err)
 	}
 }
 

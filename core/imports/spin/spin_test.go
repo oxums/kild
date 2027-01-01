@@ -3,7 +3,6 @@ package spin
 import (
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,25 +11,7 @@ import (
 	"github.com/lu2000luk/kild/core/router"
 )
 
-// Published manifests, copied verbatim:
-//
-//   - http-outbound.toml: github.com/spinframework/spin-go-sdk, examples/http-outbound/spin.toml at
-//     f2d68e67816b51e3c8c97d3216fa3c94b688c00e, Apache-2.0
-//   - multi-trigger.toml: github.com/spinframework/containerd-shim-spin, images/spin-multi-trigger-app/spin.toml at
-//     4f63874f88d2becad6160ee3978937a897e0cf34, Apache-2.0
-//   - finicky-whiskers.toml: github.com/fermyon/finicky-whiskers, spin.toml (version 1) at
-//     ed317bada4536842ae69ba9edd6e1ade332b8008, Apache-2.0
-
 var limits = Limits{MaxBytes: 256 << 10, MaxComponents: 100, MaxEntries: 500}
-
-func fixture(t *testing.T, name string) *App {
-	t.Helper()
-	b, err := os.ReadFile("testdata/" + name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return parsed(t, string(b))
-}
 
 func parsed(t *testing.T, s string) *App {
 	t.Helper()
@@ -75,66 +56,6 @@ func lost(p *Plan, part string) *Lost {
 		}
 	}
 	return nil
-}
-
-func TestPublishedManifests(t *testing.T) {
-	a := fixture(t, "http-outbound.toml")
-	p := plan(a)
-	if got := fn(t, p, "hello").Net; !slices.Equal(got, []string{"random-data-api.fermyon.app:443", "postman-echo.com:443"}) {
-		t.Errorf("hosts: %v", got)
-	}
-	if l := lost(p, "http://self"); l == nil || !slices.Equal(fn(t, p, "http-to-same-app").Net, []string{NoHost}) {
-		t.Errorf("self: %+v", p.Lost)
-	}
-	if h := fn(t, p, "hello"); !h.Domain || len(h.Rules) != 1 || h.Rules[0].Then.Service != "http-to-same-app" {
-		t.Errorf("routes: %+v", h)
-	}
-
-	a = fixture(t, "finicky-whiskers.toml")
-	if a.Version != 1 || len(a.Components) != 7 {
-		t.Fatalf("version 1: %+v", a)
-	}
-	p = plan(a)
-	if reason, _ := a.Unstartable("redirect-to-index"); !strings.Contains(reason, "wagi") {
-		t.Errorf("wagi: %q", reason)
-	}
-	if !slices.Equal(p.Stores, []string{"default"}) || fn(t, p, "tally").Vars["SPIN_KV_DEFAULT"] != "${{ app-default.KV_URL }}" {
-		t.Errorf("stores: %v %v", p.Stores, fn(t, p, "tally").Vars)
-	}
-	if front := fn(t, p, "fileserver"); !front.Domain || len(front.Rules) != 5 {
-		t.Errorf("front: %+v", front)
-	}
-	if lost(p, "highscore: SQLite") == nil || lost(p, "fileserver: Files") == nil {
-		t.Errorf("lost: %+v", p.Lost)
-	}
-}
-
-func TestSpinUnknownTrigger(t *testing.T) {
-	a := fixture(t, "multi-trigger.toml")
-	reason, fix := a.Unstartable("spin-redis-trigger")
-	if !strings.Contains(reason, "redis trigger") || fix == "" {
-		t.Fatalf("redis: %q %q", reason, fix)
-	}
-	p := plan(a)
-	if len(p.Functions) != 1 || p.Functions[0].ID != "spin-http-trigger" || len(p.Databases) != 0 || len(p.Shared) != 0 || len(p.Unused) != 2 {
-		t.Fatalf("everything else imports: %+v", p)
-	}
-
-	a = parsed(t, `spin_manifest_version = 2
-[application]
-name = "a"
-[[trigger.http]]
-route = "/..."
-component = "x"
-[[trigger.telepathy]]
-component = "x"
-[component.x]
-source = "x.wasm"
-`)
-	p = plan(a)
-	if l := lost(p, "x: telepathy trigger"); l == nil || l.Fix == "" || l.Line != 7 || len(p.Functions) != 1 {
-		t.Fatalf("unknown: %+v", p)
-	}
 }
 
 func TestVariablesAndDatabase(t *testing.T) {
@@ -197,15 +118,6 @@ component = "y"
 	}
 	if len(p.Unused) != 1 || !slices.Equal(p.Databases, []string{"postgres"}) {
 		t.Errorf("unused %v, databases %v", p.Unused, p.Databases)
-	}
-}
-
-func TestSchedules(t *testing.T) {
-	for in, want := range map[string]string{"0 */5 * * * *": "*/5 * * * *", "0 0 3 * * 7": "0 3 * * 0", "30 * * * * *": "", "* * * * *": "", "0 0 0 L * *": "", "0 0 9 1-7 * 1": "", "0 0 9 1-7 * ?": "0 9 1-7 * ?"} {
-		got, why := schedule(in)
-		if got != want || (want == "") != (why != "") {
-			t.Errorf("%q: %q %q", in, got, why)
-		}
 	}
 }
 

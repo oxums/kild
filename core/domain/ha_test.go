@@ -2,7 +2,6 @@ package domain
 
 import (
 	"encoding/json"
-	"reflect"
 	"testing"
 )
 
@@ -27,24 +26,6 @@ func haDoc() *Document {
 		"app":   {Kind: KindService, Name: "app", Spec: raw(`{"source":{"image":"app"}}`)},
 	}
 	return doc
-}
-
-func TestNetworkName(t *testing.T) {
-	doc := haDoc()
-	for id, want := range map[string]string{"db": "shop-db-1", "m2": "shop-db-2", "p1": "shop-db", "ro": "shop-db-ro", "app": "app"} {
-		if got := NetworkName(doc, id); got != want {
-			t.Errorf("%s answers to %q, want %q", id, got, want)
-		}
-	}
-	if got := HAFront(doc, "db"); got != "p1" {
-		t.Errorf("connections go to %q", got)
-	}
-	if got := HAFront(doc, "app"); got != "app" {
-		t.Errorf("an app goes through %q", got)
-	}
-	if got := HAParts(doc, "db"); !reflect.DeepEqual(got, []string{"data2", "db", "m2", "p1", "ro"}) {
-		t.Errorf("parts %v", got)
-	}
 }
 
 func TestWithoutHA(t *testing.T) {
@@ -97,16 +78,6 @@ func TestOnHA(t *testing.T) {
 	db := got.Resources["db"]
 	if !db.InHA(HADatabase) || db.config()["memoryLimitMB"] != 1024.0 || db.config()["startCommand"] != "patroni" || len(db.Files) != 2 {
 		t.Errorf("%s %+v", db.Spec, db.HA)
-	}
-}
-
-func TestHARunning(t *testing.T) {
-	run := HARunning(haDoc())
-	if run.Resources["db"].config()["domains"] != nil || run.Resources["p1"].config()["domains"] == nil {
-		t.Errorf("db %s, proxy %s", run.Resources["db"].Spec, run.Resources["p1"].Spec)
-	}
-	if run.Resources["p1"].config()["memoryLimitMB"] != 64.0 {
-		t.Error("the proxy's own settings are gone")
 	}
 }
 

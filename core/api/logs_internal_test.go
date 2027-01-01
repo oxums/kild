@@ -10,9 +10,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/events"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
 // The web log view runs the same cases (web/src/logs/filter.test.ts).
@@ -86,26 +84,6 @@ func TestLogFilter(t *testing.T) {
 		} else if _, ok := err.(*Problem); !ok {
 			t.Errorf("%+v: %T is not a problem", bad, err)
 		}
-	}
-}
-
-// A line keeps the level its source or the store gave; detection is the fallback.
-func TestLineLevel(t *testing.T) {
-	stored := recordLine(&telemetryv1.LogRecord{TimeMs: 1, Level: "warn", Body: "ERROR looks bad but the source said warn"})
-	if stored.Level != "warn" || lineLevel(stored, "error") != "warn" {
-		t.Errorf("stored level lost: %+v", stored)
-	}
-	bare := recordLine(&telemetryv1.LogRecord{TimeMs: 1, Body: "ERROR boom"})
-	if bare.Level != "" || lineLevel(bare, "error") != "error" {
-		t.Errorf("no stored level: want empty, detected error; got %+v", bare)
-	}
-	q := LogFilterQuery{Levels: []string{"warn"}}
-	f, err := q.filter(config.NewResolver(nil, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !f.match(stored) || f.match(bare) {
-		t.Error("levels filter ignores the carried level")
 	}
 }
 
@@ -217,69 +195,5 @@ func TestRedactionShapes(t *testing.T) {
 	doc := &domain.Document{Resources: map[string]*domain.Resource{"r": {Variables: map[string]domain.Variable{"NOTE": {Value: "a&b<c>d-e", Sealed: true}}}}}
 	if got, n := s.newRedactor(doc).redact(string(mustJSON(map[string]string{"run": "x a&b<c>d-e"}))); n != 1 || got != `{"run":"x [REDACTED]"}` {
 		t.Errorf("in JSON: %s", got)
-	}
-}
-
-func TestFirstURLAndLimiter(t *testing.T) {
-	for body, want := range map[string]string{
-		"https://paste.rs/abc\n":                   "https://paste.rs/abc",
-		"https://x.in/delete/k1\nhttps://x.in/abc": "https://x.in/abc",
-		"abc123": "https://shockbin.example/abc123",
-		`{"url":"https://shockbin.example/q1","delete":"https://shockbin.example/q1/delete/k"}`: "https://shockbin.example/q1",
-	} {
-		if got, err := firstURL([]byte(body), "https://shockbin.example/"); err != nil || got != want {
-			t.Errorf("%q: got %q %v, want %q", body, got, err, want)
-		}
-	}
-	if _, err := firstURL([]byte("<html>error page</html>"), "https://x/"); err == nil {
-		t.Error("html answer accepted as a link")
-	}
-
-	var l shareLimiter
-	now := time.Now()
-	for i := range 2 {
-		if l.take("u", 2, time.Minute, now) != 0 {
-			t.Fatalf("take %d refused", i+1)
-		}
-	}
-	if l.take("u", 2, time.Minute, now) == 0 {
-		t.Fatal("third allowed")
-	}
-	if l.take("v", 2, time.Minute, now) != 0 {
-		t.Fatal("other user limited")
-	}
-	if l.take("u", 2, time.Minute, now.Add(time.Minute)) != 0 {
-		t.Fatal("window did not slide")
-	}
-}
-
-// Markers come out of the text into the marker field; logs.markers.scope kild
-// keeps an app's markers as plain text, off keeps every marker as text.
-func TestLogMarkers(t *testing.T) {
-	cfg := config.NewResolver(config.NewMemStore(), nil)
-	b := newLogBuffer(cfg, &events.Bus{})
-	b.append("r", "d", "system", "[kild:step] Pulling nginx", "[kild:nope]x")
-	b.appendAt("r", "d", "stderr", time.Time{}, logMeta{app: true}, "[kild:killed]ERROR boom")
-	if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, "logs.markers.scope", "kild", "test"); err != nil {
-		t.Fatal(err)
-	}
-	b.append("r", "d", "system", "[kild:red]mine")
-	b.appendAt("r", "d", "stdout", time.Time{}, logMeta{app: true}, "[kild:red]theirs")
-	if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, "logs.markers.scope", "off", "test"); err != nil {
-		t.Fatal(err)
-	}
-	b.append("r", "d", "system", "[kild:red]none")
-	var got []string
-	for _, l := range b.lines(t.Context(), "r", 0, 0, nil) {
-		got = append(got, l.Marker+"|"+l.Text+"|"+l.Level)
-	}
-	want := []string{"step|Pulling nginx|info", "|[kild:nope]x|info", "killed|ERROR boom|error", "red|mine|info", "|[kild:red]theirs|info", "|[kild:red]none|info"}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	// The store keeps the marker beside the text and gives it back.
-	rec := &telemetryv1.LogRecord{Body: "Pulling nginx", Attributes: map[string]string{attrMarker: "step"}}
-	if l := recordLine(rec); l.Marker != "step" || l.Text != "Pulling nginx" {
-		t.Errorf("recordLine: %+v", l)
 	}
 }

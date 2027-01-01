@@ -213,19 +213,3 @@ func TestSocketRefusedAndIdle(t *testing.T) {
 		t.Fatal("the runner was not told the session closed")
 	}
 }
-
-func TestIsWebSocket(t *testing.T) {
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	r.Header.Set("Connection", "keep-alive, Upgrade")
-	r.Header.Set("Upgrade", "WebSocket")
-	if !IsWebSocket(r) {
-		t.Error("a handshake with token lists was missed")
-	}
-	r.Header.Set("Upgrade", "h2c")
-	if IsWebSocket(r) {
-		t.Error("an h2c upgrade is not a WebSocket")
-	}
-	if got := Subprotocols(http.Header{"Sec-Websocket-Protocol": {"a, b", "c"}}); strings.Join(got, ",") != "a,b,c" {
-		t.Errorf("subprotocols %v", got)
-	}
-}

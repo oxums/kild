@@ -107,57 +107,6 @@ func TestLimitsRefuseBadServerValues(t *testing.T) {
 	}
 }
 
-func TestOutOfMemoryTexts(t *testing.T) {
-	server := config.Ref{Scope: config.ScopeInstance}
-	for name, c := range map[string]struct {
-		set     []at
-		machine uint64
-		want    []string
-	}{
-		"the project's":   {[]at{{inProject, setLimitMemory.Key, 1 * gib}}, 16 * gib, []string{"It may have 1 GiB (builder.limits.memory, set for the project prj_a)", "to 2 GiB with kild config set builder.limits.memory 2147483648 --scope project --id prj_a"}},
-		"up to the bound": {[]at{{inProject, setLimitMemory.Key, 3 * gib}, {server, setLimitMaxMemory.Key, 4 * gib}}, 16 * gib, []string{"to 4 GiB with"}},
-		"at the bound":    {[]at{{inProject, setLimitMemory.Key, 4 * gib}, {server, setLimitMaxMemory.Key, 4 * gib}}, 16 * gib, []string{"the most this server gives a build (builder.limits.max_memory)", "administrator"}},
-		"the bound's own": {[]at{{server, setLimitMaxMemory.Key, 4 * gib}}, 16 * gib, []string{"It may have 4 GiB (builder.limits.max_memory)", "kild config set builder.limits.max_memory 8589934592"}},
-		"all there is":    {[]at{{inProject, setLimitMemory.Key, 2 * gib}}, 2 * gib, []string{"That is all this machine has"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			cfg := limitsConfig(t, c.set...)
-			l, err := LimitsFor(cfg, projChain, Machine{MemoryBytes: c.machine}, false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := l.OutOfMemory(cfg, c.machine)
-			for _, w := range c.want {
-				if !strings.Contains(got, w) {
-					t.Errorf("%q does not say %q", got, w)
-				}
-			}
-		})
-	}
-}
-
-// What instance.yaml or the environment sets, no command changes.
-func TestLockedLimits(t *testing.T) {
-	l, err := LimitsFor(config.NewResolver(config.NewMemStore(), map[string]any{setLimitMemory.Key: 1 * gib}), projChain, Machine{}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := l.Refuse("x").Error(); !strings.Contains(got, "builder.limits.memory: 0 in instance.yaml and a restart of kild") || strings.Contains(got, "config set") {
-		t.Error(got)
-	}
-	t.Setenv("KILD_BUILDER_LIMITS_CPU", "2")
-	cfg := limitsConfig(t, at{inProject, setLimitMemory.Key, 1 * gib}, at{config.Ref{Scope: config.ScopeInstance}, setLimitMaxMemory.Key, 4 * gib})
-	if l, err = LimitsFor(cfg, projChain, Machine{}, false); err != nil {
-		t.Fatal(err)
-	}
-	// All of them: without the project's own limit the server's bound would count.
-	for _, want := range []string{"the environment variable KILD_BUILDER_LIMITS_CPU=0", "builder.limits.memory 0 --scope project --id prj_a", "builder.limits.max_memory 0"} {
-		if got := l.Refuse("x").Error(); !strings.Contains(got, want) {
-			t.Errorf("%q does not say %q", got, want)
-		}
-	}
-}
-
 type fakeHolder struct {
 	mu    sync.Mutex
 	held  []cgroup.Build

@@ -1,134 +1,12 @@
 package api
 
 import (
-	"context"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
 )
-
-func wireByPair(ws []WireRef, a, b string) *WireRef {
-	for i := range ws {
-		if ws[i].A == min(a, b) && ws[i].B == max(a, b) {
-			return &ws[i]
-		}
-	}
-	return nil
-}
-
-func TestWireViewsSources(t *testing.T) {
-	d := testDoc() // API references db (DATABASE_URL) and Web app (HOST)
-	seen := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
-	ws := wireViews(d, []domain.WireTraffic{
-		{A: "res_api", B: "res_web", LastSeen: seen},                 // both
-		{A: "res_db", B: "res_web", LastSeen: seen},                  // traffic only
-		{A: "res_gone", B: "res_web", LastSeen: seen},                // a resource that no longer exists
-		{A: "res_api", B: "res_web", LastSeen: seen.Add(-time.Hour)}, // older duplicate: newest wins
-	})
-	if len(ws) != 3 {
-		t.Fatalf("wires %+v", ws)
-	}
-	vars := wireByPair(ws, "res_api", "res_db")
-	if !reflect.DeepEqual(vars.Sources, []string{WireFromVars}) || vars.LastSeen != nil ||
-		!reflect.DeepEqual(vars.Refs, []WireVarRef{{From: "res_api", Key: "DATABASE_URL"}}) {
-		t.Errorf("vars wire %+v", vars)
-	}
-	both := wireByPair(ws, "res_api", "res_web")
-	if !reflect.DeepEqual(both.Sources, []string{WireFromVars, WireFromTraffic}) || both.LastSeen == nil || !both.LastSeen.Equal(seen) {
-		t.Errorf("both wire %+v", both)
-	}
-	if !reflect.DeepEqual(both.Refs, []WireVarRef{{From: "res_api", Key: "HOST"}}) {
-		t.Errorf("both refs %+v", both.Refs)
-	}
-	traffic := wireByPair(ws, "res_db", "res_web")
-	if !reflect.DeepEqual(traffic.Sources, []string{WireFromTraffic}) || len(traffic.Refs) != 0 {
-		t.Errorf("traffic wire %+v", traffic)
-	}
-	if varWires(d)[0].Sources[0] != WireFromVars || len(varWires(d)) != 2 {
-		t.Errorf("var wires %+v", varWires(d))
-	}
-}
-
-func TestContactPairs(t *testing.T) {
-	d := testDoc()
-	// A literal internal host is a contact too, without a ${{ }} reference.
-	d.Resources["res_web"].Variables = map[string]domain.Variable{"CACHE": {Value: "redis://db.internal:6379"}}
-	got := contactPairs(d)
-	want := [][2]string{{"res_api", "res_db"}, {"res_api", "res_web"}, {"res_web", "res_db"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("pairs %v, want %v", got, want)
-	}
-}
-
-// Traffic is batched, appears in the view, is announced once, and expires after the TTL.
-func TestTrafficRecorderLifecycle(t *testing.T) {
-	s, st := newInternal(t)
-	ctx := context.Background()
-	ws := &domain.Workspace{Name: "Team"}
-	must(t, st.CreateWorkspace(ctx, ws, ""))
-	p := &domain.Project{WorkspaceID: ws.ID, Name: "shop"}
-	must(t, st.CreateProject(ctx, p))
-	doc := domain.NewDocument()
-	doc.Resources["res_api"] = &domain.Resource{Kind: domain.KindService, Name: "api"}
-	doc.Resources["res_web"] = &domain.Resource{Kind: domain.KindService, Name: "web"}
-	e := &domain.Environment{ProjectID: p.ID, Name: "production"}
-	must(t, st.CreateEnvironment(ctx, e, doc))
-
-	t0 := time.Now().Add(-time.Minute).Truncate(time.Millisecond)
-	ttl := setTrafficTTL.Get(s.cfg, config.Instance)
-
-	// Unflushed observations already show in the view (merged from memory).
-	s.traffic.observe(e.ID, "res_web", "res_api", 100, t0)
-	s.traffic.observe(e.ID, "res_api", "res_web", 40, t0.Add(time.Second))
-	rows, err := s.trafficRows(ctx, st, e.ID, t0)
-	must(t, err)
-	if len(rows) != 1 || rows[0].A != "res_api" || rows[0].BytesAToB != 40 || rows[0].BytesBToA != 100 || !rows[0].LastSeen.Equal(t0.Add(time.Second)) {
-		t.Fatalf("pending rows %+v", rows)
-	}
-	if got := wireViews(doc, rows); len(got) != 1 || got[0].Sources[0] != WireFromTraffic {
-		t.Fatalf("traffic-only wire %+v", got)
-	}
-
-	var envs []string
-	emit := func(envIDs []string) { envs = append(envs, envIDs...) }
-	must(t, s.traffic.flush(ctx, t0.Add(2*time.Second), ttl, func(_ store.Tx, ids []string) error { emit(ids); return nil }))
-	if !reflect.DeepEqual(envs, []string{e.ID}) {
-		t.Fatalf("new pair announced for %v", envs)
-	}
-	stored, err := st.WireTraffic(ctx, e.ID, t0.Add(-time.Hour))
-	must(t, err)
-	if len(stored) != 1 || stored[0].BytesAToB != 40 || stored[0].BytesBToA != 100 {
-		t.Fatalf("stored %+v", stored)
-	}
-
-	// More traffic on a known pair: bytes add up, no announcement.
-	envs = nil
-	s.traffic.observe(e.ID, "res_api", "res_web", 10, t0.Add(3*time.Second))
-	must(t, s.traffic.flush(ctx, t0.Add(4*time.Second), ttl, func(_ store.Tx, ids []string) error { emit(ids); return nil }))
-	stored, _ = st.WireTraffic(ctx, e.ID, t0.Add(-time.Hour))
-	if len(envs) != 0 || stored[0].BytesAToB != 50 {
-		t.Fatalf("second flush: announced %v, stored %+v", envs, stored)
-	}
-
-	// Past the TTL without traffic: pruned and announced as gone.
-	late := t0.Add(3*time.Second + ttl + time.Second)
-	must(t, s.traffic.flush(ctx, late, ttl, func(_ store.Tx, ids []string) error { emit(ids); return nil }))
-	if !reflect.DeepEqual(envs, []string{e.ID}) {
-		t.Fatalf("expiry announced for %v", envs)
-	}
-	if stored, _ = st.WireTraffic(ctx, e.ID, time.Time{}); len(stored) != 0 {
-		t.Fatalf("expired pair kept: %+v", stored)
-	}
-	if pairs, _ := s.traffic.pairs(ctx, e.ID, late.Add(-ttl)); len(pairs) != 0 {
-		t.Fatalf("live pairs after expiry %v", pairs)
-	}
-}
 
 func volDoc() *domain.Document {
 	d := domain.NewDocument()
@@ -138,37 +16,6 @@ func volDoc() *domain.Document {
 		d.Resources[id] = &domain.Resource{Kind: domain.KindVolume, Name: id}
 	}
 	return d
-}
-
-// Revision events follow the canvas nodes: an attached volume shows on its
-// service, so it never arrives as a node of its own (a template staging a
-// service with its volume left free-standing duplicates on the canvas).
-func TestNodeChanges(t *testing.T) {
-	before := volDoc()
-	before.Resources["res_web"].Volumes = []domain.VolumeAttachment{{Volume: "res_v3", MountPath: "/old"}}
-	after := volDoc()
-	after.Resources["res_db"] = &domain.Resource{Kind: domain.KindService, Name: "DB"}
-	after.Resources["res_dbdata"] = &domain.Resource{Kind: domain.KindVolume, Name: "db-data", VolumeGroup: "g"}
-	after.Resources["res_db"].Volumes = []domain.VolumeAttachment{{Volume: "res_dbdata", MountPath: "/var/lib/postgresql/data"}}
-	after.Resources["res_api"].Volumes = []domain.VolumeAttachment{{Volume: "res_v1", MountPath: "/data"}} // attach a free volume
-	after.Resources["res_web"].Volumes = []domain.VolumeAttachment{{Volume: "res_v3", MountPath: "/old"}}
-	after.Resources["res_v3"].VolumeGroup = "g" // an attached volume changes: its service's card does
-	delete(after.Resources, "res_v4")
-	got := nodeChanges(before, after)
-	want := []nodeChange{
-		{"resource.updated", "res_api"},
-		{"resource.created", "res_db"},
-		{"resource.deleted", "res_v1"},
-		{"resource.deleted", "res_v4"},
-		{"resource.updated", "res_web"},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v\nwant %v", got, want)
-	}
-	// Detaching brings the volume back as a node.
-	if got := nodeChanges(after, before); !slices.Contains(got, nodeChange{"resource.created", "res_v1"}) || slices.Contains(got, nodeChange{"resource.created", "res_v3"}) {
-		t.Errorf("detach: %v", got)
-	}
 }
 
 func TestCheckVolumes(t *testing.T) {

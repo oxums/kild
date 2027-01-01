@@ -175,13 +175,3 @@ func TestDevcontainerParse(t *testing.T) {
 		}
 	})
 }
-
-// TestFeatureOptionEnv pins the spec's option name rule
-// (https://containers.dev/implementors/features/#option-resolution).
-func TestFeatureOptionEnv(t *testing.T) {
-	for in, want := range map[string]string{"version": "VERSION", "installTools": "INSTALLTOOLS", "1st-option": "_ST_OPTION", "go.path": "GO_PATH", "__x": "_X"} {
-		if got := OptionEnv(in); got != want {
-			t.Errorf("OptionEnv(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

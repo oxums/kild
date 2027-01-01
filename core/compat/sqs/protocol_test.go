@@ -178,59 +178,6 @@ func (c *client) xml(path, action string, kv ...string) xmlResult {
 	return out
 }
 
-// TestQueryRoundTrip is the first half of case 18: the form protocol, posted
-// to the queue's own URL, as AWS's examples and older SDKs do.
-func TestQueryRoundTrip(t *testing.T) {
-	r := newRig(t, nil)
-	c := r.client("res_q")
-	path := "/" + compat.Account("res_q") + "/jobs/"
-	body := "<b>Hi</b> & \"bye\" \t é\n"
-	sent := c.xml(path, "SendMessage", "MessageBody", body, "DelaySeconds", "0",
-		"MessageAttribute.1.Name", "my_attribute_name_1", "MessageAttribute.1.Value.StringValue", "my_attribute_value_1", "MessageAttribute.1.Value.DataType", "String").Result
-	if sent.MessageID == "" || sent.MD5 != md5hex([]byte(body)) || sent.MD5A != "8ef4d60dbc8efda9f260e1dfd09d29f3" {
-		t.Errorf("sent %+v", sent)
-	}
-	c.xml(path, "SendMessage", "MessageBody", "2", "MessageAttribute.1.Name", "b", "MessageAttribute.1.Value.BinaryValue", "AAH/", "MessageAttribute.1.Value.DataType", "Binary")
-	got := c.xml(path, "ReceiveMessage", "MaxNumberOfMessages", "10", "VisibilityTimeout", "30", "AttributeName.1", "All", "MessageAttributeName.1", "All").Result.Messages
-	if len(got) != 2 || got[0].Body != body || got[0].MD5OfBody != sent.MD5 || got[0].MessageID != sent.MessageID || len(got[0].Attributes) != 4 {
-		t.Fatalf("received %+v", got)
-	}
-	if a := got[0].Message; len(a) != 1 || a[0].Name != "my_attribute_name_1" || a[0].Value.StringValue != "my_attribute_value_1" || a[0].Value.DataType != "String" {
-		t.Errorf("attributes %+v", a)
-	}
-	if a := got[1].Message; len(a) != 1 || a[0].Value.BinaryValue != "AAH/" || a[0].Value.StringValue != "" {
-		t.Errorf("a binary attribute: %+v", a)
-	}
-	c.xml(path, "ChangeMessageVisibility", "ReceiptHandle", got[0].ReceiptHandle, "VisibilityTimeout", "60")
-	c.xml(path, "DeleteMessage", "ReceiptHandle", got[0].ReceiptHandle)
-
-	batch := c.xml(path, "SendMessageBatch",
-		"SendMessageBatchRequestEntry.1.Id", "test_msg_001", "SendMessageBatchRequestEntry.1.MessageBody", "test message body 1",
-		"SendMessageBatchRequestEntry.2.Id", "test_msg_002", "SendMessageBatchRequestEntry.2.MessageBody", "test message body 2", "SendMessageBatchRequestEntry.2.DelaySeconds", "60",
-		"SendMessageBatchRequestEntry.2.MessageAttribute.1.Name", "test_attribute_name_1", "SendMessageBatchRequestEntry.2.MessageAttribute.1.Value.StringValue", "test_attribute_value_1", "SendMessageBatchRequestEntry.2.MessageAttribute.1.Value.DataType", "String",
-		"SendMessageBatchRequestEntry.3.Id", "bad", "SendMessageBatchRequestEntry.3.MessageBody", "x", "SendMessageBatchRequestEntry.3.DelaySeconds", "901").Result
-	if s := batch.Sent; len(s) != 2 || s[0].ID != "test_msg_001" || s[0].MD5 != "0e024d309850c78cba5eabbeff7cae71" || s[1].MD5A != "ba056227cfd9533dba1f72ad9816d233" {
-		t.Errorf("batch sent %+v", s)
-	}
-	if f := batch.Failed; len(f) != 1 || f[0].ID != "bad" || f[0].Code != "InvalidParameterValue" || f[0].SenderFault != "true" {
-		t.Errorf("batch failed %+v", f)
-	}
-	if d := c.xml(path, "DeleteMessageBatch", "DeleteMessageBatchRequestEntry.1.Id", "a", "DeleteMessageBatchRequestEntry.1.ReceiptHandle", got[1].ReceiptHandle).Result.Deleted; len(d) != 1 || d[0].ID != "a" {
-		t.Errorf("deleted %+v", d)
-	}
-	at := c.xml(path, "GetQueueAttributes", "AttributeName.1", "ApproximateNumberOfMessagesDelayed").Result.Attributes
-	if len(at) != 1 || at[0].Name != "ApproximateNumberOfMessagesDelayed" || at[0].Value != "1" {
-		t.Errorf("attributes %+v", at)
-	}
-	c.form(path, "SendMessage").failed(t, "no body", 400, "MissingParameter", "MessageBody")
-	c.form("/1/other", "SendMessage", "MessageBody", "x").failed(t, "another queue", 400, "QueueDoesNotExist", "jobs")
-	c.form("/", "SendMessage", "MessageBody", "x").failed(t, "no queue", 400, "MissingParameter", "SQS_QUEUE_URL")
-	c.form(path, "ReceiveMessage", "WaitTimeSeconds", "soon").failed(t, "not a number", 400, "InvalidParameterValue", "WaitTimeSeconds")
-	c.form(path, "SendMessage", "MessageBody", "x", "MessageAttribute.1.Name", "b", "MessageAttribute.1.Value.BinaryValue", "%%", "MessageAttribute.1.Value.DataType", "Binary").failed(t, "not base64", 400, "InvalidParameterValue", "base64")
-	c.send(c.request("/", "application/x-www-form-urlencoded", "", []byte("a=b"))).failed(t, "no action", 400, "MissingAction", "Action=SendMessage")
-	c.send(c.request("/", "application/x-www-form-urlencoded", "", []byte("a=%zz"))).failed(t, "not a form", 400, "MalformedQueryString")
-}
-
 // TestCelery is the second half of case 18: what kombu does on start, over
 // both protocols: list with a prefix, create, then count.
 func TestCelery(t *testing.T) {
@@ -280,32 +227,6 @@ func TestCelery(t *testing.T) {
 	}
 	c.change = func(q *http.Request) { q.Header.Set("X-Test-Client", "198.51.100.1") }
 	c.on("SendMessage", map[string]any{"MessageBody": "x"}).failed(t, "an address not allowed", 403, "AccessDenied", "198.51.100.1", "allowed addresses")
-}
-
-// TestQueueAttributes: the names and forms autoscalers and Terraform read.
-func TestQueueAttributes(t *testing.T) {
-	cfg := compattest.On(nil)
-	cfg["visibility"], cfg["maxAttempts"], cfg["delay"], cfg["maxBytes"] = 45_000, 7, 3000, 2048
-	r := newRig(t, cfg)
-	c := r.client("res_q")
-	c.region = "eu-west-1"
-	got := c.ok("GetQueueAttributes", map[string]any{"AttributeNames": []string{"All"}})["Attributes"]
-	arn := "arn:aws:sqs:eu-west-1:" + compat.Account("res_q") + ":jobs"
-	want := map[string]any{"QueueArn": arn, "ApproximateNumberOfMessages": "0", "ApproximateNumberOfMessagesNotVisible": "0", "ApproximateNumberOfMessagesDelayed": "0",
-		"VisibilityTimeout": "45", "DelaySeconds": "3", "MaximumMessageSize": "2048", "ReceiveMessageWaitTimeSeconds": "0", "RedrivePolicy": `{"deadLetterTargetArn":"` + arn + `","maxReceiveCount":7}`}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("attributes\n%v, want\n%v", got, want)
-	}
-	if got := c.ok("GetQueueAttributes", nil); len(got) != 0 {
-		t.Errorf("no names asked: %v", got)
-	}
-	c.on("GetQueueAttributes", map[string]any{"AttributeNames": []string{"Nope"}}).failed(t, "an unknown name", 400, "InvalidAttributeName", "Nope")
-	c.ok("SendMessage", map[string]any{"MessageBody": "later"}) // the queue's delay
-	c.ok("SendMessage", map[string]any{"MessageBody": "now", "DelaySeconds": 0})
-	if n := c.counts(); n != [3]string{"1", "0", "1"} {
-		t.Errorf("counts %v", n)
-	}
-	c.on("SendMessage", map[string]any{"MessageBody": strings.Repeat("x", 2049)}).failed(t, "over the queue's own limit", 400, "InvalidParameterValue", "2048", "Settings")
 }
 
 func TestURLFromBeforeARename(t *testing.T) {

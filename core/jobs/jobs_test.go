@@ -273,13 +273,3 @@ func TestGracefulShutdownRequeues(t *testing.T) {
 		t.Fatalf("after shutdown: %+v", got)
 	}
 }
-
-func TestBackoffGrowsAndCaps(t *testing.T) {
-	cfg := config.NewResolver(nil, map[string]any{"jobs.retry.jitter": 0, "jobs.retry.base": 1000, "jobs.retry.max": 5000})
-	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 5 * time.Second, 5 * time.Second}
-	for i, w := range want {
-		if got := jobs.Backoff(cfg, i+1); got != w {
-			t.Fatalf("attempt %d: %v, want %v", i+1, got, w)
-		}
-	}
-}

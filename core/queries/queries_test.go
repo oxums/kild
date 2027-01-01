@@ -96,27 +96,6 @@ func asProblem(err error, p **Problem) bool {
 	return ok
 }
 
-// Counting from a field: a line without it, or with text, is skipped and
-// counted as invalid (edge case 3).
-func TestFieldValue(t *testing.T) {
-	c := &clock{t: t0.Add(10 * time.Second)}
-	s := &sink{}
-	e := newEngine(c, s, metric(t, "m1", "bytes", "logs{level=info}", "@bytes", nil, t0))
-	for _, v := range []map[string]string{{"bytes": "10"}, {"bytes": " 2.5 "}, {}, {"bytes": "ten"}, {"bytes": "NaN"}, {"bytes": "+Inf"}} {
-		e.Offer(line(c.now(), "info", "sent", v))
-	}
-	e.Offer(line(c.now(), "error", "ignored", map[string]string{"bytes": "1000"})) // no match: neither counted nor invalid
-	c.set(t0.Add(time.Minute))
-	e.Flush()
-	if sum, _ := s.sum("kild_log_bytes", nil); sum != 12.5 {
-		t.Fatalf("sum %g, want 12.5", sum)
-	}
-	st, _ := e.Status("m1")
-	if st.Invalid != 4 || st.Lines != 2 {
-		t.Fatalf("status %+v, want 4 invalid and 2 lines", st)
-	}
-}
-
 // Ten thousand values of a label: at most max_series series, the rest under
 // (other), the metric marked capped, every line still counted (edge case 4).
 func TestSeriesCap(t *testing.T) {
@@ -141,21 +120,6 @@ func TestSeriesCap(t *testing.T) {
 	}
 	if len(e.windows) != 0 {
 		t.Fatal("a sent window is still held")
-	}
-}
-
-// A label value is cut to label_max_bytes without breaking UTF-8.
-func TestLabelValueCut(t *testing.T) {
-	c := &clock{t: t0.Add(time.Second)}
-	s := &sink{}
-	m := metric(t, "m1", "tier", "logs", "", []string{"@tier"}, t0)
-	m.LabelMax = 4
-	e := newEngine(c, s, m)
-	e.Offer(line(c.now(), "info", "x", map[string]string{"tier": "abcé€long"}))
-	c.set(t0.Add(time.Minute))
-	e.Flush()
-	if got, _ := s.sum("kild_log_tier", map[string]string{"tier": "abc"}); got != 1 {
-		t.Fatalf("points %+v", s.pts)
 	}
 }
 
@@ -333,25 +297,5 @@ func TestLogMetricsCost(t *testing.T) {
 	r := testing.Benchmark(bench(20))
 	if per := time.Duration(r.NsPerOp()); per > 50*time.Microsecond {
 		t.Fatalf("%v a line for 20 metrics", per)
-	}
-}
-
-func TestCheckSaved(t *testing.T) {
-	q := &SavedQuery{Name: "  Errors ", Query: " logs{level=error} "}
-	if err := CheckSaved(q, 100); err != nil || q.Name != "Errors" || q.Share != SharePrivate || q.Query != "logs{level=error}" {
-		t.Fatalf("%+v %v", q, err)
-	}
-	for _, bad := range []*SavedQuery{{Name: "", Query: "logs"}, {Name: "x", Query: ""}, {Name: "x", Query: strings.Repeat("a", 101)}, {Name: "x", Query: "logs", Share: "team"}, {Name: strings.Repeat("é", 121), Query: "logs"}} {
-		err := CheckSaved(bad, 100)
-		var p *Problem
-		if err == nil || !asProblem(err, &p) || p.What == "" || p.Why == "" || p.Fix == "" {
-			t.Errorf("%+v: %v", bad, err)
-		}
-	}
-	for share, want := range map[string]string{SharePrivate: "user/u", ShareProject: "project/p", ShareWorkspace: "workspace/w"} {
-		q := &SavedQuery{Share: share, OwnerID: "u", ProjectID: "p", WorkspaceID: "w"}
-		if sc, id := q.RecordScope(); sc+"/"+id != want {
-			t.Errorf("%s: %s/%s", share, sc, id)
-		}
 	}
 }

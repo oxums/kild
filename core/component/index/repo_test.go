@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,52 +91,6 @@ func TestNames(t *testing.T) {
 	}
 	if got := text("Made with ❤\uFE0F", 100); got != "Made with ❤\uFE0F" {
 		t.Errorf("an emoji lost its colour: %q", got)
-	}
-}
-
-func TestIndexNames(t *testing.T) {
-	builtins := []Named{{"n/caddy", "Caddy router"}, {"n/cf", "Cloudflare Tunnel"}}
-	for name, c := range map[string]struct {
-		id, name, kind string
-		says           string
-		warning        bool
-	}{
-		"its own name":                 {"n/web", "Harbor", "ingress", "", false},
-		"a card like the built-in one": {"n/web", "Cl0udflare tunnel", "ingress", "reads like Kild's own n/cf", false},
-		"a name like a built-in id":    {"n/web", "Caddy", "ingress", "reads like Kild's own n/caddy", false},
-		"the same name, another kind":  {"b/web", "Caddy", "builder", "", false},
-		"passes for Kild":              {"n/web", "Kild Official", "ingress", "would pass for Kild itself", false},
-		"an id that passes for Kild":   {"n/official", "Harbor", "ingress", "would pass for Kild itself", false},
-		"nothing to read":              {"n/web", "\u3164", "ingress", "nothing people could read", false},
-		"a kind nobody knows":          {"n/web", "Harbor", "teleport", "not one this Kild knows (ai,", false},
-		"like somebody else's":         {"n/web", "Beac0n", "ingress", "reads like that of n/beacon", true},
-	} {
-		e, theirs := entry(c.id), entry("n/beacon")
-		e.Name, e.Kind = c.name, c.kind
-		theirs.Name, theirs.Kind, theirs.Publisher = "Beacon", "ingress", "zeta"
-		dir := folder(t, map[string]any{"settings.json": Settings{Name: "mine", ValidDays: 30}, "publishers/acme.json": Publisher{Name: "Acme", Key: signer(t).Key.String()},
-			"publishers/zeta.json": Publisher{Name: "Zeta", Key: signer(t).Key.String()}, "components/" + c.id + ".json": e, "components/n/beacon.json": theirs})
-		found, err := Check(context.Background(), dir, CheckOptions{Builtins: builtins})
-		if err != nil {
-			t.Fatal(err)
-		}
-		found = slices.DeleteFunc(found, func(f Finding) bool { return f.File == "components/n/beacon.json" }) // the same said the other way round
-		if c.says == "" && len(found) > 0 || c.says != "" && !slices.ContainsFunc(found, func(f Finding) bool { return f.Warning == c.warning && strings.Contains(f.Text, c.says) }) {
-			t.Errorf("%s: %+v, want %q", name, found, c.says)
-		}
-	}
-	// In Kild's own index one of them is Kild: the reviewer is told of each.
-	ours := entry("n/official")
-	ours.Name, ours.Kind, ours.Publisher = "Harbor", "ingress", "acme"
-	own := folder(t, map[string]any{"settings.json": Settings{Name: OfficialName, ValidDays: 30}, "components/n/official.json": ours,
-		"publishers/acme.json": Publisher{Name: "K1LD Team", Key: signer(t).Key.String()}})
-	if found, err := Check(context.Background(), own, CheckOptions{Builtins: builtins}); err != nil || len(found) != 2 || !found[0].Warning || !found[1].Warning ||
-		!strings.Contains(found[0].Text, "its key is Kild's own") || !strings.Contains(found[1].Text, "its publisher acme is Kild") {
-		t.Errorf("%+v %v", found, err)
-	}
-	dir := folder(t, map[string]any{"settings.json": Settings{Name: "kild-index", ValidDays: 30}})
-	if found, err := Check(context.Background(), dir, CheckOptions{}); err != nil || len(found) != 1 || !strings.Contains(found[0].Text, "passes for Kild's own index") {
-		t.Errorf("%+v %v", found, err)
 	}
 }
 

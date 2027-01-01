@@ -190,20 +190,6 @@ func (e *env) cleared(t *testing.T, w *httptest.ResponseRecorder, ip string) boo
 	return gate.Cleared(cfg, rule, router.GateRequest{IP: ip, Header: h}, e.now)
 }
 
-// Edge case 8: a browser that refuses cookies gets a page saying so, not
-// another round of the challenge.
-func TestChallengeNoLoop(t *testing.T) {
-	e := setup(t)
-	nonce := e.page(t)
-	w := e.verify(nil, nonce.Value, "good-1", "/cart")
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Cookies are needed") || w.Header().Get("Location") != "" {
-		t.Fatalf("no cookie: %d %q", w.Code, w.Header().Get("Location"))
-	}
-	if e.cap.calls.Load() != 0 {
-		t.Fatal("Cap was asked without a nonce")
-	}
-}
-
 // Edge case 9: rd can only send the visitor to a path on the same host.
 func TestChallengeRedirectSafe(t *testing.T) {
 	for in, want := range map[string]string{

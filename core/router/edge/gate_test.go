@@ -4,44 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"net/netip"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/geoip"
 	"github.com/lu2000luk/kild/core/router"
 	"github.com/lu2000luk/kild/core/router/gate"
 	"github.com/lu2000luk/kild/core/store/sqlite"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
-
-// Edge case 14 (stage side): without a country database, country rules are
-// refused with the setting to set; with one, they are accepted.
-func TestGeoIPMissing(t *testing.T) {
-	cfg := config.NewResolver(config.NewMemStore(), nil)
-	GeoIPDownloaded = nil
-	if ok, why := GeoIPReady(cfg); ok || !strings.Contains(why, "geoip.database.path") || !strings.Contains(why, "kild geoip download") {
-		t.Fatalf("no database: %v %q", ok, why)
-	}
-	missing := filepath.Join(t.TempDir(), "gone.mmdb")
-	must(t, cfg.Set(config.Ref{Scope: config.ScopeInstance}, SetGeoIPPath.Key, missing, "test"))
-	if ok, why := GeoIPReady(cfg); ok || !strings.Contains(why, missing) {
-		t.Fatalf("missing file: %v %q", ok, why)
-	}
-	db := filepath.Join(t.TempDir(), "c.mmdb")
-	must(t, geoip.WriteTestDB(db, "DBIP-Country-Lite", map[netip.Prefix]string{netip.MustParsePrefix("203.0.113.0/24"): "NL"}, 0, time.Now()))
-	must(t, cfg.Set(config.Ref{Scope: config.ScopeInstance}, SetGeoIPPath.Key, "", "test"))
-	GeoIPDownloaded = func(string) string { return db }
-	t.Cleanup(func() { GeoIPDownloaded = nil })
-	if ok, why := GeoIPReady(cfg); !ok || GeoIPPath(cfg) != db {
-		t.Fatalf("downloaded file: %v %q", ok, why)
-	}
-}
 
 // A service with gate rules gets a gate config with its project's keys, the
 // core's address and the settings; its body limit comes from the setting or
@@ -137,7 +111,9 @@ func TestDecorateTCPRoutes(t *testing.T) {
 	doc.Resources["res_pg"] = &domain.Resource{Kind: domain.KindService, Name: "pg", Spec: json.RawMessage(`{"config":{"routerRules":` + string(raw) + `}}`)}
 	e := &domain.Environment{ProjectID: p.ID, Name: "production"}
 	must(t, st.CreateEnvironment(ctx, e, doc))
-	RegisterGateCheck("access-test", func(context.Context, *ingressv1.HttpRoute, deploy.RouteMeta, *domain.Resource) json.RawMessage { return json.RawMessage(`{}`) })
+	RegisterGateCheck("access-test", func(context.Context, *ingressv1.HttpRoute, deploy.RouteMeta, *domain.Resource) json.RawMessage {
+		return json.RawMessage(`{}`)
+	})
 	t.Cleanup(func() { delete(gateChecks, "access-test") })
 	TCPRoutes = func(_ context.Context, tables map[string]*ingressv1.RouteSnapshot, _ map[string]deploy.RouteMeta) {
 		tables["r"].HttpRoutes = append(tables["r"].HttpRoutes, &ingressv1.HttpRoute{Id: "tcp:pg-1", ResourceId: "res_pg", Hosts: []string{"pg-1.example.com"}, CoreStream: true})

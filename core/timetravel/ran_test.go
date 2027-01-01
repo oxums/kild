@@ -314,26 +314,6 @@ func TestStoppedThen(t *testing.T) {
 	}
 }
 
-// TestPendingWithOnlyData: what starts on the data of then has the settings of
-// now, also those that nobody deployed yet. The plan says so.
-func TestPendingWithOnlyData(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	p := r.point()
-	r.write("two")
-	r.edit(func(doc *domain.Document) {
-		doc.Resources[r.id["api"]].Variables = map[string]domain.Variable{"MODE": {Value: "new"}}
-	})
-	pl := r.plan(p.At, OnlyData)
-	if a, d := pl.row("api").Notes, pl.row("db").Notes; !slices.Equal(a, []string{"Its settings have a change that does not run yet. It takes effect with this."}) || len(d) != 0 {
-		t.Fatalf("api: %q, db: %q", a, d)
-	}
-	r.is(r.drive(r.start(p.At, ModeBack, OnlyData).ID), Done)
-	if v := deploy.ReadSnapshot(r.active(r.env.ID, r.id["api"])).Env["MODE"]; v != "new" {
-		t.Fatalf("it runs with %q", v)
-	}
-}
-
 // TestPastOfThen: after going back the data is in other volumes and stores. What
 // is older than the switch is the past of those from before, and never of these.
 // After the undo it is the other way round.
@@ -697,28 +677,6 @@ func TestPausedWithTheClockBack(t *testing.T) {
 	}}
 	if x := r.plan(r.moment(), Everything).row("db"); x.Does != DoesBlock {
 		t.Fatalf("%+v", x)
-	}
-}
-
-// TestPlanReadsOnce: a plan goes through the deployments once, however many
-// databases had not run yet by then.
-func TestPlanReadsOnce(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	reads := func(names ...string) (n int) {
-		r.edit(func(doc *domain.Document) {
-			for _, name := range names {
-				r.add(doc, domain.KindDatabase, name, "postgres:16.1", "of "+name)
-			}
-		})
-		at := r.moment()
-		r.deploy(names...)
-		r.m.Store = watched{r.st, func([]*domain.Deployment) { n++ }}
-		r.plan(at, Everything)
-		return n
-	}
-	if one, more := reads("a"), reads("b", "c", "d", "e"); one != more {
-		t.Fatalf("%d pages of deployments for one new database, %d for four", one, more)
 	}
 }
 

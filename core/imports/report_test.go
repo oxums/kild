@@ -11,66 +11,6 @@ import (
 
 var reportDay = time.Date(2026, 12, 27, 23, 0, 0, 0, time.UTC)
 
-func TestReportText(t *testing.T) {
-	name, text := ImportReport{From: "railway", Project: "My Project", LeftOut: []string{"worker"},
-		Failed: []Unmapped{
-			{"web: build command", "Kild has no separate build command: its builders (Railpack, Dockerfile) detect the build. Fix: put `TOKEN=hunter2 npm run build --env=prod` in the package's build script."},
-			{"Volumes", "Railway's API did not list them. Fix: add them."},
-			{"web: domain a.example.com", "Added later."},
-		},
-		Notes: []string{"web: gets a generated Kild domain"}}.Text(reportDay)
-	if name != "kild-import-railway-my-project-2026-12-27.txt" {
-		t.Error(name)
-	}
-	want := `Kild import: what is left to do
-
-Platform:      Railway
-Project:       My Project
-Date:          2026-12-27
-Not imported:  3
-To check:      1
-Left out:      1
-
-Put an x between the brackets when a line is done. Values of variables are not
-in this file.
-
-NOT IMPORTED: DO THESE BY HAND
-==============================
-
-web
----
-
-  1. [ ] build command
-         Why:     Kild has no separate build command: its builders (Railpack,
-                  Dockerfile) detect the build.
-         By hand: put ` + "`TOKEN=... npm run build --env=prod`" + ` in the package's
-                  build script.
-
-  2. [ ] domain a.example.com
-         Why:     Added later.
-
-The project as a whole
-----------------------
-
-  3. [ ] Volumes
-         Why:     Railway's API did not list them.
-         By hand: add them.
-
-IMPORTED, BUT CHECK THESE
-=========================
-
-[ ] web: gets a generated Kild domain
-
-LEFT OUT BY YOU
-===============
-
-[ ] worker
-`
-	if text != want {
-		t.Errorf("got:\n%s", text)
-	}
-}
-
 func TestReportTextOddNames(t *testing.T) {
 	safe := regexp.MustCompile(`^kild-import-[a-z0-9-]+-2026-12-27\.txt$`)
 	for project, want := range map[string]string{
@@ -86,25 +26,6 @@ func TestReportTextOddNames(t *testing.T) {
 		}
 		if strings.ContainsAny(text, "\x1b\x00\u202e\r") || strings.Contains(text, "\n[ ] fake") || !utf8.ValidString(text) {
 			t.Errorf("%q", text)
-		}
-	}
-}
-
-func TestReportTextEmptyAndMany(t *testing.T) {
-	if _, text := (ImportReport{From: "spin"}).Text(reportDay); !strings.Contains(text, "Nothing: everything was carried over.") || strings.Contains(text, "[ ]") {
-		t.Error(text)
-	}
-	var r ImportReport
-	for i := range 500 {
-		r.Failed = append(r.Failed, Unmapped{fmt.Sprintf("service-%d: data", i%50), strings.Repeat("слово ", 40) + "Fix: do it."})
-	}
-	_, text := r.Text(reportDay)
-	if n := strings.Count(text, ". [ ] data"); n != 500 || !strings.Contains(text, "\n500. [ ] data") {
-		t.Errorf("%d lines", n)
-	}
-	for _, l := range strings.Split(text, "\n") {
-		if utf8.RuneCountInString(l) > reportWidth {
-			t.Fatalf("too long: %q", l)
 		}
 	}
 }

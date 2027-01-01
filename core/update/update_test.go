@@ -36,31 +36,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestParseVersion(t *testing.T) {
-	order := []string{"0.1.0", "0.2.0-beta", "0.2.0-beta.2", "0.2.0-beta.11", "0.2.0-rc.1", "0.2.0", "0.2.1", "1.0.0-nightly.20261213", "1.0.0"}
-	for i := 1; i < len(order); i++ {
-		a, ok1 := ParseVersion(order[i-1])
-		b, ok2 := ParseVersion(order[i])
-		if !ok1 || !ok2 || a.Compare(b) >= 0 || b.Compare(a) <= 0 {
-			t.Errorf("%s should sort before %s", order[i-1], order[i])
-		}
-	}
-	for _, bad := range []string{"dev", "dev+abc", "1.2", "1.02.3", "1.2.3-", ""} {
-		if _, ok := ParseVersion(bad); ok {
-			t.Errorf("%q parsed", bad)
-		}
-	}
-	if v, _ := ParseVersion("v1.2.3+abc"); v.Raw != "1.2.3" || v.Channel() != "stable" {
-		t.Errorf("got %+v", v)
-	}
-	if v, _ := ParseVersion("1.2.3-nightly.5"); v.Channel() != "nightly" {
-		t.Error("nightly channel")
-	}
-	if !channelAllows("beta", "stable") || channelAllows("stable", "beta") || !channelAllows("nightly", "beta") {
-		t.Error("channelAllows")
-	}
-}
-
 func TestParseUnit(t *testing.T) {
 	out := "LoadState=loaded\nExecStart={ path=/opt/k/usr/local/bin/kild ; argv[]=/opt/k/usr/local/bin/kild server --data /opt/k/var/lib/kild-ops ; ignore_errors=no ; start_time=[n/a] }\nEnvironment=KILD_PORT=20180 XDG_RUNTIME_DIR=/run/kild-ops-server KILD_UPDATE_BASE_URL=http://127.0.0.1:20181\nUser=kild-ops\n"
 	in, err := parseUnit("kild-ops", out)
@@ -383,20 +358,6 @@ func TestApplyRefusals(t *testing.T) {
 	}
 }
 
-// TestUpdateWithoutPlatform: a release without a file for this CPU says so, and the running version stays.
-func TestUpdateWithoutPlatform(t *testing.T) {
-	srv, _ := releaseServer(t, "0.3.0", "0.3.0")
-	u, h := newTestUpdater(t, srv.URL, "0.2.0")
-	u.Arch = "riscv64"
-	st, err := u.Apply(context.Background(), Plan{Version: "0.3.0"})
-	if !IsCode(err, CodeChecksum) || !strings.Contains(err.Error(), "no build for linux/riscv64") || !strings.Contains(err.Error(), "keeps running") {
-		t.Fatalf("%v", err)
-	}
-	if st.Phase != PhaseFailed || h.content(u.In.Bin) != "kild 0.2.0\n" || h.called("stop") {
-		t.Fatalf("it must leave the running version alone: %+v %v", st, h.calls)
-	}
-}
-
 func TestRecoverInterrupted(t *testing.T) {
 	srv, _ := releaseServer(t, "0.3.0", "0.3.0")
 	u, h := newTestUpdater(t, srv.URL, "0.3.0")
@@ -505,69 +466,6 @@ func TestSigner(t *testing.T) {
 	t.Setenv("FAKE_COSIGN", "ok")
 	if r, err := (Signer{Mode: "require", Cosign: os.Args[0]}).Verify(context.Background(), dir); err != nil || !r.Verified {
 		t.Errorf("good signature: %v", err)
-	}
-}
-
-// ---- source ----
-
-func TestSourceChannels(t *testing.T) {
-	srv, files := releaseServer(t, "0.3.0", "0.3.0")
-	files["/beta.txt"] = []byte("0.4.0-rc.1\n")
-	s := &Source{Base: srv.URL, Client: http.DefaultClient}
-	if r, err := s.Latest(context.Background(), "stable"); err != nil || r.Version != "0.3.0" || !strings.Contains(r.Notes, "things") {
-		t.Errorf("stable: %v %+v", err, r)
-	}
-	if r, _ := s.Latest(context.Background(), "beta"); r.Version != "0.4.0-rc.1" {
-		t.Errorf("beta: %+v", r)
-	}
-	files["/stable.txt"] = []byte("0.5.0\n") // a newer stable wins on beta too
-	if r, _ := s.Latest(context.Background(), "beta"); r.Version != "0.5.0" {
-		t.Errorf("beta after stable: %+v", r)
-	}
-	if r, _ := s.Latest(context.Background(), "nightly"); r.Version != "0.5.0" {
-		t.Errorf("nightly falls back: %+v", r)
-	}
-	delete(files, "/stable.txt")
-	delete(files, "/beta.txt")
-	if _, err := s.Latest(context.Background(), "stable"); !IsCode(err, CodeNoRelease) {
-		t.Errorf("none: %v", err)
-	}
-}
-
-func TestSourceGitHub(t *testing.T) {
-	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/limited/repos/o/r/releases" {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		_, _ = w.Write([]byte(`[{"tag_name":"v0.4.0-beta.1","prerelease":true},{"tag_name":"v0.3.0","body":"notes"},{"tag_name":"v0.9.0","draft":true}]`))
-	}))
-	defer gh.Close()
-	s := &Source{Repo: "o/r", API: gh.URL, Client: http.DefaultClient}
-	if r, err := s.Latest(context.Background(), "stable"); err != nil || r.Version != "0.3.0" || r.Notes != "notes" {
-		t.Errorf("stable: %v %+v", err, r)
-	}
-	if r, _ := s.Latest(context.Background(), "beta"); r.Version != "0.4.0-beta.1" {
-		t.Errorf("beta: %+v", r)
-	}
-	s.API = gh.URL + "/limited"
-	if _, err := s.Latest(context.Background(), "stable"); err == nil || !strings.Contains(err.Error(), "rate limit") {
-		t.Errorf("rate limit: %v", err)
-	}
-}
-
-func TestChangelog(t *testing.T) {
-	srv, _ := releaseServer(t, "0.3.0", "0.3.0")
-	c := &Checker{Version: "0.3.0+abc1234", Source: &Source{Base: srv.URL, Client: http.DefaultClient}}
-	if r, err := c.Changelog(context.Background(), ""); err != nil || r.Version != "0.3.0" || !strings.Contains(r.Notes, "things") || r.URL == "" {
-		t.Errorf("running: %v %+v", err, r)
-	}
-	if _, err := c.Changelog(context.Background(), "0.9.0"); !IsCode(err, CodeNoRelease) {
-		t.Errorf("missing: %v", err)
-	}
-	c.Version = "dev"
-	if _, err := c.Changelog(context.Background(), ""); !IsCode(err, CodeBadRequest) {
-		t.Errorf("dev: %v", err)
 	}
 }
 

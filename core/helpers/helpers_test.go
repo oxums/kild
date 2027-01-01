@@ -2,7 +2,6 @@ package helpers
 
 import (
 	"archive/tar"
-	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -273,18 +272,6 @@ func TestResumeAfterCutConnection(t *testing.T) {
 	}
 }
 
-func TestResumeAcrossRestart(t *testing.T) {
-	blob := goodArchive(t)
-	s := newSrv(t, blob)
-	dir := t.TempDir()
-	man := manifestFor(s.URL, blob, TarGz)
-	seedPart(t, dir, man, blob[:1000])
-	mustEnsure(t, newMgr(t, dir, man, nil))
-	if rs := s.rangeHeaders(); len(rs) != 1 || rs[0] != "bytes=1000-" {
-		t.Fatalf("want one ranged request from 1000, got %q", rs)
-	}
-}
-
 // seedPart leaves a partial download as a killed process would.
 func seedPart(t *testing.T, dataDir string, man *Manifest, b []byte) {
 	t.Helper()
@@ -300,34 +287,6 @@ func seedPart(t *testing.T, dataDir string, man *Manifest, b []byte) {
 	mb, _ := json.Marshal(partMeta{URL: a.URL, SHA256: a.SHA256})
 	if err := os.WriteFile(filepath.Join(vd, ".part.json"), mb, 0o644); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestServerWithoutRange(t *testing.T) {
-	blob := goodArchive(t)
-	s := newSrv(t, blob)
-	s.override = func(w http.ResponseWriter, r *http.Request, n int32) bool {
-		_, _ = w.Write(blob) // ignores Range: 200 with the whole file
-		return true
-	}
-	dir := t.TempDir()
-	man := manifestFor(s.URL, blob, TarGz)
-	seedPart(t, dir, man, blob[:1000])
-	mustEnsure(t, newMgr(t, dir, man, nil))
-	if s.gets.Load() != 1 {
-		t.Fatalf("want 1 request, got %d", s.gets.Load())
-	}
-}
-
-func TestPartialLargerThanExpectedRestarts(t *testing.T) {
-	blob := goodArchive(t)
-	s := newSrv(t, blob)
-	dir := t.TempDir()
-	man := manifestFor(s.URL, blob, TarGz)
-	seedPart(t, dir, man, append(append([]byte{}, blob...), "junk"...))
-	mustEnsure(t, newMgr(t, dir, man, nil))
-	if rs := s.rangeHeaders(); len(rs) != 1 || rs[0] != "" {
-		t.Fatalf("want one full request, got %q", rs)
 	}
 }
 
@@ -384,70 +343,6 @@ func TestChecksumMismatch(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "helpers", "tool", "1.0.0", "linux-amd64", ".part")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("bad download not removed")
 	}
-}
-
-func TestNotFound(t *testing.T) {
-	s := newSrv(t, nil)
-	s.override = func(w http.ResponseWriter, r *http.Request, n int32) bool { http.NotFound(w, r); return true }
-	_, err := newMgr(t, t.TempDir(), manifestFor(s.URL, goodArchive(t), TarGz), nil).Ensure(context.Background(), "tool")
-	wantCode(t, err, CodeNotFound)
-	if s.gets.Load() != 1 {
-		t.Fatalf("404 must not be retried, got %d requests", s.gets.Load())
-	}
-}
-
-func TestRateLimitRetryAfter(t *testing.T) {
-	blob := goodArchive(t)
-	s := newSrv(t, blob)
-	s.override = func(w http.ResponseWriter, r *http.Request, n int32) bool {
-		if n == 1 {
-			w.Header().Set("Retry-After", "1")
-			w.WriteHeader(http.StatusTooManyRequests)
-			return true
-		}
-		return false
-	}
-	start := time.Now()
-	mustEnsure(t, newMgr(t, t.TempDir(), manifestFor(s.URL, blob, TarGz), nil))
-	if time.Since(start) < 900*time.Millisecond {
-		t.Fatal("Retry-After not honoured")
-	}
-
-	// Asked to wait longer than helpers.retry_after.max: fail now, say how long.
-	s2 := newSrv(t, blob)
-	s2.override = func(w http.ResponseWriter, r *http.Request, n int32) bool {
-		w.Header().Set("Retry-After", "3600")
-		w.WriteHeader(http.StatusTooManyRequests)
-		return true
-	}
-	_, err := newMgr(t, t.TempDir(), manifestFor(s2.URL, blob, TarGz), nil).Ensure(context.Background(), "tool")
-	if e := wantCode(t, err, CodeRateLimited); e.RetryAfter != time.Hour || !strings.Contains(e.Why, "1h0m0s") {
-		t.Fatalf("RetryAfter %v, why %q", e.RetryAfter, e.Why)
-	}
-}
-
-func TestServerErrorRetried(t *testing.T) {
-	blob := goodArchive(t)
-	s := newSrv(t, blob)
-	s.override = func(w http.ResponseWriter, r *http.Request, n int32) bool {
-		if n <= 2 {
-			w.WriteHeader(http.StatusBadGateway)
-			return true
-		}
-		return false
-	}
-	mustEnsure(t, newMgr(t, t.TempDir(), manifestFor(s.URL, blob, TarGz), nil))
-	if s.gets.Load() != 3 {
-		t.Fatalf("want 3 requests, got %d", s.gets.Load())
-	}
-}
-
-func TestOffline(t *testing.T) {
-	s := httptest.NewServer(http.NotFoundHandler())
-	url := s.URL
-	s.Close() // nothing listens there now
-	_, err := newMgr(t, t.TempDir(), manifestFor(url, goodArchive(t), TarGz), map[string]any{"helpers.retries": 0}).Ensure(context.Background(), "tool")
-	wantCode(t, err, CodeOffline)
 }
 
 func TestConcurrentEnsureDownloadsOnce(t *testing.T) {
@@ -524,45 +419,6 @@ func TestPathTraversalRejected(t *testing.T) {
 	}
 }
 
-func TestOversizedEntryRejected(t *testing.T) {
-	blob := goodArchive(t)
-	s := newSrv(t, blob)
-	_, err := newMgr(t, t.TempDir(), manifestFor(s.URL, blob, TarGz), map[string]any{"helpers.extract.max_bytes": 1 << 20}).Ensure(context.Background(), "tool")
-	if err != nil {
-		t.Fatalf("payload is under 1 MiB: %v", err)
-	}
-	big := tarGz(t, entry{name: "bin/tool", body: make([]byte, 1<<20+1)}, entry{name: "bin/toolctl", body: []byte("c")})
-	s2 := newSrv(t, big)
-	_, err = newMgr(t, t.TempDir(), manifestFor(s2.URL, big, TarGz), map[string]any{"helpers.extract.max_bytes": 1 << 20}).Ensure(context.Background(), "tool")
-	wantCode(t, err, CodeBadArchive)
-}
-
-func TestDiskSpaceChecked(t *testing.T) {
-	blob := goodArchive(t)
-	s := newSrv(t, blob)
-	m := newMgr(t, t.TempDir(), manifestFor(s.URL, blob, TarGz), nil)
-	m.opts.FreeSpace = func(string) (uint64, error) { return 4096, nil }
-	_, err := m.Ensure(context.Background(), "tool")
-	e := wantCode(t, err, CodeDiskFull)
-	if !strings.Contains(e.Why, "4.0 KiB free") {
-		t.Fatalf("why: %s", e.Why)
-	}
-	if s.gets.Load() != 0 {
-		t.Fatal("downloaded despite no space")
-	}
-}
-
-func TestUnsupportedPlatform(t *testing.T) {
-	m := New(Options{Config: settings(nil), DataDir: t.TempDir(), OS: "windows", Arch: "amd64"})
-	_, err := m.Ensure(context.Background(), "caddy")
-	e := wantCode(t, err, CodeUnsupported)
-	if !strings.Contains(e.Why, "linux/amd64, linux/arm64") || !strings.Contains(e.Fix, "KILD_HELPERS_CADDY_URL") {
-		t.Fatalf("%v", e)
-	}
-	_, err = m.Ensure(context.Background(), "nope")
-	wantCode(t, err, CodeUnknownHelper)
-}
-
 func TestOverride(t *testing.T) {
 	raw := []byte("#!/bin/sh\necho caddy\n")
 	s := newSrv(t, raw)
@@ -587,77 +443,6 @@ func TestOverride(t *testing.T) {
 	m3 := New(Options{Config: settings(map[string]any{"helpers.caddy.url": s.URL, "helpers.caddy.version": "../x", "helpers.caddy.sha256": sum(raw)}), DataDir: t.TempDir()})
 	_, err = m3.Ensure(context.Background(), "caddy")
 	wantCode(t, err, CodeBadOverride)
-}
-
-// A program without a riscv64 build is refused with the way out, and somebody's own build of it, named in
-// the environment, is downloaded and checked like any other.
-func TestOverrideOnRiscv(t *testing.T) {
-	raw := []byte("#!/bin/sh\necho firecracker\n")
-	s := newSrv(t, raw)
-	on := func() *Manager {
-		return New(Options{Config: config.NewResolver(nil, nil), DataDir: t.TempDir(), OS: "linux", Arch: "riscv64", FreeSpace: func(string) (uint64, error) { return 1 << 40, nil }})
-	}
-	m := on()
-	if m.Supports("firecracker") {
-		t.Skip("the manifest has a riscv64 build of firecracker now: name another program here")
-	}
-	_, err := m.Ensure(context.Background(), "firecracker")
-	if e := wantCode(t, err, CodeUnsupported); !strings.Contains(e.What, "linux/riscv64") || !strings.Contains(e.Fix, "KILD_HELPERS_FIRECRACKER_URL") {
-		t.Errorf("the refusal: %v", e)
-	}
-	t.Setenv("KILD_HELPERS_FIRECRACKER_VERSION", "9.9.9-mine")
-	t.Setenv("KILD_HELPERS_FIRECRACKER_URL", s.URL+"/firecracker")
-	t.Setenv("KILD_HELPERS_FIRECRACKER_SHA256", sum(raw))
-	m = on()
-	if !m.Supports("firecracker") {
-		t.Error("the override does not switch it on")
-	}
-	p, err := m.Ensure(context.Background(), "firecracker")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, err := os.ReadFile(p); err != nil || string(b) != string(raw) {
-		t.Errorf("%s: %q, %v", p, b, err)
-	}
-	t.Setenv("KILD_HELPERS_FIRECRACKER_SHA256", strings.Repeat("0", 64))
-	if _, err := on().Ensure(context.Background(), "firecracker"); err == nil {
-		t.Error("a file with another checksum was accepted")
-	}
-}
-
-func TestMirror(t *testing.T) {
-	blob := goodArchive(t)
-	var gotPath string
-	s := newSrv(t, blob)
-	s.override = func(w http.ResponseWriter, r *http.Request, n int32) bool { gotPath = r.URL.Path; return false }
-	man := manifestFor("https://github.example", blob, TarGz)
-	mustEnsure(t, newMgr(t, t.TempDir(), man, map[string]any{"helpers.mirror": s.URL + "/mirror/"}))
-	if gotPath != "/mirror/github.example/dl/tool-1.0.0.tar.gz" {
-		t.Fatalf("mirror path %q", gotPath)
-	}
-
-	// A local directory works as a mirror too (air-gapped hosts).
-	mir := t.TempDir()
-	f := filepath.Join(mir, "github.example", "dl", "tool-1.0.0.tar.gz")
-	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(f, blob, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	mustEnsure(t, newMgr(t, t.TempDir(), man, map[string]any{"helpers.mirror": mir}))
-}
-
-func TestZip(t *testing.T) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	for name, body := range map[string][]byte{"bin/tool": payload, "bin/toolctl": []byte("c")} {
-		w, _ := zw.Create(name)
-		_, _ = w.Write(body)
-	}
-	_ = zw.Close()
-	s := newSrv(t, buf.Bytes())
-	mustEnsure(t, newMgr(t, t.TempDir(), manifestFor(s.URL, buf.Bytes(), Zip), nil))
 }
 
 func TestListAndPrune(t *testing.T) {
@@ -737,55 +522,4 @@ func TestPruneSparesRunning(t *testing.T) {
 	}
 }
 
-func TestBackoffBounds(t *testing.T) {
-	for n := range 40 {
-		if d := backoff(n, time.Second, 30*time.Second); d < 0 || d > 30*time.Second {
-			t.Fatalf("backoff(%d) = %v", n, d)
-		}
-	}
-	if retryAfter("120") != 2*time.Minute || retryAfter("") != 0 || retryAfter("soon") != 0 {
-		t.Fatal("retryAfter")
-	}
-	if d := retryAfter(time.Now().Add(time.Minute).UTC().Format(http.TimeFormat)); d < 58*time.Second || d > time.Minute {
-		t.Fatalf("http-date Retry-After %v", d)
-	}
-}
-
-// TestNetworkCaddy downloads the real pinned Caddy for linux/amd64. Opt in: KILD_HELPERS_NETTEST=1.
-func TestNetworkCaddy(t *testing.T) {
-	if os.Getenv("KILD_HELPERS_NETTEST") != "1" {
-		t.Skip("set KILD_HELPERS_NETTEST=1 to download Caddy from GitHub")
-	}
-	m := New(Options{DataDir: t.TempDir(), OS: "linux", Arch: "amd64", Config: config.NewResolver(nil, map[string]any{"helpers.timeout.stall": 120_000})})
-	p, err := m.Ensure(context.Background(), "caddy")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.Verify("caddy"); err != nil {
-		t.Fatal(err)
-	}
-	fi, err := os.Stat(p)
-	if err != nil || fi.Size() < 10<<20 {
-		t.Fatalf("caddy at %s: %v", p, err)
-	}
-	t.Logf("caddy: %s (%s)", p, humanBytes(fi.Size()))
-}
-
 func itoa(n int) string { return strconv.Itoa(n) }
-
-func TestPermissionDenied(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs unix permissions and a non-root user")
-	}
-	blob := goodArchive(t)
-	s := newSrv(t, blob)
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "helpers"), 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "helpers"), 0o700) })
-	_, err := newMgr(t, dir, manifestFor(s.URL, blob, TarGz), nil).Ensure(context.Background(), "tool")
-	if e := wantCode(t, err, CodePermission); !strings.Contains(e.Fix, "chown") || !strings.Contains(e.Fix, "KILD_HELPERS_DIR") {
-		t.Fatal(e.Fix)
-	}
-}

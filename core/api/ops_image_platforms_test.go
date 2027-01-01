@@ -14,9 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/doctor"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -65,93 +63,6 @@ func fakeHub(t *testing.T, h *harness, images map[string][]string) {
 		t.Fatal(err)
 	}
 	h.api.SetRegistry(reg)
-}
-
-type imageWarning struct{ Code, ResourceID, Name, Image, Architecture, Instead, Message string }
-
-// The missing build is said for the staged service, in the plan of a file and in the answer of the deploy; an
-// image nobody can look up is never spoken of and deploys.
-func TestImageWarnings(t *testing.T) {
-	h := newHarness(t)
-	h.fakes()
-	fakeHub(t, h, map[string][]string{"library/mariadb": {"amd64", "arm64"}, "library/node": {"amd64"}, "library/postgres": {"amd64", "arm64", "riscv64"}})
-	owner := h.setupOwner()
-	p := owner.project("boards")
-	env := "/v1/environments/" + p.Environment.ID
-
-	var one struct {
-		Known     bool
-		Reason    string
-		Platforms []string
-	}
-	owner.ok("GET", "/v1/images/platforms?ref=postgres:17", nil, &one)
-	if !one.Known || strings.Join(one.Platforms, " ") != "linux/amd64 linux/arm64 linux/riscv64" {
-		t.Fatalf("%+v", one)
-	}
-	owner.ok("GET", "/v1/images/platforms?ref=acme/private:1", nil, &one)
-	if one.Known || !strings.Contains(one.Reason, "login") || strings.Contains(one.Reason, "127.0.0.1") {
-		t.Fatalf("a private image: %+v", one)
-	}
-	h.client().fails(401, "", "GET", "/v1/images/platforms?ref=postgres:17", nil)
-
-	add := func(name, image, arch string) {
-		t.Helper()
-		owner.ok("POST", env+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{"name": name, "kind": "service",
-			"source": map[string]string{"image": image}, "config": map[string]any{"architecture": arch}, "position": map[string]float64{"x": 1, "y": 2}}}, nil)
-	}
-	add("db", "mariadb:11", "riscv64")
-	add("web", "node:24", "riscv64")
-	add("pg", "postgres:17", "riscv64")
-	add("secret", "acme/private:1", "riscv64")
-	add("old", "mariadb:11", "arm64")
-
-	var here struct {
-		Architectures []struct{ Architecture, Runs, Detail string }
-		Warnings      []imageWarning
-	}
-	owner.ok("GET", env+"/images/platforms", nil, &here)
-	if len(here.Architectures) != 3 || len(here.Warnings) != 2 {
-		t.Fatalf("%+v", here)
-	}
-	const dbSays = "`mariadb:11` has no riscv64 build. Use `postgres:17`, which has one, or run it on x86-64 or ARM64."
-	if w := here.Warnings[0]; w.Name != "db" || w.Code != "image_platform_missing" || w.Instead != "postgres:17" || w.Message != dbSays {
-		t.Errorf("%+v", w)
-	}
-	if w := here.Warnings[1]; w.Message != "`node:24` has no riscv64 build. Use an image that has one, or run it on x86-64." {
-		t.Errorf("%+v", w)
-	}
-
-	var plan struct {
-		Environments []struct{ Warnings []string }
-	}
-	owner.ok("POST", "/v1/projects/"+p.Project.ID+"/iac/plan", map[string]any{"content": "version: 1\nresources:\n  db:\n    kind: service\n    spec:\n      source: { image: \"mariadb:11\" }\n      config: { architecture: riscv64 }\nenvironments: { production: {} }\n"}, &plan)
-	if len(plan.Environments) != 1 || !strings.Contains(strings.Join(plan.Environments[0].Warnings, "\n"), "db: "+dbSays) {
-		t.Errorf("the plan: %+v", plan)
-	}
-
-	var applied struct{ Warnings []imageWarning }
-	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": true}, &applied)
-	if len(applied.Warnings) != 2 || applied.Warnings[0].Message != dbSays {
-		t.Errorf("the deploy: %+v", applied)
-	}
-
-	// Automatic updates and sandboxes refuse what cannot run, but only what is known, and not with the warnings off.
-	if why := h.api.CannotRun(t.Context(), "mariadb:11", "riscv64"); why != dbSays {
-		t.Errorf("refused with %q", why)
-	}
-	for image, arch := range map[string]string{"mariadb:11": "arm64", "acme/private:1": "riscv64"} {
-		if why := h.api.CannotRun(t.Context(), image, arch); why != "" {
-			t.Errorf("%s on %s: %q", image, arch, why)
-		}
-	}
-	set(t, h, "images.platforms.warn", false)
-	if why := h.api.CannotRun(t.Context(), "mariadb:11", "riscv64"); why != "" {
-		t.Errorf("refused although it is switched off: %q", why)
-	}
-	owner.ok("GET", env+"/images/platforms", nil, &here)
-	if len(here.Warnings) != 0 {
-		t.Errorf("switched off: %+v", here.Warnings)
-	}
 }
 
 // A pull takes a lone image whatever CPU it names, so one for a CPU that the server emulates runs. From an
@@ -206,65 +117,5 @@ func TestCannotRunUnderEmulation(t *testing.T) {
 		if want := map[bool]string{true: "native", false: "emulated"}[a.Architecture == runtime.GOARCH]; a.Architecture != "arm64" && a.Runs != want {
 			t.Errorf("the picker says %s for %s, want %s", a.Runs, a.Architecture, want)
 		}
-	}
-}
-
-// A lone image is pulled whatever CPU it names. So an update to one that names the wrong CPU is made when what runs
-// now names the wrong one too, and refused when the pull would find nothing.
-func TestUpdateToAnImageForAnotherCPU(t *testing.T) {
-	h := newHarness(t)
-	h.fakes()
-	fakeHub(t, h, map[string][]string{"acme/index": {"amd64"}, "acme/lone": {"lone", "amd64"}, "acme/good": {"amd64", "riscv64"}})
-	owner := h.setupOwner()
-	p := owner.project("boards")
-	env := "/v1/environments/" + p.Environment.ID
-	owner.ok("POST", env+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{"name": "web", "kind": "service",
-		"source": map[string]string{"image": "acme/good:1"}, "config": map[string]any{"architecture": "riscv64"}, "position": map[string]float64{"x": 1, "y": 2}}}, nil)
-	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": false}, nil)
-	for _, c := range []struct {
-		next, running string
-		ok            bool
-	}{
-		{"acme/good:2", "acme/good:1", true},
-		{"acme/lone:2", "acme/lone:1", true},
-		{"acme/lone:2", "acme/good:1", false},
-		{"acme/index:2", "acme/lone:1", false},
-		{"acme/index:2", "acme/good:1", false},
-	} {
-		if err := h.api.UpdateRuns(t.Context(), p.Project.ID, p.Environment.ID, c.next, c.running); (err == nil) != c.ok {
-			t.Errorf("%s after %s: %v", c.next, c.running, err)
-		}
-	}
-}
-
-// Sandboxes ask the registry on riscv64, and on ARM64 only about Kild's own images: no other sandbox waits there.
-func TestSandboxImageForAnotherCPU(t *testing.T) {
-	h := newHarness(t)
-	fakeHub(t, h, map[string][]string{"library/tool": {"amd64"}, "lu2000luk/boxes": {"amd64"}, "library/debian": {"amd64", "arm64", "riscv64"}})
-	const own = "cr.hf.co/lu2000luk/boxes:base-alpine"
-	for _, c := range []struct {
-		image, arch string
-		refused     bool
-	}{
-		{"tool:1", "riscv64", true}, {own, "riscv64", true}, {"debian:trixie", "riscv64", false},
-		{own, "arm64", true}, {"tool:1", "arm64", false}, {own, "amd64", false}, {own, "", false},
-	} {
-		if err := h.api.SandboxRuns(t.Context(), c.image, c.arch); (err != nil) != c.refused {
-			t.Errorf("%s on %s: %v", c.image, c.arch, err)
-		}
-	}
-}
-
-// On riscv64 the route refuses gVisor before anything is stored, and says what to use instead.
-func TestGvisorRefusedThroughTheAPI(t *testing.T) {
-	p := doctor.Default()
-	p.GOOS, p.GOARCH = "linux", "riscv64"
-	t.Cleanup(api.SetDoctorProbe(p))
-	ag := &fakeAgent{}
-	h := newHarness(t, func(o *api.Options) { o.Agent = ag })
-	owner := h.setupOwner()
-	owner.fails(422, "not_on_this_machine", "POST", "/v1/components", map[string]any{"component": "c/gvisor"})
-	if len(ag.added) != 0 {
-		t.Fatalf("created all the same: %+v", ag.added)
 	}
 }

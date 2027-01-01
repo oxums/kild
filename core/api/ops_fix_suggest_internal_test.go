@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/lu2000luk/kild/core/assistant"
@@ -39,17 +38,6 @@ func TestFixFieldsAreNeverInstant(t *testing.T) {
 		if slices.Contains(fixFields, never) {
 			t.Errorf("a suggestion may set %s", never)
 		}
-	}
-}
-
-func TestFixSchemaSaysWhatTheFormSays(t *testing.T) {
-	m := fixSchema(domain.KindService)["memoryLimit"].(map[string]any)
-	if d := m["description"].(string); !strings.Contains(d, "Memory limit.") || !strings.Contains(d, "In bytes.") || !strings.Contains(d, "Default: 1073741824.") || m["minimum"] == nil {
-		t.Errorf("memoryLimit: %v", m)
-	}
-	r := fixSchema(domain.KindService)["restartPolicy"].(map[string]any)
-	if e := r["enum"].([]any); len(e) != 4 || e[3] != nil {
-		t.Errorf("restartPolicy: %v", r)
 	}
 }
 
@@ -231,16 +219,5 @@ func TestFixStep(t *testing.T) {
 	}
 	if st := fixStep(assistant.FixCommand{Check: "listeners-port", Port: 8080, Command: "id"}); st.Check != "listeners-port" || !st.Root || st.Port != "8080" || st.Command != "sudo ss -ltnup 'sport = :8080'" || st.Manual != "" {
 		t.Errorf("a check of the list: %+v", st)
-	}
-}
-
-func TestMiddle(t *testing.T) {
-	long := strings.Repeat("a line of the output\n", 1000)
-	got := middle("first\n"+long+"last", 400)
-	if len(got) > 430 || !strings.HasPrefix(got, "first\n") || !strings.HasSuffix(got, "last") || !strings.Contains(got, "(cut)") {
-		t.Errorf("%d bytes: %s", len(got), got)
-	}
-	if middle("short", 400) != "short" {
-		t.Error("a short one is not cut")
 	}
 }

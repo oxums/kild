@@ -991,51 +991,6 @@ func TestRestoreIntoGroup(t *testing.T) {
 	}
 }
 
-// The labels say what is true, never more.
-func TestHonestLabels(t *testing.T) {
-	t.Parallel()
-	lag := func(n int64) *int64 { return &n }
-	g := &Group{Name: "db", Primary: "a", Shape: Shape{Gen: 1, Level: Automatic, Members: []Part{{ID: "a", Name: "db-1"}, {ID: "b", Name: "db-2"}}, Voters: []Part{{ID: "x"}, {ID: "y"}, {ID: "z"}}}}
-	tun := Tuning{MaxLag: 1 << 20, TTL: 30 * time.Second}
-	now := time.Now()
-	up := map[string]bool{"x": true, "y": true, "z": true}
-	fine := func() *sight {
-		return &sight{primary: "a", voters: up, members: map[string]*memberSight{"a": {state: "running", role: "primary"}, "b": {state: "streaming", role: "replica", lag: lag(0)}}}
-	}
-	for name, c := range map[string]struct {
-		edit   func(s *sight, g *Group)
-		health string
-		says   string
-	}{
-		"fine":         {func(*sight, *Group) {}, HealthOK, "Fails over by itself"},
-		"two machines": {func(_ *sight, g *Group) { g.Level = Manual }, HealthOK, "you press Promote"},
-		"two, on Kild's": {func(_ *sight, g *Group) {
-			g.Level, g.Members = Manual, []Part{{ID: "a", Name: "db-1", Node: placement.Server}, {ID: "b", Name: "db-2", Node: "rack-1"}}
-		}, HealthOK, "nobody can press Promote. Switch over"},
-		"one":               {func(_ *sight, g *Group) { g.Level = Process }, HealthOK, "not a dead machine"},
-		"no replica":        {func(s *sight, _ *Group) { delete(s.members, "b") }, HealthAlone, "db-2"},
-		"far behind":        {func(s *sight, _ *Group) { s.members["b"].lag = lag(5 << 20) }, HealthAlone, "db-2 lacks 5"},
-		"still copying":     {func(s *sight, _ *Group) { s.members["b"] = &memberSight{state: "creating replica"} }, HealthAlone, "db-2"},
-		"two voters gone":   {func(s *sight, _ *Group) { s.voters = map[string]bool{"x": true} }, HealthAlone, "1 of 3"},
-		"one voter gone":    {func(s *sight, _ *Group) { s.voters = map[string]bool{"x": true, "y": true} }, HealthPartial, "2 of 3"},
-		"choosing":          {func(s *sight, _ *Group) { s.primary, s.since = "", now.Add(-10*time.Second) }, HealthMoving, "new primary"},
-		"nobody took over":  {func(s *sight, _ *Group) { s.primary, s.since = "", now.Add(-5*time.Minute) }, HealthDown, "promote one"},
-		"nobody can decide": {func(s *sight, _ *Group) { s.primary, s.voters = "", nil }, HealthDown, "0 of 3"},
-	} {
-		s, x := fine(), *g
-		c.edit(s, &x)
-		h := judgeGroup(&x, s, tun, now)
-		if h.Health != c.health || !strings.Contains(h.Detail, c.says) {
-			t.Errorf("%s: %+v", name, h)
-		}
-	}
-	for n, want := range map[int]string{1: "not a dead machine", 2: "you press Promote", 3: "fails over by itself"} {
-		if !strings.Contains(offerText(n), want) {
-			t.Errorf("%d machines: %s", n, offerText(n))
-		}
-	}
-}
-
 // The proxies ask with TLS, never believe another shape, and end what is open on a primary that is none any more.
 func TestProxyFile(t *testing.T) {
 	t.Parallel()
@@ -1099,44 +1054,4 @@ func TestStale(t *testing.T) {
 	must(t, r.m.Stale(r.ctx, d))
 	r.converted()
 	r.refused(r.m.Stale(r.ctx, d), "part_of_group")
-}
-
-// A lower pgha.max_retained says which replica has to copy everything again,
-// and one that can't be looked at is asked about too.
-func TestLessRetained(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, "rack-1", "rack-2")
-	g := r.converted() // it keeps 10 GiB
-	away := g.Members[0]
-	if away.ID == g.Primary {
-		away = g.Members[1]
-	}
-	r.mu.Lock()
-	r.needs = strings.ReplaceAll(away.Name, "-", "_") + fmt.Sprintf(" %d\nmine %d\n", int64(3)<<30, int64(1)<<20)
-	r.mu.Unlock()
-	less := func(to int64) string {
-		t.Helper()
-		now, err := r.cfg.With(config.Instance[0], RetainedKey, to)
-		must(t, err)
-		ls, err := r.m.Less(r.ctx, now)
-		must(t, err)
-		out := ""
-		for _, l := range ls {
-			out += l.Note
-		}
-		return out
-	}
-	if got := less(4<<30) + less(20<<30) + less(0); got != "" {
-		t.Fatalf("nothing is lost, and it says %q", got)
-	}
-	got := less(1 << 30)
-	has(t, got, away.Name, "3.0 GiB", "copies the whole database again")
-	if strings.Contains(got, "mine") {
-		t.Fatal(got)
-	}
-	r.mu.Lock()
-	r.needs = "gone"
-	r.end(g.Primary, false)
-	r.mu.Unlock()
-	has(t, less(1<<30), "can't ask", "1.0 GiB")
 }

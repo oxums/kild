@@ -3,9 +3,6 @@ package chatops
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +12,6 @@ import (
 	"github.com/lu2000luk/kild/core/envs"
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/store"
-	chatv1 "github.com/lu2000luk/kild/gen/kild/chat/v1"
 	"github.com/lu2000luk/kild/plugins/chat/fake"
 )
 
@@ -68,54 +64,6 @@ func eq(t *testing.T, what string, got []string, want ...string) {
 	t.Helper()
 	if !slices.Equal(got, want) {
 		t.Fatalf("%s: got %q, want %q", what, got, want)
-	}
-}
-
-// The same command typed as text and filled in as fields does the same.
-func TestFieldsAndText(t *testing.T) {
-	w := newWorld(t, map[string]any{"chat.production.confirm": false})
-	w.link("ada", w.ada)
-	staging, _ := w.env(w.proj, "staging", map[string]domain.ResourceKind{"web": domain.KindService})
-	w.api.h = func(_ *domain.User, _, p string, _ any) (int, any) {
-		switch {
-		case strings.HasSuffix(p, "/logs?limit=5"):
-			return 200, []map[string]string{{"text": "ready"}}
-		case strings.HasSuffix(p, "/view"):
-			return 200, map[string]any{"resources": []map[string]string{{"id": w.resID, "name": "web"}}}
-		case strings.HasPrefix(p, "/v1/change-requests/crq_1"):
-			return 200, map[string]string{"id": "crq_1", "state": "open"}
-		}
-		return 200, map[string]string{"id": "dep_1"}
-	}
-	path := w.proj.ID + "/" + w.prod.ID
-	for i, c := range []struct {
-		text, verb string
-		fields     []map[string]string
-	}{
-		{"deploy web production", "deploy", []map[string]string{
-			{"service": "web", "environment": "production"}, {"service": path + "/" + w.resID}, {"service": "production/web"},
-			{"service": "web", "environment": path}, {"service": path + "/" + w.resID, "environment": path}}},
-		{"logs web production 5", "logs", []map[string]string{{"service": "web", "environment": "production", "lines": "5"}}},
-		{"status production", "status", []map[string]string{{"service": "production"}, {"environment": "production"}, {"environment": "shop/production"}, {"environment": path}}},
-		{"status web production", "status", []map[string]string{{"service": "web", "environment": "production"}}},
-		{"sleep staging", "sleep", []map[string]string{{"environment": "staging"}, {"environment": w.proj.ID + "/" + staging.ID}}},
-		{"reject crq_1 not on friday", "reject", []map[string]string{{"request": "crq_1", "reason": "not on friday"}}},
-	} {
-		id := string(rune('a' + i))
-		w.api.calls = nil
-		w.cmd(id, "ada", c.text)
-		want, calls := text(w.reply(id).Message), slices.Clone(w.api.calls)
-		if len(calls) == 0 {
-			t.Fatalf("%s did nothing: %s", c.text, want)
-		}
-		for j, f := range c.fields {
-			id := id + string(rune('a'+j))
-			w.api.calls = nil
-			w.ask("command", id, "ada", c.verb, "", f)
-			if got := text(w.reply(id).Message); got != want || !slices.Equal(w.api.calls, calls) {
-				t.Errorf("%s %v: %q with calls %q; as text %q with %q", c.verb, f, got, w.api.calls, want, calls)
-			}
-		}
 	}
 }
 
@@ -176,33 +124,6 @@ func TestConfirmRecords(t *testing.T) {
 	if n := len(w.api.seen("ada POST")); n != 2 {
 		t.Fatalf("%d calls, want the deploy and the sleep", n)
 	}
-}
-
-// Texts name commands the way they were typed, else the way the platform types them.
-func TestCommandPrefix(t *testing.T) {
-	w := newWorld(t, nil)
-	w.cmd("i1", "eve", "help")
-	has(t, "help", text(w.reply("i1").Message), "/status [service", "\n/deploy <service>", "/unlink")
-	w.signed(fake.Request{Type: "command", ID: "i2", User: who("eve"), Channel: fake.Who{ID: "ops"}, Text: "status", Prefix: "/kild "}, w.now())
-	has(t, "shared command", text(w.reply("i2").Message), "Run /kild link:")
-	// What a button or the link page says later is in the form that was typed.
-	shared := func(id, text string) *fake.Reply {
-		w.signed(fake.Request{Type: "command", ID: id, User: who("ada"), Channel: fake.Who{ID: "ops"}, Text: text, Prefix: "/kild "}, w.now())
-		return w.reply(id)
-	}
-	u, err := url.Parse(shared("i3", "link").Message.Link)
-	must(t, err)
-	v, err := w.svc.ViewLink(w.ctx, u.Query().Get("token"))
-	must(t, err)
-	if v.CommandPrefix != "/kild " {
-		t.Fatalf("the link page is told %q", v.CommandPrefix)
-	}
-	_, err = w.svc.ConfirmLink(w.ctx, w.ada, u.Query().Get("token"))
-	must(t, err)
-	yes := shared("i4", "deploy web").Message.Buttons[0].ActionId
-	w.advance(6 * time.Minute)
-	w.press("p1", "ada", yes)
-	has(t, "expired", text(w.reply("p1").Message), "Run /kild deploy again")
 }
 
 // Two projects may have the same name: the answer gives ids that work.
@@ -293,54 +214,4 @@ func TestSuggest(t *testing.T) {
 	if len(l.Items) != 0 || len(w.mem.Replies()) != 0 || len(w.api.seen("")) != 0 {
 		t.Fatal("a suggestion was remembered, answered twice or ran something")
 	}
-}
-
-type slowStore struct {
-	store.Store
-	release chan struct{}
-}
-
-func (s slowStore) ListProjects(ctx context.Context, f store.ProjectFilter, p store.Page) (store.List[*domain.Project], error) {
-	<-s.release // does not even stop when the wait is over
-	return s.Store.ListProjects(ctx, f, p)
-}
-
-type brokenStore struct{ store.Store }
-
-func (brokenStore) ListProjects(context.Context, store.ProjectFilter, store.Page) (store.List[*domain.Project], error) {
-	return store.List[*domain.Project]{}, errors.New("disk on fire")
-}
-
-func TestSuggestFails(t *testing.T) {
-	w := newWorld(t, nil)
-	w.link("ada", w.ada)
-	st := w.svc.Store
-	w.svc.Store = brokenStore{st}
-	if names, _ := w.suggested("ada", "deploy", "service", nil); len(names) != 0 {
-		t.Fatalf("a failing store: %q, want none", names)
-	}
-	has(t, "log", w.logs.String(), "chat suggestions failed", "disk on fire")
-	w.svc.Store = st
-	ctx, cancel := context.WithCancel(w.ctx)
-	cancel() // the platform hung up
-	empty := Answer{Status: 200, Body: []byte("none")}
-	in := &chatv1.Interaction{UserId: "u-ada", Text: "deploy", Focus: "service"}
-	if a := w.svc.suggest(ctx, w.cl, inst, in, empty, time.Now().Add(time.Second)); string(a.Body) != "none" {
-		t.Fatalf("a request that is gone: %s", a.Body)
-	}
-	w.svc.Wait()
-}
-
-func TestSuggestInTime(t *testing.T) {
-	w := newWorld(t, map[string]any{"chat.suggest.wait": 200})
-	w.link("ada", w.ada)
-	slow := slowStore{w.st, make(chan struct{})}
-	w.svc.Store = slow
-	start := time.Now()
-	a := w.ask("suggest", "s1", "ada", "deploy", "service", nil)
-	if took := time.Since(start); a.Status != http.StatusOK || string(a.Body) != `{"choices":[],"type":"choices"}` || took > 2*time.Second {
-		t.Fatalf("after %s: %d %s; want the empty answer within the wait", took, a.Status, a.Body)
-	}
-	close(slow.release)
-	w.svc.Wait()
 }

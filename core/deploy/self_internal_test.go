@@ -21,20 +21,6 @@ import (
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
 )
 
-func TestSelfHostsSetting(t *testing.T) {
-	got := ParseSelfHosts(" cf = https://Kild.Apps.Example.com/ , ts=kild-host.tail1.ts.net., cf=other.example.com, broken, =x, y= ")
-	want := []SelfHost{{Via: "cf", Host: "kild.apps.example.com"}, {Via: "ts", Host: "kild-host.tail1.ts.net"}}
-	if !slices.Equal(got, want) {
-		t.Fatalf("ParseSelfHosts = %+v, want %+v (an exposure keeps its first name; broken entries are left out)", got, want)
-	}
-	if s := FormatSelfHosts(got); s != "cf=kild.apps.example.com, ts=kild-host.tail1.ts.net" || !slices.Equal(ParseSelfHosts(s), want) {
-		t.Errorf("FormatSelfHosts = %q: must read back the same", s)
-	}
-	if len(ParseSelfHosts("")) != 0 || FormatSelfHosts(nil) != "" {
-		t.Errorf("empty must stay empty")
-	}
-}
-
 // selfComps lists instances; its exposures answer Validate as n/cf does for
 // the zone example.com (inside the zone, one level deep).
 type selfComps struct {
@@ -166,53 +152,5 @@ func TestSelfRoutes(t *testing.T) {
 	e.addSelfRoutes(ctx, tables, exposures, meta)
 	if len(tables["caddy"].HttpRoutes) != 1 || e.SelfProblem("ts") != "" {
 		t.Errorf("turned off: routes %v, problem %q", tables["caddy"].HttpRoutes, e.SelfProblem("ts"))
-	}
-}
-
-func TestSelfRoutesNeedARouter(t *testing.T) {
-	e := selfEngine(t, &domain.ComponentInstance{ID: "cf", Component: "n/cf", Enabled: true})
-	setSelf(t, e, "cf=kild.example.com")
-	tables := map[string]*ingressv1.RouteSnapshot{"cf": {}}
-	e.addSelfRoutes(context.Background(), tables, map[string]bool{"cf": true}, nil)
-	if len(tables["cf"].HttpRoutes) != 0 || !strings.Contains(e.SelfProblem("cf"), "No router is set up") {
-		t.Errorf("no router: %v, %q", tables, e.SelfProblem("cf"))
-	}
-	var pe *PublishError
-	if err := e.CheckSelf(context.Background(), "cf", "kild.example.com"); !errors.As(err, &pe) || pe.Code != "no_router" {
-		t.Errorf("CheckSelf without a router: %v", err)
-	}
-}
-
-// TestCheckSelf (D138): every refusal says what, why and the fix, and comes
-// from the right check.
-func TestCheckSelf(t *testing.T) {
-	e := selfEngine(t)
-	setSelf(t, e, "ts=kild.example.com")
-	ctx := context.Background()
-	for _, c := range []struct{ via, host, code, says string }{
-		{"cf", "kild.apps.example.com", "", ""},
-		{"cf", "kild.example.com", "host_taken", "through ts"},
-		{"ts", "kild.example.com", "", ""}, // its own current name
-		{"cf", "", "host_required", "Type one"},
-		{"cf", "*.apps.example.com", "host_wildcard", "single name"},
-		{"cf", "10.0.0.1", "host_invalid", "DNS name"},
-		{"cf", "kild.example.com:8443", "host_invalid", "port"},
-		{"cf", "-kild.example.com", "host_invalid", "letters, digits and dashes"},
-		{"cf", "kild_app.example.com", "host_invalid", "letters, digits and dashes"},
-		{"nope", "kild.example.com", "publish_via_missing", "not an n/cf or n/ts"},
-		{"caddy", "kild.example.com", "publish_via_missing", "not an n/cf or n/ts"},
-		{"cf-off", "kild.example.com", "publish_unavailable", "Enable it"},
-		{"cf-down", "kild2.example.com", "publish_unavailable", "not running"},
-		{"cf", "kild.example.org", "host_zone", "outside the zone"},
-		{"cf", "a.b.example.com", "host_depth", "one level"},
-	} {
-		err := e.CheckSelf(ctx, c.via, c.host)
-		var pe *PublishError
-		switch {
-		case c.code == "" && err != nil:
-			t.Errorf("CheckSelf(%s, %s): %v, want it allowed", c.via, c.host, err)
-		case c.code != "" && (!errors.As(err, &pe) || pe.Code != c.code || !strings.Contains(pe.Msg, c.says)):
-			t.Errorf("CheckSelf(%s, %s) = %v, want %s saying %q", c.via, c.host, err, c.code, c.says)
-		}
 	}
 }

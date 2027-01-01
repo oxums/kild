@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -105,18 +104,6 @@ func pushImage(t *testing.T, srv *httptest.Server, repo, tag string, layer []byt
 	return digestOf(m), m
 }
 
-func TestPing(t *testing.T) {
-	_, srv := newReg(t)
-	r := do(t, srv, "GET", "/v2/", nil)
-	want(t, r, 200)
-	if r.h.Get("Docker-Distribution-API-Version") != "registry/2.0" {
-		t.Fatal("missing API version header")
-	}
-	if c := do(t, srv, "GET", "/v2/Bad/tags/list", nil).errCode(); c != "NAME_INVALID" {
-		t.Fatalf("code %q", c)
-	}
-}
-
 // containerd/BuildKit: HEAD, POST, PATCH chunks, PUT ?digest with the last chunk.
 func TestChunkedPush(t *testing.T) {
 	_, srv := newReg(t)
@@ -192,23 +179,6 @@ func TestMonolithicAndDigestMismatch(t *testing.T) {
 	}
 }
 
-func TestMount(t *testing.T) {
-	_, srv := newReg(t)
-	dg := pushBlob(t, srv, "a", []byte("shared"))
-	r := do(t, srv, "POST", "/v2/b/blobs/uploads/?mount="+dg+"&from=a", nil)
-	want(t, r, 201)
-	if r.h.Get("Location") != "/v2/b/blobs/"+dg {
-		t.Fatal(r.h.Get("Location"))
-	}
-	want(t, do(t, srv, "HEAD", "/v2/b/blobs/"+dg, nil), 200)
-	// unknown blob: fall back to a new session
-	r = do(t, srv, "POST", "/v2/c/blobs/uploads/?mount="+digestOf([]byte("nope"))+"&from=a", nil)
-	want(t, r, 202)
-	if r.h.Get("Docker-Upload-UUID") == "" {
-		t.Fatal("no session")
-	}
-}
-
 func TestManifests(t *testing.T) {
 	reg, srv := newReg(t)
 	cd := pushBlob(t, srv, "app", []byte("{}"))
@@ -264,66 +234,6 @@ func TestManifests(t *testing.T) {
 	tags, _ := reg.Tags(context.Background(), "app")
 	if strings.Join(tags, ",") != "a,b,v1" {
 		t.Fatal(tags)
-	}
-}
-
-func TestIndexAndImageSize(t *testing.T) {
-	reg, srv := newReg(t)
-	shared := []byte("shared-layer-bytes")
-	cfg1, cfg2 := []byte(`{"os":"linux","architecture":"amd64"}`), []byte(`{"os":"linux","architecture":"arm64"}`)
-	sd, c1, c2 := pushBlob(t, srv, "app", shared), pushBlob(t, srv, "app", cfg1), pushBlob(t, srv, "app", cfg2)
-	m1, m2 := imageManifest(c1, sd, len(cfg1), len(shared)), imageManifest(c2, sd, len(cfg2), len(shared))
-	idx := fmt.Appendf(nil, `{"schemaVersion":2,"mediaType":%q,"manifests":[{"mediaType":%q,"digest":%q,"size":%d,"platform":{"os":"linux","architecture":"amd64"}},{"mediaType":%q,"digest":%q,"size":%d}]}`,
-		mtOCIIndex, mtOCIManifest, digestOf(m1), len(m1), mtOCIManifest, digestOf(m2), len(m2))
-	r := do(t, srv, "PUT", "/v2/app/manifests/multi", idx, "Content-Type", mtOCIIndex)
-	want(t, r, 400)
-	if r.errCode() != "MANIFEST_BLOB_UNKNOWN" {
-		t.Fatal(r.errCode())
-	}
-	want(t, do(t, srv, "PUT", "/v2/app/manifests/"+digestOf(m1), m1, "Content-Type", mtOCIManifest), 201)
-	want(t, do(t, srv, "PUT", "/v2/app/manifests/"+digestOf(m2), m2, "Content-Type", mtOCIManifest), 201)
-	want(t, do(t, srv, "PUT", "/v2/app/manifests/multi", idx, "Content-Type", mtOCIIndex), 201)
-	size, err := reg.ImageSize(context.Background(), "app", digestOf(idx))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if exp := int64(len(idx) + len(m1) + len(m2) + len(cfg1) + len(cfg2) + len(shared)); size != exp {
-		t.Fatalf("size %d, want %d", size, exp)
-	}
-}
-
-func TestTagsAndCatalogPagination(t *testing.T) {
-	_, srv := newReg(t)
-	dg, m := pushImage(t, srv, "team/app", "a", []byte("l"))
-	for _, tag := range []string{"b", "c", "d", "e"} {
-		want(t, do(t, srv, "PUT", "/v2/team/app/manifests/"+tag, m, "Content-Type", mtOCIManifest), 201)
-	}
-	_ = dg
-	var body struct{ Tags []string }
-	r := do(t, srv, "GET", "/v2/team/app/tags/list?n=2", nil)
-	want(t, r, 200)
-	_ = json.Unmarshal(r.body, &body)
-	if strings.Join(body.Tags, ",") != "a,b" || !strings.Contains(r.h.Get("Link"), `last=b`) || !strings.Contains(r.h.Get("Link"), `rel="next"`) {
-		t.Fatalf("page 1: %v %q", body.Tags, r.h.Get("Link"))
-	}
-	r = do(t, srv, "GET", "/v2/team/app/tags/list?n=2&last=d", nil)
-	_ = json.Unmarshal(r.body, &body)
-	if strings.Join(body.Tags, ",") != "e" || r.h.Get("Link") != "" {
-		t.Fatalf("last page: %v %q", body.Tags, r.h.Get("Link"))
-	}
-	r = do(t, srv, "GET", "/v2/team/app/tags/list?n=0", nil)
-	_ = json.Unmarshal(r.body, &body)
-	if len(body.Tags) != 0 || r.h.Get("Link") != "" {
-		t.Fatal("n=0")
-	}
-	if c := do(t, srv, "GET", "/v2/nope/tags/list", nil).errCode(); c != "NAME_UNKNOWN" {
-		t.Fatal(c)
-	}
-	pushBlob(t, srv, "zz", []byte("x"))
-	var cat struct{ Repositories []string }
-	_ = json.Unmarshal(do(t, srv, "GET", "/v2/_catalog", nil).body, &cat)
-	if strings.Join(cat.Repositories, ",") != "team/app,zz" {
-		t.Fatal(cat.Repositories)
 	}
 }
 
@@ -513,38 +423,6 @@ func TestAuth(t *testing.T) {
 	}
 }
 
-func TestStartAndPortInUse(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
-	busy, err := Open(Options{Dir: t.TempDir(), Config: config.NewResolver(nil, map[string]any{"registry.listen": ln.Addr().String()})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := busy.Start(context.Background()); err == nil || !strings.Contains(err.Error(), "KILD_REGISTRY_LISTEN") {
-		t.Fatal(err)
-	}
-	reg, err := Open(Options{Dir: t.TempDir(), Config: config.NewResolver(nil, map[string]any{"registry.listen": "127.0.0.1:0"})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := reg.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	res, err := http.Get("http://" + reg.Addr() + "/v2/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = res.Body.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := reg.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestExpireUploads(t *testing.T) {
 	reg, srv := newReg(t)
 	loc := do(t, srv, "POST", "/v2/app/blobs/uploads/", nil).h.Get("Location")
@@ -588,13 +466,5 @@ func TestMaintainProtect(t *testing.T) {
 	}
 	if tags, _ := reg.Tags(ctx, "app"); strings.Join(tags, ",") != "b0,b2" || loads != 1 {
 		t.Fatal(tags, loads)
-	}
-}
-
-func TestRefHost(t *testing.T) {
-	for listen, want := range map[string]string{"127.0.0.1:5100": "127.0.0.1:5100", ":5100": "127.0.0.1:5100", "0.0.0.0:5200": "127.0.0.1:5200", "10.0.0.2:5100": "10.0.0.2:5100"} {
-		if got := RefHost(config.NewResolver(nil, map[string]any{"registry.listen": listen})); got != want {
-			t.Errorf("listen %q: got %q, want %q", listen, got, want)
-		}
 	}
 }

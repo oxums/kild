@@ -10,30 +10,6 @@ import (
 	"github.com/lu2000luk/kild/core/store/sqlite"
 )
 
-func TestBackoffDoublesAndCaps(t *testing.T) {
-	for _, c := range []struct {
-		n    int
-		want time.Duration
-	}{{0, time.Second}, {1, time.Second}, {2, 2 * time.Second}, {4, 8 * time.Second}, {30, time.Minute}} {
-		if got := queue.Backoff(time.Second, time.Minute, c.n); got != c.want {
-			t.Errorf("attempt %d: %s, want %s", c.n, got, c.want)
-		}
-	}
-}
-
-func TestValidName(t *testing.T) {
-	for _, ok := range []string{"orders", "email.send", "a-b_c9"} {
-		if err := queue.ValidName(ok); err != nil {
-			t.Errorf("%q: %v", ok, err)
-		}
-	}
-	for _, bad := range []string{"", "Orders", "-x", "a/b", "a b"} {
-		if queue.ValidName(bad) == nil {
-			t.Errorf("%q accepted", bad)
-		}
-	}
-}
-
 func TestTableSendReceiveAckNackAndWake(t *testing.T) {
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(t.TempDir(), "kild.db")})

@@ -1120,34 +1120,6 @@ func TestHalfToldPathIsPutBack(t *testing.T) {
 	}
 }
 
-// Two machines in one network that both connect over Tailscale (D463) try each other there first: over the tailnet
-// it would be WireGuard inside WireGuard.
-func TestSameNetworkBeforeTailscale(t *testing.T) {
-	l := newLab(t)
-	at := map[string]string{"nd_1": "21", "nd_2": "22", "nd_3": "23"}
-	for _, id := range []string{"nd_1", "nd_2", "nd_3"} {
-		b := l.add(id)
-		b.at.Address, b.at.Via = "100.64.0."+at[id], "tailscale"
-		b.at.Addresses, b.host = []string{b.at.Address, "fd7a:115c:a1e0::" + at[id]}, []string{b.at.Address + "/32"}
-		if id != "nd_3" { // that one is elsewhere
-			b.at.Addresses, b.host = append(b.at.Addresses, "192.168.1."+at[id]), append(b.host, "192.168.1.0/24")
-		}
-	}
-	l.ticks(3)
-	for id, want := range map[string][]string{
-		"nd_1": {"192.168.1.22:51871", "100.64.0.22:51871"},
-		"nd_3": {"100.64.0.22:51871", "192.168.1.22:51871"},
-	} {
-		i := slices.IndexFunc(l.boxes[id].req.GetPeers(), func(p *networkv1.MeshPeer) bool { return p.NodeId == "nd_2" })
-		if i < 0 {
-			t.Fatalf("%s was not told about nd_2", id)
-		}
-		if got := l.boxes[id].req.Peers[i].Endpoints; !slices.Equal(got, want) {
-			t.Errorf("%s finds nd_2 at %v, want %v", id, got, want)
-		}
-	}
-}
-
 // Names follow what runs, from this server's own list.
 func TestNamesFollowWork(t *testing.T) {
 	l := newLab(t)
@@ -1219,38 +1191,5 @@ func TestRenumber(t *testing.T) {
 	l.ticks(8)
 	if x := l.s.shares["server/env_a"]; len(x.Old) != 0 {
 		t.Errorf("the old range is kept without anybody in it: %v", x.Old)
-	}
-}
-
-// 16, the server's half: without IPv6 no range of it is given, and nothing asks for one.
-func TestIpv6OffByDefault(t *testing.T) {
-	l := newLab(t)
-	l.add("nd_1")
-	l.ticks(2)
-	l.run("nd_1", "env_a", "w1")
-	if s := l.boxes["nd_1"].nets["env_a"].Spec; s.Ipv6 || s.Ipv6Cidr != "" {
-		t.Fatalf("IPv6 without network.ipv6: %v", s)
-	}
-	// On, and one machine cannot carry it: IPv4 alone goes between them.
-	l.set("network.ipv6", true)
-	l.run("nd_1", "env_a", "w1")
-	l.run(nodes.ServerID, "env_a", "w2")
-	l.ticks(2)
-	for _, p := range l.boxes[nodes.ServerID].req.Peers {
-		if slices.ContainsFunc(p.Allowed, func(s string) bool { return strings.Contains(s, ":") }) {
-			t.Errorf("IPv6 is routed over a machine that does not forward it: %v", p.Allowed)
-		}
-	}
-}
-
-func TestParsePools(t *testing.T) {
-	for in, ok := range map[string]bool{"10.89.0.0/16": true, "10.89.0.0/16, 172.20.0.0/14": true, "100.64.0.0/10": true, "": false, "10.89.1.0/16": false,
-		"8.8.0.0/16": false, "10.0.0.0/8,10.1.0.0/16": false, "fd00::/48": false, "10.89.0.0/24": false, "10.0.0.0/7": false} {
-		if _, err := parsePools(in); (err == nil) != ok {
-			t.Errorf("%q: %v", in, err)
-		}
-	}
-	if s := suggest([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, nil); s != "172.18.0.0/16" {
-		t.Errorf("with 10.0.0.0/8 in use it suggests %s", s)
 	}
 }

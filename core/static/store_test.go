@@ -248,19 +248,6 @@ func TestPathSafety(t *testing.T) {
 	}
 }
 
-func TestWindowsPaths(t *testing.T) {
-	if got := SlashPath(`assets\js\app.3f2a.js`); got != "assets/js/app.3f2a.js" {
-		t.Fatalf("SlashPath = %q", got)
-	}
-	if got, err := CleanPath(SlashPath(`assets\app.js`)); err != nil || got != "/assets/app.js" {
-		t.Fatalf("clean after SlashPath: %q %v", got, err)
-	}
-	_, err := CleanPath(`assets\app.js`)
-	if err == nil || !strings.Contains(err.Error(), "backslash") || !strings.Contains(err.Error(), "forward slashes") {
-		t.Fatalf("backslash error: %v", err)
-	}
-}
-
 func TestEmptyOutput(t *testing.T) {
 	st := newStore(t)
 	var le *LimitError

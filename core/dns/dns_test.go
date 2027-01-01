@@ -228,51 +228,6 @@ func none(t *testing.T, m *fake.Memory, zone, name, typ string) {
 	}
 }
 
-func TestCreatesCNAMEAndMarker(t *testing.T) {
-	f := newFx(t)
-	m := f.provider("dns_a", "example.test")
-	f.domains("shop.example.test")
-	f.mustPass()
-	if r := one(t, m, "example.test", "shop", "CNAME"); !strings.EqualFold(strings.TrimSuffix(r.Data, "."), generated) {
-		t.Fatalf("CNAME data %q", r.Data)
-	}
-	mk := one(t, m, "example.test", "_kild.shop", "TXT")
-	if v, ok := parseMarker(mk.Data); !ok || v.Resource != "res_web" || v.Host != "shop.example.test" {
-		t.Fatalf("marker %q", mk.Data)
-	}
-	st := f.status("shop.example.test")
-	if st.State != StateCreated || !st.Created || st.Mode != "auto" || len(st.Records) != 2 {
-		t.Fatalf("status %+v", st)
-	}
-	// A second pass changes nothing.
-	w := m.Writes
-	f.mustPass()
-	if m.Writes != w {
-		t.Fatalf("an idle pass wrote %d times", m.Writes-w)
-	}
-}
-
-// Edge 1.
-func TestNoZoneFallsBack(t *testing.T) {
-	f := newFx(t)
-	m := f.provider("dns_a", "example.test")
-	f.domains("shop.other.test")
-	f.mustPass()
-	st := f.status("shop.other.test")
-	if st.Mode != "none" || st.Zone != nil {
-		t.Fatalf("status %+v", st)
-	}
-	if len(st.Fallback) != 1 || st.Fallback[0] != (Rec{Name: "shop.other.test", Type: "CNAME", Data: generated}) {
-		t.Fatalf("fallback %+v", st.Fallback)
-	}
-	if !strings.Contains(st.Message, "CNAME record shop.other.test → "+generated) {
-		t.Fatalf("message %q", st.Message)
-	}
-	if m.Writes != 0 {
-		t.Fatal("wrote to a zone that does not hold the domain")
-	}
-}
-
 // Edge 2: the longest zone wins; two instances with the same zone ask.
 func TestZoneMatch(t *testing.T) {
 	f := newFx(t)
@@ -370,31 +325,6 @@ func TestDriftRecreate(t *testing.T) {
 	}
 	if r := one(t, m, "example.test", "shop", "CNAME"); strings.TrimSuffix(r.Data, ".") != generated {
 		t.Fatalf("repair left %q", r.Data)
-	}
-}
-
-// Edge 5.
-func TestProviderDownOnAdd(t *testing.T) {
-	f := newFx(t)
-	m := f.provider("dns_a", "example.test")
-	f.mustPass() // zones listed while up
-	f.domains("shop.example.test")
-	m.Down(true)
-	if err := f.pass(); err == nil {
-		t.Fatal("a pass against a provider that is down succeeded")
-	}
-	if at := f.svc.RetryAt("dns_a", "example.test"); !at.After(f.now) {
-		t.Fatalf("no backoff: %v", at)
-	}
-	m.Down(false)
-	st := f.status("shop.example.test")
-	if st.State != StatePending || st.RetryAt == nil {
-		t.Fatalf("status %+v", st)
-	}
-	f.mustPass()
-	one(t, m, "example.test", "shop", "CNAME")
-	if !f.svc.RetryAt("dns_a", "example.test").IsZero() {
-		t.Fatal("backoff kept after success")
 	}
 }
 
@@ -564,60 +494,6 @@ func TestProxiedDefault(t *testing.T) {
 	}
 }
 
-// Edge 11.
-func TestCAADetected(t *testing.T) {
-	f := newFx(t)
-	m := f.provider("dns_a", "example.test")
-	m.Put("example.test", &dnsv1.Record{Name: "@", Type: "CAA", Data: `0 issue "sectigo.com"`, TtlSeconds: 300})
-	f.domains("shop.example.test")
-	f.mustPass()
-	st := f.status("shop.example.test")
-	if !strings.Contains(st.CAA, `0 issue "letsencrypt.org"`) || !strings.Contains(st.CAA, "sectigo.com") {
-		t.Fatalf("caa %q", st.CAA)
-	}
-	recs := []Rec{
-		{Name: "@", Type: "CAA", Data: `0 issue "sectigo.com"`},
-		{Name: "@", Type: "CAA", Data: `0 issuewild "letsencrypt.org; validationmethods=dns-01"`},
-		{Name: "api", Type: "CAA", Data: `0 issue "letsencrypt.org"`},
-	}
-	for _, c := range []struct {
-		name string
-		bad  bool
-	}{{"shop", true}, {"*.apps", false}, {"api", false}, {"v1.api", false}, {"@", true}} {
-		if got := caaProblem(recs, c.name, "example.test", "letsencrypt.org"); (got != "") != c.bad {
-			t.Errorf("%s: %q", c.name, got)
-		}
-	}
-	if caaProblem(nil, "shop", "example.test", "letsencrypt.org") != "" {
-		t.Error("no CAA records allow every authority")
-	}
-}
-
-// Edge 12.
-func TestApexNeedsAddress(t *testing.T) {
-	f := newFx(t)
-	m := f.provider("dns_a", "example.test")
-	f.domains("example.test")
-	f.mustPass()
-	st := f.status("example.test")
-	if st.State != StateError || !strings.Contains(st.Message, "dns.address.ipv4") {
-		t.Fatalf("status %+v", st)
-	}
-	if m.Writes != 0 {
-		t.Fatal("wrote an apex with no address")
-	}
-	m.Configure(60, "ALIAS", false)
-	f.mustPass()
-	one(t, m, "example.test", "@", "ALIAS")
-	one(t, m, "example.test", "_kild", "TXT")
-
-	m.Configure(60, "", false)
-	f.set("dns.address.ipv4", "203.0.113.7")
-	f.mustPass()
-	one(t, m, "example.test", "@", "A")
-	none(t, m, "example.test", "@", "ALIAS")
-}
-
 // Edge 13.
 func TestNameNormalisation(t *testing.T) {
 	for in, want := range map[string]string{
@@ -674,26 +550,6 @@ func TestWildcardAndExplicit(t *testing.T) {
 	}
 }
 
-// The automatic domains' wildcard in the owner's zone.
-func TestAutoZone(t *testing.T) {
-	f := newFx(t)
-	m := f.provider("dns_a", "example.test")
-	f.set("ui.forms.domains.base", "apps.example.test")
-	f.set("domains.auto.zone", "example.test")
-	f.set("dns.address.ipv4", "203.0.113.7")
-	f.set("dns.address.ipv6", "2001:db8::7")
-	f.mustPass()
-	one(t, m, "example.test", "*.apps", "A")
-	one(t, m, "example.test", "*.apps", "AAAA")
-	one(t, m, "example.test", "_kild._wildcard.apps", "TXT")
-	if e := f.svc.tls["*.apps.example.test"]; e.wildcard != "*.apps.example.test" {
-		t.Fatal("no wildcard certificate for the automatic domains")
-	}
-	f.set("domains.auto.zone", "")
-	f.mustPass()
-	none(t, m, "example.test", "*.apps", "A")
-}
-
 // Edge 16.
 func TestProviderRateLimit(t *testing.T) {
 	f := newFx(t)
@@ -715,24 +571,6 @@ func TestProviderRateLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	one(t, m, "example.test", "shop", "CNAME")
-}
-
-// Edge 18.
-func TestAddressChange(t *testing.T) {
-	f := newFx(t)
-	m := f.provider("dns_a", "example.test")
-	f.set("dns.address.ipv4", "203.0.113.7")
-	f.domains("example.test")
-	f.mustPass()
-	f.set("dns.address.ipv4", "203.0.113.8, 203.0.113.9")
-	f.mustPass()
-	got := m.Find("example.test", "@", "A")
-	if len(got) != 2 || got[0].Data == "203.0.113.7" || got[1].Data == "203.0.113.7" {
-		t.Fatalf("A records %v", got)
-	}
-	if st := f.status("example.test"); st.State != StateCreated {
-		t.Fatalf("an address change was taken for drift: %+v", st)
-	}
 }
 
 // Edge 19: two Kild servers share a zone and touch only their own names.

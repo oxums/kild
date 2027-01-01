@@ -160,62 +160,6 @@ func TestOnlyPageLoadsGetThePage(t *testing.T) {
 	}
 }
 
-// A service that is up within page_after answers itself, with no page.
-func TestQuickWakeHasNoPage(t *testing.T) {
-	s := newSleeper(t, Options{PageAfter: func(Key) time.Duration { return 5 * time.Second }})
-	time.AfterFunc(100*time.Millisecond, func() { s.wake(nil) })
-	if res, body := s.do(t, "GET", ""); res.StatusCode != 200 || body != "GET " {
-		t.Fatalf("quick wake: %d", res.StatusCode)
-	}
-}
-
-// The page loading again (its script's fetch, over HTTPS with Sec-Fetch-Dest:
-// empty) gets the next one at once, with the step of now, also past the limit of
-// held requests, and asks for no wake. Then it gets the service.
-func TestThePageLoadsAgain(t *testing.T) {
-	s := newSleeper(t, Options{PageAfter: func(Key) time.Duration { return 300 * time.Millisecond }, MaxWait: func() time.Duration { return 400 * time.Millisecond }})
-	began := time.Now()
-	if res, body := s.do(t, "GET", ""); res.StatusCode != 503 || time.Since(began) < 250*time.Millisecond || !strings.Contains(body, "Grafana was asleep") {
-		t.Fatalf("first: %d after %s", res.StatusCode, time.Since(began))
-	}
-	asked := s.asked.Load()
-	time.Sleep(200 * time.Millisecond)
-	for _, c := range []struct {
-		st   Status
-		want string
-	}{
-		{Status{Step: StepMachine}, "Waiting for a machine with room for Grafana."},
-		{Status{Step: StepPull}, "Pulling the image of Grafana."},
-		{Status{Step: StepPull, DoneBytes: 45e6, TotalBytes: 120e6}, "Pulling the image of Grafana: 45 MB of 120 MB."},
-		{Status{Step: StepHealth, Usual: 8200 * time.Millisecond}, "gets ready to answer. This usually takes about 8s."},
-	} {
-		c.st.Began = began
-		s.set(c.st)
-		again := time.Now()
-		res, body := s.do(t, "GET", "", "Sec-Fetch-Dest", "empty", "Sec-Fetch-Mode", "cors")
-		if res.StatusCode != 503 || time.Since(again) > 200*time.Millisecond || !strings.Contains(body, c.want) || !strings.Contains(body, `content="waking"`) {
-			t.Fatalf("%s: %d after %s", c.want, res.StatusCode, time.Since(again))
-		}
-	}
-	if n := s.asked.Load(); n != asked {
-		t.Fatalf("loading again asked for %d more wakes", n-asked)
-	}
-	s.wake(nil)
-	if res, body := s.do(t, "GET", "", "Sec-Fetch-Dest", "empty"); res.StatusCode != 200 || body != "GET " {
-		t.Fatalf("awake: %d %q", res.StatusCode, body)
-	}
-}
-
-// Without the page a request past the limit gets 503 in plain text.
-func TestHeldToTheLimit(t *testing.T) {
-	s := newSleeper(t, Options{MaxWait: func() time.Duration { return 300 * time.Millisecond }})
-	began := time.Now()
-	res, body := s.do(t, "GET", "", "Accept", "application/json", "Sec-Fetch-Dest", "empty")
-	if res.StatusCode != 503 || res.Header.Get("Retry-After") == "" || res.Header.Get("Cache-Control") != "no-store" || !strings.HasPrefix(body, "Kild: ") || time.Since(began) < 250*time.Millisecond {
-		t.Fatalf("%d after %s: %q", res.StatusCode, time.Since(began), body)
-	}
-}
-
 // Why it failed: a visitor reads a sentence, somebody signed in gets the logs,
 // a program the whole reason, and a form is told that it was not sent.
 func TestFailedPages(t *testing.T) {

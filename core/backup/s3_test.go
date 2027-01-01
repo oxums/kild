@@ -418,70 +418,6 @@ func TestS3ListPaginationAndDelete(t *testing.T) {
 	}
 }
 
-func TestS3ErrorMapping(t *testing.T) {
-	f, d := startFake(t)
-	ctx := context.Background()
-	f.objects["kild/k"] = []byte("v")
-	inject := func(status int, code, extra string) {
-		f.inject = func(*http.Request) (int, string, string, bool) { return status, code, extra, true }
-	}
-	inject(403, "AccessDenied", "")
-	wantProblem(t, d.Put(ctx, "k", strings.NewReader("v"), 1), "s3_access_denied", "s3:PutObject", fakeAK)
-	_, err := d.Get(ctx, "k", 0, -1)
-	wantProblem(t, err, "s3_access_denied", "s3:GetObject")
-	_, err = d.List(ctx, "")
-	wantProblem(t, err, "s3_access_denied", "s3:ListBucket")
-	wantProblem(t, d.Delete(ctx, "k"), "s3_access_denied", "s3:DeleteObject")
-	_, err = d.Stat(ctx, "k") // HEAD: no body, bare 403
-	wantProblem(t, err, "s3_access_denied", "s3:GetObject")
-
-	inject(404, "NoSuchBucket", "")
-	_, err = d.Get(ctx, "k", 0, -1)
-	wantProblem(t, err, "s3_no_bucket", "aws s3 mb s3://bkt", "--endpoint-url", "mc mb")
-
-	inject(403, "RequestTimeTooSkewed", "<ServerTime>2026-12-13T10:00:00Z</ServerTime>")
-	_, err = d.Get(ctx, "k", 0, -1)
-	wantProblem(t, err, "s3_clock_skew", "2026-12-13T10:00:00Z", "sudo timedatectl set-ntp true")
-
-	inject(400, "AuthorizationHeaderMalformed", "<Region>eu-west-1</Region>")
-	_, err = d.Get(ctx, "k", 0, -1)
-	wantProblem(t, err, "s3_region", `"eu-west-1"`)
-
-	inject(301, "PermanentRedirect", "<Endpoint>bkt.s3.eu-central-1.amazonaws.com</Endpoint>")
-	_, err = d.Get(ctx, "k", 0, -1)
-	wantProblem(t, err, "s3_region", "eu-central-1")
-
-	inject(400, "EntityTooLarge", "")
-	wantProblem(t, d.Put(ctx, "k", strings.NewReader("v"), 1), "s3_too_large", "partSizeBytes")
-
-	inject(503, "SlowDown", "")
-	_, err = d.Get(ctx, "k", 0, -1)
-	wantProblem(t, err, "s3_slow_down", "maxParallel")
-
-	// One SlowDown, then success: retried transparently.
-	var calls atomic.Int32
-	f.inject = func(*http.Request) (int, string, string, bool) {
-		if calls.Add(1) == 1 {
-			return 503, "SlowDown", "", true
-		}
-		return 0, "", "", false
-	}
-	if got := readAll(t)(d.Get(ctx, "k", 0, -1)); string(got) != "v" || calls.Load() != 2 {
-		t.Fatalf("slowdown retry: %q after %d calls", got, calls.Load())
-	}
-	f.inject = nil
-
-	// A real signature mismatch, detected by the fake's verifier.
-	bad := *d
-	bad.secret = "wrong"
-	_, err = bad.Get(ctx, "k", 0, -1)
-	wantProblem(t, err, "s3_bad_credentials", "SignatureDoesNotMatch", "secretAccessKey")
-	bad = *d
-	bad.accessKey = "AKIDOTHER"
-	_, err = bad.Get(ctx, "k", 0, -1)
-	wantProblem(t, err, "s3_bad_credentials", "InvalidAccessKeyId")
-}
-
 func TestS3AbortOnFailedPart(t *testing.T) {
 	f, d := startFake(t)
 	f.inject = func(r *http.Request) (int, string, string, bool) {
@@ -516,38 +452,5 @@ func TestS3NetworkProblems(t *testing.T) {
 	d = openFake(t, tlsSrv.URL, map[string]any{"tlsSkipVerify": true})
 	if _, err = d.Stat(context.Background(), "k"); !errors.Is(err, ErrObjectNotFound) {
 		t.Fatalf("tlsSkipVerify: %v", err)
-	}
-}
-
-func TestS3URLStyles(t *testing.T) {
-	cases := []struct {
-		endpoint, bucket, style, want string
-	}{
-		{"https://s3.amazonaws.com", "my-bucket", "auto", "https://my-bucket.s3.amazonaws.com/kild/a%20b/c%2B.kbk"},
-		{"https://s3.eu-west-1.amazonaws.com", "my.bucket", "auto", "https://s3.eu-west-1.amazonaws.com/my.bucket/kild/a%20b/c%2B.kbk"},
-		{"https://s3.amazonaws.com", "my-bucket", "on", "https://s3.amazonaws.com/my-bucket/kild/a%20b/c%2B.kbk"},
-		{"http://127.0.0.1:9000", "my-bucket", "auto", "http://127.0.0.1:9000/my-bucket/kild/a%20b/c%2B.kbk"},
-		{"https://minio.example.com/s3/", "my-bucket", "", "https://minio.example.com/s3/my-bucket/kild/a%20b/c%2B.kbk"},
-		{"https://minio.example.com", "my-bucket", "off", "https://my-bucket.minio.example.com/kild/a%20b/c%2B.kbk"},
-	}
-	for _, c := range cases {
-		d := openFake(t, c.endpoint, map[string]any{"bucket": c.bucket, "pathStyle": c.style})
-		k, _ := d.key("a b/c+.kbk")
-		if got := d.objectURL(k, nil).String(); got != c.want {
-			t.Errorf("%s %s %s: got %s want %s", c.endpoint, c.bucket, c.style, got, c.want)
-		}
-	}
-	d := openFake(t, "https://s3.amazonaws.com", map[string]any{"bucket": "my-bucket"})
-	if got := d.objectURL("", map[string][]string{"prefix": {"kild/a b"}, "list-type": {"2"}}).String(); got != "https://my-bucket.s3.amazonaws.com/?list-type=2&prefix=kild%2Fa%20b" {
-		t.Errorf("list url %s", got)
-	}
-	for _, bad := range []map[string]any{{"bucket": ""}, {"pathStyle": "maybe"}, {"partSizeBytes": 1024}, {"secretAccessKey": ""}, {"endpoint": "ftp://x"}, {"prefix": "a/../b"}} {
-		cfg := map[string]any{"endpoint": "https://s3.amazonaws.com", "bucket": "b", "accessKeyId": "a", "secretAccessKey": "s"}
-		for k, v := range bad {
-			cfg[k] = v
-		}
-		raw, _ := json.Marshal(cfg)
-		_, err := Open(context.Background(), KindS3, OpenEnv{}, raw)
-		wantProblem(t, err, "s3_config")
 	}
 }

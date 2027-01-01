@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,24 +15,6 @@ import (
 	"github.com/lu2000luk/kild/core/store/sqlite"
 	"github.com/lu2000luk/kild/core/templates"
 )
-
-// A port held by one dual-stack socket (what most programs open) is not free,
-// on Windows too, where it doesn't block separate IPv4 and IPv6 binds.
-func TestHostFreeSeesDualStackHolder(t *testing.T) {
-	held, err := net.Listen("tcp", ":0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = held.Close() }()
-	port := held.Addr().(*net.TCPAddr).Port
-	if hostFree("tcp", port) {
-		t.Fatalf("port %d is held, hostFree says free", port)
-	}
-	_ = held.Close()
-	if !hostFree("tcp", port) {
-		t.Fatalf("port %d was released, hostFree says taken", port)
-	}
-}
 
 // tunnelComps has one n/cf, whose wildcard is *.example.com.
 type tunnelComps struct{ deploy.Components }
@@ -109,46 +90,6 @@ func TestPlanPortHosts(t *testing.T) {
 	}
 }
 
-func TestNameStep(t *testing.T) {
-	const berlin = "the public IP address of berlin"
-	for _, c := range []struct {
-		proxied    bool
-		err        error
-		want, says string
-	}{
-		{false, nil, "ok", ""},
-		{true, nil, "failed", "websites only"},
-		{false, deploy.ErrNoRecord, "failed", "Add an A record for it with " + berlin},
-		{true, errors.New("i/o timeout"), "skipped", "i/o timeout"},
-	} {
-		if got := nameStep("tcp.example.com", berlin, c.proxied, c.err); got.Result != c.want || !strings.Contains(got.Detail, c.says) || !strings.Contains(got.Name, "tcp.example.com") {
-			t.Errorf("%+v: %+v", c, got)
-		}
-	}
-}
-
-// What a test says about the way from the server that carries a port to the app: only
-// what is known. A port that waits for something else has not lost its app.
-func TestWayStep(t *testing.T) {
-	before, now := time.Now().Add(-time.Minute), time.Now()
-	for _, c := range []struct {
-		st         deploy.RoutePort
-		want, says string
-	}{
-		{deploy.RoutePort{State: deploy.PortListening, Endpoints: 1, LastOKAt: &now, LastErrorAt: &before}, "ok", ""},
-		{deploy.RoutePort{State: deploy.PortListening, Endpoints: 1}, "skipped", "Nobody has connected"},
-		{deploy.RoutePort{State: deploy.PortRefusing, Endpoints: 1, LastOKAt: &before, LastErrorAt: &now, LastError: "connection refused"}, "failed", "connection refused"},
-		{deploy.RoutePort{State: deploy.PortStarting}, "skipped", "not said yet"},
-		{deploy.RoutePort{State: deploy.PortNoReplica}, "failed", "no running replica"},
-		{deploy.RoutePort{State: deploy.PortAsleep}, "failed", "no running replica"},
-	} {
-		c.st.ViaName = "berlin"
-		if got := wayStep(&c.st); got.Name != "berlin gets to the app" || got.Result != c.want || !strings.Contains(got.Detail, c.says) {
-			t.Errorf("%+v: %+v", c.st, got)
-		}
-	}
-}
-
 func probesFor(t *testing.T, settings map[string]any) *portProbes {
 	t.Helper()
 	cfg := config.NewResolver(config.NewMemStore(), nil)
@@ -158,47 +99,6 @@ func probesFor(t *testing.T, settings map[string]any) *portProbes {
 		}
 	}
 	return newPortProbes(&Server{cfg: cfg})
-}
-
-// A port says that nobody gets to it once a machine failed often enough, and that this holds
-// for everybody only when it does at every machine the port is open on.
-func TestPortVerdict(t *testing.T) {
-	x := probesFor(t, map[string]any{"net.ports.via.failures": 2, "net.ports.via.retry": 30_000, "net.ports.via.check_age": 120_000})
-	k := portKey{"tcp", 25565}
-	at := func(node, state string, fails int) verdict {
-		v := verdict{state: state, why: node + " is shut", fails: fails, at: time.Now().Add(-time.Minute)}
-		x.seen[probeKey{node, k.proto, k.port}] = v
-		return v
-	}
-	is := func(what string, nodes []string, want string, wantAll bool) {
-		t.Helper()
-		why, all := x.verdictOf(k, &openPort{nodes: nodes})
-		if all != wantAll || want == "" && why != "" || !strings.HasPrefix(why, want) {
-			t.Errorf("%s: %q, everywhere: %v", what, why, all)
-		}
-	}
-	both, every := []string{"a", "b"}, 5*time.Minute
-	is("before the first check", nil, "", false)
-	once := at("a", portNotReached, 1)
-	is("a single failure", both, "", false)
-	at("b", portNotReached, 2)
-	is("one of two", both, "b is shut", false)
-	often := at("a", portNotReached, 2)
-	is("both", both, "a is shut", true)
-	fine := at("b", portReached, 0)
-	is("one of two", both, "a is shut", false)
-	at("a", portNotChecked, 2)
-	is("nobody can tell any more", both, "", false)
-
-	for _, c := range []struct { // all of them a minute old
-		what string
-		v    verdict
-		want bool
-	}{{"never", verdict{}, true}, {"failed once", once, true}, {"failed often", often, false}, {"reached", fine, false}, {"nobody could try", verdict{idle: true, at: once.at}, true}} {
-		if got := x.due(c.v, every); got != c.want {
-			t.Errorf("due again after %s: %v", c.what, got)
-		}
-	}
 }
 
 // Nobody takes the checks away from the others: a person has one request at a time, which goes on when

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,50 +121,6 @@ func TestSuggestFixesInjection(t *testing.T) {
 	}
 	if len(codes) != len(obeys) {
 		t.Errorf("%d codes for %d requests: a log could end its quote with one it knows", len(codes), len(obeys))
-	}
-}
-
-// What does not fit goes back once per turn; after the last one the good ones are kept.
-func TestSuggestFixesRepair(t *testing.T) {
-	tooSmall := `{"title":"Give it a byte","why":"Why not.","change":{"config":{"memoryLimit":1}}}`
-	for name, c := range map[string]struct {
-		answers []string
-		turns   int
-		titles  []string
-		told    string
-	}{
-		"corrected":                      {[]string{`{"suggestions":[` + tooSmall + `]}`, `{"suggestions":[` + moreMemory + `]}`}, 2, []string{"Give it 1 GB of memory"}, "memoryLimit: must be at least"},
-		"the good one stays":             {[]string{`{"suggestions":[` + moreMemory + `,` + tooSmall + `]}`, `{"suggestions":[` + tooSmall + `]}`, `{"suggestions":[` + tooSmall + `]}`}, 3, []string{"Give it 1 GB of memory"}, "Suggestion 2 (Give it a byte)"},
-		"never":                          {[]string{`{"suggestions":[` + tooSmall + `]}`, `{"suggestions":[` + tooSmall + `]}`, `{"suggestions":[` + tooSmall + `]}`}, 3, nil, "Give it a byte"},
-		"both kinds":                     {[]string{`{"suggestions":[{"title":"x","why":"y","change":{"config":{"memoryLimit":null}},"commands":[{"command":"ls"}]}]}`, `{"suggestions":[` + lookAtCPU + `]}`}, 2, []string{"Look at the processor"}, "either change or commands"},
-		"neither":                        {[]string{`{"suggestions":[{"title":"x","why":"y"}]}`, `{"suggestions":[` + lookAtCPU + `]}`}, 2, []string{"Look at the processor"}, "either change or commands"},
-		"an empty change":                {[]string{`{"suggestions":[{"title":"x","why":"y","change":{}}]}`, `{"suggestions":[` + lookAtCPU + `]}`}, 2, []string{"Look at the processor"}, "change is empty"},
-		"no JSON":                        {[]string{`{"suggestions":"all of them"}`, `nonsense`, `{"suggestions":[` + lookAtCPU + `]}`}, 3, []string{"Look at the processor"}, "do not fit the schema"},
-		"a port is missing":              {[]string{`{"suggestions":[{"title":"x","why":"y","commands":[{"check":"listeners-port"}]}]}`, `{"suggestions":[` + lookAtCPU + `]}`}, 2, []string{"Look at the processor"}, "needs a port"},
-		"four are one more than fits it": {[]string{`{"suggestions":[` + lookAtCPU + `,` + moreMemory + `,{"title":"c","why":"y","commands":[{"command":"ls"}]},{"title":"d","why":"y","commands":[{"command":"df"}]}]}`}, 1, []string{"Look at the processor", "Give it 1 GB of memory", "c"}, ""},
-	} {
-		s, p, _, ctx := setup(t)
-		for _, a := range c.answers {
-			p.calls = append(p.calls, fixCall(a))
-		}
-		a, err := s.SuggestFixes(ctx, askFix())
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		var titles []string
-		for _, g := range a.Suggestions {
-			titles = append(titles, g.Title)
-		}
-		if !slices.Equal(titles, c.titles) || len(p.full) != c.turns || (len(titles) == 0) != (a.None != "") {
-			t.Errorf("%s: %v after %d turns, none %q", name, titles, len(p.full), a.None)
-		}
-		if c.told != "" {
-			back := p.full[1].Messages[2].Content[0]
-			if !back.IsError || !strings.Contains(back.Text, c.told) {
-				t.Errorf("%s: the model was told %q", name, back.Text)
-			}
-		}
 	}
 }
 

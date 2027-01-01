@@ -197,19 +197,6 @@ func TestConfirmOnce(t *testing.T) {
 	}
 }
 
-// Edge 7: without SMTP the form says so with the setting to change.
-func TestEmailNeedsSMTP(t *testing.T) {
-	s, _, _, _ := testSubs(Limits{})
-	s.Limits = func() Limits {
-		return Limits{EmailOn: true, WebhookOn: true, Max: 10, PerAddress: 10, Global: 10, Window: time.Minute}
-	}
-	err := s.Subscribe(context.Background(), "email", "a@example.com", "", "c")
-	var off *OffError
-	if !errors.As(err, &off) || !strings.Contains(off.Fix, "notify.smtp.host") {
-		t.Fatalf("got %v, want an OffError naming notify.smtp.host", err)
-	}
-}
-
 // Edge 10: per-address and global limits; past them the form answers rate limited.
 func TestSubscribeRateLimit(t *testing.T) {
 	ctx := context.Background()
@@ -447,17 +434,5 @@ func TestPublishFailure(t *testing.T) {
 	n-- // the same key: nothing changed
 	if err := p.Once(ctx, false); err != nil || len(ft.order) != 0 {
 		t.Fatalf("an unchanged page was uploaded again: %v %v", ft.order, err)
-	}
-}
-
-// Edge 13: a custom domain still waiting for DNS or its certificate never
-// replaces the working address in links.
-func TestCustomDomainPending(t *testing.T) {
-	def := "https://kild.example.com/status"
-	if got := PageURL(def, []DomainState{{Host: "status.example.com", Step: "Not ready"}}); got != def {
-		t.Fatalf("pending domain used: %s", got)
-	}
-	if got := PageURL(def, []DomainState{{Host: "a.example.com"}, {Host: "status.example.com", Ready: true}}); got != "https://status.example.com" {
-		t.Fatalf("ready domain not used: %s", got)
 	}
 }

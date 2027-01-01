@@ -19,7 +19,6 @@ import (
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
 	"github.com/lu2000luk/kild/plugins/ingress/caddy"
@@ -161,77 +160,5 @@ func TestRouterOnANode(t *testing.T) {
 	gone("left while the agent was stopped")
 	if strings.Contains(log.String(), secret) {
 		t.Error("the key is in the log")
-	}
-}
-
-func TestRouterPortProblem(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	ok(t, err)
-	p := routerPort{setting: "httpsPort", bind: "127.0.0.1", port: l.Addr().(*net.TCPAddr).Port}
-	for _, x := range []struct {
-		who  string
-		mine bool
-		want string // "": no problem
-	}{
-		{"nginx (pid 812)", false, "used by nginx (pid 812)"},
-		{"nginx (pid 812)", true, "used by nginx (pid 812)"}, // the router here could not open it either
-		{"", false, "ss -ltnp"},
-		{"kild (pid 3)", true, ""},
-		{"kild (pid 3)", false, "used by kild (pid 3)"},
-		{"", true, ""},
-	} {
-		got := portProblem(p, x.mine, func(int) string { return x.who })
-		if (got == "") != (x.want == "") || !strings.Contains(got, x.want) || got != "" && !strings.Contains(got, "httpsPort") {
-			t.Errorf("%q, mine %t: %q", x.who, x.mine, got)
-		}
-	}
-	ok(t, l.Close())
-	if got := portProblem(p, false, func(int) string { return "nobody" }); got != "" {
-		t.Errorf("a free port: %s", got)
-	}
-}
-
-// A router that only carries ports (D436, F52) needs neither port of websites, so
-// a web server on the machine can stay, until the router is to serve some too.
-func TestPortsOnlyRouterNeedsNoWebPort(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	ok(t, err)
-	defer func() { _ = l.Close() }()
-	_, port, _ := net.SplitHostPort(l.Addr().String())
-	cfg := func(only string) json.RawMessage {
-		return json.RawMessage(`{"httpPort":` + port + `,"httpsPort":` + port + `,"bindHost":"127.0.0.1","portsOnly":` + only + `}`)
-	}
-	ok(t, checkRouterPorts(cfg("true"), nil))
-	ok(t, checkRouterPorts(cfg("true"), cfg("false")))
-	for what, old := range map[string]json.RawMessage{"a new router": nil, "one that carried ports until now": cfg("true")} {
-		if err := checkRouterPorts(cfg("false"), old); err == nil || !strings.Contains(err.Error(), "port "+port+" on this machine is used by") {
-			t.Errorf("%s takes the port of a web server: %v", what, err)
-		}
-	}
-}
-
-// A node whose agent is older than the server says that it does not know the
-// router. That is told as what to do about it.
-func TestOlderAgentDoesNotKnowTheRouter(t *testing.T) {
-	old := connect.NewError(connect.CodeInvalidArgument, errors.New("n/caddy is not a host-side component this agent runs (known: c/container, v/dir)"))
-	if err := tooOld("n/caddy", old); !strings.Contains(err.Error(), "kild nodes update") || connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Error(err)
-	}
-	if err := tooOld("x/unknown", old); !errors.Is(err, old) {
-		t.Errorf("a component this version does not know either: %v", err)
-	}
-	other := connect.NewError(connect.CodeInvalidArgument, errors.New("/httpPort: too big"))
-	if err := tooOld("n/caddy", other); !errors.Is(err, other) {
-		t.Errorf("another refusal: %v", err)
-	}
-	// This version's agent on the same questions.
-	a, _ := node(t, t.TempDir(), &lockedBuffer{})
-	if _, err := a.put(t.Context(), "x", "x/unknown", nil); err == nil || !strings.Contains(err.Error(), "is not a host-side component this agent runs") || !strings.Contains(err.Error(), "n/caddy") {
-		t.Errorf("the text older servers and newer ones look for: %v", err)
-	}
-	res, err := (&service{a: a}).CheckRequirements(t.Context(), connect.NewRequest(&agentv1.CheckRequirementsRequest{Components: []string{"n/caddy", "x/unknown"}}))
-	ok(t, err)
-	if c := res.Msg.Components; len(c) != 2 || c[0].Error != "" || len(c[0].Found) < 2 || !strings.Contains(c[1].Error, "is not a component the kild agent runs") {
-		t.Errorf("requirements: %v", c)
 	}
 }

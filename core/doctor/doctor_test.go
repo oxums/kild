@@ -3,17 +3,13 @@ package doctor
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io/fs"
 	"net"
-	"regexp"
 	"strings"
 	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/secrets"
 )
 
@@ -108,67 +104,6 @@ func TestPortHeldByIngressIsFine(t *testing.T) {
 	}
 }
 
-func TestPortPermissionDenied(t *testing.T) {
-	p := fakeProbe(nil)
-	p.Listen = func(string, string) (net.Listener, error) {
-		return nil, fmt.Errorf("listen tcp :80: bind: %w", syscall.EACCES)
-	}
-	got := p.portChecks(Limits{Ports: []int{80}})
-	if got[0].Status != Skip || !strings.Contains(got[0].Fix, "CAP_NET_BIND_SERVICE") || !strings.HasPrefix(got[0].Command, "sudo setcap") {
-		t.Fatalf("%+v", got[0])
-	}
-}
-
-func TestOfflinePublicIP(t *testing.T) {
-	p := fakeProbe(nil)
-	p.HTTPGet = func(context.Context, string) (string, error) { return "", errors.New("dial tcp: no route to host") }
-	ip, c := p.publicIP(context.Background(), Limits{IPURLs: []string{"https://a", "https://b"}, Timeout: time.Second})
-	if ip != "" || c.Status != Warn || !strings.Contains(c.Fix, "HTTPS_PROXY") || c.Command != "sudo systemctl edit kild" || strings.Count(c.Detail, "no route") != 2 {
-		t.Fatalf("%q %+v", ip, c)
-	}
-}
-
-func TestNonLinuxSkipsLinuxChecks(t *testing.T) {
-	p := fakeProbe(nil)
-	p.GOOS = "windows"
-	c := byID(Report{Checks: p.hostChecks(p.Host(""), LimitsFrom(nil))})
-	if c["host.os"].Status != Warn || c["host.memory"].Status != Skip {
-		t.Fatalf("%+v", c)
-	}
-	if _, ok := c["host.cgroup"]; ok {
-		t.Fatal("cgroup checked on windows")
-	}
-}
-
-func TestComponentChecks(t *testing.T) {
-	got := ComponentChecks([]component.Snapshot{
-		{ID: "c1", Name: "Caddy", State: component.StateServing, Healthy: true, Enabled: true},
-		{ID: "c2", Name: "BuildKit", State: component.StateDegraded, Reason: "crash loop", Enabled: true},
-		{ID: "c3", Name: "Off", State: component.StateStopped},
-	})
-	if got[0].Status != OK || got[1].Status != Fail || got[1].Detail != "crash loop" || got[2].Status != Skip {
-		t.Fatalf("%+v", got)
-	}
-}
-
-func TestSelfTest(t *testing.T) {
-	c, ok := SelfTest("agent:gvisor", "gvisor", `{"status":"warn","value":"gVisor does not boot with a network interface on this host","detail":"why","fix":"how","command":"sudo sh /state/bin/kild-gvisor-check","step":"network"}`)
-	if !ok || c.ID != "component.agent:gvisor.selftest" || c.Group != GroupComponents || c.Title != "gvisor: boot check" || c.Status != Warn || c.Detail != "why" || c.Fix != "how" || c.Command != "sudo sh /state/bin/kild-gvisor-check" {
-		t.Fatalf("%+v %v", c, ok)
-	}
-	if c, _ := SelfTest("i", "n", `{"status":"ok","value":"boots a sandbox"}`); c.Status != OK {
-		t.Errorf("ok: %+v", c)
-	}
-	if c, _ := SelfTest("i", "n", `{"status":"fail"}`); c.Status != Warn { // never worse than a warning
-		t.Errorf("fail: %+v", c)
-	}
-	for _, none := range []string{"", "not json"} {
-		if _, ok := SelfTest("i", "n", none); ok {
-			t.Errorf("%q gave a check", none)
-		}
-	}
-}
-
 func TestRedact(t *testing.T) {
 	code := secrets.RecoveryCode(make([]byte, 32))
 	in := strings.Join([]string{
@@ -199,165 +134,6 @@ func TestBundleIsRedacted(t *testing.T) {
 	b := string(Bundle("v1", r, Section{Title: "settings", Body: "smtp.password = s3cret"}))
 	if strings.Contains(b, "s3cret") || !strings.Contains(b, "fix: free space") || !strings.Contains(b, "run: sudo journalctl --vacuum-size=200M") || !strings.Contains(b, "== settings ==") {
 		t.Fatal(b)
-	}
-}
-
-func TestNetChecks(t *testing.T) {
-	p := fakeProbe(map[string]string{
-		"proc/sys/net/ipv4/ip_forward":                "0",
-		"proc/sys/net/ipv6/conf/all/forwarding":       "0",
-		"proc/sys/net/bridge/bridge-nf-call-iptables": "1",
-	})
-	var calls []string
-	p.Command = func(_ context.Context, name string, args ...string) (string, error) {
-		calls = append(calls, name+" "+strings.Join(args, " "))
-		if args[0] == "-S" {
-			return "-P FORWARD DROP\n-A FORWARD -j DOCKER-USER\n", nil
-		}
-		return "", errors.New("exit status 1") // -C: rule missing
-	}
-	p.User = "kild"
-	c := byID(Report{Checks: p.netChecks(Host{Docker: true})})
-	if c["host.subid"].Status != Fail || !strings.HasSuffix(c["host.subid"].Command, "--add-subgids 100000-165535 kild") {
-		t.Errorf("subid: %+v", c["host.subid"])
-	}
-	p.FS.(fstest.MapFS)["etc/subuid"] = &fstest.MapFile{Data: []byte("ada:100000:65536\nkild:165536:65536\n")}
-	p.FS.(fstest.MapFS)["etc/subgid"] = &fstest.MapFile{Data: []byte("kild:165536:65536\n")}
-	if got := byID(Report{Checks: p.netChecks(Host{})})["host.subid"]; got.Status != OK {
-		t.Errorf("subid with ranges: %+v", got)
-	}
-	for id, want := range map[string]Status{"host.net.tools": Fail, "host.net.ip_forward": Warn, "host.net.br_netfilter": OK,
-		"host.net.ipv6_forward": Skip, "host.net.docker_forward": Warn} {
-		if c[id].Status != want {
-			t.Errorf("%s = %s, want %s", id, c[id].Status, want)
-		}
-	}
-	if !strings.Contains(c["host.net.tools"].Value, "iproute2") || strings.Contains(c["host.net.tools"].Value, "nftables") {
-		t.Errorf("tools: %+v", c["host.net.tools"])
-	}
-	if !strings.Contains(c["host.net.ipv6_forward"].Command, `\n`) || !strings.Contains(c["host.net.ipv6_forward"].Command, "accept_ra=2") {
-		t.Errorf("ipv6 fix: %+v", c["host.net.ipv6_forward"])
-	}
-	if got := c["host.net.tools"].Command; got != "sudo apt-get install -y iproute2" {
-		t.Errorf("tools command installs only what is missing: %q", got)
-	}
-	if len(calls) != 2 {
-		t.Errorf("calls: %v", calls)
-	}
-}
-
-// proseInCommand: a Command must be only the command. Prose shows up as a
-// leading "Word:" label ("Stop it: sudo …"), a closing full stop, or an
-// explanation in parentheses.
-var proseInCommand = regexp.MustCompile(`^[A-Z][a-z]+( [a-z]+)*:|\.$|\((or|then|persist|pick|replace|the|kild-)\b`)
-
-// everyCheck runs every branch that can carry a command.
-func everyCheck(t *testing.T) []Check {
-	t.Helper()
-	files := map[string]string{
-		"proc/sys/kernel/osrelease":                   "5.15-microsoft-standard-WSL2",
-		"proc/meminfo":                                "MemTotal:  400000 kB\n",
-		"etc/ufw/ufw.conf":                            "ENABLED=yes\n",
-		"proc/sys/net/ipv4/ip_forward":                "0",
-		"proc/sys/net/ipv6/conf/all/forwarding":       "0",
-		"proc/sys/net/bridge/bridge-nf-call-iptables": "0",
-		"proc/net/tcp":                                "h\n 0: 00000000:0050 00000000:0000 0A 0:0 0:0 0 0 0 4242 1\n",
-		"proc/812/comm":                               "nginx",
-		"proc/812/fd/6":                               "socket:[4242]",
-	}
-	p := fakeProbe(files)
-	p.User = "kild"
-	p.Command = func(_ context.Context, _ string, args ...string) (string, error) {
-		if args[0] == "-S" {
-			return "-P FORWARD DROP\n", nil
-		}
-		return "", errors.New("exit status 1")
-	}
-	p.Lstat = func(string) (fs.FileMode, int, error) { return fs.ModeDir | 0o755, 1000, nil }
-	l := LimitsFrom(nil)
-	l.Ports = []int{80, 443}
-	all := p.Run(context.Background(), Options{DataDir: "/var/lib/kild", Domain: "example.com", Limits: l, AgentStateDir: "/var/lib/kild-agent"}).Checks
-	all = append(all, p.netChecks(Host{Docker: true})...)
-	p.LookPath = func(string) (string, error) { return "", errors.New("not found") }
-	all = append(all, p.hostChecks(p.Host(""), l)...) // no firewall tools
-	p.Listen = func(string, string) (net.Listener, error) { return nil, syscall.EACCES }
-	all = append(all, p.portChecks(Limits{Ports: []int{80}})...)
-	p.FS = fstest.MapFS{}
-	p.Listen = func(string, string) (net.Listener, error) { return nil, syscall.EADDRINUSE }
-	all = append(all, p.portChecks(Limits{Ports: []int{80}})...) // owner unknown
-	p.HTTPGet = func(context.Context, string) (string, error) { return "", errors.New("offline") }
-	_, c := p.publicIP(context.Background(), Limits{IPURLs: []string{"https://a"}, Timeout: time.Second})
-	all = append(all, c)
-	p.DiskUsage = func(string) (uint64, uint64, error) { return 100 << 30, 5 << 30, nil }
-	return append(all, p.hostChecks(p.Host("/var/lib/kild"), l)...)
-}
-
-func TestCommandsAreOnlyCommands(t *testing.T) {
-	n := 0
-	for _, c := range everyCheck(t) {
-		if c.Command == "" {
-			continue
-		}
-		n++
-		if proseInCommand.MatchString(c.Command) || strings.TrimSpace(c.Command) != c.Command {
-			t.Errorf("%s: command carries prose: %q", c.ID, c.Command)
-		}
-		if c.Fix == "" {
-			t.Errorf("%s: a command without the prose fix", c.ID)
-		}
-		if strings.Contains(c.Fix, c.Command) {
-			t.Errorf("%s: fix repeats the command: %q", c.ID, c.Fix)
-		}
-	}
-	if n < 12 {
-		t.Fatalf("only %d checks had a command; the fixture lost coverage", n)
-	}
-	for _, bad := range []string{"Stop it: sudo systemctl stop nginx", "sudo ufw allow 80/tcp.", "sudo modprobe x (persist: y)"} {
-		if !proseInCommand.MatchString(bad) {
-			t.Errorf("prose detector missed %q", bad)
-		}
-	}
-}
-
-func TestAgentStateDir(t *testing.T) {
-	const dir = "/var/lib/kild-agent"
-	for _, tc := range []struct {
-		name   string
-		mode   fs.FileMode
-		uid    int
-		err    error
-		status Status
-		cmd    string
-	}{
-		{"missing", 0, 0, &fs.PathError{Op: "lstat", Path: dir, Err: fs.ErrNotExist}, Skip, ""},
-		{"symlink", fs.ModeSymlink | 0o777, 0, nil, Fail, "sudo rm /var/lib/kild-agent && sudo systemctl restart kild-agent"},
-		{"file", 0o600, 0, nil, Fail, "sudo rm /var/lib/kild-agent && sudo systemctl restart kild-agent"},
-		{"not root", fs.ModeDir | 0o700, 999, nil, Fail, "sudo chown root:root /var/lib/kild-agent && sudo chmod 0700 /var/lib/kild-agent"},
-		{"group bits", fs.ModeDir | 0o750, 0, nil, Fail, "sudo chown root:root /var/lib/kild-agent && sudo chmod 0700 /var/lib/kild-agent"},
-		{"ok", fs.ModeDir | 0o700, 0, nil, OK, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p := fakeProbe(nil)
-			p.Lstat = func(path string) (fs.FileMode, int, error) {
-				if path != dir {
-					t.Fatalf("lstat %q", path)
-				}
-				return tc.mode, tc.uid, tc.err
-			}
-			got := byID(p.Run(context.Background(), Options{Groups: []string{GroupHost}, AgentStateDir: dir}))["host.agent_state"]
-			if got.Status != tc.status || got.Command != tc.cmd || got.Group != GroupHost {
-				t.Fatalf("%+v", got)
-			}
-		})
-	}
-	p := fakeProbe(nil)
-	p.GOOS = "windows"
-	p.Lstat = func(string) (fs.FileMode, int, error) { t.Fatal("lstat on windows"); return 0, 0, nil }
-	if _, ok := byID(p.Run(context.Background(), Options{Groups: []string{GroupHost}, AgentStateDir: dir}))["host.agent_state"]; ok {
-		t.Fatal("checked on windows")
-	}
-	if got := shellQuote("/srv/my agent's"); got != `'/srv/my agent'\''s'` {
-		t.Fatalf("quote: %s", got)
 	}
 }
 

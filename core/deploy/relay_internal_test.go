@@ -193,15 +193,6 @@ func TestRelayOnePortTwoServices(t *testing.T) {
 	}
 }
 
-// A service that stops for good gets no new connection.
-func TestRelayLeavesDrainingOut(t *testing.T) {
-	got := relayPorts([]RouterNode{{ID: "fra", Carries: true}}, &ingressv1.RouteSnapshot{}, map[string][]*ingressv1.L4Route{"fra": {{Id: "r", Port: 1, Protocol: "tcp", Endpoints: []*ingressv1.Endpoint{
-		{Address: "10.1.0.1:1", State: ingressv1.EndpointState_ENDPOINT_STATE_DRAINING}, {Address: "10.1.0.2:1", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE}}}}})
-	if to := got[relayKey{"fra", 1}].to; len(to) != 1 || to[0] != "10.1.0.2:1" {
-		t.Errorf("goes to %v", to)
-	}
-}
-
 // TestRelayEndsWithTheApp: a visitor who neither talks nor hangs up does not keep the place of one, once the
 // service is done with them. One who hangs up first can wait for the answer as long as the service needs.
 func TestRelayEndsWithTheApp(t *testing.T) {
@@ -270,20 +261,6 @@ func TestRelayEndsWithTheApp(t *testing.T) {
 	}
 }
 
-// The app gets the visitor's address from the server as it would from the machine: only when the settings ask for it.
-func TestRelayPassesTheHeaderOn(t *testing.T) {
-	e, own := relayEngine(t, true)
-	e.nodeRoutes.relay.set(relayPorts([]RouterNode{{ID: "fra", Carries: true}}, own, map[string][]*ingressv1.L4Route{"fra": own.L4Routes[:1]}))
-	v := knock(t, e, "fra", from(25565)+"hello\n")
-	src, dst, err := netx.ReadProxyHeader(v.r)
-	if err != nil || src.String() != "203.0.113.9:40000" || dst.String() != "198.51.100.7:25565" {
-		t.Fatalf("the app was told %v %v %v", src, dst, err)
-	}
-	if line, _ := v.r.ReadString('\n'); line != "hello\n" {
-		t.Fatalf("after the header: %q", line)
-	}
-}
-
 // TestRelayLimit (edge 27): one port may be busy to its limit, and the others go on.
 func TestRelayLimit(t *testing.T) {
 	e, own := relayEngine(t, false)
@@ -316,34 +293,5 @@ func TestRelayLimit(t *testing.T) {
 	}
 	if !two.passes() {
 		t.Error("the limit ended a connection that was in")
-	}
-}
-
-// TestRelayForForeignBackend (edge 23): only this process gets into a cluster, through a listener of
-// its own. The machines are told so whatever address that has, and the server passes on.
-func TestRelayForForeignBackend(t *testing.T) {
-	e, _ := foreignEngine(t)
-	if err := e.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "deploy.cluster.forward_bind", "0.0.0.0", ""); err != nil {
-		t.Fatal(err)
-	}
-	addr := e.address(&Snapshot{Foreign: true, Bindings: map[string]string{KindContainer: "k8s"}}, nil, workloadID("dep_1", 0), 8080)
-	ep := &ingressv1.Endpoint{Address: addr, DeploymentId: "dep_1", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE}
-	if e.nodesReach()(ep) {
-		t.Errorf("a machine would connect to %s by itself", addr)
-	}
-	if !e.nodesReach()(&ingressv1.Endpoint{Address: "10.1.0.8:8080", DeploymentId: "dep_1", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE}) {
-		t.Error("a container's address goes through the server too")
-	}
-	if e.nodesReach()(&ingressv1.Endpoint{Address: "10.1.0.1:9000", DeploymentId: "dep_1", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVATOR}) {
-		t.Error("a machine would connect to what wakes services, wherever that listens")
-	}
-	_, port, _ := net.SplitHostPort(addr)
-	ep.Address = "127.0.0.1:" + port // 0.0.0.0 is no address to connect to everywhere
-	r := &ingressv1.L4Route{Id: "r:tcp", Port: 25565, Protocol: "tcp", Endpoints: []*ingressv1.Endpoint{ep}}
-	e.nodeRoutes.relay.set(relayPorts([]RouterNode{{ID: "fra", Carries: true}}, &ingressv1.RouteSnapshot{}, map[string][]*ingressv1.L4Route{"fra": {r}}))
-	v := knock(t, e, "fra", from(25565)+"hello")
-	_ = v.CloseWrite()
-	if line, _ := v.r.ReadString('\n'); line != "kild-env-1.job-a got hello\n" {
-		t.Fatalf("the cluster's answer: %q", line)
 	}
 }

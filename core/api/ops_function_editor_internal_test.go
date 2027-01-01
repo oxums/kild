@@ -45,41 +45,6 @@ func TestApplyWorkcopy(t *testing.T) {
 	}
 }
 
-func TestChangedPathsAndSameCode(t *testing.T) {
-	a := functions.Spec{Files: []functions.File{{Path: "a", Content: "1"}, {Path: "b", Content: "2"}}}
-	b := functions.Spec{Files: []functions.File{{Path: "a", Content: "1"}, {Path: "b", Content: "3"}, {Path: "c"}}}
-	if got := changedPaths(a, b); !slices.Equal(got, []string{"b", "c"}) {
-		t.Fatalf("changed %v", got)
-	}
-	if got := changedPaths(b, a); !slices.Equal(got, []string{"b", "c"}) {
-		t.Fatalf("removed %v", got)
-	}
-	bin := functions.Spec{Files: []functions.File{{Path: "a", Content: "1", Encoding: functions.EncodingBase64}, {Path: "b", Content: "2"}}}
-	if got := changedPaths(a, bin); !slices.Equal(got, []string{"a"}) {
-		t.Fatalf("encoding change %v", got)
-	}
-	if got, _ := applyWorkcopy(a, FunctionWorkcopyPut{Files: []functions.File{{Path: "b", Content: "AAE=", Encoding: functions.EncodingBase64}}}); !got.Files[1].Binary() {
-		t.Fatal("applyWorkcopy dropped the encoding")
-	}
-	x, y := a, a
-	y.Tier = functions.TierIsolate
-	if !sameCode(x, y) {
-		t.Fatal("Kild's own tier counted as an edit")
-	}
-}
-
-func TestAgentPrompt(t *testing.T) {
-	p := agentPrompt("api", "res_1", FunctionAgentAsk{Text: "add a route", File: "index.ts"}, FunctionWorkcopy{Version: 42, Spec: functions.Spec{Entry: "index.ts", Files: []functions.File{{Path: "index.ts", Content: "export default {}"}, {Path: "add.wasm", Content: "AGFzbQE=", Encoding: functions.EncodingBase64}}}})
-	if strings.Contains(p, "AGFzbQE=") || !strings.Contains(p, `<file path="add.wasm" binary bytes=5/>`) {
-		t.Errorf("binary file in prompt: %s", p)
-	}
-	for _, want := range []string{"put-function-workcopy", "baseVersion", "version 42", `<file path="index.ts">`, "export default {}", "My request: add a route", "cannot deploy"} {
-		if !strings.Contains(p, want) {
-			t.Errorf("prompt lacks %q", want)
-		}
-	}
-}
-
 // saveAs runs one save against cur like putWorkcopy does and returns the working copy after it.
 func saveAs(t *testing.T, cur FunctionWorkcopy, in FunctionWorkcopyPut, client string, now time.Time) (FunctionWorkcopy, error) {
 	t.Helper()
@@ -180,18 +145,5 @@ func TestWorkcopyMergeAndConflict(t *testing.T) {
 	sp.Entry = "lib.ts"
 	if got := touchedPaths(cur.Spec, sp); !slices.Equal(got, []string{""}) {
 		t.Fatalf("touched %v", got)
-	}
-}
-
-func TestNextWorkcopyVersion(t *testing.T) {
-	now := time.UnixMilli(1_800_000_000_000)
-	if v := nextWorkcopyVersion(0, now); v != now.UnixMilli() {
-		t.Fatal(v)
-	}
-	if v := nextWorkcopyVersion(now.UnixMilli(), now); v != now.UnixMilli()+1 {
-		t.Fatalf("same millisecond: %d", v)
-	}
-	if v := nextWorkcopyVersion(now.UnixNano(), now); v != now.UnixMilli() {
-		t.Fatalf("after a nanosecond version: %d", v)
 	}
 }

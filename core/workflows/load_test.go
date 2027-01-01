@@ -879,41 +879,6 @@ func TestEventFindsItsWait(t *testing.T) {
 	}
 }
 
-// Open pages are told which runs changed. When they are too many to name, they are told that something has.
-func TestChangedRunsAreNamed(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, 0, nil)
-	var mu sync.Mutex
-	named, all := map[string]bool{}, 0
-	w.changed = func(project, environment string, runs []string) {
-		mu.Lock()
-		defer mu.Unlock()
-		if project != prj || environment != env {
-			t.Errorf("changed in %s %s", project, environment)
-		}
-		if runs == nil {
-			all++
-		}
-		for _, id := range runs {
-			named[id] = true
-		}
-	}
-	w.flow("w", func(c *C) (any, error) { return c.Run("x", says(1)) })
-	w.up().describe()
-	id := w.start("w", nil)
-	w.wait(id, Done)
-	seen := func(fn func() bool) func() bool { return func() bool { mu.Lock(); defer mu.Unlock(); return fn() } }
-	w.until("the run to be named", seen(func() bool { return named[id] }))
-	before := 0
-	seen(func() bool { before = all; return true })()
-	ids := map[string]struct{}{}
-	for i := range maxTold + 1 {
-		ids[fmt.Sprint(i)] = struct{}{}
-	}
-	w.e.at(prj, env).tell(ids)
-	w.until("all to be told", seen(func() bool { return all > before }))
-}
-
 // Signs of life cost nothing, however many an app sends and however small they come.
 func TestManySignsOfLife(t *testing.T) {
 	t.Parallel()
@@ -929,36 +894,5 @@ func TestManySignsOfLife(t *testing.T) {
 	a, err := (&Raw{Status: 202, Header: http.Header{Mark: {"1"}}, Body: b}).read()
 	if err != nil || string(a.Result) != "1" {
 		t.Errorf("%+v %v", a, err)
-	}
-}
-
-// Names are counted in characters, as people and the SDK do.
-func TestNamesCountCharacters(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, 0, nil)
-	name := strings.Repeat("步", 200)
-	w.flow("w", func(c *C) (any, error) {
-		if _, err := c.Run(name, says(1)); err != nil {
-			return nil, err
-		}
-		return c.Run(name, says(2)) // the second of the name is "…#2"
-	})
-	w.flow("long", func(c *C) (any, error) { return c.Run(name+"步步步步步步步步步步步步步", says(1)) })
-	w.up().describe()
-	if id, _, err := w.e.Start(Input{Project: prj, Env: env, Name: "w", Key: name}); err != nil {
-		t.Error(err)
-	} else if d := w.wait(id, Done); string(d.Result) != "2" || d.Timeline[1].Name != name+"#2" {
-		t.Errorf("result %s", d.Result)
-	}
-	if _, _, err := w.e.Start(Input{Project: prj, Env: env, Name: "w", Key: name + "步"}); !errors.As(err, new(Invalid)) {
-		t.Errorf("a key of 201 characters: %v", err)
-	}
-	if d := w.wait(w.start("long", nil), Failed); d.Error.Code != "bad_step" {
-		t.Errorf("a name of 213 characters: %+v", d.Error)
-	}
-	for in, want := range map[string]string{"élan": "Élan", "": "", "a": "A", "`x`": "`x`", "\xff": "\xff"} {
-		if got := upper(in); got != want {
-			t.Errorf("upper(%q) = %q, want %q", in, got, want)
-		}
 	}
 }

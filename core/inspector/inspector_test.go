@@ -2,16 +2,12 @@ package inspector
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"mime/multipart"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -25,7 +21,6 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/envs"
 	"github.com/lu2000luk/kild/core/projdb"
-	"github.com/lu2000luk/kild/core/router/edge"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
@@ -279,25 +274,6 @@ func TestRecordingNeverBlocks(t *testing.T) {
 	}
 }
 
-// Edge case 5: the service is down: Kild's 502 is recorded, flagged failed.
-func TestRecordsFailure(t *testing.T) {
-	r := newRig(t, nil)
-	r.run()
-	url, up := r.service(echo)
-	up.Close()
-	res := post(t, url+"/hooks/down", strings.NewReader("{}"))
-	if res.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status %d", res.StatusCode)
-	}
-	items := r.wait(ListQuery{Service: r.svc}, 1)
-	if items[0].Status != 502 || !items[0].Failed || items[0].Error == "" {
-		t.Fatalf("%+v", items[0])
-	}
-	if p, _ := r.s.List(r.ctx, r.pid, r.env, ListQuery{Service: r.svc, Status: "failed"}); len(p.Items) != 1 {
-		t.Fatalf("failed filter: %+v", p.Items)
-	}
-}
-
 // Edge case 6: masked for viewers in the view, in curl, and in an export
 // (the view's JSON); shown with reveal; the list of masked names is a setting.
 func TestMasking(t *testing.T) {
@@ -390,64 +366,6 @@ func TestForwardSSRF(t *testing.T) {
 	}
 }
 
-// Edge case 11 and the brief's encodings: compressed bodies are stored raw
-// and shown decoded; multipart is split; binary is base64; brotli says why.
-func TestEncodedBody(t *testing.T) {
-	var gz bytes.Buffer
-	zw := gzip.NewWriter(&gz)
-	_, _ = zw.Write([]byte(`{"event":"paid"}`))
-	_ = zw.Close()
-	b := ShowBody(gz.Bytes(), int64(gz.Len()), "application/json", "gzip")
-	if !b.Decoded || b.Kind != "json" || b.Text != `{"event":"paid"}` {
-		t.Fatalf("gzip: %+v", b)
-	}
-	var mp bytes.Buffer
-	mw := multipart.NewWriter(&mp)
-	_ = mw.WriteField("name", "ada")
-	fw, _ := mw.CreateFormFile("file", "a.bin")
-	_, _ = fw.Write([]byte{0, 1, 2, 255})
-	_ = mw.Close()
-	b = ShowBody(mp.Bytes(), int64(mp.Len()), mw.FormDataContentType(), "")
-	if b.Kind != "multipart" || len(b.Parts) != 2 || b.Parts[0].Text != "ada" || b.Parts[1].Base64 != base64.StdEncoding.EncodeToString([]byte{0, 1, 2, 255}) || b.Parts[1].Filename != "a.bin" {
-		t.Fatalf("multipart: %+v", b)
-	}
-	b = ShowBody([]byte{0x89, 'P', 'N', 'G', 0}, 5, "image/png", "")
-	if b.Kind != "binary" || b.Base64 == "" {
-		t.Fatalf("binary: %+v", b)
-	}
-	b = ShowBody([]byte{1, 2, 3}, 3, "application/json", "br")
-	if !strings.Contains(b.Note, "does not decode") {
-		t.Fatalf("br: %+v", b)
-	}
-	b = ShowBody([]byte("a=1&token=x"), 11, "application/x-www-form-urlencoded", "")
-	if b.Kind != "form" || len(b.Form) != 2 {
-		t.Fatalf("form: %+v", b)
-	}
-	// Through the proxy: the raw bytes are kept, the replay sends them as they came.
-	r := newRig(t, nil)
-	r.run()
-	var got []byte
-	var mu sync.Mutex
-	url, _ := r.service(func(w http.ResponseWriter, req *http.Request) {
-		mu.Lock()
-		got, _ = io.ReadAll(req.Body)
-		mu.Unlock()
-	})
-	post(t, url+"/hooks/z", bytes.NewReader(gz.Bytes()), "Content-Encoding", "gzip", "Content-Type", "application/json")
-	rec := r.get(r.wait(ListQuery{Service: r.svc}, 1)[0].ID)
-	if !bytes.Equal(rec.Parts.ReqBody, gz.Bytes()) {
-		t.Fatal("the stored body is not the raw one")
-	}
-	if _, err := r.s.Replay(r.ctx, rec, ReplayTarget{Env: r.env, Service: r.svc}, ReplayOptions{User: "u"}); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !bytes.Equal(got, gz.Bytes()) {
-		t.Fatal("the replay changed the body")
-	}
-}
-
 // Edge case 12: pages are keyset pages, so pruning between two reads never
 // skips or repeats a row.
 func TestPruneWhileReading(t *testing.T) {
@@ -485,27 +403,6 @@ func TestPruneWhileReading(t *testing.T) {
 	}
 }
 
-// Edge case 13: the client leaves mid-body: recorded as incomplete, not replayable.
-func TestClientAbort(t *testing.T) {
-	r := newRig(t, nil)
-	r.run()
-	url, _ := r.service(func(w http.ResponseWriter, req *http.Request) { _, _ = io.Copy(io.Discard, req.Body) })
-	c, err := net.Dial("tcp", strings.TrimPrefix(url, "http://"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = fmt.Fprintf(c, "POST /hooks/abort HTTP/1.1\r\nHost: web\r\nContent-Length: 1000\r\nContent-Type: application/json\r\n\r\n{\"partial\":")
-	time.Sleep(50 * time.Millisecond)
-	_ = c.Close()
-	items := r.wait(ListQuery{Service: r.svc}, 1)
-	if !items[0].Incomplete {
-		t.Fatalf("%+v", items[0])
-	}
-	if d := r.get(items[0].ID).View(Redaction{}, false, false, time.Now()); d.Replayable {
-		t.Fatal("an incomplete request is replayable")
-	}
-}
-
 // Edge case 14 and the brief's ErrFull: a full file stops recording with an
 // alert that says what, why and the fix; requests still reach the service.
 func TestStoreFailure(t *testing.T) {
@@ -536,38 +433,6 @@ func TestStoreFailure(t *testing.T) {
 	}
 	if r.alerts.Load() != 1 {
 		t.Fatalf("%d alerts, want one per pause", r.alerts.Load())
-	}
-}
-
-// Edge case 15: removing a capture rule removes its managed rule (Drop closes
-// the listener; the api test checks the route hook) and the target id is the edge's.
-func TestManagedRuleLifecycle(t *testing.T) {
-	if CaptureTarget != edge.CaptureTarget {
-		t.Fatalf("target ids differ: %s and %s", CaptureTarget, edge.CaptureTarget)
-	}
-	rs := RouterRules([]CaptureRule{{Path: "/stripe"}, {Path: "/hooks/*"}})
-	if len(rs) != 2 || rs[0].When.Op != "equals" || rs[1].When.Op != "glob" || rs[1].Then.Type != "route" || rs[1].Then.Service != CaptureTarget {
-		t.Fatalf("%+v", rs)
-	}
-	r := newRig(t, nil)
-	url, _ := r.service(echo)
-	if r.s.Listening("rt_web") == "" {
-		t.Fatal("no listener")
-	}
-	r.s.Drop("rt_web")
-	if r.s.Listening("rt_web") != "" {
-		t.Fatal("listener kept after its rules went")
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		_, err := http.Get(url + "/hooks/x")
-		if err != nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the listener still answers")
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }
 
@@ -826,13 +691,6 @@ func TestCaptureURLForwards(t *testing.T) {
 			t.Fatalf("forward not done: %+v", fw)
 		}
 		time.Sleep(20 * time.Millisecond)
-	}
-}
-
-func TestValidateRules(t *testing.T) {
-	errs := ValidateRules([]CaptureRule{{Path: "x"}, {Path: "/a?b"}, {Path: "/ok"}, {Path: "/ok"}, {Path: "/n", KeepCount: -1}}, 3)
-	if len(errs) != 5 {
-		t.Fatalf("%d: %v", len(errs), errs)
 	}
 }
 

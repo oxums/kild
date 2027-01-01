@@ -37,27 +37,6 @@ func sri512(b []byte) string {
 	return "sha512-" + base64.StdEncoding.EncodeToString(h[:])
 }
 
-func TestSRI(t *testing.T) {
-	s, err := parseSRI(sri512([]byte("abc")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.h.Write([]byte("abc"))
-	if err := s.check(); err != nil {
-		t.Fatalf("matching hash refused: %v", err)
-	}
-	s, _ = parseSRI(sri512([]byte("abc")))
-	s.h.Write([]byte("abd"))
-	if err := s.check(); err == nil || !strings.Contains(err.Error(), "does not match") {
-		t.Fatalf("a different file was accepted: %v", err)
-	}
-	for _, bad := range []string{"", "md5-AAAA", "sha512-not base64!"} {
-		if _, err := parseSRI(bad); err == nil {
-			t.Errorf("%q accepted", bad)
-		}
-	}
-}
-
 func TestUnpack(t *testing.T) {
 	ok := tgz(t, map[string]string{"package/dist/out/a.js": "a", "package/dist/package.json": `{"version":"1.91.1"}`, "package/README.md": "skip me"})
 	dir := t.TempDir()

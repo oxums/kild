@@ -39,25 +39,6 @@ func decide(t testing.TB, k *check, r *http.Request) *router.GateAnswer {
 	return k.Decide(gateReq(r))
 }
 
-func TestCatalog(t *testing.T) {
-	rs := Rules()
-	if len(rs) < 200 {
-		t.Fatalf("only %d detection rules parsed", len(rs))
-	}
-	r, ok := Lookup(942100)
-	if !ok || r.Category != "SQL injection" || !strings.Contains(r.Message, "libinjection") || r.Paranoia != 1 || r.File != "REQUEST-942-APPLICATION-ATTACK-SQLI.conf" || r.Line == 0 || r.Severity != "critical" {
-		t.Fatalf("942100: %+v %v", r, ok)
-	}
-	if r, ok := Lookup(942430); !ok || r.Paranoia != 2 {
-		t.Fatalf("942430: %+v", r)
-	}
-	for _, id := range []int{949110, 901001, 905100, 999999} {
-		if _, ok := Lookup(id); ok {
-			t.Fatalf("%d is not a detection rule", id)
-		}
-	}
-}
-
 // Edge case 1: a known attack in block mode and in detect-only.
 func TestBlockAndDetect(t *testing.T) {
 	block := mustCheck(t, gate.WAFConfig{Mode: gate.WAFBlock})

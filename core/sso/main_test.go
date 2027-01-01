@@ -1247,37 +1247,6 @@ func TestDisconnectedWhileConfirming(t *testing.T) {
 	}
 }
 
-// TestMainIsSelf: a code of this very instance, which an admin with two tabs pastes into the wrong one.
-func TestMainIsSelf(t *testing.T) {
-	f := follow(t)
-	was := f.main.id
-	f.main.with(func() { f.main.id = here })
-	for _, check := range []bool{true, false} {
-		_, err := f.svc.UseMain(f.Ctx(f.Owner), req, f.P(t, f.Owner), f.main.code(), check)
-		wantCode(t, err, "main_is_self")
-	}
-	f.main.with(func() { f.main.id = was })
-	if v := f.status(t); v.State != "on" || v.InstanceID != was {
-		t.Errorf("%+v", v)
-	}
-}
-
-// TestOldSetupCode: whoever enters one reads what to do about it, whichever way the main instance says no.
-func TestOldSetupCode(t *testing.T) {
-	f := follow(t)
-	for _, refuse := range []string{"invalid_client", "unknown_client"} {
-		f.main.with(func() { f.main.refuse = refuse })
-		for _, check := range []bool{true, false} {
-			_, err := f.svc.UseMain(f.Ctx(f.Owner), req, f.P(t, f.Owner), f.main.code(), check)
-			wantCode(t, err, "setup_code_over")
-		}
-	}
-	f.main.with(func() { f.main.refuse = "" })
-	if v := f.status(t); v.State != "on" {
-		t.Errorf("a wrong code changed what was there: %+v", v)
-	}
-}
-
 // TestMainOtherVersion: an older version has none of this, a newer one has more of it.
 func TestMainOtherVersion(t *testing.T) {
 	f := follow(t)

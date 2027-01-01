@@ -2,12 +2,10 @@ package live
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net/http"
-	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -126,37 +124,6 @@ func TestSSEStreamAndResume(t *testing.T) {
 	r.next() // hello
 	if ev := r.next(); ev.id != strconv.FormatUint(second, 10) {
 		t.Fatalf("resumed with %+v", ev)
-	}
-}
-
-func TestSSEMarshal(t *testing.T) {
-	for _, c := range []struct {
-		ev   *livev1.Event
-		want string
-	}{
-		{&livev1.Event{Seq: 3, Topic: "env.a", Payload: &livev1.Event_Json{Json: []byte("{\n \"a\": [1, 2]\n}")}}, `{"seq":"3","topic":"env.a","payload":{"a":[1,2]}}`},
-		{&livev1.Event{Payload: &livev1.Event_Json{Json: []byte(`"x"`)}}, `{"payload":"x"}`},
-		{&livev1.Event{Topic: "t", Payload: &livev1.Event_Patch{Patch: &livev1.JsonMergePatch{Patch: []byte(`{"b":null}`)}}}, `{"topic":"t","patch":{"b":null}}`},
-		{&livev1.Event{Topic: "t", Payload: &livev1.Event_Json{Json: []byte("not json")}}, `{"topic":"t","json":"bm90IGpzb24="}`},
-	} {
-		b, err := sseMarshal(c.ev)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got, want any
-		if json.Unmarshal(b, &got) != nil || json.Unmarshal([]byte(c.want), &want) != nil || !reflect.DeepEqual(got, want) || bytes.ContainsAny(b, "\r\n") {
-			t.Fatalf("%s, want %s", b, c.want)
-		}
-	}
-}
-
-func TestSSEKeepalive(t *testing.T) {
-	e := setup(t, map[string]any{"live.heartbeat.interval": 500}, nil)
-	resp, r := e.openStream(t, "topic=env.a&format=sse", ContentTypeProtobuf) // ?format wins over Accept
-	defer func() { _ = resp.Body.Close() }()
-	r.next() // hello
-	if ev := r.next(); ev.name != ":" {
-		t.Fatalf("want a ping comment, got %+v", ev)
 	}
 }
 

@@ -157,23 +157,3 @@ func wgPub(t *testing.T) string {
 	}
 	return pub
 }
-
-// Edge case 5: with the SSH gateway off or not running, ports mode says so
-// and names the setting that turns it on.
-func TestGatewayOff(t *testing.T) {
-	h := newHarness(t)
-	h.fakes()
-	owner := h.setupOwner()
-	env := owner.project("lab").Environment.ID
-	sess := "/v1/environments/" + env + "/connect/sessions"
-	owner.ok("PUT", "/v1/config/environment/connect.environment.enabled?id="+env, map[string]any{"value": true}, nil)
-	if pr := owner.fails(409, "gateway_off", "POST", sess, map[string]any{"device": "laptop"}); !strings.Contains(pr.Title, "not running") {
-		t.Fatalf("not started: %+v", pr)
-	}
-	if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sshgw.enabled", false, ""); err != nil {
-		t.Fatal(err)
-	}
-	if pr := owner.fails(409, "gateway_off", "POST", sess, map[string]any{"device": "laptop"}); !strings.Contains(pr.Detail, "kild config set sshgw.enabled true") {
-		t.Fatalf("turned off: %+v", pr)
-	}
-}

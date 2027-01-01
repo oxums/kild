@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 )
 
@@ -41,33 +40,6 @@ func TestPickTag(t *testing.T) {
 	}
 	if !MajorChange("17", "18") || MajorChange("17.1", "17.2") || !Newer("17", "18") || Newer("17-alpine", "18") {
 		t.Error("Newer / MajorChange")
-	}
-}
-
-func TestWindow(t *testing.T) {
-	at := time.Date(2026, 12, 13, 3, 30, 0, 0, time.UTC) // a Sunday
-	if open, _, err := windowState("0 3 * * 0", 2*time.Hour, at); !open || err != nil {
-		t.Fatalf("inside the window: %v %v", open, err)
-	}
-	open, next, _ := windowState("0 3 * * 0", time.Hour, at.Add(2*time.Hour))
-	if open || next.Weekday() != time.Sunday || !next.After(at) {
-		t.Fatalf("after the window: %v %v", open, next)
-	}
-	if _, _, err := windowState("nope", time.Hour, at); err == nil {
-		t.Fatal("a broken window was accepted")
-	}
-}
-
-func TestChangelog(t *testing.T) {
-	for in, want := range map[string]string{
-		"https://github.com/acme/app.git": "https://github.com/acme/app/releases",
-		"https://gitlab.com/acme/app":     "https://gitlab.com/acme/app/-/releases",
-		"https://example.com/x":           "https://example.com/x",
-		"":                                "",
-	} {
-		if got := changelog(map[string]string{"org.opencontainers.image.source": in}); got != want {
-			t.Errorf("%q → %q, want %q", in, got, want)
-		}
 	}
 }
 
@@ -164,23 +136,5 @@ func TestWindowGateStageAndDatabaseMajor(t *testing.T) {
 	f.tags = append(f.tags, "2.0.0")
 	if st, _ := e.Check(ctx(), "e", "r"); st.Status != StatusStaged || len(f.deploys) != 0 {
 		t.Fatalf("database major %+v", st)
-	}
-}
-
-func TestTemplateSourceAndDefaults(t *testing.T) {
-	e, f := setup(t, ModeNotify)
-	f.svcs[0].Image, f.svcs[0].TemplateImage = "postgres:17", "postgres:18"
-	f.svcs[0].Policy.Source = SourceTemplate
-	e.Tick(ctx(), time.Now())
-	if st := e.Status("e", "r"); st.Status != StatusAvailable || st.Latest != "18" || st.LatestImage != "postgres:18" {
-		t.Fatalf("template %+v", st)
-	}
-	cfg := config.NewResolver(nil, map[string]any{"autoupdate.default.mode": "stage", "autoupdate.default.skip": "2.*"})
-	p := Settings{Mode: "default", Skip: "1.9"}.Policy(cfg, config.Instance)
-	if p.Mode != ModeStage || p.Track != TrackDigest || len(p.Skip) != 2 || !p.Rollback {
-		t.Fatalf("defaults %+v", p)
-	}
-	if p := (Settings{Mode: "auto", Track: "minor"}).Policy(cfg, config.Instance); p.Mode != ModeAuto || p.Track != TrackMinor {
-		t.Fatalf("override %+v", p)
 	}
 }

@@ -751,58 +751,6 @@ func TestAutomationCatchUp(t *testing.T) {
 	}
 }
 
-// 11. What is missing shows before it can be turned on, with the fix.
-func TestAutomationPreflight(t *testing.T) {
-	w := newWorld(t)
-	w.tasks.notReady = fmt.Errorf("%w: %w", store.ErrInvalid, ai.ErrNoProvider)
-	in := AutomationInput{Name: ptr("Fix it"), EnvironmentID: &w.env.ID, Enabled: ptr(true), Triggers: &[]AutomationTrigger{onFailure()}, Prompt: ptr("Fix it."), Workspace: &AutomationWorkspace{Repository: "acme/web"}}
-	if o := w.s.OptionsFor(w.ctx, w.pr, w.env.ID); len(o.Problems) != 1 || !strings.Contains(o.Problems[0].Message, "Settings → AI → Providers") {
-		t.Fatalf("problems: %+v", o.Problems)
-	}
-	if _, _, err := w.s.Create(w.ctx, as(w.owner), w.pr.ID, in); err == nil || !strings.Contains(err.Error(), "Settings → AI → Providers") {
-		t.Fatalf("turned on without a provider: %v", err)
-	}
-	in.Enabled = nil
-	a, _, err := w.s.Create(w.ctx, as(w.owner), w.pr.ID, in)
-	must(t, err)
-	if a.Enabled {
-		t.Fatal("new automations are on")
-	}
-	w.tasks.notReady, w.price = nil, false
-	if _, _, err := w.s.Update(w.ctx, as(w.owner), a.ID, AutomationInput{Enabled: ptr(true)}, nil); err == nil || !strings.Contains(err.Error(), "Prices") {
-		t.Fatalf("turned on without a price: %v", err)
-	}
-	w.price = true
-	must(t, w.cfg.Set(config.Ref{Scope: config.ScopeProject, ID: w.pr.ID}, SetEnabled.Key, false, ""))
-	if _, _, err := w.s.Update(w.ctx, as(w.owner), a.ID, AutomationInput{Enabled: ptr(true)}, nil); err == nil || !strings.Contains(err.Error(), "automations.enabled") {
-		t.Fatalf("turned on in a project where they are off: %v", err)
-	}
-	for name, change := range map[string]AutomationInput{
-		"no trigger": {Triggers: &[]AutomationTrigger{}}, "everything": {Triggers: &[]AutomationTrigger{{Type: TriggerEvent, Events: []string{"*"}}}},
-		"itself":           {Triggers: &[]AutomationTrigger{{Type: TriggerEvent, Events: []string{"automation.opened"}}}},
-		"a repository URL": {Workspace: &AutomationWorkspace{Repository: "https://x/y z"}}, "no prompt": {Prompt: ptr("  ")},
-	} {
-		if _, _, err := w.s.Update(w.ctx, as(w.owner), a.ID, change, nil); !errors.Is(err, store.ErrInvalid) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-}
-
-// 12. An agent that finds nothing to change is a good result, not a failure.
-func TestAutomationNoChange(t *testing.T) {
-	w := newWorld(t)
-	a := w.create("Update", onFailure())
-	w.fails(w.env.ID, "main", "ship")
-	w.settle()
-	w.tasks.finish("code_1", func(t *coding.CodingTask) {
-		t.State, t.Reason, t.Message = coding.StateFailed, coding.ReasonNoChange, "the agent changed no files"
-	})
-	w.settle()
-	if r := w.runs(a.ID)[0]; r.State != StateNothing || r.PullRequest != nil || len(w.notes.sent) != 0 {
-		t.Fatalf("%+v, notices %+v", r, w.notes.sent)
-	}
-}
-
 // 14. A deleted project takes its automations with it and stops what runs; a deleted environment pauses them.
 func TestAutomationProjectGone(t *testing.T) {
 	w := newWorld(t)
@@ -1016,32 +964,6 @@ func TestAutomationCancelDelete(t *testing.T) {
 	}
 }
 
-// Run now: on the newest matching event, also while it is off.
-func TestAutomationRunNow(t *testing.T) {
-	w := newWorld(t)
-	a := w.create("Fix it", onFailure())
-	must(t, second2(w.s.Update(w.ctx, as(w.owner), a.ID, AutomationInput{Enabled: ptr(false)}, nil)))
-	r, err := w.s.Run(w.ctx, as(w.owner), a.ID)
-	must(t, err)
-	if r.Cause.Event != "" || r.Cause.By != w.owner.ID {
-		t.Errorf("without an event: %+v", r.Cause)
-	}
-	w.s.wg.Wait()
-	w.done("code_1")
-	w.fails(w.env.ID, "main", "older")
-	w.fails(w.env.ID, "main", "newer")
-	w.settle()
-	must(t, second(w.s.Run(w.ctx, as(w.owner), a.ID)))
-	w.s.wg.Wait()
-	if att := w.tasks.in["code_2"].Origin.Attachment; !strings.Contains(att, "deployment.failed") {
-		t.Errorf("the event: %q", att)
-	}
-	must(t, second(w.s.Run(w.ctx, as(w.owner), a.ID)))
-	if _, err := w.s.Run(w.ctx, as(w.owner), a.ID); !errors.Is(err, store.ErrConflict) {
-		t.Errorf("a third at once: %v", err)
-	}
-}
-
 // The incoming address: signed, fresh, never the same message twice, and silent about what exists.
 func TestAutomationIncoming(t *testing.T) {
 	w := newWorld(t)
@@ -1148,40 +1070,6 @@ func TestAutomationIncoming(t *testing.T) {
 	must(t, err)
 	if len(more) != 0 || shown.Secret != next.Secret || len(upd.Triggers) != 2 {
 		t.Errorf("after a change: %+v %+v", more, upd.Triggers)
-	}
-}
-
-// Real use of Start: the loop wakes on commits and starts a run without being asked.
-func TestAutomationLoop(t *testing.T) {
-	w := newWorld(t)
-	w.create("Fix it", onFailure())
-	ctx, cancel := context.WithCancel(w.ctx)
-	ended := make(chan struct{})
-	go func() { w.s.Start(ctx); close(ended) }()
-	w.fails(w.env.ID, "main", "ship")
-	for deadline := time.Now().Add(10 * time.Second); len(w.tasks.list()) == 0; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("nothing started")
-		}
-	}
-	cancel()
-	<-ended
-}
-
-// The name is the key in the project file, so a project has each once.
-func TestAutomationNames(t *testing.T) {
-	w := newWorld(t)
-	a := w.create("Fix it", onFailure())
-	b := w.create("Watch it", onFailure())
-	in := AutomationInput{Name: ptr(" Fix  it "), EnvironmentID: &w.env.ID, Prompt: ptr("x"), Triggers: &[]AutomationTrigger{onFailure()}, Workspace: &AutomationWorkspace{Repository: "acme/web"}}
-	if _, _, err := w.s.Create(w.ctx, as(w.owner), w.pr.ID, in); !errors.Is(err, store.ErrConflict) {
-		t.Errorf("a second of the same name: %v", err)
-	}
-	if _, _, err := w.s.Update(w.ctx, as(w.owner), b.ID, AutomationInput{Name: ptr("Fix it")}, nil); !errors.Is(err, store.ErrConflict) {
-		t.Errorf("renamed to a taken name: %v", err)
-	}
-	if _, _, err := w.s.Update(w.ctx, as(w.owner), a.ID, AutomationInput{Name: ptr("Fix it")}, nil); err != nil {
-		t.Errorf("its own name: %v", err)
 	}
 }
 

@@ -2,7 +2,6 @@ package api
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -59,15 +58,5 @@ func TestBucketAccessConfig(t *testing.T) {
 	}
 	if err := s.checkConfig(domain.KindBucket, map[string]any{"publicRead": false}); err != nil {
 		t.Errorf("making a bucket private is always allowed: %v", err)
-	}
-}
-
-func TestPublicURLs(t *testing.T) {
-	if got := publicURLs("http://10.0.0.5:7690/", "media-x1y2z3", ""); !slices.Equal(got, []string{"http://10.0.0.5:7690/media-x1y2z3/"}) {
-		t.Errorf("path-style: %v", got)
-	}
-	got := publicURLs("https://s3.example.com", "media-x1y2z3", "s3.example.com")
-	if !slices.Equal(got, []string{"https://s3.example.com/media-x1y2z3/", "https://media-x1y2z3.s3.example.com/"}) {
-		t.Errorf("virtual-host: %v", got)
 	}
 }

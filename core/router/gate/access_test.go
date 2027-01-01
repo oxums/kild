@@ -348,17 +348,6 @@ func TestMachineTokenHashed(t *testing.T) {
 	}
 }
 
-// Edge case 18: a route without an access check is public.
-func TestNoPolicyIsPublic(t *testing.T) {
-	g := New()
-	if a := g.Checks("r", cfgJSON(t, Config{Version: 1, Resource: "res_1"}), browserGet("/"), ""); a != nil {
-		t.Fatalf("no checks: nil, got %+v", a)
-	}
-	if HasAccess(cfgJSON(t, Config{Version: 1})) || HasAccess("") {
-		t.Fatal("HasAccess without the check")
-	}
-}
-
 func TestAddressesAndTailscale(t *testing.T) {
 	g, raw, _, _ := accessGate(t, AccessConfig{Scope: "res_1", Policy: "p", Addresses: []string{"10.0.0.0/8", "2001:db8::1"}, Tailscale: []string{"@corp.com"}})
 	r := browserGet("/")

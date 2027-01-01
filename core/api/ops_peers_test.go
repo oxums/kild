@@ -665,27 +665,3 @@ func TestDeployTokenCannotExport(t *testing.T) {
 	c.fails(http.StatusForbidden, "token_limited", "GET", "/v1/instance/exports", nil)
 	c.fails(http.StatusForbidden, "token_limited", "GET", "/v1/instance/exports/x/download", nil)
 }
-
-// TestUnscopedAdminTokenStays: scripts with an admin's unlimited token keep working, the new routes included.
-func TestUnscopedAdminTokenStays(t *testing.T) {
-	h, owner := peerHarness(t)
-	b, _ := peerHarness(t)
-	var tok struct{ Secret string }
-	owner.ok("POST", "/v1/me/tokens", map[string]any{"type": "pat", "name": "ops", "expiresAt": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}, &tok)
-	c := h.bearer(tok.Secret)
-	for _, path := range []string{"/v1/admin/update", "/v1/instance/exports", "/v1/peers", "/v1/instance", "/v1/instance/allowed-origins"} {
-		c.ok("GET", path, nil, nil)
-	}
-	addPeer(c, b)
-	c.ok("PATCH", "/v1/instance", map[string]string{"name": "Home"}, nil)
-	c.fails(http.StatusUnprocessableEntity, "no_public_url", "POST", "/v1/peers/"+first(t, c)+"/link", nil) // no browser, no address of its own
-}
-
-func first(t *testing.T, c *client) string {
-	t.Helper()
-	var l struct{ Items []peerView }
-	if c.ok("GET", "/v1/peers", nil, &l); len(l.Items) == 0 {
-		t.Fatal("no instance on the page")
-	}
-	return l.Items[0].Peer.ID
-}

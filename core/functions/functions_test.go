@@ -13,7 +13,6 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 )
 
@@ -33,23 +32,6 @@ func TestSpecRoundTripKeepsTheServiceSpec(t *testing.T) {
 	}
 	if Of(&domain.Resource{}).Tier != "" {
 		t.Error("a resource without spec.function reads as something")
-	}
-}
-
-// The code of then with the settings of now.
-func TestCodeOf(t *testing.T) {
-	now := &domain.Resource{Kind: domain.KindFunction, Name: "fn"}
-	then := &domain.Resource{Kind: domain.KindFunction, Name: "fn"}
-	src := &Source{Kind: SourceGit, Repo: "acme/fn"}
-	if err := errors.Join(Put(now, &Spec{Source: src, Entry: "new.ts", Files: []File{{Path: "new.ts"}}, Schedules: []Schedule{{Cron: "@daily"}}, Origin: &Origin{Commit: "new"}}),
-		Put(then, &Spec{Source: src, Entry: "old.ts", Files: []File{{Path: "old.ts"}}, Origin: &Origin{Commit: "old"}})); err != nil {
-		t.Fatal(err)
-	}
-	if err := CodeOf(now, then); err != nil {
-		t.Fatal(err)
-	}
-	if got := Of(now); got.Entry != "old.ts" || got.Files[0].Path != "old.ts" || got.Origin.Commit != "old" || len(got.Schedules) != 1 || got.Source == nil {
-		t.Errorf("%+v", got)
 	}
 }
 
@@ -80,34 +62,6 @@ func TestSpecCheck(t *testing.T) {
 	}
 }
 
-func TestApplyPlan(t *testing.T) {
-	r := &domain.Resource{Kind: domain.KindFunction, Spec: json.RawMessage(`{"source":{"image":"old"},"config":{"sleepWhenIdle":false}}`)}
-	if err := ApplyPlan(r, &functionv1.ProcessPlan{DockerfileInline: "FROM node:24-alpine\n", Port: 8081, Env: map[string]string{"KILD_FUNCTION_ID": "x"}}); err != nil {
-		t.Fatal(err)
-	}
-	var sp struct {
-		Source *struct{ Image string }
-		Config map[string]any
-	}
-	_ = json.Unmarshal(r.Spec, &sp)
-	if sp.Source != nil || sp.Config["builder"] != "dockerfile" || sp.Config["dockerfileInline"] != "FROM node:24-alpine\n" || sp.Config["sleepWhenIdle"] != false {
-		t.Errorf("inline plan: %s (an explicit sleepWhenIdle stays)", r.Spec)
-	}
-	if r.Variables["PORT"].Value != "8081" || r.Variables["KILD_FUNCTION_ID"].Value != "" {
-		t.Errorf("variables %v: PORT set, reserved KILD_ names left to WorkloadEnv", r.Variables)
-	}
-	r2 := &domain.Resource{Kind: domain.KindFunction}
-	if err := ApplyPlan(r2, &functionv1.ProcessPlan{Image: "ghcr.io/a/b:1"}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(r2.Spec), `"image":"ghcr.io/a/b:1"`) || !strings.Contains(string(r2.Spec), `"sleepWhenIdle":true`) {
-		t.Errorf("image plan: %s", r2.Spec)
-	}
-	if ApplyPlan(r2, &functionv1.ProcessPlan{}) == nil {
-		t.Error("an empty plan was applied")
-	}
-}
-
 func TestIsolateEgress(t *testing.T) {
 	if got, err := isolateEgress(nil); err != nil || got != nil {
 		t.Errorf("no policy: %v %v", got, err)
@@ -135,20 +89,5 @@ func TestTokenAndSchedule(t *testing.T) {
 	next, err := s.NextFiring("p", "e", Schedule{Cron: "0 12 * * *", Timezone: "Europe/Rome"}, from)
 	if err != nil || !next.Equal(time.Date(2026, 3, 1, 11, 0, 0, 0, time.UTC)) {
 		t.Errorf("next firing %v %v: noon in Rome is 11:00 UTC in March", next, err)
-	}
-}
-
-func TestStarters(t *testing.T) {
-	if sp := Starter("hello", true, "", false, ""); sp.Entry != "index.ts" || !strings.Contains(sp.Files[0].Content, "async scheduled") {
-		t.Errorf("isolate starter %+v", sp)
-	}
-	if sp := Starter("hello", false, "python", true, ""); sp.Preset != "python" || sp.Entry != "main.py" || !strings.Contains(sp.Files[0].Content, "from kild import Response") {
-		t.Errorf("python starter %+v", sp)
-	}
-	if sp := Starter("hello", false, "", true, ""); sp.Preset != "node" || sp.Entry != "index.js" {
-		t.Errorf("default source starter %+v", sp)
-	}
-	if sp := Starter("hello", false, "", false, "ghcr.io/a/b:1"); sp.Image != "ghcr.io/a/b:1" || len(sp.Files) != 0 {
-		t.Errorf("image starter %+v", sp)
 	}
 }

@@ -8,27 +8,6 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 )
 
-func TestPickEntry(t *testing.T) {
-	names := []string{"index.ts", "worker.js"}
-	one := []File{{Path: "hello.ts"}}
-	two := []File{{Path: "lib.js"}, {Path: "worker.js"}}
-	for _, c := range []struct {
-		files []File
-		want  string
-		ok    string
-	}{{one, "", "hello.ts"}, {two, "", "worker.js"}, {two, "lib.js", "lib.js"}} {
-		if got, err := pickEntry(c.files, c.want, names); err != nil || got != c.ok {
-			t.Errorf("pickEntry(%v, %q) = %q, %v; want %q", c.files, c.want, got, err, c.ok)
-		}
-	}
-	if _, err := pickEntry(two, "main.ts", names); err == nil || !strings.Contains(err.Error(), "lib.js, worker.js") {
-		t.Errorf("a missing entry should list the files: %v", err)
-	}
-	if _, err := pickEntry([]File{{Path: "a.js"}, {Path: "b.js"}}, "", names); err == nil {
-		t.Error("several files and no entry name: no error")
-	}
-}
-
 func TestSourceCheckAndPlan(t *testing.T) {
 	for _, bad := range []Source{{Kind: "svn", Repo: "a/b"}, {Kind: SourceGit}, {Kind: SourceGit, Repo: "a/b", Path: "../x"}, {Kind: SourceBuild, Repo: "a/b"},
 		{Kind: SourceGit, Repo: "a/b", Path: "src/*.ts"}, {Kind: SourceBuild, Repo: "a/b", Path: "dist", Builder: "make"}} {

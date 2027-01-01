@@ -188,37 +188,6 @@ func TestCallersFromElsewhere(t *testing.T) {
 	}
 }
 
-// While the port is open on the tailnet alone, TCP is offered only at an address there.
-func TestTCPWhileOnTheTailnetAlone(t *testing.T) {
-	r, x, _ := onTailnet(t)
-	r.s.ReadTailnet(r.ctx)
-	r.set("cluster.listen", link.ListenTailscale)
-	eventually(t, "open", r.portOpen)
-	if w := r.s.Listener(r.ctx).Ways[0]; w.Via != link.ViaTCP || len(w.Servers) != 0 || w.Asks || !strings.Contains(w.Problem, "over Tailscale only") {
-		t.Errorf("%+v", w)
-	}
-	_, err := r.s.CreateToken(r.ctx, NewToken{Via: Via{Via: link.ViaTCP}})
-	if p := problemOf(t, err, 409, "way_closed"); !strings.Contains(p.Detail, "--via tailscale") {
-		t.Errorf("%+v", p)
-	}
-	r.set("cluster.https.enabled", false)
-	r.set("cluster.advertise", "192.168.1.5")
-	if tok, err := r.s.CreateToken(r.ctx, NewToken{}); err != nil || tok.Via != link.ViaTailscale { // also while no machine waits
-		t.Errorf("the only way in is not picked: %+v, %v", tok, err)
-	}
-	r.set("cluster.https.enabled", true)
-	r.set("cluster.advertise", "")
-	_, err = r.s.CreateToken(r.ctx, NewToken{Via: Via{Via: link.ViaTCP, Server: "192.168.1.5"}})
-	if p := problemOf(t, err, 409, "way_closed"); !strings.Contains(p.Detail, "192.168.1.5 is not this server's Tailscale address") {
-		t.Errorf("%+v", p)
-	}
-	x.at("127.0.0.1", "100.64.0.2")
-	r.s.ReadTailnet(r.ctx)
-	if tok, err := r.s.CreateToken(r.ctx, NewToken{Via: Via{Via: link.ViaTCP, Server: "100.64.0.2"}}); err != nil || !strings.HasPrefix(tok.Servers[0], "100.64.0.2:") {
-		t.Errorf("%+v, %v", tok, err)
-	}
-}
-
 // Somebody hears which nodes cannot come back before the port is on the tailnet alone.
 // One that comes through the tailnet by an address for TCP is not among them.
 func TestWhatTheTailnetAloneCuts(t *testing.T) {

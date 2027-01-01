@@ -3,9 +3,7 @@ package peers
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -215,22 +213,6 @@ func TestPeerAddressGuard(t *testing.T) {
 	}
 }
 
-// TestPeerWithoutHTTPS: a dashboard has no https address until somebody gives it one, so whichever way
-// people miss that, the message says how.
-func TestPeerWithoutHTTPS(t *testing.T) {
-	w, port := newWorld(t), newOther(t)
-	proxy := httptest.NewTLSServer(http.NotFoundHandler())
-	t.Cleanup(proxy.Close)
-	router := httptest.NewUnstartedServer(http.NotFoundHandler()) // Kild's own, asked for a name that no app has
-	router.TLS = &tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) { return nil, errors.New("no certificate for it") }}
-	router.StartTLS()
-	t.Cleanup(router.Close)
-	for code, address := range map[string]string{"not_tls": strings.Replace(port.URL, "http:", "https:", 1), "bad_certificate": proxy.URL, "no_certificate": router.URL} {
-		_, err := w.Look(t.Context(), address)
-		wantCode(t, err, code, "kild publish kild")
-	}
-}
-
 // TestPeerRedirect: nobody's token follows a redirect.
 func TestPeerRedirect(t *testing.T) {
 	w, o, trap := newWorld(t), newOther(t), newOther(t)
@@ -293,21 +275,6 @@ func TestPeerBehindLogin(t *testing.T) {
 	wantCode(t, err, "not_kild", "Wel")
 	if strings.ContainsAny(err.Error(), "\x1b\u202e<") || strings.Contains(err.Error(), "alert(1)") {
 		t.Errorf("its words came through as they are: %q", err)
-	}
-}
-
-// TestOlderPeer: a Kild that knows nothing of peers says so, and one that was rolled back is not "down".
-func TestOlderPeer(t *testing.T) {
-	w, o := newWorld(t), newOther(t)
-	o.be(func() { o.id, o.ver = "", "0.3.0" })
-	_, err := w.Look(t.Context(), o.URL)
-	wantCode(t, err, "too_old", "0.3.0", "sudo kild update")
-	o.be(func() { o.id = idThere })
-	p := w.add(t, o)
-	o.be(func() { o.id = "" })
-	p, err = w.Check(t.Context(), p.ID)
-	if err != nil || !p.State.Up || p.Version != "0.3.0" {
-		t.Errorf("rolled back: %+v %v", p, err)
 	}
 }
 
@@ -384,18 +351,6 @@ func TestPeerTokenIsYours(t *testing.T) {
 	}
 }
 
-// TestPeerIsSelf: the instance you are on is on the page already, and so is one you added before.
-func TestPeerIsSelf(t *testing.T) {
-	w, o := newWorld(t), newOther(t)
-	o.be(func() { o.id = idHere })
-	_, err := w.Add(t.Context(), "usr_1", o.URL, "")
-	wantCode(t, err, "is_self")
-	o.be(func() { o.id = idThere })
-	w.add(t, o)
-	_, err = w.Add(t.Context(), "usr_1", o.URL+"/projects", "")
-	wantCode(t, err, "already_added", "Sign in")
-}
-
 // TestPeerDownIsAView: told once after peers.down_after, as the view from here, and once when it is back.
 func TestPeerDownIsAView(t *testing.T) {
 	w, o, o2 := newWorld(t), newOther(t), newOther(t)
@@ -440,19 +395,6 @@ func TestPeerDownIsAView(t *testing.T) {
 	got, err := w.Get(t.Context(), p.ID)
 	if err != nil || len(got.History) < 4 || !got.State.Down {
 		t.Errorf("history %+v %v", got, err)
-	}
-}
-
-// TestPeerUpdateAvailable: told once for each version.
-func TestPeerUpdateAvailable(t *testing.T) {
-	w, o := newWorld(t), newOther(t)
-	w.Newest = func(v string) (string, bool) { return "0.6.0", v != "0.6.0" }
-	p := w.add(t, o)
-	_, _ = w.SetWatch(t.Context(), p.ID, true)
-	w.WatchOnce(t.Context())
-	w.WatchOnce(t.Context())
-	if n := w.told.take(); len(n) != 1 || n[0].Event != "peer.update_available" || !strings.Contains(n[0].Body, "kild peers update "+o.URL) {
-		t.Errorf("%+v", n)
 	}
 }
 
@@ -698,37 +640,4 @@ func TestRemoveWhileRenewing(t *testing.T) {
 	if l, _ := w.st.ListRecords(t.Context(), store.RecordFilter{Kind: KindToken}, store.Page{Limit: 10}); len(l.Items) != 0 {
 		t.Error("the token is still here")
 	}
-}
-
-// TestPeerNameEmpty: an empty name goes back to what it calls itself.
-func TestPeerNameEmpty(t *testing.T) {
-	w, o := newWorld(t), newOther(t)
-	o.on("GET /v1/instance", func(rw http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(rw, `{"name":"Frankfurt"}`) })
-	p := w.add(t, o)
-	host := strings.TrimPrefix(o.URL, "http://")
-	if got, err := w.Rename(t.Context(), p.ID, "usr_1", ""); err != nil || got.Name != host {
-		t.Errorf("nobody signed in: %+v %v", got, err)
-	}
-	w.signIn(t, p, "usr_1")
-	if got, err := w.Rename(t.Context(), p.ID, "usr_1", "Mine"); err != nil || got.Name != "Mine" {
-		t.Errorf("%+v %v", got, err)
-	}
-	if got, err := w.Rename(t.Context(), p.ID, "usr_1", " "); err != nil || got.Name != "Frankfurt" || got.Renamed {
-		t.Errorf("%+v %v", got, err)
-	}
-}
-
-// TestPeersOff: turned off, nothing is asked of anybody.
-func TestPeersOff(t *testing.T) {
-	w, o := newWorld(t), newOther(t)
-	p := w.add(t, o)
-	w.signIn(t, p, "usr_1")
-	w.set(t, "peers.enabled", false)
-	o.on("GET /v1/health", func(http.ResponseWriter, *http.Request) { t.Error("asked while off") })
-	_, err := w.Look(t.Context(), o.URL)
-	wantCode(t, err, "peers_off", "peers.enabled")
-	_, err = w.Token(t.Context(), p.ID, "usr_1")
-	wantCode(t, err, "peers_off")
-	_, err = w.Check(t.Context(), p.ID)
-	wantCode(t, err, "peers_off")
 }

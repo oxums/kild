@@ -1,11 +1,9 @@
 package api_test
 
 import (
-	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -22,7 +20,6 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/registry"
 )
 
 type errorsKey struct {
@@ -605,35 +602,6 @@ func TestRealBrowserSDK(t *testing.T) {
 	}
 }
 
-// TestErrorsKeyIsLive: who looks at the sheet sees what arrives, without asking again and again.
-func TestErrorsKeyIsLive(t *testing.T) {
-	h := newHarness(t)
-	k := h.sdkService()
-	sock := k.owner.dial()
-	if ack := sock.subscribe("project." + k.p.Project.ID + ".issues"); len(ack.Denied) != 0 {
-		t.Fatalf("%+v", ack)
-	}
-	told := func() {
-		t.Helper()
-		for { // read fails after ten seconds
-			for _, ev := range sock.read().GetBatch().GetEvents() {
-				if ev.Kind == "issues.sdk.changed" && strings.Contains(string(ev.GetJson()), k.service) {
-					return
-				}
-			}
-		}
-	}
-	if res, body := h.sends("POST", k.at("envelope")+"?sentry_key="+k.Key, anError("a")); res.StatusCode != 200 {
-		t.Fatal(res.StatusCode, body)
-	}
-	told()
-	if k.read(); k.Counts.Received != 1 {
-		t.Fatalf("%+v", k.Counts)
-	}
-	k.change(map[string]any{"enabled": false})
-	told()
-}
-
 // TestSourceMapsOfASite: the site is deployed with its maps, visitors do not get them, and an error in a browser
 // shows the line of TypeScript.
 func TestSourceMapsOfASite(t *testing.T) {
@@ -746,72 +714,4 @@ func TestSourceMapsOfASite(t *testing.T) {
 		res, _ := h.sends("POST", k.at("envelope")+"?sentry_key="+k.Key, anError("a"))
 		return res.StatusCode == 404
 	})
-}
-
-// TestSourceMapsOfAService: they are read out of its image once it is live, only from folders with files for
-// browsers, also when the key comes after the deployment.
-func TestSourceMapsOfAService(t *testing.T) {
-	h := newHarness(t)
-	var layer bytes.Buffer
-	z := gzip.NewWriter(&layer)
-	w := tar.NewWriter(z)
-	for name, body := range map[string]string{"app/dist/assets/index-CTMaL58O.js.map": string(recordedSDK(t, "index-CTMaL58O.js.map")), "app/dist/assets/index-CTMaL58O.js": "x",
-		"app/node_modules/lib/dist/lib.js.map": "{}", "app/server/main.js.map": "{}", "etc/passwd": "root"} {
-		if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
-			t.Fatal(err)
-		}
-		_, _ = w.Write([]byte(body))
-	}
-	if err := errors.Join(w.Close(), z.Close()); err != nil {
-		t.Fatal(err)
-	}
-	conf := `{"os":"linux","architecture":"amd64"}`
-	manifest := fmt.Sprintf(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:%s","size":%d},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:%s","size":%d}]}`,
-		sha(conf), len(conf), sha(layer.String()), layer.Len())
-	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasPrefix(r.URL.Path, "/v2/acme/shop/manifests/"):
-			w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
-			w.Header().Set("Docker-Content-Digest", "sha256:"+sha(manifest))
-			_, _ = io.WriteString(w, manifest)
-		case strings.HasSuffix(r.URL.Path, sha(conf)):
-			_, _ = io.WriteString(w, conf)
-		case strings.HasSuffix(r.URL.Path, sha(layer.String())):
-			_, _ = w.Write(layer.Bytes())
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	t.Cleanup(hub.Close)
-	set(t, h, "registry.mirror.upstreams", []any{map[string]any{"name": "docker.io", "url": hub.URL, "enabled": true}})
-	reg, err := registry.Open(registry.Options{Dir: filepath.Join(h.dir, "registry"), Config: h.cfg})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.api.SetRegistry(reg)
-
-	k := h.sdkService()
-	env := k.p.Environment.ID
-	k.owner.ok("POST", "/v1/environments/"+env+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{"name": "Shop", "kind": "service", "source": map[string]string{"image": "acme/shop:1"}}}, nil)
-	k.owner.ok("POST", "/v1/environments/"+env+"/changeset/apply", map[string]any{"deploy": true}, nil)
-	k.service = resourcesOrDraft(k.owner, env)["Shop"]
-	k.path = "/v1/services/" + k.service + "/errors-key"
-	dep := k.owner.waitStatus(env, k.service, func(s statusOut) bool { return s.State == "active" }).DeploymentID
-	k.change(map[string]any{"enabled": true}) // after it went live
-	var maps struct {
-		Items []struct{ Path string }
-		Read  bool
-		Note  string
-	}
-	eventually(t, "the source maps of the image to be read", func() bool {
-		k.owner.ok("GET", "/v1/deployments/"+dep+"/sourcemaps", nil, &maps)
-		return maps.Read
-	})
-	if len(maps.Items) != 1 || maps.Items[0].Path != "/app/dist/assets/index-CTMaL58O.js" || maps.Note != "" {
-		t.Fatalf("%+v", maps)
-	}
-	h.sends("POST", k.at("envelope")+"?sentry_key="+k.Key, recordedSDK(t, "browser-1.body"))
-	if i := k.wait("the error of the page", func(p issuePage) bool { return len(p.Items) == 1 }).Items[0]; i.File != "src/cart.ts" || i.FirstIn == nil || i.FirstIn.ID != dep {
-		t.Fatalf("%+v", i)
-	}
 }

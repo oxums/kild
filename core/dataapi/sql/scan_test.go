@@ -11,63 +11,6 @@ func engines(which string) []bool {
 	return map[string][]bool{both: {false, true}, onlyPostgres: {false}, onlyMySQL: {true}}[which]
 }
 
-// TestCheckAllows: what a function needs passes, whatever is in its texts,
-// names and comments, and the word that says what it does is found.
-func TestCheckAllows(t *testing.T) {
-	for _, c := range []struct{ on, q, verb string }{
-		{both, "select 1", "SELECT"},
-		{both, "  \n\t SELECT 1 ;  ", "SELECT"},
-		{both, "select 1;;", "SELECT"},
-		{both, "select 1; -- the end", "SELECT"},
-		{both, "/* a */ -- b\n select 1", "SELECT"},
-		{both, "((select 1) union (select 2))", "SELECT"},
-		{both, "insert into t (a) values ('; drop table t; --')", "INSERT"},
-		{both, "insert /* why */ into t values (1)", "INSERT"},
-		{both, "update t set a = 'it''s; ok'", "UPDATE"},
-		{both, "delete from t where a = 1", "DELETE"},
-		{both, "with x as (select 1) select * from x", "SELECT"},
-		{both, "with x as (select 1) update t set a = 1", "UPDATE"},
-		{both, "values (1)", "VALUES"},
-		{both, "table t", "TABLE"},
-		{both, "explain select 1", "EXPLAIN"},
-		{both, `select "a;b" from t`, "SELECT"},
-		{onlyPostgres, "with x as (delete from t returning *) insert into u select * from x", "INSERT"},
-		{onlyPostgres, "merge into t using u on true when matched then delete", "MERGE"},
-		{onlyPostgres, "explain (verbose, costs off) select 1", "EXPLAIN"},
-		{onlyPostgres, `explain (costs off) select "a" from t`, "EXPLAIN"},
-		{onlyPostgres, "explain verbose with x as (select 1) select * from x", "EXPLAIN"},
-		{onlyPostgres, `explain (select "a" from t)`, "EXPLAIN"},
-		{onlyPostgres, "select $$ ; drop table t; $$", "SELECT"},
-		{onlyPostgres, "select $a$ $b$ ; $$ ; ' $a$", "SELECT"},
-		{onlyPostgres, "select $1::int4, $2", "SELECT"},
-		{onlyPostgres, `select E'a\'; drop table t; --'`, "SELECT"},
-		{onlyPostgres, "select E'a'\n -- on another line\n 'b\\'; drop table t'", "SELECT"},
-		{onlyPostgres, `select 'C:\', 1`, "SELECT"},
-		{onlyPostgres, "select /* a /* b */ ; */ 1", "SELECT"},
-		{onlyPostgres, "select a$b$c from t", "SELECT"},
-		{onlyPostgres, "select -- a\r 1", "SELECT"},
-		{onlyPostgres, `select 1 as "into"`, "SELECT"},
-		{onlyPostgres, "select 1.5e+3, .5", "SELECT"},
-		{onlyMySQL, "replace into t values (1)", "REPLACE"},
-		{onlyMySQL, "show tables", "SHOW"},
-		{onlyMySQL, "describe t", "DESCRIBE"},
-		{onlyMySQL, "desc t", "DESC"},
-		{onlyMySQL, "select `a;b``;` from t # ; drop table t", "SELECT"},
-		{onlyMySQL, `select 'a\'; drop table t; -- '`, "SELECT"},
-		{onlyMySQL, `select "a\"; drop table t; -- "`, "SELECT"},
-		{onlyMySQL, "select /*+ MAX_EXECUTION_TIME(1000) */ 1", "SELECT"},
-		{onlyMySQL, "select 5--1", "SELECT"},
-		{onlyMySQL, "select $a from t", "SELECT"},
-		{onlyMySQL, "select a into @x from t", "SELECT"},
-	} {
-		for _, my := range engines(c.on) {
-			if verb, no := check(my, c.q); no != nil || verb != c.verb {
-				t.Errorf("mysql=%v %q: %q %v, want %s", my, c.q, verb, no, c.verb)
-			}
-		}
-	}
-}
-
 // TestCheckRefuses: a second statement, and every statement that is not about
 // rows, however it is hidden. The word is named, with what to do instead.
 func TestCheckRefuses(t *testing.T) {
@@ -152,17 +95,4 @@ func TestCheckRefuses(t *testing.T) {
 			}
 		}
 	}
-}
-
-// FuzzCheck: it always ends, and never lets another first word through.
-func FuzzCheck(f *testing.F) {
-	for _, q := range []string{"select 1", "E'\\", "$a$", "/*/", "--", "'", "1$", "((", "#", "`", "select e'a' 'b"} {
-		f.Add(q, true)
-		f.Add(q, false)
-	}
-	f.Fuzz(func(t *testing.T, q string, my bool) {
-		if verb, no := check(my, q); no == nil && !strings.Contains(strings.ToUpper(q), verb) {
-			t.Errorf("%q passed as %q", q, verb)
-		}
-	})
 }

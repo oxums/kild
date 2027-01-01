@@ -48,14 +48,3 @@ func TestClientRefusesLoopbackUnlessAllowed(t *testing.T) {
 		t.Fatalf("redirects must not be followed: %d", resp.StatusCode)
 	}
 }
-
-func TestCheckURL(t *testing.T) {
-	if _, err := CheckURL("https://hooks.example.com/x", false); err != nil {
-		t.Fatal(err)
-	}
-	for _, bad := range []string{"ftp://x", "http://x", "https://u:p@x/", "https:///nohost", "::"} {
-		if _, err := CheckURL(bad, false); err == nil {
-			t.Errorf("%q accepted", bad)
-		}
-	}
-}

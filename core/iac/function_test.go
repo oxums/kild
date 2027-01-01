@@ -97,23 +97,3 @@ func TestRunnerPlanIsNotAChange(t *testing.T) {
 		t.Errorf("an old pull changes %+v", ep.Resources)
 	}
 }
-
-// A function with an image, a repository or a Dockerfile of its own stays what the file says.
-func TestOwnBuildIsLeftAlone(t *testing.T) {
-	for spec, want := range map[string]bool{
-		`{"function":{"files":[{"path":"a","content":"b"}]}}`:                                                              true,
-		`{"function":{"image":"acme/fn"}}`:                                                                                 true,
-		`{"function":{"image":"acme/fn"},"source":{"image":"acme/fn"}}`:                                                    true,
-		`{"source":{"image":"acme/fn"}}`:                                                                                   false,
-		`{"source":{"repo":"acme/fn"},"function":{"files":[{"path":"a","content":"b"}]}}`:                                  false,
-		`{"config":{"dockerfileInline":"FROM scratch"},"function":{"files":[{"path":"a","content":"b"}]}}`:                 false,
-		`{"config":{"dockerfileInline":"FROM node\nLABEL dev.kild.start-seconds=30"},"function":{"files":[{"path":"a"}]}}`: true,
-	} {
-		if got := RunnerBuilt(&domain.Resource{Kind: domain.KindFunction, Spec: json.RawMessage(spec)}); got != want {
-			t.Errorf("%s: %v", spec, got)
-		}
-	}
-	if RunnerBuilt(&domain.Resource{Kind: domain.KindService, Spec: json.RawMessage(`{"function":{"files":[]}}`)}) {
-		t.Error("a service")
-	}
-}

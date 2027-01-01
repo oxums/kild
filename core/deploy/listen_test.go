@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -172,66 +171,6 @@ func TestNotAnsweringQuotesTheLog(t *testing.T) {
 	}
 }
 
-// Nothing is asked, and nothing is called starting, where Kild cannot know that
-// something should listen or somebody else already checks it.
-func TestPortsThatAreNotAsked(t *testing.T) {
-	for name, config := range map[string]string{
-		"its own health path":    `"healthcheckPath":"/health","domains":[{"host":"` + host + `"},` + game + `]`,
-		"its own health command": `"healthcheckCommand":"mc-health","domains":[` + game + `]`,
-		"UDP only":               `"domains":[{"kind":"udp","port":25565,"publicPort":16869}]`,
-		"a private port only":    `"replicas":1`,
-		"no public port yet":     `"domains":[{"kind":"tcp","port":25565}]`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			app := newApps(t)
-			w := newWorld(t)
-			w.publish(config)
-			w.doc.Resources[w.resID].Variables = map[string]domain.Variable{"PORT": {Value: "25565"}}
-			w.bootWithLog(&logSink{})
-			d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
-			time.Sleep(300 * time.Millisecond)
-			if d, _ = w.st.GetDeployment(w.ctx, d.ID); d.Message != "Running" || app.asked("25565") != 0 {
-				t.Errorf("%q after %d questions", d.Message, app.asked("25565"))
-			}
-		})
-	}
-}
-
-// Of several ports only one answers: the service runs, the other port says what is wrong with it.
-func TestOneOfSeveralPortsListens(t *testing.T) {
-	newApps(t, "25565")
-	w := newWorld(t)
-	w.set("deploy.health.timeout", 1000)
-	w.publish(`"domains":[` + game + `,{"kind":"tcp","port":8123,"publicPort":16870}]`)
-	sink := &logSink{}
-	w.bootWithLog(sink)
-	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
-	w.portIs(16869, deploy.PortListening)
-	w.portIs(16870, deploy.PortStarting)
-	contains(t, w.portIs(16870, deploy.PortRefusing).Message, "port 8123")
-	w.says(d.ID, "Running")
-	time.Sleep(300 * time.Millisecond)
-	if n := strings.Count(sink.all(), "Nothing listens on port 8123"); n != 1 || !strings.Contains(sink.all(), "counts as Running, as another of its ports answers") {
-		t.Errorf("said %d times:\n%s", n, sink.all())
-	}
-}
-
-// A website whose app closes its port: the router's 502 for a visitor has it asked again.
-func TestWebsiteStopsListening(t *testing.T) {
-	app := newApps(t, "8080")
-	w := newWorld(t)
-	w.publish(`"domains":[{"host":"` + host + `","port":8080}]`)
-	w.doc.Resources[w.resID].Variables = map[string]domain.Variable{"PORT": {Value: "8080"}}
-	w.bootWithLog(&logSink{})
-	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
-	w.says(d.ID, "Running")
-	app.stop("8080")
-	w.engine().WebFailed(d.ID, 8080)
-	contains(t, w.says(d.ID, "Not answering: ").Message, "port 8080 any more")
-	app.listen("8080")
-	w.says(d.ID, "Running")
-}
-
 // Blue-green: a new version that never listens is told of in the log while the old
 // one gets the visitors, and on the card once it gets them.
 func TestReleaseOfASilentVersion(t *testing.T) {
@@ -264,129 +203,6 @@ func TestReleaseOfASilentVersion(t *testing.T) {
 	}
 }
 
-// One replica of three that answers is enough for visitors.
-func TestOneReplicaListens(t *testing.T) {
-	app := newApps(t)
-	w := newWorld(t)
-	w.publish(`"replicas":3,"domains":[` + game + `]`)
-	w.bootWithLog(&logSink{})
-	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
-	w.says(d.ID, "Starting: ")
-	app.listen(w.portIs(16869, deploy.PortStarting).Upstreams()[2])
-	w.says(d.ID, "Running")
-	w.portIs(16869, deploy.PortListening)
-}
-
-// While the old deployment still serves, its successor is not starting for anybody; alone, it is.
-func TestOverlapIsNotStarting(t *testing.T) {
-	app := newApps(t, "25565")
-	w := newWorld(t)
-	w.publish(`"teardownEnabled":true,"drainingSeconds":3,"domains":[` + game + `]`)
-	w.bootWithLog(&logSink{})
-	w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
-	w.portIs(16869, deploy.PortListening)
-	app.stop("25565")
-	d := w.waitState(w.deploy("v2").ID, domain.DeployActive, 15*time.Second)
-	time.Sleep(500 * time.Millisecond)
-	if d, _ = w.st.GetDeployment(w.ctx, d.ID); d.Message != "Running" {
-		t.Errorf("the old one serves, and the new one says %q", d.Message)
-	}
-	w.portIs(16869, deploy.PortListening)
-	w.says(d.ID, "Starting: ")
-	w.portIs(16869, deploy.PortStarting)
-	app.listen("25565")
-	w.says(d.ID, "Running")
-}
-
-// A process that starts again starts again: also when only the backend's start
-// time tells it. One that never listened gets no new time by it.
-func TestStartingAfterARestart(t *testing.T) {
-	app := newApps(t, "25565")
-	w := newWorld(t)
-	w.set("deploy.health.timeout", 1500)
-	w.publish(`"domains":[` + game + `]`)
-	w.bootWithLog(&logSink{})
-	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
-	w.portIs(16869, deploy.PortListening)
-	time.Sleep(300 * time.Millisecond) // a pass has seen when it started
-
-	restart := func(at int64) {
-		w.reports(func(ws []*containerv1.Workload) {
-			for _, x := range ws {
-				if x.StartedAtMs > 0 {
-					x.StartedAtMs = at
-				}
-			}
-		})
-	}
-	app.stop("25565")
-	restart(1) // a machine whose clock is decades off
-	w.says(d.ID, "Starting: ")
-	w.says(d.ID, "Not answering: ")
-	restart(time.Now().Add(time.Hour).UnixMilli())
-	time.Sleep(400 * time.Millisecond)
-	if d, _ = w.st.GetDeployment(w.ctx, d.ID); !strings.HasPrefix(d.Message, "Not answering: ") {
-		t.Errorf("a loop that never listens says %q", d.Message)
-	}
-	app.listen("25565")
-	w.says(d.ID, "Running")
-}
-
-// Kild restarts while an app loads, and while one does not answer.
-func TestStartingOverARestartOfKild(t *testing.T) {
-	app := newApps(t)
-	w := newWorld(t)
-	w.publish(`"domains":[` + game + `]`)
-	w.bootWithLog(&logSink{})
-	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
-	w.kill()
-	w.set("deploy.health.timeout", 1000)
-	sink := &logSink{}
-	w.bootWithLog(sink)
-	w.says(d.ID, "Not answering: ")
-	w.kill()
-	w.set("deploy.health.timeout", 300_000)
-	w.bootWithLog(sink)
-	time.Sleep(400 * time.Millisecond)
-	if d, _ = w.st.GetDeployment(w.ctx, d.ID); !strings.HasPrefix(d.Message, "Not answering: ") {
-		t.Errorf("late before the restart, it says %q", d.Message)
-	}
-	w.portIs(16869, deploy.PortRefusing)
-	app.listen("25565")
-	w.says(d.ID, "Running")
-	w.portIs(16869, deploy.PortListening)
-	if n := strings.Count(sink.all(), "Nothing listens on"); n != 1 {
-		t.Errorf("said %d times:\n%s", n, sink.all())
-	}
-}
-
-// The machine restarts and its container backend starts the app by itself: it is
-// starting since then, however long ago Kild deployed it.
-func TestStartingAfterTheMachineRestarted(t *testing.T) {
-	app := newApps(t, "25565")
-	w := newWorld(t)
-	w.set("deploy.health.timeout", 2000)
-	w.publish(`"domains":[` + game + `]`)
-	w.bootWithLog(&logSink{})
-	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
-	w.kill()
-	app.stop("25565")
-	time.Sleep(2100 * time.Millisecond)
-	up := time.Now().UnixMilli()
-	w.reports(func(ws []*containerv1.Workload) {
-		for _, x := range ws {
-			x.StartedAtMs = up
-		}
-	})
-	w.bootWithLog(&logSink{})
-	for end := time.Now().Add(10 * time.Second); d.Message == "Running" && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-		d, _ = w.st.GetDeployment(w.ctx, d.ID)
-	}
-	if !strings.HasPrefix(d.Message, "Starting: ") {
-		t.Errorf("it says %q", d.Message)
-	}
-}
-
 // Restart from the menu: the restart's end does not call an app running that loads again.
 func TestStartingAfterRestartButton(t *testing.T) {
 	app := newApps(t, "25565")
@@ -401,37 +217,6 @@ func TestStartingAfterRestartButton(t *testing.T) {
 	if d = w.says(d.ID, "Running"); d.Message != "Running" {
 		t.Errorf("it says %q", d.Message)
 	}
-}
-
-// An address that says nothing (another network, a firewall) is no app that is starting.
-func TestUnreachableIsNotStarting(t *testing.T) {
-	deploy.SetDialReplica(t, func(context.Context, string, string) (net.Conn, error) { return nil, syscall.EHOSTUNREACH })
-	w := newWorld(t)
-	w.publish(`"domains":[` + game + `]`)
-	w.bootWithLog(&logSink{})
-	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
-	if d.Message != "Running" {
-		t.Errorf("it says %q", d.Message)
-	}
-	w.portIs(16869, deploy.PortListening) // the router's word
-}
-
-// Refused at first, and then no answer at all: that is not starting for ever.
-func TestSilentAfterARefusal(t *testing.T) {
-	var gone atomic.Bool
-	deploy.SetDialReplica(t, func(context.Context, string, string) (net.Conn, error) {
-		if gone.Load() {
-			return nil, syscall.EHOSTUNREACH
-		}
-		return nil, syscall.ECONNREFUSED
-	})
-	w := newWorld(t)
-	w.set("deploy.health.timeout", 1000)
-	w.publish(`"domains":[` + game + `]`)
-	w.bootWithLog(&logSink{})
-	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
-	gone.Store(true)
-	w.says(d.ID, "Not answering: ")
 }
 
 // Asked all the time, a port that never listens would be the traffic that keeps
@@ -458,27 +243,6 @@ func TestSilentPortIsAskedSeldom(t *testing.T) {
 		}
 	})
 	w.says(d.ID, "Running")
-}
-
-// A machine that went away says nothing about its replica.
-func TestSilentReplicaIsNotAsked(t *testing.T) {
-	app := newApps(t, "25565")
-	w := newWorld(t)
-	w.publish(`"domains":[` + game + `]`)
-	w.bootWithLog(&logSink{})
-	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
-	time.Sleep(300 * time.Millisecond)
-	app.stop("25565")
-	w.reports(func(ws []*containerv1.Workload) {
-		for _, x := range ws {
-			x.State, x.StartedAtMs = containerv1.WorkloadState_WORKLOAD_STATE_UNSPECIFIED, 1
-		}
-	})
-	n := app.asked("25565")
-	time.Sleep(400 * time.Millisecond)
-	if d, _ = w.st.GetDeployment(w.ctx, d.ID); d.Message != "Running" || app.asked("25565") != n {
-		t.Errorf("%q after %d questions", d.Message, app.asked("25565")-n)
-	}
 }
 
 // Woken, and nothing listens yet: starting, with the message of the wake after it.

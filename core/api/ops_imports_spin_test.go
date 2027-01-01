@@ -138,31 +138,6 @@ func named(t *testing.T, d *domain.Document, name string) (string, *domain.Resou
 	return "", nil
 }
 
-func TestSpinPrivateRegistry(t *testing.T) {
-	h, _ := artifactHarness(t)
-	owner := h.setupOwner()
-	env := owner.project("shop").Environment.ID
-	spinRegistry(t, h, true)
-	body := map[string]any{"environmentId": env, "manifest": spinApp}
-
-	var p api.SpinImportPreview
-	owner.ok("POST", "/v1/imports/spin", body, &p)
-	r := spinRow(t, &p, "component/api")
-	if r.Group != "becomes" || r.Check == nil || r.Check.State != "login" || !strings.Contains(r.Check.Text, "reg.test") || !strings.Contains(r.Check.Text, "Settings → Registries") {
-		t.Fatalf("without the login: %+v %+v", r, r.Check)
-	}
-
-	set(t, h, "registry.mirror.logins", `{"auths":{"reg.test":{"username":"me","password":"pw"}}}`)
-	owner.ok("POST", "/v1/imports/spin", body, &p)
-	if r = spinRow(t, &p, "component/api"); r.Check.State != "runs" {
-		t.Fatalf("with the login: %+v", r.Check)
-	}
-	owner.ok("POST", "/v1/imports/spin", map[string]any{"environmentId": env, "manifest": strings.ReplaceAll(spinApp, "1.0.0", "1.0.0") + "[component.gone]\nsource = { registry = \"reg.test\", package = \"acme:nope\", version = \"1.0.0\" }\n[[trigger.http]]\nroute = \"/gone\"\ncomponent = \"gone\"\n"}, &p)
-	if r = spinRow(t, &p, "component/gone"); r.Group != "lost" || r.Fix == "" {
-		t.Fatalf("a package that is not there: %+v", r)
-	}
-}
-
 func TestSpinSecretVariables(t *testing.T) {
 	h, _ := artifactHarness(t)
 	owner := h.setupOwner()

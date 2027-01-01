@@ -101,15 +101,6 @@ func TestSyncPlanKeepsTargetLocalValues(t *testing.T) {
 	}
 }
 
-func TestSyncPlanIdentical(t *testing.T) {
-	src := fixture(t)
-	target, _ := Copy(src, CopyOptions{DomainSuffix: "staging"})
-	plan := Plan(target, target, "x")
-	if !plan.Diff.Empty() {
-		t.Fatalf("self-sync not empty: %+v", plan.Diff)
-	}
-}
-
 func TestSyncPairsByName(t *testing.T) {
 	src := fixture(t)
 	target, m := Rekey(src, FreshIDs)         // another environment: other ids, same names

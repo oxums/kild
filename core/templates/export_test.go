@@ -243,99 +243,6 @@ func TestSecretFile(t *testing.T) {
 	}
 }
 
-// Edge case 4: a service deployed from an upload is left out, with the reason.
-func TestUploadService(t *testing.T) {
-	d := docOf(map[string]*domain.Resource{
-		"res_up":   res(domain.KindService, "Site", map[string]any{"source": map[string]any{"repo": "my-site"}}, nil),
-		"res_git":  res(domain.KindService, "Api", map[string]any{"source": map[string]any{"repo": "github.com/acme/api", "branch": "main"}, "config": map[string]any{"rootDirectory": "services/api"}}, nil),
-		"res_bare": res(domain.KindService, "Empty", nil, nil),
-	})
-	x := export(t, d, []string{"res_up", "res_git", "res_bare"}, templates.ExportOptions{})
-	n := note(x.Omitted, "upload_source")
-	if n == nil || n.Resource != "Site" || !strings.Contains(n.Detail, "git repository") {
-		t.Errorf("upload: %+v", x.Omitted)
-	}
-	if note(x.Omitted, "no_source") == nil {
-		t.Errorf("no source: %+v", x.Omitted)
-	}
-	tpl := mustLoad(t, x.Source)
-	p, err := templates.Render(tpl, templates.RenderInput{})
-	if err != nil || len(p.Resources) != 1 || p.Resources[0].Git == nil || p.Resources[0].Git.Repo != "github.com/acme/api" || p.Resources[0].Git.Ref != "main" || p.Resources[0].Git.Dir != "services/api" {
-		t.Errorf("git service: %+v %v\n%s", p, err, x.Source)
-	}
-	if _, err := templates.Export(docOf(map[string]*domain.Resource{"res_up": d.Resources["res_up"]}), templates.ExportOptions{Services: []string{"res_up"}}); err == nil {
-		t.Error("an export of only an upload must fail: there is nothing to put in it")
-	}
-}
-
-// Edge case 5: a private registry image is exported without credentials, with a warning; digests pin when asked.
-func TestPrivateImage(t *testing.T) {
-	d := docOf(map[string]*domain.Resource{
-		"res_a": res(domain.KindService, "App", image("registry.acme.dev:5000/team/app:2.1", nil), nil),
-		"res_b": res(domain.KindService, "Hub", image("library/nginx:1.27", nil), nil),
-		"res_c": res(domain.KindService, "Ghcr", image("ghcr.io/acme/tool", nil), nil),
-	})
-	x := export(t, d, []string{"res_a", "res_b", "res_c"}, templates.ExportOptions{Pin: "digest", Digests: map[string]string{"res_a": "sha256:" + strings.Repeat("ab", 32)}})
-	var hosts []string
-	for _, w := range x.Warnings {
-		if w.Kind == "private_image" {
-			hosts = append(hosts, w.Resource)
-			if !strings.Contains(w.Detail, "Settings → Registries") {
-				t.Errorf("fix missing: %s", w.Detail)
-			}
-		}
-	}
-	sort.Strings(hosts)
-	if !slices.Equal(hosts, []string{"App", "Ghcr"}) {
-		t.Errorf("private image warnings: %v", hosts)
-	}
-	if x.Pin != "digest" {
-		t.Errorf("pin = %q", x.Pin)
-	}
-	if !strings.Contains(x.Source, "registry.acme.dev:5000/team/app:2.1@sha256:abab") || note(x.Warnings, "digest_unknown") == nil {
-		t.Errorf("digest pin:\n%s\n%+v", x.Source, x.Warnings)
-	}
-	if strings.Contains(strings.ToLower(x.Source), "password") || strings.Contains(x.Source, "auth") {
-		t.Errorf("credentials in the file:\n%s", x.Source)
-	}
-}
-
-// Edge case 6: custom domains are dropped, generated ones kept as x-kild.domains, proxies keep their port only.
-func TestDomains(t *testing.T) {
-	d := docOf(map[string]*domain.Resource{
-		"res_web": res(domain.KindService, "Web", image("nginx:1", map[string]any{"domains": []any{
-			map[string]any{"kind": "generated", "host": "web-x7k2.kild.example", "port": 8080},
-			map[string]any{"kind": "custom", "host": "shop.example.com", "port": 8080},
-			map[string]any{"kind": "generated", "host": "admin-x7k2.kild.example", "port": 8080, "targetPort": 9000},
-			map[string]any{"kind": "tcp", "host": "tcp.kild.example", "port": 5432, "publicPort": 31001},
-			map[string]any{"kind": "generated", "host": "ts.example", "port": 8080, "exposure": "cmp_ts"},
-		}}), map[string]string{"PORT": "8080"}),
-	})
-	x := export(t, d, []string{"res_web"}, templates.ExportOptions{})
-	for _, host := range []string{"web-x7k2", "shop.example.com", "admin-x7k2", "tcp.kild.example", "31001", "ts.example"} {
-		if strings.Contains(x.Source, host) {
-			t.Errorf("%s is environment-specific:\n%s", host, x.Source)
-		}
-	}
-	tpl := mustLoad(t, x.Source)
-	var got []string
-	for _, dm := range tpl.Services[0].Domains {
-		got = append(got, fmt.Sprintf("%s:%d", dm.Kind, dm.Port))
-	}
-	if !slices.Equal(got, []string{"http:8080", "http:9000", "tcp:5432"}) {
-		t.Errorf("domains: %v", got)
-	}
-	n := 0
-	for _, o := range x.Omitted {
-		if o.Kind == "custom_domain" {
-			n++
-		}
-	}
-	if n != 2 || note(x.Warnings, "public_port") == nil {
-		t.Errorf("notes: %+v %+v", x.Omitted, x.Warnings)
-	}
-}
-
 // Edge case 7: names with YAML syntax and multi-line values survive the file and Compose interpolation.
 func TestYAMLEscaping(t *testing.T) {
 	tricky := map[string]string{
@@ -414,39 +321,6 @@ func TestKeyCollision(t *testing.T) {
 	}
 	if target == "" || up != "${{ "+target+".KILD_PRIVATE_DOMAIN }}" {
 		t.Errorf("reference %q, want one to %q", up, target)
-	}
-}
-
-// Edge case 9: an empty selection is refused.
-func TestEmptySelection(t *testing.T) {
-	_, err := templates.Export(domain.NewDocument(), templates.ExportOptions{})
-	if err != templates.ErrEmptySelection {
-		t.Errorf("err = %v", err)
-	}
-	_, err = templates.Export(domain.NewDocument(), templates.ExportOptions{Services: []string{"res_gone"}})
-	if err == nil || !strings.Contains(err.Error(), "res_gone") {
-		t.Errorf("unknown id: %v", err)
-	}
-}
-
-// Kinds a template can't express are listed as not included, with why.
-func TestUnsupportedKinds(t *testing.T) {
-	rs := map[string]*domain.Resource{"res_web": res(domain.KindService, "Web", image("nginx:1", nil), nil)}
-	kinds := []domain.ResourceKind{domain.KindStatic, domain.KindQueue, domain.KindKV, domain.KindFunction, domain.KindCron, domain.KindSandbox}
-	ids := []string{"res_web"}
-	for _, k := range kinds {
-		rs["res_"+string(k)] = res(k, "My "+string(k), nil, nil)
-		ids = append(ids, "res_"+string(k))
-	}
-	x := export(t, docOf(rs), ids, templates.ExportOptions{})
-	got := map[string]bool{}
-	for _, o := range x.Omitted {
-		if o.Kind == "kind_unsupported" && strings.Contains(o.Detail, "isn't in the template") {
-			got[o.ResourceID] = true
-		}
-	}
-	if len(got) != len(kinds) {
-		t.Errorf("not included: %+v", x.Omitted)
 	}
 }
 

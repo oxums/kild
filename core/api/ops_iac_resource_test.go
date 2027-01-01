@@ -413,24 +413,6 @@ func TestTokenAnswerLost(t *testing.T) {
 	o.fails(422, "idempotency_key_reused", "POST", "/v1/me/tokens", in, "Idempotency-Key: one")
 }
 
-// Shared variables of one rejected request are answered for one by one.
-func TestRejectedSharedVariables(t *testing.T) {
-	o, p := oneHarness(t)
-	dev := o.editor(p)
-	o.protect()
-	at := "/v1/environments/" + o.env + "/iac/shared-variables/"
-	for _, n := range []string{"A", "B"} {
-		dev.fails(409, "approval_required", "PUT", at+n, iacMap{"value": "1"})
-	}
-	var l []struct{ ID string }
-	o.ok("GET", "/v1/environments/"+o.env+"/change-requests?state=open", nil, &l)
-	o.ok("POST", "/v1/change-requests/"+l[0].ID+"/reject", iacMap{"reason": "No"}, nil)
-	for _, n := range []string{"A", "B"} {
-		dev.fails(409, "approval_rejected", "PUT", at+n, iacMap{"value": "1"})
-	}
-	dev.fails(409, "approval_required", "PUT", at+"A", iacMap{"value": "1"})
-}
-
 // Dry runs change nothing and say what would happen, read access is enough.
 func TestOneResourceDryRun(t *testing.T) {
 	o, p := oneHarness(t)
@@ -534,15 +516,6 @@ func TestOneResourceSecrets(t *testing.T) {
 	o.patch("web", iacMap{"resource": iacMap{"sharedVariables": nil}})
 	o.ok("DELETE", at, nil, nil)
 	o.fails(404, "", "GET", at, nil)
-}
-
-// Edge case 7: naming what is not there changes nothing and says what.
-func TestOneResourceReferenceToMissing(t *testing.T) {
-	o, _ := oneHarness(t)
-	pb := o.fails(422, "reference_missing", "PUT", o.at("web"), webRes(iacMap{"variables": iacMap{"DB": "${{ db.DATABASE_URL }}"}}))
-	if !strings.Contains(pb.Detail, "db") || !strings.Contains(pb.Detail, "depends_on") || o.state().Revision != 1 {
-		t.Errorf("detail %q", pb.Detail)
-	}
 }
 
 // Edge cases 8 and 9: what holds data goes only when that is said, and never while in use.

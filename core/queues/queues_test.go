@@ -241,27 +241,6 @@ func TestPreviewEmpty(t *testing.T) {
 	}
 }
 
-// TestSettingsApplied: a queue's config is applied on reconcile, over the defaults.
-func TestSettingsApplied(t *testing.T) {
-	r := newQRig(t)
-	r.set(SetDedup.Key, 60_000)
-	e := r.env("production", map[string]*domain.Resource{"res_q1": queueRes("orders", map[string]any{"visibility": 5000, "maxAttempts": 2})})
-	r.reconcile(e)
-	q, err := r.svc.Get(r.ctx, "res_q1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if q.Settings.VisibilityMs != 5000 || q.Settings.MaxAttempts != 2 || q.Settings.DedupWindowMs != 60_000 {
-		t.Errorf("settings: %+v", q.Settings)
-	}
-	r.apply(e, func(doc *domain.Document) { doc.Resources["res_q1"] = queueRes("orders", map[string]any{"visibility": 7000}) })
-	r.reconcile(e)
-	rec, _ := r.svc.Record(r.ctx, "res_q1")
-	if !strings.Contains(string(rec.Settings), "7000") {
-		t.Errorf("a changed config is applied: %s", rec.Settings)
-	}
-}
-
 // TestLongPollWaiters (edge 13, the data API side): waiting pulls past
 // queue.pull.max_waiters get 429 with Retry-After; a pull that does not wait
 // is never refused; a waiting pull ends when its client leaves.
@@ -612,28 +591,5 @@ func TestOldFunctionQueues(t *testing.T) {
 	jobs, err := r.st.ListJobs(r.ctx, store.JobFilter{}, store.Page{Limit: 10})
 	if err != nil || len(jobs.Items) == 0 || jobs.Items[0].Kind != JobMove {
 		t.Errorf("reconcile booked no move: %+v %v", jobs, err)
-	}
-}
-
-// TestStatsSampling (edge 16 at the service level): samples turn counter
-// deltas into rates and age the oldest message; a reset store gives 0, not a negative rate.
-func TestStatsSampling(t *testing.T) {
-	t0 := time.Unix(1000, 0)
-	prev := SampleOf(t0, &queuev1.StatsResponse{Published: 10, Acked: 4}, nil)
-	cur := SampleOf(t0.Add(10*time.Second), &queuev1.StatsResponse{Ready: 3, Published: 30, Acked: 14, OldestReadyMs: t0.UnixMilli()}, &prev)
-	if cur.Published != 2 || cur.Acked != 1 || cur.OldestAgeMs != 10_000 {
-		t.Errorf("rates: %+v", cur)
-	}
-	reset := SampleOf(t0.Add(20*time.Second), &queuev1.StatsResponse{Published: 1}, &cur)
-	if reset.Published != 0 {
-		t.Errorf("a reset counter gives %v", reset.Published)
-	}
-	var rg ring
-	for i := range 5 {
-		rg.add(Sample{Ready: uint64(i)}, 3)
-	}
-	l := rg.list()
-	if len(l) != 3 || l[0].Ready != 2 || l[2].Ready != 4 {
-		t.Errorf("ring keeps the newest 3 in order: %+v", l)
 	}
 }

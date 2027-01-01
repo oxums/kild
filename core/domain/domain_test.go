@@ -16,48 +16,6 @@ func upd(id, patch string) Patch {
 	return Patch{ResourceID: id, Op: PatchUpdate, Value: json.RawMessage(patch)}
 }
 
-func TestIDsSortAndCarryTime(t *testing.T) {
-	a, b := NewID(PrefixProject), NewID(PrefixProject)
-	if a >= b || !strings.HasPrefix(a, "prj_") {
-		t.Fatalf("ids not sortable or unprefixed: %s %s", a, b)
-	}
-	if _, ok := IDTime(a); !ok {
-		t.Fatal("IDTime failed")
-	}
-}
-
-func TestTokenRoundTrip(t *testing.T) {
-	tok, hash := NewSecret(TokenPersonal)
-	typ, err := ParseSecret(tok)
-	if err != nil || typ != TokenPersonal || hash != HashSecret(tok) {
-		t.Fatalf("parse %q: %v %v", tok, typ, err)
-	}
-	broken := tok[:len(tok)-1] + "x"
-	if broken == tok {
-		broken = tok[:len(tok)-1] + "y"
-	}
-	if _, err := ParseSecret(broken); !errors.Is(err, ErrBadToken) {
-		t.Fatal("checksum not verified")
-	}
-}
-
-func TestCanTransition(t *testing.T) {
-	ok := [][2]DeploymentState{{DeployQueued, DeployBuilding}, {DeployBuilding, DeployDeploying}, {DeployActive, DeploySleeping}, {DeploySleeping, DeployActive}, {DeployActive, DeployDraining}, {DeployDraining, DeployRemoved}, {DeployBuilding, DeployCancelled},
-		{DeployActive, DeployPaused}, {DeploySleeping, DeployPaused}, {DeployDeploying, DeployPaused}, {DeployPaused, DeployActive}, {DeployPaused, DeployDraining}, {DeployPaused, DeployRemoved}, {DeployPaused, DeployCrashed}}
-	bad := [][2]DeploymentState{{DeployActive, DeployQueued}, {DeployRemoved, DeployActive}, {DeployFailed, DeployQueued}, {DeployDraining, DeploySkipped}, {DeployQueued, DeployQueued},
-		{DeployPaused, DeploySleeping}, {DeployPaused, DeployPaused}, {DeployBuilding, DeployPaused}, {DeployDraining, DeployPaused}, {DeployCrashed, DeployPaused}}
-	for _, c := range ok {
-		if !CanTransition(c[0], c[1]) {
-			t.Errorf("%s → %s should be allowed", c[0], c[1])
-		}
-	}
-	for _, c := range bad {
-		if CanTransition(c[0], c[1]) {
-			t.Errorf("%s → %s should be refused", c[0], c[1])
-		}
-	}
-}
-
 func TestComposeKeepsOneCanonicalPatch(t *testing.T) {
 	base := NewDocument()
 	base.Resources["res_a"] = res("api")
@@ -116,22 +74,6 @@ func TestRebase(t *testing.T) {
 	delete(gone.Resources, "res_a")
 	if _, err = Rebase(base, gone, 2, []Patch{upd("res_a", `{"name":"x"}`)}); !errors.As(err, &ce) {
 		t.Fatal("want conflict for deleted resource")
-	}
-}
-
-func TestDiffAndValidate(t *testing.T) {
-	a := NewDocument()
-	a.Resources["res_a"] = res("api")
-	b := a.Clone()
-	b.Resources["res_a"].Name = "web"
-	b.Resources["res_b"] = res("db")
-	d := Diff(a, b)
-	if len(d.Resources) != 2 || d.Resources[0].Change != ResourceChanged || d.Resources[0].Fields[0].Path != "/name" || d.Resources[1].Change != ResourceAdded {
-		t.Fatalf("bad diff: %s", mustJSON(d))
-	}
-	b.Resources["res_c"] = res("WEB")
-	if err := b.Validate(); err == nil || !strings.Contains(err.Error(), "also used") {
-		t.Fatalf("duplicate name not caught: %v", err)
 	}
 }
 

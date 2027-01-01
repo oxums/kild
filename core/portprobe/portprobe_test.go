@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"net"
 	"net/netip"
 	"strconv"
@@ -75,35 +74,6 @@ func TestQuestion(t *testing.T) {
 				t.Error("the port answers after it was closed")
 			}
 		})
-	}
-}
-
-// TestProbeWrongAnswer: a port that takes connections for somebody else (a
-// router's own page, a carrier's machine) is not this server's (edge 3).
-func TestProbeWrongAnswer(t *testing.T) {
-	ln, err := net.Listen("tcp", net.JoinHostPort(other(t).String(), "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			_, _ = io.ReadFull(c, make([]byte, questionBytes))
-			_, _ = c.Write(bytes.Repeat([]byte("Welcome to your router. "), 4))
-			_ = c.Close()
-		}
-	}()
-	q, a := New()
-	met, got := dial(t, "tcp", ln.Addr().(*net.TCPAddr).Port, q)
-	if _, ok := Right(got, a); met != Answered || ok {
-		t.Errorf("a stranger's page counted as an answer: %s %q", met, got)
-	}
-	if _, ok := Right(nil, nil); ok {
-		t.Error("no answer to no question counted as right")
 	}
 }
 

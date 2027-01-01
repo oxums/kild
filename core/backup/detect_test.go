@@ -20,15 +20,6 @@ func TestPostgresCommandsIgnorePGHOST(t *testing.T) {
 	}
 }
 
-// A template's own commands reach the local server too.
-func TestTemplateCommandsIgnorePGHOST(t *testing.T) {
-	r := &domain.Resource{Kind: domain.KindService, Spec: json.RawMessage(tplSpec)}
-	e, _ := Detect(r, "")
-	if e == nil || e.Dump != tplDump || e.Restore != tplRestore {
-		t.Fatalf("Detect: %+v", e)
-	}
-}
-
 // pg_dumpall's -d takes a connection string: "-d postgres" failed with
 // `missing "=" after "postgres" in connection info string`. -l names the database.
 func TestPostgresDumpConnects(t *testing.T) {

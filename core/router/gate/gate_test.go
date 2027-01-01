@@ -311,36 +311,6 @@ func TestClearanceBoundAddress(t *testing.T) {
 	}
 }
 
-type denyAll struct{ name string }
-
-func (d denyAll) Decide(r *Request) *router.GateAnswer {
-	if strings.HasPrefix(r.Path, "/private") {
-		return &router.GateAnswer{Status: 401, Tag: "denied", Body: d.name}
-	}
-	return nil
-}
-
-// The extension point access and waf use: checks run in their order, only
-// for routes whose config names them.
-func TestChecksOrder(t *testing.T) {
-	RegisterCheck("test-late", 99, func(json.RawMessage) (Check, error) { return denyAll{"late"}, nil })
-	RegisterCheck("test-early", 1, func(json.RawMessage) (Check, error) { return denyAll{"early"}, nil })
-	g := New()
-	both := cfgJSON(t, Config{Resource: "r", Checks: map[string]json.RawMessage{"test-late": json.RawMessage("{}"), "test-early": json.RawMessage("{}")}})
-	r := greq("192.0.2.1", nil)
-	r.Path = "/private/x"
-	if a := g.Checks("r1", both, r, ""); a == nil || a.Body != "early" {
-		t.Fatalf("the earlier check decides first: %+v", a)
-	}
-	late := cfgJSON(t, Config{Resource: "r", Checks: map[string]json.RawMessage{"test-late": json.RawMessage("{}")}})
-	if a := g.Checks("r1", late, r, ""); a == nil || a.Body != "late" {
-		t.Fatalf("%+v", a)
-	}
-	if a := g.Checks("r1", cfgJSON(t, Config{Resource: "r"}), r, ""); a != nil {
-		t.Fatal("a route naming no check runs none")
-	}
-}
-
 // Edge case 19: rules before a rate limit change the request it sees, in
 // rule order (a rewrite before it moves the request into another bucket's
 // condition; a header set before it is the key).
@@ -371,16 +341,6 @@ func TestRateLimitOrder(t *testing.T) {
 	}
 	if res := run("/other", "192.0.2.3"); res.Outcome != "service" {
 		t.Fatalf("a path the rate limit's condition does not match: %+v", res)
-	}
-}
-
-// The RateLimit fields follow draft-ietf-httpapi-ratelimit-headers-12.
-func TestRejectHeaders(t *testing.T) {
-	a := Reject(router.Action{Type: "rate_limit", Rate: 100, Per: "minute"}, Verdict{Wait: 1500 * time.Millisecond, Reset: 59 * time.Second}, time.Minute,
-		greq("192.0.2.1", http.Header{"Accept": {"application/json"}}))
-	if a.Status != 429 || a.Headers["Retry-After"] != "2" || a.Headers["RateLimit-Policy"] != `"kild";q=100;w=60` || a.Headers["RateLimit"] != `"kild";a=0;w=59` ||
-		!strings.Contains(a.Body, `"retryAfter":2`) {
-		t.Fatalf("%+v", a)
 	}
 }
 

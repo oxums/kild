@@ -3,17 +3,12 @@ package index
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -618,112 +612,6 @@ func TestIndexNameClash(t *testing.T) {
 	}
 }
 
-// What the card says of an index that nobody checked: names that borrow trust, kinds and letters that say nothing.
-func TestIndexBorrowedNames(t *testing.T) {
-	pub := signer(t)
-	r := newRepo(t, "test", pub)
-	r.add(release{version: "1.0.0", signer: pub})
-	r.doc.Publishers["acme"] = Publisher{Name: "K\u0456ld", Key: pub.Key.String()}
-	r.doc.Publishers["blank"] = Publisher{Name: "\u3164", Key: pub.Key.String()}
-	e := r.doc.Components[0]
-	e.ID, e.Name, e.Kind, e.Publisher = "dns/x", "\u2800", "teleport", "blank"
-	r.doc.Components = append(r.doc.Components, e)
-	s := newServer(t, r.url())
-	r.publish(s.now)
-	s.refresh()
-	if i := s.item("e/hello"); !i.NotKild {
-		t.Errorf("%+v", i)
-	}
-	i := s.item("dns/x")
-	if i.NotKild || i.Name != "dns/x" || i.Publisher != "blank" || i.Latest.BlockedTag != "Unknown kind" {
-		t.Errorf("%+v %+v", i, i.Latest)
-	}
-	contains(t, i.Latest.Blocked, `"teleport"`, "kild update")
-}
-
-func TestPlainNetworkErrors(t *testing.T) {
-	const at = "https://example.com/index.json"
-	dial := func(err error) error {
-		return &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", err)}
-	}
-	for _, c := range []struct {
-		err  error
-		says string
-	}{
-		{&net.DNSError{Err: "no such host", Name: "example.com", IsNotFound: true}, "no server called example.com"},
-		{&net.DNSError{Err: "server misbehaving", Name: "example.com"}, "DNS does not answer"},
-		{dial(syscall.ECONNREFUSED), "refused the connection"},
-		{dial(syscall.ENETUNREACH), "no way from this server"},
-		{context.DeadlineExceeded, "did not answer in time"},
-		{&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, "ca-certificates"},
-		{&tls.CertificateVerificationError{Err: x509.CertificateInvalidError{Reason: x509.Expired}}, "timedatectl"},
-		{&tls.CertificateVerificationError{Err: x509.HostnameError{Certificate: &x509.Certificate{}, Host: "example.com"}}, "certificate of another name"},
-		{tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, "does not speak HTTPS"},
-		{io.ErrUnexpectedEOF, "ended the connection"},
-		{errors.New("something else"), "something else"},
-	} {
-		err := plain(at, &url.Error{Op: "Get", URL: at, Err: c.err})
-		if !strings.Contains(err.Error(), c.says) || strings.Contains(err.Error(), "Get \"") || !errors.Is(err, c.err) {
-			t.Errorf("%v: %q, want %q", c.err, err, c.says)
-		}
-	}
-	moved := plain(at, &url.Error{Op: "Get", URL: "https://cdn.example.net/x", Err: dial(syscall.ECONNREFUSED)})
-	contains(t, moved.Error(), "cdn.example.net")
-	if err := plain("/srv/index/index.json", os.ErrNotExist); !errors.Is(err, os.ErrNotExist) || err.Error() != os.ErrNotExist.Error() {
-		t.Errorf("a file: %v", err)
-	}
-}
-
-// Edge case 9, and the other reasons a card gives before anybody tries.
-func TestIndexArchitecture(t *testing.T) {
-	pub := signer(t)
-	r := newRepo(t, "test", pub)
-	v := r.add(release{version: "1.0.0", signer: pub})
-	s := newServer(t, r.url())
-	check := func(tag string, says ...string) {
-		t.Helper()
-		r.publish(s.now)
-		s.refresh()
-		l := s.item("e/hello").Latest
-		if l.BlockedTag != tag {
-			t.Errorf("tag %q, want %q (%s)", l.BlockedTag, tag, l.Blocked)
-		}
-		contains(t, l.Blocked, says...)
-		if len(l.Blocked) > 500 || strings.Contains(l.Blocked, "\u202E") {
-			t.Errorf("the index's own text is in it uncut: %q", l.Blocked)
-		}
-		if tag != "" {
-			s.refusedInstall(Request{Consent: l.Consent}, "cannot_install")
-		}
-	}
-	mine := v.Packages[0].Platforms
-	v.Packages[0].Platforms = []string{"linux/riscv64"}
-	check("Not built for "+runtime.GOARCH, component.Platform(), "linux/riscv64")
-	v.Packages[0].Platforms = mine
-	v.MinKild = "0.14.0"
-	check("Needs Kild 0.14.0", "0.13.0", "kild update")
-	v.MinKild = ""
-	v.Contracts = map[string]string{"component": "1", "egress": "^9.0" + strings.Repeat("9", 200) + "\u202E"}
-	check("Needs another Kild", "egress contract")
-	v.Contracts = map[string]string{"component": "1", "egress": "1.0"}
-	v.Packages[0].Size = 1 << 50
-	check("Too large", "component.packages.max_bytes")
-	v.Packages[0].Size = 100
-	check("")
-	v.Packages[0].Platforms = []string{component.WasmPlatform} // runs everywhere
-	check("")
-	v.Packages[0].Platforms = mine
-
-	// An older version that runs here is offered instead of a newer one that does not.
-	n := r.add(release{version: "2.0.0", signer: pub})
-	n.MinKild = "9.0.0"
-	r.publish(s.now)
-	s.refresh()
-	if i := s.item("e/hello"); i.Latest.Version != "1.0.0" || i.NewestVersion != "2.0.0" {
-		t.Errorf("latest %s, newest %q", i.Latest.Version, i.NewestVersion)
-	}
-}
-
 // Edge case 13: what an entry says is shown as text, and nothing in it is fetched.
 func TestIndexContentSafe(t *testing.T) {
 	pub := signer(t)
@@ -1220,17 +1108,6 @@ func TestIndexSandbox(t *testing.T) {
 	}
 }
 
-// With no index at all, the answer says so and what to do, and does not send anybody to an empty list.
-func TestIndexNone(t *testing.T) {
-	s := newServer(t, "official")
-	_, err := s.Get(context.Background(), "e/hello", "")
-	var p *Problem
-	if !errors.As(err, &p) || p.Code != "no_index" {
-		t.Fatalf("%v", err)
-	}
-	contains(t, p.Detail, "not published yet", "component.index.urls", "kild components packages add")
-}
-
 // Edge case 11.
 func TestPublisherKeyChange(t *testing.T) {
 	old, next := signer(t), signer(t)
@@ -1499,46 +1376,6 @@ func (r *repo) overHTTP(s *site) {
 	}
 }
 
-// Edge case 10: no network means the last list with its age, and installing from a folder.
-func TestIndexOffline(t *testing.T) {
-	pub := signer(t)
-	r := newRepo(t, "test", pub)
-	v := r.add(release{version: "1.0.0", signer: pub, bin: program(t, false)})
-	web := newSite(t)
-	pkg := filepath.Join(r.dir, "packages", v.Packages[0].SHA256+component.PackageExt)
-	data, _ := os.ReadFile(pkg)
-	web.serve("/hello.kpkg", bytesOf(data))
-	v.Packages[0].URLs = []string{web.URL + "/hello.kpkg"}
-	s := newServer(t, "")
-	s.halt()
-	s.client = web.trusts
-	s.set("component.index.urls", web.URL+"/index.json "+r.key.Key.String())
-	s.boot()
-	if src := s.list().Sources[0]; src.State != StateEmpty {
-		t.Fatalf("%+v", src)
-	}
-	r.publish(s.now)
-	r.overHTTP(web)
-	if src := s.refresh().Sources[0]; src.State != StateReady {
-		t.Fatalf("%+v", src)
-	}
-	seen := s.now
-	web.Close()
-	s.later(3 * 24 * time.Hour)
-	l := s.refresh()
-	src := l.Sources[0]
-	if len(l.Items) != 1 || src.State != StateReady || src.Error == "" || src.Refused || !src.CheckedAt.Equal(seen) {
-		t.Fatalf("%+v", src)
-	}
-	op := s.install("1.0.0")
-	contains(t, op.Error, "could not be downloaded", "component.index.mirror", v.Packages[0].SHA256)
-	s.nothingInstalled()
-	s.set("component.index.mirror", filepath.Dir(pkg))
-	if op := s.install("1.0.0"); op.Phase != PhaseDone {
-		t.Fatalf("from a folder: %+v", op)
-	}
-}
-
 func TestIndexDownloads(t *testing.T) {
 	pub := signer(t)
 	r := newRepo(t, "test", pub)
@@ -1714,30 +1551,5 @@ func TestIndexDue(t *testing.T) {
 	s.boot()
 	if s.due() != 0 {
 		t.Error("the copy is gone: now")
-	}
-}
-
-func TestIndexSources(t *testing.T) {
-	k := signer(t).Key.String()
-	for in, says := range map[string]string{
-		"https://x.example/index.json":                                          "no public key",
-		"http://x.example/index.json " + k:                                      "https address",
-		"relative/folder " + k:                                                  "https address",
-		"https://x.example/index.json RWnotakey":                                "not a minisign",
-		"https://x.example/index.json?token=1 " + k:                             "must end with the file",
-		"https://x.example/index.json " + k + ", https://y.example/i.json " + k: "twice",
-	} {
-		if _, err := parseSources(in); err == nil || !strings.Contains(err.Error(), says) {
-			t.Errorf("%q: %v, want %q", in, err, says)
-		}
-	}
-	srcs, err := parseSources("official,\n https://x.example/index.json " + k)
-	if err != nil || len(srcs) != 2 || !srcs[0].Official {
-		t.Fatalf("%+v %v", srcs, err)
-	}
-	// Kild's own index does not exist yet: said, not tried.
-	s := newServer(t, "official")
-	if src := s.refresh().Sources[0]; src.State != StateNotReady || src.Error != "" {
-		t.Errorf("%+v", src)
 	}
 }

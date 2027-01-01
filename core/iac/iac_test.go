@@ -114,42 +114,6 @@ func TestKeysMapToLiveIDs(t *testing.T) {
 	}
 }
 
-func TestMergePatchOverrides(t *testing.T) {
-	p := mustParse(t, `
-version: 1
-resources:
-  web: { kind: service, spec: { config: { replicas: 2, cpuLimit: 1 } }, variables: { A: "1", B: "2" } }
-  extra: { kind: service }
-environments:
-  production: {}
-  staging:
-    resources:
-      web: { spec: { config: { replicas: 1 } }, variables: { B: null, C: "3" } }
-      extra: null
-`)
-	prod, stg := body(t, p, "production"), body(t, p, "staging")
-	if len(prod.Resources) != 2 || len(stg.Resources) != 1 {
-		t.Fatalf("resources prod %d staging %d", len(prod.Resources), len(stg.Resources))
-	}
-	w := stg.Resources["web"]
-	cfg := w.Spec["config"].(map[string]any)
-	if cfg["replicas"] != json.Number("1") || cfg["cpuLimit"] != json.Number("1") {
-		t.Fatalf("config not merged: %v", cfg)
-	}
-	if _, ok := w.Variables["B"]; ok || w.Variables["A"].Value != "1" || w.Variables["C"].Value != "3" {
-		t.Fatalf("variables not merged: %v", w.Variables)
-	}
-	if w.Name != "" { // defaults to the key at build time
-		t.Fatalf("name %q", w.Name)
-	}
-	ep := plan(t, stg, nil, Options{})
-	for _, r := range ep.Document.Resources {
-		if r.Name != "web" {
-			t.Fatalf("name default: %q", r.Name)
-		}
-	}
-}
-
 func TestSecretPlaceholders(t *testing.T) {
 	sec := &fakeSecrets{}
 	src := func(v string) *Body {

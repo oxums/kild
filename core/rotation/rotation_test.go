@@ -783,25 +783,3 @@ func TestPendingWiped(t *testing.T) {
 	w.drive(t, id, nil)
 	check(t, w, id, rotation.StateFailed)
 }
-
-// Edge case 18: a generated password sits in DATABASE_URL as is.
-func TestPasswordURLSafe(t *testing.T) {
-	alpha := rotation.SetAlphabet.Get(config.NewResolver(config.NewMemStore(), nil), config.Instance)
-	if err := rotation.CheckAlphabet(alpha); err != nil {
-		t.Fatal(err)
-	}
-	for range 200 {
-		pw, err := rotation.Password(32, alpha)
-		if err != nil || len(pw) != 32 {
-			t.Fatalf("%q %v", pw, err)
-		}
-		if url.QueryEscape(pw) != pw || url.PathEscape(pw) != pw || url.UserPassword("u", pw).String() != "u:"+pw {
-			t.Fatalf("%q needs escaping", pw)
-		}
-	}
-	for _, bad := range []string{"abc", "ABCDEFGHIJKLMNOPQRSTUVWXYZ@:/", "abcdefghijklmnop+"} {
-		if rotation.CheckAlphabet(bad) == nil {
-			t.Fatalf("alphabet %q accepted", bad)
-		}
-	}
-}

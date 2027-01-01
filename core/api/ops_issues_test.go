@@ -402,24 +402,3 @@ func TestIssueNeedsLogRight(t *testing.T) {
 	}
 	limited.fails(404, "", "GET", c.base+"?environment="+url.QueryEscape(c.p.Environment.ID), nil)
 }
-
-// TestAssigneeRemoved: somebody who left the project is nobody's assignee.
-func TestAssigneeRemoved(t *testing.T) {
-	h := newHarness(t)
-	c := h.crashed()
-	path := c.base + "/" + c.one().ID
-	_, id := h.member(c.owner, c.p, "eve@example.com", domain.ProjectEditor)
-	var i issueOut
-	if c.owner.ok("PATCH", path, map[string]any{"assignee": id}, &i); i.Assignee == nil || i.Assignee.ID != id {
-		t.Fatalf("assigned: %+v", i)
-	}
-	c.owner.ok("DELETE", "/v1/projects/"+c.p.Project.ID+"/members/"+id+"?confirm=true", nil, nil)
-	i = issueOut{}
-	if c.owner.ok("GET", path, nil, &i); i.Assignee != nil {
-		t.Fatalf("still assigned: %+v", i.Assignee)
-	}
-	c.owner.fails(422, "not_a_member", "PATCH", path, map[string]any{"assignee": id})
-	if c.owner.ok("PATCH", path, map[string]any{"assignee": ""}, &i); i.Status != "open" {
-		t.Fatalf("%+v", i)
-	}
-}

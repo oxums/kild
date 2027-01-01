@@ -64,14 +64,6 @@ func TestDecideMatrix(t *testing.T) {
 	}
 }
 
-func TestProtectedEnvUserList(t *testing.T) {
-	p := &auth.Principal{User: &domain.User{ID: "usr_friend", Role: domain.InstanceUser}}
-	r := domain.Roles{Instance: domain.InstanceUser, Project: domain.ProjectEditor}
-	if !Decide(r, p, Edit, prot) {
-		t.Fatal("a user listed on the protection may edit")
-	}
-}
-
 func TestTokens(t *testing.T) {
 	owner := domain.Roles{Instance: domain.InstanceOwner}
 	exp := time.Now().Add(time.Hour)

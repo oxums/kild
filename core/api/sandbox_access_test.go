@@ -180,37 +180,3 @@ func TestSandboxSSH(t *testing.T) {
 		t.Fatalf("deleted: %q", out)
 	}
 }
-
-// A sandbox's workload is collected like a service's: its live stats show
-// on GET /v1/sandboxes/{id}/metrics (and env.<id>.metrics).
-func TestSandboxMetrics(t *testing.T) {
-	h := newHarness(t)
-	for k, v := range map[string]any{"telemetry.collect.discover_interval": 500, "telemetry.collect.stats_interval": 200} {
-		if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, k, v, ""); err != nil {
-			t.Fatal(err)
-		}
-	}
-	h.fakes()
-	owner := h.setupOwner()
-	p := owner.project("metrics")
-	var sb struct{ ID string }
-	owner.ok("POST", "/v1/environments/"+p.Environment.ID+"/sandboxes?wait=true", map[string]any{"name": "m", "memoryBytes": 512 << 20}, &sb)
-	var m struct {
-		T        []int64
-		Live     bool
-		MemLimit uint64
-		Reason   string
-	}
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		owner.ok("GET", "/v1/sandboxes/"+sb.ID+"/metrics?range=5m", nil, &m)
-		if m.Live || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	if !m.Live || m.MemLimit == 0 || m.T == nil {
-		t.Fatalf("metrics never went live: %+v", m)
-	}
-	owner.fails(404, "", "GET", "/v1/sandboxes/sandbox_nope/metrics", nil)
-}

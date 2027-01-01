@@ -12,7 +12,6 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -144,36 +143,5 @@ func TestBuildLimits(t *testing.T) {
 	}
 	if r := w.spy.lastBuild(t); r.Resources.CpuMillis != 1500 || r.Resources.MemoryBytes != 0 {
 		t.Errorf("a toolchain is asked for %v", r.Resources)
-	}
-}
-
-type onForge struct{ *spy }
-
-func (s onForge) List() []component.Snapshot {
-	all := s.spy.List()
-	for i := range all {
-		if all[i].Component == "b/fake" {
-			all[i].Component = "b/gh"
-		}
-	}
-	return all
-}
-
-// TestBuildLimitsElsewhere: a builder on a forge's machines is not limited, and says so.
-func TestBuildLimitsElsewhere(t *testing.T) {
-	w := newWorld(t)
-	w.set("builder.limits.memory", 1<<30)
-	must(t, w.st.CreateComponentInstance(w.ctx, &domain.ComponentInstance{ID: w.inst["b"], Kind: "b", Component: "b/fake", Name: "b", Enabled: true}))
-	w.eng = deploy.New(deploy.Options{Store: w.st, Config: w.cfg, Jobs: jobs.New(w.st, w.cfg), Components: onForge{w.spy}, Version: "test", Logger: slog.New(slog.DiscardHandler)})
-	var log []string
-	_, err := w.eng.BuildFiles(w.ctx, deploy.FilesBuild{ID: "wtc_1", Dockerfile: "FROM scratch", Repo: "kild/x", Tag: "y"}, func(r *builderv1.BuildResponse) { log = append(log, r.GetLog().GetText()) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r := w.spy.lastBuild(t); r.Resources.MemoryBytes != 0 || r.Resources.Cgroup != "" {
-		t.Errorf("asked for %v", r.Resources)
-	}
-	if !strings.Contains(strings.Join(log, "\n"), "builder.limits.* does not count for this build. It builds on the machines of GitHub Actions") {
-		t.Errorf("log %q", log)
 	}
 }

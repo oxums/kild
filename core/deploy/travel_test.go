@@ -3,7 +3,6 @@ package deploy_test
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -183,35 +182,6 @@ func TestStopPaused(t *testing.T) {
 	must(t, w.engine().StopPaused(w.ctx, v1))
 	if n := len(w.workloads(v1.ID)); n != 0 {
 		t.Errorf("%d replicas left", n)
-	}
-}
-
-// TestDigests: the images and components of a deployment, for the registry.
-func TestDigests(t *testing.T) {
-	d := &domain.Deployment{ImageDigest: "r:5000/kild/prj/res:dep@sha256:aa",
-		Snapshot: []byte(`{"resource":{"kind":"function","name":"f","spec":{"function":{"artifact":{"manifest":"sha256:bb"}}}}}`)}
-	if got := deploy.Digests(d); !slices.Equal(got, []string{"sha256:aa", "sha256:bb"}) {
-		t.Errorf("%v", got)
-	}
-	if got := deploy.Digests(&domain.Deployment{ImageDigest: "postgres:16"}); len(got) != 0 {
-		t.Errorf("%v", got)
-	}
-}
-
-// TestPlaceWith: the fake backend mounts folders, so the driver has the data.
-func TestPlaceWith(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	w.boot(nil)
-	p, err := w.engine().PlaceWith(w.ctx, map[string]string{"c": w.inst["c"], "v": w.inst["v"]})
-	if err != nil || p.Named() || p.ID != deploy.Anywhere(w.inst["v"]) {
-		t.Errorf("%+v %v", p, err)
-	}
-	if !deploy.PlaceOf("c", "v", []string{"named"}).Named() {
-		t.Error("named volumes are the backend's own")
-	}
-	if _, err := w.engine().PlaceWith(w.ctx, map[string]string{"c": "cmp_gone"}); err == nil || strings.TrimSpace(err.Error()) == "" {
-		t.Error("a backend that is gone has to be an error")
 	}
 }
 

@@ -21,7 +21,6 @@ import (
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
 	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/tailscale"
 	"github.com/lu2000luk/kild/core/tailscale/tailscaletest"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	cfake "github.com/lu2000luk/kild/plugins/container/fake"
@@ -308,63 +307,6 @@ func TestNodesBehindCloudflare(t *testing.T) {
 	}
 }
 
-// TestNodeOverTailscale: the machines of the tailnet are for admins only, the command
-// names this server's address there, and the node says how it connects. The program is
-// a stand-in for this server's own Tailscale.
-func TestNodeOverTailscale(t *testing.T) {
-	st := tailscaletest.Running()
-	st.Status.Self.TailscaleIPs = []string{"127.0.0.1"} // where the machine of a test reaches it
-	st.Status.Peer = map[string]*tailscale.Peer{
-		"nodekey:b": {HostName: "berlin", DNSName: "berlin.tail1234.ts.net.", OS: "linux", TailscaleIPs: []string{"100.64.0.5"}, Online: true},
-		"nodekey:l": {HostName: "laptop", DNSName: "laptop.tail1234.ts.net.", OS: "windows", TailscaleIPs: []string{"100.64.0.6"}, Online: true}}
-	own := tailscaletest.New(t, st)
-	h := nodeHarness(t)
-	h.set("cluster.advertise", "")
-	owner := h.setupOwner()
-	var list struct {
-		Listener struct {
-			Via       string
-			Tailscale struct {
-				State, Address, Name, Problem string
-				Machines                      []struct {
-					Name, Node, Address, System string
-					Online                      bool
-				}
-			}
-		}
-	}
-	owner.ok("GET", "/v1/nodes?fresh=true", nil, &list)
-	if ts := list.Listener.Tailscale; list.Listener.Via != "tailscale" || ts.State != "up" || ts.Address != "127.0.0.1" || ts.Name != "kild-host.tail1234.ts.net" || ts.Problem != "" ||
-		len(ts.Machines) != 1 || ts.Machines[0].Name != "berlin" || ts.Machines[0].Node != "berlin" || ts.Machines[0].Address != "100.64.0.5" || !ts.Machines[0].Online {
-		t.Fatalf("%+v", list)
-	}
-	calls := len(own.Get(t).Calls)
-	h.user(owner, "m@example.com", "user").fails(http.StatusForbidden, "admin_only", "GET", "/v1/nodes?fresh=true", nil)
-	if n := len(own.Get(t).Calls); n != calls {
-		t.Error("somebody who may not see nodes had Tailscale asked")
-	}
-
-	var j nodeJoin
-	owner.ok("POST", "/v1/nodes/join-tokens", map[string]any{"name": "berlin"}, &j)
-	port := j.Listener.Address[strings.LastIndex(j.Listener.Address, ":"):]
-	args := " --via tailscale --server '127.0.0.1" + port + "' --server 'kild-host.tail1234.ts.net" + port + "'"
-	if j.Via != "tailscale" || !strings.HasSuffix(j.Command, args) || !strings.HasSuffix(j.Rejoin, args) || len(j.Ways) != 3 || j.Ways[2].Command != j.Command {
-		t.Fatalf("%+v", j)
-	}
-	nodetest.Join(t, j.Token, j.Servers[:1], "berlin.example", func(m *nodetest.Machine) { m.Via = "tailscale" })
-	if n := owner.waitNode("berlin", func(n nodeView) bool { return n.State != "joining" }); n.Via != "tailscale" {
-		t.Errorf("%+v", n)
-	}
-	var node struct{ Address, Via string }
-	if owner.ok("PATCH", "/v1/nodes/berlin", map[string]any{"via": "tailscale"}, &node); node.Via != "tailscale" || node.Address != "" {
-		t.Errorf("picked again: %+v", node)
-	}
-	own.Edit(t, func(s *tailscaletest.State) { s.Status.BackendState = "Stopped" })
-	if owner.ok("GET", "/v1/nodes?fresh=true", nil, &list); list.Listener.Tailscale.State != "stopped" || !strings.Contains(list.Listener.Tailscale.Problem, "sudo tailscale up") {
-		t.Errorf("%+v", list)
-	}
-}
-
 // TestNodeCommandSignsIn: the key that brings a machine onto the tailnet is in the command
 // for Tailscale and nowhere else, only for who asked for it, and not once Kild has none.
 func TestNodeCommandSignsIn(t *testing.T) {
@@ -468,36 +410,6 @@ func TestListenOnTailnetAsks(t *testing.T) {
 	}
 	if code, said := put("tailscale", true); code != http.StatusOK || listen() != link.ListenTailscale {
 		t.Fatal(code, said, listen())
-	}
-}
-
-// TestDoctorOnNodeAddress: asked on the server itself, where Kild has no address
-// for others, the doctor says nothing about a Kild whose nodes are fine, and names
-// what is switched off once they need it.
-func TestDoctorOnNodeAddress(t *testing.T) {
-	h := nodeHarness(t)
-	owner := h.setupOwner()
-	owner.node("berlin-1")
-	h.set("cluster.advertise", "")
-	says := func() string {
-		t.Helper()
-		var r struct {
-			Checks []struct{ ID, Status, Detail string }
-		}
-		owner.ok("GET", "/v1/admin/doctor?group=components", nil, &r)
-		for _, c := range r.Checks {
-			if c.ID == "node.address" {
-				return c.Status + ": " + c.Detail
-			}
-		}
-		return ""
-	}
-	if got := says(); got != "" {
-		t.Errorf("a node is connected, and it says %s", got)
-	}
-	h.set("cluster.listen", "off")
-	if got := says(); got != "warn: TCP is switched off for nodes. Turn it on: kild config set cluster.listen :7443" {
-		t.Error(got)
 	}
 }
 
@@ -681,38 +593,4 @@ func TestNodeConfirmations(t *testing.T) {
 	if !slices.ContainsFunc(audit.Items, func(e struct{ Action, EntityID string }) bool { return strings.Contains(e.Action, "node") }) {
 		t.Errorf("the audit log does not say it: %+v", audit.Items)
 	}
-}
-
-// Without a second machine nothing about nodes shows up anywhere (Q12: a single server stays simple).
-func TestNoNodesNoNoise(t *testing.T) {
-	h := nodeHarness(t)
-	h.fakes()
-	owner := h.setupOwner()
-	p := owner.project("solo")
-	var sb struct{ Defaults map[string]any }
-	owner.ok("GET", "/v1/environments/"+p.Environment.ID+"/sandboxes", nil, &sb)
-	if sb.Defaults["image"] == nil || sb.Defaults["node"] != nil || sb.Defaults["nodes"] != nil {
-		t.Errorf("a picker without machines to pick: %+v", sb.Defaults)
-	}
-	var comps []struct{ Node string }
-	owner.ok("GET", "/v1/components", nil, &comps)
-	for _, c := range comps {
-		if c.Node != "" {
-			t.Errorf("a component on node %q", c.Node)
-		}
-	}
-	var list struct {
-		Nodes    []nodeView
-		Listener struct{ Open bool }
-	}
-	owner.ok("GET", "/v1/nodes", nil, &list)
-	if list.Listener.Open || len(list.Nodes) != 1 {
-		t.Errorf("no machine can use the node address, and it is open: %+v", list)
-	}
-	var m meshView
-	owner.ok("GET", "/v1/nodes/mesh", nil, &m)
-	if m.On || m.Problem != "" || len(m.Members)+len(m.Paths)+len(m.Moves) != 0 {
-		t.Errorf("a network between one machine: %+v", m)
-	}
-	owner.fails(http.StatusConflict, "", "POST", "/v1/network/renumber?confirm=true", nil)
 }

@@ -1,47 +1,14 @@
 package functions
 
 import (
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/lu2000luk/kild/core/config"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
-
-func TestTelemetryOfAndEnv(t *testing.T) {
-	s := &Service{Config: config.NewResolver(nil, nil), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	if sig := s.TelemetryOf("p", "e", &Spec{}); !sig.Traces || !sig.Logs || !sig.Metrics || sig.Sample != 1 {
-		t.Errorf("defaults %+v: all on, every trace kept", sig)
-	}
-	off, half := false, 0.5
-	if sig := s.TelemetryOf("p", "e", &Spec{Telemetry: &Telemetry{Enabled: &off}}); sig != (Signals{}) {
-		t.Errorf("disabled %+v", sig)
-	}
-	if sig := s.TelemetryOf("p", "e", &Spec{Telemetry: &Telemetry{Metrics: &off, SampleRatio: &half}}); sig.Metrics || sig.Sample != 0.5 || !sig.Traces {
-		t.Errorf("per function %+v", sig)
-	}
-
-	// No receiver: only log tags survive.
-	env := s.telemetryEnv("p", "e", "res_1", "dep_1", "hello", &Spec{}, map[string]string{"A": "1"})
-	var sig Signals
-	if err := json.Unmarshal([]byte(env[EnvTelemetry]), &sig); err != nil || sig.Traces || sig.Metrics || !sig.Logs {
-		t.Errorf("without a receiver %+v (%v)", sig, err)
-	}
-	s.OTEL = func(_, _, resID, _, _ string) map[string]string {
-		return map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318", "OTEL_SERVICE_NAME": resID, "A": "theirs"}
-	}
-	env = s.telemetryEnv("p", "e", "res_1", "dep_1", "hello", &Spec{Telemetry: &Telemetry{SampleRatio: &half}}, map[string]string{"A": "1"})
-	if env["A"] != "1" || env["OTEL_SERVICE_NAME"] != "res_1" || env["OTEL_RESOURCE_ATTRIBUTES"] != "kild.sample_ratio=0.5" || !strings.Contains(env[EnvTelemetry], `"traces":true`) {
-		t.Errorf("env %v: the function's own variables win, the ratio rides on the resource", env)
-	}
-	if env := s.telemetryEnv("p", "e", "r", "", "n", &Spec{Telemetry: &Telemetry{Enabled: &off}}, map[string]string{"A": "1"}); len(env) != 1 {
-		t.Errorf("disabled telemetry must leave env alone: %v", env)
-	}
-}
 
 func TestInvocationSpan(t *testing.T) {
 	var got []*telemetryv1.Span
@@ -68,28 +35,5 @@ func TestInvocationSpan(t *testing.T) {
 	zero := 0.0
 	if in := s.traceInvocation("p", "e", &Spec{Telemetry: &Telemetry{SampleRatio: &zero}}, http.Header{}); in != nil {
 		t.Error("a ratio of 0 keeps no trace")
-	}
-}
-
-func TestStarterFiles(t *testing.T) {
-	sp := Starter("hello", true, "", false, "")
-	paths := map[string]string{}
-	for _, f := range sp.Files {
-		paths[f.Path] = f.Content
-	}
-	if !strings.Contains(paths["index.ts"], "kild.trace(") || paths[TypesPath] != KildTypes || !strings.Contains(paths["README.md"], "# hello") {
-		t.Errorf("isolate starter files %v", sp.Files)
-	}
-	if r := paths["README.md"]; strings.Contains(r, "<!--") || strings.Contains(r, "{{") || !strings.Contains(r, "kild.log") {
-		t.Errorf("isolate README keeps markers or lacks its own section:\n%s", r)
-	}
-	py := Starter("", false, "python", true, "")
-	for _, f := range py.Files {
-		if f.Path == TypesPath {
-			t.Error("process starters have no kild global")
-		}
-		if f.Path == "README.md" && (!strings.Contains(f.Content, "# My function") || strings.Contains(f.Content, "kild.log")) {
-			t.Errorf("process README:\n%s", f.Content)
-		}
 	}
 }

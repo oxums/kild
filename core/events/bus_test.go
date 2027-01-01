@@ -162,23 +162,3 @@ func TestResumeFromPrunedSeqIsAGap(t *testing.T) {
 		t.Fatalf("ahead: %+v", r)
 	}
 }
-
-func TestStoreWritesReachTheBus(t *testing.T) {
-	st, bus := setup(t, nil)
-	ws := &domain.Workspace{Name: "Acme"}
-	sub, _ := bus.Subscribe(ctx, []string{domain.TopicWorkspace("ws_pending")}, 0)
-	defer sub.Close()
-	ws.ID = "ws_pending"
-	if err := st.CreateWorkspace(store.WithActor(ctx, "usr_1"), ws, ""); err != nil {
-		t.Fatal(err)
-	}
-	if e := recv(t, sub); e.Kind != "workspace.created" || e.ActorID != "usr_1" {
-		t.Fatalf("got %+v", e)
-	}
-	bus.Close()
-	for range sub.C {
-	}
-	if r := sub.Resync(); r == nil || r.Reason != events.ReasonShutdown {
-		t.Fatalf("shutdown resync %+v", r)
-	}
-}

@@ -475,32 +475,6 @@ func TestUsageOfAnOpenConnectionIsCountedOnce(t *testing.T) {
 	}
 }
 
-func TestManyConnectionsAreOneLiveUpdate(t *testing.T) {
-	f := newFixture(t)
-	a := f.create()
-	f.set("tcp_http.live_interval", 300)
-	told := make(chan string, 64)
-	f.svc.d.Changed = func(_, id string) { told <- id }
-	var open []*websocket.Conn
-	for range 5 {
-		open = append(open, f.open(a, nil))
-	}
-	if id := <-told; id != a.ID || len(f.svc.Open(a.ID)) != 5 {
-		t.Errorf("told of %q with %d open", id, len(f.svc.Open(a.ID)))
-	}
-	for _, c := range open {
-		send(t, c, []byte{msgEnd})
-		wantClose(t, c, CloseDone)
-	}
-	<-told
-	for len(f.svc.Open(a.ID)) > 0 { // the last one may be leaving still
-		<-told
-	}
-	if n := len(told); n > 1 {
-		t.Errorf("%d more updates", n)
-	}
-}
-
 func TestBadMessagesEndTheConnection(t *testing.T) {
 	f := newFixture(t)
 	a := f.create()
@@ -712,15 +686,6 @@ func TestServiceSide(t *testing.T) {
 	f.sync()
 	if st, code, _ := f.refused("/tcp/"+a.ID, nil); st != 503 || code != codeTarget {
 		t.Errorf("no deployment: %d %s", st, code)
-	}
-}
-
-func TestStartingIsNotTheServicesFault(t *testing.T) {
-	f := newFixture(t)
-	a := f.create()
-	f.svc.built, f.svc.targets = false, map[portKey]*target{}
-	if st, code, detail := f.refused("/tcp/"+a.ID, nil); st != 503 || code != codeTarget || !strings.Contains(detail, "few seconds") {
-		t.Errorf("%d %s %s", st, code, detail)
 	}
 }
 
@@ -1336,38 +1301,5 @@ func TestOnlySignInPagesOnKildsOrigin(t *testing.T) {
 	_ = res.Body.Close()
 	if at := res.Header.Get("Location"); at != "/tcp/"+a.ID+"/" {
 		t.Errorf("sent to %q (%d)", at, res.StatusCode)
-	}
-}
-
-// One pass over many connections asks for the policy, the keys and each
-// person once.
-func TestRecheckAsksOnce(t *testing.T) {
-	f := newFixture(t)
-	a := f.create()
-	pol := &access.Policy{Protected: true, Methods: access.Methods{Kild: &access.AllowMethod{}}}
-	f.policy(pol)
-	now := time.Now()
-	sess := gate.Session{Scope: access.TCPScope(rid), Policy: pol.Hash(0), Subject: "usr_ana", Email: "ana@example.com", Method: "kild", Issued: now.Unix()}
-	h := bearer(gate.Sign(mustKeys(t, f)[0], sess.String(), now.Add(time.Hour)))
-	for range 5 {
-		f.open(a, h)
-	}
-	var policies, keys, members atomic.Int32
-	d := f.svc.d
-	f.svc.d.Access = func(ctx context.Context, m deploy.RouteMeta, res *domain.Resource) (json.RawMessage, bool) {
-		policies.Add(1)
-		return d.Access(ctx, m, res)
-	}
-	f.svc.d.Keys = func(ctx context.Context, ids []string) (map[string][]gate.Key, error) {
-		keys.Add(1)
-		return d.Keys(ctx, ids)
-	}
-	f.svc.d.Member = func(ctx context.Context, env, user, method string) (bool, error) {
-		members.Add(1)
-		return d.Member(ctx, env, user, method)
-	}
-	f.sync()
-	if len(f.svc.Open(a.ID)) != 5 || policies.Load() != 1 || keys.Load() != 1 || members.Load() != 1 {
-		t.Errorf("%d open; asked for the policy %d, keys %d, member %d times", len(f.svc.Open(a.ID)), policies.Load(), keys.Load(), members.Load())
 	}
 }

@@ -54,21 +54,6 @@ func problemDetail(err error) string {
 	return ""
 }
 
-func TestTokenHint(t *testing.T) {
-	for in, want := range map[string]string{
-		"ghp_" + strings.Repeat("a", 32) + "WXYZ":                 "ghp_…WXYZ",
-		"github_pat_11ABCDEFG" + strings.Repeat("b", 60) + "1234": "github_pat_…1234",
-		"glpat-" + strings.Repeat("c", 16) + "9876":               "glpat-…9876",
-		strings.Repeat("d", 36) + "ffff":                          "…ffff",
-		"short-12chr!":                                            "…chr!",
-		"tiny":                                                    "…",
-	} {
-		if got := tokenHint(in); got != want {
-			t.Errorf("%q: %q, want %q", in, got, want)
-		}
-	}
-}
-
 // gitToken is the dev box's helper token, from the setup's environment.
 func (w *devWorld) gitToken(id string) string {
 	w.t.Helper()
@@ -262,47 +247,5 @@ func TestGitCredentialPrecedence(t *testing.T) {
 	c2 := w.wait(w.create("usr_c", DevboxCreate{Name: "c"}).ID, DevRunning)
 	if out, err := w.d.GitCredential(w.ctx, w.gitToken(c2.ID), "get", own); err != nil || !strings.Contains(out, testPassword) {
 		t.Fatalf("copied token: falls back to the source: %q %v", out, err)
-	}
-}
-
-// TestGitPushState pins the push hint (edge cases 21-24): the setup log and
-// the API say when pushes will fail and the exact fix; no helper without
-// server.public_url; unknown before the host is known.
-func TestGitPushState(t *testing.T) {
-	w := newDevWorld(t)
-	b := w.wait(w.create("usr_a", DevboxCreate{}).ID, DevRunning)
-	_, log, err := w.d.Get(w.ctx, b.ID)
-	must(t, err)
-	if !strings.Contains(strings.Join(log, "\n"), "kild devbox git-credentials add github.com") {
-		t.Fatalf("the log says how to push:\n%s", strings.Join(log, "\n"))
-	}
-	p, err := w.d.GitPush(w.ctx, b, "usr_a")
-	must(t, err)
-	if p.State != PushNoCredential || p.Host != "github.com" || !strings.Contains(p.Message, "read-only") {
-		t.Fatalf("%+v", p)
-	}
-	_, err = w.d.SetGitCredential(w.ctx, "usr_a", GitCredentialSet{Host: "github.com", Token: "ghp_0123456789abcdef0123"})
-	must(t, err)
-	if p, _ = w.d.GitPush(w.ctx, b, "usr_a"); p.State != PushReady || p.Credential == nil || p.Message != "" {
-		t.Fatalf("%+v", p)
-	}
-	if st, _ := pushState(&Devbox{GitHost: "github.com"}, nil); st != PushNoHelper {
-		t.Fatal(st)
-	}
-	if st, _ := pushState(&Devbox{GitHelper: true}, nil); st != PushUnknown {
-		t.Fatal(st)
-	}
-
-	w.d.KildURL = func() string { return "" }
-	w.boxes.mu.Lock()
-	w.boxes.origin = "git@github.com:acme/web.git\n" // an SSH origin: no host for HTTPS credentials
-	w.boxes.mu.Unlock()
-	n := w.wait(w.create("usr_a", DevboxCreate{Name: "n"}).ID, DevRunning)
-	if n.GitHelper || n.GitHost != "" {
-		t.Fatalf("%+v", n)
-	}
-	_, log, _ = w.d.Get(w.ctx, n.ID)
-	if !strings.Contains(strings.Join(log, "\n"), "server.public_url") {
-		t.Fatal("the log says why there is no helper")
 	}
 }

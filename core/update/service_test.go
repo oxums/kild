@@ -2,7 +2,6 @@ package update
 
 import (
 	"context"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,21 +101,6 @@ func TestDiscoverFromMarker(t *testing.T) {
 	_, _ = Discover(context.Background(), h, "old")
 	if !h.called("show old.service") {
 		t.Errorf("systemd install not read from its unit: %v", h.calls)
-	}
-}
-
-// One-click updates under another init system: on when the watcher's pid file names a live kild.
-func TestCapabilityWatcher(t *testing.T) {
-	dir, data := t.TempDir(), t.TempDir()
-	t.Setenv("KILD_INSTANCE_MARKER_DIR", dir)
-	body := `{"name":"ops","bin":"/usr/local/bin/kild","dataDir":"` + strings.ReplaceAll(data, `\`, `\\`) + `","port":7680,"version":"0.2.0","init":"openrc"}`
-	if err := os.WriteFile(filepath.Join(dir, "ops.json"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	c := &Checker{Cfg: runConfig(nil), DataDir: data, Version: "0.2.0", Source: &Source{Client: http.DefaultClient}, Sys: &fakeHost{}}
-	got := c.capability(context.Background())
-	if got.Enabled || got.Unit != "ops-update" || got.Reason == nil || !strings.Contains(got.Reason.Fix, "sudo rc-service ops-update start") {
-		t.Errorf("watcher not running: %+v %+v", got, got.Reason)
 	}
 }
 

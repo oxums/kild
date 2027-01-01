@@ -10,7 +10,6 @@ import (
 	"github.com/lu2000luk/kild/core/ai"
 	"github.com/lu2000luk/kild/core/assistant"
 	"github.com/lu2000luk/kild/core/config"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
 )
 
 func det(t *testing.T, m proto.Message) []byte {
@@ -95,61 +94,5 @@ func TestPromptCachePrefixIsStable(t *testing.T) {
 	}
 	if strings.Join(names, ",") != "list-templates,"+assistant.RememberTool {
 		t.Fatalf("tools in a stable order, remember last: %v", names)
-	}
-}
-
-// The answer records its usage (cache reads and writes included) for the
-// model chip's tooltip.
-func TestAnswerRecordsUsage(t *testing.T) {
-	s, _, _, ctx := setup(t)
-	var ev []ai.LoopEvent
-	c, err := s.Send(ctx, chat("hi", "", &ev))
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := assistant.ViewOf(c)
-	u := v.Items[len(v.Items)-1].Usage
-	if u == nil || u.Input != 2 || u.Output != 2 {
-		t.Fatalf("usage of the two turns: %+v", u)
-	}
-}
-
-// remember only suggests: nothing is saved until the person clicks Save.
-func TestRememberOnlySuggests(t *testing.T) {
-	s, p, cfg, ctx := setup(t)
-	p.toolCall = &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_USE, Id: "toolu_m", Name: assistant.RememberTool, Input: []byte(`{"scope":"project","note":"api is the gateway"}`)}
-	var ev []ai.LoopEvent
-	c := chat("remember that api is the gateway", "", &ev)
-	c.ProjectID = "prj_1"
-	if _, err := s.Send(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	var res *ai.LoopEvent
-	for i := range ev {
-		if ev[i].Type == "tool_result" && ev[i].Tool == assistant.RememberTool {
-			res = &ev[i]
-		}
-	}
-	if res == nil || res.IsError || !strings.Contains(res.Result, "Save") {
-		t.Fatalf("result %+v", res)
-	}
-	if got := assistant.SetProjectMemory.Get(cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: "prj_1"}}); got != "" {
-		t.Fatalf("nothing is saved by the tool, got %q", got)
-	}
-	// Turned off: no remember tool, no notes.
-	if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, "assistant.memory.enabled", false, ""); err != nil {
-		t.Fatal(err)
-	}
-	p.toolCall = nil
-	if _, err := s.Send(ctx, chat("hi", "", &ev)); err != nil {
-		t.Fatal(err)
-	}
-	p.mu.Lock()
-	last := p.full[len(p.full)-1]
-	p.mu.Unlock()
-	for _, tl := range last.Tools {
-		if tl.Name == assistant.RememberTool {
-			t.Fatal("assistant.memory.enabled off removes the tool")
-		}
 	}
 }

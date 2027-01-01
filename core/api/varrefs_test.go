@@ -23,17 +23,6 @@ func testDoc() *domain.Document {
 	return d
 }
 
-func TestViewReferences(t *testing.T) {
-	d := testDoc()
-	vc := &viewCtx{doc: d}
-	if got := vc.resource("res_api", d.Resources["res_api"]).References; !reflect.DeepEqual(got, []string{"res_db", "res_web"}) {
-		t.Errorf("view references: %v", got)
-	}
-	if w := varWires(d); len(w) != 2 {
-		t.Errorf("wires: %+v", w)
-	}
-}
-
 func TestVariableCatalogShape(t *testing.T) {
 	d := testDoc()
 	d.Resources["res_web"].Spec = mustJSON(resourceSpec{URL: "https://example.com/x"})

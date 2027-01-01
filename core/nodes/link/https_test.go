@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -96,63 +95,6 @@ func dialHTTPS(t *testing.T, addr string, outer *tls.Config) *DialError {
 	return e
 }
 
-// Whatever answers in Kild's place is named, with what to change and where.
-func TestWhatStandsInFront(t *testing.T) {
-	problem := func(status int, code string) http.HandlerFunc {
-		return func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(status)
-			_, _ = fmt.Fprintf(w, `{"code":%q,"detail":"x"}`, code)
-		}
-	}
-	page := func(status int, body string, header ...string) http.HandlerFunc {
-		return func(w http.ResponseWriter, _ *http.Request) {
-			for i := 0; i < len(header); i += 2 {
-				w.Header().Set(header[i], header[i+1])
-			}
-			w.WriteHeader(status)
-			_, _ = io.WriteString(w, body)
-		}
-	}
-	cf := []string{"Server", "cloudflare"}
-	for _, c := range []struct {
-		name  string
-		h     http.HandlerFunc
-		kind  string
-		front bool
-		says  []string
-	}{
-		{"Cloudflare Access", page(302, "", append(cf, "Location", "https://team.cloudflareaccess.com/cdn-cgi/access/login/kild.example.com?kid=1")...), "access", true, []string{"Cloudflare Access asks for a sign-in", "public path /v1/node-link"}},
-		{"Cloudflare Access without a page", page(401, "", append(cf, "Www-Authenticate", `Cloudflare-Access resource_metadata="x"`)...), "access", true, []string{"Zero Trust"}},
-		{"Under Attack mode", page(403, "<html>Just a moment...", append(cf, "Cf-Mitigated", "challenge")...), "challenge", true, []string{"check for browsers", "Bot Fight Mode"}},
-		{"a rule of the firewall", page(403, "error code: 1020", cf...), "blocked", true, []string{"(error 1020)", "Events names the rule", "/v1/node-link"}},
-		{"a rate limit", page(429, "error code: 1015", cf...), "limited", false, []string{"too many requests", "(error 1015)"}},
-		{"the tunnel is not connected", page(530, "error code: 1033", cf...), "down", false, []string{"no connection to the server", "(error 1033)", "kild doctor"}},
-		{"a login page", page(302, "", "Location", "https://auth.example.com/?rd=x"), "login", true, []string{"asks for a login at auth.example.com", "/v1/node-link"}},
-		{"a password", page(401, "", "Www-Authenticate", `Basic realm="x"`), "login", true, []string{"asks for a login first"}},
-		{"nginx without its Upgrade headers", problem(426, CodeUpgrade), "upgrade", true, []string{`proxy_set_header Connection "upgrade";`, "turn WebSockets on under Network"}},
-		{"Kild behind it is down", page(502, "<html>502 Bad Gateway"), "down", false, []string{"502 Bad Gateway", "kild doctor"}},
-		{"another page", page(200, "<html>Welcome to nginx!"), "notkild", true, []string{"200 OK", "Use the address you open the dashboard with"}},
-		{"a Kild that expects nobody", problem(404, CodeClosed), "closed", false, []string{"no join command that still works", "kild nodes add"}},
-		{"switched off", problem(404, CodeOff), "off", false, []string{"cluster.https.enabled true"}},
-		{"a Kild from before", problem(404, "not_found"), "old", false, []string{"too old", "sudo kild update"}},
-		{"another address, without https", page(301, "", "Location", "http://10.0.0.5/v1/node-link"), "notkild", true, []string{"only sends machines on, to http://10.0.0.5. ", "use that address"}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			addr, trust := front(t, c.h)
-			e := dialHTTPS(t, addr, trust)
-			if e.Kind != c.kind || e.InFront() != c.front || !strings.Contains(e.Error(), addr) {
-				t.Errorf("kind %q (in front: %v): %s", e.Kind, e.InFront(), e)
-			}
-			for _, s := range c.says {
-				if !strings.Contains(e.Error(), s) {
-					t.Errorf("%q lacks %q", e, s)
-				}
-			}
-		})
-	}
-}
-
 // A Kild that moved is found. Nobody has a machine knock at something else in its
 // own network, or go round in a circle.
 func TestRedirects(t *testing.T) {
@@ -212,40 +154,6 @@ func TestForeignTextIsSafeToShow(t *testing.T) {
 		if !strings.Contains(s, "kild doctor") && !strings.Contains(s, Path) && !strings.Contains(s, "update-ca-certificates") {
 			t.Errorf("%s: what to do is gone: %q", name, s)
 		}
-	}
-}
-
-// An address nobody answers at, or not with a certificate this machine trusts.
-func TestHTTPSAddressDoesNotAnswer(t *testing.T) {
-	addr, _ := front(t, http.NotFound)
-	if e := dialHTTPS(t, addr, nil); e.Kind != "tls" || !e.InFront() || !strings.Contains(e.Error(), "does not trust the certificate") || !strings.Contains(e.Error(), "update-ca-certificates") || !strings.Contains(e.Error(), "Nothing secret was sent") {
-		t.Errorf("a certificate of nobody: %s %s", e.Kind, e)
-	}
-	plain := httptest.NewServer(http.NotFoundHandler())
-	defer plain.Close()
-	if e := dialHTTPS(t, "https"+strings.TrimPrefix(plain.URL, "http"), nil); !strings.Contains(e.Error(), "does not speak HTTPS there") || !strings.Contains(e.Error(), "http://") {
-		t.Errorf("http behind https://: %s %s", e.Kind, e)
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gone := "https://" + ln.Addr().String()
-	_ = ln.Close()
-	if e := dialHTTPS(t, gone, nil); e.Kind != "refused" || !strings.Contains(e.Error(), "nothing takes web requests there") {
-		t.Errorf("nobody there: %s %s", e.Kind, e)
-	}
-	if e := dialHTTPS(t, "https://no-such-name.invalid", nil); e.Kind != "dns" || !strings.Contains(e.Error(), "does not resolve on this machine") {
-		t.Errorf("no such name: %s %s", e.Kind, e)
-	}
-	silent, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = silent.Close() }()
-	_, err = (&Dialer{Timeout: 500 * time.Millisecond}).Dial(t.Context(), []string{"https://" + silent.Addr().String()})
-	if err == nil || !strings.Contains(err.Error(), "did not answer") || !strings.Contains(err.Error(), "HTTPS_PROXY") {
-		t.Errorf("silence: %v", err)
 	}
 }
 

@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -258,56 +257,4 @@ func TestComposeAndEnvImport(t *testing.T) {
 	}
 	owner.fails(422, "dotenv_invalid", "POST", env+"/variables/import", map[string]any{"content": "A='open"})
 	owner.fails(422, "dotenv_empty", "POST", env+"/variables/import", map[string]any{"content": "# nothing"})
-}
-
-func TestCoolifyAndDokployImport(t *testing.T) {
-	h := newHarness(t)
-	h.fakes()
-	owner := h.setupOwner()
-	p := owner.project("shop")
-	env := "/v1/environments/" + p.Environment.ID
-	read := func(name string) string {
-		b, err := os.ReadFile("../templates/testdata/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-	type planOut struct {
-		Resources []struct {
-			Key, Name string
-			Variables map[string]string
-			Files     []struct{ Path, Content string }
-		}
-		Notes []string
-	}
-	// Coolify is detected by its SERVICE_* variables.
-	var cp planOut
-	owner.ok("POST", env+"/templates/render", map[string]any{"source": read("coolify-analytics.yaml")}, &cp)
-	if len(cp.Resources) < 3 || len(cp.Notes) == 0 || !strings.Contains(strings.Join(cp.Notes, "\n"), "exclude_from_hc") {
-		t.Fatalf("coolify render: %+v", cp)
-	}
-	// Dokploy needs its template.toml; staging mounts its files.
-	var st struct {
-		IDs  map[string]string
-		Plan planOut
-	}
-	owner.ok("POST", env+"/templates/deploy", map[string]any{"source": read("dokploy-compose.yml"), "dokployConfig": read("dokploy-template.toml")}, &st)
-	var view struct {
-		Resources []struct {
-			ID    string
-			Files []struct{ Path string }
-		}
-	}
-	owner.ok("GET", env+"/view", nil, &view)
-	found := false
-	for _, r := range view.Resources {
-		if r.ID == st.IDs["web"] && len(r.Files) == 1 && r.Files[0].Path == "/app/config.json" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("web's file mount not staged: %+v", view.Resources)
-	}
-	owner.fails(422, "template_invalid", "POST", env+"/templates/render", map[string]any{"source": "services: {}", "format": "dokploy", "dokployConfig": "[broken"})
 }

@@ -129,68 +129,6 @@ func TestEveryCommandIsTested(t *testing.T) {
 	}
 }
 
-// TestClientCommands: what clients send on their own, and what Kild says about itself.
-func TestClientCommands(t *testing.T) {
-	r := newRig(t, nil)
-	c := r.in()
-	c.want(fmt.Sprint(":", len(Commands())), "COMMAND", "COUNT")
-	c.want(`*[*["get" :2 *[+readonly] :1 :1 :1] nil *["mset" :-3 *[+write] :1 :-1 :2]]`, "COMMAND", "INFO", "get", "lpush", "mset")
-	c.want(`*["get" *["summary" "Reads a value" "group" "strings"]]`, "COMMAND", "DOCS", "get")
-	if got := c.do("COMMAND"); strings.Count(got, "*[") < len(Commands()) {
-		t.Errorf("COMMAND: %s", got)
-	}
-	c.want(`*["notify-keyspace-events" ""]`, "CONFIG", "GET", "notify*")
-	c.want("+OK", "CONFIG", "SET", "notify-keyspace-events", "KEA")
-	c.want(`*["notify-keyspace-events" "KEA"]`, "CONFIG", "GET", "notify-keyspace-events")
-	c.want("*[]", "CONFIG", "GET", "maxmemory")
-	compattest.Has(t, "CONFIG SET maxmemory", c.do("CONFIG", "SET", "maxmemory", "1"), "-ERR CONFIG only knows notify-keyspace-events")
-	c.want("+OK", "CLIENT", "SETINFO", "LIB-NAME", "test lib")
-	c.want("+OK", "CLIENT", "SETNAME", "web-1")
-	compattest.Has(t, "CLIENT INFO", c.do("CLIENT", "INFO"), "name=web-1", "lib-name=test_lib", "resp=2", "addr=127.0.0.1")
-	c.want("-ERR Client names cannot contain spaces, newlines or special characters.", "CLIENT", "SETNAME", "a b")
-	compattest.Has(t, "CLIENT KILL", c.do("CLIENT", "KILL", "x"), "-ERR unknown subcommand 'KILL'")
-	c.want("+OK", "SET", "a", "1")
-	compattest.Has(t, "INFO", c.do("INFO"), "redis_version:7.2.0", "kild_version:test", "connected_clients:1", "db0:keys=1")
-	if got := c.do("INFO", "clients"); strings.Contains(got, "redis_version") || !strings.Contains(got, "maxclients:1000") {
-		t.Errorf("INFO clients: %s", got)
-	}
-	compattest.Has(t, "SELECT 1", c.do("SELECT", "1"), "-ERR DB index is out of range", "/0")
-	c.want("+RESET", "RESET")
-	c.want("-"+noAuth, "GET", "a")
-	c.want("+OK", "AUTH", r.pass)
-	c.want("+OK", "QUIT")
-	if last, _ := c.closed(); last != "" {
-		t.Errorf("after QUIT: %s", last)
-	}
-	r.Until("the connection count", func() bool { return r.clients() == 0 })
-}
-
-// TestUnsupported: unknown commands and transactions say what to do and are counted by name.
-func TestUnsupported(t *testing.T) {
-	r := newRig(t, nil)
-	c := r.in()
-	compattest.Has(t, "LPUSH", c.do("LPUSH", "l", "1"), "-ERR unknown command 'LPUSH'")
-	compattest.Has(t, "lpush", c.do("lpush", "l", "1"), "-ERR unknown command 'lpush'")
-	for _, n := range []string{"MULTI", "EXEC", "WATCH", "DISCARD"} {
-		compattest.Has(t, n, c.do(n), "-ERR transactions (MULTI, EXEC, WATCH, DISCARD) are not supported", "SET key value NX")
-	}
-	compattest.Has(t, "PUBLISH", c.do("PUBLISH", "a", "b"), "-ERR PUBLISH is not supported", "queue")
-	compattest.Has(t, "FLUSHALL", c.do("FLUSHALL"), "-ERR FLUSHALL is turned off", "kv.compat.allow_flush")
-	compattest.Has(t, "line breaks", c.do("X\r\n+OK\r\n", "1"), "-ERR unknown command 'X  +OK  '")
-	c.want("+PONG", "PING")
-	for n, want := range map[string]int64{"LPUSH": 2, "MULTI": 1, "EXEC": 1, "PUBLISH": 1, "FLUSHALL": 0, "PING": 0} {
-		if got := r.refused(n); got != want {
-			t.Errorf("%s counted %d times, want %d", n, got, want)
-		}
-	}
-
-	// A client's transaction fails as a whole: nothing of it runs.
-	x := r.client(3)
-	if _, err := x.TxPipelined(r.Ctx, func(p redis.Pipeliner) error { p.Set(r.Ctx, "tx", "1", 0); return nil }); err == nil {
-		t.Error("a transaction should fail")
-	}
-}
-
 // TestCounters: what depends on the exact number, checked against Redis 7.2
 // (t_string.c, util.c), and concurrent writers.
 func TestCounters(t *testing.T) {

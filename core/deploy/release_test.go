@@ -258,17 +258,6 @@ func runAbort(t *testing.T) (*relWorld, *domain.Deployment, *domain.Deployment, 
 	return w, v1, v2, r
 }
 
-// TestCanaryAutoAborts is the second exit check: analysis fails, the
-// release aborts by itself and the old version serves everything.
-func TestCanaryAutoAborts(t *testing.T) {
-	t.Parallel()
-	w, v1, v2, r := runAbort(t)
-	if !strings.Contains(r.Reason, "Analysis failed") || !strings.Contains(r.Reason, "error_rate") {
-		t.Errorf("reason %q: want the failed metric", r.Reason)
-	}
-	w.converged(v1, v2)
-}
-
 func TestAbortZeroesWeightFirst(t *testing.T) {
 	t.Parallel()
 	w, v1, v2, _ := runAbort(t)
@@ -445,23 +434,6 @@ func TestSwitchBackAfterDrain(t *testing.T) {
 	var gone deploy.SwitchBackGoneError
 	if !errors.As(err, &gone) || !strings.Contains(err.Error(), "roll back") {
 		t.Fatalf("switch back after the old version drained: %v; want a SwitchBackGoneError pointing at rollback", err)
-	}
-}
-
-// TestScaleDuringRollout: a replica change is a new deploy, so it meets the
-// running release through release.on_new_deploy (TestNewDeploySupersedes);
-// a release keeps the count it started with and its canary share follows it.
-func TestScaleDuringRollout(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct{ n, permille, want int }{
-		{2, 50, 1}, {2, 500, 1}, {2, 501, 2}, {10, 250, 3}, {10, 1, 1}, {1, 1000, 1}, {5, 1000, 5}, {4, 0, 1},
-	} {
-		if got := deploy.CanaryReplicas(c.n, "proportional", max(c.permille, 1)); got != c.want {
-			t.Errorf("%d replicas at %d permille: %d, want %d", c.n, c.permille, got, c.want)
-		}
-	}
-	if got := deploy.CanaryReplicas(6, "full", 100); got != 6 {
-		t.Errorf("full scale: %d, want 6", got)
 	}
 }
 

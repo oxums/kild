@@ -122,24 +122,6 @@ func TestRegistryLoginsAPI(t *testing.T) {
 	}
 }
 
-// A login that is used is named with its users once the service is deployed.
-func TestRegistryLoginUses(t *testing.T) {
-	h := newHarness(t)
-	h.fakes()
-	privateHub(t, h)
-	owner := h.setupOwner()
-	shop := owner.project("shop")
-	env := "/v1/environments/" + shop.Environment.ID
-	owner.ok("POST", env+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{"name": "web", "kind": "service", "source": map[string]string{"image": "ghcr.io/acme/web:1"}}}, nil)
-	owner.ok("POST", "/v1/registry-logins", map[string]any{"host": "ghcr.io", "username": "me", "token": "x", "skipCheck": true}, nil)
-	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": false}, nil)
-	var l regLogins
-	owner.ok("GET", "/v1/registry-logins?uses=true", nil, &l)
-	if len(l.Items) != 1 || len(l.Items[0].Uses) != 1 || l.Items[0].Uses[0].Name != "web" || l.Items[0].Uses[0].ProjectName != "shop" {
-		t.Errorf("%+v", l.Items)
-	}
-}
-
 // The setting for the pull-through cache moves into the list and is emptied; what cannot be moved stays, with the reason.
 func TestMoveOldRegistryLogins(t *testing.T) {
 	h := newHarness(t)

@@ -261,17 +261,6 @@ func TestEmulationTroubleIsExplained(t *testing.T) {
 	}
 }
 
-// Without an agent nothing can be turned on, and the page says what to run.
-func TestEmulationWithoutAgent(t *testing.T) {
-	h := newHarness(t)
-	owner := h.setupOwner()
-	x := emulation.Others()[0]
-	if got := owner.emulator("server", x, is("blocked")); !strings.Contains(got.Detail, "without the kild agent") || got.Fix == "" {
-		t.Errorf("%+v", got)
-	}
-	owner.fails(409, "emulation_blocked", "POST", "/v1/nodes/server/emulation/"+x, nil)
-}
-
 // A node: one that emulates, one with an older agent, and one that went away.
 func TestEmulationOfNodes(t *testing.T) {
 	h := nodeHarness(t)

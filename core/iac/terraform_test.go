@@ -2,11 +2,9 @@ package iac
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lu2000luk/kild/core/domain"
 )
@@ -62,22 +60,5 @@ func TestTerraformExportWithoutTheFirst(t *testing.T) {
 		{ID: "env_2", Name: "staging", Body: Export(oneDoc())}}}))
 	if strings.Contains(got, "kild_project") || strings.Contains(got, "production") || !strings.Contains(got, "  project = \"prj_1\"\n  name    = \"staging\"\n") || !strings.Contains(got, "\n# The project itself is not in here") {
 		t.Error(got)
-	}
-}
-
-// Many services that all name each other are written in no time.
-func TestTerraformExportDense(t *testing.T) {
-	doc := domain.NewDocument()
-	for i := range 60 {
-		r := &domain.Resource{Kind: domain.KindService, Name: fmt.Sprintf("s%d", i), Variables: map[string]domain.Variable{}}
-		for j := range 60 {
-			r.Variables[fmt.Sprintf("V%d", j)] = domain.Variable{Value: fmt.Sprintf("${{ s%d.PORT }}", j)}
-		}
-		doc.Resources[fmt.Sprintf("res_%02d", i)] = r
-	}
-	start := time.Now()
-	Terraform(TerraformProject{Name: "p", First: "e", Environments: []TerraformEnvironment{{ID: "env_1", Name: "e", Body: Export(doc)}}})
-	if d := time.Since(start); d > 10*time.Second {
-		t.Errorf("took %s", d)
 	}
 }

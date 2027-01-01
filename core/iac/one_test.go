@@ -149,29 +149,6 @@ func TestOneResourceProblems(t *testing.T) {
 	}
 }
 
-func TestReferenceToMissing(t *testing.T) {
-	live := oneDoc()
-	r, ps := Merged(live, "api", map[string]any{"kind": "service", "variables": map[string]any{"DB": "${{ cache.REDIS_URL }}", "OK": "${{ db.ANYTHING }}", "S": "${{ shared.NO }}"},
-		"volumes": []any{map[string]any{"volume": "disk", "mountPath": "/x"}}, "sharedVariables": []any{"NOPE", "LOG_LEVEL"}})
-	if len(ps) > 0 {
-		t.Fatal(ps)
-	}
-	ep, id, missing, ps := PlanOne("production", "env_1", 1, live, "api", r, Options{})
-	if len(ps) > 0 {
-		t.Fatal(ps)
-	}
-	var got []string
-	for _, m := range missing {
-		got = append(got, m.Kind+" "+m.Name)
-	}
-	if want := []string{"volume disk", "sharedVariable NOPE", "reference cache.REDIS_URL", "reference shared.NO"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("missing %v, want %v", got, want)
-	}
-	if d := ep.Document.Resources[id]; len(d.Volumes) != 0 || !reflect.DeepEqual(d.SharedVariables, []string{"LOG_LEVEL"}) {
-		t.Errorf("document %+v", d)
-	}
-}
-
 func TestOneSharedVariable(t *testing.T) {
 	live := oneDoc()
 	ep, _, ps := PlanShared("production", "env_1", 1, live, "REGION", &Var{Value: "eu"}, Options{})

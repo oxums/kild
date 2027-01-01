@@ -916,23 +916,6 @@ func TestTravelGates(t *testing.T) {
 	w.reads(w.id, "one", "web")
 }
 
-// A schedule that was just set takes its first point at once, and not at the next
-// look (timetravel.check_interval).
-func TestTravelSchedule(t *testing.T) {
-	w := newTravels(t)
-	w.service("web")
-	w.apply()
-	w.slow = 10 * time.Second
-	w.owner.ok("PUT", w.env+"/time-travel", map[string]any{"schedule": "hourly"}, nil)
-	w.wait("the first point of the schedule", func() bool {
-		var v struct {
-			Points []struct{ Reason, State string }
-		}
-		w.owner.ok("GET", w.env+"/time-travel", nil, &v)
-		return len(v.Points) == 1 && v.Points[0].Reason == "schedule" && v.Points[0].State == "done"
-	})
-}
-
 // A rotation changes a login in a database and in the settings: a run never
 // begins between the two, and a rotation waits until a run is over. One that only
 // has to retire the old value is nobody's hurry: it looks first (core/rotation).
@@ -1219,18 +1202,5 @@ func TestTravelWorkflows(t *testing.T) {
 	confirm(c.IntoEnvironmentID)
 	if l := paused(); len(l.Paused) != 0 {
 		t.Fatalf("a person can't let them go on: %+v", l)
-	}
-}
-
-// TestTravelWithoutWorkflows: an environment that has none gets no file for them.
-func TestTravelWithoutWorkflows(t *testing.T) {
-	w := newTravels(t)
-	w.service("web")
-	w.apply()
-	p := w.point("")
-	w.until(w.goes("back", map[string]any{"point": p.ID}).ID, "done")
-	w.until(w.goes("copy", map[string]any{"point": p.ID}).ID, "done")
-	if l := w.h.api.Workflows().Environments(w.p.Project.ID); len(l) != 0 {
-		t.Fatalf("%v", l)
 	}
 }

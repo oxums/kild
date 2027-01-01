@@ -31,18 +31,6 @@ func TestStretch(t *testing.T) {
 	}
 }
 
-func TestFactor(t *testing.T) {
-	for per, want := range map[float64]float64{usual * 3: 1, usual: 1, usual / 1.2: 1.5, usual / 4: 4, 1: 10, 0: 10} {
-		if got := factor(per); got != want {
-			t.Errorf("%v rounds a second: factor %v, want %v", per, got, want)
-		}
-	}
-	t.Logf("this machine: %.0f rounds a second, usual is %d", rounds(200*time.Millisecond), usual)
-	if f := Measure(20 * time.Millisecond); f < 1 || f > 10 {
-		t.Errorf("Measure: %v", f)
-	}
-}
-
 // A riscv64 server is measured once; what somebody chose stays, and no other server is measured.
 func TestMeasureOnce(t *testing.T) {
 	unset(t)

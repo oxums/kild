@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"math"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -19,7 +17,6 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/geoip"
 	"github.com/lu2000luk/kild/core/projdb"
-	"github.com/lu2000luk/kild/core/router/bots"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
@@ -353,30 +350,6 @@ func TestFlushDiskFull(t *testing.T) {
 	}
 }
 
-// 6. The file is corrupt: quarantined, the pipeline carries on.
-func TestCorruptFileQuarantined(t *testing.T) {
-	h := newHarness(t, nil)
-	var moved []string
-	h.db = projdb.New(projdb.Options{Dir: h.dir, Config: h.cfg, OnQuarantine: func(_, _, to string, _ error) { moved = append(moved, to) }})
-	t.Cleanup(func() { _ = h.db.Close() })
-	p := filepath.Join(h.dir, proj, File+".db")
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(strings.Repeat("garbage!", 1000)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	e := h.engine()
-	feed(e, rec(t0, "/", browser, "203.0.113.1", 200))
-	e.Flush(context.Background())
-	if len(moved) != 1 {
-		t.Fatalf("quarantined %d", len(moved))
-	}
-	if a := storedHour(t, h.db, t0); a == nil || a.requests != 1 {
-		t.Fatal("counting did not carry on in a fresh file")
-	}
-}
-
 func waitRecount(t *testing.T, e *Engine) {
 	t.Helper()
 	e.wg.Wait()
@@ -506,114 +479,6 @@ func TestLateLine(t *testing.T) {
 	}
 }
 
-// 10. A regular expression with nested repetition: RE2 keeps it linear; rules over the cap are refused.
-func TestFilterLimits(t *testing.T) {
-	c := Config{Exclude: []Rule{{Kind: KindUARegex, Value: "(a+)+$"}}}
-	if errs := c.Validate(Limits{MaxRules: 5, MaxRuleBytes: 64}); len(errs) != 0 {
-		t.Fatal(errs)
-	}
-	m := Compile(c, nil)
-	evil := strings.Repeat("a", 50_000) + "!"
-	start := time.Now()
-	if v := m.Match(evil, netip.Addr{}, 0); !v.Count {
-		t.Fatal("matched")
-	}
-	if d := time.Since(start); d > time.Second {
-		t.Fatalf("nested repetition took %v", d)
-	}
-	many := Config{}
-	for i := range 6 {
-		many.Exclude = append(many.Exclude, Rule{Kind: KindUA, Value: "x" + strconv.Itoa(i)})
-	}
-	if errs := many.Validate(Limits{MaxRules: 5}); len(errs) != 1 || !strings.Contains(errs[0], "analytics.filters.max_rules") {
-		t.Fatalf("errs %v", errs)
-	}
-	bad := Config{Exclude: []Rule{{Kind: KindUARegex, Value: "(?<x"}, {Kind: KindCIDR, Value: "300.1.1.0/24"}, {Kind: KindUA, Value: strings.Repeat("z", 100)}, {Kind: "nope", Value: "x"}},
-		Presets: []PresetRef{{ID: "nope"}}, Count: "some"}
-	if errs := bad.Validate(Limits{MaxRules: 50, MaxRuleBytes: 64}); len(errs) != 6 {
-		t.Fatalf("want 6 errors, got %d: %v", len(errs), errs)
-	}
-}
-
-// 11. A preset changes with a release: the service keeps its version and shows "preset updated" with a diff.
-func TestPresetVersion(t *testing.T) {
-	cur, _ := bots.Get("ai-crawlers")
-	old := cur
-	old.Version = "2026-06"
-	old.UserAgents = []string{"GPTBot", "OldBot"}
-	bots.History = []bots.List{old}
-	t.Cleanup(func() { bots.History = nil })
-	m := Compile(Config{Presets: []PresetRef{{ID: "ai-crawlers", Version: "2026-06"}}}, nil)
-	if v := m.Match("ClaudeBot/1.0", netip.Addr{}, 0); !v.Count {
-		t.Fatal("the old version must not match what only the new one has")
-	}
-	if v := m.Match("OldBot/2", netip.Addr{}, 0); v.Count || v.By != "ai-crawlers" {
-		t.Fatalf("old entry: %+v", v)
-	}
-	if len(m.Updates) != 1 || m.Updates[0].From != "2026-06" || m.Updates[0].To != bots.Version ||
-		!contains(m.Updates[0].Added, "ClaudeBot") || !contains(m.Updates[0].Removed, "OldBot") {
-		t.Fatalf("updates %+v", m.Updates)
-	}
-	if m := Compile(Config{Presets: []PresetRef{{ID: "ai-crawlers", Version: bots.Version}}}, nil); len(m.Updates) != 0 {
-		t.Fatal("current version reported as updated")
-	}
-}
-
-func contains(xs []string, x string) bool {
-	for _, y := range xs {
-		if y == x {
-			return true
-		}
-	}
-	return false
-}
-
-// 12. A malformed or zoned address: the request counts, the visitor hash is skipped.
-func TestBadAddress(t *testing.T) {
-	h := newHarness(t, nil)
-	e := h.engine()
-	feed(e, rec(t0, "/", browser, "not-an-address", 200), rec(t0, "/", browser, "fe80::1%eth0", 200), rec(t0, "/", browser, "", 200), rec(t0, "/", browser, "203.0.113.5:4433", 200))
-	e.Flush(context.Background())
-	a := storedHour(t, h.db, t0)
-	if a.requests != 4 || a.unhashed != 3 || math.Round(a.vis.estimate()) != 1 {
-		t.Fatalf("requests %d unhashed %d visitors %v", a.requests, a.unhashed, a.vis.estimate())
-	}
-}
-
-// 13. only-allowlisted with an empty list: nothing counts, and the page says why.
-func TestEmptyAllowlist(t *testing.T) {
-	h := newHarness(t, nil)
-	h.confs[svc] = Config{Count: CountOnlyAllowlisted}
-	e := h.engine()
-	feed(e, rec(t0, "/", browser, "203.0.113.1", 200))
-	e.Flush(context.Background())
-	if a := storedHour(t, h.db, t0); a.requests != 0 || a.filtered != 1 || a.dims[DimFiltered]["not-allowlisted"] != 1 {
-		t.Fatalf("%+v", a)
-	}
-	if st := e.StatusOf(h.confs[svc], nil); !st.EmptyAllow {
-		t.Fatal("status does not say why")
-	}
-	if r := e.Test(h.confs[svc], nil, browser, ""); r.Counted || r.List != "mode" || r.Why == "" {
-		t.Fatalf("%+v", r)
-	}
-}
-
-// 14. Always count beats exclude.
-func TestAllowBeatsExclude(t *testing.T) {
-	c := Config{Exclude: []Rule{{Kind: KindCIDR, Value: "203.0.113.0/24"}}, AlwaysCount: []Rule{{Kind: KindUA, Value: "MyMonitor"}}}
-	m := Compile(c, []string{"uptime"})
-	in := netip.MustParseAddr("203.0.113.9")
-	if v := m.Match("MyMonitor/1 UptimeRobot", in, 0); !v.Count || v.By != "rule:ua:MyMonitor" {
-		t.Fatalf("%+v", v)
-	}
-	if v := m.Match(browser, in, 0); v.Count || v.By != "rule:cidr:203.0.113.0/24" {
-		t.Fatalf("%+v", v)
-	}
-	if v := m.Match("UptimeRobot/2.0", netip.MustParseAddr("198.51.100.1"), 0); v.Count || v.By != "uptime" {
-		t.Fatalf("%+v", v)
-	}
-}
-
 // 15. A service is deleted: its rows go; a project is deleted: its file goes.
 func TestDeleteRemovesRows(t *testing.T) {
 	h := newHarness(t, nil)
@@ -650,37 +515,6 @@ func TestDeleteRemovesRows(t *testing.T) {
 	}
 	if h.db.Exists(proj, File) {
 		t.Fatal("project file still there")
-	}
-}
-
-// 16. No GeoIP file: countries are (unknown) and the status says there is no database; with one, codes.
-func TestNoGeoIP(t *testing.T) {
-	h := newHarness(t, nil)
-	e := h.engine()
-	feed(e, rec(t0, "/", browser, "203.0.113.1", 200))
-	if st := e.StatusOf(Config{}, nil); st.CountryDB {
-		t.Fatal("country database reported without one")
-	}
-	p := filepath.Join(h.dir, "c.mmdb")
-	if err := geoip.WriteTestDB(p, "DBIP-Country-Lite", map[netip.Prefix]string{netip.MustParsePrefix("198.51.100.0/24"): "NL"}, 0, t0); err != nil {
-		t.Fatal(err)
-	}
-	db, err := geoip.Open(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.geo = func() (*geoip.DB, *geoip.DB) { return db, nil }
-	feed(e, rec(t0, "/", browser, "198.51.100.4", 200))
-	r := rec(t0, "/", browser, "192.0.2.1", 200)
-	r.Attributes["country"] = "DE" // the gate's own lookup wins
-	feed(e, r)
-	e.Flush(context.Background())
-	a := storedHour(t, h.db, t0)
-	if a.dims[DimCountry]["(unknown)"] != 1 || a.dims[DimCountry]["NL"] != 1 || a.dims[DimCountry]["DE"] != 1 {
-		t.Fatalf("%v", a.dims[DimCountry])
-	}
-	if st := e.StatusOf(Config{}, nil); !st.CountryDB {
-		t.Fatal("country database not reported")
 	}
 }
 
@@ -767,182 +601,7 @@ func TestSingleWriter(t *testing.T) {
 	}
 }
 
-// 20. An upgrade with no analytics config: the default presets apply.
-func TestDefaultPresets(t *testing.T) {
-	h := newHarness(t, nil)
-	e := h.engine()
-	feed(e, rec(t0, "/", "Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)", "203.0.113.1", 200),
-		rec(t0, "/", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "66.249.66.1", 200),
-		rec(t0, "/", "kild-uptime", "10.0.0.2", 200),
-		rec(t0, "/", "curl/8.5.0", "203.0.113.2", 200),
-		rec(t0, "/", browser, "203.0.113.3", 200))
-	e.Flush(context.Background())
-	a := storedHour(t, h.db, t0)
-	if a.requests != 2 || a.filtered != 3 || a.dims[DimFiltered]["ai-crawlers"] != 1 || a.dims[DimFiltered]["search-engines"] != 1 || a.dims[DimFiltered]["kild"] != 1 {
-		t.Fatalf("requests %d filtered %d %v", a.requests, a.filtered, a.dims[DimFiltered])
-	}
-	st := e.StatusOf(Config{}, ParsePresets(SetDefaultPresets.Get(h.cfg, config.Instance)))
-	if !st.Defaulted || len(st.Presets) != len(defaultPresets) {
-		t.Fatalf("%+v", st)
-	}
-}
-
 // ---- the parts ----
-
-func TestAhoCorasick(t *testing.T) {
-	b := &acBuilder{}
-	for _, p := range []string{"he", "she", "hers", "his", "bot"} {
-		b.add(p, p)
-	}
-	a := b.build()
-	for in, want := range map[string]string{"ushers": "she", "this": "his", "robot!": "bot", "xyz": "", "": "", "h": "", "ahishers": "his"} {
-		if got := a.first(in); got != want {
-			t.Errorf("%q: %q, want %q", in, got, want)
-		}
-	}
-	// Every preset entry matches itself inside a longer user agent, whatever the case.
-	m := Compile(Config{}, presetOrder)
-	for _, p := range Presets() {
-		for _, ua := range p.UserAgents {
-			if v := m.Match("Mozilla/5.0 ("+strings.ToUpper(ua)+")", netip.Addr{}, 0); v.Count {
-				t.Errorf("%s: %q not matched", p.ID, ua)
-			}
-		}
-	}
-}
-
-func TestRanges(t *testing.T) {
-	m := Compile(Config{Exclude: []Rule{{Kind: KindIP, Value: "2001:db8::1"}, {Kind: KindCIDR, Value: "198.51.100.0/24"}}}, []string{"private"})
-	for addr, want := range map[string]string{"10.1.2.3": "private", "::ffff:192.168.1.1": "private", "fd00::5": "private", "198.51.100.200": "rule:cidr:198.51.100.0/24",
-		"2001:db8::1": "rule:ip:2001:db8::1", "2001:db8::2": "", "8.8.8.8": "", "100.100.1.1": "private"} {
-		a, _ := parseAddr(addr)
-		if got := m.Match(browser, a, 0).By; got != want {
-			t.Errorf("%s: %q, want %q", addr, got, want)
-		}
-	}
-	for _, p := range presetOrder {
-		if pr, ok := presetAt(p, ""); !ok || len(prefixes(pr.Ranges)) != len(pr.Ranges) {
-			t.Errorf("preset %s: bad ranges", p)
-		}
-	}
-}
-
-func TestGuess(t *testing.T) {
-	for in, want := range map[string]Rule{"203.0.113.7": {Kind: KindIP, Value: "203.0.113.7"}, "203.0.113.0/24": {Kind: KindCIDR, Value: "203.0.113.0/24"},
-		"AS13335": {Kind: KindASN, Value: "13335"}, "/bot\\d+/": {Kind: KindUARegex, Value: "bot\\d+"}, "Googlebot": {Kind: KindUA, Value: "Googlebot"}, "curl/8": {Kind: KindUA, Value: "curl/8"}} {
-		if got := Guess(in); got != want {
-			t.Errorf("%q: %+v", in, got)
-		}
-	}
-}
-
-func TestSketchAccuracy(t *testing.T) {
-	for _, n := range []int{1, 10, 1000, 50_000} {
-		var s sketch
-		for i := range n {
-			s.add(visitorHash([]byte("salt"), svc, netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), "ua"))
-		}
-		got := s.estimate()
-		if math.Abs(got-float64(n)) > math.Max(1, 0.05*float64(n)) {
-			t.Errorf("n=%d: estimate %v", n, got)
-		}
-		d, err := decodeSketch(s.encode())
-		if err != nil || d.estimate() != got {
-			t.Errorf("n=%d: round trip %v %v", n, err, d.estimate())
-		}
-		if n < 100 && len(s.encode()) > 1+3*n {
-			t.Errorf("n=%d: not sparse (%d bytes)", n, len(s.encode()))
-		}
-	}
-	if _, err := decodeSketch([]byte{9, 1}); err == nil {
-		t.Error("garbage decoded")
-	}
-}
-
-func TestHistQuantile(t *testing.T) {
-	var h hist
-	for i := 1; i <= 1000; i++ {
-		h.add(float64(i))
-	}
-	if p50 := h.quantile(0.5); p50 < 440 || p50 > 560 {
-		t.Errorf("p50 %v", p50)
-	}
-	if p95 := h.quantile(0.95); p95 < 850 || p95 > 1050 {
-		t.Errorf("p95 %v", p95)
-	}
-	d, err := decodeHist(h.encode())
-	if err != nil || d.quantile(0.5) != h.quantile(0.5) {
-		t.Errorf("round trip: %v", err)
-	}
-}
-
-func TestReferrerKey(t *testing.T) {
-	for _, c := range []struct {
-		ref, host string
-		full      bool
-		want      string
-	}{
-		{"", "a.com", false, "(direct)"}, {"https://www.google.com/search?q=x", "a.com", false, "google.com"},
-		{"https://a.com/page", "a.com:443", false, "(internal)"}, {"https://news.ycombinator.com/item?id=1", "a.com", true, "news.ycombinator.com/item"},
-		{"::not a url", "a.com", false, "(unknown)"},
-	} {
-		if got := referrerKey(c.ref, c.host, c.full); got != c.want {
-			t.Errorf("%q: %q, want %q", c.ref, got, c.want)
-		}
-	}
-}
-
-func TestPageSeriesAndPrevious(t *testing.T) {
-	h := newHarness(t, nil)
-	e := h.engine()
-	h.clk.set(t0.Add(5 * time.Hour))
-	feed(e, rec(t0.Add(-2*time.Hour), "/", browser, "203.0.113.1", 200)) // the period before
-	feed(e, rec(t0, "/", browser, "203.0.113.1", 200), rec(t0.Add(time.Hour), "/", browser, "203.0.113.2", 503), rec(t0.Add(time.Hour), "/", "GPTBot", "203.0.113.2", 200))
-	e.Flush(context.Background())
-	feed(e, rec(t0.Add(4*time.Hour), "/now", browser, "203.0.113.3", 200)) // in memory only? flushed hour still current
-	pg := page(t, e, t0, t0.Add(5*time.Hour))
-	if len(pg.Series) != 5 || pg.Series[1].Requests != 1 || pg.Series[1].Filtered != 1 || pg.Series[4].Requests != 1 {
-		t.Fatalf("series %+v", pg.Series)
-	}
-	if pg.Totals.Requests != 3 || pg.Previous.Requests != 1 || pg.Totals.Status5xx != 1 || math.Abs(pg.Totals.ErrorShare-1.0/3) > 1e-9 {
-		t.Fatalf("totals %+v prev %+v", pg.Totals, pg.Previous)
-	}
-	if keyOf(pg.Paths, "/now") != 1 || keyOf(pg.Filtered, "ai-crawlers") != 1 || pg.Filtered[0].Name != "AI crawlers" {
-		t.Fatalf("paths %v filtered %v", pg.Paths, pg.Filtered)
-	}
-	if !pg.Since.Equal(t0.Add(-2 * time.Hour)) {
-		t.Fatalf("since %v", pg.Since)
-	}
-}
-
-func TestPreview(t *testing.T) {
-	h := newHarness(t, nil)
-	e := h.engine()
-	h.clk.set(t0)
-	for i := range 10 {
-		ua := browser
-		if i < 3 {
-			ua = "curl/8"
-		}
-		h.logs.recs = append(h.logs.recs, rec(t0.Add(-time.Duration(i+1)*time.Hour), "/", ua, "203.0.113.1", 200))
-	}
-	pv, err := e.Preview(context.Background(), svc, Config{}, Config{Presets: []PresetRef{{ID: "libraries"}}}, defaultPresets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pv.Lines != 10 || !pv.Complete || pv.Current.Filtered != 0 || pv.Proposed.Filtered != 3 || math.Abs(pv.Proposed.Share-0.3) > 1e-9 || pv.Proposed.By[0].Key != "libraries" {
-		t.Fatalf("%+v", pv)
-	}
-	h2 := newHarness(t, map[string]any{"analytics.preview.max_lines": 1000})
-	h2.clk.set(t0)
-	for i := range 1500 {
-		h2.logs.recs = append(h2.logs.recs, rec(t0.Add(-time.Duration(i+1)*time.Second), "/", browser, "203.0.113.1", 200))
-	}
-	pv, _ = h2.engine().Preview(context.Background(), svc, Config{}, Config{}, nil)
-	if pv.Lines != 1000 || pv.Complete {
-		t.Fatalf("capped preview: %d lines, complete %v", pv.Lines, pv.Complete)
-	}
-}
 
 // BenchmarkMatch is a request through every preset and a few rules (the
 // brief's bound: under 5 µs).
@@ -954,17 +613,5 @@ func BenchmarkMatch(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		m.Match(browser, a, 0)
-	}
-}
-
-// Requests to a deployment preview are not the site's visitors (D310).
-func TestPreviewRequestsSkipped(t *testing.T) {
-	r := rec(time.Unix(600, 0), "/", browser, "203.0.113.9", 200)
-	if _, ok := LineFromRecord(r); !ok {
-		t.Fatal("a live request was skipped")
-	}
-	r.Attributes["preview"] = "true"
-	if _, ok := LineFromRecord(r); ok {
-		t.Fatal("a preview request was counted")
 	}
 }

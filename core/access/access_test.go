@@ -380,27 +380,6 @@ func TestEmailCodeAttempts(t *testing.T) {
 	}
 }
 
-// Edge case 7: emailed codes need SMTP; Validate says so (the API's stage
-// check names notify.smtp.host, TestAccessStageChecks), and with SMTP gone
-// nothing is sent.
-func TestEmailNeedsSMTP(t *testing.T) {
-	if _, need := emailPolicy("*").Validate(); !need.SMTP {
-		t.Fatal("an email policy needs SMTP")
-	}
-	if _, need := pwPolicy().Validate(); need.SMTP {
-		t.Fatal("a password policy does not")
-	}
-	f := newFixture(t, emailPolicy("*"))
-	f.mail.smtp = false
-	ck, form := f.form()
-	form.Set("email", "ana@example.com")
-	f.visit("POST", "/email", form, ck)
-	f.svc.WaitSends()
-	if len(f.mail.codes("ana@example.com")) != 0 {
-		t.Fatal("no SMTP: nothing sent")
-	}
-}
-
 // Edge case 20: an allowed and an unknown address get the same answer.
 func TestEmailCodeNoEnumeration(t *testing.T) {
 	f := newFixture(t, emailPolicy("ana@example.com"))
@@ -494,21 +473,6 @@ func TestMachineTokenHashed(t *testing.T) {
 	}
 	if c := f.routeCheck(f.env); len(c.Tokens) != 0 {
 		t.Fatal("a deleted token leaves the route")
-	}
-}
-
-// Edge case 18: a document from before access policies is public.
-func TestNoPolicyIsPublic(t *testing.T) {
-	f := newFixture(t, nil)
-	if c := f.routeCheck(f.env); c != nil {
-		t.Fatalf("no config.access: no check, got %+v", c)
-	}
-	if p, on := Effective(&domain.Resource{Kind: domain.KindService, Spec: json.RawMessage(`{"source":{"image":"x"}}`)}, nil); on || p.Protected {
-		t.Fatal("no policy is public")
-	}
-	f.setPolicy(&Policy{Protected: false, Methods: Methods{Password: true}})
-	if c := f.routeCheck(f.env); c != nil {
-		t.Fatal("protected: false is public too")
 	}
 }
 

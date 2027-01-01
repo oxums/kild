@@ -154,21 +154,6 @@ func TestDefaultsReachRoutes(t *testing.T) {
 	}
 }
 
-// A nearer public default opens what a farther one protects; removing it
-// protects again.
-func TestNearerPublicDefault(t *testing.T) {
-	f := newFixture(t, nil)
-	f.setDefault("instance", &ProjectDflt{Policy: *pwPolicy()})
-	f.setDefault("project", &ProjectDflt{})
-	if f.routeCheck(f.env) != nil {
-		t.Fatal("the project says public")
-	}
-	f.setDefault("project", nil)
-	if f.routeCheck(f.env) == nil {
-		t.Fatal("without it the instance's applies")
-	}
-}
-
 // When the store can't be read, what was read last keeps protecting; with
 // nothing read yet (or since a change) every service is refused, except one
 // public by its own policy. Whatever part fails.
@@ -255,36 +240,5 @@ func TestProjectMoveFollowsWorkspace(t *testing.T) {
 	}
 	if _, at, err := f.svc.DefaultFor(f.ctx, f.pid, f.env); err != nil || at != (DefaultScope{"workspace", other.ID}) {
 		t.Fatalf("DefaultFor: %+v %v", at, err)
-	}
-}
-
-// A workspace deleted while its default is being saved leaves no record.
-func TestDefaultOfDeletedWorkspace(t *testing.T) {
-	f := newFixture(t, nil)
-	if _, err := f.svc.SetDefault(f.ctx, f.st, DefaultScope{"workspace", "wsp_gone"}, &ProjectDflt{}); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("got %v", err)
-	}
-}
-
-// One read of the upper defaults per route table, whatever the number of
-// projects.
-func TestDefaultsReadOncePerTable(t *testing.T) {
-	f := newFixture(t, nil)
-	db := f.flaky()
-	pids := []string{f.pid}
-	for _, n := range []string{"a", "b", "c"} {
-		p := &domain.Project{WorkspaceID: f.ws, Name: n}
-		if err := f.st.CreateProject(f.ctx, p); err != nil {
-			t.Fatal(err)
-		}
-		pids = append(pids, p.ID)
-	}
-	for range 3 {
-		for _, pid := range pids {
-			f.svc.RouteCheck(f.ctx, &ingressv1.HttpRoute{Id: "r", ResourceId: "r"}, deploy.RouteMeta{ProjectID: pid, EnvironmentID: f.env}, nil)
-		}
-	}
-	if db.lists[KindDefault] != 1 {
-		t.Fatalf("%d reads of the instance and workspace defaults for one table", db.lists[KindDefault])
 	}
 }

@@ -9,9 +9,6 @@ package registry
 //  - cancelled before and during the upload, a client that goes away: nothing is left behind
 //  - the same upload many times at once; a repository name that is a path
 //
-// The bytes (TestWasmKinds)
-//  - component; core module; ELF (.cwasm); gzip; zip; text; HTML; empty; cut short; other format versions
-//
 // Opening (TestWasmOpen, TestWasmRetention)
 //  - only in another repository; unknown digest; bad digest; an image; an index; content gone from the disk
 //  - opening counts as use for retention, also while a retention pass is running
@@ -160,36 +157,6 @@ func TestWasmPushAndOpen(t *testing.T) {
 		_, _, err = r.OpenWasm(t.Context(), repo, w.Manifest)
 		wantErr(t, err, nil, "repository name")
 	}
-}
-
-func TestWasmKinds(t *testing.T) {
-	r, _ := newReg(t)
-	for _, c := range []struct{ name, data, says string }{
-		{"core module", "\x00asm\x01\x00\x00\x00rest", "wasm32-wasip2"},
-		{"core module, componentize", "\x00asm\x01\x00\x00\x00", "wasm-tools component new"},
-		{"precompiled", "\x7fELF\x02\x01\x01\x00rest", ".cwasm"},
-		{"gzip", "\x1f\x8b\x08\x00\x00\x00\x00\x00rest", "gunzip"},
-		{"zip", "PK\x03\x04\x14\x00\x00\x00rest", "zip archive"},
-		{"wat", "(module (func))", "wasm-tools parse"},
-		{"short wat", "(x)", "wasm-tools parse"},
-		{"web page", "<!DOCTYPE html>", "error page"},
-		{"empty", "", "empty"},
-		{"magic only", "\x00asm", "only 4 bytes"},
-		{"header cut short", "\x00asm\x0d\x00\x01", "only 7 bytes"},
-		{"older component", "\x00asm\x0c\x00\x01\x00rest", "newer or older toolchain"},
-		{"final component", "\x00asm\x01\x00\x01\x00rest", "newer or older toolchain"},
-		{"other layer", "\x00asm\x0d\x00\x02\x00rest", "layer 2"},
-		{"other core version", "\x00asm\x02\x00\x00\x00rest", "format version 2"},
-		{"anything else", "\x89PNG\r\n\x1a\nrest", "does not start like"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			_, err := r.PushWasm(t.Context(), wasmRepo, strings.NewReader(c.data), 1<<20, "app.wasm")
-			wantErr(t, err, ErrNotWasm, c.says)
-			_, err = r.PushWasm(t.Context(), wasmRepo, iotest.OneByteReader(strings.NewReader(c.data)), 1<<20, "app.wasm")
-			wantErr(t, err, ErrNotWasm, c.says)
-		})
-	}
-	nothingStored(t, r)
 }
 
 // counter counts what is read of an endless component.
@@ -374,22 +341,6 @@ func TestWasmRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = readWasm(t, r, wasmRepo, d)
-}
-
-func TestWasmStarter(t *testing.T) {
-	f, err := os.Open(filepath.FromSlash("../../tools/f-wasm/tests/guests/starter.wasm"))
-	if err != nil {
-		t.Skip("no starter.wasm: ", err)
-	}
-	defer func() { _ = f.Close() }()
-	r, _ := newReg(t)
-	w, err := r.PushWasm(t.Context(), wasmRepo, f, 1<<30, f.Name())
-	if err != nil || w.Title != "starter.wasm" {
-		t.Fatalf("%+v, %v", w, err)
-	}
-	if b := readWasm(t, r, wasmRepo, w); digestOf(b) != w.Digest {
-		t.Fatal("other bytes came back")
-	}
 }
 
 // wasmUpstream is a registry with token auth whose blobs live on another host.

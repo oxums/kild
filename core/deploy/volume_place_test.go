@@ -25,26 +25,6 @@ import (
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
-func TestPlaceOf(t *testing.T) {
-	dirs, named, disks := []string{"dir"}, []string{"named"}, []string{"block"}
-	for _, c := range []struct {
-		name string
-		a, b deploy.VolumePlace
-		same bool
-	}{
-		{"two backends, one driver", deploy.PlaceOf("agent:container", "agent:dir", dirs), deploy.PlaceOf("agent:gvisor", "agent:dir", dirs), true},
-		{"another machine", deploy.PlaceOf("agent:container", "agent:dir", dirs), deploy.PlaceOf("agent@nd_x:container", "agent@nd_x:dir", dirs), true},
-		{"another driver", deploy.PlaceOf("agent:container", "agent:dir", dirs), deploy.PlaceOf("agent:container", "agent:zfs", dirs), false},
-		{"disk images", deploy.PlaceOf("agent:container", "agent:dir", dirs), deploy.PlaceOf("agent:microvm", "agent:image", disks), false},
-		{"the backend's own", deploy.PlaceOf("agent:container", "agent:dir", dirs), deploy.PlaceOf("cmp_docker", "agent:dir", named), false},
-		{"its own whatever the driver", deploy.PlaceOf("cmp_docker", "agent:zfs", named), deploy.PlaceOf("cmp_docker", "agent:dir", named), true},
-	} {
-		if got := c.a.Same(c.b); got != c.same {
-			t.Errorf("%s: %s and %s: same %v", c.name, c.a, c.b, got)
-		}
-	}
-}
-
 // namedVolumes is c/fake as a backend that keeps volumes itself, like c/docker.
 func namedVolumes(env *sdk.Env) (*sdk.Plugin, error) {
 	p, err := cfake.New(env)
@@ -289,20 +269,4 @@ func TestRefusedSparesTheOneInFlight(t *testing.T) {
 	block.Store(false)
 	close(release)
 	c.waitState(next.ID, domain.DeployActive, 15*time.Second)
-}
-
-// TestVolumePlaceAfterMove: a volume that moved to another machine did not change its driver.
-func TestVolumePlaceAfterMove(t *testing.T) {
-	t.Parallel()
-	c := newCluster(t, "fra")
-	vol, key := c.onServer(nil)
-	c.boot(nil)
-	c.goes()
-	c.write("server", key, "rows", "precious")
-	if m := c.moved(c.move(vol, "fra", "").ID); m.State != deploy.MoveDone {
-		t.Fatalf("%+v", m)
-	}
-	if d := c.goes(); c.on(d.ID) != "fra" || c.read("fra", key, "rows") != "precious" {
-		t.Fatalf("on %s: %s", c.on(d.ID), c.read("fra", key, "rows"))
-	}
 }

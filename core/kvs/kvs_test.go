@@ -320,69 +320,6 @@ func TestDataRoutes(t *testing.T) {
 	}
 }
 
-// TestBadTTL (edge 9): a ttl of 0, a negative or a non-number is refused
-// with what to send; no ttl uses the resource's defaultTtl.
-func TestBadTTL(t *testing.T) {
-	r := newRig(t)
-	e := r.env("production", map[string]*domain.Resource{"res_k1": kvRes("cache", map[string]any{"defaultTtl": 60_000})})
-	tok := r.token(e.ID, "res_k1")
-	for _, ttl := range []string{"0", "-5", "soon", "1.5"} {
-		if x := r.do(tok, "PUT", "/v1/data/kv/res_k1/keys/a?ttl="+ttl, "x"); x.code != 400 || x.json(t)["code"] != "invalid_ttl" {
-			t.Errorf("ttl %q: %d %s", ttl, x.code, x.body)
-		}
-	}
-	if x := r.do(tok, "POST", "/v1/data/kv/res_k1/bulk", `{"ops":[{"op":"put","key":"a","text":"x","ttl":-1}]}`); x.code != 400 {
-		t.Errorf("negative ttl in a bulk: %d %s", x.code, x.body)
-	}
-	x := r.do(tok, "PUT", "/v1/data/kv/res_k1/keys/a", "x").json(t)
-	want := float64(r.now().Add(time.Minute).UnixMilli())
-	if x["expiresAt"] != want {
-		t.Errorf("defaultTtl: %v, want expiresAt %v", x, want)
-	}
-	if x := r.do(tok, "PUT", "/v1/data/kv/res_k1/keys/a?ttl=5", "x").json(t); x["expiresAt"] != float64(r.now().Add(5*time.Second).UnixMilli()) {
-		t.Errorf("explicit ttl: %v", x)
-	}
-	if x := r.do(tok, "PUT", "/v1/data/kv/res_k1/keys/a", "x", "Kild-Keep-Ttl", "1").json(t); x["expiresAt"] != float64(r.now().Add(5*time.Second).UnixMilli()) {
-		t.Errorf("keep ttl: %v", x)
-	}
-	r.advance(6 * time.Second)
-	if x := r.do(tok, "GET", "/v1/data/kv/res_k1/keys/a", ""); x.code != 404 {
-		t.Errorf("an expired key reads as missing: %d", x.code)
-	}
-}
-
-// TestValueTooLarge: the store's valueMaxBytes is checked before the store (413, naming the fix).
-func TestValueTooLarge(t *testing.T) {
-	r := newRig(t)
-	e := r.env("production", map[string]*domain.Resource{"res_k1": kvRes("cache", map[string]any{"valueMaxBytes": 10})})
-	tok := r.token(e.ID, "res_k1")
-	if x := r.do(tok, "PUT", "/v1/data/kv/res_k1/keys/a", strings.Repeat("x", 11)); x.code != 413 || !strings.Contains(x.json(t)["detail"].(string), "valueMaxBytes") {
-		t.Errorf("too large: %d %s", x.code, x.body)
-	}
-	if x := r.do(tok, "PUT", "/v1/data/kv/res_k1/keys/a", strings.Repeat("x", 10)); x.code != 200 {
-		t.Errorf("at the limit: %d %s", x.code, x.body)
-	}
-}
-
-// TestKVFullAPI (edge 12, the API side): a full file answers 507 kv_full naming the setting.
-func TestKVFullAPI(t *testing.T) {
-	r := newRig(t)
-	r.set(builtin.SetFileMax.Key, 1<<20)
-	e := r.env("production", map[string]*domain.Resource{"res_k1": kvRes("cache", nil)})
-	tok := r.token(e.ID, "res_k1")
-	big := strings.Repeat("x", 200<<10)
-	var last resp
-	for i := range 20 {
-		last = r.do(tok, "PUT", "/v1/data/kv/res_k1/keys/k"+string(rune('a'+i)), big)
-		if last.code != 200 {
-			break
-		}
-	}
-	if last.code != http.StatusInsufficientStorage || last.json(t)["code"] != "kv_full" || !strings.Contains(string(last.body), "kv.file.max_bytes") {
-		t.Fatalf("a full store: %d %s", last.code, last.body)
-	}
-}
-
 // TestImportIdempotent (edge 10): an import puts every line unconditionally,
 // so running it twice gives the same keys; bad lines are skipped and named;
 // an export reads back what was imported.

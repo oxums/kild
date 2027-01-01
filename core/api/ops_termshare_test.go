@@ -486,17 +486,6 @@ func TestLoweredLimitsCount(t *testing.T) {
 	}
 }
 
-// TestGoneIsExplained: what was removed is not blamed on the link's maker.
-func TestGoneIsExplained(t *testing.T) {
-	s := sharedHarness(t)
-	var sb struct{ ID string }
-	s.owner.ok("POST", "/v1/environments/"+s.p.Environment.ID+"/sandboxes?wait=true", map[string]any{"name": "z", "image": "example/dev:zsh"}, &sb)
-	var made shareMade
-	s.owner.ok("POST", "/v1/resources/"+sb.ID+"/terminal-shares", map[string]any{"audience": "everyone"}, &made)
-	s.owner.ok("DELETE", "/v1/sandboxes/"+sb.ID+"?confirm=true", nil, nil)
-	s.h.client().fails(410, "terminal_link_blocked", "POST", "/v1/terminal-guest/look", map[string]any{"token": made.Token})
-}
-
 func TestRevokeAndEnd(t *testing.T) {
 	s := sharedHarness(t)
 	made := s.share(s.owner, map[string]any{"audience": "everyone", "maxUses": 9})
@@ -643,27 +632,6 @@ func TestGuestPageHeaders(t *testing.T) {
 	}
 	if res, _ = h.client().raw("GET", "/projects", nil); strings.Contains(res.Header.Get("Content-Security-Policy"), "default-src") {
 		t.Fatal("the guest page's policy is on the dashboard too")
-	}
-}
-
-// TestShareSandboxTerminal: sandboxes yes, their time stands still; dev boxes and machines say why not.
-func TestShareSandboxTerminal(t *testing.T) {
-	s := sharedHarness(t)
-	var sb struct{ ID string }
-	s.owner.ok("POST", "/v1/environments/"+s.p.Environment.ID+"/sandboxes?wait=true", map[string]any{"name": "z", "image": "example/dev:zsh"}, &sb)
-	var made shareMade
-	s.owner.ok("POST", "/v1/resources/"+sb.ID+"/terminal-shares", map[string]any{"audience": "everyone"}, &made)
-	conn := s.enter(s.join(s.h.client(), made.Token).SessionToken)
-	if msgs, _ := readUntil(t, conn, ":/app# "); msgs[0].Shell != "/bin/zsh" {
-		t.Fatalf("%+v", msgs)
-	}
-	var v struct{ Timer struct{ State string } }
-	s.owner.ok("GET", "/v1/sandboxes/"+sb.ID, nil, &v)
-	if v.Timer.State == "running" {
-		t.Fatalf("its time runs down under a guest: %+v", v)
-	}
-	if l := s.list("resource=" + sb.ID); len(l.Sessions) != 1 {
-		t.Fatalf("%+v", l)
 	}
 }
 

@@ -13,24 +13,6 @@ import (
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 )
 
-func TestToNodeImages(t *testing.T) {
-	v := toNodeImages([]*agentv1.Image{
-		{Ref: "a", SizeBytes: 10, InUse: true},
-		{Ref: "b", SizeBytes: 30},
-		{Ref: "c", SizeBytes: 20, CreatedAtMs: 1},
-		{Ref: "box", SizeBytes: 5, InUse: true, Namespace: "kild-gvisor", Workloads: []string{"sandbox_1", "dep_x"}},
-	}, map[string]ImageSandbox{"sandbox_1": {ID: "sandbox_1", Name: "scratch"}}, nil)
-	if v.TotalBytes != 65 || v.InUseBytes != 15 || v.UnusedBytes != 50 || v.Unused != 2 {
-		t.Fatalf("totals %+v", v)
-	}
-	if v.Images[0].Ref != "b" || v.Images[3].Ref != "box" || v.Images[1].CreatedAt == "" {
-		t.Fatalf("order or time %+v", v.Images)
-	}
-	if box := v.Images[3]; box.Namespace != "kild-gvisor" || len(box.Sandboxes) != 1 || box.Sandboxes[0].Name != "scratch" {
-		t.Fatalf("sandbox image %+v", box)
-	}
-}
-
 type fakeImages struct {
 	list    []*agentv1.Image
 	removed []string

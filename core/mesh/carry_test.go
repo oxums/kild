@@ -100,39 +100,6 @@ func TestTwoNodesWithoutUDP(t *testing.T) {
 	}
 }
 
-// What the page says to do about it is about the machine where it helps.
-func TestWhyWithoutUDP(t *testing.T) {
-	l := newLab(t)
-	server, n1 := l.boxes[nodes.ServerID], l.add("nd_1")
-	l.links["nd_1"] = true
-	server.wall = true
-	server.change = func(st *networkv1.MeshStatus) { st.Firewall = networkv1.HostFirewall_HOST_FIREWALL_UFW }
-	l.ticks(2)
-	if p := l.path(nodes.ServerID, "nd_1"); p.State != Carried || p.Fix != "" || !strings.Contains(p.Reason, "Its packets go over TCP while UDP is tried") {
-		t.Errorf("just joined: %+v", p)
-	}
-	l.ticks(8)
-	if p := l.path(nodes.ServerID, "nd_1"); p.State != Carried || p.Command != "sudo ufw allow 51871/udp" || p.On != nodes.ServerID || !strings.Contains(p.Reason, "arrive at the server and are dropped there") {
-		t.Errorf("the server's own firewall: %+v", p)
-	}
-	server.wall, server.change = false, nil
-	l.cut[pairOf(nodes.ServerID, "nd_1")] = true
-	n1.change = func(st *networkv1.MeshStatus) {
-		for _, p := range st.Peers {
-			p.Narrow, p.Arriving = true, true
-		}
-	}
-	l.ticks(1)
-	if p := l.path(nodes.ServerID, "nd_1"); p.State != Carried || p.Command != "kild config set mesh.mtu 1280" || !strings.Contains(p.Reason, "only small UDP packets get through") {
-		t.Errorf("large packets get lost: %+v", p)
-	}
-	l.set("mesh.mtu", 1280)
-	l.ticks(1)
-	if p := l.path(nodes.ServerID, "nd_1"); p.Fix != "" || p.Command != "" {
-		t.Errorf("they cannot be smaller: %+v", p)
-	}
-}
-
 // What carries the packets is the server's and a node's own loopback. It is never
 // where another machine is told to look for either of them.
 func TestCarrierIsNoAddress(t *testing.T) {

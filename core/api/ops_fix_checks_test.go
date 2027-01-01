@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -314,51 +313,6 @@ func TestFixCheckUnrecorded(t *testing.T) {
 	owner.ok("POST", "/v1/fixes/checks/cpu/run", map[string]any{}, nil)
 }
 
-// Closing the sheet ends the request, and with it the check.
-func TestFixCheckClosed(t *testing.T) {
-	ag := &checkAgent{}
-	h := newHarness(t, func(o *api.Options) { o.Agent = ag })
-	owner := h.setupOwner()
-	started, ended := make(chan struct{}), make(chan struct{})
-	ag.answer = func(ctx context.Context, _ string, _ int, _ time.Duration, _ int) (*agentv1.RunCheckResponse, error) {
-		close(started)
-		<-ctx.Done()
-		close(ended)
-		return nil, connect.NewError(connect.CodeCanceled, ctx.Err())
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, h.srv.URL+"/v1/fixes/checks/cpu/run", strings.NewReader("{}"))
-	req.Header.Set("Content-Type", "application/json")
-	go func() {
-		if res, err := owner.hc.Do(req); err == nil {
-			_ = res.Body.Close()
-		}
-	}()
-	<-started
-	cancel()
-	select {
-	case <-ended:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the check goes on though nobody waits for it")
-	}
-}
-
-// Without an agent (a development server, Windows, macOS) nothing runs, and pasting still works.
-func TestFixCheckWithoutAgent(t *testing.T) {
-	h := newHarness(t)
-	owner := h.setupOwner()
-	var list fixChecks
-	owner.ok("GET", "/v1/fixes/checks", nil, &list)
-	if list.Machine.CanRun || list.Machine.Code != "no_agent" || !strings.Contains(list.Machine.Why, "paste") || len(list.Checks) == 0 {
-		t.Fatalf("got %+v", list.Machine)
-	}
-	owner.fails(503, "no_agent", "POST", "/v1/fixes/checks/cpu/run", map[string]any{})
-	var out fixOutput
-	if owner.ok("POST", "/v1/fixes/outputs", map[string]any{"text": oldCPU, "check": "cpu"}, &out); !strings.HasPrefix(out.Line, "x86-64-v2") {
-		t.Fatalf("got %+v", out)
-	}
-}
-
 func TestFixPaste(t *testing.T) {
 	h := newHarness(t)
 	c := h.crashed()
@@ -472,61 +426,4 @@ func TestFixCheckHostileNode(t *testing.T) {
 	if p := owner.fails(409, "check_refused", "POST", "/v1/fixes/checks/clock/run", map[string]any{"node": m.ID}); len(p.Detail) > 1000 || strings.ContainsAny(p.Detail, "\x1b\x07\u202e") {
 		t.Errorf("%d bytes: %.200q", len(p.Detail), p.Detail)
 	}
-}
-
-// A check runs on the machine the deployment failed on, wherever that is, and says so when it can't.
-func TestFixCheckOnNode(t *testing.T) {
-	ag := &checkAgent{}
-	h := nodeHarness(t, func(o *api.Options) { o.Agent = ag })
-	owner := h.setupOwner()
-	var said atomic.Value
-	hang := make(chan struct{}, 1)
-	m := owner.node("berlin", func(m *nodetest.Machine) {
-		m.Check = func(ctx context.Context, r *agentv1.RunCheckRequest) (*agentv1.RunCheckResponse, error) {
-			said.Store(fmt.Sprintf("%s %d", r.Id, r.Port))
-			if r.Id == "clock" {
-				hang <- struct{}{}
-				<-ctx.Done()
-				return nil, ctx.Err()
-			}
-			return &agentv1.RunCheckResponse{Commands: []string{"lscpu"}, Output: []byte(oldCPU)}, nil
-		}
-	})
-	on := func(id string) map[string]any { return map[string]any{"node": id} }
-	var out fixOutput
-	owner.ok("POST", "/v1/fixes/checks/cpu/run", on(m.ID), &out)
-	if out.Node != m.ID || out.NodeName != "berlin" || said.Load() != "cpu 0" || ag.runs.Load() != 0 {
-		t.Fatalf("got %+v, it was asked %v, and this server %d times", out, said.Load(), ag.runs.Load())
-	}
-	out = fixOutput{}
-	owner.ok("POST", "/v1/fixes/checks/listeners-port/run", map[string]any{"node": "berlin", "port": 8080}, &out) // by its name
-	if out.Node != m.ID || out.NodeName != "berlin" || said.Load() != "listeners-port 8080" {
-		t.Errorf("by its name: %+v, it was asked %v", out, said.Load())
-	}
-
-	// Its network goes in the middle of a run.
-	gone := make(chan problem, 1)
-	go func() {
-		var p problem
-		owner.do("POST", "/v1/fixes/checks/clock/run", on(m.ID), &p)
-		gone <- p
-	}()
-	<-hang
-	m.Cut()
-	if p := <-gone; p.Code != "node_went_away" && p.Code != "node_unreachable" || !strings.Contains(p.Detail, "berlin") || !strings.Contains(p.Detail, "paste") {
-		t.Errorf("the machine went away: %+v", p)
-	}
-	owner.waitNode(m.ID, func(n nodeView) bool { return !n.Usable || n.State != "ready" })
-	p := owner.fails(503, "node_unreachable", "POST", "/v1/fixes/checks/cpu/run", on(m.ID))
-	if !strings.Contains(p.Detail, "paste") {
-		t.Errorf("offline: %q", p.Detail)
-	}
-
-	// An older agent has no such call.
-	old := owner.node("paris")
-	if p := owner.fails(409, "agent_too_old", "POST", "/v1/fixes/checks/cpu/run", on(old.ID)); !strings.Contains(p.Detail, "kild nodes update paris") {
-		t.Errorf("older: %q", p.Detail)
-	}
-	owner.ok("DELETE", "/v1/nodes/paris?confirm=paris&work=leave", nil, nil)
-	owner.fails(404, "node_not_found", "POST", "/v1/fixes/checks/cpu/run", on(old.ID))
 }

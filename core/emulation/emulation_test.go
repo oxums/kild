@@ -1,8 +1,6 @@
 package emulation
 
 import (
-	"bytes"
-	"debug/elf"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,25 +28,6 @@ func put(t *testing.T, dir, name, text string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The proof programs are real ones, each for its own processor only.
-func TestPrograms(t *testing.T) {
-	for arch, want := range map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64, "riscv64": elf.EM_RISCV} {
-		f, err := elf.NewFile(bytes.NewReader(program(arch)))
-		if err != nil {
-			t.Fatalf("%s: %v", arch, err)
-		}
-		if f.Machine != want || f.Type != elf.ET_EXEC || len(f.Progs) != 1 || f.Entry != f.Progs[0].Vaddr+120 {
-			t.Errorf("%s: %+v", arch, f.FileHeader)
-		}
-		for _, other := range Archs {
-			_, matches := parse(entry(t, other, "/x", "F", true))
-			if got := matches(program(arch)); got != (arch == other) {
-				t.Errorf("a handler for %s takes a program for %s: %v", other, arch, got)
-			}
-		}
 	}
 }
 

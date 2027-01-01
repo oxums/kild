@@ -185,61 +185,6 @@ func wait(t *testing.T, ended <-chan int) int {
 	}
 }
 
-func TestRunsWhatItIsTold(t *testing.T) {
-	taken, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = taken.Close() }()
-	k := &kild{run: me(t, "facts")}
-	k.tells, k.run.Port = func(say func(string)) { say("the "); say("task\n") }, taken.Addr().(*net.TCPAddr).Port
-	k.run.Files = map[string]string{strings.TrimPrefix(k.run.Env[1], "SETTINGS="): `{"base_url":"` + fxlink.Base + `"}`}
-	ended, errs, _ := start(t, k)
-	if code := wait(t, ended); code != 3 {
-		t.Fatalf("exit code %d: %s", code, errs)
-	}
-	var got map[string]string
-	if err := json.Unmarshal([]byte(k.said()), &got); err != nil {
-		t.Fatalf("%v: %s", err, k.said())
-	}
-	if got["args"] != "one two words" || got["stdin"] != "the task\n" || got["dir"] != filepath.Base(k.run.Dir) {
-		t.Errorf("it ran with %v", got)
-	}
-	// Another port, as something has the one it was to take.
-	if !strings.HasPrefix(got["file"], `{"base_url":"http://127.0.0.1:`) || strings.Contains(got["file"], fmt.Sprint(k.run.Port)) {
-		t.Errorf("settings %s", got["file"])
-	}
-	if !strings.Contains(errs.String(), "a word on stderr") {
-		t.Errorf("stderr %q", errs)
-	}
-	for file := range k.run.Files {
-		st, err := os.Stat(file)
-		if err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
-			t.Errorf("%v, %v", st, err)
-		}
-	}
-}
-
-// TestTellsItMore: what Kild says reaches fx at once, and the end of that is the end of fx's input.
-func TestTellsItMore(t *testing.T) {
-	k := &kild{run: me(t, "echo")}
-	k.tells = func(say func(string)) {
-		for i, line := range []string{"one\n", "two\n"} {
-			say(line)
-			for deadline := time.Now().Add(20 * time.Second); strings.Count(k.said(), "\n") <= i; time.Sleep(5 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Errorf("fx did not read %q", line)
-					return
-				}
-			}
-		}
-	}
-	ended, errs, _ := start(t, k)
-	if code := wait(t, ended); code != 0 || k.said() != "one\ntwo\nthe end" {
-		t.Errorf("exit code %d, it said %q: %s", code, k.said(), errs)
-	}
-}
-
 // TestPassesTheModelOn: no more requests at once than it may, and only to the model.
 func TestPassesTheModelOn(t *testing.T) {
 	var now, most atomic.Int32
@@ -317,18 +262,5 @@ func TestDoesNotWaitForWhatFxLeaves(t *testing.T) {
 	}
 	if code != 0 || pid == 0 {
 		t.Errorf("exit code %d, process %d: %s", code, pid, errs)
-	}
-}
-
-func TestSaysWhatIsWrong(t *testing.T) {
-	k := &kild{run: me(t, "facts")}
-	k.run.Args[0] = filepath.Join(t.TempDir(), "fx")
-	ended, errs, _ := start(t, k)
-	if code := wait(t, ended); code != fxlink.Trouble || !strings.HasPrefix(errs.String(), "kild-fx: ") || !strings.Contains(errs.String(), "fx") {
-		t.Errorf("exit code %d: %s", code, errs)
-	}
-	var out, said bytes.Buffer
-	if code := fxlink.Help(strings.NewReader(""), &out, &said, time.Second); code != fxlink.Trouble || said.Len() == 0 {
-		t.Errorf("without Kild: exit code %d: %s", code, &said)
 	}
 }

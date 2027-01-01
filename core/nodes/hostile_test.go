@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"math"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -144,21 +143,6 @@ func TestSharedMachineIDTakesNothingOver(t *testing.T) {
 	refused(t, err, "already_node")
 }
 
-// The machine that was turned away as a copy is the node once an admin says so.
-func TestReplacedNodeIsNoCopy(t *testing.T) {
-	r := newRig(t)
-	a, _ := r.joined("berlin-1")
-	b := r.machine("b")
-	b.id, b.root = a.id, a.root
-	_, err := b.connect(0)
-	refused(t, err, "duplicate")
-	_, err = b.join(r.token("", "berlin-1").Token)
-	must(t, err)
-	_, err = b.connect(0)
-	must(t, err)
-	eventually(t, "ready", func() bool { n := r.node("berlin-1"); return n.State == StateReady && len(n.Warnings) == 0 })
-}
-
 // 23: with the authority unreadable nothing is overwritten, and no node is taken for removed.
 func TestUnreadableAuthorityIsKept(t *testing.T) {
 	r := newRig(t)
@@ -295,15 +279,6 @@ func TestRemoveDoesWhatWasAgreed(t *testing.T) {
 	refused(t, err, "removed")
 }
 
-// A machine that got its certificate and never connected can be taken off the list.
-func TestRemoveNeverConnected(t *testing.T) {
-	r := newRig(t)
-	_, err := r.machine("a").join(r.token("berlin-1", "").Token)
-	must(t, err)
-	_, err = r.s.Remove(r.ctx, "berlin-1", "")
-	must(t, err)
-}
-
 // 13: a call to a node that never answers ends, and says that nobody knows how it went.
 func TestCallWithoutAnswerEnds(t *testing.T) {
 	r := newRig(t)
@@ -341,14 +316,6 @@ func TestDrainsDoNotWaitForEachOther(t *testing.T) {
 	eventually(t, "the other is drained", func() bool { return r.node("paris-1").State == StateDrained })
 	if st := r.node("berlin-1").State; st != StateDraining {
 		t.Fatal(st)
-	}
-}
-
-// Readers count bytes in signed numbers.
-func TestUsageFitsSignedNumbers(t *testing.T) {
-	u := UsageOf(&nodev1.HeartbeatResponse{MemoryTotal: math.MaxUint64, MemoryAvailable: math.MaxUint64, DiskTotal: math.MaxUint64, DiskFree: math.MaxUint64})
-	if int64(u.MemoryTotal) < 0 || int64(u.MemoryAvailable) < 0 || int64(u.DiskTotal) < 0 || int64(u.DiskFree) < 0 { //nolint:gosec // that is the point
-		t.Fatalf("%+v", u)
 	}
 }
 

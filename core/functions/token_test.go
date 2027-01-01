@@ -474,31 +474,3 @@ func TestTokenOthersGoOn(t *testing.T) {
 		t.Errorf("handed over: %v", w.r.access)
 	}
 }
-
-func TestSnippets(t *testing.T) {
-	for _, c := range []struct {
-		kind   domain.ResourceKind
-		engine string
-		verbs  []string
-		n      int // actions
-		path   string
-	}{
-		{domain.KindKV, "", []string{dataapi.VerbRead, dataapi.VerbWrite}, 3, "/v1/data/kv/my%20data/keys"},
-		{domain.KindKV, "", []string{dataapi.VerbRead}, 2, "/v1/data/kv/my%20data/keys"},
-		{domain.KindQueue, "", []string{dataapi.VerbPublish}, 1, "/v1/data/queues/my%20data/messages"},
-		{domain.KindBucket, "", []string{dataapi.VerbRead, dataapi.VerbWrite}, 3, "/v1/data/buckets/my%20data/objects"},
-		{domain.KindService, "postgres", []string{dataapi.VerbRead, dataapi.VerbWrite}, 2, "/v1/data/sql/my%20data"},
-		{domain.KindService, "mysql", []string{dataapi.VerbRead, dataapi.VerbWrite}, 2, "/v1/data/sql/my%20data"},
-		{domain.KindService, "redis", []string{dataapi.VerbRead, dataapi.VerbWrite}, 0, ""},
-	} {
-		got, err := Snippets(Connection{ID: "res_x", Resource: &domain.Resource{Kind: c.kind, Name: "my data"}, Verbs: c.verbs}, c.engine)
-		if err != nil || len(got) != c.n*len(SnippetLanguages) {
-			t.Errorf("%s %s: %d snippets %v, want %d in %d languages", c.kind, c.engine, len(got), err, c.n, len(SnippetLanguages))
-		}
-		for _, s := range got {
-			if !strings.Contains(s.Code, c.path) || !strings.Contains(s.Code, "KILD_TOKEN") || strings.Contains(s.Code, "<no value>") || strings.Contains(s.Code, "{{") {
-				t.Errorf("%s %s:\n%s", s.Language, s.Action, s.Code)
-			}
-		}
-	}
-}

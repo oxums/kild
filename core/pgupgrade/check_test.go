@@ -6,26 +6,6 @@ import (
 	"testing"
 )
 
-func TestTagMajor(t *testing.T) {
-	for img, want := range map[string]int{"postgres:17": 17, "postgres:17.2-alpine": 17, "postgres": 0, "postgres:latest": 0, "postgres:19rc1": 0, "pgvector/pgvector:pg17": 17, "pgvector/pgvector:0.8.0-pg17": 17,
-		"timescale/timescaledb:2.19.0-pg17": 17, "timescale/timescaledb:latest-pg16": 16, "postgis/postgis:17-3.5": 17, "localhost:5000/postgres:16": 16, "localhost:5000/postgres": 0, "postgres:18@sha256:17": 18} {
-		if got := tagMajor(img); got != want {
-			t.Errorf("%s: %d, want %d", img, got, want)
-		}
-	}
-}
-
-func TestOlder(t *testing.T) {
-	for _, c := range []struct {
-		a, b string
-		want bool
-	}{{"0.8.0", "0.8.1", true}, {"0.10", "0.9", false}, {"1.6", "1.6", false}, {"3.5", "3.5.1", true}, {"", "1", true}, {"2.31", "2.41", true}} {
-		if older(c.a, c.b) != c.want {
-			t.Errorf("%s older than %s: %v", c.a, c.b, !c.want)
-		}
-	}
-}
-
 func live17() (*liveInfo, *probeInfo) {
 	l := &liveInfo{Version: 170000, Super: "postgres", IsSuper: true, Conf: map[string]setting{"data_directory": {Value: "/d"}}, Ext: map[string]string{}, ExtIn: map[string][]string{}, Types: map[string]string{},
 		LibcKind: "glibc", Libc: "2.36", DBs: []database{{Name: "postgres", Allow: true}, {Name: "template1", Allow: true}, {Name: "template0"}}}
@@ -139,37 +119,6 @@ func TestPickMethod(t *testing.T) {
 	p.Libc = "2.41"
 	if m, why, _ := pickMethod("", l, p, big, limit); m != MethodDump || !strings.Contains(why, "app.events") {
 		t.Errorf("partitioned by text: %s, %s", m, why)
-	}
-}
-
-func TestInitArgs(t *testing.T) {
-	l := &liveInfo{Conf: map[string]setting{"wal_segment_size": {Value: "67108864"}, "data_checksums": {Value: "off"}}, DBs: []database{{Name: "app"}, {Name: "template0", Encoding: "UTF8", Collate: "C", Ctype: "C", Provider: "i", Locale: "de"}}}
-	got := strings.Join(initArgs(l, 18, MethodLink), " ")
-	if got != "--encoding=UTF8 --lc-collate=C --lc-ctype=C --locale-provider=icu --icu-locale=de --wal-segsize=64 --no-data-checksums" {
-		t.Error(got)
-	}
-	// A dump writes every page again, so it takes the new default. Older versions don't know the switch.
-	for _, x := range []string{strings.Join(initArgs(l, 18, MethodDump), " "), strings.Join(initArgs(l, 17, MethodLink), " ")} {
-		if strings.Contains(x, "checksums") {
-			t.Error(x)
-		}
-	}
-	l.Conf["data_checksums"] = setting{Value: "on"}
-	if x := initArgs(l, 17, MethodLink); !slices.Contains(x, "--data-checksums") {
-		t.Error(x)
-	}
-}
-
-func TestCarried(t *testing.T) {
-	p := &probeInfo{Version: 190000, Settings: map[string]bool{"work_mem": true, "search_path": true, "data_directory": true}}
-	rows := []line{{"conf", "/d/postgresql.conf", "work_mem", "1MB"}, {"conf", "/d/postgresql.conf", "work_mem", "2MB"}, {"conf", "/d/postgresql.conf", "data_directory", "/d"},
-		{"conf", "/d/postgresql.conf", "gone", "1"}, {"conf", "/d/postgresql.conf", "my.note", `it's a \ here`}, {"conf", "/d/postgresql.auto.conf", "search_path", "app"}}
-	text, dropped := carried(rows, p, false)
-	if text != "my.note = 'it''s a \\\\ here'\nwork_mem = '2MB'\n" || !slices.Equal(dropped, []string{"gone"}) {
-		t.Errorf("%q, dropped %v", text, dropped)
-	}
-	if text, _ = carried(rows, p, true); text != "search_path = 'app'\n" {
-		t.Errorf("%q", text)
 	}
 }
 

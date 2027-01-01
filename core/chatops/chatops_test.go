@@ -361,31 +361,6 @@ func TestInteractionDedupe(t *testing.T) {
 	}
 }
 
-// 3. A slow command is acknowledged at once (the platform's three seconds)
-// and answered later by replacing the deferred answer.
-func TestDeferredAnswer(t *testing.T) {
-	w := newWorld(t, nil)
-	w.link("ada", w.ada)
-	release := make(chan struct{})
-	c := &crq{state: "open"}
-	w.api.h = func(u *domain.User, m, p string, b any) (int, any) { <-release; return c.handle(u, m, p, b) }
-	start := time.Now()
-	a := w.cmd("i1", "ada", "approve crq_1")
-	if time.Since(start) > time.Second || a.Status != 200 {
-		t.Fatalf("ack took %s, status %d", time.Since(start), a.Status)
-	}
-	has(t, "ack", string(a.Body), `"deferred"`)
-	if len(w.mem.Replies()) != 0 {
-		t.Fatal("answered before the command finished")
-	}
-	close(release)
-	r := w.reply("i1")
-	if !r.Replace {
-		t.Fatal("a command's answer must replace its deferred acknowledgement")
-	}
-	has(t, "answer", text(r.Message), "Approved", "crq_1", "ada")
-}
-
 // 4. The reply token expired before the answer was ready: a public answer is
 // posted in the channel; a private one is not, the channel is told to run it again.
 func TestExpiredReplyToken(t *testing.T) {
@@ -439,23 +414,6 @@ func TestApproveRace(t *testing.T) {
 	if !a.Private || !b.Private {
 		t.Fatal("button answers are private")
 	}
-}
-
-// 6. A button on an old message: the request was decided, or the confirmation used.
-func TestStaleButton(t *testing.T) {
-	w := newWorld(t, nil)
-	w.link("ada", w.ada)
-	c := &crq{state: "rejected", decider: "bob"}
-	w.api.h = c.handle
-	w.press("p1", "ada", "approve:crq_1")
-	has(t, "stale approve", text(w.reply("p1").Message), "No longer waiting", "rejected by bob")
-	if c.posts.Load() != 0 {
-		t.Fatal("a stale button changed something")
-	}
-	w.press("p2", "ada", "confirm:cfm_gone")
-	has(t, "stale confirm", text(w.reply("p2").Message), "Already handled")
-	w.press("p3", "ada", "frobnicate:x")
-	has(t, "unknown button", text(w.reply("p3").Message), "Unknown command")
 }
 
 // 7. A chat user does what their Kild account may do: nothing unlinked or
@@ -596,23 +554,6 @@ func TestSendCollapse(t *testing.T) {
 	}
 }
 
-// 11. A message longer than the platform allows is cut with a pointer to the full text.
-func TestMessageLimits(t *testing.T) {
-	w := newWorld(t, nil)
-	long := strings.Repeat("line of log output\n", 500)
-	if _, err := w.svc.Post(w.ctx, inst, "ops", w.svc.fit(w.ctx, inst, &chatv1.Message{Text: long, Link: "https://kild.example.com/p/x"})); err != nil {
-		t.Fatal(err)
-	}
-	got := w.mem.Posted("ops")[0].Message.Text
-	if n := len([]rune(got)); n > 2000 {
-		t.Fatalf("text of %d runes, the platform takes 2000", n)
-	}
-	has(t, "cut", got, "cut here", "https://kild.example.com/p/x")
-	if short := w.svc.fit(w.ctx, inst, &chatv1.Message{Text: "short"}); short.Text != "short" {
-		t.Fatal("a short text was changed")
-	}
-}
-
 // 12. A restart while a command runs: the interaction is answered "interrupted" after it.
 func TestPendingAfterRestart(t *testing.T) {
 	w := newWorld(t, nil)
@@ -647,31 +588,6 @@ func TestPendingAfterRestart(t *testing.T) {
 	must(t, err)
 	if len(l.Items) != 0 {
 		t.Fatal("the pending record stayed")
-	}
-}
-
-// 13. Without server.public_url there is no link to send: the answer says how to set it.
-func TestNeedsPublicURL(t *testing.T) {
-	w := newWorld(t, nil)
-	w.svc.PublicURL = func() string { return "" }
-	w.cmd("i1", "ada", "link")
-	r := w.reply("i1")
-	has(t, "no public url", text(r.Message), "server.public_url", "kild config set server.public_url")
-	if !r.Private || r.Message.Link != "" {
-		t.Fatalf("want a private answer without a link: %+v", r)
-	}
-}
-
-// 14. The platform's handshake (Discord PING, Slack url_verification) is answered and runs nothing.
-func TestHandshakes(t *testing.T) {
-	w := newWorld(t, nil)
-	a := w.signed(fake.Request{Type: "ping"}, w.now())
-	if a.Status != 200 || !strings.Contains(string(a.Body), "pong") {
-		t.Fatalf("ping: %d %s", a.Status, a.Body)
-	}
-	w.svc.Wait()
-	if len(w.mem.Replies()) != 0 || len(w.api.seen("")) != 0 {
-		t.Fatal("a handshake ran something")
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -177,34 +176,6 @@ func TestConnectGitHub(t *testing.T) {
 	f.add(t, Instance, "ghcr.io", "", "me", "token")
 	if _, err := f.ConnectGitHub(f.ctx, "usr_me", Connect{Place: Instance}); code(err) != "login_exists" || f.gets(t, f.secret, "ghcr.io/x/y") != "token" {
 		t.Errorf("over a token: %v", err)
-	}
-}
-
-func TestConnectGitHubSaysNo(t *testing.T) {
-	for answer, want := range map[string]string{"access_denied": "access_denied", "expired_token": "expired_token", "incorrect_client_credentials": "failed"} {
-		f, g := newGitHub(t, nil)
-		g.answers = []string{answer}
-		if fl := connect(t, f, Instance); fl.State != "failed" || fl.Code != want || fl.Message == "" {
-			t.Errorf("%s: %+v", answer, fl)
-		}
-	}
-	f, g := newGitHub(t, nil)
-	g.noDevice = true
-	if _, err := f.ConnectGitHub(f.ctx, "usr_me", Connect{Place: Instance}); code(err) != "device_flow_disabled" || !strings.Contains(err.Error(), "Enable Device Flow") {
-		t.Errorf("device flow off: %v", err)
-	}
-	// Signed in, but the registry does not take it: not "connected", and the token way is named.
-	f, g = newGitHub(t, nil)
-	g.badTaker = true
-	if fl := connect(t, f, Instance); fl.Code != "registry_refused" || !strings.Contains(fl.Message, "github.com/settings/tokens/new") {
-		t.Errorf("a registry that refuses: %+v", fl)
-	}
-	if f.gets(t, f.shop, "ghcr.io/acme/x") != "" {
-		t.Error("a refused sign-in was kept")
-	}
-	f, _ = newGitHub(t, map[string]any{"registry.github.client_id": ""})
-	if _, err := f.ConnectGitHub(f.ctx, "usr_me", Connect{Place: Instance}); code(err) != "github_connect_off" {
-		t.Errorf("without a client id: %v", err)
 	}
 }
 

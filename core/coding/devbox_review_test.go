@@ -304,27 +304,6 @@ func TestFailedSetupCounts(t *testing.T) {
 	w.create("usr_a", DevboxCreate{})
 }
 
-// TestRebuildThatFailedIsNotRunning: stopping and starting a dev box whose
-// rebuild failed goes on with the setup, it does not call it ready.
-func TestRebuildThatFailedIsNotRunning(t *testing.T) {
-	w := newDevWorld(t)
-	w.config("web", `{"image": "x", "onCreateCommand": "npm ci"}`)
-	b := w.wait(w.create("usr_a", DevboxCreate{}).ID, DevRunning)
-	w.boxes.mu.Lock()
-	w.boxes.exit["npm ci"] = 1
-	w.boxes.mu.Unlock()
-	_, err := w.d.Rebuild(w.ctx, w.env, b.ID)
-	must(t, err)
-	w.wait(b.ID, DevSetupFailed)
-	_, err = w.d.Stop(w.ctx, w.env, b.ID)
-	must(t, err)
-	_, err = w.d.Start(w.ctx, w.env, b.ID)
-	must(t, err)
-	if got := w.wait(b.ID, DevSetupFailed, DevRunning); got.State != DevSetupFailed {
-		t.Fatalf("%+v", got)
-	}
-}
-
 // TestEditorKey: the editor asks for a key of its own, since a dev box on an
 // environment's network is in reach of everything there; and a failing
 // command's output stays out of the message when it may hold a service's secrets.

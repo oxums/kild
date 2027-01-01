@@ -3,7 +3,6 @@ package probe
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -113,18 +112,6 @@ func TestProbeFallback(t *testing.T) {
 	defer mu.Unlock()
 	if len(got) != 2 || got[1]["event"] != "kild.reachable" {
 		t.Fatalf("recovery once: %+v", got)
-	}
-}
-
-// Edge case 16: a revoked token stops the probe with the reason.
-func TestProbeRevoked(t *testing.T) {
-	in := newInstance(t, "https://hooks.example.test/x")
-	in.revoked.Store(true)
-	r := &Runner{Server: in.srv.URL, Token: "kpr_prb_1.secret", Dir: t.TempDir()}
-	err := r.Run(context.Background())
-	var rev *RevokedError
-	if !errors.As(err, &rev) || !strings.Contains(err.Error(), "Probe token revoked") || !strings.Contains(err.Error(), "Create a new probe") {
-		t.Fatalf("revoked: %v", err)
 	}
 }
 

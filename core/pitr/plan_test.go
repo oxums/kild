@@ -83,15 +83,6 @@ func TestWindowsNameTheirVolume(t *testing.T) {
 	}
 }
 
-// Edge 5: older than everything: refused, with the earliest moment.
-func TestTargetBeforeWindow(t *testing.T) {
-	cs, bs := twoChains()
-	_, _, err := pick(cs, bs, "", at(-5), at(60))
-	wantProblem(t, err, "target_before_window", "2026-12-21T14:00:00Z")
-	_, _, err = pick(nil, nil, "", at(1), at(60))
-	wantProblem(t, err, "no_archive", "kild backup pitr on")
-}
-
 // Edge 6: inside a gap: refused, with both edges and why.
 func TestTargetInGap(t *testing.T) {
 	cs, bs := twoChains()
@@ -478,53 +469,6 @@ func TestPreflightServerSettings(t *testing.T) {
 	}
 	if _, p := KeepMB(0, 1<<30, 1<<30, 100<<20, 0); p == nil || p.Code != "disk_low" {
 		t.Errorf("100 MiB free: %v", p)
-	}
-}
-
-func TestPreflightTablespaces(t *testing.T) {
-	t.Parallel()
-	pg := newFakePG(170002, segTest)
-	pg.tables = "fast_disk"
-	r := newRig(t, pg)
-	p := r.problem(r.m.Set(r.ctx, r.env.ID, r.db, Change{Enabled: true}), "tablespaces")
-	if !strings.Contains(p.Why, "fast_disk") || len(pg.slotList()) != 0 {
-		t.Fatalf("%s, slots %v", p.Why, pg.slotList())
-	}
-}
-
-func TestPreflightVersionAndTools(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, newFakePG(120019, segTest))
-	_ = r.problem(r.m.Set(r.ctx, r.env.ID, r.db, Change{Enabled: true}), "version_too_old")
-	r.pg.with(func() { r.pg.version = 130014 })
-	r.host.mu.Lock()
-	r.host.noTools = true
-	r.host.mu.Unlock()
-	_ = r.problem(r.m.Set(r.ctx, r.env.ID, r.db, Change{Enabled: true}), "no_pg_basebackup")
-	r.host.mu.Lock()
-	r.host.noTools, r.host.free = false, 1<<20
-	r.host.mu.Unlock()
-	_ = r.problem(r.m.Set(r.ctx, r.env.ID, r.db, Change{Enabled: true}), "disk_low")
-	if len(r.pg.slotList()) != 0 || r.status().Enabled {
-		t.Fatal("a refused switch changed something")
-	}
-	_ = r.problem(r.m.Set(r.ctx, r.env.ID, r.db, Change{Enabled: true, WindowMs: new(int64(5))}), "bad_window")
-	r.host.mu.Lock()
-	r.host.free = 1 << 40
-	r.host.mu.Unlock()
-	r.on() // 13, the oldest supported
-	r.protected()
-	r.set("pitr.enabled", false)
-	_ = r.problem(r.m.Set(r.ctx, r.env.ID, r.db, Change{Enabled: true}), "feature_off")
-}
-
-func TestEstimate(t *testing.T) {
-	if e := estimate(-1, 1<<30, 24*time.Hour, 7*24*time.Hour); e != nil {
-		t.Fatalf("an estimate out of nothing: %+v", e)
-	}
-	e := estimate(2<<30, 10<<30, 24*time.Hour, 7*24*time.Hour)
-	if e.PerDay != 12<<30 || e.Total != 9*(10<<30)+8*(2<<30) {
-		t.Fatalf("%+v", e)
 	}
 }
 

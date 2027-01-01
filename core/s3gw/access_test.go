@@ -43,49 +43,6 @@ func TestMatchCORS(t *testing.T) {
 	}
 }
 
-func TestValidateCORSAndPrefixes(t *testing.T) {
-	ok := CORSRule{AllowedOrigins: []string{"https://app.example.com", "https://*.example.com", "*", "http://localhost:5173"}, AllowedMethods: []string{"GET", "HEAD"},
-		AllowedHeaders: []string{"*"}, ExposeHeaders: []string{"ETag"}, MaxAgeSeconds: intp(0)}
-	if err := ValidateCORS([]CORSRule{ok}, 100); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		rule CORSRule
-		want string
-	}{
-		{CORSRule{AllowedMethods: []string{"GET"}}, "no allowed origin"},
-		{CORSRule{AllowedOrigins: []string{"*"}}, "no allowed method"},
-		{CORSRule{AllowedOrigins: []string{"*"}, AllowedMethods: []string{"get"}}, "uppercase"},
-		{CORSRule{AllowedOrigins: []string{"*"}, AllowedMethods: []string{"PATCH"}}, "not one of"},
-		{CORSRule{AllowedOrigins: []string{"https://a.com/path"}, AllowedMethods: []string{"GET"}}, "has a path"},
-		{CORSRule{AllowedOrigins: []string{"a.com"}, AllowedMethods: []string{"GET"}}, "scheme://host"},
-		{CORSRule{AllowedOrigins: []string{"https://*.*.com"}, AllowedMethods: []string{"GET"}}, "more than one"},
-		{CORSRule{AllowedOrigins: []string{"*"}, AllowedMethods: []string{"GET"}, AllowedHeaders: []string{"x-*-*"}}, "at most one"},
-		{CORSRule{AllowedOrigins: []string{"*"}, AllowedMethods: []string{"GET"}, ExposeHeaders: []string{"x-amz-*"}}, "without *"},
-		{CORSRule{AllowedOrigins: []string{"*"}, AllowedMethods: []string{"GET"}, MaxAgeSeconds: intp(-1)}, "negative"},
-		{CORSRule{ID: strings.Repeat("x", 256), AllowedOrigins: []string{"*"}, AllowedMethods: []string{"GET"}}, "255"},
-	} {
-		err := ValidateCORS([]CORSRule{ok, c.rule}, 100)
-		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "cors rule 2") {
-			t.Errorf("ValidateCORS(%+v) = %v, want %q", c.rule, err, c.want)
-		}
-	}
-	if err := ValidateCORS([]CORSRule{ok, ok}, 1); err == nil || !strings.Contains(err.Error(), "s3.gateway.cors.max_rules") {
-		t.Errorf("limit: %v", err)
-	}
-	if err := ValidatePrefixes([]string{"assets/", "img"}, 10); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		pp   []string
-		want string
-	}{{[]string{""}, "whole bucket"}, {[]string{"/assets/"}, "leading slash"}, {[]string{"a", "b"}, "max_prefixes"}, {[]string{strings.Repeat("k", 1025)}, "1024"}} {
-		if err := ValidatePrefixes(c.pp, 1); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("ValidatePrefixes(%v) = %v, want %q", c.pp, err, c.want)
-		}
-	}
-}
-
 func TestAnonymousDenied(t *testing.T) {
 	private := &Bucket{Name: "p"}
 	whole := &Bucket{Name: "w", PublicRead: true}

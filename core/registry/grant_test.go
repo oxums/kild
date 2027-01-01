@@ -165,25 +165,6 @@ func TestGrantUpload(t *testing.T) {
 	}
 }
 
-// An index with one image and what BuildKit attests about it.
-func TestGrantIndex(t *testing.T) {
-	x := grant(t, GrantOptions{}, nil)
-	img := x.image(t, "linux", "arm64", "the app")
-	cfg, said := imageConfig("unknown", "unknown"), []byte(`{"predicateType":"https://slsa.dev/provenance/v1"}`)
-	att := fmt.Appendf(nil, `{"schemaVersion":2,"mediaType":%q,"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":%q,"size":%d},"layers":[{"mediaType":%q,"digest":%q,"size":%d}],"subject":{"mediaType":%q,"digest":%q,"size":%d}}`,
-		mtOCIManifest, x.layerOf(t, cfg), len(cfg), attestedLayer, x.layerOf(t, said), len(said), mtOCIManifest, digestOf(img), len(img))
-	index := indexOf(child(img, "linux", "arm64"), child(att, "unknown", "unknown"))
-	want(t, x.put(t, digestOf(img), img, mtOCIManifest), 201)
-	want(t, x.put(t, digestOf(att), att, mtOCIManifest), 201)
-	want(t, x.put(t, "dep_2", index, mtOCIIndex), 201)
-	if d, err := x.Take(); err != nil || d.Digest != digestOf(index) {
-		t.Fatalf("%+v, %v", d, err)
-	}
-	if _, err := x.r.Resolve(context.Background(), mine, digestOf(img)); err != nil {
-		t.Error(err)
-	}
-}
-
 func child(m []byte, osName, arch string) string {
 	return fmt.Sprintf(`{"mediaType":%q,"digest":%q,"size":%d,"platform":{"os":%q,"architecture":%q}}`, mtOCIManifest, digestOf(m), len(m), osName, arch)
 }

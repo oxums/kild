@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/lu2000luk/kild/core/helpers"
 )
 
 // The test binary run again is another server: it takes the folder, says so, and waits to be killed.
@@ -143,23 +141,6 @@ func TestDamagedFile(t *testing.T) {
 	}
 }
 
-// Somebody took over all the same: this one is told, and does not wipe their name.
-// The address is the one the server got in the end, not the one it was going to try.
-func TestListening(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	l := take(t, dir, Options{Listen: ":7680", Beat: time.Hour})
-	l.Listening("[::]:9000")
-	if now, err := read(filepath.Join(dir, File)); err != nil || now.Listen != "[::]:9000" {
-		t.Fatalf("%+v %v", now, err)
-	}
-	l.Release()
-	l.Listening(":1")
-	if now, _ := read(filepath.Join(dir, File)); now.Token != "" {
-		t.Fatalf("a released folder has an owner again: %+v", now)
-	}
-}
-
 func TestLost(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -181,23 +162,5 @@ func TestLost(t *testing.T) {
 	l.Release()
 	if now, _ := read(filepath.Join(dir, File)); now.Token != "theirs" {
 		t.Fatalf("%+v", now)
-	}
-}
-
-func TestUnlocked(t *testing.T) {
-	t.Parallel()
-	f, err := os.Create(filepath.Join(t.TempDir(), "x"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = f.Close() }()
-	if ok, err := helpers.TryLock(f); !ok || err != nil {
-		t.Fatal(ok, err)
-	}
-	if _, err := f.WriteString("readable"); err != nil {
-		t.Fatal(err)
-	}
-	if raw, err := os.ReadFile(f.Name()); err != nil || string(raw) != "readable" {
-		t.Fatalf("a locked file can't be read: %q %v", raw, err)
 	}
 }

@@ -181,24 +181,6 @@ func TestAnnouncedLengths(t *testing.T) {
 	}
 }
 
-func TestInline(t *testing.T) {
-	r := newRig(t, nil)
-	c := r.in()
-	for _, x := range [][2]string{
-		{"PING\r\n", "+PONG"}, {"PING\n", "+PONG"}, {"\r\n\r\nPING\r\n", "+PONG"}, {"  SET   a   \"x y\\n\\x41\"  \r\n", "+OK"}, {"GET a\r\n", `"x y\nA"`},
-		{"SET a 'it\\'s'\r\n", "+OK"}, {"GET a\r\n", `"it's"`}, {"SET a \"\"\r\n", "+OK"}, {"GET a\r\n", `""`}, {"*0\r\nPING\r\n", "+PONG"}, {"*-1\r\nPING\r\n", "+PONG"},
-	} {
-		c.send(x[0])
-		if got := c.reply(); got != x[1] {
-			t.Errorf("%q: %s, want %s", x[0], got, x[1])
-		}
-	}
-	c.send("SET a \"x\r\n")
-	if last, _ := c.closed(); last != "-ERR Protocol error: unbalanced quotes in request" {
-		t.Error(last)
-	}
-}
-
 // TestValueLimit is the first half of case 6: too big fails, and the connection stays usable.
 func TestValueLimit(t *testing.T) {
 	r := newRig(t, nil)

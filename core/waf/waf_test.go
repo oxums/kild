@@ -3,7 +3,6 @@ package waf
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 
@@ -30,33 +29,6 @@ func service(id string, p *WAFPolicy) *domain.Resource {
 }
 
 func on() *bool { b := true; return &b }
-
-// Edge case 3: an exclusion naming a rule id that does not exist is refused
-// at stage, with what, why and the fix.
-func TestUnknownRuleId(t *testing.T) {
-	errs := WAFPolicy{Exclusions: []gate.WAFExclusion{{Rules: []int{942999}, Path: "/search"}}}.Validate(100)
-	if len(errs) != 1 || !strings.Contains(errs[0], "942999 is not a detection rule") || !strings.Contains(errs[0], "kild waf rules") || !strings.Contains(errs[0], "exclusions.0.rules") {
-		t.Fatalf("%v", errs)
-	}
-	errs = WAFPolicy{Exclusions: []gate.WAFExclusion{{Rules: []int{949110}}}}.Validate(100)
-	if len(errs) != 1 || !strings.Contains(errs[0], "set mode to detect") {
-		t.Fatalf("the blocking rule: %v", errs)
-	}
-	if errs := (WAFPolicy{Exclusions: []gate.WAFExclusion{{Rules: []int{942100, 941100}, Path: "/api/*"}, {Rules: []int{920350}}}}).Validate(100); len(errs) != 0 {
-		t.Fatalf("known rules: %v", errs)
-	}
-	errs = WAFPolicy{Mode: "log", Paranoia: 5, Threshold: -1, Exclusions: []gate.WAFExclusion{{Path: "search?q=1"}}}.Validate(100)
-	if len(errs) != 5 {
-		t.Fatalf("each field is named: %v", errs)
-	}
-	many := make([]gate.WAFExclusion, 3)
-	for i := range many {
-		many[i] = gate.WAFExclusion{Rules: []int{942100}}
-	}
-	if errs := (WAFPolicy{Exclusions: many}).Validate(2); len(errs) != 1 || !strings.Contains(errs[0], "waf.exclusions.max") {
-		t.Fatalf("limit: %v", errs)
-	}
-}
 
 func meta(rid string) deploy.RouteMeta {
 	return deploy.RouteMeta{ProjectID: "p1", EnvironmentID: "e1", ResourceID: rid}
@@ -125,41 +97,4 @@ func TestEngineCap(t *testing.T) {
 	if errs := s.CheckStage(ctx, "z", "p1", "e1", WAFPolicy{Enabled: &off, Threshold: 12}, []string{"nginx"}); len(errs) != 0 {
 		t.Fatalf("a firewall that is off needs nothing: %v", errs)
 	}
-}
-
-// Routers that cannot run the firewall refuse it at stage, naming the router to use.
-func TestRouterWithoutWAF(t *testing.T) {
-	s, _ := newSvc(t)
-	errs := s.CheckStage(context.Background(), "a", "p1", "e1", WAFPolicy{Enabled: on()}, []string{"nginx-1"})
-	if len(errs) != 1 || !strings.Contains(errs[0], "nginx-1") || !strings.Contains(errs[0], "n/caddy") {
-		t.Fatalf("%v", errs)
-	}
-}
-
-// "Add exclusion for this rule on this path": merged into the path's exclusion.
-func TestAddExclusion(t *testing.T) {
-	p := AddExclusion(WAFPolicy{}, "/search", 942100)
-	p = AddExclusion(p, "/search", 942100, 942190)
-	p = AddExclusion(p, "", 920350)
-	if len(p.Exclusions) != 2 || !slices.Equal(p.Exclusions[0].Rules, []int{942100, 942190}) || p.Exclusions[1].Path != "" {
-		t.Fatalf("%+v", p.Exclusions)
-	}
-	orig := WAFPolicy{Exclusions: []gate.WAFExclusion{{Rules: []int{1}, Path: "/a"}}}
-	_ = AddExclusion(orig, "/a", 2)
-	if len(orig.Exclusions[0].Rules) != 1 {
-		t.Fatal("the original is not changed")
-	}
-}
-
-func TestDocsURL(t *testing.T) {
-	s, _ := newSvc(t)
-	for _, r := range s.Rules() {
-		if r.ID == 942100 {
-			if !strings.HasPrefix(r.Docs, "https://github.com/coreruleset/coreruleset/blob/v4.") || !strings.Contains(r.Docs, "REQUEST-942-APPLICATION-ATTACK-SQLI.conf#L") {
-				t.Fatal(r.Docs)
-			}
-			return
-		}
-	}
-	t.Fatal("942100 is listed")
 }

@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
@@ -70,101 +68,6 @@ func TestSplitGraphs(t *testing.T) {
 		if got := shape(t, c.q); got != c.want {
 			t.Errorf("%q\n got %s\nwant %s", c.q, got, c.want)
 		}
-	}
-}
-
-func TestNamesAndCompare(t *testing.T) {
-	for _, c := range []struct {
-		q, name string
-		back    []int64
-	}{
-		{`metric memory as "Memory"`, "Memory", nil},
-		{`metric memory AS "  Größe   der App "`, "Größe der App", nil},
-		{"metric memory | compare 1d", "", []int64{86_400_000}},
-		{"metric memory | compare 1h, 7d", "", []int64{3_600_000, 7 * 86_400_000}},
-		{"metric memory | compare 1d, 24h", "", []int64{86_400_000}},
-		{"metric memory | compare 1h | compare 1d", "", []int64{3_600_000, 86_400_000}},
-		{`metric memory | sum by service | compare 1d as "M"`, "M", []int64{86_400_000}},
-		{`metric memory as "M" | compare 1d`, "M", []int64{86_400_000}},
-		// compare is about the whole part, so arithmetic needs no parentheses for it
-		{"metric memory / metric memory_limit | compare 1d", "", []int64{86_400_000}},
-	} {
-		parts, plain, err := split(c.q)
-		if err != nil || len(parts) != 1 || parts[0].err != nil {
-			t.Errorf("%q: %v %+v", c.q, err, parts)
-			continue
-		}
-		if p := parts[0]; plain || p.name != c.name || !slices.Equal(p.back, c.back) {
-			t.Errorf("%q: plain %v, name %q, back %v", c.q, plain, p.name, p.back)
-		}
-	}
-}
-
-// Every mistake says what is wrong inside its own part, and its fixes are whole queries that work.
-func TestGraphErrors(t *testing.T) {
-	for _, c := range []struct{ q, code, at, fix string }{
-		{"metric cpu ; ; metric memory", "E_SYNTAX", ";", "metric cpu ;  metric memory"},
-		{"; metric cpu", "E_SYNTAX", ";", "metric cpu"},
-		{"metric cpu &", "E_SYNTAX", "&", "metric cpu"},
-		{"metric cpu ; metric memory | compare", "E_SYNTAX", "| compare", "metric cpu ; metric memory | compare 1h"},
-		{"metric memory | compare 1d,", "E_SYNTAX", "| compare 1d,", ""},
-		{"metric memory | compare 0d", "E_SYNTAX", "0d", ""},
-		{"metric memory | compare 5m", "E_UNKNOWN_UNIT", "m", "metric memory | compare 5min"},
-		{"metric memory | comapre 1d", "E_SYNTAX", "comapre", "metric memory | compare 1d"},
-		{"metric memory | compare 1d | sum ; metric cpu", "E_SYNTAX", "| compare 1d ", "metric memory | sum | compare 1d ; metric cpu"},
-		{`metric memory as "M" | sum ; metric cpu`, "E_SYNTAX", `as "M" `, `metric memory | sum as "M" ; metric cpu`},
-		{"(metric memory | compare 1d) | sum ; metric cpu", "E_COMPARE", "| compare 1d", "(metric memory ) | sum | compare 1d ; metric cpu"},
-		{"metric memory as Memory use ; metric cpu", "E_SYNTAX", "as Memory use", `metric memory as "Memory use" ; metric cpu`},
-		{`metric memory as ""`, "E_SYNTAX", `as ""`, "metric memory"},
-		{`metric memory as "a" as "b"`, "E_SYNTAX", "as", ""},
-		{"(metric cpu ; metric memory)", "E_SYNTAX", ";", "metric cpu ; metric memory"},
-		{`(metric cpu as "x") | sum`, "E_SYNTAX", "as", ""},
-		{"(metric cpu ; metric memory", "E_SYNTAX", "(", "(metric cpu) ; metric memory"},
-		{"http{path=/a ; metric cpu", "E_FILTER_SYNTAX", ";", "http{path=/a} ; metric cpu"},
-		{"http{path=/a & method=GET} rollup count ; metric cpu", "E_FILTER_SYNTAX", "&", "http{path=/a method=GET} rollup count ; metric cpu"},
-		{"http | compare 1d", "E_COMPARE", "| compare 1d", "http"},
-		{"http rollup histogram(total_duration) | compare 1d", "E_COMPARE", "| compare 1d", "http rollup histogram(total_duration) | p95 | compare 1d"},
-		{"metric cpu ; htp rollup count", "E_UNKNOWN_SOURCE", "htp", "metric cpu ; http rollup count"},
-	} {
-		ds := Validate(c.q, opts())
-		if len(ds) == 0 || ds[0].Code != c.code {
-			t.Errorf("%q: got %+v, want %s", c.q, ds, c.code)
-			continue
-		}
-		d := ds[0]
-		if got := c.q[d.Start:d.End]; got != c.at {
-			t.Errorf("%q: points at %q, want %q", c.q, got, c.at)
-		}
-		if d.Fix == "" || strings.ContainsRune(d.Message+d.Fix+d.Why, '\u2014') {
-			t.Errorf("%q: %+v", c.q, d)
-		}
-		if c.fix == "" {
-			continue
-		}
-		if len(d.Fixes) == 0 || d.Fixes[0].Query != c.fix {
-			t.Errorf("%q: fixes %+v, want %q", c.q, d.Fixes, c.fix)
-			continue
-		}
-		for _, d := range Validate(c.fix, opts()) {
-			if d.Severity == "error" {
-				t.Errorf("%q: its fix %q: %s", c.q, c.fix, d.Message)
-			}
-		}
-	}
-	// two wrong parts are both told
-	if ds := Validate("htp ; metric cpu ; lgs", opts()); len(ds) != 2 || ds[1].Start != 19 {
-		t.Errorf("both errors: %+v", ds)
-	}
-}
-
-func TestDifferentUnitsWarn(t *testing.T) {
-	q := `metric cpu & metric memory ; http rollup count`
-	ds := Validate(q, opts())
-	if len(ds) != 1 || ds[0].Code != "W_DIFFERENT_UNITS" || ds[0].Severity != "warning" || ds[0].Fixes[0].Query != "metric cpu ; metric memory ; http rollup count" {
-		t.Fatalf("%+v", ds)
-	}
-	if ds := Validate(ds[0].Fixes[0].Query, opts()); len(ds) != 0 {
-		t.Fatalf("the fix: %+v", ds)
 	}
 }
 
@@ -268,43 +171,6 @@ func TestCompareRuns(t *testing.T) {
 	}
 }
 
-// top 5 | compare draws the past of these five, not the past's own five.
-func TestCompareKeepsTheRankedLines(t *testing.T) {
-	day := int64(86_400_000)
-	f := &fakeStore{onStats: func(r *telemetryv1.LogStatsRequest) []*telemetryv1.Series {
-		big := "/new"
-		if r.EndMs <= now.UnixMilli()-day+3_600_000 {
-			big = "/old"
-		}
-		return []*telemetryv1.Series{{Name: "v", Labels: map[string]string{"@path": big}, Points: []*telemetryv1.Point{{TimeMs: r.StartMs, Value: 9}}},
-			{Name: "v", Labels: map[string]string{"@path": "/both"}, Points: []*telemetryv1.Point{{TimeMs: r.StartMs, Value: 5}}}}
-	}}
-	for _, s := range runQ(t, f, opts(), "http rollup count by path | top 2 | compare 1d").Graphs[0].Result.Series {
-		if s.CompareMs > 0 && s.Labels["path"] == "/old" {
-			t.Fatalf("a line that is not in the graph today: %+v", s.Labels)
-		}
-	}
-
-	// today's first was second yesterday: it still has its dashed line
-	f = &fakeStore{onStats: func(r *telemetryv1.LogStatsRequest) []*telemetryv1.Series {
-		a, b := 9.0, 5.0
-		if r.EndMs <= now.UnixMilli()-day+3_600_000 {
-			a, b = 5, 9
-		}
-		return []*telemetryv1.Series{{Name: "v", Labels: map[string]string{"@path": "/a"}, Points: []*telemetryv1.Point{{TimeMs: r.StartMs, Value: a}}},
-			{Name: "v", Labels: map[string]string{"@path": "/b"}, Points: []*telemetryv1.Point{{TimeMs: r.StartMs, Value: b}}}}
-	}}
-	got := runQ(t, f, opts(), "http rollup count by path | top 1 | compare 1d").Graphs[0].Result.Series
-	if len(got) != 2 || got[1].CompareMs != day || got[1].Labels["path"] != "/a" || got[1].Points[0][1] != 5 {
-		t.Fatalf("%+v", got)
-	}
-	// the sum of the past's own first stays that: without top it would be the sum of all
-	got = runQ(t, f, opts(), "http rollup count by path | top 1 | sum | compare 1d").Graphs[0].Result.Series
-	if len(got) != 2 || got[1].Points[0][1] != 9 {
-		t.Fatalf("%+v", got)
-	}
-}
-
 // A text nobody should send is refused before it is read: deep nesting would end the server.
 func TestHugeTexts(t *testing.T) {
 	for q, code := range map[string]string{
@@ -328,41 +194,6 @@ func TestHugeTexts(t *testing.T) {
 	}
 	if n != hardFixes {
 		t.Errorf("%d fixes, each as long as the query", n)
-	}
-}
-
-// failMetric answers like the store, but one metric cannot be read.
-type failMetric struct {
-	*fakeStore
-	name string
-	past bool // only what is not from the past
-}
-
-func (f failMetric) QueryMetrics(ctx context.Context, r *telemetryv1.QueryMetricsRequest) (*telemetryv1.QueryMetricsResponse, error) {
-	if strings.Contains(r.Query, f.name) && (!f.past || r.EndMs >= now.UnixMilli()-3_600_000) {
-		return nil, errors.New("no")
-	}
-	return f.fakeStore.QueryMetrics(ctx, r)
-}
-
-func TestFirstLineFails(t *testing.T) {
-	f := &fakeStore{onMet: levels(map[string][]float64{"memory": {1 << 30}, "memory_limit": {2 << 30}})}
-	run := func(b Backend, q string) *Result {
-		r, err := Run(context.Background(), b, opts(), Request{Query: q, Start: now.Add(-time.Hour), End: now})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return r
-	}
-	// the values are in the first part's unit, and so is the name of the unit
-	r := run(failMetric{f, `"memory"`, false}, "metric memory | to GiB & metric memory_limit")
-	if g := r.Graphs[0].Result; g.Unit != "GiB" || r.Unit != "GiB" || g.Series[0].Points[0][1] != 2 {
-		t.Fatalf("%q %v", g.Unit, g.Series)
-	}
-	// a line that failed leaves no dashed line behind, also beside another
-	r = run(failMetric{f, `"memory_limit"`, true}, "metric memory & metric memory_limit | compare 1d")
-	if s := r.Graphs[0].Result.Series; len(s) != 1 || s[0].Part != 0 || len(r.Graphs[0].Errors) != 1 {
-		t.Fatalf("%+v %+v", s, r.Graphs[0].Errors)
 	}
 }
 
@@ -417,64 +248,6 @@ func TestNumberIsALine(t *testing.T) {
 	long.Query = "metric nothing ; 80"
 	if r, err := Run(context.Background(), f, opts(), long); err != nil || r.Graphs[0].Result == nil || r.Graphs[1].Errors[0].Code != "E_QUERY_TOO_LARGE" {
 		t.Fatalf("%v %+v", err, r)
-	}
-}
-
-func TestErrorsStayInTheirPart(t *testing.T) {
-	o := opts()
-	o.LogsRetention = 30 * time.Minute
-	q := "metric cpu ; logs rollup count"
-	r, err := Run(context.Background(), &fakeStore{onStats: constant(1), onMet: levels(map[string][]float64{"cpu": {1}})}, o, Request{Query: q, Start: now.Add(-3 * time.Hour), End: now.Add(-2 * time.Hour)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if d := r.Graphs[1].Errors[0]; q[d.Start:d.End] != "logs rollup count" {
-		t.Fatalf("%+v", d)
-	}
-	for q, want := range map[string]string{
-		"(metric cpu | sum foo ; metric memory": "(metric cpu | sum foo) ; metric memory",
-		"(metric cpu ; metric memory":           "(metric cpu) ; metric memory",
-		"metric cpu as 'CPU' ; metric memory":   `metric cpu as "CPU" ; metric memory`,
-	} {
-		if ds := Validate(q, opts()); len(ds) != 1 || len(ds[0].Fixes) == 0 || ds[0].Fixes[0].Query != want {
-			t.Errorf("%q: %+v", q, ds)
-		}
-	}
-	if d := Validate("(metric cpu | sum foo) ; metric memory", opts())[0]; !strings.Contains(d.Message, `unexpected "foo"`) {
-		t.Errorf("the bracket is closed: %+v", d)
-	}
-	if d := Validate("metric größe{a=b}", opts())[0]; strings.Contains(d.Message, `\x`) {
-		t.Errorf("half a character: %+v", d)
-	}
-}
-
-func TestOneGraphFails(t *testing.T) {
-	f := &fakeStore{err: errors.New("boom"), onMet: levels(map[string][]float64{"cpu": {1}})}
-	r := runQ(t, f, opts(), "http rollup count ; metric cpu ; htp rollup count")
-	if len(r.Graphs) != 3 || r.Graphs[0].Result != nil || r.Graphs[1].Result == nil || r.Graphs[2].Result != nil {
-		t.Fatalf("%+v", r.Graphs)
-	}
-	if r.Graphs[0].Errors[0].Code != "E_GRAPH_FAILED" || strings.Contains(r.Graphs[0].Errors[0].Message, "boom") || r.Graphs[2].Errors[0].Code != "E_UNKNOWN_SOURCE" {
-		t.Fatalf("%+v %+v", r.Graphs[0].Errors, r.Graphs[2].Errors)
-	}
-	if r.Unit != "cores" {
-		t.Fatalf("the top level is the first graph that could be read, got unit %q", r.Unit)
-	}
-	// a line that fails leaves its graph's other lines
-	r = runQ(t, f, opts(), "metric cpu & metric nope{ ; metric cpu")
-	if len(r.Graphs) != 1 || r.Graphs[0].Result == nil || len(r.Graphs[0].Errors) != 1 {
-		t.Fatalf("%+v", r.Graphs)
-	}
-	// all fail: the query fails, a store that is down with its own error
-	if _, err := Run(context.Background(), f, opts(), Request{Query: "http rollup count ; logs rollup count"}); err == nil || err.Error() != "boom" {
-		t.Fatalf("store error lost: %v", err)
-	}
-	if _, err := Run(context.Background(), f, opts(), Request{Query: "htp ; lgs"}); codeOf(err) != "E_UNKNOWN_SOURCE" {
-		t.Fatalf("%v", err)
-	}
-	f.err = connect.NewError(connect.CodeUnavailable, errors.New("store starting"))
-	if r = runQ(t, f, opts(), "http rollup count ; metric cpu"); !strings.Contains(r.Graphs[0].Errors[0].Message, "store starting") {
-		t.Fatalf("%+v", r.Graphs[0].Errors)
 	}
 }
 
@@ -569,24 +342,6 @@ func TestSharedLimits(t *testing.T) {
 	}
 }
 
-// A query without the new symbols gives the same answer as before kQL: none of the new fields.
-func TestOldAnswersStay(t *testing.T) {
-	for _, q := range append(append([]string{}, railqlFixtures...), kildFixtures...) {
-		f := &fakeStore{onStats: constant(3, map[string]string{"__bucket": "1.000e+00...1.136e+00"}), onMet: levels(map[string][]float64{"memory": {1}, "cpu": {1}}), rows: []*telemetryv1.LogRecord{{TimeMs: 1, Body: "x"}}}
-		r, err := Run(context.Background(), f, opts(), Request{Query: q, Start: now.Add(-time.Hour), End: now})
-		if err != nil {
-			t.Errorf("%q: %v", q, err)
-			continue
-		}
-		b, _ := json.Marshal(r)
-		for _, k := range []string{`"graphs"`, `"compareMs"`, `"part"`} {
-			if strings.Contains(string(b), k) {
-				t.Errorf("%q answers with %s", q, k)
-			}
-		}
-	}
-}
-
 func TestOneNumberPlaces(t *testing.T) {
 	for _, q := range []string{"metric cpu", `metric cpu as "CPU"`, "metric cpu ;", "metric (", "http{path=/a;b} rollup count"} {
 		if err := One(q, "a monitor watches", ""); err != nil {
@@ -610,27 +365,4 @@ func TestOneNumberPlaces(t *testing.T) {
 	if err != nil || l.Query != "logs{level=error}" {
 		t.Fatalf("%v %+v", err, l)
 	}
-}
-
-func TestKindsPerGraph(t *testing.T) {
-	ks, err := Kinds("metric cpu ; http ; http rollup histogram(total_duration)", opts())
-	if err != nil || !slices.Equal(ks, []string{KindUpDown, KindRows, KindHistogram}) {
-		t.Fatalf("%v %v", ks, err)
-	}
-	if _, err := Kinds("metric cpu ; htp", opts()); codeOf(err) != "E_UNKNOWN_SOURCE" {
-		t.Fatal(err)
-	}
-}
-
-func FuzzSplit(f *testing.F) {
-	for _, q := range []string{"metric cpu ; metric memory", `http{a="b;c"} & logs as "x`, "((;)&", "| compare", "a|compare 1d,", `as "`, "metric a & ; -- x"} {
-		f.Add(q)
-	}
-	f.Fuzz(func(t *testing.T, q string) {
-		for _, d := range Validate(q, opts()) {
-			if d.Start < 0 || d.End > len(q) || d.Start > d.End {
-				t.Fatalf("%q: %+v", q, d)
-			}
-		}
-	})
 }

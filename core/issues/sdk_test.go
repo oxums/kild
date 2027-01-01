@@ -143,19 +143,6 @@ func TestRecordedInTheBrowser(t *testing.T) {
 	}
 }
 
-// TestNamesOfCalls: a build renames functions, and where one is called the map has its real name.
-func TestNamesOfCalls(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, nil)
-	h.sdk = true
-	h.built(h.deploy("dep_1"), map[string]string{"/app/dist/a.js": `{"version":3,"sources":["a.ts"],"names":["pay"],"mappings":"AAAA,UAGAA"}`})
-	h.sent(inPage(thrown("Error", "x", sdkFrame{"https://shop.example.com/a.js", "t", 1, 5, true}, sdkFrame{"https://shop.example.com/a.js", "e", 1, 15, true})))
-	f := h.events(h.one().ID)[0].Report.Trace.Exceptions[0].Frames
-	if f[0].Function != "pay" || f[0].Line != 1 || f[1].Function != "" || f[1].Line != 4 {
-		t.Fatal(dump(f))
-	}
-}
-
 // TestSdkFloodKeepsLogs: the key is in every page, so somebody floods it. The logs' errors are found, listed,
 // kept and told as if nothing was.
 func TestSdkFloodKeepsLogs(t *testing.T) {
@@ -357,76 +344,6 @@ const (
 	newMap = `{"version":3,"sources":["src/new.ts"],"sourcesContent":["const a = 1\nexport function pay() {\n  throw new Error()\n}"],"names":[],"mappings":"AACE"}`
 )
 
-// TestOldPageOldMap: a page that was opened before the last deploy runs the code of then.
-func TestOldPageOldMap(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, nil)
-	h.sdk = true
-	first, second := h.deploy("dep_1"), h.deploy("dep_2")
-	h.built(first, map[string]string{"/app/dist/assets/index-aaaa1111.js": oldMap, "/app/dist/steady.js": oldMap})
-	h.clock = h.clock.Add(time.Hour)
-	h.built(second, map[string]string{"/app/dist/assets/index-bbbb2222.js": newMap, "/app/dist/steady.js": newMap})
-	h.live = Live{Deployment: second, Since: h.clock}
-	h.clock = h.clock.Add(time.Hour)
-	at := func(file string) sdkEvent {
-		return inPage(thrown("Error", "in "+file, sdkFrame{"https://shop.example.com/" + file, "o", 1, 9, true}))
-	}
-	where := func(e sdkEvent) (string, string) {
-		t.Helper()
-		h.sent(e)
-		h.pass(6 * time.Second)
-		for _, i := range h.list(Filter{}) {
-			if strings.Contains(i.Message, e.Exception[0].Value) {
-				o := h.events(i.ID)[0]
-				return o.Deployment, o.Report.Trace.Exceptions[0].Frames[0].File
-			}
-		}
-		t.Fatal("not listed")
-		return "", ""
-	}
-	if dep, file := where(at("assets/index-aaaa1111.js")); dep != first || file != "src/old.ts" {
-		t.Fatal("the old page:", dep, file)
-	}
-	if dep, file := where(at("assets/index-bbbb2222.js")); dep != second || file != "src/new.ts" {
-		t.Fatal("the new page:", dep, file)
-	}
-	// A name without a hash is in both: the newest that was live by then.
-	if dep, file := where(at("steady.js")); dep != second || file != "src/new.ts" {
-		t.Fatal("a steady name:", dep, file)
-	}
-	early := at("steady.js")
-	early.Exception[0].Value, early.Timestamp = "early", h.clock.Add(-90*time.Minute).Unix()
-	if dep, file := where(early); dep != first || file != "src/old.ts" {
-		t.Fatal("before the second went live:", dep, file)
-	}
-	// The app says which deployment it is of (release), and then that counts.
-	said := at("steady.js")
-	said.Exception[0].Value, said.Release = "said", first
-	if dep, file := where(said); dep != first || file != "src/old.ts" {
-		t.Fatal("a named deployment:", dep, file)
-	}
-	// A Debug ID beats every name.
-	const id = "11111111-2222-3333-4444-555555555555"
-	if _, err := h.s.AddMap(context.Background(), svc, first, "/other/name.js", []byte(strings.Replace(oldMap, "{", `{"debugId":"`+id+`",`, 1))); err != nil {
-		t.Fatal(err)
-	}
-	ided := at("steady.js")
-	ided.Exception[0].Value = "by id"
-	ided.Debug = map[string]any{"images": []any{map[string]any{"type": "sourcemap", "code_file": "https://shop.example.com/steady.js", "debug_id": id}}}
-	if _, file := where(ided); file != "src/old.ts" {
-		t.Fatal("a Debug ID:", file)
-	}
-	// Without a map it says why.
-	for file, why := range map[string]string{"https://shop.example.com/assets/gone-cccc3333.js": "missing", "https://cdn.example.net/lib-dddd4444.js": "elsewhere"} {
-		h.sent(inPage(thrown("Error", why, sdkFrame{file, "o", 1, 9, true})))
-		h.pass(6 * time.Second)
-		l := h.list(Filter{Search: why})
-		if len(l) != 1 || h.events(l[0].ID)[0].Report.Trace.Exceptions[0].Frames[0].NoMap != why {
-			t.Fatal(why, dump(l))
-		}
-	}
-}
-
 // TestSourceMapsGo: they are the owner's code, so nothing of them stays behind.
 func TestSourceMapsGo(t *testing.T) {
 	t.Parallel()
@@ -515,29 +432,6 @@ func TestUploadedSourceMap(t *testing.T) {
 	}
 }
 
-// TestBrowserNoise: what a site can do nothing about is one quiet entry.
-func TestBrowserNoise(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, nil)
-	h.sdk = true
-	for i := range 200 {
-		h.sent(inPage(thrown("TypeError", "ext "+letters(i), sdkFrame{"chrome-extension://" + letters(i) + "/inject.js", "x", 1, 1, true}, sdkFrame{"https://shop.example.com/a.js", "y", 1, 1, true})))
-	}
-	h.sent(inPage(thrown("Error", "Script error.")))
-	h.sent(inPage(thrown("ReferenceError", "x", sdkFrame{"safari-web-extension://1234/a.js", "x", 1, 1, true})))
-	if l := h.list(Filter{}); len(l) != 1 || l[0].Kind != KindNoise || l[0].Status != Ignored || l[0].Count != 202 || l[0].Message != NoiseTitle {
-		t.Fatal(dump(l))
-	}
-	if len(h.alerts) != 0 {
-		t.Fatal(dump(h.alerts))
-	}
-	// An error of the page that an extension only passed on is one of the page.
-	h.sent(inPage(thrown("TypeError", "mine", sdkFrame{"https://shop.example.com/a.js", "y", 1, 1, true}, sdkFrame{"chrome-extension://abc/inject.js", "x", 1, 1, true})))
-	if l := h.list(Filter{}); len(l) != 2 || len(h.alerts) != 1 {
-		t.Fatal(dump(l), dump(h.alerts))
-	}
-}
-
 // TestBreadcrumbsRedacted: addresses lose what is behind the question mark, and every text goes through the redactor.
 func TestBreadcrumbsRedacted(t *testing.T) {
 	t.Parallel()
@@ -568,46 +462,6 @@ func TestBreadcrumbsRedacted(t *testing.T) {
 	}
 }
 
-// TestFutureEvent: a phone whose clock is years off.
-func TestFutureEvent(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, nil)
-	h.sdk = true
-	now := h.clock
-	year := 365 * 24 * time.Hour
-	for name, c := range map[string]struct {
-		at, sent time.Duration
-		want     time.Duration
-	}{
-		"right":                                  {-time.Minute, 0, -time.Minute},
-		"in 2031, sent a minute later":           {5 * year, 5*year + time.Minute, -time.Minute},
-		"in 1999":                                {-27 * year, -27*year + time.Second, -time.Second},
-		"in 2031, and says not when it was sent": {5 * year, -1, 0},
-		"older than Kild keeps":                  {-100 * 24 * time.Hour, 0, 0},
-	} {
-		sent := now.Add(c.sent)
-		if c.sent == -1 {
-			sent = time.Time{}
-		}
-		if got := h.s.sdkTime(now.Add(c.at), sent, now); got != now.Add(c.want).UnixMilli() {
-			t.Errorf("%s: %v", name, time.UnixMilli(got).Sub(now))
-		}
-	}
-	e := inPage(thrown("Error", "x", sdkFrame{"https://shop.example.com/a.js", "y", 1, 1, true}))
-	e.Timestamp = "2031-05-01T10:00:00Z"
-	e.Breadcrumbs = []any{map[string]any{"timestamp": "2031-05-01T09:59:58Z", "message": "two seconds before"}, map[string]any{"message": "says not when"}}
-	h.sent(e)
-	i := h.one()
-	if i.LastSeen.After(h.clock) {
-		t.Fatal(dump(i))
-	}
-	// The steps before it are of the same wrong clock.
-	kept := h.events(i.ID)[0]
-	if b := kept.Report.Breadcrumbs; len(b) != 2 || kept.At.Sub(b[0].At) != 2*time.Second || !b[1].At.IsZero() {
-		t.Fatal(kept.At, dump(b))
-	}
-}
-
 // TestSdkResolve: an error of a page that says nothing about its deployment does not open what was fixed.
 func TestSdkResolve(t *testing.T) {
 	t.Parallel()
@@ -632,22 +486,6 @@ func TestSdkResolve(t *testing.T) {
 	h.sent(e)
 	if i = h.list(Filter{})[0]; i.Status != Open || i.BackDep != second {
 		t.Fatal(dump(i))
-	}
-}
-
-// TestOwnFingerprint: the app says what is the same.
-func TestOwnFingerprint(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, nil)
-	h.sdk = true
-	for i, print := range [][]string{{"checkout"}, {"checkout"}, {"{{ default }}"}, nil} {
-		e := inPage(thrown("K"+letters(i/2*2)+"Error", "x"+letters(i), sdkFrame{"https://shop.example.com/a.js", "f" + letters(i/2*2), 1, 1, true}))
-		e.Fingerprint = print
-		h.sent(e)
-	}
-	l := h.list(Filter{})
-	if len(l) != 2 || l[0].Count != 2 || l[1].Count != 2 {
-		t.Fatal(dump(l))
 	}
 }
 

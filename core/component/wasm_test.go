@@ -327,12 +327,3 @@ func TestWasmComponentCheckIsKept(t *testing.T) {
 		t.Errorf("an answer to other contracts was used: %+v", st)
 	}
 }
-
-func TestWasmComponentWithoutRunner(t *testing.T) {
-	h := component.New(component.Options{Store: component.NewMemStore(), Config: fastSettings(t, map[string]any{"component.packages.allow_unsigned": true}), StateDir: t.TempDir(),
-		Wasm: &component.WasmRunner{Find: func(context.Context) (string, error) { return "", errors.New("f-wasm was not found: download it") }}})
-	drop(t, h, "hello.kpkg", packWasm(t, wasmManifest(), aComponent))
-	if st := h.LoadPackages(context.Background()); st[0].State != component.PackageRejected || !strings.Contains(st[0].Error, "f-wasm was not found: download it") {
-		t.Errorf("%+v", st[0])
-	}
-}

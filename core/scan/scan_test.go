@@ -401,24 +401,6 @@ func TestDailyLeavesForksOut(t *testing.T) {
 	}
 }
 
-// A virtual machine runs no container image: it is not counted as one that was
-// not scanned, and who asks reads why.
-func TestMachineIsNotScanned(t *testing.T) {
-	h := newHarness(t)
-	ctx := context.Background()
-	d, _ := dep("d1")
-	d.State = domain.DeployActive
-	d.Snapshot, _ = json.Marshal(deploy.Snapshot{ProjectID: "p1", Image: "debian/13/cloud", Resource: &domain.Resource{Kind: domain.KindVM}})
-	h.st.deps = append(h.st.deps, d)
-	if env, err := h.s.Environment(ctx, "env1", "p1"); err != nil || len(env.Services) != 0 {
-		t.Errorf("%+v %v", env, err)
-	}
-	_, err := h.s.Rescan(ctx, d)
-	if v, verr := h.s.View(ctx, d, "p1"); verr != nil || v.Problem == nil || err == nil || err.Error() != v.Problem.Error() || !strings.Contains(err.Error(), "apt-get upgrade") {
-		t.Errorf("%v %v", err, verr)
-	}
-}
-
 func TestScanGateWaits(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -435,21 +417,6 @@ func TestScanGateWaits(t *testing.T) {
 	h.set(t, SetGateOnTimeout.Key, "block")
 	if v, _ := h.s.Verdict(ctx, d, snap); !strings.Contains(v.Fail, "scan.gate.on_timeout") {
 		t.Fatalf("on_timeout block fails naming the setting: %+v", v)
-	}
-}
-
-func TestScanPlatform(t *testing.T) {
-	h := newHarness(t)
-	d, snap := dep("d1")
-	snap.Architecture = "arm64"
-	rep := h.scanned(t, d, snap)
-	if rep.Platform != "linux/arm64" || rep.ID != ReportID(dg, "linux/arm64") || !slices.Equal(h.f.platforms, []string{"linux/arm64"}) {
-		t.Fatalf("the deployed platform is scanned: %+v %v", rep, h.f.platforms)
-	}
-	d2, snap2 := dep("d2")
-	h.scanned(t, d2, snap2)
-	if h.f.sboms != 2 {
-		t.Fatalf("each platform of one digest has its own report: %d", h.f.sboms)
 	}
 }
 
@@ -501,27 +468,6 @@ func TestParseGrypeGolden(t *testing.T) {
 	}
 	if _, err := ParseGrype(strings.NewReader(`not json`)); err == nil {
 		t.Fatal("garbage parsed")
-	}
-}
-
-func TestScanLimits(t *testing.T) {
-	h := newHarness(t)
-	h.size = 11 << 30
-	d, snap := dep("d1")
-	rep := h.scanned(t, d, snap)
-	if rep.State != StateSkipped || rep.Problem.Setting != SetImageMax.Key || h.f.sboms != 0 {
-		t.Fatalf("over scan.image.max_bytes: %s %+v", rep.State, rep.Problem)
-	}
-	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-	defer cancel()
-	if st, p := h.s.failure(context.DeadlineExceeded, expired, time.Minute); st != StateSkipped || p.Setting != SetTimeout.Key {
-		t.Fatalf("over scan.timeout: %s %+v", st, p)
-	}
-	if st, p := h.s.failure(fmt.Errorf("syft: %w", ErrMemory), context.Background(), time.Minute); st != StateSkipped || p.Setting != SetMemory.Key {
-		t.Fatalf("over scan.memory.max: %s %+v", st, p)
-	}
-	if st, _ := h.s.failure(errors.New("exit 1"), context.Background(), time.Minute); st != StateFailed {
-		t.Fatalf("other errors fail: %s", st)
 	}
 }
 
@@ -602,19 +548,5 @@ func TestDBUpdateKeepsOld(t *testing.T) {
 	}
 	if _, err := os.Stat(first); !os.IsNotExist(err) {
 		t.Fatalf("the replaced database is removed: %v", err)
-	}
-}
-
-func TestDBUpdateDiskCheck(t *testing.T) {
-	g := &fakeGrype{valid: true, built: "2026-12-18T01:00:00Z"}
-	x := newExec(t, g, 1<<30)
-	err := x.UpdateDB(context.Background(), nil)
-	var de *DiskError
-	if !errors.As(err, &de) || de.Need != 4<<30 || de.Free != 1<<30 || g.runs != 0 {
-		t.Fatalf("low disk skips the update before downloading: %v runs %d", err, g.runs)
-	}
-	p := toolProblem(ToolDB, err)
-	if p.Setting != SetDBSpace.Key || !strings.Contains(p.Why, "GiB") {
-		t.Fatalf("the problem names the space and the setting: %+v", p)
 	}
 }

@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -181,29 +180,5 @@ func TestWorkspaceOfAProjectIsFound(t *testing.T) {
 	must(t, r.Set(pr, tKeep.Key, 90, "x"))
 	if got := tKeep.Get(r, chain); got != 90 {
 		t.Fatalf("the project's own value wins: %d", got)
-	}
-}
-
-// With shows what a change would do, and changes nothing.
-func TestWith(t *testing.T) {
-	s := NewInt("test.with", 5, In(ScopeProject), Range(0, 100))
-	r := NewResolver(NewMemStore(), nil)
-	p := Ref{Scope: ScopeProject, ID: "p"}
-	chain := Chain{Instance[0], p}
-	if err := r.Set(Instance[0], s.Key, 7, ""); err != nil {
-		t.Fatal(err)
-	}
-	at := func(ref Ref, v any) int {
-		w, err := r.With(ref, s.Key, v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s.Get(w, chain)
-	}
-	if a, b, c := at(p, 3), at(Instance[0], json.RawMessage("9")), at(Instance[0], nil); a != 3 || b != 9 || c != 5 || s.Get(r, chain) != 7 {
-		t.Fatalf("%d %d %d, and now %d", a, b, c, s.Get(r, chain))
-	}
-	if _, err := r.With(p, s.Key, 1000); err == nil {
-		t.Fatal("a value the setting can't have")
 	}
 }

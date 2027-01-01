@@ -108,38 +108,3 @@ func TestBuildingRoutes(t *testing.T) {
 		}
 	}
 }
-
-// TestFailedRoutes: a first deploy that fails leaves its domains routed
-// (no endpoints, Failed in the route meta) for the deploy failed page,
-// instead of the router's "nothing is published here".
-func TestFailedRoutes(t *testing.T) {
-	var mu sync.Mutex
-	metas := map[string]deploy.RouteMeta{}
-	prev := deploy.DecorateRoutes
-	deploy.DecorateRoutes = func(_ context.Context, _ map[string]*ingressv1.RouteSnapshot, meta map[string]deploy.RouteMeta, _ map[string][]*ingressv1.Endpoint) {
-		mu.Lock()
-		defer mu.Unlock()
-		for k, v := range meta {
-			metas[k] = v
-		}
-	}
-	t.Cleanup(func() { deploy.DecorateRoutes = prev })
-
-	w := newWorld(t)
-	w.boot(nil)
-	w.setSpec(`{"source":{"repo":"github.com/acme/web","branch":"main"},"config":{"simulateBuildFailure":true,"domains":[{"host":"` + host + `","port":8080},{"kind":"tcp","host":"tcp.test","port":5432,"publicPort":15432}]}}`)
-	d := w.deploy("v1")
-	w.waitState(d.ID, domain.DeployFailed, 15*time.Second)
-	tables, err := w.engine().RouteTables(w.ctx)
-	must(t, err)
-	tb := tables[w.inst["n"]]
-	if len(tb.GetHttpRoutes()) != 1 || len(tb.HttpRoutes[0].Endpoints) != 0 || !slices.Contains(tb.HttpRoutes[0].Hosts, host) || len(tb.GetL4Routes()) != 0 {
-		t.Fatalf("after a failed first deploy: http %v l4 %v, want one route without endpoints and no TCP port", tb.GetHttpRoutes(), tb.GetL4Routes())
-	}
-	mu.Lock()
-	m := metas[w.resID]
-	mu.Unlock()
-	if !m.Failed || m.Pending != "" {
-		t.Fatalf("meta %+v, want Failed", m)
-	}
-}

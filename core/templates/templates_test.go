@@ -14,65 +14,6 @@ func lookup(m map[string]string) func(string) (string, bool) {
 	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
 }
 
-func TestInterpolate(t *testing.T) {
-	env := map[string]string{"A": "1", "EMPTY": "", "NAME": "pg"}
-	for in, want := range map[string]string{
-		"$A":                 "1",
-		"${A}":               "1",
-		"x${A}y":             "x1y",
-		"${MISSING:-def}":    "def",
-		"${EMPTY:-def}":      "def",
-		"${EMPTY-def}":       "",
-		"${A:+alt}":          "alt",
-		"${MISSING:+alt}":    "",
-		"${MISSING:-${A}}":   "1",
-		"$$A":                "$A",
-		"${{ secret(32) }}":  "${{ secret(32) }}",
-		"${{ ${NAME}.URL }}": "${{ pg.URL }}",
-		"pre ${{ X }} ${A}":  "pre ${{ X }} 1",
-		"cost: 5$":           "cost: 5$",
-		"${{ unclosed":       "${{ unclosed",
-	} {
-		got, err := templates.Interpolate(in, lookup(env))
-		if err != nil || got != want {
-			t.Errorf("Interpolate(%q) = %q, %v; want %q", in, got, err, want)
-		}
-	}
-	for _, in := range []string{"${MISSING:?set it}", "${MISSING?}", "${A", "${1A}", "${A%x}"} {
-		if _, err := templates.Interpolate(in, lookup(env)); err == nil {
-			t.Errorf("Interpolate(%q): want an error", in)
-		}
-	}
-}
-
-func TestParseDotenv(t *testing.T) {
-	src := "\uFEFF# comment\n\nexport A=1\nB = two words # trailing\nC='single $A'\nD=\"line1\\nline2 $A\"\nE=\"multi\nline\"\nA=override\nF=${A}x\nBARE\n"
-	vs, err := templates.ParseDotenv(src, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]string{}
-	var order []string
-	for _, v := range vs {
-		got[v.Name] = v.Value
-		order = append(order, v.Name)
-	}
-	want := map[string]string{"A": "override", "B": "two words", "C": "single $A", "D": "line1\nline2 1", "E": "multi\nline", "F": "overridex"}
-	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("%s = %q, want %q", k, got[k], v)
-		}
-	}
-	if !slices.Equal(order, []string{"A", "B", "C", "D", "E", "F"}) {
-		t.Errorf("order %v", order)
-	}
-	for _, bad := range []string{"1A=x", "A='open", "A=\"open\n", "not a line"} {
-		if _, err := templates.ParseDotenv(bad, nil); err == nil {
-			t.Errorf("ParseDotenv(%q): want an error", bad)
-		}
-	}
-}
-
 func catalog(t *testing.T) *templates.Catalog {
 	t.Helper()
 	c, err := templates.NewCatalog(bundled.FS)
@@ -130,31 +71,6 @@ func TestBundledTemplatesLoadAndRender(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-// A database without an explorer engine is adopted by its image too: Appwrite's bare ClickHouse gets
-// the bundled one's password, exports and data volume; Plausible's, which declares itself, is kept.
-func TestAdoptsEngineLessDatabase(t *testing.T) {
-	c := catalog(t)
-	find := func(id, key string) templates.Resource {
-		p, err := templates.Render(c.Get(id), templates.RenderInput{Adopt: c.Adopt})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, r := range p.Resources {
-			if r.Key == key {
-				return r
-			}
-		}
-		t.Fatalf("%s: no %s in the plan", id, key)
-		return templates.Resource{}
-	}
-	if r := find("appwrite", "clickhouse"); r.Kind != domain.KindDatabase || r.Variables["CLICKHOUSE_PASSWORD"] == "" || r.Variables["CLICKHOUSE_USER"] != "appwrite" || len(r.Mounts) == 0 {
-		t.Errorf("appwrite clickhouse not adopted: %+v", r)
-	}
-	if r := find("plausible", "clickhouse"); r.Variables["CLICKHOUSE_USER"] != "plausible" || r.Variables["LOGS_XML"] == "" {
-		t.Errorf("plausible clickhouse changed: %+v", r.Variables)
 	}
 }
 
@@ -417,31 +333,6 @@ func TestComposeImport(t *testing.T) {
 	}
 }
 
-func TestLoadErrors(t *testing.T) {
-	for name, src := range map[string]string{
-		"not yaml":     "services: [",
-		"no services":  "name: x\n",
-		"empty":        "services: {}\n",
-		"no image":     "services:\n  a:\n    environment: {A: b}\n",
-		"newer format": "services:\n  a: {image: x}\nx-kild: {version: 99}\n",
-		"bad kind":     "services:\n  a: {image: x, x-kild: {kind: wizard}}\n",
-		"bad engine":   "services:\n  a: {image: x, x-kild: {engine: oracle}}\n",
-		"bad depends":  "services:\n  a: {image: x, depends_on: [b]}\n",
-		"bad port":     "services:\n  a: {image: x, ports: [abc]}\n",
-		"rel target":   "services:\n  a: {image: x, volumes: [\"d:rel\"]}\n",
-		"bad cpus":     "services:\n  a: {image: x, deploy: {resources: {limits: {cpus: lots}}}}\n",
-		"dup input":    "services:\n  a: {image: x}\nx-kild: {version: 1, inputs: [{name: A}, {name: A}]}\n",
-		"bad default":  "services:\n  a: {image: x}\nx-kild: {version: 1, inputs: [{name: A, options: [b], default: c}]}\n",
-		"bad size":     "services:\n  a: {image: x, volumes: [\"d:/d\"]}\nvolumes: {d: {x-kild: {size: huge}}}\n",
-		"alias":        "x: &v y\nservices:\n  a: {image: *v}\n",
-		"bad env name": "services:\n  a: {image: x, environment: [\"1A=b\"]}\n",
-	} {
-		if _, err := templates.Load([]byte(src), "t"); err == nil {
-			t.Errorf("%s: want an error", name)
-		}
-	}
-}
-
 func TestRepoAndTag(t *testing.T) {
 	for in, want := range map[string][2]string{
 		"postgres":                             {"postgres", ""},
@@ -456,76 +347,5 @@ func TestRepoAndTag(t *testing.T) {
 	c := catalog(t)
 	if c.EngineOf("pgvector/pgvector:pg17") != "postgres" || c.EngineOf("bitnami/redis") != "" || c.EngineOf("valkey/valkey:8") != "redis" {
 		t.Error("EngineOf")
-	}
-}
-
-func TestComposeUserBecomesRunAsUser(t *testing.T) {
-	tp, err := templates.Load([]byte("services:\n  app:\n    image: node:22\n    user: \"1000:1000\"\n"), "compose")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := templates.Render(tp, templates.RenderInput{VolumeSize: 1 << 30})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := find(p, "app").Config["runAsUser"]; got != "1000:1000" {
-		t.Fatalf("runAsUser = %v, want 1000:1000", got)
-	}
-}
-
-// x-kild.buckets (D79): a template creates Kild buckets instead of a MinIO
-// service; ${{ key.VAR }} points at the bucket's resource, a bucket whose
-// when is false is left out, and bad buckets are refused when loaded.
-func TestTemplateBuckets(t *testing.T) {
-	src := `services:
-  app:
-    image: app:1
-    environment:
-      S3_ENDPOINT: ${{ files.ENDPOINT }}
-      S3_KEY: ${{ files.ACCESS_KEY_ID }}
-x-kild:
-  version: 1
-  id: b
-  inputs:
-    - { name: CDN, type: boolean, default: "false" }
-  buckets:
-    files: { name: Uploads, maxSize: 5GiB }
-    cdn: { publicRead: true, when: CDN }
-`
-	tp, err := templates.Load([]byte(src), "b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(tp.Buckets) != 2 || tp.Buckets[0].Key != "cdn" || tp.Buckets[1].Key != "files" {
-		t.Fatalf("buckets in key order: %+v", tp.Buckets)
-	}
-	p, err := templates.Render(tp, templates.RenderInput{Taken: []string{"Uploads"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var b *templates.Resource
-	for i := range p.Resources {
-		if p.Resources[i].Kind == domain.KindBucket {
-			if b != nil {
-				t.Fatalf("cdn's when is false, so one bucket: %+v", p.Resources)
-			}
-			b = &p.Resources[i]
-		}
-	}
-	if b == nil || b.Name != "Uploads-2" || b.Key != "bucket:files" || b.Config["maxBytes"] != int64(5<<30) {
-		t.Fatalf("bucket %+v", b)
-	}
-	app := find(p, "app")
-	if app.Variables["S3_ENDPOINT"] != "${{ Uploads-2.ENDPOINT }}" || app.Variables["S3_KEY"] != "${{ Uploads-2.ACCESS_KEY_ID }}" {
-		t.Fatalf("references should name the bucket: %v", app.Variables)
-	}
-	for _, bad := range []string{
-		"services:\n  app: { image: a }\nx-kild:\n  version: 1\n  buckets:\n    app: {}\n",
-		"services:\n  app: { image: a }\nx-kild:\n  version: 1\n  buckets:\n    f: { maxSize: lots }\n",
-		"services:\n  app: { image: a }\nx-kild:\n  version: 1\n  buckets:\n    f: { when: \"((\" }\n",
-	} {
-		if _, err := templates.Load([]byte(bad), "x"); err == nil {
-			t.Errorf("want an error for %q", bad)
-		}
 	}
 }

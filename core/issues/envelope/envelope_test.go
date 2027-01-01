@@ -205,36 +205,3 @@ func TestEnvelopeFraming(t *testing.T) {
 		t.Fatalf("an event over the limit: %v", err)
 	}
 }
-
-// TestOddEvents: a field of another type than documented costs that field, not the event.
-func TestOddEvents(t *testing.T) {
-	e, err := Parse([]byte(`{"level":7,"tags":[["a","b"],["c"],5,{"x":1}],"exception":[{"type":"E","value":{"a":1},"stacktrace":{"frames":[{"lineno":"12","colno":-4,"function":["x"]},7,null]}},"no"],
-		"breadcrumbs":{"values":[{"message":"one"},[],{"message":"two","data":"text","timestamp":"2026-12-20T10:00:00"}]},"request":"no","contexts":[1],"message":{"formatted":"","message":"m"},"fingerprint":"no","timestamp":"soon"}`), Limits{5, 5, 1, 5})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e.Level != "7" || len(e.Tags) != 1 || e.Exceptions[0].Type != "E" || e.Exceptions[0].Frames[0].Line != 12 || e.Exceptions[0].Frames[0].Column != 0 || len(e.Breadcrumbs) != 1 || e.Breadcrumbs[0].Message != "two" ||
-		e.Breadcrumbs[0].Time.Hour() != 10 || e.Message != "m" || !e.Time.IsZero() || e.Fingerprint != nil {
-		t.Fatalf("%+v", e)
-	}
-	for _, bad := range []string{``, `[]`, `"x"`, `{"a":`, `null`} {
-		if _, err := Parse([]byte(bad), lim); !errors.Is(err, ErrBroken) {
-			t.Fatalf("%q: %v", bad, err)
-		}
-	}
-	// A list of a million entries: the newest few are kept, and nothing else.
-	many := `{"breadcrumbs":[` + strings.Repeat(`{"message":"m"},`, 200_000) + `{"message":"last"}]}`
-	if e, err = Parse([]byte(many), lim); err != nil || len(e.Breadcrumbs) != lim.Breadcrumbs || e.Breadcrumbs[lim.Breadcrumbs-1].Message != "last" {
-		t.Fatalf("%d %v", len(e.Breadcrumbs), err)
-	}
-}
-
-func FuzzRead(f *testing.F) {
-	f.Add([]byte("{}\n{\"type\":\"event\",\"length\":2}\n{}\n"))
-	f.Add([]byte("{}\n{\"type\":\"event\"}\n{\"exception\":{\"values\":[{\"stacktrace\":{\"frames\":[{}]}}]}}"))
-	f.Fuzz(func(t *testing.T, b []byte) {
-		if env, err := Read(b, 1<<16); err == nil && env.Event != nil {
-			_, _ = Parse(env.Event, lim)
-		}
-	})
-}

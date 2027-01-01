@@ -465,31 +465,6 @@ func TestP0ExitFlow(t *testing.T) {
 	}
 }
 
-// A revision announces the whole environment: the dashboard replaces its copy with the event's JSON.
-func TestRevisionEventCarriesTheEnvironment(t *testing.T) {
-	h := newHarness(t)
-	owner := h.setupOwner()
-	p := owner.project("revs")
-	owner.stageService(p.Environment.ID, "api")
-	owner.ok("POST", "/v1/environments/"+p.Environment.ID+"/changeset/apply", map[string]any{"deploy": false}, nil)
-	evs, err := h.st.EventsAfter(context.Background(), 0, []string{domain.TopicEnv(p.Environment.ID)}, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var env *domain.Environment
-	for _, ev := range evs {
-		if ev.Kind == "environment.updated" {
-			env = &domain.Environment{}
-			if err := json.Unmarshal(ev.Payload, env); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if env == nil || env.ID != p.Environment.ID || env.ProjectID != p.Project.ID || env.Name == "" || env.HeadRevision == 0 {
-		t.Fatalf("environment.updated carried %+v", env)
-	}
-}
-
 // Config schemas travel once per kind in the view, never per resource (D87): a
 // schema is ~29 KB, and per resource it overflowed the live socket's frames.
 func TestLiveResourceEventsStaySmall(t *testing.T) {

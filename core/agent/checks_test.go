@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,9 +20,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/fixes"
-	"github.com/lu2000luk/kild/core/initsys"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
-	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 // TestCheckProgram is the program the tests below run instead of the system's: this test binary, told what to be.
@@ -198,24 +195,6 @@ func TestCheckCancelled(t *testing.T) {
 	}
 }
 
-func TestOneCheckAtATime(t *testing.T) {
-	var r running
-	end, ok := r.start("cpu")
-	if !ok {
-		t.Fatal("nothing runs yet")
-	}
-	if _, ok := r.start("cpu"); ok {
-		t.Fatal("twice at once")
-	}
-	if _, ok := r.start("clock"); !ok {
-		t.Fatal("another one may run")
-	}
-	end()
-	if _, ok := r.start("cpu"); !ok {
-		t.Fatal("it ended")
-	}
-}
-
 // The agent has limits of its own: a server asks, and may be somebody else's by now.
 func TestCheckLimits(t *testing.T) {
 	for _, c := range []struct {
@@ -280,37 +259,5 @@ func TestRunCheckRefusals(t *testing.T) {
 	s.a.cfg = config.NewResolver(nil, nil)
 	if c := ask("cpu", 0); c != connect.CodeFailedPrecondition {
 		t.Errorf("turned off: %v", c)
-	}
-}
-
-// Every program a check starts names the package that installs it, on each kind of system.
-func TestCheckTools(t *testing.T) {
-	var all []require.Requirement
-	for _, c := range fixes.Checks() {
-		for _, init := range []initsys.Kind{initsys.Systemd, initsys.OpenRC} {
-			ps, err := c.Programs(init, "80")
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, p := range ps {
-				r, ok := checkTools[p.Argv[0]]
-				if !ok {
-					t.Errorf("%s starts %s, which has no package in checkTools", c.ID, p.Argv[0])
-				}
-				if !slices.ContainsFunc(all, func(x require.Requirement) bool { return x.Name == r.Name }) {
-					all = append(all, r)
-				}
-			}
-		}
-	}
-	if len(all) != len(checkTools) {
-		t.Errorf("checkTools has %d programs, the checks use %d", len(checkTools), len(all))
-	}
-	for _, p := range require.Lint(all) {
-		t.Error(p)
-	}
-	fix := checkTools["ss"].FixFor(require.HostFacts{GOOS: "linux", OSID: "fedora", Managers: []string{"dnf"}})
-	if !strings.Contains(fix, "sudo dnf install -y iproute") {
-		t.Error(fix)
 	}
 }

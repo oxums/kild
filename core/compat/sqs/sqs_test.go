@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,12 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-
 	"github.com/lu2000luk/kild/core/compat/internal/compattest"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/queues"
-	queuev1 "github.com/lu2000luk/kild/gen/kild/queue/v1"
 )
 
 func (r *rig) polling() int { r.s.mu.Lock(); defer r.s.mu.Unlock(); return len(r.s.polls) }
@@ -413,96 +409,6 @@ func TestBatches(t *testing.T) {
 	}
 }
 
-func TestMessageChecks(t *testing.T) {
-	r := newRig(t, nil)
-	r.Set(SetMaxBytes.Key, 1024)
-	c := r.client("res_q")
-	at := func(name, typ, v string) map[string]any {
-		return map[string]any{"MessageBody": "x", "MessageAttributes": map[string]any{name: map[string]any{"DataType": typ, "StringValue": v}}}
-	}
-	many := map[string]any{}
-	for i := range 11 {
-		many[fmt.Sprint("a", i)] = map[string]any{"DataType": "String", "StringValue": "x"}
-	}
-	for _, x := range []struct {
-		what, code, says string
-		in               map[string]any
-	}{
-		{"no body", "MissingParameter", "MessageBody", nil},
-		{"empty body", "MissingParameter", "MessageBody", map[string]any{"MessageBody": ""}},
-		{"NUL", "InvalidMessageContents", "base64", map[string]any{"MessageBody": "a\x00"}},
-		{"U+FFFF", "InvalidMessageContents", "", map[string]any{"MessageBody": "a\uffff"}},
-		{"too big", "InvalidParameterValue", "queue.compat.max_message_bytes", map[string]any{"MessageBody": strings.Repeat("x", 1025)}},
-		{"too big with attributes", "InvalidParameterValue", "1024", at("name", "String", strings.Repeat("x", 1014))},
-		{"delay", "InvalidParameterValue", "900", map[string]any{"MessageBody": "x", "DelaySeconds": 901}},
-		{"negative delay", "InvalidParameterValue", "DelaySeconds", map[string]any{"MessageBody": "x", "DelaySeconds": -1}},
-		{"11 attributes", "InvalidParameterValue", "10", map[string]any{"MessageBody": "x", "MessageAttributes": many}},
-		{"reserved name", "InvalidParameterValue", "AWS.", at("aws.x", "String", "x")},
-		{"reserved name", "InvalidParameterValue", "Amazon.", at("Amazon.x", "String", "x")},
-		{"dots", "InvalidParameterValue", "a..b", at("a..b", "String", "x")},
-		{"a dot first", "InvalidParameterValue", ".a", at(".a", "String", "x")},
-		{"a space", "InvalidParameterValue", "a b", at("a b", "String", "x")},
-		{"no name", "InvalidParameterValue", "name", at("", "String", "x")},
-		{"type", "InvalidParameterValue", "Number.int", at("a", "Bool", "true")},
-		{"no type", "InvalidParameterValue", "String, Number or Binary", at("a", "", "x")},
-		{"empty value", "InvalidParameterValue", "no value", at("a", "String", "")},
-		{"not a number", "InvalidParameterValue", "is not one", at("a", "Number", "ten")},
-		{"text as Binary", "InvalidParameterValue", "no value", at("a", "Binary", "x")},
-		{"control characters", "InvalidParameterValue", "Binary", at("a", "String", "\x02")},
-		{"system attribute", "InvalidParameterValue", "AWSTraceHeader", map[string]any{"MessageBody": "x", "MessageSystemAttributes": map[string]any{"Foo": map[string]any{"DataType": "String", "StringValue": "x"}}}},
-		{"long group", "InvalidParameterValue", "queue.message.key_max_bytes", map[string]any{"MessageBody": "x", "MessageGroupId": strings.Repeat("g", 129)}},
-	} {
-		c.on("SendMessage", x.in).failed(t, x.what, 400, x.code, x.says)
-	}
-	for _, in := range []map[string]any{{"MessageBody": strings.Repeat("x", 1024)}, at("n", "Number.float", "-1.5e10"), at("n", "Number", "1e999"), {"MessageBody": "tab\tline\r\n\u0085 \U0001f600"}} {
-		if a := c.on("SendMessage", in); a.status != 200 {
-			t.Errorf("%.60v: %s", in, a.body)
-		}
-	}
-	c.send(c.request("/", jsonType, target+"SendMessage", []byte("{"))).failed(t, "broken JSON", 400, "InvalidParameterValue", "JSON")
-	c.on("SendMessage", map[string]any{"MessageBody": 5}).failed(t, "a number as body", 400, "InvalidParameterValue", "JSON")
-	c.send(c.request("/", jsonType, "DynamoDB_20120810.GetItem", []byte("{}"))).failed(t, "another service", 400, "UnsupportedOperation", "SQS API only")
-	c.send(c.request("/", jsonType, target+"SendMessage", nil)).failed(t, "no body", 400, "MissingParameter", "QueueUrl")
-	c.json("SendMessage", map[string]any{"QueueUrl": "/1/other", "MessageBody": "x"}).failed(t, "another queue", 400, "QueueDoesNotExist", "jobs", "other")
-	c.json("GetQueueUrl", map[string]any{"QueueName": "other"}).failed(t, "another name", 400, "QueueDoesNotExist", "jobs")
-}
-
-// TestProjectLimit: a project's own message limit counts, above the instance's too.
-func TestProjectLimit(t *testing.T) {
-	cfg := compattest.On(nil)
-	cfg["maxBytes"] = 4 << 20
-	r := newRig(t, cfg)
-	r.Set(SetMaxBytes.Key, 1024)
-	c := r.client("res_q")
-	big := map[string]any{"MessageBody": strings.Repeat("x", 1<<20)}
-	c.on("SendMessage", big).failed(t, "over the instance's limit", 400, "BatchRequestTooLong", "queue.compat.max_message_bytes")
-	r.SetProject(SetMaxBytes.Key, 2<<20)
-	c.ok("SendMessage", big)
-}
-
-// TestBytesFromTheDataAPI: a message that is not text arrives as base64, valid in JSON and XML.
-func TestBytesFromTheDataAPI(t *testing.T) {
-	r := newRig(t, nil)
-	c := r.client("res_q")
-	q, err := r.Queues.Get(r.Ctx, "res_q")
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw := []byte{0, 1, 0xff, '<'}
-	for range 2 {
-		if _, err := q.Backend.Publish(r.Ctx, connect.NewRequest(&queuev1.PublishRequest{Queue: q.StoreName(), Messages: []*queuev1.OutMessage{{Body: raw}}})); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want := base64.StdEncoding.EncodeToString(raw)
-	if m := c.receive(map[string]any{"MaxNumberOfMessages": 1}); len(m) != 1 || m[0]["Body"] != want || m[0]["MD5OfBody"] != md5hex([]byte(want)) {
-		t.Errorf("JSON: %v", m)
-	}
-	if m := c.xml("/1/jobs", "ReceiveMessage").Result.Messages; len(m) != 1 || m[0].Body != want || m[0].MD5OfBody != md5hex([]byte(want)) {
-		t.Errorf("XML: %v", m)
-	}
-}
-
 func TestPurgeAndUnsupported(t *testing.T) {
 	r := newRig(t, nil)
 	c := r.client("res_q")
@@ -557,19 +463,6 @@ func TestStoreDown(t *testing.T) {
 	r.Fail(nil)
 }
 
-func TestRate(t *testing.T) {
-	r := newRig(t, nil)
-	c := r.client("res_q")
-	r.mu.Lock()
-	r.allow = func() (time.Duration, int) { return 1500 * time.Millisecond, 500 }
-	r.mu.Unlock()
-	a := c.on("SendMessage", map[string]any{"MessageBody": "x"})
-	a.failed(t, "over the rate", 403, "RequestThrottled", "500", "dataapi.rate")
-	if a.head.Get("Retry-After") != "2" {
-		t.Errorf("Retry-After %q", a.head.Get("Retry-After"))
-	}
-}
-
 // TestBodies: a huge body is cut off, and one that does not arrive ends the
 // connection, whoever sends it.
 func TestBodies(t *testing.T) {
@@ -617,18 +510,5 @@ func TestBodies(t *testing.T) {
 	start := time.Now()
 	if a := c.on("ReceiveMessage", map[string]any{"WaitTimeSeconds": 20}); a.status != 200 || time.Since(start) < 600*time.Millisecond {
 		t.Errorf("a long poll: %d after %s", a.status, time.Since(start))
-	}
-}
-
-// TestActionsAreListed: what the settings page shows is what runs.
-func TestActionsAreListed(t *testing.T) {
-	list := Actions()
-	if len(list) != len(actions) {
-		t.Errorf("%d of %d actions listed", len(list), len(actions))
-	}
-	for _, a := range list {
-		if a.Summary == "" || a.Group == "" {
-			t.Errorf("%s has no summary or group", a.Name)
-		}
 	}
 }

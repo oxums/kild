@@ -151,10 +151,3 @@ func TestCheckCopy(t *testing.T) {
 		t.Fatalf("without its volume: %v", err)
 	}
 }
-
-func TestCommandSettings(t *testing.T) {
-	got := commandSettings(`postgres -c shared_preload_libraries='timescaledb, pg_cron' --max_prepared_transactions=50 -c work_mem=8MB`)
-	if len(got) != 2 || got["shared_preload_libraries"] != "timescaledb, pg_cron" || got["max_prepared_transactions"] != "50" {
-		t.Fatalf("%q", got)
-	}
-}

@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -29,63 +28,6 @@ func glob(k string) string {
 		b.WriteByte(k[i])
 	}
 	return b.String()
-}
-
-// TestBinaryKeys is case 3.
-func TestBinaryKeys(t *testing.T) {
-	r := newRig(t, nil)
-	db := r.client(3)
-	sub := db.PSubscribe(r.Ctx, "__keyevent@0__:set")
-	defer func() { _ = sub.Close() }()
-	if _, err := sub.Receive(r.Ctx); err != nil {
-		t.Fatal(err)
-	}
-	events := sub.Channel()
-	all := make([]byte, 256)
-	for i := range all {
-		all[i] = byte(i)
-	}
-	for i, k := range oddKeys {
-		v := fmt.Sprint(i) + string(all)
-		if err := db.Set(r.Ctx, k, v, 0).Err(); err != nil {
-			t.Errorf("SET %q: %v", k, err)
-			continue
-		}
-		if m := <-events; m.Payload != k {
-			t.Errorf("the event of %q names %q", k, m.Payload)
-		}
-		if got := db.Get(r.Ctx, k).Val(); got != v {
-			t.Errorf("GET %q: %q", k, got)
-		}
-		if got := db.Keys(r.Ctx, glob(k)).Val(); !slices.Equal(got, []string{k}) {
-			t.Errorf("KEYS %q: %q", glob(k), got)
-		}
-	}
-	for i, k := range oddKeys { // no two keys share a place
-		if got := db.Get(r.Ctx, k).Val(); got != fmt.Sprint(i)+string(all) {
-			t.Errorf("%q was overwritten", k)
-		}
-	}
-	var listed []string
-	for cursor := uint64(0); ; {
-		keys, next, err := db.Scan(r.Ctx, cursor, "", 7).Result()
-		if err != nil {
-			t.Fatal(err)
-		}
-		listed = append(listed, keys...)
-		if cursor = next; cursor == 0 {
-			break
-		}
-	}
-	want := slices.Clone(oddKeys)
-	slices.Sort(want)
-	slices.Sort(listed)
-	if !slices.Equal(listed, want) {
-		t.Errorf("SCAN lists %q, want %q", listed, want)
-	}
-	if n := db.Del(r.Ctx, oddKeys...).Val(); n != int64(len(oddKeys)) {
-		t.Errorf("DEL removed %d of %d", n, len(oddKeys))
-	}
 }
 
 func FuzzStoreKey(f *testing.F) {

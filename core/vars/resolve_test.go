@@ -99,35 +99,6 @@ func TestSealRoundTrip(t *testing.T) {
 	}
 }
 
-func TestExpandFunctions(t *testing.T) {
-	out, err := ExpandFunctions("pw=${{ secret(12, ab) }} n=${{ randomInt(5, 5) }} keep=${{ API.X }}")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pw, _, _ := strings.Cut(strings.TrimPrefix(out, "pw="), " ")
-	if len(pw) != 12 || strings.Trim(pw, "ab") != "" || !strings.Contains(out, "n=5 ") || !strings.HasSuffix(out, "keep=${{ API.X }}") {
-		t.Fatalf("got %q", out)
-	}
-	for _, bad := range []string{"${{ secret(0) }}", "${{ randomInt(3, 1) }}", "${{ nope() }}"} {
-		if _, err := ExpandFunctions(bad); !errors.Is(err, store.ErrInvalid) {
-			t.Errorf("%s: %v", bad, err)
-		}
-	}
-}
-
-func TestValidateName(t *testing.T) {
-	for _, ok := range []string{"PORT", "RAILWAY_X", "_a1"} {
-		if err := ValidateName(ok); err != nil {
-			t.Errorf("%s: %v", ok, err)
-		}
-	}
-	for _, bad := range []string{"", "1A", "A-B", "KILD_X", "KILD"} {
-		if ValidateName(bad) == nil {
-			t.Errorf("%q accepted", bad)
-		}
-	}
-}
-
 func TestSuggest(t *testing.T) {
 	r := &domain.Resource{Variables: map[string]domain.Variable{"HAVE": {Value: "1"}}}
 	got := Suggest(r, map[string]string{

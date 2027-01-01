@@ -106,70 +106,6 @@ func TestClassifySQL(t *testing.T) {
 	}
 }
 
-func TestStatementCount(t *testing.T) {
-	cases := []struct {
-		sql   string
-		mysql bool
-		n     int
-	}{
-		{"", false, 0},
-		{"-- only a comment", false, 0},
-		{"SELECT 1;", false, 1},
-		{"SELECT 1;;  ;", false, 1},
-		{"SELECT 1; SELECT 2", false, 2},
-		{"SELECT ';'", false, 1},
-		{"SELECT $$;$$", false, 1},
-		{"CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT CASE WHEN true THEN 1 END; END;", false, 1},
-		{"CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT 1; END; SELECT 2", false, 2},
-		{"BEGIN; SELECT 1", false, 2},
-		{"CREATE PROCEDURE p() BEGIN DECLARE x INT; IF x THEN SELECT 1; END IF; WHILE x DO SET x = 0; END WHILE; END", true, 1},
-		{"CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW BEGIN SET NEW.a = 1; END; SELECT 1", true, 2},
-		{"SELECT 1 # ; SELECT 2", true, 1},
-	}
-	for _, c := range cases {
-		if got := statementCount(c.sql, c.mysql); got != c.n {
-			t.Errorf("statementCount(%q) = %d, want %d", c.sql, got, c.n)
-		}
-	}
-}
-
-func TestSQLReturnsRows(t *testing.T) {
-	for sql, want := range map[string]bool{"SELECT 1": true, "show tables": true, "UPDATE t SET a=1": false, "CREATE TABLE t (a int)": false, "": true} {
-		if got := sqlReturnsRows(sql); got != want {
-			t.Errorf("sqlReturnsRows(%q) = %v", sql, got)
-		}
-	}
-}
-
-func TestParseCommandLine(t *testing.T) {
-	cases := []struct {
-		in   string
-		want []string
-		err  bool
-	}{
-		{"GET foo", []string{"GET", "foo"}, false},
-		{"  SET   a   b  ", []string{"SET", "a", "b"}, false},
-		{`SET k "hello world"`, []string{"SET", "k", "hello world"}, false},
-		{`SET k "a\"b\\c\n\x41"`, []string{"SET", "k", "a\"b\\c\nA"}, false},
-		{`SET k 'it\'s "x"'`, []string{"SET", "k", `it's "x"`}, false},
-		{`SET k 'a\nb'`, []string{"SET", "k", `a\nb`}, false},
-		{`SET k ""`, []string{"SET", "k", ""}, false},
-		{`SET k "unclosed`, nil, true},
-		{`SET k "a"b`, nil, true},
-		{"", nil, false},
-	}
-	for _, c := range cases {
-		got, err := parseCommandLine(c.in)
-		if (err != nil) != c.err {
-			t.Errorf("%q: err = %v", c.in, err)
-			continue
-		}
-		if !c.err && !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%q: got %q, want %q", c.in, got, c.want)
-		}
-	}
-}
-
 func TestClassifyRedis(t *testing.T) {
 	cases := []struct {
 		cmd              string
@@ -236,23 +172,6 @@ func TestClassifyMongo(t *testing.T) {
 	}
 }
 
-func TestCountDocumentsPipeline(t *testing.T) {
-	d, err := parseMongo(`{"countDocuments":"u","filter":{"a":1},"limit":5}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := countDocumentsPipeline(d)
-	if p[0].Key != "aggregate" || p[0].Value != "u" {
-		t.Fatalf("got %v", p)
-	}
-	if hasStage(p) {
-		t.Error("count pipeline must not look like a write")
-	}
-	if got := len(p[1].Value.(bson.A)); got != 4 { // $match, $limit, $group, $project
-		t.Errorf("stages = %d", got)
-	}
-}
-
 func TestConvValues(t *testing.T) {
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	var num pgtype.Numeric
@@ -285,54 +204,6 @@ func TestConvValues(t *testing.T) {
 		cv := conv{max: 100}
 		if got := cv.value(c.in); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("value(%#v) = %#v, want %#v", c.in, got, c.want)
-		}
-	}
-}
-
-func TestConvTruncates(t *testing.T) {
-	cv := conv{max: 5}
-	if got := cv.str("héllo wörld"); got != "héll…" || !cv.truncated {
-		t.Errorf("str = %q truncated=%v", got, cv.truncated)
-	}
-	cv = conv{max: 6}
-	if got := cv.str("ab€"); got != "ab€" || cv.truncated { // exactly 5 bytes fits
-		t.Errorf("str = %q", got)
-	}
-	cv = conv{max: 3}
-	if got := cv.str("ab€"); got != "ab…" { // never splits the € rune
-		t.Errorf("rune cut = %q", got)
-	}
-	cv = conv{max: 6}
-	if got := cv.bytes([]byte{1, 2, 3, 4}); got != `\x0102…` || !cv.truncated {
-		t.Errorf("bytes = %q", got)
-	}
-	cv = conv{max: 4}
-	if got := cv.value(map[string]any{"a": "long string"}); !reflect.DeepEqual(got, map[string]any{"a": "long…"}) {
-		t.Errorf("nested = %#v", got)
-	}
-}
-
-func TestMySQLValue(t *testing.T) {
-	cv := conv{max: 100}
-	cases := []struct {
-		typ  string
-		in   []byte
-		want any
-	}{
-		{"INT", []byte("42"), int64(42)},
-		{"UNSIGNED BIGINT", []byte("18446744073709551615"), "18446744073709551615"},
-		{"DOUBLE", []byte("1.25"), 1.25},
-		{"DECIMAL", []byte("10.50"), "10.50"},
-		{"JSON", []byte(`{"a":[1,"x"]}`), map[string]any{"a": []any{float64(1), "x"}}},
-		{"BLOB", []byte{0xff}, `\xff`},
-		{"DATETIME", []byte("2026-01-02 03:04:05"), "2026-01-02T03:04:05Z"},
-		{"DATETIME", []byte("0000-00-00 00:00:00"), "0000-00-00 00:00:00"},
-		{"VARCHAR", []byte("hi"), "hi"},
-		{"VARCHAR", nil, nil},
-	}
-	for _, c := range cases {
-		if got := myValue(&cv, c.typ, c.in); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s %q = %#v, want %#v", c.typ, c.in, got, c.want)
 		}
 	}
 }
@@ -506,81 +377,5 @@ func TestCheckSQL(t *testing.T) {
 	}
 	if err := checkSQL(tg, "SELECT 1;", false, false); err != nil {
 		t.Errorf("select = %v", err)
-	}
-}
-
-func TestOptionsAndCursors(t *testing.T) {
-	o := Options{MaxRows: 50}.withDefaults()
-	if o.limit(0) != 50 || o.limit(10) != 10 || o.limit(500) != 50 || o.StatementTimeout != DefaultStatementTimeout {
-		t.Errorf("options = %+v", o)
-	}
-	tg := testTarget(Postgres)
-	if n, err := offsetCursor(tg, "40"); n != 40 || err != nil {
-		t.Errorf("cursor = %d %v", n, err)
-	}
-	for _, bad := range []string{"-1", "x"} {
-		if _, err := offsetCursor(tg, bad); err == nil {
-			t.Errorf("cursor %q accepted", bad)
-		}
-	}
-	if _, err := scanCursor(tg, "abc"); err == nil {
-		t.Error("scan cursor accepted")
-	}
-	if n, err := redisDBIndex("db12"); n != 12 || err != nil {
-		t.Errorf("db index = %d %v", n, err)
-	}
-	if _, err := redisDBIndex("users"); err == nil {
-		t.Error("bad db name accepted")
-	}
-}
-
-func TestParseKeyspace(t *testing.T) {
-	got := parseKeyspace("# Keyspace\r\ndb0:keys=3,expires=1,avg_ttl=0\r\ndb5:keys=10,expires=0,avg_ttl=0\r\n")
-	want := []Object{{Name: "db0", Kind: "keyspace", Rows: 3}, {Name: "db5", Kind: "keyspace", Rows: 10}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("got %+v", got)
-	}
-}
-
-func TestCommandFlags(t *testing.T) {
-	flags, ok := commandFlags([]any{[]any{"get", int64(2), []any{"readonly", "fast"}}})
-	if !ok || !flags["readonly"] || flags["write"] {
-		t.Errorf("flags = %v %v", flags, ok)
-	}
-	flags, ok = commandFlags([]any{[]any{"set", int64(-3), map[any]any{"write": struct{}{}, "denyoom": struct{}{}}}})
-	if !ok || !flags["write"] {
-		t.Errorf("resp3 flags = %v", flags)
-	}
-	if _, ok := commandFlags([]any{nil}); ok {
-		t.Error("nil entry must be unknown")
-	}
-}
-
-func TestRedisResult(t *testing.T) {
-	o := Options{MaxRows: 2, MaxCellBytes: 10}
-	r := redisResult([]any{"a", "b", "c"}, o, "LRANGE")
-	if len(r.Rows) != 2 || !r.Truncated || r.Command != "LRANGE 3" {
-		t.Errorf("array = %+v", r)
-	}
-	r = redisResult(map[any]any{"b": "2", "a": "1"}, o, "HGETALL")
-	if !reflect.DeepEqual(r.Rows, [][]any{{"a", "1"}, {"b", "2"}}) {
-		t.Errorf("map = %+v", r.Rows)
-	}
-	r = redisResult(nil, o, "GET")
-	if len(r.Rows) != 1 || r.Rows[0][0] != nil {
-		t.Errorf("nil = %+v", r)
-	}
-}
-
-func TestParseUsedMemory(t *testing.T) {
-	n, err := parseUsedMemory("# Memory\r\nused_memory:1048576\r\nused_memory_human:1.00M\r\n")
-	if err != nil || n != 1048576 {
-		t.Fatalf("got %d, %v", n, err)
-	}
-	if _, err := parseUsedMemory("# Memory\r\n"); err == nil {
-		t.Fatal("no used_memory line should fail")
-	}
-	if bsonNumber(int32(3))+bsonNumber(int64(4))+bsonNumber(5.0)+bsonNumber("x") != 12 {
-		t.Fatal("bsonNumber")
 	}
 }

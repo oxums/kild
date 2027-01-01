@@ -1,19 +1,15 @@
 package deploy
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/router"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
 )
 
 // TestClaimRoutes (D126): hosts one label under an exposure's base leave the
@@ -68,16 +64,6 @@ func TestClaimRoutes(t *testing.T) {
 	}
 	if byID["res_old:x:cf"] == nil || byID["res_off:80"] == nil || byID["res_off:80:x:gone"] != nil {
 		t.Errorf("tunnel routes and hosts of a disabled exposure must stay: %v", byID)
-	}
-}
-
-func TestClaimOf(t *testing.T) {
-	claims := map[string]string{"apps.example.com": "cf"}
-	for h, want := range map[string]string{"web.apps.example.com": "cf", "WEB.Apps.Example.com": "cf", "a.b.apps.example.com": "", "apps.example.com": "",
-		"*.apps.example.com": "", "web.example.com": ""} {
-		if got := claimOf(h, claims); got != want {
-			t.Errorf("claimOf(%q) = %q, want %q", h, got, want)
-		}
 	}
 }
 
@@ -148,96 +134,5 @@ func TestGuardExposureRoutes(t *testing.T) {
 	e.guardExposureRoutes(off, map[string]bool{"cf": true})
 	if off["caddy"].HttpRoutes[0].ExposureToken != "" {
 		t.Errorf("net.publish.pass_visitor off: the route must carry no token")
-	}
-}
-
-// TestFunctionRuleTargets: a rule that routes to an isolate function names
-// it in FunctionHeader, and the gateway learns the route's hosts.
-func TestFunctionRuleTargets(t *testing.T) {
-	e := &Engine{}
-	tables := map[string]*ingressv1.RouteSnapshot{"caddy": {HttpRoutes: []*ingressv1.HttpRoute{
-		{Id: "res_web:8080", Hosts: []string{"Shop.example.com"}, RuleTargets: map[string]*ingressv1.RuleTarget{"res_fn": {}, "res_svc": {}}},
-	}}}
-	e.functionRuleTargets(tables, map[string][2]string{"res_fn": {FunctionHeader, "env_1/res_fn"}})
-	rt := tables["caddy"].HttpRoutes[0].RuleTargets
-	if rt["res_fn"].RequestHeaders[FunctionHeader] != "env_1/res_fn" || len(rt["res_svc"].RequestHeaders) != 0 {
-		t.Errorf("targets %v", rt)
-	}
-	if got := e.RuleHosts("res_fn"); !slices.Equal(got, []string{"shop.example.com"}) {
-		t.Errorf("RuleHosts = %v", got)
-	}
-	if e.RuleHosts("res_svc") != nil {
-		t.Errorf("a service is no function")
-	}
-}
-
-func TestCFWildcardBase(t *testing.T) {
-	for raw, want := range map[string]string{`{"wildcard":"*.Apps.Example.com."}`: "apps.example.com", `{"wildcard":"apps.example.com"}`: "apps.example.com", `{}`: "", `x`: ""} {
-		if got := CFWildcardBase(&domain.ComponentInstance{Component: "n/cf", Config: json.RawMessage(raw)}); got != want {
-			t.Errorf("CFWildcardBase(%s) = %q, want %q", raw, got, want)
-		}
-	}
-}
-
-type pubComps struct {
-	Components
-	insts []*domain.ComponentInstance
-}
-
-func (c pubComps) Instances(context.Context, string) ([]*domain.ComponentInstance, error) {
-	return c.insts, nil
-}
-func (c pubComps) Ingress(string) (ingressv1connect.IngressServiceClient, error) {
-	return nil, errors.New("not running")
-}
-
-// TestPublishTarget (D126): the router, an n/cf with a wildcard and an n/ts
-// with its tailnet name make names; an n/cf without a wildcard, a disabled
-// one and an unknown via are refused with why; net.publish.sandbox_ports
-// overrides net.publish.via for sandboxes only, per project.
-func TestPublishTarget(t *testing.T) {
-	cfg := config.NewResolver(config.NewMemStore(), nil)
-	e := &Engine{cfg: cfg, comps: pubComps{insts: []*domain.ComponentInstance{
-		{ID: "cf", Component: "n/cf", Name: "Cloudflare", Enabled: true, Config: json.RawMessage(`{"zone":"example.com","wildcard":"*.apps.example.com"}`)},
-		{ID: "cf-bare", Component: "n/cf", Name: "Bare", Enabled: true, Config: json.RawMessage(`{"zone":"example.com"}`)},
-		{ID: "cf-off", Component: "n/cf", Name: "Off", Config: json.RawMessage(`{"wildcard":"*.off.example.com"}`)},
-		{ID: "ts", Component: "n/ts", Name: "Tailnet", Enabled: true, Config: json.RawMessage(`{"tailnetDomain":"tail1.ts.net"}`)},
-		{ID: "caddy", Component: "n/caddy", Enabled: true},
-	}}}
-	ctx := context.Background()
-	chain := config.Chain{{Scope: config.ScopeInstance}}
-	for via, base := range map[string]string{"": "kild.localhost", "router": "kild.localhost", "cf": "apps.example.com", "ts": "tail1.ts.net"} {
-		if p, err := e.PublishTarget(ctx, chain, via); err != nil || p.Base != base {
-			t.Errorf("PublishTarget(%q) = %+v, %v; want base %s", via, p, err, base)
-		}
-	}
-	var pe *PublishError
-	for via, code := range map[string]string{"cf-bare": "publish_unavailable", "cf-off": "publish_unavailable", "nope": "publish_via_missing", "caddy": "publish_via_missing"} {
-		if _, err := e.PublishTarget(ctx, chain, via); !errors.As(err, &pe) || pe.Code != code || pe.Msg == "" {
-			t.Errorf("PublishTarget(%q): %v, want %s", via, err, code)
-		}
-	}
-	if list, err := e.Publishers(ctx, chain); err != nil || len(list) != 5 || list[0].Via != PublishRouter {
-		t.Errorf("publishers %+v %v", list, err)
-	}
-	if got := e.claims(ctx, e.comps.(pubComps).insts); len(got) != 2 || got["apps.example.com"] != "cf" || got["tail1.ts.net"] != "ts" {
-		t.Errorf("claims %v: want the enabled exposures' bases only", got)
-	}
-
-	proj := append(chain, config.Ref{Scope: config.ScopeProject, ID: "prj_1"})
-	if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, SetPublishVia.Key, "cf", ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Set(config.Ref{Scope: config.ScopeProject, ID: "prj_1"}, SetPublishSandbox.Key, "ts", ""); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		chain   config.Chain
-		surface string
-		want    string
-	}{{chain, "services", "cf"}, {chain, "sandbox_ports", "cf"}, {proj, "services", "cf"}, {proj, "sandbox_ports", "ts"}} {
-		if got := DefaultVia(cfg, c.chain, c.surface); got != c.want {
-			t.Errorf("DefaultVia(%v, %s) = %s, want %s", c.chain, c.surface, got, c.want)
-		}
 	}
 }

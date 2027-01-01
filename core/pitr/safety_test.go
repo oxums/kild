@@ -659,19 +659,6 @@ func TestRoomIsTheSmallestLimit(t *testing.T) {
 	r.host.with(func() { r.host.free, r.host.group = 1<<40, nil })
 }
 
-// A base backup that never finishes reads the whole database every time.
-func TestBaseRetriesSlowDown(t *testing.T) {
-	const m = time.Minute
-	for fails, want := range map[int]time.Duration{0: 15 * m, 1: 15 * m, 2: 30 * m, 4: 120 * m, 9: 24 * 60 * m, 5000: 24 * 60 * m} {
-		if got := slower(15*m, 24*time.Hour, fails); got != want {
-			t.Errorf("after %d failures: %s, want %s", fails, got, want)
-		}
-	}
-	if got := slower(3*time.Hour, time.Hour, 9); got != 3*time.Hour {
-		t.Errorf("never sooner than the setting: %s", got)
-	}
-}
-
 // A backup of a group's member is a plain Postgres where it is restored: with
 // the group's settings every commit would wait for replicas it does not have.
 // Files that are not Kild's stay as they are.

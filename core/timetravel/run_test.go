@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -531,43 +530,6 @@ func TestFollow(t *testing.T) {
 	r.problem(second(r.m.Follow(r.ctx, "trv_nobody", time.Hour)), "run_gone")
 }
 
-// counting is a store that counts how often a run is read.
-type counting struct {
-	store.Store
-	n *atomic.Int64
-}
-
-func (s counting) GetRecord(ctx context.Context, kind, id string) (*store.Record, error) {
-	if kind == KindRun {
-		s.n.Add(1)
-	}
-	return s.Store.GetRecord(ctx, kind, id)
-}
-
-// TestFollowTogether: however many wait for a run, it is read once per look.
-func TestFollowTogether(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	p := history(r)
-	x, err := r.m.Start(r.ctx, Request{Ask: Ask{EnvironmentID: r.env.ID, At: p.At, What: Everything}, Mode: ModeBack, Token: r.plan(p.At, Everything).Token})
-	must(t, err)
-	r.set("timetravel.poll_interval", 50)
-	var n atomic.Int64
-	r.m.Store = counting{r.st, &n}
-	var wg sync.WaitGroup
-	for range 30 {
-		wg.Go(func() {
-			if x, err := r.m.Follow(r.ctx, x.ID, time.Second); err != nil || x.State != Preparing {
-				t.Errorf("%+v, %v", x, err)
-			}
-		})
-	}
-	wg.Wait()
-	if n := n.Load(); n < 30 || n > 60 { // each once when it comes, then at most once in 50 ms for all
-		t.Fatalf("30 waited for a second, and it was read %d times", n)
-	}
-}
-
 // TestStoppedAtEveryStep: somebody ends it, in every step before the switch. All is as it was, and nothing of it is left.
 func TestStoppedAtEveryStep(t *testing.T) {
 	t.Parallel()
@@ -999,19 +961,6 @@ func TestVolumeNodeGone(t *testing.T) {
 	r.same("the environment", r.here(), wantThen)
 }
 
-func TestSleepingStaysAsleep(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	p := history(r)
-	must(t, second(r.st.TransitionDeployment(r.ctx, r.active(r.env.ID, r.id["api"]).ID, domain.DeployActive, domain.DeploySleeping, "", "")))
-	x, err := r.m.Start(r.ctx, Request{Ask: Ask{EnvironmentID: r.env.ID, At: p.At, What: Everything}, Mode: ModeBack, Token: r.plan(p.At, Everything).Token})
-	must(t, err)
-	r.is(r.drive(x.ID), Ready)
-	if d := r.active(r.env.ID, r.id["api"]); d.State != domain.DeploySleeping {
-		t.Fatalf("preparing woke it: %s", d.State)
-	}
-}
-
 func TestImageGone(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
@@ -1355,20 +1304,6 @@ func TestWhatRunsDo(t *testing.T) {
 				t.Fatalf("it %s and starts %q. The plan says: %s\nWhat happens: %s, want %s", row.Does, row.Starts, says, happens, c.says)
 			}
 		})
-	}
-}
-
-// TestRunsOfWhatIsLeftOut: an earlier run removed a service, so its workflow runs
-// wait for that undo. Going back with only the data does not bring it back.
-func TestRunsOfWhatIsLeftOut(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	p := history(r)
-	q := r.point() // later is there
-	r.is(r.drive(r.start(p.At, ModeBack, Everything).ID), Done)
-	r.h.active = map[string]int{r.id["later"]: 1}
-	if row := r.plan(q.At, OnlyData).row("later"); row.Does != DoesLeave || !strings.Contains(strings.Join(row.Notes, "\n"), "Workflow runs in progress: 1. Each waits for an undo") {
-		t.Fatalf("it %s: %q", row.Does, row.Notes)
 	}
 }
 

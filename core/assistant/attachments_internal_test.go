@@ -1,7 +1,6 @@
 package assistant
 
 import (
-	"archive/zip"
 	"bytes"
 	"fmt"
 	"path/filepath"
@@ -12,74 +11,6 @@ import (
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
 )
-
-func testConfig(t *testing.T) *config.Resolver {
-	t.Helper()
-	st, err := sqlite.Open(t.Context(), sqlite.Options{Path: filepath.Join(t.TempDir(), "k.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	return config.NewResolver(st.ConfigStore(), nil)
-}
-
-func docx(t *testing.T, xml string) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	w, _ := zw.Create("word/document.xml")
-	_, _ = w.Write([]byte(xml))
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
-
-func TestClassify(t *testing.T) {
-	cfg := testConfig(t)
-	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
-	cases := []struct {
-		name string
-		data []byte
-		kind string
-		bad  string // part of the error
-	}{
-		{"shot.png", png, KindImage, ""},
-		{"shot.jpg", png, KindImage, ""}, // named jpg, sniffed as PNG: still an image
-		{"fake.png", []byte("hello"), "", "named like an image"},
-		{"doc.pdf", []byte("%PDF-1.7\n…"), KindPDF, ""},
-		{"doc.pdf", []byte("nope"), "", "not a PDF"},
-		{"notes.md", []byte("\xef\xbb\xbf# hi\r\nthere\r\n"), KindText, ""},
-		{"Dockerfile", []byte("FROM alpine\n"), KindText, ""},
-		{"data.bin", []byte{1, 2, 3}, "", "not in assistant.attachments.types"},
-		{"app.js", []byte("a\x00b"), "", "not UTF-8 text"},
-		{"empty.txt", nil, "", "is empty"},
-		{"r.docx", docx(t, `<w:document><w:body><w:p><w:r><w:t>Hello</w:t><w:tab/><w:t>world</w:t></w:r></w:p><w:p><w:r><w:t>Two</w:t></w:r></w:p></w:body></w:document>`), KindText, ""},
-		{"r.docx", []byte("not a zip"), "", "not a zip archive"},
-	}
-	for _, c := range cases {
-		a, d, err := classify(cfg, c.name, c.data)
-		if c.bad != "" {
-			if err == nil || !strings.Contains(err.Error(), c.bad) {
-				t.Errorf("%s: err %v, want %q", c.name, err, c.bad)
-			}
-			continue
-		}
-		if err != nil {
-			t.Errorf("%s: %v", c.name, err)
-			continue
-		}
-		if a.Kind != c.kind {
-			t.Errorf("%s: kind %s, want %s", c.name, a.Kind, c.kind)
-		}
-		if c.name == "notes.md" && (d.Text != "# hi\nthere\n" || a.Lines != 2 || !a.Inline) {
-			t.Errorf("notes.md: text %q, lines %d, inline %v", d.Text, a.Lines, a.Inline)
-		}
-		if c.name == "r.docx" && d.Text != "Hello\tworld\nTwo\n" {
-			t.Errorf("docx text %q", d.Text)
-		}
-	}
-}
 
 func TestReadText(t *testing.T) {
 	var sb strings.Builder

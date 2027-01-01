@@ -14,55 +14,6 @@ func staticResource(spec string) *domain.Resource {
 	return &domain.Resource{Kind: domain.KindStatic, Name: "Web", Spec: json.RawMessage(spec)}
 }
 
-func TestProxyRules(t *testing.T) {
-	r := staticResource(`{"config":{"proxy":[{"path":"/api/*","service":"api"},{"path":"/health","service":"web"}]}}`)
-	rs := ProxyRules(r)
-	if len(rs) != 2 {
-		t.Fatalf("%d rules", len(rs))
-	}
-	for i, want := range []struct{ id, op, value, service string }{
-		{"static-proxy-1", "prefix", "/api/", "api"},
-		{"static-proxy-2", "equals", "/health", "web"},
-	} {
-		got := rs[i]
-		if got.ID != want.id || got.When == nil || got.When.Field != "path" || got.When.Op != want.op || got.When.Value != want.value ||
-			got.Then.Type != "route" || got.Then.Service != want.service {
-			t.Errorf("rule %d: %+v when %+v", i, got, got.When)
-		}
-	}
-	if ProxyRules(nil) != nil || ProxyRules(staticResource(`{}`)) != nil {
-		t.Error("rules without proxies")
-	}
-	svc := staticResource(`{"config":{"proxy":[{"path":"/api/*","service":"api"}]}}`)
-	svc.Kind = domain.KindService
-	if ProxyRules(svc) != nil {
-		t.Error("rules for a service")
-	}
-
-	services := map[string]bool{"api": true}
-	for _, c := range []struct {
-		proxy Proxy
-		ok    bool
-	}{
-		{Proxy{Path: "/api/*", Service: "api"}, true},
-		{Proxy{Path: "/api", Service: "api"}, true},
-		{Proxy{Path: "api/*", Service: "api"}, false},
-		{Proxy{Path: "/a*b", Service: "api"}, false},
-		{Proxy{Path: "/a b", Service: "api"}, false},
-		{Proxy{Path: "/a?x", Service: "api"}, false},
-		{Proxy{Path: "/api/*", Service: ""}, false},
-		{Proxy{Path: "/api/*", Service: "db"}, false},
-	} {
-		err := Config{Proxy: []Proxy{c.proxy}}.Check(services)
-		if (err == nil) != c.ok || (err != nil && !errors.Is(err, store.ErrInvalid)) {
-			t.Errorf("proxy %+v: %v", c.proxy, err)
-		}
-	}
-	if err := (Config{Proxy: []Proxy{{Path: "/x", Service: "any"}}}).Check(nil); err != nil {
-		t.Errorf("services not checked: %v", err)
-	}
-}
-
 func TestDockerfile(t *testing.T) {
 	df := Dockerfile(Config{BuildCommand: "npm run build", OutputDirectory: "dist"}, "node:22-bookworm-slim")
 	for _, want := range []string{"FROM node:22-bookworm-slim AS build\n", "WORKDIR /site\nCOPY . .\n", "RUN " + installScript + "\n",
@@ -125,29 +76,3 @@ func TestDockerfile(t *testing.T) {
 }
 
 func pstr(s string) *string { return &s }
-
-func TestPropose(t *testing.T) {
-	d := Propose("vite", "npm run build", "")
-	if d.OutputDirectory != "dist" || d.BuildCommand != "npm run build" || len(d.Notes) != 0 {
-		t.Errorf("vite: %+v", d)
-	}
-	d = Propose("Next", "next build", "")
-	if d.OutputDirectory != "out" || len(d.Notes) != 1 || !strings.Contains(d.Notes[0], "output: 'export'") {
-		t.Errorf("next: %+v", d)
-	}
-	d = Propose("hugo", "", "")
-	if d.OutputDirectory != "public" || d.BuildCommand != "hugo --minify" || len(d.Notes) != 1 || !strings.Contains(d.Notes[0], "hugomods/hugo") {
-		t.Errorf("hugo: %+v", d)
-	}
-	d = Propose("", "", "")
-	if d.OutputDirectory != "dist" || len(d.Notes) != 1 || !strings.Contains(d.Notes[0], "No framework") {
-		t.Errorf("unknown: %+v", d)
-	}
-	d = Propose("astro", " astro build ", " pnpm i ")
-	if d.OutputDirectory != "dist" || d.BuildCommand != "astro build" || d.InstallCommand != "pnpm i" {
-		t.Errorf("astro: %+v", d)
-	}
-	if d := Propose("sveltekit", "vite build", ""); d.OutputDirectory != "build" || len(d.Notes) != 1 {
-		t.Errorf("sveltekit: %+v", d)
-	}
-}

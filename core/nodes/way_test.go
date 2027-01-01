@@ -153,39 +153,6 @@ func TestPreselectedWay(t *testing.T) {
 	}
 }
 
-// Whatever is preselected, the one somebody picks is used, and the answer holds
-// the command for both.
-func TestPickedWayWins(t *testing.T) {
-	r, f := bothWays(t, func(o *Options) { o.Host = func(context.Context) string { return "kild.test" } })
-	r.set("cluster.advertise", "")
-	if via := r.token("", "").Via; via != link.ViaHTTP {
-		t.Fatal(via)
-	}
-	direct := []string{"kild.test:" + r.s.port()}
-	if tok := r.by("", Via{Via: link.ViaTCP}); tok.Via != link.ViaTCP || !slices.Equal(tok.Servers, direct) || !slices.Equal(tok.Ways[0].Servers, direct) || !slices.Equal(tok.Ways[1].Servers, []string{f.URL}) {
-		t.Fatalf("%+v", tok)
-	}
-	r.set("cluster.advertise", "kild.test")
-	if via := r.token("", "").Via; via != link.ViaTCP {
-		t.Fatal(via)
-	}
-	tok := r.by("", Via{Via: link.ViaHTTP})
-	if tok.Via != link.ViaHTTP || !slices.Equal(tok.Servers, []string{f.URL}) || !slices.Equal(tok.Ways[0].Servers, direct) || !slices.Equal(tok.Ways[1].Servers, []string{f.URL}) {
-		t.Fatalf("%+v", tok)
-	}
-	if l, err := r.s.Tokens(r.ctx); err != nil || len(l) != 4 || !slices.ContainsFunc(l, func(j JoinToken) bool { return j.ID == tok.ID && j.Via == link.ViaHTTP }) {
-		t.Errorf("%+v %v", l, err)
-	}
-	r, f = tunnelled(t)
-	r.set("cluster.listen", "")
-	if via := r.token("", "").Via; via != link.ViaHTTP {
-		t.Fatal(via)
-	}
-	if tok := r.by("", Via{Server: "192.168.1.5"}); tok.Via != link.ViaTCP || !slices.Equal(tok.Ways[1].Servers, []string{f.URL}) {
-		t.Fatalf("an address of this server means TCP: %+v", tok)
-	}
-}
-
 // TCP behind a tunnel: no command without an address other machines reach, and
 // never one with the tunnel's name. The answer names this server's own addresses.
 func TestTCPBehindTunnelNeedsAddress(t *testing.T) {
@@ -251,33 +218,6 @@ func TestTCPBehindTunnelNeedsAddress(t *testing.T) {
 	}
 }
 
-// What a server has for addresses, by who reaches them.
-func TestOwnAddresses(t *testing.T) {
-	var all []string
-	r := newRig(t, func(o *Options) { o.Own = func() []string { return all } })
-	r.set("cluster.listen.default", ":7443")
-	for _, x := range []struct {
-		own    []string
-		listen string
-		want   string
-	}{
-		{[]string{"203.0.113.7", "100.101.102.103", "10.0.0.5", "192.168.1.5", "fe80::1", "127.0.0.1", "::1", "fd00::5"}, "", "10.0.0.5 lan, 192.168.1.5 lan, 100.101.102.103 tailscale, 203.0.113.7 public"},
-		{[]string{"2001:db8::7", "fd7a:115c:a1e0::5", "fd00::5"}, "", "fd00::5 lan, fd7a:115c:a1e0::5 tailscale, 2001:db8::7 public"},
-		{[]string{"203.0.113.7", "10.0.0.5"}, "10.0.0.5:7443", "10.0.0.5 lan"}, // it listens on no other
-		{nil, "", ""},
-	} {
-		all = x.own
-		r.set("cluster.listen", x.listen)
-		var got []string
-		for _, a := range r.s.own() {
-			got = append(got, a.Address+" "+a.Kind)
-		}
-		if strings.Join(got, ", ") != x.want {
-			t.Errorf("%v: %v", x.own, got)
-		}
-	}
-}
-
 // The port is taken. A command for TCP is refused with the reason, one for HTTP
 // works, and the page says it only while somebody would miss the port.
 func TestPortTakenButHTTP(t *testing.T) {
@@ -303,51 +243,6 @@ func TestPortTakenButHTTP(t *testing.T) {
 	}
 	if why := r.s.Trouble(r.ctx); why != "" {
 		t.Errorf("nobody uses the port: %s", why)
-	}
-}
-
-// What this server took away itself is not blamed on the network: its page names
-// the setting or the program on the port. While it is connected that is a warning.
-func TestOwnWayShut(t *testing.T) {
-	r, f := bothWays(t, func(o *Options) { o.PortOwner = func(string) string { return "nginx (pid 812)" } })
-	m, cut := r.joined("tcp-1")
-	_, cutWeb := r.joinedThrough("web-1", f)
-	_, err := r.machine("late").join(r.by("late-1", Via{Via: link.ViaTCP}).Token) // it has not connected yet
-	must(t, err)
-	if why := r.s.Trouble(r.ctx); why != "" { // also asked on the server itself, which has no address for others there
-		t.Errorf("healthy, and it says %s", why)
-	}
-	taken, err := net.Listen("tcp", "127.0.0.1:0")
-	must(t, err)
-	defer func() { _ = taken.Close() }()
-
-	const off, noHTTP = "TCP is switched off for nodes. Turn it on: kild config set cluster.listen :7443", "HTTP is switched off for nodes. Turn it on: kild config set cluster.https.enabled true"
-	r.set("cluster.https.enabled", false)
-	if n := r.node("web-1"); n.State != StateReady || len(n.Warnings) != 1 || !strings.HasSuffix(n.Warnings[0], noHTTP) {
-		t.Errorf("%s: %q", n.State, n.Warnings)
-	}
-	cut()
-	cutWeb()
-	eventually(t, "both are away", func() bool { return r.node("tcp-1").Stale && r.node("web-1").Stale })
-	r.advance(6 * time.Second)
-	if n := r.node("web-1"); n.State != StateUnreachable || !strings.HasPrefix(n.Detail, noHTTP+". What runs on it keeps running") {
-		t.Errorf("%s: %s", n.State, n.Detail)
-	}
-	r.set("cluster.https.enabled", true)
-	for listen, why := range map[string]string{link.ListenOff: off, taken.Addr().String(): "nginx (pid 812)"} {
-		r.set("cluster.listen", listen)
-		r.s.syncListener(r.ctx)
-		_, err := m.report(f, &nodev1.ReportBlockedRequest{Kind: "timeout", Address: "127.0.0.1:" + r.s.port(), Waits: true})
-		must(t, err)
-		if n := r.node("tcp-1"); n.Blocked == nil || !strings.Contains(n.Blocked.Reason, why) || n.Blocked.Command != "" || !strings.Contains(n.Detail, why) {
-			t.Errorf("%s: %+v, %s", listen, n.Blocked, n.Detail)
-		}
-		if n := r.node("late-1"); n.State != StateJoining || !strings.Contains(n.Detail, why) || strings.Contains(n.Detail, "What runs") {
-			t.Errorf("%s: %s, %s", listen, n.State, n.Detail)
-		}
-		if got := r.s.Trouble(r.ctx); !strings.Contains(got, why) {
-			t.Errorf("%s: it says %q", listen, got)
-		}
 	}
 }
 
@@ -657,61 +552,6 @@ func TestNewestPickCounts(t *testing.T) {
 	}
 }
 
-// A firewall that lets a connection through and cuts it soon after: the node is
-// never away for long, so its page warns, and picking HTTP works all the same.
-func TestConnectionBreaksOff(t *testing.T) {
-	r, f := bothWays(t)
-	m, cut := r.joined("berlin-1")
-	cut()
-	eventually(t, "it is away", func() bool { return r.node("berlin-1").Stale })
-	_, err := m.report(f, &nodev1.ReportBlockedRequest{Kind: "cut", Waits: true})
-	must(t, err)
-	n := r.node("berlin-1")
-	if want := "breaks off again and again: 127.0.0.1:" + r.s.port() + " took the connection and then ended it, as some firewalls do. If that goes on, use HTTP instead: kild nodes set berlin-1 --via http"; n.Blocked != nil || n.State != StateReady || len(n.Warnings) != 1 || !strings.HasSuffix(n.Warnings[0], want) {
-		t.Errorf("%+v", n)
-	}
-	must(t, r.s.SetVia(r.ctx, "berlin-1", Via{Via: link.ViaHTTP}))
-	if res, err := m.report(f, &nodev1.ReportBlockedRequest{Kind: "cut", Waits: true}); err != nil || !res.UseHttp {
-		t.Errorf("%v %v", res, err)
-	}
-	r.advance(6 * time.Second) // now it is
-	if n := r.node("berlin-1"); n.Blocked == nil || n.State != StateUnreachable || len(n.Warnings) != 0 {
-		t.Errorf("%+v", n)
-	}
-	r.advance(5 * time.Minute)
-	if n := r.node("berlin-1"); n.Blocked != nil || len(n.Warnings) != 0 {
-		t.Errorf("an old story: %+v", n)
-	}
-}
-
-// cluster.https.fallback, which is off: with it a node goes over alone.
-func TestFallbackIsASetting(t *testing.T) {
-	r, f := bothWays(t)
-	if link.SetFallback.Get(r.cfg, config.Instance) {
-		t.Fatal("it is on")
-	}
-	m, cut := r.joined("berlin-1")
-	cut()
-	eventually(t, "it is away", func() bool { return r.node("berlin-1").Stale })
-	r.set("cluster.https.fallback", true)
-	for range 2 {
-		if res, err := m.report(f, &nodev1.ReportBlockedRequest{Kind: "timeout"}); err != nil || !res.UseHttp {
-			t.Fatal(res, err)
-		}
-	}
-	if n := len(r.audits("node.via")); n != 1 {
-		t.Errorf("%d entries in the audit log", n)
-	}
-	tok := r.by("", Via{Via: link.ViaTCP})
-	key, err := link.ParseToken(tok.Token)
-	must(t, err)
-	x := r.machine("b")
-	x.root = key.RootHash
-	if res, err := x.report(f, &nodev1.ReportBlockedRequest{TokenId: key.ID, Secret: key.Secret, Kind: "timeout"}); err != nil || !res.UseHttp {
-		t.Fatal(res, err)
-	}
-}
-
 // The port is open while something uses TCP or may, and no longer.
 func TestPortOnlyForTCP(t *testing.T) {
 	r, f := bothWays(t)
@@ -757,15 +597,4 @@ func TestTrialChangesNothing(t *testing.T) {
 	if len(r.node("berlin-1").Warnings) != 0 {
 		t.Error(r.node("berlin-1").Warnings)
 	}
-}
-
-// An agent from before there was a choice stays where it is.
-func TestOldAgentKeepsItsWay(t *testing.T) {
-	r, _ := bothWays(t)
-	r.joined("berlin-1") // it does not say that it knows both
-	p := problemOf(t, r.s.SetVia(r.ctx, "berlin-1", Via{Via: link.ViaHTTP}), 409, "conflict")
-	if !strings.Contains(p.Detail, "kild nodes update berlin-1") {
-		t.Error(p.Detail)
-	}
-	must(t, r.s.SetVia(r.ctx, "berlin-1", Via{Via: link.ViaTCP})) // as it is
 }

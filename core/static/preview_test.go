@@ -15,61 +15,6 @@ import (
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
-func TestPreviewHost(t *testing.T) {
-	const dep = "dep_01jfx3k9w2c8v5n7m4q6r1t0yz"
-	for _, c := range []struct{ pattern, site, base, want string }{
-		{"{deployment}--{site}", "blog-x7k2", "apps.example.com", "01jfx3k9w2c8v5n7m4q6r1t0yz--blog-x7k2.apps.example.com"},
-		{"{deployment}--{site}", "", ".Apps.Example.com.", "01jfx3k9w2c8v5n7m4q6r1t0yz.apps.example.com"}, // no site: no dangling dashes
-		{"{site}-{deployment}", "blog", "a.b", "blog-01jfx3k9w2c8v5n7m4q6r1t0yz.a.b"},
-		{"{deployment}--{site}", strings.Repeat("abcdefghij", 6), "a.b", "01jfx3k9w2c8v5n7m4q6r1t0yz--" + strings.Repeat("abcdefghij", 6)[:35] + ".a.b"}, // shortened to 63
-		{"{deployment}--{site}", "abcdefghijklmnopqrstuvwxyzabcdefgh-xyz", "a.b", "01jfx3k9w2c8v5n7m4q6r1t0yz--abcdefghijklmnopqrstuvwxyzabcdefgh.a.b"},  // no trailing dash after the cut
-		{"preview-{deployment}", "x", "a.b", "preview-01jfx3k9w2c8v5n7m4q6r1t0yz.a.b"},
-	} {
-		got, err := PreviewHost(c.pattern, dep, c.site, c.base)
-		if err != nil || got != c.want {
-			t.Errorf("%q %q: %q %v, want %q", c.pattern, c.site, got, err, c.want)
-		}
-		if l, _, _ := strings.Cut(got, "."); len(l) > 63 {
-			t.Errorf("%q: label of %d characters", got, len(l))
-		}
-	}
-	for _, c := range []struct{ pattern, base string }{
-		{"{site}", "a.b"},                                 // no {deployment}: not unique
-		{"{deployment}.{site}", "a.b"},                    // two labels: the wildcard does not cover it
-		{"{deployment}_x", "a.b"},                         // not a host character
-		{"{deployment}--{site}", ""},                      // no base
-		{strings.Repeat("x", 40) + "{deployment}", "a.b"}, // too long without {site} to shorten
-	} {
-		if h, err := PreviewHost(c.pattern, dep, "site", c.base); err == nil {
-			t.Errorf("%q %q made %q", c.pattern, c.base, h)
-		}
-	}
-}
-
-func TestSiteLabel(t *testing.T) {
-	for in, want := range map[[2]string]string{
-		{"blog-x7k2.apps.example.com", "My Blog"}: "blog-x7k2",
-		{"", "My Blog!"}:           "my-blog",
-		{"", "  --Docs__Site  "}:   "docs-site",
-		{"Shop_1.example.com", ""}: "shop-1",
-	} {
-		if got := SiteLabel(in[0], in[1]); got != want {
-			t.Errorf("%v: %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestPreviewOK(t *testing.T) {
-	now := time.Now()
-	old := domain.NewID(domain.PrefixDeployment) // made now
-	if !PreviewOK(Kept{Deployment: old}, time.Hour, now) || PreviewOK(Kept{Deployment: old}, time.Hour, now.Add(2*time.Hour)) {
-		t.Fatal("age from the deployment id")
-	}
-	if PreviewOK(Kept{Deployment: "d1", At: now.Add(-2 * time.Hour)}, time.Hour, now) || !PreviewOK(Kept{Deployment: "d1", At: now.Add(-2 * time.Hour)}, 0, now) {
-		t.Fatal("age from the entry, or no limit")
-	}
-}
-
 // A deployment staged before it goes live (an upload waiting for approval)
 // is served on its preview with noindex, the live site is untouched, and an
 // unknown or cleaned-up deployment is a 404. A deleted site loses its

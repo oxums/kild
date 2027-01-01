@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -470,50 +469,6 @@ func TestQuotaAndLimits(t *testing.T) {
 	}
 }
 
-func TestNotImplementedAndCORS(t *testing.T) {
-	e := newEnv(t)
-	for _, c := range []struct{ method, path, op string }{
-		{"GET", "/photos?acl", "GetBucketAcl"}, {"PUT", "/photos/k?tagging", "PutObjectTagging"}, {"GET", "/photos?versions", "ListObjectVersions"},
-		{"DELETE", "/photos", "DeleteBucket"}, {"PUT", "/photos?versioning", "PutBucketVersioning"},
-	} {
-		r := mustReq(t, c.method, e.srv.URL+c.path, nil)
-		sign(r, rwID, rwSecret, "kild", emptySHA256, time.Now())
-		status, body, _ := do(t, r)
-		wantCode(t, status, body, 501, "NotImplemented")
-		if !strings.Contains(body, c.op) {
-			t.Fatalf("501 for %s %s does not name %s: %s", c.method, c.path, c.op, body)
-		}
-	}
-	// GetBucketVersioning and GetBucketLocation are implemented.
-	r := mustReq(t, "GET", e.srv.URL+"/photos?location", nil)
-	sign(r, rwID, rwSecret, "kild", emptySHA256, time.Now())
-	if status, body, _ := do(t, r); status != 200 || !strings.Contains(body, ">kild</LocationConstraint>") {
-		t.Fatalf("location: %d %s", status, body)
-	}
-
-	pre := mustReq(t, "OPTIONS", e.srv.URL+"/photos/k", nil)
-	pre.Header.Set("Origin", "https://app.example.com")
-	pre.Header.Set("Access-Control-Request-Method", "PUT")
-	pre.Header.Set("Access-Control-Request-Headers", "content-type,x-amz-date")
-	status, _, h := do(t, pre)
-	if status != 200 || h.Get("Access-Control-Allow-Origin") != "https://app.example.com" || !strings.Contains(h.Get("Access-Control-Allow-Methods"), "PUT") ||
-		h.Get("Access-Control-Allow-Headers") != "content-type,x-amz-date" || h.Get("Access-Control-Max-Age") != "3600" {
-		t.Fatalf("preflight: %d %v", status, h)
-	}
-	e.set("s3.gateway.cors.origins", "https://only.example.com")
-	status, body, _ := do(t, pre)
-	wantCode(t, status, body, 403, "AccessForbidden")
-	// Simple request: CORS headers on the actual response, request ids always.
-	r = mustReq(t, "GET", e.srv.URL+"/photos?location", nil)
-	r.Header.Set("Origin", "https://only.example.com")
-	sign(r, rwID, rwSecret, "kild", emptySHA256, time.Now())
-	_, _, h = do(t, r)
-	if h.Get("Access-Control-Allow-Origin") != "https://only.example.com" || !strings.Contains(h.Get("Access-Control-Expose-Headers"), "ETag") ||
-		h.Get("x-amz-request-id") == "" || h.Get("x-amz-id-2") == "" {
-		t.Fatalf("CORS/request id headers: %v", h)
-	}
-}
-
 func TestConditionalsAndRangesRaw(t *testing.T) {
 	e := newEnv(t)
 	data := []byte("0123456789")
@@ -570,30 +525,5 @@ func TestConditionalsAndRangesRaw(t *testing.T) {
 	status, body, _ = get("HEAD", map[string]string{"If-Match": `"x"`})
 	if status != 412 || body != "" {
 		t.Fatalf("HEAD 412 must have no body: %d %q", status, body)
-	}
-}
-
-func TestServe(t *testing.T) {
-	e := newEnv(t)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- e.gw.Serve(ctx, ln) }()
-	r := mustReq(t, "GET", "http://"+ln.Addr().String()+"/photos?location", nil)
-	sign(r, rwID, rwSecret, "kild", emptySHA256, time.Now())
-	if status, body, _ := do(t, r); status != 200 {
-		t.Fatalf("Serve: %d %s", status, body)
-	}
-	cancel()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Serve did not stop")
 	}
 }

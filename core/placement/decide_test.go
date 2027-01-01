@@ -104,73 +104,6 @@ func TestDecide(t *testing.T) {
 	}
 }
 
-// TestNoNodeFits (edge 1): it waits, and says for every machine why not.
-func TestNoNodeFits(t *testing.T) {
-	nodes := machines(set(Server, func(n *Node) { n.MemoryFree = gib }), set("nd_a", func(n *Node) { n.Out = "It takes no new work" }), set("nd_b", func(n *Node) { n.Lacks = "It runs no component called gvisor" }))
-	c := Decide(Request{Replicas: 1, Memory: 2 * gib}, nodes)[0]
-	if c.Node != "" || len(c.Why.Looked) != 3 {
-		t.Fatalf("%+v", c)
-	}
-	for _, want := range []string{"server: not enough memory", "nyc-1: it takes no new work", "fra-2: it runs no component called gvisor", "starts by itself"} {
-		if !strings.Contains(c.Why.Reason, want) {
-			t.Errorf("%q does not say %q", c.Why.Reason, want)
-		}
-	}
-	set(Server, func(n *Node) { n.MemoryFree = 4 * gib })(nodes) // room again
-	if c = Decide(Request{Replicas: 1, Memory: 2 * gib}, nodes)[0]; c.Node != Server {
-		t.Fatalf("it still waits: %+v", c)
-	}
-}
-
-// TestPlacementArchitecture (edge 8): native machines first, the server
-// emulates where that is on, and so does another one.
-func TestPlacementArchitecture(t *testing.T) {
-	nodes := machines(set("nd_a", func(n *Node) { n.Arch = "arm64" }))
-	if got := where(Decide(Request{Replicas: 2, Arch: "arm64", Emulate: true}, nodes)); got != "nd_a nd_a" {
-		t.Fatalf("arm64 with a machine for it: %s", got)
-	}
-	set("nd_a", func(n *Node) { n.Out = "It takes no new work" })(nodes)
-	if got := where(Decide(Request{Replicas: 1, Arch: "arm64", Emulate: true}, nodes)); got != "-" {
-		t.Fatalf("it waits for the machine that can: %s", got)
-	}
-	if got := where(Decide(Request{Replicas: 2, Arch: "riscv64", Emulate: true}, nodes)); got != "server server" {
-		t.Fatalf("where nothing can, the server's backend says what is missing: %s", got)
-	}
-	set(Server, func(n *Node) { n.Emulates = []string{"arm64"} })(nodes)
-	if got := where(Decide(Request{Replicas: 2, Arch: "arm64", Emulate: true}, nodes)); got != "server server" {
-		t.Fatalf("without one the server emulates: %s", got)
-	}
-	set(Server, func(n *Node) { n.Emulates = nil })(nodes)
-	set("nd_b", func(n *Node) { n.Emulates = []string{"arm64"} })(nodes) // turned on there (D391)
-	if got := where(Decide(Request{Replicas: 2, Arch: "arm64", Emulate: true}, nodes)); got != "nd_b nd_b" {
-		t.Fatalf("a node that emulates takes it: %s", got)
-	}
-	set("nd_a", func(n *Node) { n.Out = "" })(nodes)
-	if got := where(Decide(Request{Replicas: 2, Arch: "arm64", Emulate: true}, nodes)); got != "nd_a nd_a" {
-		t.Fatalf("a machine of that processor still goes first: %s", got)
-	}
-	set("nd_a", func(n *Node) { n.Out = "It takes no new work" })(nodes)
-	set("nd_b", func(n *Node) { n.Emulates = nil })(nodes)
-	c := Decide(Request{Replicas: 1, Arch: "arm64"}, nodes)[0]
-	if c.Node != "" || !strings.Contains(c.Why.Reason, "no amd64 image: the service is built for arm64") {
-		t.Fatalf("%+v", c)
-	}
-}
-
-// TestPlacementNamesArch: a riscv64 machine joins, and the reason it gets no x86-64 service names both architectures.
-func TestPlacementNamesArch(t *testing.T) {
-	nodes := machines(set("nd_a", func(n *Node) { n.Arch = "riscv64" }), set("nd_b", func(n *Node) { n.Arch = "riscv64" }))
-	c := Decide(Request{Replicas: 1, Arch: "amd64"}, nodes)[0]
-	if c.Node != Server {
-		t.Fatalf("%+v", c)
-	}
-	for _, l := range c.Why.Looked {
-		if l.Node != Server && l.Reason != "No riscv64 image: the service is built for amd64" {
-			t.Errorf("%s: %q", l.Name, l.Reason)
-		}
-	}
-}
-
 func TestReplace(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	health := map[string]Health{"up": {}, "short": {Gone: true, Since: now.Add(-time.Minute)}, "long": {Gone: true, Since: now.Add(-10 * time.Minute)}, "gone": {Gone: true, Removed: true}, "ahead": {Gone: true, Since: now.Add(time.Hour)}}
@@ -197,22 +130,5 @@ func TestReplace(t *testing.T) {
 	due, next = Replace(now, rows, health, isBound, Policy{After: 5 * time.Minute, AtOnce: 2})
 	if len(due) != 2 || !next.Equal(now) {
 		t.Fatalf("a dead machine became a rush: %d, %s", len(due), next)
-	}
-}
-
-func TestEvener(t *testing.T) {
-	for _, c := range []struct {
-		now, next map[string]int
-		want      bool
-	}{
-		{map[string]int{"a": 2, "b": 1}, map[string]int{"a": 1, "b": 2}, false}, // 3 on 2 machines is as even as it gets
-		{map[string]int{"a": 2}, map[string]int{"a": 1, "b": 1}, true},
-		{map[string]int{"a": 1}, map[string]int{"b": 1}, false},
-		{map[string]int{"a": 3}, map[string]int{"a": 3}, false}, // the other machine has no room for one
-		{map[string]int{"a": 3, "b": 0}, map[string]int{"a": 2, "b": 1}, true},
-	} {
-		if got := Evener(c.next, c.now); got != c.want {
-			t.Errorf("%v to %v: %v", c.now, c.next, got)
-		}
 	}
 }

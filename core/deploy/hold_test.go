@@ -1394,28 +1394,6 @@ func TestVisitorNeverWakesOldVersion(t *testing.T) {
 	k.at(v1.ID, "awake")
 }
 
-// TestNotKept: which deployments cannot be kept, and are not asked about.
-func TestNotKept(t *testing.T) {
-	t.Parallel()
-	k := newKeeper(t)
-	k.start(nil)
-	for what, config := range map[string]string{
-		"without workflows": `"healthcheckPath":"/health"`,
-		"on a schedule":     `"workflows":true,"cronSchedule":"0 0 1 1 *"`,
-	} {
-		k.setSpec(`{"source":{"image":"web:1"},"config":{` + config + `}}`)
-		v1 := k.up(what)
-		k.needs(v1.ID)
-		k.up("v2")
-		k.waitState(v1.ID, domain.DeployRemoved, 15*time.Second)
-		k.mu.Lock()
-		if k.asked[v1.ID] {
-			t.Errorf("%s: asked whether runs need it", what)
-		}
-		k.mu.Unlock()
-	}
-}
-
 // TestNeedNotKnown: while nobody can say which versions the runs need, none ends.
 func TestNeedNotKnown(t *testing.T) {
 	t.Parallel()

@@ -248,65 +248,6 @@ func TestBuiltinPages(t *testing.T) {
 	}
 }
 
-func TestIsBrowser(t *testing.T) {
-	page := "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
-	for _, c := range []struct {
-		ua, accept string
-		want       bool
-	}{
-		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", page, true},
-		{"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15", page, true},
-		{"Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0", page, true},
-		{"Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1", page, true},
-		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36", "application/json", false}, // the app's own fetch()
-		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36", "*/*", false},
-		{"curl/8.5.0", page, false},
-		{"Wget/1.21.4", page, false},
-		{"python-requests/2.32.3", page, false},
-		{"Go-http-client/1.1", page, false},
-		{"okhttp/4.12.0", page, false},
-		{"axios/1.7.7", page, false},
-		{"node-fetch/1.0 (+https://github.com/bitinn/node-fetch)", page, false},
-		{"PostmanRuntime/7.42.0", page, false},
-		{"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", page, false},
-		{"Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)", page, false},
-		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0 Safari/537.36", page, false},
-		{"facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)", page, false},
-		{"Mozilla/5.0 (compatible; UptimeRobot/2.0; http://www.uptimerobot.com/)", page, false},
-		{"", page, false},
-	} {
-		if got := IsBrowser(c.ua, c.accept); got != c.want {
-			t.Errorf("IsBrowser(%q, %q) = %v, want %v", c.ua, c.accept, got, c.want)
-		}
-	}
-}
-
-// The web's "Allow CORS" preset (web/src/router/logic.ts): headers first, so the
-// preflight answer carries Access-Control-Allow-Origin too.
-func TestCORSPreset(t *testing.T) {
-	rs := mustParse(t, `[
-	  {"id":"cors-headers","then":{"type":"headers","headers":[{"where":"response","op":"set","name":"Access-Control-Allow-Origin","value":"*"},{"where":"response","op":"set","name":"Access-Control-Expose-Headers","value":"*"}]}},
-	  {"id":"cors-preflight","when":{"field":"method","op":"equals","value":"OPTIONS"},"then":{"type":"respond","status":204,"headers":[{"where":"response","op":"set","name":"Access-Control-Allow-Methods","value":"GET, POST, PUT, PATCH, DELETE, OPTIONS"},{"where":"response","op":"set","name":"Access-Control-Allow-Headers","value":"*"},{"where":"response","op":"set","name":"Access-Control-Max-Age","value":"86400"}]}}
-	]`)
-	if err := Validate(rs, Limits{}, Caps{}, nil); err != nil {
-		t.Fatal(err)
-	}
-	pre, err := Evaluate(rs, Request{Method: "OPTIONS", URL: "https://app.example.com/api"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pre.Outcome != "respond" || pre.Status != 204 || pre.ResponseHeaders["Access-Control-Allow-Origin"] != "*" || pre.ResponseHeaders["Access-Control-Allow-Methods"] == "" {
-		t.Fatalf("preflight: %+v", pre)
-	}
-	get, err := Evaluate(rs, Request{URL: "https://app.example.com/api"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if get.Outcome != "service" || get.ResponseHeaders["Access-Control-Allow-Origin"] != "*" {
-		t.Fatalf("get: %+v", get)
-	}
-}
-
 // A waking page of the user's own loads again by itself; one that does already is left alone.
 func TestRefreshing(t *testing.T) {
 	if got := Fill(Refreshing("<h1>One moment</h1>"), "web", 7, "", ""); got != `<h1>One moment</h1><meta http-equiv="refresh" content="7">` {

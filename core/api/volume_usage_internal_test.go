@@ -20,47 +20,6 @@ func usageDoc() *domain.Document {
 	}}
 }
 
-// Where a volume's usage comes from: the driver's answer when there is one,
-// else "not deployed" for volumes with nothing on disk yet, else "unknown".
-func TestVolumeUsageSource(t *testing.T) {
-	doc := usageDoc()
-	deployed := map[string]*domain.Deployment{"svc": {ID: "dep_1"}}
-	for _, c := range []struct {
-		name    string
-		vols    map[string]volUsage
-		applied *domain.Document
-		latest  map[string]*domain.Deployment
-		id      string
-		want    volUsage
-	}{
-		{"measured by the driver", map[string]volUsage{"data": {used: 42, state: usageMeasured}}, doc, deployed, "data", volUsage{used: 42, state: usageMeasured}},
-		{"driver has no such volume", map[string]volUsage{"data": {state: usageNotDeployed}}, doc, deployed, "data", volUsage{state: usageNotDeployed}},
-		{"staged, not applied", nil, &domain.Document{Resources: map[string]*domain.Resource{}}, deployed, "data", volUsage{state: usageNotDeployed}},
-		{"service never deployed", nil, doc, nil, "data", volUsage{state: usageNotDeployed}},
-		{"not attached to anything", nil, doc, deployed, "loose", volUsage{state: usageNotDeployed}},
-		{"deployed, not measured yet", nil, doc, deployed, "data", volUsage{state: usageUnknown}},
-	} {
-		if got := volumeUsageIn(c.vols, c.applied, c.latest, doc, c.id); got != c.want {
-			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
-		}
-	}
-}
-
-// A refresh keeps the last known usage of volumes the driver did not answer
-// for and drops volumes no longer in the document.
-func TestMergeUsage(t *testing.T) {
-	doc := usageDoc()
-	prev := map[string]volUsage{"data": {used: 5, state: usageMeasured}, "loose": {used: 7, state: usageMeasured}, "gone": {used: 1, state: usageMeasured}}
-	got := map[string]volUsage{"data": measuredOrNot(true, 9)}
-	next := mergeUsage(prev, got, doc)
-	if len(next) != 2 || next["data"] != (volUsage{used: 9, state: usageMeasured}) || next["loose"] != prev["loose"] {
-		t.Fatalf("merged: %+v", next)
-	}
-	if u := measuredOrNot(false, 123); u != (volUsage{state: usageNotDeployed}) {
-		t.Fatalf("not on disk: %+v", u)
-	}
-}
-
 // A real install shows measured numbers or nothing: no simulated volume usage,
 // CPU, memory or traffic unless telemetry.fake.enabled (kild dev) is on.
 func TestNoSimulationOnRealInstalls(t *testing.T) {

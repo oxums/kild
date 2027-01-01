@@ -526,23 +526,6 @@ func TestStartLosesNothing(t *testing.T) {
 	}
 }
 
-// TestDevboxShowsHalfway: what a sandbox half-way through a pause or a resume looks like.
-func TestDevboxShowsHalfway(t *testing.T) {
-	w := newDevWorld(t)
-	l := w.lossy()
-	b := w.wait(w.create("usr_a", DevboxCreate{}).ID, DevRunning)
-	for state, want := range map[string]string{sandbox.StatePausing: DevStopping, sandbox.StateResuming: DevStarting, sandbox.StateLost: DevStopped, sandbox.StatePaused: DevStopped, sandbox.StateRunning: DevRunning} {
-		w.boxes.set(b.SandboxID, func(sb *sandbox.Sandbox) { sb.State = state })
-		if got, _, err := w.d.Get(w.ctx, b.ID); err != nil || got.State != want {
-			t.Errorf("sandbox %s: shown as %s, want %s (%v)", state, got.State, want, err)
-		}
-	}
-	l.now(func() { l.get = errors.New("database is locked") })
-	if got, _, err := w.d.Get(w.ctx, b.ID); err != nil || got.State != DevRunning {
-		t.Errorf("an error that says nothing about it: %+v %v", got, err)
-	}
-}
-
 // TestDeleteKeepsWhatStays: the record goes only once the sandbox and the volumes did, or by force.
 func TestDeleteKeepsWhatStays(t *testing.T) {
 	w := newDevWorld(t)

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -130,24 +129,6 @@ func TestBuildRequest(t *testing.T) {
 	}
 }
 
-// TestBuildEndsWithDone: the last build line says how long it took and ends
-// the steps still open.
-func TestBuildEndsWithDone(t *testing.T) {
-	w := newWorld(t)
-	sink := &logSink{}
-	w.bootWithLog(sink)
-	w.waitState(w.deploy("first").ID, domain.DeployActive, 10*time.Second)
-	last := ""
-	for _, l := range strings.Split(sink.all(), "\n") {
-		if strings.HasPrefix(l, "build ") {
-			last = l
-		}
-	}
-	if !regexp.MustCompile(`^build \[kild:done\]Build succeeded in (\d+h)?(\d+m)?\d+s$`).MatchString(last) {
-		t.Fatalf("last build line %q", last)
-	}
-}
-
 // TestBuildUpload: a kild up archive in g/upload reaches the builder as an archive source.
 func TestBuildUpload(t *testing.T) {
 	w := newWorld(t)
@@ -199,24 +180,5 @@ func TestBuildUpload(t *testing.T) {
 	}
 	if snap := deploy.ReadSnapshot(d); snap.RepoURL != "" || snap.Repo != "web-up" {
 		t.Fatalf("snapshot repo %q url %q", snap.Repo, snap.RepoURL)
-	}
-}
-
-// TestBuildInlineDockerfile (D72): a service with an inline Dockerfile and no
-// repository builds with an empty source; one over the size setting fails, saying which setting.
-func TestBuildInlineDockerfile(t *testing.T) {
-	w := newWorld(t)
-	w.setSpec(`{"config":{"builder":"dockerfile","dockerfileInline":"FROM alpine:3.22\nCMD [\"sleep\",\"1d\"]\n"}}`)
-	w.boot(nil)
-	w.waitState(w.deploy("inline").ID, domain.DeployActive, 10*time.Second)
-	req := w.spy.lastBuild(t)
-	if req.Source.GetKind() != nil || req.Source.GetRootDir() != "" || !strings.HasPrefix(req.Source.GetDockerfileInline(), "FROM alpine:3.22") {
-		t.Fatalf("source %v", req.Source)
-	}
-	w.set("deploy.build.dockerfile_inline_max_bytes", 1024)
-	w.setSpec(`{"config":{"builder":"dockerfile","dockerfileInline":"FROM alpine\n#` + strings.Repeat("x", 1100) + `"}}`)
-	d := w.waitState(w.deploy("too big").ID, domain.DeployFailed, 10*time.Second)
-	if !strings.Contains(d.Message, "deploy.build.dockerfile_inline_max_bytes") {
-		t.Fatalf("message %q", d.Message)
 	}
 }

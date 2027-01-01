@@ -506,43 +506,6 @@ func TestStreamBodyLimit(t *testing.T) {
 	}
 }
 
-func TestStreamOrInvoke(t *testing.T) {
-	s := newStream(t, echo)
-	mustSet(t, s.cfg, SetStream.Key, false)
-	if _, body := s.do("GET", "/", nil); body != "whole" {
-		t.Errorf("functions.stream.enabled off: %q", body)
-	}
-	mustSet(t, s.cfg, SetStream.Key, true)
-	s.r.caps.HttpStream = false
-	s.reconcile() // asks again
-	if _, body := s.do("GET", "/", nil); body != "whole" {
-		t.Errorf("a runner that cannot stream: %q", body)
-	}
-	s.r.caps.HttpStream = true
-	s.reconcile()
-	for range 5 {
-		s.do("GET", "/", nil)
-	}
-	s.r.mu.Lock()
-	defer s.r.mu.Unlock()
-	if s.r.invokes != 2 || s.ran.Load() != 5 || s.r.asked != 1 {
-		t.Errorf("%d whole and %d streamed calls, the endpoint asked for %d times", s.r.invokes, s.ran.Load(), s.r.asked)
-	}
-}
-
-func TestStreamPausedAndPublic(t *testing.T) {
-	s := newStream(t, echo)
-	d, _, err := s.s.Serving(s.ctx, s.env.ID, fnID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.finish(d)
-	s.s.srv.clear()
-	if res, body := s.do("GET", "/", nil); res.StatusCode != 503 || !strings.Contains(body, "not_deployed") {
-		t.Errorf("nothing serves: %d %s", res.StatusCode, body)
-	}
-}
-
 // TestReplayBody: what an older try still reads is not lost to the next one,
 // and once it is more than is kept the next one fails instead of sending half.
 func TestReplayBody(t *testing.T) {

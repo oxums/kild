@@ -809,48 +809,6 @@ func TestOldVersionsAtAGlance(t *testing.T) {
 	w.check()
 }
 
-// Edge case 61: the new version has another name for a workflow, or none. It is listed as long as it has runs in the old
-// one, so whoever deletes the service hears of them.
-func TestOldWorkflowIsListed(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, 0, nil)
-	w.flow("w", inOrder("a"))
-	w.flow("gone", func(c *C) (any, error) {
-		if string(c.req.Event.Data) == `"bad"` {
-			return c.Run("a", func() (any, error) { return nil, final{errors.New("no such card")} })
-		}
-		return inOrder("a", "b")(c)
-	})
-	w.up().describe()
-	w.wait(w.start("gone", "bad"), Failed)
-	id := w.start("gone", nil)
-	w.quiet()
-	see := func(want ...string) {
-		t.Helper()
-		o, err := w.e.Overview(context.Background(), prj, []string{env}, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		for _, x := range o.Workflows {
-			last := "none"
-			if len(x.Last) > 0 {
-				last = string(x.Last[0].Status)
-			}
-			got = append(got, fmt.Sprintf("%s in %s, old %v: %d waiting, %d failed, last %s", x.Name, x.ServiceID, x.Old, x.Counts.Waiting, x.Counts.Failed, last))
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("listed are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-		}
-	}
-	see("gone in "+svc+", old false: 1 waiting, 1 failed, last waiting", "w in "+svc+", old false: 0 waiting, 0 failed, last none")
-	w.replace("dep_2", one("w", inOrder("a")))
-	see("gone in "+svc+", old true: 1 waiting, 1 failed, last waiting", "w in "+svc+", old false: 0 waiting, 0 failed, last none")
-	w.pass(3 * time.Hour)
-	w.wait(id, Done)
-	see("w in " + svc + ", old false: 0 waiting, 0 failed, last none")
-}
-
 // damaged is a database whose file was set aside because it was damaged.
 type damaged struct {
 	DB

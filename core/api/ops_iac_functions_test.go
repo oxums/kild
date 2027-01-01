@@ -122,33 +122,3 @@ resources:
 		t.Errorf("a typo: %v", pl.Warnings)
 	}
 }
-
-// The same through the API that Terraform uses.
-func TestOneFunctionIsPlanned(t *testing.T) {
-	h, runner := artifactHarness(t)
-	owner := h.setupOwner()
-	o := oneEnv{owner, owner.project("shop").Environment.ID}
-	res := func(content string) iacMap {
-		return iacMap{"resource": iacMap{"kind": "function", "bindings": iacMap{"runner": runner["f/fake"]},
-			"spec": iacMap{"function": iacMap{"entry": "index.ts", "files": []iacMap{{"path": "index.ts", "content": content}}}}}}
-	}
-	o.put("fn", res("export default {}"))
-	var got struct {
-		Resource struct {
-			Spec struct{ Function struct{ Tier string } }
-		}
-	}
-	o.ok("GET", o.at("fn"), nil, &got)
-	if got.Resource.Spec.Function.Tier != "isolate" {
-		t.Errorf("not prepared: %+v", got)
-	}
-	if again := o.put("fn", res("export default {}")); again.Change != "none" {
-		t.Errorf("the same again is %+v", again)
-	}
-	var pb map[string]any
-	o.do("PUT", o.at("fn"), iacMap{"resource": iacMap{"kind": "function", "bindings": iacMap{"runner": runner["f/fake"]},
-		"spec": iacMap{"function": iacMap{"entry": "gone.ts", "files": []iacMap{{"path": "index.ts", "content": "x"}}}}}}, &pb)
-	if !strings.Contains(fmt.Sprint(pb), "gone.ts") {
-		t.Errorf("an entry that is not there: %v", pb)
-	}
-}

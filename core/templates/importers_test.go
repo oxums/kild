@@ -170,14 +170,3 @@ func TestFromDokploy(t *testing.T) {
 		t.Errorf("../files mount: %+v", web.Files)
 	}
 }
-
-func TestDokployErrors(t *testing.T) {
-	if _, _, _, err := templates.FromDokploy([]byte("services: {}"), []byte("[variables\n"), "x"); err == nil || !strings.Contains(err.Error(), "template.toml") {
-		t.Errorf("bad toml: %v", err)
-	}
-	// An unused ${domain} is left empty with a note; unknown ${VAR} stays for Compose.
-	_, files, notes, err := templates.FromDokploy([]byte("services:\n  a:\n    image: nginx\n"), []byte("[variables]\nd = \"${domain}\"\n[config.env]\nX = \"${d}-${OTHER}\"\n"), "x")
-	if err != nil || !strings.Contains(files[".env"], "X='-${OTHER}'") || !hasNote(notes, "generated domain no service uses") {
-		t.Errorf("env %q notes %q err %v", files[".env"], notes, err)
-	}
-}

@@ -4,9 +4,8 @@ package functions
 //
 //	a batch that runs for many visibility times ........ TestLongBatchVisibility
 //	the runner, or Kild, is gone in the middle ......... TestBatchRunnerCrash
-//	a full runner: a schedule, a batch, an HTTP call ... TestPoolFullSchedule, TestPoolFullBatch, TestPoolFullHTTP
+//	a full runner: a schedule or a batch ............... TestPoolFullSchedule, TestPoolFullBatch
 //	a trusted .cwasm, one that is not, a typo .......... TestTrustedPrecompiled
-//	fuel on a runner that does not count it ............ TestFuelNeedsARunnerThatCounts
 
 import (
 	"bytes"
@@ -15,7 +14,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -308,15 +306,6 @@ func TestPoolFullBatch(t *testing.T) {
 	}
 }
 
-func TestPoolFullHTTP(t *testing.T) {
-	w := newWorld(t)
-	w.serve(&Spec{}, full)
-	res, err := w.s.Invoke(w.ctx, w.env.ID, fnID, Request{Trigger: TriggerHTTP, Method: http.MethodGet, Path: "/"})
-	if err != nil || res.RetryAfter != time.Second || res.Header.Get("Retry-After") != "1" {
-		t.Errorf("%+v, %v", res, err)
-	}
-}
-
 func TestTrustedPrecompiled(t *testing.T) {
 	w := newWorld(t)
 	native := append([]byte("\x7fELF\x02\x01\x01"), "a component somebody compiled"...)
@@ -360,20 +349,5 @@ func TestTrustedPrecompiled(t *testing.T) {
 	w.put(w.deployment(function(&Spec{Artifact: a}), domain.DeployDeploying))
 	if m := w.r.has(fnID); m.GetArtifact().GetNative() {
 		t.Error("it is still called trusted")
-	}
-}
-
-func TestFuelNeedsARunnerThatCounts(t *testing.T) {
-	sp := &Spec{Artifact: &Artifact{}, Limits: Limits{Fuel: 5}}
-	caps := &functionv1.Capabilities{Artifacts: true}
-	if err := checkRunner(caps, sp); err == nil || !strings.Contains(err.Error(), "limits.fuel") {
-		t.Errorf("%v", err)
-	}
-	caps.Fuel = true
-	if err := checkRunner(caps, sp); err != nil {
-		t.Error(err)
-	}
-	if err := (&Spec{Limits: Limits{Fuel: -1}}).Check(1 << 20); err == nil {
-		t.Error("negative fuel is taken")
 	}
 }

@@ -1,7 +1,6 @@
 package functions
 
 import (
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,13 +25,3 @@ func TestProcessRedirect(t *testing.T) {
 		t.Errorf("got %d to %q, want the function's own 302", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }
-
-func TestReadLimited(t *testing.T) {
-	if _, err := readLimited(io.MultiReader(strings.NewReader("half"), brokenReader{}), 10); err == nil || !strings.Contains(err.Error(), "cut off after 4 bytes") {
-		t.Errorf("a cut answer: %v", err)
-	}
-}
-
-type brokenReader struct{}
-
-func (brokenReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }

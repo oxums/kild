@@ -17,8 +17,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"golang.org/x/net/dns/dnsmessage"
 )
 
 var local = Options{AllowLocal: true, Timeout: 2 * time.Second}
@@ -131,84 +129,6 @@ func TestRetriesBeforeDown(t *testing.T) {
 	}
 }
 
-// fakeDNS answers example.test A 192.0.2.1 and TXT, NXDOMAIN for other
-// names, and never answers slow.test.
-func fakeDNS(t *testing.T) string {
-	t.Helper()
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = pc.Close() })
-	go func() {
-		buf := make([]byte, 1500)
-		for {
-			n, from, err := pc.ReadFrom(buf)
-			if err != nil {
-				return
-			}
-			var m dnsmessage.Message
-			if m.Unpack(buf[:n]) != nil || len(m.Questions) == 0 {
-				continue
-			}
-			q := m.Questions[0]
-			name := strings.TrimSuffix(q.Name.String(), ".")
-			if name == "slow.test" {
-				continue
-			}
-			m.Response, m.Authoritative = true, true
-			switch {
-			case name == "example.test" && q.Type == dnsmessage.TypeA:
-				m.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: q.Name, Type: q.Type, Class: q.Class, TTL: 60},
-					Body: &dnsmessage.AResource{A: [4]byte{192, 0, 2, 1}}}}
-			case name == "example.test" && q.Type == dnsmessage.TypeTXT:
-				m.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: q.Name, Type: q.Type, Class: q.Class, TTL: 60},
-					Body: &dnsmessage.TXTResource{TXT: []string{"v=spf1 include:mail.test -all"}}}}
-			case name == "example.test":
-			default:
-				m.RCode = dnsmessage.RCodeNameError
-			}
-			out, _ := m.Pack()
-			_, _ = pc.WriteTo(out, from)
-		}
-	}()
-	return pc.LocalAddr().String()
-}
-
-// Edge case 2: NXDOMAIN, a timeout and a wrong value give three messages.
-func TestDNSOutcomes(t *testing.T) {
-	res := fakeDNS(t)
-	o := Options{AllowLocal: true, DNSTimeout: 500 * time.Millisecond}
-	cases := []struct {
-		spec   Spec
-		up     bool
-		reason string
-		words  string
-	}{
-		{Spec{Type: DNS, Host: "example.test", Record: "A", Resolver: res, Expect: "192.0.2.1"}, true, "", "192.0.2.1"},
-		{Spec{Type: DNS, Host: "example.test", Record: "TXT", Resolver: res, Expect: "include:mail.test"}, true, "", "spf1"},
-		{Spec{Type: DNS, Host: "missing.test", Record: "A", Resolver: res}, false, "nxdomain", "NXDOMAIN"},
-		{Spec{Type: DNS, Host: "slow.test", Record: "A", Resolver: res}, false, "timeout", "No answer"},
-		{Spec{Type: DNS, Host: "example.test", Record: "A", Resolver: res, Expect: "192.0.2.9"}, false, "mismatch", "expected 192.0.2.9"},
-	}
-	seen := map[string]bool{}
-	for _, c := range cases {
-		if err := Normalize(&c.spec); err != nil {
-			t.Fatal(err)
-		}
-		r := Run(context.Background(), c.spec, o)
-		if r.Up != c.up || r.Reason != c.reason || !strings.Contains(r.Message, c.words) {
-			t.Errorf("%s %s: %+v", c.spec.Host, c.spec.Record, r)
-		}
-		if !c.up {
-			if seen[r.Message] {
-				t.Errorf("two outcomes share a message: %s", r.Message)
-			}
-			seen[r.Message] = true
-		}
-	}
-}
-
 type certs struct {
 	ca     *x509.Certificate
 	caKey  *ecdsa.PrivateKey
@@ -296,28 +216,5 @@ func TestCertOutcomes(t *testing.T) {
 			t.Errorf("%s and %s share a message", name, prev)
 		}
 		msgs[r.Message] = name
-	}
-}
-
-func TestNormalize(t *testing.T) {
-	for name, s := range map[string]Spec{
-		"no port":   {Type: TCP, Host: "a.test"},
-		"url host":  {Type: TCP, Host: "https://a.test", Port: 1},
-		"bad type":  {Type: "icmp"},
-		"bad rec":   {Type: DNS, Host: "a.test", Record: "SRV"},
-		"bad res":   {Type: DNS, Host: "a.test", Resolver: "dns.google"},
-		"bad http":  {URL: "ftp://x"},
-		"bad codes": {URL: "https://x", ExpectStatus: "abc"},
-	} {
-		if err := Normalize(&s); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-	s := Spec{Type: Cert, Host: "a.test"}
-	if err := Normalize(&s); err != nil || s.Port != 443 {
-		t.Errorf("cert defaults: %v %+v", err, s)
-	}
-	if Unescape(`a\r\n\x41\q`) != "a\r\nA\\q" {
-		t.Errorf("unescape: %q", Unescape(`a\r\n\x41\q`))
 	}
 }

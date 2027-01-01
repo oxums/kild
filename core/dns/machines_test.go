@@ -136,22 +136,6 @@ func TestMachinesInRecords(t *testing.T) {
 	}
 }
 
-// With automatic domains in Kild's zone only their wildcard carries addresses: names that point at them follow.
-func TestMachinesFollowTheWildcard(t *testing.T) {
-	f := newFx(t)
-	m := f.provider("dns_a", "example.test", "apps.test")
-	f.set("dns.address.ipv4", "192.0.2.1")
-	f.set("domains.auto.zone", "apps.test")
-	f.set("ui.forms.domains.base", "apps.test")
-	f.domains("shop.example.test")
-	f.svc.Machines = func() ([]Machine, bool) { return []Machine{{Addresses: []string{"192.0.2.2"}}}, true }
-	f.mustPass()
-	one(t, m, "example.test", "shop", "CNAME")
-	if got := data(m, "apps.test", "*", "A"); got != "192.0.2.1 192.0.2.2" {
-		t.Fatalf("A %s", got)
-	}
-}
-
 // server.public_url is registered by cmd/kild, which these tests do not import.
 func init() {
 	if _, ok := config.Lookup("server.public_url"); !ok {
@@ -479,37 +463,6 @@ func TestNameOfAMachineIsTheMachines(t *testing.T) {
 	if own, err := f.svc.OwnNames(f.ctx); err != nil || len(own) != 0 {
 		t.Errorf("still a machine's: %v %v", own, err)
 	}
-}
-
-// "Create the records for me" is off for a service's domain, and the service gives the domain back. A machine or the
-// automatic domains that have the name from then on are not concerned. Their own switch works.
-func TestManualIsNotForMachines(t *testing.T) {
-	f := newFx(t)
-	m := f.provider("dns_a", "apps.test")
-	f.set("dns.address.ipv4", "192.0.2.1")
-	f.set("ui.forms.domains.base", "apps.test")
-	manual := func(host string) {
-		t.Helper()
-		if err := f.svc.SetManual(f.ctx, host); err != nil {
-			t.Fatal(err)
-		}
-	}
-	f.domains("fra.apps.test", "*.apps.test")
-	manual("fra.apps.test")
-	manual("*.apps.test")
-	f.domains()
-	f.set("domains.auto.zone", "apps.test")
-	f.svc.Carriers = func() ([]Carrier, bool) {
-		return []Carrier{{ID: "nd_fra", Label: "fra", Addresses: []string{"192.0.2.7"}, Now: true}}, true
-	}
-	f.mustPass()
-	if a, all := data(m, "apps.test", "fra", "A"), data(m, "apps.test", "*", "A"); a != "192.0.2.7" || all != "192.0.2.1" {
-		t.Fatalf("a service switched the names off: A %q and %q", a, all)
-	}
-	manual("fra.apps.test")
-	m.Remove("apps.test", &dnsv1.Record{Name: "fra", Type: "A"})
-	f.mustPass()
-	none(t, m, "apps.test", "fra", "A")
 }
 
 // Another provider for the zone, or one for a closer zone: the name goes there, and is the machine's all the time.

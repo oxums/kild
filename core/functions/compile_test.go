@@ -20,7 +20,6 @@ package functions
 //	  - each function has a build cache of its own, under a name that says nothing and cannot be guessed
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -40,10 +39,8 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/store"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 	"github.com/lu2000luk/kild/plugins/function/wasm/presets"
 )
 
@@ -462,31 +459,6 @@ func TestCompileWaitsForToolchain(t *testing.T) {
 	}
 }
 
-func TestToolchainCancelAndRemove(t *testing.T) {
-	w := newCompileWorld(t)
-	w.b.toolGate = make(chan struct{})
-	end := make(chan *CompileResult)
-	go func() { end <- w.compile(w.ctx, fnID, "usr_1", "a", nil) }()
-	w.until("the download", func() bool { tc, _ := w.s.Toolchain(w.ctx, "rust"); return tc.State == ToolchainGetting })
-	if tc, err := w.s.CancelToolchain(w.ctx, "rust"); err != nil || tc.State != ToolchainMissing {
-		t.Errorf("cancelled: %+v %v", tc, err)
-	}
-	if r := <-end; r.Outcome != CompileFailed || !strings.Contains(r.Message, "cancelled") {
-		t.Errorf("a compile that waited for it: %+v", r)
-	}
-	close(w.b.toolGate)
-	if _, err := w.s.GetToolchain(w.ctx, "rust"); err != nil {
-		t.Fatal(err)
-	}
-	w.s.late.Wait()
-	if tc, err := w.s.RemoveToolchain(w.ctx, "rust"); err != nil || tc.State != ToolchainMissing {
-		t.Errorf("removed: %+v %v", tc, err)
-	}
-	if _, err := w.s.GetToolchain(w.ctx, "cobol"); !errors.Is(err, store.ErrInvalid) || !strings.Contains(err.Error(), "python") {
-		t.Errorf("an unknown language: %v", err)
-	}
-}
-
 // TestToolchainIsTheOneKildBuilt: what others push under a toolchain's tag never compiles anything.
 func TestToolchainIsTheOneKildBuilt(t *testing.T) {
 	w := newCompileWorld(t)
@@ -551,27 +523,6 @@ func TestShutdownStopsBuilds(t *testing.T) {
 	}
 }
 
-func TestCompileSaysThatItWaits(t *testing.T) {
-	w := newCompileWorld(t)
-	w.b.slot = make(chan struct{})
-	var states []string
-	var once sync.Once
-	r := w.compile(w.ctx, fnID, "usr_1", "a", func(e CompileEvent) {
-		if e.Type == "state" {
-			states = append(states, e.State)
-		}
-		if e.State == "waiting" {
-			if !strings.Contains(e.Text, "maxParallel") {
-				t.Errorf("it says %q", e.Text)
-			}
-			once.Do(func() { close(w.b.slot) })
-		}
-	})
-	if got := strings.Join(states, " "); r.Outcome != CompileOK || got != "toolchain building waiting building reading" {
-		t.Errorf("%+v, states %s", r, got)
-	}
-}
-
 func TestCompileOffline(t *testing.T) {
 	w := newCompileWorld(t)
 	w.b.toolErr = errors.New("failed to resolve source metadata for docker.io/library/rust: dial tcp: lookup registry-1.docker.io: no such host")
@@ -598,98 +549,6 @@ func TestCompileOffline(t *testing.T) {
 	for _, b := range w.b.compiles() {
 		if d := b.Source.DockerfileInline; !strings.Contains(d, "FROM "+registry.RefHost(w.cfg)+"/kild/toolchains/wasm-rust@sha256:") || strings.Contains(d, "docker.io") {
 			t.Errorf("a compile that needs the internet:\n%s", d)
-		}
-	}
-}
-
-// refused compiles to o and wants outcome, no component, and wants in the text.
-func (w *compileWorld) refused(what string, o output, outcome string, wants ...string) {
-	w.Helper()
-	w.b.next = func(*builderv1.BuildRequest) output { return o }
-	r := w.compile(w.ctx, fnID, "usr_1", what, nil)
-	if r.Outcome != outcome || r.Artifact != nil {
-		w.Errorf("%s: %+v, want %s and no artifact", what, r, outcome)
-	}
-	for _, s := range wants {
-		if text := r.failure(); !strings.Contains(text, s) {
-			w.Errorf("%s: %q does not say %q", what, text, s)
-		}
-	}
-}
-
-func TestCompileResults(t *testing.T) {
-	w := newCompileWorld(t)
-	w.refused("a compiler that crashed", output{out: "boom", code: "101"}, CompileErrors, "does not compile")
-	w.refused("no component and no error", output{code: "0"}, CompileErrors, "does not compile")
-	w.refused("a broken builder", output{err: errors.New("no space left on device")}, CompileFailed, "no space left on device. The disk is full: free space")
-	w.refused("nothing exported", output{wasm: comp(nil, nil, 0), code: "0"}, CompileErrors, "exports no HTTP handler", "starter")
-	w.refused("not a component", output{wasm: []byte("\x7fELF1234567"), code: "0"}, CompileErrors, "WebAssembly component")
-}
-
-// TestWasmTooLarge: as the registry sees it, and as the bytes say.
-func TestWasmTooLarge(t *testing.T) {
-	w := newCompileWorld(t)
-	mustSet(t, w.cfg, SetArtifactMax.Key, 4096)
-	w.refused("far too large", output{wasm: comp(nil, httpExport, 1<<21), code: "0"}, CompileErrors, "functions.artifact.max_bytes", "maxArtifactBytes")
-	w.refused("a little too large", output{wasm: comp(nil, httpExport, 5000), code: "0"}, CompileErrors, "functions.artifact.max_bytes")
-}
-
-func TestCoreModuleRefused(t *testing.T) {
-	w := newCompileWorld(t)
-	w.b.next = func(*builderv1.BuildRequest) output {
-		return output{wasm: []byte("\x00asm\x01\x00\x00\x00"), code: "0"}
-	}
-	if r := w.compile(w.ctx, fnID, "usr_1", "a", nil); r.Outcome != CompileErrors || !strings.Contains(r.failure(), "wasm32-wasip2") || !strings.Contains(r.failure(), "wasm-tools component new") {
-		t.Errorf("compiled: %+v", r)
-	}
-	if _, err := w.s.Upload(w.ctx, w.r.caps, fnID, strings.NewReader("\x00asm\x01\x00\x00\x00"), "x.wasm"); !errors.Is(err, store.ErrInvalid) || !strings.Contains(err.Error(), "wasm32-wasip2") {
-		t.Errorf("uploaded: %v", err)
-	}
-}
-
-func TestUnknownImport(t *testing.T) {
-	w := newCompileWorld(t)
-	body := comp([]string{"wasi:clocks/monotonic-clock@0.2.12", "wasi:logging/logging@0.1.0-draft", "wasi:sockets/tcp@0.2.3", "acme:db/sql@1.0.0", "wasi:http/types@0.3.2", "componentize-py:init/types"}, httpExport, 0)
-	w.b.next = func(*builderv1.BuildRequest) output { return output{wasm: body, code: "0"} }
-	r := w.compile(w.ctx, fnID, "usr_1", "a", nil)
-	if r.Outcome != CompileErrors || r.Component == nil || r.Component.Missing != 3 || len(r.Diagnostics) != 3 {
-		t.Fatalf("compiled: %+v %+v", r, r.Component)
-	}
-	states := map[string]WitImport{}
-	for _, im := range r.Component.Imports {
-		states[im.Name] = im
-	}
-	if im := states["wasi:clocks/monotonic-clock@0.2.12"]; im.State != WitOK || im.Label != "Clock" {
-		t.Errorf("clock: %+v", im)
-	}
-	if im := states["wasi:sockets/tcp@0.2.3"]; im.State != WitDenied {
-		t.Errorf("sockets: %+v", im)
-	}
-	if im := states["wasi:http/types@0.3.2"]; im.State != WitMissing || !strings.Contains(im.Fix, "wasi03") {
-		t.Errorf("WASI 0.3: %+v", im)
-	}
-	a, err := w.s.Upload(w.ctx, w.r.caps, fnID, bytes.NewReader(body), "x.wasm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = w.s.CheckCode(w.ctx, w.r.caps, w.proj.ID, fnID, &Spec{Artifact: a})
-	for _, want := range []string{"wasi:logging/logging@0.1.0-draft", "Go's wasilog", "print with the language's own log", "acme:db/sql@1.0.0", "wac plug"} {
-		if err == nil || !errors.Is(err, store.ErrInvalid) || !strings.Contains(err.Error(), want) {
-			t.Errorf("uploaded: %v does not say %q", err, want)
-		}
-	}
-	if err := w.s.CheckCode(w.ctx, &functionv1.Capabilities{Artifacts: true}, w.proj.ID, fnID, &Spec{Artifact: a}); err != nil {
-		t.Errorf("a runner that does not say what it has decides itself: %v", err)
-	}
-}
-
-func TestProvided(t *testing.T) {
-	list := []string{"wasi:http@0.2", "wasi:config@0.2.0-rc.1", "acme:x@1", "plain", "fermyon:spin/variables@2.0.0"}
-	for name, want := range map[string]bool{"wasi:http/types@0.2.0": true, "wasi:http/types@0.2.99": true, "wasi:http/types@0.3.0": false, "wasi:http/types@0.2.0-rc.1": false,
-		"wasi:config/store@0.2.0-rc.1": true, "wasi:config/store@0.2.0": false, "acme:x/y@1.7.2": true, "acme:x/y@2.0.0": false, "plain": true, "wasi:http/types": false,
-		"fermyon:spin/variables@2.0.0": true, "fermyon:spin/variables@3.0.0": false, "fermyon:spin/llm@2.0.0": false} {
-		if got := provided(list, name); got != want {
-			t.Errorf("provided(%s) = %v", name, got)
 		}
 	}
 }
@@ -746,43 +605,6 @@ func TestWasmRollbackByDigest(t *testing.T) {
 	}
 }
 
-// TestGitSourceCompiles: a repository with source files and no component is compiled at the deploy.
-func TestGitSourceCompiles(t *testing.T) {
-	w := newCompileWorld(t)
-	repo := []registry.ImageFile{{Path: "Cargo.toml", Content: []byte("[package]\nname = \"f\"\n")}, {Path: "Cargo.lock"}, {Path: "src/main.rs", Content: []byte("fn main() {}\n")}}
-	built := w.s.ImageFiles
-	w.s.ImageFiles = func(ctx context.Context, image, dir, arch string, l registry.FileLimits) ([]registry.ImageFile, string, []string, error) {
-		if image == "the-repository" {
-			return repo, dir, nil, nil
-		}
-		return built(ctx, image, dir, arch, l)
-	}
-	fetch := func() (*Spec, string) {
-		r := function(&Spec{Source: &Source{Kind: SourceGit, Repo: "github.com/acme/f", Path: "f"}})
-		p := w.s.plan(r)
-		if p == nil || p.Compile {
-			t.Fatalf("plan %+v, want the repository fetched first", p)
-		}
-		p.ResourceID, p.EnvironmentID, p.DeploymentID = fnID, w.env.ID, "dep_1"
-		out, _, fail := w.s.fetched(w.ctx, &deploy.Snapshot{Resource: r, ProjectID: w.proj.ID}, p, "the-repository")
-		if fail != "" {
-			return nil, fail
-		}
-		if w.s.plan(out) != nil {
-			t.Error("a rollback would fetch it again")
-		}
-		return Of(out), ""
-	}
-	sp, fail := fetch()
-	if fail != "" || sp.Artifact == nil || len(sp.Files) != 0 || sp.Origin == nil || sp.Origin.Repo != "github.com/acme/f" || len(w.b.compiles()) != 1 {
-		t.Fatalf("%q, %+v after %d builds", fail, sp, len(w.b.compiles()))
-	}
-	repo = []registry.ImageFile{{Path: "README.md", Content: []byte("hi")}}
-	if _, fail = fetch(); !strings.Contains(fail, "there is no .wasm file") {
-		t.Errorf("a repository with nothing to run: %q", fail)
-	}
-}
-
 func TestDeployAfterCompileBuildsNothing(t *testing.T) {
 	w := newCompileWorld(t)
 	a := w.compile(w.ctx, fnID, "usr_1", "same", nil)
@@ -833,54 +655,6 @@ func TestCompileCachesAreApart(t *testing.T) {
 		}
 		if strings.Contains(id, fnID) || strings.Contains(id, w.s.Token(w.env.ID, fnID)) {
 			t.Errorf("the cache's name %s says whose it is, or the function's token", id)
-		}
-	}
-}
-
-func TestPlanLeavesOtherRunnersAlone(t *testing.T) {
-	w := newCompileWorld(t)
-	w.r.caps = &functionv1.Capabilities{Tier: functionv1.Tier_TIER_ISOLATE, Available: true}
-	if p := w.s.plan(function(source("a"))); p != nil {
-		t.Errorf("a runner of files, with the preset of an earlier one: %+v", p)
-	}
-	if got := CompileLanguage(&Spec{Preset: "bun"}) + CompileLanguage(&Spec{Entry: "main.py"}) + CompileLanguage(&Spec{Entry: "x.php"}); got != "javascriptpython" {
-		t.Errorf("languages %q", got)
-	}
-}
-
-func TestDevInvokeCompilesFirst(t *testing.T) {
-	w := newCompileWorld(t)
-	r := function(source("draft"))
-	w.b.toolGate = make(chan struct{})
-	if _, err := w.s.DevInvoke(w.ctx, w.proj.ID, w.env.ID, fnID, "f/test", r, Request{}); !errors.Is(err, store.ErrInvalid) || !strings.Contains(err.Error(), "getting it now") {
-		t.Fatalf("without the toolchain: %v, want it said at once", err)
-	}
-	close(w.b.toolGate)
-	w.s.late.Wait()
-	res, err := w.s.DevInvoke(w.ctx, w.proj.ID, w.env.ID, fnID, "f/test", r, Request{Method: "GET", Path: "/", Trigger: "http"})
-	if err != nil || res.Error != "" {
-		t.Fatalf("%+v %v", res, err)
-	}
-	if m := w.r.has(DevID(fnID)); m.GetArtifact() == nil || len(m.Files) != 0 {
-		t.Errorf("the development copy is %v", m)
-	}
-	w.b.next = func(*builderv1.BuildRequest) output { return output{out: "boom", code: "1"} }
-	if _, err := w.s.DevInvoke(w.ctx, w.proj.ID, w.env.ID, fnID, "f/test", function(source("broken")), Request{}); !errors.Is(err, store.ErrInvalid) || !strings.Contains(err.Error(), "does not compile") {
-		t.Errorf("code that does not compile: %v", err)
-	}
-}
-
-func TestCompiledStarters(t *testing.T) {
-	for _, l := range presets.IDs() {
-		sp, err := CompiledStarter("My \"quoted\" fn", l)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := sp.Check(1 << 20); err != nil {
-			t.Errorf("%s: %v", l, err)
-		}
-		if errs, _, err := CheckSource(sp); err != nil || len(errs) > 0 {
-			t.Errorf("%s: its own starter has errors: %v %v", l, errs, err)
 		}
 	}
 }

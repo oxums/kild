@@ -64,7 +64,7 @@ var projects = map[string]project{
 	"poetry": {files: map[string]string{"pyproject.toml": "[project]\nname = \"a\"\nversion = \"0.1.0\"\nrequires-python = \">=3.9\"\ndependencies = [\"six==1.17.0\"]\n[tool.poetry]\npackage-mode = false\n"},
 		install: "poetry install", offline: "poetry install", network: true},
 	"composer": {files: map[string]string{"composer.json": `{"require":{"psr/log":"3.0.2"}}`},
-		install: "composer install --no-interaction", offline: "COMPOSER_DISABLE_NETWORK=1 composer install --no-interaction"},
+		lock: "composer update --no-install --no-interaction", install: "composer install --no-interaction", offline: "COMPOSER_DISABLE_NETWORK=1 composer install --no-interaction"},
 	"bundler": {files: map[string]string{"Gemfile": "source 'https://rubygems.org'\ngem 'rack', '3.1.8'\n"},
 		install: "BUNDLE_GLOBAL_GEM_CACHE=true BUNDLE_PATH=v bundle install", offline: "BUNDLE_GLOBAL_GEM_CACHE=true BUNDLE_PATH=v BUNDLE_FROZEN=true bundle install | tee log && ! grep 'Fetching rack' log", network: true},
 	"maven": {files: map[string]string{"pom.xml": `<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>a</groupId><artifactId>a</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId><version>2.0.16</version></dependency></dependencies></project>`},
@@ -277,6 +277,8 @@ func realCompiled(t *testing.T, p project2) {
 	t.Setenv("MIX_HOME", "/tmp/mix")
 	t.Setenv("MIX_ENV", "dev")
 	locks := map[string][]byte{}
+	b.home()
+	home := os.Getenv("HOME") // the same one each time, as in an image: Cargo compiles again when the sources are elsewhere
 	for _, c := range p.commits {
 		t.Log("---- " + c.what)
 		clean := func() {
@@ -285,7 +287,9 @@ func realCompiled(t *testing.T, p project2) {
 					t.Fatal(err)
 				}
 			}
-			b.home()
+			if err := errors.Join(os.RemoveAll(home), os.Mkdir(home, 0o755)); err != nil {
+				t.Fatal(err)
+			}
 		}
 		clean()
 		b.write(c.files)

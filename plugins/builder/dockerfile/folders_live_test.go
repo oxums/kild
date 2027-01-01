@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -118,6 +119,7 @@ func foldersOfABuild(t *testing.T, as string) {
 	if s := build("ws/p/web/next", look+"# again\n"); strings.Count(s, "already on this machine") != 2 {
 		t.Error("folders that are there are filled again")
 	}
+	was := maps.Clone(have)
 	// What root packed, in a folder of node, and in one that is open to everybody: the
 	// user of the build can change it.
 	for _, opts := range []string{",uid=1000,gid=1000", ",mode=0777"} {
@@ -144,7 +146,7 @@ func foldersOfABuild(t *testing.T, as string) {
 	}
 	// A damaged archive, and a gateway that is gone: the build goes on.
 	mu.Lock()
-	for k := range have {
+	for k := range was {
 		have[k] = []byte("no archive")
 	}
 	mu.Unlock()

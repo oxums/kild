@@ -73,7 +73,7 @@ Most of a wake is the service's own start.
 
 ## Pause instead of stop
 
-With **Pause when sleeping** on, a sleeping service is not stopped. Its containers stand still, with everything they have in memory, and go on where they were when somebody asks for the service. That takes milliseconds.
+With **Pause when sleeping** on, a sleeping service is not stopped. Its containers stand still, with everything they have in memory, and go on where they were when somebody asks for the service. That takes milliseconds, or a second or two once [its memory went to swap](/guides/memory-and-swap/#paused-services-give-their-memory-back).
 
 Turn it on in **Settings › Resources**, below **Sleep when idle**, or:
 
@@ -87,8 +87,8 @@ Nothing restarts. It counts the next time the service falls asleep, for whatever
 
 | | Paused | Stopped |
 |---|---|---|
-| Wakes in | Milliseconds | As long as it takes to start |
-| Memory while it sleeps | Stays in use | Free |
+| Wakes in | Milliseconds. From swap a second or two | As long as it takes to start |
+| Memory while it sleeps | Goes to swap after ten minutes where there is some, else stays in use | Free |
 | CPU while it sleeps | None | None |
 | Caches, sessions in memory, files outside of a volume | Stay | Gone |
 | Open connections | Stay, and new data on one wakes it | Closed |
@@ -144,9 +144,9 @@ On the default container component, `c/container`. With another one the switch i
 
 Kild looks at each machine alone, the server and every node, and makes room before the system kills a program, gentlest first. Little free memory alone stops nothing: programs also have to wait for memory, or it is about to run out.
 
-1. Memory that services have not used for long is taken back, the least important services first. They run on. This needs [swap](/guides/memory-and-swap/), Linux 5.19 and Kild's own container component (Docker cannot do it).
+1. Memory that services have not used for long is taken back: first from those that are [paused while they sleep](#pause-instead-of-stop), then from the least important ones. They run on. This needs [swap](/guides/memory-and-swap/), Linux 5.19 and Kild's own container component (Docker cannot do it).
 2. New builds and prebuilds on that machine wait, or go to another one that builds.
-3. Services that are [paused while they sleep](#pause-instead-of-stop) are stopped, the longest paused one first. They sleep on, and their next wake is a normal start. One with replicas elsewhere stops there too. When almost nothing is left, this comes before everything else.
+3. Services that are paused while they sleep are stopped, the longest paused one first. One whose memory is in swap already stays, unless the swap is what others need. They sleep on, and their next wake is a normal start. One with replicas elsewhere stops there too. When almost nothing is left, this comes before everything else.
 4. A sandbox that nobody uses is paused.
 5. Only then a running service sleeps, one at a time, and only one whose own memory helps. `memory.pressure.order` says which priority goes first. Among equals it is a service that leaks, then what runs on this machine alone (one with replicas elsewhere would stop there too), then PR environments, then what gets no requests. When almost nothing is left, this comes at once.
 
@@ -177,7 +177,7 @@ Kild looks at each machine alone, the server and every node, and makes room befo
 | `deploy.sleep.pause_check` | 1 s | How often Kild looks who waits for a paused service on the private network |
 | `deploy.sleep.pause_quiet` | 10 s | How long the connections to a service have to be quiet before it is paused. It gets twice this time to come to rest |
 | `deploy.sleep.pause_max` | 0 (no limit) | A service that is paused for longer is stopped |
-| `deploy.sleep.pause_ready` | 10 s | A service that is not ready this long after a pause is started anew |
+| `deploy.sleep.pause_ready` | 10 s | A service that is not ready this long after a pause is started anew. It gets longer with memory in swap (`memory.paused.return_rate`) |
 | `healthDefaults.firstMs`, `soonMs` (container component) | 0.1 s, 0.5 s | How soon a service that starts is checked first, and the longest wait between checks |
 | `healthDefaults.laterAfterMs`, `laterMs` (container component) | 5 s, 1 s | After this long it is checked less often, at least this often |
 | `healthDefaults.firstMs` (Docker, Kubernetes) | 0.5 s, 1 s | How often it is checked while it starts |
@@ -241,6 +241,8 @@ A service that is paused says **Asleep, paused** on its deployment. Everything e
 **"Stopped instead of paused: workload … is not at rest: a connection on port 8080 was used 200ms ago"** Something talks to the service all the time, also when nobody uses it: a health check of another service, a metrics scraper, a client that pings. Make it ask less often than every ten seconds, or lower `deploy.sleep.pause_quiet`. "a request on port … has no answer yet" is a long poll, or a caller that has the last word (see [When it is paused](#when-it-is-paused)); "a command runs in it" is an open terminal, a dump or a health check command.
 
 **"It could not go on where it was paused: …. Starting it anew"** The service woke with a normal start, and nothing is wrong with it. The reason is in the middle. "it was not ready 10s after it went on (deploy.sleep.pause_ready)" means that its health check did not pass: it may need longer after a long pause, for example to connect to its database again.
+
+**The first request after a pause takes a second or two.** The memory of the service went to swap while it slept: its deploy logs say "Goes on, and gets 300 MiB of its memory back from swap". Set **Swap** to **Off** in its **Settings › Resources** if it has to answer at once ([more](/guides/memory-and-swap/#paused-services-give-their-memory-back)).
 
 **The first request after a pause fails with a database error.** The service used a connection that the database had closed. Turn on the check of its pool (`testOnBorrow`, `pool_pre_ping` or a similar name), or let the pool close idle connections sooner.
 

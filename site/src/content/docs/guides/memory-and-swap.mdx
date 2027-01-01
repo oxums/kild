@@ -26,9 +26,28 @@ Each replica may move part of its memory to swap. **Automatic** goes by the serv
   Before Kild shared swap out, a database without a memory limit could use any amount. If a small machine lived from that, set **Swap** of the database to **Up to** and an amount, or let [the system](#manage-swap-of-a-machine) manage the swap.
 - **On a slow disk** (a hard disk, a memory card, a network disk) everybody gets a quarter of that.
 - **Without a memory limit** the most that the service used lately counts as its limit.
-- **A service that is [paused while it sleeps](/guides/sleeping-services/#pause-instead-of-stop)** keeps its part. What it has in swap stays there until it wakes or is stopped.
+- **A service that is [paused while it sleeps](/guides/sleeping-services/#pause-instead-of-stop)** may move all of its memory out, whatever its part is while it runs. See [below](#paused-services-give-their-memory-back).
 
 The kernel decides when memory moves. Kild asks for it only when the machine has little left, from the least important services first. See [when a machine runs short of memory](/guides/sleeping-services/#when-the-server-runs-short-of-memory).
+
+### Paused services give their memory back
+
+A paused service uses nothing of what it holds. So once it has been paused for ten minutes (`memory.paused.after`), Kild moves its memory to swap, and brings it back when the service wakes. Nothing is lost and nothing starts anew.
+
+**It waits for a quiet moment.** Kild watches how busy the disk and the processor of each machine are. Memory moves only when both had no more to do than usual for a minute, in small steps, and stops when something else needs the disk. What is usual Kild learns on each machine, in the first three hours after it starts.
+
+**Waking comes first.** A request ends the moving at once. Until the memory is back, the first answer takes a moment: for a service with 300 MiB about half a second on most cloud servers, and two and a half on slow ones. Without this it is a few milliseconds. A service that is stopped or replaced while its memory is in swap gets longer than `deploy.stop.grace` to end well.
+
+It does not happen, and the memory stays where it is:
+
+- for a service with **Swap** off, or with critical **Memory priority**. Choose one of them for a service that is paused so that it answers at once.
+- for one that usually wakes soon again.
+- where the swap is on a hard disk, a memory card or a network disk, since waking from there takes far too long.
+- where the system manages the swap.
+- when 20 GiB went to swap within a day on that machine (`memory.paused.max_per_day`), because writing wears an SSD. What Kild moves when memory is short counts too, but never waits for that.
+- when only a quarter of the swap is left (`memory.paused.keep_percent`).
+
+Where the memory of a service is, **Asleep, paused** says when you point at it. **Paused services** in the details of a machine has the sum, and says what Kild waits for. So does `kild nodes memory`. To switch it off everywhere: `kild config set memory.paused.after 0`.
 
 ### Set it for one service
 
@@ -109,7 +128,7 @@ Everything on that partition is erased at each start. Check twice that it is the
 
 ## Limits
 
-- **c/docker** limits swap only together with memory, so a service there needs a **Memory limit** to get any. It cannot move unused memory by itself either: the kernel does that when memory is short.
+- **c/docker** limits swap only together with memory, so a service there needs a **Memory limit** to get any. It cannot move unused memory by itself either: the kernel does that when memory is short. It cannot pause a service that sleeps, so there is no memory to move then.
 - **Podman** changes a limit with the next deployment, not at once.
 - **Kubernetes** decides itself who may use swap. **Swap** has no effect there.
 - Kild does not count swap when it [chooses a node](/guides/nodes/#services-on-nodes) for a service.
@@ -119,9 +138,9 @@ Everything on that partition is erased at each start. Check twice that it is the
 
 | Method and path | What it does |
 |---|---|
-| `GET /v1/instance/memory?node=berlin-1` | A machine's memory and swap, who manages it, what each service has there, and what Kild did to make room. Without `node`: the server's. Admins only |
+| `GET /v1/instance/memory?node=berlin-1` | A machine's memory and swap, who manages it, what each service has there, where the memory of paused services is and what it waits for (`pausedMemory`), and what Kild did to make room. Without `node`: the server's. Admins only |
 | `PATCH /v1/nodes/{id}` | `{"swap": "system"}`, `kild` or `default`. The id `server` is the server's own machine |
-| `GET /v1/resources/{id}/swap` | What **Automatic** comes to for a service, on each machine it runs on |
+| `GET /v1/resources/{id}/swap` | What **Automatic** comes to for a service, on each machine it runs on or is paused on, and how much of its memory is in swap |
 
 ## Settings
 
@@ -134,6 +153,17 @@ Everything on that partition is erased at each start. Check twice that it is the
 | `memory.swap.slow_percent` | 25% | What is left of a share on a slow disk |
 | `memory.swap.discount.fast`, `memory.swap.discount.slow` | 50%, 10% | How much of the free swap counts as room |
 | `memory.swap.suggest_size` | 4 GiB | The size in the command for a machine without swap, at most |
+| `memory.paused.after` | 10 min | How long a service is paused before its memory goes to swap. 0: never |
+| `memory.paused.pays_after` | 30 min | It has to be likely that the service stays paused for this much longer |
+| `memory.paused.rate` | 16 MiB | How much goes out in a second |
+| `memory.paused.max_per_day` | 20 GiB | How much goes out in a day, for each machine. Compressed memory does not count |
+| `memory.paused.keep_percent` | 25% | Swap that paused services leave free |
+| `memory.paused.read_ahead` | 1 GiB | How much is read back at once when it wakes |
+| `memory.paused.return_rate` | 16 MiB | What a program gets back in a second at least. A service with memory in swap may take that much longer to be ready, or to stop |
+| `memory.quiet.for` | 1 min | How long the machine has to be quiet |
+| `memory.quiet.learn` | 3 h | How long Kild watches a machine before it knows what is usual |
+| `memory.quiet.remember` | 7 days | What is usual is the middle of all minutes of this time |
+| `memory.quiet.margin_percent`, `memory.quiet.max_busy_percent` | 2%, 40% | How much more than usual is still quiet, and what never is |
 
 ## Troubleshooting
 
@@ -153,6 +183,23 @@ Everything on that partition is erased at each start. Check twice that it is the
 | **This kernel does not count swap for each service. Boot it with swapaccount=1** | Add that to the kernel's command line, for example in `GRUB_CMDLINE_LINUX` of `/etc/default/grub`, then `sudo update-grub` and start the machine again |
 | **The memory cgroup controller is not enabled at /sys/fs/cgroup** | The machine uses cgroup v1, or the controller is off. Use a distribution with cgroup v2 (Debian 11, Ubuntu 22.04 or newer) |
 | **The cluster decides who may use swap, not Kild.** | Set `memorySwap.swapBehavior` in the kubelet's configuration on its nodes |
+| **Kild is learning how busy this machine usually is, for** *2h10m* **more** | Nothing. Memory of paused services moves after that. It begins anew when Kild or the machine starts |
+| **The disk is busier than usual (**_12_**%, usually** *3***%)**, or **The processor is** | Nothing. It goes on when there is less to do. On a machine where that never happens, raise `memory.quiet.margin_percent` |
+| **The disk is busy for** *60***% of the time, and above** *40***% is never quiet (memory.quiet.max_busy_percent)** | Nothing, if that is for a while. On a machine that is always so busy, raise the setting, or leave it: others would feel it |
+| **The disk has not been quiet for** *1m* **yet** | Nothing. It was busy a moment ago |
+| **A service is waking up** | Nothing. That comes first, and is over in a moment |
+| **The machine has little memory left, so Kild makes room in other steps** | See [when memory runs out](/guides/sleeping-services/#when-the-server-runs-short-of-memory) |
+| **Their container component did not say what they use** | If it stays, open the container component in **Settings › Components** and select **Test connection** |
+| **The system gave no more of their memory when it was asked. Kild asks again in a while** | Nothing. Some memory cannot be moved, such as what a program has locked |
+| **This machine was too slow to say how busy it is** | Nothing. If it stays, the machine or the way to it is overloaded |
+| **They have not been paused for long enough** | Nothing. It takes `memory.paused.after`, and longer for a service that usually wakes soon |
+| **Swap here is on a slow disk, from which a service would take too long to wake** | Put swap on an SSD, or use compressed memory |
+| **The system manages swap here** | Choose **Kild** in **Manage swap…**, if paused services are to give their memory |
+| **Paused services keep their memory (memory.paused.after is 0)** | `kild config set memory.paused.after 10m` switches it on again |
+| **Kild cannot see how busy the processor is (the kernel has no pressure stall information)** | Boot the machine with `psi=1` on the kernel's command line |
+| **Kild cannot see how busy the disk is that swap is on** | The machine is a container of another one (LXC), its swap is on ZFS, or its Kild is older: `kild nodes update` |
+| **The rest of the swap is kept for running services (memory.paused.keep_percent)** | Give the machine more swap, or lower the setting |
+| *20 GiB* **went to swap within a day, which is the most (memory.paused.max_per_day)** | It goes on tomorrow. Raise the setting if your disk takes more |
 | *berlin-1* **runs an older version of Kild that does not say how much memory it has left** | `kild nodes update berlin-1`. Until then nothing there is protected when memory runs out |
 | **swap "**_lots_**": use auto, off, or a size such as 512MiB or 1.5GiB** | Correct **Swap** in **Settings › Resources**. Until then it is **Automatic** |
 | `swapon: /swapfile: swapon failed: Invalid argument` | The file has holes, or its filesystem takes no swap files. Delete it and create it with `dd` as above, not with `fallocate` or `truncate` |

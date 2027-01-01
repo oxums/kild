@@ -2196,7 +2196,7 @@
       "status": "active",
       "issue": "OXU-689",
       "go": "TestSwapSettings",
-      "note": "Who gets how much is tested in core/hostmem (TestShare) and core/deploy (TestSwapShares), what the backends make of it in the conformance suite (swap-limit), and the kernel's part in just test-root memory."
+      "note": "Who gets how much is tested in core/hostmem (TestShare) and core/deploy (TestSwapShares), what the backends make of it in the conformance suite (swap-limit), and the kernel's part in just test-root memory. That paused services give their memory in a quiet moment, and have it back when they wake or stop, is tested in core/deploy (TestQuietMoments, TestWakeWhileMemoryMoves, TestStopWithMemoryInSwap): it takes hours of quiet."
     },
     {
       "id": "runtime.pause-when-sleeping",

@@ -1,0 +1,266 @@
+---
+title: Workflows
+description: Write one function whose steps survive crashes, deployments and weeks of waiting. Kild stores the result of each step, calls your app when something is due, and shows every run with its steps.
+sidebar:
+  order: 15
+---
+
+A workflow is a function in your app. Kild stores the result of each of its steps, so after a crash, a deployment or a week of waiting it goes on where it was. While it waits nothing of it runs, and the service may [sleep](/guides/sleeping-services/).
+
+Use one for work with several steps that must all happen: a sign-up with mails over days, an order, an import, a report. For single messages a [queue](/guides/queues/) is enough.
+
+## Start
+
+The fastest way is the template **Workflows**: a small app with a workflow that works, sleeps, fails once and goes on. Change `server.ts` and it is yours.
+
+In an app of your own:
+
+1. Put the SDK into it. It is one file without dependencies, for Node 20+, Bun, Deno and Workers: the button **kild-workflows.ts** on the empty **Workflows** page saves it, or take `ts/src/index.ts` [from the repository](https://github.com/oxums/kild/tree/master/sdk/workflows). It is not on npm yet.
+2. Write a workflow:
+
+   ```ts
+   // workflows.ts
+   import { serve, workflow } from "./kild-workflows";
+
+   export const signup = workflow("signup", { on: { event: "user.created" } }, async ({ event, step }) => {
+     const user = await step.run("create user", () => db.users.create(event.data));
+     await step.sleep("wait a day", "1d");
+     const reply = await step.waitForEvent("reply", { event: "mail.replied", match: user.id, timeout: "3d" });
+     if (!reply) await step.run("remind", ({ key }) => mail.remind(user.id, { idempotencyKey: key }));
+   });
+
+   export const workflows = serve([signup]);
+   ```
+
+3. Answer `POST /.kild/workflows` with it. For Bun:
+
+   ```ts
+   import { workflows } from "./workflows";
+   Bun.serve({ port: process.env.PORT, routes: { "/.kild/workflows": workflows }, fetch: app });
+   ```
+
+   Hono, Next.js, Express, Fastify, Deno, Workers and Kild functions are in the [SDK's readme](https://github.com/oxums/kild/tree/master/sdk/workflows#frameworks). Put the handler before anything that reads the body, asks for a sign-in or limits requests.
+
+4. Turn on **Workflows** in the settings of the service or function, and deploy.
+5. Press **Run** on the workflow's card, or:
+
+   ```sh
+   kild workflows start signup --data '{"mail":"ada@example.com"}' --follow
+   ```
+
+   From your code: `await start(signup, { mail }, { key: "ada" })`. Twice with one key is one run. `await send("user.created", { mail })` starts every workflow with this event.
+
+## The two rules
+
+**Between the steps, nothing but plain code.** The function runs from its start again after every step, and each finished `await step…` gives its stored result at once. Whatever is not the same every time belongs into a step: a database, a request, the clock, chance.
+
+**A step may run twice.** If your app dies after the work and before Kild has the answer, Kild asks again. Every try of a step gets the same `key`: give it to services that know idempotency keys, or store it beside what you write.
+
+## Steps
+
+| | |
+|---|---|
+| `step.run(name, fn, { retries, timeout })` | Runs your code and stores what it returns |
+| `step.sleep(name, "2h")`, `step.sleepUntil(name, date)` | Waits, up to `workflows.sleep.max` |
+| `step.waitForEvent(name, { event, match, timeout })` | Waits for an event. `null` when it did not come in time |
+| `step.start(name, workflow, data)` | Starts another workflow and goes on |
+| `step.call(name, workflow, data)` | Starts another workflow and waits for its result |
+| `step.send(name, event, data, { match })` | Sends an event, once |
+
+A workflow also starts by itself: `on: { event: "user.created" }`, `on: { cron: "0 3 * * *", timezone: "Europe/Berlin" }`, or a list of them.
+
+A step that throws is tried again, up to `workflows.step.retries` times (5), with longer and longer pauses. `throw new NoRetryError("…")` ends that at once, `throw new RetryAfterError("…", "10m")` says when. After the last try the run fails, unless your code catches the error.
+
+When the app cannot be reached because it restarts, sleeps or is paused, no try is used up. The runs wait.
+
+## The page
+
+**Metrics, Workflows**, or `G` `W`. A service has the same under **Metrics** in its panel, for its own workflows.
+
+**Workflows** shows a card for each one: how many runs are in progress, how many failed, and its last runs as small squares, each with a shape for its state. **Runs** is the list of all runs, with filters. New runs do not move the rows while you point at them or have scrolled down: a button says how many came. The search finds a run by the beginning or the end of its id, or by its whole key.
+
+A run shows its steps from top to bottom, each with a bar for the time it took. Long waits are drawn short, hatched and with their length, so that a step of one second is still seen beside a sleep of a week. Click a step for its result, its failed tries, its log lines and its trace.
+
+| Action | Key in the list | What it does |
+|---|---|---|
+| **Retry** | `R` | Goes on at the step that failed, with the code that runs now. Deploy the fix first. What was done stays done |
+| **Pause**, **Continue** | `P` | The step that runs at this moment finishes, then the run rests |
+| **Run again** | | A new run with the same input, from the start or from any step. The side effects of the steps it repeats happen again |
+| **Move to the current version** | | Goes on in the code that runs now |
+| **Cancel** | `Delete` | Ends the run. Finished steps are not undone |
+
+All of it is in the right-click menu too, with **Copy, Input** and **Mention to agent**. Select several runs with `X`, or take all that match the filter: the question says how many there are. **Pause all workflows** behind **More** holds the chosen environment, for instance while a mail provider is down.
+
+The same from a terminal: [`kild workflows`](/reference/cli/kild-workflows/). An [agent](/guides/connect-an-ai-agent/) can list, show, start and retry runs over MCP.
+
+Who sees an environment sees its runs, with inputs and results. Do not put secrets into them. Starting and changing runs needs the deployer role there.
+
+## When you deploy a new version
+
+A run stays with the code it began with. The old version is kept asleep, started when one of its runs goes on, and removed after the last one. It is your whole app once more beside the new one, with `KILD_WORKFLOWS_ONLY=true`: leave out there what only the serving version should do, such as migrations and queue workers.
+
+**Older versions** on the page lists what is kept and for how many runs. To end one now, move its runs: `kild workflows move --all --deployment <id>`. That works when the new code asks for the same steps up to where the run is. Kild compares them before anything runs, and stops the run at the first difference.
+
+A service with a volume cannot run twice, so its runs go on in the new code.
+
+A version whose runs are all paused or stopped is removed after `workflows.versions.max_age` (3 days). `workflows.versions.on_gone` decides what happens to them: `stop` waits for a person, `move` moves them.
+
+## Variables
+
+Kild sets these on a service with Workflows on. The SDK reads them.
+
+| Variable | |
+|---|---|
+| `KILD_WORKFLOW_KEY` | Proves that a request comes from Kild. Another one for every deployment |
+| `KILD_WORKFLOW_URL`, `KILD_WORKFLOW_TOKEN` | For `start` and `send`. The token can do nothing else. `kild workflows rotate-token <service>` makes a new one |
+| `KILD_WORKFLOWS_ONLY` | `true` in an old version that was started for its runs |
+
+Kild answers `/.kild/workflows` with 404 on the service's domains, and the SDK refuses every request without the right signature.
+
+## Settings
+
+All of them are in **Settings, Workflows**. The ones people change:
+
+| Setting | Default | |
+|---|---|---|
+| `workflows.enabled` | on | For the whole server |
+| `workflows.service.concurrency` | 10 | Requests to one service at the same moment |
+| `workflows.step.timeout` | 5 min | The longest try of a step, if the code names none |
+| `workflows.step.retries` | 5 | |
+| `workflows.step.max_result` | 1 MiB | The largest result of a step, and the largest input |
+| `workflows.run.max_steps` | 1000 | |
+| `workflows.retention` | 30 days | How long ended runs are kept |
+| `workflows.stuck.after` | 1 hour | When you are told that an app cannot be reached |
+
+Notifications **Workflow failed** and **Workflow is stuck** tell you without looking. Choose where they go under **Notifications**.
+
+## Troubleshooting
+
+### No workflows found in the running version
+
+Kild asks the app which workflows it has after each deployment. **Ask again** repeats that.
+
+| Message | What to do |
+|---|---|
+| No workflow handler answers at /.kild/workflows (status …). Add the handler of @kild/workflows to the app at this path, for every method and before any catch-all route, and deploy again. | The path is missing, or something in front of it answers: a catch-all route, a sign-in page, a redirect. The text behind the status is the beginning of what came back |
+| The app has no KILD_WORKFLOW_KEY. It was started before Workflows was turned on: deploy the service again. | Deploy. On Workers and in Kild functions, pass `env` on to the handler |
+| The app refused the signature of the request: … | The variable `KILD_WORKFLOW_KEY` is set by hand somewhere. Remove it and deploy |
+| The app refused the request because it was signed too long ago: … | The clocks of the two machines differ. `timedatectl set-ntp true` on both |
+| The app could not read the request: … | Something read the body before the handler. Put the handler first, or give it the raw body |
+| The app has … workflows, and … is the most for one service (workflows.list.max). | Raise the setting, or spread them over services |
+| Two workflows of the app are named `…`. Give one of them another name. | |
+| The workflow name "…" is not usable: letters, digits, dots, dashes and underscores, at most 100. | |
+| Workflow `…` has … triggers, and … is the most (workflows.list.max_triggers). | |
+| Workflow `…` waits for the event "…", which is no usable name: letters, digits and . _ : / -, at most 200. | |
+| A trigger of workflow `…` has to be either an event or a schedule. | |
+| The app answered with status … when it was asked for its workflows. | Look at the service's logs |
+
+### The app cannot be reached
+
+Runs wait and use up no try. They go on by themselves when it answers again.
+
+| Message | What to do |
+|---|---|
+| The service is not running. Deploy it, or resume it if it was paused. | |
+| Workflows is off in the version of the service that runs. Turn it on in the service's settings and deploy, or cancel its runs. | |
+| Nothing answers on port … of the app (…). It has to listen on 0.0.0.0, on the port in its variable PORT. | An app that listens on `localhost` only is not reachable from outside its container |
+| The service could not be started: … | The reason follows. The deployment's logs say more |
+| The app did not take the whole request within … It may be overloaded: look at its logs, give it more memory or replicas, or raise workflows.send.timeout. | |
+| The app ended the connection before it had the whole request (…). It may be starting or stopping: look at its logs. | Usually over in seconds. If not, the app crashes: look for the reason at the end of its logs |
+| The app is busy and asked to come back later (…). | It answered 429 or 503. Exempt the path from your rate limit, or lower `workflows.service.concurrency` |
+| The version of the app this belongs to was replaced or stopped just now, and what runs in it comes to its end. It is asked again when that is done. | Nothing |
+| The service is gone. The run goes on if going back in time is undone, and is deleted when that is not possible any more. | [Undo it](/guides/time-travel/), or leave it |
+| The request could not be signed: … | `kild doctor` |
+| The deployment could not be read: … | `kild doctor` |
+
+### A step failed
+
+The step shows every failed try. What your own code threw is there word for word. These come from Kild or the SDK:
+
+| Message | What to do |
+|---|---|
+| the app ended the connection without an answer (…). It usually means that the process ended while the step ran: look at the service's logs | Often too little memory |
+| the app's answer broke off (…) … / the app's answer is not complete (…) … | The same |
+| the app gave no answer within … (…) | The setting or the code named in the brackets is the limit |
+| The step took longer than … s (workflows.step.timeout, or timeout in the code) | Give `signal` to `fetch`, make the step smaller, or raise the limit |
+| the app's answer is larger than …. Return less from a step, start fewer workflows at once, or raise workflows.step.max_result | |
+| … has …, and … is the most (workflows.step.max_result). … and is not repeated. Store the data in a bucket and return its name | The work was done, only its result did not fit |
+| The answer cannot be written as JSON: … | Return plain data: no circular objects, no `BigInt` |
+| the app takes no request of this size (…). Raise the body limit of its framework: a request carries all results of the run so far | |
+| the app failed before the workflow began (…). Look at the service's logs | A 5xx that did not come from the workflow |
+| the app's answer has a value of the wrong type (…). Update @kild/workflows in the app | |
+| the app answered that the run goes on, and named no step. Update @kild/workflows in the app | |
+| this run asks for more than … steps (workflows.run.max_steps). Split the work into several workflows that this one starts | |
+| a step needs a name of 1 to … characters, and got "…" | |
+| the match and the key of step `…` have at most … characters | |
+| step `…` names the event "…", which is no usable name: letters, digits and . _ : / -, at most 200 | |
+| step `…` starts the workflow "…", which is no usable name | Letters, digits, dots, dashes and underscores, at most 100 |
+| the data of step `…` has …, and … is the most (workflows.step.max_result). Store it in a bucket and send its name | |
+| the input and the results of this run have more than … together (workflows.run.max_state). … | Return less from the steps, or split the work into workflows that this one starts |
+| the step failed and gave no reason | The code threw something without a message. Throw an `Error` with one |
+| the run it waited for was deleted | It was called with `step.call`. Run this one again from that step |
+| … workflows have started each other in a row, and this is the most (workflows.depth.max). Does this one start itself, or does an event it sends? | |
+| there is no workflow named `…` here. It appears when a service that has it was deployed with Workflows turned on | |
+| … services of this environment have a workflow named `…`. Say which one: \{ service: "…" } | |
+
+### A run stopped
+
+A stopped run cannot go on without a person. Nothing of it is lost.
+
+| Message | What to do |
+|---|---|
+| This run began in a version of the app that does not run any more. Move it to the current version: its finished steps stay done, and it stops again if the code asks for other ones. Or run it again from the start. | **Move to the current version** shows the steps that are done before you decide |
+| Step … was `…` and is now `…`. The code of the workflow has changed since this run began. Deploy the version it began with, or run it again from a step before the change. | To change something in the middle of a workflow with runs in progress, make it a new one (`signup-2`) |
+| Step … was `…`, and the code does not ask for it any more. … | The same. It also happens when code between the steps is not the same every time |
+| The version of the app this run began in could not be reached for … (workflows.stuck.after), so Kild does not try any longer. … Continue the run to try again, or move it to the current version. | |
+| The running version of the app has no workflow named `…`. … Deploy a version that has it, then continue this run. | |
+| The app did not understand Kild's request: … Use a version of @kild/workflows and of Kild that belong together, then continue this run. | Save `kild-workflows.ts` again from the running Kild |
+| … The app's SDK is newer than this Kild: update Kild, then continue the run. | [Update Kild](/guides/updating/) |
+| Kild could not go on with this run: …. Continue it to try again. | If it comes again, `kild doctor` |
+
+### Nothing goes on
+
+| Message | What to do |
+|---|---|
+| Workflows are off. | Turn on `workflows.enabled`: `kild config set workflows.enabled true` |
+| The workflows of this environment are paused (…). | **Continue** on the page, or `kild workflows resume-environment` |
+| Kild holds the workflows of this environment itself (…) and lets them go on when that is done. If it has broken off, continue them with force. | It happens during a restore. Only if that is over: `kild workflows resume-environment --force` |
+| The clock of this server says …, and that is before the last thing these workflows did. They wait, so that nothing is done too early or twice. … | If the clock is wrong: `timedatectl set-ntp true`. If it is right, wait for the time in the message |
+| This run (…) cannot be …: … | Its state changed in the meantime. Look at it again |
+| The workflows of this environment are paused, but a request that was sent before may still begin a step: its app has not taken it within … (workflows.send.timeout). Try again in a moment. | |
+
+### The file of workflows
+
+Each environment keeps its runs in one file.
+
+| Message | What to do |
+|---|---|
+| The file of workflows is nearly full | Runs in progress go on, new ones do not start. Cancel runs nobody needs, or raise `projdb.file.max_bytes` |
+| The file of workflows is full | The same. Ended runs were already deleted to make room |
+| There was no room left for the runs that go on, so the oldest ended runs and events were deleted before workflows.retention. Raise projdb.file.max_bytes, or free space on the server's disk if that is full. | |
+| The server's disk is full | Free space, for instance on the [build cache](/guides/build-cache/) page |
+| The file of workflows was damaged / The workflow runs of … are gone | Kild put the file aside and began an empty one. The notification names both files and the commands that get runs back |
+| The file of workflows cannot be used / The workflows of this environment could not be read: … | The disk or the memory failed. `kild doctor` |
+
+### `start` or `send` is refused
+
+They throw a `WorkflowError` with `status`, `code` and the message.
+
+| Message | What to do |
+|---|---|
+| KILD_WORKFLOW_URL and KILD_WORKFLOW_TOKEN are not set. Turn on Workflows for this service in Kild and deploy it | On Workers and in Kild functions, pass `env` on |
+| Workflows was turned off for …, so it starts none and sends no events, except from inside a run that is still in progress. Turn it on in the service's settings and deploy. | |
+| The data has …, and … is the most (workflows.step.max_result). Store it in a bucket and send its name. | |
+| The data is not valid JSON. / The body has to be a JSON object: … | |
+| The key has more than … characters. / The id and the match of an event have at most … characters. | |
+| "…" is no usable name for an event: letters, digits and . _ : / -, at most 200. | |
+| There is no run … in this environment to start it from. | The run that called it was deleted |
+| The service `…` has no workflow named `…` in this environment. Check both names: a workflow appears when its service was deployed with Workflows turned on. | |
+
+### An event started nothing
+
+An event starts the workflows Kild knows when it is sent. A new one is known a few seconds after its deployment is live. The same event `id` counts once within `workflows.event.keep` (5 minutes).
+
+### Run not found
+
+It was deleted, or it ended longer ago than `workflows.retention`. Or you may not see its environment.

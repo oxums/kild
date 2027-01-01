@@ -106,7 +106,7 @@ Every surface has a **custom, compact context menu** (D32). The browser's menu i
 | Variable row | Copy name, Copy value, Reveal, Reference, Seal, Delete |
 | Panel header | Rename, Change icon, Copy id, Open URL |
 | Log line | Copy line, Copy timestamp, Only this level, Show from here, Show until here, Search for selection, Wrap long lines, Timestamps, Line numbers, Copy as text, Download .log, Copy link to this view, Upload to a paste service |
-| Service, volume, environment, project, variable, function file, chart, query result, dashboard, trace, error, monitor | Also **Mention to agent** (D453), one entry with one icon from `mentionItem` (`web/src/assistant/mention-menu.ts`); disabled with the reason while the assistant is off |
+| Service, volume, environment, project, variable, function file, chart, query result, dashboard, trace, error, monitor, workflow and its runs | Also **Mention to agent** (D453), one entry with one icon from `mentionItem` (`web/src/assistant/mention-menu.ts`); disabled with the reason while the assistant is off |
 
 ## Service panel
 
@@ -149,6 +149,17 @@ The service's CPU, RAM, network in and out and disk over a chosen range, in uPlo
 ## Metrics page
 
 The top-bar **Metrics** entry: project-wide charts for the selected environment and the log explorer across all services.
+
+## Workflows
+
+A section of Metrics beside Errors, `G W`, and a tab in the panel of a service (D380). `web/src/workflows`.
+
+- **Cards**: one per workflow, with its counts and its last runs as squares. A square's shape says its state too, never the colour alone.
+- **The list of runs holds still** while the pointer or the focus is in it, or it is scrolled. What came meanwhile waits behind "3 new".
+- **A run** is a sheet with one row per step and a shared axis of time. Rows have one height and are only ever added below. The axis grows in round steps. Long waits are drawn short (D477).
+- **The step that failed is open from the start**, and its error is said once, however many tries it had.
+- **The main action comes first** and is the one that helps now: Retry, Continue, Run again or Pause. Whatever ends, repeats or moves a run asks first, and says which finished steps happen again.
+- **Notices stand below the lists**, so that one that comes or goes moves no row.
 
 ## Coding page
 

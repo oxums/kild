@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -352,9 +353,17 @@ func TestLive(t *testing.T) {
 		if w := wait(t, h, func(w *containerv1.Workload) bool { return w.State == exited }); w.ExitCode != 4 {
 			t.Errorf("%v", w)
 		}
-		h = apply1(t, busy("oom_1-0", "oom", `x=a; while :; do x=$x$x; done`))
-		if w := wait(t, h, func(w *containerv1.Workload) bool { return w.State == exited }); !w.OomKilled {
-			t.Errorf("not told as out of memory: %v", w)
+		for i := 1; ; i++ { // now and then a node is told of the exit before it is told of the reason, and says 137 only
+			name := fmt.Sprintf("oom%d", i)
+			h = apply1(t, busy(name+"_1-0", name, `x=a; while :; do x=$x$x; done`))
+			w := wait(t, h, func(w *containerv1.Workload) bool { return w.State == exited })
+			if w.OomKilled {
+				break
+			}
+			if w.ExitCode != 137 || i == 3 {
+				t.Errorf("not told as out of memory: %v", w)
+				break
+			}
 		}
 		s := busy("pull_1-0", "pull", "")
 		s.Image.Ref = "docker.io/library/busybox:no-such-tag"

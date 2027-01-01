@@ -746,6 +746,25 @@ func TestGateway(t *testing.T) {
 	}
 }
 
+// BuildKit gives up on a request of its own: that is no trouble of the line, which the
+// next one finds as it was.
+func TestCancelledRequestLeavesTheLineUp(t *testing.T) {
+	g, err := openGateway(roundTrip(func(r *http.Request) (*http.Response, error) {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	}), "the-right", time.Hour, time.Millisecond, slog.New(slog.NewTextHandler(t.Output(), nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.close()
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	r, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://server/v2/", nil)
+	if _, err := g.RoundTrip(r); err == nil || g.down.Load() != 0 { //nolint:bodyclose // there is none
+		t.Errorf("%v, the line is down since %d", err, g.down.Load())
+	}
+}
+
 // The line to the server is down for a while. A request that has sent nothing yet
 // waits for it, and any other one goes back to BuildKit, which has its body.
 func TestLineIsDown(t *testing.T) {

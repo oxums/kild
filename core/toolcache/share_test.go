@@ -384,3 +384,15 @@ func TestLocalPortEnds(t *testing.T) {
 		t.Error("it still listens")
 	}
 }
+
+// What projects shared that are all gone is pruned like the rest.
+func TestPruneOfAnEmptyWorkspace(t *testing.T) {
+	s := testService(t, nil, true)
+	put(t, s, tok(s, merged("p1", nil)), "/v1/cache/gradle/aa", "12345678")
+	s.o.Projects = func(context.Context) ([][2]string, error) { return [][2]string{{"w1", SharedProject}}, nil }
+	set(t, s, instance, SetShareQuota.Key, 10)
+	s.pruneAll(context.Background())
+	if got := get(t, s, tok(s, merged("p1", nil)), "/v1/cache/gradle/aa"); got != "" {
+		t.Errorf("it is still there: %q", got)
+	}
+}

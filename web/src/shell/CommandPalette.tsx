@@ -86,6 +86,27 @@ function Palette() {
   const ctx = useAppContext();
   const qc = useQueryClient();
   const close = () => setOverlay(null);
+  // The keyboard is the palette's while it is open, also after a click on a toast, or when a page that
+  // arrives under it takes it for its search field. Only a menu that opened over it goes first.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || (e.target instanceof Element && e.target.closest("[data-k-menu]"))) return;
+      e.preventDefault();
+      e.stopPropagation(); // a sheet below it stays open
+      setOverlay(null);
+    };
+    const focus = (e: FocusEvent) => {
+      const t = e.target as Element;
+      if (!box.current?.contains(t) && !t.closest("[data-k-menu], section[aria-label=Notifications]")) box.current?.querySelector("input")?.focus();
+    };
+    document.addEventListener("keydown", key, true);
+    document.addEventListener("focusin", focus);
+    return () => {
+      document.removeEventListener("keydown", key, true);
+      document.removeEventListener("focusin", focus);
+    };
+  }, []);
 
   // The context can't change while the palette is open: work the action list out once per open.
   const [c] = useState(actionCtx);
@@ -130,7 +151,7 @@ function Palette() {
 
   return (
     // Over a sheet or dialog that is open: it mounts later, and would cover a palette of the same layer.
-    <div data-modal className="fixed inset-0 z-[65]" role="presentation">
+    <div ref={box} data-modal className="fixed inset-0 z-[65]" role="presentation">
       <button type="button" tabIndex={-1} aria-label="Close command palette" className="absolute inset-0 cursor-default bg-scrim/40 backdrop-blur-[2px]" onClick={close} />
       <Command
         label="Command palette"
@@ -138,11 +159,6 @@ function Palette() {
         className="absolute left-1/2 top-[14vh] w-[640px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl bg-overlay shadow-float backdrop-blur-xl"
         onKeyDown={(e) => {
           if (e.key === "Tab") e.preventDefault(); // the field is all there is: Tab would lead to the page behind it, where Escape no longer closes this
-          if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation(); // a sheet below it stays open
-            close();
-          }
         }}
       >
         <div className="flex h-12 items-center gap-2.5 border-b border-line px-4">

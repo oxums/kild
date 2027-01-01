@@ -74,6 +74,9 @@ export function CommandPalette() {
 
 function Palette() {
   const [query, setQuery] = useState("");
+  // Closed without running anything, the keyboard is back where it was.
+  const [from] = useState(() => document.activeElement);
+  useEffect(() => () => void (document.activeElement === document.body && (from as HTMLElement | null)?.focus({ preventScroll: true })), [from]);
   // Server settings (admins) load the first time a search could list them; the list re-renders when they land.
   const defs = useAllDefs(); // re-renders when server settings land
   const settingSearch = query.length > 1;

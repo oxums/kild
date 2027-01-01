@@ -73,9 +73,11 @@ type sleepState struct {
 	leaving map[string]time.Time // deployment that finishes its steps → until when it is asked for more
 
 	// Paused while it sleeps (frozen.go).
-	frozen   map[string]FrozenService // deployment → what is paused of it
-	byBackup map[string]bool          // deployment that a backup woke
-	hurried  map[string]int           // deployment → who waits for its lock to stop or change it (lockAwake)
+	frozen   map[string]FrozenService   // deployment → what is paused of it
+	byBackup map[string]bool            // deployment that a backup woke
+	hurried  map[string]int             // deployment → who waits for its lock to stop or change it (lockAwake)
+	moves    map[*moveStep]bool         // what takes memory from one of them now (memory_move.go)
+	naps     map[string][]time.Duration // resource → how long it was paused before, newest last
 }
 
 type idleSeen struct {

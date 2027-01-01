@@ -187,7 +187,8 @@ func (e *Engine) wakeOnce(ctx context.Context, depID string, now bool) error {
 	s := &e.sleep
 	s.mu.Lock()
 	call := s.waking[depID]
-	if call == nil {
+	begins := call == nil
+	if begins {
 		if x, ok := s.failed[depID]; ok && !now && time.Now().Before(x.until) {
 			s.mu.Unlock()
 			f := *x.f
@@ -212,6 +213,9 @@ func (e *Engine) wakeOnce(ctx context.Context, depID string, now bool) error {
 			s.waking = map[string]*wakeCall{}
 		}
 		s.waking[depID] = call
+		if f, ok := s.frozen[depID]; ok {
+			s.woke(f)
+		}
 		e.wg.Add(1)
 		go func() {
 			defer e.wg.Done()
@@ -220,6 +224,9 @@ func (e *Engine) wakeOnce(ctx context.Context, depID string, now bool) error {
 		}()
 	}
 	s.mu.Unlock()
+	if begins {
+		e.endMoves(depID)
+	}
 	select {
 	case <-call.done:
 		return call.err

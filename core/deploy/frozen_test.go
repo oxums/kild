@@ -1164,6 +1164,7 @@ func TestPausedKeepsItsSwap(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.set("deploy.sleep.pause_quiet", 200)
+	w.set("memory.paused.after", 0) // else it may have any amount there (D467)
 	w.setSpec(`{"source":{"image":"alpine"},"config":{"replicas":1,"memoryLimit":2147483648}}`)
 	w.uses(map[string]int{"alpine": 1536})
 	w.boot(nil)

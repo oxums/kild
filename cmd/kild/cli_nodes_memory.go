@@ -51,6 +51,12 @@ type nodeMemory struct {
 			Paused     bool   `json:"paused"`
 			Later      string `json:"later"`
 		} `json:"services"`
+		Paused *struct {
+			Services    int    `json:"services"`
+			MemoryBytes int64  `json:"memoryBytes"`
+			SwapBytes   int64  `json:"swapBytes"`
+			Why         string `json:"why"`
+		} `json:"pausedMemory"`
 		Suggestion *struct {
 			Text    string `json:"text"`
 			Command string `json:"command"`
@@ -103,6 +109,13 @@ func (m *nodeMemory) print(node string) {
 			about = append(about, "on ZFS, where the machine can lock up")
 		}
 		stdout.note("", strings.Join(about, ", "))
+	}
+	if p := s.Paused; p != nil {
+		text := fmt.Sprintf("Paused services (%d): %s moved to swap, %s in memory", p.Services, humanBytes(p.SwapBytes), humanBytes(p.MemoryBytes))
+		if p.Why != "" {
+			text += ". " + p.Why
+		}
+		stdout.note("", text)
 	}
 	var rows [][]string
 	for _, x := range s.Services {
@@ -168,7 +181,8 @@ func nodeMemoryCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "memory [node]", Short: "A machine's memory and swap, and who uses it",
 		Long: `Shows how much memory a machine has left, its swap with what each service has
-there, and what Kild did last to make room. Without a name: the server's own machine.`,
+there, where the memory of paused services is, and what Kild did last to make
+room. Without a name: the server's own machine.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := newClient(cmd, true)

@@ -65,6 +65,7 @@ type press struct {
 	uses    map[string]uses                      // container instance: what its services used last
 	steps   []MemoryStep                         // oldest first
 	swaps                                        // memory_swap.go
+	move    movesOut                             // memory_move.go
 }
 
 type reading struct {
@@ -186,7 +187,7 @@ func (e *Engine) readHost(ctx context.Context, p *press, limit time.Duration) (H
 		return HostMemory{}, fmt.Errorf("the host's memory could not be read within %s", limit)
 	}
 	h := p.hs[len(p.hs)-1]
-	h.At = time.Now()
+	h.At, h.Waits = time.Now(), hostmem.Waits{} // the same counters again would look like a moment when nobody waits
 	return h, nil
 }
 
@@ -233,6 +234,9 @@ func (e *Engine) checkMemory(ctx context.Context, p *press) {
 	if err != nil && !p.warned && ctx.Err() == nil && (p.node == "" || e.fleet.Reach(p.node) == nil) { // that a node is away is said elsewhere
 		e.log.Info("memory pressure policy off", "node", nodeName(p.node), "why", err)
 		p.warned = true
+	}
+	if err == nil {
+		e.noteBusy(ctx, p, h)
 	}
 	rules, step := e.pressureRules(p), setPressureStep.Get(e.cfg, config.Instance)
 	plan := e.ladderPlan(h.TotalBytes)
@@ -309,7 +313,7 @@ func (e *Engine) checkMemory(ctx context.Context, p *press) {
 	var cs []pressureCandidate
 	if need {
 		cs = slices.Clone(p.list)
-		e.count(p, cs)
+		e.count(p, cs, v.State == hostmem.Short)
 	}
 	svcs := p.remember(cs, h.At, plan.Cooldown)
 	at := hostmem.AtLimit(svcs, rules)
@@ -323,7 +327,8 @@ func (e *Engine) checkMemory(ctx context.Context, p *press) {
 	v = p.decide(rules)
 	p.settle(v, h.At)
 	means := hostmem.Means{At: p.seen.At, Free: p.seen.Free(), Part: p.part, NoSwap: rules.NoSwap, Sandboxes: p.pause != nil && !p.pausing.Load()}
-	if setReclaimOn.Get(e.cfg, config.Instance) && !rules.NoSwap {
+	means.Keep = !setReclaimOn.Get(e.cfg, config.Instance)
+	if !rules.NoSwap {
 		means.SwapFree = h.UsableSwap()
 	}
 	do := p.ladder.Next(h.At, v, svcs, means, plan)
@@ -510,6 +515,9 @@ func (e *Engine) makeRoom(ctx context.Context, p *press, now func() time.Time, v
 		for _, id := range do.Reclaim {
 			from = append(from, find(id))
 		}
+		p.mu.Lock()
+		p.move.own = true // what it writes is no work of others (noteBusy)
+		p.mu.Unlock()
 		p.work.Go(func() {
 			defer p.reclaiming.Store(false)
 			e.takeBack(ctx, p, from, do.Harder)
@@ -622,25 +630,39 @@ func (e *Engine) capsOf(ctx context.Context, p *press, id string, c containerv1c
 func (e *Engine) takeBack(ctx context.Context, p *press, from []*pressureCandidate, hard bool) {
 	ctx, cancel := context.WithTimeout(ctx, setPressureStats.Get(e.cfg, config.Instance))
 	defer cancel()
-	step := uint64(setReclaimStep.Get(e.cfg, config.Instance)) //nolint:gosec // bounded by the range
+	one := uint64(setReclaimStep.Get(e.cfg, config.Instance))                //nolint:gosec // bounded by the range
+	step, much := one, one*uint64(setReclaimLow.Get(e.cfg, config.Instance)) //nolint:gosec // bounded by the range
 	if hard {
-		step *= uint64(setReclaimLow.Get(e.cfg, config.Instance)) //nolint:gosec // bounded by the range
+		step = much
 	}
 	var freed uint64
 	for _, s := range from {
-		n := min(step, s.svc.Gain-min(s.svc.Keep, s.svc.Gain))
+		n, pace := min(step, s.svc.Gain-min(s.svc.Keep, s.svc.Gain)), uint64(0)
 		c, err := e.backendOn(p.node, s.container)
 		var gave uint64
-		for _, h := range s.handles {
-			if err != nil || ctx.Err() != nil {
-				break
+		woke := false
+		take := func(ctx context.Context) {
+			for _, h := range s.handles {
+				if err != nil || ctx.Err() != nil {
+					break
+				}
+				var res *connect.Response[containerv1.ReclaimResponse]
+				if res, err = c.Reclaim(ctx, connect.NewRequest(&containerv1.ReclaimRequest{Handle: h, Bytes: n / uint64(len(s.handles)), BytesPerSecond: pace})); err == nil {
+					gave += res.Msg.Bytes
+				}
 			}
-			var res *connect.Response[containerv1.ReclaimResponse]
-			if res, err = c.Reclaim(ctx, connect.NewRequest(&containerv1.ReclaimRequest{Handle: h, Bytes: n / uint64(len(s.handles))})); err == nil {
-				gave += res.Msg.Bytes
-			}
+			woke = ctx.Err() != nil
+		}
+		if s.svc.Paused.IsZero() {
+			take(ctx)
+		} else { // nobody uses it, so more of it goes at once. In small pieces, or its wake would have to wait
+			n, pace = min(much, s.svc.Gain), one
+			woke = !e.whilePaused(ctx, s.d.ID, p.node, take) || woke
 		}
 		freed += gave
+		if woke && ctx.Err() == nil {
+			continue
+		}
 		if err != nil || gave == 0 && ctx.Err() == nil { // or it is asked at every step, and the next class never
 			p.mu.Lock()
 			if p.dry == nil {
@@ -654,6 +676,11 @@ func (e *Engine) takeBack(ctx context.Context, p *press, from []*pressureCandida
 		}
 	}
 	if freed > 0 {
+		p.mu.Lock()
+		if disk, _ := p.swapOn(); disk {
+			p.move.out += freed // it wears the disk just as well (memory.paused.max_per_day)
+		}
+		p.mu.Unlock()
 		p.noteStep(MemoryStep{Kind: "reclaim", Text: "Took back memory that services did not use", FreedBytes: freed})
 	}
 }

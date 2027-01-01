@@ -15,6 +15,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
@@ -115,10 +116,14 @@ func (s *sleepState) isFrozen(depID string) bool {
 	return yes
 }
 
-// hurry counts who waits for a deployment's lock to stop or change it: a freeze that waits for its rest gives up.
+// hurry counts who waits for a deployment's lock to stop or change it: a freeze that waits for its rest gives up,
+// and nobody takes memory from it any more.
 func (s *sleepState) hurry(depID string, n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if n > 0 {
+		s.endStepsLocked(depID)
+	}
 	if s.hurried == nil {
 		s.hurried = map[string]int{}
 	}
@@ -136,6 +141,7 @@ func (s *sleepState) isHurried(depID string) bool {
 func (s *sleepState) dropFrozen(depID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.endStepsLocked(depID)
 	delete(s.frozen, depID)
 }
 
@@ -246,6 +252,9 @@ func (e *Engine) unfreeze(ctx context.Context, d *domain.Deployment, snap *Snaps
 	if e.heldVolume(d.EnvironmentID, snap.Volumes) {
 		return errors.New("its volume is being moved")
 	}
+	back := uint64(setMoveBack.Get(e.cfg, config.Instance)) //nolint:gosec // bounded by the range
+	swapped := make(chan uint64, 1)
+	go func() { swapped <- e.inSwapOf(ctx, d.ID, snap.Bindings[KindContainer]) }() // beside it: right after a start of Kild it has to ask
 	var c containerv1connect.ContainerServiceClient
 	var ws []*containerv1.Workload
 	if err := retryUnavailable(ctx, e.retry(snap), func() (err error) { // its processes are there: worth a wait for a component that restarts. A machine that is away counts as gone (allRunning)
@@ -264,7 +273,7 @@ func (e *Engine) unfreeze(ctx context.Context, d *domain.Deployment, snap *Snaps
 			}
 		}
 		for _, w := range ws {
-			if _, err := c.Unpause(ctx, connect.NewRequest(&containerv1.UnpauseRequest{Handle: w.Handle})); err != nil {
+			if _, err := c.Unpause(ctx, connect.NewRequest(&containerv1.UnpauseRequest{Handle: w.Handle, ReadAhead: back})); err != nil {
 				return err
 			}
 		}
@@ -272,7 +281,12 @@ func (e *Engine) unfreeze(ctx context.Context, d *domain.Deployment, snap *Snaps
 	}); err != nil {
 		return err
 	}
-	limit := setPauseReady.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))
+	if out := <-swapped; out > 0 {
+		e.logs(d.ResourceID, d.ID, "system", "Goes on, and gets "+hostmem.Size(out)+" of its memory back from swap")
+		snap.back = e.comesBack(out)
+		defer func() { snap.back = 0 }() // a start from nothing has none
+	}
+	limit := setPauseReady.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) + snap.back
 	rctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	to, msg, err := e.waitReady(rctx, c, d, snap, len(ws))

@@ -16,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -243,7 +244,7 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 // one exits or fails, or the health check timeout passes. snap.Node is then
 // the machine of the replica that failed, or that was not ready.
 func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, n int) (domain.DeploymentState, string, error) {
-	timeout, prep := e.healthTimeout(snap), e.prepareTimeout(snap)
+	timeout, prep := e.healthTimeout(snap)+snap.back, e.prepareTimeout(snap)
 	// Pulling and preparing an image is not part of the health check: its
 	// timeout starts once every replica runs.
 	prepDeadline, deadline := time.Now().Add(prep), time.Time{}
@@ -604,9 +605,17 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 		}
 		return out, nil
 	}
+	e.sleep.hurry(d.ID, 1) // nobody takes memory from it while it ends (memory_move.go)
+	defer e.sleep.hurry(d.ID, -1)
 	ws, err := list()
 	if err != nil {
 		return err
+	}
+	if slices.ContainsFunc(ws, func(w *containerv1.Workload) bool { return w.PausedAtMs != 0 }) {
+		if out := e.inSwapOf(ctx, d.ID, cid); out > 0 { // what it does to end well (a dump, a last flush) needs that back first
+			grace += e.comesBack(out)
+			e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Gets up to %s to stop, since %s of its memory is in swap", shortDur(grace.Round(time.Second)), hostmem.Size(out)))
+		}
 	}
 	// One that cannot be stopped does not keep the others from it, nor from being cleaned
 	// up: when the deployment runs on after this, one that is there and ended has crashed.

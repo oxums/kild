@@ -424,15 +424,21 @@ func (e *Engine) measure(ctx context.Context, p *press, cs []pressureCandidate) 
 // that thrashes a backend may not answer in time. Then one nobody measured is
 // taken to free just enough: one asleep too many is better than a machine that
 // hangs because nobody slept. The caller has p.mu.
-func (e *Engine) count(p *press, cs []pressureCandidate) {
+func (e *Engine) count(p *press, cs []pressureCandidate, short bool) {
 	order, near := pressureOrder(setPressureOrder.Get(e.cfg, config.Instance)), setPressureAtLimit.Get(e.cfg, config.Instance)
 	now := time.Now()
 	maps.DeleteFunc(p.dry, func(_ string, until time.Time) bool { return now.After(until) })
+	_, slow := p.swapOn()
 	for i := range cs {
 		c := &cs[i]
-		_, dry := p.dry[c.d.ID]
-		c.svc.Fixed = c.svc.Fixed || dry
 		u := p.uses[c.container]
+		if !e.stands(c.d.ID) {
+			c.svc.Paused = time.Time{} // it goes on this moment, or does not stand still yet
+		} else { // a database that answers nobody is not slowed down. From a slow disk it would take minutes to wake, so only when that saves others from worse
+			c.svc.Fixed = slow && !short
+		}
+		_, dry := p.dry[c.d.ID]
+		c.svc.Fixed = c.svc.Fixed || dry || e.staysIn(&c.plan, u.can.GetSwapLimit())
 		for _, w := range u.of[c.d.ID] {
 			c.add(w, near)
 		}
@@ -441,9 +447,6 @@ func (e *Engine) count(p *press, cs []pressureCandidate) {
 			if len(c.handles) == 0 {
 				c.svc.Gain, c.guess = p.enough, true
 			}
-		}
-		if !e.sleep.isFrozen(c.d.ID) || e.Waking(c.d.ID) {
-			c.svc.Paused = time.Time{} // it goes on this moment, or does not stand still yet
 		}
 		c.svc.Class = c.class(order)
 		c.svc.Pushed = c.plan.Priority == PriorityLow || c.overSoft
@@ -653,7 +656,7 @@ func (e *Engine) PressureOrder(ctx context.Context, node string) ([]PressureVict
 	now, plan := time.Now(), e.ladderPlan(0)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	e.count(p, cs)
+	e.count(p, cs, p.v.State == hostmem.Short)
 	out := []PressureVictim{}
 	for _, s := range p.ladder.Order(now, p.remember(cs, now, plan.Cooldown), plan) {
 		c := at[s.ID]

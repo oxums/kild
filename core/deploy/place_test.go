@@ -57,6 +57,8 @@ type machine struct {
 
 	memory hostmem.Answer // what it says about its memory; without a size it is too old to say
 	swapBy string
+
+	onSwapBy func() // before that is said (memory_move_test.go)
 }
 
 type cluster struct {
@@ -65,11 +67,12 @@ type cluster struct {
 
 	routers *testRouters
 
-	mmu   sync.Mutex
-	ms    []*machine // the server first
-	told  []string
-	names map[string][]string // of workloads, as the others heard them from the server
-	asked int                 // how often a machine was asked for its memory
+	mmu    sync.Mutex
+	ms     []*machine // the server first
+	told   []string
+	names  map[string][]string                // of workloads, as the others heard them from the server
+	onCall func(node string, r *http.Request) // before each call to a machine, which it may hold (memory_move_test.go)
+	asked  int                                // how often a machine was asked for its memory
 }
 
 func newCluster(t *testing.T, nodes ...string) *cluster {
@@ -282,8 +285,12 @@ func (c *cluster) Memory(_ context.Context, node string, _ hostmem.Ask) (hostmem
 func (c *cluster) SwapBy(node string) string {
 	m := c.of(node)
 	c.mmu.Lock()
-	defer c.mmu.Unlock()
-	return m.swapBy
+	by, f := m.swapBy, m.onSwapBy
+	c.mmu.Unlock()
+	if f != nil {
+		f()
+	}
+	return by
 }
 
 // Where names the machine and the copy, so a test sees which one an address is.
@@ -337,6 +344,12 @@ func (absent) Do(r *http.Request) (*http.Response, error) {
 func (w wire) Do(r *http.Request) (*http.Response, error) {
 	if err := w.c.Reach(w.node); err != nil {
 		return nil, err
+	}
+	w.c.mmu.Lock()
+	f := w.c.onCall
+	w.c.mmu.Unlock()
+	if f != nil {
+		f(w.node, r)
 	}
 	res, err := w.HTTPClient.Do(r)
 	if err == nil && w.c.Reach(w.node) != nil { // cut while it was asked

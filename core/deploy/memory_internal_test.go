@@ -38,7 +38,7 @@ func (e *Engine) SwapShareOf(ctx context.Context, r *domain.Resource, envID stri
 	plan := e.planMemory(ctx, &Snapshot{Resource: r}, envID)
 	e.press.mu.Lock()
 	defer e.press.mu.Unlock()
-	n := e.want(&e.press, e.SwapBy(""), &plan, 0, &containerv1.SwapLimit{Ready: true})
+	n := e.want(&e.press, e.SwapBy(""), &plan, 0, &containerv1.SwapLimit{Ready: true}, false)
 	if n == nil {
 		return -2
 	}
@@ -82,6 +82,9 @@ func (e *Engine) MemoryOn(ctx context.Context, node string) MemoryState {
 	return e.MemoryState(node, h)
 }
 
+// LookOn looks once at the memory of a node, and waits for nothing.
+func (e *Engine) LookOn(ctx context.Context, node string) { e.checkMemory(ctx, e.pressOf(node)) }
+
 // Memory looks once at a host whose memory is h, and waits for what that sets off.
 func (e *Engine) Memory(ctx context.Context, h HostMemory) MemoryState {
 	for wait := true; wait; wait = e.press.owed { // what its services use came late: the next reading takes it
@@ -109,7 +112,7 @@ func TestSlowReadings(t *testing.T) {
 		if asked++; asked != 2 {
 			<-gate
 		}
-		return HostMemory{At: time.Now(), AvailableBytes: uint64(asked)}, nil //nolint:gosec // small
+		return HostMemory{At: time.Now(), AvailableBytes: uint64(asked), Waits: hostmem.Waits{KnowsDisk: true, KnowsCPU: true}}, nil //nolint:gosec // small
 	}
 	if _, err := e.readHost(t.Context(), p, time.Millisecond); err == nil || !strings.Contains(err.Error(), "could not be read within 1ms") {
 		t.Fatalf("nothing was ever read: %v", err)
@@ -129,6 +132,9 @@ func TestSlowReadings(t *testing.T) {
 		again, err := e.readHost(t.Context(), p, time.Millisecond)
 		if err != nil || again.AvailableBytes != 2 || !again.At.After(h.At) {
 			t.Fatalf("the last one counts again: %+v %v", again, err)
+		}
+		if again.Waits != (hostmem.Waits{}) { // its counters did not move, which would be a moment without any work
+			t.Fatalf("it says how busy the machine is now: %+v", again.Waits)
 		}
 		p.hs = append(p.hs, again)
 	}
@@ -409,7 +415,7 @@ func TestOneBackendHangs(t *testing.T) {
 		if s, a := e.measure(ctx, &e.press, cs); s != some || a != all {
 			t.Errorf("%s: some %t, all %t", what, s, a)
 		}
-		e.count(&e.press, cs)
+		e.count(&e.press, cs, false)
 		return services(cs)
 	}
 	if s := look(t.Context(), "both answer", true, true); s[0].Gain != 1<<30 || s[0].Stall != 0 || s[1].Stall != 50 || !s[1].AtLimit {
@@ -448,7 +454,7 @@ func TestGivesNothing(t *testing.T) {
 		cs := slices.Clone(e.press.list[:1])
 		e.measure(t.Context(), &e.press, cs)
 		e.press.mu.Lock()
-		e.count(&e.press, cs)
+		e.count(&e.press, cs, false)
 		e.press.mu.Unlock()
 		if ask {
 			e.takeBack(t.Context(), &e.press, []*pressureCandidate{&cs[0]}, false)

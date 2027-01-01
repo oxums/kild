@@ -422,6 +422,10 @@ type spy struct {
 	noList  error                              // and to every list (wake_test.go)
 	onPause func(handle string, on bool) error // a refusal of the backend, before each Pause (on) or Unpause reaches it (frozen_test.go)
 	applied []*containerv1.ApplyRequest
+
+	onReclaim func(context.Context, *containerv1.ReclaimRequest) error // before each Reclaim reaches the backend: it may hold it in the middle (memory_move_test.go)
+	stops     []*containerv1.StopRequest
+	unpaused  []*containerv1.UnpauseRequest
 }
 
 func (s *spy) Container(id string) (containerv1connect.ContainerServiceClient, error) {
@@ -559,6 +563,9 @@ func (c *spyContainer) Stop(ctx context.Context, req *connect.Request[containerv
 		}
 	}
 	c.s.stopping(req.Msg.Handle, "SIGTERM to")
+	c.s.mu.Lock()
+	c.s.stops = append(c.s.stops, req.Msg)
+	c.s.mu.Unlock()
 	return c.ContainerServiceClient.Stop(ctx, req)
 }
 
@@ -615,7 +622,22 @@ func (c *spyContainer) Unpause(ctx context.Context, req *connect.Request[contain
 	if err := c.pausing(req.Msg.Handle, false); err != nil {
 		return nil, err
 	}
+	c.s.mu.Lock()
+	c.s.unpaused = append(c.s.unpaused, req.Msg)
+	c.s.mu.Unlock()
 	return c.ContainerServiceClient.Unpause(ctx, req)
+}
+
+func (c *spyContainer) Reclaim(ctx context.Context, req *connect.Request[containerv1.ReclaimRequest]) (*connect.Response[containerv1.ReclaimResponse], error) {
+	c.s.mu.Lock()
+	f := c.s.onReclaim
+	c.s.mu.Unlock()
+	if f != nil {
+		if err := f(ctx, req.Msg); err != nil {
+			return nil, err
+		}
+	}
+	return c.ContainerServiceClient.Reclaim(ctx, req)
 }
 
 type spyIngress struct {

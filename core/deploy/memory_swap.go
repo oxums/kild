@@ -151,8 +151,10 @@ func (w *workloadUse) left() uint64 {
 
 // want is how much of the memory of each of a service's replicas may be in swap on a
 // machine: -1 any amount, nil when that is not known or its backend cannot. peak is the
-// most one of them used, for a service without a limit. The caller has the mutex of p.
-func (e *Engine) want(p *press, by string, plan *memoryPlan, peak uint64, can *containerv1.SwapLimit) *int64 {
+// most one of them used, for a service without a limit. still: it is paused while it sleeps, so
+// all of its memory may go there, whatever its share is when it runs (D467), unless its priority
+// gives it none or the disk is a slow one. The caller has the mutex of p.
+func (e *Engine) want(p *press, by string, plan *memoryPlan, peak uint64, can *containerv1.SwapLimit, still bool) *int64 {
 	s := plan.Swap
 	switch {
 	case cannotLimit(can, plan):
@@ -165,6 +167,9 @@ func (e *Engine) want(p *press, by string, plan *memoryPlan, peak uint64, can *c
 		return nil
 	}
 	on := config.Instance
+	if _, slow := p.swapOn(); still && !slow && setMoveAfter.Get(e.cfg, on) > 0 && setSwapPercent[plan.Priority].Get(e.cfg, on) > 0 {
+		return proto.Int64(-1)
+	}
 	r := hostmem.ShareRules{KeepPercent: setSwapKeep.Get(e.cfg, on), MinShare: uint64(setSwapMin.Get(e.cfg, on)), SlowPercent: setSwapSlowShare.Get(e.cfg, on)} //nolint:gosec // bounded by the range
 	limit := cmp.Or(plan.Limit, peak, r.MinShare*2)
 	return proto.Int64(int64(r.Share(limit, s.Percent, p.host, p.of))) //nolint:gosec // no more than the machine's swap
@@ -188,7 +193,7 @@ func (e *Engine) startSwap(ctx context.Context, node, binding string, plan *memo
 	caps := e.capsOf(ctx, p, instanceOn(p.node, binding), c)
 	can, by := caps.GetSwapLimit(), e.SwapBy(node)
 	p.mu.Lock()
-	limit = e.want(p, by, plan, 0, can)
+	limit = e.want(p, by, plan, 0, can, false)
 	p.mu.Unlock()
 	if plan.Swap.Own && limit == nil && (plan.Limit == 0 || plan.Swap.Bytes > 0) { // with a limit and nothing said, there is none anyway
 		problem = noSwapLimit(caps)
@@ -237,7 +242,7 @@ func (e *Engine) shareSwap(ctx context.Context, p *press, h HostMemory, cs []pre
 		}
 		peaks[c.d.ID] = peak
 		can := u.can.GetSwapLimit()
-		want := e.want(p, by, &c.plan, peak, can)
+		want := e.want(p, by, &c.plan, peak, can, e.stands(c.d.ID))
 		if want == nil || u.old || !can.GetLive() {
 			continue
 		}
@@ -300,9 +305,10 @@ type SwapState struct {
 	FreeBytes  uint64 `json:"freeBytes"`
 	hostmem.Swap
 	Percent    int               `json:"countsPercent" doc:"How much of what is free counts as room (memory.swap.discount)."`
-	SharedOut  uint64            `json:"sharedOutBytes" doc:"What Kild gives, or would give, all services here together. It can be more than there is, since they do not need it at the same moment."`
+	SharedOut  uint64            `json:"sharedOutBytes" doc:"What Kild gives, or would give, all services here together. It can be more than there is, since they do not need it at the same moment. Without paused ones that may have any amount."`
 	Services   []SwapService     `json:"services" nullable:"false" doc:"The services that run here or are paused while they sleep, the ones with most in swap first."`
 	Suggestion *hostmem.SwapHint `json:"suggestion,omitempty" doc:"How to add swap, on a machine without."`
+	Paused     *PausedMemory     `json:"pausedMemory,omitempty" doc:"The memory of the services that sleep here and are only paused. It moves to swap in a quiet moment (memory.paused.*). Missing: there is none."`
 }
 
 // SwapService is a service and its swap on one machine.
@@ -314,6 +320,7 @@ type SwapService struct {
 	Priority      string `json:"priority" enum:"critical,normal,low"`
 	Setting       string `json:"setting" example:"auto" doc:"Its memorySwap: auto, off, or a size."`
 	UsedBytes     *int64 `json:"usedBytes,omitempty" doc:"Missing: its container component does not say (Docker)."`
+	MemoryBytes   uint64 `json:"memoryBytes" doc:"What its replicas hold in memory that could go there: their own and shared memory, without files."`
 	LimitBytes    *int64 `json:"limitBytes,omitempty" doc:"What each replica may have there now. -1: any amount. Missing: nobody could say."`
 	ShareBytes    uint64 `json:"shareBytes" doc:"What each replica gets while Kild manages the swap here."`
 	Over          bool   `json:"over" doc:"More is there than it may have now. It stays until it is used again. Not said of a paused one, which uses nothing."`
@@ -332,6 +339,17 @@ func inSwap(ws []workloadUse, can *containerv1.SwapLimit) *int64 {
 	}
 	return &n
 }
+
+// inMemory is what of a service's replicas' own memory is not in swap.
+func inMemory(ws []workloadUse) (n uint64) {
+	for _, w := range ws {
+		n += own(w.WorkloadStats)
+	}
+	return n
+}
+
+// stands says whether a deployment is paused while it sleeps, and does not wake up right now.
+func (e *Engine) stands(depID string) bool { return e.sleep.isFrozen(depID) && !e.Waking(depID) }
 
 // SwapState is what the swap of a machine is made of and who uses it, as of the last look at its services.
 func (e *Engine) SwapState(ctx context.Context, node string, a hostmem.Answer) (*SwapState, error) {
@@ -362,16 +380,28 @@ func (e *Engine) SwapState(ctx context.Context, node string, a hostmem.Answer) (
 	for i := range cs {
 		c := &cs[i]
 		x := SwapService{ProjectID: c.snap.ProjectID, EnvironmentID: c.d.EnvironmentID, ResourceID: c.d.ResourceID, Name: c.svc.Name, Priority: c.plan.Priority,
-			Setting: cmp.Or(strings.ToLower(strings.TrimSpace(memoryOf(c.snap.Resource).MemorySwap)), "auto"), Later: p.fails[c.d.ID], Paused: e.sleep.isFrozen(c.d.ID)}
+			Setting: cmp.Or(strings.ToLower(strings.TrimSpace(memoryOf(c.snap.Resource).MemorySwap)), "auto"), Later: p.fails[c.d.ID], Paused: e.stands(c.d.ID)}
 		u := p.uses[c.container]
 		can := u.can.GetSwapLimit()
-		if share := e.want(p, SwapKild, &c.plan, p.peaks[c.d.ID], can); share != nil {
+		if share := e.want(p, SwapKild, &c.plan, p.peaks[c.d.ID], can, false); share != nil {
 			x.ShareBytes = uint64(max(0, *share)) //nolint:gosec // not negative
 		}
-		x.UsedBytes = inSwap(u.of[c.d.ID], can)
-		want := e.want(p, out.ManagedBy, &c.plan, p.peaks[c.d.ID], can)
+		x.UsedBytes, x.MemoryBytes = inSwap(u.of[c.d.ID], can), inMemory(u.of[c.d.ID])
+		if x.Paused {
+			if out.Paused == nil {
+				out.Paused = &PausedMemory{State: cmp.Or(p.move.state, moveWaiting), Why: p.move.why}
+			}
+			out.Paused.Services++
+			out.Paused.MemoryBytes += x.MemoryBytes
+			if x.UsedBytes != nil {
+				out.Paused.SwapBytes += uint64(*x.UsedBytes) //nolint:gosec // not negative
+			}
+		}
+		want := e.want(p, out.ManagedBy, &c.plan, p.peaks[c.d.ID], can, x.Paused)
 		for _, w := range u.of[c.d.ID] {
-			out.SharedOut += x.ShareBytes
+			if !x.Paused || want == nil || *want >= 0 { // else it may have any amount until it wakes
+				out.SharedOut += x.ShareBytes
+			}
 			has := p.swapOf(&w)
 			x.LimitBytes = &has
 			x.Over = x.Over || !x.Paused && has >= 0 && w.SwapBytes > uint64(has)
@@ -396,12 +426,14 @@ func (e *Engine) SwapState(ctx context.Context, node string, a hostmem.Answer) (
 
 // SwapHere is how much of its memory a service may move to swap on one machine it runs on.
 type SwapHere struct {
-	Node       string `json:"node" doc:"server, or a node's name."`
-	ManagedBy  string `json:"managedBy" enum:"kild,system"`
-	TotalBytes *int64 `json:"totalBytes,omitempty" doc:"The machine's swap. 0: it has none. Missing: nobody looked yet, or its agent is older."`
-	AutoBytes  *int64 `json:"autoBytes,omitempty" doc:"What auto means for each replica there now. -1: any amount, since the system manages it. Missing: its container component cannot limit swap, or nobody looked yet."`
-	UsedBytes  *int64 `json:"usedBytes,omitempty" doc:"What its replicas there have in swap. Missing: its container component does not say (Docker)."`
-	Problem    string `json:"problem,omitempty" doc:"Why it has another amount than the one its settings say."`
+	Node        string `json:"node" doc:"server, or a node's name."`
+	ManagedBy   string `json:"managedBy" enum:"kild,system"`
+	TotalBytes  *int64 `json:"totalBytes,omitempty" doc:"The machine's swap. 0: it has none. Missing: nobody looked yet, or its agent is older."`
+	AutoBytes   *int64 `json:"autoBytes,omitempty" doc:"What auto means for each replica there now. -1: any amount, since the system manages it. Missing: its container component cannot limit swap, or nobody looked yet."`
+	UsedBytes   *int64 `json:"usedBytes,omitempty" doc:"What its replicas there have in swap. Missing: its container component does not say (Docker)."`
+	MemoryBytes uint64 `json:"memoryBytes" doc:"What they hold in memory that could go there: their own and shared memory, without files."`
+	Paused      bool   `json:"paused" doc:"It sleeps and is only paused there (pauseWhenSleeping)."`
+	Problem     string `json:"problem,omitempty" doc:"Why it has another amount than the one its settings say."`
 }
 
 // SwapOf is the swap of a service on each machine it runs on now, or is paused on. How much is there is as of the last look at them.
@@ -430,8 +462,8 @@ func (e *Engine) SwapOf(ctx context.Context, resID string) ([]SwapHere, error) {
 			x.TotalBytes = proto.Int64(int64(p.host.SwapTotalBytes)) //nolint:gosec // a machine's swap
 		}
 		can := u.can.GetSwapLimit()
-		x.UsedBytes = inSwap(u.of[c.d.ID], can)
-		switch x.AutoBytes = e.want(p, x.ManagedBy, &auto, p.peaks[c.d.ID], can); {
+		x.UsedBytes, x.MemoryBytes, x.Paused = inSwap(u.of[c.d.ID], can), inMemory(u.of[c.d.ID]), e.stands(c.d.ID)
+		switch x.AutoBytes = e.want(p, x.ManagedBy, &auto, p.peaks[c.d.ID], can, false); {
 		case u.can == nil || x.AutoBytes != nil:
 		case cannotLimit(can, &auto):
 			x.Problem = upperFirst(noSwapLimit(u.can))

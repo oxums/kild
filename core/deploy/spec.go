@@ -41,6 +41,8 @@ type Snapshot struct {
 	Node     string `json:"node,omitempty"`
 	NodeName string `json:"nodeName,omitempty"`
 
+	back time.Duration // how much longer it may take to be ready while its memory comes back from swap (unfreeze)
+
 	ProjectID string            `json:"projectId,omitempty"`
 	Hostname  string            `json:"hostname,omitempty"` // effective hostname (DNS alias on the private network)
 	Image     string            `json:"image,omitempty"`    // what to run when known up front (image source, rollback)

@@ -18,6 +18,7 @@ import { errText } from "@/traces/http";
 import { Button, IconButton, buttonVariants, useBusy } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
+import { Skeleton } from "@/ui/skeleton";
 import { SpinnerClassic } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
@@ -252,7 +253,7 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
       {/* Loading is as tall as a login; anything else springs to its height. */}
       <AutoHeight>
         {q.isPending ? (
-          <div className="mt-1.5 h-16 animate-pulse rounded-sm bg-tint/[0.05]" aria-busy />
+          <Skeleton className="mt-1.5 h-16 rounded-sm" />
         ) : problem ? (
           <Notice icon={ShieldAlert} tone="danger" title={problem.title}>
             {problem.detail}

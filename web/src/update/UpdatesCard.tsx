@@ -146,7 +146,7 @@ export function UpdatesCard() {
   const [changelog, setChangelog] = useState(false);
   const menu = useContextMenu(() => menuEntries(s, { check, apply, rollback, changelog: () => setChangelog(true) }));
 
-  if (q.isPending) return <div className="h-[76px] animate-pulse px-4 py-3" aria-busy />;
+  if (q.isPending) return <Skeleton className="h-[76px] rounded-none" />;
   if (!s)
     return (
       <div className="flex items-center gap-2 px-4 py-3 text-[13px] text-fg-muted">

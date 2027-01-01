@@ -27,6 +27,7 @@ import { SettingText } from "@/settings/SettingLink";
 import { getSetting, useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { Sheet } from "@/ui/dialog";
+import { inOrder } from "@/ui/in-order";
 import { SpinnerScan } from "@/ui/spinners";
 import { listenLook, StatusLine } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
@@ -122,7 +123,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const projectId = useProjectOf(d.environmentId);
   const hintVolume = hint && resource?.volumes.find((v) => v.mountPath === hint.path)?.id;
   return (
-    <div className="flex flex-col gap-5">
+    <div ref={inOrder} className="flex flex-col gap-5">
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
         <Row k="Status">
           <span className="flex min-w-0 items-center gap-2">

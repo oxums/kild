@@ -11,9 +11,10 @@ import { problemOf } from "@/screens/fields";
 import { Button } from "@/ui/button";
 import { DropdownMenu } from "@/ui/dropdown";
 import { EmptyState } from "@/ui/empty-state";
+import { inOrder } from "@/ui/in-order";
 import { Input } from "@/ui/input";
 import type { MenuEntry } from "@/ui/menu-types";
-import { Skeleton } from "@/ui/skeleton";
+import { Hold, Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { notify } from "./api";
@@ -30,8 +31,9 @@ export function NotifySettings() {
   const project = projects?.find((p) => p.id === projectId);
   const events = useEvents().data ?? [];
   return (
-    <div className="-mx-2 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-2 pb-16">
+    <div ref={inOrder} className="-mx-2 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-2 pb-16">
       <ChannelSection title="Personal channels" blurb="Where your own notifications go. Only you get these." events={events} />
+      {projectId && !projects && <Hold />}
       {project && (
         <ChannelSection
           key={project.id}

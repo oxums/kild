@@ -7,8 +7,8 @@ import { parseJsonBytes } from "@/live/frames";
 import { useLiveStatus, useTopic } from "@/live/LiveProvider";
 import { envRolloutsKey, releaseApi, running, type Rollout } from "./api";
 
-export const useRollouts = (envId: string | undefined) =>
-  useQuery({ queryKey: envRolloutsKey(envId ?? ""), queryFn: () => releaseApi.envRollouts(envId!), enabled: !!envId }).data ?? [];
+export const useRolloutsQuery = (envId: string | undefined) => useQuery({ queryKey: envRolloutsKey(envId ?? ""), queryFn: () => releaseApi.envRollouts(envId!), enabled: !!envId });
+export const useRollouts = (envId: string | undefined) => useRolloutsQuery(envId).data ?? [];
 
 /** The release of one deployment, if it has one. */
 export const useRollout = (envId: string | undefined, depId: string | undefined) => useRollouts(envId).find((r) => r.id === depId);

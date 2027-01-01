@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useReduce, useSpring } from "@/lib/motion";
+import { HOLD } from "./in-order";
 
 /** Animates a height with a spring as its content changes, so states never jump. */
 export function AutoHeight({ children }: { children: ReactNode }) {
@@ -12,7 +13,8 @@ export function AutoHeight({ children }: { children: ReactNode }) {
   useEffect(() => {
     const el = inner.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setH(el.offsetHeight));
+    // While it loads it has the height of whatever is in it: what follows waits for that (inOrder), so the answer springs nowhere.
+    const ro = new ResizeObserver(() => setH(el.querySelector(HOLD) ? "auto" : el.offsetHeight));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

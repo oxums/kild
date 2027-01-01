@@ -70,7 +70,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { Fragment, memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api/api";
 import { projectsQuery } from "@/api/queries";
 import { cn } from "@/lib/cn";
@@ -79,6 +79,7 @@ import { copy, errorText } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
+import { inOrder } from "@/ui/in-order";
 import { SearchInput } from "@/ui/input";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
@@ -460,6 +461,10 @@ export function SettingsScreen({
   const navigate = useNavigate();
   const scroller = useRef<HTMLDivElement>(null);
   const unhold = useRef<(() => void) | undefined>(undefined); // lets go of the row a link led to
+  // What somebody was led to here (a link, a reload), until they move on: the cards above and below arrive around it.
+  const stay = useRef<string | null | undefined>(null);
+  if (stay.current === null) stay.current = section ? `[data-group="${CSS.escape(section)}"]` : target ? `[data-setting="${CSS.escape(target)}"]` : readAnchor()?.sel;
+  useLayoutEffect(() => inOrder(scroller.current, () => (stay.current ? scroller.current?.querySelector(stay.current) : null)), []);
   const search = useRef<HTMLInputElement>(null);
   // Search is focused on arrival and by ⌘F, like the macOS and VS Code settings.
   useEffect(() => {
@@ -592,7 +597,10 @@ export function SettingsScreen({
       if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - a.off;
     };
     place();
-    return keepPlaced(el, place, () => (pinned.current = false));
+    return keepPlaced(el, place, () => {
+      pinned.current = false;
+      stay.current = undefined;
+    });
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- once, on arrival
   }, []);
 
@@ -679,10 +687,14 @@ export function SettingsScreen({
       unhold.current?.();
       // The cards above may still be loading, and would push the row out of view again. Found anew: its own card may be a placeholder now.
       if (scroller.current)
-        unhold.current = keepPlaced(scroller.current, () => {
-          const now = find();
-          if (now) toCenter(now);
-        });
+        unhold.current = keepPlaced(
+          scroller.current,
+          () => {
+            const now = find();
+            if (now) toCenter(now);
+          },
+          () => (stay.current = undefined),
+        );
     });
   });
   useEffect(() => () => unhold.current?.(), []);

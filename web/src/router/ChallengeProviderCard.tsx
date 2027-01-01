@@ -16,6 +16,7 @@ import { Button } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
 import { Input } from "@/ui/input";
+import { Hold } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { gateApi, providerKey, type ChallengeProvider, type ProviderScope, type ProviderView } from "./gateApi";
 
@@ -109,6 +110,7 @@ export function ChallengeProviderCard({ scope }: { scope?: string }) {
               ? `Linked here${v.unreachable ? "; Cap is not answering, so visitors follow challenge.on_unreachable" : ""}.`
               : `No Cap is linked for ${where}. Deploy the Cap template, make a site key in its dashboard, then link it here.`}
       </p>
+      {q.isPending && <Hold />}
       <div className="grid gap-2 sm:grid-cols-[1.4fr_1fr_1fr]">
         <Input value={form.url} disabled={!can} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="http://cap:3000" mono aria-label="Cap URL" />
         <Input value={form.siteKey} disabled={!can} onChange={(e) => setForm({ ...form, siteKey: e.target.value })} placeholder="Site key" mono aria-label="Site key" />

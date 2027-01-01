@@ -71,7 +71,7 @@ export function DataTab({ envId, resource: r }: { envId: string; resource: Resou
         <div className="flex h-5 min-w-0 items-center justify-between gap-3">
           {v && own && <DatabasePitrChip subject={{ envId, resourceId: r.id, name: r.name, kind: r.kind, engine: "postgres" }} />}
           <span className="ml-auto min-w-0 truncate font-mono text-2xs text-fg-subtle tabular-nums" title={v?.sizeMeasuredAt ? `${v.image ?? ""} · size measured ${new Date(v.sizeMeasuredAt).toLocaleString()}` : v?.image}>
-            {v ? `${displayName(v.engine, v.image)}${v.version ? ` ${v.version}` : ""}${v.sizeBytes ? ` · ${bytes(v.sizeBytes, 1)}` : ""}` : <Skeleton className="h-3 w-20" />}
+            {v ? `${displayName(v.engine, v.image)}${v.version ? ` ${v.version}` : ""}${v.sizeBytes ? ` · ${bytes(v.sizeBytes, 1)}` : ""}` : <Skeleton fixed className="h-3 w-20" />}
           </span>
         </div>
       </div>

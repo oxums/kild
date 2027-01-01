@@ -28,7 +28,7 @@ import { openContextMenu } from "@/ui/context-menu";
 import { DropdownMenu } from "@/ui/dropdown";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
-import { Skeleton } from "@/ui/skeleton";
+import { Hold, Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { Truncated } from "@/ui/tooltip";
 import { problemText, QueryError, type Diagnostic, type QueryResult } from "./api";
@@ -110,7 +110,7 @@ export function Explorer({
   const [adding, setAdding] = useState(false);
   const [alerting, setAlerting] = useState(false);
   const [history, setHistory] = useState<string[]>(() => readList<string>(HISTORY));
-  const { data: savedList } = useSavedQueries(projectId);
+  const { data: savedList, isPending: savedPending } = useSavedQueries(projectId);
   const saved = savedList ?? [];
   // the saved query the dialogs act on; undefined: the explorer's own query
   const [target, setTarget] = useState<SavedQueryView>();
@@ -426,6 +426,7 @@ export function Explorer({
         </Button>
       </div>
 
+      {savedPending && <Hold />}
       {chips.length + saved.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           {chips.map((c) => (

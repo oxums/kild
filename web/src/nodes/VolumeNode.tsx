@@ -6,12 +6,13 @@ import { AnimatePresence, motion } from "motion/react";
 import { useNow } from "@/backups/parts";
 import { useSpring } from "@/lib/motion";
 import { Button, IconButton } from "@/ui/button";
+import { Hold } from "@/ui/skeleton";
 import { SpinnerClassic } from "@/ui/spinners";
 import { clock } from "./logic";
 import { deleteCopy } from "./move-ops";
 import { openMove } from "./move-store";
 import { copied, nodeName } from "./placement-logic";
-import { usePlacementOptions, useVolumePlace } from "./placement-queries";
+import { usePlacementOptions, usePlacesPending, useVolumePlace } from "./placement-queries";
 
 const row = "flex h-11 items-center gap-2.5";
 
@@ -20,7 +21,8 @@ export function VolumeNode({ envId, volumeId }: { envId: string; volumeId: strin
   const region = usePlacementOptions().data?.nodes.find((n) => n.id === v?.node)?.region;
   const spring = useSpring("snappy");
   const now = useNow();
-  if (!v) return null;
+  const pending = usePlacesPending(envId);
+  if (!v) return pending ? <Hold /> : null;
   const lost = v.state === "unreachable";
   return (
     <div className="flex flex-col gap-2">

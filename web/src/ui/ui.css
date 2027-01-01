@@ -294,6 +294,8 @@
     var(--color-surface-2);
   animation: k-shimmer calc(1400ms * var(--k-dur, 1)) var(--ease-in-out) infinite;
 }
+/* What follows a placeholder, until its place is known (in-order.ts). */
+[data-k-waits] { visibility: hidden !important; }
 @keyframes k-shimmer {
   from { background-position: 150% 0, 0 0; }
   to { background-position: -50% 0, 0 0; }

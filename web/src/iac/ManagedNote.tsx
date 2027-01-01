@@ -12,6 +12,7 @@ import { copy } from "@/panel/ops";
 import { errText } from "@/traces/http";
 import { Button } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
+import { Hold } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { iacApi, managedKey, useManaged, type Managed } from "./api";
@@ -22,8 +23,10 @@ export const TERRAFORM_GUIDE = "../site/src/content/docs/guides/terraform.mdx";
 export const toolName = (by: string) => (by === "terraform" ? "Terraform" : by === "pulumi" ? "Pulumi" : by);
 
 export function ManagedNote({ envId, id, className }: { envId: string; id: string; className?: string }) {
-  const m = useManaged(envId).data?.find((x) => x.id === id);
+  const q = useManaged(envId);
+  const m = q.data?.find((x) => x.id === id);
   const spring = useSpring("snappy");
+  if (q.isPending) return <Hold />;
   return (
     <AnimatePresence initial={false}>
       {m && (

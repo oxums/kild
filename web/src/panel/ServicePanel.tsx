@@ -18,6 +18,7 @@ import { useSettingReader } from "@/settings/store";
 import { IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
+import { inOrder } from "@/ui/in-order";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { IconTabs } from "@/ui/tabs";
@@ -194,7 +195,7 @@ export function ServicePanel({
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
-    <section aria-label={`${r.name} panel`} className="flex h-full flex-col gap-4 pt-4" onKeyDown={onKeyDown}>
+    <section ref={inOrder} aria-label={`${r.name} panel`} className="flex h-full flex-col gap-4 pt-4" onKeyDown={onKeyDown}>
       <Header envId={envId} r={r} tab={top} onTabChange={onTabChange} />
       <PauseBanner envId={envId} resource={r} />
       <SilentBanner resource={r} />

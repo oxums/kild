@@ -315,6 +315,7 @@ export interface SettingValues {
   "ui.export.theme": "current" | "dark" | "light" | "hc";
   "ui.feedback.copied_duration": number;
   "ui.feedback.hold_confirm": number;
+  "ui.feedback.order_wait": number;
   "ui.feedback.result_duration": number;
   "ui.feedback.spinner_delay": number;
   "ui.feedback.toast_duration": number;
@@ -5298,6 +5299,23 @@ export const settingDefs: readonly SettingDef[] = [
     "step": 100,
     "unit": "ms",
     "client": true
+  },
+  {
+    "key": "ui.feedback.order_wait",
+    "kind": "duration",
+    "default": 2500,
+    "title": "Wait for what is above",
+    "description": "While a card still loads, what lies under it waits for it at most this long, so that nothing moves while you look at it. 0 shows everything at once.",
+    "group": "ui.feedback",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 30000,
+    "step": 100,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.feedback.result_duration",

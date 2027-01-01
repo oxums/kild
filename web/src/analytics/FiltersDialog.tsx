@@ -25,6 +25,7 @@ import { Input } from "@/ui/input";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
+import { Skeleton } from "@/ui/skeleton";
 import { SpinnerScan } from "@/ui/spinners";
 import { Switch } from "@/ui/switch";
 import { analyticsApi, analyticsKey, type AnalyticsConfig, type AnalyticsPreview, type AnalyticsRule, type AnalyticsTestResult, type AnalyticsView, type RuleKind } from "./api";
@@ -147,7 +148,7 @@ function Editor({ draft, setDraft, resource, view, maxBytes }: { draft: Analytic
               </span>
             </label>
           ))}
-          {!presets && [0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-md bg-surface-2" />)}
+          {!presets && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-12 rounded-md" />)}
         </div>
       </section>
 

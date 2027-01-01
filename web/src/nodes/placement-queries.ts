@@ -55,6 +55,13 @@ function useEnv<T>(envId: string, select: (e: EnvironmentPlacement) => T): T | u
   return on ? data : undefined;
 }
 
+/** Nobody knows yet where things are: what says so may still come, and waits with a <Hold />. */
+export function usePlacesPending(envId: string): boolean {
+  const options = usePlacementOptions().isPending;
+  const on = usePlacementOn() && !!envId;
+  return useQuery({ ...envPlacementQuery(envId), enabled: on }).isPending && (options || on);
+}
+
 /** Empty with one machine, and while it loads. */
 export const usePlaces = (envId: string, resourceId: string, volumeIds: readonly string[] = [], deploymentId?: string): Places => useEnv(envId, (e) => placesIn(e, resourceId, volumeIds, deploymentId)) ?? NOWHERE;
 

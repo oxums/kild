@@ -11,15 +11,18 @@ import { duration } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { CopyButton } from "@/panel/CopyButton";
 import { Button } from "@/ui/button";
+import { Hold } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
 import { allowed, pct, remainingAt, running, serverNow, type AnalysisRun, type MetricResult, type Rollout } from "./api";
 import { RELEASE_ACTIONS, runRelease } from "./actions";
-import { useRollouts } from "./live";
+import { useRolloutsQuery } from "./live";
 
 /** The bar for a deployment that is either side of a release. */
 export function RolloutBar({ envId, deploymentId }: { envId: string; deploymentId: string }) {
-  const r = useRollouts(envId).find((x) => x.id === deploymentId || x.stable === deploymentId);
+  const q = useRolloutsQuery(envId);
+  const r = q.data?.find((x) => x.id === deploymentId || x.stable === deploymentId);
   const spring = useSpring("snappy");
+  if (q.isPending) return <Hold />;
   return (
     <AnimatePresence initial={false}>
       {r && (

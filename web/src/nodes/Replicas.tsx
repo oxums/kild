@@ -13,12 +13,13 @@ import { useNow } from "@/backups/parts";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { popupClass } from "@/screens/doctor-parts";
+import { Hold } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
 import { clock } from "./logic";
 import { sentence } from "./parts";
 import type { ReplicaPlace } from "./placement-api";
 import { cardDots, countdown, dotsText, firstSentence, helps, replicaPlace } from "./placement-logic";
-import { useDeploymentPlaces } from "./placement-queries";
+import { useDeploymentPlaces, usePlacesPending } from "./placement-queries";
 
 /** A disc runs, a ring waits for a machine, a diamond is on one that does not answer. */
 export function ReplicaMark({ state, size = 6 }: { state: ReplicaPlace["state"]; size?: number }) {
@@ -65,7 +66,8 @@ export function NodeDots({ replicas, className }: { replicas: readonly ReplicaPl
 /** The replicas of a deployment and where they are. Nothing with one machine, or once it ended. */
 export function DeploymentReplicas({ envId, deploymentId }: { envId: string; deploymentId: string }) {
   const replicas = useDeploymentPlaces(envId, deploymentId);
-  if (!replicas.length) return null;
+  const pending = usePlacesPending(envId);
+  if (!replicas.length) return pending ? <Hold /> : null;
   return (
     <section aria-label="Replicas" className="flex flex-col gap-1.5">
       <h3 className="text-xs font-medium text-fg-muted">

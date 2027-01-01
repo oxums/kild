@@ -12,14 +12,16 @@ import { DocsLink } from "@/forms/widgets/common";
 import { useSpring } from "@/lib/motion";
 import { CommandLine } from "@/screens/doctor-parts";
 import { Button } from "@/ui/button";
+import { Hold } from "@/ui/skeleton";
 import { AGENT_LOG, clock } from "./logic";
 import { openMove } from "./move-store";
-import type { Places } from "./placement-queries";
+import { usePlacesPending, type Places } from "./placement-queries";
 import { lostSummary } from "./placement-logic";
 
 export function LostNode({ envId, places }: { envId: string; places: Places }) {
   const spring = useSpring("gentle");
   const lost = places.replicas.some((r) => r.state === "unreachable") || places.volumes.some((v) => v.state === "unreachable");
+  if (usePlacesPending(envId)) return <Hold />;
   return (
     <AnimatePresence initial={false}>
       {lost && (

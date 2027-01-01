@@ -63,11 +63,12 @@ export function seen(w: Win): Seen {
   // What was there unseen and is shown where it belongs has jumped for the browser, and for nobody else.
   const shown = new WeakMap<Element, number>();
   new w.MutationObserver((list) => {
-    for (const m of list) if (/\binvisible\b/.test(m.oldValue ?? "") && !(m.target as Element).classList.contains("invisible")) {
+    // Unseen by its class, or because it waits for what comes before it (src/ui/in-order.ts).
+    for (const m of list) if (m.attributeName === "class" ? /\binvisible\b/.test(m.oldValue ?? "") && !(m.target as Element).classList.contains("invisible") : m.oldValue !== null && !(m.target as Element).hasAttribute("data-k-waits")) {
       shown.set(m.target as Element, w.performance.now());
       w.requestAnimationFrame((at) => shown.set(m.target as Element, at)); // the jump has the time of the frame, and a busy computer paints late
     }
-  }).observe(d, { subtree: true, attributeFilter: ["class"], attributeOldValue: true });
+  }).observe(d, { subtree: true, attributeFilter: ["class", "data-k-waits"], attributeOldValue: true });
   const wasUnseen = (el: Element | null, at: number): boolean => !!el && (Math.abs((shown.get(el) ?? -1e9) - at) < 200 || wasUnseen(el.parentElement, at));
 
   // The browser's own judgement (https://web.dev/articles/cls); what follows an input within 500 ms is left out by it.

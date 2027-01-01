@@ -35,6 +35,7 @@ import { Explorer, type ExplorerSearch } from "@/explorer/Explorer";
 import { RequestCharts } from "@/explorer/RequestCharts";
 import { Button, IconButton } from "@/ui/button";
 import { DropdownMenu } from "@/ui/dropdown";
+import { inOrder } from "@/ui/in-order";
 import type { MenuEntry } from "@/ui/menu-types";
 
 type Chart = "cpu" | "mem" | "net";
@@ -135,7 +136,7 @@ export function MetricsPage({
   const refresh = () => queryClient.refetchQueries({ queryKey: ["metrics"], type: "active" });
 
   return (
-    <div className="flex h-full flex-col gap-5 overflow-y-auto px-2 pt-5 pb-16">
+    <div ref={inOrder} className="flex h-full flex-col gap-5 overflow-y-auto px-2 pt-5 pb-16">
       <header className="flex items-center justify-between gap-4">
         <h1 className="font-display text-2xl font-semibold">Metrics</h1>
         {/* The tab switch sits at the far right so it stays put while the controls beside it change per tab. */}

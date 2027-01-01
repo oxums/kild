@@ -24,7 +24,7 @@ import { DropdownMenu } from "@/ui/dropdown";
 import { Field, Input } from "@/ui/input";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
-import { Skeleton } from "@/ui/skeleton";
+import { Hold, Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
 import { useSnapshotCapability, useSnapshots } from "../queries";
 import type { Snapshot, SnapshotReason } from "../types";
@@ -44,7 +44,8 @@ const reasonChip: Record<SnapshotReason, { label: string; cls: string }> = {
 /** notDeployed: the volume has no data on disk yet, so there is nothing to snapshot (and no list to load). */
 export function SnapshotsSection({ envId, volumeId, notDeployed }: { envId: string; volumeId: string; notDeployed?: boolean }) {
   const list = useSnapshots(envId, volumeId, !notDeployed);
-  const cap = useSnapshotCapability(envId, volumeId).data;
+  const capability = useSnapshotCapability(envId, volumeId);
+  const cap = capability.data;
   const owner = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => volumeIn(v, volumeId)?.owner?.name }).data;
   const spring = useSpring("bouncy");
   const snappy = useSpring("snappy");
@@ -120,6 +121,7 @@ export function SnapshotsSection({ envId, volumeId, notDeployed }: { envId: stri
         )}
       </AnimatePresence>
 
+      {capability.isLoading && <Hold />}
       {off && (
         <div className="flex gap-2 rounded-lg bg-surface p-3 text-xs text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
           <Info size={13} aria-hidden className="mt-px shrink-0 text-fg-subtle" />

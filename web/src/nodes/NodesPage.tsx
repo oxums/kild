@@ -26,6 +26,7 @@ import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { DropdownMenu } from "@/ui/dropdown";
 import { EmptyState } from "@/ui/empty-state";
+import { inOrder } from "@/ui/in-order";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Skeleton } from "@/ui/skeleton";
 import { Truncated } from "@/ui/tooltip";
@@ -71,7 +72,7 @@ export function NodesPage() {
   const off = list && !list.adding;
 
   return (
-    <div className="mx-auto h-full max-w-4xl overflow-y-auto px-2 pt-4 pb-24" style={{ scrollbarGutter: "stable" }}>
+    <div ref={inOrder} className="mx-auto h-full max-w-4xl overflow-y-auto px-2 pt-4 pb-24" style={{ scrollbarGutter: "stable" }}>
       <div className="mb-3 flex items-center gap-3">
         <IconButton label="Back to settings" icon={ArrowLeft} onClick={() => navigate({ to: "/settings" })} />
         <h1 className="font-display text-2xl font-semibold">Nodes</h1>

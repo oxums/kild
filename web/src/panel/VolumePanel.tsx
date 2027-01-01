@@ -28,6 +28,7 @@ import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
+import { inOrder } from "@/ui/in-order";
 import { Field, Input } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
@@ -154,7 +155,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
-    <section aria-label={`${volume.name} volume panel`} className="flex h-full flex-col gap-5 overflow-y-auto pt-4 pb-6" onKeyDown={onKeyDown}>
+    <section aria-label={`${volume.name} volume panel`} ref={inOrder} className="flex h-full flex-col gap-5 overflow-y-auto pt-4 pb-6" onKeyDown={onKeyDown}>
       <header className="flex items-center gap-3" onContextMenu={menu}>
         <span className="grid size-11 shrink-0 place-items-center rounded-md bg-surface-2 text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
           <HardDrive size={22} strokeWidth={1.75} />
@@ -198,7 +199,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
               </span>
             ) : (
               <span className="self-center" title="The volume driver hasn't reported this volume's usage yet">
-                <Skeleton className="h-3 w-12" />
+                <Skeleton fixed className="h-3 w-12" />
               </span>
             )}
             <span className="whitespace-pre text-fg-subtle">{known ? ` / ${bytes(limit)}` : ` · ${bytes(limit)} limit`}</span>

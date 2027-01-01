@@ -483,7 +483,7 @@ function SetupDialog({ project, tool, tools, onTool, onClose }: { project: { id:
               items={tools.map((x) => ({ value: x.id, label: x.name, icon: <ToolLogo id={x.id} name={x.name} />, hint: x.enabled ? undefined : "off" }))}
               className="w-52 shrink-0"
             />
-            {t.dockerfile && <Snippet label="In a Dockerfile" note="Railpack and Nixpacks builds mount what they know by themselves." text={t.dockerfile} what="Dockerfile line" />}
+            {t.dockerfile && <Snippet label="In a Dockerfile" note="Railpack and Nixpacks builds mount what they know by themselves." text={t.dockerfile.replace(/(?<!^RUN) (?=--mount=)/g, " \\\n  ")} what="Dockerfile line" />}
             {t.command && <Snippet label="On another machine or CI" note="The folder is filled before the command and kept after it." text={runCommand(t.command, project.id)} what="command" />}
             {t.remote && <RemoteSetup project={project} t={t} open={tool !== null} />}
             {!t.enabled && <p className="text-2xs text-fg-subtle">This tool is off for the project, so nothing is kept now.</p>}
@@ -499,7 +499,7 @@ function Snippet({ label, note, text, what }: { label: string; note: string; tex
     <div className="shrink-0">
       <div className="mb-1 text-xs text-fg-muted">{label}</div>
       <div className="flex items-start gap-2 rounded-md bg-surface-2 py-1.5 pr-1.5 pl-3 shadow-[0_0_0_1px_var(--color-line)]">
-        <code className="min-w-0 flex-1 py-1 font-mono text-2xs leading-relaxed break-words text-fg">{text}</code>
+        <code className="min-w-0 flex-1 py-1 font-mono text-2xs leading-relaxed break-words whitespace-pre-wrap text-fg">{text}</code>
         <CopyButton text={text} what={what} />
       </div>
       <p className="mt-1 text-2xs text-fg-subtle">{note}</p>

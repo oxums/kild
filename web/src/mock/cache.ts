@@ -159,8 +159,8 @@ function createMockCache(): CacheApi {
     ["deno", "Deno", "JavaScript", "Downloads", "~/.cache/deno", "RUN --mount=type=cache,target=/root/.cache/deno deno task build"],
     ["next", "Next.js", "JavaScript", "Build output", ".next/cache", "RUN --mount=type=cache,target=/app/.next/cache npm run build"],
     ["webpack", "webpack", "JavaScript", "Build output", "node_modules/.cache", "RUN --mount=type=cache,target=/app/node_modules/.cache npm run build"],
-    ["cargo", "Cargo", "Rust", "Downloads", "~/.cargo/registry", "RUN --mount=type=cache,target=/usr/local/cargo/registry cargo build --release --locked"],
-    ["cargo-target", "Cargo target", "Rust", "Build output", "target", "RUN --mount=type=cache,target=/app/target cargo build --release --locked && cp target/release/app /app/bin"],
+    ["cargo", "Cargo", "Rust", "Downloads and compiled dependencies", "~/.cargo/registry", "RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/app/target cargo build --release --locked && cp target/release/app /app/bin"],
+    ["sccache", "sccache", "Rust", "Task results"],
     ["uv", "uv", "Python", "Downloads", "~/.cache/uv", "RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --link-mode=copy"],
     ["pip", "pip", "Python", "Downloads", "~/.cache/pip", "RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt"],
     ["poetry", "Poetry", "Python", "Downloads", "~/.cache/pypoetry", "RUN --mount=type=cache,target=/root/.cache/pypoetry poetry install --only main"],
@@ -171,12 +171,11 @@ function createMockCache(): CacheApi {
     ["nuget", "NuGet", ".NET", "Downloads", "~/.nuget/packages", "RUN --mount=type=cache,target=/root/.nuget/packages dotnet publish -c Release -o /app"],
     ["composer", "Composer", "PHP", "Downloads", "~/.cache/composer", "RUN --mount=type=cache,target=/tmp/cache composer install --no-dev"],
     ["bundler", "Bundler", "Ruby", "Downloads", "~/.bundle/cache", "RUN --mount=type=cache,target=/usr/local/bundle/cache bundle install"],
-    ["hex", "Mix and Hex", "Elixir and Erlang", "Downloads", "~/.hex/packages", "RUN --mount=type=cache,target=/root/.hex/packages mix deps.get --only prod"],
-    ["rebar3", "rebar3", "Elixir and Erlang", "Downloads", "~/.cache/rebar3", "RUN --mount=type=cache,target=/root/.cache/rebar3 rebar3 as prod release"],
+    ["hex", "Mix and Hex", "Elixir and Erlang", "Downloads and compiled dependencies", "~/.hex/packages", "RUN --mount=type=cache,target=/root/.hex/packages --mount=type=cache,target=/app/deps --mount=type=cache,target=/app/_build mix do deps.get --only prod + release --path /app/rel"],
+    ["rebar3", "rebar3", "Elixir and Erlang", "Downloads and compiled dependencies", "~/.cache/rebar3", "RUN --mount=type=cache,target=/root/.cache/rebar3 --mount=type=cache,target=/app/_build rebar3 as prod release -o /app/rel"],
     ["dart", "Dart and Flutter", "Dart", "Downloads", "~/.pub-cache", "RUN --mount=type=cache,target=/root/.pub-cache dart pub get"],
     ["bazel", "Bazel", "Any language", "Task results"],
     ["ccache", "ccache", "C and C++", "Task results"],
-    ["sccache", "sccache", "C and C++", "Task results"],
   ];
   const IN_USE = ["turbo", "npm", "next", "cargo", "go", "hex", "gradle", "pip"];
   // The demo keeps one layer of settings, so off is off for every project.
@@ -196,7 +195,7 @@ function createMockCache(): CacheApi {
       return {
         id, name, group, keeps, remote: !dockerfile || ["go", "gradle", "maven"].includes(id), folders: folder ? [folder] : [], dockerfile,
         command: dockerfile && `kild cache run ${id} -- ${dockerfile.replace(/^RUN (--mount=\S+ )+/, "").split(" && ")[0]}`,
-        inBuilds: id !== "go", savesTime: id === "turbo", enabled: id === "cargo-target" ? !!st.toolOn[k] : !st.toolOff[k],
+        inBuilds: id !== "go", savesTime: id === "turbo", enabled: !st.toolOff[k],
         sharedBytes: pool ? Math.round((200 + rnd(`${id}s`) * 2400) * MB) : 0, sharedEntries: pool ? Math.floor(3 + rnd(`${id}t`) * 900) : 0,
         bytes: used ? Math.round((20 + rnd(`${k}b`) * (sharing ? 180 : 1800)) * MB) : 0, entries: used ? Math.floor(30 + rnd(`${k}e`) * 4000) : 0,
         lastUsedMs: used ? now - rnd(`${k}l`) * 30 * H : undefined, hits, misses, uploads: misses, refused: used && rnd(`${k}r`) > 0.7 ? Math.floor(rnd(`${k}r`) * 12) : 0,

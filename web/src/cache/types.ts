@@ -216,7 +216,7 @@ export interface ToolCacheView {
   name: string;
   /** Its language: JavaScript, Rust… */
   group: string;
-  /** Downloads, Build output or Task results. */
+  /** Downloads, Downloads and compiled dependencies, Build output or Task results. */
   keeps: string;
   /** It has a remote cache of its own; the others keep folders. */
   remote: boolean;

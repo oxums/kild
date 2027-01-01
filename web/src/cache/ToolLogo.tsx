@@ -18,7 +18,6 @@ export const LOGO: Record<string, string> = {
   next: "svgl:nextjs",
   webpack: "webpack",
   cargo: "svgl:rust",
-  "cargo-target": "svgl:rust",
   uv: "svgl:uv",
   pip: "svgl:python",
   poetry: "poetry",

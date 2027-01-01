@@ -116,8 +116,12 @@ export function openContextMenu(e: OpenEvent, entries: MenuEntry[] | (() => Menu
   }
   const restore = host?.restore ?? (document.activeElement as HTMLElement | null);
   const get = typeof entries === "function" ? entries : undefined;
-  const build = get && (() => withSelectionCopy(get(), native));
-  host = { id: ++seq, entries: build ? build() : withSelectionCopy(entries as MenuEntry[], native), build, anchor: { kind: "point", x, y }, keyboard, restore };
+  // A text field has its own actions wherever it lies; those of the surface around it come after them.
+  const field = textTarget(e.target ?? null);
+  const text = field && field !== e.currentTarget ? textEntries(field) : undefined;
+  const full = (list: MenuEntry[]): MenuEntry[] => (!text ? withSelectionCopy(list, native) : list.length ? [...text, { kind: "separator" }, ...list] : text);
+  const build = get && (() => full(get()));
+  host = { id: ++seq, entries: build ? build() : full(entries as MenuEntry[]), build, anchor: { kind: "point", x, y }, keyboard, restore };
   emit();
 }
 
@@ -277,8 +281,7 @@ function onDocumentContextMenu(e: MouseEvent) {
   if (wantsNative(e)) return closeContextMenu();
   e.preventDefault(); // otherwise never the browser menu
   if (claimed.has(e)) return;
-  const field = textTarget(e.target);
-  if (field) return openContextMenu(e, textEntries(field));
+  if (textTarget(e.target)) return openContextMenu(e, []); // its own actions are added there
   const withCopy = withSelectionCopy([], e);
   if (withCopy.length) return openContextMenu(e, withCopy);
   closeContextMenu();
@@ -393,21 +396,23 @@ export function MenuPopup({
     };
   }, [anchor, elRef]);
 
-  // Dismissal: outside press, window blur or resize, scrolling outside the menus. Root only.
+  // Dismissal: outside press, window blur or resize, somebody scrolling outside the menus. Root only. Not the
+  // scroll event: a log that follows its end or a list that brings a row into view fires it too, and closed every menu.
   useEffect(() => {
     if (level > 0) return;
     const outside = (t: EventTarget | null) =>
       !(t instanceof Element && (t.closest(`[${MENU_ATTR}]`) || ignoreRef?.current?.contains(t)));
     const down = (e: PointerEvent) => outside(e.target) && onClose();
     const scroll = (e: Event) => outside(e.target) && onClose();
+    const passive = { capture: true, passive: true };
     const close = () => onClose();
     document.addEventListener("pointerdown", down, true);
-    document.addEventListener("scroll", scroll, true);
+    for (const t of ["wheel", "touchmove"]) document.addEventListener(t, scroll, passive);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
     return () => {
       document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("scroll", scroll, true);
+      for (const t of ["wheel", "touchmove"]) document.removeEventListener(t, scroll, passive);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
     };

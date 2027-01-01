@@ -223,6 +223,11 @@ message Memory {
   double pressure_some = 8; // avg10, percent
   double pressure_full = 9;
   bool psi = 10; // the kernel has pressure stall information
+  // Counters that grow until the machine starts again: how long requests to the
+  // disk that swap is on took, and how long a program waited for a processor.
+  // Unset: not known, or swap is on no disk.
+  optional uint64 disk_wait_ms = 11;
+  optional uint64 cpu_wait_ms = 12;
 }
 
 message ReadMemoryRequest {

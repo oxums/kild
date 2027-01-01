@@ -5,6 +5,8 @@ import (
 	"slices"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/lu2000luk/kild/core/hostmem"
 	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
 )
@@ -14,8 +16,15 @@ import (
 
 // MemoryOf is a reading as a node sends it.
 func MemoryOf(h hostmem.HostMemory) *nodev1.Memory {
-	return &nodev1.Memory{Total: h.TotalBytes, Available: h.AvailableBytes, Arc: h.ARCBytes, ArcMin: h.ARCMinBytes, SwapTotal: h.SwapTotalBytes, SwapFree: h.SwapFreeBytes,
+	m := &nodev1.Memory{Total: h.TotalBytes, Available: h.AvailableBytes, Arc: h.ARCBytes, ArcMin: h.ARCMinBytes, SwapTotal: h.SwapTotalBytes, SwapFree: h.SwapFreeBytes,
 		Anon: h.AnonBytes, PressureSome: h.PressureSome, PressureFull: h.PressureFull, Psi: h.PSI}
+	if h.Waits.KnowsDisk {
+		m.DiskWaitMs = proto.Uint64(uint64(h.Waits.Disk.Milliseconds())) //nolint:gosec // not negative
+	}
+	if h.Waits.KnowsCPU {
+		m.CpuWaitMs = proto.Uint64(uint64(h.Waits.CPU.Milliseconds())) //nolint:gosec // not negative
+	}
+	return m
 }
 
 // ReadingOf is that reading here, as of now: the clock of a node says nothing.
@@ -23,7 +32,8 @@ func ReadingOf(m *nodev1.Memory) hostmem.HostMemory {
 	total, swap := sane(m.GetTotal()), sane(m.GetSwapTotal())
 	return hostmem.HostMemory{At: time.Now(), TotalBytes: total, AvailableBytes: min(m.GetAvailable(), total), ARCBytes: min(m.GetArc(), total), ARCMinBytes: min(m.GetArcMin(), total),
 		SwapTotalBytes: swap, SwapFreeBytes: min(m.GetSwapFree(), swap), AnonBytes: min(m.GetAnon(), total),
-		PressureSome: percent(m.GetPressureSome()), PressureFull: percent(m.GetPressureFull()), PSI: m.GetPsi()}
+		PressureSome: percent(m.GetPressureSome()), PressureFull: percent(m.GetPressureFull()), PSI: m.GetPsi(),
+		Waits: hostmem.Waits{Disk: counted(m.GetDiskWaitMs()), KnowsDisk: m != nil && m.DiskWaitMs != nil, CPU: counted(m.GetCpuWaitMs()), KnowsCPU: m != nil && m.CpuWaitMs != nil}}
 }
 
 // AnswerOf is what a node answers.
@@ -62,6 +72,10 @@ func ReadAnswer(m *nodev1.ReadMemoryResponse) hostmem.Answer {
 
 // sane leaves room to add a few of them up.
 func sane(n uint64) uint64 { return min(n, math.MaxInt64/64) }
+
+func counted(ms uint64) time.Duration {
+	return time.Duration(min(ms, math.MaxInt64/uint64(time.Millisecond))) * time.Millisecond //nolint:gosec // bounded
+}
 
 func percent(f float64) float64 {
 	if !(f >= 0) { // NaN too

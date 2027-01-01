@@ -2,6 +2,7 @@
 // variables only (Neon's and Upstash's connect panels), with a copy button.
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
+import { useChoice } from "@/lib/choice";
 import { useSpring } from "@/lib/motion";
 import { CopyButton } from "@/panel/CopyButton";
 import { Switch } from "@/ui/switch";
@@ -9,7 +10,7 @@ import { Tabs } from "@/ui/tabs";
 import { DEFAULT_NAMES, LANGS, SQS_NAMES, snippet, type CompatKind, type Lang, type Names } from "./logic";
 
 function Code({ kind, names, fifo, queue, outside, className }: { kind: CompatKind; names: Names; fifo: boolean; queue?: string; outside?: boolean; className: string }) {
-  const [lang, setLang] = useState<Lang>("node");
+  const [lang, setLang] = useChoice<Lang>(`${kind}-client`, LANGS[kind].map((l) => l.value), "node");
   const spring = useSpring("snappy");
   const code = snippet(kind, lang, { names, fifo, queue, outside });
   return (

@@ -100,7 +100,7 @@ export function BrowsePage() {
     setAdding(id);
   };
   const page: PageActions = {
-    open: (i) => void go({ search: (s) => ({ ...s, id: i.id, index: i.index }) }),
+    open: (i) => void go({ search: (s) => ({ ...s, id: i.id, index: i.index, tab: undefined }) }),
     install: (i, version) => {
       setOpenings(openings + 1);
       setTarget({ id: i.id, index: i.index, version, n: openings + 1 });
@@ -108,7 +108,7 @@ export function BrowsePage() {
     setUp: (i) => setUp(i.id),
     showUpdates,
   };
-  const closeDetail = () => void go({ search: (s) => ({ ...s, id: undefined, index: undefined }), replace: true });
+  const closeDetail = () => void go({ search: (s) => ({ ...s, id: undefined, index: undefined, tab: undefined }), replace: true });
 
   const items = list?.items ?? [];
   const updates = items.filter((i) => i.update).length;

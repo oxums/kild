@@ -2,10 +2,12 @@
 // actions can reach it): which section to show, a query to drop into the
 // console, and the console's history per database (localStorage).
 import { useSyncExternalStore } from "react";
+import { setSubTab, useSubTab } from "@/app/sub-tab";
 import { getSetting } from "@/settings/store";
 import { pushHistory } from "./logic";
 
-export type Section = "browse" | "query" | "pooling" | "extensions" | "availability";
+const SECTIONS = ["browse", "query", "pooling", "extensions", "availability"] as const;
+export type Section = (typeof SECTIONS)[number];
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -15,16 +17,13 @@ const sub = (f: Listener) => {
   return () => listeners.delete(f);
 };
 
-const sections = new Map<string, Section>();
 let prefill: { resourceId: string; query: string; n: number } | null = null;
 let seq = 0;
 
-export function setSection(resourceId: string, s: Section) {
-  sections.set(resourceId, s);
-  emit();
-}
+export const setSection = (resourceId: string, s: Section) => setSubTab(resourceId, "data", s);
 export function useSection(resourceId: string): Section {
-  return useSyncExternalStore(sub, () => sections.get(resourceId) ?? "browse");
+  const s = useSubTab(resourceId, "data");
+  return SECTIONS.find((x) => x === s) ?? "browse";
 }
 
 /** Puts a query in the console of resourceId and shows the Query section. */

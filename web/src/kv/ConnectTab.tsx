@@ -4,11 +4,12 @@
 // do (ordered lists, watch, versions), and ready-made snippets for the Go,
 // TypeScript and Python clients and curl, with the variable names they read.
 import { Cable, KeyRound } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useResource } from "@/api/queries";
 import { canvasHandle } from "@/canvas/handle";
 import { compatOn } from "@/compat/ops";
 import { envNames } from "@/lib/envnames";
+import { useChoice } from "@/lib/choice";
 import { cn } from "@/lib/cn";
 import { CopyButton } from "@/panel/CopyButton";
 import { Button } from "@/ui/button";
@@ -41,7 +42,7 @@ export function ConnectTab({ envId, kvId }: { envId: string; kvId: string }) {
   const r = useResource(envId, kvId);
   const q = useKV(kvId);
   const v = q.data;
-  const [lang, setLang] = useState<SnippetLang>("ts");
+  const [lang, setLang] = useChoice<SnippetLang>("kv-client", langs.map((l) => l.value), "ts");
   if (!r) return null;
   const names = envNames(r.name, "kv");
   const code = snippet(lang, r.name);

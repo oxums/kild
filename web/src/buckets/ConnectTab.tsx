@@ -4,6 +4,7 @@
 // references (for a Kild service) or with the values (for your laptop).
 import { useState } from "react";
 import { useResource } from "@/api/queries";
+import { useChoice } from "@/lib/choice";
 import { CopyButton } from "@/panel/CopyButton";
 import { Segmented } from "@/ui/segmented";
 import { Tabs } from "@/ui/tabs";
@@ -25,7 +26,7 @@ export function ConnectTab({ envId, bucketId }: { envId: string; bucketId: strin
   const b = useBucket(envId, bucketId).data;
   const keys = useKeys(envId, bucketId).data;
   const [mode, setMode] = useState<"refs" | "values">("refs");
-  const [tab, setTab] = useState<SnippetId>("aws-js");
+  const [tab, setTab] = useChoice<SnippetId>("bucket-client", snippetTabs.map((s) => s.id), "aws-js");
   if (!r || !b) return null;
   const key = keys?.find((k) => k.current) ?? keys?.[0];
   const creds = mode === "refs" ? referenced(r.name) : { endpoint: b.endpoint, region: b.region, bucket: b.s3Name, accessKeyId: key?.accessKeyId ?? "<access key id>" };

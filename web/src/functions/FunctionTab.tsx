@@ -12,6 +12,7 @@
 import { Braces, Cable, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Download, FileCode2, FileDigit, FilePlus2, FileUp, Hammer, History, Play, ScrollText, Settings2, Star, Trash2, Undo2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api";
+import { setSubTab, useSubTab } from "@/app/sub-tab";
 import { mentionItem } from "@/assistant/mention-menu";
 import { brandIcon } from "@/canvas/NodeIcon";
 import type { Resource } from "@/api/types";
@@ -120,7 +121,9 @@ function Editor({ envId, fn, fresh }: { envId: string; fn: FunctionView; fresh: 
   const setDraft = useCallback((next: Spec | ((d: Spec) => Spec)) => putDraft((d) => keepContents(typeof next === "function" ? next(d) : next, d)), []);
   const [base, setBase] = useState(kept?.base ?? fn.revision);
   const [runner, setRunner] = useState<string | undefined>(kept?.runner);
-  const [sub, setSub] = useState<Sub>("test");
+  const asked = useSubTab(fn.id, "code");
+  const sub: Sub = subs.find((s) => s.value === asked)?.value ?? "test";
+  const setSub = (s: Sub) => setSubTab(fn.id, "code", s);
   const [toolsOpen, setToolsOpen] = useState(() => getSetting("ui.functions.tools_open"));
   const toolsSpring = useSpring("snappy");
   const [test, setTest] = useState<TestState>(emptyTest);

@@ -34,6 +34,8 @@ export interface CanvasSearch {
   /** Selected resource ids, comma-separated. */
   sel?: string;
   tab?: PanelTab;
+  /** The tab inside that tab (app/sub-tab.ts). */
+  sub?: string;
   /** Viewport "x,y,zoom". */
   vp?: string;
   /** Open deployment page (its id) and log tab: "dep_…" or "dep_…:runtime". */
@@ -160,6 +162,7 @@ export const canvasRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): CanvasSearch => ({
     sel: str(s.sel),
     tab: panelTab(s.tab),
+    sub: panelTab(s.sub),
     vp: str(s.vp),
     dep: str(s.dep),
     logs: str(s.logs),
@@ -249,11 +252,11 @@ const componentsRoute = createRoute({
   component: lazyRouteComponent(() => import("@/screens/Components"), "ComponentsScreen"),
 });
 
-/** Install components others publish (web/src/components/index, D362). id, index: the open one; the rest: the list's search and filters. */
+/** Install components others publish (web/src/components/index, D362). id, index, tab: the open one; the rest: the list's search and filters. */
 export const componentIndexRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/components/browse",
-  validateSearch: (s: Record<string, unknown>): { q?: string; view?: "installed" | "updates"; kind?: string; trust?: string; id?: string; index?: string } => ({ q: str(s.q), view: s.view === "installed" || s.view === "updates" ? s.view : undefined, kind: str(s.kind), trust: str(s.trust), id: str(s.id), index: str(s.index) }),
+  validateSearch: (s: Record<string, unknown>): { q?: string; view?: "installed" | "updates"; kind?: string; trust?: string; id?: string; index?: string; tab?: string } => ({ q: str(s.q), view: s.view === "installed" || s.view === "updates" ? s.view : undefined, kind: str(s.kind), trust: str(s.trust), id: str(s.id), index: str(s.index), tab: str(s.tab) }),
   component: lazyRouteComponent(() => import("@/components/index/BrowsePage"), "BrowsePage"),
 });
 

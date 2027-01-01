@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { setAppContext } from "@/app/context";
+import { seedSubTab, useSubTab } from "@/app/sub-tab";
 import { rememberLocation } from "@/app/last";
 import { canvasRoute, type PanelTab } from "@/app/router";
 import { CanvasView } from "@/canvas/CanvasView";
@@ -60,9 +61,14 @@ export function CanvasPage() {
   });
 
   const setSearch = (patch: Partial<typeof search>) =>
-    void navigate({ search: (s) => ({ ...s, ...patch }), replace: true });
+    void navigate({ search: (s) => ({ ...s, ...("sel" in patch || "tab" in patch ? { sub: undefined } : {}), ...patch }), replace: true });
 
   const single = selection.length === 1 ? selection[0] : undefined;
+  if (single && search.sub) seedSubTab(single, tab, search.sub);
+  const sub = useSubTab(single ?? "", tab);
+  useEffect(() => {
+    if (sub !== search.sub) void navigate({ search: (s) => ({ ...s, sub }), replace: true });
+  }, [sub, search.sub, navigate]);
   // A volume (its tab under a service, or its own card) opens the volume panel (D46).
   const isVolume = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => !!single && !!volumeIn(v, single) }).data ?? false;
   const isBucket = useIsBucket(envId, single);

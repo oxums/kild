@@ -3,7 +3,8 @@
 // version, and the facts beside them. "More" has the card's context menu.
 import { AnimatePresence, motion } from "motion/react";
 import { Package, PackageX } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { componentIndexRoute } from "@/app/router";
 import { useNow } from "@/backups/parts";
 import { Problem } from "@/data/parts";
 import { cn } from "@/lib/cn";
@@ -115,7 +116,10 @@ const DetailSkeleton = () => (
 );
 
 function Detail({ item: i, detail, error, retry, list, page }: { item: IndexItem; detail?: IndexDetail; error: unknown; retry(): unknown; list?: IndexList; page: PageActions }) {
-  const [tab, setTab] = useState<Tab>(asksMore(i) ? "permissions" : "readme");
+  const asked = componentIndexRoute.useSearch().tab;
+  const go = componentIndexRoute.useNavigate();
+  const tab: Tab = TABS.find((t) => t.value === asked)?.value ?? (asksMore(i) ? "permissions" : "readme");
+  const setTab = (t: Tab) => void go({ search: (s) => ({ ...s, tab: t }), replace: true });
   const now = useNow();
   const spring = useSpring("snappy");
   const reduce = useReduce();

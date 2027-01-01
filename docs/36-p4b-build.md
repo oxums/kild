@@ -1653,6 +1653,69 @@ A machine that is off comes with `buildnodes`; the ledger with its time is what 
 
 **Depends on** `workflows`.
 
+#### `wftrace`: workflows in queries, and a trace for every run (D490, D491)
+
+**State.** Built and reviewed 2027-01-01. The guides are `reference/query-language.mdx`, "Workflows", and `guides/workflows.mdx`, "Traces" and "Graphs and alerts". Asked for by the owner on 2027-01-01:
+
+> allow querying workflows data in the query engine and make a trace for every workflow run in the traces section automatically
+
+> with query i mean like: runs, failed_steps, failed_workflows, succeeded_steps, etc
+
+and then `running_workflows` and `running_steps`.
+
+**Scope.** One trace for each run, whole and readable also while the run goes on. Eighteen names for queries, and the two sources under them. Out: counting runs from before the update, results and inputs in either (they stay on the page of the run), and a query language for steps across runs such as "runs where step A took longer than B".
+
+**What was there.** Every request to an app was a span without a parent, so Traces showed loose pieces and no run. kQL knew nothing of workflows.
+
+**Design.**
+
+- *In Traces* a run is a row like any other, with the workflow's icon, its status and, while it goes on, a duration that ticks. **Workflows** filters for them. The trace fits the view also when the run slept for three days: long waits are cut and hatched with their length on them, as on the run's own timeline (D477). "Open run" and "Show trace" lead there and back.
+- *In the query bar* the names come first, under **Workflows**. The explorer's "Add a graph" has them too. A service with workflows gets two panels on its ready dashboard: what is in progress, and what ended. "Open in query" on a workflow's card starts with a graph that is useful at once: succeeded, failed, and p95 of the duration.
+
+**Engineering.**
+
+- *Events are told once the transaction is stored, and only then.* A change that was rolled back is never counted. Kild can stop in the second between the two: that event is missing in queries, and its trace is completed from the run's file.
+- *Ids follow from the run, the step and how often the run was retried.* A step that a retry takes back and asks for again is another span; the same one sent twice is the same.
+- *A request names its parent before that is sent*, since the step's span comes when it is over. So what an app sends is never without a place. A step without a span (past `workflows.traces.max_steps`, or older than the store keeps) leaves its tries under the run.
+- *One lookup for a page.* A list of traces asks the files only for the runs on the page that were not over when their span was written, all at once for each environment. A query over many traces never does.
+- *A trace with thousands of spans has its share of a page's limit*, so it pushes no other out, and the number of its spans is counted by the store.
+- *What is in progress* is kept in memory as periods with a begin and an end. For each interval Kild writes the most at the same moment and the seconds of work together. Nothing is carried over, and nothing that is none is written.
+- *The telemetry pipeline sends once more after everything has stopped.* Kild lets steps finish when it stops, and what they say then came after the last batch: every update would have left a hole in the counts (found in the review, `TestStopLosesNoEvent`).
+- *A step that ends after its run has failed is told at once*, with the time it really took. A retry of the run takes it over and tells nothing. A step that the end of a run cut off and a retry opens again keeps its span.
+- *Spans of other projects are left out before spans with the same id are put together.* A service that a run calls knows the id of the caller's span, and some older tracers use it again for their own.
+- *"Errors only" asks for more when what came back were runs that went well in the end*, up to `traces.search.max`.
+- *At most `workflows.metrics.max_steps` names of steps for a workflow in an hour.* The rest share `(other)`, and the answer of a query has a warning.
+- *Workflow, step, service, environment and deployment are on each event*, so a group costs what it costs for logs.
+
+**Edge cases.**
+
+1. A run fails, is retried and succeeds: one trace, once in `runs`, once in each of `failed_workflows` and `succeeded_workflows`.
+2. Kild is killed while a step runs: the trace has the try that was cut off, no second root, and the graph of what runs is at 0 until the start.
+3. A run that is older than the trace store keeps: its late steps show under a root that is made from what is known.
+4. The span with the end is lost: the page asks the run's file and shows the end.
+5. A run that was deleted from its file while its trace is still there: "its end is not known", and no clock that ticks.
+6. A step of 20 ms between two intervals is seen in `running_steps`.
+7. A step that runs over several intervals counts in each, and its seconds add up to what it took.
+8. A run asleep for a month writes one point for each interval and environment, not one for each run.
+9. An app names a step after every customer: 50 lines and `(other)`.
+10. A run with 1 000 steps, and one with a parent and 1 000 children.
+11. A secret in an error or in the name of a step is masked in spans, events and labels.
+12. An app sends a metric that is called `runs`: `metric runs` is still that one.
+13. `failed_workflows / runs` passes 100 %. The docs divide by `ended_workflows`.
+14. A workflow that never failed has no line in a rate by workflow: there is nothing to divide.
+15. Somebody who may not read an environment sees neither its runs in a trace nor in a count.
+16. A time zone, a clock that goes back, a sleep that ends in the past: durations are never below 0.
+
+**Known limits.** When the power fails, the last second of events can be missing. What is in progress cannot be grouped by deployment. Over several services the most at the same moment is the sum of theirs. The filter for a shortest duration finds a run in progress only by its finished steps. Somebody who exports traces gets the root twice when a run is retried, with the same id.
+
+**Research.** How others show a run: Inngest has a trace for each run with its steps and what the app sends [inngest-traces]; Restate sends a span for each call and links what it starts later [restate-tracing]; DBOS makes a span for each workflow and each step [dbos-tracing]; Temporal leaves it to an interceptor [temporal-obs]; Trigger.dev traces every task [trigger-logging]. A span is sent when it ends, and OpenTelemetry has no way to send one that goes on: the issue that asked for it was closed [otel-long]. Logfire sends a stand-in first and calls it pending [logfire-sql], which is what Kild does for the root. What to count: the metrics of Temporal's SDK [temporal-metrics], of Inngest [inngest-metrics] and OpenTelemetry's for CI, which have a duration, what is active and errors [otel-cicd]. Work added up over time in the place of a sample: [scylla-gauges].
+
+**Cite in commits.** [logfire-sql], [otel-trace-api], [otel-long], [otel-cicd], [restate-tracing], [dbos-tracing], [temporal-metrics], [temporal-obs], [inngest-metrics], [inngest-traces], [trigger-logging], [logsql], [scylla-gauges].
+
+**Exit checks.** Every run started in CI has one trace with one root. The names answer with the counts of the page "Workflows". A run that sleeps for three days shows all its steps at 390 px.
+
+**Depends on** `workflows`, `kql`.
+
 #### `gpu2`: virtual machines, Kubernetes (D383)
 
 **Scope.** The other rows of docs/17's table: a whole GPU for a virtual machine through `c/kvm`, and GPUs of a cluster through `c/kubernetes`. `c/microvm` stays without. AMD's and Intel's cards for containers came with `gpu` (D460). Out: parts of a card (MIG profiles, vGPU, SR-IOV), sharing one card between services in turns.
@@ -3184,6 +3247,18 @@ Packages of a private registry are what D471 and its setting say: whoever can de
 | [temporal-det] | Opened | docs.temporal.io/workflow-definition |
 | [inngest-traces] | Opened 2027-01-01 | www.inngest.com/docs/platform/monitor/traces |
 | [inngest-rerun] | Opened 2027-01-01 | www.inngest.com/docs/platform/manage/rerun-function-runs ("Rerunning repeats every side effect from the selected starting point") |
+| [logfire-sql] | Opened 2027-01-01 | pydantic.dev/docs/logfire/reference/sql (`kind` is `span`, `log`, `pending_span`) |
+| [otel-trace-api] | Opened 2027-01-01 | opentelemetry.io/docs/specs/otel/trace/api |
+| [otel-long] | Opened 2027-01-01 | github.com/open-telemetry/opentelemetry-specification/issues/373, closed as not planned |
+| [otel-cicd] | Opened 2027-01-01 | opentelemetry.io/docs/specs/semconv/cicd/cicd-metrics |
+| [restate-tracing] | Opened 2027-01-01 | docs.restate.dev/server/monitoring/tracing |
+| [dbos-tracing] | Opened 2027-01-01 | docs.dbos.dev/python/tutorials/logging-and-tracing |
+| [temporal-metrics] | Opened 2027-01-01 | docs.temporal.io/references/sdk-metrics |
+| [temporal-obs] | Opened 2027-01-01 | docs.temporal.io/develop/typescript/observability |
+| [inngest-metrics] | Opened 2027-01-01 | www.inngest.com/docs/platform/monitor/observability-metrics |
+| [trigger-logging] | Opened 2027-01-01 | trigger.dev/docs/logging |
+| [logsql] | Opened 2027-01-01 | docs.victoriametrics.com/victorialogs/logsql (`sort … partition by`, in VictoriaLogs since v1.1.0) |
+| [scylla-gauges] | Found by search, not opened | scylladb.com/2026/03/17/integrated-gauges-lessons-learned-monitoring-seastars-io-stack |
 | [temporal-view] | Opened 2027-01-01 | temporal.io/blog/the-dark-magic-of-workflow-exploration, temporal.io/changelog/updated-event-history-timeline-view-is-now-available |
 | [temporal-zoom] | Opened 2027-01-01 | community.temporal.io/t/feature-request-interactive-zoom-for-the-event-history-timeline/18315: after hours of waiting the events are "compressed into a single, overlapping block" |
 | [trigger-view] | Opened 2027-01-01 | trigger.dev/changelog/run-page-timeline, trigger.dev/docs/bulk-actions |
@@ -3469,6 +3544,8 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F70 | A name that is granted while a sandbox runs opens at once, and stays shut when it starts to answer with a private address | `askaccess` | **Yes** (2026-12-31, `TestGrantLive` in `linux-root`, with nftables and a name server that changes its mind): open 28 ms after the yes. Shut when the name leads to a private address. Taken back, its address is shut, an open connection ends, and the next sandbox with the same address inherits nothing |
 | F71 | fx waits as long as a person needs when the model's next turn is held back | `askaccess` | **Yes, as far as it was tried** (2026-12-31, `TestFxAsks` in the CI job `fx`, with 0.0.20 and 0.0.21): the next turn waits until the answer and has it. Those waits were short. Kild tells fx to wait a day for a model, and lets the agent rest after `coding.access.hold` in any case |
 | F90 | A small real model keeps to the answer form of D484, within 15 s and 2,000 tokens, and says yes to plain documentation and no to what an attacker wrote | `askaccess` | **Open.** Only a made-up model was asked. An answer in another form, or a late one, leaves the host to a person, so the worst case is the card as without a model |
+| F100 | VictoriaTraces takes LogsQL's `sort by (…) partition by (…) limit N`, so that one long trace does not push the others of a page out | `wftrace` | **True** for the pinned v0.13.0 (2027-01-01, a one-off CI run of `SearchTraces` against the real program). A trace of 2 000 spans with a share of 100 left the five others on the page; its number of spans, its end and an error past the share were counted right; a stand-in and its real root were one span [logsql] |
+| F101 | Somebody else's trace store keeps one of two spans with the same id | `wftrace` | **Not promised by anyone.** OpenTelemetry says that a span is sent once it ended [otel-trace-api], so Kild exports only those. A run that is retried after it failed exports its root a second time |
 
 ## Exit (lead, after each wave and after all)
 

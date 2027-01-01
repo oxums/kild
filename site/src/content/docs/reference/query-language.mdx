@@ -23,7 +23,7 @@ source{filter} rollup fn(field) by label, label over window offset duration | st
 
 | Part | Required | What it does |
 |---|---|---|
-| `source` | yes | What to read: `http`, `logs`, `build_logs`, `traces`, `spans` or `metric <name>` |
+| `source` | yes | What to read: `http`, `logs`, `build_logs`, `traces`, `spans`, `metric <name>`, or a name such as [`failed_workflows`](#workflows) |
 | `{filter}` | no | Which events or series. `(filter)` works too: the explorer shows it that way |
 | `rollup fn(field)` | no | Turns events into a series per step. Without it, an event source lists rows |
 | `by label, …` | no | One series per value of the labels |
@@ -195,6 +195,7 @@ Traces, one row each, as on the Traces page. Lists only: no rollups.
 | `status` | label | `error` when any span failed: `traces{status=error}` |
 | `duration` | number, ms | First span start to last span end: `traces{duration>2s}` |
 | `name` | label | A span name |
+| `workflow` | label | **Kild**: runs of this workflow, also those in progress: `traces{workflow=sign-up}` |
 
 ### `spans`
 
@@ -203,6 +204,10 @@ Traces, one row each, as on the Traces page. Lists only: no rollups.
 ### `metric <name>`
 
 Resource metrics Kild collects (CPU, memory, disk, network and their utilisation), Kild's own counts (running services, builds, deployments, sandboxes), the host's CPU, memory, disk and network for instance admins, and any metric your services send over OTLP. See [Metrics](#metrics).
+
+### Names
+
+Queries about durable workflows have names of their own, such as `failed_workflows`: see [Workflows](#workflows).
 
 ### Not supported
 
@@ -251,7 +256,7 @@ http{(method=POST OR method=PUT) http_status>=400} rollup count by path
 http{-path:/health} rollup count
 ```
 
-Metric filters take `AND` only (Kild): `OR` on a metric gives `E_NOT_SUPPORTED`. Match several values with a wildcard instead, like `service=api-*`.
+In a metric filter `OR` chooses between values of one label (Kild): `(service=api OR service=web)`, or a wildcard like `service=api-*`. An `OR` between different labels gives `E_NOT_SUPPORTED`: make two queries of it.
 
 ### Message search
 
@@ -480,6 +485,112 @@ metric my_app_jobs_total | rate
 
 A name within two letters of a built-in one gets `W_UNKNOWN_METRIC` with the built-in name as a fix, since it only has data if a service sends it.
 
+## Workflows
+
+Queries about [durable workflows](/guides/workflows/) have names. A name alone is a whole query, and the query bar lists them under **Workflows**:
+
+```text
+failed_workflows
+failed_steps by workflow, step
+step_duration{workflow=sign-up} by step | p95
+```
+
+They take a `{filter}`, `by`, `over` and `offset` without the word `rollup`. Stages, arithmetic, `compare`, `;` and `&`, dashboards and alerts work as with every other query. All of them are **Kild**.
+
+### How many are in progress
+
+| Name | What it counts |
+|---|---|
+| `running_workflows` | Runs an app is working on right now |
+| `running_steps` | Steps an app is working on right now: code, not sleeps and waits. One run can have several |
+| `sleeping_workflows` | Runs that sleep and do nothing else |
+| `waiting_workflows` | Runs that wait: for an event, for another run, for their turn, for their next try, or for an app that cannot be reached |
+| `paused_workflows` | Runs that somebody paused, and every run of an environment that is paused |
+| `stopped_workflows` | Runs that cannot go on until somebody decides, because their code has changed for example |
+
+Each run is in one of them. They group and filter by `workflow`, `service` and `environment`, and `running_steps` by `step` too. Not by `deployment`.
+
+**One point is the most there were at the same moment** since the point before. So it is a whole number, and a step that took a tenth of a second between two points is still seen. That number is the one to watch against a limit such as [`workflows.service.concurrency`](/reference/settings/workflows/#workflowsserviceconcurrency).
+
+| Written | One point is | For |
+|---|---|---|
+| `running_workflows` | the most at the same moment | Limits, alerts, what goes on |
+| `running_workflows rollup avg` | the average over the time, like 0.07 | How busy it is over days. Only this one adds up over time |
+| `running_workflows rollup last` | how many at the end of the point | How many now, in a number panel |
+
+- What runs is worked out from when each step began and ended, and written every `workflows.metrics.interval` (15 s). Runs that sleep, wait, are paused or stopped are counted once in that time: one that waited for less can be missing.
+- Over several services it is the sum of the most of each, which need not have been at the same moment.
+- While Kild is off nothing runs, and the graph is at 0. After a start it is right again with the first point.
+- An app can give steps any name, one for each customer even. Of each workflow, `workflows.metrics.max_steps` names (50) in an hour have a line of their own. The others share the line `(other)`, and the warning `W_STEPS_TOGETHER` says so.
+
+### What happened
+
+| Name | What it counts |
+|---|---|
+| `runs` | Runs that were started, when they started. Retrying a failed run is no new run; running it again from a step is one |
+| `ended_workflows` | Runs that ended, however they did |
+| `succeeded_workflows` | Runs that ended with a result |
+| `failed_workflows` | Runs that ended as failed |
+| `cancelled_workflows` | Runs that somebody, another run or the deletion of their service ended |
+| `steps` | Steps that ended, of every kind. Only code: `steps{kind=run}` |
+| `succeeded_steps` | Steps that ended with a result |
+| `failed_steps` | Steps that gave up after their last try |
+| `retried_steps` | Failed tries that were followed by another one, each of them |
+
+A step that fails twice and then succeeds is 2 in `retried_steps`, 1 in `succeeded_steps` and 0 in `failed_steps`.
+
+A run that fails, is retried by somebody and then succeeds is 1 in `runs`, 1 in `failed_workflows` and 1 in `succeeded_workflows`, each at its time: an alert has to hear of the failure, also when it is mended later. So for a share, divide by `ended_workflows`, which counts both ends too. `failed_workflows / runs` can go over 100 %: a run can fail more than once, and may have started before the range.
+
+```text
+(failed_workflows / ended_workflows) | to %
+```
+
+### How long it took
+
+| Name | What it measures |
+|---|---|
+| `workflow_duration` | From the start of a run to its end, with everything it slept and waited. Without cancelled runs |
+| `step_duration` | From the first try of a step to its end, with the time between tries. Only code |
+| `workflow_delay` | How long a run waited before it began: for its turn, or for its app to start |
+
+They are histograms, as `http rollup histogram(total_duration)` is: read a number from them with `| p95`, `| p50`, `| avg` or `| max`, or see the whole as a heatmap. `rollup avg`, `min`, `max`, `sum` and `count` work too.
+
+### Fields
+
+| Field | On | What |
+|---|---|---|
+| `workflow`, `service`, `environment` | all | |
+| `step` | steps, `running_steps` | |
+| `deployment` | all but `runs` and what is in progress | The version it ran in |
+| `cause` | all but what is in progress | What started the run: `start`, `schedule`, or the name of the event |
+| `status` | ended runs and steps | `done`, `failed`, `cancelled` |
+| `kind` | steps | `run` is code; `sleep`, `wait`, `call`, `start`, `send` |
+| `duration`, `waited` | ended runs and steps | Numbers, in ms |
+| `slept`, `steps` | ended runs | How long it slept and waited in all, and how many steps it had |
+| `attempts` | steps | Tries it took |
+| `error` | ended runs and steps | The first line of the error |
+| `run_id`, `trace_id` | ended runs and steps | |
+
+### `workflow_runs` and `workflow_steps`
+
+The single runs and steps behind those names, once they are over, one row each. Use them for a list, or for a field that no name covers:
+
+```text
+workflow_runs{status=failed workflow=sign-up}
+workflow_steps{error:timeout}
+workflow_runs rollup max(slept) by workflow
+```
+
+What a run got and returned is in none of them, and secrets in errors and step names are masked as on the page of the run.
+
+### What is kept
+
+Counts and times are kept as long as logs, what is in progress as long as metrics. They begin with the Kild version that brought them: runs from before are not counted afterwards. When the server loses power, the last second can be missing. Turn them off with `workflows.metrics`.
+
+### Names of your own
+
+`metric runs` is a metric that your app sends as `runs`, and `runs` alone is Kild's. Metrics of an app whose name begins with `kild_workflow_` are not taken. The word `metric` decides, so no query of yours changes its meaning.
+
 ## Request metrics and retention
 
 Raw access logs are kept as long as logs (90 days by default), and metrics can be kept longer. So that request charts and queries reach further back, Kild also counts every routed request into **request metrics** in the metrics store:
@@ -533,6 +644,17 @@ Requests now, a day ago and a week ago:
 
 ```text
 http rollup count | rate | compare 1d, 7d
+```
+
+Workflows: failed runs, the share that fails, what goes on, slow steps, how long runs wait for their turn, and what failed runs say:
+
+```text
+failed_workflows by workflow
+(failed_workflows / ended_workflows) | to %
+running_workflows & waiting_workflows & sleeping_workflows
+step_duration{workflow=sign-up} by step | p95
+workflow_delay by workflow | p95
+workflow_runs{status=failed}
 ```
 
 Requests per second, by status class:
@@ -698,6 +820,7 @@ Every problem names where it is in the query (the editor underlines it), what is
 | `E_ADMIN_ONLY` | **Kild**. A `host_*` metric or `build_cache_bytes` read by someone who is not an instance admin | Ask an instance owner or admin, or to be made one in Settings › Users |
 | `E_NO_STORE` | **Kild**. No telemetry store is running | Start `o/victoria` (or `o/fake` in development) in Settings, Components |
 | `W_DIFFERENT_UNITS` | **Kild**. `&` between different units: each has its own graph | Write `;` instead of `&`, or choose the view Indexed |
+| `W_STEPS_TOGETHER` | **Kild**. A workflow has more step names than get a line of their own; the rest is the line `(other)` | Give steps a fixed name in the code and put what differs into their data, or raise `workflows.metrics.max_steps` |
 | `W_UNKNOWN_METRIC` | **Kild**. Close to a built-in metric name, but not one | Check the name, or take the suggested one |
 | `W_RANGE_CLAMPED` | The range starts before the oldest log kept; earlier points are empty | Keep logs longer in the store's settings |
 | `W_EXPENSIVE_FILTER` | A message search alone reads every line in the range | Add a label such as `service=api` |

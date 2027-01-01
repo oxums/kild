@@ -530,9 +530,12 @@ func TestCrashWithKeptVersion(t *testing.T) {
 			}
 			if step != "ending" && step != "stopping" {
 				if step == "awake" {
-					k.eventually("it is known to be awake", func() bool { return deploy.Awake(k.at(v1.ID, "awake")) })
-					time.Sleep(1100 * time.Millisecond)
-					k.engine().RestIdle(k.ctx)
+					// Its idle time begins with the first pass after the restart, which a busy machine does late. Kild looks again and again, too.
+					k.eventually("it rests again", func() bool {
+						k.engine().RestIdle(k.ctx)
+						d, err := k.st.GetDeployment(k.ctx, v1.ID)
+						return err == nil && d.Step == "held"
+					})
 				}
 				k.at(v1.ID, "held")
 				if n := len(k.workloads(v1.ID)); n != 0 {

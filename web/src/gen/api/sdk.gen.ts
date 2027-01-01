@@ -1789,7 +1789,7 @@ export const getCacheSteps = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * A tool cache token for use outside Kild
  *
- * A signed, expiring token for the gateway at /v1/cache/<tool>/, with each tool's settings (variables and files). By default it reads your own scope, then the shared one, and writes your own, so a laptop never changes what builds read. What `kild cache env` prints.
+ * A signed, expiring token for the gateway at /v1/cache/<tool>/, with each tool's settings (variables and files). By default it reads your own scope, then the shared one, and writes your own, so a laptop never changes what builds read. Who can deploy also reads what the projects of the workspace share. What `kild cache env` prints.
  */
 export const createToolCacheToken = <ThrowOnError extends boolean = false>(options: Options<CreateToolCacheTokenData, ThrowOnError>): RequestResult<CreateToolCacheTokenResponses, CreateToolCacheTokenErrors, ThrowOnError> => (options.client ?? client).post<CreateToolCacheTokenResponses, CreateToolCacheTokenErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -1823,7 +1823,7 @@ export const cacheUsage = <ThrowOnError extends boolean = false>(options?: Optio
 /**
  * The tool cache gateway
  *
- * Each tool's own cache protocol, authenticated with a tool cache token (POST /v1/cache/token; bearer, or the basic auth password): turbo (Turborepo's /v8/artifacts API), nx (/v1/cache/{hash}), bazel (/ac/ and /cas/, the CAS body checked against its hash), gradle and maven (GET, HEAD, PUT), ccache (GET, HEAD, PUT, DELETE), sccache (WebDAV), go (kild cacheprog: the output id in X-Kild-Output-Id). A miss is 404; an expired token 401; a write outside the token's scope 403; an entry over toolcache.blob.max_bytes 413, refused before its body is read; a full quota 507 (413 for Gradle and Maven).
+ * Each tool's own cache protocol, authenticated with a tool cache token (POST /v1/cache/token; bearer, or the basic auth password): turbo (Turborepo's /v8/artifacts API), nx (/v1/cache/{hash}), bazel and moon (/ac/ and /cas/, the CAS body checked against its hash), gradle and maven (GET, HEAD, PUT), ccache (GET, HEAD, PUT, DELETE), sccache (WebDAV), go (kild cacheprog: the output id in X-Kild-Output-Id). The folders of tools (npm, cargo and the others) are archives at _folders/<folder>/<processor>/<lockfiles>, which `kild cache run` uses. A miss is 404; an expired token 401; a write outside the token's scope 403; an entry over toolcache.blob.max_bytes 413, refused before its body is read; a full quota 507 (413 for Gradle and Maven).
  */
 export const toolCacheGateway = <ThrowOnError extends boolean = false>(options: Options<ToolCacheGatewayData, ThrowOnError>): RequestResult<ToolCacheGatewayResponses, ToolCacheGatewayErrors, ThrowOnError> => (options.client ?? client).get<ToolCacheGatewayResponses, ToolCacheGatewayErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -10842,7 +10842,7 @@ export const updateTokenTrust = <ThrowOnError extends boolean = false>(options: 
 /**
  * A project's tool caches
  *
- * Per tool (Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache, Go): on or off, size, entries, hits, misses and time saved where the tool reports it. available is false, with the reason, when no running build cache component keeps tool caches.
+ * Per tool (Turborepo, npm, Cargo, Gradle and others): on or off, size, entries, hits, misses and time saved where the tool reports it, and how much of it the projects of the workspace share. available is false, with the reason, when no running build cache component keeps tool caches.
  */
 export const listToolCaches = <ThrowOnError extends boolean = false>(options: Options<ListToolCachesData, ThrowOnError>): RequestResult<ListToolCachesResponses, ListToolCachesErrors, ThrowOnError> => (options.client ?? client).get<ListToolCachesResponses, ListToolCachesErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -10857,7 +10857,7 @@ export const listToolCaches = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Clear one tool's cache
  *
- * Removes every entry of the tool in the project (all scopes: shared, pull requests, people). The next builds are cold for that tool. Needs deploy rights; confirm with the tool's id.
+ * Removes every entry of the tool in the project (all scopes: shared, pull requests, people). What it shares with other projects stays, unless shared is set: then only that goes, for all of them. The next builds are cold for that tool. Needs deploy rights; confirm with the tool's id.
  */
 export const clearToolCache = <ThrowOnError extends boolean = false>(options: Options<ClearToolCacheData, ThrowOnError>): RequestResult<ClearToolCacheResponses, ClearToolCacheErrors, ThrowOnError> => (options.client ?? client).delete<ClearToolCacheResponses, ClearToolCacheErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

@@ -129,8 +129,9 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild cache mirrors purge`](/reference/cli/kild-cache-mirrors-purge/) | Remove everything cached from one upstream (asks first; --yes for scripts) |
 | [`kild cache prune`](/reference/cli/kild-cache-prune/) | Prune the linked project's build caches to a size and age |
 | [`kild cache rules`](/reference/cli/kild-cache-rules/) | The rules for how long layers are kept |
+| [`kild cache run`](/reference/cli/kild-cache-run/) | Fill a build tool's cache folders, run the command, and keep them, for CI or your machine |
 | [`kild cache steps`](/reference/cli/kild-cache-steps/) | The steps of a service's build, and which its last builds reused |
-| [`kild cache tools`](/reference/cli/kild-cache-tools/) | Tool caches (Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache, Go): size and hit rate per tool |
+| [`kild cache tools`](/reference/cli/kild-cache-tools/) | Tool caches (Turborepo, npm, Cargo, Gradle…): size and hit rate per tool this project uses |
 | [`kild cache usage`](/reference/cli/kild-cache-usage/) | Build cache size and hit rate per service |
 | [`kild cacheprog`](/reference/cli/kild-cacheprog/) | GOCACHEPROG helper: Go's build cache on Kild's tool cache (set by `kild cache env go`) |
 | [`kild certs`](/reference/cli/kild-certs/) | A project's uploaded TLS certificates |

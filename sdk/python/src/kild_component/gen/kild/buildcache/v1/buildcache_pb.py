@@ -763,7 +763,7 @@ class BlobStatRequest(Message[_BlobStatRequestFields]):
 
         key: BlobKey | None
 
-_BlobStatResponseFields: TypeAlias = Literal["found", "info", "bytes", "entries", "last_used_ms"]
+_BlobStatResponseFields: TypeAlias = Literal["found", "info", "bytes", "entries", "last_used_ms", "tools"]
 
 class BlobStatResponse(Message[_BlobStatResponseFields]):
     """
@@ -798,9 +798,15 @@ class BlobStatResponse(Message[_BlobStatResponseFields]):
             ```proto
             int64 last_used_ms = 5;
             ```
+        tools:
+            a prefix without a tool: the same per tool
+
+            ```proto
+            repeated kild.buildcache.v1.ToolUsage tools = 6;
+            ```
     """
 
-    __slots__ = ("found", "info", "bytes", "entries", "last_used_ms")
+    __slots__ = ("found", "info", "bytes", "entries", "last_used_ms", "tools")
 
     if TYPE_CHECKING:
 
@@ -812,11 +818,59 @@ class BlobStatResponse(Message[_BlobStatResponseFields]):
             bytes: int = 0,
             entries: int = 0,
             last_used_ms: int = 0,
+            tools: list[ToolUsage] | None = None,
         ) -> None:
             pass
 
         found: bool
         info: BlobInfo | None
+        bytes: int
+        entries: int
+        last_used_ms: int
+        tools: list[ToolUsage]
+
+_ToolUsageFields: TypeAlias = Literal["tool", "bytes", "entries", "last_used_ms"]
+
+class ToolUsage(Message[_ToolUsageFields]):
+    """
+    ```proto
+    message kild.buildcache.v1.ToolUsage
+    ```
+
+    Attributes:
+        tool:
+            ```proto
+            string tool = 1;
+            ```
+        bytes:
+            ```proto
+            uint64 bytes = 2;
+            ```
+        entries:
+            ```proto
+            uint64 entries = 3;
+            ```
+        last_used_ms:
+            ```proto
+            int64 last_used_ms = 4;
+            ```
+    """
+
+    __slots__ = ("tool", "bytes", "entries", "last_used_ms")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            tool: str = "",
+            bytes: int = 0,
+            entries: int = 0,
+            last_used_ms: int = 0,
+        ) -> None:
+            pass
+
+        tool: str
         bytes: int
         entries: int
         last_used_ms: int
@@ -1072,7 +1126,7 @@ class BlobDeleteResponse(Message[_BlobDeleteResponseFields]):
 
 
 _DESC = file_desc(
-    b'\n#kild/buildcache/v1/buildcache.proto\x12\x12kild.buildcache.v1\x1a!kild/component/v1/component.proto"\x94\x01\n\x0cCapabilities\x12\x16\n\x06shared\x18\x01 \x01(\x08R\x06shared\x12\x16\n\x06remote\x18\x02 \x01(\x08R\x06remote\x12\x1f\n\x0bsize_limits\x18\x03 \x01(\x08R\nsizeLimits\x12\x1f\n\x0btool_caches\x18\x04 \x01(\x08R\ntoolCaches\x12\x12\n\x04none\x18\x05 \x01(\x08R\x04none"\x18\n\x16GetCapabilitiesRequest"_\n\x17GetCapabilitiesResponse\x12D\n\x0ccapabilities\x18\x01 \x01(\x0b2 .kild.buildcache.v1.CapabilitiesR\x0ccapabilities"\xf8\x01\n\x05Scope\x12!\n\x0cworkspace_id\x18\x01 \x01(\tR\x0bworkspaceId\x12\x1d\n\nproject_id\x18\x02 \x01(\tR\tprojectId\x12\x1d\n\nservice_id\x18\x03 \x01(\tR\tserviceId\x12\x16\n\x06branch\x18\x04 \x01(\tR\x06branch\x12%\n\x0edefault_branch\x18\x05 \x01(\tR\rdefaultBranch\x12"\n\x0carchitecture\x18\x06 \x01(\tR\x0carchitecture\x12+\n\x11fallback_branches\x18\x07 \x03(\tR\x10fallbackBranches"\xa9\x02\n\x08CacheRef\x12\x12\n\x04type\x18\x01 \x01(\tR\x04type\x12=\n\x05attrs\x18\x02 \x03(\x0b2\'.kild.buildcache.v1.CacheRef.AttrsEntryR\x05attrs\x12P\n\x0csecret_attrs\x18\x03 \x03(\x0b2-.kild.buildcache.v1.CacheRef.SecretAttrsEntryR\x0bsecretAttrs\x1a8\n\nAttrsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n\x10SecretAttrsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xc7\x01\n\x10CacheDescriptors\x126\n\x07imports\x18\x01 \x03(\x0b2\x1c.kild.buildcache.v1.CacheRefR\x07imports\x126\n\x07exports\x18\x02 \x03(\x0b2\x1c.kild.buildcache.v1.CacheRefR\x07exports\x12\'\n\x0fmount_namespace\x18\x03 \x01(\tR\x0emountNamespace\x12\x1a\n\x08disabled\x18\x04 \x01(\x08R\x08disabled"B\n\x0fValidateRequest\x12/\n\x05scope\x18\x01 \x01(\x0b2\x19.kild.buildcache.v1.ScopeR\x05scope"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"A\n\x0eResolveRequest\x12/\n\x05scope\x18\x01 \x01(\x0b2\x19.kild.buildcache.v1.ScopeR\x05scope"Y\n\x0fResolveResponse\x12F\n\x0bdescriptors\x18\x01 \x01(\x0b2$.kild.buildcache.v1.CacheDescriptorsR\x0bdescriptors"?\n\x0cUsageRequest\x12/\n\x05scope\x18\x01 \x01(\x0b2\x19.kild.buildcache.v1.ScopeR\x05scope"_\n\rUsageResponse\x12\x14\n\x05bytes\x18\x01 \x01(\x04R\x05bytes\x12\x18\n\x07entries\x18\x02 \x01(\x04R\x07entries\x12\x1e\n\x0blast_hit_ms\x18\x03 \x01(\x03R\tlastHitMs"z\n\x0cPruneRequest\x12/\n\x05scope\x18\x01 \x01(\x0b2\x19.kild.buildcache.v1.ScopeR\x05scope\x12\x1b\n\tmax_bytes\x18\x02 \x01(\x04R\x08maxBytes\x12\x1c\n\nmax_age_ms\x18\x03 \x01(\x03R\x08maxAgeMs"Y\n\rPruneResponse\x12\x1f\n\x0bfreed_bytes\x18\x01 \x01(\x04R\nfreedBytes\x12\'\n\x0fremoved_entries\x18\x02 \x01(\x04R\x0eremovedEntries"?\n\x0cPurgeRequest\x12/\n\x05scope\x18\x01 \x01(\x0b2\x19.kild.buildcache.v1.ScopeR\x05scope"0\n\rPurgeResponse\x12\x1f\n\x0bfreed_bytes\x18\x01 \x01(\x04R\nfreedBytes"\x87\x01\n\x07BlobKey\x12!\n\x0cworkspace_id\x18\x01 \x01(\tR\x0bworkspaceId\x12\x1d\n\nproject_id\x18\x02 \x01(\tR\tprojectId\x12\x12\n\x04tool\x18\x03 \x01(\tR\x04tool\x12\x14\n\x05scope\x18\x04 \x01(\tR\x05scope\x12\x10\n\x03key\x18\x05 \x01(\tR\x03key"\xec\x01\n\x08BlobInfo\x12\x12\n\x04size\x18\x01 \x01(\x04R\x04size\x12\x16\n\x06sha256\x18\x02 \x01(\tR\x06sha256\x12 \n\x0clast_used_ms\x18\x03 \x01(\x03R\nlastUsedMs\x12\x1d\n\ncreated_ms\x18\x04 \x01(\x03R\tcreatedMs\x12:\n\x04meta\x18\x05 \x03(\x0b2&.kild.buildcache.v1.BlobInfo.MetaEntryR\x04meta\x1a7\n\tMetaEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"@\n\x0fBlobStatRequest\x12-\n\x03key\x18\x01 \x01(\x0b2\x1b.kild.buildcache.v1.BlobKeyR\x03key"\xac\x01\n\x10BlobStatResponse\x12\x14\n\x05found\x18\x01 \x01(\x08R\x05found\x120\n\x04info\x18\x02 \x01(\x0b2\x1c.kild.buildcache.v1.BlobInfoR\x04info\x12\x14\n\x05bytes\x18\x03 \x01(\x04R\x05bytes\x12\x18\n\x07entries\x18\x04 \x01(\x04R\x07entries\x12 \n\x0clast_used_ms\x18\x05 \x01(\x03R\nlastUsedMs"?\n\x0eBlobGetRequest\x12-\n\x03key\x18\x01 \x01(\x0b2\x1b.kild.buildcache.v1.BlobKeyR\x03key"e\n\x0fBlobGetResponse\x122\n\x04info\x18\x01 \x01(\x0b2\x1c.kild.buildcache.v1.BlobInfoH\x00R\x04info\x12\x16\n\x05chunk\x18\x02 \x01(\x0cH\x00R\x05chunkB\x06\n\x04part"\x81\x02\n\rBlobPutHeader\x12-\n\x03key\x18\x01 \x01(\x0b2\x1b.kild.buildcache.v1.BlobKeyR\x03key\x12\x12\n\x04size\x18\x02 \x01(\x03R\x04size\x12\x16\n\x06sha256\x18\x03 \x01(\tR\x06sha256\x12?\n\x04meta\x18\x04 \x03(\x0b2+.kild.buildcache.v1.BlobPutHeader.MetaEntryR\x04meta\x12\x1b\n\tmax_bytes\x18\x05 \x01(\x04R\x08maxBytes\x1a7\n\tMetaEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"m\n\x0eBlobPutRequest\x12;\n\x06header\x18\x01 \x01(\x0b2!.kild.buildcache.v1.BlobPutHeaderH\x00R\x06header\x12\x16\n\x05chunk\x18\x02 \x01(\x0cH\x00R\x05chunkB\x06\n\x04part"C\n\x0fBlobPutResponse\x120\n\x04info\x18\x01 \x01(\x0b2\x1c.kild.buildcache.v1.BlobInfoR\x04info"}\n\x11BlobDeleteRequest\x12-\n\x03key\x18\x01 \x01(\x0b2\x1b.kild.buildcache.v1.BlobKeyR\x03key\x12\x1b\n\tmax_bytes\x18\x02 \x01(\x04R\x08maxBytes\x12\x1c\n\nmax_age_ms\x18\x03 \x01(\x03R\x08maxAgeMs"O\n\x12BlobDeleteResponse\x12\x1f\n\x0bfreed_bytes\x18\x01 \x01(\x04R\nfreedBytes\x12\x18\n\x07removed\x18\x02 \x01(\x04R\x07removed2\xf4\x06\n\x11BuildCacheService\x12j\n\x0fGetCapabilities\x12*.kild.buildcache.v1.GetCapabilitiesRequest\x1a+.kild.buildcache.v1.GetCapabilitiesResponse\x12U\n\x08Validate\x12#.kild.buildcache.v1.ValidateRequest\x1a$.kild.buildcache.v1.ValidateResponse\x12R\n\x07Resolve\x12".kild.buildcache.v1.ResolveRequest\x1a#.kild.buildcache.v1.ResolveResponse\x12L\n\x05Usage\x12 .kild.buildcache.v1.UsageRequest\x1a!.kild.buildcache.v1.UsageResponse\x12L\n\x05Prune\x12 .kild.buildcache.v1.PruneRequest\x1a!.kild.buildcache.v1.PruneResponse\x12L\n\x05Purge\x12 .kild.buildcache.v1.PurgeRequest\x1a!.kild.buildcache.v1.PurgeResponse\x12U\n\x08BlobStat\x12#.kild.buildcache.v1.BlobStatRequest\x1a$.kild.buildcache.v1.BlobStatResponse\x12T\n\x07BlobGet\x12".kild.buildcache.v1.BlobGetRequest\x1a#.kild.buildcache.v1.BlobGetResponse0\x01\x12T\n\x07BlobPut\x12".kild.buildcache.v1.BlobPutRequest\x1a#.kild.buildcache.v1.BlobPutResponse(\x01\x12[\n\nBlobDelete\x12%.kild.buildcache.v1.BlobDeleteRequest\x1a&.kild.buildcache.v1.BlobDeleteResponseB?Z=github.com/lu2000luk/kild/gen/kild/buildcache/v1;buildcachev1b\x06proto3',
+    b'\n#kild/buildcache/v1/buildcache.proto\x12\x12kild.buildcache.v1\x1a!kild/component/v1/component.proto"\x94\x01\n\x0cCapabilities\x12\x16\n\x06shared\x18\x01 \x01(\x08R\x06shared\x12\x16\n\x06remote\x18\x02 \x01(\x08R\x06remote\x12\x1f\n\x0bsize_limits\x18\x03 \x01(\x08R\nsizeLimits\x12\x1f\n\x0btool_caches\x18\x04 \x01(\x08R\ntoolCaches\x12\x12\n\x04none\x18\x05 \x01(\x08R\x04none"\x18\n\x16GetCapabilitiesRequest"_\n\x17GetCapabilitiesResponse\x12D\n\x0ccapabilities\x18\x01 \x01(\x0b2 .kild.buildcache.v1.CapabilitiesR\x0ccapabilities"\xf8\x01\n\x05Scope\x12!\n\x0cworkspace_id\x18\x01 \x01(\tR\x0bworkspaceId\x12\x1d\n\nproject_id\x18\x02 \x01(\tR\tprojectId\x12\x1d\n\nservice_id\x18\x03 \x01(\tR\tserviceId\x12\x16\n\x06branch\x18\x04 \x01(\tR\x06branch\x12%\n\x0edefault_branch\x18\x05 \x01(\tR\rdefaultBranch\x12"\n\x0carchitecture\x18\x06 \x01(\tR\x0carchitecture\x12+\n\x11fallback_branches\x18\x07 \x03(\tR\x10fallbackBranches"\xa9\x02\n\x08CacheRef\x12\x12\n\x04type\x18\x01 \x01(\tR\x04type\x12=\n\x05attrs\x18\x02 \x03(\x0b2\'.kild.buildcache.v1.CacheRef.AttrsEntryR\x05attrs\x12P\n\x0csecret_attrs\x18\x03 \x03(\x0b2-.kild.buildcache.v1.CacheRef.SecretAttrsEntryR\x0bsecretAttrs\x1a8\n\nAttrsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n\x10SecretAttrsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xc7\x01\n\x10CacheDescriptors\x126\n\x07imports\x18\x01 \x03(\x0b2\x1c.kild.buildcache.v1.CacheRefR\x07imports\x126\n\x07exports\x18\x02 \x03(\x0b2\x1c.kild.buildcache.v1.CacheRefR\x07exports\x12\'\n\x0fmount_namespace\x18\x03 \x01(\tR\x0emountNamespace\x12\x1a\n\x08disabled\x18\x04 \x01(\x08R\x08disabled"B\n\x0fValidateRequest\x12/\n\x05scope\x18\x01 \x01(\x0b2\x19.kild.buildcache.v1.ScopeR\x05scope"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"A\n\x0eResolveRequest\x12/\n\x05scope\x18\x01 \x01(\x0b2\x19.kild.buildcache.v1.ScopeR\x05scope"Y\n\x0fResolveResponse\x12F\n\x0bdescriptors\x18\x01 \x01(\x0b2$.kild.buildcache.v1.CacheDescriptorsR\x0bdescriptors"?\n\x0cUsageRequest\x12/\n\x05scope\x18\x01 \x01(\x0b2\x19.kild.buildcache.v1.ScopeR\x05scope"_\n\rUsageResponse\x12\x14\n\x05bytes\x18\x01 \x01(\x04R\x05bytes\x12\x18\n\x07entries\x18\x02 \x01(\x04R\x07entries\x12\x1e\n\x0blast_hit_ms\x18\x03 \x01(\x03R\tlastHitMs"z\n\x0cPruneRequest\x12/\n\x05scope\x18\x01 \x01(\x0b2\x19.kild.buildcache.v1.ScopeR\x05scope\x12\x1b\n\tmax_bytes\x18\x02 \x01(\x04R\x08maxBytes\x12\x1c\n\nmax_age_ms\x18\x03 \x01(\x03R\x08maxAgeMs"Y\n\rPruneResponse\x12\x1f\n\x0bfreed_bytes\x18\x01 \x01(\x04R\nfreedBytes\x12\'\n\x0fremoved_entries\x18\x02 \x01(\x04R\x0eremovedEntries"?\n\x0cPurgeRequest\x12/\n\x05scope\x18\x01 \x01(\x0b2\x19.kild.buildcache.v1.ScopeR\x05scope"0\n\rPurgeResponse\x12\x1f\n\x0bfreed_bytes\x18\x01 \x01(\x04R\nfreedBytes"\x87\x01\n\x07BlobKey\x12!\n\x0cworkspace_id\x18\x01 \x01(\tR\x0bworkspaceId\x12\x1d\n\nproject_id\x18\x02 \x01(\tR\tprojectId\x12\x12\n\x04tool\x18\x03 \x01(\tR\x04tool\x12\x14\n\x05scope\x18\x04 \x01(\tR\x05scope\x12\x10\n\x03key\x18\x05 \x01(\tR\x03key"\xec\x01\n\x08BlobInfo\x12\x12\n\x04size\x18\x01 \x01(\x04R\x04size\x12\x16\n\x06sha256\x18\x02 \x01(\tR\x06sha256\x12 \n\x0clast_used_ms\x18\x03 \x01(\x03R\nlastUsedMs\x12\x1d\n\ncreated_ms\x18\x04 \x01(\x03R\tcreatedMs\x12:\n\x04meta\x18\x05 \x03(\x0b2&.kild.buildcache.v1.BlobInfo.MetaEntryR\x04meta\x1a7\n\tMetaEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"@\n\x0fBlobStatRequest\x12-\n\x03key\x18\x01 \x01(\x0b2\x1b.kild.buildcache.v1.BlobKeyR\x03key"\xe1\x01\n\x10BlobStatResponse\x12\x14\n\x05found\x18\x01 \x01(\x08R\x05found\x120\n\x04info\x18\x02 \x01(\x0b2\x1c.kild.buildcache.v1.BlobInfoR\x04info\x12\x14\n\x05bytes\x18\x03 \x01(\x04R\x05bytes\x12\x18\n\x07entries\x18\x04 \x01(\x04R\x07entries\x12 \n\x0clast_used_ms\x18\x05 \x01(\x03R\nlastUsedMs\x123\n\x05tools\x18\x06 \x03(\x0b2\x1d.kild.buildcache.v1.ToolUsageR\x05tools"q\n\tToolUsage\x12\x12\n\x04tool\x18\x01 \x01(\tR\x04tool\x12\x14\n\x05bytes\x18\x02 \x01(\x04R\x05bytes\x12\x18\n\x07entries\x18\x03 \x01(\x04R\x07entries\x12 \n\x0clast_used_ms\x18\x04 \x01(\x03R\nlastUsedMs"?\n\x0eBlobGetRequest\x12-\n\x03key\x18\x01 \x01(\x0b2\x1b.kild.buildcache.v1.BlobKeyR\x03key"e\n\x0fBlobGetResponse\x122\n\x04info\x18\x01 \x01(\x0b2\x1c.kild.buildcache.v1.BlobInfoH\x00R\x04info\x12\x16\n\x05chunk\x18\x02 \x01(\x0cH\x00R\x05chunkB\x06\n\x04part"\x81\x02\n\rBlobPutHeader\x12-\n\x03key\x18\x01 \x01(\x0b2\x1b.kild.buildcache.v1.BlobKeyR\x03key\x12\x12\n\x04size\x18\x02 \x01(\x03R\x04size\x12\x16\n\x06sha256\x18\x03 \x01(\tR\x06sha256\x12?\n\x04meta\x18\x04 \x03(\x0b2+.kild.buildcache.v1.BlobPutHeader.MetaEntryR\x04meta\x12\x1b\n\tmax_bytes\x18\x05 \x01(\x04R\x08maxBytes\x1a7\n\tMetaEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"m\n\x0eBlobPutRequest\x12;\n\x06header\x18\x01 \x01(\x0b2!.kild.buildcache.v1.BlobPutHeaderH\x00R\x06header\x12\x16\n\x05chunk\x18\x02 \x01(\x0cH\x00R\x05chunkB\x06\n\x04part"C\n\x0fBlobPutResponse\x120\n\x04info\x18\x01 \x01(\x0b2\x1c.kild.buildcache.v1.BlobInfoR\x04info"}\n\x11BlobDeleteRequest\x12-\n\x03key\x18\x01 \x01(\x0b2\x1b.kild.buildcache.v1.BlobKeyR\x03key\x12\x1b\n\tmax_bytes\x18\x02 \x01(\x04R\x08maxBytes\x12\x1c\n\nmax_age_ms\x18\x03 \x01(\x03R\x08maxAgeMs"O\n\x12BlobDeleteResponse\x12\x1f\n\x0bfreed_bytes\x18\x01 \x01(\x04R\nfreedBytes\x12\x18\n\x07removed\x18\x02 \x01(\x04R\x07removed2\xf4\x06\n\x11BuildCacheService\x12j\n\x0fGetCapabilities\x12*.kild.buildcache.v1.GetCapabilitiesRequest\x1a+.kild.buildcache.v1.GetCapabilitiesResponse\x12U\n\x08Validate\x12#.kild.buildcache.v1.ValidateRequest\x1a$.kild.buildcache.v1.ValidateResponse\x12R\n\x07Resolve\x12".kild.buildcache.v1.ResolveRequest\x1a#.kild.buildcache.v1.ResolveResponse\x12L\n\x05Usage\x12 .kild.buildcache.v1.UsageRequest\x1a!.kild.buildcache.v1.UsageResponse\x12L\n\x05Prune\x12 .kild.buildcache.v1.PruneRequest\x1a!.kild.buildcache.v1.PruneResponse\x12L\n\x05Purge\x12 .kild.buildcache.v1.PurgeRequest\x1a!.kild.buildcache.v1.PurgeResponse\x12U\n\x08BlobStat\x12#.kild.buildcache.v1.BlobStatRequest\x1a$.kild.buildcache.v1.BlobStatResponse\x12T\n\x07BlobGet\x12".kild.buildcache.v1.BlobGetRequest\x1a#.kild.buildcache.v1.BlobGetResponse0\x01\x12T\n\x07BlobPut\x12".kild.buildcache.v1.BlobPutRequest\x1a#.kild.buildcache.v1.BlobPutResponse(\x01\x12[\n\nBlobDelete\x12%.kild.buildcache.v1.BlobDeleteRequest\x1a&.kild.buildcache.v1.BlobDeleteResponseB?Z=github.com/lu2000luk/kild/gen/kild/buildcache/v1;buildcachev1b\x06proto3',
     [
         component_pb.desc(),
     ],
@@ -1097,6 +1151,7 @@ _DESC = file_desc(
         "BlobInfo": BlobInfo,
         "BlobStatRequest": BlobStatRequest,
         "BlobStatResponse": BlobStatResponse,
+        "ToolUsage": ToolUsage,
         "BlobGetRequest": BlobGetRequest,
         "BlobGetResponse": BlobGetResponse,
         "BlobPutHeader": BlobPutHeader,

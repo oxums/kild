@@ -23,6 +23,7 @@ kild cache clear-tool <tool> [flags]
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--project` | `string` | none | project id (default: the linked project) |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `--shared` | `bool` | `false` | clear what the workspace's projects share of the tool instead (needs to manage the workspace) |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 

@@ -101,6 +101,7 @@ export interface SettingValues {
   "ui.cache.tile_min": number;
   "ui.cache.timeline_days": number;
   "ui.cache.tool_full_window": number;
+  "ui.cache.tool_logos": number;
   "ui.cache.tool_shell": "auto" | "sh" | "fish" | "powershell" | "cmd";
   "ui.canvas.attach.max_tabs": number;
   "ui.canvas.attach.mount_path": string;
@@ -2171,11 +2172,26 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.cache.tool_logos",
+    "kind": "int",
+    "default": 8,
+    "title": "Logos of folded tools",
+    "description": "How many logos the row shows that folds the tool caches a project has not used.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 12,
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.cache.tool_shell",
     "kind": "enum",
     "default": "auto",
     "title": "Shell for tool cache settings",
-    "description": "The shell the Use outside Kild sheet writes variables for. auto: PowerShell on Windows, sh elsewhere.",
+    "description": "The shell the Set up sheet of tool caches writes variables for. auto: PowerShell on Windows, sh elsewhere.",
     "group": "ui.cache",
     "scopes": [
       "user"

@@ -543,6 +543,13 @@ export declare type BlobStatResponse = Message<"kild.buildcache.v1.BlobStatRespo
    * @generated from field: int64 last_used_ms = 5;
    */
   lastUsedMs: bigint;
+
+  /**
+   * a prefix without a tool: the same per tool
+   *
+   * @generated from field: repeated kild.buildcache.v1.ToolUsage tools = 6;
+   */
+  tools: ToolUsage[];
 };
 
 /**
@@ -550,6 +557,37 @@ export declare type BlobStatResponse = Message<"kild.buildcache.v1.BlobStatRespo
  * Use `create(BlobStatResponseSchema)` to create a new message.
  */
 export declare const BlobStatResponseSchema: GenMessage<BlobStatResponse>;
+
+/**
+ * @generated from message kild.buildcache.v1.ToolUsage
+ */
+export declare type ToolUsage = Message<"kild.buildcache.v1.ToolUsage"> & {
+  /**
+   * @generated from field: string tool = 1;
+   */
+  tool: string;
+
+  /**
+   * @generated from field: uint64 bytes = 2;
+   */
+  bytes: bigint;
+
+  /**
+   * @generated from field: uint64 entries = 3;
+   */
+  entries: bigint;
+
+  /**
+   * @generated from field: int64 last_used_ms = 4;
+   */
+  lastUsedMs: bigint;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.ToolUsage.
+ * Use `create(ToolUsageSchema)` to create a new message.
+ */
+export declare const ToolUsageSchema: GenMessage<ToolUsage>;
 
 /**
  * @generated from message kild.buildcache.v1.BlobGetRequest

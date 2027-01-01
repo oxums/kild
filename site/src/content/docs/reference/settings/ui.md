@@ -1928,11 +1928,25 @@ A tool cache shows a Full badge when the project's quota (toolcache.quota.max_by
 | Scopes | instance, user |
 | Environment | `KILD_UI_CACHE_TOOL_FULL_WINDOW` |
 
+### `ui.cache.tool_logos`
+
+**Logos of folded tools** · _advanced, visible to the dashboard_
+
+How many logos the row shows that folds the tool caches a project has not used.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `8` |
+| Range | 0 – 12 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_TOOL_LOGOS` |
+
 ### `ui.cache.tool_shell`
 
 **Shell for tool cache settings** · _visible to the dashboard_
 
-The shell the Use outside Kild sheet writes variables for. auto: PowerShell on Windows, sh elsewhere.
+The shell the Set up sheet of tool caches writes variables for. auto: PowerShell on Windows, sh elsewhere.
 
 | | |
 |---|---|

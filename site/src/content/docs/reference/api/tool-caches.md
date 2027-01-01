@@ -17,13 +17,13 @@ GET /v1/cache/{tool}/{key}
 
 Operation id `tool-cache-gateway` · token or session
 
-Each tool's own cache protocol, authenticated with a tool cache token (POST /v1/cache/token; bearer, or the basic auth password): turbo (Turborepo's /v8/artifacts API), nx (/v1/cache/{hash}), bazel (/ac/ and /cas/, the CAS body checked against its hash), gradle and maven (GET, HEAD, PUT), ccache (GET, HEAD, PUT, DELETE), sccache (WebDAV), go (kild cacheprog: the output id in X-Kild-Output-Id). A miss is 404; an expired token 401; a write outside the token's scope 403; an entry over toolcache.blob.max_bytes 413, refused before its body is read; a full quota 507 (413 for Gradle and Maven).
+Each tool's own cache protocol, authenticated with a tool cache token (POST /v1/cache/token; bearer, or the basic auth password): turbo (Turborepo's /v8/artifacts API), nx (/v1/cache/{hash}), bazel and moon (/ac/ and /cas/, the CAS body checked against its hash), gradle and maven (GET, HEAD, PUT), ccache (GET, HEAD, PUT, DELETE), sccache (WebDAV), go (kild cacheprog: the output id in X-Kild-Output-Id). The folders of tools (npm, cargo and the others) are archives at _folders/&lt;folder>/&lt;processor>/&lt;lockfiles>, which `kild cache run` uses. A miss is 404; an expired token 401; a write outside the token's scope 403; an entry over toolcache.blob.max_bytes 413, refused before its body is read; a full quota 507 (413 for Gradle and Maven).
 
 ### Parameters
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
-| `tool` | path | `"turbo" \| "nx" \| "bazel" \| "gradle" \| "maven" \| "ccache" \| "sccache" \| "go"` | yes |  |
+| `tool` | path | `"turbo" \| "nx" \| "moon" \| "npm" \| "pnpm" \| "yarn" \| "bun" \| "deno" \| "next" \| "webpack" \| "cargo" \| "sccache" \| "uv" \| "pip" \| "poetry" \| "go" \| "gradle" \| "maven" \| "sbt" \| "nuget" \| "composer" \| "bundler" \| "hex" \| "rebar3" \| "dart" \| "bazel" \| "ccache"` | yes |  |
 | `key` | path | `string` | yes |  |
 
 ### Responses
@@ -44,7 +44,7 @@ POST /v1/cache/token
 
 Operation id `create-tool-cache-token` · token or session
 
-A signed, expiring token for the gateway at /v1/cache/&lt;tool>/, with each tool's settings (variables and files). By default it reads your own scope, then the shared one, and writes your own, so a laptop never changes what builds read. What `kild cache env` prints.
+A signed, expiring token for the gateway at /v1/cache/&lt;tool>/, with each tool's settings (variables and files). By default it reads your own scope, then the shared one, and writes your own, so a laptop never changes what builds read. Who can deploy also reads what the projects of the workspace share. What `kild cache env` prints.
 
 ### Request body
 
@@ -69,6 +69,7 @@ A signed, expiring token for the gateway at /v1/cache/&lt;tool>/, with each tool
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `expiresAt` | `string (date-time)` | yes |  |
+| `folders` | `ToolFolderLimits` | yes | What kild cache run keeps to. |
 | `read` | `string[]` | yes | Scopes read, in order. |
 | `setups` | `Setup[]` | yes |  |
 | `token` | `string` | yes | Send as a bearer token, or as the password with any user name. |
@@ -82,7 +83,7 @@ GET /v1/projects/{id}/tool-caches
 
 Operation id `list-tool-caches` · token or session
 
-Per tool (Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache, Go): on or off, size, entries, hits, misses and time saved where the tool reports it. available is false, with the reason, when no running build cache component keeps tool caches.
+Per tool (Turborepo, npm, Cargo, Gradle and others): on or off, size, entries, hits, misses and time saved where the tool reports it, and how much of it the projects of the workspace share. available is false, with the reason, when no running build cache component keeps tool caches.
 
 ### Parameters
 
@@ -99,7 +100,7 @@ Per tool (Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache, Go): on or off, 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `available` | `boolean` | yes | A running build cache component keeps tool caches. |
-| `bytes` | `integer (int64)` | yes |  |
+| `bytes` | `integer (int64)` | yes | Of this project alone. |
 | `component` | `string` |  |  |
 | `enabled` | `boolean` | yes | toolcache.enabled for this project. |
 | `instanceId` | `string` |  |  |
@@ -107,7 +108,12 @@ Per tool (Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache, Go): on or off, 
 | `maxBlobBytes` | `integer (int64)` | yes | toolcache.blob.max_bytes. |
 | `quotaBytes` | `integer (int64)` | yes | toolcache.quota.max_bytes (or the build cache's limit); 0: none. |
 | `reason` | `string` |  | Why not, and how to fix it. |
+| `sharedBytes` | `integer (int64)` | yes | What the projects of the workspace share, all of them together. |
+| `sharedManage` | `boolean` | yes | You may clear what is shared, as you manage the workspace. |
+| `sharedQuotaBytes` | `integer (int64)` | yes | cache.share_max_bytes (or as much as one project may have); 0: none. |
 | `sharedWrite` | `string` | yes | toolcache.shared_write. |
+| `sharing` | `boolean` | yes | The project uses one cache with the other projects of its workspace (cache.share_projects). |
+| `sharingOff` | `"server" \| "workspace" \| "project"` |  | The first level that turned sharing off. A project can turn it on again only when it was the project. |
 | `tools` | `ToolCacheView[]` | yes |  |
 
 ## Clear one tool's cache
@@ -118,14 +124,15 @@ DELETE /v1/projects/{id}/tool-caches/{tool}
 
 Operation id `clear-tool-cache` · token or session
 
-Removes every entry of the tool in the project (all scopes: shared, pull requests, people). The next builds are cold for that tool. Needs deploy rights; confirm with the tool's id.
+Removes every entry of the tool in the project (all scopes: shared, pull requests, people). What it shares with other projects stays, unless shared is set: then only that goes, for all of them. The next builds are cold for that tool. Needs deploy rights; confirm with the tool's id.
 
 ### Parameters
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | `string` | yes | Project id. |
-| `tool` | path | `"turbo" \| "nx" \| "bazel" \| "gradle" \| "maven" \| "ccache" \| "sccache" \| "go"` | yes |  |
+| `tool` | path | `string` | yes | The tool's id, as in the list. |
+| `shared` | query | `boolean` |  | Clear what the projects of the workspace share of the tool, not what this project has of its own. Needs to manage the workspace. |
 | `confirm` | query | `string` | yes | The tool's id (turbo, nx…), typed by the user. |
 
 ### Responses
@@ -155,7 +162,7 @@ Sets toolcache.&lt;tool>.enabled for the project. Off: the gateway refuses the t
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | `string` | yes | Project id. |
-| `tool` | path | `"turbo" \| "nx" \| "bazel" \| "gradle" \| "maven" \| "ccache" \| "sccache" \| "go"` | yes |  |
+| `tool` | path | `string` | yes | The tool's id, as in the list. |
 
 ### Request body
 
@@ -176,7 +183,7 @@ Sets toolcache.&lt;tool>.enabled for the project. Off: the gateway refuses the t
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `available` | `boolean` | yes | A running build cache component keeps tool caches. |
-| `bytes` | `integer (int64)` | yes |  |
+| `bytes` | `integer (int64)` | yes | Of this project alone. |
 | `component` | `string` |  |  |
 | `enabled` | `boolean` | yes | toolcache.enabled for this project. |
 | `instanceId` | `string` |  |  |
@@ -184,6 +191,11 @@ Sets toolcache.&lt;tool>.enabled for the project. Off: the gateway refuses the t
 | `maxBlobBytes` | `integer (int64)` | yes | toolcache.blob.max_bytes. |
 | `quotaBytes` | `integer (int64)` | yes | toolcache.quota.max_bytes (or the build cache's limit); 0: none. |
 | `reason` | `string` |  | Why not, and how to fix it. |
+| `sharedBytes` | `integer (int64)` | yes | What the projects of the workspace share, all of them together. |
+| `sharedManage` | `boolean` | yes | You may clear what is shared, as you manage the workspace. |
+| `sharedQuotaBytes` | `integer (int64)` | yes | cache.share_max_bytes (or as much as one project may have); 0: none. |
 | `sharedWrite` | `string` | yes | toolcache.shared_write. |
+| `sharing` | `boolean` | yes | The project uses one cache with the other projects of its workspace (cache.share_projects). |
+| `sharingOff` | `"server" \| "workspace" \| "project"` |  | The first level that turned sharing off. A project can turn it on again only when it was the project. |
 | `tools` | `ToolCacheView[]` | yes |  |
 

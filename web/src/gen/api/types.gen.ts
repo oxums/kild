@@ -21514,6 +21514,14 @@ export type SetInBody2 = {
 };
 
 export type Setup = {
+    /**
+     * How to use the folder outside Kild: it is filled before the command and kept after it.
+     */
+    command?: string;
+    /**
+     * The instruction that mounts the tool's folder in a Dockerfile. Kild fills and keeps it; Railpack builds need nothing.
+     */
+    dockerfile?: string;
     files?: Array<File> | null;
     name: string;
     notes?: Array<string> | null;
@@ -24998,6 +25006,10 @@ export type TokensTrustRef = {
 export type ToolCacheToken = {
     expiresAt: string;
     /**
+     * What kild cache run keeps to.
+     */
+    folders: ToolFolderLimits;
+    /**
      * Scopes read, in order.
      */
     read: Array<string> | null;
@@ -25013,25 +25025,48 @@ export type ToolCacheToken = {
 };
 
 export type ToolCacheView = {
+    /**
+     * Of this project alone.
+     */
     bytes: number;
+    /**
+     * How to use the folder outside Kild.
+     */
+    command?: string;
+    /**
+     * The instruction that mounts the tool's folder in a Dockerfile.
+     */
+    dockerfile?: string;
     /**
      * toolcache.<id>.enabled for this project.
      */
     enabled: boolean;
     entries: number;
     /**
+     * The tool's cache folders. A build that mounts one gets it filled where it is empty.
+     */
+    folders: Array<string>;
+    /**
+     * The language it belongs to: JavaScript, Rust, Python…
+     */
+    group: string;
+    /**
      * hits / (hits + misses), 0..1; 0 before any lookup.
      */
     hitRate: number;
     hits: number;
     /**
-     * turbo, nx, bazel, gradle, maven, ccache, sccache, go
+     * turbo, npm, cargo…
      */
     id: string;
     /**
-     * Kild sets it up in its own builds (Go needs the kild CLI, so only outside Kild).
+     * Kild sets it up in its own builds (for Go only its folders: its remote cache needs the kild CLI).
      */
     inBuilds: boolean;
+    /**
+     * What is kept: downloads, build output or task results.
+     */
+    keeps: string;
     lastUsedMs?: number;
     misses: number;
     name: string;
@@ -25044,6 +25079,10 @@ export type ToolCacheView = {
      */
     refused: number;
     /**
+     * The tool has a remote cache of its own, which the gateway speaks. The others keep folders.
+     */
+    remote: boolean;
+    /**
      * Task time the hits saved, where the tool reports it (savesTime).
      */
     savedMs?: number;
@@ -25051,6 +25090,11 @@ export type ToolCacheView = {
      * The tool reports how long a cached task took, so time saved is known.
      */
     savesTime: boolean;
+    /**
+     * What all projects of the workspace share of this tool. It counts against no project.
+     */
+    sharedBytes: number;
+    sharedEntries: number;
     uploads: number;
     /**
      * The tool's cache URL at the gateway.
@@ -25063,6 +25107,9 @@ export type ToolCachesView = {
      * A running build cache component keeps tool caches.
      */
     available: boolean;
+    /**
+     * Of this project alone.
+     */
     bytes: number;
     component?: string;
     /**
@@ -25087,10 +25134,38 @@ export type ToolCachesView = {
      */
     reason?: string;
     /**
+     * What the projects of the workspace share, all of them together.
+     */
+    sharedBytes: number;
+    /**
+     * You may clear what is shared, as you manage the workspace.
+     */
+    sharedManage: boolean;
+    /**
+     * cache.share_max_bytes (or as much as one project may have); 0: none.
+     */
+    sharedQuotaBytes: number;
+    /**
      * toolcache.shared_write.
      */
     sharedWrite: string;
+    /**
+     * The project uses one cache with the other projects of its workspace (cache.share_projects).
+     */
+    sharing: boolean;
+    /**
+     * The first level that turned sharing off. A project can turn it on again only when it was the project.
+     */
+    sharingOff?: 'server' | 'workspace' | 'project';
     tools: Array<ToolCacheView> | null;
+};
+
+export type ToolFolderLimits = {
+    fillTimeoutMs: number;
+    keepTimeoutMs: number;
+    maxBytes: number;
+    maxFiles: number;
+    refreshMs: number;
 };
 
 export type ToolInBody = {
@@ -32691,7 +32766,7 @@ export type CacheUsageResponse = CacheUsageResponses[keyof CacheUsageResponses];
 export type ToolCacheGatewayData = {
     body?: never;
     path: {
-        tool: 'turbo' | 'nx' | 'bazel' | 'gradle' | 'maven' | 'ccache' | 'sccache' | 'go';
+        tool: 'turbo' | 'nx' | 'moon' | 'npm' | 'pnpm' | 'yarn' | 'bun' | 'deno' | 'next' | 'webpack' | 'cargo' | 'sccache' | 'uv' | 'pip' | 'poetry' | 'go' | 'gradle' | 'maven' | 'sbt' | 'nuget' | 'composer' | 'bundler' | 'hex' | 'rebar3' | 'dart' | 'bazel' | 'ccache';
         key: string;
     };
     query?: never;
@@ -49671,9 +49746,16 @@ export type ClearToolCacheData = {
          * Project id.
          */
         id: string;
-        tool: 'turbo' | 'nx' | 'bazel' | 'gradle' | 'maven' | 'ccache' | 'sccache' | 'go';
+        /**
+         * The tool's id, as in the list.
+         */
+        tool: string;
     };
     query: {
+        /**
+         * Clear what the projects of the workspace share of the tool, not what this project has of its own. Needs to manage the workspace.
+         */
+        shared?: boolean;
         /**
          * The tool's id (turbo, nx…), typed by the user.
          */
@@ -49707,7 +49789,10 @@ export type SetToolCacheData = {
          * Project id.
          */
         id: string;
-        tool: 'turbo' | 'nx' | 'bazel' | 'gradle' | 'maven' | 'ccache' | 'sccache' | 'go';
+        /**
+         * The tool's id, as in the list.
+         */
+        tool: string;
     };
     query?: never;
     url: '/v1/projects/{id}/tool-caches/{tool}';

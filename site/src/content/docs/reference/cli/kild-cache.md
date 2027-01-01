@@ -62,7 +62,8 @@ kild cache [flags]
 | [`kild cache mirrors`](/reference/cli/kild-cache-mirrors/) | The registry's pull-through cache per upstream |
 | [`kild cache prune`](/reference/cli/kild-cache-prune/) | Prune the linked project's build caches to a size and age |
 | [`kild cache rules`](/reference/cli/kild-cache-rules/) | The rules for how long layers are kept |
+| [`kild cache run`](/reference/cli/kild-cache-run/) | Fill a build tool's cache folders, run the command, and keep them, for CI or your machine |
 | [`kild cache steps`](/reference/cli/kild-cache-steps/) | The steps of a service's build, and which its last builds reused |
-| [`kild cache tools`](/reference/cli/kild-cache-tools/) | Tool caches (Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache, Go): size and hit rate per tool |
+| [`kild cache tools`](/reference/cli/kild-cache-tools/) | Tool caches (Turborepo, npm, Cargo, Gradle…): size and hit rate per tool this project uses |
 | [`kild cache usage`](/reference/cli/kild-cache-usage/) | Build cache size and hit rate per service |
 

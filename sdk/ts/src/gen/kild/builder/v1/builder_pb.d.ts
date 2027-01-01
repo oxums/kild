@@ -620,6 +620,13 @@ export declare type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
    * @generated from field: kild.builder.v1.Remote remote = 15;
    */
   remote?: Remote | undefined;
+
+  /**
+   * unset: cache mounts are never filled from archives (D470)
+   *
+   * @generated from field: kild.builder.v1.FolderCaches folders = 16;
+   */
+  folders?: FolderCaches | undefined;
 };
 
 /**
@@ -627,6 +634,80 @@ export declare type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
  * Use `create(BuildRequestSchema)` to create a new message.
  */
 export declare const BuildRequestSchema: GenMessage<BuildRequest>;
+
+/**
+ * FolderCaches lets a builder fill the empty cache mounts of a build from
+ * archives and store them afterwards (D470). The token is the builder's alone:
+ * the steps of the build never see it.
+ *
+ * @generated from message kild.builder.v1.FolderCaches
+ */
+export declare type FolderCaches = Message<"kild.builder.v1.FolderCaches"> & {
+  /**
+   * where the tool caches are, up to and with /v1/cache/
+   *
+   * @generated from field: string url = 1;
+   */
+  url: string;
+
+  /**
+   * empty: the login in the url is enough
+   *
+   * @generated from field: string token = 2;
+   */
+  token: string;
+
+  /**
+   * the ids of those that are on
+   *
+   * @generated from field: repeated string tools = 3;
+   */
+  tools: string[];
+
+  /**
+   * what a tool makes of the code is kept apart by this: the service
+   *
+   * @generated from field: string owner = 4;
+   */
+  owner: string;
+
+  /**
+   * one unpacked folder; a bigger one is not kept
+   *
+   * @generated from field: uint64 max_bytes = 5;
+   */
+  maxBytes: bigint;
+
+  /**
+   * @generated from field: uint64 max_files = 6;
+   */
+  maxFiles: bigint;
+
+  /**
+   * how long filling may take in all, and storing
+   *
+   * @generated from field: int64 restore_ms = 7;
+   */
+  restoreMs: bigint;
+
+  /**
+   * @generated from field: int64 save_ms = 8;
+   */
+  saveMs: bigint;
+
+  /**
+   * an archive that no lockfile names is stored again when it is older
+   *
+   * @generated from field: int64 refresh_ms = 9;
+   */
+  refreshMs: bigint;
+};
+
+/**
+ * Describes the message kild.builder.v1.FolderCaches.
+ * Use `create(FolderCachesSchema)` to create a new message.
+ */
+export declare const FolderCachesSchema: GenMessage<FolderCaches>;
 
 /**
  * Remote is what the agent of another machine needs to build there (D412). It

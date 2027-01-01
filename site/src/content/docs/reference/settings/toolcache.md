@@ -26,9 +26,9 @@ How long the gateway waits for the build cache component to start answering a lo
 
 ### `toolcache.bazel.enabled`
 
-**Bazel remote cache**
+**Bazel cache**
 
-Serve Bazel's remote cache at /v1/cache/bazel/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected.
+Serve Bazel's remote cache at /v1/cache/bazel/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected or kept.
 
 | | |
 |---|---|
@@ -52,11 +52,50 @@ An upload larger than this is refused before its body is read (Gradle and Maven 
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_BLOB_MAX_BYTES` |
 
+### `toolcache.bun.enabled`
+
+**Bun cache**
+
+Keep ~/.bun/install/cache of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_BUN_ENABLED` |
+
+### `toolcache.bundler.enabled`
+
+**Bundler cache**
+
+Keep ~/.bundle/cache, ~/usr/local/bundle/cache of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_BUNDLER_ENABLED` |
+
+### `toolcache.cargo.enabled`
+
+**Cargo cache**
+
+Keep ~/.cargo/registry, ~/.cargo/git, target of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_CARGO_ENABLED` |
+
 ### `toolcache.ccache.enabled`
 
-**ccache remote cache**
+**ccache cache**
 
-Serve ccache's remote cache at /v1/cache/ccache/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected.
+Serve ccache's remote cache at /v1/cache/ccache/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected or kept.
 
 | | |
 |---|---|
@@ -65,11 +104,50 @@ Serve ccache's remote cache at /v1/cache/ccache/ and set it up in builds. Off: i
 | Scopes | instance, workspace, project |
 | Environment | `KILD_TOOLCACHE_CCACHE_ENABLED` |
 
+### `toolcache.composer.enabled`
+
+**Composer cache**
+
+Keep ~/.cache/composer of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_COMPOSER_ENABLED` |
+
+### `toolcache.dart.enabled`
+
+**Dart and Flutter cache**
+
+Keep ~/.pub-cache of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_DART_ENABLED` |
+
+### `toolcache.deno.enabled`
+
+**Deno cache**
+
+Keep ~/.cache/deno of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_DENO_ENABLED` |
+
 ### `toolcache.enabled`
 
 **Tool caches**
 
-Remote caches for build tools (Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache, Go) behind one gateway, stored in the build cache component. Off: the gateway refuses every request and builds get nothing injected.
+Remote caches for build tools (Turborepo, Nx, Bazel, Gradle and others) behind one gateway, and the folders of tools that have none (npm, Cargo, Hex and others), stored in the build cache component. Off: the gateway refuses every request, and builds get nothing injected or filled.
 
 | | |
 |---|---|
@@ -91,11 +169,100 @@ The base URL builds and `kild cache env` use to reach the gateway, e.g. http://1
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_ENDPOINT` |
 
+### `toolcache.folders.fill_timeout`
+
+**Time to fill cache folders** · _advanced_
+
+How long a build may spend on filling its empty cache folders in all. What is not there by then is downloaded as without a cache.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 3600000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_FOLDERS_FILL_TIMEOUT` |
+
+### `toolcache.folders.keep_timeout`
+
+**Time to keep cache folders** · _advanced_
+
+How long a build may spend on packing and storing its cache folders once the image is there. A folder that takes longer is tried again after toolcache.folders.refresh, and one that had no time left by the next build.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 3600000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_FOLDERS_KEEP_TIMEOUT` |
+
+### `toolcache.folders.max_bytes`
+
+**Largest cache folder** · _advanced_
+
+Of downloads over this only the newest are kept, and build output and compiled dependencies not at all. An archive with more is not unpacked.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2147483648` |
+| Unit | bytes |
+| Range | 1048576 – 107374182400 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_FOLDERS_MAX_BYTES` |
+
+### `toolcache.folders.max_files`
+
+**Most files in a cache folder** · _advanced_
+
+Of downloads with more files only the newest are kept, and build output and compiled dependencies not at all. An archive with more is not unpacked.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `300000` |
+| Range | 100 – 10000000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_FOLDERS_MAX_FILES` |
+
+### `toolcache.folders.others_max_bytes`
+
+**Largest archive of another project** · _advanced_
+
+A folder with no archive for its lockfile begins with an older one of the project, or else with the newest of another project that is no larger than this: most of it would be unpacked for nothing. 0: never with another project's.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `268435456` |
+| Unit | bytes |
+| Range | 0 – 107374182400 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_FOLDERS_OTHERS_MAX_BYTES` |
+
+### `toolcache.folders.refresh`
+
+**Renew build output after** · _advanced_
+
+Folders such as .next/cache change with every build. The kept one is replaced when it is older than this. Folders of downloads are kept once for each lockfile. One that is too large, or takes too long to store, is tried again after this time as well.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `86400000` |
+| Unit | ms |
+| Range | 0 – 2592000000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_FOLDERS_REFRESH` |
+
 ### `toolcache.go.enabled`
 
-**Go remote cache**
+**Go cache**
 
-Serve Go's remote cache at /v1/cache/go/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected.
+Serve Go's remote cache at /v1/cache/go/ and set it up in builds. Its folders (~/go/pkg/mod, ~/.cache/go-build) are kept for builds that start with empty ones. Off: its requests are refused (the tool builds without the cache) and nothing is injected or kept.
 
 | | |
 |---|---|
@@ -106,9 +273,9 @@ Serve Go's remote cache at /v1/cache/go/ and set it up in builds. Off: its reque
 
 ### `toolcache.gradle.enabled`
 
-**Gradle remote cache**
+**Gradle cache**
 
-Serve Gradle's remote cache at /v1/cache/gradle/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected.
+Serve Gradle's remote cache at /v1/cache/gradle/ and set it up in builds. Its folders (~/.gradle, ~/.gradle/caches) are kept for builds that start with empty ones. Off: its requests are refused (the tool builds without the cache) and nothing is injected or kept.
 
 | | |
 |---|---|
@@ -116,6 +283,19 @@ Serve Gradle's remote cache at /v1/cache/gradle/ and set it up in builds. Off: i
 | Default | `true` |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_TOOLCACHE_GRADLE_ENABLED` |
+
+### `toolcache.hex.enabled`
+
+**Mix and Hex cache**
+
+Keep ~/.hex/packages, ~/.hex, deps, _build of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_HEX_ENABLED` |
 
 ### `toolcache.instance`
 
@@ -132,9 +312,9 @@ The build cache component instance that keeps tool cache entries. Empty: the fir
 
 ### `toolcache.maven.enabled`
 
-**Maven remote cache**
+**Maven cache**
 
-Serve Maven's remote cache at /v1/cache/maven/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected.
+Serve Maven's remote cache at /v1/cache/maven/ and set it up in builds. Its folders (~/.m2/repository, ~/.m2) are kept for builds that start with empty ones. Off: its requests are refused (the tool builds without the cache) and nothing is injected or kept.
 
 | | |
 |---|---|
@@ -158,11 +338,63 @@ How often toolcache_requests and toolcache_bytes are written to the telemetry st
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_METRICS_INTERVAL` |
 
+### `toolcache.moon.enabled`
+
+**moon cache**
+
+Serve moon's remote cache at /v1/cache/moon/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected or kept.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_MOON_ENABLED` |
+
+### `toolcache.next.enabled`
+
+**Next.js cache**
+
+Keep .next/cache of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_NEXT_ENABLED` |
+
+### `toolcache.npm.enabled`
+
+**npm cache**
+
+Keep ~/.npm of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_NPM_ENABLED` |
+
+### `toolcache.nuget.enabled`
+
+**NuGet cache**
+
+Keep ~/.nuget/packages of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_NUGET_ENABLED` |
+
 ### `toolcache.nx.enabled`
 
-**Nx remote cache**
+**Nx cache**
 
-Serve Nx's remote cache at /v1/cache/nx/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected.
+Serve Nx's remote cache at /v1/cache/nx/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected or kept.
 
 | | |
 |---|---|
@@ -170,6 +402,45 @@ Serve Nx's remote cache at /v1/cache/nx/ and set it up in builds. Off: its reque
 | Default | `true` |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_TOOLCACHE_NX_ENABLED` |
+
+### `toolcache.pip.enabled`
+
+**pip cache**
+
+Keep ~/.cache/pip of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_PIP_ENABLED` |
+
+### `toolcache.pnpm.enabled`
+
+**pnpm cache**
+
+Keep ~/.local/share/pnpm/store of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_PNPM_ENABLED` |
+
+### `toolcache.poetry.enabled`
+
+**Poetry cache**
+
+Keep ~/.cache/pypoetry of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_POETRY_ENABLED` |
 
 ### `toolcache.prune.interval`
 
@@ -244,11 +515,37 @@ Requests a token may make at once before toolcache.rate applies.
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_RATE_BURST` |
 
+### `toolcache.rebar3.enabled`
+
+**rebar3 cache**
+
+Keep ~/.cache/rebar3, _build of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_REBAR3_ENABLED` |
+
+### `toolcache.sbt.enabled`
+
+**sbt cache**
+
+Keep ~/.cache/coursier, ~/.ivy2 of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_SBT_ENABLED` |
+
 ### `toolcache.sccache.enabled`
 
-**sccache remote cache**
+**sccache cache**
 
-Serve sccache's remote cache at /v1/cache/sccache/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected.
+Serve sccache's remote cache at /v1/cache/sccache/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected or kept.
 
 | | |
 |---|---|
@@ -346,9 +643,9 @@ The longest lifetime a token request may ask for.
 
 ### `toolcache.turbo.enabled`
 
-**Turborepo remote cache**
+**Turborepo cache**
 
-Serve Turborepo's remote cache at /v1/cache/turbo/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected.
+Serve Turborepo's remote cache at /v1/cache/turbo/ and set it up in builds. Off: its requests are refused (the tool builds without the cache) and nothing is injected or kept.
 
 | | |
 |---|---|
@@ -371,4 +668,43 @@ How old a project's measured tool cache size may be when an upload is checked ag
 | Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_USAGE_REFRESH` |
+
+### `toolcache.uv.enabled`
+
+**uv cache**
+
+Keep ~/.cache/uv of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_UV_ENABLED` |
+
+### `toolcache.webpack.enabled`
+
+**webpack cache**
+
+Keep node_modules/.cache of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_WEBPACK_ENABLED` |
+
+### `toolcache.yarn.enabled`
+
+**Yarn cache**
+
+Keep ~/.cache/yarn, ~/.yarn/berry/cache of a build that mounts it (RUN --mount=type=cache), and fill it where it is empty: on another build machine, in a pull request, on a new branch. Off: nothing is kept or filled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_TOOLCACHE_YARN_ENABLED` |
 

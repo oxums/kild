@@ -678,6 +678,9 @@ message PauseResponse {
 
 message UnpauseRequest {
   string handle = 1;
+  // Have the kernel read up to this much of its memory back from swap, all at
+  // once, while it goes on. By itself it waits for one page after another.
+  uint64 read_ahead = 2;
 }
 
 message UnpauseResponse {
@@ -705,6 +708,10 @@ message UpdateResponse {
 message ReclaimRequest {
   string handle = 1;
   uint64 bytes = 2; // how much at most
+  // About how much in a second, in small pieces with pauses, so that others on
+  // the same disk hardly feel it and it ends at once when the call is given up.
+  // 0: as fast as the disk takes it.
+  uint64 bytes_per_second = 3;
 }
 
 message ReclaimResponse {

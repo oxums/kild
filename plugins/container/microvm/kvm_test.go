@@ -531,7 +531,7 @@ func TestVMInSwap(t *testing.T) {
 		was, _ := strconv.Atoi(c.read("memory.current"))
 		ctx, cancel := context.WithTimeout(v.Context(), 30*time.Second)
 		defer cancel()
-		_, err := cgroup.Reclaim(ctx, f.Cgroup, uint64(was)/2) //nolint:gosec // not negative
+		_, err := cgroup.Reclaim(ctx, f.Cgroup, uint64(was)/2, 0) //nolint:gosec // not negative
 		v.Must(err, "taking half of its memory")
 		in, _ := strconv.Atoi(c.read("memory.swap.current"))
 		at := time.Now()

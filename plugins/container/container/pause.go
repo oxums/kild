@@ -8,12 +8,15 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
 	containerd "github.com/containerd/containerd/v2/client"
 
 	"github.com/lu2000luk/kild/core/gpu"
+	"github.com/lu2000luk/kild/core/hostmem"
+	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
@@ -146,6 +149,9 @@ func (b *backend) Unpause(ctx context.Context, req *connect.Request[containerv1.
 	if err := b.goOn(ctx, ctr, t, true); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	if req.Msg.ReadAhead > 0 {
+		go b.readAhead(ctr, req.Msg.ReadAhead)
+	}
 	w, err := b.describe(ctx, ctr)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -155,6 +161,37 @@ func (b *backend) Unpause(ctx context.Context, req *connect.Request[containerv1.
 	}
 	b.broadcast(containerv1.EventType_EVENT_TYPE_STATE, w)
 	return connect.NewResponse(&containerv1.UnpauseResponse{Workload: w}), nil
+}
+
+// readAhead has the memory of a workload that goes on read back from swap, as far as half of the room
+// on this machine goes: more could push out what others need. Those that go on together share that.
+func (b *backend) readAhead(ctr containerd.Container, most uint64) {
+	if b.fl.VM != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, time.Minute)
+	defer cancel()
+	h, err := hostmem.Read("/proc")
+	if err != nil {
+		return
+	}
+	spec, err := ctr.Spec(ctx)
+	if err != nil || spec.Linux == nil || strings.Trim(spec.Linux.CgroupsPath, "/") == "" {
+		return
+	}
+	b.mu.Lock()
+	room := h.Room(0) / 2
+	most = min(most, room-min(room, b.ahead))
+	b.ahead += most
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.ahead -= most
+	}()
+	if err := cgroup.BringBack(ctx, spec.Linux.CgroupsPath, most); err != nil {
+		b.env.Logger.Debug("a workload's memory comes back from swap as it is used", "workload", ctr.ID(), "err", err)
+	}
 }
 
 // goOn lets a workload go on that stands still, whoever paused it: what ends or

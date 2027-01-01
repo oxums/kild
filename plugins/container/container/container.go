@@ -272,6 +272,7 @@ type backend struct {
 
 	pausing  [64]sync.Mutex // pauseLock (pause.go)
 	commands map[string]int // handle → commands that run in it now (pause.go); under mu
+	ahead    uint64         // what is being read back from swap now (readAhead); under mu
 	looks    sync.Map       // handle → look, of paused workloads
 }
 

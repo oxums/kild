@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"runtime"
 	"slices"
@@ -181,6 +182,9 @@ func (b *backend) Stop(ctx context.Context, req *connect.Request[containerv1.Sto
 			if err := b.goOn(ctx, ctr, t, false); err != nil { // one that stands still never sees the signal
 				b.env.Logger.Warn("stopping a paused workload", "handle", ctr.ID(), "err", err)
 			}
+			if info.Labels[labelPaused] != "" {
+				go b.readAhead(ctr, math.MaxUint64) // what it does before it ends needs its memory, and it has only so long
+			}
 			b.sysLog(ctr.ID(), fmt.Sprintf("stopping: sent %s, killing after %s", sigName(sig), grace))
 			if err := b.send(ctx, ctr, t, sig); err != nil && !errdefs.IsNotFound(err) && !runtimeGone(err) { // already dead: nothing to stop
 				b.mu.Lock()
@@ -325,7 +329,7 @@ func (b *backend) Reclaim(ctx context.Context, req *connect.Request[containerv1.
 	if spec.Linux == nil || strings.Trim(spec.Linux.CgroupsPath, "/") == "" { // never the machine's own
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload %s names no cgroup", req.Msg.Handle))
 	}
-	n, err := cgroup.Reclaim(ctx, spec.Linux.CgroupsPath, req.Msg.Bytes)
+	n, err := cgroup.Reclaim(ctx, spec.Linux.CgroupsPath, req.Msg.Bytes, req.Msg.BytesPerSecond)
 	switch {
 	case errors.Is(err, cgroup.ErrNoReclaim):
 		return nil, connect.NewError(connect.CodeUnimplemented, err)

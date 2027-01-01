@@ -1,7 +1,7 @@
 // Small pieces of the automations page: the last runs as dots, the month's
 // budget as a meter, a run's state in a glyph and a word, and what is missing
 // before anything can run.
-import { Ban, CircleCheck, CircleDashed, CircleX, Clock, Hand, MinusCircle, MoreHorizontal, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Ban, CircleCheck, CircleDashed, CircleX, Clock, Globe, Hand, MinusCircle, MoreHorizontal, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
@@ -18,8 +18,8 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { rovingKeys } from "@/ui/roving";
 import { SpinnerClassic } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
-import type { Automation, AutomationProblem, RunState } from "./api";
-import { RUN_LABEL, spent } from "./logic";
+import type { Automation, AutomationProblem } from "./api";
+import { RUN_LABEL, type Shown, shown, spent } from "./logic";
 import { turnOnHere } from "./ops";
 
 const GUIDE = "../site/src/content/docs/guides/automations.mdx";
@@ -30,7 +30,8 @@ export const GuideLink = () => <DocsLink href={GUIDE}>Guide</DocsLink>;
 /** How many fit the strip (w-40, each dot w-2), which is as wide in every row. automations.recent decides how many come. */
 const DOTS = 20;
 /** Each state has a shape of its own, so colour is never the only sign. */
-const DOT: Record<RunState, string> = {
+const DOT: Record<Shown, string> = {
+  asks: "size-[7px] rotate-45 rounded-[1px] shadow-[inset_0_0_0_1.5px_var(--color-staged)] motion-safe:animate-pulse",
   done: "size-[7px] rounded-full bg-live",
   failed: "h-3.5 w-[5px] rounded-[2px] bg-crashed",
   held: "size-[7px] rotate-45 rounded-[1px] bg-staged",
@@ -62,7 +63,7 @@ export function RunDots({ a, now, onOpen }: { a: Automation; now: number; onOpen
       {!dots.length && <span className="text-2xs text-fg-faint">No runs yet</span>}
       <AnimatePresence initial={false} mode="popLayout">
         {dots.map((d) => {
-          const label = `${RUN_LABEL[d.state]}, ${ago(d.at, now)}`;
+          const label = `${RUN_LABEL[shown(d)]}, ${ago(d.at, now)}`;
           return (
             <motion.span key={d.id} layout={reduce ? false : "position"} initial={{ opacity: 0, scale: reduce ? 1 : 0 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={spring} className="flex">
               <Tip content={label}>
@@ -75,7 +76,7 @@ export function RunDots({ a, now, onOpen }: { a: Automation; now: number; onOpen
                   onClick={() => onOpen(d.id)}
                   className="grid h-5 w-2 place-items-center rounded-xs outline-none transition-[scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:scale-125 active:scale-95 k-ring"
                 >
-                  <span aria-hidden className={DOT[d.state]} />
+                  <span aria-hidden className={DOT[shown(d)]} />
                 </button>
               </Tip>
             </motion.span>
@@ -106,7 +107,8 @@ export function BudgetMeter({ a, now, className }: { a: Automation; now: number;
   );
 }
 
-const GLYPH: Record<Exclude<RunState, "running">, [LucideIcon, string]> = {
+const GLYPH: Record<Exclude<Shown, "running">, [LucideIcon, string]> = {
+  asks: [Globe, "text-staged"],
   waiting: [Clock, "text-queued"],
   held: [Hand, "text-staged"],
   done: [CircleCheck, "text-live"],
@@ -116,7 +118,7 @@ const GLYPH: Record<Exclude<RunState, "running">, [LucideIcon, string]> = {
   skipped: [MinusCircle, "text-old"],
 };
 
-export function RunGlyph({ state }: { state: RunState }) {
+export function RunGlyph({ state }: { state: Shown }) {
   if (state === "running") return <SpinnerClassic size={14} className="shrink-0 text-building" />;
   const [Icon, tone] = GLYPH[state];
   return <Icon size={14} aria-hidden className={cn("k-rise shrink-0", tone)} key={state} />;

@@ -208,6 +208,10 @@ interface Status {
   tone: "off" | "warn" | "calm";
 }
 
+/** A run's state as it is shown: one that waits for an answer about a host says so. */
+export type Shown = RunState | "asks";
+export const shown = (r: { state: RunState; asks?: boolean }): Shown => (r.asks && r.state === "running" ? "asks" : r.state);
+
 /** Runs whose change waits for a person. They are not the active one: the next run starts meanwhile. */
 export const heldRuns = (a: Automation) => a.recent.filter((d) => d.state === "held").length;
 
@@ -215,6 +219,7 @@ export const heldRuns = (a: Automation) => a.recent.filter((d) => d.state === "h
 export function statusLine(a: Automation): Status {
   const rest = ownStatus(a);
   const held = heldRuns(a);
+  if (a.recent.some((d) => shown(d) === "asks")) return { text: held ? `A run needs your OK, and ${held === 1 ? "a change waits" : `${held} changes wait`} for you.` : "A run needs your OK.", tone: "warn" };
   if (!held) return rest;
   const waits = held === 1 ? "A change waits for you." : `${held} changes wait for you.`;
   return { text: rest.text === "On." ? waits : `${waits} ${rest.text}`, tone: "warn" };
@@ -237,9 +242,10 @@ export function spent(a: Pick<Automation, "month" | "budgetUsd">, now = Date.now
 
 // ---------------------------------------------------------------- runs
 
-export const RUN_LABEL: Record<RunState, string> = {
+export const RUN_LABEL: Record<Shown, string> = {
   waiting: "Waits for the run before it",
   running: "Running",
+  asks: "Needs your OK",
   held: "Waits for you",
   done: "Pull request open",
   nothing: "Nothing to change",

@@ -24,7 +24,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { Truncated } from "@/ui/tooltip";
 import type { Automation, AutomationProblem, AutomationRun } from "./api";
-import { causeWords, draftOf, linkKind, over, patchOf, RUN_LABEL, runMs, statusLine } from "./logic";
+import { causeWords, draftOf, linkKind, over, patchOf, RUN_LABEL, runMs, shown, statusLine } from "./logic";
 import { automationMenu, runMenu, type PageActions } from "./menus";
 import * as ops from "./ops";
 import { BudgetMeter, HELP, MoreButton, Problems, RunGlyph } from "./parts";
@@ -209,10 +209,10 @@ function RunRow({ r, now, onRun }: { r: AutomationRun; now: number; onRun(id: st
     <motion.li initial={{ height: 0, opacity: 0 }} animate={{ height: 44, opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} onContextMenu={menu} className="overflow-hidden not-first:border-t not-first:border-line">
       <div className="flex h-11 items-center gap-2.5 pr-2 pl-3 transition-colors duration-150 hover:bg-tint/[0.03]">
         <button type="button" onClick={() => onRun(r.id)} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xs text-left outline-none k-ring">
-          <RunGlyph state={r.state} />
+          <RunGlyph state={shown(r)} />
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5 text-xs text-fg">
-              <span className="truncate">{RUN_LABEL[r.state]}</span>
+              <span className="truncate">{RUN_LABEL[shown(r)]}</span>
               {r.depth > 0 && <Chain r={r} />}
             </span>
             <span className="block truncate text-2xs leading-4 text-fg-subtle">{causeWords(r)}</span>
@@ -253,8 +253,8 @@ function RunView({ id, now, onRun }: { id: string; now: number; onRun(id: string
         {r ? (
           <div className="min-w-0 flex-1">
             <div className="flex min-h-7 flex-wrap items-center gap-2 text-[13px] font-medium text-fg">
-              <RunGlyph state={r.state} />
-              <span className="truncate">{RUN_LABEL[r.state]}</span>
+              <RunGlyph state={shown(r)} />
+              <span className="truncate">{RUN_LABEL[shown(r)]}</span>
               {r.depth > 0 && <Chain r={r} />}
               <span className="flex-1" />
               {r.parent && (

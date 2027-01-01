@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, setApi, type KildApi } from "@/api/api";
 import { qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
-import type { CodingApi } from "@/coding/api";
+import { setCodingApi, type CodingApi, type CodingTaskView } from "@/coding/api";
+import { jsonBytes } from "@/live/frames";
 import { MockServer } from "@/mock/server";
 import { setTeamApi, type TeamApi } from "@/team/api";
 import { confirm } from "@/ui/confirm";
@@ -333,6 +334,41 @@ describe("the automations page", () => {
     await click(button("More for Fix a failed deployment"));
     await click(menuItem("Delete"));
     expect(vi.mocked(confirm).mock.calls[0]![0].body).toContain("The change that waits for you is thrown away.");
+  });
+
+  it("leads from a run that asks to its question, and the answer there sets it going", async () => {
+    const at9 = "2027-01-01T09:00:00Z";
+    const view = {
+      task: { id: "code_1", environmentId: "env_1", projectId: "prj_1", title: "Update dependencies", prompt: "Do it.", repository: "acme/web", headless: true, state: "asking", message: "Waiting for you: it wants to reach npm.example.com.", createdAt: at9, updatedAt: at9 },
+      events: [{ type: "access", access: "acc_1", text: "npm.example.com", at: at9 }],
+      queue: [],
+      access: { mayAnswer: true, mayAlways: false, items: [{ id: "ask_1", group: "acc_1", host: "npm.example.com", command: "npm ci", state: "waiting", at: at9, until: "2027-01-01T09:30:00Z" }] },
+    } as unknown as CodingTaskView;
+    const answer = vi.fn<CodingApi["answer"]>(async () => {
+      Object.assign(view.task, { state: "working", message: "The agent is working.", updatedAt: "2027-01-01T09:01:00Z" });
+      server.publish(`env.${run.environmentId}`, "coding.task.updated", "code_1", { case: "json", value: jsonBytes(view.task) });
+      return Object.assign(view.access.items[0]!, { state: "allowed" as const, byName: "Ada" });
+    });
+    const coding = { create: async () => view.task, get: async () => structuredClone(view), list: async () => [view.task], cancel: async () => {}, answer } as unknown as CodingApi;
+    const m = createMockAutomations(server, { latency: 0, step: 1, coding });
+    setAutomationsApi(m);
+    setCodingApi(coding);
+    const run = await m.run("auto_mockdeps");
+    await settle();
+    await draw();
+    expect(rows()[1]!.textContent).toContain("A run needs your OK.");
+    expect([...dots(rows()[1]!)].at(-1)!.getAttribute("aria-label")).toContain("Needs your OK");
+
+    await draw({ automation: "auto_mockdeps", run: run.id }); // the link of the notification
+    const sheet = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(sheet.textContent).toContain("Let this task reach a host?");
+    await act(async () => new Promise((r) => setTimeout(r, 520))); // ui.coding.answer_delay
+    await click(button("Allow", sheet));
+    expect(answer).toHaveBeenCalledExactlyOnceWith("code_1", "ask_1", "allow");
+    await settle();
+    expect(sheet.textContent).not.toContain("Needs your OK");
+    expect(sheet.textContent).not.toContain("Let this task reach");
+    setCodingApi(null);
   });
 
   it("takes the run that waits off the queue when it is turned off", async () => {

@@ -212,6 +212,7 @@ const GROUPS: Record<string, GroupMeta> = {
     blurb: "Agents that change your repositories in a sandbox. Which model they ask is under AI.",
     first: ["coding.enabled", "coding.access.mode", "coding.access.instance", "coding.access.model", "coding.access.instructions"],
     only: {
+      "coding.access.wait": ["coding.access.mode", "ask"],
       "coding.access.instance": ["coding.access.mode", "model"],
       "coding.access.model": ["coding.access.mode", "model"],
       "coding.access.instructions": ["coding.access.mode", "model"],

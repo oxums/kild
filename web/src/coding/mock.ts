@@ -124,6 +124,9 @@ const FILES = ["health.js", "server.js", "test/health.test.js"];
 const turn = { type: "turn", stopReason: "end_turn", model: "fake-1", usage: { inputTokens: 1240, outputTokens: 96 } } as const;
 const IDLE = "Waiting for your next message, or Open pull request.";
 
+/** What the mock of automations starts. */
+export type MockTask = NewTask & { automation?: CodingTask["automation"] };
+
 let instance: CodingApi | null = null;
 export function mockCoding(): CodingApi {
   if (instance) return instance;
@@ -156,7 +159,17 @@ export function mockCoding(): CodingApi {
   const parked = new Map<string, (denied: string[]) => Act[]>();
   const asks = (v: CodingTaskView, a: { hosts: string[]; command?: string; reason?: string }, at = new Date().toISOString()) => {
     const group = `acc_${crypto.randomUUID()}`;
-    v.access.items.push(...a.hosts.map((host): AccessAsk => ({ id: `ask_${crypto.randomUUID()}`, group, host, command: a.command, reason: a.reason, state: "waiting", at })));
+    const wait = Number(resolvedSetting("coding.access.wait")?.value ?? 30 * 60_000);
+    const until = v.task.automation && new Date(Date.parse(at) + wait).toISOString();
+    if (until)
+      setTimeout(() => {
+        const late = v.access.items.filter((a) => a.group === group && a.state === "waiting");
+        if (!alive(v) || !late.length) return;
+        for (const a of late) Object.assign(a, { state: "denied", checking: undefined, why: "Nobody answered in time (coding.access.wait).", answeredAt: new Date().toISOString() });
+        answered(v);
+        goOn(v);
+      }, wait);
+    v.access.items.push(...a.hosts.map((host): AccessAsk => ({ id: `ask_${crypto.randomUUID()}`, group, host, command: a.command, reason: a.reason, state: "waiting", at, until })));
     return group;
   };
   const waiting = (v: CodingTaskView) => v.access.items.filter((a) => a.state === "waiting");
@@ -170,7 +183,7 @@ export function mockCoding(): CodingApi {
     await sleep(ms);
     if (!alive(v) || a.state !== "waiting" || !a.checking) return;
     const { yes, said } = judge(a.host);
-    Object.assign(a, { checking: undefined, model: MODEL, modelSaid: said }, yes && { state: "allowed", byModel: true, answeredAt: new Date().toISOString() });
+    Object.assign(a, { checking: undefined, model: MODEL, modelSaid: said }, (yes || v.task.automation) && { state: yes ? "allowed" : "denied", byModel: true, answeredAt: new Date().toISOString() });
     answered(v);
     if (waiting(v).length) save(v, wants(v));
     else goOn(v);
@@ -224,14 +237,15 @@ export function mockCoding(): CodingApi {
         const group = asks(v, a);
         if (resolvedSetting("coding.access.mode")?.value === "model")
           for (const [i, x] of v.access.items.filter((x) => x.group === group).entries()) {
-            if (!judge(x.host).yes && !judge(x.host).model) x.modelSaid = judge(x.host).said;
-            else x.checking = true;
+            if (judge(x.host).yes || judge(x.host).model) x.checking = true;
+            else if (v.task.automation) Object.assign(x, { state: "denied", why: judge(x.host).said, answeredAt: new Date().toISOString() });
+            else x.modelSaid = judge(x.host).said;
             if (x.checking) void decides(v, x, 1800 + i * 900);
           }
         emit(v.task.environmentId, "coding.access.asked", v.task.id, { access: v.access.items });
         event(v, { type: "access", access: group, text: a.hosts.join(", ") });
         parked.set(v.task.id, a.then);
-        return save(v, wants(v));
+        return waiting(v).length ? save(v, wants(v)) : goOn(v);
       }
       if ("say" in a) {
         for (const w of a.say.split(/(?<= )/)) {
@@ -425,6 +439,7 @@ export function mockCoding(): CodingApi {
         baseBranch: body.baseBranch ?? "",
         branch: `kild/${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)}-${id.slice(-4)}`,
         headless: body.headless,
+        automation: (body as MockTask).automation,
         prompt: body.prompt,
         title,
         state: "queued",

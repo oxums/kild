@@ -82,6 +82,7 @@ type apiAutomationSecret struct {
 type apiAutomationRun struct {
 	ID      string `json:"id"`
 	State   string `json:"state"`
+	Asks    bool   `json:"asks"`
 	Message string `json:"message"`
 	Cause   struct {
 		Type  string `json:"type"`
@@ -207,6 +208,9 @@ func (q apiAsk) says() (glyph, string) {
 		if q.TakenBack {
 			return gDone, "Taken back: " + host + by
 		}
+		if by == "" && q.Why != "" {
+			by = stdout.paint(rDim, stdout.dot()+oneLine(q.Why, 300))
+		}
 		return gDone, "Not allowed: " + host + by
 	case "refused":
 		return gDone, "Not allowed: " + host + stdout.paint(rDim, stdout.dot()+oneLine(q.Why, 300))
@@ -241,6 +245,21 @@ func oneLine(s string, n int) string {
 }
 
 func dollars(micros uint64) string { return fmt.Sprintf("$%.2f", float64(micros)/1e6) }
+
+// now is the run's state, or that of a task that asks for a host.
+func (r *apiAutomationRun) now() string {
+	if r.Asks {
+		return "asking"
+	}
+	return r.State
+}
+
+// answer says how to answer a run that asks.
+func (r *apiAutomationRun) answer() {
+	if r.Asks {
+		stdout.step("", gInfo, "Look at it and answer: kild agent task access "+r.TaskID)
+	}
+}
 
 // automationGlyph is a run's or a task's state as a glyph.
 func automationGlyph(state string) glyph {
@@ -381,7 +400,8 @@ func (s *scope) showSecrets(secrets []apiAutomationSecret) {
 }
 
 func (s *scope) showRun(r *apiAutomationRun) {
-	stdout.step("run", automationGlyph(r.State), upperFirst(runWord(r.State))+stdout.dot()+oneLine(r.Message, 200)+stdout.paint(rDim, stdout.dot()+r.ID))
+	stdout.step("run", automationGlyph(r.now()), upperFirst(runWord(r.now()))+stdout.dot()+oneLine(r.Message, 200)+stdout.paint(rDim, stdout.dot()+r.ID))
+	r.answer()
 	if r.PullRequest != nil {
 		stdout.step("pr", gOK, r.PullRequest.URL)
 	}
@@ -951,10 +971,11 @@ update-dependencies or triage-vulnerability; every other flag changes it.
 					if err := s.c.do(cmd.Context(), http.MethodGet, runPath, nil, nil, &raw); err != nil {
 						return err
 					}
-					if err := json.Unmarshal(raw, &r); err != nil {
+					var now apiAutomationRun // a field that is not there any more is not as it was
+					if err := json.Unmarshal(raw, &now); err != nil {
 						return err
 					}
-					if r.State != "running" {
+					if r = now; r.State != "running" || r.Asks {
 						break
 					}
 					time.Sleep(poll)
@@ -996,9 +1017,12 @@ update-dependencies or triage-vulnerability; every other flag changes it.
 			if r.PullRequest != nil {
 				what = r.PullRequest.URL
 			}
-			rows = append(rows, []string{stdout.glyph(automationGlyph(r.State)) + " " + runWord(r.State), ago(r.CreatedAt), firstNonEmpty(r.Cause.Event, r.Cause.Type), dollars(r.CostMicros), oneLine(what, 90), stdout.paint(rDim, r.ID)})
+			rows = append(rows, []string{stdout.glyph(automationGlyph(r.now())) + " " + runWord(r.now()), ago(r.CreatedAt), firstNonEmpty(r.Cause.Event, r.Cause.Type), dollars(r.CostMicros), oneLine(what, 90), stdout.paint(rDim, r.ID)})
 		}
 		table(stdout, []string{"  STATE", "WHEN", "STARTED BY", "COST", "", "ID"}, rows)
+		for _, r := range l.Items {
+			r.answer()
+		}
 		return nil
 	})
 	runs.Flags().IntVar(&limit, "limit", 20, "how many")

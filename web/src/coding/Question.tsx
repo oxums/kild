@@ -66,6 +66,9 @@ export function Question({ group, told }: { group: string; told?: string }) {
     if (early) (at("[data-asks]") ?? at("[role=group]"))?.focus();
   }, [early]);
   const open = asks.some((a) => a.state === "waiting" && (early || !a.checking));
+  const ends = asks.find((a) => a.state === "waiting" && !a.checking && a.until); // an automation's goes on without an answer
+  const end = ends && new Date(ends.until!);
+  const until = end?.toLocaleString(undefined, { weekday: end.toDateString() === new Date(ends!.at).toDateString() ? undefined : "short", hour: "numeric", minute: "2-digit" });
   if (!asks.length) return null; // its event came first
   return (
     <div ref={box} className="k-rise flex w-full min-w-0 flex-col">
@@ -74,7 +77,7 @@ export function Question({ group, told }: { group: string; told?: string }) {
           <h3 className="flex h-7 items-center gap-2 px-3 text-fg-muted">
             <Globe size={14} strokeWidth={1.9} aria-hidden className="shrink-0 text-staged" />
             <span className="shrink-0">{asks.length === 1 ? "Let this task reach a host?" : `Let this task reach ${asks.length} hosts?`}</span>
-            {!access.mayAnswer && <span className="ml-auto truncate text-fg-subtle">{READER}</span>}
+            <span className="ml-auto truncate text-fg-subtle tabular-nums">{access.mayAnswer ? until && `Until ${until}` : READER}</span>
           </h3>
           {asks.map((a) => (
             <Host key={a.id} a={a} task={task} access={access} />
@@ -290,6 +293,9 @@ function Line({ of, onEarly }: { of: AccessAsk[]; onEarly(): void }) {
       </button>
       <Fold open={open}>
         <div className="mt-0.5 mb-2 ml-5 flex flex-col gap-1.5">
+          <p dir="ltr" className="font-mono text-[12px] break-words text-fg sm:hidden">
+            {hosts}
+          </p>
           {a.why && (
             <p className="text-pretty text-fg-muted text-[13px] first-letter:uppercase">
               <SettingText text={a.why} />

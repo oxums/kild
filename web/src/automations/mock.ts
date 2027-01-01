@@ -7,7 +7,7 @@
 import { ApiError } from "@/api/api";
 import { nextRunsIn, zoneOr } from "@/backups/logic";
 import type { CodingApi } from "@/coding/api";
-import { mockCoding } from "@/coding/mock";
+import { mockCoding, type MockTask } from "@/coding/mock";
 import { parseCron } from "@/forms/cron";
 import { jsonBytes, parseJsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
@@ -88,7 +88,7 @@ export function createMockAutomations(server: MockServer, opts: { coding?: Codin
   };
   const saveRun = (a: Automation, r: AutomationRun) => {
     const dot = a.recent.find((d) => d.id === r.id);
-    if (dot) dot.state = r.state;
+    if (dot) Object.assign(dot, { state: r.state, asks: r.asks });
     else a.recent = [...a.recent, { id: r.id, state: r.state, at: r.createdAt }].slice(-RECENT);
     publish(a, "automation.run.updated", r.id, r);
   };
@@ -189,13 +189,18 @@ export function createMockAutomations(server: MockServer, opts: { coding?: Codin
     if (!alive()) return;
     let end: Pick<AutomationRun, "state" | "message" | "pullRequest"> = { state: "nothing", message: "The agent found nothing to change. Its transcript says why." };
     if (coding) {
-      const t = await coding.create(a.environmentId, { prompt: a.prompt, repository: a.workspace.repository, baseBranch: a.workspace.baseBranch, title: a.name, headless: true });
+      const t = await coding.create(a.environmentId, { prompt: a.prompt, repository: a.workspace.repository, baseBranch: a.workspace.baseBranch, title: a.name, headless: true, automation: { id: a.id, name: a.name, runId: r.id } } as MockTask);
       Object.assign(r, { taskId: t.id, message: "The agent is at work." });
       saveRun(a, r);
       for (;;) {
         await sleep(step);
         if (!alive()) return void coding.cancel(t.id).catch(() => {});
         const task = (await coding.get(t.id)).task;
+        if ((task.state === "asking") !== !!r.asks) {
+          Object.assign(r, { asks: task.state === "asking" || undefined, message: task.state === "asking" ? task.message : "The agent is at work." });
+          saveRun(a, r);
+          save(a);
+        }
         if (task.state === "held" && r.state !== "held") {
           Object.assign(r, { state: "held", message: task.message });
           free(a, r);
@@ -211,7 +216,7 @@ export function createMockAutomations(server: MockServer, opts: { coding?: Codin
   }
   function finish(a: Automation, r: AutomationRun, end: Partial<AutomationRun>) {
     const cost = r.startedAt ? 180_000 + Math.round(Math.random() * 400_000) : 0;
-    Object.assign(r, end, { costMicros: cost, finishedAt: iso(Date.now()) });
+    Object.assign(r, end, { asks: undefined, costMicros: cost, finishedAt: iso(Date.now()) });
     a.month.costMicros += cost;
     free(a, r);
   }
@@ -260,7 +265,7 @@ export function createMockAutomations(server: MockServer, opts: { coding?: Codin
       { state: "done", ago: 5 * H, cost: 480_000, depth: 1, cause: { title: "web failed to start" } },
     ]);
     const weekly = { type: "schedule" as const, event: undefined, title: undefined };
-    make("auto_mockdeps", "Update dependencies", { triggers: [{ id: "atr_mock2", type: "schedule", schedule: "0 9 * * 1", timezone: "Europe/Rome" }], prompt: STARTS[2]!.prompt, budgetUsd: 5 }, [
+    make("auto_mockdeps", "Update dependencies", { triggers: [{ id: "atr_mock2", type: "schedule", schedule: "0 9 * * 1", timezone: "Europe/Rome" }], prompt: `${STARTS[2]!.prompt} The buttons of @acme/ui come from our private registry.`, budgetUsd: 5 }, [
       { state: "done", ago: 15 * D, cost: 890_000, cause: weekly },
       { state: "done", ago: 8 * D, cost: 760_000, cause: weekly },
       { state: "nothing", ago: 1 * D, cost: 120_000, cause: weekly },

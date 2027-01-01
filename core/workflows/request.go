@@ -175,6 +175,7 @@ func (u *unit) work(it item, ln *lane, f *flight) {
 		if r := recover(); r != nil {
 			u.broken(it, f, fmt.Errorf("a mistake in Kild, please report it: %v\n%s", r, debug.Stack()))
 		}
+		u.meter.drop(f)
 		u.mu.Lock()
 		delete(u.busy, it)
 		if ln.probe == f {
@@ -375,7 +376,7 @@ func (u *unit) build(ctx context.Context, it item, h head, bound string) (req *R
 		if err := json.Unmarshal([]byte(r.Event), &ev); err != nil {
 			return fmt.Errorf("the input of the run: %w", err)
 		}
-		s = sent{gen: r.Gen, seq: r.Seq, at: now}
+		s = sent{gen: r.Gen, seq: r.Seq, at: now, retried: r.Retried}
 		req = &Request{Protocol: Protocol, Type: "run", Workflow: r.Name, Run: &RunInfo{ID: r.ID, StartedAt: at(r.Created), Parent: r.Parent, RetriedAt: maybe(r.Retried)}, Event: &ev,
 			Announce: r.Announce, Attempt: r.Attempt + 1, PatienceMs: lim.patience.Milliseconds(), MaxBytes: lim.maxResult}
 		var steps []*step
@@ -387,7 +388,7 @@ func (u *unit) build(ctx context.Context, it item, h head, bound string) (req *R
 			if err != nil {
 				return err
 			}
-			s.seq, s.asked = x.Base, x.Asked
+			s.seq, s.asked, s.retried = x.Base, x.Asked, x.life(r)
 			req.Type, req.Step, req.Asked, req.Announce = "step", x.ID, x.Asked, false
 			req.Attempt, req.Retries, req.TimeoutMs = x.Attempt+1, x.Retries, x.Timeout
 			// What the function had seen when it asked for this step, and nothing newer.
@@ -494,6 +495,7 @@ func (u *unit) do(it item, f *flight) error {
 				return nil, nil, &unsent{err}
 			}
 			s.deployment, s.bound = to.Deployment, bound
+			u.meter.begin(f, &work{service: h.service, workflow: h.name, run: it.run, step: h.step, retried: s.retried, from: u.e.o.Now()})
 			return req, b, nil
 		},
 		begun: func() { u.reached(it, f) },
@@ -504,15 +506,20 @@ func (u *unit) do(it item, f *flight) error {
 			u.mu.Lock()
 			f.step = step
 			u.mu.Unlock()
+			u.meter.name(f, step)
 			u.tell(map[string]struct{}{it.run: {}})
 		}}
 	if h.step != "" {
 		c.what += ": " + h.step
 	}
 	span, began := Called{Place: to, Run: it.run, Workflow: h.name, Step: h.step, Attempt: h.attempt + 1}, u.e.o.Now()
-	if u.limits().traces {
+	pos, lim := it.pos, u.limits()
+	if lim.traces {
 		span.TraceID, span.SpanID = TraceID(it.run), hex.EncodeToString(binary.BigEndian.AppendUint64(nil, rand.Uint64()|1))
 		c.trace = "00-" + span.TraceID + "-" + span.SpanID + "-01"
+		if !lim.traced(it.run) { // and the app is not to begin a trace of its own
+			c.trace, span.SpanID = strings.TrimSuffix(c.trace, "1")+"0", ""
+		}
 	}
 	a, err := u.call(to, &c)
 	var no *Unreached
@@ -531,7 +538,19 @@ func (u *unit) do(it item, f *flight) error {
 		}
 		span.End, span.Err = u.e.o.Now(), err
 		span.read(a)
-		u.e.o.Called(span)
+		if span.ParentID = RootSpan(it.run); span.Step != "" {
+			span.ParentID = StepSpan(it.run, span.Step, s.retried)
+		}
+		defer func() { // by then it is known which step it was
+			if lim.tracesStep(pos, span.Err != nil) {
+				u.e.o.Called(span)
+			}
+		}()
+	}
+	if did := a.did(h.step); errors.As(err, &no) {
+		u.meter.drop(f)
+	} else {
+		u.meter.end(f, did, u.e.o.Now(), lim.countSteps)
 	}
 	switch {
 	case err == nil:
@@ -565,20 +584,34 @@ func (u *unit) do(it item, f *flight) error {
 		}
 		t.cur = r
 		if it.pos == 0 {
-			return t.answered(r, s, a)
+			err := t.answered(r, s, a)
+			pos = r.Steps // the newest one is the one it did
+			return err
 		}
 		return t.answeredStep(r, it.pos, s, a)
 	})
 }
 
+// did is the step that an app ran for a request: the one it was asked for, or the one it says it did with the function.
+func (a *Answer) did(step string) string {
+	if a != nil && step == "" {
+		for i := range a.Steps {
+			if a.Steps[i].State != "new" {
+				return a.Steps[i].ID
+			}
+		}
+	}
+	return step
+}
+
 // read takes what a span shows from an answer: the step that ran, also when nobody named it, and its error.
 func (c *Called) read(a *Answer) {
+	c.Step = a.did(c.Step)
 	if a == nil {
 		return
 	}
 	for i := range a.Steps {
-		if x := &a.Steps[i]; x.State != "new" && (c.Step == "" || x.ID == c.Step) {
-			c.Step = x.ID
+		if x := &a.Steps[i]; x.State != "new" && x.ID == c.Step {
 			if x.State == StepFailed && x.Error != nil {
 				c.Err = x.Error
 			}

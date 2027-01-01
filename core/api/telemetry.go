@@ -216,7 +216,7 @@ func (s *Server) telemetryClient() (telemetryv1connect.TelemetryServiceClient, b
 				s.obs.mu.Unlock()
 				continue
 			}
-			c = telemetryv1connect.NewTelemetryServiceClient(conn.HTTPClient, conn.BaseURL)
+			c = appLogs{telemetryv1connect.NewTelemetryServiceClient(conn.HTTPClient, conn.BaseURL)}
 			s.obs.clients[sn.ID] = c
 		}
 		s.obs.mu.Unlock()

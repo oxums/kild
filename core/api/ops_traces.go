@@ -14,6 +14,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +36,7 @@ import (
 	"github.com/lu2000luk/kild/core/telemetry"
 	"github.com/lu2000luk/kild/core/telemetry/ql"
 	"github.com/lu2000luk/kild/core/telemetry/query"
+	"github.com/lu2000luk/kild/core/workflows"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
@@ -329,10 +331,19 @@ type SpanView struct {
 	StartUs       int64             `json:"startUs" doc:"Start, microseconds since the epoch."`
 	DurationUs    int64             `json:"durationUs"`
 	Error         bool              `json:"error"`
+	Running       bool              `json:"running,omitempty" doc:"It is not over: its duration is the time so far."`
 	StatusMessage string            `json:"statusMessage,omitempty"`
 	Attributes    map[string]string `json:"attributes"`
 	Resource      map[string]string `json:"resource"`
 	Events        []SpanEventView   `json:"events"`
+}
+
+// TraceRunView is the run of a workflow that a trace shows (D490).
+type TraceRunView struct {
+	ID       string `json:"id"`
+	Workflow string `json:"workflow"`
+	Status   string `json:"status,omitempty" enum:"running,waiting,paused,stopped,done,failed,cancelled," doc:"Where it is now. Empty: its end is not known, and the run is not kept any more."`
+	Running  bool   `json:"running,omitempty" doc:"It is not over: the trace's duration is the time so far."`
 }
 
 // SpanEventView is a span event.
@@ -344,16 +355,17 @@ type SpanEventView struct {
 
 // TraceView is a trace in a search result.
 type TraceView struct {
-	TraceID       string   `json:"traceId"`
-	RootName      string   `json:"rootName"`
-	Service       string   `json:"service"`
-	ResourceID    string   `json:"resourceId,omitempty"`
-	EnvironmentID string   `json:"environmentId,omitempty"`
-	StartMs       int64    `json:"startMs"`
-	DurationUs    int64    `json:"durationUs"`
-	Spans         int      `json:"spans"`
-	Error         bool     `json:"error"`
-	Services      []string `json:"services"`
+	TraceID       string        `json:"traceId"`
+	RootName      string        `json:"rootName"`
+	Service       string        `json:"service"`
+	ResourceID    string        `json:"resourceId,omitempty"`
+	EnvironmentID string        `json:"environmentId,omitempty"`
+	StartMs       int64         `json:"startMs"`
+	DurationUs    int64         `json:"durationUs"`
+	Spans         int           `json:"spans"`
+	Error         bool          `json:"error"`
+	Services      []string      `json:"services"`
+	Run           *TraceRunView `json:"run,omitempty" doc:"The trace is a run of a workflow."`
 }
 
 func spanView(sp *telemetryv1.Span) SpanView {
@@ -367,6 +379,7 @@ func spanView(sp *telemetryv1.Span) SpanView {
 	if v.Resource == nil {
 		v.Resource = map[string]string{}
 	}
+	v.Running = query.Pending(sp)
 	for _, e := range sp.Events {
 		v.Events = append(v.Events, SpanEventView{TimeUs: e.TimeUs, Name: e.Name, Attributes: e.Attributes})
 	}
@@ -459,8 +472,9 @@ func (s *Server) registerTraces() {
 		Service       string `query:"service" doc:"Only spans of this Kild service (resource id)."`
 		ServiceName   string `query:"serviceName" doc:"Only spans with this OpenTelemetry service.name."`
 		Q             string `query:"q" doc:"Kild filter over spans: name=GET, @http.route=/orders, status=error, kind=server, words in the span name."`
-		MinDurationMs int64  `query:"minDurationMs" minimum:"0" doc:"Only traces with a span at least this long."`
-		Errors        bool   `query:"errors" doc:"Only traces with a failed span."`
+		MinDurationMs int64  `query:"minDurationMs" minimum:"0" doc:"Only traces with a span at least this long. Of a run in progress, its finished steps count."`
+		Errors        bool   `query:"errors" doc:"Only traces with a failed span; of workflows only runs that failed."`
+		Workflow      string `query:"workflow" maxLength:"200" doc:"Only runs of this workflow. *: of every workflow."`
 		Start         int64  `query:"start" doc:"Milliseconds since the epoch. Default: traces.search.default_range ago."`
 		End           int64  `query:"end" doc:"Milliseconds since the epoch. Default: now."`
 		Limit         int    `query:"limit" minimum:"0" maximum:"10000" doc:"Default 50, at most traces.search.max."`
@@ -484,6 +498,16 @@ func (s *Server) registerTraces() {
 			if in.Service != "" {
 				q += " service=" + in.Service
 			}
+			if in.Errors { // a try that failed and went well the next time is no failed run
+				q += " (" + query.LabelWorkflow + "!=* OR " + query.LabelStatus + "=" + string(workflows.Failed) + ")"
+			}
+			switch in.Workflow {
+			case "":
+			case "*":
+				q += " " + query.LabelWorkflow + "=*"
+			default:
+				q += " " + query.LabelWorkflow + "=" + strconv.Quote(strings.ReplaceAll(in.Workflow, "*", `\*`))
+			}
 			c, ok := s.telemetryClient()
 			if !ok {
 				return nil, s.storeErr(errNoStore)
@@ -494,17 +518,29 @@ func (s *Server) registerTraces() {
 			}
 			limit = min(limit, setTraceLimit.Get(s.cfg, config.Instance))
 			start, end := timeRange(in.Start, in.End, setTraceRange.Get(s.cfg, config.Instance))
-			res, err := c.SearchTraces(ctx, connect.NewRequest(&telemetryv1.SearchTracesRequest{Query: strings.TrimSpace(q), Service: in.ServiceName,
-				MinDurationUs: in.MinDurationMs * 1000, ErrorsOnly: in.Errors, StartMs: start, EndMs: end, Limit: uint32(limit)}))
-			if err != nil {
-				return nil, s.storeErr(err)
-			}
 			out := &tracesOut{}
-			out.Body.Items = []TraceView{}
-			for _, t := range res.Msg.Traces {
-				out.Body.Items = append(out.Body.Items, TraceView{TraceID: t.TraceId, RootName: t.RootName, Service: t.Service, ResourceID: t.Labels["service"],
-					EnvironmentID: t.Labels["environment"], StartMs: t.StartMs, DurationUs: t.DurationUs, Spans: int(t.Spans), Error: t.Error, Services: append([]string{}, t.Services...)})
+			var found []*telemetryv1.TraceSummary
+			for ask, most := limit, max(limit, setTraceLimit.Get(s.cfg, config.Instance)); ; ask = min(ask*4, most) {
+				res, err := c.SearchTraces(ctx, connect.NewRequest(&telemetryv1.SearchTracesRequest{Query: strings.TrimSpace(q), Service: in.ServiceName,
+					MinDurationUs: in.MinDurationMs * 1000, ErrorsOnly: in.Errors, StartMs: start, EndMs: end, Limit: uint32(ask)}))
+				if err != nil {
+					return nil, s.storeErr(err)
+				}
+				n := len(res.Msg.Traces)
+				found = slices.DeleteFunc(res.Msg.Traces, func(t *telemetryv1.TraceSummary) bool {
+					return in.Errors && !t.Error && traceRun(t.Labels) != nil // what the app did in a step failed once, and the run went on
+				})
+				if len(found) >= limit || n < ask || ask >= most {
+					break
+				}
 			}
+			out.Body.Items = []TraceView{}
+			for _, t := range found[:min(len(found), limit)] {
+				run := traceRun(t.Labels)
+				out.Body.Items = append(out.Body.Items, TraceView{TraceID: t.TraceId, RootName: t.RootName, Service: t.Service, ResourceID: t.Labels["service"],
+					EnvironmentID: t.Labels["environment"], StartMs: t.StartMs, DurationUs: t.DurationUs, Spans: int(t.Spans), Error: t.Error, Services: append([]string{}, t.Services...), Run: run})
+			}
+			s.runsNow(ctx, in.ID, out.Body.Items)
 			return out, nil
 		})
 
@@ -514,9 +550,10 @@ func (s *Server) registerTraces() {
 	}
 	type traceOut struct {
 		Body struct {
-			TraceID string     `json:"traceId"`
-			Spans   []SpanView `json:"spans" doc:"Ordered by start."`
-			Hidden  int        `json:"hidden,omitempty" doc:"Spans of the same trace sent by other projects, which you may not see."`
+			TraceID string        `json:"traceId"`
+			Run     *TraceRunView `json:"run,omitempty" doc:"The trace is a run of a workflow. Steps that are not over are among the spans."`
+			Spans   []SpanView    `json:"spans" doc:"Ordered by start."`
+			Hidden  int           `json:"hidden,omitempty" doc:"Spans of the same trace sent by other projects, which you may not see."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-trace", Method: http.MethodGet, Path: "/v1/projects/{id}/traces/{traceId}", Tags: tags,
@@ -535,11 +572,16 @@ func (s *Server) registerTraces() {
 			}
 			out := &traceOut{}
 			out.Body.TraceID, out.Body.Spans = strings.ToLower(in.TraceID), []SpanView{}
+			var own []*telemetryv1.Span
 			for _, sp := range res.Msg.Spans {
 				if sp.Labels["project"] != in.ID {
 					out.Body.Hidden++
 					continue
 				}
+				own = append(own, sp)
+			}
+			own, out.Body.Run = s.wholeRun(ctx, in.ID, query.Merge(own)) // a foreign span with the same id must not stand in for one of ours
+			for _, sp := range own {
 				out.Body.Spans = append(out.Body.Spans, spanView(sp))
 			}
 			if len(out.Body.Spans) == 0 {

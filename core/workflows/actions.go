@@ -340,11 +340,13 @@ func (t *tx) retry(r *run, wait int64) error {
 			}
 		}
 	}
+	life := r.Retried
 	r.Gen++
 	r.Retried = t.now
 	// In the version that runs now, with the fix in it: the steps are compared before anything runs.
 	r.Ended, r.Error, r.Result, r.Seen, r.Deployment = sql.NullInt64{}, sql.NullString{}, nil, -1, ""
 	t.goOn(r, wait)
+	t.mark(r, RunResumed, t.now, nil)
 	// Steps that were left out at the end are wanted again. Those that finished after it keep what they did.
 	left, err := getSteps(t.ctx, t, `run = ? AND state = 'skipped' ORDER BY pos`, r.ID)
 	if err != nil {
@@ -352,13 +354,19 @@ func (t *tx) retry(r *run, wait int64) error {
 	}
 	for _, s := range left {
 		if s.Late {
-			s.Late = false
+			s.Late, s.over, s.told = false, s.Ended, true
 			if err := t.finish(r, s, StepDone, s.Result, nil); err != nil {
 				return err
 			}
 			continue
 		}
 		s.State, s.Ended = StepOpen, 0
+		if s.Detail.Life == nil {
+			s.Detail.Life = &life
+			if err := t.exec(`UPDATE steps SET detail = json_set(detail, '$.life', ?) WHERE run = ? AND pos = ?`, life, r.ID, s.Pos); err != nil {
+				return err
+			}
+		}
 		switch s.Kind {
 		case KindRun:
 			s.Due = sql.NullInt64{Int64: t.now, Valid: true}
@@ -371,6 +379,9 @@ func (t *tx) retry(r *run, wait int64) error {
 			child, err := t.run(s.Detail.Run)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
+			}
+			if err == nil {
+				s.over = child.Ended.Int64
 			}
 			switch {
 			case err != nil:

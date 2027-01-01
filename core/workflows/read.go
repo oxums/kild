@@ -178,7 +178,7 @@ type WorkflowRunDetail struct {
 	Busy       bool            `json:"busy" doc:"The app works on it right now."`
 	Held       string          `json:"held,omitempty" doc:"Why it does not go on although it is due: the app cannot be reached, the environment is paused."`
 	Repeats    []string        `json:"repeats" nullable:"false" doc:"Finished steps that Retry runs once more, because the code asked for them after it had seen the failure. Everything else that finished stays done."`
-	TraceID    string          `json:"traceId,omitempty" doc:"Its trace, with every request to the app as a span (workflows.traces)."`
+	TraceID    string          `json:"traceId,omitempty" doc:"Its trace: the run, its steps, their tries, and what the app sends (workflows.traces)."`
 	Timeline   []WorkflowStep  `json:"timeline" nullable:"false"`
 }
 
@@ -662,7 +662,7 @@ func (e *Engine) Detail(ctx context.Context, project, env, id string) (*Workflow
 	if err != nil {
 		return nil, err
 	}
-	if u.limits().traces {
+	if u.limits().traced(id) {
 		out.TraceID = TraceID(id)
 	}
 	wrong := u.wrong(false)

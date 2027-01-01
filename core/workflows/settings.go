@@ -85,7 +85,17 @@ var (
 	SetSpread = config.NewDuration("workflows.catch_up.spread", 30*time.Second, inst, section, config.Range(0, hour), config.UnitOf("ms"),
 		config.Desc("Spread after a break", "When many runs are due at once, after Kild was off or an environment was paused, they go on over this much time."))
 	SetTraces = config.NewBool("workflows.traces", true, scoped, section,
-		config.Desc("Trace runs", "A run is one trace, and every step a span of it. The app gets the trace's id with each request, so that its own spans and log lines belong to it."))
+		config.Desc("Trace runs", "Every run is a trace, with a span for each step and each try of it. The app gets the trace's id with each request, so that its own spans and log lines belong to it."))
+	SetTraceSample = config.NewInt("workflows.traces.sample", 100, scoped, section, config.IsAdvanced(), config.Range(0, 100), config.UnitOf("%"), config.ZeroMeans("None"),
+		config.Desc("Runs that are traced", "This share of the runs gets a trace, picked by the run's id. Lower it when very many runs fill the trace store. Queries count every run all the same."))
+	SetTraceSteps = config.NewInt("workflows.traces.max_steps", 300, scoped, section, config.IsAdvanced(), config.Range(1, 100_000),
+		config.Desc("Steps in a trace", "The first steps of a run each have a span. After this many only those that failed at least once do, so that one run with a thousand steps does not hide other traces."))
+	SetCounts = config.NewBool("workflows.metrics", true, scoped, section,
+		config.Desc("Workflows in queries", "Keeps what happened to runs and steps with the telemetry, so that queries, dashboards and monitors can count and time them: runs, failed_workflows, running_steps."))
+	SetCountEvery = config.NewDuration("workflows.metrics.interval", 15*time.Second, inst, section, config.IsAdvanced(), config.Range(second, hour), config.UnitOf("ms"),
+		config.Desc("Count what is in progress every", "Running, sleeping and waiting runs are written this often. A run or a step that begins and ends in between counts all the same."))
+	SetCountSteps = config.NewInt("workflows.metrics.max_steps", 50, scoped, section, config.IsAdvanced(), config.Range(1, 10_000),
+		config.Desc("Step names counted per workflow", "running_steps by step has a line for this many names of a workflow in an hour. The others share the line (other): code that makes up a name for each item would fill the metric store."))
 	SetTolerance = config.NewDuration("workflows.signature.tolerance", 5*time.Minute, inst, section, config.IsAdvanced(), config.Range(second, day), config.UnitOf("ms"),
 		config.Desc("Age of a signed request", "An app refuses a request that was signed longer ago than this, or as far in the future."))
 	SetEventKeep = config.NewDuration("workflows.event.keep", 5*time.Minute, scoped, section, config.Range(0, 30*day), config.UnitOf("ms"),

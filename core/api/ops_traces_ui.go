@@ -32,6 +32,9 @@ var (
 	_ = config.NewInt("ui.traces.logs_limit", 200, obsUI("traces",
 		config.Desc("Log lines with a trace", "Most log lines loaded with a trace."),
 		config.Range(10, 1000))...)
+	_ = config.NewDuration("ui.traces.follow_interval", 5*time.Second, obsUI("traces",
+		config.Desc("Follow runs in progress", "While a run of a workflow goes on, its trace and the list of traces are read again this often."),
+		config.Range(1000, 600_000), config.StepOf(1000), config.UnitOf("ms"), config.IsAdvanced())...)
 	_ = config.NewInt("ui.dashboards.row_height", 80, obsUI("dashboards",
 		config.Desc("Dashboard row height", "Height of one row of the dashboard grid; panel heights are counted in rows."),
 		config.Range(40, 200), config.UnitOf("px"))...)

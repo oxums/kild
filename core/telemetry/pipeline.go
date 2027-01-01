@@ -146,6 +146,19 @@ func (p *Pipeline) Spans(sp ...*telemetryv1.Span) {
 	}
 }
 
+// Own queues what only Kild's own store is to have: no exporter, log metric or analytics sees it, and it
+// has no rate limit, because Kild itself writes it.
+func (p *Pipeline) Own(logs []*telemetryv1.LogRecord, sp []*telemetryv1.Span) {
+	p.mu.Lock()
+	p.logs, p.spans = append(p.logs, logs...), append(p.spans, sp...)
+	p.trim()
+	full := p.queued() >= setBatchMax.Get(p.cfg, config.Instance)
+	p.mu.Unlock()
+	if full {
+		p.poke()
+	}
+}
+
 func (p *Pipeline) queued() int { return len(p.logs) + len(p.points) + len(p.spans) }
 
 // Log queues a record. Records of one replica past its rate limit are dropped;
@@ -263,10 +276,7 @@ func (p *Pipeline) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			fctx, cancel := context.WithTimeout(context.Background(), setIngestTimeout.Get(p.cfg, config.Instance))
-			p.flushRequests(true)
-			p.Flush(fctx)
-			cancel()
+			p.Last()
 			return
 		case <-t.C:
 		case <-p.wake:
@@ -275,6 +285,14 @@ func (p *Pipeline) Run(ctx context.Context) {
 		p.flushRequests(false)
 		p.Flush(ctx)
 	}
+}
+
+// Last makes one last attempt, also after Run has ended: what stops after it still has something to say.
+func (p *Pipeline) Last() {
+	ctx, cancel := context.WithTimeout(context.Background(), setIngestTimeout.Get(p.cfg, config.Instance))
+	defer cancel()
+	p.flushRequests(true)
+	p.Flush(ctx)
 }
 
 // Flush sends everything queued, a batch at a time. Records stay queued when

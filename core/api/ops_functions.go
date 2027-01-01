@@ -107,7 +107,20 @@ func (s *Server) isolateOTEL(projectID, envID, resID, depID, name string) map[st
 // functionSpans sends Kild's invocation spans to the telemetry pipeline.
 func (s *Server) functionSpans(sp ...*telemetryv1.Span) {
 	if s.obs != nil && s.obs.pipe != nil {
+		s.nameServices(sp)
 		s.obs.pipe.Spans(sp...)
+	}
+}
+
+// nameServices gives Kild's own spans the name of their service, as what its app sends has it (OTEL_SERVICE_NAME).
+// The id stays in the label.
+func (s *Server) nameServices(l []*telemetryv1.Span) {
+	for _, sp := range l {
+		if doc, _, err := s.envState(context.Background(), sp.Labels[telemetry.KeyEnvironment]); err == nil && doc != nil {
+			if r := doc.Resources[sp.Labels[telemetry.KeyService]]; r != nil {
+				sp.Service = r.Name
+			}
+		}
 	}
 }
 

@@ -20,7 +20,6 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,13 +37,11 @@ import (
 	"github.com/lu2000luk/kild/core/router"
 	"github.com/lu2000luk/kild/core/router/edge"
 	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/telemetry"
 	"github.com/lu2000luk/kild/core/timetravel"
 	"github.com/lu2000luk/kild/core/vars"
 	"github.com/lu2000luk/kild/core/webhooks/outbound"
 	"github.com/lu2000luk/kild/core/workflows"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
 func init() {
@@ -115,7 +112,7 @@ func (s *Server) registerWorkflows() {
 		Changed: func(project, env string, runs []string) {
 			s.bus.PublishEphemeral(store.NewEvent(context.Background(), domain.TopicProject(project)+".workflows", "workflows.changed", project, map[string]any{"environmentId": env, "ids": runs}))
 		},
-		Tell: s.workflowNotice, Called: s.workflowSpan})
+		Tell: s.workflowNotice, Called: s.workflowSpan, Marked: s.workflowMarks, Counted: s.workflowCounts})
 	s.deploy.SetHolder(s.workflowVersions, func(d *domain.Deployment) {
 		w.eng.Rested(deploy.ReadSnapshot(d).ProjectID, d.EnvironmentID, d.ResourceID, d.ID)
 	})
@@ -780,24 +777,4 @@ func (s *Server) workflowNotice(ctx context.Context, n workflows.Notice) {
 	if err := (lazyNotify{s}).Send(ctx, x); err != nil {
 		s.log.Warn("a notification about workflows was not sent", "event", n.Event, "service", n.Service, "err", err)
 	}
-}
-
-// workflowSpan makes a request to an app a span of the run's trace.
-func (s *Server) workflowSpan(c workflows.Called) {
-	sp := &telemetryv1.Span{TraceId: c.TraceID, SpanId: c.SpanID, Name: c.Workflow, Service: c.Service, Kind: "client",
-		StartMs: c.Start.UnixMilli(), StartUs: c.Start.UnixMicro(), DurationUs: c.End.Sub(c.Start).Microseconds(),
-		Attributes: map[string]string{"kild.workflow.name": c.Workflow, "kild.workflow.run.id": c.Run, "kild.workflow.attempt": strconv.Itoa(c.Attempt)},
-		Labels: map[string]string{telemetry.KeyProject: c.Project, telemetry.KeyEnvironment: c.Env, telemetry.KeyService: c.Service,
-			telemetry.KeyDeployment: c.Deployment, telemetry.KeyStream: "otlp"}}
-	mask := s.redactorOf(c.Env)
-	if c.Step != "" {
-		step, _ := mask.redact(c.Step)
-		sp.Name += ": " + step
-		sp.Attributes["kild.workflow.step"] = step
-	}
-	if c.Err != nil {
-		sp.Error = true
-		sp.StatusMessage, _ = mask.redact(c.Err.Error())
-	}
-	s.functionSpans(sp)
 }

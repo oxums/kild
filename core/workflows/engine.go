@@ -30,9 +30,7 @@ package workflows
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -144,27 +142,25 @@ type Options struct {
 	// Changed says which runs of an environment changed, at most every workflows.live.interval. None: something else, or too many.
 	Changed func(project, env string, runs []string)
 	Tell    func(ctx context.Context, n Notice)
-	// Called is told of every request that was answered or failed, unless workflows.traces is off.
+	// Called is told of every request that was answered or failed and has a span (workflows.traces).
 	Called func(c Called)
-	Now    func() time.Time
-	speed  float64 // of Now against the timers, for tests. 0: the same
+	// Marked is told what happened to runs and steps, for traces and queries. It must not block.
+	Marked func(l []*Milestone)
+	// Counted is told every workflows.metrics.interval how much is in progress. It must not block.
+	Counted func(project, env string, at time.Time, l []Reading)
+	Now     func() time.Time
+	speed   float64 // of Now against the timers, for tests. 0: the same
 }
 
 // Called is one request to an app: a span of the run's trace.
 type Called struct {
 	Place
-	Run, Workflow   string
-	Step            string // the one that ran. "": only the code between the steps did
-	Attempt         int
-	TraceID, SpanID string
-	Start, End      time.Time
-	Err             error
-}
-
-// TraceID is the trace of a run. Every request of the run is a span there, however long it takes.
-func TraceID(run string) string {
-	h := sha256.Sum256([]byte("kild/workflows/" + run))
-	return hex.EncodeToString(h[:16])
+	Run, Workflow             string
+	Step                      string // the one that ran. "": only the code between the steps did
+	Attempt                   int
+	TraceID, SpanID, ParentID string
+	Start, End                time.Time
+	Err                       error
 }
 
 // Engine runs the workflows of all projects.
@@ -205,6 +201,12 @@ func New(o Options) *Engine {
 	if o.Called == nil {
 		o.Called = func(Called) {}
 	}
+	if o.Marked == nil {
+		o.Marked = func([]*Milestone) {}
+	}
+	if o.Counted == nil {
+		o.Counted = func(string, string, time.Time, []Reading) {}
+	}
 	e := &Engine{o: o, units: map[[2]string]*unit{}, homes: map[string]string{}, stopping: make(chan struct{}),
 		places: places{held: map[string]int{}}, small: newMemory(), large: newMemory()}
 	e.calls, e.cut = context.WithCancel(context.Background())
@@ -221,7 +223,7 @@ func (e *Engine) Run(ctx context.Context) {
 	for _, project := range e.o.DB.Projects(File) {
 		e.all(project)
 	}
-	<-ctx.Done()
+	e.measure(ctx)
 	e.mu.Lock()
 	close(e.stopping)
 	e.mu.Unlock()
@@ -237,6 +239,7 @@ func (e *Engine) Run(ctx context.Context) {
 		<-done
 	}
 	e.cut()
+	e.count(ctx, e.o.Now())
 }
 
 func (e *Engine) stops() bool {
@@ -270,6 +273,7 @@ func (e *Engine) at(project, env string) *unit {
 	if u == nil {
 		u = &unit{e: e, project: project, env: env, file: fileOf(env), wake: make(chan struct{}, 1), lanes: map[string]*lane{}, busy: map[item]*flight{},
 			current: map[string]string{}, asks: map[string]*asking{}, saidAt: map[string]time.Time{}, problems: map[string]problem{}, dirty: map[string]struct{}{}}
+		u.meter.since, u.meter.stale = e.o.Now(), true
 		e.units[k] = u
 		if !e.stops() {
 			e.wg.Add(1)
@@ -365,6 +369,7 @@ type unit struct {
 	flushAt   time.Time
 	timer     *time.Timer
 	passes    int // the loop made, for tests that wait for one
+	meter     meter
 }
 
 // limits are the settings of an environment.
@@ -373,7 +378,8 @@ type limits struct {
 	timeout, maxTimeout, backoff, backoffMax, patience, maxSleep time.Duration
 	eventKeep, retention, versionAge                             time.Duration
 	onGone                                                       string
-	keepWaiting, traces                                          bool
+	keepWaiting, traces, counts                                  bool
+	sample, traceSteps, countSteps                               int
 }
 
 func (u *unit) limits() *limits {
@@ -386,7 +392,7 @@ func (u *unit) limits() *limits {
 	cfg, c := u.e.o.Config, u.e.o.Chain(u.project, u.env)
 	l = &limits{concurrency: SetConcurrency.Get(cfg, c), retries: SetRetries.Get(cfg, c), maxResult: SetMaxResult.Get(cfg, c), maxState: SetMaxState.Get(cfg, c), maxSteps: SetMaxSteps.Get(cfg, c),
 		timeout: SetTimeout.Get(cfg, c), maxTimeout: SetMaxTimeout.Get(cfg, c), backoff: SetBackoff.Get(cfg, c), backoffMax: SetBackoffMax.Get(cfg, c), patience: SetPatience.Get(cfg, c),
-		maxSleep: SetMaxSleep.Get(cfg, c), eventKeep: SetEventKeep.Get(cfg, c), retention: SetRetention.Get(cfg, c), traces: SetTraces.Get(cfg, c),
+		maxSleep: SetMaxSleep.Get(cfg, c), eventKeep: SetEventKeep.Get(cfg, c), retention: SetRetention.Get(cfg, c), traces: SetTraces.Get(cfg, c), sample: SetTraceSample.Get(cfg, c), traceSteps: SetTraceSteps.Get(cfg, c), counts: SetCounts.Get(cfg, c), countSteps: SetCountSteps.Get(cfg, c),
 		onGone: SetOnGone.Get(cfg, c), versionAge: SetVersionAge.Get(cfg, c), keepWaiting: SetKeepWaiting.Get(cfg, c)}
 	u.mu.Lock()
 	if u.changes == n { // else they may be the ones from before the change
@@ -509,8 +515,12 @@ func (u *unit) once(tight bool, fn func(t *tx) error) error {
 		return fn(t)
 	})
 	if err == nil && len(t.changed) > 0 {
+		u.meter.changed()
 		u.tell(t.changed)
 		u.poke()
+	}
+	if err == nil && len(t.marks) > 0 {
+		u.e.o.Marked(t.marks)
 	}
 	return err
 }

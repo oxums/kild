@@ -1,6 +1,7 @@
 package workflows
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -206,6 +207,8 @@ type Detail struct {
 	Workflow string `json:"workflow,omitempty"` // start, call
 	Service  string `json:"service,omitempty"`
 	Run      string `json:"run,omitempty"` // start, call: the one it started
+	// Life is set when a retry opens a step again that was left out: its span is the one it had (StepSpan).
+	Life *int64 `json:"life,omitempty"`
 }
 
 // Try is one failed try of a step.
@@ -232,6 +235,8 @@ type step struct {
 	Tries               sql.NullString
 	Late                bool
 	detail              string
+	over                int64 // when it was over, if that is not when it is stored
+	told                bool  // and its end was told then
 }
 
 const stepCols = `run, pos, id, kind, state, base, seq, attempt, retries, timeout, due, detail, asked, began, ended, taken, result, error, tries, late`
@@ -290,6 +295,7 @@ type tx struct {
 	cur     *run  // the run whose answer is being stored. What it does to others may come back to it
 	tight   bool  // there is nothing old left to delete for something new
 	batch   int64 // bytes to delete at once, if less than mostBytes
+	marks   []*Milestone
 }
 
 func (t *tx) exec(q string, args ...any) error {
@@ -369,6 +375,7 @@ func (t *tx) try(id string, fn func() error) error {
 	if t.cur != nil {
 		was = *t.cur
 	}
+	marks := len(t.marks)
 	if err := t.exec(`SAVEPOINT one`); err != nil {
 		return err
 	}
@@ -382,6 +389,7 @@ func (t *tx) try(id string, fn func() error) error {
 	if t.cur != nil {
 		*t.cur = was
 	}
+	t.marks = t.marks[:marks]
 	if err := errors.Join(t.exec(`ROLLBACK TO one`), t.exec(`RELEASE one`)); err != nil {
 		return err
 	}
@@ -460,6 +468,7 @@ func (t *tx) start(b begin) (id string, created bool, err error) {
 		r.Seq, r.Seen, r.Steps, r.Bytes, r.Attempt, r.Announce, r.Due, r.Created, r.Began, r.Created, r.Ended, r.Result, r.Error, r.Told, r.Retried); err != nil {
 		return "", false, err
 	}
+	t.mark(r, RunStarted, t.now, nil)
 	return r.ID, true, t.save(r)
 }
 
@@ -779,6 +788,7 @@ type sent struct {
 	deployment string
 	bound      bool // this request bound the run to the deployment, and nothing has run in it before
 	at         int64
+	retried    int64 // of the run
 	asked      int64 // when its step was asked for: a step that was taken back and asked for again is another one
 }
 
@@ -914,6 +924,7 @@ func (t *tx) worked(r *run, s *step, q sent, a *Asked) error {
 		return t.finish(r, s, StepFailed, nil, e)
 	}
 	s.Due = sql.NullInt64{Int64: t.now + t.u.limits().wait(s.Attempt, a.RetryAfterMs), Valid: true}
+	t.markStep(r, s, StepRetried, e)
 	return t.updateStep(s)
 }
 
@@ -933,7 +944,7 @@ func (t *tx) finishJSON(r *run, s *step, v any) error {
 // finish gives a step its result, once. The function goes on with it.
 func (t *tx) finish(r *run, s *step, state string, result []byte, e *Error) error {
 	r.Seq++
-	s.State, s.Seq, s.Result, s.Ended, s.Due = state, r.Seq, result, t.now, sql.NullInt64{}
+	s.State, s.Seq, s.Result, s.Ended, s.Due = state, r.Seq, result, cmp.Or(s.over, t.now), sql.NullInt64{}
 	s.Error = sql.NullString{}
 	r.Bytes += int64(len(result))
 	if e != nil {
@@ -949,6 +960,9 @@ func (t *tx) finish(r *run, s *step, state string, result []byte, e *Error) erro
 	}
 	if err := t.updateStep(s); err != nil {
 		return err
+	}
+	if !s.told {
+		t.markStep(r, s, StepEnded, e)
 	}
 	if max := t.u.limits().maxState; r.Bytes > int64(max) && !r.over() {
 		return t.fail(r, &Error{Name: "WorkflowError", Code: "run_too_large", Step: s.ID,
@@ -967,6 +981,7 @@ func (t *tx) answered(r *run, q sent, a *Answer) error {
 	}
 	if r.Began == 0 {
 		r.Began = q.at
+		t.mark(r, RunBegan, q.at, nil)
 	}
 	switch a.Status {
 	case 200:
@@ -1071,6 +1086,7 @@ func (t *tx) ran(r *run, q sent, a *Answer) error {
 		if err := t.insertStep(s); err != nil {
 			return err
 		}
+		t.markLate(r, s)
 	}
 	return t.save(r)
 }
@@ -1117,6 +1133,7 @@ func (t *tx) answeredStep(r *run, pos int, q sent, a *Answer) error {
 			s.Began = q.at
 		}
 		t.changed[r.ID] = struct{}{}
+		t.markLate(r, s)
 		return t.updateStep(s)
 	}
 	if s.State != StepOpen || r.over() {
@@ -1174,8 +1191,16 @@ func (t *tx) end(r *run, st Status, reason string, e *Error) error {
 	if err != nil {
 		return err
 	}
+	if err := t.markSkipped(r); err != nil {
+		return err
+	}
 	if err := t.exec(`UPDATE steps SET state = 'skipped', due = NULL, ended = ? WHERE run = ? AND state = 'open'`, t.now, r.ID); err != nil {
 		return err
+	}
+	if m := t.mark(r, RunEnded, t.now, e); m != nil {
+		if m.Slept, err = t.slept(r.ID); err != nil {
+			return err
+		}
 	}
 	if err := t.save(r); err != nil {
 		return err

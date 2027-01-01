@@ -528,7 +528,7 @@ const mcpInstructions = "Kild is a self-hosted platform: projects hold environme
 // mcpCuratedInstructions follow mcpInstructions in curated mode.
 const mcpCuratedInstructions = " Start with list-projects and get-environment-view (services, their state and ids). After a deploy, check-deployment waits for it " +
 	"and explains a failure with the fix. Logs: resource-logs for one service, search-project-logs across a project, query-telemetry for kQL, Kild's query " +
-	"language (get-telemetry-query-schema first; several graphs in one query: metric cpu ; metric memory). For anything else (domains, databases, backups, volumes, sandboxes, functions, cron…) find the operation with " +
+	"language (get-telemetry-query-schema first; several graphs in one query: metric cpu ; metric memory; durable workflows have ready names: failed_workflows by workflow). For anything else (domains, databases, backups, volumes, sandboxes, functions, cron…) find the operation with " +
 	"search-operations and run it with call-operation. Lists are cut to fit: narrow them with filters rather than paging through everything."
 
 var mcpParams = []string{"project", "read_only", "tools", "groups", "options"}

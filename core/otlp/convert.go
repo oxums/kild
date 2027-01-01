@@ -233,6 +233,9 @@ func (l Limits) Metrics(c Claims, rms []*metricspb.ResourceMetrics) []*telemetry
 		delete(base, telemetry.KeyStream)
 		for _, sm := range rm.ScopeMetrics {
 			for _, m := range sm.Metrics {
+				if strings.HasPrefix(m.Name, "kild_workflow_") {
+					continue // what workflows do is counted by Kild, not told by an app
+				}
 				add := func(name string, attrs []*commonpb.KeyValue, t uint64, v float64, extra ...string) {
 					if math.IsNaN(v) || math.IsInf(v, 0) {
 						return

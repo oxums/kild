@@ -32,6 +32,7 @@ import (
 	"github.com/lu2000luk/kild/core/issues"
 	"github.com/lu2000luk/kild/core/monitors"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/telemetry/query"
 	"github.com/lu2000luk/kild/core/vars"
 	"github.com/lu2000luk/kild/core/workflows"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
@@ -470,7 +471,7 @@ func (r *mentionReader) trace(ctx context.Context, m *assistant.Mention) bool {
 	if err != nil {
 		return connect.CodeOf(err) != connect.CodeNotFound
 	}
-	spans := slices.DeleteFunc(slices.Clone(res.Msg.Spans), func(sp *telemetryv1.Span) bool { return sp.Labels["project"] != m.ProjectID })
+	spans := query.Merge(slices.DeleteFunc(res.Msg.Spans, func(sp *telemetryv1.Span) bool { return sp.Labels["project"] != m.ProjectID }))
 	if len(spans) == 0 {
 		return false
 	}
@@ -481,15 +482,22 @@ func (r *mentionReader) trace(ctx context.Context, m *assistant.Mention) bool {
 		}
 		failed = failed || sp.Error
 	}
+	if root.Labels[query.LabelRun] != "" {
+		failed = root.Error
+	}
 	m.Name = clip(firstNonEmpty(oneLine(root.Name), m.Name), 200)
 	m.EnvironmentID, m.ResourceID = root.Labels["environment"], root.Labels["service"]
-	m.Summary = traceSummary(root.Service, root.DurationUs, len(spans), failed)
+	m.Summary = traceSummary(root.Service, root.DurationUs, len(spans), failed, query.Pending(root))
 	r.place(ctx, m)
 	return true
 }
 
-func traceSummary(service string, us int64, spans int, failed bool) string {
-	out := fmt.Sprintf("%s, %.1f ms, %d spans", oneLine(service), float64(us)/1000, spans)
+func traceSummary(service string, us int64, spans int, failed, runs bool) string {
+	took := fmt.Sprintf("%.1f ms", float64(us)/1000)
+	if runs {
+		took = "in progress"
+	}
+	out := fmt.Sprintf("%s, %s, %d spans", oneLine(service), took, spans)
 	if failed {
 		out += ", failed"
 	}
@@ -782,7 +790,7 @@ func (s *Server) mentionTraces(ctx context.Context, pr *domain.Project, envID, q
 	out := []*assistant.Mention{}
 	for _, t := range res.Msg.Traces {
 		out = append(out, &assistant.Mention{Kind: assistant.MentionTrace, ID: t.TraceId, Name: clip(firstNonEmpty(oneLine(t.RootName), "Trace "+t.TraceId), 200), ProjectID: pr.ID, Project: pr.Name,
-			EnvironmentID: t.Labels["environment"], ResourceID: t.Labels["service"], Summary: traceSummary(t.Service, t.DurationUs, int(t.Spans), t.Error)})
+			EnvironmentID: t.Labels["environment"], ResourceID: t.Labels["service"], Summary: traceSummary(t.Service, t.DurationUs, int(t.Spans), t.Error, t.Labels[query.LabelPending] != "")})
 	}
 	return out, nil
 }

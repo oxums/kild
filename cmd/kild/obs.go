@@ -21,12 +21,19 @@ type cliTrace struct {
 	Spans                                  int
 	Error                                  bool
 	Services                               []string
+	Run                                    *cliTraceRun
+}
+
+// cliTraceRun is the run of a workflow that a trace shows.
+type cliTraceRun struct {
+	ID, Workflow, Status string
+	Running              bool
 }
 
 type cliSpan struct {
 	SpanID, ParentSpanID, Name, Service, Kind, StatusMessage string
 	StartUs, DurationUs                                      int64
-	Error                                                    bool
+	Error, Running                                           bool
 	Attributes                                               map[string]string
 }
 
@@ -36,6 +43,9 @@ func usDur(us int64) string {
 		return fmt.Sprintf("%dµs", us)
 	case us < 1_000_000:
 		return fmt.Sprintf("%.1fms", float64(us)/1000)
+	}
+	if us >= 60e6 { // runs of workflows last hours and days
+		return workflowTime(time.Duration(us) * time.Microsecond)
 	}
 	return fmt.Sprintf("%.2fs", float64(us)/1e6)
 }
@@ -72,19 +82,21 @@ func waterfall(spans []cliSpan) ([]cliSpan, []int) {
 }
 
 func init() {
-	var project, q, since, minDur string
+	var project, q, since, minDur, workflow string
 	var errorsOnly bool
 	var limit int
 	traces := &cobra.Command{
 		Use:   "traces [service]",
-		Short: "Search traces sent by your services over OpenTelemetry",
+		Short: "Search traces: requests of your services, and runs of workflows",
 		Long: `Traces come from OpenTelemetry SDKs in your services: every deployment gets
 OTEL_EXPORTER_OTLP_ENDPOINT and the other OTEL_* variables, so an instrumented app
-reports with no setup. The filter is Kild's syntax over spans: name=GET,
+reports with no setup. Every run of a durable workflow is a trace too, without
+OpenTelemetry in the app. The filter is Kild's syntax over spans: name=GET,
 @http.route=/orders, status=error, kind=server, or words in the span name.`,
 		Example: `  kild traces                         # recent traces of the linked project
   kild traces web --errors --since 6h
   kild traces -q '@http.route=/orders' --min 250ms
+  kild traces --workflow order        # its runs, also those in progress; '*' for all workflows
   kild traces show 4bf92f3577b34da6a3ce929d0e0e4736`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -103,6 +115,9 @@ reports with no setup. The filter is Kild's syntax over spans: name=GET,
 					return err
 				}
 				v.Set("service", s.id)
+			}
+			if workflow != "" {
+				v.Set("workflow", workflow)
 			}
 			if errorsOnly {
 				v.Set("errors", "true")
@@ -138,14 +153,22 @@ reports with no setup. The filter is Kild's syntax over spans: name=GET,
 				if t.Error {
 					g = gFail
 				}
+				run := ""
+				if t.Run != nil {
+					run = stdout.dot() + "run " + t.Run.ID
+					if t.Run.Running {
+						g, run = gInfo, stdout.dot()+t.Run.Status+run
+					}
+				}
 				stdout.step(time.UnixMilli(t.StartMs).Local().Format("15:04:05"), g, fmt.Sprintf("%-9s %s", usDur(t.DurationUs), stdout.paint(rBold, t.RootName))+
-					stdout.paint(rDim, stdout.dot()+strings.Join(t.Services, ",")+stdout.dot()+strconv.Itoa(t.Spans)+" spans"+stdout.dot()+t.TraceID))
+					stdout.paint(rDim, stdout.dot()+strings.Join(t.Services, ",")+stdout.dot()+strconv.Itoa(t.Spans)+" spans"+run+stdout.dot()+t.TraceID))
 			}
 			return nil
 		}}
 	f := traces.Flags()
 	f.StringVar(&project, "project", "", "project id (default: the linked project)")
 	f.StringVarP(&q, "query", "q", "", "span filter, e.g. '@http.route=/orders status=error'")
+	f.StringVar(&workflow, "workflow", "", "only runs of this workflow ('*' for all workflows)")
 	f.BoolVar(&errorsOnly, "errors", false, "only traces with a failed span")
 	f.StringVar(&minDur, "min", "", "only traces with a span at least this long, e.g. 250ms")
 	f.StringVar(&since, "since", "", "how far back, e.g. 6h (default: traces.search.default_range)")
@@ -185,6 +208,9 @@ reports with no setup. The filter is Kild's syntax over spans: name=GET,
 				}
 				name := strings.Repeat("  ", depth[i]) + s.Name
 				line := fmt.Sprintf("%-40.40s %-9s %s", name, usDur(s.DurationUs), stdout.paint(map[bool]role{true: rRed, false: rAccent}[s.Error], fmt.Sprintf("%-*s", width, bar)))
+				if s.Running {
+					line += stdout.paint(rDim, stdout.dot()+"goes on")
+				}
 				if s.Error && s.StatusMessage != "" {
 					line += stdout.paint(rDim, stdout.dot()+s.StatusMessage)
 				}

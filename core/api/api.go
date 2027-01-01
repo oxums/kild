@@ -435,6 +435,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		s.iex.Stop()
 	}
 	s.wg.Wait()
+	if s.obs != nil && s.obs.pipe != nil {
+		s.obs.pipe.Last() // what ended while Kild stopped: a step that was let finish, and its run
+	}
 	if s.compIndex != nil {
 		s.compIndex.Stop()
 	}

@@ -282,9 +282,13 @@ func (s *store) SearchTraces(ctx context.Context, req *connect.Request[telemetry
 			ids = append(ids, strconv.Quote(h["trace_id"]))
 		}
 	}
-	// 2: every span of those traces, summarized here.
-	rows, err := s.spanRows(ctx, tc, url.Values{"query": {"trace_id:in(" + strings.Join(ids, ",") + ")"}, "start": {s.traceWindow()},
-		"end": {rfc(time.Now().Add(time.Hour).UnixNano())}, "limit": {strconv.Itoa(c.MaxTraceSpans)}})
+	// 2: the spans of those traces, summarized here. Each trace has its own share
+	// of the limit: one with thousands of spans must not push the others out.
+	in := "trace_id:in(" + strings.Join(ids, ",") + ")"
+	all := url.Values{"start": {s.traceWindow()}, "end": {rfc(time.Now().Add(time.Hour).UnixNano())}}
+	share := max(c.MaxTraceSpans/max(len(ids), 1), 100)
+	all.Set("query", in+" | sort by (start_time_unix_nano) partition by (trace_id) limit "+strconv.Itoa(share))
+	rows, err := s.spanRows(ctx, tc, all)
 	if err != nil {
 		return nil, err
 	}
@@ -293,10 +297,44 @@ func (s *store) SearchTraces(ctx context.Context, req *connect.Request[telemetry
 		sp := spanFrom(r)
 		byTrace[sp.TraceId] = append(byTrace[sp.TraceId], sp)
 	}
+	totals := map[string]map[string]string{}
 	for _, spans := range byTrace {
-		if t := f.Summarize(spans); t != nil { // past maxTraceSpans the spans that matched can be missing
-			out.Traces = append(out.Traces, t)
+		if len(spans) < share {
+			continue
 		}
+		// 3: what the spans that were not read add, for all traces at once.
+		for _, k := range []string{"project", "environment"} {
+			if v := query.LabelValue(f.Terms, k); v != "" {
+				in += " " + strconv.Quote("resource_attr:"+labelAttr+k) + ":=" + strconv.Quote(v)
+			}
+		}
+		all.Set("query", in+` | stats by (trace_id) count_uniq(span_id) as spans, max(end_time_unix_nano) as last, count() if ("status_code":="2") as failed`)
+		counted, err := s.spanRows(ctx, tc, all)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range counted {
+			totals[r["trace_id"]] = r
+		}
+		break
+	}
+	for id, spans := range byTrace {
+		t := f.Summarize(spans)
+		if t == nil { // past its share the spans of this project can be missing
+			continue
+		}
+		if more := totals[id]; more != nil && len(spans) >= share {
+			if n, err := strconv.ParseUint(more["spans"], 10, 32); err == nil {
+				t.Spans = uint32(n)
+			}
+			if last, err := strconv.ParseInt(more["last"], 10, 64); err == nil {
+				t.DurationUs = max(t.DurationUs, last/1000-t.StartMs*1000)
+			}
+			if t.Labels[query.LabelStatus] == "" { // a run has failed when the run did, not one try of a step
+				t.Error = t.Error || more["failed"] != "0"
+			}
+		}
+		out.Traces = append(out.Traces, t)
 	}
 	sort.Slice(out.Traces, func(i, j int) bool {
 		a, b := out.Traces[i], out.Traces[j]

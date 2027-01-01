@@ -483,7 +483,7 @@ function SetupDialog({ project, tool, tools, onTool, onClose }: { project: { id:
               items={tools.map((x) => ({ value: x.id, label: x.name, icon: <ToolLogo id={x.id} name={x.name} />, hint: x.enabled ? undefined : "off" }))}
               className="w-52 shrink-0"
             />
-            {t.dockerfile && <Snippet label="In a Dockerfile" note="Railpack and Nixpacks builds mount what they know by themselves." text={t.dockerfile.replace(/(?<!^RUN) (?=--mount=)/g, " \\\n  ")} what="Dockerfile line" />}
+            {t.dockerfile && <Snippet label="In a Dockerfile" note="Railpack and Nixpacks builds mount what they know by themselves." text={t.dockerfile.replace(/(--mount=\S+) /g, "$1 \\\n  ")} what="Dockerfile line" />}
             {t.command && <Snippet label="On another machine or CI" note="The folder is filled before the command and kept after it." text={runCommand(t.command, project.id)} what="command" />}
             {t.remote && <RemoteSetup project={project} t={t} open={tool !== null} />}
             {!t.enabled && <p className="text-2xs text-fg-subtle">This tool is off for the project, so nothing is kept now.</p>}

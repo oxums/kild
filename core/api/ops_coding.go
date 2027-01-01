@@ -335,6 +335,7 @@ func (s *Server) registerCoding() {
 
 	huma.Register(s.api, huma.Operation{OperationID: "list-coding-access", Method: http.MethodGet, Path: "/v1/coding-tasks/{id}/access", Tags: tags,
 		Summary: "List the hosts a coding task asked for", Description: "A limited sandbox (coding.egress.enforce) reaches the hosts in coding.egress.allow. For another one its task asks, and waits (state asking) until somebody answers. " +
+			"With coding.access.mode set to model, a model looks first (checking) and leaves to a person what it does not allow. " +
 			"Live: coding.access.asked and coding.access.answered on env.<id>, each with all of the task's questions."},
 		func(ctx context.Context, in *idPath) (*struct{ Body CodingAccess }, error) {
 			p, err := me(ctx)
@@ -356,12 +357,13 @@ func (s *Server) registerCoding() {
 		ID    string `path:"id"`
 		AskID string `path:"askId"`
 		Body  struct {
-			Answer string `json:"answer" enum:"allow,deny,always" doc:"allow: this one host, for this task. always: for every coding task of the project, by adding it to the project's coding.egress.allow."`
+			Answer string `json:"answer" enum:"allow,deny,always,revoke" doc:"allow: this one host, for this task. always: for every coding task of the project, by adding it to the project's coding.egress.allow. revoke: takes back what was allowed for this task."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "answer-coding-access", Method: http.MethodPost, Path: "/v1/coding-tasks/{id}/access/{askId}", Tags: tags,
 		Summary: "Allow or deny a host", Description: "The sandbox reaches an allowed host at once, by any path and only at public addresses, and the agent goes on by itself. The first answer counts: 409 says who gave it. " +
-			"allow and deny need the editor role. always needs the right to change coding.egress.allow of the project."},
+			"A deny also counts when a model allowed it a moment before. revoke closes an allowed host again, also for connections that are open. " +
+			"allow, deny and revoke need the editor role. always needs the right to change coding.egress.allow of the project."},
 		func(ctx context.Context, in *answerAccessIn) (*struct{ Body *coding.AccessAsk }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -382,10 +384,13 @@ func (s *Server) registerCoding() {
 			})
 			if a != nil { // also when the project's list did not change: the task has it
 				did := in.Body.Answer
-				if did == coding.AnswerAlways && !a.Always {
+				switch {
+				case a.TakenBack:
+					did = coding.AnswerRevoke
+				case did == coding.AnswerAlways && !a.Always:
 					did = coding.AnswerAllow
 				}
-				s.auditAccess(ctx, "coding.access."+did, t.ID, t.Title, env.ProjectID, map[string]any{"environmentId": env.ID, "kind": "coding", "askId": a.ID, "host": a.Host, "command": a.Command, "reason": a.Reason})
+				s.auditAccess(ctx, "coding.access."+did, t.ID, t.Title, env.ProjectID, a.Audit(env.ID))
 			}
 			if err != nil {
 				return nil, s.fail(err)

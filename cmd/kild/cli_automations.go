@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -139,29 +140,63 @@ type apiAccess struct {
 }
 
 type apiAsk struct {
-	ID      string `json:"id"`
-	Host    string `json:"host"`
-	Command string `json:"command"`
-	Reason  string `json:"reason"`
-	State   string `json:"state"`
-	Why     string `json:"why"`
-	Always  bool   `json:"always"`
-	ByName  string `json:"byName"`
+	ID        string `json:"id"`
+	Host      string `json:"host"`
+	Command   string `json:"command"`
+	Reason    string `json:"reason"`
+	State     string `json:"state"`
+	Why       string `json:"why"`
+	Always    bool   `json:"always"`
+	ByName    string `json:"byName"`
+	Checking  bool   `json:"checking"`
+	Model     string `json:"model"`
+	ModelSaid string `json:"modelSaid"`
+	ByModel   bool   `json:"byModel"`
+	TakenBack bool   `json:"takenBack"`
 }
 
+func (a apiAccess) which(is func(q apiAsk) bool) []apiAsk {
+	return slices.DeleteFunc(slices.Clone(a.Items), func(q apiAsk) bool { return !is(q) })
+}
+
+// waiting can be answered, and a person has to answer asks: no model looks at those.
 func (a apiAccess) waiting() []apiAsk {
-	return slices.DeleteFunc(slices.Clone(a.Items), func(q apiAsk) bool { return q.State != "waiting" })
+	return a.which(func(q apiAsk) bool { return q.State == "waiting" })
+}
+func (a apiAccess) asks() []apiAsk {
+	return a.which(func(q apiAsk) bool { return q.State == "waiting" && !q.Checking })
+}
+
+// said is the model's word on it, in quotes: a stranger's text may have steered it.
+func (q apiAsk) said() string {
+	switch said := oneLine(q.ModelSaid, 300); {
+	case said == "":
+		return ""
+	case q.Model == "":
+		return said
+	default:
+		return oneLine(q.Model, 80) + ": " + strconv.Quote(said)
+	}
 }
 
 // says is what became of a question, in a line.
 func (q apiAsk) says() (glyph, string) {
 	host, by := oneLine(q.Host, 260), ""
-	if q.ByName != "" {
+	if q.ByModel && !q.TakenBack {
+		by = ", by " + q.said()
+	} else if q.ByName != "" {
 		by = ", by " + oneLine(q.ByName, 80)
 	}
 	switch q.State {
 	case "waiting":
-		return gWarn, host + stdout.paint(rDim, stdout.dot()+oneLine(firstNonEmpty(q.Command, q.Reason), 160))
+		more := oneLine(firstNonEmpty(q.Command, q.Reason), 160)
+		if q.Checking {
+			return gActive, host + stdout.paint(rDim, stdout.dot()+"a model decides"+stdout.dot()+more)
+		}
+		if said := q.said(); said != "" {
+			more += stdout.dot() + said
+		}
+		return gWarn, host + stdout.paint(rDim, stdout.dot()+more)
 	case "allowed":
 		line := "Allowed " + host
 		if q.Always {
@@ -169,6 +204,9 @@ func (q apiAsk) says() (glyph, string) {
 		}
 		return gOK, line + by
 	case "denied":
+		if q.TakenBack {
+			return gDone, "Taken back: " + host + by
+		}
 		return gDone, "Not allowed: " + host + by
 	case "refused":
 		return gDone, "Not allowed: " + host + stdout.paint(rDim, stdout.dot()+oneLine(q.Why, 300))
@@ -396,7 +434,7 @@ func followTask(ctx context.Context, c *apiClient, id string, poll time.Duration
 		if over {
 			return &v.Task, nil
 		}
-		if open := v.Access.waiting(); v.Task.State == "asking" && len(open) > 0 {
+		if open := v.Access.asks(); v.Task.State == "asking" && len(open) > 0 {
 			if err := askHost(ctx, c, id, open[0], v.Access.MayAlways); err != nil {
 				return nil, err
 			}
@@ -410,6 +448,9 @@ func followTask(ctx context.Context, c *apiClient, id string, poll time.Duration
 		}
 	}
 }
+
+// revocable is open. One that is still on the list of all tasks has to be taken off that first, and the server says so.
+func revocable(q apiAsk) bool { return q.State == "allowed" }
 
 func taskAskPath(task, ask string) string {
 	path := "/v1/coding-tasks/" + url.PathEscape(task) + "/access"
@@ -430,6 +471,9 @@ func askHost(ctx context.Context, c *apiClient, task string, q apiAsk, always bo
 	stderr.step("asks", gWarn, "It wants to reach "+oneLine(q.Host, 260))
 	if why := firstNonEmpty(q.Command, q.Reason); why != "" {
 		stderr.note("", oneLine(why, 600))
+	}
+	if said := q.said(); said != "" {
+		stderr.note("", said)
 	}
 	choices := []choice{{key: "deny", label: "Don't allow"}, {key: "allow", label: "Allow", hint: "this host, for this task"}}
 	if always {
@@ -1391,7 +1435,8 @@ it with kild agent task show <task> --json and pass its hold.digest back.`,
 	access := &cobra.Command{
 		Use: "access <task>", Short: "Hosts a coding task asked for",
 		Long: `The sandbox of a coding task reaches the hosts in coding.egress.allow. For another one the
-agent asks, and waits until somebody answers: kild agent task allow, or deny.`,
+agent asks, and waits until somebody answers: kild agent task allow, or deny. With
+coding.access.mode set to model, a model decides first, and its reason stands here.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := newClient(cmd, true)
@@ -1417,10 +1462,13 @@ agent asks, and waits until somebody answers: kild agent task allow, or deny.`,
 			if open := v.waiting(); len(open) > 0 {
 				stdout.note("", "Allow one: kild agent task allow "+args[0]+" "+open[0].Host)
 			}
+			if mine := v.which(revocable); len(mine) > 0 {
+				stdout.note("", "Take one back: kild agent task revoke "+args[0]+" "+mine[0].Host)
+			}
 			return nil
 		},
 	}
-	// answers makes the commands that answer: about the hosts that are named, or the only one that waits.
+	// answers makes the commands that answer: about the hosts that are named, or the only one there is to answer.
 	answers := func(use, short, long, answer string) *cobra.Command {
 		var always bool
 		cmd := &cobra.Command{Use: use + " <task> [host…]", Short: short, Long: long, Args: cobra.MinimumNArgs(1)}
@@ -1438,7 +1486,12 @@ agent asks, and waits until somebody answers: kild agent task allow, or deny.`,
 			}
 			open := v.waiting()
 			hosts := args[1:]
+			if answer == "revoke" {
+				open = v.which(revocable)
+			}
 			switch {
+			case len(open) == 0 && answer == "revoke":
+				return &cliError{What: "Nothing to take back", Why: "Nothing that this task asked for is open.", Fix: "See what it asked for:", Cmd: "kild agent task access " + args[0], Code: "conflict"}
 			case len(open) == 0:
 				return &cliError{What: "Nothing waits for an answer", Why: "This task asks for no host now.", Fix: "See what it asked for:", Cmd: "kild agent task access " + args[0], Code: "conflict"}
 			case len(hosts) == 0 && len(open) > 1:
@@ -1446,14 +1499,16 @@ agent asks, and waits until somebody answers: kild agent task allow, or deny.`,
 				for i, q := range open {
 					names[i] = q.Host
 				}
-				return &cliError{What: "Which host?", Why: "It asks for " + strings.Join(names, ", ") + ".", Fix: "Name it:", Cmd: "kild agent task " + use + " " + args[0] + " " + names[0], Code: "input_required"}
+				return &cliError{What: "Which host?", Why: "There are " + strings.Join(names, ", ") + ".", Fix: "Name it:", Cmd: "kild agent task " + use + " " + args[0] + " " + names[0], Code: "input_required"}
 			case len(hosts) == 0:
 				hosts = []string{open[0].Host}
 			}
 			said := []*apiAsk{}
 			for _, host := range hosts {
 				i := slices.IndexFunc(open, func(q apiAsk) bool { return strings.EqualFold(q.Host, host) })
-				if i < 0 {
+				if i < 0 && answer == "revoke" {
+					return &cliError{What: oneLine(host, 260) + " was not allowed for this task", Why: "Only a host that the task asked for and that is open can be taken back.", Fix: "See what it asked for:", Cmd: "kild agent task access " + args[0], Code: "not_found"}
+				} else if i < 0 {
 					return &cliError{What: "It does not ask for " + oneLine(host, 260), Why: "Only what waits can be answered.", Fix: "See what it asks for:", Cmd: "kild agent task access " + args[0], Code: "not_found"}
 				}
 				how := answer
@@ -1496,6 +1551,10 @@ agent asks, and waits until somebody answers: kild agent task allow, or deny.`,
 host it is the one that waits. --always is for the whole project, and needs the right to
 change coding.egress.allow. The project then has a copy of the whole list.`, "allow"),
 		answers("deny", "Tell a coding task to do without a host", `The agent goes on without the host. It may ask again after your next message.`, "deny"),
+		answers("revoke", "Take back a host that a coding task was allowed", `The host is shut at once, also for connections that are open. It does not matter whether a
+person or a model had allowed it (coding.access.mode). A model decides about no other host
+of the task after you took back what one had allowed. One that is on the list of all tasks
+(coding.egress.allow) is taken off that first.`, "revoke"),
 		cancel,
 	} {
 		task.AddCommand(verb(c))

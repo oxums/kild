@@ -118,7 +118,7 @@ func TestCodingAccessRights(t *testing.T) {
 
 	const path = "/v1/coding-tasks/code_1"
 	say := func(how string) any { return map[string]any{"answer": how} }
-	for _, how := range []string{"allow", "deny", "always"} {
+	for _, how := range []string{"allow", "deny", "always", "revoke"} {
 		viewer.fails(403, "", "POST", path+"/access/ask_1", say(how))
 		stranger.fails(404, "", "POST", path+"/access/ask_1", say(how))
 	}
@@ -169,6 +169,29 @@ func TestCodingAccessRights(t *testing.T) {
 	for action, n := range map[string]int{"allow": 1, "deny": 1, "always": 1} {
 		if l := owner.audited("action=coding.access." + action); len(l) != n {
 			t.Errorf("%s stands %d times in the audit log", action, len(l))
+		}
+	}
+	// Who may answer may take back what anybody allowed, and nobody else may. What a model may decide is an admin's to say.
+	for _, c := range []*client{viewer, stranger} {
+		if f := c.fails(map[*client]int{viewer: 403, stranger: 404}[c], "", "POST", path+"/access/ask_1", say("revoke")); f.Status == 409 {
+			t.Error("who may not answer is told what is open")
+		}
+	}
+	if editor.ok("POST", path+"/access/ask_1", say("revoke"), &said); said.State != coding.AccessDenied || !said.TakenBack {
+		t.Errorf("%+v", said)
+	}
+	editor.fails(409, "conflict", "POST", path+"/access/ask_1", say("revoke"))
+	if l := owner.audited("action=coding.access.revoke"); len(l) != 1 {
+		t.Errorf("taken back stands %d times in the audit log", len(l))
+	}
+	manager, _ := h.member(owner, p, "max@example.com", domain.ProjectOwner)
+	for _, key := range []string{"mode", "instance", "model", "instructions", "model_max"} {
+		at, v := "/v1/config/project/coding.access."+key+"?id="+p.Project.ID, map[string]any{"value": map[string]any{"mode": "model", "model_max": 9}[key]}
+		if v["value"] == nil {
+			v["value"] = "x"
+		}
+		for _, c := range []*client{viewer, editor, manager} {
+			c.fails(403, "", "PUT", at, v)
 		}
 	}
 	// An agent over MCP can list the questions of its own sandbox, and answer none.

@@ -622,6 +622,14 @@ export const router = createRouter({
   scrollRestoration: true,
 });
 
+// A page that is being left still hears its last click, effect or timer. What it writes into its address then would take
+// the ids from the new one (/p/undefined/…) or pull the person back, so it is dropped.
+const navigate = router.navigate;
+router.navigate = (o) => {
+  const left = o.from && !o.to && !o.href && !router.getMatchedRoutes(router.latestLocation.pathname)[0].some((r) => r.fullPath === o.from);
+  return left ? Promise.resolve() : navigate(o);
+};
+
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;

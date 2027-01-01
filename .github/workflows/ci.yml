@@ -801,6 +801,8 @@ jobs:
       - name: Make, change, import, destroy
         if: matrix.part != 'provider'
         run: just test-terraform ${{ matrix.part }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # Pulumi asks GitHub for its plugins, and nobody in particular may do that 60 times an hour
 
   # Coding tasks with real releases of fx (D457), pinned by checksum: to the pull request, the next message, a stop, a
   # cancel, and a model that fails. The model is made up, behind Kild's gateway.

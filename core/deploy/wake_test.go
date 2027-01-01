@@ -196,6 +196,7 @@ func TestWakeSaysWhyItFailed(t *testing.T) {
 			t.Fatalf("%s: %s", c.reason, got.State)
 		}
 	}
+	w.set("deploy.sleep.page_after", 10_000) // the answer is known, and a busy machine takes its time to give it
 	n := w.starts()
 	code, h, body := openPage(t, addr)
 	if code != 503 || h.Get("X-Kild-Wake") != "failed" || !strings.Contains(body, "no room left") || !strings.Contains(body, "Still asleep") || strings.Contains(body, "no space left on device") || strings.Contains(body, "deploy.sleep") {

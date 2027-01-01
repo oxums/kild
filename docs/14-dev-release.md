@@ -65,6 +65,22 @@ What makes one good:
 
 Every limit is a setting: `bun web/bombadil/run.ts` lists them. On Windows it runs in a container of Docker Desktop with 2 CPUs and 3 GB, since there is no Bombadil for Windows; on Linux and macOS it needs nothing. What a browser shows with a real server behind it (the wizard, a real deployment, a shell) is not looked at by it.
 
+### Which tests are worth having
+
+A test earns its place where a mistake would be expensive and easy to make. The rule comes from every failure the project had until 2027-01-01, in CI and on the computers it is written on.
+
+The tests that found something run several real parts together and then look at a state: what is stored, who may do it, what is left behind. They failed because of:
+
+- two things at once, the order of events, or a clock that jumps
+- a crash, a restart, or work that ended halfway
+- rights, secrets, and large or hostile input from outside
+- another system: Windows, a slower machine, another version of a database or a kernel
+- two copies that different people change and that must agree
+
+The ones that never found anything give a small function written-down inputs and compare its output, encode a value field by field, compare the words of a message, compare a list with its copy, or look at one early return. When such code changes, the test is changed along with it. They are not written any more, with one exception: a small table stays when it is the only guard of a border, such as where a redirect may lead, what a token may do, or how a name is quoted for a shell.
+
+A test that has failed once is never deleted. A test that the build pages (30 to 36) name and that is not there any more went on 2027-01-01, by this rule.
+
 ## Install
 
 - A one-line script detects the distribution and architecture, verifies the checksum and signature, installs one static binary, writes two services (server and agent) for the host's init system (systemd units, or OpenRC, runit or SysVinit services, D194), creates the data directory with correct ownership, and prints the setup link.

@@ -674,6 +674,7 @@ export function MenuList({
             aria-expanded={e.kind === "submenu" ? sub?.index === i : undefined}
             aria-describedby={on && reason ? `${uid}-reason` : undefined}
             data-highlighted={on || undefined}
+            data-danger={danger || undefined}
             onPointerMove={(ev) => ev.pointerType !== "touch" && onRowMove(i, ev)}
             onPointerLeave={(ev) => {
               if (e.kind === "submenu") exitRef.current = { x: ev.clientX, y: ev.clientY };

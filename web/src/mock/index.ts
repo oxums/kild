@@ -1,12 +1,13 @@
 // The in-browser backend: `?mock=1` or an unreachable server in dev.
 // Dev hooks on window.__kildMock: drop(), resync(), goodbye(reason), crash(id?),
-// reset(), server, pitr(scene), upgrade(refusal), fixes(scene).
+// fail(rate), reset(), server, pitr(scene), upgrade(refusal), fixes(scene).
 import type { KildApi } from "@/api/api";
 import type { LiveSocket } from "@/live/socket";
 import { getSetting } from "@/settings/store";
 import { seedAiComponents } from "@/settings/ai/mock";
 import type { FixScene } from "@/fixes/mock";
 import { createMockApi } from "./api";
+import { seedRandom } from "./random";
 import { MockServer, STORAGE_KEY } from "./server";
 import { MockSocket } from "./socket";
 
@@ -20,6 +21,8 @@ export interface MockHooks {
   goodbye(reason?: string, retryAfterMs?: number): void;
   /** Crash a component (a random serving one without id). */
   crash(id?: string): void;
+  /** Lets this share of the requests fail, 0 to 1, instead of ui.mock.api_failure_rate; nothing to go back to the setting. */
+  fail(rate?: number): void;
   /** Back to the seed data (reloads the page). */
   reset(): void;
   /** Shows a state of point-in-time recovery (src/backups/pitr/mock.ts SCENES), once a database's backups were opened. */
@@ -42,10 +45,12 @@ let running: { api: KildApi; socketFactory: () => LiveSocket; server: MockServer
 
 export function startMock(): { api: KildApi; socketFactory: () => LiveSocket } {
   if (running) return running;
+  seedRandom();
+  let failing: number | undefined;
   const server = new MockServer();
   const api = createMockApi(server, {
     latency: () => [getSetting("ui.mock.latency_min"), getSetting("ui.mock.latency_max")],
-    failureRate: () => getSetting("ui.mock.api_failure_rate"),
+    failureRate: () => failing ?? getSetting("ui.mock.api_failure_rate"),
   });
   seedAiComponents(server);
   server.start();
@@ -58,6 +63,7 @@ export function startMock(): { api: KildApi; socketFactory: () => LiveSocket } {
       resync: () => server.resync(),
       goodbye: (reason = "shutdown", retryAfterMs = 1000) => server.goodbye(reason, retryAfterMs),
       crash: (id) => server.crash(id),
+      fail: (rate) => void (failing = rate),
       reset: () => {
         server.dispose();
         sessionStorage.removeItem(STORAGE_KEY);

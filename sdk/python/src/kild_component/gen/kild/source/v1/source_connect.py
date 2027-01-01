@@ -16,7 +16,7 @@ from connectrpc.errors import ConnectError
 from protobuf import DescService
 
 from . import source_pb
-from .source_pb import GetCIStateRequest, GetCIStateResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, IssueCloneCredentialsRequest, IssueCloneCredentialsResponse, IssueRegistryCredentialsRequest, IssueRegistryCredentialsResponse, ListChangedFilesRequest, ListChangedFilesResponse, ListRepositoriesRequest, ListRepositoriesResponse, ParseWebhookRequest, ParseWebhookResponse, PollRequest, PollResponse, ProposeChangeRequest, ProposeChangeResponse, ReportStatusRequest, ReportStatusResponse, ValidateRequest, ValidateResponse
+from .source_pb import GetCIStateRequest, GetCIStateResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, IssueCloneCredentialsRequest, IssueCloneCredentialsResponse, IssueRegistryCredentialsRequest, IssueRegistryCredentialsResponse, ListBranchesRequest, ListBranchesResponse, ListChangedFilesRequest, ListChangedFilesResponse, ListRepositoriesRequest, ListRepositoriesResponse, ParseWebhookRequest, ParseWebhookResponse, PollRequest, PollResponse, ProposeChangeRequest, ProposeChangeResponse, ReportStatusRequest, ReportStatusResponse, ValidateRequest, ValidateResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterable, Mapping
@@ -37,6 +37,13 @@ class SourceService(Protocol):
     async def list_repositories(self, request: ListRepositoriesRequest, ctx: RequestContext[ListRepositoriesRequest, ListRepositoriesResponse], /) -> ListRepositoriesResponse:
         """
         Repository picker contents.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    async def list_branches(self, request: ListBranchesRequest, ctx: RequestContext[ListBranchesRequest, ListBranchesResponse], /) -> ListBranchesResponse:
+        """
+        The branches of a repository, for pickers. Providers without branches
+        (g/upload) and older ones answer UNIMPLEMENTED.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
@@ -105,6 +112,13 @@ class SourceServiceSync(Protocol):
     def list_repositories(self, request: ListRepositoriesRequest, ctx: RequestContext[ListRepositoriesRequest, ListRepositoriesResponse], /) -> ListRepositoriesResponse:
         """
         Repository picker contents.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def list_branches(self, request: ListBranchesRequest, ctx: RequestContext[ListBranchesRequest, ListBranchesResponse], /) -> ListBranchesResponse:
+        """
+        The branches of a repository, for pickers. Providers without branches
+        (g/upload) and older ones answer UNIMPLEMENTED.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

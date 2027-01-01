@@ -488,6 +488,21 @@ Size of the account pictures in the repository picker and the installation list.
 | Scopes | instance, user |
 | Environment | `KILD_UI_SOURCES_AVATAR_SIZE` |
 
+### `ui.sources.branch_search_delay`
+
+**Branch search delay** · _advanced, visible to the dashboard_
+
+In a branch picker, how long after you stop typing the forge is asked for more branches with that name.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `250` |
+| Unit | ms |
+| Range | 0 – 3000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SOURCES_BRANCH_SEARCH_DELAY` |
+
 ### `ui.sources.highlight_duration`
 
 **Deep-link highlight** · _advanced, visible to the dashboard_
@@ -3495,6 +3510,21 @@ Factor applied by the zoom buttons and shortcuts.
 | Environment | `KILD_UI_CANVAS_ZOOM_STEP` |
 
 ## ui.coding
+
+### `ui.coding.answer_delay`
+
+**New question rests** · _advanced, visible to the dashboard_
+
+When a coding task asks for a host, Allow and Don't allow take no click for this long, so one that was meant for something else does not answer it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `500` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CODING_ANSWER_DELAY` |
 
 ### `ui.coding.fold_work`
 

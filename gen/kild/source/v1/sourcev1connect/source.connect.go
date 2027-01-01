@@ -48,6 +48,9 @@ const (
 	// SourceServiceListRepositoriesProcedure is the fully-qualified name of the SourceService's
 	// ListRepositories RPC.
 	SourceServiceListRepositoriesProcedure = "/kild.source.v1.SourceService/ListRepositories"
+	// SourceServiceListBranchesProcedure is the fully-qualified name of the SourceService's
+	// ListBranches RPC.
+	SourceServiceListBranchesProcedure = "/kild.source.v1.SourceService/ListBranches"
 	// SourceServiceParseWebhookProcedure is the fully-qualified name of the SourceService's
 	// ParseWebhook RPC.
 	SourceServiceParseWebhookProcedure = "/kild.source.v1.SourceService/ParseWebhook"
@@ -79,6 +82,9 @@ type SourceServiceClient interface {
 	Validate(context.Context, *connect.Request[v1.ValidateRequest]) (*connect.Response[v1.ValidateResponse], error)
 	// Repository picker contents.
 	ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error)
+	// The branches of a repository, for pickers. Providers without branches
+	// (g/upload) and older ones answer UNIMPLEMENTED.
+	ListBranches(context.Context, *connect.Request[v1.ListBranchesRequest]) (*connect.Response[v1.ListBranchesResponse], error)
 	// Verifies the signature and returns zero or more common events.
 	ParseWebhook(context.Context, *connect.Request[v1.ParseWebhookRequest]) (*connect.Response[v1.ParseWebhookResponse], error)
 	ListChangedFiles(context.Context, *connect.Request[v1.ListChangedFilesRequest]) (*connect.Response[v1.ListChangedFilesResponse], error)
@@ -134,6 +140,12 @@ func NewSourceServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			httpClient,
 			baseURL+SourceServiceListRepositoriesProcedure,
 			connect.WithSchema(sourceServiceMethods.ByName("ListRepositories")),
+			connect.WithClientOptions(opts...),
+		),
+		listBranches: connect.NewClient[v1.ListBranchesRequest, v1.ListBranchesResponse](
+			httpClient,
+			baseURL+SourceServiceListBranchesProcedure,
+			connect.WithSchema(sourceServiceMethods.ByName("ListBranches")),
 			connect.WithClientOptions(opts...),
 		),
 		parseWebhook: connect.NewClient[v1.ParseWebhookRequest, v1.ParseWebhookResponse](
@@ -192,6 +204,7 @@ type sourceServiceClient struct {
 	getCapabilities          *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
 	validate                 *connect.Client[v1.ValidateRequest, v1.ValidateResponse]
 	listRepositories         *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
+	listBranches             *connect.Client[v1.ListBranchesRequest, v1.ListBranchesResponse]
 	parseWebhook             *connect.Client[v1.ParseWebhookRequest, v1.ParseWebhookResponse]
 	listChangedFiles         *connect.Client[v1.ListChangedFilesRequest, v1.ListChangedFilesResponse]
 	issueCloneCredentials    *connect.Client[v1.IssueCloneCredentialsRequest, v1.IssueCloneCredentialsResponse]
@@ -215,6 +228,11 @@ func (c *sourceServiceClient) Validate(ctx context.Context, req *connect.Request
 // ListRepositories calls kild.source.v1.SourceService.ListRepositories.
 func (c *sourceServiceClient) ListRepositories(ctx context.Context, req *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error) {
 	return c.listRepositories.CallUnary(ctx, req)
+}
+
+// ListBranches calls kild.source.v1.SourceService.ListBranches.
+func (c *sourceServiceClient) ListBranches(ctx context.Context, req *connect.Request[v1.ListBranchesRequest]) (*connect.Response[v1.ListBranchesResponse], error) {
+	return c.listBranches.CallUnary(ctx, req)
 }
 
 // ParseWebhook calls kild.source.v1.SourceService.ParseWebhook.
@@ -263,6 +281,9 @@ type SourceServiceHandler interface {
 	Validate(context.Context, *connect.Request[v1.ValidateRequest]) (*connect.Response[v1.ValidateResponse], error)
 	// Repository picker contents.
 	ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error)
+	// The branches of a repository, for pickers. Providers without branches
+	// (g/upload) and older ones answer UNIMPLEMENTED.
+	ListBranches(context.Context, *connect.Request[v1.ListBranchesRequest]) (*connect.Response[v1.ListBranchesResponse], error)
 	// Verifies the signature and returns zero or more common events.
 	ParseWebhook(context.Context, *connect.Request[v1.ParseWebhookRequest]) (*connect.Response[v1.ParseWebhookResponse], error)
 	ListChangedFiles(context.Context, *connect.Request[v1.ListChangedFilesRequest]) (*connect.Response[v1.ListChangedFilesResponse], error)
@@ -314,6 +335,12 @@ func NewSourceServiceHandler(svc SourceServiceHandler, opts ...connect.HandlerOp
 		SourceServiceListRepositoriesProcedure,
 		svc.ListRepositories,
 		connect.WithSchema(sourceServiceMethods.ByName("ListRepositories")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sourceServiceListBranchesHandler := connect.NewUnaryHandler(
+		SourceServiceListBranchesProcedure,
+		svc.ListBranches,
+		connect.WithSchema(sourceServiceMethods.ByName("ListBranches")),
 		connect.WithHandlerOptions(opts...),
 	)
 	sourceServiceParseWebhookHandler := connect.NewUnaryHandler(
@@ -372,6 +399,8 @@ func NewSourceServiceHandler(svc SourceServiceHandler, opts ...connect.HandlerOp
 			sourceServiceValidateHandler.ServeHTTP(w, r)
 		case SourceServiceListRepositoriesProcedure:
 			sourceServiceListRepositoriesHandler.ServeHTTP(w, r)
+		case SourceServiceListBranchesProcedure:
+			sourceServiceListBranchesHandler.ServeHTTP(w, r)
 		case SourceServiceParseWebhookProcedure:
 			sourceServiceParseWebhookHandler.ServeHTTP(w, r)
 		case SourceServiceListChangedFilesProcedure:
@@ -407,6 +436,10 @@ func (UnimplementedSourceServiceHandler) Validate(context.Context, *connect.Requ
 
 func (UnimplementedSourceServiceHandler) ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.source.v1.SourceService.ListRepositories is not implemented"))
+}
+
+func (UnimplementedSourceServiceHandler) ListBranches(context.Context, *connect.Request[v1.ListBranchesRequest]) (*connect.Response[v1.ListBranchesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.source.v1.SourceService.ListBranches is not implemented"))
 }
 
 func (UnimplementedSourceServiceHandler) ParseWebhook(context.Context, *connect.Request[v1.ParseWebhookRequest]) (*connect.Response[v1.ParseWebhookResponse], error) {

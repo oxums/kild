@@ -270,6 +270,48 @@ export type AcceptInBody = {
     token: string;
 };
 
+export type AccessAsk = {
+    /**
+     * Allowed for the project (coding.egress.allow), not only for this task.
+     */
+    always?: boolean;
+    answeredAt?: string;
+    at: string;
+    /**
+     * Id of the person who answered.
+     */
+    by?: string;
+    byName?: string;
+    /**
+     * The command that failed at the host, with secrets masked.
+     */
+    command?: string;
+    /**
+     * acc_… id, the same for all hosts of one command.
+     */
+    group: string;
+    /**
+     * One exact name. It never stands for the names below it.
+     */
+    host: string;
+    /**
+     * ask_… id.
+     */
+    id: string;
+    /**
+     * Why the agent wants it, in its own words. Text in the sandbox may have made them up.
+     */
+    reason?: string;
+    /**
+     * refused: a rule said no at once, and nobody was asked. gone: the task went on or ended without an answer.
+     */
+    state: 'waiting' | 'allowed' | 'denied' | 'refused' | 'gone';
+    /**
+     * Why it was refused, or what answered it when no person did.
+     */
+    why?: string;
+};
+
 export type AccessDefaultFrom = {
     /**
      * Empty for the instance.
@@ -942,6 +984,13 @@ export type AnalyticsView = {
     to: string;
     totals: AnalyticsTotals;
     userAgents: Array<AnalyticsCount> | null;
+};
+
+export type AnswerAccessInBody = {
+    /**
+     * allow: this one host, for this task. always: for every coding task of the project, by adding it to the project's coding.egress.allow.
+     */
+    answer: 'allow' | 'deny' | 'always';
 };
 
 export type AppliedDomain = {
@@ -3617,6 +3666,21 @@ export type CodeInfo = {
     why: string;
 };
 
+export type CodingAccess = {
+    /**
+     * In the order they were asked for.
+     */
+    items: Array<AccessAsk>;
+    /**
+     * Whether you may allow a host for the project (always): whoever may change coding.egress.allow there. The project then has a copy of the whole list.
+     */
+    mayAlways: boolean;
+    /**
+     * Whether you may allow or deny a host for the task (editor).
+     */
+    mayAnswer: boolean;
+};
+
 export type CodingTask = {
     /**
      * Who does the work: kild, or fx and its version (coding.agent). Absent before it starts.
@@ -3669,9 +3733,9 @@ export type CodingTask = {
      */
     source: string;
     /**
-     * held: the change waits for a person (hold), who opens its pull request (release) or cancels it.
+     * asking: it waits until a person allows or denies a host (list-coding-access), and goes on by itself then. held: the change waits for a person (hold), who opens its pull request (release) or cancels it.
      */
-    state: 'queued' | 'booting' | 'cloning' | 'working' | 'idle' | 'proposing' | 'held' | 'done' | 'failed' | 'cancelled';
+    state: 'queued' | 'booting' | 'cloning' | 'working' | 'asking' | 'idle' | 'proposing' | 'held' | 'done' | 'failed' | 'cancelled';
     title: string;
     updatedAt: string;
     usage?: TokenUsage;
@@ -3683,6 +3747,10 @@ export type CodingTaskList = {
 };
 
 export type CodingTaskView = {
+    /**
+     * Hosts that its sandbox asked for.
+     */
+    access: CodingAccess;
     events: Array<LoopEvent> | null;
     /**
      * The preview environment of its pull request, once the forge's webhook created it.
@@ -13527,6 +13595,10 @@ export type LookInBody = {
 };
 
 export type LoopEvent = {
+    /**
+     * On access: the group of the questions that were asked here (list-coding-access).
+     */
+    access?: string;
     at: string;
     /**
      * On error: a stable code the UI can act on (no_provider: none is set up; spend_limit: a spend limit is reached, the text says which; pull_request: the pull request of a coding workspace did not open, and its agent was not asked). On note: stopped, when somebody stopped the answer.
@@ -13544,7 +13616,7 @@ export type LoopEvent = {
     text?: string;
     tool?: string;
     toolId?: string;
-    type: 'text' | 'tool_call' | 'tool_output' | 'tool_result' | 'turn' | 'error' | 'done' | 'user' | 'note';
+    type: 'text' | 'tool_call' | 'tool_output' | 'tool_result' | 'turn' | 'error' | 'done' | 'user' | 'note' | 'access';
     usage?: TokenUsage;
 };
 
@@ -14690,11 +14762,11 @@ export type NewTask = {
      */
     prompt: string;
     /**
-     * owner/name of the repository.
+     * The repository: owner/name (group/subgroup/name on GitLab), or any URL of it, also of a page inside it. A URL picks the source provider of its host.
      */
     repository: string;
     /**
-     * Source provider instance (g*). Default: the one that can open pull requests.
+     * Source provider instance (g*). Default: the one that has the repository and can open pull requests.
      */
     source?: string;
     /**
@@ -21810,6 +21882,15 @@ export type SocketStats = {
     protocol?: string;
 };
 
+export type SourceBranches = {
+    defaultBranch: string;
+    /**
+     * There are more than sources.picker.branches: search with q.
+     */
+    more: boolean;
+    names: Array<string>;
+};
+
 export type SourceMap = {
     bytes: number;
     debugId?: string;
@@ -21835,6 +21916,49 @@ export type SourceOption = {
     doc: string;
     example: string;
     name: string;
+};
+
+export type SourceRepo = {
+    /**
+     * g/github, g/gitlab, g/gitea, g/git…
+     */
+    component: string;
+    defaultBranch?: string;
+    description?: string;
+    /**
+     * owner/name; GitLab: group/subgroup/name.
+     */
+    fullName: string;
+    instanceId: string;
+    private: boolean;
+    /**
+     * Kild can open pull requests there, so coding tasks can work on it.
+     */
+    pullRequests: boolean;
+    /**
+     * The last push, where the forge says it.
+     */
+    pushedAt?: string;
+    webUrl?: string;
+    /**
+     * Your connected GitHub account can access it (listed first).
+     */
+    yours: boolean;
+};
+
+export type SourceRepos = {
+    /**
+     * Yours first, then in the order of each forge: the latest activity first where it says it.
+     */
+    items: Array<SourceRepo>;
+    /**
+     * Sources that could not be read, and the fix; the rest are listed.
+     */
+    problems: Array<string>;
+    /**
+     * How many connected sources you may use. 0: an admin connects one in Settings → Components.
+     */
+    sources: number;
 };
 
 export type SourceView = {
@@ -32939,6 +33063,64 @@ export type GetCodingTaskResponses = {
 };
 
 export type GetCodingTaskResponse = GetCodingTaskResponses[keyof GetCodingTaskResponses];
+
+export type ListCodingAccessData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/coding-tasks/{id}/access';
+};
+
+export type ListCodingAccessErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListCodingAccessError = ListCodingAccessErrors[keyof ListCodingAccessErrors];
+
+export type ListCodingAccessResponses = {
+    /**
+     * OK
+     */
+    200: CodingAccess;
+};
+
+export type ListCodingAccessResponse = ListCodingAccessResponses[keyof ListCodingAccessResponses];
+
+export type AnswerCodingAccessData = {
+    body: AnswerAccessInBody;
+    path: {
+        id: string;
+        askId: string;
+    };
+    query?: never;
+    url: '/v1/coding-tasks/{id}/access/{askId}';
+};
+
+export type AnswerCodingAccessErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AnswerCodingAccessError = AnswerCodingAccessErrors[keyof AnswerCodingAccessErrors];
+
+export type AnswerCodingAccessResponses = {
+    /**
+     * OK
+     */
+    200: AccessAsk;
+};
+
+export type AnswerCodingAccessResponse = AnswerCodingAccessResponses[keyof AnswerCodingAccessResponses];
 
 export type CancelCodingTaskData = {
     body?: never;
@@ -55580,6 +55762,83 @@ export type UpdateGithubAppUrlsResponses = {
 };
 
 export type UpdateGithubAppUrlsResponse = UpdateGithubAppUrlsResponses[keyof UpdateGithubAppUrlsResponses];
+
+export type ListSourceRepositoriesData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The project you want to use a repository in (you need edit rights on it).
+         */
+        projectId: string;
+        /**
+         * Read the forges now instead of the cache (sources.github.cache_ttl).
+         */
+        refresh?: boolean;
+    };
+    url: '/v1/sources/repositories';
+};
+
+export type ListSourceRepositoriesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSourceRepositoriesError = ListSourceRepositoriesErrors[keyof ListSourceRepositoriesErrors];
+
+export type ListSourceRepositoriesResponses = {
+    /**
+     * OK
+     */
+    200: SourceRepos;
+};
+
+export type ListSourceRepositoriesResponse = ListSourceRepositoriesResponses[keyof ListSourceRepositoriesResponses];
+
+export type ListSourceBranchesData = {
+    body?: never;
+    path: {
+        /**
+         * A source instance id (g*).
+         */
+        instance: string;
+    };
+    query: {
+        /**
+         * The project you want to use the repository in (you need edit rights on it).
+         */
+        projectId: string;
+        /**
+         * Its full name or URL.
+         */
+        repository: string;
+        /**
+         * Only branches whose name contains this; GitHub finds the ones that start with it.
+         */
+        q?: string;
+    };
+    url: '/v1/sources/{instance}/branches';
+};
+
+export type ListSourceBranchesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSourceBranchesError = ListSourceBranchesErrors[keyof ListSourceBranchesErrors];
+
+export type ListSourceBranchesResponses = {
+    /**
+     * OK
+     */
+    200: SourceBranches;
+};
+
+export type ListSourceBranchesResponse = ListSourceBranchesResponses[keyof ListSourceBranchesResponses];
 
 export type GetSourceOauthData = {
     body?: never;

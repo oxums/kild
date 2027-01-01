@@ -36,7 +36,10 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild agent leave`](/reference/cli/kild-agent-leave/) | Stop being a node: remove what the other Kild ran here, and its certificate (root) |
 | [`kild agent status`](/reference/cli/kild-agent-status/) | Show the agent's checks and host components |
 | [`kild agent task`](/reference/cli/kild-agent-task/) | Coding tasks: an agent changes a repository and opens a pull request |
+| [`kild agent task access`](/reference/cli/kild-agent-task-access/) | Hosts a coding task asked for |
+| [`kild agent task allow`](/reference/cli/kild-agent-task-allow/) | Let a coding task reach a host it asks for |
 | [`kild agent task cancel`](/reference/cli/kild-agent-task-cancel/) | End a coding task for good |
+| [`kild agent task deny`](/reference/cli/kild-agent-task-deny/) | Tell a coding task to do without a host |
 | [`kild agent task list`](/reference/cli/kild-agent-task-list/) | An environment's coding tasks |
 | [`kild agent task pr`](/reference/cli/kild-agent-task-pr/) | Open the pull request of a task you chat with |
 | [`kild agent task release`](/reference/cli/kild-agent-task-release/) | Read a change that waits for you, then open its pull request |

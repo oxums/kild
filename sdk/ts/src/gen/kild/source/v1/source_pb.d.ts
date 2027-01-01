@@ -369,6 +369,68 @@ export declare type ListRepositoriesResponse = Message<"kild.source.v1.ListRepos
 export declare const ListRepositoriesResponseSchema: GenMessage<ListRepositoriesResponse>;
 
 /**
+ * @generated from message kild.source.v1.ListBranchesRequest
+ */
+export declare type ListBranchesRequest = Message<"kild.source.v1.ListBranchesRequest"> & {
+  /**
+   * full name or URL
+   *
+   * @generated from field: string repository = 1;
+   */
+  repository: string;
+
+  /**
+   * only names that contain it (g/github: that start with it)
+   *
+   * @generated from field: string query = 2;
+   */
+  query: string;
+
+  /**
+   * 0: all, as far as the provider reads
+   *
+   * @generated from field: uint32 limit = 3;
+   */
+  limit: number;
+};
+
+/**
+ * Describes the message kild.source.v1.ListBranchesRequest.
+ * Use `create(ListBranchesRequestSchema)` to create a new message.
+ */
+export declare const ListBranchesRequestSchema: GenMessage<ListBranchesRequest>;
+
+/**
+ * @generated from message kild.source.v1.ListBranchesResponse
+ */
+export declare type ListBranchesResponse = Message<"kild.source.v1.ListBranchesResponse"> & {
+  /**
+   * without refs/heads/
+   *
+   * @generated from field: repeated string names = 1;
+   */
+  names: string[];
+
+  /**
+   * @generated from field: string default_branch = 2;
+   */
+  defaultBranch: string;
+
+  /**
+   * there are more than limit
+   *
+   * @generated from field: bool more = 3;
+   */
+  more: boolean;
+};
+
+/**
+ * Describes the message kild.source.v1.ListBranchesResponse.
+ * Use `create(ListBranchesResponseSchema)` to create a new message.
+ */
+export declare const ListBranchesResponseSchema: GenMessage<ListBranchesResponse>;
+
+/**
  * @generated from message kild.source.v1.ParseWebhookRequest
  */
 export declare type ParseWebhookRequest = Message<"kild.source.v1.ParseWebhookRequest"> & {
@@ -1009,6 +1071,15 @@ export declare type ProposeChangeRequest = Message<"kild.source.v1.ProposeChange
    * @generated from field: string author_email = 10;
    */
   authorEmail: string;
+
+  /**
+   * The commit the files were changed on. The new commit goes on top of it, so
+   * that what others pushed to base_branch since is merged, or shows as a
+   * conflict, and is never undone. Empty: the head of base_branch.
+   *
+   * @generated from field: string base_commit = 11;
+   */
+  baseCommit: string;
 };
 
 /**
@@ -1039,7 +1110,7 @@ export declare type ProposeChangeResponse = Message<"kild.source.v1.ProposeChang
   prUrl: string;
 
   /**
-   * the base branch head the commit was made on
+   * the commit it was made on
    *
    * @generated from field: string base_commit = 4;
    */
@@ -1222,6 +1293,17 @@ export declare const SourceService: GenService<{
     methodKind: "unary";
     input: typeof ListRepositoriesRequestSchema;
     output: typeof ListRepositoriesResponseSchema;
+  },
+  /**
+   * The branches of a repository, for pickers. Providers without branches
+   * (g/upload) and older ones answer UNIMPLEMENTED.
+   *
+   * @generated from rpc kild.source.v1.SourceService.ListBranches
+   */
+  listBranches: {
+    methodKind: "unary";
+    input: typeof ListBranchesRequestSchema;
+    output: typeof ListBranchesResponseSchema;
   },
   /**
    * Verifies the signature and returns zero or more common events.

@@ -214,6 +214,7 @@ export interface SettingValues {
   "ui.canvas.zoom_max": number;
   "ui.canvas.zoom_min": number;
   "ui.canvas.zoom_step": number;
+  "ui.coding.answer_delay": number;
   "ui.coding.fold_work": boolean;
   "ui.coding.message_lines": number;
   "ui.coding.slow_after": number;
@@ -593,6 +594,7 @@ export interface SettingValues {
   "ui.sources.access_prompt_snooze": number;
   "ui.sources.address_check_delay": number;
   "ui.sources.avatar_size": number;
+  "ui.sources.branch_search_delay": number;
   "ui.sources.highlight_duration": number;
   "ui.sources.picker_rows": number;
   "ui.sources.refresh_interval": number;
@@ -3870,6 +3872,23 @@ export const settingDefs: readonly SettingDef[] = [
     "max": 2,
     "step": 0.05,
     "unit": "×",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.coding.answer_delay",
+    "kind": "duration",
+    "default": 500,
+    "title": "New question rests",
+    "description": "When a coding task asks for a host, Allow and Don't allow take no click for this long, so one that was meant for something else does not answer it.",
+    "group": "ui.coding",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 100,
+    "unit": "ms",
     "client": true,
     "advanced": true
   },
@@ -9442,6 +9461,23 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 12,
     "max": 32,
     "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.sources.branch_search_delay",
+    "kind": "duration",
+    "default": 250,
+    "title": "Branch search delay",
+    "description": "In a branch picker, how long after you stop typing the forge is asked for more branches with that name.",
+    "group": "sources.github",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3000,
+    "step": 50,
+    "unit": "ms",
     "client": true,
     "advanced": true
   },

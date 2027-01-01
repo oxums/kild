@@ -37,5 +37,6 @@ Set on the component instance (Settings › Components).
 | `refreshMarginSeconds` | integer | `300` | OAuth refresh margin (unit s; range 0 – 3000; advanced) |
 | `url` | string | `"https://gitea.com"` | Server URL: Your Gitea or Forgejo server (https://git.example.com, https://codeberg.org). |
 | `token` | string | _secret_ | Access token: Settings → Applications → Generate new token, with read:user and write:repository and write:issue. Leave empty to sign in with OAuth instead. |
+| `cloneToken` | string | _secret_ | Read-only token for checkouts: Optional: a second token with only read:repository. Builds, dev boxes and coding sandboxes then check out with it and never see the access token, which can write. |
 | `webhookSecret` | string | _secret_ | Webhook secret: The webhook's secret. Deliveries are verified with HMAC-SHA256; without it they are refused and Kild relies on polling. |
 

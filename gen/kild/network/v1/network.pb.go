@@ -206,6 +206,7 @@ type Capabilities struct {
 	Services        bool `protobuf:"varint,15,opt,name=services,proto3" json:"services,omitempty"`                                      // implements SetServices (KV and queue connection strings, D316)
 	HostPaths       bool `protobuf:"varint,16,opt,name=host_paths,json=hostPaths,proto3" json:"host_paths,omitempty"`                   // implements SetHostPaths (egress gateways for f/wasm, D341)
 	CoreRanges      bool `protobuf:"varint,17,opt,name=core_ranges,json=coreRanges,proto3" json:"core_ranges,omitempty"`                // honours NetworkSpec.ipv4_cidr and ipv6_cidr (D353)
+	EgressGrants    bool `protobuf:"varint,18,opt,name=egress_grants,json=egressGrants,proto3" json:"egress_grants,omitempty"`          // honours EgressPolicy.grant_domains (D386)
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -355,6 +356,13 @@ func (x *Capabilities) GetHostPaths() bool {
 func (x *Capabilities) GetCoreRanges() bool {
 	if x != nil {
 		return x.CoreRanges
+	}
+	return false
+}
+
+func (x *Capabilities) GetEgressGrants() bool {
+	if x != nil {
+		return x.EgressGrants
 	}
 	return false
 }
@@ -1157,7 +1165,13 @@ type EgressPolicy struct {
 	// network's resolver: "api.stripe.com", "*.github.com" (any depth below).
 	AllowDomains []string `protobuf:"bytes,3,rep,name=allow_domains,json=allowDomains,proto3" json:"allow_domains,omitempty"`
 	// The path out. Unset: masquerade through the host (e/direct).
-	Path          *EgressPath `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	Path *EgressPath `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	// Names a person allowed while the workload runs (D386), each exact. They
+	// work like allow_domains, except that an answer only ever opens public
+	// addresses: what the node's deny list holds stays shut for them, also where
+	// the node allows it to everybody else, so a name that changes its address
+	// never opens the inside. Sent only to components with egress_grants.
+	GrantDomains  []string `protobuf:"bytes,5,rep,name=grant_domains,json=grantDomains,proto3" json:"grant_domains,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1216,6 +1230,13 @@ func (x *EgressPolicy) GetAllowDomains() []string {
 func (x *EgressPolicy) GetPath() *EgressPath {
 	if x != nil {
 		return x.Path
+	}
+	return nil
+}
+
+func (x *EgressPolicy) GetGrantDomains() []string {
+	if x != nil {
+		return x.GrantDomains
 	}
 	return nil
 }
@@ -3633,7 +3654,7 @@ var File_kild_network_v1_network_proto protoreflect.FileDescriptor
 
 const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/network/v1/network.proto\x12\x0fkild.network.v1\x1a!kild/component/v1/component.proto\"\xba\x04\n" +
+	"\x1dkild/network/v1/network.proto\x12\x0fkild.network.v1\x1a!kild/component/v1/component.proto\"\xdf\x04\n" +
 	"\fCapabilities\x12\x12\n" +
 	"\x04ipv4\x18\x01 \x01(\bR\x04ipv4\x12\x12\n" +
 	"\x04ipv6\x18\x02 \x01(\bR\x04ipv6\x12J\n" +
@@ -3655,7 +3676,8 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\n" +
 	"host_paths\x18\x10 \x01(\bR\thostPaths\x12\x1f\n" +
 	"\vcore_ranges\x18\x11 \x01(\bR\n" +
-	"coreRanges\"\x18\n" +
+	"coreRanges\x12#\n" +
+	"\regress_grants\x18\x12 \x01(\bR\fegressGrants\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.network.v1.CapabilitiesR\fcapabilities\"\xec\x01\n" +
@@ -3706,13 +3728,14 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x04kind\x18\x05 \x01(\x0e2\x1f.kild.network.v1.AttachmentKindR\x04kind\x12/\n" +
 	"\x06limits\x18\x06 \x01(\v2\x17.kild.network.v1.LimitsR\x06limits\x125\n" +
 	"\x06egress\x18\a \x01(\v2\x1d.kild.network.v1.EgressPolicyR\x06egress\x12!\n" +
-	"\fprefer_local\x18\b \x01(\bR\vpreferLocal\"\xa3\x01\n" +
+	"\fprefer_local\x18\b \x01(\bR\vpreferLocal\"\xc8\x01\n" +
 	"\fEgressPolicy\x12\x1c\n" +
 	"\tallowlist\x18\x01 \x01(\bR\tallowlist\x12\x1f\n" +
 	"\vallow_cidrs\x18\x02 \x03(\tR\n" +
 	"allowCidrs\x12#\n" +
 	"\rallow_domains\x18\x03 \x03(\tR\fallowDomains\x12/\n" +
-	"\x04path\x18\x04 \x01(\v2\x1b.kild.network.v1.EgressPathR\x04path\"\x86\x01\n" +
+	"\x04path\x18\x04 \x01(\v2\x1b.kild.network.v1.EgressPathR\x04path\x12#\n" +
+	"\rgrant_domains\x18\x05 \x03(\tR\fgrantDomains\"\x86\x01\n" +
 	"\n" +
 	"EgressPath\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12<\n" +

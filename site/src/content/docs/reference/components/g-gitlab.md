@@ -34,6 +34,7 @@ Set on the component instance (Settings › Components).
 | `cloneTokenTTLSeconds` | integer | `3600` | Clone credential lifetime: How long a build may use the clone credentials it was given. (unit s; range 60 – 86400; advanced) |
 | `url` | string | `"https://gitlab.com"` | GitLab URL: gitlab.com, or your self-managed GitLab (https://gitlab.example.com). |
 | `token` | string | _secret_ | Access token: A personal, group or project access token with the api scope (User settings → Access tokens). Leave empty to sign in with OAuth instead. |
+| `cloneToken` | string | _secret_ | Read-only token for checkouts: Optional: a second token with only read_repository scope. Builds, dev boxes and coding sandboxes then check out with it and never see the access token, which can write. |
 | `oauthClientId` | string | `""` | OAuth application id: Optional: an application (User settings → Applications, scope api) whose redirect URI is &lt;Kild URL>/v1/sources/oauth/callback. Then use "Sign in with GitLab". |
 | `oauthClientSecret` | string | _secret_ | OAuth application secret |
 | `refreshMarginSeconds` | integer | `300` | OAuth refresh margin: OAuth tokens (2 hours on GitLab) are renewed this long before they expire. (unit s; range 0 – 3000; advanced) |

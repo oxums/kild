@@ -50,7 +50,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Certificates](/reference/api/certificates/) | 5 |
 | [Changes](/reference/api/changes/) | 5 |
 | [Chat](/reference/api/chat/) | 9 |
-| [Coding](/reference/api/coding/) | 10 |
+| [Coding](/reference/api/coding/) | 12 |
 | [Components](/reference/api/components/) | 27 |
 | [Connection strings](/reference/api/connection-strings/) | 6 |
 | [Cron](/reference/api/cron/) | 3 |
@@ -105,7 +105,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Shared terminals](/reference/api/shared-terminals/) | 8 |
 | [Shell](/reference/api/shell/) | 7 |
 | [Single sign-on](/reference/api/single-sign-on/) | 34 |
-| [Sources](/reference/api/sources/) | 10 |
+| [Sources](/reference/api/sources/) | 12 |
 | [Static sites](/reference/api/static-sites/) | 7 |
 | [Status page](/reference/api/status-page/) | 13 |
 | [Superuser setup](/reference/api/superuser-setup/) | 2 |
@@ -126,4 +126,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-985 operations in all.
+989 operations in all.

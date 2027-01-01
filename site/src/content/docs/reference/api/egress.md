@@ -79,7 +79,7 @@ PUT /v1/projects/{id}/egress
 
 Operation id `update-project-egress` · token or session
 
-Sets egress.mode, egress.allow and egress.instance at project scope (audited). Running services get the change within seconds, without a restart: connections that an allow-list does not cover are closed. A node that is not connected gets it as soon as it is back; `pending` names those. Open connections to a listed name break once at the switch, and work again when the program looks the name up; one that keeps an address needs a restart. Sandboxes and dev boxes get the change with their next start, and a node whose agent is older than this release does not close open connections until it is updated. Switching to an allow-list cuts every destination not listed: list what the services need first.
+Sets egress.mode, egress.allow and egress.instance at project scope (audited). Running services get the change within seconds, without a restart: connections that an allow-list does not cover are closed. A node that is not connected gets it as soon as it is back; `pending` names those. Open connections to a listed name break once at the switch, and work again when the program looks the name up; one that keeps an address needs a restart. Sandboxes and dev boxes get the change with their next start; a coding sandbox for which a person allowed another host gets it at once. A node whose agent is older than this release does not close open connections until it is updated. Switching to an allow-list cuts every destination not listed: list what the services need first.
 
 ### Parameters
 

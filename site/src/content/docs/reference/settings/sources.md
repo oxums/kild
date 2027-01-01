@@ -28,7 +28,7 @@ How long a GitLab or Gitea sign-in link works after Sign in is pressed.
 
 **Forge request timeout**
 
-How long a GitLab, Gitea or git source component may take to answer a sign-in or status request.
+How long a GitLab, Gitea or git source component may take to answer a sign-in or status request, or a repository picker.
 
 | | |
 |---|---|
@@ -45,7 +45,7 @@ How long a GitLab, Gitea or git source component may take to answer a sign-in or
 
 **Repository list cache**
 
-How long the repository picker reuses the list it read from GitHub (Refresh skips it). 0: read GitHub every time.
+How long the repository picker reuses the list it read from GitHub, GitLab, Gitea or git (Refresh skips it). 0: read it every time.
 
 | | |
 |---|---|
@@ -58,9 +58,9 @@ How long the repository picker reuses the list it read from GitHub (Refresh skip
 
 ### `sources.github.share`
 
-**Who may use the GitHub App's repositories**
+**Who may use the connected repositories**
 
-members: anyone who may edit a project can list and connect its repositories. admins: only instance and workspace admins. grants: the g/github instance's access list (Settings → Components → the instance → Access) decides; an empty list allows everyone.
+members: anyone who may edit a project can list and connect the repositories of GitHub, GitLab, Gitea and git sources. admins: only instance and workspace admins. grants: the source instance's access list (Settings → Components → the instance → Access) decides; an empty list allows everyone.
 
 | | |
 |---|---|
@@ -84,4 +84,20 @@ How long reading the App, its installations or its repositories may take.
 | Range | 1000 – 600000 |
 | Scopes | instance |
 | Environment | `KILD_SOURCES_GITHUB_TIMEOUT` |
+
+## sources.picker
+
+### `sources.picker.branches`
+
+**Branches in the picker**
+
+How many branches of a repository the branch picker lists at once. The others are found by typing.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100` |
+| Range | 5 – 5000 |
+| Scopes | instance |
+| Environment | `KILD_SOURCES_PICKER_BRANCHES` |
 

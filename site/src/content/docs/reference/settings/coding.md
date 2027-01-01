@@ -9,6 +9,92 @@ sidebar:
 
 ## Coding
 
+### `coding.access.hold`
+
+**Agent waits for your answer** · _advanced_
+
+How long the agent stays ready while it asks for a host. After that it rests and another task may have its slot. The question stays, and the task goes on by itself once you answer.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `120000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_HOLD` |
+
+### `coding.access.label_max`
+
+**Longest part of a host name** · _advanced_
+
+A host with a longer part between its dots is refused without asking you: code or a key can leave in a name. So is one with a part that looks like a key.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `40` |
+| Range | 1 – 63 |
+| Scopes | instance |
+| Environment | `KILD_CODING_ACCESS_LABEL_MAX` |
+
+### `coding.access.listed_max`
+
+**Hosts opened from the list** · _advanced_
+
+A host that is put on the list while a task runs opens for it without a question, at most this many. The next task has the whole list from the start.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100` |
+| Range | 0 – 10000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_LISTED_MAX` |
+
+### `coding.access.lookup_timeout`
+
+**Look up a host** · _advanced_
+
+Before a coding sandbox may ask for a host, and again when you allow it, Kild looks up its addresses. A name that leads to a private address is refused. The lookup is given up after this long.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_CODING_ACCESS_LOOKUP_TIMEOUT` |
+
+### `coding.access.max`
+
+**Questions per task** · _advanced_
+
+A task asks for at most this many hosts. After that its agent is told that it cannot reach them.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Range | 0 – 1000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_MAX` |
+
+### `coding.access.mode`
+
+**When a coding sandbox needs another host**
+
+ask: the agent waits, and you decide in the chat, for this task or for the project. never: the agent is told that it cannot reach the host. Nobody is asked about the tasks of automations.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"ask"` |
+| Options | `ask`, `never` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_MODE` |
+
 ### `coding.agent`
 
 **Coding agent**
@@ -82,13 +168,13 @@ What a limited coding sandbox may reach (coding.egress.enforce). The repository'
 
 **Limit what coding sandboxes reach**
 
-automations: sandboxes of tasks an automation started reach only the hosts in coding.egress.allow (they work on text strangers can write, so an open network could carry your code away). always: the sandboxes of every coding task. never: no limit of their own. The project's own egress allow-list always applies as well.
+always: the sandbox of a coding task reaches only the hosts in coding.egress.allow, and asks you for others (coding.access.mode), so your code and keys do not leave by a command that a stranger's text or package slipped in. automations: only the tasks that an automation started. never: no limit of their own. The project's own egress allow-list always applies as well.
 
 | | |
 |---|---|
 | Type | `enum` |
-| Default | `"automations"` |
-| Options | `automations`, `always`, `never` |
+| Default | `"always"` |
+| Options | `always`, `automations`, `never` |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_CODING_EGRESS_ENFORCE` |
 

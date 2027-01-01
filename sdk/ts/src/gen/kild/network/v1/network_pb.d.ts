@@ -130,6 +130,13 @@ export declare type Capabilities = Message<"kild.network.v1.Capabilities"> & {
    * @generated from field: bool core_ranges = 17;
    */
   coreRanges: boolean;
+
+  /**
+   * honours EgressPolicy.grant_domains (D386)
+   *
+   * @generated from field: bool egress_grants = 18;
+   */
+  egressGrants: boolean;
 };
 
 /**
@@ -531,6 +538,17 @@ export declare type EgressPolicy = Message<"kild.network.v1.EgressPolicy"> & {
    * @generated from field: kild.network.v1.EgressPath path = 4;
    */
   path?: EgressPath | undefined;
+
+  /**
+   * Names a person allowed while the workload runs (D386), each exact. They
+   * work like allow_domains, except that an answer only ever opens public
+   * addresses: what the node's deny list holds stays shut for them, also where
+   * the node allows it to everybody else, so a name that changes its address
+   * never opens the inside. Sent only to components with egress_grants.
+   *
+   * @generated from field: repeated string grant_domains = 5;
+   */
+  grantDomains: string[];
 };
 
 /**

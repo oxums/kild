@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"net/http"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -224,6 +226,8 @@ func TestLeavesTheOldWay(t *testing.T) {
 	v := newServer(t)
 	b, _, stop := v.join()
 	stop()
+	b.r = newRemote(b.cfg, &Agent{log: slog.New(slog.DiscardHandler)}, http.NotFoundHandler()) // a heartbeat that came just before goes on in the old one, and adopts its address
+	b.r.id = saved(t, b)
 	const lan, web = "192.168.1.5:7443", "https://kild.example.com"
 	tail := []string{"100.64.0.2:7443", "kild-host.tail1234.ts.net:7443"}
 	step := func(what, via string, addrs []string, want ...string) {

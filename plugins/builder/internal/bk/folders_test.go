@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,16 +246,16 @@ func TestSkippedBuildsCount(t *testing.T) {
 
 // Storing folders never takes the time in which a finished build is handed over.
 func TestKeepLeavesTheBuildItsTime(t *testing.T) {
-	asked := 0
-	gw := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { asked++; <-r.Context().Done() }))
+	var asked atomic.Int32
+	gw := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { asked.Add(1); <-r.Context().Done() }))
 	t.Cleanup(gw.Close)
-	for left, want := range map[time.Duration]int{time.Second: 0, 3 * time.Second: 1} {
-		asked = 0
+	for left, want := range map[time.Duration]int32{time.Second: 0, 3 * time.Second: 1} {
+		asked.Store(0)
 		ctx, cancel := context.WithTimeout(t.Context(), left)
 		k := &keeper{b: &Builder{Env: &sdk.Env{Logger: slog.New(slog.DiscardHandler)}}, client: folders.Client{Base: gw.URL + "/"}, j: &Job{Req: &builderv1.BuildRequest{Folders: &builderv1.FolderCaches{SaveMs: 60_000}}}, all: []*keptFolder{{key: "a"}}}
 		k.keep(ctx, func(*builderv1.BuildResponse) {})
-		if asked != want || ctx.Err() != nil {
-			t.Errorf("with %s left it asked %d times, and then there was %v", left, asked, ctx.Err())
+		if asked.Load() != want || ctx.Err() != nil {
+			t.Errorf("with %s left it asked %d times, and then there was %v", left, asked.Load(), ctx.Err())
 		}
 		cancel()
 	}

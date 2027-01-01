@@ -22,8 +22,8 @@ func TestAsCommand(*testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "ran"), nil, 0o600); err != nil {
 		os.Exit(9)
 	}
-	_ = os.MkdirAll(filepath.Join(dir, "_cacache"), 0o750)
-	_ = os.WriteFile(filepath.Join(dir, "_cacache", "x"), []byte("x"), 0o600)
+	_ = os.MkdirAll(filepath.Join(dir, "_cacache", "index-v5"), 0o750)
+	_ = os.WriteFile(filepath.Join(dir, "_cacache", "index-v5", "x"), []byte("0\t"+`{"key":"make-fetch-happen:request-cache:https://registry.npmjs.org/a/-/a-1.0.0.tgz"}`), 0o600)
 	if os.Getenv("KILD_TEST_FAILS") != "" {
 		os.Exit(3)
 	}

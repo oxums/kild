@@ -224,6 +224,7 @@ change: your other staged changes stay in your draft. --stage only stages it.`,
 		},
 	}, &renO)))
 
+	svc.AddCommand(serviceSetCmd())
 	svc.AddCommand(variablesCmd(svcRef))
 	dom := domainsCmd()
 	svc.AddCommand(dom)

@@ -23,6 +23,9 @@ export const tipPopupClass =
   "data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-[calc(100ms*var(--k-dur,1))] " +
   "data-instant:transition-none";
 
+/** Esc closes the dialog or menu around a tip too, not only the tip: a dialog opened from the keyboard shows one at once. */
+const escToo = (_: boolean, d: Tooltip.Root.ChangeEventDetails) => d.reason === "escape-key" && d.allowPropagation();
+
 export function Tip({
   content,
   shortcut,
@@ -40,7 +43,7 @@ export function Tip({
   const keys = typeof shortcut?.[0] === "string" ? [shortcut as string[]] : (shortcut as string[][] | undefined);
   if (disabled || (content == null && !keys?.length)) return children;
   return (
-    <Tooltip.Root>
+    <Tooltip.Root onOpenChange={escToo}>
       <Tooltip.Trigger render={children} />
       <Tooltip.Portal>
         <Tooltip.Positioner side={side} sideOffset={6} collisionPadding={8} className="z-50">
@@ -76,7 +79,7 @@ export function Truncated({ as: Tag = "span", className, children }: { as?: "spa
   const [open, setOpen] = useState(false);
   const cut = () => !!ref.current && (ref.current.scrollWidth > ref.current.clientWidth || ref.current.scrollHeight > ref.current.clientHeight);
   return (
-    <Tooltip.Root open={open} onOpenChange={(o) => setOpen(o && cut())}>
+    <Tooltip.Root open={open} onOpenChange={(o, d) => (escToo(o, d), setOpen(o && cut()))}>
       <Tooltip.Trigger
         ref={(el: HTMLElement | null) => {
           ref.current = el;

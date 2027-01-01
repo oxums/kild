@@ -131,7 +131,10 @@ empty; after it they are kept under a key of the lockfiles. It exits with the co
 code. When Kild cannot be reached the command runs all the same, without the cache.
 
 The folder is where the tool's own variable says (CARGO_HOME, npm_config_cache and so on),
-else where the tool has it by default; --path names another one.`,
+else where the tool has it by default; --path names another one. With --write-shared all
+that the tool has in them on this machine is stored where builds read it, also what came
+from other work: use it on a CI runner. Compiled dependencies (Cargo, Mix, rebar3) are
+kept for a folder of the same name on a machine with the same system.`,
 		Example: `  kild cache run npm -- npm ci
   kild cache run cargo,npm --write-shared -- make build   # a trusted CI runner`,
 		RunE: func(cmd *cobra.Command, args []string) error {

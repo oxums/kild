@@ -99,3 +99,13 @@ func writeAt(t *testing.T, p, text string) {
 		t.Fatal(err)
 	}
 }
+
+// --path names one of the folders of a tool by how it ends.
+func TestPathOfATool(t *testing.T) {
+	cargo, _ := Lookup("cargo")
+	for p, want := range map[string]string{"": "", "/mnt/target": "target", "/mnt/cargo/git": "git", "/mnt/crates": "registry"} {
+		if _, id := cargo.at(filepath.FromSlash(p)); id != want {
+			t.Errorf("%q is %q, want %q", p, id, want)
+		}
+	}
+}

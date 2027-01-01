@@ -75,6 +75,24 @@ func (f Folder) place(home, dir string) string {
 	return first
 }
 
+// at says which of the tool's folders --path names: the one that ends as it does, else
+// the first. The others stay where they are.
+func (t Tool) at(p string) (dir, id string) {
+	if p == "" {
+		return "", ""
+	}
+	dir, err := filepath.Abs(p)
+	if err != nil {
+		dir = p
+	}
+	for _, f := range t.Folders {
+		if slices.ContainsFunc(f.At, func(at string) bool { return strings.HasSuffix(filepath.ToSlash(dir), "/"+at) }) {
+			return dir, f.ID
+		}
+	}
+	return dir, t.Folders[0].ID
+}
+
 // Fill unpacks what is kept into the folders that are empty.
 func (o *Outside) Fill(ctx context.Context) {
 	home, err := os.UserHomeDir()
@@ -93,15 +111,14 @@ func (o *Outside) Fill(ctx context.Context) {
 	warm := map[string]bool{} // tools whose pair of folders has something in it
 	for _, id := range o.Tools {
 		t, _ := Lookup(id)
+		at, moved := t.at(o.At)
 		for _, f := range t.Folders {
 			w := &outsideFolder{tool: id, Folder: f, dir: f.place(home, o.Dir), lock: locks[id+"/"+f.ID]}
 			if f.Own && (w.lock.Hash == NoLock || f.Want != nil && len(w.lock.Want) == 0) {
 				continue // nothing says that it is of this tool
 			}
-			if o.At != "" {
-				if w.dir, err = filepath.Abs(o.At); err != nil {
-					w.dir = o.At
-				}
+			if f.ID == moved {
+				w.dir = at
 			}
 			if slices.ContainsFunc(o.todo, func(x *outsideFolder) bool { return within(x.dir, w.dir) || within(w.dir, x.dir) }) {
 				continue // the same folder under its other name

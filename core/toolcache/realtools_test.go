@@ -47,7 +47,7 @@ var projects = map[string]project{
 	"npm": {files: map[string]string{"package.json": `{"name":"a","version":"1.0.0","dependencies":{"is-odd":"3.0.1","own":"file:own-1.0.0.tgz"}}`, "own/package.json": `{"name":"own","version":"1.0.0"}`},
 		lock: "npm pack ./own && npm install --package-lock-only", install: "npm ci && grep -rq own-1.0.0.tgz $HOME/.npm/_cacache/index-v5", offline: "! grep -r own-1.0.0.tgz $HOME/.npm && npm ci --offline"},
 	"yarn": {files: map[string]string{"package.json": `{"name":"a","version":"1.0.0","license":"MIT","dependencies":{"is-odd":"3.0.1","own":"file:./own"}}`, "own/package.json": `{"name":"own","version":"1.0.0"}`, "own/index.js": "own_marker"},
-		install: "yarn install && grep -rq own_marker $YARN_CACHE_FOLDER", offline: "! grep -r own_marker $YARN_CACHE_FOLDER && yarn install --offline --frozen-lockfile"},
+		install: "yarn install && grep -rq own_marker $(yarn cache dir)", offline: "! grep -r own_marker $(yarn cache dir) && yarn install --offline --frozen-lockfile"},
 	"pnpm": {files: map[string]string{"package.json": `{"name":"a","version":"1.0.0","dependencies":{"is-odd":"3.0.1"}}`},
 		install: "pnpm install", offline: "pnpm install --offline --frozen-lockfile"},
 	"bun": {files: map[string]string{"package.json": `{"name":"a","version":"1.0.0","dependencies":{"is-odd":"3.0.1"}}`},

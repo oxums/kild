@@ -95,6 +95,9 @@ const (
 	// NodeAgentServiceDialProbeProcedure is the fully-qualified name of the NodeAgentService's
 	// DialProbe RPC.
 	NodeAgentServiceDialProbeProcedure = "/kild.node.v1.NodeAgentService/DialProbe"
+	// NodeAgentServiceReadMemoryProcedure is the fully-qualified name of the NodeAgentService's
+	// ReadMemory RPC.
+	NodeAgentServiceReadMemoryProcedure = "/kild.node.v1.NodeAgentService/ReadMemory"
 )
 
 // NodeServiceClient is a client for the kild.node.v1.NodeService service.
@@ -259,6 +262,9 @@ type NodeAgentServiceClient interface {
 	OpenProbe(context.Context, *connect.Request[v1.OpenProbeRequest]) (*connect.ServerStreamForClient[v1.OpenProbeResponse], error)
 	// Ask that question at another machine's public address, and say what came back.
 	DialProbe(context.Context, *connect.Request[v1.DialProbeRequest]) (*connect.Response[v1.DialProbeResponse], error)
+	// How this machine is off for memory now (D417). The server asks every
+	// memory.pressure.check_interval and decides what to do about it.
+	ReadMemory(context.Context, *connect.Request[v1.ReadMemoryRequest]) (*connect.Response[v1.ReadMemoryResponse], error)
 }
 
 // NewNodeAgentServiceClient constructs a client for the kild.node.v1.NodeAgentService service. By
@@ -308,6 +314,12 @@ func NewNodeAgentServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(nodeAgentServiceMethods.ByName("DialProbe")),
 			connect.WithClientOptions(opts...),
 		),
+		readMemory: connect.NewClient[v1.ReadMemoryRequest, v1.ReadMemoryResponse](
+			httpClient,
+			baseURL+NodeAgentServiceReadMemoryProcedure,
+			connect.WithSchema(nodeAgentServiceMethods.ByName("ReadMemory")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -319,6 +331,7 @@ type nodeAgentServiceClient struct {
 	setVia      *connect.Client[v1.SetViaRequest, v1.SetViaResponse]
 	openProbe   *connect.Client[v1.OpenProbeRequest, v1.OpenProbeResponse]
 	dialProbe   *connect.Client[v1.DialProbeRequest, v1.DialProbeResponse]
+	readMemory  *connect.Client[v1.ReadMemoryRequest, v1.ReadMemoryResponse]
 }
 
 // Heartbeat calls kild.node.v1.NodeAgentService.Heartbeat.
@@ -351,6 +364,11 @@ func (c *nodeAgentServiceClient) DialProbe(ctx context.Context, req *connect.Req
 	return c.dialProbe.CallUnary(ctx, req)
 }
 
+// ReadMemory calls kild.node.v1.NodeAgentService.ReadMemory.
+func (c *nodeAgentServiceClient) ReadMemory(ctx context.Context, req *connect.Request[v1.ReadMemoryRequest]) (*connect.Response[v1.ReadMemoryResponse], error) {
+	return c.readMemory.CallUnary(ctx, req)
+}
+
 // NodeAgentServiceHandler is an implementation of the kild.node.v1.NodeAgentService service.
 type NodeAgentServiceHandler interface {
 	// The server's pulse on every connection, answered with the machine's use.
@@ -373,6 +391,9 @@ type NodeAgentServiceHandler interface {
 	OpenProbe(context.Context, *connect.Request[v1.OpenProbeRequest], *connect.ServerStream[v1.OpenProbeResponse]) error
 	// Ask that question at another machine's public address, and say what came back.
 	DialProbe(context.Context, *connect.Request[v1.DialProbeRequest]) (*connect.Response[v1.DialProbeResponse], error)
+	// How this machine is off for memory now (D417). The server asks every
+	// memory.pressure.check_interval and decides what to do about it.
+	ReadMemory(context.Context, *connect.Request[v1.ReadMemoryRequest]) (*connect.Response[v1.ReadMemoryResponse], error)
 }
 
 // NewNodeAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -418,6 +439,12 @@ func NewNodeAgentServiceHandler(svc NodeAgentServiceHandler, opts ...connect.Han
 		connect.WithSchema(nodeAgentServiceMethods.ByName("DialProbe")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeAgentServiceReadMemoryHandler := connect.NewUnaryHandler(
+		NodeAgentServiceReadMemoryProcedure,
+		svc.ReadMemory,
+		connect.WithSchema(nodeAgentServiceMethods.ByName("ReadMemory")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.node.v1.NodeAgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeAgentServiceHeartbeatProcedure:
@@ -432,6 +459,8 @@ func NewNodeAgentServiceHandler(svc NodeAgentServiceHandler, opts ...connect.Han
 			nodeAgentServiceOpenProbeHandler.ServeHTTP(w, r)
 		case NodeAgentServiceDialProbeProcedure:
 			nodeAgentServiceDialProbeHandler.ServeHTTP(w, r)
+		case NodeAgentServiceReadMemoryProcedure:
+			nodeAgentServiceReadMemoryHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -463,4 +492,8 @@ func (UnimplementedNodeAgentServiceHandler) OpenProbe(context.Context, *connect.
 
 func (UnimplementedNodeAgentServiceHandler) DialProbe(context.Context, *connect.Request[v1.DialProbeRequest]) (*connect.Response[v1.DialProbeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.node.v1.NodeAgentService.DialProbe is not implemented"))
+}
+
+func (UnimplementedNodeAgentServiceHandler) ReadMemory(context.Context, *connect.Request[v1.ReadMemoryRequest]) (*connect.Response[v1.ReadMemoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.node.v1.NodeAgentService.ReadMemory is not implemented"))
 }

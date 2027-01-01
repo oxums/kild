@@ -70,12 +70,14 @@ Aliases: `node`
 | [`kild nodes drain`](/reference/cli/kild-nodes-drain/) | Move work away, so the machine can be switched off |
 | [`kild nodes emulation`](/reference/cli/kild-nodes-emulation/) | Run images of other processors on a machine |
 | [`kild nodes list`](/reference/cli/kild-nodes-list/) | List nodes |
+| [`kild nodes memory`](/reference/cli/kild-nodes-memory/) | A machine's memory and swap, and who uses it |
 | [`kild nodes mesh`](/reference/cli/kild-nodes-mesh/) | How the machines reach each other |
 | [`kild nodes remove`](/reference/cli/kild-nodes-remove/) | Remove a node and delete what is on it |
 | [`kild nodes rename`](/reference/cli/kild-nodes-rename/) | Rename a node |
 | [`kild nodes role`](/reference/cli/kild-nodes-role/) | Choose what a machine is for: services, builds or both |
 | [`kild nodes set`](/reference/cli/kild-nodes-set/) | Change a node's region, how it connects, or whether it serves public traffic |
 | [`kild nodes show`](/reference/cli/kild-nodes-show/) | A node's state, checks and what runs there |
+| [`kild nodes swap`](/reference/cli/kild-nodes-swap/) | Choose who manages a machine's swap |
 | [`kild nodes tailnet`](/reference/cli/kild-nodes-tailnet/) | Machines of this server's tailnet that could become nodes |
 | [`kild nodes uncordon`](/reference/cli/kild-nodes-uncordon/) | Allow new work on a node again |
 | [`kild nodes update`](/reference/cli/kild-nodes-update/) | Update a node to the server's version |

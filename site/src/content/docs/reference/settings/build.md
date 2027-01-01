@@ -202,7 +202,7 @@ Whether images are built on the server's own machine. Off keeps its power for wh
 
 **Wait for a machine to build on**
 
-How long a build waits while every machine that may build it is away or short of memory. Then it fails and says why. A build that waits for others to end is in the queue, for as long as they take.
+How long a build waits while every machine that may build it is away or short of memory. Then one that is short takes it, unless it has less than build.nodes.min_free_memory left, or it fails and says why. A build that waits for others to end is in the queue, for as long as they take.
 
 | | |
 |---|---|

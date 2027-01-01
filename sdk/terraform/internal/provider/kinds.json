@@ -211,6 +211,13 @@
     "title": "Size runtimes to the limit",
     "type": "boolean"
    },
+   "memorySwap": {
+    "default": "auto",
+    "description": "How much of its memory each replica may move to the machine's swap when memory runs low.",
+    "pattern": "^\\s*([Aa][Uu][Tt][Oo]|[Oo][Ff][Ff]|\\d+(\\.\\d+)?\\s*([KkMmGgTt](i?[Bb])?|[Bb])?)?\\s*$",
+    "title": "Swap",
+    "type": "string"
+   },
    "simulateBuildFailure": {
     "default": false,
     "description": "Fake backend only: deployments fail during the image pull; the running one keeps serving.",
@@ -1057,6 +1064,13 @@
     "description": "Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win.",
     "title": "Size runtimes to the limit",
     "type": "boolean"
+   },
+   "memorySwap": {
+    "default": "auto",
+    "description": "How much of its memory each replica may move to the machine's swap when memory runs low.",
+    "pattern": "^\\s*([Aa][Uu][Tt][Oo]|[Oo][Ff][Ff]|\\d+(\\.\\d+)?\\s*([KkMmGgTt](i?[Bb])?|[Bb])?)?\\s*$",
+    "title": "Swap",
+    "type": "string"
    },
    "placement": {
     "additionalProperties": false,

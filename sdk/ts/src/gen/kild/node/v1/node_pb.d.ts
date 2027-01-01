@@ -607,6 +607,13 @@ export declare type HeartbeatResponse = Message<"kild.node.v1.HeartbeatResponse"
    * @generated from field: kild.node.v1.NodeBuilds builds = 9;
    */
   builds?: NodeBuilds | undefined;
+
+  /**
+   * unset: an agent from before D417
+   *
+   * @generated from field: kild.node.v1.Memory memory = 10;
+   */
+  memory?: Memory | undefined;
 };
 
 /**
@@ -614,6 +621,283 @@ export declare type HeartbeatResponse = Message<"kild.node.v1.HeartbeatResponse"
  * Use `create(HeartbeatResponseSchema)` to create a new message.
  */
 export declare const HeartbeatResponseSchema: GenMessage<HeartbeatResponse>;
+
+/**
+ * Memory is one reading of a machine's memory, in bytes (/proc/meminfo, PSI and ZFS' arcstats).
+ *
+ * @generated from message kild.node.v1.Memory
+ */
+export declare type Memory = Message<"kild.node.v1.Memory"> & {
+  /**
+   * @generated from field: uint64 total = 1;
+   */
+  total: bigint;
+
+  /**
+   * @generated from field: uint64 available = 2;
+   */
+  available: bigint;
+
+  /**
+   * ZFS' cache, and the least it keeps of it
+   *
+   * @generated from field: uint64 arc = 3;
+   */
+  arc: bigint;
+
+  /**
+   * @generated from field: uint64 arc_min = 4;
+   */
+  arcMin: bigint;
+
+  /**
+   * what this machine may use of it: a container (LXC) can have less than the host
+   *
+   * @generated from field: uint64 swap_total = 5;
+   */
+  swapTotal: bigint;
+
+  /**
+   * @generated from field: uint64 swap_free = 6;
+   */
+  swapFree: bigint;
+
+  /**
+   * the programs' own memory that is not in swap
+   *
+   * @generated from field: uint64 anon = 7;
+   */
+  anon: bigint;
+
+  /**
+   * avg10, percent
+   *
+   * @generated from field: double pressure_some = 8;
+   */
+  pressureSome: number;
+
+  /**
+   * @generated from field: double pressure_full = 9;
+   */
+  pressureFull: number;
+
+  /**
+   * the kernel has pressure stall information
+   *
+   * @generated from field: bool psi = 10;
+   */
+  psi: boolean;
+};
+
+/**
+ * Describes the message kild.node.v1.Memory.
+ * Use `create(MemorySchema)` to create a new message.
+ */
+export declare const MemorySchema: GenMessage<Memory>;
+
+/**
+ * @generated from message kild.node.v1.ReadMemoryRequest
+ */
+export declare type ReadMemoryRequest = Message<"kild.node.v1.ReadMemoryRequest"> & {
+  /**
+   * also what the swap is made of
+   *
+   * @generated from field: bool swap = 1;
+   */
+  swap: boolean;
+
+  /**
+   * also how much memory may not go there, which looks at every cgroup
+   *
+   * @generated from field: bool stuck = 2;
+   */
+  stuck: boolean;
+
+  /**
+   * also this many programs with the most memory
+   *
+   * @generated from field: uint32 programs = 3;
+   */
+  programs: number;
+};
+
+/**
+ * Describes the message kild.node.v1.ReadMemoryRequest.
+ * Use `create(ReadMemoryRequestSchema)` to create a new message.
+ */
+export declare const ReadMemoryRequestSchema: GenMessage<ReadMemoryRequest>;
+
+/**
+ * @generated from message kild.node.v1.ReadMemoryResponse
+ */
+export declare type ReadMemoryResponse = Message<"kild.node.v1.ReadMemoryResponse"> & {
+  /**
+   * @generated from field: kild.node.v1.Memory memory = 1;
+   */
+  memory?: Memory | undefined;
+
+  /**
+   * @generated from field: kild.node.v1.Swap swap = 2;
+   */
+  swap?: Swap | undefined;
+
+  /**
+   * @generated from field: uint64 stuck = 3;
+   */
+  stuck: bigint;
+
+  /**
+   * the biggest first
+   *
+   * @generated from field: repeated kild.node.v1.Program programs = 4;
+   */
+  programs: Program[];
+};
+
+/**
+ * Describes the message kild.node.v1.ReadMemoryResponse.
+ * Use `create(ReadMemoryResponseSchema)` to create a new message.
+ */
+export declare const ReadMemoryResponseSchema: GenMessage<ReadMemoryResponse>;
+
+/**
+ * Swap is what a machine's swap is made of (/proc/swaps and /sys/class/block).
+ *
+ * @generated from message kild.node.v1.Swap
+ */
+export declare type Swap = Message<"kild.node.v1.Swap"> & {
+  /**
+   * @generated from field: repeated kild.node.v1.SwapArea areas = 1;
+   */
+  areas: SwapArea[];
+
+  /**
+   * compressed in memory first
+   *
+   * @generated from field: bool zswap = 2;
+   */
+  zswap: boolean;
+
+  /**
+   * @generated from field: uint32 swappiness = 3;
+   */
+  swappiness: number;
+
+  /**
+   * the filesystem of /, for the command that makes a swap file: "ext4"
+   *
+   * @generated from field: string root_fs = 4;
+   */
+  rootFs: string;
+
+  /**
+   * @generated from field: uint64 root_free = 5;
+   */
+  rootFree: bigint;
+
+  /**
+   * "lxc", "wsl": who gives this machine its swap; empty: nobody else
+   *
+   * @generated from field: string container = 6;
+   */
+  container: string;
+};
+
+/**
+ * Describes the message kild.node.v1.Swap.
+ * Use `create(SwapSchema)` to create a new message.
+ */
+export declare const SwapSchema: GenMessage<Swap>;
+
+/**
+ * @generated from message kild.node.v1.SwapArea
+ */
+export declare type SwapArea = Message<"kild.node.v1.SwapArea"> & {
+  /**
+   * "/dev/zram0", "/swapfile"
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * partition, file, zram
+   *
+   * @generated from field: string kind = 2;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: uint64 size = 3;
+   */
+  size: bigint;
+
+  /**
+   * @generated from field: uint64 used = 4;
+   */
+  used: bigint;
+
+  /**
+   * @generated from field: int32 priority = 5;
+   */
+  priority: number;
+
+  /**
+   * nvme, ssd, hdd, card, network, virtual, memory; empty: unknown
+   *
+   * @generated from field: string device = 6;
+   */
+  device: string;
+
+  /**
+   * @generated from field: bool encrypted = 7;
+   */
+  encrypted: boolean;
+
+  /**
+   * on a ZFS volume, where the kernel can lock up
+   *
+   * @generated from field: bool zfs = 8;
+   */
+  zfs: boolean;
+};
+
+/**
+ * Describes the message kild.node.v1.SwapArea.
+ * Use `create(SwapAreaSchema)` to create a new message.
+ */
+export declare const SwapAreaSchema: GenMessage<SwapArea>;
+
+/**
+ * @generated from message kild.node.v1.Program
+ */
+export declare type Program = Message<"kild.node.v1.Program"> & {
+  /**
+   * @generated from field: uint32 pid = 1;
+   */
+  pid: number;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: uint64 bytes = 3;
+   */
+  bytes: bigint;
+
+  /**
+   * @generated from field: string cgroup = 4;
+   */
+  cgroup: string;
+};
+
+/**
+ * Describes the message kild.node.v1.Program.
+ * Use `create(ProgramSchema)` to create a new message.
+ */
+export declare const ProgramSchema: GenMessage<Program>;
 
 /**
  * NodeBuilds is whether this machine can build for the server.
@@ -1039,6 +1323,17 @@ export declare const NodeAgentService: GenService<{
     methodKind: "unary";
     input: typeof DialProbeRequestSchema;
     output: typeof DialProbeResponseSchema;
+  },
+  /**
+   * How this machine is off for memory now (D417). The server asks every
+   * memory.pressure.check_interval and decides what to do about it.
+   *
+   * @generated from rpc kild.node.v1.NodeAgentService.ReadMemory
+   */
+  readMemory: {
+    methodKind: "unary";
+    input: typeof ReadMemoryRequestSchema;
+    output: typeof ReadMemoryResponseSchema;
   },
 }>;
 

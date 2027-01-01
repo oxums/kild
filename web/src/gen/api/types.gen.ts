@@ -9566,7 +9566,7 @@ export type HostMemory = {
 
 export type HostMemoryView = {
     /**
-     * Why host memory cannot be read here (not Linux, no /proc).
+     * Why the memory cannot be read: not Linux, no /proc, a node that is away or runs an older Kild.
      */
     error?: string;
     host: HostMemory;
@@ -9591,6 +9591,10 @@ export type HostMemoryView = {
      * What was done to make room since the server started, newest first (the last 20).
      */
     steps: Array<MemoryStep>;
+    /**
+     * Missing while the memory cannot be read.
+     */
+    swap?: SwapState;
 };
 
 export type HourUsage = {
@@ -14863,6 +14867,10 @@ export type Node = {
      * The checklist of a machine that is joining.
      */
     steps: Array<NodesStep>;
+    /**
+     * Who manages its swap, as somebody picked. Missing: nobody did, so memory.swap.manage counts.
+     */
+    swap?: 'kild' | 'system';
     updateFailed?: string;
     updating: boolean;
     /**
@@ -15079,6 +15087,10 @@ export type NodeRenameInBody = {
      */
     server?: string;
     /**
+     * Who manages its swap. kild: shared out to services by memory priority, and it counts when deciding whether the machine is short of memory. system: Kild leaves it alone and goes by the memory alone, so services may be put to sleep while swap is free. default: what memory.swap.manage says. Works at once, without a restart.
+     */
+    swap?: 'kild' | 'system' | 'default';
+    /**
      * Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP or Tailscale is blocked takes http the next time it asks.
      */
     via?: 'tcp' | 'http' | 'tailscale';
@@ -15163,6 +15175,11 @@ export type NodesUsage = {
     load: number;
     memoryAvailable: number;
     memoryTotal: number;
+    swapFree: number;
+    /**
+     * 0: no swap, or an older version of Kild that does not say.
+     */
+    swapTotal: number;
 };
 
 export type Note = {
@@ -19156,6 +19173,10 @@ export type ResourcePatch = {
     volumes?: Array<VolumeMount> | null;
 };
 
+export type ResourceSwap = {
+    machines: Array<SwapHere>;
+};
+
 export type ResourceView = {
     /**
      * Services: the web domains it answers on in the applied configuration (the head revision, not staged edits): generated first, then custom, each in Settings order. TCP and UDP ports are left out. The canvas card links them (D75).
@@ -22960,12 +22981,156 @@ export type Supported = {
     write: boolean;
 };
 
+export type SwapArea = {
+    /**
+     * What it is on. virtual: a virtual machine's disk, which does not say. Missing: not known.
+     */
+    device?: 'nvme' | 'ssd' | 'hdd' | 'card' | 'network' | 'virtual' | 'memory';
+    /**
+     * What services hold in memory can be read from the disk when it is not.
+     */
+    encrypted: boolean;
+    kind: 'partition' | 'file' | 'zram';
+    name: string;
+    /**
+     * The kernel fills the area with the highest first.
+     */
+    priority: number;
+    sizeBytes: number;
+    /**
+     * memory: compressed in memory (zram), so it makes room but takes some.
+     */
+    speed: 'fast' | 'slow' | 'memory';
+    usedBytes: number;
+    /**
+     * On a ZFS volume, where the kernel can lock up when memory is short.
+     */
+    zfs?: boolean;
+};
+
+export type SwapHere = {
+    /**
+     * What auto means for each replica there now. -1: any amount, since the system manages it. Missing: its container component cannot limit swap, or nobody looked yet.
+     */
+    autoBytes?: number;
+    managedBy: 'kild' | 'system';
+    /**
+     * server, or a node's name.
+     */
+    node: string;
+    /**
+     * Why it has another amount than the one its settings say.
+     */
+    problem?: string;
+    /**
+     * The machine's swap. 0: it has none. Missing: nobody looked yet, or its agent is older.
+     */
+    totalBytes?: number;
+    /**
+     * What its replicas there have in swap. Missing: its container component does not say (Docker).
+     */
+    usedBytes?: number;
+};
+
+export type SwapHint = {
+    /**
+     * Makes a swap file of that size there and keeps it after a restart.
+     */
+    command?: string;
+    sizeBytes?: number;
+    /**
+     * What to know about it.
+     */
+    text: string;
+};
+
 export type SwapResult = {
     /**
      * The staged changeset; review and deploy it to put the restored data live. Empty for a high-availability group: it restarts from the restored data at once.
      */
     changesetId: string;
     restore: Restore;
+};
+
+export type SwapService = {
+    environmentId: string;
+    /**
+     * Why it gets what is due to it only with its next deployment.
+     */
+    later?: string;
+    /**
+     * What each replica may have there now. -1: any amount. Missing: nobody could say.
+     */
+    limitBytes?: number;
+    name: string;
+    /**
+     * More is there than it may have now. It stays until it is used again.
+     */
+    over: boolean;
+    priority: 'critical' | 'normal' | 'low';
+    projectId: string;
+    resourceId: string;
+    /**
+     * Its memorySwap: auto, off, or a size.
+     */
+    setting: string;
+    /**
+     * What each replica gets while Kild manages the swap here.
+     */
+    shareBytes: number;
+    /**
+     * Missing: its container component does not say (Docker).
+     */
+    usedBytes?: number;
+};
+
+export type SwapState = {
+    /**
+     * What is in use now, the first used first. Empty: this machine has no swap.
+     */
+    areas: Array<SwapArea>;
+    /**
+     * Somebody chose that for this machine. False: it is the default (memory.swap.manage).
+     */
+    chosen: boolean;
+    /**
+     * This machine gets its swap from the one around it.
+     */
+    container?: 'lxc' | 'wsl';
+    /**
+     * How much of what is free counts as room (memory.swap.discount).
+     */
+    countsPercent: number;
+    freeBytes: number;
+    /**
+     * kild: shared out by memory priority. system: Kild leaves it alone and goes by the memory.
+     */
+    managedBy: 'kild' | 'system';
+    rootFilesystem?: string;
+    /**
+     * The services that run here, the ones with most in swap first.
+     */
+    services: Array<SwapService>;
+    /**
+     * What Kild gives, or would give, all services here together. It can be more than there is, since they do not need it at the same moment.
+     */
+    sharedOutBytes: number;
+    /**
+     * How to add swap, on a machine without.
+     */
+    suggestion?: SwapHint;
+    /**
+     * How readily the kernel moves memory out (vm.swappiness).
+     */
+    swappiness: number;
+    /**
+     * 0: no swap.
+     */
+    totalBytes: number;
+    /**
+     * The kernel compresses in memory first (zswap).
+     */
+    zswap: boolean;
 };
 
 export type SwitchInBody = {
@@ -42644,7 +42809,12 @@ export type DownloadInstanceExportResponses = {
 export type GetHostMemoryData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * A node's id or name. Without it, or with server: the server's own machine.
+         */
+        node?: string;
+    };
     url: '/v1/instance/memory';
 };
 
@@ -53206,6 +53376,36 @@ export type RunSuperuserCommandResponses = {
 };
 
 export type RunSuperuserCommandResponse = RunSuperuserCommandResponses[keyof RunSuperuserCommandResponses];
+
+export type GetResourceSwapData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/swap';
+};
+
+export type GetResourceSwapErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetResourceSwapError = GetResourceSwapErrors[keyof GetResourceSwapErrors];
+
+export type GetResourceSwapResponses = {
+    /**
+     * OK
+     */
+    200: ResourceSwap;
+};
+
+export type GetResourceSwapResponse = GetResourceSwapResponses[keyof GetResourceSwapResponses];
 
 export type CreateTcpAddressData = {
     body: TcpAddressCreate;

@@ -450,6 +450,21 @@ Share of a critical service's memory limit kept from reclaim under host pressure
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRIORITY_CRITICAL_PROTECT_PERCENT` |
 
+### `memory.priority.critical.swap_percent`
+
+**Swap: critical** · _advanced_
+
+How much of a critical service's memory limit may be in swap.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `0` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRIORITY_CRITICAL_SWAP_PERCENT` |
+
 ### `memory.priority.default`
 
 **Memory priority**
@@ -493,6 +508,21 @@ Share of a low-priority service's memory limit kept from reclaim under host pres
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRIORITY_LOW_PROTECT_PERCENT` |
 
+### `memory.priority.low.swap_percent`
+
+**Swap: low** · _advanced_
+
+How much of a low-priority service's memory limit may be in swap. Databases too.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRIORITY_LOW_SWAP_PERCENT` |
+
 ### `memory.priority.normal.oom_score_adj`
 
 **Kill priority: normal** · _advanced_
@@ -522,6 +552,21 @@ Share of a normal service's memory limit kept from reclaim under host pressure (
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRIORITY_NORMAL_PROTECT_PERCENT` |
 
+### `memory.priority.normal.swap_percent`
+
+**Swap: normal** · _advanced_
+
+How much of a normal service's memory limit may be in swap. Databases, key-value stores and queues get none.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRIORITY_NORMAL_SWAP_PERCENT` |
+
 ### `memory.priority.preview`
 
 **Memory priority of PR environments**
@@ -540,7 +585,7 @@ PR environments' services that don't set their own priority get this one, below 
 
 **Take back unused memory**
 
-When the host has little memory left, ask the kernel to move what services have not used for long to swap, the least important services first. They run on. Needs swap, Linux 5.19 and a container component that can do it (c/container, not c/docker). Services with a memory limit use no swap, so nothing is taken from them.
+When the host has little memory left, ask the kernel to move what services have not used for long to swap, the least important services first. They run on. Needs swap, Linux 5.19 and a container component that can do it (c/container, not c/docker). No service gets more there than its Swap setting allows.
 
 | | |
 |---|---|
@@ -666,4 +711,137 @@ With Size runtimes to the limit, --max-old-space-size is this share of the memor
 | Range | 10 – 100 |
 | Scopes | instance |
 | Environment | `KILD_MEMORY_RUNTIME_NODE_PERCENT` |
+
+### `memory.swap.change_percent`
+
+**Change a share when it is off by** · _advanced_
+
+A service without a memory limit gets its share by what it used at most. It is changed only once it is off by this much.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `25` |
+| Unit | % |
+| Range | 0 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_CHANGE_PERCENT` |
+
+### `memory.swap.discount.fast`
+
+**Fast swap as room** · _advanced_
+
+How much of the free swap on an SSD counts as room for memory. With enough room a little waiting puts no service to sleep: it is what moving memory there looks like.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_DISCOUNT_FAST` |
+
+### `memory.swap.discount.slow`
+
+**Slow swap as room** · _advanced_
+
+The same for a hard disk, a memory card or a network disk. Compressed memory (zram) never counts, since it takes memory itself.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_DISCOUNT_SLOW` |
+
+### `memory.swap.keep_percent`
+
+**Swap kept for the system** · _advanced_
+
+This share of a machine's swap is not shared out to services.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_KEEP_PERCENT` |
+
+### `memory.swap.manage`
+
+**Who manages swap**
+
+For machines that have no choice of their own (Nodes, Manage swap). kild: shared out by memory priority, and counted when deciding whether a machine is short of memory. system: Kild sets no limits and goes by the memory alone, so it may put services to sleep while swap is still free.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"kild"` |
+| Options | `kild`, `system` |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_MANAGE` |
+
+### `memory.swap.min_share`
+
+**Least swap for a service** · _advanced_
+
+A small service on a large machine gets at least this much, if its priority gives it any and its limit is not smaller.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `67108864` |
+| Unit | bytes |
+| Range | 0 – 68719476736 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_MIN_SHARE` |
+
+### `memory.swap.server`
+
+**Who manages the server's swap** · _advanced_
+
+The choice for the server's own machine. default: as memory.swap.manage says.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"default"` |
+| Options | `default`, `kild`, `system` |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_SERVER` |
+
+### `memory.swap.slow_percent`
+
+**Swap on slow disks** · _advanced_
+
+On a hard disk, a memory card or a network disk services get this part of what they would get on a fast one.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `25` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_SLOW_PERCENT` |
+
+### `memory.swap.suggest_size`
+
+**Suggested swap file** · _advanced_
+
+The size in the command Kild shows for a machine without swap: at most this, the machine's memory, and a quarter of what is free on its disk.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `4294967296` |
+| Unit | bytes |
+| Range | 268435456 – 1099511627776 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_SUGGEST_SIZE` |
 

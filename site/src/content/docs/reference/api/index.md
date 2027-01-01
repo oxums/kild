@@ -78,7 +78,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Key-value stores](/reference/api/key-value-stores/) | 11 |
 | [Live](/reference/api/live/) | 3 |
 | [MCP](/reference/api/mcp/) | 2 |
-| [Memory](/reference/api/memory/) | 1 |
+| [Memory](/reference/api/memory/) | 2 |
 | [Meta](/reference/api/meta/) | 1 |
 | [Monitors](/reference/api/monitors/) | 13 |
 | [Networking](/reference/api/networking/) | 19 |
@@ -126,4 +126,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-989 operations in all.
+990 operations in all.

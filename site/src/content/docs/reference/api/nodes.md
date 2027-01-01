@@ -383,6 +383,7 @@ Operation id `get-node` · token or session
 | `stale` | `boolean` | yes | The numbers are from its last answer, not from now. |
 | `state` | `"joining" \| "unreachable" \| "draining" \| "drained" \| "cordoned" \| "needs_update" \| "not_ready" \| "ready"` | yes |  |
 | `steps` | `NodesStep[]` | yes | The checklist of a machine that is joining. |
+| `swap` | `"kild" \| "system"` |  | Who manages its swap, as somebody picked. Missing: nobody did, so memory.swap.manage counts. |
 | `updateFailed` | `string` |  |  |
 | `updating` | `boolean` | yes |  |
 | `usable` | `boolean` | yes | New work may be placed here. |
@@ -400,7 +401,7 @@ PATCH /v1/nodes/{id}
 
 Operation id `update-node-settings` · token or session
 
-Its id stays, and so does everything on it. Settings that name a node (sandbox.node) are not changed along. What runs there is not moved by a new region: that counts from the next deployment on. For the server's own machine only region can be set (the setting placement.server_region).
+Its id stays, and so does everything on it. Settings that name a node (sandbox.node) are not changed along. What runs there is not moved by a new region: that counts from the next deployment on. For the server's own machine only region and swap can be set (the settings placement.server_region and memory.swap.server).
 
 ### Parameters
 
@@ -425,6 +426,7 @@ Its id stays, and so does everything on it. Settings that name a node (sandbox.n
 | `publicAddresses` | `string[]` |  | Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP or Tailscale. |
 | `region` | `string` |  | Which region it counts for, like eu-west: services can ask for replicas per region. Empty text: none. |
 | `server` | `string` |  | For tcp: an address of this server that the node reaches directly. Needed behind a tunnel or proxy (422 address_needed names this server's own). |
+| `swap` | `"kild" \| "system" \| "default"` |  | Who manages its swap. kild: shared out to services by memory priority, and it counts when deciding whether the machine is short of memory. system: Kild leaves it alone and goes by the memory alone, so services may be put to sleep while swap is free. default: what memory.swap.manage says. Works at once, without a restart. |
 | `via` | `"tcp" \| "http" \| "tailscale"` |  | Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP or Tailscale is blocked takes http the next time it asks. |
 
 ### Responses
@@ -468,6 +470,7 @@ Its id stays, and so does everything on it. Settings that name a node (sandbox.n
 | `stale` | `boolean` | yes | The numbers are from its last answer, not from now. |
 | `state` | `"joining" \| "unreachable" \| "draining" \| "drained" \| "cordoned" \| "needs_update" \| "not_ready" \| "ready"` | yes |  |
 | `steps` | `NodesStep[]` | yes | The checklist of a machine that is joining. |
+| `swap` | `"kild" \| "system"` |  | Who manages its swap, as somebody picked. Missing: nobody did, so memory.swap.manage counts. |
 | `updateFailed` | `string` |  |  |
 | `updating` | `boolean` | yes |  |
 | `usable` | `boolean` | yes | New work may be placed here. |
@@ -534,6 +537,7 @@ Looks again at containerd, the network and gVisor, and starts a throwaway sandbo
 | `stale` | `boolean` | yes | The numbers are from its last answer, not from now. |
 | `state` | `"joining" \| "unreachable" \| "draining" \| "drained" \| "cordoned" \| "needs_update" \| "not_ready" \| "ready"` | yes |  |
 | `steps` | `NodesStep[]` | yes | The checklist of a machine that is joining. |
+| `swap` | `"kild" \| "system"` |  | Who manages its swap, as somebody picked. Missing: nobody did, so memory.swap.manage counts. |
 | `updateFailed` | `string` |  |  |
 | `updating` | `boolean` | yes |  |
 | `usable` | `boolean` | yes | New work may be placed here. |
@@ -600,6 +604,7 @@ What runs there stays, and what is paused there may still wake up.
 | `stale` | `boolean` | yes | The numbers are from its last answer, not from now. |
 | `state` | `"joining" \| "unreachable" \| "draining" \| "drained" \| "cordoned" \| "needs_update" \| "not_ready" \| "ready"` | yes |  |
 | `steps` | `NodesStep[]` | yes | The checklist of a machine that is joining. |
+| `swap` | `"kild" \| "system"` |  | Who manages its swap, as somebody picked. Missing: nobody did, so memory.swap.manage counts. |
 | `updateFailed` | `string` |  |  |
 | `updating` | `boolean` | yes |  |
 | `usable` | `boolean` | yes | New work may be placed here. |
@@ -669,6 +674,7 @@ Closes it for new work, starts its services on other nodes without a gap, and pa
 | `stale` | `boolean` | yes | The numbers are from its last answer, not from now. |
 | `state` | `"joining" \| "unreachable" \| "draining" \| "drained" \| "cordoned" \| "needs_update" \| "not_ready" \| "ready"` | yes |  |
 | `steps` | `NodesStep[]` | yes | The checklist of a machine that is joining. |
+| `swap` | `"kild" \| "system"` |  | Who manages its swap, as somebody picked. Missing: nobody did, so memory.swap.manage counts. |
 | `updateFailed` | `string` |  |  |
 | `updating` | `boolean` | yes |  |
 | `usable` | `boolean` | yes | New work may be placed here. |
@@ -811,6 +817,7 @@ Running services, building images, or both. An image is built on a machine that 
 | `stale` | `boolean` | yes | The numbers are from its last answer, not from now. |
 | `state` | `"joining" \| "unreachable" \| "draining" \| "drained" \| "cordoned" \| "needs_update" \| "not_ready" \| "ready"` | yes |  |
 | `steps` | `NodesStep[]` | yes | The checklist of a machine that is joining. |
+| `swap` | `"kild" \| "system"` |  | Who manages its swap, as somebody picked. Missing: nobody did, so memory.swap.manage counts. |
 | `updateFailed` | `string` |  |  |
 | `updating` | `boolean` | yes |  |
 | `usable` | `boolean` | yes | New work may be placed here. |
@@ -877,6 +884,7 @@ Also ends a drain.
 | `stale` | `boolean` | yes | The numbers are from its last answer, not from now. |
 | `state` | `"joining" \| "unreachable" \| "draining" \| "drained" \| "cordoned" \| "needs_update" \| "not_ready" \| "ready"` | yes |  |
 | `steps` | `NodesStep[]` | yes | The checklist of a machine that is joining. |
+| `swap` | `"kild" \| "system"` |  | Who manages its swap, as somebody picked. Missing: nobody did, so memory.swap.manage counts. |
 | `updateFailed` | `string` |  |  |
 | `updating` | `boolean` | yes |  |
 | `usable` | `boolean` | yes | New work may be placed here. |
@@ -943,6 +951,7 @@ One node at a time. Its sandboxes keep running while its agent restarts.
 | `stale` | `boolean` | yes | The numbers are from its last answer, not from now. |
 | `state` | `"joining" \| "unreachable" \| "draining" \| "drained" \| "cordoned" \| "needs_update" \| "not_ready" \| "ready"` | yes |  |
 | `steps` | `NodesStep[]` | yes | The checklist of a machine that is joining. |
+| `swap` | `"kild" \| "system"` |  | Who manages its swap, as somebody picked. Missing: nobody did, so memory.swap.manage counts. |
 | `updateFailed` | `string` |  |  |
 | `updating` | `boolean` | yes |  |
 | `usable` | `boolean` | yes | New work may be placed here. |

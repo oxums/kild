@@ -65,6 +65,7 @@ resource "kild_database" "db" {
 | `memory_limit` | optional | Memory limit. From 67108864 to 17179869184. Default: `536870912`. |
 | `memory_priority` | optional | Memory priority. One of `auto`, `critical`, `normal`, `low`. Default: `auto`. |
 | `memory_size_runtimes` | optional | Size runtimes to the limit. Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win. Default: `true`. |
+| `memory_swap` | optional | Swap. How much of its memory each replica may move to the machine's swap when memory runs low. Default: `auto`. |
 | `name` | optional | Display name. Default: the key. |
 | `repo` | optional | The repository it is built from, like `acme/api` or a Git address. |
 | `secrets` | optional, never stored | Secret variables. Sent to Kild, which encrypts them, and never written to the plan or the state (needs Terraform or OpenTofu 1.11). `null` keeps the value Kild has; `$${{ secret(32) }}` makes one up once. A name taken out of here is deleted in Kild. |

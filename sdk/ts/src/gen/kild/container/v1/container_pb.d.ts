@@ -203,6 +203,13 @@ export declare type Capabilities = Message<"kild.container.v1.Capabilities"> & {
   gpuSupport?: GpuSupport | undefined;
 
   /**
+   * unset: Resources.memory_swap_bytes is ignored
+   *
+   * @generated from field: kild.container.v1.SwapLimit swap_limit = 24;
+   */
+  swapLimit?: SwapLimit | undefined;
+
+  /**
    * Reclaim works (cgroup v2 memory.reclaim, since Linux 5.19)
    *
    * @generated from field: bool reclaim = 25;
@@ -215,6 +222,46 @@ export declare type Capabilities = Message<"kild.container.v1.Capabilities"> & {
  * Use `create(CapabilitiesSchema)` to create a new message.
  */
 export declare const CapabilitiesSchema: GenMessage<Capabilities>;
+
+/**
+ * SwapLimit: whether the backend holds a workload to Resources.memory_swap_bytes (D409).
+ *
+ * @generated from message kild.container.v1.SwapLimit
+ */
+export declare type SwapLimit = Message<"kild.container.v1.SwapLimit"> & {
+  /**
+   * @generated from field: bool ready = 1;
+   */
+  ready: boolean;
+
+  /**
+   * why it is not, with the fix
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+
+  /**
+   * Update changes it while the workload runs, also where live_update is false
+   *
+   * @generated from field: bool live = 3;
+   */
+  live: boolean;
+
+  /**
+   * It counts swap together with memory (Docker): so only a workload with memory_bytes
+   * can have a limit, and WorkloadStats.swap_bytes does not say what is there.
+   *
+   * @generated from field: bool needs_memory_limit = 4;
+   */
+  needsMemoryLimit: boolean;
+};
+
+/**
+ * Describes the message kild.container.v1.SwapLimit.
+ * Use `create(SwapLimitSchema)` to create a new message.
+ */
+export declare const SwapLimitSchema: GenMessage<SwapLimit>;
 
 /**
  * GpuSupport: the backend can give a workload whole GPUs of its own (D381).
@@ -665,6 +712,16 @@ export declare type Resources = Message<"kild.container.v1.Resources"> & {
    * @generated from field: kild.container.v1.GpuRequest gpu_request = 10;
    */
   gpuRequest?: GpuRequest | undefined;
+
+  /**
+   * How much of its memory may be in swap (capabilities.swap_limit): 0 none, -1
+   * any amount. Unset: none for a workload with memory_bytes, else any amount. It
+   * is no part of what makes a workload another one: Apply with a new value
+   * leaves a running one alone, and Update changes it.
+   *
+   * @generated from field: optional int64 memory_swap_bytes = 11;
+   */
+  memorySwapBytes?: bigint | undefined;
 };
 
 /**

@@ -905,7 +905,7 @@ func TestFxBreaksGit(t *testing.T) {
 // Kild's memory, and what the provider still works on when the helper leaves is counted.
 func TestFxHelperLeaves(t *testing.T) {
 	const most = 4 // coding.fx.max_requests
-	begins, second, left := make(chan *talk, 1), make(chan int, 1), make(chan struct{})
+	begins, outputs, left := make(chan *talk, 1), make(chan int, 2), make(chan struct{})
 	k := newTalkOn(t, &played{fx: "0.0.21", helper: func(kild http.RoundTripper, run fxlink.Run) int32 {
 		k, token := <-begins, ""
 		for _, e := range run.Env {
@@ -914,10 +914,13 @@ func TestFxHelperLeaves(t *testing.T) {
 			}
 		}
 		first, print := io.Pipe()
-		go to(kild, http.MethodPost, fxlink.PathOutput, "", first)
+		output := func(body io.Reader) {
+			status, _ := to(kild, http.MethodPost, fxlink.PathOutput, "", body)
+			outputs <- status
+		}
+		go output(first)
 		_, _ = io.WriteString(print, "{}\n")
-		status, _ := to(kild, http.MethodPost, fxlink.PathOutput, "", strings.NewReader("{}\n"))
-		second <- status
+		output(strings.NewReader("{}\n"))
 		for i := range most {
 			go to(kild, http.MethodPost, fxlink.PathModel, token, strings.NewReader(fmt.Sprintf(`{"model":%q,"stream":true,"messages":[{"role":"user","content":"%d"}]}`, run.Args[slices.Index(run.Args, "--model")+1], i)))
 		}
@@ -934,7 +937,7 @@ func TestFxHelperLeaves(t *testing.T) {
 		k.lets <- nil
 	}
 	k.rests(StateIdle)
-	if status := <-second; status != http.StatusConflict {
+	if status := <-outputs; status != http.StatusConflict && <-outputs != http.StatusConflict { // either may come first
 		t.Errorf("a second output: %d", status)
 	}
 	if spent, err := k.AI.Spend(k.ctx, k.env.WorkspaceID); err != nil || spent.Turns != most {

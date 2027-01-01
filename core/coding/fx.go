@@ -480,7 +480,8 @@ func (f *fxRun) do(ctx context.Context) error {
 		}
 	})
 	mux.Handle("/", f.g)
-	go func() { _ = link.Serve(until, conn, mux, f.silence, 2*atOnce+8) }()
+	// Until the exec has returned, also after kill: closed first, it would be the end of fx's input, and what has all of its input is not ended (D421).
+	go func() { _ = link.Serve(context.WithoutCancel(ctx), conn, mux, f.silence, 2*atOnce+8) }()
 	defer f.hearsUser(ctx)()
 
 	// Through a shell: a helper that cannot be started is then an exit code, on every backend.

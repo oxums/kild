@@ -6,12 +6,12 @@ import type { PublishCheck } from "@/publishing/api";
 
 /** What each shipped container backend declares (plugins/container/*: GetInfo provides). */
 const PROVIDES: Record<string, string[]> = {
-  "c/container": ["netns", "exec.tty", "restart-survival", "volume.dir"],
+  "c/container": ["netns", "exec.tty", "restart-survival", "volume.dir", "pause"],
   "c/gvisor": ["netns", "exec.tty", "restart-survival", "volume.dir", "checkpoint", "sandbox"],
   "c/microvm": ["netns", "exec.tty", "restart-survival", "volume.block"],
   "c/docker": ["exec.tty", "restart-survival", "volume.named", "network.foreign"],
   "c/kubernetes": ["exec.tty", "restart-survival", "volume.claim", "network.foreign"],
-  "c/fake": ["netns", "exec.tty", "restart-survival", "volume.dir"],
+  "c/fake": ["netns", "exec.tty", "restart-survival", "volume.dir", "pause"],
   "c/kvm": ["exec.tty", "restart-survival", "vm"],
 };
 
@@ -74,7 +74,8 @@ function warningsOf(c: ComponentInstance, r: Resource, from?: ComponentInstance)
     out.push(`Services on ${c.name} and services on Kild's own machines cannot reach each other by their private names. Put the ones that talk to each other in the same place, or use a public domain.`);
     if (cfg.sleepWhenIdle) out.push("Sleep when idle does nothing here: Kild cannot see the traffic between services in a cluster, so the service stays awake.");
     if (cfg.ingressLimit || cfg.egressLimit) out.push("The network speed limits do nothing here: the cluster's network belongs to the cluster.");
-  }
+  } else if (r.config?.pauseWhenSleeping && !PROVIDES[c.component]?.includes("pause"))
+    out.push(`Pause when sleeping does nothing on ${c.name}: Kild cannot pause a container there, so the service stops when it sleeps.`);
   if (r.volumes.length && from && from.id !== c.id && store(from) !== store(c))
     out.push(
       `${r.name} starts on empty volumes there: ${c.component} stores them as ${store(c)}, and today's data stays where ${from.component} keeps it. Back the volumes up first (Backups), then restore them after the switch.`,

@@ -270,7 +270,7 @@ export function seed(now = Date.now()): MockState {
     // Staging.
     dep({ id: "dep_pg_1", environmentId: "env_staging", resourceId: "res_pg", state: "active", title: "Deploy postgres:17", finishedAt: iso(12 * day) }, 12 * day),
     dep({ id: "dep_api_3", environmentId: "env_staging", resourceId: "res_api", state: "waiting", step: "approval", message: "Waiting for approval", title: "fix: Retry webhook delivery" }, 40 * min),
-    dep({ id: "dep_api_2", environmentId: "env_staging", resourceId: "res_api", state: "sleeping", message: "Sleeping: no traffic for 15m. The next request wakes it", title: "feat: Add rate limiting", finishedAt: iso(3 * hour) }, 3 * hour, 52),
+    dep({ id: "dep_api_2", environmentId: "env_staging", resourceId: "res_api", state: "sleeping", message: "Asleep, paused: no traffic for 15m. The next request wakes it", title: "feat: Add rate limiting", finishedAt: iso(3 * hour) }, 3 * hour, 52),
     dep({ id: "dep_api_1", environmentId: "env_staging", resourceId: "res_api", state: "draining", step: "held", message: "Kept asleep for its workflow runs", title: "feat: First endpoint", finishedAt: iso(2 * day) }, 2 * day, 61),
     dep({ id: "dep_worker_2", environmentId: "env_staging", resourceId: "res_worker", state: "crashed", message: "Exited with code 137 (out of memory)", title: "feat: Parallel jobs", finishedAt: iso(25 * min) }, 31 * min, 38),
     dep({ id: "dep_worker_1", environmentId: "env_staging", resourceId: "res_worker", state: "removed", title: "feat: Queue consumer", finishedAt: iso(31 * min) }, 2 * day, 35),
@@ -295,6 +295,7 @@ export function seed(now = Date.now()): MockState {
   const v = (name: string, value: string | undefined, o: Partial<Variable> = {}): Variable => ({ name, value, sealed: false, scope: "both", ...o });
   const [redis, web] = resources.env_prod!;
   const [pg, api, worker] = resources.env_staging!;
+  Object.assign(api!.config!, { sleepWhenIdle: true, sleepAfter: 900, pauseWhenSleeping: true }); // asleep, paused (D466)
   // Superuser setup cards (src/mock/superuser.ts): Web app finds its login in its variables
   // (PocketBase-like: then the installer link in its logs, then a command); Postgres shows
   // the sealed-variable error.

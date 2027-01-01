@@ -14,6 +14,7 @@ import { ApiError } from "@/api/api";
 import type { Deployment, Resource } from "@/api/types";
 import { jsonBytes } from "@/live/frames";
 import { nextRuns, parseCron } from "@/forms/cron";
+import { isPausedAsleep, PAUSED_ASLEEP } from "@/lib/wake";
 import type { CronRun, CronView, RuntimeApi } from "@/panel/runtime/api";
 import { getSetting } from "@/settings/store";
 import { mockServer } from "./index";
@@ -205,16 +206,18 @@ export function createMockRuntime(server: MockServer): RuntimeApi {
       if (scheduleOf(r)) throw new ApiError(400, "Can't sleep a cron job", "A cron service has no process to put to sleep; it runs only on its schedule.", "invalid");
       const d = serving(rid, "active");
       if (!d) throw new ApiError(409, "Not running", "The service has no active deployment to put to sleep. Deploy it, or wait for the current deploy to finish.", "conflict");
-      server.setDeployment(d, "sleeping", "Sleeping: put to sleep by hand. The next request wakes it");
-      server.pushLogs(rid, [{ stream: "system", text: "Put to sleep by hand: routes moved to the activator, replicas stopped", deploymentId: d.id }]);
+      const paused = !!r.config?.pauseWhenSleeping;
+      server.setDeployment(d, "sleeping", `${paused ? PAUSED_ASLEEP : "Sleeping"}: put to sleep by hand. The next request wakes it`);
+      server.pushLogs(rid, [{ stream: "system", text: `Put to sleep by hand: routes moved to the activator, replicas ${paused ? "paused" : "stopped"}`, deploymentId: d.id }]);
       return clone(d);
     },
     async wake(rid) {
       const d = serving(rid, "sleeping");
       if (!d) throw new ApiError(409, "Not sleeping", "The service has no sleeping deployment to wake.", "conflict");
       const t0 = Date.now();
-      const nth = wakes.get(rid) ?? 0;
-      wakes.set(rid, nth + 1);
+      const paused = isPausedAsleep(d.state, d.message); // it goes on where it was: no step of a start (D466)
+      const nth = paused ? 0 : (wakes.get(rid) ?? 0);
+      if (!paused) wakes.set(rid, nth + 1);
       const step = async (text: string, ms: number) => {
         if (d.state !== "sleeping") return;
         server.setDeployment(d, "sleeping", `Waking up: ${text}`);
@@ -234,12 +237,12 @@ export function createMockRuntime(server: MockServer): RuntimeApi {
           throw new ApiError(409, "Could not wake it", `${failed}. Open its deploy logs for the reason.`, "wake_failed");
         }
       }
-      await step("starting", 450 + Math.random() * 500);
-      await step("waiting for its health check", 450 + Math.random() * 500);
+      if (!paused) await step("starting", 450 + Math.random() * 500);
+      await step("waiting for its health check", paused ? 30 : 450 + Math.random() * 500);
       if (d.state !== "sleeping") throw new ApiError(409, "Could not wake it", `Its deployment is ${d.state} now (replaced or removed); retry to reach the current one. Open its deploy logs for the reason.`, "wake_failed");
-      const took = ((Date.now() - t0) / 1000).toFixed(1);
-      server.setDeployment(d, "active", `Running (woke up in ${took}s)`);
-      server.pushLogs(rid, [{ stream: "system", text: `Awake in ${took}s: serving the requests that waited`, deploymentId: d.id }]);
+      const took = paused ? `${Date.now() - t0}ms` : `${((Date.now() - t0) / 1000).toFixed(1)}s`;
+      server.setDeployment(d, "active", `Running (woke up in ${took})`);
+      server.pushLogs(rid, [{ stream: "system", text: `Awake in ${took}: serving the requests that waited`, deploymentId: d.id }]);
       return clone(d);
     },
     async pause(rid) {

@@ -190,6 +190,7 @@ function Service({ x, by, now }: { x: SwapService; by: SwapBy; now: boolean }) {
         <Truncated className="min-w-0 text-fg">{x.name}</Truncated>
         {x.setting === "auto" && x.priority !== "normal" && <span className="shrink-0 text-2xs text-fg-subtle">{x.priority}</span>}
         {x.setting !== "auto" && <span className="shrink-0 text-2xs text-fg-subtle">own setting</span>}
+        {x.paused && <span className="shrink-0 text-2xs text-fg-subtle">paused</span>}
         <span className="flex-1" />
         <span className="tabular shrink-0 font-mono text-fg-muted">
           {x.usedBytes !== undefined && `${bytes(x.usedBytes)} · `}

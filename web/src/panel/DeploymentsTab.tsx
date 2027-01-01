@@ -14,7 +14,7 @@ import { isKept, keptDetail } from "@/lib/kept";
 import { isStarting, silentReason, startingStep } from "@/lib/listen";
 import { useReduce, useSpring } from "@/lib/motion";
 import { pullStatusLabel } from "@/lib/pull-format";
-import { isWakingMessage, wakeFailure, wakeLabel, wakeStep } from "@/lib/wake";
+import { isPausedAsleep, isWakingMessage, PAUSED_ASLEEP, wakeFailure, wakeLabel, wakeStep } from "@/lib/wake";
 import { usePull } from "@/live/pull";
 import { writeSetting } from "@/settings/screen-write";
 import { useSetting } from "@/settings/store";
@@ -330,7 +330,7 @@ export function statusDetail(d: Deployment, now: number): string {
     case "cancelled":
       return ago(d.finishedAt ?? d.updatedAt, now);
     case "sleeping":
-      return wakeFailure(d.state, d.message) ? d.message! : (/^Sleeping: ([^.]+)/.exec(d.message ?? "")?.[1] ?? "");
+      return wakeFailure(d.state, d.message) ? d.message! : (/^(?:Sleeping: |Asleep, (?=paused))([^.]+)/.exec(d.message ?? "")?.[1]?.replace("paused: ", "paused, ") ?? "");
     case "draining":
       return keptDetail(d);
     case "queued":
@@ -372,7 +372,7 @@ export function statusText(d: Deployment, now: number): string {
     case "draining":
       return keptDetail(d) ? `${isKept(d) ? "Kept" : "Draining"}, ${keptDetail(d)}` : "Draining...";
     case "sleeping":
-      return wakeFailure(d.state, d.message) ? d.message! : "Sleeping";
+      return wakeFailure(d.state, d.message) ? d.message! : isPausedAsleep(d.state, d.message) ? PAUSED_ASLEEP : "Sleeping";
     case "paused":
       return d.message || "Paused";
     default:

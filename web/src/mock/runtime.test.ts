@@ -89,6 +89,15 @@ describe("mock runtime", () => {
     await expect(settle(rt.sleep("res_digest"))).rejects.toMatchObject({ status: 400 });
   });
 
+  it("pauses a service that asks for it, and wakes it without a step of a start", async () => {
+    const { rt, server } = setup();
+    server.headResource("res_bot")!.config!.pauseWhenSleeping = true;
+    expect(await settle(rt.sleep("res_bot"))).toMatchObject({ state: "sleeping", message: "Asleep, paused: put to sleep by hand. The next request wakes it" });
+    const p = rt.wake("res_bot");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await p).toMatchObject({ state: "active", message: expect.stringMatching(/^Running \(woke up in \d+ms\)$/) });
+  });
+
   it("shows every step of a wake in turn", async () => {
     const { rt, server } = setup();
     const said = new Set<string>();

@@ -1,7 +1,7 @@
 // The container backend picker's logic (D136): the rows it offers, what the
 // line under it says, and merging a bindings patch. Pure, so it is tested
 // without a DOM (backend-logic.test.ts).
-import type { BackendChoices, BackendOption } from "@/api/types";
+import type { BackendChoices, BackendOption, JsonSchema } from "@/api/types";
 
 /** The picker's value for "no binding of its own": instance ids never contain "@". */
 export const DEFAULT = "@default";
@@ -134,6 +134,18 @@ export const driverAfter = (c: BackendChoices | undefined, backend: string, driv
 
 /** The instance a value runs on: the bound one, or what Default resolves to. */
 export const effective = (c: BackendChoices | undefined, value: string) => (value === DEFAULT ? c?.default.id : value);
+
+/** The backend picked in the draft, if it cannot pause a sleeping service (D466). Nobody knows yet: undefined, which is right for the usual one. */
+export function cannotPauseOn(c: BackendChoices | undefined, value: string): BackendOption | undefined {
+  const o = c?.options.find((x) => x.id === effective(c, value));
+  return o?.provides.includes("pause") ? undefined : o;
+}
+
+/** The settings form with "Pause when sleeping" or without. Always a condition, so that the form's own spring opens and closes it. */
+export function withPause(schema: JsonSchema, shown: boolean): JsonSchema {
+  const p = schema.properties?.pauseWhenSleeping;
+  return p ? { ...schema, properties: { ...schema.properties, pauseWhenSleeping: { ...p, "x-ui": { ...p["x-ui"], showIf: shown ? {} : { pauseWhenSleeping: [] } } } } } : schema;
+}
 
 /** The line under the picker: what changes and when, or what to know first. */
 export function backendStatus(c: BackendChoices | undefined, value: string, saved: string): { text: string; tone: "muted" | "warn" | "danger" } {

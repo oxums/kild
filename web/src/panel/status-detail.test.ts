@@ -8,6 +8,9 @@ it("leaves the state word to the status label next to it", () => {
   expect(statusDetail(d, now)).toBe("(16s)");
   expect(statusDetail({ ...d, state: "queued" }, now)).toBe("");
   expect(statusDetail({ ...d, state: "sleeping", message: "Sleeping: no traffic for 10m. The next request wakes it" }, now)).toBe("no traffic for 10m");
+  const paused = { ...d, state: "sleeping", message: "Asleep, paused: no traffic for 10m. The next request wakes it" } as Deployment;
+  expect([statusText(paused, now), statusDetail(paused, now)]).toEqual(["Asleep, paused", "paused, no traffic for 10m"]);
+  expect(statusDetail({ ...paused, message: "Asleep, paused. The next request wakes it" }, now)).toBe("paused");
 });
 
 it("names the machine that builds, once there is more than one", () => {

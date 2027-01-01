@@ -68,7 +68,7 @@ export const partWord = (r: Pick<Resource, "ha">, db: string): string => (r.ha ?
 /** Why a part can't be changed by itself. The server answers part_of_group. */
 export const partReason = (db: string) => `Part of ${db}'s group, which changes as a whole`;
 /** The settings of a group's database that its group decides (core/domain HAConfig). */
-export const HELD_CONFIG = ["startCommand", "healthcheckCommand", "healthcheckTimeout", "restartPolicy", "sleepWhenIdle", "replicas", "placement"];
+export const HELD_CONFIG = ["startCommand", "healthcheckCommand", "healthcheckTimeout", "restartPolicy", "sleepWhenIdle", "pauseWhenSleeping", "replicas", "placement"];
 /** Why they are fixed. */
 export const SET_BY_GROUP = "Its high-availability group sets this for all its machines";
 /** Why a resource of a group can't be stopped, moved or given another volume; false for any other. */

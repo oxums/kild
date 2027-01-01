@@ -28,6 +28,7 @@
 import { ApiError } from "@/api/api";
 import type { Deployment } from "@/api/types";
 import { parseBytes } from "@/forms/validate";
+import { isPausedAsleep } from "@/lib/wake";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
@@ -408,7 +409,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         const setting = typeof r.config?.memorySwap === "string" && r.config.memorySwap ? r.config.memorySwap : "auto";
         const holds = r.kind !== "service" && r.kind !== "function";
         const share = setting === "off" || (setting === "auto" && holds) ? 0 : setting === "auto" ? GB / 4 : (parseBytes(setting) ?? 0);
-        return { projectId: e.projectId, environmentId: e.id, resourceId: r.id, name: r.name, priority: "normal", setting, usedBytes: share && total > free ? Math.min(share, (300 * 2 ** 20) / (i + 1)) : 0, limitBytes: by === "system" && setting === "auto" ? -1 : share, shareBytes: share, over: false };
+        return { projectId: e.projectId, environmentId: e.id, resourceId: r.id, name: r.name, priority: "normal", setting, usedBytes: share && total > free ? Math.min(share, (300 * 2 ** 20) / (i + 1)) : 0, limitBytes: by === "system" && setting === "auto" ? -1 : share, shareBytes: share, over: false, paused: server.state.deployments.some((d) => d.resourceId === r.id && d.environmentId === e.id && isPausedAsleep(d.state, d.message)) };
       }),
     );
     return {

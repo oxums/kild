@@ -9,6 +9,10 @@ const FAILED = /^could not wake up:\s*/i;
 
 export const isWakingMessage = (state: string | undefined, message: string | undefined) => state === "sleeping" && WAKING.test(message ?? "");
 
+/** What a sleeping deployment says whose containers are paused, not stopped (core/deploy/frozen.go, D466). */
+export const PAUSED_ASLEEP = "Asleep, paused";
+export const isPausedAsleep = (state: string | undefined, message: string | undefined) => state === "sleeping" && !!message?.startsWith(PAUSED_ASLEEP);
+
 /** Why the last wake failed; undefined when it did not. */
 export const wakeFailure = (state: string | undefined, message: string | undefined): string | undefined =>
   state === "sleeping" && FAILED.test(message ?? "") ? message!.replace(FAILED, "").replace(/^./, (c) => c.toUpperCase()) : undefined;

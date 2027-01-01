@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { BackendChoices, BackendOption } from "@/api/types";
-import { backendRows, backendStatus, DEFAULT, driverAfter, driverRows, effective, mergeBindings } from "./backend-logic";
+import type { BackendChoices, BackendOption, JsonSchema } from "@/api/types";
+import { isVisible } from "@/forms/validate";
+import { backendRows, backendStatus, cannotPauseOn, DEFAULT, driverAfter, driverRows, effective, mergeBindings, withPause } from "./backend-logic";
 
 const opt = (id: string, component: string, more: Partial<BackendOption> = {}): BackendOption => ({
   id,
@@ -24,6 +25,14 @@ const choices: BackendChoices = {
     opt("dock2", "c/docker", { name: "docker", warnings: ["Its volumes' data stays where c/container keeps it."] }),
   ],
 };
+
+it("hides Pause when sleeping only where the picked backend is known not to have it", () => {
+  const c: BackendChoices = { ...choices, options: [opt("agent:container", "c/container", { provides: ["pause"] }), opt("dock", "c/docker")] };
+  expect([cannotPauseOn(c, DEFAULT), cannotPauseOn(c, "dock")?.name, cannotPauseOn(undefined, "dock")]).toEqual([undefined, "dock", undefined]);
+  const schema: JsonSchema = { type: "object", properties: { replicas: { type: "integer" }, pauseWhenSleeping: { type: "boolean", "x-ui": { order: 6 } } } };
+  const shown = (yes: boolean) => isVisible(withPause(schema, yes).properties!.pauseWhenSleeping!, { pauseWhenSleeping: true });
+  expect([shown(true), shown(false), withPause(schema, false).properties!.replicas]).toEqual([true, false, { type: "integer" }]);
+});
 
 describe("driverRows", () => {
   const dir = { id: "agent:dir", name: "dir", component: "v/dir", usable: true, warnings: [] };

@@ -22,10 +22,11 @@
 //
 // Services, databases and cron jobs pick their container backend at the top of
 // Deploy (BackendPicker, D136); it is part of the same draft.
+import { useQuery } from "@tanstack/react-query";
 import { Check, Info, KeyRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
-import { qk, useChangeset, useEnvironmentView } from "@/api/queries";
+import { backendsQuery, qk, useChangeset, useEnvironmentView } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
 import type { Resource, SchemaGroupMeta } from "@/api/types";
 import { SchemaForm } from "@/forms/SchemaForm";
@@ -57,7 +58,7 @@ import { BackendPicker, DriverPicker } from "./BackendPicker";
 import { ManagedNote } from "@/iac/ManagedNote";
 import { CiSetupCard } from "@/forgebuild/CiSetupCard";
 import { BuildLimitLine } from "@/buildlimits/BuildLimitLine";
-import { DEFAULT as DEFAULT_BACKEND, driverAfter } from "./backend-logic";
+import { cannotPauseOn, DEFAULT as DEFAULT_BACKEND, driverAfter, withPause } from "./backend-logic";
 
 /** The Networking section when the schema doesn't describe one (databases): the hostname lives there too. */
 const NETWORKING: SchemaGroupMeta = { icon: "globe", description: "Private hostname other services reach it at.", docs: "20-service-settings.md#networking", order: 7 };
@@ -136,10 +137,14 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const isolate = fn && (runner?.tier || fnView?.spec.tier) === "isolate";
   const invokePath = fnView?.invokePath ?? `/v1/functions/${resource.id}/invoke/`;
   const architectures = useEnvironmentImages(envId, !!resource.configSchema?.properties?.architecture).data?.architectures;
-  const schema = useMemo(
-    () => resource.configSchema && withArchitectures(fn ? withoutServiceSource(resource.configSchema) : withSourceSwitch(resource.configSchema, draft.sourceKind as SourceKind), architectures),
-    [resource.configSchema, draft.sourceKind, fn, architectures],
-  );
+  const runsOnBackend = resource.kind === "service" || resource.kind === "database" || resource.kind === "cron";
+  const backends = useQuery({ ...backendsQuery(resource.id), enabled: runsOnBackend }).data;
+  const noPause = runsOnBackend ? cannotPauseOn(backends, backend) : undefined;
+  const pauses = !!(draft.pauseWhenSleeping || saved.pauseWhenSleeping); // set all the same: shown, to turn it off
+  const schema = useMemo(() => {
+    const s = resource.configSchema && withArchitectures(fn ? withoutServiceSource(resource.configSchema) : withSourceSwitch(resource.configSchema, draft.sourceKind as SourceKind), architectures);
+    return s && withPause(s, !noPause || pauses);
+  }, [resource.configSchema, draft.sourceKind, fn, architectures, noPause, pauses]);
   const errors = hasSchema ? validateAll(resource.configSchema!, draft) : {};
   const hostDirty = host !== savedHost;
   const auto = !host;
@@ -148,7 +153,6 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const shownHost = host || autoHost;
   const hostError = auto ? null : (dnsLabelError(host) ?? (clash ? `${host}.internal is used by “${clash.name}”` : null));
   const showHostError = hostError && (tried || !settling(host) || settled === host) ? hostError : null;
-  const runsOnBackend = resource.kind === "service" || resource.kind === "database" || resource.kind === "cron";
   const noProcess = resource.kind === "queue" || resource.kind === "kv"; // nothing runs: no hostname, no start order (queues/SettingsTab adds its Connection section)
   const backendDirty = runsOnBackend && backend !== savedBackend;
   const driverDirty = runsOnBackend && driver !== savedDriver;
@@ -339,6 +343,9 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
             ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : resource.kind === "service" ? { Source: { node: <PlatformNote envId={envId} image={draft.repo ? "" : String(draft.image ?? "")} architecture={String(draft.architecture ?? "")} resource={resource} onPick={(architecture) => setDraft((d) => ({ ...d, architecture }))} />, end: true } } : {}),
             ...(resource.kind === "database" ? { Image: { meta: IMAGE, node: resource.ha ? <Held value={src?.image ?? ""} what="the image">{SET_BY_GROUP}. To upgrade Postgres, go back to a single one first.</Held> : <ImageSection envId={envId} resource={resource} />, summary: src?.image } } : {}),
             ...(runsOnBackend && !part ? { Deploy: { ...(resource.kind === "database" ? { meta: DEPLOY } : {}), node: backendPicker } } : {}),
+            ...(noPause && draft.pauseWhenSleeping && schema?.properties?.pauseWhenSleeping
+              ? { Resources: { node: <p className="mb-3 text-2xs text-warning">Pause when sleeping does nothing on {noPause.name}: Kild cannot pause a container there.</p>, end: true } }
+              : {}),
             ...(schema?.properties?.builder ? { Build: { node: <><CiSetupCard builder={draft.builder} value={draft} /><BuildLimitLine builder={draft.builder} projectId={envView?.environment.projectId} environmentId={envId} /></>, end: true } } : {}),
           }}
         />

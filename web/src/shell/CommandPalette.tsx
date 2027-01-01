@@ -137,6 +137,7 @@ function Palette() {
         loop
         className="absolute left-1/2 top-[14vh] w-[640px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl bg-overlay shadow-float backdrop-blur-xl"
         onKeyDown={(e) => {
+          if (e.key === "Tab") e.preventDefault(); // the field is all there is: Tab would lead to the page behind it, where Escape no longer closes this
           if (e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation(); // a sheet below it stays open

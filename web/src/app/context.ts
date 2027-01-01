@@ -13,7 +13,17 @@ export interface AppContext {
   view: "canvas" | "metrics" | "sandboxes" | "settings" | "notifications" | "components" | "other";
 }
 
-let ctx: AppContext = { selection: [], view: "other" };
+/**
+ * The section an address belongs to, until its page is there and says it itself (setAppContext): the top bar
+ * shows its name at once, instead of widening and moving everything beside it.
+ */
+const FIRST: [AppContext["view"], RegExp][] = [
+  ["canvas", /^\/p\/[^/]+\/e\/[^/]+\/?$/],
+  ["sandboxes", /^\/p\/[^/]+\/e\/[^/]+\/sandboxes/],
+  ["metrics", /^\/p\/[^/]+\/(e\/[^/]+\/metrics|dashboards|errors|monitors|traces|webhooks|workflows)/],
+  ["settings", /^\/(settings|audit|team|tokens)\b|^\/p\/[^/]+\/(capture-urls|certificates|egress)/],
+];
+let ctx: AppContext = { selection: [], view: FIRST.find(([, at]) => at.test(location.pathname))?.[0] ?? "other" };
 const listeners = new Set<() => void>();
 
 export function getAppContext(): AppContext {

@@ -71,6 +71,11 @@ type sleepState struct {
 	digest  func(ctx context.Context, projectID, ref string) (string, error)
 	turns   map[string]*turn     // deployment that wakes, is awake, or waits for its turn
 	leaving map[string]time.Time // deployment that finishes its steps → until when it is asked for more
+
+	// Paused while it sleeps (frozen.go).
+	frozen   map[string]FrozenService // deployment → what is paused of it
+	byBackup map[string]bool          // deployment that a backup woke
+	hurried  map[string]int           // deployment → who waits for its lock to stop or change it (lockAwake)
 }
 
 type idleSeen struct {
@@ -256,17 +261,29 @@ func trafficBy(ctx context.Context, n networkv1connect.NetworkServiceClient, err
 }
 
 // Sleep puts a running deployment to sleep: routes to the activator first,
-// then its replicas stop.
+// then its replicas stop, or are paused if that is what its settings say (frozen.go).
 func (e *Engine) Sleep(ctx context.Context, d *domain.Deployment, msg string) error {
+	return e.sleepAs(ctx, d, msg, true)
+}
+
+// sleepAs is Sleep; mayPause false: it stops in any case, since its memory is needed.
+func (e *Engine) sleepAs(ctx context.Context, d *domain.Deployment, msg string, mayPause bool) error {
 	if err := e.releaseStop(ctx, d.EnvironmentID, d.ResourceID, "the service was put to sleep"); err != nil { // an environment or memory pressure sleeps it mid-release
 		return err
 	}
 	l := e.sleep.lock(d.ID)
+	if !mayPause { // one that is about to be paused does not wait for its rest then
+		e.sleep.hurry(d.ID, 1)
+		defer e.sleep.hurry(d.ID, -1)
+	}
 	l.Lock()
 	defer l.Unlock()
 	d, err := e.st.GetDeployment(ctx, d.ID)
 	if err != nil {
 		return err
+	}
+	if !mayPause && Frozen(d) {
+		return e.settleLocked(ctx, d.ID, "the host ran low on memory")
 	}
 	if d.State != domain.DeployActive {
 		return nil
@@ -275,14 +292,27 @@ func (e *Engine) Sleep(ctx context.Context, d *domain.Deployment, msg string) er
 	if isVM(&snap) {
 		return fmt.Errorf("%w: a virtual machine does not sleep, since a request could not wake it in time; stop it instead", store.ErrConflict)
 	}
-	if d, err = e.transition(ctx, d, domain.DeploySleeping, "", msg); err != nil {
+	step, stops := "", ""
+	if mayPause {
+		var yes bool
+		if yes, stops = e.pauses(ctx, d, &snap); yes {
+			step, msg = stepFrozen, frozenText(msg)
+		}
+	}
+	if d, err = e.transition(ctx, d, domain.DeploySleeping, step, msg); err != nil {
 		return err
+	}
+	if step == stepFrozen {
+		e.sleep.noteFrozen(d) // before it stands still: when memory is short it is stopped at once
 	}
 	e.logs(d.ResourceID, d.ID, "system", msg)
 	if err := e.syncRoutes(ctx, firstOf(snap.Bindings[KindIngress], "-")); err != nil {
 		e.log.Warn("routes before sleeping (the route loop retries)", "deployment", d.ID, "err", err)
 	}
-	if !sleep(ctx, setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))) {
+	settled := sleep(ctx, setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)))
+	if !settled && step == stepFrozen {
+		return ctx.Err() // the next look stops it (CheckFrozen)
+	} else if !settled {
 		return e.runsOn(ctx, d, &snap, ctx.Err())
 	}
 	// Finished also when whoever asked goes away now: half of it would be stopped. Only Kild's own end cuts it off.
@@ -292,8 +322,21 @@ func (e *Engine) Sleep(ctx context.Context, d *domain.Deployment, msg string) er
 		defer context.AfterFunc(e.ctx, cancel)()
 	}
 	e.rememberNodes(ctx, d)
+	if step == stepFrozen {
+		err := e.freeze(ctx, d, &snap)
+		if err != nil {
+			err = e.settleLocked(ctx, d.ID, connectMsg(err))
+		}
+		if err != nil && ctx.Err() == nil {
+			return e.runsOn(ctx, d, &snap, err)
+		}
+		return err
+	}
 	if err := e.stopWorkloads(ctx, d, &snap, nil); err != nil {
 		return e.runsOn(ctx, d, &snap, err)
+	}
+	if stops != "" {
+		e.logs(d.ResourceID, d.ID, "system", stoppedInstead+stops)
 	}
 	return nil
 }
@@ -314,7 +357,7 @@ func (e *Engine) runsOn(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		res, err := c.List(limit, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
 		if err == nil {
 			ws := slices.DeleteFunc(res.Msg.Workloads, Silent)
-			asleep = len(ws) == 0 || slices.ContainsFunc(ws, ending)
+			asleep = len(ws) == 0 || slices.ContainsFunc(ws, func(w *containerv1.Workload) bool { return ending(w) || w.PausedAtMs != 0 })
 		}
 	}
 	if asleep {
@@ -329,6 +372,7 @@ func (e *Engine) runsOn(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		e.log.Warn("a service runs on, but is shown as asleep", "deployment", d.ID, "err", err)
 		return why
 	}
+	e.sleep.dropFrozen(d.ID)
 	e.logs(d.ResourceID, d.ID, "system", msg)
 	return why
 }

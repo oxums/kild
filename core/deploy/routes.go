@@ -289,8 +289,9 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		if d.State == domain.DeployPaused || e.heldVolume(d.EnvironmentID, snap.Volumes) {
 			return nil // nothing wakes it: the router answers the Paused page. Or its volume is on its way to another machine
 		}
-		if d.State == domain.DeploySleeping {
-			// Asleep: the activator takes the traffic and wakes it (sleep.go). UDP has none.
+		if d.State == domain.DeploySleeping && (proto != "udp" || !Frozen(d)) {
+			// Asleep: the activator takes the traffic and wakes it (sleep.go). UDP has none; a paused service still
+			// gets its datagrams itself, and is woken for them (frozen.go).
 			k := activator.Key{Deployment: d.ID, Port: port, Proto: proto}
 			if e.sleep.act == nil || proto == "udp" {
 				return nil

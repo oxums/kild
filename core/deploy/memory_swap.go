@@ -301,7 +301,7 @@ type SwapState struct {
 	hostmem.Swap
 	Percent    int               `json:"countsPercent" doc:"How much of what is free counts as room (memory.swap.discount)."`
 	SharedOut  uint64            `json:"sharedOutBytes" doc:"What Kild gives, or would give, all services here together. It can be more than there is, since they do not need it at the same moment."`
-	Services   []SwapService     `json:"services" nullable:"false" doc:"The services that run here, the ones with most in swap first."`
+	Services   []SwapService     `json:"services" nullable:"false" doc:"The services that run here or are paused while they sleep, the ones with most in swap first."`
 	Suggestion *hostmem.SwapHint `json:"suggestion,omitempty" doc:"How to add swap, on a machine without."`
 }
 
@@ -316,7 +316,8 @@ type SwapService struct {
 	UsedBytes     *int64 `json:"usedBytes,omitempty" doc:"Missing: its container component does not say (Docker)."`
 	LimitBytes    *int64 `json:"limitBytes,omitempty" doc:"What each replica may have there now. -1: any amount. Missing: nobody could say."`
 	ShareBytes    uint64 `json:"shareBytes" doc:"What each replica gets while Kild manages the swap here."`
-	Over          bool   `json:"over" doc:"More is there than it may have now. It stays until it is used again."`
+	Over          bool   `json:"over" doc:"More is there than it may have now. It stays until it is used again. Not said of a paused one, which uses nothing."`
+	Paused        bool   `json:"paused" doc:"It sleeps and is only paused (pauseWhenSleeping), so what it has there stays until it wakes or is stopped."`
 	Later         string `json:"later,omitempty" doc:"Why it gets what is due to it only with its next deployment."`
 }
 
@@ -361,7 +362,7 @@ func (e *Engine) SwapState(ctx context.Context, node string, a hostmem.Answer) (
 	for i := range cs {
 		c := &cs[i]
 		x := SwapService{ProjectID: c.snap.ProjectID, EnvironmentID: c.d.EnvironmentID, ResourceID: c.d.ResourceID, Name: c.svc.Name, Priority: c.plan.Priority,
-			Setting: cmp.Or(strings.ToLower(strings.TrimSpace(memoryOf(c.snap.Resource).MemorySwap)), "auto"), Later: p.fails[c.d.ID]}
+			Setting: cmp.Or(strings.ToLower(strings.TrimSpace(memoryOf(c.snap.Resource).MemorySwap)), "auto"), Later: p.fails[c.d.ID], Paused: e.sleep.isFrozen(c.d.ID)}
 		u := p.uses[c.container]
 		can := u.can.GetSwapLimit()
 		if share := e.want(p, SwapKild, &c.plan, p.peaks[c.d.ID], can); share != nil {
@@ -373,7 +374,7 @@ func (e *Engine) SwapState(ctx context.Context, node string, a hostmem.Answer) (
 			out.SharedOut += x.ShareBytes
 			has := p.swapOf(&w)
 			x.LimitBytes = &has
-			x.Over = x.Over || has >= 0 && w.SwapBytes > uint64(has)
+			x.Over = x.Over || !x.Paused && has >= 0 && w.SwapBytes > uint64(has)
 			if want != nil && x.Later == "" && !can.GetLive() && !e.near(has, *want, c.plan.Swap.Own || c.plan.Limit > 0) {
 				x.Later = "Its container component changes limits only with a deployment"
 			}
@@ -403,7 +404,7 @@ type SwapHere struct {
 	Problem    string `json:"problem,omitempty" doc:"Why it has another amount than the one its settings say."`
 }
 
-// SwapOf is the swap of a service on each machine it runs on now. How much is there is as of the last look at them.
+// SwapOf is the swap of a service on each machine it runs on now, or is paused on. How much is there is as of the last look at them.
 func (e *Engine) SwapOf(ctx context.Context, resID string) ([]SwapHere, error) {
 	out := []SwapHere{}
 	cs, err := e.services(ctx, resID)

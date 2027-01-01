@@ -46,7 +46,7 @@ func (s *Server) backupService() *backup.Service {
 		Components: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Fleet: s.fleet, Logins: s.regLogins()}}
 	if s.deploy != nil {
 		o.Lost = s.lostData
-		o.Bindings = s.deploy.ResourceBindings
+		o.Bindings, o.Thaw = s.deploy.ResourceBindings, s.thawForBackup
 	}
 	if s.keys != nil {
 		o.Keys = backup.KeyringKeys{Keyring: s.keys, DataDir: s.dataDir}

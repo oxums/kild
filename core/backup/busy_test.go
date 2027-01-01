@@ -123,3 +123,29 @@ func TestRestoreNotBeside(t *testing.T) {
 		}
 	}
 }
+
+// A dump runs a command in the database's container. One that is paused while it
+// sleeps is woken first (deploy.Engine.Thaw), and a backup that could not says so.
+func TestDumpWakesAPausedDatabase(t *testing.T) {
+	r := newRig(t)
+	var woken []string
+	r.svc.o.Thaw = func(_ context.Context, d *domain.Deployment) (*domain.Deployment, error) {
+		woken = append(woken, d.ResourceID)
+		return d, nil
+	}
+	r.backup()
+	if len(woken) == 0 || woken[0] != r.dbID {
+		t.Fatalf("woken: %v", woken)
+	}
+	r.svc.o.Thaw = func(context.Context, *domain.Deployment) (*domain.Deployment, error) {
+		return nil, errors.New("it sleeps on a schedule")
+	}
+	b, _, err := r.svc.BackupNow(r.ctx, Request{EnvironmentID: r.prod.ID, ResourceID: r.dbID, Note: "asleep"})
+	must(t, err)
+	_ = r.svc.Run(r.ctx, b)
+	b, err = r.st.GetBackup(r.ctx, b.ID)
+	must(t, err)
+	if b.State != store.BackupFailed || b.Error == nil || b.Error.Code != "did_not_wake" || !strings.Contains(b.Error.Why, "it sleeps on a schedule") || b.Error.Fix == "" {
+		t.Fatalf("%s: %+v", b.State, b.Error)
+	}
+}

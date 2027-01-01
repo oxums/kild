@@ -57,6 +57,7 @@ type world struct {
 	from  time.Time // of memory_test.go's readings
 	// lookup answers for DNS; nil: the system's.
 	lookup func(ctx context.Context, host string) ([]string, error)
+	logs   logSink // what the engine writes into the services' logs
 
 	mu     sync.Mutex
 	runner *jobs.Runner
@@ -152,7 +153,7 @@ func (w *world) bootWith(comps deploy.Components, hook func(ctx context.Context,
 	defer w.mu.Unlock()
 	w.runner = jobs.New(w.st, w.cfg)
 	w.eng = deploy.New(deploy.Options{Store: w.st, Config: w.cfg, Jobs: w.runner, Components: comps, Version: "test",
-		Logger: slog.New(slog.DiscardHandler), Hook: hook, LookupHost: w.lookup})
+		Logger: slog.New(slog.DiscardHandler), Logs: w.logs.add, Hook: hook, LookupHost: w.lookup})
 	w.runner.Start(w.ctx)
 	w.eng.Start(w.ctx)
 }
@@ -403,22 +404,23 @@ type spy struct {
 	dead    map[string]bool          // workload id → stopped or deleted
 	handles map[string]string        // backend handle → workload id
 	broken  []string
-	builds  []*builderv1.BuildRequest       // every Build call (build_test.go)
-	scopes  []*buildcachev1.Scope           // every cache Resolve call
-	onBuild func(*builderv1.BuildRequest)   // called before each Build reaches the builder
-	onSpec  func(*containerv1.WorkloadSpec) // called with each Apply's spec
-	onStats func(context.Context) error     // a refusal of the backend, before each Stats reaches it (memory_test.go)
-	onApply func() error                    // a refusal of the backend, before each Apply reaches it
-	limits  *builderv1.Capabilities         // what the builder says it can, instead of its own answer
-	vmLists atomic.Int64                    // how often the engine looked at the virtual machines
-	onList  func([]*containerv1.Workload)   // may change what the backend reports (wake_test.go)
-	onStop  func(workload string)           // before a stop or a delete reaches the backend (workflow_seam_test.go)
-	noStop  func(workload string) error     // a refusal of the backend, before each stop reaches it (pause_test.go)
-	noClean error                           // what the backend says to every delete (memory_test.go)
-	noLimit error                           // what it says to every change of a running workload's limits (memory_swap_test.go)
-	limited int                             // how many of those it did
-	can     func(*containerv1.Capabilities) // changes what the backend says it can
-	noList  error                           // and to every list (wake_test.go)
+	builds  []*builderv1.BuildRequest          // every Build call (build_test.go)
+	scopes  []*buildcachev1.Scope              // every cache Resolve call
+	onBuild func(*builderv1.BuildRequest)      // called before each Build reaches the builder
+	onSpec  func(*containerv1.WorkloadSpec)    // called with each Apply's spec
+	onStats func(context.Context) error        // a refusal of the backend, before each Stats reaches it (memory_test.go)
+	onApply func() error                       // a refusal of the backend, before each Apply reaches it
+	limits  *builderv1.Capabilities            // what the builder says it can, instead of its own answer
+	vmLists atomic.Int64                       // how often the engine looked at the virtual machines
+	onList  func([]*containerv1.Workload)      // may change what the backend reports (wake_test.go)
+	onStop  func(workload string)              // before a stop or a delete reaches the backend (workflow_seam_test.go)
+	noStop  func(workload string) error        // a refusal of the backend, before each stop reaches it (pause_test.go)
+	noClean error                              // what the backend says to every delete (memory_test.go)
+	noLimit error                              // what it says to every change of a running workload's limits (memory_swap_test.go)
+	limited int                                // how many of those it did
+	can     func(*containerv1.Capabilities)    // changes what the backend says it can
+	noList  error                              // and to every list (wake_test.go)
+	onPause func(handle string, on bool) error // a refusal of the backend, before each Pause (on) or Unpause reaches it (frozen_test.go)
 	applied []*containerv1.ApplyRequest
 }
 
@@ -590,6 +592,30 @@ func (c *spyContainer) Delete(ctx context.Context, req *connect.Request[containe
 		return nil, err
 	}
 	return c.ContainerServiceClient.Delete(ctx, req)
+}
+
+func (c *spyContainer) pausing(handle string, on bool) error {
+	c.s.mu.Lock()
+	f := c.s.onPause
+	c.s.mu.Unlock()
+	if f == nil {
+		return nil
+	}
+	return f(handle, on)
+}
+
+func (c *spyContainer) Pause(ctx context.Context, req *connect.Request[containerv1.PauseRequest]) (*connect.Response[containerv1.PauseResponse], error) {
+	if err := c.pausing(req.Msg.Handle, true); err != nil {
+		return nil, err
+	}
+	return c.ContainerServiceClient.Pause(ctx, req)
+}
+
+func (c *spyContainer) Unpause(ctx context.Context, req *connect.Request[containerv1.UnpauseRequest]) (*connect.Response[containerv1.UnpauseResponse], error) {
+	if err := c.pausing(req.Msg.Handle, false); err != nil {
+		return nil, err
+	}
+	return c.ContainerServiceClient.Unpause(ctx, req)
 }
 
 type spyIngress struct {

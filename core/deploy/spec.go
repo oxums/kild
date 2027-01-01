@@ -159,14 +159,15 @@ type settings struct {
 	BuilderOptions map[string]string `json:"builderOptions"`
 
 	// P2 runtime (OXU-642).
-	PreDeployCommand string  `json:"preDeployCommand"` // runs once per deployment before traffic moves
-	PreDeployTimeout float64 `json:"preDeployTimeout"` // seconds; 0 = deploy.predeploy.timeout
-	CronOverlap      string  `json:"cronOverlap"`      // skip (default) | allow | replace
-	CronTimeout      float64 `json:"cronTimeout"`      // seconds; 0 = deploy.cron.max_runtime
-	SleepWhenIdle    bool    `json:"sleepWhenIdle"`    // scale to zero after sleepAfter without traffic
-	SleepAfter       float64 `json:"sleepAfter"`       // seconds; 0 = deploy.sleep.idle_timeout
-	StickySessions   bool    `json:"stickySessions"`   // HTTP: a client keeps its replica (cookie)
-	Workflows        bool    `json:"workflows"`        // it has durable workflows (core/workflows): old versions are kept for their runs (hold.go)
+	PreDeployCommand  string  `json:"preDeployCommand"`  // runs once per deployment before traffic moves
+	PreDeployTimeout  float64 `json:"preDeployTimeout"`  // seconds; 0 = deploy.predeploy.timeout
+	CronOverlap       string  `json:"cronOverlap"`       // skip (default) | allow | replace
+	CronTimeout       float64 `json:"cronTimeout"`       // seconds; 0 = deploy.cron.max_runtime
+	SleepWhenIdle     bool    `json:"sleepWhenIdle"`     // scale to zero after sleepAfter without traffic
+	SleepAfter        float64 `json:"sleepAfter"`        // seconds; 0 = deploy.sleep.idle_timeout
+	PauseWhenSleeping bool    `json:"pauseWhenSleeping"` // asleep it is paused, not stopped (frozen.go)
+	StickySessions    bool    `json:"stickySessions"`    // HTTP: a client keeps its replica (cookie)
+	Workflows         bool    `json:"workflows"`         // it has durable workflows (core/workflows): old versions are kept for their runs (hold.go)
 
 	// Volume ownership (D71).
 	RunAsUser   string `json:"runAsUser"`   // the process's user instead of the image's USER: name or uid, optionally :group

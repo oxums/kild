@@ -88,7 +88,7 @@ func (c *composer) compose(doc *domain.Document) error {
 		r.HA.Alias = p.Name
 		// The health check is Patroni's: a member that copies its data for an hour is not a failed start.
 		patch(r, obj{"source": obj{"image": c.s.Image}, "config": obj{"startCommand": nil, "healthcheckCommand": "kild-ha-health", "healthcheckTimeout": secs(c.t.StartTimeout), "restartPolicy": "always",
-			"sleepWhenIdle": nil, "replicas": nil, "placement": on(p.Node)}})
+			"sleepWhenIdle": nil, "pauseWhenSleeping": nil, "replicas": nil, "placement": on(p.Node)}})
 		if err := c.identity(r, p, dir); err != nil {
 			return err
 		}

@@ -18,6 +18,7 @@ import (
 	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/envs"
@@ -352,7 +353,8 @@ func (s *Server) reconcileOne(ctx context.Context, now time.Time, sch *envs.Slee
 			sch.ChangedAt = &t
 		}
 		slept, f := s.sleepEnv(ctx, e, func(resID string, d *domain.Deployment) bool {
-			return slices.Contains(sch.Exclude, resID) || slices.Contains(sch.Slept, d.ID)
+			return slices.Contains(sch.Exclude, resID) || slices.Contains(sch.Slept, d.ID) ||
+				s.deploy.IsBusy(d.ID) && s.deploy.PausesNow(ctx, d) // a backup woke it (ThawWhile): once that is over
 		}, "Sleeping on the environment's schedule. The schedule or Start wakes it")
 		failed = f
 		if len(slept) > 0 {
@@ -406,6 +408,24 @@ func (s *Server) sleepWakeGuard(ctx context.Context, envID, resID string) error 
 	}
 	return &activator.Failure{Reason: "schedule", Visitor: "It sleeps on a schedule and wakes by itself when that says so.",
 		Err: fmt.Errorf("this service is asleep on its environment's sleep schedule and does not wake on requests. %s, or allow wake-on-request for it in the schedule", wakeHint(sch))}
+}
+
+// thawForBackup wakes a paused service for a backup. After one in its sleep
+// hours it goes back to sleep: the schedule leaves alone what woke up in them,
+// so it would stay awake until morning.
+func (s *Server) thawForBackup(ctx context.Context, d *domain.Deployment) (*domain.Deployment, error) {
+	if !backup.InRun(ctx) {
+		return s.deploy.Thaw(ctx, d)
+	}
+	return s.deploy.ThawWhile(ctx, d, func(ctx context.Context, d *domain.Deployment) {
+		sch, err := getRecord[envs.SleepSchedule](ctx, s.st, envs.RecordSleep, d.EnvironmentID)
+		if err != nil || !sch.Asleep || sch.Awake(time.Now()) || !slices.Contains(sch.Slept, d.ID) {
+			return // the idle check or the schedule puts it to sleep, or nobody
+		}
+		if err := s.deploy.Sleep(ctx, d, "Sleeping: a backup had woken it. The schedule or Start wakes it"); err != nil {
+			s.log.Warn("put a service back to sleep after its backup", "deployment", d.ID, "err", err)
+		}
+	})
 }
 
 // wakeLink is where a visitor whom Kild Access signed in with their Kild account

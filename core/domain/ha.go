@@ -90,7 +90,7 @@ func HAFront(doc *Document, id string) string {
 
 // HAConfig are the settings of a database (spec.config) that its group decides
 // about. The image is one more. Everything else stays the person's to change.
-var HAConfig = []string{"startCommand", "healthcheckCommand", "healthcheckTimeout", "restartPolicy", "sleepWhenIdle", "replicas", "placement"}
+var HAConfig = []string{"startCommand", "healthcheckCommand", "healthcheckTimeout", "restartPolicy", "sleepWhenIdle", "pauseWhenSleeping", "replicas", "placement"}
 
 // WithoutHA is a document as people made it: each group is one database again,
 // on its own volume. Copies and project files work with this one. A document without groups

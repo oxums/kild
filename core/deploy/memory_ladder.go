@@ -39,6 +39,7 @@ type press struct {
 	owed       bool          // a step is due and waits for that; only the loop looks
 	reclaiming atomic.Bool
 	pausing    atomic.Bool
+	stopping   sync.Map // the paused services it is stopping
 	work       sync.WaitGroup
 
 	mu      sync.Mutex
@@ -88,12 +89,13 @@ type spare struct {
 // MemoryStep is something Kild did to make room.
 type MemoryStep struct {
 	At            time.Time `json:"at"`
-	Kind          string    `json:"kind" enum:"reclaim,sandbox,sleep,none" doc:"reclaim: took back memory that nobody used. sandbox: paused a sandbox nobody used. sleep: put a service to sleep. none: nothing would have helped, and people were told."`
+	Kind          string    `json:"kind" enum:"reclaim,stop,sandbox,sleep,none" doc:"reclaim: took back memory that nobody used. stop: stopped a service that slept already and was only paused (pauseWhenSleeping). sandbox: paused a sandbox nobody used. sleep: put a service to sleep. none: nothing would have helped, and people were told."`
 	Text          string    `json:"text"`
 	FreedBytes    uint64    `json:"freedBytes,omitempty"`
 	ProjectID     string    `json:"projectId,omitempty"`
 	EnvironmentID string    `json:"environmentId,omitempty"`
 	ResourceID    string    `json:"resourceId,omitempty"`
+	services      int       // stop: how many
 }
 
 const keptSteps = 20 // for the page
@@ -105,8 +107,12 @@ func (p *press) noteStep(s MemoryStep) {
 	if n := len(p.hs); n > 0 {
 		s.At = p.hs[n-1].At
 	}
-	if n := len(p.steps); n > 0 && s.Kind == "reclaim" && p.steps[n-1].Kind == s.Kind && !p.steps[n-1].At.Before(p.since) { // one of many small ones
-		s.FreedBytes += p.steps[n-1].FreedBytes
+	if n := len(p.steps); n > 0 && (s.Kind == "reclaim" || s.Kind == "stop") && p.steps[n-1].Kind == s.Kind && !p.steps[n-1].At.Before(p.since) { // one of many small ones
+		was := p.steps[n-1]
+		s.FreedBytes += was.FreedBytes
+		if s.services += was.services; s.Kind == "stop" {
+			s.Text, s.ProjectID, s.EnvironmentID, s.ResourceID = fmt.Sprintf("Stopped %d services that slept and were only paused", s.services), "", "", ""
+		}
 		p.steps = p.steps[:n-1]
 	}
 	p.steps = append(p.steps, s)
@@ -120,18 +126,25 @@ func (p *press) triedFirst() string {
 	defer p.mu.Unlock()
 	var freed uint64
 	var did []string
-	paused := 0
+	stopped, paused := 0, 0
 	for _, s := range p.steps {
 		switch {
 		case s.At.Before(p.since):
 		case s.Kind == "reclaim":
 			freed += s.FreedBytes
+		case s.Kind == "stop":
+			stopped += s.services
 		case s.Kind == "sandbox":
 			paused++
 		}
 	}
 	if freed > 0 {
 		did = append(did, "took back "+hostmem.Size(freed)+" of unused memory")
+	}
+	if stopped == 1 {
+		did = append(did, "stopped a sleeping service that was only paused")
+	} else if stopped > 1 {
+		did = append(did, fmt.Sprintf("stopped %d sleeping services that were only paused", stopped))
 	}
 	if paused == 1 {
 		did = append(did, "paused an unused sandbox")
@@ -141,7 +154,11 @@ func (p *press) triedFirst() string {
 	if len(did) == 0 {
 		return ""
 	}
-	return "Kild first " + strings.Join(did, " and ") + ", which was not enough. "
+	last := len(did) - 1
+	if last > 0 {
+		did[last] = strings.Join(did[:last], ", ") + " and " + did[last]
+	}
+	return "Kild first " + did[last] + ", which was not enough. "
 }
 
 // readHost reads the host's memory. On a machine that thrashes even that can
@@ -212,6 +229,7 @@ func (e *Engine) useless(ctx context.Context, p *press, h *HostMemory, limit tim
 func (e *Engine) checkMemory(ctx context.Context, p *press) {
 	every, on := setPressureEvery.Get(e.cfg, config.Instance), setPressureOn.Get(e.cfg, config.Instance)
 	h, err := e.readHost(ctx, p, every)
+	read := time.Now()
 	if err != nil && !p.warned && ctx.Err() == nil && (p.node == "" || e.fleet.Reach(p.node) == nil) { // that a node is away is said elsewhere
 		e.log.Info("memory pressure policy off", "node", nodeName(p.node), "why", err)
 		p.warned = true
@@ -304,7 +322,7 @@ func (e *Engine) checkMemory(ctx context.Context, p *press) {
 	limited := p.limited != ""
 	v = p.decide(rules)
 	p.settle(v, h.At)
-	means := hostmem.Means{At: p.seen.At, Free: p.seen.Free(), Part: p.part, Sandboxes: p.pause != nil && !p.pausing.Load()}
+	means := hostmem.Means{At: p.seen.At, Free: p.seen.Free(), Part: p.part, NoSwap: rules.NoSwap, Sandboxes: p.pause != nil && !p.pausing.Load()}
 	if setReclaimOn.Get(e.cfg, config.Instance) && !rules.NoSwap {
 		means.SwapFree = h.UsableSwap()
 	}
@@ -320,7 +338,7 @@ func (e *Engine) checkMemory(ctx context.Context, p *press) {
 	} else if !limited {
 		p.hinted = ""
 	}
-	e.makeRoom(ctx, p, h.At, v, do, cs, box, pause)
+	e.makeRoom(ctx, p, func() time.Time { return h.At.Add(time.Since(read)) }, v, do, cs, box, pause)
 }
 
 // decide is what the readings say. The caller has p.mu.
@@ -462,7 +480,7 @@ func (e *Engine) watchTraffic(ctx context.Context, p *press, cs []pressureCandid
 }
 
 // remember adds what the services were like before. One that could not be put to
-// sleep is not asked again for retry. The caller has p.mu.
+// sleep, or stopped while it is paused, is not asked again for retry. The caller has p.mu.
 func (p *press) remember(cs []pressureCandidate, now time.Time, retry time.Duration) []hostmem.Service {
 	out := services(cs)
 	for i := range out {
@@ -472,15 +490,15 @@ func (p *press) remember(cs []pressureCandidate, now time.Time, retry time.Durat
 			s.Woke, s.SpareUntil = d.UpdatedAt, d.UpdatedAt.Add(x.keep)
 		}
 		if at, ok := p.refused[d.ID]; ok && now.Sub(at) < retry {
-			s.Class = -1
+			s.Class, s.Paused = -1, time.Time{}
 		}
 	}
 	return out
 }
 
 // makeRoom does what the ladder says. What takes long runs beside the loop,
-// which goes on reading.
-func (e *Engine) makeRoom(ctx context.Context, p *press, now time.Time, v hostmem.Verdict, do hostmem.Do, cs []pressureCandidate, box string, pause func(context.Context) error) {
+// which goes on reading. now is the time on the clock of the readings.
+func (e *Engine) makeRoom(ctx context.Context, p *press, now func() time.Time, v hostmem.Verdict, do hostmem.Do, cs []pressureCandidate, box string, pause func(context.Context) error) {
 	find := func(id string) *pressureCandidate {
 		if i := slices.IndexFunc(cs, func(c pressureCandidate) bool { return c.d.ID == id }); i >= 0 {
 			return &cs[i]
@@ -497,6 +515,18 @@ func (e *Engine) makeRoom(ctx context.Context, p *press, now time.Time, v hostme
 			e.takeBack(ctx, p, from, do.Harder)
 		})
 	}
+	if len(do.Stop) > 0 {
+		p.work.Go(func() {
+			var all sync.WaitGroup
+			for _, id := range do.Stop {
+				all.Go(func() { e.relievePaused(ctx, p, now, find(id)) })
+			}
+			all.Wait()
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.ladder.Stopped(now())
+		})
+	}
 	if do.Sandbox && p.pausing.CompareAndSwap(false, true) {
 		p.work.Go(func() {
 			defer p.pausing.Store(false)
@@ -511,19 +541,15 @@ func (e *Engine) makeRoom(ctx context.Context, p *press, now time.Time, v hostme
 	if do.Sleep != nil {
 		c := find(do.Sleep.ID)
 		p.work.Go(func() {
-			start := time.Now()
 			err := e.relieve(ctx, p, v.Reason, c)
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			now := now.Add(time.Since(start))
+			now := now()
 			if err != nil {
 				if ctx.Err() == nil {
 					e.log.Warn("memory pressure: a service could not be put to sleep, so another one is next", "service", c.svc.Name, "why", v.Reason, "err", err)
 				}
-				if p.refused == nil {
-					p.refused = map[string]time.Time{}
-				}
-				p.refused[c.d.ID] = now
+				p.refuse(c.d.ID, now)
 				p.ladder.Failed(c.d.ID)
 				return
 			}
@@ -538,6 +564,14 @@ func (e *Engine) makeRoom(ctx context.Context, p *press, now time.Time, v hostme
 		p.mu.Unlock()
 		p.work.Go(func() { e.tellShort(ctx, p, v, cs, slept, do.Outside) })
 	}
+}
+
+// refuse remembers who could not make room. The caller has p.mu.
+func (p *press) refuse(depID string, now time.Time) {
+	if p.refused == nil {
+		p.refused = map[string]time.Time{}
+	}
+	p.refused[depID] = now
 }
 
 // slept remembers who made room, for longer when it was not long ago. The caller has p.mu.

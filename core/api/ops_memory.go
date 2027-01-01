@@ -121,7 +121,7 @@ func (s *Server) registerMemory() {
 			return &struct{ Body HostMemoryView }{*out}, nil
 		})
 	huma.Register(s.api, huma.Operation{OperationID: "get-resource-swap", Method: http.MethodGet, Path: "/v1/resources/{id}/swap", Tags: []string{"Memory"},
-		Summary: "How much swap a service may use", Description: "For each machine the service runs on now: how much of its memory a replica may move to swap there when memorySwap is auto, and how much it has there. Empty while it does not run."},
+		Summary: "How much swap a service may use", Description: "For each machine the service runs on now, or is paused on while it sleeps: how much of its memory a replica may move to swap there when memorySwap is auto, and how much it has there. Empty while it does neither."},
 		func(ctx context.Context, in *resourceIn) (*struct{ Body resourceSwap }, error) {
 			p, err := me(ctx)
 			if err == nil {

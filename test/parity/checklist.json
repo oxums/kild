@@ -2196,6 +2196,17 @@
       "note": "Who gets how much is tested in core/hostmem (TestShare) and core/deploy (TestSwapShares), what the backends make of it in the conformance suite (swap-limit), and the kernel's part in just test-root memory."
     },
     {
+      "id": "runtime.pause-when-sleeping",
+      "title": "Pause when sleeping: a sleeping service is paused, says so, wakes in the container it had, and is stopped for real once the setting is off, without a deployment",
+      "row": "Serverless mode, cron jobs, pre-deploy command",
+      "phase": "P4",
+      "area": "runtime",
+      "status": "active",
+      "issue": "P4b sleeppause",
+      "go": "TestPauseWhenSleeping",
+      "note": "kild dev's containers are pretended. What the kernel does for a paused one, its connections and who waits for it are tested with real containerd in scripts/test-root.sh (TestPauseLive)."
+    },
+    {
       "id": "workflows.run",
       "title": "Durable workflows: Kild finds the workflows of an app, a run waits for an event and goes on after the app died meanwhile, without a lost step or a used-up try, starting twice with one key is one run, and nobody but Kild may call them",
       "row": "Serverless mode, cron jobs, pre-deploy command",

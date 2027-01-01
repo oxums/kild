@@ -106,6 +106,16 @@ func TestBackendFit(t *testing.T) {
 	if r, w := fit(k8s, sleepy, "", true, nil); r != "" || !strings.Contains(strings.Join(w, " "), "Sleep when idle") {
 		t.Fatalf("a setting that does nothing there: %q %v", r, w)
 	}
+	// Pause when sleeping (D466): said once where a container cannot be paused, and not beside "never sleeps by itself".
+	paused := &domain.Resource{Kind: domain.KindService, Name: "web", Spec: []byte(`{"config":{"sleepWhenIdle":true,"pauseWhenSleeping":true}}`)}
+	for _, tc := range []struct {
+		b    backendInstance
+		says bool
+	}{{gvisor, true}, {docker, true}, {k8s, false}, {be("p", "c/container", "netns", "volume.dir", "pause"), false}} {
+		if r, w := fit(tc.b, paused, "", true, nil); r != "" || strings.Contains(strings.Join(w, " "), "Pause when sleeping does nothing on") != tc.says {
+			t.Fatalf("%s: %q %v", tc.b.ci.Component, r, w)
+		}
+	}
 	built := &domain.Resource{Kind: domain.KindService, Name: "web", Spec: []byte(`{"source":{"repo":"github.com/o/n"},"config":{"runAsUser":"1000"}}`)}
 	if r, _ := fit(k8s, built, "", true, nil); !strings.Contains(r, "Address of Kild's registry") {
 		t.Fatalf("an image its nodes cannot fetch: %q", r)

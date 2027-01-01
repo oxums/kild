@@ -1188,8 +1188,11 @@ func (e *Engine) moveStop(ctx context.Context, m *Move) error {
 			if unlock, err = e.lockAwake(ctx, d.ID); err != nil {
 				return err
 			}
+			err = e.settleLocked(ctx, d.ID, "its volume moves to "+m.ToName) // one that is paused still has it open (frozen.go)
 		}
-		err = hold(placement.LeaseHeld)
+		if err == nil {
+			err = hold(placement.LeaseHeld)
+		}
 		unlock()
 		if err == nil {
 			d, err = mounter() // one that started in between ends first, and is what moves then

@@ -111,6 +111,13 @@ func egressKey(p *networkv1.EgressPolicy) string {
 	return string(sum[:])
 }
 
+// soon has the next look at the running services do a pass.
+func (a *egressApply) soon() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.next = time.Time{}
+}
+
 func (a *egressApply) note(wid, key string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -164,7 +171,7 @@ func (e *Engine) applyEgress(ctx context.Context, active map[string]*domain.Depl
 	e.egress.running, e.egress.changed = e.egress.changed, false // a change from here on is for the next pass
 	e.egress.next = time.Now().Add(setEgressRecheck.Get(e.cfg, config.Instance))
 	e.egress.mu.Unlock()
-	active = e.withOld(ctx, active) // hold.go
+	active = e.withFrozen(ctx, e.withOld(ctx, active)) // hold.go, frozen.go
 
 	late := map[string]string{} // machines without the newest rules of their own
 	if e.egress.rules != nil && e.fleet.On() {
@@ -305,6 +312,11 @@ func (e *Engine) applyEgressAt(ctx context.Context, node, instance string, at []
 		shut := errors.As(noWay, new(NoWayOut)) && a.Egress.GetPath() == nil
 		if shut {
 			want = egressKey(shutOut)
+		}
+		if is != want && Frozen(x.d) { // it would go on under the old one, with its connections: a start gets the new one
+			e.settleSoon(x.d.ID, "its project's Internet access changed")
+			stay(at[i:i+1], errors.New("it was paused with the old one and is being stopped"))
+			continue
 		}
 		if is != want && (noWay == nil || shut) {
 			err := e.attachAgain(ctx, x, shut)

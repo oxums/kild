@@ -139,6 +139,14 @@ func (s *Service) runningWorkload(ctx context.Context, c containerv1connect.Cont
 			"A dump runs inside the database's running workload, and this resource has no active deployment in "+t.env.Name+".",
 			"Deploy it (Review → Deploy, or `kild up`), wait until it is Active, and run the backup again.", nil)
 	}
+	if s.o.Thaw != nil {
+		d, err := s.o.Thaw(ctx, t.dep) // nothing can be run in a container that is paused
+		if err != nil {
+			return nil, problemf("did_not_wake", t.res.Name+" is asleep and did not wake up", err.Error()+".",
+				"Its deploy logs say more. Start it from its menu, then run the backup again.", err)
+		}
+		t.dep = d
+	}
 	res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{deploy.LabelDeployment: t.dep.ID}}))
 	if err != nil {
 		return nil, fmt.Errorf("list workloads: %w", err)

@@ -37,6 +37,9 @@ func (e *Engine) leaseMounts(ctx context.Context, d *domain.Deployment, snap *Sn
 	if err != nil {
 		return err
 	}
+	if err := e.freeVolumes(ctx, d, snap); err != nil { // frozen.go
+		return err
+	}
 	groups := map[string]bool{} // size groups put in this call
 	for i, m := range spec.Mounts {
 		sv := snap.Volumes[i]

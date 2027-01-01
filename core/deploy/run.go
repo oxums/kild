@@ -657,6 +657,9 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 	if err := e.detach(ctx, d, snap, keep == nil); err != nil {
 		return err
 	}
+	if keep == nil {
+		e.sleep.dropFrozen(d.ID)
+	}
 	return e.forgetPlaces(ctx, d.ID, func(wid string) bool { return kept[wid] })
 }
 
@@ -703,10 +706,12 @@ func (e *Engine) detach(ctx context.Context, d *domain.Deployment, snap *Snapsho
 
 // cleanup removes what a failed deployment started (best effort; the
 // supervisor deletes anything left as an orphan).
-func (e *Engine) cleanup(ctx context.Context, d *domain.Deployment, snap *Snapshot) {
-	if err := e.stopWorkloads(ctx, d, snap, nil); err != nil {
+func (e *Engine) cleanup(ctx context.Context, d *domain.Deployment, snap *Snapshot) (gone bool) {
+	err := e.stopWorkloads(ctx, d, snap, nil)
+	if err != nil {
 		e.log.Warn("clean up failed deployment", "deployment", d.ID, "err", err)
 	}
+	return err == nil
 }
 
 // ---- restart ----

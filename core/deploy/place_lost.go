@@ -561,6 +561,9 @@ func (e *Engine) ClearNode(ctx context.Context, node string, force bool) ([]stri
 			} else if left != "" {
 				did = append(did, "An old version of "+resName(w.Snapshot)+" "+left)
 			}
+		case Frozen(w.Deployment): // the next start finds another machine; its volume then is one at rest
+			e.settleSoon(w.Deployment.ID, e.nodeTitle(node)+" is being emptied")
+			did = append(did, resName(w.Snapshot)+" is not kept paused there any more")
 		case w.Deployment == nil || w.Deployment.State != domain.DeployActive || specOf(w.Snapshot.Resource).Config.CronSchedule != "":
 			continue // a volume at rest, or a run that ends by itself
 		case w.Bound && !force || !e.mayClear(w.Deployment.ID):

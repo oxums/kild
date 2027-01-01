@@ -298,6 +298,14 @@ func (e *Engine) LiveFilesJob(ctx context.Context, job *domain.Job) error {
 	if err != nil {
 		return err
 	}
+	if Frozen(d) || e.sleep.isFrozen(d.ID) { // it would go on with the old files; a start gets the new ones
+		if err := e.settleFrozen(ctx, d.ID, "its files changed"); err != nil {
+			return err // it just goes on: the job comes again
+		}
+		if d, err = e.st.GetDeployment(ctx, d.ID); err != nil {
+			return err
+		}
+	}
 	lf, err := e.liveOverride(ctx, e.st, d.ID)
 	if err != nil || lf == nil || lf.Revision != a.Revision || d.State != domain.DeployActive {
 		return err // superseded by a newer reload or deploy

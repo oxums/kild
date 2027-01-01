@@ -239,12 +239,12 @@ func (e *Engine) pressureRules(p *press) hostmem.Rules {
 		SwapPercent: swap, NoSwap: e.SwapBy(p.node) == SwapSystem}
 }
 
-// pressureCandidate is a service that runs, as one machine sees it.
+// pressureCandidate is a service that runs, or is paused while it sleeps, as one machine sees it.
 type pressureCandidate struct {
 	d         *domain.Deployment
 	snap      Snapshot
 	plan      memoryPlan
-	awake     bool // it never sleeps: a machine, or a cron service
+	awake     bool // nothing puts it to sleep: a machine, a cron service, or one that sleeps already and is only paused
 	container string
 	handles   []string // its replicas here
 	use       uint64
@@ -261,14 +261,14 @@ func (c *pressureCandidate) class(order []string) int {
 	return slices.IndexFunc(order, func(o string) bool { return o == "over_limit" && c.overSoft || o == c.plan.Priority })
 }
 
-// listed are the services that run anywhere, as the database had them last. All machines look at the same list.
+// listed are the services that run anywhere or are paused while they sleep, as the database had them last. All machines look at the same list.
 type listed struct {
 	mu   sync.Mutex
 	at   time.Time
 	list []pressureCandidate
 }
 
-// servicesOn lists the services that run on a machine, without their memory use, as they were at most old ago.
+// servicesOn lists the services that run on a machine or are paused there, without their memory use, as they were at most old ago.
 func (e *Engine) servicesOn(ctx context.Context, node string, old time.Duration) ([]pressureCandidate, error) {
 	l := &e.awake
 	l.mu.Lock()
@@ -287,7 +287,7 @@ func (e *Engine) servicesOn(ctx context.Context, node string, old time.Duration)
 	return here, nil
 }
 
-// services lists the services that run, or one of them.
+// services lists the services that run, and those that are paused while they sleep, which hold their memory and swap too. Or one of them.
 func (e *Engine) services(ctx context.Context, resID string) ([]pressureCandidate, error) {
 	previews := map[string]bool{}
 	for page := (store.Page{Limit: 500}); ; {
@@ -310,11 +310,14 @@ func (e *Engine) services(ctx context.Context, resID string) ([]pressureCandidat
 	}
 	var out []pressureCandidate
 	for page := (store.Page{Limit: 500}); ; {
-		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{ResourceID: resID, States: []domain.DeploymentState{domain.DeployActive}}, page)
+		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{ResourceID: resID, States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping}}, page)
 		if err != nil {
 			return nil, err
 		}
 		for _, d := range list.Items {
+			if d.State == domain.DeploySleeping && !Frozen(d) {
+				continue
+			}
 			snap := ReadSnapshot(d)
 			if snap.Resource == nil || snap.Foreign {
 				continue
@@ -322,9 +325,12 @@ func (e *Engine) services(ctx context.Context, resID string) ([]pressureCandidat
 			cfg := specOf(snap.Resource).Config
 			preview := previews[d.EnvironmentID]
 			c := pressureCandidate{d: d, snap: snap, plan: e.memoryPlanIn(&snap, d.EnvironmentID, func() bool { return preview }), container: snap.Bindings[KindContainer],
-				awake: isVM(&snap) || cfg.CronSchedule != ""} // a machine does not sleep: it would stay the first in line, and nothing else be stopped
+				awake: isVM(&snap) || cfg.CronSchedule != "" || Frozen(d)} // a machine does not sleep: it would stay the first in line, and nothing else be stopped
 			c.svc = hostmem.Service{ID: d.ID, Name: resName(&snap), Preview: preview, Wakes: startsAgain(snap.Resource, d.ResourceID, away)}
 			c.svc.Fixed = holdsData(snap.Resource) && c.plan.Priority != PriorityLow
+			if Frozen(d) {
+				c.svc.Paused = d.UpdatedAt
+			}
 			out = append(out, c)
 		}
 		if page.After = list.Next; page.After == "" {
@@ -436,6 +442,9 @@ func (e *Engine) count(p *press, cs []pressureCandidate) {
 				c.svc.Gain, c.guess = p.enough, true
 			}
 		}
+		if !e.sleep.isFrozen(c.d.ID) || e.Waking(c.d.ID) {
+			c.svc.Paused = time.Time{} // it goes on this moment, or does not stand still yet
+		}
 		c.svc.Class = c.class(order)
 		c.svc.Pushed = c.plan.Priority == PriorityLow || c.overSoft
 	}
@@ -514,6 +523,54 @@ func pressureOrder(s string) []string {
 	return out
 }
 
+// relievePaused stops a service that is paused while it sleeps. It served nobody and sleeps on, so nobody is told.
+func (e *Engine) relievePaused(ctx context.Context, p *press, now func() time.Time, c *pressureCandidate) {
+	ctx = store.WithActor(ctx, "system")
+	refuse := func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.refuse(c.d.ID, now())
+	}
+	if _, on := p.stopping.LoadOrStore(c.d.ID, true); on { // the last try still goes on after its cooldown, perhaps for ever: others have to make room
+		refuse()
+		return
+	}
+	defer p.stopping.Delete(c.d.ID)
+	l := e.sleep.lock(c.d.ID)
+	e.sleep.hurry(c.d.ID, 1) // one that is about to be paused does not wait for its rest then
+	defer e.sleep.hurry(c.d.ID, -1)
+	for end := time.Now().Add(setPressureStep.Get(e.cfg, config.Instance) + e.stopGrace(&c.snap)); !l.TryLock(); { // another machine may be stopping it just now
+		if e.Waking(c.d.ID) || !sleep(ctx, 20*time.Millisecond) {
+			return
+		}
+		if time.Now().After(end) { // longer than a stop takes
+			refuse()
+			return
+		}
+	}
+	defer l.Unlock()
+	d, err := e.st.GetDeployment(ctx, c.d.ID)
+	if err == nil && !Frozen(d) {
+		return // it woke up, or was stopped meanwhile
+	}
+	if err == nil {
+		err = e.settleLocked(ctx, c.d.ID, "the host ran low on memory")
+	}
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log.Warn("memory pressure: a paused service could not be stopped, so another one is next", "node", nodeName(p.node), "service", c.svc.Name, "err", err)
+		}
+		refuse()
+		return
+	}
+	s := MemoryStep{Kind: "stop", Text: "Stopped " + c.svc.Name + ", which slept and was only paused", FreedBytes: c.svc.Gain + c.svc.Swap, ProjectID: c.snap.ProjectID, EnvironmentID: c.d.EnvironmentID, ResourceID: c.d.ResourceID, services: 1}
+	if c.guess {
+		s.FreedBytes = 0
+	}
+	p.noteStep(s)
+	e.log.Info("memory pressure: stopped a service that was paused while it slept", "node", nodeName(p.node), "deployment", c.d.ID, "service", c.svc.Name)
+}
+
 // relieve puts a service to sleep to make room, records and notifies it.
 func (e *Engine) relieve(ctx context.Context, p *press, why string, c *pressureCandidate) error {
 	ctx = store.WithActor(ctx, "system")
@@ -529,7 +586,7 @@ func (e *Engine) relieve(ctx context.Context, p *press, why string, c *pressureC
 	}
 	tried := p.triedFirst() // before it stops, which may end this
 	// Short: the panel shows all of it. The numbers are in the logs, the activity and the notification.
-	if err := e.Sleep(ctx, c.d, "Sleeping: the host ran low on memory. "+short+"; a higher memory priority keeps it running"); err != nil {
+	if err := e.sleepAs(ctx, c.d, "Sleeping: the host ran low on memory. "+short+"; a higher memory priority keeps it running", false); err != nil {
 		return err
 	}
 	if d, err := e.st.GetDeployment(ctx, c.d.ID); err != nil {

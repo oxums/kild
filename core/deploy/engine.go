@@ -288,7 +288,11 @@ func (e *Engine) Start(ctx context.Context) {
 	e.egress.policy = EgressPolicy
 	e.startActivator()
 	e.loadReleases(ctx)
-	e.wg.Add(3)
+	if err := e.loadFrozen(ctx); err != nil { // tried again by its loop
+		e.log.Error("reading which services are paused while they sleep", "err", err)
+	}
+	e.wg.Add(4)
+	go func() { defer e.wg.Done(); e.frozenLoop(ctx) }()
 	go func() { defer e.wg.Done(); e.superviseLoop(ctx) }()
 	go func() { defer e.wg.Done(); e.routeLoop(ctx) }()
 	go func() { defer e.wg.Done(); e.idleLoop(ctx) }()

@@ -48,6 +48,7 @@ type nodeMemory struct {
 			UsedBytes  *int64 `json:"usedBytes"`
 			LimitBytes *int64 `json:"limitBytes"`
 			Over       bool   `json:"over"`
+			Paused     bool   `json:"paused"`
 			Later      string `json:"later"`
 		} `json:"services"`
 		Suggestion *struct {
@@ -126,6 +127,9 @@ func (m *nodeMemory) print(node string) {
 			more = "above that until it comes back"
 		case x.Later != "":
 			more = x.Later
+		}
+		if x.Paused {
+			more = strings.TrimSuffix("Paused while it sleeps. "+more, ". ")
 		}
 		rows = append(rows, []string{x.Name, x.Priority, x.Setting, used, most, stdout.paint(rDim, more)})
 	}

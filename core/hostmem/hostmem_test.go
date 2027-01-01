@@ -531,6 +531,107 @@ func TestRareLooks(t *testing.T) {
 	}
 }
 
+// A service that is only paused while it sleeps serves nobody. It goes after cold
+// memory and before everything that somebody could notice, and on the critical line first.
+func TestPausedFirst(t *testing.T) {
+	nap := func(id string, since time.Duration) Service {
+		return Service{ID: id, Class: -1, Gain: 300 * mb, Paused: t0.Add(-since)}
+	}
+	fresh := func() *house {
+		h := newHouse()
+		h.m = Means{SwapFree: 2 * gb, Sandboxes: true}
+		h.svcs = append(h.svcs, nap("an hour", time.Hour), nap("a day", 24*time.Hour))
+		return h
+	}
+	is := func(why string, do Do, stop ...string) {
+		t.Helper()
+		if !slices.Equal(do.Stop, stop) || len(stop) > 0 && (do.Sandbox || do.Harder || do.Sleep != nil || do.Tell) {
+			t.Fatalf("%s: %+v", why, do)
+		}
+	}
+	stopped := func(h *house, ids ...string) {
+		h.l.Stopped(h.now)
+		h.svcs = slices.DeleteFunc(h.svcs, func(s Service) bool { return slices.Contains(ids, s.ID) })
+	}
+
+	h := fresh()
+	is("tight stops nobody", h.next(Verdict{State: Tight}))
+	is("cold memory first", h.next(short))
+	is("the longest paused one", h.next(short), "a day")
+	if do := h.next(short); do.Harder || do.Sandbox {
+		t.Errorf("it is on its way: %+v", do)
+	}
+	stopped(h, "a day")
+	is("one at a time", h.next(short), "an hour")
+	stopped(h, "an hour")
+	if do := h.next(short); !do.Harder {
+		t.Errorf("then what the others need less: %+v", do)
+	}
+	if do := h.next(short); !do.Sandbox {
+		t.Errorf("then a sandbox: %+v", do)
+	}
+	h.svcs = append(h.svcs, nap("new", 0))
+	is("one fell asleep meanwhile", h.next(act), "new")
+	stopped(h, "new")
+	if do := h.next(act); do.Sleep == nil {
+		t.Errorf("only then one that runs: %+v", do)
+	}
+
+	h = fresh()
+	do := h.next(act)
+	is("late, and a row of small ones holds up nobody", do, "a day", "an hour")
+	if len(do.Reclaim) == 0 {
+		t.Errorf("late: %+v", do)
+	}
+
+	h = fresh()
+	is("critical", h.next(critical), "a day", "an hour")
+	for range 5 {
+		if do := h.next(critical); do.Sleep != nil || len(do.Stop) > 0 {
+			t.Fatalf("they are on their way: %+v", do)
+		}
+	}
+	stopped(h, "a day", "an hour")
+	h.l.Stopped(h.now.Add(11 * time.Second)) // after the next reading was taken
+	if do := h.next(critical); do.Sleep != nil {
+		t.Errorf("that reading is older than what they freed: %+v", do)
+	}
+	if do := h.next(critical); do.Sleep == nil {
+		t.Errorf("it was not enough: %+v", do)
+	}
+
+	h = fresh() // one that does not stop
+	h.next(critical)
+	h.now = h.now.Add(cooldown)
+	is("nobody waits for it longer than for a sleep", h.next(critical), "a day", "an hour")
+
+	swapped := func(system bool) Do { // the longest paused one is nearly all in swap
+		h := fresh()
+		h.m = Means{NoSwap: system}
+		h.find("a day").Gain, h.find("a day").Swap = 50*mb, gb
+		return h.next(critical)
+	}
+	is("its swap is room for others", swapped(false), "a day")
+	is("the system manages the swap, and the verdict counts on none of it", swapped(true), "a day", "an hour")
+}
+
+// A service that is paused keeps its memory: nobody else took it. And what it took before is no leak that goes on.
+func TestPausedIsNoLeak(t *testing.T) {
+	h := newHouse()
+	h.next(short)
+	h.find("api").Paused, h.find("api").Class = t0, -1
+	h.next(short)
+	if id, other := h.l.grows(); id != "" || other {
+		t.Errorf("it blames %q, other %t", id, other)
+	}
+	h.find("api").Gain += gb
+	h.room -= gb
+	h.next(short)
+	if id, other := h.l.grows(); id != "" || other {
+		t.Errorf("it took more before it was paused: %q, other %t", id, other)
+	}
+}
+
 // An unused sandbox goes before a service, and one service does not wait for all of them.
 func TestSandboxFirst(t *testing.T) {
 	h := newHouse()

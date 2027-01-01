@@ -131,7 +131,7 @@ func (s *Server) registerShell() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			wl, err := s.access.workloads.Find(ctx, e.ID, r, in.ID, -1)
+			wl, err := s.access.workloads.Look(ctx, e.ID, r, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}

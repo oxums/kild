@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Service is a running service as the ladder sees it.
+// Service is a running service as the ladder sees it, or one that sleeps and is only paused.
 type Service struct {
 	ID, Name   string
 	Class      int       // its place in memory.pressure.order; below 0: it never sleeps
@@ -24,6 +24,7 @@ type Service struct {
 	Refaults   uint64    // bytes that were taken from it and that it needed again, since it started
 	SpareUntil time.Time // it was put to sleep for this not long ago, and somebody woke it
 	Woke       time.Time // when that was
+	Paused     time.Time // it sleeps, and stands still since then with all of its memory. Its Class is below 0
 }
 
 // AtLimit is the service that waits for memory because of its own limit, nil
@@ -46,6 +47,7 @@ func AtLimit(svcs []Service, r Rules) (at *Service) {
 type Do struct {
 	Reclaim []string // services to take a step of memory from
 	Harder  bool     // it is more than their cold memory
+	Stop    []string // services to stop that are only paused while they sleep
 	Sandbox bool     // pause one that nobody uses
 	Sleep   *Service // put this one to sleep
 	Tell    bool     // no sleep would help: tell people
@@ -66,6 +68,7 @@ type Plan struct {
 // Means is what there is to be gentle with, and how good the numbers are.
 type Means struct {
 	SwapFree  uint64    // that services may use
+	NoSwap    bool      // swap is the system's own business, so what comes free there is no room (Rules.NoSwap)
 	Sandboxes bool      // one runs that nobody uses
 	At        time.Time // when the services were measured
 	Free      uint64    // what the machine had then (HostMemory.Free)
@@ -73,9 +76,9 @@ type Means struct {
 }
 
 // Ladder is what to do about a machine that is short, gentlest first (D418): take
-// back cold memory, take more than that, pause a sandbox nobody uses, and only
-// then put a service to sleep. Each step is followed by a new reading, and the
-// next one comes only while it is still short.
+// back cold memory, stop what is paused while it sleeps, take more than cold
+// memory, pause a sandbox nobody uses, and only then put a service to sleep. Each
+// step is followed by a new reading, and the next one comes only while it is still short.
 type Ladder struct {
 	short  time.Time // when the machine last was
 	rung   int       // what was tried since it got short
@@ -84,6 +87,7 @@ type Ladder struct {
 	toldAt time.Time
 	pick   pick       // the last sleep
 	was    pick       // the one before
+	stop   pick       // the last ones that were paused and had to stop
 	seen   []sighting // of the last minute, and at least three
 }
 
@@ -120,6 +124,9 @@ func (l *Ladder) Failed(id string) {
 	}
 }
 
+// Stopped says that those of the last Do.Stop are done, whether they stopped or not.
+func (l *Ladder) Stopped(now time.Time) { l.stop.at, l.stop.done = now, true }
+
 // Next says what to do about v. svcs are the services that run now; none are
 // needed while the machine is fine, and while its memory gets less they show who takes it.
 func (l *Ladder) Next(now time.Time, v Verdict, svcs []Service, m Means, p Plan) (do Do) {
@@ -136,11 +143,22 @@ func (l *Ladder) Next(now time.Time, v Verdict, svcs []Service, m Means, p Plan)
 		do.Reclaim = l.cold(svcs, m, p, false)
 		return do
 	}
-	tried := false
-	for !v.Critical && l.rung < 3 { // the critical line leaves no time for steps
+	if !v.Critical && l.rung == 0 { // the critical line leaves no time for steps
+		l.rung++
+		if do.Reclaim = l.cold(svcs, m, p, false); len(do.Reclaim) > 0 && !v.Act {
+			return do
+		}
+	}
+	if now.Before(l.stop.at) || !l.stop.done && now.Sub(l.stop.at) < p.Cooldown {
+		return do // what they free does not show in this reading yet
+	}
+	if do.Stop = paused(svcs, v, m, p); len(do.Stop) > 0 {
+		l.stop = pick{at: now}
+		return do
+	}
+	tried := len(do.Reclaim) > 0
+	for !v.Critical && l.rung < 3 {
 		switch l.rung {
-		case 0:
-			do.Reclaim = l.cold(svcs, m, p, false)
 		case 1:
 			if more := l.cold(svcs, m, p, true); len(more) > 0 {
 				do.Reclaim, do.Harder = more, true
@@ -196,6 +214,27 @@ func (l *Ladder) see(now time.Time, svcs []Service, m Means, p Plan) {
 	l.seen = append(l.seen, s)
 }
 
+// paused picks who stops of those that are only paused, the longest paused first.
+// They serve nobody, so all of them go before a service that runs has to sleep.
+// One at a time, and once a sleep is due as many as free what that has to: a row
+// of small ones would hold it up.
+func paused(svcs []Service, v Verdict, m Means, p Plan) (ids []string) {
+	least, sum := uint64(1), uint64(0)
+	if v.Act {
+		least = max(least, p.MinGain)
+	}
+	for _, s := range slices.SortedStableFunc(slices.Values(svcs), func(a, b Service) int { return a.Paused.Compare(b.Paused) }) {
+		if s.Paused.IsZero() || sum >= least {
+			continue
+		}
+		ids, sum = append(ids, s.ID), sum+s.Gain
+		if !m.NoSwap {
+			sum += s.Swap // it comes free too, and is room for others
+		}
+	}
+	return ids
+}
+
 // cold picks who gives memory back: the least important first, and the next
 // class only when that one has nothing more to give. Without free swap there is
 // nothing to win, since files that nobody uses count as room already. One that
@@ -242,7 +281,7 @@ func (l *Ladder) grows() (id string, other bool) {
 	for i, s := range b.svcs {
 		was, there := a.svcs[i]
 		n := s.Gain + s.Swap - min(was.Gain+was.Swap, s.Gain+s.Swap)
-		if all += n; there && n >= lost/2 && n > most {
+		if all += n; there && n >= lost/2 && n > most && s.Paused.IsZero() { // that one takes no more
 			id, most = i, n
 		}
 	}

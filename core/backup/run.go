@@ -145,6 +145,11 @@ func (s *Service) runJob(ctx context.Context, job *domain.Job) error {
 	return s.Run(store.WithActor(ctx, "system"), b)
 }
 
+type runKey struct{}
+
+// InRun reports whether ctx is that of a backup's run, and ends with it.
+func InRun(ctx context.Context) bool { return ctx.Value(runKey{}) != nil }
+
 // Run executes a queued (or interrupted) backup to the end and records the
 // outcome on it. It returns an error only when the outcome could not be
 // recorded (the job runner retries then); a failed backup is a recorded state.
@@ -155,7 +160,7 @@ func (s *Service) Run(ctx context.Context, b *store.Backup) error {
 	}
 	defer done()
 	limit := setTimeout.Get(s.cfg, s.settings(ctx, b.ProjectID, b.EnvironmentID))
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	ctx, cancel := context.WithTimeout(context.WithValue(ctx, runKey{}, true), limit)
 	defer cancel()
 	logf := func(f string, a ...any) { s.logs.Printf(b.ID, f, a...) }
 	now := time.Now().UTC()

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -68,8 +69,18 @@ func problem(status int, code, title, detail string) *Problem {
 }
 
 // Find returns replica (or the first running one when replica < 0) of a
-// service's serving deployment.
+// service's serving deployment, for who opens something in it: one that is
+// paused while it sleeps is woken, since nothing answers in it.
 func (w *Workloads) Find(ctx context.Context, envID string, res *domain.Resource, resID string, replica int) (*Workload, error) {
+	return w.find(ctx, envID, res, resID, replica, true)
+}
+
+// Look is Find for who only shows what runs. It wakes nothing.
+func (w *Workloads) Look(ctx context.Context, envID string, res *domain.Resource, resID string) (*Workload, error) {
+	return w.find(ctx, envID, res, resID, -1, false)
+}
+
+func (w *Workloads) find(ctx context.Context, envID string, res *domain.Resource, resID string, replica int, wake bool) (*Workload, error) {
 	name := resID
 	if res != nil && res.Name != "" {
 		name = res.Name
@@ -82,6 +93,12 @@ func (w *Workloads) Find(ctx context.Context, envID string, res *domain.Resource
 	if d == nil {
 		return nil, problem(409, "not_deployed", name+" is not running",
 			"It has no live deployment, so there is no container to open. Deploy it first: Deployments tab → Deploy, or `kild up`.")
+	}
+	if wake {
+		if d, err = w.Engine.Thaw(ctx, d); err != nil {
+			return nil, problem(409, "wake_failed", name+" is asleep and did not wake up",
+				strings.TrimSuffix(err.Error(), ".")+". Its deploy logs say more. Start it from its menu, then try again.")
+		}
 	}
 	if d.State == domain.DeploySleeping {
 		return nil, problem(409, "sleeping", name+" is asleep",

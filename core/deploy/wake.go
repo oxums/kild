@@ -92,6 +92,7 @@ type wakeCall struct {
 	st     activator.Status // under sleepState.mu
 	cancel context.CancelCauseFunc
 	pulled bool // the image was not on the machine
+	thawed bool // it was paused and went on (frozen.go)
 }
 
 type wakeFailure struct {
@@ -253,7 +254,7 @@ func (e *Engine) runWake(ctx context.Context, depID string, call *wakeCall) {
 	call.err = err
 	s.mu.Unlock()
 	close(call.done)
-	if err == nil && d != nil && !call.pulled { // after the answer: nobody waits for this
+	if err == nil && d != nil && !call.pulled && !call.thawed { // after the answer: nobody waits for this
 		e.saveWakes(ctx, d.EnvironmentID, d.ResourceID, func(w *wakes) {
 			w.Took = append(w.Took, took.Milliseconds())
 			w.Took = w.Took[max(0, len(w.Took)-keptWakes):]
@@ -279,6 +280,8 @@ func (e *Engine) stopWake(ctx context.Context, depID string) {
 // lockAwake takes a deployment's sleep lock, ending a wake that holds it.
 func (e *Engine) lockAwake(ctx context.Context, depID string) (unlock func(), err error) {
 	l := e.sleep.lock(depID)
+	e.sleep.hurry(depID, 1)
+	defer e.sleep.hurry(depID, -1)
 	for !l.TryLock() {
 		e.stopWake(ctx, depID)
 		if l.TryLock() { // before the next request wakes it again
@@ -353,16 +356,21 @@ func (e *Engine) wakeStep(ctx context.Context, d *domain.Deployment, step string
 
 // wakeMessage changes what a sleeping deployment says.
 func (e *Engine) wakeMessage(ctx context.Context, d *domain.Deployment, step, msg string) {
+	said := false
 	err := e.st.Tx(ctx, func(tx store.Tx) error {
+		said = false
 		cur, err := tx.GetDeployment(ctx, d.ID)
 		if err != nil || cur.State != domain.DeploySleeping && !Kept(cur) {
 			return err // paused or replaced meanwhile: that says more
 		}
-		*d = *cur
+		said, *d = true, *cur
 		return e.setStepTx(ctx, tx, d, step, msg)
 	})
 	if err != nil && ctx.Err() == nil {
 		e.log.Warn("say how far a wake is", "deployment", d.ID, "err", err)
+	}
+	if err == nil && said && Frozen(d) { // it still stands still, and when Kild restarted during this wake nobody knows that yet
+		e.sleep.noteFrozen(d)
 	}
 }
 
@@ -409,9 +417,14 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 	e.sleep.mu.Lock()
 	call.st.Usual = usual
 	e.sleep.mu.Unlock()
-	failedBefore := strings.HasPrefix(d.Message, msgNotAwake)
+	failedBefore, frozen := strings.HasPrefix(d.Message, msgNotAwake), Frozen(d)
+	stood := frozen || !kept && d.Step == stepWaking && e.PausesNow(ctx, d) // before Kild restarted, perhaps
 	e.sleep.touch(d.ID)
-	e.wakeMessage(ctx, d, stepWaking, msgWaking+stepText(activator.Status{}))
+	if frozen { // its processes are there: what is left is that they answer
+		e.wakeStep(ctx, d, activator.StepHealth, 0, 0)
+	} else {
+		e.wakeMessage(ctx, d, stepWaking, msgWaking+stepText(activator.Status{}))
+	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step(why))
 
 	// Each step ends by itself; this is for a component that never answers.
@@ -419,14 +432,23 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 	most := setMachineWait.Get(e.cfg, c) + setPrepareTimeout.Get(e.cfg, c) + e.healthTimeout(&snap) + setListenWait.Get(e.cfg, c) + time.Minute
 	sctx, cancel := context.WithTimeout(ctx, most)
 	var f *activator.Failure
-	if !isolate(&snap) && !isVM(&snap) { // what a sleep that was cut off left behind has ended: it would be found as it is, and count as crashed
+	if frozen {
+		err = e.unfreeze(sctx, d, &snap)
+		if call.thawed = err == nil; err != nil && sctx.Err() == nil {
+			e.logs(d.ResourceID, d.ID, "system", logmark.Step("It could not go on where it was paused: "+connectMsg(err)+". Starting it anew"))
+			if err := e.stopWorkloads(sctx, d, &snap, nil); err != nil {
+				f = &activator.Failure{Reason: "start", Visitor: visitorText("start"), Err: errors.New(connectMsg(err))}
+			}
+		}
+	}
+	if !frozen && !isolate(&snap) && !isVM(&snap) { // what a sleep that was cut off left behind has ended: it would be found as it is, and count as crashed
 		if err := retryUnavailable(sctx, e.retry(&snap), func() error {
 			return e.stopWorkloads(sctx, d, &snap, func(w *containerv1.Workload) bool { return !ending(w) })
 		}); err != nil {
 			f = &activator.Failure{Reason: "start", Visitor: visitorText("start"), Err: errors.New(connectMsg(err))}
 		}
 	}
-	if f == nil {
+	if f == nil && !call.thawed {
 		f = e.start(sctx, d, &snap)
 	}
 	cancel()
@@ -442,8 +464,11 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 				e.log.Warn("an old version could not be put to rest (tried again soon)", "deployment", d.ID, "err", err)
 			}
 		} else {
-			e.cleanup(ctx, d, &snap)
-			e.wakeMessage(ctx, d, "", "Sleeping. The next request wakes it") // in case nothing replaces it after all
+			step, msg := "", "Sleeping. The next request wakes it" // in case nothing replaces it after all
+			if !e.cleanup(ctx, d, &snap) && stood {
+				step, msg = stepFrozen, msgFrozen+". The next request wakes it"
+			}
+			e.wakeMessage(ctx, d, step, msg)
 		}
 		return nil, &activator.Failure{Reason: "gone", Visitor: "It is being replaced or was stopped just now.", Err: errWakeStopped}
 	case ctx.Err() != nil: // the server stops: the next one goes on (resumeWakes)
@@ -458,7 +483,9 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 			}
 		} else {
 			e.rememberNodes(ctx, d)
-			e.cleanup(context.WithoutCancel(ctx), d, &snap) // also a replica that failed: the next try would find it as it is
+			if !e.cleanup(context.WithoutCancel(ctx), d, &snap) && stood { // also a replica that failed: the next try would find it as it is
+				step = stepFrozen // it may still stand there, with all that it holds
+			}
 		}
 		if !kept && (f.Reason == "crash" || f.Reason == "health") {
 			_, _ = e.failOn(ctx, d, snap.Node, domain.DeployCrashed, msgNotAwake+f.Error())
@@ -477,6 +504,13 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 		return nil, f
 	}
 	took := time.Since(call.st.Began).Round(100 * time.Millisecond)
+	if call.thawed {
+		took = time.Since(call.st.Began).Round(time.Millisecond)
+	}
+	e.sleep.dropFrozen(d.ID)
+	if call.thawed {
+		e.egress.soon() // it went on under the policy it had
+	}
 	if kept {
 		e.wakeMessage(ctx, d, stepAwake, msgAwake)
 		e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Awake in %s, for the runs of its workflows that began in this version. Nothing else reaches it", took))

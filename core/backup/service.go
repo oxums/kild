@@ -74,6 +74,8 @@ type Options struct {
 	Notify func(ctx context.Context, n Notice)
 	// Lost says why a resource's current data cannot be read any more (its machine is gone, D356); nil or "": it can.
 	Lost func(ctx context.Context, envID, resID string) string
+	// Thaw wakes a deployment whose containers are paused while it sleeps (deploy.Engine.Thaw), for all of a run (InRun, ThawWhile); nil: there are none.
+	Thaw func(ctx context.Context, d *domain.Deployment) (*domain.Deployment, error)
 	// Primary is the member of a high-availability group that takes the writes
 	// now (core/pgha, D360), the database's own resource when nobody knows; nil: there are no groups.
 	Primary func(ctx context.Context, doc *domain.Document, resID string) string

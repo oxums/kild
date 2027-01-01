@@ -299,6 +299,14 @@ func (c *fleetContainers) Signal(ctx context.Context, req *connect.Request[conta
 	return handled(ctx, c, &req.Msg.Handle, req, containerClient.Signal, nil)
 }
 
+func (c *fleetContainers) Pause(ctx context.Context, req *connect.Request[containerv1.PauseRequest]) (*connect.Response[containerv1.PauseResponse], error) {
+	return handled(ctx, c, &req.Msg.Handle, req, containerClient.Pause, (*containerv1.PauseResponse).GetWorkload)
+}
+
+func (c *fleetContainers) Unpause(ctx context.Context, req *connect.Request[containerv1.UnpauseRequest]) (*connect.Response[containerv1.UnpauseResponse], error) {
+	return handled(ctx, c, &req.Msg.Handle, req, containerClient.Unpause, (*containerv1.UnpauseResponse).GetWorkload)
+}
+
 func (c *fleetContainers) Delete(ctx context.Context, req *connect.Request[containerv1.DeleteRequest]) (*connect.Response[containerv1.DeleteResponse], error) {
 	return handled(ctx, c, &req.Msg.Handle, req, containerClient.Delete, nil)
 }

@@ -284,6 +284,8 @@ func backendFit(b backendInstance, r *domain.Resource, network string, allowed b
 		}
 		warnings = append(warnings, fmt.Sprintf("Services on %s and services on Kild's own machines cannot reach each other by their private names. Put the ones that talk to each other in the same place, or use a public domain.", b.ci.Name))
 		warnings = append(warnings, deploy.ClusterLimits(r)...)
+	} else if deploy.PauseWhenSleeping(r) && !b.provides("pause") { // in a cluster it does not even sleep by itself
+		warnings = append(warnings, fmt.Sprintf("Pause when sleeping does nothing on %s: Kild cannot pause a container there, so the service stops when it sleeps.", b.ci.Name))
 	}
 	if len(r.Volumes) > 0 && was != nil && !was.Same(will) {
 		warnings = append(warnings, startsEmpty(r.Name, b.ci.Component, will, *was))

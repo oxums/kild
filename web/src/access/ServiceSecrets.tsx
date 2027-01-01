@@ -9,7 +9,7 @@ import { useState } from "react";
 import { ago } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
 import { CopyButton } from "@/panel/CopyButton";
-import { errorText } from "@/panel/ops";
+import { copy, errorText } from "@/panel/ops";
 import { Button, IconButton } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { openContextMenu } from "@/ui/context-menu";
@@ -173,7 +173,7 @@ export function TokensControl({ resourceId, view, readOnly, tcp }: { resourceId:
                 className="overflow-hidden border-b border-line/60 last:border-b-0"
                 onContextMenu={(e) =>
                   openContextMenu(e, [
-                    { kind: "item", label: "Copy name", onSelect: () => void navigator.clipboard.writeText(t.name) },
+                    { kind: "item", label: "Copy name", onSelect: () => void copy(t.name, "name") },
                     { kind: "separator" },
                     { kind: "item", label: "Delete…", icon: Trash2, danger: true, disabled: readOnly || false, onSelect: () => void remove(t.id, t.name) },
                   ])

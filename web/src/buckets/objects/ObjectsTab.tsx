@@ -42,7 +42,7 @@ import { ApiError } from "@/api/api";
 import { FileTree, type TreeHandle, type TreeItem } from "@/files/tree/FileTree";
 import { ago, bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
-import { errorText } from "@/panel/ops";
+import { copy, errorText } from "@/panel/ops";
 import { Button, IconButton } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
@@ -202,7 +202,7 @@ export function ObjectsTab({ envId, bucketId }: { envId: string; bucketId: strin
           disabled: files.length ? false : "Folders download with a client (rclone, mc); see Connect",
           onSelect: () => files.forEach((k) => void download(envId, bucketId, k)),
         },
-        { kind: "item", label: "Copy keys", icon: Copy, onSelect: () => void navigator.clipboard.writeText(keys.join("\n")).then(() => toast({ title: `Copied ${keys.length} keys`, tone: "success" })) },
+        { kind: "item", label: "Copy keys", icon: Copy, onSelect: () => void copy(keys.join("\n"), `${keys.length} keys`) },
         { kind: "separator" },
         { kind: "item", label: `Delete ${sel.length} items…`, icon: Trash2, danger: true, shortcut: ["delete"], onSelect: () => remove(keys) },
       ];

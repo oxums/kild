@@ -13,9 +13,9 @@ import { useAppContext } from "@/app/context";
 import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { hideEntries, useCardIcon } from "@/canvas/card-icons";
 import { useSpring } from "@/lib/motion";
+import { copy } from "@/panel/ops";
 import { openContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
-import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { insightKey, useSuggestions } from "./api";
 import { changeText, copyText, dimLabel, sortSuggestions, suggestionMenu } from "./logic";
@@ -45,8 +45,8 @@ export function SizingChip({ envId, resourceId }: { envId: string; resourceId: s
           dismiss: () => void dismissSuggestion(top, { days: list.dismissDays }, refresh),
           dismissForGood: () => void dismissSuggestion(top, { forGood: true }, refresh),
           why: open,
-          copy: () => void navigator.clipboard.writeText(copyText(top)).then(() => toast({ title: "Copied the suggestion", tone: "success" })),
-          copyId: () => void navigator.clipboard.writeText(top.id).then(() => toast({ title: "Copied the id", tone: "success" })),
+          copy: () => void copy(copyText(top), "the suggestion"),
+          copyId: () => void copy(top.id, "the id"),
         },
         true,
       ),

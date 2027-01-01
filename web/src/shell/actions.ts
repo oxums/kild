@@ -309,8 +309,12 @@ registerActions([
     icon: Link2,
     shortcut: ["mod", "shift", "c"],
     run: async () => {
-      await navigator.clipboard.writeText(location.href);
-      toast({ title: "Link copied", description: "It opens this exact view, selection and zoom included.", tone: "success" });
+      try {
+        await navigator.clipboard.writeText(location.href);
+        toast({ title: "Link copied", description: "It opens this exact view, selection and zoom included.", tone: "success" });
+      } catch {
+        toast({ title: "Couldn't copy the link", description: "The browser blocked clipboard access. Allow it for this site, or copy the address from the address bar.", tone: "danger" });
+      }
     },
   },
   {

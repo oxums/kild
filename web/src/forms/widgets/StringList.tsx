@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
+import { copy } from "@/panel/ops";
 import { openContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 
@@ -67,7 +68,7 @@ export function StringList({
             className="overflow-hidden"
             onContextMenu={(e) =>
               openContextMenu(e, [
-                { kind: "item", label: "Copy", onSelect: () => void navigator.clipboard.writeText(item) },
+                { kind: "item", label: "Copy", onSelect: () => void copy(item, "it") },
                 ...(duplicate ? ([{ kind: "item", label: "Duplicate below", disabled: disabled ? "Read only" : false, onSelect: () => commit([...list.slice(0, i + 1), `${item}-copy`, ...list.slice(i + 1)]) }] satisfies MenuEntry[]) : []),
                 { kind: "separator" },
                 { kind: "item", label: "Remove", danger: true, disabled: disabled ? "Read only" : false, onSelect: () => remove(i) },

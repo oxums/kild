@@ -44,7 +44,7 @@ import { api } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { DnsCheck, DomainAvailability } from "@/api/api";
 import type { AppliedDomain, PortTest, PublicDomain, RouteError, RoutePort } from "@/api/types";
-import { errorText } from "@/panel/ops";
+import { copy, errorText } from "@/panel/ops";
 import { CopyButton, copyText } from "@/panel/CopyButton";
 import { cn } from "@/lib/cn";
 import { dnsLabelError, normalizeLabel, slugLabel } from "@/lib/dns";
@@ -425,7 +425,7 @@ export function Domains({
     return [
       ...(state ? [{ kind: "label" as const, label: state }] : []),
       ...fix,
-      { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: !d.host ? "It has no address yet" : isPort(d) && !d.publicPort ? "The public port is assigned when you save" : noAddress(d, seen) || false, onSelect: () => void navigator.clipboard.writeText(addressOf(d, seen)) },
+      { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: !d.host ? "It has no address yet" : isPort(d) && !d.publicPort ? "The public port is assigned when you save" : noAddress(d, seen) || false, onSelect: () => void copy(addressOf(d, seen), isPort(d) ? "address" : "domain") },
       ...second,
       ...via,
       // Share links and the access policy (D199): a web row shares the port it reaches.

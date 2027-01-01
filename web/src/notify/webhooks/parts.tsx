@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
+import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { countdown, formatBadge, STATUS_LABEL, tokenize, type Tok } from "./logic";
 import type { DeliveryStatus, EffectiveFormat, Format, WebhookRecent } from "./types";
@@ -61,11 +62,13 @@ export function CopyButton({ text, label, className }: { text: string | (() => s
         aria-label={label}
         onClick={(e) => {
           e.stopPropagation();
-          void navigator.clipboard.writeText(typeof text === "function" ? text() : text).then(() => {
+          const copied = () => {
             setDone(true);
             clearTimeout(t.current);
             t.current = setTimeout(() => setDone(false), 1400);
-          });
+          };
+          const refused = () => toast({ title: "Couldn't copy it", description: "The browser blocked clipboard access. Allow it for this site, or select the text and press Ctrl+C.", tone: "danger" });
+          void navigator.clipboard.writeText(typeof text === "function" ? text() : text).then(copied, refused);
         }}
         className={cn(
           "relative grid size-6 shrink-0 place-items-center rounded-xs text-fg-subtle outline-none k-ring hover:bg-tint/[0.06] hover:text-fg active:scale-[0.94]",

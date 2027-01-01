@@ -30,7 +30,7 @@ import { ErrorNote } from "@/envs/parts";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
-import { errorText } from "@/panel/ops";
+import { copy, errorText } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
 import { sources } from "@/sources/api";
 import { AccessPrompt } from "@/sources/AccessPrompt";
@@ -442,7 +442,7 @@ function WaitingRow({
       kind: "item",
       label: "Copy deployment id",
       icon: Copy,
-      onSelect: () => void navigator.clipboard.writeText(d.id),
+      onSelect: () => void copy(d.id, "deployment id"),
     },
   ]);
   return (

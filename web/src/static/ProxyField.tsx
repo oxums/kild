@@ -11,6 +11,7 @@ import { NodeIcon } from "@/canvas/NodeIcon";
 import { whole } from "@/data/ha/parts";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
+import { copy } from "@/panel/ops";
 import { openContextMenu } from "@/ui/context-menu";
 import { IconButton } from "@/ui/button";
 import { Input } from "@/ui/input";
@@ -63,7 +64,7 @@ export function StaticProxyField({ value, onChange, envId, resourceId, disabled 
               className="overflow-hidden"
               onContextMenu={(ev) =>
                 openContextMenu(ev, [
-                  { kind: "item", label: "Copy path", onSelect: () => void navigator.clipboard.writeText(r.path) },
+                  { kind: "item", label: "Copy path", onSelect: () => void copy(r.path, "path") },
                   { kind: "item", label: "Duplicate below", disabled: disabled ? "Read only" : false, onSelect: () => commit([...rows.slice(0, i + 1), { ...r }, ...rows.slice(i + 1)], [...keys.slice(0, i + 1), ++seq, ...keys.slice(i + 1)]) },
                   { kind: "separator" },
                   { kind: "item", label: "Remove", danger: true, disabled: disabled ? "Read only" : false, onSelect: () => remove(i) },

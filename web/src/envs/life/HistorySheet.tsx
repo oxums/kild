@@ -14,7 +14,7 @@ import { problemOf } from "@/backups/logic";
 import { stamp } from "@/backups/pitr/time";
 import { localZone } from "@/gates/time";
 import { bytes } from "@/lib/format";
-import { errorText } from "@/panel/ops";
+import { copy, errorText } from "@/panel/ops";
 import { SettingText } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
 import { Button, useBusy } from "@/ui/button";
@@ -193,7 +193,7 @@ export function HistorySheet({ envId, start, open, onClose }: { envId: string; s
       { kind: "item", label: "Compare with now", icon: ArrowLeftRight, disabled: it.head && IS_NOW, onSelect: () => compare(n, "head") },
       { kind: "item", label: "Compare with the revision before", icon: ArrowLeftRight, disabled: n <= 1 ? "The first revision" : false, onSelect: () => compare(n, String(n - 1)) },
       { kind: "separator" },
-      { kind: "item", label: `Copy revision number (r${n})`, icon: Copy, onSelect: () => void navigator.clipboard.writeText(String(n)) },
+      { kind: "item", label: `Copy revision number (r${n})`, icon: Copy, onSelect: () => void copy(String(n), "revision number") },
       mentionItem(hereMention(envId)),
     ];
   };

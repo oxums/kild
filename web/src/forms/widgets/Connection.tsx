@@ -6,6 +6,7 @@ import { Copy, ExternalLink, Pencil, Unplug } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { useReduce, useSpring } from "@/lib/motion";
+import { copy } from "@/panel/ops";
 import { Button, IconButton } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { openContextMenu } from "@/ui/context-menu";
@@ -119,7 +120,7 @@ export function Connection({
           transition={spring}
           onContextMenu={(e) =>
             openContextMenu(e, [
-              { kind: "item", label: `Copy ${what}`, icon: Copy, onSelect: () => void navigator.clipboard.writeText(cur) },
+              { kind: "item", label: `Copy ${what}`, icon: Copy, onSelect: () => void copy(cur, what) },
               { kind: "item", label: "Open", icon: ExternalLink, disabled: url ? false : "Not a web address", onSelect: () => window.open(url, "_blank", "noreferrer") },
               { kind: "separator" },
               { kind: "item", label: "Edit", icon: Pencil, disabled: disabled ? "Read only" : false, onSelect: start },

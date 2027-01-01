@@ -232,6 +232,23 @@ func TestSweeper(t *testing.T) {
 }
 
 // Edge case 3: a list while keys are written: unchanged keys appear once, none is skipped.
+func TestTTLClockJump(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.putReq(&kvv1.PutRequest{Key: "t", Value: []byte("x"), ExpiresAtMs: r.c.now().Add(time.Hour).UnixMilli()})
+	r.c.add(-24 * time.Hour) // back a day: the key lives a day longer
+	r.c.add(24*time.Hour + 59*time.Minute)
+	if _, err := r.get("t"); err != nil {
+		t.Fatalf("before the expiry on the jumped clock: %v", err)
+	}
+	r.c.add(2 * time.Minute) // forward past it: gone at once, early by any forward jump
+	if _, err := r.get("t"); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("after the expiry: %v", err)
+	}
+	if n, _ := r.e.Sweep(context.Background(), r.s); n != 1 {
+		t.Fatalf("sweep after the jump: %d", n)
+	}
+}
+
 func TestListStableUnderWrites(t *testing.T) {
 	r := newRig(t, nil, nil)
 	for i := range 100 {

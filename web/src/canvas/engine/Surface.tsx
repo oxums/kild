@@ -496,12 +496,16 @@ export function Surface(props: SurfaceProps) {
       space.current = false;
       if (root.current) delete root.current.dataset.space;
     };
+    // A press has no capture yet: when a panel opens under the pointer, the button comes up over that.
+    const elsewhere = (e: PointerEvent) => gesture.current?.kind === "press" && !root.current?.contains(e.target as Node) && end(e as unknown as React.PointerEvent, false);
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up, true);
+    window.addEventListener("pointerup", elsewhere, true);
     window.addEventListener("blur", blur);
     return () => {
       window.removeEventListener("keydown", down, true);
       window.removeEventListener("keyup", up, true);
+      window.removeEventListener("pointerup", elsewhere, true);
       window.removeEventListener("blur", blur);
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- `end` reads refs only

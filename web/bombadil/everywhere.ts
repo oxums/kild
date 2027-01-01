@@ -106,7 +106,9 @@ export const focusShows = never("focusShows", (w, last) => {
     return (c.outlineStyle !== "none" && parseFloat(c.outlineWidth) > 0) || /inset|0px 0px 0px [1-9]/.test(c.boxShadow) || x.hasAttribute("data-highlighted");
   };
   const near = [el, el.parentElement, el.parentElement?.parentElement, el.nextElementSibling, el.firstElementChild];
-  if (!near.some(drawn)) say(w, "focusShows", `nothing shows that ${nameOf(el)} has the focus`);
+  // A search field over a list that is always open: the row it is on shows it.
+  const row = el.role === "combobox" && w.document.getElementById(el.getAttribute("aria-controls") ?? "")?.querySelector("[aria-selected=true]");
+  if (!row && !near.some(drawn)) say(w, "focusShows", `nothing shows that ${nameOf(el)} has the focus`);
   // What fades in gets its time. An unseen field (a colour, a radio) is drawn by what lies around it.
   else if (r.width > 2 && el.tagName !== "INPUT") w.setTimeout(() => w.document.activeElement === el && !visible(el) && say(w, "focusShows", `the focus is on ${nameOf(el)}, which nobody sees`), 400);
 });

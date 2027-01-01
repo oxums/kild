@@ -2,8 +2,12 @@ package folders
 
 import (
 	"bytes"
+	"crypto/md5"  //nolint:gosec // as Gradle does
 	"crypto/sha1" //nolint:gosec // as Composer does
+	"crypto/sha256"
 	"encoding/hex"
+	"maps"
+	"math/big"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -136,6 +140,15 @@ func TestRebarKeepsDependenciesAlone(t *testing.T) {
 	}, nil), "default/lib/jsx/ebin/jsx.app", "default/lib/jsx/src/jsx.erl", "default/lib/.rebar3/rebar_compiler_erl/source_apps.dag")
 }
 
+// Code of _checkouts is in no key, and others can be compiled with it.
+func TestRebarCheckouts(t *testing.T) {
+	all := map[string]string{"default/lib/jsx/ebin/jsx.app": `{application,jsx,[{vsn,"3.1.0"}]}.`}
+	locks := map[string]string{"rebar.lock": `{<<"jsx">>,{pkg,<<"jsx">>,<<"3.1.0">>},0}`}
+	same(t, trip(t, "/app/_build", locks, all, nil), "default/lib/jsx/ebin/jsx.app")
+	all["prod/checkouts/own/ebin/own.app"] = "own" // rebar3 as prod
+	same(t, trip(t, "/app/_build", locks, all, nil))
+}
+
 // Whose a folder of this name is, the lockfile says: /app/target is Maven's as well.
 func TestFindAsksTheLockfile(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -182,10 +195,16 @@ func TestKeysOfCompiled(t *testing.T) {
 	if write(t, dir, map[string]string{"config/envs/prod.exs": "1"}); key("hex", "build", "FROM elixir") == other {
 		t.Error("an imported setting does not count")
 	}
-	for _, f := range [][2]string{{"go", "go-build"}, {"pnpm", "pnpm"}} {
-		if key(f[0], f[1], "FROM alpine") == key(f[0], f[1], "FROM debian") {
-			t.Errorf("%s: what was compiled for one image is taken for another", f[1])
-		}
+	if key("go", "go-build", "FROM alpine") == key("go", "go-build", "FROM debian") {
+		t.Error("what Go compiled for one image is taken for another")
+	}
+	pnpm, _ := Lookup("pnpm")
+	store := func(recipe, system string) string {
+		g, _ := Key(pnpm.Folders[0], Whose{Recipe: recipe, System: system}, Lock{Hash: "1"})
+		return g
+	}
+	if store("1", "alpine") != store("2", "alpine") || store("1", "alpine") == store("1", "debian") {
+		t.Error("pnpm's store is for one system, and for each recipe on it")
 	}
 }
 
@@ -215,8 +234,8 @@ func TestOwnDownloadsStayOut(t *testing.T) {
 		"_cacache/index-v5/d": npmEntry("make-fetch-happen:request-cache:https://codeload.github.com/own/d/tar.gz/0a1b", "010205", "application/x-gzip"), "_cacache/content-v2/sha512/01/02/05": "own",
 		"_cacache/index-v5/e": npmEntry("make-fetch-happen:request-cache:https://files.own.example/e-1.0.0.tgz", "010206", "application/octet-stream"), "_cacache/content-v2/sha512/01/02/06": "own",
 	}, nil), "_cacache/index-v5/b", "_cacache/content-v2/sha512/01/02/03", "_cacache/index-v5/c", "_cacache/content-v2/sha512/01/02/04")
-	same(t, trip(t, "/root/.cache/pypoetry", map[string]string{"poetry.lock": "[[package]]\nname = \"six\"\nfiles = [\n    {file = \"six-1.whl\", hash = \"sha256:0\"},\n]\n\n[[package]]\nname = \"own\"\nfiles = [\n    {file = \"own-1.whl\", hash = \"sha256:0\"},\n]\n\n[package.source]\ntype = \"file\"\nurl = \"own-1.whl\"\n"},
-		map[string]string{"artifacts/a/six-1.whl": "", "artifacts/b/own-1.whl": "own", "artifacts/c/other.whl": "nobody knows"}, nil), "artifacts/a/six-1.whl")
+	same(t, trip(t, "/root/.cache/pypoetry", map[string]string{"poetry.lock": "[[package]]\nname = \"six\"\nfiles = [\n    {file = \"six-1.whl\", hash = \"sha256:" + sha("six") + "\"},\n]\n\n[[package]]\nname = \"own\"\nfiles = [\n    {file = \"own-1.whl\", hash = \"sha256:" + sha("own") + "\"},\n]\n\n[package.source]\ntype = \"file\"\nurl = \"own-1.whl\"\n"},
+		map[string]string{"artifacts/a/six-1.whl": "six", "artifacts/d/six-1.whl": "made from a fork", "artifacts/b/own-1.whl": "own", "artifacts/c/other.whl": "nobody knows"}, nil), "artifacts/a/six-1.whl")
 	same(t, trip(t, "/tmp/cache", map[string]string{"composer.lock": `{"packages":[{"name":"psr/log","notification-url":"https://packagist.org/downloads/","dist":{"type":"zip","url":"https://api.github.com/x"}},{"name":"own/lib","dist":{"type":"zip","url":"https://api.github.com/y"}}]}`},
 		map[string]string{"files/psr/log/" + sum("https://api.github.com/x") + ".zip": "", "files/psr/log/" + sum("https://api.github.com/fork") + ".zip": "own", "files/own/lib/" + sum("https://api.github.com/y") + ".zip": "own"}, nil),
 		"files/psr/log/"+sum("https://api.github.com/x")+".zip")
@@ -228,8 +247,24 @@ func TestOwnDownloadsStayOut(t *testing.T) {
 	same(t, trip(t, "/root/.m2/repository", map[string]string{"pom.xml": "<repositories>" + repo("lib", "${project.baseUri}lib") + repo("spring", "https://repo.spring.io/milestone") + "</repositories>"}, map[string]string{
 		"a/a/1/a-1.jar": "", "a/a/1/_remote.repositories": "#NOTE\na-1.jar>central=\na-1.pom>central=\n", "b/b/1/b-1.jar": "", "b/b/1/_remote.repositories": "b-1.jar>spring=\n",
 		"own/c/1/c-1.jar": "own", "own/c/1/_remote.repositories": "c-1.jar>lib=\n", "own/d/1/d-1.jar": "own", "own/d/1/_remote.repositories": "d-1.jar>project=\n", "own/c/maven-metadata-lib.xml": "own",
-	}, nil), "a/a/1/a-1.jar", "a/a/1/_remote.repositories", "b/b/1/b-1.jar", "b/b/1/_remote.repositories")
+		"e/e/1/e-1.jar": "", "e/e/1/_remote.repositories": "e-1.jar>central-8fac3ebd6edbaca3c794783fa38088af0aa128e7=\ne-1.pom>" + mavenKey("spring", "https://repo.spring.io/milestone") + "=\n", // Maven 3.10
+		"own/f/1/f-1.jar": "own", "own/f/1/_remote.repositories": "f-1.jar>" + mavenKey("central", "file:///src/lib") + "=\n",
+		"g/g/1/g-1.jar": "a fork", "g/g/1/_remote.repositories": "g-1.jar>central=\n", "g/g/2/g-2.jar": "", "g/g/2/_remote.repositories": "g-2.jar>central=\n", // Gradle's publishToMavenLocal over one of Central
+		"g/g/maven-metadata-local.xml": "<metadata><versioning><versions><version>1</version></versions></versioning></metadata>",
+		"own/h/1/h-1.tgz":              "own", "own/h/1/_remote.repositories": "h-1.tgz>=\n",
+	}, nil), "a/a/1/a-1.jar", "a/a/1/_remote.repositories", "b/b/1/b-1.jar", "b/b/1/_remote.repositories", "e/e/1/e-1.jar", "e/e/1/_remote.repositories", "g/g/2/g-2.jar", "g/g/2/_remote.repositories")
+	const clone, proxied = `{"Version":"v1.0.0","Origin":{"VCS":"git","URL":"https://github.com/own/secret"}}`, `{"Version":"v1.0.0","Origin":{"VCS":"git","URL":"https://github.com/pkg/errors"}}`
+	mods := map[string]string{"cache/download/github.com/own/secret/@v/v1.0.0.info": clone, "cache/download/github.com/own/secret/@v/v1.0.0.zip": "own",
+		"cache/download/github.com/pkg/errors/@v/v1.0.0.info": proxied, "cache/download/github.com/pkg/errors/@v/v1.0.0.zip": "", "cache/download/own.example/x/@v/v1.0.0.zip": "nobody knows"}
+	same(t, trip(t, "/go/pkg/mod", nil, mods, nil), slices.Collect(maps.Keys(mods))...) // no clone: all came from a proxy
+	mods["cache/vcs/0a1b.info"] = "git3:https://github.com/own/secret"
+	same(t, trip(t, "/go/pkg/mod", nil, mods, nil), "cache/download/github.com/pkg/errors/@v/v1.0.0.info", "cache/download/github.com/pkg/errors/@v/v1.0.0.zip")
+	same(t, trip(t, "/deno-dir", nil, map[string]string{"remote/https/raw.githubusercontent.com/0a": "own", "deps/https/files.own.example/0a": "own", "remote/https/jsr.io/0a": "", "remote/http/localhost_PORT80/0a": "own"}, nil), "remote/https/jsr.io/0a")
+	same(t, trip(t, "/root/.gradle", nil, map[string]string{"wrapper/dists/gradle-8.5-bin/5t9huq95ubn472n8rpzujfbqh/a": "", // the folder a real wrapper made
+		"wrapper/dists/gradle-8.5-bin/0a1b/a": "own", "wrapper/dists/acme-gradle-8.5-bin/0a1b/init.d/acme.gradle": "password"}, nil), "wrapper/dists/gradle-8.5-bin/5t9huq95ubn472n8rpzujfbqh/a")
 }
+
+func sha(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 
 func sum(s string) string { h := sha1.Sum([]byte(s)); return hex.EncodeToString(h[:]) } //nolint:gosec // as Composer does
 
@@ -261,7 +296,11 @@ func TestMixCompiledWithOwn(t *testing.T) {
 // Gradle's wrapper looks for a file next to a distribution and not for what is in it.
 func TestWholeWrapper(t *testing.T) {
 	dir, to := t.TempDir(), t.TempDir()
-	write(t, dir, map[string]string{"wrapper/dists/gradle-8/h/gradle.zip.ok": "", "wrapper/dists/gradle-8/h/lib/core.jar": strings.Repeat("0", 50), "wrapper/dists/gradle-9/h/gradle.zip.ok": "", "wrapper/dists/gradle-9/h/lib/core.jar": strings.Repeat("0", 200), "caches/modules-2/a.jar": "1"})
+	dist := func(name string) string {
+		sum := md5.Sum([]byte("https://services.gradle.org/distributions/" + name + ".zip")) //nolint:gosec // as Gradle does
+		return new(big.Int).SetBytes(sum[:]).Text(36)
+	}
+	write(t, dir, map[string]string{"wrapper/dists/gradle-8/" + dist("gradle-8") + "/gradle.zip.ok": "", "wrapper/dists/gradle-8/" + dist("gradle-8") + "/lib/core.jar": strings.Repeat("0", 50), "wrapper/dists/gradle-9/" + dist("gradle-9") + "/gradle.zip.ok": "", "wrapper/dists/gradle-9/" + dist("gradle-9") + "/lib/core.jar": strings.Repeat("0", 200), "caches/modules-2/a.jar": "1"})
 	gradle, _ := Lookup("gradle")
 	l := Limits{Bytes: 100, Files: 100}
 	var b bytes.Buffer
@@ -271,7 +310,7 @@ func TestWholeWrapper(t *testing.T) {
 	if _, err := Unpack(&b, to, gradle.Folders[0], l, false); err != nil {
 		t.Fatal(err)
 	}
-	same(t, files(t, to), "caches/modules-2/a.jar", "wrapper/dists/gradle-8/h/gradle.zip.ok", "wrapper/dists/gradle-8/h/lib/core.jar")
+	same(t, files(t, to), "caches/modules-2/a.jar", "wrapper/dists/gradle-8/"+dist("gradle-8")+"/gradle.zip.ok", "wrapper/dists/gradle-8/"+dist("gradle-8")+"/lib/core.jar")
 }
 
 // A word in a file name is no login, and a database goes with what SQLite has next to it.

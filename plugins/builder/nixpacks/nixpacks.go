@@ -270,7 +270,16 @@ func (f *frontend) Prepare(ctx context.Context, _ *bk.Builder, j *bk.Job) ([]str
 	if err != nil {
 		return nil, nil, errors.New("nixpacks build --out wrote no .nixpacks/Dockerfile. Check the Nixpacks version (1.x is supported) and the build log above")
 	}
-	j.Mounts, j.Recipe = dockerfile.Mounts(string(text)), string(text)
+	j.Mounts = dockerfile.Mounts(string(text))
+	j.Recipe, j.System = dockerfile.Recipe(string(text), r.BuildArgs)
+	nix, _ := filepath.Glob(filepath.Join(dir, "*.nix"))
+	for _, p := range nix { // the packages: the Dockerfile has only the name of the file
+		b, err := j.Checkout.ReadFile(p)
+		if err != nil {
+			return nil, nil, err
+		}
+		j.Recipe, j.System = j.Recipe+"\n"+string(b), j.System+"\n"+string(b)
+	}
 	plan := r.GetPlan()
 	if len(plan.GetSteps()) == 0 {
 		if raw, err := f.run(ctx, j.Checkout, "plan", j.Checkout.Root, "--format", "json"); err == nil {

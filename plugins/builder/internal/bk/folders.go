@@ -93,21 +93,35 @@ type keeper struct {
 	client folders.Client
 	ns     string
 	all    []*keptFolder
+	others []*keptFolder // mounts that are not kept, and that another build may want to keep
 }
 
-// keeper is nil when nothing of the build can be kept.
+// keeper is nil when no other build finds the folders of this one.
 func (b *Builder) keeper(j *Job) *keeper {
 	r, ns := j.Req.GetFolders(), MountNamespace(j.Req.GetCache())
-	if r.GetUrl() == "" || ns == "" || j.Req.GetCache().GetDisabled() || j.Tools.Isolated && !j.Tools.CacheKeys {
+	if ns == "" || j.Tools.Isolated && !j.Tools.CacheKeys {
 		return nil
 	}
-	k := &keeper{b: b, j: j, ns: ns, client: folders.Client{Base: r.Url, Token: r.Token}}
+	k := &keeper{b: b, j: j, ns: ns, client: folders.Client{Base: r.GetUrl(), Token: r.GetToken()}}
+	defer func() {
+		for _, m := range j.Mounts {
+			if !slices.ContainsFunc(k.all, func(f *keptFolder) bool { return f.ID == m.ID }) {
+				k.others = append(k.others, &keptFolder{CacheMount: m, folder: folders.Folder{Compiled: true}})
+			}
+		}
+	}()
+	if r.GetUrl() == "" || j.Req.GetCache().GetDisabled() {
+		return k
+	}
 	arch := strings.TrimPrefix(strings.Join(j.Req.Platforms, "_"), "linux/")
 	if arch == "" {
 		arch = runtime.GOARCH
 	}
 	var locks map[string]folders.Lock
-	recipe := sha256.Sum256([]byte(j.Recipe))
+	if j.System == "" {
+		j.System = j.Recipe
+	}
+	recipe, system := sha256.Sum256([]byte(j.Recipe)), sha256.Sum256([]byte(j.System))
 	for _, m := range j.Mounts {
 		if strings.HasPrefix(m.ID, "kild-fn-") || strings.HasPrefix(m.ID, "kild-wasm-") {
 			continue // Functions says itself who shares those
@@ -123,7 +137,7 @@ func (b *Builder) keeper(j *Job) *keeper {
 			continue
 		}
 		f := &keptFolder{CacheMount: m, tool: tool, folder: folder, lock: locks[tool.ID+"/"+folder.ID]}
-		f.group, f.key = folders.Key(folder, folders.Whose{Arch: strings.ReplaceAll(arch, "/", "-"), Owner: r.Owner + "\n" + m.Target, Recipe: string(recipe[:])}, f.lock)
+		f.group, f.key = folders.Key(folder, folders.Whose{Arch: strings.ReplaceAll(arch, "/", "-"), Owner: r.Owner + "\n" + m.Target, Recipe: string(recipe[:]), System: string(system[:])}, f.lock)
 		k.all = append(k.all, f)
 	}
 	all := k.all
@@ -132,9 +146,6 @@ func (b *Builder) keeper(j *Job) *keeper {
 		if !f.folder.Pair || len(pair(all, f)) == 2 {
 			k.all = append(k.all, f)
 		}
-	}
-	if len(k.all) == 0 {
-		return nil
 	}
 	return k
 }
@@ -164,6 +175,10 @@ func late(ctx context.Context, err error, ms int64, setting string) error {
 
 // fill unpacks an archive in each empty folder that has one.
 func (k *keeper) fill(ctx context.Context, emit func(*builderv1.BuildResponse)) {
+	defer k.began()
+	if len(k.all) == 0 {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(k.j.Req.Folders.RestoreMs)*time.Millisecond)
 	defer cancel()
 	slow := func(err error) error {
@@ -186,7 +201,11 @@ func (k *keeper) fill(ctx context.Context, emit func(*builderv1.BuildResponse)) 
 		exact := map[*keptFolder]bool{}
 		for _, f := range k.all {
 			if !f.cold || f.folder.Pair && slices.ContainsFunc(pair(k.all, f), func(o *keptFolder) bool { return !o.cold }) {
-				log(f.name() + ": already on this machine")
+				why := ""
+				if f.folder.Compiled && !k.pure(f) {
+					why = ". It may have what another Dockerfile, build argument or image compiled, so it is not stored for others until it was empty once"
+				}
+				log(f.name() + ": already on this machine" + why)
 				continue
 			}
 			found, err := k.get(ctx, f, folders.ArchivePath(in, len(got)))
@@ -223,7 +242,6 @@ func (k *keeper) fill(ctx context.Context, emit func(*builderv1.BuildResponse)) 
 		}
 		return nil
 	})
-	k.began()
 }
 
 // pureFolder is a folder with something compiled in it (folders.Folder.Compiled): group is
@@ -237,7 +255,7 @@ type pureFolder struct {
 func (k *keeper) began() {
 	k.b.pureMu.Lock()
 	defer k.b.pureMu.Unlock()
-	for _, f := range k.all {
+	for _, f := range slices.Concat(k.all, k.others) {
 		if !f.folder.Compiled {
 			continue
 		}
@@ -258,7 +276,7 @@ func (k *keeper) began() {
 func (k *keeper) ended() {
 	k.b.pureMu.Lock()
 	defer k.b.pureMu.Unlock()
-	for _, f := range k.all {
+	for _, f := range slices.Concat(k.all, k.others) {
 		if p := k.b.pure[k.place(f)]; f.folder.Compiled {
 			p.busy--
 			if k.b.pure[k.place(f)] = p; p.busy == 0 && (p.group == "" || k.j.Tools.Isolated) { // nothing to remember
@@ -349,6 +367,9 @@ func (k *keeper) failed(f *keptFolder, now time.Time) (until time.Time) {
 
 // keep stores the folders that are due, one after the other: what stops one stops no other.
 func (k *keeper) keep(ctx context.Context, emit func(*builderv1.BuildResponse)) {
+	if len(k.all) == 0 {
+		return
+	}
 	build, most, setting := ctx, int64(k.j.Req.Folders.SaveMs), "toolcache.folders.keep_timeout"
 	if at, ok := ctx.Deadline(); ok { // the image is there: what is left of the build's time is for handing it over
 		if left := time.Until(at).Milliseconds() / 2; left < most {
@@ -401,6 +422,8 @@ func (k *keeper) keep(ctx context.Context, emit func(*builderv1.BuildResponse)) 
 	})
 }
 
+var errOthers = errors.New("a build with another image began to use it")
+
 var errNoRoom = errors.New("this machine's disk has too little room to pack it. Free some, or clear the build cache")
 
 // store packs one folder and hands it in.
@@ -427,6 +450,8 @@ func (k *keeper) store(ctx context.Context, f *keptFolder) (folders.Result, erro
 		return r, errors.New(clean(r.Error))
 	case r.Skipped:
 		return r, nil
+	case f.folder.Compiled && !k.pure(f): // since it was asked
+		return r, errOthers
 	default:
 		return r, k.put(ctx, f, out, 0)
 	}
@@ -441,10 +466,13 @@ func (k *keeper) heal(ctx context.Context, emit func(*builderv1.BuildResponse)) 
 			fs = append(fs, f)
 		}
 	}
+	if len(fs) == 0 {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(k.j.Req.Folders.RestoreMs)*time.Millisecond)
 	defer cancel()
 	in := filepath.Join(k.j.Dir, "heal")
-	if len(fs) == 0 || ctx.Err() != nil || os.MkdirAll(in, 0o750) != nil {
+	if ctx.Err() != nil || os.MkdirAll(in, 0o750) != nil {
 		return
 	}
 	defer func() { _ = os.RemoveAll(in) }()

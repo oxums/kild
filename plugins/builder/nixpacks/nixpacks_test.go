@@ -30,6 +30,7 @@ func TestMain(m *testing.M) {
 			out := args[3]
 			_ = os.MkdirAll(filepath.Join(out, ".nixpacks"), 0o755)
 			_ = os.WriteFile(filepath.Join(out, ".nixpacks", "Dockerfile"), []byte("FROM scratch\n"), 0o644)
+			_ = os.WriteFile(filepath.Join(out, ".nixpacks", "nixpkgs-0a.nix"), []byte("openssl_3"), 0o644)
 		}
 		os.Exit(0)
 	}
@@ -119,5 +120,8 @@ func TestPrepareKeepsSecretsOut(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(args, " "), "dockerfile="+filepath.Join(dir, ".nixpacks")) || plan.Builder != ID {
 		t.Fatalf("args %v plan %v", args, plan)
+	}
+	if !strings.Contains(j.Recipe, "openssl_3") || !strings.Contains(j.System, "openssl_3") { // the Dockerfile says only the name of that file
+		t.Error("the packages do not count for what is compiled with them")
 	}
 }

@@ -2,12 +2,15 @@ package folders
 
 import (
 	"bytes"
+	"crypto/md5"  //nolint:gosec // as Gradle does
 	"crypto/sha1" //nolint:gosec // as Composer does
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"io/fs"
+	"math/big"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -34,7 +37,7 @@ var (
 	tomlVersion = regexp.MustCompile(`(?m)^version = "([^"]+)"`)
 	tomlSource  = regexp.MustCompile(`(?m)^source = "`)
 	poetryType  = regexp.MustCompile(`(?m)^type = "([^"]+)"`)
-	poetryFile  = regexp.MustCompile(`\{file = "([^"]+)"`)
+	poetryFile  = regexp.MustCompile(`\{file = "([^"]+)", hash = "sha256:([0-9a-f]{64})"`)
 	mixHex      = regexp.MustCompile(`(?m)^\s*"([a-z0-9_]+)": \{:hex, :[^,]+, "([^"]+)"`)
 	mixNeeds    = regexp.MustCompile(`\{:([a-z0-9_]+), "[^"]*", \[`)
 	rebarPkg    = regexp.MustCompile(`\{<<"([^"]+)">>,\s*\{pkg,\s*<<"[^"]+">>,\s*<<"([^"]+)">>`)
@@ -57,8 +60,8 @@ func wantCargo(_ string, lock []byte) (out []string) {
 	return out
 }
 
-// wantPoetry: the files of packages from an index. One from git, a path or an address
-// has a source of that type.
+// wantPoetry: "file sha256" of packages from an index. One from git, a path or an address
+// has a source of that type, and a wheel that was made of it can have the same name.
 func wantPoetry(_ string, lock []byte) (out []string) {
 	for _, p := range strings.Split(string(lock), tomlPackage)[1:] {
 		if _, source, ok := strings.Cut(p, "[package.source]"); ok {
@@ -67,7 +70,7 @@ func wantPoetry(_ string, lock []byte) (out []string) {
 			}
 		}
 		for _, f := range poetryFile.FindAllStringSubmatch(p, -1) {
-			out = append(out, f[1])
+			out = append(out, f[1]+" "+f[2])
 		}
 	}
 	return out
@@ -368,9 +371,15 @@ var (
 	mavenID     = regexp.MustCompile(`<id>\s*([^<\s]+)\s*</id>`)
 	mavenURL    = regexp.MustCompile(`<url>\s*([^<\s]+)\s*</url>`)
 	mavenAbout  = regexp.MustCompile(`^maven-metadata-(.+?)\.xml(?:\.\w+)?$`)
-	mavenKnown  = []string{"central", "clojars"}
+	mavenKnown  = []string{"central", "clojars", mavenKey("central", "https://repo.maven.apache.org/maven2")}
 	mavenIsFile = []string{".pom", ".jar", ".module", ".war", ".aar", ".zip"}
 )
+
+// mavenKey is how Maven calls a repository since 3.10: by its address as well.
+func mavenKey(id, address string) string {
+	sum := sha1.Sum([]byte(address)) //nolint:gosec // Maven's name for it
+	return id + "-" + hex.EncodeToString(sum[:])
+}
 
 // wantMaven: the ids of repositories on the internet. Maven writes only the id of where a
 // file came from, and one can be a folder of the project.
@@ -381,7 +390,8 @@ func wantMaven(_ string, pom []byte) (out []string) {
 			continue
 		}
 		if url != nil && (bytes.HasPrefix(url[1], []byte("https://")) || bytes.HasPrefix(url[1], []byte("http://"))) {
-			out = append(out, string(id[1]))
+			bare := strings.TrimSuffix(string(url[1]), "/")
+			out = append(out, string(id[1]), mavenKey(string(id[1]), bare), mavenKey(string(id[1]), bare+"/"))
 		} else {
 			out = append(out, "!"+string(id[1]))
 		}
@@ -391,8 +401,8 @@ func wantMaven(_ string, pom []byte) (out []string) {
 
 // pickMaven leaves out each version of an artifact that did not come from a known
 // repository. Maven writes where each file came from in _remote.repositories, with
-// nothing after ">" for one that `mvn install` made. Gradle's publishToMavenLocal writes
-// no such file.
+// nothing after ">" for one that `mvn install` made. Gradle's publishToMavenLocal leaves
+// that file as it was, and both list the version in maven-metadata-local.xml.
 func pickMaven(root fs.FS, want wanted) (picker, error) {
 	known := func(id string) bool { return (want[id] || slices.Contains(mavenKnown, id)) && !want["!"+id] }
 	return func(name string, dir bool) bool {
@@ -400,8 +410,13 @@ func pickMaven(root fs.FS, want wanted) (picker, error) {
 			m := mavenAbout.FindStringSubmatch(path.Base(name))
 			return m == nil || known(m[1])
 		}
-		if !slices.ContainsFunc(names(root, name), func(f string) bool { return slices.Contains(mavenIsFile, path.Ext(f)) }) {
+		if !slices.ContainsFunc(names(root, name), func(f string) bool {
+			return f == "_remote.repositories" || slices.Contains(mavenIsFile, path.Ext(f))
+		}) {
 			return true
+		}
+		if own, _ := readSmall(root, path.Join(path.Dir(name), "maven-metadata-local.xml")); bytes.Contains(own, []byte("<version>"+path.Base(name)+"</version>")) {
+			return false
 		}
 		b, err := readSmall(root, path.Join(name, "_remote.repositories"))
 		if err != nil {
@@ -420,9 +435,63 @@ func pickMaven(root fs.FS, want wanted) (picker, error) {
 	}, nil
 }
 
-func pickPoetry(_ fs.FS, want wanted) (picker, error) { // the folders there are hashes of an address
+func pickPoetry(root fs.FS, want wanted) (picker, error) { // the folders there are hashes of an address
+	files := map[string]bool{}
+	for w := range want {
+		name, _, _ := strings.Cut(w, " ")
+		files[name] = true
+	}
 	return func(name string, dir bool) bool {
-		return dir || !strings.HasPrefix(name, "artifacts/") || want[path.Base(name)]
+		if dir || !strings.HasPrefix(name, "artifacts/") {
+			return true
+		}
+		if !files[path.Base(name)] {
+			return false
+		}
+		f, err := root.Open(name)
+		if err != nil {
+			return false
+		}
+		defer func() { _ = f.Close() }()
+		h := sha256.New()
+		_, err = io.Copy(h, f)
+		return err == nil && want[path.Base(name)+" "+hex.EncodeToString(h.Sum(nil))]
+	}, nil
+}
+
+// pickGo: a module that Go fetched straight from a repository has that one's address in
+// its .info, and the clone is in cache/vcs under the same address. An answer of a proxy can
+// have an address too, and one without says nothing when there are clones.
+func pickGo(root fs.FS, _ wanted) (picker, error) {
+	clones := map[string]bool{}
+	for _, p := range glob(root, "cache/vcs/*.info") {
+		b, err := readSmall(root, p)
+		if err != nil {
+			return nil, err
+		}
+		_, address, _ := strings.Cut(strings.TrimSpace(string(b)), ":") // git3:https://...
+		clones[address] = true
+	}
+	return func(name string, dir bool) bool {
+		if dir || len(clones) == 0 || path.Base(path.Dir(name)) != "@v" {
+			return true
+		}
+		b, err := readSmall(root, strings.TrimSuffix(name, path.Ext(name))+".info")
+		var v struct{ Origin struct{ URL string } }
+		return err == nil && json.Unmarshal(b, &v) == nil && v.Origin.URL != "" && !clones[v.Origin.URL]
+	}, nil
+}
+
+// pickGradle: the wrapper names the folder of a distribution by its address (PathAssembler:
+// the MD5 in base 36). A company's own has its settings in it, with logins.
+func pickGradle(fs.FS, wanted) (picker, error) {
+	return func(name string, _ bool) bool {
+		p := strings.Split(name, "/")
+		if p[0] != "wrapper" || len(p) < 4 {
+			return true
+		}
+		sum := md5.Sum([]byte("https://services.gradle.org/distributions/" + p[2] + ".zip")) //nolint:gosec // Gradle's name for it
+		return p[3] == new(big.Int).SetBytes(sum[:]).Text(36)
 	}, nil
 }
 
@@ -687,7 +756,7 @@ func pickRebar(root fs.FS, want wanted) (picker, error) {
 		}
 		return p[2], strings.Join(p[:3], "/")
 	}, want, compiledApp(root, nil))
-	own := len(names(root, "default/checkouts")) > 0 // code of the project that the others can be compiled with, and no key has it
+	own := len(glob(root, "*/checkouts/*")) > 0 // code of the project that the others can be compiled with, and no key has it
 	return func(name string, dir bool) bool {
 		if own {
 			return false

@@ -61,6 +61,7 @@ type Job struct {
 	Emulates string            // the processor its steps are emulated for, "" when they are not
 	Mounts   []CacheMount      // the cache mounts of its steps, as far as Prepare can tell
 	Recipe   string            // what it is built by: compiled dependencies are for this one only
+	System   string            // what of that says which system it is built on; "": all of it
 }
 
 // Builder implements builder.v1 for a Frontend.

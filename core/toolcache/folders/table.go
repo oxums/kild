@@ -64,6 +64,8 @@ type Folder struct {
 	// image, so it is kept for one service and recipe, and only when nothing in it is of
 	// another one: no tool sees that a library changed.
 	Compiled bool
+	// System: of the image only its base and the packages of its system count for that.
+	System bool
 	// Exact: the tool does not see that it was compiled for other versions or settings.
 	// Only an archive of the same lockfiles is unpacked. Pair: with the folder next to it or not at all.
 	Exact, Pair bool
@@ -88,14 +90,14 @@ var Tools = []Tool{
 	{ID: "npm", Locks: []string{"package-lock.json", "npm-shrinkwrap.json"}, Line: "RUN --mount=type=cache,target=/root/.npm npm ci",
 		Folders: []Folder{{ID: "npm", Env: "npm_config_cache", At: []string{".npm"}, Keep: []string{"_cacache"}, Pick: pickNpm}}},
 	{ID: "pnpm", Locks: []string{"pnpm-lock.yaml"}, Line: "RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile",
-		Folders: []Folder{{ID: "pnpm", At: []string{".local/share/pnpm/store", "pnpm/store", ".pnpm-store"}, Keep: []string{"v*"}, Skip: []string{"projects"}, Check: []string{"v*/index"}, Pick: pickPnpm, Mixed: true, Compiled: true}}},
+		Folders: []Folder{{ID: "pnpm", At: []string{".local/share/pnpm/store", "pnpm/store", ".pnpm-store"}, Keep: []string{"v*"}, Skip: []string{"projects"}, Check: []string{"v*/index"}, Pick: pickPnpm, Mixed: true, Compiled: true, System: true}}},
 	{ID: "yarn", Locks: []string{"yarn.lock"}, Line: "RUN --mount=type=cache,target=/usr/local/share/.cache/yarn yarn install --frozen-lockfile",
 		Folders: []Folder{{ID: "yarn", Env: "YARN_CACHE_FOLDER", At: []string{".cache/yarn", "usr/local/share/.cache/yarn"}, Keep: []string{"v*"}, Check: []string{".yarn-metadata.json"}, Local: yarnLocal, Unit: 2},
 			{ID: "yarn-berry", At: []string{".yarn/berry/cache", ".yarn/cache"}, Keep: []string{"*.zip"}, Pick: pickBerry}}},
 	{ID: "bun", Locks: []string{"bun.lock", "bun.lockb"}, Line: "RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile",
 		Folders: []Folder{{ID: "bun", Env: "BUN_INSTALL_CACHE_DIR", At: []string{".bun/install/cache"}, Check: []string{"*.npm"}, Pick: pickBun, Unit: 1}}},
 	{ID: "deno", Locks: []string{"deno.lock"}, Line: "RUN --mount=type=cache,target=/root/.cache/deno deno task build",
-		Folders: []Folder{{ID: "deno", Env: "DENO_DIR", At: []string{".cache/deno", "deno-dir"}, Keep: []string{"npm", "remote", "deps"}, Check: []string{"registry.json", "remote/*", "deps/*"}, Unit: 3}}},
+		Folders: []Folder{{ID: "deno", Env: "DENO_DIR", At: []string{".cache/deno", "deno-dir"}, Keep: []string{"npm", "remote/https/jsr.io", "remote/https/deno.land", "deps/https/jsr.io", "deps/https/deno.land"} /* any other address can be a project's own */, Check: []string{"registry.json", "remote/*", "deps/*"}, Unit: 3}}},
 	{ID: "next", Locks: jsLocks, Line: "RUN --mount=type=cache,target=/app/.next/cache npm run build",
 		Folders: []Folder{{ID: "next", At: []string{".next/cache"}, Project: true, Own: true}}},
 	{ID: "webpack", Locks: jsLocks, Line: "RUN --mount=type=cache,target=/app/node_modules/.cache npm run build",
@@ -113,7 +115,7 @@ var Tools = []Tool{
 	{ID: "poetry", Locks: []string{"poetry.lock"}, Line: "RUN --mount=type=cache,target=/root/.cache/pypoetry poetry install --only main",
 		Folders: []Folder{{ID: "poetry", Env: "POETRY_CACHE_DIR", At: []string{".cache/pypoetry"}, Keep: []string{"artifacts", "cache/repositories"}, Check: []string{"*"}, Pick: pickPoetry, Want: wantPoetry}}},
 	{ID: "gradle", Locks: []string{"*.gradle", "*.gradle.kts", "gradle.lockfile", "libs.versions.toml", "gradle-wrapper.properties"}, Line: "RUN --mount=type=cache,target=/root/.gradle ./gradlew build",
-		Folders: []Folder{{ID: "gradle", Env: "GRADLE_USER_HOME", At: []string{".gradle"}, Keep: []string{"caches/modules-*", "wrapper/dists"}, Skip: []string{"*.lock"}, Check: []string{"caches/modules-*/metadata-*"}, Whole: "wrapper/dists/*/*"},
+		Folders: []Folder{{ID: "gradle", Env: "GRADLE_USER_HOME", At: []string{".gradle"}, Keep: []string{"caches/modules-*", "wrapper/dists"}, Skip: []string{"*.lock"}, Check: []string{"caches/modules-*/metadata-*"}, Pick: pickGradle, Whole: "wrapper/dists/*/*"},
 			{ID: "gradle-caches", At: []string{".gradle/caches"}, Keep: []string{"modules-*"}, Skip: []string{"*.lock"}, Check: []string{"modules-*/metadata-*"}}}},
 	{ID: "maven", Locks: []string{"pom.xml", "deps.edn", "project.clj"}, Line: "RUN --mount=type=cache,target=/root/.m2/repository mvn package",
 		Folders: []Folder{{ID: "maven", At: []string{".m2/repository"}, Skip: mavenSkip, Check: mavenCheck, Pick: pickMaven, Want: wantMaven},
@@ -122,7 +124,7 @@ var Tools = []Tool{
 		Folders: []Folder{{ID: "coursier", Env: "COURSIER_CACHE/..", At: []string{".cache/coursier"}, Keep: []string{"v1/http*"}, Skip: []string{"*%40*", "*@*"}}, // a folder of an address with a login
 			{ID: "ivy", At: []string{".ivy2"}, Keep: []string{"cache"}, Check: []string{"*.properties"}, Mixed: true}}},
 	{ID: "go", Locks: []string{"go.sum"}, Line: "RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go build -o /app .",
-		Folders: []Folder{{ID: "mod", Env: "GOMODCACHE", At: []string{"go/pkg/mod"}, Keep: []string{"cache/download"}, Check: []string{"*.info"}},
+		Folders: []Folder{{ID: "mod", Env: "GOMODCACHE", At: []string{"go/pkg/mod"}, Keep: []string{"cache/download"}, Check: []string{"*.info"}, Pick: pickGo},
 			{ID: "go-build", Env: "GOCACHE", At: []string{".cache/go-build"}, Own: true, Compiled: true} /* cgo: Go does not see another C library */}},
 	{ID: "nuget", Locks: []string{"packages.lock.json", "*.csproj", "*.fsproj", "Directory.Packages.props"}, Line: "RUN --mount=type=cache,target=/root/.nuget/packages dotnet publish -c Release -o /app",
 		Folders: []Folder{{ID: "nuget", Env: "NUGET_PACKAGES", At: []string{".nuget/packages"}, Check: []string{".nupkg.metadata"}, Local: nugetLocal, Unit: 2}}},
@@ -378,6 +380,7 @@ type Whose struct {
 	Arch   string
 	Owner  string // who the build is of, and where it has the folder
 	Recipe string // what says how it is built: a Dockerfile, a plan
+	System string // what of that says which system it is built on
 }
 
 // Apart says whether the folder is kept for one service alone.
@@ -388,7 +391,9 @@ func (f Folder) Apart() bool { return f.Own || f.Compiled }
 func Key(f Folder, w Whose, lock Lock) (group, exact string) {
 	group, exact = f.ID+"/"+w.Arch, lock.Hash
 	own := w.Owner
-	if f.Compiled {
+	if f.System {
+		own += "\n" + w.System
+	} else if f.Compiled {
 		own += "\n" + w.Recipe
 	}
 	if f.Exact { // no older one may

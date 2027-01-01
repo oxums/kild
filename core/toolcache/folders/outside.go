@@ -107,6 +107,7 @@ func (o *Outside) Fill(ctx context.Context) {
 	if b, err := os.ReadFile("/etc/os-release"); err == nil { // whose libraries a compiled dependency has in it
 		who.Recipe = string(b)
 	}
+	who.System = who.Recipe
 	locks := Locks(o.Dir)
 	warm := map[string]bool{} // tools whose pair of folders has something in it
 	for _, id := range o.Tools {

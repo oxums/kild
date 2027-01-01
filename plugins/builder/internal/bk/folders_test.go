@@ -70,7 +70,7 @@ func TestKeeper(t *testing.T) {
 		"the tool is off":    func(j *Job) { j.Req.Folders.Tools = []string{"cargo"} },
 		"nothing is mounted": func(j *Job) { j.Mounts = nil },
 	} {
-		if b.keeper(job(edit)) != nil {
+		if k := b.keeper(job(edit)); k != nil && len(k.all) > 0 {
 			t.Errorf("%s: folders are filled", name)
 		}
 	}
@@ -212,6 +212,34 @@ func TestPureCargo(t *testing.T) {
 			t.Errorf("%+v: %v", c, got)
 		}
 		k.ended()
+	}
+}
+
+// A build whose folders are not kept can still write into one that another build keeps.
+func TestSkippedBuildsCount(t *testing.T) {
+	b := &Builder{Env: &sdk.Env{Logger: slog.New(slog.DiscardHandler)}}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Cargo.lock"), []byte("[[package]]\nname = \"a\"\nversion = \"1\"\nsource = \"registry+x\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	build := func(tools ...string) *keeper {
+		return b.keeper(&Job{Recipe: "FROM rust", Checkout: &Checkout{Root: dir}, Mounts: []CacheMount{{ID: "/app/target", Target: "/app/target"}},
+			Req: &builderv1.BuildRequest{Cache: &buildcachev1.CacheDescriptors{MountNamespace: "ws/p/s/main"}, Folders: &builderv1.FolderCaches{Url: "http://127.0.0.1:1/", Tools: tools, Owner: "s"}}})
+	}
+	one := build("cargo")
+	one.all[0].cold = true
+	one.began()
+	one.ended()
+	if !one.pure(one.all[0]) {
+		t.Fatal("it was empty for this one")
+	}
+	off := build() // the tool is turned off
+	off.fill(t.Context(), func(*builderv1.BuildResponse) { t.Error("a step for nothing") })
+	off.keep(t.Context(), func(*builderv1.BuildResponse) { t.Error("a step for nothing") })
+	off.heal(t.Context(), func(*builderv1.BuildResponse) { t.Error("a step for nothing") })
+	off.ended()
+	if one.pure(one.all[0]) {
+		t.Error("the folder is stored with what the other build wrote")
 	}
 }
 

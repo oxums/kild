@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -137,7 +138,8 @@ func (f *frontend) Prepare(_ context.Context, _ *bk.Builder, j *bk.Job) ([]strin
 		plan = Parse(string(b))
 	}
 	plan.Builder, plan.DockerfilePath = ID, rel
-	j.Mounts, j.Recipe = Mounts(string(b)), recipe(string(b), j.Req.BuildArgs)
+	j.Mounts = Mounts(string(b))
+	j.Recipe, j.System = Recipe(string(b), j.Req.BuildArgs)
 	j.Log("Dockerfile " + rel)
 	if j.Emulates != "" && compilesDotnet(string(b), j.Req.BuildArgs) {
 		j.Log(bk.DotnetWarning(j.Emulates))
@@ -162,7 +164,8 @@ func (f *frontend) inline(j *bk.Job, text string) ([]string, *builderv1.Plan, er
 		plan = Parse(text)
 	}
 	plan.Builder, plan.DockerfilePath = ID, ""
-	j.Mounts, j.Recipe = Mounts(text), recipe(text, j.Req.BuildArgs)
+	j.Mounts = Mounts(text)
+	j.Recipe, j.System = Recipe(text, j.Req.BuildArgs)
 	j.Log("inline Dockerfile (the service's Build settings)")
 	if j.Emulates != "" && compilesDotnet(text, j.Req.BuildArgs) {
 		j.Log(bk.DotnetWarning(j.Emulates))
@@ -235,26 +238,55 @@ func Parse(text string) *builderv1.Plan {
 	return p
 }
 
-// recipe is the Dockerfile with the images its arguments choose and the arguments it
+var (
+	// shortcut: a library that a script of the repository installs is not seen; pin it in the Dockerfile.
+	systemPackages = regexp.MustCompile(`\b(apt|apt-get|apk|dnf|microdnf|yum|zypper|pacman|nix-env)\b`)
+	dollar         = regexp.MustCompile(`\$\{?(\w+)`)
+)
+
+// Recipe is the Dockerfile with the images its arguments choose and the arguments it
 // declares, but for those of the commit: nothing compiled for one is right for no other.
-func recipe(text string, args map[string]string) string {
-	out := text
-	bases(text, args, func(ref, platform string) { out += "\n" + platform + " " + ref })
+// system is what of it says which libraries there are: the images, and the steps that
+// install packages, with their arguments.
+func Recipe(text string, args map[string]string) (all, system string) {
+	bases(text, args, func(ref, platform string) { system += "\n" + platform + " " + ref })
+	all = text + system
+	named := map[string]bool{} // arguments of those steps
+	for _, ins := range instructions(text) {
+		if len(ins) > 4 && strings.EqualFold(ins[:4], "RUN ") && systemPackages.MatchString(ins) {
+			system += "\n" + ins
+			for _, m := range dollar.FindAllStringSubmatch(ins, -1) {
+				named[m[1]] = true
+			}
+		}
+	}
 	commit := args["KILD_GIT_COMMIT_SHA"]
 	for _, ins := range instructions(text) {
 		f := strings.Fields(ins)
-		if len(f) < 2 || !strings.EqualFold(f[0], "ARG") {
+		if len(f) < 2 || !strings.EqualFold(f[0], "ARG") && !strings.EqualFold(f[0], "ENV") {
+			continue
+		}
+		for _, a := range f[1:] {
+			if name, _, _ := strings.Cut(a, "="); named[name] { // its default
+				system += "\n" + ins
+				break
+			}
+		}
+		if strings.EqualFold(f[0], "ENV") {
 			continue
 		}
 		for _, a := range f[1:] {
 			name, _, _ := strings.Cut(a, "=")
 			v, set := args[name]
 			if set && !strings.HasPrefix(name, "KILD_GIT_") && !strings.HasPrefix(name, "RAILWAY_GIT_") && (commit == "" || !strings.Contains(v, commit)) {
-				out += "\nARG " + name + "=" + v
+				all += "\nARG " + name + "=" + v
+				if named[name] {
+					system += "\nARG " + name + "=" + v
+				}
 			}
 		}
 	}
-	return out
+	return all, system
 }
 
 // Mounts are the cache mounts of a Dockerfile's steps. A step in a RUN of an ONBUILD

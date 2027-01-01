@@ -5,6 +5,7 @@
 // the lower edge, or a machine with room; D373).
 // A wake that failed says why and opens the deploy logs. It folds in and out, and
 // between those, with a spring (a state change, not a load: nothing jumps on open).
+import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, Moon, Pause, Play, ScrollText } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { CSSProperties, ReactNode } from "react";
@@ -13,8 +14,11 @@ import { cn } from "@/lib/cn";
 import { silentReason } from "@/lib/listen";
 import { useReduce, useSpring } from "@/lib/motion";
 import { pullActive, pullFraction } from "@/lib/pull-format";
-import { wakeFailure, wakeStep } from "@/lib/wake";
+import { isPausedAsleep, PAUSED_ASLEEP, wakeFailure, wakeStep } from "@/lib/wake";
 import { usePull } from "@/live/pull";
+import { placementApi } from "@/nodes/placement-api";
+import { pk } from "@/nodes/placement-queries";
+import { whereMemory } from "@/nodes/swap-logic";
 import { AutoHeight } from "@/screens/authorize-parts";
 import { SettingText } from "@/settings/SettingLink";
 import { Button } from "@/ui/button";
@@ -112,12 +116,14 @@ export function SleepBanner({ envId, resource }: { envId: string; resource: Reso
   const waking = isWaking(resource);
   const pull = usePull(waking ? status?.deploymentId : undefined);
   const failed = !!wakeFailure(status?.state, status?.message);
+  const paused = isPausedAsleep(status?.state, status?.message);
+  const memory = whereMemory(useQuery({ queryKey: pk.swap(resource.id), queryFn: () => placementApi.swap(resource.id), enabled: paused, retry: false, refetchInterval: 60_000 }).data);
   return (
     <Strip
       inTab
       show={status?.state === "sleeping"}
       look={waking ? "waking" : failed ? "failed" : "sleeping"}
-      lead={waking ? "Waking up…" : failed ? "Couldn't wake up" : <Say more={restOf(status?.message || "the next request or connection wakes it", "Sleeping").replace(/^\W+(.)/, (_, c: string) => c.toUpperCase())}>Sleeping</Say>}
+      lead={waking ? "Waking up…" : failed ? "Couldn't wake up" : <Say more={restOf(status?.message || "the next request or connection wakes it", paused ? PAUSED_ASLEEP : "Sleeping").replace(/^\W+(.)/, (_, c: string) => c.toUpperCase()) + (paused && memory ? ` ${memory}` : "")}>{paused ? PAUSED_ASLEEP : "Sleeping"}</Say>}
       text={waking ? ` ${wakeStep(status?.message, pull)}`.trimEnd() : failed ? `${restOf(status?.message, "Could not wake up")} The next request tries again.` : ""}
       part={pullActive(pull) ? (pullFraction(pull) ?? 0) : 0}
     >

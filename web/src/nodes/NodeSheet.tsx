@@ -27,6 +27,8 @@ import * as ops from "./ops";
 import { Processors } from "./Processors";
 import { Purpose } from "./Purpose";
 import { asOf, CheckFix, MoreButton, sentence, StateWord, UsageBars } from "./parts";
+import { useNodeMemory } from "./queries";
+import { movedOut } from "./swap-logic";
 
 export function NodeSheet({ id, list, now, page, onClose }: { id: string | undefined; list: NodeList; now: number; page: PageActions; onClose(): void }) {
   const found = id ? list.nodes.find((n) => n.id === id || n.name === id) : undefined;
@@ -346,6 +348,8 @@ function WorkRow({ w }: { w: Work }) {
 
 function Facts({ n, list, now }: { n: Node; list: NodeList; now: number }) {
   const why = cannotUpdate(n, list.nodes, list.version);
+  const swap = useNodeMemory(n.id, !n.stale && !!n.usage?.swapTotal).data?.swap;
+  const moved = movedOut(swap);
   const own = (n.addresses ?? []).filter((a) => a !== n.address);
   const rows: [string, ReactNode, string?][] = [
     ["Address", n.address, n.address],
@@ -374,6 +378,14 @@ function Facts({ n, list, now }: { n: Node; list: NodeList; now: number }) {
     ["Certificate", n.certificateExpiresAt && `renews by itself, valid until ${clock(n.certificateExpiresAt, now)}`],
     ["Joined", n.joinedAt && new Date(n.joinedAt).toLocaleString()],
     ["Last heard of", n.lastSeen && (n.stale ? new Date(n.lastSeen).toLocaleString() : "just now")],
+    [
+      "Paused services",
+      moved && (
+        <Tip content={`Their memory goes to swap in a quiet moment, and comes back when they wake.${swap?.pausedMemory?.why ? ` ${swap.pausedMemory.why}.` : ""}`}>
+          <span>{moved}</span>
+        </Tip>
+      ),
+    ],
     ["ID", n.id, n.id],
   ];
   return (

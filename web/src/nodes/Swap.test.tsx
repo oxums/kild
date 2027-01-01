@@ -23,7 +23,7 @@ MotionGlobalConfig.skipAnimations = true;
 
 const GB = 2 ** 30;
 const MB = 2 ** 20;
-const service = (name: string, p: Partial<SwapService> = {}): SwapService => ({ projectId: "p", environmentId: "e", resourceId: `res_${name}`, name, priority: "normal", setting: "auto", usedBytes: 0, limitBytes: 256 * MB, shareBytes: 256 * MB, over: false, paused: false, ...p });
+const service = (name: string, p: Partial<SwapService> = {}): SwapService => ({ projectId: "p", environmentId: "e", resourceId: `res_${name}`, name, priority: "normal", setting: "auto", usedBytes: 0, memoryBytes: 300 * MB, limitBytes: 256 * MB, shareBytes: 256 * MB, over: false, paused: false, ...p });
 const swap = (p: Partial<SwapState> = {}): SwapState => ({
   managedBy: "kild", chosen: false, totalBytes: 4 * GB, freeBytes: 3 * GB, zswap: false, swappiness: 60, countsPercent: 50, sharedOutBytes: 512 * MB,
   areas: [{ name: "/swapfile", kind: "file", device: "nvme", speed: "fast", priority: -2, sizeBytes: 4 * GB, usedBytes: GB, encrypted: true }],
@@ -163,7 +163,7 @@ describe("Manage swap", () => {
 });
 
 describe("the swap of a service", () => {
-  const on = (p: Partial<SwapHere> = {}): SwapHere => ({ node: "server", managedBy: "kild", totalBytes: 4 * GB, usedBytes: 0, autoBytes: 256 * MB, ...p });
+  const on = (p: Partial<SwapHere> = {}): SwapHere => ({ node: "server", managedBy: "kild", totalBytes: 4 * GB, usedBytes: 0, memoryBytes: 300 * MB, paused: false, autoBytes: 256 * MB, ...p });
   it("knows its three modes", () => {
     expect(["", undefined, "Auto", "off", "512MiB"].map(swapMode)).toEqual(["auto", "auto", "auto", "off", "upto"]);
   });

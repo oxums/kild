@@ -43,14 +43,31 @@ export function means(s: SwapState, by: SwapBy): string[] {
       s.services.length > own.length && `${own.length ? "The other services" : "Services"} may use any amount.${own.length ? ` ${names(own)} ${own.length === 1 ? "keeps its own limit" : "keep their own limits"}.` : ""}`,
       wait,
     ].filter((x) => typeof x === "string");
-  const some = s.services.filter((x) => x.shareBytes > 0);
+  const limited = s.services.filter((x) => !(x.paused && x.limitBytes === -1)); // the line about the paused ones says the rest
+  const some = limited.filter((x) => x.shareBytes > 0);
   const over = s.managedBy === "kild" ? s.services.filter((x) => x.over) : [];
   return [
     s.countsPercent > 0 ? `${s.countsPercent}% of what is free counts as room, so fewer services are put to sleep.` : "It does not count as room, since it takes memory itself.",
-    s.services.length > 0 && (some.length ? `${services(some.length)} may use up to ${bytes(s.sharedOutBytes)}${some.length > 1 ? " together" : ""}${some.length < s.services.length ? `, ${s.services.length - some.length} none` : ""}.` : "No service that runs here gets any: critical ones, databases and queues do not."),
+    limited.length > 0 && (some.length ? `${services(some.length)} may use up to ${bytes(s.sharedOutBytes)}${some.length > 1 ? " together" : ""}${some.length < limited.length ? `, ${limited.length - some.length} none` : ""}.` : "No service that runs here gets any: critical ones, databases and queues do not."),
+    s.managedBy === "kild" && s.pausedMemory && `Paused services: ${movedOut(s)}.${s.pausedMemory.why ? ` ${s.pausedMemory.why}.` : ""}`,
     over.length > 0 && `${names(over)} ${over.length === 1 ? "has" : "have"} more there than allowed. It comes back as it is used.`,
     wait,
   ].filter((x) => typeof x === "string");
+}
+
+/** What the paused services of a machine moved out (D467), undefined when none is paused there. */
+export function movedOut(s: SwapState | undefined): string | undefined {
+  const p = s?.pausedMemory;
+  return p && [p.swapBytes > 0 && `${bytes(p.swapBytes)} moved out`, (p.memoryBytes >= 2 ** 20 || !p.swapBytes) && `${bytes(p.memoryBytes)} in memory`].filter(Boolean).join(", ");
+}
+
+/** Where a paused service's memory is, as its state says on hover. "" when nobody knows. */
+export function whereMemory(on: readonly SwapHere[] | undefined): string {
+  const paused = on?.filter((m) => m.paused) ?? [];
+  const out = paused.reduce((n, m) => n + (m.usedBytes ?? 0), 0);
+  const held = paused.reduce((n, m) => n + m.memoryBytes, 0);
+  if (out < 2 ** 20) return held < 2 ** 20 ? "" : `It holds ${bytes(held)} of memory, so it goes on at once.`;
+  return `${bytes(out)} of its memory ${held < 2 ** 20 ? "is in swap" : `is in swap, ${bytes(held)} in memory`}, so its first answer takes a moment.`;
 }
 
 /** A replica's limit: "none", "any amount" or a size. */

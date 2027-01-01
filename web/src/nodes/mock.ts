@@ -410,20 +410,33 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     if (n.needsUpdate) return { ...out, error: `${n.name} runs an older version of Kild that does not say how much memory it has left. Update it: kild nodes update ${n.name}` };
     const by = n.swap ?? "kild";
     const areas = AREAS[n.id] ?? [];
-    const here = server.state.projects.flatMap((p) => server.state.environments.filter((e) => e.projectId === p.id).slice(0, 1)).slice(0, 1).flatMap((e) =>
-      (server.state.resources[e.id] ?? []).filter((r) => ["service", "function", "database", "kv", "queue"].includes(r.kind) && (n.server || n.work.some((w) => w.id === r.id))).map((r, i): SwapService => {
+    const first = server.state.projects[0]?.id;
+    const isPaused = (r: { id: string }, env: string) => server.state.deployments.some((d) => d.resourceId === r.id && d.environmentId === env && isPausedAsleep(d.state, d.message));
+    const here = server.state.environments.filter((e) => e.projectId === first).flatMap((e, at) =>
+      (server.state.resources[e.id] ?? []).filter((r) => ["service", "function", "database", "kv", "queue"].includes(r.kind) && (at === 0 || isPaused(r, e.id)) && (n.server || n.work.some((w) => w.id === r.id))).map((r, i): SwapService => {
         const setting = typeof r.config?.memorySwap === "string" && r.config.memorySwap ? r.config.memorySwap : "auto";
         const holds = r.kind !== "service" && r.kind !== "function";
         const share = setting === "off" || (setting === "auto" && holds) ? 0 : setting === "auto" ? GB / 4 : (parseBytes(setting) ?? 0);
-        return { projectId: e.projectId, environmentId: e.id, resourceId: r.id, name: r.name, priority: "normal", setting, usedBytes: share && total > free ? Math.min(share, (300 * 2 ** 20) / (i + 1)) : 0, limitBytes: by === "system" && setting === "auto" ? -1 : share, shareBytes: share, over: false, paused: server.state.deployments.some((d) => d.resourceId === r.id && d.environmentId === e.id && isPausedAsleep(d.state, d.message)) };
+        const paused = isPaused(r, e.id);
+        const usedBytes = !share || total <= free ? 0 : paused ? 0.5 * GB : Math.min(share, (300 * 2 ** 20) / (i + 1));
+        return { projectId: e.projectId, environmentId: e.id, resourceId: r.id, name: r.name, priority: "normal", setting, usedBytes, memoryBytes: (paused && usedBytes ? 0.1 : 0.6) * GB, limitBytes: (by === "system" || paused) && setting === "auto" ? -1 : share, shareBytes: share, over: false, paused };
       }),
     );
+    const asleep = here.filter((x) => x.paused);
+    const slow = areas.some((a) => a.speed === "slow");
     return {
       ...out,
       swap: {
         managedBy: by, chosen: !!n.swap, totalBytes: total, freeBytes: free, areas, zswap: false, swappiness: 60, rootFilesystem: "ext4",
         countsPercent: total ? Math.round(areas.reduce((x, a) => x + a.sizeBytes * { fast: 50, slow: 10, memory: 0 }[a.speed], 0) / total) : 0,
-        sharedOutBytes: here.reduce((x, s) => x + s.shareBytes, 0), services: here.sort((a, b) => (b.usedBytes ?? 0) - (a.usedBytes ?? 0)),
+        sharedOutBytes: here.reduce((x, s) => x + (s.paused && s.limitBytes === -1 ? 0 : s.shareBytes), 0), services: here.sort((a, b) => (b.usedBytes ?? 0) - (a.usedBytes ?? 0)),
+        ...(asleep.length > 0 && total > 0 && {
+          pausedMemory: {
+            services: asleep.length, swapBytes: asleep.reduce((x, s) => x + (s.usedBytes ?? 0), 0), memoryBytes: asleep.reduce((x, s) => x + s.memoryBytes, 0),
+            state: by === "system" || slow ? "off" as const : "busy" as const,
+            why: by === "system" ? "The system manages swap here" : slow ? "Swap here is on a slow disk, from which a service would take too long to wake" : "The disk is busier than usual (12%, usually 3%)",
+          },
+        }),
         ...(!total && {
           suggestion: {
             sizeBytes: 4 * GB,

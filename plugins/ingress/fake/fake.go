@@ -31,6 +31,7 @@ import (
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
 	"github.com/lu2000luk/kild/plugins/ingress/internal/split"
+	"github.com/lu2000luk/kild/plugins/internal/state"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
@@ -189,7 +190,7 @@ func (r *router) save() error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return state.Rename(tmp, path)
 }
 
 // ---- validation ----

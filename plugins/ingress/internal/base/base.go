@@ -28,6 +28,7 @@ import (
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
+	"github.com/lu2000luk/kild/plugins/internal/state"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
@@ -172,7 +173,7 @@ func (b *Base) save() error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return fmt.Errorf("save the route table: %w (is the disk full or read-only?)", err)
 	}
-	return os.Rename(tmp, path)
+	return state.Rename(tmp, path)
 }
 
 var label = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)

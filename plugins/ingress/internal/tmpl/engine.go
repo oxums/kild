@@ -39,6 +39,7 @@ import (
 	"github.com/lu2000luk/kild/plugins/ingress/internal/base"
 	"github.com/lu2000luk/kild/plugins/ingress/internal/split"
 	"github.com/lu2000luk/kild/plugins/internal/reclaim"
+	"github.com/lu2000luk/kild/plugins/internal/state"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/require"
 )
@@ -443,7 +444,7 @@ func (r *Router) Apply(ctx context.Context, s *ingressv1.RouteSnapshot) error {
 				restart = true
 			}
 		}
-		if err := os.Rename(filepath.Join(stage, n), filepath.Join(dir, n)); err != nil {
+		if err := state.Rename(filepath.Join(stage, n), filepath.Join(dir, n)); err != nil {
 			return err
 		}
 	}

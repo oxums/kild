@@ -50,6 +50,7 @@ import (
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
 	"github.com/lu2000luk/kild/plugins/ingress/internal/split"
+	"github.com/lu2000luk/kild/plugins/internal/state"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
@@ -366,7 +367,7 @@ func (r *router) save() error {
 		err = errors.Join(err, f.Sync(), f.Close())
 	}
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = state.Rename(tmp, path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp)

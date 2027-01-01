@@ -21,6 +21,7 @@ import (
 	"github.com/caddyserver/certmagic"
 
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/lu2000luk/kild/plugins/internal/state"
 )
 
 // certs gives every TLS host certificate files the router reads:
@@ -188,7 +189,7 @@ func writeIfChanged(path string, data []byte) bool {
 	if os.WriteFile(tmp, data, 0o600) != nil {
 		return false
 	}
-	return os.Rename(tmp, path) == nil
+	return state.Rename(tmp, path) == nil
 }
 
 func selfSigned(host, crtPath, keyPath string) error {

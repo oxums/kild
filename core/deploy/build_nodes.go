@@ -66,15 +66,15 @@ func (e *Engine) choose(ctx context.Context, in build.IsolatedBuild, builder str
 	here := func() error {
 		return e.isolate(ctx, in, builder, b, req, func() error { return run(b) }, unknown)
 	}
-	offers := e.builders.Offers()
-	if !offers && e.memoryShort() == "" {
+	offers, from := e.builders.Offers(), time.Now()
+	if !offers && e.memoryShort("") == "" {
 		return here()
 	}
 	if _, forge := e.builds(builder); forge != "" {
 		return here()
 	}
 	if !offers {
-		if err := jobs.Aside(ctx, func() error { return e.waitToBuild(ctx, in, build.Place{}) }); err != nil {
+		if err := jobs.Aside(ctx, func() error { return e.waitToBuild(ctx, in, build.Place{}, from) }); err != nil {
 			return err
 		}
 		return here()
@@ -83,14 +83,17 @@ func (e *Engine) choose(ctx context.Context, in build.IsolatedBuild, builder str
 	var on build.Place
 	if in.At != nil {
 		j.At = func(p build.Place) {
-			if p.Node == placement.Server {
+			switch {
+			case p.Node == placement.Server:
 				on = p
+			case p.Node != "":
+				from = time.Now() // another machine builds it. If that fails, the wait for this one is a new one
 			}
 			in.At(p)
 		}
 	}
 	j.Server, j.Node = func() error {
-		if err := e.waitToBuild(ctx, in, on); err != nil {
+		if err := e.waitToBuild(ctx, in, on, from); err != nil {
 			return err
 		}
 		return here()

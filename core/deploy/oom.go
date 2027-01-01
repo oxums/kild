@@ -40,6 +40,14 @@ func (e *Engine) applyMemory(d *domain.Deployment, snap *Snapshot, spec *contain
 			p.KillAt = 0
 		}
 	}
+	var problem string
+	node := ""
+	if e.fleet != nil {
+		node = e.fleet.Node(spec.WorkloadId)
+	}
+	if res.MemorySwapBytes, problem = e.startSwap(ctx, node, snap.Bindings[KindContainer], &p); problem != "" {
+		e.logs(d.ResourceID, d.ID, "stderr", "Swap setting not applied: "+problem)
+	}
 	if spec.Env == nil {
 		spec.Env = map[string]string{}
 	}

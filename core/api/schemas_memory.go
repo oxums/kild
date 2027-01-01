@@ -23,6 +23,10 @@ var memoryProps = map[string]any{
 	"memorySizeRuntimes": x{"x-kild-impact": "restart", "type": "boolean", "title": "Size runtimes to the limit", "default": true,
 		"description": "Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win.",
 		"x-ui":        x{"group": "Resources", "order": 3.4, "advanced": true, "showIf": x{"memoryKillThreshold": true}}},
+	"memorySwap": x{"x-kild-impact": "restart", "type": "string", "title": "Swap", "default": "auto", "pattern": `^\s*([Aa][Uu][Tt][Oo]|[Oo][Ff][Ff]|\d+(\.\d+)?\s*([KkMmGgTt](i?[Bb])?|[Bb])?)?\s*$`,
+		"description": "How much of its memory each replica may move to the machine's swap when memory runs low.",
+		"x-ui": x{"widget": "swap", "group": "Resources", "order": 3.5, "advanced": true, "docs": docs + "#swap",
+			"help": "auto: by memory priority, and none for databases. off: never. Or at most a size, such as 512MiB."}},
 }
 
 func withProps(schema json.RawMessage, props map[string]any) json.RawMessage {

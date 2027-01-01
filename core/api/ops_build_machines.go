@@ -40,6 +40,7 @@ func (s *Server) newBuilders() *buildnodes.Manager {
 			s.auditQuiet(ctx, audit.Entry{Action: action, TargetKind: "node", TargetID: node, TargetName: s.nodes.Name(node), Meta: meta})
 		},
 		Changed: s.machineChanged,
+		Short:   func(node string) string { return s.deploy.NoBuilds(node) }, // the engine is made after this
 	})
 }
 

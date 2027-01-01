@@ -435,11 +435,11 @@ func TestLongestIdle(t *testing.T) {
 	defer release()
 	w.now = w.now.Add(time.Minute)
 	young := w.make(t, sandbox.SandboxCreate{Name: "young", Node: "server"})
-	if name, pause := w.m.LongestIdle(w.ctx, idle); pause != nil {
+	if name, pause := w.m.LongestIdle(w.ctx, "", idle); pause != nil {
 		t.Fatalf("%s was used a minute ago", name)
 	}
 	w.now = w.now.Add(idle)
-	name, pause := w.m.LongestIdle(w.ctx, idle)
+	name, pause := w.m.LongestIdle(w.ctx, "", idle)
 	if name != "old" {
 		t.Fatalf("%q, want old", name)
 	}
@@ -449,7 +449,7 @@ func TestLongestIdle(t *testing.T) {
 	if sb.State != sandbox.StatePaused {
 		t.Fatalf("it is %s", sb.State)
 	}
-	if name, pause = w.m.LongestIdle(w.ctx, idle); name != "young" {
+	if name, pause = w.m.LongestIdle(w.ctx, "", idle); name != "young" {
 		t.Fatalf("%q, want young", name)
 	}
 	done := w.m.Attach(young.ID) // somebody comes back at that moment
@@ -457,7 +457,7 @@ func TestLongestIdle(t *testing.T) {
 	if err := pause(w.ctx); code(err) != "conflict" {
 		t.Fatalf("it is in use: %v", err)
 	}
-	if name, pause = w.m.LongestIdle(w.ctx, idle); pause != nil {
+	if name, pause = w.m.LongestIdle(w.ctx, "", idle); pause != nil {
 		t.Fatalf("nothing is left to pause: %s", name)
 	}
 }
@@ -1111,5 +1111,18 @@ func TestNodeSharesNetwork(t *testing.T) {
 	down = &nodes.Problem{Status: 503, Code: "node_no_path", Title: "The server cannot reach berlin-1"}
 	if _, _, err := w.m.Expose(w.ctx, sb.ID, "usr_test", sandbox.PortExpose{Port: 3001}); code(err) != "node_no_path" {
 		t.Fatalf("exposed without a path: %v", err)
+	}
+}
+
+// Each machine has its own: a short node pauses none of the server's, nor another node's.
+func TestLongestIdleOnANode(t *testing.T) {
+	w, _ := newFarm(t)
+	w.make(t, sandbox.SandboxCreate{Name: "here", Node: "server"})
+	w.make(t, sandbox.SandboxCreate{Name: "there", Node: nd})
+	w.now = w.now.Add(time.Hour)
+	for node, want := range map[string]string{"": "here", nd: "there", "nd_other": ""} {
+		if name, pause := w.m.LongestIdle(w.ctx, node, time.Minute); name != want || (pause != nil) != (want != "") {
+			t.Errorf("on %q: %q, want %q", node, name, want)
+		}
 	}
 }

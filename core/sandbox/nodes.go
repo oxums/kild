@@ -401,16 +401,16 @@ func (m *Manager) usedWithin(owner ownerOf, r *record, moment time.Duration) (ki
 	return kind, busy || c.Held || r.RunForever || quiet < moment, quiet
 }
 
-// LongestIdle finds the sandbox on the server's own machine that nobody has used
+// LongestIdle finds the sandbox on a node ("": the server's own machine) that nobody has used
 // for longest, at least idle, and how to pause it if that is still so (D418). One
 // whose timeout deletes it, or that somebody gave more time, is left alone. nil: there is none.
-func (m *Manager) LongestIdle(ctx context.Context, idle time.Duration) (name string, pause func(context.Context) error) {
+func (m *Manager) LongestIdle(ctx context.Context, node string, idle time.Duration) (name string, pause func(context.Context) error) {
 	recs, err := all[record](ctx, m.st, KindSandbox, nil)
 	if err != nil {
 		m.log.Warn("sandbox: listing sandboxes", "err", err)
 		return "", nil
 	}
-	recs = slices.DeleteFunc(recs, func(r *record) bool { return r.State != StateRunning || nodeOf(r.Backend) != "" })
+	recs = slices.DeleteFunc(recs, func(r *record) bool { return r.State != StateRunning || nodeOf(r.Backend) != node })
 	free := func(owner ownerOf, r *record) (bool, time.Duration) {
 		_, inUse, quiet := m.usedWithin(owner, r, idle)
 		return r.State == StateRunning && !inUse && !r.DeleteOnTimeout && m.clockAt(r, m.o.Now()).ExtraLeftMs == 0 && m.checkpoints(ctx, r.Backend), quiet

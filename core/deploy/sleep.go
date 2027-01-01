@@ -16,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
 )
 
 // Serverless (sleepWhenIdle, docs/06 "Wake on request"): a service with no
@@ -223,8 +224,21 @@ func (e *Engine) CheckIdle(ctx context.Context) error {
 
 // trafficOf reads a network's per-workload byte totals (best effort).
 func (e *Engine) trafficOf(ctx context.Context, nid string) map[string]uint64 {
-	out := map[string]uint64{}
 	n, err := e.comps.Network(nid)
+	return trafficBy(ctx, n, err)
+}
+
+// trafficOn is that for what runs on one machine alone: the others are not asked.
+func (e *Engine) trafficOn(ctx context.Context, node, nid string) map[string]uint64 {
+	n, err := e.comps.Network(instanceOn(node, nid))
+	if f, ok := n.(*fleetNetworks); ok {
+		n = f.NetworkServiceClient
+	}
+	return trafficBy(ctx, n, err)
+}
+
+func trafficBy(ctx context.Context, n networkv1connect.NetworkServiceClient, err error) map[string]uint64 {
+	out := map[string]uint64{}
 	if err != nil {
 		return out
 	}

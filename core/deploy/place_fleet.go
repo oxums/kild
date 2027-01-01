@@ -19,6 +19,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -64,6 +65,10 @@ type Machines interface {
 	// Instance says whether a machine runs a component, and if not why: it is
 	// ErrNoComponent only when the machine said so. Anything else is no answer.
 	Instance(ctx context.Context, node, kind, name string) error
+	// Memory is how another machine is off for memory now.
+	Memory(ctx context.Context, node string, a hostmem.Ask) (hostmem.Answer, error)
+	// SwapBy is who manages another machine's swap (SwapKild, SwapSystem), "" when nobody chose.
+	SwapBy(node string) string
 }
 
 // ErrNoComponent: a machine answered, and what it runs does not include the component.

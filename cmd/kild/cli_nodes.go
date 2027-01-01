@@ -386,7 +386,7 @@ you no longer trust: it does not wait for the machine to delete anything.`,
 	}
 	remove.Flags().BoolVar(&leaveWork, "leave-work", false, "stop nothing on the machine, even if it is connected; its sandboxes are marked lost")
 
-	for _, c := range []*cobra.Command{ls, sh, nodeAddCommand(), rename, nodeSetCommand(), nodeRoleCommand(), nodeWhereCommand(), simple("cordon", "Stop new work on a node; what runs there stays"), simple("uncordon", "Allow new work on a node again"),
+	for _, c := range []*cobra.Command{ls, sh, nodeAddCommand(), rename, nodeSetCommand(), nodeRoleCommand(), nodeMemoryCommand(), nodeSwapCommand(), nodeWhereCommand(), simple("cordon", "Stop new work on a node; what runs there stays"), simple("uncordon", "Allow new work on a node again"),
 		drain, remove, simple("check", "Look again at what a node has installed"), simple("update", "Update a node to the server's version"), meshCommand(), nodeEmulationCommand(), nodeTailnetCommand()} {
 		n.AddCommand(verb(c))
 	}

@@ -55,9 +55,9 @@ func TestMemoryLadder(t *testing.T) {
 	w.setSpec(`{"source":{"image":"alpine"},"config":{"replicas":2,"domains":[{"host":"` + host + `","port":8080}]}}`)
 	w.uses(map[string]int{"alpine": 1024})
 	paused, told := 0, []string{}
-	deploy.IdleSandbox = func(_ context.Context, idle time.Duration) (string, func(context.Context) error) {
-		if idle != 5*time.Minute {
-			t.Errorf("idle for %s", idle)
+	deploy.IdleSandbox = func(_ context.Context, node string, idle time.Duration) (string, func(context.Context) error) {
+		if node != "" || idle != 5*time.Minute {
+			t.Errorf("on %q, idle for %s", node, idle)
 		}
 		if paused > 0 {
 			return "", nil // there was one
@@ -105,13 +105,13 @@ func TestMemoryLadder(t *testing.T) {
 		!strings.Contains(told[0], "programs waited for memory 15% of the last 10 s. Kild first took back 384 MiB of unused memory and paused an unused sandbox, which was not enough. It was low priority, and stopping it frees 1.") {
 		t.Errorf("people hear %q", told)
 	}
-	if order, err := w.eng.PressureOrder(w.ctx); err != nil || len(order) != 0 {
+	if order, err := w.eng.PressureOrder(w.ctx, ""); err != nil || len(order) != 0 {
 		t.Errorf("it sleeps, and is in line again: %+v %v", order, err)
 	}
 
 	_, err := w.eng.WakeResource(w.ctx, w.env.ID, w.resID)
 	must(t, err)
-	order, err := w.eng.PressureOrder(w.ctx)
+	order, err := w.eng.PressureOrder(w.ctx, "")
 	if err != nil || len(order) != 1 || order[0].SparedUntil == nil || time.Until(*order[0].SparedUntil) < 9*time.Minute || order[0].FreesBytes >= order[0].MemoryBytes || !order[0].Wakes {
 		t.Fatalf("somebody woke it, so others go first: %+v %v", order, err)
 	}
@@ -183,7 +183,7 @@ func TestMemoryLoopGoesOn(t *testing.T) {
 		if d := time.Since(start); d > 5*time.Second {
 			t.Errorf("at %d s the loop stood still for %s", sec, d)
 		}
-		return w.eng.MemoryState(h)
+		return w.eng.MemoryState("", h)
 	}
 	if s := look(10, 400, 15); s.State != "short" || len(s.Steps) != 0 {
 		t.Errorf("it is short, and nobody has to sleep yet: %+v", s)
@@ -192,7 +192,7 @@ func TestMemoryLoopGoesOn(t *testing.T) {
 		t.Errorf("asked %d times: %+v", asked.Load(), s)
 	}
 	look(14, 0, 40)
-	for end := time.Now().Add(8 * time.Second); len(w.eng.MemoryState(w.reading(14, 0, 0, 40)).Steps) == 0; time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(8 * time.Second); len(w.eng.MemoryState("", w.reading(14, 0, 0, 40)).Steps) == 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("nobody sleeps while the backend hangs")
 		}
@@ -208,7 +208,7 @@ func TestMemoryLoopGoesOn(t *testing.T) {
 // what holds that may not go there. Nothing is taken from a service with a limit either.
 func TestSwapNobodyMayUse(t *testing.T) {
 	t.Parallel()
-	for i, limit := range []string{"", `,"memoryLimit":4294967296`, `,"memoryLimit":4294967296`} {
+	for i, limit := range []string{"", `,"memoryLimit":4294967296,"memorySwap":"off"`, `,"memoryLimit":4294967296,"memorySwap":"off"`} {
 		w := newWorld(t)
 		w.setSpec(`{"source":{"image":"alpine"},"config":{"replicas":1` + limit + `}}`)
 		w.uses(map[string]int{"alpine": 3072})
@@ -243,7 +243,7 @@ func TestOneServiceFillsTheMachine(t *testing.T) {
 		w.host(2*sec, 400, 0, 60)
 	}
 	if d := w.state(); d.State != domain.DeploySleeping {
-		t.Errorf("it is %s: %+v", d.State, w.eng.MemoryState(w.reading(40, 400, 0, 60)))
+		t.Errorf("it is %s: %+v", d.State, w.eng.MemoryState("", w.reading(40, 400, 0, 60)))
 	}
 }
 
@@ -269,7 +269,7 @@ func TestOwnLimitIsNoAlarm(t *testing.T) {
 			t.Fatalf("after %d s: %+v", 2*sec, s)
 		}
 	}
-	if waited, err := w.eng.WaitForMemory(w.ctx, func(why string) { t.Error(why) }); waited || err != nil {
+	if waited, err := w.eng.WaitForMemory(w.ctx, time.Now(), func(why string) { t.Error(why) }); waited || err != nil {
 		t.Errorf("a build waits for it: %v", err)
 	}
 	w.stats(func(context.Context) error { return errors.New("the backend does not answer") })

@@ -208,8 +208,11 @@ type Engine struct {
 	listen      listenState // whether apps answer on the ports they publish (listen.go)
 	names       nameCheck   // where the names of public ports lead (portnames.go)
 	lookupHost  func(ctx context.Context, host string) ([]string, error)
-	sleep       sleepState   // scale to zero (sleep.go)
-	press       press        // the host's memory (memory_ladder.go)
+	sleep       sleepState // scale to zero (sleep.go)
+	press       press      // the host's memory (memory_ladder.go)
+	pressesMu   sync.Mutex
+	presses     map[string]*press // the nodes'
+	awake       listed
 	forwards    forwards     // listeners into clusters (foreign.go)
 	pub         publishState // publishers' bases and function rule hosts (publish.go)
 	rel         relState     // blue-green and canary releases (release_machine.go)

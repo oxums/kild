@@ -5,7 +5,7 @@ package api
 // under pressure (admins), and the notifications of pressure actions and of
 // services held over their soft limit. The policy itself is core/deploy
 // (memory*.go); the service settings are memoryPriority, memoryKillThreshold,
-// memoryKillAt and memorySizeRuntimes (schemas_memory.go).
+// memoryKillAt, memorySizeRuntimes and memorySwap (schemas_memory.go).
 
 import (
 	"context"
@@ -17,11 +17,14 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/hostmem"
+	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry"
@@ -50,39 +53,88 @@ func (s *Server) memoryNotify(ctx context.Context, event, projectID, envID, resI
 	}
 }
 
-// HostMemoryView is the host's memory and the pressure policy's view of it.
+// HostMemoryView is a machine's memory and the pressure policy's view of it.
 type HostMemoryView struct {
 	Host      deploy.HostMemory `json:"host"`
 	Pressured string            `json:"pressured,omitempty" doc:"Why the host counts as short of memory now; empty when it does not. The same as reason while state is short."`
 	deploy.MemoryState
-	Error string                  `json:"error,omitempty" doc:"Why host memory cannot be read here (not Linux, no /proc)."`
+	Error string                  `json:"error,omitempty" doc:"Why the memory cannot be read: not Linux, no /proc, a node that is away or runs an older Kild."`
 	Order []deploy.PressureVictim `json:"order" doc:"The services that would be put to sleep, first first."`
+	Swap  *deploy.SwapState       `json:"swap,omitempty" doc:"Missing while the memory cannot be read."`
+}
+
+// memoryView is how a machine is off for memory now; node: "" for the server's own.
+func (s *Server) memoryView(ctx context.Context, node string) (*HostMemoryView, error) {
+	out := &HostMemoryView{MemoryState: deploy.MemoryState{State: string(hostmem.Fine), Steps: []deploy.MemoryStep{}}}
+	ask := agent.LookAtMemory
+	if node != "" {
+		cctx, cancel := context.WithTimeout(ctx, link.SetCallTimeout.Get(s.cfg, config.Instance))
+		defer cancel()
+		ask = func(q hostmem.Ask) (hostmem.Answer, error) { return s.nodes.ReadMemory(cctx, node, q) }
+	}
+	a, err := ask(hostmem.Ask{Swap: true})
+	if err != nil {
+		out.Error = connectMsg(err)
+	} else {
+		out.Host, out.MemoryState = a.HostMemory, s.deploy.MemoryState(node, a.HostMemory)
+		if out.State == string(hostmem.Short) {
+			out.Pressured = out.Reason
+		}
+		if out.Swap, err = s.deploy.SwapState(ctx, node, a); err != nil {
+			return nil, err
+		}
+	}
+	out.Order, err = s.deploy.PressureOrder(ctx, node)
+	return out, err
+}
+
+type resourceSwap struct {
+	Machines []deploy.SwapHere `json:"machines" nullable:"false"`
 }
 
 func (s *Server) registerMemory() {
 	deploy.PressureNotify = func(ctx context.Context, projectID, envID, resID, title, body string) {
 		s.memoryNotify(ctx, "memory.pressure", projectID, envID, resID, title, body)
 	}
+	type hostMemoryIn struct {
+		Node string `query:"node" doc:"A node's id or name. Without it, or with server: the server's own machine."`
+	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-host-memory", Method: http.MethodGet, Path: "/v1/instance/memory", Tags: []string{"Memory"},
-		Summary: "Host memory and the pressure policy", Description: "Admins: this host's memory and memory pressure (PSI), what Kild makes of it (fine, tight or short, and why), what was done to make room, and the order services would be put to sleep in (memory.pressure.order)."},
-		func(ctx context.Context, _ *struct{}) (*struct{ Body HostMemoryView }, error) {
-			if _, err := s.instanceAdmin(ctx, authz.Read); err != nil {
-				return nil, s.fail(err)
-			}
-			out := HostMemoryView{MemoryState: deploy.MemoryState{State: string(hostmem.Fine), Steps: []deploy.MemoryStep{}}}
-			h, err := deploy.ReadHostMemory()
-			if err != nil {
-				out.Error = err.Error()
-			} else {
-				out.Host, out.MemoryState = h, s.deploy.MemoryState(h)
-				if out.State == string(hostmem.Short) {
-					out.Pressured = out.Reason
+		Summary: "A machine's memory and swap, and the pressure policy", Description: "Admins: a machine's memory, swap and memory pressure (PSI), what Kild makes of it (fine, tight or short, and why), what was done to make room, and the order services would be put to sleep in (memory.pressure.order). " +
+			"swap says who manages it and which services have how much there. That is changed with update-node-settings."},
+		func(ctx context.Context, in *hostMemoryIn) (*struct{ Body HostMemoryView }, error) {
+			_, err := s.instanceAdmin(ctx, authz.Read)
+			node := ""
+			if err == nil && in.Node != "" && in.Node != nodes.ServerID {
+				var n *nodes.Node
+				if n, err = s.nodes.Get(ctx, in.Node); err == nil {
+					node = n.ID
 				}
 			}
-			if out.Order, err = s.deploy.PressureOrder(ctx); err != nil {
+			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body HostMemoryView }{out}, nil
+			out, err := s.memoryView(ctx, node)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body HostMemoryView }{*out}, nil
+		})
+	huma.Register(s.api, huma.Operation{OperationID: "get-resource-swap", Method: http.MethodGet, Path: "/v1/resources/{id}/swap", Tags: []string{"Memory"},
+		Summary: "How much swap a service may use", Description: "For each machine the service runs on now: how much of its memory a replica may move to swap there when memorySwap is auto, and how much it has there. Empty while it does not run."},
+		func(ctx context.Context, in *resourceIn) (*struct{ Body resourceSwap }, error) {
+			p, err := me(ctx)
+			if err == nil {
+				_, _, _, _, err = s.resource(ctx, p, authz.Read, in.ID)
+			}
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			on, err := s.deploy.SwapOf(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body resourceSwap }{resourceSwap{on}}, nil
 		})
 }
 

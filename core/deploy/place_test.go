@@ -26,6 +26,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/store"
@@ -53,6 +54,9 @@ type machine struct {
 	out     string // why it takes nothing new
 	mute    bool   // it answers, but not when it is asked what it runs
 	free    int64
+
+	memory hostmem.Answer // what it says about its memory; without a size it is too old to say
+	swapBy string
 }
 
 type cluster struct {
@@ -65,6 +69,7 @@ type cluster struct {
 	ms    []*machine // the server first
 	told  []string
 	names map[string][]string // of workloads, as the others heard them from the server
+	asked int                 // how often a machine was asked for its memory
 }
 
 func newCluster(t *testing.T, nodes ...string) *cluster {
@@ -261,6 +266,25 @@ func (c *cluster) Reach(node string) error {
 }
 
 func (c *cluster) Path(node string) error { return c.Reach(node) }
+
+func (c *cluster) Memory(_ context.Context, node string, _ hostmem.Ask) (hostmem.Answer, error) {
+	m := c.of(node)
+	c.mmu.Lock()
+	a := m.memory
+	c.asked++
+	c.mmu.Unlock()
+	if a.TotalBytes == 0 {
+		return a, errors.New(m.name + " runs an older version of Kild")
+	}
+	return a, c.Reach(node)
+}
+
+func (c *cluster) SwapBy(node string) string {
+	m := c.of(node)
+	c.mmu.Lock()
+	defer c.mmu.Unlock()
+	return m.swapBy
+}
 
 // Where names the machine and the copy, so a test sees which one an address is.
 func (c *cluster) Where(node, workload string) string { return c.of(node).name + "+" + workload }

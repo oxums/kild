@@ -459,13 +459,13 @@ func (e *Engine) lostFor(w *containerv1.Workload) bool {
 	return h.Removed || h.Gone && time.Since(h.Since) >= placement.SetLostAfter.Get(e.cfg, config.Instance)
 }
 
-// hasServerReplica reports whether some of a deployment runs on the server's own machine.
-func (e *Engine) hasServerReplica(depID string) bool {
+// runsAt reports whether some of a deployment runs on a machine, "" for the server's own.
+func (e *Engine) runsAt(depID, node string) bool {
 	if e.fleet == nil {
-		return true
+		return node == ""
 	}
 	rows := e.fleet.Book.Of(depID)
-	return len(rows) == 0 || slices.ContainsFunc(rows, func(r store.Placement) bool { return r.Node == placement.Server })
+	return node == "" && len(rows) == 0 || slices.ContainsFunc(rows, func(r store.Placement) bool { return r.Node == nodeName(node) })
 }
 
 // waits reports a replica no machine can take now.
@@ -476,7 +476,12 @@ func (e *Engine) waits(wid string) bool {
 
 // instanceFor is the instance of a binding on the machine a workload is on.
 func (e *Engine) instanceFor(wid, id string) string {
-	if node := e.fleet.Node(wid); node != "" {
+	return instanceOn(e.fleet.Node(wid), id)
+}
+
+// instanceOn is the instance of a binding on a machine, "" for the server's own.
+func instanceOn(node, id string) string {
+	if node != "" {
 		if at, name, ok := ParseAgentID(id); ok && at == "" {
 			return AgentID(node, name)
 		}

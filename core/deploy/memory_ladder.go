@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -17,14 +18,14 @@ import (
 	"github.com/lu2000luk/kild/core/build"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/hostmem"
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 )
 
-// press is what the loop knows about this machine's memory.
+// press is what the loop knows about one machine's memory.
 type press struct {
-	read       func() (HostMemory, error) // tests; nil: ReadHostMemory
+	node       string                     // its id; "": the server's own
+	read       func() (HostMemory, error) // tests; nil: the machine itself (ask)
 	late       chan reading               // a reading that takes long; only the loop looks
 	stuck      func() uint64              // tests; nil: cgroup.Stuck of this machine
 	walk       chan uint64                // how much free swap is useless, when asking for that takes long; only the loop looks
@@ -34,33 +35,35 @@ type press struct {
 	hinted     string        // the one whose log says so
 	looking    chan struct{} // a look at the services runs until this is closed; only the loop looks
 	looked     time.Time     // the last one began; only the loop looks
+	swapNew    atomic.Bool   // who manages its swap changed: look at once
 	owed       bool          // a step is due and waits for that; only the loop looks
 	reclaiming atomic.Bool
 	pausing    atomic.Bool
 	work       sync.WaitGroup
 
-	mu       sync.Mutex
-	hs       []HostMemory // of the last minutes, oldest first
-	v        hostmem.Verdict
-	since    time.Time // the machine is not fine since then
-	shortAt  time.Time // it was last short then, and why
-	why      string
-	enough   uint64 // what a sleep has to free to help
-	pace     hostmem.Pace
-	ladder   hostmem.Ladder
-	list     []pressureCandidate // as the database had them at listed
-	listed   time.Time
-	seen     HostMemory // the reading with the last look that a backend answered
-	part     bool       // another one did not
-	box      string     // the sandbox that nobody used for longest, at the last look
-	pause    func(context.Context) error
-	traffic  map[string]traffic // by deployment
-	spares   map[string]spare   // by resource
-	refused  map[string]time.Time
-	dry      map[string]time.Time // by deployment: it gave no memory back, and is not asked again until then
-	reclaims map[string]bool      // container instance: it can take memory back
-	uses     map[string]uses      // container instance: what its services used last
-	steps    []MemoryStep         // oldest first
+	mu      sync.Mutex
+	hs      []HostMemory // of the last minutes, oldest first
+	v       hostmem.Verdict
+	since   time.Time // the machine is not fine since then
+	shortAt time.Time // it was last short then, and why
+	why     string
+	enough  uint64 // what a sleep has to free to help
+	pace    hostmem.Pace
+	ladder  hostmem.Ladder
+	list    []pressureCandidate // as the database had them at listed
+	listed  time.Time
+	seen    HostMemory // the reading with the last look that a backend answered
+	part    bool       // another one did not
+	box     string     // the sandbox that nobody used for longest, at the last look
+	pause   func(context.Context) error
+	traffic map[string]traffic // by deployment
+	spares  map[string]spare   // by resource
+	refused map[string]time.Time
+	dry     map[string]time.Time                 // by deployment: it gave no memory back, and is not asked again until then
+	caps    map[string]*containerv1.Capabilities // container instance: what it can do
+	uses    map[string]uses                      // container instance: what its services used last
+	steps   []MemoryStep                         // oldest first
+	swaps                                        // memory_swap.go
 }
 
 type reading struct {
@@ -95,8 +98,7 @@ type MemoryStep struct {
 
 const keptSteps = 20 // for the page
 
-func (e *Engine) noteStep(s MemoryStep) {
-	p := &e.press
+func (p *press) noteStep(s MemoryStep) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s.At = time.Now()
@@ -113,8 +115,7 @@ func (e *Engine) noteStep(s MemoryStep) {
 
 // triedFirst says what was tried since the machine got short, without names: a
 // project's people read it.
-func (e *Engine) triedFirst() string {
-	p := &e.press
+func (p *press) triedFirst() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var freed uint64
@@ -145,12 +146,11 @@ func (e *Engine) triedFirst() string {
 
 // readHost reads the host's memory. On a machine that thrashes even that can
 // take long: then the last reading counts again, and the late one when it comes.
-func (e *Engine) readHost(ctx context.Context, limit time.Duration) (HostMemory, error) {
-	p := &e.press
+func (e *Engine) readHost(ctx context.Context, p *press, limit time.Duration) (HostMemory, error) {
 	if p.late == nil {
-		read, ch := p.reader(), make(chan reading, 1)
+		ch := make(chan reading, 1)
 		p.late = ch
-		go func() { h, err := read(); ch <- reading{h, err} }()
+		go func() { a, err := e.ask(ctx, p, hostmem.Ask{}); ch <- reading{a.HostMemory, err} }()
 	}
 	t := time.NewTimer(limit)
 	defer t.Stop()
@@ -175,12 +175,17 @@ func (e *Engine) readHost(ctx context.Context, limit time.Duration) (HostMemory,
 
 // useless finds out how much of h's free swap nobody may use. That is asked of
 // every cgroup, so only where it matters, and as it was at the last time when it takes longer than limit.
-func (e *Engine) useless(h *HostMemory, limit time.Duration) {
-	p := &e.press
+func (e *Engine) useless(ctx context.Context, p *press, h *HostMemory, limit time.Duration) {
 	if p.walk == nil {
 		ask, ch, at := p.stuck, make(chan uint64, 1), *h
 		if ask == nil {
-			ask = func() uint64 { return cgroup.Stuck(cgroup.Root) }
+			ask = func() uint64 {
+				a, err := e.ask(ctx, p, hostmem.Ask{Stuck: true})
+				if err != nil {
+					return math.MaxUint64 // nobody knows
+				}
+				return a.Stuck
+			}
 		}
 		var most uint64 // a Kild in a container does not see the cgroups of its services
 		p.mu.Lock()
@@ -203,28 +208,35 @@ func (e *Engine) useless(h *HostMemory, limit time.Duration) {
 	}
 }
 
-// checkMemory looks at the host's memory once and does what is due.
-func (e *Engine) checkMemory(ctx context.Context) {
-	p, every := &e.press, setPressureEvery.Get(e.cfg, config.Instance)
-	var h HostMemory
-	err := error(nil)
-	on := setPressureOn.Get(e.cfg, config.Instance)
-	if on {
-		h, err = e.readHost(ctx, every)
-	}
-	if err != nil && !p.warned && ctx.Err() == nil {
-		e.log.Info("memory pressure policy off", "why", err)
+// checkMemory looks at a machine's memory once and does what is due.
+func (e *Engine) checkMemory(ctx context.Context, p *press) {
+	every, on := setPressureEvery.Get(e.cfg, config.Instance), setPressureOn.Get(e.cfg, config.Instance)
+	h, err := e.readHost(ctx, p, every)
+	if err != nil && !p.warned && ctx.Err() == nil && (p.node == "" || e.fleet.Reach(p.node) == nil) { // that a node is away is said elsewhere
+		e.log.Info("memory pressure policy off", "node", nodeName(p.node), "why", err)
 		p.warned = true
 	}
-	rules, step := e.pressureRules(), setPressureStep.Get(e.cfg, config.Instance)
+	rules, step := e.pressureRules(p), setPressureStep.Get(e.cfg, config.Instance)
 	plan := e.ladderPlan(h.TotalBytes)
 	if p.useless != nil {
 		h.UselessBytes = *p.useless
 	}
 	p.mu.Lock()
+	// Often enough to know its services when they do not answer any more, and at once when its swap changed.
+	again := setPressureRefresh.Get(e.cfg, config.Instance)
+	stale := again > 0 && h.At.Sub(p.looked) >= again || p.swapNew.Load() || h.SwapTotalBytes != p.total
 	if !on || err != nil {
 		p.hs, p.v, p.since, p.why = nil, hostmem.Verdict{}, time.Time{}, ""
+		if err == nil && h.SwapTotalBytes == 0 {
+			p.host, p.total = h, 0 // there is nothing to share out, and that is all to know
+		}
+		if err != nil {
+			p.caps = nil // it may come back as another version
+		}
 		p.mu.Unlock()
+		if err == nil && stale && h.SwapTotalBytes > 0 { // swap is shared out also where nothing is stopped for memory
+			e.look(ctx, p, h, hostmem.Verdict{State: hostmem.Fine}, 0)
+		}
 		return
 	}
 	p.warned = false
@@ -235,7 +247,7 @@ func (e *Engine) checkMemory(ctx context.Context) {
 	due := p.pace.Due(h.At, v, step) || p.owed
 	if due && h.SwapFreeBytes > 0 && h.AnonBytes > 0 && (v.State != hostmem.Fine || v.Left > 0) {
 		p.mu.Unlock()
-		e.useless(&h, every/2)
+		e.useless(ctx, p, &h, every/2)
 		p.mu.Lock()
 		p.hs[len(p.hs)-1] = h
 		v = p.decide(rules)
@@ -248,8 +260,8 @@ func (e *Engine) checkMemory(ctx context.Context) {
 		p.settle(v, h.At)
 	}
 	p.mu.Unlock()
-	if again := setPressureRefresh.Get(e.cfg, config.Instance); !need && again > 0 && h.At.Sub(p.looked) >= again {
-		e.look(ctx, h, v, 0) // for when they do not answer any more
+	if !need && stale {
+		e.look(ctx, p, h, v, 0)
 	}
 	if !due {
 		return
@@ -260,7 +272,7 @@ func (e *Engine) checkMemory(ctx context.Context) {
 		if v.Critical {
 			wait = min(wait, time.Second) // what was known last is better than nobody asleep
 		}
-		looked = e.look(ctx, h, v, wait)
+		looked = e.look(ctx, p, h, v, wait)
 	}
 	if p.owed = need && !looked && !v.Act; p.owed {
 		p.mu.Lock()
@@ -279,7 +291,7 @@ func (e *Engine) checkMemory(ctx context.Context) {
 	var cs []pressureCandidate
 	if need {
 		cs = slices.Clone(p.list)
-		e.count(cs)
+		e.count(p, cs)
 	}
 	svcs := p.remember(cs, h.At, plan.Cooldown)
 	at := hostmem.AtLimit(svcs, rules)
@@ -293,7 +305,7 @@ func (e *Engine) checkMemory(ctx context.Context) {
 	v = p.decide(rules)
 	p.settle(v, h.At)
 	means := hostmem.Means{At: p.seen.At, Free: p.seen.Free(), Part: p.part, Sandboxes: p.pause != nil && !p.pausing.Load()}
-	if setReclaimOn.Get(e.cfg, config.Instance) {
+	if setReclaimOn.Get(e.cfg, config.Instance) && !rules.NoSwap {
 		means.SwapFree = h.UsableSwap()
 	}
 	do := p.ladder.Next(h.At, v, svcs, means, plan)
@@ -304,11 +316,11 @@ func (e *Engine) checkMemory(ctx context.Context) {
 	p.mu.Unlock()
 
 	if at != nil {
-		e.hintLimit(at.ID, cs, v.Room >= v.LineBytes)
+		e.hintLimit(p, at.ID, cs, v.Room >= v.LineBytes)
 	} else if !limited {
 		p.hinted = ""
 	}
-	e.makeRoom(ctx, h.At, v, do, cs, box, pause)
+	e.makeRoom(ctx, p, h.At, v, do, cs, box, pause)
 }
 
 // decide is what the readings say. The caller has p.mu.
@@ -349,8 +361,7 @@ func services(cs []pressureCandidate) []hostmem.Service {
 // look starts a look at the services here, unless one runs, and waits for it, for
 // limit at most. The database or a backend can hang with the machine: the loop goes
 // on reading then, and takes what was found when it is there.
-func (e *Engine) look(ctx context.Context, h HostMemory, v hostmem.Verdict, limit time.Duration) bool {
-	p := &e.press
+func (e *Engine) look(ctx context.Context, p *press, h HostMemory, v hostmem.Verdict, limit time.Duration) bool {
 	if p.looking != nil {
 		select {
 		case <-p.looking:
@@ -365,7 +376,7 @@ func (e *Engine) look(ctx context.Context, h HostMemory, v hostmem.Verdict, limi
 		p.looking, p.looked = done, h.At
 		p.work.Go(func() {
 			defer close(done)
-			e.lookAt(ctx, h, v)
+			e.lookAt(ctx, p, h, v)
 		})
 	}
 	t := time.NewTimer(limit)
@@ -383,17 +394,22 @@ func (e *Engine) look(ctx context.Context, h HostMemory, v hostmem.Verdict, limi
 // lookAt finds out which services run here and what they use, and then, unless
 // there is no time for it, who of them gets requests and which sandbox nobody uses.
 // The list itself is a minute old at most, or new when one of them may have to sleep.
-func (e *Engine) lookAt(ctx context.Context, h HostMemory, v hostmem.Verdict) {
+func (e *Engine) lookAt(ctx context.Context, p *press, h HostMemory, v hostmem.Verdict) {
 	ctx, cancel := context.WithTimeout(ctx, setPressureStats.Get(e.cfg, config.Instance))
 	defer cancel()
-	p := &e.press
+	p.swapNew.Store(false)
 	p.mu.Lock()
+	p.total = h.SwapTotalBytes
 	list, old := p.list, v.State == hostmem.Short || time.Since(p.listed) > time.Minute
 	p.mu.Unlock()
 	if old {
-		now, err := e.servicesHere(ctx)
+		most := time.Minute
+		if v.State == hostmem.Short {
+			most = 0
+		}
+		now, err := e.servicesOn(ctx, p.node, most)
 		if err != nil {
-			e.log.Warn("memory pressure: the services on this host could not be listed, so those of the last time count", "err", err)
+			e.log.Warn("memory pressure: the services on this host could not be listed, so those of the last time count", "node", nodeName(p.node), "err", err)
 		} else {
 			list = now
 			p.mu.Lock()
@@ -401,7 +417,7 @@ func (e *Engine) lookAt(ctx context.Context, h HostMemory, v hostmem.Verdict) {
 			p.mu.Unlock()
 		}
 	}
-	if some, all := e.measure(ctx, list); some || all {
+	if some, all := e.measure(ctx, p, list); some || all {
 		p.mu.Lock()
 		p.seen, p.part = h, !all
 		p.mu.Unlock()
@@ -409,20 +425,20 @@ func (e *Engine) lookAt(ctx context.Context, h HostMemory, v hostmem.Verdict) {
 	if v.Critical {
 		return
 	}
-	e.watchTraffic(ctx, list)
+	e.watchTraffic(ctx, p, list)
 	if v.State == hostmem.Short && IdleSandbox != nil {
-		box, pause := IdleSandbox(ctx, setPressureSandbox.Get(e.cfg, config.Instance))
+		box, pause := IdleSandbox(ctx, p.node, setPressureSandbox.Get(e.cfg, config.Instance))
 		p.mu.Lock()
 		p.box, p.pause = box, pause
 		p.mu.Unlock()
 	}
+	e.shareSwap(ctx, p, h, list) // last: many changes take all the time there is
 }
 
 // watchTraffic notes which services got no requests since the last look.
-func (e *Engine) watchTraffic(ctx context.Context, cs []pressureCandidate) {
+func (e *Engine) watchTraffic(ctx context.Context, p *press, cs []pressureCandidate) {
 	nets := map[string]map[string]uint64{}
 	now := map[string]traffic{}
-	p := &e.press
 	for i := range cs {
 		c := &cs[i]
 		nid := c.snap.Bindings[KindNetwork]
@@ -430,14 +446,14 @@ func (e *Engine) watchTraffic(ctx context.Context, cs []pressureCandidate) {
 			continue
 		}
 		if nets[nid] == nil {
-			nets[nid] = e.trafficOf(ctx, nid)
+			nets[nid] = e.trafficOn(ctx, p.node, nid)
 		}
 		t := traffic{}
 		for r := range specOf(c.snap.Resource).Config.replicas() {
 			t.bytes += nets[nid][workloadID(c.d.ID, r)]
 		}
 		was, seen := p.traffic[c.d.ID]
-		t.quiet = seen && t.bytes >= was.bytes && t.bytes-was.bytes <= uint64(setSleepNoise.Get(e.cfg, e.chain(c.snap.ProjectID, c.d.EnvironmentID))) //nolint:gosec // bounded by the range
+		t.quiet = seen && !c.svc.Elsewhere && t.bytes >= was.bytes && t.bytes-was.bytes <= uint64(setSleepNoise.Get(e.cfg, e.chain(c.snap.ProjectID, c.d.EnvironmentID))) //nolint:gosec // bounded by the range
 		now[c.d.ID] = t
 	}
 	p.mu.Lock()
@@ -464,8 +480,7 @@ func (p *press) remember(cs []pressureCandidate, now time.Time, retry time.Durat
 
 // makeRoom does what the ladder says. What takes long runs beside the loop,
 // which goes on reading.
-func (e *Engine) makeRoom(ctx context.Context, now time.Time, v hostmem.Verdict, do hostmem.Do, cs []pressureCandidate, box string, pause func(context.Context) error) {
-	p := &e.press
+func (e *Engine) makeRoom(ctx context.Context, p *press, now time.Time, v hostmem.Verdict, do hostmem.Do, cs []pressureCandidate, box string, pause func(context.Context) error) {
 	find := func(id string) *pressureCandidate {
 		if i := slices.IndexFunc(cs, func(c pressureCandidate) bool { return c.d.ID == id }); i >= 0 {
 			return &cs[i]
@@ -479,7 +494,7 @@ func (e *Engine) makeRoom(ctx context.Context, now time.Time, v hostmem.Verdict,
 		}
 		p.work.Go(func() {
 			defer p.reclaiming.Store(false)
-			e.takeBack(ctx, from, do.Harder)
+			e.takeBack(ctx, p, from, do.Harder)
 		})
 	}
 	if do.Sandbox && p.pausing.CompareAndSwap(false, true) {
@@ -490,14 +505,14 @@ func (e *Engine) makeRoom(ctx context.Context, now time.Time, v hostmem.Verdict,
 				return
 			}
 			e.log.Info("memory pressure: paused a sandbox nobody used", "sandbox", box, "why", v.Reason)
-			e.noteStep(MemoryStep{Kind: "sandbox", Text: "Paused the sandbox " + box + ", which nobody used"})
+			p.noteStep(MemoryStep{Kind: "sandbox", Text: "Paused the sandbox " + box + ", which nobody used"})
 		})
 	}
 	if do.Sleep != nil {
 		c := find(do.Sleep.ID)
 		p.work.Go(func() {
 			start := time.Now()
-			err := e.relieve(ctx, v.Reason, c)
+			err := e.relieve(ctx, p, v.Reason, c)
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			now := now.Add(time.Since(start))
@@ -521,7 +536,7 @@ func (e *Engine) makeRoom(ctx context.Context, now time.Time, v hostmem.Verdict,
 		p.mu.Lock()
 		slept := slices.ContainsFunc(p.steps, func(s MemoryStep) bool { return s.Kind == "sleep" && !s.At.Before(p.since) })
 		p.mu.Unlock()
-		p.work.Go(func() { e.tellShort(ctx, v, cs, slept, do.Outside) })
+		p.work.Go(func() { e.tellShort(ctx, p, v, cs, slept, do.Outside) })
 	}
 }
 
@@ -541,31 +556,36 @@ func (p *press) slept(resID string, now time.Time, keep, most time.Duration) {
 	p.spares[resID] = spare{slept: now, keep: keep}
 }
 
-// givesBack asks a container backend once whether it can take memory back from a workload.
-func (e *Engine) givesBack(ctx context.Context, id string, c containerv1connect.ContainerServiceClient) bool {
-	p := &e.press
+// capsOf asks a container backend once what it can do, or until it can limit swap: right after
+// a start it may not know yet. nil: it did not answer.
+func (e *Engine) capsOf(ctx context.Context, p *press, id string, c containerv1connect.ContainerServiceClient) *containerv1.Capabilities {
 	p.mu.Lock()
-	can, known := p.reclaims[id]
+	can := p.caps[id]
 	p.mu.Unlock()
-	if known {
+	if can != nil {
 		return can
 	}
 	res, err := c.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
 	if err != nil {
-		return false
+		return nil
 	}
-	can = res.Msg.GetCapabilities().GetReclaim()
+	if can = res.Msg.GetCapabilities(); can == nil {
+		can = &containerv1.Capabilities{}
+	}
+	if !can.GetSwapLimit().GetReady() {
+		return can
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.reclaims == nil {
-		p.reclaims = map[string]bool{}
+	if p.caps == nil {
+		p.caps = map[string]*containerv1.Capabilities{}
 	}
-	p.reclaims[id] = can
+	p.caps[id] = can
 	return can
 }
 
 // takeBack takes a step of memory from each of these services.
-func (e *Engine) takeBack(ctx context.Context, from []*pressureCandidate, hard bool) {
+func (e *Engine) takeBack(ctx context.Context, p *press, from []*pressureCandidate, hard bool) {
 	ctx, cancel := context.WithTimeout(ctx, setPressureStats.Get(e.cfg, config.Instance))
 	defer cancel()
 	step := uint64(setReclaimStep.Get(e.cfg, config.Instance)) //nolint:gosec // bounded by the range
@@ -575,38 +595,37 @@ func (e *Engine) takeBack(ctx context.Context, from []*pressureCandidate, hard b
 	var freed uint64
 	for _, s := range from {
 		n := min(step, s.svc.Gain-min(s.svc.Keep, s.svc.Gain))
-		c, err := e.comps.Container(s.container)
+		c, err := e.backendOn(p.node, s.container)
 		var gave uint64
 		for _, h := range s.handles {
 			if err != nil || ctx.Err() != nil {
 				break
 			}
 			var res *connect.Response[containerv1.ReclaimResponse]
-			if res, err = onServer(c).Reclaim(ctx, connect.NewRequest(&containerv1.ReclaimRequest{Handle: h, Bytes: n / uint64(len(s.handles))})); err == nil {
+			if res, err = c.Reclaim(ctx, connect.NewRequest(&containerv1.ReclaimRequest{Handle: h, Bytes: n / uint64(len(s.handles))})); err == nil {
 				gave += res.Msg.Bytes
 			}
 		}
 		freed += gave
 		if err != nil || gave == 0 && ctx.Err() == nil { // or it is asked at every step, and the next class never
-			e.press.mu.Lock()
-			if e.press.dry == nil {
-				e.press.dry = map[string]time.Time{}
+			p.mu.Lock()
+			if p.dry == nil {
+				p.dry = map[string]time.Time{}
 			}
-			e.press.dry[s.d.ID] = time.Now().Add(setPressureCool.Get(e.cfg, config.Instance))
-			e.press.mu.Unlock()
+			p.dry[s.d.ID] = time.Now().Add(setPressureCool.Get(e.cfg, config.Instance))
+			p.mu.Unlock()
 		}
 		if err != nil && ctx.Err() == nil && connect.CodeOf(err) != connect.CodeNotFound { // it stopped meanwhile
 			e.log.Warn("memory pressure: taking back a service's unused memory", "service", s.svc.Name, "err", err)
 		}
 	}
 	if freed > 0 {
-		e.noteStep(MemoryStep{Kind: "reclaim", Text: "Took back memory that services did not use", FreedBytes: freed})
+		p.noteStep(MemoryStep{Kind: "reclaim", Text: "Took back memory that services did not use", FreedBytes: freed})
 	}
 }
 
 // hintLimit tells a service that the memory it waits for is its own limit. room: the host has some.
-func (e *Engine) hintLimit(id string, cs []pressureCandidate, room bool) {
-	p := &e.press
+func (e *Engine) hintLimit(p *press, id string, cs []pressureCandidate, room bool) {
 	if p.hinted == id {
 		return
 	}
@@ -626,10 +645,10 @@ func (e *Engine) hintLimit(id string, cs []pressureCandidate, room bool) {
 // containerID is in the cgroup of a program in a container, with every container engine.
 var containerID = regexp.MustCompile(`[0-9a-f]{64}`)
 
-// whose says what a program is, by its cgroup.
-func whose(x hostmem.Process) string {
+// whose says what a program is, by its cgroup. here: it runs on this machine.
+func whose(x hostmem.Process, here bool) string {
 	switch id := containerID.FindString(x.Cgroup); {
-	case x.PID == os.Getpid():
+	case here && x.PID == os.Getpid():
 		return "Kild itself"
 	case id != "":
 		return fmt.Sprintf("the program %s (process %d), in the container %s,", x.Name, x.PID, id[:12])
@@ -641,7 +660,7 @@ func whose(x hostmem.Process) string {
 
 // tellShort tells the people who run this Kild that no sleep would help, and what
 // uses the memory. slept: one made room before. outside: what takes it may not sleep.
-func (e *Engine) tellShort(ctx context.Context, v hostmem.Verdict, cs []pressureCandidate, slept, outside bool) {
+func (e *Engine) tellShort(ctx context.Context, p *press, v hostmem.Verdict, cs []pressureCandidate, slept, outside bool) {
 	top := slices.DeleteFunc(slices.Clone(cs), func(c pressureCandidate) bool { return c.guess })
 	slices.SortFunc(top, func(a, b pressureCandidate) int { return int(b.svc.Gain>>20) - int(a.svc.Gain>>20) }) //nolint:gosec // MiB fit
 	var uses, inside []string
@@ -651,10 +670,11 @@ func (e *Engine) tellShort(ctx context.Context, v hostmem.Verdict, cs []pressure
 			uses = append(uses, fmt.Sprintf("%s %s (%s priority)", top[i].svc.Name, hostmem.Size(top[i].svc.Gain), top[i].plan.Priority))
 		}
 	}
-	if x, ok := hostmem.TopProcess("/proc", func(x hostmem.Process) bool {
-		return slices.ContainsFunc(inside, func(s string) bool { return strings.Contains(x.Cgroup, s) })
-	}); ok && (len(top) == 0 || x.Bytes > top[0].svc.Gain/2) {
-		uses = append([]string{whose(x) + " " + hostmem.Size(x.Bytes)}, uses...)
+	a, _ := e.ask(ctx, p, hostmem.Ask{Programs: 50}) // without an answer the services alone are named
+	if i := slices.IndexFunc(a.Programs, func(x hostmem.Process) bool {
+		return !slices.ContainsFunc(inside, func(s string) bool { return strings.Contains(x.Cgroup, s) })
+	}); i >= 0 && (len(top) == 0 || a.Programs[i].Bytes > top[0].svc.Gain/2) {
+		uses = append([]string{whose(a.Programs[i], p.node == "") + " " + hostmem.Size(a.Programs[i].Bytes)}, uses...)
 	}
 	no := "No service was put to sleep"
 	if slept {
@@ -669,10 +689,11 @@ func (e *Engine) tellShort(ctx context.Context, v hostmem.Verdict, cs []pressure
 		body += "Most of it is used by: " + strings.Join(uses, ", ") + ". "
 	}
 	body += "Stop what you do not need, set a memory limit, or give the server more memory or swap. Without that the kernel ends a program soon."
-	e.log.Warn("memory pressure: putting a service to sleep would not help", "why", v.Reason, "uses", uses)
-	e.noteStep(MemoryStep{Kind: "none", Text: no + ", since that would not help. The admins were told what uses the memory"})
+	e.log.Warn("memory pressure: putting a service to sleep would not help", "node", nodeName(p.node), "why", v.Reason, "uses", uses)
+	p.noteStep(MemoryStep{Kind: "none", Text: no + ", since that would not help. The admins were told what uses the memory"})
 	if PressureNotify != nil {
-		PressureNotify(ctx, "", "", "", "The server is short of memory", body)
+		who := e.machineName(p.node)
+		PressureNotify(ctx, "", "", "", strings.ToUpper(who[:1])+who[1:]+" is short of memory", body)
 	}
 }
 
@@ -694,11 +715,12 @@ type MemoryState struct {
 }
 
 // MemoryState is what the loop found last, or for a server that only just started, what h says.
-func (e *Engine) MemoryState(h HostMemory) MemoryState {
-	p := &e.press
+func (e *Engine) MemoryState(node string, h HostMemory) MemoryState {
+	p := e.pressOf(node)
+	rules := e.pressureRules(p)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	rules, v := e.pressureRules(), p.v
+	v := p.v
 	if v.State == "" {
 		v = hostmem.Decide([]HostMemory{h}, "", rules)
 	}
@@ -710,16 +732,16 @@ func (e *Engine) MemoryState(h HostMemory) MemoryState {
 	return out
 }
 
-// memoryShort says why the host is short of memory, "" when it is not. It is for
-// as long as a step has to show after it was, so that builds do not start in between.
-func (e *Engine) memoryShort() string {
-	p := &e.press
+// memoryShort says why a machine is short of memory, "" when it is not. It is for as
+// long as a step has to show after it was, so that builds do not start in between.
+func (e *Engine) memoryShort(node string) string {
+	p := e.pressOf(node)
 	p.mu.Lock()
 	v, why, at := p.v, p.why, p.shortAt
 	p.mu.Unlock()
-	if v.State == "" && setPressureOn.Get(e.cfg, config.Instance) { // the server only just started
-		if h, err := p.reader()(); err == nil {
-			v = hostmem.Decide([]HostMemory{h}, "", e.pressureRules())
+	if v.State == "" && p.node == "" && setPressureOn.Get(e.cfg, config.Instance) { // the server only just started
+		if a, err := e.ask(context.Background(), p, hostmem.Ask{}); err == nil {
+			v = hostmem.Decide([]HostMemory{a.HostMemory}, "", e.pressureRules(p))
 		}
 	}
 	switch {
@@ -731,25 +753,26 @@ func (e *Engine) memoryShort() string {
 	return ""
 }
 
-func (p *press) reader() func() (HostMemory, error) {
-	if p.read != nil {
-		return p.read
+// NoBuilds says why no build should start on a node now, "" when one may: it is short of
+// memory, and builds wait for that. How long at most is for the queue to say (build.nodes.wait).
+func (e *Engine) NoBuilds(node string) string {
+	if setPressureBuilds.Get(e.cfg, config.Instance) == 0 {
+		return ""
 	}
-	return ReadHostMemory
+	return e.memoryShort(node)
 }
 
-// WaitForMemory waits while the host is short of memory, at most
-// memory.pressure.build_wait. say hears once that and why it waits.
-func (e *Engine) WaitForMemory(ctx context.Context, say func(string)) (waited bool, err error) {
-	most := setPressureBuilds.Get(e.cfg, config.Instance)
-	for end := time.Now().Add(most); time.Now().Before(end); {
-		why := e.memoryShort()
+// WaitForMemory waits while the host is short of memory, at most memory.pressure.build_wait
+// after from. say hears once that and why it waits.
+func (e *Engine) WaitForMemory(ctx context.Context, from time.Time, say func(string)) (waited bool, err error) {
+	for end := from.Add(setPressureBuilds.Get(e.cfg, config.Instance)); time.Now().Before(end); {
+		why := e.memoryShort("")
 		if why == "" {
 			return waited, nil
 		}
 		if !waited {
 			waited = true
-			say(fmt.Sprintf("Waiting for memory on the server: %s. It starts when there is room, and in %s at the latest (memory.pressure.build_wait)", why, most))
+			say(fmt.Sprintf("Waiting for memory on the server: %s. It starts when there is room, and in %s at the latest (memory.pressure.build_wait)", why, time.Until(end).Round(time.Second)))
 		}
 		if !sleep(ctx, min(time.Second, time.Until(end))) {
 			return waited, ctx.Err()
@@ -759,13 +782,13 @@ func (e *Engine) WaitForMemory(ctx context.Context, say func(string)) (waited bo
 }
 
 // waitToBuild is WaitForMemory for a build that got this place on this server.
-// Its time stands still, and its page says why. One without a page does not
+// from is when it began to wait for a machine. Its time stands still, and its page says why. One without a page does not
 // wait: somebody sits in front of it.
-func (e *Engine) waitToBuild(ctx context.Context, in build.IsolatedBuild, here build.Place) error {
+func (e *Engine) waitToBuild(ctx context.Context, in build.IsolatedBuild, here build.Place, from time.Time) error {
 	if in.At == nil {
 		return nil
 	}
-	waited, err := e.WaitForMemory(ctx, func(why string) {
+	waited, err := e.WaitForMemory(ctx, from, func(why string) {
 		in.Log(why)
 		p := here
 		p.Wait = why

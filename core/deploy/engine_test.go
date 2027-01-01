@@ -411,6 +411,9 @@ type spy struct {
 	onStop  func(workload string)           // before a stop or a delete reaches the backend (workflow_seam_test.go)
 	noStop  func(workload string) error     // a refusal of the backend, before each stop reaches it (pause_test.go)
 	noClean error                           // what the backend says to every delete (memory_test.go)
+	noLimit error                           // what it says to every change of a running workload's limits (memory_swap_test.go)
+	limited int                             // how many of those it did
+	can     func(*containerv1.Capabilities) // changes what the backend says it can
 	applied []*containerv1.ApplyRequest
 }
 
@@ -547,6 +550,27 @@ func (c *spyContainer) Stop(ctx context.Context, req *connect.Request[containerv
 	}
 	c.s.stopping(req.Msg.Handle, "SIGTERM to")
 	return c.ContainerServiceClient.Stop(ctx, req)
+}
+
+func (c *spyContainer) Update(ctx context.Context, req *connect.Request[containerv1.UpdateRequest]) (*connect.Response[containerv1.UpdateResponse], error) {
+	c.s.mu.Lock()
+	err := c.s.noLimit
+	if req.Msg.Resources != nil && err == nil {
+		c.s.limited++
+	}
+	c.s.mu.Unlock()
+	if err != nil && req.Msg.Resources != nil {
+		return nil, err
+	}
+	return c.ContainerServiceClient.Update(ctx, req)
+}
+
+func (c *spyContainer) GetCapabilities(ctx context.Context, req *connect.Request[containerv1.GetCapabilitiesRequest]) (*connect.Response[containerv1.GetCapabilitiesResponse], error) {
+	res, err := c.ContainerServiceClient.GetCapabilities(ctx, req)
+	if err == nil && c.s.can != nil {
+		c.s.can(res.Msg.Capabilities)
+	}
+	return res, err
 }
 
 func (c *spyContainer) Delete(ctx context.Context, req *connect.Request[containerv1.DeleteRequest]) (*connect.Response[containerv1.DeleteResponse], error) {

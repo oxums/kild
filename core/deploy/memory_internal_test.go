@@ -28,19 +28,75 @@ import (
 // Stuck is what of the memory may not go to swap.
 func (e *Engine) Stuck(n uint64) { e.press.stuck = func() uint64 { return n } }
 
+// Tell hears what the services' logs are told. Call it before anything is deployed.
+func (e *Engine) Tell(f func(string)) {
+	e.logs = func(_, _, _ string, lines ...string) { f(strings.Join(lines, "\n") + "\n") }
+}
+
+// SwapShareOf is what a replica of a resource may have in the server's swap, in MiB.
+func (e *Engine) SwapShareOf(ctx context.Context, r *domain.Resource, envID string) int64 {
+	plan := e.planMemory(ctx, &Snapshot{Resource: r}, envID)
+	e.press.mu.Lock()
+	defer e.press.mu.Unlock()
+	n := e.want(&e.press, e.SwapBy(""), &plan, 0, &containerv1.SwapLimit{Ready: true})
+	if n == nil {
+		return -2
+	}
+	return *n >> 20
+}
+
+// Relist has the next look ask the database which services run, as it does after a minute.
+func (e *Engine) Relist() { e.awake.at, e.press.listed = time.Time{}, time.Time{} }
+
+// SwapIs says what the server's swap is made of.
+func (e *Engine) SwapIs(areas ...hostmem.SwapArea) { e.press.area = &hostmem.Swap{Areas: areas} }
+
+// Remembers says whether something is known of a node's memory.
+func (e *Engine) Remembers(node string) bool {
+	e.pressesMu.Lock()
+	defer e.pressesMu.Unlock()
+	return e.presses[node] != nil
+}
+
+// SeenOn is what one look at a machine asks and finds: whether each service there also runs elsewhere,
+// and how many of its network's members have a count.
+func (e *Engine) SeenOn(ctx context.Context, node string) (elsewhere []bool, counted int) {
+	cs, _ := e.servicesOn(ctx, nodeID(node), 0)
+	for i := range cs {
+		elsewhere = append(elsewhere, cs[i].svc.Elsewhere)
+		counted += len(e.trafficOn(ctx, nodeID(node), cs[i].snap.Bindings[KindNetwork]))
+	}
+	return elsewhere, counted
+}
+
+// MemoryOn looks once at the memory of a node, and waits for what that sets off.
+func (e *Engine) MemoryOn(ctx context.Context, node string) MemoryState {
+	p := e.pressOf(node)
+	for wait := true; wait; wait = p.owed {
+		e.checkMemory(ctx, p)
+		p.work.Wait()
+	}
+	p.mu.Lock()
+	h := p.host
+	p.mu.Unlock()
+	return e.MemoryState(node, h)
+}
+
 // Memory looks once at a host whose memory is h, and waits for what that sets off.
 func (e *Engine) Memory(ctx context.Context, h HostMemory) MemoryState {
 	for wait := true; wait; wait = e.press.owed { // what its services use came late: the next reading takes it
 		e.Look(ctx, h)
 		e.press.work.Wait()
 	}
-	return e.MemoryState(h)
+	return e.MemoryState("", h)
 }
 
 // Look looks once and waits for nothing.
 func (e *Engine) Look(ctx context.Context, h HostMemory) {
-	e.press.read = func() (HostMemory, error) { return h, nil }
-	e.checkMemory(ctx)
+	e.press.mu.Lock()
+	e.press.read = func() (HostMemory, error) { return h, nil } // what the look before set off may still ask
+	e.press.mu.Unlock()
+	e.checkMemory(ctx, &e.press)
 }
 
 // A machine that thrashes is slow to answer even this. The loop goes on with
@@ -55,29 +111,29 @@ func TestSlowReadings(t *testing.T) {
 		}
 		return HostMemory{At: time.Now(), AvailableBytes: uint64(asked)}, nil //nolint:gosec // small
 	}
-	if _, err := e.readHost(t.Context(), time.Millisecond); err == nil || !strings.Contains(err.Error(), "could not be read within 1ms") {
+	if _, err := e.readHost(t.Context(), p, time.Millisecond); err == nil || !strings.Contains(err.Error(), "could not be read within 1ms") {
 		t.Fatalf("nothing was ever read: %v", err)
 	}
 	gate <- struct{}{}
-	first, err := e.readHost(t.Context(), time.Minute)
+	first, err := e.readHost(t.Context(), p, time.Minute)
 	if err != nil || first.AvailableBytes != 1 {
 		t.Fatalf("%+v %v", first, err)
 	}
 	p.hs = append(p.hs, first)
-	h, err := e.readHost(t.Context(), time.Minute)
+	h, err := e.readHost(t.Context(), p, time.Minute)
 	if err != nil || h.AvailableBytes != 2 {
 		t.Fatalf("%+v %v", h, err)
 	}
 	p.hs = append(p.hs, h)
 	for range 3 {
-		again, err := e.readHost(t.Context(), time.Millisecond)
+		again, err := e.readHost(t.Context(), p, time.Millisecond)
 		if err != nil || again.AvailableBytes != 2 || !again.At.After(h.At) {
 			t.Fatalf("the last one counts again: %+v %v", again, err)
 		}
 		p.hs = append(p.hs, again)
 	}
 	close(gate)
-	if h, err = e.readHost(t.Context(), time.Minute); err != nil || h.AvailableBytes != 3 || h.At.Before(p.hs[len(p.hs)-1].At) {
+	if h, err = e.readHost(t.Context(), p, time.Minute); err != nil || h.AvailableBytes != 3 || h.At.Before(p.hs[len(p.hs)-1].At) {
 		t.Fatalf("the late one: %+v %v", h, err)
 	}
 }
@@ -121,10 +177,10 @@ func TestOwnLimitIsSaid(t *testing.T) {
 	}
 	var said []string
 	e := &Engine{logs: func(_, _, _ string, l ...string) { said = append(said, l...) }}
-	e.hintLimit("d1", []pressureCandidate{c}, true)
-	e.hintLimit("d1", []pressureCandidate{c}, true)
+	e.hintLimit(&e.press, "d1", []pressureCandidate{c}, true)
+	e.hintLimit(&e.press, "d1", []pressureCandidate{c}, true)
 	e.press.hinted = ""
-	e.hintLimit("d1", []pressureCandidate{c}, false)
+	e.hintLimit(&e.press, "d1", []pressureCandidate{c}, false)
 	if len(said) != 2 || !strings.Contains(said[0], "shop is at its own limit of 1 GiB, and the host has room. Raise memoryLimit") || !strings.Contains(said[1], "limit of 1 GiB. Raise") {
 		t.Errorf("%q", said)
 	}
@@ -179,7 +235,7 @@ func TestBuildWaitsForMemory(t *testing.T) {
 		wait := func(what string, want time.Duration) {
 			t.Helper()
 			start := time.Now()
-			if err := e.waitToBuild(ctx, in, here); err != nil || time.Since(start) != want {
+			if err := e.waitToBuild(ctx, in, here, time.Now()); err != nil || time.Since(start) != want {
 				t.Errorf("%s: waited %s, want %s: %v", what, time.Since(start), want, err)
 			}
 		}
@@ -203,7 +259,7 @@ func TestBuildWaitsForMemory(t *testing.T) {
 		}
 		time.AfterFunc(time.Second/2, stop)
 		short(true)
-		if err := e.waitToBuild(ctx, in, here); !errors.Is(err, context.Canceled) {
+		if err := e.waitToBuild(ctx, in, here, time.Now()); !errors.Is(err, context.Canceled) {
 			t.Errorf("it was cancelled: %v", err)
 		}
 
@@ -212,8 +268,50 @@ func TestBuildWaitsForMemory(t *testing.T) {
 		fresh.press.read = func() (HostMemory, error) {
 			return HostMemory{At: time.Now(), TotalBytes: 16 << 30, AvailableBytes: 1 << 20, PSI: true}, nil
 		}
-		if why := fresh.memoryShort(); !strings.Contains(why, "almost no memory is left") {
+		if why := fresh.memoryShort(""); !strings.Contains(why, "almost no memory is left") {
 			t.Errorf("after a restart: %q", why)
+		}
+	})
+}
+
+// Each build waits as long as it may, whenever the machine got short, and time in the queue counts. A
+// machine that is short, a little better and short again does not start a wait over.
+func TestBuildWaitsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := &Engine{st: noStore{}, cfg: config.NewResolver(config.NewMemStore(), nil), log: slog.New(slog.DiscardHandler)}
+		is := func(s hostmem.State) {
+			e.press.mu.Lock()
+			defer e.press.mu.Unlock()
+			e.press.settle(hostmem.Verdict{State: s, Reason: "little memory is left"}, time.Now())
+		}
+		done := make(chan struct{})
+		go func() { // never better for as long as a step takes
+			defer close(done)
+			for i := range 800 { // a reading each 3 s, and every sixth is better
+				if i%6 == 5 {
+					is(hostmem.Tight)
+				} else {
+					is(hostmem.Short)
+				}
+				time.Sleep(3 * time.Second)
+			}
+		}()
+		time.Sleep(11*time.Minute + time.Second)
+		if e.NoBuilds("") == "" {
+			t.Error("it is short, and a build may start on it although others have room")
+		}
+		for _, queued := range []time.Duration{0, 8 * time.Minute, 20 * time.Minute} {
+			start, want, said := time.Now(), max(0, 10*time.Minute-queued), ""
+			waited, err := e.WaitForMemory(t.Context(), start.Add(-queued), func(s string) { said = s })
+			if took := time.Since(start); waited != (want > 0) || err != nil || took != want || waited && !strings.Contains(said, "in "+want.String()+" at the latest") {
+				t.Errorf("after %s in the queue it waited %s, want %s: %v, %q", queued, took, want, err, said)
+			}
+		}
+		<-done
+		is(hostmem.Tight)
+		time.Sleep(time.Minute)
+		if why := e.NoBuilds(""); why != "" {
+			t.Errorf("it has been well for a minute: %s", why)
 		}
 	})
 }
@@ -308,10 +406,10 @@ func TestOneBackendHangs(t *testing.T) {
 	look := func(ctx context.Context, what string, some, all bool) []hostmem.Service {
 		t.Helper()
 		cs := slices.Clone(e.press.list)
-		if s, a := e.measure(ctx, cs); s != some || a != all {
+		if s, a := e.measure(ctx, &e.press, cs); s != some || a != all {
 			t.Errorf("%s: some %t, all %t", what, s, a)
 		}
-		e.count(cs)
+		e.count(&e.press, cs)
 		return services(cs)
 	}
 	if s := look(t.Context(), "both answer", true, true); s[0].Gain != 1<<30 || s[0].Stall != 0 || s[1].Stall != 50 || !s[1].AtLimit {
@@ -348,12 +446,12 @@ func TestGivesNothing(t *testing.T) {
 	e.comps = b
 	asked := func(ask bool) bool {
 		cs := slices.Clone(e.press.list[:1])
-		e.measure(t.Context(), cs)
+		e.measure(t.Context(), &e.press, cs)
 		e.press.mu.Lock()
-		e.count(cs)
+		e.count(&e.press, cs)
 		e.press.mu.Unlock()
 		if ask {
-			e.takeBack(t.Context(), []*pressureCandidate{&cs[0]}, false)
+			e.takeBack(t.Context(), &e.press, []*pressureCandidate{&cs[0]}, false)
 		}
 		return !cs[0].svc.Fixed
 	}
@@ -433,7 +531,7 @@ func TestFirstListTakesLong(t *testing.T) {
 	e := &Engine{st: slowStore{gate: gate}, cfg: config.NewResolver(config.NewMemStore(), nil), log: slog.New(slog.DiscardHandler)}
 	h := HostMemory{At: time.Now(), TotalBytes: 16 << 30, AvailableBytes: 1 << 20, PSI: true}
 	e.Look(t.Context(), h)
-	if n := len(e.MemoryState(h).Steps); n != 0 {
+	if n := len(e.MemoryState("", h).Steps); n != 0 {
 		t.Fatalf("%d steps without knowing any service", n)
 	}
 	close(gate)
@@ -452,7 +550,7 @@ func TestSlowWalk(t *testing.T) {
 	h := HostMemory{AnonBytes: 1000, SwapFreeBytes: 900}
 	ask := func(limit time.Duration, want uint64) {
 		t.Helper()
-		if e.useless(&h, limit); h.UselessBytes != want {
+		if e.useless(t.Context(), &e.press, &h, limit); h.UselessBytes != want {
 			t.Errorf("%d are useless, want %d", h.UselessBytes, want)
 		}
 	}

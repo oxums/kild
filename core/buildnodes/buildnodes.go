@@ -69,7 +69,7 @@ var (
 	setLogMax = config.NewInt("build.nodes.log_max", 64<<20, group, config.UnitOf("bytes"), config.IsAdvanced(), config.Range(1<<16, 1<<34),
 		config.Desc("Longest log from a node", "What a build on a node prints beyond this is not kept. The build goes on."))
 	setWait = config.NewDuration("build.nodes.wait", 10*time.Minute, group, config.UnitOf("ms"), config.Range(0, 24*3_600_000),
-		config.Desc("Wait for a machine to build on", "How long a build waits while every machine that may build it is away or short of memory. Then it fails and says why. A build that waits for others to end is in the queue, for as long as they take."))
+		config.Desc("Wait for a machine to build on", "How long a build waits while every machine that may build it is away or short of memory. Then one that is short takes it, unless it has less than build.nodes.min_free_memory left, or it fails and says why. A build that waits for others to end is in the queue, for as long as they take."))
 	setDetach = config.NewDuration("build.nodes.reconnect_timeout", time.Minute, group, config.UnitOf("ms"), config.IsAdvanced(), config.Range(1000, 3_600_000),
 		config.Desc("Wait for a node during a build", "When the connection to a node breaks during a build, the build goes on there for this long and continues when the node is back. Then the next machine builds it, and the node stops."))
 	setLook = config.NewDuration("build.nodes.look_interval", 5*time.Second, group, config.UnitOf("ms"), config.IsAdvanced(), config.Range(100, 600_000),
@@ -96,6 +96,8 @@ type Options struct {
 	Settings func(ctx context.Context, instance string) (json.RawMessage, error)
 	// Audit writes down what a machine tried. nil: nobody does.
 	Audit func(ctx context.Context, action, node string, meta any)
+	// Short says why no build should start on a node now, "" when one may. nil: always.
+	Short func(node string) string
 	// Changed hears that a machine has another build, or none any more. nil: nobody listens.
 	Changed func(node string)
 
@@ -235,7 +237,7 @@ func (m *Manager) other(j *Job) bool {
 	for n, why := range j.Tried {
 		tried[n] = why
 	}
-	c := placement.DecideBuild(m.request(j, tried), m.machines(j))
+	c := placement.DecideBuild(m.request(j, tried), m.machines(j, false))
 	return c.Node != "" || c.Busy
 }
 
@@ -243,15 +245,18 @@ func (m *Manager) other(j *Job) bool {
 func (m *Manager) Choice(j *Job) placement.BuildChoice {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return placement.DecideBuild(m.request(j, j.Tried), m.machines(j))
+	return placement.DecideBuild(m.request(j, j.Tried), m.machines(j, false))
 }
 
 func (m *Manager) request(j *Job, tried map[string]string) placement.BuildRequest {
 	return placement.BuildRequest{Arch: j.arch(), Emulate: j.Emulate, Memory: int64(setMinMemory.Get(m.o.Config, config.Instance)), Tried: tried}
 }
 
-// machines are all of them as the choice sees them. Callers hold mu.
-func (m *Manager) machines(j *Job) []placement.BuildMachine {
+// machines are all of them as the choice sees them. late: it waited long enough for memory
+// to come back. Callers hold mu.
+func (m *Manager) machines(j *Job, late bool) []placement.BuildMachine {
+	// How much is left changes all the time, and a build that waits writes down every new reason.
+	short := func(node string) bool { return !late && m.o.Short != nil && m.o.Short(node) != "" }
 	server := placement.BuildMachine{ID: placement.Server, Name: placement.Server, Arch: runtime.GOARCH, MemoryFree: -1}
 	if !SetUseServer.Get(m.o.Config, config.Instance) {
 		server.Out = "It does not build (build.nodes.use_server)"
@@ -281,13 +286,18 @@ func (m *Manager) machines(j *Job) []placement.BuildMachine {
 		switch {
 		case !nodes.Builds(p.Role):
 			b.Out, b.Soon = "It is for services only", false
+		case j.Stays != "": // whatever else is in the way
+			b.Out, b.Soon = "Only the server can build this: "+j.Stays, false
 		case b.Out != "":
-		case j.Stays != "":
-			b.Out = "Only the server can build this: " + j.Stays
 		case full:
 			b.Out = fmt.Sprintf("Its disk has less free space than a build needs: %s (build.nodes.min_free_disk)", size(disk.need))
+		case short(p.ID): // it comes back, so it is worth a wait
+			b.Out, b.Soon = "It is short of memory", true
 		}
 		out = append(out, b)
+	}
+	if out[0].Out == "" && slices.ContainsFunc(out, func(b placement.BuildMachine) bool { return b.ID != out[0].ID && b.Out == "" && b.Arch == out[0].Arch }) && short("") {
+		out[0].Out, out[0].Soon = "It is short of memory", true // alone it waits by itself (deploy.WaitForMemory)
 	}
 	return out
 }
@@ -298,6 +308,7 @@ func (m *Manager) machines(j *Job) []placement.BuildMachine {
 type waiting struct {
 	j     *Job
 	since time.Time // that no machine could take it, although one may soon
+	late  bool      // that took build.nodes.wait once: being short of memory keeps no machine from it any more
 	said  string
 	got   chan offer // one, once
 }
@@ -364,7 +375,9 @@ func (m *Manager) assign() {
 	ahead := map[string]int{}
 	still := m.queue[:0]
 	for _, w := range m.queue {
-		machines := m.machines(w.j)
+		over := !w.since.IsZero() && time.Since(w.since) >= setWait.Get(m.o.Config, config.Instance)
+		w.late = w.late || over
+		machines := m.machines(w.j, w.late)
 		c := placement.DecideBuild(m.request(w.j, w.j.Tried), machines)
 		text := ""
 		switch {
@@ -375,7 +388,7 @@ func (m *Manager) assign() {
 			ahead[c.Next]++
 			text = "Waiting for " + m.o.Machines.Name(c.Next) + ": " + humanize.Ordinal(ahead[c.Next]) + " in the queue"
 			w.since = time.Time{}
-		case c.Soon && (w.since.IsZero() || time.Since(w.since) < setWait.Get(m.o.Config, config.Instance)):
+		case c.Soon && !over:
 			if w.since.IsZero() {
 				w.since = time.Now()
 			}

@@ -3,9 +3,11 @@ package buildnodes
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/buildhost"
 	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/placement"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 )
 
@@ -574,5 +577,86 @@ func TestSending(t *testing.T) {
 	}
 	if p := o.places[len(o.places)-1]; !p.Done || p.Sent <= 5000 {
 		t.Errorf("%+v", p)
+	}
+}
+
+// No build starts where memory is short while another machine can take it. A machine that
+// is short is worth a wait, and a server that is alone waits by itself (D417).
+func TestShortOfMemory(t *testing.T) {
+	f := newFleet(t, nil)
+	f.add("a", mine, nil)
+	short := map[string]string{}
+	f.o.Short = func(node string) string { return short[node] }
+	at := func(want string) {
+		t.Helper()
+		got := f.Choice(f.order("dep_1", mine).Job)
+		if got.Node != want {
+			t.Errorf("%v short: built on %q, want %q: %+v", short, got.Node, want, got.Why.Looked)
+		}
+	}
+	at("nd_a")
+	short["nd_a"] = "almost no memory is left"
+	at("server")
+	short[""] = "programs wait for memory"
+	at("server")
+	delete(short, "nd_a")
+	at("nd_a")
+	if why := f.Choice(f.order("dep_1", mine).Job).Why.Looked; !slices.ContainsFunc(why, func(l placement.Look) bool { return l.Reason == "It is short of memory" }) {
+		t.Errorf("nobody says why it is not the server: %+v", why)
+	}
+
+	// Short for longer than a build waits: it starts anyway, and the numbers that change write nothing down.
+	f = newFleet(t, map[string]any{"build.nodes.use_server": false, "build.nodes.wait": 300})
+	a := f.add("a", mine, nil)
+	var left atomic.Int64
+	f.o.Short = func(string) string { return fmt.Sprintf("%d MiB of 8 GiB left", left.Add(1)) }
+	o := f.order("dep_1", mine)
+	if err := o.build(); err != nil || a.count() != 1 || left.Load() < 2 {
+		t.Errorf("it was not built (asked %d times): %v", left.Load(), err)
+	}
+	if n := strings.Count(o.said(), "short of memory"); n != 1 {
+		t.Errorf("%d lines for one reason:\n%s", n, o.said())
+	}
+	f.add("b", mine, nil)
+	o = f.order("dep_2", mine)
+	o.Stays = "it needs the server's files"
+	f.change(a.id, func(p *nodes.BuildPlace) { p.Out, p.Away = "It is unreachable", true })
+	if err := o.build(); err == nil || !strings.Contains(err.Error(), "No machine can build it") || strings.Contains(o.said(), "Waiting for a machine") {
+		t.Errorf("waiting helps nobody here: %v\n%s", err, o.said())
+	}
+}
+
+// A build that waited long enough for memory and then for another build keeps its place when the
+// connection to the machine breaks for a moment.
+func TestLateAndCutOff(t *testing.T) {
+	f := newFleet(t, map[string]any{"build.nodes.use_server": false, "build.nodes.wait": 400})
+	f.o.Short = func(string) string { return "little memory is left" }
+	end := make(chan struct{})
+	a := f.add("a", mine, func(ctx context.Context, c *call) error {
+		select {
+		case <-end:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		return good(ctx, c)
+	})
+	first, second := f.order("dep_1", mine), f.order("dep_2", mine)
+	errs := make(chan error, 2)
+	go func() { errs <- first.build() }()
+	eventually(t, "the first is built", func() bool { return a.count() == 1 })
+	go func() { errs <- second.build() }()
+	eventually(t, "the second is next", func() bool { return strings.Contains(second.said(), "1st in the queue") })
+	time.Sleep(500 * time.Millisecond) // longer than build.nodes.wait
+	f.change(a.id, func(p *nodes.BuildPlace) { p.Out, p.Away = "It is unreachable", true })
+	eventually(t, "it is seen", func() bool { return strings.Contains(second.said(), "a: it is unreachable") })
+	f.change(a.id, func(p *nodes.BuildPlace) { p.Out, p.Away = "", false })
+	close(end)
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if a.count() != 2 {
+		t.Errorf("%d builds", a.count())
 	}
 }

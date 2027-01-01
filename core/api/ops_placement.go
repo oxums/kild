@@ -23,6 +23,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/flags"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/iac"
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/notify"
@@ -107,6 +108,11 @@ func (m *fleetMachines) Health(ids []string) map[string]placement.Health {
 	}
 	return out
 }
+
+func (m *fleetMachines) Memory(ctx context.Context, node string, a hostmem.Ask) (hostmem.Answer, error) {
+	return m.s.nodes.ReadMemory(ctx, node, a)
+}
+func (m *fleetMachines) SwapBy(node string) string { return m.s.nodes.SwapBy(node) }
 
 func (m *fleetMachines) Reach(node string) error { return m.s.nodes.Reach(node) }
 func (m *fleetMachines) Path(node string) error  { return m.s.mesh.Reaches(node) }

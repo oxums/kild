@@ -87,6 +87,7 @@ type memorySettings struct {
 	MemoryKillThreshold bool    `json:"memoryKillThreshold"` // soft limit with a separate kill line
 	MemoryKillAt        string  `json:"memoryKillAt"`        // "+25%" or a size; "" = memory.kill_at.default
 	MemorySizeRuntimes  *bool   `json:"memorySizeRuntimes"`  // nil = on
+	MemorySwap          string  `json:"memorySwap"`          // "auto", "off" or a size (memory_swap.go)
 }
 
 func memoryOf(r *domain.Resource) memorySettings {
@@ -111,14 +112,23 @@ func ParseKillAt(s string, limit uint64) (uint64, error) {
 		}
 		return uint64(math.Round(float64(limit) * (1 + p/100))), nil
 	}
+	n, ok := parseSize(s)
+	if !ok {
+		return 0, fmt.Errorf("kill line %q: use a size such as 1.5GiB or 1536MiB, or a percentage over the limit such as +25%%", s)
+	}
+	return n, nil
+}
+
+// parseSize reads "1.5GiB" or "1610612736".
+func parseSize(s string) (uint64, bool) {
 	m := sizeRe.FindStringSubmatch(s)
 	if m == nil {
-		return 0, fmt.Errorf("kill line %q: use a size such as 1.5GiB or 1536MiB, or a percentage over the limit such as +25%%", s)
+		return 0, false
 	}
 	n, _ := strconv.ParseFloat(m[1], 64)
 	mult := map[string]float64{"": 1, "b": 1, "k": 1 << 10, "kb": 1e3, "kib": 1 << 10, "m": 1 << 20, "mb": 1e6, "mib": 1 << 20,
 		"g": 1 << 30, "gb": 1e9, "gib": 1 << 30, "t": 1 << 40, "tb": 1e12, "tib": 1 << 40}[strings.ToLower(m[2])]
-	return uint64(n * mult), nil
+	return uint64(n * mult), true
 }
 
 // memoryPlan is what a service's memory settings resolve to.
@@ -131,6 +141,7 @@ type memoryPlan struct {
 	OOMGroup  bool
 	Runtimes  bool
 	KillAtErr error // a kill line that does not parse or is not above the limit
+	Swap      swapPlan
 }
 
 // isPreview reports whether an environment is a PR environment (core/previews record).
@@ -158,6 +169,7 @@ func (e *Engine) memoryPlanIn(snap *Snapshot, envID string, preview func() bool)
 	if _, ok := setOOMScore[p.Priority]; !ok {
 		p.Priority = PriorityNormal
 	}
+	p.Swap = e.swapPlanOf(ms, snap.Resource, p.Priority)
 	p.OOMScore = int32(setOOMScore[p.Priority].Get(e.cfg, config.Instance)) //nolint:gosec // bounded by the setting's range
 	if p.Limit > 0 {
 		p.LowBytes = p.Limit * uint64(setProtect[p.Priority].Get(e.cfg, config.Instance)) / 100 //nolint:gosec // 0..100

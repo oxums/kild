@@ -56,6 +56,7 @@ beforeEach(() => {
   }
   put("repo/web/bombadil/known.json", JSON.stringify({ "nothingJumps on /settings ": "its last height is not remembered" }));
   put("repo/web/package.json", "{}");
+  put("repo/sdk/README.md", "sdk"); // the app takes files from there
   mkdirSync(at("tmp"));
   put("bin/bun", `#!/bin/sh
 case "$*" in

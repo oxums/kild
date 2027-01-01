@@ -3069,6 +3069,8 @@ func TestLists(t *testing.T) {
 		{Filter{Envs: []string{env}, Name: "w"}, []string{id}},
 		{Filter{Envs: []string{env}, Status: []Status{Failed}}, []string{bad}},
 		{Filter{Envs: []string{env}, Q: id[:len(id)-2]}, []string{id}},
+		{Filter{Envs: []string{env}, Q: id[len(id)-6:]}, []string{id}},
+		{Filter{Envs: []string{env}, Q: id[len(id)-3:]}, nil},
 		{Filter{Envs: []string{env}, Before: bad}, []string{id}},
 		{Filter{Envs: []string{env}, IDs: []string{bad, "run_none"}}, []string{bad}},
 		{Filter{Envs: []string{env}, IDs: []string{}}, nil},

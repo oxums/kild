@@ -90,6 +90,7 @@ type Overview struct {
 	Versions  []WorkflowOldVersion `json:"versions" nullable:"false" doc:"Older versions that runs still belong to, the newest first."`
 	Paused    []PausedEnv          `json:"paused" nullable:"false" doc:"Environments whose runs wait until someone continues them."`
 	Problems  []EnvProblem         `json:"problems" nullable:"false" doc:"What cannot be stored or read right now, and what to do."`
+	HasRuns   bool                 `json:"hasRuns" doc:"There are runs, also if they are over and nothing has their workflow any more."`
 }
 
 // PausedEnv is an environment whose workflows are held.
@@ -266,6 +267,11 @@ func (u *unit) overview(ctx context.Context, last int, out *Overview) error {
 		var a, b, c, d string
 		var n int
 		var x, y sql.NullInt64
+		if !out.HasRuns {
+			if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM runs)`).Scan(&out.HasRuns); err != nil {
+				return err
+			}
+		}
 		rows, err := q.QueryContext(ctx, `SELECT service, name FROM definitions`)
 		if err := each(rows, err, func() error {
 			err := rows.Scan(&a, &b)
@@ -445,7 +451,11 @@ func (f *Filter) where() (string, []any) {
 		add(`status IN `+in(len(l)), args(l)...)
 	}
 	if f.Q != "" {
-		add(`(id >= ? AND id < ? OR key = ?)`, f.Q, f.Q+"\U0010FFFF", f.Q)
+		if n := len(f.Q); n >= 4 && !strings.HasPrefix(f.Q, "run_") { // lists show the end of an id. No index has that, but only a person types it
+			add(`(id >= ? AND id < ? OR key = ? OR substr(id, ?) = ?)`, f.Q, f.Q+"\U0010FFFF", f.Q, -n, f.Q)
+		} else {
+			add(`(id >= ? AND id < ? OR key = ?)`, f.Q, f.Q+"\U0010FFFF", f.Q)
+		}
 	}
 	if f.Before != "" {
 		add(`id < ?`, f.Before)

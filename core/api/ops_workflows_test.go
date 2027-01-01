@@ -274,9 +274,11 @@ type flowList struct {
 		Reason string
 		ByKild bool
 	}
-	Problems []struct{ EnvironmentID, Problem string }
-	Enabled  bool
-	CanAct   []string
+	Problems  []struct{ EnvironmentID, Problem string }
+	Enabled   bool
+	CanAct    []string
+	CanManage []string
+	HasRuns   bool
 }
 
 // list waits until the app was asked for its workflows.
@@ -330,7 +332,7 @@ func TestWorkflowRoutes(t *testing.T) {
 	f := newFlows(t)
 	f.ready()
 	l := f.list("the workflow is not listed", func(l flowList) bool { return len(l.Workflows) == 1 })
-	if w := l.Workflows[0]; w.ServiceName != "api" || w.Name != "signup" || !slices.Equal(w.Events, []string{"user.created"}) || !l.Enabled || !slices.Equal(l.CanAct, []string{f.p.Environment.ID}) {
+	if w := l.Workflows[0]; w.ServiceName != "api" || w.Name != "signup" || !slices.Equal(w.Events, []string{"user.created"}) || !l.Enabled || !slices.Equal(l.CanAct, []string{f.p.Environment.ID}) || !slices.Equal(l.CanManage, l.CanAct) || l.HasRuns {
 		t.Fatalf("listed: %+v", l)
 	}
 	if len(l.Apps) != 1 || l.Apps[0].SDK != "test/1" || l.Apps[0].Problem != "" {
@@ -367,6 +369,8 @@ func TestWorkflowRoutes(t *testing.T) {
 	for _, u := range []string{"/runs", "/runs/" + r.ID, "/runs/" + r.ID + "/steps/0", "/runs/" + r.ID + "/steps/1"} {
 		if _, b := f.owner.raw("GET", f.base+u, nil); strings.Contains(string(b), flowSecret) {
 			t.Errorf("%s shows a sealed value: %s", u, b)
+		} else if strings.HasSuffix(u, "/steps/0") && !strings.Contains(string(b), `"mask":"`) {
+			t.Errorf("%s does not say that it hides one: %s", u, b)
 		}
 	}
 	if string(r.Timeline[0].Result) == "" || !strings.Contains(string(r.Timeline[0].Result), "ada@example.com") {
@@ -524,7 +528,7 @@ func TestWorkflowRights(t *testing.T) {
 		t.Fatalf("a viewer's page: %+v", r)
 	}
 	var l flowList
-	if viewer.ok("GET", f.base, nil, &l); len(l.Workflows) != 1 || len(l.CanAct) != 0 {
+	if viewer.ok("GET", f.base, nil, &l); len(l.Workflows) != 1 || len(l.CanAct)+len(l.CanManage) != 0 || !l.HasRuns {
 		t.Fatalf("a viewer's list: %+v", l)
 	}
 	for _, a := range acts {

@@ -31,7 +31,7 @@ import (
 // The server never reads these: they are settings of the web app.
 var (
 	_ = config.NewInt("ui.workflows.idle_width", 12, obsUI("workflows",
-		config.Desc("Width of a break in a run", "In the steps of a run, a sleep or a long wait takes at most this much of the width, so that the steps around it can be seen. 100: as long as it was."),
+		config.Desc("Width of a break in a run", "In the steps of a run, a sleep or a long wait takes at most this much of the width, so that the steps around it can be seen. All of them together take at most 60 %, so more than that is the same. 100: as long as they were."),
 		config.Range(2, 100), config.UnitOf("%"))...)
 	_ = config.NewDuration("ui.workflows.refresh_interval", time.Second, obsUI("workflows",
 		config.Desc("Read the lists again", "While runs change, the lists of workflows and runs are read again at most this often. An open run is always up to date."),
@@ -57,6 +57,8 @@ type WorkflowsView struct {
 	workflows.Overview
 	Enabled bool     `json:"enabled" doc:"False: an administrator turned workflows off for this server (workflows.enabled)."`
 	CanAct  []string `json:"canAct" nullable:"false" doc:"Ids of the environments in which you may start workflows and change runs."`
+	// A new token is for who manages the environment.
+	CanManage []string `json:"canManage" nullable:"false" doc:"Ids of the environments in which you may make a new workflow token."`
 }
 
 // WorkflowRunPage is one page of runs, the newest first.
@@ -87,6 +89,7 @@ type WorkflowRunView struct {
 type WorkflowStepView struct {
 	workflows.WorkflowStep
 	Input json.RawMessage `json:"input,omitempty" doc:"Position 0, which is the run itself: what it was started with."`
+	Mask  string          `json:"mask,omitempty" doc:"Set when input holds secrets of the environment: what stands there in their place. Another run cannot be started with it as it is."`
 }
 
 // WorkflowStart starts a workflow.
@@ -270,7 +273,7 @@ type workflowRunsIn struct {
 	Deployment  string   `query:"deployment" doc:"Deployment id: only runs in this version of the app."`
 	Workflow    string   `query:"workflow" doc:"Name of a workflow."`
 	Status      []string `query:"status" enum:"running,waiting,paused,stopped,done,failed,cancelled" doc:"Only these (repeat or comma-separate)."`
-	Search      string   `query:"q" maxLength:"200" doc:"The beginning of a run's id, or a key."`
+	Search      string   `query:"q" maxLength:"200" doc:"The beginning of a run's id, its end (4 characters or more), or a whole key."`
 	Before      string   `query:"before" doc:"The next value of the previous page."`
 	Limit       int      `query:"limit" minimum:"0" maximum:"200" doc:"Page size (0: workflows.page.size)."`
 }
@@ -369,10 +372,13 @@ func (s *Server) registerWorkflowsAPI() {
 			if err := s.workflowOverview(ctx, &o, s.issueServiceNames(ctx, envs)); err != nil {
 				return nil, s.fail(err)
 			}
-			out := &WorkflowsView{Overview: o, Enabled: workflows.SetEnabled.Get(s.cfg, config.Instance), CanAct: []string{}}
+			out := &WorkflowsView{Overview: o, Enabled: workflows.SetEnabled.Get(s.cfg, config.Instance), CanAct: []string{}, CanManage: []string{}}
 			for _, id := range envs {
 				if c.may(authz.Deploy, id) {
 					out.CanAct = append(out.CanAct, id)
+				}
+				if c.may(authz.Manage, id) {
+					out.CanManage = append(out.CanManage, id)
 				}
 			}
 			return &struct{ Body *WorkflowsView }{out}, nil
@@ -453,6 +459,9 @@ func (s *Server) registerWorkflowsAPI() {
 			m := workflowMask{s.redactorOf(env)}
 			m.step(&out.WorkflowStep)
 			m.json(&out.Input)
+			if string(out.Input) != string(input) {
+				out.Mask = m.r.mask
+			}
 			return &struct{ Body *WorkflowStepView }{out}, nil
 		})
 

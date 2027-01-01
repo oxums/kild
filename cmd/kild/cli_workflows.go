@@ -568,7 +568,7 @@ func (f *workflowFilter) register(c *cobra.Command) {
 	c.Flags().StringVarP(&f.service, "service", "s", "", "only this service: name, env/name or id")
 	c.Flags().StringVar(&f.deployment, "deployment", "", "only runs in this version of the app (dep_…)")
 	c.Flags().StringSliceVar(&f.status, "status", nil, "running, waiting, paused, stopped, done, failed or cancelled (repeatable)")
-	c.Flags().StringVarP(&f.search, "query", "q", "", "the beginning of a run's id, or a key")
+	c.Flags().StringVarP(&f.search, "query", "q", "", "the beginning of a run's id, its end (4 characters or more), or a whole key")
 	_ = c.RegisterFlagCompletionFunc("service", completeServices)
 }
 

@@ -106,8 +106,8 @@ var (
 		config.Desc("Result shown in the list of steps", "Longer ones are loaded when you open them."))
 	SetPageSize = config.NewInt("workflows.page.size", 50, inst, section, config.IsAdvanced(), config.Range(1, 200),
 		config.Desc("Runs per page", "How many runs a list loads at once, unless the request asks for another number."))
-	SetGlance = config.NewInt("workflows.overview.runs", 30, inst, section, config.IsAdvanced(), config.Range(1, 200),
-		config.Desc("Newest runs per workflow", "How many of its runs a workflow shows at a glance."))
+	SetGlance = config.NewInt("workflows.overview.runs", 14, inst, section, config.IsAdvanced(), config.Range(1, 200),
+		config.Desc("Newest runs per workflow", "How many of its runs a workflow shows at a glance. The page has room for 14."))
 	SetBulkMax = config.NewInt("workflows.bulk.max", 10_000, inst, section, config.IsAdvanced(), config.Range(1, 1_000_000),
 		config.Desc("Runs per action", "The most runs one action on a filter changes."))
 )

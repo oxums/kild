@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/notify"
@@ -845,4 +847,155 @@ func TestDeploymentMessageFollowsTheApp(t *testing.T) {
 	shows("not answering", "warning")
 	event("deployment.updated", "dep_1", domain.DeployActive, "Running")
 	shows("live", "success")
+}
+
+// follow starts Kild, again after a stop, with the project's deployments announced in "deploys".
+func (w *world) follow() (stop func()) {
+	s := w.service()
+	s.Subs = chatSubs{{Scope: "project", ScopeID: w.proj.ID, Enabled: true, ChatInstance: inst, ChatChannel: "deploys", ChatDeployments: true}}
+	ctx, cancel := context.WithCancel(w.ctx)
+	s.Start(ctx)
+	w.svc = s
+	return func() { cancel(); s.Wait() }
+}
+
+// deploy makes a deployment whose app does not listen yet.
+func (w *world) deploy() *domain.Deployment {
+	w.t.Helper()
+	d := &domain.Deployment{EnvironmentID: w.prod.ID, ResourceID: w.resID, State: domain.DeployActive, Message: "Starting: nothing listens on port 80 yet"}
+	must(w.t, w.st.Tx(w.ctx, func(tx store.Tx) error { return tx.CreateDeployment(w.ctx, d) }))
+	return d
+}
+
+// listens says that it does now, as core/deploy says it.
+func (w *world) listens(d *domain.Deployment) {
+	w.t.Helper()
+	d.Message = "Running"
+	must(w.t, w.st.Tx(w.ctx, func(tx store.Tx) error {
+		if err := tx.UpdateDeploymentProgress(w.ctx, d); err != nil {
+			return err
+		}
+		return tx.Emit(store.NewEvent(w.ctx, domain.TopicEnv(w.prod.ID), "deployment.updated", d.ID, d))
+	}))
+}
+
+func (w *world) until(what string, ok func() bool) {
+	w.t.Helper()
+	for end := time.Now().Add(10 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			w.t.Fatalf("%s: %+v", what, w.mem.Posted("deploys"))
+		}
+	}
+}
+
+// shows waits until these are all messages of the channel, by the state they say.
+func (w *world) shows(words ...string) {
+	w.t.Helper()
+	want := "web › production: " + strings.Join(words, "\nweb › production: ")
+	w.until("the channel does not show "+strings.Join(words, ", "), func() bool {
+		var got []string
+		for _, p := range w.mem.Posted("deploys") {
+			got = append(got, p.Message.Title)
+		}
+		return strings.Join(got, "\n") == want
+	})
+}
+
+// A deployment's message is not left behind: not by what happens while it is on its way, nor by a
+// restart before it or its edit went out. Each deployment stays one message.
+func TestDeploymentMessageIsNotLeftBehind(t *testing.T) {
+	w := newWorld(t, nil)
+	limited := func(wait time.Duration, do func()) { // do's message meets a rate limit
+		t.Helper()
+		calls := w.mem.Calls()
+		w.mem.RateLimit(1, wait)
+		do()
+		w.until("nothing was sent", func() bool { return w.mem.Calls() > calls })
+	}
+	stop := w.follow()
+	var d *domain.Deployment
+	limited(500*time.Millisecond, func() { d = w.deploy() })
+	w.listens(d) // while the first message waits
+	w.shows("live")
+
+	d = w.deploy()
+	w.shows("live", "starting")
+	limited(time.Minute, func() { w.listens(d) })
+	stop() // before the edit went out
+	stop = w.follow()
+	w.shows("live", "live")
+
+	limited(time.Minute, func() { d = w.deploy() })
+	stop() // before the first message went out
+	w.listens(d)
+	stop = w.follow()
+	w.shows("live", "live", "live")
+
+	w.deploy() // behind all that the last start had to do
+	w.shows("live", "live", "live", "starting")
+	stop()
+	for i, edits := range []int{1, 1, 0, 0} {
+		if p := w.mem.Posted("deploys")[i]; p.Updates != edits {
+			t.Errorf("message %d was edited %d times, want %d", i+1, p.Updates, edits)
+		}
+	}
+}
+
+// What was given up, as the channel took nothing, is not news after a restart.
+func TestDeploymentMessageGivenUp(t *testing.T) {
+	w := newWorld(t, map[string]any{"chat.send.attempts": 1})
+	w.mem.RateLimit(1000, time.Millisecond)
+	stop := w.follow()
+	ends, stays := w.deploy(), w.deploy()
+	w.listens(stays)
+	ends, err := w.st.TransitionDeployment(w.ctx, ends.ID, domain.DeployActive, domain.DeployCrashed, "", "It crashed")
+	must(t, err)
+	for _, d := range []*domain.Deployment{ends, stays} {
+		w.until("its last state was not given up", func() bool {
+			ref, _ := w.svc.message(w.ctx, key(inst, "deploys", d.ID))
+			return ref.Shows == showsOf(d)
+		})
+	}
+	stop()
+	w.mem.RateLimit(0, 0)
+	stop = w.follow()
+	defer stop()
+	w.deploy() // behind all that the start had to do
+	w.shows("starting")
+}
+
+// late is a platform that has a new message long before it says so.
+type late struct {
+	chatv1connect.ChatServiceClient
+	has, says chan struct{}
+}
+
+func (l late) Send(ctx context.Context, r *connect.Request[chatv1.SendRequest]) (*connect.Response[chatv1.SendResponse], error) {
+	res, err := l.ChatServiceClient.Send(ctx, r)
+	close(l.has)
+	<-l.says
+	return res, errors.Join(err, ctx.Err())
+}
+
+// Kild stops between a message and the platform's answer: it waits for that, or it would post the message again.
+func TestDeploymentMessageAnsweredLate(t *testing.T) {
+	w := newWorld(t, nil)
+	platform := w.cl
+	l := late{platform, make(chan struct{}), make(chan struct{})}
+	w.cl = l
+	stop := w.follow()
+	d := w.deploy()
+	<-l.has
+	go stop()
+	<-w.svc.ctx.Done()
+	close(l.says)
+	w.svc.Settle()
+	if ref, err := w.svc.message(w.ctx, key(inst, "deploys", d.ID)); err != nil || ref.MessageID == "" {
+		t.Errorf("nobody knows the message: %+v, %v", ref, err)
+	}
+	w.cl = platform
+	w.listens(d)
+	stop = w.follow()
+	defer stop()
+	w.shows("live")
 }

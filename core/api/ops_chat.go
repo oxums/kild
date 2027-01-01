@@ -102,6 +102,19 @@ func (s *Server) startChat(ctx context.Context) {
 	}
 }
 
+// stopChat waits for a message that is on its way, for as long as the shutdown may take.
+func (s *Server) stopChat(ctx context.Context) {
+	if s.chatops == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() { s.chatops.Settle(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
 func (s *Server) chatOn() error {
 	if s.chatops == nil {
 		return problem(http.StatusServiceUnavailable, "unavailable", "Chat needs components",

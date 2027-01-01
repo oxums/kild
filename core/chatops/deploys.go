@@ -3,7 +3,9 @@ package chatops
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,6 +64,58 @@ func (s *Service) deploymentChanged(ctx context.Context, ev domain.Event) {
 	if updated && d.State != domain.DeployActive {
 		return
 	}
+	s.announce(ctx, envID, &d, func(at string) bool {
+		_, err := s.message(ctx, at)
+		if errors.Is(err, store.ErrNotFound) && !updated {
+			s.rememberMessage(ctx, at, messageRef{open: d.ID}) // before it is sent, so that an update meanwhile finds it
+		}
+		return err == nil || !updated // an update brings the message up to date, it is no reason to post one
+	})
+}
+
+// catchUp brings messages up to date that a restart left behind: what waited to be sent, and what
+// happened to a deployment meanwhile.
+func (s *Service) catchUp(ctx context.Context) {
+	for page := (store.Page{Limit: 500}); s.on(); {
+		l, err := s.Store.ListRecords(ctx, store.RecordFilter{Kind: KindMessage, Scope: scopeOpen}, page)
+		if err != nil {
+			s.Log.Warn("chat: reading the messages of deployments", "err", err)
+			return
+		}
+		shown := map[string]map[string]string{} // deployment → record → what its message says
+		for _, r := range l.Items {
+			var m messageRef
+			_ = jsonUnmarshal(r.Data, &m)
+			if shown[r.ScopeID] == nil {
+				shown[r.ScopeID] = map[string]string{}
+			}
+			shown[r.ScopeID][r.ID] = m.Shows
+		}
+		if len(shown) == 0 {
+			return
+		}
+		ds, err := s.Store.ListDeployments(ctx, store.DeploymentFilter{IDs: slices.Collect(maps.Keys(shown))}, store.Page{Limit: len(shown)})
+		if err != nil {
+			s.Log.Warn("chat: reading the deployments of messages", "err", err)
+			return
+		}
+		for _, d := range slices.Backward(ds.Items) { // the oldest first
+			behind := shown[d.ID]
+			maps.DeleteFunc(behind, func(_, says string) bool { return says == showsOf(d) })
+			if len(behind) > 0 && d.State != domain.DeployDraining && d.State != domain.DeploySkipped {
+				s.announce(ctx, d.EnvironmentID, d, func(at string) bool { _, ok := behind[at]; return ok })
+			}
+		}
+		if page.After = l.Next; l.Next == "" {
+			return
+		}
+	}
+}
+
+func showsOf(d *domain.Deployment) string { return string(d.State) + ": " + d.Message }
+
+// announce queues a deployment's message for every subscribed channel whose record (its id) is wanted.
+func (s *Service) announce(ctx context.Context, envID string, d *domain.Deployment, wanted func(at string) bool) {
 	if s.Subs == nil {
 		return
 	}
@@ -81,14 +135,17 @@ func (s *Service) deploymentChanged(ctx context.Context, ev domain.Event) {
 			continue
 		}
 		at := key(ch.ChatInstance, ch.ChatChannel, d.ID)
-		if updated && s.messageID(ctx, at) == "" {
-			continue // it brings the message up to date, it is no reason to post one
+		if !wanted(at) {
+			continue
 		}
 		if msg == nil {
-			msg = s.fit(ctx, ch.ChatInstance, s.deploymentMessage(ctx, t, &d))
+			msg = s.fit(ctx, ch.ChatInstance, s.deploymentMessage(ctx, t, d))
 		}
 		p := &post{instance: ch.ChatInstance, channel: ch.ChatChannel, collapse: "dep:" + d.ID,
-			upsert: at, msg: msg}
+			upsert: at, msg: msg, shows: messageRef{Shows: showsOf(d)}}
+		if !d.State.Terminal() {
+			p.shows.open = d.ID
+		}
 		if _, err := s.enqueue(ctx, p, false); err != nil {
 			s.Log.Warn("chat: queueing a deployment message", "channel", ch.ChatChannel, "err", err)
 		}

@@ -429,6 +429,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.stopDoor()   // the tunnel door, after the last route sync could reopen it (ops_publish_kild.go)
 	s.sbx().Halt() // a save in progress ends on its own machine; before what waits for one
 	s.stopAI()     // coding tasks, before their sandboxes (ops_ai.go)
+	s.stopChat(ctx)
 	s.stopDevboxes()
 	s.stopSandboxes()
 	if s.iex != nil {

@@ -59,7 +59,7 @@ const Kind = "chat"
 const (
 	KindIdentity = "chat.identity" // id: instance|chat user id; scope "user" (the Kild user)
 	KindLinkReq  = "chat.linkreq"  // id: sha256 of the one-time link token
-	KindMessage  = "chat.message"  // id: instance|channel|deployment id → the message showing it
+	KindMessage  = "chat.message"  // id: instance|channel|deployment id → the message showing it; scope "open" (the deployment) until that is over
 	KindPending  = "chat.pending"  // id: instance|interaction id, until answered
 	KindConfirm  = "chat.confirm"  // id: the nonce of a dangerous command's confirmation
 	KindBroken   = "chat.broken"   // id: instance|channel the bot cannot post in
@@ -153,6 +153,7 @@ type Service struct {
 	capsSeen sync.Map          // instance → capsEntry (one minute)
 	ctx      context.Context
 	wg       sync.WaitGroup
+	calls    sync.RWMutex // held for reading by each message on its way (Settle)
 	deploys  chan domain.Event
 }
 
@@ -177,18 +178,24 @@ func New(s *Service) *Service {
 	return s
 }
 
-// Start answers interactions a restart interrupted and follows deployments
-// until ctx ends.
+// Start answers interactions a restart interrupted, brings the messages of
+// deployments up to date and follows deployments until ctx ends.
 func (s *Service) Start(ctx context.Context) {
 	s.ctx = ctx
 	s.loadBroken(ctx)
 	s.recoverPending(ctx)
 	s.wg.Add(1)
-	go func() { defer s.wg.Done(); s.followDeploys(ctx) }()
+	go func() { defer s.wg.Done(); s.catchUp(ctx); s.followDeploys(ctx) }()
 }
 
 // Wait waits for background work after ctx ended (tests).
 func (s *Service) Wait() { s.wg.Wait() }
+
+// Settle waits, after ctx ended, for the message that is on its way. None goes out after it.
+func (s *Service) Settle() {
+	s.calls.Lock()
+	defer s.calls.Unlock()
+}
 
 // Refused counts requests refused before parsing since start.
 func (s *Service) Refused() int64 { return s.refused.Load() }

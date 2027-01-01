@@ -31,6 +31,7 @@ type post struct {
 	collapse          string // non-empty: a later post with the same key replaces this one while it waits
 	upsert            string // non-empty: the record chat.message id; edit the message it names, else send and remember it
 	msg               *chatv1.Message
+	shows             messageRef // with upsert: what the record says once it went out
 	done              []chan result
 }
 
@@ -70,7 +71,7 @@ func (s *Service) enqueue(ctx context.Context, p *post, wait bool) (string, erro
 	if p.collapse != "" {
 		for i, w := range q.items {
 			if i > 0 && w.collapse == p.collapse { // never the head: it may be on the wire
-				w.msg = p.msg // the newest state wins; the waiting post keeps its place
+				w.msg, w.shows = p.msg, p.shows // the newest state wins; the waiting post keeps its place
 				if ch != nil {
 					w.done = append(w.done, ch)
 				}
@@ -119,6 +120,11 @@ func (s *Service) drain(q *queue) {
 		p := q.items[0]
 		q.mu.Unlock()
 		id, err := s.deliver(p)
+		if err != nil && p.upsert != "" && s.ctx.Err() == nil { // given up: the next start must not bring it as news
+			if ref, rerr := s.message(s.ctx, p.upsert); rerr == nil && ref.MessageID == "" {
+				s.rememberMessage(s.ctx, p.upsert, p.shows)
+			}
+		}
 		q.mu.Lock()
 		q.items = q.items[1:]
 		done := p.done
@@ -137,7 +143,7 @@ func (s *Service) deliver(p *post) (string, error) {
 	var err error
 	for i := range attempts {
 		var id string
-		id, err = s.once(p, p.msg)
+		id, err = s.once(p)
 		if err == nil {
 			s.healthy(p.instance, p.channel)
 			return id, nil
@@ -167,28 +173,38 @@ func (s *Service) deliver(p *post) (string, error) {
 }
 
 // once makes one call: an edit of the remembered message, else a new one.
-func (s *Service) once(p *post, msg *chatv1.Message) (string, error) {
+func (s *Service) once(p *post) (string, error) {
 	c, err := s.Components.Chat(p.instance)
 	if err != nil {
 		return "", connect.NewError(connect.CodeUnavailable, fmt.Errorf("the chat instance %s is not running: %w", p.instance, err))
 	}
-	ctx, cancel := s.callCtx(s.ctx)
+	s.calls.RLock()
+	defer s.calls.RUnlock()
+	if s.ctx.Err() != nil {
+		return "", s.ctx.Err()
+	}
+	ctx, cancel := s.callCtx(context.WithoutCancel(s.ctx)) // broken off, nobody would know whether the message is there
 	defer cancel()
 	if p.upsert != "" {
-		if mid := s.messageID(ctx, p.upsert); mid != "" {
-			_, err := c.Update(ctx, connect.NewRequest(&chatv1.UpdateRequest{ChannelId: p.channel, MessageId: mid, Message: msg}))
+		if ref, _ := s.message(ctx, p.upsert); ref.MessageID != "" {
+			_, err := c.Update(ctx, connect.NewRequest(&chatv1.UpdateRequest{ChannelId: p.channel, MessageId: ref.MessageID, Message: p.msg}))
+			if err == nil {
+				p.shows.MessageID = ref.MessageID
+				s.rememberMessage(ctx, p.upsert, p.shows)
+			}
 			if connect.CodeOf(err) != connect.CodeNotFound {
-				return mid, err
+				return ref.MessageID, err
 			}
 			// Deleted by someone: post a new one below.
 		}
 	}
-	res, err := c.Send(ctx, connect.NewRequest(&chatv1.SendRequest{ChannelId: p.channel, Message: msg}))
+	res, err := c.Send(ctx, connect.NewRequest(&chatv1.SendRequest{ChannelId: p.channel, Message: p.msg}))
 	if err != nil {
 		return "", err
 	}
 	if p.upsert != "" {
-		s.rememberMessage(ctx, p.upsert, res.Msg.MessageId)
+		p.shows.MessageID = res.Msg.MessageId
+		s.rememberMessage(ctx, p.upsert, p.shows)
 	}
 	return res.Msg.MessageId, nil
 }
@@ -204,22 +220,32 @@ func retryAfter(err error, attempt int) time.Duration {
 	return time.Second << min(attempt, 6)
 }
 
+// scopeOpen marks the record of a message whose deployment goes on; its scope id is the deployment.
+const scopeOpen = "open"
+
+// messageRef is the message of a deployment in one channel. It is there before the message is.
 type messageRef struct {
-	MessageID string `json:"messageId"`
+	MessageID string `json:"messageId"`       // "": it is still to be sent
+	Shows     string `json:"shows,omitempty"` // the state and message of the deployment that it says
+
+	open string // the deployment, until it is over
 }
 
-func (s *Service) messageID(ctx context.Context, id string) string {
-	r, err := s.Store.GetRecord(ctx, KindMessage, id)
-	if err != nil {
-		return ""
-	}
+func (s *Service) message(ctx context.Context, id string) (messageRef, error) {
 	var m messageRef
-	_ = jsonUnmarshal(r.Data, &m)
-	return m.MessageID
+	r, err := s.Store.GetRecord(ctx, KindMessage, id)
+	if err == nil {
+		err = jsonUnmarshal(r.Data, &m)
+	}
+	return m, err
 }
 
-func (s *Service) rememberMessage(ctx context.Context, id, mid string) {
-	if err := s.Store.PutRecord(ctx, &store.Record{Kind: KindMessage, ID: id, Data: jsonRaw(messageRef{MessageID: mid})}); err != nil {
+func (s *Service) rememberMessage(ctx context.Context, id string, m messageRef) {
+	r := &store.Record{Kind: KindMessage, ID: id, Data: jsonRaw(m)}
+	if m.open != "" {
+		r.Scope, r.ScopeID = scopeOpen, m.open
+	}
+	if err := s.Store.PutRecord(ctx, r); err != nil {
 		s.Log.Warn("remembering a chat message", "id", id, "err", err)
 	}
 }

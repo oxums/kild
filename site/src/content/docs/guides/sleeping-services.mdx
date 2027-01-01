@@ -69,7 +69,76 @@ Most of a wake is the service's own start.
 2. **Give it a health check that says when it is ready**, not one that is slow itself. While a service starts, Kild asks at least every half second, and every second once that takes longer than five, whatever the interval of its liveness checks is. An HTTP check that hangs for a second is asked again beside the first, so keep it light.
 3. **Without a health check** it gets its first request as soon as it listens on its port, or after `deploy.sleep.listen_wait` (10 seconds).
 4. **On other container components:** Docker 25 and newer, and Podman, check every half second all the time a service starts. An older Docker waits a whole interval between checks: `deploy.health.probe_interval` (2 seconds), or the liveness interval (30 seconds) if liveness checks are on. Kubernetes checks every second. On all of these a check that hangs holds up the next until `deploy.health.probe_timeout` (5 seconds).
-5. If it takes long to start whatever you do, raise **Sleep after**, or turn off **Sleep when idle**.
+5. If it takes long to start whatever you do, turn on **Pause when sleeping**, raise **Sleep after**, or turn off **Sleep when idle**.
+
+## Pause instead of stop
+
+With **Pause when sleeping** on, a sleeping service is not stopped. Its containers stand still, with everything they have in memory, and go on where they were when somebody asks for the service. That takes milliseconds.
+
+Turn it on in **Settings › Resources**, below **Sleep when idle**, or:
+
+```sh
+kild service set web pauseWhenSleeping=true
+```
+
+It is a setting of services and functions. A database that you added as one is stopped when it sleeps, as before.
+
+Nothing restarts. It counts the next time the service falls asleep, for whatever reason it does. Switched off again, a service that is paused now is stopped within 15 seconds (`deploy.sleep.check_interval`) and sleeps on.
+
+| | Paused | Stopped |
+|---|---|---|
+| Wakes in | Milliseconds | As long as it takes to start |
+| Memory while it sleeps | Stays in use | Free |
+| CPU while it sleeps | None | None |
+| Caches, sessions in memory, files outside of a volume | Stay | Gone |
+| Open connections | Stay, and new data on one wakes it | Closed |
+| Other services ask for it by its private name | It wakes | Nobody answers |
+| A public UDP port gets a packet | It wakes | Nobody answers |
+| Timers and jobs inside it | Stand still, and go on late | Gone |
+| Its clock | Jumps ahead when it wakes | Right from the start |
+| A memory leak | Stays | Gone |
+
+A kept connection to a database can be dead when the service wakes, because the database closed it in the meantime. Connection pools handle that if they check a connection before they use it. If yours does not, let it close idle connections sooner than **Sleep after**.
+
+### When it is paused
+
+Only at rest. Kild waits until nobody waits for an answer, nothing is being sent or read, no command runs in it, and nothing came or went for ten seconds on the connections others have to it (`deploy.sleep.pause_quiet`; for its own, to a database for example, one second is enough). If it is not at rest within twenty seconds, it is stopped instead. All replicas are paused, or none.
+
+Two things look like rest and are not. A long answer that pauses for more than ten seconds between two pieces, as some event streams do, and several requests at once over one connection between your own services. Such an answer goes on when the service wakes. If your service does that all day, leave the switch off.
+
+The other way round, some callers have the last word on a connection that they keep, and the service looks busy when it is not: gRPC and others that use HTTP/2, and some MySQL clients. It is stopped then, as without the switch.
+
+A backup that runs a command in the service wakes it first, and it stays awake until that is over. In the hours of a sleep schedule it falls asleep again then. One that you put to sleep by hand stays awake, unless **Sleep when idle** is on.
+
+### When it is stopped after all
+
+A paused service still holds its memory, volumes and network. Whenever something needs one of them, Kild lets the service go on, asks it to stop, and it sleeps on as if it had been stopped from the start. The deploy logs say why:
+
+| After "Stopped instead of paused:" | Why |
+|---|---|
+| **the host ran low on memory** | Paused services go first, before any running one is put to sleep ([more](#when-the-server-runs-short-of-memory)) |
+| **it was paused for 6h0m0s (deploy.sleep.pause_max)** | You set a longest pause |
+| **Pause when sleeping is off** | Somebody switched it off |
+| **its volume goes to …**, **its volume moves to …** | A volume has one writer |
+| **its files changed**, **its project's Internet access changed** | It would go on with the old ones |
+| **… is being emptied** | Its machine is |
+| **a replica of it is gone** | The machine or its container component restarted, or somebody removed the container |
+| **somebody asks for it, but it may not wake up now: …** | A sleep schedule. A caller who finds nobody there knows at once; one who is held would wait for hours |
+| **workload … has a GPU, …** | Paused it would keep its graphics card. Stopped it gives the card back |
+| **workload … is not at rest: …** | It was never quiet. The rest of the line says what kept it busy |
+
+A new deployment, **Stop**, a restore and a database upgrade end a pause too, as they end anything that runs.
+
+### Where it works
+
+On the default container component, `c/container`. With another one the switch is not shown, and a service that has the setting all the same is stopped when it sleeps.
+
+| Container component | Why not |
+|---|---|
+| Docker, Podman | Its private network is not Kild's, so nothing could wake a paused container for a caller there |
+| gVisor | Nobody outside the sandbox sees who waits for it |
+| MicroVMs | A machine that stands still does not answer its network |
+| Kubernetes | A cluster cannot pause a pod |
 
 ## When the server runs short of memory
 
@@ -77,8 +146,9 @@ Kild looks at each machine alone, the server and every node, and makes room befo
 
 1. Memory that services have not used for long is taken back, the least important services first. They run on. This needs [swap](/guides/memory-and-swap/), Linux 5.19 and Kild's own container component (Docker cannot do it).
 2. New builds and prebuilds on that machine wait, or go to another one that builds.
-3. A sandbox that nobody uses is paused.
-4. Only then a service sleeps, one at a time, and only one whose own memory helps. `memory.pressure.order` says which priority goes first. Among equals it is a service that leaks, then what runs on this machine alone (one with replicas elsewhere would stop there too), then PR environments, then what gets no requests. When almost nothing is left, this comes at once.
+3. Services that are [paused while they sleep](#pause-instead-of-stop) are stopped, the longest paused one first. They sleep on, and their next wake is a normal start. One with replicas elsewhere stops there too. When almost nothing is left, this comes before everything else.
+4. A sandbox that nobody uses is paused.
+5. Only then a running service sleeps, one at a time, and only one whose own memory helps. `memory.pressure.order` says which priority goes first. Among equals it is a service that leaks, then what runs on this machine alone (one with replicas elsewhere would stop there too), then PR environments, then what gets no requests. When almost nothing is left, this comes at once.
 
 **Critical** services never sleep, and one you woke is left alone for a while if there is another, unless its memory grows and grows. When what takes the memory is a critical service or a program outside Kild, one service makes room and admins are told; the others keep running. Admins see what was done, and who would be next, with `kild nodes memory` and a machine's name, or at `GET /v1/instance/memory`. While the server cannot reach a node, only that machine's kernel protects it.
 
@@ -104,6 +174,10 @@ Kild looks at each machine alone, the server and every node, and makes room befo
 | `deploy.sleep.retry_after` | 30 s | After a failed wake, requests get its reason for this long before one tries again (at least 10 s) |
 | `deploy.sleep.machine_wait` | 10 min | How long a wake waits for a machine |
 | `deploy.sleep.listen_wait` | 10 s | Without a health check: how long it waits for the port |
+| `deploy.sleep.pause_check` | 1 s | How often Kild looks who waits for a paused service on the private network |
+| `deploy.sleep.pause_quiet` | 10 s | How long the connections to a service have to be quiet before it is paused. It gets twice this time to come to rest |
+| `deploy.sleep.pause_max` | 0 (no limit) | A service that is paused for longer is stopped |
+| `deploy.sleep.pause_ready` | 10 s | A service that is not ready this long after a pause is started anew |
 | `healthDefaults.firstMs`, `soonMs` (container component) | 0.1 s, 0.5 s | How soon a service that starts is checked first, and the longest wait between checks |
 | `healthDefaults.laterAfterMs`, `laterMs` (container component) | 5 s, 1 s | After this long it is checked less often, at least this often |
 | `healthDefaults.firstMs` (Docker, Kubernetes) | 0.5 s, 1 s | How often it is checked while it starts |
@@ -123,9 +197,12 @@ Its **Deployments** tab has **Start**. Point at **Sleeping** there, or open the 
 | **no traffic for 10m** | **Sleep when idle** is on | Raise **Sleep after**, or turn it off, in **Settings › Resources** |
 | **put to sleep by hand** | Somebody used **Sleep now** or `kild sleep` | **Start** |
 | **on the environment's schedule** | The environment has a sleep schedule | Change the schedule, or exclude the service from it |
+| **a backup had woken it** | The same, after a backup in its sleep hours | The same |
 | **the environment was put to sleep** | Somebody put the whole environment to sleep | Start the environment from its menu |
 | **the environment's lifetime ended** | It is a temporary environment | Extend its lifetime |
 | **the host ran low on memory** | Kild stopped it before the system would have killed something | Raise its **Memory priority**. How much memory was left is in its deploy logs and in the activity |
+
+A service that is paused says **Asleep, paused** on its deployment. Everything else is the same.
 
 ## Troubleshooting
 
@@ -133,7 +210,7 @@ Its **Deployments** tab has **Start**. Point at **Sleeping** there, or open the 
 
 **"Waiting for memory: … is at its own limit of …"** Only this service is short, also when the line says that the host has room. Raise its memory limit in **Settings › Resources**, or check for a leak.
 
-**"It could not be put to sleep when the host ran low on memory, since its container component did not stop it: …"** The service runs on, and another one makes room. The end of the line is what the component said. Look at it in **Components**, or run `kild doctor` on the server.
+**"It could not be put to sleep, since its container component did not stop it: …"** The service runs on. If it was to make room for others, another one does. The end of the line is what the component said. Look at it in **Components**, or run `kild doctor` on the server.
 
 **"The server is short of memory"** (notification) Putting a service to sleep would not help, or not any more: none that may sleep frees enough, or what takes the memory would take that too. The message says which, and names what uses the memory. Stop what you do not need, set memory limits, or give the server more memory or swap.
 
@@ -158,6 +235,18 @@ Its **Deployments** tab has **Start**. Point at **Sleeping** there, or open the 
 **It wakes all the time.** Something sends requests: an uptime check, a crawler or another service. The router's logs show who. Bytes below `deploy.sleep.idle_bytes` per check count as quiet.
 
 **It never sleeps.** An open connection with traffic (a WebSocket, a database client that pings) keeps it awake. Services on Kubernetes never sleep by themselves, because Kild does not see their traffic.
+
+**"Pause when sleeping does nothing on …: Kild cannot pause a container there, so the service stops when it sleeps."** It runs on a container component that cannot. Pick `c/container` in **Settings › Deploy**, or switch the setting off.
+
+**"Stopped instead of paused: workload … is not at rest: a connection on port 8080 was used 200ms ago"** Something talks to the service all the time, also when nobody uses it: a health check of another service, a metrics scraper, a client that pings. Make it ask less often than every ten seconds, or lower `deploy.sleep.pause_quiet`. "a request on port … has no answer yet" is a long poll, or a caller that has the last word (see [When it is paused](#when-it-is-paused)); "a command runs in it" is an open terminal, a dump or a health check command.
+
+**"It could not go on where it was paused: …. Starting it anew"** The service woke with a normal start, and nothing is wrong with it. The reason is in the middle. "it was not ready 10s after it went on (deploy.sleep.pause_ready)" means that its health check did not pass: it may need longer after a long pause, for example to connect to its database again.
+
+**The first request after a pause fails with a database error.** The service used a connection that the database had closed. Turn on the check of its pool (`testOnBorrow`, `pool_pre_ping` or a similar name), or let the pool close idle connections sooner.
+
+**A job inside the service runs late, or several times in a row.** Its timers stood still and it catches up. Let a cron job do it, or leave the service awake.
+
+**"web is asleep and did not wake up"** Opening a terminal, files or a dump wakes a paused service first, and that failed. The reason follows; it is the same as for a request.
 
 **The page keeps saying "gets ready to answer".** The process runs and does not answer. Look at its runtime logs, and check that it listens on `0.0.0.0` and on the port of its domain.
 

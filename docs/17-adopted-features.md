@@ -373,7 +373,7 @@ Per service, which requests count in analytics. Filtered requests are still serv
 - Mapped to cgroup memory protection and kill priority, with memory reserved for Kild itself.
 - A proactive step: when host memory pressure crosses a threshold, Kild sleeps the lowest-priority environments before the kernel starts killing processes. Order and thresholds are configurable.
 - Each action is recorded and notified: "stopped X to protect Y".
-- Since D417 and D418 (P4b) little free memory alone stops nothing. A service sleeps only if programs also wait for memory or it is about to run out, after gentler steps (move unused memory to swap, let builds wait, pause a sandbox nobody uses), and only one whose own memory helps. That goes for every machine, each looked at alone. Free swap counts as room where Kild manages it (D408), so fewer services sleep.
+- Since D417 and D418 (P4b) little free memory alone stops nothing. A service sleeps only if programs also wait for memory or it is about to run out, after gentler steps (move unused memory to swap, let builds wait, stop what is only paused while it sleeps, pause a sandbox nobody uses), and only one whose own memory helps. That goes for every machine, each looked at alone. Free swap counts as room where Kild manages it (D408), so fewer services sleep.
 
 ### OOM kill threshold (P2b)
 

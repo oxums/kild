@@ -26,6 +26,7 @@ Each replica may move part of its memory to swap. **Automatic** goes by the serv
   Before Kild shared swap out, a database without a memory limit could use any amount. If a small machine lived from that, set **Swap** of the database to **Up to** and an amount, or let [the system](#manage-swap-of-a-machine) manage the swap.
 - **On a slow disk** (a hard disk, a memory card, a network disk) everybody gets a quarter of that.
 - **Without a memory limit** the most that the service used lately counts as its limit.
+- **A service that is [paused while it sleeps](/guides/sleeping-services/#pause-instead-of-stop)** keeps its part. What it has in swap stays there until it wakes or is stopped.
 
 The kernel decides when memory moves. Kild asks for it only when the machine has little left, from the least important services first. See [when a machine runs short of memory](/guides/sleeping-services/#when-the-server-runs-short-of-memory).
 

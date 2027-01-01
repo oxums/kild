@@ -77,8 +77,8 @@
   /* Text. */
   --color-fg: #f4f4f5;
   --color-fg-muted: #a1a1a8;
-  --color-fg-subtle: #6b6b73;
-  --color-fg-faint: #4a4a50;
+  --color-fg-subtle: #83838c;
+  --color-fg-faint: #717176;
 
   /* Metric colours (settings: ui.color.*). */
   --color-net-in: var(--k-net-in, #b5e461);

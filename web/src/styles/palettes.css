@@ -50,7 +50,7 @@
   --color-line: #ffffff14;
   --color-fg: #f4f4f5;
   --color-fg-muted: #a1a1a8;
-  --color-fg-subtle: #6b6b73;
+  --color-fg-subtle: #83838c;
   --color-accent: var(--k-accent, #4d94f5);
   --color-on-accent: #ffffff;
   --color-live: var(--k-live, #5ed37f);
@@ -73,7 +73,7 @@
   --color-fg: oklch(0.965 calc(0.008 * var(--k-seed-c, 1)) var(--k-seed-h));
   --color-fg-muted: oklch(0.78 calc(0.025 * var(--k-seed-c, 1)) var(--k-seed-h));
   --color-fg-subtle: oklch(0.65 calc(0.03 * var(--k-seed-c, 1)) var(--k-seed-h));
-  --color-fg-faint: oklch(0.48 calc(0.03 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-fg-faint: oklch(0.54 calc(0.03 * var(--k-seed-c, 1)) var(--k-seed-h));
   --color-accent: var(--k-accent, oklch(0.8 calc(0.11 * var(--k-seed-c, 1)) var(--k-seed-h)));
   --color-on-accent: oklch(0.25 calc(0.05 * var(--k-seed-c, 1)) var(--k-seed-h));
 }
@@ -91,7 +91,7 @@
   --color-fg: oklch(0.21 calc(0.02 * var(--k-seed-c, 1)) var(--k-seed-h));
   --color-fg-muted: oklch(0.42 calc(0.03 * var(--k-seed-c, 1)) var(--k-seed-h));
   --color-fg-subtle: oklch(0.5 calc(0.035 * var(--k-seed-c, 1)) var(--k-seed-h));
-  --color-fg-faint: oklch(0.7 calc(0.03 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-fg-faint: oklch(0.63 calc(0.03 * var(--k-seed-c, 1)) var(--k-seed-h));
   --color-accent: var(--k-accent-light, oklch(0.5 calc(0.12 * var(--k-seed-c, 1)) var(--k-seed-h)));
 }
 
@@ -110,7 +110,7 @@
   --color-fg: #f4f4f5;
   --color-fg-muted: #ababb3;
   --color-fg-subtle: #85858d;
-  --color-fg-faint: #55555c;
+  --color-fg-faint: #626268;
   --color-accent: var(--k-accent, #4d94f5);
   --color-live: var(--k-live, #5ed37f);
   --color-building: var(--k-building, #8f86f7);
@@ -138,7 +138,7 @@
   --color-fg: #eceff4;
   --color-fg-muted: #d8dee9;
   --color-fg-subtle: #a3adc0;
-  --color-fg-faint: #616e88;
+  --color-fg-faint: #7b879d;
   --color-accent: var(--k-accent, #88c0d0);
   --color-on-accent: #2e3440;
   --color-live: var(--k-live, #a3be8c);
@@ -168,7 +168,7 @@
   --color-fg: #f8f8f2;
   --color-fg-muted: #c9cbe0;
   --color-fg-subtle: #959fcc;
-  --color-fg-faint: #6272a4;
+  --color-fg-faint: #6c7ba9;
   --color-accent: var(--k-accent, #bd93f9);
   --color-on-accent: #21222c;
   --color-live: var(--k-live, #50fa7b);
@@ -197,7 +197,7 @@
   --color-fg: #c0caf5;
   --color-fg-muted: #a9b1d6;
   --color-fg-subtle: #7f86a8;
-  --color-fg-faint: #565f89;
+  --color-fg-faint: #68719b;
   --color-accent: var(--k-accent, #7aa2f7);
   --color-on-accent: #1a1b26;
   --color-live: var(--k-live, #9ece6a);
@@ -227,7 +227,7 @@
   --color-fg: #cdd6f4;
   --color-fg-muted: #bac2de;
   --color-fg-subtle: #9399b2;
-  --color-fg-faint: #6c7086;
+  --color-fg-faint: #787c93;
   --color-accent: var(--k-accent, #cba6f7);
   --color-on-accent: #11111b;
   --color-live: var(--k-live, #a6e3a1);
@@ -256,7 +256,7 @@
   --color-fg: #cad3f5;
   --color-fg-muted: #b8c0e0;
   --color-fg-subtle: #939ab7;
-  --color-fg-faint: #6e738d;
+  --color-fg-faint: #747a94;
   --color-accent: var(--k-accent, #c6a0f6);
   --color-on-accent: #181926;
   --color-live: var(--k-live, #a6da95);
@@ -285,7 +285,7 @@
   --color-fg: #c6d0f5;
   --color-fg-muted: #b5bfe2;
   --color-fg-subtle: #a5adce;
-  --color-fg-faint: #737994;
+  --color-fg-faint: #8087a4;
   --color-accent: var(--k-accent, #ca9ee6);
   --color-on-accent: #232634;
   --color-live: var(--k-live, #a6d189);
@@ -314,7 +314,7 @@
   --color-fg: #fbf1c7;
   --color-fg-muted: #d5c4a1;
   --color-fg-subtle: #a89984;
-  --color-fg-faint: #7c6f64;
+  --color-fg-faint: #8e8172;
   --color-accent: var(--k-accent, #83a598);
   --color-on-accent: #1d2021;
   --color-live: var(--k-live, #b8bb26);
@@ -343,7 +343,7 @@
   --color-fg: #e0def4;
   --color-fg-muted: #bdb9d6;
   --color-fg-subtle: #908caa;
-  --color-fg-faint: #6e6a86;
+  --color-fg-faint: #716d89;
   --color-accent: var(--k-accent, #c4a7e7);
   --color-on-accent: #191724;
   /* Rosé Pine has no green; a soft green in its tone keeps "live" green. */
@@ -374,7 +374,7 @@
   --color-fg: #eee8d5;
   --color-fg-muted: #a2afaf;
   --color-fg-subtle: #839496;
-  --color-fg-faint: #586e75;
+  --color-fg-faint: #64787d;
   --color-accent: var(--k-accent, #268bd2);
   --color-on-accent: #fdf6e3;
   --color-live: var(--k-live, #859900);
@@ -405,7 +405,7 @@
   --color-fg: #d7dae0;
   --color-fg-muted: #abb2bf;
   --color-fg-subtle: #8b929e;
-  --color-fg-faint: #5c6370;
+  --color-fg-faint: #777d89;
   --color-accent: var(--k-accent, #61afef);
   --color-on-accent: #1b1d23;
   --color-live: var(--k-live, #98c379);
@@ -434,7 +434,7 @@
   --color-fg: #e6dfca;
   --color-fg-muted: #d3c6aa;
   --color-fg-subtle: #a7b1a8;
-  --color-fg-faint: #7a8478;
+  --color-fg-faint: #8f9588;
   --color-accent: var(--k-accent, #7fbbb3);
   --color-on-accent: #232a2e;
   --color-live: var(--k-live, #a7c080);
@@ -464,7 +464,7 @@
   --color-fg: #dcd7ba;
   --color-fg-muted: #c8c093;
   --color-fg-subtle: #9890ad;
-  --color-fg-faint: #727169;
+  --color-fg-faint: #76756c;
   --color-accent: var(--k-accent, #7e9cd8);
   --color-on-accent: #1f1f28;
   --color-live: var(--k-live, #98bb6c);
@@ -494,7 +494,7 @@
   --color-fg: #f3e9dc;
   --color-fg-muted: #cbbaa8;
   --color-fg-subtle: #a28d7a;
-  --color-fg-faint: #6f5d4f;
+  --color-fg-faint: #7c6b5d;
   --color-accent: var(--k-accent, #d9a066);
   --color-on-accent: #1d1611;
   --color-live: var(--k-live, #a3c27a);
@@ -528,7 +528,7 @@
   --color-fg: #2b2620;
   --color-fg-muted: #554d43;
   --color-fg-subtle: #6b6257;
-  --color-fg-faint: #a39a8c;
+  --color-fg-faint: #898074;
   --color-accent: var(--k-accent-light, #2f5d8a);
   --color-on-accent: #fbf8f1;
   --color-shadow: #3b3020;
@@ -549,7 +549,7 @@
   --color-fg: #2e2118;
   --color-fg-muted: #594434;
   --color-fg-subtle: #765f4e;
-  --color-fg-faint: #b09a86;
+  --color-fg-faint: #917d6c;
   --color-accent: var(--k-accent-light, #8f5226);
   --color-on-accent: #fdf8f2;
   --color-shadow: #3a2414;
@@ -570,7 +570,7 @@
   --color-fg: #4c4f69;
   --color-fg-muted: #5c5f77;
   --color-fg-subtle: #6c6f85;
-  --color-fg-faint: #9ca0b0;
+  --color-fg-faint: #7a7e92;
   --color-accent: var(--k-accent-light, #8839ef);
   --color-on-accent: #eff1f5;
   --color-live: var(--k-live-light, #3a8f27);
@@ -600,7 +600,7 @@
   --color-fg: #282828;
   --color-fg-muted: #504945;
   --color-fg-subtle: #665c54;
-  --color-fg-faint: #a89984;
+  --color-fg-faint: #8d8171;
   --color-accent: var(--k-accent-light, #076678);
   --color-on-accent: #fbf1c7;
   --color-live: var(--k-live-light, #79740e);
@@ -630,7 +630,7 @@
   --color-fg: #464268;
   --color-fg-muted: #575279;
   --color-fg-subtle: #736f8e;
-  --color-fg-faint: #9893a5;
+  --color-fg-faint: #888399;
   --color-accent: var(--k-accent-light, #286983);
   --color-on-accent: #fffaf3;
   --color-live: var(--k-live-light, #4f8a5b);
@@ -659,7 +659,7 @@
   --color-fg: #073642;
   --color-fg-muted: #4b5f66;
   --color-fg-subtle: #5f747b;
-  --color-fg-faint: #93a1a1;
+  --color-fg-faint: #73888b;
   --color-accent: var(--k-accent-light, #268bd2);
   --color-on-accent: #fdf6e3;
   /* green, yellow and cyan darkened to read on base3. */
@@ -689,7 +689,7 @@
   --color-fg: #3e4a50;
   --color-fg-muted: #525f66;
   --color-fg-subtle: #6b7a82;
-  --color-fg-faint: #a6b0a0;
+  --color-fg-faint: #7d8881;
   --color-accent: var(--k-accent-light, #2f7fab);
   --color-on-accent: #fdf6e3;
   /* The bright states darkened a step to read on bg0. */

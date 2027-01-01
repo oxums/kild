@@ -62,6 +62,7 @@ import "@/devboxes/actions";
 // Automations (nav.automations "Go to automations", automation.new, D354).
 import "@/automations/actions";
 import "@/issues/actions";
+import "@/workflows/actions";
 // Webhook inspector (nav.captureUrls, service.webhooks, D210).
 import "@/inspector/actions";
 // kild connect (connect.open: the environment's connect settings and devices).

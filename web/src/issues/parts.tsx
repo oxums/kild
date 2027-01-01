@@ -98,7 +98,7 @@ export const Who = ({ person, size = 20 }: { person: IssuePerson | undefined; si
   </span>
 );
 
-export const MoreButton = ({ name, entries, className }: { name: string; entries: MenuEntry[]; className?: string }) => (
+export const MoreButton = ({ name, entries, className }: { name: string; entries: MenuEntry[] | (() => MenuEntry[]); className?: string }) => (
   <DropdownMenu align="end" trigger={<IconButton label={`More for ${name}`} icon={MoreHorizontal} size="icon-sm" className={className} />} entries={entries} />
 );
 

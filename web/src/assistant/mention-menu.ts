@@ -8,6 +8,7 @@ import { volumeIn } from "@/canvas/attach";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
 import { AgentIcon } from "./AgentIcon";
+import type { Workflow, WorkflowRun } from "@/workflows/types";
 import type { AiStatus } from "./api";
 import { ASSISTANT_OFF } from "./logic";
 import type { Mention } from "./mentions";
@@ -53,6 +54,11 @@ export const environmentMention = (id: string, name: string, projectId?: string)
 export const variableMention = (name: string, environmentId: string, resourceId?: string, resource?: string): Mention => ({ kind: "variable", id: name, name, environmentId, resourceId, resource });
 export const traceMention = (projectId: string, t: { traceId: string; name?: string; environmentId?: string }): Mention => ({ kind: "trace", id: t.traceId, name: t.name || `Trace ${t.traceId.slice(0, 8)}`, projectId, environmentId: t.environmentId });
 export const errorMention = (projectId: string, i: { id: string; type?: string; message: string; environmentId?: string }): Mention => ({ kind: "error", id: i.id, name: [i.type, i.message].filter(Boolean).join(": "), projectId, environmentId: i.environmentId });
+/** A workflow by its name and service, or one of its runs by its id. */
+export const workflowMention = (projectId: string, w: Pick<WorkflowRun, "id" | "workflow" | "environmentId"> | Pick<Workflow, "name" | "serviceId" | "serviceName" | "environmentId">): Mention =>
+  "workflow" in w
+    ? { kind: "workflow", id: w.id, name: `${w.workflow} ${w.id.slice(-6)}`, projectId, environmentId: w.environmentId }
+    : { kind: "workflow", id: w.name, name: w.name, projectId, environmentId: w.environmentId, resourceId: w.serviceId, resource: w.serviceName };
 export const monitorMention = (m: { id: string; name: string; projectId: string; environmentId?: string }): Mention => ({ kind: "monitor", id: m.id, name: m.name, projectId: m.projectId, environmentId: m.environmentId });
 export const dashboardMention = (projectId: string, d: { id: string; name: string }): Mention => ({ kind: "dashboard", id: d.id, name: d.name, projectId });
 /** A chart that is no dashboard's: its query says what it shows. */

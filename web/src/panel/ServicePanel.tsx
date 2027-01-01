@@ -2,7 +2,7 @@
 // icon and name (click either to edit), icon tabs on the right, and the tab
 // content crossfading in place. The lead's CanvasPage animates the panel in and
 // out and sets its width (ui.layout.panel_width).
-import { Asterisk, CalendarClock, ChartSpline, GalleryVerticalEnd, Route as RouteIcon, Settings, Shield, ShieldCheck, SquareTerminal, X } from "lucide-react";
+import { Asterisk, CalendarClock, ChartSpline, GalleryVerticalEnd, Route as RouteIcon, Settings, Shield, ShieldCheck, SquareTerminal, Workflow, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { actionItem } from "@/actions/registry";
@@ -54,11 +54,12 @@ import { Bug, Webhook } from "lucide-react";
 import { AnalyticsTab } from "@/analytics/AnalyticsTab";
 import { WebhooksTab } from "@/inspector/WebhooksTab";
 import { ErrorsTab } from "@/issues/ErrorsTab";
+import { WorkflowsTab } from "@/workflows/WorkflowsTab";
 import { StaticDeploymentsTab } from "@/static/DeploymentsTab";
 import { StaticFilesTab } from "@/static/FilesTab";
 const FunctionTab = lazy(() => import("@/functions/FunctionTab").then((m) => ({ default: m.FunctionTab })));
 
-type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "analytics" | "errors" | "waf" | "webhooks" | "shell" | "settings" | "code";
+type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "analytics" | "errors" | "workflows" | "waf" | "webhooks" | "shell" | "settings" | "code";
 
 const tabs = [
   { value: "deployments" as const, label: "Deployments", icon: GalleryVerticalEnd },
@@ -78,6 +79,8 @@ const tabs = [
   { value: "analytics" as const, label: "Analytics", icon: ChartNoAxesColumnIncreasing },
   // Stack traces and errors found in its logs, grouped (web/src/issues, D375).
   { value: "errors" as const, label: "Errors", icon: Bug },
+  // Only where Workflows is turned on: its durable workflows and their runs (web/src/workflows, D380).
+  { value: "workflows" as const, label: "Workflows", icon: Workflow },
   // Services only: the managed firewall, its matches and exclusions (web/src/router/WafTab, D217).
   { value: "waf" as const, label: "WAF", icon: Shield },
   // Services only: recorded webhooks, replay and compare (web/src/inspector, D210).
@@ -97,14 +100,14 @@ const staticHides = new Set(["shell", "code", "cron", "variables"]);
 /** Parts of a high-availability group (D360) run what their group says: their variables and who may reach them are the database's. */
 const partShows = new Set(["deployments", "data", "files", "metrics", "errors", "shell", "settings"]);
 const web = (r: Resource | undefined) => r?.kind === "service" || r?.kind === "static";
-const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(isPart(r) && !partShows.has(t.value)) && !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r) || r?.kind === "database") && (t.value !== "analytics" || web(r)) && ((t.value !== "waf" && t.value !== "webhooks") || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
+const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(isPart(r) && !partShows.has(t.value)) && !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r) || r?.kind === "database") && (t.value !== "analytics" || web(r)) && ((t.value !== "waf" && t.value !== "webhooks") || r?.kind === "service") && (t.value !== "workflows" || !!r?.config?.workflows) && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
 /** Data: databases only, disabled with the reason until the first deploy. */
 const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
   t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
 
 /** Sections shown inside another tab, so the icon row stays short: the parent's icon stays lit and a switch
  *  at the top of the tab picks the section. Their ids stay tab ids, so links and actions still open them. */
-const parents: Partial<Record<Tab, Tab>> = { access: "router", analytics: "metrics", errors: "metrics", waf: "settings", webhooks: "settings" };
+const parents: Partial<Record<Tab, Tab>> = { access: "router", analytics: "metrics", errors: "metrics", workflows: "metrics", waf: "settings", webhooks: "settings" };
 /** Databases have no Router tab, so their Access sits in Settings. */
 const parentOf = (r: Resource | undefined, t: Tab) => (t === "access" && r?.kind === "database" ? "settings" : parents[t]);
 const sectionLabel: Partial<Record<Tab, string>> = { router: "Rules", metrics: "Usage", settings: "General" };
@@ -224,6 +227,7 @@ export function ServicePanel({
             {current === "access" && <AccessTab envId={envId} resource={r} />}
             {current === "analytics" && <AnalyticsTab envId={envId} resource={r} />}
             {current === "errors" && <ErrorsTab envId={envId} resource={r} />}
+            {current === "workflows" && <WorkflowsTab envId={envId} resource={r} />}
             {current === "waf" && <WafTab envId={envId} resource={r} />}
             {current === "webhooks" && <WebhooksTab envId={envId} resource={r} />}
             {current === "metrics" && <MetricsTab resourceId={r.id} requests={r.kind === "service" || r.kind === "function" || r.kind === "static"} process={r.kind !== "static"} />}

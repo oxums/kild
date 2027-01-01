@@ -25,6 +25,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    fs: { allow: [".."] }, // the SDK of workflows (src/workflows/Empty.tsx)
     proxy: { "/v1": { target, ws: true, changeOrigin } },
   },
   // Source maps are 2/3 of dist and dist is embedded in the binary: off unless KILD_SOURCEMAPS=1.

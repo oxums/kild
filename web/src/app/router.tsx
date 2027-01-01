@@ -13,6 +13,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { projectsQuery, sessionQuery } from "@/api/queries";
 import { parseSearch as parseAuditSearch } from "@/audit/logic";
 import { parseSearch as parseErrorsSearch } from "@/issues/logic";
+import { parseSearch as parseWorkflowsSearch } from "@/workflows/logic";
 import { CanvasPage } from "@/shell/CanvasPage";
 import { AppShell } from "@/shell/AppShell";
 import { afterSignIn } from "@/team/logic";
@@ -312,6 +313,14 @@ export const errorsRoute = createRoute({
   component: lazyRouteComponent(() => import("@/issues/ErrorsPage"), "ErrorsPage"),
 });
 
+/** Durable workflows and their runs (web/src/workflows, D380). run: the open one (notifications link here); start: asks what to start. */
+export const workflowsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/workflows",
+  validateSearch: parseWorkflowsSearch,
+  component: lazyRouteComponent(() => import("@/workflows/WorkflowsPage"), "WorkflowsPage"),
+});
+
 /** Automatic updates of deployed apps (web/src/updates). */
 export const updatesSettingsRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -601,7 +610,7 @@ const routeTree = rootRoute.addChildren([
   joinRoute,
   chatLinkRoute,
   bareRoute.addChildren([sandboxTerminalRoute, serviceTerminalRoute, vmDisplayRoute]),
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentIndexRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, automationsRoute, errorsRoute, cacheSettingsRoute, updatesSettingsRoute, nodesRoute, instancesRoute, mcpRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentIndexRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, automationsRoute, errorsRoute, workflowsRoute, cacheSettingsRoute, updatesSettingsRoute, nodesRoute, instancesRoute, mcpRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
 ]);
 
 export const router = createRouter({

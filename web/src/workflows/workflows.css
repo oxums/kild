@@ -1,0 +1,20 @@
+/* Stretches of time that are drawn shorter than they were. Where they are is the mask of the whole timeline. */
+.k-cut {
+  mask-image: var(--k-cuts);
+  background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--color-tint) 9%, transparent) 0 1px, transparent 1px 5px);
+}
+/* What is still to come: the rest of a sleep, the time until the next try. */
+.k-plan {
+  background: repeating-linear-gradient(90deg, color-mix(in oklab, var(--color-queued) 55%, transparent) 0 3px, transparent 3px 6px);
+  height: 2px;
+}
+.k-busy {
+  animation: k-busy calc(1.6s * var(--k-dur, 1)) ease-in-out infinite;
+}
+@keyframes k-busy {
+  50% { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .k-busy { animation: none; }
+}
+:root[data-motion="reduce"] .k-busy { animation: none; }

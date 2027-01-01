@@ -120,15 +120,15 @@ export function seed(now = Date.now()): MockState {
     { id: "env_sq", projectId: "prj_sidequest", name: "production", protected: false, headRevision: 3, createdAt: iso(9 * day) },
   ];
 
-  const svc = (r: Partial<Resource> & Pick<Resource, "id" | "environmentId" | "kind" | "name" | "icon" | "internalHost" | "position">): Resource => ({
+  const svc = ({ config: own, ...r }: Partial<Resource> & Pick<Resource, "id" | "environmentId" | "kind" | "name" | "icon" | "internalHost" | "position">): Resource => ({
     // "" = automatic (derived from the name), like the server; seeds named like their host are automatic.
     hostname: r.internalHost.replace(/\.internal$/, "") === slugLabel(r.name) ? "" : r.internalHost.replace(/\.internal$/, ""),
     references: [],
     volumes: [],
     ...(r.kind === "service" ? { httpPort: 8080 } : {}), // the server's vars.HTTPPort: no PORT variable, so deploy.service.default_port
     configSchema: schemaOf(r.kind),
-    config:
-      r.kind === "volume"
+    config: {
+      ...(r.kind === "volume"
         ? { sizeBytes: r.sizeBytes ?? 5 * GB }
         : r.kind === "database"
         ? { ...defaultsOf(databaseSchema), memoryLimit: 512 * MB }
@@ -137,7 +137,9 @@ export function seed(now = Date.now()): MockState {
             ...(r.source?.repo ? { repo: r.source.repo, branch: r.source.branch ?? "main" } : {}),
             // A generated domain, the custom one and, for an apex, its www too: several cards show +N (D75).
             ...(r.url ? { domains: mockDomains(r.name, new URL(r.url).host) } : {}),
-          },
+          }),
+      ...own,
+    },
     ...r,
   });
 
@@ -179,12 +181,14 @@ export function seed(now = Date.now()): MockState {
       }),
       svc({
         id: "res_api", environmentId: "env_staging", kind: "service", name: "API", icon: { kind: "svgl", value: "bun" },
+        config: { workflows: true },
         source: { repo: "github.com/example/api", branch: "staging" }, url: "https://api.staging.example.com", internalHost: "api.internal",
         position: { x: 20, y: -120 },
         status: { state: "waiting", deploymentId: "dep_api_3", message: "Waiting for approval", since: iso(40 * min) },
       }),
       svc({
         id: "res_worker", environmentId: "env_staging", kind: "service", name: "Worker", icon: { kind: "lucide", value: "cog" },
+        config: { workflows: true },
         source: { repo: "github.com/example/api", branch: "staging" }, internalHost: "worker.internal",
         position: { x: 40, y: 200 },
         status: { state: "crashed", deploymentId: "dep_worker_2", message: "Exited with code 137 (out of memory)", since: iso(25 * min) },

@@ -5,6 +5,7 @@ import { savedApi } from "@/explorer/saved";
 import { issuesApi } from "@/issues/api";
 import { monitorsApi } from "@/monitors/api";
 import { telemetry } from "@/traces/api";
+import { workflowsApi } from "@/workflows/api";
 import type { AssistantApi } from "./api";
 import type { Mention } from "./mentions";
 
@@ -21,6 +22,7 @@ export const mockMentions: AssistantApi["mentions"] = async ({ q = "", projectId
   if (project && wants("query")) add("query", (await savedApi.list(project).catch(no)).map((s) => ({ id: s.id, name: s.name, query: s.query, range: s.range, environmentId })));
   if (project && wants("error")) add("error", (await issuesApi.list(project, {}).then((p) => p.items, no)).map((i) => ({ id: i.id, name: [i.type, i.message].filter(Boolean).join(": "), environmentId: i.environmentId })));
   if (project && wants("monitor")) add("monitor", (await monitorsApi.list(project).catch(no)).map((m) => ({ id: m.id, name: m.name })));
+  if (project && wants("workflow")) add("workflow", (await workflowsApi.overview(project).then((o) => o.workflows, no)).map((w) => ({ id: w.name, name: w.name, environmentId: w.environmentId, resourceId: w.serviceId, resource: w.serviceName })));
   if (project && wants("trace")) add("trace", (await telemetry.traces(project, {}).catch(no)).map((t) => ({ id: t.traceId, name: t.rootName, summary: `${Math.round(t.durationUs / 1000)} ms` })));
   return found;
 };

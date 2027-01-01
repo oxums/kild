@@ -19,7 +19,7 @@ const baseLabel = (m: Mention) => clip(oneLine(m.name || m.id || m.kind), LABEL_
 
 /** What makes two mentions the same thing. A chart or a query without an id is its query. */
 export const mentionKey = (m: Mention) =>
-  JSON.stringify([m.kind, m.id ?? "", m.kind === "variable" || m.kind === "file" ? [m.environmentId, m.resourceId ?? ""] : "", m.id ? "" : [m.query ?? "", m.range ?? "", m.environmentId ?? "", ...(m.query ? [] : [m.resourceId, m.name])]]);
+  JSON.stringify([m.kind, m.id ?? "", m.kind === "variable" || m.kind === "file" || m.kind === "workflow" ? [m.environmentId, m.resourceId ?? ""] : "", m.id ? "" : [m.query ?? "", m.range ?? "", m.environmentId ?? "", ...(m.query ? [] : [m.resourceId, m.name])]]);
 
 export interface Part {
   text: string;
@@ -122,6 +122,7 @@ export const kindName: Record<MentionKind, string> = {
   trace: "Trace",
   error: "Error",
   monitor: "Monitor",
+  workflow: "Workflow",
 };
 
 /** The headings of the @ menu, in its order: first what the browser knows, so what the server finds later comes below. */
@@ -137,6 +138,7 @@ export const kindGroups: Record<MentionKind, string> = {
   query: "Saved queries",
   error: "Errors",
   monitor: "Monitors",
+  workflow: "Workflows",
   trace: "Traces",
 };
 export const kindOrder = Object.keys(kindGroups) as MentionKind[];
@@ -176,5 +178,7 @@ export function mentionHref(m: Mention, envOf: (projectId: string) => string | u
       return at("errors", { issue: m.id });
     case "monitor":
       return at("monitors", { monitor: m.id, env: m.environmentId });
+    case "workflow": // a run has no service beside it
+      return at("workflows", m.resourceId ? { env: m.environmentId, service: m.resourceId, workflow: m.id } : { run: m.id });
   }
 }

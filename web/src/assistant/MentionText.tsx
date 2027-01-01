@@ -1,6 +1,6 @@
 // A message's text with its mentions as chips: icon, the name it has now, and a link to the thing (Slack and Notion
 // draw a mention from its id, so a rename shows). What was deleted, or is no longer theirs to see, says so.
-import { AtSign, BellRing, Box, Bug, ChartSpline, Copy, ExternalLink, FileCode2, FolderKanban, HardDrive, Layers, LayoutDashboard, TextSearch, Variable, Waypoints, type LucideIcon } from "lucide-react";
+import { AtSign, BellRing, Box, Bug, ChartSpline, Copy, ExternalLink, FileCode2, FolderKanban, HardDrive, Layers, LayoutDashboard, TextSearch, Variable, Waypoints, Workflow, type LucideIcon } from "lucide-react";
 import type { CSSProperties, MouseEvent } from "react";
 import { useProjects } from "@/api/queries";
 import { envHere } from "@/app/last";
@@ -29,6 +29,7 @@ export const kindIcon: Record<MentionKind, LucideIcon> = {
   trace: Waypoints,
   error: Bug,
   monitor: BellRing,
+  workflow: Workflow,
 };
 
 /** What stands for the @: a service's or project's own icon, else the kind's. */

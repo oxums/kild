@@ -87,6 +87,8 @@ describe("mentions", () => {
     expect(href({ kind: "project" })).toBe("/p/prj_1/e/env_9");
     expect(href({ kind: "query", query: "http | rate", range: "1h" })).toBe("/p/prj_1/e/env_9/metrics?q=http%20%7C%20rate&range=1h");
     expect(href({ kind: "metric", id: "dash/p1" })).toBe("/p/prj_1/dashboards/dash");
+    expect(href({ kind: "workflow", id: "run_1" })).toBe("/p/prj_1/workflows?run=run_1");
+    expect(href({ kind: "workflow", id: "sign up", environmentId: "env_1", resourceId: "res_1" })).toBe("/p/prj_1/workflows?env=env_1&service=res_1&workflow=sign%20up");
     expect(href({ kind: "error", id: "iss_1" })).toBe("/p/prj_1/errors?issue=iss_1");
     expect(href({ kind: "trace", id: "abc", gone: true })).toBeUndefined();
     expect(mentionHref({ kind: "service", id: "x" }, env)).toBeUndefined();

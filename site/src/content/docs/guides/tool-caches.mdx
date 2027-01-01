@@ -1,6 +1,6 @@
 ---
 title: Tool caches (npm, Cargo, Gradle, Turborepo and more)
-description: What npm, Cargo, pip, Hex, Gradle, Turborepo and 22 other build tools download or build is kept for the next build, on every build machine, your laptop and other CI, with pull requests kept from poisoning what everyone reads.
+description: What npm, Cargo, pip, Hex, Gradle, Turborepo and 21 other build tools download or build is kept for the next build, on every build machine, your laptop and other CI, with pull requests kept from poisoning what everyone reads.
 sidebar:
   order: 10
 ---
@@ -27,14 +27,13 @@ That is all. The build log then has a step **fill cache folders** before the bui
 | Tool | Mount | What is kept | Shared between projects |
 |---|---|---|---|
 | npm | `/root/.npm` | Downloads | Yes |
-| pnpm | `/root/.local/share/pnpm/store` | Downloads | Yes |
+| pnpm | `/root/.local/share/pnpm/store` | Downloads | No |
 | Yarn | `/usr/local/share/.cache/yarn` or `/root/.yarn/berry/cache` | Downloads | Yes |
 | Bun | `/root/.bun/install/cache` | Downloads | Yes |
 | Deno | `/root/.cache/deno` | Downloads | Yes |
 | Next.js | `/app/.next/cache` | Build output | No |
 | webpack, Babel | `/app/node_modules/.cache` | Build output | No |
-| Cargo | `/usr/local/cargo/registry` and `/usr/local/cargo/git` | Downloads | Yes |
-| Cargo target | `/app/target` (off until you turn it on) | Build output | No |
+| Cargo | `/usr/local/cargo/registry`, `/usr/local/cargo/git` and `/app/target` | Downloads, compiled dependencies | Downloads of the registry |
 | uv | `/root/.cache/uv` | Downloads | Yes |
 | pip | `/root/.cache/pip` | Downloads | Yes |
 | Poetry | `/root/.cache/pypoetry` | Downloads | Yes |
@@ -45,17 +44,53 @@ That is all. The build log then has a step **fill cache folders** before the bui
 | NuGet | `/root/.nuget/packages` | Downloads | Yes |
 | Composer | `/tmp/cache` | Downloads | Yes |
 | Bundler | `/usr/local/bundle/cache` | Downloads | Yes |
-| Mix and Hex | `/root/.hex/packages` | Downloads | Yes |
-| rebar3 | `/root/.cache/rebar3` | Downloads | Yes |
+| Mix and Hex | `/root/.hex/packages`, `/app/deps` and `/app/_build` | Downloads, compiled dependencies | Downloads |
+| rebar3 | `/root/.cache/rebar3` and `/app/_build` | Downloads, compiled dependencies | Downloads |
 | Dart and Flutter | `/root/.pub-cache` | Downloads | Yes |
 
-The folder may be somewhere else, for example in the home of another user: the end of the path counts. A folder is stored under a key made of the tool's lockfiles. When they changed, the newest folder is used and the tool downloads what is new.
+The folder may be somewhere else, for example in the home of another user: the end of the path counts. A folder is stored under a key made of the tool's lockfiles. When they changed, the project's last folder is used and the tool downloads what is new. Without one, the newest folder of another project is used when it is not larger than `toolcache.folders.others_max_bytes`.
 
-Kild keeps a list of what is a cache in each folder and leaves the rest out, above all files with logins such as `credentials.toml`, `hex.config`, `gradle.properties` and `settings.xml`. When a tool wrote a login next to a download, as npm and pip do with some private registries, that entry stays out too, and the tool fetches it again. Packages your own build put in the folder (`mvn install`) stay out as well.
+Kild keeps a list of what is a cache in each folder and leaves the rest out, above all files with logins such as `credentials.toml`, `hex.config`, `gradle.properties` and `settings.xml`. When a tool wrote a login next to a download, as npm and pip do with some private registries, that entry stays out too, and the tool fetches it again. 
+
+**Your own code stays out of what is shared.** What a tool made from a folder, a git repository or an address in your project is not stored: a package in your workspace, a path dependency, a wheel uv built, what `mvn install` put there. pnpm's store and Cargo's git clones cannot be told apart that way, so they are kept for the project alone. Packages of a private registry are downloads like the others: [who can read them](#shared-between-projects).
+
+A filled folder belongs to the user of its mount (`uid=`, `gid=`), so a build as `USER node` can write to it. When a build fails and a folder with `uid=`, `gid=` or `mode=` has files of somebody else in it, Kild repairs the folder (the step **repair cache folders**), and the next build works.
 
 <Aside type="note">
 Railpack does this for npm, pnpm, Yarn, Bun, Next.js, webpack, uv, pip, Cargo, Go's build cache, Gradle, Maven, Composer, Hex and Bundler. NuGet, Deno and Go modules need the line in a Dockerfile.
 </Aside>
+
+## Compiled dependencies
+
+Cargo, Mix and rebar3 compile every dependency from source, which often takes longer than the rest of the build. When you mount their build folder as well, the compiled dependencies are kept too. Your own code is always compiled anew: nothing of it is in the archive.
+
+```dockerfile
+# Rust. target is a cache folder, so copy the program out of it in the same step.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/app/target \
+    cargo build --release --locked && cp target/release/app /app/bin
+
+# Elixir. deps and _build go together, and the release goes somewhere else.
+RUN --mount=type=cache,target=/root/.hex/packages \
+    --mount=type=cache,target=/app/deps \
+    --mount=type=cache,target=/app/_build \
+    mix do deps.get --only prod + release --path /app/rel
+
+# Erlang
+RUN --mount=type=cache,target=/root/.cache/rebar3 \
+    --mount=type=cache,target=/app/_build \
+    rebar3 as prod release -o /app/rel
+```
+
+- **They stay with the service**, and are kept apart by processor and by the Dockerfile (or Railpack's plan), so another compiler or system library starts with an empty folder.
+- **Cargo** checks what it finds itself, so after a change of `Cargo.lock` only what is new is compiled. What is no longer in `Cargo.lock` is not stored, nor is `incremental`.
+- **Mix and rebar3** take a compiled dependency for right without looking at its version. So they get a folder only for the same lockfile and settings (`mix.exs`, `config/*.exs`, `rebar.config`), and only packages from Hex in exactly the locked version. After a change of one of those files all dependencies are compiled once more. With Mix, mount `deps` and `_build` both, or neither is filled.
+- **Name the base image exactly.** When a tag such as `rust:1-slim` gets another C library and the Dockerfile stays the same, Kild does not notice. The tools notice another compiler. Use a tag that does not move or a digest when your dependencies link to libraries of the image, or clear the tool's cache after such a change.
+- **Railpack** mounts Cargo's `target` by itself when the project has one package. For Elixir it keeps the downloads alone.
+
+**sccache or the folder?** The folder is enough for most Rust services. [sccache](#tools-with-a-remote-cache) keeps each compiled crate by itself and shares it between the services and projects of the workspace, so it is worth its setup for several Rust services with the same dependencies, or a `target` over the limit. It also does C and C++.
+
+Maven, sbt, NuGet, npm and the like download packages that are compiled already, so there is nothing more to keep.
 
 ## Tools with a remote cache
 
@@ -68,7 +103,7 @@ Railpack does this for npm, pnpm, Yarn, Bun, Next.js, webpack, uv, pip, Cargo, G
 | Gradle | `/v1/cache/gradle` | an init script with an `HttpBuildCache` |
 | Maven | `/v1/cache/maven` | `MAVEN_OPTS` and a `<server>` in `settings.xml` (needs the build cache extension) |
 | ccache | `/v1/cache/ccache` | `CCACHE_REMOTE_STORAGE` (ccache 4.4+) |
-| sccache | `/v1/cache/sccache` | `SCCACHE_WEBDAV_*` (its WebDAV backend) |
+| sccache (Rust, C, C++) | `/v1/cache/sccache` | `SCCACHE_WEBDAV_*` (its WebDAV backend) |
 | Go | `/v1/cache/go` | `GOCACHEPROG="kild cacheprog"` (Go 1.24+, outside Kild's builds) |
 
 ## What you need
@@ -100,8 +135,9 @@ It counts at once, also for builds that run. Nothing is deleted: what is shared 
 
 - **A pull request reads what is shared and never writes it.** A fork gets nothing.
 - **Workspaces never share.**
-- **Build output in folders is never shared**: `.next/cache`, webpack's cache, Cargo's `target` and Go's build cache stay with their service, and `kild cacheprog` with its project. The results of tools with a remote cache, such as Turborepo and Gradle, are shared.
+- **Build output in folders is never shared**: `.next/cache`, webpack's cache, compiled dependencies and Go's build cache stay with their service, and `kild cacheprog` with its project. The results of tools with a remote cache, such as Turborepo and Gradle, are shared.
 - A project with `toolcache.shared_write = protected` reads only what protected environments of such projects wrote. The other projects can read what it wrote.
+- **A pull request reads the build output of its service too**, such as `.next/cache`. Next.js and webpack can write values of `NEXT_PUBLIC_*` and other build variables into it, so who can open a pull request in the repository can read those. A fork cannot.
 - A project with a build cache component of its own (`toolcache.instance`) shares nothing.
 
 What is shared has a limit of its own, `cache.share_max_bytes` (0: as much as one project may have), and counts against no project's quota. Who manages the workspace can clear it: **Clear for all projects** in a tool's menu, or `kild cache clear-tool npm --shared`.
@@ -163,7 +199,7 @@ Every entry lives in a **scope**. A token says which scopes it reads, in order, 
 | A build from a fork | nothing (no token) | nothing |
 | You, with `kild cache env` | `user-<you>`, then `shared` | `user-<you>` |
 
-So a pull request gets the shared cache's speed but can never change what other builds read, and code from a fork never sees the project's entries. With `toolcache.shared_write = protected`, only builds in protected environments write `shared`; the others write a scope of their own (`env-<id>`) and read `shared`. Asking to write another scope (the `X-Kild-Cache-Scope` header) is refused.
+So a pull request gets the shared cache's speed but can never change what other builds read, and code from a fork never sees the project's entries. With `toolcache.shared_write = protected`, only builds in protected environments write `shared`; the others write a scope of their own (`env-<id>`) and read `shared`, and `--write-shared` is refused, with a token from before as well. Asking to write another scope (the `X-Kild-Cache-Scope` header) is refused.
 
 ## On your laptop or another CI
 
@@ -174,7 +210,7 @@ kild cache env turbo --shell fish | source
 kild cache env bazel > ~/.bazelrc.kild   # tools that read a file print the file
 ```
 
-`kild cache env` asks for a token (default lifetime `toolcache.token.lifetime`, `--ttl 7d` for another) that reads your own scope, then the shared one, and writes your own. `--read-only` writes nothing. `--write-shared` writes the shared scope, for a trusted CI runner of your default branch; it needs deploy rights. **Set up** on the Tool caches screen shows the same output with a copy button. The token goes in the tool's settings as a bearer token, or as the password with any user name.
+`kild cache env` asks for a token (default lifetime `toolcache.token.lifetime`, `--ttl 7d` for another) that reads your own scope, then the shared one, and writes your own. `--read-only` writes nothing. `--write-shared` writes the shared scope, for a trusted CI runner of your default branch; it needs deploy rights. With `kild cache run` that stores everything the tool has in its folder on that machine, also from other work, so use it on a runner and not on your laptop. **Set up** on the Tool caches screen shows the same output with a copy button. The token goes in the tool's settings as a bearer token, or as the password with any user name.
 
 ### Tools that keep a folder
 
@@ -205,7 +241,8 @@ Without the variables, or when Kild can't be reached, it is a plain local cache 
 | `toolcache.blob.max_bytes` | 2 GiB | A larger upload is refused before its body is read. |
 | `toolcache.prune.interval` | 1 hour | How often every project is pruned. |
 | `cache.share_max_bytes` | as one project | The limit of what the projects of a workspace share. |
-| `toolcache.folders.max_bytes`, `.max_files` | 2 GiB, 300 000 | A larger folder is not kept. |
+| `toolcache.folders.max_bytes`, `.max_files` | 2 GiB, 300 000 | Of more downloads only the newest are kept. Build output and compiled dependencies over it are not kept at all. |
+| `toolcache.folders.others_max_bytes` | 256 MiB | The largest archive of another project that a folder begins with. 0: never with another project's. |
 | `toolcache.folders.fill_timeout`, `.keep_timeout` | 1 minute each | The longest a build waits for its folders. |
 | `toolcache.folders.refresh` | 1 day | Build output, and a folder without a lockfile, are stored again after this long. A folder that could not be kept is not tried again before that. |
 
@@ -223,7 +260,12 @@ The build log says why, in the steps **fill cache folders** and **keep cache fol
 | `nothing kept yet` | The first build with this tool | Nothing: this build fills it. |
 | `already on this machine` | The folder is still there from the build before | Nothing: this is the fastest case. |
 | `the build left nothing in it` | The tool has its folder somewhere else in this image | Mount the folder the tool uses: `npm config get cache`, `pnpm store path`, `yarn cache dir`. |
-| `the folder is over the limit (toolcache.folders.max_bytes, toolcache.folders.max_files)` | It holds too much | Raise the setting, or clean the folder in the build. |
+| `the folder is over the limit (toolcache.folders.max_bytes, toolcache.folders.max_files)` | It holds too much build output | Raise the setting, or clean the folder in the build. For Rust, see [sccache](#compiled-dependencies). |
+| `Only the newest in it: all of it is over the limit` | It holds too many downloads | Nothing: the tool downloads the rest. Raise the setting to keep all. |
+| `it took longer than 1m0s` | The folder is large or the store is slow | Raise the setting it names, or mount less. It is tried again after `toolcache.folders.refresh`. |
+| `there was no time left` | The folders before it took all the time | Nothing: the next build tries it. Raise `toolcache.folders.keep_timeout` when it stays. |
+| `belonged to another user` | A step as root wrote into a folder of another user | Nothing: it is repaired. Give both steps the same user to avoid it. |
+| `Permission denied` in a folder without `uid=` | The step runs as another user than root and its mount does not say so | Add the user to the mount: `--mount=type=cache,target=/home/node/.npm,uid=1000,gid=1000`. |
 | `this machine's disk has too little room for it` | The build machine has less than three times the archive free | Free some disk, for example with **Prune** in Build cache. |
 | `the archive is damaged or was not made by Kild` | An upload broke, or somebody wrote something else there | Nothing: the build goes on, and the next one replaces it. To be sure, clear the tool's cache. |
 | `Tool caches skipped: fork pull requests get no tool cache…` | The code is from a fork | Nothing: a fork must not read or change your cache. |

@@ -145,7 +145,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 3 | `sleeppause` (D466) | A sleeping service is frozen instead of stopped, where its container backend can | nothing; protocol numbers next to `swap` |
 | 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
 | 3 | `fx` (D457) | Coding tasks are done by fx (fx.sh) where the image has it, on the task's own model through a gateway in Kild | nothing |
-| 3 | `cachetools` (D470, D471) | 20 more tools in Tool caches, each with its logo, and one cache for the projects of a workspace | nothing |
+| 3 | `cachetools` (D470, D471, D479, D480) | 19 more tools in Tool caches, each with its logo, and one cache for the projects of a workspace | nothing |
 | 3 | `couchdb` (D385) | CouchDB holds the system database; the server works on a copy | every other package, so the tables are settled |
 
 **Why this order.** Wave 1 is what most installations use or what blocks nothing, and it stays out of `core/deploy`, where the `kubernetes` builder is working at the time of writing. Wave 2 holds the three packages that change how deployments and volumes behave, and `peers-auth`, which the owner asked for while `peers` was being built and which shares no file with them. Wave 3 widens what works by then, and ends with the feature whose value is the least certain. docs/17 marks error SDKs "later"; they are planned here as `issues2` so that they can be left out without touching anything else.
@@ -2810,9 +2810,9 @@ And while it was built, with a picture of the message field of the Coding page:
 
 **Depends on** nothing.
 
-#### `cachetools`: more build tools, and one cache for all projects (D470, D471)
+#### `cachetools`: more build tools, and one cache for all projects (D470, D471, D479, D480)
 
-**State.** Built 2026-12-31. All 16 tools of the CI job installed a second time from what was kept, and an emptied folder came back in a build with a real BuildKit, as root and as another user (CI runs 53000304775 and 52997825359).
+**State.** Built 2026-12-31. All 16 tools of the CI job installed a second time from what was kept, and an emptied folder came back in a build with a real BuildKit, as root and as another user (CI runs 53000304775 and 52997825359). On 2027-01-01 a review found that own code could reach other projects, and that a folder packed by root was of no use to another user (proved by CI run 53154209258). Both are fixed, and Cargo, Mix and rebar3 keep compiled dependencies.
 
 **Scope.** Tool caches knew eight tools, all with a remote cache protocol. People who build web services mostly use tools that have none: npm, Cargo, Hex. They keep a folder. Kild's builds already mount such folders, so a second build of the same branch on the same machine is fast. A new branch, a pull request, another build machine and a machine after a clean-up start with an empty one. That is what this package fills. Out: a cache for tools that no build of a web service runs.
 
@@ -2824,7 +2824,9 @@ And while it was built, with a picture of the message field of the Coding page:
 | pnpm, Yarn, Bun, Deno | The store or cache of downloads | pnpm's `projects` (links to folders of one machine), Deno's compiled files, Bun's git clones, and what each tool wrote about a download when its address has a login |
 | Next.js, webpack | `.next/cache`, `node_modules/.cache` | Nothing. For the one service alone [ct-next] |
 | Cargo | `registry/index`, `registry/cache`, `git/db` | `credentials.toml`, unpacked sources (made again quickly), `FETCH_HEAD`, which has the address with a login in it [ct-cargo] |
-| Cargo target | `target` | `incremental`. Off by default: often gigabytes |
+| Cargo, compiled | Of `target`: `.fingerprint`, `build` and `deps` of crates in `Cargo.lock` that have a source [ct-rust-cache] | The project's own crates and path dependencies, programs, `incremental`, crates that left the lockfile |
+| Mix, compiled | `_build/<env>/lib/<app>` and `deps/<app>` of Hex packages in the version of `mix.lock` | The project's own applications, path and git dependencies, `consolidated` |
+| rebar3, compiled | `_build/default/lib/<app>` of Hex packages in the version of `rebar.lock`, and the `.dag` that names the compiler | The project's applications, git and `_checkouts`, releases |
 | uv, pip, Poetry | Downloads and the index | Each answer that was stored with an `Authorization` header [ct-pip]; uv's `git-v*`, wheels of a URL or a path, and environments [ct-uv] |
 | Go | `cache/download`, and the build cache for the one service | Unpacked modules (made again quickly) |
 | Gradle, Maven, sbt | `modules-*` and `wrapper/dists`; `repository`; coursier's `v1` | `gradle.properties`, `init.d`, `settings.xml`, `~/.sbt` with its credentials, lock files. Of Maven what `mvn install` put there: it is the project's own, and `_remote.repositories` says so |
@@ -2832,12 +2834,49 @@ And while it was built, with a picture of the message field of the Coding page:
 | Mix and Hex, rebar3 | `packages`; `hex` | `hex.config`, which has the keys [ct-hex]; `~/.config/rebar3/hex.config` |
 | moon | Its remote cache over HTTP, the same paths as Bazel's [ct-moon] | |
 
+**Whose packages are whose (D480).** What a project made itself must not reach another project under the same name. For each row, read in the tool's source, where its own packages lie and what Kild does:
+
+| Tool | A folder, git, or an address in the project | Private registry |
+|---|---|---|
+| npm | The index has `pacote:` keys for what was packed here, `make-fetch-happen:` for what came over HTTP. Only the second and the content it names are kept | As the public one |
+| pnpm | One store for all, and `index.db` does not say from where. The folder is kept for the project alone | The same |
+| Yarn 1 | `.yarn-metadata.json` has the address. Kept is what has a registry's `/-/` in it | As the public one |
+| Yarn 2+ | The name of the zip has the protocol. Kept is `-npm-` | As the public one |
+| Bun | `@G@`, `@GH@`, `@T@` and `*.git`. Left out | As the public one |
+| Deno | Nothing of a folder is in the cache | As the public one |
+| Cargo | A registry in a folder has no host before its `-`: left out. Clones of git: for the project alone | As the public one |
+| uv | `wheels-v*/url`, `path` and `git-v*` are left out. An unpacked wheel in `archive-v*` is kept only when one of an index leads to it. An index in a folder has `.rev` in place of `.http`: left out | As the public one |
+| pip | Kept are answers over HTTP. `wheels`, which has what was built here, is not | As the public one |
+| Poetry | Kept are files that `poetry.lock` lists under an index | As the public one |
+| Go | A `replace` with a folder is not in the cache. `cache/vcs` is left out. A module that was fetched straight from git looks as one from a proxy | Cannot be told: shared |
+| Gradle, sbt | A repository in a folder is read in place. Ivy's folder mixes them: for the project alone | As the public one |
+| Maven | `mvn install` leaves `>=` in `_remote.repositories`, Gradle's `publishToMavenLocal` no such file: left out. With a `file:` or `${basedir}` repository in the `pom.xml`: for the project alone | As the public one |
+| NuGet | `.nupkg.metadata` has the source. Kept is `http` | As the public one |
+| Composer | Kept are packages with a `notification-url` and an archive over HTTP in the lockfile | Kept when the registry has one |
+| Bundler | Kept are the gems that `Gemfile.lock` has under rubygems.org alone | Left out |
+| Hex, rebar3, Dart | The folders have packages of a registry only | As the public one |
+
+Packages of a private registry are what D471 and its setting say: whoever can deploy in one project can read what the others cached.
+
+**Compiled dependencies (D479).** The rule: never a stale program.
+
+- **Own code is never in the archive**, so the tool has nothing of it to take for right. A rollback to an older commit compiles it like any other commit.
+- **Cargo** compares each crate with its fingerprint: compiler, flags, features, profile, and the fingerprints of its dependencies [ct-fingerprint]. So an older archive may fill the folder. The `.d` files name the version of the source, and by that what left the lockfile is found. Cargo has another folder layout since 1.100; both are known.
+- **Mix** decides with the manifest of a dependency. Up to 1.19 it looks whether `.mix/compile.fetch` is there (1.16: how old it is) and never at the version of what is compiled [ct-mix]. So only the same lockfile, `mix.exs` and `config/*.exs` count, only a folder that was empty for them is packed, and `deps` and `_build` go together: with one of the two alone Mix would compile against, or skip, something else.
+- **rebar3** does not compile a dependency that has a valid `.app` [ct-rebar]. The same rule, with `rebar.config` in the key.
+- **The name of the archive** has the processor and the recipe: the Dockerfile with the bases it names, or the plan of Railpack or Nixpacks. Toolchain, target and libc come from there. The digest of a base is not asked for: the builder would send a request to any host a Dockerfile names. The compiler is checked by the tools themselves. What is left is a C library that changes behind the same tag; the guide says so.
+- **No other row gets compiled output.** Maven, sbt and NuGet download compiled packages, and `obj` and `target` have the project's code in them. Dart compiles the whole program at once. Gradle has its remote cache for that. Of a wheel uv and pip build from source the first is kept (`sdists-v*`), the second is not, as pip does not write from where it came.
+- **Railpack** has `cargo_target` and it is filled like any mount. For Elixir it compiles into a layer and has no such folder.
+
 **Left out, and why.** Vite: a build does not use its cache. TypeScript, ESLint, Jest, Vitest, golangci-lint, Playwright's browsers: not a part of building a service. Metro and React Native: no web service. Kotlin and Clojure have no row as Gradle's and Maven's are theirs. Pants, Buck2 and sbt 2: their remote cache is gRPC only. Lage and Rush: no plain HTTP cache of their own [ct-rush]. Swift: its folder is git clones, whose addresses can hold a login. Zig, Haskell: few services.
 
 **Engineering.**
 
 - **The builder fills, not the build.** The first plan was a script in the build with a secret mount. It would need a shell, `curl` and `tar` in every image, and a token that every step can read. Instead the builder runs a step of its own before and after the build, with the same cache mounts (`BUILDKIT_CACHE_MOUNT_NS` and the mount's id) and `--network=none`, and does the transfer itself.
 - **Which mounts.** Read from the Dockerfile before the build (`RUN --mount=type=cache`), or from Railpack's plan. A mount with a variable in its name is left alone. Its end decides the tool, the longest one wins.
+- **Whose files.** An archive has no owners. What is unpacked belongs to who owns the folder, and is open to group and others when the folder is: root packs, and `node` can write. When a build fails, its mounts with a user are looked at, and files of somebody else in them are given to the owner. So a folder that is wrong costs one build.
+- **Too large.** Of downloads the newest whole packages are kept until the limits. Build output is kept whole or not at all.
+- **Which older archive.** The project's own last one first. Another project's only up to `toolcache.folders.others_max_bytes`, as most of it would be unpacked for nothing, and only while it has none of its own. So that is all a project ever takes over from others.
 - **Empty only.** A folder with something in it is never touched. What is in it is as good as the archive, and newer.
 - **Logins.** The list of what is kept leaves the login files out. It is not enough: npm, uv, pip and Poetry store a request's `Authorization` header with an answer that varies by it, and others write down the address they fetched from, with the login in it. So the files a tool writes about its downloads are read, and one with either in it stays out. What is in a package is never touched, as a missing file there would break a build.
 - **Stored** when the build is done and the exact key is missing. Build output, and a folder that no lockfile describes, are stored again after `toolcache.folders.refresh`. A failed save is a line in the log, and is not tried again for as long, or every build would pack a folder that is too large.
@@ -2846,7 +2885,7 @@ And while it was built, with a picture of the message field of the Coding page:
 - **A project with a store of its own** shares nothing: nobody would find or prune it there.
 - **Other build machines** ask the server, which adds the token. It never goes there.
 
-**Settings.** `toolcache.<tool>.enabled` for each; `toolcache.folders.max_bytes` 2 GiB, `.max_files` 300 000, `.fill_timeout` and `.keep_timeout` 1 min, `.refresh` 24 h; `cache.share_projects` on; `cache.share_max_bytes` 0 (as one project); `ui.cache.tool_logos` 8.
+**Settings.** `toolcache.<tool>.enabled` for each; `toolcache.folders.max_bytes` 2 GiB, `.max_files` 300 000, `.others_max_bytes` 256 MiB, `.fill_timeout` and `.keep_timeout` 1 min, `.refresh` 24 h; `cache.share_projects` on; `cache.share_max_bytes` 0 (as one project); `ui.cache.tool_logos` 8.
 
 **Edge cases.**
 
@@ -2868,6 +2907,13 @@ And while it was built, with a picture of the message field of the Coding page:
 16. A package that the project itself made lies between the downloads (`mvn install`). Pins `TestOwnPackagesStayOut`.
 17. Functions' own cache mounts. Pins `TestKeeper`.
 18. A tool that has its folder elsewhere than the home directory says (Yarn as root, Composer, Java). Pins `TestOutsideVars`.
+
+19. Root packs and another user unpacks, and a folder that has another user's files already. Pins `TestFoldersOfABuild`.
+20. What a project made itself lies among the downloads, for each tool. Pins `pick_test.go`.
+21. Own code, a path dependency, a dependency's version or setting changes, and a rollback, each on an empty machine. Pins `TestRealTools` with `cargo-compiled`, `mix-compiled`, `rebar3-compiled` and the older versions of the first two.
+22. One of the two folders of Mix is there and the other is empty. Pins `TestKeeper`.
+23. A project becomes protected while tokens from before are in use. Pins `TestOnlyProtectedBuildsWriteTheProtectedPart`, `TestProtectedSharedCacheGivesNoWriter`.
+24. The last project of a workspace is deleted. Pins `TestPruneOfAnEmptyWorkspace`.
 
 **Proof.** CI jobs `toolcaches` (the real tools) and `linux root` (`TestFoldersOfABuild`); the parity item `toolcache.shared`.
 
@@ -3240,6 +3286,10 @@ And while it was built, with a picture of the message field of the Coding page:
 | [ct-uv] | Opened | uv, `crates/uv-cache/src/lib.rs`; docs.astral.sh/uv/concepts/cache |
 | [ct-hex] | Opened | Hex, `lib/hex/state.ex`; rebar3, `rebar_dir.erl` and `rebar_packages.erl` |
 | [ct-moon] | Opened | moonrepo.dev/docs/guides/remote-cache |
+| [ct-rust-cache] | Opened 2027-01-01 | What of `target` is worth keeping: github.com/Swatinem/rust-cache, README "Cache Details" and `src/cleanup.ts` |
+| [ct-fingerprint] | Opened 2027-01-01 | Cargo, `src/cargo/core/compiler/fingerprint/mod.rs`; the folder: doc.rust-lang.org/cargo/reference/build-cache.html |
+| [ct-mix] | Opened 2027-01-01 | Mix 1.16 to 1.20, `lib/mix/lib/mix/dep/loader.ex` and `lib/mix/lib/mix/tasks/deps.loadpaths.ex` |
+| [ct-rebar] | Opened 2027-01-01 | rebar3, `rebar_app_discover.erl`, `rebar_prv_compile.erl`, `rebar_compiler_dag.erl` |
 | [ct-rush] | Opened | rushjs.io/pages/maintainer/build_cache |
 | [ct-nng] | Opened | nngroup.com/articles/progressive-disclosure |
 

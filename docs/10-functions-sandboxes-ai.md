@@ -301,7 +301,7 @@ A **coding workspace** is a sandbox created from a template image with coding-ag
 - git credentials issued as short-lived tokens by the source provider;
 - Kild's MCP server pre-configured with a token scoped to that one project;
 - the web terminal, the SSH gateway and remote-editor access;
-- an egress allow-list limited by default to the git host and package registries, with a question to you, or first to a model, for any other host (D386, D387);
+- an egress allow-list limited by default to the git host and package registries, with a question to you, or first to a model, for any other host (D386, D387), which an automation asks for a limited time (D486);
 - the user's own model credentials, stored sealed and injected at run time;
 - idle sleep through sandbox pause, and a spend limit.
 
@@ -309,7 +309,7 @@ A **coding workspace** is a sandbox created from a template image with coding-ag
 
 **Triggers**: manual; from the assistant's "Fix it"; on an alert; on a schedule. Issue-label triggers can follow.
 
-**Automations** (P4) combine a trigger, a prompt and a workspace template, for example "when a deployment fails, investigate and open a fix". Built in D354 (`core/automations`): an event of the project, a schedule or a signed request starts a headless coding task that opens a pull request, as a person whose rights are checked at every run, with a monthly budget. Its sandbox reaches only `coding.egress.allow`, and changes to files in `coding.protected_paths` wait for a click.
+**Automations** (P4) combine a trigger, a prompt and a workspace template, for example "when a deployment fails, investigate and open a fix". Built in D354 (`core/automations`): an event of the project, a schedule or a signed request starts a headless coding task that opens a pull request, as a person whose rights are checked at every run, with a monthly budget. Its sandbox reaches only `coding.egress.allow` and what somebody allows for the run (D486), and changes to files in `coding.protected_paths` wait for a click.
 
 ### As built in P3 (D105 to D108)
 

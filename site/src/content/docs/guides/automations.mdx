@@ -105,7 +105,7 @@ Log lines, alert texts and request bodies can be written by strangers, and a str
 
 - The event reaches the agent as quoted data, with your project's secrets masked, apart from your prompt.
 - The sandbox holds no variables of your project and no key of the forge or the model. Kild's server asks the model, and Kild's server opens the pull request.
-- The sandbox reaches only the hosts in **Hosts coding sandboxes reach** (`coding.egress.allow`): the forges and the package registries of most languages, plus your repository's own host. If a command needs another one, the transcript names the host and the setting. Nobody is asked, as in a [task that you start](/guides/coding-tasks/#when-it-needs-another-host).
+- The sandbox reaches only the hosts in **Hosts coding sandboxes reach** (`coding.egress.allow`): the forges and the package registries of most languages, plus your repository's own host. If a command needs another one, the run [asks you](#a-run-that-needs-your-ok), and does without it when nobody answers.
 - Files that run in CI, and Kild's own project file, are in `coding.protected_paths`. When an automation changes one, nothing opens until a person has read the change and pressed **Open pull request**. Your CI also runs other code of the repository, such as the scripts in `package.json`: add those files to the list when the CI of a pull request can reach secrets.
 - Pull requests from forks start nothing: not their previews, not what a scan finds in their images, and not a message of your forge about one that a script sends to an incoming address (GitHub, Gitea, Forgejo, GitLab and Bitbucket).
 
@@ -114,6 +114,28 @@ Read these pull requests as you would a stranger's. Two paths stay open to an ag
 </Aside>
 
 `coding.egress.enforce` decides which sandboxes the list applies to: those of every coding task (the default), those of automations, or none.
+
+## A run that needs your OK
+
+A run that says **Needs your OK** wants to reach a host that is not on the list. You get a notification. Click the run: the question stands in its transcript, with the command that needs it.
+
+| Answer | What it does |
+|---|---|
+| **Allow** | This run reaches that host, and the next one asks again |
+| **Don't allow** | The agent does without it |
+| **Always for this project**, behind the arrow | Every run reaches it from now on. Only instance admins have this choice |
+| Nothing | After 30 minutes (`coding.access.wait`) the agent does without it, and asks no more in this run |
+
+From a terminal, `kild automations runs` says which task asks:
+
+```sh
+kild agent task access code_…                    # what it asks for
+kild agent task allow code_… npm.example.com
+```
+
+While it waits, the next run waits too. After two minutes the agent rests: its time stops, and other tasks can work. When you answer, Kild checks once more that the budget is not used up and that whoever it runs as still has the rights. What somebody changed in the automation meanwhile counts from the next run on.
+
+If nobody should be asked, set `coding.access.wait` to 0. Or [let a model decide](/guides/coding-tasks/#let-a-model-decide-first): what it does not allow is then not allowed. The budget counts what it costs.
 
 ## A change that waits for you
 
@@ -167,7 +189,7 @@ These appear on top of the page, and after "It cannot be turned on yet" or "It c
 | **Coding tasks are turned off here** | Automations start coding tasks, and those have a switch of their own | An instance admin turns on `coding.enabled` in Settings › Coding tasks |
 | **No model provider is set up** | There is no model to ask, or its provider is off | Add one in Settings › AI › Providers |
 | **No source provider here can open pull requests** | GitHub is not connected | [Connect GitHub](/guides/github-app/) |
-| **Kild knows no price for the model coding tasks ask** | Without a price the budget cannot hold | Set one in Settings › AI › Spend › Prices, or choose another model |
+| **Kild knows no price for the model coding tasks ask**, or **… that decides about hosts** | Without a price the budget cannot hold | Set one in Settings › AI › Spend › Prices, or choose another model |
 | **This project already has an automation named …** | The name is how the project file finds it | Choose another name |
 | **This project has … automations, the most automations.max_per_project allows** | The limit is reached | Delete one, or raise the setting |
 | **Someone changed it since you opened it** | Two people edited it. Nothing of yours was saved | Open it again, then repeat your change |
@@ -193,7 +215,7 @@ These appear on top of the page, and after "It cannot be turned on yet" or "It c
 | **git clone of … failed** | The repository or base branch does not exist, or the image has no git | Check the name. If you set an image, use one with git |
 | **could not issue clone credentials for …** | The GitHub App is not installed on that repository | Add the repository to the App's installation on GitHub |
 | **the setup command … failed with exit …** | The command that prepares the checkout ended with an error. Its last lines follow | Run it in a sandbox with the same image. Change it under **Advanced**, or in `coding.setup` |
-| **this sandbox may not reach …** | The host is not in `coding.egress.allow` | If the build really needs it, an instance admin adds it in **Settings › Coding tasks › Hosts coding sandboxes reach**. A pasted link works |
+| **Not allowed …**, **this sandbox may not reach …** | The host is not in `coding.egress.allow`, and nobody allowed it. Click the line for the reason | If the build really needs it, an instance admin adds it in **Settings › Coding tasks › Hosts coding sandboxes reach**. A pasted link works. Each reason is in [Coding tasks](/guides/coding-tasks/#it-asks-for-a-host) |
 | **the sandbox did not start** | The text after it says why, often memory or disk | `kild doctor` on the server |
 | **Stopped at its time limit** | The run took longer than `automations.run.timeout` | Ask for less at once, or raise the setting |
 | **used … of its … for this month … Its work so far is kept** | The budget ended in the middle | Read the change, then open it or drop it. Raise the budget for the next run |
@@ -206,6 +228,7 @@ These appear on top of the page, and after "It cannot be turned on yet" or "It c
 ### It runs, and does not do what you want
 
 - **Nothing to change**: the agent found nothing to fix. The transcript says what it looked at. A prompt that names the files, the command that must pass and what to leave alone helps most.
+- **Needs your OK**, and nobody knew: the notification goes to whoever the automation runs as. They may have muted **Coding task needs your OK** in **Settings › Notifications**. To tell a team, add a channel of the project there.
 - **Waits for you**: it changed a file in `coding.protected_paths`. Read the change and press **Open pull request**, or run `kild agent task release code_…`. The sandbox that holds it is deleted after `sandbox.paused_retention`; after that the change can only be dropped.
 - **The run is already over (done)** when you stop it: the pull request opened a moment before. Close it on the forge.
 

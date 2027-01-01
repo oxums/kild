@@ -88,6 +88,7 @@ The sandbox reaches the package registries of most languages, the forges and you
 
 After your answer the agent runs the command again by itself. Allowed is that one name with every page on it, not the names below it, and only while it leads to a public address.
 
+- **You need not watch.** When a question has waited for 30 seconds (`coding.access.notify_after`), you get a notification that leads to it. To get none, mute **Coding task needs your OK** under **Settings › Notifications › Muted events**.
 - **With the keyboard:** `↑` in the empty field goes to the question. There `Enter` allows and `Esc` does not.
 - **Take your time.** After two minutes (`coding.access.hold`) the agent rests, so that another task can work. Your answer sets it to work again, also tomorrow, with a new time limit.
 - **Say something else instead**, and the agent reads that. The question is closed.
@@ -124,6 +125,14 @@ A model can be fooled. It reads the command and the task, and a stranger may hav
 
 **What the model should know** is a text for it: which companies you work with, or what it must leave to you. It can make the model stricter. It cannot let it decide about more.
 
+### When an automation asks
+
+The task of an [automation](/guides/automations/) asks too, but perhaps nobody is there. So its question has an end: after 30 minutes (`coding.access.wait`) the answer is no, the agent goes on without the host, and it asks no more in that run. The card shows until when it waits. The notification goes to whoever the automation runs as; anyone who may edit the environment can answer.
+
+With `coding.access.mode` set to `model`, nobody is asked at all. What the model does not allow is not allowed, and neither is what a model is not asked about. The reason stands in the run.
+
+For a host that it needs every time, put it on the list, or press **Always for this project** once.
+
 ### Change what tasks reach
 
 | Setting | What it does | Default |
@@ -134,6 +143,8 @@ A model can be fooled. It reads the command and the task, and a stranger may hav
 | `coding.access.max` | For how many hosts one task may ask | 10 |
 | `coding.access.listed_max` | How many hosts open without a question for a running task, because somebody put them on the list meanwhile | 100 |
 | `coding.access.hold` | How long the agent stays ready while it asks | 2 minutes |
+| `coding.access.notify_after` | After how long you are told of a question | 30 seconds |
+| `coding.access.wait` | How long the question of an automation waits. 0: nobody is asked | 30 minutes |
 | `coding.access.lookup_timeout` | How long Kild looks up the addresses of a host | 5 seconds |
 | `coding.access.label_max` | The longest part of a name between two dots | 40 |
 | `ui.coding.answer_delay` | How long a new question takes no click, since it comes while you type | 0.5 seconds |
@@ -337,6 +348,16 @@ And these:
 | **this sandbox may not reach …, and this task has asked for … hosts already, as many as it may (coding.access.max)** | Some builds name very many hosts | Put them on the list, or raise the setting |
 | **this sandbox may not reach …. The list has that by now, but this task has opened … hosts from it already, as many as it may (coding.access.listed_max)** | A wildcard on the list stands for very many hosts | Start a new task, which has the whole list, or raise the setting |
 | **Coding sandboxes reach only the hosts of a list, and the network component … cannot limit what a sandbox reaches, so this one was not started with an open network. …** | The machine uses another network component than `net/bridge` | Use `net/bridge`, or `kild config set coding.egress.enforce automations` |
+
+In a task of an automation:
+
+| You see | Why | Fix |
+|---|---|---|
+| **Nobody answered in time (coding.access.wait).** | The question waited for 30 minutes | If it needs the host every time, put it on the list. Or raise `coding.access.wait` |
+| **this sandbox may not reach …, and nobody is there to allow it** | An earlier question of this run had no answer, so it asks no more | The same |
+| **… is denied already: … To let the next run reach it, add it to coding.egress.allow** | You answered when the run had gone on without it | As it says |
+| **Kild stopped while a model looked at it.** | Kild restarted at that moment | Press **Run now** |
+| One of the reasons below, as the answer | A model decides here, and what it does not allow is not allowed | Put the host on the list, or set `coding.access.mode` to `ask` for this project |
 
 ### A model decides, and I am asked all the same
 

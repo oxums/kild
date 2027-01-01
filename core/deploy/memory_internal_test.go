@@ -423,11 +423,19 @@ func TestOneBackendHangs(t *testing.T) {
 	}
 	hang("b")
 	gone, stop := context.WithCancel(t.Context())
-	time.AfterFunc(50*time.Millisecond, stop)
+	delete(e.press.uses, "a")
+	go func() { // until a has answered
+		for in := false; !in; time.Sleep(time.Millisecond) {
+			e.press.mu.Lock()
+			_, in = e.press.uses["a"]
+			e.press.mu.Unlock()
+		}
+		stop()
+	}()
 	if s := look(gone, "nobody waits for b any more", true, false); s[1].Stall != 50 {
 		t.Errorf("that is no reason to forget it: %+v", s[1])
 	}
-	late, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	late, stop := context.WithTimeout(t.Context(), time.Second)
 	defer stop()
 	if s := look(late, "b hangs", true, false); s[1].Gain != 1<<30 || s[1].Stall != 0 || s[1].AtLimit || !s[1].Fixed || s[0].Gain != 1<<30 {
 		t.Errorf("%+v", s)

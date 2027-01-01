@@ -259,7 +259,7 @@ func TestTailnetIsAskedRarely(t *testing.T) {
 	}
 	r.advance(15 * time.Second)
 	r.s.Listener(r.ctx)
-	eventually(t, "it is asked again", func() bool { return asked() == 2 })
+	eventually(t, "it is asked again, and has answered", func() bool { return asked() == 2 && !r.s.tailnetDue() })
 	if r.s.ReadTailnet(r.ctx); asked() != 3 {
 		t.Error("somebody waits for what it says now, and it is not asked")
 	}

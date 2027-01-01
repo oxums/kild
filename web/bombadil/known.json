@@ -1,6 +1,1 @@
-{
-  "nothingJumps on /settings section “": "about ten cards of the settings page grow when their data comes; it needs their last height remembered",
-  "nothingJumps on /settings div “": "the same cards",
-  "nothingJumps on /p/prj_/e/env_ div “Backups": "cards above it in the service panel load one after the other",
-  "nothingJumps on /p/prj_/e/env_ div “Build logs": "the replicas and the rollout in a deployment's sheet come after the rest"
-}
+{}

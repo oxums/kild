@@ -336,7 +336,7 @@ func (st *state) comment(ctx context.Context, full string, r *sourcev1.ReportSta
 	if err := forge.Paginate(ctx, st.api, forge.Call{Method: http.MethodGet, Path: rp(full, "/issues/"+n+"/comments"), What: "list comments of " + full + "#" + n},
 		func(p *[]comment) bool {
 			for _, c := range *p {
-				if strings.Contains(c.Body, forge.CommentMarker) && (me.Login == "" || c.User.Login == me.Login) {
+				if strings.HasPrefix(c.Body, forge.CommentMarker) && (me.Login == "" || c.User.Login == me.Login) {
 					mine = c.ID
 					return false
 				}

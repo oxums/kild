@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/spf13/cobra"
 )
@@ -315,10 +316,10 @@ func (p *logPrinter) print(l *logLine) {
 }
 
 // sanitize drops control characters (escape sequences in a log line must not
-// drive the terminal), keeping tabs.
+// drive the terminal, nor direction marks reorder the line), keeping tabs.
 func sanitize(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r == '\t' || (r >= 0x20 && r != 0x7f && (r < 0x80 || r > 0x9f)) {
+		if r == '\t' || (r >= 0x20 && r != 0x7f && (r < 0x80 || r > 0x9f) && !unicode.Is(unicode.Bidi_Control, r)) {
 			return r
 		}
 		return -1

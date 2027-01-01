@@ -52,7 +52,7 @@ export function parseDotenv(text: string): { vars: Record<string, string>; error
         i = j;
         continue;
       }
-      value = acc.slice(0, close).replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+      value = acc.slice(0, close).replace(/\\([n"\\])/g, (_, c: string) => (c === "n" ? "\n" : c));
       i = j;
     } else if (rest.startsWith("'")) {
       const close = rest.indexOf("'", 1);

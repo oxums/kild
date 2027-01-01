@@ -517,7 +517,7 @@ func (s *source) prComment(ctx context.Context, st *state, rr repoRef, r *source
 	if err := paginate(st, call{method: http.MethodGet, path: rr.path("/issues/" + n + "/comments"), what: "list comments of " + rr.full() + "#" + n, perm: "pull_requests: read"}, send,
 		func(p *[]comment) bool {
 			for _, c := range *p {
-				if strings.Contains(c.Body, commentMarker) && (bot == "" || strings.EqualFold(c.User.Login, bot)) {
+				if strings.HasPrefix(c.Body, commentMarker) && (bot == "" || strings.EqualFold(c.User.Login, bot)) {
 					mine = c.ID
 					return false
 				}

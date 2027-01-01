@@ -20,6 +20,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -312,6 +313,9 @@ func (r *Runner) fallback(ctx context.Context, event, text string) {
 		req.Header.Set("User-Agent", "kild-probe")
 		res, err := r.client().Do(req)
 		if err != nil {
+			if ue := (*url.Error)(nil); errors.As(err, &ue) {
+				err = ue.Err // its text has the whole URL, and the path is a secret
+			}
 			r.logf("posting the fallback to %s failed: %v", redact(u), err)
 			continue
 		}

@@ -143,7 +143,7 @@ export function idleOf(b: Pick<BoxLike, "state" | "idleAt" | "idleReason">, now:
   if (b.state !== "running") return null;
   if (b.idleAt) {
     const ms = Date.parse(b.idleAt) - now;
-    return { kind: "counting", ms: Math.max(0, ms), text: `Stops in ${leftText(ms)}`, soon: ms <= warnMs };
+    return { kind: "counting", ms: Math.max(0, ms), text: ms > 0 ? `Stops in ${leftText(ms)}` : "Stopping", soon: ms <= warnMs };
   }
   switch (b.idleReason) {
     case "terminal":

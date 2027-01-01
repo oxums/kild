@@ -225,13 +225,21 @@ func (s *source) GetCIState(ctx context.Context, req *connect.Request[sourcev1.G
 	}
 	var checks []*sourcev1.Check
 	if req.Msg.ActionsOnly { // GitLab CI only: the commit's pipelines
+		seen := map[string]bool{}
 		err = forge.Paginate(ctx, st.api, forge.Call{Method: http.MethodGet, Path: pp(path, "/pipelines?sha="+url.QueryEscape(req.Msg.Commit)), What: "list pipelines of " + path + "@" + req.Msg.Commit},
 			func(p *[]struct {
 				ID     int64  `json:"id"`
 				Status string `json:"status"`
+				Source string `json:"source"`
+				Ref    string `json:"ref"`
 				WebURL string `json:"web_url"`
 			}) bool {
-				for _, x := range *p {
+				for _, x := range *p { // newest first: a pipeline that was run again replaces the older one
+					k := x.Source + " " + x.Ref
+					if seen[k] {
+						continue
+					}
+					seen[k] = true
 					checks = append(checks, &sourcev1.Check{Name: "pipeline #" + strconv.FormatInt(x.ID, 10), State: ciState(x.Status, false), Url: x.WebURL})
 				}
 				return true
@@ -387,7 +395,7 @@ func (st *state) note(ctx context.Context, path string, r *sourcev1.ReportStatus
 	if err := forge.Paginate(ctx, st.api, forge.Call{Method: http.MethodGet, Path: pp(path, "/merge_requests/"+n+"/notes?sort=asc"), What: "list notes of " + path + "!" + n},
 		func(p *[]note) bool {
 			for _, c := range *p {
-				if strings.Contains(c.Body, forge.CommentMarker) && (me.Username == "" || c.Author.Username == me.Username) {
+				if strings.HasPrefix(c.Body, forge.CommentMarker) && (me.Username == "" || c.Author.Username == me.Username) {
 					mine = c.ID
 					return false
 				}

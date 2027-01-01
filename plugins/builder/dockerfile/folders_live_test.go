@@ -112,6 +112,21 @@ func foldersOfABuild(t *testing.T, as string) {
 	if s := build("ws/p/web/next", look+"# again\n"); strings.Count(s, "already on this machine") != 2 {
 		t.Error("folders that are there are filled again")
 	}
+	// What root packed, in a folder of node, and in one that is open to everybody: the
+	// user of the build can change it.
+	shared := func(opts, what string) string {
+		return "FROM docker.io/library/busybox:1.37\nUSER 1000:1000\nRUN --mount=type=cache,id=npm-" + opts[1:4] + ",target=/home/node/.npm" + opts + " " + what + "\n"
+	}
+	for _, opts := range []string{",uid=1000,gid=1000", ",mode=0777"} {
+		mu.Lock()
+		clear(have)
+		mu.Unlock()
+		asRoot := strings.Replace(shared(opts, `mkdir -p /home/node/.npm/_cacache/tmp && echo of-root > /home/node/.npm/_cacache/a && chmod 600 /home/node/.npm/_cacache/a`), "USER 1000:1000\n", "", 1)
+		build("ws/p/web/rooted", asRoot)
+		if s := build("ws/p/web/node", shared(opts, `id -u && cd /home/node/.npm/_cacache && echo "has [$(cat a)]" && echo more >> a && mkdir tmp/x && echo "changed it"`)); !strings.Contains(s, "has [of-root]") || !strings.Contains(s, "changed it") {
+			t.Errorf("%s: node cannot use what root packed", opts)
+		}
+	}
 	// A damaged archive, and a gateway that is gone: the build goes on.
 	mu.Lock()
 	for k := range have {

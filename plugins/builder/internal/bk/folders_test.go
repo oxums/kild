@@ -1,8 +1,14 @@
 package bk
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,7 +50,7 @@ func TestKeeper(t *testing.T) {
 		j := &Job{Checkout: &Checkout{Root: dir}, Mounts: []CacheMount{{ID: "npm", Target: "/root/.npm"}, {ID: "/app/.next/cache", Target: "/app/.next/cache"},
 			{ID: "/app/target", Target: "/app/target"}, {ID: "x", Target: "/var/cache/apt"}, {ID: "npm", Target: "/root/.npm"}, {ID: "kild-fn-bun", Target: "/root/.bun/install/cache"}, {ID: "kild-wasm-cargo", Target: "/usr/local/cargo/registry"}},
 			Req: &builderv1.BuildRequest{Cache: &buildcachev1.CacheDescriptors{MountNamespace: "ws/p/s/main"},
-				Folders: &builderv1.FolderCaches{Url: "http://127.0.0.1:1/", Tools: []string{"npm", "next", "cargo-target", "bun", "cargo"}, Owner: "s", RefreshMs: 1000}}}
+				Folders: &builderv1.FolderCaches{Url: "http://127.0.0.1:1/", Tools: []string{"npm", "next", "bun", "cargo"}, Owner: "s", RefreshMs: 1000}}}
 		if edit != nil {
 			edit(j)
 		}
@@ -72,34 +78,63 @@ func TestKeeper(t *testing.T) {
 	if npm.cold || !next.cold {
 		t.Errorf("npm cold %v, next cold %v", npm.cold, next.cold)
 	}
+	// The gateway: what it has, by its path, and whether it answers at all.
+	have, asked, down := map[string]time.Time{}, 0, false
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		made, ok := have[strings.Split(r.URL.Path, "/")[1]]
+		switch {
+		case down:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case !ok:
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.Header().Set(folders.KeyHeader, path.Base(r.URL.Path))
+			w.Header().Set("Last-Modified", made.UTC().Format(http.TimeFormat))
+		}
+	}))
+	t.Cleanup(gw.Close)
+	k.client.Base = gw.URL + "/"
 	now := time.Now()
 	due := func() (out string) {
-		for _, f := range k.due(now) {
-			out += f.tool.ID + " "
+		for _, f := range k.all {
+			if yes, _ := k.due(t.Context(), f, now); yes {
+				out += f.tool.ID + " "
+			}
 		}
 		return out
 	}
-	if got := due(); got != "" { // the gateway did not answer: nothing is packed for it
+	down = true
+	if got := due(); got != "" { // nothing is packed for a store that does not answer
 		t.Errorf("due without an answer: %s", got)
 	}
-	npm.asked, next.asked = true, true
-	if got := due(); got != "npm next " {
+	down = false
+	if got := due(); got != "npm next " { // and it was no failure of the folders
 		t.Errorf("due with nothing kept: %s", got)
 	}
-	old := &folders.Found{Exact: true, Made: now.Add(-time.Hour)}
-	npm.found, next.found = old, old
+	have["npm"], have["next"] = now.Add(-time.Hour), now.Add(-time.Hour)
 	if got := due(); got != "next " { // a lockfile says what is in npm's
 		t.Errorf("due when old: %s", got)
 	}
-	next.found = &folders.Found{Exact: true, Made: now}
+	have["next"] = now
 	if got := due(); got != "" {
 		t.Errorf("due when new: %s", got)
 	}
+	npm.damaged = true
+	if got := due(); got != "npm " {
+		t.Errorf("due when what is kept is damaged: %s", got)
+	}
+	npm.damaged = false
+	npm.filled, asked = true, 0
+	if due(); asked != 1 { // only for next
+		t.Errorf("asked %d times", asked)
+	}
+	npm.filled = false
 
-	npm.found = nil
+	delete(have, "npm")
 	k.failed(npm, now)
 	if got := due(); got != "" { // or every build packs a folder that is too large
-		t.Errorf("due after a failure: %s", got)
+		t.Errorf("due after it was too large: %s", got)
 	}
 	k.j.Req.Folders.MaxBytes++
 	if got := due(); got != "npm " {
@@ -107,13 +142,62 @@ func TestKeeper(t *testing.T) {
 	}
 	k.j.Req.Folders.MaxBytes--
 	now = now.Add(2 * time.Second)
-	next.found.Made = now
+	have["next"] = now.Add(time.Second)
 	if got := due(); got != "npm " {
-		t.Errorf("due a while after a failure: %s", got)
+		t.Errorf("due a while after it was too large: %s", got)
 	}
 
 	k.see([]layers.Record{{Description: `cached mount /root/.npm with id "` + k.ns + `/npm"`, Size: 8 << 10}})
 	if !npm.cold {
 		t.Error("a folder with nothing in it is taken for filled")
+	}
+}
+
+// A folder of Mix has an archive only when nothing of another lockfile was ever in it.
+func TestPureFolders(t *testing.T) {
+	b := &Builder{}
+	build := func(lock string, cold bool) *keeper {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "mix.lock"), []byte(`%{`+"\n"+`  "jason": {:hex, :jason, "`+lock+`", "b9", [:mix], [], "hexpm", "c5"},`+"\n}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		k := b.keeper(&Job{Checkout: &Checkout{Root: dir}, Mounts: []CacheMount{{ID: "/app/_build", Target: "/app/_build"}, {ID: "/app/deps", Target: "/app/deps"}, {ID: "/other/deps", Target: "/other/deps"}},
+			Req: &builderv1.BuildRequest{Cache: &buildcachev1.CacheDescriptors{MountNamespace: "ws/p/s/main"}, Folders: &builderv1.FolderCaches{Url: "http://127.0.0.1:1/", Tools: []string{"hex"}, Owner: "s"}}})
+		if k == nil || len(k.all) != 2 { // /other/deps has no _build next to it
+			t.Fatalf("%+v", k)
+		}
+		for _, f := range k.all {
+			f.cold = cold
+		}
+		k.began()
+		return k
+	}
+	ends := func(k *keeper) bool {
+		defer k.ended()
+		return k.pure(k.all[0]) && k.pure(k.all[1])
+	}
+	for _, c := range []struct {
+		lock       string
+		cold, pure bool
+	}{{"1.0.0", false, false}, {"1.0.0", true, true}, {"1.0.0", false, true}, {"1.1.0", false, false}, {"1.0.0", false, false}, {"1.1.0", true, true}} {
+		if got := ends(build(c.lock, c.cold)); got != c.pure {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+	one, two := build("2.0.0", true), build("2.1.0", true) // at once, in the same empty folder
+	if ends(one) || ends(two) {
+		t.Error("what two builds wrote at once is kept")
+	}
+}
+
+func TestLateNamesTheSetting(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Nanosecond)
+	defer cancel()
+	<-ctx.Done()
+	if got := late(ctx, errors.New("signal: killed"), 60_000, "toolcache.folders.keep_timeout").Error(); !strings.Contains(got, "1m0s") || !strings.Contains(got, "toolcache.folders.keep_timeout") || strings.Contains(got, "killed") {
+		t.Error(got)
+	}
+	if got := late(t.Context(), errors.New("no space left"), 60_000, "x").Error(); got != "no space left" {
+		t.Error(got)
 	}
 }

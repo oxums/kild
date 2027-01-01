@@ -60,6 +60,7 @@ type Job struct {
 	Log      func(text string) // into the current step
 	Emulates string            // the processor its steps are emulated for, "" when they are not
 	Mounts   []CacheMount      // the cache mounts of its steps, as far as Prepare can tell
+	Recipe   string            // what it is built by: compiled dependencies are for this one only
 }
 
 // Builder implements builder.v1 for a Frontend.
@@ -76,7 +77,9 @@ type Builder struct {
 	running int
 
 	unkept    sync.Map // cache folders that could not be stored: until when it is not tried again
-	firstRead sync.Map // caches whose daemon was started to see what is in them
+	pureMu    sync.Mutex
+	pure      map[string]pureFolder // by where each is
+	firstRead sync.Map              // caches whose daemon was started to see what is in them
 }
 
 // NewBuilder wires a Builder; call Tune after each Configure.
@@ -429,6 +432,7 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	keep := b.keeper(j)
 	if keep != nil {
 		run.Steps = append(run.Steps, keep.steps()...)
+		defer keep.ended()
 		keep.fill(ctx, emit)
 	}
 	solved, err := Run(ctx, j.Tools, Solve{LoginDir: logins, Frontend: frontend, ImageRef: ref, Insecure: c.RegistryInsecure, Platforms: r.Platforms, Emulates: j.Emulates, EmulatorHang: time.Duration(c.EmulatorHangSeconds) * time.Second,
@@ -438,8 +442,10 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		}
 		emit(ev)
 	})
-	if err == nil && keep != nil {
+	if keep != nil && err == nil {
 		keep.keep(ctx, emit)
+	} else if keep != nil {
+		keep.heal(ctx, emit)
 	}
 	run.End = time.Now()
 	if err != nil {

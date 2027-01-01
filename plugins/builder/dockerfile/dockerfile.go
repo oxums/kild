@@ -137,7 +137,7 @@ func (f *frontend) Prepare(_ context.Context, _ *bk.Builder, j *bk.Job) ([]strin
 		plan = Parse(string(b))
 	}
 	plan.Builder, plan.DockerfilePath = ID, rel
-	j.Mounts = Mounts(string(b))
+	j.Mounts, j.Recipe = Mounts(string(b)), recipe(string(b), j.Req.BuildArgs)
 	j.Log("Dockerfile " + rel)
 	if j.Emulates != "" && compilesDotnet(string(b), j.Req.BuildArgs) {
 		j.Log(bk.DotnetWarning(j.Emulates))
@@ -162,7 +162,7 @@ func (f *frontend) inline(j *bk.Job, text string) ([]string, *builderv1.Plan, er
 		plan = Parse(text)
 	}
 	plan.Builder, plan.DockerfilePath = ID, ""
-	j.Mounts = Mounts(text)
+	j.Mounts, j.Recipe = Mounts(text), recipe(text, j.Req.BuildArgs)
 	j.Log("inline Dockerfile (the service's Build settings)")
 	if j.Emulates != "" && compilesDotnet(text, j.Req.BuildArgs) {
 		j.Log(bk.DotnetWarning(j.Emulates))
@@ -233,6 +233,13 @@ func Parse(text string) *builderv1.Plan {
 		p.Warnings = append(p.Warnings, "the image runs as root: add a USER instruction to run as an unprivileged user")
 	}
 	return p
+}
+
+// recipe is the Dockerfile with the images its arguments choose. Other arguments are not
+// in it: one can be new for every commit.
+func recipe(text string, args map[string]string) string {
+	bases(text, args, func(ref, platform string) { text += "\n" + platform + " " + ref })
+	return text
 }
 
 // Mounts are the cache mounts of a Dockerfile's steps. A step in a RUN of an ONBUILD

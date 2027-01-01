@@ -7,6 +7,7 @@ package dockerfile
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -72,13 +73,13 @@ func foldersOfABuild(t *testing.T, as string) {
 	t.Cleanup(gw.Close)
 
 	n := 0
-	build := func(ns, dockerfile string) string {
+	try := func(ns, dockerfile string) (string, error) {
 		t.Helper()
 		n++
-		st, err := client.Build(ctx, connect.NewRequest(&builderv1.BuildRequest{BuildId: "f" + string(rune('0'+n)), CacheOwner: "shop/prod/web",
+		st, err := client.Build(ctx, connect.NewRequest(&builderv1.BuildRequest{BuildId: fmt.Sprint("f", n), CacheOwner: "shop/prod/web",
 			Source: &builderv1.Source{DockerfileInline: dockerfile}, ImageRef: strings.TrimPrefix(srv.URL, "http://") + "/kild/web:a",
 			Cache: &buildcachev1.CacheDescriptors{MountNamespace: ns},
-			Folders: &builderv1.FolderCaches{Url: gw.URL + "/", Token: "the-token", Tools: []string{"npm", "go", "hex"}, Owner: "web",
+			Folders: &builderv1.FolderCaches{Url: gw.URL + "/", Token: "the-token", Tools: []string{"go", "hex"}, Owner: "web",
 				MaxBytes: 1 << 20, MaxFiles: 100, RestoreMs: 60_000, SaveMs: 60_000, RefreshMs: 60_000}}))
 		if err != nil {
 			t.Fatal(err)
@@ -91,22 +92,27 @@ func foldersOfABuild(t *testing.T, as string) {
 			}
 		}
 		t.Log(said.String())
-		if err := st.Err(); err != nil {
-			t.Fatal(err)
+		return said.String(), st.Err()
+	}
+	build := func(ns, dockerfile string) string {
+		t.Helper()
+		said, err := try(ns, dockerfile)
+		if err != nil {
+			t.Error(err)
 		}
-		return said.String()
+		return said
 	}
 	// Two folders, one of them below the other's parent and owned by somebody else.
 	step := func(what string) string {
-		return "FROM docker.io/library/busybox:1.37\nRUN --mount=type=cache,target=/root/.npm --mount=type=cache,id=hex,target=/home/app/.hex/packages,uid=1000,gid=1000 " + what + "\n"
+		return "FROM docker.io/library/busybox:1.37\nRUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,id=hex,target=/home/app/.hex/packages,uid=1000,gid=1000 " + what + "\n"
 	}
-	fill := step(`echo "saw [$(cat /root/.npm/_cacache/a 2>/dev/null)] first"; mkdir -p /root/.npm/_cacache && echo of-npm > /root/.npm/_cacache/a && echo token > /root/.npm/.npmrc && echo of-hex > /home/app/.hex/packages/p && chown 1000:1000 /home/app/.hex/packages/p`)
+	fill := step(`cd /root/go/pkg/mod; echo "saw [$(cat cache/download/a 2>/dev/null)] first"; mkdir -p cache/download cache/vcs && echo of-go > cache/download/a && echo token > cache/vcs/config && echo of-hex > /home/app/.hex/packages/p && chown 1000:1000 /home/app/.hex/packages/p`)
 	if s := build("ws/p/web/main", fill); !strings.Contains(s, "saw [] first") || strings.Count(s, "nothing kept yet") != 2 || strings.Count(s, ": kept, ") != 2 {
 		t.Error("the first build did not keep its folders")
 	}
 	// Another branch, on a BuildKit that has never seen it.
-	look := step(`echo "npm [$(cat /root/.npm/_cacache/a)] hex [$(cat /home/app/.hex/packages/p) $(stat -c %u /home/app/.hex/packages/p)] login [$(ls /root/.npm/.npmrc 2>/dev/null)]"`)
-	if s := build("ws/p/web/next", look); !strings.Contains(s, "npm [of-npm] hex [of-hex 1000] login []") || strings.Contains(s, ": kept, ") {
+	look := step(`cd /root/go/pkg/mod; echo "go [$(cat cache/download/a)] hex [$(cat /home/app/.hex/packages/p) $(stat -c %u /home/app/.hex/packages/p)] login [$(ls cache/vcs 2>/dev/null)]"`)
+	if s := build("ws/p/web/next", look); !strings.Contains(s, "go [of-go] hex [of-hex 1000] login []") || strings.Contains(s, ": kept, ") {
 		t.Error("another branch did not get the folders")
 	}
 	if s := build("ws/p/web/next", look+"# again\n"); strings.Count(s, "already on this machine") != 2 {
@@ -114,17 +120,26 @@ func foldersOfABuild(t *testing.T, as string) {
 	}
 	// What root packed, in a folder of node, and in one that is open to everybody: the
 	// user of the build can change it.
-	shared := func(opts, what string) string {
-		return "FROM docker.io/library/busybox:1.37\nUSER 1000:1000\nRUN --mount=type=cache,id=npm-" + opts[1:4] + ",target=/home/node/.npm" + opts + " " + what + "\n"
-	}
 	for _, opts := range []string{",uid=1000,gid=1000", ",mode=0777"} {
+		shared := func(user, what string) string {
+			return "FROM docker.io/library/busybox:1.37\nUSER " + user + "\nRUN --mount=type=cache,id=go-" + opts[1:4] + ",target=/home/node/go/pkg/mod" + opts + " cd /home/node/go/pkg/mod && " + what + "\n"
+		}
 		mu.Lock()
 		clear(have)
 		mu.Unlock()
-		asRoot := strings.Replace(shared(opts, `mkdir -p /home/node/.npm/_cacache/tmp && echo of-root > /home/node/.npm/_cacache/a && chmod 600 /home/node/.npm/_cacache/a`), "USER 1000:1000\n", "", 1)
-		build("ws/p/web/rooted", asRoot)
-		if s := build("ws/p/web/node", shared(opts, `id -u && cd /home/node/.npm/_cacache && echo "has [$(cat a)]" && echo more >> a && mkdir tmp/x && echo "changed it"`)); !strings.Contains(s, "has [of-root]") || !strings.Contains(s, "changed it") {
+		build("ws/p/web/rooted", shared("0:0", `mkdir -p cache/download/tmp && echo of-root > cache/download/a && chmod 600 cache/download/a`))
+		change := `cd cache/download && echo "has [$(cat a)]" && echo more >> a && mkdir -p tmp/x && echo "changed it"`
+		if s := build("ws/p/web/node", shared("1000:1000", change)); !strings.Contains(s, "has [of-root]") || !strings.Contains(s, "changed it") {
 			t.Errorf("%s: node cannot use what root packed", opts)
+		}
+		// A folder that has another user's files in it, however they came there, fails one
+		// build and no more: nobody prunes by hand.
+		build("ws/p/web/node", shared("0:0", `chown -R 0:0 cache && chmod -R go-rwx cache`))
+		if s, err := try("ws/p/web/node", shared("1000:1000", change+" # a")); err == nil || !strings.Contains(s, "belonged to another user") {
+			t.Errorf("%s: the folder is not repaired: %v", opts, err)
+		}
+		if s := build("ws/p/web/node", shared("1000:1000", change+" # b")); !strings.Contains(s, "changed it") {
+			t.Errorf("%s: it still cannot be used", opts)
 		}
 	}
 	// A damaged archive, and a gateway that is gone: the build goes on.

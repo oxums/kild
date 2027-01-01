@@ -13,6 +13,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/csv"
 	"errors"
@@ -78,10 +79,11 @@ type keptFolder struct {
 	CacheMount
 	tool       folders.Tool
 	folder     folders.Folder
+	lock       folders.Lock
 	group, key string
-	cold       bool
-	found      *folders.Found // what the gateway has under key; nil: nothing
-	asked      bool           // the gateway said so
+	cold       bool // there was nothing in it when the build began
+	filled     bool // the archive of its lockfile is in it
+	damaged    bool // that one could not be unpacked, so it is replaced
 }
 
 // keeper fills the folders of one build and stores them.
@@ -104,24 +106,32 @@ func (b *Builder) keeper(j *Job) *keeper {
 	if arch == "" {
 		arch = runtime.GOARCH
 	}
-	var locks map[string]string
+	var locks map[string]folders.Lock
+	recipe := sha256.Sum256([]byte(j.Recipe))
 	for _, m := range j.Mounts {
 		if strings.HasPrefix(m.ID, "kild-fn-") || strings.HasPrefix(m.ID, "kild-wasm-") {
 			continue // Functions says itself who shares those
 		}
-		tool, folder, ok := folders.Find(m.Target)
-		if !ok || !slices.Contains(r.Tools, tool.ID) || slices.ContainsFunc(k.all, func(f *keptFolder) bool { return f.ID == m.ID }) {
+		if _, _, ok := folders.Find(m.Target, nil); !ok || slices.ContainsFunc(k.all, func(f *keptFolder) bool { return f.ID == m.ID }) {
 			continue
 		}
 		if locks == nil {
 			locks = folders.Locks(j.Checkout.Root)
 		}
-		if folder.Own && locks[tool.ID] == "" { // /app/target is Maven's as well
+		tool, folder, ok := folders.Find(m.Target, locks)
+		if !ok || !slices.Contains(r.Tools, tool.ID) {
 			continue
 		}
-		f := &keptFolder{CacheMount: m, tool: tool, folder: folder}
-		f.group, f.key = folders.Key(folder, strings.ReplaceAll(arch, "/", "-"), r.Owner+"\n"+m.Target, locks[tool.ID])
+		f := &keptFolder{CacheMount: m, tool: tool, folder: folder, lock: locks[tool.ID+"/"+folder.ID]}
+		f.group, f.key = folders.Key(folder, folders.Whose{Arch: strings.ReplaceAll(arch, "/", "-"), Owner: r.Owner + "\n" + m.Target, Recipe: string(recipe[:])}, f.lock)
 		k.all = append(k.all, f)
+	}
+	all := k.all
+	k.all = nil
+	for _, f := range all {
+		if !f.folder.Pair || len(pair(all, f)) == 2 {
+			k.all = append(k.all, f)
+		}
 	}
 	if len(k.all) == 0 {
 		return nil
@@ -133,66 +143,145 @@ func (k *keeper) limits() folders.Limits {
 	return folders.Limits{Bytes: k.j.Req.Folders.MaxBytes, Files: k.j.Req.Folders.MaxFiles}
 }
 
+// pair are the folders that are filled together with f: those of its tool next to it.
+func pair(all []*keptFolder, f *keptFolder) (out []*keptFolder) {
+	for _, o := range all {
+		if o.folder.Pair && o.tool.ID == f.tool.ID && path.Dir(o.Target) == path.Dir(f.Target) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func (k *keeper) clientFor(f *keptFolder) folders.Client {
+	c := k.client
+	c.Mixed = f.folder.Mixed || f.lock.Mixed
+	return c
+}
+
+// late names the limit when that is why: the error itself says only that a program was
+// killed.
+func late(ctx context.Context, err error, ms int64, setting string) error {
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("it took longer than %s. Raise %s, in the project's settings for the build cache, or mount less", time.Duration(ms)*time.Millisecond, setting)
+	}
+	return err
+}
+
 // fill unpacks an archive in each empty folder that has one.
 func (k *keeper) fill(ctx context.Context, emit func(*builderv1.BuildResponse)) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(k.j.Req.Folders.RestoreMs)*time.Millisecond)
 	defer cancel()
-	have, err := diskUsage(ctx, k.j.Tools)
-	if err != nil {
-		k.b.Env.Logger.Debug("could not see which cache folders are empty", "build", k.j.Req.BuildId, "err", err)
+	slow := func(err error) error {
+		return late(ctx, err, k.j.Req.Folders.RestoreMs, "toolcache.folders.fill_timeout")
 	}
-	k.see(have)
+	have, err := diskUsage(ctx, k.j.Tools)
 	in := filepath.Join(k.j.Dir, "fill")
 	_ = step(emit, "folders-fill", "fill cache folders", func(log func(string)) error {
+		if err != nil { // then nothing says which are empty, and a download for a full one is for nothing
+			log("skipped: " + slow(err).Error())
+			return nil
+		}
+		k.see(have)
 		if err := os.MkdirAll(in, 0o750); err != nil {
 			log("skipped: " + err.Error())
 			return nil
 		}
 		defer func() { _ = os.RemoveAll(in) }()
 		var got []*keptFolder
+		exact := map[*keptFolder]bool{}
 		for _, f := range k.all {
-			if !f.cold {
-				f.found, err = k.client.Stat(ctx, f.tool.ID, f.group, f.key)
-				f.asked = err == nil
+			if !f.cold || f.folder.Pair && slices.ContainsFunc(pair(k.all, f), func(o *keptFolder) bool { return !o.cold }) {
 				log(f.name() + ": already on this machine")
 				continue
 			}
 			found, err := k.get(ctx, f, folders.ArchivePath(in, len(got)))
 			switch {
 			case err != nil:
-				log(f.name() + ": not filled: " + err.Error())
+				log(f.name() + ": not filled: " + slow(err).Error())
 			case found == nil:
-				f.asked = true
 				log(f.name() + ": nothing kept yet")
 			default:
-				if f.asked = true; found.Exact {
-					f.found = found
-				}
+				exact[f] = found.Exact
 				got = append(got, f)
 			}
 		}
 		if len(got) == 0 {
 			return nil
 		}
-		res, err := k.run(ctx, in, "", got, false)
+		res, err := k.run(ctx, in, "", got, folders.Job{})
 		if err != nil {
-			log("not filled: " + err.Error())
+			log("not filled: " + slow(err).Error())
 			return nil
 		}
 		for i, f := range got {
 			switch r := res[i]; {
 			case r.Error != "":
-				f.found = nil // a damaged one is replaced
+				f.damaged = true
 				log(f.name() + ": not filled: " + clean(r.Error))
 			case r.Skipped:
+				f.cold = false
 				log(f.name() + ": already on this machine")
 			default:
+				f.filled = exact[f]
 				log(fmt.Sprintf("%s: filled with %s", f.name(), size(int64(r.Bytes)))) //nolint:gosec // under the limit
 			}
 		}
 		return nil
 	})
+	k.began()
 }
+
+// pureFolder is a folder that only an archive of the same lockfiles may come from
+// (folders.Folder.Exact): group is the one it was empty for, until a build with others
+// used it. busy: how many builds use it now.
+type pureFolder struct {
+	group string
+	busy  int
+}
+
+func (k *keeper) began() {
+	k.b.pureMu.Lock()
+	defer k.b.pureMu.Unlock()
+	for _, f := range k.all {
+		if !f.folder.Exact {
+			continue
+		}
+		p := k.b.pure[k.place(f)]
+		if f.cold && p.busy == 0 {
+			p.group = f.group
+		} else if p.group != f.group { // it has something of others in it, or will
+			p.group = ""
+		}
+		p.busy++
+		if k.b.pure == nil {
+			k.b.pure = map[string]pureFolder{}
+		}
+		k.b.pure[k.place(f)] = p
+	}
+}
+
+func (k *keeper) ended() {
+	k.b.pureMu.Lock()
+	defer k.b.pureMu.Unlock()
+	for _, f := range k.all {
+		if p := k.b.pure[k.place(f)]; f.folder.Exact {
+			p.busy--
+			if k.b.pure[k.place(f)] = p; p.busy == 0 && (p.group == "" || k.j.Tools.Isolated) { // nothing to remember
+				delete(k.b.pure, k.place(f))
+			}
+		}
+	}
+}
+
+func (k *keeper) pure(f *keptFolder) bool {
+	k.b.pureMu.Lock()
+	defer k.b.pureMu.Unlock()
+	return k.b.pure[k.place(f)].group == f.group
+}
+
+// place is where a folder is: in which BuildKit, under which name.
+func (k *keeper) place(f *keptFolder) string { return k.j.Tools.Addr + " " + k.ns + "/" + f.ID }
 
 // aFolder is more than BuildKit counts for an empty one, which a build leaves that
 // mounts it and does not use it.
@@ -218,25 +307,31 @@ func (k *keeper) get(ctx context.Context, f *keptFolder, to string) (*folders.Fo
 	if free, err := freeBytes(filepath.Dir(to)); err == nil && free/3 < most {
 		most, short = free/3, true // the archive, BuildKit's copy of it, and what is in it
 	}
-	found, err := k.client.Get(ctx, f.tool.ID, f.group, f.key, w, most)
+	found, err := k.clientFor(f).Get(ctx, f.tool.ID, f.group, f.key, w, most)
 	if short && errors.Is(err, folders.ErrTooBig) {
 		err = errors.New("this machine's disk has too little room for it")
 	}
 	return found, errors.Join(err, w.Close())
 }
 
-// due are the folders to store after the build: those the gateway has no archive
-// for, and old ones of a folder whose content no lockfile says.
-func (k *keeper) due(now time.Time) (out []*keptFolder) {
-	for _, f := range k.all {
-		if until, ok := k.b.unkept.Load(k.try(f)); ok && now.Before(until.(time.Time)) {
-			continue
-		}
-		if f.asked && f.folder.Due(f.key, f.found, time.Duration(k.j.Req.Folders.RefreshMs)*time.Millisecond, now) {
-			out = append(out, f)
-		}
+// due says whether a folder is stored after the build: the gateway has no archive for
+// it, or an old one of a folder whose content no lockfile says. It is asked now, as most
+// builds have warm folders and need not wait for the answer before they begin.
+func (k *keeper) due(ctx context.Context, f *keptFolder, now time.Time) (bool, error) {
+	if until, ok := k.b.unkept.Load(k.try(f)); ok && now.Before(until.(time.Time)) {
+		return false, nil
 	}
-	return out
+	if f.folder.Exact && !k.pure(f) {
+		return false, nil
+	}
+	if f.damaged {
+		return true, nil
+	}
+	if f.filled && !f.folder.Own {
+		return false, nil
+	}
+	found, err := k.clientFor(f).Stat(ctx, f.tool.ID, f.group, f.key)
+	return err == nil && f.folder.Due(f.key, found, time.Duration(k.j.Req.Folders.RefreshMs)*time.Millisecond, now), err
 }
 
 // try is what is not tried again soon when it fails: with other limits it is.
@@ -244,8 +339,8 @@ func (k *keeper) try(f *keptFolder) string {
 	return fmt.Sprint(k.ns, "/", f.ID, " ", f.key, " ", k.limits(), k.j.Req.Folders.SaveMs)
 }
 
-// failed remembers that a folder could not be stored. Packing one that is too large
-// would cost every build the same minute.
+// failed remembers that a folder is too large to be stored, or takes too long: trying
+// would cost every build the same minute. Anything else the next build tries again.
 func (k *keeper) failed(f *keptFolder, now time.Time) (until time.Time) {
 	k.b.unkept.Range(func(key, at any) bool {
 		if now.After(at.(time.Time)) {
@@ -258,51 +353,117 @@ func (k *keeper) failed(f *keptFolder, now time.Time) (until time.Time) {
 	return until
 }
 
-// keep stores the folders that are due.
+// keep stores the folders that are due, one after the other: what stops one stops no other.
 func (k *keeper) keep(ctx context.Context, emit func(*builderv1.BuildResponse)) {
-	due := k.due(time.Now())
-	if len(due) == 0 {
-		return
-	}
 	build := ctx
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(k.j.Req.Folders.SaveMs)*time.Millisecond)
 	defer cancel()
-	in, out := filepath.Join(k.j.Dir, "keep"), filepath.Join(k.j.Dir, "kept")
+	var due []*keptFolder
+	said := map[string]bool{}
+	for _, f := range k.all {
+		yes, err := k.due(ctx, f, time.Now())
+		if yes {
+			due = append(due, f)
+		} else if err != nil && !said[err.Error()] {
+			said[err.Error()] = true
+			k.b.Env.Logger.Warn("the tool cache did not say what it has: the folders of this build are not kept", "build", k.j.Req.BuildId, "err", err)
+		}
+	}
+	if len(due) == 0 {
+		return
+	}
 	_ = step(emit, "folders-keep", "keep cache folders for other builds", func(log func(string)) error {
-		defer func() { _, _ = os.RemoveAll(in), os.RemoveAll(out) }()
-		if err := os.MkdirAll(in, 0o750); err != nil {
-			log("skipped: " + err.Error())
-			return nil
-		}
-		fail := func(f *keptFolder, why string) {
-			if build.Err() == nil { // else somebody stopped the build
-				why += ". Tried again after " + k.failed(f, time.Now()).UTC().Format("2006-01-02 15:04 UTC")
+		for _, f := range due {
+			if ctx.Err() != nil {
+				log(f.name() + ": not kept: there was no time left. The next build tries it")
+				continue
 			}
-			log(f.name() + ": not kept: " + why)
-		}
-		res, err := k.run(ctx, in, out, due, true)
-		if err != nil {
-			for _, f := range due {
-				fail(f, err.Error())
-			}
-			return nil
-		}
-		for i, f := range due {
-			switch r := res[i]; {
-			case r.Error != "":
-				fail(f, clean(r.Error))
-			case r.Skipped:
-				log(f.name() + ": the build left nothing in it")
-			default:
-				if err := k.put(ctx, f, out, i); err != nil {
-					fail(f, err.Error())
-				} else {
-					log(fmt.Sprintf("%s: kept, %s", f.name(), size(int64(r.Archive)))) //nolint:gosec // a file's size
+			r, err := k.store(ctx, f)
+			switch {
+			case err != nil:
+				why, big := late(ctx, err, k.j.Req.Folders.SaveMs, "toolcache.folders.keep_timeout").Error(), errors.Is(err, folders.ErrTooBig) || errors.Is(err, folders.ErrRefused)
+				if build.Err() == nil && (big || errors.Is(ctx.Err(), context.DeadlineExceeded)) { // else somebody stopped the build, or it is not the folder's fault
+					why += ". Tried again after " + k.failed(f, time.Now()).UTC().Format("2006-01-02 15:04 UTC")
 				}
+				log(f.name() + ": not kept: " + why)
+			case r.Skipped:
+				log(f.name() + ": the build left nothing in it to keep")
+			case r.Less:
+				log(fmt.Sprintf("%s: kept, %s. Only the newest in it: all of it is over the limit (toolcache.folders.max_bytes, toolcache.folders.max_files) or this disk's room", f.name(), size(int64(r.Archive)))) //nolint:gosec // a file's size
+			default:
+				log(fmt.Sprintf("%s: kept, %s", f.name(), size(int64(r.Archive)))) //nolint:gosec // a file's size
 			}
 		}
 		return nil
 	})
+}
+
+var errNoRoom = errors.New("this machine's disk has too little room to pack it. Free some, or clear the build cache")
+
+// store packs one folder and hands it in.
+func (k *keeper) store(ctx context.Context, f *keptFolder) (folders.Result, error) {
+	in, out := filepath.Join(k.j.Dir, "keep"), filepath.Join(k.j.Dir, "kept")
+	defer func() { _, _ = os.RemoveAll(in), os.RemoveAll(out) }()
+	if err := os.MkdirAll(in, 0o750); err != nil {
+		return folders.Result{}, err
+	}
+	job, short := folders.Job{Save: true, Limits: k.limits()}, false
+	if free, err := freeBytes(k.j.Dir); err == nil && free/3 < job.Limits.Bytes { // as in get
+		job.Limits.Bytes, short = free/3, true
+	}
+	res, err := k.run(ctx, in, out, []*keptFolder{f}, job)
+	if err != nil {
+		return folders.Result{}, err
+	}
+	switch r := res[0]; {
+	case r.TooBig && short:
+		return r, errNoRoom
+	case r.TooBig:
+		return r, folders.ErrTooBig
+	case r.Error != "":
+		return r, errors.New(clean(r.Error))
+	case r.Skipped:
+		return r, nil
+	default:
+		return r, k.put(ctx, f, out, 0)
+	}
+}
+
+// heal is for a build that failed: in a folder that is another user's or open to all
+// (uid=, mode=), something with another owner would fail every build after it as well.
+func (k *keeper) heal(ctx context.Context, emit func(*builderv1.BuildResponse)) {
+	var fs []*keptFolder
+	for _, f := range k.all {
+		if strings.Contains(f.Options, "id=") || strings.Contains(f.Options, "mode=") {
+			fs = append(fs, f)
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(k.j.Req.Folders.RestoreMs)*time.Millisecond)
+	defer cancel()
+	in := filepath.Join(k.j.Dir, "heal")
+	if len(fs) == 0 || ctx.Err() != nil || os.MkdirAll(in, 0o750) != nil {
+		return
+	}
+	defer func() { _ = os.RemoveAll(in) }()
+	res, err := k.run(ctx, in, "", fs, folders.Job{Heal: true})
+	if err != nil {
+		k.b.Env.Logger.Warn("the owners in the cache folders of a failed build were not looked at", "build", k.j.Req.BuildId, "err", err)
+		return
+	}
+	var said []string
+	for i, f := range fs {
+		if n := res[i].Healed; n > 0 {
+			said = append(said, fmt.Sprintf("%s: %d entries belonged to another user than the folder, and now belong to it. If the build failed because it may not write there, build again", f.name(), n))
+		}
+	}
+	if len(said) > 0 {
+		_ = step(emit, "folders-heal", "repair cache folders", func(log func(string)) error {
+			for _, s := range said {
+				log(s)
+			}
+			return nil
+		})
+	}
 }
 
 func (k *keeper) put(ctx context.Context, f *keptFolder, out string, i int) error {
@@ -311,7 +472,7 @@ func (k *keeper) put(ctx context.Context, f *keptFolder, out string, i int) erro
 		return err
 	}
 	defer func() { _ = a.Close() }()
-	return k.client.Put(ctx, f.tool.ID, f.group, f.key, a, n)
+	return k.clientFor(f).Put(ctx, f.tool.ID, f.group, f.key, a, n)
 }
 
 // steps are what the layers of the folders are found by (core/layers.Join).
@@ -326,15 +487,20 @@ func (k *keeper) steps() (out []string) {
 // that made it, so the path says what it was.
 const helperDir, helperPath, helperOut = "/kild", "/kild/fill-cache-folders", "/kild-out"
 
-// run has the helper do its job with fs. The archives are in in, or go to out.
-func (k *keeper) run(ctx context.Context, in, out string, fs []*keptFolder, save bool) ([]folders.Result, error) {
+// run has the helper do job with fs. The archives are in in, or go to out.
+func (k *keeper) run(ctx context.Context, in, out string, fs []*keptFolder, job folders.Job) ([]folders.Result, error) {
 	if err := unzipHelper(filepath.Join(in, path.Base(helperPath))); err != nil {
 		return nil, err
 	}
-	job := folders.Job{Save: save, Nonce: rand.Text(), Limits: k.limits()}
+	if job.Nonce = rand.Text(); job.Limits.Bytes == 0 {
+		job.Limits = k.limits()
+	}
 	df := "FROM scratch AS run\nRUN --network=none --mount=type=bind,target=" + helperDir
 	for i, f := range fs {
-		m := folders.Mount{Dir: path.Join("/", f.Target), Tool: f.tool.ID, Folder: f.folder.ID, At: f.Target}
+		m := folders.Mount{Dir: path.Join("/", f.Target), Tool: f.tool.ID, Folder: f.folder.ID, At: f.Target, Want: f.lock.Want}
+		if f.folder.Pair {
+			m.Pair = f.tool.ID + path.Dir(f.Target)
+		}
 		if slices.ContainsFunc(job.Folders, func(o folders.Mount) bool {
 			return strings.HasPrefix(o.Dir+"/", m.Dir+"/") || strings.HasPrefix(m.Dir+"/", o.Dir+"/")
 		}) || strings.HasPrefix(m.Dir, helperDir) {

@@ -323,6 +323,7 @@ func (f *frontend) Prepare(ctx context.Context, b *bk.Builder, j *bk.Job) ([]str
 		// Its frontend does not know BUILDKIT_CACHE_MOUNT_NS and names a folder <cache-key>-<name>.
 		// With the slash a Dockerfile's step reaches the folder too, which is how it is filled.
 		args = append(args, "--opt", "build-arg:cache-key="+ns+"/"+cachePrefix)
+		j.Recipe = string(raw)
 		if raw, j.Mounts, err = folderPlan(raw, plan.Language, r.GetFolders().GetTools()); err != nil {
 			j.Log("warning: the cache folders of the plan are left as they are: " + err.Error())
 		} else if raw != nil {

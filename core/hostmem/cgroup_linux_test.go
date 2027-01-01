@@ -329,3 +329,50 @@ func TestGainIsNotCacheLive(t *testing.T) {
 		t.Error("its files and its own memory are not told apart")
 	}
 }
+
+// F54: a swap limit changes while a service runs. Lowered below what is there, the
+// kernel keeps it there until it is used, and nothing breaks (edge case 3).
+func TestLowerSwapLive(t *testing.T) {
+	needMemory(t)
+	swapFile(t, 512)
+	if !cgroup.CanLimitSwap() {
+		t.Fatal("this kernel limits no swap")
+	}
+	s := run(t, "lower", nil, 0, "hold 200")
+	reclaim := func(n uint64) uint64 {
+		t.Helper()
+		if _, err := cgroup.Reclaim(t.Context(), s.dir, n); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(200 * time.Millisecond)
+		return s.read(t).SwapBytes
+	}
+	limit := func(n int64) {
+		t.Helper()
+		if err := cgroup.LimitSwap(s.dir, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limit(64 * mib)
+	if in := reclaim(150 * mib); in > 64*mib || in < 32*mib {
+		t.Errorf("%s are in swap, and 64 MiB may be", Size(in))
+	}
+	limit(-1)
+	in := reclaim(150 * mib)
+	if in < 100*mib {
+		t.Errorf("without a limit only %s are in swap", Size(in))
+	}
+	limit(16 * mib)
+	time.Sleep(time.Second)
+	now := s.read(t)
+	t.Logf("lowered to 16 MiB: %s were in swap, %s are", Size(in), Size(now.SwapBytes))
+	if now.SwapBytes < in/2 {
+		t.Error("the kernel took it back at once")
+	}
+	if after := reclaim(16 * mib); after > now.SwapBytes+mib {
+		t.Errorf("more went there above the limit: %s, then %s", Size(now.SwapBytes), Size(after))
+	}
+	if err := s.cmd.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Errorf("it does not run any more: %v", err)
+	}
+}

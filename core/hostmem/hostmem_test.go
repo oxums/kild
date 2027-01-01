@@ -52,9 +52,13 @@ func TestRead(t *testing.T) {
 	put("12/cgroup", "0::/system.slice/shop.service\n")
 	put("13/status", "Name:\tpostgres\nRssAnon:\t    8000 kB\n")
 	put("13/cgroup", "0::/kild/k-1\n")
-	p, ok := TopProcess(dir, func(p Process) bool { return strings.HasPrefix(p.Cgroup, "/kild/") })
-	if !ok || p != (Process{PID: 12, Name: "java", Bytes: 6000 << 10, Cgroup: "/system.slice/shop.service"}) {
-		t.Errorf("top %+v, %v", p, ok)
+	put("14/status", "Name:\tkthreadd\n")
+	want := []Process{{PID: 13, Name: "postgres", Bytes: 8000 << 10, Cgroup: "/kild/k-1"}, {PID: 12, Name: "java", Bytes: 6000 << 10, Cgroup: "/system.slice/shop.service"}}
+	if p := Programs(dir, 5); !slices.Equal(p, want) {
+		t.Errorf("programs %+v", p)
+	}
+	if p := Programs(dir, 1); !slices.Equal(p, want[:1]) {
+		t.Errorf("the biggest: %+v", p)
 	}
 }
 
@@ -323,6 +327,9 @@ func TestOrder(t *testing.T) {
 	is("a person would have to start web", "report", "api", "web")
 	h.find("web").Preview = true
 	is("PR environments first", "report", "web", "api")
+	h.find("web").Elsewhere = true
+	is("web would stop on another machine too", "report", "api", "web")
+	h.find("web").Elsewhere = false
 	h.find("report").SpareUntil = h.now.Add(time.Minute) // TestNotTheSameAgain
 	is("somebody woke report", "web", "api", "report")
 	h.now = h.now.Add(time.Minute)

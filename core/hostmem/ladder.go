@@ -16,6 +16,7 @@ type Service struct {
 	Preview    bool      // in a PR environment
 	Wakes      bool      // the next request starts it again
 	Quiet      bool      // it gets no requests now
+	Elsewhere  bool      // it also runs on another machine, and would stop there too
 	Pushed     bool      // low priority, or over its soft limit: more than its cold memory may be taken
 	Fixed      bool      // nothing is taken back from it: a database, where what comes back from disk is a slow query, or its backend cannot
 	AtLimit    bool      // it has all the memory it may have
@@ -273,6 +274,7 @@ func (l *Ladder) Order(now time.Time, svcs []Service, p Plan) []Service {
 			first(!l.spared(now, a, grower, p), !l.spared(now, b, grower, p)), // not the same one again while there is another
 			cmp.Compare(a.Class, b.Class),
 			first(a.ID == grower, b.ID == grower), // a leak, not its quiet neighbour
+			first(!a.Elsewhere, !b.Elsewhere),
 			first(a.Preview, b.Preview),
 			first(a.Wakes, b.Wakes), // a person has to start the others
 			first(a.Quiet, b.Quiet),

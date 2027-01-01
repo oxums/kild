@@ -13,6 +13,12 @@ func Make(string, []Limit) error { return ErrUnsupported }
 // Move is Linux only.
 func Move(string, int) error { return ErrUnsupported }
 
+// CanLimitSwap is Linux only.
+func CanLimitSwap() bool { return false }
+
+// LimitSwap is Linux only.
+func LimitSwap(string, int64) error { return ErrUnsupported }
+
 // ErrNoReclaim: Reclaim needs a kernel that has the file.
 var ErrNoReclaim = ErrUnsupported
 

@@ -134,7 +134,7 @@ func (s *Series) before(from float64) (out slept) {
 
 // now is what Kild does. What the gentler steps free is not in a series, since
 // nobody took them then. swap is some more that no service may use.
-func (s *Series) now(from float64, swap uint64) (out slept) {
+func (s *Series) now(from float64, swap uint64, rules Rules) (out slept) {
 	asleep := map[string]bool{}
 	var hs []HostMemory
 	var l Ladder
@@ -146,9 +146,9 @@ func (s *Series) now(from float64, swap uint64) (out slept) {
 		h.SwapFreeBytes += swap
 		h.UselessBytes = swap
 		hs = append(hs, h)
-		v := Decide(hs, "", defaults)
-		if at := AtLimit(svcs, defaults); at != nil {
-			v = Decide(hs, at.Name, defaults)
+		v := Decide(hs, "", rules)
+		if at := AtLimit(svcs, rules); at != nil {
+			v = Decide(hs, at.Name, rules)
 		}
 		if !pace.Due(h.At, v, step) {
 			continue
@@ -166,11 +166,19 @@ func (s *Series) now(from float64, swap uint64) (out slept) {
 // fewer services to sleep where none had to, and come no later where one had to.
 // Each is played with the old check, every 10 s, at every second it could fall on.
 func TestSeries(t *testing.T) {
+	for _, swap := range []int{0, 10, 50} { // how much of the swap counts as room
+		rules := defaults
+		rules.SwapPercent = swap
+		t.Run(fmt.Sprintf("swap %d%%", swap), func(t *testing.T) { played(t, rules) })
+	}
+}
+
+func played(t *testing.T, rules Rules) {
 	t.Logf("%-14s %-7s %-7s %-22s %-22s", "", "needed", "killed", "before: sleeps, first", "now: sleeps, first")
 	for _, s := range series(t) {
 		var was, is [2][]float64
 		for from := 0.0; from < 10; from++ {
-			b, n := s.before(from), s.now(math.Mod(from, every.Seconds()), 0)
+			b, n := s.before(from), s.now(math.Mod(from, every.Seconds()), 0, rules)
 			was[0], was[1] = append(was[0], float64(len(b.at))), append(was[1], b.first())
 			is[0], is[1] = append(is[0], float64(len(n.at))), append(is[1], n.first())
 			switch {
@@ -183,11 +191,11 @@ func TestSeries(t *testing.T) {
 			case s.Needed && s.KilledAt > 0 && n.at[0] >= s.KilledAt:
 				t.Errorf("%s, from %.0f s: the first sleep is at %.0f s, and the kernel killed at %.0f s", s.Name, from, n.at[0], s.KilledAt)
 			}
-			if x := s.now(math.Mod(from, every.Seconds()), 4*gb); !slices.Equal(x.at, n.at) || !slices.Equal(x.who, n.who) { // 4 GiB of swap that none of them may use change nothing
+			if x := s.now(math.Mod(from, every.Seconds()), 4*gb, rules); !slices.Equal(x.at, n.at) || !slices.Equal(x.who, n.who) { // 4 GiB of swap that none of them may use change nothing
 				t.Errorf("%s, from %.0f s: with swap that nobody may use %v slept at %v, and without %v at %v", s.Name, from, x.who, x.at, n.who, n.at)
 			}
 		}
-		t.Logf("%-14s %-7v %-7.0f %-22s %-22s %v", s.Name, s.Needed, s.KilledAt, span(was), span(is), s.now(0, 0).who)
+		t.Logf("%-14s %-7v %-7.0f %-22s %-22s %v", s.Name, s.Needed, s.KilledAt, span(was), span(is), s.now(0, 0, rules).who)
 	}
 }
 

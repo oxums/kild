@@ -2,20 +2,24 @@
 // programs wait for it, decides whether it is short (D417, decide.go), and what
 // to do about it, gentlest first (D418, ladder.go). It changes nothing itself.
 //
-// Everything but Read and TopProcess is a pure function over numbers, so it is
+// Everything but Read, ReadSwap and Programs is a pure function over numbers, so it is
 // tested with series recorded on real machines (testdata, record_linux_test.go).
 package hostmem
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 )
 
 // HostMemory is one reading of a machine's memory (Linux: /proc/meminfo, PSI
@@ -49,7 +53,59 @@ func Read(proc string) (HostMemory, error) {
 	file := func(name string) string { b, _ := os.ReadFile(filepath.Join(proc, name)); return string(b) } // one that is missing leaves its fields 0
 	h.psi(file("pressure/memory"))
 	h.arcstats(file("spl/kstat/zfs/arcstats"))
+	if strings.Contains(file("1/environ"), "container=lxc") { // meminfo can show the host's swap, of which this container may have less, or none
+		h.swapLimit(file("../sys/fs/cgroup/memory.swap.max"), file("../sys/fs/cgroup/memory.swap.current"))
+	}
 	return h, nil
+}
+
+// swapLimit is for a machine that is a cgroup of another one.
+func (h *HostMemory) swapLimit(most, used string) {
+	limit, err := strconv.ParseUint(strings.TrimSpace(most), 10, 64)
+	if err != nil {
+		return // max, or this kernel limits none
+	}
+	n, _ := strconv.ParseUint(strings.TrimSpace(used), 10, 64)
+	h.SwapTotalBytes = min(h.SwapTotalBytes, limit)
+	h.SwapFreeBytes = min(h.SwapFreeBytes, limit-min(n, limit))
+}
+
+// Ask is what to look at beside a reading. Each takes longer than the reading itself.
+type Ask struct {
+	Swap     bool // what the swap is made of
+	Stuck    bool // how much memory may not go there
+	Programs int  // the programs with the most memory
+}
+
+// Answer is a reading, and what was asked for.
+type Answer struct {
+	HostMemory
+	Swap     *Swap
+	Stuck    uint64
+	Programs []Process
+}
+
+// Look answers for this machine.
+func Look(a Ask) (Answer, error) {
+	h, err := Read("/proc")
+	out := Answer{HostMemory: h}
+	if err != nil {
+		return out, err
+	}
+	if a.Swap {
+		s := ReadSwap(os.DirFS("/"))
+		if h.SwapTotalBytes == 0 {
+			s.Areas = []SwapArea{} // they are the host's
+		}
+		out.Swap = &s
+	}
+	if a.Stuck {
+		out.Stuck = cgroup.Stuck(cgroup.Root)
+	}
+	if a.Programs > 0 {
+		out.Programs = Programs("/proc", a.Programs)
+	}
+	return out, nil
 }
 
 // numbers gives each line's name and first number: "name: 12 kB" and "name 12".
@@ -128,9 +184,10 @@ type Process struct {
 	Cgroup string
 }
 
-// TopProcess is the program with the most memory of its own, leaving out those skip says true for.
-func TopProcess(proc string, skip func(Process) bool) (top Process, ok bool) {
+// Programs are the n programs with the most memory of their own, the biggest first.
+func Programs(proc string, n int) []Process {
 	dirs, _ := filepath.Glob(filepath.Join(proc, "[0-9]*", "status"))
+	var out []Process
 	for _, f := range dirs {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -138,23 +195,23 @@ func TopProcess(proc string, skip func(Process) bool) (top Process, ok bool) {
 		}
 		name, _, _ := strings.Cut(string(b), "\n")
 		p := Process{Name: strings.TrimSpace(strings.TrimPrefix(name, "Name:"))}
+		p.PID, _ = strconv.Atoi(filepath.Base(filepath.Dir(f)))
 		numbers(string(b), func(k string, n uint64) {
 			if k == "RssAnon" || k == "RssShmem" {
 				p.Bytes += n * 1024
 			}
 		})
-		if p.Bytes <= top.Bytes {
-			continue
-		}
-		dir := filepath.Dir(f)
-		p.PID, _ = strconv.Atoi(filepath.Base(dir))
-		cg, _ := os.ReadFile(filepath.Join(dir, "cgroup"))
-		_, p.Cgroup, _ = strings.Cut(strings.TrimSpace(string(cg)), "::")
-		if !skip(p) {
-			top, ok = p, true
+		if p.Bytes > 0 { // the kernel's own have none
+			out = append(out, p)
 		}
 	}
-	return top, ok
+	slices.SortFunc(out, func(a, b Process) int { return cmp.Compare(b.Bytes, a.Bytes) })
+	out = out[:min(n, len(out))]
+	for i := range out {
+		b, _ := os.ReadFile(filepath.Join(proc, strconv.Itoa(out[i].PID), "cgroup"))
+		_, out[i].Cgroup, _ = strings.Cut(strings.TrimSpace(string(b)), "::")
+	}
+	return out
 }
 
 // Size is a number of bytes as people read it.

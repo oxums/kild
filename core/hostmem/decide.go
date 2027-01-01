@@ -28,6 +28,8 @@ type Rules struct {
 	HoldFast        time.Duration // the same when the room is used up within Hold: a build takes a lot for some seconds and gives it back
 	StallHold       time.Duration // the same for waiting with room left
 	Lookahead       time.Duration // memory and swap that are used up this soon at their present pace are as good as gone; 0: off
+	SwapPercent     int           // how much of the swap that is left counts as room, by its speed (Swap.Percent)
+	NoSwap          bool          // swap is the system's own business: go by the memory alone (D408)
 }
 
 // Window is how far back Decide looks, with a reading this often. Fewer than three show no pace.
@@ -115,7 +117,9 @@ func Decide(hs []HostMemory, atLimit string, r Rules) Verdict {
 	hs = slices.Clone(hs)
 	for i := range hs { // the last one knows best how much is useless. That a change of it is no pace, but swap that fills up is
 		hs[i].UselessBytes = hs[len(hs)-1].UselessBytes
-		hs[i].SwapFreeBytes = hs[i].UsableSwap()
+		if hs[i].SwapFreeBytes = hs[i].UsableSwap(); r.NoSwap {
+			hs[i].SwapFreeBytes = 0
+		}
 	}
 	now := hs[len(hs)-1]
 	line, critical := share(now.TotalBytes, r.LowPercent), share(now.TotalBytes, r.CriticalPercent)
@@ -139,6 +143,10 @@ func Decide(hs []HostMemory, atLimit string, r Rules) Verdict {
 		why := r.pain(hs, now)
 		if why != "" && atLimit != "" {
 			why, v.Reason = "", "little memory is left ("+has+"), but only "+atLimit+" waits for it, which is at its own memory limit"
+		}
+		// While there is room in swap, some waiting is what moving there looks like. It helps until everybody waits, which nobody watches when FullPercent is off.
+		if why != "" && r.FullPercent > 0 && v.Room+share(now.SwapFreeBytes, r.SwapPercent) >= line && !waits(hs, r.FullPercent, func(h HostMemory) float64 { return h.PressureFull }) {
+			why, v.Reason = "", "little memory is left ("+has+"), and what services do not use moves to swap"
 		}
 		if why != "" || soon {
 			// Both have to last: a machine that is used well has little room for days, and a short wait there is no reason to stop anybody.

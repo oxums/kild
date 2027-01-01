@@ -49,6 +49,28 @@ func Move(dir string, pid int) error {
 	return os.WriteFile(filepath.Join(abs(dir), "cgroup.procs"), []byte(strconv.Itoa(pid)), 0)
 }
 
+// CanLimitSwap says whether this kernel holds a cgroup to a swap limit. The root
+// has no such file, so any other cgroup with the memory controller tells.
+func CanLimitSwap() bool {
+	for _, p := range []string{"*", "*/*"} {
+		if found, _ := filepath.Glob(filepath.Join(Root, p, "memory.swap.max")); len(found) > 0 {
+			return true
+		}
+	}
+	_, err := os.Stat(filepath.Join(Root, "memory.swap.max")) // in a container
+	return err == nil
+}
+
+// LimitSwap holds the cgroup's memory in swap to n bytes, below 0 to nothing. What is
+// there already stays until it is used again.
+func LimitSwap(dir string, n int64) error {
+	v := "max"
+	if n >= 0 {
+		v = strconv.FormatInt(n, 10)
+	}
+	return os.WriteFile(filepath.Join(abs(dir), "memory.swap.max"), []byte(v), 0)
+}
+
 // ErrNoReclaim: Reclaim needs a kernel that has the file.
 var ErrNoReclaim = errors.New("this kernel cannot be asked to take memory back from one service (memory.reclaim, since Linux 5.19)")
 

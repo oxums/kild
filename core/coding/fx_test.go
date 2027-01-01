@@ -283,7 +283,7 @@ func TestFxDoesTheWork(t *testing.T) {
 				t.Error("the token is in the record")
 			}
 			for _, r := range b.requests() {
-				if !strings.HasSuffix(r.System, fmt.Sprintf(systemFx, "10m0s")+systemAutomation) || anyToken.MatchString(r.String()) {
+				if !strings.HasSuffix(r.System, fmt.Sprintf(systemFx, "10m0s")+systemAutomation+systemAccess) || anyToken.MatchString(r.String()) {
 					t.Errorf("system prompt %q", tail(r.System, 300))
 				}
 			}

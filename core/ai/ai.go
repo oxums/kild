@@ -10,6 +10,7 @@
 package ai
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -573,21 +574,21 @@ type Line struct {
 	search    *aiv1.WebSearch // the same on every turn, so the cached prefix holds
 }
 
-// Open picks what answers l.
-func (s *Service) Open(ctx context.Context, l *Loop) (*Line, error) {
-	id, err := s.ProviderFor(ctx, l.Chain, l.Coding)
-	_, model, effort := Choice(s.Config, l.Chain, l.Coding)
+// picks is what answers l.
+func (s *Service) picks(ctx context.Context, l *Loop) (id, model, effort string, err error) {
+	id, err = s.ProviderFor(ctx, l.Chain, l.Coding)
+	_, model, effort = Choice(s.Config, l.Chain, l.Coding)
 	if l.Instance != "" && l.Instance != id {
 		id, model, effort, err = l.Instance, "", "", nil
 	}
+	return id, cmp.Or(l.Model, model), cmp.Or(l.Effort, effort), err
+}
+
+// Open picks what answers l.
+func (s *Service) Open(ctx context.Context, l *Loop) (*Line, error) {
+	id, model, effort, err := s.picks(ctx, l)
 	if err != nil {
 		return nil, err
-	}
-	if l.Model != "" {
-		model = l.Model
-	}
-	if l.Effort != "" {
-		effort = l.Effort
 	}
 	line := &Line{Instance: id, Model: model, s: s, l: l, effort: effort, maxTokens: l.MaxTokens}
 	if line.c, err = s.Client(id); err != nil {

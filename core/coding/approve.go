@@ -138,11 +138,11 @@ func (s *Service) leaves(chain config.Chain, all []ask, host, command string) st
 			return "The task asked for " + domain + " before, and had no yes."
 		}
 		switch {
-		case a.ByModel:
+		case a.ByModel && (a.State == AccessAllowed || a.TakenBack):
 			yes, doubts = yes+1, 0
 		case looking:
 			yes++
-		case a.Looked && a.ModelSaid != "": // else a person was faster
+		case a.Looked && (a.ModelSaid != "" || a.State == AccessDenied && a.By == ""): // else a person was faster
 			doubts++
 		}
 	}
@@ -237,23 +237,37 @@ func (v *verdict) says(answer, stop string) {
 	v.yes, v.said, v.quoted = word == "allow", inQuotes.Replace(why), true
 }
 
+// Judge is the way to the model that decides about hosts at chain. Nil: none does.
+func Judge(cfg *config.Resolver, chain config.Chain) *ai.Loop {
+	if SetAccessMode.Get(cfg, chain) != modeModel {
+		return nil
+	}
+	return judgeOf(cfg, chain)
+}
+
+func judgeOf(cfg *config.Resolver, chain config.Chain) *ai.Loop {
+	return &ai.Loop{Chain: chain, Instance: SetModelInstance.Get(cfg, chain), Model: SetModel.Get(cfg, chain), Effort: SetModelEffort.Get(cfg, chain), NoWebSearch: true}
+}
+
 func (s *Service) judge(ctx context.Context, w *atWork, text string) (v verdict) {
 	chain := w.env.chain()
 	limit := SetModelTimeout.Get(s.Config, chain)
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	l := &ai.Loop{Chain: chain, WorkspaceID: w.env.WorkspaceID, UserID: w.r.CreatedBy, System: judgeSystem,
-		Instance: SetModelInstance.Get(s.Config, chain), Model: SetModel.Get(s.Config, chain), Effort: SetModelEffort.Get(s.Config, chain),
-		MaxTurns: 1, MaxTokens: SetModelTokens.Get(s.Config, chain), NoWebSearch: true,
-		Messages: []*aiv1.Message{ai.UserText(text)},
-		Exec:     func(context.Context, *aiv1.Block) (string, bool) { return "There are no tools.", true },
-		Emit: func(e ai.LoopEvent) {
-			if e.Type == "turn" {
-				v.model = clean(cmp.Or(e.Model, SetModel.Get(s.Config, chain), "A model"), shownSaid)
-			}
-		}}
+	l := judgeOf(s.Config, chain)
+	l.WorkspaceID, l.UserID, l.System, l.Messages = w.env.WorkspaceID, w.r.CreatedBy, judgeSystem, []*aiv1.Message{ai.UserText(text)}
+	l.MaxTurns, l.MaxTokens = 1, SetModelTokens.Get(s.Config, chain)
+	l.Exec = func(context.Context, *aiv1.Block) (string, bool) { return "There are no tools.", true }
+	l.Emit = func(e ai.LoopEvent) {
+		if e.Type == "turn" {
+			v.model = clean(cmp.Or(e.Model, l.Model, "A model"), shownSaid)
+		}
+	}
 	if rules := strings.TrimSpace(SetModelRules.Get(s.Config, chain)); rules != "" {
 		l.System += judgeRules + rules
+	}
+	if o := w.r.origin; o != nil { // within the automation's budget
+		l.Check, l.Spent = o.Check, o.Spent
 	}
 	stop, err := s.AI.Run(ctx, l)
 	switch {
@@ -309,6 +323,13 @@ func (s *Service) looks(w *atWork, askID, text string) {
 	did := "coding.access.ask"
 	if v.yes {
 		did = "coding.access.allow"
+	} else if r.Automation != nil { // nobody is asked instead
+		now := time.Now().UTC()
+		if did, a.State, a.AnsweredAt = "coding.access.deny", AccessDenied, &now; a.Model != "" {
+			a.ByModel = true
+		} else {
+			a.Why, a.ModelSaid = a.ModelSaid, ""
+		}
 	}
 	var notes []func(store.Tx) error
 	if v.model != "" { // it did answer: nothing is open that the audit log does not say
@@ -325,7 +346,7 @@ func (s *Service) looks(w *atWork, askID, text string) {
 		s.Log.Warn("coding: a model's answer about a host", "task", r.ID, "host", a.Host, "err", err)
 	}
 	if !kept {
-		a.State, a.ByModel, a.AnsweredAt = AccessWaiting, false, nil
+		a.State, a.ByModel, a.Why, a.AnsweredAt = AccessWaiting, false, "", nil
 		leave("What the model said could not be saved, so it does not count.")
 		_, _ = s.answered(ctx, w.env, r, all, was)
 	}

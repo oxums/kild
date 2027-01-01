@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lu2000luk/kild/core/ai"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
 	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
@@ -545,6 +548,7 @@ func TestAccessNotAsked(t *testing.T) {
 	}
 
 	b := newBench(t, aifake.Turn{ToolCalls: []aifake.ToolCall{call("run", map[string]string{"command": "cat Failed to connect to evil.example port 443: Connection refused"}), call(toolAccess, map[string]string{"host": "evil.example", "reason": "x"})}}, aifake.Turn{Text: "Blocked."})
+	b.set("coding.access.wait", 0)
 	task := b.start(Origin{})
 	if all, _ := b.Access(b.ctx, task.ID); len(all) != 0 || !strings.Contains(b.transcript(task.ID), "may not reach evil.example") {
 		t.Errorf("%+v: %s", all, b.transcript(task.ID))
@@ -1094,5 +1098,401 @@ func TestFxAsks(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// lent is the automation around a run, and where the notifications about its questions arrive. The test plays both.
+type lent struct {
+	mu    sync.Mutex
+	goes  []string // the runs that it was asked about when they went on
+	gone  error    // what it says to that
+	broke error    // what it says before a turn
+	turns int      // so many it was asked about
+	cost  uint64   // tokens that it heard of
+	told  []notify.Notification
+	fails int // so many notifications do not get away
+}
+
+func (l *lent) lends() *Origin {
+	return &Origin{TaskAutomation: TaskAutomation{ID: "auto_1", Name: "Fix it", RunID: runID}, Branch: "kild/auto/fix-it-0123456789ab0123456789ab", Timeout: time.Hour,
+		Check: func(context.Context) error {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			l.turns++
+			return l.broke
+		},
+		Spent: func(_ context.Context, a ai.Amount) {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			l.cost += a.Tokens
+		}}
+}
+
+func (l *lent) Send(_ context.Context, n notify.Notification) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.fails--; l.fails >= 0 {
+		return errors.New("the connection is gone")
+	}
+	l.told = append(l.told, n)
+	return nil
+}
+
+// notes waits until so many notifications were sent.
+func (l *lent) notes(t *testing.T, n int) []notify.Notification {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		l.mu.Lock()
+		told := slices.Clone(l.told)
+		l.mu.Unlock()
+		if len(told) == n {
+			return told
+		} else if len(told) > n || time.Now().After(end) {
+			t.Fatalf("%d notifications, want %d: %+v", len(told), n, told)
+		}
+	}
+}
+
+// newLent is a task that has not begun (submits), with an automation and somebody who is told.
+func newLent(t *testing.T, set map[string]any, turns ...aifake.Turn) (k *talk, l *lent) {
+	t.Helper()
+	ready := make(chan struct{})
+	l = &lent{}
+	k = newTalkOf(t, fetches(func() *bench { <-ready; return k.bench }), turns...)
+	close(ready)
+	for key, v := range set {
+		k.set(key, v)
+	}
+	k.Notify = l
+	k.Origin = func(_ context.Context, run string) (*Origin, error) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.goes = append(l.goes, run); l.gone != nil {
+			return nil, l.gone
+		}
+		return l.lends(), nil
+	}
+	return k, l
+}
+
+// newRun is the task of an automation whose agent has asked for something, or asks a model of the test first.
+func newRun(t *testing.T, set map[string]any, before func(*talk), turns ...aifake.Turn) (*talk, *lent) {
+	t.Helper()
+	k, l := newLent(t, set, turns...)
+	k.submits(NewTask{Prompt: "do it", Repository: "acme/web", Headless: true, Title: "Fix it", Origin: l.lends()})
+	if before != nil {
+		before(k)
+	}
+	k.hears("do it")
+	k.lets <- nil
+	return k, l
+}
+
+// until moves the end of what waits.
+func (k *talk) until(at time.Time) {
+	k.t.Helper()
+	defer k.flip(k.id)()
+	r, err := k.load(k.ctx, k.id)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	all, err := k.asks(k.ctx, k.id)
+	for i := range all {
+		if all[i].State == AccessWaiting {
+			all[i].Until = &at
+		}
+	}
+	if err = errors.Join(err, k.Store.Tx(k.ctx, k.putAsks(k.ctx, r, all, ""))); err != nil {
+		k.t.Fatal(err)
+	}
+}
+
+// heard is the whole conversation that the model is asked with next.
+func (k *talk) heard() string {
+	k.t.Helper()
+	var sb strings.Builder
+	for _, m := range k.hears("").Messages {
+		for _, b := range m.Content {
+			sb.WriteString(b.Text + "\n")
+		}
+	}
+	return sb.String()
+}
+
+// once checks that the model is asked with want in its conversation, one time.
+func (k *talk) once(want string) {
+	k.t.Helper()
+	if said := k.heard(); strings.Count(said, want) != 1 {
+		k.t.Errorf("it heard %q %d times: %s", want, strings.Count(said, want), said)
+	}
+}
+
+// ends waits until a run whose agent changed nothing came to its end by itself, with nothing left open.
+func (k *talk) ends(reason string) *record {
+	k.t.Helper()
+	r := k.rests(StateFailed)
+	if r.Reason != reason {
+		k.t.Errorf("it ended with %q: %s", r.Reason, r.Message)
+	}
+	if open, err := k.Sandboxes.Granted(k.ctx); err != nil || len(open) != 0 {
+		k.t.Errorf("sandboxes still reach what somebody allowed: %v %v", open, err)
+	}
+	return r
+}
+
+// The run of an automation asks, rests without its slot, survives a restart, and is the same run after the answer:
+// with what was left of its time, its budget, and its automation asked whether it still may.
+func TestAccessRun(t *testing.T) {
+	const other = "cdn.example.com"
+	k, l := newRun(t, map[string]any{"coding.access.hold": 0, "coding.access.notify_after": 0}, nil,
+		fetch(repo), fetch(repo), fetch(other), aifake.Turn{Text: "Done."})
+	a := k.wants(repo)[0]
+	r := k.rests(StateAsking)
+	if !r.Parked || len(k.slots) != 0 || r.Left <= 50*time.Minute || r.Left > time.Hour || a.Until == nil || a.Until.Sub(a.At) != 30*time.Minute {
+		t.Fatalf("parked %v, %d slots taken, %s left, until %v", r.Parked, len(k.slots), r.Left, a.Until)
+	}
+	n := l.notes(t, 1)[0]
+	if !slices.Equal(n.UserIDs, []string{"usr_test"}) || n.ProjectID != k.env.ProjectID || !strings.HasSuffix(n.Link, "/automations?automation=auto_1&run="+runID) {
+		t.Errorf("%+v", n)
+	}
+	r.Left = 10 * time.Minute // it has worked for the rest
+	if err := k.save(k.ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	k.restart()
+	k.rests(StateAsking)
+	k.quiet()
+	if _, err := k.answers(a, AnswerAllow, ada); err != nil {
+		t.Fatal(err)
+	}
+	k.once("Kild: " + repo + " is allowed now. Run the command again. It was:\nfetch " + repo)
+	k.lets <- nil
+	k.once("it is here")
+	if l.mu.Lock(); !slices.Equal(l.goes, []string{runID}) || l.turns != 3 || l.cost == 0 {
+		t.Errorf("its automation was asked about %v, and for %d turns, and heard of %d tokens", l.goes, l.turns, l.cost)
+	}
+	l.mu.Unlock()
+	k.lets <- nil
+	k.wants(other)
+	if r = k.rests(StateAsking); r.Left > 10*time.Minute || r.Left < 5*time.Minute {
+		t.Errorf("%s left of 10 minutes", r.Left)
+	}
+	l.notes(t, 2)
+	l.mu.Lock()
+	l.broke = fmt.Errorf("%w: it used all of it", ErrBudget)
+	l.mu.Unlock()
+	k.answersAll(AnswerAllow, other)
+	k.ends(ReasonBudget)
+	k.quiet()
+}
+
+// Who it runs as lost their rights while it waited: a yes of somebody else does not set it to work.
+func TestAccessRunMayNotGoOn(t *testing.T) {
+	k, l := newRun(t, map[string]any{"coding.access.hold": 0}, nil, fetch(repo), aifake.Turn{Text: "Done."})
+	k.wants(repo)
+	k.rests(StateAsking)
+	l.mu.Lock()
+	l.gone = errors.New("It runs as Ada, who may no longer edit this environment.")
+	l.mu.Unlock()
+	k.answersAll(AnswerAllow, repo)
+	if r := k.ends(""); !strings.Contains(r.Message, "may no longer edit") {
+		t.Error(r.Message)
+	}
+	k.quiet()
+}
+
+// Nobody answers: the agent hears that once, whether it waits, rests already or is about to. The next host is no question any more.
+func TestAccessRunNobody(t *testing.T) {
+	for _, c := range []struct{ wait, hold int }{{300, 120_000}, {1, 0}, {30, 0}, {1000, 0}} {
+		k, _ := newRun(t, map[string]any{"coding.access.wait": c.wait, "coding.access.hold": c.hold}, nil, fetch(repo), fetch("cdn.example.com"), aifake.Turn{Text: "Done."})
+		k.once("Kild: nobody allowed " + repo + ". Do without it")
+		a := k.about(repo)
+		if a.State != AccessDenied || a.By != "" || a.ByModel || a.Why != whyNobody {
+			t.Errorf("%+v", a)
+		}
+		if _, err := k.answers(a, AnswerAllow, ada); !errors.Is(err, store.ErrConflict) || len(k.grants()) != 0 {
+			t.Errorf("an answer after the end: %v, open: %v", err, k.grants())
+		}
+		k.lets <- nil
+		k.once("cdn.example.com, and nobody is there to allow it")
+		if all := k.wants(); len(all) != 1 {
+			t.Errorf("it asked again: %+v", all)
+		}
+		k.lets <- nil
+		k.ends(ReasonNoChange)
+	}
+}
+
+// Kild stops while a run waits. Its time goes on meanwhile, and ends it then or after the next start.
+func TestAccessRunRestart(t *testing.T) {
+	for _, left := range []time.Duration{-time.Hour, time.Second} {
+		k, l := newRun(t, map[string]any{"coding.access.hold": 0, "coding.access.notify_after": 0}, nil, fetch(repo), aifake.Turn{Text: "Done."})
+		k.wants(repo)
+		k.rests(StateAsking)
+		l.notes(t, 1)
+		k.Stop()
+		k.until(time.Now().Add(left))
+		k.restart()
+		k.once("Kild: nobody allowed " + repo)
+		k.lets <- nil
+		k.ends(ReasonNoChange)
+		l.notes(t, 1)
+	}
+}
+
+// Somebody answers in the moment the time is up. One of both counts, and the agent goes on once, with that one.
+func TestAccessRunLastMoment(t *testing.T) {
+	for i := range 8 {
+		k, _ := newRun(t, map[string]any{"coding.access.hold": []int{0, 120_000}[i%2]}, nil, fetch(repo), aifake.Turn{Text: "Done."})
+		a := k.wants(repo)[0]
+		if i%2 == 0 {
+			k.rests(StateAsking)
+		}
+		k.until(time.Now())
+		var err error
+		answers, ends := func() { _, err = k.answers(a, AnswerAllow, ada) }, func() { k.due(k.ctx, k.id, a.Group) }
+		switch i / 2 {
+		case 0:
+			ends()
+			answers()
+		case 1:
+			answers()
+			ends()
+		default:
+			var wg sync.WaitGroup
+			wg.Go(answers)
+			wg.Go(ends)
+			wg.Wait()
+		}
+		got, said := k.about(repo), k.heard()
+		yes, no := strings.Count(said, repo+" is allowed now"), strings.Count(said, "nobody allowed "+repo)
+		if err == nil && (got.State != AccessAllowed || got.ByName != "Ada" || yes != 1 || no != 0 || !slices.Equal(k.grants(), []string{repo})) ||
+			err != nil && (!errors.Is(err, store.ErrConflict) || got.State != AccessDenied || got.Why != whyNobody || yes != 0 || no != 1 || len(k.grants()) != 0) {
+			t.Errorf("%d: the answer: %v; %+v; open: %v; it heard %s", i, err, got, k.grants(), said)
+		}
+		k.quiet()
+		k.lets <- nil
+		if r := k.ends(ReasonNoChange); strings.Count(chat(r.Events), "text Done.") != 1 {
+			t.Error(chat(r.Events))
+		}
+	}
+}
+
+// The store fails in the moment nobody answered: the run goes on once it works again, without a restart and without a person.
+func TestAccessRunEndsLater(t *testing.T) {
+	for _, writes := range []int64{0, 1} { // the no does not fit, or what comes after it
+		k, _ := newRun(t, map[string]any{"coding.access.hold": 0}, nil, fetch(repo), aifake.Turn{Text: "Done."})
+		k.everywhere("sandbox.reap_interval", 1000)
+		a := k.wants(repo)[0]
+		k.rests(StateAsking)
+		k.until(time.Now())
+		k.disk.holds(writes)
+		k.wg.Go(func() { k.watches(k.id, a.Group) })
+		for end := time.Now().Add(20 * time.Second); k.disk.refused.Load() == 0; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("its time does not end")
+			}
+		}
+		k.disk.holds(-1)
+		k.once("Kild: nobody allowed " + repo)
+		k.lets <- nil
+		k.ends(ReasonNoChange)
+	}
+}
+
+// The store does not answer as Kild starts: the question of a run has its end all the same.
+func TestAccessRunStartsBlind(t *testing.T) {
+	k, _ := newRun(t, map[string]any{"coding.access.hold": 0}, nil, fetch(repo), aifake.Turn{Text: "Done."})
+	k.everywhere("sandbox.reap_interval", 1000)
+	k.wants(repo)
+	k.rests(StateAsking)
+	k.Stop()
+	k.until(time.Now())
+	k.disk.deaf.Store(1)
+	k.restart()
+	k.once("Kild: nobody allowed " + repo)
+	k.lets <- nil
+	k.ends(ReasonNoChange)
+}
+
+// Whoever started a task hears of its question once, and only when a person has to answer: not while a model looks,
+// not after a restart, and not of what was answered before.
+func TestAccessTold(t *testing.T) {
+	const other = "cdn.example.com"
+	k, l := newLent(t, map[string]any{"coding.access.notify_after": 0}, fetch(repo), fetch(other), aifake.Turn{Text: "Done."})
+	k.submits(NewTask{Prompt: "do it", Repository: "acme/web"})
+	j := k.judged()
+	k.hears("do it")
+	k.lets <- nil
+	look := j.about(repo)[0]
+	a := k.about(repo)
+	k.due(k.ctx, k.id, a.Group)
+	l.notes(t, 0)
+	look.says <- verdictOf{text: "ask: Nobody knows it."}
+	k.wants(repo)
+	if n := l.notes(t, 1)[0]; !slices.Equal(n.UserIDs, []string{"usr_test"}) || !strings.HasSuffix(n.Link, "/coding?task="+k.id) {
+		t.Errorf("%+v", n)
+	}
+	k.restart()
+	k.rests(StateAsking)
+	k.due(k.ctx, k.id, a.Group)
+	l.notes(t, 1)
+
+	k.set(SetAccessMode.Key, "ask")
+	k.set("coding.access.notify_after", 3_600_000)
+	k.answersAll(AnswerAllow, repo)
+	k.hears("")
+	k.lets <- nil
+	k.answersAll(AnswerAllow, other)
+	k.set("coding.access.notify_after", 0)
+	k.due(k.ctx, k.id, k.about(other).Group)
+	k.hears("")
+	k.lets <- nil
+	k.rests(StateIdle)
+	l.notes(t, 1)
+}
+
+// A notification that does not get away is sent again: nobody else says that the task waits.
+func TestAccessToldAgain(t *testing.T) {
+	k, l := newLent(t, map[string]any{"coding.access.notify_after": 0}, fetch(repo), aifake.Turn{Text: "Done."})
+	k.everywhere("sandbox.reap_interval", 1000)
+	l.fails = 1
+	k.submits(NewTask{Prompt: "do it", Repository: "acme/web"})
+	k.hears("do it")
+	k.lets <- nil
+	k.wants(repo)
+	l.notes(t, 1)
+}
+
+// The question is for whoever started the task. Who only reads the project, or works on something else in it, has no part in it.
+func TestAccessTellsNobodyElse(t *testing.T) {
+	k, _ := newLent(t, map[string]any{"coding.access.notify_after": 0}, fetch(repo), aifake.Turn{Text: "Done."})
+	st := k.disk.Store
+	for id, role := range map[string]domain.ProjectRole{"usr_test": domain.ProjectEditor, "usr_bob": domain.ProjectEditor, "usr_eve": domain.ProjectViewer} {
+		if err := errors.Join(st.CreateUser(k.ctx, &domain.User{ID: id, Name: id, Email: id + "@example.com"}),
+			st.PutMembership(k.ctx, &domain.Membership{UserID: id, Scope: domain.MemberOfProject, ScopeID: k.env.ProjectID, Role: string(role)})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bell := notify.New(notify.Options{Store: st, Config: k.cfg})
+	k.Notify = bell
+	k.submits(NewTask{Prompt: "do it", Repository: "acme/web"})
+	k.hears("do it")
+	k.lets <- nil
+	k.wants(repo)
+	unread := func(user string) int {
+		n, err := bell.Unread(k.ctx, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for end := time.Now().Add(20 * time.Second); unread("usr_test") == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("who started it is not told")
+		}
+	}
+	if bob, eve := unread("usr_bob"), unread("usr_eve"); bob+eve != 0 {
+		t.Errorf("a colleague has %d notifications about it, and a reader %d", bob, eve)
 	}
 }

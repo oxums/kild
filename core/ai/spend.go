@@ -370,20 +370,20 @@ func (s *Service) PriceFor(component string, cfg json.RawMessage, overrides map[
 	return Price{}, "none"
 }
 
-// Priced reports whether what coding tasks at chain ask has a price: without
-// one its cost cannot be held to a budget. model is the one asked.
-func (s *Service) Priced(ctx context.Context, chain config.Chain) (instance, model string, priced bool, err error) {
-	if instance, err = s.ProviderFor(ctx, chain, true); err != nil {
+// Priced reports whether what l asks has a price: without one its cost cannot
+// be held to a budget. model is the one asked.
+func (s *Service) Priced(ctx context.Context, l *Loop) (instance, model string, priced bool, err error) {
+	if instance, model, _, err = s.picks(ctx, l); err != nil {
 		return "", "", false, err
 	}
-	if _, model, _ = Choice(s.Config, chain, true); model == "" {
+	if model == "" {
 		caps, err := s.ProviderCaps(ctx, instance, false, "")
 		if err != nil {
 			return instance, "", false, err
 		}
 		model = caps.GetDefaultModel()
 	}
-	m, err := s.newMeter(ctx, &Loop{Chain: chain}, instance, false)
+	m, err := s.newMeter(ctx, &Loop{Chain: l.Chain}, instance, false)
 	if err != nil {
 		return instance, model, false, err
 	}

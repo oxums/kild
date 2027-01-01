@@ -200,11 +200,11 @@ func TestFastTierCostsMore(t *testing.T) {
 
 func TestLoopCheckAndSpent(t *testing.T) {
 	s, _, ctx := newService(t)
-	if _, model, priced, err := s.Priced(ctx, config.Instance); err != nil || priced || model != "fake-1" {
+	if _, model, priced, err := s.Priced(ctx, &ai.Loop{Chain: config.Instance, Coding: true}); err != nil || priced || model != "fake-1" {
 		t.Fatalf("a model without a price: %q %v %v", model, priced, err)
 	}
 	must(t, s.SetBudget(ctx, "ai/fake", ai.ProviderBudget{Prices: map[string]ai.Price{"fake-1": {Input: 1_000_000, Output: 1_000_000}}}))
-	if _, _, priced, err := s.Priced(ctx, config.Instance); err != nil || !priced {
+	if _, _, priced, err := s.Priced(ctx, &ai.Loop{Chain: config.Instance, Coding: true}); err != nil || !priced {
 		t.Fatalf("with a price: %v %v", priced, err)
 	}
 	stop := errors.New("enough")

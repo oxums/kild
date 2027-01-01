@@ -153,17 +153,22 @@ func (s *Service) begin(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	chain := s.chain(pr)
+	_, run, err = s.change(ctx, id, func(_ store.Tx, _ *record, run *runRecord) error { // before its task, which may ask for a host at once (Origin)
+		if over(run.State) {
+			return errKeep // cancelled meanwhile
+		}
+		run.RunAs, run.Workspace = a.RunAs, a.Workspace
+		run.Workspace.Source = source
+		return nil
+	})
+	if errors.Is(err, errKeep) {
+		return nil
+	} else if err != nil {
+		return err
+	}
 	env := coding.Env{ID: a.EnvironmentID, ProjectID: pr.ID, WorkspaceID: pr.WorkspaceID}
-	hexID := strings.TrimPrefix(id, "arun_")
 	t, err := s.Tasks.Submit(ctx, env, a.RunAs, coding.NewTask{Prompt: a.Prompt, Repository: a.Workspace.Repository, BaseBranch: a.Workspace.BaseBranch, Source: source,
-		Headless: true, Title: a.Name, Origin: &coding.Origin{
-			TaskAutomation: coding.TaskAutomation{ID: a.ID, Name: a.Name, RunID: id},
-			Branch:         coding.SetBranchPrefix.Get(s.Config, chain) + "auto/" + slug(a.Name) + "-" + hexID,
-			Attachment:     run.Attachment, Image: a.Workspace.Image, Setup: a.Workspace.Setup, Timeout: SetRunTimeout.Get(s.Config, chain),
-			Check: func(ctx context.Context) error { return s.withinBudget(ctx, id) },
-			Spent: func(ctx context.Context, am ai.Amount) { s.spent(ctx, id, am) },
-		}})
+		Headless: true, Title: a.Name, Origin: s.originOf(pr, a, run)})
 	if err != nil {
 		return err
 	}
@@ -171,7 +176,7 @@ func (s *Service) begin(ctx context.Context, id string) error {
 		if over(run.State) || run.TaskID != "" {
 			return errKeep // cancelled meanwhile, or the task's own event was faster
 		}
-		run.TaskID, run.RunAs, run.Message = t.ID, a.RunAs, "The agent is at work."
+		run.TaskID, run.Message = t.ID, "The agent is at work."
 		return nil
 	})
 	if errors.Is(err, errKeep) {
@@ -185,6 +190,37 @@ func (s *Service) begin(ctx context.Context, id string) error {
 		s.Logger.Warn("automations: a started run was not saved", "run", id, "task", t.ID, "err", err)
 	}
 	return nil
+}
+
+// originOf is what run adds to its coding task.
+func (s *Service) originOf(pr *domain.Project, a *record, run *runRecord) *coding.Origin {
+	chain, id := s.chain(pr), run.ID
+	return &coding.Origin{
+		TaskAutomation: coding.TaskAutomation{ID: a.ID, Name: a.Name, RunID: id},
+		Branch:         coding.SetBranchPrefix.Get(s.Config, chain) + "auto/" + slug(a.Name) + "-" + strings.TrimPrefix(id, "arun_"),
+		Attachment:     run.Attachment, Image: run.Workspace.Image, Setup: run.Workspace.Setup, Timeout: SetRunTimeout.Get(s.Config, chain),
+		Check: func(ctx context.Context) error { return s.withinBudget(ctx, id) },
+		Spent: func(ctx context.Context, am ai.Amount) { s.spent(ctx, id, am) },
+	}
+}
+
+// Origin is originOf for a task that goes on after somebody answered it: the person it runs as may have lost their rights since.
+func (s *Service) Origin(ctx context.Context, id string) (*coding.Origin, error) {
+	run, err := s.loadRun(ctx, s.Store, id)
+	if err != nil {
+		return nil, err
+	}
+	a, err := s.load(ctx, s.Store, run.AutomationID)
+	if err != nil {
+		return nil, err
+	}
+	as := *a
+	as.RunAs = run.RunAs // who changed the automation since has no part in it
+	pr, err := s.allowed(ctx, &as, run.Workspace.Source)
+	if err != nil {
+		return nil, err
+	}
+	return s.originOf(pr, a, run), nil
 }
 
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
@@ -274,7 +310,7 @@ func (s *Service) settle(ctx context.Context, id string, fn func(run *runRecord)
 		}
 		now := s.Now().UTC()
 		if over(run.State) {
-			run.FinishedAt, run.Attachment = &now, ""
+			run.FinishedAt, run.Attachment, run.Asks = &now, "", false
 		}
 		if run.State == StateRunning {
 			return nil
@@ -331,7 +367,8 @@ func (s *Service) taskChanged(ctx context.Context, t *coding.CodingTask) error {
 			return false // an earlier attempt
 		}
 		fresh := run.TaskID == ""
-		run.TaskID = t.ID
+		asked := run.Asks
+		run.TaskID, run.Asks = t.ID, t.State == coding.StateAsking
 		switch t.State {
 		case coding.StateDone:
 			run.State, run.Message, run.PullRequest = StateDone, t.Message, t.PR
@@ -354,10 +391,12 @@ func (s *Service) taskChanged(ctx context.Context, t *coding.CodingTask) error {
 				run.State, run.Message = StateFailed, t.Message
 			}
 		default:
-			if !fresh {
+			if !fresh && run.Asks == asked && (!run.Asks || run.Message == t.Message) {
 				return false
 			}
-			run.Message = "The agent is at work."
+			if run.Message = "The agent is at work."; run.Asks {
+				run.Message = t.Message
+			}
 		}
 		return true
 	})
@@ -544,12 +583,19 @@ func (s *Service) problems(ctx context.Context, pr *domain.Project, envID, sourc
 	if err != nil {
 		out = append(out, AutomationProblem{Code: "coding", Message: Sentence(err)})
 	} else if s.Priced != nil {
-		instance, model, priced, err := s.Priced(ctx, chain)
+		unpriced := func(whose, model, instance string) {
+			out = append(out, AutomationProblem{Code: "price", Message: fmt.Sprintf(
+				"Kild knows no price for the model %s (%s on %s), so it cannot hold an automation to its budget. Set one in Settings → AI → Spend → Prices, or choose another model.", whose, firstNonEmpty(model, "the default"), instance)})
+		}
+		instance, model, priced, err := s.Priced(ctx, &ai.Loop{Chain: chain, Coding: true})
 		if err != nil {
 			out = append(out, AutomationProblem{Code: "coding", Message: Sentence(err)})
 		} else if !priced {
-			out = append(out, AutomationProblem{Code: "price", Message: fmt.Sprintf(
-				"Kild knows no price for the model coding tasks ask (%s on %s), so it cannot hold an automation to its budget. Set one in Settings → AI → Spend → Prices, or choose another model.", firstNonEmpty(model, "the default"), instance)})
+			unpriced("coding tasks ask", model, instance)
+		} else if l := coding.Judge(s.Config, chain); l != nil { // one that cannot be asked allows nothing, and keeps nobody from working
+			if instance, model, priced, err := s.Priced(ctx, l); err == nil && !priced {
+				unpriced("that decides about hosts", model, instance)
+			}
 		}
 	}
 	return source, out

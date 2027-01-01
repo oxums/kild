@@ -49,6 +49,27 @@ func newTalk(t *testing.T, turns ...aifake.Turn) *talk {
 // newTalkOn is one in a sandbox that the test plays.
 func newTalkOn(t *testing.T, box *played, turns ...aifake.Turn) *talk {
 	t.Helper()
+	k := newTalkOf(t, box, turns...)
+	for key, v := range settings {
+		k.set(key, v)
+	}
+	k.submits(NewTask{Prompt: "do it", Repository: "acme/web"})
+	return k
+}
+
+// submits starts the task of k.
+func (k *talk) submits(in NewTask) {
+	k.t.Helper()
+	task, err := k.Submit(k.ctx, k.env, "usr_test", in)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	k.id = task.ID
+}
+
+// newTalkOf is one whose task has not begun (submits).
+func newTalkOf(t *testing.T, box *played, turns ...aifake.Turn) *talk {
+	t.Helper()
 	var machine containerv1connect.ContainerServiceClient
 	if box != nil {
 		_, machine = newNode(t, box)
@@ -82,14 +103,6 @@ func newTalkOn(t *testing.T, box *played, turns ...aifake.Turn) *talk {
 		}
 	}
 	k.model.Store(&hook)
-	for key, v := range settings {
-		k.set(key, v)
-	}
-	task, err := k.Submit(k.ctx, k.env, "usr_test", NewTask{Prompt: "do it", Repository: "acme/web"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	k.id = task.ID
 	return k
 }
 
@@ -423,7 +436,7 @@ func (k *talk) restarts() *record {
 
 func (k *talk) restart() {
 	k.Stop()
-	s := New(&Service{Store: k.Store, Config: k.cfg, AI: k.AI, Sandboxes: k.Sandboxes, Sources: k.forge, Log: k.Log, Lookup: k.Lookup, Own: k.Own})
+	s := New(&Service{Store: k.Store, Config: k.cfg, AI: k.AI, Sandboxes: k.Sandboxes, Sources: k.forge, Log: k.Log, Lookup: k.Lookup, Own: k.Own, Notify: k.Notify, Origin: k.Origin})
 	k.t.Cleanup(s.Stop)
 	s.Start(k.ctx)
 	k.Service = s

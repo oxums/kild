@@ -31,12 +31,12 @@ func followed(kind string) bool {
 }
 
 // noTrigger are catalog types nothing can start on: this package's own
-// notices, a test, what is said about something that is gone, a fork's request
-// for approval, and trouble with Kild's own storage (no code of yours fixes it,
+// notices, a question of its own runs, a test, what is said about something that
+// is gone, a fork's request for approval, and trouble with Kild's own storage (no code of yours fixes it,
 // and a fork's preview can cause it).
 func noTrigger(typ string) bool {
 	switch typ {
-	case webhooks.TypeTest, "environment.deleted", "preview.removed", "preview.approval_needed", "analytics.problem", "inspector.problem":
+	case webhooks.TypeTest, "environment.deleted", "preview.removed", "preview.approval_needed", "analytics.problem", "inspector.problem", coding.EventNeedsOK:
 		return true
 	}
 	return strings.HasPrefix(typ, "automation.")

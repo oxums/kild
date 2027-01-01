@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/lu2000luk/kild/core/doctor"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/egress/allow"
+	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/webhooks/outbound"
@@ -39,19 +41,27 @@ import (
 // slot, the task says so (StateAsking), and the answer sets it to work again.
 // That is also how a question outlives a restart.
 //
+// An automation asks as well, and nobody may be there: its question ends by
+// itself (coding.access.wait), and where a model decides, its no is the answer.
+// watches ends them, and tells whoever can answer.
+//
 // The questions are a record of their own, for the reason the line has one
 // (chat.go). Whoever writes them holds flip.
 
 var (
 	SetAccessMode = config.NewEnum("coding.access.mode", "ask", []string{"ask", modeModel, "never"}, scoped, config.GroupOf("Coding"),
 		config.Desc("When a coding sandbox needs another host", "ask: the agent waits, and you decide in the chat, for this task or for the project. model: a model may allow it for this task, and asks you when it is not sure. "+
-			"A model can be fooled by what a stranger wrote, and then your code can leave to that host. never: the agent is told that it cannot reach the host. Nobody is asked about the tasks of automations."))
+			"A model can be fooled by what a stranger wrote, and then your code can leave to that host. never: the agent is told that it cannot reach the host. Automations wait for coding.access.wait at most, and do without what a model does not allow."))
 	SetAccessMax = config.NewInt("coding.access.max", 10, config.Range(0, 1000), scoped, config.GroupOf("Coding"), config.IsAdvanced(),
 		config.Desc("Questions per task", "A task asks for at most this many hosts. After that its agent is told that it cannot reach them."))
 	SetAccessListed = config.NewInt("coding.access.listed_max", 100, config.Range(0, 10_000), scoped, config.GroupOf("Coding"), config.IsAdvanced(),
 		config.Desc("Hosts opened from the list", "A host that is put on the list while a task runs opens for it without a question, at most this many. The next task has the whole list from the start."))
 	SetAccessHold = config.NewDuration("coding.access.hold", 2*time.Minute, config.UnitOf("ms"), config.Range(0, 24*3_600_000), scoped, config.GroupOf("Coding"), config.IsAdvanced(),
 		config.Desc("Agent waits for your answer", "How long the agent stays ready while it asks for a host. After that it rests and another task may have its slot. The question stays, and the task goes on by itself once you answer."))
+	SetAccessWait = config.NewDuration("coding.access.wait", 30*time.Minute, config.UnitOf("ms"), config.Range(0, 24*3_600_000), scoped, config.GroupOf("Coding"),
+		config.Desc("Automations wait for your answer", "When the task of an automation asks for a host, it waits this long for somebody to answer, and then goes on without it and asks no more. 0: nobody is asked."))
+	SetAccessNotify = config.NewDuration("coding.access.notify_after", 30*time.Second, config.UnitOf("ms"), config.Range(0, 24*3_600_000), scoped, config.GroupOf("Coding"), config.IsAdvanced(),
+		config.Desc("Notify you of a question", "When a coding task has waited this long for your answer about a host, you get a notification: whoever started it, or whom its automation runs as. To get none, mute \"Coding task needs your OK\" in your notification settings."))
 	SetAccessLookup = config.NewDuration("coding.access.lookup_timeout", 5*time.Second, config.UnitOf("ms"), config.Range(100, 60_000), config.GroupOf("Coding"), config.IsAdvanced(),
 		config.Desc("Look up a host", "Before a coding sandbox may ask for a host, and again when you allow it, Kild looks up its addresses. A name that leads to a private address is refused. The lookup is given up after this long."))
 	SetAccessLabel = config.NewInt("coding.access.label_max", 40, config.Range(1, 63), config.GroupOf("Coding"), config.IsAdvanced(),
@@ -95,9 +105,10 @@ type AccessAsk struct {
 	Checking   bool       `json:"checking,omitempty" doc:"Of one that waits: a model looks at it now (coding.access.mode model). You may answer meanwhile, and then its answer does not count."`
 	Model      string     `json:"model,omitempty" doc:"The model whose words modelSaid are; absent: they are Kild's."`
 	ModelSaid  string     `json:"modelSaid,omitempty" doc:"Why the model allowed it, or why it left it to a person. Without model: why none has a say about this host, or what went wrong. Text in the sandbox may have steered a model's words, so show them in quotes: they hold no quote marks."`
-	ByModel    bool       `json:"byModel,omitempty" doc:"The model allowed it, and no person did."`
+	ByModel    bool       `json:"byModel,omitempty" doc:"The model decided, and no person did. It says no only to an automation's task, where nobody is asked instead."`
 	TakenBack  bool       `json:"takenBack,omitempty" doc:"It was allowed until the person in by took it back."`
 	At         time.Time  `json:"at"`
+	Until      *time.Time `json:"until,omitempty" doc:"Of an automation's task: it goes on without the host then, when neither a person nor a model has answered."`
 	AnsweredAt *time.Time `json:"answeredAt,omitempty"`
 }
 
@@ -111,6 +122,8 @@ type ask struct {
 	Listed bool `json:"listed,omitempty"`
 	// Looked: a model was asked about it, whatever came of that.
 	Looked bool `json:"looked,omitempty"`
+	// Notified: whoever can answer got a notification.
+	Notified bool `json:"notified,omitempty"`
 }
 
 func (s *Service) asks(ctx context.Context, id string) ([]ask, error) {
@@ -387,9 +400,10 @@ type want struct {
 	hosts                 []string
 }
 
-// asksPeople reports whether what r cannot reach becomes a question.
-func (s *Service) asksPeople(env Env, r *record) bool {
-	return r.Allow != nil && r.Automation == nil && SetAccessMode.Get(s.Config, env.chain()) != "never"
+// asksSomebody reports whether what r cannot reach becomes a question, to a person or to a model.
+func (s *Service) asksSomebody(env Env, r *record) bool {
+	mode := SetAccessMode.Get(s.Config, env.chain())
+	return r.Allow != nil && mode != "never" && (r.Automation == nil || mode == modeModel || SetAccessWait.Get(s.Config, env.chain()) > 0)
 }
 
 // ask opens the questions of in, and returns what is known at once and the questions to wait for (waits).
@@ -397,7 +411,7 @@ func (s *Service) ask(ctx context.Context, w *atWork, in want) (note string, ids
 	if len(in.hosts) == 0 {
 		return "", nil
 	}
-	if !s.asksPeople(w.env, w.r) {
+	if !s.asksSomebody(w.env, w.r) {
 		return offList(in.hosts), nil
 	}
 	list, _ := stringList(s.Config, SetEgressAllow.Key, w.env.chain()) // as it is now, not as the task began
@@ -443,8 +457,19 @@ func (s *Service) ask(ctx context.Context, w *atWork, in want) (note string, ids
 			questions++
 		}
 	}
-	model := SetAccessMode.Get(s.Config, w.env.chain()) == modeModel
-	var notes, over, full, later, looks []string
+	chain := w.env.chain()
+	model := SetAccessMode.Get(s.Config, chain) == modeModel
+	var until *time.Time // of an automation's, where perhaps nobody is there
+	if w.r.Automation != nil {
+		wait := SetAccessWait.Get(s.Config, chain)
+		if model { // it is done before that, unless Kild stops meanwhile
+			wait = SetModelTimeout.Get(s.Config, chain) + time.Minute
+		}
+		at := now.Add(wait)
+		until = &at
+	}
+	nobody := until != nil && !model && slices.ContainsFunc(all, func(a ask) bool { return a.Why == whyNobody })
+	var notes, over, full, later, alone, looks []string
 	for i, host := range in.hosts {
 		if k := known(all, host); k >= 0 {
 			if a := all[k]; a.State == AccessWaiting || a.State == AccessAllowed {
@@ -454,7 +479,7 @@ func (s *Service) ask(ctx context.Context, w *atWork, in want) (note string, ids
 			}
 			continue
 		}
-		a := ask{Call: in.call, AccessAsk: AccessAsk{ID: newID("ask"), Group: group, Host: host, State: AccessWaiting, At: now,
+		a := ask{Call: in.call, AccessAsk: AccessAsk{ID: newID("ask"), Group: group, Host: host, State: AccessWaiting, At: now, Until: until,
 			Command: clean(in.command, shownCommand), Reason: clean(in.reason, shownReason)}}
 		onList := why[i].why == "" && allow.Within(list, host)
 		if onList && listed >= mostListed { // a wildcard on the list stands for very many
@@ -482,6 +507,9 @@ func (s *Service) ask(ctx context.Context, w *atWork, in want) (note string, ids
 		case len(said) > 0: // a question would keep them from the agent
 			later = append(later, host)
 			continue
+		case nobody:
+			alone = append(alone, host)
+			continue
 		case questions >= most:
 			over = append(over, host)
 			continue
@@ -491,12 +519,19 @@ func (s *Service) ask(ctx context.Context, w *atWork, in want) (note string, ids
 			if !model {
 				break
 			}
-			if a.ModelSaid = s.leaves(w.env.chain(), all, host, in.command); a.ModelSaid == "" {
+			if why := s.leaves(chain, all, host, in.command); why == "" {
 				a.Looked, looks = true, append(looks, a.ID)
 				s.looking.Store(a.ID, true)
+			} else if until == nil {
+				a.ModelSaid = why
+			} else { // nobody is asked instead
+				a.State, a.Why, a.AnsweredAt = AccessDenied, why, &now
 			}
 		}
 		all, added = append(all, a), true
+	}
+	if len(alone) > 0 {
+		notes = append(notes, "Kild: this sandbox may not reach "+strings.Join(alone, ", ")+", and nobody is there to allow it. Do without it, and say so at the end if the task needs it.")
 	}
 	if len(over) > 0 {
 		notes = append(notes, fmt.Sprintf("Kild: this sandbox may not reach %s, and this task has asked for %d hosts already, as many as it may (coding.access.max). Do without it.", strings.Join(over, ", "), most))
@@ -526,6 +561,7 @@ func (s *Service) ask(ctx context.Context, w *atWork, in want) (note string, ids
 	w.do(func() { w.t.add(ai.LoopEvent{Type: "access", Access: group, Text: strings.Join(in.hosts, ", ")}) })
 	if len(waiting(all)) > 0 {
 		w.waits(all)
+		s.wg.Go(func() { s.watches(w.r.ID, group) })
 	}
 	for _, a := range all {
 		if slices.Contains(looks, a.ID) {
@@ -619,11 +655,16 @@ func (s *Service) tells(w *atWork, ids []string) string {
 // told words answers for the agent. later: it stopped working meanwhile, so it hears what it wanted the host for.
 func told(all []ask, later bool) string {
 	var lines []string
-	for _, state := range []string{AccessAllowed, AccessDenied, AccessRefused, AccessGone, AccessWaiting} {
+	const nobody = "denied by nobody" // the time was up, or no model allowed it and nobody is asked
+	for _, state := range []string{AccessAllowed, AccessDenied, nobody, AccessRefused, AccessGone, AccessWaiting} {
 		var hosts, commands []string
 		for _, a := range all {
+			is := a.State
+			if is == AccessDenied && a.By == "" {
+				is = nobody
+			}
 			switch {
-			case a.State != state:
+			case is != state:
 			case state == AccessRefused:
 				lines = append(lines, "Kild: "+a.Host+" cannot be allowed: "+strings.TrimSuffix(a.Why, ".")+". Do without it.")
 			default:
@@ -651,6 +692,8 @@ func told(all []ask, later bool) string {
 			lines = append(lines, line)
 		case AccessDenied:
 			lines = append(lines, "Kild: a person said no to "+names+". Do without "+it+", and do not look for a way around it. Say so at the end if the task needs "+it+".")
+		case nobody:
+			lines = append(lines, "Kild: nobody allowed "+names+". Do without "+it+", and do not look for a way around it. Say so at the end if the task needs "+it+".")
 		case AccessGone:
 			lines = append(lines, "Kild: nobody answered about "+names+", because the user said something else first. Read that next.")
 		default:
@@ -790,6 +833,8 @@ func (s *Service) AnswerAccess(ctx context.Context, env Env, id, askID, answer s
 		who = a.Model
 	}
 	switch {
+	case a.State == AccessDenied && a.By == "" && a.Why != "":
+		return nil, fmt.Errorf("%w: %s is denied already: %s To let the next run reach it, add it to coding.egress.allow", store.ErrConflict, a.Host, a.Why)
 	case a.State == AccessAllowed || a.State == AccessDenied:
 		return nil, fmt.Errorf("%w: %s was faster: %s is %s", store.ErrConflict, who, a.Host, a.State)
 	case a.State == AccessRefused:
@@ -851,16 +896,14 @@ func (s *Service) takesBack(ctx context.Context, r *record, hosts []string) {
 	}
 }
 
-// settles leaves every sandbox with what the answers about its task say, and one whose task is over or gone with nothing:
-// the server may have died between a grant and its note, or before the hosts of a task that ended were taken back.
-// It goes on until all of that could be read.
-func (s *Service) settles() {
+// persists repeats do until it works or the server stops. what says for the log what it is about.
+func (s *Service) persists(what string, do func(context.Context) error) {
 	for {
-		err := s.settled(s.base)
+		err := do(s.base)
 		if err == nil {
 			return
 		}
-		s.Log.Warn("coding: what sandboxes were allowed to reach; trying again", "err", err)
+		s.Log.Warn("coding: "+what+"; trying again", "err", err)
 		select {
 		case <-s.base.Done():
 			return
@@ -869,6 +912,8 @@ func (s *Service) settles() {
 	}
 }
 
+// settled leaves every sandbox with what the answers about its task say, and one whose task is over or gone with nothing:
+// the server may have died between a grant and its note, or before the hosts of a task that ended were taken back.
 func (s *Service) settled(ctx context.Context) error {
 	boxes, err := s.Sandboxes.Granted(ctx)
 	if err != nil || len(boxes) == 0 {
@@ -969,7 +1014,7 @@ func (s *Service) goOn(ctx context.Context, env Env, r *record, all []ask, more 
 			return err
 		}
 		s.lets(r.ID)
-		s.spawn(r.ID, env, 0, func(ctx context.Context) { s.work(ctx, env, r.ID) })
+		s.spawn(r.ID, env, r.Left, func(ctx context.Context) { s.work(ctx, env, r.ID) })
 		return nil
 	}
 	if note := told(news, true); note != "" {
@@ -981,6 +1026,127 @@ func (s *Service) goOn(ctx context.Context, env Env, r *record, all []ask, more 
 	}
 	s.lets(r.ID)
 	return nil
+}
+
+// whyNobody is why an automation's task goes on without a host.
+const whyNobody = "Nobody answered in time (coding.access.wait)."
+
+// EventNeedsOK is the notification about a question that waits for a person.
+const EventNeedsOK = "coding.needs_ok"
+
+func init() {
+	notify.RegisterEvent(notify.EventType{Name: EventNeedsOK, Group: "Coding", Title: "Coding task needs your OK", Description: "Its sandbox asks for a host that it may not reach, and the agent waits for your answer.", Severity: notify.Warning})
+}
+
+// watches sees to the questions of a group while they wait: it tells who can answer them, and ends an automation's when nobody does.
+func (s *Service) watches(id, group string) {
+	for {
+		next := s.due(context.WithoutCancel(s.base), id, group)
+		if next.IsZero() {
+			return
+		}
+		select {
+		case <-s.base.Done(): // the next start goes on (stillAsks)
+			return
+		case <-time.After(time.Until(next)):
+		}
+	}
+}
+
+// due does what is due for the questions of a group, and says when to look again; never, once none of them waits.
+func (s *Service) due(ctx context.Context, id, group string) (next time.Time) {
+	defer s.flip(id)()
+	again := time.Now().Add(s.Sandboxes.ReapEvery()) // when something does not answer
+	r, err := s.load(ctx, id)
+	if errors.Is(err, store.ErrNotFound) || err == nil && Terminal(r.State) {
+		return time.Time{}
+	}
+	var all []ask
+	if err == nil {
+		all, err = s.asks(ctx, id)
+	}
+	if err != nil {
+		s.Log.Warn("coding: questions that wait", "task", id, "err", err)
+		return again
+	}
+	env := Env{ID: r.EnvironmentID, ProjectID: r.ProjectID, WorkspaceID: r.WorkspaceID}
+	now, was, after := time.Now().UTC(), granted(all), SetAccessNotify.Get(s.Config, env.chain())
+	soon := func(at time.Time) {
+		if next.IsZero() || at.Before(next) {
+			next = at
+		}
+	}
+	var tell []*ask
+	late := false
+	for i := range all {
+		a := &all[i]
+		if a.Group != group || a.State != AccessWaiting {
+			continue
+		}
+		if a.Until != nil {
+			if !now.Before(*a.Until) {
+				a.State, a.Why, a.AnsweredAt, late = AccessDenied, whyNobody, &now, true
+				if a.Looked {
+					a.Why, a.ModelSaid = cmp.Or(a.ModelSaid, "Kild stopped while a model looked at it."), ""
+				}
+				continue
+			}
+			soon(*a.Until)
+		}
+		_, looking := s.looking.Load(a.ID)
+		switch at := a.At.Add(after); {
+		case a.Notified, a.Until != nil && a.Looked: // nobody is asked instead of a model there
+		case now.Before(at):
+			soon(at)
+		case looking: // perhaps nobody has to answer
+			soon(now.Add(max(after, time.Second)))
+		default:
+			tell = append(tell, a)
+		}
+	}
+	if len(tell) > 0 {
+		if err := s.needsOK(ctx, r, tell); err != nil {
+			s.Log.Warn("coding: a notification about a question; trying again", "task", id, "err", err)
+			soon(again)
+			tell = nil
+		}
+		for _, a := range tell {
+			a.Notified = true
+		}
+	}
+	switch {
+	case late:
+		_, err = s.answered(ctx, env, r, all, was)
+	case len(tell) > 0:
+		if err := s.Store.Tx(ctx, s.putAsks(ctx, r, all, "")); err != nil { // after a restart they hear it once more
+			s.Log.Warn("coding: the questions of a task", "task", id, "err", err)
+		}
+	case next.IsZero() && r.Parked && len(waiting(all)) == 0: // the last answer was kept, and what comes after it was not
+		err = s.goOn(ctx, env, r, all)
+	}
+	if err != nil {
+		s.Log.Warn("coding: a task whose question is over; trying again", "task", id, "err", err)
+		return again
+	}
+	return next
+}
+
+// needsOK tells whoever r works for that it waits for an answer about hosts of one group.
+func (s *Service) needsOK(ctx context.Context, r *record, about []*ask) error {
+	if s.Notify == nil {
+		return nil
+	}
+	var hosts []string
+	for _, a := range about {
+		hosts = append(hosts, a.Host)
+	}
+	body, link := "The agent goes on once you answer.", "/p/"+r.ProjectID+"/e/"+r.EnvironmentID+"/coding?task="+r.ID
+	if until := about[0].Until; until != nil {
+		body = fmt.Sprintf("Without an answer it goes on in %d min, and does without.", int(math.Ceil(time.Until(*until).Minutes())))
+		link = "/p/" + r.ProjectID + "/automations?automation=" + r.Automation.ID + "&run=" + r.Automation.RunID
+	}
+	return s.Notify.Send(ctx, notify.Notification{Event: EventNeedsOK, Only: true, Title: fmt.Sprintf("%q wants to reach %s", r.Title, strings.Join(hosts, ", ")), Body: body, Link: link,
+		ProjectID: r.ProjectID, EnvironmentID: r.EnvironmentID, UserIDs: []string{r.CreatedBy}, DedupKey: "coding.needs_ok:" + about[0].Group + ":" + strings.Join(hosts, ",")})
 }
 
 // keeps leaves the sandbox of a parked task up when its time would delete it, and all its work with it.

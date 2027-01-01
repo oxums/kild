@@ -127,8 +127,8 @@ type Options struct {
 	Map func(ctx context.Context, ev domain.Event) *webhooks.Mapped
 	// MaySource refuses a repository provider p may not use (teams.MayUseSource).
 	MaySource func(ctx context.Context, p *auth.Principal, instance string, project *domain.Project) error
-	// Priced reports whether the model coding tasks ask has a price (ai.Service.Priced).
-	Priced func(ctx context.Context, chain config.Chain) (instance, model string, priced bool, err error)
+	// Priced reports whether the model that l asks has a price (ai.Service.Priced).
+	Priced func(ctx context.Context, l *ai.Loop) (instance, model string, priced bool, err error)
 	// Redact masks a project's secrets in text. Its error means no event text goes out.
 	Redact func(ctx context.Context, projectID string) (func(string) string, error)
 	// Logs are a deployment's last lines.

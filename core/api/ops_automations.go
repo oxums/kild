@@ -33,6 +33,7 @@ func (s *Server) initAutomations() {
 			}
 			return out
 		}})
+	s.aiState().coding.Origin = s.automations.Origin
 }
 
 // startAutomations runs after startAI, which marks the tasks a restart cut off.

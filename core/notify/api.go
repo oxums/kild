@@ -37,6 +37,8 @@ type Notification struct {
 	ResourceID    string `json:"resourceId,omitempty"`
 	// UserIDs receive it in-app on top of channel routing (e.g. the person who started a deploy).
 	UserIDs []string          `json:"userIds,omitempty"`
+	// Only: of those who may read the project nobody but UserIDs hears of it, and its channels do.
+	Only   bool              `json:"-"`
 	Fields  map[string]string `json:"fields,omitempty" doc:"Key facts, shown as a small table (Slack fields, email rows)."`
 	// DedupKey: notifications with the same key within notify.dedup_window are sent once.
 	DedupKey string          `json:"dedupKey,omitempty"`

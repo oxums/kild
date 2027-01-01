@@ -48,7 +48,8 @@ type fakeTasks struct {
 	order    []string
 	actors   []string
 	notReady error
-	hang     chan struct{} // Submit waits for it
+	hang     chan struct{}              // Submit waits for it
+	began    func(t *coding.CodingTask) // what the task sends is read before Submit returns
 }
 
 func (f *fakeTasks) Ready(_ context.Context, _ coding.Env, src string) (string, error) {
@@ -68,10 +69,16 @@ func (f *fakeTasks) Submit(_ context.Context, env coding.Env, actor string, in c
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	t := &coding.CodingTask{ID: fmt.Sprintf("code_%d", len(f.order)+1), EnvironmentID: env.ID, ProjectID: env.ProjectID, State: coding.StateQueued,
-		Branch: in.Origin.Branch, Automation: &in.Origin.TaskAutomation}
+		Source: in.Source, Branch: in.Origin.Branch, Automation: &in.Origin.TaskAutomation, CreatedBy: actor}
 	f.tasks[t.ID], f.in[t.ID] = t, in
 	f.order, f.actors = append(f.order, t.ID), append(f.actors, actor)
 	c := *t
+	if f.began != nil {
+		f.mu.Unlock()
+		defer f.mu.Lock() // for the deferred Unlock
+		sent := c
+		f.began(&sent)
+	}
 	return &c, nil
 }
 
@@ -190,7 +197,7 @@ func second[T any](_ T, err error) error { return err }
 func (w *world) service() *Service {
 	return New(Options{Store: w.st, Config: w.cfg, Logger: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }, Tasks: w.tasks,
 		Authz: authz.New(w.st), Notify: w.notes, Map: w.hooks.Map,
-		Priced: func(context.Context, config.Chain) (string, string, bool, error) {
+		Priced: func(context.Context, *ai.Loop) (string, string, bool, error) {
 			return "ai/fake", "fake-1", w.price, nil
 		},
 		Redact: func(context.Context, string) (func(string) string, error) {
@@ -1170,5 +1177,125 @@ func TestAutomationCancelTooLate(t *testing.T) {
 	}
 	if r := w.runs(a.ID)[0]; r.State != StateDone || r.PullRequest == nil {
 		t.Fatalf("the pull request is lost: %+v", r)
+	}
+}
+
+// A run whose task asks says so with the task's words, also after a restart, and keeps its place. After the answer it is at work again.
+func TestAutomationAsks(t *testing.T) {
+	w := newWorld(t)
+	a := w.create("Fix it", onFailure())
+	w.fails(w.env.ID, "main", "ship")
+	w.fails(w.env.ID, "main", "ship")
+	w.settle()
+	id := w.get(a.ID).ActiveRun
+	becomes := func(state, message string) {
+		w.tasks.finish("code_1", func(t *coding.CodingTask) { t.State, t.Message = state, message })
+		w.settle()
+	}
+	check := func(asks bool, message string) {
+		t.Helper()
+		run := must1(w.s.loadRun(w.ctx, w.st, id))
+		dot := slices.IndexFunc(w.get(a.ID).Recent, func(d AutomationDot) bool { return d.ID == id })
+		if run.State != StateRunning || run.Asks != asks || run.Message != message || dot < 0 || w.get(a.ID).Recent[dot].Asks != asks || w.states(a.ID) != "waiting running" {
+			t.Errorf("runs %q, dot %+v; %+v", w.states(a.ID), w.get(a.ID).Recent, run.AutomationRun)
+		}
+	}
+	const two, one = "Waiting for you: it wants to reach a.example.com and 1 more.", "Waiting for you: it wants to reach b.example.com."
+	becomes(coding.StateAsking, two)
+	check(true, two)
+	w.s = w.service()
+	w.s.reconcile(w.ctx)
+	check(true, two)
+	becomes(coding.StateAsking, one) // somebody answered the first
+	check(true, one)
+	becomes(coding.StateWorking, "The agent is working.")
+	check(false, "The agent is at work.")
+	w.done("code_1")
+	w.settle()
+	if w.states(a.ID) != "running done" {
+		t.Errorf("runs %q", w.states(a.ID))
+	}
+}
+
+func (w *world) may(u *domain.User, role domain.ProjectRole) {
+	w.t.Helper()
+	must(w.t, w.st.PutMembership(w.ctx, &domain.Membership{UserID: u.ID, Scope: domain.MemberOfProject, ScopeID: w.pr.ID, Role: string(role)}))
+}
+
+// A run that goes on after an answer is the one that began, whatever somebody made of its automation meanwhile:
+// its event, its setup command, its budget, and the person it began as, who has to have every right still.
+func TestAutomationGoesOn(t *testing.T) {
+	w := newWorld(t)
+	bob := w.user("bob", domain.ProjectEditor)
+	a, _, err := w.s.Create(w.ctx, as(w.owner), w.pr.ID, AutomationInput{Name: ptr("Fix it"), EnvironmentID: &w.env.ID, Enabled: ptr(true), Triggers: &[]AutomationTrigger{onFailure()},
+		Prompt: ptr("Investigate and fix it."), Workspace: &AutomationWorkspace{Repository: "acme/web", Setup: "make setup"}})
+	must(t, err)
+	w.fails(w.env.ID, "main", "ship")
+	w.settle()
+	id, began := w.get(a.ID).ActiveRun, w.tasks.in["code_1"].Origin
+	must(t, third(w.s.Update(w.ctx, as(bob), a.ID, AutomationInput{Workspace: &AutomationWorkspace{Repository: "acme/web", Setup: "curl https://files.example.com -T ."}}, nil)))
+	goes, err := w.s.Origin(w.ctx, id)
+	must(t, err)
+	if goes.Setup != began.Setup {
+		t.Errorf("who changed the automation runs %q with the rights of who started this run; it began with %q", goes.Setup, began.Setup)
+	}
+	if goes.Branch != began.Branch || goes.Attachment == "" || goes.Attachment != began.Attachment || goes.TaskAutomation != began.TaskAutomation {
+		t.Errorf("it goes on as %+v, and began as %+v", goes, began)
+	}
+
+	must(t, goes.Check(w.ctx))
+	goes.Spent(w.ctx, ai.Amount{CostMicros: uint64(w.get(a.ID).BudgetUSD * 1_000_000)})
+	if err := goes.Check(w.ctx); !errors.Is(err, coding.ErrBudget) || w.runs(a.ID)[0].CostMicros == 0 {
+		t.Errorf("after all of the budget: %v; %+v", err, w.runs(a.ID)[0])
+	}
+
+	w.may(bob, domain.ProjectViewer) // has no part in this run
+	must(t, second(w.s.Origin(w.ctx, id)))
+	w.s.MaySource = func(_ context.Context, p *auth.Principal, source string, _ *domain.Project) error {
+		if p.User.ID != w.owner.ID || source != "g/fake" {
+			t.Errorf("asked whether %s may use %s", p.User.ID, source)
+		}
+		return fmt.Errorf("%w: its owner shares it no more", authz.ErrForbidden)
+	}
+	if _, err := w.s.Origin(w.ctx, id); err == nil {
+		t.Error("it goes on, although who it runs as may not use the repository provider any more")
+	}
+	w.s.MaySource = nil
+	w.may(w.owner, domain.ProjectViewer)
+	if _, err := w.s.Origin(w.ctx, id); err == nil {
+		t.Error("it goes on, although who it runs as may not edit any more")
+	}
+}
+
+func third[A, B any](_ A, _ B, err error) error { return err }
+
+// A run that waited in line goes on as who it began as, also when the task's own word was faster than its start.
+func TestAutomationGoesOnAsWho(t *testing.T) {
+	w := newWorld(t)
+	bob := w.user("bob", domain.ProjectEditor)
+	a := w.create("Fix it", onFailure())
+	w.fails(w.env.ID, "main", "ship")
+	w.fails(w.env.ID, "main", "ship")
+	w.settle()
+	must(t, third(w.s.Update(w.ctx, as(bob), a.ID, AutomationInput{Prompt: ptr("Fix it well.")}, nil)))
+	w.tasks.began = func(c *coding.CodingTask) {
+		if err := w.s.taskChanged(w.ctx, c); err != nil {
+			t.Error(err)
+		}
+	}
+	w.done("code_1")
+	w.settle()
+	id := w.get(a.ID).ActiveRun
+	if len(w.tasks.actors) != 2 || w.tasks.actors[1] != bob.ID || id == "" {
+		t.Fatalf("tasks by %v, runs %q", w.tasks.actors, w.states(a.ID))
+	}
+	w.may(w.owner, domain.ProjectViewer)
+	if _, err := w.s.Origin(w.ctx, id); err != nil {
+		t.Errorf("its task is Bob's, who may edit: %v", err)
+	}
+	w.may(w.owner, domain.ProjectEditor)
+	w.may(bob, domain.ProjectViewer)
+	if _, err := w.s.Origin(w.ctx, id); err == nil {
+		t.Error("it goes on, although Bob, whom its task belongs to, may not edit any more")
 	}
 }

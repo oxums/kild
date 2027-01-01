@@ -71,6 +71,7 @@ type AutomationMonth struct {
 type AutomationDot struct {
 	ID    string    `json:"id"`
 	State string    `json:"state" enum:"waiting,running,held,done,nothing,failed,cancelled,skipped"`
+	Asks  bool      `json:"asks,omitempty" doc:"It waits for an answer about a host."`
 	At    time.Time `json:"at"`
 }
 
@@ -150,6 +151,7 @@ type AutomationRun struct {
 	ProjectID     string           `json:"projectId"`
 	EnvironmentID string           `json:"environmentId"`
 	State         string           `json:"state" enum:"waiting,running,held,done,nothing,failed,cancelled,skipped" doc:"held: the change waits for a person. nothing: the agent found nothing to change."`
+	Asks          bool             `json:"asks,omitempty" doc:"Of one that runs: it waits until somebody allows or denies a host that its sandbox wants to reach. The question is in its coding task."`
 	Message       string           `json:"message,omitempty"`
 	Cause         AutomationCause  `json:"cause"`
 	RunAs         string           `json:"runAs"`
@@ -168,6 +170,8 @@ type AutomationRun struct {
 type runRecord struct {
 	AutomationRun
 	Attachment string `json:"attachment,omitempty"` // the event, quoted (quote.go)
+	// Workspace is its automation's as it began, with the source that was chosen: what somebody makes of that meanwhile is for the next run.
+	Workspace AutomationWorkspace `json:"workspace,omitzero"`
 	Unpriced   string `json:"unpriced,omitempty"`   // a turn's cost is not known, and why
 	Before     string `json:"before,omitempty"`     // the task of the attempt a restart cut off
 }
@@ -301,7 +305,7 @@ func (s *Service) saveRun(ctx context.Context, tx store.Tx, a *record, run *runR
 			a.Recent = append(a.Recent, AutomationDot{ID: run.ID, At: run.CreatedAt})
 			i = len(a.Recent) - 1
 		}
-		a.Recent[i].State = run.State
+		a.Recent[i].State, a.Recent[i].Asks = run.State, run.Asks
 		if n := SetRecent.Get(s.Config, config.Instance); len(a.Recent) > n {
 			a.Recent = slices.Clone(a.Recent[len(a.Recent)-n:])
 		}

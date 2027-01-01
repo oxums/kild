@@ -194,9 +194,11 @@ func (a aiHost) Instances(context.Context, string) ([]*domain.ComponentInstance,
 // smallDisk is a store that cannot write once it has done so many writes more. 0: no limit.
 type smallDisk struct {
 	store.Store
-	writes atomic.Int64
-	blind  atomic.Int64 // so many listings fail
-	mute   atomic.Bool  // the audit log takes nothing
+	writes  atomic.Int64
+	refused atomic.Int64 // so many writes did not fit
+	blind   atomic.Int64 // so many listings fail
+	deaf    atomic.Int64 // so many reads of one record fail
+	mute    atomic.Bool  // the audit log takes nothing
 }
 
 // muteTx is a write that no audit entry can be part of.
@@ -209,9 +211,17 @@ func (d *smallDisk) ListRecords(ctx context.Context, f store.RecordFilter, p sto
 	return d.Store.ListRecords(ctx, f, p)
 }
 
+func (d *smallDisk) GetRecord(ctx context.Context, kind, id string) (*store.Record, error) {
+	if d.deaf.Add(-1) >= 0 {
+		return nil, errors.New("the connection is gone")
+	}
+	return d.Store.GetRecord(ctx, kind, id)
+}
+
 func (d *smallDisk) Tx(ctx context.Context, fn func(store.Tx) error) error {
 	if d.writes.Load() > 0 && d.writes.Add(-1) < 1 {
 		d.writes.Store(1)
+		d.refused.Add(1)
 		return errors.New("the disk is full")
 	}
 	if d.mute.Load() {
@@ -481,6 +491,7 @@ func TestCodingEgressMessage(t *testing.T) {
 
 	// And it reaches the transcript.
 	b := newBench(t, aifake.Turn{ToolCalls: []aifake.ToolCall{call("run", map[string]string{"command": "cat Failed to connect to evil.example port 443: Connection refused"})}}, aifake.Turn{Text: "Blocked."})
+	b.set("coding.access.wait", 0) // nobody is asked
 	task := b.start(Origin{})
 	if text := b.transcript(task.ID); !strings.Contains(text, "may not reach evil.example") || !strings.Contains(text, "coding.egress.allow") {
 		t.Fatalf("transcript: %s", text)

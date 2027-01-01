@@ -55,6 +55,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/filebrowser"
 	"github.com/lu2000luk/kild/core/flags"
+	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
 	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
@@ -175,8 +176,9 @@ type record struct {
 	Step     string            `json:"step,omitempty"`    // what is left before its agent can begin (prepare); "": nothing
 	Parked   bool              `json:"parked,omitempty"`  // it waits for an answer (StateAsking), and nobody works on it
 
-	origin *Origin // while an automation's task runs
-	due    bool    // its agent read a message as it was stopped, so nothing answered that
+	Left   time.Duration `json:"left,omitempty"` // what an automation's task has of its time when it goes on after an answer
+	origin *Origin       // while an automation's task runs
+	due    bool          // its agent read a message as it was stopped, so nothing answered that
 }
 
 // Sources reaches source providers.
@@ -198,6 +200,9 @@ type Service struct {
 	// Own reports a name of this Kild itself, which no sandbox may ask for. Lookup finds a host's addresses (nil: as this server does).
 	Own    func(host string) bool
 	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+	Notify notify.Sender // nil: nobody is told
+	// Origin is what an automation's run adds to its task, for one that goes on after an answer. An error: it may not.
+	Origin func(ctx context.Context, runID string) (*Origin, error)
 
 	mu      sync.Mutex
 	running map[string]*job   // by task
@@ -260,7 +265,7 @@ func New(s *Service) *Service {
 
 // Start fails tasks a restart interrupted: their loop was in this process. One that waits for an answer goes on waiting.
 func (s *Service) Start(ctx context.Context) {
-	defer s.wg.Go(s.settles)
+	defer s.wg.Go(func() { s.persists("what sandboxes were allowed to reach", s.settled) })
 	recs, err := s.list(ctx, store.RecordFilter{Kind: RecordKind})
 	if err != nil {
 		s.Log.Warn("coding: recover tasks", "err", err)
@@ -277,7 +282,9 @@ func (s *Service) Start(ctx context.Context) {
 		case r.State == StateAsking:
 			r.Parked = true // nobody works on it: an answer from now on sets it to work
 			_ = s.save(ctx, r)
-			s.wg.Go(func() { s.stillAsks(s.base, r.ID) }) // saving a sandbox may take minutes
+			s.wg.Go(func() { // saving a sandbox may take minutes
+				s.persists("task "+r.ID+", which asked for a host", func(ctx context.Context) error { return s.stillAsks(ctx, r.ID) })
+			})
 		case !Terminal(r.State) && r.State != StateIdle && r.State != StateHeld:
 			s.interrupt(r)
 			_ = s.save(ctx, r)
@@ -494,14 +501,13 @@ func (s *Service) Submit(ctx context.Context, env Env, actor string, in NewTask)
 		Headless: in.Headless, Repository: in.Repository, Source: src, BaseBranch: strings.TrimSpace(in.BaseBranch),
 		Branch: SetBranchPrefix.Get(s.Config, chain) + slug(title) + "-" + id[len(id)-6:], State: StateQueued,
 		Message: waitsForSlot, CreatedBy: actor, CreatedAt: now}, Touched: map[string]bool{}, Step: stepBox}
-	var limit time.Duration
 	if o := in.Origin; o != nil {
-		r.Automation, r.Branch, limit = &o.TaskAutomation, o.Branch, o.Timeout
+		r.Automation, r.Branch, r.Left = &o.TaskAutomation, o.Branch, o.Timeout
 	}
 	if err := s.save(ctx, r); err != nil {
 		return nil, err
 	}
-	s.spawn(id, env, limit, func(ctx context.Context) { s.run(ctx, env, id, in) })
+	s.spawn(id, env, r.Left, func(ctx context.Context) { s.run(ctx, env, id, in) })
 	return &r.CodingTask, nil
 }
 
@@ -770,6 +776,9 @@ func (s *Service) finish(ctx context.Context, env Env, r *record, err error) {
 		s.Log.Warn("coding: the questions of a task", "task", r.ID, "err", aerr)
 	}
 	if rests, ends := errors.Is(cause, errAsks), s.base.Err() != nil; err != nil && !stopped && (rests || ends || errors.Is(cause, context.DeadlineExceeded)) {
+		if at, ok := ctx.Deadline(); ok && r.Automation != nil {
+			r.Left = max(time.Until(at), time.Minute)
+		}
 		if len(waiting(all)) > 0 || rests && ends { // it goes on after the answer, whatever ended it
 			s.park(sctx, r, all)
 			return
@@ -861,23 +870,30 @@ func (s *Service) park(ctx context.Context, r *record, all []ask) {
 }
 
 // stillAsks is what a restart leaves of a task that asks: it waits for its answers, or goes on when it had them already.
-func (s *Service) stillAsks(ctx context.Context, id string) {
+func (s *Service) stillAsks(ctx context.Context, id string) error {
 	defer s.flip(id)()
 	r, err := s.load(ctx, id)
-	if err != nil || r.State != StateAsking || s.at(id) != nil { // somebody answered or ended it meanwhile
-		return
+	if errors.Is(err, store.ErrNotFound) || err == nil && (r.State != StateAsking || s.at(id) != nil) { // somebody answered or ended it meanwhile
+		return nil
+	} else if err != nil {
+		return err
 	}
 	all, err := s.asks(ctx, id)
-	if err == nil && len(waiting(all)) > 0 {
-		s.park(ctx, r, all)
-		return
-	}
-	if err == nil {
-		err = s.goOn(ctx, Env{ID: r.EnvironmentID, ProjectID: r.ProjectID, WorkspaceID: r.WorkspaceID}, r, all)
-	}
 	if err != nil {
-		s.Log.Warn("coding: a task that asked for a host", "task", id, "err", err)
+		return err
 	}
+	if len(waiting(all)) > 0 {
+		s.park(ctx, r, all)
+		var groups []string
+		for _, a := range all {
+			if a.State == AccessWaiting && !slices.Contains(groups, a.Group) {
+				groups = append(groups, a.Group)
+				s.wg.Go(func() { s.watches(id, a.Group) })
+			}
+		}
+		return nil
+	}
+	return s.goOn(ctx, Env{ID: r.EnvironmentID, ProjectID: r.ProjectID, WorkspaceID: r.WorkspaceID}, r, all)
 }
 
 // after takes back what people allowed the sandbox of a task that is over, and does with a headless one's what coding.sandbox.after says.
@@ -931,6 +947,12 @@ func (s *Service) work(ctx context.Context, env Env, id string) {
 	r, err := s.load(context.WithoutCancel(ctx), id) // also when it was stopped as it began: finish says so
 	if err != nil {
 		return
+	}
+	if r.Automation != nil {
+		if r.origin, err = s.Origin(ctx, r.Automation.RunID); err != nil {
+			s.finish(ctx, env, r, err)
+			return
+		}
 	}
 	s.finish(ctx, env, r, s.does(ctx, env, r))
 }
@@ -1411,8 +1433,8 @@ func (s *Service) loop(ctx context.Context, env Env, r *record) error {
 	if o := r.origin; o != nil {
 		l.System, l.Check, l.Spent = System+systemAutomation, o.Check, o.Spent
 	}
-	if s.asksPeople(env, r) {
-		l.System, l.Tools = System+systemAccess, append(slices.Clone(Tools), accessTool)
+	if s.asksSomebody(env, r) {
+		l.System, l.Tools = l.System+systemAccess, append(slices.Clone(Tools), accessTool)
 	}
 	w.keeps = func() { r.keeps(l.Messages) }
 	s.live.Store(r.ID, t.events)

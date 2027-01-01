@@ -272,7 +272,7 @@ func (s *Service) route(ctx context.Context, n *Notification) (*plan, error) {
 		case c.Scope == ScopeUser && users[c.ScopeID] != nil:
 			uid := c.ScopeID
 			p := prefs[uid]
-			if p.muted(n.Event) {
+			if p.muted(n.Event) || n.Only && !explicit[uid] {
 				continue
 			}
 			if c.Type == TypeInapp {
@@ -299,7 +299,7 @@ func (s *Service) route(ctx context.Context, n *Notification) (*plan, error) {
 		if prefs[uid].muted(n.Event) {
 			continue
 		}
-		if explicit[uid] || teamInapp || wantsInapp[uid] || !hasInapp[uid] && n.Severity.Rank() >= defaultMin.Rank() {
+		if explicit[uid] || teamInapp || wantsInapp[uid] || !n.Only && !hasInapp[uid] && n.Severity.Rank() >= defaultMin.Rank() {
 			inbox[uid] = true
 		}
 	}

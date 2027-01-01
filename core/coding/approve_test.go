@@ -640,3 +640,86 @@ func TestModelTakenBack(t *testing.T) {
 		t.Errorf("%v, open: %v", err, k.grants())
 	}
 }
+
+// In the run of an automation nobody is asked instead of the model: its no is the answer, and so is the reason why it has no say.
+// Both are in the record, and nobody is told that a person is needed.
+func TestModelInARun(t *testing.T) {
+	const bucket, docs = "files.s3.amazonaws.com", "docs.example.org"
+	var j *judge
+	k, l := newRun(t, map[string]any{"coding.access.notify_after": 0}, func(k *talk) { j = k.judged() },
+		fetch(repo), fetch(bucket), fetch(docs), aifake.Turn{Text: "Done."})
+	look := j.about(repo)[0]
+	k.due(k.ctx, k.id, k.about(repo).Group)
+	if r, _ := k.load(k.ctx, k.id); r.State != StateWorking {
+		t.Errorf("it is %s although nobody has to answer: %s", r.State, r.Message)
+	}
+	look.says <- verdictOf{text: "ask: Nobody knows it."}
+	k.once("Kild: nobody allowed " + repo + ". Do without it")
+	if a := k.about(repo); a.State != AccessDenied || !a.ByModel || a.By != "" || a.Model != "judge-1" || a.ModelSaid != "Nobody knows it." || a.AnsweredAt == nil {
+		t.Errorf("%+v", a)
+	}
+	if k.audited("coding.access.deny") != 1 || k.audited("coding.access.ask") != 0 {
+		t.Error("the audit log does not say that the model denied it")
+	}
+	l.mu.Lock()
+	if l.cost < 1_000_000 {
+		t.Errorf("the automation heard of %d tokens, without those of the model that decides", l.cost)
+	}
+	l.mu.Unlock()
+	if _, err := k.answers(k.about(repo), AnswerAllow, ada); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("a yes after the model's no: %v", err)
+	}
+	k.lets <- nil
+	k.once("Kild: nobody allowed " + bucket)
+	if a := k.about(bucket); a.State != AccessDenied || a.ByModel || a.Model != "" || a.Why == "" || a.ModelSaid != "" {
+		t.Errorf("%+v", a)
+	}
+	j.idle()
+	k.lets <- nil
+	j.about(docs)[0].says <- verdictOf{text: "allow: The documentation."}
+	k.once("Kild: " + docs + " is allowed now")
+	if !slices.Equal(k.grants(), []string{docs}) {
+		t.Errorf("open: %v", k.grants())
+	}
+	k.lets <- nil
+	k.ends(ReasonNoChange)
+	l.notes(t, 0)
+}
+
+// Kild stops while a model looks at the host of a run: nobody else decides, so the run goes on without it.
+func TestModelInARunRestart(t *testing.T) {
+	var j *judge
+	k, l := newRun(t, map[string]any{"coding.access.notify_after": 0}, func(k *talk) { j = k.judged() }, fetch(repo), aifake.Turn{Text: "Done."})
+	j.about(repo)
+	k.Stop()
+	if a := k.about(repo); a.State != AccessWaiting || a.Until == nil || a.Until.Sub(a.At) > 5*time.Minute {
+		t.Fatalf("%+v", a)
+	}
+	k.until(time.Now())
+	k.restart()
+	k.once("Kild: nobody allowed " + repo)
+	if a := k.about(repo); a.State != AccessDenied || a.ByModel || a.Why == "" || a.Why == whyNobody {
+		t.Errorf("%+v", a)
+	}
+	k.lets <- nil
+	k.ends(ReasonNoChange)
+	l.notes(t, 0)
+}
+
+// A model that gives no clear answer, or none, is not asked for ever in a run either (coding.access.model_doubts).
+func TestModelInARunGivesUp(t *testing.T) {
+	var j *judge
+	k, _ := newRun(t, map[string]any{SetModelDoubts.Key: 2}, func(k *talk) { j = k.judged() },
+		fetch("a.example.com"), fetch("b.example.net"), fetch("c.example.org"), aifake.Turn{Text: "Done."})
+	j.about("a.example.com")[0].says <- verdictOf{text: "Well, perhaps."}
+	k.hear("nobody allowed a.example.com")
+	j.about("b.example.net")[0].says <- verdictOf{err: connect.NewError(connect.CodeUnavailable, errors.New("overloaded"))}
+	k.hear("nobody allowed b.example.net")
+	select {
+	case <-k.asked: // the agent heard it at once
+	case <-j.looks:
+		t.Error("the model is asked a third time")
+	case <-time.After(20 * time.Second):
+		t.Fatal("nothing goes on")
+	}
+}

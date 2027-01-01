@@ -114,7 +114,7 @@ func (s *Server) initAI() {
 	st.ai = ai.New(&ai.Service{Config: s.cfg, Store: s.st, Components: aiComps{s}, Log: s.log.With("area", "ai"), OnAlert: s.aiSpendAlert})
 	st.assistant = assistant.New(&assistant.Service{AI: st.ai, Store: s.st, Config: s.cfg, Log: s.log.With("area", "assistant")})
 	st.coding = coding.New(&coding.Service{Store: s.st, Config: s.cfg, AI: st.ai, Sandboxes: s.sbx(), Sources: aiComps{s}, Log: s.log.With("area", "coding"),
-		Publish: s.bus.PublishEphemeral, Own: s.kildsName})
+		Publish: s.bus.PublishEphemeral, Own: s.kildsName, Notify: lazyNotify{s}})
 }
 
 // aiScope resolves where a request acts: chain, workspace, project, environment.

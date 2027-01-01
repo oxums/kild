@@ -381,7 +381,7 @@ func (f *fxRun) do(ctx context.Context) error {
 		rules += systemAutomation
 	}
 	var own []*aiv1.Tool
-	if s.asksPeople(f.env, f.r) {
+	if s.asksSomebody(f.env, f.r) {
 		rules, own = rules+systemAccess, []*aiv1.Tool{accessTool}
 	}
 	alive := func() { // each turn is activity, as a command of Kild's own agent is: it refills the sandbox's time

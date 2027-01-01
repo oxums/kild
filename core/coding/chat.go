@@ -258,7 +258,7 @@ func (s *Service) answer(ctx context.Context, env Env, r *record, q []QueuedMess
 		r.CodingTask = was
 		return err
 	}
-	s.spawn(r.ID, env, 0, func(ctx context.Context) { s.work(ctx, env, r.ID) })
+	s.spawn(r.ID, env, r.Left, func(ctx context.Context) { s.work(ctx, env, r.ID) })
 	return nil
 }
 

@@ -15425,6 +15425,10 @@ export type Option = {
     id: string;
     name: string;
     /**
+     * It carries no public ports of services that run elsewhere.
+     */
+    noPorts?: boolean;
+    /**
      * Why it takes none.
      */
     reason?: string;
@@ -16516,6 +16520,10 @@ export type PortServer = {
      */
     address?: string;
     /**
+     * Why the service itself cannot run there, so switch-port-server is refused. Missing: it can, or nothing of it runs.
+     */
+    cannotRun?: string;
+    /**
      * When it was tried.
      */
     checkedAt?: string;
@@ -16566,6 +16574,55 @@ export type PortServersOutBody = {
      * Best first. The first one that is usable is the one to offer.
      */
     items: Array<PortServer>;
+    /**
+     * The service runs, so it can also go to the server (switch-port-server). false: set where it runs (config.placement) in its settings instead.
+     */
+    running: boolean;
+};
+
+export type PortSwitch = {
+    /**
+     * The deployment that starts it there. Cancel it to call the switch off.
+     */
+    deploymentId?: string;
+    environmentId: string;
+    finishedAt?: string;
+    id: string;
+    kind: 'tcp' | 'udp';
+    /**
+     * What happens now, or how it ended.
+     */
+    message: string;
+    /**
+     * The move of its volumes. Cancel it to call the switch off.
+     */
+    moveId?: string;
+    /**
+     * The public port.
+     */
+    port: number;
+    resourceId: string;
+    startedAt: string;
+    /**
+     * failed: the service and the port are where they were, unless message says otherwise.
+     */
+    state: 'moving' | 'done' | 'failed';
+    /**
+     * The server's id, server for the one Kild itself runs on.
+     */
+    to: string;
+    toName: string;
+    /**
+     * The volume to name when cancelling the move.
+     */
+    volumeId?: string;
+};
+
+export type PortSwitchInBody = {
+    /**
+     * A server by name or id, server for the one Kild itself runs on. list-port-servers says on which the port can open, and why the service cannot run on some.
+     */
+    to: string;
 };
 
 export type PortTest = {
@@ -19221,6 +19278,10 @@ export type ResourceView = {
      * Display name, e.g. Web app.
      */
     name: string;
+    /**
+     * The service is on its way to another server, on which this public port opens next (switch-port-server). Live: port.switch.updated events.
+     */
+    portSwitch?: PortSwitch;
     position: Position;
     /**
      * Resources this one references through its variables (derived, read-only).
@@ -53083,6 +53144,73 @@ export type ListPortServersResponses = {
 };
 
 export type ListPortServersResponse = ListPortServersResponses[keyof ListPortServersResponses];
+
+export type GetPortSwitchData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/ports/switch';
+};
+
+export type GetPortSwitchErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetPortSwitchError = GetPortSwitchErrors[keyof GetPortSwitchErrors];
+
+export type GetPortSwitchResponses = {
+    /**
+     * OK
+     */
+    200: PortSwitch;
+};
+
+export type GetPortSwitchResponse = GetPortSwitchResponses[keyof GetPortSwitchResponses];
+
+export type SwitchPortServerData = {
+    body: PortSwitchInBody;
+    path: {
+        id: string;
+        kind: 'tcp' | 'udp';
+        /**
+         * The public port.
+         */
+        port: number;
+    };
+    query?: {
+        /**
+         * Required, unless nothing changes: the service may start anew, which cuts off everybody who is connected, and the address people use changes.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/resources/{id}/ports/{kind}/{port}/switch';
+};
+
+export type SwitchPortServerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SwitchPortServerError = SwitchPortServerErrors[keyof SwitchPortServerErrors];
+
+export type SwitchPortServerResponses = {
+    /**
+     * Accepted
+     */
+    202: PortSwitch;
+};
+
+export type SwitchPortServerResponse = SwitchPortServerResponses[keyof SwitchPortServerResponses];
 
 export type TestResourcePortData = {
     body?: never;

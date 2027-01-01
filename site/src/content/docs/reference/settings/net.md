@@ -211,6 +211,21 @@ A port that a check just did not get to is tried again after this long, until th
 | Scopes | instance |
 | Environment | `KILD_NET_PORTS_VIA_RETRY` |
 
+### `net.ports.via.switch_interval`
+
+**Look after a switch every** · _advanced_
+
+While a service moves to the server its public port opens on (Switch), how often Kild looks whether it runs there, so that the port can follow.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_VIA_SWITCH_INTERVAL` |
+
 ### `net.publish.capabilities_timeout`
 
 **Tunnel name lookup timeout** · _advanced_

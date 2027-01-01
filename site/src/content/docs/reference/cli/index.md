@@ -407,6 +407,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild platforms`](/reference/cli/kild-platforms/) | Which CPU architectures an image has builds for |
 | [`kild ports`](/reference/cli/kild-ports/) | Public TCP and UDP ports, how they are, and which server each opens on |
 | [`kild ports servers`](/reference/cli/kild-ports-servers/) | Which servers a port could open on, and whether people outside get to them |
+| [`kild ports switch`](/reference/cli/kild-ports-switch/) | Run a service on the server its public port can open on |
 | [`kild ports via`](/reference/cli/kild-ports-via/) | Open a public port on another server, or on this one again (--here) |
 | [`kild preview`](/reference/cli/kild-preview/) | PR environments: list, approve fork PRs, remove |
 | [`kild preview approve`](/reference/cli/kild-preview-approve/) | Build a fork PR's current commit (without secrets or build cache) |

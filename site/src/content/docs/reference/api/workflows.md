@@ -177,7 +177,9 @@ After a deployment Kild asks every service and function that has Workflows turne
 |---|---|---|---|
 | `apps` | `WorkflowApp[]` | yes | The services that have Workflows turned on. |
 | `canAct` | `string[]` | yes | Ids of the environments in which you may start workflows and change runs. |
+| `canManage` | `string[]` | yes | Ids of the environments in which you may make a new workflow token. |
 | `enabled` | `boolean` | yes | False: an administrator turned workflows off for this server (workflows.enabled). |
+| `hasRuns` | `boolean` | yes | There are runs, also if they are over and nothing has their workflow any more. |
 | `paused` | `WorkflowPausedEnv[]` | yes | Environments whose runs wait until someone continues them. |
 | `problems` | `WorkflowEnvProblem[]` | yes | What cannot be stored or read right now, and what to do. |
 | `versions` | `WorkflowOldVersion[]` | yes | Older versions that runs still belong to, the newest first. |
@@ -201,7 +203,7 @@ Operation id `list-workflow-runs` · token or session
 | `deployment` | query | `string` |  | Deployment id: only runs in this version of the app. |
 | `workflow` | query | `string` |  | Name of a workflow. |
 | `status` | query | `"running" \| "waiting" \| "paused" \| "stopped" \| "done" \| "failed" \| "cancelled"[]` |  | Only these (repeat or comma-separate). |
-| `q` | query | `string` |  | The beginning of a run's id, or a key. |
+| `q` | query | `string` |  | The beginning of a run's id, its end (4 characters or more), or a whole key. |
 | `before` | query | `string` |  | The next value of the previous page. |
 | `limit` | query | `integer (int64)` |  | Page size (0: workflows.page.size). |
 
@@ -685,6 +687,7 @@ Position 0 is the run itself: its whole input and result.
 | `input` | `any` |  | Position 0, which is the run itself: what it was started with. |
 | `kind` | `"run" \| "sleep" \| "wait" \| "start" \| "call" \| "send"` | yes |  |
 | `late` | `boolean` |  | It finished after the end of the run. |
+| `mask` | `string` |  | Set when input holds secrets of the environment: what stands there in their place. Another run cannot be started with it as it is. |
 | `match` | `string` |  |  |
 | `name` | `string` | yes |  |
 | `position` | `integer (int64)` | yes | In the order the code asked for them. 1 is the first. |
@@ -770,6 +773,7 @@ Kild does this by itself after a deployment. Wakes the service if it sleeps. Ans
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `apps` | `WorkflowApp[]` | yes | The services that have Workflows turned on. |
+| `hasRuns` | `boolean` | yes | There are runs, also if they are over and nothing has their workflow any more. |
 | `paused` | `WorkflowPausedEnv[]` | yes | Environments whose runs wait until someone continues them. |
 | `problems` | `WorkflowEnvProblem[]` | yes | What cannot be stored or read right now, and what to do. |
 | `versions` | `WorkflowOldVersion[]` | yes | Older versions that runs still belong to, the newest first. |

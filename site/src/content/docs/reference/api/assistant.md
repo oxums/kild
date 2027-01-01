@@ -436,7 +436,7 @@ What you may see whose name holds q, at most assistant.mentions.results of each 
 | `q` | query | `string` |  | Part of the name. Traces: words in a span's name, or a trace id. |
 | `environmentId` | query | `string` |  | Services, volumes, variables and function files come from here. |
 | `projectId` | query | `string` |  | The project, when no environment is given. |
-| `kinds` | query | `"service" \| "volume" \| "environment" \| "variable" \| "file" \| "project" \| "metric" \| "query" \| "dashboard" \| "trace" \| "error" \| "monitor"[]` |  | Only these kinds. Default: every one. |
+| `kinds` | query | `"service" \| "volume" \| "environment" \| "variable" \| "file" \| "project" \| "metric" \| "query" \| "dashboard" \| "trace" \| "error" \| "monitor" \| "workflow"[]` |  | Only these kinds. Default: every one. |
 
 ### Responses
 

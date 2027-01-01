@@ -594,6 +594,39 @@
     "inputs": 1
   },
   {
+    "id": "workflows",
+    "title": "Workflows",
+    "description": "A small app with a durable workflow that works, sleeps, fails once and goes on. Change server.ts and it is yours.",
+    "category": "starter",
+    "tags": [
+      "workflows",
+      "durable",
+      "steps",
+      "background jobs",
+      "queue",
+      "cron",
+      "bun",
+      "typescript"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "workflow"
+    },
+    "order": 13,
+    "services": [
+      {
+        "key": "hello-workflows",
+        "name": "Workflows",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "workflow"
+        },
+        "image": "oven/bun:1-alpine"
+      }
+    ]
+  },
+  {
     "id": "minecraft",
     "title": "Minecraft server",
     "description": "A Minecraft Java server (Paper, Purpur, Fabric or Vanilla) with a public address for players, live version lists and backed-up worlds.",

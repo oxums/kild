@@ -14104,13 +14104,13 @@ export type Mention = {
     readonly gone?: boolean;
     readonly icon?: Icon;
     /**
-     * Its id. variable: its name. file: its path. metric: <dashboard id>/<panel id>, or empty with query or resourceId. query: a saved query's id, or empty with query.
+     * Its id. variable: its name. file: its path. metric: <dashboard id>/<panel id>, or empty with query or resourceId. query: a saved query's id, or empty with query. workflow: the id of a run, or the workflow's name with resourceId.
      */
     id?: string;
     /**
-     * service: anything on the canvas but a volume. file: a file of a function. metric: a chart. query: a query and its result, or a saved query. error: an entry of Errors.
+     * service: anything on the canvas but a volume. file: a file of a function. metric: a chart. query: a query and its result, or a saved query. error: an entry of Errors. workflow: a durable workflow, or one of its runs.
      */
-    kind: 'service' | 'volume' | 'environment' | 'variable' | 'file' | 'project' | 'metric' | 'query' | 'dashboard' | 'trace' | 'error' | 'monitor';
+    kind: 'service' | 'volume' | 'environment' | 'variable' | 'file' | 'project' | 'metric' | 'query' | 'dashboard' | 'trace' | 'error' | 'monitor' | 'workflow';
     /**
      * What stands behind the @ in the text.
      */
@@ -14137,7 +14137,7 @@ export type Mention = {
      */
     readonly resource?: string;
     /**
-     * variable: its service, empty for a shared one. file: its function. metric: the service it shows.
+     * variable: its service, empty for a shared one. file: its function. metric: the service it shows. workflow: the service that has it, empty for a run.
      */
     resourceId?: string;
     readonly resourceKind?: string;
@@ -27603,6 +27603,10 @@ export type WorkflowOverview = {
      */
     apps: Array<WorkflowApp>;
     /**
+     * There are runs, also if they are over and nothing has their workflow any more.
+     */
+    hasRuns: boolean;
+    /**
      * Environments whose runs wait until someone continues them.
      */
     paused: Array<WorkflowPausedEnv>;
@@ -27949,6 +27953,10 @@ export type WorkflowStepView = {
      * It finished after the end of the run.
      */
     late?: boolean;
+    /**
+     * Set when input holds secrets of the environment: what stands there in their place. Another run cannot be started with it as it is.
+     */
+    mask?: string;
     match?: string;
     name: string;
     /**
@@ -28028,9 +28036,17 @@ export type WorkflowsView = {
      */
     canAct: Array<string>;
     /**
+     * Ids of the environments in which you may make a new workflow token.
+     */
+    canManage: Array<string>;
+    /**
      * False: an administrator turned workflows off for this server (workflows.enabled).
      */
     enabled: boolean;
+    /**
+     * There are runs, also if they are over and nothing has their workflow any more.
+     */
+    hasRuns: boolean;
     /**
      * Environments whose runs wait until someone continues them.
      */
@@ -28902,13 +28918,13 @@ export type MentionWritable = {
      */
     environmentId?: string;
     /**
-     * Its id. variable: its name. file: its path. metric: <dashboard id>/<panel id>, or empty with query or resourceId. query: a saved query's id, or empty with query.
+     * Its id. variable: its name. file: its path. metric: <dashboard id>/<panel id>, or empty with query or resourceId. query: a saved query's id, or empty with query. workflow: the id of a run, or the workflow's name with resourceId.
      */
     id?: string;
     /**
-     * service: anything on the canvas but a volume. file: a file of a function. metric: a chart. query: a query and its result, or a saved query. error: an entry of Errors.
+     * service: anything on the canvas but a volume. file: a file of a function. metric: a chart. query: a query and its result, or a saved query. error: an entry of Errors. workflow: a durable workflow, or one of its runs.
      */
-    kind: 'service' | 'volume' | 'environment' | 'variable' | 'file' | 'project' | 'metric' | 'query' | 'dashboard' | 'trace' | 'error' | 'monitor';
+    kind: 'service' | 'volume' | 'environment' | 'variable' | 'file' | 'project' | 'metric' | 'query' | 'dashboard' | 'trace' | 'error' | 'monitor' | 'workflow';
     /**
      * What stands behind the @ in the text.
      */
@@ -28930,7 +28946,7 @@ export type MentionWritable = {
      */
     range?: string;
     /**
-     * variable: its service, empty for a shared one. file: its function. metric: the service it shows.
+     * variable: its service, empty for a shared one. file: its function. metric: the service it shows. workflow: the service that has it, empty for a run.
      */
     resourceId?: string;
     /**
@@ -30958,7 +30974,7 @@ export type SearchAssistantMentionsData = {
         /**
          * Only these kinds. Default: every one.
          */
-        kinds?: Array<'service' | 'volume' | 'environment' | 'variable' | 'file' | 'project' | 'metric' | 'query' | 'dashboard' | 'trace' | 'error' | 'monitor'> | null;
+        kinds?: Array<'service' | 'volume' | 'environment' | 'variable' | 'file' | 'project' | 'metric' | 'query' | 'dashboard' | 'trace' | 'error' | 'monitor' | 'workflow'> | null;
     };
     url: '/v1/assistant/mentions';
 };
@@ -49980,7 +49996,7 @@ export type ListWorkflowRunsData = {
          */
         status?: Array<'running' | 'waiting' | 'paused' | 'stopped' | 'done' | 'failed' | 'cancelled'> | null;
         /**
-         * The beginning of a run's id, or a key.
+         * The beginning of a run's id, its end (4 characters or more), or a whole key.
          */
         q?: string;
         /**

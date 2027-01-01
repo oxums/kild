@@ -231,12 +231,12 @@ Per workflow. Runs that fail in between are counted in the next one.
 
 **Newest runs per workflow** · _advanced_
 
-How many of its runs a workflow shows at a glance.
+How many of its runs a workflow shows at a glance. The page has room for 14.
 
 | | |
 |---|---|
 | Type | `int` |
-| Default | `30` |
+| Default | `14` |
 | Range | 1 – 200 |
 | Scopes | instance |
 | Environment | `KILD_WORKFLOWS_OVERVIEW_RUNS` |

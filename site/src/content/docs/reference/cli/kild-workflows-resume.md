@@ -30,7 +30,7 @@ kild workflows resume [run...] [flags]
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
 | `--deployment` | `string` | none | only runs in this version of the app (dep_…) |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
-| `-q, --query` | `string` | none | the beginning of a run's id, or a key |
+| `-q, --query` | `string` | none | the beginning of a run's id, its end (4 characters or more), or a whole key |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `-s, --service` | `string` | none | only this service: name, env/name or id |
 | `--status` | `stringSlice` | none | running, waiting, paused, stopped, done, failed or cancelled (repeatable) |

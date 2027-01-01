@@ -723,6 +723,10 @@ export interface SettingValues {
   "ui.webhooks.mock_interval": number;
   "ui.webhooks.page_size": number;
   "ui.webhooks.resend_presets": string;
+  "ui.workflows.clock": number;
+  "ui.workflows.idle_width": number;
+  "ui.workflows.logs_around": number;
+  "ui.workflows.refresh_interval": number;
 }
 
 export type SettingKey = keyof SettingValues;
@@ -11419,6 +11423,69 @@ export const settingDefs: readonly SettingDef[] = [
     "scopes": [
       "user"
     ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.workflows.clock",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Move the clocks",
+    "description": "How often the time of a running step and the time left of a sleep move on.",
+    "group": "workflows",
+    "scopes": [
+      "user"
+    ],
+    "min": 100,
+    "max": 60000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.workflows.idle_width",
+    "kind": "int",
+    "default": 12,
+    "title": "Width of a break in a run",
+    "description": "In the steps of a run, a sleep or a long wait takes at most this much of the width, so that the steps around it can be seen. All of them together take at most 60 %, so more than that is the same. 100: as long as they were.",
+    "group": "workflows",
+    "scopes": [
+      "user"
+    ],
+    "min": 2,
+    "max": 100,
+    "unit": "%",
+    "client": true
+  },
+  {
+    "key": "ui.workflows.logs_around",
+    "kind": "duration",
+    "default": 2000,
+    "title": "Log around a step",
+    "description": "Show logs opens the log this long before the step and ends this long after it.",
+    "group": "workflows",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.workflows.refresh_interval",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Read the lists again",
+    "description": "While runs change, the lists of workflows and runs are read again at most this often. An open run is always up to date.",
+    "group": "workflows",
+    "scopes": [
+      "user"
+    ],
+    "min": 250,
+    "max": 60000,
+    "unit": "ms",
     "client": true,
     "advanced": true
   }

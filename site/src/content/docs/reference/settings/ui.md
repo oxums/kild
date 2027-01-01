@@ -10140,3 +10140,65 @@ The choices under Resend failed since…, as Go durations separated by commas (1
 | Scopes | instance, user |
 | Environment | `KILD_UI_WEBHOOKS_RESEND_PRESETS` |
 
+## workflows
+
+### `ui.workflows.clock`
+
+**Move the clocks** · _advanced, visible to the dashboard_
+
+How often the time of a running step and the time left of a sleep move on.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_WORKFLOWS_CLOCK` |
+
+### `ui.workflows.idle_width`
+
+**Width of a break in a run** · _visible to the dashboard_
+
+In the steps of a run, a sleep or a long wait takes at most this much of the width, so that the steps around it can be seen. All of them together take at most 60 %, so more than that is the same. 100: as long as they were.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `12` |
+| Unit | % |
+| Range | 2 – 100 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_WORKFLOWS_IDLE_WIDTH` |
+
+### `ui.workflows.logs_around`
+
+**Log around a step** · _advanced, visible to the dashboard_
+
+Show logs opens the log this long before the step and ends this long after it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 0 – 600000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_WORKFLOWS_LOGS_AROUND` |
+
+### `ui.workflows.refresh_interval`
+
+**Read the lists again** · _advanced, visible to the dashboard_
+
+While runs change, the lists of workflows and runs are read again at most this often. An open run is always up to date.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 250 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_WORKFLOWS_REFRESH_INTERVAL` |
+

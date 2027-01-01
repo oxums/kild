@@ -326,7 +326,7 @@ func TestMemorySleepFails(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	web, api := w.two()
-	w.set("memory.pressure.stats_timeout", 2000)
+	w.set("placement.ask_timeout", 2000)
 	hangs := atomic.Bool{}
 	w.spy.mu.Lock()
 	w.spy.noStop = func(id string) error {
@@ -369,7 +369,8 @@ func TestMemorySleepFails(t *testing.T) {
 }
 
 // TestMemoryCleanupFails: a service that stopped sleeps, also when what is left of
-// it cannot be cleaned up. Started again it would take back what it just freed.
+// it cannot be cleaned up. Started again it would take back what it just freed. Its
+// next wake starts it anew: what was left behind has ended, and is no crash.
 func TestMemoryCleanupFails(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -380,8 +381,14 @@ func TestMemoryCleanupFails(t *testing.T) {
 	s := w.host(0, 0, 0, 40)
 	d, err := w.st.GetDeployment(w.ctx, web.ID)
 	must(t, err)
-	if len(s.Steps) != 1 || s.Steps[0].ResourceID != web.ResourceID || d.State != domain.DeploySleeping {
+	if len(s.Steps) != 1 || s.Steps[0].ResourceID != web.ResourceID || d.State != domain.DeploySleeping || len(w.workloads(web.ID)) != 1 {
 		t.Errorf("it is %s: %+v", d.State, s)
+	}
+	w.spy.mu.Lock()
+	w.spy.noClean = nil
+	w.spy.mu.Unlock()
+	if d, err := w.engine().WakeResource(w.ctx, w.env.ID, web.ResourceID); err != nil || d.State != domain.DeployActive || len(w.workloads(web.ID)) != 1 {
+		t.Errorf("it wakes up: %+v %v", d, err)
 	}
 }
 

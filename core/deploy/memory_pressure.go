@@ -530,10 +530,7 @@ func (e *Engine) relieve(ctx context.Context, p *press, why string, c *pressureC
 	tried := p.triedFirst() // before it stops, which may end this
 	// Short: the panel shows all of it. The numbers are in the logs, the activity and the notification.
 	if err := e.Sleep(ctx, c.d, "Sleeping: the host ran low on memory. "+short+"; a higher memory priority keeps it running"); err != nil {
-		if e.runsOn(ctx, c, err) {
-			return err
-		}
-		e.log.Warn("memory pressure: a service sleeps, but what was left of it could not be cleaned up", "service", name, "err", err)
+		return err
 	}
 	if d, err := e.st.GetDeployment(ctx, c.d.ID); err != nil {
 		return err
@@ -564,36 +561,6 @@ func (e *Engine) relieve(ctx context.Context, p *press, why string, c *pressureC
 		PressureNotify(ctx, c.snap.ProjectID, c.d.EnvironmentID, c.d.ResourceID, "Stopped "+name+" to protect "+host, msg)
 	}
 	return nil
-}
-
-// runsOn is for a service whose sleep failed. When some of it did not stop, it is
-// active again: it takes requests and can be asked again, and what did stop is
-// started again (supervise). False: all of it stopped, and only what comes after that failed.
-func (e *Engine) runsOn(ctx context.Context, c *pressureCandidate, why error) bool {
-	ctx = context.WithoutCancel(ctx)
-	id := c.d.ID
-	l := e.sleep.lock(id)
-	l.Lock()
-	defer l.Unlock()
-	d, err := e.st.GetDeployment(ctx, id)
-	if err != nil || d.State != domain.DeploySleeping {
-		return true // somebody woke it, or it is replaced
-	}
-	if b, err := e.comps.Container(c.container); err == nil {
-		limit, cancel := context.WithTimeout(ctx, setPressureStats.Get(e.cfg, config.Instance)) // it may hang, and what follows must not fail for that
-		defer cancel()
-		res, err := b.List(limit, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: id}}))
-		if err == nil && !slices.ContainsFunc(res.Msg.Workloads, func(w *containerv1.Workload) bool { return !stopped(w) && !Silent(w) }) {
-			return false
-		}
-	}
-	msg := "Running. It could not be put to sleep when the host ran low on memory, since its container component did not stop it: " + connectMsg(why)
-	if _, err := e.transition(ctx, d, domain.DeployActive, "", msg); err != nil {
-		e.log.Warn("memory pressure: a service runs on, but is shown as asleep", "deployment", id, "err", err)
-		return true
-	}
-	e.logs(d.ResourceID, d.ID, "system", msg+". Check that component (Components, or kild doctor)")
-	return true
 }
 
 // PressureVictim is a service in the order the pressure policy would put it to sleep.

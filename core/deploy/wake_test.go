@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -434,5 +435,91 @@ func TestWakeWithoutAMachine(t *testing.T) {
 	must(t, err)
 	if len(needs) != 1 || !needs[0].On(slept) || len(needs[0].Nodes) != 1 {
 		t.Fatalf("where its image is: %+v, it slept on %s", needs, slept)
+	}
+}
+
+// TestSleepFails: a service that does not stop is not shown as asleep. It runs on, takes requests, and
+// is asked again: by hand at once, and for being idle once it was that for its whole time again. The
+// replica that did stop has not crashed, and one whose asker leaves in the middle sleeps all the same.
+func TestSleepFails(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.set("deploy.sleep.check_interval", 600_000)
+	w.setSpec(`{"source":{"image":"alpine"},"config":{"replicas":2,"sleepWhenIdle":true,"sleepAfter":1,"domains":[{"host":"` + host + `","port":8080}]}}`)
+	w.bootWith(supervised{w.spy, w.inst["c"]}, nil)
+	d := w.up("v1")
+	tries := atomic.Int64{}
+	w.spy.mu.Lock()
+	w.spy.noStop = func(id string) error {
+		if tries.Add(1); strings.HasSuffix(id, "-1") {
+			return errors.New("the backend does not answer")
+		}
+		return nil
+	}
+	w.spy.mu.Unlock()
+	runs := func(how string) {
+		t.Helper()
+		if d := w.state(); d.State != domain.DeployActive || !strings.Contains(d.Message, "did not stop it: the backend does not answer") {
+			t.Fatalf("%s: %s %q", how, d.State, d.Message)
+		}
+		w.eventually("both replicas run, and the router sends to them", func() bool {
+			ws, es := w.workloads(d.ID), w.spy.endpoints()
+			return len(ws) == 2 && !slices.ContainsFunc(ws, func(x *containerv1.Workload) bool { return x.State != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING }) &&
+				len(es) == 2 && !slices.ContainsFunc(es, func(x *ingressv1.Endpoint) bool { return x.State == ingressv1.EndpointState_ENDPOINT_STATE_ACTIVATOR })
+		})
+	}
+	if _, err := w.engine().SleepResource(w.ctx, w.env.ID, w.resID); err == nil {
+		t.Fatal("Sleep now says that it worked")
+	}
+	runs("by hand")
+
+	must(t, w.engine().CheckIdle(w.ctx)) // first sight
+	time.Sleep(1100 * time.Millisecond)
+	tries.Store(0)
+	must(t, w.engine().CheckIdle(w.ctx))
+	if tries.Load() == 0 {
+		t.Fatal("it was idle, and nobody put it to sleep")
+	}
+	tries.Store(0)
+	must(t, w.engine().CheckIdle(w.ctx))
+	if tries.Load() != 0 {
+		t.Error("it is asked again at every look")
+	}
+	runs("idle")
+
+	// One replica stopped, the other one did not, and the first cannot be cleaned up or nobody can be asked about it.
+	// Active, the first would count as crashed.
+	for _, no := range []*error{&w.spy.noClean, &w.spy.noList} {
+		w.spy.mu.Lock()
+		refuse := w.spy.noStop
+		w.spy.noStop = func(id string) error {
+			err := refuse(id)
+			if err != nil {
+				w.spy.mu.Lock()
+				defer w.spy.mu.Unlock()
+				*no = errors.New("the backend is away")
+			}
+			return err
+		}
+		w.spy.mu.Unlock()
+		_, _ = w.engine().SleepResource(w.ctx, w.env.ID, w.resID)
+		w.spy.mu.Lock()
+		*no, w.spy.noStop = nil, refuse
+		w.spy.mu.Unlock()
+		if d := w.state(); d.State != domain.DeploySleeping || len(w.workloads(d.ID)) != 2 {
+			t.Fatalf("half of it: %s %q", d.State, d.Message)
+		}
+		if d, err := w.engine().WakeResource(w.ctx, w.env.ID, w.resID); err != nil || d.State != domain.DeployActive {
+			t.Fatalf("half of it wakes up: %+v %v", d, err)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.spy.mu.Lock()
+	w.spy.noStop = func(string) error { cancel(); return nil }
+	w.spy.mu.Unlock()
+	_, _ = w.engine().SleepResource(ctx, w.env.ID, w.resID)
+	if d := w.state(); ctx.Err() == nil || d.State != domain.DeploySleeping || !strings.Contains(d.Message, "by hand") || len(w.workloads(d.ID)) != 0 {
+		t.Errorf("whoever asked left in the middle: %s %q, %d replicas", d.State, d.Message, len(w.workloads(d.ID)))
 	}
 }

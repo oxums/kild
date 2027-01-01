@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
 )
@@ -217,6 +219,7 @@ func (e *Engine) CheckIdle(ctx context.Context) error {
 		}
 		if err := e.Sleep(ctx, d, fmt.Sprintf("Sleeping: no traffic for %s. The next request wakes it", strings.Replace(idleFor.Round(time.Second).String(), "m0s", "m", 1))); err != nil {
 			e.log.Warn("put to sleep", "deployment", d.ID, "err", err)
+			e.sleep.touch(d.ID) // asked again once it was idle for that long again
 		}
 	}
 	return nil
@@ -280,10 +283,54 @@ func (e *Engine) Sleep(ctx context.Context, d *domain.Deployment, msg string) er
 		e.log.Warn("routes before sleeping (the route loop retries)", "deployment", d.ID, "err", err)
 	}
 	if !sleep(ctx, setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))) {
-		return ctx.Err()
+		return e.runsOn(ctx, d, &snap, ctx.Err())
+	}
+	// Finished also when whoever asked goes away now: half of it would be stopped. Only Kild's own end cuts it off.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	if e.ctx != nil {
+		defer context.AfterFunc(e.ctx, cancel)()
 	}
 	e.rememberNodes(ctx, d)
-	return e.stopWorkloads(ctx, d, &snap, nil)
+	if err := e.stopWorkloads(ctx, d, &snap, nil); err != nil {
+		return e.runsOn(ctx, d, &snap, err)
+	}
+	return nil
+}
+
+// runsOn is for a deployment whose sleep failed because of why. When it did not stop,
+// it is active again: it takes requests and can be asked again, and a replica that is
+// gone is started again (supervise). No error: it sleeps. All of it ended or is about
+// to and only cleaning up failed, or a part did, which would count as crashed when it
+// were active; the next wake puts that right. The caller has its sleep lock.
+func (e *Engine) runsOn(ctx context.Context, d *domain.Deployment, snap *Snapshot, why error) error {
+	left := ctx.Err() != nil
+	ctx = context.WithoutCancel(ctx)
+	var after afterStopError
+	asleep := errors.As(why, &after)
+	if c, err := e.comps.Container(snap.Bindings[KindContainer]); err == nil && !asleep {
+		limit, cancel := context.WithTimeout(ctx, SetAskTimeout.Get(e.cfg, config.Instance)) // it may hang, and what follows must not fail for that
+		defer cancel()
+		res, err := c.List(limit, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
+		if err == nil {
+			ws := slices.DeleteFunc(res.Msg.Workloads, Silent)
+			asleep = len(ws) == 0 || slices.ContainsFunc(ws, ending)
+		}
+	}
+	if asleep {
+		e.log.Warn("a service sleeps, but what is left of it could not be stopped or cleaned up", "deployment", d.ID, "service", resName(snap), "err", why)
+		return nil
+	}
+	msg := "Running. It could not be put to sleep, since its container component did not stop it: " + connectMsg(why) + ". Check that component (Components, or kild doctor)"
+	if left {
+		msg = "Running. It was not put to sleep, since whoever asked for that no longer waited, or Kild was stopped. Ask again"
+	}
+	if _, err := e.transition(ctx, d, domain.DeployActive, "", msg); err != nil {
+		e.log.Warn("a service runs on, but is shown as asleep", "deployment", d.ID, "err", err)
+		return why
+	}
+	e.logs(d.ResourceID, d.ID, "system", msg)
+	return why
 }
 
 // SleepResource puts a resource's running deployment to sleep now (Sleep now).

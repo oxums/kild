@@ -144,10 +144,14 @@ func allServe(t *testing.T, h *component.Host) {
 
 // boot starts a server: a job runner and an engine, as cmd/kild does.
 func (w *world) boot(hook func(ctx context.Context, step, depID string) error) {
+	w.bootWith(w.spy, hook)
+}
+
+func (w *world) bootWith(comps deploy.Components, hook func(ctx context.Context, step, depID string) error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.runner = jobs.New(w.st, w.cfg)
-	w.eng = deploy.New(deploy.Options{Store: w.st, Config: w.cfg, Jobs: w.runner, Components: w.spy, Version: "test",
+	w.eng = deploy.New(deploy.Options{Store: w.st, Config: w.cfg, Jobs: w.runner, Components: comps, Version: "test",
 		Logger: slog.New(slog.DiscardHandler), Hook: hook, LookupHost: w.lookup})
 	w.runner.Start(w.ctx)
 	w.eng.Start(w.ctx)
@@ -414,6 +418,7 @@ type spy struct {
 	noLimit error                           // what it says to every change of a running workload's limits (memory_swap_test.go)
 	limited int                             // how many of those it did
 	can     func(*containerv1.Capabilities) // changes what the backend says it can
+	noList  error                           // and to every list (wake_test.go)
 	applied []*containerv1.ApplyRequest
 }
 
@@ -516,8 +521,11 @@ func (c *spyContainer) Apply(ctx context.Context, req *connect.Request[container
 func (c *spyContainer) List(ctx context.Context, req *connect.Request[containerv1.ListRequest]) (*connect.Response[containerv1.ListResponse], error) {
 	res, err := c.ContainerServiceClient.List(ctx, req)
 	c.s.mu.Lock()
-	f := c.s.onList
+	f, no := c.s.onList, c.s.noList
 	c.s.mu.Unlock()
+	if no != nil {
+		return nil, no
+	}
 	if err == nil && f != nil {
 		f(res.Msg.Workloads)
 	}

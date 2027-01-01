@@ -22,6 +22,7 @@ import (
 	"github.com/lu2000luk/kild/core/router"
 	"github.com/lu2000luk/kild/core/router/gate"
 	"github.com/lu2000luk/kild/core/store"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 )
 
@@ -417,7 +418,17 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 	c := e.chain(snap.ProjectID, d.EnvironmentID)
 	most := setMachineWait.Get(e.cfg, c) + setPrepareTimeout.Get(e.cfg, c) + e.healthTimeout(&snap) + setListenWait.Get(e.cfg, c) + time.Minute
 	sctx, cancel := context.WithTimeout(ctx, most)
-	f := e.start(sctx, d, &snap)
+	var f *activator.Failure
+	if !isolate(&snap) && !isVM(&snap) { // what a sleep that was cut off left behind has ended: it would be found as it is, and count as crashed
+		if err := retryUnavailable(sctx, e.retry(&snap), func() error {
+			return e.stopWorkloads(sctx, d, &snap, func(w *containerv1.Workload) bool { return !ending(w) })
+		}); err != nil {
+			f = &activator.Failure{Reason: "start", Visitor: visitorText("start"), Err: errors.New(connectMsg(err))}
+		}
+	}
+	if f == nil {
+		f = e.start(sctx, d, &snap)
+	}
 	cancel()
 	if f != nil && errors.Is(sctx.Err(), context.DeadlineExceeded) {
 		st := e.wakeStatus(activator.Key{Deployment: d.ID})

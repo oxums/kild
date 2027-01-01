@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -572,7 +573,7 @@ func (e *Engine) drain(ctx context.Context, d *domain.Deployment) error {
 
 // stopWorkloads stops and deletes a deployment's workloads (those matching
 // keep are left), then detaches them from the network.
-func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *Snapshot, keep func(*containerv1.Workload) bool) error {
+func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *Snapshot, keep func(*containerv1.Workload) bool) (err error) {
 	if isVM(snap) {
 		return e.leaveVM(ctx, d, snap) // its disk is the user's data (vm_seam.go)
 	}
@@ -585,7 +586,7 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 		return err
 	}
 	grace := e.stopGrace(snap)
-	kept := map[string]bool{}
+	kept, runs := map[string]bool{}, map[string]bool{}
 	list := func() ([]*containerv1.Workload, error) {
 		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
 		if err != nil {
@@ -596,6 +597,7 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 			switch {
 			case keep != nil && keep(w):
 				kept[w.WorkloadId] = true
+			case runs[w.WorkloadId]:
 			case !Silent(w): // else its machine does it when it is back: nothing puts the workload there any more (place_lost.go)
 				out = append(out, w)
 			}
@@ -606,17 +608,23 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 	if err != nil {
 		return err
 	}
-	var failed error // one that cannot be stopped does not keep the others from it
+	// One that cannot be stopped does not keep the others from it, nor from being cleaned
+	// up: when the deployment runs on after this, one that is there and ended has crashed.
+	var failed error
 	for _, w := range ws {
 		if !stopped(w) {
-			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(grace.Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound && failed == nil {
-				failed = err
+			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(grace.Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+				failed, runs[w.WorkloadId] = err, true
 			}
 		}
 	}
-	if failed != nil {
-		return failed
-	}
+	ws = slices.DeleteFunc(ws, func(w *containerv1.Workload) bool { return runs[w.WorkloadId] })
+	refused := false
+	defer func() {
+		if err != nil && !refused {
+			err = afterStopError{err}
+		}
+	}()
 	// The backend sends SIGKILL after the grace period; wait a little past it.
 	deadline := time.Now().Add(grace + 4*e.poll(snap))
 	for len(ws) > 0 && time.Now().Before(deadline) {
@@ -642,14 +650,28 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 			return err
 		}
 	}
+	if failed != nil {
+		refused = true
+		return failed
+	}
 	if err := e.detach(ctx, d, snap, keep == nil); err != nil {
 		return err
 	}
 	return e.forgetPlaces(ctx, d.ID, func(wid string) bool { return kept[wid] })
 }
 
+// afterStopError is what went wrong in stopWorkloads after a stop was accepted: all of it has ended or is about to, or a part of it.
+type afterStopError struct{ error }
+
+func (e afterStopError) Unwrap() error { return e.error }
+
 func stopped(w *containerv1.Workload) bool {
 	return w.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED || w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED
+}
+
+// ending reports whether a workload has ended or was told to.
+func ending(w *containerv1.Workload) bool {
+	return stopped(w) || w.State == containerv1.WorkloadState_WORKLOAD_STATE_STOPPING
 }
 
 // detach removes the deployment's network attachments (all of them, or only the cron runs').

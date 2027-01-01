@@ -733,7 +733,7 @@ func TestAccessTellsTheLiving(t *testing.T) {
 	k := newAsking(t, nil, aifake.Turn{Text: "Done."})
 	k.rests(StateIdle)
 	r, _ := k.load(k.ctx, k.id)
-	if err := k.Store.Tx(k.ctx, putAsks(k.ctx, r, []ask{{AccessAsk: AccessAsk{ID: "ask_1", Host: repo, State: AccessAllowed}}}, "")); err != nil {
+	if err := k.Store.Tx(k.ctx, k.putAsks(k.ctx, r, []ask{{AccessAsk: AccessAsk{ID: "ask_1", Host: repo, State: AccessAllowed}}}, "")); err != nil {
 		t.Fatal(err)
 	}
 	ctx, ends := context.WithCancel(k.ctx)

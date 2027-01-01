@@ -207,6 +207,7 @@ type Service struct {
 	stop    context.CancelFunc
 	wg      sync.WaitGroup
 	flips   sync.Map // task id to *sync.Mutex, see flip
+	looking sync.Map // ids of the questions that a model looks at (approve.go). After a restart a person has them
 	live    sync.Map // task id → func() []ai.LoopEvent: the transcript while its agent works
 }
 
@@ -266,6 +267,12 @@ func (s *Service) Start(ctx context.Context) {
 		return
 	}
 	for _, r := range recs {
+		if r.State == StateWorking || r.State == StateCloning {
+			if all, err := s.asks(ctx, r.ID); err == nil && len(waiting(all)) > 0 { // a model was looking at its question
+				r.State = StateAsking
+				r.Message, _ = s.wants(all)
+			}
+		}
 		switch {
 		case r.State == StateAsking:
 			r.Parked = true // nobody works on it: an answer from now on sets it to work
@@ -770,7 +777,7 @@ func (s *Service) finish(ctx context.Context, env Env, r *record, err error) {
 		answered = rests // a moment before it could rest
 	}
 	if len(waiting(all)) > 0 && closes(all, "The task went on without it.") {
-		if perr := s.Store.Tx(sctx, putAsks(sctx, r, all, eventAnswered)); perr != nil {
+		if perr := s.Store.Tx(sctx, s.putAsks(sctx, r, all, eventAnswered)); perr != nil {
 			s.Log.Warn("coding: the questions of a task", "task", r.ID, "err", perr)
 		}
 	}
@@ -840,7 +847,8 @@ func (r *record) before() string {
 
 // park leaves a task to wait for its answers, with nobody at work on it. The caller holds flip.
 func (s *Service) park(ctx context.Context, r *record, all []ask) {
-	r.State, r.Message, r.Parked = StateAsking, asksFor(waiting(all)), true
+	message, _ := s.wants(all)
+	r.State, r.Message, r.Parked = StateAsking, message, true
 	s.keeps(ctx, r)
 	if sb, err := s.Sandboxes.Get(ctx, r.SandboxID); r.Headless && err == nil && sb.CanCheckpoint { // a workspace may be in use, and rests by itself (sandbox.timeout)
 		if _, err := s.Sandboxes.Pause(ctx, r.SandboxID); err != nil {

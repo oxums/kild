@@ -3,6 +3,7 @@ package coding
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,8 +43,9 @@ import (
 // (chat.go). Whoever writes them holds flip.
 
 var (
-	SetAccessMode = config.NewEnum("coding.access.mode", "ask", []string{"ask", "never"}, scoped, config.GroupOf("Coding"),
-		config.Desc("When a coding sandbox needs another host", "ask: the agent waits, and you decide in the chat, for this task or for the project. never: the agent is told that it cannot reach the host. Nobody is asked about the tasks of automations."))
+	SetAccessMode = config.NewEnum("coding.access.mode", "ask", []string{"ask", modeModel, "never"}, scoped, config.GroupOf("Coding"),
+		config.Desc("When a coding sandbox needs another host", "ask: the agent waits, and you decide in the chat, for this task or for the project. model: a model may allow it for this task, and asks you when it is not sure. "+
+			"A model can be fooled by what a stranger wrote, and then your code can leave to that host. never: the agent is told that it cannot reach the host. Nobody is asked about the tasks of automations."))
 	SetAccessMax = config.NewInt("coding.access.max", 10, config.Range(0, 1000), scoped, config.GroupOf("Coding"), config.IsAdvanced(),
 		config.Desc("Questions per task", "A task asks for at most this many hosts. After that its agent is told that it cannot reach them."))
 	SetAccessListed = config.NewInt("coding.access.listed_max", 100, config.Range(0, 10_000), scoped, config.GroupOf("Coding"), config.IsAdvanced(),
@@ -57,6 +59,9 @@ var (
 )
 
 const accessKind = "coding.access"
+
+// modeModel is coding.access.mode when a model decides first (approve.go).
+const modeModel = "model"
 
 // StateAsking is a task that waits until a person allows or denies a host.
 const StateAsking = "asking"
@@ -85,8 +90,13 @@ type AccessAsk struct {
 	State      string     `json:"state" enum:"waiting,allowed,denied,refused,gone" doc:"refused: a rule said no at once, and nobody was asked. gone: the task went on or ended without an answer."`
 	Always     bool       `json:"always,omitempty" doc:"Allowed for the project (coding.egress.allow), not only for this task."`
 	Why        string     `json:"why,omitempty" doc:"Why it was refused, or what answered it when no person did."`
-	By         string     `json:"by,omitempty" doc:"Id of the person who answered."`
+	By         string     `json:"by,omitempty" doc:"Id of the person who answered, or who took it back."`
 	ByName     string     `json:"byName,omitempty"`
+	Checking   bool       `json:"checking,omitempty" doc:"Of one that waits: a model looks at it now (coding.access.mode model). You may answer meanwhile, and then its answer does not count."`
+	Model      string     `json:"model,omitempty" doc:"The model whose words modelSaid are; absent: they are Kild's."`
+	ModelSaid  string     `json:"modelSaid,omitempty" doc:"Why the model allowed it, or why it left it to a person. Without model: why none has a say about this host, or what went wrong. Text in the sandbox may have steered a model's words, so show them in quotes: they hold no quote marks."`
+	ByModel    bool       `json:"byModel,omitempty" doc:"The model allowed it, and no person did."`
+	TakenBack  bool       `json:"takenBack,omitempty" doc:"It was allowed until the person in by took it back."`
 	At         time.Time  `json:"at"`
 	AnsweredAt *time.Time `json:"answeredAt,omitempty"`
 }
@@ -99,6 +109,8 @@ type ask struct {
 	Old  bool   `json:"old,omitempty"`  // the user said something since: a no does not hold any more
 	// Listed: it was on the project's list by then, so nobody was asked.
 	Listed bool `json:"listed,omitempty"`
+	// Looked: a model was asked about it, whatever came of that.
+	Looked bool `json:"looked,omitempty"`
 }
 
 func (s *Service) asks(ctx context.Context, id string) ([]ask, error) {
@@ -112,9 +124,11 @@ func (s *Service) asks(ctx context.Context, id string) ([]ask, error) {
 	return all, err
 }
 
-func shown(all []ask) []AccessAsk {
+func (s *Service) shown(all []ask) []AccessAsk {
 	out := make([]AccessAsk, 0, len(all))
 	for _, a := range all {
+		_, looking := s.looking.Load(a.ID)
+		a.Checking = looking && a.State == AccessWaiting
 		out = append(out, a.AccessAsk)
 	}
 	return out
@@ -123,11 +137,11 @@ func shown(all []ask) []AccessAsk {
 // Access lists the hosts that a task asked for, in that order.
 func (s *Service) Access(ctx context.Context, id string) ([]AccessAsk, error) {
 	all, err := s.asks(ctx, id)
-	return shown(all), err
+	return s.shown(all), err
 }
 
 // putAsks is the write that keeps all for r. what is the event's kind; "": nothing that a page shows has changed.
-func putAsks(ctx context.Context, r *record, all []ask, what string) func(store.Tx) error {
+func (s *Service) putAsks(ctx context.Context, r *record, all []ask, what string) func(store.Tx) error {
 	return func(tx store.Tx) error {
 		data, err := json.Marshal(all)
 		if err != nil {
@@ -136,7 +150,7 @@ func putAsks(ctx context.Context, r *record, all []ask, what string) func(store.
 		if err := tx.PutRecord(ctx, &store.Record{Kind: accessKind, ID: r.ID, Scope: "environment", ScopeID: r.EnvironmentID, Data: data}); err != nil || what == "" {
 			return err
 		}
-		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(r.EnvironmentID), what, r.ID, map[string]any{"access": shown(all)}))
+		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(r.EnvironmentID), what, r.ID, map[string]any{"access": s.shown(all)}))
 	}
 }
 
@@ -164,6 +178,22 @@ func asksFor(hosts []string) string {
 	return fmt.Sprintf("Waiting for you: it wants to reach %s and %d more.", hosts[0], len(hosts)-1)
 }
 
+// wants says what the questions wait for. person: for one, and not only for a model.
+func (s *Service) wants(all []ask) (message string, person bool) {
+	var looks, asks []string
+	for _, a := range s.shown(all) {
+		if a.Checking {
+			looks = append(looks, a.Host)
+		} else if a.State == AccessWaiting {
+			asks = append(asks, a.Host)
+		}
+	}
+	if len(asks) > 0 || len(looks) == 0 {
+		return asksFor(asks), true
+	}
+	return "A model decides whether it may reach " + strings.Join(looks, ", ") + ".", false
+}
+
 // closes ends the questions that nobody answered, and lets a no be asked again: the user went on. why: the task ended.
 func closes(all []ask, why string) (changed bool) {
 	now := time.Now().UTC()
@@ -187,7 +217,7 @@ func (s *Service) drops(ctx context.Context, r *record, why string) []func(store
 	if !closes(all, why) {
 		return nil
 	}
-	return []func(store.Tx) error{putAsks(ctx, r, all, eventAnswered)}
+	return []func(store.Tx) error{s.putAsks(ctx, r, all, eventAnswered)}
 }
 
 // ---- rules ----
@@ -331,11 +361,24 @@ func (w *atWork) step(state, message string) {
 	w.do(func() {
 		w.t.mu.Lock()
 		defer w.t.mu.Unlock()
+		if w.r.State == state && w.r.Message == message {
+			return
+		}
 		if w.keeps != nil {
 			w.keeps()
 		}
 		w.t.s.step(w.t.ctx, w.r, state, message)
 	})
+}
+
+// waits says in the task what its questions wait for. The caller holds flip.
+func (w *atWork) waits(all []ask) {
+	message, person := w.t.s.wants(all)
+	if person {
+		w.step(StateAsking, message)
+	} else {
+		w.step(w.state, message)
+	}
 }
 
 // want is what needs hosts that the sandbox does not reach.
@@ -346,7 +389,7 @@ type want struct {
 
 // asksPeople reports whether what r cannot reach becomes a question.
 func (s *Service) asksPeople(env Env, r *record) bool {
-	return r.Allow != nil && r.Automation == nil && SetAccessMode.Get(s.Config, env.chain()) == "ask"
+	return r.Allow != nil && r.Automation == nil && SetAccessMode.Get(s.Config, env.chain()) != "never"
 }
 
 // ask opens the questions of in, and returns what is known at once and the questions to wait for (waits).
@@ -400,7 +443,8 @@ func (s *Service) ask(ctx context.Context, w *atWork, in want) (note string, ids
 			questions++
 		}
 	}
-	var notes, over, full, later []string
+	model := SetAccessMode.Get(s.Config, w.env.chain()) == modeModel
+	var notes, over, full, later, looks []string
 	for i, host := range in.hosts {
 		if k := known(all, host); k >= 0 {
 			if a := all[k]; a.State == AccessWaiting || a.State == AccessAllowed {
@@ -444,6 +488,13 @@ func (s *Service) ask(ctx context.Context, w *atWork, in want) (note string, ids
 		default:
 			questions++
 			ids = append(ids, a.ID)
+			if !model {
+				break
+			}
+			if a.ModelSaid = s.leaves(w.env.chain(), all, host, in.command); a.ModelSaid == "" {
+				a.Looked, looks = true, append(looks, a.ID)
+				s.looking.Store(a.ID, true)
+			}
 		}
 		all, added = append(all, a), true
 	}
@@ -459,9 +510,12 @@ func (s *Service) ask(ctx context.Context, w *atWork, in want) (note string, ids
 	if !added {
 		return strings.Join(notes, "\n"), ids
 	}
-	live := w.do(func() { err = s.Store.Tx(ctx, putAsks(ctx, w.r, all, eventAsked)) })
+	live := w.do(func() { err = s.Store.Tx(ctx, s.putAsks(ctx, w.r, all, eventAsked)) })
 	if err != nil || !live {
 		s.takesBack(ctx, w.r, was)
+		for _, id := range looks {
+			s.looking.Delete(id)
+		}
 	}
 	if err != nil {
 		s.Log.Warn("coding: ask for a host", "task", w.r.ID, "err", err)
@@ -470,8 +524,14 @@ func (s *Service) ask(ctx context.Context, w *atWork, in want) (note string, ids
 		return "", nil
 	}
 	w.do(func() { w.t.add(ai.LoopEvent{Type: "access", Access: group, Text: strings.Join(in.hosts, ", ")}) })
-	if hosts := waiting(all); len(hosts) > 0 {
-		w.step(StateAsking, asksFor(hosts))
+	if len(waiting(all)) > 0 {
+		w.waits(all)
+	}
+	for _, a := range all {
+		if slices.Contains(looks, a.ID) {
+			text := evidence(w, a.Host, a.Command, strings.ToLower(rand.Text()[:12]), SetModelReads.Get(s.Config, w.env.chain()))
+			s.wg.Go(func() { s.looks(w, a.ID, text) })
+		}
 	}
 	return strings.Join(notes, "\n"), ids
 }
@@ -510,8 +570,8 @@ func (s *Service) hangs(w *atWork, ids []string, late bool) <-chan struct{} {
 		return nil
 	}
 	if !slices.ContainsFunc(all, func(a ask) bool { return a.State == AccessWaiting && slices.Contains(ids, a.ID) }) {
-		if hosts := waiting(all); len(hosts) > 0 { // of another command
-			w.step(StateAsking, asksFor(hosts))
+		if len(waiting(all)) > 0 { // of another command
+			w.waits(all)
 		} else {
 			w.step(w.state, w.message)
 		}
@@ -522,6 +582,7 @@ func (s *Service) hangs(w *atWork, ids []string, late bool) <-chan struct{} {
 		j.stop(errAsks)
 		return nil
 	}
+	w.waits(all) // a model may have left it to a person since
 	return j.bell
 }
 
@@ -548,7 +609,7 @@ func (s *Service) tells(w *atWork, ids []string) string {
 		}
 	}
 	if news {
-		if err = s.Store.Tx(ctx, putAsks(ctx, w.r, all, "")); err != nil { // it hears it once more, later
+		if err = s.Store.Tx(ctx, s.putAsks(ctx, w.r, all, "")); err != nil { // it hears it once more, later
 			s.Log.Warn("coding: the questions of a task", "task", w.r.ID, "err", err)
 		}
 	}
@@ -700,11 +761,11 @@ const (
 // Answerer is who answers.
 type Answerer struct{ ID, Name string }
 
-// AnswerAccess is a person's answer to a question. always puts the host on the project's list; the caller has checked that
+// AnswerAccess is a person's answer to a question, or takes back what was allowed (AnswerRevoke). always puts the host on the project's list; the caller has checked that
 // this person may, and gives it for AnswerAlways only.
 func (s *Service) AnswerAccess(ctx context.Context, env Env, id, askID, answer string, by Answerer, always func(host string) error) (*AccessAsk, error) {
-	if answer != AnswerAllow && answer != AnswerDeny && answer != AnswerAlways {
-		return nil, fmt.Errorf("%w: answer %q is not allow, deny or always", store.ErrInvalid, answer)
+	if !slices.Contains([]string{AnswerAllow, AnswerDeny, AnswerAlways, AnswerRevoke}, answer) {
+		return nil, fmt.Errorf("%w: answer %q is not allow, deny, always or revoke", store.ErrInvalid, answer)
 	}
 	ctx = context.WithoutCancel(ctx) // a page that is closed at this moment leaves nothing half done
 	defer s.flip(id)()
@@ -721,7 +782,13 @@ func (s *Service) AnswerAccess(ctx context.Context, env Env, id, askID, answer s
 		return nil, fmt.Errorf("%w: this task has no question %s. List them: kild agent task access %s", store.ErrNotFound, askID, id)
 	}
 	a := &all[i]
+	if answer == AnswerRevoke || answer == AnswerDeny && a.ByModel && a.State == AccessAllowed { // a person's no beats a model's yes of a moment before
+		return s.revokes(ctx, env, r, all, a, by)
+	}
 	who := cmp.Or(a.ByName, a.By, "Kild")
+	if a.ByModel && !a.TakenBack {
+		who = a.Model
+	}
 	switch {
 	case a.State == AccessAllowed || a.State == AccessDenied:
 		return nil, fmt.Errorf("%w: %s was faster: %s is %s", store.ErrConflict, who, a.Host, a.State)
@@ -848,8 +915,15 @@ func (s *Service) settlesOne(ctx context.Context, id string) error {
 
 // answered saves an answer and tells who waits for it. was: what was open before, and is again when the answer is not kept.
 // The caller holds flip.
-func (s *Service) answered(ctx context.Context, env Env, r *record, all []ask, was []string) (kept bool, err error) {
-	if err := s.Store.Tx(ctx, putAsks(ctx, r, all, eventAnswered)); err != nil {
+func (s *Service) answered(ctx context.Context, env Env, r *record, all []ask, was []string, also ...func(store.Tx) error) (kept bool, err error) {
+	if err := s.Store.Tx(ctx, func(tx store.Tx) error {
+		for _, write := range append(also, s.putAsks(ctx, r, all, eventAnswered)) {
+			if err := write(tx); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		s.takesBack(ctx, r, was)
 		return false, err
 	}
@@ -859,7 +933,7 @@ func (s *Service) answered(ctx context.Context, env Env, r *record, all []ask, w
 			return true, fmt.Errorf("%w: your answer is kept, but the task could not go on: %w. Send it a message, and it does. A headless one goes on when Kild starts again", store.ErrConflict, err)
 		}
 	case r.Parked:
-		r.Message = asksFor(waiting(all))
+		r.Message, _ = s.wants(all)
 		if err := s.save(ctx, r); err != nil { // the answer is kept, and only this line is old
 			s.Log.Warn("coding: save task", "task", r.ID, "err", err)
 		}
@@ -890,7 +964,7 @@ func (s *Service) goOn(ctx context.Context, env Env, r *record, all []ask, more 
 	r.Parked = false
 	if r.Step != "" { // it runs what failed again, and no agent has begun
 		r.State, r.Message = StateCloning, waitsForSlot
-		if err := s.save(ctx, r, putAsks(ctx, r, all, ""), putQueue(ctx, r, q)); err != nil {
+		if err := s.save(ctx, r, s.putAsks(ctx, r, all, ""), putQueue(ctx, r, q)); err != nil {
 			*r = was
 			return err
 		}
@@ -901,7 +975,7 @@ func (s *Service) goOn(ctx context.Context, env Env, r *record, all []ask, more 
 	if note := told(news, true); note != "" {
 		r.hears(note)
 	}
-	if err := s.answer(ctx, env, r, q, putAsks(ctx, r, all, "")); err != nil {
+	if err := s.answer(ctx, env, r, q, s.putAsks(ctx, r, all, "")); err != nil {
 		*r = was
 		return err
 	}

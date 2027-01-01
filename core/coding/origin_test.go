@@ -56,6 +56,7 @@ type parts struct {
 	noAllow  bool                                      // the network component cannot enforce allow-lists
 	noPause  bool                                      // the backend cannot pause
 	noGrants bool                                      // the network component cannot open one more host
+	down     atomic.Bool                               // the network component does not take a change
 	deletes  func() error                              // runs before the backend deletes; an error: it cannot
 	saves    func()                                    // runs before the backend saves a sandbox
 	machine  containerv1connect.ContainerServiceClient // where commands run and files are; nil: the fake
@@ -120,6 +121,9 @@ type seenNetwork struct {
 }
 
 func (n seenNetwork) Attach(ctx context.Context, r *connect.Request[networkv1.AttachRequest]) (*connect.Response[networkv1.AttachResponse], error) {
+	if n.p.down.Load() {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("nobody there"))
+	}
 	n.p.mu.Lock()
 	n.p.attach = append(n.p.attach, r.Msg)
 	n.p.mu.Unlock()
@@ -192,7 +196,11 @@ type smallDisk struct {
 	store.Store
 	writes atomic.Int64
 	blind  atomic.Int64 // so many listings fail
+	mute   atomic.Bool  // the audit log takes nothing
 }
+
+// muteTx is a write that no audit entry can be part of.
+type muteTx struct{ store.Tx }
 
 func (d *smallDisk) ListRecords(ctx context.Context, f store.RecordFilter, p store.Page) (store.List[*store.Record], error) {
 	if d.blind.Add(-1) >= 0 {
@@ -205,6 +213,9 @@ func (d *smallDisk) Tx(ctx context.Context, fn func(store.Tx) error) error {
 	if d.writes.Load() > 0 && d.writes.Add(-1) < 1 {
 		d.writes.Store(1)
 		return errors.New("the disk is full")
+	}
+	if d.mute.Load() {
+		return d.Store.Tx(ctx, func(tx store.Tx) error { return fn(muteTx{tx}) })
 	}
 	return d.Store.Tx(ctx, fn)
 }

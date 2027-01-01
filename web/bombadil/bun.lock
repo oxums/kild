@@ -1,0 +1,15 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "@kild/bombadil",
+      "devDependencies": {
+        "@antithesishq/bombadil": "0.9.0",
+      },
+    },
+  },
+  "packages": {
+    "@antithesishq/bombadil": ["@antithesishq/bombadil@0.9.0", "", { "bin": { "bombadil": "bin/bombadil.js" } }, "sha512-y1AYo/0XdtvEsvRjrffNGDgFPc3+yr0RiAON7aoPkGLUa75bIZqkSYbMCGkvTUOZQlX2t1wXA5nLnFpaQl9X9w=="],
+  }
+}

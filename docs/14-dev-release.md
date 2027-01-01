@@ -24,12 +24,44 @@ Contributors on macOS use Lima for loop 2.
 | Unit | Variable engine, document diff and patch, permission checks, state machine transitions | Every commit |
 | Conformance | Every component against its kind's golden scenarios, including "survive a restart with workloads running" | Every commit for first-party components |
 | Integration | The real agent with containerd, BuildKit, nftables and the router on a Linux runner. KVM is available on hosted Linux runners for microVM tests | Every pull request |
-| End to end | Playwright against a real instance: install, wizard, deploy, redeploy, rollback | Every pull request, on the golden path |
+| The web app as a whole | Bombadil uses it by itself, with demo data, and watches what always has to hold (below) | A short run with every change of `web/`, a long one every night, and in the background while you work |
 | Upgrade | Install each previous release, create state, upgrade, verify, roll back | Before every release |
 | Chaos | Kill the server and the agent at each step of a deployment; kill a component under load | Nightly |
 | Security | The allowlist against a corpus of hostile Compose files; outbound-client tests against private addresses | Every pull request |
 
 The conformance kit and the fake components are written in P0, before any real component, because every later piece is tested against them.
+
+### Bombadil
+
+[Bombadil](https://github.com/antithesishq/bombadil) clicks, types, drags and right-clicks through the web app at random, in demo mode (`?mock=1`), and looks after every step whether our **properties** hold: sentences that are always true, such as "Esc closes what is on top and changes nothing". Nobody writes down a path through the app, so it finds the ones nobody thought of. There is no Playwright for the web app.
+
+| Command | What it does |
+|---|---|
+| `just bombadil` | One run on this checkout, with what is not committed (`--time 5m`, `--start /settings`) |
+| `just bombadil-watch` | Goes on in the background on master, or on `--dir <checkout>`, and builds again when that changed |
+| `just bombadil-status` | Whether it runs, and where to read what it found |
+| `bun web/bombadil/run.ts again <name>` | Does the steps of one violation again: still there? |
+| `just bombadil-stop` | Ends it. `--all` removes everything it had |
+
+**Reading.** `.cache/bombadil/FOUND.txt` has one entry for each different violation: the property, what was wrong, the fewest steps that lead there, and its name. A single run writes the same to `.cache/bombadil/once/FOUND.txt`. Look first whether the property is true: then fix the app, and run `again` with the name. If it is wrong to ask for that, correct the property. Steps that are not shortened did not lead there every time, which mostly means that time matters (a request that was slow).
+
+A fault that is known and not fixed yet stands in `web/bombadil/known.json`, with the beginning of its sentence and why it is there. It is still shown, and fails no run. Remove its line with the fix. `--show-only <properties>` does the same for whole properties. The short run in CI has it for those that depend on timing or still find older faults, so that it never fails by chance; the nightly run fails for all.
+
+**Writing.** `web/bombadil/everywhere.ts` holds what is true on every page; each area has a file of its own; `spec.ts` exports all, and what it does not export does not run. There are three kinds:
+
+- `never(name, look)`: `look` runs after every step and says a sentence when something is wrong.
+- `never(name, (w) => watch(w, name, ms, look))`: wrong only when it stays like that for so long, for what may be late.
+- `check(name, when, run)`: an action that judges its own result. It does something, waits until the page is calm, compares, and returns a sentence or null. Put its `action` into `actions.ts`.
+
+What makes one good:
+
+- It comes from a rule (docs 12 and 18), not from how the code works today.
+- It can fail. Break the app on purpose once and see that it says so, then undo that. One that cannot fail goes.
+- The sentence names the page and the thing, because the same sentence is the same violation (numbers, ids and what is in brackets do not count).
+- An action picks with the number it is given, never with `Math.random`: otherwise its steps cannot be repeated.
+- `window.__kildMock` is the demo server: compare the screen with `server`, and make trouble with `drop()`, `resync()`, `crash()` and `fail(rate)`. `?mockSeed=1` makes its ids, times and failures the same every time.
+
+Every limit is a setting: `bun web/bombadil/run.ts` lists them. On Windows it runs in a container of Docker Desktop with 2 CPUs and 3 GB, since there is no Bombadil for Windows; on Linux and macOS it needs nothing. What a browser shows with a real server behind it (the wizard, a real deployment, a shell) is not looked at by it.
 
 ## Install
 

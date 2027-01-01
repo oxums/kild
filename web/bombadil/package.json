@@ -1,0 +1,8 @@
+{
+  "name": "@kild/bombadil",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@antithesishq/bombadil": "0.9.0"
+  }
+}

@@ -380,10 +380,28 @@ sdk-packages dir="dist":
 [group('test')]
 test-web: _web-deps (_web "run" "--if-present" "test")
 
-# Run the Playwright suite in test/e2e against a fresh `kild dev --reset` (own ports: KILD_E2E_PORT, KILD_E2E_WEB_PORT)
+# Let Bombadil look for faults in this checkout's web app once, with demo data (all settings: bun web/bombadil/run.ts)
 [group('test')]
-e2e *args: _web-deps
-    cd test/e2e && bun install && bunx playwright install chromium && bunx playwright test {{ args }}
+[positional-arguments]
+bombadil *args:
+    bun web/bombadil/run.ts once "$@"
+
+# The same in the background until stopped, on master or --dir <checkout>; builds again when that changed
+[group('test')]
+[positional-arguments]
+bombadil-watch *args:
+    bun web/bombadil/run.ts watch "$@"
+
+# Whether Bombadil runs, and what it found
+[group('test')]
+bombadil-status:
+    bun web/bombadil/run.ts status
+
+# Stop Bombadil in the background; --all also removes what it found and its browser
+[group('test')]
+[positional-arguments]
+bombadil-stop *args:
+    bun web/bombadil/run.ts stop "$@"
 
 # Everything CI checks, in CI's order: lint, test, build, drift
 [group('test')]
@@ -487,19 +505,10 @@ _site-deps:
 
 # ─── parity ───────────────────────────────────────────────────────────────────
 
-# Run the Railway parity checklist (test/parity/checklist.json): Go API half, then the UI half
+# Run the Railway parity checklist (test/parity/checklist.json) against a fresh `kild dev --reset` (ports KILD_PARITY_PORTS, default 20100-20149)
 [group('parity')]
-parity: parity-go parity-ui
-
-# Parity checklist over the API against a fresh `kild dev --reset` (ports KILD_PARITY_PORTS, default 20100-20149)
-[group('parity')]
-parity-go *args:
+parity *args:
     KILD_PARITY=1 go test -count=1 ./test/parity/... {{ args }}
-
-# Parity checklist in the browser (web/e2e/parity; ports KILD_PARITY_UI_PORT 20150, KILD_PARITY_UI_WEB_PORT 20151)
-[group('parity')]
-parity-ui *args: _web-deps
-    cd web/e2e/parity && bun install && bunx playwright install chromium && bunx playwright test {{ args }}
 
 # Show the parity checklist: counts, and every pending item with the area that owns it
 [group('parity')]

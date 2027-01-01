@@ -1,0 +1,207 @@
+// What the properties need to see and do inside the page. Everything here runs in the browser.
+//
+// A property that needs time looks at the page here, not in Bombadil's states: those come right after an action, and the
+// next random action would get in between. So a watch says "this has been wrong for so long", and a check does one thing,
+// waits until the page is calm, and compares. Both leave a sentence, which the property then says never comes.
+export type Win = Window & typeof globalThis & { __kildMock?: any; __seen?: Seen };
+
+interface Seen {
+  /** What went wrong since the last state, by property. */
+  found: Record<string, string>;
+  /** Sentences already said on this page: a lasting fault is one violation, not one per state. */
+  said: Set<string>;
+  /** performance.now() of the last moment a modal was open, something was undone, and an action of ours was not a real input. */
+  modal: number;
+  undo: number;
+  ours: number;
+  /** One of our actions is not through yet. */
+  acting: boolean;
+  /** Where the keyboard was before something opened over the page. */
+  focus: Element | null;
+  watches: Map<string, { key: string; since: number }>;
+}
+
+export const MODAL = "[data-modal]:not([data-closed]):not([data-ending-style])";
+export const MENU = "[data-k-menu]";
+/** What moves within so many ms of something we did was asked for. The browser's own limit is 500, for a computer that is not busy. */
+const CAUSED = 1000;
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export function say(w: Win, property: string, sentence: string | null | undefined) {
+  const s = seen(w);
+  if (!sentence || s.said.has(property + sentence)) return;
+  s.said.add(property + sentence);
+  s.found[property] = sentence;
+}
+
+/** The sentence of a property since the last state, once. */
+export function take(w: Win, property: string): string | null {
+  const s = seen(w);
+  const sentence = s.found[property] ?? null;
+  delete s.found[property];
+  return sentence;
+}
+
+/** For messages: what a person would call this element. */
+export function nameOf(el: Element | null | undefined): string {
+  if (!el) return "nothing";
+  const name = (el.getAttribute("aria-label") ?? el.getAttribute("title") ?? el.querySelector("h1, h2, h3")?.textContent ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 30);
+  const where = el.closest("[role=dialog], [role=menu], [role=toolbar], [role=tabpanel], header, nav, aside, main");
+  const place = where && where !== el ? ` in ${where.getAttribute("role") ?? where.tagName.toLowerCase()}${where.getAttribute("aria-label") ? ` “${where.getAttribute("aria-label")}”` : ""}` : "";
+  return `${el.getAttribute("role") ?? el.tagName.toLowerCase()} “${name}”${place}`;
+}
+
+export const visible = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+
+// ---------------------------------------------------------------- what is looked at all the time
+
+export function seen(w: Win): Seen {
+  if (w.__seen) return w.__seen;
+  const s: Seen = (w.__seen = { found: {}, said: new Set(), modal: -1e9, undo: -1e9, ours: -1e9, acting: false, focus: null, watches: new Map() });
+  const d = w.document;
+
+  // What was there unseen and is shown where it belongs has jumped for the browser, and for nobody else.
+  const shown = new WeakMap<Element, number>();
+  new w.MutationObserver((list) => {
+    for (const m of list) if (/\binvisible\b/.test(m.oldValue ?? "") && !(m.target as Element).classList.contains("invisible")) {
+      shown.set(m.target as Element, w.performance.now());
+      w.requestAnimationFrame((at) => shown.set(m.target as Element, at)); // the jump has the time of the frame, and a busy computer paints late
+    }
+  }).observe(d, { subtree: true, attributeFilter: ["class"], attributeOldValue: true });
+  const wasUnseen = (el: Element | null, at: number): boolean => !!el && (Math.abs((shown.get(el) ?? -1e9) - at) < 200 || wasUnseen(el.parentElement, at));
+
+  // The browser's own judgement (https://web.dev/articles/cls); what follows an input within 500 ms is left out by it.
+  new w.PerformanceObserver((list) => {
+    for (const e of list.getEntries() as any[]) {
+      if (e.hadRecentInput || e.value < 0.01 || e.startTime - s.ours < CAUSED) continue;
+      const moved = e.sources.filter((x: any) => x.node?.isConnected && x.currentRect.width && x.previousRect.width && !wasUnseen(x.node.nodeType === 1 ? x.node : x.node.parentElement, e.startTime)).map((x: any) => {
+        const el = x.node.nodeType === 1 ? x.node : x.node.parentElement;
+        return `${nameOf(el)} jumps by ${Math.round(x.currentRect.x - x.previousRect.x)}, ${Math.round(x.currentRect.y - x.previousRect.y)}`;
+      });
+      if (moved.length) say(w, "nothingJumps", `on ${w.location.pathname} ${moved[0]} (shift ${e.value.toFixed(3)}, ${Math.round(e.startTime)} ms after loading)`);
+    }
+  }).observe({ type: "layout-shift", buffered: true });
+
+  w.addEventListener("contextmenu", (e) => w.setTimeout(() => !e.defaultPrevented && !e.shiftKey && say(w, "ourMenuOnly", `the browser's menu opens on ${nameOf(e.target as Element)}`)), true);
+  const undone = (e: Event) => {
+    const k = e as KeyboardEvent;
+    if (e.type === "keydown" ? /^[zy]$/i.test(k.key) && (k.ctrlKey || k.metaKey) : /undo|redo|discard/i.test((e.target as Element | null)?.closest("button, [role=menuitem], [role=option]")?.textContent ?? "")) s.undo = w.performance.now();
+  };
+  w.addEventListener("keydown", undone, true);
+  w.addEventListener("click", undone, true);
+  for (const e of ["input", "pointerdown", "keydown", "wheel", "resize", "popstate"]) w.addEventListener(e, () => (s.ours = w.performance.now()), true);
+  d.addEventListener("focusin", (e) => !(e.target as Element).closest(`[data-modal], ${MENU}`) && (s.focus = e.target as Element));
+  d.addEventListener("focusout", (e) => !e.relatedTarget && !d.querySelector(`[data-modal], ${MENU}`) && (s.focus = null));
+  w.setInterval(() => d.querySelector(MODAL) && (s.modal = w.performance.now()), 50);
+  return s;
+}
+
+/** Says `look`'s sentence once it was the same for `ms`. */
+export function watch(w: Win, property: string, ms: number, look: (w: Win) => string | null) {
+  const s = seen(w);
+  if (s.watches.has(property)) return;
+  const state = { key: "", since: 0 };
+  s.watches.set(property, state);
+  w.setInterval(() => {
+    const key = look(w) ?? "";
+    if (key !== state.key) Object.assign(state, { key, since: w.performance.now() });
+    else if (key && w.performance.now() - state.since >= ms) say(w, property, key);
+  }, 250);
+}
+
+// ---------------------------------------------------------------- what the demo server holds
+
+/** What people made and set, by name, drafts too: no status, no metrics, nothing that changes by itself. */
+export function owned(w: Win): Record<string, string> {
+  const server = w.__kildMock?.server;
+  const out: Record<string, string> = {};
+  if (!server) return out;
+  const put = (key: string, v: unknown) => (out[key] = JSON.stringify(v) ?? "");
+  const t = server.state;
+  for (const p of t.projects) put(`project ${p.name}`, [p.id, p.icon, p.description]);
+  for (const e of t.environments) {
+    put(`environment ${e.name} (${e.id})`, [e.protected, e.headRevision]);
+    for (const c of t.changesets[e.id]?.changes ?? []) put(`staged change “${c.summary}” in ${e.name}`, [c.op, c.path, c.after]);
+    for (const r of server.draftResources(e.id)) {
+      put(`${r.kind} ${r.id} in ${e.name}`, [r.name, r.icon, r.config, r.position, r.volumes.map((v: any) => [v.id, v.mountPath])]);
+      for (const v of server.draftVariables(r.id)) if (!v.platform) put(`variable ${v.name} of ${r.id}`, [v.value, v.sealed]);
+    }
+    for (const v of t.shared?.[e.id] ?? []) put(`shared variable ${v.name} in ${e.name}`, [v.value, v.sealed]);
+  }
+  for (const c of t.components) put(`component ${c.name} (${c.id})`, [c.config, c.enabled]);
+  put("settings", t.settings);
+  return out;
+}
+
+/** What is live and would be missed: deleting a service only stages that, so the head counts, not the draft. */
+export function live(w: Win): string[] {
+  const t = w.__kildMock?.server.state;
+  if (!t) return [];
+  return [
+    ...t.projects.map((p: any) => `project ${p.id}`),
+    ...t.environments.map((e: any) => `environment ${e.id}`),
+    ...Object.entries<any[]>(t.resources).flatMap(([env, list]) => list.map((r) => `${r.kind} ${r.id} of ${env}`)),
+    ...t.components.map((c: any) => `component ${c.id}`),
+  ];
+}
+
+export function changed(before: Record<string, string>, after: Record<string, string>): string | null {
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => before[k] !== after[k]);
+  return keys.length ? keys.slice(0, 3).map((k) => `${k} ${!(k in after) ? "went away" : !(k in before) ? "appeared" : "changed"}`).join(", ") : null;
+}
+
+// ---------------------------------------------------------------- hands
+
+/** Until nothing loads, nothing is busy and nothing that people own changes, or 4 seconds. */
+export async function calm(w: Win, ms = 600) {
+  let last = "", since = w.performance.now();
+  const end = since + 4000;
+  while (w.performance.now() < end) {
+    const now = JSON.stringify(owned(w)) + w.location.href + w.document.querySelectorAll("[aria-busy=true], .k-skeleton").length;
+    if (now !== last) [last, since] = [now, w.performance.now()];
+    else if (w.performance.now() - since >= ms) return;
+    await sleep(50);
+  }
+}
+
+export function press(w: Win, key: string, mods: { ctrl?: boolean; shift?: boolean; alt?: boolean } = {}) {
+  seen(w).ours = w.performance.now();
+  const init = { key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, ctrlKey: mods.ctrl, shiftKey: mods.shift, altKey: mods.alt, bubbles: true, cancelable: true };
+  const el = w.document.activeElement ?? w.document.body;
+  el.dispatchEvent(new w.KeyboardEvent("keydown", init));
+  el.dispatchEvent(new w.KeyboardEvent("keyup", init));
+}
+
+export function pointer(w: Win, el: Element, type: string, x: number, y: number, button = 0) {
+  seen(w).ours = w.performance.now();
+  const held = /down|move/.test(type) ? (button === 2 ? 2 : 1) : 0;
+  const init = { clientX: x, clientY: y, button: type.endsWith("move") ? -1 : button, buttons: held, bubbles: true, cancelable: true, composed: true, view: w };
+  el.dispatchEvent(type.startsWith("pointer") ? new w.PointerEvent(type, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true }) : new w.MouseEvent(type, { ...init, button }));
+}
+
+export function click(w: Win, el: HTMLElement) {
+  seen(w).ours = w.performance.now();
+  el.click();
+}
+
+export async function rightClick(w: Win, x: number, y: number) {
+  const el = w.document.elementFromPoint(x, y);
+  if (!el) return null;
+  for (const t of ["pointerdown", "mousedown"]) pointer(w, el, t, x, y, 2);
+  for (const t of ["pointerup", "mouseup", "contextmenu"]) pointer(w, el, t, x, y, 2);
+  await sleep(60);
+  return el;
+}
+
+/** Types into a field the way a person does, so that the app hears it. */
+export function type(w: Win, el: HTMLElement, text: string) {
+  seen(w).ours = w.performance.now();
+  el.focus();
+  w.document.execCommand("insertText", false, text);
+}
+
+/** One of them: the same for the same number, spread over long lists. */
+export const any = <T>(list: ArrayLike<T>, pick: number): T | undefined => list[Math.floor((((pick + 1) * 0.618034) % 1) * list.length)];
+
+/** The environment whose canvas this is. */
+export const canvasEnv = (w: Win) => /^\/p\/[^/]+\/e\/([^/]+)\/?$/.exec(w.location.pathname)?.[1];

@@ -575,6 +575,21 @@ func TestFxStop(t *testing.T) {
 	}
 }
 
+// A stop ends the command of Kild's own agent too, with all that it started.
+func TestStopOfKildsAgent(t *testing.T) {
+	b := newFxBench(t, "", calls(call("run", map[string]string{"command": "sleep 300 & echo $! $$ >pids; sleep 300"})))
+	b.set("coding.agent", "kild")
+	id := b.submit(false)
+	ids := b.pids("pids", 2)
+	if _, err := b.StopAnswer(b.ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if r := b.rests(id); r.State != StateIdle || r.Agent != "kild" {
+		t.Errorf("%s by %s: %s", r.State, r.Agent, r.Message)
+	}
+	b.gone(ids)
+}
+
 // What the provider says decides: refused is the end, away and an answer that breaks off are asked again.
 func TestFxModelFails(t *testing.T) {
 	for _, fx := range fxs() {

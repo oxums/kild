@@ -222,6 +222,10 @@ func (b *backend) run(w *workload, cmd string) (string, int32) {
 		return "", -1
 	case "cd", "git": // git: a clean checkout (coding tasks clone, then ask git status)
 		return "", 0
+	case "exec":
+		if len(fields) == 2 && fields[1][0] == '<' { // only the shell's own input
+			return "", 0
+		}
 	case "ls":
 		return "Dockerfile  node_modules  package.json  public  server.js  src\n", 0
 	case "pwd":

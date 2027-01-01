@@ -1114,9 +1114,12 @@ func tail(s string, n int) string {
 
 func (s *Service) exec(ctx context.Context, env Env, sbID, cmd, cwd string) (*sandbox.SandboxExecResult, error) {
 	if cwd != "" {
-		cmd = "cd " + shellQuote(cwd) + " && " + cmd
+		cmd = "cd " + shellQuote(cwd) + " || exit; " + cmd // no &&: of "a & b" it would go into the background with a
 	}
-	return s.Sandboxes.Run(ctx, sbID, sandbox.SandboxExec{Command: cmd, TimeoutMs: int(SetCommandTimeout.Get(s.Config, env.chain()) / time.Millisecond)})
+	// Its input stays open beside the empty one that it reads: what has all of its input runs on when its caller leaves (D421), and a stop has to end it.
+	open, _ := io.Pipe()
+	defer func() { _ = open.Close() }()
+	return s.Sandboxes.Run(ctx, sbID, sandbox.SandboxExec{Command: "exec </dev/null; " + cmd, Input: open, TimeoutMs: int(SetCommandTimeout.Get(s.Config, env.chain()) / time.Millisecond)})
 }
 
 // System is the byte-stable system prompt of Kild's own agent.

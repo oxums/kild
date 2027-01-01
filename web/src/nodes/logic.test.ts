@@ -18,7 +18,7 @@ const node = (p: Partial<Node> = {}): Node => ({
 const server = node({ id: "server", name: "server", server: true, role: "services_and_builds" });
 const word = (p: Partial<Node>) => describeNode(node(p), NOW);
 
-const a = { open: () => {}, rename: () => {}, replace: () => {} };
+const a = { open: () => {}, rename: () => {}, replace: () => {}, swap: () => {} };
 const menu = (n: Node, all = [server, n]) => nodeMenu(n, all, "1.5.0", a).filter((e) => e.kind === "item");
 const labels = (n: Node) => menu(n).map((e) => e.label);
 const off = (n: Node, label: string) => menu(n).find((e) => e.label === label)?.disabled;
@@ -27,6 +27,7 @@ describe("commandIn", () => {
   it("takes the command off a text that ends in one, and leaves every other alone", () => {
     expect(commandIn("Tailscale is off: someone ran tailscale down. Turn it back on: sudo tailscale up")).toEqual(["Tailscale is off: someone ran tailscale down. Turn it back on:", "sudo tailscale up"]);
     expect(commandIn("Install it: curl -fsSL https://tailscale.com/install.sh | sh")).toEqual(["Install it:", "curl -fsSL https://tailscale.com/install.sh | sh"]);
+    expect(commandIn("edge runs an older version of Kild. Update it: kild nodes update edge")[1]).toBe("kild nodes update edge");
     for (const s of ["", "Turn it on: kild config set cluster.listen :7443", "Run sudo tailscale up on it"]) expect(commandIn(s)).toEqual([s]); // a setting is a link instead
   });
 });
@@ -60,7 +61,7 @@ describe("what a state is called", () => {
   });
   it("has no numbers before the first heartbeat", () => {
     expect(dimText("memory", dims(undefined).memory)).toBe("not known yet");
-    expect(dimText("cpu", dims({ cpuCores: 1, load: 0.5, memoryTotal: 0, memoryAvailable: 0, diskFree: 0, diskTotal: 0 }).cpu)).toBe("load 0.50 of 1 core");
+    expect(dimText("cpu", dims({ cpuCores: 1, load: 0.5, memoryTotal: 0, memoryAvailable: 0, swapTotal: 0, swapFree: 0, diskFree: 0, diskTotal: 0 }).cpu)).toBe("load 0.50 of 1 core");
   });
 });
 
@@ -210,7 +211,7 @@ describe("what a machine is for", () => {
 
 describe("the menu of a node", () => {
   it("starts with Open and ends with Remove, on its own", () => {
-    expect(labels(node())).toEqual(["Open", "Run checks", "Copy address", "Rename…", "Serves public traffic", "Stop new work", "Move work away…", "Update", "Replace this machine…", "Remove…"]);
+    expect(labels(node())).toEqual(["Open", "Run checks", "Copy address", "Rename…", "Manage swap…", "Serves public traffic", "Stop new work", "Move work away…", "Update", "Replace this machine…", "Remove…"]);
     expect(nodeMenu(node(), [], "1.5.0", a).at(-1)).toMatchObject({ danger: true });
   });
   it("has the other way to connect as one click, and asks for an address on the page where TCP needs one", () => {

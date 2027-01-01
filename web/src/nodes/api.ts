@@ -4,10 +4,10 @@
 // mesh.changed the same for the network between them (core/api/ops_mesh.go, D353).
 // ?mock=1 uses ./mock.ts, loaded on first use.
 import * as sdk from "@/gen/api/sdk.gen";
-import type { Blocked, Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, OwnAddress, Path, Renumbering, TailnetMachine, Work } from "@/gen/api/types.gen";
+import type { Blocked, Emulator, HostMemoryView, JoinToken, Listener, MachineEmulation, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, OwnAddress, Path, Renumbering, SwapArea, SwapService, SwapState, TailnetMachine, Work } from "@/gen/api/types.gen";
 import { backendOf, o } from "@/traces/http";
 
-export type { Blocked, Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, OwnAddress, Renumbering, TailnetMachine, Work };
+export type { Blocked, Emulator, HostMemoryView, JoinToken, Listener, MachineEmulation, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, OwnAddress, Renumbering, SwapArea, SwapService, SwapState, TailnetMachine, Work };
 export type { Move as MeshMove, Overview as MeshOverview, Path as MeshPath };
 export type NodeState = Node["state"];
 /** How a machine connects (D426, D463). */
@@ -39,8 +39,8 @@ export interface NodesApi {
   commandVia(id: string, via: Via): Promise<JoinToken>;
   /** confirm: the person was told that people connect to public ports there by a name that goes. */
   rename(id: string, name: string, confirm?: boolean): Promise<Node>;
-  /** What placement and visitors need to know about it (D356), and how it connects. For the server's own machine only its region. */
-  configure(id: string, to: { region?: string; public?: boolean; publicAddresses?: string[] } & Partial<WayTo>): Promise<Node>;
+  /** What placement and visitors need to know about it (D356), how it connects, and who manages its swap (D408). For the server's own machine only its region and its swap. */
+  configure(id: string, to: { region?: string; swap?: "kild" | "system" | "default"; public?: boolean; publicAddresses?: string[] } & Partial<WayTo>): Promise<Node>;
   /** What it is for. confirm: the person was told what that means; without it the server refuses what somebody has to know first, and says it (428). */
   setRole(id: string, role: Role, confirm: boolean): Promise<Node>;
   /**
@@ -63,6 +63,8 @@ export interface NodesApi {
   relayPath(a: string, b: string, relay: boolean): Promise<Path>;
   /** New address ranges for environments whose own is no good. Always what the person confirmed. */
   renumber(): Promise<Renumbering>;
+  /** Its memory and swap, who has how much there, and what Kild makes of it. */
+  memory(id: string): Promise<HostMemoryView>;
   /** Which other processors' images each machine runs (core/api/ops_emulation.go, D391). */
   emulation(node?: string): Promise<MachineEmulation[]>;
   /** Starts turning it on: its state is installing until that is done. */
@@ -93,6 +95,7 @@ const live: NodesApi = {
   testPath: async (a, b) => (await sdk.testMeshPath({ ...o, body: { a, b } })).data,
   relayPath: async (a, b, relay) => (await sdk.setMeshRelay({ ...o, body: { a, b, relay } })).data,
   renumber: async () => (await sdk.renumberNetwork({ ...o, query: { confirm: true } })).data,
+  memory: async (id) => (await sdk.getHostMemory({ ...o, query: { node: id } })).data,
   emulation: async (node) => (await sdk.listEmulation({ ...o, query: { node } })).data.machines,
   emulate: async (id, architecture) => void (await sdk.turnOnEmulation({ ...o, path: { id, architecture: architecture as Arch } })),
   stopEmulating: async (id, architecture, confirm) => (await sdk.turnOffEmulation({ ...o, path: { id, architecture: architecture as Arch }, query: { confirm: confirm || undefined } })).data,

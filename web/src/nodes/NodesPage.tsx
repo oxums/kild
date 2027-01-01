@@ -40,6 +40,7 @@ import * as ops from "./ops";
 import { asOf, ListenerNotice, MoreButton, StateWord, UsageBars } from "./parts";
 import { useIsAdmin, useEmulation, useNodeList, useNodesLive } from "./queries";
 import { RenameDialog } from "./RenameDialog";
+import { SwapDialog } from "./SwapDialog";
 
 export function NodesPage() {
   const search = nodesRoute.useSearch();
@@ -60,6 +61,7 @@ export function NodesPage() {
     open: (n) => set({ node: n.id }),
     rename: setRenaming,
     replace: (n) => set({ add: true, replace: n.id }),
+    swap: (n) => set({ ...search, swap: n.id }),
     asksAddress: (n) => !!list && asksAddress(list.listener, n),
     vias: viasOf(list?.listener.ways),
     emulation: emulation.data,
@@ -141,12 +143,13 @@ export function NodesPage() {
         </>
       )}
       <RenameDialog node={renaming} onClose={() => setRenaming(undefined)} />
+      <SwapDialog node={search.swap ? list?.nodes.find((n) => n.id === search.swap || n.name === search.swap) : undefined} onClose={() => set(search.node ? { node: search.node } : {})} />
     </div>
   );
 }
 
 /** Every card is this high, the loading ones too: a longer line is cut, never wrapped into the next row. */
-const CARD = "h-[18rem]";
+const CARD = "h-[18.5rem]";
 
 function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: number; page: PageActions; ref?: React.Ref<HTMLLIElement> }) {
   const spring = useSpring("bouncy");

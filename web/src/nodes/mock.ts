@@ -27,11 +27,12 @@
 // download at the first try.
 import { ApiError } from "@/api/api";
 import type { Deployment } from "@/api/types";
+import { parseBytes } from "@/forms/validate";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import type { Sandbox } from "@/sandboxes/api";
-import { SERVER, type Blocked, type Emulator, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type TailnetMachine, type Via, type WayTo, type Work } from "./api";
+import { SERVER, type Blocked, type Emulator, type HostMemoryView, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type SwapArea, type SwapService, type TailnetMachine, type Via, type WayTo, type Work } from "./api";
 import { ARCHS, builds, describe, inNetwork, joinCommand, ONLY_BUILDS, onlyBuilds, runsServices, wayArgs, WAYS } from "./logic";
 
 const MIN = 60_000;
@@ -187,7 +188,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         joinedAt: undefined,
         certificateExpiresAt: undefined,
         addresses: ["203.0.113.10", "2001:db8::10"],
-        usage: { cpuCores: 8, load: 2.1, memoryTotal: 32 * GB, memoryAvailable: 17 * GB, diskTotal: 480 * GB, diskFree: 291 * GB },
+        usage: { cpuCores: 8, load: 2.1, memoryTotal: 32 * GB, memoryAvailable: 17 * GB, swapTotal: 8 * GB, swapFree: 7.1 * GB, diskTotal: 480 * GB, diskFree: 291 * GB },
       }),
       node("node_ampere", "ampere-1", now - 24 * D, {
         role: "services_and_builds",
@@ -197,7 +198,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         os: "Ubuntu 26.04",
         address: "203.0.113.21",
         addresses: ["203.0.113.21", "2001:db8::21"],
-        usage: { cpuCores: 16, load: 3.4, memoryTotal: 64 * GB, memoryAvailable: 41 * GB, diskTotal: 960 * GB, diskFree: 702 * GB },
+        usage: { cpuCores: 16, load: 3.4, memoryTotal: 64 * GB, memoryAvailable: 41 * GB, swapTotal: 16 * GB, swapFree: 16 * GB, diskTotal: 960 * GB, diskFree: 702 * GB },
         work: [work("sandbox", "sandbox_amp1", "crawler"), work("sandbox", "sandbox_amp2", "evals", { inUse: true }), work("sandbox", "sandbox_amp3", "scratch", { state: "paused", running: false }), work("dev box", "devbox_amp1", "web main"), work("service", "res_web", "Web app", { state: "active" }), work("service with a volume", "res_redis", "Redis", { state: "active", inUse: true })],
       }),
       node("node_forge", "forge", now - 19 * D, {
@@ -205,7 +206,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         via: "tailscale",
         address: "100.64.0.64",
         addresses: ["198.51.100.64"],
-        usage: { cpuCores: 24, load: 9.6, memoryTotal: 96 * GB, memoryAvailable: 71 * GB, diskTotal: 960 * GB, diskFree: 612 * GB },
+        usage: { cpuCores: 24, load: 9.6, memoryTotal: 96 * GB, memoryAvailable: 71 * GB, swapTotal: 0, swapFree: 0, diskTotal: 960 * GB, diskFree: 612 * GB },
         checks: [],
         steps: stepsAt(ALL, undefined, true),
         warnings: [`Its sign-in to Tailscale ends on ${new Date(now + 9 * D).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}, and it cannot connect after that. Sign in again on it (sudo tailscale up --force-reauth), or turn key expiry off for it: https://login.tailscale.com/admin/machines`],
@@ -218,11 +219,12 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         address: "203.0.113.34",
         addresses: ["203.0.113.34"],
         lastSeen: iso(now - 47 * MIN),
-        usage: { cpuCores: 4, load: 0.6, memoryTotal: 16 * GB, memoryAvailable: 9 * GB, diskTotal: 240 * GB, diskFree: 52 * GB },
+        usage: { cpuCores: 4, load: 0.6, memoryTotal: 16 * GB, memoryAvailable: 9 * GB, swapTotal: 4 * GB, swapFree: 2.6 * GB, diskTotal: 240 * GB, diskFree: 52 * GB },
         detail: "Kild has not heard from it. Check that the machine is on and online, then its agent: sudo systemctl status kild-agent",
         work: [work("sandbox", "sandbox_att1", "nightly"), work("snapshot", "sbsnap_att1", "nightly base", { state: "saved", running: false }), work("service with a volume", "res_pg", "Postgres", { state: "active", inUse: true })],
       }),
       node("node_rack2", "rack-2", now - 40 * D, {
+        swap: "system",
         region: "eu-west",
         state: "draining",
         usable: false,
@@ -231,7 +233,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         via: "http",
         address: "198.51.100.42",
         addresses: ["192.0.2.42"],
-        usage: { cpuCores: 12, load: 5.9, memoryTotal: 48 * GB, memoryAvailable: 11 * GB, diskTotal: 480 * GB, diskFree: 160 * GB },
+        usage: { cpuCores: 12, load: 5.9, memoryTotal: 48 * GB, memoryAvailable: 11 * GB, swapTotal: 12 * GB, swapFree: 5.5 * GB, diskTotal: 480 * GB, diskFree: 160 * GB },
         drain: { startedAt: iso(now - 3 * MIN), asksAt: iso(now + 7 * MIN), asks: false, done: false },
         work: [work("sandbox", "sandbox_rck1", "build agent", { inUse: true }), work("dev box", "devbox_rck1", "api main", { inUse: true }), work("sandbox", STAYS, "old demo", { state: "paused", running: false })],
       }),
@@ -243,7 +245,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         version: "1.2.3",
         address: "203.0.113.77",
         addresses: ["203.0.113.77", "2001:db8::77"],
-        usage: { cpuCores: 2, load: 0.2, memoryTotal: 4 * GB, memoryAvailable: 2.4 * GB, diskTotal: 80 * GB, diskFree: 61 * GB },
+        usage: { cpuCores: 2, load: 0.2, memoryTotal: 4 * GB, memoryAvailable: 2.4 * GB, swapTotal: 0, swapFree: 0, diskTotal: 80 * GB, diskFree: 61 * GB },
         detail: "Its version is too old for this server. Update it to run new work there again.",
         warnings: ["Two machines use this identity: 203.0.113.77 and 203.0.113.78. One is a copy of the other: on the copy, run sudo kild agent leave, then add it as its own node."],
       }),
@@ -376,6 +378,56 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     return paths().find((p) => ends.includes(p.a) && ends.includes(p.b) && p.a !== p.b)!;
   };
 
+  // The memory and swap of each machine (core/deploy/memory_swap.go). forge has no swap, so
+  // its dialog shows the command, and finds some a while after it was opened.
+  const AREAS: Record<string, SwapArea[]> = {
+    [SERVER]: [{ name: "/swapfile", kind: "file", device: "nvme", speed: "fast", priority: -2, sizeBytes: 8 * GB, usedBytes: 0.9 * GB, encrypted: false }],
+    node_ampere: [{ name: "/dev/mapper/swap", kind: "partition", device: "ssd", speed: "fast", priority: -2, sizeBytes: 16 * GB, usedBytes: 0, encrypted: true }],
+    node_rack2: [
+      { name: "/dev/zram0", kind: "zram", device: "memory", speed: "memory", priority: 100, sizeBytes: 4 * GB, usedBytes: 3.8 * GB, encrypted: false },
+      { name: "/dev/sdb2", kind: "partition", device: "hdd", speed: "slow", priority: -2, sizeBytes: 8 * GB, usedBytes: 2.7 * GB, encrypted: true },
+    ],
+  };
+  let opened = 0;
+  const memory = (n: Node): HostMemoryView => {
+    const u = n.usage!;
+    if (n.id === "node_forge" && opened && Date.now() - opened > step * 20) {
+      AREAS[n.id] ??= [{ name: "/swapfile", kind: "file", device: "virtual", speed: "fast", priority: -2, sizeBytes: 4 * GB, usedBytes: 0, encrypted: false }];
+      Object.assign(u, { swapTotal: 4 * GB, swapFree: 4 * GB });
+    } else if (n.id === "node_forge") opened ||= Date.now();
+    const total = u.swapTotal ?? 0;
+    const free = u.swapFree ?? 0;
+    const at = iso(Date.now());
+    const host = { at, totalBytes: u.memoryTotal, availableBytes: u.memoryAvailable, swapTotalBytes: total, swapFreeBytes: free, anonBytes: (u.memoryTotal - u.memoryAvailable) * 0.8, pressureSome: 0.3, pressureFull: 0, psi: true };
+    const out: HostMemoryView = { host, state: "fine", room: { bytes: u.memoryAvailable, availableBytes: u.memoryAvailable, reservedBytes: GB / 4, lowBytes: u.memoryTotal * 0.05, zfsBytes: 0 }, steps: [], order: [] };
+    if (n.needsUpdate) return { ...out, error: `${n.name} runs an older version of Kild that does not say how much memory it has left. Update it: kild nodes update ${n.name}` };
+    const by = n.swap ?? "kild";
+    const areas = AREAS[n.id] ?? [];
+    const here = server.state.projects.flatMap((p) => server.state.environments.filter((e) => e.projectId === p.id).slice(0, 1)).slice(0, 1).flatMap((e) =>
+      (server.state.resources[e.id] ?? []).filter((r) => ["service", "function", "database", "kv", "queue"].includes(r.kind) && (n.server || n.work.some((w) => w.id === r.id))).map((r, i): SwapService => {
+        const setting = typeof r.config?.memorySwap === "string" && r.config.memorySwap ? r.config.memorySwap : "auto";
+        const holds = r.kind !== "service" && r.kind !== "function";
+        const share = setting === "off" || (setting === "auto" && holds) ? 0 : setting === "auto" ? GB / 4 : (parseBytes(setting) ?? 0);
+        return { projectId: e.projectId, environmentId: e.id, resourceId: r.id, name: r.name, priority: "normal", setting, usedBytes: share && total > free ? Math.min(share, (300 * 2 ** 20) / (i + 1)) : 0, limitBytes: by === "system" && setting === "auto" ? -1 : share, shareBytes: share, over: false };
+      }),
+    );
+    return {
+      ...out,
+      swap: {
+        managedBy: by, chosen: !!n.swap, totalBytes: total, freeBytes: free, areas, zswap: false, swappiness: 60, rootFilesystem: "ext4",
+        countsPercent: total ? Math.round(areas.reduce((x, a) => x + a.sizeBytes * { fast: 50, slow: 10, memory: 0 }[a.speed], 0) / total) : 0,
+        sharedOutBytes: here.reduce((x, s) => x + s.shareBytes, 0), services: here.sort((a, b) => (b.usedBytes ?? 0) - (a.usedBytes ?? 0)),
+        ...(!total && {
+          suggestion: {
+            sizeBytes: 4 * GB,
+            text: "Services can move memory there that they rarely use. It helps in bad moments and is no replacement for memory.",
+            command: "sudo dd if=/dev/zero of=/swapfile bs=1M count=4096 && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile && echo '/swapfile none swap defaults 0 0' | sudo tee -a /etc/fstab",
+          },
+        }),
+      },
+    };
+  };
+
   // Which other processors' images each machine runs (core/api/ops_emulation.go).
   const board = localStorage.getItem("kild.mock.machine") === "riscv64";
   const kept = new Map<string, Partial<Emulator>>([
@@ -463,7 +515,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     st.joining = st.joining.filter((x) => x.id !== t.id);
     t.nodeId = n.id;
     if (name.includes("notools")) mesh.noTools.add(n.id);
-    const usage = { cpuCores: 8, load: 0.1, memoryTotal: 16 * GB, memoryAvailable: 14.8 * GB, diskTotal: 240 * GB, diskFree: 228 * GB };
+    const usage = { cpuCores: 8, load: 0.1, memoryTotal: 16 * GB, memoryAvailable: 14.8 * GB, swapTotal: 0, swapFree: 0, diskTotal: 240 * GB, diskFree: 228 * GB };
     changed(n.id);
     const can = name.includes("nobuild") ? CANNOT_BUILD : clone(CAN_BUILD);
     for (let i = 3; i <= (only ? 4 : 5); i++) {
@@ -567,11 +619,11 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     },
     async configure(id, to) {
       await wait();
-      const n = to.region !== undefined && Object.keys(to).length === 1 ? find(id) : joined(id);
+      const n = Object.keys(to).every((k) => k === "region" || k === "swap") ? find(id) : joined(id);
       if (to.region && !/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(to.region)) throw new ApiError(422, "Region not valid", `"${to.region}" cannot name a region. Use 1 to 40 lowercase letters, digits and dashes, such as eu-west`, "invalid");
       const bad = to.publicAddresses?.find((a) => !/^(\d+\.){3}\d+$|^[0-9a-f:]*:[0-9a-f:]*$/i.test(a));
       if (bad) throw new ApiError(422, "Address not valid", `"${bad}" is no address visitors could reach. Give the machine's public IPv4 or IPv6 address, such as 203.0.113.7`, "invalid");
-      const { via, server, keep, ...rest } = to;
+      const { via, server, keep, swap, ...rest } = to;
       const at = direct({ via, server });
       if (via && (via !== n.via || at)) {
         const w = wayOf(via);
@@ -590,7 +642,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         Object.assign(n, { via, direct: via === "tcp" ? (at ?? n.direct) : n.direct });
         if (at && keep) keepAddress(at);
       }
-      return save(n, { ...rest, region: to.region === undefined ? n.region : to.region || undefined });
+      return save(n, { ...rest, swap: swap === "default" ? undefined : (swap ?? n.swap), region: to.region === undefined ? n.region : to.region || undefined });
     },
     async setRole(id, role, confirm) {
       await wait();
@@ -703,6 +755,10 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       mesh.moves = server.state.environments.slice(0, 3).map((e, i) => ({ node: SERVER, nodeName: "server", environmentId: e.id, projectId: e.projectId, from: `10.89.${i + 1}.0/24`, to: `10.89.${i + 21}.0/24` }));
       meshChanged();
       return clone({ ipv6: mesh.ipv6, moves: mesh.moves });
+    },
+    async memory(id) {
+      await wait();
+      return clone(memory(reached(find(id))));
     },
     async emulation(node) {
       await wait();

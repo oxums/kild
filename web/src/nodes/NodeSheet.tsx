@@ -83,7 +83,15 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
     >
       <div className="flex flex-col gap-5">
         <State n={n} list={list} now={now} />
-        <Section title="Load" note={asOf(n, now)}>
+        <Section
+          title="Load"
+          note={asOf(n, now)}
+          action={
+            <Button size="xs" variant="ghost" disabled={n.stale} onClick={() => page.swap(n)}>
+              Manage swap…
+            </Button>
+          }
+        >
           <UsageBars n={n} />
         </Section>
         {n.server ? (

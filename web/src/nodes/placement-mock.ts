@@ -13,7 +13,7 @@ import type { MockServer } from "@/mock/server";
 import { SERVER, type Node } from "./api";
 import { describe, ONLY_BUILDS, onlyBuilds } from "./logic";
 import { mockNodes } from "./mock";
-import type { Look, Move, MovePlan, PlacementApi, ReplicaPlace, VolumeCopy, VolumePlace } from "./placement-api";
+import type { Look, Move, MovePlan, PlacementApi, ReplicaPlace, SwapHere, VolumeCopy, VolumePlace } from "./placement-api";
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -107,6 +107,21 @@ export function createMockPlacement(server: MockServer, machines: () => Node[], 
       if (b && at) return { id: b.id, at };
     }
     return undefined;
+  }
+
+  /** What Automatic is on each machine it runs on (core/deploy/memory_swap.go). */
+  function swapOf(id: string): SwapHere[] {
+    const env = Object.keys(server.state.resources).find((e) => resources(e).some((r) => r.id === id));
+    const r = env && resources(env).find((x) => x.id === id);
+    if (!r || r.status?.state !== "active") return [];
+    const holds = r.kind !== "service" && r.kind !== "function";
+    return [...new Set(replicas(r, "").flatMap((p) => p.node ?? []))].flatMap((node) => {
+      const n = at(node);
+      if (!n) return [];
+      const managedBy = n.swap ?? "kild";
+      const totalBytes = n.usage?.swapTotal ?? 0;
+      return { node: nameOf(node), managedBy, totalBytes, usedBytes: 0, autoBytes: managedBy === "system" ? -1 : holds || !totalBytes ? 0 : 256 * MB };
+    });
   }
 
   async function plan(env: string, vol: string): Promise<MovePlan> {
@@ -209,6 +224,10 @@ export function createMockPlacement(server: MockServer, machines: () => Node[], 
           : [],
         volumes: on ? list.filter((r) => r.kind === "volume" && r.usedBytes).map((r) => place(r.id, r.name)) : [],
       });
+    },
+    async swap(id) {
+      await wait();
+      return swapOf(id);
     },
     async plan(env, vol) {
       await wait();

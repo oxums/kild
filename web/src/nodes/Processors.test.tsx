@@ -148,7 +148,7 @@ describe("the processors of a machine", () => {
     expect(el.querySelector("ul")!.getAttribute("aria-busy")).toBe("false");
   });
   it("is in the machine's menu, checked when on", () => {
-    const of = (e?: MachineEmulation[]) => nodeMenu(node, [node], "1", { open: vi.fn(), rename: vi.fn(), replace: vi.fn(), emulation: e }).find((i) => i.kind === "submenu" && i.label === "Emulation");
+    const of = (e?: MachineEmulation[]) => nodeMenu(node, [node], "1", { open: vi.fn(), rename: vi.fn(), replace: vi.fn(), swap: vi.fn(), emulation: e }).find((i) => i.kind === "submenu" && i.label === "Emulation");
     expect(of()).toMatchObject({ disabled: "Not known yet" });
     expect(of([machine({ emulators: [x("arm64", { state: "on", by: "kild" }), x("riscv64", { state: "blocked" })] })])).toMatchObject({ disabled: false, items: [{ label: "ARM64", checked: true, disabled: false }, { label: "riscv64…", checked: false, disabled: false }] });
   });

@@ -29,6 +29,7 @@ export type Widget =
   | "staticProxy"
   | "vmImage"
   | "placement"
+  | "swap"
   | "object";
 
 /** Enums with at most this many options render as a segmented control; more get a select. */
@@ -36,7 +37,7 @@ export const SEGMENTED_MAX = 4;
 
 const HINTED = [
   "text", "password", "textarea", "code", "slider", "segmented", "select", "duration", "bytes", "number",
-  "richselect", "stringlist", "cron", "rate", "connection", "domains", "json", "release", "staticProxy", "vmImage", "placement",
+  "richselect", "stringlist", "cron", "rate", "connection", "domains", "json", "release", "staticProxy", "vmImage", "placement", "swap",
 ];
 
 /** A string field's JSON Schema `examples`, offered as autocomplete suggestions (free text still allowed). */

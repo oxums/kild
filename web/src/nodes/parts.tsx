@@ -12,8 +12,9 @@ import { DropdownMenu } from "@/ui/dropdown";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SpinnerClassic } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
+import { Tip } from "@/ui/tooltip";
 import type { Listener, Node } from "./api";
-import { clock, describe, dims, dimText, sentence, type Fix } from "./logic";
+import { clock, describe, dims, dimText, memoryDim, sentence, type Fix } from "./logic";
 
 export { sentence };
 
@@ -53,12 +54,31 @@ export function StateWord({ n, now, className }: { n: Node; now: number; classNa
 /** Processor, memory and disk as the machine last said. Three rows of a fixed height, also before it said anything. */
 export function UsageBars({ n }: { n: Node }) {
   const d = dims(n.usage);
+  const u = n.usage;
   const tip = (what: string) => (n.usage ? (n.stale ? `${what}, from its last answer` : what) : "It has not sent its numbers yet");
   return (
     <div className={cn("flex flex-col gap-2 transition-opacity duration-[calc(240ms*var(--k-dur,1))]", n.stale && "opacity-55")}>
       <Bar label="Processor" kind="cpu" d={d.cpu} text={dimText("cpu", d.cpu)} tip={tip("Load over the last minute, against its cores")} />
-      <Bar label="Memory" kind="memory" d={d.memory} text={dimText("memory", d.memory)} tip={tip("Memory in use on the whole machine")} />
+      <MemoryBars total={u?.memoryTotal ?? 0} available={u?.memoryAvailable ?? 0} swapTotal={u?.swapTotal} swapFree={u?.swapFree} tip={tip("Memory in use on the whole machine")} swapTip={u?.swapTotal ? tip("Swap in use: memory that was moved to the disk") : undefined} />
       <Bar label="Disk" kind="disk" d={d.disk} text={dimText("disk", d.disk)} tip={tip("Disk in use where Kild keeps its data")} />
+    </div>
+  );
+}
+
+/** A machine's memory, with a thin bar for its swap under it: there also without any, so nothing moves when some is added. */
+export function MemoryBars({ total, available, swapTotal = 0, swapFree = 0, tip = "Memory in use on the whole machine", swapTip }: { total: number; available: number; swapTotal?: number; swapFree?: number; tip?: string; swapTip?: string }) {
+  const spring = useSpring("gentle");
+  const d = memoryDim(total, available);
+  const swap = memoryDim(swapTotal, swapFree);
+  return (
+    <div className="flex flex-col gap-1">
+      <Bar label="Memory" kind="memory" d={d} text={dimText("memory", d) + (swap.known ? ` · swap ${dimText("memory", swap)}` : "")} tip={tip} />
+      <Tip content={swapTip ?? (swap.known ? "Swap in use: memory that was moved to the disk" : total ? "No swap here. Its menu has Manage swap, which says how to add some" : "It has not sent its numbers yet")}>
+        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- drawn like the bars around it, which a <meter> cannot be */}
+        <div role="meter" aria-label="Swap" aria-valuenow={Math.round(swap.usedPct)} aria-valuemin={0} aria-valuemax={100} aria-valuetext={swap.known ? dimText("memory", swap) : "none"} className="relative h-1 overflow-hidden rounded-full bg-tint/[0.06]">
+          <motion.span className="absolute inset-y-0 left-0 rounded-full bg-accent/60" initial={false} animate={{ width: `${swap.usedPct}%` }} transition={spring} />
+        </div>
+      </Tip>
     </div>
   );
 }

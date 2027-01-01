@@ -44,7 +44,7 @@ export const sentence = (s: string) => {
 
 /** A server text that ends in a command for a shell, in two: what to copy stands on its own. */
 export const commandIn = (s: string): [text: string, command?: string] => {
-  const m = /^(.+): ((?:sudo|curl) .+)$/s.exec(s);
+  const m = /^(.+): ((?:sudo|curl|kild nodes) .+)$/s.exec(s);
   return m ? [`${m[1]}:`, m[2]] : [s];
 };
 
@@ -154,15 +154,16 @@ export function byKind(work: readonly Work[]): { kind: string; items: Work[] }[]
   return [...out].map(([kind, items]) => ({ kind, items }));
 }
 
+const dim = (used: number, capacity: number): InsightDim => {
+  const pct = capacity > 0 ? (used / capacity) * 100 : 0;
+  return { known: capacity > 0, used, usedPct: pct, free: capacity - used, capacity, committed: used, committedPct: pct, limits: 0, limitsPct: 0, reserved: 0, reservedPct: 0, unlimited: 0 };
+};
+export const memoryDim = (total: number, free: number) => dim(total - free, total);
 /** A heartbeat's numbers for the capacity planner's bars. Nodes report use only, no limits. */
 export function dims(u: NodesUsage | undefined): Record<"cpu" | "memory" | "disk", InsightDim> {
-  const dim = (used: number, capacity: number): InsightDim => {
-    const pct = capacity > 0 ? (used / capacity) * 100 : 0;
-    return { known: capacity > 0, used, usedPct: pct, free: capacity - used, capacity, committed: used, committedPct: pct, limits: 0, limitsPct: 0, reserved: 0, reservedPct: 0, unlimited: 0 };
-  };
   return {
     cpu: dim(u?.load ?? 0, u?.cpuCores ?? 0),
-    memory: dim((u?.memoryTotal ?? 0) - (u?.memoryAvailable ?? 0), u?.memoryTotal ?? 0),
+    memory: memoryDim(u?.memoryTotal ?? 0, u?.memoryAvailable ?? 0),
     disk: dim((u?.diskTotal ?? 0) - (u?.diskFree ?? 0), u?.diskTotal ?? 0),
   };
 }

@@ -1,7 +1,7 @@
 // The context menu of a node, the same entries as its "more" button: the
 // fastest first, what removes something last and on its own. What cannot be
 // done now stays in place with the reason (never hidden, so nothing jumps).
-import { Activity, Ban, Cable, CircleCheckBig, Copy, Cpu, Gauge, Globe, Hammer, Hash, ListChecks, MapPin, PanelRightOpen, PauseCircle, Pencil, Plus, Replace, RotateCw, Route, SlidersHorizontal, Stethoscope, TerminalSquare, Trash2, Truck, Undo2, Unplug } from "lucide-react";
+import { Activity, Ban, Cable, CircleCheckBig, Copy, Cpu, Gauge, Globe, Hammer, Hash, ListChecks, MapPin, MemoryStick, PanelRightOpen, PauseCircle, Pencil, Plus, Replace, RotateCw, Route, SlidersHorizontal, Stethoscope, TerminalSquare, Trash2, Truck, Undo2, Unplug } from "lucide-react";
 import { router } from "@/app/router";
 import type { MenuEntry } from "@/ui/menu-types";
 import type { MachineEmulation, MeshOverview, MeshPath, Node, Via } from "./api";
@@ -14,6 +14,8 @@ export interface PageActions {
   open(n: Node): void;
   rename(n: Node): void;
   replace(n: Node): void;
+  /** What its swap is, and who manages it. */
+  swap(n: Node): void;
   /** TCP needs an address of this server first: its page asks for that. */
   asksAddress?(n: Node): boolean;
   /** The ways a machine can connect here; missing: TCP and HTTP. */
@@ -66,6 +68,8 @@ function viaMenu(n: Node, a: PageActions): MenuEntry {
   return { kind: "submenu", label: "Connection", icon: Cable, disabled: n.blocked ? n.blocked.switches && "It is changing now" : away(n), items: (a.vias ?? viasOf(undefined)).map(item) };
 }
 
+const swapItem = (n: Node, a: PageActions): MenuEntry => ({ kind: "item", label: "Manage swap…", icon: MemoryStick, disabled: away(n), onSelect: () => a.swap(n) });
+
 export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a: PageActions): MenuEntry[] {
   const address = addressOf(n);
   const open: MenuEntry = { kind: "item", label: "Open", icon: PanelRightOpen, onSelect: () => a.open(n) };
@@ -78,6 +82,7 @@ export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a
       copyAddress,
       ...(all.length > 1 ? [roleMenu(n), regionMenu(n, all, a)] : []),
       emulationMenu(n, a),
+      swapItem(n, a),
       sep,
       { kind: "item", label: "Where new sandboxes run…", icon: SlidersHorizontal, onSelect: () => void router.navigate({ to: "/settings", hash: "sandbox.node" }) },
       sep,
@@ -93,6 +98,7 @@ export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a
     viaMenu(n, a),
     regionMenu(n, all, a),
     emulationMenu(n, a),
+    swapItem(n, a),
     { kind: "item", label: "Serves public traffic", icon: Globe, checked: n.public, disabled: !n.public && noServices(n), onSelect: () => void ops.setPublic(n, !n.public) },
     sep,
     n.cordoned

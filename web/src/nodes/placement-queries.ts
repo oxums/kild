@@ -11,6 +11,7 @@ export const pk = {
   all: ["placement"] as const,
   options: ["placement", "options"] as const,
   env: (id: string) => ["placement", "env", id] as const,
+  swap: (resource: string) => ["placement", "swap", resource] as const,
   plan: (env: string, volume: string) => ["placement", "plan", env, volume] as const,
 };
 

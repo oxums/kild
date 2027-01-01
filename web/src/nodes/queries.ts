@@ -19,6 +19,7 @@ export const nk = {
   mesh: ["nodes", "mesh"] as const,
   /** Which processors' images each machine runs. */
   emulation: ["nodes", "emulation"] as const,
+  memoryOf: (node: string) => ["nodes", "memory", node] as const,
   meshOf: (node: string) => ["nodes", "mesh", node] as const,
 };
 
@@ -40,6 +41,12 @@ export const useMesh = (enabled: boolean, node = "") => useQuery({ queryKey: nk.
 
 /** Which other processors' images each machine runs. */
 export const useEmulation = (enabled: boolean) => useQuery({ queryKey: nk.emulation, queryFn: () => nodesApi.emulation(), enabled, retry: false });
+
+/** A machine's memory and swap, read again as often as the numbers in its bars. */
+export function useNodeMemory(node: string, enabled: boolean) {
+  const beat = useResolvedSetting("cluster.heartbeat.interval")?.value;
+  return useQuery({ queryKey: nk.memoryOf(node), queryFn: () => nodesApi.memory(node), enabled, retry: false, refetchInterval: typeof beat === "number" && beat >= 1000 ? beat : false });
+}
 
 /** Keeps every nodes query current while mounted. */
 export function useNodesLive(enabled: boolean) {

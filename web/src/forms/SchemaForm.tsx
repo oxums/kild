@@ -49,6 +49,7 @@ import type { PublishCheck } from "@/publishing/api";
 import { CheckList } from "@/publishing/Checks";
 import { ReleaseField } from "@/release/ReleaseField";
 import { PlacementField, ReplicasFromRegions } from "@/nodes/Placement";
+import { SwapField } from "@/nodes/SwapField";
 import { regionSum } from "@/nodes/placement-logic";
 
 type Value = Record<string, unknown>;
@@ -372,6 +373,13 @@ function SchemaField({
     return (
       <Field label={label} hint={hint} error={error}>
         <SystemField envId={context?.envId} value={String(value ?? "")} readOnly={readOnly} onChange={onChange} />
+      </Field>
+    );
+
+  if (spec.widget === "swap")
+    return (
+      <Field label={label} hint={hint} error={error} htmlFor={id}>
+        <SwapField id={id} title={s.title ?? spec.key} value={value} resourceId={context?.resourceId} readOnly={readOnly} disabled={readOnly} aria-invalid={!!error || undefined} onChange={onChange} onBlur={onBlur} />
       </Field>
     );
 

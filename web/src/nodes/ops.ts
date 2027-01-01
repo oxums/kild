@@ -42,6 +42,19 @@ const called = (n: Node) => (n.server ? "The server" : n.name);
 export const setRegion = (n: Node, region: string) =>
   act(nodesApi.configure(n.id, { region }), "Changing its region…", region ? `${called(n)} is in ${region}` : `${called(n)} is in no region`, "Couldn't change its region", "Services that ask for regions use it from their next deployment on.").then(readPlacement);
 
+/** Who manages a machine's swap (D408). Works at once. Answers whether it does now. */
+export const setSwap = (n: Node, swap: "kild" | "system" | "default"): Promise<boolean> =>
+  act(
+    nodesApi.configure(n.id, { swap }),
+    "Changing who manages its swap…",
+    { kild: `Kild manages the swap of ${n.server ? "the server" : n.name}`, system: `The system manages the swap of ${n.server ? "the server" : n.name}`, default: `${called(n)} follows the default again` }[swap],
+    "Couldn't change who manages its swap",
+    { kild: "What runs there goes on, each service with its share.", system: "What runs there goes on. Services may use any amount.", default: "It is what memory.swap.manage says." }[swap],
+  ).then(
+    () => (void queryClient.invalidateQueries({ queryKey: nk.memoryOf(n.id) }), true),
+    () => false,
+  );
+
 /**
  * What a machine is for (D413). The server knows what somebody has to be told
  * first, such as what a machine that builds gets to see, and is asked for that
@@ -445,6 +458,8 @@ export async function openWork(w: Work) {
     toast({ title: `Couldn't open ${w.name}`, description: [p.message, p.detail].filter(Boolean).join(". "), tone: "danger" });
   }
 }
+export const openService = (x: { projectId: string; environmentId: string; resourceId: string }) =>
+  void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: x.projectId, envId: x.environmentId }, search: { sel: x.resourceId } });
 /** Why there is nothing to open, or false. A snapshot has no page, and nobody can ask which environment it is in. */
 export const cannotOpen = (w: Work): string | false =>
   w.kind === "snapshot" ? "Its environment's Sandboxes page lists it under Snapshots" : isBuild(w) && !(w.projectId && w.environmentId && w.resourceId) && "Its log is shown where it was started";

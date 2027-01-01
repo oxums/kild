@@ -521,6 +521,9 @@ func (s *Service) reconcileZone(ctx context.Context, z ZoneInfo, wants []*Want, 
 			if e := s.putManaged(ctx, KindManaged, st.m); e != nil {
 				return e
 			}
+			if !s.Created(ctx, st.m.Host) { // a machine has its name already while the provider writes it
+				s.note(st.want, st.m.Host, false)
+			}
 		}
 	}
 	var notes []string

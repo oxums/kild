@@ -250,6 +250,9 @@ func carries(t *testing.T, m *nodetest.Machine, port int) bool {
 		return false
 	}
 	res, err := ingressv1connect.NewIngressServiceClient(c.HTTPClient, c.BaseURL).GetStatus(t.Context(), connect.NewRequest(&ingressv1.GetStatusRequest{}))
+	if connect.CodeOf(err) == connect.CodeUnavailable { // the router is only just starting
+		return false
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

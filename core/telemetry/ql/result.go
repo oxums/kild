@@ -88,6 +88,8 @@ type TraceOut struct {
 	Spans      int      `json:"spans"`
 	Error      bool     `json:"error"`
 	Services   []string `json:"services"`
+	Workflow   string   `json:"workflow,omitempty" doc:"The trace is a run of this workflow."`
+	Running    bool     `json:"running,omitempty" doc:"The run was not over when Kild last heard of it: durationUs is what is known so far, not how long it took."`
 }
 
 // SpanOut is a span row.
@@ -100,6 +102,7 @@ type SpanOut struct {
 	StartUs      int64  `json:"startUs"`
 	DurationUs   int64  `json:"durationUs"`
 	Error        bool   `json:"error"`
+	Running      bool   `json:"running,omitempty" doc:"It was not over when Kild last heard of it, so durationUs is not how long it took."`
 }
 
 // Plan is how the query ran: one step per store call.

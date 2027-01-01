@@ -322,7 +322,7 @@ func TestNormalize(t *testing.T) {
 	if err := s.NormalizeDashboard(d); err == nil {
 		t.Error("a panel past the grid was accepted")
 	}
-	d = BuiltinService("p", "r1", "web")
+	d = BuiltinService("p", "r1", "web", true)
 	if err := s.NormalizeDashboard(d); err != nil {
 		t.Errorf("built-in service dashboard invalid: %v", err)
 	}

@@ -124,7 +124,8 @@ var sources = []*Source{
 		Fields: []Field{{Name: "service", Kild: "service", Label: true, Doc: "A service that sent a span of the trace."},
 			{Name: "status", Kild: "status", Label: true, Values: []string{"ok", "error"}, Doc: "error when any span failed."},
 			{Name: "duration", Kild: "duration", Numeric: true, Unit: "ms", Doc: "First span start to last span end."},
-			{Name: "name", Kild: "name", Label: true, Doc: "A span name."}}},
+			{Name: "name", Kild: "name", Label: true, Doc: "A span name."},
+			{Name: "workflow", Kild: "workflow", Label: true, Doc: "Runs of this workflow: traces{workflow=checkout}."}}},
 	{Name: "spans", Doc: "Spans; spans{trace_id=…} draws one trace.", Count: "spans", rowsOnly: "spans",
 		Fields: []Field{{Name: "trace_id", Kild: "trace_id", Label: true, Doc: "The trace to draw."}}},
 	{Name: "dns", Missing: "Kild does not record DNS lookups"},
@@ -172,9 +173,11 @@ type Metric struct {
 	// Kild stores it as a running total: per-step values are increases.
 	cumulative bool
 	// Kild stores it as counts per interval (pre-aggregated request metrics).
-	delta  bool
-	stored string // the stored name
-	scope  string // "": the project's (scoped); scopeInstance or scopeAdmin: the instance's own, read without the project scope
+	delta bool
+	// Kild stores seconds per interval: over the length of the window they are an average.
+	overWindow bool
+	stored     string // the stored name
+	scope      string // "": the project's (scoped); scopeInstance or scopeAdmin: the instance's own, read without the project scope
 }
 
 // Metrics of the instance itself carry no project label.
@@ -275,6 +278,7 @@ var (
 // SchemaView is the language for editors: sources with their fields, metric
 // names, rollups, stages, units and codes.
 type SchemaView struct {
+	Ready    []*Ready   `json:"ready" nullable:"false" doc:"Queries that have a name, to pick and graph at once: failed_workflows by workflow."`
 	Sources  []Source   `json:"sources"`
 	Metrics  []Metric   `json:"metrics"`
 	Rollups  []string   `json:"rollups"`
@@ -307,6 +311,12 @@ var combineDocs = []StageDoc{
 
 // Examples are shown in help and as the first suggestions.
 var Examples = []Example{
+	{"Failed runs by workflow (kQL)", "failed_workflows by workflow"},
+	{"Share of workflow runs that fail (kQL)", "(failed_workflows / ended_workflows) | to %"},
+	{"Workflows and steps in progress (kQL)", "running_workflows ; running_steps"},
+	{"p95 of each step (kQL)", "step_duration by step | p95"},
+	{"How long runs wait before they begin (kQL)", "workflow_delay | p95"},
+	{"What failed runs say (kQL)", "workflow_runs{status=failed}"},
 	{"Requests per second by status class", "http rollup count by http_status_class | rate"},
 	{"p95 latency", "http rollup histogram(total_duration) | p95"},
 	{"p95 latency by service", "http rollup histogram(total_duration) by service | p95"},
@@ -332,7 +342,7 @@ var Examples = []Example{
 
 // Schema describes the language.
 func Schema() SchemaView {
-	v := SchemaView{Rollups: rollupFns, Units: unitNames(), Combine: combineDocs, Codes: Codes(), Examples: Examples}
+	v := SchemaView{Ready: ready, Rollups: rollupFns, Units: unitNames(), Combine: combineDocs, Codes: Codes(), Examples: Examples}
 	for _, s := range sources {
 		if s.Missing != "" {
 			continue

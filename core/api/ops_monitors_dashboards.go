@@ -43,7 +43,7 @@ func (s *Server) builtinDashboards(ctx context.Context, projectID string) ([]*mo
 			if len(envs) > 1 {
 				name += " · " + e.Name
 			}
-			svc = append(svc, monitors.BuiltinService(projectID, id, name))
+			svc = append(svc, monitors.BuiltinService(projectID, id, name, workflowsOn(r)))
 		}
 	}
 	slices.SortFunc(svc, func(a, b *monitors.Dashboard) int {
@@ -72,7 +72,7 @@ func (s *Server) dashboardIn(ctx context.Context, p *auth.Principal, projectID, 
 		if err != nil || doc.Resources[sid] == nil {
 			return nil, notFound
 		}
-		return monitors.BuiltinService(projectID, sid, doc.Resources[sid].Name), nil
+		return monitors.BuiltinService(projectID, sid, doc.Resources[sid].Name, workflowsOn(doc.Resources[sid])), nil
 	}
 	d, err := s.obs2.monitors.Dashboard(ctx, id)
 	if err != nil || d.ProjectID != projectID || (!d.Shared && d.OwnerID != p.UserID()) {

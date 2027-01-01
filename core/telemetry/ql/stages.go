@@ -8,6 +8,7 @@ import (
 )
 
 func (c *compiler) staged(s *Staged) (cnode, error) {
+	takeBy(s)
 	x, err := c.node(s.X)
 	if err != nil {
 		return nil, err

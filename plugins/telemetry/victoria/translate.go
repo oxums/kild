@@ -120,6 +120,15 @@ func metricName(n string) string {
 	return n
 }
 
+// globRE is a value with wildcards as a regular expression. MetricsQL anchors those by itself.
+func globRE(v string) string {
+	parts, _ := query.GlobParts(v)
+	for i, x := range parts {
+		parts[i] = regexp.QuoteMeta(x)
+	}
+	return strings.Join(parts, ".*")
+}
+
 var reLabelName = regexp.MustCompile(`[^a-zA-Z0-9_]`)
 
 func labelName(n string) string {
@@ -145,8 +154,18 @@ func metricsQL(f *query.Filter) (string, error) {
 			return "", errors.New("only one bare word (the metric name) is allowed in a metrics query; " + strconv.Quote(t.Value) + " is extra")
 		case t.Attr:
 			return "", errors.New("metrics have labels, not attributes: use " + t.Key + t.Op + t.Value + " without @")
+		case t.OneLabel():
+			op, any := "=~", make([]string, len(t.Any))
+			for i, f := range t.Any {
+				any[i] = globRE(f.Terms[0].Value)
+			}
+			if t.Not {
+				op = "!~"
+			}
+			sel = append(sel, labelName(t.Any[0].Terms[0].Key)+op+strconv.Quote(strings.Join(any, "|")))
+			continue
 		case t.Op == "or" || t.Op == "and":
-			return "", errors.New("metric filters take AND only: split the OR into two queries, or match several values with a wildcard like service=api-*")
+			return "", errors.New("in a metric filter OR takes values of one label, like (service=api OR service=web): split others into two queries")
 		case query.Numeric(t.Op):
 			return "", errors.New(t.Op + " is for log fields and levels; metrics queries take label=value, label!=value and wildcards")
 		}
@@ -171,10 +190,7 @@ func metricsQL(f *query.Filter) (string, error) {
 			sel = append(sel, l+op+strconv.Quote(parts[0]))
 			continue
 		}
-		for i, x := range parts {
-			parts[i] = regexp.QuoteMeta(x)
-		}
-		re := strings.Join(parts, ".*")
+		re := globRE(t.Value)
 		if fold {
 			re = "(?i)" + re
 		}

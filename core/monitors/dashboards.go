@@ -324,10 +324,10 @@ func BuiltinProject(projectID string) *Dashboard {
 		}}
 }
 
-// BuiltinService is the generated dashboard of one service.
-func BuiltinService(projectID, serviceID, name string) *Dashboard {
+// BuiltinService is the generated dashboard of one service, with two panels more when it has workflows.
+func BuiltinService(projectID, serviceID, name string, workflows bool) *Dashboard {
 	q := func(s string) string { return strings.TrimSpace(s + " service=" + serviceID) }
-	return &Dashboard{ID: BuiltinServicePrefix + serviceID, ProjectID: projectID, ServiceID: serviceID, Name: name, Builtin: true, Shared: true, Range: "1h", RefreshSeconds: 30,
+	d := &Dashboard{ID: BuiltinServicePrefix + serviceID, ProjectID: projectID, ServiceID: serviceID, Name: name, Builtin: true, Shared: true, Range: "1h", RefreshSeconds: 30,
 		Description: "Resources, logs and traces of " + name + ".",
 		Panels: []Panel{
 			{ID: "cpu", Title: "CPU", Kind: "line", Signal: "metrics", Query: q("cpu"), Aggregate: "sum", GroupBy: "replica", Unit: "cores", Color: "blue", X: 0, Y: 0, W: 4, H: 3},
@@ -342,4 +342,11 @@ func BuiltinService(projectID, serviceID, name string) *Dashboard {
 			{ID: "recent", Title: "Recent errors", Kind: "logs", Signal: "logs", Query: q("level>=error"), X: 0, Y: 9, W: 6, H: 4},
 			{ID: "traces", Title: "Recent traces", Kind: "traces", Signal: "traces", Query: q(""), X: 6, Y: 9, W: 6, H: 4},
 		}}
+	if workflows {
+		of := "{service=" + serviceID + "}"
+		d.Panels = append(d.Panels,
+			Panel{ID: "flows", Title: "Workflows in progress", Kind: "line", Signal: "query", Query: "running_workflows" + of + ` as "Running" & waiting_workflows` + of + ` as "Waiting" & sleeping_workflows` + of + ` as "Asleep"`, X: 0, Y: 13, W: 6, H: 3},
+			Panel{ID: "flowends", Title: "Workflows that ended", Kind: "bar", Signal: "query", Query: "succeeded_workflows" + of + ` as "Succeeded" & failed_workflows` + of + ` as "Failed"`, X: 6, Y: 13, W: 6, H: 3})
+	}
+	return d
 }

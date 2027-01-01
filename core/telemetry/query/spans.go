@@ -40,11 +40,43 @@ func StartUs(s *telemetryv1.Span) int64 {
 	return s.StartMs * 1000
 }
 
+// Labels on the spans of a workflow's runs (D490). The workflow's name is on all of them, the others on the run's own span.
+const (
+	LabelWorkflow = "workflow"
+	LabelRun      = "run"
+	LabelStatus   = "run_status"
+	// LabelPending: the run goes on, and the span with its end comes later under the same id.
+	LabelPending = "pending"
+)
+
+// Pending reports whether a span stands in for one that is not over. Its duration is no duration.
+func Pending(s *telemetryv1.Span) bool { return s.Labels[LabelPending] != "" }
+
+// Merge keeps each span once: the one that ends last, and of two that end together the one that is over.
+func Merge(spans []*telemetryv1.Span) []*telemetryv1.Span {
+	at := make(map[string]int, len(spans))
+	out := make([]*telemetryv1.Span, 0, len(spans))
+	for _, s := range spans {
+		i, seen := at[s.SpanId]
+		if !seen {
+			at[s.SpanId] = len(out)
+			out = append(out, s)
+			continue
+		}
+		a, b := StartUs(out[i])+out[i].DurationUs, StartUs(s)+s.DurationUs
+		if b > a || b == a && Pending(out[i]) {
+			out[i] = s
+		}
+	}
+	return out
+}
+
 // Summarize builds the summary of a trace f found from the trace's spans (any
 // order), or nil without any. A trace can pass through several projects: only
 // spans of the project and environment f names count, so nobody reads the names
 // of another project's services. The root is the span with no parent in the
-// set, earliest first.
+// set, earliest first. The trace of a workflow's run is the run: it has failed
+// when that has, and not when a step failed once and went well the next time.
 func (f *Filter) Summarize(spans []*telemetryv1.Span) *telemetryv1.TraceSummary {
 	for _, k := range []string{"project", "environment"} {
 		if v := LabelValue(f.Terms, k); v != "" {
@@ -54,6 +86,7 @@ func (f *Filter) Summarize(spans []*telemetryv1.Span) *telemetryv1.TraceSummary 
 	if len(spans) == 0 {
 		return nil
 	}
+	spans = Merge(spans)
 	ids := make(map[string]bool, len(spans))
 	for _, s := range spans {
 		ids[s.SpanId] = true
@@ -72,7 +105,8 @@ func (f *Filter) Summarize(spans []*telemetryv1.Span) *telemetryv1.TraceSummary 
 			services[s.Service] = true
 		}
 		isRoot := s.ParentSpanId == "" || !ids[s.ParentSpanId]
-		if isRoot && (root == nil || st < StartUs(root)) {
+		run := s.Labels[LabelStatus] != ""
+		if run || isRoot && (root == nil || root.Labels[LabelStatus] == "" && st < StartUs(root)) {
 			root = s
 		}
 	}
@@ -81,6 +115,9 @@ func (f *Filter) Summarize(spans []*telemetryv1.Span) *telemetryv1.TraceSummary 
 	}
 	out.RootName, out.Service, out.Labels = root.Name, root.Service, root.Labels
 	out.StartMs, out.DurationUs = start/1000, end-start
+	if root.Labels[LabelStatus] != "" {
+		out.Error = root.Error
+	}
 	for s := range services {
 		out.Services = append(out.Services, s)
 	}

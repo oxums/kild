@@ -62,7 +62,7 @@ func split(q string) (parts []*part, plain bool, err error) {
 	p := &parser{q: q, src: stripComments(q)}
 	p.ws()
 	if p.i >= len(p.src) {
-		return nil, false, errf("E_SYNTAX", 0, 0, "Start with a source: http, logs, build_logs, traces, spans or metric <name>.", "the query is empty")
+		return nil, false, errf("E_SYNTAX", 0, 0, "Start with a source: http, logs, build_logs, traces, spans or metric <name>, or with a name such as failed_workflows.", "the query is empty")
 	}
 	plain = true
 	for stmt, sep := 0, -1; ; {
@@ -620,7 +620,9 @@ func (pt *part) title(q string) string {
 	if s, ok := x.(*Staged); ok {
 		x = s.X
 	}
-	if pl, ok := x.(*Pipeline); ok && pl.Metric != "" && pl.Filter == nil {
+	if pl, ok := x.(*Pipeline); ok && pl.Filter == nil && readyByName(pl.Source) != nil {
+		return pl.Source
+	} else if ok && pl.Metric != "" && pl.Filter == nil {
 		return pl.Metric
 	}
 	end := pt.end

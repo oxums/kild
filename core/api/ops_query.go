@@ -19,6 +19,7 @@ import (
 	"github.com/lu2000luk/kild/core/telemetry"
 	"github.com/lu2000luk/kild/core/telemetry/ql"
 	"github.com/lu2000luk/kild/core/telemetry/query"
+	"github.com/lu2000luk/kild/core/workflows"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 	"github.com/lu2000luk/kild/gen/kild/telemetry/v1/telemetryv1connect"
 )
@@ -100,6 +101,7 @@ func (s *Server) qlOptions(ctx context.Context, projectID, envID string, c telem
 		MinStep:    setQueryMinStep.Get(s.cfg, config.Instance), MetricsMinStep: setQueryMetricsMinStep.Get(s.cfg, config.Instance),
 		Preaggregated: telemetry.RequestMetricsOn(s.cfg),
 		PreaggAfter:   setQueryPreaggAfter.Get(s.cfg, config.Instance),
+		CountEvery:    workflows.SetCountEvery.Get(s.cfg, config.Instance),
 	}
 	if p, err := me(ctx); err == nil && authz.Admin(p, authz.Read) {
 		o.Admin = true // host_* and other instance metrics (D169): only admins see the machine
@@ -221,6 +223,7 @@ func (s *Server) registerQuery() {
 		Summary: "Run a telemetry query",
 		Description: "Runs a query in kQL, Kild's query language (a superset of RailQL: Railway queries over http, logs, build_logs, spans, traces and metrics paste in and work) over the project's telemetry. " +
 			"Examples: `http rollup count by http_status_class | rate`, `http{service=api} rollup histogram(total_duration) | p95`, `((http{http_status>=500} rollup count) / (http rollup count)) | to %`, `logs{level=error} rollup count by service`, `metric memory | sum by service`. " +
+			"Durable workflows have names that are a whole query alone: `running_workflows`, `failed_workflows by workflow`, `step_duration by step`; `workflow_runs` and `workflow_steps` list single runs and steps. " +
 			"One query can hold several graphs: `metric cpu ; metric memory` puts them under each other on one time axis (different units need this), `metric memory & metric memory_limit` puts both lines in one graph, " +
 			"`as \"Memory\"` names one, and `| compare 1d, 7d` adds the same line from a day and a week earlier. Such a query answers with graphs, one entry each with its own result or its errors; the fields beside it repeat the first graph. They share the limits of one query. " +
 			"The result is series, a histogram (buckets, a heatmap and a summary row), or rows, with the plan (the store queries it ran, LogsQL or MetricsQL, step, series, time). " +

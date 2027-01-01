@@ -327,6 +327,16 @@ func (f *Filter) String() string {
 	return strings.Join(parts, " ")
 }
 
+// OneLabel reports whether a group is a choice between values of one label, which metric stores can filter by too.
+func (t *Term) OneLabel() bool {
+	for _, f := range t.Any {
+		if len(f.Terms) != 1 || f.Terms[0].Op != "=" || f.Terms[0].Not || f.Terms[0].Attr || f.Terms[0].Key != t.Any[0].Terms[0].Key {
+			return false
+		}
+	}
+	return t.Op == "or" && len(t.Any) > 0
+}
+
 // String renders one term.
 func (t Term) String() string {
 	s := ""

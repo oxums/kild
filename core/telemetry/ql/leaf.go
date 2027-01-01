@@ -1,8 +1,10 @@
 package ql
 
 import (
+	"cmp"
 	"context"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,7 +64,8 @@ func (rn *runner) window(l *leaf) (int64, int) {
 // steps of a series, and as the whole line of an ungrouped count without any
 // event. Steps before the oldest data kept and after now stay empty.
 func (rn *runner) zeroFill(l *leaf, v *value) {
-	if v.kind != KindCounter {
+	progress := l.ready != nil && l.src == nil
+	if v.kind != KindCounter && !progress {
 		return
 	}
 	kept := rn.o.MetricsRetention
@@ -70,6 +73,8 @@ func (rn *runner) zeroFill(l *leaf, v *value) {
 		if p, _ := rn.preaggPlan(l); p == nil {
 			kept = rn.o.LogsRetention
 		}
+	}
+	if l.src != nil || progress {
 		if len(v.s) == 0 && len(l.by) == 0 {
 			v.s = []*series{newSeries(map[string]string{}, rn.g.n)}
 		}
@@ -367,7 +372,7 @@ func (rn *runner) rows(ctx context.Context, l *leaf) (*value, error) {
 			if strings.HasPrefix(k, "kild.") {
 				continue
 			}
-			if n, ok := rev[k]; ok && l.src.Name == "http" {
+			if n, ok := rev[k]; ok && !l.src.Custom {
 				row.Fields[n] = v
 			} else {
 				row.Fields["@"+k] = v
@@ -412,11 +417,12 @@ func (rn *runner) traces(ctx context.Context, l *leaf) (*value, error) {
 	rn.step(rn.what(l), "SearchTraces", "", req.Query, len(res.Traces), began)
 	out := &Rows{}
 	for _, t := range res.Traces {
-		if okOnly && t.Error {
+		run := t.Labels[query.LabelRun] != ""
+		if okOnly && t.Error || req.ErrorsOnly && run && !t.Error { // a run has failed when it has, not when a step failed once
 			continue
 		}
 		out.traces = append(out.traces, TraceOut{TraceID: t.TraceId, RootName: t.RootName, Service: t.Service, ResourceID: t.Labels["service"], StartMs: t.StartMs,
-			DurationUs: t.DurationUs, Spans: int(t.Spans), Error: t.Error, Services: append([]string{}, t.Services...)})
+			DurationUs: t.DurationUs, Spans: int(t.Spans), Error: t.Error, Services: append([]string{}, t.Services...), Workflow: t.Labels[query.LabelWorkflow], Running: t.Labels[query.LabelPending] != ""})
 	}
 	return &value{kind: "traces", rows: out}, nil
 }
@@ -435,12 +441,10 @@ func (rn *runner) spans(ctx context.Context, l *leaf) (*value, error) {
 	}
 	rn.step(rn.what(l), "GetTrace", "", "trace_id="+id, len(res.Spans), began)
 	out := &Rows{}
-	for _, sp := range res.Spans {
-		if !query.MatchLabels(rn.o.Scope, sp.Labels) {
-			continue // another project's or environment's spans of the same trace
-		}
+	// Without another project's or environment's spans of the same trace, before one with the same id can stand in for one of these.
+	for _, sp := range query.Merge(slices.DeleteFunc(slices.Clone(res.Spans), func(sp *telemetryv1.Span) bool { return !query.MatchLabels(rn.o.Scope, sp.Labels) })) {
 		out.spans = append(out.spans, SpanOut{TraceID: sp.TraceId, SpanID: sp.SpanId, ParentSpanID: sp.ParentSpanId, Name: sp.Name, Service: sp.Service,
-			StartUs: query.StartUs(sp), DurationUs: sp.DurationUs, Error: sp.Error})
+			StartUs: query.StartUs(sp), DurationUs: sp.DurationUs, Error: sp.Error, Running: query.Pending(sp)})
 	}
 	return &value{kind: "spans", rows: out}, nil
 }
@@ -450,6 +454,18 @@ func (rn *runner) metric(ctx context.Context, l *leaf, next *Stage) (*value, err
 	rn.sawMet = true
 	g := rn.g
 	w, _ := rn.window(l)
+	read := w
+	if l.ready != nil {
+		every := max(rn.o.CountEvery.Milliseconds(), 1000)
+		switch l.overTime {
+		case "last": // nothing is written while there is none, and an older number is not the last one
+			read = 2 * every
+		case "max":
+			read = max(w, 2*every)
+		default:
+			read = max(w, every)
+		}
+	}
 	sel := []query.Term{{Value: l.metric.stored}}
 	if l.metric.scope == "" {
 		sel = append(sel, rn.o.Scope...)
@@ -459,13 +475,13 @@ func (rn *runner) metric(ctx context.Context, l *leaf, next *Stage) (*value, err
 	sel = append(sel, l.filter...)
 	filter := (&query.Filter{Terms: sel}).String()
 	// The store's point at T covers (T-w, T]; ours at t covers [t, t+step): ask one step later and shift back.
-	req := &telemetryv1.QueryMetricsRequest{Query: filter, StartMs: g.start + g.step - l.offsetMs, EndMs: g.t(g.n) - l.offsetMs, StepMs: g.step, OverTime: l.overTime, WindowMs: w}
+	req := &telemetryv1.QueryMetricsRequest{Query: filter, StartMs: g.start + g.step - l.offsetMs, EndMs: g.t(g.n) - l.offsetMs, StepMs: g.step, OverTime: l.overTime, WindowMs: read}
 	// Grouping runs in the store, so services × replicas never meet the series limit:
 	// rollup … by labels (levels and counts add up across replicas; limits take the largest),
 	// or a first stage | sum/avg/min/max [by labels].
 	consumed := false
 	switch {
-	case len(l.by) > 0:
+	case len(l.by) > 0 || l.ready != nil:
 		req.Aggregate, req.By = map[string]string{KindCounter: "sum", KindUpDown: "sum", KindGauge: "max"}[l.t.kind], l.by
 	case next != nil && len(next.Without) == 0 && (next.Name == "sum" || next.Name == "avg" || next.Name == "min" || next.Name == "max"):
 		req.Aggregate, consumed = next.Name, true
@@ -481,7 +497,7 @@ func (rn *runner) metric(ctx context.Context, l *leaf, next *Stage) (*value, err
 	rn.step(rn.what(l), "QueryMetrics", res.Native, filter, len(res.Series), began)
 	if max := rn.o.MaxSeries; max > 0 && len(res.Series) > max {
 		s, e := l.pl.span()
-		return nil, errf("E_SERIES_LIMIT", s, e, "Narrow the filter (service=…), or combine them: | sum by service.", "%s has %d series; the limit is %d (telemetry.query.max_series)", l.pl.Metric, len(res.Series), max)
+		return nil, errf("E_SERIES_LIMIT", s, e, "Narrow the filter (service=…), or combine them: | sum by service.", "%s has %d series; the limit is %d (telemetry.query.max_series)", cmp.Or(l.pl.Metric, l.pl.Source), len(res.Series), max)
 	}
 	v := &value{kind: l.t.kind, unit: l.t.unit, windowMs: w, consumed: consumed}
 	for _, sr := range res.Series {
@@ -498,8 +514,14 @@ func (rn *runner) metric(ctx context.Context, l *leaf, next *Stage) (*value, err
 				if l.metric.perSecond {
 					x *= float64(w) / 1000 // a per-second level as a count per window
 				}
+				if l.metric.overWindow {
+					x /= float64(read) / 1000
+				}
 				s.v[i] = x
 			}
+		}
+		if l.ready != nil && lb[LevelStep] == OtherSteps {
+			rn.warns = append(rn.warns, diag(stepsTogether, l.pl.Pos, l.pl.End, "a workflow has more step names than are counted one by one; the rest are the line "+OtherSteps, "Give steps a fixed name in the code and put what differs into their data, or raise workflows.metrics.max_steps."))
 		}
 		v.s = append(v.s, s)
 	}

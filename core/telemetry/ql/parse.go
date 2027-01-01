@@ -11,6 +11,7 @@ package ql
 //	staged   := primary ("|" stage)*
 //	primary  := "(" additive ")" | pipeline | number [unit]
 //	pipeline := source [filter] [rollup]
+//	           | ready [filter] ["rollup" fn] ["by" …] ["over" …] ["offset" …]   (kQL, ready.go: runs, failed_steps…)
 //	source   := "metric" name | logs | build_logs | http | spans | traces | dns | flows
 //	filter   := "{" terms "}" | "(" terms ")"      (parentheses: as the explorer shows it)
 //	rollup   := "rollup" fn ["(" field ")"] ["by" field ("," field)*] ["over" duration] ["offset" duration]
@@ -442,8 +443,8 @@ func (p *parser) pipeline() (*Pipeline, error) {
 		}
 		pl.Metric = p.src[p.i:j]
 		p.i = j
-	} else if sourceByName(pl.Source) == nil {
-		d := diag("E_UNKNOWN_SOURCE", start, p.i, strconv.Quote(name)+" is not a source", "Start with http, logs, build_logs, traces, spans or metric <name>.")
+	} else if sourceByName(pl.Source) == nil && readyByName(pl.Source) == nil {
+		d := diag("E_UNKNOWN_SOURCE", start, p.i, strconv.Quote(name)+" is not a source", "Start with http, logs, build_logs, traces, spans, metric <name>, or a name such as failed_workflows.")
 		if best := closest(pl.Source, sourceNames()); best != "" {
 			d.Fixes = []Fix{{"Use " + best, replace(p.q, start, p.i, best)}}
 		}
@@ -474,6 +475,14 @@ func (p *parser) pipeline() (*Pipeline, error) {
 			return nil, err
 		}
 		pl.Rollup = r
+	} else if readyByName(pl.Source) != nil { // by, over and offset follow the name itself
+		r := &Rollup{Pos: start, FnPos: start}
+		if err := p.rollupTail(r); err != nil {
+			return nil, err
+		}
+		if len(r.By) > 0 || r.OverMs > 0 || r.OffsetMs > 0 || r.Without {
+			pl.Rollup = r
+		}
 	}
 	pl.End = p.i
 	return pl, nil
@@ -484,7 +493,7 @@ func sourceNames() []string {
 	for _, s := range sources {
 		out = append(out, s.Name)
 	}
-	return append(out, "metric")
+	return append(append(out, "metric"), readyNames()...)
 }
 
 func (p *parser) rollup() (*Rollup, error) {
@@ -508,36 +517,41 @@ func (p *parser) rollup() (*Rollup, error) {
 		}
 		p.i++
 	}
+	return r, p.rollupTail(r)
+}
+
+// rollupTail reads by …, over … and offset ….
+func (p *parser) rollupTail(r *Rollup) error {
 	for {
 		switch {
 		case p.keyword("by"):
 			r.ByPos = p.i
 			by, err := p.fieldList()
 			if err != nil {
-				return nil, err
+				return err
 			}
 			r.By = append(r.By, by...)
 		case p.keyword("without"):
 			r.Without, r.WithoutAt = true, p.i-7
 			if _, err := p.fieldList(); err != nil {
-				return nil, err
+				return err
 			}
 		case p.keyword("over"):
 			r.OverPos = p.i
 			ms, err := p.duration()
 			if err != nil {
-				return nil, err
+				return err
 			}
 			r.OverMs = ms
 		case p.keyword("offset"):
 			ms, err := p.duration()
 			if err != nil {
-				return nil, err
+				return err
 			}
 			r.OffsetMs = ms
 		default:
 			r.End = p.i
-			return r, nil
+			return nil
 		}
 	}
 }

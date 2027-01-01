@@ -59,7 +59,7 @@ var codes = map[string]CodeInfo{
 	"E_FILTER_AMBIGUOUS":        {Title: "AND and OR are mixed at one level", Why: "a b OR c could mean (a b) OR c or a (b OR c).", Fix: "Add parentheses to say which."},
 	"E_FILTER_OPERATOR":         {Title: "The operator does not fit the field", Why: "Number comparisons (> >= < <=) need a numeric field; text operators need text.", Fix: "Use = or : on text fields and > < on numbers."},
 	"E_FREETEXT_IN_FILTER":      {Title: "Message search on a source with no messages", Why: "Only logs and build_logs have message text.", Fix: "Compare a field instead, like path:/checkout or name:~\"checkout\"."},
-	"E_UNKNOWN_SOURCE":          {Title: "Unknown source", Why: "Kild has the sources logs, build_logs, http, spans, traces and metric <name>.", Fix: "Start with one of them."},
+	"E_UNKNOWN_SOURCE":          {Title: "Unknown source", Why: "Kild has the sources logs, build_logs, http, spans, traces, workflow_runs, workflow_steps and metric <name>, and names such as failed_workflows.", Fix: "Start with one of them."},
 	"E_UNKNOWN_FIELD":           {Title: "Unknown field", Why: "The source has no field or label by that name.", Fix: "Pick one from autocomplete, or read your app's own keys with @name on logs and build_logs."},
 	"E_UNKNOWN_LABEL":           {Title: "Not a label", Why: "by groups by labels (service, method, http_status_class); measurements like total_duration are rolled up instead.", Fix: "Group by a label, and read the measurement with histogram(F) or avg(F)."},
 	"W_UNKNOWN_METRIC":          {Title: "Not a built-in metric", Why: "Kild knows its own metrics; any other name only has data if a service sends it over OTLP.", Fix: "Check the name, or pick the suggested one."},
@@ -102,6 +102,7 @@ var codes = map[string]CodeInfo{
 	"W_WINDOW_WIDENED":          {Title: "The window was widened", Why: "A window shorter than the step, or not a multiple of it, is rounded up to whole steps.", Fix: "Use a longer window or a shorter range."},
 	"W_UNIT_ARITHMETIC":         {Title: "Arithmetic that looks like a unit conversion", Why: "| / 1024 divides the number but the series stays in bytes.", Fix: "Use | to KiB."},
 	"W_WILDCARD_IN_CONTAINS":    {Title: "* in a contains comparison is a literal star", Why: ": and :~ look for the text as written.", Fix: "Use = for wildcards."},
+	stepsTogether:               {Title: "Some steps share a line", Why: "A workflow makes up a name for each step, like one per item, and a line for each of them would fill the metric store (setting workflows.metrics.max_steps).", Fix: "Give steps a fixed name in the code, or raise the setting."},
 	"W_ALREADY_RATE":            {Title: "Already a rate", Why: "Kild stores this metric per second, so rate changes nothing.", Fix: "Drop | rate."},
 	"E_ADMIN_ONLY":              {Title: "Only instance admins read this metric", Why: "host_* and build_cache_bytes describe the machine and components every project shares, so project members do not see them.", Fix: "Ask an instance owner or admin to run it, or to make you an admin in Settings › Users."},
 	"K_PREAGGREGATED":           {Title: "Answered from pre-aggregated request metrics", Why: "The range reaches past log retention or is long, so the per-minute request metrics are read instead of raw logs.", Fix: "For exact per-request detail, pick a range within log retention."},
@@ -110,7 +111,7 @@ var codes = map[string]CodeInfo{
 // kildOnly are codes RailQL does not have (it may warn without a code).
 var kildOnly = map[string]bool{"E_TOO_MANY_GRAPHS": true, "E_ONE_GRAPH": true, "E_COMPARE": true, "E_GRAPH_FAILED": true, "W_DIFFERENT_UNITS": true,
 	"E_ADMIN_ONLY": true, "E_FIELD_NOT_NUMERIC": true, "E_NOT_SUPPORTED": true, "E_NO_STORE": true, "W_WINDOW_WIDENED": true,
-	"W_UNIT_ARITHMETIC": true, "W_WILDCARD_IN_CONTAINS": true, "W_ALREADY_RATE": true, "W_UNKNOWN_METRIC": true}
+	"W_UNIT_ARITHMETIC": true, "W_WILDCARD_IN_CONTAINS": true, "W_ALREADY_RATE": true, "W_UNKNOWN_METRIC": true, stepsTogether: true}
 
 // Codes lists every code, sorted.
 func Codes() []CodeInfo {

@@ -35,6 +35,7 @@ type leaf struct {
 	overMs   int64    // 0: the step
 	offsetMs int64
 	overTime string // metrics: the store's over_time function
+	ready    *Ready // it has a name of its own
 }
 
 type stagedNode struct {
@@ -99,7 +100,22 @@ func (c *compiler) pipeline(pl *Pipeline) (cnode, error) {
 	if pl.Source == "metric" {
 		return c.metricLeaf(l)
 	}
+	r := pl.Rollup
+	rd := readyByName(pl.Source)
+	if r != nil && r.Without {
+		return nil, &Error{Diags: []Diagnostic{diag("E_WITHOUT_ON_ROLLUP", r.WithoutAt, r.End, "a rollup keeps the labels named with by; without is for stages", "Group with by, then drop labels in a stage: | sum without replica.")}}
+	}
+	if rd != nil && rd.what != "" {
+		return c.activeLeaf(l, rd)
+	}
 	src := sourceByName(pl.Source)
+	if rd != nil {
+		var err error
+		if r, err = rd.rollupOf(pl); err != nil {
+			return nil, err
+		}
+		l.ready, src = rd, rd.src
+	}
 	if src.Missing != "" {
 		return nil, errf("E_NOT_SUPPORTED", pl.Pos, pl.Pos+len(pl.Source), "Query http, logs, build_logs, traces, spans or metric <name>.", "%s: %s", pl.Source, src.Missing)
 	}
@@ -112,7 +128,6 @@ func (c *compiler) pipeline(pl *Pipeline) (cnode, error) {
 	if filter != nil && c.onlySearch(filter) {
 		c.warn(diag("W_EXPENSIVE_FILTER", pl.FilterPos, pl.FilterEnd, "a message search alone reads every line in the range", "Add a label such as service=api."))
 	}
-	r := pl.Rollup
 	if r == nil {
 		kind := KindRows
 		if src.rowsOnly != "" {
@@ -123,9 +138,6 @@ func (c *compiler) pipeline(pl *Pipeline) (cnode, error) {
 	}
 	if src.rowsOnly != "" {
 		return nil, errf("E_NOT_SUPPORTED", r.Pos, r.End, "List them without a rollup, or chart durations on the Traces page.", "Kild cannot roll up %s yet", src.Name)
-	}
-	if r.Without {
-		return nil, &Error{Diags: []Diagnostic{diag("E_WITHOUT_ON_ROLLUP", r.WithoutAt, r.End, "a rollup keeps the labels named with by; without is for stages", "Group with by, then drop labels in a stage: | sum without replica.")}}
 	}
 	l.fn, l.overMs, l.offsetMs = r.Fn, r.OverMs, r.OffsetMs
 	if r.OverMs > 0 && r.Fn == "count_distinct" {
@@ -303,7 +315,10 @@ func (c *compiler) metricLeaf(l *leaf) (cnode, error) {
 	if m.scope == scopeAdmin && !c.o.Admin {
 		return nil, errf("E_ADMIN_ONLY", pl.MetricPos, pl.MetricPos+len(pl.Metric), "Ask an instance owner or admin to run it, or to make you an admin in Settings › Users.", "%s describes the machine Kild runs on, which only instance admins see", pl.Metric)
 	}
-	if !known && !strings.Contains(pl.Metric, ".") {
+	if rd := readyByName(pl.Metric); !known && rd != nil { // it stays the app's own metric, whatever that says
+		c.warn(diag("W_UNKNOWN_METRIC", pl.MetricPos, pl.MetricPos+len(pl.Metric), "metric "+pl.Metric+" is what a service sends over OTLP by this name, not Kild's count of workflows",
+			"Write "+rd.Name+" without metric for Kild's.", Fix{"Use " + rd.Name, replace(c.q, pl.Pos, pl.MetricPos, "")}))
+	} else if !known && !strings.Contains(pl.Metric, ".") {
 		// A typo of a built-in name gets a one-click fix; other names may be OTLP metrics.
 		var names []string
 		for _, x := range metrics {
@@ -415,7 +430,7 @@ func (c *compiler) fieldOf(f FieldRef, src *Source, grouping bool) (string, *Fie
 		d := diag("E_UNKNOWN_FIELD", f.Pos, f.End, src.Name+" has no field "+strconv.Quote(f.Name), "")
 		var names []string
 		for _, x := range src.Fields {
-			if x.Missing == "" {
+			if x.Missing == "" && (!grouping || !x.Numeric) {
 				names = append(names, x.Name)
 			}
 		}
@@ -452,9 +467,6 @@ func (c *compiler) lower(n FNode, src *Source, l *leaf) ([]query.Term, error) {
 		}
 		return out, nil
 	case *FOr:
-		if src == nil {
-			return nil, errf("E_NOT_SUPPORTED", n.Pos, n.End, "Split it into two queries, or match several values with a wildcard like service=api-*.", "metric filters take AND only in Kild")
-		}
 		or := query.Term{Op: "or"}
 		for _, x := range n.Items {
 			ts, err := c.lower(x, src, l)
@@ -462,6 +474,9 @@ func (c *compiler) lower(n FNode, src *Source, l *leaf) ([]query.Term, error) {
 				return nil, err
 			}
 			or.Any = append(or.Any, &query.Filter{Terms: ts})
+		}
+		if (src == nil || l.ready != nil && l.ready.what != "") && !or.OneLabel() {
+			return nil, errf("E_NOT_SUPPORTED", n.Pos, n.End, "Split it into two queries.", "in a metric filter OR takes values of one label, like (service=api OR service=web)")
 		}
 		return []query.Term{or}, nil
 	case *FNot:

@@ -217,6 +217,7 @@ registerActions([
     icon: ArrowUpRight,
     shortcut: ["enter"],
     when: (c) => !!c.subject?.deploymentId,
+    disabled: (c) => (c.subject?.deploymentId ? false : "No deployment is chosen"), // the keyboard asks this, not `when`
     run: (c) => openDeployment(c.subject!.resourceId!, c.subject!.deploymentId!),
   },
   {

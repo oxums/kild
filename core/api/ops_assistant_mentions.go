@@ -33,6 +33,7 @@ import (
 	"github.com/lu2000luk/kild/core/monitors"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/vars"
+	"github.com/lu2000luk/kild/core/workflows"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
@@ -41,15 +42,16 @@ type mentionReader struct {
 	s        *Server
 	p        *auth.Principal
 	envs     map[string]*mentionEnv
-	projects map[string]*domain.Project // nil: not theirs to see
-	found    map[string]*issues.Issue   // by project/id
-	tctx     context.Context            // for the telemetry store
-	stored   bool                       // a conversation is shown: its traces are not asked for again, they never change
-	broken   bool                       // Kild's own store failed: what is missing may be there
+	projects map[string]*domain.Project     // nil: not theirs to see
+	found    map[string]*issues.Issue       // by project/id
+	flowsOf  map[string]*workflows.Overview // by project
+	tctx     context.Context                // for the telemetry store
+	stored   bool                           // a conversation is shown: its traces are not asked for again, they never change
+	broken   bool                           // Kild's own store failed: what is missing may be there
 }
 
 func (s *Server) mentionReader(p *auth.Principal) *mentionReader {
-	return &mentionReader{s: s, p: p, envs: map[string]*mentionEnv{}, projects: map[string]*domain.Project{}, found: map[string]*issues.Issue{}}
+	return &mentionReader{s: s, p: p, envs: map[string]*mentionEnv{}, projects: map[string]*domain.Project{}, found: map[string]*issues.Issue{}, flowsOf: map[string]*workflows.Overview{}}
 }
 
 // miss notes why something was not found: that it is not there, or theirs, is one thing, a store that fails another.
@@ -58,7 +60,7 @@ func (r *mentionReader) miss(err error) {
 	if errors.As(err, &answer) && answer.GetStatus() < 500 {
 		return
 	}
-	if err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, authz.ErrForbidden) && !errors.Is(err, issues.ErrNotFound) {
+	if err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, authz.ErrForbidden) && !errors.Is(err, issues.ErrNotFound) && !errors.Is(err, workflows.ErrNotFound) {
 		r.broken = true
 		r.s.log.Warn("mention not looked up", "err", err)
 	}
@@ -230,6 +232,9 @@ func (r *mentionReader) fill(ctx context.Context, m *assistant.Mention) bool {
 		r.place(ctx, m)
 		return true
 	}
+	if m.Kind == assistant.MentionWorkflow { // the same
+		return r.workflow(ctx, m)
+	}
 	pr := r.project(ctx, m.ProjectID)
 	if pr == nil {
 		return false
@@ -297,6 +302,65 @@ func (r *mentionReader) fill(ctx context.Context, m *assistant.Mention) bool {
 	}
 	r.place(ctx, m)
 	return true
+}
+
+// workflow fills in a workflow, whose id is its name, or one of its runs.
+func (r *mentionReader) workflow(ctx context.Context, m *assistant.Mention) bool {
+	c, err := r.s.issueScope(ctx, m.ProjectID)
+	if err != nil {
+		r.miss(err)
+		return false
+	}
+	eng := r.s.workflows().eng
+	if m.ResourceID != "" {
+		o, err := r.flows(ctx, c)
+		if err != nil {
+			r.miss(err)
+			return false
+		}
+		i := slices.IndexFunc(o.Workflows, func(w workflows.Workflow) bool { return w.ServiceID == m.ResourceID && w.Name == m.ID })
+		if i < 0 {
+			return false
+		}
+		*m = *workflowMention(c, &o.Workflows[i], m)
+		r.place(ctx, m)
+		return true
+	}
+	env, _, err := eng.EnvOf(ctx, m.ProjectID, c.ids(), m.ID)
+	if err != nil {
+		r.miss(err)
+		return false
+	}
+	l, err := eng.Runs(ctx, m.ProjectID, workflows.Filter{Envs: []string{env}, Q: m.ID, Limit: 1})
+	if err != nil || len(l) == 0 || l[0].ID != m.ID {
+		r.miss(err)
+		return false
+	}
+	m.EnvironmentID, m.ResourceID = env, l[0].ServiceID
+	r.place(ctx, m)
+	m.ResourceID = "" // it says what the id is of
+	m.Name = clip(oneLine(l[0].Workflow), 190) + " " + m.ID[max(0, len(m.ID)-6):]
+	m.Summary = fmt.Sprintf("a run, %s, %d of %d steps done, started %s", l[0].Status, l[0].StepsDone, l[0].Steps, l[0].CreatedAt.UTC().Format(time.RFC3339))
+	return true
+}
+
+// flows are the workflows of a project, read once.
+func (r *mentionReader) flows(ctx context.Context, c *issueScope) (*workflows.Overview, error) {
+	if o := r.flowsOf[c.pr.ID]; o != nil {
+		return o, nil
+	}
+	o, err := r.s.workflows().eng.Overview(ctx, c.pr.ID, c.ids(), 1)
+	if err != nil {
+		return nil, err
+	}
+	r.flowsOf[c.pr.ID] = &o
+	return &o, nil
+}
+
+func workflowMention(c *issueScope, w *workflows.Workflow, label *assistant.Mention) *assistant.Mention {
+	n := w.Counts
+	return &assistant.Mention{Kind: assistant.MentionWorkflow, Label: label.Label, ID: w.Name, Name: clip(oneLine(w.Name), 200), ProjectID: c.pr.ID, Project: c.pr.Name, EnvironmentID: w.EnvironmentID, ResourceID: w.ServiceID,
+		Summary: fmt.Sprintf("a workflow, %d runs in progress, %d failed", n.Running+n.Waiting+n.Paused+n.Stopped, n.Failed)}
 }
 
 // place adds the names of where m is.
@@ -473,7 +537,7 @@ type MentionList struct {
 }
 
 var mentionKinds = []string{assistant.MentionService, assistant.MentionVolume, assistant.MentionVariable, assistant.MentionFile, assistant.MentionMetric, assistant.MentionDashboard,
-	assistant.MentionQuery, assistant.MentionError, assistant.MentionMonitor, assistant.MentionTrace, assistant.MentionEnvironment, assistant.MentionProject}
+	assistant.MentionQuery, assistant.MentionError, assistant.MentionMonitor, assistant.MentionWorkflow, assistant.MentionTrace, assistant.MentionEnvironment, assistant.MentionProject}
 
 // mentionMatch collects one kind: names that start with q first, then those that hold it.
 type mentionMatch struct {
@@ -615,6 +679,23 @@ func (s *Server) searchMentions(ctx context.Context, p *auth.Principal, q, envID
 			}
 		}
 	}
+	if pr != nil && by[assistant.MentionWorkflow] != nil {
+		c, err := s.issueScope(ctx, projectID)
+		if err == nil {
+			var o *workflows.Overview
+			if o, err = r.flows(ctx, c); err == nil {
+				names := s.issueServiceNames(ctx, c.ids())
+				for i := range o.Workflows {
+					if w := &o.Workflows[i]; envID == "" || w.EnvironmentID == envID {
+						m := workflowMention(c, w, &assistant.Mention{})
+						m.Resource, m.Environment = names[w.ServiceID], c.envs[w.EnvironmentID].Name
+						add(m)
+					}
+				}
+			}
+		}
+		skip("workflow", err)
+	}
 	// These two search in their own stores.
 	if projectID != "" && by[assistant.MentionError] != nil {
 		list, err := s.mentionErrors(ctx, projectID, envID, by[assistant.MentionError].q, n)
@@ -711,7 +792,7 @@ func (s *Server) registerAssistantMentions() {
 		Q             string   `query:"q" maxLength:"200" doc:"Part of the name. Traces: words in a span's name, or a trace id."`
 		EnvironmentID string   `query:"environmentId" doc:"Services, volumes, variables and function files come from here."`
 		ProjectID     string   `query:"projectId" doc:"The project, when no environment is given."`
-		Kinds         []string `query:"kinds" enum:"service,volume,environment,variable,file,project,metric,query,dashboard,trace,error,monitor" doc:"Only these kinds. Default: every one."`
+		Kinds         []string `query:"kinds" enum:"service,volume,environment,variable,file,project,metric,query,dashboard,trace,error,monitor,workflow" doc:"Only these kinds. Default: every one."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "search-assistant-mentions", Method: http.MethodGet, Path: "/v1/assistant/mentions", Tags: []string{"Assistant"},
 		Summary: "Find what a message to the assistant can mention",

@@ -21,6 +21,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/api"
+	"github.com/lu2000luk/kild/core/assistant"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -506,7 +507,7 @@ func TestWorkflowRights(t *testing.T) {
 	bodies := map[string]any{f.base + "/runs/bulk": map[string]any{"action": "cancel"}, env + "/runs": map[string]any{"workflow": "signup"}, env + "/events": map[string]any{"name": "user.created"},
 		"/v1/services/" + f.res + "/workflows/rotate-token": map[string]any{"confirm": "api"}}
 
-	stranger, _ := f.h.member(f.owner, f.p, "sam@example.com", "")
+	stranger, samID := f.h.member(f.owner, f.p, "sam@example.com", "")
 	for _, u := range []string{f.base, f.base + "/runs", f.base + "/runs/" + id, f.base + "/runs/" + id + "/steps/1"} {
 		stranger.fails(404, "", "GET", u, nil)
 	}
@@ -517,7 +518,7 @@ func TestWorkflowRights(t *testing.T) {
 		t.Fatalf("a stranger's live updates: %+v", ack)
 	}
 
-	viewer, _ := f.h.member(f.owner, f.p, "vera@example.com", domain.ProjectViewer)
+	viewer, veraID := f.h.member(f.owner, f.p, "vera@example.com", domain.ProjectViewer)
 	var r flowRun
 	if viewer.ok("GET", f.base+"/runs/"+id, nil, &r); r.ID != id || r.CanAct {
 		t.Fatalf("a viewer's page: %+v", r)
@@ -528,6 +529,25 @@ func TestWorkflowRights(t *testing.T) {
 	}
 	for _, a := range acts {
 		viewer.fails(403, "", a[0], a[1], bodies[a[1]])
+	}
+
+	// The assistant hears of a mentioned run or workflow what the person may see.
+	var found struct{ Items []assistant.Mention }
+	mentions := "/v1/assistant/mentions?kinds=workflow&q=sign&environmentId=" + f.p.Environment.ID
+	if viewer.ok("GET", mentions, nil, &found); len(found.Items) != 1 || found.Items[0].ID != "signup" || found.Items[0].ResourceID != f.res || found.Items[0].Resource != "api" {
+		t.Fatalf("workflows to mention: %+v", found.Items)
+	}
+	for _, m := range []assistant.Mention{found.Items[0], {Kind: assistant.MentionWorkflow, ID: id, ProjectID: f.p.Project.ID}} {
+		v, err := f.h.api.MentionAs(t.Context(), veraID, m)
+		if err != nil || v.Gone || !strings.HasPrefix(v.Name, "signup") || v.Summary == "" || v.EnvironmentID != f.p.Environment.ID || strings.Contains(v.Summary, flowSecret) {
+			t.Errorf("a viewer's mention of %s: %+v %v", m.ID, v, err)
+		}
+		if v, err := f.h.api.MentionAs(t.Context(), samID, m); err != nil || !v.Gone || v.Summary != "" {
+			t.Errorf("a stranger's mention of %s: %+v %v", m.ID, v, err)
+		}
+	}
+	if v, err := f.h.api.MentionAs(t.Context(), veraID, assistant.Mention{Kind: assistant.MentionWorkflow, ID: "run_nobody_has", ProjectID: f.p.Project.ID}); err != nil || !v.Gone {
+		t.Errorf("a run that is not there: %+v %v", v, err)
 	}
 
 	// A run of another project is not found under this one.

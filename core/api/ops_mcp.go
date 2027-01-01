@@ -45,7 +45,7 @@ var (
 	setMCPEnabled = config.NewBool("mcp.enabled", true, config.GroupOf("MCP"),
 		config.Desc("MCP server", "Kild's API as MCP tools at /mcp, for Claude Code, Claude Desktop and other agents. Callers use a Kild token; its scopes decide what the tools may do."))
 	setMCPGroups = config.NewString("mcp.default_groups",
-		"Projects,Environments,Canvas,Changes,Templates,Deployments,Variables,Observability,Databases,Previews,Activity,Sandboxes,Functions,Coding",
+		"Projects,Environments,Canvas,Changes,Templates,Deployments,Variables,Observability,Databases,Previews,Activity,Sandboxes,Functions,Workflows,Coding",
 		config.GroupOf("MCP"),
 		config.Desc("Default tool groups", "API tags offered as tools when the client does not ask with ?groups= (comma-separated; all: every operation). Fewer tools keep agents focused."))
 	setMCPMaxBody = config.NewInt("mcp.max_body", 1<<20, config.Range(1024, 64<<20), config.UnitOf("B"), config.GroupOf("MCP"), config.IsAdvanced(),

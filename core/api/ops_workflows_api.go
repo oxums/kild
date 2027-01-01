@@ -28,6 +28,22 @@ import (
 	"github.com/lu2000luk/kild/core/workflows"
 )
 
+// The server never reads these: they are settings of the web app.
+var (
+	_ = config.NewInt("ui.workflows.idle_width", 12, obsUI("workflows",
+		config.Desc("Width of a break in a run", "In the steps of a run, a sleep or a long wait takes at most this much of the width, so that the steps around it can be seen. 100: as long as it was."),
+		config.Range(2, 100), config.UnitOf("%"))...)
+	_ = config.NewDuration("ui.workflows.refresh_interval", time.Second, obsUI("workflows",
+		config.Desc("Read the lists again", "While runs change, the lists of workflows and runs are read again at most this often. An open run is always up to date."),
+		config.Range(250, 60_000), config.UnitOf("ms"), config.IsAdvanced())...)
+	_ = config.NewDuration("ui.workflows.clock", time.Second, obsUI("workflows",
+		config.Desc("Move the clocks", "How often the time of a running step and the time left of a sleep move on."),
+		config.Range(100, 60_000), config.UnitOf("ms"), config.IsAdvanced())...)
+	_ = config.NewDuration("ui.workflows.logs_around", 2*time.Second, obsUI("workflows",
+		config.Desc("Log around a step", "Show logs opens the log this long before the step and ends this long after it."),
+		config.Range(0, 600_000), config.UnitOf("ms"), config.IsAdvanced())...)
+)
+
 // may reports whether the caller may do act in one of the project's environments.
 func (c *issueScope) may(act authz.Action, env string) bool {
 	e := c.envs[env]

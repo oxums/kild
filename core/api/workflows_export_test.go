@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/lu2000luk/kild/core/assistant"
+	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/projdb"
 	"github.com/lu2000luk/kild/core/workflows"
 )
@@ -27,6 +29,16 @@ func (s *Server) DamageWorkflows(ctx context.Context, project, env string) error
 		return errors.New(name + " is not taken for a file of workflows")
 	}
 	return nil
+}
+
+// MentionAs is what a mention becomes when that person sends it.
+func (s *Server) MentionAs(ctx context.Context, userID string, m assistant.Mention) (*assistant.Mention, error) {
+	u, err := s.st.GetUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	p := &auth.Principal{User: u}
+	return s.resolveMentions(context.WithValue(ctx, principalKey{}, p), p, []*assistant.Mention{&m}, false)[0], nil
 }
 
 // SurveyWorkflows is how a start takes in what happened while Kild was off.

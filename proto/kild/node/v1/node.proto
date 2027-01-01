@@ -76,6 +76,9 @@ service NodeAgentService {
   rpc OpenProbe(OpenProbeRequest) returns (stream OpenProbeResponse);
   // Ask that question at another machine's public address, and say what came back.
   rpc DialProbe(DialProbeRequest) returns (DialProbeResponse);
+  // How this machine is off for memory now (D417). The server asks every
+  // memory.pressure.check_interval and decides what to do about it.
+  rpc ReadMemory(ReadMemoryRequest) returns (ReadMemoryResponse);
 }
 
 // NodeFacts is what a machine says about itself. All of it is a claim: shown to
@@ -205,6 +208,62 @@ message HeartbeatResponse {
   int64 certificate_expires_ms = 7;
   string update_error = 8; // why the last Update did not finish
   NodeBuilds builds = 9; // unset: an agent that cannot build for the server yet (D412)
+  Memory memory = 10; // unset: an agent from before D417
+}
+
+// Memory is one reading of a machine's memory, in bytes (/proc/meminfo, PSI and ZFS' arcstats).
+message Memory {
+  uint64 total = 1;
+  uint64 available = 2;
+  uint64 arc = 3; // ZFS' cache, and the least it keeps of it
+  uint64 arc_min = 4;
+  uint64 swap_total = 5; // what this machine may use of it: a container (LXC) can have less than the host
+  uint64 swap_free = 6;
+  uint64 anon = 7; // the programs' own memory that is not in swap
+  double pressure_some = 8; // avg10, percent
+  double pressure_full = 9;
+  bool psi = 10; // the kernel has pressure stall information
+}
+
+message ReadMemoryRequest {
+  bool swap = 1; // also what the swap is made of
+  bool stuck = 2; // also how much memory may not go there, which looks at every cgroup
+  uint32 programs = 3; // also this many programs with the most memory
+}
+
+message ReadMemoryResponse {
+  Memory memory = 1;
+  Swap swap = 2;
+  uint64 stuck = 3;
+  repeated Program programs = 4; // the biggest first
+}
+
+// Swap is what a machine's swap is made of (/proc/swaps and /sys/class/block).
+message Swap {
+  repeated SwapArea areas = 1;
+  bool zswap = 2; // compressed in memory first
+  uint32 swappiness = 3;
+  string root_fs = 4; // the filesystem of /, for the command that makes a swap file: "ext4"
+  uint64 root_free = 5;
+  string container = 6; // "lxc", "wsl": who gives this machine its swap; empty: nobody else
+}
+
+message SwapArea {
+  string name = 1; // "/dev/zram0", "/swapfile"
+  string kind = 2; // partition, file, zram
+  uint64 size = 3;
+  uint64 used = 4;
+  int32 priority = 5;
+  string device = 6; // nvme, ssd, hdd, card, network, virtual, memory; empty: unknown
+  bool encrypted = 7;
+  bool zfs = 8; // on a ZFS volume, where the kernel can lock up
+}
+
+message Program {
+  uint32 pid = 1;
+  string name = 2;
+  uint64 bytes = 3;
+  string cgroup = 4;
 }
 
 // NodeBuilds is whether this machine can build for the server.

@@ -389,7 +389,8 @@ func (s *Service) alive(m *member, t *tunnel, h *nodev1.HeartbeatResponse) {
 // UsageOf is a heartbeat's numbers, made sane.
 func UsageOf(h *nodev1.HeartbeatResponse) *Usage {
 	const most = math.MaxInt64 // readers count bytes in signed numbers
-	return &Usage{CPUCores: finite(h.CpuCores), Load: finite(h.Load), MemoryTotal: min(h.MemoryTotal, most), MemoryAvailable: min(h.MemoryAvailable, h.MemoryTotal, most),
+	m := link.ReadingOf(h.Memory)
+	return &Usage{SwapTotal: m.SwapTotalBytes, SwapFree: m.SwapFreeBytes, CPUCores: finite(h.CpuCores), Load: finite(h.Load), MemoryTotal: min(h.MemoryTotal, most), MemoryAvailable: min(h.MemoryAvailable, h.MemoryTotal, most),
 		DiskTotal: min(h.DiskTotal, most), DiskFree: min(h.DiskFree, h.DiskTotal, most)}
 }
 

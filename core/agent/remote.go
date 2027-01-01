@@ -24,6 +24,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/telemetry"
 	"github.com/lu2000luk/kild/core/update"
@@ -828,5 +829,26 @@ func usage(dir string) *nodev1.HeartbeatResponse {
 		_, _ = fmt.Sscan(string(b), &res.Load)
 	}
 	res.DiskTotal, res.DiskFree = disk(dir)
+	if h, err := hostmem.Read("/proc"); err == nil {
+		res.Memory = link.MemoryOf(h)
+	}
 	return res
+}
+
+// ReadMemory says how this machine is off for memory. The server asks often, and decides (core/deploy).
+func (n *nodeService) ReadMemory(_ context.Context, req *connect.Request[nodev1.ReadMemoryRequest]) (*connect.Response[nodev1.ReadMemoryResponse], error) {
+	a, err := LookAtMemory(hostmem.Ask{Swap: req.Msg.Swap, Stuck: req.Msg.Stuck, Programs: int(min(req.Msg.Programs, 100))})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	return connect.NewResponse(link.AnswerOf(a)), nil
+}
+
+// LookAtMemory is hostmem.Look, with how much room there is for a swap file.
+func LookAtMemory(q hostmem.Ask) (hostmem.Answer, error) {
+	a, err := hostmem.Look(q)
+	if a.Swap != nil {
+		_, a.Swap.RootFree = disk("/")
+	}
+	return a, err
 }

@@ -60,6 +60,7 @@ type Node struct {
 	PublicAddresses []string `json:"publicAddresses,omitempty" doc:"Where visitors reach it, when that is not where its connection comes from."`
 	CarriesPorts    bool     `json:"carriesPorts" doc:"TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds."`
 	PortName        string   `json:"portName,omitempty" doc:"The name people connect to those ports by."`
+	Swap            string   `json:"swap,omitempty" enum:"kild,system" doc:"Who manages its swap, as somebody picked. Missing: nobody did, so memory.swap.manage counts."`
 	Facts
 	Address      string        `json:"address,omitempty" doc:"Where its connection comes from. Over HTTP that is what the proxies in between say, and missing when they say nothing."`
 	Via          string        `json:"via,omitempty" enum:"tcp,http,tailscale" doc:"How it connects, as somebody picked. http is slower and works without an open port."`
@@ -204,7 +205,7 @@ func (s *Service) view(m *member) Node {
 	r := &m.rec
 	state, detail := s.status(m)
 	builds := m.buildCheck()
-	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Role: r.role(), Builds: &builds, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, CarriesPorts: r.carries(), PortName: r.PortName, Facts: r.Facts, Address: r.Address, Via: r.via(), Direct: r.Direct, Blocked: s.blockedNow(m), Closed: s.closed(r),
+	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Role: r.role(), Builds: &builds, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, CarriesPorts: r.carries(), PortName: r.PortName, Swap: r.Swap, Facts: r.Facts, Address: r.Address, Via: r.via(), Direct: r.Direct, Blocked: s.blockedNow(m), Closed: s.closed(r),
 		JoinedAt: &r.JoinedAt, Certificate: &r.Expires, Cordoned: r.Cordoned, Usage: m.usage, Stale: !s.connected(m),
 		UpdateFailed: m.updateErr, Updating: !m.updating.IsZero() && s.now().Sub(m.updating) < dur(s.cfg, SetUpdateTimeout) && m.updateErr == "",
 		Checks: append([]Check{}, m.checks...), Checking: m.checking, Steps: s.steps(m), Warnings: []string{}, Work: []Work{}}
@@ -480,13 +481,14 @@ type Serving struct {
 	Addresses    *[]string
 	CarriesPorts *bool
 	PortName     *string
+	Swap         *string // "kild", "system"; "default": what memory.swap.manage says
 }
 
 // hostRE is a name with at least one dot, as DNS has it.
 var hostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // SetServing changes which region a node counts for, whether it serves public
-// traffic, and whether and by which name it carries ports of services.
+// traffic, whether and by which name it carries ports of services, and who manages its swap.
 func (s *Service) SetServing(ctx context.Context, ref string, v Serving) error {
 	m, err := s.find(ref)
 	if err != nil {
@@ -523,6 +525,9 @@ func (s *Service) SetServing(ctx context.Context, ref string, v Serving) error {
 		}
 		if v.Public != nil {
 			r.Public = *v.Public
+		}
+		if v.Swap != nil {
+			r.Swap = strings.TrimPrefix(*v.Swap, "default")
 		}
 		if v.Addresses != nil {
 			r.PublicAddrs = slices.Clone(*v.Addresses)

@@ -268,6 +268,7 @@ type machine struct {
 	noBuilds atomic.Bool // it was told that it builds nothing
 
 	goOver atomic.Pointer[func(*nodev1.SetViaRequest) error] // told to connect another way; nil: it knows only one
+	memory atomic.Pointer[func(*nodev1.ReadMemoryRequest) (*connect.Response[nodev1.ReadMemoryResponse], error)]
 }
 
 func (r *rig) machine(boot string) *machine {
@@ -411,6 +412,13 @@ func (p pulse) Heartbeat(ctx context.Context, req *connect.Request[nodev1.Heartb
 		p.m.builds.Store(b)
 	}
 	return connect.NewResponse(&nodev1.HeartbeatResponse{CpuCores: 4, MemoryTotal: 8 << 30, MemoryAvailable: 6 << 30, DiskTotal: 100 << 30, DiskFree: 90 << 30, Builds: p.m.builds.Load()}), nil
+}
+
+func (p pulse) ReadMemory(_ context.Context, req *connect.Request[nodev1.ReadMemoryRequest]) (*connect.Response[nodev1.ReadMemoryResponse], error) {
+	if f := p.m.memory.Load(); f != nil {
+		return (*f)(req.Msg)
+	}
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("this machine is too old to know the question"))
 }
 
 func (p pulse) SetVia(_ context.Context, req *connect.Request[nodev1.SetViaRequest]) (*connect.Response[nodev1.SetViaResponse], error) {

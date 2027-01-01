@@ -104,6 +104,7 @@ type record struct {
 	Carries     *bool     `json:"carriesPorts,omitempty"`    // it may carry ports of services that run elsewhere (D436); nil: unless it only builds
 	PortName    string    `json:"portName,omitempty"`        // the name people connect to those ports by
 	Role        string    `json:"role,omitempty"`            // what it is for (D413); empty: RoleServices
+	Swap        string    `json:"swap,omitempty"`            // who manages its swap (D408); empty: memory.swap.manage
 }
 
 type drain struct {
@@ -200,6 +201,8 @@ type Usage struct {
 	Load            float64 `json:"load" doc:"One minute load average."`
 	MemoryTotal     uint64  `json:"memoryTotal"`
 	MemoryAvailable uint64  `json:"memoryAvailable"`
+	SwapTotal       uint64  `json:"swapTotal" doc:"0: no swap, or an older version of Kild that does not say."`
+	SwapFree        uint64  `json:"swapFree"`
 	DiskTotal       uint64  `json:"diskTotal"`
 	DiskFree        uint64  `json:"diskFree"`
 }

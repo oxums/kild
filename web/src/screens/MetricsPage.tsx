@@ -225,8 +225,9 @@ export function MetricsPage({
           ))}
         </div>
       )}
-      {tab !== "dashboards" && <LogExplorer resources={resources} />}
-      {tab !== "dashboards" && <SizingSection envId={envId} focus={focus} onFocused={onFocused} />}
+      {/* With the charts above them: earlier they would say "No logs yet" and then jump down. */}
+      {tab !== "dashboards" && !isPending && <LogExplorer resources={resources} />}
+      {tab !== "dashboards" && !isPending && <SizingSection envId={envId} focus={focus} onFocused={onFocused} />}
     </div>
   );
 }

@@ -272,23 +272,22 @@ func yarnLocal(root fs.FS, dir string) bool {
 	if strings.Count(dir, "/") != 1 {
 		return false
 	}
-	for _, at := range []string{"/node_modules/*/", "/node_modules/@*/*/"} {
-		for _, p := range glob(root, dir+at+".yarn-metadata.json") {
-			b, err := readSmall(root, p)
-			var m struct {
-				Remote struct{ Type, Reference, Resolved string }
-			}
-			if err != nil || json.Unmarshal(b, &m) != nil {
-				return true
-			}
-			from := m.Remote.Reference
-			if from == "" {
-				from = m.Remote.Resolved
-			}
-			return m.Remote.Type != "tarball" || !ofRegistry.MatchString(from)
-		}
+	about := slices.Concat(glob(root, dir+"/node_modules/*/.yarn-metadata.json"), glob(root, dir+"/node_modules/@*/*/.yarn-metadata.json"))
+	if len(about) != 1 {
+		return true
 	}
-	return true
+	b, err := readSmall(root, about[0])
+	var m struct {
+		Remote struct{ Type, Reference, Resolved string }
+	}
+	if err != nil || json.Unmarshal(b, &m) != nil {
+		return true
+	}
+	from := m.Remote.Reference
+	if from == "" {
+		from = m.Remote.Resolved
+	}
+	return m.Remote.Type != "tarball" || !ofRegistry.MatchString(from)
 }
 
 func glob(root fs.FS, pattern string) []string {
@@ -628,7 +627,9 @@ func changeable(d []byte) bool {
 			continue
 		}
 		for _, p := range strings.Fields(from) {
-			if !strings.Contains(p, "/registry/src/") && !strings.Contains(p, "/git/checkouts/") && !(strings.Contains(p, "/build/") && strings.Contains(p, "/out/")) {
+			fetched := strings.Contains(p, "/registry/src/") || strings.Contains(p, "/git/checkouts/")
+			built := strings.Contains(p, "/build/") && strings.Contains(p, "/out/")
+			if !fetched && !built {
 				return true
 			}
 		}

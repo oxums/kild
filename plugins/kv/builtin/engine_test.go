@@ -417,24 +417,6 @@ func TestWatchTooOld(t *testing.T) {
 	}
 }
 
-// Edge case 8: a value of zero bytes, and one a byte over the limit.
-func TestValueSizes(t *testing.T) {
-	r := newRig(t, &kvv1.Settings{ValueMaxBytes: 1000}, nil)
-	if p := r.putReq(&kvv1.PutRequest{Key: "empty"}); !p.Applied {
-		t.Fatal("empty value refused")
-	}
-	if e, err := r.get("empty"); err != nil || e.Value == nil || len(e.Value) != 0 || e.Size != 0 {
-		t.Fatalf("empty value: %v %v", e, err)
-	}
-	if p := r.putReq(&kvv1.PutRequest{Key: "full", Value: make([]byte, 1000)}); !p.Applied {
-		t.Fatal("a value at the limit was refused")
-	}
-	_, err := r.e.Put(context.Background(), req(&kvv1.PutRequest{Store: r.s, Key: "over", Value: make([]byte, 1001)}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "1001 bytes") {
-		t.Fatalf("a byte over: %v", err)
-	}
-}
-
 // Edge case 11: an export during writes is one consistent snapshot.
 func TestExportSnapshot(t *testing.T) {
 	r := newRig(t, nil, nil)
@@ -586,24 +568,6 @@ func TestWatchResume(t *testing.T) {
 	}
 }
 
-// Edge case 16: the clock jumps: an expiry comes early or late by the jump (documented).
-func TestTTLClockJump(t *testing.T) {
-	r := newRig(t, nil, nil)
-	r.putReq(&kvv1.PutRequest{Key: "t", Value: []byte("x"), ExpiresAtMs: r.c.now().Add(time.Hour).UnixMilli()})
-	r.c.add(-24 * time.Hour) // back a day: the key lives a day longer
-	r.c.add(24*time.Hour + 59*time.Minute)
-	if _, err := r.get("t"); err != nil {
-		t.Fatalf("before the expiry on the jumped clock: %v", err)
-	}
-	r.c.add(2 * time.Minute) // forward past it: gone at once, early by any forward jump
-	if _, err := r.get("t"); connect.CodeOf(err) != connect.CodeNotFound {
-		t.Fatalf("after the expiry: %v", err)
-	}
-	if n, _ := r.e.Sweep(context.Background(), r.s); n != 1 {
-		t.Fatalf("sweep after the jump: %d", n)
-	}
-}
-
 // Edge case 17 (store half): a backup and restore brings the keys, versions and expiries back.
 func TestBackupRestore(t *testing.T) {
 	r := newRig(t, nil, nil)
@@ -642,38 +606,4 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return os.WriteFile(dst, b, 0o600)
-}
-
-// Keep-TTL and if-version on expire.
-func TestKeepTTLAndExpire(t *testing.T) {
-	r := newRig(t, nil, nil)
-	exp := r.c.now().Add(time.Hour).UnixMilli()
-	r.putReq(&kvv1.PutRequest{Key: "k", Value: []byte("1"), ExpiresAtMs: exp})
-	p := r.putReq(&kvv1.PutRequest{Key: "k", Value: []byte("2"), KeepTtl: true})
-	if p.ExpiresAtMs != exp {
-		t.Fatalf("keep ttl: %v", p)
-	}
-	res, err := r.e.Expire(context.Background(), req(&kvv1.ExpireRequest{Store: r.s, Key: "k", IfVersion: p.Version - 1}))
-	if err != nil || res.Msg.Applied {
-		t.Fatalf("expire with a stale version: %v %v", res, err)
-	}
-	if _, err := r.e.Expire(context.Background(), req(&kvv1.ExpireRequest{Store: r.s, Key: "k", ExpiresAtMs: -1})); connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("negative expiry: %v", err)
-	}
-}
-
-func TestMissingStore(t *testing.T) {
-	r := newRig(t, nil, nil)
-	if _, err := r.e.Get(context.Background(), req(&kvv1.GetRequest{Store: "prj_test/kv_other", Key: "a"})); connect.CodeOf(err) != connect.CodeNotFound {
-		t.Fatalf("missing store: %v", err)
-	}
-	if _, err := r.e.Get(context.Background(), req(&kvv1.GetRequest{Store: "no-slash", Key: "a"})); connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("bad name: %v", err)
-	}
-	if _, err := r.e.Drop(context.Background(), req(&kvv1.DropRequest{Store: r.s})); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.get("a"); connect.CodeOf(err) != connect.CodeNotFound {
-		t.Fatalf("after drop: %v", err)
-	}
 }

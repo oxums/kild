@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +13,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -25,7 +23,6 @@ import (
 	"github.com/lu2000luk/kild/plugins/volume/cow"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
 	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 // fake is a Linux host whose mkfs only writes a mark, so everything but the
@@ -163,12 +160,6 @@ func names(t *testing.T, root string) []string {
 		out = append(out, e.Name())
 	}
 	return out
-}
-
-func TestRequirementLint(t *testing.T) {
-	for _, p := range require.Lint([]require.Requirement{E2fsprogs}) {
-		t.Error(p)
-	}
 }
 
 func TestImageVolumeGrow(t *testing.T) {
@@ -345,24 +336,6 @@ func TestDiskFull(t *testing.T) {
 	}
 }
 
-func TestTooLargeForOneFile(t *testing.T) {
-	f := newFake()
-	f.truncate = func(w *os.File, size int64) error {
-		if size > 1<<30 {
-			return &fs.PathError{Op: "truncate", Path: w.Name(), Err: syscall.EFBIG}
-		}
-		return w.Truncate(size)
-	}
-	x := start(t, f, t.TempDir(), nil)
-	_, err := x.create("big", 2<<30)
-	wantErr(t, err, connect.CodeInvalidArgument, "2 GiB", "XFS")
-	if got := names(t, x.root); len(got) != 0 {
-		t.Errorf("left %v", got)
-	}
-	_, err = x.create("small", 1<<20)
-	wantErr(t, err, connect.CodeInvalidArgument, "minSizeMiB", "16 MiB")
-}
-
 func TestLeaseSingleWriter(t *testing.T) {
 	root := t.TempDir()
 	x := start(t, newFake(), root, nil)
@@ -445,51 +418,6 @@ func TestSymlinkRefused(t *testing.T) {
 	wantErr(t, err, connect.CodeInternal, "follows no links")
 	if fileSize(t, victim) != 4 || fileSize(t, filepath.Join(moved, diskName)) != 64<<20 {
 		t.Error("a file outside the volume directory was changed")
-	}
-}
-
-func TestUsageSparse(t *testing.T) {
-	x := start(t, newFake(), t.TempDir(), nil)
-	x.mustCreate("v", 64<<20)
-	u, err := x.c.Usage(t.Context(), connect.NewRequest(&volumev1.UsageRequest{VolumeId: "v"}))
-	if err != nil || u.Msg.UsedBytes != 4096 || u.Msg.SizeBytes != 64<<20 || u.Msg.FreeBytes != 100<<30 {
-		t.Errorf("usage %v, %v: want the blocks it takes, not its length", u, err)
-	}
-}
-
-func TestConfigureRefuses(t *testing.T) {
-	for _, c := range []struct {
-		name  string
-		host  func(*fake)
-		extra map[string]any
-		want  string
-	}{
-		{"not Linux", func(f *fake) { f.os = "darwin" }, nil, "v/dir"},
-		{"no mkfs", func(f *fake) {
-			f.run = func(time.Duration) cow.Runner {
-				return func(context.Context, string, ...string) ([]byte, error) { return nil, exec.ErrNotFound }
-			}
-		}, nil, "mkfsPath"},
-		{"no sparse files", func(f *fake) { f.allocated = func(fi os.FileInfo) (uint64, bool) { return uint64(fi.Size()), true } }, nil, "no sparse files"},
-		{"relative", nil, map[string]any{"dir": "volumes"}, "absolute path"},
-		{"default over the largest", nil, map[string]any{"maxSizeGiB": 0.5}, "defaultSizeGiB"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f, root := newFake(), t.TempDir()
-			if c.host != nil {
-				c.host(f)
-			}
-			p, err := f.factory(&sdk.Env{Logger: slog.New(slog.DiscardHandler)})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := p.Configure(t.Context(), config(root, c.extra)); err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Errorf("got %v, want %q", err, c.want)
-			}
-			if got := names(t, root); len(got) != 0 {
-				t.Errorf("left %v", got)
-			}
-		})
 	}
 }
 

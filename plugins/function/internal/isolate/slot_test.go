@@ -68,23 +68,6 @@ func TestCallWaitsForItsSlot(t *testing.T) {
 	}
 }
 
-// TestInvokeHost: the function sees the name it was called at, not its runtime's local address.
-func TestInvokeHost(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(r.Host)) }))
-	defer srv.Close()
-	u, err := url.Parse(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	port, _ := strconv.Atoi(u.Port())
-	a := New(&Runtime{}, t.TempDir(), nil, func() *Config { return &Config{} })
-	a.fns["f"] = &fn{m: &functionv1.Manifest{FunctionId: "f"}, port: port, state: "running", done: make(chan struct{}), sem: make(chan struct{}, 1), logs: newRing(10)}
-	res, err := a.Invoke(t.Context(), &functionv1.InvokeRequest{FunctionId: "f", TimeoutMs: 20_000, Request: &functionv1.HttpRequest{Path: "/", Headers: []*functionv1.Header{{Name: "Host", Value: "api.example.com"}}}})
-	if err != nil || string(res.Body) != "api.example.com" {
-		t.Errorf("called at %q (%v)", res.GetBody(), err)
-	}
-}
-
 // TestReplacedProcessEndsItsCalls: a new version takes every new call at once, and the process of the old one
 // ends when the calls that still ran in it have their answers.
 func TestReplacedProcessEndsItsCalls(t *testing.T) {

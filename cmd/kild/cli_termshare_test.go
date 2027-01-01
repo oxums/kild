@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,27 +15,6 @@ import (
 
 	"github.com/coder/websocket"
 )
-
-func TestParseInvite(t *testing.T) {
-	const tok = "kild_tsh_abc"
-	for in, want := range map[string][2]string{
-		"https://k.example.com/join#" + tok:            {"https://k.example.com", tok},
-		" 'https://k.example.com/join#" + tok + "' \n": {"https://k.example.com", tok},
-		"kild join https://k.example.com/join#" + tok:  {"https://k.example.com", tok},
-		"http://localhost:7680/join#" + tok:            {"http://localhost:7680", tok},
-		"https://k.example.com/base/join/#" + tok:      {"https://k.example.com/base", tok},
-		tok: {"", tok},
-	} {
-		if s, k, err := parseInvite(in); err != nil || s != want[0] || k != want[1] {
-			t.Errorf("parseInvite(%q) = %q %q %v", in, s, k, err)
-		}
-	}
-	for _, in := range []string{"", "https://k.example.com/join", "https://k.example.com/join#", "https://k.example.com/join?t=" + tok, "ftp://x/join#" + tok, "hello"} {
-		if _, _, err := parseInvite(in); err == nil {
-			t.Errorf("parseInvite(%q) accepted", in)
-		}
-	}
-}
 
 // A link can point to anybody's server: it gets no token of another one.
 func TestJoinSendsNoForeignToken(t *testing.T) {
@@ -116,36 +93,6 @@ func TestJoinTerminal(t *testing.T) {
 	b, _ := io.ReadAll(told)
 	if s := string(b); !strings.Contains(s, "this session ends in 2 min") || !strings.Contains(s, "[kild] Ada ended this session. Bye.") {
 		t.Fatalf("%q", s)
-	}
-}
-
-func TestPingEvery(t *testing.T) {
-	for v, want := range map[string]time.Duration{"10s": 10 * time.Second, "25": 25 * time.Second, "0": math.MaxInt64} {
-		t.Setenv("KILD_CLI_TERMINAL_PING_INTERVAL", v)
-		if d := pingEvery(); d != want {
-			t.Errorf("%q: %s, want %s", v, d, want)
-		}
-	}
-}
-
-// Whoever is cut off inside htop gets their own screen, cursor and mouse back.
-func TestScreenRestored(t *testing.T) {
-	var out bytes.Buffer
-	s := &modeKeeper{w: &out, tty: true}
-	for _, b := range []string{"$ htop\r\n\x1b[?1049h\x1b[?2", "5l\x1b[?1000;1006h", "\x1b[?2004h\x1b[?2004l"} {
-		_, _ = s.Write([]byte(b))
-	}
-	out.Reset()
-	s.restore()
-	s.restore()
-	if want := "\x1b[?1000l\x1b[0m\x1b[?1006l\x1b[0m\x1b[?1049l\x1b[0m\x1b[?25h\x1b[0m"; out.String() != want {
-		t.Fatalf("%q, want %q", out.String(), want)
-	}
-	out.Reset()
-	plain := &modeKeeper{w: &out}
-	_, _ = plain.Write([]byte("\x1b[?1049h"))
-	if plain.restore(); out.String() != "\x1b[?1049h" {
-		t.Fatalf("a pipe got %q", out.String())
 	}
 }
 

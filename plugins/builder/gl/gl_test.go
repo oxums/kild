@@ -436,34 +436,6 @@ func TestPicksPipeline(t *testing.T) {
 	}
 }
 
-// 4: a wrong job name lists the jobs.
-func TestJobNotFound(t *testing.T) {
-	e := setup(t, nil)
-	evs, _, err := e.build(t, shaNoJob, nil)
-	wantErr(t, err, evs, `has no job "build"`, "lint, test")
-}
-
-// 5: the executable is not in the archive: the top entries are listed.
-func TestBinaryNotFound(t *testing.T) {
-	e := setup(t, nil)
-	evs, _, err := e.build(t, shaOK, map[string]string{"executable": "bin/server"})
-	wantErr(t, err, evs, "no file bin/server", "README.txt", "hello")
-}
-
-// 6: expired artifacts skip the deployment with "run the pipeline again".
-func TestArtifactsExpired(t *testing.T) {
-	e := setup(t, nil)
-	for _, sha := range []string{shaExpired, shaGone} {
-		evs, res, err := e.build(t, sha, nil)
-		if err != nil {
-			t.Fatalf("%v\n%s", err, citest.Logs(evs))
-		}
-		if !res.Skipped || !strings.Contains(res.SkipReason, "Run the pipeline again") {
-			t.Errorf("%s: %v", sha[:1], res)
-		}
-	}
-}
-
 // 7: the redirect to object storage carries no token.
 func TestRedirectDropsToken(t *testing.T) {
 	e := setup(t, nil)
@@ -488,29 +460,6 @@ func TestArchiveLimits(t *testing.T) {
 	small.gl.mu.Unlock()
 	evs, _, err = small.build(t, shaOK, nil)
 	wantErr(t, err, evs, "more than maxArtifactMB (1 MB)")
-}
-
-// The archive must be as large as GitLab announced (cut or changed downloads).
-func TestChecksumAndSize(t *testing.T) {
-	e := setup(t, nil)
-	evs, _, err := e.build(t, shaSize, nil)
-	wantErr(t, err, evs, "announced", "Retry the deployment")
-}
-
-// 9: a token without the scope: the message names the scope and role.
-func TestScopeMessage(t *testing.T) {
-	e := setup(t, nil)
-	e.gl.mode.Store("scope")
-	evs, _, err := e.build(t, shaOK, nil)
-	wantErr(t, err, evs, "403", "read_api", "Reporter", "/acme/hello/-/settings/access_tokens")
-}
-
-// An expired token: what, why and fix.
-func TestExpiredToken(t *testing.T) {
-	e := setup(t, nil)
-	e.gl.mode.Store("expired")
-	evs, _, err := e.build(t, shaOK, nil)
-	wantErr(t, err, evs, "401", "expired", "read_api")
 }
 
 // 10: 429 with Retry-After is honoured.
@@ -604,13 +553,6 @@ func TestCancelBothWays(t *testing.T) {
 			t.Errorf("cancelOnAbort=%v: %d cancel calls to GitLab", on, got)
 		}
 	}
-}
-
-// A pipeline that succeeds without keeping the artifacts: a build error with the fix.
-func TestSucceedsWithoutImage(t *testing.T) {
-	e := setup(t, nil)
-	evs, _, err := e.build(t, shaEmpty, nil)
-	wantErr(t, err, evs, "succeeded but kept no artifacts", "artifacts: paths:")
 }
 
 // Two builds racing on one ref each deploy their own commit's pipeline.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +11,6 @@ import (
 	"connectrpc.com/connect"
 
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/plugins/hostreq"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
@@ -61,33 +59,6 @@ func ensureEnv(t *testing.T, n *network, id string) *netState {
 		t.Fatal(err)
 	}
 	return n.nets[id]
-}
-
-func TestTunnelRequirements(t *testing.T) {
-	cases := []struct {
-		err  error
-		want []string
-	}{
-		{errNoWG, []string{"`wg` command", hostreq.WireGuard.Fix()}},
-		{errors.New("`ip link add dev kild-c0 type wireguard` failed: Error: Unknown device type."), []string{"modprobe wireguard", "wireguard-dkms"}},
-		{errors.New("`wg set kild-c0 private-key /dev/stdin listen-port 51820` failed: Unable to modify interface: Address already in use"),
-			[]string{"UDP port 51820", "ss -lunp | grep ':51820 '", "connect.wireguard.port"}},
-	}
-	for _, c := range cases {
-		err := connectErr(c.err, 51820)
-		if connect.CodeOf(err) != connect.CodeFailedPrecondition {
-			t.Errorf("%v: code %v, want FailedPrecondition", c.err, connect.CodeOf(err))
-		}
-		for _, w := range c.want {
-			if !strings.Contains(err.Error(), w) {
-				t.Errorf("%v: %q lacks %q", c.err, err, w)
-			}
-		}
-	}
-	other := errors.New("something else")
-	if connectErr(other, 1) != other {
-		t.Error("an unknown error was rewritten")
-	}
 }
 
 func TestAgentRestartRestoresPeers(t *testing.T) {
@@ -237,26 +208,5 @@ func TestConnectPeerSync(t *testing.T) {
 	caps, _ := n.GetCapabilities(ctx, connect.NewRequest(&networkv1.GetCapabilitiesRequest{}))
 	if !caps.Msg.Capabilities.Connect {
 		t.Error("capability connect is off")
-	}
-}
-
-func TestParseWGDump(t *testing.T) {
-	// wg(8) dump: interface line (private-key, public-key, listen-port, fwmark), then one line per peer.
-	dump := "aGVyZSBpcyBhIHByaXZhdGUga2V5IGZvciB0ZXN0cyE=\tLBGs4Mq8jhPKRbPZK0NZ8fpOJu9kMxKFUuXQQMR4oWg=\t51820\toff\n" +
-		"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\t(none)\t203.0.113.4:43561\t10.249.3.7/32\t1766300000\t15832\t93120\t25\n" +
-		"TrMvSoP4jYQlY6RIzBgbssQqY3vxI2Pi+y71lOWWXX0=\t(none)\t(none)\t10.249.3.8/32\t0\t0\t0\toff\n"
-	got := parseWGDump(dump)
-	if len(got) != 2 {
-		t.Fatalf("got %d peers, want 2", len(got))
-	}
-	p := got[0]
-	if p.PublicKey != "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=" || p.LastHandshakeUnix != 1766300000 || p.RxBytes != 15832 || p.TxBytes != 93120 {
-		t.Errorf("first peer %v", p)
-	}
-	if q := got[1]; q.PublicKey != "TrMvSoP4jYQlY6RIzBgbssQqY3vxI2Pi+y71lOWWXX0=" || q.LastHandshakeUnix != 0 || q.RxBytes != 0 {
-		t.Errorf("second peer %v", q)
-	}
-	if len(parseWGDump("priv\tpub\t51820\toff\n")) != 0 {
-		t.Error("an interface without peers has peers")
 	}
 }

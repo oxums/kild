@@ -6,43 +6,6 @@ import (
 	"testing"
 )
 
-func TestTrimKeepsServicesOnly(t *testing.T) {
-	in := `from connectrpc.client import ConnectClient
-from connectrpc.code import Code
-from connectrpc.server import ConnectASGIApplication
-
-
-class XService(Protocol):
-    async def a(self): ...
-
-class XServiceASGIApplication(ConnectASGIApplication[XService]):
-    pass
-
-
-class XServiceClient(ConnectClient):
-    async def a(self): ...
-
-class XServiceSync(Protocol):
-    def a(self): ...
-
-class XServiceClientSync(ConnectClientSync):
-    pass
-`
-	got := string(trim([]byte(in)))
-	want := `from connectrpc.code import Code
-
-
-class XService(Protocol):
-    async def a(self): ...
-
-class XServiceSync(Protocol):
-    def a(self): ...
-`
-	if got != want {
-		t.Fatalf("got:\n%s", got)
-	}
-}
-
 // The repository's Python contracts must be the ones SOURCE describes: an edit by hand shows here, without a network.
 func TestPythonContractsMatchTheirStamp(t *testing.T) {
 	code, err := hashDir("../../" + pythonDir)

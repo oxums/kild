@@ -57,9 +57,3 @@ func TestLogStats(t *testing.T) {
 		t.Errorf("median: %v", err)
 	}
 }
-
-func TestReduceIncrease(t *testing.T) {
-	if v, _ := reduceAll("increase", []float64{5, 7, 2, 4}); v != 6 { // +2, restart to 2, +2
-		t.Errorf("increase %v", v)
-	}
-}

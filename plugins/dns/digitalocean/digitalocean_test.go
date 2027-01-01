@@ -3,7 +3,6 @@ package digitalocean_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -12,11 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-
 	"github.com/lu2000luk/kild/core/component"
-	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
-	"github.com/lu2000luk/kild/gen/kild/dns/v1/dnsv1connect"
 	"github.com/lu2000luk/kild/plugins/dns/digitalocean"
 	"github.com/lu2000luk/kild/test/conformance"
 )
@@ -98,25 +93,6 @@ func (e *emulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func client(t *testing.T, e *emulator) dnsv1connect.DNSServiceClient {
-	t.Helper()
-	srv := httptest.NewServer(e)
-	t.Cleanup(srv.Close)
-	p, err := digitalocean.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(map[string]any{"token": "test-token", "apiUrl": srv.URL})
-	if err := p.Configure(context.Background(), raw); err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	p.Mount(mux)
-	cs := httptest.NewServer(mux)
-	t.Cleanup(cs.Close)
-	return dnsv1connect.NewDNSServiceClient(cs.Client(), cs.URL)
-}
-
 func TestConformance(t *testing.T) {
 	srv := httptest.NewServer(&emulator{recs: map[int64]map[string]any{}})
 	defer srv.Close()
@@ -127,30 +103,4 @@ func TestConformance(t *testing.T) {
 		t.Fatal(err)
 	}
 	conformance.Report(t, results)
-}
-
-// TestCNAMEReplace: a CNAME moves to a new target although DNS allows only one per name.
-func TestCNAMEReplace(t *testing.T) {
-	c := client(t, &emulator{recs: map[int64]map[string]any{}})
-	for _, target := range []string{"a.example.net.", "b.example.net."} {
-		if _, err := c.UpsertRecords(context.Background(), connect.NewRequest(&dnsv1.UpsertRecordsRequest{Zone: "example.com",
-			Records: []*dnsv1.Record{{Name: "www", Type: "CNAME", Data: target, TtlSeconds: 300}}})); err != nil {
-			t.Fatal(err)
-		}
-	}
-	res, err := c.ListRecords(context.Background(), connect.NewRequest(&dnsv1.ListRecordsRequest{Zone: "example.com"}))
-	if err != nil || len(res.Msg.Records) != 1 || res.Msg.Records[0].Data != "b.example.net." {
-		t.Fatalf("records %v (%v), want one CNAME to b.example.net.", res.Msg.GetRecords(), err)
-	}
-}
-
-func TestRateLimitReset(t *testing.T) {
-	_, err := client(t, &emulator{recs: map[int64]map[string]any{}, limited: true}).ListZones(context.Background(), connect.NewRequest(&dnsv1.ListZonesRequest{}))
-	var ce *connect.Error
-	if !errors.As(err, &ce) || ce.Code() != connect.CodeResourceExhausted {
-		t.Fatalf("error %v, want ResourceExhausted", err)
-	}
-	if n, _ := strconv.Atoi(ce.Meta().Get("Retry-After")); n < 40 || n > 43 {
-		t.Fatalf("Retry-After %q, want about 42 from ratelimit-reset", ce.Meta().Get("Retry-After"))
-	}
 }

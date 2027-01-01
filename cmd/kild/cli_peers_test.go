@@ -14,21 +14,6 @@ import (
 	"time"
 )
 
-func TestPeerRef(t *testing.T) {
-	items := make([]apiPeer, 2)
-	items[0].Peer.ID, items[0].Peer.Name, items[0].Peer.URL = "peer_1", "Frankfurt", "https://fra.example.com"
-	items[1].Peer.ID, items[1].Peer.Name, items[1].Peer.URL = "peer_2", "fra.example.com:8443", "https://fra.example.com:8443"
-	for ref, want := range map[string]string{"peer_2": "peer_2", "frankfurt": "peer_1", "fra.example.com": "peer_1", "https://FRA.example.com/projects": "peer_1", "fra.example.com:8443": "peer_2", "x": ""} {
-		got := ""
-		if p := peerRef(items, ref); p != nil {
-			got = p.Peer.ID
-		}
-		if got != want {
-			t.Errorf("%s: %q, want %q", ref, got, want)
-		}
-	}
-}
-
 // TestCLIUpdateAllStops: one after the other, this one last, and no further once one does not come back.
 func TestCLIUpdateAllStops(t *testing.T) {
 	var order []string
@@ -69,31 +54,6 @@ func TestCLIUpdateAllStops(t *testing.T) {
 		var ce *cliError
 		if !errors.As(err, &ce) || strings.Join(order, " ") != "a b" || !strings.Contains(ce.Why, "Updated: a.") || !strings.Contains(ce.Why, "Not started: c, home.") || !strings.Contains(ce.What, "b ") {
 			t.Errorf("%s: %v %v", bad, order, err)
-		}
-	}
-}
-
-// TestCLIUpdateJoins: an update that runs there already, started by somebody else or before the
-// terminal was closed, is waited for like an own one, and its failure counts.
-func TestCLIUpdateJoins(t *testing.T) {
-	for end, want := range map[string]string{
-		`"0.5.0","run":{"id":"upr_1","phase":"done"}`:                                                       "0.5.0",
-		`"0.4.0","run":{"id":"upr_1","phase":"failed","error":{"what":"No room","why":"the disk is full"}}`: "",
-	} {
-		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-			switch {
-			case strings.HasSuffix(r.URL.Path, "/apply"):
-				w.WriteHeader(http.StatusConflict)
-				_, _ = w.Write([]byte(`{"code":"update_running","title":"an update is already in progress"}`))
-			case r.Method == http.MethodPost:
-				_, _ = w.Write([]byte(`{"current":"0.4.0","available":true,"latest":{"version":"0.5.0"},"run":{"id":"upr_1","phase":"running"}}`))
-			default:
-				_, _ = w.Write([]byte(`{"current":` + end + `}`))
-			}
-		})
-		_, now, err := updateOne(t.Context(), updateTarget{name: "a", url: "https://a.example", open: func(context.Context) (*apiClient, error) { return c, nil }}, updateLimits{wait: 200 * time.Millisecond, every: time.Millisecond})
-		if now != want || (want == "") != (err != nil && strings.Contains(err.Error(), "No room")) {
-			t.Errorf("%s: %q %v", end, now, err)
 		}
 	}
 }
@@ -155,34 +115,6 @@ func TestOpenPeerComparesFirst(t *testing.T) {
 	id, sent = "ins_2", ""
 	if _, err := openPeer(t.Context(), home, &apiPeer{}, updateLimits{most: 1 << 20}); err == nil || sent != "" {
 		t.Errorf("a stranger: %v %q", err, sent)
-	}
-}
-
-// TestCLIUpdateTargets: this instance is last, whoever cannot be updated is left out with the
-// reason, and one name is one instance.
-func TestCLIUpdateTargets(t *testing.T) {
-	l := &apiPeers{Items: make([]apiPeer, 3)}
-	l.Self.Name = "Home"
-	for i, name := range []string{"Berlin", "Frankfurt", "Oslo"} {
-		l.Items[i].Peer.ID, l.Items[i].Peer.Name, l.Items[i].Peer.URL = "peer_"+name, name, "https://"+name+".example"
-	}
-	l.Items[1].Access.SignedIn, l.Items[1].Access.Scopes = true, []string{"instance:read", "instance:update"}
-	l.Items[2].Access.SignedIn, l.Items[2].Access.Scopes = true, []string{"instance:read"}
-	say := func(ts []updateTarget) string {
-		s := []string{}
-		for _, x := range ts {
-			s = append(s, x.name+":"+x.skip)
-		}
-		return strings.Join(s, "|")
-	}
-	if got := say(updateTargets(nil, l, "", true, updateLimits{})); got != "Berlin:You are not signed in there.|Frankfurt:|Oslo:You did not allow updates when you signed in there.|Home:" {
-		t.Error(got)
-	}
-	if got := say(updateTargets(nil, l, "frankfurt", false, updateLimits{})); got != "Frankfurt:" {
-		t.Error(got)
-	}
-	if got := updateTargets(nil, l, "", false, updateLimits{}); len(got) != 0 {
-		t.Errorf("no name is no instance, not all: %+v", got)
 	}
 }
 

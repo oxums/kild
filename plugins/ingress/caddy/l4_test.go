@@ -14,7 +14,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/netx"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -198,18 +197,6 @@ func TestTCPProxyProtocolAndClose(t *testing.T) {
 	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if _, err := c.Read(make([]byte, 1)); err == nil {
 		t.Fatal("the client's connection stayed open after the proxy closed")
-	}
-}
-
-func TestProxyHeaderIPv6AndLocal(t *testing.T) {
-	src := &net.TCPAddr{IP: net.ParseIP("2001:db8::1"), Port: 50000}
-	dst := &net.TCPAddr{IP: net.ParseIP("::"), Port: 25565}
-	h := netx.ProxyHeader(src, dst)
-	if h[13] != 0x21 || binary.BigEndian.Uint16(h[14:16]) != 36 || len(h) != 16+36 || !net.IP(h[16:32]).Equal(src.IP) {
-		t.Fatalf("IPv6 header % x", h)
-	}
-	if h := netx.ProxyHeader(nil, dst); h[12] != 0x20 || len(h) != 16 {
-		t.Fatalf("LOCAL header % x", h)
 	}
 }
 

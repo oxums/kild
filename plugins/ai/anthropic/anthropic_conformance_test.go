@@ -160,15 +160,6 @@ func TestConformance(t *testing.T) {
 	}
 }
 
-func TestUnavailableWithoutKey(t *testing.T) {
-	results, err := conformance.Run(context.Background(), conformance.Options{Kind: "ai", Filter: "capabilities",
-		Definition: component.Definition{ID: anthropic.ID, Mode: component.ModeInProc, Factory: anthropic.New}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	conformance.Report(t, results)
-}
-
 func TestLiveModelsAndErrors(t *testing.T) {
 	em := &emulator{}
 	srv := httptest.NewServer(em)

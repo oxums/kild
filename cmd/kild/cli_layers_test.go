@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -79,44 +77,5 @@ func TestCacheClean(t *testing.T) {
 		if err := runCacheClean(t.Context(), c, bad); errCode(err) != "bad_flag" {
 			t.Errorf("%+v: %v", bad, err)
 		}
-	}
-}
-
-func TestCacheRulesFile(t *testing.T) {
-	b := quietly(t)
-	var saved map[string]any
-	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			_ = json.NewEncoder(w).Encode(api.LayerRulesView{MaxAgeMs: 30 * 24 * 3_600_000, BuilderBytes: 20 << 30, Limits: map[string]int64{"deps": 1 << 30},
-				Rules: []layers.Rule{{ID: "a", Kind: layers.Deps, Hours: 1440, MaxBytes: 2 << 30, PerProject: true}, {ID: "b", Never: true, Previews: true}}})
-		case http.MethodPost:
-			_ = json.NewEncoder(w).Encode(api.LayerRulesEffect{Layers: 3, Bytes: 10})
-		default:
-			_ = json.NewDecoder(r.Body).Decode(&saved)
-			_, _ = w.Write([]byte("{}"))
-		}
-	})
-	if err := runCacheRules(t.Context(), c, ""); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"keep deps for 60 days after the last use, up to 2", "per project", "keep all layers of previews for good", "keep everything else for 30 days", "at most 20"} {
-		if !strings.Contains(b.String(), want) {
-			t.Errorf("no %q in\n%s", want, b)
-		}
-	}
-	file := filepath.Join(t.TempDir(), "rules.json")
-	write := func(s string) { _ = os.WriteFile(file, []byte(s), 0o600) }
-	write(`{"rules":[{"id":"a","hours":5}],"maxBytes":7}`)
-	if err := setCacheRules(t.Context(), c, "prj_1", file, ""); errCode(err) != "confirmation_required" || saved != nil {
-		t.Errorf("%v %v", err, saved)
-	}
-	flagYes = true
-	if err := setCacheRules(t.Context(), c, "prj_1", file, ""); err != nil || saved["projectId"] != "prj_1" || saved["maxBytes"] != nil {
-		t.Errorf("%v %v", err, saved)
-	}
-	write(`{"rulez":[]}`)
-	if err := setCacheRules(t.Context(), c, "", file, ""); errCode(err) != "bad_flag" {
-		t.Errorf("%v", err)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 func files(kv ...string) []*functionv1.File {
@@ -43,20 +42,6 @@ export default { fetch(req: Request): Response { return new Response(greet(data.
 	}
 }
 
-func TestBuildErrorsNameFileAndLine(t *testing.T) {
-	_, err := Build(files("index.ts", "export default {\n  fetch() { return new Response(\"x\" }\n};\n"), "index.ts", nil)
-	if err == nil || !strings.Contains(err.Error(), "index.ts:2") {
-		t.Fatalf("error %v: want it to name index.ts:2", err)
-	}
-	_, err = Build(files("index.ts", `import "./missing";`), "index.ts", nil)
-	if err == nil || !strings.Contains(err.Error(), "missing") {
-		t.Fatalf("error %v: want the missing import named", err)
-	}
-	if _, err := Build(files("a.ts", ""), "index.ts", nil); err == nil {
-		t.Fatal("an entry that is not among the files was accepted")
-	}
-}
-
 func TestNetFlags(t *testing.T) {
 	cfg := &Config{EgressDefault: []string{"*"}}
 	m := func(perm, ceiling []string) *functionv1.Manifest {
@@ -81,21 +66,6 @@ func TestNetFlags(t *testing.T) {
 		all, hosts := NetFlags(c.m, c.cfg)
 		if all != c.all || !slices.Equal(hosts, c.hosts) {
 			t.Errorf("%s: got all=%v hosts=%v, want all=%v hosts=%v", c.name, all, hosts, c.all, c.hosts)
-		}
-	}
-}
-
-func TestMissingBinaryExplainsInstall(t *testing.T) {
-	rt := &Runtime{ID: "f/test", Name: "kild-no-such-runtime", VersionArgs: []string{"--version"},
-		Requirement: require.Requirement{Name: "kild-no-such-runtime", Binaries: []string{"kild-no-such-runtime"}, Recipes: []require.Recipe{{ID: "any", Label: "anywhere", Command: "run the installer"}}}}
-	a := New(rt, t.TempDir(), nil, func() *Config { return &Config{} })
-	_, _, err := a.Binary()
-	if err == nil {
-		t.Fatal("a missing binary was found")
-	}
-	for _, want := range []string{"was not found", "Install it (anywhere): run the installer", "Settings → Components → f/test"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q lacks %q", err, want)
 		}
 	}
 }

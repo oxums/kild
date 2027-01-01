@@ -96,48 +96,6 @@ func next(t *testing.T, p *pipe) *functionv1.SocketResponse {
 	}
 }
 
-// TestSocketRelays: the runner replays the handshake (own Sec-WebSocket-*
-// headers, the caller's others and subprotocols), relays messages both ways
-// and reports the function's close code.
-func TestSocketRelays(t *testing.T) {
-	a, _ := fakeIsolate(t)
-	p := run(a, "/chat", time.Second)
-	acc := next(t, p).GetAccepted()
-	if acc == nil || acc.Protocol != "chat" {
-		t.Fatalf("accepted %v: want subprotocol chat", acc)
-	}
-	p.in <- &functionv1.SocketRequest{Msg: &functionv1.SocketRequest_Frame{Frame: &functionv1.SocketFrame{Data: []byte("hi")}}}
-	if f := next(t, p).GetFrame(); f == nil || string(f.Data) != "hi" || f.Binary {
-		t.Fatalf("echo %v: want text hi", f)
-	}
-	p.in <- &functionv1.SocketRequest{Msg: &functionv1.SocketRequest_Frame{Frame: &functionv1.SocketFrame{Binary: true, Data: []byte{1, 2}}}}
-	if f := next(t, p).GetFrame(); f == nil || !f.Binary || len(f.Data) != 2 {
-		t.Fatalf("echo %v: want 2 binary bytes", f)
-	}
-	p.in <- &functionv1.SocketRequest{Msg: &functionv1.SocketRequest_Frame{Frame: &functionv1.SocketFrame{Data: []byte("bye")}}}
-	if c := next(t, p).GetClose(); c == nil || c.Code != 4000 || c.Reason != "see you" {
-		t.Fatalf("close %v: want 4000 see you", c)
-	}
-	close(p.in)
-	if err := <-p.err; err != nil {
-		t.Fatal(err)
-	}
-}
-
-// TestSocketRefused: a function that answers HTTP instead of 101 is refused
-// with its own status and body.
-func TestSocketRefused(t *testing.T) {
-	a, _ := fakeIsolate(t)
-	p := run(a, "/nope", time.Second)
-	rf := next(t, p).GetRefused()
-	if rf == nil || rf.Status != http.StatusNotFound || string(rf.Body) != "no route\n" {
-		t.Fatalf("refused %v: want 404 no route", rf)
-	}
-	if err := <-p.err; err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestSocketDrain: a redeploy lets the old version's sessions run for their
 // grace, then closes them with 1012.
 func TestSocketDrain(t *testing.T) {

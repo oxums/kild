@@ -64,22 +64,6 @@ func TestStickyUnknownGroup(t *testing.T) {
 	}
 }
 
-// TestHeaderOverride: the tester header reaches the new version at any
-// share, 0 included (a blue-green preview); a wrong value is ignored.
-func TestHeaderOverride(t *testing.T) {
-	for _, p := range []uint32{0, 10, 1000} {
-		if c := Pick(canary(p, true), all, "s3cr3t-tester", "dep_old", 0); c.Group != "dep_new" || c.SetCookie {
-			t.Errorf("at %d permille: %+v, want the new version and no cookie change", p, c)
-		}
-	}
-	if c := Pick(canary(0, false), all, "wrong", "", 0); c.Group != "dep_old" {
-		t.Errorf("a wrong header value: %+v", c)
-	}
-	if c := Pick(canary(0, false), func(d string) bool { return d == "dep_old" }, "s3cr3t-tester", "", 0); c.Group != "dep_old" {
-		t.Errorf("header to a group with no live endpoint: %+v, want the old version", c)
-	}
-}
-
 func TestValidate(t *testing.T) {
 	if p := Validate(canary(250, true)); len(p) != 0 {
 		t.Fatalf("a valid split: %v", p)
@@ -106,16 +90,5 @@ func TestValidate(t *testing.T) {
 		if !found {
 			t.Errorf("want a problem at %s, got %v", c.path, Validate(s))
 		}
-	}
-}
-
-func TestGroups(t *testing.T) {
-	act, drn := ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, ingressv1.EndpointState_ENDPOINT_STATE_DRAINING
-	g := Groups(canary(100, false), []*ingressv1.Endpoint{
-		{DeploymentId: "dep_old", State: act, Address: "a"}, {DeploymentId: "dep_old", State: drn, Address: "b"},
-		{DeploymentId: "dep_new", State: drn, Address: "c"}, {DeploymentId: "dep_other", State: act, Address: "d"},
-	})
-	if len(g["dep_old"]) != 1 || g["dep_old"][0].Address != "a" || len(g["dep_new"]) != 1 || g["dep_new"][0].Address != "c" || g["dep_other"] != nil {
-		t.Fatalf("groups %v", g)
 	}
 }

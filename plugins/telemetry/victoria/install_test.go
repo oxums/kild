@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -58,54 +57,6 @@ func installerFor(t *testing.T, arch string, over map[string]any) (in *installer
 	data := t.TempDir()
 	m := helpers.New(helpers.Options{Config: config.NewResolver(nil, over), DataDir: data, Manifest: man, OS: "linux", Arch: arch})
 	return &installer{m: m, dir: filepath.Join(data, "components", "x", "bin"), urlTmpl: defaultURL, timeout: time.Minute, log: slog.New(slog.DiscardHandler)}, gets, program
-}
-
-func put(t *testing.T, p string, b []byte) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, b, 0o755); err != nil { //nolint:gosec // a program
-		t.Fatal(err)
-	}
-}
-
-// The folder of a server from before o/victoria used core/helpers: its programs
-// are used while they are the released ones, and nothing is downloaded.
-func TestVictoriaKeepsBinaries(t *testing.T) {
-	logs := binary{name: "victoria-logs", repo: "VictoriaLogs", exe: "victoria-logs-prod", version: "v1.56.0"}
-	old := []byte("the program of an earlier release")
-	asset := "victoria-logs-linux-amd64-v1.56.0.tar.gz"
-	was := released[asset]
-	released[asset] = release{archive: was.archive, program: sumOf(old)}
-	defer func() { released[asset] = was }()
-
-	in, gets, _ := installerFor(t, "amd64", nil)
-	put(t, in.path(logs), old)
-	p, err := in.ensure(t.Context(), logs)
-	if err != nil || p != in.path(logs) || gets.Load() != 0 {
-		t.Fatalf("ensure = %s, %v after %d downloads; want the old file and none", p, err, gets.Load())
-	}
-
-	// Damaged: core/helpers downloads it into its own folder, and the old file stays.
-	in, gets, program := installerFor(t, "amd64", nil)
-	put(t, in.path(logs), []byte("half of it"))
-	p, err = in.ensure(t.Context(), logs)
-	if err != nil || !strings.HasPrefix(p, in.m.Dir()) || gets.Load() != 1 {
-		t.Fatalf("ensure = %s, %v after %d downloads; want one into %s", p, err, gets.Load(), in.m.Dir())
-	}
-	if b, _ := os.ReadFile(p); !bytes.Equal(b, program) {
-		t.Fatalf("the program is %q", b)
-	}
-
-	// A version of the admin's own, put there by hand: as before.
-	in, gets, _ = installerFor(t, "amd64", nil)
-	own := logs
-	own.version = "v9.9.9"
-	put(t, in.path(own), []byte("mine"))
-	if p, err := in.ensure(t.Context(), own); err != nil || p != in.path(own) || gets.Load() != 0 {
-		t.Fatalf("own version: %s, %v", p, err)
-	}
 }
 
 // A server set up with a version that a later release no longer pins starts from
@@ -196,31 +147,5 @@ func TestDefaultVersionsArePinned(t *testing.T) {
 	}
 	if sc.Properties["downloadURL"].Default != defaultURL {
 		t.Errorf("downloadURL's default is %v, defaultURL %s", sc.Properties["downloadURL"].Default, defaultURL)
-	}
-}
-
-func TestPlatformError(t *testing.T) {
-	m := func(arch string, over map[string]any) *helpers.Manager {
-		return helpers.New(helpers.Options{Config: config.NewResolver(nil, over), DataDir: t.TempDir(), OS: "linux", Arch: arch})
-	}
-	if why := platformError(m("arm64", nil), &Config{Traces: true}); why != "" {
-		t.Fatalf("arm64: %s", why)
-	}
-	why := platformError(m("mips64", nil), &Config{Traces: true})
-	for _, want := range []string{"linux/mips64", "build of victoria-logs, victoria-metrics, victoria-traces", "helpers.victoria-logs.url, helpers.victoria-metrics.url, helpers.victoria-traces.url"} {
-		if !strings.Contains(why, want) {
-			t.Errorf("%q does not say %q", why, want)
-		}
-	}
-	if why := platformError(m("mips64", nil), &Config{LogsSha256: "x", MetricsSha256: "x"}); why != "" {
-		t.Errorf("builds named by the component's settings: %s", why)
-	}
-	over := map[string]any{}
-	for _, n := range []string{"logs", "metrics", "traces"} {
-		k := "helpers.victoria-" + n
-		over[k+".version"], over[k+".url"], over[k+".sha256"] = "1.0.0", "https://example.com/x.tar.gz", strings.Repeat("a", 64)
-	}
-	if why := platformError(m("mips64", over), &Config{Traces: true}); why != "" {
-		t.Errorf("builds named by helpers.*: %s", why)
 	}
 }

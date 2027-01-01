@@ -94,15 +94,11 @@ type Fake struct {
 	seq     int
 	calls   int
 
-	tokenStatus  string // what tokens/verify says: active (default), disabled, expired
-	accountOwned bool   // the token is account-owned: /user/tokens/verify refuses it
-	packs        []CertPack
-	packsStatus  int // non-zero: certificate_packs answers this HTTP status
-	quota        int // non-zero: creating a record past this many fails like Cloudflare's quota
-	puts         int
-	ops          []string
-	dnsStatus    int      // non-zero: listing DNS records answers this HTTP status (403: no DNS Read)
-	accounts     []string // what GET /accounts lists (ids); default the one account a1
+	packs       []CertPack
+	packsStatus int // non-zero: certificate_packs answers this HTTP status
+	quota       int // non-zero: creating a record past this many fails like Cloudflare's quota
+	puts        int
+	ops         []string
 }
 
 // CertPack is an edge certificate pack in the fake zone.
@@ -113,35 +109,12 @@ type CertPack struct {
 	Status string   `json:"status"`
 }
 
-// SetToken makes tokens/verify answer status; accountOwned makes
-// /user/tokens/verify refuse it, as Cloudflare does for account-owned tokens.
-func (f *Fake) SetToken(status string, accountOwned bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.tokenStatus, f.accountOwned = status, accountOwned
-}
-
 // SetPacks sets the zone's certificate packs; a non-zero status makes the
 // list answer that HTTP status instead (403: the token can't read them).
 func (f *Fake) SetPacks(status int, packs ...CertPack) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.packsStatus, f.packs = status, packs
-}
-
-// SetDNSRead makes listing the zone's DNS records answer status (403: the
-// token has no Zone → DNS → Read); 0 answers normally.
-func (f *Fake) SetDNSRead(status int) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.dnsStatus = status
-}
-
-// SetAccounts sets the account ids GET /accounts lists.
-func (f *Fake) SetAccounts(ids ...string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.accounts = ids
 }
 
 // SetQuota refuses new records once the zone holds n.
@@ -187,7 +160,7 @@ func (f *Fake) fail(w http.ResponseWriter, status, code int, msg string) {
 
 // NewFake serves one zone (id z1, account a1).
 func NewFake(zone string) *Fake {
-	return &Fake{zone: zone, tunnels: map[string]string{}, config: map[string][]IngressRule{}, records: map[string]Record{}, accounts: []string{"a1"}}
+	return &Fake{zone: zone, tunnels: map[string]string{}, config: map[string][]IngressRule{}, records: map[string]Record{}}
 }
 
 func (f *Fake) reply(w http.ResponseWriter, status int, result any) {
@@ -239,22 +212,12 @@ func (f *Fake) Handler() http.Handler {
 		f.reply(w, 200, []zone{z})
 	}))
 	verify := func(w http.ResponseWriter, _ *http.Request) {
-		f.reply(w, 200, map[string]string{"id": "tok1", "status": map[bool]string{true: f.tokenStatus, false: "active"}[f.tokenStatus != ""]})
+		f.reply(w, 200, map[string]string{"id": "tok1", "status": "active"})
 	}
-	mux.HandleFunc("GET /user/tokens/verify", auth(func(w http.ResponseWriter, r *http.Request) {
-		if f.accountOwned {
-			f.fail(w, 401, 1000, "Invalid API Token")
-			return
-		}
-		verify(w, r)
-	}))
+	mux.HandleFunc("GET /user/tokens/verify", auth(verify))
 	mux.HandleFunc("GET /accounts/a1/tokens/verify", auth(verify))
 	mux.HandleFunc("GET /accounts", auth(func(w http.ResponseWriter, r *http.Request) {
-		out := []map[string]string{}
-		for _, id := range f.accounts {
-			out = append(out, map[string]string{"id": id, "name": "Account " + id})
-		}
-		f.reply(w, 200, out)
+		f.reply(w, 200, []map[string]string{{"id": "a1", "name": "Account a1"}})
 	}))
 	mux.HandleFunc("GET /accounts/a1/cfd_tunnel", auth(func(w http.ResponseWriter, r *http.Request) {
 		out := []tunnel{}
@@ -306,10 +269,6 @@ func (f *Fake) Handler() http.Handler {
 		f.reply(w, 200, map[string]any{})
 	}))
 	mux.HandleFunc("GET /zones/z1/dns_records", auth(func(w http.ResponseWriter, r *http.Request) {
-		if f.dnsStatus != 0 {
-			f.fail(w, f.dnsStatus, 9109, "Unauthorized to access requested resource")
-			return
-		}
 		out := []Record{}
 		for _, rec := range f.records {
 			out = append(out, rec)

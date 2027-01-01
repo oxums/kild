@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/iotest"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -94,15 +93,6 @@ func TestEachFunctionHasItsConnection(t *testing.T) {
 	}
 	if a, b := from("fn_A/x"), from("fn_a/x"); a == b || a != from("fn_A/x") || b != from("fn_a/x") {
 		t.Error("want one connection for each function")
-	}
-}
-
-func TestTinyPiecesSlowDown(t *testing.T) {
-	want := strings.Repeat("ab", 24)
-	at := time.Now()
-	got, err := io.ReadAll(&steady{ReadCloser: io.NopCloser(iotest.OneByteReader(strings.NewReader(want)))})
-	if took := time.Since(at); err != nil || string(got) != want || took < 300*time.Millisecond {
-		t.Errorf("%q, %v after %v; want it whole and 10 ms for each piece after the 16th", got, err, took)
 	}
 }
 

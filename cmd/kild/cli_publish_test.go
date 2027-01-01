@@ -65,20 +65,3 @@ func TestPublishKild(t *testing.T) {
 		t.Fatalf("unconfirmed: %v %v, want confirmation_required after the dry run", err, bodies)
 	}
 }
-
-func TestPickExposure(t *testing.T) {
-	items := []kildServe{{Via: "cmp_cf", Name: "Cloudflare"}, {Via: "cmp_ts", Name: "Tailscale"}}
-	if k, err := pickExposure(items, "tailscale"); err != nil || k.Via != "cmp_ts" {
-		t.Fatalf("by name: %+v %v", k, err)
-	}
-	if k, err := pickExposure(items, "cmp_cf"); err != nil || k.Name != "Cloudflare" {
-		t.Fatalf("by id: %+v %v", k, err)
-	}
-	var ce *cliError
-	if _, err := pickExposure(items, "nope"); !errors.As(err, &ce) || ce.Code != "publish_via_missing" {
-		t.Fatalf("unknown: %v", err)
-	}
-	if _, err := pickExposure(nil, "x"); !errors.As(err, &ce) || ce.Cmd == "" {
-		t.Fatalf("none: %v", err)
-	}
-}

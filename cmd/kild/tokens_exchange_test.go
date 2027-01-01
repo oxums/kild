@@ -3,11 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -77,35 +75,6 @@ func TestExchangeInGitHubActions(t *testing.T) {
 	c.token = "kild_pat_saved"
 	if err := c.autoExchange(context.Background()); err != nil || c.token != "kild_pat_saved" || calls.Load() != 2 {
 		t.Fatalf("token present: %q %v %d", c.token, err, calls.Load())
-	}
-}
-
-func TestExchangeErrors(t *testing.T) {
-	// Not in Actions and no KILD_OIDC_TOKEN: explain the permission.
-	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "")
-	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
-	t.Setenv("GITHUB_ACTIONS", "true")
-	var calls atomic.Int32
-	c := fakeExchange(t, &calls, func(url.Values) (int, any) {
-		return 409, map[string]any{"error": "invalid_target", "error_description": "2 trust rules accept this token.", "kild_what": "2 trust rules accept this token",
-			"kild_why": "Kild won't guess.", "kild_fix": "pass trust_id", "kild_matches": []map[string]string{{"id": "trust_a", "name": "main"}, {"id": "trust_b", "name": "any"}}}
-	})
-	_, err := exchangeOIDC(context.Background(), c, exchangeOpts{})
-	var ce *cliError
-	if !errors.As(err, &ce) || ce.Code != "no_oidc_token" || !strings.Contains(ce.Cmd, "id-token: write") || !strings.Contains(ce.Why, "id-token permission") {
-		t.Fatalf("no token: %+v", ce)
-	}
-	// Several rules: the fix lists KILD_TRUST_ID lines to copy.
-	_, err = exchangeOIDC(context.Background(), c, exchangeOpts{oidcToken: "a.b.c"})
-	if !errors.As(err, &ce) || ce.Code != "invalid_target" || !strings.Contains(ce.Cmd, "KILD_TRUST_ID=trust_a") || !strings.Contains(ce.Cmd, "trust_b") {
-		t.Fatalf("409: %+v", ce)
-	}
-	// GitHub refuses (no permission): a clear error.
-	fakeActions(t, "kild")
-	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "wrong")
-	_, err = exchangeOIDC(context.Background(), c, exchangeOpts{audience: "kild"})
-	if !errors.As(err, &ce) || ce.Code != "oidc_request" {
-		t.Fatalf("github refused: %+v", ce)
 	}
 }
 

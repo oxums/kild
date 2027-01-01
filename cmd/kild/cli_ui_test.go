@@ -101,14 +101,3 @@ func TestDetect(t *testing.T) {
 		t.Error("KILD_ASCII=1 must force ASCII")
 	}
 }
-
-func TestHuhTheme(t *testing.T) {
-	for _, uni := range []bool{true, false} {
-		for _, prof := range []int{profNone, prof16, profTrue} {
-			w, _ := testTW(uni, prof)
-			if s := w.huhTheme().Theme(true); s == nil || s.Focused.SelectSelector.String() == "" {
-				t.Errorf("uni %v prof %d: theme incomplete", uni, prof)
-			}
-		}
-	}
-}

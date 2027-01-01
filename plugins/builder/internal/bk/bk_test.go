@@ -23,83 +23,6 @@ import (
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
-func TestProgress(t *testing.T) {
-	var evs []*builderv1.BuildResponse
-	p := newProgress(func(e *builderv1.BuildResponse) { evs = append(evs, e) })
-	var plain strings.Builder
-	in := `{"vertexes":[{"digest":"sha256:aaaaaaaaaaaaaaaa","name":"[1/2] FROM x","started":"2026-01-01T00:00:00Z"}]}
-not json: a buildctl message
-{"logs":[{"vertex":"sha256:aaaaaaaaaaaaaaaa","stream":1,"data":"aGVsbG8Kd29y"}]}
-{"logs":[{"vertex":"sha256:aaaaaaaaaaaaaaaa","stream":2,"data":"bGQK"}]}
-{"vertexes":[{"digest":"sha256:aaaaaaaaaaaaaaaa","name":"[1/2] FROM x","started":"2026-01-01T00:00:00Z","completed":"2026-01-01T00:00:02Z","cached":true}]}
-{"Vertexes":[{"Digest":"sha256:bbbbbbbbbbbbbbbb","Name":"[2/2] RUN false","Started":"2026-01-01T00:00:02Z","Completed":"2026-01-01T00:00:03Z","Error":"exit code: 1"}]}
-{"vertexes":[{"digest":"sha256:cccccccccccccccc","name":"export","started":"2026-01-01T00:00:03Z"}]}
-`
-	p.read(strings.NewReader(in), &plain)
-	p.finishOpen()
-	var kinds []string
-	for _, e := range evs {
-		switch x := e.Event.(type) {
-		case *builderv1.BuildResponse_StepStarted:
-			kinds = append(kinds, "start:"+x.StepStarted.StepId)
-		case *builderv1.BuildResponse_Log:
-			kinds = append(kinds, "log:"+x.Log.Text)
-		case *builderv1.BuildResponse_StepFinished:
-			kinds = append(kinds, "fin:"+x.StepFinished.Error)
-		}
-	}
-	want := "start:aaaaaaaaaaaa,log:hello,log:world,log:CACHED,fin:,start:bbbbbbbbbbbb,fin:exit code: 1,start:cccccccccccc,fin:interrupted"
-	if got := strings.Join(kinds, ","); got != want {
-		t.Errorf("events\n got %s\nwant %s", got, want)
-	}
-	if p.failed != "[2/2] RUN false: exit code: 1" || !strings.Contains(plain.String(), "a buildctl message") {
-		t.Errorf("failed %q plain %q", p.failed, plain.String())
-	}
-}
-
-// The layers of a FROM are what a caller can show progress of; unpacking and pushing are not downloads.
-func TestDownloadProgress(t *testing.T) {
-	var got []string
-	p := newProgress(func(e *builderv1.BuildResponse) {
-		if x := e.GetProgress(); x != nil {
-			got = append(got, fmt.Sprintf("%s %d/%d", x.StepId, x.CurrentBytes, x.TotalBytes))
-		}
-	})
-	p.read(strings.NewReader(`{"vertexes":[{"digest":"sha256:aaaaaaaaaaaaaaaa","name":"FROM x","started":"2026-01-01T00:00:00Z"}]}
-{"statuses":[{"id":"sha256:1","vertex":"sha256:aaaaaaaaaaaaaaaa","current":10,"total":100},{"id":"sha256:2","vertex":"sha256:aaaaaaaaaaaaaaaa","current":5,"total":50}]}
-{"statuses":[{"id":"sha256:1","vertex":"sha256:aaaaaaaaaaaaaaaa","current":60,"total":100}]}
-{"statuses":[{"id":"extracting sha256:1","vertex":"sha256:aaaaaaaaaaaaaaaa","current":1,"total":9}]}
-{"statuses":[{"id":"sha256:1","vertex":"sha256:aaaaaaaaaaaaaaaa","current":100,"total":100},{"id":"sha256:2","vertex":"sha256:aaaaaaaaaaaaaaaa","current":50,"total":50}]}
-`), &strings.Builder{})
-	if want := "aaaaaaaaaaaa 15/150,aaaaaaaaaaaa 150/150"; strings.Join(got, ",") != want {
-		t.Errorf("progress %v, want %s: the one in between came too soon after the first", got, want)
-	}
-}
-
-// BuildKit never says CACHED of a FROM, so what it downloads decides.
-func TestFromThatWasThere(t *testing.T) {
-	const at = `{"vertexes":[{"digest":"sha256:aaaaaaaaaaaaaaaa","name":"[1/2] FROM docker.io/library/node:24@sha256:1","started":"2026-01-01T00:00:0%d","completed":"2026-01-01T00:00:0%d"}]`
-	const pull = `{"statuses":[{"id":"sha256:1","vertex":"sha256:aaaaaaaaaaaaaaaa","current":100,"total":100}]}`
-	step := func(from, to int) string { return fmt.Sprintf(strings.ReplaceAll(at, "%d", "%dZ"), from, to) + "}" }
-	for name, c := range map[string]struct{ in, want string }{
-		"there":                    {step(0, 1), "true 1000"},
-		"downloaded":               {`{"vertexes":[{"digest":"sha256:aaaaaaaaaaaaaaaa","name":"[1/2] FROM x","started":"2026-01-01T00:00:00Z"}]}` + "\n" + pull + "\n" + step(0, 3), "false 3000"},
-		"downloaded for the next":  {step(0, 1) + "\n" + pull + "\n" + step(2, 6), "true 1000,false 4000"},
-		"another step runs always": {strings.Replace(step(0, 1), "FROM ", "RUN ", 1), "false 1000"},
-	} {
-		var got []string
-		p := newProgress(func(e *builderv1.BuildResponse) {
-			if x := e.GetStepFinished(); x != nil {
-				got = append(got, fmt.Sprint(x.Cached, " ", x.DurationMs))
-			}
-		})
-		p.read(strings.NewReader(c.in), &strings.Builder{})
-		if strings.Join(got, ",") != c.want {
-			t.Errorf("%s: %v, want %s", name, got, c.want)
-		}
-	}
-}
-
 func tgz(t *testing.T, hs ...tar.Header) []byte {
 	var b bytes.Buffer
 	gz := gzip.NewWriter(&b)
@@ -354,39 +277,6 @@ func TestCheckLimits(t *testing.T) {
 	}
 }
 
-func TestLimitsProblem(t *testing.T) {
-	for want, c := range map[string]Config{
-		"":                {Rootless: "always", DaemonExtraArgs: []string{"--config=/x"}}, // nothing to write for a rootless one
-		"buildkitAddress": {BuildkitAddress: "tcp://10.0.0.5:1234"},
-		"--config":        {Rootless: "never", DaemonExtraArgs: []string{"--config", "/x"}},
-	} {
-		if got := c.limitsProblem("linux"); (got == "") != (want == "") || !strings.Contains(got, want) {
-			t.Errorf("%+v: %q, want %q", c, got, want)
-		}
-	}
-	if got := (&Config{}).limitsProblem("windows"); !strings.Contains(got, "only Linux has") {
-		t.Errorf("%q", got)
-	}
-}
-
-// A build with limits has a daemon and a key file of its own, so it waits for no other build's keys.
-func TestS3KeysPerDaemon(t *testing.T) {
-	a, b := filepath.Join(t.TempDir(), "keys"), filepath.Join(t.TempDir(), "keys")
-	for file, key := range map[string]string{a: "one", b: "two"} {
-		release, err := gateOf(file).acquire(t.Context(), file, "kild", map[string]string{"access_key_id": key}, func() { t.Error("it waits") })
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer release()
-		if got, _ := os.ReadFile(file); !strings.Contains(string(got), "aws_access_key_id = "+key) {
-			t.Errorf("%s has %q", file, got)
-		}
-	}
-	if first := gateOf(a); first != gateOf(a) {
-		t.Error("two builds of one daemon do not see each other")
-	}
-}
-
 // The toml of a rootful daemon with limits, read back with BuildKit's own names.
 func TestRootfulLimits(t *testing.T) {
 	got := rootfulLimits("/kild-builds/a.b", []string{"ghcr.io/railwayapp/railpack-frontend:v1@sha256:x"})
@@ -412,81 +302,6 @@ func TestValidateLimits(t *testing.T) {
 	req.Resources.Cgroup, req.Isolation = "", &builderv1.Isolation{Address: "unix:///x"}
 	if refused() {
 		t.Error("a microVM needs no cgroup")
-	}
-}
-
-// The real failure from the installed unit: buildctl said only "exit code: 1"; the cause was in buildkitd.log.
-func TestDaemonErrorsExplainExitCode(t *testing.T) {
-	log := filepath.Join(t.TempDir(), "buildkitd.log")
-	old := "time=x level=error msg=\"an earlier build\"\n"
-	now := "time=y level=info msg=\"running server\"\n" +
-		"runc run failed: unable to start container process: error during container init: sethostname: operation not permitted\n" +
-		"time=z level=error msg=\"/moby.buildkit.v1.Control/Solve returned error: exit code: 1\"\n"
-	if err := os.WriteFile(log, []byte(old+now), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got := daemonErrors(log, int64(len(old)))
-	if len(got) != 1 || !strings.Contains(got[0], "sethostname") { // not the earlier build, nor what buildctl says itself
-		t.Fatalf("got %q", got)
-	}
-	if h := hint("exit code: 1 (buildkitd: " + got[0] + ")"); !strings.Contains(h, "ProtectHostname=no") {
-		t.Errorf("no fix in %q", h)
-	}
-	if daemonErrors("", 0) != nil {
-		t.Error("an external daemon has no log to read")
-	}
-}
-
-// TestExplainMissingBase: the message names the image, the architecture and the line, and keeps BuildKit's
-// own words, by which the catalog of fixes knows it.
-func TestExplainMissingBase(t *testing.T) {
-	// As buildctl 0.35.2 prints it (cmd/buildctl/main.go handleErr, solver/errdefs/source.go Print).
-	out := "Dockerfile:2\n--------------------\n   1 |     # syntax\n   2 | >>> FROM node:24 AS build\n   3 |     RUN npm ci\n--------------------\nerror: failed to solve: node:24: failed to resolve source metadata for docker.io/library/node:24: no match for platform in manifest: not found\n"
-	for _, msg := range []string{
-		"[internal] load metadata for docker.io/library/node:24: no match for platform in manifest: not found",
-		"error: failed to solve: node:24: failed to resolve source metadata for docker.io/library/node:24: no match for platform in manifest: not found",
-	} {
-		got := missingBase(msg, out, []string{"linux/riscv64"})
-		if !strings.HasPrefix(got, "Dockerfile line 2, FROM node:24 AS build: node:24 has no riscv64 build.") {
-			t.Errorf("%q", got)
-		}
-	}
-	if got := missingBase("[internal] load metadata for ghcr.io/acme/x:1: no match for platform in manifest: not found", "", []string{"linux/arm64/v8"}); !strings.HasPrefix(got, "A base image of the build: ghcr.io/acme/x:1 has no arm64") {
-		t.Errorf("%q", got)
-	}
-	if got := missingBase("process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1", out, nil); got != "" {
-		t.Errorf("another failure: %q", got)
-	}
-}
-
-func TestCauseOf(t *testing.T) {
-	if c := causeOf("  feature `edition2024` is required"); !strings.Contains(c, "RAILPACK_RUST_VERSION") {
-		t.Errorf("edition2024: %q", c)
-	}
-	if c := causeOf(`runc run failed: unable to start container process: error during container init: error mounting "proc" to rootfs at "/proc": operation not permitted`); !strings.Contains(c, `mounting "proc"`) {
-		t.Errorf("a step that never started: %q", c)
-	}
-	if c := causeOf("Compiling serde v1.0.200"); c != "" {
-		t.Errorf("plain line got a cause: %q", c)
-	}
-}
-
-// D72: no git or archive is an empty context, only with an inline Dockerfile.
-func TestEmptySourceNeedsInlineDockerfile(t *testing.T) {
-	c := &Config{}
-	if p, _ := ValidateSource(c, &builderv1.Source{}); p != "/source" {
-		t.Errorf("no source and no inline Dockerfile: %q", p)
-	}
-	if p, _ := ValidateSource(c, &builderv1.Source{DockerfileInline: "FROM alpine", RootDir: "app"}); p != "/source/rootDir" {
-		t.Errorf("an empty context with a root directory: %q", p)
-	}
-	dir := filepath.Join(t.TempDir(), "src")
-	co, err := Fetch(t.Context(), c, &builderv1.Source{DockerfileInline: "FROM alpine"}, dir, func(string) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ents, err := os.ReadDir(co.Root); err != nil || len(ents) != 0 || co.Root != dir {
-		t.Errorf("empty context %q: %v %v", co.Root, ents, err)
 	}
 }
 

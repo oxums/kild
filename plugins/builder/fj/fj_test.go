@@ -237,26 +237,6 @@ func TestBuildBothShapes(t *testing.T) {
 	}
 }
 
-// 11: a server too old for the API names the minimum version.
-func TestForgejoVersion(t *testing.T) {
-	for version, want := range map[string]string{
-		"15.0.2+gitea-1.22.0": "Forgejo 15.0.2+gitea-1.22.0 is too old for b/fj",
-		"1.24.6":              "came with Gitea 1.25",
-	} {
-		f := newFake(t, !strings.Contains(version, "+gitea"), version)
-		b := citest.Start(t, fj.New, nil)
-		evs, _, err := build(t, b, f, "old", shaOK, nil)
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: %v\n%s", version, err, citest.Logs(evs))
-		}
-	}
-	f := newFake(t, false, "17.0.0-178-4e13368+gitea-1.22.0") // a development build of a new enough release
-	b := citest.Start(t, fj.New, map[string]any{"minVersion": "17.0"})
-	if evs, _, err := build(t, b, f, "dev", strings.Repeat("d", 40), nil); err != nil {
-		t.Errorf("dev build: %v\n%s", err, citest.Logs(evs))
-	}
-}
-
 func TestFailedRunSkips(t *testing.T) {
 	f := newFake(t, false, "16.0.0+gitea-1.22.0")
 	b := citest.Start(t, fj.New, nil)

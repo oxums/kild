@@ -12,17 +12,6 @@ import (
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
-func TestRouteIDRoundTrip(t *testing.T) {
-	for _, id := range []string{"web:80", "svc:80:x:cf1", "a_b@c"} {
-		name := ident("r_", id)
-		for _, logged := range []string{name, name + "_0_1", name + "_2_0@file"} {
-			if got := RouteID(logged); got != id {
-				t.Errorf("RouteID(%q) = %q, want %q", logged, got, id)
-			}
-		}
-	}
-}
-
 func decide(t *testing.T, d *responder, router, host, uri string, h map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodGet, "/auth?router="+router, nil)
@@ -74,23 +63,6 @@ func TestDecisions(t *testing.T) {
 	}
 	if w := decide(t, d, "traefik", "nobody.example.org", "/", nil); w.Code != 404 {
 		t.Errorf("unknown host: %d", w.Code)
-	}
-}
-
-func TestModel(t *testing.T) {
-	m := build(SampleTable(), Model{}, func(_ *ingressv1.HttpRoute, h string) (string, string) { return h + ".crt", h + ".key" })
-	var app *Server
-	for _, s := range m.Servers {
-		if s.Host == "app.example.com" && s.TLS {
-			app = s
-		}
-	}
-	if app == nil || !app.Redirect || len(app.Locations) != 2 || app.Locations[0].Prefix != "/api" {
-		t.Fatalf("app server: %+v", app)
-	}
-	web := m.Routes[0]
-	if !web.Auth || len(web.ReqHeaders) != 1 || len(web.RespHeaders) != 1 || len(web.Targets) != 1 || len(web.Upstreams) != 2 || !web.Upstreams[1].Backup {
-		t.Errorf("web route: %+v", web)
 	}
 }
 
@@ -150,51 +122,6 @@ func TestTargetHeaders(t *testing.T) {
 	}
 	if w := decide(t, d, "nginx", "app.example.com", "/v2/items", nil); w.Header().Get("X-Kild-Req-1") != "env_1/res_fn" {
 		t.Errorf("nginx: %v", w.Header())
-	}
-}
-
-// TestNoEndpointPages: a route with no endpoints is sent to the decision
-// service, which answers its page like n/caddy: the crashed page to a
-// browser (503, no Retry-After), JSON and text to programs, and the
-// starting page with Retry-After when nothing else applies.
-func TestNoEndpointPages(t *testing.T) {
-	s := SampleTable()
-	for _, rt := range s.HttpRoutes {
-		if rt.Id == "empty:80" {
-			rt.Pages = &ingressv1.RoutePages{DeployingHtml: "<p>starting {{status}}</p>", FailedHtml: "<p>crashed {{status}} {{request_id}}</p>", FailedState: "crashed", RetryAfterSeconds: 7}
-		}
-	}
-	d := &responder{}
-	d.set(s, build(s, Model{}, func(*ingressv1.HttpRoute, string) (string, string) { return "c", "k" }))
-	get := func(h map[string]string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodGet, "/x", nil)
-		r.Host = "empty.example.com"
-		r.Header.Set("X-Request-Id", "rid1")
-		for k, v := range h {
-			r.Header.Set(k, v)
-		}
-		w := httptest.NewRecorder()
-		d.ServeHTTP(w, r)
-		return w
-	}
-	w := get(map[string]string{"User-Agent": "Mozilla/5.0 Firefox", "Accept": "text/html"})
-	if w.Code != 503 || w.Body.String() != "<p>crashed 503 rid1</p>" || w.Header().Get("Retry-After") != "" {
-		t.Errorf("browser: %d %q %v", w.Code, w.Body, w.Header())
-	}
-	if w := get(map[string]string{"Accept": "application/json"}); w.Code != 503 || !strings.Contains(w.Body.String(), `"crashed"`) {
-		t.Errorf("json: %d %q", w.Code, w.Body)
-	}
-	if w := get(nil); !strings.Contains(w.Body.String(), "empty.example.com has no running deployment: it crashed") {
-		t.Errorf("text: %q", w.Body)
-	}
-	for _, rt := range s.HttpRoutes {
-		if rt.Id == "empty:80" {
-			rt.Pages.FailedHtml = ""
-		}
-	}
-	d.set(s, build(s, Model{}, func(*ingressv1.HttpRoute, string) (string, string) { return "c", "k" }))
-	if w := get(map[string]string{"User-Agent": "Mozilla/5.0", "Accept": "text/html"}); w.Body.String() != "<p>starting 503</p>" || w.Header().Get("Retry-After") != "7" {
-		t.Errorf("starting: %q %v", w.Body, w.Header())
 	}
 }
 

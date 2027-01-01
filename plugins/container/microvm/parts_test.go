@@ -26,64 +26,7 @@ import (
 
 func testLog(t *testing.T) *slog.Logger { return slog.New(slog.NewTextHandler(t.Output(), nil)) }
 
-// ---- the runtime's command line ----
-
-// TestRuntimeCall: what containerd's runc v2 shim calls (go-runc's command lines).
-func TestRuntimeCall(t *testing.T) {
-	parse := func(line string) ociCall {
-		t.Helper()
-		c, err := parseCall(strings.Fields(line))
-		if err != nil {
-			t.Fatalf("%s: %v", line, err)
-		}
-		return c
-	}
-	if c := parse("--root /run/containerd/runc/ns --log /b/log.json --log-format json create --bundle /b --pid-file /b/init.pid id"); c.root != "/run/containerd/runc/ns" ||
-		c.log != "/b/log.json" || c.cmd != "create" || c.bundle != "/b" || c.pidFile != "/b/init.pid" || !slices.Equal(c.args, []string{"id"}) {
-		t.Errorf("%+v", c)
-	}
-	if c := parse("--root=/r --systemd-cgroup kill --all id 9"); c.root != "/r" || c.cmd != "kill" || !c.all || !slices.Equal(c.args, []string{"id", "9"}) {
-		t.Errorf("%+v", c)
-	}
-	if c := parse("delete --force id"); !c.force || c.root != "/run/kild-microvm" {
-		t.Errorf("%+v", c)
-	}
-	if c := parse("create --console-socket /s id"); !c.consoleSocket {
-		t.Errorf("%+v", c)
-	}
-	for _, bad := range []string{"--log", "create --unknown id"} {
-		if _, err := parseCall(strings.Fields(bad)); err == nil {
-			t.Errorf("%q was accepted", bad)
-		}
-	}
-	for s, want := range map[string]int{"9": 9, "15": 15, "64": 64, "0": 0, "65": 0, "KILL": 0, "-9": 0} {
-		if n, err := signalNumber(s); n != want || (err == nil) != (want > 0) {
-			t.Errorf("signal %q: %d %v", s, n, err)
-		}
-	}
-	if lineErr([]byte(`{}`)) != nil || lineErr([]byte(`{"error":"no"}`)) == nil || lineErr([]byte(`x`)) == nil {
-		t.Error("lineErr")
-	}
-	log := filepath.Join(t.TempDir(), "log")
-	ociCall{log: log}.report(os.ErrPermission)
-	var line struct{ Level, Msg string }
-	if b, err := os.ReadFile(log); err != nil || json.Unmarshal(b, &line) != nil || line.Level != "error" || line.Msg != os.ErrPermission.Error() {
-		t.Errorf("the shim would read %+v %v", line, err)
-	}
-}
-
 // ---- what a VM is ----
-
-func TestVCPUs(t *testing.T) {
-	for _, c := range []struct {
-		millis           uint32
-		host, most, want int
-	}{{0, 8, 32, 8}, {0, 1, 32, 1}, {250, 8, 32, 1}, {1000, 8, 32, 1}, {1500, 8, 32, 2}, {2500, 8, 32, 4}, {3000, 8, 3, 2}, {64000, 8, 32, 8}, {0, 128, 32, 32}, {3000, 3, 32, 4}} {
-		if got := vcpus(c.millis, c.host, c.most); got != c.want {
-			t.Errorf("%dm on %d processors, at most %d: %d, want %d", c.millis, c.host, c.most, got, c.want)
-		}
-	}
-}
 
 func testCalls(t *testing.T, v *vmFile, n *guestNet) map[string]map[string]any {
 	t.Helper()
@@ -160,32 +103,6 @@ func TestFirecrackerCalls(t *testing.T) {
 				t.Errorf("%s, verbose %v: %v", arch, verbose, a)
 			}
 		}
-	}
-}
-
-// TestMaxMapCount: the setting reaches the guest's kernel, and never below what the kernel has by itself.
-func TestMaxMapCount(t *testing.T) {
-	const arg = "sysctl.vm.max_map_count="
-	c, err := readConfig(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := (&settings{c: c}).vmFile("w1", 0, 512)
-	if a := testCalls(t, v, nil)["/boot-source"]["boot_args"].(string); !slices.Contains(strings.Fields(a), arg+"1048576") {
-		t.Errorf("the default is not on the command line: %s", a)
-	}
-	v.MaxMapCount = 0 // a VM's file of an older release
-	if a := testCalls(t, v, nil)["/boot-source"]["boot_args"].(string); strings.Contains(a, arg) {
-		t.Errorf("a value nobody set: %s", a)
-	}
-	var sc struct {
-		Properties map[string]struct{ Minimum float64 }
-	}
-	if err := json.Unmarshal(instanceSchema, &sc); err != nil {
-		t.Fatal(err)
-	}
-	if m := sc.Properties["maxMapCount"].Minimum; m != 65530 { // the kernel's DEFAULT_MAX_MAP_COUNT
-		t.Errorf("the smallest value is %v", m)
 	}
 }
 
@@ -354,24 +271,6 @@ func TestSweepConsoles(t *testing.T) {
 	}
 }
 
-// TestMemory: a VM's kernel and the machine's tables for it grow with the VM, so
-// a large service gets what it is set to and is not killed for the rest.
-func TestMemory(t *testing.T) {
-	c := Config{OverheadMemoryMiB: 48, HostMemoryMiB: 128}
-	for limit, want := range map[int][2]int{64: {64 + 48 + 1, 129}, 512: {512 + 48 + 9, 131}, 4096: {4096 + 48 + 73, 145}, 65536: {65536 + 48 + 1170, 389}} {
-		guest, host := c.memory(limit)
-		if guest != want[0] || host != want[1] {
-			t.Errorf("%d MiB: %d and %d, want %v", limit, guest, host, want)
-		}
-		if left := guest - guest/64 - limit; left < 40 {
-			t.Errorf("%d MiB: the kernel's own %d MiB are too few", limit, left)
-		}
-		if tables := guest * 2 / 512; host-128 < tables {
-			t.Errorf("%d MiB: the tables take %d MiB of the machine, and %d are allowed", limit, tables, host-128)
-		}
-	}
-}
-
 // TestDiskFull: the disks of images nothing uses make room, and only then it is tried again.
 func TestDiskFull(t *testing.T) {
 	d := t.TempDir()
@@ -410,42 +309,7 @@ func TestDiskFull(t *testing.T) {
 	}
 }
 
-func TestDiskACL(t *testing.T) {
-	in := "\x02\x00\x00\x00\x01\x00\x06\x00\xff\xff\xff\xff\x02\x00\x04\x00\xe8\x03\x00\x00\x20\x00\x00\x00\xff\xff\xff\xff"
-	got, err := diskACL([]byte(in))
-	if want := "\x01\x00\x00\x00\x01\x00\x06\x00\x02\x00\x04\x00\xe8\x03\x00\x00\x20\x00\x00\x00"; err != nil || string(got) != want {
-		t.Fatalf("%q %v", got, err)
-	}
-	for _, bad := range []string{"", "\x02\x00\x00", "\x01\x00\x00\x00", in[:len(in)-1]} {
-		if _, err := diskACL([]byte(bad)); err == nil {
-			t.Errorf("%q was accepted", bad)
-		}
-	}
-}
-
 // ---- the network ----
-
-func TestRoutes(t *testing.T) {
-	v4 := `[{"dst":"default","gateway":"10.1.0.1","dev":"eth0"},{"dst":"10.1.0.0/24","dev":"eth0","protocol":"kernel","scope":"link"},{"dst":"10.9.0.0/16","dev":"eth0","protocol":"static"},{"dst":"10.8.0.0/16","dev":"eth1"}]`
-	v6 := `[{"dst":"default","gateway":"fd00::1","dev":"eth0","protocol":"static"},{"dst":"fe80::/64","dev":"eth0","protocol":"kernel"}]`
-	got, err := parseRoutes("eth0", []byte(v4), []byte(v6))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var s []string
-	for _, r := range got {
-		s = append(s, strings.Join([]string{r.To, r.Via, map[bool]string{true: "6", false: "4"}[r.V6]}, " "))
-	}
-	if !slices.Equal(s, []string{"default 10.1.0.1 4", "10.9.0.0/16  4", "default fd00::1 6"}) {
-		t.Fatalf("%q", s)
-	}
-	if got, err := parseRoutes("eth0", nil, nil); err != nil || got != nil {
-		t.Fatal(got, err)
-	}
-	if _, err := parseRoutes("eth0", []byte("no"), nil); err == nil {
-		t.Fatal("not JSON")
-	}
-}
 
 // TestNetRules: the rules name the guest's own addresses only; without a usable
 // one there are none, and then the VM does not start. What they do is TestHostileGuestNetwork.

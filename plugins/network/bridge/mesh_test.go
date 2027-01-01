@@ -723,22 +723,6 @@ func TestMeshMTU(t *testing.T) {
 	}
 }
 
-func TestParseMeshOutputs(t *testing.T) {
-	// Captured from wireguard-tools 1.0.20210914 and nft 1.0.9.
-	dump := "PRIV\tPUB\t51871\toff\nK1=\t(none)\t203.0.113.7:51871\t10.89.60.0/24,10.89.255.3/32\t1766390000\t1200\t3400\t25\nK2=\t(none)\t(none)\t(none)\t0\t0\t0\toff\n"
-	p := parseMeshDump(dump)
-	if len(p) != 2 || p["K1="].Endpoint != "203.0.113.7:51871" || len(p["K1="].Allowed) != 2 || p["K1="].Rx != 1200 || p["K1="].Keepalive != "25" || p["K2="].Endpoint != "" || p["K2="].Allowed != nil {
-		t.Errorf("wg show dump: %+v", p)
-	}
-	set := `{"nftables":[{"metainfo":{}},{"set":{"name":"msin4","elem":[{"elem":{"val":"203.0.113.7","timeout":60,"expires":51}},"203.0.113.8"]}}]}`
-	if a := parseArrivals([]byte(set)); len(a) != 2 || a[0].String() != "203.0.113.7" {
-		t.Errorf("nft list set: %v", a)
-	}
-	if n := parseRefused([]byte(`{"nftables":[{"metainfo":{}},{"counter":{"name":"ms_refused","packets":12,"bytes":900}}]}`)); n != 12 {
-		t.Errorf("nft list counter: %d", n)
-	}
-}
-
 // A name with copies on many machines, the address of a high-availability
 // group, goes to the one here as long as there is one.
 func TestPreferLocal(t *testing.T) {

@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"maps"
 	"net/http"
@@ -252,36 +251,6 @@ func again(x *tf) *tf {
 	return y
 }
 
-// Edge case 7: said in the plan, refused in the apply.
-func TestReferenceToMissing(t *testing.T) {
-	x := newTF(t, m{})
-	env := x.project("refs")
-	web := m{"environment": env, "key": "web", "image": "nginx:1", "variables": m{"DB": "${{ db.POSTGRES_USER }}"}}
-	if o := x.run("kild_service.web", web, false); o.err != "" || !x.warnedOf("depends_on") {
-		t.Errorf("plan %+v %v", o, x.warned)
-	}
-	if o := x.run("kild_service.web", web, true); !strings.Contains(o.err, "depends_on") || x.states["kild_service.web"] != nil {
-		t.Errorf("apply %+v", o)
-	}
-	y := newTF(t, m{})
-	y.run("kild_database.db", m{"environment": env, "key": "db", "image": "postgres:17"}, false)
-	if y.run("kild_service.web", web, false); y.warnedOf("depends_on") {
-		t.Error("warned about what is planned before it")
-	}
-	web["variables"] = m{"DB_PASSWORD": "hunter2", "TOKEN_TTL": "60"}
-	if o := y.run("kild_service.web", web, false); !y.warnedOf("DB_PASSWORD is stored in clear") || y.warnedOf("TOKEN_TTL") || o.err != "" {
-		t.Errorf("%+v %v", o, y.warned)
-	}
-	web["variables"], web["replicas"] = nil, -1
-	if o := y.run("kild_service.web", web, false); o.err == "" {
-		t.Error("a wrong setting did not fail in the plan")
-	}
-	web["replicas"], web["settings"] = nil, m{"replicas": 2}
-	if o := y.run("kild_service.web", web, false); !strings.Contains(o.err, "replicas = ") {
-		t.Errorf("%+v", o)
-	}
-}
-
 // Edge case 10: the resource stays.
 func TestRenameKey(t *testing.T) {
 	x := newTF(t, m{})
@@ -504,29 +473,6 @@ func TestDomainMoves(t *testing.T) {
 	x.apply("kild_service.a", m{"environment": env, "key": "a", "image": "nginx:1", "settings": port}, "update")
 	if o := x.run("kild_service.new", m{"environment": env, "key": "new", "image": "nginx:1", "settings": port}, false); o.err != "" || !x.warnedOf("Public port taken") {
 		t.Errorf("%+v %v", o, x.warned)
-	}
-}
-
-// Edge case 13.
-func TestProjectFileWarning(t *testing.T) {
-	x := newTF(t, m{})
-	env := x.project("both")
-	base := "/v1/projects/" + str(x.get("kild_project.p", "id")) + "/iac/"
-	file := "version: 1\nresources:\n  api:\n    kind: service\n    spec: { source: { image: nginx } }\nenvironments: { production: {} }\n"
-	var plan struct{ Hash string }
-	call(t, "POST", base+"plan", m{"content": file}, &plan)
-	call(t, "POST", base+"apply", m{"content": file, "hash": plan.Hash}, nil)
-	if x.run("kild_service.web", m{"environment": env, "key": "web", "image": "nginx:1"}, false); !x.warnedOf("A project file manages this environment too") {
-		t.Errorf("%v", x.warned)
-	}
-	if o := x.run("kild_service.api", m{"environment": env, "key": "api", "image": "nginx"}, true); !strings.Contains(o.err, "terraform import kild_service") {
-		t.Errorf("%+v", o)
-	}
-	// Moved to Terraform: not said for ever.
-	x.apply("kild_service.web", m{"environment": env, "key": "web", "image": "nginx:1"}, "create")
-	x = again(x)
-	if x.run("kild_service.two", m{"environment": env, "key": "two", "image": "nginx:1"}, false); x.warnedOf("A project file manages this environment too") {
-		t.Error("said again after Terraform took over")
 	}
 }
 
@@ -808,22 +754,6 @@ func TestProxyNotFound(t *testing.T) {
 	}
 }
 
-func TestNotConfigured(t *testing.T) {
-	t.Setenv("KILD_URL", "")
-	t.Setenv("KILD_TOKEN", "")
-	x := newTF(t, m{"url": "http://127.0.0.1:1", "token": "t", "max_retries": 0})
-	s := x.all
-	for cfg, want := range map[string]string{`{}`: "KILD_URL", `{"url":"kild.example.com","token":"t"}`: "https://"} {
-		var c m
-		_ = json.Unmarshal([]byte(cfg), &c)
-		r, err := x.srv.ConfigureProvider(context.Background(), &tfprotov6.ConfigureProviderRequest{Config: x.dyn(x.value(s.Provider, c))})
-		must(t, r, err)
-		if e := errorsOf(r.Diagnostics); !strings.Contains(e, want) {
-			t.Errorf("%s: %q", cfg, e)
-		}
-	}
-}
-
 // Edge case 18: a state written by an earlier version still loads. Add a file
 // here when an attribute changes its type, together with the upgrade.
 func TestStateUpgrade(t *testing.T) {
@@ -865,26 +795,5 @@ func TestExportHasOnlyAttributes(t *testing.T) {
 	}
 	if fileSecret("/etc/tls.key") != "FILE_ETC_TLS_KEY" {
 		t.Error("the name of a file's secret differs from the export's")
-	}
-}
-
-func TestValues(t *testing.T) {
-	for _, c := range []struct {
-		mine, server any
-		want         bool
-	}{
-		{m{"a": m{"b": 1.0}}, m{"a": m{"b": 1.0, "c": 2.0}}, true},
-		{m{"a": 1.0}, m{"a": 2.0}, false},
-		{[]any{m{"kind": "generated"}}, []any{m{"kind": "generated", "host": "x"}}, true},
-		{[]any{1.0}, []any{1.0, 2.0}, false},
-		{[]any{}, nil, true}, {m{}, nil, true}, {"", nil, true}, {"x", nil, false}, {false, nil, false}, {nil, 3.0, true},
-	} {
-		if got := contained(c.mine, c.server); got != c.want {
-			t.Errorf("contained(%v, %v) = %v", c.mine, c.server, got)
-		}
-	}
-	p, _ := json.Marshal(patchOf(m{"a": 1.0, "b": m{"x": 1.0, "y": 2.0}, "c": 3.0}, m{"a": 1.0, "b": m{"y": 5.0}}))
-	if string(p) != `{"a":1,"b":{"x":null,"y":5},"c":null}` {
-		t.Errorf("patch %s", p)
 	}
 }

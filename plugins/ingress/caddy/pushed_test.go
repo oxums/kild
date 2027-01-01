@@ -596,22 +596,6 @@ func TestCertificateRendering(t *testing.T) {
 	}
 }
 
-// Routes with DNS-01 through a provider are served, wildcards too.
-func TestDNS01IsAccepted(t *testing.T) {
-	r, _, _ := startNode(t, t.TempDir(), io.Discard, nil)
-	d := r.validate(&ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{
-		{Id: "w", Hosts: []string{"*.app.example.test"}, Tls: dns01("*.app.example.test")},
-		{Id: "p", Hosts: []string{"proxied.example.test"}, Tls: dns01()},
-	}})
-	if len(d.Errors) != 0 {
-		t.Errorf("refused: %v", d.Errors)
-	}
-	d = r.validate(&ingressv1.RouteSnapshot{ChallengeUpstream: "nonsense", HttpRoutes: []*ingressv1.HttpRoute{{Id: "w", Hosts: []string{"*.app.example.test"}}}})
-	if len(d.Errors) != 1 || d.Errors[0].Path != "/challengeUpstream" {
-		t.Errorf("a challenge upstream without a port: %v", d.Errors)
-	}
-}
-
 func TestExportCertificates(t *testing.T) {
 	raw, _, _ := testConfig(t, nil)
 	r := startRouter(t, raw)

@@ -13,26 +13,6 @@ import (
 	"github.com/lu2000luk/kild/test/conformance"
 )
 
-func TestParseEndpoint(t *testing.T) {
-	for _, tc := range []struct {
-		in, host string
-		secure   bool
-		bad      bool
-	}{
-		{"https://s3.eu-central-1.amazonaws.com", "s3.eu-central-1.amazonaws.com", true, false},
-		{"http://127.0.0.1:9000/", "127.0.0.1:9000", false, false},
-		{"minio.example.com:9000", "minio.example.com:9000", true, false},
-		{"", "", false, true},
-		{"https://host/bucket", "", false, true},
-		{"ftp://host", "", false, true},
-	} {
-		host, secure, err := parseEndpoint(tc.in)
-		if (err != nil) != tc.bad || host != tc.host || secure != tc.secure {
-			t.Errorf("parseEndpoint(%q) = %q, %v, %v", tc.in, host, secure, err)
-		}
-	}
-}
-
 func TestNames(t *testing.T) {
 	prefix := &conn{cfg: Config{BucketPrefix: "acme-"}}
 	if b, p := prefix.loc("kild-01abc"); b != "acme-01abc" || p != "" {

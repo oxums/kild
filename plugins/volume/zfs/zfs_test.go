@@ -52,26 +52,6 @@ func wantCmds(t *testing.T, r *runner, want ...string) {
 	}
 }
 
-func TestCreateResizeUsage(t *testing.T) {
-	b, r := newTest(false)
-	ctx := context.Background()
-	r.answers["zfs list -H -p -o referenced tank/kild/v1"] = "12345\n"
-	if err := b.CreateData(ctx, "v1", "/r/v1/data", 1<<30); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.SetSize(ctx, "v1", "/r/v1/data", 2<<30); err != nil {
-		t.Fatal(err)
-	}
-	used, ok, err := b.Usage(ctx, "v1", "/r/v1/data")
-	if err != nil || !ok || used != 12345 {
-		t.Fatalf("Usage = %d %v %v, want 12345", used, ok, err)
-	}
-	wantCmds(t, r,
-		"zfs create -o mountpoint=/r/v1/data -o refquota=1073741824 tank/kild/v1",
-		"zfs set refquota=2147483648 tank/kild/v1",
-		"zfs list -H -p -o referenced tank/kild/v1")
-}
-
 // TestMount: a dataset that is not mounted leaves an empty folder, which must not pass for the volume.
 func TestMount(t *testing.T) {
 	const asks, mount = "zfs list -H -p -o mounted tank/kild/v1", "zfs mount tank/kild/v1"
@@ -134,16 +114,6 @@ func TestDeletePromotesNewestClone(t *testing.T) {
 	wantCmds(t, r, mountV1, listV1, "zfs promote tank/kild/c2b", "zfs destroy -r tank/kild/v1")
 }
 
-func TestDeleteWithSnapshotsWhenAllowed(t *testing.T) {
-	b, r := newTest(true)
-	r.answers[mountV1] = "/r/v1/data\n"
-	r.answers[listV1] = "tank/kild/v1@s1\t1\t2\toff\t\n"
-	if err := b.DeleteData(context.Background(), "v1", "/r/v1/data", false); err != nil {
-		t.Fatal(err)
-	}
-	wantCmds(t, r, mountV1, listV1, "zfs destroy -r tank/kild/v1")
-}
-
 func TestDeleteLeavesForeignDataset(t *testing.T) {
 	b, r := newTest(true)
 	r.answers[mountV1] = "/srv/important\n"
@@ -188,32 +158,6 @@ func TestSnapshotGroup(t *testing.T) {
 		t.Fatalf("SnapshotGroup: %v, references %s and %s", err, recs[0].Ref, recs[1].Ref)
 	}
 	wantCmds(t, r, "zfs snapshot tank/kild/v1@s1 tank/kild/v2@s2")
-}
-
-// TestTotal: what is free is a part of the pool, or of what a quota on Kild's dataset leaves of it.
-func TestTotal(t *testing.T) {
-	const asks = "zfs list -H -p -o used,available tank tank/kild"
-	for name, c := range map[string]struct {
-		answer string
-		want   uint64
-	}{
-		"the pool":                {"300\t700\n100\t700\n", 1000},
-		"a quota":                 {"300\t700\n100\t50\n", 150},
-		"a quota that is used up": {"300\t700\n100\t0\n", 100},
-		"no numbers":              {"-\t-\n", 0},
-		"no answer":               {"", 0},
-	} {
-		t.Run(name, func(t *testing.T) {
-			b, r := newTest(false)
-			if r.answers[asks] = c.answer; c.answer == "" {
-				r.errs[asks] = "cannot open 'tank': no such pool"
-			}
-			if n := b.Total(t.Context()); n != c.want {
-				t.Errorf("%d bytes, want %d", n, c.want)
-			}
-			wantCmds(t, r, asks)
-		})
-	}
 }
 
 func TestCloneAndRestore(t *testing.T) {

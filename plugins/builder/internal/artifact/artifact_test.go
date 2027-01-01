@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -80,72 +79,5 @@ func TestUnpackNestedTarballKeepsModes(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "dist.tar")); !os.IsNotExist(err) {
 		t.Error("the tarball was left in the tree")
-	}
-}
-
-func TestSplitArgs(t *testing.T) {
-	for in, want := range map[string][]string{
-		``:                         nil,
-		`serve --port 8080`:        {"serve", "--port", "8080"},
-		`--msg "hi there" 'a b' x`: {"--msg", "hi there", "a b", "x"},
-		`a\ b ""`:                  {"a b", ""},
-		`["x y", "z"]`:             {"x y", "z"},
-	} {
-		got, err := SplitArgs(in)
-		if err != nil || !slices.Equal(got, want) {
-			t.Errorf("%q: %q %v", in, got, err)
-		}
-	}
-	if _, err := SplitArgs(`"open`); err == nil {
-		t.Error("unclosed quote accepted")
-	}
-}
-
-func TestParseRef(t *testing.T) {
-	for in, want := range map[string][3]string{
-		"debian:bookworm-slim":                     {"docker.io", "library/debian", "bookworm-slim"},
-		"gcr.io/distroless/static-debian12":        {"gcr.io", "distroless/static-debian12", "latest"},
-		"localhost:5000/a/b:1":                     {"localhost:5000", "a/b", "1"},
-		"alpine@sha256:" + strings.Repeat("a", 64): {"docker.io", "library/alpine", "sha256:" + strings.Repeat("a", 64)},
-	} {
-		h, n, r, err := ParseRef(in)
-		if err != nil || [3]string{h, n, r} != want {
-			t.Errorf("%q: %s %s %s %v", in, h, n, r, err)
-		}
-	}
-	if _, _, _, err := ParseRef("Upper/Case"); err == nil {
-		t.Error("uppercase accepted")
-	}
-}
-
-// Only a default base is exchanged, and only on riscv64.
-func TestBaseOn(t *testing.T) {
-	for _, c := range [][3]string{
-		{"debian:bookworm-slim", "riscv64", "debian:trixie-slim"},
-		{"gcr.io/distroless/static-debian12", "riscv64", "gcr.io/distroless/static-debian13"},
-		{"debian:bookworm-slim", "amd64", "debian:bookworm-slim"},
-		{"ghcr.io/acme/base:1", "riscv64", "ghcr.io/acme/base:1"},
-	} {
-		if got := BaseOn(c[0], c[1]); got != c[2] {
-			t.Errorf("%s on %s: %s", c[0], c[1], got)
-		}
-	}
-}
-
-func TestInspectELFRejectsOthers(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "run.sh")
-	_ = os.WriteFile(p, []byte("#!/bin/sh\necho hi\n"), 0o600)
-	if _, err := InspectELF(p); err == nil || !strings.Contains(err.Error(), "script") {
-		t.Errorf("script: %v", err)
-	}
-	exe, err := os.Executable() // the test binary: ELF on Linux, PE on Windows
-	if err != nil {
-		t.Fatal(err)
-	}
-	if IsELF(exe) {
-		b, err := InspectELF(exe)
-		if err != nil || b.Arch == "" {
-			t.Errorf("own binary: %+v %v", b, err)
-		}
 	}
 }

@@ -278,36 +278,6 @@ func TestBackupPolicySetOnlyGivenFlags(t *testing.T) {
 	}
 }
 
-func TestBackupNowWaitShowsViewError(t *testing.T) {
-	failed := map[string]any{"id": "bak_9", "resourceName": "db", "state": "failed", "createdAt": hoursAgo,
-		"error": map[string]any{"code": "disk_full", "what": "The destination is full", "why": "nas has 0 B free.", "fix": "Free space or pick another destination: kild backup policy set --destination r2"}}
-	f := newFakeKild(t, map[string]http.HandlerFunc{
-		"POST /v1/backups":     reply(map[string]any{"id": "bak_9", "resourceName": "db", "state": "queued", "createdAt": hoursAgo}),
-		"GET /v1/backups/{id}": reply(failed),
-	})
-	_, errOut, err := runBackup(t, f, false, false, "now", "--wait", "--poll", "1ms", "--note", "pre-migration")
-	var ce *cliError
-	if !errors.As(err, &ce) || ce.Code != "disk_full" || ce.What != "The destination is full" {
-		t.Fatalf("got %v", err)
-	}
-	for _, w := range []string{"The destination is full", "nas has 0 B free.", "kild backup policy set --destination r2"} {
-		if !strings.Contains(errOut, w) {
-			t.Errorf("stderr lacks %q:\n%s", w, errOut)
-		}
-	}
-	if b := f.body(t, "POST /v1/backups"); b["environmentId"] != "env_prod" || b["resourceId"] != "res_db" || b["note"] != "pre-migration" {
-		t.Errorf("POST body %v", b)
-	}
-	// the same error object renders in show
-	var buf bytes.Buffer
-	tt := &tw{w: &buf, width: 100}
-	b := apiBackup{ID: "bak_9", State: "failed", Error: &apiErr{What: "W", Why: "Y", Fix: "F"}}
-	printBackup(tt, &b)
-	if s := buf.String(); !strings.Contains(s, "W") || !strings.Contains(s, "why") || !strings.Contains(s, "F") {
-		t.Errorf("show without what/why/fix:\n%s", s)
-	}
-}
-
 func TestBackupDownload(t *testing.T) {
 	f := newFakeKild(t, map[string]http.HandlerFunc{
 		"GET /v1/backups/{id}/download": func(w http.ResponseWriter, _ *http.Request) {

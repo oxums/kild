@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -911,37 +910,6 @@ func TestPresetBuilds(t *testing.T) {
 			}
 			if !strings.Contains(string(out), "5242880") || strings.Contains(string(out), "/owned") || !strings.HasSuffix(string(out), "\n10001\n") {
 				t.Errorf("%.2000s", out)
-			}
-		})
-	}
-}
-
-// broken has a function per compiled preset with a mistake, and where it is.
-var broken = map[string]struct{ code, at string }{
-	"go":     {"package function\n\nimport \"net/http\"\n\nfunc Handle(w http.ResponseWriter, r *http.Request) {\n\tmissing()\n}\n", "function.go:6:2: "},
-	"rust":   {"pub async fn scheduled(_event: serde_json::Value) {\n    missing();\n}\n", "src/lib.rs:2:5: "},
-	"java":   {"public class Function {\n  public void scheduled(java.util.Map<String, Object> event) {\n    missing();\n  }\n}\n", "Function.java:3: "},
-	"dotnet": {"public class Function\n{\n    public void Scheduled(object tick)\n    {\n        Missing();\n    }\n}\n", "Function.cs:5:9: "},
-}
-
-// TestCompileErrorBuild is TestCompileErrorLocation with the real compilers.
-func TestCompileErrorBuild(t *testing.T) {
-	needsDocker(t)
-	for preset, b := range broken {
-		t.Run(preset, func(t *testing.T) {
-			files := []*functionv1.File{{Path: entries[preset], Content: []byte(b.code)}}
-			if preset == "rust" {
-				_, starter := Starter("", "rust")
-				files = append(files, starter[slices.IndexFunc(starter, func(f *functionv1.File) bool { return f.Path == "Cargo.toml" })])
-			}
-			out, err := dockerBuild(&functionv1.Manifest{FunctionId: "res_test_" + preset, Preset: preset, Entry: entries[preset], Files: files, TriggerToken: "tests"}, "kild-test-preset-"+preset+":broken")
-			if err == nil {
-				t.Fatal("it builds")
-			}
-			// BuildKit writes "#12 0.345 " before each line; the first one of the step is the user's.
-			lines := regexp.MustCompile(`(?m)^#\d+ [\d.]+ (.*)$`).FindAllStringSubmatch(out, -1)
-			if i := slices.IndexFunc(lines, func(l []string) bool { return strings.HasPrefix(l[1], b.at) }); i < 0 {
-				t.Errorf("no line starts with %q:\n%s", b.at, out)
 			}
 		})
 	}

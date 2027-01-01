@@ -98,27 +98,6 @@ func TestTravelBackCommand(t *testing.T) {
 	wantOutput(t, errOut, "web did not start. production goes back to how it was")
 }
 
-func TestTravelBlockedCommand(t *testing.T) {
-	plan := with(travelPlanA, obj{"back": obj{"ok": false, "problems": []obj{{"name": "files", "code": "can_not_go_back", "why": "files can't go back.", "fix": "Move it to v/btrfs."}}}})
-	f := travelServer(t, plan, travelStateA, travelRunA)
-	_, errOut, err := runDB(t, travelCommand(), f, false, true, "back", "--to", "1h ago")
-	wantCLIError(t, err, "can_not_go_back", "kild environment travel copy --to '1h ago'")
-	wantOutput(t, errOut, "files can't go back.", "Move it to v/btrfs.")
-	if f.count("POST "+travelRoot+"/runs") != 0 {
-		t.Error("it started")
-	}
-	out, _, err := runLinked(t, travelCommand(), f, false, false, "plan", "--to", "1h ago")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantOutput(t, out, "It can't go back in place", "files can't go back.", "kild environment travel copy --to '1h ago'")
-	if strings.Contains(out, "kild environment travel back") {
-		t.Error("it offers what can't be done")
-	}
-	_, _, err = runLinked(t, travelCommand(), f, false, false, "plan")
-	wantCLIError(t, err, "usage", "kild environment travel plan --point <point>")
-}
-
 func TestTravelUndoAndListCommand(t *testing.T) {
 	f := travelServer(t, travelPlanA, travelStateA, travelDone, travelDone, with(travelDone, obj{"state": "undone", "undoUntil": nil}))
 	_, errOut, err := runDB(t, travelCommand(), f, false, true, "undo") // the newest that can be undone

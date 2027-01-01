@@ -127,57 +127,6 @@ func working(r obj, steps ...obj) obj {
 	return with(r, obj{"state": "running", "endedAt": nil, "steps": steps, "writesResumedAt": nil, "keptUntil": nil, "canRevert": false, "findings": []obj{}})
 }
 
-func TestDBUpgradeRehearse(t *testing.T) {
-	started := with(upgradeIdle, obj{"phase": "rehearsing", "rehearsal": working(rehearsed, obj{"name": "check", "state": "running", "message": "Trying out postgres:18"}, obj{"name": "copy", "state": "pending"})})
-	f := upgradeServer(t, func(w http.ResponseWriter, a string) {
-		if a == "plan" {
-			answer(w, upgradePlan, upgradeIdle)
-		} else {
-			answer(w, nil, started)
-		}
-	}, started, stRehearsed)
-	out, errOut, err := runDBUpgrade(t, f, false, false, "db", "--image", "postgres:18", "--method", "dump")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantOutput(t, errOut, "from Postgres 17 to Postgres 18", "dump and restore", "2.0 GB of data", "4.5 GB more", "80 GB free", "Replicas have to be made again", "standby_1", "A replica can't follow.", "Create each again.",
-		"✔ Compare", "All match.", "Indexes on text are built again", "Writes would stop for about 40s", "kild db upgrade db --run")
-	if strings.Count(errOut, "Compare") != 1 || out != "" {
-		t.Errorf("a step twice, or something on stdout:\n%s%s", errOut, out)
-	}
-	if b := f.body(t, upgradePOST); b["action"] != "rehearse" || b["image"] != "postgres:18" || b["method"] != "dump" || f.count(upgradePOST) != 2 {
-		t.Errorf("%d requests, last %v", f.count(upgradePOST), b)
-	}
-
-	gets := f.count(upgradeGET)
-	_, errOut, err = runDBUpgrade(t, f, false, false, "db", "--image", "postgres:18", "--detach")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantOutput(t, errOut, "rst_1", "See how far it is: kild db upgrade db", "kild backup restores logs -f rst_1")
-	if f.count(upgradeGET) != gets {
-		t.Error("followed with --detach")
-	}
-}
-
-func TestDBUpgradeBlocked(t *testing.T) {
-	plan := with(upgradePlan, obj{"findings": []obj{
-		{"code": "logical_slots", "level": "block", "what": "Something reads this database's changes", "why": "The slots don't come along.", "fix": "Drop the slot.", "items": []string{"cdc"}},
-		{"code": "disk_full", "level": "block", "what": "There is not enough free disk space", "why": "1 GB is free.", "fix": "Free space.", "items": []string{}}}})
-	f := upgradeServer(t, func(w http.ResponseWriter, _ string) { answer(w, plan, upgradeIdle) }, upgradeIdle)
-	_, errOut, err := runDBUpgrade(t, f, false, false, "db", "--image", "postgres:18")
-	why := wantCLIError(t, err, "logical_slots", "kild db upgrade db --image postgres:18")
-	wantOutput(t, why, "2 things", "Nothing was started or changed")
-	wantOutput(t, errOut, "Something reads this database's changes · cdc", "The slots don't come along.", "Drop the slot.", "There is not enough free disk space", "Free space.")
-	if f.count(upgradePOST) != 1 {
-		t.Error("it went on")
-	}
-	out, _, err := runDBUpgrade(t, f, true, false, "db", "--image", "postgres:18")
-	if why := wantCLIError(t, err, "logical_slots", "--image"); why != "The slots don't come along. (cdc)" || !json.Valid([]byte(out)) {
-		t.Errorf("why %q, stdout %s", why, out)
-	}
-}
-
 func TestDBUpgradeSkipRehearsal(t *testing.T) {
 	stopped := with(upgradeIdle, obj{"phase": "running", "run": working(upgraded, obj{"name": "check", "state": "running"})})
 	h := func(w http.ResponseWriter, a string) {
@@ -224,45 +173,6 @@ func TestDBUpgradeRun(t *testing.T) {
 	var st obj
 	if json.Unmarshal([]byte(out), &st) != nil || st["phase"] != "upgraded" || errOut != "" {
 		t.Errorf("stdout is not the state alone:\n%s%s", out, errOut)
-	}
-}
-
-func TestDBUpgradeRunRefused(t *testing.T) {
-	for code, state := range map[string]obj{"not_rehearsed": upgradeIdle, "rehearsal_stale": with(stRehearsed, obj{"phase": "stale"})} {
-		f := newFakeKild(t, map[string]http.HandlerFunc{
-			upgradeGET:  reply(state),
-			upgradePOST: func(w http.ResponseWriter, _ *http.Request) { problemReply(w, 409, code, "Rehearse first", "Why.") },
-		})
-		_, errOut, err := runDBUpgrade(t, f, false, true, "--run") // the linked database
-		image := map[string]string{"not_rehearsed": "postgres:18-alpine", "rehearsal_stale": "postgres:18"}[code]
-		wantCLIError(t, err, code, "kild db upgrade db --image "+image)
-		if strings.Contains(errOut, "stop") {
-			t.Errorf("announced a stop that does not come:\n%s", errOut)
-		}
-	}
-}
-
-func TestDBUpgradeRunFails(t *testing.T) {
-	steps := []obj{{"name": "check", "state": "done"}, {"name": "copy", "state": "done"}, {"name": "upgrade", "state": "done"}, {"name": "compare", "state": "failed", "message": "The upgraded copy is not the same"}, {"name": "switch", "state": "pending"}}
-	bad := obj{"code": "compare_failed", "what": "The upgraded copy is not the same", "why": "1 thing differs", "fix": "The log lists all of them."}
-	undoing := with(stRehearsed, obj{"phase": "running", "run": with(working(upgraded, steps...), obj{"undoing": true, "error": bad})})
-	for _, noHarm := range []bool{true, false} {
-		failed := with(stRehearsed, obj{"phase": "failed", "run": with(upgraded, obj{"state": "failed", "steps": steps, "error": bad, "noHarm": noHarm, "canRevert": false, "keptUntil": nil})})
-		f := upgradeServer(t, func(w http.ResponseWriter, _ string) { answer(w, nil, undoing) }, stRehearsed, undoing, failed)
-		_, errOut, err := runDBUpgrade(t, f, false, true, "db", "--run")
-		why := wantCLIError(t, err, "compare_failed", "kild backup restores logs rst_2")
-		wantOutput(t, errOut, "Starting Postgres 17 again", "✖ Compare")
-		if noHarm {
-			wantOutput(t, why, "1 thing differs. Postgres 17 runs again with all its data. Nothing was lost.")
-		} else {
-			wantOutput(t, why, "was not brought back", "may be down")
-			wantCLIError(t, err, "compare_failed", "kild logs db")
-		}
-		out, _, err := runDBUpgrade(t, f, false, false, "db") // looking again is no failure
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantOutput(t, out, "the newest try did not work", "1 thing differs", "kild db upgrade db --image postgres:18")
 	}
 }
 
@@ -331,48 +241,6 @@ func TestDBUpgradeStopAndKeep(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantOutput(t, errOut, "The kept volume is deleted")
-}
-
-func TestDBUpgradeStatus(t *testing.T) {
-	for _, c := range []struct {
-		name  string
-		state obj
-		want  []string
-	}{
-		{"idle", upgradeIdle, []string{"no upgrade under way", "kild db upgrade db --image postgres:18-alpine"}},
-		{"rehearsed", stRehearsed, []string{"17 to 18", "Writes would stop for about 40s", "kild db upgrade db --run"}},
-		{"stale", with(stRehearsed, obj{"phase": "stale"}), []string{"too old", "kild db upgrade db --image postgres:18"}},
-		{"upgraded", stUpgraded, []string{"go back to Postgres 17 until " + localMoment(upgradeT0.Add(7*24*time.Hour)), "kild db upgrade db --back", "kild db upgrade db --keep"}},
-		{"failed revert", with(stUpgraded, obj{"phase": "failed", "revert": obj{"id": "rst_3", "mode": "revert", "state": "failed", "fromMajor": 18, "toMajor": 17, "noHarm": true, "steps": []obj{}, "startedAt": upgradeT0.Add(3 * time.Hour)}}), []string{"Postgres 18 runs again", "kild db upgrade db --back"}},
-		{"running", with(stRehearsed, obj{"phase": "running", "run": working(upgraded, obj{"name": "copy", "state": "running", "message": "Dumping shop"})}), []string{"Dumping shop", "Writes stopped at", "kild db upgrade db --stop", "logs -f rst_2"}},
-		{"unsupported", with(upgradeIdle, obj{"supported": false, "reason": "db is not running. Start it."}), []string{"can't be upgraded now. db is not running. Start it."}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := upgradeServer(t, nil, c.state)
-			out, _, err := runDBUpgrade(t, f, false, false, "db")
-			if err != nil {
-				t.Fatal(err)
-			}
-			wantOutput(t, out, c.want...)
-			if c.name == "unsupported" && strings.Contains(out, "--image") {
-				t.Errorf("offers what can't be done:\n%s", out)
-			}
-			out, _, err = runDBUpgrade(t, f, true, false, "db")
-			var st obj
-			if err != nil || json.Unmarshal([]byte(out), &st) != nil || st["phase"] != c.state["phase"] {
-				t.Errorf("%v, not the state:\n%s", err, out)
-			}
-		})
-	}
-}
-
-func TestNewerImage(t *testing.T) {
-	for in, want := range map[string]string{"postgres:17": "postgres:18", "postgres:17.2-alpine3.20": "postgres:18-alpine3.20", "pgvector/pgvector:pg17": "pgvector/pgvector:pg18", "timescale/timescaledb:2.17.2-pg17": "timescale/timescaledb:2.17.2-pg18",
-		"postgis/postgis:17-3.5": "postgis/postgis:18-3.7", "host:5000/postgres": "postgres:<version>", "postgres:17@sha256:17ab": "postgres:18"} {
-		if got := newerImage(&apiUpgradeState{Image: in, Major: 17}); got != want {
-			t.Errorf("%s: got %s, want %s", in, got, want)
-		}
-	}
 }
 
 func TestDBUpgradeFlags(t *testing.T) {

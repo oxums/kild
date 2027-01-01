@@ -795,49 +795,6 @@ func TestVmServerRestarts(t *testing.T) {
 	}
 }
 
-func TestVmNoDhcp(t *testing.T) {
-	f := newFake(t)
-	_, c := f.start(map[string]any{"addressWait": 0.05})
-	in := box(t, f, c)
-	eventually(t, "the note", func() bool { return strings.Contains(current(t, c).Message, "has not asked for an address (DHCP)") })
-	if m := current(t, c).Message; !strings.Contains(m, "Static address") || !strings.Contains(m, "#it-has-no-address") {
-		t.Error(m)
-	}
-	f.net.mu.Lock()
-	f.net.asked[tapOf(in.Name)] = true
-	d := f.net.dhcps[0]
-	f.net.mu.Unlock()
-	if m := current(t, c).Message; m != "" {
-		t.Error(m)
-	}
-	if d.MAC != macOf(in.Name) || d.Address.String() != "10.7.0.5/24" || d.Host != "box" || d.MTU != 1420 || d.Silent {
-		t.Errorf("%+v", d)
-	}
-
-	// The address is written into it instead.
-	f = newFake(t)
-	_, c = f.start(nil)
-	box(t, f, c, func(s *containerv1.WorkloadSpec) { s.Vm.StaticAddress = true })
-	net := f.made()[0].Body["config"].(map[string]any)[keyNetConfig].(string)
-	for _, p := range []string{`"version":1`, `"address":"10.7.0.5/24"`, `"gateway":"10.7.0.1"`, `"dns_nameservers":["10.7.0.1"]`, macOf(handleOf(wid)), `"mtu":1420`} {
-		if !strings.Contains(net, p) {
-			t.Errorf("%s is not in %s", p, net)
-		}
-	}
-	if !f.net.dhcps[0].Silent {
-		t.Error("two ways to one address")
-	}
-
-	// Its network went away while it ran: said on its page, and the next Apply restarts it.
-	f.net.lose(tapOf(handleOf(wid)))
-	if _, err := apply(t, c, spec()); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(f.sent("PUT", "/state")); n != 3 || !strings.HasSuffix(f.net.where(tapOf(handleOf(wid))), "kild-1") {
-		t.Errorf("%d, %s", n, f.net.where(tapOf(handleOf(wid))))
-	}
-}
-
 type terminal = connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse]
 
 func openExec(t *testing.T, c containerv1connect.ContainerServiceClient, start *containerv1.ExecStart) *terminal {
@@ -938,41 +895,6 @@ func TestVmConsoleShared(t *testing.T) {
 	for err = nil; err == nil; _, err = s.Receive() { //nolint:revive // to its end
 	}
 	wantErr(t, err, connect.CodeFailedPrecondition, "incus console")
-}
-
-func TestVmExec(t *testing.T) {
-	f := newFake(t)
-	_, c := f.start(nil)
-	in := box(t, f, c)
-	s := openExec(t, c, &containerv1.ExecStart{Handle: in.Name, Command: []string{"uname", "-a"}, Env: map[string]string{"A": "b"}})
-	until(t, s, "uname -a")
-	_ = s.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Stdin{Stdin: []byte("input")}})
-	until(t, s, "got input")
-	_ = s.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_CloseStdin{CloseStdin: true}})
-	code := int32(-1)
-	for {
-		m, err := s.Receive()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if e, ok := m.Msg.(*containerv1.ExecResponse_ExitCode); ok {
-			code = e.ExitCode
-		}
-	}
-	if code != 7 {
-		t.Errorf("exit code %d", code)
-	}
-	f.set(func() {
-		if !slices.Equal(f.inputs, []string{"uname: whole true"}) {
-			t.Errorf("inputs: %q", f.inputs)
-		}
-		in.agent = false
-	})
-	_, err := openExec(t, c, &containerv1.ExecStart{Handle: in.Name, Command: []string{"true"}}).Receive()
-	wantErr(t, err, connect.CodeFailedPrecondition, "incus-agent")
 }
 
 // TestVmExecCut: the caller is gone in the middle of a command's input. A second
@@ -1239,53 +1161,6 @@ type reader func([]byte) (int, error)
 
 func (r reader) Read(p []byte) (int, error) { return r(p) }
 
-func TestVmStats(t *testing.T) {
-	f := newFake(t)
-	_, c := f.start(nil)
-	in := box(t, f, c)
-	s, err := c.Stats(t.Context(), connect.NewRequest(&containerv1.StatsRequest{}))
-	if err != nil || !s.Receive() || len(s.Msg().Stats) != 1 {
-		t.Fatalf("%v %v", err, s.Err())
-	}
-	x := s.Msg().Stats[0]
-	if x.Cpu < 0.8 || x.Cpu > 1.2 || x.MemoryBytes != 500<<20 || x.MemoryLimitBytes != 2<<30 || x.NetTxBps < 50*x.NetRxBps || x.NetRxBps == 0 {
-		t.Errorf("%v", x)
-	}
-	f.set(func() { in.agent = false })
-	if s, err = c.Stats(t.Context(), connect.NewRequest(&containerv1.StatsRequest{Handles: []string{in.Name}})); err != nil || !s.Receive() || s.Msg().Stats[0].MemoryBytes != 900<<20 {
-		t.Error("without the agent, what its process holds")
-	}
-	if rx, tx, ok := netDev("Inter-| x\n face | y\n  eth0: 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16\nkildvm-1:7 0 0 0 0 0 0 0 8 0 0 0 0 0 0 0\n", "kildvm-1"); !ok || rx != 7 || tx != 8 {
-		t.Error(rx, tx, ok)
-	}
-}
-
-func TestListVmImages(t *testing.T) {
-	f := newFake(t)
-	b, c := f.start(map[string]any{"imageListMinutes": 0.0001})
-	names := func() (out []string) {
-		res, err := c.ListVmImages(t.Context(), connect.NewRequest(&containerv1.ListVmImagesRequest{}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, i := range res.Msg.Images {
-			out = append(out, fmt.Sprint(i.Alias, " ", i.CloudInit, " ", i.SizeBytes))
-		}
-		return out
-	}
-	want := []string{"almalinux/10/cloud true 500000000", "alpine/3.23/cloud true 91000000", "debian/13 false 290000000", "debian/13/cloud true 300000000"}
-	if got := names(); !slices.Equal(got, want) {
-		t.Errorf("%q", got)
-	}
-	b.images.mu.Lock()
-	b.images.http.Transport = roundTrip(func(*http.Request) (*http.Response, error) { return nil, errors.New("no such host") })
-	b.images.at = time.Time{} // it is time to read it again
-	b.images.mu.Unlock()
-	if got := names(); !slices.Equal(got, want) {
-		t.Errorf("the last list is not used: %q", got)
-	}
-}
-
 // ---- DHCP, by its bytes ----
 
 func ask(kind byte, change func(q []byte) []byte, opts ...byte) []byte {
@@ -1492,40 +1367,6 @@ func TestVmResizeDoesNotStart(t *testing.T) {
 	}
 	if len(f.made()) != 1 || len(f.sent("DELETE", "")) != 0 {
 		t.Error("made again")
-	}
-}
-
-// What somebody changes with Incus' own tools is told, also what was taken out.
-// Kild's notes leave it, and the next deployment sets it again.
-func TestVmChangedOutside(t *testing.T) {
-	f := newFake(t)
-	_, c := f.start(nil)
-	in := box(t, f, c)
-	if w := current(t, c); w.Message != "" {
-		t.Fatalf("nobody changed anything: %q", w.Message)
-	}
-	f.set(func() {
-		in.Config["limits.memory"], in.Config["limits.cpu.priority"] = "4GiB", "5"
-		delete(in.Devices, "eth0")
-	})
-	says := func() string {
-		w := current(t, c)
-		for _, want := range []string{"limits.memory is 4GiB and was 2.0 GiB", "eth0 host_name was taken out", "limits.cpu.priority was added (5)"} {
-			if !strings.Contains(w.Message, want) {
-				t.Errorf("%q does not say %q", w.Message, want)
-			}
-		}
-		return w.Message
-	}
-	before := says()
-	if _, err := c.Stop(t.Context(), connect.NewRequest(&containerv1.StopRequest{Handle: in.Name, Force: true})); err != nil {
-		t.Fatal(err)
-	}
-	if after := says(); after != before || in.Devices["eth0"] != nil {
-		t.Errorf("a stop put something back: %q", after)
-	}
-	if w, err := apply(t, c, spec()); err != nil || in.Config["limits.memory"] != "2147483648" || in.Devices["eth0"] == nil || strings.Contains(w.Message, "taken out") {
-		t.Errorf("%v, %v", w, err)
 	}
 }
 

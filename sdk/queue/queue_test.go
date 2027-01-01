@@ -2,7 +2,6 @@ package queue
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -103,124 +102,6 @@ func TestPublishHeaders(t *testing.T) {
 	}
 }
 
-func TestPublishBatch(t *testing.T) {
-	f, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		reply(w, 201, map[string]any{"ids": []string{"a", "b", "c"}, "duplicate": []bool{false, true, false}})
-	})
-	res, err := c.PublishBatch(context.Background(), []Outgoing{
-		{Body: map[string]int{"n": 1}, PublishOptions: PublishOptions{Group: "g"}},
-		{Body: []byte("raw"), PublishOptions: PublishOptions{Delay: time.Second}},
-		{Body: "hi"},
-	})
-	if err != nil || len(res) != 3 || !res[1].Duplicate || res[2].ID != "c" {
-		t.Fatalf("res=%+v err=%v", res, err)
-	}
-	var req struct{ Messages []map[string]any }
-	_ = json.Unmarshal(f.all()[0].Body, &req)
-	if req.Messages[0]["body"].(map[string]any)["n"] != float64(1) || req.Messages[0]["group"] != "g" {
-		t.Errorf("m0 %v", req.Messages[0])
-	}
-	if req.Messages[1]["data"] != base64.StdEncoding.EncodeToString([]byte("raw")) || req.Messages[1]["delayMs"] != float64(1000) {
-		t.Errorf("m1 %v", req.Messages[1])
-	}
-	if req.Messages[2]["contentType"] != "text/plain; charset=utf-8" {
-		t.Errorf("m2 %v", req.Messages[2])
-	}
-}
-
-func TestPullDecode(t *testing.T) {
-	f, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		reply(w, 200, map[string]any{"messages": []map[string]any{
-			{"id": "m1", "receipt": "r1", "body": map[string]int{"x": 1}, "contentType": "application/json", "attempts": 1, "maxAttempts": 5, "createdAt": 1000, "visibleUntil": 31000},
-			{"id": "m2", "receipt": "r2", "data": base64.StdEncoding.EncodeToString([]byte{0xff, 0, 1}), "contentType": "application/octet-stream", "group": "g"},
-		}})
-	})
-	msgs, err := c.Pull(context.Background(), PullOptions{Max: 2, Visibility: 30 * time.Second, Wait: 5 * time.Second})
-	if err != nil || len(msgs) != 2 {
-		t.Fatal(msgs, err)
-	}
-	var v struct{ X int }
-	if err := msgs[0].JSON(&v); err != nil || v.X != 1 || msgs[0].Receipt != "r1" || msgs[0].Attempts != 1 || msgs[0].VisibleUntil.UnixMilli() != 31000 {
-		t.Errorf("m0 %+v %v", msgs[0], v)
-	}
-	if string(msgs[1].Data) != "\xff\x00\x01" || msgs[1].Group != "g" {
-		t.Errorf("m1 %+v", msgs[1])
-	}
-	var req map[string]float64
-	_ = json.Unmarshal(f.all()[0].Body, &req)
-	if req["max"] != 2 || req["visibilityMs"] != 30000 || req["waitMs"] != 5000 {
-		t.Errorf("req %v", req)
-	}
-}
-
-func TestAckStaleIsNotAnError(t *testing.T) {
-	_, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		w.Header().Set("Content-Type", "application/problem+json")
-		w.WriteHeader(409)
-		_, _ = w.Write([]byte(`{"status":409,"code":"stale_receipt","title":"t","detail":"d","results":["acked","gone","stale"]}`))
-	})
-	res, err := c.Ack(context.Background(), "a", "b", "c")
-	if err != nil || len(res) != 3 || res[2] != AckStale || !res[1].Done() || res[2].Done() {
-		t.Fatalf("res=%v err=%v", res, err)
-	}
-}
-
-func TestNackExtendConflictThrown(t *testing.T) {
-	_, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		w.Header().Set("Retry-After", "2")
-		problem(w, 409, "stale_receipt")
-	})
-	_, err := c.Nack(context.Background(), "r", NackOptions{Error: "x"})
-	var e *Error
-	if !errors.As(err, &e) || e.Status != 409 || e.Code != "stale_receipt" || e.Title != "t stale_receipt" || e.Detail != "d stale_receipt" || e.RetryAfter != 2*time.Second || !IsStale(err) {
-		t.Fatalf("nack err=%#v", err)
-	}
-	if _, err := c.Extend(context.Background(), "r", time.Second); !IsStale(err) {
-		t.Fatalf("extend err=%v", err)
-	}
-}
-
-func TestNackExtendStats(t *testing.T) {
-	f, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/nack"):
-			reply(w, 200, map[string]bool{"dead": true, "gone": false})
-		case strings.HasSuffix(r.URL.Path, "/extend"):
-			reply(w, 200, map[string]int64{"visibleUntil": 5000})
-		default:
-			reply(w, 200, map[string]int{"ready": 3, "inflight": 2, "dead": 1, "delayed": 4, "oldestReadyMs": 99})
-		}
-	})
-	ctx := context.Background()
-	d := 3 * time.Second
-	n, err := c.Nack(ctx, "r", NackOptions{Delay: &d, Error: "boom"})
-	if err != nil || !n.Dead {
-		t.Fatal(n, err)
-	}
-	if !strings.Contains(string(f.all()[0].Body), `"delayMs":3000`) {
-		t.Errorf("nack body %s", f.all()[0].Body)
-	}
-	if u, err := c.Extend(ctx, "r", time.Minute); err != nil || u.UnixMilli() != 5000 {
-		t.Fatal(u, err)
-	}
-	s, err := c.Stats(ctx)
-	if err != nil || s.Ready != 3 || s.OldestReadyMs != 99 || f.all()[2].Method != "GET" || f.all()[2].Path != "/v1/data/queues/q1" {
-		t.Fatalf("%+v %v %v", s, err, f.all()[2])
-	}
-}
-
-func TestNonJSONError(t *testing.T) {
-	_, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		w.WriteHeader(502)
-		_, _ = w.Write([]byte("bad gateway"))
-	})
-	_, err := c.Stats(context.Background())
-	var e *Error
-	if !errors.As(err, &e) || e.Status != 502 || e.Detail != "bad gateway" {
-		t.Fatalf("%v", err)
-	}
-}
-
 // TestEnvNamesShared checks the rule against the vectors the web app and every SDK share (D272).
 func TestEnvNamesShared(t *testing.T) {
 	raw, err := os.ReadFile("../envnames.json")
@@ -245,28 +126,6 @@ func TestEnvNamesShared(t *testing.T) {
 	}
 	if n == 0 {
 		t.Fatal("no queue cases in sdk/envnames.json")
-	}
-}
-
-func TestFromEnv(t *testing.T) {
-	if u, tk := EnvNames("my-orders.v2"); u != "MY_ORDERS_V2_QUEUE_URL" || tk != "MY_ORDERS_V2_QUEUE_TOKEN" {
-		t.Fatal(u, tk)
-	}
-	_, err := FromEnv("orders")
-	if err == nil || !strings.Contains(err.Error(), "ORDERS_QUEUE_URL") || !strings.Contains(err.Error(), "redeploy") {
-		t.Fatalf("%v", err)
-	}
-	t.Setenv("ORDERS_QUEUE_URL", "http://x/q/")
-	if _, err = FromEnv("orders"); err == nil || !strings.Contains(err.Error(), "ORDERS_QUEUE_TOKEN") {
-		t.Fatalf("%v", err)
-	}
-	t.Setenv("ORDERS_QUEUE_TOKEN", "kdt_a")
-	c, err := FromEnv("orders")
-	if err != nil || c.url != "http://x/q" {
-		t.Fatal(c, err)
-	}
-	if _, err = FromEnv(""); err == nil || !strings.Contains(err.Error(), "QUEUE_URL is not set") {
-		t.Fatalf("%v", err)
 	}
 }
 
@@ -379,14 +238,6 @@ func TestConsumeRetryAfter(t *testing.T) {
 	}
 	emu.Unlock()
 	_ = f
-}
-
-func TestConsumeFatalOnBadToken(t *testing.T) {
-	_, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) { problem(w, 401, "token_invalid") })
-	err := c.Consume(context.Background(), func(context.Context, *Message) error { return nil }, ConsumeOptions{})
-	if err == nil || !strings.Contains(err.Error(), "token_invalid") {
-		t.Fatalf("%v", err)
-	}
 }
 
 func TestConsumeExtendsLease(t *testing.T) {

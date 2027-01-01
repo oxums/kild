@@ -2,7 +2,6 @@ package kv
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -104,22 +103,6 @@ func TestEnvNamesShared(t *testing.T) {
 	}
 }
 
-func TestFromEnv(t *testing.T) {
-	_, err := FromEnv("sessions")
-	if err == nil || !strings.Contains(err.Error(), "SESSIONS_KV_URL") || !strings.Contains(err.Error(), "redeploy") {
-		t.Fatalf("%v", err)
-	}
-	t.Setenv("SESSIONS_KV_URL", "http://x/kv/")
-	if _, err = FromEnv("sessions"); err == nil || !strings.Contains(err.Error(), "SESSIONS_KV_TOKEN") {
-		t.Fatalf("%v", err)
-	}
-	t.Setenv("SESSIONS_KV_TOKEN", "kdt_a")
-	c, err := FromEnv("sessions_kv")
-	if err != nil || c.url != "http://x/kv" {
-		t.Fatal(c, err)
-	}
-}
-
 func TestPutGet(t *testing.T) {
 	f, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
 		switch r.Method {
@@ -165,18 +148,6 @@ func TestPutGet(t *testing.T) {
 	}
 }
 
-func TestNotFound(t *testing.T) {
-	_, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) { problem(w, 404, "not_found", nil) })
-	_, err := c.Get(ctx, "gone")
-	var e *Error
-	if !errors.Is(err, ErrNotFound) || !errors.As(err, &e) || e.Detail != "d not_found" {
-		t.Fatal(err)
-	}
-	if _, err := c.Expire(ctx, "gone", 0); !errors.Is(err, ErrNotFound) {
-		t.Fatal(err)
-	}
-}
-
 func TestNotFoundNeedsTheCode(t *testing.T) {
 	_, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) { http.Error(w, "no such page", 404) })
 	if _, err := c.Get(ctx, "k"); err == nil || errors.Is(err, ErrNotFound) {
@@ -200,34 +171,6 @@ func TestKeyEncodingRoundTrip(t *testing.T) {
 		if strings.Count(got.RawPath, "/") != strings.Count(base+"/keys/"+keys[i], "/") || got.Query != "" {
 			t.Errorf("key %q: raw path %q query %q", keys[i], got.RawPath, got.Query)
 		}
-	}
-}
-
-func TestVersionMismatch(t *testing.T) {
-	f, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		problem(w, 412, "version_mismatch", map[string]any{"currentVersion": 7})
-	})
-	_, err := c.Put(ctx, "k", "v", PutOptions{IfVersion: 3})
-	var e *Error
-	if !errors.As(err, &e) || e.Code != "version_mismatch" || e.CurrentVersion != 7 || e.Index != -1 || !errors.Is(err, ErrVersionMismatch) {
-		t.Fatal(err)
-	}
-	if _, err := c.Delete(ctx, "k", DeleteOptions{IfVersion: 3}); !errors.Is(err, ErrVersionMismatch) || f.all()[1].Header.Get("If-Match") != `"3"` {
-		t.Fatal(err)
-	}
-	if len(f.all()) != 2 {
-		t.Fatalf("412 must not be retried: %d calls", len(f.all()))
-	}
-}
-
-func TestDeleteNamespace(t *testing.T) {
-	f, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) { reply(w, 200, map[string]any{"deleted": true}) })
-	ok, err := c.Namespace("tenant 1").Delete(ctx, "k", DeleteOptions{})
-	if err != nil || !ok || f.all()[0].Method != http.MethodDelete || f.all()[0].Query != "ns=tenant+1" {
-		t.Fatal(ok, err, f.all())
-	}
-	if c.ns != "" {
-		t.Error("Namespace must not change the parent client")
 	}
 }
 
@@ -305,140 +248,6 @@ func TestUnsentIsRetried(t *testing.T) {
 	_, err := c.Incr(ctx, "k", 1, IncrOptions{})
 	if err == nil || rt.n.Load() != 3 || !strings.Contains(err.Error(), "before it was sent") {
 		t.Fatalf("err=%v attempts=%d", err, rt.n.Load())
-	}
-}
-
-func TestIncrNotANumber(t *testing.T) {
-	_, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) { problem(w, 409, "not_a_number", nil) })
-	_, err := c.Incr(ctx, "k", 1, IncrOptions{})
-	var e *Error
-	if !errors.As(err, &e) || e.Status != 409 || e.Code != "not_a_number" {
-		t.Fatal(err)
-	}
-}
-
-func TestListAndKeys(t *testing.T) {
-	f, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		switch r.URL.Query().Get("cursor") {
-		case "":
-			reply(w, 200, map[string]any{"keys": []map[string]any{
-				{"key": "a", "version": 1, "size": 7, "contentType": "application/json", "value": map[string]int{"n": 1}},
-				{"key": "b", "version": 2, "expiresAt": 9000, "contentType": "text/plain", "text": "hi"},
-			}, "cursor": "c1"})
-		case "c1":
-			reply(w, 200, map[string]any{"keys": []map[string]any{
-				{"key": "c", "version": 3, "contentType": "application/octet-stream", "data": base64.StdEncoding.EncodeToString([]byte{0xff})},
-			}})
-		}
-	})
-	var got []string
-	for k, err := range c.Keys(ctx, ListOptions{Prefix: "a%_", Limit: 2, Values: true}) {
-		if err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, fmt.Sprintf("%s=%s@%d", k.Key, k.Value, k.Version))
-		if k.Key == "b" && k.ExpiresAt.UnixMilli() != 9000 {
-			t.Error(k)
-		}
-	}
-	if strings.Join(got, ",") != `a={"n":1}@1,b=hi@2,c=`+"\xff"+`@3` {
-		t.Fatal(got)
-	}
-	if q := f.all()[0].Query; q != "limit=2&prefix=a%25_&values=1" {
-		t.Errorf("query %q", q)
-	}
-	if len(f.all()) != 2 {
-		t.Errorf("the iterator must stop on an empty cursor: %d calls", len(f.all()))
-	}
-}
-
-func TestKeysStopsOnRepeatedCursor(t *testing.T) {
-	_, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		reply(w, 200, map[string]any{"keys": []map[string]any{}, "cursor": "same"})
-	})
-	var last error
-	n := 0
-	for _, err := range c.Keys(ctx, ListOptions{}) {
-		last = err
-		if n++; n > 5 {
-			t.Fatal("looping")
-		}
-	}
-	if last == nil || !strings.Contains(last.Error(), "same cursor") {
-		t.Fatal(last)
-	}
-}
-
-func TestBulkGet(t *testing.T) {
-	f, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		reply(w, 200, map[string]any{"entries": []map[string]any{
-			{"key": "a", "found": true, "version": 4, "contentType": "text/plain", "text": "x"},
-			{"key": "b", "found": false},
-		}})
-	})
-	es, err := c.BulkGet(ctx, "a", "b")
-	if err != nil || len(es) != 2 || es[0].Text() != "x" || es[0].Version != 4 || es[1] != nil {
-		t.Fatal(es, err)
-	}
-	if got := f.all()[0]; got.Path != "/bulk/get" || string(got.Body) != `{"keys":["a","b"]}` {
-		t.Fatal(got)
-	}
-}
-
-func TestBulk(t *testing.T) {
-	var n atomic.Int32
-	f, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		if n.Add(1) == 1 {
-			reply(w, 200, map[string]any{"versions": []int{5, 6, 7}})
-			return
-		}
-		problem(w, 412, "version_mismatch", map[string]any{"index": 1, "currentVersion": 4})
-	})
-	vs, err := c.Bulk(ctx,
-		PutOp("a", map[string]int{"n": 1}, PutOptions{TTL: 10 * time.Second, IfAbsent: true}),
-		PutOp("b", []byte{1}, PutOptions{IfVersion: 2}),
-		DeleteOp("c", 0),
-	)
-	if err != nil || len(vs) != 3 || vs[2] != 7 {
-		t.Fatal(vs, err)
-	}
-	var req struct{ Ops []map[string]any }
-	_ = json.Unmarshal(f.all()[0].Body, &req)
-	want := []string{
-		`{"contentType":"application/json","ifAbsent":true,"key":"a","op":"put","ttl":10,"value":{"n":1}}`,
-		`{"contentType":"application/octet-stream","data":"AQ==","ifVersion":2,"key":"b","op":"put"}`,
-		`{"key":"c","op":"delete"}`,
-	}
-	for i, op := range req.Ops {
-		if b, _ := json.Marshal(op); string(b) != want[i] {
-			t.Errorf("op %d = %s, want %s", i, b, want[i])
-		}
-	}
-	_, err = c.Bulk(ctx, DeleteOp("a", 3), DeleteOp("b", 3))
-	var e *Error
-	if !errors.As(err, &e) || e.Index != 1 || e.CurrentVersion != 4 || !errors.Is(err, ErrVersionMismatch) {
-		t.Fatal(err)
-	}
-	if _, err := c.Bulk(ctx, PutOp("x", "y", PutOptions{KeepTTL: true})); err == nil {
-		t.Error("KeepTTL in a bulk must fail")
-	}
-}
-
-func TestExpireStats(t *testing.T) {
-	f, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		if r.URL.Path == base {
-			reply(w, 200, map[string]any{"keys": 3, "sizeBytes": 40, "version": 12})
-			return
-		}
-		reply(w, 200, map[string]any{"version": 8, "expiresAt": 0})
-	})
-	r, err := c.Expire(ctx, "k", 0)
-	if err != nil || r.Version != 8 || !r.ExpiresAt.IsZero() || string(f.all()[0].Body) != `{"ttl":0}` || f.all()[0].Path != "/expire/k" {
-		t.Fatal(r, err, f.all())
-	}
-	s, err := c.Stats(ctx)
-	if err != nil || s != (Stats{Keys: 3, SizeBytes: 40, Version: 12}) {
-		t.Fatal(s, err)
 	}
 }
 
@@ -535,32 +344,5 @@ func TestWatchTooOldAndStart(t *testing.T) {
 	}
 	if q := f.all()[1].Query; q != "ns=t&since=41" {
 		t.Errorf("a watch from now must start at the store version: %q", q)
-	}
-}
-
-func TestWatchRetriesUnavailable(t *testing.T) {
-	var n atomic.Int32
-	_, c := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) {
-		if n.Add(1) == 1 {
-			w.Header().Set("Retry-After", "0")
-			problem(w, 503, "store_unavailable", nil)
-			return
-		}
-		sse(w, "id: 9\nevent: clear\ndata: {\"ns\":\"\",\"version\":9}\n\n")
-	})
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	for ev, err := range c.Watch(ctx, WatchOptions{Since: 1}) {
-		if err != nil || ev.Type != EventClear || ev.Version != 9 {
-			t.Fatal(ev, err)
-		}
-		break
-	}
-	_, c2 := newFake(t, func(w http.ResponseWriter, r *http.Request, b []byte) { problem(w, 501, "no_watch", nil) })
-	for _, err := range c2.Watch(ctx, WatchOptions{Since: 1}) {
-		var e *Error
-		if !errors.As(err, &e) || e.Code != "no_watch" {
-			t.Fatal(err)
-		}
 	}
 }

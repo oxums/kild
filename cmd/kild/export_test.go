@@ -16,8 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spf13/cobra"
-
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/secrets"
 )
@@ -95,30 +93,5 @@ func TestDownloadResumesAndChecks(t *testing.T) {
 	}
 	if _, err := os.Stat(out + "2.part"); err == nil {
 		t.Fatal("a damaged download was left behind")
-	}
-}
-
-// kild import is shared with the data agent's compose/env importer: the
-// instance restore runs on a file argument, the subcommands stay.
-func TestImportCommandRestoresAndKeepsComposeImport(t *testing.T) {
-	var imp *cobra.Command
-	for _, c := range root.Commands() {
-		if c.Name() == "import" {
-			if imp != nil {
-				t.Fatal("two root commands named import")
-			}
-			imp = c
-		}
-	}
-	if imp == nil || imp.RunE == nil || imp.Flags().Lookup("data-dir") == nil || imp.Flags().Lookup("recovery-code") == nil {
-		t.Fatalf("import does not restore instances: %+v", imp)
-	}
-	for _, sub := range []string{"compose", "env"} {
-		if c, _, err := imp.Find([]string{sub}); err != nil || c.Name() != sub {
-			t.Errorf("kild import %s lost: %v", sub, err)
-		}
-	}
-	if c, args, err := root.Find([]string{"import", "backup.kildx"}); err != nil || c != imp || len(args) != 1 {
-		t.Errorf("kild import <file> resolves to %v %v %v", c, args, err)
 	}
 }

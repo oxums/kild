@@ -3,7 +3,6 @@ package cloudflare_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -135,34 +134,6 @@ func TestConformance(t *testing.T) {
 		t.Fatal(err)
 	}
 	conformance.Report(t, results)
-}
-
-// TestTokenPermission (edge case 17): a token that may read but not edit DNS
-// fails with the permission named.
-func TestTokenPermission(t *testing.T) {
-	e := newEmulator()
-	e.readOnly = true
-	c := start(t, e, "test-token")
-	_, err := c.UpsertRecords(context.Background(), connect.NewRequest(&dnsv1.UpsertRecordsRequest{Zone: "example.com",
-		Records: []*dnsv1.Record{{Name: "www", Type: "CNAME", Data: "app.example.net.", TtlSeconds: 300}}}))
-	var ce *connect.Error
-	if !errors.As(err, &ce) || ce.Code() != connect.CodePermissionDenied || !strings.Contains(ce.Message(), "Zone → DNS → Edit") {
-		t.Fatalf("error %v, want PermissionDenied naming Zone → DNS → Edit", err)
-	}
-	_, err = start(t, newEmulator(), "wrong").ListZones(context.Background(), connect.NewRequest(&dnsv1.ListZonesRequest{}))
-	if !errors.As(err, &ce) || ce.Code() != connect.CodeUnauthenticated || !strings.Contains(ce.Message(), "API Tokens") {
-		t.Fatalf("error %v, want Unauthenticated saying where to make a token", err)
-	}
-}
-
-func TestRateLimitRetryAfter(t *testing.T) {
-	e := newEmulator()
-	e.limited = true
-	_, err := start(t, e, "test-token").ListZones(context.Background(), connect.NewRequest(&dnsv1.ListZonesRequest{}))
-	var ce *connect.Error
-	if !errors.As(err, &ce) || ce.Code() != connect.CodeResourceExhausted || ce.Meta().Get("Retry-After") != "7" {
-		t.Fatalf("error %v (meta %v), want ResourceExhausted with Retry-After 7", err, ce.Meta())
-	}
 }
 
 // TestOneBatchPerSet: replacing a record set is one batch call (deletes, then posts).

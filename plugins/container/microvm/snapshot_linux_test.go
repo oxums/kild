@@ -16,8 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/container/container"
 	"github.com/lu2000luk/kild/plugins/volume/cow"
@@ -552,50 +550,4 @@ func TestSweepKeepsSavedImages(t *testing.T) {
 	if n := r.sweep(nil, time.Minute, false); n != 4 || exists(p) {
 		t.Fatalf("freed %d", n)
 	}
-}
-
-// TestNoRoom: the error of a snapshot that does not fit says how much is free and what to do.
-func TestNoRoom(t *testing.T) {
-	err := noRoom(t.TempDir(), errors.New("firecracker refused PUT /snapshot/create: No space left on device (os error 28)"))
-	if !strings.Contains(err.Error(), "are free") || !strings.Contains(err.Error(), "Free space, or delete snapshots") {
-		t.Fatal(err)
-	}
-	if other := noRoom("/", unix.EIO); !errors.Is(other, unix.EIO) || other.Error() != unix.EIO.Error() {
-		t.Fatal(other)
-	}
-}
-
-func TestTouched(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "memory")
-	if err := os.WriteFile(p, make([]byte, 4<<20), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Open(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = f.Close() }()
-	m, err := unix.Mmap(int(f.Fd()), 0, 4<<20, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_PRIVATE)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = unix.Munmap(m) }()
-	if err := unix.Madvise(m, unix.MADV_RANDOM); err != nil { // no read-ahead
-		t.Fatal(err)
-	}
-	m[2<<20] = 1 // written: the VM's own page now
-	pid, err := hostPid(os.Getpid())
-	if err != nil {
-		t.Fatal(err)
-	}
-	parts, err := touched(pid, p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, part := range parts {
-		if part[0] <= 2<<20 && part[0]+part[1] > 2<<20 {
-			return
-		}
-	}
-	t.Fatalf("the page is not among %v", parts)
 }

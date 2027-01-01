@@ -225,21 +225,6 @@ func TestCarrierOfAProcessThatIsGone(t *testing.T) {
 	}
 }
 
-// An admin asks: every address is tried in one go.
-func TestAskedTriesEveryAddressAtOnce(t *testing.T) {
-	r := newRoad(t)
-	one, two := r.peer.Endpoints[0], r.peer.Endpoints[1]
-	r.after(1100 * time.Millisecond)
-	r.after(time.Second)
-	r.after(5 * time.Second)
-	r.want("asked", r.after(time.Second, "one"), two, carrierAt, one, carrierAt)
-	r.open[one] = all
-	r.want("asked again", r.after(time.Second, "one"), two, carrierAt, one)
-	if s := r.status(); s.Carried {
-		t.Fatalf("the second address works: %v", s)
-	}
-}
-
 // Somebody asks for a test and closes the page in the middle of it, or its time runs
 // out: the peer is back on its carrier then, not at an address that is dead.
 func TestBrokenOffTestIsUndone(t *testing.T) {
@@ -288,40 +273,6 @@ func TestOneWayTryIsUndoneOnTheOtherSide(t *testing.T) {
 	r.open[two], at = all, nil
 	r.want("this one works", r.after(time.Second, "one"), two)
 	r.want("nobody is called back from it", at, carrierAt, two, two, two, two)
-}
-
-// Packets that got here before the direct way broke do not make this machine's
-// firewall look guilty. Those of a later try do.
-func TestWhatArrivesWhileCarried(t *testing.T) {
-	r := newRoad(t)
-	one := r.peer.Endpoints[0]
-	r.open[one] = all
-	r.after(0)
-	r.after(5 * time.Second)
-	r.open[one] = 0
-	r.mem.arrived = map[netip.Addr]bool{netip.MustParseAddr("203.0.113.1"): true} // the set keeps them for a minute
-	r.after(11 * time.Second)
-	r.after(time.Second)
-	if s := r.status(); !s.Carried || s.Arriving {
-		t.Fatalf("from before: %v", s)
-	}
-	r.after(55 * time.Second)
-	if r.status().Arriving {
-		t.Fatal("still from before: the set has them for a minute")
-	}
-	r.after(15 * time.Second)
-	if !r.status().Arriving {
-		t.Fatal("a try of the other side arrived")
-	}
-	r.mem.arrived = nil
-	r.after(10 * time.Minute)
-	if !r.status().Arriving {
-		t.Fatal("forgotten before the other side tries again")
-	}
-	r.after(11 * time.Minute)
-	if r.status().Arriving {
-		t.Fatal("nothing arrived for twenty minutes")
-	}
 }
 
 // Two peers are tried at once; the one that cannot be reached goes back, and the

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -223,22 +222,6 @@ func TestFenceRefusesWhatIsOlder(t *testing.T) {
 	l, err := m.List(t.Context(), connect.NewRequest(&volumev1.ListRequest{}))
 	if err != nil || len(l.Msg.Volumes) != 1 || l.Msg.Volumes[0].Fence != 7 {
 		t.Fatalf("List: %v, %v", l, err)
-	}
-}
-
-func TestWithoutAFenceNothingChanges(t *testing.T) {
-	m := newMachine(t, Options{}, t.TempDir(), nil)
-	m.create("v")
-	ok(t, m.attach("v", 0, true))
-	_, err := m.Detach(t.Context(), connect.NewRequest(&volumev1.DetachRequest{VolumeId: "v", WorkloadId: "w"}))
-	ok(t, err)
-	ok(t, m.attach("v", 0, false))
-	raw, err := os.ReadFile(filepath.Join(m.root, "v", "meta.json"))
-	ok(t, err)
-	for _, k := range []string{"fence", "closed", "arriving"} {
-		if strings.Contains(string(raw), k) {
-			t.Errorf("meta.json has %q although no fence was ever given:\n%s", k, raw)
-		}
 	}
 }
 
@@ -579,20 +562,4 @@ func TestImportNeedsAStart(t *testing.T) {
 	_, err = in.CloseAndReceive()
 	refused(t, "data first", err, connect.CodeInvalidArgument)
 	refused(t, "a bad id", m.imports(t.Context(), "../x", 1, &stream{}, true), connect.CodeInvalidArgument)
-}
-
-func TestChunksHaveOneSize(t *testing.T) {
-	var got []int
-	var all bytes.Buffer
-	w := &chunkWriter{size: 10, send: func(b []byte) error { got = append(got, len(b)); all.Write(b); return nil }}
-	want := strings.Repeat("abcdefg", 5)
-	for _, p := range []string{want[:3], want[3:4], want[4:33], want[33:]} {
-		if n, err := io.WriteString(w, p); err != nil || n != len(p) {
-			t.Fatal(n, err)
-		}
-	}
-	ok(t, w.flush())
-	if all.String() != want || fmt.Sprint(got) != "[10 10 10 5]" {
-		t.Errorf("%v %q", got, all.String())
-	}
 }

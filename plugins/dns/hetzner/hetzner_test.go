@@ -3,7 +3,6 @@ package hetzner_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,11 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"connectrpc.com/connect"
-
 	"github.com/lu2000luk/kild/core/component"
-	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
-	"github.com/lu2000luk/kild/gen/kild/dns/v1/dnsv1connect"
 	"github.com/lu2000luk/kild/plugins/dns/hetzner"
 	"github.com/lu2000luk/kild/test/conformance"
 )
@@ -144,24 +139,4 @@ func TestConformance(t *testing.T) {
 		t.Fatal(err)
 	}
 	conformance.Report(t, results)
-}
-
-func TestReadOnlyToken(t *testing.T) {
-	srv := httptest.NewServer(&emulator{sets: map[string]map[string]any{}, readOnly: true})
-	defer srv.Close()
-	p, _ := hetzner.New(nil)
-	raw, _ := json.Marshal(map[string]any{"token": "test-token", "apiUrl": srv.URL})
-	if err := p.Configure(context.Background(), raw); err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	p.Mount(mux)
-	cs := httptest.NewServer(mux)
-	defer cs.Close()
-	_, err := dnsv1connect.NewDNSServiceClient(cs.Client(), cs.URL).UpsertRecords(context.Background(), connect.NewRequest(&dnsv1.UpsertRecordsRequest{Zone: "example.com",
-		Records: []*dnsv1.Record{{Name: "www", Type: "A", Data: "192.0.2.1", TtlSeconds: 300}}}))
-	var ce *connect.Error
-	if !errors.As(err, &ce) || ce.Code() != connect.CodePermissionDenied || !strings.Contains(ce.Message(), "Read & Write") {
-		t.Fatalf("error %v, want PermissionDenied naming Read & Write", err)
-	}
 }

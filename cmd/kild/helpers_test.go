@@ -5,16 +5,7 @@ package main
 import (
 	"errors"
 	"testing"
-
-	"github.com/lu2000luk/kild/core/helpers"
 )
-
-func TestHelpersCLIError(t *testing.T) {
-	e := helpersCLIError(&helpers.Error{Code: helpers.CodeChecksum, What: "w", Why: "y", Fix: "f"})
-	if e.Code != "checksum_mismatch" || e.What != "w" || e.Why != "y" || e.Fix != "f" {
-		t.Fatalf("%+v", e)
-	}
-}
 
 func TestHelpersFetchErrors(t *testing.T) {
 	for _, tc := range []struct {

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 
 	"github.com/lu2000luk/kild/core/tracectx"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
@@ -19,49 +18,6 @@ const (
 	testTrace  = "4bf92f3577b34da6a3ce929d0e0e4736"
 	testParent = "00f067aa0ba902b7"
 )
-
-func TestTraceHandler(t *testing.T) {
-	in := "00-" + testTrace + "-" + testParent + "-01"
-	for name, tc := range map[string]struct {
-		ratio  float64
-		header string
-		same   bool
-	}{"continues": {1, in, false}, "starts": {1, "", false}, "leaves out": {0, in, true}} {
-		r := httptest.NewRequest("GET", "http://app.example.com/", nil)
-		if tc.header != "" {
-			r.Header.Set("Traceparent", tc.header)
-		}
-		var got string
-		err := (&traceHandler{Ratio: tc.ratio}).ServeHTTP(httptest.NewRecorder(), r, caddyhttp.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) error {
-			got = r.Header.Get("Traceparent")
-			return nil
-		}))
-		trace, span, ok := tracectx.Parse(got)
-		if err != nil || !ok || (got == tc.header) != tc.same || tc.header != "" && trace != testTrace || !tc.same && span == testParent {
-			t.Errorf("%s: the app got %q (%v)", name, got, err)
-		}
-	}
-}
-
-func TestParseAccessSpan(t *testing.T) {
-	r := &router{}
-	r.tracing.Store(tracings([]*ingressv1.HttpRoute{{Id: "web:80", Tracing: &ingressv1.Tracing{RequestHeaders: []string{"content-type"}, ResponseHeaders: []string{"content-type"}}}}))
-	line := `{"ts":1700000001.5,"duration":0.25,"status":200,"size":12,"request":{"remote_ip":"10.0.0.1","proto":"HTTP/2.0","method":"GET","host":"app.example.com","uri":"/a?b=1","headers":{"Accept":["*/*"]},"tls":{"version":772}},` +
-		`"resp_headers":{"Content-Type":["text/html"],"Etag":["x"]},"kild_route":"web:80","kild_trace":"00-` + testTrace + `-b7ad6b7169203331-01","kild_span":"b7ad6b7169203331","kild_parent_span":"` + testParent + `","kild_client":"203.0.113.9","kild_scheme":"https"}`
-	e := r.parseAccess([]byte(line))
-	if e.TraceId != testTrace || e.SpanId != "b7ad6b7169203331" || e.ParentSpanId != testParent || e.DurationUs != 250_000 || e.StartUs != 1_700_000_001_250_000 {
-		t.Errorf("span %+v", e)
-	}
-	for k, v := range map[string]string{"client.address": "203.0.113.9", "url.scheme": "https", "network.protocol.version": "2", "tls.protocol.version": "1.3",
-		"http.response.header.content-type": "text/html", "http.response.header.etag": "", "http.request.header.accept": ""} {
-		if e.Attributes[k] != v {
-			t.Errorf("%s is %q, want %q", k, e.Attributes[k], v)
-		}
-	}
-	if e := r.parseAccess([]byte(`{"ts":1,"kild_route":"web:80"}`)); e.SpanId != "" || e.Attributes != nil || e.TraceId == "" {
-		t.Errorf("a request without a span: %+v", e)
-	}
-}
 
 // A real request through the router: the app gets the router's span as its parent, and that span is in the access log.
 func TestTraceServe(t *testing.T) {

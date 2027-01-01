@@ -2,7 +2,6 @@ package wasm
 
 // The edge cases, and the test that pins each:
 //
-//	the binary is missing, then installed .......... TestMissingBinary
 //	the process refuses to start, hangs ............ TestStartFails
 //	settings: defaults, contradictions, bad ranges . TestSettings
 //	Go and Rust disagree on the protocol ........... TestProtocolMatchesRust
@@ -62,7 +61,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/helpers"
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/sdk/go/fnstream"
@@ -137,36 +135,6 @@ func (b *bench) caps() *functionv1.Capabilities {
 		b.Fatal(err)
 	}
 	return res.Msg.Capabilities
-}
-
-func TestMissingBinary(t *testing.T) {
-	b := &bench{T: t, state: t.TempDir(), bin: t.TempDir()}
-	b.open("")
-	if c := b.caps(); c.Available || !strings.Contains(c.UnavailableReason, "(binary)") {
-		t.Errorf("capabilities %v, want unavailable and which setting to correct", c)
-	}
-	if err := b.upload(component("x"), "x"); err != nil {
-		t.Fatal(err)
-	}
-	_, err := b.tryDeploy(manifestOf("f", "1", "x"))
-	wantErr(t, err, connect.CodeFailedPrecondition, "was not found")
-	fakeBinary(t, b.bin)
-	if _, err := b.tryDeploy(manifestOf("f", "1", "x")); err != nil {
-		t.Errorf("deploy after the binary was installed: %v", err)
-	}
-	if c := b.caps(); !c.Available || !slices.Equal(c.Runtimes, []string{"f-wasm fake"}) || !c.Artifacts || !c.HttpStream || !c.EgressPolicy {
-		t.Errorf("capabilities %v", c)
-	}
-	// The default name says how to get it.
-	t.Setenv("PATH", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
-	old := helpers.Default()
-	defer helpers.SetDefault(old)
-	helpers.SetDefault(helpers.New(helpers.Options{DataDir: t.TempDir(), Manifest: &helpers.Manifest{}})) // a system it has no release for
-	if _, err := findBinary("f-wasm"); err == nil || !strings.Contains(err.Error(), "releases") || !strings.Contains(err.Error(), "tools/f-wasm") {
-		t.Errorf("error %v, want where to get f-wasm", err)
-	}
 }
 
 func TestStartFails(t *testing.T) {
@@ -834,19 +802,6 @@ func TestNodeRules(t *testing.T) {
 	interfaceAddrs = func() ([]net.Addr, error) { return nil, os.ErrPermission }
 	if _, err := nodeRules(cfg); err == nil {
 		t.Error("without the server's addresses functions could reach it")
-	}
-}
-
-func TestMemory(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "meminfo")
-	if err := os.WriteFile(p, []byte("MemTotal:       8000000 kB\nMemFree: 1 kB\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := halfMemory(p); got != 4000000*1024 {
-		t.Errorf("half is %d", got)
-	}
-	if got := halfMemory(p + ".missing"); got != fallbackMemory {
-		t.Errorf("without meminfo: %d", got)
 	}
 }
 

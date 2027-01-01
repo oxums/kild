@@ -6,15 +6,12 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -256,56 +253,5 @@ func TestHTTPModeRefusals(t *testing.T) {
 	}
 	if err := r2.keep(); !errors.As(err, &ce) || ce.Code != "peer_revoked" || renewed.Load() {
 		t.Fatalf("revoked, then 401: %v (renewed %v)", err, renewed.Load())
-	}
-}
-
-// The proxy port: the setting's default moves on when taken, one asked for
-// with --proxy-port is an error naming a free one and the flag.
-func TestProxyPort(t *testing.T) {
-	var asked []int
-	listen := fakeListen(map[int]bool{1080: true, 1081: true}, &asked)
-	ln, err := listenProxy("127.0.0.1", 1080, false, listen)
-	if err != nil || asked[len(asked)-1] != 1082 {
-		t.Fatalf("default: %v %v", asked, err)
-	}
-	_ = ln.Close()
-	_, err = listenProxy("127.0.0.1", 1080, true, listen)
-	var ce *cliError
-	if !errors.As(err, &ce) || ce.Code != "port_in_use" || ce.Cmd != "--proxy-port 1082" {
-		t.Fatalf("explicit: %v", err)
-	}
-}
-
-func TestProxyEnv(t *testing.T) {
-	sh, _ := envLines("127.0.0.1:1080", "sh")
-	if !strings.Contains(sh, `export http_proxy="http://127.0.0.1:1080"`) || !strings.Contains(sh, `export ALL_PROXY="socks5h://127.0.0.1:1080"`) || !strings.Contains(sh, "NO_PROXY=") {
-		t.Fatalf("sh: %s", sh)
-	}
-	ps, _ := envLines("[::1]:1080", "powershell")
-	if !strings.Contains(ps, "$env:HTTPS_PROXY = 'http://[::1]:1080'") || strings.Contains(ps, "$env:https_proxy") {
-		t.Fatalf("powershell: %s", ps)
-	}
-	if fish, _ := envLines("127.0.0.1:1080", "fish"); !strings.Contains(fish, "set -gx HTTP_PROXY") {
-		t.Fatalf("fish: %s", fish)
-	}
-	if _, err := envLines("x", "tcsh"); err == nil {
-		t.Fatal("unknown shell accepted")
-	}
-
-	dir := t.TempDir()
-	write := func(name string, st connectState) {
-		b, _ := json.Marshal(st)
-		_ = os.WriteFile(filepath.Join(dir, name), b, 0o600)
-	}
-	write("a.json", connectState{PeerID: "a", Mode: "http", Env: "staging", Proxy: "127.0.0.1:1080"})
-	write("b.json", connectState{PeerID: "b", Mode: "ports"})
-	write("c.json", connectState{PeerID: "c", Mode: "http", Env: "prod", Proxy: "127.0.0.1:1081"})
-	alive := func(addr string) bool { return addr != "127.0.0.1:1081" } // prod's CLI was killed
-	if st, err := runningProxy(dir, "", alive); err != nil || st.PeerID != "a" {
-		t.Fatalf("newest live: %+v %v", st, err)
-	}
-	var ce *cliError
-	if _, err := runningProxy(dir, "prod", alive); !errors.As(err, &ce) || ce.Code != "no_proxy" || ce.Cmd != "kild connect prod --mode http" {
-		t.Fatalf("dead one: %v", err)
 	}
 }

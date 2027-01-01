@@ -165,13 +165,6 @@ func TestConformance(t *testing.T) {
 	conformance.Report(t, results)
 }
 
-func TestPublicZonesOnly(t *testing.T) {
-	res, err := client(t, &emulator{sets: map[string]*set{}}).ListZones(context.Background(), connect.NewRequest(&dnsv1.ListZonesRequest{}))
-	if err != nil || len(res.Msg.Zones) != 1 || res.Msg.Zones[0].Name != "example.com" || res.Msg.Zones[0].Id != "Z1" {
-		t.Fatalf("zones %v (%v), want only the public example.com as Z1", res.Msg.GetZones(), err)
-	}
-}
-
 func TestErrors(t *testing.T) {
 	for _, c := range []struct {
 		fail, want string

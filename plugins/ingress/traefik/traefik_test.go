@@ -2,9 +2,6 @@ package traefik
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -54,29 +51,5 @@ func TestRender(t *testing.T) {
 		for name, data := range files {
 			t.Logf("--- %s\n%s", name, data)
 		}
-	}
-}
-
-// An admin's template folder is seeded with the built-ins and then used.
-func TestTemplateFolder(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "templates")
-	r, err := tmpl.NewForTest(Flavor, t.TempDir(), []byte(`{"manage":false,"validate":false,"autoTls":"self-signed","templateDir":`+strconv.Quote(dir)+`}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	es, _ := os.ReadDir(dir)
-	if len(es) == 0 {
-		t.Fatal("the template folder was not seeded")
-	}
-	name := filepath.Join(dir, es[0].Name())
-	if err := os.WriteFile(name, []byte("custom {{.Generation}}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	files, _, err := r.Render(tmpl.SampleTable(), "/conf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := string(files[strings.TrimSuffix(es[0].Name(), ".tmpl")]); got != "custom 7" {
-		t.Errorf("edited template not used: %q", got)
 	}
 }

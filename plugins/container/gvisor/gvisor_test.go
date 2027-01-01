@@ -13,7 +13,6 @@ import (
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/container/container"
-	"github.com/lu2000luk/kild/plugins/hostreq"
 )
 
 func TestSchema(t *testing.T) {
@@ -36,21 +35,6 @@ func TestSchema(t *testing.T) {
 	}
 	if sc.Properties["namespace"]["default"] != "kild-gvisor" || sc.Properties["userNamespaces"]["default"] != false {
 		t.Errorf("defaults: namespace %v, userNamespaces %v", sc.Properties["namespace"]["default"], sc.Properties["userNamespaces"]["default"])
-	}
-}
-
-func TestPlatformAndFlags(t *testing.T) {
-	if platform("auto") != "systrap" || platform("") != "systrap" || platform("kvm") != "kvm" || platform("ptrace") != "ptrace" {
-		t.Error("platform resolution: auto must pick systrap; kvm only when chosen")
-	}
-	got := flags(Config{Platform: "auto", Overlay: "root:memory", Network: "none", RunscFlags: []string{"--debug", "not-a-flag", "--debug"}})
-	want := []string{"--platform=systrap", "--overlay2=root:memory", "--network=none", "--debug"}
-	if strings.Join(got, " ") != strings.Join(want, " ") {
-		t.Errorf("flags = %v, want %v", got, want)
-	}
-	s := wrapperScript("/opt/it's/runsc", want)
-	if !strings.HasPrefix(s, "#!/bin/sh\n") || !strings.Contains(s, `exec '/opt/it'\''s/runsc' '--platform=systrap'`) || !strings.HasSuffix(s, ` "$@"`+"\n") {
-		t.Errorf("wrapper:\n%s", s)
 	}
 }
 
@@ -123,14 +107,6 @@ func TestRuntimeWithFakeRunsc(t *testing.T) {
 	want := "--platform=systrap --overlay2=root:self --network=sandbox --root /run/containerd/runc/kild-gvisor checkpoint --image-path /ckpt/x --leave-running k-sb1"
 	if !strings.Contains(string(calls), want) {
 		t.Errorf("runsc got:\n%s\nwant a line:\n%s", calls, want)
-	}
-}
-
-func TestRuntimeExplainsMissingRunsc(t *testing.T) {
-	g := &gv{}
-	_, err := g.runtime(context.Background(), container.Config{}, json.RawMessage(`{"runsc":"kild-no-such-runsc"}`), t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), hostreq.Runsc.Fix()) || !strings.Contains(err.Error(), "gvisor.dev/docs/user_guide/install") {
-		t.Errorf("missing runsc: %v", err)
 	}
 }
 

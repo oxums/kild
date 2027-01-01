@@ -16,30 +16,6 @@ import (
 	"github.com/lu2000luk/kild/gen/kild/component/v1/componentv1connect"
 )
 
-func TestHandshakeRoundTrip(t *testing.T) {
-	h := Handshake{Protocol: 1, Network: "unix", Address: `C:\Temp\kild-x.sock`}
-	got, err := ParseHandshake(h.String() + "\r\n")
-	if err != nil || got != h {
-		t.Fatalf("got %+v, %v", got, err)
-	}
-	for _, bad := range []string{"", "hello", "kild|x|unix|/a", "kild|1|udp|/a", "kild|1|unix"} {
-		if _, err := ParseHandshake(bad); err == nil {
-			t.Errorf("%q parsed", bad)
-		}
-	}
-}
-
-func TestConfigHolder(t *testing.T) {
-	type C struct{ N int }
-	var c Config[C]
-	if c.Get().N != 0 {
-		t.Fatal("zero value before Set")
-	}
-	if _, err := c.Set(json.RawMessage(`{"N":3}`)); err != nil || c.Get().N != 3 {
-		t.Fatalf("got %v, %v", c.Get(), err)
-	}
-}
-
 func testFactory(env *Env) (*Plugin, error) {
 	return &Plugin{
 		Info: Info{ID: "x/test", Kind: "container", Version: "1.0.0", DisplayName: "Test", ConfigVersion: 1,

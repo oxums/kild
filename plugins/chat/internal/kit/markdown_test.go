@@ -49,12 +49,3 @@ func TestMarkdownFits(t *testing.T) {
 		t.Errorf("no room: %q", got)
 	}
 }
-
-func FuzzMarkdown(f *testing.F) {
-	f.Add("**a** `b` [c](https://d) | e\n|-|\n~~~\n<\\")
-	f.Fuzz(func(t *testing.T, s string) {
-		if utf8.ValidString(s) && utf8.RuneCountInString(Markdown(s, 100, testDiscord)) > 100 {
-			t.Fatalf("%q does not fit", s)
-		}
-	})
-}

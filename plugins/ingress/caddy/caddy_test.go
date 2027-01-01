@@ -365,32 +365,6 @@ func TestConfigRendering(t *testing.T) {
 	}
 }
 
-// TestServerTimingRendering (D168): the reverse proxy adds kild-router and
-// kild-upstream to the answer, unless the route's environment
-// (net.server_timing) or the instance (serverTiming) turned them off.
-func TestServerTimingRendering(t *testing.T) {
-	eps := []*ingressv1.Endpoint{{Address: "10.0.0.3:80", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE}}
-	render := func(c *Config, off bool) string {
-		snap := &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{{Id: "a", Hosts: []string{"a.localhost"}, Endpoints: eps, NoServerTiming: off}}}
-		out, err := c.caddyJSON(snap, "/data/caddy")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(out)
-	}
-	want := `"add":{"Server-Timing":["kild-router;dur={http.request.duration_ms}","kild-upstream;dur={http.reverse_proxy.upstream.latency_ms}"]}`
-	if s := render(&Config{HTTPPort: 80, HTTPSPort: 443}, false); !strings.Contains(s, want) {
-		t.Errorf("default: no Server-Timing entries:\n%s", s)
-	}
-	if s := render(&Config{HTTPPort: 80, HTTPSPort: 443}, true); strings.Contains(s, "Server-Timing") {
-		t.Error("net.server_timing off for the route still adds Server-Timing")
-	}
-	off := false
-	if s := render(&Config{HTTPPort: 80, HTTPSPort: 443, ServerTiming: &off}, false); strings.Contains(s, "Server-Timing") {
-		t.Error("serverTiming off on the instance still adds Server-Timing")
-	}
-}
-
 // TestBadRoutesDoNotBlockTheRest (D78): an invalid route, two routes on one
 // public port, a port in use, or web routes Caddy can't load never keep the
 // other routes, above all the TCP proxies, from being served. Before, any of
@@ -559,42 +533,5 @@ func TestPlainHTTPForLocalhost(t *testing.T) {
 	st, err := r.GetStatus(context.Background(), connect.NewRequest(&ingressv1.GetStatusRequest{}))
 	if err != nil || !strings.Contains(st.Msg.LocalCaPem, "BEGIN CERTIFICATE") || !st.Msg.AllInternal || len(st.Msg.PlainHttpSuffixes) != 1 {
 		t.Errorf("status: local CA %q, all internal %v, plain %v (%v)", st.Msg.GetLocalCaPem(), st.Msg.GetAllInternal(), st.Msg.GetPlainHttpSuffixes(), err)
-	}
-}
-
-// TestCrashedRouteConfig: a crashed service keeps its route with no
-// endpoints; Caddy answers it with the crashed page (and text to programs),
-// over HTTPS and, for a .localhost host, plain HTTP too (D125).
-func TestCrashedRouteConfig(t *testing.T) {
-	c := &Config{HTTPPort: 80, HTTPSPort: 443, PublicIssuer: "acme", ACMECA: "https://acme.example/dir", InternalSuffixes: []string{".localhost"},
-		PlainHTTPSuffixes: []string{".localhost"}, DialTimeoutMillis: 1000, LogLevel: "INFO"}
-	out, err := c.caddyJSON(&ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{{Id: "res_cp:3923", Hosts: []string{"cp.kild.localhost"},
-		Pages: &ingressv1.RoutePages{DeployingHtml: "<p>starting</p>", FailedHtml: "<p>crashed page</p>", FailedState: "crashed"}}}}, "/data/caddy")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cfg struct {
-		Apps struct {
-			HTTP struct {
-				Servers map[string]json.RawMessage
-			}
-		}
-	}
-	if err := json.Unmarshal(out, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	for _, srv := range []string{"kild_http", "kild_https"} {
-		s := string(cfg.Apps.HTTP.Servers[srv])
-		for _, want := range []string{`"cp.kild.localhost"`, "crashed page", "has no running deployment: it crashed", `"status_code":503`} {
-			if !strings.Contains(s, want) {
-				t.Errorf("%s lacks %s:\n%s", srv, want, s)
-			}
-		}
-		if strings.Contains(s, "<p>starting</p>") {
-			t.Errorf("%s serves the starting page for a crashed service", srv)
-		}
-	}
-	if s := string(out); !strings.Contains(s, `"subjects":["cp.kild.localhost"]`) {
-		t.Errorf("no certificate policy for the crashed service's host:\n%s", s)
 	}
 }

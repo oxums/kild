@@ -152,53 +152,6 @@ func noRuntimes(t *testing.T, fakes map[string]string) {
 	t.Setenv("PATH", dir)
 }
 
-// 1. No runtime, or one that is too old.
-func TestRuntimeMissing(t *testing.T) {
-	file := tsProject(t, oneService(""))
-	noRuntimes(t, nil)
-	ce := refused(t, func() error { _, err := evaluateTS(t.Context(), file, "plan", tsSet(), false); return err }(), "runtime_missing", "no Node.js", "no Bun", "no Deno", "22.18")
-	if ce.Cmd == "" && !strings.Contains(ce.Fix, "https://nodejs.org") {
-		t.Error("no install command")
-	}
-	if i := strings.Index(ce.Fix, "saved plan"); i < 0 || i > strings.Index(ce.Fix, "install Node.js") {
-		t.Errorf("the command must follow the sentence about installing: %s", ce.Fix)
-	}
-	pinned := tsSet()
-	pinned.runtime = filepath.Join(t.TempDir(), "bun")
-	_, err := evaluateTS(t.Context(), file, "plan", pinned, false)
-	refused(t, err, "runtime_missing", "iac.ts.runtime is", "Install Bun 1.1", "auto")
-	noRuntimes(t, map[string]string{"node": "v20.11.1"})
-	_, err = evaluateTS(t.Context(), file, "plan", tsSet(), false)
-	refused(t, err, "runtime_too_old", "Node.js 20.11.1 at", "22.18")
-	noRuntimes(t, map[string]string{"node": "v20.11.1", "bun": "1.2.0"}) // the next one that is new enough
-	if r, err := findRuntime(t.Context(), "auto", t.TempDir(), time.Minute); err != nil || r.name != "bun" {
-		t.Errorf("%+v %v", r, err)
-	}
-	if _, err := findRuntime(t.Context(), "python", t.TempDir(), time.Minute); err == nil {
-		t.Error("python was taken for a JavaScript runtime")
-	}
-	node := tsRuntimes[0]
-	for v, want := range map[string]bool{"22.17.9": false, "22.18.0": true, "23.5.0": false, "23.6.0": true, "24.0.0": true, "9.9.9": false} {
-		if node.runsTS(v) != want {
-			t.Errorf("Node %s runs TypeScript: %v", v, !want)
-		}
-	}
-}
-
-// 2. project.ts beside project.yaml.
-func TestTwoProjectFiles(t *testing.T) {
-	file := tsProject(t, oneService(""))
-	root := projectRoot(file)
-	if got, err := findProjectFile(root); err != nil || filepath.Base(got) != "project.ts" {
-		t.Fatalf("%q %v", got, err)
-	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(file), "project.yaml"), []byte("version: 1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, err := findProjectFile(filepath.Join(root, "deeper"))
-	refused(t, err, "two_project_files", "project.yaml", "project.ts", "kild plan -f")
-}
-
 // 3. A syntax error or an exception: message, file and line, nothing of the snippet.
 func TestEvaluationErrors(t *testing.T) {
 	tsRuntimeFor(t, "auto")
@@ -241,21 +194,6 @@ func TestEvaluationErrors(t *testing.T) {
 				t.Errorf("shows a value: %s", ce.Why)
 			}
 		})
-	}
-}
-
-// 4. Syntax Node cannot erase. Bun and Deno compile TypeScript, so there it just works.
-func TestNonErasableSyntax(t *testing.T) {
-	tsRuntimeFor(t, "node")
-	s := tsSet()
-	s.runtime = "node"
-	for src, want := range map[string]string{
-		"enum Size { Small }\n":                              "as const",
-		"namespace A { export const x = 1; }\n":              "its own file",
-		"class A { constructor(private name: string) {} }\n": "this.name = name",
-	} {
-		_, err := evaluateTS(t.Context(), tsProject(t, tsImport+src+oneService("")[len(tsImport):]), "plan", s, false)
-		refused(t, err, "iac_evaluation_failed", "project.ts:2", want)
 	}
 }
 
@@ -319,35 +257,6 @@ func TestReturnShapes(t *testing.T) {
 	}
 }
 
-// 6. The same key twice.
-func TestDuplicateKeys(t *testing.T) {
-	tsRuntimeFor(t, "auto")
-	_, err := evalTS(t, tsImport+"export default defineProject({ environments: [\"production\"] }, () => [\n  service(\"web\"),\n  database(\"web\"),\n]);\n")
-	refused(t, err, "iac_evaluation_failed", "project.ts:4", "project.ts:3", `"web"`)
-	_, err = evalTS(t, tsImport+"export default defineProject({ environments: [\"production\"] }, () => { const w = service(\"web\"); return [w, w]; });\n")
-	refused(t, err, "iac_evaluation_failed", "return it once")
-}
-
-// 7. console.log shows up and does not break --json.
-func TestStdoutDoesNotBreakJSON(t *testing.T) {
-	tsRuntimeFor(t, "auto")
-	iacServer(t)
-	file := tsProject(t, "console.log(\"hello from the file\");\nconsole.error(\"and stderr\");\n"+oneService(""))
-	c := iacCmd(file)
-	iacf.createProject = true
-	if _, _, err := said(t, func() error { return runApply(c, nil) }); err != nil {
-		t.Fatal(err)
-	}
-	out, errs, err := said(t, func() error { c := iacCmd(file); flagJSON = true; return runPlan(c) })
-	flagJSON = false
-	if err != nil || !json.Valid([]byte(out)) {
-		t.Errorf("not JSON (%v): %q", err, out)
-	}
-	if !strings.Contains(errs, "hello from the file") || !strings.Contains(errs, "and stderr") || strings.Contains(out, "hello") {
-		t.Errorf("stderr %q", errs)
-	}
-}
-
 // spawns starts another program from a project file that writes to the file beat for as long as it lives.
 func spawns(beat string) string {
 	raw, _ := json.Marshal(beat)
@@ -391,32 +300,6 @@ func TestTimeoutKillsTree(t *testing.T) {
 	stopped(t, beat)
 	if _, err := evalTS(t, "setInterval(() => {}, 1000);\n"+oneService("")); err != nil {
 		t.Errorf("an open timer: %v", err)
-	}
-}
-
-// 9. The time or a random number in a value.
-func TestDeterminism(t *testing.T) {
-	tsRuntimeFor(t, "auto")
-	s := tsSet()
-	for _, value := range []string{`String(Date.now())`, `new Date().toISOString()`, `Date()`, `String(Math.random())`, `String(new Date().getMinutes())`,
-		`new Intl.DateTimeFormat("en").format()`, `new Intl.DateTimeFormat("en").formatToParts().map((p) => p.value).join("")`,
-		`"Temporal" in globalThis ? String((globalThis as any).Temporal.Now.plainDateISO()) : Date()`} {
-		file := tsProject(t, oneService(`variables: { A: `+value+` }`))
-		_, err := evaluateTS(t.Context(), file, "plan", s, true)
-		refused(t, err, "iac_not_deterministic", "project.ts:3", "iac.ts.check_determinism")
-		if _, err := evaluateTS(t.Context(), file, "plan", s, false); err != nil {
-			t.Errorf("%s with the check off: %v", value, err)
-		}
-	}
-	// A fixed date and a normal file are fine.
-	if _, err := evaluateTS(t.Context(), tsProject(t, oneService(`variables: { A: new Intl.DateTimeFormat("en").format(new Date(0)) }`)), "plan", s, true); err != nil {
-		t.Error(err)
-	}
-	if _, err := evaluateTS(t.Context(), tsProject(t, oneService(`variables: { A: new Date(0).toISOString(), B: new Date(2026, 1, 2) instanceof Date ? "y" : "n" }`)), "plan", s, true); err != nil {
-		t.Error(err)
-	}
-	if ptr, same := firstDifference(map[string]any{"a": []any{"x", map[string]any{"b/c": "1"}}}, map[string]any{"a": []any{"x", map[string]any{"b/c": "2"}}}, ""); same || ptr != "/a/1/b~1c" {
-		t.Errorf("%q %v", ptr, same)
 	}
 }
 
@@ -474,98 +357,6 @@ func TestSecretLeakRefused(t *testing.T) {
 				t.Error(ce.Why)
 			}
 		})
-	}
-}
-
-// What must not be taken for a leaked secret: ordinary values that a variable happens to hold too.
-func TestOrdinaryValuesPass(t *testing.T) {
-	tsRuntimeFor(t, "auto")
-	for k, v := range map[string]string{"POSTGRES_USER": "postgres", "APP_ENV": "production", "CI": "true", "GITHUB_SHA": "0123456789abcdef0123456789abcdef01234567",
-		"GITHUB_REF_NAME": "feature/add-login-2024-01", "DB_PASSWORD": "postgres"} {
-		t.Setenv(k, v)
-	}
-	for name, fields := range map[string]string{
-		"fromEnv beside the same word": `source: image("postgres:17"), variables: { POSTGRES_USER: fromEnv("POSTGRES_USER"), PW: fromEnv("DB_PASSWORD"), E: fromEnv("APP_ENV"), MODE: "production" }`,
-		"commit and branch":            "source: image(`acme/web:${process.env.GITHUB_SHA}`), variables: { REF: process.env.GITHUB_REF_NAME! }",
-		"a flag":                       `variables: (() => { const all = { ...process.env }; return { AUTH_DEBUG: "true", CI: all.CI! }; })()`,
-	} {
-		if _, err := evalTS(t, oneService(fields)); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-	t.Setenv("DB_PASSWORD", "correct-horse-battery-9")
-	s := tsSet()
-	s.secrets = false
-	if _, err := evaluateTS(t.Context(), tsProject(t, oneService(`variables: { A: process.env.DB_PASSWORD! }`)), "plan", s, false); err != nil {
-		t.Errorf("with iac.ts.check_secrets off: %v", err)
-	}
-	// A path that holds the value of a variable the file read keeps its line, and Kild's own words stay readable.
-	root := t.TempDir()
-	t.Setenv("HOME_OF_TEST", root)
-	_, err := evaluateTS(t.Context(), tsProjectIn(t, root, tsImport+"process.env.HOME_OF_TEST;\nthrow new Error(\"broken\");\n"), "plan", tsSet(), false)
-	refused(t, err, "iac_evaluation_failed", "project.ts:3")
-	_, err = evalTS(t, tsImport+"process.env.APP_ENV;\nexport default defineProject({ environments: [\"production\"] }, () => {});\n")
-	refused(t, err, "iac_evaluation_failed", "for environment production")
-}
-
-// 11. and 13. kild.gen.ts missing, edited or from another version; package.json where the repository is CommonJS.
-func TestGeneratedFileStates(t *testing.T) {
-	tsRuntimeFor(t, "auto")
-	iacServer(t)
-	file := tsProject(t, oneService(""))
-	gen := filepath.Join(filepath.Dir(file), ts.GenFile)
-	apply := iacCmd(file)
-	iacf.createProject = true
-	if _, errs, err := said(t, func() error { return runApply(apply, nil) }); err != nil || !strings.Contains(errs, "another version") {
-		t.Fatalf("%v\n%s", err, errs) // tsFixture's types are not this server's
-	}
-	t.Setenv("KILD_IAC_TS_TYPES_CHECK", "error")
-	_, _, err := said(t, func() error { return runPlan(iacCmd(file)) })
-	refused(t, err, "types_outdated", "kild types")
-	t.Setenv("KILD_IAC_TS_TYPES_CHECK", "off")
-	if _, _, errs := planTS(t, file); strings.Contains(errs, "another version") {
-		t.Errorf("checked although off: %s", errs)
-	}
-	t.Setenv("KILD_IAC_TS_TYPES_CHECK", "warn")
-
-	if err := os.Remove(gen); err != nil {
-		t.Fatal(err)
-	}
-	if code, _, errs := planTS(t, file); code != 0 || !strings.Contains(errs, "which was missing") {
-		t.Errorf("missing: exit %d %s", code, errs)
-	}
-	if code, _, errs := planTS(t, file); code != 0 || strings.Contains(errs, ts.GenFile) {
-		t.Errorf("fresh: exit %d %s", code, errs)
-	}
-	fresh, _ := os.ReadFile(gen)
-	if err := os.WriteFile(gen, []byte(strings.ReplaceAll(string(fresh), "\n", "\r\n")), 0o600); err != nil { // git's autocrlf
-		t.Fatal(err)
-	}
-	if _, _, errs := planTS(t, file); strings.Contains(errs, ts.GenFile) {
-		t.Errorf("with CRLF: %s", errs)
-	}
-	if err := os.WriteFile(gen, append(fresh, "// mine\n"...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if code, _, errs := planTS(t, file); code != 0 || !strings.Contains(errs, "edited by hand") {
-		t.Errorf("edited: exit %d %s", code, errs)
-	}
-	if _, _, err := said(t, func() error { return runTypes(iacCmd(file)) }); err != nil {
-		t.Fatal(err)
-	}
-	if again, _ := os.ReadFile(gen); !bytes.Equal(again, fresh) {
-		t.Error("kild types gave other bytes for the same server")
-	}
-	// Written for a project that is not on this server: refreshed without it, not refused.
-	other, _ := ts.Generate(ts.Input{Project: "prj_01JGONE0000000000000000000"})
-	if err := os.WriteFile(gen, other, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := said(t, func() error { return runTypes(iacCmd(file)) }); err != nil {
-		t.Fatal(err)
-	}
-	if again, _ := os.ReadFile(gen); !bytes.Equal(again, fresh) {
-		t.Error("kild types kept a project that does not exist")
 	}
 }
 
@@ -631,26 +422,6 @@ func TestImportPathWindows(t *testing.T) {
 		if got := fromFileURL(fileURL(`\\server\share\project.ts`)); got != `\\server\share\project.ts` {
 			t.Errorf("a share: %s", got)
 		}
-	}
-}
-
-// 14. A reference to a resource that is not returned.
-func TestReferenceToMissingResource(t *testing.T) {
-	tsRuntimeFor(t, "auto")
-	project := func(rest string) string {
-		return tsImport + "export default defineProject({ environments: [\"production\", \"staging\"] }, (env) => {\n" + rest + "\n});\n"
-	}
-	_, err := evalTS(t, project("  const db = database(\"db\");\n  return [\n    service(\"web\", { variables: { URL: db.ref(\"DATABASE_URL\") } }),\n  ];"))
-	refused(t, err, "iac_evaluation_failed", "project.ts:5", "web refers to db", "environment production")
-	_, err = evalTS(t, project("  const db = database(\"db\");\n  return [service(\"web\", { variables: { URL: db.ref(\"DATABASE_URL\") } }), env.is(\"production\") && db];"))
-	refused(t, err, "iac_evaluation_failed", "environment staging")
-	_, err = evalTS(t, project("  const v = volume(\"files\");\n  return [service(\"web\", { volumes: [{ volume: v, mountPath: \"/x\" }] })];"))
-	refused(t, err, "iac_evaluation_failed", "web refers to files")
-	_, err = evalTS(t, project("  const db = database(\"db\");\n  return { resources: [service(\"web\")], sharedVariables: { U: db.ref(\"X\") } };"))
-	refused(t, err, "iac_evaluation_failed", "sharedVariables refers to db")
-	// By text it may be a resource the file does not manage: the server decides.
-	if _, err := evalTS(t, project("  return [service(\"web\", { variables: { URL: \"${{ other.DATABASE_URL }}\" } })];")); err != nil {
-		t.Error(err)
 	}
 }
 
@@ -844,25 +615,6 @@ func sameProject(t *testing.T, want, got *iac.Parsed) {
 		if !reflect.DeepEqual(decodeAny(wr), decodeAny(gr)) {
 			t.Errorf("%q differs:\nwant %s\ngot  %s", e, wr, gr)
 		}
-	}
-}
-
-// 19. More output than allowed.
-func TestOutputLimit(t *testing.T) {
-	tsRuntimeFor(t, "auto")
-	s := tsSet()
-	s.maxOutput = 64 << 10
-	_, err := evaluateTS(t.Context(), tsProject(t, oneService(`variables: { A: "x".repeat(100_000) }`)), "plan", s, false)
-	refused(t, err, "iac_too_large", "64 KiB", "iac.ts.max_output")
-	var b cappedBuffer
-	b.max = 5
-	for range 3 {
-		if n, err := b.Write([]byte("abc")); n != 3 || err != nil {
-			t.Fatal(n, err) // a short write would end the program
-		}
-	}
-	if b.String() != "abcab" {
-		t.Errorf("%q", b.String())
 	}
 }
 

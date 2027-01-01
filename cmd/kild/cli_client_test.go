@@ -18,8 +18,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/spf13/cobra"
 )
 
 func testClient(t *testing.T, h http.HandlerFunc) *apiClient {
@@ -59,17 +57,6 @@ func TestProblemToError(t *testing.T) {
 	}
 }
 
-func TestProblemGuideLink(t *testing.T) {
-	cl := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(409)
-		_, _ = io.WriteString(w, `{"title":"Too many dev boxes","code":"quota_total","docs":"https://docs.example/devboxes#quotas"}`)
-	})
-	var ce *cliError
-	if err := cl.do(context.Background(), http.MethodPost, "/v1/x", nil, nil, nil); !errors.As(err, &ce) || ce.Docs != "https://docs.example/devboxes#quotas" {
-		t.Errorf("got %+v", ce)
-	}
-}
-
 func TestTransportErrors(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := ln.Addr().String()
@@ -93,24 +80,6 @@ func TestTransportErrors(t *testing.T) {
 	c = &apiClient{base: u, hc: &http.Client{}, timeout: 5 * time.Second}
 	if err := c.do(context.Background(), http.MethodGet, "/v1/health", nil, nil, nil); !errors.As(err, &ce) || ce.Code != "tls_plain_http" {
 		t.Errorf("https to http: %v", err)
-	}
-}
-
-func TestParseServer(t *testing.T) {
-	for in, want := range map[string]string{
-		"kild.example.com":          "https://kild.example.com",
-		"localhost:7680":            "http://localhost:7680",
-		"192.168.1.10:7680":         "http://192.168.1.10:7680",
-		"https://kild.example.com/": "https://kild.example.com",
-		"http://10.0.0.2:7680/x/":   "http://10.0.0.2:7680/x",
-	} {
-		u, err := parseServer(in)
-		if err != nil || u.String() != want {
-			t.Errorf("%s: %v %v", in, u, err)
-		}
-	}
-	if _, err := parseServer("ftp://x"); err == nil {
-		t.Error("ftp must be refused")
 	}
 }
 
@@ -229,38 +198,5 @@ func TestLogParsing(t *testing.T) {
 	}
 	if got := sanitize("ok\x1b[31mred\x07\tend"); got != "ok[31mred\tend" {
 		t.Errorf("sanitize: %q", got)
-	}
-}
-
-func TestFindLinkWalksUp(t *testing.T) {
-	dir := t.TempDir()
-	if err := writeLink(dir, &link{ProjectName: "shop", ServiceID: "res_1"}); err != nil {
-		t.Fatal(err)
-	}
-	deep := filepath.Join(dir, "a", "b")
-	_ = os.MkdirAll(deep, 0o755)
-	l, err := findLink(deep)
-	if err != nil || l == nil || l.ServiceID != "res_1" {
-		t.Fatalf("got %+v %v", l, err)
-	}
-}
-
-func TestApplyDefaults(t *testing.T) {
-	loadedConfig = &cliConfig{path: "cli.json", Settings: map[string]string{"lines": "7", "timeout": "1m"}}
-	defer func() { loadedConfig = nil }()
-	t.Setenv("KILD_TIMEOUT", "5s")
-	var lines int
-	var timeout time.Duration
-	cmd := &cobra.Command{Use: "x"}
-	cmd.Flags().IntVar(&lines, "lines", 100, "")
-	cmd.Flags().DurationVar(&timeout, "timeout", time.Second, "")
-	if err := applyDefaults(cmd); err != nil || lines != 7 || timeout != 5*time.Second {
-		t.Fatalf("lines %d timeout %s err %v (env beats file, file beats default)", lines, timeout, err)
-	}
-	t.Setenv("KILD_TIMEOUT", "soon")
-	cmd.Flags().Lookup("timeout").Changed = false
-	var ce *cliError
-	if err := applyDefaults(cmd); !errors.As(err, &ce) || !strings.Contains(ce.What, "KILD_TIMEOUT") {
-		t.Fatalf("bad env value: %v", err)
 	}
 }

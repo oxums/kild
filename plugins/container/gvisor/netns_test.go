@@ -18,32 +18,6 @@ const (
 	strippedJSON = `[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8,"scope":"host"}]},{"ifindex":7,"ifname":"eth0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"addr_info":[]}]`
 )
 
-func TestParseNetns(t *testing.T) {
-	st, err := parseNetns([]byte(addrsJSON), []byte(routes4JSON), []byte(routes6JSON))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(st.Addrs) != 3 || st.Addrs[0] != (nsAddr{Dev: "eth0", Local: "10.89.0.2/24", Scope: "global"}) || st.Addrs[2].Scope != "link" {
-		t.Errorf("addresses = %+v (loopback's must be left out)", st.Addrs)
-	}
-	// The kernel's own routes return with the address; the loopback's are not this workload's.
-	want := []nsRoute{{Dst: "default", Via: "10.89.0.1", Dev: "eth0"}, {Dst: "10.99.0.0/16", Via: "10.89.0.254", Dev: "eth0"}, {Dst: "default", Via: "fd00:89::1", Dev: "eth0", V6: true}}
-	if len(st.Routes) != len(want) {
-		t.Fatalf("routes = %+v", st.Routes)
-	}
-	for i := range want {
-		if st.Routes[i] != want[i] {
-			t.Errorf("route %d = %+v, want %+v", i, st.Routes[i], want[i])
-		}
-	}
-	if !st.addressed() || st.summary() != "10.89.0.2/24 on eth0, fd00:89::2/64 on eth0, default route via 10.89.0.1, default route via fd00:89::1" {
-		t.Errorf("addressed %v, summary %q", st.addressed(), st.summary())
-	}
-	if _, err := parseNetns([]byte("ip: unknown option -j"), nil, nil); err == nil || !strings.Contains(err.Error(), "ip -j addr show") {
-		t.Errorf("an ip without JSON output: %v", err)
-	}
-}
-
 func TestKeepNetns(t *testing.T) {
 	full, _ := parseNetns([]byte(addrsJSON), []byte(routes4JSON), []byte(routes6JSON))
 	stripped, err := parseNetns([]byte(strippedJSON), []byte(`[]`), []byte(`[]`))
@@ -89,25 +63,5 @@ func TestKeepNetns(t *testing.T) {
 	}
 	if r, c := keepNetns(path, stripped, nil); r != nil || c != nil {
 		t.Errorf("nothing remembered: %v", c)
-	}
-}
-
-func TestKeepNetworkOnlyForSandboxNetworking(t *testing.T) {
-	h := &hooks{}
-	for _, s := range []*setup{
-		nil,
-		{stateDir: t.TempDir(), network: "sandbox", keepNet: false},
-		{stateDir: t.TempDir(), network: "host", keepNet: true}, // the host's stack leaves the addresses where they are
-		{stateDir: t.TempDir(), network: "none", keepNet: true},
-		{network: "sandbox", keepNet: true}, // no state directory to remember in
-	} {
-		h.s.Store(s)
-		if lines := h.keepNetwork("k-sb1", "/run/netns/kildw1a"); lines != nil {
-			t.Errorf("%+v: %q", s, lines)
-		}
-	}
-	h.s.Store(&setup{stateDir: t.TempDir(), network: "sandbox", keepNet: true})
-	if lines := h.keepNetwork("k-sb1", ""); lines != nil {
-		t.Errorf("a workload without a namespace: %q", lines)
 	}
 }

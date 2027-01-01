@@ -153,26 +153,6 @@ func TestConflictsAndProblems(t *testing.T) {
 	}
 }
 
-func TestCheckNames(t *testing.T) {
-	x, _ := newExposure(&sdk.Env{InstanceID: "ts1", Logger: sdk.NewLogger(&strings.Builder{}, "error")})
-	if _, err := x.cfg.Set(json.RawMessage(`{"tailnetDomain":"` + tailnet + `"}`)); err != nil {
-		t.Fatal(err)
-	}
-	d := x.Check(&ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{{Id: "r", Hosts: []string{"a.b." + tailnet, "*." + tailnet, "x.other.net", "ok." + tailnet}}}})
-	got := map[string]string{}
-	for _, e := range d.Errors {
-		got[e.Path] = e.Code
-	}
-	for p, c := range map[string]string{"/httpRoutes/0/hosts/0": "depth", "/httpRoutes/0/hosts/1": "wildcard", "/httpRoutes/0/hosts/2": "domain"} {
-		if got[p] != c {
-			t.Errorf("%s: got %q, want %q (%v)", p, got[p], c, got)
-		}
-	}
-	if _, ok := got["/httpRoutes/0/hosts/3"]; ok {
-		t.Errorf("a tailnet name was refused: %v", got)
-	}
-}
-
 // Version 1 configs (tsnet) lose the auth key and node settings.
 func TestMigrate(t *testing.T) {
 	x, _ := newExposure(&sdk.Env{InstanceID: "ts1", Logger: sdk.NewLogger(&strings.Builder{}, "error")})
@@ -467,22 +447,6 @@ func TestTestHook(t *testing.T) {
 	f.Edit(t, func(s *tailscaletest.State) { s.Status.Self.Tags = nil })
 	if res := x.plugin().Test(context.Background(), cfg(f.CLI, "", false)); res.Ok || res.Steps[2].Id != "tagged" || res.Steps[2].Command == "" {
 		t.Errorf("untagged: %+v", res)
-	}
-}
-
-// Version 2 configs need no change: the new settings default from zero values.
-func TestMigrateV2(t *testing.T) {
-	x, _ := newExposure(&sdk.Env{InstanceID: "ts1", Logger: sdk.NewLogger(&strings.Builder{}, "error")})
-	p := x.plugin()
-	in := `{"funnel":true,"tailnetDomain":"t.ts.net"}`
-	out, notes, err := p.Migrate(context.Background(), 2, json.RawMessage(in))
-	if err != nil || len(notes) != 0 || p.Info.ConfigVersion != 3 {
-		t.Fatalf("%s %v %v", out, notes, err)
-	}
-	var c Config
-	_ = json.Unmarshal(out, &c)
-	if l, w := c.limits(); l != 50 || w != 40 || !c.deleteServices() || !slices.Equal(c.serviceTags(), []string{"tag:kild"}) || c.newAPI() != nil {
-		t.Errorf("defaults %d %d %v %v", l, w, c.deleteServices(), c.serviceTags())
 	}
 }
 

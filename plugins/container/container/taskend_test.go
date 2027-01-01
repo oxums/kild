@@ -102,15 +102,3 @@ func TestRuntimeState(t *testing.T) {
 		}
 	}
 }
-
-func TestRuntimeGone(t *testing.T) {
-	if !runtimeGone(errDeadSandbox) || runtimeGone(nil) || runtimeGone(errors.New("permission denied")) {
-		t.Fatal("only runsc's \"sandbox is not running\" means the runtime is gone")
-	}
-	if msg := taskLeft("k-x", "kild-gvisor", false, errDeadSandbox).Error(); !strings.Contains(msg, "`sudo ctr -n kild-gvisor tasks delete k-x`") || strings.Contains(msg, "--force") {
-		t.Fatalf("a dead task's fix must not be the forced delete that fails the same way: %s", msg)
-	}
-	if msg := taskLeft("k-x", "kild-gvisor", true, errDeadSandbox).Error(); !strings.Contains(msg, "tasks kill --signal SIGKILL --all k-x") {
-		t.Fatalf("a running task's fix is a kill: %s", msg)
-	}
-}

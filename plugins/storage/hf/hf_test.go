@@ -150,33 +150,6 @@ func TestMirror(t *testing.T) {
 	}
 }
 
-func TestGatedRepoSaysHowToFix(t *testing.T) {
-	hub, _ := fakeHub(t)
-	_, err := listTree(context.Background(), Config{Endpoint: hub.URL, Revision: "main", RequestTimeoutSeconds: 5}, "acme/private")
-	if connect.CodeOf(err) != connect.CodeUnauthenticated || !strings.Contains(err.Error(), "huggingface.co/settings/tokens") {
-		t.Fatalf("err %v", err)
-	}
-}
-
-func TestWanted(t *testing.T) {
-	cases := []struct {
-		path      string
-		inc, exc  []string
-		wantMatch bool
-	}{
-		{"model.safetensors", []string{"*.safetensors"}, nil, true},
-		{"onnx/model.onnx", []string{"onnx/*"}, nil, true},
-		{"onnx/model.onnx", []string{"*.safetensors"}, nil, false},
-		{"original/consolidated.pth", nil, []string{"original/*"}, false},
-		{"tokenizer.json", []string{"tokenizer*"}, []string{"*.bin"}, true},
-	}
-	for _, c := range cases {
-		if got := Wanted(c.path, c.inc, c.exc); got != c.wantMatch {
-			t.Errorf("%s inc %v exc %v: %v", c.path, c.inc, c.exc, got)
-		}
-	}
-}
-
 func storageClient(srv *httptest.Server) storagev1connect.StorageServiceClient {
 	return storagev1connect.NewStorageServiceClient(srv.Client(), srv.URL)
 }

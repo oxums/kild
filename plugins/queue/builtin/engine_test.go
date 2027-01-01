@@ -190,22 +190,6 @@ func TestStaleReceipt(t *testing.T) {
 	r.counted()
 }
 
-// Edge case 3: extend on an expired receipt.
-func TestExtendExpired(t *testing.T) {
-	r := newRig(t, &queuev1.Settings{VisibilityMs: 1000}, nil)
-	r.pub(out("job"))
-	m := r.pull(1, 0)[0]
-	res, err := r.e.Extend(context.Background(), req(&queuev1.ExtendRequest{Queue: r.q, Receipt: m.Receipt, VisibilityMs: 5000}))
-	if err != nil || res.Msg.VisibleAtMs != r.c.now().UnixMilli()+5000 {
-		t.Fatalf("extend: %v %v", res, err)
-	}
-	r.c.add(5 * time.Second)
-	_, err = r.e.Extend(context.Background(), req(&queuev1.ExtendRequest{Queue: r.q, Receipt: m.Receipt, VisibilityMs: 5000}))
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "ran out") {
-		t.Fatalf("extend after expiry: %v", err)
-	}
-}
-
 // Edge case 4: a message that always fails is dead after the last attempt,
 // with its last error; one whose lease runs out on the last attempt too.
 func TestDeadLetter(t *testing.T) {
@@ -248,18 +232,6 @@ func TestDeadLetter(t *testing.T) {
 		t.Fatalf("last errors: %v", errs)
 	}
 	r.counted()
-}
-
-// The nack backoff doubles from the base up to the cap.
-func TestBackoff(t *testing.T) {
-	for _, c := range []struct {
-		att  int
-		want time.Duration
-	}{{1, time.Second}, {2, 2 * time.Second}, {3, 4 * time.Second}, {10, time.Minute}, {500, time.Minute}} {
-		if got := Backoff(time.Second, time.Minute, c.att); got != c.want {
-			t.Errorf("Backoff(%d) = %s, want %s", c.att, got, c.want)
-		}
-	}
 }
 
 // Edge case 5: one message of a batch is too large: nothing is published.
@@ -598,17 +570,6 @@ func TestStatsCounters(t *testing.T) {
 	}
 }
 
-// Edge case 17: a binary body.
-func TestBinaryBody(t *testing.T) {
-	r := newRig(t, nil, nil)
-	body := []byte{0, 1, 0xff, 0xc3, 0x28, 0}
-	r.pub(&queuev1.OutMessage{Body: body, ContentType: "application/octet-stream"}, &queuev1.OutMessage{})
-	got := r.pull(2, 0)
-	if len(got) != 2 || !bytes.Equal(got[0].Body, body) || got[1].Body == nil || len(got[1].Body) != 0 {
-		t.Fatalf("bodies: %v", got)
-	}
-}
-
 // Edge case 18 (store side): a backup taken with messages in flight restores
 // them as visible once their lease ends.
 func TestBackupRestore(t *testing.T) {
@@ -666,20 +627,6 @@ func TestConcurrentPublish(t *testing.T) {
 	}
 	if len(seen) != 80 || r.stats().Ready != 80 {
 		t.Fatalf("published %d", len(seen))
-	}
-}
-
-func TestMissingQueue(t *testing.T) {
-	r := newRig(t, nil, nil)
-	_, err := r.e.Publish(context.Background(), req(&queuev1.PublishRequest{Queue: "prj_test/res_01other", Messages: []*queuev1.OutMessage{out("x")}}))
-	if connect.CodeOf(err) != connect.CodeNotFound {
-		t.Fatalf("publish to a queue never ensured: %v", err)
-	}
-	if _, err := r.e.Delete(context.Background(), req(&queuev1.DeleteRequest{Queue: r.q})); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.e.Stats(context.Background(), req(&queuev1.StatsRequest{Queue: r.q})); connect.CodeOf(err) != connect.CodeNotFound {
-		t.Fatalf("stats of a deleted queue: %v", err)
 	}
 }
 

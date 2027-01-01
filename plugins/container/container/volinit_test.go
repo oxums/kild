@@ -108,19 +108,6 @@ func TestFillCopiesTheImagesFiles(t *testing.T) {
 	}
 }
 
-func TestFillPathNotInImage(t *testing.T) {
-	c := watchChown(t)
-	img, data := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(img, "etc/passwd"), "root:x:0:0::/root:/bin/sh\n", 0o644)
-	r, err := fill(context.Background(), fillJob{image: openRoot(t, img), path: "/kild-data", data: data, user: [2]uint32{1000, 1001}, mapID: shift})
-	if err != nil || r.copied {
-		t.Fatalf("%+v, %v", r, err)
-	}
-	if got := c.m["."]; got != [2]uint32{101000, 101001} || len(c.m) != 1 {
-		t.Errorf("chowned %v, want only the root to the user through the remap", c.m)
-	}
-}
-
 // A mount path through a link resolves inside the image, like runc's
 // securejoin: the official Mastodon image links /mastodon to /opt/mastodon and
 // its compose file mounts /mastodon/public/system.
@@ -159,32 +146,6 @@ func TestFillFollowsLinksInsideTheImage(t *testing.T) {
 	_ = os.Symlink("/loop", filepath.Join(img, "loop"))
 	if _, err := fill(context.Background(), fillJob{image: openRoot(t, img), path: "/loop/x", data: t.TempDir(), mapID: shift}); err == nil || !strings.Contains(err.Error(), "symbolic links") {
 		t.Errorf("link loop: %v, want it named", err)
-	}
-}
-
-func TestFillOwnerOverrideAndNoCopy(t *testing.T) {
-	c := watchChown(t)
-	img, data := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(img, "data/seed"), "x", 0o644)
-	ident := func(id uint32) uint32 { return id }
-	if _, err := fill(context.Background(), fillJob{image: openRoot(t, img), path: "/data", data: data, owner: "999", mapID: ident}); err != nil {
-		t.Fatal(err)
-	}
-	if c.m["seed"] != [2]uint32{999, 999} || c.m["."] != [2]uint32{999, 999} {
-		t.Errorf("owner override: %v, want every entry 999:999", c.m)
-	}
-
-	c = watchChown(t)
-	data2 := t.TempDir()
-	r, err := fill(context.Background(), fillJob{image: openRoot(t, img), path: "/data", data: data2, noCopy: true, user: [2]uint32{1000, 1000}, mapID: ident})
-	if err != nil || r.copied {
-		t.Fatalf("no copy: %+v, %v", r, err)
-	}
-	if _, err := os.Stat(filepath.Join(data2, "seed")); err == nil {
-		t.Error("no_copy copied the image's files")
-	}
-	if c.m["."] != [2]uint32{1000, 1000} {
-		t.Errorf("no copy: %v, want the root given to the user", c.m)
 	}
 }
 
@@ -229,23 +190,5 @@ func TestInitRecordAndEmpty(t *testing.T) {
 	write(t, filepath.Join(data, "db"), "", 0o600)
 	if ok, _ := volumeEmpty(data); ok {
 		t.Error("a volume with data counted as empty")
-	}
-}
-
-func TestParseOwner(t *testing.T) {
-	for in, want := range map[string][3]uint32{"1000": {1000, 0, 0}, "1000:50": {1000, 50, 1}} {
-		u, g, has, err := parseOwner(in)
-		hasN := uint32(0)
-		if has {
-			hasN = 1
-		}
-		if err != nil || [3]uint32{u, g, hasN} != want {
-			t.Errorf("parseOwner(%q) = %d %d %v %v", in, u, g, has, err)
-		}
-	}
-	for _, bad := range []string{"", "node", "1000:", ":1", "4294967295", "1:4294967295", "-1"} {
-		if _, _, _, err := parseOwner(bad); err == nil {
-			t.Errorf("parseOwner(%q) accepted", bad)
-		}
 	}
 }

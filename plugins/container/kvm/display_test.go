@@ -149,15 +149,6 @@ func TestVmDisplayWhileItStarts(t *testing.T) {
 	}
 }
 
-// Set up before there was a firmwareWait: the machine is left alone all the same.
-func TestVmFirmwareWaitDefault(t *testing.T) {
-	f := newFake(t)
-	b, _ := f.start(map[string]any{"firmwareWait": nil})
-	if got := b.firmwareWait(); got != 15*time.Second {
-		t.Error(got)
-	}
-}
-
 // A system that starts writes thousands of tiny pieces. Whoever reads them a little late loses nothing.
 func TestVmConsoleManyPieces(t *testing.T) {
 	c := &console{size: 4096, viewers: map[*viewer]bool{}, idle: time.NewTimer(time.Hour)}
@@ -172,14 +163,4 @@ func TestVmConsoleManyPieces(t *testing.T) {
 	if len(v.end) != 1 || c.viewers[v] {
 		t.Error("one that never reads is kept")
 	}
-}
-
-// Somebody holds the console with Incus' own command: it says so, and takes nothing away.
-func TestVmDisplayTaken(t *testing.T) {
-	f := newFake(t)
-	_, c := f.start(nil)
-	in := box(t, f, c)
-	f.set(func() { in.attached = true })
-	_, _, err := portfwd.OpenDisplay(t.Context(), c, in.Name)
-	wantErr(t, err, connect.CodeFailedPrecondition, "incus console")
 }

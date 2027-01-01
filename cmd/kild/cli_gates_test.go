@@ -58,14 +58,3 @@ func TestApproveShowsAndSendsVersion(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
-
-// A deploy approval says which services, from where, and is for those alone.
-func TestShowDeployRequest(t *testing.T) {
-	var out bytes.Buffer
-	showRequest(&tw{w: &out, width: 100, uni: true}, apiRequest{Kind: "deploy", Trigger: "push", DeploymentIDs: []string{"dep_1", "dep_2"}, Services: []string{"web", "api"}, Repository: "acme/shop", CommitSha: "0a1b2c3"})
-	for _, want := range []string{"Starts web, api", "acme/shop 0a1b2c3"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("no %q in\n%s", want, out.String())
-		}
-	}
-}

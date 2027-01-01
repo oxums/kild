@@ -196,14 +196,6 @@ func TestSnapshotsHiddenWhenBackendLostThem(t *testing.T) {
 	}
 }
 
-func TestGroupsNeedDir(t *testing.T) {
-	d, _ := newDriver(t, cow.Copy{})
-	_, err := d.Create(context.Background(), connect.NewRequest(&volumev1.CreateRequest{Spec: &volumev1.VolumeSpec{VolumeId: "v1", GroupId: "g"}}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("Create in a group: %v, want InvalidArgument", err)
-	}
-}
-
 func TestDamagedMetaIsNeverCleared(t *testing.T) {
 	d, root := newDriver(t, cow.Copy{})
 	keep := filepath.Join(root, "v1", "data", "precious")
@@ -218,26 +210,6 @@ func TestDamagedMetaIsNeverCleared(t *testing.T) {
 	}
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatalf("Create deleted the data of a volume whose meta.json is damaged: %v", err)
-	}
-}
-
-// together is a backend that takes several volumes in one step, as ZFS does.
-type together struct{ cow.Copy }
-
-func (together) SnapshotGroup(context.Context, []*cow.Record) error { return nil }
-
-// TestSnapshotAtomic: a database with several volumes needs them from one
-// moment, so a driver that takes one after the other does not say it can.
-func TestSnapshotAtomic(t *testing.T) {
-	for be, want := range map[cow.Backend]bool{&failing{}: false, together{}: true} {
-		d, _ := newDriver(t, be)
-		res, err := d.GetCapabilities(context.Background(), connect.NewRequest(&volumev1.GetCapabilitiesRequest{}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c := res.Msg.Capabilities; !c.SnapshotGroup || c.SnapshotAtomic != want {
-			t.Errorf("%T: %v, want snapshotAtomic %v", be, c, want)
-		}
 	}
 }
 

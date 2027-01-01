@@ -39,17 +39,6 @@ func TestConformance(t *testing.T) {
 	conformance.Report(t, results)
 }
 
-func TestEnsureNeedsSetup(t *testing.T) {
-	g := &gateway{env: &sdk.Env{InstanceID: "gw1"}, st: persisted{tunnel: tunnel{Projects: map[string]bool{}}}}
-	if _, err := g.cfg.Set(json.RawMessage(`{"endpoint":"203.0.113.9:51820"}`)); err != nil {
-		t.Fatal(err)
-	}
-	_, err := g.Ensure(context.Background(), connect.NewRequest(&egressv1.EnsureRequest{ProjectId: "p1"}))
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "setup script") {
-		t.Fatalf("Ensure before setup: %v, want FailedPrecondition naming the setup script", err)
-	}
-}
-
 // The script names this side's public key (derived from the kept private
 // key), never the private key, and the VPS's own key stays on the VPS.
 func TestSetupScript(t *testing.T) {

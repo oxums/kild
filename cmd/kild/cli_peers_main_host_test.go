@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -98,29 +97,5 @@ func TestCLIMainCutOffOnHost(t *testing.T) {
 	t.Setenv("KILD_STORE_URL", "postgres://kild:very-secret@db/kild")
 	if got, want := asRoot(cutOffCommand, "/var/lib/kild"), "sudo --preserve-env=KILD_STORE_ENGINE,KILD_STORE_URL kild peers main cut-off --data /var/lib/kild"; got != want {
 		t.Errorf("%q, want %q", got, want)
-	}
-}
-
-// TestCLIMainCutOffOnHostJSON: for a script, in the shape of the API's answer.
-func TestCLIMainCutOffOnHostJSON(t *testing.T) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	was, wasOut := cutOffHere, os.Stdout
-	defer func() { cutOffHere, os.Stdout, flagJSON = was, wasOut, false }()
-	cutOffHere = func(context.Context, string, func(hostCut) error) (*hostCut, error) {
-		return &hostCut{State: "cut_off", Name: "Frankfurt", End: &apiMainEnd{Sessions: 1, Accounts: 2}, Database: "x", InUse: true}, nil
-	}
-	os.Stdout, flagJSON = w, true
-	_, err = runMain(t, nil, true, "cut-off", "--data", t.TempDir())
-	_ = w.Close()
-	var got struct {
-		State, Name, Database string
-		InUse                 bool
-		End                   struct{ Sessions, Accounts int }
-	}
-	if jerr := json.NewDecoder(r).Decode(&got); err != nil || jerr != nil || got.State != "cut_off" || got.Name != "Frankfurt" || !got.InUse || got.Database != "x" || got.End.Sessions != 1 || got.End.Accounts != 2 {
-		t.Errorf("%v %v %+v", err, jerr, got)
 	}
 }

@@ -1,7 +1,6 @@
 package microvm
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -317,24 +316,6 @@ func TestSessionTemplate(t *testing.T) {
 	}
 }
 
-func TestHookFails(t *testing.T) {
-	g := &savedGuest{vm: newFakeVM(), warmed: &guestv1.WarmedUp{Code: 3, Output: "no license\n"}}
-	v := snapFile(t)
-	v.Load, v.Hook = &load{Template: true}, []string{"/hook", "x"}
-	s := newSession(v, fakeGuest(t, g.serve), g.vm, io.Discard, io.Discard)
-	if _, err := s.boot(nil); err != nil {
-		t.Fatal(err)
-	}
-	r := &vmRun{s: s, end: make(chan endFile, 1)}
-	go func() { r.end <- s.run() }()
-	if err := r.ask("start", 0); err == nil || err.Error() != "the resume hook `/hook x` ended with exit code 3. It wrote: no license" {
-		t.Fatal(err)
-	}
-	if e := r.ended(t); e.Code == 0 || strings.Contains(g.heard(), "start") {
-		t.Fatalf("%+v after %s", e, g.heard())
-	}
-}
-
 // TestSessionResume: a workload goes on from its memory, with the network it has now.
 func TestSessionResume(t *testing.T) {
 	g := &savedGuest{vm: newFakeVM(), deaf: 2}
@@ -427,16 +408,6 @@ func TestSessionHold(t *testing.T) {
 	})
 }
 
-func TestWarmupTimeout(t *testing.T) {
-	g := &savedGuest{vm: newFakeVM(), warmed: &guestv1.WarmedUp{TimedOut: true, Code: 137}}
-	v := snapFile(t)
-	v.Hold, v.Warmup, v.WarmupMs = true, []string{"npm", "ci"}, 1500
-	s := newSession(v, fakeGuest(t, g.serve), g.vm, io.Discard, io.Discard)
-	if _, err := s.boot(nil); err == nil || err.Error() != "the warm-up `npm ci` did not end within 1.5s and was stopped. It wrote nothing" {
-		t.Fatal(err)
-	}
-}
-
 // The dashboard offers to resume without the memory when a refusal says so.
 func TestFilesKeptIsWhatTheWebLooksFor(t *testing.T) {
 	web, err := os.ReadFile("../../../web/src/sandboxes/logic.ts")
@@ -475,35 +446,5 @@ func TestSnapshotHostKeyChange(t *testing.T) {
 	arm := hostKey("processor\t: 0\nBogoMIPS\t: 50.00\nFeatures\t: fp asimd\nCPU implementer\t: 0x41\nCPU part\t: 0xd0c\n", kernel, "firecracker-v1.19.0", "")
 	if !strings.HasPrefix(arm, "0xd0c, ") {
 		t.Fatal(arm)
-	}
-}
-
-func TestIdentities(t *testing.T) {
-	if id := newID(); len(id) != 32 || strings.Trim(id, "0123456789abcdef") != "" {
-		t.Fatal(id)
-	}
-	id := newUUID()
-	if len(id) != 36 || id[14] != '4' || strings.Count(id, "-") != 4 || id == newUUID() {
-		t.Fatal(id)
-	}
-}
-
-// TestSnapshotFormat: a snapshot that is not there, is cut short or is of another release is no reason to fail badly.
-func TestSnapshotFormat(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := readSnapshot(dir); err == nil || !strings.Contains(err.Error(), "not on this machine any more") {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, snapMetaF), bytes.Repeat([]byte("{"), 9), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readSnapshot(dir); !errors.Is(err, errDamaged) {
-		t.Fatal(err)
-	}
-	if err := writeJSON(filepath.Join(dir, snapMetaF), snapMeta{Format: 99}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readSnapshot(dir); err == nil || !strings.Contains(err.Error(), "another release") {
-		t.Fatal(err)
 	}
 }

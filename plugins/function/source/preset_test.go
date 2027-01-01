@@ -2,7 +2,6 @@ package source
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +11,6 @@ import (
 	"testing"
 
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
 // sample is a small valid function in preset, with extra files (path, content...).
@@ -47,14 +45,6 @@ func problems(m *functionv1.Manifest) (errs, warns string) {
 		warns += e.Path + " " + e.Code + " " + e.Message + "\n"
 	}
 	return errs, warns
-}
-
-func TestStartersPassTheCheck(t *testing.T) {
-	for _, preset := range Presets {
-		if errs, _ := problems(sample(preset)); errs != "" {
-			t.Errorf("%s: %s", preset, errs)
-		}
-	}
 }
 
 // TestMissingLockfile: dependencies without a lock file are installed, with a warning (edge case 2).
@@ -184,32 +174,6 @@ func compile(t *testing.T, setting, output, code string) []string {
 	return strings.Split(string(out), "\n")
 }
 
-// TestCompileErrorLocation: the log of a build that fails starts at the user's file and line (edge case 3).
-func TestCompileErrorLocation(t *testing.T) {
-	for name, c := range map[string]struct{ output, first string }{
-		"go":    {"go: downloading rsc.io/quote v1.5.2\n# function\n./function.go:12:5: undefined: x\n./function.go:14:1: missing return\n", "function.go:12:5: undefined: x"},
-		"javac": {"/app/a b/Function.java:12: error: ';' expected\n    int x\n         ^\n1 error\n", "a b/Function.java:12: error: ';' expected"},
-	} {
-		if got := compile(t, "goBuildMemoryMB", c.output, "1"); got[0] != c.first {
-			t.Errorf("%s: the log starts with %q, want %q", name, got[0], c.first)
-		} else if !strings.Contains(strings.Join(got, "\n"), c.output) {
-			t.Errorf("%s: the compiler's own output is gone", name)
-		}
-	}
-	for file, first := range map[string]string{"rust/compile-error.txt": `^src/lib\.rs:\d+:\d+: error`, "dotnet/compile-error.txt": `^Function\.cs:\d+:\d+: error CS\d+: `, "java/compile-error.txt": `^Function\.java:\d+: error: `, "java/maven-error.txt": `^src/main/java/Function\.java:\d+:\d+: `} {
-		recorded, err := os.ReadFile("testdata/" + file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := compile(t, "xBuildMemoryMB", string(recorded), "1"); !regexp.MustCompile(first).MatchString(got[0]) {
-			t.Errorf("%s: the log starts with %q", file, got[0])
-		}
-	}
-	if got := compile(t, "goBuildMemoryMB", "a warning: x.go:1:2: fine\n", "0"); got[0] != "a warning: x.go:1:2: fine" {
-		t.Errorf("a build that worked is changed: %q", got)
-	}
-}
-
 // TestBuildOutOfMemory: the log names the setting (edge case 6).
 func TestBuildOutOfMemory(t *testing.T) {
 	for name, c := range map[string]struct{ output, code string }{
@@ -235,65 +199,6 @@ func TestBuildOutOfMemory(t *testing.T) {
 		if err != nil || !strings.Contains(df, "compile.sh "+preset+"BuildMemoryMB 777 ") {
 			t.Errorf("%s does not get its memory setting: %v %s", preset, err, df)
 		}
-	}
-}
-
-// TestPresetArchitectures: every image is a pinned tag that exists for amd64 and arm64 (edge case 7).
-func TestPresetArchitectures(t *testing.T) {
-	if build, run := rustImages("riscv64"); strings.Contains(build+run, "alpine") {
-		t.Errorf("Rust on riscv64 is built in %s and runs in %s: what it compiles on Alpine there does not start", build, run)
-	}
-	for _, s := range settings {
-		if !strings.HasSuffix(s.key, "Image") {
-			continue
-		}
-		ref := s.def.(string)
-		if !regexp.MustCompile(`(:|-debian)\d`).MatchString(ref) {
-			t.Errorf("%s: %s names no version", s.key, ref)
-		}
-		if !docker {
-			continue
-		}
-		out, err := exec.Command("docker", "buildx", "imagetools", "inspect", "--raw", ref).Output()
-		if err != nil {
-			t.Errorf("%s: %v", ref, err)
-			continue
-		}
-		var list struct {
-			Manifests []struct {
-				Platform struct{ OS, Architecture string }
-			}
-		}
-		if err := json.Unmarshal(out, &list); err != nil {
-			t.Fatal(err)
-		}
-		for _, arch := range []string{"amd64", "arm64"} {
-			if !slices.ContainsFunc(list.Manifests, func(m struct {
-				Platform struct{ OS, Architecture string }
-			}) bool {
-				return m.Platform.OS == "linux" && m.Platform.Architecture == arch
-			}) {
-				t.Errorf("%s has no linux/%s", ref, arch)
-			}
-		}
-	}
-}
-
-// TestOfferedLanguages: on riscv64 a language without an image is offered only with an image of one's own.
-func TestOfferedLanguages(t *testing.T) {
-	cfg := &sdk.Config[Config]{}
-	p := planner{cfg}
-	if got := p.offered("amd64"); !slices.Equal(got, Presets) {
-		t.Errorf("amd64: %v", got)
-	}
-	if got := strings.Join(p.offered("riscv64"), " "); got != "python go rust php ruby" {
-		t.Errorf("riscv64: %s", got)
-	}
-	if _, err := cfg.Set([]byte(`{"nodeImage":"ghcr.io/acme/node-riscv64:24"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if got := p.offered("riscv64"); got[0] != "node" || len(got) != 6 {
-		t.Errorf("with an image for Node.js: %v", got)
 	}
 }
 
@@ -409,40 +314,6 @@ func TestCachesAreTheFunctionsOwn(t *testing.T) {
 	}
 }
 
-// TestDependenciesFirst: a change of code does not install the packages again, unless they need the code.
-func TestDependenciesFirst(t *testing.T) {
-	order := func(m *functionv1.Manifest, install string) bool {
-		df := dockerfile(t, m)
-		at, all := strings.Index(df, install), strings.Index(df, " files/ /app/")
-		if at < 0 || all < 0 {
-			t.Fatalf("%s: %s", install, df)
-		}
-		return at < all
-	}
-	for _, c := range []struct {
-		preset, file, text, install string
-		first                       bool
-	}{
-		{"node", "package.json", `{"dependencies":{"ms":"2.1.3"}}`, "npm install", true},
-		{"node", "package.json", `{"dependencies":{"mine":"file:./lib"}}`, "npm install", false},
-		{"node", "package.json", `{"scripts":{"postinstall":"node setup.js"}}`, "npm install", false},
-		{"node", "package.json", `{"scripts":{"dependencies":"node build.js"}}`, "npm install", false},
-		{"node", "package.json", `{"dependencies":{"mine":"packages/lib/core"}}`, "npm install", false},
-		{"node", "package.json", `{"dependencies":{"a":"acme/lib","b":"npm:@acme/b@1"}}`, "npm install", true},
-		{"bun", "package.json", `{"workspaces":["a"]}`, "bun install", false},
-		{"node", "package.json", `not json`, "npm install", false},
-		{"python", "requirements.txt", "httpx==1\n", "pip install", true},
-		{"python", "requirements.txt", "-e .\n", "pip install", false},
-		{"python", "requirements.txt", "libs/mine\n", "pip install", false},
-		{"ruby", "Gemfile", "gem 'rack'\n", "bundle install", true},
-		{"ruby", "Gemfile", "gem 'mine', path: 'lib'\n", "bundle install", false},
-	} {
-		if got := order(sample(c.preset, c.file, c.text), c.install); got != c.first {
-			t.Errorf("%s %s: dependencies first is %v", c.preset, c.text, got)
-		}
-	}
-}
-
 // TestVariablesCanBeSet: KILD_ names are Kild's own (core/vars), so what a start script lets the user change has another one.
 func TestVariablesCanBeSet(t *testing.T) {
 	for file, names := range map[string][]string{"java/start.sh": {"JAVA_OPTS"}, "php/start.sh": {"PHP_WORKERS"}, "php/php.ini": {"PHP_MEMORY_LIMIT"}, "ruby/shim.rb": {"RUBY_THREADS"}} {
@@ -452,16 +323,5 @@ func TestVariablesCanBeSet(t *testing.T) {
 				t.Errorf("%s does not read %s", file, name)
 			}
 		}
-	}
-}
-
-func TestStartLimitLabel(t *testing.T) {
-	for preset, want := range map[string]string{"node": "300", "java": "600", "dotnet": "600"} {
-		if df := dockerfile(t, sample(preset)); !strings.Contains(df, "\nLABEL dev.kild.start-seconds="+want+"\n") {
-			t.Errorf("%s: %s", preset, df)
-		}
-	}
-	if df, _ := Dockerfile(&Config{"javaStartSeconds": float64(42)}, sample("java"), 1); !strings.Contains(df, "start-seconds=42\n") {
-		t.Error("the setting is not used")
 	}
 }

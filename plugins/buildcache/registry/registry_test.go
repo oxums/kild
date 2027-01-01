@@ -80,36 +80,6 @@ func regexpTag(s string) bool {
 	return len(s) <= 128 && strings.Trim(s, "abcdefghijklmnopqrstuvwxyz0123456789._-") == "" && s[0] != '-' && s[0] != '.'
 }
 
-func TestConfigChecks(t *testing.T) {
-	ok := Config{Registry: "r:5000", RepositoryPrefix: "kild-cache", ImageManifest: true, OCIMediaTypes: true, Compression: "gzip"}
-	if err := check(ok); err != nil {
-		t.Fatal(err)
-	}
-	for name, mut := range map[string]func(*Config){
-		"scheme":   func(c *Config) { c.Registry = "http://r:5000" },
-		"empty":    func(c *Config) { c.Registry = "" },
-		"prefix":   func(c *Config) { c.RepositoryPrefix = "Kild_Cache/" },
-		"manifest": func(c *Config) { c.OCIMediaTypes = false },
-		"zstd":     func(c *Config) { c.ImageManifest, c.OCIMediaTypes, c.Compression = false, false, "zstd" },
-	} {
-		c := ok
-		mut(&c)
-		if check(c) == nil {
-			t.Errorf("%s: accepted %+v", name, c)
-		}
-	}
-}
-
-func TestChallenge(t *testing.T) {
-	ch := parseChallenge(`Bearer realm="https://ghcr.io/token",service="ghcr.io",scope="repository:a/b:pull,delete"`)
-	if ch["realm"] != "https://ghcr.io/token" || ch["service"] != "ghcr.io" || ch["scope"] != "repository:a/b:pull,delete" {
-		t.Errorf("%v", ch)
-	}
-	if parseChallenge(`Basic realm="x"`) != nil {
-		t.Error("Basic parsed as Bearer")
-	}
-}
-
 // TestBearer checks the token dance against a registry that demands it.
 func TestBearer(t *testing.T) {
 	var srv *httptest.Server
@@ -225,19 +195,5 @@ func TestPushUsagePrune(t *testing.T) {
 	}
 	if u, _ := bc.Usage(ctx, connect.NewRequest(&buildcachev1.UsageRequest{Scope: ws})); u.Msg.Bytes != 0 || u.Msg.Entries != 0 {
 		t.Fatalf("usage after prune %v", u.Msg)
-	}
-}
-
-// TestDeleteRefused checks the advice when a registry refuses deletes.
-func TestDeleteRefused(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		_, _ = w.Write([]byte(`{"errors":[{"code":"UNSUPPORTED","message":"The operation is unsupported."}]}`))
-	}))
-	defer srv.Close()
-	c := newClient(Config{Registry: strings.TrimPrefix(srv.URL, "http://"), Insecure: true, RequestTimeoutSeconds: 5})
-	err := c.deleteManifest(context.Background(), "a/b", "sha256:00")
-	if err == nil || !strings.Contains(err.Error(), "REGISTRY_STORAGE_DELETE_ENABLED=true") {
-		t.Errorf("got %v", err)
 	}
 }

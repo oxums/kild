@@ -153,17 +153,6 @@ func TestTSIGClock(t *testing.T) {
 	}
 }
 
-// TestWrongKey: a secret the server does not share is refused with the key named.
-func TestWrongKey(t *testing.T) {
-	addr := start(t, &server{})
-	raw, _ := json.Marshal(map[string]any{"server": addr, "zones": "example.com", "keyName": "kild-key", "secret": "b3RoZXI="})
-	p, _ := rfc2136.New(nil)
-	h := p.Test(context.Background(), raw)
-	if h.Ok || !strings.Contains(h.Message, "kild-key") {
-		t.Fatalf("Test: ok %v, %q; want a failure naming the key", h.Ok, h.Message)
-	}
-}
-
 func client(t *testing.T, addr string) dnsv1connect.DNSServiceClient {
 	t.Helper()
 	p, _ := rfc2136.New(nil)

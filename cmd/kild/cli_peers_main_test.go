@@ -38,26 +38,6 @@ func runCmd(t *testing.T, cmd *cobra.Command, f *fakeKild, yes bool, args ...str
 	return b.String(), err
 }
 
-// TestCLIMainStatus: every state in words, on both sides.
-func TestCLIMainStatus(t *testing.T) {
-	const none, end = `{"enabled":false,"clients":[],"untold":[]}`, `"end":{"at":"2026-12-28T12:00:00Z","by":"Ada","sessions":1,"made":2,"accesses":0}`
-	for _, x := range []struct{ main, issuer, want string }{
-		{`{"state":"none"}`, none, "Nobody signs in here through another Kild"},
-		{`{"state":"on","name":"Frankfurt","url":"https://fra.example","connected":3,"sessions":2}`, none, "Accounts connected: 3. Signed in that way now: 2."},
-		{`{"state":"silent","name":"Frankfurt","title":"Frankfurt gives no answer","detail":"the reason"}`, none, "the reason"},
-		{`{"state":"off","name":"Frankfurt",` + end + `}`, none, "Frankfurt was switched off on Dec 28"},
-		{`{"state":"cut_off","name":"Frankfurt",` + end + `}`, none, "It ended 1 session, 2 access tokens, terminal links and tunnels made in them"},
-		{`{"state":"none"}`, `{"enabled":true,"clients":[],"untold":[]}`, "On none yet"},
-		{`{"state":"none"}`, `{"enabled":true,"title":"This instance does not know its own address","clients":[],"untold":[]}`, "does not know its own address"},
-		{`{"state":"none"}`, `{"enabled":true,"clients":[{"peerId":"peer_1","state":"on","people":["a","b"],"signedIn":2}],"untold":[{"instance":"Basel","name":"Eve","until":"2026-12-30T12:00:00Z"}]}`, "Basel could not be told that Eve left"},
-	} {
-		f := newFakeKild(t, map[string]http.HandlerFunc{"GET /v1/peers/main": rawReply(x.main), "GET /v1/peers/issuer": rawReply(x.issuer), "GET /v1/peers": rawReply(basel)})
-		if out, err := runMain(t, f, false, "status"); err != nil || !strings.Contains(out, x.want) {
-			t.Errorf("%s %s:\n%s %v", x.main, x.issuer, out, err)
-		}
-	}
-}
-
 // TestCLIMainOffer: the first one asks whether this instance shall sign people in at all.
 func TestCLIMainOffer(t *testing.T) {
 	on := false

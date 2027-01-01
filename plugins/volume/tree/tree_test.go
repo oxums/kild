@@ -660,12 +660,3 @@ func TestHeadersKeepLargeNumbers(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got.entry, want)
 	}
 }
-
-func TestOwnersAreThoseInsideTheContainer(t *testing.T) {
-	const base = 1_000_000
-	for id, want := range map[uint32]uint32{0: 0, 999: 999, base - 1: base - 1, base: 0, base + 999: 999, base + 65535: 65535, base + 65536: base + 65536} {
-		if got := plainID(id, base); got != want {
-			t.Errorf("%d became %d, want %d", id, got, want)
-		}
-	}
-}

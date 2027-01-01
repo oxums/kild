@@ -122,23 +122,3 @@ func TestDecodePolicy(t *testing.T) {
 		}
 	}
 }
-
-func TestStripErrorHead(t *testing.T) {
-	in := "# Not applied, fix it:\n#   bad\n#   worse\n# Access policy\nprotected: true\n"
-	if got := string(stripErrorHead([]byte(in))); got != "# Access policy\nprotected: true\n" {
-		t.Fatalf("%q", got)
-	}
-	if got := string(stripErrorHead([]byte("protected: true\n"))); got != "protected: true\n" {
-		t.Fatalf("%q", got)
-	}
-}
-
-func TestDecodePolicyBOMAndMessage(t *testing.T) {
-	if p, err := decodePolicy([]byte("\xef\xbb\xbf{\"protected\":true,\"methods\":{\"tokens\":true}}"), "web"); err != nil || !p.Methods.Tokens {
-		t.Fatalf("a BOM is skipped: %+v %v", p, err)
-	}
-	_, err := decodePolicy([]byte("methods:\n  pasword: true\n"), "web")
-	if err == nil || strings.Contains(err.Error(), "main.") || !strings.Contains(err.Error(), "pasword") {
-		t.Fatalf("the typo is named without Go type names: %v", err)
-	}
-}

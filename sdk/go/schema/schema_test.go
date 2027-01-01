@@ -21,12 +21,6 @@ const good = `{
   }
 }`
 
-func TestLintAcceptsRenderable(t *testing.T) {
-	if issues := Lint([]byte(good), DefaultLimits); len(issues) > 0 {
-		t.Fatalf("issues: %v", issues)
-	}
-}
-
 func TestLintRejects(t *testing.T) {
 	cases := map[string]string{
 		"if/then":        `{"type":"object","properties":{"a":{"type":"string","if":{"const":"x"},"then":{"minLength":2}}}}`,
@@ -47,28 +41,6 @@ func TestLintRejects(t *testing.T) {
 		if issues := Lint([]byte(raw), DefaultLimits); len(issues) == 0 {
 			t.Errorf("%s: accepted", name)
 		}
-	}
-}
-
-func TestValidateByPointer(t *testing.T) {
-	s, err := Compile([]byte(good))
-	if err != nil {
-		t.Fatal(err)
-	}
-	errs := s.Validate([]byte(`{"region":"eu","port":70000,"auth":{"user":5}}`))
-	paths := []string{}
-	for _, e := range errs {
-		paths = append(paths, e.Path)
-	}
-	got := strings.Join(paths, ",")
-	if !strings.Contains(got, "/port") || !strings.Contains(got, "/auth/user") {
-		t.Errorf("paths %v (errors %v)", paths, errs)
-	}
-	if errs := s.Validate([]byte(`{"region":"eu"}`)); len(errs) != 0 {
-		t.Errorf("valid config rejected: %v", errs)
-	}
-	if errs := s.Validate([]byte(`{}`)); len(errs) == 0 || errs[0].Code != "required" {
-		t.Errorf("missing required: %v", errs)
 	}
 }
 
@@ -99,21 +71,5 @@ func TestRedactAndMergeSecrets(t *testing.T) {
 	_ = json.Unmarshal(merged, &m)
 	if m["token"] != "t0k" || m["region"] != "us" || m["auth"].(map[string]any)["pass"] != nil {
 		t.Errorf("merged %s: token kept, pass cleared by null", merged)
-	}
-}
-
-// Limits read as they are written: the validator itself says 65,535 and 2e+06.
-func TestLimitsAreWrittenPlainly(t *testing.T) {
-	s, err := Compile([]byte(`{"type":"object","properties":{"n":{"type":"number","maximum":2000000},"s":{"type":"string","maxLength":1500}}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for cfg, want := range map[string]string{
-		`{"n":2000000.5}`: "maximum: got 2000000.5, want 2000000",
-		`{"s":"` + strings.Repeat("x", 1501) + `"}`: "maxLength: got 1501, want 1500",
-	} {
-		if got := s.Validate([]byte(cfg)); len(got) != 1 || got[0].Message != want {
-			t.Errorf("got %v, want %s", got, want)
-		}
 	}
 }

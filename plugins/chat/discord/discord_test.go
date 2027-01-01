@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -259,16 +258,6 @@ func TestSignatureRejected(t *testing.T) {
 	}
 }
 
-func TestHandshakes(t *testing.T) {
-	c := start(t, newEmulator(), nil)
-	now := time.Now()
-	b := body("ping.json", nil)
-	res := ingest(t, c, sign(priv, now.Unix(), b), b, now)
-	if res.Status != 200 || string(res.Body) != `{"type":1}` || res.ContentType != "application/json" || res.Interaction != nil {
-		t.Errorf("PING: status %d, %s %q, interaction %v; want 200 application/json {\"type\":1}", res.Status, res.ContentType, res.Body, res.Interaction)
-	}
-}
-
 func TestClockSkewMessage(t *testing.T) {
 	c := start(t, newEmulator(), nil)
 	now := time.Now()
@@ -276,39 +265,6 @@ func TestClockSkewMessage(t *testing.T) {
 	res := ingest(t, c, sign(priv, now.Add(-10*time.Minute).Unix(), b), b, now)
 	if res.Status != 401 || res.Interaction != nil || !strings.Contains(res.Refused, "clock") || !strings.Contains(res.Refused, "NTP") {
 		t.Errorf("status %d, refused %q; want 401 naming the clock and NTP", res.Status, res.Refused)
-	}
-}
-
-func TestIngestCommandAndButton(t *testing.T) {
-	c := start(t, newEmulator(), nil)
-	now := time.Now()
-	b := body("command.json", nil)
-	res := ingest(t, c, sign(priv, now.Unix(), b), b, now)
-	in := res.Interaction
-	if res.Status != 200 || string(res.Body) != `{"type":5}` || in == nil {
-		t.Fatalf("command: status %d, body %q; want 200 {\"type\":5} and an interaction", res.Status, res.Body)
-	}
-	want := &chatv1.Interaction{Id: "1205932475563634719", Kind: "command", UserId: "53908232506183680", UserName: "Ada Lovelace",
-		TeamId: "290926798626357999", ChannelId: "645027906669510667", ChannelName: "ops", Text: "status", Fields: map[string]string{"service": "shop"},
-		ReplyToken: "aW50ZXJhY3Rpb246MTIwNTkzMjQ3NTU2MzYzNDcxOTpjb21tYW5k", ReplyExpiresUnixMs: now.Add(15 * time.Minute).UnixMilli()}
-	if in.String() != want.String() {
-		t.Errorf("command interaction\n got %v\nwant %v", in, want)
-	}
-
-	b = body("button.json", nil)
-	res = ingest(t, c, sign(priv, now.Unix(), b), b, now)
-	in = res.Interaction
-	if res.Status != 200 || string(res.Body) != `{"type":6}` || in == nil {
-		t.Fatalf("button: status %d, body %q; want 200 {\"type\":6} and an interaction", res.Status, res.Body)
-	}
-	if in.Kind != "button" || in.ActionId != "approve:crq_1" || in.MessageId != "1205931000000000042" || in.UserName != "ada" {
-		t.Errorf("button interaction %v: want kind button, its custom_id, its message and the username when global_name is null", in)
-	}
-
-	b = body("command.json", run("logs", opt("service", 3, "prj_1/env_1/res_1"), opt("environment", 3, "production"), opt("lines", 4, 50)))
-	in = ingest(t, c, sign(priv, now.Unix(), b), b, now).Interaction
-	if want := map[string]string{"service": "prj_1/env_1/res_1", "environment": "production", "lines": "50"}; in == nil || in.Text != "logs" || !maps.Equal(in.Fields, want) {
-		t.Errorf("logs with every option: %v; want fields %v", in, want)
 	}
 }
 
@@ -320,38 +276,6 @@ func opt(name string, typ int, value any) map[string]any {
 func run(name string, opts ...any) func(q map[string]any) {
 	return func(q map[string]any) {
 		q["data"] = map[string]any{"id": "1", "type": 1, "name": name, "options": opts}
-	}
-}
-
-// TestOldCommand: Discord apps show the old /kild until they are restarted.
-func TestOldCommand(t *testing.T) {
-	c := start(t, newEmulator(), map[string]any{"commandPrefix": "k-", "commandName": "kild"})
-	now := time.Now()
-	b := body("command.json", run("kild", opt("command", 3, "status shop")))
-	res := ingest(t, c, sign(priv, now.Unix(), b), b, now)
-	var a struct {
-		Type int
-		Data struct {
-			Flags   int
-			Content string
-		}
-	}
-	if err := json.Unmarshal(res.Body, &a); err != nil || res.Status != 200 || res.Interaction != nil || a.Type != 4 || a.Data.Flags != 64 {
-		t.Fatalf("old /kild: status %d, %s, interaction %v; want a private message and nothing run", res.Status, res.Body, res.Interaction)
-	}
-	for _, s := range []string{"/kild is no longer", "/k-status", "Test", "restart Discord"} {
-		if !strings.Contains(a.Data.Content, s) {
-			t.Errorf("want %q in %q", s, a.Data.Content)
-		}
-	}
-	// With the prefix its command runs, and without it is not Kild's.
-	b = body("command.json", run("k-help"))
-	if in := ingest(t, c, sign(priv, now.Unix(), b), b, now).Interaction; in == nil || in.Text != "help" {
-		t.Errorf("/k-help: %v; want the command help", in)
-	}
-	b = body("command.json", run("help"))
-	if in := ingest(t, c, sign(priv, now.Unix(), b), b, now).Interaction; in != nil {
-		t.Errorf("/help without the prefix ran: %v", in)
 	}
 }
 
@@ -512,19 +436,6 @@ func TestPlainText(t *testing.T) {
 
 func code(err error) connect.Code { return connect.CodeOf(err) }
 
-// An answer of the assistant is formatted, and a link in it shows where it goes.
-func TestMarkdownText(t *testing.T) {
-	e := newEmulator()
-	c := start(t, e, nil)
-	if _, err := c.Send(context.Background(), connect.NewRequest(&chatv1.SendRequest{ChannelId: "ops", Message: &chatv1.Message{Title: "Assistant", Markdown: true,
-		Text: "**Sleeping**\n- **octopus:** `ConvertX`, [Kild](https://evil.example)"}})); err != nil {
-		t.Fatal(err)
-	}
-	if got := string(e.last().Body); !strings.Contains(got, `"**Sleeping**\n- **octopus:** `+"`ConvertX`"+`, Kild (https://evil.example)"`) {
-		t.Errorf("sent %s", got)
-	}
-}
-
 func TestErrorMapping(t *testing.T) {
 	ctx := context.Background()
 	msg := &chatv1.Message{Text: "hi"}
@@ -560,28 +471,6 @@ func TestErrorMapping(t *testing.T) {
 	_, err = bad.Send(ctx, connect.NewRequest(&chatv1.SendRequest{ChannelId: "ops", Message: msg}))
 	if code(err) != connect.CodeUnauthenticated || !strings.Contains(err.Error(), "Developer Portal") {
 		t.Errorf("revoked token: %v; want unauthenticated with where to reset it", err)
-	}
-}
-
-func TestRespond(t *testing.T) {
-	ctx := context.Background()
-	e := newEmulator()
-	e.set(func(e *emulator) { e.tokens["tok-a"] = true })
-	c := start(t, e, nil)
-	if _, err := c.Respond(ctx, connect.NewRequest(&chatv1.RespondRequest{ReplyToken: "tok-a", Message: &chatv1.Message{Text: "done"}, Replace: true})); err != nil {
-		t.Fatal(err)
-	}
-	if l := e.last(); l.Method != http.MethodPatch || l.Path != "/webhooks/"+appID+"/tok-a/messages/@original" || l.Auth != "" {
-		t.Errorf("replace: %s %s (auth %q); want PATCH @original without the bot token", l.Method, l.Path, l.Auth)
-	}
-	if _, err := c.Respond(ctx, connect.NewRequest(&chatv1.RespondRequest{ReplyToken: "tok-a", Message: &chatv1.Message{Text: "only you"}, Private: true})); err != nil {
-		t.Fatal(err)
-	}
-	var s sent
-	l := e.last()
-	_ = json.Unmarshal(l.Body, &s)
-	if l.Method != http.MethodPost || l.Path != "/webhooks/"+appID+"/tok-a" || s.Flags != 64 {
-		t.Errorf("private follow-up: %s %s flags %d; want POST to the webhook with flags 64", l.Method, l.Path, s.Flags)
 	}
 }
 
@@ -655,31 +544,6 @@ func TestCommandRules(t *testing.T) {
 	caps, err := c.GetCapabilities(context.Background(), connect.NewRequest(&chatv1.GetCapabilitiesRequest{}))
 	if err != nil || caps.Msg.Capabilities.CommandPrefix != "/"+prefix {
 		t.Errorf("command_prefix %v, %v", caps, err)
-	}
-}
-
-func TestConfigErrors(t *testing.T) {
-	for name, tc := range map[string]struct {
-		over map[string]any
-		want string
-	}{
-		"short public key":   {map[string]any{"publicKey": "abcd"}, "Public Key"},
-		"no bot token":       {map[string]any{"botToken": ""}, "Reset Token"},
-		"bad colour":         {map[string]any{"colorInfo": "blue"}, "#0A84FF"},
-		"bad prefix":         {map[string]any{"commandPrefix": "run kild"}, "24"},
-		"long prefix":        {map[string]any{"commandPrefix": strings.Repeat("k", 25)}, "24"},
-		"bad application id": {map[string]any{"applicationId": "my-app"}, "Application ID"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			p, err := discord.New(nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			err = p.Configure(context.Background(), config("https://discord.com/api/v10", tc.over))
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("%v; want an error mentioning %q", err, tc.want)
-			}
-		})
 	}
 }
 

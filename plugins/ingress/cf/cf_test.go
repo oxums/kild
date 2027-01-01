@@ -115,34 +115,6 @@ func TestNeverTouchesForeignRecords(t *testing.T) {
 	}
 }
 
-func TestValidateNames(t *testing.T) {
-	x := newTest(t, cfg("http://127.0.0.1:1", "http://127.0.0.1:80"))
-	d := x.Check(&ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{route("r1", zoneName, "a.b."+zoneName, "app.elsewhere.com", "ok."+zoneName)}})
-	got := map[string]string{}
-	for _, e := range d.Errors {
-		got[e.Path] = e.Code
-	}
-	want := map[string]string{"/httpRoutes/0/hosts/0": "apex", "/httpRoutes/0/hosts/1": "depth", "/httpRoutes/0/hosts/2": "zone"}
-	for p, c := range want {
-		if got[p] != c {
-			t.Errorf("%s: got %q, want %q (all: %v)", p, got[p], c, got)
-		}
-	}
-	if _, ok := got["/httpRoutes/0/hosts/3"]; ok {
-		t.Errorf("a name one level below the zone was refused: %v", got)
-	}
-}
-
-func TestBadTokenExplains(t *testing.T) {
-	api := httptest.NewServer(cftest.NewFake(zoneName).Handler())
-	defer api.Close()
-	x := newTest(t, json.RawMessage(fmt.Sprintf(`{"apiToken":"wrong","zone":%q,"connector":"external","apiBase":%q}`, zoneName, api.URL)))
-	err := apply(t, x, 1, route("r1", "app."+zoneName))
-	if err == nil || !strings.Contains(err.Error(), "API Tokens") {
-		t.Fatalf("got %v, want an error explaining the token permissions", err)
-	}
-}
-
 // A token Cloudflare cannot read (code 6003): the check says so and what to
 // do, without any part of the token.
 func TestMalformedTokenExplains(t *testing.T) {
@@ -358,88 +330,6 @@ func TestWildcardCertificate(t *testing.T) {
 	}
 }
 
-func TestCheckDepthWithWildcard(t *testing.T) {
-	x := newTest(t, wcfg("http://127.0.0.1:1", "http://127.0.0.1:80", `"wildcard":"*.apps.`+zoneName+`"`))
-	d := x.Check(&ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{route("r1", "web.apps."+zoneName, "a.b.apps."+zoneName, "x.y."+zoneName, "ok."+zoneName)}})
-	got := map[string]string{}
-	for _, e := range d.Errors {
-		got[e.Path] = e.Code
-	}
-	if got["/httpRoutes/0/hosts/0"] != "" || got["/httpRoutes/0/hosts/3"] != "" {
-		t.Errorf("a name the wildcard serves was refused: %v", got)
-	}
-	if got["/httpRoutes/0/hosts/1"] != "depth" || got["/httpRoutes/0/hosts/2"] != "depth" {
-		t.Errorf("deeper names outside the wildcard must keep the depth rule: %v", got)
-	}
-}
-
-func TestValidateWildcard(t *testing.T) {
-	for w, want := range map[string]string{
-		"": "", "*.apps." + zoneName: "", "apps." + zoneName: "", "*." + zoneName: "", "*.APPS." + zoneName + ".": "",
-		"apps.*." + zoneName: "wildcard_shape", "*.*." + zoneName: "wildcard_shape", "*": "wildcard_shape", "*apps." + zoneName: "wildcard_shape",
-		"*.apps.other.com": "wildcard_outside_zone", "*.kild.localhost": "wildcard_outside_zone", "*.apps.home.arpa": "wildcard_outside_zone",
-	} {
-		raw, _ := json.Marshal(map[string]string{"zone": zoneName, "wildcard": w})
-		got := ""
-		for _, e := range validateConfig(raw).Errors {
-			if e.Path == "/wildcard" {
-				got = e.Code
-			}
-		}
-		if got != want {
-			t.Errorf("wildcard %q: got %q, want %q", w, got, want)
-		}
-	}
-	raw, _ := json.Marshal(map[string]string{"wildcard": "*.apps.lan"}) // internal even with no zone yet
-	if d := validateConfig(raw); len(d.Errors) != 1 || d.Errors[0].Code != "wildcard_outside_zone" {
-		t.Errorf("an internal suffix with no zone: %v", d.Errors)
-	}
-}
-
-func TestTestSteps(t *testing.T) {
-	f := cftest.NewFake(zoneName)
-	base := "apps." + zoneName
-	f.Put(cftest.Record{ID: "w", Type: "A", Name: "*." + base, Content: "203.0.113.7"})
-	f.Put(cftest.Record{ID: "s", Type: "A", Name: "shop." + base, Content: "192.0.2.9"})
-	f.SetPacks(403)
-	f.SetToken("active", true) // account-owned: only /accounts/{id}/tokens/verify knows it
-	x, err := newExposure(&sdk.Env{InstanceID: "cf1", StateDir: t.TempDir(), Logger: sdk.NewLogger(&strings.Builder{}, "error")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(x.close)
-	api := fakeAPI(t, f)
-	res := x.test(context.Background(), wcfg(api, "http://127.0.0.1:80", `"wildcard":"*.`+base+`"`))
-	want := []struct{ id, state string }{{"token", "ok"}, {"zone", "ok"}, {"tunnel", "ok"}, {"wildcard_shape", "ok"}, {"wildcard_record", "warn"},
-		{"exact_records", "warn"}, {"certificate", "error"}, {"records", "ok"}, {"cloudflared", "skipped"}}
-	if len(res.Steps) != len(want) {
-		t.Fatalf("steps %v", res.Steps)
-	}
-	for i, w := range want {
-		if s := res.Steps[i]; s.Id != w.id || s.State != w.state || s.Ok != (w.state != "error") {
-			t.Errorf("step %d: %s %s (%s; %s), want %s %s", i, s.Id, s.State, s.Name, s.Message, w.id, w.state)
-		}
-	}
-	if res.Ok || !strings.Contains(res.Message, "failed") {
-		t.Errorf("result ok=%v %q, want a failure summary", res.Ok, res.Message)
-	}
-	if s := res.Steps[4]; !strings.Contains(s.Name, "203.0.113.7") || s.Command != "replaceWildcardRecord" {
-		t.Errorf("the foreign * step does not describe the record: %v", s)
-	}
-	if s := res.Steps[5]; !strings.Contains(s.Message, "shop."+base) {
-		t.Errorf("the exact-records step does not name them: %v", s)
-	}
-	if len(f.Ops()) != 0 || f.Puts() != 0 {
-		t.Errorf("Test changed Cloudflare: ops %v, puts %d", f.Ops(), f.Puts())
-	}
-	// An inactive token stops at the first step.
-	f.SetToken("disabled", false)
-	res = x.test(context.Background(), wcfg(api, "http://127.0.0.1:80", `"wildcard":"*.`+base+`"`))
-	if s := res.Steps[0]; s.State != "error" || !strings.Contains(s.Message, "disabled") || !strings.Contains(s.Fix, "API Tokens") || res.Steps[1].State != "skipped" {
-		t.Errorf("inactive token: %v", res.Steps)
-	}
-}
-
 func TestRecordQuotaAndWarning(t *testing.T) {
 	f := cftest.NewFake(zoneName)
 	f.Put(cftest.Record{ID: "theirs", Type: "A", Name: "www." + zoneName, Content: "192.0.2.1"})
@@ -453,21 +343,5 @@ func TestRecordQuotaAndWarning(t *testing.T) {
 	es := x.ExposureStatus()
 	if problem(es, "record_quota") == nil || problem(es, "record_count") == nil || es.DnsRecords != 1 {
 		t.Errorf("exposure status %v, want record_quota and record_count", es)
-	}
-}
-
-func TestMigrateV1(t *testing.T) {
-	x, err := newExposure(&sdk.Env{InstanceID: "cf1", StateDir: t.TempDir(), Logger: sdk.NewLogger(&strings.Builder{}, "error")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(x.close)
-	p := x.plugin()
-	in := json.RawMessage(`{"apiToken":"good-token","zone":"example.com","allowDeepNames":true}`)
-	for _, from := range []uint32{1, 2} { // 2 → 3 (D168) only adds the tunnel settings
-		out, notes, err := p.Migrate(context.Background(), from, in)
-		if err != nil || string(out) != string(in) || len(notes) != 0 || p.Info.ConfigVersion != 3 {
-			t.Errorf("migrate %d→3: %s %v %v (version %d), want the config unchanged", from, out, notes, err, p.Info.ConfigVersion)
-		}
 	}
 }

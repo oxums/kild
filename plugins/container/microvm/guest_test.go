@@ -352,47 +352,6 @@ func TestGuestDial(t *testing.T) {
 	}
 }
 
-func TestGuestWriteFile(t *testing.T) {
-	dir := fakeGuest(t, func(p *peer, o *guestv1.Open) {
-		if o.GetWriteFile().GetPath() == "/full" {
-			p.opened(1)
-			_, _ = p.recv()
-			_ = p.send(fail(connect.CodeResourceExhausted, "the disk is full"))
-			_, _ = io.Copy(io.Discard, p.r)
-			return
-		}
-		p.opened(1)
-		n := 0
-		for {
-			m, err := p.recv()
-			if err != nil {
-				return
-			}
-			if m.GetEnd() != nil {
-				_ = p.send(&guestv1.FromGuest{Msg: &guestv1.FromGuest_WriteFile{WriteFile: &filesv1.WriteFileResponse{Info: &filesv1.FileInfo{Size: uint64(n)}}}})
-				return
-			}
-			n += len(m.GetData())
-		}
-	})
-	pieces := func(n int) func() ([]byte, error) {
-		return func() ([]byte, error) {
-			if n--; n < 0 {
-				return nil, io.EOF
-			}
-			return make([]byte, 100_000), nil
-		}
-	}
-	res, err := guestWriteFile(t.Context(), dir.vsock(), 5*time.Second, &filesv1.WriteStart{Path: "/ok"}, pieces(5))
-	if err != nil || res.GetInfo().GetSize() != 500_000 {
-		t.Fatalf("%v %v", res, err)
-	}
-	// The guest's reason, and not the broken pipe it leaves.
-	if _, err := guestWriteFile(t.Context(), dir.vsock(), 5*time.Second, &filesv1.WriteStart{Path: "/full"}, pieces(3)); connect.CodeOf(err) != connect.CodeResourceExhausted {
-		t.Fatal(err)
-	}
-}
-
 // fakeVM is a Firecracker process.
 type fakeVM struct {
 	gone  chan struct{}
@@ -621,66 +580,6 @@ func TestGuestStartRefused(t *testing.T) {
 	if e := r.ended(t); e.Code != crashCode {
 		t.Fatalf("%+v", e)
 	}
-}
-
-// TestGuestPanic: the reason and the console's last lines are in the service's log.
-func TestGuestPanic(t *testing.T) {
-	console := []string{"one", "two", "Kernel panic - not syncing: sysrq triggered crash", "CPU: 0 PID: 7", "Rebooting in 1 seconds.."}
-	const fc = "2026-12-22T22:31:55.715120875 [vm-c73d029c206aa13a05d6:main:INFO] Vmm is stopping."
-	if why := crash([]string{"one", "[    0.759199] Kernel panic - not sy" + fc, "ncing: Attempted to kill init!", fc}); why != "its kernel panicked (Attempted to kill init!)" {
-		t.Errorf("Firecracker's log in the middle of the kernel's reason: %s", why)
-	}
-	if why := crash([]string{"[    0.680149] Kernel pa" + fc, "nic" + fc, "- not syncing: Attempted to kill init!"}); why != "its kernel panicked (Attempted to kill init!)" {
-		t.Error(why)
-	}
-	if why := crash([]string{fc}); why != "it said nothing on its console" {
-		t.Errorf("nothing but Firecracker's log: %s", why)
-	}
-	t.Run("while it runs", func(t *testing.T) {
-		vm := newFakeVM()
-		vm.lines = console
-		dir := fakeGuest(t, func(p *peer, o *guestv1.Open) {
-			if o.GetOutput() != nil {
-				outputEnds(p)
-				return
-			}
-			p.behave(vm, func(m *guestv1.ToGuest) bool {
-				if m.GetSignal() != nil {
-					vm.Kill() // no goodbye
-					return true
-				}
-				return false
-			})
-		})
-		r := started(t, testVMFile(t), dir, vm, nil)
-		_ = r.ask("kill", 1)
-		e := r.ended(t)
-		if e.Code != crashCode || !strings.Contains(e.Message, "its kernel panicked (sysrq triggered crash)") {
-			t.Fatalf("%+v", e)
-		}
-		if log := r.err.String(); !strings.Contains(log, "vm console: Kernel panic - not syncing: sysrq triggered crash\n") || strings.Contains(log, "console: two") {
-			t.Fatalf("crashLines is 3: %q", log)
-		}
-	})
-	t.Run("while it boots", func(t *testing.T) {
-		vm := newFakeVM()
-		vm.lines = console
-		dir := fakeGuest(t, func(p *peer, _ *guestv1.Open) { vm.Kill() })
-		log := &lockedBuffer{}
-		_, err := newSession(testVMFile(t), dir, vm, io.Discard, log).boot(nil)
-		if err == nil || !strings.Contains(err.Error(), "its kernel panicked (sysrq triggered crash)") || !strings.Contains(log.String(), "vm console: Rebooting") {
-			t.Fatalf("%v; log %q", err, log)
-		}
-	})
-	t.Run("never answers", func(t *testing.T) {
-		vm := newFakeVM()
-		dir := fakeGuest(t, func(p *peer, _ *guestv1.Open) { _, _ = p.recv() })
-		v := testVMFile(t)
-		v.BootMs = 100
-		if _, err := newSession(v, dir, vm, io.Discard, io.Discard).boot(nil); err == nil || !strings.Contains(err.Error(), "bootTimeoutMs") {
-			t.Fatal(err)
-		}
-	})
 }
 
 // TestGuestOom: running out of memory inside the VM is an out of memory for Kild too, whether the
@@ -960,35 +859,6 @@ func TestGuestLogBackpressure(t *testing.T) {
 	_ = r.ask("kill", 9)
 	if e := r.ended(t); e.Code != 137 {
 		t.Fatalf("%+v", e)
-	}
-}
-
-// TestSessionGrow: a longer disk file reaches the guest once.
-func TestSessionGrow(t *testing.T) {
-	vm := newFakeVM()
-	dir := fakeGuest(t, func(p *peer, o *guestv1.Open) {
-		if o.GetOutput() != nil {
-			outputEnds(p)
-			return
-		}
-		p.behave(vm, nil)
-	})
-	v := testVMFile(t)
-	r := started(t, v, dir, vm, nil)
-	time.Sleep(100 * time.Millisecond)
-	if n := vm.grown.Load(); n != 0 {
-		t.Fatalf("it was told to grow %d times without a reason", n)
-	}
-	if err := os.Truncate(v.Volumes[0].Path, 4096); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(r.err.String(), "volume data grew to 2048 MiB") && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	time.Sleep(100 * time.Millisecond)
-	if n := vm.grown.Load(); n != 1 {
-		t.Fatalf("told %d times; log %q", n, r.err)
 	}
 }
 

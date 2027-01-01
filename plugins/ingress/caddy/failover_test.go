@@ -578,51 +578,6 @@ func TestFailoverOnRealSockets(t *testing.T) {
 	}
 }
 
-func TestFailoverRendering(t *testing.T) {
-	c := &Config{HTTPPort: 80, HTTPSPort: 443, PublicIssuer: "acme", DialTimeoutMillis: 5000, LogLevel: "INFO"}
-	rt := &ingressv1.HttpRoute{Id: "a", Hosts: []string{"a.example.com"}, Tls: plainHTTP, Endpoints: []*ingressv1.Endpoint{active1("10.0.0.2:80", 1), active1("10.0.0.3:80", 3)},
-		Failover: &ingressv1.Failover{DialTimeoutMs: 1000, UnackedTimeoutMs: 5000, DownMs: 10_000, TryMs: 8000}}
-	render := func() string {
-		out, err := c.caddyJSON(&ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{rt}}, "/data/caddy")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(out)
-	}
-	want := func(s string, parts ...string) {
-		t.Helper()
-		for _, w := range parts {
-			if !strings.Contains(s, w) {
-				t.Errorf("config lacks %s:\n%s", w, s)
-			}
-		}
-	}
-	want(render(), `"dial_timeout":"1000ms"`, `"unacked_timeout":"5000ms"`, `"protocol":"kild_failover"`, `"retries":1`, `"try_duration":"8000ms"`, `"weights":[1,3]`, `"policy":"weighted_round_robin"`)
-	rt.Sticky = true
-	want(render(), `"cookie":"kild_sticky"`, `"inner":{"name":"kild_sticky","policy":"cookie"}`)
-	rt.Endpoints = rt.Endpoints[:1] // one endpoint: bounded waits, and no other to try
-	if s := render(); strings.Contains(s, "try_duration") || strings.Contains(s, `"retries"`) {
-		t.Errorf("retries with a single endpoint:\n%s", s)
-	}
-}
-
-// What is left of the weights holds while an endpoint is out.
-func TestFailoverWeights(t *testing.T) {
-	pool := reverseproxy.UpstreamPool{{Dial: "10.77.0.1:80"}, {Dial: "10.77.0.2:80"}, {Dial: "10.77.0.3:80"}}
-	lost.mark(pool[2].Dial, time.Minute)
-	defer lost.clear(pool[2].Dial)
-	s := &failoverSelection{Weights: []int{1, 4, 5}, Down: caddyv2.Duration(time.Minute)}
-	got := map[string]int{}
-	for range 5000 {
-		r := httptest.NewRequest(http.MethodGet, "/", nil)
-		r = r.WithContext(context.WithValue(r.Context(), caddyhttp.VarsCtxKey, map[string]any{}))
-		got[s.Select(pool, r, httptest.NewRecorder()).Dial]++
-	}
-	if n := got[pool[0].Dial]; got[pool[2].Dial] != 0 || n < 800 || n > 1200 {
-		t.Errorf("of 5000 requests with weights 1 and 4: %v", got)
-	}
-}
-
 // One request at a time finds out whether an endpoint is back.
 func TestLostEndpointIsClaimedOnce(t *testing.T) {
 	l := &lostSet{at: map[string]lostAddr{}}

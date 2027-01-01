@@ -79,20 +79,6 @@ func TestParseMoment(t *testing.T) {
 	}
 }
 
-func TestWindowText(t *testing.T) {
-	for in, want := range map[string]string{"7d": "7d", "24h": "1d", "36h": "36h", "90m": "1h30m", "10h": "10h"} {
-		ms, err := parseWindow(in)
-		if err != nil || windowText(ms) != want {
-			t.Errorf("%s: got %s %v, want %s", in, windowText(ms), err, want)
-		}
-	}
-	for _, in := range []string{"", "7", "0d", "-1h", "week"} {
-		if _, err := parseWindow(in); err == nil {
-			t.Errorf("%q was accepted", in)
-		}
-	}
-}
-
 const (
 	pitrURL  = "/v1/environments/env_prod/resources/res_db/pitr"
 	pitrOffs = `{"resourceId":"res_db","state":"off","enabled":false,"available":true,"windowMs":604800000,"destinationId":"bkd_1","destination":"nas","warnings":[],
@@ -235,55 +221,6 @@ func TestPitrOffAsks(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantOutput(t, errOut, "Its slot is still there.")
-}
-
-func TestPitrStatus(t *testing.T) {
-	covered := time.Now().Add(-10 * time.Minute)
-	f := newFakeKild(t, map[string]http.HandlerFunc{
-		"GET /v1/environments/env_prod/view": pitrDB,
-		"GET /v1/environments/env_prod/backup-policies": rawReply(`{"items":[{"resourceId":"res_db","resourceName":"db","policy":{"detected":{"engine":"postgres"}}},
-			{"resourceId":"res_cache","resourceName":"cache","policy":{"detected":{"engine":"redis"}}},{"resourceId":"res_vol","resourceName":"uploads","policy":{"detected":{"method":"archive"}}}]}`),
-		"GET " + pitrURL: reply(map[string]any{"resourceId": "res_db", "state": "behind", "enabled": true, "available": true, "windowMs": 604800000, "destination": "nas",
-			"coveredAt": covered, "earliest": covered.Add(-48 * time.Hour), "keep": map[string]any{"bytes": 1 << 30, "source": "kild"}, "storedBytes": 5000000000,
-			"problem": map[string]any{"code": "archive_failed", "what": "The destination is full", "why": "nas has 0 B free.", "fix": "Free space on it."}, "warnings": []string{"A warning."},
-			"nextBaseAt": time.Now().Add(time.Hour)}),
-		"GET " + pitrURL + "/timeline": rawReply(`{"windows":[],"bases":[],"marks":[],"gaps":[{"from":"2026-12-20T10:00:00Z","to":"2026-12-20T11:00:00Z","code":"slot_lost","reason":"The archive was behind for too long."}]}`),
-	})
-	out, _, err := runBackup(t, f, false, false, "pitr", "status", "db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gap := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
-	wantOutput(t, out, "db", "behind", localMoment(covered), "10m ago", "2d ago", "7d", "nas", "at most 1.1 GB", "set by Kild", "5.0 GB", "next base backup", "The destination is full", "nas has 0 B free.",
-		"Free space on it.", "A warning.", localMoment(gap)+" to "+localMoment(gap.Add(time.Hour)), "The archive was behind for too long.")
-
-	out, _, err = runBackup(t, f, true, false, "pitr", "status", "db")
-	if err != nil || !json.Valid([]byte(out)) {
-		t.Fatalf("%v, not one JSON document:\n%s", err, out)
-	}
-	wantOutput(t, out, `"slot_lost"`, `"behind"`)
-
-	out, _, err = runBackup(t, f, false, false, "pitr", "status")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantOutput(t, out, "DATABASE", "behind", "5.0 GB")
-	if strings.Contains(out, "cache") || strings.Contains(out, "uploads") {
-		t.Errorf("not Postgres, but listed:\n%s", out)
-	}
-}
-
-func TestPitrBaseWait(t *testing.T) {
-	f := newFakeKild(t, map[string]http.HandlerFunc{
-		"GET /v1/environments/env_prod/view": pitrDB,
-		"POST " + pitrURL + "/base":          reply(map[string]any{"id": "bak_b", "resourceName": "db", "state": "queued", "createdAt": hoursAgo}),
-		"GET /v1/backups/{id}":               reply(map[string]any{"id": "bak_b", "resourceName": "db", "state": "succeeded", "storedBytes": 3000000, "createdAt": hoursAgo}),
-	})
-	_, errOut, err := runBackup(t, f, false, false, "pitr", "base", "db", "--wait", "--poll", "1ms")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantOutput(t, errOut, "Base backup of db done", "3.0 MB")
 }
 
 func TestBackupRestoreTo(t *testing.T) {

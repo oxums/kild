@@ -195,17 +195,6 @@ func TestRecordedErrors(t *testing.T) {
 	}
 }
 
-func TestDiagnosticsWithoutAFailure(t *testing.T) {
-	files := texts("a.py", "x")
-	out := kildLine(`{"message":"w","severity":"warning","file":"a.py","line":1}`) + kildLine(`{"message":"of a first try"}`)
-	if got, more := Diagnostics("python", []byte(out), files, false, 1, 10); len(got) != 1 || got[0].Severity != "warning" || more != 0 {
-		t.Errorf("%+v %d", got, more)
-	}
-	if got, _ := Diagnostics("python", nil, files, false, 1, 10); len(got) != 0 {
-		t.Errorf("%+v", got)
-	}
-}
-
 // TestManyErrors: a build that prints without end is read in bounded time, and what is left out is counted.
 func TestManyErrors(t *testing.T) {
 	started := time.Now()

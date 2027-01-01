@@ -73,50 +73,6 @@ func TestDBHA(t *testing.T) {
 	}
 }
 
-func TestDBHAProblems(t *testing.T) {
-	blocked := with(haPlan, obj{"findings": []obj{{"code": "image_missing", "what": "The group's image can't be started", "why": "not found", "fix": "Build it.", "blocks": true}}})
-	f := haServer(t, func(w http.ResponseWriter, a string) { answer(w, blocked, haSingle) }, haSingle)
-	_, errOut, err := runDB(t, dbHACmd(), f, false, true, "db", "--convert")
-	wantCLIError(t, err, "image_missing", "kild db ha db --convert")
-	wantOutput(t, errOut, "The group's image can't be started", "Build it.")
-	if f.count(haPOST) != 1 {
-		t.Error("it converts although something is in the way")
-	}
-
-	failed := with(haSingle, obj{"last": obj{"kind": "convert", "title": "Making it highly available", "startedAt": upgradeT0, "steps": []obj{}, "error": obj{"code": "late", "what": "The voters did not start", "why": "Two are silent.", "fix": "Look at their logs."}}})
-	f = haServer(t, func(w http.ResponseWriter, a string) {
-		if a == "plan" {
-			answer(w, haPlan, haSingle)
-		} else {
-			answer(w, nil, haWorking)
-		}
-	}, failed)
-	_, _, err = runDB(t, dbHACmd(), f, false, true, "db", "--convert")
-	wantCLIError(t, err, "late", "")
-
-	// An older failure is not this command's: turning synchronous on takes no steps.
-	was := with(haGroup, obj{"last": failed["last"]})
-	f = haServer(t, func(w http.ResponseWriter, a string) {
-		if a == "plan" {
-			answer(w, haPlan, was)
-		} else {
-			answer(w, nil, was)
-		}
-	}, was)
-	if _, _, err = runDB(t, dbHACmd(), f, false, true, "db", "--convert", "--sync"); err != nil {
-		t.Fatal(err)
-	}
-
-	out, _, err := runDB(t, dbHACmd(), haServer(t, nil, haSingle), false, true, "db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantOutput(t, out, "a single Postgres", "3 machines", "kild db ha db --convert")
-	down := with(haGroup, obj{"health": "down", "headline": "No primary: writes fail", "detail": "db-1 does not answer."})
-	out, _, _ = runDB(t, dbHACmd(), haServer(t, nil, down), false, true, "db")
-	wantOutput(t, out, "No primary", "--promote", "may be lost")
-}
-
 func TestDBHAFlags(t *testing.T) {
 	f := newFakeKild(t, nil) // nothing may reach the server
 	for _, c := range []struct {

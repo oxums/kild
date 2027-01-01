@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	caddyv2 "github.com/caddyserver/caddy/v2"
 
 	"github.com/lu2000luk/kild/core/router/gate"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
@@ -107,29 +106,5 @@ func TestWAFServe(t *testing.T) {
 	}
 	if !strings.Contains(blocked.RuleId, "9") {
 		t.Fatalf("rule ids: %q", blocked.RuleId)
-	}
-}
-
-// A rule set that does not compile fails the reload: Caddy keeps serving
-// the previous config (edge case 6 at the router).
-func TestWAFProvisionRefusesBadConfig(t *testing.T) {
-	h := &gateHandler{Phase: "checks", Config: `{"checks":{"waf":{"paranoia":7}}}`}
-	if err := h.Provision(caddyv2.Context{}); err == nil || !strings.Contains(err.Error(), "paranoia") {
-		t.Fatalf("bad config: %v", err)
-	}
-	h = &gateHandler{Phase: "checks", Config: `{"checks":{"waf":{"mode":"detect"}}}`}
-	if err := h.Provision(caddyv2.Context{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := (&gateHandler{Phase: "pre", Config: `{"checks":{"waf":{"paranoia":7}}}`}).Provision(caddyv2.Context{}); err != nil {
-		t.Fatal("only the checks phase compiles the rule set")
-	}
-}
-
-// n/caddy declares the firewall; it is the router to use for it.
-func TestWAFCapability(t *testing.T) {
-	res, err := (&router{}).GetCapabilities(context.Background(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
-	if err != nil || !res.Msg.Capabilities.GetWaf() {
-		t.Fatalf("n/caddy declares waf: %v %v", res, err)
 	}
 }

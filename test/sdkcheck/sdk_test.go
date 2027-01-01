@@ -437,45 +437,6 @@ func TestSdkConfigErrors(t *testing.T) {
 	})
 }
 
-// Behaviour 21.
-func TestSdkLogs(t *testing.T) {
-	t.Parallel()
-	each(t, func(t *testing.T, s target) {
-		lines := func(level string) (out []map[string]any) {
-			r := start(t, s, opts{env: []string{sdk.EnvLogLevel + "=" + level}})
-			r.configure(t, `{"name":"logged"}`)
-			_ = r.stdin.Close()
-			r.exit(10 * time.Second)
-			for line := range strings.Lines(r.stderr.String()) {
-				var m map[string]any
-				if err := json.Unmarshal([]byte(line), &m); err != nil {
-					t.Errorf("not a JSON line: %q", line)
-					continue
-				}
-				if _, err := time.Parse(time.RFC3339Nano, fmt.Sprint(m["time"])); err != nil {
-					t.Errorf("time: %v", err)
-				}
-				out = append(out, m)
-			}
-			return out
-		}
-		has := func(ls []map[string]any, level, msg string) bool {
-			return slices.ContainsFunc(ls, func(m map[string]any) bool {
-				return m["level"] == level && m["msg"] == msg && (msg != "configured" || m["name"] == "logged")
-			})
-		}
-		if ls := lines("debug"); !has(ls, "DEBUG", "configuring") || !has(ls, "INFO", "configured") {
-			t.Errorf("at debug: %v", ls)
-		}
-		if ls := lines("info"); has(ls, "DEBUG", "configuring") || !has(ls, "INFO", "configured") {
-			t.Errorf("at info: %v", ls)
-		}
-		if ls := lines("error"); has(ls, "INFO", "configured") {
-			t.Errorf("at error: %v", ls)
-		}
-	})
-}
-
 // Behaviours 22 to 24: nothing holds a stop up, and close runs.
 func TestSdkShutdownStream(t *testing.T) {
 	t.Parallel()

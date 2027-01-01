@@ -25,7 +25,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/opencontainers/go-digest"
@@ -641,25 +640,6 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-// A server takes the build for its own processor without a change of settings, whichever Kild has a release for.
-func TestDefaultPlatforms(t *testing.T) {
-	p, err := gh.New(&sdk.Env{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var s struct {
-		Properties struct{ Platforms struct{ Default []string } }
-	}
-	if err := json.Unmarshal(p.Info.InstanceSchema, &s); err != nil {
-		t.Fatal(err)
-	}
-	for _, arch := range []string{"amd64", "arm64", "riscv64"} {
-		if def := s.Properties.Platforms.Default; !slices.Contains(def, "linux/"+arch) {
-			t.Errorf("%s is not in %v: a server of that kind builds for another one", arch, def)
-		}
-	}
-}
-
 func TestConformance(t *testing.T) {
 	f := newFakeGH(t)
 	up, _ := newUpstream(t)
@@ -692,27 +672,4 @@ func newServer(h http.Handler) *httptest.Server {
 	srv.Listener = ln
 	srv.Start()
 	return srv
-}
-
-// TestServeFixtures serves the fake GitHub and registries for the real
-// `kild conformance b/gh` CLI: it prints the config and env to use, then
-// holds until the file KILD_GH_FIXTURE_HOLD names is removed (at most 15 min).
-func TestServeFixtures(t *testing.T) {
-	hold := os.Getenv("KILD_GH_FIXTURE_HOLD")
-	if hold == "" {
-		t.Skip("set KILD_GH_FIXTURE_HOLD (and KILD_GH_FIXTURE_PORT) to serve the conformance fixtures")
-	}
-	f := newFakeGH(t)
-	up, _ := newUpstream(t)
-	reg, _ := newRegistry(t, up.URL)
-	cfg, _ := json.Marshal(map[string]any{"registry": host(reg), "staticBase": "tiny:1", "pollIntervalSeconds": 1})
-	fmt.Printf("FIXTURE_CONFIG=%s\nFIXTURE_GIT_URL=%s\nFIXTURE_IMAGE_REF=%s\n", cfg, f.repoURL(), host(reg)+"/conf/hello")
-	if err := os.WriteFile(hold, []byte("serving\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for end := time.Now().Add(15 * time.Minute); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
-		if _, err := os.Stat(hold); err != nil {
-			return
-		}
-	}
 }

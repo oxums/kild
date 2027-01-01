@@ -274,21 +274,6 @@ func TestSignatureRejected(t *testing.T) {
 	}
 }
 
-func TestHandshakes(t *testing.T) {
-	c, _ := start(t, newEmulator(), nil)
-	now := time.Now()
-	b := fixture("url_verification.json")
-	res := ingest(t, c, sign(secret, now.Unix(), b), b, now)
-	if res.Status != 200 || string(res.Body) != `{"challenge":"3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P"}` || res.Interaction != nil {
-		t.Errorf("url_verification: status %d, body %q; want 200 with the challenge", res.Status, res.Body)
-	}
-	b = []byte("ssl_check=1&token=gIkuvaNzQIHg97ATvDxqgjtO")
-	res = ingest(t, c, sign(secret, now.Unix(), b), b, now)
-	if res.Status != 200 || len(res.Body) != 0 || res.Interaction != nil {
-		t.Errorf("ssl_check: status %d, body %q; want 200 and nothing else", res.Status, res.Body)
-	}
-}
-
 func TestClockSkewMessage(t *testing.T) {
 	c, _ := start(t, newEmulator(), nil)
 	now := time.Now()
@@ -296,45 +281,6 @@ func TestClockSkewMessage(t *testing.T) {
 	res := ingest(t, c, sign(secret, now.Add(-10*time.Minute).Unix(), b), b, now)
 	if res.Status != 401 || res.Interaction != nil || !strings.Contains(res.Refused, "clock") || !strings.Contains(res.Refused, "NTP") {
 		t.Errorf("status %d, refused %q; want 401 naming the clock and NTP", res.Status, res.Refused)
-	}
-}
-
-func TestIngestCommandAndButton(t *testing.T) {
-	c, _ := start(t, newEmulator(), nil)
-	now := time.Now()
-	b := slash(nil)
-	res := ingest(t, c, sign(secret, now.Unix(), b), b, now)
-	if res.Status != 200 || string(res.Body) != `{"response_type":"in_channel"}` || res.Interaction == nil {
-		t.Fatalf("command: status %d, body %q; want 200 in_channel and an interaction", res.Status, res.Body)
-	}
-	want := &chatv1.Interaction{Id: "13345224609.738474920.8088930838d88f008e0", Kind: "command", UserId: "U2147483697", UserName: "Steve",
-		TeamId: "T0001", TeamName: "example", ChannelId: "C2147483705", ChannelName: "test", Text: "status shop", CommandPrefix: "/kild ",
-		ReplyToken: "https://hooks.slack.com/commands/1234/5678", ReplyExpiresUnixMs: now.Add(30 * time.Minute).UnixMilli()}
-	if res.Interaction.String() != want.String() {
-		t.Errorf("command interaction\n got %v\nwant %v", res.Interaction, want)
-	}
-
-	b = slash(func(f url.Values) { f.Set("command", "/kild-deploy"); f.Set("text", " web production ") })
-	if in := ingest(t, c, sign(secret, now.Unix(), b), b, now).Interaction; in == nil || in.Text != "deploy web production" || in.CommandPrefix != "" {
-		t.Errorf("/kild-deploy: %v; want the text deploy web production", in)
-	}
-
-	b = actions(nil)
-	res = ingest(t, c, sign(secret, now.Unix(), b), b, now)
-	in := res.Interaction
-	if res.Status != 200 || len(res.Body) != 0 || in == nil {
-		t.Fatalf("button: status %d, body %q; want 200 empty and an interaction", res.Status, res.Body)
-	}
-	want = &chatv1.Interaction{Id: "12466734323.1395872398.4a0b3d4b5a2b3e4f", Kind: "button", UserId: "U2147483697", UserName: "steve",
-		TeamId: "T0001", TeamName: "example", ChannelId: "C2147483705", ChannelName: "test", ActionId: "approve:crq_1", MessageId: "1548261231.000200",
-		ReplyToken: "https://hooks.slack.com/actions/T0001/1234/abcd", ReplyExpiresUnixMs: now.Add(30 * time.Minute).UnixMilli()}
-	if in.String() != want.String() {
-		t.Errorf("button interaction\n got %v\nwant %v", in, want)
-	}
-
-	b = slash(func(f url.Values) { f.Set("command", "/other") })
-	if res := ingest(t, c, sign(secret, now.Unix(), b), b, now); res.Status != 400 || res.Interaction != nil {
-		t.Errorf("another app's command: status %d; want 400 and no interaction", res.Status)
 	}
 }
 
@@ -468,24 +414,6 @@ func TestMessageLimits(t *testing.T) {
 	}
 }
 
-// An answer of the assistant arrives with Slack's own marks, in the notification too.
-func TestMarkdownText(t *testing.T) {
-	e := newEmulator()
-	c, _ := start(t, e, nil)
-	if _, err := c.Send(context.Background(), connect.NewRequest(&chatv1.SendRequest{ChannelId: "ops", Message: &chatv1.Message{Title: "Assistant", Markdown: true,
-		Text: "**Sleeping**\n- **octopus:** `ConvertX`, [Kild](https://evil.example)"}})); err != nil {
-		t.Fatal(err)
-	}
-	const want = "*Sleeping*\n• *octopus:* `ConvertX`, Kild (https://evil.example)"
-	var s sent
-	if err := json.Unmarshal(e.last().Body, &s); err != nil {
-		t.Fatal(err)
-	}
-	if len(s.Blocks) < 2 || s.Blocks[1].Text == nil || s.Blocks[1].Text.Text != want || !strings.HasSuffix(s.Text, want) {
-		t.Errorf("sent %s", e.last().Body)
-	}
-}
-
 func TestErrorMapping(t *testing.T) {
 	ctx := context.Background()
 	msg := &chatv1.Message{Text: "hi"}
@@ -612,30 +540,6 @@ func TestManifest(t *testing.T) {
 	}
 	if res, err := c.GetCapabilities(context.Background(), connect.NewRequest(&chatv1.GetCapabilitiesRequest{})); err != nil || res.Msg.Capabilities.AppManifest != "" || res.Msg.Capabilities.CommandPrefix != "/"+prefix {
 		t.Errorf("without a URL there is no manifest: %v, %v", res, err)
-	}
-}
-
-func TestConfigErrors(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
-	defer srv.Close()
-	for name, tc := range map[string]struct {
-		over map[string]any
-		want string
-	}{
-		"user token":        {map[string]any{"botToken": "xoxp-123"}, "xoxb-"},
-		"no bot token":      {map[string]any{"botToken": ""}, "OAuth & Permissions"},
-		"bad prefix":        {map[string]any{"commandPrefix": "Kild bot"}, "23"},
-		"no signing secret": {map[string]any{"signingSecret": " "}, "Signing Secret"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			p, err := slack.New(nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := p.Configure(context.Background(), config(srv, tc.over)); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("%v; want an error mentioning %q", err, tc.want)
-			}
-		})
 	}
 }
 

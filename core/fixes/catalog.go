@@ -31,6 +31,9 @@ const warm = "https://github.com/oxums/kild/blob/master/site/src/content/docs/gu
 // platformGuide says how to find an image for this CPU, and what else to do.
 const platformGuide = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/riscv64.mdx#images-without-a-build-for-your-processor"
 
+// buildCache is the guide about the build cache; its Troubleshooting has every message.
+const buildCache = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/build-cache.mdx"
+
 const registryGuide = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/private-registries.mdx"
 
 const troubleshooting = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/troubleshooting.mdx"
@@ -658,6 +661,14 @@ var builtin = []Pattern{
 	}},
 
 	// ---- builds ----
+	{Match: `An old build cache can cause this: ([^\n.]+)`, Hint: Hint{ // StaleNote
+		Code: "stale_cache", Title: "Something old in the build cache may be why", Docs: buildCache + "#a-build-fails-because-of-the-cache",
+		Why: "The build log says that {1}. That happens when a step is taken from the cache although what it once downloaded has changed since.",
+		Steps: steps(
+			do("Deploy again without the build cache. Other services keep theirs", "kild redeploy --no-cache"),
+			do("Fails again? Then it is not the cache: read the failed step in the build log"),
+		),
+	}},
 	{Match: `failed to (read|solve)[^\n]*dockerfile[^\n]*(no such file|not found)|open Dockerfile: no such file|Dockerfile[^\n]*: no such file or directory`, Hint: Hint{
 		Code: "dockerfile_missing", Title: "No Dockerfile where the build looked",
 		Why: "The build looked for a Dockerfile in the service's root directory and found none: the root directory or Dockerfile path is wrong, or the file is not committed.",

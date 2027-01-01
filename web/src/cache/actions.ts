@@ -5,13 +5,11 @@ import { DatabaseZap, Eraser, Hammer, HardDrive, Layers, Package, RefreshCcwDot,
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { router } from "@/app/router";
 import { resourceOf } from "@/canvas/ops";
-import { checkUpdate, clearCache } from "./ops";
+import { checkUpdate } from "./ops";
+import { builds, clearServiceCache } from "./service";
 
 const one = (c: ActionCtx) => (c.envId && c.targets.length === 1 ? resourceOf(c.envId, c.targets[0]!) : undefined);
-const built = (c: ActionCtx) => {
-  const r = one(c);
-  return !!r && (r.kind === "service" || r.kind === "function" || r.kind === "cron") && !!r.source?.repo;
-};
+const built = (c: ActionCtx) => builds(one(c));
 const fromImage = (c: ActionCtx) => {
   const r = one(c);
   return !!r && !!r.source?.image && !r.source.repo;
@@ -25,9 +23,9 @@ registerActions([
     icon: Eraser,
     keywords: ["cache", "rebuild", "from scratch", "no-cache", "layers", "purge"],
     when: built,
-    disabled: (c) => (!c.projectId ? "Open a project first" : !built(c) ? "Only services built from a repository have a build cache" : false),
+    disabled: (c) => (!built(c) ? "Only services that Kild builds have a build cache" : false),
     danger: true,
-    run: (c) => clearCache(c.projectId!, one(c)!.name, one(c)!.id),
+    run: (c) => clearServiceCache(one(c)!.id, one(c)!.name),
   },
   {
     id: "image.checkUpdate",

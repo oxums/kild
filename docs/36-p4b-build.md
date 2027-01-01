@@ -133,6 +133,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 2 | `buildnodes` (D391) | One machine builds for another, also for another processor; the image gets there by itself; a button for emulation | nothing; `answers` merged, because both change `core/api/ops_nodes.go` |
 | 2 | `kql` (D392) | The query language is called kQL and can stack, overlay and compare graphs | nothing |
 | 2 | `buildlimits` (D393) | CPU and memory of a build, for the whole server and per project | nothing |
+| 3 | `cacheignore` (D481, D482) | A service builds without the build cache: once, always, or after clearing it, and others notice nothing | `cacheview` |
 | 2 | `cacheview` (D395) | A build cache screen that shows every layer, and rules for how long layers are kept. Built 2026-12-28 for one machine | nothing |
 | 3 | `workflows2` (D382) | Python and Go SDKs, queue and webhook triggers, limits per key, compensation | `workflows` |
 | 3 | `gpu2` (D383) | GPUs in virtual machines and on Kubernetes | `gpu`, `incus`, `kubernetes` |
@@ -177,7 +178,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D386, D387, D473, D474 and D483 to D487 `askaccess`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D408, D409 and D417 to D419 `swap`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D436 to D439 `portvia`, D463 to D465 `tsnodes`, D466 `sleeppause`, D467 and D468 `swap`, D470, D471, D479 and D480 `cachetools`, D440 to D444 `issues2`, D445 to D449 and D460 `gpu` | one each; a second one is D481 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D386, D387, D473, D474 and D483 to D487 `askaccess`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D408, D409 and D417 to D419 `swap`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D436 to D439 `portvia`, D463 to D465 `tsnodes`, D466 `sleeppause`, D467 and D468 `swap`, D470, D471, D479 and D480 `cachetools`, D481 and D482 `cacheignore`, D490 and D491 `wftrace`, D440 to D444 `issues2`, D445 to D449 and D460 `gpu` | one each; a second one is D492 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -1560,6 +1561,54 @@ A machine that is off comes with `buildnodes`; the ledger with its time is what 
 
 **Cite in commits.** [bk-du], [bk-prune], [bk-gc], [bk-src], [depot-cache], [depot-insights], [docker-builds], [treemap-nng], [treemap-perception], [treemap-order], [daisydisk], [dynamic-queries], [rule-sentences], [bulk-preview], [nng-confirm], [apg-slider], [cat-colour].
 
+#### `cacheignore`: a service that ignores the build cache (D481, D482)
+
+**State.** Built 2027-01-01. The guide is `guides/build-cache.mdx`, "Build without the cache".
+
+**What was found.** The brief wanted one service to ignore a layer that others go on using. BuildKit has no such thing: it finds a result by its key and takes the newest one of all (F85). Three ways do not work. `--no-cache` for one service makes its results the newest for everybody. Deleting the newest brings the old one back at the next build, silently (F86). A list of ignored ids cannot be given to BuildKit at all. What works is a key of its own (F87).
+
+**Design.**
+
+- The record `cache.own`, one for an environment, says for each service: the key, since when, whether it was cleared, whether a build with it has worked, and which image ran then. `core/deploy/owncache.go`.
+- The key goes into the job (`CacheDescriptors.own_key`), so every machine and every processor that builds uses the same one. The builder puts it into the lookup: `add-hosts=kild-cache-<key>.invalid=127.0.0.1` for Dockerfiles, Nixpacks and static sites, a secret's name for Railpack, and into the names of cache folders (`bk.MountNamespace`). Scopes of tool caches get it too. `.invalid` never resolves (RFC 6761), and `/etc/hosts` is BuildKit's own file and in no layer.
+- **Off** is a new key for every build. What such a build leaves is of no use to anybody, so the next one deletes it.
+- **Deleting** is the same everywhere: a layer goes only when this service alone used it, and only what was last used with an older key (`drop_before`). BuildKit writes down only the last use of a layer, and nothing at all of a stage whose result it already has (F91). So where another service may have used a layer and nothing says so for sure, it is marked (`maybe_shared`) and counts as used by others from then on: builds of two services at once, a service that takes over another one's result and has the same step, a build whose end nobody saw, a layer that somebody unknown made. The builder of each machine keeps the record of who used what, so each deletes its own part, with the service's next build there, and only what was last used before that build began. While another build runs on the same BuildKit nothing goes: it may have found one of these layers already, and only its end tells. Then the build after it does it.
+- **Clear** first writes the key and then deletes, so a build that starts in between ignores what is left. The plan is the one of D395, for one service: pins and rules do not hold what nobody will use again; running builds and layers under other layers do.
+- **The same again.** The first build with a key compares its layers with those of the image that ran before, for the same processor. All the same and nothing was deleted: the key goes. Else it stays. If the comparison is not possible it stays too: a build that is too slow is the smaller mistake.
+- A builder behind another version of `# syntax=` ignores `add-hosts`. There the first build uses `--no-cache`, and the log says that others with the same steps take over its result. Its layers are kept in the record as ones that others find (`open`), so one that somebody took over is never deleted.
+- An agent of an older version does not know `own_key`. The job also says `disabled`, so it builds with `--no-cache` and uses nothing old. The name its cache folders begin with (`mount_namespace`) has the key in it already: else `--no-cache` would empty the folders the service had before (F89), and what it then puts there would be found again once it shares the cache.
+
+**Edge cases.**
+
+1. A build fails or is cancelled after a clear: the key stays and counts as not built; the retry goes on with what the failed one already made.
+2. Two builds of a service at once: both have the key of their start. The one that ends last writes nothing when the key is no longer its own.
+3. A clear during a build: that build ends as it began, and removes neither the newer key nor its layers. Its own layers go with the next build.
+4. A clear or a deployment without the cache twice: the last key counts.
+5. A layer that another service begins to use between the plan and the deletion stays (the plan is checked again with the builder's record before each deletion).
+6. Builds of two services at once with the same steps, and two services with the same Dockerfile, such as staging and production: `maybe_shared`, see above. The cost is space, never another service's time.
+7. A copied environment, an environment of a pull request, a copy made by time travel: the copy takes the key along, and what both use is then used by others, as anywhere. Environments of pull requests that exist already go on as they were.
+8. A renamed or moved service keeps its id and so its key. A deleted one goes with its environment's record.
+9. Rollbacks build nothing and change nothing.
+10. Images, GitHub Actions, GitLab and Forgejo: nothing of Kild's builds, so the settings say whose cache it is, and the API answers 422 `no_build`.
+11. Functions: only code that a builder makes has a build cache. Compiles of other functions follow `deploy.build.cache` of their environment. A static site from a repository is built and can be deployed without the cache; uploaded files are not, and the answer is 422 `no_build`. Neither has a switch of its own: `deploy.build.cache` counts.
+12. Previews of forks used `--no-cache` and so handed their results to the service they came from, which D206 rules out. They have a new key for every build now.
+13. `skipBuilds` finds no image when the deployment asks for a build without the cache.
+14. A machine that builds and is offline: its part stays until the next build there, or until its own limits.
+15. A server that restarts between the key and the deletion: the next build deletes what is left.
+16. A clear during a build, and then the server restarts: it finds the build that still runs, which knows nothing of the new key. So a build that began before the key was made never counts as the first one with it.
+17. BuildKit does not answer at the end of a build, or Kild ends in the middle of one: which layers it used is lost with their next use. What it had steps for, or everything when its steps are not known, is `maybe_shared`.
+18. The cache is shared again, or cleared once more, while a build runs: what newer builds made meanwhile was used after this one began, so it stays.
+19. The token of a service's plan at the general clean-up: refused, since it would delete without the service ignoring the rest.
+20. The build without the key ends after the one with it, and both used the same layers: a step keeps the key it was made with, and for the rest the build that began last says which it is. Else the next build would delete what its own key needs.
+21. BuildKit lets go of a build's layers a while after its end, when the next build runs already. What was made after a build was done was never used by it, so quick builds one after the other leave nothing behind as `maybe_shared`.
+22. Cache folders kept in archives (D470). With the switch off a build gets no `FolderCaches`, so none is filled and none is kept. A service with a key has its folders in its own `MountNamespace` and its archives in scopes with the key, so the first build after a clear finds no old one, compiled dependencies above all (`TestNoOldArchiveAfterAClear`, `TestFoldersOfABuild`). Only the scope `shared` is joined with what the projects of a workspace share (D471), so downloads come from the internet once more: one of them may be the damaged one. On a build machine `disabled` with a key is for agents that do not know keys, and the folders are filled (`TestKeeper`). Where only protected environments write (`toolcache.shared_write`), a token from before that setting writes the scope `shared` with a key as little as the one without.
+
+Tests: 2, 3, 4, 15 and 16 `TestClearWhileABuildRuns`, the switch `TestBuildCacheOff`, the same again `TestOldCacheIsFine` and a build machine `TestJobSaysWhose` in `core/deploy`; 5, 15, 19 and who may `TestClearServiceCache`, 7 `TestCopyIgnoresTheSameCache` in `core/api`; 6 `TestOnlyItsOwn`, 18 `TestStale`, 20 and 21 `TestClearUnderABuild` in `core/layers`; 17 `TestUseThatWasLost` and a build that runs beside it `TestNothingGoesWhileAnotherBuildRuns` in `plugins/builder/internal/bk`. `TestOwnCacheOfAService` (`just test-root builds`, CI job `linux-root`) does 3, 6, the key, the switch and the host's name with a real BuildKit.
+
+**Left out.** The marks of ignored layers can not be changed one by one: a key is for everything or nothing. No question before a redeploy when the build was fine: a cache that makes a working image with a broken program is rare, and **Redeploy without the cache** is in the same menu. None either when the builder never ran (no source, nothing to build, no time left) or when the build ran out of memory: no cache explains that, and **Raise and redeploy** is one click.
+
+**Cite in commits.** Vercel, Render, Netlify, Railway and Fly each have "without the cache" at the deploy; Vercel also leaves out the remote caches of Turborepo and Nx. BuildKit `solver/exporter.go` and issues #1213, #2274, #4250, #5305. RFC 6761.
+
 ### Wave 3
 
 #### `buildlimits`: how much a build may use (D393)
@@ -2461,7 +2510,7 @@ Settings: `coding.access.mode` (ask, model, never), `coding.access.model` (empty
 
 **Guide.** `guides/coding-tasks.mdx`: "When it needs another host", what Allow means, the model and what it can never allow, automations, Troubleshooting with each message.
 
-**Facts.** F70 and F71, both answered. F90 is open.
+**Facts.** F70 and F71, both answered. F92 is open.
 
 **Order of work.** Part 1: rules, grant, card, API and CLI. Part 2: the model. Part 3: automations, notifications, guide. A fresh review at xhigh after part 1 and part 2: it is a border.
 
@@ -3543,9 +3592,16 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F69 | Each tool takes its folder from an archive, on another machine and without the internet | `cachetools` | **Yes for 16** (2026-12-31, CI run 53000304775). pip, Bundler, Hex and rebar3 still ask their registry which versions there are, and take the package from the folder. Yarn as root, Composer and Gradle have the folder elsewhere than the home directory says, so `kild cache run` names it to them. pnpm, Poetry, sbt, moon, Next.js, webpack and Cargo's `target` were not tried |
 | F70 | A name that is granted while a sandbox runs opens at once, and stays shut when it starts to answer with a private address | `askaccess` | **Yes** (2026-12-31, `TestGrantLive` in `linux-root`, with nftables and a name server that changes its mind): open 28 ms after the yes. Shut when the name leads to a private address. Taken back, its address is shut, an open connection ends, and the next sandbox with the same address inherits nothing |
 | F71 | fx waits as long as a person needs when the model's next turn is held back | `askaccess` | **Yes, as far as it was tried** (2026-12-31, `TestFxAsks` in the CI job `fx`, with 0.0.20 and 0.0.21): the next turn waits until the answer and has it. Those waits were short. Kild tells fx to wait a day for a model, and lets the agent rest after `coding.access.hold` in any case |
-| F90 | A small real model keeps to the answer form of D484, within 15 s and 2,000 tokens, and says yes to plain documentation and no to what an attacker wrote | `askaccess` | **Open.** Only a made-up model was asked. An answer in another form, or a late one, leaves the host to a person, so the worst case is the card as without a model |
+| F92 | A small real model keeps to the answer form of D484, within 15 s and 2,000 tokens, and says yes to plain documentation and no to what an attacker wrote | `askaccess` | **Open.** Only a made-up model was asked. An answer in another form, or a late one, leaves the host to a person, so the worst case is the card as without a model |
 | F100 | VictoriaTraces takes LogsQL's `sort by (…) partition by (…) limit N`, so that one long trace does not push the others of a page out | `wftrace` | **True** for the pinned v0.13.0 (2027-01-01, a one-off CI run of `SearchTraces` against the real program). A trace of 2 000 spans with a share of 100 left the five others on the page; its number of spans, its end and an error past the share were counted right; a stand-in and its real root were one span [logsql] |
 | F101 | Somebody else's trace store keeps one of two spans with the same id | `wftrace` | **Not promised by anyone.** OpenTelemetry says that a span is sent once it ended [otel-trace-api], so Kild exports only those. A run that is retried after it failed exports its root a second time |
+| F85 | `--no-cache` for one service changes nothing for others | `cacheignore` | **No** (2027-01-01, BuildKit 0.35.2, [run 53158312930](https://github.com/oxums/kild/actions/runs/53158312930)): of several results with one key BuildKit takes the newest, so the next build of another service took over what was made with `--no-cache` |
+| F86 | After the newest result is deleted, the step runs again | `cacheignore` | **No** (same run): the older result came back without a word |
+| F87 | A key of its own keeps a service apart, and is in no layer | `cacheignore` | **Yes** (same run): with another `add-hosts` every `RUN` ran again, the other service kept its result, the next build with the same key was all from the cache, and a step with fixed times made the same digest with and without it. A secret's name does the same for Railpack. `COPY` and `FROM` are found by their content, with a key and with `--no-cache` |
+| F88 | Layers that come out the same are not uploaded again | `cacheignore` | **Yes** (same run, registry:2): a HEAD for each, and a mount when another repository has it. But an ordinary `RUN` seldom comes out the same, because of the times of its files |
+| F89 | `--no-cache` leaves `RUN --mount=type=cache` alone, as the brief said | `cacheignore` | **No, the other way round** ([run 53160755524](https://github.com/oxums/kild/actions/runs/53160755524), twice): a folder stays in an ordinary build, and `--no-cache` gives the step an empty one that replaces it for everybody. With a key the service has folders of its own |
+| F90 | A saved cache (`type=registry,mode=max`) follows the key | `cacheignore` | **Yes** (run 53158312930): an empty BuildKit finds its results there with the key and nothing without it. Saving with a key replaces what was saved before |
+| F91 | BuildKit writes down every layer that a build used | `cacheignore` | **No** (2027-01-01, `TestOwnCacheOfAService` in `linux-root`): a second service with the same Dockerfile of two stages found everything, and only the last layer was written down as used. The steps of the first stage still looked like the first service's alone |
 
 ## Exit (lead, after each wave and after all)
 

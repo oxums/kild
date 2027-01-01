@@ -82,21 +82,22 @@ func inflight(work string, build *layers.Build) func() {
 	return func() { _ = os.Remove(p) }
 }
 
-// idle reports whether no build runs on the daemon; markers of dead processes are removed.
-func idle(work string) bool {
+// marks are the files of inflight whose process runs, or has ended: update
+// takes those in, and removes them.
+func marks(work string, runs bool) (out []string) {
 	dir := filepath.Join(work, "inflight")
 	es, _ := os.ReadDir(dir)
-	busy := false
 	for _, e := range es {
 		pid, _ := strconv.Atoi(strings.SplitN(e.Name(), "-", 2)[0])
-		if pid == os.Getpid() || processAlive(pid) {
-			busy = true
-			continue
+		if (pid == os.Getpid() || processAlive(pid)) == runs {
+			out = append(out, filepath.Join(dir, e.Name()))
 		}
-		_ = os.Remove(filepath.Join(dir, e.Name()))
 	}
-	return !busy
+	return out
 }
+
+// idle reports whether no build runs on the daemon.
+func idle(work string) bool { return len(marks(work, true)) == 0 }
 
 // awsProfile is the profile the daemon's AWS SDK reads (it inherits Kild's environment).
 func awsProfile() string {
@@ -139,7 +140,7 @@ func cacheSecrets(ctx context.Context, t Tools, s Solve, warn func(string)) (out
 		err := login()
 		return cd, env, release, err
 	}
-	out = &buildcachev1.CacheDescriptors{MountNamespace: cd.MountNamespace}
+	out = &buildcachev1.CacheDescriptors{MountNamespace: cd.MountNamespace, OwnKey: cd.OwnKey, Fresh: cd.Fresh}
 	var s3Key map[string]string
 	keep := func(r *buildcachev1.CacheRef) bool {
 		sec := r.GetSecretAttrs()

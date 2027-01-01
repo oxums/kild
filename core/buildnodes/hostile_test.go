@@ -44,8 +44,12 @@ func TestWhatAMachineGets(t *testing.T) {
 	if len(r.Secrets) != 1 || r.Secrets[0].Value != "the-npm-token" || r.BuildArgs["A"] != "1" || len(r.RegistryLogins) != 1 {
 		t.Errorf("what the build needs: %v", r)
 	}
-	if r.Cache.GetMountNamespace() != "ws/prj_1/svc_1/main" || len(r.Cache.Imports)+len(r.Cache.Exports) > 0 || r.CacheOwner != "" || r.Isolation != nil || r.Resources.Cgroup != "" {
+	if r.Cache.GetMountNamespace() != "ws/prj_1/svc_1/main\x00the-key" || len(r.Cache.Imports)+len(r.Cache.Exports) > 0 || r.Isolation != nil || r.Resources.Cgroup != "" {
 		t.Errorf("something of this server: %v", r)
+	}
+	// Without its owner the builder there would never delete what the service ignores now.
+	if c := r.Cache; r.CacheOwner != "prj_1/env_1/svc_1" || c.OwnKey != "the-key" || c.DropBefore != "the-key" {
+		t.Errorf("whose cache it uses: %q, %v", r.CacheOwner, c)
 	}
 	if w := r.Remote; w.CpuMillis != 3000 || w.MemoryBytes != (8<<30)/100*90 || r.Resources.MemoryBytes != 2<<30 || w.AtOnce != 1 || w.BuilderConfig != `{"of":"docker-main"}` || w.Attach || w.Pids == 0 {
 		t.Errorf("limits: %v", w)

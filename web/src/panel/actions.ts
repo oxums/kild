@@ -21,6 +21,7 @@ import {
   PanelRightClose,
   Pencil,
   Plus,
+  RefreshCwOff,
   RotateCcw,
   RotateCw,
   ScrollText,
@@ -34,6 +35,7 @@ import { api } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { Deployment, EnvironmentView, Variable } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { askCache, builds } from "@/cache/service";
 import { bindingOf } from "@/lib/binding";
 import type { SettingKey } from "@/settings/defs.gen";
 import { getSetting } from "@/settings/store";
@@ -67,6 +69,19 @@ function deployment(c: ActionCtx): Deployment | undefined {
   const did = c.subject?.deploymentId;
   if (!rid || !did) return undefined;
   return queryClient.getQueryData<Deployment[]>(qk.deployments(rid))?.find((d) => d.id === did);
+}
+
+/** Deploys the service of a deployment again; `fresh`: without the build cache. When the build of this one failed it asks. */
+async function redeploy(c: ActionCtx, fresh?: boolean) {
+  const id = c.subject!.resourceId!;
+  const without = fresh ? [id] : await askCache(resource(c)?.environmentId ?? "", [id], deployment(c));
+  if (!without) return;
+  try {
+    await api.redeploy(id, without.length > 0);
+    toast({ title: without.length ? "Redeploy started without the cache" : "Redeploy started", tone: "success" });
+  } catch (e) {
+    toast({ title: "Couldn't redeploy", description: errorText(e), tone: "danger" });
+  }
 }
 
 /** The service's live deployment, other than the subject. */
@@ -242,14 +257,17 @@ registerActions([
     group: "Deployment",
     icon: RotateCw,
     when: (c) => !!c.subject?.resourceId,
-    run: async (c) => {
-      try {
-        await api.redeploy(c.subject!.resourceId!);
-        toast({ title: "Redeploy started", tone: "success" });
-      } catch (e) {
-        toast({ title: "Couldn't redeploy", description: errorText(e), tone: "danger" });
-      }
-    },
+    run: (c) => redeploy(c),
+  },
+  {
+    id: "deployment.redeploy_fresh",
+    title: "Redeploy without the cache",
+    keywords: ["no-cache", "build cache", "rebuild", "from scratch", "clean build"],
+    group: "Deployment",
+    icon: RefreshCwOff,
+    when: (c) => !!c.subject?.resourceId,
+    disabled: (c) => (builds(resource(c)) ? false : "Kild does not build this service"),
+    run: (c) => redeploy(c, true),
   },
   {
     id: "deployment.rollback",

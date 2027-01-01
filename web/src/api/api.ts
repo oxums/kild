@@ -241,7 +241,8 @@ export interface KildApi {
   activity(projectId: ID, before?: number, limit?: number): Promise<ActivityItem[]>;
   /** Clones the repository and asks the builders which fits; nothing is built or staged. */
   detectBuildPlan(input: { projectId: ID; repo: string; branch?: string; /** Monorepos: the folder to detect in. */ rootDirectory?: string }): Promise<BuildPlanResult>;
-  redeploy(resourceId: ID): Promise<Deployment>;
+  /** noCache: built without what is in the build cache. */
+  redeploy(resourceId: ID, noCache?: boolean): Promise<Deployment>;
   /** Deploys a source archive (.tar.gz, as `kild up`); the resource must be applied, and a g/upload component must run. */
   uploadSource(resourceId: ID, archive: Blob, message?: string): Promise<Deployment>;
   restart(resourceId: ID): Promise<void>;

@@ -173,6 +173,167 @@ func TestJoin(t *testing.T) {
 	}
 }
 
+// What somebody else may need is never a service's own: a clear, and the build
+// after one, delete what is. BuildKit writes down little of what a build used:
+// the last layer, and not those of another stage.
+func TestOnlyItsOwn(t *testing.T) {
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	r := func(id string, made, used int, desc string, parents ...string) Record {
+		return Record{ID: id, Created: at(made), LastUsed: at(used), Description: "mount / from exec /bin/sh -c " + desc, Parents: parents}
+	}
+	build := func(id string, o Owner, from, to int, steps ...string) Build {
+		b := Build{ID: id, Owner: o, Start: at(from), End: at(to)}
+		for _, s := range steps {
+			b.Steps = append(b.Steps, "[1/1] RUN "+s)
+		}
+		return b
+	}
+	// The ledger of a builder: what each build finds is joined with what was known.
+	join := func(was, now []Record, builds ...Build) []Record {
+		known, mixed := map[string][]Use{}, map[string]bool{}
+		for _, r := range was {
+			known[r.ID], mixed[r.ID] = r.Owners, r.Mixed
+		}
+		for i := range now {
+			now[i].Mixed = mixed[now[i].ID]
+		}
+		Join(now, known, builds, 10)
+		return now
+	}
+	check := func(what string, rs []Record, want string) {
+		t.Helper()
+		var own []string
+		for _, r := range rs {
+			if r.OnlyOf(func(o Owner) bool { return o == webA }) {
+				own = append(own, r.ID)
+			}
+		}
+		if got := strings.Join(own, " "); got != want {
+			t.Errorf("%s: only the first service's are %q, want %q", what, got, want)
+		}
+	}
+	a := build("1", webA, 0, 10, "npm ci", "make", "lint")
+	// npm ci and make are of a stage whose result the last layer copies.
+	first := func() []Record {
+		return join(nil, []Record{r("deps", 1, 9, "npm ci"), r("app", 3, 9, "make", "deps"), r("lint", 4, 9, "lint"), r("image", 5, 9, "cp")}, a)
+	}
+	a.Steps = append(a.Steps, "[2/2] RUN cp")
+	check("one service", first(), "deps app lint image")
+
+	// Staging of the same repository finds everything, and loads the last layer.
+	twin := build("2", webB, 20, 30, "npm ci", "make", "cp")
+	rs := join(first(), []Record{r("deps", 1, 9, "npm ci"), r("app", 3, 9, "make", "deps"), r("lint", 4, 9, "lint"), r("image", 5, 25, "cp")}, a, twin)
+	check("a twin that found everything", rs, "lint")
+	// And it stays so when the first one builds again.
+	again := build("3", webA, 40, 50, "npm ci", "make", "lint", "cp")
+	rs = join(rs, []Record{r("deps", 1, 45, "npm ci"), r("app", 3, 45, "make", "deps"), r("lint", 4, 45, "lint"), r("image", 5, 45, "cp")}, a, twin, again)
+	check("the first one again", rs, "lint")
+
+	// BuildKit did not answer at the end of a build, or Kild ended in the middle of
+	// it: by the next list the use is overwritten.
+	for what, lost := range map[string]Build{"nobody read its layers": build("2", webB, 20, 30, "npm ci", "make"), "nobody knows its steps": build("2", webB, 20, 30)} {
+		lost.Unread = true
+		want := map[bool]string{true: "lint image"}[len(lost.Steps) > 0]
+		rs = join(first(), []Record{r("deps", 1, 45, "npm ci"), r("app", 3, 45, "make", "deps"), r("lint", 4, 45, "lint"), r("image", 5, 45, "cp")}, a, lost, again)
+		check(what, rs, want)
+		rs = join(rs, []Record{r("deps", 1, 45, "npm ci"), r("new", 61, 65, "make", "deps")}, a, lost, again, build("4", webA, 60, 70, "npm ci", "make"))
+		check("later, when "+what, rs, "new")
+	}
+	// layers.json is gone: somebody made them, and nobody knows who.
+	check("made by nobody known", join(nil, []Record{r("deps", 1, 45, "npm ci"), r("new", 41, 45, "make", "deps")}, again), "new")
+
+	// At the same time, what stands below counts too.
+	beside := build("2", webB, 2, 12, "npm ci", "test")
+	rs = join(nil, []Record{r("deps", 3, 4, "npm ci"), r("app", 4, 9, "make", "deps"), r("test", 4, 11, "test", "deps")}, a, beside)
+	check("at the same time", rs, "app")
+	// Two builds of one service are no two services.
+	rs = join(nil, []Record{r("deps", 1, 14, "npm ci"), r("app", 3, 14, "make", "deps")}, a, build("2", webA, 5, 15, "npm ci", "make"))
+	check("twice the same service", rs, "deps app")
+}
+
+// A build deletes what its service ignores now, and nothing of a build that
+// began after it.
+func TestStale(t *testing.T) {
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	r := func(id, key string, used int, more ...Use) Record {
+		return Record{ID: id, Created: at(used), LastUsed: at(used), Type: "regular", Description: "mount / from exec /bin/sh -c " + id, Owners: append([]Use{{Owner: webA, At: at(used), Key: key}}, more...)}
+	}
+	rs := []Record{r("common", "", -50), r("first", "k1", -40), r("shared", "", -50, Use{Owner: webB, At: at(-60)}), r("mine", "k2", 5),
+		r("newer", "k3", 7), r("again", "", 8)} // while it ran the cache was cleared once more, and then shared again
+	got := func(b Build, before string) string {
+		return ids(NewSet("", rs, table(t, nil), at(20)).Stale(&b, before))
+	}
+	b := Build{ID: "2", Owner: webA, Start: at(0), End: at(10), Key: "k2"}
+	if ls := got(b, "k9"); ls != "common first" && ls != "first common" {
+		t.Errorf("deleted %q", ls)
+	}
+	if ls := got(b, ""); ls != "" {
+		t.Errorf("without drop_before %q", ls)
+	}
+	b.Owner = ""
+	if ls := got(b, "k9"); ls != "" {
+		t.Errorf("of nobody %q", ls)
+	}
+}
+
+// The cache is cleared while a build runs, and that one ends last. The layers of
+// the new key stay, those of before go, and a build of somebody else that was
+// done before a step was made does not keep it.
+func TestClearUnderABuild(t *testing.T) {
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	r := func(id string, made, used int, desc string, parents ...string) Record {
+		return Record{ID: id, Type: "regular", Created: at(made), LastUsed: at(used), Description: desc, Parents: parents}
+	}
+	const from, ci, lint = "pulled from docker.io/library/node:22", "mount / from exec /bin/sh -c npm ci", "mount / from exec /bin/sh -c lint"
+	build := func(id string, o Owner, key string, start, done, end int, steps ...string) Build {
+		return Build{ID: id, Owner: o, Key: key, Start: at(start), Done: at(done), End: at(end), Steps: append(steps, "[1/2] FROM docker.io/library/node:22", "[2/2] RUN npm ci")}
+	}
+	first, old, fresh := build("1", webA, "", 0, 9, 10), build("2", webA, "", 20, 59, 60, "[3/3] RUN lint"), build("3", webA, "a1", 30, 39, 40)
+	running := old
+	running.End, running.Done, running.Steps = time.Time{}, time.Time{}, nil
+	twin := build("4", webB, "", 80, 85, 95) // BuildKit lets go of its layers while the next build runs already
+	next := build("5", webA, "a2", 86, 99, 100)
+
+	stale := func(now []Record, was []Record, b Build, builds ...Build) ([]Record, string) {
+		known := map[string][]Use{}
+		for _, r := range was {
+			known[r.ID] = r.Owners
+			for i := range now {
+				now[i].Mixed = now[i].Mixed || now[i].ID == r.ID && r.Mixed
+			}
+		}
+		Join(now, known, builds, 10)
+		got := strings.Fields(ids(NewSet("", now, table(t, nil), at(200)).Stale(&b, "a9")))
+		slices.Sort(got)
+		return now, strings.Join(got, " ")
+	}
+	later := build("9", webA, "a1", 70, 74, 75)
+	rs, _ := stale([]Record{r("base", 1, 9, from), r("old", 2, 9, ci, "base")}, nil, later, first)
+	rs, _ = stale([]Record{r("base", 1, 39, from), r("old", 2, 9, ci, "base"), r("new", 32, 39, ci, "base")}, rs, later, first, fresh, running)
+	rs, got := stale([]Record{r("base", 1, 58, from), r("old", 2, 58, ci, "base"), r("lint", 33, 58, lint, "old"), r("new", 32, 39, ci, "base")}, rs, later, first, fresh, old)
+	if got != "lint old" {
+		t.Errorf("after the clear %q goes", got)
+	}
+
+	now := func() []Record {
+		return []Record{r("base", 1, 97, from), r("new", 32, 39, ci, "base"), r("second", 90, 97, ci, "base")}
+	}
+	later = build("9", webA, "a3", 110, 119, 120)
+	if _, got = stale(now(), rs, later, first, fresh, old, twin, next); got != "new second" {
+		t.Errorf("beside a build of another service %q goes", got)
+	}
+	// Unless the frontend does not know the key: then the other one may have found it.
+	for i := range rs {
+		for j := range rs[i].Owners {
+			rs[i].Owners[j].Open = true
+		}
+	}
+	fresh.Open, next.Open = true, true
+	if _, got = stale(now(), rs, later, first, fresh, old, twin, next); got != "second" {
+		t.Errorf("with a frontend that does not know the key %q goes", got)
+	}
+}
+
 func TestPlan(t *testing.T) {
 	busy := rec("busy", 1, 40*day, "make x", "base")
 	busy.InUse = true

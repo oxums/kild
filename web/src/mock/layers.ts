@@ -11,7 +11,7 @@ import { ApiError } from "@/api/api";
 import type { LayersApi } from "@/cache/layers/api";
 import { H } from "@/cache/layers/logic";
 import { cache } from "@/cache/api";
-import type { Kind, Layer, LayerCleanup, LayerGroup, LayerPreview, LayerRulesView, LayerSelection, LayerService, Rule, RulesChange, Stays, StepRow, StepsView } from "@/cache/layers/types";
+import type { Kind, Layer, LayerCleanup, LayerGroup, LayerPreview, LayerRulesView, LayerSelection, LayerService, Rule, RulesChange, ServiceCache, Stays, StepRow, StepsView } from "@/cache/layers/types";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "./index";
 
@@ -55,6 +55,10 @@ const BUN: Line[] = [
 ];
 
 const label = (kind: Kind, step: string) => (kind === "folder" ? step.split("/").filter(Boolean).slice(-2).join("/") : step.replace(/^FROM /, ""));
+
+/** Services with a cache of their own (D481): since when, and whether it was cleared. */
+const owned = new Map<string, NonNullable<ServiceCache["own"]>>();
+export const mockOwnCache = (id: string, cleared: boolean) => void owned.set(id, { since: new Date().toISOString(), cleared, built: false });
 
 let instance: LayersApi | null = null;
 export const mockLayers = () => (instance ??= createMockLayers());
@@ -148,8 +152,10 @@ export function createMockLayers(): LayersApi {
     for (const l of world) for (let p = l.on ? ids.get(l.on) : undefined; p && !l.never; p = p.on ? ids.get(p.on) : undefined) if (p.goesAt && l.goesAt && p.goesAt < l.goesAt) l.goesAt = p.goesAt;
     return by;
   }
+  const ignores = (l: World, u: Layer["users"][number]) => !["base", "source"].includes(l.kind) && (owned.get(u.serviceId)?.since ?? "") > u.usedAt;
   const seen = (l: World): Layer => {
     const { on: _on, ms: _ms, ...rest } = l;
+    rest.users = rest.users.map((u) => (ignores(l, u) ? { ...u, ignored: true } : u));
     const v: Layer = { ...rest, mayDelete: !member, mayKeep: !member && !!(l.pinned ? l.pin : l.users[0]?.serviceId) };
     return clone(member ? { ...v, users: v.users.filter((u) => u.projectId === builds[0]?.projectId), others: v.users.some((u) => u.projectId !== builds[0]?.projectId) || undefined } : v);
   };
@@ -356,7 +362,7 @@ export function createMockLayers(): LayersApi {
     async services() {
       await wait(160);
       if (mode === "empty") return [];
-      return builds.map((s): LayerService => ({ projectId: s.projectId, project: s.project, serviceId: s.serviceId, service: s.service, bytes: sum(world.filter((l) => l.users.some((u) => u.serviceId === s.serviceId))), builds: 24, reused: s.repo.includes("web") ? 0.62 : 0.41, lastBuildAt: iso(lastBuild(s)), mayDelete: !member })).sort((a, b) => b.bytes - a.bytes);
+      return builds.map((s): LayerService => ({ projectId: s.projectId, project: s.project, serviceId: s.serviceId, service: s.service, bytes: sum(world.filter((l) => l.users.some((u) => u.serviceId === s.serviceId))), ignoredBytes: sum(world.filter((l) => l.users.some((u) => u.serviceId === s.serviceId && ignores(l, u)))) || undefined, builds: 24, reused: s.repo.includes("web") ? 0.62 : 0.41, lastBuildAt: iso(lastBuild(s)), mayDelete: !member })).sort((a, b) => b.bytes - a.bytes);
     },
     async steps(i) {
       await wait(180);
@@ -377,7 +383,7 @@ export function createMockLayers(): LayersApi {
       const steps = lines.map(([kind, step, , ms], row): StepRow => {
         const l = world.filter((x) => x.step === step && x.users.some((u) => u.serviceId === s.serviceId)).sort((a, b) => b.usedAt.localeCompare(a.usedAt))[0];
         const r = own(step);
-        return { kind, step, label: label(kind, step), command: kind === "folder" ? `--mount=type=cache,target=${step}` : step, bytes: l?.bytes ?? 0, layer: l && { cache: l.cache, id: l.id }, tookMs: ms, cells: kind === "folder" ? [] : from.map((_, b) => cell(b, row)), keep: r ? (r.never ? "always" : "hours") : "default", hours: r?.hours, defaultHours: kind === "folder" ? 336 : 1440 };
+        return { kind, step, label: label(kind, step), command: kind === "folder" ? `--mount=type=cache,target=${step}` : step, bytes: l?.bytes ?? 0, layer: l && { cache: l.cache, id: l.id }, ignored: l?.users.some((u) => u.serviceId === s.serviceId && ignores(l, u)) || undefined, tookMs: ms, cells: kind === "folder" ? [] : from.map((_, b) => cell(b, row)), keep: r ? (r.never ? "always" : "hours") : "default", hours: r?.hours, defaultHours: kind === "folder" ? 336 : 1440 };
       });
       const row = from[n - 1]!;
       const saved = steps.reduce((t, r) => t + r.cells.filter((c) => c === "reused").length * r.tookMs, 0);
@@ -446,6 +452,33 @@ export function createMockLayers(): LayersApi {
       const rest = (projectRules[i.projectId] ?? []).filter((r) => r.service !== i.serviceId || r.step !== i.step);
       const rule: Rule = { id: `keep-${i.serviceId}-${i.step}`, service: i.serviceId, step: i.step, ...(i.keep === "always" ? { never: true } : { hours: i.hours }) };
       projectRules[i.projectId] = i.keep === "default" ? rest : [rule, ...rest];
+    },
+    async service(id) {
+      await wait(120);
+      const r = server.headResource(id);
+      const mine = world.filter((l) => l.users.some((u) => u.serviceId === id && !ignores(l, u)));
+      return { on: r?.config?.buildCache !== "off", setBy: ["on", "off"].includes(String(r?.config?.buildCache)) ? "service" : "setting", default: true, own: owned.get(id), noBuild: r?.source?.image && !r.source.repo ? "This service runs an image, so nothing is built" : undefined, bytes: sum(mine), mayDeploy: !member };
+    },
+    async previewClear(id) {
+      await wait(200);
+      const s = builds.find((b) => b.serviceId === id);
+      const { go, stays } = plan({ serviceId: id, unusedHours: 0 });
+      const p = preview(go, stays, world, false);
+      const token = p.token ?? `clean_${Math.random().toString(36).slice(2)}`;
+      plans.set(token, { picks: go.map((l) => l.id), confirm: false });
+      return { layers: { ...p, token }, savedBytes: s ? 386 * MB : 0, savedEntries: s ? 2 : 0, machines: s ? ["builder-1"] : [], problems: [] };
+    },
+    async clear(id, token) {
+      const p = plans.get(token);
+      if (!p) throw fail(410, "This preview is too old", "Make a new one and start from that. How long one is good for is cache.layers.preview_ttl.", "preview_gone");
+      plans.delete(token);
+      const f = await remove(p.picks, false);
+      mockOwnCache(id, true);
+      return { layers: f.deleted, freedBytes: f.freedBytes + 386 * MB, problems: [] };
+    },
+    async share(id) {
+      await wait(120);
+      owned.delete(id);
     },
   };
 }

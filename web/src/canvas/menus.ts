@@ -8,6 +8,7 @@ import { actionItem } from "@/actions/registry";
 import { getAppContext } from "@/app/context";
 import { backupMenu } from "@/backups/menus";
 import { cacheMenu } from "@/cache/menus";
+import { builds } from "@/cache/service";
 import { bucketMenu } from "@/buckets/menus";
 import { queueMenu } from "@/queues/menus";
 import { kvMenu } from "@/kv/menus";
@@ -172,6 +173,7 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     ...accessMenu(envId, id),
     sep,
     actionItem("service.redeploy", t),
+    ...(builds(part) ? [actionItem("service.redeployFresh", t)] : []),
     actionItem("service.restart", t),
     ...runtimeMenu(envId, id),
     ...releaseMenu(envId, id),
@@ -198,6 +200,7 @@ export function multiMenu(ids: string[]): MenuEntry[] {
     { kind: "label", label: `${ids.length} services` },
     // Bulk actions (src/bulk): one request, per-service results.
     actionItem("bulk.redeploy", t),
+    ...(ids.some((id) => builds(ops.resourceOf(canvasHandle.get()?.envId ?? "", id))) ? [actionItem("bulk.redeployFresh", t)] : []),
     actionItem("bulk.restart", t),
     actionItem("bulk.stop", t),
     sep,

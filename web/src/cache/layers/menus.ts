@@ -1,10 +1,11 @@
 // Context menus of the layer screens. Every entry is also a button somewhere.
-import { ClipboardCopy, Fingerprint, Focus, Hammer, History, Layers, ListTree, Maximize2, Pin, PinOff, RefreshCcw, Scissors, SlidersHorizontal, Trash2 } from "lucide-react";
+import { ClipboardCopy, Eraser, Fingerprint, Focus, Hammer, History, Layers, ListTree, Maximize2, Pin, PinOff, RefreshCcw, Scissors, SlidersHorizontal, Trash2 } from "lucide-react";
 import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { hoursText, IMAGES, lastBuild } from "./logic";
 import * as ops from "./ops";
 import { imageMenu } from "../menus";
+import { clearServiceCache } from "../service";
 import type { Layer, LayerService, Shown, ShownGroup, StepRow, StepsView } from "./types";
 
 /** Why nothing can be changed about the layers of an outside BuildKit. */
@@ -75,7 +76,9 @@ export function groupMenu(g: ShownGroup, project: string, go: Go): MenuEntry[] {
     ...(project ? [] : [{ kind: "item", label: "Its rules", icon: SlidersHorizontal, disabled: no, onSelect: () => go.tab("rules", g.id) } satisfies MenuEntry]),
     { kind: "item", label: "Copy id", icon: Fingerprint, disabled: no, onSelect: () => void ops.copy(g.id, project ? "service id" : "project id") },
     sep,
-    { kind: "item", label: "Delete its layers…", icon: Trash2, danger: true, disabled: go.readOnly ? NOT_OURS : no || (g.mayDelete ? false : NO_DEPLOY), onSelect: () => void ops.cleanUp({ unusedHours: 0, ...(project ? { projectId: project, serviceId: g.id } : { projectId: g.id }) }, `Delete the layers of ${g.name}?`) },
+    project
+      ? { kind: "item", label: "Clear build cache…", icon: Eraser, danger: true, disabled: no || (g.mayDelete ? false : NO_DEPLOY), onSelect: () => void clearServiceCache(g.id, g.name) }
+      : { kind: "item", label: "Delete its layers…", icon: Trash2, danger: true, disabled: go.readOnly ? NOT_OURS : no || (g.mayDelete ? false : NO_DEPLOY), onSelect: () => void ops.cleanUp({ unusedHours: 0, projectId: g.id }, `Delete the layers of ${g.name}?`) },
   ];
 }
 
@@ -109,6 +112,6 @@ export function serviceLayersMenu(s: Pick<LayerService, "projectId" | "serviceId
     mentionItem(resourceMention("", s.serviceId, s.service)),
     { kind: "item", label: "Copy id", icon: Fingerprint, onSelect: () => void ops.copy(s.serviceId, "service id") },
     sep,
-    { kind: "item", label: "Delete its layers…", icon: Trash2, danger: true, disabled: go.readOnly ? NOT_OURS : s.mayDelete ? false : NO_DEPLOY, onSelect: () => void ops.cleanUp({ projectId: s.projectId, serviceId: s.serviceId, unusedHours: 0 }, `Delete the layers of ${s.service}?`) },
+    { kind: "item", label: "Clear build cache…", icon: Eraser, danger: true, disabled: s.mayDelete ? false : NO_DEPLOY, onSelect: () => void clearServiceCache(s.serviceId, s.service) },
   ];
 }

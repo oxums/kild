@@ -74,12 +74,13 @@ func foldersOfABuild(t *testing.T, as string) {
 	t.Cleanup(gw.Close)
 
 	n := 0
+	key := "" // the service's own, and then the job says "disabled" too, as to a build machine
 	try := func(ns, dockerfile string) (string, error) {
 		t.Helper()
 		n++
 		st, err := client.Build(ctx, connect.NewRequest(&builderv1.BuildRequest{BuildId: fmt.Sprint("f", n), CacheOwner: "shop/prod/web",
 			Source: &builderv1.Source{DockerfileInline: dockerfile}, ImageRef: strings.TrimPrefix(srv.URL, "http://") + "/kild/web:a",
-			Cache: &buildcachev1.CacheDescriptors{MountNamespace: ns},
+			Cache: &buildcachev1.CacheDescriptors{MountNamespace: ns, Disabled: key != "", OwnKey: key},
 			Folders: &builderv1.FolderCaches{Url: gw.URL + "/", Token: "the-token", Tools: []string{"go", "hex"}, Owner: "web",
 				MaxBytes: 1 << 20, MaxFiles: 100, RestoreMs: 60_000, SaveMs: 60_000, RefreshMs: 60_000}}))
 		if err != nil {
@@ -119,6 +120,19 @@ func foldersOfABuild(t *testing.T, as string) {
 	if s := build("ws/p/web/next", look+"# again\n"); strings.Count(s, "already on this machine") != 2 {
 		t.Error("folders that are there are filled again")
 	}
+	// A clear (D481): the folder of before is on this machine, and the build does not see
+	// it. The next one finds what this one left.
+	mu.Lock()
+	clear(have) // the gateway's part is TestNoOldArchiveAfterAClear
+	mu.Unlock()
+	key = "k1"
+	if s := build("ws/p/web/main", fill); !strings.Contains(s, "saw [] first") || strings.Count(s, ": kept, ") != 2 {
+		t.Error("the first build after a clear")
+	}
+	if s := build("ws/p/web/main", look+"# after a clear\n"); !strings.Contains(s, "go [of-go] hex [of-hex 1000]") || strings.Count(s, "already on this machine") != 2 {
+		t.Error("the second build after a clear does not find its own")
+	}
+	key = ""
 	was := maps.Clone(have)
 	// What root packed, in a folder of node, and in one that is open to everybody: the
 	// user of the build can change it.

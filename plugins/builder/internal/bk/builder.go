@@ -62,6 +62,7 @@ type Job struct {
 	Mounts   []CacheMount      // the cache mounts of its steps, as far as Prepare can tell
 	Recipe   string            // what it is built by: compiled dependencies are for this one only
 	System   string            // what of that says which system it is built on; "": all of it
+	Syntax   string            // the frontend a Dockerfile names itself (# syntax=), "" for none
 }
 
 // Builder implements builder.v1 for a Frontend.
@@ -338,17 +339,17 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	}
 	j := &Job{Req: r, Dir: dir, Emulates: c.emulates(r.Platforms)}
 	inFlight := func() {} // marks this build on the shared daemon, so a settings change never restarts it mid-build
-	run := layers.Build{ID: r.BuildId, Owner: layers.Owner(r.CacheOwner), Start: time.Now()}
+	run := layers.Build{ID: r.BuildId, Owner: layers.Owner(r.CacheOwner), Start: time.Now(), Key: r.Cache.GetOwnKey()}
 	defer func() {
 		switch {
 		case run.End.IsZero() || j.Tools.State == "": // it never got to BuildKit, or there is nothing to remember
 			inFlight()
 		case r.GetResources().GetCgroup() != "": // its daemon ends with it
-			b.remember(j.Tools, run)
+			b.remember(j.Tools, run, r.Cache.GetDropBefore())
 			inFlight()
 		default:
 			go func() {
-				b.remember(j.Tools, run)
+				b.remember(j.Tools, run, r.Cache.GetDropBefore())
 				inFlight()
 			}()
 		}
@@ -429,14 +430,14 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		logins = filepath.Join(c.SecretDir, filepath.Base(dir))
 		defer func() { _ = os.RemoveAll(logins) }()
 	}
-	run.Start = time.Now()
+	run.Start, run.Open = time.Now(), !knowsKey(j.Syntax)
 	keep := b.keeper(j)
 	if keep != nil {
 		run.Steps = append(run.Steps, keep.steps()...)
 		defer keep.ended()
 		keep.fill(ctx, emit)
 	}
-	solved, err := Run(ctx, j.Tools, Solve{LoginDir: logins, Frontend: frontend, ImageRef: ref, Insecure: c.RegistryInsecure, Platforms: r.Platforms, Emulates: j.Emulates, EmulatorHang: time.Duration(c.EmulatorHangSeconds) * time.Second,
+	solved, err := Run(ctx, j.Tools, Solve{LoginDir: logins, Frontend: frontend, ImageRef: ref, Insecure: c.RegistryInsecure, Platforms: r.Platforms, Emulates: j.Emulates, Syntax: j.Syntax, EmulatorHang: time.Duration(c.EmulatorHangSeconds) * time.Second,
 		BuildArgs: r.BuildArgs, Secrets: r.Secrets, Cache: r.Cache, Logins: r.RegistryLogins, Dir: dir, StatusLines: c.StatusLines}, func(ev *builderv1.BuildResponse) {
 		if s := ev.GetStepStarted(); s != nil {
 			run.Steps = append(run.Steps, s.Name)

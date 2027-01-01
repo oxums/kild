@@ -127,6 +127,7 @@ var samples = []struct{ text, code string }{
 	{`builder.isolation is "microVM" in instance.yaml, and this version of Kild knows container and microvm only. It could ask for a microVM, so nothing was built. Correct it there and restart kild`, "build_isolation_refused"},
 
 	// builds
+	{`Build failed: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1` + StaleNote(StaleCache("npm error code EINTEGRITY")), "stale_cache"},
 	{`ERROR: failed to solve: failed to read dockerfile: open Dockerfile: no such file or directory`, "dockerfile_missing"},
 	{`ERROR: failed to solve: failed to compute cache key: failed to calculate checksum of ref abc::def: "/package.json": not found`, "build_copy_missing"},
 	{`ERROR: failed to solve: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1`, "build_step_failed"},

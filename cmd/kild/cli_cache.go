@@ -67,9 +67,16 @@ hitting their rate limits.`,
 	cache.RunE = usage.RunE
 	cache.Flags().AddFlagSet(usage.Flags())
 
-	clear := &cobra.Command{Use: "clear [service]", Short: "Clear a service's build cache; the next build is cold (asks first; --yes for scripts)",
+	var dry bool
+	clear := &cobra.Command{Use: "clear [service]", Short: "Clear a service's build cache; the next build starts from nothing (asks first; --yes for scripts)",
+		Long: `Deletes what only this service uses: layers, package caches and saved caches. What
+other services use too stays for them, and this service ignores it from then on.`,
 		Args: cobra.MaximumNArgs(1), ValidArgsFunction: completeServices,
-		RunE: func(cmd *cobra.Command, args []string) error { return runCacheClear(cmd, firstArg(args)) }}
+		RunE: func(cmd *cobra.Command, args []string) error { return runCacheClear(cmd, firstArg(args), dry) }}
+	clear.Flags().BoolVar(&dry, "dry-run", false, "say what would go, delete nothing")
+	share := &cobra.Command{Use: "share [service]", Short: "Have a service use the common build cache again, after a clear or a deployment without the cache",
+		Args: cobra.MaximumNArgs(1), ValidArgsFunction: completeServices,
+		RunE: func(cmd *cobra.Command, args []string) error { return runCacheShare(cmd, firstArg(args)) }}
 
 	var maxBytes, maxAge string
 	prune := &cobra.Command{Use: "prune", Short: "Prune the linked project's build caches to a size and age", Args: cobra.NoArgs,
@@ -86,7 +93,7 @@ hitting their rate limits.`,
 		RunE: func(cmd *cobra.Command, args []string) error { return runMirrorPurge(cmd, args[0]) }}
 	mirrors.AddCommand(cli(clientFlags(hosts)), cli(clientFlags(purge)))
 
-	for _, c := range []*cobra.Command{usage, clear, prune, mirrors} {
+	for _, c := range []*cobra.Command{usage, clear, share, prune, mirrors} {
 		cache.AddCommand(cli(clientFlags(c)))
 	}
 	root.AddCommand(cli(clientFlags(cache)))
@@ -163,20 +170,63 @@ func runCacheUsage(cmd *cobra.Command, project string) error {
 	return nil
 }
 
-func runCacheClear(cmd *cobra.Command, arg string) error {
+// serviceClear is what clearing a service's build cache would do.
+type serviceClear struct {
+	Layers       cachePreview `json:"layers"`
+	SavedBytes   int64        `json:"savedBytes"`
+	SavedEntries int64        `json:"savedEntries"`
+	Machines     []string     `json:"machines"`
+	Problems     []string     `json:"problems"`
+}
+
+func runCacheClear(cmd *cobra.Command, arg string, dry bool) error {
 	s, err := resolveService(cmd, arg)
 	if err != nil {
 		return err
 	}
-	if s.link == nil {
-		return errNotLinked
+	at := "/v1/resources/" + url.PathEscape(s.id) + "/build-cache"
+	var p serviceClear
+	if err := s.c.do(cmd.Context(), http.MethodPost, at+"/preview", nil, nil, &p); err != nil {
+		return err
+	}
+	if flagJSON && dry {
+		return printJSON(p)
+	}
+	if !flagJSON {
+		if n := min(10, len(p.Layers.Items)); n > 0 {
+			table(stdout, layerHead, layerRows(p.Layers.Items[:n]))
+		}
+		stdout.step("cache", gActive, fmt.Sprintf("%d layers that only %s uses go, which frees %s", p.Layers.Layers, s.name, humanBytes(p.Layers.Bytes)))
+		if p.SavedEntries > 0 {
+			stdout.step("", gNone, fmt.Sprintf("%s of saved caches go too", humanBytes(p.SavedBytes)))
+		}
+		for _, x := range p.Layers.Stays {
+			text := "stay: " + stayText[x.Why]
+			if x.Why == "shared" {
+				text = "stay for other services, and are ignored for this one"
+			}
+			stdout.step("", gNone, fmt.Sprintf("%d %s", x.Layers, text))
+		}
+		for _, x := range p.Layers.Slower {
+			stdout.step("", gWarn, fmt.Sprintf("The next build of %s takes about %s longer, once", x.Service, (time.Duration(x.Ms)*time.Millisecond).Round(time.Second)))
+		}
+		if len(p.Machines) > 0 {
+			stdout.step("", gNone, "Also built on "+strings.Join(p.Machines, ", ")+": each deletes its part after the next build there")
+		}
+		for _, x := range p.Problems {
+			stdout.step("", gWarn, x)
+		}
+		stdout.step("", gNone, "After this "+s.name+" has a build cache of its own and shares none. To share again: kild cache share "+quoteArg(s.name))
+	}
+	if dry {
+		return nil
 	}
 	if !flagYes {
 		if !interactive() {
-			return &cliError{What: "Clearing a cache needs confirmation", Why: "The next build of " + s.name + " starts cold, and there is no terminal to ask in.",
-				Fix: "Confirm with --yes:", Cmd: "kild cache clear " + s.name + " --yes", Code: "confirmation_required"}
+			return &cliError{What: "Clearing a cache needs confirmation", Why: "The next build of " + s.name + " starts from nothing, and there is no terminal to ask in.",
+				Fix: "Confirm with --yes, or look first with --dry-run:", Cmd: "kild cache clear " + quoteArg(s.name) + " --yes", Code: "confirmation_required"}
 		}
-		ok, err := confirm("clear", fmt.Sprintf("Clear the build cache of %s (every branch)? Its next build starts cold.", s.name), false)
+		ok, err := confirm("clear", fmt.Sprintf("Clear the build cache of %s?", s.name), false)
 		if err != nil {
 			return err
 		}
@@ -185,18 +235,36 @@ func runCacheClear(cmd *cobra.Command, arg string) error {
 			return nil
 		}
 	}
-	var out freedView
-	body := map[string]string{"projectId": s.link.ProjectID, "serviceId": s.id, "confirm": s.name}
-	if err := s.c.do(cmd.Context(), http.MethodPost, "/v1/cache/purge", nil, body, &out); err != nil {
+	var out struct {
+		Layers     int      `json:"layers"`
+		FreedBytes int64    `json:"freedBytes"`
+		Problems   []string `json:"problems"`
+	}
+	if err := s.c.do(cmd.Context(), http.MethodPost, at+"/clear", nil, map[string]string{"token": p.Layers.Token}, &out); err != nil {
 		return err
 	}
 	if flagJSON {
 		return printJSON(out)
 	}
-	stderr.step("cache", gOK, fmt.Sprintf("Cleared %s of %s's build cache", humanBytes(out.FreedBytes), s.name))
-	for _, e := range out.Errors {
+	stderr.step("cache", gOK, fmt.Sprintf("Cleared the build cache of %s, freed %s", s.name, humanBytes(out.FreedBytes)))
+	for _, e := range out.Problems {
 		stderr.step("", gWarn, e)
 	}
+	return nil
+}
+
+func runCacheShare(cmd *cobra.Command, arg string) error {
+	s, err := resolveService(cmd, arg)
+	if err != nil {
+		return err
+	}
+	if err := s.c.do(cmd.Context(), http.MethodPost, "/v1/resources/"+url.PathEscape(s.id)+"/build-cache/share", nil, nil, nil); err != nil {
+		return err
+	}
+	if flagJSON {
+		return printJSON(map[string]string{"shares": s.id})
+	}
+	stderr.step("cache", gOK, s.name+" shares its build cache with other services again")
 	return nil
 }
 

@@ -429,12 +429,16 @@ message CacheLayer {
   string type = 8; // BuildKit's: "regular", "exec.cachemount"
   string description = 9;
   repeated CacheUse used_by = 10; // the newest first; empty: not known
+  // Builds of several services ran when it was used, and it cannot be told
+  // whether they shared it: nobody may call it their own.
+  bool maybe_shared = 11;
 }
 
 message CacheUse {
   string owner = 1; // BuildRequest.cache_owner
   string build_id = 2; // its last build that used the layer
   int64 at_ms = 3;
+  string own_key = 4; // that build's CacheDescriptors.own_key
 }
 
 message PruneCacheRequest {

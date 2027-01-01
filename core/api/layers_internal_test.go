@@ -221,17 +221,17 @@ func TestLayerCleanup(t *testing.T) {
 		t.Errorf("others' layers: %s", raw)
 	}
 	// Somebody else's token, and one that is unknown.
-	if _, err := w.s.runCleanup(admin, p.Token, ""); err == nil {
+	if _, err := w.s.runCleanup(admin, p.Token, "", nil); err == nil {
 		t.Error("another person's preview was run")
 	}
 	// A build uses one of them before the clean-up starts.
 	w.b.layers[1].LastUsedMs = w.now.UnixMilli()
-	got, err := w.s.runCleanup(dev, p.Token, "")
+	got, err := w.s.runCleanup(dev, p.Token, "", nil)
 	must(t, err)
 	if got.Deleted != 1 || got.Kept != 1 || got.FreedBytes != 20 || !slices.Equal(w.b.pruned, []string{"app"}) {
 		t.Errorf("%+v, pruned %v", got, w.b.pruned)
 	}
-	if _, err := w.s.runCleanup(dev, p.Token, ""); err == nil {
+	if _, err := w.s.runCleanup(dev, p.Token, "", nil); err == nil {
 		t.Error("a preview was run twice")
 	}
 
@@ -241,12 +241,12 @@ func TestLayerCleanup(t *testing.T) {
 	if p.Layers != 4 || p.Confirm != confirmAll {
 		t.Errorf("everything: %+v", p)
 	}
-	if _, err := w.s.runCleanup(admin, p.Token, "yes"); err == nil {
+	if _, err := w.s.runCleanup(admin, p.Token, "yes", nil); err == nil {
 		t.Error("deleted everything without the words")
 	}
 	// A pin made after the preview wins.
 	must(t, w.s.keepStep(admin, w.shop.ID, "res_web", "npm ci", "always", 0))
-	got, err = w.s.runCleanup(admin, p.Token, confirmAll)
+	got, err = w.s.runCleanup(admin, p.Token, confirmAll, nil)
 	must(t, err)
 	if got.Deleted != 2 || got.Kept != 2 || slices.Contains(w.b.pruned, "deps") || slices.Contains(w.b.pruned, "base") {
 		t.Errorf("%+v, pruned %v", got, w.b.pruned)
@@ -270,7 +270,7 @@ func TestLayerCleanup(t *testing.T) {
 	w.b.refuse = connect.NewError(connect.CodeUnavailable, fmt.Errorf("the disk is gone"))
 	p, err = w.s.previewCleanup(dev, all)
 	must(t, err)
-	got, err = w.s.runCleanup(dev, p.Token, "")
+	got, err = w.s.runCleanup(dev, p.Token, "", nil)
 	must(t, err)
 	if got.Deleted != 0 || len(got.Errors) != 1 || got.Errors[0] != "the disk is gone" {
 		t.Errorf("%+v", got)
@@ -536,7 +536,7 @@ func TestLayerMapLarge(t *testing.T) {
 	}
 	p, err := w.s.previewCleanup(admin, LayerSelection{UnusedHours: hours(1000)})
 	must(t, err)
-	got, err := w.s.runCleanup(admin, p.Token, p.Confirm)
+	got, err := w.s.runCleanup(admin, p.Token, p.Confirm, nil)
 	must(t, err)
 	if got.Deleted != p.Layers || got.Deleted == 0 {
 		t.Errorf("%d of %d", got.Deleted, p.Layers)
@@ -681,7 +681,7 @@ func TestCleanupChecksRightsAgain(t *testing.T) {
 	p, err := w.s.previewCleanup(dev, LayerSelection{UnusedHours: hours(0)})
 	must(t, err)
 	must(t, w.st.PutMembership(t.Context(), &domain.Membership{Scope: domain.MemberOfProject, ScopeID: w.shop.ID, UserID: principalFrom(dev).User.ID, Role: string(domain.ProjectViewer)}))
-	if got, err := w.s.runCleanup(dev, p.Token, ""); err != nil || got.Deleted != 0 || len(w.b.pruned) != 0 {
+	if got, err := w.s.runCleanup(dev, p.Token, "", nil); err != nil || got.Deleted != 0 || len(w.b.pruned) != 0 {
 		t.Errorf("%+v %v, pruned %v", got, err, w.b.pruned)
 	}
 }
@@ -702,13 +702,13 @@ func TestSlowBuildKit(t *testing.T) {
 	w.b.mu.Lock()
 	w.b.hang = true
 	w.b.mu.Unlock()
-	if _, err := w.s.runCleanup(admin, p.Token, ""); err == nil || !strings.Contains(problemText(err), "cache.layers.timeout") {
+	if _, err := w.s.runCleanup(admin, p.Token, "", nil); err == nil || !strings.Contains(problemText(err), "cache.layers.timeout") {
 		t.Errorf("%v", err)
 	}
 	w.b.mu.Lock() // the call from before may only arrive now
 	w.b.hang, w.b.info.Problem = false, "the list is broken"
 	w.b.mu.Unlock()
-	got, err := w.s.runCleanup(admin, p.Token, "") // the preview is still good
+	got, err := w.s.runCleanup(admin, p.Token, "", nil) // the preview is still good
 	must(t, err)
 	if got.Deleted != 0 || len(w.b.pruned) != 0 || !slices.Contains(got.Errors, "the list is broken") {
 		t.Errorf("%+v, pruned %v", got, w.b.pruned)

@@ -3,7 +3,7 @@ import type { Layer, LayerPreview, LayerRulesChange, LayerSelection } from "@/ge
 import type { NodeImage } from "../types";
 import type { LayerGroup } from "@/gen/api";
 
-export type { Layer, LayerCacheView, LayerCleanup, LayerDetail, LayerFreed, LayerGroup, LayerMap, LayerPage, LayerPreview, LayerRulesChange, LayerRulesEffect, LayerRulesView, LayerSelection, LayerService, StepRow, StepsView } from "@/gen/api";
+export type { Layer, LayerCacheView, LayerCleanup, LayerDetail, LayerFreed, LayerGroup, LayerMap, LayerPage, LayerPreview, LayerRulesChange, LayerRulesEffect, LayerRulesView, LayerSelection, LayerService, ServiceCache, ServiceCacheClear, ServiceCacheCleared, StepRow, StepsView } from "@/gen/api";
 export type { LayerRule as Rule } from "@/gen/api";
 export type Kind = Layer["kind"];
 /** What the map shows: layers, and pulled images among them. */

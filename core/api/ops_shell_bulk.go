@@ -12,6 +12,7 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 )
@@ -45,6 +46,8 @@ func (s *Server) registerBulk() {
 			Action      string   `json:"action" enum:"redeploy,restart,stop,delete" doc:"redeploy and restart need the deployer role; stop and delete the editor role."`
 			ResourceIDs []string `json:"resourceIds" minItems:"1" doc:"The resources to act on, in this environment."`
 			Confirm     bool     `json:"confirm,omitempty" doc:"Required for stop and delete."`
+
+			NoCache bool `json:"noCache,omitempty" doc:"redeploy: build without what is in the build cache (see redeploy-resource). A service where nothing is built is refused with no_build."`
 
 			RemoveDependencies bool `json:"removeDependencies,omitempty" doc:"delete: also drop each deleted resource from the dependsOn of resources outside the set that wait for it (see stage-change). Without it those deletes fail with has_dependents."`
 		}
@@ -100,7 +103,7 @@ func (s *Server) registerBulk() {
 					var err error
 					switch act {
 					case "redeploy":
-						res.DeploymentID, err = s.bulkRedeploy(ctx, e, head, id, r)
+						res.DeploymentID, err = s.bulkRedeploy(ctx, e, head, id, r, in.Body.NoCache)
 					case "restart":
 						err = s.bulkRestart(ctx, p, e, id, r)
 					case "stop":
@@ -150,9 +153,12 @@ func bulkErr(err error) (string, string) {
 	return "error", err.Error()
 }
 
-func (s *Server) bulkRedeploy(ctx context.Context, e *domain.Environment, head *domain.Revision, id string, r *domain.Resource) (string, error) {
+func (s *Server) bulkRedeploy(ctx context.Context, e *domain.Environment, head *domain.Revision, id string, r *domain.Resource, noCache bool) (string, error) {
 	if !deployable(r.Kind) {
 		return "", problem(http.StatusConflict, "not_deployable", "Not deployed", fmt.Sprintf("A %s has nothing to redeploy.", r.Kind))
+	}
+	if err := s.noCacheFits(r, noCache); err != nil {
+		return "", err
 	}
 	var d *domain.Deployment
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
@@ -160,7 +166,7 @@ func (s *Server) bulkRedeploy(ctx context.Context, e *domain.Environment, head *
 		if err != nil {
 			return err
 		}
-		d, err = s.createDeployment(ctx, tx, e, head.Number, head.Document, id, "Redeploy")
+		d, err = s.deployRequest(ctx, tx, deploy.Request{Env: e, Doc: head.Document, Revision: head.Number, Resource: id, Title: "Redeploy", NoCache: noCache})
 		return err
 	})
 	if err != nil {

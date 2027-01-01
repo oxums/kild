@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -54,6 +55,13 @@ func (s *Server) newEngine() *deploy.Engine {
 			return s.logs.redact(resID, "", text)
 		},
 		ImageArchs: s.imageArchs,
+		ImageLayers: func(_ context.Context, ref string) ([]string, error) {
+			repo, digest, ok := deploy.LocalImage(s.cfg, ref)
+			if !ok || s.cache.reg == nil {
+				return nil, fmt.Errorf("%s is not in Kild's registry", ref)
+			}
+			return s.cache.reg.ImageLayers(repo, digest)
+		},
 		ReadLog: func(ctx context.Context, instance, handle string, w *containerv1.Workload) { // set once telemetry is wired
 			if s.obs != nil && s.obs.coll != nil {
 				s.obs.coll.ReadToEnd(ctx, instance, handle, w)
@@ -100,6 +108,9 @@ func (s *Server) createDeployment(ctx context.Context, tx store.Tx, env *domain.
 }
 
 func (s *Server) deployRequest(ctx context.Context, tx store.Tx, req deploy.Request) (*domain.Deployment, error) {
+	if req.NoCache { // somebody wants a build
+		return s.deploy.Create(ctx, tx, req)
+	}
 	// Only reloadable file content changed: rewrite it in the serving deployment instead (P2b, deploy/sharedfiles.go).
 	if d, ok, err := s.deploy.LiveReload(ctx, tx, req); ok || err != nil {
 		return d, err

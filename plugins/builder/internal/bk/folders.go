@@ -110,7 +110,7 @@ func (b *Builder) keeper(j *Job) *keeper {
 			}
 		}
 	}()
-	if r.GetUrl() == "" || j.Req.GetCache().GetDisabled() {
+	if c := j.Req.GetCache(); r.GetUrl() == "" || c.GetDisabled() && c.GetOwnKey() == "" { // with a key it is for agents that do not know keys
 		return k
 	}
 	arch := strings.TrimPrefix(strings.Join(j.Req.Platforms, "_"), "linux/")

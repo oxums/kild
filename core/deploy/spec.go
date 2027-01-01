@@ -66,6 +66,8 @@ type Snapshot struct {
 	// SameAs is the deployment whose version this one runs again without anybody
 	// having asked for a new one: on another machine, or after a secret rotation.
 	SameAs string `json:"sameAs,omitempty"`
+	// NoCache is the key it was deployed without the build cache under (owncache.go).
+	NoCache string `json:"noCache,omitempty"`
 	// Hold: it is built and stays paused until somebody resumes it (travel_seam.go).
 	Hold bool `json:"hold,omitempty"`
 	// TriggeredByName is the name of the user who started it, as it was then
@@ -182,6 +184,7 @@ type settings struct {
 
 	Placement PlacementSpec `json:"placement"` // machines and regions (place.go, D356)
 
+	BuildCache   string `json:"buildCache"`   // on | off; empty or "default": deploy.build.cache (owncache.go)
 	Architecture string `json:"architecture"` // amd64 | arm64 | riscv64; empty or "default": runtime.architecture (D91)
 }
 

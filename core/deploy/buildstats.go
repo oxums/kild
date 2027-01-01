@@ -76,6 +76,10 @@ func (b *BuildStats) finished(name string, fin *builderv1.StepFinished, ended ma
 // ended is called when the build is over.
 var LayerCache func(ctx context.Context, project, environment, service string, req *builderv1.BuildRequest) (ended func())
 
+// CacheOwner, when set (once, at startup), is whose layers a build makes, also
+// on another machine: its builder deletes what the service left behind (D481).
+var CacheOwner func(ctx context.Context, project, environment, service string) string
+
 // BuildObserver, when set (once, at startup), is told about every build that
 // produced an image. It must return quickly.
 var BuildObserver func(BuildStats)

@@ -41,18 +41,18 @@ export async function pruneProject(p: Pick<CacheProjectUsage, "id" | "name" | "m
   void refresh();
 }
 
-/** Empties a service's cache (or the whole project's with no service). Typed confirm. */
-export async function clearCache(projectId: string, name: string, serviceId?: string) {
+/** Empties every build cache of a project. Typed confirm. One service's: ./service clearServiceCache. */
+export async function clearCache(projectId: string, name: string) {
   const ok = await confirm({
-    title: serviceId ? `Clear ${name}'s build cache?` : `Clear every build cache of ${name}?`,
-    body: serviceId ? "Every cached layer of this service goes. Its next build runs every step from scratch, which is slower but proves the build doesn't depend on stale layers." : "Every service in the project rebuilds from scratch next time.",
+    title: `Clear every build cache of ${name}?`,
+    body: "Every service in the project rebuilds from scratch next time.",
     confirmLabel: "Clear cache",
     danger: true,
     typeToConfirm: name,
   });
   if (!ok) return;
   try {
-    freedToast(await cache.purge({ projectId, serviceId, confirm: name }), `Cleared ${name}`);
+    freedToast(await cache.purge({ projectId, confirm: name }), `Cleared ${name}`);
   } catch (err) {
     toastProblem(err, `Couldn't clear ${name}'s cache`);
   }

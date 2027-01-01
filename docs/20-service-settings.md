@@ -24,6 +24,7 @@ Sections fold. A folded section shows one row (icon, title, a summary of its val
 | `staticDir` | Only with the static builder: the folder served after the build. |
 | `watchPaths` | Gitignore-style patterns. A push deploys only if it changes a matching file; empty deploys every push. |
 | `skipBuilds` | Reuse the image when the same source was already built. |
+| `buildCache` | `default` (as `deploy.build.cache` says for its environment), `on` or `off`. |
 
 ### Builders
 
@@ -44,6 +45,10 @@ Same syntax as `.gitignore` (`/src/**`, `!docs/**`). Several lines can be pasted
 ### Skipped builds
 
 When a deployment's source (commit and root directory) matches an image already built, that image is reused.
+
+### Build cache
+
+Builds take over what earlier builds made: layers, package caches, and the caches of tools such as Turborepo. Off, every build starts from nothing and leaves nothing. **Clear** deletes what only this service uses and has it ignore what others use too. See the [build cache guide](../site/src/content/docs/guides/build-cache.mdx#build-without-the-cache).
 
 ## Deploy
 

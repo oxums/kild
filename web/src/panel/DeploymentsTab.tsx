@@ -7,6 +7,8 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { actionItem } from "@/actions/registry";
 import { api } from "@/api/api";
 import { useDeployments } from "@/api/queries";
+import { builds } from "@/cache/service";
+import { resourceOf } from "@/canvas/ops";
 import type { Deployment, Resource } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
@@ -217,6 +219,7 @@ function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: bo
     ...(d.state === "failed" || d.state === "crashed" ? [actionItem("deployment.diagnose", { subject })] : []),
     { kind: "separator" },
     actionItem("deployment.redeploy", { subject }),
+    ...(builds(resourceOf(envId, d.resourceId)) ? [actionItem("deployment.redeploy_fresh", { subject })] : []),
     actionItem("deployment.rollback", { subject }),
     actionItem("deployment.abort", { subject }),
     ...pauseMenu(envId, d),

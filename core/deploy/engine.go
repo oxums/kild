@@ -175,6 +175,8 @@ type Options struct {
 	LookupHost func(ctx context.Context, host string) ([]string, error)
 	// ImageArchs, when set, asks an image's registry which processors it has builds for (GOARCH names).
 	ImageArchs func(ctx context.Context, projectID, ref string) ([]string, error)
+	// ImageLayers, when set, lists the layers of an image in Kild's own registry.
+	ImageLayers func(ctx context.Context, ref string) ([]string, error)
 }
 
 // Engine is the deploy engine. Build with New, call Start and Stop.
@@ -224,6 +226,7 @@ type Engine struct {
 	untrusted   func(ctx context.Context, ops store.Ops, envID string) (bool, error)
 	logins      Logins
 	imageArchs  func(ctx context.Context, projectID, ref string) ([]string, error)
+	imageLayers func(ctx context.Context, ref string) ([]string, error)
 	placeNotify func(ctx context.Context, d *domain.Deployment, projectID, title, body string, bad bool)
 	routers     NodeRouters // routers on other machines (place_routes.go); nil: none
 	nodeRoutes  nodeRoutes
@@ -248,7 +251,7 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, builders: o.Builders, untrusted: o.Untrusted, logins: o.Logins, lookupHost: o.LookupHost, imageArchs: o.ImageArchs,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, builders: o.Builders, untrusted: o.Untrusted, logins: o.Logins, lookupHost: o.LookupHost, imageArchs: o.ImageArchs, imageLayers: o.ImageLayers,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	if e.lookupHost == nil {
 		e.lookupHost = net.DefaultResolver.LookupHost
@@ -382,6 +385,9 @@ type Request struct {
 	// building or pulling: changes that need only new processes (D74).
 	// Ignored when it never got an image.
 	Reuse *domain.Deployment
+	// NoCache builds without what is in the build cache. The service then goes on
+	// with a cache of its own (owncache.go).
+	NoCache bool
 }
 
 // Create stores a queued deployment, freezes its snapshot (resolved
@@ -447,6 +453,11 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 	if e.admit != nil && snap.Error == "" {
 		if err := e.admit(ctx, tx, req, b); err != nil {
 			snap.Error = err.Error()
+		}
+	}
+	if req.NoCache {
+		if snap.NoCache, err = e.IgnoreCache(ctx, tx, req.Env.ID, req.Resource, store.Actor(ctx), false); err != nil {
+			return nil, err
 		}
 	}
 	d, err := e.insert(ctx, tx, req.Env.ID, req.Resource, id, req.Revision, snap, "", digest)
@@ -1067,7 +1078,7 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 // reusableImage finds an image built for the same commit (skipBuilds).
 func (e *Engine) reusableImage(ctx context.Context, d *domain.Deployment, snap *Snapshot) string {
 	cfg := specOf(snap.Resource).Config
-	if !cfg.SkipBuilds || snap.CommitSha == "" {
+	if !cfg.SkipBuilds || snap.CommitSha == "" || snap.NoCache != "" {
 		return ""
 	}
 	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID},

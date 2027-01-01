@@ -58,6 +58,8 @@ type world struct {
 	// lookup answers for DNS; nil: the system's.
 	lookup func(ctx context.Context, host string) ([]string, error)
 	logs   logSink // what the engine writes into the services' logs
+	// imageLayers answers for Kild's own registry; nil: there is none.
+	imageLayers func(ctx context.Context, ref string) ([]string, error)
 
 	mu     sync.Mutex
 	runner *jobs.Runner
@@ -153,7 +155,7 @@ func (w *world) bootWith(comps deploy.Components, hook func(ctx context.Context,
 	defer w.mu.Unlock()
 	w.runner = jobs.New(w.st, w.cfg)
 	w.eng = deploy.New(deploy.Options{Store: w.st, Config: w.cfg, Jobs: w.runner, Components: comps, Version: "test",
-		Logger: slog.New(slog.DiscardHandler), Logs: w.logs.add, Hook: hook, LookupHost: w.lookup})
+		Logger: slog.New(slog.DiscardHandler), Logs: w.logs.add, Hook: hook, LookupHost: w.lookup, ImageLayers: w.imageLayers})
 	w.runner.Start(w.ctx)
 	w.eng.Start(w.ctx)
 }

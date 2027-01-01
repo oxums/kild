@@ -10,6 +10,7 @@ import { toast } from "@/ui/toast";
 import { dependentsOf, type DependentRow } from "@/canvas/dependents";
 import { confirmDependents } from "@/canvas/DependentsPrompt";
 import { volumeIn } from "@/canvas/attach";
+import { askCache } from "@/cache/service";
 import { bulk } from "./api";
 import { confirmCopy, confirmPhrase, isDangerous, summarize, verbOf, type BulkAction } from "./logic";
 
@@ -30,7 +31,8 @@ function undoDeletes(envId: string, ids: string[], cs: unknown, dependents: Depe
   };
 }
 
-export async function runBulk(envId: string, action: BulkAction, ids: string[]): Promise<void> {
+/** `without`: a redeploy builds these without the cache; not given, failed builds ask. */
+export async function runBulk(envId: string, action: BulkAction, ids: string[], without?: string[]): Promise<void> {
   if (!envId || !ids.length) return;
   const names = ids.map(nameOf(envId));
   const danger = isDangerous(action);
@@ -43,9 +45,11 @@ export async function runBulk(envId: string, action: BulkAction, ids: string[]):
   // A delete others wait for (dependsOn) asks whether to drop the dependency too (canvas/DependentsPrompt).
   const dependents = action === "delete" ? dependentsOf(queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources ?? [], ids) : [];
   if (dependents.length && !(await confirmDependents(names, dependents))) return;
+  const fresh = without ?? (action === "redeploy" ? await askCache(envId, ids) : []);
+  if (!fresh) return;
   const v = verbOf(action);
   try {
-    await toast.promise(bulk(envId, action, ids, danger, dependents.length > 0), {
+    await toast.promise(bulk(envId, action, ids, danger, dependents.length > 0, fresh), {
       loading: `${v.doing} ${ids.length === 1 ? names[0] : `${ids.length} services`}…`,
       success: (res) => {
         const s = summarize(action, res, nameOf(envId));
@@ -54,7 +58,7 @@ export async function runBulk(envId: string, action: BulkAction, ids: string[]):
           description: s.description,
           tone: s.tone,
           duration: s.failedIds.length ? Infinity : undefined,
-          action: s.failedIds.length ? { label: "Retry failed", onClick: () => void runBulk(envId, action, s.failedIds) } : undefined,
+          action: s.failedIds.length ? { label: "Retry failed", onClick: () => void runBulk(envId, action, s.failedIds, fresh.filter((id) => s.failedIds.includes(id))) } : undefined,
           undo: action === "delete" && !s.failedIds.length ? undoDeletes(envId, ids, res.changeset, dependents) : undefined,
         };
       },

@@ -114,7 +114,7 @@ type Exported struct {
 // access policies, release analyses naming saved queries) or set after deploying.
 var ConfigKeys = []string{
 	"healthcheckPath", "healthcheckTimeout", "livenessChecks", "livenessInterval", "livenessThreshold",
-	"drainingSeconds", "autoDeploy", "waitForCi", "watchPaths", "builder", "staticDir", "skipBuilds",
+	"drainingSeconds", "autoDeploy", "waitForCi", "watchPaths", "builder", "staticDir", "skipBuilds", "buildCache",
 	"volumeOwner", "architecture", "ingressLimit", "egressLimit", "workflows",
 	"imageUpdates", "imageUpdateTrack", "imageUpdatePattern", "imageUpdateSkip", "imageUpdateSoak", "imageUpdateRollback",
 }

@@ -77,9 +77,11 @@ export const staysText = (n: number) => `${n} ${n === 1 ? "layer stays" : "layer
 /** "web, admin and 2 previews"; others' projects are only counted by the server's flag. */
 export function usersText(l: Pick<Layer, "users" | "others">): string {
   const names = new Set<string>();
+  const ignored = new Set(l.users.filter((u) => u.ignored && !u.preview).map((u) => u.service));
+  for (const u of l.users) if (!u.ignored) ignored.delete(u.service);
   const previews = new Set<string>();
   for (const u of l.users) (u.preview ? previews : names).add(u.preview ? u.environmentId : u.service);
-  const all = [...names];
+  const all = [...names].map((n) => (ignored.has(n) ? `${n} (ignores it now)` : n));
   const out = all.slice(0, 3);
   if (all.length > 3) out.push(`${all.length - 3} more`);
   if (previews.size) out.push(`${previews.size} ${previews.size === 1 ? "preview" : "previews"}`);

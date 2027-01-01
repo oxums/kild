@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -313,6 +314,39 @@ func (r *Registry) ImageSize(_ context.Context, repo, digest string) (int64, err
 		return nil
 	}
 	return total, walk(d.Digest, 0)
+}
+
+// ImageLayers are the digests of an image's layers, from the bottom up. One for
+// several processors has no single list, and is refused.
+func (r *Registry) ImageLayers(repo, digest string) ([]string, error) {
+	d, err := r.resolve(repo, digest)
+	if err != nil {
+		return nil, err
+	}
+	for range 2 {
+		hx, err := parseDigest(d.Digest)
+		if err != nil {
+			return nil, err
+		}
+		m, err := r.readManifest(hx)
+		if err != nil {
+			return nil, r.diskErr("read manifest", err)
+		}
+		// Beside the image an index has what BuildKit says about how it was made.
+		images := slices.DeleteFunc(m.Manifests, func(c descriptor) bool { return c.Annotations["vnd.docker.reference.type"] != "" })
+		if len(m.Manifests) == 0 {
+			out := make([]string, len(m.Layers))
+			for i, l := range m.Layers {
+				out[i] = l.Digest
+			}
+			return out, nil
+		}
+		if len(images) != 1 {
+			break
+		}
+		d.Digest = images[0].Digest
+	}
+	return nil, errf(400, "UNSUPPORTED", "%s@%s has more than one image in it", repo, digest)
 }
 
 // ExpireUploads deletes upload sessions untouched for registry.upload.expiry.

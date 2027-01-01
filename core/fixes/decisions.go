@@ -121,6 +121,7 @@ var decisions = map[string]decision{
 	"sudo kild agent status":                               {why: "it is for a machine whose agent does not answer, so nothing there could run it"},
 	"kild doctor":                                          {why: kildCLI},
 	"kild doctor --remote":                                 {why: kildCLI},
+	"kild redeploy --no-cache":                             {why: kildCLI},
 	"kild platforms <image>":                               {why: fillIn},
 	"kild registry add docker.io":                          {why: kildCLI},
 	"kild registry add <host>":                             {why: fillIn},

@@ -24,6 +24,8 @@ export interface ConfirmOptions {
   danger?: boolean;
   typeToConfirm?: string;
   hold?: boolean;
+  /** Another yes beside the first one: `pick` runs, then confirm() resolves true. Such a question is always asked. */
+  second?: { label: string; pick(): void };
   /** Something to read before a yes: it asks also when ui.danger.skip_confirm is on, and starts on Cancel, so a held Enter approves nothing. */
   approve?: boolean;
 }
@@ -39,7 +41,7 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((f) => f());
 
 export function confirm(opts: ConfirmOptions): Promise<boolean> {
-  if (!opts.approve && getSetting("ui.danger.skip_confirm")) return Promise.resolve(true);
+  if (!opts.approve && !opts.second && getSetting("ui.danger.skip_confirm")) return Promise.resolve(true);
   return new Promise((resolve) => {
     queue = [...queue, { ...opts, id: ++seq, resolve }];
     emit();
@@ -103,6 +105,16 @@ function ConfirmDialog({ p, open }: { p: Pending; open: boolean }) {
           <Button ref={cancelRef} variant="ghost" onClick={() => done(false)}>
             Cancel
           </Button>
+          {p.second && (
+            <Button
+              onClick={() => {
+                p.second!.pick();
+                done(true);
+              }}
+            >
+              {p.second.label}
+            </Button>
+          )}
           {hold ? (
             <HoldButton onConfirm={() => matches && done(true)} disabled={!matches} ref={confirmRef}>
               {label}

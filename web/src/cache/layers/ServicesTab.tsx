@@ -1,7 +1,7 @@
 // Why was my build slow? The steps of a service as a stack, the first one at
 // the bottom, each with its size and what its last builds did. The step where
 // the last build stopped reusing says which file changed.
-import { ArrowUpRight, Layers, Lightbulb, MoreHorizontal, Trash2 } from "lucide-react";
+import { ArrowUpRight, Eraser, Layers, Lightbulb, MoreHorizontal } from "lucide-react";
 import { motion } from "motion/react";
 import { useState, type MouseEvent, type PointerEvent } from "react";
 import { hitTone, type HitTone } from "../logic";
@@ -20,6 +20,7 @@ import { hoursText, slabWidth } from "./logic";
 import { serviceLayersMenu, stepMenu, type Go } from "./menus";
 import * as ops from "./ops";
 import { card, Failed, kindVar, useKeepTimes } from "./parts";
+import { clearServiceCache } from "../service";
 import { useLayerServices, useSteps } from "./queries";
 import type { LayerService, StepRow, StepsView } from "./types";
 
@@ -111,11 +112,16 @@ function Steps({ s, go, narrow, good }: { s: LayerService; go: Go; narrow: boole
       <header className="mb-1 flex flex-wrap items-center gap-2">
         <h2 className="font-display text-lg text-fg">{v.project} / {v.service}</h2>
         <span className="rounded-full bg-tint/[0.07] px-2 font-mono text-2xs leading-5 text-fg-muted tabular">{bytes(v.bytes, 1)}</span>
+        {!!s.ignoredBytes && (
+          <Tip content="Left for the other services that use it. This one makes it again">
+            <span className="text-2xs text-fg-subtle tabular">{bytes(s.ignoredBytes)} ignored</span>
+          </Tip>
+        )}
         <span className="flex-1" />
         {v.environments.length > 1 && <Select variant="field" aria-label="Environment" className="h-7 min-w-28" value={v.environmentId} onChange={setEnv} items={v.environments.map((e) => ({ value: e.id, label: e.name }))} />}
         {v.architectures.length > 1 && <Segmented size="sm" aria-label="Processor" value={v.architecture} onChange={setArch} items={v.architectures.map((a) => ({ value: a, label: a === "amd64" ? "x64" : a === "arm64" ? "ARM" : a }))} />}
-        <Button size="sm" icon={Trash2} disabled={!v.bytes || go.readOnly || !v.mayDelete} title={v.mayDelete ? "Delete the layers only this service uses" : "You need the Deploy right on this project"} onClick={() => ops.cleanUp({ projectId: v.projectId, serviceId: v.serviceId, unusedHours: 0 }, `Delete the layers of ${v.service}?`)}>
-          Clear
+        <Button size="sm" icon={Eraser} disabled={!v.mayDelete} title={v.mayDelete ? "Delete what only this service uses, and ignore the rest" : "You need the Deploy right on this project"} onClick={() => clearServiceCache(v.serviceId, v.service)}>
+          Clear…
         </Button>
         <IconButton label="More" size="icon-sm" icon={MoreHorizontal} onClick={(e) => openContextMenu({ clientX: e.clientX, clientY: e.clientY, currentTarget: e.currentTarget }, serviceLayersMenu(s, go))} />
       </header>
@@ -177,7 +183,7 @@ function Step({ v, r, width, col, onCol, onOpen, narrow, readOnly }: { readOnly:
   const had = r.cells.filter((c) => c !== "-").length;
   const slab = (
     <div className="flex min-w-0 justify-center">
-      <motion.div className="k-kind h-9.5 min-w-0 rounded-md px-3 shadow-pop" style={kindVar(r.kind)} initial={false} animate={{ width: `${width * 100}%` }} transition={spring}>
+      <motion.div className="k-kind h-9.5 min-w-0 rounded-md px-3 shadow-pop" style={kindVar(r.kind)} initial={false} animate={{ width: `${width * 100}%`, opacity: r.ignored ? 0.45 : 1 }} transition={spring}>
         <Truncated as="div" className="text-[13px] leading-9.5 font-medium text-fg">{r.label}</Truncated>
       </motion.div>
     </div>
@@ -186,7 +192,8 @@ function Step({ v, r, width, col, onCol, onOpen, narrow, readOnly }: { readOnly:
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is also a button
     <div className={cn("grid items-center gap-x-4", cols(narrow), narrow ? "gap-y-1.5 py-2" : "h-12")} onContextMenu={menu}>
       {slab}
-      {!narrow && <span className="text-right font-mono text-2xs text-fg-muted tabular">{r.bytes ? bytes(r.bytes) : <Tip content="Its layer is not there any more, or it is empty"><span className="text-fg-subtle">0b</span></Tip>}</span>}
+      {r.ignored && <span className="sr-only">Ignored: the next build makes it again</span>}
+      {!narrow && <span className="text-right font-mono text-2xs text-fg-muted tabular">{r.ignored ? <Tip content="Ignored: the next build makes it again"><span className="text-fg-subtle line-through">{bytes(r.bytes)}</span></Tip> : r.bytes ? bytes(r.bytes) : <Tip content="Its layer is not there any more, or it is empty"><span className="text-fg-subtle">0b</span></Tip>}</span>}
       <div className={cn("min-w-0", narrow && "col-span-2 row-start-2")}>
         {r.cells.length ? <Cells cells={r.cells} label={had ? `${r.label}: reused in ${had - ran} of ${had} builds` : `${r.label}: not in these builds`} col={col} onCol={onCol} onOpen={onOpen} /> : <span className="text-2xs text-fg-subtle">Stays between builds</span>}
       </div>

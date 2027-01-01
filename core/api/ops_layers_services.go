@@ -42,6 +42,7 @@ type LayerService struct {
 	Reused      float64 `json:"reused" doc:"Steps that were reused, 0..1."`
 	LastBuildAt string  `json:"lastBuildAt,omitempty" format:"date-time"`
 	MayDelete   bool    `json:"mayDelete" doc:"You may delete the layers that are only its own."`
+	Ignored     int64   `json:"ignoredBytes,omitempty" doc:"What of bytes its next builds do not use (clear-build-cache)."`
 }
 
 // StepRow is one step of a service's build.
@@ -52,6 +53,7 @@ type StepRow struct {
 	Kind         layers.Kind `json:"kind" enum:"base,system,deps,folder,app,source,own"`
 	Bytes        int64       `json:"bytes" doc:"0: its layer is not there."`
 	Layer        *LayerRef   `json:"layer,omitempty"`
+	Ignored      bool        `json:"ignored,omitempty" doc:"Its next builds do not use that layer, and make a new one."`
 	Cells        []string    `json:"cells" nullable:"false" doc:"For each of builds: reused, ran, or - when that build had no such step. Empty for a build folder, which stays between builds."`
 	TookMs       int64       `json:"tookMs" doc:"How long it took when it last ran."`
 	Keep         string      `json:"keep" enum:"always,hours,default" doc:"The step's own rule. default: it has none."`
@@ -134,6 +136,9 @@ func (s *Server) layerServices(ctx context.Context) ([]LayerService, error) {
 				if x := get(u.Owner.Project(), u.Owner.Service()); x != nil && !counted[x] {
 					counted[x] = true
 					x.Bytes += l.Size
+					if e.ignores(l, u) {
+						x.Ignored += l.Size
+					}
 				}
 			}
 		}
@@ -258,6 +263,9 @@ func (s *Server) serviceSteps(ctx context.Context, project, service, arch, env s
 		if !ok {
 			r.DefaultHours = int64(setCachePruneMaxAge.Get(s.cfg, s.chainProject(e.projects[project])) / time.Hour)
 			return
+		}
+		for _, u := range f.l.Owners {
+			r.Ignored = r.Ignored || u.Owner.Service() == service && e.ignores(f.l, u)
 		}
 		r.Bytes, r.Layer, r.Kind, r.Label, r.DefaultNever = f.l.Size, &LayerRef{f.c.id, f.l.ID}, f.l.Kind, clip(layers.Label(f.l.Kind, f.l.Description), 200), f.plain.Never
 		if !f.plain.Expires.IsZero() {

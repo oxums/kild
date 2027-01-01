@@ -162,7 +162,7 @@ func (s *Server) toolCacheSecrets(ctx context.Context, d *domain.Deployment, pro
 	if err != nil {
 		return nil, nil, []string{"Tool caches skipped: cannot read the project (" + err.Error() + ")."}
 	}
-	b := toolcache.Build{Workspace: p.WorkspaceID, Project: p.ID, Environment: d.EnvironmentID, Service: d.ResourceID, Deployment: d.ID, PR: pr, Timeout: timeout}
+	b := toolcache.Build{Workspace: p.WorkspaceID, Project: p.ID, Environment: d.EnvironmentID, Service: d.ResourceID, Deployment: d.ID, PR: pr, Timeout: timeout, Own: deploy.OwnKey(ctx)}
 	switch pv, err := previews.Get(ctx, s.st, d.EnvironmentID); {
 	case err == nil:
 		b.Fork = pv.Fork

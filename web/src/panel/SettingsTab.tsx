@@ -345,6 +345,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
             applied: resource.appliedDomains ?? [],
             resourceId: resource.id,
             envId,
+            builder: draft.builder,
             ...(fn ? { target: "function" as const, runner: runner?.component, isolate, streams: runner?.streams } : {}),
           }}
           slots={{

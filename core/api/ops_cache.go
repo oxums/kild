@@ -95,6 +95,7 @@ func (s *Server) initCache() {
 	s.cache.updates = autoupdate.New(updateHost{s}, s.cfg, path, s.log)
 	deploy.BuildObserver = s.recordBuild
 	deploy.LayerCache = s.layerBuild
+	deploy.CacheOwner = s.cacheOwner
 }
 
 func (s *Server) startCache(ctx context.Context) {
@@ -111,6 +112,7 @@ func (s *Server) startCache(ctx context.Context) {
 }
 
 func (s *Server) recordBuild(b deploy.BuildStats) {
+	defer s.layersChanged(context.Background(), false) // what a page reads at the end of a build is from before this
 	c := &s.cache
 	c.statsMu.Lock()
 	defer c.statsMu.Unlock()

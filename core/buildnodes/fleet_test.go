@@ -382,12 +382,12 @@ func (f *fleet) order(deployment, arch string) *order {
 			Log: o.line, At: func(p build.Place) { o.mu.Lock(); defer o.mu.Unlock(); o.places = append(o.places, p) }},
 		Component: "b/dockerfile", Instance: "docker-main", Emulate: true, Progress: 20 * time.Millisecond,
 		Builder: builderv1connect.NewBuilderServiceClient(&local{h: h}, "http://server"),
-		Request: &builderv1.BuildRequest{BuildId: deployment, Platforms: []string{"linux/" + arch}, ImageRef: registry.RefHost(f.o.Config) + "/kild/prj_1/svc_1:" + deployment,
+		Request: &builderv1.BuildRequest{BuildId: deployment, CacheOwner: "prj_1/env_1/svc_1", Platforms: []string{"linux/" + arch}, ImageRef: registry.RefHost(f.o.Config) + "/kild/prj_1/svc_1:" + deployment,
 			Source:  &builderv1.Source{RootDir: "web", ConfigPath: "Dockerfile.prod", Kind: &builderv1.Source_Git{Git: &builderv1.GitSource{Url: "https://git.example/shop.git", Username: "kild", Password: "the-git-login"}}},
 			Secrets: []*builderv1.SecretMount{{Id: "NPM_TOKEN", Value: "the-npm-token"}}, BuildArgs: map[string]string{"A": "1"},
 			RegistryLogins: []*builderv1.RegistryLogin{{Server: "ghcr.io", Username: "u", Password: "the-base-login"}},
 			Resources:      &builderv1.BuildResources{TimeoutMs: 60_000},
-			Cache: &buildcachev1.CacheDescriptors{MountNamespace: "ws/prj_1/svc_1/main", Imports: []*buildcachev1.CacheRef{{Type: "s3", SecretAttrs: map[string]string{"secret_access_key": "the-cache-key"}}},
+			Cache: &buildcachev1.CacheDescriptors{MountNamespace: "ws/prj_1/svc_1/main", OwnKey: "the-key", DropBefore: "the-key", Imports: []*buildcachev1.CacheRef{{Type: "s3", SecretAttrs: map[string]string{"secret_access_key": "the-cache-key"}}},
 				Exports: []*buildcachev1.CacheRef{{Type: "local"}}}},
 		Server: func() error {
 			o.line("built by the server")

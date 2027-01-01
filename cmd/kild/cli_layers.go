@@ -392,7 +392,7 @@ var stayText = map[string]string{
 	"busy":    "a build uses them now",
 	"rule":    "a rule or a pin keeps them",
 	"below":   "other layers stand on them",
-	"shared":  "others use them too",
+	"shared":  "others use them, or may have",
 	"rights":  "builds of projects you may not deploy use them",
 	"outside": "this BuildKit is not Kild's, use buildctl prune there",
 }

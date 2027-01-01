@@ -2,8 +2,10 @@ package bk
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/layers"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
 func TestParseUsage(t *testing.T) {
@@ -81,6 +84,113 @@ func TestLedger(t *testing.T) {
 	}
 	if l := readLedger(dir); !l.Read.IsZero() || l.Records != nil {
 		t.Error("a file that was cut off was taken")
+	}
+}
+
+// fakeBuildctl lists what is in dir/list, and writes down what it is told to prune.
+func fakeBuildctl(t *testing.T, dir string) Tools {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script stands for buildctl")
+	}
+	tools := Tools{Buildctl: filepath.Join(dir, "buildctl"), State: dir}
+	if err := os.WriteFile(tools.Buildctl, []byte("#!/bin/sh\ncd '"+dir+"' || exit 1\n[ \"$3\" = du ] && exec cat list\necho \"$@\" >>pruned\n"), 0o700); err != nil { //nolint:gosec // it is run
+		t.Fatal(err)
+	}
+	return tools
+}
+
+func listLayers(t *testing.T, dir string, rs ...layers.Record) {
+	t.Helper()
+	raw, err := json.Marshal(rs)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "list"), raw, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// After a build goes what its service ignores now. But a build that runs beside
+// it may have found one of these layers already, and that is known at its end.
+func TestNothingGoesWhileAnotherBuildRuns(t *testing.T) {
+	dir := t.TempDir()
+	tools := fakeBuildctl(t, dir)
+	b := &Builder{Env: &sdk.Env{Logger: slog.New(slog.DiscardHandler)}, Conf: func() *Config { return &Config{LayerServices: 50, LayerListSeconds: 20} }}
+	at := func(s int) time.Time { return time.Now().Add(time.Duration(s-60) * time.Second) }
+	old := layers.Record{ID: "old", Created: at(1), LastUsed: at(5), Type: "regular", Description: "mount / from exec /bin/sh -c make"}
+	listLayers(t, dir, old)
+	if _, err := b.update(t.Context(), tools, dir, &layers.Build{ID: "1", Owner: "p/e/a", Start: at(0), End: at(6), Steps: []string{"[1/1] RUN make"}}); err != nil {
+		t.Fatal(err)
+	}
+	build := func(id string, start int) string {
+		listLayers(t, dir, old, layers.Record{ID: "new" + id, Created: at(start + 1), LastUsed: at(start + 2), Type: "regular", Description: old.Description})
+		b.remember(tools, layers.Build{ID: id, Owner: "p/e/a", Key: "k1", Start: at(start), End: at(start + 3), Steps: []string{"[1/1] RUN make"}}, "k2")
+		pruned, _ := os.ReadFile(filepath.Join(dir, "pruned"))
+		return string(pruned)
+	}
+	done := inflight(dir, &layers.Build{ID: "9", Owner: "p/e/b", Start: at(15)})
+	if got := build("2", 20); got != "" {
+		t.Errorf("deleted under a running build: %s", got)
+	}
+	done()
+	if got := build("3", 30); !strings.Contains(got, "id==old") || strings.Contains(got, "id==new") {
+		t.Errorf("the build after it deleted %q", got)
+	}
+}
+
+// BuildKit keeps only the last use of a layer. One that nobody could write down
+// is not forgotten, so that no other service deletes the layer as its own.
+func TestUseThatWasLost(t *testing.T) {
+	b := &Builder{Env: &sdk.Env{Logger: slog.New(slog.DiscardHandler)}, Conf: func() *Config { return &Config{LayerServices: 50} }}
+	from := time.Now().Add(-time.Minute)
+	at := func(s int) time.Time { return from.Add(time.Duration(s) * time.Second) }
+	for name, lose := range map[string]func(*testing.T, string, Tools, layers.Build){
+		"BuildKit did not answer": func(t *testing.T, dir string, tools Tools, run layers.Build) {
+			if err := os.Remove(filepath.Join(dir, "list")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := b.update(t.Context(), tools, dir, &run); err == nil {
+				t.Fatal("it answered")
+			}
+		},
+		"Kild ended during the build": func(t *testing.T, dir string, _ Tools, run layers.Build) {
+			inflight(dir, &layers.Build{ID: run.ID, Owner: run.Owner, Start: run.Start})
+			mark := marks(dir, true)
+			if len(mark) != 1 || os.Rename(mark[0], filepath.Join(filepath.Dir(mark[0]), "999999999-1")) != nil {
+				t.Fatal(mark)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			tools := fakeBuildctl(t, dir)
+			build := func(id, owner string, start int) layers.Build {
+				return layers.Build{ID: id, Owner: layers.Owner(owner), Start: at(start), End: at(start + 5), Steps: []string{"[1/1] RUN npm ci"}}
+			}
+			ends := func(run layers.Build) layers.Record {
+				t.Helper()
+				listLayers(t, dir, layers.Record{ID: "deps", Created: at(1), LastUsed: run.End, Type: "regular", Description: "mount / from exec /bin/sh -c npm ci"})
+				l, err := b.update(t.Context(), tools, dir, &run)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return l.Records[0]
+			}
+			own := func(r layers.Record) bool {
+				return r.OnlyOf(func(o layers.Owner) bool { return o == "p/e/a" })
+			}
+			if r := ends(build("1", "p/e/a", 0)); !own(r) {
+				t.Fatalf("its maker's: %+v", r)
+			}
+			lose(t, dir, tools, build("2", "p/e/b", 20))
+			if r := ends(build("3", "p/e/a", 40)); own(r) {
+				t.Errorf("another service used it too, and it may be deleted: %+v", r)
+			}
+			if left := marks(dir, false); len(left) != 0 {
+				t.Errorf("marks that stay for good: %q", left)
+			}
+		})
 	}
 }
 

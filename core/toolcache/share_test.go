@@ -142,13 +142,16 @@ func TestProtectedProjectReadsProtectedOnly(t *testing.T) {
 func TestOnlyProtectedBuildsWriteTheProtectedPart(t *testing.T) {
 	s := testService(t, nil, true)
 	before := tok(s, merged("strict", nil)) // of any environment, or of a person who may write "shared"
+	own, _, _ := s.ForBuild(context.Background(), Build{Workspace: "w1", Project: "strict", Service: "s1", Own: "k1", Timeout: time.Hour}, "http://kild.test")
 	for _, p := range []string{"strict", "other"} {
 		set(t, s, config.Ref{Scope: config.ScopeProject, ID: p}, SetSharedWrite.Key, "protected")
 	}
 	for _, m := range []string{"PUT", "DELETE"} { // neither the part others read nor the project's own
-		w := do(t, s, req{method: m, path: "/v1/cache/ccache/aa", token: before, body: "of who knows"})
-		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), SetSharedWrite.Key) {
-			t.Errorf("%s with a token from before: %d %s", m, w.Code, w.Body)
+		for _, token := range []string{before, own["KILD_CACHE_TOKEN"]} {
+			w := do(t, s, req{method: m, path: "/v1/cache/ccache/aa", token: token, body: "of who knows"})
+			if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), SetSharedWrite.Key) {
+				t.Errorf("%s with a token from before: %d %s", m, w.Code, w.Body)
+			}
 		}
 	}
 	other := tok(s, merged("other", func(c *Claims) { c.Protected = true }))
@@ -290,6 +293,60 @@ func TestFoldersOfBuilds(t *testing.T) {
 	set(t, s, config.Ref{Scope: config.ScopeProject, ID: "p1"}, "toolcache.npm.enabled", false)
 	if _, err := c.Stat(ctx, "npm", "npm/amd64", "aaaa"); err == nil {
 		t.Error("the tool is off and its folder is read")
+	}
+}
+
+// After a clear a service finds no archive of before, what was compiled above all, and
+// its next build finds its own. The others go on with what they have (D481).
+func TestNoOldArchiveAfterAClear(t *testing.T) {
+	s := testService(t, nil, true)
+	ctx := context.Background()
+	build := func(project, service, key string) folders.Client {
+		t.Helper()
+		_, kept, notes := s.ForBuild(ctx, Build{Workspace: "w1", Project: project, Environment: "e1", Service: service, Own: key, Timeout: time.Hour}, "")
+		if kept == nil {
+			t.Fatal(notes)
+		}
+		return folders.Client{Base: kept.Url, Token: kept.Token}
+	}
+	// Each asks for another lockfile than the one that was stored, so an older archive counts too.
+	finds := func(c folders.Client, whose string) string {
+		t.Helper()
+		var w strings.Builder
+		for _, f := range [][2]string{{"cargo", "target/amd64/" + whose}, {"npm", "npm/amd64"}} {
+			if _, err := c.Get(ctx, f[0], f[1], "bbbb", &w, 1<<20); err != nil {
+				t.Fatal(err)
+			}
+			w.WriteString(";")
+		}
+		return w.String()
+	}
+	store := func(c folders.Client, whose, what string) {
+		t.Helper()
+		for _, f := range [][2]string{{"cargo", "target/amd64/" + whose}, {"npm", "npm/amd64"}} {
+			if err := c.Put(ctx, f[0], f[1], "aaaa", strings.NewReader(what), int64(len(what))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	store(build("p1", "api", ""), "api", "of api")
+	store(build("p1", "web", ""), "web", "old")
+
+	if got := finds(build("p1", "web", "k1"), "web"); got != ";;" {
+		t.Errorf("the first build after the clear finds %q", got)
+	}
+	store(build("p1", "web", "k1"), "web", "new")
+	if got := finds(build("p1", "web", "k1"), "web"); got != "new;new;" {
+		t.Errorf("the second one finds %q", got)
+	}
+	if got := finds(build("p1", "api", ""), "api"); got != "of api;old;" {
+		t.Errorf("another service finds %q", got)
+	}
+	if got := finds(build("p2", "other", ""), "other"); got != ";old;" {
+		t.Errorf("another project finds %q of what they share", got)
+	}
+	if got := finds(build("p1", "web", "k2"), "web"); got != ";;" {
+		t.Errorf("after one more clear it finds %q", got)
 	}
 }
 

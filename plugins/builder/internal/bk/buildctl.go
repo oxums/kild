@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -34,6 +35,7 @@ type Solve struct {
 	Insecure  bool     // plain-HTTP registry
 	Platforms []string
 	Emulates  string // the processor its steps are emulated for, "" when they are not
+	Syntax    string // the frontend the Dockerfile names itself, "" for none
 	// EmulatorHang is how long a step may be silent after its emulator crashed.
 	EmulatorHang time.Duration
 	BuildArgs    map[string]string
@@ -53,13 +55,29 @@ const maxProgress = 128 << 20
 // MountNamespace is what the names of a build's cache mounts begin with, ""
 // when nobody said whose build it is. BuildKit finds such a folder by its name
 // alone, so without it every project could read and change those of the others.
+// A build with a key of its own has folders of its own (D481).
 func MountNamespace(c *buildcachev1.CacheDescriptors) string {
-	if c.GetMountNamespace() == "" {
+	name := c.GetMountNamespace()
+	if k := c.GetOwnKey(); k != "" {
+		name += "\x00" + k
+	}
+	if name == "" {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(c.MountNamespace))
+	sum := sha256.Sum256([]byte(name))
 	return hex.EncodeToString(sum[:8])
 }
+
+// ownHost carries a build's own key into the key of every RUN step (D481): the
+// Dockerfile frontend puts the name of an extra host there, and not its address.
+// The steps see it in /etc/hosts, which is in no layer. Nothing can have a name
+// under .invalid (RFC 6761).
+func ownHost(key string) string { return "kild-cache-" + key + ".invalid=127.0.0.1" }
+
+var dockersSyntax = regexp.MustCompile(`^(\S+/)?docker/dockerfile(-upstream)?([:@]\S*)?$`)
+
+// knowsKey is false for a frontend that may not put ownHost into its steps.
+func knowsKey(syntax string) bool { return syntax == "" || dockersSyntax.MatchString(syntax) }
 
 // SolveResult is what buildctl reported.
 type SolveResult struct {
@@ -91,6 +109,9 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 	if ns := MountNamespace(s.Cache); ns != "" {
 		args = append(args, "--opt", "build-arg:BUILDKIT_CACHE_MOUNT_NS="+ns)
 	}
+	if k := s.Cache.GetOwnKey(); k != "" && slices.Contains(s.Frontend, "dockerfile.v0") {
+		args = append(args, "--opt", "add-hosts="+ownHost(k))
+	}
 	env := os.Environ()
 	for i, sec := range s.Secrets {
 		v := fmt.Sprintf("KILD_BUILD_SECRET_%d", i)
@@ -106,9 +127,14 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 	defer done()
 	env = append(env, cacheEnv...)
 	switch c := cache; {
-	case c.GetDisabled():
+	case c.GetDisabled() && c.OwnKey == "":
 		args = append(args, "--no-cache")
 	case c != nil:
+		if c.Fresh && !knowsKey(s.Syntax) {
+			args = append(args, "--no-cache")
+			emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{Stream: "stdout", Text: "The Dockerfile names a frontend of its own (" + s.Syntax +
+				"), which may not keep this service's cache apart. So every step runs now, and other services with the same steps take over the new result"}}})
+		}
 		for _, im := range c.Imports {
 			if a := cacheAttrs(im, "src"); a != "" {
 				args = append(args, "--import-cache", a)

@@ -46,6 +46,7 @@ import { StringList } from "./widgets/StringList";
 import { BytesSlider, RateSlider, Unit, UnitText, type Common } from "./widgets/units";
 import { Truncated } from "@/ui/tooltip";
 import type { PublishCheck } from "@/publishing/api";
+import { BuildCacheField } from "@/cache/BuildCacheField";
 import { CheckList } from "@/publishing/Checks";
 import type { PortContext } from "@/ports/logic";
 import { ReleaseField } from "@/release/ReleaseField";
@@ -109,6 +110,8 @@ export interface FormContext {
   streams?: boolean;
   /** Its environment: the domains widget reads the publishers there (D126). */
   envId?: string;
+  /** The builder chosen in this form, saved or not. */
+  builder?: unknown;
 }
 
 export function SchemaForm({ schema, value, onChange, onTest, readOnly, locked, showErrors, className, context, slots, focus, secretsSet }: SchemaFormProps) {
@@ -354,6 +357,8 @@ function SchemaField({
       </div>
     );
   }
+
+  if (spec.widget === "buildcache") return <BuildCacheField id={id} value={value} onChange={onChange} readOnly={readOnly} label={label} hint={hint} builder={context?.builder} resourceId={context?.resourceId} name={context?.name ?? "this service"} />;
 
   if (spec.widget === "domains")
     return (

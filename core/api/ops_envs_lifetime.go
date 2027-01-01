@@ -17,6 +17,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/envs"
 	"github.com/lu2000luk/kild/core/jobs"
@@ -654,7 +655,7 @@ func (s *Server) lifeDeleteJob(ctx context.Context, job *domain.Job) error {
 			return nil // core/previews deletes it after its own grace period
 		}
 		err := s.st.Tx(ctx, func(tx store.Tx) error {
-			for _, k := range []string{envs.RecordLifetime, envs.RecordSleep} {
+			for _, k := range []string{envs.RecordLifetime, envs.RecordSleep, deploy.RecordOwnCache} {
 				if err := tx.DeleteRecord(ctx, k, e.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 					return err
 				}

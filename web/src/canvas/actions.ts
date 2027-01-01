@@ -22,6 +22,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RefreshCwOff,
   RotateCcw,
   Rocket,
   Scan,
@@ -48,6 +49,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { registerActions, runAction, type Action, type ActionCtx } from "@/actions/registry";
+import { builds } from "@/cache/service";
 import { groupPartsShown, heldByGroup, isPart, showGroupParts } from "@/data/ha/parts";
 import { bindingOf } from "@/lib/binding";
 import { getSetting } from "@/settings/store";
@@ -88,6 +90,8 @@ const volumeInGroup = (c: ActionCtx) => heldByGroup(vol(c)?.owner, ops.view(env(
 const firstUrl = (c: ActionCtx) => cardLinks(res(c))[0]?.url;
 const noUrl = (c: ActionCtx) =>
   firstUrl(c) ? false : appliedDomainsOf(res(c)?.config?.domains).length ? "No applied public domain yet: apply the staged domain first" : "No public domain: add one in Settings › Networking";
+/** The ones of the targets that Kild builds. */
+const built = (c: ActionCtx) => c.targets.filter((id) => builds(ops.resourceOf(env(c), id)));
 const plural = (c: ActionCtx, one: string, many: string) => (c.targets.length > 1 ? many.replace("#", String(c.targets.length)) : one);
 
 /** Editing text or with text selected: leave ⌘C, ⌘V, ⌘A to the browser. */
@@ -243,6 +247,15 @@ const actions: Action[] = [
     shortcut: ["r"],
     disabled: needSome,
     run: (c) => ops.redeploy(env(c), c.targets),
+  },
+  {
+    id: "service.redeployFresh",
+    title: (c) => plural(c, "Redeploy without the cache", "Redeploy all # without the cache"),
+    keywords: ["no-cache", "build cache", "rebuild", "from scratch", "clean build"],
+    group: "Service",
+    icon: RefreshCwOff,
+    disabled: (c) => needSome(c) || (built(c).length ? false : "Kild builds none of this"),
+    run: (c) => ops.redeploy(env(c), c.targets, built(c)),
   },
   {
     id: "service.upload",

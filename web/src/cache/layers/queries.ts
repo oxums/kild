@@ -14,6 +14,7 @@ export const lk = {
   map: (project: string) => ["layers", "map", project] as const,
   layer: (cache: string, id: string) => ["layers", "layer", cache, id] as const,
   rules: (project: string) => ["layers", "rules", project] as const,
+  service: (id: string) => ["layers", "service", id] as const,
 };
 
 export const useLayerMap = (project: string) => useQuery({ queryKey: lk.map(project), queryFn: () => layersApi.map(project || undefined), placeholderData: keepPreviousData, staleTime: 5000 });

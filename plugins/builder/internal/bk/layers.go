@@ -75,11 +75,17 @@ func (l *ledger) write(dir string) error {
 
 // add joins what BuildKit has now to the services, with a build that just ended.
 func (l *ledger) add(records []layers.Record, ended *layers.Build, running []layers.Build, now time.Time, keepUses int) {
-	known := make(map[string][]layers.Use, len(l.Records))
+	known, mixed := make(map[string][]layers.Use, len(l.Records)), map[string]bool{}
 	for _, r := range l.Records {
 		if len(r.Owners) > 0 {
 			known[r.ID] = r.Owners
 		}
+		if r.Mixed {
+			mixed[r.ID] = true
+		}
+	}
+	for i := range records {
+		records[i].Mixed = mixed[records[i].ID]
 	}
 	if ended != nil {
 		l.Builds = append(l.Builds, *ended)
@@ -96,11 +102,27 @@ func (b *Builder) update(ctx context.Context, t Tools, dir string, ended *layers
 		return ledger{}, err
 	}
 	defer unlock()
-	l := readLedger(dir)
+	l, lost := readLedger(dir), marks(dir, false)
+	for _, m := range lost { // of a Kild that ended in the middle of a build, which used layers all the same
+		if gone, ok := readMark(m); ok {
+			gone.End, gone.Unread = time.Now(), true
+			l.Builds = append(l.Builds, gone)
+		}
+	}
+	save := func() error {
+		if err := l.write(dir); err != nil {
+			return err
+		}
+		for _, m := range lost {
+			_ = os.Remove(m)
+		}
+		return nil
+	}
 	others := func() []layers.Build { // the mark of ended is still there, so that no other build's update misses it
 		return slices.DeleteFunc(runningBuilds(dir), func(r layers.Build) bool { return ended != nil && r.ID == ended.ID })
 	}
 	if ended != nil {
+		ended.Done = ended.End
 		ended.End = ended.End.Add(releaseLimit) // unless the list says that it was sooner
 	}
 	alone := ended != nil && len(others()) == 0
@@ -110,8 +132,9 @@ func (b *Builder) update(ctx context.Context, t Tools, dir string, ended *layers
 		now = time.Now() // before the list: a build that starts now is not in it
 		if records, err = diskUsage(ctx, t); err != nil {
 			if ended != nil { // so that the layers it used are not taken for another's later
+				ended.Unread = true
 				l.Builds = append(l.Builds, *ended)
-				_ = l.write(dir)
+				_ = save()
 			}
 			return l, err
 		}
@@ -124,8 +147,8 @@ func (b *Builder) update(ctx context.Context, t Tools, dir string, ended *layers
 		}
 		time.Sleep(releasePoll)
 	}
-	l.add(records, ended, others(), now, max(1, b.Conf().LayerServices))
-	return l, l.write(dir)
+	l.add(records, ended, others(), now, max(2, b.Conf().LayerServices)) // with one a shared layer would look like one of its own
+	return l, save()
 }
 
 func diskUsage(ctx context.Context, t Tools) ([]layers.Record, error) {
@@ -171,28 +194,67 @@ func parseUsage(out []byte) ([]layers.Record, error) {
 
 // runningBuilds are the builds on the shared daemon now (see inflight).
 func runningBuilds(work string) (out []layers.Build) {
-	dir := filepath.Join(work, "inflight")
-	es, _ := os.ReadDir(dir)
-	for _, e := range es {
-		if pid, _ := strconv.Atoi(strings.SplitN(e.Name(), "-", 2)[0]); pid != os.Getpid() && !processAlive(pid) {
-			continue
-		}
-		var b layers.Build
-		if raw, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && json.Unmarshal(raw, &b) == nil {
+	for _, m := range marks(work, true) {
+		if b, ok := readMark(m); ok {
 			out = append(out, b)
 		}
 	}
 	return out
 }
 
-// remember marks a build's layers as its own. The daemon still runs, and the
-// build's own time is over, so this has one of its own.
-func (b *Builder) remember(t Tools, ended layers.Build) {
+func readMark(file string) (b layers.Build, ok bool) {
+	raw, err := os.ReadFile(file)
+	return b, err == nil && json.Unmarshal(raw, &b) == nil
+}
+
+// remember marks a build's layers as its own, and deletes what its service left
+// behind (D481). The daemon still runs, and the build's own time is over, so
+// this has one of its own.
+func (b *Builder) remember(t Tools, ended layers.Build, dropBefore string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(max(1, b.Conf().LayerListSeconds))*time.Second)
 	defer cancel()
-	if _, err := b.update(ctx, t, t.State, &ended); err != nil {
+	l, err := b.update(ctx, t, t.State, &ended)
+	if err != nil {
 		b.Env.Logger.Warn("could not read the build cache after a build, so its layers show as shared", "build", ended.ID, "err", err)
+		return
 	}
+	if b.Conf().BuildkitAddress != "" {
+		return // not Kild's
+	}
+	if slices.ContainsFunc(runningBuilds(t.State), func(r layers.Build) bool { return r.ID != ended.ID }) {
+		return // it may have found one of these a moment ago, and nothing says so before it ends: the next build deletes them
+	}
+	kinds, _ := layers.NewTable(nil)
+	stale := layers.NewSet("", l.Records, kinds, l.Read).Stale(&ended, dropBefore)
+	for part := range slices.Chunk(stale, pruneAtOnce) {
+		ids := make([]string, len(part))
+		for i, l := range part {
+			ids[i] = l.ID
+		}
+		if _, err = prune(ctx, t, ids); err != nil {
+			break
+		}
+	}
+	if len(stale) > 0 {
+		b.Env.Logger.Info("deleted layers that only this service had, and ignores now", "build", ended.ID, "layers", len(stale), "err", err)
+		if _, err := b.update(ctx, t, t.State, nil); err != nil {
+			b.Env.Logger.Warn("could not read the build cache after deleting from it", "build", ended.ID, "err", err)
+		}
+	}
+}
+
+// pruneAtOnce keeps the command line of buildctl short.
+const pruneAtOnce = 200
+
+// prune deletes records by their ids, what stands on one before it.
+func prune(ctx context.Context, t Tools, ids []string) ([]layers.Record, error) {
+	args := []string{"prune", "--all", "--format", "{{json .}}"} // all: BuildKit's own records too, when they are named
+	for _, id := range ids {
+		args = append(args, "--filter", "id=="+id)
+	}
+	out, failed := buildctl(ctx, t, args...)
+	gone, err := parseUsage(out)
+	return gone, cmp.Or(failed, err)
 }
 
 // ---- the policy ----
@@ -451,9 +513,9 @@ func sendCache(stream *connect.ServerStream[builderv1.ReadCachesResponse], info 
 		out := make([]*builderv1.CacheLayer, len(part))
 		for i, r := range part {
 			out[i] = &builderv1.CacheLayer{Id: r.ID, Parents: r.Parents, SizeBytes: r.Size, CreatedMs: ms(r.Created), LastUsedMs: ms(r.LastUsed),
-				Uses: uint32(max(0, r.Uses)), InUse: r.InUse, Type: r.Type, Description: r.Description} //nolint:gosec // a count
+				Uses: uint32(max(0, r.Uses)), InUse: r.InUse, Type: r.Type, Description: r.Description, MaybeShared: r.Mixed} //nolint:gosec // a count
 			for _, u := range r.Owners {
-				out[i].UsedBy = append(out[i].UsedBy, &builderv1.CacheUse{Owner: string(u.Owner), BuildId: u.Build, AtMs: ms(u.At)})
+				out[i].UsedBy = append(out[i].UsedBy, &builderv1.CacheUse{Owner: string(u.Owner), BuildId: u.Build, AtMs: ms(u.At), OwnKey: u.Key})
 			}
 		}
 		if err := stream.Send(&builderv1.ReadCachesResponse{Part: &builderv1.ReadCachesResponse_Layers{Layers: &builderv1.CacheLayers{Layers: out}}}); err != nil {
@@ -509,19 +571,14 @@ func (b *Builder) PruneCache(ctx context.Context, req *connect.Request[builderv1
 		}
 		defer stop()
 	}
-	args := []string{"prune", "--all", "--format", "{{json .}}"} // all: BuildKit's own records too, when they are named
-	for _, id := range r.Ids {
-		args = append(args, "--filter", "id=="+id)
-	}
-	out, failed := buildctl(ctx, t, args...)
-	gone, err := parseUsage(out)
+	gone, failed := prune(ctx, t, r.Ids)
 	// Without the caller's time, which may be what ran out: the list says what is left.
 	after, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(max(1, c.LayerListSeconds))*time.Second)
 	defer cancel()
 	if _, err := b.update(after, t, dir, nil); err != nil {
 		b.Env.Logger.Warn("could not read the build cache after deleting from it", "cache", r.Cache, "err", err)
 	}
-	if failed = cmp.Or(failed, err); failed != nil {
+	if failed != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("BuildKit did not delete all of the layers: %w. Its log: %s", failed, filepath.Join(dir, "buildkitd.log")))
 	}
 	res := &builderv1.PruneCacheResponse{}

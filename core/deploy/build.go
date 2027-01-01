@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/lu2000luk/kild/core/buildnodes"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/fixes"
 	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
@@ -134,6 +136,13 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	if cid := snap.Bindings[KindCache]; cid != "" {
 		req.Cache = e.cacheFor(ctx, cid, d, snap)
 	}
+	var own OwnCache
+	_, forge := e.builds(id)
+	if forge == "" { // on the machines of a forge there is no cache of Kild's (owncache.go)
+		if own, err = e.ownCache(ctx, d, snap, req); err != nil {
+			return "", err
+		}
+	}
 	secrets := req.Secrets                      // of the service. Those of the server's own caches never leave it
 	e.addToolCaches(ctx, d, snap, req, timeout) // Turborepo, Bazel and other tools' caches (toolcache_seam.go, D206)
 
@@ -152,6 +161,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	stats := BuildStats{DeploymentID: d.ID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, ProjectID: snap.ProjectID, CacheInstance: snap.Bindings[KindCache], Started: time.Now(),
 		Branch: snap.Git.Branch, Commit: snap.CommitSha, Architecture: archOf(snap)}
 	names := map[string]string{}
+	stale := "" // why an old cache may be to blame, when the log looks like it
 	run := func(b builderv1connect.BuilderServiceClient) error {
 		stream, err := b.Build(ctx, connect.NewRequest(req))
 		if err != nil {
@@ -168,6 +178,9 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 				e.logs(d.ResourceID, d.ID, "build", logmark.Step(ev.StepStarted.Name))
 			case *builderv1.BuildResponse_Log:
 				e.logs(d.ResourceID, d.ID, "build", strings.Split(strings.TrimRight(ev.Log.Text, "\n"), "\n")...)
+				if stale == "" {
+					stale = fixes.StaleCache(ev.Log.Text)
+				}
 			case *builderv1.BuildResponse_StepFinished:
 				stats.finished(names[ev.StepFinished.StepId], ev.StepFinished, ended)
 				if ev.StepFinished.Error != "" {
@@ -199,7 +212,11 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		_, ferr := e.fail(ctx, d, domain.DeployFailed, err.Error())
 		return "", ferr
 	case err != nil:
-		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: "+connectMsg(err)+e.baseArchs(ctx, snap, connectMsg(err))+snap.hint)
+		note := ""
+		if stale = cmp.Or(stale, fixes.StaleCache(connectMsg(err))); stale != "" && forge == "" && own.Used() && !req.Cache.GetDisabled() {
+			note = fixes.StaleNote(stale)
+		}
+		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: "+connectMsg(err)+e.baseArchs(ctx, snap, connectMsg(err))+snap.hint+note)
 		return "", ferr
 	case result.GetSkipped():
 		// Nothing to deploy on purpose (b/gh: the workflow run failed): Skipped, not Failed.
@@ -218,6 +235,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	if result.Digest != "" && !strings.Contains(img, "@") {
 		img += "@" + result.Digest
 	}
+	e.builtFresh(ctx, d, snap, own, img)
 	if result.ExternalUrl != "" {
 		e.logs(d.ResourceID, d.ID, "build", "Built elsewhere: "+result.ExternalUrl)
 	}
@@ -273,6 +291,7 @@ func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder st
 		}
 		req.Cache.MountNamespace = in.Project + "/" + in.Environment + "/" + in.Service
 	}
+	e.noCacheFor(in, req)
 	if in.Project != "" { // the resolver finds the workspace too, but goes on without it when it cannot
 		p, err := e.st.GetProject(ctx, in.Project)
 		if err != nil {

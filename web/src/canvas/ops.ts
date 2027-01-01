@@ -6,6 +6,7 @@ import { api, ApiError, type NewServiceInput, type ResourcePatch } from "@/api/a
 import { qk } from "@/api/queries";
 import type { Changeset, EnvironmentView, ID, Icon, Impact, Resource, Volume } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { askCache } from "@/cache/service";
 import { heldByGroup } from "@/data/ha/parts";
 import { applyStaged, errorText, restoreView } from "@/panel/ops";
 import { bytes } from "@/lib/format";
@@ -428,11 +429,14 @@ export function flushPositions() {
 
 // ---- runtime operations (not staged: they don't change the environment's spec) ----
 
-export function redeploy(envId: ID, ids: ID[]) {
+/** `without`: the ones to build without the cache; not given, a failed build asks. */
+export async function redeploy(envId: ID, ids: ID[], without?: ID[]) {
+  const fresh = without ?? (await askCache(envId, ids));
+  if (!fresh) return;
   const list = names(envId, ids);
-  return toast.promise(Promise.all(ids.map((id) => api.redeploy(id))), {
+  return toast.promise(Promise.all(ids.map((id) => api.redeploy(id, fresh.includes(id)))), {
     loading: ids.length === 1 ? `Redeploying ${list[0]}…` : `Redeploying ${ids.length} services…`,
-    success: ids.length === 1 ? `${list[0]} is redeploying` : `${ids.length} services are redeploying`,
+    success: ids.length === 1 ? `${list[0]} is redeploying${fresh.length ? " without the cache" : ""}` : `${ids.length} services are redeploying`,
     error: ids.length === 1 ? `Couldn't redeploy ${list[0]}` : "Couldn't redeploy",
   });
 }

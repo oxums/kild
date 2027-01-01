@@ -294,6 +294,13 @@ func (f *frontend) Prepare(ctx context.Context, b *bk.Builder, j *bk.Job) ([]str
 	for k, v := range r.BuildArgs {
 		r.Secrets = append(r.Secrets, &builderv1.SecretMount{Id: k, Value: v})
 	}
+	// Its frontend gives every secret of the plan to every step, so one more name
+	// is a key of its own for all of them (D481). The steps see that variable.
+	if k := r.GetCache().GetOwnKey(); k != "" {
+		name := "KILD_CACHE_" + strings.ToUpper(k)
+		envs = append(envs, name+"=1")
+		r.Secrets = append(r.Secrets, &builderv1.SecretMount{Id: name, Value: "1"})
+	}
 	sort.Strings(envs)
 	for _, e := range envs {
 		extra = append(extra, "--env", e)

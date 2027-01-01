@@ -20,6 +20,10 @@ type Record struct {
 	Type        string    `json:"recordType"`
 	Description string    `json:"description,omitempty"`
 	Owners      []Use     `json:"owners,omitempty"`
+	// Mixed: somebody else may have used it too, and nothing says so for sure:
+	// builds of several services ran at that time, or one took over what stands on
+	// it. It stays so for good.
+	Mixed bool `json:"mixed,omitempty"`
 }
 
 // Use is a service that used a record, and its last build that did.
@@ -27,6 +31,37 @@ type Use struct {
 	Owner Owner     `json:"owner"`
 	Build string    `json:"build"`
 	At    time.Time `json:"at"`
+	Key   string    `json:"key,omitempty"`  // the key of its own that the build had (D481)
+	Open  bool      `json:"open,omitempty"` // Build.Open
+}
+
+// OnlyOf reports whether nobody but the owners that are says may have used the
+// record: what somebody used without being known for it is never theirs alone.
+func (r *Record) OnlyOf(is func(Owner) bool) bool {
+	if r.Mixed || len(r.Owners) == 0 || slices.ContainsFunc(r.Owners, func(u Use) bool { return !is(u.Owner) }) {
+		return false
+	}
+	return !slices.ContainsFunc([]time.Time{r.LastUsed, r.Created}, func(t time.Time) bool {
+		return !slices.ContainsFunc(r.Owners, func(u Use) bool { return !t.After(u.At) })
+	})
+}
+
+// IsRun: a command made it, or it is a folder one mounts. A key of its own
+// changes only these: what COPY and FROM make is found by its content.
+func (r *Record) IsRun() bool { return fromExec.MatchString(r.Description) }
+
+// Stale are the layers that b and the builds after it have no use for, in
+// BuildKit's order: only its service used them, before b began, and last with
+// another key, which is not greater than before. So a build that began with an
+// older key, or before the cache was shared again, leaves those of a newer one.
+func (s *Set) Stale(b *Build, before string) []*Layer {
+	if b.Owner == "" || before == "" {
+		return nil
+	}
+	return s.Plan(&Policy{}, false, func(l *Layer) bool {
+		return l.Kind != Own && !l.Busy && l.OnlyOf(func(o Owner) bool { return o == b.Owner }) &&
+			l.Owners[0].Key != b.Key && l.Owners[0].Key <= before && l.Owners[0].At.Before(b.Start)
+	}).Go
 }
 
 // Owner is what a build was for: "project/environment/service", with "/p" for a preview.

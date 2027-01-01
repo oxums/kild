@@ -14,14 +14,14 @@ var archProp = x{"x-kild-impact": "deploy", "type": "string", "title": "Architec
 		opt("riscv64", "RISC-V 64", "Emulated on most servers.", "", "warn"),
 	}, "help": "Another architecture than the server's is built for that platform and runs on a node that has it. Without one it runs under emulation (QEMU) on a machine where that is on (Settings → Nodes, the machine, Processors), several times slower, and is labelled \"emulated\"."}}
 
-func withArch(raw json.RawMessage) json.RawMessage {
+func withProp(raw json.RawMessage, name string, prop x) json.RawMessage {
 	var sc map[string]any
 	if err := json.Unmarshal(raw, &sc); err != nil {
 		panic(err)
 	}
 	props, _ := sc["properties"].(map[string]any)
-	props["architecture"] = archProp
+	props[name] = prop
 	return mustJSON(sc)
 }
 
-func init() { serviceSchema = withArch(serviceSchema) }
+func init() { serviceSchema = withProp(serviceSchema, "architecture", archProp) }

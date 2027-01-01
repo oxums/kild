@@ -245,9 +245,9 @@ func readCaches(ctx context.Context, b builderv1connect.BuilderServiceClient, ki
 			out = append(out, &layerSet{id: nodes.ServerID + ":" + i.Id, name: name, info: i, b: b})
 		}
 		for _, l := range st.Msg().GetLayers().GetLayers() {
-			r := layers.Record{ID: l.Id, Parents: l.Parents, Size: l.SizeBytes, Created: layerTime(l.CreatedMs), LastUsed: layerTime(l.LastUsedMs), Uses: int(l.Uses), InUse: l.InUse, Type: l.Type, Description: l.Description}
+			r := layers.Record{ID: l.Id, Parents: l.Parents, Size: l.SizeBytes, Created: layerTime(l.CreatedMs), LastUsed: layerTime(l.LastUsedMs), Uses: int(l.Uses), InUse: l.InUse, Type: l.Type, Description: l.Description, Mixed: l.MaybeShared}
 			for _, u := range l.UsedBy {
-				r.Owners = append(r.Owners, layers.Use{Owner: layers.Owner(u.Owner), Build: u.BuildId, At: layerTime(u.AtMs)})
+				r.Owners = append(r.Owners, layers.Use{Owner: layers.Owner(u.Owner), Build: u.BuildId, At: layerTime(u.AtMs), Key: u.OwnKey})
 			}
 			records = append(records, r)
 		}
@@ -347,16 +347,22 @@ func (s *Server) rulesAt(cfg *config.Resolver, ref config.Ref) ([]layers.Rule, m
 	return rules, limits
 }
 
+// cacheOwner is deploy.CacheOwner.
+func (s *Server) cacheOwner(ctx context.Context, project, environment, service string) string {
+	if project == "" {
+		return ""
+	}
+	preview := false
+	if environment != "" {
+		_, err := previews.Get(ctx, s.st, environment)
+		preview = err == nil
+	}
+	return string(layers.NewOwner(project, environment, service, preview))
+}
+
 // layerBuild is deploy.LayerCache.
 func (s *Server) layerBuild(ctx context.Context, project, environment, service string, req *builderv1.BuildRequest) (ended func()) {
-	if project != "" {
-		preview := false
-		if environment != "" {
-			_, err := previews.Get(ctx, s.st, environment)
-			preview = err == nil
-		}
-		req.CacheOwner = string(layers.NewOwner(project, environment, service, preview))
-	}
+	req.CacheOwner = s.cacheOwner(ctx, project, environment, service)
 	req.CachePolicy = s.buildkitPolicy(ctx)
 	s.layersChanged(ctx, true)
 	return func() {
@@ -403,9 +409,16 @@ type layerEyes struct {
 	p        *auth.Principal
 	admin    bool
 	projects map[string]*domain.Project
-	services map[string]string       // project/resource → name
-	only     string                  // one project
-	roles    map[string]domain.Roles // of those who are no admins, by workspace and project
+	services map[string]string                     // project/resource → name
+	only     string                                // one project
+	roles    map[string]domain.Roles               // of those who are no admins, by workspace and project
+	own      map[string]map[string]deploy.OwnCache // services with a cache of their own, by environment (D481)
+}
+
+// ignores reports whether the next builds of the service make a layer again
+// that it used: what FROM and COPY made is found by its content, by everybody.
+func (e *layerEyes) ignores(l *layers.Layer, u layers.Use) bool {
+	return l.IsRun() && u.Key != e.own[u.Owner.Environment()][u.Owner.Service()].Key
 }
 
 // may is authz.Can for a project, without a query for each.
@@ -429,6 +442,9 @@ func (s *Server) layerEyes(ctx context.Context, only string) (*layerEyes, error)
 			return nil, err
 		}
 		e.projects[only] = pr
+	}
+	if e.own, err = deploy.AllOwnCaches(ctx, s.st); err != nil {
+		return nil, err
 	}
 	f := store.ProjectFilter{UserID: p.User.ID}
 	if e.admin {
@@ -580,6 +596,7 @@ type LayerUser struct {
 	Preview       bool   `json:"preview,omitempty"`
 	UsedAt        string `json:"usedAt" format:"date-time"`
 	DeploymentID  string `json:"deploymentId,omitempty" doc:"Its last build that used the layer."`
+	Ignored       bool   `json:"ignored,omitempty" doc:"Its next builds do not use the layer: its cache was cleared, or it was deployed without."`
 }
 
 // Layer is one record of BuildKit's cache.
@@ -640,7 +657,7 @@ func (e *layerEyes) view(c *layerSet, p *layers.Policy, l *layers.Layer, v layer
 		if !strings.HasPrefix(dep, "dep_") {
 			dep = ""
 		}
-		out.Users = append(out.Users, LayerUser{ProjectID: o.Project(), Project: e.project(o.Project()), EnvironmentID: o.Environment(), ServiceID: o.Service(), Service: e.service(o), Preview: o.Preview(), UsedAt: rfc(u.At), DeploymentID: dep})
+		out.Users = append(out.Users, LayerUser{ProjectID: o.Project(), Project: e.project(o.Project()), EnvironmentID: o.Environment(), ServiceID: o.Service(), Service: e.service(o), Preview: o.Preview(), UsedAt: rfc(u.At), DeploymentID: dep, Ignored: e.ignores(l, u)})
 	}
 	switch {
 	case out.Pinned:
@@ -947,6 +964,7 @@ func (s *Server) registerLayers() {
 			return &struct{ Body LayerDetail }{*d}, nil
 		})
 	s.registerLayerServices()
+	s.registerServiceCache()
 	s.registerLayerCleaning()
 }
 

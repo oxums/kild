@@ -140,6 +140,7 @@ func (f *frontend) Prepare(_ context.Context, _ *bk.Builder, j *bk.Job) ([]strin
 	plan.Builder, plan.DockerfilePath = ID, rel
 	j.Mounts = Mounts(string(b))
 	j.Recipe, j.System = Recipe(string(b), j.Req.BuildArgs)
+	j.Syntax = Syntax(string(b), j.Req.BuildArgs)
 	j.Log("Dockerfile " + rel)
 	if j.Emulates != "" && compilesDotnet(string(b), j.Req.BuildArgs) {
 		j.Log(bk.DotnetWarning(j.Emulates))
@@ -166,12 +167,37 @@ func (f *frontend) inline(j *bk.Job, text string) ([]string, *builderv1.Plan, er
 	plan.Builder, plan.DockerfilePath = ID, ""
 	j.Mounts = Mounts(text)
 	j.Recipe, j.System = Recipe(text, j.Req.BuildArgs)
+	j.Syntax = Syntax(text, j.Req.BuildArgs)
 	j.Log("inline Dockerfile (the service's Build settings)")
 	if j.Emulates != "" && compilesDotnet(text, j.Req.BuildArgs) {
 		j.Log(bk.DotnetWarning(j.Emulates))
 	}
 	return []string{"--frontend", "dockerfile.v0", "--local", "context=" + j.Checkout.Root,
 		"--local", "dockerfile=" + dir, "--opt", "filename=Dockerfile"}, plan, nil
+}
+
+var (
+	syntaxRe    = regexp.MustCompile(`(?i)^(?:#|//)\s*syntax\s*=\s*(\S+)`)
+	directiveRe = regexp.MustCompile(`^(?:#|//)\s*[A-Za-z][A-Za-z0-9]*\s*=`)
+)
+
+// Syntax is the image of the frontend a build asks for itself: the build
+// argument BUILDKIT_SYNTAX, or "# syntax=" before the first line that is
+// neither empty nor such a directive. "" for none.
+func Syntax(text string, buildArgs map[string]string) string {
+	if s := strings.TrimSpace(buildArgs["BUILDKIT_SYNTAX"]); s != "" {
+		return s
+	}
+	for l := range strings.Lines(strings.TrimPrefix(text, "\ufeff")) {
+		l = strings.TrimSpace(l)
+		if m := syntaxRe.FindStringSubmatch(l); m != nil {
+			return m[1]
+		}
+		if l != "" && !strings.HasPrefix(l, "#!") && !directiveRe.MatchString(l) {
+			break
+		}
+	}
+	return ""
 }
 
 // Parse reads what a plan shows from a Dockerfile: one step per instruction,

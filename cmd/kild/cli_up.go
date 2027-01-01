@@ -355,10 +355,11 @@ An interrupted upload resumes when you run the same command again.`,
 	_ = up.RegisterFlagCompletionFunc("service", completeServices)
 	root.AddCommand(cli(clientFlags(up)))
 
+	var noCache bool
 	redeploy := &cobra.Command{
 		Use:               "redeploy [service]",
 		Short:             "Deploy the service's current revision again and follow it",
-		Example:           "  kild redeploy\n  kild redeploy api --detach",
+		Example:           "  kild redeploy\n  kild redeploy api --detach\n  kild redeploy api --no-cache",
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeServices,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -366,8 +367,12 @@ An interrupted upload resumes when you run the same command again.`,
 			if err != nil {
 				return err
 			}
+			q := url.Values{}
+			if noCache {
+				q.Set("noCache", "true")
+			}
 			var d apiDeployment
-			if err := s.c.do(cmd.Context(), http.MethodPost, "/v1/resources/"+url.PathEscape(s.id)+"/redeploy", nil, nil, &d); err != nil {
+			if err := s.c.do(cmd.Context(), http.MethodPost, "/v1/resources/"+url.PathEscape(s.id)+"/redeploy", q, nil, &d); err != nil {
 				return err
 			}
 			if detach {
@@ -376,6 +381,7 @@ An interrupted upload resumes when you run the same command again.`,
 			return follow(cmd.Context(), s, d, poll)
 		},
 	}
+	redeploy.Flags().BoolVar(&noCache, "no-cache", false, "build without what is in the build cache; other services keep theirs")
 	redeploy.Flags().BoolVar(&detach, "detach", false, "don't follow the deployment")
 	redeploy.Flags().DurationVar(&poll, "poll-interval", time.Second, "how often to check the deployment's state; env KILD_POLL_INTERVAL")
 	root.AddCommand(cli(clientFlags(redeploy)))

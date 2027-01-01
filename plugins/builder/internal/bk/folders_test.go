@@ -75,6 +75,10 @@ func TestKeeper(t *testing.T) {
 			t.Errorf("%s: folders are filled", name)
 		}
 	}
+	// A build machine hears "disabled" with a key, for agents that know no keys (D481).
+	if own := b.keeper(job(func(j *Job) { j.Req.Cache.Disabled, j.Req.Cache.OwnKey = true, "k1" })); own == nil || len(own.all) != 2 || own.ns == k.ns {
+		t.Errorf("a service with a key of its own on a build machine: %+v", own)
+	}
 
 	k.see([]layers.Record{{Description: `cached mount /root/.npm from exec /bin/sh -c npm ci with id "` + k.ns + `/npm"`, Size: 1 << 20}, {Description: `cached mount /app/.next/cache with id "other/app/.next/cache"`, Size: 1 << 20}})
 	npm, next := k.all[0], k.all[1]

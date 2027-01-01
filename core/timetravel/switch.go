@@ -949,6 +949,9 @@ func (m *Manager) opening(ctx context.Context, r *run) error {
 					return errGivenUp
 				}
 				cur.Step, cur.IntoName = StepStart, name
+				if err := deploy.CopyOwnCaches(ctx, tx, r.EnvironmentID, r.Into, r.Work.IDs); err != nil { // D481
+					return err
+				}
 				return m.saveRun(ctx, tx, cur)
 			})
 			if !errors.Is(err, store.ErrConflict) || i > 20 {

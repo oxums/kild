@@ -25,6 +25,11 @@ type resourceIn struct {
 	ID string `path:"id" doc:"Resource id."`
 }
 
+type redeployIn struct {
+	ID      string `path:"id" doc:"Resource id."`
+	NoCache bool   `query:"noCache" doc:"Build without what is in the build cache. Refused (422 no_build) where Kild builds nothing."`
+}
+
 // resource loads a resource's environment, checks act, and returns the head resource.
 func (s *Server) resource(ctx context.Context, p *auth.Principal, act authz.Action, id string) (*domain.Environment, *domain.Project, *domain.Revision, *domain.Resource, error) {
 	envID, err := s.index.env(ctx, id)
@@ -185,8 +190,9 @@ func (s *Server) registerDeploy() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "redeploy-resource", Method: http.MethodPost, Path: "/v1/resources/{id}/redeploy", Tags: tags,
-		Summary: "Deploy the current revision of a resource again", DefaultStatus: http.StatusCreated},
-		func(ctx context.Context, in *resourceIn) (*struct{ Body DeploymentView }, error) {
+		Summary: "Deploy the current revision of a resource again", DefaultStatus: http.StatusCreated,
+		Description: "With noCache it is built without what is in the build cache, and its later builds ignore that too (share-build-cache takes this back). Nothing changes for other services."},
+		func(ctx context.Context, in *redeployIn) (*struct{ Body DeploymentView }, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
@@ -198,12 +204,15 @@ func (s *Server) registerDeploy() {
 			if !deployable(r.Kind) {
 				return nil, s.fail(fmt.Errorf("%w: a %s is not deployed", store.ErrInvalid, r.Kind))
 			}
+			if err := s.noCacheFits(r, in.NoCache); err != nil {
+				return nil, err
+			}
 			var d *domain.Deployment
 			err = s.st.Tx(ctx, func(tx store.Tx) error {
 				if err := s.haBusy(ctx, tx, r, in.ID, false); err != nil { // D360
 					return err
 				}
-				d, err = s.createDeployment(ctx, tx, e, head.Number, head.Document, in.ID, "Redeploy")
+				d, err = s.deployRequest(ctx, tx, deploy.Request{Env: e, Doc: head.Document, Revision: head.Number, Resource: in.ID, Title: "Redeploy", NoCache: in.NoCache})
 				return err
 			})
 			if err != nil {

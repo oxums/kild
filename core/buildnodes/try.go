@@ -235,12 +235,20 @@ func (t *try) request(ctx context.Context) (*builderv1.BuildRequest, build.Limit
 	if j.src != nil {
 		src.Kind = &builderv1.Source_Archive{Archive: &builderv1.ArchiveSource{Digest: j.src.digest, Checkout: j.src.checkout}}
 	}
+	cache := from.GetCache()
+	mounts := cache.GetMountNamespace()
+	if k := cache.GetOwnKey(); k != "" { // so an agent that does not know own_key keeps its cache mounts apart too
+		mounts += "\x00" + k
+	}
 	r := &builderv1.BuildRequest{
 		BuildId: j.Deployment + "." + rand.Text(), Source: src, BuildArgs: from.BuildArgs, Options: from.Options,
 		Platforms: []string{"linux/" + j.arch()}, ImageRef: from.ImageRef,
 		Resources: &builderv1.BuildResources{TimeoutMs: from.GetResources().GetTimeoutMs(), CpuMillis: uint32(limits.CPU.Value), MemoryBytes: limits.Memory.Value}, //nolint:gosec // bounded by config
-		// Only what tells the cache mounts of one service from those of another.
-		Cache: &buildcachev1.CacheDescriptors{Disabled: from.GetCache().GetDisabled(), MountNamespace: from.GetCache().GetMountNamespace()},
+		// Only what tells the layers and cache mounts of one service from those of
+		// another. An agent that does not know own_key yet builds without a cache.
+		Cache: &buildcachev1.CacheDescriptors{Disabled: cache.GetDisabled() || cache.GetOwnKey() != "", MountNamespace: mounts,
+			OwnKey: cache.GetOwnKey(), Fresh: cache.GetFresh(), DropBefore: cache.GetDropBefore()},
+		CacheOwner: from.CacheOwner,
 	}
 	for _, s := range from.Secrets {
 		r.Secrets = append(r.Secrets, &builderv1.SecretMount{Id: s.Id, Value: s.Value})

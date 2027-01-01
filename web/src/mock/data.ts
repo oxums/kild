@@ -209,7 +209,7 @@ export function seed(now = Date.now()): MockState {
         id: "res_digest", environmentId: "env_sq", kind: "service", name: "Digest", icon: { kind: "emoji", value: "⏰" },
         source: { repo: "github.com/example/side-quest-bot", branch: "main" }, internalHost: "digest.internal", position: { x: 380, y: 0 },
         config: { ...defaultsOf(serviceSchema), repo: "github.com/example/side-quest-bot", branch: "main", startCommand: "bun run digest", cronSchedule: "*/2 * * * *" },
-        status: { state: "active", deploymentId: "dep_digest_1", since: iso(day) },
+        status: { state: "active", deploymentId: "dep_digest_1", message: "Latest deployment failed; still serving the previous one", since: iso(day), lastDeployFailed: true, failedDeploymentId: "dep_digest_2" },
       }),
       // Public TCP ports whose app doesn't listen: one still loads its world, one only listens on 127.0.0.1 (testPort in ./api.ts says the same).
       svc({
@@ -281,6 +281,8 @@ export function seed(now = Date.now()): MockState {
     dep({ id: "dep_worker_1", environmentId: "env_staging", resourceId: "res_worker", state: "removed", title: "feat: Queue consumer", finishedAt: iso(31 * min) }, 2 * day, 35),
     dep({ id: "dep_bot_1", environmentId: "env_sq", resourceId: "res_bot", state: "active", title: "Initial commit", finishedAt: iso(2 * day) }, 2 * day, 22),
     dep({ id: "dep_pumpkin_1", environmentId: "env_sq", resourceId: "res_pumpkin", state: "crashed", revision: 1, attempt: 3, commitSha: undefined, message: ILLEGAL, title: "Deploy ghcr.io/example/pumpkin:1.21", imageDigest: "sha256:9be2…41c7", architecture: "amd64", finishedAt: iso(12 * min) }, 13 * min),
+    dep({ id: "dep_digest_2", environmentId: "env_sq", resourceId: "res_digest", state: "failed", revision: 3, title: "feat: Charts in the digest", finishedAt: iso(50 * min),
+      message: 'Build failed: process "/bin/sh -c apt-get install -y ffmpeg ca-certificates" did not complete successfully: exit code: 100. An old build cache can cause this: apt looks for packages that are no longer there' }, 51 * min, 33),
     dep({ id: "dep_digest_1", environmentId: "env_sq", resourceId: "res_digest", state: "active", title: "feat: Daily digest job", finishedAt: iso(day) }, day, 18),
     ...vmDeployments(dep, iso),
     dep({ id: "dep_bot_0", environmentId: "env_sq", resourceId: "res_bot", state: "failed", revision: 1, title: "feat: Bundle the emoji set", finishedAt: iso(3 * day),

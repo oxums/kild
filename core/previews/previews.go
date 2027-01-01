@@ -545,6 +545,9 @@ func (m *Manager) create(ctx context.Context, src string, b base, ev *sourcev1.S
 		if err := copyPositions(ctx, tx, b.project.ID, ids); err != nil {
 			return err
 		}
+		if err := deploy.CopyOwnCaches(ctx, tx, b.env.ID, e.ID, ids); err != nil { // D481
+			return err
+		}
 		if err := save(ctx, tx, p); err != nil {
 			return err
 		}
@@ -854,6 +857,9 @@ func (m *Manager) deleteJob(ctx context.Context, job *domain.Job) error {
 	_ = m.postComment(ctx, p, nil, nil) // the final word: removed; it logs its own failure
 	err = m.o.Store.Tx(ctx, func(tx store.Tx) error {
 		if err := tx.DeleteRecord(ctx, RecordKind, p.EnvironmentID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err := deploy.DropOwnCaches(ctx, tx, p.EnvironmentID); err != nil {
 			return err
 		}
 		if err := tx.DeleteEnvironment(ctx, p.EnvironmentID); err != nil && !errors.Is(err, store.ErrNotFound) {

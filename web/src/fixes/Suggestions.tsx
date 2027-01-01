@@ -13,7 +13,7 @@
 // change is shown, a person takes it), Apple's HIG on generative AI (say when
 // something is generated, keep the person in control, make undoing easy).
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Check, ChevronRight, Copy, GitCompareArrows, Info, Plus, RotateCw, Settings2, Stethoscope, TriangleAlert, Undo2 } from "lucide-react";
+import { Check, ChevronRight, Copy, GitCompareArrows, Info, Plus, RefreshCwOff, RotateCw, Settings2, Stethoscope, TriangleAlert, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useMemo, useState } from "react";
 import { runAction } from "@/actions/registry";
@@ -22,6 +22,7 @@ import { envQuery, qk, useResource } from "@/api/queries";
 import type { Deployment, EnvironmentView, JsonSchema, StagedChange } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { AgentIcon } from "@/assistant/AgentIcon";
+import { builds } from "@/cache/service";
 import { openReview } from "@/envs/review";
 import { DocsLink } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
@@ -59,7 +60,18 @@ export function DeploymentFix({ d, className }: { d: Deployment; className?: str
   const s = useSuggest(d, at, failed);
   useStopWithCard(at); // also without a known fix: a suggestion can hold a check
   const menu = useContextMenu(s.menu);
-  const body = failed && <Suggestions d={d} at={at} s={s} />;
+  const service = useResource(d.environmentId, d.resourceId);
+  const fresh = hint?.code === "stale_cache" && builds(service);
+  const body = failed && (
+    <>
+      {fresh && (
+        <Button size="sm" variant="primary" icon={RefreshCwOff} className="self-start" onClick={() => runAction("deployment.redeploy_fresh", { subject: { resourceId: d.resourceId, deploymentId: d.id } }) as Promise<unknown>}>
+          Redeploy without the cache
+        </Button>
+      )}
+      <Suggestions d={d} at={at} s={s} />
+    </>
+  );
   if (!hint)
     return (
       body && (

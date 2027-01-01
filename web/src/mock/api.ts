@@ -618,11 +618,13 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
           projectId: env.projectId,
         });
       }),
-    redeploy: (rid) =>
-      call(() => {
+    redeploy: async (rid, noCache) => {
+      if (noCache) (await import("./layers")).mockOwnCache(rid, false);
+      return call(() => {
         const latest = s().deployments.find((d) => d.resourceId === rid && (d.state === "active" || d.state === "sleeping")) ?? s().deployments.find((d) => d.resourceId === rid);
         return server.createDeployment(rid, { title: latest?.title ?? "Redeploy", commitSha: latest?.commitSha });
-      }),
+      });
+    },
     uploadSource: (rid, archive, message) =>
       call(() => {
         if (!server.headResource(rid)) throw new ApiError(404, "Service not found", "Deploy the staged changes first: a folder uploads to a service that exists.", "not_found");

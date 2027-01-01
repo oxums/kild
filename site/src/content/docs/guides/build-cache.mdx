@@ -48,7 +48,45 @@ kild cache clean --unused 30d --kind folder=keep        # but keep the build fol
 kild cache layers --unused 30d                          # list them
 ```
 
-**These always stay:** what a build uses right now, what you pinned or a rule keeps for good, and what another layer that stays stands on. **Delete its layers** and **Clear** for a service or a project also leave what others use too.
+**These always stay:** what a build uses right now, what you pinned or a rule keeps for good, and what another layer that stays stands on. **Delete its layers** for a project also leaves what others use too.
+
+## Build without the cache
+
+An old cache can break a build: a package list from last month names files that are gone, or a download was damaged. Three ways to start from nothing, each for one service. Others notice nothing.
+
+- **Once:** redeploy a service whose build failed, and Kild asks. Or pick **Redeploy without the cache** in the menu of a service or a deployment.
+- **From now on as if it were new:** **Clear…** in the service's **Settings › Build**. You see first what is deleted, what stays because others use it, and how much longer the next build takes.
+- **Always:** turn off **Use the build cache** there. For a whole environment, project, workspace or server, turn off `deploy.build.cache`.
+
+```sh
+kild redeploy web --no-cache
+kild cache clear web --dry-run      # only show what it would do
+kild cache clear web
+kild cache share web                # share the cache with other services again
+```
+
+What others use is not deleted. Your service **ignores** it: on **Services** and on the map it says so.
+
+### A cache of its own
+
+After one of the first two, the service has a cache of its own. Its later builds are as fast as before, but it no longer takes over what other services made, so a few steps are kept twice. **Share again** in its Build settings ends that.
+
+If the build without the cache makes exactly the same image, the old cache was fine. Nothing is uploaded, and the service shares the cache again by itself. After **Clear** it keeps its own, because its part of the shared one is gone.
+
+<Aside>
+**Why is there a `kild-cache-….invalid` in `/etc/hosts` during a build?** That is how the service gets its own cache: BuildKit looks a step up by its command and its hosts. The name leads nowhere, holds no secret, and is not in your image.
+</Aside>
+
+### Good to know before you clear
+
+- A build that runs ends the way it began. The clear counts for the next one.
+- Steps that another service uses, or may have used, stay. That is so for staging and production with the same Dockerfile.
+- **[Nodes that build](/guides/build-machines/)** delete their part after the service's next build there.
+- Clear also starts new [tool caches](/guides/tool-caches/) for the service, downloads and compiled dependencies included. What was kept before stays for other services and goes with its limits.
+- Copies of an environment and new previews ignore the same layers.
+- GitHub Actions, GitLab and Forgejo have caches of their own. Clear them there.
+- A static site from a repository can be deployed without the cache too. It has no switch of its own: `deploy.build.cache` of its environment counts.
+- A Dockerfile that names its own frontend (`# syntax=` with something else than `docker/dockerfile`) gets one build with `--no-cache` instead. Other services with exactly the same steps then take over its result. The build log says so.
 
 ## Why was my build slow?
 
@@ -131,6 +169,7 @@ The page writes `cache.rules` and `cache.limits` for you. The others are in **Se
 
 | Setting | What it does |
 |---|---|
+| `deploy.build.cache` | Whether builds use the cache at all, for the server, a workspace, a project or an environment. A service can have its own choice |
 | `cache.rules` | The rules, for the server or a project |
 | `cache.limits` | The most bytes for each kind of layer, for the server or a project |
 | `cache.prune.max_age` | How long everything else is kept. Saved build caches that old are deleted too |
@@ -163,6 +202,13 @@ The page writes `cache.rules` and `cache.limits` for you. The others are in **Se
 | **A rule keeps it for good** | It is pinned, or a **Never delete** rule fits it | **Unpin** it, or change the rule in **Rules** |
 | **Its pin is among the server's rules or in a project you can't see** | Somebody else pinned the step | Ask an admin of this server to take the pin away |
 | **These rules delete every layer** | No layer fits the new rules | Type `delete everything`, or keep something. In scripts: `--confirm "delete everything"` |
+| **This service runs an image, so nothing is built** | Only a build has a build cache | Deploy it again without `--no-cache` |
+| **… builds this service, and Kild has no part in the cache it uses** | GitHub Actions, GitLab or Forgejo builds it | Clear the cache there, or turn it off in the workflow |
+| **Its files are used as they are, so there is no build that could leave out a cache** | This function or static site has no build | Deploy it again without `--no-cache` |
+| **No layers were deleted now: …** | BuildKit or the disk refused. The service already ignores them | Nothing. Its next build deletes what is left |
+| **this preview is for something else** | The token is from another service's plan, or from a clean-up of all layers | Open **Clear…** again, or run the command again |
+| A cleared service builds slowly once | It starts from nothing | Nothing. The build after that is fast again |
+| **Something old in the build cache may be why** | See the next heading | **Redeploy without the cache** |
 | **No such step** | The step is not spelled as in the build | Copy it from `kild cache steps <service>` |
 | **A clean-up is already running** | Only one runs at a time, also when the rules started it | Wait until **Cleaning up** at the top is gone |
 | **This deletes every layer** | The next build of every service would start from nothing | Type `delete everything`, or keep something. In scripts: `--confirm "delete everything"` |
@@ -173,3 +219,16 @@ The page writes `cache.rules` and `cache.limits` for you. The others are in **Se
 | **Nothing changed, but its layer was gone** | The layer was deleted before the next build | Keep the step longer, or set it to **Always** |
 | The disk is still full after a clean-up | Images and volumes take space too | **Images › Prune unused**, and `df -h` shows which disk it is |
 | A layer comes back right after I deleted it | A build made it again | Nothing. It is in use |
+
+### A build fails because of the cache
+
+These lines in a build log often come from an old step that was taken from the cache:
+
+| In the log | What is old |
+|---|---|
+| `404 Not Found` for a `.deb`, `Unable to fetch some archives` | The list of `apt-get update`. Put both in one step: `RUN apt-get update && apt-get install -y …` |
+| `Hash Sum mismatch`, `EINTEGRITY`, `checksum mismatch` | A package or its lock file changed after it was downloaded |
+| `found invalid metadata files for crate`, errors about `node_modules/.cache` | Files of an earlier build are damaged |
+| `content digest sha256:…: not found` | A part of the cache is missing |
+
+Kild then puts **Without the cache** first when you redeploy. Does it fail again? Then it is not the cache: `failed to compute cache key … not found`, for example, says that `COPY` names a file that is not in your repository.

@@ -11,6 +11,7 @@ import (
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/envs"
 	"github.com/lu2000luk/kild/core/previews"
@@ -93,6 +94,9 @@ func (s *Server) registerEnvsCopy() {
 				}
 				out.Environment = e
 				if err := previews.CopyPositions(ctx, tx, proj.ID, ids); err != nil {
+					return err
+				}
+				if err := deploy.CopyOwnCaches(ctx, tx, src.ID, e.ID, ids); err != nil { // D481
 					return err
 				}
 				msg := fmt.Sprintf("Duplicated from %s (revision %d)", src.Name, head.Number)

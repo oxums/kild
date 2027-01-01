@@ -197,12 +197,12 @@ func (rq *request) writes() place {
 
 // mayWrite answers the request when it may not. Where only builds of protected
 // environments write "shared", a person's token does not, nor one from before the
-// project had the setting.
+// project had the setting. The same goes for "shared-<key>" (Build.Own).
 func (rq *request) mayWrite() bool {
 	switch {
 	case rq.c.Write == "":
 		rq.fail(http.StatusForbidden, "read_only", "This token is read-only: the tool can read the cache but not change it.", ResDenied)
-	case rq.c.Write == ScopeShared && !rq.c.Protected && SetSharedWrite.Get(rq.s.o.Config, rq.chain) == "protected":
+	case strings.HasPrefix(rq.c.Write, ScopeShared) && !rq.c.Protected && SetSharedWrite.Get(rq.s.o.Config, rq.chain) == "protected":
 		rq.fail(http.StatusForbidden, "protected", "Only builds of protected environments write this project's shared cache (toolcache.shared_write is protected), and this token is not of one. Get a token that writes your own part (`kild cache env` without --write-shared), or set toolcache.shared_write to environments in the project's Settings > Build cache.", ResDenied)
 	default:
 		return true

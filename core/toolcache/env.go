@@ -121,13 +121,26 @@ type Build struct {
 	Fork                                                 bool
 	Protected                                            bool // the environment is protected
 	Timeout                                              time.Duration
+	Own                                                  string // the key of the service's own build cache (D481), "" when it shares one
 }
 
 // ScopesFor applies the poisoning rule (D231): forks get nothing; pull
 // requests read their own scope then shared and write their own; other
 // builds write shared, unless toolcache.shared_write is "protected" and the
-// environment is not, which then write a scope of the environment's own.
+// environment is not, which then write a scope of the environment's own. A
+// service with a build cache of its own has each of these for itself.
 func (s *Service) ScopesFor(b Build) (read []string, write, why string) {
+	if b.Own != "" {
+		own := b.Own
+		b.Own = ""
+		if read, write, why = s.ScopesFor(b); why != "" {
+			return nil, "", why
+		}
+		for i := range read {
+			read[i] += "-" + own
+		}
+		return read, write + "-" + own, ""
+	}
 	switch {
 	case b.Fork:
 		return nil, "", "fork pull requests get no tool cache, so they can neither read the project's entries nor poison them"
@@ -167,7 +180,7 @@ func (s *Service) ForBuild(ctx context.Context, b Build, base string) (map[strin
 	if err != nil {
 		return nil, nil, []string{"Tool caches skipped: " + err.Error() + "."}
 	}
-	claims := Claims{Workspace: b.Workspace, Project: b.Project, Instance: in.ID, Read: read, Write: write, Merged: s.Merges(ctx, b.Workspace, b.Project, in.ID),
+	claims := Claims{Workspace: b.Workspace, Project: b.Project, Instance: in.ID, Read: read, Write: write, Merged: b.Own == "" && s.Merges(ctx, b.Workspace, b.Project, in.ID),
 		Protected: b.Protected, Subject: b.Deployment, Expires: s.o.now().Add(b.Timeout + SetBuildGrace.Get(s.o.Config, config.Instance)).Unix()}
 	kept := s.foldersFor(b, claims)
 	if ep := strings.TrimRight(SetEndpoint.Get(s.o.Config, config.Instance), "/"); ep != "" {

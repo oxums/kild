@@ -9,6 +9,7 @@ import { resourceOf } from "@/canvas/ops";
 import type { MenuEntry } from "@/ui/menu-types";
 import { cannotApply, runCommand, updateBusy, type ToolShell } from "./logic";
 import * as ops from "./ops";
+import { builds, clearServiceCache } from "./service";
 import type { CacheProjectUsage, CacheServiceUsage, MirrorUpstream, NodeImage, ToolCachesView, ToolCacheView, UpdateState } from "./types";
 
 const sep: MenuEntry = { kind: "separator" };
@@ -18,7 +19,7 @@ export function cacheMenu(envId: string, id: string): MenuEntry[] {
   const r = resourceOf(envId, id);
   if (!r?.source) return [];
   const t = { targets: [id], envId };
-  if (r.source.repo) return [actionItem("cache.clear", t, "Clear build cache…")];
+  if (builds(r)) return [actionItem("cache.clear", t, "Clear build cache…")];
   if (r.source.image) return [actionItem("image.checkUpdate", t, "Check for a new image")];
   return [];
 }
@@ -33,12 +34,12 @@ export function projectMenu(p: CacheProjectUsage, maxAgeMs: number): MenuEntry[]
   ];
 }
 
-export function serviceMenu(projectId: string, s: CacheServiceUsage): MenuEntry[] {
+export function serviceMenu(_projectId: string, s: CacheServiceUsage): MenuEntry[] {
   return [
     mentionItem(resourceMention("", s.id, s.name)),
     { kind: "item", label: "Copy id", icon: Fingerprint, onSelect: () => void ops.copy(s.id, "service id") },
     sep,
-    { kind: "item", label: "Clear build cache…", icon: Eraser, danger: true, disabled: s.bytes || s.entries ? false : "Nothing cached", onSelect: () => void ops.clearCache(projectId, s.name, s.id) },
+    { kind: "item", label: "Clear build cache…", icon: Eraser, danger: true, disabled: s.bytes || s.entries ? false : "Nothing cached", onSelect: () => void clearServiceCache(s.id, s.name) },
   ];
 }
 

@@ -11,12 +11,15 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/build"
+	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
+	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
@@ -104,6 +107,24 @@ func TestSendingEnds(t *testing.T) {
 	at(build.Place{Name: "node-2", Sent: 9, Size: 9, Done: true})
 	over()
 	ended(PullDone)
+}
+
+type noComponents struct{ Components }
+
+func (noComponents) List() []component.Snapshot { return nil }
+
+// Another machine's builder deletes what a service ignores now, and for that it
+// has to know whose build it is.
+func TestJobSaysWhose(t *testing.T) {
+	defer func(was func(context.Context, string, string, string) string) { CacheOwner = was }(CacheOwner)
+	CacheOwner = func(_ context.Context, project, env, service string) string {
+		return project + "/" + env + "/" + service
+	}
+	e := &Engine{comps: noComponents{}, cfg: config.NewResolver(config.NewMemStore(), nil)}
+	j := e.buildJob(t.Context(), build.IsolatedBuild{Project: "p", Environment: "e", Service: "s"}, "b", nil, &builderv1.BuildRequest{Cache: &buildcachev1.CacheDescriptors{DropBefore: "k"}}, nil)
+	if j.Request.CacheOwner != "p/e/s" || j.Request.Cache.DropBefore != "k" {
+		t.Errorf("%v", j.Request)
+	}
 }
 
 type threeMachines struct{ Machines }

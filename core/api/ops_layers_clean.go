@@ -49,6 +49,7 @@ type layerPlan struct {
 	at      time.Time
 	confirm bool
 	picks   []layerPick
+	only    *layers.Owner // to clear the cache of this service (ops_service_cache.go)
 }
 
 type layerPick struct {
@@ -65,6 +66,8 @@ type LayerSelection struct {
 	ProjectID   string           `json:"projectId,omitempty" doc:"Only layers of this project. Those other projects use too stay."`
 	ServiceID   string           `json:"serviceId,omitempty" doc:"Only layers of this service. Those other services use too stay."`
 	Cache       string           `json:"cache,omitempty"`
+
+	only *layers.Owner // everything this service alone used, rules or not: it ignores the rest from then on
 }
 
 // LayerRef names a layer.
@@ -153,6 +156,9 @@ func (s *Server) previewCleanup(ctx context.Context, sel LayerSelection) (*Layer
 	}
 	// Clearing one service must not slow down another.
 	shared := func(l *layers.Layer) bool {
+		if sel.only != nil {
+			return !onlyOf(l, *sel.only)
+		}
 		return len(picked) == 0 && slices.ContainsFunc(l.Owners, func(u layers.Use) bool {
 			return sel.ProjectID != "" && u.Owner.Project() != sel.ProjectID || sel.ServiceID != "" && u.Owner.Service() != sel.ServiceID
 		})
@@ -162,8 +168,12 @@ func (s *Server) previewCleanup(ctx context.Context, sel LayerSelection) (*Layer
 	if err != nil {
 		return nil, err
 	}
+	rules := p
+	if sel.only != nil { // a pin keeps a step. Its layer is of no use any more, and the next build makes a new one
+		rules = layers.Policy{}
+	}
 	out := &LayerPreview{Items: []Layer{}, Stays: []LayerStays{}, Slower: []LayerSlower{}}
-	plan := &layerPlan{by: e.p.User.ID, at: time.Now()}
+	plan := &layerPlan{by: e.p.User.ID, at: time.Now(), only: sel.only}
 	stays := map[string]*LayerStays{}
 	stay := func(why string, l *layers.Layer) {
 		if e.group(l) == groupOther { // others' layers are not even counted
@@ -191,7 +201,7 @@ func (s *Server) previewCleanup(ctx context.Context, sel LayerSelection) (*Layer
 			}
 			continue
 		}
-		pl := c.Plan(&p, len(picked) > 0, func(l *layers.Layer) bool { return want(c, l) })
+		pl := c.Plan(&rules, len(picked) > 0, func(l *layers.Layer) bool { return want(c, l) })
 		if barred := e.barred(c.Set, pl.Go); len(barred) > 0 {
 			pl.Go = slices.DeleteFunc(pl.Go, func(l *layers.Layer) bool {
 				if barred[l] {
@@ -230,10 +240,10 @@ func (s *Server) previewCleanup(ctx context.Context, sel LayerSelection) (*Layer
 		}
 	}
 	out.Slower = e.slower(slower)
-	if out.Layers == 0 {
+	if out.Layers == 0 && sel.only == nil {
 		return out, nil
 	}
-	if everything {
+	if everything && sel.only == nil {
 		plan.confirm, out.Confirm = true, confirmAll
 	}
 	out.Token, out.Until = domain.NewID("clean"), rfc(plan.at.Add(setLayerPlanTTL.Get(s.cfg, config.Instance)))
@@ -345,17 +355,38 @@ type LayerFreed struct {
 
 var errCleaning = problem(http.StatusConflict, "cleanup_running", "A clean-up is already running", "Wait until it has ended, then look at the preview again.")
 
-func (s *Server) runCleanup(ctx context.Context, token, confirm string) (*LayerFreed, error) {
+// onlyOf: nobody but this service used the layer, for itself or as a preview.
+func onlyOf(l *layers.Layer, who layers.Owner) bool {
+	return l.OnlyOf(func(o layers.Owner) bool {
+		return o.Project() == who.Project() && o.Environment() == who.Environment() && o.Service() == who.Service()
+	})
+}
+
+// planOf is the preview of a token. only: it has to be one for that service.
+func (s *Server) planOf(token, user string, only *layers.Owner) (*layerPlan, error) {
+	s.layers.mu.Lock()
+	defer s.layers.mu.Unlock()
+	plan := s.layers.plans[token]
+	if plan == nil || plan.by != user || time.Since(plan.at) > setLayerPlanTTL.Get(s.cfg, config.Instance) {
+		return nil, problem(http.StatusGone, "preview_gone", "This preview is too old", "Make a new one and start from that. How long one is good for is cache.layers.preview_ttl.")
+	}
+	if only == nil && plan.only != nil || only != nil && (plan.only == nil || *plan.only != *only) {
+		return nil, fmt.Errorf("%w: this preview is for something else. Ask for one where you want to delete", store.ErrInvalid)
+	}
+	return plan, nil
+}
+
+// runCleanup deletes what a preview showed. only is set by clearService, which
+// has the service ignore the rest first.
+func (s *Server) runCleanup(ctx context.Context, token, confirm string, only *layers.Owner) (*LayerFreed, error) {
 	e, err := s.layerEyes(ctx, "")
 	if err != nil {
 		return nil, err
 	}
 	c := &s.layers
-	c.mu.Lock()
-	plan := c.plans[token]
-	c.mu.Unlock()
-	if plan == nil || plan.by != e.p.User.ID || time.Since(plan.at) > setLayerPlanTTL.Get(s.cfg, config.Instance) {
-		return nil, problem(http.StatusGone, "preview_gone", "This preview is too old", "Make a new one and start from that. How long one is good for is cache.layers.preview_ttl.")
+	plan, err := s.planOf(token, e.p.User.ID, only)
+	if err != nil {
+		return nil, err
 	}
 	if plan.confirm && strings.TrimSpace(confirm) != confirmAll {
 		return nil, problem(http.StatusUnprocessableEntity, "confirm_mismatch", "This deletes every layer", fmt.Sprintf("The next build of every service starts from nothing. Type %q to go on.", confirmAll))
@@ -373,6 +404,9 @@ func (s *Server) runCleanup(ctx context.Context, token, confirm string) (*LayerF
 	if err != nil {
 		return nil, err
 	}
+	if plan.only != nil {
+		pol = layers.Policy{}
+	}
 	c.mu.Lock()
 	delete(c.plans, token)
 	c.mu.Unlock()
@@ -386,7 +420,7 @@ func (s *Server) runCleanup(ctx context.Context, token, confirm string) (*LayerF
 	for _, set := range read.caches {
 		pl := set.Plan(&pol, false, func(l *layers.Layer) bool {
 			used, ok := seen[LayerRef{set.id, l.ID}]
-			return ok && !l.Used.After(used)
+			return ok && !l.Used.After(used) && (plan.only == nil || onlyOf(l, *plan.only))
 		})
 		// The person's rights, or whose the layers are, may have changed too.
 		if barred := e.barred(set.Set, pl.Go); len(barred) > 0 {
@@ -871,7 +905,7 @@ func (s *Server) registerLayerCleaning() {
 		Summary:     "Delete the layers of a preview",
 		Description: "At most what the preview showed: layers a build used since then stay. Live: how far it is comes as cache.changed on the instance topic."},
 		func(ctx context.Context, in *runCleanupIn) (*struct{ Body LayerFreed }, error) {
-			out, err := s.runCleanup(ctx, in.Body.Token, in.Body.Confirm)
+			out, err := s.runCleanup(ctx, in.Body.Token, in.Body.Confirm, nil)
 			if err != nil {
 				return nil, s.fail(err)
 			}

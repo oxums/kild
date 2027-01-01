@@ -22,9 +22,10 @@ var ToolCacheSecrets func(ctx context.Context, d *domain.Deployment, projectID, 
 
 func (e *Engine) addToolCaches(ctx context.Context, d *domain.Deployment, snap *Snapshot, req *builderv1.BuildRequest, timeout time.Duration) {
 	f := ToolCacheSecrets
-	if f == nil {
+	if f == nil || req.Cache.GetDisabled() {
 		return
 	}
+	ctx = context.WithValue(ctx, ownKey{}, req.Cache.GetOwnKey())
 	secrets, kept, notes := f(ctx, d, snap.ProjectID, snap.Git.PRNumber, timeout)
 	for _, n := range notes {
 		e.logs(d.ResourceID, d.ID, "build", n)

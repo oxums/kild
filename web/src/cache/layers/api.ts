@@ -2,7 +2,7 @@
 // Mock (?mock=1): src/mock/layers.ts, loaded on first use.
 import { bootMode } from "@/app/boot";
 import { call, get, post } from "../api";
-import type { KeepInput, LayerDetail, LayerFreed, LayerListInput, LayerMap, LayerPage, LayerPreview, LayerRulesEffect, LayerRulesView, LayerService, RulesChange, Selection, StepsInput, StepsView } from "./types";
+import type { KeepInput, LayerDetail, LayerFreed, LayerListInput, LayerMap, LayerPage, LayerPreview, LayerRulesEffect, LayerRulesView, LayerService, RulesChange, Selection, ServiceCache, ServiceCacheClear, ServiceCacheCleared, StepsInput, StepsView } from "./types";
 
 export interface LayersApi {
   map(projectId?: string): Promise<LayerMap>;
@@ -16,6 +16,11 @@ export interface LayersApi {
   previewRules(change: RulesChange): Promise<LayerRulesEffect>;
   saveRules(change: RulesChange): Promise<LayerRulesView>;
   keep(input: KeepInput): Promise<void>;
+  /** The build cache of one service (core/api/ops_service_cache.go). */
+  service(id: string): Promise<ServiceCache>;
+  previewClear(id: string): Promise<ServiceCacheClear>;
+  clear(id: string, token: string): Promise<ServiceCacheCleared>;
+  share(id: string): Promise<void>;
 }
 
 const query = (o: Record<string, string | number | undefined>) => {
@@ -37,6 +42,10 @@ const live: LayersApi = {
   previewRules: (c) => post("/v1/cache/rules/preview", c),
   saveRules: async (c) => (await (await call("/v1/cache/rules", { method: "PUT", json: c })).json()) as LayerRulesView,
   keep: async (i) => void (await call("/v1/cache/keep", { method: "PUT", json: i })),
+  service: (id) => get(`/v1/resources/${enc(id)}/build-cache`),
+  previewClear: (id) => post(`/v1/resources/${enc(id)}/build-cache/preview`),
+  clear: (id, token) => post(`/v1/resources/${enc(id)}/build-cache/clear`, { token }),
+  share: async (id) => void (await call(`/v1/resources/${enc(id)}/build-cache/share`, { method: "POST" })),
 };
 
 let mock: Promise<LayersApi> | null = null;

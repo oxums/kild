@@ -11,6 +11,7 @@ import (
 	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/reglogin"
 	"github.com/lu2000luk/kild/core/store"
@@ -361,7 +362,12 @@ func (s *Server) registerProjects() {
 			if in.Confirm != e.Name {
 				return nil, confirmRequired(fmt.Sprintf("Deleting environment “%s” and its history", e.Name)+s.andRuns(ctx, e.ProjectID, e.ID), fmt.Sprintf("?confirm=%s (the environment name)", e.Name))
 			}
-			if err := s.st.DeleteEnvironment(ctx, e.ID); err != nil {
+			if err := s.st.Tx(ctx, func(tx store.Tx) error {
+				if err := deploy.DropOwnCaches(ctx, tx, e.ID); err != nil {
+					return err
+				}
+				return tx.DeleteEnvironment(ctx, e.ID)
+			}); err != nil {
 				return nil, s.fail(err)
 			}
 			s.auditQuiet(ctx, audit.Entry{Action: "environment.deleted", TargetKind: "environment", TargetID: e.ID, TargetName: e.Name,

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 )
@@ -110,6 +111,41 @@ func TestDuplicateAndSync(t *testing.T) {
 
 // resourcesOrDraft maps names to ids as the caller sees the environment (draft included).
 func resourcesOrDraft(c *client, envID string) map[string]string { return resourcesOf(c, envID) }
+
+// A copy ignores what its original ignores, and from then on each goes its own way.
+func TestCopyIgnoresTheSameCache(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	prod := owner.project("shop").Environment.ID
+	owner.ok("POST", "/v1/environments/"+prod+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{
+		"name": "Web", "kind": "service", "source": map[string]string{"repo": "github.com/acme/web"}}}, nil)
+	owner.ok("POST", "/v1/environments/"+prod+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	web := resourcesOrDraft(owner, prod)["Web"]
+	ignore := func() (key string) {
+		t.Helper()
+		if err := h.st.Tx(t.Context(), func(tx store.Tx) (err error) {
+			key, err = new(deploy.Engine).IgnoreCache(t.Context(), tx, prod, web, "", true)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	key := ignore()
+	var dup dupResult
+	owner.ok("POST", "/v1/environments/"+prod+"/duplicate", map[string]any{"name": "staging", "mode": "apply"}, &dup)
+	copied := resourcesOrDraft(owner, dup.Environment.ID)["Web"]
+	check := func(what, want string) {
+		t.Helper()
+		if m, err := deploy.OwnCaches(t.Context(), h.st, dup.Environment.ID); err != nil || copied == web || m[copied].Key != want {
+			t.Errorf("%s: %+v %v, want %q for %s", what, m, err, want, copied)
+		}
+	}
+	check("copied", key)
+	ignore()
+	check("the original was cleared again", key)
+}
 
 func TestProtectedEnvironmentApproval(t *testing.T) {
 	h := newHarness(t)

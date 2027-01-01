@@ -42,11 +42,14 @@ type BuiltOn struct {
 // buildJob is a build for the choice of a machine: what another one may get of
 // it, and why it has to stay here. unknown is why nobody knows whether its code
 // is a fork's.
-func (e *Engine) buildJob(in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, unknown error) *buildnodes.Job {
+func (e *Engine) buildJob(ctx context.Context, in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, unknown error) *buildnodes.Job {
 	component, _ := e.builds(builder)
 	j := &buildnodes.Job{IsolatedBuild: in, Component: component, Instance: builder, Builder: b, Request: proto.CloneOf(req), Emulate: build.Emulates(e.cfg, in.Chain),
 		Progress: setPullPublishEvery.Get(e.cfg, in.Chain)}
 	j.Request.Secrets = in.Secrets
+	if CacheOwner != nil { // on this server LayerCache says it
+		j.Request.CacheOwner = CacheOwner(ctx, in.Project, in.Environment, in.Service)
+	}
 	switch setting, vm := build.IsolationFor(e.cfg, in.Chain, in.Untrusted || unknown != nil); {
 	case vm:
 		j.Stays = "it has to run in a microVM (" + setting + ")"
@@ -79,7 +82,7 @@ func (e *Engine) choose(ctx context.Context, in build.IsolatedBuild, builder str
 		}
 		return here()
 	}
-	j := e.buildJob(in, builder, b, req, unknown)
+	j := e.buildJob(ctx, in, builder, b, req, unknown)
 	var on build.Place
 	if in.At != nil {
 		j.At = func(p build.Place) {

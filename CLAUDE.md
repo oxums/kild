@@ -51,4 +51,5 @@ Local copies are in `.claude/skills/<name>/` (SKILL.md plus its reference files)
 ## Process
 - Work in parallel with subagents where the work is independent. Avoid branches and worktrees unless needed.
 - Tests are written by the fresh review agent, not by the builder. A job too small for a review agent gets no tests. No useless ones: no tables of inputs and outputs for a small parser or formatter, no field-by-field encoding, no exact wording of messages, no list compared with its own copy. A test earns its place where a mistake would be expensive and easy to make: races, crashes and restarts, lost data, rights, two machines, order of events. Never delete a test that has failed before.
+- Bombadil (`web/bombadil`) explores the web app by itself in the background: start it with `just bombadil-watch`, read what it found in `.cache/bombadil/FOUND.txt` (`just bombadil-status`), and see docs/14 for how. There is no Playwright for the web app.
 - Don't be afraid to ask the owner.

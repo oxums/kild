@@ -50,4 +50,5 @@ Local copies are in `.claude/skills/<name>/` (SKILL.md plus its reference files)
 
 ## Process
 - Work in parallel with subagents where the work is independent. Avoid branches and worktrees unless needed.
+- Tests are written by the fresh review agent, not by the builder. A job too small for a review agent gets no tests. No useless ones: no tables of inputs and outputs for a small parser or formatter, no field-by-field encoding, no exact wording of messages, no list compared with its own copy. A test earns its place where a mistake would be expensive and easy to make: races, crashes and restarts, lost data, rights, two machines, order of events. Never delete a test that has failed before.
 - Don't be afraid to ask the owner.

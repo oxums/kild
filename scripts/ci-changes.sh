@@ -11,7 +11,7 @@ set -eu
 parts() {
 	cat <<'P'
 go ^(core|cmd|plugins|proto|gen|test|sdk/go)/|^go\.(mod|sum)$|^mise\.toml$
-windows _windows(_test)?\.go$|^cmd/kild-shim/
+windows _windows(_test)?\.go$|^cmd/kild-shim/|^core/netx/
 web ^(web|assets)/|^mise\.toml$
 kildtcp ^tools/kild-tcp/
 root ^core/(agent|buildhost|gpu|hostmem|mesh|toolcache/folders)/|^cmd/kild-folders/|^core/telemetry/cgroup/|^sdk/go/cutoff/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
@@ -66,6 +66,7 @@ if [ "${1:-}" = --self-test ]; then
 	t 'plugins/container/microvm/vm.go\n' 'go kvm'
 	t 'tools/kild-tcp/src/main.rs\n' 'kildtcp'
 	t 'core/update/swap_windows.go\n' 'go windows'
+	t 'core/netx/listen.go\n' 'go windows'
 	t 'sdk/workflows/ts/src/index.ts\n' 'workflows'
 	t 'core/issues/sourcemap/map.go\n' 'go browsersdk'
 	t 'sdk/go/cutoff/cutoff.go\n' 'go root kvm kubernetes wake'

@@ -2,6 +2,7 @@ package netx
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"testing"
 	"time"
@@ -64,6 +65,27 @@ func TestListenBothStacks(t *testing.T) {
 	}
 	if _, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), time.Second); err == nil {
 		t.Fatal("still listening after close")
+	}
+}
+
+// TestHeldByOneSocket: a port that another program has with one socket for both
+// families, as most do, is in use. Windows would let us open it beside that one.
+func TestHeldByOneSocket(t *testing.T) {
+	ln, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	if _, err := Listen("tcp", fmt.Sprintf(":%d", ln.Addr().(*net.TCPAddr).Port)); !InUse(err) {
+		t.Errorf("tcp: want in use, got %v", err)
+	}
+	pc, err := net.ListenPacket("udp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = pc.Close() }()
+	if _, err := ListenPacket("udp", fmt.Sprintf(":%d", pc.LocalAddr().(*net.UDPAddr).Port)); !InUse(err) {
+		t.Errorf("udp: want in use, got %v", err)
 	}
 }
 

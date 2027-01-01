@@ -128,8 +128,7 @@ func otherHeads(ctx context.Context, ops store.Ops, envID string) (map[string]*d
 }
 
 // hostFree reports whether nothing on this host listens on the port, on
-// IPv4 or IPv6: the two sockets the router opens (netx), then one dual-stack
-// socket, because on Windows a dual-stack holder doesn't block the split binds.
+// IPv4 or IPv6: it opens what the router would (netx).
 func hostFree(proto string, port int) bool {
 	addr := net.JoinHostPort("", strconv.Itoa(port))
 	if proto == "udp" {
@@ -137,23 +136,13 @@ func hostFree(proto string, port int) bool {
 		for _, c := range pcs {
 			_ = c.Close()
 		}
-		if err != nil {
-			return false
-		}
-		pc, err := net.ListenPacket("udp", addr)
-		if err != nil {
-			return false
-		}
-		_ = pc.Close()
-		return true
+		return err == nil
 	}
-	for _, listen := range []func(string, string) (net.Listener, error){netx.Listen, net.Listen} {
-		l, err := listen("tcp", addr)
-		if err != nil {
-			return false
-		}
-		_ = l.Close()
+	l, err := netx.Listen("tcp", addr)
+	if err != nil {
+		return false
 	}
+	_ = l.Close()
 	return true
 }
 

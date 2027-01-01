@@ -71,7 +71,7 @@ func TestProbeOnANode(t *testing.T) {
 
 	leave() // the server has its answer, or is gone
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		l, err := net.Listen("tcp4", netip.AddrPortFrom(netip.IPv4Unspecified(), uint16(at.Port)).String()) //nolint:gosec // a port
+		l, err := net.Listen("tcp", netip.AddrPortFrom(netip.IPv4Unspecified(), uint16(at.Port)).String()) //nolint:gosec // a port
 		if err == nil {
 			defer func() { _ = l.Close() }()
 			break

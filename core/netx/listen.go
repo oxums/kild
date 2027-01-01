@@ -8,11 +8,18 @@
 // so a client that resolves localhost to 127.0.0.1 first (Java, so Minecraft)
 // is refused. Two sockets are mirrored on both. A host without IPv6 (disabled
 // in the kernel, no [::]) gets the IPv4 socket alone.
+//
+// On Windows a program that has the port with one dual-stack socket, as most
+// do, stops neither of the two, whatever options they have, and each connection
+// then goes to one program or the other. So there both helpers first ask with a
+// socket of that kind.
 package netx
 
 import (
 	"errors"
+	"io"
 	"net"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -38,12 +45,31 @@ func wildcard(addr string) (port string, ok bool) {
 	return port, err == nil && host == ""
 }
 
+// held is why a port cannot be had when another program has it with one
+// dual-stack socket, which open opens too.
+func held(open func() (io.Closer, error)) error {
+	if runtime.GOOS != "windows" {
+		return nil // there the two sockets are refused themselves
+	}
+	c, err := open()
+	if err == nil {
+		return c.Close()
+	}
+	if InUse(err) {
+		return err
+	}
+	return nil
+}
+
 // Listen is net.Listen, except that "tcp" on an address with no host opens
 // 0.0.0.0 and [::] as two sockets behind one net.Listener.
 func Listen(network, addr string) (net.Listener, error) {
 	port, ok := wildcard(addr)
 	if network != "tcp" || !ok {
 		return net.Listen(network, addr)
+	}
+	if err := held(func() (io.Closer, error) { return net.Listen(network, addr) }); err != nil {
+		return nil, err
 	}
 	for try := 0; ; try++ {
 		v4, err := net.Listen("tcp4", net.JoinHostPort("0.0.0.0", port))
@@ -80,6 +106,9 @@ func ListenPacket(network, addr string) ([]net.PacketConn, error) {
 			return nil, err
 		}
 		return []net.PacketConn{pc}, nil
+	}
+	if err := held(func() (io.Closer, error) { return net.ListenPacket(network, addr) }); err != nil {
+		return nil, err
 	}
 	for try := 0; ; try++ {
 		v4, err := net.ListenPacket("udp4", net.JoinHostPort("0.0.0.0", port))

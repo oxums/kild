@@ -46,7 +46,7 @@ export async function setDefaultProvider(qc: QueryClient, p: AIProvider) {
 }
 
 /** Writes the use's provider setting (ai.instance…) at the scope Settings is editing. */
-export async function pickProviderHere(qc: QueryClient, p: AIProvider, scope: string | undefined, use: Use = "assistant") {
+export async function pickProviderHere(qc: QueryClient, p: AIProvider, scope: string | undefined, use: Exclude<Use, "access"> = "assistant") {
   const key = `${PREFIX[use]}instance`;
   const def = settingDef(key);
   if (!def) {
@@ -62,7 +62,7 @@ export async function pickProviderHere(qc: QueryClient, p: AIProvider, scope: st
 export async function deleteProvider(qc: QueryClient, p: AIProvider) {
   const ok = await confirm({
     title: `Delete ${p.name}?`,
-    body: `${deletedWhat(p.ownKeyCount)} Settings that pick it (ai.instance, ai.coding.instance, assistant.query.instance) fall back to the default provider${p.isDefault ? "; as it is the default now, pick another default afterwards" : ""}.`,
+    body: `${deletedWhat(p.ownKeyCount)} Settings that pick it (ai.instance, ai.coding.instance, assistant.query.instance, coding.access.instance) fall back to the default provider${p.isDefault ? "; as it is the default now, pick another default afterwards" : ""}.`,
     confirmLabel: "Delete",
     danger: true,
     typeToConfirm: p.name,

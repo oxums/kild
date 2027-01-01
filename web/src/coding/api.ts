@@ -24,8 +24,8 @@ export interface CodingApi {
   /** Ends the answer the agent is giving; the workspace stays. */
   stop(id: string): Promise<CodingTask>;
   propose(id: string): Promise<CodingTask>;
-  /** Answers for a host that the sandbox asks for. always: for every task of the project. */
-  answer(id: string, askId: string, answer: Answer): Promise<AccessAsk>;
+  /** Answers for a host that the sandbox asks for. always: for every task of the project. revoke: takes back what was allowed for this one. */
+  answer(id: string, askId: string, answer: Answer | "revoke"): Promise<AccessAsk>;
   /** Opens the pull request of a held change; digest: hold.digest of the change the person read (409 when it is another one by now). */
   release(id: string, digest: string): Promise<CodingTask>;
 }

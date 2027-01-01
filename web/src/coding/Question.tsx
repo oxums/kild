@@ -8,7 +8,13 @@
 // it comes while somebody types. For the same reason it takes no click at
 // first, like a browser's permission prompt (ui.coding.answer_delay).
 // The command and the reason may be a stranger's words: plain text, no links.
-import { Ban, Check, ChevronDown, Copy, Globe, ListPlus, ShieldCheck, ShieldX, SlidersHorizontal, X } from "lucide-react";
+//
+// Where a model decides first (D387), that is one line with its reason behind
+// it, and the same line takes its yes back: an automatic answer says why, and
+// is as quickly undone (guidelines 9 and 11 for human-AI interaction,
+// microsoft.com/en-us/haxtoolkit/ai-guidelines). While it decides, a click on
+// the line opens the question, for who wants to be faster.
+import { Ban, Check, ChevronDown, Copy, Globe, ListPlus, type LucideIcon, Scale, ShieldCheck, ShieldX, SlidersHorizontal, Undo2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { createContext, use, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { router } from "@/app/router";
@@ -20,13 +26,16 @@ import { Button, IconButton, useBusy } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { DropdownMenu } from "@/ui/dropdown";
 import type { MenuEntry } from "@/ui/menu-types";
-import { answerHost, copyQuietly } from "./actions";
+import { SpinnerStencil } from "@/ui/spinners";
+import { answerHost, copyQuietly, takeBack } from "./actions";
 import type { AccessAsk, Answer, CodingAccess, CodingTask } from "./api";
 import { toField } from "./drafts";
 import { Chevron, Fold, row } from "./Fold";
+import { terminal } from "./logic";
 
 /** The task whose conversation it is, and all that it asked for. */
-export const Reaching = createContext<{ task: Pick<CodingTask, "id" | "projectId">; access: CodingAccess } | null>(null);
+export const Reaching = createContext<{ task: Asker; access: CodingAccess } | null>(null);
+type Asker = Pick<CodingTask, "id" | "projectId" | "state">;
 
 const LIST = "coding.egress.allow";
 const READER = "You may only look";
@@ -43,14 +52,23 @@ export function toQuestion(not?: Element | null): boolean {
   return !!next;
 }
 
+const setting = (task: Asker, label: string, icon: LucideIcon, key: string): MenuEntry => ({ kind: "item", label, icon, onSelect: () => router.history.push(`/settings?scope=${encodeURIComponent(`project:${task.projectId}`)}#${key}`) });
+const theList = (task: Asker) => setting(task, "Hosts every task reaches", SlidersHorizontal, LIST);
+
 /** told: the command stands right above it. */
 export function Question({ group, told }: { group: string; told?: string }) {
   const { task, access } = use(Reaching)!;
   const asks = access.items.filter((a) => a.group === group);
-  const open = asks.some((a) => a.state === "waiting");
+  const [early, setEarly] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { // the line that was pressed goes, and the focus with it
+    const at = (what: string) => box.current?.querySelector<HTMLElement>(what);
+    if (early) (at("[data-asks]") ?? at("[role=group]"))?.focus();
+  }, [early]);
+  const open = asks.some((a) => a.state === "waiting" && (early || !a.checking));
   if (!asks.length) return null; // its event came first
   return (
-    <div className="k-rise flex w-full min-w-0 flex-col">
+    <div ref={box} className="k-rise flex w-full min-w-0 flex-col">
       <Fold open={open}>
         <section aria-label="The sandbox asks for a host" className="my-0.5 max-w-[30rem] rounded-lg bg-surface-2 py-2 text-[13px] shadow-[inset_0_0_0_1px_var(--color-line)]">
           <h3 className="flex h-7 items-center gap-2 px-3 text-fg-muted">
@@ -65,13 +83,13 @@ export function Question({ group, told }: { group: string; told?: string }) {
         </section>
       </Fold>
       <Fold open={!open}>
-        <Answered asks={asks} />
+        <Answered asks={asks} onEarly={() => setEarly(true)} />
       </Fold>
     </div>
   );
 }
 
-function Host({ a, task, access }: { a: AccessAsk; task: Pick<CodingTask, "id" | "projectId">; access: CodingAccess }) {
+function Host({ a, task, access }: { a: AccessAsk; task: Asker; access: CodingAccess }) {
   const ref = useRef<HTMLDivElement>(null);
   const spring = useSpring("snappy");
   const reduce = useReduce();
@@ -84,20 +102,27 @@ function Host({ a, task, access }: { a: AccessAsk; task: Pick<CodingTask, "id" |
     return () => clearTimeout(i);
   }, [delay]);
   const asks = a.state === "waiting" && access.mayAnswer;
+  // Once it is answered its buttons go, and the focus with them: on to the next one, or back to the field.
+  const onward = () => {
+    passed = performance.now();
+    if (!toQuestion(ref.current)) toField();
+  };
+  const asked = useRef(asks);
+  useEffect(() => { // also when somebody else was faster, or the model
+    if (asked.current && !asks && ref.current?.contains(document.activeElement)) onward();
+    asked.current = asks;
+  }, [asks]);
   const answer = (how: Answer) => {
     if (busy || fresh || !asks) return;
     setSaid(how);
-    // Its buttons go, and the focus with them: on to the next one, or back to the field.
     const mine = ref.current?.contains(document.activeElement);
     void track(answerHost(task.id, a, how)).then(() => {
-      if (!mine || (document.activeElement && document.activeElement !== document.body && !ref.current?.contains(document.activeElement))) return;
-      passed = performance.now();
-      if (!toQuestion(ref.current)) toField();
+      if (mine && (!document.activeElement || document.activeElement === document.body || ref.current?.contains(document.activeElement))) onward();
     });
   };
   const no = !access.mayAnswer ? READER : a.state !== "waiting" ? "It is answered" : false;
   const always: MenuEntry = { kind: "item", label: "Always for this project", icon: ListPlus, disabled: no || (access.mayAlways ? false : `It takes the right to change ${LIST}`), onSelect: () => answer("always") };
-  const settings: MenuEntry = { kind: "item", label: "Hosts every task reaches", icon: SlidersHorizontal, onSelect: () => router.history.push(`/settings?scope=${encodeURIComponent(`project:${task.projectId}`)}#${LIST}`) };
+  const settings = [theList(task), setting(task, "Who decides about hosts", Scale, "coding.access.mode")];
   const menu = useContextMenu(() => [
     { kind: "item", label: "Allow for this task", icon: Check, shortcut: ["enter"], disabled: no, onSelect: () => answer("allow") },
     always,
@@ -106,7 +131,7 @@ function Host({ a, task, access }: { a: AccessAsk; task: Pick<CodingTask, "id" |
     { kind: "item", label: "Copy host", icon: Copy, onSelect: () => copyQuietly(a.host, "host") },
     { kind: "item", label: "Copy command", icon: Copy, disabled: a.command ? false : "The agent asked for it without one", onSelect: () => copyQuietly(a.command!, "command") },
     { kind: "separator" },
-    settings,
+    ...settings,
   ]);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // Not what a menu above it was told, and not what one of its buttons was.
@@ -140,6 +165,7 @@ function Host({ a, task, access }: { a: AccessAsk; task: Pick<CodingTask, "id" |
       <AnimatePresence initial={false} mode="popLayout">
         {asks ? (
           <motion.span key="asks" exit={{ opacity: 0, scale: reduce ? 1 : 0.96, transition: { duration: 0.1 } }} className="ml-auto flex shrink-0 items-center gap-1">
+            {a.checking && <SpinnerStencil size={14} className="mr-1.5 text-fg-subtle" />}
             <Button size="sm" variant="ghost" aria-disabled={fresh || undefined} pending={spinning && said === "deny"} className={held} onClick={() => answer("deny")}>
               Don't allow
             </Button>
@@ -147,7 +173,7 @@ function Host({ a, task, access }: { a: AccessAsk; task: Pick<CodingTask, "id" |
               <Button size="sm" variant="primary" aria-disabled={fresh || undefined} pending={spinning && said !== "deny"} title="Any page on it, for this task only" className={cn(access.mayAlways && "rounded-r-none")} onClick={() => answer("allow")}>
                 Allow
               </Button>
-              {access.mayAlways && <DropdownMenu align="end" side="top" trigger={<IconButton label="For longer" variant="primary" size="icon-sm" icon={ChevronDown} className="ml-px rounded-l-none rounded-r-sm" />} entries={() => [always, { kind: "separator" }, settings]} />}
+              {access.mayAlways && <DropdownMenu align="end" side="top" trigger={<IconButton label="For longer" variant="primary" size="icon-sm" icon={ChevronDown} className="ml-px rounded-l-none rounded-r-sm" />} entries={() => [always, { kind: "separator" }, ...settings]} />}
             </span>
           </motion.span>
         ) : (
@@ -161,9 +187,24 @@ function Host({ a, task, access }: { a: AccessAsk; task: Pick<CodingTask, "id" |
           </motion.span>
         )}
       </AnimatePresence>
+      {asks && a.modelSaid && (
+        <p className="-mt-0.5 basis-full pr-2 pb-0.5 text-[12.5px] text-pretty text-fg-subtle">
+          <Said a={a} />
+        </p>
+      )}
     </div>
   );
 }
+
+/** A model's reason, in quotes and with its name: a stranger's text may have steered it. Or Kild's, why no model decides. */
+const Said = ({ a }: { a: AccessAsk }) =>
+  a.model ? (
+    <>
+      {a.model}: “{a.modelSaid}”
+    </>
+  ) : (
+    <SettingText text={a.modelSaid!} />
+  );
 
 /** What it is for: the command that failed, or the agent's reason. One line, and all of it on a click. */
 function Wanted({ a }: { a: AccessAsk }) {
@@ -192,32 +233,45 @@ const Whole = ({ text, mono, className }: { text: string; mono: boolean; classNa
   </pre>
 );
 
-const verb = (a: AccessAsk) => (a.state === "allowed" ? (a.always ? "Always allowed" : "Allowed") : a.state === "denied" ? "Not allowed" : a.state === "refused" ? "Can't be allowed" : "No answer");
+const verb = (a: AccessAsk) =>
+  a.state === "waiting" ? "Checking" : a.state === "allowed" ? (a.always ? "Always allowed" : "Allowed") : a.takenBack ? "Taken back" : a.state === "denied" ? "Not allowed" : a.state === "refused" ? "Can't be allowed" : "No answer";
 
-/** One line for the hosts that had the same answer from the same person. */
-function Answered({ asks }: { asks: AccessAsk[] }) {
+/** One line for the hosts that had the same answer from the same person, or model. */
+function Answered({ asks, onEarly }: { asks: AccessAsk[]; onEarly(): void }) {
   const lines = new Map<string, AccessAsk[]>();
   for (const a of asks) {
-    const same = JSON.stringify([a.state, a.always, a.by, a.why]);
+    const same = JSON.stringify([a.state, a.always, a.by, a.why, a.takenBack, a.byModel && a.modelSaid]);
     lines.set(same, [...(lines.get(same) ?? []), a]);
   }
   return (
     <div data-opens className="flex min-w-0 flex-col items-start">
       {[...lines.values()].map((of) => (
-        <Line key={of[0]!.id} of={of} />
+        <Line key={of[0]!.id} of={of} onEarly={onEarly} />
       ))}
     </div>
   );
 }
 
-function Line({ of }: { of: AccessAsk[] }) {
+function Line({ of, onEarly }: { of: AccessAsk[]; onEarly(): void }) {
+  const { task, access } = use(Reaching)!;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
+  const { busy, spinning, track } = useBusy();
   const a = of[0]!;
   const hosts = of.map((x) => x.host).join(", ");
-  const who = a.byName || a.by;
+  const checking = a.state === "waiting";
+  const who = a.takenBack || !a.byModel ? a.byName || a.by : a.model;
+  const revocable = a.state === "allowed";
+  const no = !access.mayAnswer ? READER : terminal(task.state) ? "The task has ended" : false;
+  const back = (x: AccessAsk) => {
+    if (busy) return;
+    const mine = document.activeElement !== ref.current && !!ref.current?.parentElement?.contains(document.activeElement);
+    void track(takeBack(task.id, x)).then(() => mine && ref.current?.focus()); // its button goes, and the focus with it
+  };
   const menu = useContextMenu(() => [
-    { kind: "item", label: open ? "Hide" : "Show", icon: ChevronDown, onSelect: () => ref.current?.click() },
+    { kind: "item", label: checking ? "Answer it yourself" : open ? "Hide" : "Show", icon: ChevronDown, onSelect: () => ref.current?.click() },
+    ...(revocable ? of.map((x): MenuEntry => ({ kind: "item", label: of.length === 1 ? "Take back" : `Take back ${x.host}`, icon: Undo2, disabled: no, onSelect: () => back(x) })) : []),
+    ...(revocable && (a.always || a.why) ? [theList(task)] : []),
     { kind: "separator" },
     { kind: "item", label: of.length === 1 ? "Copy host" : "Copy hosts", icon: Copy, onSelect: () => copyQuietly(hosts.replaceAll(", ", "\n"), of.length === 1 ? "host" : "hosts") },
     { kind: "item", label: "Copy command", icon: Copy, disabled: a.command ? false : "The agent asked for it without one", onSelect: () => copyQuietly(a.command!, "command") },
@@ -225,9 +279,9 @@ function Line({ of }: { of: AccessAsk[] }) {
   const Icon = a.state === "allowed" ? ShieldCheck : ShieldX;
   return (
     <>
-      <button ref={ref} type="button" onClick={() => setOpen(!open)} onContextMenu={menu} aria-expanded={open} className={row}>
-        <Icon size={14} strokeWidth={1.9} aria-hidden className={cn("shrink-0", a.state === "allowed" ? "text-live" : "text-fg-subtle")} />
-        <span className="shrink-0">{verb(a)}</span>
+      <button ref={ref} type="button" onClick={() => (checking ? onEarly() : setOpen(!open))} onContextMenu={menu} aria-expanded={open} className={row}>
+        {checking ? <SpinnerStencil size={14} className="shrink-0" /> : <Icon size={14} strokeWidth={1.9} aria-hidden className={cn("shrink-0", a.state === "allowed" ? "text-live" : "text-fg-subtle")} />}
+        <span className={cn("shrink-0", checking && "k-glimmer")}>{verb(a)}</span>
         <span dir="ltr" className="truncate font-mono text-[12px] text-fg">
           {hosts}
         </span>
@@ -241,7 +295,17 @@ function Line({ of }: { of: AccessAsk[] }) {
               <SettingText text={a.why} />
             </p>
           )}
+          {a.byModel && a.modelSaid && <p className="text-[13px] text-pretty text-fg-muted">“{a.modelSaid}”</p>}
           {(a.command || a.reason) && <Whole text={a.command ? `$ ${a.command}` : `Agent: ${a.reason}`} mono={!!a.command} />}
+          {revocable && !no && (
+            <div className="flex flex-wrap gap-1.5">
+              {of.map((x) => (
+                <Button key={x.id} size="sm" variant="secondary" icon={Undo2} pending={spinning} onClick={() => back(x)}>
+                  Take back{of.length > 1 && ` ${x.host}`}
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
       </Fold>
     </>

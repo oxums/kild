@@ -5,10 +5,12 @@
 // an endpoint, its test fails, and it repairs that. An unattended task whose prompt mentions a
 // workflow changes one, and waits for a person (held); one that mentions an old
 // image is done by Kild's own agent; a message with "no model" fails; one that
-// mentions a private registry makes the sandbox ask for its hosts.
+// mentions a private registry, or Stripe, makes the sandbox ask for hosts. With
+// coding.access.mode set to model, a made-up model decides about those first.
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
+import { resolvedSetting } from "@/settings/store";
 import type { AccessAsk, CodingApi, CodingTask, CodingTaskView, HeldFile, LoopEvent, NewTask, QueuedMessage } from "./api";
 import { appendEvent, terminal } from "./logic";
 
@@ -60,9 +62,39 @@ function registry(own: boolean): Act[] {
   ];
 }
 
+/** Documentation that is not on the list, and that a model allows. */
+function stripe(own: boolean): Act[] {
+  const sh = shell(own);
+  const command = "curl -sSf https://docs.stripe.com/webhooks/signature.md";
+  return [
+    { say: "I look up how Stripe signs its webhooks first.\n\n" },
+    sh(command, 700, "exit 7\ncurl: (7) Failed to connect to docs.stripe.com port 443: Connection refused", true),
+    {
+      hosts: ["docs.stripe.com"],
+      command,
+      then: (denied) => [
+        denied.length ? { say: "Without the documentation I go by what I know.\n\n" } : sh(command, 800, "exit 0\n# Verify webhook signatures\n\nStripe-Signature: t=1492774577,v1=5257a869…"),
+        { tool: "write_file", input: { path: "health.js", content: "// compares in constant time\n" }, ms: 260, result: "wrote health.js (29 bytes)" },
+        sh("npm test", 1500, "exit 0\n\u001b[32m✔\u001b[0m POST /stripe refuses a wrong signature\n\n3 passing (35ms)"),
+        { say: "`POST /stripe` checks the signature of every webhook now, and refuses one that is older than five minutes." },
+      ],
+    },
+  ];
+}
+
+/** What the made-up model says of a host. asked: a rule leaves it to a person. */
+const judge = (host: string) =>
+  host.endsWith("stripe.com")
+    ? { yes: true, said: "The public documentation of Stripe, which the task is about. The command only reads a page." }
+    : host.endsWith("github.io")
+      ? { said: "Anybody can have a place of their own there, or leave something." }
+      : { model: true, said: `I do not know who runs ${host.split(".").slice(-2).join(".")}.` };
+const MODEL = "claude-haiku-4-5";
+
 function script(first: boolean, own: boolean, text: string): Act[] {
   const sh = shell(own);
   if (/private registry/i.test(text)) return registry(own);
+  if (/stripe/i.test(text)) return stripe(own);
   const edit = (path: string, before: string, after: string): Act => ({ tool: "edit_file", input: own ? { path, old_text: before, new_text: after } : { path, old_string: before, new_string: after }, ms: 260, result: `edited ${path}` });
   if (!first)
     return [
@@ -128,16 +160,27 @@ export function mockCoding(): CodingApi {
     return group;
   };
   const waiting = (v: CodingTaskView) => v.access.items.filter((a) => a.state === "waiting");
-  const wants = (v: CodingTaskView) => {
-    const [first, ...more] = waiting(v).map((a) => a.host);
-    return `Waiting for you: it wants to reach ${first}${more.length ? ` and ${more.length} more` : ""}.`;
+  const wants = (v: CodingTaskView): Partial<CodingTask> => {
+    const [first, ...more] = waiting(v).filter((a) => !a.checking).map((a) => a.host);
+    if (!first) return { state: "working", message: `A model decides whether it may reach ${waiting(v).map((a) => a.host).join(", ")}.` };
+    return { state: "asking", message: `Waiting for you: it wants to reach ${first}${more.length ? ` and ${more.length} more` : ""}.` };
+  };
+  /** The model says what it thinks of a host, unless a person was faster. */
+  const decides = async (v: CodingTaskView, a: AccessAsk, ms: number) => {
+    await sleep(ms);
+    if (!alive(v) || a.state !== "waiting" || !a.checking) return;
+    const { yes, said } = judge(a.host);
+    Object.assign(a, { checking: undefined, model: MODEL, modelSaid: said }, yes && { state: "allowed", byModel: true, answeredAt: new Date().toISOString() });
+    answered(v);
+    if (waiting(v).length) save(v, wants(v));
+    else goOn(v);
   };
   const answered = (v: CodingTaskView) => emit(v.task.environmentId, "coding.access.answered", v.task.id, { access: v.access.items });
   /** Nobody answers any more. */
   const closes = (v: CodingTaskView, why: string) => {
     parked.delete(v.task.id);
     if (!waiting(v).length) return;
-    for (const a of waiting(v)) Object.assign(a, { state: "gone", why, answeredAt: new Date().toISOString() });
+    for (const a of waiting(v)) Object.assign(a, { state: "gone", checking: undefined, why, answeredAt: new Date().toISOString() });
     answered(v);
   };
   const alive = (v: CodingTaskView) => tasks.get(v.task.id) === v && v.task.state !== "cancelled";
@@ -179,10 +222,16 @@ export function mockCoding(): CodingApi {
       if ("hosts" in a) {
         if (!on()) break;
         const group = asks(v, a);
+        if (resolvedSetting("coding.access.mode")?.value === "model")
+          for (const [i, x] of v.access.items.filter((x) => x.group === group).entries()) {
+            if (!judge(x.host).yes && !judge(x.host).model) x.modelSaid = judge(x.host).said;
+            else x.checking = true;
+            if (x.checking) void decides(v, x, 1800 + i * 900);
+          }
         emit(v.task.environmentId, "coding.access.asked", v.task.id, { access: v.access.items });
         event(v, { type: "access", access: group, text: a.hosts.join(", ") });
         parked.set(v.task.id, a.then);
-        return save(v, { state: "asking", message: wants(v) });
+        return save(v, wants(v));
       }
       if ("say" in a) {
         for (const w of a.say.split(/(?<= )/)) {
@@ -274,7 +323,7 @@ export function mockCoding(): CodingApi {
     void play(v, then?.(v.access.items.filter((a) => a.group === last && a.state === "denied").map((a) => a.host)) ?? [], run, v.task.agent === "kild", "", false);
   }
 
-  /** Two conversations are there from the start, as somebody left them a while ago. In one the sandbox asks for hosts. */
+  /** Three conversations are there from the start, as somebody left them a while ago. In one the sandbox asks for hosts. */
   function seed() {
     const e = server!.state.environments.find((x) => x.id === "env_prod");
     if (!e) return;
@@ -335,9 +384,22 @@ export function mockCoding(): CodingApi {
     const v: CodingTaskView = { task: asking, events: [...events], queue: [], access: { items: [], mayAnswer: true, mayAlways: true } };
     put({ type: "access", access: asks(v, ends, new Date(at).toISOString()), text: ends.hosts.join(", ") }, 0);
     v.events = [...events];
-    asking.message = wants(v);
+    asking.message = wants(v).message;
     parked.set(asking.id, ends.then);
     tasks.set(asking.id, v);
+    // One where a model had allowed the host that it needed (coding.access.mode).
+    events.length = 0;
+    at = Date.now() - 48 * 60_000;
+    const before = stripe(false);
+    const asked = before.pop() as typeof ends;
+    play(before);
+    events.pop();
+    const model: CodingTaskView = { task: { ...task, id: "code_model", prompt: "Check the signature of Stripe's webhooks.", title: "Check the signature of Stripe's webhooks", branch: "kild/check-the-signature-of-stripe-s-webhooks-h4s1", changed: ["health.js"], createdAt: new Date(at).toISOString() }, events: [], queue: [], access: { items: [], mayAnswer: true, mayAlways: true } };
+    put({ type: "access", access: asks(model, asked, new Date(at).toISOString()), text: asked.hosts.join(", ") }, 0);
+    Object.assign(model.access.items[0]!, { state: "allowed", byModel: true, model: MODEL, modelSaid: judge(asked.hosts[0]!).said, answeredAt: new Date((at += 2100)).toISOString() });
+    play(asked.then([]));
+    Object.assign(model, { events: [...events], task: { ...model.task, updatedAt: new Date(at).toISOString() } });
+    tasks.set(model.task.id, model);
     tasks.set(task.id, { task, events: talk, queue: [], access: { items: [], mayAnswer: true, mayAlways: true } });
   }
   seed();
@@ -431,13 +493,22 @@ export function mockCoding(): CodingApi {
       const v = find(id);
       const a = v.access.items.find((x) => x.id === askId);
       if (!a) throw notFound(`this task has no question ${askId}. List them: kild agent task access ${id}`);
-      if (a.state === "allowed" || a.state === "denied") throw conflict(`${a.byName} was faster: ${a.host} is ${a.state}`);
+      if (answer === "revoke" || (answer === "deny" && a.byModel && a.state === "allowed")) {
+        if (terminal(v.task.state)) throw conflict("the task has ended, and what it was allowed ended with it");
+        if (a.state !== "allowed") throw conflict(`${a.host} is not open for this task, so there is nothing to take back`);
+        if (a.always || a.why) throw conflict(`${a.host} is on the list of all tasks (coding.egress.allow), so this one would have it again. Take it off the list first`);
+        await sleep(120);
+        Object.assign(a, { state: "denied", takenBack: true, always: undefined, why: undefined, by: "you", byName: "you" });
+        answered(v);
+        return clone(a);
+      }
+      if (a.state === "allowed" || a.state === "denied") throw conflict(`${a.byModel && !a.takenBack ? a.model : a.byName} was faster: ${a.host} is ${a.state}`);
       if (terminal(v.task.state)) throw conflict(`the task has ended, so nothing waits for ${a.host} any more. Start it again, and it asks again`);
       if (a.state !== "waiting") throw conflict(`the agent went on without ${a.host}. If it still needs it, tell it so, and it asks again`);
       await sleep(120);
-      Object.assign(a, { state: answer === "deny" ? "denied" : "allowed", always: answer === "always" || undefined, by: "you", byName: "you", answeredAt: new Date().toISOString() });
+      Object.assign(a, { state: answer === "deny" ? "denied" : "allowed", checking: undefined, always: answer === "always" || undefined, by: "you", byName: "you", answeredAt: new Date().toISOString() });
       answered(v);
-      if (waiting(v).length) save(v, { message: wants(v) });
+      if (waiting(v).length) save(v, wants(v));
       else goOn(v);
       return clone(a);
     },

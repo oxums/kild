@@ -60,6 +60,17 @@ export async function answerHost(taskId: string, a: AccessAsk, answer: Answer) {
   }
 }
 
+/** Shuts a host again that this task was allowed. Nothing is lost by it, so nothing asks. */
+export async function takeBack(taskId: string, a: AccessAsk) {
+  try {
+    const now = await codingApi.answer(taskId, a.id, "revoke");
+    putAsks(taskId, (queryClient.getQueryData<CodingTaskView>(qks.task(taskId))?.access.items ?? []).map((x) => (x.id === a.id ? now : x)));
+  } catch (e) {
+    await reloadTask(taskId).catch(() => {});
+    failed(`Couldn't take back ${a.host}`)(e);
+  }
+}
+
 /** Takes a message that the agent has not read back into the field. */
 export function editWaiting(t: CodingTask, m: QueuedMessage) {
   toField();

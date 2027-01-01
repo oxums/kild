@@ -238,7 +238,7 @@ export function Conversation({ v, sending, talk, foot, asked, onSeen = nobody }:
               <Question key={group} group={group} />
             ))}
             {failed && <Word b={{ kind: "error", text: failed }} />}
-            <Now key={from} t={t} turn={turns[turns.length - 1]!} from={turns[from]!.from + waited(turns.slice(from).flatMap((x) => x.work), v.access.items)} />
+            <Now key={from} t={t} asks={v.access.items.some((a) => a.state === "waiting")} turn={turns[turns.length - 1]!} from={turns[from]!.from + waited(turns.slice(from).flatMap((x) => x.work), v.access.items)} />
             <div ref={change} className="shrink-0 empty:hidden">
               <HeldChange task={t} />
             </div>
@@ -360,8 +360,8 @@ function Ask({ turn, talk }: { turn: Turn; talk?: Talk }) {
 }
 
 /** The line under the conversation while somebody is at work: what happens now, for how long, and whether it may be stuck. */
-function Now({ t, turn, from }: { t: CodingTask; turn: Turn; from: number }) {
-  if (!busy(t.state) || t.state === "asking") return null; // its question says it
+function Now({ t, asks, turn, from }: { t: CodingTask; asks: boolean; turn: Turn; from: number }) {
+  if (!busy(t.state) || t.state === "asking" || asks) return null; // its question says it
   const steps = turn.work.flatMap((b) => (b.kind === "steps" ? b.steps : []));
   return (
     <div className="-mt-2.5 flex h-7 items-center gap-2 text-[13px] text-fg-subtle">

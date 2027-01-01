@@ -36,11 +36,11 @@ export function useNumberSetting(key: string, fallback: number): number {
   return typeof v === "number" ? v : fallback;
 }
 
-/** What asks a model. Coding tasks and the query writer fall back to the assistant's choice. */
-export type Use = "assistant" | "coding" | "query";
+/** What asks a model. All others fall back to the assistant's choice. access: whether a coding sandbox may reach a host. */
+export type Use = "assistant" | "coding" | "query" | "access";
 /** Each use's settings: <prefix>instance, <prefix>model and <prefix>effort. */
-export const PREFIX: Record<Use, string> = { assistant: "ai.", coding: "ai.coding.", query: "assistant.query." };
-export const familyOf = (key: string): Use => (key.startsWith(PREFIX.coding) ? "coding" : key.startsWith(PREFIX.query) ? "query" : "assistant");
+export const PREFIX: Record<Use, string> = { assistant: "ai.", coding: "ai.coding.", query: "assistant.query.", access: "coding.access." };
+export const familyOf = (key: string): Use => (["coding", "query", "access"] as const).find((use) => key.startsWith(PREFIX[use])) ?? "assistant";
 
 /** The provider a use asks at this scope, as the settings resolve now. */
 export function useSelectedProvider(items: readonly AIProvider[] | undefined, use: Use): AIProvider | undefined {

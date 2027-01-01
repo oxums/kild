@@ -135,6 +135,8 @@ interface GroupMeta {
   covers?: readonly string[];
   /** Settings listed above the card instead of below it: the switch that decides whether the rest of the page does anything. */
   first?: readonly string[];
+  /** Settings of those that do nothing until another one has this value, which are not there before. */
+  only?: Readonly<Record<string, readonly [key: string, value: unknown]>>;
 }
 
 interface PreviewContext {
@@ -204,7 +206,17 @@ const GROUPS: Record<string, GroupMeta> = {
     covers: LIMIT_KEYS,
   },
   "How to fix": { title: "How to fix", icon: Wrench, blurb: "The steps under an error Kild recognises: the checks it may run on the machine, and what you can paste." },
-  Coding: { title: "Coding tasks", icon: Code2, blurb: "Agents that change your repositories in a sandbox. Which model they ask is under AI." },
+  Coding: {
+    title: "Coding tasks",
+    icon: Code2,
+    blurb: "Agents that change your repositories in a sandbox. Which model they ask is under AI.",
+    first: ["coding.enabled", "coding.access.mode", "coding.access.instance", "coding.access.model", "coding.access.instructions"],
+    only: {
+      "coding.access.instance": ["coding.access.mode", "model"],
+      "coding.access.model": ["coding.access.mode", "model"],
+      "coding.access.instructions": ["coding.access.mode", "model"],
+    },
+  },
   "sources.github": { title: "GitHub", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
   "sources.forge": { title: "GitLab, Gitea & git", icon: GitBranch, blurb: "Sources besides GitHub: GitLab, Gitea, Forgejo and plain git with deploy keys.", preview: () => <ForgeSourcesSection /> },
   "registry.login": {
@@ -788,7 +800,7 @@ export function SettingsScreen({
             const rows = coveredHits.length ? all.filter((r) => !m.covers!.includes(r.def.key)) : all;
             const focus = new Set(searching ? coveredHits.map((r) => r.def.key) : []);
             if (target && m.covers?.includes(target)) focus.add(target);
-            const lead = searching || !m.first ? [] : rows.filter((r) => m.first!.includes(r.def.key));
+            const lead = searching || !m.first ? [] : m.first.flatMap((k) => rows.filter((r) => r.def.key === k));
             const basic = searching ? rows : rows.filter((r) => !r.def.advanced && !lead.includes(r));
             const adv = searching ? [] : rows.filter((r) => r.def.advanced);
             const showAdv = advanced.has(g);
@@ -811,9 +823,11 @@ export function SettingsScreen({
                 {/* Only advanced settings, folded away: no card, instead of a card without a height. */}
                 <div className="overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)] [&:not(:has(>:not(:empty)))]:hidden">
                   {lead.map((r) => (
-                    <div key={r.def.key} className="border-b border-line">
-                      <Row def={r.def} hit={r.hit} scope={scope} />
-                    </div>
+                    <Once key={r.def.key} on={target === r.def.key ? undefined : m.only?.[r.def.key]}>
+                      <div className="border-b border-line">
+                        <Row def={r.def} hit={r.hit} scope={scope} />
+                      </div>
+                    </Once>
                   ))}
                   {m.preview && (!searching || (g === "ui.security" && securityHit) || pageHits.has(g) || coveredHits.length > 0) && (
                     <div className={cn("empty:hidden", (basic.length > 0 || (adv.length > 0 && showAdv)) && "border-b border-line")}>{m.preview({ scope, onScopeChange, focus })}</div>
@@ -861,6 +875,21 @@ export function SettingsScreen({
         )}
       </div>
     </div>
+  );
+}
+
+/** Opens once the setting on[0] has the value on[1]; without on it is always there. */
+function Once({ on, children }: { on?: readonly [key: string, value: unknown]; children: ReactNode }) {
+  const spring = useSpring("gentle");
+  const r = useResolvedSetting(on?.[0] ?? "");
+  return (
+    <AnimatePresence initial={false}>
+      {(!on || r?.value === on[1]) && (
+        <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

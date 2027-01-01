@@ -40,7 +40,9 @@ import { AiWidget } from "./controls";
 import { PREFIX, useStringSetting, type Use } from "./hooks";
 import { pickProvider } from "./logic";
 
-const USES: Record<Use, { title: string; icon: typeof Bot; same: string }> = {
+/** What has a card here. The model that decides about hosts is picked in Settings › Coding. */
+type Carded = Exclude<Use, "access">;
+const USES: Record<Carded, { title: string; icon: typeof Bot; same: string }> = {
   assistant: { title: "Assistant", icon: Bot, same: "" },
   coding: { title: "Coding tasks", icon: Code2, same: "Coding tasks use the assistant's provider, model and effort" },
   query: { title: "Query writer", icon: Sparkles, same: "The query writer uses the assistant's provider and model" },
@@ -74,7 +76,7 @@ export function ChoiceCards({ data, scope, focus, onAdd, onFix }: { data: AIProv
   );
 }
 
-function ChoiceCard({ use, data, scope, focus, onAdd, onFix }: { use: Use; data: AIProviders; scope?: string; focus?: ReadonlySet<string>; onAdd(): void; onFix(): void }) {
+function ChoiceCard({ use, data, scope, focus, onAdd, onFix }: { use: Carded; data: AIProviders; scope?: string; focus?: ReadonlySet<string>; onAdd(): void; onFix(): void }) {
   const qc = useQueryClient();
   const spring = useSpring("gentle");
   const keys = keysOf(use);

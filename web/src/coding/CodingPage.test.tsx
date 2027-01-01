@@ -440,6 +440,55 @@ it("says who was faster, and who decides when it is not the reader", async () =>
   expect(button("Allow")).toBeUndefined();
 });
 
+it("lets a model decide first, a person faster, and takes back what it allowed", async () => {
+  const a = ask("a.example.com", { checking: true });
+  access = { items: [a], mayAnswer: true, mayAlways: true };
+  await open(task({ state: "working", message: "A model decides whether it may reach a.example.com." }), asked);
+  expect(text()).toContain("Checkinga.example.com");
+  expect(text()).not.toContain("Let this task reach");
+  expect(text()).not.toContain("Needs your OK");
+  await click(button("Checking"));
+  expect(text()).toContain("Let this task reach a host?");
+  await rested();
+  // The model is faster all the same, while the card is open.
+  await happens("coding.access.answered", { access: [{ ...a, checking: undefined, state: "allowed", byModel: true, model: "small-1", modelSaid: "Its docs are public." }] });
+  await soon(() => expect(text()).not.toContain("Let this task reach"));
+  expect(text()).toContain("Alloweda.example.comby small-1");
+  await click(button("Allowed"));
+  expect(text()).toContain("“Its docs are public.”");
+  api.answer.mockResolvedValue({ ...a, checking: undefined, state: "denied", takenBack: true, byModel: true, model: "small-1", modelSaid: "Its docs are public.", by: "u", byName: "Ada" });
+  await click(button("Take back"));
+  expect(answers()).toEqual(["ask_a.example.com revoke"]);
+  expect(text()).toContain("Taken backa.example.comby Ada");
+  expect(button("Take back")).toBeUndefined();
+
+  // What it leaves to a person is the question of before, with its word in quotes and Kild's own without.
+  await happens("coding.access.asked", { access: [ask("b.example.com", { group: "acc_2", model: "small-1", modelSaid: "I do not know it." }), ask("c.example.com", { group: "acc_3", modelSaid: "Anybody can leave something there." })] });
+  expect(host("b.example.com").textContent).toContain("small-1: “I do not know it.”");
+  expect(host("c.example.com").textContent).toContain("Anybody can leave something there.");
+  expect(host("c.example.com").textContent).not.toContain("“");
+});
+
+it("keeps the keyboard at the question of who wants to be faster than the model", async () => {
+  access = { items: [ask("a.example.com", { checking: true })], mayAnswer: true, mayAlways: true };
+  api.answer.mockResolvedValue({ ...ask("a.example.com"), state: "denied", byName: "Ada" });
+  await open(task({ state: "working" }), asked);
+  await click(button("Checking"));
+  await soon(() => expect(button("Checking")).toBeUndefined());
+  expect(document.activeElement).toBe(host("a.example.com"));
+  await rested();
+  await key("Escape", {}, document.activeElement!);
+  expect(answers()).toEqual(["ask_a.example.com deny"]);
+});
+
+it("offers no reader to take a host back", async () => {
+  access = { items: [ask("a.example.com", { state: "allowed", byModel: true, model: "small-1", modelSaid: "Fine." })], mayAnswer: false, mayAlways: false };
+  await open(task({ state: "working" }), asked);
+  await click(button("Allowed"));
+  expect(text()).toContain("“Fine.”");
+  expect(button("Take back")).toBeUndefined();
+});
+
 it("stops an agent that asks, but not one that has not begun", async () => {
   access = { items: [ask("a.example.com")], mayAnswer: true, mayAlways: true };
   api.stop.mockResolvedValue(task());

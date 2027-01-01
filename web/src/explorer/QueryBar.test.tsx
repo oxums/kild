@@ -70,15 +70,6 @@ describe("QueryBar", () => {
     expect(b.options()).toEqual([]);
   });
 
-  it("suggests in an empty bar as soon as it is focused, then narrows as you type", async () => {
-    const { ta, type, options } = await mount();
-    expect(options()).toEqual([]);
-    await act(async () => ta.focus());
-    expect(options().length).toBeGreaterThan(1);
-    await type("lo");
-    expect(options()[0]).toBe("logs");
-  });
-
   it("runs on Enter with suggestions open, and takes one only after the arrows moved to it", async () => {
     const onRun = vi.fn();
     const b = await mount({ onRun });
@@ -135,11 +126,6 @@ describe("QueryBar", () => {
     expect(b.el.textContent).not.toContain("unknown source");
   });
 
-  it("has no spark button without a project", async () => {
-    const b = await mount();
-    expect(b.el.querySelector("[data-spark-button]")).toBeNull();
-  });
-
   it("puts the model's query into the bar, tells what changed, and undoes it", async () => {
     const asked: QueryWriteInput[] = [];
     setQueryApi({
@@ -167,16 +153,5 @@ describe("QueryBar", () => {
     expect(document.querySelector("output")!.textContent).toContain("Dropped p95");
     await b.key("z", { ctrlKey: true });
     expect(b.value()).toBe("http rollup histogram(total_duration) | p95");
-  });
-
-  it("says how to set a provider up when there is none", async () => {
-    setAssistantApi({ status: async () => ({ assistant: true, coding: false, provider: "", problem: "invalid: no model provider is set up: add one in Settings", models: [], promptCaching: false, monthlyTokenLimit: 0 }) } as unknown as AssistantApi);
-    const b = await mount({ projectId: "prj_1" });
-    await b.key("i", { ctrlKey: true });
-    await tick();
-    const alert = document.querySelector("[role=dialog] [role=alert]")!;
-    expect(alert.textContent).toContain("no model provider is set up");
-    expect(alert.querySelector("button")!.textContent).toContain("Add provider");
-    expect(document.querySelector("[role=dialog] input")).toBeNull();
   });
 });

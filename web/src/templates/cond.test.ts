@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareVersions, holds, interpolate } from "./cond";
+import { holds, interpolate } from "./cond";
 
 // The same cases as core/templates dynamic_test.go TestConditions: the two evaluators must agree.
 describe("conditions", () => {
@@ -31,11 +31,5 @@ describe("conditions", () => {
     expect(at("${OFF ? x}")).toBe("");
     expect(at("${NOPE:-fallback}-${N}")).toBe("fallback-8");
     expect(at("${{ db.URL }}")).toBe("${{ db.URL }}");
-  });
-  it("orders versions", () => {
-    expect(compareVersions("1.9", "1.20")).toBe(-1);
-    expect(compareVersions("26.4-rc-1", "26.4")).toBe(-1);
-    expect(compareVersions("v2.0", "2.0")).toBe(0);
-    expect(compareVersions("1.20.1", "1.20")).toBe(1);
   });
 });

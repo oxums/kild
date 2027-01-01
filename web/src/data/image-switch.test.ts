@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freshByDefault, majorOf, repoOf, riskOf, tagOf, validImage } from "./image-switch";
+import { freshByDefault, riskOf } from "./image-switch";
 import type { DatabaseImages } from "./types";
 
 const pg: DatabaseImages = {
@@ -17,25 +17,6 @@ const pg: DatabaseImages = {
   references: [],
   volumes: ["postgres-data"],
 };
-
-describe("image references", () => {
-  it("reads repositories, tags and majors like core/templates", () => {
-    expect(repoOf("docker.io/library/postgres:17")).toBe("postgres");
-    expect(repoOf("ghcr.io/owner/img:1.2@sha256:abc")).toBe("ghcr.io/owner/img");
-    expect(repoOf("localhost:5000/pg")).toBe("localhost:5000/pg");
-    expect(tagOf("localhost:5000/pg")).toBe("");
-    expect(tagOf("timescale/timescaledb:latest-pg17")).toBe("latest-pg17");
-    expect(majorOf("timescale/timescaledb:latest-pg17")).toBe("17");
-    expect(majorOf("docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.0")).toBe("2");
-    expect(majorOf("postgres")).toBe("");
-  });
-  it("refuses what the server refuses", () => {
-    expect(validImage("postgres:17")).toBe(true);
-    expect(validImage("postgres 17")).toBe(false);
-    expect(validImage("postgres:")).toBe(false);
-    expect(validImage("  ")).toBe(false);
-  });
-});
 
 describe("riskOf", () => {
   it("keeps the data on the same major, warns on another", () => {

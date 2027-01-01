@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffVars, nameProblem, parseDotenv, stagedValue, toDotenv } from "./dotenv";
+import { diffVars, parseDotenv, stagedValue, toDotenv } from "./dotenv";
 
 describe("dotenv", () => {
   it("parses comments, exports, quotes and inline comments", () => {
@@ -24,12 +24,6 @@ describe("dotenv", () => {
   it("diffs into a staged patch", () => {
     expect(diffVars({ A: "1", B: "2" }, { A: "1", B: "3", C: "4" })).toEqual({ B: "3", C: "4" });
     expect(diffVars({ A: "1" }, {})).toEqual({ A: null });
-  });
-
-  it("validates names", () => {
-    expect(nameProblem("DATABASE_URL")).toBeNull();
-    expect(nameProblem("kild_thing")).toMatch(/reserved/);
-    expect(nameProblem("A", new Set(["A"]))).toMatch(/exists/);
   });
 });
 

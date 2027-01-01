@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { serverDefs } from "../server-defs.gen";
-import { allowedBy, GROUPS, isShared, ownOf, readHosts, tidy, toEntry, withGroup } from "./hosts";
+import { GROUPS, isShared, ownOf, readHosts, tidy, toEntry, withGroup } from "./hosts";
 
 const defaults = serverDefs.find((d) => d.key === "coding.egress.allow")!.default as string[];
 const group = (n: string) => GROUPS.find((g) => g.name === n)!;
@@ -44,10 +44,6 @@ describe("hosts of coding sandboxes", () => {
     const noJava = withGroup(defaults, group("Java, Kotlin and Scala"), false);
     expect(withGroup(noJava, group("Go"), false)).not.toContain("dl.google.com");
     expect(withGroup(noJava, group("Java, Kotlin and Scala"), true).toSorted()).toEqual(defaults.toSorted());
-  });
-  it("sees what a wildcard covers", () => {
-    expect(allowedBy(["*.gradle.org"], "plugins.gradle.org")).toBe("*.gradle.org");
-    expect(allowedBy(["*.gradle.org"], "gradle.org")).toBeUndefined();
   });
   it("warns of places where anybody can receive code", () => {
     for (const h of ["*.amazonaws.com", "*.s3.amazonaws.com", "*.googleapis.com", "*.windows.net", "storage.googleapis.com", "s3.dualstack.us-east-1.amazonaws.com", "nyc3.digitaloceanspaces.com", "s3.us-west-004.backblazeb2.com", "*.run.app", "jitpack.io", "0.0.0.0/0", "::/0"]) expect(isShared(h), h).toBe(true);

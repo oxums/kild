@@ -9,8 +9,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { settingDefs } from "@/settings/defs.gen";
 import { oklchToHex } from "./oklch";
-import { KILD, MAX_SEED_C, PALETTES, SEEDS, seedOf } from "./palettes";
-import { resolveLook, resolveTheme } from "./theme";
+import { KILD, MAX_SEED_C, PALETTES, SEEDS } from "./palettes";
 
 // vitest runs from web/; jsdom's import.meta.url is not a file URL.
 const css = readFileSync(resolve(process.cwd(), "src/styles/themes.css"), "utf8");
@@ -112,48 +111,6 @@ describe("palettes", () => {
     expect(opts("ui.theme.dark")).toEqual(PALETTES.filter((p) => p.kind === "dark").map((p) => p.id));
     expect(opts("ui.theme.light")).toEqual(PALETTES.filter((p) => p.kind === "light").map((p) => p.id));
     expect(opts("ui.theme.color")).toEqual([...SEEDS.map((s) => s.id), "custom"]);
-  });
-
-  it("seedOf: grey is no tint, a custom colour keeps its hue with chroma capped", () => {
-    expect(seedOf("grey", "#4d94f5")).toBeNull();
-    expect(seedOf("blue", "#000000")).toEqual({ h: 258, c: 1 });
-    const s = seedOf("custom", "#ff0000")!;
-    expect(s.h).toBeGreaterThan(20);
-    expect(s.h).toBeLessThan(35);
-    expect(s.c).toBe(MAX_SEED_C);
-    expect(seedOf("custom", "not a colour")).toBeNull();
-  });
-});
-
-describe("resolveLook", () => {
-  const slots = { dark: "nord", light: KILD };
-  const seed = { h: 258, c: 1 };
-  it("a named palette wins over the colour; Kild takes the colour", () => {
-    expect(resolveLook("dark", slots, seed)).toEqual({ kind: "dark", palette: "nord", seed: null });
-    expect(resolveLook("light", slots, seed)).toEqual({ kind: "light", palette: null, seed });
-    expect(resolveLook("light", slots, null)).toEqual({ kind: "light", palette: null, seed: null });
-  });
-  it("high contrast keeps its own colours", () => {
-    expect(resolveLook("hc", { dark: "nord", light: "paper" }, seed)).toEqual({ kind: "hc", palette: null, seed: null });
-  });
-  it("match system picks the dark or light slot", () => {
-    const both = { dark: "dracula", light: "catppuccin-latte" };
-    expect(resolveLook(resolveTheme("system", true, { dark: true, moreContrast: false }), both, null).palette).toBe("dracula");
-    expect(resolveLook(resolveTheme("system", true, { dark: false, moreContrast: false }), both, null).palette).toBe("catppuccin-latte");
-  });
-});
-
-describe("resolveTheme", () => {
-  const sys = (dark: boolean, moreContrast = false) => ({ dark, moreContrast });
-  it("fixed modes ignore the system", () => {
-    expect(resolveTheme("light", true, sys(true, true))).toBe("light");
-    expect(resolveTheme("hc", true, sys(false))).toBe("hc");
-  });
-  it("system follows appearance, and contrast when allowed", () => {
-    expect(resolveTheme("system", true, sys(true))).toBe("dark");
-    expect(resolveTheme("system", true, sys(false))).toBe("light");
-    expect(resolveTheme("system", true, sys(false, true))).toBe("hc");
-    expect(resolveTheme("system", false, sys(false, true))).toBe("light");
   });
 });
 

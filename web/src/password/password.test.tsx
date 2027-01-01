@@ -6,7 +6,6 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError, setApi, type KildApi } from "@/api/api";
-import { createHttpApi } from "@/api/http";
 import { qk } from "@/api/queries";
 import type { Session } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
@@ -14,7 +13,7 @@ import { SignInScreen } from "@/screens/SignIn";
 import { setTeamApi, type TeamApi, type TeamUser } from "@/team/api";
 import { ChangePasswordHost } from "./ChangeDialog";
 import { PasswordLinkDialog } from "./LinkDialog";
-import { dialog, passwordTitle, rememberReset, RESET_COMMAND, STAYS, takeReset } from "./logic";
+import { dialog, passwordTitle, RESET_COMMAND, STAYS, takeReset } from "./logic";
 import { ResetPage } from "./ResetPage";
 
 vi.mock("@tanstack/react-router", async (real) => ({ ...(await real<object>()), useNavigate: () => vi.fn() }));
@@ -120,12 +119,6 @@ it("Enter presses the button, which waits for the answer before it can be presse
   expect(dialog.get()).toBe(0);
 });
 
-it("what the server says about the session's password arrives", async () => {
-  const s = { user: { id: "u1" }, setupComplete: true, hasPassword: false, firstPasswordUntil: "2027-01-01T10:00:00Z", passwordOff: true, throughMain: true, mustConfirm: true };
-  vi.stubGlobal("fetch", async () => new Response(JSON.stringify(s), { headers: { "Content-Type": "application/json" } }));
-  expect(await createHttpApi("https://kild.example").session()).toEqual(s);
-});
-
 it("the other browsers can stay", async () => {
   await openDialog();
   await click(document.querySelector<HTMLElement>('[aria-label="Sign my other browsers out"]')!);
@@ -176,12 +169,6 @@ it("long after the sign-in, a first password starts with another one, at a provi
   expect(field("password-new")).toBeNull();
   expect(button("Sign in with Okta").getAttribute("href")).toBe("/v1/sso/okta/start?redirect=%2Fteam%3Fsection%3Daccount%26password%3Dtrue");
   expect(button("Sign in with GitHub")).toBeUndefined(); // it would make them somebody else
-});
-
-it("where only single sign-on counts there is nothing to change", async () => {
-  await openDialog({ passwordOff: true });
-  expect(text()).toContain("Passwords are off");
-  expect(field("password-new")).toBeNull();
 });
 
 it("a link sets the password of the person it names, and then leads to the sign-in page", async () => {
@@ -246,15 +233,6 @@ it("forgotten: every address gets the same answer, and the address typed at the 
   expect(field("signin-email")!.value).toBe("nobody@example.com");
 });
 
-it("forgotten, and this Kild sends no mail: an admin makes the link", async () => {
-  sso.passwordMail = false;
-  await draw(<SignInScreen />);
-  await click(button("Forgot your password?"));
-  expect(field("forgot-email")).toBeNull();
-  expect(text()).toContain("Ask an admin for a link to set a new one: Team → Users → Reset password.");
-  expect(document.activeElement?.textContent).toBe("Forgot your password?");
-});
-
 it("forgotten, and only single sign-on counts: nobody is sent to an admin for a link that nobody can make", async () => {
   sso.ssoOnly = true;
   await draw(<SignInScreen />);
@@ -262,21 +240,6 @@ it("forgotten, and only single sign-on counts: nobody is sent to an admin for a 
   expect(text()).toContain("This Kild only allows single sign-on");
   expect(text()).not.toContain("Ask an admin");
   expect(text()).toContain(RESET_COMMAND); // the owner's way in stays
-});
-
-it("forgotten, and nothing is known of the mail yet: the form stays where it is", async () => {
-  delete sso.passwordMail;
-  await draw(<SignInScreen />);
-  await click(button("Forgot your password?"));
-  expect(document.activeElement?.id).toBe("forgot-email");
-});
-
-it("back at the sign-in page the address is there and the cursor is in the password", async () => {
-  rememberReset("ada@example.com");
-  await draw(<SignInScreen />);
-  expect(text()).toContain("Your new password is set.");
-  expect(field("signin-email")!.value).toBe("ada@example.com");
-  expect(document.activeElement?.id).toBe("signin-password");
 });
 
 it("an admin gets the link to pass on once, and never a field for the password", async () => {

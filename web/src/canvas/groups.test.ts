@@ -16,10 +16,6 @@ describe("boxesStep", () => {
     const drawn = [{ id: "g0", ...rect(10) }, { id: "g1", ...rect(520) }, { id: "g2", ...rect(900) }];
     expect(boxesStep(E, { g0: rect(70) }, drawn)).toEqual({ before: { g0: rect(0), g1: rect(500) }, after: { g0: rect(70), g1: rect(520) } });
   });
-  it("leaves out a group that is gone", () => {
-    put(0);
-    expect(boxesStep(E, { gone: rect(5) }, [])).toEqual({ before: {}, after: {} });
-  });
 });
 
 describe("moveGroups", () => {

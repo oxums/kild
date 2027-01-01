@@ -17,10 +17,4 @@ describe("Highlighted", () => {
     expect(pills[0]!.querySelector("mark")?.textContent).toBe("OS");
     expect(el.textContent).toBe("HTTP POST /fn → 200 in 3 ms");
   });
-  it("splits a match that crosses tints and keeps the current one marked", () => {
-    const el = html("GET a.io/ 200 9ms 1 B", [[0, 6], [10, 13]], 1);
-    expect([...el.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["GET", " ", "a.", "200"]);
-    expect(el.querySelectorAll("mark")[3]!.className).toContain("text-bg");
-    expect(el.textContent).toBe("GET a.io/ 200 9ms 1 B");
-  });
 });

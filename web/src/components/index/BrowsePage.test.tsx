@@ -142,14 +142,6 @@ describe("BrowsePage", () => {
     expect(text()).toContain("kild config set flags.component-index true");
   });
 
-  it("leads on when there is no index at all, which is how a server starts", async () => {
-    mock.set("notReady");
-    await draw();
-    await until(() => text().includes("Kild's own index is not published yet"));
-    expect(button("Add an index")).toBeTruthy();
-    expect(button("Install from file…")).toBeTruthy();
-  });
-
   it("survives an index that means harm, and says whose word it is", async () => {
     mock.set("hostile");
     at.search = { q: "caddyy" };

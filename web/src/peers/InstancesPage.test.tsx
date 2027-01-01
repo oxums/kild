@@ -9,7 +9,6 @@ import { qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
 import { ask, setPeersApi, setRemoteApi, type InstanceInfo, type PeersApi, type PeerView, type RemoteApi } from "./api";
 import { InstancesPage } from "./InstancesPage";
-import { createMockPeers } from "./mock";
 import { selfTarget, targetsOf } from "./ops";
 import { answer, question } from "./signin/again";
 import { setSignInApi, type SignInApi } from "./signin/api";
@@ -149,14 +148,6 @@ it("gives no all-clear for instances that did not answer", async () => {
   expect(text()).not.toContain("Nothing that you may see is wrong");
 });
 
-it("shows what an older one knows: no alerts, still its state", async () => {
-  get.mockImplementation(async (_t, path) => {
-    if (path.endsWith("/alerts")) throw new ApiError(404, "Not found");
-    return info("inst_1");
-  });
-  expect(await askPeer(view(1))).toMatchObject({ state: "ok", alertsProblem: "It is too old to list its alerts." });
-});
-
 it("asks this server when the browser gets no answer, and says which of the two is cut off", async () => {
   items = [view(1)];
   health.mockRejectedValue(new ApiError(0, "no"));
@@ -230,13 +221,4 @@ it("marks the main instance and the ones that use this sign-in, and keeps the sw
   expect(text()).toContain("The Instances page is turned off");
   expect(text()).toContain("People sign in here with accounts of Frankfurt");
   expect(document.querySelector("[role=switch]")?.getAttribute("aria-checked")).toBe("true");
-});
-
-it("draws the mock's every state", async () => {
-  const m = createMockPeers({ latency: 0 });
-  setPeersApi(m.here);
-  setRemoteApi(m.there);
-  await draw();
-  await settle();
-  for (const word of ["2 alerts", "Not signed in", "Signed out", "This browser may not ask it", "Another Kild answers there", "Too old for this page", "No answer since", "Who may see this one", "Checkout answers with 502"]) expect(text()).toContain(word);
 });

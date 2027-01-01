@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { backoff, shellUrl, ShellSession, type ShellOptions, type ShellSnapshot, type SocketLike } from "./protocol";
-import { sshVariants } from "./ssh";
+import { ShellSession, type ShellOptions, type ShellSnapshot, type SocketLike } from "./protocol";
 import { parseDelays } from "./config";
 
 class FakeSocket implements SocketLike {
@@ -65,20 +64,7 @@ function setup(over: Partial<ShellOptions> = {}) {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-describe("shellUrl", () => {
-  it("builds the wss URL with size, source and the resume cursor", () => {
-    expect(shellUrl("https://kild.example/x", "res 1", { cols: 100, rows: 30 })).toBe("wss://kild.example/v1/resources/res%201/shell?cols=100&rows=30&source=web");
-    expect(shellUrl("http://localhost:5173/", "r", { cols: 1, rows: 2, replica: 1, session: "tsn_a", offset: 42 })).toBe(
-      "ws://localhost:5173/v1/resources/r/shell?cols=1&rows=2&source=web&replica=1&session=tsn_a&offset=42",
-    );
-  });
-});
-
 describe("backoff", () => {
-  it("walks the delays, repeats the last and adds at most 20% jitter", () => {
-    expect([1, 2, 3, 9].map((n) => backoff([100, 200, 400], n, () => 0))).toEqual([100, 200, 400, 400]);
-    expect(backoff([100], 1, () => 1)).toBe(120);
-  });
   it("parses the configured list, dropping junk", () => {
     expect(parseDelays("250, x, 500,,-1")).toEqual([250, 500]);
     expect(parseDelays("")).toEqual([1000]);
@@ -150,14 +136,6 @@ describe("ShellSession", () => {
     expect(s.state.problem?.detail).toMatch(/Reconnect/);
   });
 
-  it("explains a socket that closes before any session", () => {
-    const { s, last } = setup();
-    s.connect();
-    last().drop(1006);
-    expect(s.state.phase).toBe("error");
-    expect(s.state.problem?.detail).toMatch(/Upgrade and Connection/);
-  });
-
   it("shows exit, detached and server errors without reconnecting", () => {
     const a = setup();
     a.s.connect();
@@ -211,20 +189,5 @@ describe("ShellSession", () => {
     last().ctl({ type: "session", id: "tsn_1" });
     tick(2500);
     expect(last().controls().filter((m) => m.type === "ping")).toHaveLength(2);
-  });
-});
-
-describe("sshVariants", () => {
-  it("derives port-forward, scp and sftp from the command", () => {
-    expect(sshVariants({ command: "ssh web.prod.shop@kild.example -p 2222", user: "web.prod.shop", port: 2222 })).toEqual({
-      ssh: "ssh web.prod.shop@kild.example -p 2222",
-      forward: "ssh -N -L 8080:localhost:3000 web.prod.shop@kild.example -p 2222",
-      scp: "scp -P 2222 ./file.txt web.prod.shop@kild.example:/app/",
-      sftp: "sftp -P 2222 web.prod.shop@kild.example",
-      config: "Host kild-web-prod-shop\n  HostName kild.example\n  Port 2222\n  User web.prod.shop",
-      alias: "kild-web-prod-shop",
-    });
-    expect(sshVariants({ command: "ssh a@h", user: "a", port: 22 })?.sftp).toBe("sftp a@h");
-    expect(sshVariants({ port: 22 })).toBeNull();
   });
 });

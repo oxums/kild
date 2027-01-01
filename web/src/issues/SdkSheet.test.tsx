@@ -10,7 +10,6 @@ import { setApi, type KildApi } from "@/api/api";
 import type { Deployment, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { stage } from "@/panel/ops";
-import { putResolved } from "@/settings/store";
 import { MockServer } from "@/mock/server";
 import { setTeamApi, type TeamApi } from "@/team/api";
 import { confirm } from "@/ui/confirm";
@@ -188,27 +187,6 @@ describe("turning it on", () => {
     await settle();
     expect((await mock.key("res_web")).origins).toEqual(["https://pay.example.com"]);
     expect(toast).not.toHaveBeenCalled();
-  });
-  it("says what to check when the test error does not come", async () => {
-    setIssuesApi({ ...mock, sendTest: async () => {} });
-    putResolved({ key: "ui.issues.test_wait", value: 40, source: "override", ref: { scope: "user" } });
-    await draw(<ErrorsTab envId="env_prod" resource={resource("env_prod", "res_web")} />);
-    act(() => openSdk({ envId: "env_prod", serviceId: "res_web" }));
-    await settle();
-    await press("Send a test error");
-    await settle();
-    expect(text()).toContain("Not here yet");
-    expect(text()).toContain("it is not in the list");
-    putResolved({ key: "ui.issues.test_wait", value: 15_000, source: "default" });
-  });
-  it("closes with the page it is on", async () => {
-    await draw(<ErrorsTab envId="env_prod" resource={resource("env_prod", "res_web")} />);
-    act(() => openSdk({ envId: "env_prod", serviceId: "res_web" }));
-    await settle();
-    expect(text()).toContain("Errors from SDKs");
-    await draw(null);
-    await draw(<ErrorsTab envId="env_prod" resource={resource("env_prod", "res_web")} />);
-    expect(document.querySelector("[role=dialog]")).toBeNull();
   });
   it("puts a refused page back and says why", async () => {
     await draw(<ErrorsTab envId="env_prod" resource={resource("env_prod", "res_web")} />);

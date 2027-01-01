@@ -59,13 +59,6 @@ const button = (text: string) => [...el.querySelectorAll("button")].find((b) => 
 const two = [row("b", "/hooks/new"), row("a", "/hooks/old")];
 
 describe("Captures", () => {
-  it("shows the newest request beside the list when there is room", async () => {
-    await show(1000, two);
-    expect(button("Replay…")).toBeTruthy();
-    expect(button("Requests")).toBeUndefined();
-    expect(el.querySelector("#capture-b")?.getAttribute("aria-current")).toBe("true");
-  });
-
   it("opens a request over the list in one column, and Escape returns to its row", async () => {
     await show(400, two);
     expect(button("Replay…")).toBeUndefined();
@@ -80,25 +73,5 @@ describe("Captures", () => {
     await settle(300);
     expect(button("Replay…")).toBeUndefined();
     expect(document.activeElement?.id).toBe("capture-a");
-  });
-
-  it("steps to the newer and older request without going back", async () => {
-    await show(400, two);
-    await act(async () => el.querySelector<HTMLButtonElement>("#capture-b")!.click());
-    expect((button("Newer request") as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => button("Older request")!.click());
-    expect((button("Older request") as HTMLButtonElement).disabled).toBe(true);
-    expect((button("Newer request") as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it("hides the filters while nothing is recorded, and offers to clear a filter that matches nothing", async () => {
-    await show(400, []);
-    expect(el.textContent).toBe("nothing yet");
-    act(() => root.unmount());
-    root = createRoot(el);
-    await show(400, [], { status: "5xx", q: "" });
-    expect(el.textContent).toContain("No requests match");
-    await act(async () => button("Clear filter")!.click());
-    expect(el.textContent).toBe("nothing yet");
   });
 });

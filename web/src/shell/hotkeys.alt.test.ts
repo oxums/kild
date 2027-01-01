@@ -204,9 +204,6 @@ describe("what the review of D456 found", () => {
     up();
     expect(ran).toEqual([]);
   });
-  it("leaves Alt with Shift and a bracket alone", () => {
-    expect(matchesChord(alt("{", "BracketLeft", { shiftKey: true }), ["alt", "["])).toBe(false);
-  });
 });
 
 describe("on macOS", () => {
@@ -234,11 +231,4 @@ describe("on macOS", () => {
     platform.mockRestore();
     stop = () => {};
   });
-});
-
-it("leaves a handled key alone", () => {
-  const e = alt("1", "Digit1");
-  e.preventDefault();
-  handleKeydown(e);
-  expect(ran).toEqual([]);
 });

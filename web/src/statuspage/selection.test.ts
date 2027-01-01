@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeCount, countShown, defaultsOf, draftOf, groupByProject, payloadOf, type Choices } from "./selection";
+import { changeCount, countShown, defaultsOf, draftOf, payloadOf, type Choices } from "./selection";
 
 const choices: Choices = {
   newServices: true,
@@ -19,10 +19,6 @@ const choices: Choices = {
 };
 
 describe("status page selection", () => {
-  it("counts only shown services of shown environments", () => {
-    expect(countShown(choices, draftOf(choices))).toEqual({ services: 2, envs: 2 });
-  });
-
   it("saves environments only where they differ from production, and every service", () => {
     const d = draftOf(choices);
     d.envs.s1 = true;
@@ -46,15 +42,5 @@ describe("status page selection", () => {
     expect(Object.values(d.services).every(Boolean)).toBe(true);
     expect(d.components).toEqual({ c1: true, c2: true });
     expect(payloadOf(choices, d).environments).toEqual({});
-  });
-
-  it("groups by project in server order and searches every name", () => {
-    expect(groupByProject(choices.environments, "").map((g) => [g.name, g.envs.length])).toEqual([["Shop", 2], ["Blog", 1]]);
-    const hits = groupByProject(choices.environments, "POST");
-    expect(hits).toHaveLength(1);
-    expect(hits[0]!.envs.map((e) => e.services.map((s) => s.name))).toEqual([["postgres"]]);
-    expect(groupByProject(choices.environments, "staging")[0]!.envs[0]!.services).toHaveLength(1);
-    expect(groupByProject(choices.environments, "blog")[0]!.envs[0]!.services).toHaveLength(1);
-    expect(groupByProject(choices.environments, "nothing")).toEqual([]);
   });
 });

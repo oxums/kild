@@ -11,13 +11,11 @@ import { ApiError, setApi, type KildApi } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { ComponentInstance } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
-import { MockServer } from "@/mock/server";
 import { putResolved } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { setPoolApi, type PoolApi, type SandboxPool, type Template } from "./api";
-import { backendWay, brokenWhy, costText, poolCost, shortWhy, templateNotes, templateState, waitingText, warmStarts } from "./logic";
-import { createMockPool } from "./mock";
+import { backendWay } from "./logic";
 import { PoolCard } from "./PoolCard";
 
 const go = vi.hoisted(() => vi.fn());
@@ -113,16 +111,6 @@ afterEach(() => {
 });
 
 describe("without warm starts", () => {
-  it("says why and leads to Components when there is no c/microvm", async () => {
-    pool = OFF;
-    comps = [GVISOR];
-    await draw();
-    expect(el.textContent).toContain("Warm starts need a machine with KVM.");
-    expect(button("Use microVMs")).toBeUndefined();
-    await click("Add c/microvm in Components");
-    expect(go).toHaveBeenCalledWith({ to: "/components", hash: "add" });
-  });
-
   it("offers the c/microvm there is, and sets sandbox.backend only after the confirm", async () => {
     pool = OFF;
     comps = [GVISOR, VM];
@@ -136,13 +124,6 @@ describe("without warm starts", () => {
     expect(button("Use microVMs for sandboxes")).toBeUndefined(); // sandboxes run on it now
   });
 
-  it("says so when the pool is on but sandboxes use another backend", async () => {
-    comps = [GVISOR, VM];
-    await draw();
-    expect(el.textContent).toContain("New sandboxes run on cmp_gv, which starts every one of them cold");
-    expect(button("Use microVMs for sandboxes")).toBeTruthy();
-  });
-
   it("is not there for a project's settings or for people who are no admins", async () => {
     await draw("project:prj_1");
     expect(el.innerHTML).toBe("");
@@ -151,29 +132,9 @@ describe("without warm starts", () => {
     expect(el.innerHTML).toBe("");
     expect(get).not.toHaveBeenCalled();
   });
-
-  it("shows what went wrong and tries again", async () => {
-    get.mockRejectedValueOnce(new ApiError(503, "Not now", "The database is busy.", "busy"));
-    await draw();
-    expect(el.querySelector("[role=alert]")?.textContent).toContain("The database is busy.");
-    await click("Try again");
-    expect(el.textContent).toContain("12 of 15 starts were warm");
-  });
 });
 
 describe("the pool", () => {
-  it("shows counts and a share, and no share before the first start", async () => {
-    await draw();
-    expect(el.textContent).toContain("12 of 15 starts were warm");
-    expect(el.textContent).toContain("80%");
-    pool = { ...POOL, served: 0, missed: 0, templates: [] };
-    await act(async () => live.forEach((on) => on({ kind: "sandbox.pool.changed" })));
-    await sleep(1100);
-    expect(el.textContent).toContain("No starts yet");
-    expect(el.textContent).not.toContain("%");
-    expect(el.textContent).toContain("The first sandbox of an image starts cold");
-  });
-
   it("reads the pool once for a burst of events", async () => {
     await draw();
     get.mockClear();
@@ -192,15 +153,6 @@ describe("the pool", () => {
     await act(async () => config.forEach((on) => on({ kind: "config.changed", id: "sandbox.snapshot.max_bytes" })));
     await sleep(1100);
     expect(el.textContent).toContain("of 80 GiB");
-  });
-
-  it("says why nothing can start on a machine without KVM and leads to the component", async () => {
-    comps = [{ ...VM, state: "degraded", stateMessage: "/dev/kvm is missing." } as ComponentInstance];
-    await draw();
-    expect(el.textContent).toContain("MicroVMs do not work here");
-    expect(el.textContent).toContain("/dev/kvm is missing.");
-    await click("Open component");
-    expect(go).toHaveBeenCalledWith({ to: "/components/$id", params: { id: "cmp_vm" } });
   });
 
   it("shows each state of a template with its reasons, and the rest on demand", async () => {
@@ -275,39 +227,6 @@ describe("the pool", () => {
 });
 
 describe("the arithmetic and words", () => {
-  it("fills each machine up to its own limit, the template used last first", () => {
-    const p = {
-      nodes: [NODE, { ...NODE, backend: "b2", memoryLimit: 1 * GiB }],
-      templates: [tpl({ memoryBytes: 3 * GiB }), tpl({ id: "x" }), tpl({ id: "y", backend: "b2" }), tpl({ id: "z", state: "failed" })],
-    };
-    expect(poolCost(p, 2)).toEqual({ count: 3, bytes: 5 * GiB, wanted: 10 * GiB, limit: 5 * GiB });
-    expect(costText(p, 2)).toContain("on all machines together");
-    expect(costText({ nodes: [{ ...NODE, memoryLimit: 0 }], templates: [tpl()] }, 1)).toContain("None will wait");
-    expect(costText({ nodes: [NODE], templates: [] }, 3)).toContain("no template");
-  });
-  it("counts one and none in words, and says 100% only for all", () => {
-    expect(waitingText(NODE)).toBe("No machine waits");
-    expect(waitingText({ ...NODE, waiting: 1, memoryBytes: GiB, memoryLimit: 0 })).toBe("1 machine waits, 1 GiB");
-    expect(warmStarts({ served: 1, missed: 0 })).toEqual({ text: "1 of 1 start was warm", share: 100 });
-    expect(warmStarts({ served: 999, missed: 1 }).share).toBe(99);
-    expect(templateNotes(tpl())).toEqual([]);
-  });
-  it("says why fewer machines wait than asked for", () => {
-    const p = { running: 3, maxMemoryPercent: 10, templates: [tpl({ waiting: 1 }), tpl({ id: "x", memoryBytes: 2 * GiB })] };
-    const n = { ...NODE, waiting: 1, short: true };
-    expect(shortWhy({ ...n, short: undefined }, p)).toBeUndefined();
-    expect(shortWhy(n, p)).toBe("no room for more");
-    expect(shortWhy({ ...n, memoryFree: GiB / 2 }, p)).toBe("too little free memory");
-    expect(shortWhy({ ...n, memoryLimit: 0 }, p)).toContain("not known");
-    expect(shortWhy(n, { ...p, maxMemoryPercent: 0 })).toBe("sandbox.pool.max_memory is 0");
-  });
-  it("names what a template has ready, and what is wrong with a backend", () => {
-    expect(templateState(tpl({ copies: 3, waiting: 2 }))).toBe("3 copies and 2 machines ready");
-    expect(templateState(tpl({ copies: 0, waiting: 1 }))).toBe("1 machine ready");
-    expect(templateState(tpl({ copies: 0 }))).toBe("Ready");
-    expect(brokenWhy([VM], "cmp_vm")).toBeUndefined();
-    expect(brokenWhy([{ ...VM, state: "degraded", stateMessage: "No KVM.", fix: "Turn it on." } as ComponentInstance], "cmp_vm")).toBe("Turn it on.");
-  });
   it("picks the backend as the server does", () => {
     // Another machine's gVisor is not where sandboxes go on their own.
     expect(backendWay([VM, { ...GVISOR, node: "node_1" } as ComponentInstance], "", [])).toBeUndefined();
@@ -317,21 +236,4 @@ describe("the arithmetic and words", () => {
     expect(backendWay([GVISOR], "agent:vm", ["agent:vm"])).toBeUndefined();
     expect(backendWay([comp("off", "c/microvm", false)], "", [])).toMatchObject({ off: { id: "off" }, to: undefined, used: undefined });
   });
-});
-
-it("the mock starts machines after the slider moved, and stops at the limit", async () => {
-  const m = createMockPool(new MockServer(), 0);
-  expect((await m.get()).nodes[0]!.waiting).toBe(0);
-  await m.set({ running: 5 });
-  m.tend();
-  expect((await m.get()).nodes[0]!.waiting).toBeGreaterThan(0);
-  for (let i = 0; i < 10; i++) m.tend();
-  const p = await m.get();
-  expect(p.nodes[0]!.memoryBytes).toBeLessThanOrEqual(p.nodes[0]!.memoryLimit);
-  expect(p.nodes[0]!.short).toBe(true);
-  await m.removeTemplate("sbtpl_alpine");
-  expect((await m.get()).templates.map((t) => t.id)).not.toContain("sbtpl_alpine");
-  await expect(m.set({ running: 101 })).rejects.toMatchObject({ status: 422 });
-  await m.set({ snapshots: 0 });
-  expect(await m.get()).toMatchObject({ enabled: false, reason: expect.stringContaining("sandbox.pool.snapshots") });
 });

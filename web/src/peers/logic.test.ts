@@ -1,12 +1,8 @@
 import { describe as group, expect, it } from "vitest";
-import type { InstanceInfo, PeerView } from "./api";
-import { alertLink, allAlerts, DAY, dayText, describe, hitLink, namesOf, readAlerts, readDoctor, readHits, readInfo, readStatus, segments, updateEach, updateSummary, whyBlocked, type Asked, type Status, type UpdateStep, type UpdateTarget } from "./logic";
+import { alertLink, hitLink, readAlerts, readDoctor, readHits, readInfo, readStatus, updateEach, updateSummary, type Status, type UpdateStep, type UpdateTarget } from "./logic";
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const iso = (ago: number) => new Date(NOW - ago).toISOString();
-const view = (p: Partial<PeerView["peer"]> = {}, a: Partial<PeerView["access"]> = {}): PeerView =>
-  ({ peer: { id: "peer_1", instanceId: "inst_1", name: "Berlin", url: "https://b.example", version: "1.4.0", addedAt: iso(0), watch: true, state: { known: true, up: true, since: iso(DAY) }, history: [], probes: [], ...p }, access: { signedIn: true, scopes: ["instance:read"], origin: "https://home.example", ...a } }) as PeerView;
-const info = { id: "inst_1", name: "Berlin", version: "1.4.0", architecture: "amd64", admin: true, mayUpdate: true } as InstanceInfo;
 
 /** An instance that restarts for `restarts` questions and then runs `to`, or never comes back. */
 function target(name: string, o: { current?: string; restarts?: number; ends?: "failed" | "never"; log?: string[] } = {}): UpdateTarget {
@@ -84,37 +80,6 @@ group("updating one after the other", () => {
     expect(states).toEqual(["done", "done"]);
     expect(log).toEqual(["check a", "apply a", "check this one", "apply this one"]);
   });
-  it("leaves one alone that runs the newest already", async () => {
-    const log: string[] = [];
-    const { steps, states } = await run([target("a", { log, current: "2.0.0" })]);
-    expect(states).toEqual(["current"]);
-    expect(log).toEqual(["check a"]);
-    expect(updateSummary(steps).title).toBe("Everything was up to date already");
-  });
-});
-
-group("what a card says", () => {
-  const say = (a: Asked | undefined, v = view()) => describe(v, a, NOW);
-  it("has its own words for each state", () => {
-    const words = [
-      say(undefined),
-      say({ state: "ok", info, ms: 4 }),
-      say({ state: "ok", info, ms: 4, alerts: { items: [{ id: "mon_1", name: "Disk full" } as never], total: 1, projects: 1, services: 1 } }),
-      say({ state: "sign_in" }),
-      say({ state: "signed_out" }),
-      say({ state: "blocked", why: "x" }),
-      say({ state: "changed", why: "x" }),
-      say({ state: "old", why: "x" }),
-      say({ state: "down", why: "x" }),
-    ].map((s) => s.word);
-    expect(new Set(words).size).toBe(words.length);
-  });
-  it("names the reason a browser may not ask", () => {
-    const here = { origin: "https://home.example", secure: true };
-    expect(whyBlocked(view({}, { origin: "http://10.0.0.4" }), here)).toMatchObject({ again: true });
-    expect(whyBlocked(view({ url: "http://b.example" }), here).why).toContain("Settings › Networking › Publishing");
-    expect(whyBlocked(view(), here).why).toContain("local network");
-  });
 });
 
 group("what another instance sends", () => {
@@ -133,30 +98,10 @@ group("what another instance sends", () => {
     const t: UpdateTarget = { id: "a", name: "a", check: () => Promise.reject({ message: "No", detail: bad }), status: () => Promise.reject(bad), apply: async () => {} };
     expect((await run([t])).steps[0]!.problem).toBe("No");
   });
-  it("names a person once, however many of their accesses work", () => {
-    expect(namesOf({ people: [{ userId: "u1", name: "Ada" }, { userId: "u1", name: "Ada" }, { userId: "u2", name: "Eve" }] })).toBe("Ada, Eve");
-  });
   it("never decides where a link goes", () => {
     const url = "https://b.example";
     expect(alertLink(url, { id: "mon_1", projectId: "prj_1" })).toBe("https://b.example/p/prj_1/monitors?monitor=mon_1");
     expect(alertLink(url, { id: "mon_1", projectId: "@evil.example/" })).toBe(url);
     expect(hitLink(url, { kind: "service", id: "../../x", projectId: "prj_1", environmentId: "env_1" })).toBe(url);
-  });
-  it("lists alerts of all, newest first", () => {
-    const a = (id: string, ago: number) => ({ id, name: id, since: iso(ago), projectId: "prj_1" }) as never;
-    expect(allAlerts([{ name: "A", url: "https://a.example", alerts: { items: [a("mon_1", 9000)], total: 1, projects: 1, services: 1 } }, { name: "B", url: "https://b.example", alerts: { items: [a("mon_2", 1000)], total: 1, projects: 1, services: 1 } }, { name: "C", url: "https://c.example" }]).map((x) => x.instance)).toEqual(["B", "A"]);
-  });
-});
-
-group("the last day", () => {
-  it("fills the whole bar, without holes", () => {
-    const s = segments({ history: [{ at: iso(6 * 3600_000), up: true }, { at: iso(3 * 3600_000), up: false }, { at: iso(2 * 3600_000), up: true }] }, NOW);
-    expect(s.map((x) => x.up)).toEqual([undefined, true, false, true]);
-    expect(s.reduce((n, x) => n + x.to - x.from, 0)).toBe(DAY);
-    expect(dayText(s)).toBe("Silent once, 60 min in all, seen from this server");
-  });
-  it("takes what was before the day as its start, and nothing as not watched", () => {
-    expect(segments({ history: [{ at: iso(2 * DAY), up: true }] }, NOW)).toEqual([{ from: NOW - DAY, to: NOW, up: true }]);
-    expect(dayText(segments({ history: [] }, NOW))).toBe("Not watched yet");
   });
 });

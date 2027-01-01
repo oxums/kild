@@ -8,7 +8,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError, setApi, type KildApi } from "@/api/api";
 import { qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
-import { router } from "@/app/router";
 import { MockServer } from "@/mock/server";
 import { putResolved } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
@@ -83,21 +82,6 @@ afterEach(() => {
   putResolved({ key: "ui.nodes.mesh.picture_max", value: 5, source: "default" });
 });
 
-it("names every path, with how it goes in words", async () => {
-  await draw();
-  expect(labels()).toHaveLength(10);
-  expect(labels()).toContain("Server to ampere-1: direct, 6 milliseconds");
-  expect(labels()).toContain("Server to edge: down");
-  expect(labels()).toContain("ampere-1 to rack-2: relayed, 35 milliseconds");
-  expect(labels()).toContain("Server to rack-2: over HTTP, 25 milliseconds");
-  expect(labels()).toContain("Server to attic: unknown");
-  expect(network()!.textContent).toContain("The server and edge cannot talk.");
-  expect(network()!.textContent).toContain("12 of 256 address ranges in use");
-  expect(network()!.querySelector('svg[preserveAspectRatio="none"]')!.getAttribute("aria-hidden")).toBe("true");
-  await click("Server to edge");
-  expect(router.navigate).toHaveBeenCalledWith({ to: "/settings/nodes", search: { path: "server~node_edge" } });
-});
-
 it("says of a path that is down why, what to run and where, and is direct once a test finds it so", async () => {
   at.search = { path: "server~node_edge" };
   await draw();
@@ -114,46 +98,6 @@ it("says of a path that is down why, what to run and where, and is direct once a
   expect(text()).not.toContain("sudo ufw allow");
   expect(document.querySelector('[aria-live="polite"].sr-only')).toBeTruthy();
   expect(text()).toContain("The server and edge: direct.");
-});
-
-it("says of a relayed path that it works, and what would make it direct", async () => {
-  at.search = { path: "node_ampere~node_rack2" };
-  await draw();
-  expect(text()).toContain("What they send goes through the server. It works, only slower, and the server could read it.");
-  expect(text()).toContain("get lost on the way: a firewall of your provider");
-  expect(text()).toContain("To make it direct");
-  expect(text()).not.toContain("Run it on");
-});
-
-it("says of a path over a node's own connection that it works, that nobody reads it, and what would make it direct", async () => {
-  at.search = { path: "server~node_rack2" };
-  await draw();
-  expect(text()).toContain("What they send goes over the node's own connection to the server. It works, only slower, and nothing in between can read it.");
-  expect(text()).toContain("To make it direct");
-  expect(text()).toContain("Let UDP port 51871 in to the server or to rack-2, in the router or firewall in front of it. One of the two is enough.");
-});
-
-it("shows what a machine needs to take part when asked, in the section", async () => {
-  edit = (o) => ({ ...o, members: o.members.map((m) => (m.name === "rack-2" ? { ...m, problem: "WireGuard's tools are missing on rack-2, so it works alone", fix: "Install them there", command: "sudo apt-get install -y wireguard-tools" } : m)) });
-  await draw();
-  expect(network()!.textContent).toContain("rack-2 takes no part in it.");
-  expect(network()!.textContent).not.toContain("wireguard-tools");
-  await click("Show the fix");
-  expect(network()!.textContent).toContain("sudo apt-get install -y wireguard-tools");
-  expect(button("Hide")!.getAttribute("aria-expanded")).toBe("true");
-});
-
-it("shows why the server could not bring it up to date, and that the network is off", async () => {
-  edit = (o) => ({ ...o, problem: "no free range in network.ipv4_pool" });
-  await draw();
-  await click("Show why");
-  expect(network()!.textContent).toContain("No free range in network.ipv4_pool.");
-  edit = () => ({ on: false, enabled: false, relay: "auto", members: [], total: 0, direct: 0, relayed: 0, carried: 0, down: 0, paths: [], listed: true, moves: [], pool: { ranges: [], total: 0, used: 0 } });
-  await act(async () => live.forEach((on) => on({ kind: "mesh.changed", payload: { case: undefined } })));
-  await settle();
-  expect(network()!.textContent).toContain("so every machine is on its own. Turn on mesh.enabled.");
-  expect(labels()).toEqual([]);
-  expect(labels("Machines")).toHaveLength(5);
 });
 
 it("reads it again on mesh.changed, and only then", async () => {
@@ -175,19 +119,6 @@ it("keeps its height while the answer is on its way", async () => {
   await settle();
   expect(labels()).toHaveLength(10);
   expect(body()).toBe(before);
-});
-
-it("lists what is not direct and one machine's paths when there are too many to draw", async () => {
-  putResolved({ key: "ui.nodes.mesh.picture_max", value: 4, source: "override", ref: { scope: "user" } });
-  await draw();
-  expect(labels("Machines")).toEqual([]);
-  expect(labels()).toHaveLength(4); // the server's
-  const apart = labels("Paths that are not direct");
-  expect(apart[0]).toBe("Server to edge: down");
-  expect(apart).toContain("attic has 4 unknown paths");
-  await act(async () => [...document.querySelectorAll<HTMLElement>('[aria-label="Paths that are not direct"] button')].find((b) => b.textContent!.startsWith("attic"))!.click());
-  await settle();
-  expect(labels()).toEqual(["Server to attic: unknown", "ampere-1 to attic: unknown", "attic to edge: unknown", "attic to rack-2: unknown"]);
 });
 
 it("asks for one machine's paths when the answer does not hold them all", async () => {

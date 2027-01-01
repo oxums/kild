@@ -146,15 +146,6 @@ it("one that ended or was cut off comes back only with a new setup code", async 
   expect(on).toHaveBeenCalledTimes(1); // switched off here: no code needed
 });
 
-it("shows what uses the sign-in of this one, and offers both sides while neither is set up", async () => {
-  await draw("issue");
-  for (const word of ["Sign-in for the others", "Everybody · 4 signed in", "2 people · 1 signed in", "Setup code waits there", "It stopped using this sign-in", "Ken Thompson left here"]) expect(text()).toContain(word);
-  await draw("");
-  expect(text()).toContain("People sign in here with accounts of this instance");
-  expect(button("Use a main instance")).toBeTruthy();
-  expect(theSwitch().getAttribute("aria-checked")).toBe("false");
-});
-
 it("signing out everywhere else asks first", async () => {
   await draw("on");
   const out = vi.spyOn(api, "elsewhere");

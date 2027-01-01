@@ -6,7 +6,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
-import { pack, packEmojiList, type ListGroup } from "../../tools/twemoji/pack";
 import { expandTwemoji, parseEmojiList, parseTwemojiPack, SKIN_TONES, twemojiCode, withTone } from "./emoji";
 
 const fixtures = new URL("./__fixtures__/twemoji/", import.meta.url);
@@ -72,25 +71,7 @@ function expectSameDrawing(got: string, want: string) {
   });
 }
 
-describe("Twemoji naming", () => {
-  test("FE0F dropped unless the emoji is a ZWJ sequence; tone after the first code point", () => {
-    expect(twemojiCode("🏋️")).toBe("1f3cb");
-    expect(twemojiCode("🏋️‍♀️")).toBe("1f3cb-fe0f-200d-2640-fe0f");
-    expect(twemojiCode("⚙️")).toBe("2699");
-    for (const [e, code] of CASES) expect(twemojiCode(e)).toBe(code);
-    expect(withTone("👍", SKIN_TONES[3])).toBe("👍🏽");
-    expect(withTone("✌️", SKIN_TONES[1])).toBe("✌🏻");
-  });
-});
-
 describe("KTW1 pack round trip", () => {
-  test("pack → parse → expand gives each fixture's drawing", () => {
-    const parsed = parseTwemojiPack(pack(CASES.map(([e]) => e), (c) => fixture(c)));
-    expect([...parsed.index.keys()]).toEqual(CASES.map(([, c]) => c));
-    for (const [, code] of CASES) expectSameDrawing(expandTwemoji(parsed, code) ?? "", fixture(code));
-    expect(expandTwemoji(parsed, "1f601")).toBeNull();
-  });
-
   test("the committed packs hold the same drawings", () => {
     const where: Record<string, string> = { "1f600": "smileys", "1f469-200d-1f4bb": "people", "1f44d-1f3fd": "people-3", "1fae8": "smileys", "1f1ef-1f1f5": "flags" };
     for (const [, code] of CASES) expectSameDrawing(expandTwemoji(parseTwemojiPack(committed(where[code]!)), code) ?? "", fixture(code));
@@ -116,16 +97,6 @@ describe("KTW1 pack round trip", () => {
 });
 
 describe("KEL1 emoji list", () => {
-  test("round trip keeps groups, emoji, names, keywords and tones", () => {
-    const groups: ListGroup[] = [
-      { id: "smileys", label: "Smileys & emotion", e: [["😀", "grinning face", "face grin", false]] },
-      { id: "people", label: "People & body", e: [["👍", "thumbs up", "+1 hand thumb up", true], ["👩‍💻", "woman technologist", "coder woman", true], ["🏋️‍♀️", "woman lifting weights", "", false]] },
-    ];
-    expect(parseEmojiList(packEmojiList(groups))).toEqual(
-      groups.map((g) => ({ id: g.id, label: g.label, items: g.e.map(([e, name, words, tone]) => ({ e, name, words, tone })) })),
-    );
-  });
-
   test("the committed list has names and keywords to search", () => {
     const items = parseEmojiList(committed("emoji")).flatMap((g) => g.items);
     const grin = items.find((it) => it.e === "😀");

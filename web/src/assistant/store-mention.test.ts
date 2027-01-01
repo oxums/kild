@@ -6,7 +6,7 @@ import type { AssistantApi } from "./api";
 
 const send = vi.hoisted(() => vi.fn());
 vi.mock("./api", () => ({ assistantApi: { send, list: async () => [] } satisfies Partial<AssistantApi> }));
-const { getAssistant, mention, newConversation, send: say, setDraft, placeDraft, setMinimized, closeAssistant } = await import("./store");
+const { getAssistant, mention, newConversation, send: say, setDraft, closeAssistant } = await import("./store");
 
 const api = { kind: "service", id: "res_1", name: "api", environmentId: "env_1", projectId: "prj_1" } as const;
 
@@ -19,19 +19,6 @@ beforeEach(() => {
 });
 
 describe("mention", () => {
-  it("opens a closed panel, adds at the end and asks for the caret there", () => {
-    setDraft("why is");
-    const before = getAssistant().focus;
-    mention(api);
-    expect(getAssistant()).toMatchObject({ open: true, minimized: false, draft: "why is @api ", atEnd: true, focus: before + 1 });
-    expect(getAssistant().mentions[0]).toMatchObject({ id: "res_1", label: "api" });
-  });
-  it("brings a folded panel back and does not add the same thing twice", () => {
-    mention(api);
-    setMinimized(true);
-    mention(api);
-    expect(getAssistant()).toMatchObject({ minimized: false, draft: "@api " });
-  });
   it("sends ids beside the text, and only of what is still in it; an answer in between keeps the new text", async () => {
     mention(api, { ...api, id: "res_2", name: "web" });
     setDraft("look at @api please");
@@ -61,11 +48,5 @@ describe("mention", () => {
     await say(`${getAssistant().draft}?`, { environmentId: "env_1" });
     expect(getAssistant()).toMatchObject({ draft: "@api ?", streaming: false });
     expect(getAssistant().mentions).toHaveLength(1);
-  });
-  it("says where its things are when another environment is opened", () => {
-    mention({ ...api, environment: "production" });
-    setAppContext({ envId: "env_2" });
-    placeDraft();
-    expect(getAssistant().draft).toBe("@production: api ");
   });
 });

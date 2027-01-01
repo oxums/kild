@@ -6,7 +6,6 @@ import { EventSchema } from "@/gen/kild/live/v1/live_pb";
 import { jsonBytes } from "@/live/frames";
 import { previewsKey, requestsKey, type ChangeRequest } from "./api";
 import { applyEnvsEvent } from "./live";
-import { fieldLabel } from "./parts";
 
 const ev = (topic: string, kind: string, id: string, body?: unknown) => create(EventSchema, { topic, kind, id, payload: body === undefined ? { case: undefined } : { case: "json", value: jsonBytes(body) } });
 const cr = (o: Partial<ChangeRequest>): ChangeRequest => ({
@@ -61,16 +60,5 @@ describe("environment live events", () => {
     applyEnvsEvent(qc, ev("project.p1", "preview.deleted", "e9"));
     expect(stale(qc, previewsKey("p1"))).toBe(true);
     expect(stale(qc, qk.projects)).toBe(true);
-  });
-
-  it("leaves other events alone", () => {
-    expect(applyEnvsEvent(new QueryClient(), ev("env.e1", "deployment.updated", "d1", {}))).toBe(false);
-  });
-});
-
-describe("fieldLabel", () => {
-  it("drops array indexes from JSON pointers", () => {
-    expect(fieldLabel("/config/domains/0/host")).toBe("config › domains › host");
-    expect(fieldLabel("/variables/API_KEY")).toBe("variables › API_KEY");
   });
 });

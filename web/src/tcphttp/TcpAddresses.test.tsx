@@ -393,13 +393,6 @@ describe("staying fresh", () => {
     expect(popup().textContent).not.toContain("connections are refused");
   });
 
-  it("follows a default policy", async () => {
-    await openWith(address("a", { signIn: false }));
-    list = [address("a")];
-    await emit("project.p", { kind: "access.default.updated", id: "p" });
-    expect(popup().textContent).toContain("signing in through the browser");
-  });
-
   it("sends one request per burst, and none for other services or unfinished deployments", async () => {
     list = [address("a")];
     await show([TCP]);

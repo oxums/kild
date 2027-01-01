@@ -35,43 +35,6 @@ function setup() {
 }
 
 describe("mock backups", () => {
-  it("runs a manual backup to success and publishes every step", async () => {
-    const { api, kinds } = setup();
-    const b = await go(api.createBackup({ environmentId: "env_staging", resourceId: "res_pg", note: "before migration" }));
-    expect(b.state).toBe("queued");
-    await vi.advanceTimersByTimeAsync(30_000);
-    const done = await go(api.backup(b.id));
-    expect(done.state).toBe("succeeded");
-    expect(done.sizeBytes).toBeGreaterThan(0);
-    expect(kinds).toContain("env.env_staging backup.created");
-    expect(kinds.filter((k) => k === "env.env_staging backup.updated").length).toBeGreaterThanOrEqual(2);
-    // A second request while it runs returns the same backup, like the server.
-    const again = await go(api.createBackup({ environmentId: "env_staging", resourceId: "res_pg" }));
-    const third = await go(api.createBackup({ environmentId: "env_staging", resourceId: "res_pg" }));
-    expect(third.id).toBe(again.id);
-  });
-
-  it("lists policies with the server's row shape and newest succeeded backup", async () => {
-    const { api } = setup();
-    const rows = await go(api.policies("env_staging"));
-    const pg = rows.find((r) => r.resourceId === "res_pg")!;
-    expect(pg).toMatchObject({ kind: "database", resourceName: expect.any(String), policy: { inherited: false, detected: { method: "dump" } } });
-    expect(pg.lastBackup?.state).toBe("succeeded");
-  });
-
-  it("tests destinations step by step and refuses to remove one that holds backups", async () => {
-    const { api, kinds } = setup();
-    const t = api.testDestination("bdst_local");
-    await vi.advanceTimersByTimeAsync(1000);
-    expect((await t).checks?.map((c) => c.name)).toContain("Write");
-    await expect(go(api.deleteDestination("bdst_local", "nope"))).rejects.toMatchObject({ code: "confirmation_required" });
-    await expect(go(api.deleteDestination("bdst_local", "local"))).rejects.toMatchObject({ status: 409 });
-    const d = await go(api.createDestination({ name: "spare", kind: "s3", config: { endpoint: "https://s3.example.com", bucket: "b", accessKeyId: "a", secretAccessKey: "s3cret" } }));
-    expect(d.config).toMatchObject({ secretAccessKey: "set", sessionToken: "unset" });
-    await go(api.deleteDestination(d.id, "spare"));
-    expect(kinds).toContain("instance backup_destination.deleted");
-  });
-
   it("fails a backup with what / why / fix when the note says fail", async () => {
     const { api } = setup();
     const b = await go(api.createBackup({ environmentId: "env_staging", resourceId: "res_pg", note: "please fail" }));

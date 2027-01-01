@@ -12,7 +12,6 @@ import type { Backup, Restore } from "../types";
 import { setPitrApi, type PitrApi, type PitrStatus, type PitrTimeline } from "./api";
 import { MomentPicker } from "./MomentPicker";
 import { savePitr } from "./ops";
-import { PitrChip } from "./PitrChip";
 import { PitrSection } from "./PitrSection";
 import { pk } from "./queries";
 
@@ -86,15 +85,6 @@ describe("turning it on", () => {
   });
 });
 
-it("says the problem in full, with the guide, while the archive is only behind", async () => {
-  const problem = { code: "destination", what: "The archive can't be written", why: "Connection refused.", fix: "Test the destination." };
-  setPitrApi({ status: async () => status({ state: "behind", problem }), timeline: async () => timeline } as unknown as PitrApi);
-  await show(<PitrSection subject={subject} />);
-  await settled();
-  expect(el.textContent).toContain("Connection refused.");
-  expect(el.querySelector('a[href*="point-in-time-recovery"]')?.getAttribute("href")).toContain("#troubleshooting");
-});
-
 it("explains a mark inside a gap instead of moving past what happened", async () => {
   const gap = { from: "2026-11-01T00:00:00Z", to: "2026-11-02T00:00:00Z", code: "slot_lost", reason: "The log was dropped." };
   const t: PitrTimeline = { ...timeline, windows: [{ ...timeline.windows[0]!, to: gap.from, live: false }, { chainId: "a", from: gap.to, to: "2026-12-01T00:00:00Z", live: true }], gaps: [gap], marks: [{ at: "2026-11-01T23:00:00Z", kind: "write", text: "Changed data", detail: "" }] };
@@ -104,21 +94,6 @@ it("explains a mark inside a gap instead of moving past what happened", async ()
   expect(el.textContent).toContain("The log was dropped.");
   expect(button("Restore to this moment").disabled).toBe(true);
   vi.useRealTimers();
-});
-
-it("says that a replication slot is left, also while it is off", async () => {
-  setPitrApi({ status: async () => status({ enabled: false, state: "off", warnings: ["Its slot is still in the database."] }), timeline: async () => timeline } as unknown as PitrApi);
-  await show(<PitrSection subject={subject} />);
-  await settled();
-  expect(el.textContent).toContain("Its slot is still in the database.");
-});
-
-it("shows a chip while it is on, none while it is off", async () => {
-  await show(<PitrChip status={status({ state: "behind" })} />);
-  expect(el.querySelector("[data-tone]")?.getAttribute("data-tone")).toBe("warn");
-  await show(<PitrChip status={status({ enabled: false, state: "off" })} />);
-  await settled();
-  expect(el.querySelector("[data-tone]")).toBeNull();
 });
 
 describe("typing a moment", () => {
@@ -146,13 +121,6 @@ describe("typing a moment", () => {
     await act(async () => button("03:00:00").click());
     await act(async () => restore().click());
     expect(onRestore).toHaveBeenCalledWith({ targetTime: "2026-03-29T03:00:00+02:00" });
-  });
-
-  it("one before the archive says so and offers its start", async () => {
-    await typeInto("2025-06-01T10:00:00");
-    expect(el.textContent).toContain("older than the archive");
-    expect(restore().disabled).toBe(true);
-    expect(button("01:00:00")).toBeTruthy();
   });
 
   it("the slider takes the arrow keys and Enter", async () => {

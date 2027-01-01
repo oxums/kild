@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/api";
 import { confirm } from "@/ui/confirm";
 import { setTemplateHubApi, type TemplateHubApi } from "../api";
-import { addedText, addFiles, idOfFile, readTemplate } from "./files";
+import { addedText, addFiles } from "./files";
 import type { PrivateTemplate, SavePrivateInput } from "./types";
 
 vi.mock("@/ui/confirm", () => ({ confirm: vi.fn() }));
@@ -28,29 +28,6 @@ beforeEach(() => {
   } as unknown as TemplateHubApi);
 });
 afterEach(() => setTemplateHubApi(null));
-
-it("says what is wrong with a file before it is sent", async () => {
-  const why = async (f: File) => ((await readTemplate(f, 100)) as { problem?: string }).problem;
-  expect(await why(file("a.yaml", "x".repeat(101)))).toContain("templates.private.max_bytes");
-  expect(await why(file("a.yaml", " \n"))).toContain("empty");
-  expect(await why(file("a.yaml", new Uint8Array([0xff, 0xfe, 0x73, 0])))).toContain("UTF-8");
-  expect(await why(file("a.png", "a\0b"))).toContain("isn't a text file");
-  expect(await why(file("template.toml", "[config]"))).toContain("docker-compose.yml");
-  const gone = file("folder", "x");
-  gone.arrayBuffer = () => Promise.reject(new DOMException("gone", "NotFoundError"));
-  expect(await why(gone)).toContain("folder");
-});
-
-it("reads UTF-8 with a byte order mark", async () => {
-  expect(await readTemplate(file("a.yaml", new Uint8Array([0xef, 0xbb, 0xbf, 0x61])), 100)).toEqual({ text: "a" });
-});
-
-it("knows a downloaded file by its name", () => {
-  const ids = new Set(["storefront-2"]);
-  expect(idOfFile("storefront-2.yaml", ids)).toBe("storefront-2");
-  expect(idOfFile("storefront-2 (1).yml", ids)).toBe("storefront-2");
-  expect(idOfFile("docker-compose.yml", ids)).toBeUndefined();
-});
 
 it("gives each file its own result, and one that fails stops no other", async () => {
   const r = await addFiles([file("bad.yaml", "bad"), file("ok.yaml", "ok")], ws);

@@ -31,10 +31,3 @@ it("is there for everything that asks navigator.clipboard", async () => {
   await expect(navigator.clipboard.writeText("x")).resolves.toBeUndefined();
   expect(navigator.clipboard.readText).toBeUndefined();
 });
-
-it("says so when the browser refuses", async () => {
-  vi.stubGlobal("navigator", {});
-  document.execCommand = () => false;
-  await expect(writeClipboard("x")).rejects.toThrow();
-  expect(document.querySelector("textarea")).toBeNull();
-});

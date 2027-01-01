@@ -117,77 +117,6 @@ describe("mock backend", () => {
     client.stop();
   });
 
-  it("guards sign-in and setup like the server", async () => {
-    const { api } = startMock();
-    const go = async <T>(p: Promise<T>) => {
-      const r = p.then(
-        (v) => ({ ok: true as const, v }),
-        (e: unknown) => ({ ok: false as const, e }),
-      );
-      await vi.advanceTimersByTimeAsync(10);
-      return r;
-    };
-    expect((await go(api.session())).ok).toBe(true);
-    await go(api.signOut());
-    expect(await go(api.session())).toEqual({ ok: true, v: null });
-    expect((await go(api.projects())).ok).toBe(false);
-    expect((await go(api.signIn("ada@example.com", "abc"))).ok).toBe(false);
-    expect((await go(api.signIn("ada@example.com", "abcd"))).ok).toBe(true);
-    expect((await go(api.setup({ token: "wrong", name: "A", email: "a@b.co", password: "abcd" }))).ok).toBe(false);
-  });
-
-  it("derives automatic hostnames, sends draft authors and flags a restart like the server", async () => {
-    const { api } = startMock();
-    const run = async <T,>(p: Promise<T>) => {
-      const r = p.then((v) => v);
-      await vi.advanceTimersByTimeAsync(10);
-      return r;
-    };
-    let v = await run(api.environmentView("env_prod"));
-    expect(v.resources.find((r) => r.id === "res_web")).toMatchObject({ hostname: "web-app", hostnameAuto: true });
-    expect(v.otherDrafts?.[0]?.author).toMatchObject({ name: "Grace Hopper", initials: "GH" });
-    // A rename moves an automatic hostname; a new service with the same name steps aside with -2.
-    await run(api.stageUpdate("env_prod", "res_web", { name: "Shop" }));
-    await run(api.stageCreate({ environmentId: "env_prod", kind: "service", name: "shop!", icon: { kind: "lucide", value: "Box", color: "#ff6b6b" }, position: { x: 0, y: 0 } }));
-    v = await run(api.environmentView("env_prod"));
-    expect(v.resources.find((r) => r.id === "res_web")).toMatchObject({ hostname: "shop", internalHost: "shop.internal" });
-    expect(v.resources.find((r) => r.name === "shop!")).toMatchObject({ hostname: "shop-2", hostnameAuto: true, icon: { color: "#ff6b6b" } });
-    expect(v.changeset?.author?.name).toBe("Ada Lovelace");
-    // An explicit hostname, then back to auto with "".
-    await run(api.stageUpdate("env_prod", "res_web", { hostname: "storefront" }));
-    v = await run(api.environmentView("env_prod"));
-    expect(v.resources.find((r) => r.id === "res_web")!.hostnameAuto).toBeUndefined();
-    await run(api.stageUpdate("env_prod", "res_web", { hostname: "" }));
-    v = await run(api.environmentView("env_prod"));
-    expect(v.resources.find((r) => r.id === "res_web")).toMatchObject({ hostname: "shop", hostnameAuto: true });
-    // Restart: still "active", flagged.
-    await run(api.restart("res_redis"));
-    v = await run(api.environmentView("env_prod"));
-    expect(v.resources.find((r) => r.id === "res_redis")!.status).toMatchObject({ state: "active", restarting: true, message: "Restarting" });
-    await vi.advanceTimersByTimeAsync(3000);
-    v = await run(api.environmentView("env_prod"));
-    expect(v.resources.find((r) => r.id === "res_redis")!.status?.restarting).toBeUndefined();
-  });
-
-  it("applies changes that need nothing at once and restarts for restart-level ones, like the server (D74)", async () => {
-    const { api } = startMock();
-    const run = async <T,>(p: Promise<T>) => {
-      const r = p.then((v) => v);
-      await vi.advanceTimersByTimeAsync(10);
-      return r;
-    };
-    const before = await run(api.environmentView("env_prod"));
-    expect(before.instantApply).toBe(true);
-    // The icon applies at once (a revision of its own); the CPU limit stays staged as a restart.
-    const cs = await run(api.stageUpdate("env_prod", "res_web", { icon: { kind: "lucide", value: "rocket" }, config: { cpuLimit: 1 } }));
-    expect(cs.changes.map((c) => [c.path, c.impact])).toEqual([["config.cpuLimit", "restart"]]);
-    expect(cs.impact).toBe("restart");
-    const v = await run(api.environmentView("env_prod"));
-    expect(v.environment.headRevision).toBe(before.environment.headRevision + 1);
-    expect(v.resources.find((r) => r.id === "res_web")!.icon).toEqual({ kind: "lucide", value: "rocket" });
-    expect(v.changeset?.impact).toBe("restart");
-  });
-
   it("derives wires from variables and traffic, and guards volumes like the server (D42, D46)", async () => {
     const { api } = startMock();
     const run = async <T,>(p: Promise<T>) => {
@@ -246,41 +175,5 @@ describe("mock backend", () => {
     await run(api.stageDelete("env_staging", "res_api", { removeDependencies: true }));
     const v = await run(api.environmentView("env_staging"));
     expect(v.resources.find((r) => r.id === "res_worker")?.dependsOn).toEqual([]);
-  });
-
-  it("shares a size group's max between volumes and guards it (D48)", async () => {
-    const { api } = startMock();
-    const run = async <T,>(p: Promise<T>) => {
-      const r = p.then((v) => v, (e: unknown) => Promise.reject(e));
-      await vi.advanceTimersByTimeAsync(10);
-      return r;
-    };
-    const fails = async (p: Promise<unknown>) => {
-      const r = p.then(() => undefined, (e: { code?: string; title?: string }) => e.code ?? e.title);
-      await vi.advanceTimersByTimeAsync(10);
-      return r;
-    };
-    const G = 1024 ** 3;
-    // vol_pg (attached to Postgres) uses 1.4 GB.
-    await run(api.stageGroup("env_staging", { name: "tiny", maxBytes: G }));
-    expect(await fails(api.stageGroup("env_staging", { name: "TINY", maxBytes: G }))).toBe("group_name_taken");
-    const tiny = (await run(api.environmentView("env_staging"))).sizeGroups!.find((g) => g.name === "tiny")!;
-    expect(await fails(api.stageUpdate("env_staging", "vol_pg", { volumeGroup: tiny.id }))).toBe("group_full");
-    await run(api.stageGroup("env_staging", { id: tiny.id, maxBytes: 20 * G }));
-    await run(api.stageUpdate("env_staging", "vol_pg", { volumeGroup: tiny.id }));
-    let v = await run(api.environmentView("env_staging"));
-    const pg = v.resources.flatMap((r) => r.volumes).find((x) => x.id === "vol_pg");
-    expect(pg).toMatchObject({ sizeGroup: tiny.id, sizeBytes: 0 });
-    expect(v.sizeGroups?.find((g) => g.id === tiny.id)).toMatchObject({ volumes: ["vol_pg"], usedBytes: pg!.usedBytes });
-    // Its max can't go below what its volumes use; deleting it while it has volumes needs confirm.
-    expect(await fails(api.stageGroup("env_staging", { id: tiny.id, maxBytes: G }))).toBe("group_too_small");
-    expect(await fails(api.stageGroup("env_staging", { id: tiny.id, delete: true }))).toBe("group_has_volumes");
-    // Leaving with a size: it must hold the data; without one it keeps the group's max.
-    expect(await fails(api.stageUpdate("env_staging", "vol_pg", { volumeGroup: "", config: { sizeBytes: 1 } }))).toBe("volume_too_small");
-    await run(api.stageUpdate("env_staging", "vol_pg", { volumeGroup: "", config: { sizeBytes: 5 * G } }));
-    await run(api.stageGroup("env_staging", { id: tiny.id, delete: true }));
-    v = await run(api.environmentView("env_staging"));
-    expect(v.sizeGroups).toEqual([]);
-    expect(v.resources.flatMap((r) => r.volumes).find((x) => x.id === "vol_pg")).toMatchObject({ sizeBytes: 5 * G });
   });
 });

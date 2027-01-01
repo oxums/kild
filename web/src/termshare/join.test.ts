@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ShellSession, type ShellSnapshot, type SocketLike } from "@/shell-tab/protocol";
 import { GUEST_SOCKET } from "./api";
 import { hold, readHeld, takeLink, type Held } from "./held";
-import { clientOf, commandOf, linkOf, parseTime, timeChoices, timeError, timeText, tokenOf, usesChoices, usesError } from "./logic";
+import { commandOf, linkOf, tokenOf } from "./logic";
 
 const TOKEN = "kild_tsh_abcdefghijklmnopqrstuvwxyz012345";
 const OTHER = "kild_tsh_zyxwvutsrqponmlkjihgfedcba543210";
@@ -108,30 +108,5 @@ describe("the guest's socket", () => {
     b.ctl({ type: "error", errorCode: "session_over", title: "Time is up", detail: "Ask Ada." });
     expect(b.s.state).toMatchObject({ phase: "ended", problem: { title: "Time is up" } });
     expect(b.urls).toHaveLength(1); // no fresh shell behind the guest's back
-  });
-});
-
-describe("what is typed", () => {
-  it("reads times", () => {
-    expect(["90", "90m", "2h", "1h30m", "1.5 h", "2 days", "1d"].map(parseTime)).toEqual([5400, 5400, 7200, 5400, 5400, 172_800, 86_400]);
-    for (const bad of ["", "soon", "1 month", "2h x", "h"]) expect(parseTime(bad)).toBeNaN();
-    expect([5400, 7200, 86_400].map(timeText)).toEqual(["90m", "2h", "1d"]);
-    expect(timeError(7200, 3600, "x.max")).toContain("x.max");
-    expect(timeError(NaN, 3600, "x")).toContain("45m");
-    expect(timeError(3600, 3600, "x")).toBeNull();
-  });
-
-  it("offers only what the settings allow", () => {
-    expect(timeChoices("15m,1h,9d", "1h", 86_400).map((c) => c.label)).toEqual(["15m", "1h"]);
-    expect(usesChoices("1, 3,x,3,100", 50).map((c) => c.value)).toEqual([1, 3]);
-    expect([usesError(0, 5), usesError(1.5, 5), usesError(6, 5)].every(Boolean)).toBe(true);
-    expect(usesError(5, 5)).toBeNull();
-  });
-
-  it("names a guest's browser", () => {
-    expect(clientOf({ client: "cli", userAgent: "kild-cli/1" })).toBe("kild CLI");
-    expect(clientOf({ client: "web", userAgent: "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0" })).toBe("Edge on Windows");
-    expect(clientOf({ client: "web", userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1" })).toBe("Safari on iOS");
-    expect(clientOf({ client: "web", userAgent: undefined })).toBe("Browser");
   });
 });

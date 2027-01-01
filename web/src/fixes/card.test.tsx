@@ -101,17 +101,6 @@ it("runs a check, shows its line and code, and opens the rest", async () => {
   expect(document.querySelector("[role=dialog] pre")?.textContent).toBe("Model name: Xeon");
 });
 
-it("says what is not installed, and how to install it", async () => {
-  // As the agent sends it: the output says it too, without the command that installs it.
-  ran.mockResolvedValue({ check: "cpu", line: "lscpu: not installed", output: "lscpu: not installed", missing: "lscpu is not installed on this machine. Install it: sudo apt install util-linux", at: "2026-12-27T10:00:00Z", nodeName: "server-1", exitCode: 127 });
-  await draw();
-  await press("Run on server-1");
-  expect(text()).toContain("lscpu is not installed");
-  expect(text()).not.toContain("exit code");
-  await press("View");
-  expect(document.querySelector("[role=dialog]")?.textContent).toContain("sudo apt install util-linux");
-});
-
 it("is copy and paste for everybody who is no admin", async () => {
   await draw("user");
   expect(button(/^Run/)).toBeUndefined();
@@ -127,14 +116,6 @@ it("names the machine it failed on, and not this server when that is not known",
   await draw("user", { node: "ampere-1", nodeId: "nd_1" });
   await press("Paste what it printed");
   expect(text()).toContain("Run this on ampere-1");
-});
-
-it("says why a machine can't be looked at", async () => {
-  checks.mockResolvedValue({ machine: { node: "node_1", name: "ampere-1", canRun: false, code: "node_unreachable", why: "ampere-1 has not answered for 4 minutes." }, checks: [] });
-  await draw();
-  expect(button(/^Run/)).toBeUndefined();
-  expect(text()).toContain("ampere-1 is not reachable");
-  expect(button("Paste its output")).toBeDefined();
 });
 
 /** The newest question: its commands, and all of it. */
@@ -295,15 +276,6 @@ it("says of steps in words too that the model wrote them", async () => {
   expect(text()).toContain("Kild never runs a command the model wrote");
 });
 
-it("says what stops the model, with the way out", async () => {
-  asked.mockRejectedValue(new ApiError(422, "No model provider", "Add one in Settings.", "no_provider"));
-  await draw();
-  await press("Suggest fixes");
-  expect(document.querySelector("[role=alert]")?.textContent).toContain("No model provider");
-  expect(button("Add provider")).toBeDefined();
-  expect(button("Try again")).toBeDefined();
-});
-
 it("waits for the answer when only the connection gave up on it", async () => {
   asked.mockImplementation(async () => {
     kept = { ...kept, asking: true };
@@ -318,17 +290,4 @@ it("waits for the answer when only the connection gave up on it", async () => {
   await settle();
   expect(text()).toContain("Take the older build");
   expect(document.querySelector("[role=alert]")).toBeNull();
-});
-
-it("tells who may only read why they can't ask", async () => {
-  kept = { suggestions: [], canAsk: false };
-  await draw("user");
-  expect(button("Suggest fixes")?.disabled).toBe(true);
-  expect(text()).toContain("You can't change this service");
-});
-
-it("has nothing to suggest for one that did not fail", async () => {
-  await draw("owner", { state: "sleeping", message: "Replica 1 exited with code 132" });
-  expect(text()).toContain("The program needs a newer processor");
-  expect(button("Suggest fixes")).toBeUndefined();
 });

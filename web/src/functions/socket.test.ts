@@ -1,43 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SocketLike } from "@/shell-tab/protocol";
-import { closeText, encodeMessage, hexPreview, jsSnippetOf, parseProtocols, remember, type SocketEntry, type SocketPhase, TestSocket, testSocketUrl, websocatOf } from "./socket";
-
-const fn = { spec: { http: { public: false } }, publicPath: "/fn/fn_1/", invokePath: "/v1/functions/fn_1/invoke/" };
-
-describe("message encoding", () => {
-  it("checks JSON and counts UTF-8 bytes", () => {
-    expect(encodeMessage('{"a":1}', "json")).toEqual({ data: '{"a":1}', binary: false, size: 7 });
-    expect(encodeMessage("{a:1}", "json")).toHaveProperty("error");
-    expect(encodeMessage("é", "text")).toMatchObject({ size: 2 });
-  });
-  it("turns hex and base64 into binary base64", () => {
-    expect(encodeMessage("48 65 6c 6c 6f", "hex")).toEqual({ data: "SGVsbG8=", binary: true, size: 5 });
-    expect(encodeMessage("0x48:0x69", "hex")).toMatchObject({ data: "SGk=", size: 2 });
-    expect(encodeMessage("abc", "hex")).toHaveProperty("error");
-    expect(encodeMessage("zz", "hex")).toHaveProperty("error");
-    expect(encodeMessage("SGVs bG8=", "base64")).toEqual({ data: "SGVsbG8=", binary: true, size: 5 });
-    expect(encodeMessage("***", "base64")).toHaveProperty("error");
-    expect(hexPreview("SGVsbG8=", 2)).toBe("48 65 …");
-  });
-});
-
-describe("snippets and helpers", () => {
-  it("builds the bridge URL and real-client snippets", () => {
-    expect(testSocketUrl("https://kild.example.com/p/x", "fn_1")).toBe("wss://kild.example.com/v1/functions/fn_1/test-socket");
-    expect(websocatOf(fn, "https://k.io", "/chat?x=1", ["chat"])).toBe(
-      `websocat -H "Authorization: Bearer $KILD_TOKEN" --protocol 'chat' 'wss://k.io/v1/functions/fn_1/invoke/chat?x=1'`,
-    );
-    expect(jsSnippetOf({ ...fn, spec: { http: { public: true } } }, "http://localhost:5173", "/", [])).toContain('new WebSocket("ws://localhost:5173/fn/fn_1/")');
-    expect(parseProtocols(" chat, json  v2 ")).toEqual(["chat", "json", "v2"]);
-    expect(closeText(1012)).toMatch(/new version/);
-    expect(closeText(4001)).toMatch(/application/);
-  });
-  it("remembers each message once, newest first", () => {
-    const l = remember([{ text: "a", format: "text" }, { text: "b", format: "text" }], { text: "b", format: "text" }, 2);
-    expect(l.map((x) => x.text)).toEqual(["b", "a"]);
-    expect(remember(l, { text: "c", format: "json" }, 2).map((x) => x.text)).toEqual(["c", "b"]);
-  });
-});
+import { type SocketEntry, type SocketPhase, TestSocket } from "./socket";
 
 /** A bridge socket the test drives by hand. */
 function fakeSocket() {

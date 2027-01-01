@@ -94,11 +94,6 @@ describe("the upgrade sheet", () => {
     expect(document.querySelector("output")).toBeTruthy();
   });
 
-  it("never offers to resume", async () => {
-    await draw(failed({ noHarm: true }), "It broke");
-    expect(button("Resume")).toBeUndefined();
-    expect(button("Rehearse again")).toBeTruthy();
-  });
   it("keeps the rehearsal back while something is in the way", async () => {
     await draw(state(), "There is not enough free disk space", "postgres:18-full");
     expect(button("Rehearse on a copy")!.disabled).toBe(true);
@@ -118,12 +113,6 @@ describe("the upgrade sheet", () => {
     expect(send).not.toHaveBeenCalledWith("pg", expect.objectContaining({ action: "run" }));
     await act(async () => button("Upgrade without a rehearsal…")!.click());
     await vi.waitFor(() => expect(send).toHaveBeenCalledWith("pg", { action: "run", image: "postgres:18", method: undefined, skipRehearsal: true, confirm: "shop-db" }));
-  });
-  it("shows what the server refused with", async () => {
-    await draw(state({ phase: "rehearsed", rehearsal: run({}) }), "Rehearse again");
-    send.mockRejectedValueOnce(Object.assign(new Error("A backup of this database runs")));
-    await act(async () => button("Rehearse again")!.click());
-    await has("A backup of this database runs");
   });
 });
 

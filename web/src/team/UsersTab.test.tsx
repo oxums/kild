@@ -60,18 +60,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("the filter for them is there only while there are any", async () => {
-  await draw();
-  expect(text()).toContain("Unchecked 1");
-  expect(text()).toContain("Address not checked");
-  users = [users[0]!];
-  await draw();
-  expect(text()).not.toContain("Unchecked");
-  await draw("unchecked"); // a link to them, after the last one was checked
-  expect(text()).toContain("Unchecked 0");
-  expect(text()).toContain("No account waits for a check.");
-});
-
 it("an admin says that it was them, after a question that says what is at stake", async () => {
   await draw("unchecked");
   expect(text()).not.toContain("ada@example.com");

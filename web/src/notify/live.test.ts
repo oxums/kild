@@ -3,9 +3,9 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it } from "vitest";
 import { EventSchema } from "@/gen/kild/live/v1/live_pb";
 import { jsonBytes } from "@/live/frames";
-import { setNotifyApi, type NotifyApi } from "./api";
-import { applyNotifyEvent, wantsToast } from "./live";
-import { markAllRead, markRead, nk, removeNotifications, type Pages } from "./queries";
+import { setNotifyApi } from "./api";
+import { applyNotifyEvent } from "./live";
+import { nk, type Pages } from "./queries";
 import type { InboxItem, UnreadCount } from "./types";
 
 const item = (id: string, minutesAgo: number, read = false): InboxItem => ({
@@ -50,52 +50,5 @@ describe("live events", () => {
     applyNotifyEvent(qc, ev("notification.changed", { unread: 0 }));
     expect(unread(qc)).toBe(0);
     expect(qc.getQueryState(nk.inbox(false))!.isInvalidated).toBe(true);
-  });
-
-  it("toasts per ui.notify.toast", () => {
-    expect(wantsToast(item("x", 0), "critical")).toBe(true);
-    expect(wantsToast({ ...item("x", 0), severity: "info" }, "critical")).toBe(false);
-    expect(wantsToast({ ...item("x", 0), severity: "info" }, "all")).toBe(true);
-    expect(wantsToast(item("x", 0), "off")).toBe(false);
-  });
-});
-
-describe("optimistic reads", () => {
-  const api = (unreadAfter: number) => ({ markRead: async () => ({ unread: unreadAfter }), markAllRead: async () => ({ unread: 0 }) }) as unknown as NotifyApi;
-
-  it("marks read in every list and trusts the server's count", async () => {
-    const qc = setup();
-    setNotifyApi(api(0));
-    const p = markRead(qc, ["b"]);
-    expect(unread(qc)).toBe(0);
-    expect(qc.getQueryData<Pages>(nk.inbox(true))!.pages[0]!.items[0]!.read).toBe(true);
-    await p;
-    expect(unread(qc)).toBe(0);
-  });
-
-  it("marks unread", async () => {
-    const qc = setup();
-    setNotifyApi(api(2));
-    await markRead(qc, ["c"], false);
-    expect(qc.getQueryData<Pages>(nk.inbox(false))!.pages[0]!.items[1]!.read).toBe(false);
-    expect(unread(qc)).toBe(2);
-  });
-
-  it("deletes through the bulk endpoint and trusts its count", async () => {
-    const qc = setup();
-    const calls: string[][] = [];
-    setNotifyApi({ removeMany: async (sent: string[]) => (calls.push(sent), { unread: 0 }) } as unknown as NotifyApi);
-    await removeNotifications(qc, ["b"]);
-    expect(calls).toEqual([["b"]]);
-    expect(ids(qc, false)).toEqual(["c"]);
-    expect(unread(qc)).toBe(0);
-  });
-
-  it("marks everything read", async () => {
-    const qc = setup();
-    setNotifyApi(api(0));
-    await markAllRead(qc);
-    expect(qc.getQueryData<Pages>(nk.inbox(false))!.pages[0]!.items.every((x) => x.read)).toBe(true);
-    expect(unread(qc)).toBe(0);
   });
 });

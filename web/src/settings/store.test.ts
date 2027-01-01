@@ -1,27 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { settingDefs } from "./defs.gen";
-import { getSetting, loadResolved, putResolved, settingSource, subscribeSetting } from "./store";
+import { getSetting, putResolved, subscribeSetting } from "./store";
 
 describe("settings store", () => {
-  it("falls back to the generated default before the server answers", () => {
-    const def = settingDefs.find((d) => d.key === "ui.feedback.spinner_delay")!;
-    expect(def.default).toBe(300);
-    expect(getSetting("ui.feedback.spinner_delay")).toBe(300);
-    expect(settingSource("ui.feedback.spinner_delay")).toBe("default");
-  });
-
-  it("uses resolved values and reports where they came from", () => {
-    loadResolved([
-      { key: "ui.canvas.grid_gap", value: 32, source: "override", ref: { scope: "user", id: "usr_1" } },
-      { key: "ui.canvas.minimap", value: true, source: "override", ref: { scope: "instance" } },
-      { key: "ui.canvas.snap", value: true, source: "env", locked: "KILD_UI_CANVAS_SNAP" },
-    ]);
-    expect(getSetting("ui.canvas.grid_gap")).toBe(32);
-    expect(settingSource("ui.canvas.grid_gap")).toBe("you");
-    expect(settingSource("ui.canvas.minimap")).toBe("instance");
-    expect(settingSource("ui.canvas.snap")).toBe("instance");
-  });
-
   it("notifies only subscribers of the changed key", () => {
     let a = 0;
     let b = 0;

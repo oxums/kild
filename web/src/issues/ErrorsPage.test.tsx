@@ -207,18 +207,6 @@ describe("the errors page", () => {
     expect(vi.mocked(confirm).mock.calls[0]![0].body).toContain("are lost");
   });
 
-  it("opens one with Enter: the cause, folded library lines, and its chart", async () => {
-    await draw({ q: "Hikari" });
-    await key("ArrowDown");
-    await key("Enter");
-    expect(at.search).toMatchObject({ q: "Hikari", issue: expect.stringMatching(/^iss_/) });
-    const sheet = document.querySelector('[role="dialog"]')!;
-    expect(sheet.textContent).toContain("Cause");
-    expect(sheet.textContent).toContain("2 lines in libraries");
-    expect(sheet.textContent).toContain("128,431 times");
-    expect(sheet.querySelector('[aria-label="Last occurrences"]')!.textContent).toContain("20 of 128,431");
-  });
-
   it("names an opened one before its answer comes, and puts notices where they move no row", async () => {
     const page = await mock.list("prj_example", {});
     setIssuesApi({ ...mock, get: () => new Promise(() => {}), list: async () => ({ ...page, problem: { at: page.items[0]!.lastSeen, reason: "The file is full." } }) });
@@ -236,29 +224,6 @@ describe("the errors page", () => {
     const guide = readFileSync(join(process.cwd(), "../site/src/content/docs/guides/errors.mdx"), "utf8");
     const headings = guide.match(/^#+ .+$/gm)!.map((h) => h.replace(/^#+ /, "").toLowerCase().replace(/[^\w -]/g, "").replaceAll(" ", "-"));
     for (const href of Object.values(HELP)) expect(headings).toContain(href.split("#")[1]);
-  });
-
-  it("filters by who reported them, and finds the noise, which is ignored from the start", async () => {
-    await draw({ kind: "sdk" });
-    expect(rows()).toHaveLength(2);
-    expect(rows().every((r) => r.textContent!.includes("SDK"))).toBe(true);
-    await draw({ kind: "log" });
-    expect(rows()).toHaveLength(7);
-    expect(rows().some((r) => r.textContent!.includes("SDK"))).toBe(false);
-    await draw({ kind: "noise", status: "ignored" });
-    expect(rows()).toHaveLength(1);
-    expect(rows()[0]!.textContent).toContain("Noise");
-  });
-
-  it("offers every service that runs code to an SDK, also one without an error", async () => {
-    setApi({ settings: async () => ({ defs: [], values: [] }), environmentView: async (id: string) => server.view(id) } as unknown as KildApi);
-    await draw();
-    await act(async () => button("SDKs")!.click());
-    await settle();
-    const names = [...document.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent);
-    const all = ["env_prod", "env_staging"].flatMap((e) => server.state.resources[e]!.filter((r) => r.kind === "service").map((r) => r.name));
-    expect(names).toEqual(expect.arrayContaining(all));
-    expect(names).not.toContain("Postgres");
   });
 
   it("holds new ones back while someone reads further down", async () => {

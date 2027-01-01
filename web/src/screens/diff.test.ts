@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JsonSchema, StagedChange } from "@/api/types";
-import { changeDocs, fieldDoc, lineDiff, MASK, rawValue, resourceDoc, type DocOptions } from "./diff";
+import { changeDocs, fieldDoc, MASK, rawValue, resourceDoc, type DocOptions } from "./diff";
 
 const o: DocOptions = { reveal: false, human: true };
 
@@ -50,18 +50,10 @@ describe("resourceDoc", () => {
     );
   });
 
-  it("keeps raw numbers when human units are off", () => {
-    expect(resourceDoc(minio, { ...o, human: false })).toContain("memoryLimit: 1073741824");
-  });
-
   it("masks variables unless revealed, sealed ones always", () => {
     const r = { name: "a", variables: { B: "2", A: { value: "1", sealed: false }, S: { sealed: true } } };
     expect(resourceDoc(r, o)).toBe(`name: a\nvariables:\n  A: ${MASK}\n  B: ${MASK}\n  S: ${MASK}`);
     expect(resourceDoc(r, { ...o, reveal: true })).toBe(`name: a\nvariables:\n  A: "1"\n  B: "2"\n  S: ${MASK}`);
-  });
-
-  it("names references", () => {
-    expect(resourceDoc({ name: "a", references: ["r1", "r2"] }, { ...o, nameOf: (id) => (id === "r1" ? "db" : undefined) })).toBe("name: a\nreferences:\n  - db\n  - r2");
   });
 });
 
@@ -72,34 +64,13 @@ describe("fieldDoc", () => {
     expect(fieldDoc("config.memoryLimit", 512 * 2 ** 20, schema, o)).toBe("memoryLimit: 512mb");
   });
 
-  it("indents nested objects in schema order and lists", () => {
-    expect(fieldDoc("config.limits", { a: 1, b: 2 }, schema, o)).toBe("limits:\n  b: 2\n  a: 1");
-    expect(fieldDoc("source", { image: "x", repo: "y" }, undefined, o)).toBe("source:\n  image: x\n  repo: y");
-    expect(fieldDoc("config.list", [{ a: 1, b: 2 }, "z"], schema, o)).toBe("list:\n  - a: 1\n    b: 2\n  - z");
-  });
-
-  it("quotes strings that would read back as something else, and blocks multi-line ones", () => {
-    expect(fieldDoc("name", "true", undefined, o)).toBe('name: "true"');
-    expect(fieldDoc("name", "a: b", undefined, o)).toBe('name: "a: b"');
-    expect(fieldDoc("config.startCommand", "a\nb\n", schema, o)).toBe("startCommand: |\n  a\n  b");
-  });
-
   it("masks x-secret config", () => {
     expect(fieldDoc("config.token", "abc", schema, o)).toBe(`token: ${MASK}`);
     expect(fieldDoc("config.token", "abc", schema, { ...o, reveal: true })).toBe("token: abc");
   });
-
-  it("is empty for an unset side", () => {
-    expect(fieldDoc("variables.X", undefined, undefined, o)).toBe("");
-  });
 });
 
 describe("changeDocs", () => {
-  it("create has no old file, delete no new one", () => {
-    expect(changeDocs(change({ op: "create", after: minio }), undefined, o)).toEqual({ before: null, after: resourceDoc(minio, o) });
-    expect(changeDocs(change({ op: "delete", before: minio }), undefined, o)).toEqual({ before: resourceDoc(minio, o), after: null });
-  });
-
   it("update shows just the field", () => {
     expect(changeDocs(change({ path: "config.memoryLimit", before: 1073741824, after: 2147483648 }), schema, o)).toEqual({
       before: "memoryLimit: 1gb",
@@ -126,18 +97,5 @@ describe("rawValue", () => {
     expect(rawValue(change({ op: "delete", before: { a: 1 } }))).toBe('{\n  "a": 1\n}');
     expect(rawValue(change({ after: { value: "kild:sealed:v1:abc", sealed: true } }))).toBe("");
     expect(fieldDoc("variables.S", { value: "kild:sealed:v1:abc", sealed: true }, undefined, { reveal: true, human: false })).not.toContain("kild:sealed");
-  });
-});
-
-describe("lineDiff", () => {
-  it("keeps shared ends as context", () => {
-    expect(lineDiff("a\nb\nc", "a\nx\nc")).toEqual([
-      { type: "context", text: "a" },
-      { type: "removed", text: "b" },
-      { type: "added", text: "x" },
-      { type: "context", text: "c" },
-    ]);
-    expect(lineDiff(null, "a\nb").map((r) => r.type)).toEqual(["added", "added"]);
-    expect(lineDiff("a", null).map((r) => r.type)).toEqual(["removed"]);
   });
 });

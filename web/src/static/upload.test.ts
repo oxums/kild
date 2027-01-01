@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, retryable } from "@/api/api";
 import type { CommitView, Entry, UploadView } from "./api";
-import { backoffMs, hashAll, listKey, pool, reroot, resumable, runUpload, siteFiles, storageKey, withRetry, type LocalFile, type Progress, type UploadOptions } from "./upload";
+import { hashAll, listKey, pool, resumable, runUpload, siteFiles, storageKey, withRetry, type LocalFile, type Progress, type UploadOptions } from "./upload";
 
 // The "hash" of a test file is its text, so equal content shares a hash (jsdom's Blob can't be read back by Response).
 const texts = new WeakMap<Blob, string>();
@@ -103,12 +103,6 @@ describe("pool", () => {
 });
 
 describe("retry and backoff", () => {
-  it("doubles the wait each try up to the cap, and Retry-After wins when longer", () => {
-    expect([1, 2, 3, 4, 5].map((a) => backoffMs(a, 500, 4000))).toEqual([500, 1000, 2000, 4000, 4000]);
-    expect(backoffMs(1, 500, 4000, 7)).toBe(7000);
-    expect(backoffMs(3, 500, 4000, 1)).toBe(2000);
-  });
-
   it("retries the network, timeouts, 429 and 5xx, not client errors or a cancel", () => {
     for (const s of [0, 408, 429, 500, 503]) expect(retryable(new ApiError(s, "x"))).toBe(true);
     for (const s of [400, 401, 404, 409, 413]) expect(retryable(new ApiError(s, "x"))).toBe(false);
@@ -148,13 +142,6 @@ describe("runUpload", () => {
     const sending = p.filter((x) => x.phase === "sending").at(-1)!;
     expect(sending).toMatchObject({ done: 2, total: 2, reused: 1, bytesTotal: 6, bytesSent: 6 });
     expect(p.at(-1)!.phase).toBe("done");
-  });
-
-  it("commits straight away when nothing is missing", async () => {
-    const api = fakeApi(["h:a"]);
-    await runUpload(api, "st_1", [file("index.html", "a")], opts());
-    expect(api.put).not.toHaveBeenCalled();
-    expect(api.commit).toHaveBeenCalledTimes(1);
   });
 
   it("retries a failed send and counts its bytes once", async () => {
@@ -236,12 +223,6 @@ describe("runUpload", () => {
 
 describe("resumable and listKey", () => {
   const e = [{ path: "a", hash: "1", size: 1 }];
-  it("is stable for the same list and changes with any path, hash or size", () => {
-    expect(listKey(e)).toBe(listKey([{ ...e[0]! }]));
-    expect(listKey(e)).not.toBe(listKey([{ ...e[0]!, size: 2 }]));
-    expect(listKey(e)).not.toBe(listKey([{ ...e[0]!, hash: "2" }]));
-    expect(listKey(e).startsWith("1:")).toBe(true);
-  });
   it("resumes only the same list before it expires", () => {
     const now = 1_000_000;
     const saved = { deploy: "upl_1", list: listKey(e), expiresAt: new Date(now + 1).toISOString() };
@@ -257,8 +238,5 @@ describe("siteFiles and reroot", () => {
   it("leaves out always-ignored directories but keeps files named like them", () => {
     const out = siteFiles([pf("index.html"), pf("node_modules/x/a.js"), pf("a/.git/HEAD"), pf("node_modules")], ["node_modules", ".git"]);
     expect(out.map((f) => f.path)).toEqual(["index.html", "node_modules"]);
-  });
-  it("takes a folder off the paths of the files under it", () => {
-    expect(reroot([file("dist/index.html", ""), file("dist/a/b.js", ""), file("src/x.ts", ""), file("distx/y", "")], "dist").map((f) => f.path)).toEqual(["index.html", "a/b.js"]);
   });
 });

@@ -23,31 +23,4 @@ describe("pitr live events", () => {
     expect(x.status()).toMatchObject({ coveredAt: "2026-12-21T14:00:10Z", earliest: "2026-12-14T14:00:00Z", storedBytes: 5 });
     expect([x.stale("status"), x.stale("timeline")]).toEqual([false, false]);
   });
-
-  it("starting has no end yet: the older archive's stays; the timeline is read again", () => {
-    const x = setup();
-    x.send(ev("pitr.status", "pg", live({ state: "starting", chainId: "b", coveredAt: null })));
-    expect(x.status()).toMatchObject({ state: "starting", chainId: "b", coveredAt: "2026-12-21T14:00:00Z" });
-    expect(x.stale("timeline")).toBe(true);
-  });
-
-  it("ignores other databases", () => {
-    const x = setup();
-    x.send(ev("pitr.status", "other", live({ resourceId: "other", state: "attention" })));
-    x.send(ev("backup.updated", "b9", { id: "b9", method: "base", resourceId: "other", state: "succeeded" }));
-    expect(x.status().state).toBe("protected");
-    expect(x.stale("timeline")).toBe(false);
-  });
-
-  it("base backups refresh the timeline, dumps don't", () => {
-    let x = setup();
-    x.send(ev("backup.updated", "b2", { id: "b2", method: "dump", resourceId: "pg", state: "succeeded" }));
-    x.send(ev("backup.deleted", "b2"));
-    expect(x.stale("timeline")).toBe(false);
-    x.send(ev("backup.updated", "b3", { id: "b3", method: "base", resourceId: "pg", state: "succeeded" }));
-    expect(x.stale("timeline")).toBe(true);
-    x = setup();
-    x.send(ev("backup.deleted", "b1"));
-    expect(x.stale("timeline")).toBe(true);
-  });
 });

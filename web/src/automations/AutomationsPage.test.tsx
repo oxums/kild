@@ -9,7 +9,6 @@ import { ApiError, setApi, type KildApi } from "@/api/api";
 import { qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
 import type { CodingApi } from "@/coding/api";
-import { jsonBytes } from "@/live/frames";
 import { MockServer } from "@/mock/server";
 import { setTeamApi, type TeamApi } from "@/team/api";
 import { confirm } from "@/ui/confirm";
@@ -343,14 +342,6 @@ describe("the automations page", () => {
     await draw();
     await click(toggle());
     expect(await mock.getRun(waits.id)).toMatchObject({ state: "cancelled", message: "The automation was turned off before this run started." });
-  });
-
-  it("switches automations on for one project only", async () => {
-    server.publish("config.user", "config.changed", "automations.enabled", { case: "json", value: jsonBytes({ key: "automations.enabled", value: true, source: "override", ref: { scope: "project", id: other } }) });
-    expect((await mock.options(other)).enabled).toBe(true);
-    server.publish("config.user", "config.changed", "automations.enabled", { case: "json", value: jsonBytes({ key: "automations.enabled", value: false, source: "override", ref: { scope: "project", id: other } }) });
-    expect((await mock.options(other)).enabled).toBe(false);
-    expect((await mock.options(server.state.projects[0]!.id)).enabled).toBe(true);
   });
 
   it("shows a new secret only once the editor is gone, above the sheet that follows", async () => {

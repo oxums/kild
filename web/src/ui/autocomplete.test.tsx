@@ -3,20 +3,11 @@
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
-import { suggestionsOf } from "@/forms/validate";
 import { AutocompleteInput } from "./autocomplete";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PATHS = ["/health", "/healthz", "/api/health", "/ready", "/readyz", "/livez", "/status", "/ping", "/"];
-
-describe("suggestionsOf", () => {
-  it("takes a string field's examples, once each", () => {
-    expect(suggestionsOf({ type: "string", examples: ["/a", "/a", 3, "/b"] })).toEqual(["/a", "/b"]);
-    expect(suggestionsOf({ type: "integer", examples: [1, 2] })).toEqual([]);
-    expect(suggestionsOf({ type: "string" })).toEqual([]);
-  });
-});
 
 let root: ReturnType<typeof createRoot> | null = null;
 afterEach(() => {

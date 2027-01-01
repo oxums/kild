@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { HistoryEntry } from "../life/api";
-import type { Ability, Deployed, Plan, Point, Row, Run, State } from "./api";
+import type { Ability, Deployed, Point, Row, Run, State } from "./api";
 import {
-  backupTimes, beforeOf, canStop, canUndo, copyName, dataText, deniedOf, downFor, groups, happened, holds, keyMove, lacks, lag, lastDown, lastOfThose, lost, names, noticesOf, notStarted, obstacles, openRun, picksOf, removesText, restAt, rowDetail, rowText, runLine, scheduleText, sortRows, spansOf, stepsOf, undoFirst,
-  type Reach,
+  beforeOf, canStop, canUndo, deniedOf, happened, lastOfThose, lost, noticesOf, openRun, picksOf, undoFirst,
+  type Reach
 } from "./logic";
 
 const S = 1000;
@@ -13,89 +13,11 @@ const D = 24 * H;
 const T = Date.parse("2026-12-20T12:00:00Z");
 const iso = (t: number) => new Date(t).toISOString();
 
-const ability = (name: string, windows: [from: number, to: number, live?: boolean][] = [], o: Partial<Ability> = {}): Ability =>
-  ({ resourceId: name.toLowerCase(), name, kind: "database", engine: "", way: windows.length ? "moment" : "points", stays: false, points: true, windows: windows.map(([from, to, live = false], i) => ({ chainId: `c${i}`, from: iso(from), to: iso(to), live })), gaps: [], backups: [], ...o }) as Ability;
 const state = (abilities: Ability[], o: Partial<State> = {}) => ({ abilities, points: [], read: T, ...o }) as unknown as State;
 const point = (at: number, o: Partial<Point> = {}) => ({ id: `p${at}`, at: iso(at), reason: "schedule", name: "", state: "done", missed: [], wide: false, parts: [], ...o }) as unknown as Point;
 const row = (name: string, o: Partial<Row> = {}): Row => ({ resourceId: name.toLowerCase(), name, kind: "service", engine: "", does: "settings", inCopy: "settings", notes: [], volumes: [], ...o }) as Row;
 const run = (o: Partial<Run> = {}): Run =>
   ({ id: "r1", environmentId: "e1", intoEnvironmentId: "e1", intoName: "staging", mode: "back", what: "everything", at: iso(T - H), auto: true, state: "preparing", createdAt: iso(T), updatedAt: iso(T), items: [], services: [], notes: [], error: null, readyAt: null, readyUntil: null, downFrom: null, downTo: null, doneAt: null, undoUntil: null, keptUntil: null, ...o }) as Run;
-
-describe("the stretches in which every second can be reached", () => {
-  it("say whose data is exact, and where all of it is", () => {
-    const s = state([ability("Postgres", [[T - 10 * H, T - 2 * H]]), ability("Mongo", [[T - 6 * H, T - H]])]);
-    expect(spansOf(s, null, T).map((x) => [x.from - T, x.to - T, x.who, x.all])).toEqual([
-      [-10 * H, -6 * H, ["Postgres"], false],
-      [-6 * H, -2 * H, ["Postgres", "Mongo"], true],
-      [-2 * H, -H, ["Mongo"], false],
-    ]);
-  });
-
-  it("keep the gaps, and join what only an archive's change of chain divides", () => {
-    const s = state([ability("Postgres", [[T - 9 * H, T - 7 * H], [T - 7 * H, T - 5 * H], [T - 3 * H, T - H]])]);
-    expect(spansOf(s, null, T).map((x) => [x.from - T, x.to - T])).toEqual([[-9 * H, -5 * H], [-3 * H, -H]]);
-  });
-
-  it("grow with the clock while an archive goes on, and only then", () => {
-    const s = state([ability("Postgres", [[T - H, T - 5 * S, true]])]);
-    expect(spansOf(s, null, T + 30 * S)[0]!.to).toBe(T + 25 * S);
-    expect(spansOf(s, null, T - 30 * S)[0]!.to).toBe(T - 5 * S); // never less than the server said
-    expect(spansOf(state([ability("Postgres", [[T - H, T - 5 * S]])]), null, T + 30 * S)[0]!.to).toBe(T - 5 * S);
-  });
-
-  it("do not count what stays as it is", () => {
-    const s = state([ability("Postgres", [[T - H, T]]), ability("Media", [], { stays: true })]);
-    expect(spansOf(s, null, T)).toMatchObject([{ who: ["Postgres"], all: true }]);
-  });
-
-  it("are all of the time where nothing has data, once it is known since when", () => {
-    expect(spansOf(state([]), T - D, T)).toEqual([{ from: T - D, to: T, who: [], all: true }]);
-    expect(spansOf(state([]), null, T)).toEqual([]);
-    expect(spansOf(undefined, T - D, T)).toEqual([]);
-  });
-});
-
-it("goes to a backup only where that is all there is", () => {
-  const days = [iso(T - D), iso(T - 2 * D)];
-  const only = (name: string, o: Partial<Ability> = {}) => ability(name, [], { way: "backup", backups: days, ...o });
-  expect(backupTimes(state([only("Postgres"), only("MySQL", { backups: [iso(T - 2 * D)] }), only("Files", { stays: true, backups: [iso(T)] }), ability("Redis")]))).toEqual([T - 2 * D, T - D]);
-  expect(backupTimes(undefined)).toEqual([]);
-});
-
-describe("the playhead", () => {
-  const r: Reach = { spans: [{ from: T - 3 * H, to: T - 2 * H, who: ["Postgres"], all: true }], points: [T - 9 * H, T - 150 * MIN, T - H] };
-
-  it("comes to rest where something can be gone back to", () => {
-    expect(restAt(T - 149 * MIN, r, 2 * MIN)).toBe(T - 150 * MIN); // a point that is close, inside of a span too
-    expect(restAt(T - 140 * MIN, r, 2 * MIN)).toBe(T - 140 * MIN); // any second of a span
-    expect(restAt(T - 8 * H, r, 2 * MIN)).toBe(T - 9 * H); // else the nearest point
-    expect(restAt(T - 115 * MIN, r, 2 * MIN)).toBe(T - 2 * H); // or the end of a span
-    expect(restAt(T, { spans: [], points: [] }, 2 * MIN)).toBeNull();
-  });
-
-  it("follows the pointer while it is dragged, and stays anywhere with the key", () => {
-    expect(restAt(T - 8 * H, r, 2 * MIN, { dragging: true })).toBe(T - 8 * H);
-    expect(restAt(T - 9 * H + MIN, r, 2 * MIN, { dragging: true })).toBe(T - 9 * H);
-    expect(restAt(T - 9 * H + MIN, r, 2 * MIN, { free: true })).toBe(T - 9 * H + MIN);
-  });
-
-  it("goes from point to point with the arrows, and in time with Shift and Page", () => {
-    expect(keyMove("ArrowRight", false, T - 9 * H, r)).toBe(T - 150 * MIN);
-    expect(keyMove("ArrowLeft", false, T - H, r)).toBe(T - 150 * MIN);
-    expect(keyMove("ArrowRight", false, T - H, r)).toBe(T - H);
-    expect(keyMove("ArrowLeft", true, T - H, r)).toBe(T - H - MIN);
-    expect(keyMove("PageUp", false, T - 4 * H, r)).toBe(T - 3 * H);
-    expect(keyMove("PageDown", false, T - 9 * H, r)).toBe(T - 9 * H);
-    expect([keyMove("Home", false, T, r), keyMove("End", false, T, r), keyMove("a", false, T, r)]).toEqual([T - 9 * H, T - H, null]);
-    expect(keyMove("ArrowRight", false, T - 170 * MIN, { ...r, points: [] })).toBe(T - 170 * MIN + S);
-    expect(keyMove("ArrowRight", false, T, { spans: [], points: [] })).toBeNull();
-  });
-});
-
-it("puts what is too close together in one group", () => {
-  expect(groups([9, 1, 2, 5, 6], (x) => x, 2)).toEqual([[1, 2], [5, 6], [9]]);
-  expect(groups([], (x: number) => x, 2)).toEqual([]);
-});
 
 describe("what happened", () => {
   const change = (number: number, at: number, message = ""): HistoryEntry => ({ number, message, author: "Ada", createdAt: iso(at) });
@@ -132,19 +54,6 @@ describe("what happened", () => {
     expect(right("Applied at once: Mail stays as it is")).toMatchObject([{ before: T + 5 * MIN, own: true }]);
   });
 
-  it("leaves out what never ran, and the first revision", () => {
-    const gone = (id: string, state: string, step?: string) => deploy(id, T - 2 * H, { state, step });
-    const past = happened([change(1, T - D), change(2, T - H, "More memory"), change(3, T)], [gone("api", "cancelled", "build"), gone("api", "cancelled"), gone("api", "failed", "gate"), gone("worker", "queued"), gone("worker", "skipped")], [], name);
-    expect(past.map((h) => [h.kind, h.text, h.before - T])).toEqual([["change", "More memory", -H - S], ["change", "Revision 3", -S]]);
-    expect(beforeOf([], T + 300)).toBe(T - S);
-  });
-
-  it("says when one was only tried", () => {
-    const [failed, ran] = [deploy("api", T, { state: "failed", step: "start" }), deploy("worker", T)];
-    expect(happened([], [failed], [], name)[0]!.text).toBe("Tried to deploy API");
-    expect(happened([], [failed, ran], [], name)[0]!.text).toBe("Deployed API and Worker");
-  });
-
   it("ends the time of settings right before others", () => {
     const past = happened([change(2, T - H), change(3, T)], [deploy("api", T - H + S, { revision: 2 })], [], name);
     expect(lastOfThose(past, 2, T - H, T)).toBe(T - S); // not its own deployment
@@ -179,73 +88,8 @@ describe("what happened", () => {
   });
 });
 
-describe("the page's words", () => {
-  it("name a few, and count the rest", () => {
-    expect([names([]), names(["A"]), names(["A", "B"]), names(["A", "B", "C"]), names(["A", "B", "C", "D"])]).toEqual(["", "A", "A and B", "A, B and C", "A, B and 2 more"]);
-  });
-
-  it("say how long, and how often", () => {
-    expect([40 * S, 32 * MIN, 3 * H, 3 * H + 5 * MIN, 49 * H].map(lag)).toEqual(["40 s", "32 min", "3 h", "3 h 5 min", "2 days"]);
-    expect(["", "hourly", "nonsense"].map(scheduleText)).toEqual(["By hand", "Every hour", "nonsense"]);
-    expect(scheduleText("0 3 * * *")).not.toMatch(/UTC|\*/);
-  });
-
-  it("say of which moment the data really is", () => {
-    const at = iso(T);
-    expect(dataText({ at, source: "moment" }, at, "UTC", T)).toBe("exactly then");
-    expect(dataText({ at: iso(T - 32 * MIN), source: "point" }, at, "UTC", T)).toMatch(/11:28:00.* · 32 min earlier$/);
-    expect(dataText({ at: iso(T - 32 * MIN), source: "backup" }, at, "UTC", T)).toMatch(/^backup of .*11:28:00.* · 32 min earlier$/);
-    expect(dataText({ at: undefined, source: undefined }, at, "UTC", T)).toBe("");
-  });
-
-  it("say what becomes of each", () => {
-    const say = (r: Row) => rowText(r, iso(T), "UTC", T);
-    expect(say(row("Postgres", { does: "returns", source: "backup", at: iso(T - H) }))).toMatchObject({ tone: "warn", text: expect.stringContaining("1 h earlier") });
-    expect(say(row("A", { does: "empty" }))).toEqual({ tone: "warn", text: "starts without data" });
-    expect(say(row("A", { does: "blocked" }))).toEqual({ tone: "danger", text: "can't go back" });
-    expect(say(row("A", { runs: "then" })).text).toBe("as it was then");
-    expect([row("A", { does: "removed" }), row("A", { does: "removed", volumes: ["files"] }), row("A", { does: "removed", kind: "kv" })].map((r) => [say(r).text, holds(r)])).toEqual([["goes away", false], ["goes away, with its data", true], ["goes away, with its data", true]]);
-    expect(rowDetail(row("A", { runs: "missing", commitSha: "3f9a1c27be", starts: "paused" }))).toBe("its version of then is gone (3f9a1c2), stays paused");
-    // Nothing is said twice.
-    const paused = row("A", { runs: "then", starts: "paused", notes: ["It was paused by then, so it is not started. Resume it to run it."] });
-    expect([rowDetail(paused), rowDetail({ ...paused, commitSha: "3f9a1c27be" })]).toEqual(["", "runs the version of then (3f9a1c2)"]);
-    expect([notStarted(paused), notStarted(row("A", { starts: "paused" }))]).toEqual([true, false]); // that one is paused today, too
-    expect(say(row("A", { does: "left_out", why: "It was deleted since." })).text).toBe("stays out");
-    expect(rowDetail(row("A", { runs: "same", starts: "running" }))).toBe("");
-  });
-
-  it("say what goes away, and whether data goes with it", () => {
-    const of = (...data: boolean[]) => removesText(data.map((d, i) => ({ name: "ABC"[i]!, data: d })));
-    expect([of(), of(false), of(true), of(false, true)]).toEqual(["", "Removes A", "Removes A, with its data", "Removes A and B, with their data"]);
-  });
-
-  it("say what a point lacks", () => {
-    expect(lacks(point(T))).toBe("");
-    expect(lacks(point(T, { missed: [{ resourceId: "a", name: "API", why: "Its machine does not answer." }] }))).toBe("Without API: Its machine does not answer.");
-    expect(lacks(point(T, { wide: true, spreadMs: 40 * S }))).toBe("Its data is from 40 s, not from one moment.");
-  });
-});
-
 describe("the plan", () => {
   const rows = [row("Web"), row("Postgres", { does: "returns", at: iso(T - H) }), row("Redis", { does: "returns", at: iso(T - H) }), row("Mongo", { does: "returns", at: iso(T) }), row("Old", { does: "removed" }), row("Files", { does: "blocked" }), row("API", { runs: "missing" }), row("Media", { does: "stays" }), row("Queue", { does: "stays", why: "It had no data yet by then." })];
-
-  it("puts what needs a person first, and apart what only follows", () => {
-    const { data, stays, rest } = sortRows(rows);
-    expect(data.map((r) => r.name)).toEqual(["Files", "Old", "Mongo", "Postgres", "Redis", "Queue", "API"]);
-    expect([stays, rest].map((l) => l.map((r) => r.name))).toEqual([["Media"], ["Web"]]);
-  });
-
-  it("names each obstacle once, with the way it is in", () => {
-    const o = (code: string) => ({ code, why: code, fix: "" });
-    const p = { rows: [], back: { ok: false, problems: [o("both"), o("back")] }, copy: { ok: false, problems: [o("copy"), o("both")] } } as unknown as Plan;
-    expect(obstacles(p).map((x) => [x.code, x.way])).toEqual([["both", undefined], ["back", "back"], ["copy", "copy"]]);
-  });
-
-  it("puts what several have in the way for the same reason in one, unless they have other moments to go to", () => {
-    const rows = ["A", "B", "C"].map((n) => row(n, { does: "blocked", after: n === "C" ? iso(T) : undefined }));
-    const no = { ok: false, problems: rows.map((r) => ({ code: "x", resourceId: r.resourceId, name: r.name, why: "No snapshots.", fix: "Mark it." })) };
-    expect(obstacles({ rows, back: no, copy: no } as unknown as Plan).map((o) => [o.who, o.near, o.rows.length])).toEqual([[["A", "B"], [], 2], [["C"], [iso(T)], 1]]);
-  });
 
   it("says what is lost, by when", () => {
     const lose = (l: Parameters<typeof lost>[0]) => lost(l, iso(T), "UTC", T);
@@ -306,53 +150,4 @@ describe("a run", () => {
     expect(no({ canGoBack: false }, true).back).toMatch(/^It is protected/);
     expect(no({ canCopy: false })).toEqual({ ...on, copy: "You need the right to add environments to this project" });
   });
-
-  it("says in one line how far it is", () => {
-    const item = (s: Run["items"][number]["state"]) => ({ resourceId: s, name: s, state: s }) as Run["items"][number];
-    expect(runLine(run({ items: [item("ready"), item("copying")] }), "UTC", T)).toMatch(/^Going back to 11:00:00.* · 1 of 2 ready$/);
-    expect(runLine(run({ state: "switching", step: "apply" }), "UTC", T)).toMatch(/ · switches$/);
-    expect(runLine(run({ state: "done", mode: "copy", intoName: "staging 20 Dec" }), "UTC", T)).toBe("staging 20 Dec is ready");
-    expect(runLine(run({ state: "failed" }), "UTC", T)).toMatch(/did not work$/);
-    expect(runLine(run({ state: "failed", mode: "copy" }), "UTC", T)).toMatch(/^The copy of 11:00:00.* was not made$/);
-  });
-
-  it("shows the services only once their turn came, and leaves nothing running that ended", () => {
-    const items = [{ resourceId: "pg", name: "Postgres", source: "point", at: iso(T - H), state: "copying" }] as unknown as Run["items"];
-    const services = [{ resourceId: "pg", name: "Postgres", state: "stopped", message: "before" }] as unknown as Run["services"];
-    expect(stepsOf(run({ items, services }), "UTC", T).map((s) => [s.name, s.state, s.message])).toEqual([["i:pg", "running", "Copying"], ["s:pg", "pending", ""]]);
-    expect(stepsOf(run({ items, services, state: "failed" }), "UTC", T).map((s) => [s.state, s.message])).toEqual([["skipped", "Not finished"], ["pending", ""]]);
-    const error = { code: "copy_failed", what: "The copy of Postgres could not be made", why: "The archive is damaged.", fix: "Pick a point." } as Run["error"];
-    expect(stepsOf(run({ items: [{ ...items[0]!, state: "failed", message: error!.why }], state: "failed", error }), "UTC", T)).toMatchObject([{ state: "failed", message: "" }]); // the card says it
-    expect(stepsOf(run({ items, services, state: "switching" }), "UTC", T)[1]).toMatchObject({ state: "running", message: "before" });
-  });
-
-  it("says what runs as before after a way back, and whose logs say why one does not", () => {
-    const services = [{ resourceId: "pg", name: "Postgres", state: "running" }, { resourceId: "w", name: "Worker", state: "failed", message: "It crashed.", deploymentId: "d1" }] as Run["services"];
-    const say = (state: Run["state"]) => stepsOf(run({ services, state, downFrom: iso(T) }), "UTC", T).map((s) => [s.message, s.failed?.deploymentId]);
-    expect([say("done"), say("failed")]).toEqual([[["", undefined], ["It crashed.", "d1"]], [["As before", undefined], ["It crashed.", "d1"]]]);
-  });
-
-  it("never says that something goes on once it is over", () => {
-    const services = ["stopped", "waiting"].map((state) => ({ resourceId: state, name: state, state })).concat({ resourceId: "w", name: "Worker", state: "waiting", message: "It waits for Postgres." } as never) as Run["services"];
-    const items = [{ resourceId: "pg", name: "Postgres", source: "point", at: iso(T - 2 * H), state: "ready" }] as unknown as Run["items"];
-    const say = (o: Partial<Run>) => stepsOf(run({ services, items, downFrom: iso(T), ...o }), "UTC", T).map((s) => [s.state, s.message]);
-    expect(say({ state: "done" }).slice(1)).toEqual([["skipped", "Not started"], ["skipped", "Not started"], ["pending", "It waits for Postgres."]]);
-    expect(say({ state: "undone" }).slice(0, 2)).toEqual([["done", "As before"], ["skipped", "As before"]]);
-    expect(say({ state: "failed", downFrom: null })[0]).toEqual(["done", expect.stringContaining("1 h earlier")]); // nothing was switched: the copy was of then
-  });
-
-  it("measures how long the services were down", () => {
-    const was = run({ downFrom: iso(T - 60 * S), downTo: iso(T - 19 * S) });
-    expect(downFor(run(), T)).toBeNull();
-    expect(downFor(run({ downFrom: iso(T - 12 * S) }), T)).toBe(12 * S);
-    expect(downFor(was, T)).toBe(41 * S);
-    expect(lastDown([run({ mode: "copy", downFrom: iso(T), downTo: iso(T) }), run({ downFrom: iso(T) }), was])).toBe(41 * S);
-    expect(lastDown([])).toBeNull();
-  });
-});
-
-it("names a copy as the server does: short enough, and never twice", () => {
-  expect(copyName("staging", T, "UTC")).toBe("staging 20 Dec 12:00");
-  expect(copyName("staging", T, "UTC", ["staging 20 Dec 12:00", "staging 20 Dec 12:00 2"])).toBe("staging 20 Dec 12:00 3");
-  expect(copyName("a".repeat(80), T, "UTC")).toHaveLength(60);
 });

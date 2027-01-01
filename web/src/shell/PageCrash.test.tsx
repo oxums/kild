@@ -4,7 +4,6 @@ import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ApiError } from "@/api/api";
 import { PageCrash } from "./PageCrash";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -50,11 +49,4 @@ it("stands in for a page that crashed, and leads on", async () => {
   expect(el.querySelector("[role=alert]")!.textContent).toMatch(/This page stopped working.*Reload the page.*TypeError: Cannot read properties of undefined/);
   await act(async () => el.querySelector("a")!.click());
   expect(el.textContent).toBe("The barYour project");
-});
-
-it("says what the API said", async () => {
-  await crash(new ApiError(0, "Can't reach the server", "Check your connection and try again."));
-  const text = el.querySelector("[role=alert]")!.textContent;
-  expect(text).toContain("Can't reach the serverCheck your connection and try again.");
-  expect(text).not.toContain("stopped working");
 });

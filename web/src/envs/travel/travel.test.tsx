@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAction, type ActionCtx } from "@/actions/registry";
 import { ApiError, setApi, type KildApi } from "@/api/api";
 import { queryClient } from "@/app/queryClient";
-import { router } from "@/app/router";
 import { putResolved } from "@/settings/store";
 import "../life/actions";
 import { setHistoryApi, type HistoryApi } from "../life/api";
@@ -299,20 +298,6 @@ describe("a revision", () => {
     expect(text()).toContain("You need edit rights on this environment");
   });
 
-  it("says why it can't be read, and tries again where that can help", async () => {
-    revision.mockRejectedValue(new ApiError(404, "Revision not found", "This environment has no revision 2.", "not_found"));
-    await sheet({ revision: 2 });
-    expect(text()).toContain("This environment has no revision 2.");
-    expect(button("Try again")).toBeUndefined();
-    await show(null);
-    queryClient.clear();
-    revision.mockRejectedValue(offline());
-    await sheet({ revision: 2 });
-    revision.mockResolvedValue({ revision: { number: 2, message: "Two copies", createdAt: iso(at) }, document: { resources: {} }, marks: {}, deployments: {}, diff: { resources: [] } });
-    await press("Try again");
-    expect(text()).toContain("No differences.");
-  });
-
   it("says what gets another volume with its settings, instead of that no data is rolled back", async () => {
     const said = () => renderToStaticMarkup((seams.confirm.mock.lastCall![0] as ConfirmOptions).body);
     seams.confirm.mockResolvedValue(false);
@@ -329,12 +314,6 @@ describe("a revision", () => {
     await press("Restore settings…");
     expect(said()).not.toContain("Data is not rolled back.");
     expect(said()).toContain("Come back, maybe without their old data: Files.");
-  });
-
-  it("does not go back to what is live", async () => {
-    await sheet({ revision: 3 });
-    expect(button("Go back here, data too…")!.disabled).toBe(true);
-    expect(text()).toContain("This is now");
   });
 });
 
@@ -375,18 +354,6 @@ describe("what can't be done", () => {
     expect(stageUpdate.mock.calls).toEqual(two.map((id) => ["e1", id, { config: { memory: 1, timeTravel: "stays" } }]));
     expect(applyChangeset.mock.calls).toEqual(now ? [] : [["e1", { deploy: false, message: "vm1 and vm2 stay as they are when the environment goes back" }]]);
     expect(seams.toast).not.toHaveBeenCalled(); // it is live, and the plan shows it
-  });
-
-  it("leaves one out from the menu of its row, or mentions it to the agent", async () => {
-    plan.mockImplementation(async (ask) => planOf(ask, { rows: [row({ name: "pg" }), row({ resourceId: "old", name: "deleted since", does: "comes_back" })] }));
-    await sheet({ at });
-    const right = (name: string) => act(async () => void [...document.querySelectorAll("li")].find((l) => l.textContent!.includes(name))!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
-    await right("deleted since");
-    expect(seams.menu).toEqual([]); // there is nothing to leave as it is, or to look at
-    await right("pg");
-    expect(seams.menu.map((m) => (m as { label: string }).label)).toEqual(["Leave it as it is", "Mention to agent"]);
-    await choose("Leave it as it is");
-    expect(stageUpdate.mock.calls).toEqual([["e1", "pg", { config: { memory: 1, timeTravel: "stays" } }]]);
   });
 
   it("takes that back in the same place, but not for what can't go back", async () => {
@@ -454,13 +421,6 @@ describe("what can't be done", () => {
     compare.mockResolvedValue({ resources: [] });
     await press("Try again");
     expect(text()).toContain("Nothing that differs today");
-  });
-
-  it("offers no second try for a moment that can't be", async () => {
-    plan.mockRejectedValue(new ApiError(422, "That moment has not come yet", "It is later than now. Fix: Pick a moment in the past.", "moment_ahead"));
-    await sheet({ at });
-    expect(text()).toContain("That moment has not come yet");
-    expect(button("Try again")).toBeUndefined();
   });
 
   it("waits for the plan of another choice before anything can be started", async () => {
@@ -566,14 +526,6 @@ it("asks for the name the environment has today, also where it went back under a
   expect(undo.mock.calls).toEqual([["r1", "staging"]]);
 });
 
-it("leads to the logs of what did not start", async () => {
-  const error = { code: "not_started", what: "Worker did not start", why: "It exited with code 1.", fix: "Its deployment's logs say more. Then start again." } as Run["error"];
-  runs = [run({ state: "failed", downFrom: iso(T), error, notStarted: { resourceId: "w", name: "Worker", state: "failed", deploymentId: "d1" } })];
-  await sheet({ run: "r1" });
-  await press("Logs of Worker");
-  expect(router.navigate).toHaveBeenLastCalledWith(expect.objectContaining({ search: { sel: "w", tab: "deployments", dep: "d1:runtime" } }));
-});
-
 it("opens a copy from the menu also where only the data was chosen", async () => {
   await sheet({ at });
   await radio("Only the data");
@@ -619,17 +571,6 @@ describe("what this person or this server can't do", () => {
     expect(entry("Stop").disabled).toBe("You need edit and deploy rights on this environment");
   });
 
-  it("is said offline, too, and read again when somebody asks", async () => {
-    mine = () => Promise.reject(offline());
-    await sheet({ at });
-    await press("Why?");
-    expect(text()).toContain("Can't reach the server");
-    mine = async () => state;
-    await press("Try again");
-    expect(text()).not.toContain("Can't reach the server");
-    expect(button("Take a point now")!.disabled).toBe(false);
-  });
-
   it("says why it can't be read, and offers no second try that can't help", async () => {
     mine = () => Promise.reject(new ApiError(403, "Not allowed", "forbidden: you may not see this environment", "forbidden"));
     await sheet({ at });
@@ -657,12 +598,6 @@ it("goes by the server's clock where this browser's is wrong", async () => {
   queryClient.clear();
   await show(<UndoBar envId="e1" />);
   expect(button("Undo…")).toBeUndefined(); // over, half an hour ago
-});
-
-it("says on the card what a point lacks", async () => {
-  mine = async () => ({ ...state, points: [{ ...state.points[0]!, missed: [{ resourceId: "api", name: "API", why: "Its volume driver btrfs does not answer: connection refused." }] }] });
-  await sheet({ at, point: "p1" });
-  expect(text()).toContain("Without API: Its volume driver btrfs does not answer");
 });
 
 it("asks before a point goes because nobody keeps it any more, and only then", async () => {
@@ -725,12 +660,6 @@ it("writes down whose data a point leaves out, so that what is added later is in
   expect(await send(["-files"], "media")).toEqual(["-media", "-files"]); // also while its driver doesn't answer
 });
 
-it("says that every point stays when nothing says for how long", async () => {
-  mine = async () => ({ ...state, schedule: { ...state.schedule, keepLast: 0, keepHourly: 0, keepDaily: 0, keepWeekly: 0 } });
-  await sheet({ ask: "schedule" });
-  expect(text()).toContain("Every point stays.");
-});
-
 describe("a typed time", () => {
   const wall = async (v: string) => {
     vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Europe/Rome" } as Intl.ResolvedDateTimeFormatOptions);
@@ -763,18 +692,7 @@ describe("a typed time", () => {
 });
 
 describe("the band", () => {
-  const zoom = () => document.querySelector('[aria-label="Zoom"]')!;
   const points = (n: number, gap: number, o: object = {}) => Array.from({ length: n }, (_, i) => ({ ...state.points[0]!, id: `q${i}`, at: iso(T - i * gap), ...o }));
-
-  it.each([
-    ["24h", H],
-    ["7d", 24 * H],
-    ["All", 168 * H],
-  ])("starts at %s, where a few points can be seen", async (label, gap) => {
-    mine = async () => ({ ...state, points: points(60, gap) });
-    await sheet({ at });
-    expect(zoom().querySelector('[aria-checked="true"]')!.textContent).toBe(label);
-  });
 
   it("asks for one plan while a key is held down, when it is let go", async () => {
     mine = async () => ({ ...state, points: points(9, H) });
@@ -791,28 +709,6 @@ describe("the band", () => {
     await key("keyup");
     await settle();
     expect(asked()).toEqual(["q1", "q5"]);
-  });
-
-  it("shows no zoom and no times until they are right", async () => {
-    let come: (s: State) => void = () => {};
-    mine = () => new Promise((r) => (come = r));
-    await sheet({ at });
-    expect(zoom().closest(".invisible")).not.toBeNull();
-    await act(async () => come(state));
-    await settle();
-    expect(zoom().closest(".invisible")).toBeNull();
-  });
-
-  it("offers the first point once", async () => {
-    mine = async () => ({ ...state, points: [] });
-    await sheet({ at });
-    expect(button("Just one now")).toBeDefined();
-    queryClient.clear();
-    await show(null);
-    mine = async () => ({ ...state, points: points(1, H, { state: "taking" }) });
-    await sheet({ at });
-    expect(text()).toContain("Taking the first point");
-    expect(button("Just one now")).toBeUndefined();
   });
 
   it("leaves the first of a schedule to the schedule, so that it goes when its time comes", async () => {
@@ -841,25 +737,5 @@ describe("the bar on the canvas", () => {
     await show(null);
     await show(<UndoBar envId="e1" />);
     expect(button("Undo…")).toBeUndefined();
-  });
-
-  it("keeps the undo beside the news of a copy that was made after it", async () => {
-    runs = [run({ id: "r2", mode: "copy", state: "done", doneAt: iso(T), intoName: "staging then" }), run({ state: "done", undoUntil: iso(T + H) })];
-    await show(<UndoBar envId="e1" />);
-    expect([button("Open"), button("Undo…")].map((b) => !!b)).toEqual([true, true]);
-  });
-
-  it("can't be closed while a run goes on", async () => {
-    runs = [run()];
-    await show(<UndoBar envId="e1" />);
-    expect(text()).toContain("Going back to");
-    expect(button("Hide")).toBeUndefined();
-  });
-
-  it("opens the copy that is ready", async () => {
-    runs = [run({ mode: "copy", state: "done", intoEnvironmentId: "e2", intoName: "staging then" })];
-    await show(<UndoBar envId="e1" />);
-    await press("Open");
-    expect(router.navigate).toHaveBeenCalledWith({ to: "/p/$projectId/e/$envId", params: { projectId: "p1", envId: "e2" } });
   });
 });

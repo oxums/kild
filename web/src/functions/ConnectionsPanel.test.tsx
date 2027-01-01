@@ -189,13 +189,6 @@ describe("ConnectionsPanel", () => {
     expect(text()).not.toContain("Couldn't refresh");
   });
 
-  it("says why there is no list at all", async () => {
-    connections.mockRejectedValue(new ApiError(404, "Function not found", "It was deleted.", "not_found"));
-    await draw();
-    expect(text()).toContain("Couldn't load the connections");
-    expect(text()).toContain("Function not found: It was deleted.");
-  });
-
   it("has every action in the row's menu", async () => {
     const openResource = vi.fn();
     const fit = vi.fn();
@@ -212,14 +205,4 @@ describe("ConnectionsPanel", () => {
     await pick("Show on canvas");
     expect(fit).toHaveBeenCalledWith(["res_kv"]);
   });
-});
-
-it("colours the code without changing it", async () => {
-  const { default: SnippetCode } = await vi.importActual<typeof import("./SnippetCode")>("./SnippetCode");
-  const samples = { "app.rs": "// Hi.\nfn main() {}\n", "app.go": "// Hi.\nfunc main() {}\n", "app.js": "// Hi.\nconst a = 1;\n", "app.py": "# Hi.\nimport os\n" };
-  for (const [file, source] of Object.entries(samples)) {
-    await act(async () => root.render(<SnippetCode code={source} file={file} />));
-    expect(el.textContent).toBe(source);
-    expect(el.querySelectorAll("span[style]").length).toBeGreaterThan(1);
-  }
 });

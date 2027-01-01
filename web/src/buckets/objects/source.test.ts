@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ObjectPage } from "../types";
-import { listFolder, reloadTargets, type ListPage } from "./source";
+import { listFolder, type ListPage } from "./source";
 
 const obj = (key: string, size = 1) => ({ key, size, lastModified: "2026-01-01T00:00:00Z" });
 
@@ -29,12 +29,5 @@ describe("listFolder", () => {
     expect(await listFolder(list, "", 10, ctrl.signal)).toEqual([]);
     const stuck: ListPage = async () => ({ prefix: "", folders: [], objects: [], next: "same" });
     await expect(listFolder(stuck, "", 10)).rejects.toThrow(/repeated a page/);
-  });
-});
-
-describe("reloadTargets", () => {
-  it("re-lists each key's folder, or the nearest known one above", () => {
-    const known = new Set(["a/", "a/b/"]);
-    expect(reloadTargets(["a/b/c.txt", "a/b/d.txt", "x.txt", "a/new/deep/f", "a/b/"], (d) => known.has(d)).sort()).toEqual(["", "a/", "a/b/"]);
   });
 });

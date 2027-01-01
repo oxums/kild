@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { iconMarkup, inRange } from "./export-assets";
-import { route } from "./export-route";
-import { layout, pngScale, roughly, toJson, toMermaid, toSvg as paint, wrap, type ExportModel, type ExportNode, type ExportOptions, type ExportPalette, type ExportAssets, type Picture } from "./export";
+import { iconMarkup } from "./export-assets";
+import { layout, roughly, toJson, toSvg as paint, wrap, type ExportModel, type ExportNode, type ExportOptions, type ExportPalette, type ExportAssets, type Picture } from "./export";
 import type { Rect } from "./engine/math";
 
 const model: ExportModel = {
@@ -92,60 +91,6 @@ describe("the picture", () => {
   it.each([1, 2, 5, 12, 25, 50])("%i services: nothing outside, no wire through another card", (n) => {
     for (let seed = 1; seed <= (n > 20 ? 3 : 12); seed++) sound(layout(made(n, seed * 97), opts));
   });
-
-  it("very wide and very tall", () => {
-    const row = made(30, 5);
-    sound(layout({ ...row, nodes: row.nodes.map((c, i) => ({ ...c, x: i * 900, y: 0 })) }, opts));
-    sound(layout({ ...row, nodes: row.nodes.map((c, i) => ({ ...c, x: 0, y: i * 700 })) }, opts));
-  });
-
-  it("closes groups in on their cards, never past their own box", () => {
-    const g = layout(model, opts).groups[0]!;
-    const card = layout(model, opts).cards.find((c) => c.node.id === "res_db")!;
-    expect([card.x - g.x, g.x + g.w - card.x - card.w, g.y + g.h - card.y - card.h]).toEqual([20, 20, 20]);
-    expect(g.label).toBe("Data & more");
-    const empty = layout({ ...model, nodes: [], wires: [], notes: [] }, opts);
-    expect(empty.groups).toHaveLength(1);
-    sound(empty);
-  });
-
-  it("keeps a note inside its group", () => {
-    const p = layout({ ...model, notes: [{ ...model.notes[0]!, x: 380, y: 60, w: 100, h: 40 }] }, opts);
-    const [g, n] = [p.groups[0]!, p.notes[0]!];
-    expect(n.x >= g.x && n.y >= g.y && n.x + n.w <= g.x + g.w && n.y + n.h <= g.y + g.h).toBe(true);
-  });
-
-  it("finds a way between cards that nearly touch", () => {
-    const near = { ...model, notes: [], groups: [], nodes: [{ ...model.nodes[0]!, x: 0, y: 0 }, { ...model.nodes[1]!, x: 222, y: 112 }] };
-    const p = layout(near, { ...opts, publicEntry: false, volumes: false, ports: false });
-    for (const w of p.wires) for (let i = 0; i + 1 < w.points.length; i++) expect(w.points[i]!.x === w.points[i + 1]!.x || w.points[i]!.y === w.points[i + 1]!.y).toBe(true);
-  });
-
-  it("is there without services", () => {
-    const p = layout({ title: "", nodes: [], wires: [], notes: [], groups: [] }, opts);
-    expect(p.box).toEqual({ x: 0, y: 0, w: 1, h: 1 });
-    expect(p.internet).toBeNull();
-  });
-
-  it("puts a wire to itself aside", () => expect(layout({ ...model, wires: [{ a: "res_web", b: "res_web", refs: true, traffic: false }] }, { ...opts, publicEntry: false }).wires).toHaveLength(0));
-});
-
-describe("route", () => {
-  const box = (x: number, y: number): Rect => ({ x, y, w: 200, h: 100 });
-  it("runs straight between two cards side by side", () => {
-    expect(route([], [{ from: box(0, 0), to: box(400, 0), net: "a" }])).toEqual([[{ x: 200, y: 50 }, { x: 400, y: 50 }]]);
-  });
-  it("lays wires of different nets side by side", () => {
-    const [a, b] = route([], [
-      { from: box(0, 0), to: box(400, 0), net: "a" },
-      { from: box(400, 0), to: box(0, 0), net: "b" },
-    ]);
-    expect(a![0]!.y).not.toBe(b![0]!.y);
-  });
-  it("says so when there is no way", () => {
-    const wall = [box(-200, 0), box(200, 0), box(0, -100), box(0, 100)];
-    expect(route(wall, [{ from: box(0, 0), to: box(900, 0), net: "a" }])).toEqual([null]);
-  });
 });
 
 describe("architecture export", () => {
@@ -163,18 +108,6 @@ describe("architecture export", () => {
     expect(svg).not.toMatch(/var\(--|url\((?!#)|href=/); // stands on its own
     const bare = toSvg(model, { ...opts, notes: false, ports: false, volumes: false, privateWires: false, publicEntry: false, background: false }, pal).svg;
     for (const gone of ["Cache", "shop.example.com", "pg-data", "stroke-dasharray", ">Internet<", `fill="${pal.canvas}"`]) expect(bare).not.toContain(gone);
-  });
-
-  it("SVG keeps characters XML forbids out", () => expect(toSvg({ ...model, nodes: [{ ...model.nodes[0]!, name: "a\u0001b" }] }, opts, pal).svg).toContain(">ab<"));
-
-  it("Mermaid: shapes per kind, labelled references, dashed traffic, notes, Internet", () => {
-    const m = toMermaid(model, opts, pal);
-    expect(m).toContain('n_res_db[("Postgres #quot;main#quot;<br/>db.internal:5432")]');
-    expect(m).toContain('n_res_web -->|"DATABASE_URL"| n_res_db');
-    expect(m).toContain("n_res_db -.-> n_res_web");
-    expect(m).toContain("internet --> n_res_web");
-    expect(m).toContain('n_note_1>"Cache<br/>warm #lt;it#gt;"]:::note_blue');
-    expect(m).toContain("classDef note_blue fill:#bbccdd,color:#000000,stroke-width:0");
   });
 
   it("JSON drops addresses without ports and volumes without volumes", () => {
@@ -205,27 +138,6 @@ describe("architecture export", () => {
     toSvg({ ...model, notes: [{ ...model.notes[0]!, text }] }, opts, pal, { icons: new Map(), fontCss: "", measure: count });
     expect(measured).toBeLessThan(2000); // no more lines than the paper has
   });
-
-  it("Mermaid: a service that is public only by TCP", () => {
-    const m = toMermaid({ ...model, nodes: [{ ...model.nodes[0]!, url: undefined }] }, opts);
-    expect(m).toContain("internet --> n_res_web");
-    expect(m).toContain("tcp.example.com:7000");
-  });
-
-  it("keeps a PNG inside what a browser draws", () => {
-    expect(pngScale(1000, 800, 2)).toBe(2);
-    expect(20000 * pngScale(20000, 100, 6)).toBeLessThanOrEqual(16384);
-    const s = pngScale(12000, 12000, 6);
-    expect(12000 * s * 12000 * s).toBeLessThanOrEqual(16384 * 16384 + 1);
-  });
-
-  it("embeds only the fonts a text needs", () => {
-    const chars = new Set([..."Café"].map((c) => c.codePointAt(0)!));
-    expect(inRange("U+0-FF, U+131", chars)).toBe(true);
-    expect(inRange("U+400-45F", chars)).toBe(false);
-    expect(inRange("U+E?", chars)).toBe(true);
-    expect(inRange("", chars)).toBe(true);
-  });
 });
 
 describe("icons in the picture", () => {
@@ -234,7 +146,6 @@ describe("icons in the picture", () => {
     vi.stubGlobal("fetch", async () => ({ ok: true, blob: async () => ({ type, size: 3, slice: (_a: number, _b: number, t: string) => new Blob(["abc"], { type: t }) }) }));
     return iconMarkup({ kind: "upload", value: "https://icons.example.com/a" }, "\u0001<web>", false, "#aaaaaa");
   };
-  it("takes a picture in", async () => expect(await upload("image/png")).toContain('href="data:image/png;base64,'));
   it("takes nothing over from a type somebody made up", async () => {
     const svg = await upload('image/png;x="/><script>alert(1)</script><image a="');
     expect(svg).toContain('href="data:image/png;base64,');

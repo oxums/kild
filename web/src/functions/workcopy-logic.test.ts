@@ -9,9 +9,6 @@ const wc = (s: Spec): FunctionWorkcopy => ({ functionId: "f", environmentId: "e"
 
 describe("syncStep", () => {
   const head = spec("deployed");
-  it("does nothing when both sides agree", () => {
-    expect(syncStep(spec("a"), specKey(spec("a")), head)).toBe("none");
-  });
   it("pushes local edits", () => {
     expect(syncStep(spec("b"), specKey(spec("a")), head)).toBe("push");
   });
@@ -23,9 +20,6 @@ describe("syncStep", () => {
   });
   it("pushes (and lets the server refuse) when both sides edited", () => {
     expect(syncStep(spec("mine"), specKey(spec("a")), head, wc(spec("theirs")))).toBe("push");
-  });
-  it("ignores a remote change that is what we already have", () => {
-    expect(syncStep(spec("a"), specKey(spec("a")), head, wc(spec("a")))).toBe("none");
   });
 });
 

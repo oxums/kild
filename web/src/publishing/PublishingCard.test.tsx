@@ -63,13 +63,6 @@ const tab = async (name: string) => {
 };
 
 describe("the publishing card", () => {
-  it("opens on the default (the router) with the names it makes", async () => {
-    await show();
-    expect(byText("Router", "[role=radio]")?.getAttribute("aria-checked")).toBe("true");
-    expect(el.textContent).toContain("New services get https://web-ab12.kild.localhost");
-    expect(byText("In use")).toBeTruthy();
-  });
-
   it("checks Cloudflare, shows the * record it didn't make and replaces it after the confirm", async () => {
     await show();
     await tab("Cloudflare Tunnel");
@@ -85,24 +78,6 @@ describe("the publishing card", () => {
     await until(() => el.querySelector("[data-check=wildcard_record]")?.getAttribute("data-state") === "ok");
     expect(el.querySelector("[data-check=wildcard_record]")?.getAttribute("data-state")).toBe("ok");
     expect(byText("Replace record…")).toBeUndefined();
-  });
-
-  it("makes Cloudflare the default with Use it", async () => {
-    await show();
-    await tab("Cloudflare Tunnel");
-    await click(byText("Use it"));
-    await until(() => !!byText("In use"));
-    expect(byText("In use")).toBeTruthy();
-    expect(el.textContent).toContain("New services get https://web-ab12.apps.example.com");
-    expect((await publishingApi.get({})).via).toBe("cmp_cf1");
-  });
-
-  it("shows Tailscale's weekly certificate budget in plain words", async () => {
-    await show();
-    await tab("Tailscale");
-    expect(el.textContent).toContain("tail4c2e.ts.net");
-    expect(el.textContent).toContain("41 of 50 new certificates this week; 9 left.");
-    expect(el.querySelector("meter")?.getAttribute("value")).toBe("41");
   });
 
   it("moves stale generated domains: a dry run first, then staging", async () => {

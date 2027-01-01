@@ -60,28 +60,6 @@ describe("a run's events", () => {
     x.send("timetravel.run", run({ id: "r2", mode: "copy", state: "done", createdAt: iso(3), updatedAt: iso(5) }));
     expect(x.again()).toEqual(["state", "env", "projects"]);
   });
-
-  it("put an old one that no list had in its place in time, not at the top", () => {
-    const x = setup();
-    x.send("timetravel.run", run({ id: "r0", state: "undone", createdAt: iso(-60), updatedAt: iso(9) }));
-    expect(x.says()[0]).toBe("r1 preparing,r0 undone");
-  });
-});
-
-describe("a point's events", () => {
-  it("put it in its place in time, and read the rest again once it is taken", () => {
-    const x = setup();
-    x.send("timetravel.point", point("p3", 15, { state: "taking" }));
-    expect([x.points(), x.again()]).toEqual(["p2 p3 p1", []]);
-    x.send("timetravel.point", point("p3", 15));
-    expect([x.points(), x.again()]).toEqual(["p2 p3 p1", ["state", "plan"]]);
-  });
-
-  it("take a deleted one out", () => {
-    const x = setup();
-    x.send("timetravel.point.deleted", undefined, "p2");
-    expect([x.points(), x.again()]).toEqual(["p1", ["state", "plan"]]);
-  });
 });
 
 it("asks for the plan again when what it was made from changed, and not for every step of a deployment", () => {

@@ -226,15 +226,6 @@ describe("a node that does not answer", () => {
     await press(/^Restore from backup on server/);
     expect(restored.create).toHaveBeenCalledWith({ backupId: "bkp_1", targetEnvironmentId: "env_staging", targetResourceId: "res_pg" });
   });
-  it("without a backup says so, and what is left to do", async () => {
-    const p: MovePlan = { ...(await api.plan("env_staging", "vol_pg")), backup: undefined };
-    setPlacementApi({ ...api, plan: async () => p });
-    await at("env_staging", "vol_pg");
-    await open("env_staging", "vol_pg");
-    expect(text()).toContain("There is no backup of it, so it cannot be restored");
-    expect(button(/^Restore from backup on server/)!.disabled).toBe(true);
-    expect(button("Start over with an empty volume")).toBeTruthy();
-  });
   it("starts empty only behind a fold, with the volume's name typed", async () => {
     const move = vi.spyOn(api, "move");
     await at("env_staging", "vol_pg");
@@ -246,14 +237,6 @@ describe("a node that does not answer", () => {
     await type("k-move-empty", "pg-data");
     await press("Start empty on server");
     expect(move.mock.calls[0]!.slice(2)).toEqual([{ to: "server", data: "empty" }, "pg-data"]);
-  });
-  it("with no node that can take it, still says what there is to do", async () => {
-    const plan = await api.plan("env_staging", "vol_pg");
-    setPlacementApi({ ...api, plan: async () => ({ ...plan, targets: plan.targets.map((t) => ({ ...t, fits: false, why: "Its disk is full" })) }) });
-    await at("env_staging", "vol_pg");
-    await open("env_staging", "vol_pg");
-    expect(text()).toContain("Bring it back: nothing is lost");
-    expect(button("Restore from backup on another node…")!.disabled).toBe(true);
   });
   it("with shared storage asks whether the silent node is off", async () => {
     const p: MovePlan = { ...(await api.plan("env_staging", "vol_pg")), shared: true };

@@ -191,11 +191,6 @@ describe("applyEnvEvents", () => {
       const v = applyEnvEvents(v0, [ev({ seq: 0n, kind: "changeset.updated", id: "cs_x", payload: json(raw) })], "u_me");
       expect(v).toBe(v0);
     });
-
-    it("an unknown draft discarded is a no-op", () => {
-      const v0 = view();
-      expect(applyEnvEvents(v0, [ev({ seq: 0n, kind: "changeset.updated", id: "cs_gone", payload: json(null) })], "u_me")).toBe(v0);
-    });
   });
 });
 

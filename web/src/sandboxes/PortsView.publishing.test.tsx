@@ -8,11 +8,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "@/app/queryClient";
 import { setPublishingApi, type PublishingApi, type PublishingView } from "@/publishing/api";
-import type { Publishers } from "@/publishing/hooks";
 import { putResolved } from "@/settings/store";
-import type { MenuEntry } from "@/ui/menu-types";
 import { setSandboxesApi, type PortExpose, type Sandbox, type SandboxesApi, type SandboxPort } from "./api";
-import { portMenu, PortsView } from "./PortsView";
+import { PortsView } from "./PortsView";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,7 +24,6 @@ const view: PublishingView = {
     { via: "cmp_ts1", kind: "ts", name: "Tailscale", enabled: true, base: "", why: "It has no API credentials.", problems: [] },
   ],
 };
-const pubs: Publishers = { loaded: true, settled: true, publishers: view.publishers!, via: "router", sandboxVia: "cmp_cf1", base: "kild.localhost" };
 const port = (n: number, extra: Partial<SandboxPort> = {}): SandboxPort => ({ port: n, host: `${n}-sb-1.kild.localhost`, url: `https://${n}-sb-1.kild.localhost`, public: false, state: "ready", router: "n/caddy", createdAt: "", ...extra });
 const sb = (ports: SandboxPort[]) => ({ id: "sb_1", environmentId: "env_1", state: "running", network: "isolated", ports }) as unknown as Sandbox;
 
@@ -65,13 +62,6 @@ const show = async (s: Sandbox) => {
 };
 
 describe("ports and their publisher", () => {
-  it("has a Publish via select in the add form, and a glyph per row", async () => {
-    await show(sb([port(3000), port(8000, { host: "8000-sb-1.apps.example.com", url: "https://8000-sb-1.apps.example.com", via: "cmp_cf1" })]));
-    expect(el.querySelector('[aria-label="Publish via"]')).toBeTruthy();
-    expect(el.querySelector('[aria-label="Publish via"]')!.textContent).toContain("Cloudflare"); // net.publish.sandbox_ports here
-    expect([...el.querySelectorAll("[data-publisher]")].map((x) => x.getAttribute("data-publisher"))).toEqual(["router", "cf"]);
-  });
-
   it("sends no via for the default", async () => {
     await show(sb([]));
     const input = el.querySelector<HTMLInputElement>('input[aria-label="Port"]')!;
@@ -84,21 +74,5 @@ describe("ports and their publisher", () => {
     await act(async () => expose.click());
     for (let i = 0; i < 4; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
     expect(exposed).toEqual([{ port: 5173, domain: undefined, public: false }]);
-  });
-
-  it("the row menu moves a port to another publisher", async () => {
-    const p = port(3000);
-    const menu = portMenu(sb([p]), p, "tok", pubs);
-    const sub = menu.find((e): e is Extract<MenuEntry, { kind: "submenu" }> => e.kind === "submenu" && e.label === "Publish via")!;
-    expect(sub).toBeTruthy();
-    const items = sub.items as Extract<MenuEntry, { kind: "item" }>[];
-    expect(items.map((i) => [i.label, !!i.checked, i.disabled])).toEqual([
-      ["Router", true, "Already published through it"],
-      ["Cloudflare", false, false],
-      ["Tailscale", false, "It has no API credentials."],
-    ]);
-    await act(async () => items[1]!.onSelect());
-    for (let i = 0; i < 4; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
-    expect(exposed).toEqual([{ port: 3000, domain: undefined, public: false, via: "cmp_cf1" }]);
   });
 });

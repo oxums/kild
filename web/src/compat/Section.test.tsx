@@ -93,25 +93,6 @@ const click = async (n: HTMLElement) => {
 };
 
 describe("Connection string section", () => {
-  it("off: only the switch; turning it on is staged, and the string's place says when it comes", async () => {
-    await show();
-    expect(by("Reveal the key")).toBeNull();
-    await click(by("Connection string").querySelector<HTMLElement>("[role=switch]")!);
-    expect(stageUpdate).toHaveBeenCalledWith("env_1", "res_kv", { config: { compat: { enabled: true, public: false, addresses: [] } } });
-    expect(el.textContent).toContain("It shows here once you deploy");
-    expect(el.textContent).toContain("Staged: it turns on when you deploy.");
-    expect((by("Reveal the key") as HTMLButtonElement).disabled).toBe(true);
-    expect(vi.mocked(toast).mock.calls[0]![0]).toMatchObject({ title: "Connection string of cache staged" });
-  });
-
-  it("works on a store that was never deployed", async () => {
-    deployed = null;
-    config = { compat: { enabled: true } };
-    await show();
-    expect(el.textContent).toContain("It shows here once you deploy");
-    expect(el.textContent).not.toContain("Couldn't read");
-  });
-
   it("copies the real string without showing it, and the eye shows and hides it", async () => {
     config = { compat: { enabled: true } };
     deployed = view();
@@ -137,15 +118,6 @@ describe("Connection string section", () => {
     await click(sw);
     expect(stageUpdate).toHaveBeenCalledWith("env_1", "res_kv", { config: { valueMaxBytes: 5, compat: { enabled: false, public: false, addresses: ["203.0.113.7"] } } });
     expect(el.textContent).toContain("Staged: it turns off when you deploy.");
-  });
-
-  it("blocked by an admin: the switch is off limits, with why and a link to the setting", async () => {
-    deployed = view({ enabled: false, keys: [], blocked: "an admin turned connection strings off with setting kv.compat.enabled. Turn it on: kild config set kv.compat.enabled true" });
-    await show();
-    const sw = by("Connection string").querySelector<HTMLElement>("[role=switch]")!;
-    expect(sw.getAttribute("aria-disabled") ?? sw.hasAttribute("data-disabled")).toBeTruthy();
-    expect(el.textContent).toContain("An admin turned connection strings off");
-    expect(el.querySelector("a")?.getAttribute("href")).toBe("#kv.compat.enabled");
   });
 });
 

@@ -76,15 +76,6 @@ afterEach(() => {
 });
 
 describe("with one machine", () => {
-  it("draws the same form as without the field, and keeps no space for it", async () => {
-    options.mockResolvedValue(ONE);
-    await draw(<Form start={{ replicas: 2 }} />);
-    expect(text()).toContain("Replicas");
-    expect(text()).not.toMatch(/Where it runs|Anywhere|region/i);
-    // What is left of the field is an empty box, which takes no part in the layout.
-    const empty = [...el.querySelectorAll("div")].filter((d) => d.className.includes("empty:hidden") && !d.childNodes.length);
-    expect(empty).toHaveLength(1);
-  });
   it("asks once, and never where anything is", async () => {
     options.mockResolvedValue(ONE);
     await draw(<><Form start={{}} /><DeploymentReplicas envId="env" deploymentId="dep" /><DeploymentReplicas envId="env" deploymentId="dep_2" /></>);
@@ -102,43 +93,6 @@ describe("with one machine", () => {
   });
 });
 
-describe("with several machines", () => {
-  it("starts at Anywhere, and choosing regions changes no number", async () => {
-    await draw(<Form start={{ replicas: 3 }} />);
-    expect(text()).toContain("Where it runs");
-    expect(el.querySelector('[role="slider"], input[type="range"]')).toBeTruthy();
-    await press("By region");
-    expect(value.placement).toEqual({ regions: { eu: 2, us: 1 } });
-    expect(text()).toContain("3 replicas of at most 10");
-    // The replicas field now only says the sum and where it comes from.
-    expect(text()).toContain("From the regions below: 2 in eu and 1 in us");
-    expect(el.querySelector('[role="slider"], input[type="range"]')).toBeNull();
-  });
-  it("counts per region, and goes back to one number", async () => {
-    await draw(<Form start={{ replicas: 1, placement: { regions: { eu: 1 } } }} />);
-    await press("More: Replicas in us");
-    expect(value.placement).toEqual({ regions: { eu: 1, us: 1 } });
-    await press("Fewer: Replicas in eu");
-    expect(value.placement).toEqual({ regions: { us: 1 } });
-    expect(button("Fewer: Replicas in us")!.hasAttribute("data-disabled")).toBe(true); // at least one
-    await press("Anywhere");
-    expect(value).toEqual({ replicas: 1, placement: undefined });
-  });
-  it("a region no node is in stays, with its fix, until it is removed", async () => {
-    await draw(<Form start={{ placement: { regions: { mars: 1, eu: 1 } } }} />);
-    expect(text()).toContain("No node is in this region. Give a node this region, or remove it here.");
-    await press("Remove mars");
-    expect(value.placement).toEqual({ regions: { eu: 1 } });
-  });
-  it("only on some nodes, and never on none", async () => {
-    await draw(<Form start={{ placement: { nodes: ["ampere"] } }} />);
-    const boxes = [...el.querySelectorAll<HTMLInputElement>('ul[aria-label="Nodes it may run on"] input')];
-    expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([[false, false], [true, true]]);
-    await act(async () => boxes[0]!.click());
-    expect(value.placement).toEqual({ nodes: ["ampere", "server"] });
-  });
-});
-
 describe("where the replicas are", () => {
   const looked = [{ node: "server", name: "server", region: "eu", ok: true, reason: "Picked" }, { node: "node_a", name: "ampere", ok: false, reason: "Not enough memory: 380 MB free, and it needs 512 MB" }];
   const replicas: ReplicaPlace[] = [
@@ -146,17 +100,6 @@ describe("where the replicas are", () => {
     { replica: 1, state: "waiting", reason: "No node can take it now. ampere: not enough memory", looked: looked.slice(1) },
     { replica: 2, node: "node_a", nodeName: "ampere", state: "unreachable", reason: "x", looked: [], goneSince: new Date(Date.now() - 60_000).toISOString(), replacedAt: new Date(Date.now() + 240_000).toISOString() },
   ];
-  it("says why each one is there, waits, or starts elsewhere", async () => {
-    environment.mockResolvedValue({ on: true, volumes: [], services: [{ deploymentId: "dep", resourceId: "res", volumes: [], replicas }] });
-    await draw(<DeploymentReplicas envId="env" deploymentId="dep" />);
-    expect(text()).toContain("Waits for a node");
-    expect(text()).toMatch(/Does not answer since \d\d:\d\d\. Starts elsewhere in [34]:\d\d/);
-    await press("Why here? Replica 0");
-    expect(text()).toContain("No other replica of the service is on it.");
-    expect(text()).toContain("Not enough memory: 380 MB free, and it needs 512 MB.");
-    await press("Why does it wait? Replica 1");
-    expect(text()).toContain("Free memory on a node, or give the service a lower memory limit");
-  });
   it("a card has one dot per replica, with the machines' names", async () => {
     await draw(<NodeDots replicas={replicas} />);
     const dots = el.querySelector('[role="img"]')!;

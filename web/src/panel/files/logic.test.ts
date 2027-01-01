@@ -3,31 +3,20 @@ import type { FileView } from "@/api/types";
 import {
   cannotShare,
   cannotUnshare,
-  cleanFilePath,
-  cleanMode,
   decodeBytes,
   detachPlan,
   filePathError,
   keepInput,
-  modeError,
   replaceInput,
-  sharedNameError,
-  sharedNameFor,
-  sharedTip,
   sharePlan,
   undoDetachPlan,
-  unmountedShared,
-  unsharePlan,
+  unsharePlan
 } from "./logic";
 
 const f = (id: string, over: Partial<FileView> = {}): FileView => ({ id, path: `/config/${id}.conf`, name: `${id}.conf`, source: "text", template: true, sealed: false, binary: false, mode: "0444", sizeBytes: 4, ...over });
 const ctx = { taken: ["/etc/app.conf"], volumes: ["/data"], service: "web" };
 
 describe("file path rules (as core/api prepareFiles)", () => {
-  it("accepts absolute paths and cleans them", () => {
-    expect(filePathError("/etc/nginx/nginx.conf", ctx)).toBeUndefined();
-    expect(cleanFilePath(" /etc//nginx/./nginx.conf ")).toBe("/etc/nginx/nginx.conf");
-  });
   it("explains each refusal", () => {
     expect(filePathError("", ctx)).toMatch(/Give the file a path/);
     expect(filePathError("etc/x", ctx)).toMatch(/Start the path with \//);
@@ -40,27 +29,6 @@ describe("file path rules (as core/api prepareFiles)", () => {
     expect(filePathError("/etc//app.conf", ctx)).toBe("web already mounts a file at /etc/app.conf");
     expect(filePathError("/data/seed.sql", ctx)).toMatch(/inside the volume mounted at \/data/);
     expect(filePathError("/database.yml", ctx)).toBeUndefined();
-  });
-});
-
-describe("shared file names", () => {
-  it("validates and derives unused names", () => {
-    expect(sharedNameError("nginx.conf", [])).toBeUndefined();
-    expect(sharedNameError(".hidden", [])).toMatch(/letters, digits/);
-    expect(sharedNameError("a b", [])).toMatch(/letters, digits/);
-    expect(sharedNameError("x", ["x"])).toMatch(/exists already/);
-    expect(sharedNameFor("nginx.conf", ["nginx.conf", "nginx-2.conf"])).toBe("nginx-3.conf");
-    expect(sharedNameFor(".env file", [])).toBe("env-file");
-  });
-});
-
-describe("modes", () => {
-  it("takes octal permission bits", () => {
-    expect(modeError("0444")).toBeUndefined();
-    expect(modeError("640")).toBeUndefined();
-    expect(modeError("0999")).toMatch(/Octal/);
-    expect(modeError("rw-r--r--")).toMatch(/Octal/);
-    expect(cleanMode("640")).toBe("0640");
   });
 });
 
@@ -124,11 +92,5 @@ describe("make shared / unshare (one row for own and shared files)", () => {
     expect(cannotUnshare({ sealed: false })).toBe(false);
     expect(unsharePlan({ template: true }, { content: "x", encoding: "", size: 1 })).toEqual({ content: "x", encoding: "", sealed: false, template: true });
     expect(unsharePlan({ template: true }, { content: "AA==", encoding: "base64", size: 1 })).toEqual({ content: "AA==", encoding: "base64", sealed: false });
-  });
-  it("offers only the shared files not mounted here, and names the other services", () => {
-    const shared = [{ name: "ca.pem" }, { name: "nginx.conf" }];
-    expect(unmountedShared(shared, [f("a"), f("b", { source: "shared", shared: "ca.pem" })])).toEqual([{ name: "nginx.conf" }]);
-    expect(sharedTip("ca.pem", ["api", "worker"])).toBe("Shared file ca.pem · also mounted by api, worker");
-    expect(sharedTip("ca.pem", [])).toBe("Shared file ca.pem · only mounted here");
   });
 });

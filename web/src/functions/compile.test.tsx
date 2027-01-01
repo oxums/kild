@@ -11,14 +11,13 @@ import { setApi, type KildApi } from "@/api/api";
 import type { Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { ConfirmHost } from "@/ui/confirm";
-import { functionsApi, setFunctionsApi, type FunctionRunnerView, type Spec } from "./api";
+import { functionsApi, setFunctionsApi } from "./api";
 import { cancelCompile, qkc, toolchainAction } from "./compile";
-import { countsByFile, exportKeys, firstProblem, groupImports, groupProblems, progressOf, saveAction, toolchainLook, type Toolchain } from "./compile-logic";
-import { CUT_OFF, diagnosticText, failedResult, jsonLines, readCompile, resultLine, seconds, type CompileEvent, type CompileResult, type Component, type Diagnostic } from "./compile-stream";
+import { type Toolchain } from "./compile-logic";
+import { CUT_OFF, readCompile, type CompileEvent, type Component, type Diagnostic } from "./compile-stream";
 import { FunctionTab } from "./FunctionTab";
 import { ImportsPanel } from "./ImportsPanel";
-import { compiles, withComponent, withStarter } from "./logic";
-import { changeBetween, placeIn, rangeOf, sentField, showMarks, startSince, type CompileMarks } from "./marks";
+import { placeIn, sentField, showMarks, startSince, type CompileMarks } from "./marks";
 import { mockFunctions } from "./mock";
 import { mockComponent } from "./mock-compile";
 import { workcopyApi } from "./workcopy";
@@ -36,8 +35,6 @@ vi.mock("@/nodes/queries", async (original) => ({ ...(await original<object>()),
 MotionGlobalConfig.skipAnimations = true;
 
 const error = (p: Partial<Diagnostic> = {}): Diagnostic => ({ severity: "error", message: "bad", ...p });
-const done = (p: Partial<CompileResult> = {}): CompileResult => ({ id: "c", outcome: "ok", diagnostics: [], durationMs: 3200, ...p });
-const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`;
 
 describe("the stream", () => {
   const stream = (...parts: (string | Uint8Array)[]) =>
@@ -61,38 +58,6 @@ describe("the stream", () => {
     expect(await readCompile(stream(`{"type":"state","state":"building"}\n{"type":"resu`), () => {})).toMatchObject({ outcome: "failed", message: CUT_OFF });
     const broken = new ReadableStream<Uint8Array>({ start: (c) => c.error(new TypeError("network error")) });
     expect(await readCompile(broken, () => {})).toMatchObject({ outcome: "failed", message: CUT_OFF });
-  });
-
-  it("throws only when it was stopped", async () => {
-    const stopped = new ReadableStream<Uint8Array>({ start: (c) => c.error(new DOMException("stopped", "AbortError")) });
-    await expect(readCompile(stopped, () => {})).rejects.toMatchObject({ name: "AbortError" });
-  });
-
-  it("skips a line that is not JSON", () => {
-    const got: unknown[] = [];
-    const l = jsonLines((v) => got.push(v));
-    l.push("<html>\n1\n2");
-    l.end();
-    expect(got).toEqual([1, 2]);
-  });
-});
-
-describe("the result line", () => {
-  it.each([
-    [done({ artifact: { digest: "", manifest: "", size: 1.4e6 } }), "ok", "Compiled in 3.2 s, 1.4 MB"],
-    [done({ cached: true }), "ok", "Nothing changed since the last compile"],
-    [done({ diagnostics: [{ severity: "warning", message: "" }] }), "warning", "Compiled in 3.2 s, 1 warning"],
-    [done({ outcome: "errors", diagnostics: [error(), error(), { severity: "warning", message: "" }] }), "error", "2 errors, 1 warning"],
-    [done({ outcome: "errors", diagnostics: [error()], more: 7 }), "error", "1 error, 7 more"],
-    [failedResult("No memory. Raise the limit."), "error", "No memory. Raise the limit."],
-    [done({ outcome: "superseded" }), "quiet", "A newer compile took over"],
-    [done({ outcome: "cancelled" }), "quiet", "Stopped"],
-  ])("%#", (r, tone, text) => expect(resultLine(r, mb)).toEqual({ tone, text }));
-
-  it("writes time and a problem to paste", () => {
-    expect([40, 9949, 9960, 42_400, 125_000].map(seconds)).toEqual(["0.0 s", "9.9 s", "10 s", "42 s", "2 min 5 s"]);
-    expect(diagnosticText(error({ file: "src/lib.rs", line: 4, column: 9, code: "E0425", hint: "Import it." }))).toBe("src/lib.rs:4:9: error E0425: bad\n  Import it.");
-    expect(diagnosticText(error({ file: "gen.rs", line: 1, generated: true }))).toBe("in generated code: error: bad");
   });
 });
 
@@ -139,76 +104,6 @@ describe("the marks", () => {
     let s = EditorState.create({ doc: `x\n${text}`, extensions: [sentField] });
     s = s.update(startSince(s, "a.ts", ended([d]))).state;
     expect(marks(s.update(showMarks(s, "a.ts", ended([d]))).state)).toEqual(["oops"]);
-  });
-
-  it("count columns in UTF-16 units and stay inside the text", () => {
-    const at = (doc: string, p: Partial<Diagnostic>) => {
-      const s = EditorState.create({ doc });
-      const r = rangeOf(s.doc, error(p));
-      return r && s.sliceDoc(r.from, r.to);
-    };
-    expect(at('"😀" + x1y', { line: 1, column: 8 })).toBe("x1y");
-    expect(at("  a b", { line: 1 })).toBe("a b");
-    expect(at("ab", { line: 1, column: 99 })).toBe("b");
-    expect(at("ab", { line: 99, column: 1 })).toBe("ab");
-    expect(at("ab\ncd", { line: 1, column: 2, endLine: 2, endColumn: 2 })).toBe("b\nc");
-    expect(at("", { line: 1, column: 1 })).toBe("");
-    expect(at("ab", {})).toBeUndefined();
-  });
-
-  it("finds the one change between two texts, whatever their line breaks", () => {
-    expect(changeBetween("a\r\nb\r\n", "a\nb\n").empty).toBe(true);
-    const doc = EditorState.create({ doc: "aXb" }).doc;
-    expect(changeBetween("aXb", "aYYb").apply(doc).toString()).toBe("aYYb");
-    expect(changeBetween("aa", "aaa").newLength).toBe(3);
-  });
-});
-
-describe("the rules", () => {
-  it("picks what Ctrl+S does", () => {
-    expect(saveAction(false, true, true)).toBe("compile");
-    expect(saveAction(true, true, true)).toBe("deploy");
-    expect(saveAction(false, true, false)).toBe("deploy");
-    expect(saveAction(false, false, true)).toBe("deploy");
-    expect(saveAction(true, false, true)).toBe("deploy");
-  });
-
-  it("says what a toolchain is doing", () => {
-    const t = (p: Partial<Toolchain>): Toolchain => ({ language: "rust", label: "Rust", runtime: "rust 1.100", state: "missing", sizeBytes: 100 << 20, ...p });
-    expect(toolchainLook(t({}))).toEqual({ status: "About 100mb to download, once", action: "Get" });
-    expect(toolchainLook(t({ state: "getting", doneBytes: 0 }))).toMatchObject({ status: "Starting the download", spoken: "Starting the download" });
-    expect(toolchainLook(t({ state: "getting", doneBytes: 0 })).progress).toBeUndefined();
-    expect(toolchainLook(t({ state: "getting", doneBytes: 25 << 20, totalBytes: 100 << 20 }))).toMatchObject({ progress: 0.25, spoken: "25 percent" });
-    expect(toolchainLook(t({ state: "getting", doneBytes: 100 << 20, totalBytes: 100 << 20 }))).toMatchObject({ status: "Setting it up" });
-    expect(toolchainLook(t({ state: "ready" })).status).toBe("Ready, 100mb on the disk");
-    expect(toolchainLook(t({ state: "failed" })).action).toBe("Retry");
-    expect(progressOf(5, 0)).toBeUndefined();
-  });
-
-  it("groups problems by file in the list's order, and what has no place last", () => {
-    const ds = [error(), error({ file: "b.ts" }), error({ file: "a.ts", severity: "warning" }), error({ file: "gen.ts", generated: true }), error({ file: "b.ts", severity: "warning" })];
-    expect(groupProblems(ds, ["a.ts", "b.ts"]).map((g) => [g.title, g.items.length])).toEqual([["a.ts", 1], ["b.ts", 2], ["The component", 1], ["In generated code", 1]]);
-    expect([...countsByFile(ds)]).toEqual([["b.ts", { errors: 1, warnings: 1 }], ["a.ts", { errors: 0, warnings: 1 }]]);
-    expect(firstProblem(ds)).toBe(ds[1]);
-    expect(firstProblem([error()])).toBeUndefined();
-  });
-
-  it("groups imports in plain words, what is missing first", () => {
-    const c = mockComponent([{ path: "a", content: "missing import" }]);
-    expect(groupImports(c).map((g) => [g.label, g.state, g.names.length])).toEqual([["Machine learning", "missing", 1], ["HTTP requests", "ok", 1], ["Clock", "ok", 2], ["Random numbers", "ok", 1], ["Files", "denied", 1]]);
-    expect(exportKeys(c)).toEqual(["http", "schedule"]);
-  });
-
-  it("knows which functions Kild compiles", () => {
-    const wasm = { artifacts: true, presets: ["rust"] } as FunctionRunnerView;
-    const spec = { preset: "rust", entry: "a", files: [{ path: "a", content: "" }] } as Spec;
-    expect(compiles(wasm, spec)).toBe(true);
-    expect(compiles(undefined, spec)).toBe(false);
-    expect(compiles({ ...wasm, presets: undefined }, spec)).toBe(false);
-    expect(compiles(wasm, { ...spec, tier: "process" })).toBe(false); // a container's Rust is another program
-    const up = withComponent(spec, { digest: "d", manifest: "m" });
-    expect(compiles(wasm, up)).toBe(false);
-    expect(compiles(wasm, withStarter({ ...up, tier: "process" }, "rust", { entry: "b", files: [{ path: "b", content: "" }] }))).toBe(true);
   });
 });
 

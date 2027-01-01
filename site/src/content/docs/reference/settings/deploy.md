@@ -1020,6 +1020,66 @@ A browser that opens a sleeping service waits this long for it. Then it gets a p
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_SLEEP_PAGE_AFTER` |
 
+### `deploy.sleep.pause_check`
+
+**Look at paused services** · _advanced_
+
+How often Kild looks whether somebody on the private network waits for a service that is paused while it sleeps.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_SLEEP_PAUSE_CHECK` |
+
+### `deploy.sleep.pause_max`
+
+**Longest pause**
+
+A sleeping service that is paused for longer than this is stopped, which gives its memory back. 0: no limit.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `0` |
+| Unit | ms |
+| Range | 0 – 31536000000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_SLEEP_PAUSE_MAX` |
+
+### `deploy.sleep.pause_quiet`
+
+**Quiet before a pause** · _advanced_
+
+A service is paused once nothing came or went for this long on the connections others have to it, and for a tenth of this on its own. If it is not that quiet within twice this time, it is stopped instead.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 100 – 600000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_SLEEP_PAUSE_QUIET` |
+
+### `deploy.sleep.pause_ready`
+
+**Ready after a pause** · _advanced_
+
+A service that was paused and is not ready this long after it goes on is started anew.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 100 – 600000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_SLEEP_PAUSE_READY` |
+
 ### `deploy.sleep.retry_after`
 
 **Try again after** · _advanced_

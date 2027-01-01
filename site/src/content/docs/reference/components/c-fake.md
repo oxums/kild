@@ -16,7 +16,7 @@ Runs pretend workloads in memory, with live logs and metrics. For dev mode, UI w
 | Version | 0.1.0 |
 | Support tier | official |
 | Contracts | container 1.0 |
-| Provides | `netns`, `exec.tty`, `restart-survival`, `volume.dir` |
+| Provides | `netns`, `exec.tty`, `restart-survival`, `volume.dir`, `pause` |
 | Live reload | yes: config changes apply without a restart |
 
 ## Configuration
@@ -35,6 +35,7 @@ Set on the component instance (Settings › Components).
 | `memoryGiB` | number | `16` | Memory reported (unit GiB; range 0.5 – 4096) |
 | `apiToken` | string | _secret_ | API token: A demo secret. The value "bad" makes Test connection fail. |
 | `maxMounts` | integer | `3` | Volumes per workload (range 1 – 16; advanced) |
+| `pause` | boolean | `true` | Can pause: Hold a sleeping workload instead of stopping it. (advanced) |
 | `logLinesPerMinute` | number | `40` | Log lines per minute (range 0 – 6000) |
 | `logHistory` | integer | `1000` | Log lines kept (range 0 – 100000; advanced) |
 | `tickMillis` | integer | `250` | Simulation tick (unit ms; range 20 – 10000; advanced) |

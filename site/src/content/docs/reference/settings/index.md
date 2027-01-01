@@ -38,7 +38,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`dashboards`](/reference/settings/dashboards/) | 2 |
 | [`dataapi`](/reference/settings/dataapi/) | 14 |
 | [`db`](/reference/settings/db/) | 12 |
-| [`deploy`](/reference/settings/deploy/) | 77 |
+| [`deploy`](/reference/settings/deploy/) | 81 |
 | [`devbox`](/reference/settings/devbox/) | 30 |
 | [`dns`](/reference/settings/dns/) | 13 |
 | [`docs`](/reference/settings/docs/) | 3 |

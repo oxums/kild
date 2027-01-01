@@ -516,6 +516,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild service rename`](/reference/cli/kild-service-rename/) | Rename a service (its hostname follows unless one was set) |
 | [`kild service restart`](/reference/cli/kild-service-restart/) | Restart a service's running deployment (same deployment, fresh processes) |
 | [`kild service rollback`](/reference/cli/kild-service-rollback/) | Deploy an earlier deployment again (its image and settings; no rebuild) |
+| [`kild service set`](/reference/cli/kild-service-set/) | Change settings of a service, applied at once |
 | [`kild service shell`](/reference/cli/kild-service-shell/) | Open a terminal in a service over HTTPS (kild shell) |
 | [`kild service ssh`](/reference/cli/kild-service-ssh/) | Open a terminal in a service (kild shell; for OpenSSH with port forwards use kild ssh) |
 | [`kild service status`](/reference/cli/kild-service-status/) | State, latest deployment and addresses of a service |

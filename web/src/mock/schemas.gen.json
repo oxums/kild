@@ -2118,6 +2118,18 @@
           "widget": "swap"
         }
       },
+      "pauseWhenSleeping": {
+        "default": false,
+        "description": "Wakes in milliseconds. Keeps its memory while it sleeps.",
+        "title": "Pause when sleeping",
+        "type": "boolean",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "docs": "20-service-settings.md#pause-when-sleeping",
+          "group": "Resources",
+          "order": 6
+        }
+      },
       "placement": {
         "additionalProperties": false,
         "description": "With more than one node: how many replicas in which region, or only on some nodes. Left out: anywhere, on different nodes first.",
@@ -2584,7 +2596,7 @@
         "x-ui": {
           "advanced": true,
           "group": "Resources",
-          "order": 6
+          "order": 7
         }
       },
       "superuserSetup": {

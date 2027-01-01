@@ -16,7 +16,7 @@ Runs workloads as hardened containers with containerd and crun. The default back
 | Version | 0.1.0 |
 | Support tier | official |
 | Contracts | container 1.0 |
-| Provides | `netns`, `exec.tty`, `restart-survival`, `volume.dir` |
+| Provides | `netns`, `exec.tty`, `restart-survival`, `volume.dir`, `pause` |
 | Live reload | no: config changes restart the component |
 
 ## Configuration

@@ -184,6 +184,7 @@ resource "kild_service" "api" {
 | `memory_size_runtimes` | optional | Size runtimes to the limit. Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win. Default: `true`. |
 | `memory_swap` | optional | Swap. How much of its memory each replica may move to the machine's swap when memory runs low. Default: `auto`. |
 | `name` | optional | Display name. Default: the key. |
+| `pause_when_sleeping` | optional | Pause when sleeping. Wakes in milliseconds. Keeps its memory while it sleeps. Default: `false`. |
 | `pre_deploy_command` | optional | Pre-deploy command. |
 | `pre_deploy_timeout` | optional | Pre-deploy timeout. From 1 to 86400. |
 | `quota_action` | optional | When it runs out. One of `throttle`, `block`, `notify`. Default: `notify`. |
@@ -310,6 +311,7 @@ resource "kild_function" "resize" {
 | `memory_size_runtimes` | optional | Size runtimes to the limit. Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win. Default: `true`. |
 | `memory_swap` | optional | Swap. How much of its memory each replica may move to the machine's swap when memory runs low. Default: `auto`. |
 | `name` | optional | Display name. Default: the key. |
+| `pause_when_sleeping` | optional | Pause when sleeping. Wakes in milliseconds. Keeps its memory while it sleeps. Default: `false`. |
 | `pre_deploy_command` | optional | Pre-deploy command. |
 | `pre_deploy_timeout` | optional | Pre-deploy timeout. From 1 to 86400. |
 | `quota_action` | optional | When it runs out. One of `throttle`, `block`, `notify`. Default: `notify`. |
@@ -437,6 +439,7 @@ resource "kild_cron" "report" {
 | `memory_size_runtimes` | optional | Size runtimes to the limit. Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win. Default: `true`. |
 | `memory_swap` | optional | Swap. How much of its memory each replica may move to the machine's swap when memory runs low. Default: `auto`. |
 | `name` | optional | Display name. Default: the key. |
+| `pause_when_sleeping` | optional | Pause when sleeping. Wakes in milliseconds. Keeps its memory while it sleeps. Default: `false`. |
 | `pre_deploy_command` | optional | Pre-deploy command. |
 | `pre_deploy_timeout` | optional | Pre-deploy timeout. From 1 to 86400. |
 | `quota_action` | optional | When it runs out. One of `throttle`, `block`, `notify`. Default: `notify`. |

@@ -51,7 +51,7 @@ GET /v1/resources/{id}/swap
 
 Operation id `get-resource-swap` · token or session
 
-For each machine the service runs on now: how much of its memory a replica may move to swap there when memorySwap is auto, and how much it has there. Empty while it does not run.
+For each machine the service runs on now, or is paused on while it sleeps: how much of its memory a replica may move to swap there when memorySwap is auto, and how much it has there. Empty while it does neither.
 
 ### Parameters
 

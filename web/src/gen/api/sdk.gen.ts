@@ -12745,7 +12745,7 @@ export const runSuperuserCommand = <ThrowOnError extends boolean = false>(option
 /**
  * How much swap a service may use
  *
- * For each machine the service runs on now: how much of its memory a replica may move to swap there when memorySwap is auto, and how much it has there. Empty while it does not run.
+ * For each machine the service runs on now, or is paused on while it sleeps: how much of its memory a replica may move to swap there when memorySwap is auto, and how much it has there. Empty while it does neither.
  */
 export const getResourceSwap = <ThrowOnError extends boolean = false>(options: Options<GetResourceSwapData, ThrowOnError>): RequestResult<GetResourceSwapResponses, GetResourceSwapErrors, ThrowOnError> => (options.client ?? client).get<GetResourceSwapResponses, GetResourceSwapErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

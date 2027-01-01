@@ -17,7 +17,7 @@ from protobuf import DescService
 
 from . import container_pb
 from ...files.v1.files_pb import FilesRequest, FilesResponse, ReadFileRequest, ReadFileResponse, WriteFileRequest, WriteFileResponse
-from .container_pb import ApplyRequest, ApplyResponse, CheckpointRequest, CheckpointResponse, DeleteCheckpointRequest, DeleteCheckpointResponse, DeleteRequest, DeleteResponse, ExecRequest, ExecResponse, ExportVmRequest, ExportVmResponse, FingerprintRequest, FingerprintResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, ImportVmRequest, ImportVmResponse, ListRequest, ListResponse, ListVmImagesRequest, ListVmImagesResponse, LogsRequest, LogsResponse, PortForwardRequest, PortForwardResponse, ReclaimRequest, ReclaimResponse, RecoverRequest, RecoverResponse, RestoreRequest, RestoreResponse, SignalRequest, SignalResponse, StatsRequest, StatsResponse, StopRequest, StopResponse, TendTemplatesRequest, TendTemplatesResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse, VmScreenshotRequest, VmScreenshotResponse, WatchRequest, WatchResponse
+from .container_pb import ApplyRequest, ApplyResponse, CheckpointRequest, CheckpointResponse, DeleteCheckpointRequest, DeleteCheckpointResponse, DeleteRequest, DeleteResponse, ExecRequest, ExecResponse, ExportVmRequest, ExportVmResponse, FingerprintRequest, FingerprintResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, ImportVmRequest, ImportVmResponse, ListRequest, ListResponse, ListVmImagesRequest, ListVmImagesResponse, LogsRequest, LogsResponse, PauseRequest, PauseResponse, PortForwardRequest, PortForwardResponse, ReclaimRequest, ReclaimResponse, RecoverRequest, RecoverResponse, RestoreRequest, RestoreResponse, SignalRequest, SignalResponse, StatsRequest, StatsResponse, StopRequest, StopResponse, TendTemplatesRequest, TendTemplatesResponse, UnpauseRequest, UnpauseResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse, VmScreenshotRequest, VmScreenshotResponse, WatchRequest, WatchResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -58,6 +58,25 @@ class ContainerService(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     async def signal(self, request: SignalRequest, ctx: RequestContext[SignalRequest, SignalResponse], /) -> SignalResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    async def pause(self, request: PauseRequest, ctx: RequestContext[PauseRequest, PauseResponse], /) -> PauseResponse:
+        """
+        Pause holds every process of a running workload where it is: it uses no CPU
+        and keeps its memory, its connections and its address (Capabilities.pause).
+        Safe to repeat. FailedPrecondition while the workload is not at rest:
+        somebody waits for an answer from it, a command runs in it (Exec), or data
+        came or went within quiet_ms. Unimplemented for one that has a GPU: it
+        would keep the card.
+        Stop, Signal and Apply let a paused workload go on first. Delete ends it as
+        it is.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    async def unpause(self, request: UnpauseRequest, ctx: RequestContext[UnpauseRequest, UnpauseResponse], /) -> UnpauseResponse:
+        """
+        Unpause lets it go on. Safe to repeat, also for one that was never paused.
+        """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     async def delete(self, request: DeleteRequest, ctx: RequestContext[DeleteRequest, DeleteResponse], /) -> DeleteResponse:
@@ -215,6 +234,25 @@ class ContainerServiceSync(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     def signal(self, request: SignalRequest, ctx: RequestContext[SignalRequest, SignalResponse], /) -> SignalResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def pause(self, request: PauseRequest, ctx: RequestContext[PauseRequest, PauseResponse], /) -> PauseResponse:
+        """
+        Pause holds every process of a running workload where it is: it uses no CPU
+        and keeps its memory, its connections and its address (Capabilities.pause).
+        Safe to repeat. FailedPrecondition while the workload is not at rest:
+        somebody waits for an answer from it, a command runs in it (Exec), or data
+        came or went within quiet_ms. Unimplemented for one that has a GPU: it
+        would keep the card.
+        Stop, Signal and Apply let a paused workload go on first. Delete ends it as
+        it is.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def unpause(self, request: UnpauseRequest, ctx: RequestContext[UnpauseRequest, UnpauseResponse], /) -> UnpauseResponse:
+        """
+        Unpause lets it go on. Safe to repeat, also for one that was never paused.
+        """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     def delete(self, request: DeleteRequest, ctx: RequestContext[DeleteRequest, DeleteResponse], /) -> DeleteResponse:

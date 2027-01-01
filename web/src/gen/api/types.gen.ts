@@ -14084,9 +14084,9 @@ export type MemoryStep = {
     environmentId?: string;
     freedBytes?: number;
     /**
-     * reclaim: took back memory that nobody used. sandbox: paused a sandbox nobody used. sleep: put a service to sleep. none: nothing would have helped, and people were told.
+     * reclaim: took back memory that nobody used. stop: stopped a service that slept already and was only paused (pauseWhenSleeping). sandbox: paused a sandbox nobody used. sleep: put a service to sleep. none: nothing would have helped, and people were told.
      */
-    kind: 'reclaim' | 'sandbox' | 'sleep' | 'none';
+    kind: 'reclaim' | 'stop' | 'sandbox' | 'sleep' | 'none';
     projectId?: string;
     resourceId?: string;
     text: string;
@@ -23064,9 +23064,13 @@ export type SwapService = {
     limitBytes?: number;
     name: string;
     /**
-     * More is there than it may have now. It stays until it is used again.
+     * More is there than it may have now. It stays until it is used again. Not said of a paused one, which uses nothing.
      */
     over: boolean;
+    /**
+     * It sleeps and is only paused (pauseWhenSleeping), so what it has there stays until it wakes or is stopped.
+     */
+    paused: boolean;
     priority: 'critical' | 'normal' | 'low';
     projectId: string;
     resourceId: string;
@@ -23108,7 +23112,7 @@ export type SwapState = {
     managedBy: 'kild' | 'system';
     rootFilesystem?: string;
     /**
-     * The services that run here, the ones with most in swap first.
+     * The services that run here or are paused while they sleep, the ones with most in swap first.
      */
     services: Array<SwapService>;
     /**

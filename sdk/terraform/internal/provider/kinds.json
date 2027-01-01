@@ -1072,6 +1072,12 @@
     "title": "Swap",
     "type": "string"
    },
+   "pauseWhenSleeping": {
+    "default": false,
+    "description": "Wakes in milliseconds. Keeps its memory while it sleeps.",
+    "title": "Pause when sleeping",
+    "type": "boolean"
+   },
    "placement": {
     "additionalProperties": false,
     "description": "With more than one node: how many replicas in which region, or only on some nodes. Left out: anywhere, on different nodes first.",

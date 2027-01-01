@@ -301,7 +301,7 @@ A **coding workspace** is a sandbox created from a template image with coding-ag
 - git credentials issued as short-lived tokens by the source provider;
 - Kild's MCP server pre-configured with a token scoped to that one project;
 - the web terminal, the SSH gateway and remote-editor access;
-- an egress allow-list limited by default to the git host and package registries, with a question to you for any other host (D386);
+- an egress allow-list limited by default to the git host and package registries, with a question to you, or first to a model, for any other host (D386, D387);
 - the user's own model credentials, stored sealed and injected at run time;
 - idle sleep through sandbox pause, and a spend limit.
 

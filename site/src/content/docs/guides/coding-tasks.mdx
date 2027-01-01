@@ -99,11 +99,30 @@ From a terminal:
 kild agent task access code_…                    # what it asked for
 kild agent task allow code_… npm.example.com     # --always: for the project
 kild agent task deny code_… npm.example.com
+kild agent task revoke code_… npm.example.com    # takes back what was allowed
 ```
+
+**Take back** is behind the line of a host that you allowed, and in its context menu. It shuts the host at once, also for a download that still runs. One that is on the list of all tasks is taken off that first, in **Settings › Coding tasks**: until then it would open again by itself.
 
 A host that somebody puts on the list opens for the tasks that run already, too, as soon as they need it.
 
 Some hosts are refused without asking you. The agent is told why, and you find it in the conversation: see [Troubleshooting](#it-asks-for-a-host).
+
+### Let a model decide first
+
+In **Settings › Coding**, an instance admin can set **When a coding sandbox needs another host** to `model`, for the server, a workspace or a project. Then a model looks at the host before you are asked. You pick it below, from your providers; without a choice it is the assistant's. A small, fast one does, since the agent waits for it.
+
+- **When it is sure**, it allows the host for this task and the agent goes on. The line in the conversation says which model it was. Click it for the reason, and to **Take back** the host. The audit log has each answer.
+- **When it is not**, you get the same question as without it, with its doubt below the host. That is also so when it gives no answer, or its provider is down.
+- **Be faster** if you like: click the line while it says **Checking**.
+
+It never allows an address, a name of your own network, or **Always**. It is not asked about hosts where a stranger can have a page or leave something, such as `github.io`, a file store, a forge or an API: those are for you to decide.
+
+<Aside type="caution">
+A model can be fooled. It reads the command and the task, and a stranger may have written parts of them. If it allows the wrong host, a program in the sandbox can send your code there until the task ends. For a repository that must not get out, leave the setting at `ask`.
+</Aside>
+
+**What the model should know** is a text for it: which companies you work with, or what it must leave to you. It can make the model stricter. It cannot let it decide about more.
 
 ### Change what tasks reach
 
@@ -111,13 +130,25 @@ Some hosts are refused without asking you. The agent is told why, and you find i
 |---|---|---|
 | `coding.egress.allow` | The hosts that every task reaches. **Hosts coding sandboxes reach** has a switch for each language | registries and forges |
 | `coding.egress.enforce` | Which tasks are limited: `always` is all of them, `automations` only those that nobody started by hand, `never` none | `always` |
-| `coding.access.mode` | `ask`, or `never`: then the agent is only told that it cannot reach the host | `ask` |
+| `coding.access.mode` | `ask`, `model`, or `never`: then the agent is only told that it cannot reach the host | `ask` |
 | `coding.access.max` | For how many hosts one task may ask | 10 |
 | `coding.access.listed_max` | How many hosts open without a question for a running task, because somebody put them on the list meanwhile | 100 |
 | `coding.access.hold` | How long the agent stays ready while it asks | 2 minutes |
 | `coding.access.lookup_timeout` | How long Kild looks up the addresses of a host | 5 seconds |
 | `coding.access.label_max` | The longest part of a name between two dots | 40 |
 | `ui.coding.answer_delay` | How long a new question takes no click, since it comes while you type | 0.5 seconds |
+
+With `model`:
+
+| Setting | What it does | Default |
+|---|---|---|
+| `coding.access.instance`, `coding.access.model`, `coding.access.effort` | Who decides, and how hard it thinks | the assistant's, `low` |
+| `coding.access.instructions` | What the model should know, in your words | empty |
+| `coding.access.model_max` | How many hosts it may allow for one task | 5 |
+| `coding.access.model_doubts` | After so many answers in a row that were no yes, you decide for the rest of the task | 3 |
+| `coding.access.model_timeout` | How long it has | 15 seconds |
+| `coding.access.model_tokens` | How much it may write about one host, its thinking included | 2,000 tokens |
+| `coding.access.model_reads` | How much of your words it reads | 4,000 characters |
 
 <Aside type="caution">
 A limited sandbox stays out of your own networks, also out of the project's private network. A task whose tests need a service there works with `coding.egress.enforce` set to `automations` for that project. Code that a stranger slipped into a package can then send your repository anywhere.
@@ -306,6 +337,35 @@ And these:
 | **this sandbox may not reach …, and this task has asked for … hosts already, as many as it may (coding.access.max)** | Some builds name very many hosts | Put them on the list, or raise the setting |
 | **this sandbox may not reach …. The list has that by now, but this task has opened … hosts from it already, as many as it may (coding.access.listed_max)** | A wildcard on the list stands for very many hosts | Start a new task, which has the whole list, or raise the setting |
 | **Coding sandboxes reach only the hosts of a list, and the network component … cannot limit what a sandbox reaches, so this one was not started with an open network. …** | The machine uses another network component than `net/bridge` | Use `net/bridge`, or `kild config set coding.egress.enforce automations` |
+
+### A model decides, and I am asked all the same
+
+The reason stands below the host. In quotes it is the model's own.
+
+| You see | Why | Fix |
+|---|---|---|
+| **Anybody can have a place of their own there, or leave something.** | Your code could go to a stranger's account on a well-known host | Decide yourself. What every task needs belongs on the list |
+| **By its name it is there to be sent something.** | The name has a word such as `api`, `upload` or `hooks` | The same |
+| **Its ending is on no public list.**, **Its name has letters that may look like others.** | The name may not be what it looks like | Read it letter by letter |
+| **A part of the command is masked, hidden or too long to be judged.** | There is a secret in the command, a character that you cannot see, or more than 2,000 characters | Read the command in the step above |
+| **The task asked for … before, and had no yes.** | Somebody said no to another host of that domain, or a model was not sure | Decide yourself |
+| **Somebody took back what a model had allowed for this task.** | From then on people decide for this task | Nothing |
+| **A model may allow … hosts per task (coding.access.model_max).** | It has | Decide yourself, or raise the setting |
+| **The model gave no yes … times in a row (coding.access.model_doubts).** | A task that goes on trying is for you to look at | The same |
+| **The model gave no answer within … (coding.access.model_timeout).** | It is slow, or its provider is | Pick a faster one, or raise the setting |
+| **No model could be asked: …** | The reason follows: no provider, a wrong key, a spend limit that is reached | As it says, in **Settings › AI** |
+| **The model gave no clear answer.** | It wrote something else than it was asked for. Small models do | Pick another one |
+| **No model decides here any more (coding.access.mode).** | Somebody changed the setting while it thought | Nothing |
+| **What the model said could not be saved, so it does not count.** | The database or the audit log did not take it | `kild doctor` |
+
+When you take a host back:
+
+| You see | Why | Fix |
+|---|---|---|
+| **… is on the list of all tasks (coding.egress.allow), so this one would have it again. Take it off the list first** | The list holds for every task | In **Settings › Coding**, then take it back |
+| **… is not open for this task, so there is nothing to take back** | Somebody else did, or nobody had allowed it | Nothing |
+| **… is taken back, but the network did not confirm it yet, so it may be open for another moment. Kild tries again until it does. To close it at once, delete the task, and its sandbox with it** | The network component or the machine does not answer; the reason follows | Wait, or as it says. If it stays, `kild doctor` |
+| **the task has ended, and what it was allowed ended with it** | Nothing is open any more | Nothing |
 
 ### Kild's own agent works, and I want fx
 

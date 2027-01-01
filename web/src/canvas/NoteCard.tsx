@@ -204,7 +204,6 @@ export function NoteCard({ envId, id, store }: { envId: string; id: string; stor
               area.current?.blur();
             }
           }}
-          onContextMenu={(e) => e.stopPropagation()}
           data-nodrag
         />
       ) : (

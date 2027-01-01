@@ -90,7 +90,7 @@ function Editable({ s, d, ctx, taken, version, onSave }: { s: Exclude<Seg, strin
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={12} className="z-50">
-          <Popover.Popup data-unsaved-part={(dirty && !!wrong) || undefined} className={cn(popupClass, "flex w-[min(24rem,calc(100vw-24px))] flex-col gap-3 text-[13px] text-fg")} onContextMenu={(e) => e.stopPropagation()}>
+          <Popover.Popup data-unsaved-part={(dirty && !!wrong) || undefined} className={cn(popupClass, "flex w-[min(24rem,calc(100vw-24px))] flex-col gap-3 text-[13px] text-fg")}>
             <Popover.Title className="text-xs font-medium text-fg-muted">{TITLE[s.part]}</Popover.Title>
             {s.part === "event" && t && <EventsPicker value={t.events ?? []} events={ctx.events} onChange={(events) => setT({ events })} />}
             {s.part === "event" && t && ofErrors(t) && <SdkErrors value={!!t.sdkErrors} onChange={(sdkErrors) => setT({ sdkErrors })} />}

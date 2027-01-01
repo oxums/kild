@@ -151,7 +151,6 @@ function More({ links, cname }: { links: CardLink[]; cname: string }) {
           <Popover.Popup
             initialFocus={false}
             onPointerDown={stop}
-            onContextMenu={stop}
             className={cn(
               "w-max max-w-80 origin-(--transform-origin) rounded-md bg-overlay p-1 shadow-float outline-none backdrop-blur-xl",
               "transition-[opacity,scale] duration-[calc(180ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.3,0.64,1)]",

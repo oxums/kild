@@ -36,8 +36,7 @@ export function SandboxChip({ sandbox, className }: { sandbox?: ComponentSandbox
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={12} className="z-50">
-          {/* A popup is a child of the card in React, so its right click must not open the card's menu. */}
-          <Popover.Popup className={cn(popupClass, "w-80 text-xs")} onContextMenu={(e) => e.stopPropagation()}>
+          <Popover.Popup className={cn(popupClass, "w-80 text-xs")}>
             <Popover.Title className="font-display text-sm text-fg">Runs in a sandbox</Popover.Title>
             <Popover.Description className="mt-0.5 text-pretty text-fg-muted">It is WebAssembly, so it has only what Kild gives it.</Popover.Description>
             <ul className="mt-2.5 flex flex-col gap-2">

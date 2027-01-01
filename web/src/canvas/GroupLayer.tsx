@@ -338,7 +338,6 @@ function TitleInput({ initial, onDone }: { initial: string; onDone(v: string): v
         if (e.key === "Escape") finish(initial);
       }}
       onPointerDown={(e) => e.stopPropagation()}
-      onContextMenu={(e) => e.stopPropagation()}
     />
   );
 }

@@ -1,6 +1,7 @@
 package toolcache
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,7 +24,13 @@ func TestRealTools(t *testing.T) {
 		t.Skip("it needs the tools and the network: sh scripts/test-toolcaches.sh")
 	}
 	for _, id := range want {
-		t.Run(id, func(t *testing.T) { realTool(t, id) })
+		t.Run(id, func(t *testing.T) {
+			if c, ok := compiledProjects[id]; ok {
+				realCompiled(t, c)
+			} else {
+				realTool(t, id)
+			}
+		})
 	}
 }
 
@@ -79,71 +86,22 @@ func realTool(t *testing.T, id string) {
 	if !ok {
 		t.Fatalf("no project for %s", id)
 	}
-	s := testService(t, nil, true)
-	gw := httptest.NewServer(s)
-	client := &http.Client{Transport: &http.Transport{}} // without the proxies of below
-	t.Cleanup(gw.Close)
-	dir := t.TempDir()
-	for name, text := range p.files {
-		at := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, v := range []string{"CARGO_HOME", "GOPATH", "GOMODCACHE", "GOCACHE", "npm_config_cache", "BUN_INSTALL_CACHE_DIR", "DENO_DIR", "BUNDLE_APP_CONFIG", "PUB_CACHE", "MIX_HOME", "HEX_HOME", "PIP_NO_CACHE_DIR", "GRADLE_USER_HOME", "POETRY_CACHE_DIR", "XDG_CACHE_HOME", "COMPOSER_HOME", "UV_CACHE_DIR", "UV_NO_CACHE"} {
-		if was, ok := os.LookupEnv(v); ok { // of the image or the runner: both homes are to be empty
-			_ = os.Unsetenv(v)
-			t.Cleanup(func() { _ = os.Setenv(v, was) })
-		}
-	}
-	wasHome := os.Getenv("HOME")
-	home := func() {
-		h := t.TempDir()
-		t.Setenv("HOME", h)
-		if r := os.Getenv("RUSTUP_HOME"); r == "" { // rustup's cargo finds its toolchain in the home
-			t.Setenv("RUSTUP_HOME", filepath.Join(wasHome, ".rustup"))
-		}
-		t.Setenv("GOFLAGS", "-modcacherw") // or TempDir cannot be removed
-	}
-	sh := func(cmd string, vars ...string) {
-		t.Helper()
-		c := exec.CommandContext(t.Context(), "sh", "-ec", cmd) //nolint:gosec // from the table
-		c.Dir, c.Env = dir, append(os.Environ(), vars...)
-		out, err := c.CombinedOutput()
-		t.Logf("$ %s\n%s", cmd, out)
-		if err != nil {
-			t.Fatalf("%s: %v", cmd, err)
-		}
-	}
+	b := newBench(t, id)
+	b.write(p.files)
 	run := func(fill, cmd string) {
 		t.Helper()
-		var said strings.Builder
-		o := folders.Outside{Client: folders.Client{Base: gw.URL + Base, Token: tok(s, nil), HTTP: client}, Tools: []string{id}, Dir: dir, Limits: folders.Limits{Bytes: 1 << 30, Files: 300_000}, Refresh: time.Hour,
-			Log: func(text string, bad bool) {
-				said.WriteString(text + "\n")
-				if bad {
-					t.Error(text)
-				}
-			}}
-		o.Fill(t.Context())
-		sh(cmd, o.Vars()...)
-		o.Keep(t.Context())
-		t.Log(said.String())
-		if !strings.Contains(said.String(), fill) {
+		if said, _ := b.run(cmd); !strings.Contains(said, fill) {
 			t.Errorf("it does not say %q", fill)
 		}
 	}
-	home()
+	b.home()
 	if p.lock != "" {
-		sh(p.lock)
-		home()
+		b.sh(p.lock)
+		b.home()
 	}
 	run(": kept, ", p.install)
 	for _, made := range []string{"node_modules", "target", "v", ".venv", "vendor", "obj", "deps", "_build", ".dart_tool", ".gradle", "a"} {
-		if err := os.RemoveAll(filepath.Join(dir, made)); err != nil {
+		if err := os.RemoveAll(filepath.Join(b.dir, made)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -152,11 +110,211 @@ func realTool(t *testing.T, id string) {
 			t.Fatal(err)
 		}
 	}
-	home()
+	b.home()
 	if !p.network { // nothing listens there
 		for _, v := range []string{"http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"} {
 			t.Setenv(v, "http://127.0.0.1:9")
 		}
 	}
 	run(": filled with ", p.offline)
+}
+
+// bench is a machine to build on, and a gateway.
+type bench struct {
+	t       *testing.T
+	id, dir string
+	gw      *httptest.Server
+	token   string
+	client  *http.Client
+	wasHome string
+}
+
+func newBench(t *testing.T, id string) *bench {
+	s := testService(t, nil, true)
+	b := &bench{t: t, id: id, dir: t.TempDir(), gw: httptest.NewServer(s), token: tok(s, nil), client: &http.Client{Transport: &http.Transport{}}, wasHome: os.Getenv("HOME")} // without the proxies of a test
+	t.Cleanup(b.gw.Close)
+	for _, v := range []string{"CARGO_HOME", "GOPATH", "GOMODCACHE", "GOCACHE", "npm_config_cache", "BUN_INSTALL_CACHE_DIR", "DENO_DIR", "BUNDLE_APP_CONFIG", "PUB_CACHE", "MIX_HOME", "HEX_HOME", "PIP_NO_CACHE_DIR", "GRADLE_USER_HOME", "POETRY_CACHE_DIR", "XDG_CACHE_HOME", "COMPOSER_HOME", "UV_CACHE_DIR", "UV_NO_CACHE"} {
+		if was, ok := os.LookupEnv(v); ok { // of the image or the runner: every home is to be empty
+			_ = os.Unsetenv(v)
+			t.Cleanup(func() { _ = os.Setenv(v, was) })
+		}
+	}
+	return b
+}
+
+// write puts the files of a commit there, with old times: nothing may trust those.
+func (b *bench) write(files map[string]string) {
+	b.t.Helper()
+	old := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	for name, text := range files {
+		at := filepath.Join(b.dir, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, []byte(text), 0o644), os.Chtimes(at, old, old)); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+}
+
+func (b *bench) home() {
+	b.t.Setenv("HOME", b.t.TempDir())
+	if os.Getenv("RUSTUP_HOME") == "" { // rustup's cargo finds its toolchain in the home
+		b.t.Setenv("RUSTUP_HOME", filepath.Join(b.wasHome, ".rustup"))
+	}
+	b.t.Setenv("GOFLAGS", "-modcacherw") // or TempDir cannot be removed
+}
+
+func (b *bench) sh(cmd string, vars ...string) string {
+	b.t.Helper()
+	c := exec.CommandContext(b.t.Context(), "sh", "-ec", cmd) //nolint:gosec // from the table
+	c.Dir, c.Env = b.dir, append(os.Environ(), vars...)
+	out, err := c.CombinedOutput()
+	b.t.Logf("$ %s\n%s", cmd, out)
+	if err != nil {
+		b.t.Fatalf("%s: %v", cmd, err)
+	}
+	return string(out)
+}
+
+// run is `kild cache run <tool> -- cmd`: what it said, and what the command did.
+func (b *bench) run(cmd string) (said, out string) {
+	b.t.Helper()
+	o := folders.Outside{Client: folders.Client{Base: b.gw.URL + Base, Token: b.token, HTTP: b.client}, Tools: []string{b.id}, Dir: b.dir, Limits: folders.Limits{Bytes: 1 << 30, Files: 300_000}, Refresh: time.Hour,
+		Log: func(text string, bad bool) {
+			said += text + "\n"
+			if bad {
+				b.t.Error(text)
+			}
+		}}
+	o.Fill(b.t.Context())
+	out = b.sh(cmd, o.Vars()...)
+	o.Keep(b.t.Context())
+	b.t.Log(said)
+	return said, out
+}
+
+// ---- compiled dependencies ----
+
+// project2 is a project with a dependency from the internet and one in a folder of its
+// own, as it was at some commits. Each is built on an empty machine.
+type project2 struct {
+	tool    string
+	lock    string // makes the lockfile
+	build   string // and runs the program, which prints what it was made of after "is: "
+	remade  string // what is said when a dependency is compiled
+	commits []commit
+}
+
+type commit struct {
+	what  string
+	files map[string]string
+	is    string
+	kept  bool // the dependencies come from the archive
+}
+
+func cargoFiles(own, lib, more string) map[string]string {
+	return map[string]string{
+		"Cargo.toml":     "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nlib = { path = \"lib\" }\nserde = { version = \"=1.0.219\", features = [\"derive\"] }\n" + more,
+		"src/main.rs":    "#[derive(serde::Serialize)]\nstruct S;\nfn main() { let _ = S; println!(\"is: {} {}\", \"" + own + "\", lib::v()); }\n",
+		"lib/Cargo.toml": "[package]\nname = \"lib\"\nversion = \"0.1.0\"\nedition = \"2021\"\n", "lib/src/lib.rs": "pub fn v() -> &'static str { \"" + lib + "\" }\n",
+	}
+}
+
+func mixFiles(own, lib, jason, setting string) map[string]string {
+	return map[string]string{
+		"mix.exs":           "defmodule A.MixProject do\n  use Mix.Project\n  def project, do: [app: :a, version: \"0.1.0\", deps: [{:jason, \"== " + jason + "\"}, {:telemetry, \"== 1.3.0\"}, {:lib, path: \"lib\"}]]\n  def application, do: []\nend\n",
+		"config/config.exs": "import Config\nconfig :jason, x: \"" + setting + "\"\n",
+		"lib/a.ex":          "defmodule A do\n  def v, do: \"is: " + own + " #{Lib.v()} #{Application.spec(:jason, :vsn)} #{Jason.encode!(1)} #{is_list(:telemetry.list_handlers([]))}\"\nend\n",
+		"lib/mix.exs":       "defmodule Lib.MixProject do\n  use Mix.Project\n  def project, do: [app: :lib, version: \"0.1.0\", elixirc_paths: [\"src\"]]\nend\n",
+		"lib/src/lib.ex":    "defmodule Lib do\n  def v, do: \"" + lib + "\"\nend\n",
+	}
+}
+
+func rebarFiles(own, lib, jsx string) map[string]string {
+	app := func(name string) string {
+		return "{application, " + name + ", [{vsn, \"1\"}, {applications, [kernel, stdlib]}]}.\n"
+	}
+	return map[string]string{
+		"rebar.config": "{deps, [{jsx, \"" + jsx + "\"}]}.\n", "apps/a/src/a.app.src": app("a"), "apps/lib/src/lib.app.src": app("lib"),
+		"apps/a/src/a.erl":     "-module(a).\n-export([v/0]).\nv() -> application:load(jsx), {ok, V} = application:get_key(jsx, vsn), io:format(\"is: " + own + " ~s ~s ~s~n\", [lib:v(), V, jsx:encode(1)]).\n",
+		"apps/lib/src/lib.erl": "-module(lib).\n-export([v/0]).\nv() -> \"" + lib + "\".\n",
+	}
+}
+
+var compiledProjects = func() map[string]project2 {
+	cargo := project2{tool: "cargo", lock: "cargo generate-lockfile", build: "cargo build -v && target/debug/app", remade: "Compiling serde",
+		commits: []commit{
+			{"the first build", cargoFiles("1", "1", ""), "1 1", false},
+			{"own code changed", cargoFiles("2", "1", ""), "2 1", true},
+			{"a path dependency changed", cargoFiles("2", "2", ""), "2 2", true},
+			{"one more dependency", cargoFiles("3", "2", "itoa = \"=1.0.11\"\n"), "3 2", true}, // an older archive
+			{"back to the first", cargoFiles("1", "1", ""), "1 1", true},
+			{"back, with the newest archive", cargoFiles("1", "1", "itoa = \"=1.0.11\"\n"), "1 1", true},
+		}}
+	mix := project2{tool: "hex", lock: "mix local.hex --force && mix local.rebar --force && mix deps.get", build: "mix local.hex --force && mix local.rebar --force && mix do deps.get, compile && mix run -e 'IO.puts(A.v())'", remade: "==> jason",
+		commits: []commit{
+			{"the first build", mixFiles("1", "1", "1.4.3", "a"), "1 1 1.4.3 1 true", false},
+			{"own code changed", mixFiles("2", "1", "1.4.3", "a"), "2 1 1.4.3 1 true", true},
+			{"a path dependency changed", mixFiles("2", "2", "1.4.3", "a"), "2 2 1.4.3 1 true", true},
+			{"another version of a dependency", mixFiles("2", "2", "1.4.4", "a"), "2 2 1.4.4 1 true", false},
+			{"another setting of a dependency", mixFiles("2", "2", "1.4.4", "b"), "2 2 1.4.4 1 true", false},
+			{"back to the first", mixFiles("1", "1", "1.4.3", "a"), "1 1 1.4.3 1 true", true},
+		}}
+	rebar := project2{tool: "rebar3", lock: "rebar3 lock", build: "rebar3 compile && erl -noshell -pa _build/default/lib/*/ebin -eval 'a:v(), halt().'", remade: "Compiling jsx",
+		commits: []commit{
+			{"the first build", rebarFiles("1", "1", "3.0.0"), "1 1 3.0.0 1", false},
+			{"own code changed", rebarFiles("2", "1", "3.0.0"), "2 1 3.0.0 1", true},
+			{"another application of the project changed", rebarFiles("2", "2", "3.0.0"), "2 2 3.0.0 1", true},
+			{"another version of a dependency", rebarFiles("2", "2", "3.1.0"), "2 2 3.1.0 1", false},
+			{"back to the first", rebarFiles("1", "1", "3.0.0"), "1 1 3.0.0 1", true},
+		}}
+	return map[string]project2{"cargo-compiled": cargo, "cargo-compiled-old": cargo, "mix-compiled": mix, "mix-compiled-old": mix, "rebar3-compiled": rebar}
+}()
+
+// A dependency is compiled once, and what the project has of its own is what the commit
+// says, on a machine that got an archive of another commit. The files of every commit are
+// older than anything in an archive.
+func realCompiled(t *testing.T, p project2) {
+	b := newBench(t, p.tool)
+	t.Setenv("MIX_HOME", "/tmp/mix")
+	t.Setenv("MIX_ENV", "dev")
+	locks := map[string][]byte{}
+	for _, c := range p.commits {
+		t.Log("---- " + c.what)
+		clean := func() {
+			for _, made := range []string{"target", "_build", "deps"} {
+				if err := os.RemoveAll(filepath.Join(b.dir, made)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b.home()
+		}
+		clean()
+		b.write(c.files)
+		config := c.files["Cargo.toml"] + c.files["mix.exs"] + c.files["rebar.config"]
+		for _, name := range []string{"Cargo.lock", "mix.lock", "rebar.lock"} {
+			at := filepath.Join(b.dir, name)
+			if locks[config] == nil {
+				_ = os.Remove(at)
+			} else if _, err := os.Stat(at); err == nil {
+				if err := os.WriteFile(at, locks[config], 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if locks[config] == nil {
+			b.sh(p.lock)
+			for _, name := range []string{"Cargo.lock", "mix.lock", "rebar.lock"} {
+				if text, err := os.ReadFile(filepath.Join(b.dir, name)); err == nil {
+					locks[config] = text
+				}
+			}
+			clean()
+		}
+		_, out := b.run(p.build)
+		if !strings.Contains(out, "is: "+c.is+"\n") {
+			t.Errorf("%s: a stale program: it is not %q", c.what, c.is)
+		}
+		if got := !strings.Contains(out, p.remade); got != c.kept {
+			t.Errorf("%s: its dependencies came compiled: %v, want %v", c.what, got, c.kept)
+		}
+	}
 }

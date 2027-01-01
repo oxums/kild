@@ -1,6 +1,8 @@
 #!/bin/sh
 # The build tools whose folders Kild keeps (D470), each for real in its own image: it installs in an empty home, its
 # folder goes to the gateway, and in a second empty home, filled from there, it installs again without the internet.
+# Those with compiled dependencies (-compiled) build a project at some commits, each on an empty machine: the program
+# has to be that of the commit, and the dependencies are compiled once.
 # Needs Linux, Docker and Go; all together about a minute.
 #   sh scripts/test-toolcaches.sh              all of them
 #   sh scripts/test-toolcaches.sh npm hex      some
@@ -21,7 +23,12 @@ gradle gradle:8-jdk21-alpine
 nuget mcr.microsoft.com/dotnet/sdk:8.0-alpine
 hex elixir:1.18-alpine
 rebar3 erlang:27-alpine
-dart dart:3'
+dart dart:3
+cargo-compiled rust:1-slim
+cargo-compiled-old rust:1.88-slim
+mix-compiled elixir:1.20-alpine
+mix-compiled-old elixir:1.17
+rebar3-compiled erlang:27-alpine'
 [ $# -gt 0 ] || set -- $(printf '%s\n' "$images" | cut -d' ' -f1)
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT

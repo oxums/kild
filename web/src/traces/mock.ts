@@ -9,6 +9,9 @@ import { ApiError } from "@/api/api";
 import type { Resource } from "@/api/types";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
+import { mockTraceId, mockWorkflows } from "@/workflows/mock";
+import { isOver } from "@/workflows/logic";
+import type { WorkflowRun, WorkflowRunView } from "@/workflows/types";
 import type { TelemetryApi } from "./api";
 import type { LogRecord, Series, Span, SpanKind, TraceSummary } from "./types";
 
@@ -224,6 +227,42 @@ function metricSeries(w: World, projectId: string, q: string, env: string | unde
 
 // ---------------------------------------------------------------- api
 
+// ---------------------------------------------------------------- runs of workflows
+
+const us = (iso: string) => Date.parse(iso) * 1000;
+
+/** The trace of a run as core/api/workflow_signals.go writes it: the run, its steps, their tries, and what the app sent in them. */
+function runSpans(r: WorkflowRunView): Span[] {
+  const traceId = mockTraceId(r.id);
+  const now = Date.now() * 1000;
+  const over = isOver(r);
+  const id = (...k: (string | number)[]) => mockTraceId([r.id, ...k].join("/")).slice(0, 16);
+  const span = (o: Partial<Span> & Pick<Span, "spanId" | "name" | "startUs" | "durationUs">): Span => ({ traceId, service: r.serviceName, resourceId: r.serviceId, environmentId: r.environmentId, deploymentId: r.deploymentId, kind: "internal", error: false, resource: {}, events: [], ...o, attributes: { "kild.workflow.name": r.workflow, "kild.workflow.run.id": r.id, ...o.attributes } });
+  const root = id();
+  const out = [span({ spanId: root, name: r.workflow, startUs: us(r.createdAt), durationUs: (r.endedAt ? us(r.endedAt) : now) - us(r.createdAt), running: !over || undefined, error: r.status === "failed", statusMessage: r.error?.message, attributes: { "kild.workflow.cause": r.event, "kild.workflow.status": r.status } })];
+  for (const s of r.timeline) {
+    if (s.state === "skipped" || s.takenOver) continue;
+    const from = us(s.startedAt ?? s.askedAt);
+    const to = s.endedAt ? us(s.endedAt) : now;
+    const step = id(s.position);
+    out.push(span({ spanId: step, parentSpanId: root, name: s.name, startUs: from, durationUs: to - from, running: !s.endedAt || undefined, error: s.state === "failed", statusMessage: s.error?.message, attributes: { "kild.workflow.step": s.name, "kild.workflow.step.kind": s.kind, "kild.workflow.status": s.state, ...(s.event && { "kild.workflow.event": s.event }), ...(s.runId && { "kild.workflow.child.run.id": s.runId, "kild.workflow.child.name": s.workflow! }) } }));
+    if (s.kind !== "run") continue;
+    const tries = s.tries.map((t) => ({ at: us(t.at), took: t.ms * 1000, error: t.error.message as string | undefined }));
+    const last = s.tries.at(-1);
+    if (s.state !== "failed" && (s.endedAt || s.busy)) tries.push({ at: last ? us(last.at) + last.ms * 1000 + 5_000_000 : from, took: 0, error: undefined });
+    tries.forEach((t, k) => {
+      const took = Math.max(t.took || to - t.at, 1000);
+      const at = { spanId: id(s.position, k), startUs: t.at, durationUs: took };
+      out.push(span({ ...at, parentSpanId: step, name: `try ${k + 1}`, kind: "client", error: !!t.error, statusMessage: t.error, running: (!t.took && !s.endedAt) || undefined, attributes: { "kild.workflow.step": s.name, "kild.workflow.attempt": String(k + 1) } }));
+      // What the app itself sends over OpenTelemetry hangs under the try that called it.
+      if (t.took || s.endedAt) out.push({ ...span({ spanId: id(s.position, k, "db"), parentSpanId: at.spanId, name: /mail/.test(s.name) ? "POST api.mail.example" : "SELECT orders", kind: "client", startUs: t.at + took * 0.15, durationUs: took * 0.6, error: !!t.error, statusMessage: t.error }), attributes: { "db.system": "postgresql" } });
+    });
+  }
+  return out;
+}
+
+const runSummary = (r: WorkflowRun, spans: number): TraceSummary => ({ traceId: mockTraceId(r.id), rootName: r.workflow, service: r.serviceName, resourceId: r.serviceId, environmentId: r.environmentId, startMs: Date.parse(r.createdAt), durationUs: (r.endedAt ? us(r.endedAt) : Date.now() * 1000) - us(r.createdAt), spans, error: r.status === "failed", services: [r.serviceName], run: { id: r.id, workflow: r.workflow, status: r.status, running: !isOver(r) || undefined } });
+
 let instance: TelemetryApi | null = null;
 export function mockTelemetry(): TelemetryApi {
   if (instance) return instance;
@@ -241,6 +280,8 @@ export function createMockTelemetry(server: MockServer, opts: { latency?: number
     const e = end || Date.now();
     return [start || e - def, e] as const;
   };
+  // Tests give a server of their own, which has no workflows.
+  const runs = async (projectId: string) => (server === mockServer() ? await Promise.all((await mockWorkflows().runs(projectId, {})).items.map(async (r) => runSummary(r, runSpans(await mockWorkflows().run(projectId, r.id)).length))) : []);
   return {
     async traces(projectId, q) {
       await wait();
@@ -248,7 +289,7 @@ export function createMockTelemetry(server: MockServer, opts: { latency?: number
       const [start, end] = range(q.start, q.end);
       const out = w()
         .traces.filter(({ summary: s, spans }) => {
-          if (!envs.has(s.environmentId ?? "") || (q.environment && s.environmentId !== q.environment)) return false;
+          if (q.workflow || !envs.has(s.environmentId ?? "") || (q.environment && s.environmentId !== q.environment)) return false;
           if (s.startMs < start || s.startMs > end) return false;
           if (q.errors && !s.error) return false;
           if (q.minDurationMs && !spans.some((x) => x.durationUs >= q.minDurationMs! * 1000)) return false;
@@ -257,6 +298,7 @@ export function createMockTelemetry(server: MockServer, opts: { latency?: number
           return !q.q || spans.some((x) => matches(q.q, (k) => spanField(x, k), x.name));
         })
         .map((t) => t.summary)
+        .concat((await runs(projectId)).filter((s) => (!q.workflow || q.workflow === "*" || q.workflow === s.run!.workflow) && (!q.environment || s.environmentId === q.environment) && s.startMs >= start && s.startMs <= end && (!q.errors || s.error) && (!q.minDurationMs || !s.run!.running && s.durationUs >= q.minDurationMs * 1000) && (!q.service || s.resourceId === q.service) && (!q.q || matches(q.q, (k) => (k === "name" ? s.rootName : k === "status" ? (s.error ? "error" : "ok") : undefined), s.rootName))))
         .sort((a, b) => b.startMs - a.startMs)
         .slice(0, q.limit || 50);
       return clone(out);
@@ -266,6 +308,11 @@ export function createMockTelemetry(server: MockServer, opts: { latency?: number
       if (!/^[0-9a-f]{32}$/.test(traceId)) throw new ApiError(400, "That isn't a trace id", `“${traceId}” should be 32 hexadecimal characters, like the traceparent header's second part or the X-Kild-Trace-Id response header.`, "bad_trace_id");
       const envs = envsOf(projectId);
       const t = w().traces.find((x) => x.summary.traceId === traceId && envs.has(x.summary.environmentId ?? ""));
+      const r = !t && (await runs(projectId)).find((s) => s.traceId === traceId)?.run;
+      if (r) {
+        const run = await mockWorkflows().run(projectId, r.id);
+        return { traceId, run: { ...r, status: run.status, running: !isOver(run) || undefined }, spans: runSpans(run).sort((a, b) => a.startUs - b.startUs) };
+      }
       if (!t) throw new ApiError(404, "Trace not found", `No spans of trace ${traceId} in this project. It may be older than telemetry.traces.retention, still arriving (spans are batched for a few seconds), or sent by another project.`, "not_found");
       return { traceId, spans: clone(t.spans).sort((a, b) => a.startUs - b.startUs) };
     },

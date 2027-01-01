@@ -5,6 +5,7 @@ import { router } from "@/app/router";
 import { qk } from "@/api/queries";
 import type { EnvironmentView } from "@/api/types";
 import { askAssistant } from "@/assistant/store";
+import { quoteValue } from "@/explorer/lang";
 import { jsonText } from "@/forms/json";
 import { EMPTY_FILTER, encodeFilter, type LogFilter } from "@/logs/filter";
 import { setLogFilter } from "@/logs/store";
@@ -19,7 +20,7 @@ import { toast } from "@/ui/toast";
 import { workflowsApi, type BulkInput, type RunQuery } from "./api";
 import { nameOf, oneLine, runs, statusesFor, type RunTab } from "./logic";
 import { readAgain, take, wk } from "./queries";
-import type { BulkAction, RunAction, WorkflowApp, WorkflowOldVersion, WorkflowPausedEnv, WorkflowRun, WorkflowRunView, WorkflowsChanged, WorkflowStep } from "./types";
+import type { BulkAction, RunAction, Workflow, WorkflowApp, WorkflowOldVersion, WorkflowPausedEnv, WorkflowRun, WorkflowRunView, WorkflowsChanged, WorkflowStep } from "./types";
 
 const list = (names: readonly string[], max = 8) => names.slice(0, max).map((n) => oneLine(n, 40)).join(", ") + (names.length > max ? ` and ${names.length - max} more` : "");
 
@@ -222,6 +223,21 @@ export function showLogs(projectId: string, r: WorkflowRun, s?: WorkflowStep) {
     openDeployment(r.serviceId, r.deploymentId, "runtime");
   } else void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId, envId: r.environmentId }, search: { sel: r.serviceId, tab: "deployments", dep: `${r.deploymentId}:runtime`, logs: encodeFilter(filter) } });
 }
+/** A run of a list does not say whether it has a trace. */
+export async function showRunTrace(projectId: string, r: WorkflowRun) {
+  try {
+    const { traceId } = await whole(projectId, r.id);
+    if (traceId) showTrace(projectId, traceId);
+    else toast({ title: `${nameOf(r)} has no trace`, description: "Traces of workflows are off here, or this run was left out: workflows.traces and workflows.traces.sample.", tone: "info" });
+  } catch (e) {
+    toast({ title: `Couldn't open the trace of ${nameOf(r)}`, description: errText(e), tone: "danger" });
+  }
+}
+/** How the runs of a workflow ended and how long they took, in the explorer. */
+export const openQuery = (projectId: string, w: Pick<Workflow, "name" | "serviceName" | "environmentId">) => {
+  const of = `{service=${quoteValue(w.serviceName)} workflow=${quoteValue(w.name)}}`;
+  void router.navigate({ to: "/p/$projectId/e/$envId/metrics", params: { projectId, envId: w.environmentId }, search: { q: `succeeded_workflows${of} as "Succeeded" & failed_workflows${of} as "Failed" ;\nworkflow_duration${of} | p95 as "p95 duration"`, range: "24h" } });
+};
 export const showTrace = (projectId: string, traceId: string) => void router.navigate({ to: "/p/$projectId/traces/$traceId", params: { projectId, traceId } });
 
 /** Only the run's id goes along: what the app wrote into it is read with the tools, as data. */

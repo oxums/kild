@@ -1,7 +1,7 @@
 // The menus of a run, a workflow, a service with workflows and an environment:
 // the one thing that helps now first, what ends something last. What cannot be
 // done stays in place with the reason, so nothing jumps.
-import { ArrowRightToLine, Ban, Braces, CirclePause, CirclePlay, Clock, Copy, GalleryVerticalEnd, KeyRound, Link2, ListFilter, PanelRightOpen, Play, RefreshCw, RotateCcw, ScrollText, Send, Settings, StepForward, Waypoints } from "lucide-react";
+import { ArrowRightToLine, Ban, Braces, ChartSpline, CirclePause, CirclePlay, Clock, Copy, GalleryVerticalEnd, KeyRound, Link2, ListFilter, PanelRightOpen, Play, RefreshCw, RotateCcw, ScrollText, Send, Settings, StepForward, Waypoints } from "lucide-react";
 import { AgentIcon } from "@/assistant/AgentIcon";
 import { mentionItem, workflowMention } from "@/assistant/mention-menu";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -56,6 +56,7 @@ export function runMenu(r: WorkflowRun | WorkflowRunView, ui: FlowUi, inside = f
     ...rest.map(item),
     sep,
     { kind: "item", label: "Show logs", icon: ScrollText, disabled: r.deploymentId ? false : "It has not begun in any version yet", onSelect: () => ops.showLogs(ui.projectId, r) },
+    { kind: "item", label: "Show trace", icon: Waypoints, disabled: inside && "traceId" in r && !r.traceId && "Traces of workflows are off here, or this run was left out (workflows.traces.sample)", onSelect: () => void ops.showRunTrace(ui.projectId, r) },
     { kind: "item", label: "Look into it", icon: AgentIcon, onSelect: () => ops.lookInto(ui.projectId, r) },
     mentionItem(workflowMention(ui.projectId, r)),
     {
@@ -115,6 +116,7 @@ export function flowMenu(w: Workflow, ui: FlowUi): MenuEntry[] {
     { kind: "item", label: "Run…", icon: Play, disabled: no || (w.old && "The running version does not have it"), onSelect: () => ui.askStart(w) },
     { kind: "item", label: "Show runs", icon: ListFilter, shortcut: ["enter"], onSelect: () => ui.show(at) },
     { kind: "item", label: "Show failed runs", icon: ListFilter, disabled: !w.counts.failed && "None has failed", onSelect: () => ui.show({ ...at, status: "failed" }) },
+    { kind: "item", label: "Open in query", icon: ChartSpline, onSelect: () => ops.openQuery(ui.projectId, w) },
     ...w.events.map((e): MenuEntry => ({ kind: "item", label: `Send ${e}…`, icon: Send, disabled: no, onSelect: () => ui.askEvent(w.environmentId, e) })),
     sep,
     { kind: "item", label: "Retry all failed…", icon: RotateCcw, disabled: no || (!w.counts.failed && "None has failed"), onSelect: () => void ops.actMany(ui.projectId, "retry", { query }) },

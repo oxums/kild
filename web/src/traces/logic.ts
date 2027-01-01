@@ -2,7 +2,10 @@
 // order, each indented by its depth under its parent, with its bar placed on
 // the trace's shared time axis as fractions of the trace's duration. Spans
 // whose parent is missing (not sent yet, dropped, or in another project) are
-// shown as extra roots and flagged, never lost.
+// shown as extra roots and flagged, never lost. In the trace of a workflow's
+// run, stretches in which nothing worked (a sleep of three days) are drawn
+// short, as in the run's own timeline.
+import { scaleOf, type Scale } from "@/workflows/logic";
 import type { Span } from "./types";
 
 export interface Row {
@@ -28,10 +31,19 @@ export interface Waterfall {
   /** Services in order of first appearance. */
   services: string[];
   errors: number;
+  /** A time in µs as a fraction of the axis, and its shortened stretches (their ms is in µs). */
+  scale: Scale;
 }
 
-export function buildWaterfall(spans: Span[]): Waterfall {
-  if (!spans.length) return { rows: [], startUs: 0, durationUs: 0, services: [], errors: 0 };
+/** What a step of a workflow is: run is code, the others are what Kild does for it. */
+export const stepKind = (s: Span) => s.attributes?.["kild.workflow.step.kind"];
+/** Time that passes in a run without any work. */
+export const isPause = (s: Span) => ["sleep", "wait", "call"].includes(stepKind(s) ?? "");
+
+/** run: how to draw the trace of a workflow's run: what goes on in it lasts until nowUs, and a pause takes at most idle (0 to 1) of the width. */
+export function buildWaterfall(all: Span[], run?: { nowUs: number; idle: number }): Waterfall {
+  if (!all.length) return { rows: [], startUs: 0, durationUs: 0, services: [], errors: 0, scale: { at: () => 0, cuts: [] } };
+  const spans = run ? all.map((s) => (s.running ? { ...s, durationUs: Math.max(s.durationUs, run.nowUs - s.startUs) } : s)) : all;
   let start = Infinity;
   let end = -Infinity;
   for (const s of spans) {
@@ -54,6 +66,10 @@ export function buildWaterfall(spans: Span[]): Waterfall {
   roots.sort(byStart);
   for (const l of kids.values()) l.sort(byStart);
 
+  // Work is what the app did: no pause, not the run itself, and no step that has its tries under it.
+  const work = (s: Span) => !s.attributes?.["kild.workflow.name"] || !!s.attributes["kild.workflow.attempt"] || (!!stepKind(s) && !isPause(s) && !kids.has(s.spanId));
+  const scale: Scale = run ? scaleOf(start, end, spans.filter(work).map((s) => [s.startUs, s.startUs + s.durationUs]), run.idle) : { at: (us) => (us - start) / total, cuts: [] };
+
   const services: string[] = [];
   const serviceIx = new Map<string, number>();
   const rows: Row[] = [];
@@ -67,14 +83,15 @@ export function buildWaterfall(spans: Span[]): Waterfall {
       services.push(s.service);
       serviceIx.set(s.service, ix);
     }
+    const left = scale.at(s.startUs);
     const row: Row = {
       span: s,
       depth,
       children: kids.get(s.spanId)?.length ?? 0,
       descendants: 0,
       orphan: !!s.parentSpanId && !byId.has(s.parentSpanId),
-      left: (s.startUs - start) / total,
-      width: Math.max(0, s.durationUs) / total,
+      left,
+      width: scale.at(s.startUs + Math.max(0, s.durationUs)) - left,
       service: ix,
     };
     rows.push(row);
@@ -86,7 +103,7 @@ export function buildWaterfall(spans: Span[]): Waterfall {
   for (const r of roots) walk(r, 0);
   // Spans only reachable through a cycle: append them as roots so nothing is hidden.
   for (const s of [...spans].sort(byStart)) if (!seen.has(s.spanId)) walk(s, 0);
-  return { rows, startUs: start, durationUs: total, services, errors: spans.filter((s) => s.error).length };
+  return { rows, startUs: start, durationUs: total, services, errors: spans.filter((s) => s.error).length, scale };
 }
 
 /** The rows left once collapsed spans hide their subtrees. */
@@ -109,7 +126,7 @@ export function parentIndex(rows: Row[], i: number): number {
   return -1;
 }
 
-/** Microseconds → "850µs", "12.3ms", "1.24s", "2m 5s". */
+/** Microseconds → "850µs", "12.3ms", "1.24s", "2m 5s", "3h 5m", "3d 4h". */
 export function fmtUs(us: number): string {
   if (!Number.isFinite(us)) return "–";
   if (us < 1000) return `${Math.round(us)}µs`;
@@ -118,7 +135,9 @@ export function fmtUs(us: number): string {
   if (ms < 1000) return `${ms < 100 ? ms.toFixed(1) : Math.round(ms)}ms`;
   const s = ms / 1000;
   if (s < 60) return `${s < 10 ? s.toFixed(2) : s.toFixed(1)}s`;
-  return `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`;
+  const pair = (n: number, of: number, big: string, small: string) => `${Math.floor(n / of)}${big}${n % of || small === "s" ? ` ${n % of}${small}` : ""}`;
+  const [sec, min, h] = [Math.round(s), Math.round(s / 60), Math.round(s / 3600)];
+  return sec < 3600 ? pair(sec, 60, "m", "s") : min < 1440 ? pair(min, 60, "h", "m") : pair(h, 24, "d", "h");
 }
 
 /** Evenly spaced "nice" tick values in µs from 0 to total (about `count` of them). */

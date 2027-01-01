@@ -213,6 +213,13 @@ export function scaleOf(from: number, to: number, work: readonly Span[], idle: n
   };
 }
 
+/**
+ * Shortened stretches are hatched in every row, so a gap is never taken for a short one. All of them are one mask that
+ * every row shares: a run may have 500 pauses and 1000 rows, and an element for each would be half a million.
+ */
+export const cutsMask = (cuts: Scale["cuts"]) => (cuts.length ? `linear-gradient(90deg, ${cuts.map((c) => `#0000 ${pct(c.from)}, #000 ${pct(c.from)} ${pct(c.to)}, #0000 ${pct(c.to)}`).join(", ")})` : "linear-gradient(#0000, #0000)");
+const pct = (x: number) => `${+(x * 100).toFixed(3)}%`;
+
 const NICE = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800, 3600].map((s) => s * 1000);
 /** The next round length, so a bar that grows makes the others smaller only now and then. */
 export const roundUp = (ms: number) => NICE.find((n) => n >= ms) ?? Math.ceil(ms / 3_600_000) * 3_600_000;

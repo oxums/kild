@@ -35,7 +35,7 @@ export function builtinProject(projectId: string): Dashboard {
   };
 }
 
-export function builtinService(projectId: string, serviceId: string, name: string): Dashboard {
+export function builtinService(projectId: string, serviceId: string, name: string, workflows = false): Dashboard {
   const q = (s: string) => `${s} service=${serviceId}`.trim();
   return {
     id: `builtin-service-${serviceId}`, projectId, serviceId, name, builtin: true, shared: true, range: "1h", refreshSeconds: 30,
@@ -52,6 +52,12 @@ export function builtinService(projectId: string, serviceId: string, name: strin
       p({ id: "errors", title: "Errors", kind: "bar", signal: "logs", query: q("level>=error"), unit: "count", color: "red", x: 6, y: 6, w: 6, h: 3 }),
       p({ id: "recent", title: "Recent errors", kind: "logs", signal: "logs", query: q("level>=error"), x: 0, y: 9, w: 6, h: 4 }),
       p({ id: "traces", title: "Recent traces", kind: "traces", signal: "traces", query: q(""), x: 6, y: 9, w: 6, h: 4 }),
+      ...(workflows
+        ? [
+            p({ id: "flows", title: "Workflows in progress", kind: "line", signal: "query", query: `running_workflows{service=${serviceId}} as "Running" & waiting_workflows{service=${serviceId}} as "Waiting" & sleeping_workflows{service=${serviceId}} as "Asleep"`, x: 0, y: 13, w: 6, h: 3 }),
+            p({ id: "flowends", title: "Workflows that ended", kind: "bar", signal: "query", query: `succeeded_workflows{service=${serviceId}} as "Succeeded" & failed_workflows{service=${serviceId}} as "Failed"`, x: 6, y: 13, w: 6, h: 3 }),
+          ]
+        : []),
     ],
   };
 }
@@ -107,7 +113,7 @@ export function createMockDashboards(server: MockServer, opts: { latency?: numbe
       for (const r of (server.state.resources[e.id] ?? []) as Resource[])
         if (r.kind !== "volume" && r.kind !== "bucket" && !seen.has(r.name)) {
           seen.add(r.name);
-          out.push(builtinService(projectId, r.id, r.name));
+          out.push(builtinService(projectId, r.id, r.name, !!r.config?.workflows));
         }
     return out;
   };

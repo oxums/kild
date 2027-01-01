@@ -21,7 +21,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Activity, Braces, ClipboardPaste, Clock, Copy, Database, Equal, Eraser, History, Lightbulb, ListTree, Play, Ruler, Sigma, Sparkles, Tag, Type, Undo2, Workflow, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
@@ -32,7 +32,7 @@ import { Kbd } from "@/ui/kbd";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
 import { queryApi, type Diagnostic, type QlSchema, type QueryAnswer } from "./api";
-import { addedRanges, applyCompletion, complete, contextAt, ghostOf, openQuote, tokenClass, tokenize, type Completion, type CompletionContext, type CompletionKind } from "./lang";
+import { addedRanges, applyCompletion, complete, contextAt, ghostOf, openQuote, READY, tokenClass, tokenize, type Completion, type CompletionContext, type CompletionKind } from "./lang";
 import { qk } from "./queries";
 import { SparkPrompt } from "./QuerySpark";
 
@@ -143,12 +143,12 @@ export function QueryBar({
   const ctx: CompletionContext = useMemo(() => contextAt(value, caret), [value, caret]);
 
   // values of the field at the caret, seen in the last hour (labels without a fixed list: path, host…)
-  const field = ctx.kind === "value" ? schema?.sources?.find((s) => s.name === ctx.source)?.fields?.find((f) => f.name === ctx.field) : undefined;
+  const field = ctx.kind === "value" ? [...(schema?.sources ?? []), ...(schema?.ready ?? [])].find((s) => s.name === ctx.source)?.fields?.find((f) => f.name === ctx.field) : undefined;
   const seen = useQuery({
     queryKey: [...qk.values, projectId ?? "", envId ?? "", ctx.source ?? "", ctx.field ?? "", valuesMax],
     queryFn: async () => {
       const end = Date.now();
-      const r = await queryApi.run(projectId!, { query: `${ctx.source} rollup count by ${ctx.field} | top ${valuesMax}`, environment: envId, start: end - 3_600_000, end, whole: true });
+      const r = await queryApi.run(projectId!, { query: `${ctx.source}${READY[ctx.source ?? ""] === "updown" ? "" : " rollup count"} by ${ctx.field} | top ${valuesMax}`, environment: envId, start: end - 3_600_000, end, whole: true });
       return r.series
         .map((s) => ({ v: s.labels[ctx.field!] ?? "", n: s.points.at(-1)?.[1] ?? 0 }))
         .filter((x) => x.v !== "")
@@ -161,7 +161,13 @@ export function QueryBar({
   });
 
   const items: Completion[] = useMemo(
-    () => (open ? complete(ctx, schema, { services, history, recentMax, values: seen.data && ctx.field ? { [ctx.field]: seen.data } : undefined }).slice(0, maxItems) : []),
+    () => {
+      if (!open) return [];
+      const all = complete(ctx, schema, { services, history, recentMax, values: seen.data && ctx.field ? { [ctx.field]: seen.data } : undefined });
+      // under headings each has its own limit, so that no group pushes the next one out
+      const n: Record<string, number> = {};
+      return ctx.prefix ? all.slice(0, maxItems) : all.filter((it) => (n[it.group ?? ""] = (n[it.group ?? ""] ?? 0) + 1) <= maxItems);
+    },
     [open, ctx, schema, services, history, recentMax, seen.data, maxItems],
   );
   const shown = open && items.length > 0;
@@ -548,10 +554,16 @@ export function QueryBar({
               >
                 {items.map((it, i) => {
                   const Icon = KIND_ICON[it.kind];
+                  const head = !ctx.prefix && it.group && it.group !== items[i - 1]?.group;
                   return (
-                    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- keys reach it through the textarea (aria-activedescendant)
+                    <Fragment key={`${it.kind}:${it.label}`}>
+                    {head && (
+                      <div role="presentation" className="px-1.5 pt-1.5 pb-0.5 text-2xs font-medium text-fg-subtle first:pt-0.5">
+                        {it.group}
+                      </div>
+                    )}
+                    {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- keys reach it through the textarea (aria-activedescendant) */}
                     <div
-                      key={`${it.kind}:${it.label}`}
                       id={`${listId}-${i}`}
                       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an option of the combobox popup above
                       role="option"
@@ -566,6 +578,7 @@ export function QueryBar({
                       </span>
                       {it.detail && <span className={cn("truncate text-right text-2xs text-fg-subtle", it.whole ? "max-w-[40%] shrink-0" : "min-w-0 flex-1")}>{it.detail}</span>}
                     </div>
+                    </Fragment>
                   );
                 })}
               </div>

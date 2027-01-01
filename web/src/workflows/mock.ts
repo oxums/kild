@@ -67,6 +67,9 @@ const EXPORT: Plan[] = [
 ];
 const LONG = "reconcile-outstanding-invoices-for-every-tenant-of-the-european-region-and-notify-accounting";
 
+/** The trace of a run, from its id alone as on the server. */
+export const mockTraceId = (run: string) => [7, 11, 13, 17].map((n) => ([...run].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), n * 0x1000193) >>> 0).toString(16).padStart(8, "0")).join("");
+
 export const mockWorkflows = (() => {
   let instance: WorkflowsApi | null = null;
   return (): WorkflowsApi => (instance ??= createMockWorkflows(mockServer()!, { show: new URLSearchParams(location.search).get("workflows") ?? "" }));
@@ -249,10 +252,10 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
     const { plan: _p, whole: _w, ...v } = r;
     const held = !["running", "waiting"].includes(r.status) ? undefined : paused.length ? "The workflows of this environment are paused." : r.serviceId === "res_worker" ? CRASHED : undefined;
     const asleep = r.deploymentId === "dep_api_1";
-    return clone({ ...v, serviceName: nameOf(r.environmentId, r.serviceId), canAct: !shows.has("norights"), held, version: version(r.deploymentId, asleep ? "asleep" : undefined), current: r.serviceId === "res_worker" ? undefined : version(CURRENT[r.serviceId]) });
+    return clone({ ...v, traceId: mockTraceId(r.id), serviceName: nameOf(r.environmentId, r.serviceId), canAct: !shows.has("norights"), held, version: version(r.deploymentId, asleep ? "asleep" : undefined), current: r.serviceId === "res_worker" ? undefined : version(CURRENT[r.serviceId]) });
   };
   const rowOf = (r: Row): WorkflowRun => {
-    const { timeline: _t, input: _i, result: _r, version: _v, current: _c, ...v } = view(r);
+    const { timeline: _t, traceId: _tr, input: _i, result: _r, version: _v, current: _c, ...v } = view(r);
     return v;
   };
   const CRASHED = "The service is not running. Deploy it, or resume it if it was paused.";

@@ -339,6 +339,20 @@ export function Explorer({
       const q = forService(c.query, service);
       return { kind: "item", label: c.title, icon: LineChart, disabled: stale || (texts.includes(q) ? "It is here already" : false), onSelect: () => add(q) };
     }),
+    ...(schema?.ready?.length
+      ? [
+          {
+            kind: "submenu" as const,
+            label: "Workflows",
+            icon: Workflow,
+            disabled: stale,
+            items: schema.ready.flatMap((x, i, all): MenuEntry[] => {
+              const q = forService(x.insert, service);
+              return [...(i && x.kind !== all[i - 1]!.kind ? [{ kind: "separator" as const }] : []), { kind: "item", label: x.name, disabled: texts.includes(q) && "It is here already", onSelect: () => add(q) }];
+            }),
+          },
+        ]
+      : []),
     ...(saved.length ? [{ kind: "submenu" as const, label: "A saved query", icon: Bookmark, disabled: stale, items: saved.map((s): MenuEntry => ({ kind: "item", label: s.name, onSelect: () => add(s.query) })) }] : []),
     {
       kind: "item",

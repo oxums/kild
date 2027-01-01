@@ -9,9 +9,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleAlert, Copy, Filter, Grip, Link2, ScrollText, TriangleAlert, Unlink, Waypoints, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleAlert, Copy, Filter, Grip, Link2, Moon, PanelRightOpen, Radio, ScrollText, TriangleAlert, Unlink, Waypoints, Workflow, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { setAppContext } from "@/app/context";
 import { traceRoute } from "@/app/router";
 import { mentionItem, traceMention } from "@/assistant/mention-menu";
@@ -29,10 +29,14 @@ import { SpinnerScan } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
 import { telemetry } from "./api";
 import { errText } from "./http";
-import { buildWaterfall, filterValue, fmtUs, parentIndex, selfTimeUs, ticks, visibleRows, type Row } from "./logic";
-import { LogRows, useProjectEnv, useServiceColor } from "./parts";
+import { buildWaterfall, filterValue, fmtUs, isPause, parentIndex, selfTimeUs, stepKind, ticks, visibleRows, type Row } from "./logic";
+import { LogRows, openRun, useProjectEnv, useServiceColor } from "./parts";
 import { useObsSetting } from "./settings";
 import type { Span } from "./types";
+import { useSetting } from "@/settings/store";
+import { cutsMask, STATUS_LABEL, type Scale } from "@/workflows/logic";
+import { StatusGlyph, useClock } from "@/workflows/parts";
+import "@/workflows/workflows.css";
 
 export function TraceView() {
   const { projectId, traceId } = traceRoute.useParams();
@@ -40,18 +44,23 @@ export function TraceView() {
   const navigate = useNavigate({ from: traceRoute.fullPath });
   const select = (id: string | undefined) => void navigate({ search: { span: id }, replace: true });
   const { names } = useProjectEnv(projectId, "all");
+  const follow = useObsSetting("ui.traces.follow_interval");
+  const idle = useSetting("ui.workflows.idle_width") / 100;
   useEffect(() => setAppContext({ projectId, view: "metrics", selection: [] }), [projectId]);
 
-  const res = useQuery({ queryKey: ["traces", "trace", projectId, traceId], queryFn: () => telemetry.trace(projectId, traceId), staleTime: 30_000 });
-  const wf = res.data ? buildWaterfall(res.data.spans) : null;
+  const res = useQuery({ queryKey: ["traces", "trace", projectId, traceId], queryFn: () => telemetry.trace(projectId, traceId), staleTime: 30_000, refetchInterval: (x) => !!x.state.data?.run?.running && follow });
+  const run = res.data?.run;
+  const now = useClock(run?.running ? 1000 : 60_000);
+  const wf = res.data ? buildWaterfall(res.data.spans, run && { nowUs: now * 1000, idle }) : null;
   const root = wf?.rows[0]?.span;
 
   return (
-    <div className="mx-auto flex h-full max-w-[1440px] flex-col px-2 pt-5 pb-2">
+    <div className="mx-auto flex h-full max-w-[1440px] flex-col px-2 pt-5 pb-2 max-[800px]:mx-0 max-[800px]:max-w-[calc(100vw-2.5rem)]">
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; the id has a copy button and the spans have the entry too */}
       <header
         onContextMenu={(e) =>
           openContextMenu(e, [
+            ...(run ? [{ kind: "item" as const, label: "Open run", icon: PanelRightOpen, onSelect: () => openRun(projectId, run.id) }] : []),
             mentionItem(traceMention(projectId, { traceId, name: root?.name })),
             { kind: "item", label: "Copy trace id", icon: Copy, onSelect: () => void copy(traceId, "the trace id") },
             { kind: "item", label: "Copy link", icon: Link2, onSelect: () => void copy(`${location.origin}/p/${projectId}/traces/${traceId}`, "the link") },
@@ -63,14 +72,25 @@ export function TraceView() {
           <ArrowLeft size={12} aria-hidden /> Traces
         </Link>
         <div className="flex min-w-0 items-center gap-3">
-          <h1 className="min-w-0 truncate font-display text-2xl font-semibold">{root?.name ?? (res.isPending ? " " : "Trace")}</h1>
+          {run && <Workflow size={20} aria-label="Workflow" className="-mr-1 shrink-0 text-fg-subtle" />}
+          <h1 className="min-w-0 truncate font-display text-2xl font-semibold">{root?.name ?? (res.isPending ? "\u00a0" : "Trace")}</h1>
+          {run?.status && (
+            <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-tint/[0.06] px-2 text-xs text-fg-muted">
+              <StatusGlyph status={run.status} size={12} /> {STATUS_LABEL[run.status]}
+            </span>
+          )}
           {wf && wf.errors > 0 && (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-danger/14 px-2 text-xs leading-6 text-danger">
               <CircleAlert size={12} aria-hidden /> {wf.errors} failed span{wf.errors === 1 ? "" : "s"}
             </span>
           )}
+          {run && (
+            <Button size="sm" icon={PanelRightOpen} className="ml-auto shrink-0" onClick={() => openRun(projectId, run.id)}>
+              Open run
+            </Button>
+          )}
         </div>
-        <div className="flex h-5 min-w-0 items-center gap-3 text-xs text-fg-muted">
+        <div className="flex min-h-5 min-w-0 flex-wrap content-start max-[800px]:min-h-11 items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
           <span className="inline-flex items-center gap-1 font-mono text-2xs">
             {traceId}
             <CopyButton text={traceId} what="the trace id" />
@@ -78,7 +98,9 @@ export function TraceView() {
           {wf && root && (
             <>
               <span className="tabular-nums">{new Date(wf.startUs / 1000).toLocaleString()}</span>
-              <span className="font-mono text-2xs text-fg tabular-nums">{fmtUs(wf.durationUs)}</span>
+              <span className="font-mono text-2xs text-fg tabular-nums" title={run?.running ? "So far" : undefined}>
+                {fmtUs(wf.durationUs)}
+              </span>
               <span className="tabular-nums">{wf.rows.length} spans</span>
               <ServiceLegend services={wf.services} />
             </>
@@ -103,7 +125,7 @@ export function TraceView() {
         </div>
       ) : (
         <>
-          <Waterfall key={traceId} projectId={projectId} rows={wf.rows} durationUs={wf.durationUs} startUs={wf.startUs} spans={res.data!.spans} selectedId={selectedId} onSelect={select} names={names} />
+          <Waterfall key={traceId} projectId={projectId} rows={wf.rows} scale={wf.scale} durationUs={wf.durationUs} startUs={wf.startUs} spans={res.data!.spans} selectedId={selectedId} onSelect={select} names={names} />
           <TraceLogs projectId={projectId} traceId={traceId} names={names} />
         </>
       )}
@@ -131,6 +153,7 @@ function ServiceLegend({ services }: { services: string[] }) {
 function Waterfall({
   projectId,
   rows,
+  scale,
   durationUs,
   startUs,
   spans,
@@ -140,6 +163,7 @@ function Waterfall({
 }: {
   projectId: string;
   rows: Row[];
+  scale: Scale;
   durationUs: number;
   startUs: number;
   spans: Span[];
@@ -149,7 +173,7 @@ function Waterfall({
 }) {
   "use no memo"; // @tanstack/react-virtual returns a mutable instance the React Compiler must not memoise
   const rowH = useObsSetting("ui.traces.row_height");
-  const nameW = useObsSetting("ui.traces.name_width");
+  const nameW = `min(${useObsSetting("ui.traces.name_width")}px, 55%)`; // a phone keeps room for the bars
   const color = useServiceColor();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -260,6 +284,7 @@ function Waterfall({
     { kind: "item", label: "Show details", icon: ScrollText, shortcut: ["enter"], onSelect: () => (setDetailsOpen(true), onSelect(r.span.spanId)) },
     { kind: "item", label: collapsed.has(r.span.spanId) ? "Expand" : "Collapse", icon: collapsed.has(r.span.spanId) ? ChevronsUpDown : ChevronsDownUp, disabled: r.children ? false : "No child spans", onSelect: () => toggle(r.span.spanId) },
     { kind: "item", label: "Collapse siblings' subtrees", icon: ChevronsDownUp, onSelect: () => setCollapsed((s) => new Set([...s, ...rows.filter((x) => x.span.parentSpanId === r.span.parentSpanId && x.children && x !== r).map((x) => x.span.spanId)])) },
+    ...childRun(r.span).map((id): MenuEntry => ({ kind: "item", label: "Open its run", icon: PanelRightOpen, onSelect: () => openRun(projectId, id) })),
     { kind: "separator" },
     { kind: "item", label: "Copy span name", icon: Copy, onSelect: () => void copy(r.span.name, "the span name") },
     { kind: "item", label: "Copy span id", icon: Copy, onSelect: () => void copy(r.span.spanId, "the span id") },
@@ -276,14 +301,16 @@ function Waterfall({
     },
   ];
 
-  const tk = ticks(durationUs, 6);
+  // With stretches drawn short, even marks would stand on top of each other: those say how long they are instead.
+  const cuts = scale.cuts;
+  const tk = cuts.length ? [] : ticks(durationUs, 6);
   const kidsOf = (id: string) => spans.filter((s) => s.parentSpanId === id);
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]" style={{ "--k-cuts": cutsMask(cuts) } as CSSProperties}>
       <div className="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5">
         <SearchInput value={find} onChange={setFind} placeholder="Find spans" aria-label="Find spans by name, service or attribute" className="w-64" />
-        <span className="w-20 text-2xs text-fg-subtle tabular-nums">{needle ? `${hits} match${hits === 1 ? "" : "es"}` : ""}</span>
+        <span className="w-20 text-2xs text-fg-subtle tabular-nums max-[800px]:w-auto">{needle ? `${hits} match${hits === 1 ? "" : "es"}` : ""}</span>
         <span className="flex-1" />
         <IconButton label="Previous error" shortcut={["shift", "n"]} icon={ChevronRight} className="rotate-180" size="icon-sm" disabled={!errorRows.length} onClick={() => jumpError(-1)} />
         <IconButton label="Next error" shortcut={["n"]} icon={CircleAlert} size="icon-sm" disabled={!errorRows.length} onClick={() => jumpError(1)} />
@@ -300,6 +327,14 @@ function Waterfall({
             <span key={t} className="absolute top-0 flex h-full items-center border-l border-line pl-1 font-mono tabular-nums" style={{ left: `${(t / durationUs) * 100}%` }}>
               {fmtUs(t)}
             </span>
+          ))}
+          {cuts.length > 0 && <span className="k-cut absolute inset-0" aria-hidden />}
+          {cuts.filter((c) => c.to - c.from > 0.055).map((c) => (
+            <Tip key={c.from} content={`${fmtUs(c.ms)} without work, drawn shorter`}>
+              <span className="absolute inset-y-0 grid place-items-center overflow-hidden" style={{ left: `${c.from * 100}%`, width: `${(c.to - c.from) * 100}%` }}>
+                <span className="relative rounded-xs bg-surface px-0.5 font-mono leading-4 whitespace-nowrap tabular-nums">{fmtUs(c.ms)}</span>
+              </span>
+            </Tip>
           ))}
         </div>
       </div>
@@ -365,8 +400,9 @@ function Waterfall({
                     <span className="size-4 shrink-0" />
                   )}
                   <span className="h-3.5 w-[3px] shrink-0 rounded-full" style={{ background: color(s.service) }} />
+                  {isPause(s) && <PauseIcon kind={stepKind(s)!} />}
                   <span className="min-w-0 truncate text-fg">{s.name}</span>
-                  <span className="min-w-0 shrink truncate text-2xs text-fg-subtle">{s.service}</span>
+                  <span className="min-w-0 shrink truncate text-2xs text-fg-subtle max-[800px]:hidden">{s.service}</span>
                   {s.error && <CircleAlert size={12} className="shrink-0 text-danger" aria-label="Failed" />}
                   {r.orphan && (
                     <Tip content="Its parent span isn't in this trace (not sent, dropped, or from another project), so it's shown at the top level.">
@@ -379,12 +415,13 @@ function Waterfall({
                   {tk.map((t) => (
                     <span key={t} aria-hidden className="absolute top-0 h-full border-l border-line/50" style={{ left: `${(t / durationUs) * 100}%` }} />
                   ))}
+                  {cuts.length > 0 && <span className="k-cut absolute inset-0" aria-hidden />}
                   <span
-                    className={cn("absolute top-1/2 h-[10px] -translate-y-1/2 rounded-[3px]", s.error && "ring-1 ring-danger/60")}
-                    style={{ left: `${r.left * 100}%`, width: `max(2px, ${r.width * 100}%)`, background: c, opacity: isSel || isCur ? 1 : 0.85 }}
+                    className={cn("absolute top-1/2 h-[10px] -translate-y-1/2 rounded-[3px] transition-[left,width] duration-[calc(320ms*var(--k-dur,1))] ease-out motion-reduce:transition-none", isPause(s) && "h-[4px]", s.running && !isPause(s) && "k-busy", s.error && "ring-1 ring-danger/60")}
+                    style={{ left: `min(${r.left * 100}%, calc(100% - 2px))`, width: `max(2px, ${r.width * 100}%)`, background: isPause(s) && !s.error ? "color-mix(in oklab, var(--color-tint) 24%, transparent)" : c, opacity: isSel || isCur ? 1 : 0.85 }}
                   >
                     {(s.events ?? []).map((ev, i) => (
-                      <span key={i} aria-hidden className="absolute top-[-2px] h-[14px] w-px bg-fg" style={{ left: `${s.durationUs ? ((ev.timeUs - s.startUs) / s.durationUs) * 100 : 0}%` }} />
+                      <span key={i} aria-hidden className="absolute top-[-2px] h-[14px] w-px bg-fg" style={{ left: `${r.width ? ((scale.at(ev.timeUs) - r.left) / r.width) * 100 : 0}%` }} />
                     ))}
                   </span>
                   <span
@@ -420,6 +457,15 @@ function Waterfall({
   );
 }
 
+const PAUSE = { sleep: [Moon, "Sleeps"], wait: [Radio, "Waits for an event"], call: [Workflow, "Waits for another run"] } as const;
+function PauseIcon({ kind }: { kind: string }) {
+  const [Icon, label] = PAUSE[kind as keyof typeof PAUSE];
+  return <Icon size={11} className="shrink-0 text-fg-subtle" aria-label={label} />;
+}
+
+/** The run that a step started, which has a trace of its own. */
+const childRun = (s: Span) => [s.attributes?.["kild.workflow.child.run.id"]].filter((id) => !!id) as string[];
+
 // ---------------------------------------------------------------- details
 
 function SpanDetails({ row, traceStartUs, selfUs, names, projectId, onClose }: { row: Row; traceStartUs: number; selfUs: number; names: Record<string, string>; projectId: string; onClose: () => void }) {
@@ -435,7 +481,7 @@ function SpanDetails({ row, traceStartUs, selfUs, names, projectId, onClose }: {
       animate={{ opacity: 1, x: 0 }}
       exit={reduce ? { opacity: 0 } : { opacity: 0, x: 24, transition: { duration: 0.14 } }}
       transition={spring}
-      className="absolute inset-y-0 right-0 z-10 flex w-[min(420px,45%)] flex-col border-l border-line bg-surface-2/95 shadow-float backdrop-blur-md"
+      className="absolute inset-y-0 right-0 z-10 flex w-[min(420px,45%)] max-[800px]:w-[88%] flex-col border-l border-line bg-surface-2/95 shadow-float backdrop-blur-md"
     >
       <div className="flex shrink-0 items-start gap-2 px-4 pt-3 pb-2">
         <div className="min-w-0 flex-1">
@@ -450,7 +496,7 @@ function SpanDetails({ row, traceStartUs, selfUs, names, projectId, onClose }: {
         <IconButton label="Close" shortcut={["esc"]} icon={X} size="icon-sm" onClick={onClose} />
       </div>
       <div className="grid shrink-0 grid-cols-3 gap-2 px-4 pb-3">
-        <Stat label="Duration" value={fmtUs(s.durationUs)} />
+        <Stat label={s.running ? "So far" : "Duration"} value={fmtUs(s.durationUs)} />
         <Stat label="Self time" value={fmtUs(selfUs)} />
         <Stat label="Starts at" value={`+${fmtUs(s.startUs - traceStartUs)}`} />
       </div>
@@ -464,6 +510,11 @@ function SpanDetails({ row, traceStartUs, selfUs, names, projectId, onClose }: {
         </output>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+        {childRun(s).map((id) => (
+          <Button key={id} size="xs" icon={PanelRightOpen} className="mb-3" onClick={() => openRun(projectId, id)}>
+            Open its run
+          </Button>
+        ))}
         <Section title="Ids">
           <KV k="span" v={s.spanId} />
           {s.parentSpanId && <KV k="parent" v={s.parentSpanId} note={row.orphan ? "missing from this trace" : undefined} />}

@@ -2,11 +2,12 @@
 // project's environments and service names, the environment picker, service
 // colours, compact log and trace lists.
 import { Link } from "@tanstack/react-router";
-import { CircleAlert, Waypoints } from "lucide-react";
+import { CircleAlert, Waypoints, Workflow } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useEnvironmentView, useProjects } from "@/api/queries";
 import type { Environment, Resource } from "@/api/types";
 import { lastLocation } from "@/app/last";
+import { router } from "@/app/router";
 import { mentionItem, traceMention } from "@/assistant/mention-menu";
 import { whole } from "@/data/ha/parts";
 import { cn } from "@/lib/cn";
@@ -53,6 +54,9 @@ export function EnvSelect({ envs, value, onChange, allowAll = true }: { envs: En
     />
   );
 }
+
+/** The run of a workflow that a trace shows. */
+export const openRun = (projectId: string, run: string) => void router.navigate({ to: "/p/$projectId/workflows", params: { projectId }, search: { run } });
 
 const hashOf = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7) >>> 0;
 
@@ -123,8 +127,9 @@ export function TraceRows({ items, projectId }: { items: TraceSummary[]; project
             params={{ projectId, traceId: t.traceId }}
             className="flex min-w-0 items-center gap-2 rounded-xs px-2 py-1 outline-none k-ring hover:bg-tint/[0.04]"
           >
-            <span className="size-1.5 shrink-0 rounded-full" style={{ background: color(t.service) }} />
+            {t.run ? <Workflow size={11} className="-mx-0.5 shrink-0 text-fg-subtle" aria-label="Workflow" /> : <span className="size-1.5 shrink-0 rounded-full" style={{ background: color(t.service) }} />}
             <span className="min-w-0 flex-1 truncate text-fg">{t.rootName}</span>
+            {t.run?.running && <span className="shrink-0 text-2xs text-fg-subtle">In progress</span>}
             {t.error && <CircleAlert size={12} className="shrink-0 text-danger" aria-label="Has errors" />}
             <span className="relative h-1 w-16 shrink-0 overflow-hidden rounded-full bg-tint/[0.06]">
               <span className={cn("absolute inset-y-0 left-0 rounded-full", t.error ? "bg-danger" : "bg-fg-subtle")} style={{ width: `${Math.max(3, (t.durationUs / max) * 100)}%` }} />

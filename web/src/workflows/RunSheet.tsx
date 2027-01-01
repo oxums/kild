@@ -1,6 +1,6 @@
 // One run in full, at ?run=<id>: where it is, what is in its way, its steps on
 // a time axis, and the one thing that helps now as the main button.
-import { ArrowRightToLine, Ban, CirclePause, CirclePlay, Play, RotateCcw, Workflow as FlowIcon } from "lucide-react";
+import { ArrowRightToLine, Ban, CirclePause, CirclePlay, Play, RotateCcw, Waypoints, Workflow as FlowIcon } from "lucide-react";
 import { AgentIcon } from "@/assistant/AgentIcon";
 import { useMemo, useState, type ReactNode } from "react";
 import { ApiError } from "@/api/api";
@@ -108,6 +108,11 @@ function Actions({ r, ui }: { r: WorkflowRunView; ui: FlowUi }) {
       <Button size="sm" variant="ghost" icon={AgentIcon} className="max-sm:hidden" onClick={() => ops.lookInto(ui.projectId, r)}>
         Look into it
       </Button>
+      {r.traceId && (
+        <Button size="sm" variant="ghost" icon={Waypoints} className="max-sm:hidden" onClick={() => ops.showTrace(ui.projectId, r.traceId!)}>
+          Trace
+        </Button>
+      )}
       <span className="min-w-0 flex-1 text-2xs text-pretty text-fg-subtle">{no}</span>
       {!no && (
         <>

@@ -28,7 +28,7 @@ import { Button } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
-import { alike, axisOf, barsOf, brief, errorLine, focusStep, isOver, left, oneLine, span, startedBy, stepSays, type Bar, type Scale } from "./logic";
+import { alike, axisOf, barsOf, brief, cutsMask, errorLine, focusStep, isOver, left, oneLine, span, startedBy, stepSays, type Bar, type Scale } from "./logic";
 import { stepMenu, type FlowUi } from "./menus";
 import * as ops from "./ops";
 import { StatusGlyph, StepGlyph } from "./parts";
@@ -106,12 +106,6 @@ export function Timeline({ r, now, ui }: { r: WorkflowRunView; now: number; ui: 
   );
 }
 
-/**
- * Shortened stretches are hatched in every row, so a gap is never taken for a short one. All of them are one mask that
- * every row shares: a run may have 500 pauses and 1000 rows, and an element for each would be half a million.
- */
-const cutsMask = (cuts: Scale["cuts"]) => (cuts.length ? `linear-gradient(90deg, ${cuts.map((c) => `#0000 ${pct(c.from)}, #000 ${pct(c.from)} ${pct(c.to)}, #0000 ${pct(c.to)}`).join(", ")})` : "linear-gradient(#0000, #0000)");
-const pct = (x: number) => `${+(x * 100).toFixed(3)}%`;
 /** Narrower than this, a stretch has no room for its length or for a pointer. */
 const NAMED = 0.055;
 

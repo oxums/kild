@@ -1,7 +1,7 @@
 // The workflows of a project: a card for each, with its last runs as squares,
 // what goes on now and a Run button. Below them the older versions of an app
 // that are kept because runs began in them.
-import { Play } from "lucide-react";
+import { ChartSpline, Play } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { Problem } from "@/data/parts";
@@ -11,7 +11,7 @@ import { ago } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
 import { Tick } from "@/queues/parts";
 import { Chip } from "@/team/parts";
-import { Button } from "@/ui/button";
+import { Button, IconButton } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
@@ -110,6 +110,7 @@ function Card({ w, now, ui, place }: { w: Workflow; now: number; ui: FlowUi; pla
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only keeps a click on the buttons inside from opening the runs */}
       <div className="flex items-start gap-1" onClick={(e) => e.stopPropagation()}>
         <MoreButton name={w.name} entries={() => flowMenu(w, ui)} className="size-6 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100" />
+        <IconButton label="Open in query" icon={ChartSpline} size="icon-sm" onClick={() => ops.openQuery(ui.projectId, w)} className="size-6 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden" />
         <Tip content={no} disabled={!no}>
           <span className="inline-flex">
             <Button size="xs" icon={Play} disabled={!!no} onClick={() => ui.askStart(w)}>

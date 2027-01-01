@@ -5,7 +5,7 @@
 // Several graphs (;, &, as, compare) are joined the way the server does it.
 import type { Diagnostic, QlResult, QueryAnswer, QueryInput, QueryWriteInput, SchemaView } from "@/gen/api/types.gen";
 import { normalize, QueryError, type QueryApi } from "./api";
-import { fmtEarlier, joinGraphs, readCompare, SOURCES, splitParts, tokenize } from "./lang";
+import { fmtEarlier, joinGraphs, readCompare, READY, SOURCES, splitParts, tokenize } from "./lang";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const STAGES = ["sum", "avg", "min", "max", "merge", "p50", "p75", "p90", "p95", "p99", "quantile", "count", "count_series", "rate", "cumsum", "to", "top", "bottom", "fill"];
@@ -28,7 +28,37 @@ const httpFields = [
   ["preview", "true for a request to a static site's deployment preview", false, true],
 ] as const;
 
+const label = (name: string, doc: string, values?: string[]) => ({ name, doc, numeric: false, label: true, values });
+const flowFields = [label("workflow", "The workflow, by the name it has in the code."), label("service", "The Kild service"), label("environment", "The environment")];
+const endFields = [...flowFields, label("deployment", "The version it ran in"), label("status", "How it ended", ["done", "failed", "cancelled"]), { name: "duration", doc: "From its start to its end", numeric: true, label: false, unit: "ms" }, label("error", "The first line of the error"), label("run_id", "The run")];
+const stepFields = [...endFields.slice(0, 4), label("step", "The step, by the name it has in the code."), label("kind", "run: code of the app", ["run", "sleep", "wait", "call", "start", "send"]), ...endFields.slice(4)];
+const FLOW_DOCS: Record<string, string> = {
+  running_workflows: "Runs an app is working on right now. Runs that sleep, wait, are paused or stopped are not among them.",
+  running_steps: "Steps an app is working on right now: code of a step that is running, not sleeps and waits.",
+  sleeping_workflows: "Runs that sleep and do nothing else.",
+  waiting_workflows: "Runs that wait for an event, for another run, for their turn, for their next try, or for an app that cannot be reached.",
+  paused_workflows: "Runs that a person paused, and all runs of an environment that is paused.",
+  stopped_workflows: "Runs that cannot go on until somebody decides, for example because their code has changed.",
+  runs: "Runs that were started, each once, when it started.",
+  ended_workflows: "Runs that ended: succeeded, failed and cancelled ones together.",
+  succeeded_workflows: "Runs that ended with a result.",
+  failed_workflows: "Runs that ended as failed.",
+  cancelled_workflows: "Runs that somebody, another run or the deletion of their service ended.",
+  steps: "Steps that ended, of every kind. Only code: steps{kind=run}.",
+  succeeded_steps: "Steps that ended with a result.",
+  failed_steps: "Steps that gave up after their last try. Failed tries before that are in retried_steps.",
+  retried_steps: "Failed tries that are followed by another one, each of them.",
+  workflow_duration: "How long runs took from their start to their end, with what they slept and waited.",
+  step_duration: "How long the code of a step took from its first try to its end, with the time between tries.",
+  workflow_delay: "How long runs waited before they began: for their turn, or for their app to start.",
+};
+const ready = Object.entries(READY).map(([name, kind]): NonNullable<SchemaView["ready"]>[number] => {
+  const ends = kind === "histogram" ? " | p95" : "";
+  return { name, group: "Workflows", kind, unit: kind === "histogram" ? "ms" : /step/.test(name) ? "steps" : "runs", doc: FLOW_DOCS[name]!, insert: name + ends, example: `${name} by workflow${ends}`, rollups: kind === "updown" ? ["max", "avg", "last"] : [], fields: kind === "updown" ? [...flowFields, ...(name === "running_steps" ? [stepFields[4]!] : [])] : /step/.test(name) ? stepFields : endFields };
+});
+
 export const mockSchema: SchemaView = {
+  ready,
   sources: [
     {
       name: "http",
@@ -43,6 +73,8 @@ export const mockSchema: SchemaView = {
     { name: "build_logs", doc: "Build output", custom: true, message: true, rollups: true, fields: [{ name: "service", doc: "The Kild service", numeric: false, label: true }] },
     { name: "spans", doc: "Spans of one trace", custom: true, message: false, rollups: false, fields: [{ name: "trace_id", doc: "The trace", numeric: false, label: false }] },
     { name: "traces", doc: "Traces, newest first", custom: true, message: false, rollups: false, fields: [{ name: "status", doc: "ok or error", numeric: false, label: false, values: ["ok", "error"] }] },
+    { name: "workflow_runs", doc: "Runs of workflows that are over, one row each, with how they ended.", custom: false, message: false, rollups: true, fields: endFields },
+    { name: "workflow_steps", doc: "Steps of workflows that are over, one row each.", custom: false, message: false, rollups: true, fields: stepFields },
     { name: "metric", doc: "A metric: built-in or one your services send over OTLP", custom: false, message: false, rollups: true, fields: [] },
   ],
   metrics: [
@@ -57,6 +89,8 @@ export const mockSchema: SchemaView = {
   units: ["ms", "s", "min", "h", "d", "B", "kB", "MB", "GB", "KiB", "MiB", "GiB", "%"],
   codes: [],
   examples: [
+    { title: "Failed runs by workflow", query: "failed_workflows by workflow" },
+    { title: "Share of workflow runs that fail", query: "(failed_workflows / ended_workflows) | to %" },
     { title: "CPU and memory of each service", query: "metric cpu | sum by service ; metric memory | sum by service" },
     { title: "Requests now and a day earlier", query: "http rollup count | rate | compare 1d" },
   ],
@@ -80,7 +114,7 @@ function checkOne(q: string, several: boolean): Diagnostic[] {
   const first = ts.find((t) => t.kind === "source" || t.kind === "ident");
   if (first && first.kind === "ident" && !ts.some((t) => t.kind === "source")) {
     const near = SOURCES.find((s) => s[0] === first.text[0]) ?? "http";
-    out.push(err("E_UNKNOWN_SOURCE", first.start, first.end, `there is no source ${first.text}`, "Start with http, logs, build_logs, spans, traces or metric <name>.", [{ label: `Use ${near}`, query: q.slice(0, first.start) + near + q.slice(first.end) }]));
+    out.push(err("E_UNKNOWN_SOURCE", first.start, first.end, `there is no source ${first.text}`, "Start with http, logs, build_logs, spans, traces, metric <name>, or a ready name such as failed_workflows.", [{ label: `Use ${near}`, query: q.slice(0, first.start) + near + q.slice(first.end) }]));
   }
   if (several && !ts.length) out.push(err("E_SYNTAX", 0, 1, "there is no query here", "Write a query, or remove the ; or & beside it."));
   if (/\bunreachable\b/.test(q)) return out; // fails when it runs: see run
@@ -106,6 +140,7 @@ function rng(seed: string) {
   };
 }
 
+const WORKFLOWS = ["sign-up", "import-orders", "nightly-report", "export-my-data"];
 const LO = (i: number) => Math.pow(10, i / 18);
 
 type Kind = QlResult["kind"];
@@ -176,8 +211,10 @@ function runOne(input: QueryInput) {
   const times = Array.from({ length: n }, (_, i) => s0 + i * step);
   const source = ts.find((t) => t.kind === "source")?.text ?? "http";
   const metric = /^\s*metric\s+(\w+)/.exec(q)?.[1];
-  const hasRollup = ts.some((t) => t.text === "rollup") || source === "metric";
-  const hist = ts.some((t) => t.kind === "fn" && t.text === "histogram");
+  const named = READY[source];
+  const flows = !!named || source.startsWith("workflow_");
+  const hasRollup = ts.some((t) => t.text === "rollup") || source === "metric" || !!named;
+  const hist = named === "histogram" || ts.some((t) => t.kind === "fn" && t.text === "histogram");
   const stageWords = ts.filter((t) => t.kind === "stage").map((t) => t.text);
   const extracted = stageWords.some((s) => /^p\d+$|^quantile$|^avg$|^max$|^min$/.test(s));
   const byIdx = ts.findIndex((t) => t.text === "by");
@@ -185,7 +222,13 @@ function runOne(input: QueryInput) {
   const steps2 = [{ what: (q.split("|")[0] ?? "").trim(), call: hist ? "LogStats" : source === "metric" ? "QueryMetrics" : "LogStats", native: source === "metric" ? "sum by (service) (avg_over_time(cpu{project=\"mock\"}[60000ms]))" : `project:="mock" stream:="http" | stats by (_time:${step}ms) ${hist ? 'histogram("attr.duration_ms")' : "count()"} as "r0"`, filter: "project=mock stream=http", stepMs: step, series: 1, tookMs: 4 }];
   const base = { kind: "counter" as const, startMs: start, endMs: end, stepMs: step, incompleteFromMs: input.whole ? undefined : Math.floor(Date.now() / step) * step, labels: by ? [by] : [], warnings: [], plan: { source: "raw" as const, steps: steps2, tookMs: 6 }, series: [] };
   if (!hasRollup) {
-    const rows = Array.from({ length: 40 }, (_, i) => {
+    const rows = Array.from({ length: 40 }, (_, i): NonNullable<QlResult["rows"]>[number] => {
+      if (flows) {
+        const workflow = WORKFLOWS[Math.floor(rng0() * WORKFLOWS.length)]!;
+        const failed = /failed/.test(q) || rng0() < 0.2;
+        const error = failed ? "ConnectionError: connect ECONNREFUSED 10.89.0.7:5432 (postgres.internal)" : "";
+        return { timeMs: end - i * 240_000, level: failed ? "error" : "info", message: failed ? `${workflow} failed: ${error}` : `${workflow} done`, labels: { service: "api" }, fields: { workflow, status: failed ? "failed" : "done", duration: String(Math.round(4000 + rng0() * 60_000)), error, run_id: `run_01jh2k8m4q9x${i}` } };
+      }
       const st = [200, 200, 200, 201, 304, 404, 500][Math.floor(rng0() * 7)]!;
       const d = Math.round(5 + rng0() ** 3 * 900);
       return { timeMs: end - i * 17_000, level: st >= 500 ? "error" : st >= 400 ? "warn" : "info", message: `GET /api/items/${i} ${st} ${d}ms`, labels: { service: "api" }, fields: { method: "GET", path: `/api/items/${i}`, http_status: String(st), http_status_class: `${String(st)[0]}xx`, total_duration: String(d) } };
@@ -210,19 +253,22 @@ function runOne(input: QueryInput) {
     const buckets = Array.from({ length: 80 }, (_, i) => ({ lo: LO(i - 18), hi: LO(i - 17) }));
     return normalize({ ...base, kind: "histogram", unit: "ms", buckets, heat, stats: { count: 12840, avg: 31.2, p50: 9.8, p90: 48, p99: 310, max: 2900, exact: true } });
   }
-  const groups = by === "http_status_class" ? ["2xx", "3xx", "4xx", "5xx"] : by ? ["api", "web", "worker"] : [""];
+  const few = named === "updown"; // how many at once: whole numbers, and none now and then
+  const groups = by === "workflow" ? WORKFLOWS : by === "step" ? ["send the welcome mail", "save the orders", "draw the charts", "(other)"] : by === "http_status_class" ? ["2xx", "3xx", "4xx", "5xx"] : by ? ["api", "web", "worker"] : [""];
   const rate = stageWords.includes("rate");
   const share = q.includes("/") && q.includes("to %");
   const series = groups.map((g, gi) => ({
     labels: by ? { [by]: g } : {},
     points: times.map((t, i) => {
       const scale = share ? 2.5 : metric === "cpu" ? 0.6 / (gi + 1) : source === "metric" ? 400 * 2 ** 20 / (gi + 1) : extracted ? 40 : (rate ? 4 : 120) / (gi + 1) ** 1.6;
+      if (few) return [t, Math.max(0, Math.round(3.4 / (gi + 1) + 2 * Math.sin(i / 9 + gi) + 2 * (rng0() - 0.5)))] as [number, number];
+      if (flows && !share && !extracted) return [t, Math.round(rng0() ** (/failed|cancelled/.test(source) ? 9 : 2) * 9)] as [number, number];
       if (metric === "memory_limit") return [t, 2 ** 30] as [number, number];
       return [t, Math.max(0, scale * (1 + 0.35 * Math.sin(i / 7 + gi) + 0.2 * (rng0() - 0.5)))] as [number, number];
     }),
   }));
-  const unit = share ? "%" : source === "metric" ? mockSchema.metrics?.find((m) => m.name === metric)?.unit : extracted ? "ms" : rate ? "req/s" : undefined;
-  return normalize({ ...base, kind: extracted || share ? "gauge" : "counter", unit, series });
+  const unit = share ? "%" : source === "metric" ? mockSchema.metrics?.find((m) => m.name === metric)?.unit : extracted ? "ms" : named ? ready.find((x) => x.name === source)!.unit : rate ? "req/s" : undefined;
+  return normalize({ ...base, kind: extracted || share ? "gauge" : few ? "updown" : "counter", unit, series });
 }
 
 // The spark button without a model: a few requests it understands, so the flow can be tried.
@@ -236,6 +282,10 @@ function write(input: QueryWriteInput): QueryAnswer {
     return { query, viz: "heatmap", kind: "histogram", explanation: "Ends in the histogram itself, so it draws as a heatmap." };
   }
   if (/p\d\d|latency|slow/.test(ask)) return { query: `http rollup histogram(total_duration) | ${/p\d\d/.exec(ask)?.[0] ?? "p95"}`, kind: "gauge", explanation: "Reads the percentile from the latency histogram." };
+  if (/workflow|\bruns?\b|\bsteps?\b/.test(ask)) {
+    const [query, what] = /fail/.test(ask) ? ["failed_workflows by workflow", "Runs that ended as failed, one line per workflow."] : /long|slow|p\d\d/.test(ask) ? ["step_duration by step | p95", "The time 95 of 100 steps stay under."] : ["running_workflows ; running_steps", "How many are in progress, over time."];
+    return { query, kind: "counter", explanation: what };
+  }
   if (/5xx|error/.test(ask)) return { query: cur.startsWith("http") && !cur.includes("{") ? cur.replace(/^http/, "http{http_status>=500}") : "http{http_status>=500} rollup count | rate", kind: "counter", explanation: "Keeps only responses with a 5xx status." };
   if (/service/.test(ask) && /rollup/.test(cur) && !/\bby\b/.test(head)) return { query: cur.replace(head, `${head} by service`), explanation: "Groups the rollup by service." };
   if (/cpu/.test(ask) && /memory|\bram\b/.test(ask)) return { query: 'metric cpu | sum as "CPU" ;\nmetric memory | sum as "Memory"', kind: "updown,updown", explanation: "CPU over memory: each keeps its own unit, on one time axis." };

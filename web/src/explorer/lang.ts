@@ -28,7 +28,28 @@ export interface Token {
   end: number;
 }
 
-export const SOURCES = ["http", "logs", "build_logs", "spans", "traces", "metric"];
+export const SOURCES = ["http", "logs", "build_logs", "spans", "traces", "metric", "workflow_runs", "workflow_steps"];
+/** Queries that have a name (D491) and what they give: failed_workflows by workflow needs no rollup. The server's list is core/telemetry/ql/ready.go. */
+export const READY: Record<string, "updown" | "counter" | "histogram"> = {
+  running_workflows: "updown",
+  running_steps: "updown",
+  sleeping_workflows: "updown",
+  waiting_workflows: "updown",
+  paused_workflows: "updown",
+  stopped_workflows: "updown",
+  runs: "counter",
+  ended_workflows: "counter",
+  succeeded_workflows: "counter",
+  failed_workflows: "counter",
+  cancelled_workflows: "counter",
+  steps: "counter",
+  succeeded_steps: "counter",
+  failed_steps: "counter",
+  retried_steps: "counter",
+  workflow_duration: "histogram",
+  step_duration: "histogram",
+  workflow_delay: "histogram",
+};
 const KEYWORDS = new Set(["rollup", "by", "over", "offset", "without", "per", "to", "as", "AND", "OR"]);
 const OPS = ["!=*", "=*", "=~", "!~", ":~", "!=", ">=", "<=", "=", ":", ">", "<"];
 
@@ -137,7 +158,7 @@ export function tokenize(q: string): Token[] {
       let kind: TokenKind = "ident";
       if (w.startsWith("@")) kind = "custom";
       else if (inFilter) kind = KEYWORDS.has(w) ? "keyword" : "field";
-      else if (expectSource && SOURCES.includes(w)) kind = "source";
+      else if (expectSource && (SOURCES.includes(w) || Object.hasOwn(READY, w))) kind = "source";
       else if (afterPipe) kind = "stage";
       else if (afterRollup) kind = "fn";
       else if (KEYWORDS.has(w)) kind = "keyword";
@@ -337,6 +358,8 @@ export interface Completion {
   caret?: number;
   /** Replaces the whole query (recent queries, examples). */
   whole?: boolean;
+  /** The heading it stands under while nothing is typed. */
+  group?: string;
   /** For the details panel. */
   signature?: string;
   doc?: string;
@@ -461,7 +484,8 @@ export function contextAt(q: string, caret: number): CompletionContext {
     const fn = group.find((t) => t.kind === "fn")?.text;
     const read = group.some((t) => t.kind === "stage" && EXTRACTS.test(t.text));
     const rated = group.some((t) => t.kind === "stage" && t.text === "rate");
-    return ctx("stage", { input: fn === "histogram" && !read ? "histogram" : (fn === "count" || fn === "sum") && !rated ? "counter" : "series" });
+    const gives = fn ?? { histogram: "histogram", counter: "count", updown: "" }[READY[group.findLast((t) => t.kind === "source")?.text ?? ""] ?? "updown"];
+    return ctx("stage", { input: gives === "histogram" && !read ? "histogram" : (gives === "count" || gives === "sum") && !rated ? "counter" : "series" });
   }
   const comparing = seg[0]?.kind === "stage" && seg[0].text === "compare";
   if (comparing && (prev.text === "compare" || prev.text === ",")) return ctx("duration", { stage: "compare" });
@@ -606,10 +630,24 @@ const KEYWORD_HELP: Record<string, [string, string, string]> = {
   "/": ["(query) / (query)", "Divides one query by another, point by point: a share, a comparison.", "((http{http_status>=500} rollup count) / (http rollup count)) | to %"],
 };
 
+/** A ready name as a suggestion. */
+export const readyItem = (x: NonNullable<QlSchema["ready"]>[number]): Completion => ({
+  label: x.name,
+  kind: "metric",
+  group: x.group,
+  detail: x.doc,
+  insert: x.insert,
+  signature: `${x.name}{filter} by label | stage`,
+  doc: x.doc,
+  example: x.example,
+});
+
 /** Suggestions for a context: everything that fits when nothing is typed, else what the typed letters match, best first. */
 export function complete(c: CompletionContext, schema: QlSchema | undefined, opts: CompleteOptions = {}): Completion[] {
   const src = schema?.sources?.find((s) => s.name === c.source);
-  const fieldOf = (name?: string) => src?.fields?.find((x) => x.name === name);
+  const named = schema?.ready?.find((x) => x.name === c.source);
+  const fields = (src ?? named)?.fields ?? [];
+  const fieldOf = (name?: string) => fields.find((x) => x.name === name);
   const fieldItem = (f: Field): Completion => ({
     label: f.name,
     kind: "field",
@@ -617,7 +655,7 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
     insert: f.name,
     signature: [f.name, f.numeric ? "number" : f.label ? "label" : "text", f.unit].filter(Boolean).join(" · "),
     doc: [f.doc, f.alias ? `The same as ${f.alias}.` : ""].filter(Boolean).join(" "),
-    example: src ? `${src.name}{${f.name}${f.numeric ? (f.unit === "ms" ? ">1s" : ">=500") : `=${f.values?.[0] ?? "…"}`}}` : undefined,
+    example: src ?? named ? `${c.source}{${f.name}${f.numeric ? (f.unit === "ms" ? ">1s" : ">=500") : `=${f.values?.[0] ?? "…"}`}}` : undefined,
   });
   const metricLabels = () => METRIC_LABELS.map(([label, doc, example]): Completion => ({ label, kind: "field", detail: doc, insert: label, signature: `${label} · label`, doc, example }));
   const kw = (label: string, insert = `${label} `, caret?: number): Completion => {
@@ -639,9 +677,10 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
         example: exampleOf(s.name),
       }));
       if (!items.length) items = SOURCES.map((s) => ({ label: s, kind: "source" as const, insert: s }));
+      items = [...(schema?.ready ?? []).map(readyItem), ...items.map((it) => ({ ...it, group: "Sources" }))];
       if (c.whole) {
-        const recent = (opts.history ?? []).slice(0, opts.recentMax ?? 5).map((h): Completion => ({ label: h, kind: "recent", detail: "recent", insert: h, whole: true, signature: h, doc: "A query you ran before." }));
-        const examples = (schema?.examples ?? []).filter((e) => !recent.some((r) => r.label === e.query)).map((e): Completion => ({ label: e.query, kind: "example", detail: e.title, insert: e.query, whole: true, signature: e.query, doc: e.title }));
+        const recent = (opts.history ?? []).slice(0, opts.recentMax ?? 5).map((h): Completion => ({ label: h, kind: "recent", insert: h, whole: true, group: "Recent", signature: h, doc: "A query you ran before." }));
+        const examples = (schema?.examples ?? []).filter((e) => !recent.some((r) => r.label === e.query)).map((e): Completion => ({ label: e.query, kind: "example", detail: e.title, insert: e.query, whole: true, group: "Examples", signature: e.query, doc: e.title }));
         items = [...recent, ...items, ...examples];
       }
       break;
@@ -669,11 +708,11 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
       });
       break;
     case "arg":
-      items = (src?.fields ?? []).filter((f) => f.numeric || c.fn === "count_distinct").map(fieldItem);
+      items = fields.filter((f) => f.numeric || c.fn === "count_distinct").map(fieldItem);
       if (src?.custom) items.push(custom);
       break;
     case "field":
-      items = c.source === "metric" ? metricLabels() : (src?.fields ?? []).map(fieldItem);
+      items = c.source === "metric" ? metricLabels() : fields.map(fieldItem);
       if (src?.custom) items.push(custom);
       // a source's options (http{include_previews}, D310): a bare word beside the terms
       for (const o of src?.options ?? []) items.push({ label: o.name, kind: "keyword", insert: `${o.name} `, detail: o.doc, signature: `${src!.name}{${o.name} …}`, doc: o.doc, example: o.example });
@@ -686,8 +725,8 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
       break;
     }
     case "label":
-      items = (src?.fields ?? []).filter((f) => f.label).map(fieldItem);
-      if (c.source === "metric" || !src) items = metricLabels();
+      items = fields.filter((f) => f.label).map(fieldItem);
+      if (c.source === "metric" || !(src ?? named)) items = metricLabels();
       break;
     case "value": {
       const f = fieldOf(c.field);
@@ -710,7 +749,9 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
     case "keyword": {
       const used = c.used ?? [];
       const names =
-        c.after === "end"
+        named && (c.after === "source" || c.after === "filter" || c.after === "rollup")
+          ? [...(c.after === "source" && !used.length ? ["{"] : []), ...["by", "over", "offset", ...(named.rollups.length && !used.length ? ["rollup"] : []), "|"].filter((k) => !used.includes(k))]
+          : c.after === "end"
           ? used.includes("as") ? [] : ["as"]
           : c.after === "group"
           ? ["|", "/"]
@@ -794,7 +835,7 @@ export interface Chip {
   query: string;
 }
 
-const STARTS_QUERY = new RegExp(`^(?:\\(|--|(?:${SOURCES.join("|")})\\b)`);
+const STARTS_QUERY = new RegExp(`^(?:\\(|--|(?:${[...SOURCES, ...Object.keys(READY)].join("|")})\\b)`);
 
 /**
  * Reads ui.query.chips: "Title: query; Title: query". A query may hold a ;
@@ -827,6 +868,8 @@ export function fmtStep(ms: number): string {
 // shortcut: guesses from the text instead of asking the server for the result kind; the dashboard save still validates it.
 export function guessViz(text: string): "rows" | "heatmap" | "line" {
   const q = splitParts(text)[0]?.text ?? "";
+  const named = READY[tokenize(q).find((t) => t.kind === "source")?.text.toLowerCase() ?? ""];
+  if (named) return named === "histogram" && !/\||\brollup\b/.test(q) ? "heatmap" : "line";
   if (!/\brollup\b|\bmetric\s/.test(q)) return "rows";
   if (/\bhistogram\s*\(/.test(q) && !/\|\s*(p\d+|avg|count|sum|min|max|quantile)\b/.test(q)) return "heatmap";
   return "line";

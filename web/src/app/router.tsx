@@ -505,6 +505,8 @@ export interface TracesSearch {
   /** Minimum span duration, ms. */
   min?: number;
   errors?: boolean;
+  /** Only runs of this workflow; "*": of any. */
+  workflow?: string;
   range?: "15m" | "1h" | "6h" | "24h" | "7d";
 }
 const TRACE_RANGES = ["15m", "1h", "6h", "24h", "7d"];
@@ -519,6 +521,7 @@ export const tracesRoute = createRoute({
     q: str(s.q),
     min: num(s.min),
     errors: s.errors === true || s.errors === "true" || s.errors === 1 ? true : undefined,
+    workflow: str(s.workflow),
     range: TRACE_RANGES.includes(s.range as string) ? (s.range as TracesSearch["range"]) : undefined,
   }),
   component: lazyRouteComponent(() => import("@/traces/TracesPage"), "TracesPage"),

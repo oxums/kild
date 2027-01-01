@@ -110,7 +110,7 @@ export function NodesPage() {
           <BuildOffer nodes={list?.nodes} />
           {!list && <MeshPlaceholder />}
           {list && connected! > 1 && <Mesh list={list} now={now} page={page} path={search.path} onClosePath={() => set({})} />}
-          <ul className="grid gap-3 md:grid-cols-2" aria-label="Nodes" aria-busy={!list}>
+          <ul key={list ? "nodes" : "wait"} className="grid gap-3 md:grid-cols-2" aria-label="Nodes" aria-busy={!list}>
             {list ? (
               <AnimatePresence initial={false} mode="popLayout">
                 {list.nodes.map((n) => (

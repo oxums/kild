@@ -79,10 +79,10 @@ export function ComponentsScreen() {
           </Button>
         </div>
       </header>
-      <RevokedComponents />
+      {!isPending && <RevokedComponents />}
       <AddComponentDialog component={adding} onClose={() => setAdding(undefined)} onPick={(c) => setAdding(c, c === "")} />
       {isPending ? (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-4 pt-5">
+        <div key="wait" className="grid grid-cols-2 gap-x-3 gap-y-4 pt-5">
           {Array.from({ length: 8 }, (_, i) => (
             <Skeleton key={i} className="h-10 rounded-lg" />
           ))}

@@ -522,6 +522,7 @@ const STARTS = [
   "/p/prj_example/dashboards", "/p/prj_example/e/env_prod/sandboxes", "/p/prj_example/e/env_prod?sel=res_web&tab=settings", "/p/prj_example/automations", "/tokens", "/templates", "/p/prj_example/e/env_staging?sel=res_pg&tab=settings",
   "/p/prj_sidequest/e/env_sq", "/settings/cache", "/p/prj_example/monitors", "/audit", "/p/prj_example/e/env_prod/coding", "/team", "/p/prj_example/traces", "/doctor", "/p/prj_example/webhooks", "/settings/mcp", "/p/prj_example/e/env_staging?sel=res_pg&tab=files",
   "/p/prj_example/devboxes", "/flags", "/components/browse", "/p/prj_example/egress", "/notifications", "/capacity", "/settings/instances", "/p/prj_example/certificates", "/settings/updates", "/?mockState=signedout", "/p/prj_example/e/env_prod?sel=bkt_media", "/p/prj_example/e/env_prod?sel=res_vm_old",
+  "/p/prj_sidequest/e/env_edge?sel=res_hook&tab=code", "/p/prj_sidequest/e/env_edge?sel=res_flags", "/p/prj_sidequest/e/env_edge?sel=res_jobs", "/p/prj_sidequest/e/env_edge?sel=res_docs", "/p/prj_example/e/env_prod?sel=res_web&tab=analytics", "/p/prj_example/workflows", "/p/prj_example/e/env_staging?sel=res_api&tab=workflows",
 ];
 const pages = new Map<string, number>();
 /** With --coverage yes: the blocks of code that ran, and the folder of every one that the browser loaded. */

@@ -118,6 +118,7 @@ export function seed(now = Date.now()): MockState {
     { id: "env_prod", projectId: "prj_example", name: "production", protected: true, headRevision: 12, createdAt: iso(20 * day) },
     { id: "env_staging", projectId: "prj_example", name: "staging", protected: false, headRevision: 7, createdAt: iso(12 * day) },
     { id: "env_sq", projectId: "prj_sidequest", name: "production", protected: false, headRevision: 3, createdAt: iso(9 * day) },
+    { id: "env_edge", projectId: "prj_sidequest", name: "edge", protected: false, headRevision: 2, createdAt: iso(4 * day) },
   ];
 
   const svc = ({ config: own, ...r }: Partial<Resource> & Pick<Resource, "id" | "environmentId" | "kind" | "name" | "icon" | "internalHost" | "position">): Resource => ({
@@ -235,6 +236,24 @@ export function seed(now = Date.now()): MockState {
         status: { state: "crashed", deploymentId: "dep_pumpkin_1", message: ILLEGAL, since: iso(12 * min) },
       }),
     ],
+    // One of each kind that runs without a container of its own.
+    env_edge: [
+      svc({
+        id: "res_hook", environmentId: "env_edge", kind: "function", name: "resize", icon: { kind: "lucide", value: "square-function" }, internalHost: "", position: { x: 0, y: 0 }, config: {},
+        status: { state: "active", deploymentId: "dep_hook_1", since: iso(day) },
+      }),
+      svc({
+        id: "res_flags", environmentId: "env_edge", kind: "kv", name: "flags", icon: { kind: "lucide", value: "key-round" }, internalHost: "", position: { x: 380, y: 0 }, config: {},
+      }),
+      svc({
+        id: "res_jobs", environmentId: "env_edge", kind: "queue", name: "jobs", icon: { kind: "lucide", value: "list-ordered" }, internalHost: "", position: { x: 0, y: 240 }, config: {},
+      }),
+      svc({
+        id: "res_docs", environmentId: "env_edge", kind: "static", name: "docs", icon: { kind: "lucide", value: "book-open" }, internalHost: "", position: { x: 380, y: 240 },
+        source: { repo: "github.com/example/docs-astro", branch: "main" }, url: "https://docs.example.com", config: { ...defaultsOf(staticSchema), repo: "github.com/example/docs-astro", branch: "main" },
+        status: { state: "active", deploymentId: "dep_docs_2", since: iso(3 * hour) },
+      }),
+    ],
   };
 
   seedFiles(resources);
@@ -285,6 +304,9 @@ export function seed(now = Date.now()): MockState {
       message: 'Build failed: process "/bin/sh -c apt-get install -y ffmpeg ca-certificates" did not complete successfully: exit code: 100. An old build cache can cause this: apt looks for packages that are no longer there' }, 51 * min, 33),
     dep({ id: "dep_digest_1", environmentId: "env_sq", resourceId: "res_digest", state: "active", title: "feat: Daily digest job", finishedAt: iso(day) }, day, 18),
     ...vmDeployments(dep, iso),
+    dep({ id: "dep_docs_2", environmentId: "env_edge", resourceId: "res_docs", state: "active", title: "docs: Add the quickstart", finishedAt: iso(3 * hour) }, 3 * hour, 20),
+    dep({ id: "dep_docs_1", environmentId: "env_edge", resourceId: "res_docs", state: "removed", title: "docs: First pages", finishedAt: iso(4 * day) }, 4 * day, 24),
+    dep({ id: "dep_hook_1", environmentId: "env_edge", resourceId: "res_hook", state: "active", title: "Revision 1", finishedAt: iso(day) }, day),
     dep({ id: "dep_bot_0", environmentId: "env_sq", resourceId: "res_bot", state: "failed", revision: 1, title: "feat: Bundle the emoji set", finishedAt: iso(3 * day),
       message: 'process "/bin/sh -c npm run build" did not complete successfully: exit code: 137. The build ran out of memory, and the kernel ended one of its processes. It may have 2 GiB (builder.limits.memory). Raise it, for example to 4 GiB with kild config set builder.limits.memory 4294967296, or make the build use less, such as with fewer parallel jobs' }, 3 * day + 2 * min, 95),
     dep({ id: "dep_mc_1", environmentId: "env_sq", resourceId: "res_mc", state: "active", title: "Deploy itzg/minecraft-server:latest", message: `Starting: ${STARTING}`, finishedAt: iso(40_000) }, 2 * min),
@@ -413,7 +435,7 @@ export function seed(now = Date.now()): MockState {
       env_prod: [v("SENTRY_DSN", "https://4f1c@o12.ingest.sentry.io/77"), v("LOG_FORMAT", "json"), v("STRIPE_WEBHOOK_SECRET", undefined, { sealed: true })],
       env_staging: [v("SENTRY_DSN", "https://4f1c@o12.ingest.sentry.io/78"), v("FEATURE_FLAGS", "beta,new-billing")],
     },
-    changesets: { env_prod: null, env_staging: null, env_sq: null },
+    changesets: { env_prod: null, env_staging: null, env_sq: null, env_edge: null },
     otherDrafts: { env_prod: [graceDraft] },
     deployments,
     components,

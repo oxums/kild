@@ -18,7 +18,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -51,21 +50,22 @@ type Folder struct {
 	Pick func(root fs.FS, want wanted) (picker, error)
 	Want func(name string, lock []byte) []string
 	// Unit is how many directories deep a package is. Of a folder over its limits whole
-	// packages are kept, or a tool takes half of one for all of it. 0: each file is one.
-	Unit int
+	// packages are kept, or a tool takes half of one for all of it. 0: each file is one,
+	// but for the directories that Whole names.
+	Unit  int
+	Whole string
 	// Mixed: the project's own may lie among what was fetched and cannot be told from it,
-	// so no other project ever reads the folder. mine are lockfiles that say so.
+	// so no other project ever reads the folder.
 	Mixed bool
-	mine  *regexp.Regexp
 	// Own: made from the project's code, so it is kept for one service alone, and no
 	// other project ever reads it. Over its limits it is not kept at all.
 	Own bool
-	// Compiled: of dependencies, by the compiler and with the libraries of the image, so
-	// it is kept apart by the recipe of the build as well.
+	// Compiled: something in it was made by the compiler and with the libraries of the
+	// image, so it is kept for one service and recipe, and only when nothing in it is of
+	// another one: no tool sees that a library changed.
 	Compiled bool
 	// Exact: the tool does not see that it was compiled for other versions or settings.
-	// Only an archive of the same lockfiles is unpacked, and only of a folder that had
-	// nothing of others in it one is made. Pair: with the folder next to it or not at all.
+	// Only an archive of the same lockfiles is unpacked. Pair: with the folder next to it or not at all.
 	Exact, Pair bool
 	// Locks are the files that say what is in it, when they are not the tool's.
 	Locks []string
@@ -88,12 +88,12 @@ var Tools = []Tool{
 	{ID: "npm", Locks: []string{"package-lock.json", "npm-shrinkwrap.json"}, Line: "RUN --mount=type=cache,target=/root/.npm npm ci",
 		Folders: []Folder{{ID: "npm", Env: "npm_config_cache", At: []string{".npm"}, Keep: []string{"_cacache"}, Pick: pickNpm}}},
 	{ID: "pnpm", Locks: []string{"pnpm-lock.yaml"}, Line: "RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile",
-		Folders: []Folder{{ID: "pnpm", At: []string{".local/share/pnpm/store", "pnpm/store", ".pnpm-store"}, Keep: []string{"v*"}, Skip: []string{"projects"}, Check: []string{"v*/index"}, Pick: pickPnpm, Mixed: true}}},
+		Folders: []Folder{{ID: "pnpm", At: []string{".local/share/pnpm/store", "pnpm/store", ".pnpm-store"}, Keep: []string{"v*"}, Skip: []string{"projects"}, Check: []string{"v*/index"}, Pick: pickPnpm, Mixed: true, Compiled: true}}},
 	{ID: "yarn", Locks: []string{"yarn.lock"}, Line: "RUN --mount=type=cache,target=/usr/local/share/.cache/yarn yarn install --frozen-lockfile",
 		Folders: []Folder{{ID: "yarn", Env: "YARN_CACHE_FOLDER", At: []string{".cache/yarn", "usr/local/share/.cache/yarn"}, Keep: []string{"v*"}, Check: []string{".yarn-metadata.json"}, Local: yarnLocal, Unit: 2},
 			{ID: "yarn-berry", At: []string{".yarn/berry/cache", ".yarn/cache"}, Keep: []string{"*.zip"}, Pick: pickBerry}}},
 	{ID: "bun", Locks: []string{"bun.lock", "bun.lockb"}, Line: "RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile",
-		Folders: []Folder{{ID: "bun", Env: "BUN_INSTALL_CACHE_DIR", At: []string{".bun/install/cache"}, Skip: []string{"*.git", "@G@*", "@GH@*", "@T@*"}, Check: []string{"*.npm"}, Unit: 1}}}, // clones, and what is of git or a tarball
+		Folders: []Folder{{ID: "bun", Env: "BUN_INSTALL_CACHE_DIR", At: []string{".bun/install/cache"}, Check: []string{"*.npm"}, Pick: pickBun, Unit: 1}}},
 	{ID: "deno", Locks: []string{"deno.lock"}, Line: "RUN --mount=type=cache,target=/root/.cache/deno deno task build",
 		Folders: []Folder{{ID: "deno", Env: "DENO_DIR", At: []string{".cache/deno", "deno-dir"}, Keep: []string{"npm", "remote", "deps"}, Check: []string{"registry.json", "remote/*", "deps/*"}, Unit: 3}}},
 	{ID: "next", Locks: jsLocks, Line: "RUN --mount=type=cache,target=/app/.next/cache npm run build",
@@ -106,24 +106,24 @@ var Tools = []Tool{
 			{ID: "git", Env: "CARGO_HOME/git", At: []string{".cargo/git", "cargo/git"}, Keep: []string{"db"}, Skip: []string{"FETCH_HEAD"}, Check: []string{"config"}, Unit: 2, Mixed: true}, // it names the address, with a login in it
 			{ID: "target", Env: "CARGO_TARGET_DIR", At: []string{"target"}, Project: true, Keep: []string{"*/.fingerprint", "*/build", "*/deps", "*/*/.fingerprint", "*/*/build", "*/*/deps"}, Pick: pickCargo, Want: wantCargo, Own: true, Compiled: true}}},
 	{ID: "uv", Locks: []string{"uv.lock", "requirements*.txt"}, Line: "RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --link-mode=copy",
-		Folders: []Folder{{ID: "uv", Env: "UV_CACHE_DIR", At: []string{".cache/uv", "uv-cache"}, Keep: []string{"archive-v*", "wheels-v*/pypi", "wheels-v*/index", "simple-v*", "sdists-v*/pypi", "sdists-v*/index"},
+		Folders: []Folder{{ID: "uv", Env: "UV_CACHE_DIR", At: []string{".cache/uv", "uv-cache"}, Keep: []string{"archive-v*", "wheels-v*/pypi", "wheels-v*/index", "simple-v*"}, // not sdists-v*: a wheel built here fits this image alone, and its name does not say so
 			Check: []string{"*.http", "*.rev", "*.msgpack", "*.rkyv"}, Pick: pickUv, Unit: 2}}},
 	{ID: "pip", Locks: []string{"requirements*.txt", "pyproject.toml"}, Line: "RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt",
-		Folders: []Folder{{ID: "pip", Env: "PIP_CACHE_DIR", At: []string{".cache/pip", "pip-cache"}, Keep: []string{"http*"}, Check: []string{"*"}}}},
+		Folders: []Folder{{ID: "pip", Env: "PIP_CACHE_DIR", At: []string{".cache/pip", "pip-cache"}, Keep: []string{"http*"}, Check: []string{"*"}, Pick: pickPip}}},
 	{ID: "poetry", Locks: []string{"poetry.lock"}, Line: "RUN --mount=type=cache,target=/root/.cache/pypoetry poetry install --only main",
 		Folders: []Folder{{ID: "poetry", Env: "POETRY_CACHE_DIR", At: []string{".cache/pypoetry"}, Keep: []string{"artifacts", "cache/repositories"}, Check: []string{"*"}, Pick: pickPoetry, Want: wantPoetry}}},
 	{ID: "gradle", Locks: []string{"*.gradle", "*.gradle.kts", "gradle.lockfile", "libs.versions.toml", "gradle-wrapper.properties"}, Line: "RUN --mount=type=cache,target=/root/.gradle ./gradlew build",
-		Folders: []Folder{{ID: "gradle", Env: "GRADLE_USER_HOME", At: []string{".gradle"}, Keep: []string{"caches/modules-*", "wrapper/dists"}, Skip: []string{"*.lock"}, Check: []string{"caches/modules-*/metadata-*"}},
+		Folders: []Folder{{ID: "gradle", Env: "GRADLE_USER_HOME", At: []string{".gradle"}, Keep: []string{"caches/modules-*", "wrapper/dists"}, Skip: []string{"*.lock"}, Check: []string{"caches/modules-*/metadata-*"}, Whole: "wrapper/dists/*/*"},
 			{ID: "gradle-caches", At: []string{".gradle/caches"}, Keep: []string{"modules-*"}, Skip: []string{"*.lock"}, Check: []string{"modules-*/metadata-*"}}}},
 	{ID: "maven", Locks: []string{"pom.xml", "deps.edn", "project.clj"}, Line: "RUN --mount=type=cache,target=/root/.m2/repository mvn package",
-		Folders: []Folder{{ID: "maven", At: []string{".m2/repository"}, Skip: mavenSkip, Check: mavenCheck, Local: mavenLocal, mine: mavenMine},
-			{ID: "maven-home", At: []string{".m2"}, Keep: []string{"repository"}, Skip: mavenSkip, Check: mavenCheck, Local: mavenLocal, mine: mavenMine}}},
+		Folders: []Folder{{ID: "maven", At: []string{".m2/repository"}, Skip: mavenSkip, Check: mavenCheck, Pick: pickMaven, Want: wantMaven},
+			{ID: "maven-home", At: []string{".m2"}, Keep: []string{"repository"}, Skip: mavenSkip, Check: mavenCheck, Pick: pickMaven, Want: wantMaven}}},
 	{ID: "sbt", Locks: []string{"build.sbt", "build.properties", "plugins.sbt"}, Line: "RUN --mount=type=cache,target=/root/.cache/coursier sbt stage",
 		Folders: []Folder{{ID: "coursier", Env: "COURSIER_CACHE/..", At: []string{".cache/coursier"}, Keep: []string{"v1/http*"}, Skip: []string{"*%40*", "*@*"}}, // a folder of an address with a login
 			{ID: "ivy", At: []string{".ivy2"}, Keep: []string{"cache"}, Check: []string{"*.properties"}, Mixed: true}}},
 	{ID: "go", Locks: []string{"go.sum"}, Line: "RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go build -o /app .",
 		Folders: []Folder{{ID: "mod", Env: "GOMODCACHE", At: []string{"go/pkg/mod"}, Keep: []string{"cache/download"}, Check: []string{"*.info"}},
-			{ID: "go-build", Env: "GOCACHE", At: []string{".cache/go-build"}, Own: true}}},
+			{ID: "go-build", Env: "GOCACHE", At: []string{".cache/go-build"}, Own: true, Compiled: true} /* cgo: Go does not see another C library */}},
 	{ID: "nuget", Locks: []string{"packages.lock.json", "*.csproj", "*.fsproj", "Directory.Packages.props"}, Line: "RUN --mount=type=cache,target=/root/.nuget/packages dotnet publish -c Release -o /app",
 		Folders: []Folder{{ID: "nuget", Env: "NUGET_PACKAGES", At: []string{".nuget/packages"}, Check: []string{".nupkg.metadata"}, Local: nugetLocal, Unit: 2}}},
 	{ID: "composer", Locks: []string{"composer.lock"}, Line: "RUN --mount=type=cache,target=/tmp/cache composer install --no-dev",
@@ -134,8 +134,8 @@ var Tools = []Tool{
 	{ID: "hex", Locks: []string{"mix.lock"}, Line: "RUN --mount=type=cache,target=/root/.hex/packages --mount=type=cache,target=/app/deps --mount=type=cache,target=/app/_build mix do deps.get --only prod + release --path /app/rel",
 		Folders: []Folder{{ID: "hex-packages", At: []string{".hex/packages", ".cache/hex/packages"}},
 			{ID: "hex", Env: "HEX_HOME", At: []string{".hex", ".cache/hex"}, Keep: []string{"packages"}},
-			{ID: "deps", At: []string{"deps"}, Project: true, Pick: pickMixDeps, Want: wantPairs(mixHex), Locks: mixLocks, Own: true, Compiled: true, Exact: true, Pair: true},
-			{ID: "build", At: []string{"_build"}, Project: true, Keep: []string{"*/lib/*"}, Pick: pickMixBuild, Want: wantPairs(mixHex), Locks: mixLocks, Link: mixLink, Own: true, Compiled: true, Exact: true, Pair: true}}},
+			{ID: "deps", At: []string{"deps"}, Project: true, Pick: pickMixDeps, Want: wantMix, Locks: mixLocks, Own: true, Compiled: true, Exact: true, Pair: true},
+			{ID: "build", At: []string{"_build"}, Project: true, Keep: []string{"*/lib/*"}, Pick: pickMixBuild, Want: wantMix, Locks: mixLocks, Link: mixLink, Own: true, Compiled: true, Exact: true, Pair: true}}},
 	{ID: "rebar3", Locks: []string{"rebar.lock"}, Line: "RUN --mount=type=cache,target=/root/.cache/rebar3 --mount=type=cache,target=/app/_build rebar3 as prod release -o /app/rel",
 		Folders: []Folder{{ID: "rebar3", At: []string{".cache/rebar3"}, Keep: []string{"hex"}},
 			{ID: "build", At: []string{"_build"}, Project: true, Keep: []string{"default/lib/*"}, Pick: pickRebar, Want: wantPairs(rebarPkg), Locks: []string{"rebar.lock", "rebar.config", "rebar.config.script"}, Own: true, Compiled: true, Exact: true}}},
@@ -144,40 +144,11 @@ var Tools = []Tool{
 }
 
 // mixLocks: a dependency is compiled with the settings of the project too, and Mix does
-// not see that one changed. config/runtime.exs is read when the program starts.
-var mixLocks = []string{"mix.lock", "mix.exs", "config/*.exs", "!config/runtime.exs"}
-
-// mavenMine: a repository in a folder is the project's own, and Maven writes only its name.
-var mavenMine = regexp.MustCompile(`<url>\s*(file:|\$\{(project\.)?basedir)`)
+// not see that one changed. config.exs can import any other script. config/runtime.exs is
+// read when the program starts.
+var mixLocks = []string{"mix.lock", "*.exs", "!*_test.exs", "!test_helper.exs", "!migrations/*.exs", "!.*.exs", "!config/runtime.exs"}
 
 var mavenSkip, mavenCheck = []string{"maven-metadata-local.xml"}, []string{"*.lastUpdated", "*.properties", "_remote.repositories"}
-
-// mavenLocal: Maven writes where each file came from in _remote.repositories, with
-// nothing after ">" for one that `mvn install` made. Gradle's publishToMavenLocal
-// writes no such file.
-func mavenLocal(root fs.FS, dir string) bool {
-	es, err := fs.ReadDir(root, dir)
-	if err != nil {
-		return false
-	}
-	artifact := false
-	for _, e := range es {
-		artifact = artifact || e.Type().IsRegular() && slices.Contains([]string{".pom", ".jar", ".module"}, path.Ext(e.Name()))
-	}
-	if !artifact {
-		return false
-	}
-	b, err := readSmall(root, path.Join(dir, "_remote.repositories"))
-	if err != nil {
-		return true
-	}
-	for _, l := range strings.Fields(string(b)) {
-		if strings.HasSuffix(l, ">=") {
-			return true
-		}
-	}
-	return false
-}
 
 // nugetLocal: a package from a folder and not from a feed.
 func nugetLocal(root fs.FS, dir string) bool {
@@ -301,8 +272,6 @@ const mostSource, mostLock = 100_000, 32 << 20
 type Lock struct {
 	Hash string   // NoLock: there are none
 	Want []string // what Pick needs of them
-	// Mixed: they name what is the project's own, which cannot be told from the rest.
-	Mixed bool
 }
 
 const mostWant = 200_000
@@ -363,7 +332,6 @@ func Locks(dir string) map[string]Lock {
 					if f.Want != nil && len(l.Want) < mostWant {
 						l.Want = append(l.Want, f.Want(p, text)...)
 					}
-					l.Mixed = l.Mixed || f.mine != nil && f.mine.Match(text)
 					out[id] = l
 				}
 			}
@@ -412,6 +380,9 @@ type Whose struct {
 	Recipe string // what says how it is built: a Dockerfile, a plan
 }
 
+// Apart says whether the folder is kept for one service alone.
+func (f Folder) Apart() bool { return f.Own || f.Compiled }
+
 // Key names an archive: group is what an older one may stand in for, and the last
 // part says which versions are in it.
 func Key(f Folder, w Whose, lock Lock) (group, exact string) {
@@ -423,7 +394,7 @@ func Key(f Folder, w Whose, lock Lock) (group, exact string) {
 	if f.Exact { // no older one may
 		own += "\n" + exact
 	}
-	if f.Own {
+	if f.Apart() {
 		group += "/" + short(own)
 	} else if exact == NoLock { // "none" of two projects has nothing in common
 		exact += "-" + short(own)

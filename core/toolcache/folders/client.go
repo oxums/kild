@@ -25,10 +25,6 @@ const SecretRef = "toolcache"
 // KeyHeader says which archive an answer is: the exact one or an older one.
 const KeyHeader = "X-Kild-Cache-Key"
 
-// MixedHeader says that the folder has what is the project's own in it: the archive is
-// not for other projects, nor theirs for it.
-const MixedHeader = "X-Kild-Cache-Mixed"
-
 // OlderHeader asks for the newest archive of the group when the exact one is missing.
 const OlderHeader = "X-Kild-Cache-Older"
 
@@ -38,7 +34,6 @@ type Client struct {
 	Base  string // up to and with /v1/cache/
 	Token string
 	HTTP  *http.Client // nil: http.DefaultClient
-	Mixed bool         // MixedHeader
 }
 
 // Found is an archive the gateway has.
@@ -58,9 +53,6 @@ func (c Client) do(ctx context.Context, method, tool, group, key string, body io
 	}
 	if older {
 		r.Header.Set(OlderHeader, "1")
-	}
-	if c.Mixed {
-		r.Header.Set(MixedHeader, "1")
 	}
 	if body != nil {
 		r.ContentLength = size

@@ -258,10 +258,10 @@ func serveFolder(rq *request) {
 	t, _ := folders.Lookup(rq.tool.ID)
 	f, ok := t.Folder(parts[0])
 	n := 3
-	if f.Own { // made from a project's code
+	if f.Apart() {
 		n = 4
 	}
-	if f.Own || f.Mixed || rq.r.Header.Get(folders.MixedHeader) != "" { // it stays there, whoever asks
+	if f.Apart() || f.Mixed { // it stays there, whoever asks
 		rq.merges = false
 	}
 	exact := parts[len(parts)-1]

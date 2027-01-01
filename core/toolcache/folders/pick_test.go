@@ -2,6 +2,8 @@ package folders
 
 import (
 	"bytes"
+	"crypto/sha1" //nolint:gosec // as Composer does
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -172,44 +174,104 @@ func TestKeysOfCompiled(t *testing.T) {
 		t.Error("an older archive of Cargo's is not taken, or a setting for running counts")
 	}
 	write(t, dir, map[string]string{"config/config.exs": "2"})
-	if key("hex", "build", "FROM elixir") == mix {
-		t.Error("a dependency compiled with other settings is taken")
+	other := key("hex", "build", "FROM elixir")
+	write(t, dir, map[string]string{"test/a_test.exs": "1", "priv/repo/migrations/1.exs": "1"})
+	if other == mix || key("hex", "build", "FROM elixir") != other {
+		t.Error("a dependency compiled with other settings is taken, or a test counts")
+	}
+	if write(t, dir, map[string]string{"config/envs/prod.exs": "1"}); key("hex", "build", "FROM elixir") == other {
+		t.Error("an imported setting does not count")
+	}
+	for _, f := range [][2]string{{"go", "go-build"}, {"pnpm", "pnpm"}} {
+		if key(f[0], f[1], "FROM alpine") == key(f[0], f[1], "FROM debian") {
+			t.Errorf("%s: what was compiled for one image is taken for another", f[1])
+		}
 	}
 }
 
-// uv keeps what it built from the project's own code among the wheels it fetched.
+// uv keeps what it built from the project's own code among the wheels it fetched, and
+// what it built for this image: linux_x86_64 says nothing of the C library.
 func TestUvOwnWheelsStayOut(t *testing.T) {
 	same(t, trip(t, "/root/.cache/uv", nil, map[string]string{"archive-v0/good/six.py": "", "archive-v0/built/b.py": "", "archive-v0/own/a.py": "own", "archive-v0/folder/c.py": "own",
 		"sdists-v9/path/x/r/own.whl": "own", "wheels-v5/index/hash/c/c.rev": "", "wheels-v5/index/good/d/d.http": ""},
 		map[string]string{"wheels-v5/pypi/six/six-1": "/root/.cache/uv/archive-v0/good", "sdists-v9/pypi/b/1/r/b-1": "/root/.cache/uv/archive-v0/built", "sdists-v9/path/x/r/own-1": "/root/.cache/uv/archive-v0/own",
 			"wheels-v5/index/hash/c/c-1": "/root/.cache/uv/archive-v0/folder"}),
-		"archive-v0/good/six.py", "archive-v0/built/b.py", "wheels-v5/index/good/d/d.http", "wheels-v5/pypi/six/six-1", "sdists-v9/pypi/b/1/r/b-1")
+		"archive-v0/good/six.py", "wheels-v5/index/good/d/d.http", "wheels-v5/pypi/six/six-1")
 }
 
 // The project's own in the folders of the other tools: a tarball, a clone, a folder.
 func TestOwnDownloadsStayOut(t *testing.T) {
 	yarn := func(remote string) string { return `{"manifest":{},"remote":` + remote + `}` }
 	same(t, trip(t, "/usr/local/share/.cache/yarn", nil, map[string]string{
-		"v6/npm-a-1/node_modules/@s/a/.yarn-metadata.json": yarn(`{"type":"tarball","reference":"https://registry.yarnpkg.com/@s/a/-/a-1.tgz"}`), "v6/npm-a-1/node_modules/@s/a/a.js": "",
+		"v6/npm-a-1/node_modules/@s/a/.yarn-metadata.json": yarn(`{"type":"tarball","reference":"https://registry.yarnpkg.com/@s/a/-/a-1.0.0.tgz"}`), "v6/npm-a-1/node_modules/@s/a/a.js": "",
 		"v6/npm-b-1/node_modules/b/.yarn-metadata.json": yarn(`{"type":"copy","reference":"/src/b"}`), "v6/npm-b-1/node_modules/b/b.js": "own",
 		"v6/npm-c-1/node_modules/c/.yarn-metadata.json": yarn(`{"type":"tarball","reference":"./c.tgz"}`), "v6/npm-d-1/node_modules/d/.yarn-metadata.json": yarn(`{"type":"tarball","reference":"https://codeload.github.com/own/d/tar.gz/0a"}`),
-		"v6/npm-e-1/node_modules/e/e.js": "nobody knows",
+		"v6/npm-e-1/node_modules/e/e.js": "nobody knows", "v6/npm-f-1/node_modules/f/.yarn-metadata.json": yarn(`{"type":"tarball","reference":"https://git.own.example/team/f/-/archive/v1.2.0/f-v1.2.0.tar.gz"}`),
 	}, nil), "v6/npm-a-1/node_modules/@s/a/.yarn-metadata.json", "v6/npm-a-1/node_modules/@s/a/a.js")
 	same(t, trip(t, "/root/.npm", nil, map[string]string{
-		"_cacache/index-v5/a": npmEntry("pacote:tarball:file:/src/own.tgz", "0a0b0c"), "_cacache/content-v2/sha512/0a/0b/0c": "own",
-		"_cacache/index-v5/b": npmEntry("make-fetch-happen:request-cache:https://registry.npmjs.org/b", "010203"), "_cacache/content-v2/sha512/01/02/03": "",
-	}, nil), "_cacache/index-v5/b", "_cacache/content-v2/sha512/01/02/03")
+		"_cacache/index-v5/a": npmEntry("pacote:tarball:file:/src/own.tgz", "0a0b0c", ""), "_cacache/content-v2/sha512/0a/0b/0c": "own",
+		"_cacache/index-v5/b": npmEntry("make-fetch-happen:request-cache:https://registry.npmjs.org/b", "010203", "application/json"), "_cacache/content-v2/sha512/01/02/03": "",
+		"_cacache/index-v5/c": npmEntry("make-fetch-happen:request-cache:https://registry.npmjs.org/@s/c/-/c-1.0.0-rc.1.tgz", "010204", "application/octet-stream"), "_cacache/content-v2/sha512/01/02/04": "",
+		"_cacache/index-v5/d": npmEntry("make-fetch-happen:request-cache:https://codeload.github.com/own/d/tar.gz/0a1b", "010205", "application/x-gzip"), "_cacache/content-v2/sha512/01/02/05": "own",
+		"_cacache/index-v5/e": npmEntry("make-fetch-happen:request-cache:https://files.own.example/e-1.0.0.tgz", "010206", "application/octet-stream"), "_cacache/content-v2/sha512/01/02/06": "own",
+	}, nil), "_cacache/index-v5/b", "_cacache/content-v2/sha512/01/02/03", "_cacache/index-v5/c", "_cacache/content-v2/sha512/01/02/04")
 	same(t, trip(t, "/root/.cache/pypoetry", map[string]string{"poetry.lock": "[[package]]\nname = \"six\"\nfiles = [\n    {file = \"six-1.whl\", hash = \"sha256:0\"},\n]\n\n[[package]]\nname = \"own\"\nfiles = [\n    {file = \"own-1.whl\", hash = \"sha256:0\"},\n]\n\n[package.source]\ntype = \"file\"\nurl = \"own-1.whl\"\n"},
 		map[string]string{"artifacts/a/six-1.whl": "", "artifacts/b/own-1.whl": "own", "artifacts/c/other.whl": "nobody knows"}, nil), "artifacts/a/six-1.whl")
 	same(t, trip(t, "/tmp/cache", map[string]string{"composer.lock": `{"packages":[{"name":"psr/log","notification-url":"https://packagist.org/downloads/","dist":{"type":"zip","url":"https://api.github.com/x"}},{"name":"own/lib","dist":{"type":"zip","url":"https://api.github.com/y"}}]}`},
-		map[string]string{"files/psr/log/a.zip": "", "files/own/lib/b.zip": "own"}, nil), "files/psr/log/a.zip")
+		map[string]string{"files/psr/log/" + sum("https://api.github.com/x") + ".zip": "", "files/psr/log/" + sum("https://api.github.com/fork") + ".zip": "own", "files/own/lib/" + sum("https://api.github.com/y") + ".zip": "own"}, nil),
+		"files/psr/log/"+sum("https://api.github.com/x")+".zip")
 	same(t, trip(t, "/usr/local/bundle/cache", map[string]string{"Gemfile.lock": "PATH\n  remote: lib\n  specs:\n    own (1.0)\n\nGEM\n  remote: https://gems.example.com/\n  specs:\n    private (1.0)\n\nGEM\n  remote: https://rubygems.org/\n  specs:\n    rack (3.1.8)\n      x (1)\n"},
 		map[string]string{"rack-3.1.8.gem": "", "own-1.0.gem": "own", "private-1.0.gem": "private"}, nil), "rack-3.1.8.gem")
-	dir := t.TempDir()
-	write(t, dir, map[string]string{"pom.xml": "<repositories><repository><id>lib</id><url>file://${project.basedir}/lib</url></repository></repositories>"})
-	if !Locks(dir)["maven/maven"].Mixed {
-		t.Error("a repository in the project is taken for one on the internet")
+	repo := func(id, url string) string {
+		return "<repository>\n<id>" + id + "</id>\n<url>" + url + "</url></repository>"
 	}
+	same(t, trip(t, "/root/.m2/repository", map[string]string{"pom.xml": "<repositories>" + repo("lib", "${project.baseUri}lib") + repo("spring", "https://repo.spring.io/milestone") + "</repositories>"}, map[string]string{
+		"a/a/1/a-1.jar": "", "a/a/1/_remote.repositories": "#NOTE\na-1.jar>central=\na-1.pom>central=\n", "b/b/1/b-1.jar": "", "b/b/1/_remote.repositories": "b-1.jar>spring=\n",
+		"own/c/1/c-1.jar": "own", "own/c/1/_remote.repositories": "c-1.jar>lib=\n", "own/d/1/d-1.jar": "own", "own/d/1/_remote.repositories": "d-1.jar>project=\n", "own/c/maven-metadata-lib.xml": "own",
+	}, nil), "a/a/1/a-1.jar", "a/a/1/_remote.repositories", "b/b/1/b-1.jar", "b/b/1/_remote.repositories")
+}
+
+func sum(s string) string { h := sha1.Sum([]byte(s)); return hex.EncodeToString(h[:]) } //nolint:gosec // as Composer does
+
+// Cargo.lock calls a crate in vendor/ one of the registry, and its code is the project's.
+func TestVendoredCratesStayOut(t *testing.T) {
+	const h1, h2, h3 = "0000000000000001", "0000000000000002", "0000000000000003"
+	same(t, trip(t, "/app/target", map[string]string{"Cargo.lock": cargoLock}, map[string]string{
+		"release/.fingerprint/serde-" + h1 + "/x": "own", "release/deps/libserde-" + h1 + ".rlib": "own", "release/deps/serde-" + h1 + ".d": "/app/target/release/deps/libserde-" + h1 + ".rlib: vendor/serde/src/lib.rs\n\nvendor/serde/src/lib.rs:\n",
+		"release/.fingerprint/serde-" + h2 + "/run": "own", "release/build/serde-" + h2 + "/output": "own",
+		"release/.fingerprint/ring-" + h3 + "/x": "", "release/deps/ring-" + h3 + ".d": "/app/target/release/deps/libring-" + h3 + ".rlib: /usr/local/cargo/git/checkouts/ring-0a/0a1b/src/lib.rs /app/target/release/build/ring-" + h3 + "/out/gen.rs\n\n# env-dep:OUT_DIR=/x\n",
+		"debug/build/serde/" + h1 + "/out/serde.d": "libserde.rlib: /app/vendor/serde/src/lib.rs", "debug/build/serde/" + h2 + "/out/output": "own",
+	}, nil), "release/.fingerprint/ring-"+h3+"/x", "release/deps/ring-"+h3+".d")
+}
+
+// A package from Hex that was compiled with one of the project's own is as old as that one.
+func TestMixCompiledWithOwn(t *testing.T) {
+	app := `{application,x,[{modules,[]},{vsn,"1.0.0"}]}.`
+	lock := map[string]string{"mix.exs": "", "mix.lock": `%{
+  "a": {:hex, :a, "1.0.0", "b9", [:mix], [{:b, "~> 1.0", [hex: :b, repo: "hexpm", optional: false]}, {:unused, ">= 0.0.0", [hex: :unused, repo: "hexpm", optional: true]}], "hexpm", "c5"},
+  "b": {:hex, :b, "1.0.0", "b9", [:mix], [{:own, "~> 1.0", [hex: :own, repo: "hexpm", optional: true]}], "hexpm", "c5"},
+  "c": {:hex, :c, "1.0.0", "b9", [:mix], [{:unused, ">= 0.0.0", [hex: :unused, repo: "hexpm", optional: true]}], "hexpm", "c5"},
+}`}
+	all := map[string]string{"dev/lib/a/ebin/a.app": app, "dev/lib/b/ebin/b.app": app, "dev/lib/c/ebin/c.app": app}
+	same(t, trip(t, "/app/_build", lock, all, nil), "dev/lib/a/ebin/a.app", "dev/lib/b/ebin/b.app", "dev/lib/c/ebin/c.app")
+	all["dev/lib/own/ebin/own.app"] = app
+	same(t, trip(t, "/app/_build", lock, all, nil), "dev/lib/c/ebin/c.app")
+}
+
+// Gradle's wrapper looks for a file next to a distribution and not for what is in it.
+func TestWholeWrapper(t *testing.T) {
+	dir, to := t.TempDir(), t.TempDir()
+	write(t, dir, map[string]string{"wrapper/dists/gradle-8/h/gradle.zip.ok": "", "wrapper/dists/gradle-8/h/lib/core.jar": strings.Repeat("0", 50), "wrapper/dists/gradle-9/h/gradle.zip.ok": "", "wrapper/dists/gradle-9/h/lib/core.jar": strings.Repeat("0", 200), "caches/modules-2/a.jar": "1"})
+	gradle, _ := Lookup("gradle")
+	l := Limits{Bytes: 100, Files: 100}
+	var b bytes.Buffer
+	if _, err := Pack(&b, dir, "/root/.gradle", gradle.Folders[0], nil, l); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Unpack(&b, to, gradle.Folders[0], l, false); err != nil {
+		t.Fatal(err)
+	}
+	same(t, files(t, to), "caches/modules-2/a.jar", "wrapper/dists/gradle-8/h/gradle.zip.ok", "wrapper/dists/gradle-8/h/lib/core.jar")
 }
 
 // A word in a file name is no login, and a database goes with what SQLite has next to it.
@@ -315,10 +377,10 @@ func TestOpenFolders(t *testing.T) {
 	if err := os.Chmod(dir, 0o777); err != nil { //nolint:gosec // the case
 		t.Fatal(err)
 	}
-	if n, err := Heal(dir); n != 2 || err != nil {
+	if n, err := Heal(dir, false); n != 2 || err != nil {
 		t.Error(n, err)
 	}
-	if n, err := Heal(dir); n != 0 || err != nil {
+	if n, err := Heal(dir, false); n != 0 || err != nil {
 		t.Error("again", n, err)
 	}
 }

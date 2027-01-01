@@ -323,15 +323,14 @@ func TestOlderArchives(t *testing.T) {
 // What cannot be told from the project's own, or has it in it, no other project reads.
 func TestMixedFoldersStayWithTheProject(t *testing.T) {
 	s := testService(t, nil, true)
-	for path, mixed := range map[string]string{"pnpm/_folders/pnpm/amd64/a": "", "cargo/_folders/git/amd64/a": "", "maven/_folders/maven/amd64/a": "1"} {
-		hdr := map[string]string{folders.MixedHeader: mixed}
-		if w := do(t, s, req{method: "PUT", path: "/v1/cache/" + path, token: tok(s, merged("p1", nil)), body: "own", hdr: hdr}); w.Code != http.StatusCreated {
+	for _, path := range []string{"pnpm/_folders/pnpm/amd64/own/a", "cargo/_folders/git/amd64/a", "go/_folders/go-build/amd64/own/a"} {
+		if w := do(t, s, req{method: "PUT", path: "/v1/cache/" + path, token: tok(s, merged("p1", nil)), body: "own"}); w.Code != http.StatusCreated {
 			t.Fatal(w.Code, w.Body)
 		}
 		if got := get(t, s, tok(s, merged("p2", nil)), "/v1/cache/"+path); got != "" {
 			t.Errorf("%s: another project reads %q", path, got)
 		}
-		if w := do(t, s, req{method: "GET", path: "/v1/cache/" + path, token: tok(s, merged("p1", nil)), hdr: hdr}); w.Body.String() != "own" {
+		if w := do(t, s, req{method: "GET", path: "/v1/cache/" + path, token: tok(s, merged("p1", nil))}); w.Body.String() != "own" {
 			t.Errorf("%s: its own project reads %q", path, w.Body)
 		}
 	}

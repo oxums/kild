@@ -24,9 +24,9 @@ import (
 var lim = Limits{Bytes: 1 << 20, Files: 1000}
 
 // npmEntry is a line of npm's index. sum is the hex of the content's hash.
-func npmEntry(key, sum string) string {
+func npmEntry(key, sum, kind string) string {
 	b, _ := hex.DecodeString(sum)
-	return "\n0a1b\t" + `{"key":"` + key + `","integrity":"sha512-` + base64.StdEncoding.EncodeToString(b) + `","size":1}`
+	return "\n0a1b\t" + `{"key":"` + key + `","integrity":"sha512-` + base64.StdEncoding.EncodeToString(b) + `","size":1,"metadata":{"resHeaders":{"content-type":"` + kind + `"}}}`
 }
 
 func write(t *testing.T, dir string, files map[string]string) {
@@ -71,14 +71,14 @@ func TestTableRoundTrip(t *testing.T) {
 		{"/opt/pnpm/store", "pnpm", "pnpm", []string{"v10/files/00/aa"}, []string{".npmrc", "v10/projects/x"}, nil},
 		{"/usr/local/share/.cache/yarn", "yarn", "yarn", []string{"v6/npm-a/node_modules/a/.yarn-metadata.json", "v6/npm-a/node_modules/a/package.json"}, []string{".yarnrc"}, nil},
 		{"/app/.yarn/cache", "yarn", "yarn-berry", []string{"a-npm-1.0.0-0123456789-8.zip", "@s-b-npm-2.0.0-rc.1-0123456789-abcdef0123.zip"}, []string{".yarnrc.yml", "own-file-0123456789-abcdef0123.zip", "a-patch-0123456789-8.zip", "own-https-0123456789-8.zip"}, nil},
-		{"/root/.bun/install/cache", "bun", "bun", []string{"left-pad@1.0.0/index.js"}, []string{"0a1b.git/config", "@GH@own-lib-0a1b@@@1/index.js", "@T@0a1b@@@1/index.js"}, nil},
+		{"/root/.bun/install/cache", "bun", "bun", []string{"left-pad@1.0.0@@@1/index.js", "@s/b@2.0.0-rc.1@@@1/links/@t@/x.git/a.js", "0a1b.npm"}, []string{"0a1b.git/config", "@GH@own-lib-0a1b@@@1/index.js", "@T@0a1b@@@1/index.js", "@t@/0a.pile", "left-pad@1.0.0@@@1_patch_hash=0a/index.js", "@s/b@1.0.0_patch_hash=0a/index.js", "links/own@1.0.0/index.js"}, nil},
 		{"/deno-dir", "deno", "deno", []string{"npm/registry.npmjs.org/a/1/x.js", "remote/https/deno.land/aa"}, []string{"gen/file/app/main.js", "location_data/x"}, nil},
 		{"/app/.next/cache", "next", "next", []string{"webpack/client/0.pack", "swc/x"}, nil, nil},
 		{"node_modules/.cache", "webpack", "webpack", []string{"default-development/0.pack", "babel-loader/x.json"}, nil, nil},
 		{"/root/.cargo/registry", "cargo", "registry", []string{"index/index.crates.io-1/.cache/se/rd/serde", "cache/index.crates.io-1/serde-1.crate"}, []string{"credentials.toml", "src/index.crates.io-1/serde-1/lib.rs", "index/own-1/.git/FETCH_HEAD", "cache/-0a1b/own-1.crate"}, nil},
 		{"/usr/local/cargo/git", "cargo", "git", []string{"db/dep-1/HEAD"}, []string{"db/dep-1/FETCH_HEAD", "credentials.toml"}, nil},
-		{"/opt/uv-cache", "uv", "uv", []string{"wheels-v8/pypi/a/a.http", "sdists-v11/pypi/b/1/w.whl"}, []string{"archive-v0/own/a.py", "wheels-v8/url/x/a.http", "wheels-v8/index/folder/a/a.rev", "sdists-v11/path/private/x", "git-v2/db/x/FETCH_HEAD", "environments-v2/x"}, nil},
-		{"/opt/pip-cache", "pip", "pip", []string{"http-v2/a/b/x", "http-v2/a/b/x.body"}, []string{"pip.conf", "wheels/aa/own.whl"}, nil},
+		{"/opt/uv-cache", "uv", "uv", []string{"wheels-v8/pypi/a/a.http"}, []string{"sdists-v11/pypi/b/1/r/b-1-cp312-cp312-linux_x86_64.whl", "archive-v0/own/a.py", "wheels-v8/url/x/a.http", "wheels-v8/index/folder/a/a.rev", "sdists-v11/path/private/x", "git-v2/db/x/FETCH_HEAD", "environments-v2/x"}, nil},
+		{"/opt/pip-cache", "pip", "pip", []string{"http-v2/a/b/x", "http-v2/a/b/x.body"}, []string{"pip.conf", "wheels/aa/own.whl", "http-v2/a/c/own", "http-v2/a/c/own.body"}, nil},
 		{"/root/.cache/pypoetry", "poetry", "poetry", []string{"artifacts/aa/x.whl", "cache/repositories/PyPI/_http/x"}, []string{"auth.toml", "virtualenvs/app/bin/python", "artifacts/bb/own.whl"}, []string{"x.whl"}},
 		{"/root/.gradle", "gradle", "gradle", []string{"caches/modules-2/files-2.1/a/a.jar", "wrapper/dists/gradle-9/x"}, []string{"gradle.properties", "init.d/evil.gradle", "caches/modules-2/modules-2.lock"}, nil},
 		{"/root/.gradle/caches", "gradle", "gradle-caches", []string{"modules-2/files-2.1/a/a.jar"}, []string{"build-cache-1/x"}, nil},
@@ -89,7 +89,7 @@ func TestTableRoundTrip(t *testing.T) {
 		{"/go/pkg/mod", "go", "mod", []string{"cache/download/golang.org/x/@v/v1.zip"}, []string{"cache/vcs/aa/config", "golang.org/x@v1/x.go"}, nil},
 		{"/root/.cache/go-build", "go", "go-build", []string{"00/aa-a"}, nil, nil},
 		{"/root/.nuget/packages", "nuget", "nuget", []string{"newtonsoft.json/13/.nupkg.metadata", "newtonsoft.json/13/x.nupkg"}, nil, nil},
-		{"/tmp/cache", "composer", "composer", []string{"files/a/b/x.zip", "repo/https---repo.packagist.org/p.json"}, []string{"auth.json", "vcs/x/config", "files/own/b/x.zip", "repo/github.com/own/b/x"}, []string{"a/b"}},
+		{"/tmp/cache", "composer", "composer", []string{"files/a/b/0a.zip", "repo/https---repo.packagist.org/p.json"}, []string{"auth.json", "vcs/x/config", "files/a/b/0b.zip", "files/own/b/0a.zip", "repo/github.com/own/b/x"}, []string{"a/b/0a"}},
 		{"/usr/local/bundle/cache", "bundler", "gem-home", []string{"rack-3.gem"}, []string{"config", "own-1.gem"}, []string{"rack-3.gem"}},
 		{"/root/.bundle/cache", "bundler", "gems", []string{"gems/rubygems.org.443.x/rack-3.gem"}, []string{"config", "gems/gem.example.com.TOKEN.443.x/own-1.gem"}, nil},
 		{"/root/.hex", "hex", "hex", []string{"packages/hexpm/jason-1.tar"}, []string{"hex.config"}, nil},
@@ -110,11 +110,13 @@ func TestTableRoundTrip(t *testing.T) {
 				case "_remote.repositories":
 					all[k] = "a-1.jar>central="
 				case ".yarn-metadata.json":
-					all[k] = `{"remote":{"type":"tarball","reference":"https://registry.yarnpkg.com/a/-/a-1.tgz"}}`
+					all[k] = `{"remote":{"type":"tarball","reference":"https://registry.yarnpkg.com/a/-/a-1.0.0.tgz"}}`
 				case ".nupkg.metadata":
 					all[k] = `{"source":"https://api.nuget.org/v3/index.json"}`
+				case "x":
+					all[k] = `cc=4,{"headers":{"X-PyPI-Last-Serial":"1"}}`
 				case "aa":
-					all[k] = npmEntry("make-fetch-happen:request-cache:https://registry.npmjs.org/a", "010203")
+					all[k] = npmEntry("make-fetch-happen:request-cache:https://registry.npmjs.org/a", "010203", "application/vnd.npm.install-v1+json")
 				}
 			}
 			for _, k := range c.out {
@@ -153,18 +155,18 @@ func TestLoginsStayOut(t *testing.T) {
 		login, good map[string]string
 		want        []string
 	}{
-		{"/root/.npm", map[string]string{"_cacache/index-v5/a": npmEntry("make-fetch-happen:request-cache:https://a", "0a0b0c") + `{"authorization":"Bearer x"}`, "_cacache/content-v2/sha512/0a/0b/0c": "private", "_cacache/index-v5/b": npmEntry("make-fetch-happen:request-cache:"+address, "0a0b0d")},
-			map[string]string{"_cacache/index-v5/c": npmEntry("make-fetch-happen:request-cache:https://registry.npmjs.org/@scope/a", "010203"), "_cacache/content-v2/sha512/01/02/03": example}, nil},
-		{"/usr/local/share/.cache/yarn", map[string]string{"v6/a/node_modules/a/.yarn-metadata.json": `{"remote":{"type":"tarball","reference":"https://a/-/a.tgz","resolved":"` + address + `"}}`},
-			map[string]string{"v6/a/node_modules/a/README.md": example, "v6/b/node_modules/b/.yarn-metadata.json": `{"repository":"git+ssh://git@github.com/a/b.git","remote":{"type":"tarball","reference":"https://a/-/b.tgz"}}`}, nil},
+		{"/root/.npm", map[string]string{"_cacache/index-v5/a": npmEntry("make-fetch-happen:request-cache:https://a", "0a0b0c", "application/json") + `{"authorization":"Bearer x"}`, "_cacache/content-v2/sha512/0a/0b/0c": "private", "_cacache/index-v5/b": npmEntry("make-fetch-happen:request-cache:"+address, "0a0b0d", "application/json")},
+			map[string]string{"_cacache/index-v5/c": npmEntry("make-fetch-happen:request-cache:https://registry.npmjs.org/@scope/a", "010203", "application/json"), "_cacache/content-v2/sha512/01/02/03": example}, nil},
+		{"/usr/local/share/.cache/yarn", map[string]string{"v6/a/node_modules/a/.yarn-metadata.json": `{"remote":{"type":"tarball","reference":"https://a/a/-/a-1.0.0.tgz","resolved":"` + address + `"}}`},
+			map[string]string{"v6/a/node_modules/a/README.md": example, "v6/b/node_modules/b/.yarn-metadata.json": `{"repository":"git+ssh://git@github.com/a/b.git","remote":{"type":"tarball","reference":"https://a/b/-/b-1.0.0.tgz"}}`}, nil},
 		{"/root/.cache/uv", map[string]string{"simple-v16/index/a/b.rkyv": "\x00authorization\x00Basic eDp5", "wheels-v5/index/a/b.http": "\x93" + address},
-			map[string]string{"simple-v16/pypi/c.rkyv": "\x00accept", "sdists-v9/pypi/a/1/utils.py": example}, nil},
-		{"/root/.cache/pip", map[string]string{"http/a": long + "\xa4vary\x81\xadAuthorization\xa9Basic eDp5", "http-v2/b": strings.Repeat("x", 64<<10-7) + address},
-			map[string]string{"http-v2/c": "cc=4,\x82", "http-v2/c.body": long}, nil},
+			map[string]string{"simple-v16/pypi/c.rkyv": "\x00accept", "wheels-v5/pypi/a/utils.py": example}, nil},
+		{"/root/.cache/pip", map[string]string{"http/a": long + "X-PyPI-Last-Serial\xa4vary\x81\xadAuthorization\xa9Basic eDp5", "http-v2/b": "x-pypi-last-serial" + strings.Repeat("x", 64<<10-25) + address},
+			map[string]string{"http-v2/c": "cc=4,\x82x-pypi-file-version", "http-v2/c.body": long}, nil},
 		{"/root/.cache/pypoetry", map[string]string{"cache/repositories/own/_http/a": long + "Authorization: Basic eDp5"}, map[string]string{"artifacts/a/b.whl": "PK"}, []string{"b.whl"}},
 		{"/root/.nuget/packages", map[string]string{"a/1/.nupkg.metadata": `{"source":"` + address + `"}`}, map[string]string{"a/1/a.nupkg": "PK", "b/1/.nupkg.metadata": `{"source":"https://api.nuget.org/v3/index.json"}`}, nil},
 		{"/root/.m2/repository", map[string]string{"a/b/1/b-1.jar.lastUpdated": strings.ReplaceAll(address, ":", `\:`) + " " + address}, map[string]string{"a/b/1/b-1.pom": example, "a/b/1/_remote.repositories": "b-1.pom>central="}, nil},
-		{"/tmp/cache", map[string]string{"repo/https---x/p.json": `{"url":"` + strings.ReplaceAll(address, "/", `\/`) + `"}`}, map[string]string{"files/a/b/c.zip": "PK"}, []string{"a/b"}},
+		{"/tmp/cache", map[string]string{"repo/https---x/p.json": `{"url":"` + strings.ReplaceAll(address, "/", `\/`) + `"}`}, map[string]string{"files/a/b/0c.zip": "PK"}, []string{"a/b/0c"}},
 	} {
 		tool, f, _ := Find(c.target, nil)
 		from, to := t.TempDir(), t.TempDir()
@@ -416,7 +418,7 @@ func TestLocks(t *testing.T) {
 
 func TestJob(t *testing.T) {
 	in, out, mounts, again := t.TempDir(), filepath.Join(t.TempDir(), "out"), t.TempDir(), t.TempDir()
-	write(t, mounts, map[string]string{"0/_cacache/index-v5/a": npmEntry("make-fetch-happen:request-cache:https://a", "010203"), "1/HEAD": "empty for hex"})
+	write(t, mounts, map[string]string{"0/_cacache/index-v5/a": npmEntry("make-fetch-happen:request-cache:https://a", "010203", "application/json"), "1/HEAD": "empty for hex"})
 	job := Job{Save: true, Limits: lim, Folders: []Mount{{Dir: filepath.Join(mounts, "0"), Tool: "npm", Folder: "npm", At: "/root/.npm"}, {Dir: filepath.Join(mounts, "1"), Tool: "hex", Folder: "hex", At: "/root/.hex"}, {Tool: "nix"}}}
 	if err := WriteJob(in, job); err != nil {
 		t.Fatal(err)

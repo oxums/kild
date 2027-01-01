@@ -197,6 +197,11 @@ func (f Folder) newest(all []listed, lim Limits) (out []listed) {
 		if f.Unit > 0 && len(parts) >= f.Unit {
 			return strings.Join(parts[:f.Unit], "/")
 		}
+		if n := strings.Count(f.Whole, "/") + 1; f.Whole != "" && len(parts) >= n {
+			if u := strings.Join(parts[:n], "/"); glob1(f.Whole, u) {
+				return u
+			}
+		}
 		if e.IsDir() {
 			return ""
 		}
@@ -246,6 +251,8 @@ func (f Folder) newest(all []listed, lim Limits) (out []listed) {
 	}
 	return out
 }
+
+func glob1(pattern, name string) bool { ok, _ := path.Match(pattern, name); return ok }
 
 // longestLogin is how far a login in an address is looked for. Tokens that are signed
 // (a registry's JWT) have some thousand characters.
@@ -618,9 +625,10 @@ func (g giver) attrs(root *os.Root, it item) error {
 	return root.Chmod(it.name, g.bits(it.mode))
 }
 
-// Heal gives everything in dir its owner, and says how much had another: a build that
-// may not write in its own folder fails again and again, whoever filled it.
-func Heal(dir string) (healed uint64, err error) {
+// Heal gives everything in dir its owner (own), or opens it to whom dir is open, and says
+// how much was not so: a build that may not write in its own folder fails again and
+// again, whoever filled it.
+func Heal(dir string, own bool) (healed uint64, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return 0, err
@@ -640,7 +648,7 @@ func Heal(dir string) (healed uint64, err error) {
 		}
 		uid, gid := owner(info)
 		mode := info.Mode().Perm()
-		other := uid != g.uid || gid != g.gid
+		other := own && (uid != g.uid || gid != g.gid)
 		closed := info.Mode().Type() != fs.ModeSymlink && g.bits(mode) != mode
 		if !other && !closed {
 			return nil

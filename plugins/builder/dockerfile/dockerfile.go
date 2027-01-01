@@ -235,11 +235,26 @@ func Parse(text string) *builderv1.Plan {
 	return p
 }
 
-// recipe is the Dockerfile with the images its arguments choose. Other arguments are not
-// in it: one can be new for every commit.
+// recipe is the Dockerfile with the images its arguments choose and the arguments it
+// declares, but for those of the commit: nothing compiled for one is right for no other.
 func recipe(text string, args map[string]string) string {
-	bases(text, args, func(ref, platform string) { text += "\n" + platform + " " + ref })
-	return text
+	out := text
+	bases(text, args, func(ref, platform string) { out += "\n" + platform + " " + ref })
+	commit := args["KILD_GIT_COMMIT_SHA"]
+	for _, ins := range instructions(text) {
+		f := strings.Fields(ins)
+		if len(f) < 2 || !strings.EqualFold(f[0], "ARG") {
+			continue
+		}
+		for _, a := range f[1:] {
+			name, _, _ := strings.Cut(a, "=")
+			v, set := args[name]
+			if set && !strings.HasPrefix(name, "KILD_GIT_") && !strings.HasPrefix(name, "RAILWAY_GIT_") && (commit == "" || !strings.Contains(v, commit)) {
+				out += "\nARG " + name + "=" + v
+			}
+		}
+	}
+	return out
 }
 
 // Mounts are the cache mounts of a Dockerfile's steps. A step in a RUN of an ONBUILD

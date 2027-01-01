@@ -17,7 +17,7 @@ import (
 // Job is one run of the helper.
 type Job struct {
 	Save    bool    `json:"save"`  // else restore
-	Heal    bool    `json:"heal"`  // else: give what is in the folders the folder's owner
+	Heal    bool    `json:"heal"`  // else: make what is in the folders usable by whom they are for
 	Nonce   string  `json:"nonce"` // so that BuildKit never takes the step for one it has done
 	Limits  Limits  `json:"limits"`
 	Folders []Mount `json:"folders"`
@@ -33,6 +33,8 @@ type Mount struct {
 	// filled when all of them are empty, or none is.
 	Want []string `json:"want,omitempty"`
 	Pair string   `json:"pair,omitempty"`
+	// Owned: it is made for a user (uid=, gid=), so healing gives what is in it to that one.
+	Owned bool `json:"owned,omitempty"`
 }
 
 // Result is what became of one mount.
@@ -89,7 +91,7 @@ func (j Job) Run(in, out string, chown bool) error {
 		case !ok:
 			res[i].Error = "this version of Kild does not know the folder"
 		case j.Heal:
-			if n, err := Heal(m.Dir); err != nil {
+			if n, err := Heal(m.Dir, m.Owned); err != nil {
 				res[i].Error = err.Error()
 			} else {
 				res[i].Healed = n

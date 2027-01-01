@@ -141,12 +141,6 @@ func (o *Outside) Fill(ctx context.Context) {
 	}
 }
 
-func (o *Outside) client(f *outsideFolder) Client {
-	c := o.Client
-	c.Mixed = f.Mixed || f.lock.Mixed
-	return c
-}
-
 // Vars tell the command where the folders are. Not every tool has its own where the
 // home directory says: Java asks the user database, Composer looks for XDG variables.
 func (o *Outside) Vars() (out []string) {
@@ -182,7 +176,7 @@ func (o *Outside) fill(ctx context.Context, f *outsideFolder) (err error) {
 		return err
 	}
 	defer func() { _, _ = a.Close(), os.Remove(a.Name()) }()
-	found, err := o.client(f).Get(ctx, f.tool, f.group, f.key, a, o.Limits.Bytes)
+	found, err := o.Client.Get(ctx, f.tool, f.group, f.key, a, o.Limits.Bytes)
 	if err != nil {
 		return err
 	}
@@ -212,7 +206,7 @@ func (f Folder) Due(key string, found *Found, refresh time.Duration, now time.Ti
 // Keep stores the folders the gateway lacks.
 func (o *Outside) Keep(ctx context.Context) {
 	for _, f := range o.todo {
-		if f.Exact && (!f.cold || f.filled) { // what was in it can be of another lockfile
+		if f.Compiled && !f.cold || f.Exact && f.filled { // what was in it can be of another lockfile or system
 			continue
 		}
 		if _, err := os.Stat(f.dir); err != nil {
@@ -227,7 +221,7 @@ func (o *Outside) Keep(ctx context.Context) {
 }
 
 func (o *Outside) keep(ctx context.Context, f *outsideFolder) (size uint64, err error) {
-	if found, err := o.client(f).Stat(ctx, f.tool, f.group, f.key); err != nil || !f.damaged && !f.Due(f.key, found, o.Refresh, time.Now()) {
+	if found, err := o.Client.Stat(ctx, f.tool, f.group, f.key); err != nil || !f.damaged && !f.Due(f.key, found, o.Refresh, time.Now()) {
 		return 0, err
 	}
 	a, err := os.CreateTemp("", "kild-cache-*")
@@ -246,5 +240,5 @@ func (o *Outside) keep(ctx context.Context, f *outsideFolder) (size uint64, err 
 	if err != nil {
 		return 0, err
 	}
-	return st.Bytes, o.client(f).Put(ctx, f.tool, f.group, f.key, a, n)
+	return st.Bytes, o.Client.Put(ctx, f.tool, f.group, f.key, a, n)
 }

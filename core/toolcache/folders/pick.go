@@ -2,6 +2,7 @@ package folders
 
 import (
 	"bytes"
+	"crypto/sha1" //nolint:gosec // as Composer does
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -35,6 +36,7 @@ var (
 	poetryType  = regexp.MustCompile(`(?m)^type = "([^"]+)"`)
 	poetryFile  = regexp.MustCompile(`\{file = "([^"]+)"`)
 	mixHex      = regexp.MustCompile(`(?m)^\s*"([a-z0-9_]+)": \{:hex, :[^,]+, "([^"]+)"`)
+	mixNeeds    = regexp.MustCompile(`\{:([a-z0-9_]+), "[^"]*", \[`)
 	rebarPkg    = regexp.MustCompile(`\{<<"([^"]+)">>,\s*\{pkg,\s*<<"[^"]+">>,\s*<<"([^"]+)">>`)
 	gemSpec     = regexp.MustCompile(`^    ([^ ]+) \(([^)]+)\)$`)
 )
@@ -71,8 +73,9 @@ func wantPoetry(_ string, lock []byte) (out []string) {
 	return out
 }
 
-// wantComposer: packages of a repository such as Packagist, which asks to be told of an
-// install. One straight from a git repository or a folder has no such address.
+// wantComposer: the files of packages of a repository such as Packagist, which asks to be
+// told of an install. One straight from a git repository or a folder has no such address.
+// Composer names a file by its address, so a fork that was here before is another one.
 func wantComposer(_ string, lock []byte) (out []string) {
 	type pkg struct {
 		Name   string
@@ -86,7 +89,8 @@ func wantComposer(_ string, lock []byte) (out []string) {
 	_ = json.Unmarshal(lock, &l)
 	for _, p := range append(l.Packages, l.Dev...) {
 		if p.Notify != "" && p.Dist.Type != "path" && strings.HasPrefix(p.Dist.URL, "http") {
-			out = append(out, p.Name)
+			sum := sha1.Sum([]byte(p.Dist.URL)) //nolint:gosec // Composer's name for it
+			out = append(out, p.Name+"/"+hex.EncodeToString(sum[:]))
 		}
 	}
 	return out
@@ -110,6 +114,25 @@ func wantGems(_ string, lock []byte) (out []string) {
 	return out
 }
 
+// wantMix: "app version" of each package from Hex, and "app > dependency" of what it is
+// compiled with.
+func wantMix(name string, lock []byte) (out []string) {
+	if path.Base(name) != "mix.lock" {
+		return nil
+	}
+	for _, l := range strings.Split(string(lock), "\n") { // Mix writes one a line
+		m := mixHex.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		out = append(out, m[1]+" "+m[2])
+		for _, d := range mixNeeds.FindAllStringSubmatch(l, -1) {
+			out = append(out, m[1]+" > "+d[1])
+		}
+	}
+	return out
+}
+
 func wantPairs(re *regexp.Regexp) func(string, []byte) []string {
 	return func(_ string, lock []byte) (out []string) {
 		for _, m := range re.FindAllSubmatch(lock, -1) {
@@ -121,8 +144,14 @@ func wantPairs(re *regexp.Regexp) func(string, []byte) []string {
 
 // ---- downloads ----
 
-// pickNpm follows npm's index: its content has no names. Only what came over HTTP is
-// kept. A tarball of this machine and a package made from git have a pacote: key.
+// ofRegistry is where a registry of npm packages has a tarball: <name>/-/<name>-<version>.tgz,
+// which GitLab writes as .../-/@scope/name-1.0.0.tgz. An archive of a repository and a
+// tarball somewhere else have another address.
+var ofRegistry = regexp.MustCompile(`^https?://[^?#]+/-/(?:@[^/?#]+/)?[^/?#]+-\d+\.\d+\.\d+[^/?#]*\.tgz(?:[?#]|$)`)
+
+// pickNpm follows npm's index: its content has no names. Kept is what a registry sent:
+// tarballs by their address, and what it says of a package, which is JSON. A tarball of
+// this machine and a package made from git have a pacote: key.
 func pickNpm(root fs.FS, _ wanted) (picker, error) {
 	content, index := map[string]bool{}, map[string]bool{}
 	dirs, err := fs.Glob(root, "_cacache/index-v*")
@@ -147,8 +176,16 @@ func pickNpm(root fs.FS, _ wanted) (picker, error) {
 				if !ok {
 					continue
 				}
-				var e struct{ Key, Integrity string }
-				if json.Unmarshal(entry, &e) != nil || !strings.HasPrefix(e.Key, "make-fetch-happen:request-cache:http") {
+				var e struct {
+					Key, Integrity string
+					Metadata       struct {
+						ResHeaders map[string]any
+					}
+				}
+				bad := json.Unmarshal(entry, &e) != nil
+				from, fetched := strings.CutPrefix(e.Key, "make-fetch-happen:request-cache:")
+				kind, _ := e.Metadata.ResHeaders["content-type"].(string)
+				if bad || !fetched || !ofRegistry.MatchString(from) && !strings.Contains(kind, "json") {
 					all = false
 					break
 				}
@@ -227,8 +264,7 @@ func pickBerry(fs.FS, wanted) (picker, error) {
 	return func(name string, dir bool) bool { return dir || berryNpm.MatchString(name) }, nil
 }
 
-// yarnLocal: Yarn 1 writes where a package came from. A registry's tarballs are below
-// "/-/"; a folder, a git repository and a tarball of one have another address.
+// yarnLocal: Yarn 1 writes where a package came from.
 func yarnLocal(root fs.FS, dir string) bool {
 	if strings.Count(dir, "/") != 1 {
 		return false
@@ -246,7 +282,7 @@ func yarnLocal(root fs.FS, dir string) bool {
 			if from == "" {
 				from = m.Remote.Resolved
 			}
-			return m.Remote.Type != "tarball" || !strings.HasPrefix(from, "http") || !strings.Contains(from, "/-/")
+			return m.Remote.Type != "tarball" || !ofRegistry.MatchString(from)
 		}
 	}
 	return true
@@ -258,11 +294,11 @@ func glob(root fs.FS, pattern string) []string {
 }
 
 // pickUv keeps an unpacked wheel only when one from an index leads to it: those that uv
-// built from a folder, git or an address lie among them, and nothing else says so. An
+// built, of its own or for this image, lie among them, and nothing else says so. An
 // index can be a folder too; uv then has a .rev where it has an .http of an answer.
 func pickUv(root fs.FS, _ wanted) (picker, error) {
 	linked, local := map[string]bool{}, map[string]bool{}
-	for _, dir := range slices.Concat(glob(root, "wheels-v*/index/*/*"), glob(root, "sdists-v*/index/*/*/*")) {
+	for _, dir := range glob(root, "wheels-v*/index/*/*") {
 		local[dir] = len(glob(root, dir+"/*.rev")) > 0
 	}
 	in := func(name string) bool {
@@ -273,7 +309,7 @@ func pickUv(root fs.FS, _ wanted) (picker, error) {
 		}
 		return false
 	}
-	for _, dir := range slices.Concat(glob(root, "wheels-v*/pypi"), glob(root, "wheels-v*/index"), glob(root, "sdists-v*/pypi"), glob(root, "sdists-v*/index")) {
+	for _, dir := range slices.Concat(glob(root, "wheels-v*/pypi"), glob(root, "wheels-v*/index")) {
 		err := fs.WalkDir(root, dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.Type() != fs.ModeSymlink || in(p) {
 				return err
@@ -295,6 +331,95 @@ func pickUv(root fs.FS, _ wanted) (picker, error) {
 	}, nil
 }
 
+// bunPackage: Bun's name of what a registry sent. Of git, GitHub and a tarball it is
+// @G@, @GH@ and @T@, with a patch of the project it ends in _patch_hash=, compiled
+// sources are in @t@, and links has all of those again.
+var bunPackage = regexp.MustCompile(`^[^@/]+@\d[^/]*$`)
+
+func pickBun(fs.FS, wanted) (picker, error) {
+	return func(name string, dir bool) bool {
+		parts := strings.Split(name, "/")
+		if strings.HasPrefix(parts[0], "@") && strings.Count(parts[0], "@") == 1 { // @scope/name@1.0.0
+			if len(parts) == 1 {
+				return dir
+			}
+			parts = parts[1:]
+		}
+		return bunPackage.MatchString(parts[0]) && !strings.Contains(parts[0], "_patch_hash=") || len(parts) == 1 && !dir && strings.HasSuffix(name, ".npm")
+	}, nil
+}
+
+// pickPip: pip names an answer by a hash of its address, and has its headers in it. PyPI
+// puts some of its own in each; what comes without can be from anywhere.
+func pickPip(root fs.FS, _ wanted) (picker, error) {
+	return func(name string, dir bool) bool {
+		if dir {
+			return true
+		}
+		b, err := readSmall(root, strings.TrimSuffix(name, ".body"))
+		return err == nil && bytes.Contains(bytes.ToLower(b), []byte("x-pypi-"))
+	}, nil
+}
+
+// ---- Maven ----
+
+var (
+	mavenRepo   = regexp.MustCompile(`(?s)<(?:repository|pluginRepository|mirror)>(.*?)</(?:repository|pluginRepository|mirror)>`)
+	mavenID     = regexp.MustCompile(`<id>\s*([^<\s]+)\s*</id>`)
+	mavenURL    = regexp.MustCompile(`<url>\s*([^<\s]+)\s*</url>`)
+	mavenAbout  = regexp.MustCompile(`^maven-metadata-(.+?)\.xml(?:\.\w+)?$`)
+	mavenKnown  = []string{"central", "clojars"}
+	mavenIsFile = []string{".pom", ".jar", ".module", ".war", ".aar", ".zip"}
+)
+
+// wantMaven: the ids of repositories on the internet. Maven writes only the id of where a
+// file came from, and one can be a folder of the project.
+func wantMaven(_ string, pom []byte) (out []string) {
+	for _, m := range mavenRepo.FindAllSubmatch(pom, -1) {
+		id, url := mavenID.FindSubmatch(m[1]), mavenURL.FindSubmatch(m[1])
+		if id == nil {
+			continue
+		}
+		if url != nil && (bytes.HasPrefix(url[1], []byte("https://")) || bytes.HasPrefix(url[1], []byte("http://"))) {
+			out = append(out, string(id[1]))
+		} else {
+			out = append(out, "!"+string(id[1]))
+		}
+	}
+	return out
+}
+
+// pickMaven leaves out each version of an artifact that did not come from a known
+// repository. Maven writes where each file came from in _remote.repositories, with
+// nothing after ">" for one that `mvn install` made. Gradle's publishToMavenLocal writes
+// no such file.
+func pickMaven(root fs.FS, want wanted) (picker, error) {
+	known := func(id string) bool { return (want[id] || slices.Contains(mavenKnown, id)) && !want["!"+id] }
+	return func(name string, dir bool) bool {
+		if !dir {
+			m := mavenAbout.FindStringSubmatch(path.Base(name))
+			return m == nil || known(m[1])
+		}
+		if !slices.ContainsFunc(names(root, name), func(f string) bool { return slices.Contains(mavenIsFile, path.Ext(f)) }) {
+			return true
+		}
+		b, err := readSmall(root, path.Join(name, "_remote.repositories"))
+		if err != nil {
+			return false
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			l = strings.TrimSpace(l)
+			if l == "" || l[0] == '#' {
+				continue
+			}
+			if _, id, ok := strings.Cut(strings.TrimSuffix(l, "="), ">"); !ok || !known(id) {
+				return false
+			}
+		}
+		return true
+	}, nil
+}
+
 func pickPoetry(_ fs.FS, want wanted) (picker, error) { // the folders there are hashes of an address
 	return func(name string, dir bool) bool {
 		return dir || !strings.HasPrefix(name, "artifacts/") || want[path.Base(name)]
@@ -304,7 +429,11 @@ func pickPoetry(_ fs.FS, want wanted) (picker, error) { // the folders there are
 func pickComposer(_ fs.FS, want wanted) (picker, error) {
 	return func(name string, _ bool) bool {
 		parts := strings.Split(name, "/")
-		return parts[0] != "files" || len(parts) < 3 || want[parts[1]+"/"+parts[2]]
+		if parts[0] != "files" || len(parts) < 4 {
+			return true
+		}
+		sum, _, _ := strings.Cut(parts[3], ".")
+		return want[parts[1]+"/"+parts[2]+"/"+sum]
 	}, nil
 }
 
@@ -333,9 +462,9 @@ func pickCargo(root fs.FS, want wanted) (picker, error) {
 			crates[name], dirs[name+"-"+version] = true, true
 		}
 	}
-	gone := func(d string) bool { // whether a .d file names a version that is not in the lockfile
+	gone := func(d string) bool { // whether a .d file names a version that is not in the lockfile, or other sources
 		b, err := readSmall(root, d)
-		if err != nil {
+		if err != nil || changeable(b) {
 			return true
 		}
 		for _, m := range crateDir.FindAllSubmatch(b, -1) {
@@ -353,9 +482,18 @@ func pickCargo(root fs.FS, want wanted) (picker, error) {
 				units[m[2]] = m[1]
 			}
 		}
+		vendored := map[string]bool{} // crates whose build script's results go as well: no .d is next to those
 		for _, d := range slices.Concat(glob(root, p+"/deps/*.d"), glob(root, p+"/build/*/*.d")) {
 			if m := fileHash.FindStringSubmatch(path.Base(d)); m != nil && units[m[1]] != "" && gone(d) {
+				if b, err := readSmall(root, d); err != nil || changeable(b) {
+					vendored[units[m[1]]] = true
+				}
 				delete(units, m[1])
+			}
+		}
+		for hash, crate := range units {
+			if vendored[crate] {
+				delete(units, hash)
 			}
 		}
 		for hash, crate := range units {
@@ -367,9 +505,10 @@ func pickCargo(root fs.FS, want wanted) (picker, error) {
 			}
 		}
 		for crate := range crates {
+			own := slices.ContainsFunc(glob(root, p+"/build/"+crate+"/*/out/*.d"), func(d string) bool { b, err := readSmall(root, d); return err != nil || changeable(b) })
 			for _, hash := range names(root, p+"/build/"+crate) {
 				u := p + "/build/" + crate + "/" + hash
-				keep[u] = !slices.ContainsFunc(glob(root, u+"/out/*.d"), gone)
+				keep[u] = !own && !slices.ContainsFunc(glob(root, u+"/out/*.d"), gone)
 			}
 		}
 		return nil
@@ -409,6 +548,25 @@ func pickCargo(root fs.FS, want wanted) (picker, error) {
 	}, nil
 }
 
+// changeable: a .d file names a source that is not from Cargo's own folders, which nobody
+// edits, nor made by a build script. Cargo.lock calls a crate in vendor/ one of the
+// registry, and Cargo sees a change in it by the time of the files alone.
+func changeable(d []byte) bool {
+	text := strings.ReplaceAll(strings.ReplaceAll(string(d), `\ `, "_"), `\`, "/")
+	for _, l := range strings.Split(text, "\n") {
+		_, from, ok := strings.Cut(l, ": ")
+		if !ok || strings.HasPrefix(l, "#") {
+			continue
+		}
+		for _, p := range strings.Fields(from) {
+			if !strings.Contains(p, "/registry/src/") && !strings.Contains(p, "/git/checkouts/") && !(strings.Contains(p, "/build/") && strings.Contains(p, "/out/")) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func names(root fs.FS, dir string) (out []string) {
 	es, _ := fs.ReadDir(root, dir)
 	for _, e := range es {
@@ -419,14 +577,20 @@ func names(root fs.FS, dir string) (out []string) {
 
 var appVersion = regexp.MustCompile(`\{\s*vsn\s*,\s*"([^"]*)"`)
 
+func lockedVersions(want wanted) map[string]string {
+	out := map[string]string{}
+	for w := range want {
+		if app, version, _ := strings.Cut(w, " "); !strings.HasPrefix(version, "> ") {
+			out[app] = version
+		}
+	}
+	return out
+}
+
 // apps keeps of folders of Erlang applications those of the lockfile, in its version:
 // name is where an application is, "" when it is none. ok looks at one.
 func apps(where func(name string) (app, dir string), want wanted, ok func(app, version, dir string) bool) picker {
-	versions, seen := map[string]string{}, map[string]bool{}
-	for w := range want {
-		app, version, _ := strings.Cut(w, " ")
-		versions[app] = version
-	}
+	versions, seen := lockedVersions(want), map[string]bool{}
 	return func(name string, isDir bool) bool {
 		app, dir := where(name)
 		if app == "" {
@@ -465,14 +629,41 @@ func compiledApp(root fs.FS, link func(name, to string) bool) func(app, version,
 // pickMixBuild: _build/<environment>/lib/<dependency> of packages from Hex. Mix before
 // 1.20 takes what it finds for right (Mix.Dep.Loader looks for .mix/compile.fetch and
 // not at the lockfile), so the version is compared here, and no project's own is kept.
+// Nor one that was compiled with a dependency that is not from Hex: when that one changes,
+// Mix does not compile it again.
 func pickMixBuild(root fs.FS, want wanted) (picker, error) {
+	needs := map[string][]string{}
+	for w := range want {
+		if app, dep, ok := strings.Cut(w, " > "); ok {
+			needs[app] = append(needs[app], dep)
+		}
+	}
+	whole, seen := compiledApp(root, mixLink), map[string]bool{}
+	var good func(app, version, dir string) bool
+	versions := lockedVersions(want)
+	good = func(app, version, dir string) bool {
+		if yes, ok := seen[dir]; ok {
+			return yes
+		}
+		seen[dir] = true // for one that needs itself by way of others
+		yes := whole(app, version, dir)
+		for _, dep := range needs[app] {
+			at := path.Join(path.Dir(dir), dep)
+			if _, err := fs.Lstat(root, at); err == nil && yes { // else an optional one that is not used
+				v, locked := versions[dep]
+				yes = locked && good(dep, v, at)
+			}
+		}
+		seen[dir] = yes
+		return yes
+	}
 	return apps(func(name string) (string, string) {
 		p := strings.Split(name, "/")
 		if len(p) < 3 || p[1] != "lib" {
 			return "", ""
 		}
 		return p[2], strings.Join(p[:3], "/")
-	}, want, compiledApp(root, mixLink)), nil
+	}, want, good), nil
 }
 
 // pickMixDeps: the sources next to it, without clones, which have a login in them.
@@ -496,7 +687,11 @@ func pickRebar(root fs.FS, want wanted) (picker, error) {
 		}
 		return p[2], strings.Join(p[:3], "/")
 	}, want, compiledApp(root, nil))
+	own := len(names(root, "default/checkouts")) > 0 // code of the project that the others can be compiled with, and no key has it
 	return func(name string, dir bool) bool {
+		if own {
+			return false
+		}
 		if strings.HasPrefix(name, "default/lib/.rebar3") {
 			return dir || path.Base(name) == "source_apps.dag"
 		}

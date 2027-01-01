@@ -3,6 +3,7 @@ package bk
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/lu2000luk/kild/core/toolcache/folders"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
 func TestParseCacheMount(t *testing.T) {
@@ -187,6 +189,46 @@ func TestPureFolders(t *testing.T) {
 	one, two := build("2.0.0", true), build("2.1.0", true) // at once, in the same empty folder
 	if ends(one) || ends(two) {
 		t.Error("what two builds wrote at once is kept")
+	}
+}
+
+// Cargo does not see that a C library is another one, so what was compiled in one image
+// is never stored as another's. A lockfile that changed is no such thing: it looks at that.
+func TestPureCargo(t *testing.T) {
+	b := &Builder{}
+	for _, c := range []struct {
+		recipe, lock string
+		cold, pure   bool
+	}{{"FROM rust:1-bookworm", "1", true, true}, {"FROM rust:1-bookworm", "2", false, true}, {"FROM rust:1-trixie", "2", false, false}, {"FROM rust:1-bookworm", "2", false, false}, {"FROM rust:1-trixie", "2", true, true}} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "Cargo.lock"), []byte("[[package]]\nname = \"a\"\nversion = \""+c.lock+"\"\nsource = \"registry+x\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		k := b.keeper(&Job{Recipe: c.recipe, Checkout: &Checkout{Root: dir}, Mounts: []CacheMount{{ID: "/app/target", Target: "/app/target"}},
+			Req: &builderv1.BuildRequest{Cache: &buildcachev1.CacheDescriptors{MountNamespace: "ws/p/s/main"}, Folders: &builderv1.FolderCaches{Url: "http://127.0.0.1:1/", Tools: []string{"cargo"}, Owner: "s"}}})
+		k.all[0].cold = c.cold
+		k.began()
+		if got := k.pure(k.all[0]); got != c.pure {
+			t.Errorf("%+v: %v", c, got)
+		}
+		k.ended()
+	}
+}
+
+// Storing folders never takes the time in which a finished build is handed over.
+func TestKeepLeavesTheBuildItsTime(t *testing.T) {
+	asked := 0
+	gw := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { asked++; <-r.Context().Done() }))
+	t.Cleanup(gw.Close)
+	for left, want := range map[time.Duration]int{time.Second: 0, 3 * time.Second: 1} {
+		asked = 0
+		ctx, cancel := context.WithTimeout(t.Context(), left)
+		k := &keeper{b: &Builder{Env: &sdk.Env{Logger: slog.New(slog.DiscardHandler)}}, client: folders.Client{Base: gw.URL + "/"}, j: &Job{Req: &builderv1.BuildRequest{Folders: &builderv1.FolderCaches{SaveMs: 60_000}}}, all: []*keptFolder{{key: "a"}}}
+		k.keep(ctx, func(*builderv1.BuildResponse) {})
+		if asked != want || ctx.Err() != nil {
+			t.Errorf("with %s left it asked %d times, and then there was %v", left, asked, ctx.Err())
+		}
+		cancel()
 	}
 }
 

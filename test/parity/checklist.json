@@ -2185,6 +2185,17 @@
       "note": "The decision is tested on recorded machines in core/hostmem (TestSeries), what the engine does about it in core/deploy (TestMemoryLadder), and the kernel's part in just test-root memory."
     },
     {
+      "id": "runops.swap",
+      "title": "Swap: each machine's is shared out by Kild or left to the system, a service has none, an amount or what its priority gives it, and all of it is told in plain words",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P4",
+      "area": "runops",
+      "status": "active",
+      "issue": "OXU-689",
+      "go": "TestSwapSettings",
+      "note": "Who gets how much is tested in core/hostmem (TestShare) and core/deploy (TestSwapShares), what the backends make of it in the conformance suite (swap-limit), and the kernel's part in just test-root memory."
+    },
+    {
       "id": "workflows.run",
       "title": "Durable workflows: Kild finds the workflows of an app, a run waits for an event and goes on after the app died meanwhile, without a lost step or a used-up try, starting twice with one key is one run, and nobody but Kild may call them",
       "row": "Serverless mode, cron jobs, pre-deploy command",

@@ -337,7 +337,7 @@ Builds on nodes, in **Settings** under **Builders**, for the whole instance:
 | `build.nodes.idle_timeout` | 10 minutes | How long BuildKit stays ready for the next build |
 | `build.nodes.upload_max` | 10 GB | The largest image a node may send |
 | `build.nodes.log_max` | 64 MiB | The longest build log that is kept from a node |
-| `build.nodes.wait` | 10 minutes | How long a build waits for a machine that is away |
+| `build.nodes.wait` | 10 minutes | How long a build waits for a machine that is away or short of memory |
 | `build.nodes.reconnect_timeout` | 1 minute | How long a build waits for its machine when the connection breaks |
 | `build.nodes.look_interval` | 5 seconds | How often builds that wait look for a free machine |
 | `build.nodes.audit_refusals` | 20 | How many refused requests of a node go into the audit log in an hour. The rest is only counted in the server's log |
@@ -376,7 +376,7 @@ The deployment waits or fails, and names every machine with its reason.
 | What you see | Why | What to do |
 |---|---|---|
 | **Waiting for** *builder-1***: 1st in the queue** | The best machine for this image has other builds, as many as it may | Nothing. Or let it build more at once: `kild config set build.nodes.concurrency 2` |
-| **Waiting for a machine to build on.** | None can take it now, and one may in a moment. Each is named with its reason | What the reason says. After 10 minutes (`build.nodes.wait`) the build fails |
+| **Waiting for a machine to build on.** | None can take it now, and one may in a moment. Each is named with its reason | What the reason says. After 10 minutes (`build.nodes.wait`) it starts on one that is still short of memory but has `build.nodes.min_free_memory` left, or it fails |
 | **Nothing was built. No machine can build it.**, or **Nothing was built: Kild waited** *10m0s* **for a machine** | No machine may build it, or none can | The end of the message has the command |
 | **It is for services only** | Nobody let that machine build | `kild nodes role berlin-1 both` |
 | **It does not build (build.nodes.use_server)** | Somebody set the server to **Services only** | `kild nodes role server both` |

@@ -1,0 +1,158 @@
+---
+title: Memory and swap
+description: How Kild uses the swap of each machine so that fewer services are put to sleep, who gets how much of it, how to leave it to the system, how to add swap on ext4, XFS, Btrfs and without a disk, how to encrypt it, and what each message means.
+sidebar:
+  order: 29
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Swap is room on a disk for memory that nobody has used for a while. It helps in bad moments: programs that wait for their next request give way, and the ones that work keep going. It does not replace memory. When services need more at the same time than the machine has, they get slow with swap and are ended without.
+
+If a machine has swap, Kild uses it by itself. There is nothing to turn on.
+
+## Who gets how much
+
+Each replica may move part of its memory to swap. **Automatic** goes by the service's **Memory priority**:
+
+| Priority | At most |
+|---|---|
+| Critical | none |
+| Normal | half of its memory limit |
+| Low | all of its memory limit |
+
+- **Nobody gets more than a fair part.** A service with a quarter of the machine's memory gets a quarter of its swap at most, and a small one at least 64 MiB. A tenth of the swap stays with the system.
+- **Databases, key-value stores and queues get none**, unless their priority is low: memory that comes back from a disk is a slow query.
+  Before Kild shared swap out, a database without a memory limit could use any amount. If a small machine lived from that, set **Swap** of the database to **Up to** and an amount, or let [the system](#manage-swap-of-a-machine) manage the swap.
+- **On a slow disk** (a hard disk, a memory card, a network disk) everybody gets a quarter of that.
+- **Without a memory limit** the most that the service used lately counts as its limit.
+
+The kernel decides when memory moves. Kild asks for it only when the machine has little left, from the least important services first. See [when a machine runs short of memory](/guides/sleeping-services/#when-the-server-runs-short-of-memory).
+
+### Set it for one service
+
+**Settings › Resources › Swap** (under the advanced settings) shows what **Automatic** comes to on the machines the service runs on. You can choose:
+
+- **Off**: all of its memory stays in memory. Take this for something that has to answer at once, or that holds secrets.
+- **Up to**: at most this much for each replica.
+
+What you choose here counts on every machine, also where the system manages the swap. It takes effect with the service's next deployment. In a project file it is `memorySwap`: `auto`, `off` or a size such as `512MiB`.
+
+## Manage swap of a machine
+
+Right-click a machine in **Settings › Nodes** and choose **Manage swap…**. It shows what the swap is on, how fast that is, and which service has how much there. Two choices:
+
+- **Kild** shares it out as above. Free swap counts as room, so fewer services are put to sleep: half of it on a fast disk, a tenth on a slow one, and nothing in compressed memory, which takes memory itself.
+- **The system** leaves it alone. Services may use any amount, and Kild goes by the memory only. It may put a service to sleep while swap is still free.
+
+The dialog says what each means on this machine before you apply it. A change works at once and nothing restarts. The same from a terminal:
+
+```sh
+kild nodes memory berlin-1         # memory, swap, and who has how much there
+kild nodes swap berlin-1 system    # or kild, or default
+```
+
+For machines without a choice of their own, `memory.swap.manage` counts.
+
+## Add swap
+
+Kild never creates swap by itself. For a machine that has none, **Manage swap…** shows the command for its disk, and goes on by itself once you ran it. How much: as much as the machine's memory, 4 GiB at most (`memory.swap.suggest_size`), and never more than a quarter of what is free.
+
+**ext4 and XFS**
+
+```sh
+sudo dd if=/dev/zero of=/swapfile bs=1M count=4096
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap defaults 0 0' | sudo tee -a /etc/fstab
+```
+
+**Btrfs** (btrfs-progs 6.1 or newer). A snapshot of the subvolume with a swap file in use is not possible, so give it one of its own if you take snapshots of `/`.
+
+```sh
+sudo btrfs filesystem mkswapfile --size 4g /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap defaults 0 0' | sudo tee -a /etc/fstab
+```
+
+**ZFS**: do not put swap on it. The machine can lock up when memory is short. Use a partition of its own, or compressed memory.
+
+**A hard disk or a memory card**: compressed memory is faster and wears nothing out. On Debian and Ubuntu: `sudo apt install zram-tools`. Fedora has it by default.
+
+**WSL**: put `swap=4GB` under `[wsl2]` into `.wslconfig` on Windows, then run `wsl --shutdown`. **LXC**: the host gives the container its swap, so set it there.
+
+**Take it away** with `sudo swapoff /swapfile` and remove its line from `/etc/fstab`. Everything in it has to fit into memory again.
+
+## Passwords in swap
+
+What a service holds in memory can end up on the disk, readable for whoever gets that disk, also after the machine was switched off. **Manage swap…** says so when the swap is not encrypted. Three ways out:
+
+- Set **Swap** of that service to **Off**.
+- Use compressed memory (zram), which never reaches a disk.
+- Give swap a partition of its own, with a new key at each start. In `/etc/crypttab`, with the name of your partition from `/dev/disk/by-id`:
+
+  ```text
+  swap /dev/disk/by-id/your-disk-part3 /dev/urandom swap,cipher=aes-xts-plain64,size=512
+  ```
+
+  and in `/etc/fstab`, instead of the line for the old swap:
+
+  ```text
+  /dev/mapper/swap none swap defaults 0 0
+  ```
+
+<Aside type="caution">
+Everything on that partition is erased at each start. Check twice that it is the right one, and never write `/dev/sdb3` there: such names can change between two starts. Hibernation does not work with it.
+</Aside>
+
+## Limits
+
+- **c/docker** limits swap only together with memory, so a service there needs a **Memory limit** to get any. It cannot move unused memory by itself either: the kernel does that when memory is short.
+- **Podman** changes a limit with the next deployment, not at once.
+- **Kubernetes** decides itself who may use swap. **Swap** has no effect there.
+- Kild does not count swap when it [chooses a node](/guides/nodes/#services-on-nodes) for a service.
+- When the server cannot reach a node, services there keep their limits, and only the kernel protects that machine until it is back.
+
+## API
+
+| Method and path | What it does |
+|---|---|
+| `GET /v1/instance/memory?node=berlin-1` | A machine's memory and swap, who manages it, what each service has there, and what Kild did to make room. Without `node`: the server's. Admins only |
+| `PATCH /v1/nodes/{id}` | `{"swap": "system"}`, `kild` or `default`. The id `server` is the server's own machine |
+| `GET /v1/resources/{id}/swap` | What **Automatic** comes to for a service, on each machine it runs on |
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `memory.swap.manage` | `kild` | Who manages swap on machines without a choice of their own |
+| `memory.priority.critical.swap_percent`, `normal`, `low` | 0, 50, 100% | How much of its memory limit a service may have in swap |
+| `memory.swap.keep_percent` | 10% | Swap that is not shared out |
+| `memory.swap.min_share` | 64 MiB | The least a small service gets |
+| `memory.swap.slow_percent` | 25% | What is left of a share on a slow disk |
+| `memory.swap.discount.fast`, `memory.swap.discount.slow` | 50%, 10% | How much of the free swap counts as room |
+| `memory.swap.suggest_size` | 4 GiB | The size in the command for a machine without swap, at most |
+
+## Troubleshooting
+
+| Message | What to do |
+|---|---|
+| **This machine has no swap.** | Run the command shown with it. Without one, the line says what stands in the way |
+| **There is too little room on its disk for a swap file: only** *900 MiB* **are free.** | Free some space on `/`, or use compressed memory |
+| **Kild knows how to make a swap file on ext4, XFS and Btrfs, and its disk is** *f2fs***.** | Use a partition of its own, or compressed memory |
+| **It is on ZFS, where the machine can lock up when memory is short.** | Move the swap to a partition of its own |
+| **It is not encrypted: what services keep in memory, passwords too, can end up on that disk in clear text.** | See [passwords in swap](#passwords-in-swap) |
+| **The kernel uses it only in an emergency (vm.swappiness is 0).** | `sudo sysctl vm.swappiness=60`. To keep it, put `vm.swappiness=60` into `/etc/sysctl.d/90-swap.conf` |
+| *web* **has more there than allowed. It comes back as it is used.** | Nothing. Its limit became smaller, and the kernel brings nothing back before it is needed |
+| **Its container component changes limits only with a deployment** | Redeploy the service to have the new limit now |
+| **This container component limits swap only together with memory. Set a memory limit** | Set **Memory limit** in **Settings › Resources** |
+| **This Docker host does not limit swap (docker info warns: No swap limit support).** | Add `cgroup_enable=memory swapaccount=1` to the kernel's command line, start the machine again, and restart Docker |
+| **This host limits no memory for** *podman***, and so no swap either.** | Open the container component in **Settings › Components** and select **Test connection**. Its result has the command for this machine |
+| **This kernel does not count swap for each service. Boot it with swapaccount=1** | Add that to the kernel's command line, for example in `GRUB_CMDLINE_LINUX` of `/etc/default/grub`, then `sudo update-grub` and start the machine again |
+| **The memory cgroup controller is not enabled at /sys/fs/cgroup** | The machine uses cgroup v1, or the controller is off. Use a distribution with cgroup v2 (Debian 11, Ubuntu 22.04 or newer) |
+| **The cluster decides who may use swap, not Kild.** | Set `memorySwap.swapBehavior` in the kubelet's configuration on its nodes |
+| *berlin-1* **runs an older version of Kild that does not say how much memory it has left** | `kild nodes update berlin-1`. Until then nothing there is protected when memory runs out |
+| **swap "**_lots_**": use auto, off, or a size such as 512MiB or 1.5GiB** | Correct **Swap** in **Settings › Resources**. Until then it is **Automatic** |
+| `swapon: /swapfile: swapon failed: Invalid argument` | The file has holes, or its filesystem takes no swap files. Delete it and create it with `dd` as above, not with `fallocate` or `truncate` |
+| **swapoff** ends with *Cannot allocate memory* | What is in swap does not fit into memory. Stop something first |

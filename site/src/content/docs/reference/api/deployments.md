@@ -33,6 +33,7 @@ Includes `pull`, the image pull of a starting deployment: phase, bytes done and 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `buildWhy` | `BuildWhy` |  | How the machine that builds or built its image was picked (deployment.builtOn). Missing while only the server builds. |
 | `deployment` | `DeploymentView` | yes |  |
 | `pull` | `PullState` |  | Its image pull, while it starts and for deploy.pull.keep after (when the container backend reports pulls). |
 | `transitions` | `DeploymentTransition[]` | yes |  |
@@ -304,7 +305,7 @@ POST /v1/resources/{id}/redeploy
 
 Operation id `redeploy-resource` · token or session
 
-With noCache it is built without what is in the build cache, and its later builds ignore that too (share-build-cache takes this back). Nothing changes for other services.
+With noCache it is built without what is in the build cache, and its later builds ignore that too (share-build-cache takes this back). Nothing changes for other services. With buildOn one machine builds it, which you picked: the service and its build list stay as they are. Each of the three has an image built, also where one of the same commit is there.
 
 ### Parameters
 
@@ -312,6 +313,9 @@ With noCache it is built without what is in the build cache, and its later build
 |---|---|---|---|---|
 | `id` | path | `string` | yes | Resource id. |
 | `noCache` | query | `boolean` |  | Build without what is in the build cache. Refused (422 no_build) where Kild builds nothing. |
+| `buildOn` | query | `string` |  | Build on this machine, whatever the build list says: its id or name, or server (list-service-build-machines). It builds there or not at all. |
+| `clearCache` | query | `boolean` |  | After the build, its machine deletes what only this service has in the build cache there. |
+| `confirm` | query | `boolean` |  | Required when buildOn is for services only, which an admin can ask for: the answer says what runs there (428). |
 
 ### Responses
 

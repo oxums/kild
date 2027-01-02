@@ -122,6 +122,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild builds create`](/reference/cli/kild-builds-create/) | Make a build list |
 | [`kild builds edit`](/reference/cli/kild-builds-edit/) | Change a build list: only what you name |
 | [`kild builds ls`](/reference/cli/kild-builds-ls/) | The build lists, and which one is used |
+| [`kild builds machines`](/reference/cli/kild-builds-machines/) | Machines that one build of a service could be sent to, and what each has free |
 | [`kild builds rm`](/reference/cli/kild-builds-rm/) | Delete a build list (Default: back to what it was at first) |
 | [`kild builds use`](/reference/cli/kild-builds-use/) | Let the whole Kild, a workspace, a project or an environment build by a list |
 | [`kild builds where`](/reference/cli/kild-builds-where/) | Where the next build of a service runs, and why there |

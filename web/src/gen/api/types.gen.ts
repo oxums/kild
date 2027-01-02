@@ -2180,6 +2180,89 @@ export type BucketView = {
     usage?: BucketUsageView;
 };
 
+export type BuildElsewhere = {
+    /**
+     * The processor the image is for.
+     */
+    architecture: string;
+    /**
+     * The build list that picks the machine otherwise.
+     */
+    listName: string;
+    /**
+     * Every machine, the server's own first. usable: this build can go there. reason: why not, or what it waits for.
+     */
+    machines: Array<BuildElsewhereMachine>;
+    /**
+     * Why Kild builds nothing here. The rest is then empty.
+     */
+    noBuild?: string;
+    /**
+     * The machine it would pick now.
+     */
+    node?: string;
+    /**
+     * False: there is one machine, and nothing to choose.
+     */
+    offered: boolean;
+};
+
+export type BuildElsewhereMachine = {
+    architecture: string;
+    /**
+     * It is for services only. An admin can have it build this once, with confirm=true.
+     */
+    asks: boolean;
+    /**
+     * It may build. False: it is for services only, and no list can take it.
+     */
+    builds: boolean;
+    cpuCores: number;
+    /**
+     * Processors that are idle.
+     */
+    cpuFree: number;
+    /**
+     * It has another processor than the image is for, so it builds several times slower.
+     */
+    emulated: boolean;
+    /**
+     * server: the server's own machine.
+     */
+    id: string;
+    /**
+     * How long the last build of this service took there, without its waits.
+     */
+    lastMs?: number;
+    /**
+     * Bytes. Negative: not known.
+     */
+    memoryFree: number;
+    memoryTotal: number;
+    name: string;
+    onlyBuilds: boolean;
+    /**
+     * Why not.
+     */
+    reason?: string;
+    /**
+     * Builds it has now.
+     */
+    running: number;
+    /**
+     * It is connected over HTTP. TCP is faster for builds.
+     */
+    slow?: boolean;
+    /**
+     * A build could start there now, as far as the machine is concerned.
+     */
+    usable: boolean;
+    /**
+     * The build would wait there first: reason says for what.
+     */
+    waits: boolean;
+};
+
 export type BuildLimit = {
     /**
      * What is asked for, when the build gets something else.
@@ -2462,6 +2545,21 @@ export type BuildWhere = {
      * That machine has as many builds as it may, or all are away for the moment: the build waits.
      */
     waits: boolean;
+};
+
+export type BuildWhy = {
+    /**
+     * The build list it was picked by. Empty: somebody chose the machine for this build.
+     */
+    list?: string;
+    /**
+     * Every machine, and why it was picked or not, as things were then.
+     */
+    looked: Array<Look>;
+    /**
+     * One sentence.
+     */
+    reason: string;
 };
 
 export type BuildingPage = {
@@ -5626,6 +5724,10 @@ export type DeleteItem = {
 };
 
 export type DepDetailBody = {
+    /**
+     * How the machine that builds or built its image was picked (deployment.builtOn). Missing while only the server builds.
+     */
+    buildWhy?: BuildWhy;
     deployment: DeploymentView;
     /**
      * Its image pull, while it starts and for deploy.pull.keep after (when the container backend reports pulls).
@@ -54157,6 +54259,18 @@ export type RedeployResourceData = {
          * Build without what is in the build cache. Refused (422 no_build) where Kild builds nothing.
          */
         noCache?: boolean;
+        /**
+         * Build on this machine, whatever the build list says: its id or name, or server (list-service-build-machines). It builds there or not at all.
+         */
+        buildOn?: string;
+        /**
+         * After the build, its machine deletes what only this service has in the build cache there.
+         */
+        clearCache?: boolean;
+        /**
+         * Required when buildOn is for services only, which an admin can ask for: the answer says what runs there (428).
+         */
+        confirm?: boolean;
     };
     url: '/v1/resources/{id}/redeploy';
 };
@@ -56331,6 +56445,36 @@ export type GetServiceBuildMachineResponses = {
 };
 
 export type GetServiceBuildMachineResponse = GetServiceBuildMachineResponses[keyof GetServiceBuildMachineResponses];
+
+export type ListServiceBuildMachinesData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/build-machines';
+};
+
+export type ListServiceBuildMachinesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListServiceBuildMachinesError = ListServiceBuildMachinesErrors[keyof ListServiceBuildMachinesErrors];
+
+export type ListServiceBuildMachinesResponses = {
+    /**
+     * OK
+     */
+    200: BuildElsewhere;
+};
+
+export type ListServiceBuildMachinesResponse = ListServiceBuildMachinesResponses[keyof ListServiceBuildMachinesResponses];
 
 export type ListServiceCapturesData = {
     body?: never;

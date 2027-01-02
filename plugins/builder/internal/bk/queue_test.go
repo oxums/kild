@@ -32,6 +32,7 @@ func TestBuildQueue(t *testing.T) {
 					order, release[name] = append(order, name), done
 				}
 			}()
+			time.Sleep(240 * time.Millisecond) // a little less than they look again after, so the last one is the first to see a free slot
 			synctest.Wait()
 		}
 		now := func(wantOrder []string, wantPlaces ...int) {

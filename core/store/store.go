@@ -200,6 +200,8 @@ type Ops interface {
 	ListChangesets(ctx context.Context, envID string, state domain.ChangesetState) ([]*domain.Changeset, error)
 	// ListDrafts returns the author's open drafts in every environment.
 	ListDrafts(ctx context.Context, authorID string) ([]*domain.Changeset, error)
+	// DraftsIn returns everybody's open drafts in several environments, one query.
+	DraftsIn(ctx context.Context, envIDs []string) ([]*domain.Changeset, error)
 	// AddPatch composes p into the draft (domain.ComposePatch) and saves it.
 	AddPatch(ctx context.Context, changesetID string, p domain.Patch) (*domain.Changeset, error)
 	// RebaseChangeset moves the draft onto the current head when its patches

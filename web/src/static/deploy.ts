@@ -156,11 +156,11 @@ export function queueStaticUpload(envId: string, siteId: string, folder: Folder)
 
 export const pendingStaticUpload = (siteId: string) => pending.get(siteId)?.folder;
 
-/** After the changes applied and deployed: every staged site exists now, so its waiting folder goes up. */
-export function flushStaticUploads(envId: string) {
+/** After the changes applied and deployed: every staged site exists now (`only`: of these), so its waiting folder goes up. */
+export function flushStaticUploads(envId: string, only?: string[]) {
   const view = queryClient.getQueryData<EnvironmentView>(qk.env(envId));
   for (const [id, p] of pending) {
-    if (p.envId !== envId) continue;
+    if (p.envId !== envId || (only && !only.includes(id))) continue;
     pending.delete(id);
     const r = view?.resources.find((x) => x.id === id);
     if (r) void deployFiles({ id, name: r.name }, p.folder.name, siteFiles(p.folder.files, alwaysIgnored()));

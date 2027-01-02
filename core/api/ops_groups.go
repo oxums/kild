@@ -15,6 +15,7 @@ import (
 	"github.com/oxums/kild/core/authz"
 	"github.com/oxums/kild/core/config"
 	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/previews"
 	"github.com/oxums/kild/core/store"
 )
 
@@ -85,7 +86,7 @@ type CanvasGroupPatch struct {
 	Color *string      `json:"color,omitempty"`
 
 	Folded  *bool     `json:"folded,omitempty" doc:"true closes the group: send its cards in this environment as members, those of the project's other environments are added by where they lie. false opens it and forgets them."`
-	Members *[]string `json:"members,omitempty" nullable:"false" doc:"What is in it while closed: ids of services, notes and groups."`
+	Members *[]string `json:"members,omitempty" nullable:"false" doc:"What is in it while closed: ids of services, notes and groups. Those of the project's other environments stay, also when left out."`
 }
 
 // CanvasGroupRect is a group's place and size, for moving several at once.
@@ -184,27 +185,47 @@ func groupRecord(ctx context.Context, ops store.Ops, projectID, id string) (*sto
 	return r, &d, nil
 }
 
-// closeElsewhere adds the cards of the project's other environments that lie in the box to a group that
-// is closed in e: who closes it only sees the cards of e, and the folder is closed in all of them.
-// The size of a card is the standard one; what the browser measured is not known here.
-func (s *Server) closeElsewhere(ctx context.Context, tx store.Tx, e *domain.Environment, d *groupData) error {
+// elsewhere completes the members of a closed group with the cards of the project's other environments:
+// who writes them only sees the cards of e, and the folder is closed in all of them. had: what was in it,
+// which stays unless it is gone by now. closing: also what lies in the box there and in no other closed
+// group. The size of a card is the standard one; what the browser measured is not known here. Two
+// queries, and two more when it closes.
+func (s *Server) elsewhere(ctx context.Context, tx store.Tx, e *domain.Environment, envs []*domain.Environment, actor, groupID string, d *groupData, had []string, closing bool) error {
+	have, err := previews.ResourcesIn(ctx, tx, envs)
+	if err != nil {
+		return err
+	}
+	other := func(id string) bool {
+		at, ok := have[id]
+		return ok && (at.EnvironmentID != e.ID || at.Author != "" && at.Author != actor)
+	}
+	for _, id := range had {
+		if other(id) {
+			d.Members = append(d.Members, id)
+		}
+	}
+	if !closing {
+		return nil
+	}
 	layout, err := tx.Layout(ctx, e.ProjectID)
 	if err != nil {
 		return err
 	}
-	here := map[string]bool{}
-	rev, err := tx.GetRevision(ctx, e.ID, 0)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	groups, err := groupsOf(ctx, tx, e.ProjectID)
+	if err != nil {
 		return err
 	}
-	if rev != nil && rev.Document != nil {
-		for id := range rev.Document.Resources {
-			here[id] = true
+	taken := map[string]bool{}
+	for _, g := range groups {
+		if g.Folded && g.ID != groupID {
+			for _, id := range g.Members {
+				taken[id] = true
+			}
 		}
 	}
 	w, h := float64(config.UICanvasNodeWidth.Get(s.cfg, config.Instance)), float64(config.UICanvasNodeHeight.Get(s.cfg, config.Instance))
 	for id, p := range layout {
-		if x, y := p.X+w/2, p.Y+h/2; !here[id] && x >= d.X && x <= d.X+d.W && y >= d.Y && y <= d.Y+d.H {
+		if x, y := p.X+w/2, p.Y+h/2; other(id) && !taken[id] && x >= d.X && x <= d.X+d.W && y >= d.Y && y <= d.Y+d.H {
 			d.Members = append(d.Members, id)
 		}
 	}
@@ -281,7 +302,7 @@ func (s *Server) registerGroups() {
 					d.Title = "Group"
 				}
 				if d.Folded {
-					if err := s.closeElsewhere(ctx, tx, e, d); err != nil {
+					if err := s.elsewhere(ctx, tx, e, envs, actor, "", d, nil, true); err != nil {
 						return err
 					}
 				}
@@ -323,15 +344,15 @@ func (s *Server) registerGroups() {
 				if b.Color != nil {
 					d.Color = *b.Color
 				}
-				was := d.Folded
+				was, had := d.Folded, d.Members
 				if b.Folded != nil {
 					d.Folded = *b.Folded
 				}
 				if b.Members != nil {
 					d.Members = *b.Members
 				}
-				if d.Folded && !was {
-					if err := s.closeElsewhere(ctx, tx, e, d); err != nil {
+				if d.Folded && (!was || b.Members != nil) {
+					if err := s.elsewhere(ctx, tx, e, envs, actor, r.ID, d, had, !was); err != nil {
 						return err
 					}
 				}

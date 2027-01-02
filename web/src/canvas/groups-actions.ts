@@ -7,13 +7,13 @@ import { actionItem, registerActions, type Action, type ActionCtx } from "@/acti
 import { bindingOf } from "@/lib/binding";
 import { getSetting } from "@/settings/store";
 import { runBulk } from "@/bulk/ops";
-import { heldByGroup } from "@/data/ha/parts";
+import { heldByGroup, isPart } from "@/data/ha/parts";
 import type { MenuEntry } from "@/ui/menu-types";
 import { canvasHandle } from "./handle";
 import type { Rect } from "./engine/math";
-import { carried, fitAround } from "./groups-geom";
+import { carried, fitAround, insideClosed } from "./groups-geom";
 import { boxesOf, boxesStep, closeGroup, dissolve, openGroup, seenGroups } from "./folding";
-import { addGroup, colorOf, groupOf, groupPalette, iconGroup, moveGroups, renamingGroup, selectedGroup, updateGroup } from "./groups";
+import { addGroup, colorOf, groupOf, groupPalette, groupsOf, iconGroup, moveGroups, renamingGroup, selectedGroup, updateGroup } from "./groups";
 import { isNoteId } from "./notes";
 import * as ops from "./ops";
 import { pushUndo } from "@/lib/undo";
@@ -50,6 +50,11 @@ const held = (c: ActionCtx) => {
   const all = ops.view(env(c))?.resources ?? [];
   const r = all.find((x) => x.ha && runs(c).includes(x.id));
   return r ? `${r.name}: ${heldByGroup(r, all)}` : false;
+};
+/** Selects those that are seen: some may be in a closed group inside. */
+const selectSeen = (envId: string, ids: string[]) => {
+  const hidden = insideClosed(groupsOf(envId));
+  canvasHandle.get()?.select(ids.filter((id) => !hidden.has(id)));
 };
 /** What a group has to reach around: its cards, and the groups inside it with their room. */
 const contentsOf = (envId: string, id: string): Rect[] => boxesOf(envId).find((b) => b.id === id)?.contents.rects ?? [];
@@ -136,11 +141,17 @@ const actions: Action[] = [
     keywords: ["redeploy", "all", "restart"],
     disabled: needRuns,
     run: async (c) => {
-      const [envId, ids] = [env(c), runs(c)];
-      // Staged changes of these services go out now; the others are deployed again as they are.
-      const staged = new Set((ops.view(envId)?.changeset?.changes ?? []).map((x) => x.resourceId));
-      const [changed, rest] = [ids.filter((id) => staged.has(id)), ids.filter((id) => !staged.has(id))];
-      if (changed.length) await ops.deploy(envId, "deploy", changed);
+      const [envId, ids] = [env(c), membersOf(env(c), gid(c))];
+      const v = ops.view(envId);
+      const changes = v?.changeset?.changes ?? [];
+      // With what belongs to them and is no card: a new service can't be applied without its new volume.
+      const own = new Set([...ids, ...(v?.resources ?? []).flatMap((r) => (ids.includes(r.id) ? r.volumes.map((x) => x.id) : isPart(r) && ids.includes(r.ha!.of) ? [r.id] : []))]);
+      const staged = [...new Set(changes.map((x) => x.resourceId))].filter((id) => own.has(id));
+      const gone = new Set(changes.filter((x) => x.op === "delete").map((x) => x.resourceId));
+      const run = runs(c).filter((id) => !gone.has(id));
+      const out = staged.length ? await ops.deploy(envId, "deploy", staged) : [];
+      if (!out) return; // it failed, or the answer was no: then nothing is deployed
+      const rest = run.filter((id) => !out.includes(id));
       if (rest.length) await runBulk(envId, "redeploy", rest);
     },
   },
@@ -212,7 +223,7 @@ const actions: Action[] = [
     run: (c) => {
       const ids = membersOf(env(c), gid(c));
       openGroup(env(c), gid(c));
-      canvasHandle.get()?.select(ids);
+      selectSeen(env(c), ids);
     },
   },
   {
@@ -228,7 +239,7 @@ const actions: Action[] = [
       // Like Figma: the box goes, its cards stay and are selected.
       const ids = membersOf(env(c), gid(c));
       void dissolve(env(c), gid(c), "Ungrouped");
-      canvasHandle.get()?.select(ids);
+      selectSeen(env(c), ids);
     },
   },
   {

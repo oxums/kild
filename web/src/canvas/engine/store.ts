@@ -112,7 +112,12 @@ export class CanvasStore {
   setIds(ids: string[]) {
     if (ids.length === this.ids.length && ids.every((id, i) => id === this.ids[i])) return;
     const keep = new Set(ids);
-    for (const id of this.ids) if (!keep.has(id)) this.pos.delete(id); // a closed group has a place too, and is no card
+    // Only cards: a closed group has a place too. One that goes in mid-flight does not fly on, or it would have a place again.
+    for (const id of this.ids) {
+      if (keep.has(id)) continue;
+      this.pos.delete(id);
+      this.heading.delete(id);
+    }
     this.ids = ids;
     this.emit("ids");
   }

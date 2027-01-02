@@ -75,8 +75,8 @@ export async function applyStaged(envId: string, input: { message?: string; depl
   const out = await applyOrConfirm(envId, input);
   // Folders picked for services that were only staged go up now that the services exist.
   if (out && input.deploy) {
-    flushPendingUploads(envId);
-    flushStaticUploads(envId); // folders dropped for static sites (web/src/static)
+    flushPendingUploads(envId, input.resources);
+    flushStaticUploads(envId, input.resources); // folders dropped for static sites (web/src/static)
   }
   return out;
 }
@@ -97,7 +97,7 @@ async function applyOrConfirm(envId: string, input: { message?: string; deploy: 
     const names = raw.map((n) => `“${n}”`);
     const ok = await confirm({
       title: names.length === 1 ? `Delete ${names[0]}?` : `Delete ${names.length || "these"} items?`,
-      body: withGroups(`${names.length > 1 ? `${names.join(", ")} are` : "It is"} removed when the changes apply: deployments stop and attached data is gone for good.${machinesKept(v)}`, v),
+      body: withGroups(`${names.length > 1 ? `${names.join(", ")} are` : "It is"} removed when the changes apply: deployments stop and attached data is gone for good.${machinesKept(v, input.resources)}`, v, input.resources),
       confirmLabel: input.deploy ? "Delete and deploy" : "Delete and apply",
       danger: true,
       typeToConfirm: raw.length === 1 ? raw[0] : `delete ${raw.length}`,

@@ -22,10 +22,20 @@ export type Box = Rect & { id: string; folded?: boolean; members?: string[] };
 export function insideClosed(groups: readonly Box[]): Map<string, string> {
   const at = new Map<string, string>();
   for (const g of groups) if (g.folded) for (const id of g.members ?? []) if (id !== g.id) at.set(id, g.id);
+  // Two that name each other (closed by two people at once) would both be nowhere: one of them is seen.
+  for (const g of groups) {
+    const way = new Set<string>();
+    let up = at.get(g.id);
+    while (up && up !== g.id && !way.has(up)) {
+      way.add(up);
+      up = at.get(up);
+    }
+    if (up === g.id) at.delete(g.id);
+  }
   const out = new Map<string, string>();
   for (const id of at.keys()) {
     let top = at.get(id)!;
-    for (let i = 0; at.has(top) && i < groups.length; i++) top = at.get(top)!; // counted: two that name each other end too
+    while (at.has(top)) top = at.get(top)!;
     out.set(id, top);
   }
   return out;
@@ -111,8 +121,9 @@ const parentOf = <G extends Box>(b: Box, boxes: readonly G[]) => groupAt(centre(
 /**
  * Moves aside what stands where `box` opens, and what these then meet, each to the right or down,
  * whichever is shorter. What merely stands close stays. `snap`: by whole steps of the grid.
+ * `inWay`: what of it has to make way for the box itself; not given, all it touches.
  */
-export function pushAside(box: Rect, others: readonly (Rect & { id: string })[], gap: number, snap: number): Map<string, Pt> {
+export function pushAside(box: Rect, others: readonly (Rect & { id: string })[], gap: number, snap: number, inWay: (o: Rect) => boolean = () => true): Map<string, Pt> {
   const moved: (Rect & { id: string; down?: boolean })[] = [{ ...box, id: "" }];
   const rest = others.map((o) => ({ ...o }) as (typeof moved)[number]);
   // The ones that moved first push the later ones and never the other way round, so this ends.
@@ -120,7 +131,7 @@ export function pushAside(box: Rect, others: readonly (Rect & { id: string })[],
     const by = moved[i]!;
     for (const o of rest) {
       const at = moved.indexOf(o);
-      if (o === by || (at >= 0 && at < i) || !hits(by, o)) continue;
+      if (o === by || (at >= 0 && at < i) || !hits(by, o) || (!i && !inWay(o))) continue;
       const [dx, dy] = [by.x + by.w + gap - o.x, by.y + by.h + gap - o.y].map((d) => Math.ceil(d / snap) * snap) as [number, number];
       o.down ??= i ? by.down : dy < dx;
       if (o.down) o.y += dy;
@@ -134,9 +145,10 @@ export function pushAside(box: Rect, others: readonly (Rect & { id: string })[],
 
 /**
  * What moves so that the group `id` can take `open`: whatever stands there, cards and whole groups,
- * level by level. A group around it grows with it and then needs room itself.
+ * level by level. A group around it grows with it and then needs room itself. `held`: what comes back in it.
+ * A card that only reaches over the edge, clear of these, may have done so before it closed: it stays.
  */
-export function roomFor<G extends Box>(id: string, open: Rect, cards: readonly { id: string; rect: Rect }[], boxes: readonly G[], o: { gap: number; snap: number; pad: number; header: number }): { cards: Record<string, Pt>; groups: Record<string, Rect> } {
+export function roomFor<G extends Box>(id: string, open: Rect, cards: readonly { id: string; rect: Rect }[], boxes: readonly G[], o: { gap: number; snap: number; pad: number; header: number; held?: readonly Rect[] }): { cards: Record<string, Pt>; groups: Record<string, Rect> } {
   const out: { cards: Record<string, Pt>; groups: Record<string, Rect> } = { cards: {}, groups: {} };
   const asBox = (r: Rect): Rect => ({ x: r.x, y: r.y, w: r.w, h: r.h });
   const shown = boxes.filter((b) => !b.folded);
@@ -146,7 +158,8 @@ export function roomFor<G extends Box>(id: string, open: Rect, cards: readonly {
     const me: G = cur;
     const parent = parentOf(me, boxes);
     const units = [...cards.filter((c) => groupAt(centre(c.rect), shown)?.id === parent?.id).map((c) => ({ ...c.rect, id: c.id })), ...boxes.filter((b) => b.id !== me.id && parentOf(b, boxes)?.id === parent?.id).map((b) => ({ ...asBox(b), id: b.id }))];
-    const to = pushAside(need, units, o.gap, o.snap);
+    const { held } = o;
+    const to = pushAside(need, units, o.gap, o.snap, me.id === id && held ? (u) => inside(centre(u), open) || held.some((r) => hits(r, u)) : undefined);
     for (const [k, p] of to) {
       const b = boxes.find((x) => x.id === k);
       if (!b) {

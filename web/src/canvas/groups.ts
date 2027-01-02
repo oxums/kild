@@ -5,6 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { queryClient } from "@/app/queryClient";
+import { qk } from "@/api/queries";
 import { ApiError } from "@/api/api";
 import { useLiveStatus, useTopic } from "@/live/LiveProvider";
 import { parseJsonBytes } from "@/live/frames";
@@ -13,6 +14,7 @@ import { getSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { toast } from "@/ui/toast";
 import { parsePresets } from "./brand";
+import { flushPositions } from "./ops";
 import { groupsApi, type Group, type GroupInput, type GroupPatch, type GroupRect } from "./groups-api";
 
 export const gk = (envId: string) => ["canvas-groups", envId] as const;
@@ -21,13 +23,21 @@ export const useGroups = (envId: string) => useQuery(groupsQuery(envId));
 export const useGroup = (envId: string, id: string) => useQuery({ ...groupsQuery(envId), select: (l: Group[]) => l.find((g) => g.id === id) });
 
 export const groupsOf = (envId: string) => queryClient.getQueryData<Group[]>(gk(envId)) ?? [];
-export const groupOf = (envId: string, id: string) => groupsOf(envId).find((g) => g.id === id);
+export const groupOf = (envId: string, id: string) => groupsOf(envId).find((g) => g.id === idNow(id));
+
+/** A group that was deleted and brought back has a new id. Undo steps from before still name the old one. */
+const heirs = new Map<string, string>();
+function idNow(id: string): string {
+  for (let next = heirs.get(id); next; next = heirs.get(next)) id = next;
+  return id;
+}
 
 function put(envId: string, g: Group) {
   queryClient.setQueryData<Group[]>(gk(envId), (l) => (l ? (l.some((x) => x.id === g.id) ? l.map((x) => (x.id === g.id ? g : x)) : [...l, g]) : l));
 }
 function drop(envId: string, id: string) {
   queryClient.setQueryData<Group[]>(gk(envId), (l) => l?.filter((x) => x.id !== id));
+  pending.get(envId)?.delete(id); // one id that is gone fails the move of all of them
 }
 const fail = (title: string, e: unknown) => toast({ title, description: errText(e), tone: "danger" });
 
@@ -76,13 +86,27 @@ export function useGroupsLive(envId: string) {
     was.current = status;
   }, [status, envId]);
   useTopic(`env.${envId}`, (ev) => {
-    if (ev.kind === "group.deleted") return drop(envId, ev.id);
+    if (ev.kind === "group.deleted") {
+      if (groupOf(envId, ev.id)?.folded) refreshPlaces(envId);
+      return drop(envId, ev.id);
+    }
     if (ev.kind !== "group.updated" || ev.payload.case !== "json") return;
-    const g = parseJsonBytes<Group>(ev.payload.value);
-    // A box being moved here keeps its local place until its own save lands.
-    if (pending.get(envId)?.has(g.id) || saving.has(g.id)) return;
-    put(envId, g);
+    receive(envId, parseJsonBytes<Group>(ev.payload.value));
   });
+}
+
+/** Nothing says that cards moved but the environment itself. What waits here goes out first, or the answer would take it back. */
+const refreshPlaces = (envId: string) => void flushPositions().then(() => queryClient.invalidateQueries({ queryKey: qk.env(envId) }));
+
+/** A group as somebody saved it. What is on its way from here wins, and the rest is not missed. */
+export function receive(envId: string, g: Group) {
+  const own = saving.get(g.id);
+  if (own) return void (own.there = newer(own.there, g));
+  const waits = pending.get(envId)?.get(g.id);
+  const was = groupOf(envId, g.id);
+  put(envId, { ...g, ...waits });
+  // Someone else opened it, closed it or carried it off: what is hidden in it went along, and cards in the way moved.
+  if (!waits && (!!was?.folded !== !!g.folded || (g.folded && (was?.x !== g.x || was?.y !== g.y)))) refreshPlaces(envId);
 }
 
 // ---- operations ----
@@ -99,9 +123,13 @@ export async function addGroup(envId: string, input: GroupInput, opts: { rename?
     let id = g.id;
     pushUndo({
       label: "Added a group",
-      undo: () => groupsApi.remove(envId, id).then(() => drop(envId, id)),
+      undo: () => {
+        id = idNow(id);
+        return groupsApi.remove(envId, id).then(() => drop(envId, id));
+      },
       redo: () =>
         groupsApi.create(envId, inputOf(groupOf(envId, id) ?? g)).then((m) => {
+          heirs.set(id, m.id);
           id = m.id;
           put(envId, m);
         }),
@@ -112,29 +140,41 @@ export async function addGroup(envId: string, input: GroupInput, opts: { rename?
   }
 }
 
-/** The last save of each group that is on its way: they go out one after the other, and only the last answer counts. */
-const saving = new Map<string, Promise<void>>();
+/** Saves of a group that are on their way, one after the other. `there`: the group as the server has it, as far as we heard. */
+const saving = new Map<string, { last: Promise<void>; there: Group }>();
+const newer = (a: Group, b: Group) => ((b.updatedAt ?? "") >= (a.updatedAt ?? "") ? b : a);
 
 /** Changes a group here at once and saves it. No undo step: see updateGroup and folding.ts. */
 export function saveGroup(envId: string, id: string, p: GroupPatch): Promise<void> {
   const prev = groupOf(envId, id);
   if (!prev) return Promise.resolve();
-  put(envId, { ...prev, ...p, icon: p.icon && !p.icon.kind ? undefined : (p.icon as Group["icon"]) ?? prev.icon });
-  const last = () => saving.get(id) === mine;
-  const mine: Promise<void> = (saving.get(id) ?? Promise.resolve())
+  id = prev.id;
+  if (p.members) p = { ...p, members: p.members.map(idNow) };
+  const patched = (g: Group): Group => ({ ...g, ...p, icon: p.icon && !p.icon.kind ? undefined : (p.icon as Group["icon"]) ?? g.icon });
+  put(envId, patched(prev));
+  // A move that waits goes out later, and must not take this place back.
+  const waits = pending.get(envId)?.get(id);
+  if (waits) pending.get(envId)!.set(id, { x: p.x ?? waits.x, y: p.y ?? waits.y, w: p.w ?? waits.w, h: p.h ?? waits.h });
+  const own = saving.get(id) ?? { last: Promise.resolve(), there: prev };
+  saving.set(id, own);
+  const mine: Promise<void> = own.last
+    .then(flushPositions) // first: others read where the cards are when a group opens
     .then(() => groupsApi.update(envId, id, p))
     .then(
-      // A place that waits for its own save is newer than this answer.
-      (g) => last() && put(envId, { ...g, ...pending.get(envId)?.get(id) }),
+      (g) => void (own.there = newer(own.there, g)),
       (e) => {
         // Whoever may only look can still look into a closed group: it stays so for them alone.
-        if (e instanceof ApiError && e.status === 403 && p.folded !== undefined) return;
-        if (last()) put(envId, prev);
+        if (e instanceof ApiError && e.status === 403 && p.folded !== undefined) return void (own.there = patched(own.there));
         fail("Couldn't save the group", e);
       },
     )
-    .then(() => void (last() && saving.delete(id)));
-  saving.set(id, mine);
+    .then(() => {
+      if (own.last !== mine) return;
+      saving.delete(id);
+      // Unless it was deleted meanwhile. A place that waits for its own save is newer than this answer.
+      if (groupOf(envId, id)) put(envId, { ...own.there, ...pending.get(envId)?.get(id) });
+    });
+  own.last = mine;
   return mine;
 }
 
@@ -152,7 +192,8 @@ let moveTimer: ReturnType<typeof setTimeout> | undefined;
 const pending = new Map<string, Map<string, GroupRect>>();
 
 /** Moves (and resizes) groups optimistically; saved together after ui.canvas.save_delay, like node positions. */
-export function moveGroups(envId: string, rects: Record<string, GroupRect>) {
+export function moveGroups(envId: string, to: Record<string, GroupRect>) {
+  const rects = Object.fromEntries(Object.entries(to).flatMap(([id, r]) => (groupOf(envId, id) ? [[idNow(id), r] as const] : [])));
   if (!Object.keys(rects).length) return;
   queryClient.setQueryData<Group[]>(gk(envId), (l) => l?.map((g) => (rects[g.id] ? { ...g, ...rects[g.id] } : g)));
   const m = new Map(pending.get(envId)); // a copy: a save on its way must not count this change as sent
@@ -164,7 +205,12 @@ export function moveGroups(envId: string, rects: Record<string, GroupRect>) {
 
 export function flushGroupMoves() {
   clearTimeout(moveTimer);
+  void flushPositions(); // the cards in them first
   for (const [envId, m] of pending) {
+    if (!m.size) {
+      pending.delete(envId);
+      continue;
+    }
     const rects = Object.fromEntries(m);
     groupsApi.move(envId, rects).then(
       () => pending.get(envId) === m && pending.delete(envId),
@@ -181,9 +227,12 @@ export function flushGroupMoves() {
 export async function deleteGroup(envId: string, id: string, label = "Deleted the group", also?: { undo(): void; redo(): void }) {
   const g = groupOf(envId, id);
   if (!g) return;
+  id = g.id;
   drop(envId, id);
   if (selectedGroup.get() === id) selectedGroup.set(null);
   try {
+    await saving.get(id)?.last;
+    await flushPositions(); // what it held comes back where there is room by then, for the others too
     await groupsApi.remove(envId, id);
   } catch (e) {
     put(envId, g);
@@ -194,6 +243,7 @@ export async function deleteGroup(envId: string, id: string, label = "Deleted th
     groupsApi.create(envId, inputOf(g)).then((m) => {
       put(envId, m);
       also?.undo();
+      heirs.set(g.id, m.id);
       g.id = m.id; // a redo deletes the restored copy
     });
   toast({ title: label, description: g.title ? `“${g.title}”: its cards stay where they are.` : undefined, tone: "neutral", undo: restore, redo: () =>

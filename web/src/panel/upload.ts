@@ -74,11 +74,11 @@ export function queueUpload(envId: string, resourceId: string, folder: Folder) {
 
 export const pendingUpload = (resourceId: string) => pending.get(resourceId)?.folder;
 
-/** After the changes applied and deployed: every staged service exists now, so its waiting folder goes up. */
-export function flushPendingUploads(envId: string) {
+/** After the changes applied and deployed: every staged service exists now (`only`: of these), so its waiting folder goes up. */
+export function flushPendingUploads(envId: string, only?: string[]) {
   const view = queryClient.getQueryData<EnvironmentView>(qk.env(envId));
   for (const [rid, p] of pending) {
-    if (p.envId !== envId) continue;
+    if (p.envId !== envId || (only && !only.includes(rid))) continue;
     pending.delete(rid);
     // Not there: its creation was discarded before deploying.
     const r = view?.resources.find((x) => x.id === rid);

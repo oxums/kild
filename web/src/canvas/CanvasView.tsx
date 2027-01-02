@@ -162,6 +162,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   const parts = useGroupParts();
   const closedGroups = useQuery({ ...groupsQuery(envId), select: closedKeyOf });
   const closedKey = closedGroups.data ?? "";
+  const groupsKnown = closedGroups.data !== undefined;
   // Until the groups are known, what is in closed ones would show and then vanish. Without them (an error) everything shows.
   const ready = !closedGroups.isPending || closedGroups.failureCount > 0;
   const closed = useMemo(() => closedIn(envId, closedKey), [envId, closedKey]);
@@ -197,11 +198,14 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
     const flights = was === closed || latest.current.reduce ? [] : flightsOf(envId, new Set(store.ids), new Set(items.map((it) => it.id)), was, closed);
     for (const f of flights) if (f.way === "in") fly(f.ids, f.folder, "in");
     for (const it of items) if (!store.dragging.has(it.id) && !store.heading.has(it.id)) store.setPos(it.id, it.p);
+    // A focused card that goes into a closed group hands the keyboard to it.
+    const focused = closed.get(document.activeElement?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId ?? "");
     // Reading order (rows, then columns) so Tab walks the cards (and notes) the way the eye does.
     const ids = items.sort((a, b) => a.p.y - b.p.y || a.p.x - b.p.x).map((it) => it.id);
     store.setIds(ids);
     // The cards that come back are there once this commit is through, and not painted yet.
     queueMicrotask(() => {
+      if (focused && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
       for (const f of flights) if (f.way === "out") fly(f.ids, f.folder, "out");
     });
   }, [store, envId, structure, noteKey, parts, closed, ready]);
@@ -348,7 +352,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   // spring aside and are saved there. Cards in a drag or already moving are left alone.
   useEffect(() => {
     const v = ops.view(envId);
-    if (!v) return;
+    if (!v || !groupsKnown) return; // what is hidden may lie under a card that is seen
     const free = onCanvas(v.resources, parts).filter((r) => !closed.has(r.id) && !store.dragging.has(r.id) && !store.heading.has(r.id));
     const moves = unstack(
       free.map((r) => ({ id: r.id, ...r.position })),
@@ -356,8 +360,9 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
       getSetting("ui.canvas.unstack_within"),
     );
     if (Object.keys(moves).length) void springPositions(moves);
+    // Not when a group opens: who opens it moves what is in the way, and that move is still on its way to the others.
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- runs when the cards change; springPositions is rebuilt every render
-  }, [store, envId, structure, parts, closed]);
+  }, [store, envId, structure, parts, groupsKnown]);
 
   /** Moved cards as one undo step, together with the group boxes: those are saved as they are drawn around the cards now. */
   const rememberMove = (label: string, before: Positions, after: Positions, boxes = boxesStep(envId)) => {

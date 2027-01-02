@@ -307,6 +307,13 @@ func (c *conn) ListDrafts(ctx context.Context, authorID string) ([]*domain.Chang
 	return queryAll(ctx, c.db, scanChangeset, `SELECT `+changesetCols+` FROM changesets WHERE author_id = ? AND state = 'draft' ORDER BY id DESC`, authorID)
 }
 
+func (c *conn) DraftsIn(ctx context.Context, envIDs []string) ([]*domain.Changeset, error) {
+	if len(envIDs) == 0 {
+		return nil, nil
+	}
+	return queryAll(ctx, c.db, scanChangeset, `SELECT `+changesetCols+` FROM changesets WHERE state = 'draft' AND environment_id IN (`+placeholders(len(envIDs))+`) ORDER BY id DESC`, anys(envIDs)...)
+}
+
 func (c *conn) ListChangesets(ctx context.Context, envID string, state domain.ChangesetState) ([]*domain.Changeset, error) {
 	return queryAll(ctx, c.db, scanChangeset, `SELECT `+changesetCols+` FROM changesets WHERE environment_id = ? AND (? = '' OR state = ?) ORDER BY id DESC`, envID, state, state)
 }

@@ -9,7 +9,7 @@ import type { EnvironmentView } from "@/api/types";
 import { pushUndo } from "@/lib/undo";
 import { getSetting, useSetting } from "@/settings/store";
 import type { Pt, Rect } from "./engine/math";
-import { canvasHandle } from "./handle";
+import { canvasHandle, type CanvasApi } from "./handle";
 import { corners, evenBoxes, FOLDER, freeSpot, insideClosed, roomFor } from "./groups-geom";
 import { deleteGroup, groupOf, groupsOf, moveGroups, saveGroup } from "./groups";
 import type { Group, GroupPatch, GroupRect } from "./groups-api";
@@ -147,11 +147,18 @@ function withHidden(envId: string, to: Places): Places {
   return out;
 }
 
+/** Where the cards and groups hidden in a closed group are. */
+const heldRects = (envId: string, id: string, h: CanvasApi): Rect[] => {
+  const inside = hiddenIn(envId, [id]);
+  return [...[...inside.cards].map(([c, p]) => ({ ...p, ...h.size(c) })), ...inside.groups.values()];
+};
+
 /** What has to move when the closed group `id` opens to its size, or goes and leaves its cards. */
 function makeRoom(envId: string, g: Group): { before: Places; after: Places } {
   const pad = getSetting("ui.canvas.group.padding");
   const grid = getSetting("ui.canvas.grid_gap");
-  const room = roomFor(g.id, g, canvasHandle.get()?.cards() ?? [], boxesOf(envId), { gap: grid, snap: getSetting("ui.canvas.snap") ? grid : 1, pad, header: getSetting("ui.canvas.group.header_height") });
+  const h = canvasHandle.get();
+  const room = roomFor(g.id, g, h?.cards() ?? [], boxesOf(envId), { held: h ? heldRects(envId, g.id, h) : [], gap: grid, snap: getSetting("ui.canvas.snap") ? grid : 1, pad, header: getSetting("ui.canvas.group.header_height") });
   const sized: Places = { cards: room.cards, groups: {} };
   for (const [id, r] of Object.entries(room.groups)) {
     const o = groupOf(envId, id)!;
@@ -167,17 +174,11 @@ const put = (envId: string, p: Places) => {
   if (Object.keys(p.cards).length) canvasHandle.get()?.moveCards(p.cards);
 };
 
-/** Changes a group and moves things with it, as one undo step. */
-function step(envId: string, id: string, label: string, to: GroupPatch, back: GroupPatch, moved: { before: Places; after: Places }) {
-  const go = (p: GroupPatch, places: Places) => {
-    put(envId, places);
-    return saveGroup(envId, id, p);
-  };
-  void go(to, moved.after);
-  pushUndo({ label, undo: () => go(back, moved.before), redo: () => go(to, moved.after) });
-}
-
-const NOTHING: { before: Places; after: Places } = { before: { cards: {}, groups: {} }, after: { cards: {}, groups: {} } };
+/** Changes a group and moves things with it. */
+const go = (envId: string, id: string, p: GroupPatch, places: Places) => {
+  put(envId, places);
+  return saveGroup(envId, id, p);
+};
 
 export function closeGroup(envId: string, id: string) {
   const g = groupOf(envId, id);
@@ -185,13 +186,27 @@ export function closeGroup(envId: string, id: string) {
   if (!g || !b || g.folded) return;
   const members = [...b.contents.cards, ...b.contents.groups, ...b.contents.groups.flatMap((o) => groupOf(envId, o)?.members ?? [])];
   // It opens again to what is seen now, not to a box stored before its cards moved in it.
-  step(envId, id, "Closed a group", { folded: true, members, x: b.x, y: b.y, w: b.w, h: b.h }, { folded: false, members: [], x: g.x, y: g.y, w: g.w, h: g.h }, NOTHING);
+  const to = { folded: true, members, x: b.x, y: b.y, w: b.w, h: b.h };
+  void saveGroup(envId, id, to);
+  pushUndo({
+    label: "Closed a group",
+    undo: () => {
+      const now = groupOf(envId, id);
+      if (!now?.folded) return; // someone opened it
+      // Where it is by now: someone else may have carried it off with its cards, or put one in.
+      return saveGroup(envId, id, { folded: false, members: [], x: g.x + now.x - b.x, y: g.y + now.y - b.y, w: g.w + now.w - b.w, h: g.h + now.h - b.h });
+    },
+    redo: () => saveGroup(envId, id, to),
+  });
 }
 
 export function openGroup(envId: string, id: string) {
   const g = groupOf(envId, id);
   if (!g?.folded) return;
-  step(envId, id, "Opened a group", { folded: false, members: [] }, { folded: true, members: g.members ?? [] }, makeRoom(envId, g));
+  const moved = makeRoom(envId, g);
+  const open = () => go(envId, id, { folded: false, members: [] }, moved.after);
+  void open();
+  pushUndo({ label: "Opened a group", undo: () => go(envId, id, { folded: true, members: g.members ?? [] }, moved.before), redo: open });
 }
 
 /** Cards dropped on a closed group: in, at a free place, and the group opens that much larger. `before`: where they came from. */
@@ -200,8 +215,7 @@ export function putInClosed(envId: string, id: string, before: Record<string, Pt
   const h = canvasHandle.get();
   if (!g?.folded || !h) return;
   const pad = getSetting("ui.canvas.group.padding");
-  const inside = hiddenIn(envId, [id]);
-  const rects: Rect[] = [...[...inside.cards].map(([c, p]) => ({ ...p, ...h.size(c) })), ...inside.groups.values()];
+  const rects = heldRects(envId, id, h);
   let box: Rect = { x: g.x, y: g.y, w: g.w, h: g.h };
   const after: Record<string, Pt> = {};
   for (const c of Object.keys(before)) {
@@ -210,15 +224,16 @@ export function putInClosed(envId: string, id: string, before: Record<string, Pt
     after[c] = { x: at.x, y: at.y };
     box = { ...box, w: Math.max(box.w, at.x + at.w + pad - box.x), h: Math.max(box.h, at.y + at.h + pad - box.y) };
   }
-  const n = Object.keys(before).length;
-  step(
-    envId,
-    id,
-    n === 1 ? "Moved a card into a group" : `Moved ${n} cards into a group`,
-    { members: [...(g.members ?? []), ...Object.keys(before)], w: box.w, h: box.h },
-    { members: g.members ?? [], w: g.w, h: g.h },
-    { before: { cards: before, groups: {} }, after: { cards: after, groups: {} } },
-  );
+  const ids = Object.keys(before);
+  // By who is in it now: someone else may have put cards in since.
+  const others = () => (groupOf(envId, id)?.members ?? []).filter((c) => !ids.includes(c));
+  const add = () => go(envId, id, { members: [...others(), ...ids], w: box.w, h: box.h }, { cards: after, groups: {} });
+  void add();
+  pushUndo({
+    label: ids.length === 1 ? "Moved a card into a group" : `Moved ${ids.length} cards into a group`,
+    undo: () => go(envId, id, { members: others(), w: g.w, h: g.h }, { cards: before, groups: {} }),
+    redo: add,
+  });
 }
 
 /** Deletes the box of a group. What a closed one held comes back where it was, and what stands there moves aside. */

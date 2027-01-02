@@ -38,7 +38,9 @@ export function confirmCopy(a: BulkAction, names: string[]): { title: string; bo
   const n = names.length;
   const list = n > 6 ? `${names.slice(0, 5).join(", ")} and ${n - 5} more` : names.join(", ");
   if (a === "stop")
-    return { title: `Stop ${n} services?`, body: `${list} stop serving until you redeploy or restart them. Their data and settings stay.`, label: `Stop ${n}` };
+    return n === 1
+      ? { title: `Stop ${list}?`, body: "It stops serving until you redeploy or restart it. Its data and settings stay.", label: "Stop" }
+      : { title: `Stop ${n} services?`, body: `${list} stop serving until you redeploy or restart them. Their data and settings stay.`, label: `Stop ${n}` };
   return { title: `${verbs[a].label} ${n} services?`, body: list, label: `${verbs[a].label} ${n}` };
 }
 

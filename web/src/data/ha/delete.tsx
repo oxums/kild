@@ -25,8 +25,8 @@ const One = ({ g }: { g: GroupDeletion }) => (
 );
 
 /** `text` as it is, and under it what the groups among the draft's deletes take along. */
-export function withGroups(text: string, v: EnvironmentView | undefined): ReactNode {
-  const ids = (v?.changeset?.changes ?? []).filter((c) => c.op === "delete").map((c) => c.resourceId);
+export function withGroups(text: string, v: EnvironmentView | undefined, only?: string[]): ReactNode {
+  const ids = (v?.changeset?.changes ?? []).filter((c) => c.op === "delete" && (!only || only.includes(c.resourceId))).map((c) => c.resourceId);
   const groups = groupDeletion(v?.resources ?? [], ids);
   if (!groups.length) return text;
   return (

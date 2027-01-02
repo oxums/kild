@@ -685,9 +685,6 @@ func copyPositions(ctx context.Context, tx store.Tx, projectID string, ids map[s
 			pos[n] = p
 		}
 	}
-	if len(pos) == 0 {
-		return nil
-	}
 	if err := tx.SetPositions(ctx, projectID, pos); err != nil {
 		return err
 	}
@@ -697,7 +694,9 @@ func copyPositions(ctx context.Context, tx store.Tx, projectID string, ids map[s
 // joinClosedGroups puts the copies into the closed canvas groups their originals are in
 // (core/api/ops_groups.go): a closed group names its cards, and the copies lie where the
 // hidden originals do. Which cards are in an open group is decided by where they lie.
+// Services that are gone leave the groups here, or every preview would leave its own behind.
 func joinClosedGroups(ctx context.Context, tx store.Tx, projectID string, ids map[string]string) error {
+	var have map[string]ResourceAt // loaded for the first group that changes
 	p := store.Page{Limit: 1000}
 	for {
 		l, err := tx.ListRecords(ctx, store.RecordFilter{Kind: "canvas.group", Scope: "project", ScopeIDs: []string{projectID}}, p)
@@ -725,6 +724,22 @@ func joinClosedGroups(ctx context.Context, tx store.Tx, projectID string, ids ma
 			if len(members) == n {
 				continue
 			}
+			if have == nil {
+				all, err := tx.ListEnvironments(ctx, projectID)
+				if err != nil {
+					return err
+				}
+				if have, err = ResourcesIn(ctx, tx, all); err != nil {
+					return err
+				}
+				for _, to := range ids { // in no document yet
+					have[to] = ResourceAt{}
+				}
+			}
+			members = slices.DeleteFunc(members, func(id string) bool {
+				_, ok := have[id]
+				return !ok && strings.HasPrefix(id, domain.PrefixResource+"_")
+			})
 			if d["Members"], err = json.Marshal(members); err != nil {
 				return err
 			}
@@ -740,6 +755,40 @@ func joinClosedGroups(ctx context.Context, tx store.Tx, projectID string, ids ma
 		}
 		p.After = l.Next
 	}
+}
+
+// ResourceAt is where a resource is. Author: whose draft creates or changes it, when it is in no revision yet.
+type ResourceAt struct{ EnvironmentID, Author string }
+
+// ResourcesIn returns what these environments have, what is only staged too. Two queries.
+func ResourcesIn(ctx context.Context, ops store.Ops, in []*domain.Environment) (map[string]ResourceAt, error) {
+	ids := make([]string, len(in))
+	for i, e := range in {
+		ids[i] = e.ID
+	}
+	drafts, err := ops.DraftsIn(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	heads, err := ops.HeadDocuments(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]ResourceAt{}
+	for _, cs := range drafts {
+		for _, p := range cs.Patches {
+			out[p.ResourceID] = ResourceAt{cs.EnvironmentID, cs.AuthorID}
+		}
+	}
+	for id, rev := range heads {
+		if rev.Document == nil {
+			continue
+		}
+		for res := range rev.Document.Resources {
+			out[res] = ResourceAt{EnvironmentID: id}
+		}
+	}
+	return out, nil
 }
 
 // CopyPositions is copyPositions for the environments API (duplicate).

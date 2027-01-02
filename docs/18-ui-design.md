@@ -78,9 +78,9 @@ The frame closes in by itself: an edge that is too tight moves out, unless a car
 | Zoomed out | the tab keeps its size on the screen up to `title_grow` times, as long as it has room on the folder; its corners stay and its straight side grows |
 | Closed | a small folder with a tile per service and its state; the cards fly in |
 
-**Closed groups.** The arrow, Enter on the focused group, ⇧F, a double-click on a closed one, or the menu. Closing is stored for everybody and is one undo step, like every step here. A closed group names what it holds, because by place it would take in whatever is put down where its cards were. It stays where it is and carries its hidden cards when it is moved; a card dropped on it goes in at a free place. Connections of hidden services end at the folder. Opening gives the cards their places back and moves aside what stands there by now. Opening an environment never shows cards that then vanish: the canvas waits for the groups.
+**Closed groups.** The arrow, Enter on the focused group, ⇧F, a double-click on a closed one, or the menu. Closing is stored for everybody and is one undo step, like every step here. A closed group names what it holds, because by place it would take in whatever is put down where its cards were. It stays where it is and carries its hidden cards when it is moved; a card dropped on it goes in at a free place. Connections of hidden services end at the folder. Opening gives the cards their places back and moves aside what stands there by now; a card that only reaches over the edge stays. Opening an environment never shows cards that then vanish: the canvas waits for the groups.
 
-The menu starts with what is used most: Close or Open, Deploy all, Stop all (asks first). Deploy all applies the staged changes of these services only and redeploys the rest. On the minimap a group is a patch in its colour, in the export the same folder; a closed one shows the names of what is in it.
+The menu starts with what is used most: Close or Open, Deploy all, Stop all (asks first). Deploy all applies the staged changes of these services and their volumes only, then redeploys the rest; when that fails, or the answer to a delete in it is no, nothing is deployed. On the minimap a group is a patch in its colour, in the export the same folder; a closed one shows the names of what is in it.
 
 ### Card icons
 

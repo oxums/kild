@@ -61,7 +61,7 @@ What makes one good:
 - It can fail. Break the app on purpose once and see that it says so, then undo that. One that cannot fail goes.
 - The sentence names the page and the thing, because the same sentence is the same violation (numbers, ids and what is in brackets do not count).
 - An action picks with the number it is given, never with `Math.random`: otherwise its steps cannot be repeated.
-- `window.__kildMock` is the demo server: compare the screen with `server`, and make trouble with `drop()`, `resync()`, `crash()` and `fail(rate)`. `?mockSeed=1` makes its ids, times and failures the same every time, and `?mockSetting=ui.motion.speed:2` begins with that setting.
+- `window.__kildMock` is the demo server: compare the screen with `server`, and make trouble with `drop()`, `resync()`, `crash()`, `fail(rate)` and `refresh()`. `?mockSeed=1` makes its ids, times and failures the same every time, and `?mockSetting=ui.motion.speed:2` begins with that setting.
 
 Every limit is a setting: `bun web/bombadil/run.ts` lists them. On Windows it runs in a container of Docker Desktop with 2 CPUs and 3 GB, since there is no Bombadil for Windows; on Linux and macOS it needs nothing. What a browser shows with a real server behind it (the wizard, a real deployment, a shell) is not looked at by it.
 

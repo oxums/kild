@@ -62,7 +62,7 @@ const wandering = weighted([
   [14, keys], [6, right], [14, pick], [3, faults], [1, sizes], [3, secret],
 ]);
 const judging = weighted([
-  [3, checks.esc], [3, checks.no], [8, checks.danger], [2, checks.fault], [1, checks.again], [1, checks.back],
+  [3, checks.esc], [3, checks.no], [8, checks.danger], [2, checks.fault], [1, checks.refresh], [1, checks.again], [1, checks.back],
   [2, onCanvas.menu], [2, onCanvas.drag], [3, onCanvas.discard],
 ]);
 

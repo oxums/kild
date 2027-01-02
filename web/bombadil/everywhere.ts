@@ -276,6 +276,26 @@ const fault = check(
 );
 export const typedTextStays = fault.property;
 
+/** A refresh that fails takes nothing off the page (docs/12): one note says that it is old, until it works again. */
+const refresh = check(
+  "contentStays",
+  (d, w) => quiet(d, w) && !d.querySelector("main [aria-busy=true], main .k-skeleton"),
+  async (d, w) => {
+    const errors = () => [...d.querySelectorAll<HTMLElement>("main [role=alert], main h2, main p")].filter((e) => visible(e) && /The server is busy|Simulated failure/.test(e.innerText)).length;
+    const note = () => /Couldn't refresh/.test(d.body.innerText);
+    const from = w.location.href, before = errors();
+    w.__kildMock.fail(1);
+    w.__kildMock.refresh();
+    await sleep(6000); // it asks three times before it gives up
+    const wrong = w.location.href === from && errors() > before ? `a failed refresh of ${w.location.pathname} shows its error in place of what was there` : null;
+    w.__kildMock.fail();
+    w.__kildMock.refresh();
+    for (let i = 0; i < 60 && note(); i++) await sleep(100);
+    return wrong ?? (note() ? `${w.location.pathname} says it is old after it was loaded again` : null);
+  },
+);
+export const contentStays = refresh.property;
+
 // ---------------------------------------------------------------- the same view again
 
 const KEY = "kild.bombadil.view";
@@ -341,6 +361,6 @@ const back = check(
 );
 export const backAndForward = back.property;
 
-export const checks = { esc: esc.action, no: no.action, danger: danger.action, fault: fault.action, again: again.action, judge: judge.action, back: back.action };
+export const checks = { esc: esc.action, no: no.action, danger: danger.action, fault: fault.action, refresh: refresh.action, again: again.action, judge: judge.action, back: back.action };
 /** A view waits to be compared: nothing else may happen first. */
 export { KEY as VIEW };

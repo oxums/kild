@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -56,7 +57,7 @@ func (s *Server) registerBulk() {
 		Summary: "Act on several resources at once",
 		Description: "Runs one action on each resource and reports each result; one failure does not stop the rest. " +
 			"redeploy deploys each resource's current revision again; restart restarts running deployments; stop takes running deployments down " +
-			"(the resource stays: redeploy brings it back); delete stages the removals in your draft, to review and apply like any change. " +
+			"(the resource stays: redeploy brings it back); delete stages the removals in your draft, to review and apply like any change; one that was never deployed leaves your draft at once, and the changeset has no change for it. " +
 			"Deletes run dependents first, so a set whose members wait for each other stages cleanly. " +
 			"stop and delete need confirm=true (428 without). At most api.bulk.max_resources per call."},
 		func(ctx context.Context, in *bulkIn) (*struct{ Body BulkOut }, error) {
@@ -85,17 +86,22 @@ func (s *Server) registerBulk() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			known := maps.Clone(head.Document.Resources)
 			if act == "delete" {
 				doc, err := s.draftOrHead(ctx, p, e)
 				if err != nil {
 					return nil, s.fail(err)
 				}
 				ids = dependentsFirst(doc, ids)
+				if known == nil {
+					known = map[string]*domain.Resource{}
+				}
+				maps.Copy(known, doc.Resources) // and what was never deployed: it is in the draft only
 			}
 			out := BulkOut{Action: act, Results: make([]BulkResult, 0, len(ids))}
 			for _, id := range ids {
 				res := BulkResult{ResourceID: id}
-				r := head.Document.Resources[id]
+				r := known[id]
 				if r == nil {
 					res.Code, res.Message = "not_found", "Not in this environment's current revision."
 				} else {

@@ -23,7 +23,7 @@ const verbs: Record<BulkAction, { label: string; doing: string; done: string; fa
   redeploy: { label: "Redeploy", doing: "Redeploying", done: "redeploying", failed: "Couldn't redeploy" },
   restart: { label: "Restart", doing: "Restarting", done: "restarted", failed: "Couldn't restart" },
   stop: { label: "Stop", doing: "Stopping", done: "stopped", failed: "Couldn't stop" },
-  delete: { label: "Delete", doing: "Staging the delete of", done: "staged for deletion", failed: "Couldn't delete" },
+  delete: { label: "Delete", doing: "Deleting", done: "staged for deletion", failed: "Couldn't delete" },
 };
 
 export const verbOf = (a: BulkAction) => verbs[a];
@@ -39,12 +39,6 @@ export function confirmCopy(a: BulkAction, names: string[]): { title: string; bo
   const list = n > 6 ? `${names.slice(0, 5).join(", ")} and ${n - 5} more` : names.join(", ");
   if (a === "stop")
     return { title: `Stop ${n} services?`, body: `${list} stop serving until you redeploy or restart them. Their data and settings stay.`, label: `Stop ${n}` };
-  if (a === "delete")
-    return {
-      title: `Delete ${n} services?`,
-      body: `${list} stop and their data is removed when you deploy. Staged, so you can still discard it in Review.`,
-      label: `Delete ${n}`,
-    };
   return { title: `${verbs[a].label} ${n} services?`, body: list, label: `${verbs[a].label} ${n}` };
 }
 
@@ -57,7 +51,7 @@ export function summarize(a: BulkAction, r: BulkResponse, nameOf: (id: string) =
   const name = (x: BulkResult) => x.name || nameOf(x.resourceId);
   if (!failed.length) {
     const subject = total === 1 ? name(r.results[0]!) : `${total} services`;
-    return { title: `${subject} ${total === 1 ? "is" : "are"} ${v.done}`, description: a === "delete" ? "Staged. Deploy to apply." : undefined, tone: "success", failedIds };
+    return { title: `${subject} ${total === 1 ? "is" : "are"} ${v.done}`, tone: "success", failedIds };
   }
   const lines = failed.slice(0, maxShown).map((x) => `${name(x)}: ${x.message || x.code || "failed"}`);
   if (failed.length > maxShown) lines.push(`and ${failed.length - maxShown} more`);

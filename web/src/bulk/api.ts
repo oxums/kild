@@ -38,13 +38,14 @@ async function mock(envId: string, action: BulkAction, ids: string[], removeDepe
   // Like the server: one at a time, dependents first (a delete may stage edits on others).
   if (action === "delete") ids = dependentsFirst(queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources ?? [], ids);
   const results: BulkResult[] = [];
+  let changeset: unknown;
   for (const resourceId of ids)
     results.push(
       await (async () => {
       try {
         if (action === "redeploy") return { resourceId, ok: true, deploymentId: (await api.redeploy(resourceId, noCache)).id };
         if (action === "restart") await api.restart(resourceId);
-        if (action === "delete") await api.stageDelete(envId, resourceId, { removeDependencies });
+        if (action === "delete") changeset = await api.stageDelete(envId, resourceId, { removeDependencies });
         return { resourceId, ok: true };
       } catch (e) {
         return { resourceId, ok: false, code: e instanceof ApiError ? e.code : "failed", message: e instanceof Error ? e.message : String(e) };
@@ -52,7 +53,7 @@ async function mock(envId: string, action: BulkAction, ids: string[], removeDepe
       })(),
     );
   const failed = results.filter((r) => !r.ok).length;
-  return { action, results, succeeded: results.length - failed, failed };
+  return { action, results, succeeded: results.length - failed, failed, changeset };
 }
 
 /** `fresh`: those of them to build without the cache. The server takes one answer for a request, so a mixed selection is two. */

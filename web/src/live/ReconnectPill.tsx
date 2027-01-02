@@ -1,22 +1,37 @@
 // A calm pill at the top centre while the live connection is down. Short blips
 // stay invisible (ui.live.pill_delay); a visible outage ends with a brief
 // "Connected" (ui.live.pill_linger). Fixed-position, so nothing shifts.
-import { Check, WifiOff } from "lucide-react";
+// It is also the one place that says that the page is old, because a refresh failed (app/old-data.ts).
+import { Check, Copy, EyeOff, History, RotateCw, WifiOff, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { oldData } from "@/app/old-data";
 import { useReduce, useSpring } from "@/lib/motion";
+import { clock, sentence } from "@/nodes/logic";
+import { copyText } from "@/panel/CopyButton";
+import { errorText } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
+import { Button, IconButton } from "@/ui/button";
+import { useContextMenu } from "@/ui/context-menu";
 import { SpinnerAtom } from "@/ui/spinners";
+import { Say } from "@/ui/tooltip";
 import { useLiveClient, useLiveStatus } from "./LiveProvider";
 
-type Shown = "reconnecting" | "offline" | "connected" | null;
+type Shown = "reconnecting" | "offline" | "connected" | "old" | null;
 
 export function ReconnectPill() {
   const status = useLiveStatus();
   const client = useLiveClient();
   const delay = useSetting("ui.live.pill_delay");
   const linger = useSetting("ui.live.pill_linger");
-  const [shown, setShown] = useState<Shown>(null);
+  const [link, setShown] = useState<Shown>(null);
+  const old = useSyncExternalStore(oldData.subscribe, oldData.get);
+  const [hidden, setHidden] = useState(false); // until the page is fresh again
+  if (hidden && !old) setHidden(false);
+  const shown = link ?? (old && !hidden ? "old" : null);
+  const from = old && `This is from ${clock(new Date(old.since).toISOString(), Date.now())}.`;
+  const every = useSetting("ui.live.refresh_retry");
+  const isOld = !!old;
   const wasShown = useRef(false);
   const spring = useSpring("bouncy");
   const reduce = useReduce();
@@ -44,7 +59,31 @@ export function ReconnectPill() {
     setShown(null);
   }, [status, delay, linger]);
 
-  const hidden = reduce ? { opacity: 0 } : { opacity: 0, y: -16, scale: 0.9, filter: "blur(4px)" };
+  useEffect(() => {
+    if (status === "open") void oldData.retry();
+  }, [status]);
+  // Most pages load once and then follow live events: nothing else would ask again.
+  useEffect(() => {
+    if (!isOld || !every) return;
+    const t = setInterval(() => !document.hidden && void oldData.retry(), every);
+    return () => clearInterval(t);
+  }, [isOld, every]);
+
+  const again = () => {
+    client?.retry();
+    return oldData.retry();
+  };
+  const menu = useContextMenu(() => [
+    { kind: "item", label: "Try again", icon: RotateCw, onSelect: () => void again() },
+    ...(old
+      ? ([
+          { kind: "item", label: "Copy the error", icon: Copy, onSelect: () => void copyText(errorText(old.error), "the error") },
+          { kind: "item", label: "Hide until it works", icon: EyeOff, disabled: link ? "The connection is down" : undefined, onSelect: () => setHidden(true) },
+        ] as const)
+      : []),
+  ]);
+
+  const away = reduce ? { opacity: 0 } : { opacity: 0, y: -16, scale: 0.9, filter: "blur(4px)" };
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center" aria-live="polite">
@@ -52,10 +91,11 @@ export function ReconnectPill() {
         {shown && (
           <motion.div
             key="pill"
+            onContextMenu={menu}
             layout
-            initial={hidden}
+            initial={away}
             animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-            exit={hidden}
+            exit={away}
             transition={spring}
             className="pointer-events-auto flex h-8 items-center gap-2 overflow-hidden rounded-full bg-overlay pr-1.5 pl-3 text-[13px] text-fg-muted shadow-float backdrop-blur-xl"
           >
@@ -71,13 +111,19 @@ export function ReconnectPill() {
                 {shown === "reconnecting" && (
                   <>
                     <SpinnerAtom size={14} className="text-building" />
-                    <span>Reconnecting…</span>
+                    <span>Reconnecting… {from}</span>
                   </>
                 )}
                 {shown === "offline" && (
                   <>
                     <WifiOff size={14} className="text-warning" aria-hidden />
-                    <span>Offline. Live updates resume when you're back.</span>
+                    <span>Offline. {from ?? "Live updates resume when you're back."}</span>
+                  </>
+                )}
+                {shown === "old" && (
+                  <>
+                    <History size={14} className="text-warning" aria-hidden />
+                    <Say more={`${sentence(errorText(old?.error))}${every ? " Kild asks again by itself." : ""}`}>Couldn't refresh. {from}</Say>
                   </>
                 )}
                 {shown === "connected" && (
@@ -89,14 +135,11 @@ export function ReconnectPill() {
               </motion.span>
             </AnimatePresence>
             {shown !== "connected" && (
-              <button
-                type="button"
-                onClick={() => client?.retry()}
-                className="h-6 rounded-full bg-tint/[0.06] px-2.5 text-xs text-fg transition-[background-color,scale] duration-150 ease-[var(--ease-out)] hover:bg-tint/[0.1] active:scale-[0.96]"
-              >
-                Retry now
-              </button>
+              <Button size="xs" variant="ghost" onClick={again} className="rounded-full bg-tint/[0.06] px-2.5 text-fg">
+                {shown === "old" ? "Try again" : "Retry now"}
+              </Button>
             )}
+            {shown === "old" && <IconButton label="Hide until it works" icon={X} size="icon-sm" tipSide="bottom" className="-ml-1.5 size-6 rounded-full" onClick={() => setHidden(true)} />}
           </motion.div>
         )}
       </AnimatePresence>

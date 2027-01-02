@@ -277,7 +277,7 @@ function ProviderRow({
   const test = async () => {
     setFlash(null);
     const r = await h.refetch();
-    setFlash(r.data?.ok ? "ok" : "fail");
+    setFlash(!r.isError && r.data?.ok ? "ok" : "fail");
   };
   const edit = () => void navigate({ to: "/components/$id", params: { id: p.id }, hash: "configure" });
   const [pickingIcon, setPickingIcon] = useState(false);

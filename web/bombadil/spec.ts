@@ -3,6 +3,7 @@ export { noUncaughtExceptions, noUnhandledPromiseRejections, noConsoleErrors } f
 export {
   backAndForward,
   cancelChangesNothing,
+  contentStays,
   dangerAsks,
   errorsExplain,
   escOnlyCloses,

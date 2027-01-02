@@ -88,7 +88,7 @@ The store's card shows its key count and size. Its page lists the keys by namesp
 
 Right-click a key for the fast actions: **Copy key**, **Copy value**, **Edit**, **Set expiry** and **Delete** (asks first). **Export keys** downloads every key as NDJSON from one consistent snapshot; **Import keys** reads the same file and is safe to run twice. **Clear namespace** and **Rotate tokens** ask for the store's name first. A token stays invalid once it was rotated, also when you restore older settings of the environment. An older version of a service that still finishes workflow runs starts with the new token too, if the service still uses the store. If its code leaked the old one, end those runs first: `kild workflows cancel --all --deployment dep_x`.
 
-Deleting a store keeps its keys for `kv.delete_grace` (7 days), so undoing the delete brings them back.
+Deleting a store keeps its keys for `kv.delete_grace` (7 days), so undoing the delete brings them back. The dashboard asks first and says how much it holds; delete several at once and one question lists them all. A store that was never deployed goes at once, without Undo.
 
 ## Limits and errors
 

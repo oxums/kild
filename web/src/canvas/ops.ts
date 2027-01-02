@@ -14,10 +14,8 @@ import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { cleanMountPath, freeMountPath, mountPathError, volumeIn } from "./attach";
-import { dependentsFirst, dependentsOf, type DependentRow } from "./dependents";
-import { confirmDependents } from "./DependentsPrompt";
-import { confirmQueueDeletes } from "@/queues/delete";
-import { confirmKVDeletes } from "@/kv/delete";
+import { confirmDelete, deletedSays, nounOf } from "./DeleteQuestion";
+import { dependentsFirst, dependentsOf } from "./dependents";
 import { sizeChoices } from "./volume-sizes";
 
 // Reads of the cached view. Called in render, pass `v` from a query hook (useEnvironmentView): the
@@ -270,28 +268,6 @@ export async function deleteSizeGroup(envId: ID, groupId: ID) {
 }
 
 /**
- * The one question before a delete: whether those that wait for it stop waiting, and that what was never deployed has
- * no delete to stage and so no Undo: it goes at once. True without asking when neither is so.
- */
-export async function confirmDelete(envId: ID, ids: ID[], dependents: DependentRow[] = []): Promise<boolean> {
-  const created = new Set(view(envId)?.changeset?.changes.filter((c) => c.op === "create").map((c) => c.resourceId));
-  const fresh = ids.filter((id) => created.has(id));
-  const one = fresh.length === 1;
-  const atOnce =
-    fresh.length &&
-    `${one ? `${names(envId, fresh)[0]} was` : `${fresh.length === ids.length ? "The" : `${fresh.length} of the`} ${ids.length} you delete were`} never deployed, so ${one ? "it goes" : "they go"} at once, with every setting. This can't be undone.`;
-  if (dependents.length) return confirmDependents(names(envId, ids), dependents, atOnce || undefined);
-  if (!atOnce) return true;
-  const what = ids.every((id) => volumeOf(envId, id)) ? "volume" : "service";
-  return confirm({
-    title: ids.length === 1 ? `Delete ${names(envId, ids)[0]}?` : `Delete ${ids.length} ${what}s?`,
-    body: atOnce,
-    confirmLabel: ids.length === 1 ? `Delete ${what}` : `Delete ${what}s`,
-    danger: true,
-  });
-}
-
-/**
  * Delete a volume (staged), with Undo, like services: nothing is erased until Deploy, which asks
  * for the typed confirmation (panel/ops applyOrConfirm). Detaches it first, in the same draft.
  */
@@ -312,7 +288,7 @@ export async function deleteVolume(envId: ID, volumeId: ID) {
   const changeIds = cs.changes.filter((c) => c.op === "delete" && c.resourceId === volumeId).map((c) => c.id);
   if (!changeIds.length) {
     void queryClient.invalidateQueries({ queryKey: qk.env(envId) });
-    toast({ title: `${volume.name} removed`, description: "It was never deployed, so it is gone at once." });
+    toast(deletedSays("volume", [volume.name], [volume.name]));
     return;
   }
   toast({
@@ -344,11 +320,10 @@ export async function remove(envId: ID, ids: ID[]) {
   if (!ids.length) return;
   const list = names(envId, ids);
   const one = ids.length === 1;
+  const noun = nounOf(envId, ids);
   const resources = view(envId)?.resources ?? [];
   const dependents = dependentsOf(resources, ids);
   if (!(await confirmDelete(envId, ids, dependents))) return;
-  if (!(await confirmQueueDeletes(resources, ids))) return; // a queue says what it holds and how long it is kept
-  if (!(await confirmKVDeletes(resources, ids))) return; // so does a key-value store
   let last: Changeset | null = null;
   for (const id of dependentsFirst(resources, ids)) {
     try {
@@ -364,16 +339,14 @@ export async function remove(envId: ID, ids: ID[]) {
     patch(envId, (v) => ({ ...v, resources: v.resources.filter((r) => !dropped.includes(r.id)) }));
     void queryClient.invalidateQueries({ queryKey: qk.env(envId) });
   }
-  if (last && dropped.length === ids.length) {
-    toast({ title: one ? `${list[0]} removed` : `${ids.length} services removed`, description: one ? "It was never deployed, so it is gone at once." : "They were never deployed, so they are gone at once." });
-    return;
-  }
+  const says = deletedSays(noun, list, list.filter((_, i) => dropped.includes(ids[i]!)));
+  if (last && dropped.length === ids.length) return void toast(says);
   const n = dependents.length;
   // Their dependency arrows go; a deleted attached volume is detached from its service server-side.
   if (n || ids.some((id) => attachedVolume(envId, id))) void queryClient.invalidateQueries({ queryKey: qk.env(envId) });
   toast({
-    title: one ? `${list[0]} will be deleted` : `${ids.length} services will be deleted`,
-    description: n ? `${n === 1 ? dependents[0]!.resource.name : `${n} services`} no longer ${n === 1 ? "waits" : "wait"} for ${one ? "it" : "them"}. Staged. Deploy to apply.` : "Staged. Deploy to apply.",
+    title: says.title,
+    description: n ? `${n === 1 ? dependents[0]!.resource.name : `${n} services`} no longer ${n === 1 ? "waits" : "wait"} for ${one ? "it" : "them"}. ${says.description}` : says.description,
     undo: changeIds.length
       ? async () => {
           let cs: Changeset | null = null;

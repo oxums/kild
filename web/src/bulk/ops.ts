@@ -8,7 +8,7 @@ import { queryClient } from "@/app/queryClient";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { dependentsOf, type DependentRow } from "@/canvas/dependents";
-import { confirmDelete } from "@/canvas/ops";
+import { confirmDelete, deletedSays, nounOf } from "@/canvas/DeleteQuestion";
 import { volumeIn } from "@/canvas/attach";
 import { askCache } from "@/cache/service";
 import { bulk } from "./api";
@@ -36,6 +36,7 @@ function undoDeletes(envId: string, ids: string[], cs: unknown, dependents: Depe
 export async function runBulk(envId: string, action: BulkAction, ids: string[], without?: string[]): Promise<void> {
   if (!envId || !ids.length) return;
   const names = ids.map(nameOf(envId));
+  const noun = nounOf(envId, ids);
   const danger = isDangerous(action);
   const c = confirmCopy(action, names);
   // A delete of what is deployed only stages (with Undo); Deploy asks before anything is removed (applyOrConfirm), so only stop asks here.
@@ -51,12 +52,15 @@ export async function runBulk(envId: string, action: BulkAction, ids: string[], 
   const v = verbOf(action);
   try {
     await toast.promise(bulk(envId, action, ids, danger, dependents.length > 0, fresh), {
-      loading: `${v.doing} ${ids.length === 1 ? names[0] : `${ids.length} services`}…`,
+      loading: `${v.doing} ${ids.length === 1 ? names[0] : `${ids.length} ${noun}`}…`,
       success: (res) => {
         const s = summarize(action, res, nameOf(envId));
+        const staged = (res.changeset as { changes?: { op: string; resourceId: string }[] } | undefined)?.changes?.filter((c) => c.op === "delete").map((c) => c.resourceId) ?? [];
+        const gone = action === "delete" ? res.results.filter((r) => r.ok && !staged.includes(r.resourceId)).map((r) => names[ids.indexOf(r.resourceId)]!) : [];
+        const says = action === "delete" && !s.failedIds.length ? deletedSays(noun, names, gone) : s;
         return {
-          title: s.title,
-          description: s.description,
+          title: gone.length && s.failedIds.length ? s.title.replace(verbOf(action).done, "deleted") : says.title,
+          description: says.description,
           tone: s.tone,
           duration: s.failedIds.length ? Infinity : undefined,
           action: s.failedIds.length ? { label: "Retry failed", onClick: () => void runBulk(envId, action, s.failedIds, fresh.filter((id) => s.failedIds.includes(id))) } : undefined,

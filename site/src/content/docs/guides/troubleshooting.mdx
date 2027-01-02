@@ -135,6 +135,12 @@ Kild recognises about eighty common failures (disk full, an image for another CP
 
 **What:** a page of the dashboard shows this in place of its content. **Why:** something in the dashboard itself broke while showing the page. Your services keep running, and staged changes are kept. **Fix:** press **Reload**. If it breaks again, press **Copy details** for an [issue](#still-stuck), then **Go to your project**: that closes the panel that was open.
 
+### "Couldn't refresh. This is from 14:32."
+
+**What:** a small note at the top of the dashboard. The page still shows what it loaded at that time. **Why:** the last try to load it again failed: the server was busy, restarting or out of reach. Point at the note for the reason. **Fix:** nothing, if it goes away by itself: Kild asks again every 15 seconds (`ui.live.refresh_retry`) and as soon as the connection is back. **Try again** asks now. If it stays, right-click the note, pick **Copy the error**, and look at [The dashboard does not open](#the-dashboard-does-not-open).
+
+You can go on working. Saving needs the server too, and says so if it does not get through. Keys of a store, automations, webhooks, build lists, shares and functions are not saved over a newer version. Elsewhere the last one to save wins, so if somebody else works on the same thing, wait until the note is gone.
+
 ### "Another Kild server uses this data folder"
 
 Only one server at a time may use a data folder: two would overwrite each other's data. The second one refuses to start and names the process that has the folder, its machine, and the address it listens on.

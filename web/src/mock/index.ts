@@ -1,7 +1,8 @@
 // The in-browser backend: `?mock=1` or an unreachable server in dev.
 // Dev hooks on window.__kildMock: drop(), resync(), goodbye(reason), crash(id?),
-// fail(rate), reset(), server, pitr(scene), upgrade(refusal), fixes(scene).
+// fail(rate), refresh(), reset(), server, pitr(scene), upgrade(refusal), fixes(scene).
 import type { KildApi } from "@/api/api";
+import { queryClient } from "@/app/queryClient";
 import type { LiveSocket } from "@/live/socket";
 import { getSetting } from "@/settings/store";
 import { seedAiComponents } from "@/settings/ai/mock";
@@ -23,6 +24,8 @@ export interface MockHooks {
   crash(id?: string): void;
   /** Lets this share of the requests fail, 0 to 1, instead of ui.mock.api_failure_rate; nothing to go back to the setting. */
   fail(rate?: number): void;
+  /** Everything on the page is asked for again. */
+  refresh(): void;
   /** Back to the seed data (reloads the page). */
   reset(): void;
   /** Shows a state of point-in-time recovery (src/backups/pitr/mock.ts SCENES), once a database's backups were opened. */
@@ -64,6 +67,7 @@ export function startMock(): { api: KildApi; socketFactory: () => LiveSocket } {
       goodbye: (reason = "shutdown", retryAfterMs = 1000) => server.goodbye(reason, retryAfterMs),
       crash: (id) => server.crash(id),
       fail: (rate) => void (failing = rate),
+      refresh: () => void queryClient.invalidateQueries(),
       reset: () => {
         server.dispose();
         sessionStorage.removeItem(STORAGE_KEY);

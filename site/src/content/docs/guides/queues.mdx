@@ -88,7 +88,7 @@ The queue's card shows its depth, the age of its oldest message and its rates, s
 
 Right-click a queue or a message for the fast actions: **Send a test message**, **Peek**, **Retry** (dead letters back to ready, with Undo), **Move to dead letter**, **Purge** (asks for the queue's name first) and **Copy**. **Rotate tokens** makes every token of the queue stop working at once and can redeploy the services that reference it. They stay invalid, also when you restore older settings of the environment. An older version of a service that still finishes workflow runs starts with the new token too, if the service still uses the queue. If its code leaked the old one, end those runs first: `kild workflows cancel --all --deployment dep_x`.
 
-Deleting a queue keeps its messages for `queue.delete_grace` (7 days), so undoing the delete brings them back.
+Deleting a queue keeps its messages for `queue.delete_grace` (7 days), so undoing the delete brings them back. The dashboard asks first and says how much it holds; delete several at once and one question lists them all. A queue that was never deployed goes at once, without Undo.
 
 ## Limits and errors
 

@@ -4,6 +4,7 @@ import { compareFileTreeEntries, type FileTreeSortEntry } from "@pierre/trees";
 import { FileTree as Tree, useFileTree } from "@pierre/trees/react";
 import { File as FileIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import { oldData, passing } from "@/app/old-data";
 import { cn } from "@/lib/cn";
 import { useReduce } from "@/lib/motion";
 import { openContextMenu } from "@/ui/context-menu";
@@ -82,6 +83,7 @@ export function TreeView<T>(props: FileTreeProps<T>) {
   const visible = useRef<TreeItem<T>[]>([]);
   const opened = useRef(new Map<string, number>());
   const inflight = useRef(new Map<string, AbortController>());
+  const loads = useRef(new Map<string, { since: number }>()); // the last one of each folder that worked
   const [attempt, setAttempt] = useState(0);
   const [root, setRoot] = useState<{ state: "loading" } | { state: "ready"; empty: boolean } | { state: "error"; error: unknown }>({ state: "loading" });
 
@@ -152,10 +154,16 @@ export function TreeView<T>(props: FileTreeProps<T>) {
     model.setIcons({ set: "none", spriteSheet: spriteOf(symbols.values()), remap: { file: symbolFor(FileIcon) }, byPath: byIcon });
     visible.current = pr.items;
     p.current.onVisibleChange?.(pr.items);
-    setRoot((r) => (r.state === "error" ? r : { state: "ready", empty: !pr.items.length }));
+    if (children.current.has("")) setRoot({ state: "ready", empty: !pr.items.length });
   }
 
-  async function loadDir(dir: string, showLoading = false) {
+  function forget(dir: string) {
+    children.current.delete(dir);
+    oldData.fresh(loads.current.get(dir) ?? {});
+    loads.current.delete(dir);
+  }
+
+  async function loadDir(dir: string, showLoading = false): Promise<void> {
     inflight.current.get(dir)?.abort();
     const ctrl = new AbortController();
     inflight.current.set(dir, ctrl);
@@ -165,13 +173,20 @@ export function TreeView<T>(props: FileTreeProps<T>) {
       if (ctrl.signal.aborted) return;
       // A reloaded folder's stale subfolders go; the ones still there keep their loaded children.
       const keep = new Set(items.filter((i) => i.isDir).map((i) => i.path));
-      for (const k of [...children.current.keys()]) if (k !== dir && within(k, dir) && !keep.has(childUnder(k, dir))) children.current.delete(k);
+      for (const k of [...children.current.keys()]) if (k !== dir && within(k, dir) && !keep.has(childUnder(k, dir))) forget(k);
       children.current.set(dir, items);
+      oldData.fresh(loads.current.get(dir) ?? {});
+      loads.current.set(dir, { since: Date.now() });
       apply();
     } catch (e) {
       if (ctrl.signal.aborted) return;
-      if (dir === "") setRoot({ state: "error", error: e });
-      else handle?.fail(e instanceof Error ? e.message : String(e));
+      // A reload that fails keeps what is there, and the page says from when it is.
+      const last = loads.current.get(dir);
+      if (last && passing(e)) return oldData.keep(last, { ...last, error: e }, () => loadDir(dir));
+      if (dir === "") {
+        for (const k of [...children.current.keys()]) forget(k);
+        setRoot({ state: "error", error: e });
+      } else handle?.fail(e instanceof Error ? e.message : String(e));
     } finally {
       if (inflight.current.get(dir) === ctrl) inflight.current.delete(dir);
     }
@@ -185,9 +200,13 @@ export function TreeView<T>(props: FileTreeProps<T>) {
   // The root loads on mount; the caller remounts (key) to point the tree elsewhere.
   useEffect(() => {
     const live = inflight.current;
+    const kept = loads.current;
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- loadDir reads refs; `attempt` is the trigger
     void loadDir("");
-    return () => live.forEach((c) => c.abort());
+    return () => {
+      live.forEach((c) => c.abort());
+      kept.forEach(oldData.fresh);
+    };
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- on mount, and again on retry
   }, [attempt]);
 

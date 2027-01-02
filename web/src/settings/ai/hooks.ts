@@ -70,6 +70,7 @@ export function useHealth(p: AIProvider, ready: boolean) {
     refetchInterval: auto ? interval : false,
     staleTime: auto ? interval : Infinity,
     retry: false,
+    meta: { asks: true }, // the answer is the failure too
   });
   useEffect(() => {
     if (q.data) putProvider(qc, q.data.provider);

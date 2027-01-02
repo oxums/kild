@@ -157,7 +157,7 @@ var volumeSchema = []byte(`{
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	b := newBackend(env)
 	return &sdk.Plugin{
-		Info: sdk.Info{ID: ID, Kind: "container", Version: Version, DisplayName: "Kubernetes", Icon: "ship-wheel", DocsURL: docsURL,
+		Info: sdk.Info{ID: ID, Kind: "container", Version: Version, DisplayName: "Kubernetes", Icon: "svgl:kubernetes", DocsURL: docsURL,
 			Description:    "Runs services in namespaces of a cluster you already have.",
 			Contracts:      map[string][]string{"container": {"1.0"}},
 			InstanceSchema: containerSchema, ConfigVersion: 1, Stability: "beta",

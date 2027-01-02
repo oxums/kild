@@ -46,7 +46,7 @@ var schema = []byte(`{
 }`)
 
 func init() {
-	sdk.Register(ID, kit.Plugin(kit.Spec{ID: ID, DisplayName: "DigitalOcean DNS", Icon: "droplet",
+	sdk.Register(ID, kit.Plugin(kit.Spec{ID: ID, DisplayName: "DigitalOcean DNS", Icon: "svgl:digitalocean",
 		Description: "Records in your DigitalOcean domains: custom domains set up for you, wildcard certificates through DNS-01.",
 		Schema:      schema, New: build}))
 }

@@ -121,7 +121,7 @@ func decode(raw json.RawMessage) (s3.Config, error) {
 }
 
 // New is s/r2's Factory.
-var New = s3.NewWith(s3.Options{ID: ID, DisplayName: "Cloudflare R2 buckets", Icon: "cloud", Provider: "R2",
+var New = s3.NewWith(s3.Options{ID: ID, DisplayName: "Cloudflare R2 buckets", Icon: "svgl:cloudflare", Provider: "R2",
 	MissingEndpoint: "account ID is missing: copy the 32-character account ID from the Cloudflare dashboard (R2 → Account details) into accountId",
 	Description:     "Buckets on Cloudflare R2: no egress fees, region auto. One R2 bucket per Kild bucket, or all in one shared bucket with a bucket-scoped token.",
 	DocsURL:         "docs/24-p2-storage.md#storage-components", Schema: instanceSchema, Decode: decode,

@@ -85,7 +85,7 @@ var _ queuev1connect.QueueServiceHandler = (*Store)(nil)
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	st := &Store{}
 	return &sdk.Plugin{
-		Info: sdk.Info{ID: ID, Kind: "queue", Version: "0.1.0", DisplayName: "Redis queues", Icon: "inbox",
+		Info: sdk.Info{ID: ID, Kind: "queue", Version: "0.1.0", DisplayName: "Redis queues", Icon: "svgl:redis",
 			Description: "Queues in a Redis or Valkey server you run: at-least-once delivery, retries, dead letters and deduplication (no ordering keys).",
 			Contracts:   map[string][]string{"queue": {"1.0"}}, InstanceSchema: schema, ConfigVersion: 1, LiveReload: true},
 		Configure: func(_ context.Context, raw json.RawMessage) error {

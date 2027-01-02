@@ -210,7 +210,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 	b := newBackend(env)
 	return &sdk.Plugin{
 		Info: sdk.Info{
-			ID: ID, Kind: "container", Version: "0.1.0", DisplayName: "Docker / Podman", Icon: "box",
+			ID: ID, Kind: "container", Version: "0.1.0", DisplayName: "Docker / Podman", Icon: "svgl:docker",
 			Description:    "Runs workloads on an existing Docker or Podman daemon over its API socket. Optional; c/container stays the default.",
 			Contracts:      map[string][]string{"container": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: false,

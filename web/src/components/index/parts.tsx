@@ -8,6 +8,7 @@ import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
+import type { Icon } from "@/api/types";
 import { useNow } from "@/backups/parts";
 import { useSvglLogo } from "@/canvas/NodeIcon";
 import { iconOf } from "@/forms/widgets/common";
@@ -40,14 +41,14 @@ const kindIcons: Record<string, string> = {
   o: "activity", ai: "sparkles", dns: "signpost", chat: "message-square", q: "list-ordered", kv: "key-round",
 };
 
-/** The component's icon when Kild has it, else its kind's. */
-export function ItemIcon({ item, size = 40 }: { item: Pick<IndexItem, "icon" | "id" | "name">; size?: number }) {
+/** The instance's own icon, else the component's when Kild has it, else its kind's. */
+export function ItemIcon({ item, custom, size = 40, plain }: { item: Pick<IndexItem, "id" | "name"> & { icon?: string }; custom?: Icon; size?: number; plain?: boolean }) {
   const icon = iconOf(item.icon);
   const pack = useLucidePack();
   const logo = useSvglLogo(icon?.kind === "svgl" ? icon.value : undefined);
   // store-read-ok: keyed on pack, the only state lucideSvg reads
   const unknown = icon?.kind === "svgl" ? logo === null : !!icon && !!pack && lucideSvg(icon.value) === null;
-  return <InstanceLogo icon={unknown ? undefined : item.icon} name={item.name} size={size} fallback={{ kind: "lucide", value: own(kindIcons, prefixOf(item.id)) ?? "package" }} />;
+  return <InstanceLogo plain={plain} custom={custom} icon={unknown ? undefined : item.icon} name={item.name} size={size} fallback={{ kind: "lucide", value: own(kindIcons, prefixOf(item.id)) ?? "package" }} />;
 }
 
 /** Who made it and what that is worth; the tooltip names the index and the key. */

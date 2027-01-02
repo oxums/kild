@@ -33,6 +33,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 const dnsSeen = new Map<string, number>();
 
+/** As the plugins name them. */
+const mockLogos: Record<string, string> = { "c/container": "box", "c/kubernetes": "svgl:kubernetes", "ingress/caddy": "globe", "net/bridge": "network", "src/github": "svgl:github", "b/buildkit": "svgl:docker" };
+
 export function createMockApi(server: MockServer, settings: { latency: () => [number, number]; failureRate: () => number }): KildApi {
   const s = () => server.state;
 
@@ -768,7 +771,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         ...new Map(
           s()
             .components.filter((c) => !c.agent)
-            .map((c) => [c.component, { component: c.component, displayName: c.name, schema: c.configSchema, defaults: { ...c.config }, requirements: mockReport(c.component) } as ComponentCatalogItem]),
+            .map((c) => [c.component, { component: c.component, displayName: c.name, icon: mockLogos[c.component], schema: c.configSchema, defaults: { ...c.config }, requirements: mockReport(c.component) } as ComponentCatalogItem]),
         ).values(),
       ]
         .filter((c) => !c.component.startsWith("ai/"))

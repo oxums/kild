@@ -177,7 +177,7 @@ func check(_ *isolate.Config, _ *functionv1.Manifest, b *isolate.Bundle) (errs, 
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	return isolate.Plugin(env, Runtime, sdk.Info{
-		ID: ID, Kind: "function", Version: "0.1.0", DisplayName: "Deno functions", Icon: "zap",
+		ID: ID, Kind: "function", Version: "0.1.0", DisplayName: "Deno functions", Icon: "svgl:deno",
 		Description:    "Runs functions on Deno: TypeScript, npm: and jsr: imports, and permission flags per function. One deno process per function.",
 		DocsURL:        "https://docs.deno.com/runtime/fundamentals/security/",
 		Contracts:      map[string][]string{"function": {"1.0"}},

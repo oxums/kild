@@ -54,7 +54,7 @@ var schema = []byte(`{
 }`)
 
 func init() {
-	sdk.Register(ID, kit.Plugin(kit.Spec{ID: ID, DisplayName: "Cloudflare DNS", Icon: "cloud",
+	sdk.Register(ID, kit.Plugin(kit.Spec{ID: ID, DisplayName: "Cloudflare DNS", Icon: "svgl:cloudflare",
 		Description: "Records in your Cloudflare zones: custom domains set up for you, wildcard certificates through DNS-01.",
 		Schema:      schema, New: build}))
 }

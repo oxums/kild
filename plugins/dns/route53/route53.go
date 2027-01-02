@@ -64,7 +64,7 @@ var schema = []byte(`{
 }`)
 
 func init() {
-	sdk.Register(ID, kit.Plugin(kit.Spec{ID: ID, DisplayName: "Amazon Route 53", Icon: "cloud",
+	sdk.Register(ID, kit.Plugin(kit.Spec{ID: ID, DisplayName: "Amazon Route 53", Icon: "svgl:aws",
 		Description: "Records in your Route 53 public hosted zones: custom domains set up for you, wildcard certificates through DNS-01.",
 		Schema:      schema, New: build}))
 }

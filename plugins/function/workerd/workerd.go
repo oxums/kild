@@ -195,7 +195,7 @@ func check(cfg *isolate.Config, m *functionv1.Manifest, b *isolate.Bundle) (errs
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	return isolate.Plugin(env, Runtime, sdk.Info{
-		ID: ID, Kind: "function", Version: "0.1.0", DisplayName: "workerd functions", Icon: "zap",
+		ID: ID, Kind: "function", Version: "0.1.0", DisplayName: "workerd functions", Icon: "svgl:cloudflare-workers",
 		Description:    "Runs Workers-compatible functions on workerd, the open-source Cloudflare Workers runtime. One workerd process per function.",
 		DocsURL:        "https://github.com/cloudflare/workerd",
 		Contracts:      map[string][]string{"function": {"1.0"}},

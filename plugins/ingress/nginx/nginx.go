@@ -37,7 +37,7 @@ func nqv(s, raw string) string {
 
 // Flavor is n/nginx's definition.
 var Flavor = &tmpl.Flavor{
-	ID: ID, DisplayName: "nginx", Icon: "server", Binary: "nginx", Requirement: hostreq.Nginx, Router: "nginx",
+	ID: ID, DisplayName: "nginx", Icon: "svgl:nginx", Binary: "nginx", Requirement: hostreq.Nginx, Router: "nginx",
 	Description: "Kild's routes, rules and certificates served by nginx, from templates you can edit.",
 	Templates:   templates,
 	Funcs: template.FuncMap{"nq": nq, "nqv": nqv,

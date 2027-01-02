@@ -23,6 +23,7 @@ import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
 import { AddComponentDialog } from "./AddComponentDialog";
 import { clickCard } from "@/components/card";
+import { ItemIcon } from "@/components/index/parts";
 import { BrowseButton, RevokedComponents, UpdateChip, useRevokedPending } from "@/components/index/Entry";
 import { PackagesSection } from "@/components/PackagesSection";
 import { SandboxChip } from "@/components/SandboxChip";
@@ -31,6 +32,8 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { addMissingComponents, AgentPill, agentPoll, byKind, canDeleteComponent, controlComponent, deleteComponent, HealthBadge, kindLabel, setComponentEnabled } from "./component-state";
 
 const componentsQuery = { queryKey: qk.components, queryFn: () => api.components(), refetchInterval: (q: { state: { data?: ComponentInstance[] } }) => agentPoll(q.state.data) };
+/** The component page and the Add dialogs share it. */
+const catalogQuery = { queryKey: [...qk.components, "catalog"], queryFn: () => api.componentCatalog(), staleTime: 60_000 };
 
 export function ComponentsScreen() {
   useTopic("instance");
@@ -122,6 +125,8 @@ export function ComponentsScreen() {
 function ComponentRow({ c }: { c: ComponentInstance }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const catalog = useQuery(catalogQuery);
+  const catalogIcon = catalog.data?.find((x) => x.component === c.component)?.icon;
   const open = (configure?: boolean) => navigate({ to: "/components/$id", params: { id: c.id }, hash: configure ? "configure" : undefined });
   const del: MenuEntry[] = canDeleteComponent(c) ? [{ kind: "separator" }, { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteComponent(qc, c) }] : [];
   const menu = useContextMenu(() =>
@@ -159,6 +164,14 @@ function ComponentRow({ c }: { c: ComponentInstance }) {
     >
       <button type="button" title={c.name} aria-label={`Open ${c.name}`} onClick={() => void open()} className="k-ring absolute inset-0.5 cursor-pointer rounded-md outline-none" />
       <div className={cn("pointer-events-none flex w-full min-w-0 items-center gap-2 transition-opacity duration-200", !c.enabled && "opacity-60")}>
+        {/* The catalog looks at the host and can take a second: the place is kept and the icon fades in. */}
+        <span className="relative size-[18px] shrink-0">
+          {(c.icon?.kind || !catalog.isLoading) && (
+            <span className="k-emoji-in absolute inset-0">
+              <ItemIcon item={{ icon: catalogIcon, id: c.component, name: c.name }} custom={c.icon} size={18} plain />
+            </span>
+          )}
+        </span>
         <span className="min-w-0 truncate text-[13px] font-medium text-fg">{c.name}</span>
         {c.isDefault && (
           <Tip content="Default for its kind">

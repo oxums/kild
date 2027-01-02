@@ -21,12 +21,16 @@ interface LogoProps {
   size?: number;
   /** Shown when neither is set. */
   fallback?: Icon;
+  /** Without the plate behind it. */
+  plain?: boolean;
 }
 
-export function InstanceLogo({ icon, custom, name, size = 28, fallback = SPARKLES }: LogoProps) {
+export function InstanceLogo({ icon, custom, name, size = 28, fallback = SPARKLES, plain }: LogoProps) {
+  const shown = custom?.kind ? custom : (iconOf(icon) ?? fallback);
+  if (plain) return <NodeIcon icon={shown} name={name} size={size} />;
   return (
     <span className="grid shrink-0 place-items-center rounded-[8px] bg-surface-2 text-fg-muted shadow-[0_0_0_1px_var(--color-line)]" style={{ width: size, height: size }}>
-      <NodeIcon icon={custom?.kind ? custom : (iconOf(icon) ?? fallback)} name={name} size={Math.round(size * 0.6)} />
+      <NodeIcon icon={shown} name={name} size={Math.round(size * 0.6)} />
     </span>
   );
 }

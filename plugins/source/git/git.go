@@ -102,7 +102,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 	}
 	return &sdk.Plugin{
 		Info: sdk.Info{
-			ID: ID, Kind: "source", Version: "0.1.0", DisplayName: "Git remote", Icon: "git-branch",
+			ID: ID, Kind: "source", Version: "0.1.0", DisplayName: "Git remote", Icon: "svgl:git",
 			Description:    "Any git server over HTTPS or SSH with a deploy key. No webhooks: branches are polled on an interval.",
 			DocsURL:        "docs/29-p3-sources.md#plain-git",
 			Contracts:      map[string][]string{"source": {"1.0"}},

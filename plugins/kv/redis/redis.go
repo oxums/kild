@@ -81,7 +81,7 @@ var _ kvv1connect.KVServiceHandler = (*Store)(nil)
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	st := &Store{}
 	return &sdk.Plugin{
-		Info: sdk.Info{ID: ID, Kind: "kv", Version: "0.1.0", DisplayName: "Redis key-value", Icon: "key-round",
+		Info: sdk.Info{ID: ID, Kind: "kv", Version: "0.1.0", DisplayName: "Redis key-value", Icon: "svgl:redis",
 			Description: "Key-value stores in a Redis or Valkey server you run: versions and compare-and-set, expiry, lists by prefix (unordered, no watch).",
 			Contracts:   map[string][]string{"kv": {"1.0"}}, InstanceSchema: schema, ConfigVersion: 1, LiveReload: true},
 		Configure: func(_ context.Context, raw json.RawMessage) error {

@@ -256,7 +256,7 @@ func newExposure(env *sdk.Env) (*exposure, error) {
 func (x *exposure) plugin() *sdk.Plugin {
 	return &sdk.Plugin{
 		Info: sdk.Info{
-			ID: ID, Kind: "ingress", Role: "exposure", Version: "0.1.0", DisplayName: "Cloudflare Tunnel", Icon: "cloud",
+			ID: ID, Kind: "ingress", Role: "exposure", Version: "0.1.0", DisplayName: "Cloudflare Tunnel", Icon: "svgl:cloudflare",
 			Description:    "Publishes services through a Cloudflare Tunnel: reachable from the internet with no open port on this host.",
 			Contracts:      map[string][]string{"ingress": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 3, LiveReload: true,

@@ -137,7 +137,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 	}
 	return &sdk.Plugin{
 		Info: sdk.Info{
-			ID: ID, Kind: "source", Version: "0.1.0", DisplayName: "GitHub", Icon: "github",
+			ID: ID, Kind: "source", Version: "0.1.0", DisplayName: "GitHub", Icon: "svgl:github",
 			Description:    "GitHub and GitHub Enterprise Server through a GitHub App: webhooks or polling, wait for CI, statuses, deployments and PR comments.",
 			Contracts:      map[string][]string{"source": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,

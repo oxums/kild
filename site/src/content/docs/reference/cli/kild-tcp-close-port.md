@@ -24,13 +24,13 @@ kild tcp close-port [service] [flags]
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `-m, --message` | `string` | none | message of the new revision |
 | `--no-deploy` | `bool` | `false` | apply without deploying: it takes effect at the next deploy |
-| `--port` | `int` | `0` | the public port (default: the service's only one) |
+| `--port` | `int` | `0` | the public port (default: the only one, or the only TCP one) |
 | `-p, --project` | `string` | none | project name or id; default: the attached one |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--stage` | `bool` | `false` | only stage the change in your draft (apply it later: kild service apply) |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
-| `--udp` | `bool` | `false` | a UDP port; needed when a TCP port has the same number |
+| `--udp` | `bool` | `false` | a UDP port; needed when the service has a TCP port too |
 
 ## Global flags
 

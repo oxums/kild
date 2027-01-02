@@ -32,7 +32,7 @@ import { SpinnerScan } from "@/ui/spinners";
 import { listenLook, StatusLine } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
-import { closeDeployment, openDeployment, useDeploymentSheet, useSheetHost, type LogTab, type SheetTab } from "./panel-store";
+import { closeDeployment, getDeploymentSheet, openDeployment, useDeploymentSheet, useSheetHost, type LogTab, type SheetTab } from "./panel-store";
 import { useProjectOf } from "@/images/platforms";
 import { LoginButton, loginFailure } from "@/registries/LoginOffer";
 import { DeploymentFix } from "@/fixes/Suggestions";
@@ -429,6 +429,7 @@ function DeploymentLogs({ d, tab, onFilter }: { d: Deployment; tab: LogTab; onFi
 function useWriteUrl() {
   const navigate = useNavigate();
   return (depId: string, tab: SheetTab, f?: LogFilter) => {
+    if (!getDeploymentSheet()) return; // it is closing: the address may be another page's already
     const dep = tab === "build" ? depId : `${depId}:${tab}`;
     const logs = f && (isActive(f) || f.only || f.regex || f.caseSensitive) ? encodeFilter(f) : undefined;
     const cur = new URLSearchParams(window.location.search);
@@ -437,20 +438,23 @@ function useWriteUrl() {
   };
 }
 
-/** Opens the sheet from the URL on load and clears the URL when it closes. */
+/** Opens the sheet from the URL on load, clears the URL when it closes, and follows Back and Forward. */
 function useSheetUrl() {
   const search = useSearch({ strict: false }) as { sel?: string; dep?: string; logs?: string };
   const navigate = useNavigate();
   const open = useDeploymentSheet();
-  const restored = useRef(false);
+  const was = useRef<{ open: boolean; dep?: string }>(null);
   useEffect(() => {
-    if (restored.current) {
-      if (!open && search.dep) void navigate({ to: ".", search: (s: Record<string, unknown>) => ({ ...s, dep: undefined, logs: undefined }), replace: true });
+    const before = was.current;
+    was.current = { open: !!open, dep: search.dep };
+    if (getDeploymentSheet()) { // not open: StrictMode runs this twice before it is drawn
+      if (before?.dep && !search.dep) closeDeployment(); // Back or Forward: the address has none any more
       return;
     }
-    restored.current = true;
+    // Closed by hand. An address that had none before, and has one now, is Back or Forward again.
+    if (search.dep && before && (before.open || before.dep === search.dep)) return void navigate({ to: ".", search: (s: Record<string, unknown>) => ({ ...s, dep: undefined, logs: undefined }), replace: true });
     const rid = search.sel?.split(",")[0];
-    if (!search.dep || !rid || open) return;
+    if (!search.dep || !rid) return;
     const [depId, t] = search.dep.split(":");
     if (t === "maps" || t === "diff" || t === "security") return openDeployment(rid, depId!, t);
     const tab: LogTab = t === "runtime" ? "runtime" : "build";

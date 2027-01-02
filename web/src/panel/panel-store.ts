@@ -36,12 +36,18 @@ export function usePanel() {
   return useSyncExternalStore(sub, getPanel);
 }
 
-/** How many panels that can show the deployment page are open. */
+/** How many panels that can show the deployment page are open. It ends with the last of them, or it would stand over the next service. */
 let hosts = 0;
 export function useSheetHost() {
+  const kept = useRef<typeof sheet>(null);
   useEffect(() => {
     hosts++;
-    return () => void hosts--;
+    if (kept.current && !sheet) sheet = kept.current; // StrictMode ends a panel that stays, and begins it again
+    return () => {
+      hosts--;
+      kept.current = sheet;
+      if (!hosts && sheet) closeDeployment();
+    };
   }, []);
 }
 
@@ -55,8 +61,9 @@ export function closeDeployment() {
   sheet = null;
   emit();
 }
+export const getDeploymentSheet = () => sheet;
 export function useDeploymentSheet() {
-  return useSyncExternalStore(sub, () => sheet);
+  return useSyncExternalStore(sub, getDeploymentSheet);
 }
 
 // One-shot requests ("start renaming", "open the icon picker", "add a variable")

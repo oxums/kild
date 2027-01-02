@@ -2,6 +2,7 @@ package bk
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -88,13 +89,14 @@ func TestLedger(t *testing.T) {
 }
 
 // fakeBuildctl lists what is in dir/list, and writes down what it is told to prune.
+// The build in dir/starts begins while it lists.
 func fakeBuildctl(t *testing.T, dir string) Tools {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("a shell script stands for buildctl")
 	}
 	tools := Tools{Buildctl: filepath.Join(dir, "buildctl"), State: dir}
-	if err := os.WriteFile(tools.Buildctl, []byte("#!/bin/sh\ncd '"+dir+"' || exit 1\n[ \"$3\" = du ] && exec cat list\necho \"$@\" >>pruned\n"), 0o700); err != nil { //nolint:gosec // it is run
+	if err := os.WriteFile(tools.Buildctl, []byte("#!/bin/sh\ncd '"+dir+"' || exit 1\n[ \"$3\" = du ] && { [ -e starts ] && mv starts inflight/"+strconv.Itoa(os.Getpid())+"-900; exec cat list; }\necho \"$@\" >>pruned\n"), 0o700); err != nil { //nolint:gosec // it is run
 		t.Fatal(err)
 	}
 	return tools
@@ -136,6 +138,76 @@ func TestNothingGoesWhileAnotherBuildRuns(t *testing.T) {
 	done()
 	if got := build("3", 30); !strings.Contains(got, "id==old") || strings.Contains(got, "id==new") {
 		t.Errorf("the build after it deleted %q", got)
+	}
+}
+
+// Clearing the cache of a service after its build: another build that begins while
+// BuildKit still makes the list may have found one of its layers, so that one is waited
+// for. What two services share stays, and so does what the other build turned out to use.
+func TestClearWaitsForOtherBuilds(t *testing.T) {
+	dir := t.TempDir()
+	tools := fakeBuildctl(t, dir)
+	b := &Builder{Env: &sdk.Env{Logger: slog.New(slog.DiscardHandler)}, Conf: func() *Config { return &Config{LayerServices: 50, LayerListSeconds: 20} }}
+	from := time.Now().Add(-10 * time.Minute)
+	at := func(s int) time.Time { return from.Add(time.Duration(s) * time.Second) }
+	used := map[string]int{"own": 5, "shared": 5, "found": 5}
+	list := func() {
+		var rs []layers.Record
+		for _, id := range []string{"own", "shared", "found"} {
+			rs = append(rs, layers.Record{ID: id, Created: at(1), LastUsed: at(used[id]), Type: "regular", Description: "mount / from exec /bin/sh -c make " + id})
+		}
+		listLayers(t, dir, rs...)
+	}
+	built := func(id string, owner layers.Owner, start int, ids ...string) layers.Build {
+		r := layers.Build{ID: id, Owner: owner, Start: at(start), End: at(start + 6)}
+		for _, l := range ids {
+			used[l], r.Steps = start+5, append(r.Steps, "[1/1] RUN make "+l)
+		}
+		list()
+		return r
+	}
+	end := func(r layers.Build) {
+		t.Helper()
+		if _, err := b.update(t.Context(), tools, dir, &r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruned := func() string { out, _ := os.ReadFile(filepath.Join(dir, "pruned")); return string(out) }
+	end(built("1", "p/e/a", 0, "own", "shared", "found"))
+	end(built("2", "p/e/b", 20, "shared"))
+	clears := built("3", "p/e/a", 40, "own", "shared", "found")
+	end(clears)
+
+	other := layers.Build{ID: "4", Owner: "p/e/b", Start: at(60)}
+	raw, err := json.Marshal(other)
+	if err == nil {
+		err = errors.Join(os.MkdirAll(filepath.Join(dir, "inflight"), 0o700), os.WriteFile(filepath.Join(dir, "starts"), raw, 0o600))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { b.clearAfter(tools, clears); close(done) }()
+	for deadline := time.Now().Add(20 * time.Second); len(runningBuilds(dir)) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("it never looked at the layers")
+		}
+	}
+	time.Sleep(500 * time.Millisecond)
+	if got := pruned(); got != "" {
+		t.Fatalf("deleted under a running build: %s", got)
+	}
+	end(built("4", "p/e/b", 60, "found"))
+	if err := os.Remove(filepath.Join(dir, "inflight", strconv.Itoa(os.Getpid())+"-900")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("it waits for a build that is over")
+	}
+	if got := pruned(); !strings.Contains(got, "id==own") || strings.Contains(got, "id==shared") || strings.Contains(got, "id==found") {
+		t.Errorf("deleted %q", got)
 	}
 }
 

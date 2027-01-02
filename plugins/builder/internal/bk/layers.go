@@ -221,7 +221,7 @@ func (b *Builder) remember(t Tools, ended layers.Build, dropBefore string) {
 	if b.Conf().BuildkitAddress != "" {
 		return // not Kild's
 	}
-	if slices.ContainsFunc(runningBuilds(t.State), func(r layers.Build) bool { return r.ID != ended.ID }) {
+	if beside(t, ended) {
 		return // it may have found one of these a moment ago, and nothing says so before it ends: the next build deletes them
 	}
 	kinds, _ := layers.NewTable(nil)
@@ -233,27 +233,38 @@ func (b *Builder) remember(t Tools, ended layers.Build, dropBefore string) {
 // says so before it ends, so this waits for those that run, for as long as a
 // build may take.
 func (b *Builder) clearAfter(t Tools, ended layers.Build) {
-	others := func() bool {
-		return slices.ContainsFunc(runningBuilds(t.State), func(r layers.Build) bool { return r.ID != ended.ID })
+	if b.Conf().BuildkitAddress != "" {
+		return // not Kild's
 	}
-	for late := time.Now().Add(b.Conf().buildTimeout(0)); others(); time.Sleep(lookForOthers) {
+	gone := func() bool {
+		if beside(t, ended) {
+			return false
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(max(1, b.Conf().LayerListSeconds))*time.Second)
+		defer cancel()
+		l, err := b.update(ctx, t, t.State, nil)
+		if err != nil {
+			b.Env.Logger.Warn("could not read the build cache after a build, so it was not cleared. Clear it in the service's Build settings", "build", ended.ID, "err", err)
+			return true
+		}
+		if beside(t, ended) { // one began while BuildKit made the list, which takes a while
+			return false
+		}
+		kinds, _ := layers.NewTable(nil)
+		b.drop(ctx, t, ended.ID, layers.NewSet("", l.Records, kinds, l.Read).Alone(&ended))
+		return true
+	}
+	for late := time.Now().Add(b.Conf().buildTimeout(0)); !gone(); time.Sleep(lookForOthers) {
 		if time.Now().After(late) {
 			b.Env.Logger.Warn("the build cache of a service was not cleared after its build, as other builds went on all the time. Clear it in the service's Build settings", "build", ended.ID)
 			return
 		}
 	}
-	if b.Conf().BuildkitAddress != "" {
-		return // not Kild's
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(max(1, b.Conf().LayerListSeconds))*time.Second)
-	defer cancel()
-	l, err := b.update(ctx, t, t.State, nil)
-	if err != nil {
-		b.Env.Logger.Warn("could not read the build cache after a build, so it was not cleared. Clear it in the service's Build settings", "build", ended.ID, "err", err)
-		return
-	}
-	kinds, _ := layers.NewTable(nil)
-	b.drop(ctx, t, ended.ID, layers.NewSet("", l.Records, kinds, l.Read).Alone(&ended))
+}
+
+// beside says whether another build than b is on its daemon now.
+func beside(t Tools, b layers.Build) bool {
+	return slices.ContainsFunc(runningBuilds(t.State), func(r layers.Build) bool { return r.ID != b.ID })
 }
 
 const lookForOthers = 2 * time.Second

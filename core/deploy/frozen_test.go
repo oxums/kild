@@ -91,7 +91,8 @@ func (w *world) settled(id, why string) {
 	w.eventually("it is stopped for real", func() bool {
 		d, err := w.st.GetDeployment(w.ctx, id)
 		must(w.t, err)
-		return d.State == domain.DeploySleeping && d.Step == "" && len(w.workloads(id)) == 0
+		return d.State == domain.DeploySleeping && d.Step == "" && len(w.workloads(id)) == 0 &&
+			len(w.engine().FrozenServices()) == 0 && strings.Contains(w.logs.all(), "Stopped instead of paused: "+why) // both come after the step is saved
 	})
 	d, err := w.st.GetDeployment(w.ctx, id)
 	must(w.t, err)
@@ -100,9 +101,6 @@ func (w *world) settled(id, why string) {
 	}
 	if n := strings.Count(w.logs.all(), "Stopped instead of paused: "+why); n != 1 {
 		w.t.Errorf("%d lines that say why (%s):\n%s", n, why, w.logs.all())
-	}
-	if len(w.engine().FrozenServices()) != 0 {
-		w.t.Errorf("still named as paused: %+v", w.engine().FrozenServices())
 	}
 }
 

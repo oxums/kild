@@ -146,7 +146,10 @@ it("has no Switch when the service runs on the only other server", async () => {
   servers.mockResolvedValue(answer(s("berlin", { runsHere: true }), { ...HERE, runsHere: false }));
   await show();
   expect(button(/^Proxy through berlin\. It runs there already/)!.disabled).toBe(false);
-  expect(button(/^Switch to/)).toBeUndefined();
+  await vi.waitFor(async () => { // it leaves with a frame
+    await settle();
+    expect(button(/^Switch to/)).toBeUndefined();
+  });
   const menu = portMenu({ of, d: { kind: "tcp", host: "h", port: 1, publicPort: 25565 }, port: PORT, service: "game", readOnly: false, onVia });
   expect(menu.map((e) => "disabled" in e && e.disabled)).toEqual([false, "There is no other server for it"]);
 });

@@ -315,7 +315,7 @@ func (e *Engine) NoCacheRefusal(r *domain.Resource) (what, fix string) {
 	}
 	if snap := (&Snapshot{Resource: r}); r != nil && isolate(snap) { // a function or a static site: only some are built
 		if p := fetchPlan(snap); p == nil || p.Pull || p.Compile || p.DockerfileInline != "" && !staticSite(snap) {
-			return "Its files are used as they are, so there is no build that could leave out a cache", "Deploy it again without this option"
+			return "Its files are used as they are, so nothing is built", "Deploy it again without this option"
 		}
 	}
 	return "", ""

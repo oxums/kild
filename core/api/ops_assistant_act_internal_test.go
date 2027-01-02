@@ -160,6 +160,30 @@ func TestAssistantActSeesWhatRuns(t *testing.T) {
 	}
 }
 
+// A build on a machine for services only needs the yes of an admin, and the assistant is
+// none: whatever it writes that the server could read as a yes becomes a card.
+func TestAssistantCannotConfirmABuild(t *testing.T) {
+	s, tools, _, res := actFixture(t)
+	call := func(confirm string) string {
+		out, _ := actCall(t, tools, "redeploy-resource", `{"id":"`+res[false]+`","buildOn":"berlin"`+confirm+`}`)
+		return out
+	}
+	for _, confirm := range []string{"", `,"confirm":false`, `,"body":{"confirm":true}`, `,"query":{"confirm":true}`} {
+		if out := call(confirm); strings.Contains(out, "awaiting_approval") || strings.Contains(out, `"state"`) {
+			t.Errorf("%s: %s", confirm, out)
+		}
+	}
+	for i, confirm := range []string{`true`, `"true"`, `1`, `"1"`, `"T"`, `[true]`} {
+		out := call(`,"confirm":` + confirm)
+		if list, err := s.aiState().assistant.Approvals(t.Context(), "usr_me", ""); err != nil || len(list) != i+1 || !strings.Contains(out, "awaiting_approval") {
+			t.Errorf("confirm %s: %d cards, %v, %s", confirm, len(list), err, out)
+		}
+	}
+	if list, err := s.st.ListDeployments(t.Context(), store.DeploymentFilter{ResourceID: res[false]}, store.Page{Limit: 10}); err != nil || len(list.Items) != 0 {
+		t.Errorf("it was deployed: %+v %v", list.Items, err)
+	}
+}
+
 // A user without access to the environment gets an error, not an approval.
 func TestAssistantActChecksAccess(t *testing.T) {
 	s, tools, _, res := actFixture(t)

@@ -204,7 +204,7 @@ The page writes `cache.rules` and `cache.limits` for you. The others are in **Se
 | **These rules delete every layer** | No layer fits the new rules | Type `delete everything`, or keep something. In scripts: `--confirm "delete everything"` |
 | **This service runs an image, so nothing is built** | Only a build has a build cache | Deploy it again without `--no-cache` |
 | **… builds this service, and Kild has no part in the cache it uses** | GitHub Actions, GitLab or Forgejo builds it | Clear the cache there, or turn it off in the workflow |
-| **Its files are used as they are, so there is no build that could leave out a cache** | This function or static site has no build | Deploy it again without `--no-cache` |
+| **Its files are used as they are, so nothing is built** | This function or static site has no build | Deploy it again without `--no-cache` |
 | **No layers were deleted now: …** | BuildKit or the disk refused. The service already ignores them | Nothing. Its next build deletes what is left |
 | **this preview is for something else** | The token is from another service's plan, or from a clean-up of all layers | Open **Clear…** again, or run the command again |
 | A cleared service builds slowly once | It starts from nothing | Nothing. The build after that is fast again |

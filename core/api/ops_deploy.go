@@ -12,6 +12,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/deploy"
@@ -224,7 +225,11 @@ func (s *Server) registerDeploy() {
 				}
 				d, err = s.deployRequest(ctx, tx, deploy.Request{Env: e, Doc: head.Document, Revision: head.Number, Resource: in.ID, Title: "Redeploy", NoCache: in.NoCache,
 					BuildOn: on, ClearCache: in.ClearCache || on != nil && on.Anyway})
-				return err
+				if err != nil || on == nil || !on.Anyway {
+					return err
+				}
+				return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "build.services_machine", TargetKind: "node", TargetID: on.Node, TargetName: s.nodes.Name(on.Node),
+					WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, Meta: map[string]any{"serviceId": in.ID, "deploymentId": d.ID}})
 			})
 			if err != nil {
 				return nil, s.fail(err)

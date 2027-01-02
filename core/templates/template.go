@@ -32,6 +32,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/gpu"
 	"github.com/oxums/kild/core/hostmem"
 	"github.com/oxums/kild/core/superuser"
 )
@@ -233,6 +234,8 @@ type Service struct {
 	Hostname    string
 	Ext         ServiceExt
 	Notes       []string
+	GPU         *gpu.Request // of each replica
+	GPUNote     string       // it is Compose that asks for it: what comes of that
 
 	// DockerfileInline is Compose's build.dockerfile_inline: the Dockerfile
 	// built instead of the repository's, or with an empty context without one.
@@ -279,6 +282,8 @@ type ServiceExt struct {
 	Superuser *superuser.Setup `yaml:"superuser" json:"superuser,omitempty" doc:"How to get into the app the first time: a setup link or the admin login, from variables, logs or a command."`
 	// Group is the canvas group the resource joins (D290).
 	Group string `yaml:"group" json:"group,omitempty" doc:"Canvas group label of the resource it creates."`
+	// GPU is what each replica gets for itself (gpu.go, D381).
+	GPU *GPUExt `yaml:"gpu" json:"gpu,omitempty" doc:"GPUs of each replica. Only in a project that may use them."`
 	// Config is service settings carried as they are (ConfigKeys, D290): what an export keeps that Compose has no field for.
 	Config map[string]any `yaml:"config" json:"config,omitempty" doc:"Service settings set as written (healthcheckPath, autoDeploy, watchPaths…; the list is ConfigKeys)."`
 
@@ -700,9 +705,19 @@ func (t *Template) expand(values, env map[string]string, strict bool) ([]Service
 				return nil, nil, fmt.Errorf("services.%s.x-kild.superuser.when: %w", key, err)
 			}
 		}
+		if g := s.Ext.GPU; g != nil {
+			if err := CheckCondition(g.When); err != nil {
+				return nil, nil, fmt.Errorf("services.%s.x-kild.gpu.when: %w", key, err)
+			}
+		}
 		if strict {
 			if !Holds(s.Ext.When, lookup) {
 				continue
+			}
+			if g := s.Ext.GPU; g != nil && Holds(g.When, lookup) {
+				if s.GPU, err = g.request(key); err != nil {
+					return nil, nil, err
+				}
 			}
 			s.Ext.Domains = slices.DeleteFunc(slices.Clone(s.Ext.Domains), func(d DomainSpec) bool { return !Holds(d.When, lookup) })
 			if s.Ext.Superuser != nil && !Holds(s.Ext.Superuser.When, lookup) {
@@ -725,7 +740,7 @@ func (t *Template) expand(values, env map[string]string, strict bool) ([]Service
 }
 
 var knownServiceKeys = []string{"image", "build", "environment", "env_file", "ports", "expose", "volumes", "depends_on", "command", "entrypoint",
-	"restart", "hostname", "user", "deploy", "x-kild", "container_name", "healthcheck"}
+	"restart", "hostname", "user", "deploy", "x-kild", "container_name", "healthcheck", "gpus"}
 
 func decodeService(key string, n *yaml.Node) (Service, error) {
 	if !domain.IsDNSLabel(strings.ToLower(key)) && !validName(key) {
@@ -742,13 +757,16 @@ func decodeService(key string, n *yaml.Node) (Service, error) {
 		Ports       []portSpec `yaml:"ports"`
 		Expose      []string   `yaml:"expose"`
 		Volumes     []mountSpec
-		DependsOn   dependsSpec `yaml:"depends_on"`
-		Command     commandSpec `yaml:"command"`
-		Entrypoint  commandSpec `yaml:"entrypoint"`
-		Restart     string      `yaml:"restart"`
-		Hostname    string      `yaml:"hostname"`
-		User        string      `yaml:"user"`
-		Healthcheck healthSpec  `yaml:"healthcheck"`
+		DependsOn   dependsSpec    `yaml:"depends_on"`
+		Command     commandSpec    `yaml:"command"`
+		Entrypoint  commandSpec    `yaml:"entrypoint"`
+		Restart     string         `yaml:"restart"`
+		Hostname    string         `yaml:"hostname"`
+		User        string         `yaml:"user"`
+		Healthcheck healthSpec     `yaml:"healthcheck"`
+		GPUs        composeDevices `yaml:"gpus"`
+		Runtime     string         `yaml:"runtime"`
+		Devices     yaml.Node      `yaml:"devices"`
 		Deploy      struct {
 			Replicas  *int `yaml:"replicas"`
 			Resources struct {
@@ -756,6 +774,9 @@ func decodeService(key string, n *yaml.Node) (Service, error) {
 					CPUs   string `yaml:"cpus"`
 					Memory string `yaml:"memory"`
 				} `yaml:"limits"`
+				Reservations struct {
+					Devices composeDevices `yaml:"devices"`
+				} `yaml:"reservations"`
 			} `yaml:"resources"`
 		} `yaml:"deploy"`
 		Ext ServiceExt `yaml:"x-kild"`
@@ -886,9 +907,22 @@ func decodeService(key string, n *yaml.Node) (Service, error) {
 		}
 		s.Memory = b
 	}
+	known := knownServiceKeys
+	if s.Kind == domain.KindService && raw.Ext.GPU == nil {
+		var devices []string
+		_ = raw.Devices.Decode(&devices) // another form of it is not carried over, as before
+		var all bool
+		if s.GPU, all = composeGPU(raw.GPUs, raw.Deploy.Resources.Reservations.Devices, raw.Runtime, devices); s.GPU != nil {
+			s.GPUNote = fmt.Sprintf("%s: each replica gets %d of the GPUs for itself", key, s.GPU.Count)
+			if all {
+				s.GPUNote += "; to give it more of them, raise GPUs per replica in its Settings, Resources"
+			}
+			known = append(slices.Clone(known), "runtime", "devices")
+		}
+	}
 	var ignored []string
 	for i := 0; i+1 < len(n.Content); i += 2 {
-		if k := n.Content[i].Value; !slices.Contains(knownServiceKeys, k) && !strings.HasPrefix(k, "x-") {
+		if k := n.Content[i].Value; !slices.Contains(known, k) && !strings.HasPrefix(k, "x-") {
 			ignored = append(ignored, k)
 		}
 	}

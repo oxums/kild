@@ -119,9 +119,9 @@ var ConfigKeys = []string{
 	"imageUpdates", "imageUpdateTrack", "imageUpdatePattern", "imageUpdateSkip", "imageUpdateSoak", "imageUpdateRollback",
 }
 
-// composeConfig are the settings that become Compose fields (or Render's own keys).
+// composeConfig are the settings that become Compose fields, x-kild fields of their own, or Render's own keys.
 var composeConfig = []string{"startCommand", "replicas", "cpuLimit", "memoryLimit", "healthcheckCommand", "runAsUser",
-	"restartPolicy", "restartMaxRetries", "superuserSetup", "rootDirectory", "dockerfilePath", "dockerfileInline", "domains", "sizeBytes", "publicRead", "maxBytes"}
+	"restartPolicy", "restartMaxRetries", "superuserSetup", "gpu", "rootDirectory", "dockerfilePath", "dockerfileInline", "domains", "sizeBytes", "publicRead", "maxBytes"}
 
 type exporter struct {
 	o        ExportOptions
@@ -545,6 +545,9 @@ func (x *exporter) service(id string) (*yaml.Node, error) {
 		if b, err := json.Marshal(raw); err == nil && json.Unmarshal(b, &su) == nil && su.Kind != "" {
 			add(ext, "superuser", escapeNode(encode(su)))
 		}
+	}
+	if g := gpuNode(cfg["gpu"]); g != nil {
+		add(ext, "gpu", g)
 	}
 	carried := mapping()
 	var dropped []string

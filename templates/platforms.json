@@ -154,6 +154,10 @@
     "amd64",
     "arm64"
   ],
+  "ghcr.io/ggml-org/llama.cpp:server-b13897": [
+    "amd64",
+    "arm64"
+  ],
   "ghcr.io/imgproxy/imgproxy:v4.0.25": [
     "amd64",
     "arm64"
@@ -381,7 +385,7 @@
     "amd64",
     "arm64"
   ],
-  "ollama/ollama:0.40.23": [
+  "ollama/ollama:0.40.26": [
     "amd64",
     "arm64"
   ],
@@ -596,6 +600,10 @@
     "arm64"
   ],
   "valkey/valkey:9-alpine": [
+    "amd64",
+    "arm64"
+  ],
+  "vllm/vllm-openai:v0.36.0": [
     "amd64",
     "arm64"
   ],

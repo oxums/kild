@@ -6,13 +6,13 @@
 #   https://docs.openwebui.com/reference/env-configuration                        (WEBUI_URL, WEBUI_SECRET_KEY, ENABLE_SIGNUP, DEFAULT_USER_ROLE,
 #                                                                                OPENAI_API_BASE_URL, OPENAI_API_KEY, ENABLE_OLLAMA_API,
 #                                                                                WEBUI_ADMIN_EMAIL/PASSWORD, ENABLE_PERSISTENT_CONFIG)
-#   https://github.com/ollama/ollama/blob/main/docs/docker.md                    (CPU-only run, port 11434, the models volume)
+#   https://docs.ollama.com/docker                                                (the image for AMD, port 11434, the models volume)
 # Choices:
 #   - The admin account is created on first start from ADMIN_EMAIL and a generated password
 #     (WEBUI_ADMIN_EMAIL/PASSWORD), so nobody can claim the instance before you; Open WebUI then turns
 #     sign-ups off. Turn them on in Admin Panel › Settings › General; new users wait as "pending" until approved.
 #   - Data (SQLite database, uploads, the vector store, cached embedding models) lives in one volume.
-#   - Ollama is optional and CPU-only (Kild has no GPUs): fine for small models (1B to 8B), slow for larger ones.
+#   - Ollama is optional, on a GPU or on the processor, which is fine for small models (1B to 8B) and slow for larger ones.
 #     It stays private; only Open WebUI talks to it. A model can be pulled on its first start.
 #   - Settings from these variables are saved on first start (ENABLE_PERSISTENT_CONFIG); after that,
 #     change them in the Admin Panel, which wins over the variables.
@@ -52,7 +52,7 @@ services:
       domains:
         - port: 8080
   ollama:
-    image: ollama/ollama:${OLLAMA_VERSION}
+    image: "ollama/ollama:${OLLAMA_VERSION}${GPU == amd ? -rocm : ''}"
     # Serve, then pull the chosen model once Ollama answers (skipped when it is already there).
     entrypoint: ["/bin/sh", "-c"]
     command:
@@ -79,6 +79,7 @@ services:
       name: Ollama
       icon: { kind: svgl, value: ollama }
       when: "${OLLAMA}"
+      gpu: { when: "${GPU} != none", vendor: "${GPU}" }
 volumes:
   data:
     x-kild: { size: 10GiB, backup: true }
@@ -89,7 +90,7 @@ x-kild:
   version: 1
   id: open-webui
   title: Open WebUI
-  description: A chat interface for LLMs with accounts, history, knowledge bases and web search, for any OpenAI-compatible API, with an optional CPU-only Ollama.
+  description: A chat interface for LLMs with accounts, history, knowledge bases and web search, for any OpenAI-compatible API, with an optional Ollama.
   category: tool
   tags: [ai, chat, llm, ollama, openai, rag]
   icon: { kind: svgl, value: openwebui }
@@ -117,7 +118,19 @@ x-kild:
       type: boolean
       default: "false"
       group: Models
-      description: Adds an Ollama service for local models, on the CPU (no GPU on Kild). Small models (1B to 8B) need 2 to 8 GiB of memory and answer slowly.
+      description: Adds an Ollama service for local models.
+    - name: GPU
+      title: GPU
+      type: enum
+      default: none
+      options:
+        - { value: none, label: None }
+        - { value: nvidia, label: NVIDIA }
+        - { value: amd, label: AMD }
+        - { value: intel, label: Intel }
+      group: Models
+      when: "${OLLAMA}"
+      description: Ollama gets one for itself. Without one, small models (1B to 8B) need 2 to 8 GiB of memory and answer slowly.
     - name: OLLAMA_MODEL
       title: Model to pull
       default: llama3.2:3b
@@ -138,7 +151,7 @@ x-kild:
       description: Tag of ghcr.io/open-webui/open-webui. Migrations run on start; back up the data volume before upgrading.
     - name: OLLAMA_VERSION
       title: Ollama version
-      default: 0.40.23
+      default: 0.40.26
       group: Advanced
       when: "${OLLAMA}"
       description: Tag of ollama/ollama.

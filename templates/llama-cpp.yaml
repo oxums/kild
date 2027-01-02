@@ -1,0 +1,74 @@
+# llama.cpp: runs compressed (GGUF) language models with little memory, on a GPU or on the processor.
+# Followed the official docs:
+#   https://github.com/ggml-org/llama.cpp/blob/master/docs/docker.md           (an image per maker: server, server-cuda, server-rocm, server-intel)
+#   https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md   (every argument as LLAMA_ARG_*, /health, LLAMA_CACHE, HF_TOKEN)
+# Choices:
+#   - How much of the model goes to the GPU is left to llama.cpp, which looks at the free memory (--fit, --n-gpu-layers auto).
+#   - It has no password, so it stays private. Set LLAMA_API_KEY before you give it a domain.
+#   - It answers only once the model is downloaded and loaded, so a deployment may take up to an hour.
+services:
+  llama-cpp:
+    image: "ghcr.io/ggml-org/llama.cpp:server${GPU == nvidia ? -cuda : ''}${GPU == amd ? -rocm : ''}${GPU == intel ? -intel : ''}-${VERSION}"
+    environment:
+      LLAMA_ARG_HF_REPO: ${MODEL}
+      LLAMA_ARG_CTX_SIZE: ${CONTEXT}
+      LLAMA_ARG_HOST: 0.0.0.0
+      LLAMA_ARG_PORT: "8080"
+      LLAMA_CACHE: /models
+      HF_TOKEN: ${HF_TOKEN}
+    expose: ["8080"]
+    volumes: ["models:/models"]
+    x-kild:
+      name: llama.cpp
+      icon: { kind: emoji, value: "🦙" }
+      gpu: { when: "${GPU} != none", vendor: "${GPU}" }
+      config: { healthcheckPath: /health, healthcheckTimeout: 3600 }
+volumes:
+  models:
+    # Models can be downloaded again, so they are not backed up.
+    x-kild: { size: 50GiB, backup: false }
+x-kild:
+  version: 1
+  id: llama-cpp
+  title: llama.cpp
+  description: Runs compressed language models with little memory, with a chat page and an OpenAI-compatible API.
+  category: tool
+  tags: [ai, llm, gpu, gguf, openai, models]
+  icon: { kind: emoji, value: "🦙" }
+  docs: https://github.com/ggml-org/llama.cpp/tree/master/tools/server
+  order: 84
+  inputs:
+    - name: GPU
+      title: GPU
+      type: enum
+      default: none
+      options:
+        - { value: none, label: None }
+        - { value: nvidia, label: NVIDIA }
+        - { value: amd, label: AMD }
+        - { value: intel, label: Intel }
+      description: It gets one for itself. Without one, small models (1B to 8B) answer slowly.
+    - name: MODEL
+      title: Model
+      default: ggml-org/Qwen3-4B-GGUF
+      required: true
+      pattern: '[\w.-]+/[\w.-]+(:[\w.-]+)?'
+      description: A GGUF repository on https://huggingface.co, with the compression behind a colon if you want another than Q4_K_M.
+    - name: HF_TOKEN
+      title: Hugging Face token
+      type: secret
+      description: Only for models that ask you to agree to something first.
+    - name: CONTEXT
+      title: Context length
+      type: number
+      default: "0"
+      min: 0
+      max: 1048576
+      unit: tokens
+      group: Advanced
+      description: 0 takes the model's own, or less where the GPU's memory ends.
+    - name: VERSION
+      title: Version
+      default: b13897
+      group: Advanced
+      description: The build, see https://github.com/ggml-org/llama.cpp/releases.

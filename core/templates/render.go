@@ -61,6 +61,8 @@ type Resource struct {
 	Conditions map[string]string `json:"conditions,omitempty" doc:"Start order: dependency key → started, healthy or completed (Compose depends_on conditions)."`
 	Domains    []PlanDomain      `json:"domains,omitempty" doc:"Public domains and TCP/UDP proxies it gets (x-kild.domains)."`
 	Meta       *Meta             `json:"meta,omitempty"`
+	// GPUNote: it is Compose that asks for a GPU, not a Kild template: what comes of that.
+	GPUNote string `json:"-"`
 }
 
 // PlanDomain is one public address a plan service gets. Render fills kind
@@ -269,6 +271,9 @@ func Render(t *Template, in RenderInput) (*Plan, error) {
 		}
 		if s.Memory > 0 {
 			r.Config["memoryLimit"] = s.Memory
+		}
+		if s.GPU != nil {
+			r.Config["gpu"], r.GPUNote = normJSON(s.GPU), s.GPUNote
 		}
 		if s.Healthcheck != "" {
 			r.Config["healthcheckCommand"] = s.Healthcheck

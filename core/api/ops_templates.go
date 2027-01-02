@@ -223,6 +223,9 @@ func (s *Server) renderWith(ctx context.Context, t *templates.Template, in *Depl
 	if err := s.planDomains(p, chain); err != nil {
 		return nil, err
 	}
+	if err := s.planGPUs(p, chain); err != nil { // ops_gpu.go, D381
+		return nil, err
+	}
 	p.Notes = append(in.notes, p.Notes...)
 	return p, nil
 }

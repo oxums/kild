@@ -1,0 +1,73 @@
+# vLLM: serves one language model to many people at a time, on a GPU.
+# Followed the official docs:
+#   https://docs.vllm.ai/en/stable/deployment/docker/            (an image per maker: vllm-openai, vllm-openai-rocm, vllm-openai-xpu; HF_TOKEN, the cache)
+#   https://docs.vllm.ai/en/stable/configuration/engine_args/    (--max-model-len auto, --gpu-memory-utilization)
+#   https://docs.vllm.ai/en/stable/features/tool_calling/        (--enable-auto-tool-choice, --tool-call-parser)
+# Choices:
+#   - One GPU. For a model over several: GPUs per replica in its settings, --tensor-parallel-size in the arguments,
+#     and more "/dev/shm size" in the container backend's settings, since the processes talk through it.
+#   - It has no password, so it stays private. Set VLLM_API_KEY before you give it a domain.
+#   - It answers only once the model is downloaded and loaded, so a deployment may take up to an hour.
+services:
+  vllm:
+    image: "vllm/vllm-openai${GPU == amd ? -rocm : ''}${GPU == intel ? -xpu : ''}:${VERSION}"
+    command: 'vllm serve "${MODEL}" --host 0.0.0.0 --port 8000 --max-model-len "${CONTEXT}" ${ARGS}'
+    environment:
+      HF_TOKEN: ${HF_TOKEN}
+    expose: ["8000"]
+    volumes: ["models:/root/.cache/huggingface"]
+    x-kild:
+      name: vLLM
+      icon: { kind: lucide, value: zap }
+      gpu: { vendor: "${GPU}" }
+      config: { healthcheckPath: /health, healthcheckTimeout: 3600 }
+volumes:
+  models:
+    # Models can be downloaded again, so they are not backed up.
+    x-kild: { size: 100GiB, backup: false }
+x-kild:
+  version: 1
+  id: vllm
+  title: vLLM
+  description: Serves one language model to many people at a time. It needs a GPU.
+  category: tool
+  tags: [ai, llm, gpu, openai, models]
+  icon: { kind: lucide, value: zap }
+  docs: https://docs.vllm.ai/
+  order: 83
+  inputs:
+    - name: GPU
+      title: GPU
+      type: enum
+      default: nvidia
+      options:
+        - { value: nvidia, label: NVIDIA }
+        - { value: amd, label: AMD }
+        - { value: intel, label: Intel }
+      description: It gets one for itself. The image is about 12 GB for NVIDIA, 10 GB for AMD and 6 GB for Intel.
+    - name: MODEL
+      title: Model
+      default: Qwen/Qwen3-4B
+      required: true
+      pattern: '[\w.-]+/[\w.-]+'
+      description: A repository on https://huggingface.co. Its files have to fit in the GPU's memory with room to spare (this one needs 12 GB).
+    - name: HF_TOKEN
+      title: Hugging Face token
+      type: secret
+      description: Only for models that ask you to agree to something first.
+    - name: CONTEXT
+      title: Context length
+      default: auto
+      group: Advanced
+      pattern: 'auto|[0-9]+[kKmM]?'
+      description: auto takes what fits in the GPU's memory.
+    - name: ARGS
+      title: More arguments
+      default: --enable-auto-tool-choice --tool-call-parser hermes
+      group: Advanced
+      description: These let assistants call tools with Qwen's models. Others need another parser, see https://docs.vllm.ai/en/stable/features/tool_calling/.
+    - name: VERSION
+      title: Version
+      default: v0.36.0
+      group: Advanced
+      description: Tag of vllm/vllm-openai, and of its sisters for AMD and Intel.

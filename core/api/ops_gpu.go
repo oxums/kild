@@ -32,6 +32,7 @@ import (
 	"github.com/oxums/kild/core/sandbox"
 	"github.com/oxums/kild/core/store"
 	"github.com/oxums/kild/core/telemetry"
+	"github.com/oxums/kild/core/templates"
 	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
 	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
@@ -91,6 +92,31 @@ func (s *Server) checkGPUStage(projectID string, old *domain.Resource, cfg map[s
 
 func gpusOff(why string) error {
 	return problem(http.StatusForbidden, "gpu_not_allowed", "GPUs are not allowed here", why)
+}
+
+// planGPUs is checkGPUStage for a template. A Compose file was made for another
+// machine, so without the right it comes without its GPUs and says so.
+func (s *Server) planGPUs(p *templates.Plan, chain config.Chain) error {
+	why := ""
+	for _, c := range chain {
+		if c.Scope == config.ScopeProject {
+			why = deploy.GPUsOff(s.cfg, c.ID)
+		}
+	}
+	for i := range p.Resources {
+		r := &p.Resources[i]
+		switch {
+		case gpuOfConfig(r.Config).Count == 0:
+		case r.GPUNote == "" && why != "":
+			return gpusOff(why)
+		case why != "":
+			delete(r.Config, "gpu")
+			p.Notes = append(p.Notes, r.Name+" asks for a GPU and gets none. "+why)
+		case r.GPUNote != "":
+			p.Notes = append(p.Notes, r.GPUNote)
+		}
+	}
+	return nil
 }
 
 // gpuProblems refuses a project file that asks for GPUs the project may not use.

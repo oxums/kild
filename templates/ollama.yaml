@@ -1,0 +1,88 @@
+# Ollama: runs language models on your own machine, on a GPU or on the processor.
+# Followed the official docs:
+#   https://docs.ollama.com/docker   (images: ollama/ollama holds CUDA, the processor and Vulkan, -rocm is for AMD; port 11434, /root/.ollama)
+#   https://docs.ollama.com/gpu      (which cards; Vulkan is on by default and is what Intel's use)
+#   https://docs.ollama.com/faq      (OLLAMA_KEEP_ALIVE, OLLAMA_CONTEXT_LENGTH)
+# Choices:
+#   - One image for NVIDIA, Intel and no GPU at all. AMD gets ROCm, which is faster than Vulkan on the cards it knows.
+#   - It has no password, so it stays private: only services of its environment reach it, at ollama.internal:11434.
+#   - The chosen model is pulled on the first start, and kept in the volume.
+services:
+  ollama:
+    image: "ollama/ollama:${VERSION}${GPU == amd ? -rocm : ''}"
+    # Serve, then pull the chosen model once Ollama answers (skipped when it is already there).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /bin/ollama serve &
+        pid=$$!
+        if [ -n "$$OLLAMA_PULL" ]; then
+          until /bin/ollama list >/dev/null 2>&1; do sleep 1; done
+          /bin/ollama pull "$$OLLAMA_PULL" || echo "Could not pull $$OLLAMA_PULL: check the model name on https://ollama.com/library and the internet access, then restart the service."
+        fi
+        wait $$pid
+    environment:
+      OLLAMA_PULL: ${MODEL}
+      OLLAMA_KEEP_ALIVE: ${KEEP_ALIVE}
+      OLLAMA_CONTEXT_LENGTH: ${CONTEXT}
+    expose: ["11434"]
+    volumes: ["models:/root/.ollama"]
+    healthcheck:
+      test: ["CMD", "/bin/ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    x-kild:
+      name: Ollama
+      icon: { kind: svgl, value: ollama }
+      gpu: { when: "${GPU} != none", vendor: "${GPU}" }
+volumes:
+  models:
+    # Models can be downloaded again, so they are not backed up.
+    x-kild: { size: 50GiB, backup: false }
+x-kild:
+  version: 1
+  id: ollama
+  title: Ollama
+  description: Runs language models on your own machine, with an OpenAI-compatible API for the services beside it.
+  category: tool
+  tags: [ai, llm, gpu, openai, models]
+  icon: { kind: svgl, value: ollama }
+  docs: https://docs.ollama.com/
+  order: 82
+  inputs:
+    - name: GPU
+      title: GPU
+      type: enum
+      default: none
+      options:
+        - { value: none, label: None }
+        - { value: nvidia, label: NVIDIA }
+        - { value: amd, label: AMD }
+        - { value: intel, label: Intel }
+      description: It gets one for itself. Without one, small models (1B to 8B) answer slowly.
+    - name: MODEL
+      title: Model to pull
+      default: qwen3:4b
+      description: A name from https://ollama.com/library. It has to fit in the GPU's memory. Empty pulls nothing.
+    - name: KEEP_ALIVE
+      title: Keep models loaded for
+      default: 5m
+      group: Advanced
+      pattern: '-?[0-9]+(ms|s|m|h)?'
+      description: How long a model stays in memory after a request (5m, 1h; -1 keeps it loaded).
+    - name: CONTEXT
+      title: Context length
+      type: number
+      default: "0"
+      min: 0
+      max: 1048576
+      unit: tokens
+      group: Advanced
+      description: 0 lets Ollama choose by the GPU's memory. Assistants with tools want 64000 or more.
+    - name: VERSION
+      title: Version
+      default: 0.40.26
+      group: Advanced
+      description: Tag of ollama/ollama.

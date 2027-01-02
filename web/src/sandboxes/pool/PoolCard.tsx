@@ -53,7 +53,8 @@ export function PoolCard({ scope, focus }: { scope?: string; focus?: ReadonlySet
   const q = usePool(show);
   const comps = useQuery({ ...componentsQuery, enabled: show }); // for BackendWay: drawn with the rest, so that nothing moves when it comes
   if (admin === false || at !== "instance") return null;
-  if (q.data && !comps.isPending) return <Pool p={q.data} focused={!!focus?.has(RUNNING)} />;
+  // isFetched, not isPending: a list that failed is pending again while somebody asks for it once more.
+  if (q.data && comps.isFetched) return <Pool p={q.data} list={comps.data} focused={!!focus?.has(RUNNING)} />;
   if (q.error)
     return (
       <div data-setting={RUNNING} className="flex items-center gap-3 px-4 py-3">
@@ -84,8 +85,7 @@ export function PoolCard({ scope, focus }: { scope?: string; focus?: ReadonlySet
   );
 }
 
-function Pool({ p, focused }: { p: SandboxPool; focused: boolean }) {
-  const list = useQuery(componentsQuery).data;
+function Pool({ p, list, focused }: { p: SandboxPool; list: ComponentInstance[] | undefined; focused: boolean }) {
   const flag = useResolvedSetting(FLAG)?.value;
   if (!p.enabled)
     return (
@@ -95,12 +95,12 @@ function Pool({ p, focused }: { p: SandboxPool; focused: boolean }) {
           <SettingText text={p.reason} /> <DocsLink href={`${GUIDE}#sandboxes-start-cold`} />
         </p>
         {/* Another backend would not help while warm starts are switched off themselves: the reason links to that switch. */}
-        {p.snapshots > 0 && flag !== false && <BackendWay p={p} />}
+        {p.snapshots > 0 && flag !== false && <BackendWay p={p} list={list} />}
       </div>
     );
   return (
     <div className="flex flex-col divide-y divide-line">
-      <BackendWay p={p} />
+      <BackendWay p={p} list={list} />
       <div className="flex flex-col gap-3 px-4 py-3">
         <Starts p={p} />
         <ul aria-label="Machines" className="grid grid-cols-[fit-content(10rem)_minmax(0,1fr)_auto] gap-x-4 gap-y-2">
@@ -359,8 +359,7 @@ async function deleteTemplate(t: Template) {
 }
 
 /** What stands between here and warm starts, when it is the backend: the button that changes it, or where to add one. */
-function BackendWay({ p }: { p: SandboxPool }) {
-  const list = useQuery(componentsQuery).data;
+function BackendWay({ p, list }: { p: SandboxPool; list: ComponentInstance[] | undefined }) {
   const set = useResolvedSetting(BACKEND)?.value;
   const navigate = useNavigate();
   if (!list) return null;

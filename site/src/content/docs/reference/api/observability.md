@@ -477,6 +477,9 @@ Operation id `resource-metrics` · token or session
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `cpu` | `number (double)[]` | yes |  |
+| `gpu` | `number (double)[]` |  | How busy its GPUs were, in percent, on average. Absent when it used none in the range, like the next two. |
+| `gpuMemory` | `integer (int64)[]` |  | Used memory of its GPUs, together. |
+| `gpuMemoryTotal` | `integer (int64)[]` |  | All memory of its GPUs. 0 where their driver does not say it. |
 | `invocationErrors` | `integer (int64)[]` |  | Functions: failed invocations (an error, or a 5xx answer) in each step. |
 | `invocations` | `integer (int64)[]` |  | Functions: invocations in each step (tests excluded). |
 | `mem` | `integer (int64)[]` | yes |  |

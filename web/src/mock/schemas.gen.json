@@ -1614,8 +1614,8 @@
         "type": "object",
         "x-kild-impact": "restart",
         "x-ui": {
+          "docs": "../site/src/content/docs/guides/gpus.mdx",
           "group": "Resources",
-          "hidden": true,
           "order": 2.5,
           "widget": "gpu"
         }

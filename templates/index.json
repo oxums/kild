@@ -3632,7 +3632,7 @@
   {
     "id": "open-webui",
     "title": "Open WebUI",
-    "description": "A chat interface for LLMs with accounts, history, knowledge bases and web search, for any OpenAI-compatible API, with an optional CPU-only Ollama.",
+    "description": "A chat interface for LLMs with accounts, history, knowledge bases and web search, for any OpenAI-compatible API, with an optional Ollama.",
     "category": "tool",
     "tags": [
       "ai",
@@ -3668,12 +3668,12 @@
           "kind": "svgl",
           "value": "ollama"
         },
-        "image": "ollama/ollama:0.40.23",
+        "image": "ollama/ollama:0.40.26",
         "when": "${OLLAMA}"
       }
     ],
     "volumes": 2,
-    "inputs": 8,
+    "inputs": 9,
     "required": 1
   },
   {
@@ -4647,5 +4647,107 @@
     ],
     "volumes": 1,
     "inputs": 5
+  },
+  {
+    "id": "ollama",
+    "title": "Ollama",
+    "description": "Runs language models on your own machine, with an OpenAI-compatible API for the services beside it.",
+    "category": "tool",
+    "tags": [
+      "ai",
+      "llm",
+      "gpu",
+      "openai",
+      "models"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "ollama"
+    },
+    "docs": "https://docs.ollama.com/",
+    "order": 82,
+    "services": [
+      {
+        "key": "ollama",
+        "name": "Ollama",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "ollama"
+        },
+        "image": "ollama/ollama:0.40.26"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 5
+  },
+  {
+    "id": "vllm",
+    "title": "vLLM",
+    "description": "Serves one language model to many people at a time. It needs a GPU.",
+    "category": "tool",
+    "tags": [
+      "ai",
+      "llm",
+      "gpu",
+      "openai",
+      "models"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "zap"
+    },
+    "docs": "https://docs.vllm.ai/",
+    "order": 83,
+    "services": [
+      {
+        "key": "vllm",
+        "name": "vLLM",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "zap"
+        },
+        "image": "vllm/vllm-openai:v0.36.0"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 6,
+    "required": 1
+  },
+  {
+    "id": "llama-cpp",
+    "title": "llama.cpp",
+    "description": "Runs compressed language models with little memory, with a chat page and an OpenAI-compatible API.",
+    "category": "tool",
+    "tags": [
+      "ai",
+      "llm",
+      "gpu",
+      "gguf",
+      "openai",
+      "models"
+    ],
+    "icon": {
+      "kind": "emoji",
+      "value": "🦙"
+    },
+    "docs": "https://github.com/ggml-org/llama.cpp/tree/master/tools/server",
+    "order": 84,
+    "services": [
+      {
+        "key": "llama-cpp",
+        "name": "llama.cpp",
+        "kind": "service",
+        "icon": {
+          "kind": "emoji",
+          "value": "🦙"
+        },
+        "image": "ghcr.io/ggml-org/llama.cpp:server-b13897"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 5,
+    "required": 1
   }
 ]

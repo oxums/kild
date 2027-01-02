@@ -19,6 +19,12 @@ Operation id `list-gpus` · token or session
 
 Admins see every machine, also why one gives no GPUs. Everybody else sees the machines that have some, once one of their projects may use GPUs, and only their own services by name. Each GPU belongs to one service at a time.
 
+### Parameters
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `history` | query | `boolean` |  | Also how busy each GPU was over the last hour. |
+
 ### Responses
 
 **200** OK · `application/json`

@@ -172,6 +172,23 @@
     "match": "nothing went from [^\\n]+ to [^\\n]+ for |no space left on this machine for the volume"
   },
   {
+    "code": "no_gpu_fits",
+    "title": "No machine has a GPU free for it",
+    "why": "Each GPU belongs to one service at a time, and those that fit have one. The deployment waits and starts by itself once one is free.",
+    "steps": [
+      {
+        "text": "See every GPU and who has it",
+        "command": "kild gpus",
+        "manual": "it is a command of the kild program, which needs your own sign-in"
+      },
+      {
+        "text": "Stop or delete a service that has one, or choose another GPU, or fewer, in this service's Settings, Resources"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/gpus.mdx#a-service-waits-for-a-gpu",
+    "match": "No machine[^\\n]* can run it now[^\\n]* needed, and it (only )?has "
+  },
+  {
     "code": "no_node_fits",
     "title": "No machine fits this service",
     "why": "Every machine was ruled out, each for the reason beside its name. The deployment waits and starts by itself once one fits.",

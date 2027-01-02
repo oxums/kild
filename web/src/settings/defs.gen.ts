@@ -230,6 +230,7 @@ export interface SettingValues {
   "ui.color.disk_read": string;
   "ui.color.disk_write": string;
   "ui.color.filtered": string;
+  "ui.color.gpu": string;
   "ui.color.invocation_errors": string;
   "ui.color.invocations": string;
   "ui.color.live": string;
@@ -4097,6 +4098,18 @@ export const settingDefs: readonly SettingDef[] = [
     "default": "#8b8b90",
     "title": "Filtered requests",
     "description": "Analytics charts: what the counting filters kept out.",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.color.gpu",
+    "kind": "color",
+    "default": "#f065c0",
+    "title": "GPU",
+    "description": "How busy a GPU is and how much of its memory is used.",
     "group": "ui.color",
     "scopes": [
       "user"

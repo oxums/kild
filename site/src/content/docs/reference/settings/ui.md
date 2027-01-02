@@ -3742,6 +3742,19 @@ Analytics charts: what the counting filters kept out.
 | Scopes | instance, user |
 | Environment | `KILD_UI_COLOR_FILTERED` |
 
+### `ui.color.gpu`
+
+**GPU** · _visible to the dashboard_
+
+How busy a GPU is and how much of its memory is used.
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#f065c0"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_COLOR_GPU` |
+
 ### `ui.color.invocation_errors`
 
 **Failed invocations** · _visible to the dashboard_

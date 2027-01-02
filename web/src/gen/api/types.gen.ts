@@ -94,6 +94,10 @@ export type AiProvider = {
     state: string;
     stateMessage?: string;
     /**
+     * A test wakes it up and keeps it awake, so test it only when somebody asks.
+     */
+    testWakes?: boolean;
+    /**
      * The provider kind it reports: openai, openrouter, anthropic, gemini, fake.
      */
     type: string;
@@ -8746,6 +8750,10 @@ export type GpuMachine = {
      */
     node: string;
     /**
+     * An admin turned GPUs on for a container backend there.
+     */
+    on: boolean;
+    /**
      * Services can get GPUs there.
      */
     ready: boolean;
@@ -8814,6 +8822,10 @@ export type GpuUse = {
     deploymentId?: string;
     environmentId?: string;
     /**
+     * With history in the query: how busy it was in each minute of the last hour, as the service with it. Absent: not known.
+     */
+    history?: Array<number> | null;
+    /**
      * It was not used for gpu.idle.after.
      */
     idle: boolean;
@@ -8860,6 +8872,10 @@ export type GpuView = {
      * reserved: promised to a service that is starting, or that keeps it while it sleeps (gpu.sleep.keep).
      */
     state: 'free' | 'used' | 'reserved' | 'broken';
+    /**
+     * An admin took it out of use (gpuExclude in the backend's settings): broken, or still used by who had it.
+     */
+    takenOut: boolean;
     /**
      * Who has it. Missing: nobody, or a service you may not see.
      */
@@ -21959,6 +21975,18 @@ export type Sent = {
 
 export type Series = {
     cpu: Array<number> | null;
+    /**
+     * How busy its GPUs were, in percent, on average. Absent when it used none in the range, like the next two.
+     */
+    gpu?: Array<number> | null;
+    /**
+     * Used memory of its GPUs, together.
+     */
+    gpuMemory?: Array<number> | null;
+    /**
+     * All memory of its GPUs. 0 where their driver does not say it.
+     */
+    gpuMemoryTotal?: Array<number> | null;
     /**
      * Functions: failed invocations (an error, or a 5xx answer) in each step.
      */
@@ -43546,7 +43574,12 @@ export type GetGeoipStatusResponse = GetGeoipStatusResponses[keyof GetGeoipStatu
 export type ListGpusData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Also how busy each GPU was over the last hour.
+         */
+        history?: boolean;
+    };
     url: '/v1/gpus';
 };
 

@@ -25,7 +25,7 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `baseUrl` | string | `"https://api.openai.com/v1"` | API URL: Up to and including /v1. OpenAI: https://api.openai.com/v1. Any OpenAI-compatible server works too (Ollama http://localhost:11434/v1, vLLM http://HOST:8000/v1, LM Studio http://localhost:1234/v1); set API to Chat Completions for those. |
+| `baseUrl` | string | `"https://api.openai.com/v1"` | API URL: Up to and including /v1. OpenAI: https://api.openai.com/v1. Any OpenAI-compatible server works too (Ollama http://localhost:11434/v1, vLLM http://HOST:8000/v1, LM Studio http://localhost:1234/v1); set API to Chat Completions for those. A service of Kild: kild://ENVIRONMENT/SERVICE:PORT/v1 with their ids, which Use as Kild's assistant in its menu fills in. |
 | `apiKey` | string | _secret_ | API key: Sent as a Bearer token (platform.openai.com → API keys). Stored sealed. Local servers usually need none. People can also bring their own key in Settings → AI. |
 | `api` | string | `"responses"` | API: Responses: OpenAI's own API (tools with reasoning, replayed reasoning, exact token counts). Chat Completions: what compatible servers speak. (one of `responses`, `chat-completions`) |
 | `organization` | string | `""` | Organization: Sent as OpenAI-Organization, for keys that belong to several organizations. Empty: the key's default. (advanced) |

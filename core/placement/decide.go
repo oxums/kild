@@ -44,6 +44,9 @@ type Node struct {
 	// Lacks is why it cannot run this service in particular: no such backend,
 	// no way to it for the router, an egress path it does not have. "": it can.
 	Lacks string
+	// Unfit is why it does not have what the service requires (config.placement.required). "": it does.
+	Unfit     string
+	NeverFits bool // and waiting does not change that
 	// MemoryFree is what is available now, less what was promised to replicas
 	// that did not start yet. Negative: unknown.
 	MemoryFree  int64
@@ -211,7 +214,7 @@ func (r *Request) one(w Want, nodes []Node) Choice {
 		if why == "" {
 			fits = append(fits, n)
 		}
-		c.Never = home != "" && why != "" && n.Out == "" && (!r.runs(n) || n.Lacks != "" || r.GPU.Count > 0 && !r.owns(n))
+		c.Never = home != "" && why != "" && (n.NeverFits || n.Out == "" && (!r.runs(n) || n.Lacks != "" || r.GPU.Count > 0 && !r.owns(n)))
 	}
 	if home != "" {
 		switch at := c.Why.Looked; {
@@ -260,10 +263,12 @@ func (r *Request) against(n *Node, region string, belongs bool) string {
 		if n.Gone {
 			return n.Out
 		}
-		return cmp.Or(n.Lacks, r.short(n))
+		return cmp.Or(n.Lacks, n.Unfit, r.short(n))
 	}
 	there := belongs && r.There[n.ID]
 	switch {
+	case n.NeverFits: // says more than that it is away just now
+		return n.Unfit
 	case n.Out != "" && (n.Gone || !there):
 		return n.Out
 	case !belongs && len(r.Nodes) > 0 && !slices.Contains(r.Nodes, n.ID) && !slices.Contains(r.Nodes, n.Name):
@@ -276,6 +281,8 @@ func (r *Request) against(n *Node, region string, belongs bool) string {
 		return fmt.Sprintf("No %s image: the service is built for %s", n.Arch, r.Arch)
 	case n.Lacks != "":
 		return n.Lacks
+	case n.Unfit != "":
+		return n.Unfit
 	case r.short(n) != "":
 		return r.short(n)
 	case n.MemoryFree >= 0 && n.MemoryFree < r.Memory+r.Reserve && !there:

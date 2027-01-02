@@ -275,6 +275,7 @@ func (s *Server) exportFile(doc *domain.Document) *iac.Body {
 			m["via"] = s.nodes.Name(id)
 		}
 	})
+	s.fileRequired(b, doc)
 	return b
 }
 

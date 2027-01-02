@@ -54,7 +54,7 @@ func init() {
 
 // newFleet connects the engine to the machines.
 func (s *Server) newFleet() *deploy.Fleet {
-	return &deploy.Fleet{Book: placement.NewBook(s.st), Machines: &fleetMachines{s: s, seen: map[string]nodeRuns{}}, Config: s.cfg, Staged: s.stagedOn}
+	return &deploy.Fleet{Fit: s.fitRequired, Book: placement.NewBook(s.st), Machines: &fleetMachines{s: s, seen: map[string]nodeRuns{}}, Config: s.cfg, Staged: s.stagedOn}
 }
 
 type nodeRuns struct {
@@ -607,6 +607,7 @@ var placementProp = x{"x-kild-impact": "restart", "type": "object", "title": "Wh
 		"needed":   x{"type": "object", "additionalProperties": x{"type": "object"}, "description": "Nodes whose replicas are ready but stopped until they are needed, each with its rule. At least one replica stays without."},
 		"nodes":    x{"type": "array", "items": x{"type": "string"}, "description": "Replicas on any node and in a region only use these nodes, by name or id."},
 		"spread":   x{"type": "string", "enum": []string{"spread", "pack", ""}, "description": "For replicas on any node and in a region. Empty: placement.strategy."},
+		"required": x{"type": "array", "items": x{"type": "object"}, "description": "What a node needs to have to get a replica, whatever its place: all of it. Such as [{\"type\": \"label\", \"is\": \"ssd\"}, {\"type\": \"ram\", \"amount\": \"5gb+\"}], as in POST /v1/nodes/match. With each, a node that can never have it gets none."},
 		"regions":  x{"type": "object", "additionalProperties": x{"type": "integer", "minimum": 0}, "description": "As it was written before: region to replicas, such as {\"eu\": 2}. Counts instead of config.replicas. Use replicas with region:eu."},
 	},
 	"additionalProperties": false,
@@ -618,7 +619,8 @@ func init() { serviceSchema = withProps(serviceSchema, map[string]any{"placement
 // form before it is saved (docs/39, part 1): the total and the places agree, and a
 // node is named by its id, so a replica keeps it when it is renamed. cfg is what is
 // saved. cur is what there was, for a change of some fields; nil: cfg is all there is.
-func (s *Server) settlePlaces(at config.Chain, cfg map[string]any, cur *domain.Resource) error {
+// doc has the services and volumes that config.placement.required may name; nil: they are not checked.
+func (s *Server) settlePlaces(at config.Chain, doc *domain.Document, cfg map[string]any, cur *domain.Resource) error {
 	_, placed := cfg["placement"]
 	if _, counted := cfg["replicas"]; !placed && !counted {
 		return nil
@@ -665,9 +667,19 @@ func (s *Server) settlePlaces(at config.Chain, cfg map[string]any, cur *domain.R
 		if why := s.checkPlaces(spec, was); why != "" {
 			return bad("placement", why)
 		}
+		if why := s.checkRequired(spec, doc, was); why != "" {
+			return bad("placement.required", why)
+		}
 		raw := x{}
 		if err := remarshal(cfg["placement"], &raw); err != nil {
 			return err
+		}
+		if delete(raw, "required"); len(spec.Required) > 0 {
+			var list []any
+			if err := remarshal(spec.Required, &list); err != nil {
+				return err
+			}
+			raw["required"] = list
 		}
 		switch p = spec.Places(total); {
 		case p.Each && in.Replicas != nil:
@@ -736,7 +748,7 @@ func (s *Server) checkPlaces(p *placement.Spec, was placement.Places) string {
 	case p.Each && len(p.Replicas)+len(p.Before) > 0:
 		return "It has both each, which is one replica on every node, and a list of places. Keep one of them"
 	case p.Each && len(p.Nodes) > 0:
-		return "each puts a replica on every node, so nodes cannot narrow it down. Name the nodes in replicas, such as {\"replicas\": {\"fra-1\": 1, \"ber-1\": 1}}"
+		return "each puts a replica on every node, so nodes cannot narrow it down. Say with required what a node needs to have, such as [{\"type\": \"label\", \"is\": \"ssd\"}], or name the nodes in replicas, such as {\"replicas\": {\"fra-1\": 1, \"ber-1\": 1}}"
 	case len(p.Replicas) > 0 && len(p.Before) > 0:
 		return "It has both replicas and regions, which is how it was written before. Move the regions into replicas, such as {\"region:eu\": 2}"
 	}
@@ -876,14 +888,14 @@ func placesAt(projectID, envID string) config.Chain {
 
 // placementProblems checks where the replicas of a project file run, against the machines there are,
 // and writes it as it is saved. So it comes before the file is compared with what there is.
-func (s *Server) placementProblems(at config.Chain, b *iac.Body) []iac.Problem {
+func (s *Server) placementProblems(at config.Chain, b *iac.Body, live *domain.Document) []iac.Problem {
 	var out []iac.Problem
 	for key, r := range b.Resources {
 		if r == nil {
 			continue
 		}
 		cfg, _ := r.Spec["config"].(map[string]any)
-		if err := s.settlePlaces(at, cfg, nil); err != nil {
+		if err := s.settlePlaces(at, withFile(live, b), cfg, nil); err != nil {
 			out = append(out, iac.Problem{Path: "/resources/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(key) + "/spec/config/placement", Message: strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": ")})
 		}
 	}

@@ -256,7 +256,7 @@ routerRules:
 
 ## 4. What a machine needs to have (D514)
 
-One small language for router rules, workflow steps, crons and **Where it runs**. It is one pure function with one list of reasons, like `placement.Decide`.
+One small language for router rules, workflow steps, crons and where a service's **replicas** run. It is one pure function with one list of reasons, like `placement.Decide`.
 
 ```ts
 required: [
@@ -308,7 +308,7 @@ Amounts: `"5gb+"`, `"5gb-"`, `"5gb..20gb"`.
 | `ifNone` | After that: `fail` (default) or `any`, which drops the `required` list |
 
 - **What is asked for is also held.** Two steps that want 5 GB in the same second would both see the same free 5 GB. So Kild counts what running steps asked for, until they end. It is a count for choosing, not a limit: a step that takes more is not stopped.
-- **A free GPU** means this service's copy has a card there and no other step that asked for a GPU runs on it.
+- **A free GPU** means this service's replica has a card there and no other step that asked for a GPU runs on it.
 - Measurements are averaged over ten seconds, so one peak moves nothing. A node with old numbers counts as unknown, and comes last.
 - `kild nodes match --required 'ram 5gb+'` and a live line in the editors show which nodes fit right now and why the others do not.
 
@@ -386,7 +386,12 @@ func (b *Book) Watch(kind string, running func(ctx context.Context, ids []string
 - **Who releases.** `Owner{Kind, ID}` is one try of a step (`step`, `run/pos/attempt`). It is saved before the step starts. Whoever took it releases it when that try ends, however it ends. At each start of Kild, and every `nodes.match.recheck`, the Book asks each kind through `Watch` which of its owners still run, and releases the rest. What was taken within `nodes.match.begin_within` is left alone, as its work may only just begin. If that question fails, everything stays held.
 - **Round robin** counts for a machine, not for who asks: the one that was chosen longest ago is next. So two callers share the machines instead of both starting at the first. After a restart it begins anew.
 - **`wait` and `ifNone` are the caller's**, as only it can wait. `later`: try again when `node.changed` comes, when something is released, or after `nodes.match.recheck`. `never`: do not wait. `ifNone: "any"`: ask again without `required`.
-- **Where it runs** asks when a replica is placed. `config.placement.required`, the same list, limits every place in the list of places: any node, a region and a single node. A replica that runs never leaves because a number changed, and amounts are not asked again on the node it is on.
+- **Replicas** ask when one is placed. `config.placement.required`, the same list, limits every place: any node, a region, a single node and On each node. It is read with `PlacesOf(r).Required`, and `deploy.Fleet.Fit` answers it.
+  - On each node with `required: [{ "type": "label", "is": "ssd" }]` means one on each node with that label, also on one that gets the label later. A node that can never have what is required is `left_out`; one that only lacks it now is `waiting`, and gets its replica when it has it.
+  - A replica that runs never leaves because something changed. What was taken from a node, such as a label, counts from the next deployment.
+  - On a node where the service runs already, only what the node **is** counts (label, region, processor, all memory), not what is free: the replica that is replaced uses it.
+  - With one machine it counts for nothing, as everything about places.
+  - `step` is refused: only steps of a workflow run where another step ran.
 - **How busy each node is** can be read without a question: `nodes.Service.Readings(window)` by node id, and in `core/api` `s.readings(window)` with the server's own machine. A `nodematch.Reading` has `RAM`, `Swap`, `CPU`, `Disk`, `DiskIO` and `Network`, each a `Measure` with `Known` and `Why`. The caller chooses the window, up to an hour. Reports are kept for the longest one that was asked for, so a longer one than before fills up from then on.
 - **Rights.** For an environment, with the right to edit it, the answer names machines and reasons as Why here? does. Without one it is for who may see the Nodes page.
 

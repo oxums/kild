@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/oxums/kild/core/config"
 	"github.com/oxums/kild/core/deploy"
 	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/iac"
 	"github.com/oxums/kild/core/nodematch"
 	"github.com/oxums/kild/core/nodes"
 	"github.com/oxums/kild/core/nodes/link"
@@ -119,12 +121,20 @@ func (s *Server) matcher(ctx context.Context, n nodematch.Needs, a asker) (*matc
 		return nil, err // that there is no node to be seen means nothing then
 	}
 	var doc *domain.Document
+	var latest map[string]*domain.Deployment
+	var replicas map[string][]deploy.Replica
 	if a.env != nil {
 		var err error
-		if doc, _, err = s.index.state(ctx, a.env.ID); err != nil {
+		if doc, latest, err = s.index.state(ctx, a.env.ID); err != nil {
 			return nil, err
 		}
+		if a.service != "" || slices.ContainsFunc(n.Entries(), func(x nodematch.Need) bool { return x.Service != "" }) {
+			if replicas, err = s.deploy.ReplicasIn(ctx, a.env.ID); err != nil {
+				return nil, err
+			}
+		}
 	}
+	where := func(id string) []string { return s.whereRuns(a.env, findRes(doc, id), replicas, latest) }
 	names := map[string]string{}
 	for _, x := range s.fleet.List() {
 		names[x.ID] = x.Name
@@ -136,16 +146,16 @@ func (s *Server) matcher(ctx context.Context, n nodematch.Needs, a asker) (*matc
 	for i, x := range n.Entries() {
 		shown := q.Entries()[i]
 		if x.Service != "" {
-			q.Near[shown.Service] = s.whereRuns(a.env, doc, x.Service)
+			q.Near[shown.Service] = where(x.Service)
 		}
 		if x.Volume != "" {
 			volumes[shown.Volume] = s.volumeRoom(a.env, doc, x.Volume)
-			in[shown.Volume] = s.whereRuns(a.env, doc, x.Volume)
+			in[shown.Volume] = where(x.Volume)
 		}
 	}
-	var replicas []string
+	var at []string
 	if a.service != "" {
-		replicas = s.whereRuns(a.env, doc, a.service)
+		at = where(a.service)
 	}
 	var cards map[string]nodeCards
 	gpus := q.Uses(nodematch.TypeGPU, "gpuFree", "gpuMemoryFree")
@@ -168,12 +178,12 @@ func (s *Server) matcher(ctx context.Context, n nodematch.Needs, a asker) (*matc
 				m.Cards, m.NoGPU, m.GPUless = c.cards, c.why, c.never
 			}
 			m.Volumes = map[string]nodematch.Measure{}
-			for v, at := range in {
-				if slices.Contains(at, m.ID) {
+			for v, on := range in {
+				if slices.Contains(on, m.ID) {
 					m.Volumes[v] = volumes[v]
 				}
 			}
-			if a.service != "" && !slices.Contains(replicas, m.ID) {
+			if a.service != "" && !slices.Contains(at, m.ID) {
 				m.Out, m.OutStays = findRes(doc, a.service).name(a.service)+" does not run there", true
 			}
 		}
@@ -241,9 +251,9 @@ func findRes(doc *domain.Document, ref string) res {
 	return res{}
 }
 
-// whereRuns is the machines a service or a volume of an environment is on.
-func (s *Server) whereRuns(env *domain.Environment, doc *domain.Document, id string) []string {
-	r := findRes(doc, id)
+// whereRuns is the machines a service or a volume of an environment is on. Of a service those of every replica that
+// runs or sleeps there, also while it is unhealthy: what has to be beside it goes where it will be again.
+func (s *Server) whereRuns(env *domain.Environment, r res, replicas map[string][]deploy.Replica, latest map[string]*domain.Deployment) []string {
 	if env == nil || r.Resource == nil {
 		return nil
 	}
@@ -257,16 +267,14 @@ func (s *Server) whereRuns(env *domain.Environment, doc *domain.Document, id str
 		return []string{placement.Server} // what has no lease is there
 	}
 	var out []string
-	rows := false
-	for _, p := range s.fleet.Book.All() {
-		if p.EnvironmentID == env.ID && p.ResourceID == r.id && p.Replica >= 0 {
-			if rows = true; p.Node != "" && !slices.Contains(out, p.Node) {
-				out = append(out, p.Node)
-			}
+	for _, x := range replicas[r.id] {
+		if x.Node != "" && x.Counts() && x.State != deploy.ReplicaWaiting && !slices.Contains(out, x.Node) {
+			out = append(out, x.Node)
 		}
 	}
-	if _, latest, err := s.index.state(context.Background(), env.ID); !rows && err == nil && latest[r.id] != nil && !latest[r.id].State.Terminal() {
-		return []string{placement.Server} // likewise
+	// What has no replicas to look at: a virtual machine is always on the server, and with one machine everything is.
+	if d := latest[r.id]; len(replicas[r.id]) == 0 && (r.Kind == domain.KindVM || !s.fleet.Several()) && d != nil && !d.State.Terminal() {
+		return []string{placement.Server}
 	}
 	return out
 }
@@ -340,7 +348,8 @@ func (s *Server) matchCards(ctx context.Context, service string) (map[string]nod
 }
 
 // needsProblem is what is wrong with needs that somebody wrote, nil when nothing is. at is where they are.
-func (s *Server) needsProblem(n nodematch.Needs, env *domain.Environment, doc *domain.Document, at string) *Problem {
+// had are needs that were saved before: what they name may be gone by now.
+func (s *Server) needsProblem(n nodematch.Needs, env *domain.Environment, doc *domain.Document, at string, had ...nodematch.Need) *Problem {
 	k := nodematch.Known{Nodes: []string{}, Regions: []string{}, Most: nodematch.SetMost.Get(s.cfg, config.Instance)}
 	known := map[string]string{}
 	for _, x := range s.fleet.List() {
@@ -358,6 +367,21 @@ func (s *Server) needsProblem(n nodematch.Needs, env *domain.Environment, doc *d
 		}
 		slices.Sort(k.Services)
 		slices.Sort(k.Volumes)
+	}
+	for i := range had {
+		x := &had[i]
+		switch x.Type {
+		case nodematch.TypeNode:
+			k.Nodes = append(append(k.Nodes, x.Is...), x.Not...)
+		case nodematch.TypeRegion:
+			k.Regions = append(append(k.Regions, x.Is...), x.Not...)
+		}
+		if k.Services != nil && x.Service != "" {
+			k.Services = append(k.Services, x.Service)
+		}
+		if k.Volumes != nil && x.Volume != "" {
+			k.Volumes = append(k.Volumes, x.Volume)
+		}
 	}
 	// Ids are fine too, and messages name names.
 	if max(len(n.Required), len(n.Prefers)) <= k.Most { // else Check says only that
@@ -385,6 +409,93 @@ func (s *Server) needsProblem(n nodematch.Needs, env *domain.Environment, doc *d
 		p.Errors = append(p.Errors, &huma.ErrorDetail{Location: strings.Trim(at+"/"+x.Path, "/"), Message: x.Message})
 	}
 	return p
+}
+
+// ---- what a service requires of a node (config.placement.required) ----
+
+// fitRequired is deploy.Fleet.Fit. Whether a machine takes anything new is not asked here: the engine knows when that counts.
+func (s *Server) fitRequired(ctx context.Context, envID string, required []nodematch.Need, there map[string]bool) (map[string]nodematch.Place, error) {
+	env, err := s.st.GetEnvironment(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	m, err := s.matcher(ctx, nodematch.Needs{Required: required}, asker{env: env})
+	if err != nil {
+		return nil, err
+	}
+	list := m.machines()
+	for i := range list {
+		list[i].Out, list[i].OutStays, list[i].There = "", false, there[list[i].ID]
+	}
+	a, err := s.match.Look(ctx, m.q, list)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]nodematch.Place{}
+	for _, p := range a.Order {
+		out[p.ID] = p
+	}
+	return out, nil
+}
+
+// checkRequired says what is wrong with config.placement.required, and puts ids in place of names, so that it outlives a new name.
+func (s *Server) checkRequired(p *placement.Spec, doc *domain.Document, was placement.Places) string {
+	if len(p.Required) == 0 {
+		return ""
+	}
+	for i, n := range p.Required {
+		if n.Type == nodematch.TypeStep {
+			return fmt.Sprintf("%d: Only the steps of a workflow run on the node of another step. Use near for the node of another service", i)
+		}
+	}
+	n := nodematch.Needs{Required: p.Required}
+	if bad := s.needsProblem(n, &domain.Environment{}, doc, "", was.Required...); bad != nil {
+		return strings.TrimPrefix(bad.Detail, "required/")
+	}
+	ids := map[string]string{}
+	for _, x := range s.fleet.List() {
+		ids[x.Name] = x.ID
+	}
+	p.Required = n.Rename(func(name string) string { return firstNonEmpty(ids[name], name) }, func(name string) string { return firstNonEmpty(findRes(doc, name).id, name) }).Required
+	return ""
+}
+
+// withFile is live with the services and volumes that are only in a project file yet. nil without live: nothing can be checked then.
+func withFile(live *domain.Document, b *iac.Body) *domain.Document {
+	if live == nil {
+		return nil
+	}
+	out := *live
+	out.Resources = maps.Clone(live.Resources)
+	if out.Resources == nil {
+		out.Resources = map[string]*domain.Resource{}
+	}
+	for key, r := range b.Resources {
+		if r == nil {
+			continue
+		}
+		if name := firstNonEmpty(r.Name, key); findRes(live, name).Resource == nil {
+			out.Resources[name] = &domain.Resource{Kind: r.Kind, Name: name} // by name: it has no id yet
+		}
+	}
+	return &out
+}
+
+// fileRequired writes names in place of the ids in config.placement.required, for a project file.
+func (s *Server) fileRequired(b *iac.Body, doc *domain.Document) {
+	for _, r := range b.Resources {
+		cfg, _ := r.Spec["config"].(map[string]any)
+		at, _ := cfg["placement"].(map[string]any)
+		var n nodematch.Needs
+		if at["required"] == nil || remarshal(at["required"], &n.Required) != nil {
+			continue
+		}
+		n = n.Rename(s.nodes.Name, func(id string) string { return findRes(doc, id).name(id) })
+		var list []any
+		if remarshal(n.Required, &list) == nil {
+			at["required"] = list
+		}
+	}
 }
 
 // NodeMatch is which nodes fit now.

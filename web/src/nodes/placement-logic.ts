@@ -3,6 +3,7 @@
 // moving a volume does, takes and ended with.
 import { forGpu, WAITS_FOR_GPU } from "@/gpu/logic";
 import { duration } from "@/lib/format";
+import type { Need } from "@/needs/api";
 import { SERVER } from "./api";
 import { clock } from "./logic";
 import type { Look, Move, MovePlan, PlacementOptions, ReplicaPlace, VolumePlace } from "./placement-api";
@@ -19,6 +20,8 @@ export interface PlacementValue {
   regions?: Record<string, number>;
   nodes?: string[];
   spread?: "spread" | "pack" | "";
+  /** What a node needs to have, whatever the place (D514). */
+  required?: Need[];
 }
 export type Mode = "anywhere" | "regions" | "nodes";
 
@@ -39,6 +42,7 @@ export function clean(v: PlacementValue): PlacementValue | undefined {
     ...(Object.keys(regions).length > 0 && { regions }),
     ...(v.nodes?.length && { nodes: v.nodes }),
     ...(v.spread && { spread: v.spread }),
+    ...(v.required?.length && { required: v.required }),
   };
   return Object.keys(out).length ? out : undefined;
 }
@@ -47,7 +51,7 @@ export function clean(v: PlacementValue): PlacementValue | undefined {
 export function onlyOn(v: unknown, node: string): { placement: PlacementValue; replicas?: number } {
   const was = asPlacement(v);
   const sum = regionSum(was);
-  return { placement: clean({ nodes: [node], spread: was.spread })!, ...(sum !== undefined && { replicas: sum }) };
+  return { placement: clean({ nodes: [node], spread: was.spread, required: was.required })!, ...(sum !== undefined && { replicas: sum }) };
 }
 
 /** "2 in eu-west and 1 in us-east" */

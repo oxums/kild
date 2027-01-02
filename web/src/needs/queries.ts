@@ -32,6 +32,8 @@ export interface Known {
   services: string[];
   volumes: string[];
   models: string[];
+  /** Of nodes, services and volumes, by id. */
+  names: ReadonlyMap<string, string>;
 }
 
 /** What can be picked. environment: for its services and volumes. */
@@ -49,6 +51,7 @@ export function useKnown(environment: string | undefined): Known & { count?: num
       labels: names(o?.nodes.flatMap((n) => n.labels ?? []) ?? []),
       services: names(env?.resources.filter((r) => !volume(r.kind)).map((r) => r.name) ?? []),
       volumes: names(env?.resources.filter((r) => volume(r.kind)).map((r) => r.name) ?? []),
+      names: new Map([...(o?.nodes.map((n) => [n.id, nodeName(n)] as const) ?? []), ...(env?.resources.map((r) => [r.id, r.name] as const) ?? [])]),
       models: names(gpus?.flatMap((m) => m.gpus.map((g) => g.model)) ?? []),
     };
   }, [o, env, gpus]);

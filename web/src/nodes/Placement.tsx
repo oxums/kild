@@ -18,6 +18,7 @@ import type { JsonSchema } from "@/api/types";
 import { Checkbox } from "@/envs/parts";
 import { DocsLink } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
+import { PlacementNeeds } from "@/needs/PlacementNeeds";
 import { useSpring } from "@/lib/motion";
 import { SettingLink, settingNode } from "@/settings/SettingLink";
 import { Button, IconButton } from "@/ui/button";
@@ -32,7 +33,7 @@ import { useIsAdmin } from "./queries";
 const titleClass = "text-xs font-medium text-fg-muted";
 
 /** onChange's second value: what the replicas field goes back to when the regions stop counting. */
-export function PlacementField({ schema, value, replicas, max, readOnly, onChange }: { schema: JsonSchema; value: unknown; replicas: number; max: number; readOnly?: boolean; onChange(v: PlacementValue | undefined, replicas?: number): void }) {
+export function PlacementField({ schema, value, replicas, max, envId, readOnly, onChange }: { schema: JsonSchema; envId?: string; value: unknown; replicas: number; max: number; readOnly?: boolean; onChange(v: PlacementValue | undefined, replicas?: number): void }) {
   const o = usePlacementOptions().data;
   const spring = useSpring("snappy");
   const v = asPlacement(value);
@@ -43,7 +44,7 @@ export function PlacementField({ schema, value, replicas, max, readOnly, onChang
 
   const set = (next: PlacementValue, count?: number) => !readOnly && onChange(clean(next), count);
   const pick = (m: Mode) => {
-    const rest = { spread: v.spread };
+    const rest = { spread: v.spread, required: v.required };
     if (m === "anywhere") set(rest, sum);
     else if (m === "regions") set({ ...rest, regions: seedRegions(replicas, o) });
     else set({ ...rest, nodes: o.nodes.filter((n) => n.usable).map((n) => n.id) }, sum);
@@ -78,6 +79,7 @@ export function PlacementField({ schema, value, replicas, max, readOnly, onChang
           </motion.div>
         )}
       </AnimatePresence>
+      <PlacementNeeds value={v.required} onChange={(required) => set({ ...v, required })} envId={envId} disabled={readOnly} />
       {/* One replica has nothing to spread. */}
       {((sum ?? replicas) > 1 || v.spread) && (
         <Disclosure label="Advanced">

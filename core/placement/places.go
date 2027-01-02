@@ -9,6 +9,7 @@ import (
 
 	"github.com/oxums/kild/core/config"
 	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/nodematch"
 )
 
 // Where a service's replicas run (docs/39, D511). config.replicas is how many
@@ -32,10 +33,11 @@ type Spec struct {
 	Each     bool           `json:"each,omitempty"`     // one on each node instead, also on those that join later
 	// Needed are the nodes whose replicas only run when they are needed, with the
 	// rule for it (D519). They are kept ready and stopped; who starts them reads the rules.
-	Needed map[string]json.RawMessage `json:"needed,omitempty"`
-	Nodes  []string                   `json:"nodes,omitempty"`   // those on any node and in a region only use these, by name or id
-	Spread string                     `json:"spread,omitempty"`  // Spread or Pack; empty: placement.strategy
-	Before map[string]int             `json:"regions,omitempty"` // region → how many, as it was written before Replicas
+	Needed   map[string]json.RawMessage `json:"needed,omitempty"`
+	Nodes    []string                   `json:"nodes,omitempty"`    // those on any node and in a region only use these, by name or id
+	Spread   string                     `json:"spread,omitempty"`   // Spread or Pack; empty: placement.strategy
+	Required []nodematch.Need           `json:"required,omitempty"` // what a node needs to have, for replicas of every place (D514)
+	Before   map[string]int             `json:"regions,omitempty"`  // region → how many, as it was written before Replicas
 }
 
 // Places is where a service's replicas run.
@@ -47,6 +49,8 @@ type Places struct {
 	Among   []string       // Any and Regions only use these nodes, by id or name. Empty: all
 	Spread  string         // Spread, Pack or "": placement.strategy
 	Needed  map[string]json.RawMessage
+	// Required is what a node needs to have, whatever the place. A node that can never have it gets none of Each.
+	Required []nodematch.Need
 }
 
 // PlacesOf is where a resource's replicas run.
@@ -65,7 +69,7 @@ func PlacesOf(r *domain.Resource) Places {
 
 // Places reads the setting. total is config.replicas, which only says something where no places are named.
 func (s Spec) Places(total float64) Places {
-	p := Places{Each: s.Each, Among: s.Nodes, Spread: s.Spread, Needed: s.Needed, Regions: map[string]int{}, Nodes: map[string]int{}}
+	p := Places{Each: s.Each, Among: s.Nodes, Spread: s.Spread, Needed: s.Needed, Required: s.Required, Regions: map[string]int{}, Nodes: map[string]int{}}
 	if s.Each {
 		return p
 	}
@@ -130,7 +134,7 @@ func (p Places) Scale(total int) (_ Places, ok bool) {
 
 // Spec is p as it is saved. Places are only named when it is not just any node.
 func (p Places) Spec() Spec {
-	s := Spec{Each: p.Each, Needed: p.Needed, Nodes: p.Among, Spread: p.Spread}
+	s := Spec{Each: p.Each, Needed: p.Needed, Required: p.Required, Nodes: p.Among, Spread: p.Spread}
 	if p.Each || len(p.Regions)+len(p.Nodes) == 0 {
 		return s
 	}

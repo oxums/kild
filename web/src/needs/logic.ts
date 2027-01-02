@@ -23,6 +23,13 @@ export const listOf = (v: string | string[] | null | undefined): string[] => (Ar
 /** As it is saved: a single name needs no list. */
 export const namesOf = (v: readonly string[]): string | string[] | undefined => (v.length > 1 ? [...v] : v[0]);
 
+/** A need with names where it has ids. What is unknown stays as it is. */
+export function withNames(n: Need, names: ReadonlyMap<string, string>): Need {
+  const name = (id: string) => names.get(id) ?? id;
+  const all = (v: string | string[] | null | undefined) => namesOf(listOf(v).map(name));
+  return tidy({ ...n, ...(n.type === "node" && { is: all(n.is), not: all(n.not) }), ...(n.service && { service: name(n.service) }), ...(n.volume && { volume: name(n.volume) }) }) as Need;
+}
+
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---------------------------------------------------------------- amounts

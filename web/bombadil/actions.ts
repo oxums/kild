@@ -5,7 +5,7 @@ import { clicks, hovers, inputs, scroll, navigation } from "@antithesishq/bombad
 import { act } from "./check.ts";
 import { onCanvas } from "./canvas.ts";
 import { checks, secret, VIEW } from "./everywhere.ts";
-import { any, click, MENU, MODAL, rightClick, sleep, visible, type Win } from "./page.ts";
+import { any, click, MENU, MODAL, rightClick, seen, sleep, visible, type Win } from "./page.ts";
 
 const loaded = (d: Document) => !!d.querySelector("#root")?.textContent?.trim();
 const ready = extract((s) => loaded(s.document));
@@ -45,6 +45,7 @@ const faults = weighted([
   [1, act("crashComponent", (_d, w) => mock(w), async (_d, w) => w.__kildMock.crash(), [0])],
   [2, act("failRequests", (_d, w) => mock(w), async (_d, w) => {
     w.__kildMock.fail(0.5);
+    seen(w).failing = w.performance.now() + 3000;
     w.setTimeout(() => w.__kildMock.fail(), 3000);
   }, [0])],
 ]);

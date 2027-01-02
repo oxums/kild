@@ -1,11 +1,11 @@
 // What holds on the canvas (docs/18-ui-design.md, "Canvas").
 import { check, never } from "./check.ts";
-import { any, calm, canvasEnv, click, MENU, MODAL, nameOf, pointer, press, rightClick, sleep, visible, watch, type Win } from "./page.ts";
+import { any, calm, canvasEnv, click, MENU, MODAL, nameOf, pointer, press, rightClick, seen, sleep, visible, watch, type Win } from "./page.ts";
 
 const cards = (d: Document) => [...d.querySelectorAll<HTMLElement>("[data-node-id]:not([data-node-id^=note_])")];
 const title = (card: Element) => card.querySelector("[id^=k-title-]")?.textContent?.trim();
 const staged = (d: Document) => Number(/(\d+)\s*changes?/.exec(d.querySelector("[role=toolbar][aria-label=Canvas]")?.textContent ?? "")?.[1] ?? 0);
-const free = (d: Document, w: Win) => !!w.__kildMock && !!canvasEnv(w) && !d.querySelector(`${MODAL}, ${MENU}`) && cards(d).length > 0;
+const free = (d: Document, w: Win) => !!w.__kildMock && w.performance.now() > seen(w).failing && !!canvasEnv(w) && !d.querySelector(`${MODAL}, ${MENU}`) && cards(d).length > 0;
 
 /** What is on the screen and the server has otherwise. Cards out of view are not drawn, so a missing one is no fault here. */
 function disagrees(w: Win): string | null {

@@ -14,6 +14,8 @@ interface Seen {
   modal: number;
   undo: number;
   ours: number;
+  /** Until then requests were made to fail: what has to reach the server is not tried. */
+  failing: number;
   /** One of our actions is not through yet. */
   acting: boolean;
   /** Where the keyboard was before something opened over the page. */
@@ -57,7 +59,7 @@ export const visible = (el: Element) => el.checkVisibility({ opacityProperty: tr
 
 export function seen(w: Win): Seen {
   if (w.__seen) return w.__seen;
-  const s: Seen = (w.__seen = { found: {}, said: new Set(), modal: -1e9, undo: -1e9, ours: -1e9, acting: false, focus: null, watches: new Map() });
+  const s: Seen = (w.__seen = { found: {}, said: new Set(), modal: -1e9, undo: -1e9, ours: -1e9, failing: 0, acting: false, focus: null, watches: new Map() });
   const d = w.document;
 
   // What was there unseen and is shown where it belongs has jumped for the browser, and for nobody else.

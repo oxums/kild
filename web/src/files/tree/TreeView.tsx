@@ -190,7 +190,7 @@ export function TreeView<T>(props: FileTreeProps<T>) {
         // Not ours to see any more, or gone: it closes, and says why when it is opened again.
         for (const k of [...children.current.keys()]) if (within(k, dir)) forget(k);
         const it = model.getItem(dir);
-        if (it?.isDirectory()) it.collapse();
+        if (it && "collapse" in it) it.collapse();
         apply();
       } else handle?.fail(e instanceof Error ? e.message : String(e));
     } finally {

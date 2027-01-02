@@ -98,4 +98,25 @@ describe("FileTree (mounted in jsdom)", { timeout: 20_000 }, () => {
     expect(oldData.get()).toBeNull();
     act(() => root.unmount());
   });
+
+  it("takes the files of one folder away with the right to see them, and leaves the rest", async () => {
+    let denied = false;
+    const load = vi.fn(async (dir: string) => {
+      if (dir && denied) throw new ApiError(403, "not yours");
+      return [item(dir ? "src/x.ts" : "src/"), ...(dir ? [] : [item("a.txt")])];
+    });
+    const seen: string[][] = [];
+    const handle: { current: TreeHandle | null } = { current: null };
+    const el = document.createElement("div");
+    await ready;
+    const root = createRoot(el);
+    await act(async () => root.render(<FileTree<number> load={load} handleRef={handle} onVisibleChange={(v) => seen.push(v.map((i) => i.path))} />));
+    await until(() => seen.length > 0);
+    await act(async () => void (await handle.current!.reload("src/")));
+    expect(seen.at(-1)).toContain("src/x.ts");
+    denied = true;
+    await act(async () => void (await handle.current!.reload()));
+    expect(seen.at(-1)).toEqual(["src/", "a.txt"]);
+    act(() => root.unmount());
+  });
 });

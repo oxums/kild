@@ -22,7 +22,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`automations`](/reference/settings/automations/) | 17 |
 | [`autoupdate`](/reference/settings/autoupdate/) | 17 |
 | [`backup`](/reference/settings/backup/) | 38 |
-| [`build`](/reference/settings/build/) | 31 |
+| [`build`](/reference/settings/build/) | 38 |
 | [`builder`](/reference/settings/builder/) | 19 |
 | [`builders`](/reference/settings/builders/) | 1 |
 | [`cache`](/reference/settings/cache/) | 24 |

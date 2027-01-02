@@ -2224,6 +2224,246 @@ export type BuildLimitsView = {
     problem?: string;
 };
 
+export type BuildList = {
+    /**
+     * Every machine that may build shares the builds, also those that join later. pool is empty then.
+     */
+    everyMachine: boolean;
+    /**
+     * Machines that build when none of the pool can, in this order. One that is only busy is waited for.
+     */
+    fallbacks: Array<string>;
+    id: string;
+    name: string;
+    /**
+     * The machines that share the builds: node ids, and server for the server's own. With round_robin in the order of their turns.
+     */
+    pool: Array<string>;
+    /**
+     * Goes up with every change. 0: nobody changed the list Default yet.
+     */
+    revision: number;
+    scope: 'instance' | 'workspace';
+    /**
+     * The workspace's id.
+     */
+    scopeId?: string;
+    /**
+     * How the next machine of the pool is picked. auto: free memory and processor, the build cache of the service, and the image's processor together. resources: the most free memory and processor. round_robin: one after the other. spare_server: machines of the image's processor first and the server last, so that it keeps its power for what it runs.
+     */
+    strategy: 'auto' | 'resources' | 'round_robin' | 'spare_server';
+    updatedAt?: string;
+};
+
+export type BuildListIn = {
+    /**
+     * Every machine that may build shares the builds, also those that join later. pool is then not read.
+     */
+    everyMachine?: boolean;
+    /**
+     * Machines that build when none of the pool can, in this order.
+     */
+    fallbacks?: Array<string>;
+    name: string;
+    /**
+     * The machines that share the builds, by id or name. server is the server's own.
+     */
+    pool?: Array<string>;
+    /**
+     * Where to keep it. Default: instance. A list that is there stays where it is.
+     */
+    scope?: 'instance' | 'workspace';
+    /**
+     * The workspace's id.
+     */
+    scopeId?: string;
+    /**
+     * Default: auto.
+     */
+    strategy?: 'auto' | 'resources' | 'round_robin' | 'spare_server';
+};
+
+export type BuildListPlace = {
+    /**
+     * You may make and change lists here.
+     */
+    manage: boolean;
+    name: string;
+    scope: 'instance' | 'workspace';
+    scopeId?: string;
+};
+
+export type BuildListUse = {
+    environmentId?: string;
+    environmentName?: string;
+    id: string;
+    kind: 'workspace' | 'project' | 'environment' | 'service';
+    name: string;
+    projectId?: string;
+    projectName?: string;
+};
+
+export type BuildListView = {
+    /**
+     * Everything here that chose no other list uses it.
+     */
+    default: boolean;
+    /**
+     * Every machine that may build shares the builds, also those that join later. pool is empty then.
+     */
+    everyMachine: boolean;
+    /**
+     * Machines that build when none of the pool can, in this order. One that is only busy is waited for.
+     */
+    fallbacks: Array<string>;
+    /**
+     * How many more there are that you cannot see (with uses=true).
+     */
+    hidden: number;
+    id: string;
+    name: string;
+    /**
+     * The name of the place it is kept in.
+     */
+    place: string;
+    /**
+     * The machines that share the builds: node ids, and server for the server's own. With round_robin in the order of their turns.
+     */
+    pool: Array<string>;
+    /**
+     * Goes up with every change. 0: nobody changed the list Default yet.
+     */
+    revision: number;
+    scope: 'instance' | 'workspace';
+    /**
+     * The workspace's id.
+     */
+    scopeId?: string;
+    /**
+     * How the next machine of the pool is picked. auto: free memory and processor, the build cache of the service, and the image's processor together. resources: the most free memory and processor. round_robin: one after the other. spare_server: machines of the image's processor first and the server last, so that it keeps its power for what it runs.
+     */
+    strategy: 'auto' | 'resources' | 'round_robin' | 'spare_server';
+    updatedAt?: string;
+    /**
+     * Where it was chosen (with uses=true), as far as you can see. What inherits it is not listed.
+     */
+    uses: Array<BuildListUse>;
+    /**
+     * Why no build could run by it, as things are.
+     */
+    warning?: string;
+};
+
+export type BuildListsView = {
+    /**
+     * The list that counts here without that choice.
+     */
+    inheritedId: string;
+    /**
+     * A workspace's own first, and the list Default last.
+     */
+    items: Array<BuildListView>;
+    /**
+     * The server's own first.
+     */
+    machines: Array<BuildMachineOption>;
+    /**
+     * There is more than one machine that builds, or the server may not. False: every build runs on the server, and there is nothing to choose.
+     */
+    offered: boolean;
+    places: Array<BuildListPlace>;
+    /**
+     * One was chosen at exactly this place: the environment that was asked for, else the project, the workspace, the instance. The one that counts has default.
+     */
+    set: boolean;
+};
+
+export type BuildMachineOption = {
+    architecture: string;
+    /**
+     * It may build. False: it is for services only, and no list can take it.
+     */
+    builds: boolean;
+    /**
+     * server: the server's own machine.
+     */
+    id: string;
+    name: string;
+    onlyBuilds: boolean;
+    /**
+     * Why not.
+     */
+    reason?: string;
+    /**
+     * Builds it has now.
+     */
+    running: number;
+    /**
+     * It is connected over HTTP. TCP is faster for builds.
+     */
+    slow?: boolean;
+    /**
+     * A build could start there now, as far as the machine is concerned.
+     */
+    usable: boolean;
+};
+
+export type BuildTimeView = {
+    at: string;
+    emulated?: boolean;
+    ms: number;
+    node: string;
+    nodeName: string;
+};
+
+export type BuildWhere = {
+    /**
+     * The processor the image is for.
+     */
+    architecture: string;
+    emulated: boolean;
+    /**
+     * The list it has without a choice of its own.
+     */
+    inheritedId: string;
+    /**
+     * All of it in one sentence.
+     */
+    line: string;
+    listId: string;
+    listName: string;
+    /**
+     * Every machine, and why it was picked or not.
+     */
+    looked: Array<Look>;
+    /**
+     * Why Kild builds nothing here: it runs an image, or a forge builds it. The rest is then empty.
+     */
+    noBuild?: string;
+    /**
+     * Empty while no machine could take it.
+     */
+    node?: string;
+    nodeName?: string;
+    /**
+     * False: there is one machine, and nothing to choose.
+     */
+    offered: boolean;
+    reason: string;
+    /**
+     * Where that list was chosen.
+     */
+    setBy: 'service' | 'environment' | 'project' | 'workspace' | 'instance' | 'default';
+    /**
+     * How long the last build of this service took on each machine, without its waits.
+     */
+    times: Array<BuildTimeView>;
+    /**
+     * That machine has as many builds as it may, or all are away for the moment: the build waits.
+     */
+    waits: boolean;
+};
+
 export type BuildingPage = {
     /**
      * router.pages.accent: {{accent}} in pages.
@@ -17072,6 +17312,19 @@ export type Preview = {
     state: 'awaiting_approval' | 'active' | 'closing';
     title?: string;
     updatedAt: string;
+};
+
+export type PreviewBuildListInBody = {
+    /**
+     * The list it is a change of.
+     */
+    id?: string;
+    list: BuildListIn;
+    /**
+     * For the next build of this service. Empty: for an image of the server's own processor.
+     */
+    serviceId?: string;
+    workspaceId?: string;
 };
 
 export type PreviewInBody = {
@@ -32542,6 +32795,165 @@ export type VerifyBackupResponses = {
 };
 
 export type VerifyBackupResponse = VerifyBackupResponses[keyof VerifyBackupResponses];
+
+export type ListBuildListsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * The lists this workspace can use: its own and the instance's.
+         */
+        workspaceId?: string;
+        /**
+         * The lists this project can use.
+         */
+        projectId?: string;
+        /**
+         * The lists this environment can use.
+         */
+        environmentId?: string;
+        /**
+         * Also say where each list was chosen.
+         */
+        uses?: boolean;
+    };
+    url: '/v1/build-lists';
+};
+
+export type ListBuildListsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListBuildListsError = ListBuildListsErrors[keyof ListBuildListsErrors];
+
+export type ListBuildListsResponses = {
+    /**
+     * OK
+     */
+    200: BuildListsView;
+};
+
+export type ListBuildListsResponse = ListBuildListsResponses[keyof ListBuildListsResponses];
+
+export type CreateBuildListData = {
+    body: BuildListIn;
+    path?: never;
+    query?: never;
+    url: '/v1/build-lists';
+};
+
+export type CreateBuildListErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateBuildListError = CreateBuildListErrors[keyof CreateBuildListErrors];
+
+export type CreateBuildListResponses = {
+    /**
+     * Created
+     */
+    201: BuildList;
+};
+
+export type CreateBuildListResponse = CreateBuildListResponses[keyof CreateBuildListResponses];
+
+export type PreviewBuildListData = {
+    body: PreviewBuildListInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/build-lists/preview';
+};
+
+export type PreviewBuildListErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PreviewBuildListError = PreviewBuildListErrors[keyof PreviewBuildListErrors];
+
+export type PreviewBuildListResponses = {
+    /**
+     * OK
+     */
+    200: BuildWhere;
+};
+
+export type PreviewBuildListResponse = PreviewBuildListResponses[keyof PreviewBuildListResponses];
+
+export type DeleteBuildListData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Required when something uses it: the answer says what, and which list that gets instead (428).
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/build-lists/{id}';
+};
+
+export type DeleteBuildListErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteBuildListError = DeleteBuildListErrors[keyof DeleteBuildListErrors];
+
+export type DeleteBuildListResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteBuildListResponse = DeleteBuildListResponses[keyof DeleteBuildListResponses];
+
+export type UpdateBuildListData = {
+    body: BuildListIn;
+    path: {
+        /**
+         * default: the list that is always there.
+         */
+        id: string;
+    };
+    query: {
+        /**
+         * The revision you read. Another one is refused (409 list_changed), so that nobody's change is lost.
+         */
+        revision: number;
+    };
+    url: '/v1/build-lists/{id}';
+};
+
+export type UpdateBuildListErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateBuildListError = UpdateBuildListErrors[keyof UpdateBuildListErrors];
+
+export type UpdateBuildListResponses = {
+    /**
+     * OK
+     */
+    200: BuildList;
+};
+
+export type UpdateBuildListResponse = UpdateBuildListResponses[keyof UpdateBuildListResponses];
 
 export type DetectBuildPlanData = {
     body: DetectInBody;
@@ -56110,6 +56522,36 @@ export type TestServiceAnalyticsResponses = {
 };
 
 export type TestServiceAnalyticsResponse = TestServiceAnalyticsResponses[keyof TestServiceAnalyticsResponses];
+
+export type GetServiceBuildMachineData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/build-machine';
+};
+
+export type GetServiceBuildMachineErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetServiceBuildMachineError = GetServiceBuildMachineErrors[keyof GetServiceBuildMachineErrors];
+
+export type GetServiceBuildMachineResponses = {
+    /**
+     * OK
+     */
+    200: BuildWhere;
+};
+
+export type GetServiceBuildMachineResponse = GetServiceBuildMachineResponses[keyof GetServiceBuildMachineResponses];
 
 export type ListServiceCapturesData = {
     body?: never;

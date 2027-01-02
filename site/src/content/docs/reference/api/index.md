@@ -44,7 +44,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Backups](/reference/api/backups/) | 39 |
 | [Buckets](/reference/api/buckets/) | 14 |
 | [Build cache](/reference/api/build-cache/) | 21 |
-| [Builds](/reference/api/builds/) | 5 |
+| [Builds](/reference/api/builds/) | 11 |
 | [CLI sign-in](/reference/api/cli-sign-in/) | 4 |
 | [Canvas](/reference/api/canvas/) | 12 |
 | [Certificates](/reference/api/certificates/) | 5 |
@@ -127,4 +127,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-1000 operations in all.
+1006 operations in all.

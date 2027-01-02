@@ -68,7 +68,7 @@ func Project(ctx context.Context) string {
 func MirrorLogins(cfg *config.Resolver) string { return setMirrorLogins.Reveal(cfg, config.Instance) }
 
 func (r *Registry) loginFor(ctx context.Context, up Upstream, repo string) (Login, error) {
-	if l, ok := ctx.Value(asLogin{}).(Login); ok { // TryLogin
+	if l, ok := ctx.Value(asLogin{}).(Login); ok { // TryLogin, ForFork
 		return l, nil
 	}
 	if r.logins != nil {

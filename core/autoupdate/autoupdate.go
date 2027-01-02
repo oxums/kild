@@ -139,7 +139,9 @@ func (p Policy) byTag() bool {
 }
 
 // CheckTimeout is autoupdate.check_timeout.
-func CheckTimeout(cfg *config.Resolver) time.Duration { return setCheckTimeout.Get(cfg, config.Instance) }
+func CheckTimeout(cfg *config.Resolver) time.Duration {
+	return setCheckTimeout.Get(cfg, config.Instance)
+}
 
 // Service is one followed service.
 type Service struct {
@@ -534,8 +536,10 @@ func (e *Engine) check(ctx context.Context, s Service, st *UpdateState, now time
 	}
 	if isNew || st.FoundAt.IsZero() {
 		st.FoundAt = now
-		if labels, err := e.host.Labels(cctx, image); err == nil {
-			st.Changelog = changelog(labels)
+		if image != "" { // none for the base source
+			if labels, err := e.host.Labels(cctx, image); err == nil {
+				st.Changelog = changelog(labels)
+			}
 		}
 		e.record(st, UpdateEvent{At: now, Action: "found", From: st.Current, To: ver, Changelog: st.Changelog,
 			Message: fmt.Sprintf("%s: %s is available (running %s)", s.Name, short(ver), short(st.Current))})

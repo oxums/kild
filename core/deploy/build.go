@@ -272,8 +272,8 @@ func (e *Engine) baseArchs(ctx context.Context, d *domain.Deployment, snap *Snap
 	}
 	project := snap.ProjectID
 	if e.untrusted != nil {
-		if fork, err := e.untrusted(ctx, e.st, d.EnvironmentID); fork || err != nil {
-			project = "" // its code chose the image, which the project's logins are not for
+		if fork, err := e.untrusted(ctx, e.st, d.EnvironmentID); fork || err != nil { // its code chose the image
+			ctx = registry.ForFork(ctx)
 		}
 	}
 	archs, err := e.imageArchs(ctx, project, m[1])

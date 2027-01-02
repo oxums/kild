@@ -45,6 +45,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/distribution/reference"
+
 	"github.com/lu2000luk/kild/core/config"
 )
 
@@ -1037,9 +1039,11 @@ func OnInternet(ctx context.Context) context.Context {
 }
 
 // ForFork is ctx for an image that the code of a fork names. A stranger wrote
-// that: it is asked for on the internet only, and without the project's logins,
-// which its builds do not get either.
-func ForFork(ctx context.Context) context.Context { return InProject(OnInternet(ctx), "") }
+// that: it is asked for on the internet only, and with no login at all, neither
+// the project's nor one of the whole instance. Its builds get none either.
+func ForFork(ctx context.Context) context.Context {
+	return context.WithValue(InProject(OnInternet(ctx), ""), asLogin{}, Login{})
+}
 
 // RemoteDigest asks an image's registry which manifest digest tag ref points
 // to now (one HEAD request; free on Docker Hub), authenticating like the
@@ -1048,6 +1052,9 @@ func ForFork(ctx context.Context) context.Context { return InProject(OnInternet(
 func (r *Registry) RemoteDigest(ctx context.Context, ref string) (string, error) {
 	up, repo, tag := r.remoteUpstream(ref)
 	if ctx.Value(onInternet{}) != nil {
+		if _, err := reference.ParseNormalizedNamed(ref); err != nil { // it becomes a part of the address
+			return "", fmt.Errorf("%q: %w (%w)", ref, errNoReference, err)
+		}
 		client, done := r.guardedClient()
 		defer done()
 		up.client = client

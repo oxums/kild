@@ -157,10 +157,11 @@ func (s *Server) scanBuilt(ctx context.Context, d *domain.Deployment, snap *depl
 	}
 	named, ask := res.GetBaseImages(), registry.InProject(ctx, snap.ProjectID)
 	if fork, err := fromFork(ctx, s.st, d.EnvironmentID); fork || err != nil { // not known: it may be one
-		named, ask = named[:min(len(named), mostForkBases)], registry.ForFork(ctx)
+		named = named[:min(len(named), mostForkBases)]
+		var cancel context.CancelFunc
+		ask, cancel = context.WithTimeout(registry.ForFork(ctx), autoupdate.CheckTimeout(s.cfg)) // for all of them: the deployment waits for this
+		defer cancel()
 	}
-	ask, cancel := context.WithTimeout(ask, autoupdate.CheckTimeout(s.cfg)) // for all of them: the deployment waits for this
-	defer cancel()
 	bases := make([]autoupdate.BaseImage, 0, len(named))
 	for _, b := range named {
 		bi := autoupdate.BaseImage{Ref: b.GetRef(), Digest: b.GetDigest(), Pinned: b.GetDigest() != "", Node: node}

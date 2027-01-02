@@ -107,7 +107,12 @@ var (
 
 // platformsKey keeps answers apart by project: what one project's login may
 // read is not for another to hear, and a login that is added helps at once.
-func platformsKey(ctx context.Context, ref string) string { return Project(ctx) + "|" + ref }
+func platformsKey(ctx context.Context, ref string) string {
+	if _, ok := ctx.Value(asLogin{}).(Login); ok { // ForFork
+		return "nobody|" + ref
+	}
+	return Project(ctx) + "|" + ref
+}
 
 // ForgetPlatforms drops what is remembered of a registry's images, after its logins changed.
 func (r *Registry) ForgetPlatforms(host string) {

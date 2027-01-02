@@ -286,6 +286,11 @@ func (c *call) layer(b []byte) *httptest.ResponseRecorder {
 	return c.ask("PUT", r.Header().Get("Location")+"?digest="+digest(b), b)
 }
 
+// refused: a build that was cancelled meanwhile may not hand in anything more. It fails by itself then.
+func refused(r *httptest.ResponseRecorder) bool {
+	return r.Code == http.StatusForbidden && strings.Contains(r.Body.String(), "this build is over")
+}
+
 const manifestType = "application/vnd.oci.image.manifest.v1+json"
 
 // image hands in an image for arch as BuildKit does, and returns its digest.
@@ -293,13 +298,13 @@ func (c *call) image(arch, content string) string {
 	repo, tag := c.place()
 	cfg, layer := fmt.Appendf(nil, `{"architecture":%q,"os":"linux"}`, arch), []byte(content)
 	for _, b := range [][]byte{cfg, layer} {
-		if r := c.layer(b); r.Code != http.StatusCreated {
+		if r := c.layer(b); r.Code != http.StatusCreated && !refused(r) {
 			c.m.f.t.Errorf("a layer was not taken: %d %s", r.Code, r.Body)
 		}
 	}
 	m := fmt.Appendf(nil, `{"schemaVersion":2,"mediaType":%q,"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":%q,"size":%d},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":%q,"size":%d}]}`,
 		manifestType, digest(cfg), len(cfg), digest(layer), len(layer))
-	if r := c.ask("PUT", "/v2/"+repo+"/manifests/"+tag, m, "Content-Type", manifestType); r.Code != http.StatusCreated {
+	if r := c.ask("PUT", "/v2/"+repo+"/manifests/"+tag, m, "Content-Type", manifestType); r.Code != http.StatusCreated && !refused(r) {
 		c.m.f.t.Errorf("the manifest was not taken: %d %s", r.Code, r.Body)
 	}
 	return digest(m)

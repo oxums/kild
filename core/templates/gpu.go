@@ -9,8 +9,6 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
-
-	"github.com/oxums/kild/core/gpu"
 )
 
 // GPUExt is x-kild.gpu: what each replica gets for itself. Text, since an input may fill it in.
@@ -21,10 +19,18 @@ type GPUExt struct {
 	When   string `yaml:"when" json:"when,omitempty" doc:"Only when this condition holds."`
 }
 
+// GPURequest is a service's config.gpu, as core/gpu reads it. Not its type: the command line program reads
+// templates too, and core/gpu is the server's (scripts/check-usercli.sh).
+type GPURequest struct {
+	Count  int    `json:"count,omitempty"`
+	Vendor string `json:"vendor,omitempty"` // "": any
+	Model  string `json:"model,omitempty"`  // "": any
+}
+
 var gpuVendors = []string{"nvidia", "amd", "intel"}
 
-func (x *GPUExt) request(key string) (*gpu.Request, error) {
-	q := gpu.Request{Count: 1, Vendor: strings.ToLower(strings.TrimSpace(x.Vendor)), Model: strings.TrimSpace(x.Model)}
+func (x *GPUExt) request(key string) (*GPURequest, error) {
+	q := GPURequest{Count: 1, Vendor: strings.ToLower(strings.TrimSpace(x.Vendor)), Model: strings.TrimSpace(x.Model)}
 	if c := strings.TrimSpace(x.Count); c != "" {
 		n, err := strconv.Atoi(c)
 		if err != nil || n < 0 {
@@ -67,7 +73,7 @@ func (c *composeDevices) UnmarshalYAML(n *yaml.Node) error {
 // composeGPU is what a Compose service asks for with gpus:, a reserved device,
 // runtime: nvidia, or the two device files that AMD's programs need. all: it
 // wants every GPU of the machine, which a service cannot have.
-func composeGPU(gpus, reserved composeDevices, runtime string, devices []string) (q *gpu.Request, all bool) {
+func composeGPU(gpus, reserved composeDevices, runtime string, devices []string) (q *GPURequest, all bool) {
 	for i, d := range slices.Concat(gpus, reserved) {
 		vendor := ""
 		for _, s := range append([]string{d.Driver}, d.IDs...) { // the CDI driver names the maker in its ids: nvidia.com/gpu=0
@@ -88,7 +94,7 @@ func composeGPU(gpus, reserved composeDevices, runtime string, devices []string)
 			n, all = 1, true
 		}
 		if q == nil {
-			q = &gpu.Request{}
+			q = &GPURequest{}
 		}
 		q.Count += n
 		if q.Vendor == "" {
@@ -98,9 +104,9 @@ func composeGPU(gpus, reserved composeDevices, runtime string, devices []string)
 	switch {
 	case q != nil:
 	case runtime == "nvidia":
-		return &gpu.Request{Count: 1, Vendor: "nvidia"}, true
+		return &GPURequest{Count: 1, Vendor: "nvidia"}, true
 	case slices.ContainsFunc(devices, func(d string) bool { return strings.HasPrefix(d, "/dev/kfd") }):
-		return &gpu.Request{Count: 1, Vendor: "amd"}, true
+		return &GPURequest{Count: 1, Vendor: "amd"}, true
 	}
 	return q, all
 }

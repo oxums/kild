@@ -32,7 +32,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/oxums/kild/core/domain"
-	"github.com/oxums/kild/core/gpu"
 	"github.com/oxums/kild/core/hostmem"
 	"github.com/oxums/kild/core/superuser"
 )
@@ -234,8 +233,8 @@ type Service struct {
 	Hostname    string
 	Ext         ServiceExt
 	Notes       []string
-	GPU         *gpu.Request // of each replica
-	GPUNote     string       // it is Compose that asks for it: what comes of that
+	GPU         *GPURequest // of each replica
+	GPUNote     string      // it is Compose that asks for it: what comes of that
 
 	// DockerfileInline is Compose's build.dockerfile_inline: the Dockerfile
 	// built instead of the repository's, or with an empty context without one.

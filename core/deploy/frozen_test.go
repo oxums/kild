@@ -546,8 +546,8 @@ func TestPausedAcrossARestart(t *testing.T) {
 	eng, ended := w.engine(), make(chan error, 1)
 	go func() { _, err := eng.SleepResource(ctx, w.env.ID, w.resID); ended <- err }()
 	<-stuck
+	w.kill() // first: with only the one who asked gone, the service is stopped instead
 	die()
-	w.kill()
 	if err := <-ended; err == nil {
 		t.Error("it says that it sleeps")
 	}

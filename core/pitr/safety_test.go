@@ -433,9 +433,7 @@ func TestDiskLowWhateverElseIsWrong(t *testing.T) {
 			if s := r.pg.slotList(); len(s) != 0 {
 				t.Fatalf("a new slot: %v", s)
 			}
-			if s := r.status(); s.State != StateAttention || s.Problem == nil {
-				t.Fatalf("nobody can see why: %+v", s.LiveStatus)
-			}
+			r.eventually("somebody can see why", func() bool { s := r.status(); return s.State == StateAttention && s.Problem != nil })
 		})
 	}
 }

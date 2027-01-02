@@ -39,7 +39,9 @@ func TestCutOffIsBuiltAnew(t *testing.T) {
 	gone, leave := context.WithCancel(t.Context())
 	start(gone, "unwatched")
 	leave()
-	<-ended["unwatched"]
+	if err := <-ended["unwatched"]; connect.CodeOf(err) != connect.CodeCanceled {
+		t.Errorf("who left hears %v", err)
+	}
 	for end := time.Now().Add(10 * time.Second); m.Running() > 0; time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("a build that nobody watches goes on")

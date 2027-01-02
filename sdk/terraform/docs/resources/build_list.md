@@ -16,8 +16,10 @@ resource "kild_build_list" "fast" {
 }
 
 resource "kild_service" "web" {
-  # ...
-  config = { buildList = kild_build_list.fast.id }
+  environment = kild_project.shop.environment_id
+  key         = "web"
+  repo        = "acme/shop"
+  build_list  = kild_build_list.fast.id
 }
 ```
 
@@ -33,8 +35,8 @@ resource "kild_service" "web" {
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |
 | `timeouts.update` | optional | Changing it. Default: `20m`. |
 | `workspace` | optional | The id of the workspace it is for. Default: everybody on this Kild. Another workspace makes a new list. |
-| `id` | read only | Its id, for `buildList` in the `config` of a service. |
+| `id` | read only | Its id, for the `build_list` of a service. |
 
 ## Import
 
-The import id is `its name` or `id (`list_…`)` or `and for one of a workspace `ws_…/fast``.
+The import id is `fast` or `list_…` or `ws_…/fast`.

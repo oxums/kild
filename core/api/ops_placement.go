@@ -32,6 +32,7 @@ import (
 	"github.com/oxums/kild/core/registry"
 	"github.com/oxums/kild/core/store"
 	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
 )
 

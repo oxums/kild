@@ -81,7 +81,7 @@ func TestSendingEnds(t *testing.T) {
 		logs: func(string, string, string, ...string) {}, onPull: func(_ string, st PullState) { last = st }}
 	ctx, clock, stop := startClock(t.Context(), time.Minute)
 	defer stop()
-	at, over := e.placed(ctx, &domain.Deployment{ID: "d1"}, &Snapshot{}, clock)
+	at, _, over := e.placed(ctx, &domain.Deployment{ID: "d1"}, &Snapshot{}, clock)
 	send := func(p build.Place) {
 		t.Helper()
 		if at(p); last.Phase != PullDownloading || last.To != "the server" || last.DoneBytes != uint64(p.Sent) {

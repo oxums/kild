@@ -219,7 +219,7 @@ func TestBuildWaitsForMemory(t *testing.T) {
 		ctx, clock, stop := startClock(t.Context(), time.Minute)
 		defer stop()
 		snap := &Snapshot{BuiltOn: &BuiltOn{Wait: "it waited when the server stopped"}}
-		at, over := e.placed(ctx, &domain.Deployment{ID: "d1"}, snap, clock)
+		at, _, over := e.placed(ctx, &domain.Deployment{ID: "d1"}, snap, clock)
 		if snap.BuiltOn != nil {
 			t.Errorf("the page still says that it waits: %+v", snap.BuiltOn)
 		}

@@ -453,10 +453,10 @@ mod tests {
         let mut s = saved(&key, "a", free());
         let settings = Settings::default();
         let listening =
-            |w: &Work, port: u16| wait(w, |_| w.status(&key).filter(|(s, _)| s.state == State::Listening && s.local.is_some_and(|l| l.port() == port)));
+            |w: &Work, port: u16| wait(w, |_| w.status(&key).filter(|(s, ..)| s.state == State::Listening && s.local.is_some_and(|l| l.port() == port)));
         w.want(&key, &s, Some(&a), &settings);
         listening(&w, s.port);
-        assert!(w.problem(&a, s.bind, s.port).is_some(), "it has the port now");
+        assert!(w.problem(&a, &s, s.port).is_some(), "it has the port now");
         w.want(&key, &s, Some(&a), &settings); // nothing changed: nothing happens
         assert!(w.status(&key).is_some());
 
@@ -470,12 +470,12 @@ mod tests {
         w.closed(&key);
         w.want(&key, &s, Some(&a), &settings);
         listening(&w, s.port);
-        assert_eq!(w.problem(&a, s.bind, before), None);
+        assert_eq!(w.problem(&a, &s, before), None);
 
         w.want(&key, &s, None, &settings);
         wait(&w, |m| if let Msg::Closed(_) = m { Some(()) } else { None });
         w.closed(&key);
-        assert!(w.status(&key).is_none() && w.problem(&a, s.bind, s.port).is_none());
+        assert!(w.status(&key).is_none() && w.problem(&a, &s, s.port).is_none());
         w.end();
     }
 

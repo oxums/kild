@@ -96,7 +96,7 @@ The data API allows `dataapi.rate` requests a second per token (500) and answers
 
 | Answer | Why | Fix |
 |---|---|---|
-| 401 `token_revoked` | The queue's tokens were rotated | Redeploy the service so it gets the new token |
+| 401 `token_revoked` | The queue's tokens were rotated | Redeploy the service so it gets the new token. Rotating with **Redeploy the services** on does it for every service that has the token in a variable or in a file |
 | 403 `token_other_resource` | The token belongs to another queue | Reference this queue's `QUEUE_TOKEN` |
 | 403 `token_verb` | A publish-only token tried to consume | Use `QUEUE_TOKEN` |
 | 409 | A receipt from an older delivery | The message was redelivered: let the newer delivery finish |

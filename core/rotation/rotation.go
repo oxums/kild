@@ -50,6 +50,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/dbx"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/vars"
@@ -542,7 +543,7 @@ func (e *Engine) create(ctx context.Context, r *Run) error {
 	if err != nil {
 		return e.fail(ctx, r, StateFailed, "The variable is gone: "+err.Error())
 	}
-	deps := Dependents(head.Document, r.Owner, r.Name)
+	deps := Dependents(e.withFiles(ctx, r.ProjectID, r.EnvironmentID, head.Document), r.Owner, r.Name)
 	if r.Database != "" && !slices.Contains(deps, r.Database) {
 		deps = append(deps, r.Database)
 	}
@@ -787,6 +788,13 @@ func (e *Engine) test(ctx context.Context, r *Run) error {
 	return e.advanceTo(ctx, r, StepSwitch, "")
 }
 
+// withFiles is doc with the files of its services, for who holds a secret.
+func (e *Engine) withFiles(ctx context.Context, projectID, envID string, doc *domain.Document) *domain.Document {
+	return deploy.WithFiles(ctx, func(ctx context.Context, owner, name, sealed string) (string, error) {
+		return e.host.Open(ctx, projectID, envID, owner, name, sealed)
+	}, doc)
+}
+
 // ---- switch ----
 
 func (e *Engine) doSwitch(ctx context.Context, r *Run) error {
@@ -794,7 +802,7 @@ func (e *Engine) doSwitch(ctx context.Context, r *Run) error {
 	if err != nil {
 		return err
 	}
-	deps := Dependents(head.Document, r.Owner, r.Name)
+	deps := Dependents(e.withFiles(ctx, r.ProjectID, r.EnvironmentID, head.Document), r.Owner, r.Name)
 	if why, err := e.host.Busy(ctx, r.EnvironmentID, deps); err != nil {
 		return err
 	} else if why != "" {
@@ -822,7 +830,8 @@ func (e *Engine) doSwitch(ctx context.Context, r *Run) error {
 			return err
 		}
 		r.SwitchRevision, r.SwitchedValue, r.SwitchedAt = rev.Number, v.Value, now
-		r.Dependents = Dependents(rev.Document, r.Owner, r.Name)
+		doc := e.withFiles(ctx, r.ProjectID, r.EnvironmentID, rev.Document)
+		r.Dependents = Dependents(doc, r.Owner, r.Name)
 		r.Skipped = nil
 		if e.skipOwner(r) {
 			r.Skipped = []string{r.Database}
@@ -833,7 +842,7 @@ func (e *Engine) doSwitch(ctx context.Context, r *Run) error {
 				redeploy = append(redeploy, id)
 			}
 		}
-		r.Waves, r.Wave = Waves(rev.Document, redeploy), 0
+		r.Waves, r.Wave = Waves(doc, redeploy), 0
 		if r.Waves == nil {
 			r.Waves = [][]string{}
 		}

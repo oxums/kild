@@ -251,7 +251,7 @@ type Plan struct {
 
 // PlanFor answers what a rotation of owner/name would redeploy.
 func (e *Engine) PlanFor(ctx context.Context, envID, owner, name, rotator string) (*Plan, error) {
-	_, head, err := e.host.Head(ctx, envID)
+	env, head, err := e.host.Head(ctx, envID)
 	if err != nil {
 		return nil, err
 	}
@@ -263,11 +263,12 @@ func (e *Engine) PlanFor(ctx context.Context, envID, owner, name, rotator string
 	if v.Rotation != nil && v.Rotation.Rotator != "" {
 		p.Rotator = v.Rotation.Rotator
 	}
-	p.Dependents = Dependents(head.Document, owner, name)
+	doc := e.withFiles(ctx, env.ProjectID, envID, head.Document)
+	p.Dependents = Dependents(doc, owner, name)
 	for _, id := range p.Dependents {
 		p.Names = append(p.Names, head.Document.Resources[id].Name)
 	}
-	for _, w := range Waves(head.Document, p.Dependents) {
+	for _, w := range Waves(doc, p.Dependents) {
 		var names []string
 		for _, id := range w {
 			names = append(names, head.Document.Resources[id].Name)

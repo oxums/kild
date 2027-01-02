@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,8 +21,10 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/dataapi"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/kvs"
+	"github.com/lu2000luk/kild/core/rotation"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/vars"
 	kvv1 "github.com/lu2000luk/kild/gen/kild/kv/v1"
@@ -759,6 +762,14 @@ type dataRotation struct {
 	Connected  []string
 }
 
+// usersOf are the services that hold a value of resource id (keys: only these),
+// in a variable or in a file, directly or through others: who needs a new
+// deployment once the value changes.
+func (s *Server) usersOf(ctx context.Context, tx store.Tx, envID string, doc *domain.Document, id string, keys ...string) []string {
+	return slices.DeleteFunc(rotation.Users(deploy.WithFiles(ctx, vars.NewOpener(s.st.Sealer(), tx, envID), doc), id, keys...),
+		func(sid string) bool { return !deployable(doc.Resources[sid].Kind) })
+}
+
 // rotateDataTokens moves a queue or key-value store to a new token
 // generation (a new revision), redeploying the services that reference it
 // when redeploy is set, and audits it as <kind>.tokens_rotated.
@@ -794,23 +805,14 @@ func (s *Server) rotateDataTokens(ctx context.Context, e *domain.Environment, pr
 		if err != nil {
 			return err
 		}
-		refs := vars.NewResolver(doc)
-		for sid, sr := range doc.Resources {
-			if sr == nil || !deployable(sr.Kind) {
-				continue
-			}
-			for _, ref := range refs.References(sid) {
-				if ref != id {
-					continue
+		for _, sid := range s.usersOf(ctx, tx, e.ID, doc, id) {
+			sr := doc.Resources[sid]
+			out.Connected = append(out.Connected, sr.Name)
+			if redeploy {
+				if _, err := s.createDeployment(ctx, tx, e, nrev.Number, doc, sid, label+" rotated its tokens: redeploy"); err != nil {
+					return err
 				}
-				out.Connected = append(out.Connected, sr.Name)
-				if redeploy {
-					if _, err := s.createDeployment(ctx, tx, e, nrev.Number, doc, sid, label+" rotated its tokens: redeploy"); err != nil {
-						return err
-					}
-					out.Redeployed = append(out.Redeployed, sr.Name)
-				}
-				break
+				out.Redeployed = append(out.Redeployed, sr.Name)
 			}
 		}
 		return audit.Record(ctx, tx, audit.Entry{Action: kind + ".tokens_rotated", TargetKind: kind, TargetID: id, TargetName: r.Name, WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID,

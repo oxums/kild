@@ -720,12 +720,8 @@ func (s *Server) compatRedeploy(ctx context.Context, e *domain.Environment, r *c
 		if err != nil {
 			return err
 		}
-		readers := compatReaders(rev.Document, r.ID, compatVarNames[r.Kind])
-		for _, sid := range slices.Sorted(maps.Keys(readers)) {
+		for _, sid := range s.usersOf(ctx, tx, e.ID, rev.Document, r.ID, compatVarNames[r.Kind]...) {
 			sr := rev.Document.Resources[sid]
-			if !deployable(sr.Kind) {
-				continue
-			}
 			connected = append(connected, sr.Name)
 			if !redeploy {
 				continue

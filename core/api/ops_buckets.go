@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,7 +25,6 @@ import (
 	"github.com/lu2000luk/kild/core/s3gw/buckets"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry"
-	"github.com/lu2000luk/kild/core/vars"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
@@ -102,19 +100,14 @@ func (s *Server) redeployBucketUsers(ctx context.Context, e *domain.Environment,
 		if err != nil {
 			return err
 		}
-		res := vars.NewResolver(head.Document)
-		for id, r := range head.Document.Resources {
-			l := latest[id]
-			if r == nil || !deployable(r.Kind) || l == nil || l.Revision >= head.Number {
-				continue
+		users := map[string]string{} // service → the name of a new bucket it uses
+		for _, b := range ids {
+			for _, id := range s.usersOf(ctx, tx, e.ID, head.Document, b) {
+				users[id] = head.Document.Resources[b].Name
 			}
-			uses := ""
-			for _, ref := range res.References(id) {
-				if slices.Contains(ids, ref) {
-					uses = head.Document.Resources[ref].Name
-				}
-			}
-			if uses == "" {
+		}
+		for id, uses := range users {
+			if l := latest[id]; l == nil || l.Revision >= head.Number {
 				continue
 			}
 			d, err := s.createDeployment(ctx, tx, e, head.Number, head.Document, id, "Bucket "+uses+" is ready: redeploy")

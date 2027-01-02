@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"strconv"
 
 	"github.com/lu2000luk/kild/core/config"
@@ -70,6 +71,35 @@ func FileContent(ctx context.Context, open vars.Opener, doc *domain.Document, re
 	}
 	out.Template = !out.Binary && (tmpl == nil || *tmpl)
 	return out, nil
+}
+
+// WithFiles is doc for the question who uses something: each template file of a
+// service stands beside its variables, as the hidden variable it is filled as.
+// What asks a document for references sees variables only, and a token that is
+// only in a file would be forgotten when it is rotated. Secret files are
+// templates too and are opened, so the copy is never stored or sent.
+func WithFiles(ctx context.Context, open vars.Opener, doc *domain.Document) *domain.Document {
+	out := *doc
+	out.Resources = maps.Clone(doc.Resources)
+	for id, r := range doc.Resources {
+		if r == nil || len(r.Files) == 0 {
+			continue
+		}
+		rc := *r
+		rc.Variables = map[string]domain.Variable{}
+		maps.Copy(rc.Variables, r.Variables)
+		for i, f := range r.Files {
+			if f.Variable != "" {
+				continue // the variable is there already
+			}
+			// One that does not open, or is gone, fails the service's own deployment with the reason.
+			if src, err := FileContent(ctx, open, doc, id, f); err == nil && src.Template && vars.Parse(src.Text) != nil {
+				rc.Variables["KILD_FILE_"+strconv.Itoa(i)] = domain.Variable{Value: src.Text, Scope: domain.VarRun}
+			}
+		}
+		out.Resources[id] = &rc
+	}
+	return &out
 }
 
 // RenderFiles renders a resource's files against doc: variable sources take

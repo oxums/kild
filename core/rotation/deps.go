@@ -80,10 +80,29 @@ func nodesOf(doc *domain.Document, id string) []string {
 
 // Dependents are the resources whose environment holds the variable owner/name
 // (owner: a resource id or "shared"), directly or through any chain of
-// references, in a stable order. The owner itself is one of them.
+// references, in a stable order. The owner itself is one of them. Files count
+// when doc has them (deploy.WithFiles).
 func Dependents(doc *domain.Document, owner, name string) []string {
+	return holders(doc, newGraph(doc), owner, []string{owner + "/" + name})
+}
+
+// Users are the other resources that hold a value of resource id, found as
+// Dependents does; with keys only those values count.
+func Users(doc *domain.Document, id string, keys ...string) []string {
 	g := newGraph(doc)
-	hit := walk(g.rev, []string{owner + "/" + name})
+	var start []string
+	for n := range g.rev {
+		if o, k, _ := strings.Cut(n, "/"); o == id && (len(keys) == 0 || slices.Contains(keys, k)) {
+			start = append(start, n)
+		}
+	}
+	return slices.DeleteFunc(holders(doc, g, id, start), func(s string) bool { return s == id })
+}
+
+// holders are owner and the resources whose environment holds one of the nodes
+// start, directly or through any chain of references, in a stable order.
+func holders(doc *domain.Document, g graph, owner string, start []string) []string {
+	hit := walk(g.rev, start)
 	var out []string
 	for _, id := range slices.Sorted(maps.Keys(doc.Resources)) {
 		if id == owner {

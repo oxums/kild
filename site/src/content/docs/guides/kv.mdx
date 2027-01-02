@@ -97,7 +97,7 @@ The data API allows `dataapi.rate` requests a second per token and answers 429 w
 | Answer | Why | Fix |
 |---|---|---|
 | 400 `invalid_key` | The key breaks a rule; the answer names it | Rename the key, or encode it |
-| 401 `token_revoked` | The store's tokens were rotated | Redeploy the service so it gets the new token |
+| 401 `token_revoked` | The store's tokens were rotated | Redeploy the service so it gets the new token. Rotating with **Redeploy the services** on does it for every service that has the token in a variable or in a file |
 | 403 `token_verb` | `KV_READ_TOKEN` tried to write | Use `KV_TOKEN` |
 | 409 `not_a_number` | Incr on a value that is not a whole number | Write a number first, or use another key |
 | 412 `version_mismatch` | Someone else wrote the key first | Read it again, then retry |

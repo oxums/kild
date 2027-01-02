@@ -181,6 +181,8 @@ const esc = check(
     const last = overlays(d).length === 1;
     const before = owned(w);
     // One Esc may also go back a step, empty the search field or close a hint or a list, but each has to do something.
+    const buttons = () => [...top.querySelectorAll("button")].map((b) => b.textContent).join("|");
+    const offered = buttons();
     const says = () => d.querySelectorAll("[data-open], [role=listbox], [role=tooltip]").length + (top as HTMLElement).innerText + [...top.querySelectorAll("input, textarea")].map((f) => (f as HTMLInputElement).value).join("|");
     for (let i = 0, was = ""; i < 4 && top.isConnected && was !== (was = says()); i++) {
       press(w, "Escape");
@@ -188,7 +190,8 @@ const esc = check(
     }
     const diff = changed(before, owned(w));
     if (diff) return `Esc in ${name}: ${diff}`;
-    if (top.isConnected && top.matches(`${MODAL}, ${MENU}`) && overlays(d).at(-1) === top) return `Esc does not close ${name}`;
+    // A dialog with something that is shown only once asks first: it offers another answer now.
+    if (top.isConnected && top.matches(`${MODAL}, ${MENU}`) && overlays(d).at(-1) === top && buttons() === offered) return `Esc does not close ${name}`;
     if (last && !overlays(d).length && d.activeElement === d.body && from?.isConnected && visible(from) && !from.matches(":disabled")) return `after Esc in ${name} the keyboard is nowhere, it was on ${nameOf(from)}`;
     return null;
   },
@@ -265,7 +268,7 @@ const KEY = "kild.bombadil.view";
 /** What makes a view this view and not another: the address has to lead to all of it ("Every view has a URL"). */
 function view(w: Win): Record<string, string> {
   const d = w.document;
-  const all = (sel: string) => [...d.querySelectorAll<HTMLElement>(sel)].filter(visible);
+  const all = (sel: string) => [...d.querySelectorAll<HTMLElement>(sel)].filter((e) => visible(e) || !!e.closest("[data-k-waits]")); // what waits for its place is there
   const u = new URL(w.location.href);
   for (const k of ["mock", "mockSeed", "mockState", "vp"]) u.searchParams.delete(k);
   return {

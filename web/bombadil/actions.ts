@@ -5,7 +5,7 @@ import { clicks, hovers, inputs, scroll, navigation } from "@antithesishq/bombad
 import { act } from "./check.ts";
 import { onCanvas } from "./canvas.ts";
 import { checks, secret, VIEW } from "./everywhere.ts";
-import { any, MENU, MODAL, rightClick, sleep, visible, type Win } from "./page.ts";
+import { any, click, MENU, MODAL, rightClick, sleep, visible, type Win } from "./page.ts";
 
 const loaded = (d: Document) => !!d.querySelector("#root")?.textContent?.trim();
 const ready = extract((s) => loaded(s.document));
@@ -13,8 +13,6 @@ const arrive = registerCustomAction("arrive", async (d) => {
   for (let i = 0; i < 200 && !loaded(d); i++) await sleep(50);
   await sleep(300);
 });
-// "Mock data" leaves the demo for a server that is not there.
-const inDemo = clicks.filter((a) => !/^(Mock data|Sign out)/.test(JSON.stringify(Object.values(a)[0]?.fingerprint?.textContent ?? "").slice(1)));
 const look = registerCustomAction("look", (_d, _w, ms: number) => sleep(ms));
 
 const right = act("rightClick", (d) => !d.querySelector(MODAL), async (d, w, pick) => {
@@ -23,9 +21,10 @@ const right = act("rightClick", (d) => !d.querySelector(MODAL), async (d, w, pic
   const r = el?.getBoundingClientRect();
   if (r) await rightClick(w, r.left + Math.min(40, r.width / 2), r.top + Math.min(20, r.height / 2));
 });
-const pick = act("pickFromMenu", (d) => !!d.querySelector(MENU), async (d, _w, pick) => {
+const pick = act("pickFromMenu", (d) => !!d.querySelector(MENU), async (d, w, pick) => {
   const rows = [...d.querySelectorAll<HTMLElement>(`${MENU} [role^=menuitem]:not([aria-disabled=true])`)];
-  any(rows, pick)?.click();
+  const row = any(rows, pick);
+  if (row) click(w, row);
   await sleep(150);
 });
 
@@ -58,7 +57,7 @@ const arriving = actions(() => (ready.current ? [] : [arrive()]));
 const acting = extract((s) => !!(s.window as Win).__seen?.acting);
 const wandering = weighted([
   [45, actions(() => [60, 120, 180, 300, 480].map((ms) => look(ms)))],
-  [40, inDemo], [10, inputs], [4, scroll], [3, hovers], [2, navigation],
+  [40, clicks], [10, inputs], [4, scroll], [3, hovers], [2, navigation],
   [14, keys], [6, right], [14, pick], [3, faults], [1, sizes], [3, secret],
 ]);
 const judging = weighted([

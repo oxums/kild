@@ -83,6 +83,9 @@ export function seen(w: Win): Seen {
     }
   }).observe({ type: "layout-shift", buffered: true });
 
+  // These two leave the demo, for a server that is not there. By mouse or keyboard, a press is a click.
+  w.addEventListener("click", (e) => /^(Mock data|Sign out)/.test((e.target as Element).closest("button, a, [role=menuitem], [role=option]")?.textContent?.trim() ?? "") && (e.preventDefault(), e.stopImmediatePropagation()), true);
+
   w.addEventListener("contextmenu", (e) => w.setTimeout(() => !e.defaultPrevented && !e.shiftKey && say(w, "ourMenuOnly", `the browser's menu opens on ${nameOf(e.target as Element)}`)), true);
   const undone = (e: Event) => {
     const k = e as KeyboardEvent;

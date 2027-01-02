@@ -1,6 +1,6 @@
 # `kild dev`: run a program that uses Kild on your own computer
 
-Status: plan, waiting for the owner's yes. Nothing is built. Decisions D500 to D505 are kept for it.
+Status: the owner said yes on 2027-01-02 (D500). Nothing is built. Decisions D501 to D505 are kept for it.
 
 The owner's words (2027-01-02): test a program built using Kild's APIs locally, without a Kild instance, something like `wrangler dev`, bundled in the CLI people already have.
 
@@ -60,7 +60,7 @@ It is not a copy of the server: your system, your Node version and your files ar
 | Engines, API and deploy engine | 25 MB, and 6 MB for the page |
 | The whole server | 58 MB, and 6 MB for the page |
 
-The two in the middle are the least it can be: the packages were only linked in, nothing uses them yet. Proposed: the third row, because the local page needs the API. The engines alone would be a second way to do everything the API does.
+The two in the middle are the least it can be: the packages were only linked in, nothing uses them yet. Chosen: the third row, because the local page needs the API. The engines alone would be a second way to do everything the API does.
 
 ## Edge cases to settle in the build
 
@@ -84,11 +84,11 @@ The two in the middle are the least it can be: the packages were only linked in,
 
 Every limit, port, time and folder above is a setting under `dev.`.
 
-## Questions for the owner
+## The owner's answers (2027-01-02)
 
-1. The name: `kild dev` for this, and the internal command becomes `kild devserver`? (proposed: yes)
-2. Is a CLI of about 31 MB instead of 10 MB fine? (proposed: yes)
-3. Databases with Docker in the third part, not the first? (proposed: yes)
+1. The name is `kild dev`; the internal command becomes `kild devserver`.
+2. A CLI of about 31 MB instead of 10 MB is fine.
+3. Databases come in part 3.
 
 ## Sources
 

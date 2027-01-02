@@ -57,7 +57,7 @@ export function PortChips({ chips, add, onPick }: { chips: PortChip[]; add?: boo
 /** What a service suggests, under the field a port is typed in. taken: it has some, and all are public already. value: what the field holds. */
 export function SuggestedPorts({ query, items, taken, value, onPick }: { query: ReturnType<typeof useSuggestedPorts>; items: SuggestedPort[]; taken: boolean; value: number; onPick: (port: number) => void }) {
   return (
-    <div role="group" aria-label="Suggested ports" className="flex h-7 items-center gap-1.5 overflow-x-auto px-px text-2xs">
+    <fieldset aria-label="Suggested ports" className="flex min-w-0 h-7 items-center gap-1.5 overflow-x-auto px-px text-2xs">
       {items.length > 0 ? (
         <PortChips chips={items.map((p) => ({ port: p.port, warn: p.loopback, live: p.from[0] === "listening", word: portWord(p), tip: portSays(p), on: p.port === value }))} onPick={onPick} />
       ) : query.isPending ? (
@@ -73,6 +73,6 @@ export function SuggestedPorts({ query, items, taken, value, onPick }: { query: 
           <span className="text-fg-subtle">No ports known yet</span>
         </Tip>
       )}
-    </div>
+    </fieldset>
   );
 }

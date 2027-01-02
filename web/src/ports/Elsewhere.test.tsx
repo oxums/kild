@@ -49,7 +49,7 @@ beforeEach(() => {
   stageUpdate.mockReset().mockResolvedValue({ id: "cs", changes: [] });
   options.mockReset().mockResolvedValue({ on: true, strategy: "spread", nodes: [{ id: "server", name: "server", usable: true }, { id: "berlin", name: "berlin", region: "eu", usable: true }], regions: [] });
   setApi({ stageUpdate, settings: async () => ({ defs: [], values: [] }) } as unknown as KildApi);
-  setPortsApi({ servers, switchTo: switchPort });
+  setPortsApi({ servers, switchTo: switchPort } as unknown as PortsApi);
   setPlacementApi({ options } as unknown as PlacementApi);
   queryClient.setQueryData(qk.session, { user: { id: "u", role: "owner" }, setupComplete: true } as never);
   queryClient.setQueryData(qk.env("env_1"), { environment: { id: "env_1" }, changeset: { changes: [] }, resources: [{ id: "res_1", name: "game", config: { domains: [{ kind: "tcp", host: "h", port: 1, publicPort: 25565 }] } }] } as unknown as EnvironmentView);

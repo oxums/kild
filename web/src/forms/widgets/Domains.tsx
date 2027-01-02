@@ -373,16 +373,14 @@ export function Domains({
   const portOf = (d: PublicDomain): PortRef | undefined => (isPort(d) && d.publicPort && envId && resourceId ? { envId, resourceId, kind: d.kind as "tcp" | "udp", port: d.publicPort } : undefined);
   const follow = (d: PublicDomain, to: string) => ports?.opened?.(d.kind as "tcp" | "udp", d.publicPort!, to);
   const movingOf = (d: PublicDomain) => (ports?.moving && isPort(d) && ports.moving.kind === d.kind && ports.moving.port === d.publicPort ? ports.moving : undefined);
-  /** The publishers as menu rows: the default ticked, those that can't make names disabled with why. */
-  const publisherEntries = (onPick: (p: PublisherView) => void, current?: string): MenuEntry[] =>
-    pubs.publishers.map((p) => ({
-      kind: "item" as const,
-      label: `${p.name}${p.via === pubs.via ? " (default)" : ""}`,
-      icon: KIND_ICON[p.kind],
-      checked: p.via === (current ?? pubs.via),
-      disabled: !p.base ? p.why || `${p.name} can't make names yet: set it up in Settings › Networking › Publishing.` : p.via === current ? "Already published through it" : !p.enabled ? `${p.name} is off: turn it on in Components first.` : ro,
-      onSelect: () => onPick(p),
-    }));
+  /** A publisher as a menu row: the default ticked, one that can't make names disabled with why. */
+  const publisherEntry = (p: PublisherView, current?: string) => ({
+    kind: "item" as const,
+    label: `${p.name}${p.via === pubs.via ? " (default)" : ""}`,
+    icon: KIND_ICON[p.kind],
+    checked: p.via === (current ?? pubs.via),
+    disabled: !p.base ? p.why || `${p.name} can't make names yet: set it up in Settings › Networking › Publishing.` : p.via === current ? "Already published through it" : !p.enabled ? `${p.name} is off: turn it on in Components first.` : ro,
+  });
   const [testing, setTesting] = useState<number | null>(null); // the row whose connection test is open
   const [whyFor, setWhyFor] = useState<number | null>(null); // the row that says why nobody can connect
   const [trusting, setTrusting] = useState<number | null>(null); // the row whose Trust certificate panel is open
@@ -459,7 +457,7 @@ export function Domains({
               label: "Publish via",
               icon: Route,
               disabled: ro || (!pubs.loaded ? "Loading the publishers" : false),
-              items: publisherEntries((p) => void move(i, p), cur?.via ?? ""),
+              items: pubs.publishers.map((p) => ({ ...publisherEntry(p, cur?.via ?? ""), onSelect: () => void move(i, p) })),
             },
           ]
         : [];
@@ -613,7 +611,7 @@ export function Domains({
 
       <div className="flex flex-wrap gap-1.5">
         {/* A split button (NN/g "Split Buttons"): the label makes a name through the default publisher, the chevron picks another (D126). */}
-        <fieldset className="inline-flex shrink-0 rounded-sm" aria-label="Generate domain" onPointerEnter={lookAhead} onFocus={lookAhead}>
+        <fieldset className="inline-flex shrink-0 rounded-sm" aria-label="Generate domain">
           <Button
             size="sm"
             icon={Zap}
@@ -632,6 +630,8 @@ export function Domains({
                         ? `Under ${base}, through ${pubOf(pubs.via)?.name ?? "the router"}`
                         : undefined
             }
+            onPointerEnter={lookAhead}
+            onFocus={lookAhead}
             onClick={() => generate()}
           >
             Generate domain
@@ -642,7 +642,7 @@ export function Domains({
             entries={[
               { kind: "label", label: "Generate a domain through" },
               ...(pubs.loaded
-                ? publisherEntries((p) => generate(p.via))
+                ? pubs.publishers.map((p) => ({ ...publisherEntry(p), onSelect: () => generate(p.via) }))
                 : [{ kind: "item" as const, label: "Router", icon: KIND_ICON.router, checked: true, disabled: base.trim() ? ro : "Set ui.forms.domains.base first", onSelect: () => generate() }]),
             ]}
             trigger={

@@ -131,14 +131,14 @@ func (e *Exporters) stat(t string) *TargetStats {
 
 func (e *Exporters) refresh() {
 	c := e.Config
+	e.mu.Lock() // before it reads: with an older answer written last, nothing would be exported until the next interval
+	defer e.mu.Unlock()
 	otlp, prom, loki := setOTLPEndpoint.Get(c, config.Instance) != "", setPromURL.Get(c, config.Instance) != "", setLokiURL.Get(c, config.Instance) != ""
-	e.mu.Lock()
 	e.on = otlp || prom || loki
 	e.stat("otlp").Enabled, e.stat("prometheus").Enabled, e.stat("loki").Enabled = otlp, prom, loki
 	if !e.on {
 		e.logs, e.points, e.spans = nil, nil, nil
 	}
-	e.mu.Unlock()
 }
 
 // Run sends queued records every telemetry.export.interval until ctx ends.

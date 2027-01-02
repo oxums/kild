@@ -242,6 +242,15 @@ func TestTraceOfARun(t *testing.T) {
 	if a, b := f.query("runs"), f.query("succeeded_workflows"); a != 1 || b != 1 {
 		t.Errorf("one run counts as %v started and %v succeeded", a, b)
 	}
+	defer func() {
+		if t.Failed() {
+			var v struct{ Exporters any }
+			f.owner.ok("GET", "/v1/admin/telemetry", nil, &v)
+			mu.Lock()
+			defer mu.Unlock()
+			t.Logf("outside: %v; exporters: %+v", exported, v.Exporters)
+		}
+	}()
 	f.soon("the spans are outside too", func() bool { mu.Lock(); defer mu.Unlock(); return exported["greet"] > 0 && exported["signup"] > 0 })
 	time.Sleep(400 * time.Millisecond) // and one more batch
 	mu.Lock()

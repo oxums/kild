@@ -1,6 +1,6 @@
 # One service on several nodes: the plan
 
-Status: **accepted by the owner 2027-01-02**, being built. Decisions D511 to D518 are kept for it. Linear OXU-706.
+Status: **accepted by the owner 2027-01-02**, being built. Decisions D511 to D519 are kept for it. Linear OXU-706.
 
 A service runs on the nodes you choose, one numbered copy on each. The router, the private network, crons and workflow steps can then pick a node: by name, by a rule, or by what a machine has free at that moment.
 

@@ -516,6 +516,7 @@ export function MenuList({
   const queryRef = useRef("");
   const movedRef = useRef(false);
   const doneRef = useRef(false);
+  const open = useIsPresent(); // while it fades out, another menu may be open and have the keyboard
   const hasIcons = entries.some((e) => (navigable(e) && e.icon) || (e.kind === "item" && e.checked !== undefined));
   const rowH = density === "comfortable" ? "h-[30px]" : "h-[26px]";
 
@@ -539,8 +540,13 @@ export function MenuList({
     timersRef.current.open = undefined;
   };
 
+  useEffect(() => {
+    if (!open) clearTimeout(timersRef.current.open);
+  }, [open]);
+
   const openSub = (i: number, kb: boolean) => {
     clearTimers();
+    if (!open) return;
     const r = rowsRef.current[i]?.getBoundingClientRect();
     if (!r) return;
     setActive(i);
@@ -573,7 +579,7 @@ export function MenuList({
 
   const select = (i: number) => {
     const e = entries[i];
-    if (!e || doneRef.current) return;
+    if (!e || doneRef.current || !open) return;
     if (e.kind === "submenu") {
       if (!e.disabled) openSub(i, true);
       return;

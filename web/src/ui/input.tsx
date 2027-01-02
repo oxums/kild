@@ -1,8 +1,9 @@
 import { Popover } from "@base-ui/react/popover";
 import { Search, X } from "lucide-react";
-import { createContext, use, useRef, useState, type InputHTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from "react";
+import { createContext, use, useEffect, useRef, useState, type InputHTMLAttributes, type PointerEvent, type ReactNode, type Ref, type TextareaHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 import { settingNode } from "@/settings/SettingLink";
+import { getSetting } from "@/settings/store";
 import { Kbd } from "./kbd";
 import { tipPopupClass } from "./tooltip";
 import "./ui.css";
@@ -36,7 +37,7 @@ export function Textarea({
 
 /**
  * Where fields put their hint: "line" under the control (the default), or
- * "tip": behind the title, shown on click and closed when the pointer leaves
+ * "tip": behind the title, shown on click and closed soon after the pointer left both
  * (dense forms like a service's Settings tab).
  */
 export const HintMode = createContext<"line" | "tip">("line");
@@ -45,6 +46,15 @@ export const HintMode = createContext<"line" | "tip">("line");
 export function FieldTitle({ label, hint, htmlFor, className }: { label: ReactNode; hint?: ReactNode; htmlFor?: string; className?: string }) {
   const tip = use(HintMode) === "tip" && hint != null && hint !== "";
   const [open, setOpen] = useState(false);
+  // The pointer needs a moment from the title to the tip, which can have a link.
+  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stay = () => clearTimeout(leaving.current);
+  const leave = (e: PointerEvent) => {
+    if (e.pointerType !== "mouse") return;
+    stay();
+    leaving.current = setTimeout(() => setOpen(false), getSetting("ui.feedback.hint_close_delay"));
+  };
+  useEffect(() => stay, []);
   if (!tip)
     return (
       <label htmlFor={htmlFor} className={className}>
@@ -68,7 +78,8 @@ export function FieldTitle({ label, hint, htmlFor, className }: { label: ReactNo
         <Popover.Trigger
           aria-hidden={htmlFor ? true : undefined}
           tabIndex={htmlFor ? -1 : undefined}
-          onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}
+          onPointerEnter={stay}
+          onPointerLeave={leave}
           className={cn(
             "k-ring -mx-1 self-start rounded-xs px-1 text-left underline decoration-fg-faint decoration-dotted underline-offset-[3px] transition-colors duration-150 hover:decoration-fg-subtle data-popup-open:decoration-fg-subtle",
             className,
@@ -78,7 +89,7 @@ export function FieldTitle({ label, hint, htmlFor, className }: { label: ReactNo
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner side="top" align="start" sideOffset={6} collisionPadding={8} className="z-50">
-            <Popover.Popup initialFocus={false} className={cn(tipPopupClass, "block max-w-80 text-pretty")}>
+            <Popover.Popup initialFocus={false} onPointerEnter={stay} onPointerLeave={leave} className={cn(tipPopupClass, "block max-w-80 text-pretty")}>
               {settingNode(hint)}
             </Popover.Popup>
           </Popover.Positioner>

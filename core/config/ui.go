@@ -26,16 +26,17 @@ var (
 	UISpringGentleBounce   = NewFloat("ui.motion.gentle.bounce", 0.08, ui(Desc("Gentle spring bounce", "0 is no overshoot, 1 is very bouncy."), Range(0, 0.9), StepOf(0.01), IsAdvanced())...)
 
 	// ---- feedback ----
-	UISpinnerDelay  = NewDuration("ui.feedback.spinner_delay", 300*time.Millisecond, ui(Desc("Button spinner delay", "A button shows its spinner only when the request takes longer than this, so fast actions never flicker."), Range(0, 2000), StepOf(50), UnitOf("ms"))...)
-	UIOrderWait     = NewDuration("ui.feedback.order_wait", 2500*time.Millisecond, ui(Desc("Wait for what is above", "While a card still loads, what lies under it waits for it at most this long, so that nothing moves while you look at it. 0 shows everything at once."), Range(0, 30_000), StepOf(100), UnitOf("ms"), IsAdvanced())...)
-	UIResultHold    = NewDuration("ui.feedback.result_duration", 1800*time.Millisecond, ui(Desc("Check result", "How long a check button (Check, Test connection) shows its tick or cross before going back to its icon."), Range(300, 10_000), StepOf(100), UnitOf("ms"))...)
-	UIToastDuration = NewDuration("ui.feedback.toast_duration", 4*time.Second, ui(Desc("Toast duration", "How long a toast stays before it leaves. Hovering pauses it."), Range(1000, 30000), StepOf(500), UnitOf("ms"))...)
-	UIUndoDuration  = NewDuration("ui.feedback.undo_duration", 8*time.Second, ui(Desc("Undo window", "How long a toast with an Undo button stays."), Range(2000, 60000), StepOf(500), UnitOf("ms"))...)
-	UIToastMax      = NewInt("ui.feedback.toast_max", 3, ui(Desc("Visible toasts", "Toasts beyond this number stack behind the newest."), Range(1, 10))...)
-	UITooltipDelay  = NewDuration("ui.feedback.tooltip_delay", 450*time.Millisecond, ui(Desc("Tooltip delay", "Hover time before the first tooltip opens. Neighbouring tooltips then open instantly."), Range(0, 2000), StepOf(25), UnitOf("ms"))...)
-	UITooltipSkip   = NewDuration("ui.feedback.tooltip_skip", 400*time.Millisecond, ui(Desc("Tooltip grace period", "After a tooltip closes, others open without delay for this long."), Range(0, 2000), StepOf(25), UnitOf("ms"), IsAdvanced())...)
-	UIHoldConfirm   = NewDuration("ui.feedback.hold_confirm", 1200*time.Millisecond, ui(Desc("Hold to confirm", "How long to hold a dangerous button before it fires."), Range(300, 5000), StepOf(100), UnitOf("ms"))...)
-	UITypedConfirm  = NewBool("ui.feedback.typed_confirm", true, ui(Desc("Type the name to delete", "Deleting a service, volume or environment asks you to type its name."))...)
+	UISpinnerDelay   = NewDuration("ui.feedback.spinner_delay", 300*time.Millisecond, ui(Desc("Button spinner delay", "A button shows its spinner only when the request takes longer than this, so fast actions never flicker."), Range(0, 2000), StepOf(50), UnitOf("ms"))...)
+	UIOrderWait      = NewDuration("ui.feedback.order_wait", 2500*time.Millisecond, ui(Desc("Wait for what is above", "While a card still loads, what lies under it waits for it at most this long, so that nothing moves while you look at it. 0 shows everything at once."), Range(0, 30_000), StepOf(100), UnitOf("ms"), IsAdvanced())...)
+	UIResultHold     = NewDuration("ui.feedback.result_duration", 1800*time.Millisecond, ui(Desc("Check result", "How long a check button (Check, Test connection) shows its tick or cross before going back to its icon."), Range(300, 10_000), StepOf(100), UnitOf("ms"))...)
+	UIToastDuration  = NewDuration("ui.feedback.toast_duration", 4*time.Second, ui(Desc("Toast duration", "How long a toast stays before it leaves. Hovering pauses it."), Range(1000, 30000), StepOf(500), UnitOf("ms"))...)
+	UIUndoDuration   = NewDuration("ui.feedback.undo_duration", 8*time.Second, ui(Desc("Undo window", "How long a toast with an Undo button stays."), Range(2000, 60000), StepOf(500), UnitOf("ms"))...)
+	UIToastMax       = NewInt("ui.feedback.toast_max", 3, ui(Desc("Visible toasts", "Toasts beyond this number stack behind the newest."), Range(1, 10))...)
+	UITooltipDelay   = NewDuration("ui.feedback.tooltip_delay", 450*time.Millisecond, ui(Desc("Tooltip delay", "Hover time before the first tooltip opens. Neighbouring tooltips then open instantly."), Range(0, 2000), StepOf(25), UnitOf("ms"))...)
+	UITooltipSkip    = NewDuration("ui.feedback.tooltip_skip", 400*time.Millisecond, ui(Desc("Tooltip grace period", "After a tooltip closes, others open without delay for this long."), Range(0, 2000), StepOf(25), UnitOf("ms"), IsAdvanced())...)
+	UIHintCloseDelay = NewDuration("ui.feedback.hint_close_delay", 300*time.Millisecond, ui(Desc("Setting tip stays", "How long the explanation behind a setting's name stays open after the pointer left, so that you can reach a link in it."), Range(0, 5000), StepOf(25), UnitOf("ms"), IsAdvanced())...)
+	UIHoldConfirm    = NewDuration("ui.feedback.hold_confirm", 1200*time.Millisecond, ui(Desc("Hold to confirm", "How long to hold a dangerous button before it fires."), Range(300, 5000), StepOf(100), UnitOf("ms"))...)
+	UITypedConfirm   = NewBool("ui.feedback.typed_confirm", true, ui(Desc("Type the name to delete", "Deleting a service, volume or environment asks you to type its name."))...)
 
 	// ---- menus ----
 	UIMenuSubmenuDelay = NewDuration("ui.menu.submenu_delay", 80*time.Millisecond, ui(Desc("Submenu open delay", "Hover time before a submenu opens."), Range(0, 1000), StepOf(10), UnitOf("ms"), IsAdvanced())...)

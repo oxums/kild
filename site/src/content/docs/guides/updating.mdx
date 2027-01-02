@@ -143,7 +143,7 @@ Rerunning the installer upgrades an existing install. It works today, and it is 
 curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
 ```
 
-Add `--version 0.3.0` to pick a version, or `--channel beta` for the newest beta. Repeat any `--name`, `--prefix` or `--data-dir` you installed with. The installer:
+Add `--version 0.3.0` to pick a version, or `--channel beta` for the newest beta. It keeps your port, folders and everything else you [do not name](/getting-started/install/#running-it-again), the channel too. The installer:
 
 - snapshots the database to `/var/lib/kild/backups/kild-<old version>-<UTC time>.db`;
 - keeps the previous binary as `/usr/local/bin/kild.previous`;

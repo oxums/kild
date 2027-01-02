@@ -162,6 +162,16 @@ TS_SCRIPT_URL=${KILD_TAILSCALE_SCRIPT_URL:-https://tailscale.com/install.sh}
 truthy() { case ${1:-} in 1 | [yY] | [yY][eE][sS] | [tT][rR][uU][eE] | [oO][nN]) return 0 ;; esac; return 1; }
 flag_env() { if truthy "${1:-}"; then printf 1; else printf 0; fi; }
 
+# GIVEN: the options of this run, by variable or by flag (parse_args adds those). What
+# is not in it stays as the install has it (remember).
+GIVEN=' '
+for _g in NAME:name PREFIX:prefix USER:user DATA_DIR:data-dir PORT:port MASTER_KEY_FILE:master-key-file INIT:init NO_SYSTEMD:init \
+	NO_AGENT:no-agent BASE_URL:base-url CHANNEL:channel VERSION:version BINARY:binary SHA256:sha256 WITH:with \
+	DOCKER_FORWARD:docker-forward RESPAWN_DELAY:respawn STOP_WAIT:stop-wait; do
+	eval "[ -n \"\${KILD_${_g%%:*}:-}\" ]" && GIVEN="$GIVEN${_g#*:} "
+done
+given() { case $GIVEN in *" $1 "*) return 0 ;; esac; return 1; }
+
 # Defaults from the environment twins; parse_args overrides them.
 VERSION=${KILD_VERSION:-latest}
 CHANNEL=${KILD_CHANNEL:-stable}
@@ -218,8 +228,7 @@ TS_LOGIN=${KILD_LOGIN_SERVER:-}
 TS_UP_TIMEOUT=${KILD_TAILSCALE_UP_TIMEOUT:-60}
 TS_STAYS=''
 HELP=0
-PORT_FROM_USER=0
-[ -n "${KILD_PORT:-}" ] && PORT_FROM_USER=1
+KEPT=''
 
 STAGE=
 SPIN_PID=
@@ -553,6 +562,17 @@ same_flags() {
 	[ "$NODE" = 0 ] && [ "$DATA_DIR" != "$PREFIX/var/lib/$NAME" ] && _sf="$_sf --data-dir $DATA_DIR"
 	printf '%s' "$_sf"
 }
+# again_flags [OPTION]: same_flags and what else this run was given, but not OPTION:
+# for a hint that runs it again before anything is installed.
+again_flags() {
+	same_flags
+	for _af in version:VERSION channel:CHANNEL base-url:BASE_URL binary:BINARY sha256:SHA256 port:PORT user:SVC_USER master-key-file:MASTER_KEY_FILE init:INIT with:WITH; do
+		if given "${_af%%:*}" && [ "${_af%%:*}" != "${1:-}" ]; then eval "printf ' --%s %s' \"${_af%%:*}\" \"\$${_af#*:}\""; fi
+	done
+	given no-agent && if [ "$NO_AGENT" = 1 ]; then printf ' --no-agent'; else printf ' --agent'; fi
+	[ "$NO_START" = 1 ] && printf ' --no-start'
+	return 0
+}
 name_flags() {
 	[ "$NAME" != kild ] && printf ' --name %s' "$NAME"
 	[ -n "$PREFIX" ] && printf ' --prefix %s' "$PREFIX"
@@ -567,7 +587,9 @@ Install, upgrade or remove Kild on a Linux host.
 Usage: curl -fsSL $SCRIPT_URL | sh -s -- [options]
        sh install.sh [options]
 
-Options (environment twin in brackets; flags win):
+Options (environment twin in brackets; flags win). On a machine that has Kild,
+a rerun keeps what you leave out: name, folders, port, user, key file, agent,
+init system, channel and download base stay as they are.
   --version VER       kild version to install, or "latest"   [KILD_VERSION, latest]
   --channel CH        stable, beta or nightly for "latest"     [KILD_CHANNEL, stable]
   --base-url URL      release download base; file:// works     [KILD_BASE_URL]
@@ -585,6 +607,7 @@ Options (environment twin in brackets; flags win):
                       LoadCredential when the file exists      [KILD_MASTER_KEY_FILE, /etc/<name>/master.key]
   --no-start          install and enable, do not start         [KILD_NO_START]
   --no-agent          skip the agent service                   [KILD_NO_AGENT]
+  --agent             add it to an install made with --no-agent [KILD_NO_AGENT=0]
   --init SYSTEM       the init system that runs the services: auto (detect),
                       systemd, openrc, runit, sysvinit, or none: binary and
                       data dir only, for a container or another init system
@@ -669,6 +692,7 @@ parse_args() {
 				_a_val=$2
 				shift
 			fi
+			GIVEN="$GIVEN${_a_opt#--} "
 			case $_a_opt in
 			--version) VERSION=$_a_val ;;
 			--channel) CHANNEL=$_a_val ;;
@@ -679,7 +703,7 @@ parse_args() {
 			--name) NAME=$_a_val ;;
 			--user) SVC_USER=$_a_val ;;
 			--data-dir) DATA_DIR=$_a_val ;;
-			--port) PORT=$_a_val PORT_FROM_USER=1 ;;
+			--port) PORT=$_a_val ;;
 			--print-unit) PRINT_UNIT=$_a_val ;;
 			--master-key-file) MASTER_KEY_FILE=$_a_val ;;
 			--with) WITH=${WITH:+$WITH,}$_a_val ;;
@@ -692,10 +716,11 @@ parse_args() {
 			esac
 			;;
 		--no-start) NO_START=1 ;;
-		--no-agent) NO_AGENT=1 ;;
-		--no-systemd) NO_SYSTEMD=1 INIT=none ;;
-		--docker-forward) DOCKER_FWD=1 ;;
-		--no-docker-forward) DOCKER_FWD=0 ;;
+		--no-agent) NO_AGENT=1 GIVEN="${GIVEN}no-agent " ;;
+		--agent) NO_AGENT=0 GIVEN="${GIVEN}no-agent " ;;
+		--no-systemd) NO_SYSTEMD=1 INIT=none GIVEN="${GIVEN}init " ;;
+		--docker-forward) DOCKER_FWD=1 GIVEN="${GIVEN}docker-forward " ;;
+		--no-docker-forward) DOCKER_FWD=0 GIVEN="${GIVEN}docker-forward " ;;
 		--require-signature) REQUIRE_SIG=1 ;;
 		--dry-run) DRY=1 ;;
 		-y | --yes) YES=1 ;;
@@ -745,10 +770,14 @@ parse_args() {
 	for _a_p in "$PREFIX" "$DATA_DIR" "$MASTER_KEY_FILE"; do
 		case $_a_p in '' | /*) ;; *) usage_error "Path must be absolute: $_a_p" "--prefix, --data-dir and --master-key-file need a path starting with /." ;; esac
 	done
-	PREFIX=${PREFIX%/}
 	[ -n "$BINARY" ] && case $BINARY in /*) ;; *) BINARY="$(pwd)/$BINARY" ;; esac
 	BASE_URL=${BASE_URL%/}
+	set_paths
+}
 
+# set_paths: every path that follows from the options; again after remember filled them in.
+set_paths() {
+	PREFIX=${PREFIX%/}
 	BIN_DIR=$PREFIX/usr/local/bin
 	BIN=$BIN_DIR/kild
 	ETC_DIR=$PREFIX/etc/$NAME
@@ -775,7 +804,7 @@ parse_args() {
 # installed, so a command that was copied badly costs nothing.
 node_args() {
 	_na=''
-	[ "$PORT_FROM_USER" = 1 ] && _na="$_na, --port"
+	given port && _na="$_na, --port"
 	[ "$SVC_USER" != kild ] && _na="$_na, --user"
 	[ -n "$DATA_DIR" ] && _na="$_na, --data-dir"
 	[ -n "$MASTER_KEY_FILE" ] && _na="$_na, --master-key-file"
@@ -883,7 +912,7 @@ Environment=XDG_RUNTIME_DIR=/run/$NAME-server
 # the line below only when $MASTER_KEY_FILE exists; it must be the key the
 # instance was created with (move it: mv $DATA_DIR/keys/master.key $MASTER_KEY_FILE).
 EOF
-	[ -f "$MASTER_KEY_FILE" ] && printf 'LoadCredential=kild-master-key:%s\n' "$MASTER_KEY_FILE"
+	$SUDO test -f "$MASTER_KEY_FILE" && printf 'LoadCredential=kild-master-key:%s\n' "$MASTER_KEY_FILE"
 	cat <<EOF
 
 # Hardening (systemd.exec(5); check with: systemd-analyze security $NAME).
@@ -1453,6 +1482,188 @@ step() {
 	fi
 }
 
+# --------------------------------------------------- what is here already ----
+# A rerun changes only what it is told to: every option that was not given stays
+# what the install on this machine has. What the installer wrote is the memory: the
+# service files, the launchers and the marker, all root's. An installer that builds
+# its files from the flags of each run alone resets the rest without a word; k3s does,
+# and asks people to repeat every flag (docs.k3s.io/installation/configuration).
+# The state file counts only for a run that stopped halfway: the service user can write it.
+
+# find_service SVC: SERVICE is the file that runs it, CONF the one with its settings
+# (a unit is both; the other init systems run a launcher).
+find_service() {
+	_fs_f=$(systemctl show -p FragmentPath "$1.service" 2>/dev/null | sed -n 's/^FragmentPath=//p')
+	case $_fs_f in /run/*) _fs_f='' ;; esac # made from an init script
+	for SERVICE in "$_fs_f" "${KILD_UNIT_DIR:-/etc/systemd/system}/$1.service"; do
+		CONF=$SERVICE
+		grep -qs '^ExecStart=.*/usr/local/bin/kild ' "$SERVICE" && return 0
+	done
+	for SERVICE in "${KILD_UNIT_DIR:-/etc/init.d}/$1" "${KILD_UNIT_DIR:-/etc/sv}/$1/run" "/etc/runit/sv/$1/run"; do
+		CONF=$(sed -n "s#^[A-Za-z= ]*\(/.*/$1\.run\)\$#\1#p" "$SERVICE" 2>/dev/null | head -n 1)
+		[ -n "$CONF" ] && [ -r "$CONF" ] && return 0
+	done
+	SERVICE='' CONF=''
+	return 1
+}
+# conf_env KEY: KEY as the service has it. systemd knows an admin's drop-in too.
+conf_env() {
+	_ce=$(systemctl show -p Environment "$MAIN.service" 2>/dev/null | sed 's/^Environment=//' | tr ' ' '\n' | sed -n "s/^\"\{0,1\}$1=//p" | sed 's/"$//' | tail -n 1)
+	[ -n "$_ce" ] || _ce=$(sed -n "s/^Environment=$1=//p; s/^export $1='\(.*\)'\$/\1/p" "$CONF" 2>/dev/null | tail -n 1)
+	printf '%s' "$_ce"
+}
+marker_get() { sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\).*/\1/p" "$MARKER" 2>/dev/null | head -n 1; }
+is_port() { case $1 in '' | *[!0-9]* | ??????*) return 1 ;; esac; [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+
+# keep OPTION VAR VALUE: VAR is VALUE, what the install has, unless OPTION was given.
+# KEPT is what that changed.
+keep() {
+	if given "$1" || [ -z "$3" ]; then return 0; fi
+	eval "_kp=\$$2"
+	[ "$_kp" = "$3" ] && return 0
+	eval "$2=\$3"
+	KEPT="$KEPT --$1 $(printf '%s' "$3" | sed 's#//[^/@]*@#//#')" # no password of a mirror
+}
+
+# find_name: without --name, and with no install called kild, the one that is here is meant.
+find_name() {
+	_fn_role=server
+	[ "$NODE" = 1 ] && _fn_role=node
+	if [ -e "$PREFIX/etc/kild/instances/kild.json" ] || find_service kild || find_service kild-agent; then return 0; fi
+	_fn=''
+	for _fn_f in "$PREFIX"/etc/kild/instances/*.json; do
+		[ -f "$_fn_f" ] || continue
+		_fn_is=server
+		grep -q '"node":true' "$_fn_f" && _fn_is=node
+		[ "$_fn_is" = "$_fn_role" ] || continue
+		_fn_f=${_fn_f##*/}
+		_fn="$_fn ${_fn_f%.json}"
+	done
+	# shellcheck disable=SC2086 # list of names
+	set -- $_fn
+	case $# in
+	0) ;;
+	1) keep name NAME "$1" ;;
+	*)
+		_fn=$(for _fn_f in "$@"; do printf '%s, ' "$_fn_f"; done)
+		_fn_c=$(NAME=$1; given data-dir || DATA_DIR=''; set_paths; again_flags)
+		fail host which-name "This machine has more than one Kild: ${_fn%, }" \
+			"Without --name the installer cannot know which one this is about, and it will not guess." \
+			"Name it (--name kild installs one more, with the default name):" "sh install.sh$_fn_c"
+		;;
+	esac
+}
+
+# remember: fill in what was not given. Everything it reads is readable without root.
+remember() {
+	if ! given name && [ "$UNINSTALL" = 0 ]; then find_name; fi
+	MAIN=$NAME
+	[ "$NODE" = 1 ] && MAIN=$NAME-agent
+	find_service "$MAIN" || find_service "$NAME-agent"
+	_rm_prefix='' _rm_data='' _rm_last=''
+	for _rm_w in $(sed -n 's/^ExecStart=//p; s/^exec //p' "$CONF" 2>/dev/null | head -n 1); do
+		case $_rm_w in */usr/local/bin/kild) _rm_prefix=${_rm_w%/usr/local/bin/kild} ;; esac
+		[ "$_rm_last" = --data ] && _rm_data=$_rm_w
+		_rm_last=$_rm_w
+	done
+	keep prefix PREFIX "$_rm_prefix"
+	case $SERVICE in
+	'') ;;
+	*.service) [ "${SERVICE%/*}" = /etc/systemd/system ] || KILD_UNIT_DIR=${KILD_UNIT_DIR:-${SERVICE%/*}} ;;
+	*)
+		KILD_LIB_DIR=${KILD_LIB_DIR:-${CONF%/*}}
+		# The log of runit's services is a service of its own beside them.
+		[ -n "${KILD_LOG_DIR:-}" ] || KILD_LOG_DIR=$(sed -n "s#^[A-Za-z_= -]*\(/.*\)/$NAME\(-agent\)\{0,1\}\(\.log\)\{0,1\}\$#\1#p" "${SERVICE%/run}/log/run" "$SERVICE" 2>/dev/null | head -n 1)
+		if ! given respawn; then
+			_rm_v=$(sed -n 's/^respawn_delay=//p; s/^RESPAWN=//p' "$SERVICE" | head -n 1)
+			case $_rm_v in '' | *[!0-9]*) ;; *) RESPAWN_DELAY=$_rm_v ;; esac
+		fi
+		if ! given stop-wait; then
+			_rm_v=$(sed -n 's#^retry="TERM/\([0-9]*\)/.*#\1#p; s/^STOP_WAIT=//p' "$SERVICE" | head -n 1)
+			case $_rm_v in '' | *[!0-9]*) ;; *) STOP_WAIT=$_rm_v ;; esac
+		fi
+		;;
+	esac
+	# The defaults follow the name and the prefix, so these two come first.
+	given data-dir || DATA_DIR=''
+	given master-key-file || MASTER_KEY_FILE=''
+	set_paths
+	if [ "$NODE" = 0 ] && ! grep -qs '"node":true' "$MARKER"; then
+		[ -n "$_rm_data" ] || _rm_data=$(marker_get dataDir)
+		keep data-dir DATA_DIR "$_rm_data"
+		_rm_v=$(sed -n "s/^User=//p; s/^export USER='\(.*\)'\$/\1/p" "$CONF" 2>/dev/null | head -n 1)
+		[ -n "$_rm_v" ] || _rm_v=$(marker_get user)
+		keep user SVC_USER "$_rm_v"
+		keep master-key-file MASTER_KEY_FILE "$(sed -n 's/^LoadCredential=kild-master-key://p; s/^if \[ -f \(.*\) ]; then$/\1/p' "$CONF" 2>/dev/null | head -n 1)"
+		_rm_v=$(conf_env KILD_PORT)
+		is_port "$_rm_v" || _rm_v=$(marker_get port)
+		is_port "$_rm_v" && keep port PORT "$_rm_v"
+	fi
+	set_paths
+	[ "$UNINSTALL" = 1 ] && return 0
+
+	_rm_v=$(conf_env KILD_UPDATE_BASE_URL)
+	case $_rm_v in
+	file://*) if [ -d "${_rm_v#file://}" ]; then keep base-url BASE_URL "$_rm_v"; fi ;;
+	*) keep base-url BASE_URL "$_rm_v" ;;
+	esac
+	if [ "$VERSION" = latest ] && [ -z "$BINARY" ] && [ -x "$BIN" ]; then
+		case $(version_of "$BIN") in *-nightly*) keep channel CHANNEL nightly ;; *-*) keep channel CHANNEL beta ;; esac
+	fi
+	_rm_v=$(marker_get init)
+	case $_rm_v in
+	none) if ! given init; then keep init INIT none; NO_SYSTEMD=1; fi ;;
+	openrc | runit | sysvinit)
+		[ "$_rm_v" = runit ] && [ -z "${KILD_RUNIT_SVDIR:-}" ] && SV_ACTIVE=$(marker_get svcDir)
+		# A host that changed its init system gets services for the new one.
+		if [ "$(detect_init)" = none ] || [ -e "/run/$MAIN.pid" ]; then keep init INIT "$_rm_v"; fi
+		;;
+	esac
+	_rm_fwd=${KILD_UNIT_DIR:-/etc/systemd/system}/$FWD.service
+	if [ -f "$_rm_fwd" ]; then
+		_rm_last=$IFS IFS='|'
+		# shellcheck disable=SC2046 # four words
+		set -- $(sed -n "s/^ExecStart=.* -c '\([^ ]*\) -C \([^ ]*\) -i \([^ ]*\) .* -C [^ ]* -i \([^ ]*\) -j ACCEPT.*/\1|\2|\3|\4/p" "$_rm_fwd")
+		IFS=$_rm_last
+		if [ $# = 4 ]; then
+			IPT=${KILD_IPTABLES:-$1} FWD_CHAIN=${KILD_DOCKER_CHAIN:-$2} FWD_MATCH=${KILD_BRIDGE_MATCH:-$3} FWD_MESH=${KILD_MESH_MATCH:-$4}
+		fi
+	elif ! given docker-forward && [ "$(marker_get dockerForward)" = false ]; then
+		DOCKER_FWD=0 KEPT="$KEPT --no-docker-forward"
+	fi
+	if [ "$NODE" = 0 ] && ! given no-agent && [ "$_rm_v" != none ] && [ "$(marker_get agent)" = false ] && ! find_service "$AGENT"; then
+		NO_AGENT=1 KEPT="$KEPT --no-agent"
+	fi
+	return 0
+}
+
+# remember_rest: what only root can read, and what it would be wrong to go on without.
+remember_rest() {
+	CUR=keep
+	if [ "$NODE" = 0 ]; then
+		find_service "$NAME" || :
+		_rr_step=$(state_get step)
+		# The launcher reads $NAME.env last, so a port there is the one it listens on.
+		_rr_v=''
+		case $CONF in *.run) _rr_v=$($SUDO sed -n "s/^ *\(export \)\{0,1\}KILD_PORT=[\"']\{0,1\}\([0-9]*\).*/\2/p" "$ETC_DIR/$NAME.env" 2>/dev/null | tail -n 1) ;; esac
+		case ${CONF:+has}:$_rr_step in *: | has:done) ;; *) is_port "$_rr_v" || _rr_v=$(state_get port) ;; esac
+		is_port "$_rr_v" && keep port PORT "$_rr_v"
+		if [ -z "$CONF$(marker_get user)" ] && [ -n "$_rr_step" ]; then
+			_rr_v=$($SUDO stat -L -c %U "$DATA_DIR" 2>/dev/null)
+			case $_rr_v in root | UNKNOWN | -* | *[!a-z0-9_-]*) ;; *) keep user SVC_USER "$_rr_v" ;; esac
+		fi
+		_rr_v=$(sed -n 's/^LoadCredential=kild-master-key://p' "$CONF" 2>/dev/null | head -n 1)
+		if [ -n "$_rr_v" ] && ! $SUDO test -f "$MASTER_KEY_FILE" && ! $SUDO test -f "$DATA_DIR/keys/master.key" && { [ -n "$SUDO" ] || [ "$(id -u)" = 0 ]; }; then
+			fail keep master-key-missing "The master key of this server is gone: $MASTER_KEY_FILE" \
+				"$NAME starts with the key in $_rr_v (LoadCredential in its unit). Without it nothing can read the secrets in its database, and there is none in $DATA_DIR/keys either." \
+				"Put the file back from your backup. If you moved it, say where:" "sh install.sh --master-key-file /path/to/master.key$(same_flags)"
+		fi
+	fi
+	[ -n "$KEPT" ] || return 0
+	info keep "Kept from the install on this machine:$KEPT"
+	case $KEPT in *--no-agent*) detail "Only an option changes it (--agent adds the agent)." ;; *) detail "Only an option changes it." ;; esac
+}
+
 # -------------------------------------------------------------- network ------
 # download URL DEST: curl, wget or a file:// copy. Leaves the HTTP status in
 # $STAGE/dl.code and the tool's message in $STAGE/dl.err.
@@ -1907,7 +2118,7 @@ check_host() {
 		if [ "$_ch_auto" = 0 ]; then
 			fail host systemd-missing "--init systemd was given, but systemd is not running on this host" \
 				"/run/systemd/system is missing or systemctl is not installed, so the units could not be started." \
-				"Let the installer detect the init system (systemd, OpenRC, runit or SysVinit):" "sh install.sh --init auto$(same_flags)"
+				"Let the installer detect the init system (systemd, OpenRC, runit or SysVinit):" "sh install.sh --init auto$(again_flags init)"
 		elif is_wsl; then
 			fail host systemd-missing "systemd is not running in this WSL distro" \
 				"Kild runs as two services of the init system, and WSL starts systemd only when /etc/wsl.conf asks for it." \
@@ -1916,12 +2127,12 @@ check_host() {
 		elif is_container; then
 			fail host systemd-missing "No init system is running (this looks like a container)" \
 				"Kild installs services for systemd, OpenRC, runit or SysVinit; containers usually run none of them." \
-				"Install only the binary and its data directory, then run Kild in the foreground:" "sh install.sh --init none$(same_flags)"
+				"Install only the binary and its data directory, then run Kild in the foreground:" "sh install.sh --init none$(again_flags init)"
 		else
 			fail host systemd-missing "No init system that Kild can install services for was found" \
 				"Kild knows systemd, OpenRC, runit and SysVinit. Here /run/systemd/system and /run/openrc/softlevel are missing and PID 1 is '$(cat /proc/1/comm 2>/dev/null)', so another init (s6, dinit) is in charge." \
 				"If one of the four does run your services, name it. Otherwise install the binary only and supervise 'kild server' and 'kild agent' with your init system:" \
-				"sh install.sh --init openrc$(same_flags)   # or runit, sysvinit" "sh install.sh --init none$(same_flags)"
+				"sh install.sh --init openrc$(again_flags init)   # or runit, sysvinit" "sh install.sh --init none$(again_flags init)"
 		fi
 	fi
 	if [ "$_ch_auto" = 0 ] && [ "$INIT" != none ] && [ "$INIT" != systemd ] && [ "$(detect_init)" != "$INIT" ]; then
@@ -1932,11 +2143,11 @@ check_host() {
 		if [ "$INIT" = runit ]; then
 			fail host init-dir-missing "runit's service directory was not found ($_ch_dir)" \
 				"runsvdir runs the services linked into one directory: /var/service on Void, /run/runit/service on Artix, /etc/service on Debian. None of them exists here." \
-				"Name the directory your runsvdir watches (see it with: ps -o args= -C runsvdir), then rerun:" "KILD_RUNIT_SVDIR=/path/to/service sh install.sh --init runit$(same_flags)"
+				"Name the directory your runsvdir watches (see it with: ps -o args= -C runsvdir), then rerun:" "KILD_RUNIT_SVDIR=/path/to/service sh install.sh --init runit$(again_flags init)"
 		fi
 		fail host init-dir-missing "$(init_label)'s service directory $_ch_dir does not exist" \
 			"$(init_label) keeps its services there, so it does not seem to be installed on this host." \
-			"Let the installer detect the init system, or name the directory it should write to:" "sh install.sh --init auto$(same_flags)" "KILD_UNIT_DIR=/path/to/init.d sh install.sh --init $INIT$(same_flags)"
+			"Let the installer detect the init system, or name the directory it should write to:" "sh install.sh --init auto$(again_flags init)" "KILD_UNIT_DIR=/path/to/init.d sh install.sh --init $INIT$(again_flags init)"
 	fi
 	if [ "$CG" = v1 ]; then
 		warn host "cgroup v2 is not mounted: container limits and metrics will not work"
@@ -1966,7 +2177,7 @@ need_root() {
 		SUDO=''
 		return
 	fi
-	_r_again="curl -fsSL $SCRIPT_URL | sudo sh -s --$(same_flags)"
+	_r_again="curl -fsSL $SCRIPT_URL | sudo sh -s --$(again_flags)"
 	if have sudo; then
 		if sudo -n true 2>/dev/null; then
 			SUDO=sudo
@@ -1981,7 +2192,7 @@ need_root() {
 				return
 			fi
 			fail root sudo-denied "sudo did not grant root" "The password was wrong or $(id -un) is not allowed to use sudo." \
-				"Rerun as root, or ask an admin to add you to the sudo group:" "su -c 'sh install.sh$(same_flags)'" "$_r_again"
+				"Rerun as root, or ask an admin to add you to the sudo group:" "su -c 'sh install.sh$(again_flags)'" "$_r_again"
 		fi
 		fail root sudo-needs-terminal "Not running as root, and sudo needs a password but there is no terminal to ask on" \
 			"The installer writes service files and starts services. sudo -n failed and stdin/tty are not interactive." \
@@ -1994,7 +2205,7 @@ need_root() {
 	fi
 	fail root not-root "Not running as root and sudo is not installed" \
 		"The installer writes service files and starts services, which needs root." \
-		"Rerun as root (su asks for the root password):" "su -c 'sh install.sh$(same_flags)'" "curl -fsSL $SCRIPT_URL | su -c 'sh -s --$(same_flags)'"
+		"Rerun as root (su asks for the root password):" "su -c 'sh install.sh$(again_flags)'" "curl -fsSL $SCRIPT_URL | su -c 'sh -s --$(again_flags)'"
 }
 
 check_deps() {
@@ -2187,13 +2398,13 @@ check_ports() {
 			done
 			_pt_who="another program"
 			[ "$_pt_name" != '?' ] && _pt_who="$_pt_name (pid $_pt_pid)"
-			if [ "$PORT_FROM_USER" = 0 ] && can_prompt && confirm ports "Port $PORT is used by $_pt_who. Use $_pt_free instead?" n; then
+			if ! given port && can_prompt && confirm ports "Port $PORT is used by $_pt_who. Use $_pt_free instead?" n; then
 				PORT=$_pt_free
 				ok ports "Using port $PORT"
 			else
 				fail ports port-in-use "Port $PORT is already used by $_pt_who" \
 					"Kild's dashboard and API listen on one TCP port, and two programs cannot share it." \
-					"Pick a free port (the next free one is $_pt_free), or stop the other program:" "sh install.sh --port $_pt_free$(same_flags)"
+					"Pick a free port (the next free one is $_pt_free), or stop the other program:" "sh install.sh --port $_pt_free$(again_flags port)"
 			fi
 		fi
 	else
@@ -2247,6 +2458,8 @@ check_net() {
 }
 
 # ---------------------------------------------------------- fetch/verify -----
+# older A B: is version A older than B? A prerelease is older than its release (sort: ~ is).
+older() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sed 's/-/~/' | sort -V 2>/dev/null | head -n 1 | sed 's/~/-/')" = "$1" ]; }
 resolve_version() {
 	CUR=fetch
 	[ "$VERSION" != latest ] && return 0
@@ -2281,6 +2494,11 @@ resolve_version() {
 	else
 		download "$BASE_URL/$CHANNEL.txt" "$STAGE/latest.txt" || net_fail fetch "Cannot find the latest kild release" "$BASE_URL/$CHANNEL.txt" $?
 		VERSION=$(head -n 1 "$STAGE/latest.txt" | tr -d ' \r')
+		# A channel takes stable releases too, as the updater does: the last beta is older than its release.
+		if [ "$CHANNEL" != stable ] && download "$BASE_URL/stable.txt" "$STAGE/stable.txt"; then
+			_rv_st=$(head -n 1 "$STAGE/stable.txt" | tr -d ' \r')
+			older "${VERSION#v}" "${_rv_st#v}" && VERSION=$_rv_st
+		fi
 	fi
 	VERSION=${VERSION#v}
 	if [ -z "$VERSION" ]; then
@@ -2431,7 +2649,7 @@ check_runs() {
 		*) _cr_why="'kild version' exited with $_cr_rc: $(printf '%s' "$_cr_out" | head -n 2 | tr '\n' ' ')" ;;
 		esac
 		fail binary binary-broken "The new kild binary does not run" "$_cr_why" \
-			"Use the build for linux/$ARCH (kild_<version>_linux_$ARCH.tar.gz). With noexec /tmp, set TMPDIR to a dir that allows exec:" "TMPDIR=/var/tmp sh install.sh$(same_flags)"
+			"Use the build for linux/$ARCH (kild_<version>_linux_$ARCH.tar.gz). With noexec /tmp, set TMPDIR to a dir that allows exec:" "TMPDIR=/var/tmp sh install.sh$(again_flags)"
 	fi
 }
 
@@ -2597,7 +2815,7 @@ docker_forward() {
 				_df_want=1
 			elif can_prompt; then
 				info docker "Docker sets the firewall's FORWARD policy to DROP, which also drops your Kild containers' internet traffic."
-				confirm docker "Add three rules to $FWD_CHAIN so Kild's bridges get through?" y && _df_want=1
+				if confirm docker "Add three rules to $FWD_CHAIN so Kild's bridges get through?" y; then _df_want=1; else DOCKER_FWD=0; fi
 			else
 				warn docker "Docker's FORWARD policy is DROP: Kild containers will have no internet until Kild's bridges are allowed through"
 				detail "Rerun with the fix (three $FWD_CHAIN rules, kept by $FWD.service), or keep it off with --no-docker-forward:"
@@ -2840,7 +3058,7 @@ units_systemd() {
 		warn units "Agent unit skipped: this kild has no 'agent' command yet (containers need it)"
 		detail "Once a kild with the agent is installed, rerun the installer (or --force) and it adds $AGENT.service."
 	fi
-	[ -f "$MASTER_KEY_FILE" ] && info units "Master key comes from $MASTER_KEY_FILE (LoadCredential)"
+	$SUDO test -f "$MASTER_KEY_FILE" && info units "Master key comes from $MASTER_KEY_FILE (LoadCredential)"
 	if [ "$_upd" = 1 ]; then
 		if run systemctl enable --now --quiet "$UPD.path" 2>/dev/null; then
 			ok units "One-click updates on ($UPD.path)"
@@ -2868,7 +3086,7 @@ units_other() {
 		warn units "Agent service skipped: this kild has no 'agent' command yet (containers need it)"
 		detail "Once a kild with the agent is installed, rerun the installer (or --force) and it adds the $AGENT service."
 	fi
-	[ -f "$MASTER_KEY_FILE" ] && info units "Master key comes from $MASTER_KEY_FILE (the server gets a private copy in /run/$NAME-server)"
+	$SUDO test -f "$MASTER_KEY_FILE" && info units "Master key comes from $MASTER_KEY_FILE (the server gets a private copy in /run/$NAME-server)"
 	if [ "$_upd" = 1 ]; then
 		# The watcher that hands the dashboard's update requests to root.
 		svc_enable "$UPD"
@@ -2984,7 +3202,7 @@ install_flow() {
 	CUR=plan
 	if [ "$_upgrade" = 1 ] && [ "$OLD_VER" != "$NEW_VER" ]; then
 		info plan "Upgrade kild $OLD_VER -> $NEW_VER (database snapshot first, automatic rollback)"
-		if have sort && [ "$(printf '%s\n%s\n' "$OLD_VER" "$NEW_VER" | sort -V 2>/dev/null | head -n 1)" = "$NEW_VER" ]; then
+		if older "$NEW_VER" "$OLD_VER"; then
 			warn plan "This is a downgrade: an older kild may not read a newer database (a snapshot is taken first)"
 		fi
 	elif [ "$_changed_bin" = 1 ] && [ -n "$OLD_VER" ]; then
@@ -3228,6 +3446,7 @@ write_marker() {
 	[ "${_agent:-0}" = 1 ] && _wm_agent=true
 	_wm_more=''
 	[ "$NODE" = 1 ] && _wm_more=',"node":true' # an agent and no server
+	[ "$DOCKER_FWD" = 0 ] && _wm_more="$_wm_more,\"dockerForward\":false" # a no that a rerun keeps
 	case $INIT in
 	openrc | runit | sysvinit)
 		_wm_dir=$UNIT_DIR
@@ -3843,8 +4062,12 @@ uninstall_flow() {
 		confirm remove "Stop and remove $_uf_what? Data in $DATA_DIR stays" n || { info remove "Cancelled; nothing was changed"; exit 0; }
 	fi
 	_ucreated=$(state_get user_created)
+	# The service user can write the state file: the name in it counts only when the data is that user's.
 	_su=$(state_get user)
-	[ -n "$_su" ] && SVC_USER=$_su
+	if [ -n "$_su" ]; then
+		SVC_USER=$_su
+		[ "$($SUDO stat -L -c %U "$DATA_DIR" 2>/dev/null)" = "$_su" ] || _ucreated=0
+	fi
 	SUBUID_RANGE=$(state_get subuid_range)
 	SUBGID_RANGE=$(state_get subgid_range)
 	_found=0
@@ -4233,7 +4456,7 @@ main() {
 	trap 'exit 130' INT TERM HUP
 	STAGE=$(mktemp -d "${TMPDIR:-/tmp}/kild-install.XXXXXX") || {
 		ui_init
-		fail host no-temp "Cannot create a temporary directory in ${TMPDIR:-/tmp}" "It is full, read-only or missing." "Point TMPDIR at a writable directory:" "TMPDIR=/var/tmp sh install.sh$(same_flags)"
+		fail host no-temp "Cannot create a temporary directory in ${TMPDIR:-/tmp}" "It is full, read-only or missing." "Point TMPDIR at a writable directory:" "TMPDIR=/var/tmp sh install.sh$(again_flags)"
 	}
 
 	_mode=install
@@ -4249,6 +4472,7 @@ main() {
 		cli_flow
 		exit 0
 	fi
+	remember
 	if [ "$UNINSTALL" = 1 ]; then
 		need_root
 		uninstall_flow
@@ -4257,6 +4481,7 @@ main() {
 	check_host
 	need_root
 	check_role
+	remember_rest
 	check_deps
 	check_resources
 	if [ "$NODE" = 1 ]; then

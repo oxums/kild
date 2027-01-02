@@ -13,7 +13,7 @@ The installer is one POSIX shell script. It checks the host, downloads and verif
 curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
 ```
 
-Reruns are safe. The same command finishes a half-done run, upgrades to a newer release, or only repairs what is missing.
+Reruns are safe. The same command finishes a half-done run, upgrades to a newer release, or only repairs what is missing. It keeps how you installed Kild: see [Running it again](#running-it-again).
 
 ## Requirements
 
@@ -98,6 +98,7 @@ Every flag has an environment-variable twin; when both are set, the flag wins. R
 | `--master-key-file F` | `KILD_MASTER_KEY_FILE` | `/etc/<name>/master.key` | Master key kept outside the data directory, passed with systemd `LoadCredential` when the file exists (other init systems: a private copy in `/run`) |
 | `--no-start` | `KILD_NO_START` | | Install and enable, but do not start |
 | `--no-agent` | `KILD_NO_AGENT` | | Skip the agent service |
+| `--agent` | `KILD_NO_AGENT=0` | | Add the agent to an install made with `--no-agent` |
 | `--init SYSTEM` | `KILD_INIT` | `auto` | The init system that runs the services: `auto` (detect), `systemd`, `openrc`, `runit`, `sysvinit`, or `none` for the binary and data directory only. See [Other init systems](#other-init-systems) |
 | `--no-systemd` | `KILD_NO_SYSTEMD` | | The same as `--init none` |
 | `--docker-forward` | `KILD_DOCKER_FORWARD=1` | asked | On a Docker host whose `FORWARD` policy is `DROP`, let Kild's bridges through |
@@ -333,6 +334,17 @@ It installs the binary, the data directory and the install marker, writes no ser
 
 The data directory is created for root; if you run the server as another user, give it to that user (`chown -R`). Nothing can restart the server there, so `kild update` refuses and tells you what to do instead: stop both commands, rerun `sh install.sh --init none --force`, start them again.
 
+## Running it again
+
+A rerun changes only what you tell it to. What you leave out stays as it is on this machine: the name, the folders, the port, the user, the master key file, the init system, the release channel, the download address, and whether there is an agent. The installer reads that from the services it wrote, and says what it kept:
+
+```text
+  keep ● Kept from the install on this machine: --data-dir /srv/kild --port 8080
+         Only an option changes it.
+```
+
+To change one of them, name it: `--port 9000`. Changing `--data-dir` does not move your data: stop Kild and move the folder first. With more than one Kild on the machine, say which one with `--name`.
+
 ## Upgrade
 
 Rerun the installer. It installs the newest release on your channel, or the one you name:
@@ -341,7 +353,7 @@ Rerun the installer. It installs the newest release on your channel, or the one 
 curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --version 0.3.0
 ```
 
-Repeat any `--name`, `--prefix` or `--data-dir` you installed with, so it finds the same install.
+It finds the install that is there and [keeps how you set it up](#running-it-again).
 
 What an upgrade does:
 
@@ -423,7 +435,9 @@ Every error prints what happened, why, and how to fix it, with the exact command
 | `missing-deps` | Required commands are missing | Run the package command it prints, for example `sudo apt-get update && sudo apt-get install -y curl coreutils tar gzip` |
 | `low-disk` | Less than 1 GB free for the data directory | Free space (`sudo journalctl --vacuum-size=200M`), use `--data-dir` on a bigger disk, or lower the floor with `KILD_INSTALL_MIN_DISK_MB=512` |
 | `low-memory` | Less than 512 MB of RAM | A bigger machine, or add swap and lower the floor with `KILD_INSTALL_MIN_MEM_MB=256` |
-| `port-in-use` | Port 7680 is taken by another program | `sh install.sh --port <free port>` (it prints the next free one), or stop the other program |
+| `which-name` | The machine has more than one Kild, and none of them has the default name | Say which one: `sh install.sh --name <name>`. `--name kild` installs one more |
+| `master-key-missing` | The server starts with a master key from a file that is not there any more. Going on would leave its secrets unreadable | Put the file back from your backup, or say where it is now: `--master-key-file /path/to/master.key` |
+| `port-in-use` | The port (7680, or the one you chose) is taken by another program | `sh install.sh --port <free port>` (it prints the next free one), or stop the other program |
 | `network-unreachable` | The release server cannot be reached: DNS, refused, timeout or TLS | Behind a proxy: `export HTTPS_PROXY=http://proxy.example:3128` and rerun. Firewall: allow the host on port 443. TLS errors: check CA certificates and the clock. Offline: `--binary` |
 | `release-not-found` | 404: that version was never released for your architecture, or the base URL is wrong | Pick a version from the releases page: `sh install.sh --version <version>` |
 | `download-refused` | HTTP 403 or 429 from the server or a proxy | Retry later, check the proxy, or install offline with `--binary` |

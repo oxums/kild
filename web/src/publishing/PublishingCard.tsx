@@ -889,7 +889,7 @@ function SandboxRow({ v, value, onChange, admin, focused }: { v: PublishingView;
 /** Move generated domains to the default's base: a dry-run diff first, then staging in each environment's draft. */
 function MoveDialog({ open, onOpenChange, chain, base, onStaged }: { open: boolean; onOpenChange(o: boolean): void; chain: { projectId?: string; environmentId?: string }; base: string; onStaged(): void }) {
   const body = { ...(chain.environmentId ? { environmentId: chain.environmentId } : { projectId: chain.projectId }) };
-  const dry = useQuery({ queryKey: ["publishing", "migrate", body], queryFn: () => publishingApi.migrate({ ...body, dryRun: true }), enabled: open && !!(chain.environmentId || chain.projectId), staleTime: 0, gcTime: 0, retry: false });
+  const dry = useQuery({ queryKey: ["publishing", "migrate", body], queryFn: () => publishingApi.migrate({ ...body, dryRun: true }), enabled: open && !!(chain.environmentId || chain.projectId), staleTime: 0, gcTime: 0, retry: false, meta: { asks: true } });
   const spring = useSpring("bouncy");
   const moveStagger = useSetting("ui.publishing.check_stagger");
   const n = dry.data?.changes.length ?? 0;

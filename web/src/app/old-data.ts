@@ -25,7 +25,7 @@ const LOST = [401, 403, 404, 410];
 const loaded = new WeakMap<AnyQuery, number>(); // dataUpdatedAt also moves with every live event
 const old = new Map<object, Kept>();
 const listeners = new Set<() => void>();
-let shown: Old | null = null;
+let shown: (Old & { /** When that was found. */ at: number }) | null = null;
 
 /** Is this failure only about now, so that what was loaded before still holds? 501: this server cannot do it at all. */
 export const passing = (e: unknown) => retryable(e) && !(e instanceof ApiError && e.status === 501);
@@ -35,21 +35,24 @@ function look() {
   const since = Math.min(...seen.map((o) => o.since));
   const error = seen.at(-1)?.error;
   if (seen.length ? shown?.since === since && shown.error === error : !shown) return;
-  shown = seen.length ? { since, error } : null;
+  shown = seen.length ? { since, error, at: Date.now() } : null;
   listeners.forEach((f) => f());
 }
 
 export const queryCache = new QueryCache({
   onSuccess(_, q) {
+    if (q.state.fetchMeta?.fetchMore) return; // one more page of a list makes what is above it no newer
     loaded.set(q, Date.now());
     if (old.delete(q)) look();
   },
   onError(error, q) {
     // One more page of a list: its end says so, and what is above it is not old.
-    if (q.state.data === undefined || q.state.fetchMeta?.fetchMore) return;
+    if (q.state.fetchMeta?.fetchMore) return;
     const { status } = error instanceof ApiError ? error : { status: 0 };
     const was = old.delete(q); // in again as the last one: that is the reason the note gives
-    if (LOST.includes(status)) q.setState({ data: undefined, dataUpdatedAt: 0 });
+    if (q.state.data === undefined) {
+      if (!was) return; // else it was reset (Reload): its error page is there now, and nothing old
+    } else if (LOST.includes(status)) q.setState({ data: undefined, dataUpdatedAt: 0 });
     else if (passing(error) && !q.meta?.asks) {
       q.setState({ status: "success", error: null });
       old.set(q, { since: loaded.get(q) ?? q.state.dataUpdatedAt, error, seen: () => q.isActive(), again: () => q.fetch() });

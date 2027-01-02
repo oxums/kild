@@ -30,7 +30,7 @@ export function ReconnectPill() {
   const [hidden, setHidden] = useState(false); // until the page is fresh again
   if (hidden && !old) setHidden(false);
   const shown = link ?? (old && !hidden ? "old" : null);
-  const from = old && `This is from ${clock(new Date(old.since).toISOString(), Date.now())}.`;
+  const from = old && `This is from ${clock(new Date(old.since).toISOString(), old.at)}.`;
   const every = useSetting("ui.live.refresh_retry");
   const isOld = !!old;
   const wasShown = useRef(false);
@@ -136,7 +136,7 @@ export function ReconnectPill() {
               </motion.span>
             </AnimatePresence>
             {shown !== "connected" && (
-              <Button size="xs" variant="ghost" onClick={again} className="rounded-full bg-tint/[0.06] px-2.5 text-fg">
+              <Button size="xs" variant="ghost" onClick={() => (link ? void again() : again())} className="rounded-full bg-tint/[0.06] px-2.5 text-fg">
                 {shown === "old" ? "Try again" : "Retry now"}
               </Button>
             )}

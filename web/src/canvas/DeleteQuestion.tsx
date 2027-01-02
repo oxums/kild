@@ -15,7 +15,9 @@ import { bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { queuesApi } from "@/queues/api";
 import { compact, span } from "@/queues/logic";
+import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
+import { toast } from "@/ui/toast";
 import { volumeIn } from "./attach";
 import type { DependentRow } from "./dependents";
 import { NodeIcon } from "./NodeIcon";
@@ -103,13 +105,38 @@ function Dependents({ rows }: { rows: DependentRow[] }) {
   );
 }
 
-/** Asks what there is to ask before these are deleted. True at once when there is nothing. */
+const asking = new Set<string>();
+
+/** Asks what there is to ask before these are deleted. True at once when there is nothing, and false while the same is asked already: Delete was pressed twice. */
 export async function confirmDelete(envId: ID, ids: ID[], dependents: DependentRow[] = []): Promise<boolean> {
+  const key = ids.toSorted().join();
+  if (asking.has(key)) return false;
+  asking.add(key);
+  try {
+    return await ask(envId, ids, dependents);
+  } finally {
+    asking.delete(key);
+  }
+}
+
+/** Says that the server is asked, once that takes a while. */
+async function reading<T>(p: Promise<T>, what: string): Promise<T> {
+  let id: string | undefined;
+  const t = setTimeout(() => (id = toast({ title: `Reading what ${what}…`, duration: Infinity })), getSetting("ui.feedback.spinner_delay"));
+  return p.finally(() => {
+    clearTimeout(t);
+    if (id) toast.dismiss(id);
+  });
+}
+
+async function ask(envId: ID, ids: ID[], dependents: DependentRow[]): Promise<boolean> {
   const v = queryClient.getQueryData<EnvironmentView>(qk.env(envId));
   const created = new Set(v?.changeset?.changes.filter((c) => c.op === "create").map((c) => c.resourceId));
   const fresh = ids.filter((id) => created.has(id));
   const known = new Map(v?.resources.map((r) => [r.id, r]));
-  const holds = (await Promise.all(ids.flatMap((id) => (created.has(id) || !known.has(id) ? [] : held(known.get(id)!))))).filter((h) => h !== null);
+  const holds = (
+    await reading(Promise.all(ids.flatMap((id) => (created.has(id) || !known.has(id) ? [] : held(known.get(id)!)))), ids.length === 1 ? `${known.get(ids[0]!)?.name} holds` : "they hold")
+  ).filter((h) => h !== null);
   if (!dependents.length && !holds.length && !fresh.length) return true;
 
   const nameOf = (id: ID) => known.get(id)?.name ?? volumeIn(v, id)?.volume.name ?? id;

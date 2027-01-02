@@ -117,7 +117,10 @@ func (s *Server) registerBulk() {
 					case "delete":
 						ch := &changeIn{ID: e.ID}
 						ch.Body.Op, ch.Body.ResourceID, ch.Body.RemoveDependencies = "delete", id, in.Body.RemoveDependencies
-						out.Changeset, err = s.stage(ctx, p, e, ch)
+						var cs *ChangesetView
+						if cs, err = s.stage(ctx, p, e, ch); err == nil {
+							out.Changeset = cs // a later one that fails takes nothing from the answer
+						}
 					}
 					if err != nil {
 						res.Code, res.Message = bulkErr(s.fail(err))

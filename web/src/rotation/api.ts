@@ -182,7 +182,7 @@ export function useRun(id: string | undefined, initial?: RunView) {
 }
 
 export function usePlan(s: SecretRef, rotator: string | undefined, enabled: boolean) {
-  return useQuery({ queryKey: rotationKey.plan(s, rotator ?? ""), queryFn: () => rotationApi.plan(s, rotator), enabled, placeholderData: keepPreviousData });
+  return useQuery({ queryKey: rotationKey.plan(s, rotator ?? ""), queryFn: () => rotationApi.plan(s, rotator), enabled, placeholderData: keepPreviousData, meta: { asks: true } });
 }
 
 export function useRuns(s: SecretRef, enabled = true) {

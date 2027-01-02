@@ -73,6 +73,7 @@ export function MoveDialog({ envId, id, view: first, to: asked, open, onClose }:
     retry: false,
     staleTime: 0,
     gcTime: 0,
+    meta: { asks: true },
     // The last answer to the same question stays until the new one is here: its button must not vanish under the pointer.
     placeholderData: (last, was) => (about.every((k, i) => was?.queryKey[i] === k) ? last : undefined),
   });

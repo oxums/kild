@@ -17,7 +17,7 @@ The stack is listed in [02-tech-stack.md](02-tech-stack.md). This file covers ho
 
 The client keeps server data in the query cache. One event stream delivers ordered patches (`seq`, `kind`, `id`, `patch`) that are applied to the cache directly. Mutations are optimistic with rollback. On reconnect the client resumes from its last sequence number; if the gap is too old it refetches.
 
-A refresh that fails keeps what is on the page (D510). One pill at the bottom says "Couldn't refresh. This is from 14:32.", with Try again, and goes by itself. Only the first load, a page nobody may see any more and a thing that is gone show an error in place of the content. A screen needs nothing for that: `web/src/app/old-data.ts` does it for every query. Set `meta: { asks: true }` on a query whose failure decides something, such as a test button, the plan of a restore or the time an undo has left: otherwise the screen takes the old answer for a new one.
+A refresh that fails keeps what is on the page (D510). One pill at the bottom says "Couldn't refresh. This is from 14:32.", with Try again, and goes by itself. Only the first load, a page nobody may see any more and a thing that is gone show an error in place of the content. A screen needs nothing for that: `web/src/app/old-data.ts` does it for every query. Set `meta: { asks: true }` on a query whose failure decides something, such as a test button, what a restore, a sync or an upgrade would do, or the time an undo has left: otherwise the screen takes the old answer for a new one.
 
 This is the same idea as a sync engine without requiring one, and it works with either system database.
 

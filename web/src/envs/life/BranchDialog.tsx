@@ -50,6 +50,7 @@ export function BranchDialog({
     queryFn: () => lifeApi.branchPlan(envId, from),
     enabled: open && !!from,
     staleTime: 0,
+    meta: { asks: true },
   });
   const [skip, setSkip] = useState<Set<string>>(new Set());
   const [typed, setTyped] = useState("");

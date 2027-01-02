@@ -182,7 +182,7 @@ export function TreeView<T>(props: FileTreeProps<T>) {
       if (ctrl.signal.aborted) return;
       // A reload that fails keeps what is there, and the page says from when it is.
       const last = loads.current.get(dir);
-      if (last && passing(e)) return oldData.keep(last, { ...last, error: e }, () => loadDir(dir));
+      if (last && passing(e)) return oldData.keep(last, { ...last, error: e }, async () => void (inflight.current.has(dir) || (await loadDir(dir))));
       if (dir === "") {
         for (const k of [...children.current.keys()]) forget(k);
         setRoot({ state: "error", error: e });

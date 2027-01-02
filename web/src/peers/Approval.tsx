@@ -22,7 +22,7 @@ export type Started = "asking" | "yes" | "no" | "elsewhere" | "unknown";
 export function useStarted(d?: DeviceRequest): Started {
   const elsewhere = !!d?.peerOrigin && d.peerAddress !== location.origin;
   const on = !!d?.peerOrigin && !elsewhere && d.state === "pending";
-  const q = useQuery({ queryKey: ["peers-started", d?.peerOrigin, d?.userCode], queryFn: () => remoteApi.started(d!.peerOrigin!, d!.userCode), enabled: on, retry: false });
+  const q = useQuery({ queryKey: ["peers-started", d?.peerOrigin, d?.userCode], queryFn: () => remoteApi.started(d!.peerOrigin!, d!.userCode), enabled: on, retry: false, meta: { asks: true } });
   if (elsewhere) return "elsewhere";
   if (!on) return "yes";
   return q.isError ? "unknown" : q.isPending ? "asking" : q.data ? "yes" : "no";

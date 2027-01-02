@@ -101,6 +101,7 @@ export function UpgradeSheet({ envId, id, image: asked, open, onClose }: { envId
     enabled: open && stage === "plan" && validImage(image),
     retry: false,
     gcTime: 0,
+    meta: { asks: true },
     // Another method, same image: what was found stays on screen meanwhile. Another image: it says nothing about that one.
     placeholderData: (prev, old) => (old?.queryKey[4] === image ? prev : undefined),
   });

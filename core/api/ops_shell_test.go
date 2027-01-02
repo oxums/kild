@@ -314,3 +314,50 @@ func TestBulkThroughAPI(t *testing.T) {
 		t.Fatalf("delete %+v", o)
 	}
 }
+
+// A bulk delete takes what was never deployed from your own draft at once, leaves another person's draft alone, and one
+// that fails does not hide that the others are staged: the dashboard tells staged from gone by the changeset.
+func TestBulkDeleteTakesWhatWasNeverDeployed(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	p := owner.project("bulk")
+	base := "/v1/environments/" + p.Environment.ID
+	kept, _ := owner.stageService(p.Environment.ID, "kept")
+	twice, _ := owner.stageService(p.Environment.ID, "twice")
+	owner.ok("POST", base+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	owner.ok("POST", base+"/changeset/changes", map[string]any{"op": "delete", "resourceId": twice}, nil)
+	fresh, _ := owner.stageService(p.Environment.ID, "fresh")
+
+	other := h.user(owner, "other@example.com", "user")
+	var who struct{ User struct{ ID string } }
+	other.ok("GET", "/v1/session", nil, &who)
+	owner.ok("PUT", "/v1/workspaces/"+p.Project.WorkspaceID+"/members/"+who.User.ID, map[string]any{"role": "member"}, nil)
+	theirs, _ := other.stageService(p.Environment.ID, "theirs")
+
+	var o struct {
+		Results []struct {
+			ResourceID string
+			OK         bool
+		}
+		Changeset changeset
+	}
+	owner.ok("POST", base+"/bulk", map[string]any{"action": "delete", "resourceIds": []string{kept, fresh, theirs, twice}, "confirm": true}, &o)
+	for _, r := range o.Results {
+		if want := r.ResourceID == kept || r.ResourceID == fresh; r.OK != want {
+			t.Errorf("%s: ok is %v: %+v", r.ResourceID, r.OK, o.Results)
+		}
+	}
+	left := map[string]string{}
+	for _, c := range o.Changeset.Changes {
+		left[c.ResourceID] = c.Op
+	}
+	if len(left) != 2 || left[kept] != "delete" || left[twice] != "delete" {
+		t.Errorf("the draft after it: %+v", o.Changeset.Changes)
+	}
+	var cs changeset
+	other.ok("GET", base+"/changeset", nil, &cs)
+	if len(cs.Changes) != 1 || cs.Changes[0].ResourceID != theirs {
+		t.Errorf("the other person's draft: %+v", cs.Changes)
+	}
+}

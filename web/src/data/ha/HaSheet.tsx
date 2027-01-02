@@ -54,6 +54,7 @@ export function HaSheet({ envId, id, open, onClose }: Target & { open: boolean; 
     retry: false,
     staleTime: 0,
     gcTime: 0,
+    meta: { asks: true },
   });
   const p = plan.data ?? undefined;
   const no = cannotArrange(s);

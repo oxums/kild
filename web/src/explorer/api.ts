@@ -52,10 +52,10 @@ export interface ResultGraph {
 export const problemText = (d: Diagnostic) => [d.message, d.fix].filter(Boolean).join(". ");
 
 /** The query cannot run: its diagnostics say where, why and how to fix it. */
-export class QueryError extends Error {
+export class QueryError extends ApiError {
   readonly diagnostics: Diagnostic[];
   constructor(message: string, diagnostics: Diagnostic[]) {
-    super(message);
+    super(400, message);
     this.diagnostics = diagnostics;
   }
 }

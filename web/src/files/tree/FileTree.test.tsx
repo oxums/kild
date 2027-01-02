@@ -1,6 +1,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/api/api";
+import { oldData } from "@/app/old-data";
 import { FileTree, type TreeHandle, type TreeItem } from "./FileTree";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -67,6 +69,33 @@ describe("FileTree (mounted in jsdom)", { timeout: 20_000 }, () => {
     await act(async () => retry());
     await until(() => load.mock.calls.length === 2 && !el.textContent?.includes("nope"));
     expect(el.textContent).not.toContain("nope");
+    act(() => root.unmount());
+  });
+
+  it("keeps the files when they cannot be read again, and not without the right to see them", async () => {
+    let answer = async () => [item("a.txt")];
+    const seen: string[][] = [];
+    const handle: { current: TreeHandle | null } = { current: null };
+    const el = document.createElement("div");
+    await ready;
+    const root = createRoot(el);
+    await act(async () => root.render(<FileTree<number> load={() => answer()} handleRef={handle} onVisibleChange={(v) => seen.push(v.map((i) => i.path))} renderError={(e) => <span>{(e as Error).message}</span>} />));
+    await until(() => seen.length > 0);
+    answer = () => Promise.reject(new ApiError(503, "busy"));
+    await act(async () => void (await handle.current!.reload()));
+    expect(el.textContent).not.toContain("busy");
+    expect(oldData.get()?.error).toMatchObject({ status: 503 });
+    answer = async () => [item("b.txt")];
+    await act(async () => void (await oldData.retry()));
+    expect(seen.at(-1)).toEqual(["b.txt"]);
+    expect(oldData.get()).toBeNull();
+
+    answer = () => Promise.reject(new ApiError(503, "busy"));
+    await act(async () => void (await handle.current!.reload()));
+    answer = () => Promise.reject(new ApiError(403, "not yours"));
+    await act(async () => void (await handle.current!.reload()));
+    expect(el.textContent).toContain("not yours");
+    expect(oldData.get()).toBeNull();
     act(() => root.unmount());
   });
 });

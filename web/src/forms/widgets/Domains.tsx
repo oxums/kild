@@ -798,6 +798,7 @@ function DomainRow({
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
+    meta: { asks: true },
   });
   const pending = !d.host;
   // TCP/UDP: the server's state (D98). "idle": no running deployment has the port.

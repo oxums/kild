@@ -28,7 +28,7 @@ export function SyncDialog({ envId, from: initialFrom, open, onClose }: { envId:
   const [shared, setShared] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const qc = useQueryClient();
-  const preview = useQuery({ queryKey: ["env-sync", envId, from], queryFn: () => envsApi.syncPreview(envId, from), enabled: open && !!from, staleTime: 0 });
+  const preview = useQuery({ queryKey: ["env-sync", envId, from], queryFn: () => envsApi.syncPreview(envId, from), enabled: open && !!from, staleTime: 0, meta: { asks: true } });
   const diff = preview.data?.diff;
   const rows = diff?.resources ?? [];
   const unpicked = off ?? new Set(rows.filter((r) => r.change === "removed").map((r) => r.id));

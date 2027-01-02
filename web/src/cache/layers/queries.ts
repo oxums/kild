@@ -57,13 +57,13 @@ export function useSettled<T>(v: T): T {
 /** What a clean-up would do. Never from the cache of an earlier visit: its token may be spent. */
 export function useCleanupPreview(sel: Selection, enabled = true) {
   const settled = useSettled(sel);
-  const q = useQuery({ queryKey: ["layers", "preview", settled], queryFn: () => layersApi.preview(settled), enabled, placeholderData: keepPreviousData, staleTime: 60_000, gcTime: 0, retry: false });
+  const q = useQuery({ queryKey: ["layers", "preview", settled], queryFn: () => layersApi.preview(settled), enabled, placeholderData: keepPreviousData, staleTime: 60_000, gcTime: 0, retry: false, meta: { asks: true } });
   return { ...q, fresh: !q.isPlaceholderData && !q.isFetching && JSON.stringify(settled) === JSON.stringify(sel) };
 }
 
 export function useRulesEffect(change: RulesChange, enabled: boolean) {
   const settled = useSettled(change);
-  const q = useQuery({ queryKey: ["layers", "effect", settled], queryFn: () => layersApi.previewRules(settled), enabled, placeholderData: keepPreviousData, gcTime: 0, retry: false });
+  const q = useQuery({ queryKey: ["layers", "effect", settled], queryFn: () => layersApi.previewRules(settled), enabled, placeholderData: keepPreviousData, gcTime: 0, retry: false, meta: { asks: true } });
   return { ...q, fresh: !q.isPlaceholderData && !q.isFetching && JSON.stringify(settled) === JSON.stringify(change) };
 }
 

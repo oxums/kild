@@ -680,11 +680,17 @@ func stillThere(ch ssh.Channel, wait time.Duration) bool {
 	}()
 	select {
 	case err := <-answer:
-		return err == nil
+		if err == nil { // an ssh that was killed behind a shared connection: its master ends the input, answers, and closes the channel only then
+			time.Sleep(min(wait, closeFollows))
+		}
+		return err == nil // once the channel has closed, left has cancelled the command, and no end of input reaches it
 	case <-time.After(wait):
 		return true
 	}
 }
+
+// closeFollows is how long after the end of the input a channel may still close because its client was killed.
+const closeFollows = 50 * time.Millisecond
 
 func (e *execStream) resize(cols, rows uint32) {
 	if cols == 0 || rows == 0 || cols > 1000 || rows > 1000 {

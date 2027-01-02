@@ -94,7 +94,7 @@ function Card({ v, at, here, used, where, focused }: { v: BuildListsView; at: At
           items={[...(here.scope === "instance" ? [] : [{ value: "", label: `${ABOVE[here.scope] ?? "Inherited"}: ${name(v.inheritedId)}` }]), ...v.items.map((l) => ({ value: l.id, label: l.name }))]}
         />
       </div>
-      <WhereLine where={where.data} error={where.error} busy={where.isPlaceholderData} className="mx-4 mb-2" />
+      <WhereLine where={where.data} error={where.error} busy={where.isPlaceholderData} className="mx-4 my-2" />
       <ul aria-label="Build lists" className="flex flex-col py-1">
         <AnimatePresence initial={false}>
           {v.items.map((l) => (
@@ -158,14 +158,14 @@ function Row({ l, v, inherited, denied, onUse, onEdit, onCopy }: { l: BuildListV
             {l.default && <Pill accent>Used here</Pill>}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-2xs leading-4 text-fg-subtle">
-            {l.everyMachine ? <span>Every machine</span> : l.pool.map((id) => <Machine key={id} m={machineOf(v.machines, id)} />)}
+            {l.everyMachine ? <span className={l.fallbacks.length ? undefined : DOT}>Every machine</span> : l.pool.map((id) => <Machine key={id} m={machineOf(v.machines, id)} />)}
             {l.fallbacks.map((id) => (
               <span key={id} className="inline-flex items-center gap-1.5">
                 <ArrowRight size={10} aria-hidden /> <span className="sr-only">then</span>
                 <Machine m={machineOf(v.machines, id)} />
               </span>
             ))}
-            <span>{strategyTitle(l.strategy)}</span>
+            <span className={DOT}>{strategyTitle(l.strategy)}</span>
             {uses && (
               <button type="button" disabled={!l.uses.length} aria-expanded={open} onClick={() => setOpen((o) => !o)} className="k-ring inline-flex items-center gap-0.5 rounded-xs transition-[color,scale] duration-150 ease-out hover:not-disabled:text-fg active:not-disabled:scale-[0.97]">
                 {uses}
@@ -199,6 +199,9 @@ function Row({ l, v, inherited, denied, onUse, onEdit, onCopy }: { l: BuildListV
     </div>
   );
 }
+
+/** A dot after it, unless it is the last one of its line of facts. */
+const DOT = "not-last:after:ml-1.5 not-last:after:content-['·']";
 
 const Pill = ({ children, accent }: { children: string; accent?: boolean }) => (
   <span className={cn("max-w-40 shrink-0 truncate rounded-full px-1.5 text-2xs leading-4", accent ? "bg-accent/14 font-medium text-accent" : "bg-tint/[0.07] text-fg-muted")} title={children}>

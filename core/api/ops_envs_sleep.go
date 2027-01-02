@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -118,7 +119,8 @@ func (s *Server) registerEnvsSleep() {
 				if err := tx.Emit(activity.Event(ctx, e.ProjectID, activity.Entry{Kind: "environment.sleep_schedule", EnvironmentID: e.ID, Text: text})); err != nil {
 					return err
 				}
-				_, err = jobs.Enqueue(ctx, tx, s.cfg, jobEnvSleepNow, envArgs{EnvironmentID: e.ID}, jobs.UniqueKey("envs:sleep:"+e.ID), jobs.MaxAttempts(3))
+				// No unique key: a job that runs has read the schedule as it was, and with one this edit would get none of its own.
+				_, err = jobs.Enqueue(ctx, tx, s.cfg, jobEnvSleepNow, envArgs{EnvironmentID: e.ID}, jobs.MaxAttempts(3))
 				return err
 			})
 			if err != nil {
@@ -300,6 +302,10 @@ func (s *Server) envSleepNowJob(ctx context.Context, job *domain.Job) error {
 			return errors.New(joinFailures(failed))
 		}
 	}
+	l, _ := s.sleepTurns.LoadOrStore(e.ID, &sync.Mutex{})
+	turn := l.(*sync.Mutex) // the edit before this one goes first: only then is it known what it put to sleep
+	_ = jobs.Aside(ctx, func() error { turn.Lock(); return nil })
+	defer turn.Unlock()
 	return s.reconcileSleep(ctx, time.Now(), e.ID)
 }
 

@@ -17,7 +17,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Boxes, Clock, KeyRound, Laptop, Lock, MoreHorizontal, Plus, TriangleAlert, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, type KeyboardEvent } from "react";
 import { projectsQuery, sessionQuery } from "@/api/queries";
 import { setAppContext } from "@/app/context";
 import { devboxesRoute } from "@/app/router";
@@ -66,6 +66,8 @@ export function DevboxesRoute() {
       prebuilds={!!search.prebuilds}
       git={!!search.git}
       gitHost={search.gitHost}
+      who={search.who}
+      onWho={(who) => set({ who })}
       onSelect={(box, pane) => set({ box, pane })}
       onCreating={(o) => set({ new: o || undefined })}
       onPrebuilds={(o) => set({ prebuilds: o || undefined })}
@@ -88,6 +90,8 @@ function DevboxesPage(p: {
   prebuilds: boolean;
   git: boolean;
   gitHost?: string;
+  who?: "mine" | "all";
+  onWho(who: "mine" | "all"): void;
   onSelect(id: string | undefined, pane?: Pane): void;
   onCreating(o: boolean): void;
   onPrebuilds(o: boolean): void;
@@ -97,7 +101,8 @@ function DevboxesPage(p: {
   useGitCredentialsLive();
   const list = useDevboxes(p.projectId);
   const me = useMe(list.data?.canManage);
-  const [who, setWho] = useState<"mine" | "all">(useSetting("ui.devboxes.owner_filter"));
+  const usual = useSetting("ui.devboxes.owner_filter");
+  const who = p.who ?? usual;
   const project = useQuery({ ...projectsQuery, select: (d) => d.projects.find((x) => x.id === p.projectId) }).data;
   const all = list.data?.items ?? [];
   const items = who === "mine" ? all.filter((b) => b.ownerId === me.id) : all;
@@ -117,7 +122,7 @@ function DevboxesPage(p: {
             size="sm"
             aria-label="Whose dev boxes"
             value={who}
-            onChange={setWho}
+            onChange={p.onWho}
             items={[
               { value: "mine", label: "Mine", icon: UserRound },
               { value: "all", label: "Everyone", icon: Boxes },
@@ -167,7 +172,7 @@ function DevboxesPage(p: {
           action={
             <div className="flex gap-2">
               {who === "mine" && all.length > 0 && (
-                <Button size="sm" onClick={() => setWho("all")}>
+                <Button size="sm" onClick={() => p.onWho("all")}>
                   Show everyone's
                 </Button>
               )}

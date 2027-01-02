@@ -10,7 +10,7 @@ import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 Everything Kild runs on top of (container runtimes, DNS providers, storage, ways out to the internet) is a **component**: a program that Kild starts and talks to over a socket. You can write your own in Rust, Python, TypeScript or Go. The SDK of each language does the parts that are the same for all of them: starting, the token, checking the settings, health, logs and stopping. You write what the component is and the calls of its kind.
 
 <Aside type="caution">
-The contracts are not frozen yet: a component you write today may need a small change after a Kild update. The SDKs are not on crates.io, PyPI and npm yet: the Rust and Python projects below fetch theirs from Kild's repository, and in TypeScript you work inside a copy of it.
+The contracts are not frozen yet: a component you write today may need a small change after a Kild update.
 </Aside>
 
 ## Start
@@ -25,8 +25,8 @@ And the tools of your language:
 | Language | Tools |
 |---|---|
 | Rust | [Rust](https://rustup.rs). On Windows its installer also asks for the C++ build tools of Visual Studio |
-| Python | [uv](https://docs.astral.sh/uv/) and [git](https://git-scm.com/downloads) |
-| TypeScript | [Node.js](https://nodejs.org) 22.18 or newer, git, and [Bun](https://bun.sh) to pack it |
+| Python | [uv](https://docs.astral.sh/uv/) |
+| TypeScript | [Node.js](https://nodejs.org) 22.18 or newer, and [Bun](https://bun.sh) to pack it |
 | Go | [Go](https://go.dev/dl/) 1.26 or newer |
 
 On Windows, `pack.sh` runs in Git Bash, which comes with [Git for Windows](https://git-scm.com/downloads). Everything else works in any terminal.
@@ -54,17 +54,21 @@ kild conformance uv run main.py
 </TabItem>
 <TabItem label="TypeScript">
 
-There is no project to generate. Work in the SDK's own folder and start from a copy of [`hello.ts`](https://github.com/oxums/kild/blob/master/sdk/ts/example/hello.ts):
+There is no project to generate. Make a folder with the SDK in it:
 
 ```sh
-git clone --depth 1 https://github.com/oxums/kild
-cd kild/sdk/ts
-npm install
-cp example/hello.ts example/my-proxy.ts
-kild conformance node example/my-proxy.ts
+mkdir my-proxy
+cd my-proxy
+npm init -y
+npm pkg set type=module
+npm install @kild/component-sdk
 ```
 
-Keep your file in that folder: `@kild/component-sdk` is not on npm, so the import works only there.
+Save [`hello.ts`](https://raw.githubusercontent.com/oxums/kild/master/sdk/ts/example/hello.ts) there as `my-proxy.ts`, then:
+
+```sh
+kild conformance node my-proxy.ts
+```
 
 </TabItem>
 <TabItem label="Go">
@@ -73,7 +77,7 @@ There is no project to generate: a component is one `main.go`. Save the one [bel
 
 ```sh
 go mod init my-proxy
-go get github.com/oxums/kild/sdk/go
+go get github.com/oxums/kild/sdk/go@master
 go build -o my-proxy .        # on Windows: -o my-proxy.exe
 kild conformance ./my-proxy   # on Windows: ./my-proxy.exe
 ```
@@ -350,8 +354,8 @@ Build one program for each system you support, and put them in a folder with a `
 <TabItem label="TypeScript">
 
 ```sh
-bun build --compile --target=bun-linux-x64 example/my-proxy.ts --outfile pkg/bin/my-proxy-linux-amd64
-bun build --compile --target=bun-linux-arm64 example/my-proxy.ts --outfile pkg/bin/my-proxy-linux-arm64
+bun build --compile --target=bun-linux-x64 my-proxy.ts --outfile pkg/bin/my-proxy-linux-amd64
+bun build --compile --target=bun-linux-arm64 my-proxy.ts --outfile pkg/bin/my-proxy-linux-arm64
 ```
 
 For a server on Alpine Linux, use `bun-linux-x64-musl` and `bun-linux-arm64-musl`.
@@ -450,10 +454,9 @@ Find the text you see. "…" stands for a part that is different every time.
 | `"…" cannot be a component's name` | Use lower-case letters, digits and single dashes, up to 40, with a letter first: `my-proxy` |
 | `… already exists and is not empty` | A new project never mixes with other files. Choose another name, or remove the folder |
 | `Cannot write to …`, or `The project in … could not be written` | You may not write there, or the disk is full. Go to a folder of your own. If the project's folder is there now, remove it first: it is not complete |
-| `cargo is not installed`, `uv is not installed` or `git is not installed` | The project is written, but the next commands need that program. Install it from the address in the message and open a new terminal |
-| uv: `Git executable not found` | uv fetches the SDK with git. Install [git](https://git-scm.com/downloads) and open a new terminal |
+| `cargo is not installed` or `uv is not installed` | The project is written, but the next commands need that program. Install it from the address in the message and open a new terminal |
 | Cargo: `linker 'link.exe' not found`, or `linker 'cc' not found` | Rust needs a linker for your own system. Windows: install the Visual Studio Build Tools with "Desktop development with C++". Debian and Ubuntu: `sudo apt install build-essential`. macOS: `xcode-select --install` |
-| `Cannot find package '@kild/component-sdk'` | Your TypeScript file is outside `sdk/ts`. Move it to `sdk/ts/example` |
+| `Cannot find package '@kild/component-sdk'` | The SDK is not installed in this folder. Run `npm install @kild/component-sdk` in it |
 | `ERR_UNKNOWN_FILE_EXTENSION` for a `.ts` file | Node.js is older than 22.18. Update it |
 
 ### The conformance suite
@@ -462,7 +465,7 @@ Find the text you see. "…" stands for a part that is different every time.
 |---|---|
 | `There is no component "…"` | The path is wrong, or the component is not built yet. Build it first (`cargo build`, `uv sync`, `go build`). On Windows a program ends in `.exe` |
 | `… did not start as a Kild component` | The reason follows. Find it under [Start of the component](#start-of-the-component) |
-| "It is a script, so give the command that runs it" | Name the program too: `kild conformance uv run main.py`, `kild conformance node example/my-proxy.ts` |
+| "It is a script, so give the command that runs it" | Name the program too: `kild conformance uv run main.py`, `kild conformance node my-proxy.ts` |
 | `unknown flag` or `unknown shorthand flag` for a flag of your own command | `kild` took the flag for one of its own. Put `--` before the command: `kild conformance -- python3 -m my_module` |
 | `--config is not valid JSON` | Your shell dropped the quotes. Put the settings in a file: `--config @config.json` |
 | `no conformance suite for kind …` | `kind` is misspelled in the component, or its suite is only in the full `kild` of a Linux server. `kild conformance --list` shows the kinds yours has |
@@ -505,7 +508,7 @@ These come from the conformance suite, and on a server from the component's page
 | `the build for … failed` | The lines above it say why. Most often a crate has C code: use one that is only Rust |
 | `there is no Python 3.11 or newer` | `uv python install 3.13` |
 | `there is neither uv nor pip` | Install [uv](https://docs.astral.sh/uv/) |
-| `the libraries could not be installed` | The lines above it say why: no internet, a wrong name in `pyproject.toml`, or no git |
+| `the libraries could not be installed` | The lines above it say why: no internet, or a wrong name in `pyproject.toml` |
 | `these libraries have parts compiled for this machine` | A zip application cannot load them. Use a library that is only Python, or write the component in Rust or Go |
 | `$'\r': command not found`, or `set: Illegal option -` | An editor or git gave `pack.sh` Windows line ends. Run `sed -i 's/\r$//' pack.sh`, and keep the project's `.gitattributes` |
 | `'sh' is not recognized` | On Windows, open Git Bash in the folder and run it there |

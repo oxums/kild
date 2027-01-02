@@ -10,8 +10,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { ConnectError, serve, service } from "../src/index.ts";
-import { EgressService, PathKind } from "../src/gen/kild/egress/v1/egress_pb.js";
+import { ConnectError, serve, service } from "@kild/component-sdk";
+import { EgressService, PathKind } from "@kild/component-sdk/gen/kild/egress/v1/egress_pb.js";
 
 interface Config {
   port: number;

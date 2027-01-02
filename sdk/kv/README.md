@@ -2,11 +2,11 @@
 
 Zero-dependency clients for the Kild key-value data API (D207) in Go, TypeScript and Python. Each one can get, put (with expiry, compare-and-set and put-if-absent), delete, list by prefix (one page or an iterator over every key), read and write in bulk (atomic), increment counters, set expiry, read stats, and watch changes with automatic resume.
 
-| Language | Path | Needs |
+| Language | Install | Needs |
 |---|---|---|
-| Go | `sdk/kv/` (package `kv`) | `net/http`, Go 1.23+ (iterators) |
-| TypeScript | `sdk/kv/ts/` (`@kild/kv`) | `fetch` (Node 18+, Bun, Deno, Workers) |
-| Python | `sdk/kv/python/` (`kild_kv`) | `urllib`, Python 3.9+ |
+| Go | `go get github.com/oxums/kild/sdk/kv@master` | `net/http`, Go 1.23+ (iterators) |
+| TypeScript | `npm install @kild/kv` | `fetch` (Node 18+, Bun, Deno, Workers) |
+| Python | `pip install kild-kv` | `urllib`, Python 3.9+ |
 
 ## Environment variables
 

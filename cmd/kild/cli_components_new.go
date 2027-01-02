@@ -22,30 +22,22 @@ import (
 
 const (
 	sdkRepo   = "https://github.com/oxums/kild"
+	rustSDK   = "0.1"          // kild-component on crates.io: raise it when the template needs a newer one
+	pythonSDK = ">=0.1,<0.2"   // the same on PyPI
 	helloName = "hello-egress" // the name to replace in the projects
 )
 
 type componentLang struct {
-	files      fs.FS  // the project, under template/
-	dependency string // how it names the SDK inside this repository
-	source     func(tag string) string
+	files      fs.FS       // the project, under template/
+	dependency string      // how it names the SDK inside this repository
+	source     string      // how it names the published one
 	try        []string    // runs it under the conformance suite
 	needs      [][2]string // the programs that takes, and where to get them
 }
 
 var componentLangs = map[string]componentLang{
-	"rust": {rustsdk.Template, `path = ".."`, func(tag string) string {
-		if tag != "" {
-			return fmt.Sprintf("git = %q, tag = %q", sdkRepo, tag)
-		}
-		return fmt.Sprintf("git = %q", sdkRepo)
-	}, []string{"cargo build", "kild conformance target/debug/" + helloName}, [][2]string{{"cargo", "https://rustup.rs"}}},
-	"python": {pythonsdk.Template, `"kild-component"`, func(tag string) string {
-		if tag != "" {
-			tag = "@" + tag
-		}
-		return fmt.Sprintf("%q", "kild-component @ git+"+sdkRepo+tag+"#subdirectory=sdk/python")
-	}, []string{"uv sync", "kild conformance uv run main.py"}, [][2]string{{"uv", "https://docs.astral.sh/uv/"}, {"git", "https://git-scm.com/downloads"}}}, // uv fetches the SDK with git
+	"rust":   {rustsdk.Template, `path = ".."`, `version = "` + rustSDK + `"`, []string{"cargo build", "kild conformance target/debug/" + helloName}, [][2]string{{"cargo", "https://rustup.rs"}}},
+	"python": {pythonsdk.Template, `"kild-component"`, `"kild-component` + pythonSDK + `"`, []string{"uv sync", "kild conformance uv run main.py"}, [][2]string{{"uv", "https://docs.astral.sh/uv/"}}},
 }
 
 var componentName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
@@ -70,11 +62,7 @@ from there. Components in Go and TypeScript start from the examples in the docs.
 		Example: "  kild components new my-proxy --lang rust\n  kild components new my-proxy --lang python",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			tag := ""
-			if version != "dev" && !strings.Contains(version, "+") { // a snapshot (0.2.0-snapshot+abc) has no tag
-				tag = "v" + strings.TrimPrefix(version, "v")
-			}
-			if err := newComponent(args[0], lang, tag); err != nil {
+			if err := newComponent(args[0], lang); err != nil {
 				return err
 			}
 			stdout.step(args[0], gOK, "written. Run it under the conformance suite, then pack it with sh pack.sh:")
@@ -99,7 +87,7 @@ from there. Components in Go and TypeScript start from the examples in the docs.
 }
 
 // newComponent writes the project into dir; its last element is the component's name.
-func newComponent(dir, lang, tag string) error {
+func newComponent(dir, lang string) error {
 	name := filepath.Base(filepath.Clean(dir))
 	l, ok := componentLangs[lang]
 	if !ok {
@@ -124,7 +112,7 @@ func newComponent(dir, lang, tag string) error {
 		return &cliError{What: "Cannot write to " + dir, Why: err.Error(), Fix: "Choose a folder that you can write to.", Code: "not_writable"}
 	}
 	title := strings.ToUpper(name[:1]) + strings.ReplaceAll(name[1:], "-", " ")
-	change := strings.NewReplacer(l.dependency, l.source(tag), helloName, name, "Hello egress", title)
+	change := strings.NewReplacer(l.dependency, l.source, helloName, name, "Hello egress", title)
 	err := fs.WalkDir(l.files, "template", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err

@@ -41,7 +41,15 @@ curl -X PUT "$SESSIONS_KV_URL/keys/user/42?ttl=3600" \
 curl "$SESSIONS_KV_URL/keys/user/42" -H "Authorization: Bearer $SESSIONS_KV_TOKEN"
 ```
 
-Small clients for Go, TypeScript (`@kild/kv`) and Python are in `sdk/kv`. `KV.fromEnv("sessions")` reads the two variables above.
+Small clients without dependencies do this for you, and `KV.fromEnv("sessions")` reads the two variables above:
+
+| Language | Install |
+|---|---|
+| TypeScript, JavaScript | `npm install @kild/kv` |
+| Python | `pip install kild-kv` |
+| Go | `go get github.com/oxums/kild/sdk/kv@master` |
+
+[Examples, options and every error](https://github.com/oxums/kild/tree/master/sdk/kv#readme)
 
 | Request | What it does |
 |---|---|

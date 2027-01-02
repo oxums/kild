@@ -41,7 +41,15 @@ curl -X POST "$ORDERS_QUEUE_URL/messages" \
 
 The body is kept as sent, in any content type up to the queue's **Max message size**. Headers set the rest: `Kild-Group` (an ordering key), `Kild-Dedup-Id`, `Kild-Delay` (milliseconds) and `Kild-Max-Attempts`. To publish up to `queue.send.max_batch` messages at once, all or none, POST `{"messages": [...]}` to `/batch`.
 
-Small clients for Go, TypeScript (`@kild/queue`) and Python are in `sdk/queue`. `Queue.fromEnv("orders")` reads the two variables above.
+Small clients without dependencies do this for you, and `Queue.fromEnv("orders")` reads the two variables above:
+
+| Language | Install |
+|---|---|
+| TypeScript, JavaScript | `npm install @kild/queue` |
+| Python | `pip install kild-queue` |
+| Go | `go get github.com/oxums/kild/sdk/queue@master` |
+
+[Examples, options and every error](https://github.com/oxums/kild/tree/master/sdk/queue#readme)
 
 ## Deliver to a service or a function
 

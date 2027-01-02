@@ -264,19 +264,18 @@ export function snippet(lang: SnippetLang, kvName: string): string {
 store, err := kv.FromEnv(${name})
 if err != nil { log.Fatal(err) }
 _, err = store.Put(ctx, "user/42", map[string]any{"plan": "pro"}, kv.PutOptions{TTL: time.Hour})
-var user struct{ Plan string }
-found, err := store.Get(ctx, "user/42", &user)`;
+user, err := store.Get(ctx, "user/42") // kv.ErrNotFound when missing`;
     case "ts":
       return `import { KV } from "@kild/kv";
 
-// Reads ${n.url} and ${n.token}.
+// npm install @kild/kv. Reads ${n.url} and ${n.token}.
 const store = KV.fromEnv(${name});
 await store.put("user/42", { plan: "pro" }, { ttl: 3600 });
 const user = await store.get("user/42"); // null when missing`;
     case "python":
       return `from kild_kv import KV
 
-# Reads ${n.url} and ${n.token}.
+# pip install kild-kv. Reads ${n.url} and ${n.token}.
 store = KV.from_env(${name})
 store.put("user/42", {"plan": "pro"}, ttl=3600)
 user = store.get("user/42")  # None when missing`;

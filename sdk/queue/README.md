@@ -2,11 +2,11 @@
 
 Zero-dependency clients for the Kild queue data API (D207, D252) in Go, TypeScript and Python. Each one can publish (single and batch), pull, ack, nack, extend a lease, read stats, and run a `consume` loop that long-polls, runs your handler with bounded concurrency, extends leases, acks on success and nacks on failure.
 
-| Language | Path | Needs |
+| Language | Install | Needs |
 |---|---|---|
-| Go | `sdk/queue/` (package `queue`) | `net/http` |
-| TypeScript | `sdk/queue/ts/` (`@kild/queue`) | `fetch` (Node 18+, Bun, Deno, Workers) |
-| Python | `sdk/queue/python/` (`kild_queue`) | `urllib`, Python 3.9+ |
+| Go | `go get github.com/oxums/kild/sdk/queue@master` | `net/http` |
+| TypeScript | `npm install @kild/queue` | `fetch` (Node 18+, Bun, Deno, Workers) |
+| Python | `pip install kild-queue` | `urllib`, Python 3.9+ |
 
 ## Environment variables
 

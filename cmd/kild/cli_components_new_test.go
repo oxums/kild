@@ -11,14 +11,14 @@ import (
 
 func TestComponentsNew(t *testing.T) {
 	for lang, want := range map[string]map[string]string{ // file → what it must contain
-		"rust": {"Cargo.toml": `kild-component = { git = "https://github.com/oxums/kild", tag = "v1.2.3", features = ["egress"] }`,
+		"rust": {"Cargo.toml": `kild-component = { version = "0.1", features = ["egress"] }`,
 			"src/main.rs": `"e/my-proxy"`, "manifest.yaml": "bin/my-proxy-linux-arm64", "pack.sh": "Cargo.toml", ".gitattributes": "eol=lf", ".gitignore": "target"},
-		"python": {"pyproject.toml": `"kild-component @ git+https://github.com/oxums/kild@v1.2.3#subdirectory=sdk/python"`,
+		"python": {"pyproject.toml": `"kild-component>=0.1,<0.2"`,
 			"main.py": `"e/my-proxy"`, "manifest.yaml": "id: e/my-proxy", "pack.sh": "my-proxy", ".gitattributes": "eol=lf", ".gitignore": "dist"},
 	} {
 		t.Run(lang, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "my-proxy")
-			if err := newComponent(dir, lang, "v1.2.3"); err != nil {
+			if err := newComponent(dir, lang); err != nil {
 				t.Fatal(err)
 			}
 			for f, text := range want {
@@ -40,7 +40,7 @@ func TestComponentsNew(t *testing.T) {
 				return nil
 			})
 			var ce *cliError
-			if err := newComponent(dir, lang, ""); !errors.As(err, &ce) || ce.Code != "exists" {
+			if err := newComponent(dir, lang); !errors.As(err, &ce) || ce.Code != "exists" {
 				t.Errorf("a second time: %v", err)
 			}
 		})
@@ -48,7 +48,7 @@ func TestComponentsNew(t *testing.T) {
 	for args, code := range map[[2]string]string{{"my-proxy", "cobol"}: "unknown_language", {"my-proxy", ""}: "unknown_language",
 		{"My_Proxy", "rust"}: "bad_name", {"-x", "rust"}: "bad_name", {"deps", "rust"}: "bad_name", {"a--b", "rust"}: "bad_name", {strings.Repeat("a", 41), "rust"}: "bad_name"} {
 		var ce *cliError
-		if err := newComponent(filepath.Join(t.TempDir(), args[0]), args[1], ""); !errors.As(err, &ce) || ce.Code != code {
+		if err := newComponent(filepath.Join(t.TempDir(), args[0]), args[1]); !errors.As(err, &ce) || ce.Code != code {
 			t.Errorf("%v: %v, want %s", args, err, code)
 		}
 	}
@@ -57,7 +57,7 @@ func TestComponentsNew(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ce *cliError
-	if err := newComponent(filepath.Join(file, "my-proxy"), "rust", ""); !errors.As(err, &ce) || ce.Code != "not_writable" || ce.Fix == "" {
+	if err := newComponent(filepath.Join(file, "my-proxy"), "rust"); !errors.As(err, &ce) || ce.Code != "not_writable" || ce.Fix == "" {
 		t.Errorf("a folder that cannot be made: %v", err)
 	}
 }

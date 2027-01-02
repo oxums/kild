@@ -77,7 +77,9 @@ export function seen(w: Win): Seen {
   new w.PerformanceObserver((list) => {
     for (const e of list.getEntries() as any[]) {
       if (e.hadRecentInput || e.value < 0.01 || e.startTime - s.ours < CAUSED) continue;
-      const moved = e.sources.filter((x: any) => x.node?.isConnected && x.currentRect.width && x.previousRect.width && !wasUnseen(x.node.nodeType === 1 ? x.node : x.node.parentElement, e.startTime)).map((x: any) => {
+      // A section around the view that grew above it stays where it is for everybody: what is seen of it begins at the same place.
+      const stays = (x: any) => x.currentRect.x === x.previousRect.x && x.currentRect.y === x.previousRect.y;
+      const moved = e.sources.filter((x: any) => x.node?.isConnected && x.currentRect.width && x.previousRect.width && !stays(x) && !wasUnseen(x.node.nodeType === 1 ? x.node : x.node.parentElement, e.startTime)).map((x: any) => {
         const el = x.node.nodeType === 1 ? x.node : x.node.parentElement;
         return `${nameOf(el)} jumps by ${Math.round(x.currentRect.x - x.previousRect.x)}, ${Math.round(x.currentRect.y - x.previousRect.y)}`;
       });

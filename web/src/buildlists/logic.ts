@@ -23,7 +23,7 @@ const ARCH: Record<string, string> = { amd64: "x86-64", arm64: "ARM64", riscv64:
 export const archTitle = (a: string) => ARCH[a] ?? a;
 
 /** A machine of a list; one that is gone keeps its id as its name. */
-export const machineOf = (machines: readonly BuildMachineOption[], id: string): BuildMachineOption => machines.find((m) => m.id === id) ?? { id, name: id, architecture: "", builds: false, onlyBuilds: false, usable: false, reason: "There is no such machine any more", running: 0 };
+export const machineOf = (machines: readonly BuildMachineOption[], id: string): BuildMachineOption => machines.find((m) => m.id === id) ?? { id, name: id, architecture: "", builds: false, onlyBuilds: false, usable: false, reason: "There is no such machine any more", running: 0, memoryFree: -1, memoryTotal: -1, cpuFree: 0, cpuCores: 0 };
 
 export type Draft = Required<Pick<BuildListIn, "name" | "everyMachine" | "pool" | "strategy" | "fallbacks">> & Pick<BuildListIn, "scope" | "scopeId" | "cache">;
 

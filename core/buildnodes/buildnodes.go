@@ -383,7 +383,7 @@ func (m *Manager) machines(j *Job, late bool) []placement.BuildMachine {
 	// How much is left changes all the time, and a build that waits writes down every new reason.
 	short := func(node string) bool { return !late && m.o.Short != nil && m.o.Short(node) != "" }
 	server := placement.BuildMachine{ID: placement.Server, Name: placement.Server, Arch: runtime.GOARCH, MemoryFree: -1, Running: m.here[j.Instance], Warm: j.Warm[placement.Server]}
-	if !SetUseServer.Get(m.o.Config, config.Instance) && !(j.Anyway && j.On == placement.Server) {
+	if !SetUseServer.Get(m.o.Config, config.Instance) && (!j.Anyway || j.On != placement.Server) {
 		server.Out = "It does not build (build.nodes.use_server)"
 	}
 	places, err := m.o.Machines.BuildPlaces()
@@ -409,7 +409,7 @@ func (m *Manager) machines(j *Job, late bool) []placement.BuildMachine {
 			full = false
 		}
 		switch {
-		case !nodes.Builds(p.Role) && !(j.Anyway && j.On == p.ID):
+		case !nodes.Builds(p.Role) && (!j.Anyway || j.On != p.ID):
 			b.Out, b.Soon = "It is for services only", false
 		case m.o.Registry() == nil:
 			b.Out, b.Soon = "Kild's own registry is off, where its images would go", false

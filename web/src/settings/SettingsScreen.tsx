@@ -332,21 +332,25 @@ function keepPlaced(el: HTMLElement, place: () => void, released?: () => void) {
   return release;
 }
 function saveAnchor(el: HTMLElement) {
-  const top = el.getBoundingClientRect().top;
-  // the first setting row (else section) whose bottom is below the top edge
-  const rows = el.querySelectorAll<HTMLElement>("[data-setting], [data-group]");
-  for (const r of rows) {
+  const { top, bottom } = el.getBoundingClientRect();
+  // The first row or section that begins in view, so that nothing that grows above it moves it; else the section around the view.
+  let at: { r: HTMLElement; off: number } | undefined;
+  for (const r of el.querySelectorAll<HTMLElement>("[data-setting], [data-group]")) {
     const b = r.getBoundingClientRect();
     if (b.bottom <= top) continue;
-    const sel = r.dataset.setting ? `[data-setting="${CSS.escape(r.dataset.setting)}"]` : `[data-group="${CSS.escape(r.dataset.group ?? "")}"]`;
-    try {
-      sessionStorage.setItem(ANCHOR, JSON.stringify({ sel, off: b.top - top }));
-    } catch {
-      // storage full or blocked: a reload starts at the top
-    }
-    return;
+    if (b.top >= bottom) break;
+    at = { r, off: b.top - top };
+    if (b.top >= top) break;
+  }
+  if (!at) return;
+  const { setting, group = "" } = at.r.dataset;
+  try {
+    sessionStorage.setItem(ANCHOR, JSON.stringify({ sel: setting ? `[data-setting="${CSS.escape(setting)}"]` : `[data-group="${CSS.escape(group)}"]`, off: at.off }));
+  } catch {
+    // storage full or blocked: a reload starts at the top
   }
 }
+
 function readAnchor(): { sel: string; off: number } | null {
   try {
     const a = JSON.parse(sessionStorage.getItem(ANCHOR) ?? "null") as { sel?: unknown; off?: unknown } | null;

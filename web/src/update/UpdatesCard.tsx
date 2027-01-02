@@ -33,6 +33,7 @@ import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerAtom, SpinnerClassic } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
+import { AutoHeight } from "@/ui/swap";
 import { Tip, Truncated } from "@/ui/tooltip";
 import { updates } from "./api";
 import { bareVersion, commandOf, digestOf, notesPreview, previousVersion, progressOf, STEPS, stepIndex, viewOf } from "./logic";
@@ -182,36 +183,38 @@ export function UpdatesCard() {
         </Tip>
       </div>
 
-      <AnimatePresence initial={false} mode="popLayout">
-        {view === "available" && s.latest && (
-          <Section key="available">
-            <div className="flex items-center gap-2">
-              <span className="size-2 rounded-full bg-accent" />
-              <span className="text-[13px] text-fg">
-                Kild <span className="font-mono">{s.latest.version}</span> is available
-              </span>
-              <span className="rounded-full bg-surface-3 px-1.5 text-2xs text-fg-muted">{s.latest.channel}</span>
-              <span className="flex-1" />
-              <Tip content={off || "Download, verify and install it; rolls back on its own if unhealthy"}>
-                <Button size="sm" variant="primary" icon={Download} disabled={!!off} onClick={() => apply()}>
-                  Update now
-                </Button>
-              </Tip>
-            </div>
-            <Notes md={s.latest.notes} url={s.latest.url} />
-          </Section>
-        )}
-        {view === "running" && (
-          <Section key="running">
-            <Progress s={s} reconnecting={reconnecting} />
-          </Section>
-        )}
-        {view === "failed" && s.run?.error && (
-          <Section key="failed">
-            <Problem e={s.run.error} onDismiss={() => setDismissed(s.run?.id)} tone={s.run.phase === "rolled_back" ? "warn" : "danger"} />
-          </Section>
-        )}
-      </AnimatePresence>
+      <AutoHeight>
+        <AnimatePresence initial={false} mode="popLayout">
+          {view === "available" && s.latest && (
+            <Section key="available">
+              <div className="flex items-center gap-2">
+                <span className="size-2 rounded-full bg-accent" />
+                <span className="text-[13px] text-fg">
+                  Kild <span className="font-mono">{s.latest.version}</span> is available
+                </span>
+                <span className="rounded-full bg-surface-3 px-1.5 text-2xs text-fg-muted">{s.latest.channel}</span>
+                <span className="flex-1" />
+                <Tip content={off || "Download, verify and install it; rolls back on its own if unhealthy"}>
+                  <Button size="sm" variant="primary" icon={Download} disabled={!!off} onClick={() => apply()}>
+                    Update now
+                  </Button>
+                </Tip>
+              </div>
+              <Notes md={s.latest.notes} url={s.latest.url} />
+            </Section>
+          )}
+          {view === "running" && (
+            <Section key="running">
+              <Progress s={s} reconnecting={reconnecting} />
+            </Section>
+          )}
+          {view === "failed" && s.run?.error && (
+            <Section key="failed">
+              <Problem e={s.run.error} onDismiss={() => setDismissed(s.run?.id)} tone={s.run.phase === "rolled_back" ? "warn" : "danger"} />
+            </Section>
+          )}
+        </AnimatePresence>
+      </AutoHeight>
 
       {s.dashboard.reason && !active(s) && (
         <div className="border-t border-line px-4 py-2.5">

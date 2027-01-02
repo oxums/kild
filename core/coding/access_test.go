@@ -744,11 +744,12 @@ func TestAccessTellsTheLiving(t *testing.T) {
 	w := &atWork{env: k.env, r: r, t: &transcript{s: k.Service, r: r, ctx: ctx, over: map[string]bool{}}, state: StateWorking}
 	ends()
 	for _, live := range []bool{false, true} {
+		want := "Kild: a person decides about " + repo + ". You go on after that." // or it would hear the answer twice
 		if live {
-			w.t.ctx = k.ctx
+			w.t.ctx, want = k.ctx, "Kild: "+repo+" is allowed now."
 		}
 		said := k.tells(w, []string{"ask_1"})
-		if all, _ := k.asks(k.ctx, k.id); said != "Kild: "+repo+" is allowed now." || all[0].Told != live {
+		if all, _ := k.asks(k.ctx, k.id); said != want || all[0].Told != live {
 			t.Errorf("live %v: %q, told %v", live, said, all[0].Told)
 		}
 	}

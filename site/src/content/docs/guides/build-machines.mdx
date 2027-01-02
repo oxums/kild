@@ -520,7 +520,7 @@ The deployment waits or fails, and names every machine with its reason.
 | **The machine that was chosen for this build is gone** | It was removed meanwhile | The same |
 | **Another machine was chosen for this build** (under **Why here?**) | Somebody used **Build elsewhere** | Nothing |
 | **There is no such machine** | The name after `--build-on` is wrong | `kild builds machines web` lists them. The server itself is called `server` |
-| The cache is still there after **Clear build cache afterwards** | What other services use too stays for them. Other builds on that machine are waited for. A build that was cancelled, or whose machine was lost, clears nothing | **Clear build cache** in the service's **Build** settings |
+| The cache is still there after **Clear build cache afterwards** | What other services use too stays for them. Other builds on that machine are waited for, and a restart of Kild ends that wait. A build that was cancelled, or whose machine was lost, clears nothing. A machine that builds several images at once (`build.nodes.concurrency`) has a cache for each, and only the one this build used is cleared | **Clear build cache** in the service's **Build** settings |
 
 ### A machine did not build it
 

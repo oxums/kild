@@ -5307,6 +5307,21 @@ Public TCP proxies and UDP ports together. A game server often needs a few (game
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_UI_FORMS_DOMAINS_MAX_TCP` |
 
+### `ui.forms.domains.ports_poll`
+
+**Suggested ports check** · _advanced, visible to the dashboard_
+
+How often the ports a service suggests are looked up again while the form for a domain or a public port is open. 0: only when it opens.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 0 – 600000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FORMS_DOMAINS_PORTS_POLL` |
+
 ### `ui.forms.domains.suffix_length`
 
 **Generated domain suffix length** · _advanced, visible to the dashboard_

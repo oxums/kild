@@ -23522,6 +23522,50 @@ export type SuggestInBody = {
     };
 };
 
+export type SuggestedPort = {
+    /**
+     * Who says so, best first: listening (something in a running replica takes connections there now), image (EXPOSE), variable (PORT), template, known (what the database's engine or a virtual machine uses).
+     */
+    from: Array<'listening' | 'image' | 'variable' | 'template' | 'known'>;
+    /**
+     * Listens only on 127.0.0.1 or ::1 inside the service, so nothing outside gets to it. Make the app listen on 0.0.0.0.
+     */
+    loopback: boolean;
+    port: number;
+    protocol: 'tcp' | 'udp';
+    /**
+     * How the service already publishes it, with your staged changes counted in: web (a domain), tcp or udp (a public port).
+     */
+    published: Array<'web' | 'tcp' | 'udp'>;
+};
+
+export type SuggestedPorts = {
+    /**
+     * Best first.
+     */
+    items: Array<SuggestedPort>;
+    /**
+     * A running replica was asked. false: items is what the image and the settings say.
+     */
+    live: boolean;
+    /**
+     * Why no replica was asked.
+     */
+    reason?: string;
+    /**
+     * The same for a public TCP port. One that is published already does not count.
+     */
+    tcp: number;
+    /**
+     * The same for a public UDP port.
+     */
+    udp: number;
+    /**
+     * The port to fill in for a web domain. 0: several could be it, or none is known, so ask.
+     */
+    web: number;
+};
+
 export type Suggestion = {
     name: string;
     /**
@@ -54262,6 +54306,36 @@ export type ListPortServersResponses = {
 };
 
 export type ListPortServersResponse = ListPortServersResponses[keyof ListPortServersResponses];
+
+export type SuggestResourcePortsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/ports/suggested';
+};
+
+export type SuggestResourcePortsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SuggestResourcePortsError = SuggestResourcePortsErrors[keyof SuggestResourcePortsErrors];
+
+export type SuggestResourcePortsResponses = {
+    /**
+     * OK
+     */
+    200: SuggestedPorts;
+};
+
+export type SuggestResourcePortsResponse = SuggestResourcePortsResponses[keyof SuggestResourcePortsResponses];
 
 export type GetPortSwitchData = {
     body?: never;

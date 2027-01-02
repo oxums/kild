@@ -17,7 +17,7 @@ from protobuf import DescService
 
 from . import container_pb
 from ...files.v1.files_pb import FilesRequest, FilesResponse, ReadFileRequest, ReadFileResponse, WriteFileRequest, WriteFileResponse
-from .container_pb import ApplyRequest, ApplyResponse, CheckpointRequest, CheckpointResponse, DeleteCheckpointRequest, DeleteCheckpointResponse, DeleteRequest, DeleteResponse, ExecRequest, ExecResponse, ExportVmRequest, ExportVmResponse, FingerprintRequest, FingerprintResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, ImportVmRequest, ImportVmResponse, ListRequest, ListResponse, ListVmImagesRequest, ListVmImagesResponse, LogsRequest, LogsResponse, PauseRequest, PauseResponse, PortForwardRequest, PortForwardResponse, ReclaimRequest, ReclaimResponse, RecoverRequest, RecoverResponse, RestoreRequest, RestoreResponse, SignalRequest, SignalResponse, StatsRequest, StatsResponse, StopRequest, StopResponse, TendTemplatesRequest, TendTemplatesResponse, UnpauseRequest, UnpauseResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse, VmScreenshotRequest, VmScreenshotResponse, WatchRequest, WatchResponse
+from .container_pb import ApplyRequest, ApplyResponse, CheckpointRequest, CheckpointResponse, DeleteCheckpointRequest, DeleteCheckpointResponse, DeleteRequest, DeleteResponse, ExecRequest, ExecResponse, ExportVmRequest, ExportVmResponse, FingerprintRequest, FingerprintResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, ImportVmRequest, ImportVmResponse, ListPortsRequest, ListPortsResponse, ListRequest, ListResponse, ListVmImagesRequest, ListVmImagesResponse, LogsRequest, LogsResponse, PauseRequest, PauseResponse, PortForwardRequest, PortForwardResponse, ReclaimRequest, ReclaimResponse, RecoverRequest, RecoverResponse, RestoreRequest, RestoreResponse, SignalRequest, SignalResponse, StatsRequest, StatsResponse, StopRequest, StopResponse, TendTemplatesRequest, TendTemplatesResponse, UnpauseRequest, UnpauseResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse, VmScreenshotRequest, VmScreenshotResponse, WatchRequest, WatchResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -141,6 +141,15 @@ class ContainerService(Protocol):
         """
         A TCP stream dialled from inside the workload's network namespace
         (capabilities.port_forward): first message start, then data both ways.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    async def list_ports(self, request: ListPortsRequest, ctx: RequestContext[ListPortsRequest, ListPortsResponse], /) -> ListPortsResponse:
+        """
+        What listens in the workload's network namespace now. The backend reads it
+        from outside: it runs nothing in the workload and wakes nothing, also not
+        a paused one. Unimplemented where the sockets are not the machine's own to
+        read (a microVM, gVisor, a cluster). Empty when nothing listens.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
@@ -317,6 +326,15 @@ class ContainerServiceSync(Protocol):
         """
         A TCP stream dialled from inside the workload's network namespace
         (capabilities.port_forward): first message start, then data both ways.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def list_ports(self, request: ListPortsRequest, ctx: RequestContext[ListPortsRequest, ListPortsResponse], /) -> ListPortsResponse:
+        """
+        What listens in the workload's network namespace now. The backend reads it
+        from outside: it runs nothing in the workload and wakes nothing, also not
+        a paused one. Unimplemented where the sockets are not the machine's own to
+        read (a microVM, gVisor, a cluster). Empty when nothing listens.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

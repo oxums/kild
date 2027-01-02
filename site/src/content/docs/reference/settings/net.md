@@ -420,6 +420,76 @@ Before a public TCP or UDP port is given to a service, make sure no other progra
 | Scopes | instance |
 | Environment | `KILD_NET_PORTS_CHECK_HOST` |
 
+### `net.ports.suggest.ignore`
+
+**Ports never suggested** · _advanced_
+
+Debuggers (Node.js, Java, Go) and local discovery listen there and have no business on the internet. Separated by commas, TCP unless it says /udp. One that the image, the template or PORT names is suggested all the same.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"9229, 9230, 5005, 2345, 68/udp, 1900/udp, 5353/udp"` |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_SUGGEST_IGNORE` |
+
+### `net.ports.suggest.max`
+
+**Most ports suggested** · _advanced_
+
+The best ones of a service that listens on more.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_SUGGEST_MAX` |
+
+### `net.ports.suggest.random_from`
+
+**Random ports start at** · _advanced_
+
+Linux gives ports from here up (net.ipv4.ip_local_port_range) to outgoing connections, so one that listens there is suggested only when the image, the template or PORT names it. 65536: suggest those too.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `32768` |
+| Range | 1 – 65536 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_SUGGEST_RANDOM_FROM` |
+
+### `net.ports.suggest.replicas`
+
+**Replicas asked for their ports** · _advanced_
+
+How many running replicas of a service are asked what listens in them. They run the same image, so a few are enough. 0: none is asked, and only the image and the settings count.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `3` |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_SUGGEST_REPLICAS` |
+
+### `net.ports.suggest.timeout`
+
+**Port suggestions timeout** · _advanced_
+
+How long the suggestion of a service's ports waits for its machines and for its image's registry. What has answered by then is suggested.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3000` |
+| Unit | ms |
+| Range | 200 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_SUGGEST_TIMEOUT` |
+
 ### `net.ports.test_timeout`
 
 **Connection test timeout** · _advanced_

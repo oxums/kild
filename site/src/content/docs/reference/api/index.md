@@ -82,7 +82,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Memory](/reference/api/memory/) | 2 |
 | [Meta](/reference/api/meta/) | 1 |
 | [Monitors](/reference/api/monitors/) | 13 |
-| [Networking](/reference/api/networking/) | 21 |
+| [Networking](/reference/api/networking/) | 22 |
 | [Nodes](/reference/api/nodes/) | 31 |
 | [Notifications](/reference/api/notifications/) | 22 |
 | [Observability](/reference/api/observability/) | 15 |
@@ -127,4 +127,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-1006 operations in all.
+1007 operations in all.

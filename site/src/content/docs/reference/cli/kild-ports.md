@@ -29,6 +29,7 @@ kild ports [service] [flags]
 ```sh
   kild ports
   kild ports game
+  kild ports suggest web
   kild ports servers game
   kild ports via game 25565 fra
   kild ports via game 25565 --here
@@ -61,6 +62,7 @@ kild ports [service] [flags]
 | Command | What it does |
 |---|---|
 | [`kild ports servers`](/reference/cli/kild-ports-servers/) | Which servers a port could open on, and whether people outside get to them |
+| [`kild ports suggest`](/reference/cli/kild-ports-suggest/) | The ports a service could publish, and where each comes from |
 | [`kild ports switch`](/reference/cli/kild-ports-switch/) | Run a service on the server its public port can open on |
 | [`kild ports via`](/reference/cli/kild-ports-via/) | Open a public port on another server, or on this one again (--here) |
 

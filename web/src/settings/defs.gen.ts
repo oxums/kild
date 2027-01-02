@@ -350,6 +350,7 @@ export interface SettingValues {
   "ui.forms.domains.max_custom": number;
   "ui.forms.domains.max_generated": number;
   "ui.forms.domains.max_tcp": number;
+  "ui.forms.domains.ports_poll": number;
   "ui.forms.domains.suffix_length": number;
   "ui.forms.domains.tcp_host": string;
   "ui.forms.domains.tcp_port_max": number;
@@ -5828,6 +5829,22 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 0,
     "max": 100,
     "client": true
+  },
+  {
+    "key": "ui.forms.domains.ports_poll",
+    "kind": "duration",
+    "default": 5000,
+    "title": "Suggested ports check",
+    "description": "How often the ports a service suggests are looked up again while the form for a domain or a public port is open. 0: only when it opens.",
+    "group": "ui.forms",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.forms.domains.suffix_length",

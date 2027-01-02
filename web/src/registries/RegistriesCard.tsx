@@ -26,7 +26,7 @@ import { Button, IconButton } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
-import { Skeleton } from "@/ui/skeleton";
+import { Hold, Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { registriesApi, registryKey, useRegistryLogins, type At, type RegistryLoginView } from "./api";
 import { connectedAs, health, listed, loginName, presetOf, removal } from "./logic";
@@ -254,6 +254,7 @@ function OldLogins() {
     }
   };
   const why = left.length ? left : old.flatMap((o) => (o.problem ? [`${o.title}: ${o.problem}`] : []));
+  if (q.isLoading) return <Hold />; // what follows comes once its place is known
   return (
     <Reveal show={old.length > 0}>
       <div className="px-4 pt-1 pb-3">

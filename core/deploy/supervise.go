@@ -412,7 +412,7 @@ func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.Container
 	e.mu.Lock()
 	delete(e.backoff, w.WorkloadId)
 	e.mu.Unlock()
-	if over, err := e.end(ctx, c, w, e.stopGrace(snap), reason); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+	if over, err := e.end(ctx, c, w, e.stopGrace(d, snap), reason); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 		return hangs(err)
 	} else if !over {
 		if told {

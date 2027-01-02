@@ -453,7 +453,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 	state, deadline := ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, int64(0)
 	if d.State == domain.DeployDraining && d.Step != stepOverlap {
 		state = ingressv1.EndpointState_ENDPOINT_STATE_DRAINING
-		deadline = d.UpdatedAt.Add(e.stopGrace(snap)).UnixMilli()
+		deadline = d.UpdatedAt.Add(e.stopGrace(d, snap)).UnixMilli()
 	}
 	endpoints := func(port int, proto string) []*ingressv1.Endpoint {
 		if d.State == domain.DeployPaused || e.heldVolume(d.EnvironmentID, snap.Volumes) {

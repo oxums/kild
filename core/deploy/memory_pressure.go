@@ -558,7 +558,7 @@ func (e *Engine) relievePaused(ctx context.Context, p *press, now func() time.Ti
 	l := e.sleep.lock(c.d.ID)
 	e.sleep.hurry(c.d.ID, 1) // one that is about to be paused does not wait for its rest then
 	defer e.sleep.hurry(c.d.ID, -1)
-	for end := time.Now().Add(setPressureStep.Get(e.cfg, config.Instance) + e.stopGrace(&c.snap)); !l.TryLock(); { // another machine may be stopping it just now
+	for end := time.Now().Add(setPressureStep.Get(e.cfg, config.Instance) + e.stopGrace(c.d, &c.snap)); !l.TryLock(); { // another machine may be stopping it just now
 		if e.Waking(c.d.ID) || !sleep(ctx, 20*time.Millisecond) {
 			return
 		}

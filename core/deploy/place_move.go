@@ -345,7 +345,7 @@ func (e *Engine) PlanMove(ctx context.Context, envID, volID string) (*MovePlan, 
 // downFor is about how long a service is stopped by a move: what stopping it
 // took at most, and what its last start took.
 func (e *Engine) downFor(ctx context.Context, d *domain.Deployment, snap *Snapshot) int {
-	down := setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) + e.stopGrace(snap)
+	down := setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) + e.stopGrace(d, snap)
 	ts, _ := e.st.ListDeploymentTransitions(ctx, d.ID) // without them the estimate is only shorter
 	for i, t := range ts {
 		if t.To == domain.DeployActive && i > 0 {

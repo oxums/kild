@@ -347,8 +347,8 @@ func (e *Engine) prepareTimeout(snap *Snapshot) time.Duration {
 	return setPrepareTimeout.Get(e.cfg, e.chain(snap.ProjectID, ""))
 }
 
-func (e *Engine) stopGrace(snap *Snapshot) time.Duration {
-	return setStopGrace.Get(e.cfg, e.chain(snap.ProjectID, ""))
+func (e *Engine) stopGrace(d *domain.Deployment, snap *Snapshot) time.Duration {
+	return setStopGrace.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))
 }
 
 // overlap is how long a replaced deployment keeps serving next to its successor.

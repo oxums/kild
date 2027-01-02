@@ -150,7 +150,7 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 	if t.Started != nil {
 		t.Started(w.GetHandle())
 	}
-	handle, limit, timedOut, grace := w.GetHandle(), t.Limit, false, e.stopGrace(snap)
+	handle, limit, timedOut, grace := w.GetHandle(), t.Limit, false, e.stopGrace(d, snap)
 	for asked := (time.Time{}); !stopped(w); {
 		// Asked again while it runs on: the kill after the grace period is lost when the backend starts again in between.
 		if limit > 0 && time.Since(started) > limit && time.Since(asked) > 2*grace+e.poll(snap) {

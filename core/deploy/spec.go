@@ -275,7 +275,7 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 			LabelManaged: "1", LabelProject: snap.ProjectID, LabelEnvironment: d.EnvironmentID,
 			LabelResource: d.ResourceID, LabelDeployment: d.ID, LabelReplica: strconv.Itoa(replica),
 		},
-		Stop:         &containerv1.StopPolicy{Signal: stopSignal(r), GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())},
+		Stop:         &containerv1.StopPolicy{Signal: stopSignal(r), GracePeriodMs: uint32(e.stopGrace(d, snap).Milliseconds())},
 		RuntimeHints: map[string]string{},
 		Network:      net,
 	}

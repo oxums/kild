@@ -212,7 +212,7 @@ func (e *Engine) StopCronRun(ctx context.Context, envID, resID, runID string) er
 	for _, w := range ws {
 		if w.WorkloadId == runID {
 			e.logs(d.ResourceID, d.ID, "system", logmark.Step("Stopping run "+runID+" (requested)"))
-			_, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(&snap).Milliseconds())}))
+			_, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(d, &snap).Milliseconds())}))
 			return err
 		}
 	}
@@ -390,7 +390,7 @@ func (e *Engine) applyOverlap(ctx context.Context, d *domain.Deployment, snap *S
 	case "replace":
 		for _, w := range others {
 			e.logs(d.ResourceID, d.ID, "system", logmark.Step("Stopping run "+w.WorkloadId+": a new firing replaces it (overlap: replace)"))
-			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(d, snap).Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 				return false, err
 			}
 		}

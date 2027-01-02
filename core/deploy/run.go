@@ -610,7 +610,7 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 	if err != nil {
 		return err
 	}
-	grace := e.stopGrace(snap)
+	grace := e.stopGrace(d, snap)
 	kept, runs := map[string]bool{}, map[string]bool{}
 	list := func() ([]*containerv1.Workload, error) {
 		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
@@ -971,7 +971,7 @@ func (e *Engine) renew(ctx context.Context, c containerv1connect.ContainerServic
 	if err != nil {
 		return false, err
 	}
-	grace := e.stopGrace(snap)
+	grace := e.stopGrace(d, snap)
 	for _, w := range ws { // noted as told (toldWhy): if this fails half way, the supervisor goes on with it and sees no crash
 		if _, err := e.end(ctx, c, w, grace, "was told to restart"); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 			if unavailable(err) || ctx.Err() != nil {

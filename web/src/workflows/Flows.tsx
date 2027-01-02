@@ -1,7 +1,7 @@
 // The workflows of a project: a card for each, with its last runs as squares,
 // what goes on now and a Run button. Below them the older versions of an app
 // that are kept because runs began in them.
-import { ChartSpline, ListOrdered, Play } from "lucide-react";
+import { ChartSpline, Inbox, ListOrdered, Play, Webhook } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { Problem } from "@/data/parts";
@@ -15,8 +15,8 @@ import { Button, IconButton } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
-import { hasLine, limitText, num, oneLine, rateText, runs, triggers, type RunTab } from "./logic";
-import { flowMenu, idOf, versionMenu, type FlowUi } from "./menus";
+import { hasLine, HOOK, limitText, num, oneLine, rateText, runs, triggers, type RunTab } from "./logic";
+import { flowMenu, hookMenu, idOf, versionMenu, type FlowUi } from "./menus";
 import * as ops from "./ops";
 import { RunSquares, useClock } from "./parts";
 import type { Workflow, WorkflowOldVersion } from "./types";
@@ -99,12 +99,13 @@ function Card({ w, now, ui, place }: { w: Workflow; now: number; ui: FlowUi; pla
               {w.serviceName}, {ui.envName(w.environmentId)}
             </span>
           )}
+          <Sources w={w} ui={ui} />
           {on.length > 0 && (
-            <span className={cn("min-w-0 truncate font-mono", limits.length > 0 && "@max-lg:hidden")} title={on.join("\n")}>
+            <span className={cn("min-w-0 truncate font-mono", (limits.length > 0 || w.queues.length > 0 || !!w.webhook) && "@max-lg:hidden")} title={on.join("\n")}>
               {on.map((t) => oneLine(t, 40)).join(", ")}
             </span>
           )}
-          {!on.length && !place && !limits.length && "Starts with a request"}
+          {!on.length && !w.webhook && !w.queues.length && !place && !limits.length && "Starts with a request"}
           {limits.length > 0 && (
             <Tip content={[...limits, hasLine(w) ? "Show who waits for whom" : "Show what runs"].join(". ")}>
               <button type="button" onClick={(e) => (e.stopPropagation(), ui.show({ line: idOf(w) }))} className="tabular inline-flex min-w-0 shrink-0 items-center gap-1 rounded-xs text-fg-muted outline-none hover:text-accent k-ring @max-lg:shrink">
@@ -156,6 +157,41 @@ function Card({ w, now, ui, place }: { w: Workflow; now: number; ui: FlowUi; pla
         <RunSquares last={w.last} now={now} onOpen={ui.open} />
       </div>
     </motion.li>
+  );
+}
+
+const source = "inline-flex min-w-0 items-center gap-1 rounded-xs outline-none transition-colors duration-[calc(140ms*var(--k-dur,1))] hover:text-accent k-ring";
+
+/** What starts it from outside: its webhook and its queues, red when nothing comes through. */
+function Sources({ w, ui }: { w: Workflow; ui: FlowUi }) {
+  const h = w.webhook;
+  const no = h && ui.no(w.environmentId);
+  return (
+    <>
+      {h && (
+        <Tip content={no || (h.noSecret ? "Every call is refused, because the secret to check them with is missing" : h.check === "open" ? "Anyone with its address can start it" : `${HOOK[h.check].by}. Show its address and last calls`)}>
+          <button
+            type="button"
+            disabled={!!no}
+            onClick={(e) => (e.stopPropagation(), ui.show({ hook: idOf(w) }))}
+            onContextMenu={(e) => (e.stopPropagation(), openContextMenu(e, () => hookMenu(w, ui)))}
+            className={cn(source, "shrink-0", h.noSecret ? "text-danger" : h.check === "open" ? "text-warning" : "text-fg-muted")}
+          >
+            <Webhook size={11} aria-hidden className="shrink-0" />
+            {h.noSecret ? "Webhook, no secret" : h.check === "open" ? "Webhook, not checked" : "Webhook"}
+          </button>
+        </Tip>
+      )}
+      {w.queues.map((q) => (
+        <Tip key={q.name} content={q.problem ?? `Its messages start it${q.id ? ". Open the queue" : ""}`}>
+          <button type="button" aria-disabled={!q.id} onClick={(e) => (e.stopPropagation(), q.id && ops.openQueue(ui.projectId, w.environmentId, q.id))} className={cn(source, w.queues.length === 1 && "max-w-32 shrink-0", q.problem ? "text-danger" : "text-fg-muted", !q.id && ["cursor-default", q.problem ? "hover:text-danger" : "hover:text-fg-muted"])}>
+            <Inbox size={11} aria-hidden className="shrink-0" />
+            <span className="sr-only">Queue</span>
+            <span className="min-w-0 truncate font-mono">{q.name}</span>
+          </button>
+        </Tip>
+      ))}
+    </>
   );
 }
 

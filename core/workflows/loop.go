@@ -27,6 +27,7 @@ func (u *unit) loop() {
 	t := time.NewTimer(0)
 	defer t.Stop()
 	defer u.e.places.leave(u)
+	defer u.readQueues(nil)
 	var next time.Time
 	for poked := true; ; {
 		select {
@@ -89,6 +90,7 @@ type what struct {
 	times          sql.NullInt64 // the next time of a schedule
 	lines          sql.NullInt64 // when a rate lets the next run begin
 	old            sql.NullInt64 // when the oldest ended run or event is to be deleted
+	queues         []string      // whose messages start workflows
 	paused, untold bool
 }
 
@@ -151,6 +153,9 @@ func (u *unit) look(ctx context.Context) (w what, err error) {
 		}); err != nil {
 			return err
 		}
+		if w.queues, err = queuesOf(ctx, q); err != nil {
+			return err
+		}
 		var ended, at sql.NullInt64
 		err = q.QueryRowContext(ctx, `SELECT (SELECT min(next) FROM triggers WHERE next IS NOT NULL), EXISTS (SELECT 1 FROM runs WHERE told = 0), EXISTS (SELECT 1 FROM pauses),
 		    (SELECT min(ended) FROM runs WHERE ended IS NOT NULL), (SELECT min(at) FROM events), (SELECT min(at) FROM lines)`).Scan(&w.times, &w.untold, &w.paused, &ended, &at, &w.lines)
@@ -189,6 +194,7 @@ func (u *unit) pass(now time.Time) (next time.Time, refused bool) {
 	}
 	is := func(t time.Time) bool { return !t.IsZero() && !now.Before(t) }
 	if !SetEnabled.Get(u.e.o.Config, instance) {
+		u.readQueues(nil)
 		return next, false // a change of the setting wakes it
 	}
 	exists := u.e.o.DB.Exists(u.project, u.file)
@@ -201,6 +207,7 @@ func (u *unit) pass(now time.Time) (next time.Time, refused bool) {
 	}
 	sooner(u.describeDue(now))
 	if !exists {
+		u.readQueues(nil)
 		return next, false
 	}
 	w, err := u.look(ctx)
@@ -245,8 +252,10 @@ func (u *unit) pass(now time.Time) (next time.Time, refused bool) {
 		sooner(u.notices(ctx, now))
 	}
 	if w.paused {
+		u.readQueues(nil)
 		return next, false
 	}
+	u.readQueues(w.queues)
 	sooner(when(w.sleeps, u.sleepsAt))
 	sooner(when(w.times, u.timesAt))
 	sooner(when(w.lines, u.linesAt))

@@ -67,11 +67,71 @@ In an app of your own:
 | `step.call(name, workflow, data)` | Starts another workflow and waits for its result |
 | `step.send(name, event, data, { match })` | Sends an event, once |
 
-A workflow also starts by itself: `on: { event: "user.created" }`, `on: { cron: "0 3 * * *", timezone: "Europe/Berlin" }`, or a list of them.
+A workflow also starts by itself, with what its `on` names, one of them or a list:
+
+| | |
+|---|---|
+| `{ event: "user.created" }` | An event that was sent with `send` or `step.send` |
+| `{ cron: "0 3 * * *", timezone: "Europe/Berlin" }` | A schedule |
+| `{ queue: "orders" }` | Each message of a [queue](#start-it-with-a-queue) |
+| `{ webhook: "github" }` | A call of a service [outside](#start-it-with-a-webhook) |
 
 A step that throws is tried again, up to `workflows.step.retries` times (5), with longer and longer pauses. `throw new NoRetryError("…")` ends that at once, `throw new RetryAfterError("…", "10m")` says when. After the last try the run fails, unless your code catches the error.
 
 When the app cannot be reached because it restarts, sleeps or is paused, no try is used up. The runs wait.
+
+## Start it with a queue
+
+```ts
+workflow("import-order", { on: { queue: "orders" } }, async ({ event, step }) => { /* event.data is the message */ });
+```
+
+The queue is the one with this name on the canvas of the same environment. Each message starts one run, and leaves the queue when that run is stored. A message that is delivered twice starts nothing the second time. Two workflows that read one queue both get each message.
+
+While the workflows are paused, or when [too many runs wait](#who-waits-for-whom), the messages stay in the queue and use up none of their attempts. They also stay there while `workflows.limit.max_waiting` runs of the app have not begun. Its name is on the workflow's card, red when something is wrong. Click it for the messages.
+
+A function that reads the same queue takes messages away from the workflow. Give one of them a queue of its own.
+
+## Start it with a webhook
+
+With a webhook, a service outside of Kild starts a workflow. Your app needs no public address for it: Kild takes the call, checks it, stores the run and answers 202.
+
+```ts
+workflow("deployed", { on: { webhook: "github" } }, async ({ event, step }) => {
+  if (event.headers?.["x-github-event"] !== "push") return;
+  await step.run("tell the team", () => chat.post(`New commits in ${event.data.repository.full_name}`));
+});
+```
+
+The code says how a call is checked:
+
+| | For | The secret |
+|---|---|---|
+| `"github"` | GitHub, and Forgejo and Gitea, which sign the same way | Kild makes one, you put it in there |
+| `"stripe"` | Stripe | Stripe makes one, you put it in here |
+| `"standard"` | Everybody who signs by [Standard Webhooks](https://www.standardwebhooks.com/): Svix, Clerk, Resend, another Kild | From the sender, or Kild makes one |
+| `"secret"` | Senders that can only send a fixed header: `Authorization: Bearer …`, `X-Webhook-Secret`, GitLab's `X-Gitlab-Token`, Telegram's | Kild makes one, or you give your own |
+| `"open"` | Nothing is checked. **Anyone with the address can start it** | |
+
+1. Deploy the workflow. Its card shows **Webhook**. Click that.
+2. Copy the address and put it in at the sender. It stays the same when you deploy.
+3. Copy the secret too. For Stripe, paste the one that it shows, with **Set the secret…**.
+4. Press **Send a test…**. Kild signs a call as the sender does, and a real run starts.
+
+**Last calls** shows what came and what became of it, also why a call was refused. The sender only hears that it was. Calls that were refused for the same reason are one line with their number. Kild keeps no bodies and no secrets there, and after a restart the list begins anew.
+
+- `event.data` is the body, as an object when it is JSON and else as text. `event.headers` are its headers with lower-case names, without `Authorization`, cookies, the signature and the secret.
+- A call that is sent again starts nothing and is answered with 200. Kild knows it by the id in it, for GitHub by its content. With `"secret"` and `"open"` only if the sender gives it a `Webhook-Id` or an `Idempotency-Key`.
+- Signed calls older than `workflows.webhook.tolerance` (5 minutes) are refused. GitHub does not sign the time.
+- When a deployment changes how calls are checked, the secret for the earlier way is kept. After a rollback the sender's calls are good again.
+- **New secret…** lets the old one work for another day (`workflows.webhook.secret_overlap`), so that no call is lost while you change it at the sender. Tick **Stop the old one now** when somebody knows it who should not.
+- **New address…** is for when too many know the address. The old one stops at once.
+
+When no run can start, because the line or the file is full or the server is busy, the answer is 503 with `Retry-After`, and most senders try again later. **GitHub does not**: open the webhook's **Recent deliveries** there and press **Redeliver**. While the workflows of the environment are paused, calls are taken, and their runs wait.
+
+In a terminal: `kild workflows webhook deployed --service api`, with `--test`, `--new-secret`, `--secret-stdin` and `--new-address`. Address and secret are for people with the deployer role.
+
+Not possible yet: senders that first ask whether the address is yours with a question of their own, like Slack and Meta. Let your app answer those, and `start` the workflow there.
 
 ## Limits
 
@@ -195,6 +255,12 @@ All of them are in **Settings, Workflows**. The ones people change:
 | `workflows.step.max_result` | 1 MiB | The largest result of a step, and the largest input |
 | `workflows.run.max_steps` | 1000 | |
 | `workflows.limit.max_waiting` | 10,000 | The most runs of one workflow that wait for their [turn](#limits) |
+| `workflows.queue.batch` | 10 | Messages of a queue that are taken at once |
+| `workflows.webhook.max_body` | 1 MiB | The largest call of a [webhook](#start-it-with-a-webhook) |
+| `workflows.webhook.rate` | 50 | Calls in a second for one address |
+| `workflows.webhook.at_once` | 64 | Calls that are taken in at the same time. One address gets a quarter of it, the others wait |
+| `workflows.webhook.tolerance` | 5 min | How old a signed call may be |
+| `workflows.webhook.secret_overlap` | 1 day | How long the secret before a new one still works |
 | `workflows.retention` | 30 days | How long ended runs are kept |
 | `workflows.stuck.after` | 1 hour | When you are told that an app cannot be reached |
 | `workflows.traces`, `workflows.traces.sample` | on, 100 % | Whether runs have traces, and how many of them |
@@ -220,7 +286,10 @@ Kild asks the app which workflows it has after each deployment. **Ask again** re
 | The workflow name "…" is not usable: letters, digits, dots, dashes and underscores, at most 100. | |
 | Workflow `…` has … triggers, and … is the most (workflows.list.max_triggers). | |
 | Workflow `…` waits for the event "…", which is no usable name: letters, digits and . _ : / -, at most 200. | |
-| A trigger of workflow `…` has to be either an event or a schedule. | |
+| a trigger of workflow `…` has to be one of these: an event, a schedule, a queue or a webhook. If its code is right, its SDK is newer than this Kild: update Kild | [Update Kild](/guides/updating/) |
+| workflow `…` reads the queue "…", which is no usable name: 1 to 63 lowercase letters, digits, dots, dashes and underscores | The name of the queue is on the canvas |
+| workflow `…` has a webhook that is checked as "…", which this Kild does not know. It knows open, secret, github, stripe, standard. If the code is right, update Kild | [Update Kild](/guides/updating/) |
+| workflow `…` has two webhooks. It has one address, so its calls are checked in one way: keep one | Make the other one a workflow of its own |
 | the limit of workflow `…` needs atOnce or total, a whole number from 1 to 1000000 | The same for the messages below: mend [`limit` or `rate`](#limits) in the code, and deploy |
 | the limit of workflow `…` has a total, which only goes with whenFull: wait | |
 | whenFull in the limit of workflow `…` is "…", and can be wait, replace or drop | In a rate: wait or drop |
@@ -345,6 +414,71 @@ They throw a `WorkflowError` with `status`, `code` and the message.
 | … runs of workflow `…` wait for their turn already, and that is the most (workflows.limit.max_waiting). Try again later, raise its limit in the code, or cancel runs nobody needs | **Who waits…** in the menu of the workflow shows whose they are |
 | There is no run … in this environment to start it from. | The run that called it was deleted |
 | The service `…` has no workflow named `…` in this environment. Check both names: a workflow appears when its service was deployed with Workflows turned on. | |
+
+### A webhook starts nothing
+
+Open **Webhook** on the card, and look at **Last calls**.
+
+**No call is there.** The sender did not reach Kild. Compare the address. `Nobody on the internet can reach this address` means that Kild has no public one: set `server.public_url`, or use a [tunnel](/guides/serve-kild-through-a-tunnel/). The list is also empty after Kild was started again.
+
+**A call was refused.** The reason is below it:
+
+| Message | What to do |
+|---|---|
+| No secret is set to check it with. Set the one that the sender uses. | **Set the secret…** |
+| It has no X-Hub-Signature-256 header. Set the secret in the webhook's settings at GitHub too. | |
+| It has no usable Stripe-Signature header. Only Stripe may call this address. | Something else called it |
+| It has no usable webhook-id, webhook-timestamp and webhook-signature headers. | The sender does not sign by Standard Webhooks. Perhaps `webhook: "secret"` fits |
+| Its signature was made with another secret, or something on the way changed the body. Compare the secret at the sender with the one here. | Stripe has a secret for each endpoint, and another one for its test mode |
+| It has no secret. The sender has to put it into the header Authorization: Bearer … or X-Webhook-Secret. | |
+| It has another secret. Compare the one at the sender with the one here. | |
+| It was signed … ago, and … is the most (workflows.webhook.tolerance). Somebody sent an old call again, or a clock is wrong. | If it happens to all calls: `timedatectl set-ntp true` |
+| It was signed … in the future, and … is the most (workflows.webhook.tolerance). The clock of this server or of the sender is wrong: timedatectl set-ntp true sets this one. | |
+| A call has at most … with its headers (workflows.webhook.max_body). | Raise the setting. A run's input has the limit `workflows.step.max_result` as well |
+| This address takes … calls in a second (workflows.webhook.rate). Try again in a moment. | Most senders do. For GitHub, press **Redeliver** under **Recent deliveries**, and raise the setting |
+| This address takes … calls at the same time (a quarter of workflows.webhook.at_once). Try again in a moment. | The same. It waited for a place for `workflows.webhook.read_timeout` |
+| … runs of workflow `…` wait for their turn already, and that is the most (workflows.limit.max_waiting). Try again later, raise its limit in the code, or cancel runs nobody needs | **Who waits…** in the menu of the workflow shows whose they are |
+| The whole call has to arrive within … (workflows.webhook.read_timeout). | |
+| The version of the app that runs has no workflow … with a webhook. Deploy one that has it, or remove the address at the sender. | |
+| Its secret could not be opened: …. Make a new one. | The server's master key has changed |
+| Kild could not store it. Its own log says why. | `journalctl -u kild` |
+
+The sender is told less, because anyone can call the address:
+
+| What the sender gets | What it means |
+|---|---|
+| The call is not signed the way this address needs it. | 401. The reason is under **Last calls** |
+| No webhook has this address. Copy the address again from the page of the workflow: it may have a new one. | 404. Somebody made a **New address**, or a part of it is missing |
+| The workflow of this address has no webhook any more. | 404. The version that runs has none |
+| No run can start at the moment. Try again later. | 503. The reason is under **Last calls** |
+| Kild could not read its own data. Try again later. | 503. Its own log says why: `journalctl -u kild` |
+| It takes POST requests only. Put it in at the service that is to call it. | 405. Somebody opened the address in a browser |
+
+**It came before, and started this run then.** The sender sent it twice, and the first one counted. To run it once more, use **Run again** on that run.
+
+**GitHub only asked whether somebody is here. The secret is right.** That is GitHub's `ping` after you saved the webhook. The next event starts a run.
+
+What a wrong secret is told when you set it:
+
+| Message | What to do |
+|---|---|
+| The code of this workflow takes every call: webhook: "open". Write how calls are checked instead, such as webhook: "secret", and deploy. Then it has a secret. | |
+| The signing secret of Stripe begins with whsec_. It is on the page of the endpoint at Stripe, under Signing secret. An API key (sk_…) is something else. | |
+| The signing secret of a standard webhook is whsec_ and then at least 32 characters of base64. Copy the whole one from the sender. | |
+| A secret has 16 to 500 letters, digits and signs, and no spaces. Leave it empty and Kild makes one. | |
+
+### A queue starts nothing
+
+| Message | What to do |
+|---|---|
+| There is no queue named … in this environment. Create it, or correct the name in the code and deploy. | Add the queue on the canvas and deploy. |
+| The function … reads this queue too, and each message goes to only one of the two. Give one of them a queue of its own. | |
+| The messages of queue `…` wait: … runs of workflow `…` wait for their turn already, and that is the most (workflows.limit.max_waiting). They go on by themselves when some of these are done. Raise the workflow's limit in the code, or cancel runs nobody needs | **Who waits…** in the menu of the workflow shows whose they are |
+| The messages of queue `…` wait: … runs of the app of workflow `…` have not begun yet, and that is the most (workflows.limit.max_waiting). They go on by themselves when some of these have. Give the app more replicas or a higher workflows.service.concurrency, or cancel runs nobody needs | Also look whether the app can be reached |
+| The messages of queue `…` wait: … | Anything else, such as a full disk. They come when the reason behind it is gone |
+| no workflow takes it at the moment | It is on a message. The workflow was paused or removed while the message was on its way, and it is delivered again |
+
+A message that no run can be made of, for instance one larger than `workflows.step.max_result`, is tried again and then lies with the dead letters of the queue, with the reason.
 
 ### An event started nothing
 

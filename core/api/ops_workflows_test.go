@@ -51,8 +51,9 @@ type flows struct {
 	worked  map[string]int    // step → times
 	at      map[string]string // run/step → the deployment that did it
 	refused int
-	during  func(step string)        // while a step runs
-	dial    func() (net.Conn, error) // instead of a connection to the app
+	during  func(step string)          // while a step runs
+	dial    func() (net.Conn, error)   // instead of a connection to the app
+	heard   func(r *workflows.Request) // what the app is asked
 }
 
 func newFlows(t *testing.T) *flows {
@@ -201,8 +202,11 @@ func (f *flows) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (f *flows) answer(r *workflows.Request, deployment string, doing func(step string)) workflows.Answer {
 	f.mu.Lock()
-	during := f.during
+	during, heard := f.during, f.heard
 	f.mu.Unlock()
+	if heard != nil {
+		heard(r)
+	}
 	work := func(s workflows.Asked) workflows.Answer {
 		if during != nil {
 			doing(s.ID)

@@ -497,7 +497,8 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request) {
 
 // ownBodyLimit: these paths apply their own, larger limits (build.webhook.max_body, build.upload.max_body).
 func ownBodyLimit(p string) bool {
-	return strings.HasPrefix(p, "/webhooks/") || (strings.HasPrefix(p, "/v1/resources/") && strings.HasSuffix(p, "/upload")) ||
+	return strings.HasPrefix(p, "/webhooks/") || strings.HasPrefix(p, HookPath) || // workflows.webhook.max_body
+		(strings.HasPrefix(p, "/v1/resources/") && strings.HasSuffix(p, "/upload")) ||
 		strings.HasSuffix(p, "/objects/content") || // bucket uploads stream (ops_buckets.go)
 		strings.HasPrefix(p, "/v1/deployments/") && strings.HasSuffix(p, "/sourcemaps") || // issues.sourcemaps.max_file_bytes (ops_issues_sdk.go)
 		strings.HasPrefix(p, "/v1/component-packages/") || // packages stream to disk, capped by component.packages.max_bytes (ops_packages.go)

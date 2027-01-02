@@ -1149,7 +1149,7 @@ var harmless = map[string]string{
 	"asks for the password of this instance itself": "reveal-recovery-key rotate-master-key change-password",
 	"only the recovery key opens what it makes":     "create-instance-export",
 	"for whoever is not signed in, and it asks for its own proof": "sign-in setup accept-invite start-device-authorization exchange-token join-terminal " +
-		"probe-results source-webhook connect-heartbeat setup-apply-components confirm-main-sign-in sign-in-register sign-in-token main-signed-out ping-cron-monitor-signal automation-incoming request-password-link use-password-link",
+		"probe-results source-webhook call-workflow-webhook connect-heartbeat setup-apply-components confirm-main-sign-in sign-in-register sign-in-token main-signed-out ping-cron-monitor-signal automation-incoming request-password-link use-password-link",
 	"asks for it itself (below)":                     "upload-component-package iac-apply",
 	"ends the session":                               "sign-out",
 	"somebody who is signed in over there allows it": "link-peer add-peer add-peer-probe watch-peer",
@@ -1169,6 +1169,7 @@ var harmless = map[string]string{
 		"cancel-workflow-run pause-workflow-run resume-workflow-run retry-workflow-run rerun-workflow-run move-workflow-run",
 	"signs what Kild sends out, or lets something in to one project": "create-webhook update-webhook rotate-webhook-secret reveal-webhook-secret redeliver-webhook-delivery resend-failed-webhook-deliveries resume-webhook " +
 		"create-monitor update-monitor rotate-cron-ping-url create-capture-url rotate-capture-url " +
+		"set-workflow-webhook-secret reveal-workflow-webhook-secret renew-workflow-webhook-address " + // it starts one workflow
 		"create-project-notification-channel update-project-notification-channel " +
 		"create-probe update-probe list-monitors get-monitor get-cron-monitor project-alerts",
 	"opens something else for Kild":                        "create-deploy-key add-registry-login edit-registry-login connect-registry-github move-old-registry-logins",

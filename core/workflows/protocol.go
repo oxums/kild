@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -98,6 +99,9 @@ type Event struct {
 	Data  json.RawMessage `json:"data"`
 	Match string          `json:"match,omitempty"`
 	At    time.Time       `json:"at"`
+	// Queue is where a message came from, and Headers came with a call of the webhook, with lower-case names.
+	Queue   string            `json:"queue,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // StepInfo is a step the run already has. Steps are sent in the order they were first asked for.
@@ -191,11 +195,13 @@ type Definition struct {
 	rules               // limit, rate
 }
 
-// Trigger starts a workflow: an event or a schedule.
+// Trigger starts a workflow: an event, a schedule, a queue or a webhook.
 type Trigger struct {
 	Event    string `json:"event,omitempty"`
 	Cron     string `json:"cron,omitempty"`
 	Timezone string `json:"timezone,omitempty"`
+	Queue    string `json:"queue,omitempty"`
+	Webhook  string `json:"webhook,omitempty"` // how its calls are checked, one of HookKinds
 }
 
 // Raw is an answer as it came over HTTP.
@@ -414,19 +420,15 @@ func (d *Definition) check(maxTriggers int) error {
 	if err := d.rules.check(d.Name); err != nil {
 		return err
 	}
+	hook := ""
 	for _, t := range d.On {
-		switch {
-		case t.Event != "" && t.Cron == "":
-			if !eventOK.MatchString(t.Event) {
-				return fmt.Errorf("workflow `%s` waits for the event %q, which is no usable name: letters, digits and . _ : / -, at most 200", d.Name, Excerpt([]byte(t.Event), 100))
-			}
-		case t.Cron != "" && t.Event == "":
-			if _, err := schedule(t.Cron, t.Timezone); err != nil {
-				return fmt.Errorf("workflow `%s`: %w", d.Name, err)
-			}
-		default:
-			return fmt.Errorf("a trigger of workflow `%s` has to be either an event or a schedule", d.Name)
+		if err := t.check(d.Name); err != nil {
+			return err
 		}
+		if t.Webhook != "" && hook != "" && t.Webhook != hook {
+			return fmt.Errorf("workflow `%s` has two webhooks. It has one address, so its calls are checked in one way: keep one", d.Name)
+		}
+		hook = cmp.Or(t.Webhook, hook)
 	}
 	return nil
 }

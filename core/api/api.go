@@ -461,7 +461,8 @@ func (s *Server) Handler() http.Handler {
 			s.log.Warn("ignoring trusted origin", "origin", o, "err", err)
 		}
 	}
-	cop.AddInsecureBypassPattern("/fn/") // public function triggers (ops_functions.go): anonymous, no cookie reaches them
+	cop.AddInsecureBypassPattern("/fn/")   // public function triggers (ops_functions.go): anonymous, no cookie reaches them
+	cop.AddInsecureBypassPattern(HookPath) // webhooks of workflows: the same (ops_workflows_triggers.go)
 	// The data API: bearer resource tokens only, never a cookie, so nothing to forge.
 	cop.AddInsecureBypassPattern("/v1/data/")
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

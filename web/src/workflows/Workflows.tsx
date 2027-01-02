@@ -22,6 +22,7 @@ import { MAX_QUERY, oneLine, showsRuns, sum, type FlowSearch, type RunTab } from
 import { appMenu, envMenu } from "./menus";
 import { Notices, OffState } from "./parts";
 import { useOverview, useWorkflowsLive } from "./queries";
+import { HookSheet } from "./Hook";
 import { LineSheet } from "./Line";
 import { RunList } from "./RunList";
 import { RunSheet } from "./RunSheet";
@@ -54,11 +55,11 @@ export function Workflows({ projectId, envs, search, onSearch, resource, resourc
   };
   const { ui, dialogs } = useFlowUi(projectId, envs, {
     keys: true,
-    open: (run) => onSearch({ run, line: undefined }, false),
+    open: (run) => onSearch({ run, line: undefined, hook: undefined }, false),
     show: (s) => {
-      if (s.line) return onSearch({ line: s.line, run: undefined }, false);
+      if (s.line || s.hook) return onSearch({ line: s.line, hook: s.hook, run: undefined }, false);
       setBefore({ env: search.env, service: search.service });
-      onSearch({ view: "runs", status: undefined, q: undefined, deployment: undefined, per: undefined, workflow: undefined, line: undefined, run: undefined, ...s, ...(!page && { env: search.env, service: search.service }) }, false);
+      onSearch({ view: "runs", status: undefined, q: undefined, deployment: undefined, per: undefined, workflow: undefined, line: undefined, hook: undefined, run: undefined, ...s, ...(!page && { env: search.env, service: search.service }) }, false);
     },
     start: search.start,
     started: () => onSearch({ start: undefined }, true),
@@ -192,6 +193,7 @@ export function Workflows({ projectId, envs, search, onSearch, resource, resourc
       )}
       {v && <Notices v={v} env={search.env} service={search.service} ui={ui} off={!v.enabled && !bare} stale={q.isError && <>This may be old: the last read failed. {errText(q.error)}</>} />}
       <LineSheet ui={ui} id={search.run ? undefined : search.line} onClose={() => onSearch({ line: undefined }, true)} />
+      <HookSheet ui={ui} id={search.run ? undefined : search.hook} onClose={() => onSearch({ hook: undefined }, true)} />
       <RunSheet ui={ui} id={search.run} onClose={() => onSearch({ run: undefined }, true)} />
       {dialogs}
     </div>

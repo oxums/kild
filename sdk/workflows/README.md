@@ -86,7 +86,16 @@ const [mail, sms] = await Promise.all([
 
 Lengths of time are milliseconds or `"500ms"`, `"30s"`, `"5m"`, `"2h"`, `"1d"`, `"2w"`, also `"1h 30m"`.
 
-What starts a workflow, besides `start` and the Run button, is its `on`: `{ event: "user.created" }`, `{ cron: "0 3 * * *", timezone: "Europe/Berlin" }`, or a list of them.
+What starts a workflow, besides `start` and the Run button, is its `on`, one of these or a list of them:
+
+```ts
+{ event: "user.created" }                          // sent with send or step.send
+{ cron: "0 3 * * *", timezone: "Europe/Berlin" }
+{ queue: "orders" }                                // each message of the queue, which is event.data
+{ webhook: "github" }                              // a call from outside: its body is event.data, event.headers are there too
+```
+
+The webhook's address is on the page of the workflow. `webhook` says how its calls are checked: `"github"`, `"stripe"` and `"standard"` by the signature, `"secret"` by a secret in a header, `"open"` not at all, so that anyone with the address can start it.
 
 `limit` is how many runs are worked on at once, and `rate` how many begin in a time, each for all runs or `per` value of something in the event:
 

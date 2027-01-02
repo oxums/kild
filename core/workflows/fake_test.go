@@ -21,6 +21,7 @@ import (
 
 	"github.com/oxums/kild/core/config"
 	"github.com/oxums/kild/core/projdb"
+	"github.com/oxums/kild/core/queue"
 	"github.com/oxums/kild/core/webhooks/outbound"
 )
 
@@ -467,6 +468,8 @@ type world struct {
 	cfg  *config.Resolver
 	app  *fakeApp
 	apps Apps // instead of app
+	// Where messages come from that start workflows. nil: from nowhere.
+	queue queue.Queue
 	// What the engine tells open pages.
 	changed func(project, env string, runs []string)
 	telling func() // while people are told
@@ -504,7 +507,7 @@ func (w *world) up() *world {
 	if w.apps == nil {
 		w.apps = w.app
 	}
-	w.e = New(Options{DB: db, Config: w.cfg, Apps: w.apps, Changed: w.changed, Now: w.clock.Now, speed: w.clock.speed, Log: slog.New(slog.DiscardHandler),
+	w.e = New(Options{DB: db, Config: w.cfg, Apps: w.apps, Queue: w.queue, Changed: w.changed, Now: w.clock.Now, speed: w.clock.speed, Log: slog.New(slog.DiscardHandler),
 		Tell: func(_ context.Context, n Notice) {
 			if w.telling != nil {
 				w.telling()
@@ -774,6 +777,11 @@ type killer struct {
 var errKilled = fmt.Errorf("killed: %w", projdb.ErrClosed)
 
 func (k *killer) Write(ctx context.Context, project, name string, fn func(tx *sql.Tx) error) error {
+	return k.do(func() error { return k.DB.Write(ctx, project, name, fn) })
+}
+
+// do is one write, of this database or of something else that Kild writes to.
+func (k *killer) do(write func() error) error {
 	k.mu.Lock()
 	k.n++
 	hit := k.n == k.at
@@ -784,7 +792,7 @@ func (k *killer) Write(ctx context.Context, project, name string, fn func(tx *sq
 	}
 	k.dead = hit
 	k.mu.Unlock()
-	err := k.DB.Write(ctx, project, name, fn)
+	err := write()
 	if hit {
 		return errKilled
 	}

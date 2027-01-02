@@ -37,6 +37,7 @@ type apiWorkflowRun struct {
 	CreatedAt                                           time.Time
 	Error                                               *apiWorkflowError
 	Queued                                              bool
+	Queue                                               string
 }
 
 func (r *apiWorkflowRun) ended() bool { return r.EndedAt != nil }
@@ -333,6 +334,10 @@ func (s *scope) showWorkflowRun(r *apiWorkflowRunView) {
 		from += ", repeats " + r.OriginID
 	case r.Event == "schedule":
 		from += " by its schedule"
+	case r.Event == "queue":
+		from += " by a message of " + firstNonEmpty(r.Queue, "its queue")
+	case r.Event == "webhook":
+		from += " by its webhook"
 	case r.Event != "start":
 		from += " by the event " + oneLine(r.Event, 80)
 	}
@@ -503,10 +508,15 @@ func listWorkflows(cmd *cobra.Command, _ []string) error {
 			Old                              bool
 			Events                           []string
 			Schedules                        []struct{ Cron, Timezone string }
-			Counts                           struct{ Running, Waiting, Paused, Stopped, Failed int }
-			Last                             []struct{ CreatedAt time.Time }
-			Limit, Rate                      *apiWorkflowLimit
-			Queued                           int
+			Queues                           []struct{ Name, Problem string }
+			Webhook                          *struct {
+				Check    string
+				NoSecret bool
+			}
+			Counts      struct{ Running, Waiting, Paused, Stopped, Failed int }
+			Last        []struct{ CreatedAt time.Time }
+			Limit, Rate *apiWorkflowLimit
+			Queued      int
 		}
 		Apps []struct {
 			EnvironmentID, ServiceName, Problem, Unreachable string
@@ -560,6 +570,17 @@ func listWorkflows(cmd *cobra.Command, _ []string) error {
 		for _, c := range w.Schedules {
 			starts = append(starts, strings.TrimSpace(c.Cron+" "+c.Timezone))
 		}
+		where := s.envName(w.EnvironmentID) + "/" + w.ServiceName
+		for _, q := range w.Queues {
+			if starts = append(starts, "queue "+q.Name); q.Problem != "" {
+				stderr.step("problem", gWarn, where+stdout.dot()+w.Name+stdout.dot()+oneLine(q.Problem, 600))
+			}
+		}
+		if h := w.Webhook; h != nil {
+			if starts = append(starts, "webhook"); h.NoSecret {
+				stderr.step("problem", gWarn, where+stdout.dot()+w.Name+stdout.dot()+"its webhook refuses every call, because the secret to check them with is missing: kild workflows webhook "+quoteArg(w.Name)+" --service "+quoteArg(where)+" --secret-stdin")
+			}
+		}
 		if w.Old {
 			starts = []string{"only an older version has it"}
 		}
@@ -571,7 +592,7 @@ func listWorkflows(cmd *cobra.Command, _ []string) error {
 		if w.Counts.Stopped > 0 {
 			stopped = strconv.Itoa(w.Counts.Stopped)
 		}
-		rows = append(rows, []string{w.Name, s.envName(w.EnvironmentID) + "/" + w.ServiceName, oneLine(strings.Join(starts, ", "), 60),
+		rows = append(rows, []string{w.Name, where, oneLine(strings.Join(starts, ", "), 60),
 			strconv.Itoa(w.Counts.Running + w.Counts.Waiting + w.Counts.Paused + w.Counts.Stopped), stopped, strconv.Itoa(w.Counts.Failed), last})
 		if limited {
 			limit := limitText(w.Limit, w.Rate)
@@ -1218,7 +1239,7 @@ func init() {
 	rotate.Flags().BoolVar(&redeploy, "redeploy", false, "deploy the service again right away")
 
 	envRefFlags(cmd)
-	for _, c := range append(verbs, waiting, refresh, rotate) {
+	for _, c := range append(verbs, waiting, webhookCommand(), refresh, rotate) {
 		cmd.AddCommand(verb(c))
 	}
 	root.AddCommand(cli(clientFlags(cmd)))

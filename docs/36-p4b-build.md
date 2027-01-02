@@ -1722,7 +1722,7 @@ Tests: 2, 3, 4, 15 and 16 `TestClearWhileABuildRuns`, the switch `TestBuildCache
 
 #### `workflows2`: more languages, more ways to start, fairness (D382)
 
-**State.** In four parts that land on their own: 1. limits per key and over time (built 2027-01-02, guide: `guides/workflows.mdx`, "Limits"), 2. queue and webhook triggers, 3. undo, 4. the Python and Go SDKs. Where the code went another way than the text below, "As built" says how.
+**State.** In four parts that land on their own: 1. limits per key and over time (built 2027-01-02, guide: `guides/workflows.mdx`, "Limits"), 2. queue and webhook triggers (built 2027-01-02, guide: "Start it with a queue" and "Start it with a webhook"), 3. undo, 4. the Python and Go SDKs. Where the code went another way than the text below, "As built" says how.
 
 **Scope.** What docs/17 asks of workflows beyond the first package: the Python and Go SDKs, starting from a queue message and from a webhook, limits per key and per time, and undoing steps when a run fails. Out: SDKs in other languages (the protocol and the recorded conversations are public, so anybody can write one), a visual editor.
 
@@ -1777,6 +1777,24 @@ Tests: 2, 3, 4, 15 and 16 `TestClearWhileABuildRuns`, the switch `TestBuildCache
 - **Retry** and **Continue** let a run in also where `drop` or `replace` would not: a person has decided it. The guide says so.
 - Tests (`limits_test.go`, written by the reviewer): turns between keys, never more than the limit, parent and child under one limit, Kild killed at each write, a used-up rate that comes back, a limit that is lowered and removed, a service that is deleted while others wait, and that an action on one customer touches no other. The first four bugs of the review were found by them.
 - Measured with 5 000 waiting runs of one customer: about 4 ms to hand on a place, 7 ms for the page, 6 ms to store an event. Not measured: 10 000.
+
+**As built, part 2 (queue and webhook triggers).**
+
+- In the code: `{ queue: "orders" }` and `{ webhook: "github" | "stripe" | "standard" | "secret" | "open" }`. "No check" has to be written down as `"open"`; there is no form that leaves it out by accident. A workflow has at most one kind of webhook, because it has one address.
+- *The address and the secret are not in the file of the workflows.* They are a record in the main store (`workflow.webhook`, the secrets sealed): secrets of Kild are there and nowhere else, and an address must neither exist twice nor come back with a restored file after it was changed. The address is 160 random bits, made when a deployer first asks for it, and the same over deployments.
+- *One address, for tests and for real.* n8n has one of each, and that is what its users trip over most. **Send a test** signs a call as the sender does and takes it in at the same place.
+- *Who decides how a call is checked is the code that serves.* When it names another check, the secret of the one before is not used, but kept for that check: after a rollback the sender still has it.
+- *What makes a call the same one.* Stripe: the `id` in the signed body. Standard Webhooks: `webhook-id`, which is signed. GitHub: a hash of the body, since its delivery id is not signed and somebody with a recorded call could change it. The others: `Webhook-Id` or `Idempotency-Key`, if they come.
+- *Junk does not hurt the sender.* Anyone with the address can call it. So the rate counts only calls whose check was right, refused ones are one line for each reason and at most half of **Last calls**, and open pages hear of them every 5 seconds at most. Bodies are in memory until their run is stored: 64 at once, a quarter of it for one address, and the others wait.
+- The answer is 202 when the run is stored, 200 when it came before, 503 with `Retry-After` when no run can start. 401 says no reason to the sender; the page does, under **Last calls**. These are kept in memory only: without bodies, secrets and signatures, and gone after a restart.
+- *A queue is read by the loop that runs the environment*, one reader for each queue. The runs of a batch are stored in one transaction, then the messages are acknowledged. The key of a run is the id of the message. Every workflow that names the queue gets the message, all or none. Before a message is taken, Kild looks whether its runs have room, because each delivery uses up one of the message's attempts. When the disk fails in between, the messages are held back and not given up.
+- A function that reads the same queue is a problem shown on the chip: it would take a part of the messages without a word.
+- The chips are buttons on the card: the queue opens the queue, the webhook opens a page of its own with address, secret, last calls and the test. What is wrong is red, and the reason is in the tip.
+- In traces the start of a run is the attribute `kild.workflow.cause` (`queue`, `webhook`), as for events. Queries needed no new name: refused calls are no runs.
+- Settings on top of the plan: `workflows.webhook.read_timeout` 30 s, `.tolerance` 5 min, `.secret_overlap` 1 day, `.calls_kept` 20, `.at_once` 64.
+- Not built: the question some senders ask first (Meta's GET, Slack's `url_verification`). The app answers it and calls `start`. Known limit: a recorded GitHub call starts a run again once the run it had started was deleted (`workflows.retention`), because GitHub signs no time. A message that is taken in the moment in which its workflow is paused or removed loses one of its attempts: the queue has no way to take a message back without.
+- *Queues without a limit on the workflow* are read until `workflows.limit.max_waiting` runs of the app have not begun. Otherwise a long queue would move as a whole into the file of the workflows.
+- Tests (by the reviewer): `trigger_test.go` and `ops_workflows_triggers_test.go`: Kild killed between taking messages, storing runs and giving back; a full line and a failing disk; every way to sign, also changed on the way and sent again; secrets that change; limits; rights; an address that is made once, among many, and after a rollback.
 
 **Exit checks.** One workflow with the same steps, written three times, gives the same timeline. The noisy customer test holds with 5 000 events.
 

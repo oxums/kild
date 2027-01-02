@@ -3100,9 +3100,9 @@ func TestLists(t *testing.T) {
 	if r := l[0]; r.Now != "nap b" || r.NextAt == nil || r.Steps != 2 || r.StepsDone != 1 || r.Event != "start" {
 		t.Errorf("%+v", r)
 	}
-	input, s, err := w.e.Step(ctx, prj, env, id, 0)
-	if err != nil || string(input) != `{"n":1}` {
-		t.Errorf("%s %+v %v", input, s, err)
+	ev, s, err := w.e.Step(ctx, prj, env, id, 0)
+	if err != nil || string(ev.Data) != `{"n":1}` {
+		t.Errorf("%s %+v %v", ev.Data, s, err)
 	}
 	if _, s, err := w.e.Step(ctx, prj, env, id, 1); err != nil || string(s.Result) != `"a"` {
 		t.Errorf("%+v %v", s, err)

@@ -77,6 +77,10 @@ type workflowsState struct {
 
 	mu   sync.Mutex
 	root dataapi.Key
+
+	hooksMu  sync.Mutex // who changes the webhooks (ops_workflows_triggers.go)
+	hookLogs sync.Map   // address → *hookLog
+	hookGate hookGate
 }
 
 var workflowsStates sync.Map // *Server → *workflowsState (no field on Server: api.go is shared)
@@ -112,7 +116,7 @@ func (s *Server) registerWorkflows() {
 		Changed: func(project, env string, runs []string) {
 			s.bus.PublishEphemeral(store.NewEvent(context.Background(), domain.TopicProject(project)+".workflows", "workflows.changed", project, map[string]any{"environmentId": env, "ids": runs}))
 		},
-		Tell: s.workflowNotice, Called: s.workflowSpan, Marked: s.workflowMarks, Counted: s.workflowCounts})
+		Tell: s.workflowNotice, Called: s.workflowSpan, Marked: s.workflowMarks, Counted: s.workflowCounts, Queue: s.queue})
 	s.deploy.SetHolder(s.workflowVersions, func(d *domain.Deployment) {
 		w.eng.Rested(deploy.ReadSnapshot(d).ProjectID, d.EnvironmentID, d.ResourceID, d.ID)
 	})
@@ -249,7 +253,7 @@ func (s *Server) workflowEvent(ctx context.Context, e domain.Event) error {
 	case project == "":
 		return s.workflowSurvey(ctx)
 	case e.Kind == "environment.deleted":
-		return eng.DropEnvironment(project, env)
+		return errors.Join(s.dropHooks(ctx, env, ""), eng.DropEnvironment(project, env))
 	}
 	return s.workflowsGone(ctx, project, env, e.SubjectID)
 }
@@ -263,7 +267,7 @@ func (s *Server) workflowsGone(ctx context.Context, project, env, service string
 		return err
 	}
 	if back == "" {
-		return s.workflows().eng.DropService(project, env, service)
+		return errors.Join(s.dropHooks(ctx, env, service), s.workflows().eng.DropService(project, env, service))
 	}
 	if head, err := s.st.GetRevision(ctx, env, 0); err != nil || head.Document.Resources[service] != nil { // it is back before this news of it
 		return err
@@ -344,7 +348,7 @@ func (s *Server) workflowSurvey(ctx context.Context) error {
 		for _, env := range eng.Environments(project) {
 			// From the store itself: what a cache does not have is no reason to delete anything.
 			if _, err := s.st.GetEnvironment(ctx, env); errors.Is(err, store.ErrNotFound) {
-				if err := eng.DropEnvironment(project, env); err != nil {
+				if err := errors.Join(s.dropHooks(ctx, env, ""), eng.DropEnvironment(project, env)); err != nil {
 					return err
 				}
 				continue

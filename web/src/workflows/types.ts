@@ -9,11 +9,13 @@ export type {
   WorkflowError,
   WorkflowEventIn,
   WorkflowGlance,
+  WorkflowHook,
   WorkflowLimit,
   WorkflowLine,
   WorkflowLineKey,
   WorkflowOldVersion,
   WorkflowPausedEnv,
+  WorkflowQueue,
   WorkflowRate,
   WorkflowRun,
   WorkflowRunPage,
@@ -29,6 +31,9 @@ export type {
   WorkflowTry,
   WorkflowTurn,
   WorkflowVersion,
+  WorkflowWebhook,
+  WorkflowWebhookCall,
+  WorkflowWebhookSecret,
 } from "@/gen/api/types.gen";
 
 export type RunStatus = WorkflowRunView["status"];

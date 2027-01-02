@@ -45,6 +45,7 @@ import (
 	"github.com/oxums/kild/core/config"
 	"github.com/oxums/kild/core/notify"
 	"github.com/oxums/kild/core/projdb"
+	"github.com/oxums/kild/core/queue"
 )
 
 var instance = config.Instance
@@ -148,8 +149,10 @@ type Options struct {
 	Marked func(l []*Milestone)
 	// Counted is told every workflows.metrics.interval how much is in progress. It must not block.
 	Counted func(project, env string, at time.Time, l []Reading)
-	Now     func() time.Time
-	speed   float64 // of Now against the timers, for tests. 0: the same
+	// Queue is where the messages come from that start workflows. nil: none do.
+	Queue queue.Queue
+	Now   func() time.Time
+	speed float64 // of Now against the timers, for tests. 0: the same
 }
 
 // Called is one request to an app: a span of the run's trace.
@@ -352,6 +355,7 @@ type unit struct {
 	doubt                                time.Time // since when it waits for the clock to become right
 	sweepAt, sleepsAt, timesAt, noticeAt time.Time
 	linesAt                              time.Time
+	readers                              map[string]context.CancelFunc // of queues, by name (trigger.go)
 
 	mu        sync.Mutex
 	gone      bool
@@ -588,10 +592,15 @@ func (u *unit) fails(source, doing string, err error) {
 	if errors.Is(err, ErrGone) || errors.Is(err, projdb.ErrClosed) {
 		return
 	}
+	u.says(source, err)
+	u.trouble(doing, err)
+}
+
+// says shows a problem on the page, and puts it into no log.
+func (u *unit) says(source string, err error) {
 	u.mu.Lock()
 	u.problems[source] = problem{text: upper(err.Error())}
 	u.mu.Unlock()
-	u.trouble(doing, err)
 }
 
 func (u *unit) works(source string) {

@@ -1,7 +1,7 @@
 // The pure parts of the workflows page: its address, what a run and a step say,
 // and the time axis of a run.
 import { duration } from "@/lib/format";
-import type { BulkAction, RunAction, RunStatus, Workflow, WorkflowCounts, WorkflowError, WorkflowLimit, WorkflowRate, WorkflowRun, WorkflowRunView, WorkflowStep } from "./types";
+import type { BulkAction, RunAction, RunStatus, Workflow, WorkflowCounts, WorkflowError, WorkflowLimit, WorkflowRate, WorkflowRun, WorkflowRunView, WorkflowStep, WorkflowHook, WorkflowWebhookCall } from "./types";
 import type { RunQuery } from "./api";
 
 // ---------------------------------------------------------------- address
@@ -24,6 +24,8 @@ export interface FlowSearch {
   run?: string;
   /** Who waits for whom: service/workflow. */
   line?: string;
+  /** The webhook of a workflow: service/workflow. */
+  hook?: string;
   /** Asks what to start. */
   start?: true;
 }
@@ -44,6 +46,7 @@ export const parseSearch = (s: Record<string, unknown>): FlowSearch => ({
   q: str(s.q)?.slice(0, MAX_QUERY),
   run: str(s.run),
   line: str(s.line),
+  hook: str(s.hook),
   start: s.start === true || s.start === "true" ? true : undefined,
 });
 
@@ -106,10 +109,12 @@ export function says(r: WorkflowRun, now: number): string {
   }
 }
 
-export function startedBy(r: WorkflowRun): string {
+export function startedBy(r: WorkflowRun & { queue?: string }): string {
   if (r.parentId) return "by another run";
   if (r.originId) return "again, from an earlier run";
   if (r.event === "schedule") return "by its schedule";
+  if (r.event === "webhook") return "by its webhook";
+  if (r.event === "queue") return r.queue ? `by a message of ${r.queue}` : "by a message";
   return r.event === "start" ? "by a request" : `by the event ${oneLine(r.event, 60)}`;
 }
 
@@ -131,7 +136,21 @@ export const rateText = (r: WorkflowRate) => `${num(r.starts)} ${r.starts === 1 
 /** Runs wait in line, rather than being cancelled at once. */
 export const hasLine = (w: Pick<Workflow, "limit" | "rate">) => [w.limit, w.rate].some((l) => l && (l.whenFull ?? "wait") === "wait");
 
-/** What starts a workflow by itself. */
+/** How the calls of a webhook are checked, and what somebody has to do at the sender. */
+export const HOOK: Record<WorkflowHook["check"], { by: string; how: string }> = {
+  github: { by: "Checked by GitHub's signature", how: "At GitHub, in the repository's settings: Webhooks, Add webhook. Paste the address and the secret, and choose application/json." },
+  stripe: { by: "Checked by Stripe's signature", how: "At Stripe: Webhooks, Add destination. Paste the address there, and its signing secret here." },
+  standard: { by: "Checked by its signature (Standard Webhooks)", how: "Paste the address at the sender, and the signing secret it shows here." },
+  secret: { by: "Checked by a secret in a header", how: "Paste the address at the sender. It sends the secret as Authorization: Bearer … or X-Webhook-Secret." },
+  open: { by: "Not checked", how: "Paste the address at the sender." },
+};
+/** Kild can make the secret: of Stripe it is always the sender. */
+export const ownSecret = (check: WorkflowHook["check"]) => check !== "stripe" && check !== "open";
+
+/** What became of a call, in a word. */
+export const callText = (c: WorkflowWebhookCall) => (c.status === 202 ? "Started a run" : c.status === 200 ? (c.run ? "Came before" : "Nothing to start") : c.status === 503 || c.status === 429 ? "Sent away" : "Refused");
+
+/** What starts a workflow by itself, besides queues and its webhook. */
 export const triggers = (w: Workflow) => [...w.events, ...w.schedules.map((s) => `${s.cron}${s.timezone ? ` ${s.timezone}` : ""}`)];
 
 export const sum = (list: readonly Workflow[]): WorkflowCounts =>

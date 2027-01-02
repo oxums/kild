@@ -1,7 +1,8 @@
 // The in-browser workflows backend (?mock=1), faithful to core/workflows: the same states, refusals and live events.
 // Runs that are in progress really go on, step by step. ?workflows= shows a state (several with commas): empty, none, off,
 // many, long, pauses, code (fails between the steps), secret (in the last input), paused, held (by Kild itself), full,
-// fail, norights, deployer, still (nothing moves), limits (many customers in line, a rate).
+// fail, norights, deployer, still (nothing moves), limits (many customers in line, a rate), hooks (a webhook without a
+// check, one without its secret, refused calls, an address nobody reaches, a queue that is gone).
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
@@ -9,7 +10,7 @@ import type { MockServer } from "@/mock/server";
 import { mergeDefs } from "@/settings/store";
 import type { RunQuery, WorkflowsApi } from "./api";
 import { isOver } from "./logic";
-import type { BulkAction, RunAction, RunStatus, StepKind, Workflow, WorkflowError, WorkflowLimit, WorkflowLine, WorkflowLineKey, WorkflowOldVersion, WorkflowPausedEnv, WorkflowRun, WorkflowRunView, WorkflowStep, WorkflowTurn, WorkflowVersion } from "./types";
+import type { BulkAction, RunAction, RunStatus, StepKind, Workflow, WorkflowError, WorkflowLimit, WorkflowLine, WorkflowLineKey, WorkflowOldVersion, WorkflowPausedEnv, WorkflowRun, WorkflowRunView, WorkflowStep, WorkflowTurn, WorkflowVersion, WorkflowWebhook, WorkflowWebhookCall } from "./types";
 
 const S = 1000;
 const MIN = 60 * S;
@@ -69,6 +70,11 @@ const EXPORT: Plan[] = [
 const SYNC: Plan[] = [
   { name: "read the changes", ms: 3_400, result: { changes: 27 } },
   { name: "write them to the CRM", ms: 7_200, result: { written: 27 } },
+];
+const PAID: Plan[] = [
+  { name: "find the order", ms: 340, result: { order: 20_418 } },
+  { name: "book the payment", ms: 1_900, result: { booked: true } },
+  { name: "mail the receipt", ms: 1_100, result: { messageId: "msg_01JH7QD" } },
 ];
 const LIMIT = { atOnce: 2, total: 6, per: "event.data.customer" } satisfies WorkflowLimit;
 const LONG = "reconcile-outstanding-invoices-for-every-tenant-of-the-european-region-and-notify-accounting";
@@ -200,6 +206,8 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
   if (!shows.has("empty") && !shows.has("none")) {
     const user = (n: number) => ({ event: "user.created", key: undefined, input: { id: n, mail: `user${n}@example.com`, from: "landing page" } });
     rows.push(
+      make("res_api", "invoice-paid", PAID, 7 * MIN, { event: "webhook", input: { id: "evt_1Qx7Lk2eZvKYlo2C", type: "invoice.paid", data: { object: { id: "in_1Qx7Lj", amount_paid: 4_900 } } } }),
+      make("res_api", "invoice-paid", PAID, 52 * MIN, { event: "webhook", input: { id: "evt_1Qx6Zb2eZvKYlo2C", type: "invoice.paid", data: { object: { id: "in_1Qx6Za", amount_paid: 12_900 } } } }),
       make("res_api", "import-orders", IMPORT, 4 * S, { event: "schedule", input: { scheduledAt: iso(t0 - 4 * S) } }),
       make("res_api", "sign-up", SIGNUP, 11 * MIN, user(4812)),
       make("res_api", "sign-up", SIGNUP, 2 * H, user(4809)),
@@ -211,7 +219,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
       hold(make("res_api", "sign-up", [SIGNUP[0]!, SIGNUP[1]!, { name: "check the stock", ms: 9 * D }], 3 * D, { ...user(4702), deploymentId: "dep_api_1" }), "stopped", CHANGED),
       make("res_worker", "nightly-report", broken(REPORT, 1, { name: "TimeoutError", message: "The app gave no answer within 5m (workflows.step.timeout)" }), 30 * H, { event: "schedule" }),
     );
-    for (let i = 1; i <= 9; i++) rows.push(make("res_worker", "nightly-report", REPORT, i * D + 9 * H, { event: "schedule" }));
+    for (let i = 1; i <= 7; i++) rows.push(make("res_worker", "nightly-report", REPORT, i * D + 9 * H, { event: "schedule" }));
     for (let i = 1; i <= (shows.has("many") ? 240 : 18); i++) {
       rows.push(make("res_api", "import-orders", i % 11 === 7 ? broken(IMPORT, 2, down) : IMPORT.map((p) => ({ ...p, ms: p.ms * (1 + ((i * 37) % 50) / 100), ...(i % 5 === 0 && p.name === "save the orders" && { error: down, fails: 2 }) })), 3 * H + i * H, { event: "schedule" }));
       if (i % 3 === 0) rows.push(make("res_api", "sign-up", SIGNUP.map((p) => (p.open ? { ...p, open: false, ms: 40 * MIN } : p)), 4 * D + i * H, user(4700 - i)));
@@ -244,17 +252,57 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
         make("res_api", LONG, Array.from({ length: 140 }, (_, i) => ({ name: `page ${i + 1} of the customers`, ms: 300 + ((i * 83) % 900), result: i })), 3 * MIN),
       );
   }
+  const bad = shows.has("hooks");
+  const queues: Workflow["queues"] = [{ name: "orders" }];
   const flows: Omit<Workflow, "counts" | "last" | "serviceName" | "queued">[] =
     shows.has("empty") || shows.has("none")
       ? []
       : [
-          { name: "sign-up", serviceId: "res_api", environmentId: "env_staging", events: ["user.created"], schedules: [] },
-          { name: "import-orders", serviceId: "res_api", environmentId: "env_staging", events: ["orders.import"], schedules: [{ cron: "0 * * * *", timezone: "Europe/Berlin", next: iso(Math.ceil(t0 / H) * H) }] },
-          { name: "export-my-data", serviceId: "res_api", environmentId: "env_staging", events: [], schedules: [] },
-          { name: "sync-customer", serviceId: "res_api", environmentId: "env_staging", events: ["customer.changed"], schedules: [], limit: LIMIT, ...(shows.has("limits") && { rate: { starts: 20, everyMs: MIN } }) },
-          { name: "nightly-report", serviceId: "res_worker", environmentId: "env_staging", events: [], schedules: [{ cron: "0 3 * * *", next: iso(Math.ceil(t0 / D) * D + 3 * H) }] },
-          ...(shows.has("long") ? [{ name: LONG, serviceId: "res_api", environmentId: "env_staging", events: ["billing.invoices.reconciliation.requested"], schedules: [] }] : []),
+          { name: "sign-up", serviceId: "res_api", environmentId: "env_staging", events: ["user.created"], schedules: [], queues: [], ...(bad && { webhook: { check: "open" as const } }) },
+          { name: "import-orders", serviceId: "res_api", environmentId: "env_staging", events: ["orders.import"], schedules: [{ cron: "0 * * * *", timezone: "Europe/Berlin", next: iso(Math.ceil(t0 / H) * H) }], queues: bad ? [{ name: "orders", problem: "There is no queue named orders in this environment. Create it, or correct the name in the code and deploy." }] : queues },
+          { name: "invoice-paid", serviceId: "res_api", environmentId: "env_staging", events: [], schedules: [], queues: [], webhook: { check: "stripe", ...(bad && { noSecret: true }) } },
+          { name: "export-my-data", serviceId: "res_api", environmentId: "env_staging", events: [], schedules: [], queues: [] },
+          { name: "sync-customer", serviceId: "res_api", environmentId: "env_staging", events: ["customer.changed"], schedules: [], queues: [], limit: LIMIT, ...(shows.has("limits") && { rate: { starts: 20, everyMs: MIN } }) },
+          { name: "nightly-report", serviceId: "res_worker", environmentId: "env_staging", events: [], schedules: [{ cron: "0 3 * * *", next: iso(Math.ceil(t0 / D) * D + 3 * H) }], queues: [] },
+          ...(shows.has("long") ? [{ name: LONG, serviceId: "res_api", environmentId: "env_staging", events: ["billing.invoices.reconciliation.requested"], schedules: [], queues: [] }] : []),
         ];
+  // ---- webhooks: an address and a secret each, and the last calls
+  const random = (n: number) => Array.from({ length: n }, () => "abcdefghijklmnopqrstuvwxyz234567"[Math.floor(Math.random() * 32)]).join("");
+  const newAddress = () => `https://kild.example.com/wf/${random(32)}`;
+  const paid = rows.filter((r) => r.workflow === "invoice-paid");
+  const hooks = new Map<string, WorkflowWebhook & { value?: string }>(
+    flows
+      .filter((w) => w.webhook)
+      .map((w) => [
+        w.name,
+        {
+          address: newAddress(),
+          reachable: !bad,
+          check: w.webhook!.check,
+          secret: w.webhook!.check !== "open" && !w.webhook!.noSecret,
+          ...(w.name === "invoice-paid" && !bad && { value: `whsec_${random(32)}`, secretAt: iso(t0 - 9 * D) }),
+          calls:
+            w.name !== "invoice-paid"
+              ? []
+              : bad
+                ? [
+                    { at: iso(t0 - 2 * MIN), status: 401, bytes: 2_914, times: 14, reason: "No secret is set to check it with. Set the one that the sender uses." },
+                    { at: iso(t0 - 26 * MIN), status: 401, bytes: 88, times: 1, reason: "It has no usable Stripe-Signature header. Only Stripe may call this address." },
+                  ]
+                : [
+                    { at: paid[0]!.createdAt, status: 202, bytes: 3_120, run: paid[0]!.id },
+                    { at: iso(t0 - 48 * MIN), status: 200, bytes: 2_871, run: paid[1]!.id, reason: "It came before, and started this run then." },
+                    { at: iso(t0 - 51 * MIN), status: 401, bytes: 2_871, times: 1, reason: "It was signed 51m ago, and 5m is the most (workflows.webhook.tolerance). Somebody sent an old call again, or a clock is wrong." },
+                    { at: paid[1]!.createdAt, status: 202, bytes: 2_871, run: paid[1]!.id },
+                  ],
+        },
+      ]),
+  );
+  const hookOf = (service: string, name: string) => {
+    const w = flows.find((x) => x.serviceId === service && x.name === name && x.webhook);
+    return { w: w ?? fail(new ApiError(404, "Not found", `The workflow \`${name}\` has no webhook in the running version.`, "not_found")), h: hooks.get(name)! };
+  };
+  const hookView = (h: WorkflowWebhook & { value?: string }): WorkflowWebhook => clone({ ...h, value: undefined });
   const limited = () => rows.filter((r) => r.workflow === "sync-customer" && !isOver(r));
   /** Free places go to the value of per that got one the longest ago. */
   const serve = () => {
@@ -366,7 +414,9 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
                   : { serviceId: "res_api", serviceName: nameOf("env_staging", "res_api"), environmentId: "env_staging", deploymentId: "dep_api_2", askedAt: iso(t0 - 3 * H), sdk: "@kild/workflows/0.1.0" },
                 ...(shows.has("none") ? [] : [{ serviceId: "res_worker", serviceName: nameOf("env_staging", "res_worker"), environmentId: "env_staging", askedAt: iso(t0 - 2 * D), unreachable: CRASHED, since: iso(t0 - 25 * MIN), again: iso(Date.now() + 40 * S) }]),
               ],
-          workflows: flows.map((w) => {
+          workflows: flows.map((flow) => {
+            const h = hooks.get(flow.name);
+            const w = { ...flow, ...(h && { webhook: { check: h.check, noSecret: h.check !== "open" && !h.secret, address: shows.has("norights") ? undefined : h.address } }) };
             const mine = sorted().filter((r) => r.workflow === w.name && r.serviceId === w.serviceId);
             const n = (s: RunStatus) => mine.filter((r) => r.status === s).length;
             return { ...w, queued: mine.filter((r) => r.queued).length, serviceName: nameOf(w.environmentId, w.serviceId), counts: { running: n("running"), waiting: n("waiting"), paused: n("paused"), stopped: n("stopped"), failed: n("failed") }, last: mine.slice(0, GLANCE).map((r) => ({ id: r.id, status: r.status, createdAt: r.createdAt, endedAt: r.endedAt })) };
@@ -385,7 +435,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
       wait(() => {
         const r = find(id);
         const own: WorkflowStep = { position: 0, name: r.workflow, kind: "run", state: r.status === "done" ? "done" : "open", attempt: 0, retries: 0, askedAt: r.createdAt, size: r.resultSize, tries: [] };
-        return clone({ ...(position ? (r.timeline.find((s) => s.position === position) ?? fail(notFound())) : { ...own, result: r.result }), input: position ? undefined : shows.has("secret") ? { mail: "ada@example.com", token: "[REDACTED]" } : r.input, mask: !position && shows.has("secret") ? "[REDACTED]" : undefined });
+        return clone({ ...(position ? (r.timeline.find((s) => s.position === position) ?? fail(notFound())) : { ...own, result: r.result }), input: position ? undefined : shows.has("secret") ? { mail: "ada@example.com", token: "[REDACTED]" } : r.input, headers: !position && r.event === "webhook" ? { "content-type": "application/json; charset=utf-8", "user-agent": "Stripe/1.0 (+https://stripe.com/docs/webhooks)" } : undefined, mask: !position && shows.has("secret") ? "[REDACTED]" : undefined });
       }),
     act: (_p, id, a: RunAction, step) =>
       wait(() => {
@@ -469,6 +519,38 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
         changed([]);
       }),
     refresh: () => wait(() => changed([])),
+    hook: (service, name) => wait(() => hookView(hookOf(service, name).h)),
+    hookSecret: (service, name) => wait(() => ({ secret: hookOf(service, name).h.value ?? fail(new ApiError(404, "There is no secret", "Calls of this webhook are not checked, or the sender's secret was not given to Kild yet.", "no_secret")) })),
+    setHookSecret: (service, name, { secret, now }) =>
+      wait(() => {
+        const { h } = hookOf(service, name);
+        if (!secret && h.check === "stripe") throw new ApiError(422, "Stripe makes the secret", "Add the address as an endpoint at Stripe, and give Kild the signing secret that Stripe shows for it. It begins with whsec_.", "secret_required");
+        if (secret && h.check === "stripe" && !secret.startsWith("whsec_")) throw new ApiError(422, "Not usable", "The signing secret of Stripe begins with whsec_. It is on the page of the endpoint at Stripe, under Signing secret. An API key (sk_…) is something else.", "invalid");
+        Object.assign(h, { prevUntil: h.secret && !now ? iso(Date.now() + D) : undefined, secret: true, value: secret ?? `whsec_${random(32)}`, secretAt: iso(Date.now()) });
+        changed([]);
+        return { secret: h.value!, prevUntil: h.prevUntil };
+      }),
+    newHookAddress: (service, name) =>
+      wait(() => {
+        const { h } = hookOf(service, name);
+        h.address = newAddress();
+        changed([]);
+        return hookView(h);
+      }),
+    testHook: (service, name, data) =>
+      wait((): WorkflowWebhookCall => {
+        const { w, h } = hookOf(service, name);
+        const call: WorkflowWebhookCall = { at: iso(Date.now()), status: 202, bytes: JSON.stringify(data ?? null).length, test: true };
+        if (h.check !== "open" && !h.secret) Object.assign(call, { status: 401, reason: "No secret is set to check it with. Set the one that the sender uses." });
+        else {
+          const r = make(w.serviceId, w.name, w.name === "invoice-paid" ? PAID : SIGNUP, 0, { event: "webhook", input: data });
+          rows.push(r);
+          call.run = r.id;
+        }
+        h.calls = [call, ...h.calls].slice(0, 20);
+        changed(call.run ? [call.run] : []);
+        return clone(call);
+      }),
     rotate: (id, confirm) =>
       wait(() => {
         if (confirm !== nameOf("env_staging", id)) throw new ApiError(422, "Confirm the rotation", "Type the name of the service.", "confirmation_required");

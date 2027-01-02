@@ -31,7 +31,7 @@ There is one path for everything. The signature covers the body and not the path
 | `validMs` | all | How far `webhook-timestamp` may be from now. |
 | `workflow` | run, step | Name of the workflow. |
 | `run` | run, step | `{ "id", "startedAt", "parent"?, "retriedAt"? }`. `retriedAt`: when somebody last tried the run again after it had failed. |
-| `event` | run, step | What started the run: `{ "name", "data", "id"?, "match"?, "at" }`. `name` is `start`, `schedule` or the name of an event. The data of a schedule is `{ "cron", "at" }` with the time it was planned for. |
+| `event` | run, step | What started the run: `{ "name", "data", "id"?, "match"?, "queue"?, "headers"?, "at" }`. `name` is `start`, `schedule`, `queue`, `webhook` or the name of an event. The data of a schedule is `{ "cron", "at" }` with the time it was planned for. The data of a queue's message and of a webhook's call is its body, as JSON if it is that, else as text. `queue` is the name of the queue. `headers` are those of the call with lower-case names. |
 | `steps` | run, step | The steps the run has, in the order the code first asked for them. |
 | `step` | step | The id of the step to do. |
 | `asked` | step | When Kild learned of this step, in milliseconds since 1970. See rule 8. |
@@ -81,7 +81,7 @@ The body is JSON with `status`, the same number as the HTTP status except for [s
 | 422 | The function failed for good. | `error` | The run has failed. |
 | 500 | The function failed, and trying again may help. | `error`, `retryAfterMs`? | Asks again later, `retries` times. |
 
-`describe` is answered with 200 and `sdk` (name and version, like `ts/0.1.0`) and `workflows`: `[{ "name", "on"?, "retries"?, "timeoutMs"?, "limit"?, "rate"? }]`. One of `on` is `{ "event" }` or `{ "cron", "timezone"? }`. `limit` is `{ "atOnce"?, "total"?, "per"?, "whenFull"? }` with at least one of the numbers, `rate` is `{ "starts", "everyMs", "per"?, "whenFull"? }`. `per` is a path in the event: `event.name`, `event.match`, `event.data` or `event.data.` and keys with dots between them. `whenFull` is `wait` (the same as none), `drop`, and for a limit also `replace`. Kild does the counting, and an older one ignores both. The name of a workflow has 1 to 100 letters, digits, dots, dashes and underscores.
+`describe` is answered with 200 and `sdk` (name and version, like `ts/0.1.0`) and `workflows`: `[{ "name", "on"?, "retries"?, "timeoutMs"?, "limit"?, "rate"? }]`. One of `on` is `{ "event" }`, `{ "cron", "timezone"? }`, `{ "queue" }` or `{ "webhook" }`, which says how a call is checked: `github`, `stripe`, `standard`, `secret` or `open`. Of webhooks a workflow has at most one. `limit` is `{ "atOnce"?, "total"?, "per"?, "whenFull"? }` with at least one of the numbers, `rate` is `{ "starts", "everyMs", "per"?, "whenFull"? }`. `per` is a path in the event: `event.name`, `event.match`, `event.data` or `event.data.` and keys with dots between them. `whenFull` is `wait` (the same as none), `drop`, and for a limit also `replace`. Kild does the counting, and an older one ignores both. The name of a workflow has 1 to 100 letters, digits, dots, dashes and underscores.
 
 An `error` is `{ "name"?, "message", "code"?, "stack"?, "step"? }` and nothing else: other fields of an error may hold a request with its passwords. `step` is the step whose failure ended the function, also when the code wrapped its error in another one.
 

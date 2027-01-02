@@ -247,8 +247,8 @@ func (t *tx) define(service, deployment string, a *Answer, problem string) error
 					next = was.next // a deploy does not skip one that is late
 				}
 			}
-			if err := t.exec(`INSERT INTO triggers (service, name, event, cron, tz, next, run) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-				service, d.Name, x.Event, x.Cron, x.Timezone, next, was.run); err != nil {
+			if err := t.exec(`INSERT INTO triggers (service, name, event, cron, tz, queue, webhook, next, run) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+				service, d.Name, x.Event, x.Cron, x.Timezone, x.Queue, x.Webhook, next, was.run); err != nil {
 				return err
 			}
 		}

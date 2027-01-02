@@ -1,7 +1,7 @@
 // The menus of a run, a workflow, a service with workflows and an environment:
 // the one thing that helps now first, what ends something last. What cannot be
 // done stays in place with the reason, so nothing jumps.
-import { ArrowRightToLine, Ban, Braces, ChartSpline, CirclePause, CirclePlay, Clock, Copy, GalleryVerticalEnd, KeyRound, Link2, ListFilter, ListOrdered, PanelRightOpen, Play, RefreshCw, RotateCcw, ScrollText, Send, Settings, StepForward, Waypoints } from "lucide-react";
+import { ArrowRightToLine, Ban, Braces, ChartSpline, CirclePause, CirclePlay, Clock, Copy, GalleryVerticalEnd, Inbox, KeyRound, Link2, ListFilter, ListOrdered, PanelRightOpen, Play, RefreshCw, RotateCcw, ScrollText, Send, Settings, StepForward, Waypoints, Webhook } from "lucide-react";
 import { AgentIcon } from "@/assistant/AgentIcon";
 import { mentionItem, workflowMention } from "@/assistant/mention-menu";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -26,6 +26,10 @@ export interface FlowUi {
   askStart(w?: Workflow): void;
   askEvent(envId?: string, name?: string): void;
   askRotate(a: Pick<WorkflowApp, "serviceId" | "serviceName">): void;
+  /** Asks for the secret of its webhook. */
+  askSecret(w: Workflow): void;
+  /** Asks what to send to its webhook. */
+  askTest(w: Workflow): void;
 }
 
 const sep: MenuEntry = { kind: "separator" };
@@ -118,6 +122,8 @@ export function flowMenu(w: Workflow, ui: FlowUi): MenuEntry[] {
     { kind: "item", label: "Show failed runs", icon: ListFilter, disabled: !w.counts.failed && "None has failed", onSelect: () => ui.show({ ...at, status: "failed" }) },
     ...(w.limit || w.rate ? [{ kind: "item" as const, label: "Who waits…", icon: ListOrdered, onSelect: () => ui.show({ line: idOf(w) }) }] : []),
     { kind: "item", label: "Open in query", icon: ChartSpline, onSelect: () => ops.openQuery(ui.projectId, w) },
+    ...(w.webhook ? [{ kind: "submenu" as const, label: "Webhook", icon: Webhook, items: hookMenu(w, ui) }] : []),
+    ...w.queues.map((q): MenuEntry => ({ kind: "item", label: `Open queue ${q.name}`, icon: Inbox, disabled: !q.id && (q.problem ?? "It is not on the canvas"), onSelect: () => ops.openQueue(ui.projectId, w.environmentId, q.id!) })),
     ...w.events.map((e): MenuEntry => ({ kind: "item", label: `Send ${e}…`, icon: Send, disabled: no, onSelect: () => ui.askEvent(w.environmentId, e) })),
     sep,
     { kind: "item", label: "Retry all failed…", icon: RotateCcw, disabled: no || (!w.counts.failed && "None has failed"), onSelect: () => void ops.actMany(ui.projectId, "retry", { query }) },
@@ -126,6 +132,21 @@ export function flowMenu(w: Workflow, ui: FlowUi): MenuEntry[] {
     mentionItem(workflowMention(ui.projectId, w)),
     { kind: "item", label: "Copy name", icon: Copy, onSelect: () => void ops.copy(w.name, "the name") },
     { kind: "submenu", label: w.serviceName, icon: Settings, items: appMenu(w, ui) },
+  ];
+}
+
+/** The address with which a service outside starts a workflow. here: its last calls are shown already. */
+export function hookMenu(w: Workflow, ui: FlowUi, here?: boolean): MenuEntry[] {
+  const no = ui.no(w.environmentId);
+  const none = w.webhook?.check === "open" && "Its code says that calls are not checked";
+  return [
+    { kind: "item", label: "Copy address", icon: Copy, disabled: no, onSelect: () => ops.copyHook(w) },
+    ...(here ? [] : [{ kind: "item" as const, label: "Show the last calls", icon: ListFilter, disabled: no, onSelect: () => ui.show({ hook: idOf(w) }) }]),
+    { kind: "item", label: "Send a test…", icon: Send, disabled: no, onSelect: () => ui.askTest(w) },
+    sep,
+    { kind: "item", label: "Copy secret", icon: KeyRound, disabled: no || none || (w.webhook?.noSecret && "It has none yet"), onSelect: () => ops.copyHookSecret(w) },
+    { kind: "item", label: "New secret…", icon: KeyRound, disabled: no || none, onSelect: () => ui.askSecret(w) },
+    { kind: "item", label: "New address…", icon: RefreshCw, danger: true, disabled: no, onSelect: () => void ops.newHookAddress(ui.projectId, w) },
   ];
 }
 

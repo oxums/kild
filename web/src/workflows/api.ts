@@ -8,22 +8,27 @@ import {
   getWorkflowLine,
   getWorkflowRun,
   getWorkflowStep,
+  getWorkflowWebhook,
   listWorkflowRuns,
   listWorkflows,
   moveWorkflowRun,
   pauseWorkflowRun,
   pauseWorkflows,
   refreshWorkflows,
+  renewWorkflowWebhookAddress,
   rerunWorkflowRun,
   resumeWorkflowRun,
   resumeWorkflows,
   retryWorkflowRun,
+  revealWorkflowWebhookSecret,
   rotateWorkflowToken,
   sendWorkflowEvent,
+  setWorkflowWebhookSecret,
   startWorkflow,
+  testWorkflowWebhook,
 } from "@/gen/api/sdk.gen";
 import { backendOf, o } from "@/traces/http";
-import type { BulkAction, RunAction, RunStatus, WorkflowEventIn, WorkflowLine, WorkflowRunPage, WorkflowRunView, WorkflowsChanged, WorkflowSent, WorkflowStart, WorkflowStarted, WorkflowStepView, WorkflowsView } from "./types";
+import type { BulkAction, RunAction, RunStatus, WorkflowEventIn, WorkflowLine, WorkflowRunPage, WorkflowRunView, WorkflowsChanged, WorkflowSent, WorkflowStart, WorkflowStarted, WorkflowStepView, WorkflowsView, WorkflowWebhook, WorkflowWebhookCall, WorkflowWebhookSecret } from "./types";
 
 export interface RunQuery {
   environment?: string;
@@ -63,6 +68,14 @@ export interface WorkflowsApi {
   refresh(serviceId: string): Promise<void>;
   /** confirm: the service's name. */
   rotate(serviceId: string, confirm: string, redeploy: boolean): Promise<void>;
+  /** The address of a webhook and its last calls. Deploy, as all of these. */
+  hook(serviceId: string, workflow: string): Promise<WorkflowWebhook>;
+  hookSecret(serviceId: string, workflow: string): Promise<WorkflowWebhookSecret>;
+  /** secret: the sender's. Without it Kild makes one. now: the one before stops working at once. */
+  setHookSecret(serviceId: string, workflow: string, body: { secret?: string; now?: boolean }): Promise<WorkflowWebhookSecret>;
+  newHookAddress(serviceId: string, workflow: string): Promise<WorkflowWebhook>;
+  /** A call as the sender makes it: a real run. */
+  testHook(serviceId: string, workflow: string, body: unknown): Promise<WorkflowWebhookCall>;
 }
 
 const acts = { cancel: cancelWorkflowRun, pause: pauseWorkflowRun, resume: resumeWorkflowRun, retry: retryWorkflowRun, move: moveWorkflowRun, rerun: rerunWorkflowRun };
@@ -83,6 +96,11 @@ const live: WorkflowsApi = {
   goOn: (id, force) => data(resumeWorkflows({ ...o, path: { id }, body: { force } })),
   refresh: async (id) => void (await refreshWorkflows({ ...o, path: { id } })),
   rotate: async (id, confirm, redeploy) => void (await rotateWorkflowToken({ ...o, path: { id }, body: { confirm, redeploy } })),
+  hook: (id, workflow) => data(getWorkflowWebhook({ ...o, path: { id, workflow } })),
+  hookSecret: (id, workflow) => data(revealWorkflowWebhookSecret({ ...o, path: { id, workflow }, query: { confirm: true } })),
+  setHookSecret: (id, workflow, body) => data(setWorkflowWebhookSecret({ ...o, path: { id, workflow }, body })),
+  newHookAddress: (id, workflow) => data(renewWorkflowWebhookAddress({ ...o, path: { id, workflow } })),
+  testHook: (id, workflow, body) => data(testWorkflowWebhook({ ...o, path: { id, workflow }, body: { data: body } })),
 };
 
 const b = backendOf<WorkflowsApi>(live, () => import("./mock").then((m) => m.mockWorkflows()));

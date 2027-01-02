@@ -87,10 +87,14 @@ services:
 
           export interface WorkflowEvent<T = any> {
             id?: string;
-            /** "start", "schedule", or the name the event was sent with. */
+            /** "start", "schedule", "queue", "webhook", or the name the event was sent with. */
             name: string;
             data: T;
             match?: string;
+            /** Where a message came from. */
+            queue?: string;
+            /** Of a call of the webhook, with lower-case names and without those that hold a password or the signature. */
+            headers?: Record<string, string>;
             at: Date;
           }
 
@@ -134,7 +138,11 @@ services:
             run: { id: string; startedAt: Date; parent?: string };
           }
 
-          export type Trigger = { event: string } | { cron: string; timezone?: string };
+          /** A message of the queue is `event.data`, and so is the body of a call of the webhook. */
+          export type Trigger = { event: string } | { cron: string; timezone?: string } | { queue: string } | { webhook: WebhookCheck };
+
+          /** How a call is checked. github, stripe, standard (Standard Webhooks, Svix): by its signature. secret: it has the secret in a header. open: not at all, so anyone with the address can start the workflow. */
+          export type WebhookCheck = "github" | "stripe" | "standard" | "secret" | "open";
 
           export interface WorkflowOptions extends RunOptions {
             /** What starts it, besides `start` and the Run button. */
@@ -180,8 +188,10 @@ services:
             if (typeof fn !== "function") throw new TypeError(`The workflow "$${name}" has no function: workflow("$${name}", async ({ event, step }) => { … })`);
             const flow = { name, options, fn };
             for (const on of describe(flow).on ?? []) { // a mistake shows when the app starts
-              const { event, cron, timezone = "" } = on as any;
-              if (typeof timezone !== "string" || !(typeof event === "string" ? cron === undefined : event === undefined && typeof cron === "string")) throw new TypeError(`The workflow "$${name}" has a trigger that is neither { event: "…" } nor { cron: "…", timezone: "…" }`);
+              const { event, cron, timezone = "", queue, webhook } = on as any;
+              const kinds = [event, cron, queue, webhook].filter((v) => v !== undefined);
+              if (typeof timezone !== "string" || kinds.length !== 1 || typeof kinds[0] !== "string") throw new TypeError(`The workflow "$${name}" has a trigger that is neither { event: "…" }, { cron: "…", timezone: "…" }, { queue: "…" } nor { webhook: "…" }`);
+              if (webhook !== undefined && !["github", "stripe", "standard", "secret", "open"].includes(webhook)) throw new TypeError(`The workflow "$${name}" has a webhook that is checked as "$${webhook}", and it can be "github", "stripe", "standard", "secret" or "open"`);
             }
             checkLimits(name, options);
             return flow;

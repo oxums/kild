@@ -320,9 +320,43 @@ function Value({ what, size, value, projectId, run, position }: { what: "input" 
   );
 }
 
+/** The headers that came with the call of its webhook, as the code has them. */
+function Headers({ projectId, run }: { projectId: string; run: string }) {
+  const [open, setOpen] = useState(false);
+  const q = useStep(projectId, run, 0, open);
+  return (
+    <div className="mt-1 flex flex-col">
+      <Button size="xs" variant="ghost" className="self-start" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        Headers <Chevron open={open} />
+      </Button>
+      <Fold open={open}>
+        {q.data ? (
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll area must be reachable by keyboard (WCAG 2.1.1)
+          <div tabIndex={0} className="k-ring mt-1 max-h-56 overflow-auto rounded-md bg-surface-2 px-2 py-1.5 outline-none select-text">
+            <JsonTree value={q.data.headers ?? {}} />
+          </div>
+        ) : q.isError ? (
+          <Problem error={q.error} onRetry={() => q.refetch()} />
+        ) : (
+          <Skeleton className="mt-1 h-5 w-40" />
+        )}
+      </Fold>
+    </div>
+  );
+}
+
 /** What the run got, and what came of it: the first and the last row. */
 function Ends({ r, k, name, says, size, what, value, error, open, onToggle, ui, status }: { r: WorkflowRunView; k: number; name: string; says: string; size: number; what: "input" | "result"; value: unknown; error?: WorkflowError; open: boolean; onToggle(): void; ui: FlowUi; status: RunStatus | undefined }) {
-  const more: ReactNode = holds(size, value) ? <Value what={what} size={size} value={value} projectId={ui.projectId} run={r.id} position={0} /> : error ? <Failure e={error} /> : null;
+  const called = what === "input" && r.event === "webhook" && !r.parentId;
+  const more: ReactNode =
+    holds(size, value) || called ? (
+      <>
+        {holds(size, value) && <Value what={what} size={size} value={value} projectId={ui.projectId} run={r.id} position={0} />}
+        {called && <Headers projectId={ui.projectId} run={r.id} />}
+      </>
+    ) : error ? (
+      <Failure e={error} />
+    ) : null;
   const inner = (
     <>
       {status ? <StatusGlyph status={status} /> : <span aria-hidden className="mx-auto size-1.5 rounded-full bg-fg-subtle" />}

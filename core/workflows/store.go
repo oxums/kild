@@ -31,7 +31,7 @@ func fileOf(env string) string { return File + "_" + env }
 var durable = "FULL"
 
 func init() {
-	projdb.Register(projdb.Schema{Name: File, Family: true, Migrations: []string{schema1, schema2, schema3, schema4}, Options: func(*config.Resolver) projdb.FileOptions {
+	projdb.Register(projdb.Schema{Name: File, Family: true, Migrations: []string{schema1, schema2, schema3, schema4, schema5}, Options: func(*config.Resolver) projdb.FileOptions {
 		return projdb.FileOptions{Synchronous: durable}
 	}})
 }
@@ -551,9 +551,11 @@ func (t *tx) room() error {
 }
 
 // used is how much of the file holds something, the line above which nothing new begins, and the most the file may have, in bytes.
-func (t *tx) used() (used, line, most int64, err error) {
-	err = t.QueryRowContext(t.ctx, `SELECT (page_count - freelist_count) * page_size, max_page_count * page_size FROM pragma_page_count, pragma_freelist_count, pragma_max_page_count, pragma_page_size`).Scan(&used, &most)
-	return used, most / 100 * int64(SetRefuseAt.Get(t.u.e.o.Config, instance)), most, err
+func (t *tx) used() (used, line, most int64, err error) { return usedOf(t.ctx, t, t.u.e.o.Config) }
+
+func usedOf(ctx context.Context, q projdb.Querier, cfg *config.Resolver) (used, line, most int64, err error) {
+	err = q.QueryRowContext(ctx, `SELECT (page_count - freelist_count) * page_size, max_page_count * page_size FROM pragma_page_count, pragma_freelist_count, pragma_max_page_count, pragma_page_size`).Scan(&used, &most)
+	return used, most / 100 * int64(SetRefuseAt.Get(cfg, instance)), most, err
 }
 
 // resolve finds the service that has a workflow: the named one, else the

@@ -23,6 +23,8 @@ type Workflow struct {
 	Old           bool               `json:"old,omitempty" doc:"The version that serves does not have it: it was renamed or removed, or Workflows were turned off. It is listed as long as it has runs that are not over."`
 	Events        []string           `json:"events" nullable:"false" doc:"Events that start it."`
 	Schedules     []WorkflowSchedule `json:"schedules" nullable:"false"`
+	Queues        []WorkflowQueue    `json:"queues" nullable:"false" doc:"Queues whose messages start it."`
+	Webhook       *WorkflowHook      `json:"webhook,omitempty" doc:"Set when calls of an address start it."`
 	Limit         *WorkflowLimit     `json:"limit,omitempty" doc:"How many of its runs are worked on at once. One that sleeps or waits for something else does not count, unless whenFull is replace or drop."`
 	Rate          *WorkflowRate      `json:"rate,omitempty" doc:"How many of its runs begin in a time."`
 	Queued        int                `json:"queued" doc:"Runs that wait for their turn because of these. They are in counts.waiting too."`
@@ -35,6 +37,20 @@ type WorkflowSchedule struct {
 	Cron     string     `json:"cron"`
 	Timezone string     `json:"timezone,omitempty" doc:"Empty: UTC."`
 	Next     *time.Time `json:"next,omitempty"`
+}
+
+// WorkflowQueue is a queue whose messages start a workflow.
+type WorkflowQueue struct {
+	Name    string `json:"name"`
+	ID      string `json:"id,omitempty" doc:"The queue of that name in the environment."`
+	Problem string `json:"problem,omitempty" doc:"Why no messages come, or not all of them."`
+}
+
+// WorkflowHook is the webhook of a workflow, as far as everybody may see it.
+type WorkflowHook struct {
+	Check    string `json:"check" enum:"open,secret,github,stripe,standard" doc:"How a call is checked. open: not at all, so anyone with the address can start it."`
+	Address  string `json:"address,omitempty" doc:"Where calls go. Only for those who may deploy."`
+	NoSecret bool   `json:"noSecret,omitempty" doc:"It refuses every call, because the secret to check them with is missing."`
 }
 
 // WorkflowCounts are the kept runs of a workflow by status, without those that are done or cancelled.
@@ -175,6 +191,7 @@ type WorkflowRunDetail struct {
 	WorkflowRun
 	Input      json.RawMessage `json:"input" doc:"The data of the event that started it."`
 	InputSize  int             `json:"inputSize"`
+	Queue      string          `json:"queue,omitempty" doc:"The queue whose message started it."`
 	Result     json.RawMessage `json:"result,omitempty"`
 	ResultSize int             `json:"resultSize"`
 	Bytes      int64           `json:"bytes" doc:"Everything it holds, of workflows.run.max_state."`
@@ -258,7 +275,7 @@ func (u *unit) overview(ctx context.Context, last int, out *Overview) error {
 		return nil
 	}
 	add := func(w Workflow) *Workflow {
-		w.EnvironmentID, w.Events, w.Schedules, w.Last = u.env, []string{}, []WorkflowSchedule{}, []WorkflowGlance{}
+		w.EnvironmentID, w.Events, w.Schedules, w.Queues, w.Last = u.env, []string{}, []WorkflowSchedule{}, []WorkflowQueue{}, []WorkflowGlance{}
 		idx[[2]string{w.ServiceID, w.Name}] = len(out.Workflows)
 		out.Workflows = append(out.Workflows, w)
 		return &out.Workflows[len(out.Workflows)-1]
@@ -293,10 +310,10 @@ func (u *unit) overview(ctx context.Context, last int, out *Overview) error {
 		}); err != nil {
 			return err
 		}
-		rows, err = q.QueryContext(ctx, `SELECT service, name, event, cron, tz, next FROM triggers ORDER BY event, cron`)
+		rows, err = q.QueryContext(ctx, `SELECT service, name, event, cron, tz, queue, webhook, next FROM triggers ORDER BY event, cron, queue`)
 		if err := each(rows, err, func() error {
-			var tz string
-			if err := rows.Scan(&a, &b, &c, &d, &tz, &x); err != nil {
+			var tz, queue, hook string
+			if err := rows.Scan(&a, &b, &c, &d, &tz, &queue, &hook, &x); err != nil {
 				return err
 			}
 			w := find(a, b)
@@ -304,6 +321,10 @@ func (u *unit) overview(ctx context.Context, last int, out *Overview) error {
 			case w == nil:
 			case c != "":
 				w.Events = append(w.Events, c)
+			case queue != "":
+				w.Queues = append(w.Queues, WorkflowQueue{Name: queue})
+			case hook != "":
+				w.Webhook = &WorkflowHook{Check: hook}
 			default:
 				w.Schedules = append(w.Schedules, WorkflowSchedule{Cron: d, Timezone: tz, Next: maybe(x.Int64)})
 			}
@@ -635,6 +656,7 @@ func (e *Engine) Detail(ctx context.Context, project, env, id string) (*Workflow
 		if err := json.Unmarshal([]byte(r.Event), &ev); err != nil {
 			return err
 		}
+		out.Queue = ev.Queue
 		out.Input, out.InputSize, out.ResultSize, out.Bytes, out.Attempt = ev.Data, len(ev.Data), len(r.Result), r.Bytes, r.Attempt
 		if out.InputSize > show {
 			out.Input = nil
@@ -760,16 +782,15 @@ func (s *step) view(r *run, size int) (WorkflowStep, error) {
 }
 
 // Step is one step with its whole result. Position 0 is the run itself: its input and its result.
-func (e *Engine) Step(ctx context.Context, project, env, id string, pos int) (input json.RawMessage, s WorkflowStep, err error) {
+func (e *Engine) Step(ctx context.Context, project, env, id string, pos int) (ev Event, s WorkflowStep, err error) {
 	err = e.have(project, env).read(ctx, func(q projdb.Querier) error {
 		r, err := getRun(ctx, q, id)
 		if err != nil {
 			return err
 		}
 		if pos == 0 {
-			var ev Event
 			err := json.Unmarshal([]byte(r.Event), &ev)
-			input, s = ev.Data, WorkflowStep{Result: r.Result, Size: len(r.Result), Tries: []WorkflowTry{}}
+			s = WorkflowStep{Result: r.Result, Size: len(r.Result), Tries: []WorkflowTry{}}
 			return err
 		}
 		x, err := getStep(ctx, q, `run = ? AND pos = ?`, id, pos)
@@ -782,7 +803,7 @@ func (e *Engine) Step(ctx context.Context, project, env, id string, pos int) (in
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
-	return input, s, err
+	return ev, s, err
 }
 
 // Knows reports whether a service was asked for its workflows before.

@@ -1,6 +1,7 @@
 package workflows
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -40,6 +41,7 @@ type Input struct {
 	Data          json.RawMessage
 	Key           string // starting twice with the same key is one run
 	From          string // the run that starts it, from inside a step
+	On            Event  // what starts it, without its data and time. Without a name it is a start
 }
 
 func (u *unit) checkData(data json.RawMessage) error {
@@ -65,7 +67,9 @@ func (e *Engine) Start(in Input) (id string, created bool, err error) {
 		return "", false, invalid("The key has more than %d characters.", maxID)
 	}
 	err = u.write(func(t *tx) error {
-		b := begin{Name: in.Name, Key: in.Key, After: -1, Event: Event{Name: "start", Data: in.Data, At: time.UnixMilli(t.now).UTC()}}
+		ev := in.On
+		ev.Name, ev.Data, ev.At = cmp.Or(ev.Name, "start"), in.Data, time.UnixMilli(t.now).UTC()
+		b := begin{Name: in.Name, Key: in.Key, After: -1, Event: ev}
 		from, err := t.from(in.From)
 		if err != nil {
 			return err

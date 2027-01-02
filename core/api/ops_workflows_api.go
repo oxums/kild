@@ -88,8 +88,9 @@ type WorkflowRunView struct {
 // WorkflowStepView is one step with everything it returned.
 type WorkflowStepView struct {
 	workflows.WorkflowStep
-	Input json.RawMessage `json:"input,omitempty" doc:"Position 0, which is the run itself: what it was started with."`
-	Mask  string          `json:"mask,omitempty" doc:"Set when input holds secrets of the environment: what stands there in their place. Another run cannot be started with it as it is."`
+	Input   json.RawMessage   `json:"input,omitempty" doc:"Position 0, which is the run itself: what it was started with."`
+	Headers map[string]string `json:"headers,omitempty" doc:"Position 0 of a run that a webhook started: the headers of the call as the code gets them, without the secret and the signature."`
+	Mask    string            `json:"mask,omitempty" doc:"Set when input holds secrets of the environment: what stands there in their place. Another run cannot be started with it as it is."`
 }
 
 // WorkflowStart starts a workflow.
@@ -172,7 +173,7 @@ func (m workflowMask) step(s *workflows.WorkflowStep) {
 func (m workflowMask) detail(d *workflows.WorkflowRunDetail) {
 	m.run(&d.WorkflowRun)
 	m.json(&d.Input, &d.Result)
-	m.text(&d.Held)
+	m.text(&d.Held, &d.Queue)
 	if d.Turn != nil {
 		m.text(&d.Turn.Key)
 	}
@@ -364,6 +365,7 @@ const maxWorkflowBody = maxWorkflowData
 func (s *Server) registerWorkflowsAPI() {
 	tags := []string{"Workflows"}
 	eng := s.workflows().eng
+	s.registerWorkflowTriggers(tags)
 
 	huma.Register(s.api, huma.Operation{OperationID: "list-workflows", Method: http.MethodGet, Path: "/v1/projects/{id}/workflows", Tags: tags,
 		Summary: "The workflows of a project, with their newest runs",
@@ -380,6 +382,9 @@ func (s *Server) registerWorkflowsAPI() {
 				return nil, s.failWorkflows(err)
 			}
 			if err := s.workflowOverview(ctx, &o, s.issueServiceNames(ctx, envs)); err != nil {
+				return nil, s.fail(err)
+			}
+			if err := s.workflowTriggers(ctx, in.ID, &o, func(env string) bool { return c.may(authz.Deploy, env) }); err != nil {
 				return nil, s.fail(err)
 			}
 			out := &WorkflowsView{Overview: o, Enabled: workflows.SetEnabled.Get(s.cfg, config.Instance), CanAct: []string{}, CanManage: []string{}}
@@ -455,21 +460,25 @@ func (s *Server) registerWorkflowsAPI() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-workflow-step", Method: http.MethodGet, Path: "/v1/projects/{id}/workflows/runs/{run}/steps/{position}", Tags: tags,
-		Summary: "One step of a run with its whole result", Description: "Position 0 is the run itself: its whole input and result."},
+		Summary: "One step of a run with its whole result", Description: "Position 0 is the run itself: its whole input and result, and the headers of the call when a webhook started it."},
 		func(ctx context.Context, in *workflowStepIn) (*struct{ Body *WorkflowStepView }, error) {
 			_, env, _, err := s.workflowRight(ctx, in.ID, in.Run, authz.Read)
 			if err != nil {
 				return nil, s.failWorkflows(err)
 			}
-			input, step, err := eng.Step(ctx, in.ID, env, in.Run, in.Position)
+			ev, step, err := eng.Step(ctx, in.ID, env, in.Run, in.Position)
 			if err != nil {
 				return nil, s.failWorkflows(err)
 			}
-			out := &WorkflowStepView{WorkflowStep: step, Input: input}
+			out := &WorkflowStepView{WorkflowStep: step, Input: ev.Data, Headers: ev.Headers}
 			m := workflowMask{s.redactorOf(env)}
 			m.step(&out.WorkflowStep)
 			m.json(&out.Input)
-			if string(out.Input) != string(input) {
+			for k, v := range out.Headers {
+				m.text(&v)
+				out.Headers[k] = v
+			}
+			if string(out.Input) != string(ev.Data) {
 				out.Mask = m.r.mask
 			}
 			return &struct{ Body *WorkflowStepView }{out}, nil
@@ -665,6 +674,9 @@ func (s *Server) registerWorkflowsAPI() {
 			o.Apps = slices.DeleteFunc(o.Apps, func(a workflows.WorkflowApp) bool { return a.ServiceID != in.ID })
 			o.Versions = slices.DeleteFunc(o.Versions, func(v workflows.WorkflowOldVersion) bool { return v.ServiceID != in.ID })
 			if err := s.workflowOverview(ctx, &o, map[string]string{in.ID: r.Name}); err != nil {
+				return nil, s.fail(err)
+			}
+			if err := s.workflowTriggers(ctx, pr.ID, &o, func(string) bool { return true }); err != nil {
 				return nil, s.fail(err)
 			}
 			return &struct{ Body workflows.Overview }{o}, nil

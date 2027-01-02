@@ -209,6 +209,18 @@ export const stepResult = async (projectId: string, run: string, position: numbe
 export const copyResult = (projectId: string, run: string, position: number) => void copyRead(() => stepResult(projectId, run, position), "the result");
 export { copy };
 
+// ---------------------------------------------------------------- webhooks
+
+/** The overview has the address already, so the browser allows the copy. */
+export const copyHook = (w: Workflow) => void copyRead(async () => w.webhook?.address ?? (await workflowsApi.hook(w.serviceId, w.name)).address, "the address");
+export const hookSecret = async (w: Pick<Workflow, "serviceId" | "name">) => (await workflowsApi.hookSecret(w.serviceId, w.name)).secret;
+export const copyHookSecret = (w: Workflow) => void copyRead(() => hookSecret(w), "the secret");
+export async function newHookAddress(projectId: string, w: Workflow) {
+  const ok = await confirm({ title: `New address for ${w.name}?`, body: "Calls to the one it has now are refused at once, until the sender has the new one.", confirmLabel: "New address", danger: true });
+  if (ok) await settle(projectId, workflowsApi.newHookAddress(w.serviceId, w.name), { title: `${w.name} has a new address`, description: "Put it in at the sender." }, "Couldn't change the address");
+}
+export const openQueue = (projectId: string, envId: string, id: string) => openService(projectId, envId, id, "messages");
+
 /** The log of its deployment while the run, or one of its steps, worked. */
 export function showLogs(projectId: string, r: WorkflowRun, s?: WorkflowStep) {
   if (!r.deploymentId) return;

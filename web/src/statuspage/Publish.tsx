@@ -107,6 +107,8 @@ export function PublishSection() {
             onChange={(id) => void pick(id)}
             items={[{ value: "", label: "No copy" }, ...v.choices.map((c) => ({ value: c.id, label: `${c.projectName} / ${c.environmentName} / ${c.name}` }))]}
           />
+        ) : q.error ? (
+          <span className="w-56" /> // the text beside it keeps its width
         ) : (
           <Skeleton className="h-8 w-56" />
         )}

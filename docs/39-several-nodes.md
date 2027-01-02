@@ -1,6 +1,6 @@
 # One service on several nodes: the plan
 
-Status: **waits for the owner's yes** (asked 2027-01-02). Decisions D511 to D518 are kept for it.
+Status: **accepted by the owner 2027-01-02**, being built. Decisions D511 to D518 are kept for it. Linear OXU-706.
 
 A service runs on the nodes you choose, one numbered copy on each. The router, the private network, crons and workflow steps can then pick a node: by name, by a rule, or by what a machine has free at that moment.
 
@@ -101,7 +101,7 @@ routerRules:
 - A service that is really called `api-2` keeps its name. Kild says so where it shows the addresses.
 - **Same node first** uses another node when there is no copy, like [Kubernetes' PreferSameNode](https://www.kubernetes.dev/resources/keps/3015/). It is not the default, because one busy caller would load one copy.
 - This is DNS, so it decides per connection and cannot see a path. A program that keeps one connection open stays on one copy.
-- **Router rules inside too** is a switch, off by default. `api.internal` then goes through the router on the caller's own node: path rules and `atMost` work between services, for HTTP only, at the cost of one more hop.
+- **Router rules inside too** is a switch, off by default (owner). `api.internal` then goes through the router on the caller's own node: path rules and `atMost` work between services, for HTTP only, at the cost of one more hop.
 
 ## 4. What a machine needs to have (D514)
 
@@ -194,7 +194,7 @@ In the protocol, a step gets a field `on`. An SDK that sends it does not do the 
 
 **A volume belongs to one service on one node** (owner). More nodes need more volumes.
 
-- Adding a node to a service with volumes shows **Create its volumes**, on by default: same name with the node behind it, same path and settings. They start empty, or as **a copy of berlin-1's**, which uses the copier of Move to another node.
+- Adding a node to a service with volumes shows **Create its volumes**, on by default: same name with the node behind it, same path and settings. They start empty (owner), or as **a copy of berlin-1's**, which uses the copier of Move to another node.
 - **Linked volumes** share their settings: size, backup schedule, alerts, snapshots, driver options. What is made by the button is linked. Names, data, backups and restores are each volume's own.
 - Changing one says "Also changes 2 linked volumes". **All or none:** before growing, every disk is checked. If one is too full, nothing changes and the message names it.
 - **Unlink** is in the menu, for one or for all. Values stay as they are. **Link to…** asks whose settings win when they differ.

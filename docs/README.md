@@ -45,7 +45,7 @@ This folder is the plan. Nothing here is built yet.
 | [36-p4b-build.md](36-p4b-build.md) | The second wave of Phase 4 (P4b): audit of what exists, nine owner questions with defaults, what each check can prove without GPU or riscv64 machines, three waves, reserved numbers, seams with the P4c builders and one builder brief per package with its edge cases and sources |
 | [37-share-terminal.md](37-share-terminal.md) | Share terminal: a guest in a shell through a link or `kild join`. Records, routes, settings, events, and each threat with the test that pins it |
 | [38-kild-dev.md](38-kild-dev.md) | Plan: `kild dev`, run a program that uses Kild on your own computer |
-| [39-several-nodes.md](39-several-nodes.md) | Plan, waits for the owner's yes: one service on several nodes. Numbers, router rules, what a machine needs to have, steps, crons, volumes and variables per node |
+| [39-several-nodes.md](39-several-nodes.md) | Plan: one service on several nodes. Numbers, router rules, what a machine needs to have, steps, crons, volumes and variables per node |
 
 ## Conventions
 

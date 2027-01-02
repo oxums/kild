@@ -797,3 +797,21 @@ func TestExportHasOnlyAttributes(t *testing.T) {
 		t.Error("the name of a file's secret differs from the export's")
 	}
 }
+
+// A build list: what the configuration leaves out is no change, and what somebody
+// changes by hand is one.
+func TestBuildList(t *testing.T) {
+	x := newTF(t, m{})
+	cfg := m{"name": "Here", "pool": []any{"server"}}
+	x.apply("kild_build_list.here", cfg, "create")
+	id := str(x.get("kild_build_list.here", "id"))
+	y := newTF(t, m{})
+	if e := y.imports("kild_build_list.here", "here"); e != "" {
+		t.Fatal(e)
+	}
+	y.apply("kild_build_list.here", m{"name": "Here", "pool": []any{"server"}, "cache": "keep"}, "none")
+	call(t, "PUT", "/v1/build-lists/"+id+"?revision=1", m{"name": "Here", "pool": []any{"server"}, "strategy": "spare_server"}, nil)
+	x = again(x)
+	x.apply("kild_build_list.here", cfg, "update")
+	x.apply("kild_build_list.here", nil, "delete")
+}

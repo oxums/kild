@@ -247,6 +247,12 @@
 .k-spark {
   border: 1px solid color-mix(in oklab, var(--color-fg) 16%, var(--color-surface-2));
   box-shadow: 0 8px 24px -8px color-mix(in oklab, var(--color-shadow) 53%, transparent);
+  transition: border-color calc(160ms * var(--k-dur, 1)) ease-out, box-shadow calc(160ms * var(--k-dur, 1)) ease-out;
+}
+/* Where the keyboard is. Softer than the light that runs along the edge, which stays visible on it. */
+.k-spark:has(> textarea:focus-visible) {
+  border-color: color-mix(in oklab, var(--color-accent) 60%, var(--color-surface-2));
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-accent) 35%, transparent), 0 8px 24px -8px color-mix(in oklab, var(--color-shadow) 53%, transparent);
 }
 :root[data-theme="hc"] .k-spark { border-color: var(--color-line); }
 .k-spark-run {

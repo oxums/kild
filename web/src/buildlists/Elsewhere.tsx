@@ -9,7 +9,7 @@
 // is asked for again and again, and wanted for one build).
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Hammer, Server } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError, api } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { Deployment, EnvironmentView } from "@/api/types";
@@ -33,6 +33,8 @@ import { archTitle, quote, SERVER, took } from "./logic";
 import { sentence } from "@/nodes/parts";
 
 interface Ask {
+  /** Counts up: each time it opens, nothing is ticked from the last time. */
+  n: number;
   serviceId: string;
   name: string;
   /** What a build that failed said an old cache can cause. */
@@ -40,6 +42,7 @@ interface Ask {
 }
 
 let current: Ask | null = null;
+let opened = 0;
 const listeners = new Set<() => void>();
 const set = (v: Ask | null) => {
   current = v;
@@ -52,15 +55,16 @@ const subscribe = (f: () => void) => {
 
 export function openElsewhere(envId: string, serviceId: string, of?: Deployment) {
   const name = queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources.find((r) => r.id === serviceId)?.name ?? "this service";
-  set({ serviceId, name, stale: staleWhy(of?.message) });
+  set({ n: ++opened, serviceId, name, stale: staleWhy(of?.message) });
 }
 
 export function BuildElsewhereHost() {
   const r = useSyncExternalStore(subscribe, () => current);
   const [last, setLast] = useState(r); // the last one stays while it animates out
   if (r && r !== last) setLast(r);
+  useEffect(() => () => set(null), []); // it goes with its panel, and does not wait there for the next one
   const shown = r ?? last;
-  return shown ? <Elsewhere key={shown.serviceId} ask={shown} open={!!r} /> : null;
+  return shown ? <Elsewhere key={shown.n} ask={shown} open={!!r} /> : null;
 }
 
 const called = (m: BuildElsewhereMachine) => (m.id === SERVER ? "the server" : m.name);
@@ -90,7 +94,7 @@ function Elsewhere({ ask, open }: { ask: Ask; open: boolean }) {
         await send(true);
       }
       toast({ title: `${ask.name} builds on ${called(m)}`, description: m.waits ? sentence(m.reason ?? "It waits there first") : undefined, tone: "success" });
-      set(null);
+      if (current === ask) set(null);
     } catch (e) {
       toast({ title: `Couldn't build on ${called(m)}`, description: errorText(e), tone: "danger" });
       void q.refetch();
@@ -115,7 +119,7 @@ function Elsewhere({ ask, open }: { ask: Ask; open: boolean }) {
             {v
               ? v.machines.map((m) => <Machine key={m.id} m={m} ask={ask} flags={`${fresh ? " --no-cache" : ""}${clear ? " --clear-cache" : ""}`} next={v.node === m.id ? v.listName : ""} busy={busy === m.id} spin={spin} blocked={!!busy} onPick={() => void build(m)} />)
               : Array.from({ length: offers()?.machines.length || 2 }, (_, i) => (
-                  <li key={i} className="flex h-14 items-center px-2">
+                  <li key={i} className="flex h-17 items-center px-2">
                     <Skeleton className="h-9 w-full" />
                   </li>
                 ))}
@@ -168,7 +172,8 @@ function Machine({ m, ask, flags, next, busy, spin, blocked, onPick }: { m: Buil
         onClick={() => m.usable && !blocked && onPick()}
         onContextMenu={menu}
         className={cn(
-          "k-ring flex min-h-14 w-full items-center gap-3 rounded-md px-2 py-2 text-left outline-none transition-[background-color,scale,opacity] duration-150 ease-out",
+          // High enough for a reason, which may come or go while it is open.
+          "k-ring flex min-h-17 w-full items-center gap-3 rounded-md px-2 py-2 text-left outline-none transition-[background-color,scale,opacity] duration-150 ease-out",
           m.usable ? "cursor-pointer hover:bg-tint/[0.05] active:scale-[0.99]" : "cursor-default opacity-60",
           blocked && !busy && "opacity-60",
         )}

@@ -229,7 +229,7 @@ export function mockBuildLists(): BuildListsApi {
       const on = s?.state.deployments.find((d) => d.id === id)?.builtOn;
       if (!on?.node) return null;
       const chosen = s!.sent.has(id);
-      const looked = machines().filter((m) => !chosen || m.id === on.node).map((m): Look => (m.id === on.node ? { node: m.id, name: m.name, ok: true, reason: "Picked" } : { node: m.id, name: m.name, ok: false, reason: m.reason ?? (m.architecture === on.architecture ? "It has 1 build already" : "It would build emulated, several times slower") }));
+      const looked = machines().map((m): Look => (m.id === on.node ? { node: m.id, name: m.name, ok: true, reason: "Picked" } : { node: m.id, name: m.name, ok: false, reason: chosen ? "Another machine was chosen for this build" : m.reason ?? (m.architecture === on.architecture ? "It has 1 build already" : "It would build emulated, several times slower") }));
       return { list: chosen ? undefined : "Default", reason: chosen ? `${on.name} was chosen for this build.` : `${on.node === SERVER ? "The server" : on.name} has the image's processor, ${archTitle(on.architecture ?? "amd64")}.`, looked };
     },
     async service(id) {

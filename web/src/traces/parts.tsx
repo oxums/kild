@@ -31,7 +31,7 @@ export function useNow(every = 15_000): number {
 
 /** The project's environments, the one to default to (where the user last was), and its services. */
 export function useProjectEnv(projectId: string, picked: string | undefined) {
-  const data = useProjects().data;
+  const { data, isPending } = useProjects();
   const envs: Environment[] = data?.environments.filter((e) => e.projectId === projectId) ?? [];
   const project = data?.projects.find((p) => p.id === projectId);
   const fallback = envs.find((e) => e.id === lastLocation().envByProject[projectId])?.id ?? envs[0]?.id;
@@ -40,7 +40,7 @@ export function useProjectEnv(projectId: string, picked: string | undefined) {
   const view = useEnvironmentView(envId ?? fallback ?? "").data;
   const resources: Resource[] = whole(view?.resources ?? []).filter((r) => r.kind !== "volume");
   const names: Record<string, string> = Object.fromEntries((view?.resources ?? []).map((r) => [r.id, r.name]));
-  return { project, envs, envId, resources, names, loaded: !!data };
+  return { project, envs, envId, resources, names, loaded: !isPending };
 }
 
 export function EnvSelect({ envs, value, onChange, allowAll = true }: { envs: Environment[]; value: string | undefined; onChange: (v: string) => void; allowAll?: boolean }) {

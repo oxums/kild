@@ -249,7 +249,7 @@ function Overview({ on, onIncident }: { on: boolean; onIncident(): void }) {
         ) : on && !page.error ? (
           <Skeleton fixed className="size-2.5 rounded-full" />
         ) : (
-          <span className={cn("size-2.5 rounded-full", page.error ? "bg-danger" : "bg-fg-faint")} />
+          <span className={cn("size-2.5 rounded-full", on ? "bg-danger" : "bg-fg-faint")} />
         )}
       </span>
       <div className="min-w-0 flex-1">

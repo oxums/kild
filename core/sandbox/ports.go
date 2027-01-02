@@ -30,6 +30,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/netx"
 	"github.com/oxums/kild/core/router"
 	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
@@ -361,53 +362,12 @@ func (m *Manager) Listening(ctx context.Context, id string) ([]ListeningPort, er
 	if err != nil {
 		return nil, err
 	}
-	out := parseListening(res.Stdout)
-	for i := range out {
-		out[i].Exposed = slices.ContainsFunc(rec.Ports, func(p SandboxPort) bool { return p.Port == out[i].Port })
+	out := []ListeningPort{}
+	for _, l := range netx.ParseListeners(res.Stdout, false) {
+		out = append(out, ListeningPort{Port: l.Port, Loopback: l.Loopback,
+			Exposed: slices.ContainsFunc(rec.Ports, func(p SandboxPort) bool { return p.Port == l.Port })})
 	}
 	return out, nil
-}
-
-// parseListening reads /proc/net/tcp{,6}: rows in state 0A (LISTEN), local
-// address as hex ip:port. A port is loopback when every socket on it is.
-// shortcut: reads addresses as little-endian (x86, arm64); big-endian hosts would misreport loopback.
-func parseListening(s string) []ListeningPort {
-	lo := map[int]bool{}
-	var ports []int
-	for line := range strings.SplitSeq(s, "\n") {
-		f := strings.Fields(line)
-		if len(f) < 4 || f[3] != "0A" {
-			continue
-		}
-		addr, ph, ok := strings.Cut(f[1], ":")
-		p, err := strconv.ParseUint(ph, 16, 16)
-		if !ok || err != nil || p == 0 {
-			continue
-		}
-		l := loopbackHex(strings.ToUpper(addr))
-		if prev, seen := lo[int(p)]; seen {
-			lo[int(p)] = prev && l
-			continue
-		}
-		lo[int(p)] = l
-		ports = append(ports, int(p))
-	}
-	slices.Sort(ports)
-	out := make([]ListeningPort, 0, len(ports))
-	for _, p := range ports {
-		out = append(out, ListeningPort{Port: p, Loopback: lo[p]})
-	}
-	return out
-}
-
-func loopbackHex(a string) bool {
-	switch len(a) {
-	case 8: // 127.0.0.0/8: the first byte is last
-		return strings.HasSuffix(a, "7F")
-	case 32: // ::1, or ::ffff:127.x.y.z
-		return a == "00000000000000000000000001000000" || strings.HasPrefix(a, "0000000000000000FFFF0000") && strings.HasSuffix(a, "7F")
-	}
-	return false
 }
 
 func validHost(h string) bool {

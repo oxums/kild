@@ -70,8 +70,9 @@ import { NotReachable, unreached } from "./NotReachable";
 import { TrustChip, TrustPanel } from "./TrustCert";
 import { openShare } from "@/access/share-store";
 import { usePlacementOn, usePlacementOptions } from "@/nodes/placement-queries";
-import { usePortServers, type PortSwitch } from "@/ports/api";
+import { suggestedPortsQuery, usePortServers, useSuggestedPorts, type PortSwitch } from "@/ports/api";
 import { Elsewhere } from "@/ports/Elsewhere";
+import { SuggestedPorts } from "@/ports/PortChips";
 import { whyNot, type PortContext } from "@/ports/logic";
 import { portMenu } from "@/ports/menu";
 import { showSwitch, type PortRef } from "@/ports/ops";
@@ -196,7 +197,8 @@ interface AddOn {
   server: string;
   run?: boolean;
 }
-type Adding = null | "custom" | "tcp" | "udp" | "tunnel";
+/** "generated": its name is made, and which of the service's ports it goes to is asked. */
+type Adding = null | "generated" | "custom" | "tcp" | "udp" | "tunnel";
 /** A function's domains: its runner component (f/deno), whether it is an isolate, and whether its answers stream. */
 type FnTarget = { runner?: string; isolate?: boolean; streams?: boolean };
 
@@ -297,6 +299,12 @@ export function Domains({
           ? { text: `This service has ${maxTcp} public TCP/UDP ${maxTcp === 1 ? "port" : "ports"}, the limit (TCP and UDP together).`, key: "ui.forms.domains.max_tcp", next: maxTcp + 5 }
           : null;
   const ro: string | false = disabled ? "Read only" : false;
+  const fn = target === "function";
+  const [draft, setDraft] = useState<PublicDomain>(); // the generated domain whose port is asked
+  const latest = useRef({ list, resourceId });
+  useEffect(() => {
+    latest.current = { list, resourceId };
+  });
 
   const commit = (next: PublicDomain[]) => onChange(next.length ? next : undefined);
   const put = (i: number, d: PublicDomain) => commit(list.map((x, j) => (j === i ? d : x)));
@@ -310,8 +318,8 @@ export function Domains({
     });
     if (ok) commit(list.filter((_, j) => j !== i));
   };
-  const newHost = (under = base) => {
-    const taken = new Set(list.map((d) => d.host));
+  const newHost = (under = base, among = list) => {
+    const taken = new Set(among.map((d) => d.host));
     let host = "";
     for (let n = 0; n < 8 && (!host || taken.has(host)); n++) host = generateDomain(serviceName, under, getSetting("ui.forms.domains.suffix_length"));
     return uniqueHost(host, taken); // also with no random suffix, a second generated domain gets its own host
@@ -324,11 +332,25 @@ export function Domains({
     // a port's host is shown through tcpHost, never stored resolved
     put(i, isPort(d) ? { ...d, host: `${d.kind}.${routerBase}` } : { ...d, ...viaFor(via), host: newHost(baseOf(via)) });
   };
-  const generate = (via?: string) => {
+  const generate = (via?: string): void | Promise<void> => {
     const pending = list.findIndex((d) => d.kind === "generated" && !d.host);
     if (pending >= 0) return fill(pending, via ?? list[pending]!.via);
-    commit([...list, { kind: "generated", host: newHost(baseOf(via)), ...viaFor(via) }]);
+    if (fn || !resourceId) return commit([...list, { kind: "generated", host: newHost(baseOf(via)), ...viaFor(via) }]);
+    return generateAt(resourceId, via); // the button waits for it
   };
+  // The port it goes to: PORT when the service answers there or nobody knows, else the only one it has. Several: asked (D507).
+  const generateAt = async (id: string, via?: string) => {
+    const s = await qc.fetchQuery(suggestedPortsQuery(id)).catch(() => undefined);
+    const now = latest.current; // it may have waited a moment for a machine
+    if (now.resourceId !== id) return;
+    const d: PublicDomain = { kind: "generated", host: newHost(baseOf(via), now.list), ...viaFor(via) };
+    if (s && !s.web && s.items.some((p) => p.protocol === "tcp")) {
+      setDraft(d);
+      return setAdding("generated");
+    }
+    commit([...now.list, withTarget(d, s?.web === servicePort ? undefined : s?.web)]);
+  };
+  const lookAhead = () => void (resourceId && !fn && !disabled && qc.prefetchQuery(suggestedPortsQuery(resourceId)));
   // "Publish via ▸": the same first label under another publisher's base; the old name stops answering once deployed.
   const move = async (i: number, p: PublisherView) => {
     const d = list[i]!;
@@ -365,7 +387,6 @@ export function Domains({
   const [whyFor, setWhyFor] = useState<number | null>(null); // the row that says why nobody can connect
   const [trusting, setTrusting] = useState<number | null>(null); // the row whose Trust certificate panel is open
   const [dnsFor, setDnsFor] = useState<string | null>(null); // the host whose DNS records are shown
-  const fn = target === "function";
   const ca = useLocalCa(list.some((d) => !isPort(d) && d.kind !== "tunnel")).data;
   // HTTP addresses of the TCP ports (docs/31): made and changed at once, not with the form.
   const http = useTcpAddresses(envId, resourceId);
@@ -567,6 +588,8 @@ export function Domains({
             ) : (
             <AddForm
               kind={adding}
+              draft={adding === "generated" ? draft : undefined}
+              used={list}
               defPort={defPort}
               servicePort={servicePort}
               fn={fn ? { runner, isolate, streams } : undefined}
@@ -577,7 +600,7 @@ export function Domains({
               ports={ports}
               onAdd={(host, port, proxyProtocol, on) => {
                 if (adding === "tcp" || adding === "udp") return addPort(adding, port ?? defPort, proxyProtocol, on);
-                commit([...list, withTarget({ kind: "custom", host }, port)]);
+                commit([...list, withTarget(adding === "generated" && draft ? { ...draft, host } : { kind: "custom", host }, port)]);
                 setAdding(null);
               }}
             />
@@ -588,7 +611,7 @@ export function Domains({
 
       <div className="flex flex-wrap gap-1.5">
         {/* A split button (NN/g "Split Buttons"): the label makes a name through the default publisher, the chevron picks another (D126). */}
-        <fieldset className="inline-flex shrink-0 rounded-sm" aria-label="Generate domain">
+        <fieldset className="inline-flex shrink-0 rounded-sm" aria-label="Generate domain" onPointerEnter={lookAhead} onFocus={lookAhead}>
           <Button
             size="sm"
             icon={Zap}
@@ -853,6 +876,7 @@ function DomainRow({
         <AddForm
           kind={d.kind}
           initial={d}
+          used={[]}
           defPort={d.port ?? 0}
           servicePort={servicePort}
           fn={fn}
@@ -1141,7 +1165,9 @@ function FreeMark({ show }: { show: boolean }) {
 
 function AddForm({
   kind,
-  initial,
+  initial: edited,
+  draft,
+  used,
   defPort,
   servicePort,
   fn,
@@ -1153,7 +1179,12 @@ function AddForm({
   onCancel,
 }: {
   kind: PublicDomain["kind"];
+  /** The entry that is edited. */
   initial?: PublicDomain;
+  /** A new entry whose name is made already. */
+  draft?: PublicDomain;
+  /** What the service has: a public port is not suggested twice. */
+  used: PublicDomain[];
   defPort: number;
   servicePort?: number;
   /** A function's web domain: no port field (it goes to the handler). */
@@ -1174,11 +1205,23 @@ function AddForm({
   // Web domains: the port is optional (empty = the service's PORT); TCP/UDP need one.
   const web = kind === "generated" || kind === "custom";
   const noPort = web && !!fn;
+  const initial = edited ?? draft;
   const [host, setHost] = useState(initial?.host ?? "");
   // A generated domain's first label is editable; its base (everything after it) stays.
   const genBase = kind === "generated" && initial?.host ? initial.host.slice(initial.host.indexOf(".") + 1) : "";
   const [sub, setSub] = useState(genBase ? initial!.host.split(".")[0]! : "");
-  const [port, setPort] = useState(web ? String(initial?.targetPort || "") : String(initial?.port ?? defPort));
+  const [typed, setTyped] = useState(edited ? String((web ? edited.targetPort : edited.port) || "") : null);
+  const portRef = useRef<HTMLInputElement>(null);
+  const suggest = useSuggestedPorts(noPort ? undefined : where?.resourceId);
+  const proto = kind === "udp" ? "udp" : "tcp";
+  const has = (n: number) => used.some((d) => d.kind === kind && d.port === n);
+  const items = suggest.data?.items.filter((p) => p.protocol === proto && (web || !has(p.port))) ?? [];
+  const pick = suggest.data?.[web ? "web" : proto] ?? 0;
+  // The first good one is filled in while nobody typed, and stays: a later answer changes the chips, not the field.
+  const [filled, setFilled] = useState(0);
+  if (!filled && typed === null && pick && (web ? pick !== servicePort : !has(pick))) setFilled(pick);
+  // Several, and the usual one is not among them: an empty field asks, where a wrong number would not.
+  const port = typed ?? (filled ? String(filled) : web || (items.length > 0 && !items.some((p) => p.port === defPort)) ? "" : String(defPort));
   const [tried, setTried] = useState(false);
   const [proxy, setProxy] = useState(!!initial?.proxyProtocol);
   const proxyId = useId();
@@ -1190,9 +1233,12 @@ function AddForm({
   const lErr = genBase ? (dnsLabelError(sub) ?? (taken.includes(name) ? "This service already has that name" : null)) : null;
   const p = Number(port);
   const follows = noPort || (web && port === "");
-  const pErr = follows || portOk(p) ? null : web ? "Port 1–65535, or empty for the service's PORT" : "Port 1–65535";
+  const pErr = follows || portOk(p) ? null : web ? "Port 1–65535, or empty for the service's PORT" : port === "" && items.length > 0 ? "Pick one of its ports, or type one" : "Port 1–65535";
+  const to = follows ? servicePort : p;
+  const local = !noPort && items.some((x) => x.port === to && x.loopback);
+  const silent = web && follows && !noPort && !!servicePort && !!suggest.data?.live && !items.some((x) => x.port === servicePort) && items.some((x) => x.from[0] === "listening" && !x.loopback);
   // Only a new name is checked: an unchanged one is this service's already.
-  const fresh = (needsHost || !!genBase) && !hErr && !lErr && name !== canonHost(initial?.host ?? "");
+  const fresh = (needsHost || !!genBase) && !hErr && !lErr && name !== canonHost(edited?.host ?? "");
   const avail = useAvailability(name, fresh, where);
   const aErr = avail.data && !avail.data.available ? (avail.data.message ?? "That name is taken.") : null;
   const cover = needsHost && !hErr ? wildcardCover(publishers, name) : undefined;
@@ -1217,13 +1263,13 @@ function AddForm({
   };
   // Name problems show as you type; an empty field only once you tried to save.
   const err = aErr ?? (tried ? (hErr ?? lErr ?? pErr) : genBase ? lErr : needsHost && host.trim() && hErr !== "Type a domain, like api.example.com" ? hErr : null);
-  const portNote = noPort ? "Requests go to the function's fetch handler." : web ? `Empty port: the service's PORT${servicePort ? ` (${servicePort})` : ""}.` : null;
+  const portNote = noPort ? "Requests go to the function's fetch handler." : local ? `Port ${to} listens on 127.0.0.1 only, so nothing outside reaches it. Start the app on 0.0.0.0:${to}.` : silent ? `Nothing listens on the service's PORT (${servicePort}): pick one of its ports.` : web ? `Empty port: the service's PORT${servicePort ? ` (${servicePort})` : ""}.` : null;
   const hostNote = needsHost
     ? cover
       ? `*.${cover.base} (${cover.name}) already answers it: no DNS record needed, served at once.`
       : (coverNote(publishers, name) ?? "You'll get the DNS record to create next.")
-    : genBase && name !== initial?.host
-      ? `${initial!.host} stops answering once deployed.`
+    : genBase && edited && name !== edited.host
+      ? `${edited.host} stops answering once deployed.`
       : null;
   // A tunnel carries websites only: say it before the port has a name nobody can connect by.
   const raw = kind === "tcp" || kind === "udp" ? tcpHost(initial?.host || `${kind}.${routerBase}`, tcpOverride) : "";
@@ -1250,7 +1296,7 @@ function AddForm({
         ) : genBase ? (
           <div className="relative min-w-0 flex-1">
             <Input
-              autoFocus
+              autoFocus={!draft}
               mono
               value={sub}
               aria-label="Subdomain"
@@ -1282,14 +1328,15 @@ function AddForm({
         <div className="relative w-[5.5rem] shrink-0">
           <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-2xs text-fg-subtle">Port</span>
           <Input
-            autoFocus={!needsHost && !genBase}
+            ref={portRef}
+            autoFocus={!needsHost && (!genBase || !!draft)}
             mono
             inputMode="numeric"
             aria-label="Target port"
             aria-invalid={!!(tried && pErr) || undefined}
             placeholder={web ? String(servicePort ?? "PORT") : undefined}
             value={port}
-            onChange={(e) => setPort(e.target.value.replace(/\D/g, "").slice(0, 5))}
+            onChange={(e) => setTyped(e.target.value.replace(/\D/g, "").slice(0, 5))}
             onKeyDown={keys}
             className="pl-10 tabular"
           />
@@ -1299,9 +1346,20 @@ function AddForm({
           Cancel
         </Button>
         <Button ref={saveRef} size="xs" variant={nobody ? "secondary" : "primary"} onClick={() => submit()} title={nobody ? "Add it on this server all the same" : "Enter"}>
-          {initial ? "Save" : "Add"}
+          {edited ? "Save" : "Add"}
         </Button>
       </div>
+      {!noPort && where?.resourceId && (
+        <SuggestedPorts
+          query={suggest}
+          items={items}
+          value={to ?? 0}
+          onPick={(n) => {
+            setTyped(String(n));
+            portRef.current?.focus();
+          }}
+        />
+      )}
       {kind === "tcp" && (
         <Tip content={PROXY_TIP}>
           <div className="flex w-fit items-center gap-1.5 text-2xs text-fg-muted">
@@ -1311,7 +1369,7 @@ function AddForm({
         </Tip>
       )}
       {note && (
-        <span className={cn("text-2xs", err ? "text-danger" : "text-fg-subtle")} role={err ? "alert" : undefined}>
+        <span className={cn("text-2xs", err ? "text-danger" : local || silent ? "text-warning" : "text-fg-subtle")} role={err ? "alert" : undefined}>
           {note}
         </span>
       )}

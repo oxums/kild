@@ -6,7 +6,7 @@
 // Tunnel or Tailscale, net.publish.sandbox_ports by default, picked per port
 // in the add form or moved with "Publish via ▸" (the URL changes, so it asks).
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Copy, ExternalLink, Globe, KeyRound, Lock, MoreHorizontal, Plus, Route, SquareTerminal, Trash2, TriangleAlert } from "lucide-react";
+import { ChevronDown, Copy, ExternalLink, Globe, KeyRound, Lock, MoreHorizontal, Plus, Route, SquareTerminal, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/api/api";
@@ -20,6 +20,7 @@ import { Button, IconButton } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
+import { PortChips } from "@/ports/PortChips";
 import type { PublisherView } from "@/publishing/api";
 import { CopyButton } from "@/panel/CopyButton";
 import { usePublishers, type Publishers } from "@/publishing/hooks";
@@ -190,25 +191,11 @@ export function PortsView({ s }: { s: Sandbox }) {
           ) : hints.length === 0 ? (
             <span className="text-fg-subtle">{listening.data.length ? "every listening port is exposed" : "nothing yet: start a server and it shows up here"}</span>
           ) : (
-            <AnimatePresence initial={false} mode="popLayout">
-              {hints.map((h) => (
-                <motion.span key={h.port} layout initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={spring}>
-                  <Tip content={h.loopback ? `Listening on 127.0.0.1 only: the router can't reach it. Start it on 0.0.0.0:${h.port} first.` : `Expose port ${h.port}`}>
-                    <button
-                      type="button"
-                      onClick={() => void expose({ port: h.port }).catch(() => {})}
-                      className={cn(
-                        "inline-flex h-6 items-center gap-1 rounded-full px-2 font-mono tabular-nums shadow-[0_0_0_1px_var(--color-line)] outline-none transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-accent",
-                        h.loopback ? "text-warning hover:bg-warning/10" : "text-fg hover:bg-tint/[0.06]",
-                      )}
-                    >
-                      {h.loopback ? <TriangleAlert size={11} aria-hidden /> : <Plus size={11} aria-hidden />}
-                      {h.port}
-                    </button>
-                  </Tip>
-                </motion.span>
-              ))}
-            </AnimatePresence>
+            <PortChips
+              add
+              chips={hints.map((h) => ({ port: h.port, warn: h.loopback, tip: h.loopback ? `Listening on 127.0.0.1 only: the router can't reach it. Start it on 0.0.0.0:${h.port} first.` : `Expose port ${h.port}` }))}
+              onPick={(port) => void expose({ port }).catch(() => {})}
+            />
           )}
         </div>
       </AddPort>

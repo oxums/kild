@@ -3,7 +3,7 @@
 import type { EnvironmentView, PublicDomain, Resource, RoutePort } from "@/api/types";
 import { latencyText } from "@/nodes/mesh-logic";
 import { firstSentence } from "@/nodes/placement-logic";
-import type { PortServer, PortServers, PortSwitch, Proto } from "./api";
+import type { PortServer, PortServers, PortSwitch, Proto, SuggestedPort } from "./api";
 
 /** The server Kild itself runs on: where a port opens without `via`. */
 export const SERVER = "server";
@@ -101,3 +101,16 @@ export function withSwitch(v: EnvironmentView, sw: PortSwitch): EnvironmentView 
   const portSwitch = sw.state === "moving" ? sw : undefined;
   return { ...v, resources: v.resources.map((r): Resource => (r.id === sw.resourceId ? { ...r, portSwitch } : r)) };
 }
+
+const FROM: Record<SuggestedPort["from"][number], { word: string; says: (at: string) => string }> = {
+  listening: { word: "", says: (at) => `Something listens on ${at} now` },
+  image: { word: "image", says: (at) => `Its image exposes ${at}` },
+  variable: { word: "PORT", says: () => "Its PORT variable says so" },
+  template: { word: "template", says: (at) => `Its template uses ${at}` },
+  known: { word: "usual", says: (at) => `${at} is usual for it` },
+};
+/** Where a suggested port comes from, in one word; none when something listens there. */
+export const portWord = (p: SuggestedPort) => (p.from[0] ? FROM[p.from[0]].word : "") || undefined;
+/** The same in a sentence. */
+export const portSays = (p: SuggestedPort) =>
+  p.loopback ? `Listens on 127.0.0.1 only, so nothing outside reaches it. Start it on 0.0.0.0:${p.port}` : [p.from[0] && FROM[p.from[0]].says(`${p.protocol.toUpperCase()} ${p.port}`), p.published.includes("web") && "It has a domain already"].filter(Boolean).join(". ");

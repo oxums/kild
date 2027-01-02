@@ -24,15 +24,18 @@ import (
 	"github.com/oxums/kild/core/gpu"
 	"github.com/oxums/kild/core/image"
 	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/container/internal/listen"
 )
 
 var errNotManaged = errors.New("not a c/docker workload of this instance")
 
 type inspectDoc struct {
+	ID      string `json:"Id"`
 	Name    string `json:"Name"`
 	Created string `json:"Created"`
 	State   struct {
 		Status     string `json:"Status"`
+		Pid        int    `json:"Pid"`
 		OOMKilled  bool   `json:"OOMKilled"`
 		ExitCode   int    `json:"ExitCode"`
 		Error      string `json:"Error"`
@@ -848,6 +851,27 @@ func (b *backend) Watch(ctx context.Context, req *connect.Request[containerv1.Wa
 			}
 		}
 	}
+}
+
+// ListPorts reads what listens in a container's network namespace (D507). The
+// daemon names the process, and its /proc is here only when the daemon is: Kild
+// may be in a container itself, and the daemon on another machine or in a VM
+// (Docker Desktop), where that number is somebody else's process or nobody's.
+func (b *backend) ListPorts(ctx context.Context, req *connect.Request[containerv1.ListPortsRequest]) (*connect.Response[containerv1.ListPortsResponse], error) {
+	d, err := b.inspect(ctx, req.Msg.Handle)
+	if err == nil && !b.owns(d.Config.Labels) {
+		err = errNotManaged
+	}
+	if err != nil {
+		return nil, notFound(req.Msg.Handle, err)
+	}
+	if pid := d.State.Pid; pid > 0 {
+		cg, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cgroup")
+		if err != nil || d.ID == "" || !strings.Contains(string(cg), d.ID) { // both engines name a container's cgroup after its id
+			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("the daemon's processes are not on this machine, so what listens in them cannot be read"))
+		}
+	}
+	return listen.Ports(req.Msg.Handle, d.State.Pid)
 }
 
 func notFound(handle string, err error) error {

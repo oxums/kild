@@ -323,6 +323,10 @@ func (c *fleetContainers) Reclaim(ctx context.Context, req *connect.Request[cont
 	return handled(ctx, c, &req.Msg.Handle, req, containerClient.Reclaim, nil)
 }
 
+func (c *fleetContainers) ListPorts(ctx context.Context, req *connect.Request[containerv1.ListPortsRequest]) (*connect.Response[containerv1.ListPortsResponse], error) {
+	return handled(ctx, c, &req.Msg.Handle, req, containerClient.ListPorts, nil)
+}
+
 func (c *fleetContainers) Files(ctx context.Context, req *connect.Request[filesv1.FilesRequest]) (*connect.Response[filesv1.FilesResponse], error) {
 	return handled(ctx, c, &req.Msg.Target, req, containerClient.Files, nil)
 }

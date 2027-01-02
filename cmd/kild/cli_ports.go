@@ -268,6 +268,7 @@ the network between the servers to where the service runs. Or let the service ru
 on that server too (kild ports switch).`,
 		Example: `  kild ports
   kild ports game
+  kild ports suggest web
   kild ports servers game
   kild ports via game 25565 fra
   kild ports via game 25565 --here
@@ -538,7 +539,7 @@ func (s *scope) switchPort(r treeRes, p cliPort, to, line string, noWait bool, p
 
 func init() {
 	ports := portsCommand()
-	for _, c := range []*cobra.Command{portServersCommand(), portViaCommand(), portSwitchCommand()} {
+	for _, c := range []*cobra.Command{portSuggestCommand(), portServersCommand(), portViaCommand(), portSwitchCommand()} {
 		ports.AddCommand(cli(clientFlags(c)))
 	}
 	root.AddCommand(cli(clientFlags(ports)))

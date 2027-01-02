@@ -398,6 +398,21 @@ func (b *backend) Reclaim(_ context.Context, req *connect.Request[containerv1.Re
 	return connect.NewResponse(&containerv1.ReclaimResponse{Bytes: n}), nil
 }
 
+// ListPorts says that a workload listens where its spec says it does.
+func (b *backend) ListPorts(_ context.Context, req *connect.Request[containerv1.ListPortsRequest]) (*connect.Response[containerv1.ListPortsResponse], error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	w, err := b.get(req.Msg.Handle)
+	if err != nil {
+		return nil, err
+	}
+	out := &containerv1.ListPortsResponse{}
+	for _, p := range w.spec.GetPorts() {
+		out.Ports = append(out.Ports, &containerv1.ListeningPort{Port: p.Port, Protocol: p.Protocol})
+	}
+	return connect.NewResponse(out), nil
+}
+
 func (b *backend) Update(_ context.Context, req *connect.Request[containerv1.UpdateRequest]) (*connect.Response[containerv1.UpdateResponse], error) {
 	now := time.Now()
 	b.mu.Lock()

@@ -47,6 +47,10 @@
 // still and keeps its memory, D466), ListRequest.paused, and
 // Workload.paused_at_ms and wanted.
 //
+// P4b addition (backwards compatible; older backends answer Unimplemented):
+// ListPorts, what listens inside a workload, for the ports a service suggests
+// (D507).
+//
 // Not yet in this version: Attach.
 syntax = "proto3";
 
@@ -105,6 +109,11 @@ service ContainerService {
   // A TCP stream dialled from inside the workload's network namespace
   // (capabilities.port_forward): first message start, then data both ways.
   rpc PortForward(stream PortForwardRequest) returns (stream PortForwardResponse);
+  // What listens in the workload's network namespace now. The backend reads it
+  // from outside: it runs nothing in the workload and wakes nothing, also not
+  // a paused one. Unimplemented where the sockets are not the machine's own to
+  // read (a microVM, gVisor, a cluster). Empty when nothing listens.
+  rpc ListPorts(ListPortsRequest) returns (ListPortsResponse);
   // Save a running workload's state (capabilities.checkpoint): its memory and
   // root filesystem with CHECKPOINT_MEMORY, its filesystem only with
   // CHECKPOINT_FS. Without leave_running the workload stops once saved
@@ -721,6 +730,20 @@ message ReclaimRequest {
 
 message ReclaimResponse {
   uint64 bytes = 1; // how much less it holds now; may be less than asked for, also 0
+}
+
+message ListPortsRequest {
+  string handle = 1;
+}
+
+message ListPortsResponse {
+  repeated ListeningPort ports = 1; // one per port and protocol
+}
+
+message ListeningPort {
+  uint32 port = 1;
+  Protocol protocol = 2; // UDP: a socket that takes packets from anybody, which a client's may be too
+  bool loopback = 3; // only on 127.0.0.1 or ::1: nothing outside the workload gets to it
 }
 
 message ListRequest {

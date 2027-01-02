@@ -12,7 +12,7 @@ import type { MockServer } from "@/mock/server";
 import type { Node } from "@/nodes/api";
 import { onlyBuilds } from "@/nodes/logic";
 import { mockNodes } from "@/nodes/mock";
-import type { PortServer, PortsApi, PortSwitch, Proto } from "./api";
+import type { PortServer, PortsApi, PortSwitch, Proto, SuggestedPort } from "./api";
 import { openedOn, portWords, SERVER, viaOf } from "./logic";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -25,6 +25,47 @@ export function mockPorts(): PortsApi {
   const server = mockServer();
   if (!server) throw new Error("The mock backend isn't running");
   return (instance = createMockPorts(server, () => mockNodes().machines()));
+}
+
+/** What the demo's services listen on and name, as "3000", "9987/udp" or "5173 local", and after "image" what is only named. */
+const DEMO: Record<string, string[]> = {
+  res_web: ["3000", "5173 local", "image 80"],
+  res_api: ["3000", "9090"],
+  res_mc: ["25575", "24454/udp", "image 25565"],
+  res_voice: ["30033", "10011/udp", "9987 local"],
+  res_pg: ["5432"],
+  res_redis: ["6379"],
+};
+
+/** As core/api ops_ports_suggest.go sorts and picks. */
+function suggested(r: Resource): Awaited<ReturnType<PortsApi["suggested"]>> {
+  const live = r.status?.state === "active" || r.status?.state === "building" || r.status?.state === "waiting";
+  const web = r.httpPort ?? 0;
+  const domains = (r.config?.domains ?? []) as PublicDomain[];
+  const items = (DEMO[r.id] ?? (live && web ? [String(web)] : []))
+    .map((s): SuggestedPort => {
+      const named = s.startsWith("image ");
+      const port = Number.parseInt(s.replace("image ", ""));
+      const protocol = s.includes("/udp") ? "udp" : "tcp";
+      const published = [...new Set(domains.filter((d) => (d.kind === "tcp" || d.kind === "udp" ? d.kind === protocol && d.port === port : protocol === "tcp" && (d.targetPort || web) === port)).map((d): SuggestedPort["published"][number] => (d.kind === "tcp" || d.kind === "udp" ? d.kind : "web")))];
+      return { port, protocol, from: named || !live ? ["image"] : ["listening"], loopback: live && s.endsWith("local"), published };
+    })
+    .sort((a, b) => Number(a.loopback) - Number(b.loopback) || Number(a.from[0] === "image") - Number(b.from[0] === "image") || Number(b.port === web) - Number(a.port === web) || a.port - b.port);
+  const good = items.filter((p) => !p.loopback);
+  const now = good.filter((p) => p.from[0] === "listening");
+  const only = (ok: (p: SuggestedPort) => boolean) => {
+    const l = (now.length ? now : good).filter(ok);
+    return { l, one: l.length === 1 ? l[0]!.port : 0 };
+  };
+  const sites = only((p) => p.protocol === "tcp" && r.kind !== "database");
+  return {
+    items,
+    live,
+    reason: live ? undefined : `${r.name} is not running.`,
+    web: !sites.l.length || sites.l.some((p) => p.port === web) ? web : sites.one,
+    tcp: only((p) => p.protocol === "tcp" && !p.published.includes("tcp")).one,
+    udp: only((p) => p.protocol === "udp" && !p.published.includes("udp")).one,
+  };
 }
 
 export function createMockPorts(server: MockServer, machines: () => Node[], opts: { latency?: number; step?: number } = {}): PortsApi {
@@ -118,6 +159,10 @@ export function createMockPorts(server: MockServer, machines: () => Node[], opts
   }
 
   return {
+    async suggested(id) {
+      await wait();
+      return clone(suggested(find(id)));
+    },
     async servers(id, kind, port, again) {
       const r = find(id);
       const key = `${id}:${kind}:${port}`;

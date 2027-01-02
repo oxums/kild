@@ -89,13 +89,36 @@ func nextPage(link, repo string) string {
 	return rest
 }
 
+// imageConfig is what Kild reads of an image's config.
+type imageConfig struct {
+	Labels       map[string]string   `json:"Labels"`
+	ExposedPorts map[string]struct{} `json:"ExposedPorts"`
+}
+
 // RemoteLabels returns the labels of ref's image config (for a multi-platform
 // image, the linux one for this host's architecture).
 func (r *Registry) RemoteLabels(ctx context.Context, ref string) (map[string]string, error) {
 	up, repo, tag := r.remoteUpstream(ref)
-	if _, dg, ok := strings.Cut(ref, "@"); ok {
-		tag = dg
+	c, err := r.remoteConfig(ctx, up, repo, tagOrDigest(ref, tag), false)
+	if err != nil {
+		return nil, err
 	}
+	if c.Labels == nil {
+		c.Labels = map[string]string{}
+	}
+	return c.Labels, nil
+}
+
+func tagOrDigest(ref, tag string) string {
+	if _, dg, ok := strings.Cut(ref, "@"); ok {
+		return dg
+	}
+	return tag
+}
+
+// remoteConfig reads an image's config: of a multi-platform image the linux one
+// for this host's architecture, and with anyArch any linux one if it has none.
+func (r *Registry) remoteConfig(ctx context.Context, up Upstream, repo, tag string, anyArch bool) (c imageConfig, err error) {
 	max := int64(setManifestMax.Get(r.cfg, config.Instance))
 	get := func(path string, accept string, v any) error {
 		hdr := http.Header{}
@@ -112,40 +135,47 @@ func (r *Registry) RemoteLabels(ctx context.Context, ref string) (map[string]str
 		}
 		return json.NewDecoder(io.LimitReader(res.Body, max)).Decode(v)
 	}
-	var m struct {
-		Config    *struct{ Digest string } `json:"config"`
-		Manifests []struct {
-			Digest   string `json:"digest"`
-			Platform *struct {
-				OS           string `json:"os"`
-				Architecture string `json:"architecture"`
-			} `json:"platform"`
-		} `json:"manifests"`
-	}
+	var m platformManifest
 	if err := get("/manifests/"+tag, manifestAccept, &m); err != nil {
-		return nil, err
+		return c, err
 	}
-	for _, c := range m.Manifests {
-		if c.Platform != nil && c.Platform.OS == "linux" && c.Platform.Architecture == runtime.GOARCH {
-			if err := get("/manifests/"+c.Digest, manifestAccept, &m); err != nil {
-				return nil, err
-			}
-			break
+	if child := m.child(anyArch); child != "" {
+		if err := get("/manifests/"+child, manifestAccept, &m); err != nil {
+			return c, err
 		}
 	}
 	if m.Config == nil || m.Config.Digest == "" {
-		return map[string]string{}, nil
+		return c, nil
 	}
-	var cfg struct {
-		Config struct {
-			Labels map[string]string `json:"Labels"`
-		} `json:"config"`
+	var doc struct {
+		Config imageConfig `json:"config"`
 	}
-	if err := get("/blobs/"+m.Config.Digest, "", &cfg); err != nil {
-		return nil, err
+	err = get("/blobs/"+m.Config.Digest, "", &doc)
+	return doc.Config, err
+}
+
+// platformManifest is an image manifest or an index, as far as finding a config needs it.
+type platformManifest struct {
+	Config    *struct{ Digest string } `json:"config"`
+	Manifests []struct {
+		Digest   string    `json:"digest"`
+		Platform *platform `json:"platform"`
+	} `json:"manifests"`
+}
+
+// child is the digest of an index's linux manifest for this host's
+// architecture, with anyArch else the first linux one; "" for none.
+func (m *platformManifest) child(anyArch bool) (first string) {
+	for _, c := range m.Manifests {
+		if c.Platform == nil || c.Platform.OS != "linux" {
+			continue
+		}
+		if c.Platform.Architecture == runtime.GOARCH {
+			return c.Digest
+		}
+		if first == "" && anyArch {
+			first = c.Digest
+		}
 	}
-	if cfg.Config.Labels == nil {
-		cfg.Config.Labels = map[string]string{}
-	}
-	return cfg.Config.Labels, nil
+	return first
 }

@@ -63,6 +63,7 @@ func (p Platforms) Has(arch string) bool {
 
 type platformsEntry struct {
 	Platforms
+	ports  []string // ImagePorts
 	err    error // nothing is known
 	at     time.Time
 	failed time.Time // the last lookup without an answer
@@ -116,14 +117,15 @@ func platformsKey(ctx context.Context, ref string) string {
 
 // ForgetPlatforms drops what is remembered of a registry's images, after its logins changed.
 func (r *Registry) ForgetPlatforms(host string) {
-	c := &r.platforms
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	maps.DeleteFunc(c.m, func(k string, _ platformsEntry) bool {
-		_, ref, _ := strings.Cut(k, "|")
-		h, _, _ := SplitImageRef(ref)
-		return image.LoginHost(h) == image.LoginHost(host)
-	})
+	for _, c := range []*platformCache{&r.platforms, &r.ports} {
+		c.mu.Lock()
+		maps.DeleteFunc(c.m, func(k string, _ platformsEntry) bool {
+			_, ref, _ := strings.Cut(k, "|")
+			h, _, _ := SplitImageRef(ref)
+			return image.LoginHost(h) == image.LoginHost(host)
+		})
+		c.mu.Unlock()
+	}
 }
 
 // KnownPlatforms is Platforms for callers that must not wait: only what is remembered, and not too old.
@@ -175,23 +177,28 @@ func (r *Registry) Platforms(ctx context.Context, ref, arch string) (Platforms, 
 	}
 }
 
-// readPlatforms asks the registry. ref comes from a project member, so like
-// PullWasm it reads neither Kild's own registry nor an address only this
+// guardedUpstream is the registry of a ref that comes from a project member, so
+// like PullWasm it is neither Kild's own registry nor at an address only this
 // server reaches, except the registries the admin listed.
-func (r *Registry) readPlatforms(ctx context.Context, ref string, old Platforms) (Platforms, error) {
-	up, repo, tag := r.remoteUpstream(ref)
-	if _, dg, ok := strings.Cut(ref, "@"); ok {
-		tag = dg
-	}
+func (r *Registry) guardedUpstream(ref string) (up Upstream, repo, tag string, done func(), err error) {
+	up, repo, tag = r.remoteUpstream(ref)
 	if !refHostRe.MatchString(up.Name) || !validName(repo) {
-		return Platforms{}, fmt.Errorf("%q: %w", ref, errNoReference)
+		return up, "", "", nil, fmt.Errorf("%q: %w", ref, errNoReference)
 	}
 	if h := hostPort(up.URL); h == RefHost(r.cfg) || h == r.Addr() {
-		return Platforms{}, refusal(up.Name + " is Kild's own registry, which holds other projects' images")
+		return up, "", "", nil, refusal(up.Name + " is Kild's own registry, which holds other projects' images")
 	}
-	client, done := r.guardedClient()
+	up.client, done = r.guardedClient()
+	return up, repo, tagOrDigest(ref, tag), done, nil
+}
+
+// readPlatforms asks the registry.
+func (r *Registry) readPlatforms(ctx context.Context, ref string, old Platforms) (Platforms, error) {
+	up, repo, tag, done, err := r.guardedUpstream(ref)
+	if err != nil {
+		return Platforms{}, err
+	}
 	defer done()
-	up.client = client
 	dg, body, _, err := r.fetchManifest(ctx, up, repo, tag, old.Digest)
 	if err != nil {
 		return Platforms{}, err

@@ -616,21 +616,22 @@ func domainsCmd() *cobra.Command {
 			if strings.Contains(host, "://") || strings.Contains(host, "/") {
 				return &cliError{What: fmt.Sprintf("%q is not a host name", args[0]), Why: "A domain is a bare name, without scheme or path.", Fix: "For example:", Cmd: "kild service web domains add shop.example.com", Code: "usage"}
 			}
-			return editDomains(cmd, addO, func(r *viewRes, ds []map[string]any) ([]map[string]any, string, error) {
+			return editDomains(cmd, addO, func(s *scope, r *viewRes, ds []map[string]any) ([]map[string]any, string, error) {
 				for _, d := range ds {
 					if h, _ := d["host"].(string); strings.EqualFold(h, host) {
 						return nil, "", &cliError{What: host + " is already a domain of " + r.Name, Code: "exists"}
 					}
 				}
 				d := map[string]any{"kind": "custom", "host": host}
-				if addPort > 0 {
-					d["targetPort"] = addPort
+				if p := s.webPort(r, addPort); p > 0 {
+					d["targetPort"] = p
 				}
 				return append(ds, d), "added " + host + " to " + r.Name, nil
 			})
 		},
 	}
-	add.Flags().IntVar(&addPort, "port", 0, "port inside the service it reaches (default: the service's PORT)")
+	add.Flags().IntVar(&addPort, "port", 0, "port inside the service it reaches (default: the one it listens on, else its PORT)")
+	_ = add.RegisterFlagCompletionFunc("port", completeServicePorts(false))
 	addEditFlags(add, &addO)
 	dom.AddCommand(verb(add))
 
@@ -639,7 +640,7 @@ func domainsCmd() *cobra.Command {
 		Use: "remove <host>", Aliases: []string{"rm", "delete"}, Short: "Remove a domain from a service",
 		Example: "  kild service web domains remove shop.example.com", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return editDomains(cmd, rmO, func(r *viewRes, ds []map[string]any) ([]map[string]any, string, error) {
+			return editDomains(cmd, rmO, func(_ *scope, r *viewRes, ds []map[string]any) ([]map[string]any, string, error) {
 				var keep []map[string]any
 				var hosts []string
 				for _, d := range ds {
@@ -674,23 +675,24 @@ func domainGenerateCmd() *cobra.Command {
 			if len(args) == 1 {
 				_ = cmd.Flags().Set("service", args[0])
 			}
-			return editDomains(cmd, o, func(r *viewRes, ds []map[string]any) ([]map[string]any, string, error) {
+			return editDomains(cmd, o, func(s *scope, r *viewRes, ds []map[string]any) ([]map[string]any, string, error) {
 				d := map[string]any{"kind": "generated"}
-				if port > 0 {
-					d["targetPort"] = port
+				if p := s.webPort(r, port); p > 0 {
+					d["targetPort"] = p
 				}
 				return append(ds, d), "generated a domain for " + r.Name, nil
 			})
 		},
 	}
-	c.Flags().IntVar(&port, "port", 0, "port inside the service it reaches (default: the service's PORT)")
+	c.Flags().IntVar(&port, "port", 0, "port inside the service it reaches (default: the one it listens on, else its PORT)")
+	_ = c.RegisterFlagCompletionFunc("port", completeServicePorts(true))
 	addEditFlags(c, &o)
 	return verb(c)
 }
 
 // editDomains replaces a service's config.domains with what change returns,
 // applies it, and prints the addresses that are new.
-func editDomains(cmd *cobra.Command, o editOpts, change func(r *viewRes, ds []map[string]any) ([]map[string]any, string, error)) error {
+func editDomains(cmd *cobra.Command, o editOpts, change func(s *scope, r *viewRes, ds []map[string]any) ([]map[string]any, string, error)) error {
 	s, err := newScope(cmd)
 	if err != nil {
 		return err
@@ -708,7 +710,7 @@ func editDomains(cmd *cobra.Command, o editOpts, change func(r *viewRes, ds []ma
 		h, _ := d["host"].(string)
 		before[h] = true
 	}
-	next, done, err := change(v, v.domains())
+	next, done, err := change(s, v, v.domains())
 	if err != nil {
 		return err
 	}

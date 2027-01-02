@@ -24,6 +24,7 @@ import (
 	"github.com/oxums/kild/core/gpu"
 	"github.com/oxums/kild/core/telemetry/cgroup"
 	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/container/internal/listen"
 )
 
 func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.GetCapabilitiesRequest]) (*connect.Response[containerv1.GetCapabilitiesResponse], error) {
@@ -338,6 +339,22 @@ func (b *backend) Reclaim(ctx context.Context, req *connect.Request[containerv1.
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("take memory back from %s: %w", req.Msg.Handle, err))
 	}
 	return connect.NewResponse(&containerv1.ReclaimResponse{Bytes: n}), nil
+}
+
+// ListPorts reads what listens in a workload's network namespace (D507).
+func (b *backend) ListPorts(ctx context.Context, req *connect.Request[containerv1.ListPortsRequest]) (*connect.Response[containerv1.ListPortsResponse], error) {
+	if b.fl.VM != nil || b.fl.ExecFiles { // the guest's kernel has the sockets, or gVisor's
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("the sockets of a sandboxed workload are not the host's to read"))
+	}
+	_, t, err := b.task(ctx, req.Msg.Handle)
+	if err != nil {
+		return nil, err
+	}
+	pid := 0 // it stopped
+	if t != nil {
+		pid = int(t.Pid())
+	}
+	return listen.Ports(req.Msg.Handle, pid)
 }
 
 func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.UpdateRequest]) (*connect.Response[containerv1.UpdateResponse], error) {

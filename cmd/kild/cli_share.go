@@ -189,6 +189,7 @@ func init() {
 		}}
 	f := shareCmd.Flags()
 	f.IntVar(&port, "port", 0, "the service port to open (default: its PORT)")
+	_ = shareCmd.RegisterFlagCompletionFunc("port", completeServicePorts(true))
 	f.StringVar(&lifetime, "for", "", "how long it works: 90m, 1h, 2d (default: share.default_lifetime)")
 	f.IntVar(&uses, "uses", 0, "visitors it lets in, one per browser (default: no limit)")
 	f.StringVar(&note, "note", "", "who or what it is for (at most 200 characters)")

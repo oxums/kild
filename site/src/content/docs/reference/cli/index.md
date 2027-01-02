@@ -583,7 +583,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild tokens trust delete`](/reference/cli/kild-tokens-trust-delete/) | Delete a trust rule (asks first; --yes for scripts) |
 | [`kild tokens trust list`](/reference/cli/kild-tokens-trust-list/) | List a project's trust rules |
 | [`kild tokens trust test`](/reference/cli/kild-tokens-trust-test/) | Dry-run a rule against a JWT or claims and see which conditions pass |
-| [`kild traces`](/reference/cli/kild-traces/) | Search traces sent by your services over OpenTelemetry |
+| [`kild traces`](/reference/cli/kild-traces/) | Search traces: requests of your services, and runs of workflows |
 | [`kild traces show`](/reference/cli/kild-traces-show/) | A trace as a waterfall |
 | [`kild types`](/reference/cli/kild-types/) | Refresh the types of a TypeScript project file |
 | [`kild up`](/reference/cli/kild-up/) | Deploy this directory to the linked service |

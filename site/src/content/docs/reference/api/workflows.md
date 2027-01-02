@@ -274,7 +274,7 @@ Results larger than workflows.show.max_bytes are left out: load the step. What i
 | `steps` | `integer (int64)` | yes | Steps the code has asked for so far. |
 | `stepsDone` | `integer (int64)` | yes |  |
 | `timeline` | `WorkflowStep[]` | yes |  |
-| `traceId` | `string` |  | Its trace, with every request to the app as a span (workflows.traces). |
+| `traceId` | `string` |  | Its trace: the run, its steps, their tries, and what the app sends (workflows.traces). |
 | `updatedAt` | `string (date-time)` | yes |  |
 | `version` | `WorkflowVersion` |  | The version of the app it runs on. Absent before its first step, and when that deployment was deleted. |
 | `workflow` | `string` | yes |  |
@@ -336,7 +336,7 @@ It ends now. A step that runs at this moment is not interrupted: the app finishe
 | `steps` | `integer (int64)` | yes | Steps the code has asked for so far. |
 | `stepsDone` | `integer (int64)` | yes |  |
 | `timeline` | `WorkflowStep[]` | yes |  |
-| `traceId` | `string` |  | Its trace, with every request to the app as a span (workflows.traces). |
+| `traceId` | `string` |  | Its trace: the run, its steps, their tries, and what the app sends (workflows.traces). |
 | `updatedAt` | `string (date-time)` | yes |  |
 | `version` | `WorkflowVersion` |  | The version of the app it runs on. Absent before its first step, and when that deployment was deleted. |
 | `workflow` | `string` | yes |  |
@@ -398,7 +398,7 @@ Its finished steps stay done. If the code of the current version asks for other 
 | `steps` | `integer (int64)` | yes | Steps the code has asked for so far. |
 | `stepsDone` | `integer (int64)` | yes |  |
 | `timeline` | `WorkflowStep[]` | yes |  |
-| `traceId` | `string` |  | Its trace, with every request to the app as a span (workflows.traces). |
+| `traceId` | `string` |  | Its trace: the run, its steps, their tries, and what the app sends (workflows.traces). |
 | `updatedAt` | `string (date-time)` | yes |  |
 | `version` | `WorkflowVersion` |  | The version of the app it runs on. Absent before its first step, and when that deployment was deleted. |
 | `workflow` | `string` | yes |  |
@@ -460,7 +460,7 @@ Nothing more is asked of the app for it until it is continued. A step that runs 
 | `steps` | `integer (int64)` | yes | Steps the code has asked for so far. |
 | `stepsDone` | `integer (int64)` | yes |  |
 | `timeline` | `WorkflowStep[]` | yes |  |
-| `traceId` | `string` |  | Its trace, with every request to the app as a span (workflows.traces). |
+| `traceId` | `string` |  | Its trace: the run, its steps, their tries, and what the app sends (workflows.traces). |
 | `updatedAt` | `string (date-time)` | yes |  |
 | `version` | `WorkflowVersion` |  | The version of the app it runs on. Absent before its first step, and when that deployment was deleted. |
 | `workflow` | `string` | yes |  |
@@ -522,7 +522,7 @@ A new run with the same input. With step, it takes over the results of the steps
 | `steps` | `integer (int64)` | yes | Steps the code has asked for so far. |
 | `stepsDone` | `integer (int64)` | yes |  |
 | `timeline` | `WorkflowStep[]` | yes |  |
-| `traceId` | `string` |  | Its trace, with every request to the app as a span (workflows.traces). |
+| `traceId` | `string` |  | Its trace: the run, its steps, their tries, and what the app sends (workflows.traces). |
 | `updatedAt` | `string (date-time)` | yes |  |
 | `version` | `WorkflowVersion` |  | The version of the app it runs on. Absent before its first step, and when that deployment was deleted. |
 | `workflow` | `string` | yes |  |
@@ -584,7 +584,7 @@ A stopped run says why in reason. If that is still so, it stops again. Answers w
 | `steps` | `integer (int64)` | yes | Steps the code has asked for so far. |
 | `stepsDone` | `integer (int64)` | yes |  |
 | `timeline` | `WorkflowStep[]` | yes |  |
-| `traceId` | `string` |  | Its trace, with every request to the app as a span (workflows.traces). |
+| `traceId` | `string` |  | Its trace: the run, its steps, their tries, and what the app sends (workflows.traces). |
 | `updatedAt` | `string (date-time)` | yes |  |
 | `version` | `WorkflowVersion` |  | The version of the app it runs on. Absent before its first step, and when that deployment was deleted. |
 | `workflow` | `string` | yes |  |
@@ -646,7 +646,7 @@ The run goes on at that step with new tries. Finished steps stay done, except th
 | `steps` | `integer (int64)` | yes | Steps the code has asked for so far. |
 | `stepsDone` | `integer (int64)` | yes |  |
 | `timeline` | `WorkflowStep[]` | yes |  |
-| `traceId` | `string` |  | Its trace, with every request to the app as a span (workflows.traces). |
+| `traceId` | `string` |  | Its trace: the run, its steps, their tries, and what the app sends (workflows.traces). |
 | `updatedAt` | `string (date-time)` | yes |  |
 | `version` | `WorkflowVersion` |  | The version of the app it runs on. Absent before its first step, and when that deployment was deleted. |
 | `workflow` | `string` | yes |  |

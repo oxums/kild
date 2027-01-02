@@ -133,7 +133,7 @@ POST /v1/projects/{id}/telemetry/query
 
 Operation id `query-telemetry` · token or session
 
-Runs a query in kQL, Kild's query language (a superset of RailQL: Railway queries over http, logs, build_logs, spans, traces and metrics paste in and work) over the project's telemetry. Examples: `http rollup count by http_status_class | rate`, `http{service=api} rollup histogram(total_duration) | p95`, `((http{http_status>=500} rollup count) / (http rollup count)) | to %`, `logs{level=error} rollup count by service`, `metric memory | sum by service`. One query can hold several graphs: `metric cpu ; metric memory` puts them under each other on one time axis (different units need this), `metric memory & metric memory_limit` puts both lines in one graph, `as "Memory"` names one, and `| compare 1d, 7d` adds the same line from a day and a week earlier. Such a query answers with graphs, one entry each with its own result or its errors; the fields beside it repeat the first graph. They share the limits of one query. The result is series, a histogram (buckets, a heatmap and a summary row), or rows, with the plan (the store queries it ran, LogsQL or MetricsQL, step, series, time). A query that cannot run answers 422 with diagnostics: what is wrong, why, how to fix it, and corrected queries. For live charts run it again about once per step.
+Runs a query in kQL, Kild's query language (a superset of RailQL: Railway queries over http, logs, build_logs, spans, traces and metrics paste in and work) over the project's telemetry. Examples: `http rollup count by http_status_class | rate`, `http{service=api} rollup histogram(total_duration) | p95`, `((http{http_status>=500} rollup count) / (http rollup count)) | to %`, `logs{level=error} rollup count by service`, `metric memory | sum by service`. Durable workflows have names that are a whole query alone: `running_workflows`, `failed_workflows by workflow`, `step_duration by step`; `workflow_runs` and `workflow_steps` list single runs and steps. One query can hold several graphs: `metric cpu ; metric memory` puts them under each other on one time axis (different units need this), `metric memory & metric memory_limit` puts both lines in one graph, `as "Memory"` names one, and `| compare 1d, 7d` adds the same line from a day and a week earlier. Such a query answers with graphs, one entry each with its own result or its errors; the fields beside it repeat the first graph. They share the limits of one query. The result is series, a histogram (buckets, a heatmap and a summary row), or rows, with the plan (the store queries it ran, LogsQL or MetricsQL, step, series, time). A query that cannot run answers 422 with diagnostics: what is wrong, why, how to fix it, and corrected queries. For live charts run it again about once per step.
 
 ### Parameters
 
@@ -287,8 +287,9 @@ Traces with at least one span matching every filter, newest first, as summaries 
 | `service` | query | `string` |  | Only spans of this Kild service (resource id). |
 | `serviceName` | query | `string` |  | Only spans with this OpenTelemetry service.name. |
 | `q` | query | `string` |  | Kild filter over spans: name=GET, @http.route=/orders, status=error, kind=server, words in the span name. |
-| `minDurationMs` | query | `integer (int64)` |  | Only traces with a span at least this long. |
-| `errors` | query | `boolean` |  | Only traces with a failed span. |
+| `minDurationMs` | query | `integer (int64)` |  | Only traces with a span at least this long. Of a run in progress, its finished steps count. |
+| `errors` | query | `boolean` |  | Only traces with a failed span; of workflows only runs that failed. |
+| `workflow` | query | `string` |  | Only runs of this workflow. *: of every workflow. |
 | `start` | query | `integer (int64)` |  | Milliseconds since the epoch. Default: traces.search.default_range ago. |
 | `end` | query | `integer (int64)` |  | Milliseconds since the epoch. Default: now. |
 | `limit` | query | `integer (int64)` |  | Default 50, at most traces.search.max. |
@@ -329,6 +330,7 @@ Every span of a trace that this project's services sent, ordered by start. Logs 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `hidden` | `integer (int64)` |  | Spans of the same trace sent by other projects, which you may not see. |
+| `run` | `TraceRunView` |  | The trace is a run of a workflow. Steps that are not over are among the spans. |
 | `spans` | `SpanView[]` | yes | Ordered by start. |
 | `traceId` | `string` | yes |  |
 
@@ -536,6 +538,7 @@ Sources with their fields, built-in metrics, rollups, stages, how several graphs
 | `combine` | `StageDoc[]` | yes | What kQL writes between and after whole queries: ; and & for several graphs, as and compare. |
 | `examples` | `Example[]` | yes |  |
 | `metrics` | `Metric[]` | yes |  |
+| `ready` | `Ready[]` | yes | Queries that have a name, to pick and graph at once: failed_workflows by workflow. |
 | `rollups` | `string[]` | yes |  |
 | `sources` | `QlSource[]` | yes |  |
 | `stages` | `StageDoc[]` | yes |  |

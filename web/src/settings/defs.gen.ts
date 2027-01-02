@@ -671,6 +671,7 @@ export interface SettingValues {
   "ui.tokens.tick": number;
   "ui.tokens.ttl_presets": string;
   "ui.traces.default_range": "5m" | "15m" | "1h" | "6h" | "24h" | "7d";
+  "ui.traces.follow_interval": number;
   "ui.traces.logs_height": number;
   "ui.traces.logs_limit": number;
   "ui.traces.name_width": number;
@@ -8445,9 +8446,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.query.suggestions_max",
     "kind": "int",
-    "default": 12,
+    "default": 20,
     "title": "Suggestions listed",
-    "description": "Most suggestions the query bar lists at once.",
+    "description": "Most suggestions the query bar lists at once, and under each heading while nothing is typed.",
     "group": "ui.query",
     "scopes": [
       "user"
@@ -10655,6 +10656,23 @@ export const settingDefs: readonly SettingDef[] = [
       "7d"
     ],
     "client": true
+  },
+  {
+    "key": "ui.traces.follow_interval",
+    "kind": "duration",
+    "default": 5000,
+    "title": "Follow runs in progress",
+    "description": "While a run of a workflow goes on, its trace and the list of traces are read again this often.",
+    "group": "traces",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.traces.logs_height",

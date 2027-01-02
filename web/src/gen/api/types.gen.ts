@@ -18514,6 +18514,33 @@ export type ReadInBody = {
     read?: boolean;
 };
 
+export type Ready = {
+    /**
+     * What it counts exactly.
+     */
+    doc: string;
+    example: string;
+    /**
+     * What its filter and by take.
+     */
+    fields: Array<Field>;
+    /**
+     * The heading it stands under: Workflows.
+     */
+    group: string;
+    /**
+     * What a picker writes: a duration comes with | p95.
+     */
+    insert: string;
+    kind: 'counter' | 'updown' | 'histogram';
+    name: string;
+    /**
+     * What may be written after rollup, the first one is meant when nothing is. None: it is a count.
+     */
+    rollups: Array<string>;
+    unit: string;
+};
+
 export type ReceiverStats = {
     GRPC: string;
     HTTP: string;
@@ -21337,6 +21364,10 @@ export type SchemaView = {
     combine: Array<StageDoc> | null;
     examples: Array<Example> | null;
     metrics: Array<Metric> | null;
+    /**
+     * Queries that have a name, to pick and graph at once: failed_workflows by workflow.
+     */
+    ready: Array<Ready>;
     rollups: Array<string> | null;
     sources: Array<QlSource> | null;
     stages: Array<StageDoc> | null;
@@ -22125,6 +22156,10 @@ export type SpanOut = {
     error: boolean;
     name: string;
     parentSpanId?: string;
+    /**
+     * It was not over when Kild last heard of it, so durationUs is not how long it took.
+     */
+    running?: boolean;
     service: string;
     spanId: string;
     startUs: number;
@@ -22150,6 +22185,10 @@ export type SpanView = {
      * The Kild service (resource id) that sent it.
      */
     resourceId?: string;
+    /**
+     * It is not over: its duration is the time so far.
+     */
+    running?: boolean;
     /**
      * The OpenTelemetry service.name.
      */
@@ -25403,11 +25442,19 @@ export type TraceOut = {
     error: boolean;
     resourceId?: string;
     rootName: string;
+    /**
+     * The run was not over when Kild last heard of it: durationUs is what is known so far, not how long it took.
+     */
+    running?: boolean;
     service: string;
     services: Array<string> | null;
     spans: number;
     startMs: number;
     traceId: string;
+    /**
+     * The trace is a run of this workflow.
+     */
+    workflow?: string;
 };
 
 export type TraceOutBody = {
@@ -25416,10 +25463,27 @@ export type TraceOutBody = {
      */
     hidden?: number;
     /**
+     * The trace is a run of a workflow. Steps that are not over are among the spans.
+     */
+    run?: TraceRunView;
+    /**
      * Ordered by start.
      */
     spans: Array<SpanView> | null;
     traceId: string;
+};
+
+export type TraceRunView = {
+    id: string;
+    /**
+     * It is not over: the trace's duration is the time so far.
+     */
+    running?: boolean;
+    /**
+     * Where it is now. Empty: its end is not known, and the run is not kept any more.
+     */
+    status?: 'running' | 'waiting' | 'paused' | 'stopped' | 'done' | 'failed' | 'cancelled' | '';
+    workflow: string;
 };
 
 export type TraceView = {
@@ -25428,6 +25492,10 @@ export type TraceView = {
     error: boolean;
     resourceId?: string;
     rootName: string;
+    /**
+     * The trace is a run of a workflow.
+     */
+    run?: TraceRunView;
     service: string;
     services: Array<string> | null;
     spans: number;
@@ -28003,7 +28071,7 @@ export type WorkflowRunView = {
     stepsDone: number;
     timeline: Array<WorkflowStep>;
     /**
-     * Its trace, with every request to the app as a span (workflows.traces).
+     * Its trace: the run, its steps, their tries, and what the app sends (workflows.traces).
      */
     traceId?: string;
     updatedAt: string;
@@ -49974,13 +50042,17 @@ export type SearchTracesData = {
          */
         q?: string;
         /**
-         * Only traces with a span at least this long.
+         * Only traces with a span at least this long. Of a run in progress, its finished steps count.
          */
         minDurationMs?: number;
         /**
-         * Only traces with a failed span.
+         * Only traces with a failed span; of workflows only runs that failed.
          */
         errors?: boolean;
+        /**
+         * Only runs of this workflow. *: of every workflow.
+         */
+        workflow?: string;
         /**
          * Milliseconds since the epoch. Default: traces.search.default_range ago.
          */

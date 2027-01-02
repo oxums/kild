@@ -605,6 +605,21 @@ How far back the trace search looks when you open it.
 | Scopes | instance, user |
 | Environment | `KILD_UI_TRACES_DEFAULT_RANGE` |
 
+### `ui.traces.follow_interval`
+
+**Follow runs in progress** · _advanced, visible to the dashboard_
+
+While a run of a workflow goes on, its trace and the list of traces are read again this often.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TRACES_FOLLOW_INTERVAL` |
+
 ### `ui.traces.logs_height`
 
 **Trace logs pane** · _advanced, visible to the dashboard_
@@ -7648,12 +7663,12 @@ Show the selected suggestion's signature, description and an example beside the 
 
 **Suggestions listed** · _advanced, visible to the dashboard_
 
-Most suggestions the query bar lists at once.
+Most suggestions the query bar lists at once, and under each heading while nothing is typed.
 
 | | |
 |---|---|
 | Type | `int` |
-| Default | `12` |
+| Default | `20` |
 | Range | 3 – 50 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_QUERY_SUGGESTIONS_MAX` |

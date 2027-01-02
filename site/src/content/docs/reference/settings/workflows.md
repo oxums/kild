@@ -212,6 +212,48 @@ The results of a run are in memory until its app has taken the request. Past thi
 | Scopes | instance |
 | Environment | `KILD_WORKFLOWS_MEMORY` |
 
+### `workflows.metrics`
+
+**Workflows in queries**
+
+Keeps what happened to runs and steps with the telemetry, so that queries, dashboards and monitors can count and time them: runs, failed_workflows, running_steps.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_METRICS` |
+
+### `workflows.metrics.interval`
+
+**Count what is in progress every** · _advanced_
+
+Running, sleeping and waiting runs are written this often. A run or a step that begins and ends in between counts all the same.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 1000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_WORKFLOWS_METRICS_INTERVAL` |
+
+### `workflows.metrics.max_steps`
+
+**Step names counted per workflow** · _advanced_
+
+running_steps by step has a line for this many names of a workflow in an hour. The others share the line (other): code that makes up a name for each item would fill the metric store.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Range | 1 – 10000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_METRICS_MAX_STEPS` |
+
 ### `workflows.notify.interval`
 
 **Time between two notices**
@@ -585,7 +627,7 @@ At most this often runs are deleted that ended longer ago than workflows.retenti
 
 **Trace runs**
 
-A run is one trace, and every step a span of it. The app gets the trace's id with each request, so that its own spans and log lines belong to it.
+Every run is a trace, with a span for each step and each try of it. The app gets the trace's id with each request, so that its own spans and log lines belong to it.
 
 | | |
 |---|---|
@@ -593,6 +635,35 @@ A run is one trace, and every step a span of it. The app gets the trace's id wit
 | Default | `true` |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_WORKFLOWS_TRACES` |
+
+### `workflows.traces.max_steps`
+
+**Steps in a trace** · _advanced_
+
+The first steps of a run each have a span. After this many only those that failed at least once do, so that one run with a thousand steps does not hide other traces.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `300` |
+| Range | 1 – 100000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_TRACES_MAX_STEPS` |
+
+### `workflows.traces.sample`
+
+**Runs that are traced** · _advanced_
+
+This share of the runs gets a trace, picked by the run's id. Lower it when very many runs fill the trace store. Queries count every run all the same.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_TRACES_SAMPLE` |
 
 ### `workflows.unreachable.max_wait`
 

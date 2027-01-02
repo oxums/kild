@@ -455,14 +455,22 @@ func TestBuildsAsNobody(t *testing.T) {
 		if connect.CodeOf(err) != connect.CodeCanceled {
 			t.Fatalf("it ended with %v", err)
 		}
-		left := processes(group)
-		for pid := range left {
-			if cmd, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline")); strings.Contains(string(cmd), "sleep") {
-				t.Errorf("a command of the cancelled build goes on: %q", cmd)
+		for since := time.Now(); ; time.Sleep(20 * time.Millisecond) { // its builder tells BuildKit, which ends them
+			left, asleep := processes(group), false
+			for pid := range left {
+				cmd, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline"))
+				asleep = asleep || strings.Contains(string(cmd), "sleep")
 			}
-		}
-		if len(left) == 0 {
-			t.Error("nobody is left to clear the cache")
+			if len(left) == 0 {
+				t.Fatal("nobody is left to clear the cache")
+			}
+			if !asleep {
+				t.Logf("its commands were gone after %s", time.Since(since).Round(10*time.Millisecond))
+				break
+			}
+			if time.Since(since) > 5*time.Second {
+				t.Fatal("the commands of the cancelled build go on")
+			}
 		}
 		time.Sleep(10 * time.Second) // nothing says when it is cleared, and a build that looks would hold it up
 		log, err := of("c3", "own", step("OWN", "own"), false, nil)
@@ -477,10 +485,9 @@ func TestBuildsAsNobody(t *testing.T) {
 		defer other.Close()
 		c2, stop := clientOf(other, "dockerfile")
 		defer stop()
-		files := map[string]string{"Dockerfile": alpine + step("MADE", "made")}
-		build := func(c builderv1connect.BuilderServiceClient, id string, share bool) (log string, kept bool) {
+		build := func(c builderv1connect.BuilderServiceClient, id string, share bool, more string) (log string, kept bool) {
 			t.Helper()
-			req, g := s.offer(t, id, files)
+			req, g := s.offer(t, id, map[string]string{"Dockerfile": alpine + step("MADE", "made") + more})
 			ref := repo + ":" + runtime.GOARCH
 			cg, err := s.reg.CacheGrant([]string{ref}, registry.GrantOptions{Repo: repo, Tag: runtime.GOARCH, Arch: runtime.GOARCH, Max: 1 << 30, Refused: func(what string) { t.Errorf("refused: %s", what) }}, g)
 			if err != nil {
@@ -503,15 +510,19 @@ func TestBuildsAsNobody(t *testing.T) {
 			}
 			return log, kept
 		}
-		if log, kept := build(c, "w1", true); !ran(log, "MADE") || !kept {
+		if log, kept := build(c, "w1", true, ""); !ran(log, "MADE") || !kept {
 			t.Fatalf("the first build sent no cache: %v\n%s", kept, log)
 		}
-		if log, kept := build(c2, "w2", true); ran(log, "MADE") || !kept {
+		if log, kept := build(c2, "w2", true, ""); ran(log, "MADE") || !kept {
 			t.Errorf("the other machine did not start from it: kept %v\n%s", kept, log)
 		}
-		// What the guide warns of: it is now in the cache of that machine, for everybody with the same steps.
-		log, _ := build(c2, "w3", false)
-		t.Logf("a build there without the right finds it too: %v", !ran(log, "MADE"))
+		// What the guide warns of. A layer that only went into the image is never unpacked
+		// there, and is found with the right only. One that a step ran on is there for all.
+		if log, _ := build(c2, "w3", true, "RUN cat /made\n"); ran(log, "MADE") {
+			t.Errorf("a step on top of it made it again\n%s", log)
+		}
+		log, _ := build(c2, "w4", false, "")
+		t.Logf("a build there without the right finds what a step ran on: %v", !ran(log, "MADE"))
 	})
 
 	t.Run("the line breaks", func(t *testing.T) { // in the middle of a layer, and for longer than BuildKit asks again

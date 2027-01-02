@@ -208,13 +208,13 @@ W0 and W1 built 2026-12-22 (D334 to D342), run in CI only: the sandbox and its t
 
 ### kild-tcp-over-http (P4x)
 
-Built 2026-12-22 (D324 to D330), in parallel with P3c and P4; not yet tried on a real instance. Design, protocol and edge cases: [31-tcp-over-http-plan.md](31-tcp-over-http-plan.md).
+Built 2026-12-22 (D324 to D330), in parallel with P3c and P4; not yet tried on a real instance. UDP came on 2027-01-02 (D508, D509). Design, protocol and edge cases: [31-tcp-over-http-plan.md](31-tcp-over-http-plan.md).
 
 | Area | Deliverables |
 |---|---|
 | Server | A generated address per forwarded TCP port (a subdomain with wildcard DNS, else a path on the instance address), one WebSocket per TCP connection, the service's access policy on the upgrade, accounting and limits as settings |
 | Client | `kild-tcp`, a small Rust program: a CLI and an `fltk` GUI that open saved addresses as `localhost` ports, with browser sign-in for protected services |
-| Web | **Make an HTTP address** next to each TCP port, with the command, the download and the addresses already made |
+| Web | **Make an HTTP address** next to each TCP and UDP port, with the command, the download and the addresses already made |
 
 **Exit criteria**
 

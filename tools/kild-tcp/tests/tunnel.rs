@@ -827,7 +827,7 @@ async fn through_a_proxy() {
     let (at, mut asked) = connect_proxy(kild, None).await;
     let net = behind(&format!("http://ana:p%40ss@{at}"));
     let session = Token { secret: Secret::new("the-session"), machine: false, expired: false };
-    let mut ws = net.upgrade(Some(&session)).await.unwrap();
+    let mut ws = net.upgrade(Some(&session), false).await.unwrap();
     ws.send(data(b"hi")).await.unwrap();
     assert_eq!(ws.next().await.unwrap().unwrap(), data(b"hi"));
 

@@ -1,10 +1,10 @@
 # kild-tcp-over-http
 
-**Status: built 2026-12-22** as milestone **P4x** ([15-roadmap.md](15-roadmap.md)), decisions D324 to D330 in [01-decisions.md](01-decisions.md). Not yet tried on a real instance. The sections up to Web are the plan; "As built" says what differs, and "Protocol" is the reference both sides implement.
+**Status: built 2026-12-22** as milestone **P4x** ([15-roadmap.md](15-roadmap.md)), decisions D324 to D330 in [01-decisions.md](01-decisions.md). Not yet tried on a real instance. **UDP since 2027-01-02** (D508, D509), see [UDP](#udp-kild-udpv1). The sections up to Web are the plan; "As built" says what differs, and "Protocol" is the reference both sides implement.
 
 ## What it is
 
-A service's forwarded TCP ports (the router's TCP and UDP ports, D98) get a button, **Make an HTTP address**, next to each TCP port. It generates an address that carries that port over HTTPS. Anyone allowed in runs a small Rust program, **kild-tcp**, gives it the address, and the port shows up on their own machine as `localhost:<port>`. It works where only outbound HTTPS is allowed, needs no VPN, no SSH and no Kild account setup beyond what the service's access policy asks for.
+A service's forwarded ports (the router's TCP and UDP ports, D98) get a button, **Make an HTTP address**, next to each. It generates an address that carries that port over HTTPS. Anyone allowed in runs a small Rust program, **kild-tcp**, gives it the address, and the port shows up on their own machine as `localhost:<port>`. It works where only outbound HTTPS is allowed, needs no VPN, no SSH and no Kild account setup beyond what the service's access policy asks for.
 
 Typical use: a teammate opens the production database in their SQL client, a contractor reaches a Redis for an afternoon, a game server or MQTT broker is tried from a laptop behind a corporate proxy.
 
@@ -111,6 +111,36 @@ The reason is a sentence for people, at most 123 bytes.
 
 The token works for this service's addresses only, and as long as the browser's own sign-in (`access.session.max_age`). There is no refresh token: sign in again. A machine token (`kat_…`) goes in the same `Authorization` header.
 
+## UDP: kild-udp.v1
+
+Asked for by the owner on 2027-01-02: "add udp support to kild-tcp". A UDP port gets the same address, info document, sign-in, close codes and refusals. `core/tcphttp/udp.go` and `tools/kild-tcp/src/udp.rs` are the two sides.
+
+**What is different on the wire.** The info document says `"protocol":"kild-udp.v1"`, and so does `Sec-WebSocket-Protocol`. One WebSocket carries the datagrams of one socket of a local program. A message is `0x00` and one whole datagram of 0 to 65,527 bytes; there is no end marker, and anything else closes with 1002. 1012 also means "the service moved": connect again. 1000 and 4004 mean that the flow is over, and the next datagram opens another one. `state` can be `asleep` with a `title`: nothing wakes the service.
+
+**Why a WebSocket, and why one per socket.** RFC 9298 (CONNECT-UDP) is the standard, but its datagrams need HTTP/3 to be unreliable: over HTTP/1.1 and HTTP/2 they go over the reliable stream all the same ([RFC 9297 §3](https://www.rfc-editor.org/rfc/rfc9297#section-3)), and neither Cloudflare Tunnel nor Caddy passes CONNECT-UDP on. What is taken from it: a stream per client socket, so the two sides need no table of addresses and an answer can't reach the wrong program; payloads of 0 to 65,527 bytes; and that buffers have to be limited, because one reliable stream inside another multiplies delay ([§5, §6](https://www.rfc-editor.org/rfc/rfc9298#section-5)). Several programs in one WebSocket (chisel does that) would make one slow program delay all.
+
+**Fresh before complete.** In what people report about wstunnel and chisel, UDP over a stream fails in two ways: seconds of delay that never go away after one bad moment, and connections that leak or end with the first error. So:
+
+- Each side keeps datagrams in a queue bounded by bytes (`tcp_http.udp_queue`) and by age (`tcp_http.udp_max_delay`). The oldest go first, and are counted.
+- A queue alone is not enough: the buffers of systems and proxies on the way hold megabytes that nobody can take back. So a sender hands over only what the line carries in time. It has one WebSocket ping under way at most; the pong proves that everything before it arrived. Bytes not proven are limited to a window that shrinks when a round trip takes longer than the shortest one plus half the allowed delay, and doubles when it was what held datagrams back. Before the first pong nothing is held back.
+- Every sender counts only what it dropped itself: Kild on the way to people (shown at the address), kild-tcp on the way to the service (shown in the terminal and the window).
+
+**The local port.** One socket for all programs on 127.0.0.1 and one on ::1; a flow for each source address, answered through the socket it used. A flow ends after `udp_idle` (5 minutes, [RFC 4787 REQ-5](https://www.rfc-editor.org/rfc/rfc4787#section-4.3)). At `max_connections` the one that was quiet the longest makes room, if it was so for a tenth of that time. When its connection breaks, a flow makes another one by itself, and keeps what was sent before the first connection was there. Windows reports an ICMP "port unreachable" at the next receive on a UDP socket (WSAECONNRESET, KB 263823), and neither tokio nor mio switches that off: the loop goes on. Sockets ask for larger buffers, without which macOS sends no datagram over 9,216 bytes.
+
+**The server side.** The socket to the service is connected to one replica's endpoint, which comes from the route table, never from the client: it sends nowhere else and hears nobody else. The source can't be forged, because a WebSocket stands before the first datagram, so there is nothing to amplify for a stranger. Refusals (ICMP) end nothing, since an app that restarts is back in a moment; they mark the port as not listening until somebody answers. When the endpoint leaves the table (a deployment, a move), the connection ends with 1012 and the next one reaches the new place; UDP itself would never notice. `tcp_http.max_connections` and the access policy hold as for TCP.
+
+**Sleep.** UDP wakes nothing that is stopped (D98): the address says "asleep" with what wakes it. A service that is paused instead is woken by the datagram, as on its public port.
+
+**Versions.** A kild-tcp from before this says that the address speaks `kild-udp.v1` and that updating it may help; the server's 426 names the update too. A `kild` or a browser page newer than the server hears that the field `protocol` is unknown, and says to update Kild. A kild-tcp that saved a UDP address and then meets an older server says that Kild is older than the address.
+
+**Closing a UDP port.** `closed: true` works for UDP ports too now. Before, it was refused because only TCP ports had addresses.
+
+**Known limits.** Each socket costs a handshake, so a program that opens a new one for every question (most DNS clients) pays a few round trips each time. With several replicas a new connection may reach another one. Kubernetes carries no UDP. Delay under loss stays that of TCP.
+
+| Case | Test |
+|---|---|
+UDPTESTS
+
 ## Edge cases and the tests that pin them
 
 Go tests are in `core/tcphttp` unless named otherwise, Rust ones in `tools/kild-tcp/tests/tunnel.rs`.
@@ -132,7 +162,7 @@ Go tests are in `core/tcphttp` unless named otherwise, Rust ones in `tools/kild-
 | A route table built only to look at; addresses that can't be read | `TestLookingAtRoutesChangesNothing`, `TestRoutes` |
 | Sign-in: denied, expired, asked too often, another service's token, answers that lead elsewhere | `TestDeviceSignIn`; `the_whole_sign_in`, `a_denied_and_a_cancelled_sign_in`, `the_page_stays_on_the_address` |
 | Kild restarts; a router reloads | `TestRestartClosesWithCode`, `TestCoreStreamSurvivesReload` (n/caddy); `a_restart_passes_by_itself` |
-| UDP ports, ports not deployed, no wildcard record, limits under concurrent creates, deleted environments and services | `TestCreate`, `TestLimitHoldsUnderConcurrentCreates`, `TestDeletedEnvironmentsLeaveNoAddresses`, `TestDeletedServices` |
+| Ports not deployed, a UDP port with the number of a TCP one, no wildcard record, limits under concurrent creates, deleted environments and services | `TestCreate`, `TestLimitHoldsUnderConcurrentCreates`, `TestDeletedEnvironmentsLeaveNoAddresses`, `TestDeletedServices` |
 | Usage of a connection open for days; a pool opening 20 | `TestUsageOfAnOpenConnectionIsCountedOnce`, `TestManyConnectionsAreOneLiveUpdate` |
 | Local port in use or in a reserved range, IPv6 localhost, port freed on stop | `a_port_in_use`, `stopping_frees_the_port`, `a_port_opens_again_after_plain_closes` |
 | Proxies with a password, 407, NTLM; private, wrong or expired certificates | `through_a_proxy`, `proxies_that_refuse`, `certificates` |
@@ -144,4 +174,4 @@ Not pinned: Windows' firewall prompt (127.0.0.1 raises none), and sleep and wake
 - **Tray icon:** no; a window that can minimise (D329).
 - **Updates:** a notice only. Homebrew, winget and Scoop are open.
 - **Opening addresses with the Go `kild` CLI:** not now.
-- **UDP:** not now; later through a datagram framing (RFC 9298) if asked for.
+- **UDP:** first not; since 2027-01-02 as [above](#udp-kild-udpv1).

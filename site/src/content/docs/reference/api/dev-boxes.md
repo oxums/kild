@@ -140,6 +140,7 @@ Sets it up again from its devcontainer.json in a new sandbox, keeping its volume
 | `folder` | `string` | yes | The checkout in the dev box (workspaceFolder). |
 | `gitHelper` | `boolean` |  | Kild's git credential helper is set up in it (it needs server.public_url). |
 | `gitHost` | `string` |  | Its checkout's git host (origin's), known after setup: personal git credentials for it let its owner push (D306). |
+| `gpu` | `boolean` |  | Its sandbox has a GPU for itself (hostRequirements.gpu), until it stops. |
 | `id` | `string` | yes | devbox_… id. |
 | `idleAt` | `string (date-time)` |  | While running: when it stops if nothing uses it (its sandbox's timer). Absent while something keeps it up. |
 | `idleReason` | `string` |  | Why it is not counting down: terminal, held. |
@@ -200,6 +201,7 @@ Resumes it where it stopped (memory and files). When its sandbox cannot resume i
 | `folder` | `string` | yes | The checkout in the dev box (workspaceFolder). |
 | `gitHelper` | `boolean` |  | Kild's git credential helper is set up in it (it needs server.public_url). |
 | `gitHost` | `string` |  | Its checkout's git host (origin's), known after setup: personal git credentials for it let its owner push (D306). |
+| `gpu` | `boolean` |  | Its sandbox has a GPU for itself (hostRequirements.gpu), until it stops. |
 | `id` | `string` | yes | devbox_… id. |
 | `idleAt` | `string (date-time)` |  | While running: when it stops if nothing uses it (its sandbox's timer). Absent while something keeps it up. |
 | `idleReason` | `string` |  | Why it is not counting down: terminal, held. |
@@ -260,6 +262,7 @@ Pauses it: its memory and files are kept and it no longer counts as running. Its
 | `folder` | `string` | yes | The checkout in the dev box (workspaceFolder). |
 | `gitHelper` | `boolean` |  | Kild's git credential helper is set up in it (it needs server.public_url). |
 | `gitHost` | `string` |  | Its checkout's git host (origin's), known after setup: personal git credentials for it let its owner push (D306). |
+| `gpu` | `boolean` |  | Its sandbox has a GPU for itself (hostRequirements.gpu), until it stops. |
 | `id` | `string` | yes | devbox_… id. |
 | `idleAt` | `string (date-time)` |  | While running: when it stops if nothing uses it (its sandbox's timer). Absent while something keeps it up. |
 | `idleReason` | `string` |  | Why it is not counting down: terminal, held. |
@@ -448,6 +451,7 @@ Makes its volume (the environment's volume driver, mounted at /workspaces), star
 | `folder` | `string` | yes | The checkout in the dev box (workspaceFolder). |
 | `gitHelper` | `boolean` |  | Kild's git credential helper is set up in it (it needs server.public_url). |
 | `gitHost` | `string` |  | Its checkout's git host (origin's), known after setup: personal git credentials for it let its owner push (D306). |
+| `gpu` | `boolean` |  | Its sandbox has a GPU for itself (hostRequirements.gpu), until it stops. |
 | `id` | `string` | yes | devbox_… id. |
 | `idleAt` | `string (date-time)` |  | While running: when it stops if nothing uses it (its sandbox's timer). Absent while something keeps it up. |
 | `idleReason` | `string` |  | Why it is not counting down: terminal, held. |

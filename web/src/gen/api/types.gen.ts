@@ -5822,6 +5822,10 @@ export type Devbox = {
      */
     gitHost?: string;
     /**
+     * Its sandbox has a GPU for itself (hostRequirements.gpu), until it stops.
+     */
+    gpu?: boolean;
+    /**
      * devbox_… id.
      */
     id: string;
@@ -6114,6 +6118,10 @@ export type Devcontainer = {
      */
     features?: Array<DevFeature> | null;
     forwardPorts?: Array<number> | null;
+    /**
+     * hostRequirements.gpu: a dev box without one does not do, or does.
+     */
+    gpu?: 'required' | 'optional';
     image?: string;
     /**
      * hostRequirements.memory.
@@ -6768,7 +6776,7 @@ export type EnvironmentImages = {
 
 export type EnvironmentPlacement = {
     /**
-     * There is more than one machine. False: the lists are empty, and everything is on the server's own.
+     * There is more than one machine. False: everything is on the server's own, and the lists only have what has a GPU.
      */
     on: boolean;
     services: Array<ServicePlacement>;
@@ -8386,6 +8394,135 @@ export type FunctionsSource = {
      * build: the folder the build runs in (monorepos).
      */
     rootDirectory?: string;
+};
+
+export type GpuMachine = {
+    gpus: Array<GpuView>;
+    name: string;
+    /**
+     * server: the server's own machine.
+     */
+    node: string;
+    /**
+     * Services can get GPUs there.
+     */
+    ready: boolean;
+    /**
+     * Why they cannot, and what helps. Admins only.
+     */
+    reason?: string;
+};
+
+export type GpuModel = {
+    /**
+     * Only for a service that names it: a part of a card (MIG), or graphics built into a processor.
+     */
+    byName: boolean;
+    /**
+     * Nobody has them, and they are promised to nobody.
+     */
+    free: number;
+    /**
+     * Of its own. Missing: its driver does not say it, or it uses the machine's.
+     */
+    memoryBytes?: number;
+    /**
+     * As config.gpu.model takes it.
+     */
+    model: string;
+    /**
+     * The names of the machines that have it.
+     */
+    nodes: Array<string>;
+    /**
+     * What the service itself has of the others.
+     */
+    own: number;
+    /**
+     * How many work.
+     */
+    total: number;
+    vendor: 'nvidia' | 'amd' | 'intel';
+};
+
+export type GpuOptions = {
+    /**
+     * The project may use GPUs (gpu.allowed).
+     */
+    allowed: boolean;
+    /**
+     * How many of the replicas can have their GPUs now, when what the service has already counts as free.
+     */
+    fit: number;
+    /**
+     * The GPUs on all machines the service could run on. Empty: there are none, and note says why.
+     */
+    models: Array<GpuModel>;
+    /**
+     * What to know before it is deployed like this: that replicas wait, or that each deployment has a gap.
+     */
+    note?: string;
+    /**
+     * Why it may not, and who can change that.
+     */
+    why?: string;
+};
+
+export type GpuUse = {
+    deploymentId?: string;
+    environmentId?: string;
+    /**
+     * It was not used for gpu.idle.after.
+     */
+    idle: boolean;
+    memoryUsedBytes?: number;
+    /**
+     * The service's name. For the test container of a backend's settings, and for what Kild does not know, what it is.
+     */
+    name: string;
+    /**
+     * How much of the last moment it was busy.
+     */
+    percent?: number;
+    projectId?: string;
+    resourceId?: string;
+    /**
+     * Degrees Celsius.
+     */
+    temperature?: number;
+};
+
+export type GpuView = {
+    /**
+     * Only a service that names it gets it: a part of a card (MIG), or graphics built into a processor.
+     */
+    byName: boolean;
+    /**
+     * Admins only.
+     */
+    driver?: string;
+    /**
+     * As its backend knows it, and as gpuExclude in the backend's settings takes it.
+     */
+    id: string;
+    /**
+     * Of its own. Missing: its driver does not say it, or it uses the machine's.
+     */
+    memoryBytes?: number;
+    model: string;
+    /**
+     * Why nobody can have it, or what is wrong with it. Admins only, and who has it.
+     */
+    reason?: string;
+    /**
+     * reserved: promised to a service that is starting, or that keeps it while it sleeps (gpu.sleep.keep).
+     */
+    state: 'free' | 'used' | 'reserved' | 'broken';
+    /**
+     * Who has it. Missing: nobody, or a service you may not see.
+     */
+    use?: GpuUse;
+    vendor: 'nvidia' | 'amd' | 'intel';
 };
 
 export type Gap = {
@@ -13203,6 +13340,10 @@ export type ListBucketsResponse = {
 
 export type ListFlagsResponse = {
     items: Array<FlagView> | null;
+};
+
+export type ListGpusResponse = {
+    machines: Array<GpuMachine>;
 };
 
 export type ListAuditEntry = {
@@ -42556,6 +42697,31 @@ export type GetGeoipStatusResponses = {
 
 export type GetGeoipStatusResponse = GetGeoipStatusResponses[keyof GetGeoipStatusResponses];
 
+export type ListGpusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/gpus';
+};
+
+export type ListGpusErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListGpusError = ListGpusErrors[keyof ListGpusErrors];
+
+export type ListGpusResponses = {
+    /**
+     * OK
+     */
+    200: ListGpusResponse;
+};
+
+export type ListGpusResponse2 = ListGpusResponses[keyof ListGpusResponses];
+
 export type HealthData = {
     body?: never;
     path?: never;
@@ -48141,6 +48307,61 @@ export type RotateGateKeysResponses = {
 };
 
 export type RotateGateKeysResponse = RotateGateKeysResponses[keyof RotateGateKeysResponses];
+
+export type GetGpuOptionsData = {
+    body?: never;
+    path: {
+        /**
+         * The project's id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * The environment of the service, by id.
+         */
+        environment?: string;
+        /**
+         * The service, by id. Left out, or one that was not deployed yet: a new one.
+         */
+        service?: string;
+        /**
+         * As config.gpu.count would be.
+         */
+        count?: number;
+        /**
+         * As config.gpu.vendor would be.
+         */
+        vendor?: 'nvidia' | 'amd' | 'intel';
+        /**
+         * As config.gpu.model would be.
+         */
+        model?: string;
+        /**
+         * 0: as the service has now.
+         */
+        replicas?: number;
+    };
+    url: '/v1/projects/{id}/gpus/options';
+};
+
+export type GetGpuOptionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetGpuOptionsError = GetGpuOptionsErrors[keyof GetGpuOptionsErrors];
+
+export type GetGpuOptionsResponses = {
+    /**
+     * OK
+     */
+    200: GpuOptions;
+};
+
+export type GetGpuOptionsResponse = GetGpuOptionsResponses[keyof GetGpuOptionsResponses];
 
 export type IacApplyData = {
     body: IaCApplyInput;

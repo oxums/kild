@@ -5779,10 +5779,10 @@ func (x *WorkloadStats) GetRefaults() uint64 {
 type GpuStats struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Id               string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`             // Gpu.id
-	Percent          float32                `protobuf:"fixed32,2,opt,name=percent,proto3" json:"percent,omitempty"` // of the time in which it calculated something, 0 to 100
+	Percent          float32                `protobuf:"fixed32,2,opt,name=percent,proto3" json:"percent,omitempty"` // of the time in which it calculated something, 0 to 100; below 0: not known
 	MemoryBytes      uint64                 `protobuf:"varint,3,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
-	MemoryTotalBytes uint64                 `protobuf:"varint,4,opt,name=memory_total_bytes,json=memoryTotalBytes,proto3" json:"memory_total_bytes,omitempty"`
-	Temperature      float32                `protobuf:"fixed32,5,opt,name=temperature,proto3" json:"temperature,omitempty"` // degrees Celsius
+	MemoryTotalBytes uint64                 `protobuf:"varint,4,opt,name=memory_total_bytes,json=memoryTotalBytes,proto3" json:"memory_total_bytes,omitempty"` // 0: not known
+	Temperature      float32                `protobuf:"fixed32,5,opt,name=temperature,proto3" json:"temperature,omitempty"`                                    // degrees Celsius; 0: not known
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }

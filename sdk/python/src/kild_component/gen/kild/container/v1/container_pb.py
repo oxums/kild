@@ -3624,7 +3624,7 @@ class GpuStats(Message[_GpuStatsFields]):
             string id = 1;
             ```
         percent:
-            of the time in which it calculated something, 0 to 100
+            of the time in which it calculated something, 0 to 100; below 0: not known
 
             ```proto
             float percent = 2;
@@ -3634,11 +3634,13 @@ class GpuStats(Message[_GpuStatsFields]):
             uint64 memory_bytes = 3;
             ```
         memory_total_bytes:
+            0: not known
+
             ```proto
             uint64 memory_total_bytes = 4;
             ```
         temperature:
-            degrees Celsius
+            degrees Celsius; 0: not known
 
             ```proto
             float temperature = 5;

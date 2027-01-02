@@ -2812,7 +2812,7 @@ export type GpuStats = Message<"kild.container.v1.GpuStats"> & {
   id: string;
 
   /**
-   * of the time in which it calculated something, 0 to 100
+   * of the time in which it calculated something, 0 to 100; below 0: not known
    *
    * @generated from field: float percent = 2;
    */
@@ -2824,12 +2824,14 @@ export type GpuStats = Message<"kild.container.v1.GpuStats"> & {
   memoryBytes: bigint;
 
   /**
+   * 0: not known
+   *
    * @generated from field: uint64 memory_total_bytes = 4;
    */
   memoryTotalBytes: bigint;
 
   /**
-   * degrees Celsius
+   * degrees Celsius; 0: not known
    *
    * @generated from field: float temperature = 5;
    */

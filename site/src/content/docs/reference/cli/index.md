@@ -282,6 +282,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild geoip check`](/reference/cli/kild-geoip-check/) | Look for a newer month of a downloaded database |
 | [`kild geoip download`](/reference/cli/kild-geoip-download/) | Download or update DB-IP Lite (CC BY 4.0) |
 | [`kild geoip remove`](/reference/cli/kild-geoip-remove/) | Delete a downloaded database |
+| [`kild gpus`](/reference/cli/kild-gpus/) | GPUs of all machines, and which service has them |
 | [`kild helpers`](/reference/cli/kild-helpers/) | Download and manage helper binaries (Caddy, BuildKit, VictoriaMetrics, VictoriaLogs) |
 | [`kild helpers fetch`](/reference/cli/kild-helpers-fetch/) | Download helpers now (resumes an interrupted download) |
 | [`kild helpers list`](/reference/cli/kild-helpers-list/) | Show each helper, its pinned version and whether it is downloaded |

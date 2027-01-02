@@ -41,6 +41,7 @@ Set on the component instance (Settings › Components).
 | `gpuTestImage` | string | `"docker.io/library/ubuntu:24.04"` | Image of the test container: Test connection starts it with one free GPU of each maker and tries that in it: with nvidia-smi for NVIDIA, by opening the card for AMD and Intel. NVIDIA's program needs glibc, so an Alpine image does not work. (advanced) |
 | `gpuTimeoutMs` | integer | `30000` | Time limit for a GPU's answer: How long nvidia-smi, each hook of NVIDIA's toolkit and the test container may take, and a container with a GPU to end after it was killed. A driver that hangs shows here first. (unit ms; range 1000 – 600000; advanced) |
 | `gpuRefreshMs` | integer | `10000` | Keep the list of GPUs for: The machine's cards are looked at again when the last answer is older than this. (unit ms; range 1000 – 3600000; advanced) |
+| `gpuMetricsMs` | integer | `5000` | Measure the GPUs every: How often a GPU that a service has is asked how busy and how hot it is. The services' metrics show it. (unit ms; range 1000 – 600000; advanced) |
 | `healthDefaults` | object | none | Health check defaults |
 | `healthDefaults.firstMs` | integer | `100` | First checks: While a service starts or wakes it is asked this soon, then a little less often, so that a quick start is seen at once. Failures in between do not count. (unit ms; range 10 – 3600000) |
 | `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3600000) |

@@ -54,6 +54,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
 | [`geoip`](/reference/settings/geoip/) | 6 |
+| [`gpu`](/reference/settings/gpu/) | 7 |
 | [`helpers`](/reference/settings/helpers/) | 48 |
 | [`iac`](/reference/settings/iac/) | 4 |
 | [`image`](/reference/settings/image/) | 4 |
@@ -86,7 +87,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`projdb`](/reference/settings/projdb/) | 4 |
 | [`queries`](/reference/settings/queries/) | 9 |
 | [`queue`](/reference/settings/queue/) | 36 |
-| [`quota`](/reference/settings/quota/) | 18 |
+| [`quota`](/reference/settings/quota/) | 20 |
 | [`registry`](/reference/settings/registry/) | 36 |
 | [`release`](/reference/settings/release/) | 16 |
 | [`rotation`](/reference/settings/rotation/) | 11 |

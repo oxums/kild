@@ -887,6 +887,35 @@
     "title": "Job",
     "type": "string"
    },
+   "gpu": {
+    "additionalProperties": false,
+    "description": "GPUs that each replica gets for itself alone. An admin has to allow the project to use them (gpu.allowed). Set it as {\"count\": 1} for any, or with a model: {\"count\": 1, \"model\": \"RTX 4090\"}.",
+    "properties": {
+     "count": {
+      "description": "How many for each replica. 0: none.",
+      "maximum": 16,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "model": {
+      "description": "Which, in the maker's words: RTX 4090, or RTX 4090 24 GB where models differ in memory. Empty: any, but no part of a card (MIG) and no graphics built into a processor. Those have to be named.",
+      "maxLength": 120,
+      "type": "string"
+     },
+     "vendor": {
+      "description": "Whose. A program is made for the GPUs of one maker. Empty: gpu.vendor.default, or any.",
+      "enum": [
+       "",
+       "nvidia",
+       "amd",
+       "intel"
+      ],
+      "type": "string"
+     }
+    },
+    "title": "GPU",
+    "type": "object"
+   },
    "healthcheckCommand": {
     "default": "",
     "title": "Health check command",

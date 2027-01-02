@@ -40,6 +40,7 @@ Set on the component instance (Settings › Components).
 | `logHistory` | integer | `1000` | Log lines kept (range 0 – 100000; advanced) |
 | `tickMillis` | integer | `250` | Simulation tick (unit ms; range 20 – 10000; advanced) |
 | `emulatedArchitectures` | array | `[]` | Emulated architectures (advanced) |
+| `gpus` | array | `[]` | Made-up GPUs: One for each: its maker, model and memory in GB, such as nvidia/GeForce RTX 4090/24. What is wrong with it may follow: nvidia/GeForce RTX 4090/24/it fell off the bus. (advanced) |
 | `pullSeconds` | number | `1.2` | Image pull time (unit s; range 0 – 600) |
 | `startSeconds` | number | `0.8` | Start time (unit s; range 0 – 600) |
 | `stopSeconds` | number | `0.6` | Stop time (unit s; range 0 – 600) |

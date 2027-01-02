@@ -144,6 +144,8 @@ function PickBackup({ subject, value, onPick }: { subject: Subject; value?: stri
         ))}
       </div>
     );
+  if (!q.data)
+    return <ProblemCard problem={{ code: "load", what: "Couldn't load the backups", why: q.error?.message, fix: "Check the connection, then press Retry." }} actions={<Button size="sm" onClick={() => q.refetch()}>Retry</Button>} />;
   if (!items.length) return <p className="py-10 text-center text-xs text-fg-subtle">{subject.name} has no finished backups to restore. Back it up first.</p>;
   return (
     <div className="flex max-h-[420px] flex-col gap-0.5 overflow-y-auto">

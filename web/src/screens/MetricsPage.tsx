@@ -4,7 +4,7 @@
 // the same LogView as a deployment's (search, levels, time, share).
 // shortcut: one service at a time; a merged all-services view needs a cross-resource log query API.
 import { useQueryClient } from "@tanstack/react-query";
-import { AreaChart, BarChart3, ChartSpline, Cpu, EyeOff, LineChart, MemoryStick, Network, RefreshCw, ScrollText, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, AreaChart, BarChart3, ChartSpline, Cpu, EyeOff, LineChart, MemoryStick, Network, RefreshCw, ScrollText, SlidersHorizontal } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import type uPlot from "uplot";
@@ -108,7 +108,7 @@ export function MetricsPage({
   const showExplorer = useSetting("ui.query.explorer");
   const showRequests = useSetting("ui.query.request_charts");
   const chartHeight = useSetting("ui.metrics.chart_height");
-  const { data: view, isPending } = useEnvironmentView(envId);
+  const { data: view, isPending, error, refetch } = useEnvironmentView(envId);
   const initial = useSetting("ui.metrics.default_range");
   const [range, setRange] = useState<Range>(initial);
   const resources = whole(view?.resources ?? []).filter((r) => r.kind !== "volume");
@@ -187,6 +187,8 @@ export function MetricsPage({
             <Skeleton key={i} className="h-[180px] rounded-lg" />
           ))}
         </div>
+      ) : !view ? (
+        <EmptyState icon={AlertTriangle} title="Couldn't load this environment" body={error?.message} action={<Button size="sm" onClick={() => refetch()}>Try again</Button>} />
       ) : resources.length === 0 ? (
         <EmptyState icon={ChartSpline} title="No services yet" body="Charts appear here once something runs in this environment." />
       ) : shown.length === 0 ? (

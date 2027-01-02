@@ -7,7 +7,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import * as sdk from "@/gen/api/sdk.gen";
 import type { PortServer, PortSwitch, SuggestedPort, SuggestedPorts } from "@/gen/api/types.gen";
 import type { ApiError } from "@/api/api";
-import { getSetting, useSetting } from "@/settings/store";
+import { useSetting } from "@/settings/store";
 import { backendOf, o } from "@/traces/http";
 
 export type { PortServer, PortSwitch, SuggestedPort, SuggestedPorts };
@@ -48,14 +48,12 @@ export const portServersQuery = (resourceId: string, kind: Proto, port: number, 
 
 export const usePortServers = (resourceId: string | undefined, kind: Proto, port: number, on: boolean) => useQuery({ ...portServersQuery(resourceId ?? "", kind, port), enabled: on && !!resourceId });
 
-/** An answer is good for as long as an open form waits before it asks again. */
-export const suggestedPortsQuery = (resourceId: string) => {
-  const poll = getSetting("ui.forms.domains.ports_poll");
-  return queryOptions({ queryKey: ["ports-suggested", resourceId], queryFn: () => portsApi.suggested(resourceId), staleTime: poll, gcTime: poll, retry: false });
-};
+/** poll: ui.forms.domains.ports_poll. An answer is good for as long as an open form waits before it asks again. */
+export const suggestedPortsQuery = (resourceId: string, poll: number) =>
+  queryOptions({ queryKey: ["ports-suggested", resourceId], queryFn: () => portsApi.suggested(resourceId), staleTime: poll, gcTime: poll, retry: false });
 
 /** Only for a form that is open: it keeps asking. An older server has no such route and is asked once. */
 export const useSuggestedPorts = (resourceId: string | undefined) => {
   const poll = useSetting("ui.forms.domains.ports_poll");
-  return useQuery({ ...suggestedPortsQuery(resourceId ?? ""), enabled: !!resourceId, refetchInterval: (q) => (poll > 0 && (q.state.error as ApiError | null)?.status !== 404 ? poll : false) });
+  return useQuery({ ...suggestedPortsQuery(resourceId ?? "", poll), enabled: !!resourceId, refetchInterval: (q) => (poll > 0 && (q.state.error as ApiError | null)?.status !== 404 ? poll : false) });
 };

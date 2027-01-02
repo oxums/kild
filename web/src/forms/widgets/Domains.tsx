@@ -301,6 +301,7 @@ export function Domains({
   const ro: string | false = disabled ? "Read only" : false;
   const fn = target === "function";
   const [draft, setDraft] = useState<PublicDomain>(); // the generated domain whose port is asked
+  const portsPoll = useSetting("ui.forms.domains.ports_poll");
   const latest = useRef({ list, resourceId, onChange });
   useEffect(() => {
     latest.current = { list, resourceId, onChange };
@@ -340,7 +341,7 @@ export function Domains({
   };
   // The port it goes to: PORT when the service answers there or nobody knows, else the only one it has. Several: asked (D507).
   const generateAt = async (id: string, via?: string) => {
-    const s = await qc.fetchQuery(suggestedPortsQuery(id)).catch(() => undefined);
+    const s = await qc.fetchQuery(suggestedPortsQuery(id, portsPoll)).catch(() => undefined);
     const now = latest.current; // it may have waited a moment for a machine; an older onChange would undo what was set meanwhile
     if (now.resourceId !== id) return;
     const d: PublicDomain = { kind: "generated", host: newHost(baseOf(via), now.list), ...viaFor(via) };
@@ -350,7 +351,7 @@ export function Domains({
     }
     now.onChange([...now.list, withTarget(d, s?.web === servicePort ? undefined : s?.web)]);
   };
-  const lookAhead = () => void (resourceId && !fn && !disabled && qc.prefetchQuery(suggestedPortsQuery(resourceId)));
+  const lookAhead = () => void (resourceId && !fn && !disabled && qc.prefetchQuery(suggestedPortsQuery(resourceId, portsPoll)));
   // "Publish via ▸": the same first label under another publisher's base; the old name stops answering once deployed.
   const move = async (i: number, p: PublisherView) => {
     const d = list[i]!;

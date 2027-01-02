@@ -1418,9 +1418,10 @@ func (e *Engine) moveStart(ctx context.Context, m *Move) error {
 		return nil
 	}
 	ctx = context.WithValue(ctx, moveKey{}, m.ID)
-	wid := workloadID(d.ID, 0)
+	first := e.firstOf(d.ID)
+	wid := workloadID(d.ID, first)
 	if r, ok := e.fleet.Book.At(wid); !ok || r.Node != m.To {
-		c := placement.Choice{Node: m.To, Why: placement.Why{Reason: "Its volume was moved there from " + m.FromName + ".", Looked: []placement.Look{}}}
+		c := placement.Choice{Replica: first, Node: m.To, Why: placement.Why{Reason: "Its volume was moved there from " + m.FromName + ".", Looked: []placement.Look{}}}
 		for _, n := range e.fleet.List() {
 			if n.ID == m.To {
 				c.Region = n.Region
@@ -1451,10 +1452,10 @@ func (e *Engine) moveStart(ctx context.Context, m *Move) error {
 		return err
 	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Starting on "+m.ToName))
-	if err := e.applyReplica(ctx, c, d, &snap, 0); err != nil {
+	if err := e.applyReplica(ctx, c, d, &snap, first); err != nil {
 		return err
 	}
-	to, msg, err := e.waitReady(ctx, c, d, &snap, 1)
+	to, msg, err := e.waitReady(ctx, c, d, &snap, []int{first})
 	if err != nil {
 		return err
 	}
@@ -1542,7 +1543,7 @@ func (e *Engine) moveUndo(ctx context.Context, m *Move) error {
 		there, known = there || ok && l.Node != m.From, known && ok
 	}
 	if m.DeploymentID != "" && !there {
-		wid := workloadID(m.DeploymentID, 0)
+		wid := workloadID(m.DeploymentID, e.firstOf(m.DeploymentID))
 		if r, ok := e.fleet.Book.At(wid); ok && r.Node != m.From {
 			r.Node = m.From
 			back := placement.Detail{Why: placement.Why{Reason: "Its volume is on " + m.FromName + ": moving it to " + m.ToName + " was undone.", Looked: []placement.Look{}}, From: m.To, At: now}

@@ -93,7 +93,7 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		return taskResult{}, err
 	}
 	if w == nil { // not adopted from a run a crash interrupted: start it
-		env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
+		env, err := e.openMarked(ctx, d, snap.Env, snap.SecretEnv)
 		if err != nil {
 			return taskResult{}, fmt.Errorf("%w: %v", errTaskSetup, err)
 		}
@@ -124,9 +124,11 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 				spec.RuntimeHints["fake/exitCode"] = m[1]
 			}
 		}
-		if spec.Files, err = e.specFiles(ctx, d, snap); err != nil {
+		files, err := e.specFiles(ctx, d, snap)
+		if err != nil {
 			return taskResult{}, fmt.Errorf("%w: %v", errTaskSetup, err)
 		}
+		spec.Files = e.replicaFiles(d, snap, t.ID, 0, files)
 		if t.NoMounts {
 			spec.Mounts = nil
 		} else if err := e.leaseMounts(ctx, d, snap, spec); err != nil {

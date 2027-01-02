@@ -77,8 +77,8 @@ type FrozenService struct {
 
 	Since time.Time // when it was paused
 
-	backend  string // the container component it is bound to
-	replicas int
+	backend  string   // the container component it is bound to
+	replicas []int    // their indexes
 	volumes  []string // resource ids
 }
 
@@ -94,10 +94,10 @@ func (e *Engine) FrozenServices() []FrozenService {
 	})
 }
 
-func (s *sleepState) noteFrozen(d *domain.Deployment) {
+func (s *sleepState) noteFrozen(d *domain.Deployment, set []int) {
 	snap := ReadSnapshot(d)
 	f := FrozenService{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, DeploymentID: d.ID,
-		Since: d.UpdatedAt, backend: snap.Bindings[KindContainer], replicas: snap.replicas()}
+		Since: d.UpdatedAt, backend: snap.Bindings[KindContainer], replicas: set}
 	for _, m := range snap.Volumes {
 		f.volumes = append(f.volumes, m.VolumeID)
 	}
@@ -241,7 +241,7 @@ func (e *Engine) allRunning(ctx context.Context, d *domain.Deployment, snap *Sna
 			return nil, nil, fmt.Errorf("%s does not run", lowerFirst(replicaName(w)))
 		}
 	}
-	if n := snap.replicas(); len(ws) != n {
+	if n := len(e.startSet(d, snap)); len(ws) != n {
 		return nil, nil, fmt.Errorf("%d of its %d replicas are there", len(ws), n)
 	}
 	return c, ws, nil
@@ -292,7 +292,7 @@ func (e *Engine) unfreeze(ctx context.Context, d *domain.Deployment, snap *Snaps
 	limit := setPauseReady.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) + snap.back
 	rctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	to, msg, err := e.waitReady(rctx, c, d, snap, len(ws))
+	to, msg, err := e.waitReady(rctx, c, d, snap, e.startSet(d, snap))
 	switch {
 	case ctx.Err() == nil && rctx.Err() != nil:
 		return fmt.Errorf("it was not ready %s after it went on (deploy.sleep.pause_ready)", limit)
@@ -470,7 +470,8 @@ func (e *Engine) loadFrozen(ctx context.Context) error {
 		}
 		for _, d := range list.Items {
 			if Frozen(d) {
-				e.sleep.noteFrozen(d) // one that wakes up right now is dropped again by the next look at it
+				snap := ReadSnapshot(d)
+				e.sleep.noteFrozen(d, e.startSet(d, &snap)) // one that wakes up right now is dropped again by the next look at it
 			}
 		}
 		if list.Next == "" {
@@ -527,7 +528,7 @@ func (e *Engine) CheckFrozen(ctx context.Context) {
 	places := map[place]bool{}
 	of := map[string][]place{}
 	for _, f := range all {
-		for i := range f.replicas {
+		for _, i := range f.replicas {
 			wid := workloadID(f.DeploymentID, i)
 			p := place{e.fleet.Node(wid), e.instanceFor(wid, f.backend)}
 			places[p] = true
@@ -574,7 +575,7 @@ func (e *Engine) CheckFrozen(ctx context.Context) {
 			e.wakeFrozen(f.DeploymentID)
 		case slices.ContainsFunc(of[f.DeploymentID], func(p place) bool { return silent[p] }):
 			// Nobody knows. It is left alone until its machine answers, or it is asked for.
-		case running < f.replicas:
+		case running < len(f.replicas):
 			e.settleSoon(f.DeploymentID, "a replica of it is gone")
 		case held < running:
 			e.freezeAgain(f.DeploymentID)

@@ -195,7 +195,7 @@ func (e *Engine) CheckIdle(ctx context.Context) error {
 			counters[nid] = e.trafficOf(ctx, nid)
 		}
 		var total uint64
-		for i := range specOf(snap.Resource).Config.replicas() {
+		for _, i := range e.replicaSet(d.ID, specOf(snap.Resource).Config) {
 			total += counters[nid][workloadID(d.ID, i)]
 		}
 		chain := e.chain(snap.ProjectID, d.EnvironmentID)
@@ -221,7 +221,7 @@ func (e *Engine) CheckIdle(ctx context.Context) error {
 		e.mu.Lock()
 		_, stepping := e.running[d.ID]
 		e.mu.Unlock()
-		if idleFor < after || stepping || e.sleep.isBusy(d.ID) || e.Restarting(d.ResourceID) || (e.sleep.act != nil && e.sleep.act.Held(d.ID) > 0) {
+		if idleFor < after || stepping || e.sleep.isBusy(d.ID) || e.Restarting(d.ResourceID) || (e.sleep.act != nil && e.sleep.act.Held(d.ID) > 0) || len(e.yieldedOf(d.ID)) > 0 { // an update goes from node to node
 			continue
 		}
 		if err := e.Sleep(ctx, d, fmt.Sprintf("Sleeping: no traffic for %s. The next request wakes it", strings.Replace(idleFor.Round(time.Second).String(), "m0s", "m", 1))); err != nil {
@@ -290,6 +290,9 @@ func (e *Engine) sleepAs(ctx context.Context, d *domain.Deployment, msg string, 
 	if d.State != domain.DeployActive {
 		return nil
 	}
+	if len(e.yieldedOf(d.ID)) > 0 {
+		return fmt.Errorf("%w: an update of it goes from node to node, and some run the new version already. It can sleep once that is through", store.ErrConflict)
+	}
 	snap := ReadSnapshot(d)
 	if isVM(&snap) {
 		return fmt.Errorf("%w: a virtual machine does not sleep, since a request could not wake it in time; stop it instead", store.ErrConflict)
@@ -305,7 +308,7 @@ func (e *Engine) sleepAs(ctx context.Context, d *domain.Deployment, msg string, 
 		return err
 	}
 	if step == stepFrozen {
-		e.sleep.noteFrozen(d) // before it stands still: when memory is short it is stopped at once
+		e.sleep.noteFrozen(d, e.startSet(d, &snap)) // before it stands still: when memory is short it is stopped at once
 	}
 	e.logs(d.ResourceID, d.ID, "system", msg)
 	if err := e.syncRoutes(ctx, firstOf(snap.Bindings[KindIngress], "-")); err != nil {
@@ -472,7 +475,7 @@ func (e *Engine) wakeReplica(ctx context.Context, k activator.Key, turn uint64, 
 			return "", err
 		}
 	}
-	idx := e.inRotation(d.ID, snap.replicas())
+	idx := e.inRotation(d.ID, e.startSet(d, &snap))
 	for n := range idx {
 		i := idx[int((turn+uint64(n))%uint64(len(idx)))]
 		if addr := e.address(&snap, addrs, workloadID(d.ID, i), k.Port); addr != "" {

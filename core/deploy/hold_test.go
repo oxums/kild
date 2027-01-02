@@ -730,7 +730,7 @@ func TestNameOnSilentMachine(t *testing.T) {
 		return l
 	}
 	first := names()
-	if len(first) != 2 {
+	if !slices.Equal(first[:min(2, len(first))], []string{"web", "all.web"}) || len(first) < 3 { // then those of this one alone
 		t.Fatalf("it is found under %v", first)
 	}
 	c.lose("fra", 0)
@@ -738,7 +738,7 @@ func TestNameOnSilentMachine(t *testing.T) {
 	c.until("the others find only the new version", 5*time.Second, func() bool {
 		c.mmu.Lock()
 		defer c.mmu.Unlock()
-		return slices.Equal(c.names[old.ID+"-0"], first[1:])
+		return slices.Equal(c.names[old.ID+"-0"], first[2:])
 	})
 	if d, err := c.st.GetDeployment(c.ctx, old.ID); err != nil || d.Step != "finishing" {
 		t.Fatalf("version one is at %q, %v", d.Step, err)

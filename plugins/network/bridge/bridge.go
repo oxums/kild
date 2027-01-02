@@ -676,10 +676,25 @@ func (n *network) ensureAtt(ctx context.Context, ns *netState, as *attState) err
 }
 
 // lookup answers a name in one network: its workloads here, then those on
-// other nodes (mesh.go), else a node service.
-func (n *network) lookup(networkID, alias string) (out answer) {
+// other nodes (mesh.go), else a node service, else who has it as "name?".
+func (n *network) lookup(networkID, alias string) answer {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	out, known := n.workloads(networkID, alias)
+	if out.found {
+		return out
+	}
+	if gw, ok := n.serviceAddr(networkID, alias); ok { // a workload's own name wins over a node service's
+		return answer{v4: []netip.Addr{gw}, found: true}
+	}
+	if !known { // one that is known and out of reach has no stand-in
+		out, _ = n.workloads(networkID, alias+"?")
+	}
+	return out
+}
+
+// workloads are those with an alias, here and on other nodes. known: some node has one, also when it is out of reach. Callers hold n.mu.
+func (n *network) workloads(networkID, alias string) (out answer, known bool) {
 	here := false
 	for _, as := range n.atts {
 		if as.a.NetworkId != networkID {
@@ -695,15 +710,11 @@ func (n *network) lookup(networkID, alias string) (out answer) {
 			}
 		}
 	}
+	known = out.found
 	if !here {
-		n.remoteNames(networkID, alias, &out)
+		known = n.remoteNames(networkID, alias, &out) || known
 	}
-	if !out.found { // a workload's own name wins over a node service's
-		if gw, ok := n.serviceAddr(networkID, alias); ok {
-			return answer{v4: []netip.Addr{gw}, found: true}
-		}
-	}
-	return out
+	return out, known
 }
 
 func (n *network) upstreams() []string {

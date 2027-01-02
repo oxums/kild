@@ -16,7 +16,6 @@ package placement
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -71,8 +70,10 @@ func (n *Node) room() int64 {
 
 // Request is what has to be placed.
 type Request struct {
-	Replicas int            // how many; ignored with Regions
-	Regions  map[string]int // region → replicas; empty: anywhere
+	Want     []Want         // the replicas and where each belongs. Empty: Replicas or Regions say it
+	Replicas int            // this many on any machine, numbered from 0; ignored with Regions
+	Regions  map[string]int // region → this many there, numbered through, regions by name
+	Anywhere bool           // regions count for nothing: there is one machine
 	Nodes    []string       // only these, by id or name; empty: all
 	Strategy string         // Spread or Pack; "": Spread
 	Arch     string         // GOARCH; "": any
@@ -88,6 +89,16 @@ type Request struct {
 	Only        []int          // place just these replicas; nil: all
 	GPU         gpu.Request    // what each replica needs for itself alone (gpu.go)
 	Yield       Whose          // whose cards count as free too
+	// There are machines that run the version this one replaces. For a replica
+	// that belongs to one of them, as with Pin, neither room nor a cordon is a reason against it.
+	There map[string]bool
+}
+
+// Want is one replica to place. Place is as in Spec.Replicas: one that names a
+// machine gets that one or none, and Nodes and Strategy count for nothing.
+type Want struct {
+	Replica int
+	Place   string
 }
 
 // Look is one machine in the answer to "why here?".
@@ -111,6 +122,9 @@ type Choice struct {
 	Node, Region string
 	Why          Why
 	GPU          gpu.Request // what to ask that machine for: the cards this counted on, by their model
+	Never        bool        // it belongs to a machine that is not one for it: waiting does not help
+	Place        string      // as it was wanted
+	State        string      // what the caller makes of it. "": placed, or waiting without a machine
 }
 
 // Decide gives every replica a machine. The same input gives the same answer:
@@ -125,26 +139,27 @@ func Decide(req Request, nodes []Node) []Choice {
 	for i := range nodes {
 		byID[nodes[i].ID] = &nodes[i]
 	}
-	regions := req.regions()
-	for i, id := range req.Kept {
-		if n := byID[id]; n != nil && i < len(regions) {
+	wants := req.list()
+	for _, w := range wants {
+		if n := byID[req.Kept[w.Replica]]; n != nil {
 			n.Replicas++
 		}
 	}
 	var out []Choice
-	for i, region := range regions {
+	for _, w := range wants {
+		i := w.Replica
 		if req.Only != nil && !slices.Contains(req.Only, i) {
 			continue
 		}
 		if id := req.Kept[i]; id != "" {
-			c := Choice{Replica: i, Node: id, Region: region, Why: Why{Reason: "It runs there already.", Looked: []Look{}}}
+			c := Choice{Replica: i, Place: w.Place, Node: id, Region: RegionOf(w.Place), Why: Why{Reason: "It runs there already.", Looked: []Look{}}}
 			if n := byID[id]; n != nil {
 				c.Region = n.Region
 			}
 			out = append(out, c)
 			continue
 		}
-		c := req.one(i, region, nodes)
+		c := req.one(w, nodes)
 		if n := byID[c.Node]; n != nil {
 			n.Replicas++
 			if n.MemoryFree >= 0 {
@@ -160,30 +175,53 @@ func Decide(req Request, nodes []Node) []Choice {
 	return out
 }
 
-// regions is the region each replica has to be in, "" for anywhere.
-func (r *Request) regions() []string {
-	if len(r.Regions) == 0 {
-		return make([]string, max(0, r.Replicas))
-	}
-	var out []string
-	for _, name := range slices.Sorted(maps.Keys(r.Regions)) {
-		for range r.Regions[name] {
-			out = append(out, name)
+// list is what to place. Those that belong to a machine come first: the others keep away from them.
+func (r *Request) list() (out []Want) {
+	switch {
+	case len(r.Want) > 0:
+		out = slices.Clone(r.Want)
+		slices.SortStableFunc(out, func(a, b Want) int { return btoi(HomeOf(a.Place) == "") - btoi(HomeOf(b.Place) == "") })
+	case len(r.Regions) > 0:
+		for i, s := range (Places{Regions: r.Regions}).Seats() {
+			out = append(out, Want{i, s.Place})
+		}
+	default:
+		for i := range max(0, r.Replicas) {
+			out = append(out, Want{i, AnyNode})
 		}
 	}
 	return out
 }
 
-func (r *Request) one(i int, region string, nodes []Node) Choice {
-	c := Choice{Replica: i, Why: Why{Looked: []Look{}}}
+func (r *Request) one(w Want, nodes []Node) Choice {
+	region, home := RegionOf(w.Place), HomeOf(w.Place)
+	if r.Anywhere {
+		region = ""
+	}
+	c := Choice{Replica: w.Replica, Place: w.Place, Why: Why{Looked: []Look{}}}
 	var fits []*Node
 	for j := range nodes {
 		n := &nodes[j]
-		why := r.against(n, region)
+		if home != "" && n.ID != home {
+			continue
+		}
+		why := r.against(n, region, home != "")
 		c.Why.Looked = append(c.Why.Looked, Look{Node: n.ID, Name: n.label(), Region: n.Region, OK: why == "", Reason: why})
 		if why == "" {
 			fits = append(fits, n)
 		}
+		c.Never = home != "" && why != "" && n.Out == "" && (!r.runs(n) || n.Lacks != "" || r.GPU.Count > 0 && !r.owns(n))
+	}
+	if home != "" {
+		switch at := c.Why.Looked; {
+		case len(at) == 0:
+			c.Why.Reason = "The node it belongs to is not part of this Kild any more."
+		case len(fits) == 0:
+			c.Why.Reason = at[0].Name + ": " + at[0].Reason + "."
+		default:
+			c.Node, at[0].Reason, c.Why.Reason = fits[0].ID, "Picked", "It belongs on "+at[0].Name+"."
+		}
+		return c
 	}
 	if len(fits) == 0 {
 		c.Why.Reason = r.nowhere(region, c.Why.Looked) + r.apart(nodes)
@@ -212,8 +250,8 @@ func (r *Request) one(i int, region string, nodes []Node) Choice {
 	return c
 }
 
-// against is why a machine cannot take a replica, "" when it can.
-func (r *Request) against(n *Node, region string) string {
+// against is why a machine cannot take a replica, "" when it can. belongs: the replica belongs to it.
+func (r *Request) against(n *Node, region string, belongs bool) string {
 	if r.Pin != "" {
 		if n.ID != r.Pin {
 			return cmp.Or(r.PinWhy, "Its volume is on another machine")
@@ -223,10 +261,11 @@ func (r *Request) against(n *Node, region string) string {
 		}
 		return cmp.Or(n.Lacks, r.short(n))
 	}
+	there := belongs && r.There[n.ID]
 	switch {
-	case n.Out != "":
+	case n.Out != "" && (n.Gone || !there):
 		return n.Out
-	case len(r.Nodes) > 0 && !slices.Contains(r.Nodes, n.ID) && !slices.Contains(r.Nodes, n.Name):
+	case !belongs && len(r.Nodes) > 0 && !slices.Contains(r.Nodes, n.ID) && !slices.Contains(r.Nodes, n.Name):
 		return "The service is limited to " + strings.Join(r.Nodes, ", ")
 	case region != "" && n.Region != region && n.Region == "":
 		return "It has no region, and this replica belongs in " + region
@@ -238,7 +277,7 @@ func (r *Request) against(n *Node, region string) string {
 		return n.Lacks
 	case r.short(n) != "":
 		return r.short(n)
-	case n.MemoryFree >= 0 && n.MemoryFree < r.Memory+r.Reserve:
+	case n.MemoryFree >= 0 && n.MemoryFree < r.Memory+r.Reserve && !there:
 		return fmt.Sprintf("Not enough memory: %s free, and it needs %s", size(n.MemoryFree), r.need())
 	}
 	return ""

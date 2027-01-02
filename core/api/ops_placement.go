@@ -1,7 +1,9 @@
 package api
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/oxums/kild/core/agent"
@@ -30,6 +33,7 @@ import (
 	"github.com/oxums/kild/core/placement"
 	"github.com/oxums/kild/core/store"
 	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
 )
 
@@ -124,6 +128,26 @@ func (m *fleetMachines) Names(ctx context.Context, node, workload string, aliase
 	m.s.mesh.Names(ctx, node, workload, aliases)
 }
 func (m *fleetMachines) Image(node, ref string) (string, error) { return m.s.nodeImage(node, ref) }
+
+// Pull has a node fetch an image, to its end.
+func (m *fleetMachines) Pull(ctx context.Context, node, ref, arch string, login *containerv1.ImageAuth) error {
+	at, err := m.s.nodeImage(node, ref)
+	if err != nil {
+		return err
+	}
+	req := &agentv1.PullImageRequest{Ref: at, Architecture: containerv1.Architecture(containerv1.Architecture_value["ARCHITECTURE_"+strings.ToUpper(arch)])}
+	if login != nil {
+		req.Auth = &agentv1.RegistryAuth{Username: login.Username, Password: login.Password}
+	}
+	st, err := agent.Over(m.s.nodes.Client(node)).Agent.PullImage(ctx, connect.NewRequest(req))
+	if err != nil {
+		return err
+	}
+	defer st.Close() //nolint:errcheck // what it had to say is in Err
+	for st.Receive() {
+	}
+	return st.Err()
+}
 
 // Instance looks at what a node runs; an answer counts for as long as one may be waited for.
 func (m *fleetMachines) Instance(ctx context.Context, node, kind, name string) error {
@@ -393,11 +417,13 @@ type PlacementRegion struct {
 
 // ReplicaPlace is where one replica runs, and why.
 type ReplicaPlace struct {
-	Replica    int              `json:"replica" doc:"From 0."`
+	Replica    int              `json:"replica" doc:"From 0: its number less one. Numbers have gaps when a place was taken away."`
+	Number     int              `json:"number" doc:"Its number, from 1. It keeps it, and is called by it: api-2, 2.api.internal."`
+	Place      string           `json:"place" doc:"Where it belongs: any, region:<name>, or a node's id."`
 	Node       string           `json:"node,omitempty" doc:"server: the server's own machine. Empty: it waits for one."`
 	NodeName   string           `json:"nodeName,omitempty"`
 	Region     string           `json:"region,omitempty"`
-	State      string           `json:"state" enum:"placed,waiting,unreachable" doc:"unreachable: its machine does not answer, so nobody knows how it is."`
+	State      string           `json:"state" enum:"placed,waiting,unreachable,left_out,standby,live,replaced" doc:"unreachable: its machine does not answer, so nobody knows how it is. On chosen nodes also: left_out (it is not there for now, and nothing waits for it), standby (ready and stopped, for when it is needed), and while an update goes from node to node: live (this node has the new version already) and replaced (this node has handed over to it)."`
 	Reason     string           `json:"reason" doc:"Why it is there, or why it waits."`
 	Looked     []placement.Look `json:"looked" nullable:"false" doc:"Every machine that was looked at, and why it was not taken."`
 	MovedFrom  string           `json:"movedFrom,omitempty" doc:"The name of the machine it was on before."`
@@ -572,92 +598,297 @@ func (s *Server) placementOptions() PlacementOptions {
 	return out
 }
 
-// maxReplicas is what a service may run, over all its regions.
-const maxReplicas = 10
-
-// placementProp is where a service's replicas go (Settings, Resources). The web widget "placement" draws it, only while there are nodes.
-var placementProp = x{"x-kild-impact": "restart", "type": "object", "title": "Where it runs",
-	"description": "With more than one node: how many replicas in which region, or only on some nodes. Left out: anywhere, on different nodes first.",
+// placementProp is where a service's replicas run (Settings, Replicas). The web widget "placement" draws it.
+var placementProp = x{"x-kild-impact": "restart", "type": "object", "title": "Where the replicas run",
+	"description": "Left out: on any node, on different ones first.",
 	"properties": x{
-		"regions": x{"type": "object", "additionalProperties": x{"type": "integer", "minimum": 0, "maximum": maxReplicas}, "description": "Region to replicas, such as {\"eu-west\": 2, \"us-east\": 1}. Counts instead of replicas."},
-		"nodes":   x{"type": "array", "items": x{"type": "string"}, "description": "Only on these nodes, by name or id. server is the server's own machine."},
-		"spread":  x{"type": "string", "enum": []string{"spread", "pack", ""}, "description": "Empty: placement.strategy."},
+		"replicas": x{"type": "object", "additionalProperties": x{"type": "integer", "minimum": 0}, "description": "Place to replicas, such as {\"any\": 2, \"region:eu\": 1, \"fra-1\": 1}. any: Kild picks a node, and another one when that is lost. region:<name>: the same, in that region. A node, by name or id (server: the one Kild itself runs on): they belong to it and never move. Together they are config.replicas."},
+		"each":     x{"type": "boolean", "description": "One replica on each node, also on those that join later. There is no number of replicas then."},
+		"needed":   x{"type": "object", "additionalProperties": x{"type": "object"}, "description": "Nodes whose replicas are ready but stopped until they are needed, each with its rule. At least one replica stays without."},
+		"nodes":    x{"type": "array", "items": x{"type": "string"}, "description": "Replicas on any node and in a region only use these nodes, by name or id."},
+		"spread":   x{"type": "string", "enum": []string{"spread", "pack", ""}, "description": "For replicas on any node and in a region. Empty: placement.strategy."},
+		"regions":  x{"type": "object", "additionalProperties": x{"type": "integer", "minimum": 0}, "description": "As it was written before: region to replicas, such as {\"eu\": 2}. Counts instead of config.replicas. Use replicas with region:eu."},
 	},
 	"additionalProperties": false,
 	"x-ui":                 x{"widget": "placement", "group": "Resources", "order": 1.5, "docs": "../site/src/content/docs/guides/nodes.mdx#services-on-nodes"}}
 
 func init() { serviceSchema = withProps(serviceSchema, map[string]any{"placement": placementProp}) }
 
-func (s *Server) checkPlacementConfig(cfg map[string]any) error {
-	raw := cfg["placement"]
-	if raw == nil {
+// settlePlaces puts how many replicas a service has, and where they run, into one
+// form before it is saved (docs/39, part 1): the total and the places agree, and a
+// node is named by its id, so a replica keeps it when it is renamed. cfg is what is
+// saved. cur is what there was, for a change of some fields; nil: cfg is all there is.
+func (s *Server) settlePlaces(at config.Chain, cfg map[string]any, cur *domain.Resource) error {
+	_, placed := cfg["placement"]
+	if _, counted := cfg["replicas"]; !placed && !counted {
 		return nil
 	}
-	var p deploy.PlacementSpec
-	if err := remarshal(raw, &p); err != nil {
-		return fmt.Errorf("%w: config.placement: %v. Write it as {\"regions\": {\"eu-west\": 2}} or {\"nodes\": [\"fra-1\"]}", store.ErrInvalid, err)
+	var in struct {
+		Replicas  *float64        `json:"replicas"`
+		Placement *placement.Spec `json:"placement"`
 	}
-	if why := s.checkPlacement(p); why != "" {
-		return fmt.Errorf("%w: config.placement: %s", store.ErrInvalid, why)
+	bad := func(field, why string) error { return fmt.Errorf("%w: config.%s: %s", store.ErrInvalid, field, why) }
+	if err := remarshal(x{"replicas": cfg["replicas"], "placement": cfg["placement"]}, &in); err != nil {
+		return bad("placement", err.Error()+". Write it as {\"replicas\": {\"any\": 2, \"fra-1\": 1}} or {\"each\": true}")
+	}
+	total := 0.0
+	if in.Replicas != nil {
+		total = *in.Replicas
+	}
+	was := placement.PlacesOf(cur)
+	named := was.Total() > was.Any // some are in a region or on a node
+	var p placement.Places
+	switch spec := in.Placement; {
+	case spec == nil && (placed || cur == nil): // on any node, however it was
+		p.Any = int(total)
+	case spec == nil && was.Each:
+		if in.Replicas == nil {
+			return nil
+		}
+		return bad("replicas", "It has one replica on each node, so there is no number to set. Say first where they run, with config.placement: {\"replicas\": {\"any\": "+fmt.Sprint(total)+"}}")
+	case spec == nil && named: // only the number: more or fewer on any node
+		if p = was; in.Replicas == nil {
+			cfg["replicas"] = float64(p.Total())
+			break
+		}
+		var ok bool
+		if p, ok = was.Scale(int(total)); !ok {
+			least := was.Total() - was.Any
+			return bad("replicas", fmt.Sprintf("%v in all is too few: %d have a place already (%s). Give those fewer with config.placement, or ask for %d or more", total, least, s.placesText(was, true), least))
+		}
+		if p.Any != was.Any {
+			cfg["placement"] = placementWith(specOf(cur).Config["placement"], p)
+		}
+	case spec == nil:
+		p.Any = int(total)
+	default:
+		if why := s.checkPlaces(spec, was); why != "" {
+			return bad("placement", why)
+		}
+		raw := x{}
+		if err := remarshal(cfg["placement"], &raw); err != nil {
+			return err
+		}
+		switch p = spec.Places(total); {
+		case p.Each && in.Replicas != nil:
+			return bad("replicas", "With one replica on each node (config.placement.each) there is no number to set. Leave replicas out")
+		case p.Each:
+			if delete(cfg, "replicas"); cur != nil {
+				cfg["replicas"] = nil
+			}
+		case spec.Replicas == nil: // only which nodes, or regions as they were written before: nothing to settle
+			if in.Replicas == nil && p.Total() == p.Any {
+				p.Any = 0 // the number stays as it is
+			}
+		case len(spec.Replicas) > 0 && in.Replicas != nil && int(total) != p.Total():
+			return bad("replicas", fmt.Sprintf("replicas is %v, and the places add up to %d (%s). Change one of them, or leave replicas out", total, p.Total(), s.placesText(p, false)))
+		default:
+			cfg["replicas"] = float64(p.Total())
+		}
+		if spec.Needed != nil {
+			needed := map[string]any{}
+			for id, rule := range spec.Needed {
+				needed[id] = rule
+			}
+			raw["needed"] = needed
+		}
+		if spec.Replicas != nil {
+			raw = placementWith(raw, p)
+		}
+		if cfg["placement"] = raw; len(raw) == 0 && spec.Replicas != nil { // only on any node: as if nobody had said where
+			if delete(cfg, "placement"); cur != nil {
+				cfg["placement"] = nil
+			}
+		}
+	}
+	if why := s.onlyNeeded(p); why != "" {
+		return bad("placement", why)
+	}
+	if most := placement.SetMax.Get(s.cfg, at); p.Total() > most {
+		return bad("replicas", fmt.Sprintf("That is %d replicas, and a service has at most %d here. Choose fewer, or raise the limit: kild config set placement.replicas.max %d", p.Total(), most, p.Total()))
 	}
 	return nil
 }
 
-// placementProblems checks every placement of a project file against the machines there are.
-func (s *Server) placementProblems(b *iac.Body) []iac.Problem {
+// placementWith is raw, a saved config.placement, with the places of p. Everything else in it stays.
+func placementWith(raw any, p placement.Places) x {
+	out := x{}
+	_ = remarshal(raw, &out) // it was read before
+	if out == nil {
+		out = x{}
+	}
+	delete(out, "regions")
+	delete(out, "replicas")
+	if of := p.Spec().Replicas; len(of) > 0 {
+		to := x{}
+		for place, n := range of {
+			to[place] = float64(n)
+		}
+		out["replicas"] = to
+	}
+	return out
+}
+
+// checkPlaces refuses places there are not, and puts the nodes' ids in place of their
+// names. was are the places there were: a node that is gone by now may stay in them.
+func (s *Server) checkPlaces(p *placement.Spec, was placement.Places) string {
+	switch {
+	case p.Each && len(p.Replicas)+len(p.Before) > 0:
+		return "It has both each, which is one replica on every node, and a list of places. Keep one of them"
+	case p.Each && len(p.Nodes) > 0:
+		return "each puts a replica on every node, so nodes cannot narrow it down. Name the nodes in replicas, such as {\"replicas\": {\"fra-1\": 1, \"ber-1\": 1}}"
+	case len(p.Replicas) > 0 && len(p.Before) > 0:
+		return "It has both replicas and regions, which is how it was written before. Move the regions into replicas, such as {\"region:eu\": 2}"
+	}
+	ids := map[string]string{placement.Server: placement.Server} // name or id → id
+	for id := range was.Nodes {
+		ids[id] = id
+	}
+	for id := range was.Needed {
+		ids[id] = id
+	}
+	var names, regions []string
+	for _, n := range s.fleet.List() {
+		ids[n.ID], ids[n.Name], names = n.ID, n.ID, append(names, n.Name)
+		if n.Region != "" && !slices.Contains(regions, n.Region) {
+			regions = append(regions, n.Region)
+		}
+	}
+	if r := placement.SetServerRegion.Get(s.cfg, config.Instance); r != "" && !slices.Contains(regions, r) {
+		regions = append(regions, r)
+	}
+	slices.Sort(regions)
+	if len(names) == 0 {
+		names = []string{placement.Server}
+	}
+	noNode := func(name string) string {
+		return fmt.Sprintf("There is no node %q. There are: %s", name, strings.Join(names, ", "))
+	}
+	inRegion := func(r string, n int) string {
+		switch {
+		case n < 0:
+			return fmt.Sprintf("Region %s cannot have %d replicas. Give it 0 or more", r, n)
+		case n == 0 || slices.Contains(regions, r):
+			return ""
+		case len(regions) == 0:
+			return fmt.Sprintf("There is no region %q. No node has a region yet: give one to a node on Settings, Nodes", r)
+		}
+		return fmt.Sprintf("There is no region %q. There are: %s", r, strings.Join(regions, ", "))
+	}
+	for _, r := range slices.Sorted(maps.Keys(p.Before)) {
+		if why := inRegion(r, p.Before[r]); why != "" {
+			return why
+		}
+	}
+	for _, n := range p.Nodes {
+		if ids[n] == "" {
+			return noNode(n)
+		}
+	}
+	if p.Replicas != nil {
+		to, some := map[string]int{}, false
+		for _, place := range slices.Sorted(maps.Keys(p.Replicas)) {
+			n, id := p.Replicas[place], place
+			switch {
+			case place == placement.AnyNode && n < 0:
+				return fmt.Sprintf("any cannot be %d. Give it 0 or more", n)
+			case place == placement.AnyNode:
+			case placement.RegionOf(place) != "":
+				if why := inRegion(placement.RegionOf(place), n); why != "" {
+					return why
+				}
+			default:
+				if id = ids[place]; id == "" {
+					return noNode(place) + ". Other places are any and region:<name>"
+				}
+				if n < 0 {
+					return fmt.Sprintf("Node %q cannot have %d replicas. Give it 0 or more", place, n)
+				}
+			}
+			if _, twice := to[id]; twice {
+				return fmt.Sprintf("Node %q is there twice, by its name and by its id. Keep one", place)
+			}
+			if to[id] = n; n == 0 {
+				delete(to, id)
+			}
+			some = some || n > 0
+		}
+		if !some {
+			return "No place has a replica, so the service would run nowhere. Give one of them at least 1, or pause the service instead"
+		}
+		p.Replicas = to
+	}
+	if p.Needed != nil {
+		to := map[string]json.RawMessage{}
+		for _, name := range slices.Sorted(maps.Keys(p.Needed)) {
+			id := ids[name]
+			if id == "" {
+				return noNode(name)
+			}
+			if p.Replicas[id] < 1 && !p.Each {
+				return fmt.Sprintf("Node %q is under needed, and no replica belongs to it. Give it one in replicas, or take it out of needed", name)
+			}
+			to[id] = p.Needed[name]
+		}
+		p.Needed = to
+	}
+	return ""
+}
+
+// onlyNeeded says why places whose replicas all wait until they are needed (D519) cannot be.
+func (s *Server) onlyNeeded(p placement.Places) string {
+	always := p.Free() > 0 || len(p.Needed) == 0
+	if p.Each {
+		always = len(p.Needed) < len(s.fleet.List())
+	}
+	for id := range p.Nodes {
+		always = always || !p.NeedsCall(id)
+	}
+	if always || p.Total() == 0 && !p.Each {
+		return ""
+	}
+	return "Every replica only runs when it is needed, so none would answer until then. Let at least one run all the time: take its node out of needed"
+}
+
+// placesText is where replicas run, such as "any 2, region eu 1, berlin-1 1". named: without those on any node.
+func (s *Server) placesText(p placement.Places, named bool) string {
+	var out []string
+	if p.Any > 0 && !named {
+		out = append(out, fmt.Sprintf("any %d", p.Any))
+	}
+	for _, r := range slices.Sorted(maps.Keys(p.Regions)) {
+		out = append(out, fmt.Sprintf("region %s %d", r, p.Regions[r]))
+	}
+	for _, id := range slices.SortedFunc(maps.Keys(p.Nodes), placement.ServerFirst) {
+		out = append(out, fmt.Sprintf("%s %d", s.nodes.Name(id), p.Nodes[id]))
+	}
+	return strings.Join(out, ", ")
+}
+
+// placesAt is where a limit for an environment's services is looked up.
+func placesAt(projectID, envID string) config.Chain {
+	at := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: projectID}}
+	if envID != "" {
+		at = append(at, config.Ref{Scope: config.ScopeEnvironment, ID: envID})
+	}
+	return at
+}
+
+// placementProblems checks where the replicas of a project file run, against the machines there are,
+// and writes it as it is saved. So it comes before the file is compared with what there is.
+func (s *Server) placementProblems(at config.Chain, b *iac.Body) []iac.Problem {
 	var out []iac.Problem
 	for key, r := range b.Resources {
 		if r == nil {
 			continue
 		}
 		cfg, _ := r.Spec["config"].(map[string]any)
-		if err := s.checkPlacementConfig(cfg); err != nil {
+		if err := s.settlePlaces(at, cfg, nil); err != nil {
 			out = append(out, iac.Problem{Path: "/resources/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(key) + "/spec/config/placement", Message: strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": ")})
 		}
 	}
 	slices.SortFunc(out, func(a, b iac.Problem) int { return strings.Compare(a.Path, b.Path) })
 	return out
-}
-
-// checkPlacement refuses a service's placement that names a region or a node there is not.
-func (s *Server) checkPlacement(p deploy.PlacementSpec) string {
-	if len(p.Regions) == 0 && len(p.Nodes) == 0 {
-		return ""
-	}
-	o := s.placementOptions()
-	var regions, names []string
-	if !o.On { // one machine: its own region is the only one
-		names = []string{placement.Server}
-		if r := placement.SetServerRegion.Get(s.cfg, config.Instance); r != "" {
-			regions = []string{r}
-		}
-	}
-	for _, r := range o.Regions {
-		regions = append(regions, r.Name)
-	}
-	for _, n := range o.Nodes {
-		names = append(names, n.Name)
-	}
-	total := 0
-	for _, r := range slices.Sorted(maps.Keys(p.Regions)) {
-		n := p.Regions[r]
-		if total += n; n < 0 || total > maxReplicas {
-			return fmt.Sprintf("Region %s cannot have %d replicas. Give each 0 or more, and all of them together at most %d", r, n, maxReplicas)
-		}
-		if !slices.Contains(regions, r) {
-			have := "No node has a region yet: give one to a node on Settings, Nodes"
-			if len(regions) > 0 {
-				have = "There are: " + strings.Join(regions, ", ")
-			}
-			return fmt.Sprintf("There is no region %q. %s", r, have)
-		}
-	}
-	for _, n := range p.Nodes {
-		if !slices.Contains(names, n) && !slices.ContainsFunc(o.Nodes, func(x nodes.Option) bool { return x.ID == n }) {
-			return fmt.Sprintf("There is no node %q. There are: %s", n, strings.Join(names, ", "))
-		}
-	}
-	return ""
 }
 
 // placeView is one look at the machines, for a whole answer.
@@ -708,24 +939,31 @@ func (v *placeView) replicas(rows []store.Placement) []ReplicaPlace {
 			continue
 		}
 		d := placement.ReadDetail(r)
-		x := ReplicaPlace{Replica: r.Replica, Node: r.Node, Region: d.Region, State: "placed", Reason: d.Reason, Looked: d.Looked}
+		home := placement.HomeOf(d.Place) // the node it belongs to
+		x := ReplicaPlace{Replica: r.Replica, Number: r.Replica + 1, Place: cmp.Or(d.Place, placement.AnyNode), Node: r.Node, Region: d.Region, State: "placed", Reason: d.Reason, Looked: d.Looked}
 		if !d.At.IsZero() {
 			x.At = &d.At
 		}
 		if d.From != "" {
 			x.MovedFrom = v.name(d.From)
 		}
-		if r.Node == "" {
+		switch {
+		case r.State == placement.StateYielded:
+			x.State = "replaced"
+		case r.State != placement.StatePlaced:
+			x.State = r.State // the rest have the names people see
+		case r.Node == "":
 			x.State = "waiting"
-		} else {
-			x.NodeName = v.name(r.Node)
+		}
+		if node := firstNonEmpty(r.Node, home); node != "" { // one that belongs to a node says so while it waits, too
+			x.NodeName = v.name(node)
 		}
 		if h := v.health[r.Node]; h.Gone {
 			x.State = "unreachable"
 			if !h.Since.IsZero() {
 				since := h.Since
 				x.GoneSince = &since
-				if !r.Bound {
+				if !r.Bound && home == "" { // one that belongs to a node waits for it
 					at := since.Add(placement.SetLostAfter.Get(v.s.cfg, config.Instance))
 					x.ReplacedAt = &at
 				}

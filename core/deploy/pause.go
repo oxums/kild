@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/oxums/kild/core/config"
@@ -66,6 +67,11 @@ func (e *Engine) holdIfPaused(ctx context.Context, d *domain.Deployment, snap *S
 	old, err := e.pausedOf(ctx, d.EnvironmentID, d.ResourceID, d.ID)
 	if err != nil || old == nil && !snap.Hold {
 		return false, err
+	}
+	if slices.ContainsFunc(e.rowsOf(d.ID), func(r store.Placement) bool { return home(r) != "" }) { // paused in the middle of an update that goes from node to node
+		if err := e.standDown(ctx, d, snap); err != nil {
+			return false, err
+		}
 	}
 	msg := MsgPausedNew
 	if isVM(snap) {
@@ -133,6 +139,10 @@ func (e *Engine) pause(ctx context.Context, envID, resID, by string, force bool,
 		return nil, fmt.Errorf("%w: its deployment is %s now; try again", store.ErrConflict, d.State)
 	}
 	snap := ReadSnapshot(d)
+	up, err := e.updateOf(ctx, envID, resID) // some nodes have the new version already
+	if err != nil {
+		return nil, err
+	}
 	msg := "Paused by " + firstOf(by, "someone")
 	if isVM(&snap) { // first, since it may refuse: then nothing has changed (vm_seam.go)
 		msg = "Stopped by " + firstOf(by, "someone")
@@ -161,6 +171,9 @@ func (e *Engine) pause(ctx context.Context, envID, resID, by string, force bool,
 		msg += ": it stops serving until it is resumed"
 	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step(msg))
+	if up != nil {
+		e.turn(up.ID) // its replicas stop too, and it is the paused one then (holdIfPaused)
+	}
 	if err := e.syncRoutes(ctx, firstOf(snap.Bindings[KindIngress], "-")); err != nil {
 		e.log.Warn("routes before pausing (the route loop retries)", "deployment", d.ID, "err", err)
 	}
@@ -176,6 +189,11 @@ func (e *Engine) pause(ctx context.Context, envID, resID, by string, force bool,
 	}
 	if !isVM(&snap) {
 		e.logs(d.ResourceID, d.ID, "system", "Stopped. Resume it to start this deployment again; new deploys stay paused until then")
+	}
+	if up != nil {
+		if now := e.awaitTurned(ctx, up); now != nil && now.State == domain.DeployPaused {
+			return now, nil
+		}
 	}
 	return d, nil
 }

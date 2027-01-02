@@ -390,7 +390,9 @@ var PlatformDefs = []PlatformVar{
 	{Name: "KILD_SERVICE_ID", Alias: "RAILWAY_SERVICE_ID", Description: "ID of the service"},
 	{Name: "KILD_ARCHITECTURE", Description: "CPU architecture the service runs on: amd64, arm64 or riscv64"},
 	{Name: "KILD_VERSION", Description: "The Kild version running the instance"},
-	{Name: "KILD_PRIVATE_DOMAIN", Alias: "RAILWAY_PRIVATE_DOMAIN", Description: "The private DNS name, <service>.internal"},
+	{Name: "KILD_PRIVATE_DOMAIN", Description: "The private DNS name, <service>.internal. Inside a replica, once some of them belong to a node: that replica's own name"},
+	{Name: "KILD_GENERIC_INTERNAL_ADDRESS", Alias: "RAILWAY_PRIVATE_DOMAIN", Description: "The private DNS name of the service as a whole, the same in every replica"},
+	{Name: "KILD_PEERS_ADDRESS", Description: "A private DNS name that answers with the address of every replica that is ready, for programs that find each other"},
 	{Name: "KILD_PUBLIC_DOMAIN", Alias: "RAILWAY_PUBLIC_DOMAIN", Description: "The service's primary public domain, automatic or custom"},
 	{Name: "KILD_TCP_PROXY_DOMAIN", Alias: "RAILWAY_TCP_PROXY_DOMAIN", Description: "Public host of the service's TCP proxy"},
 	{Name: "KILD_TCP_PROXY_PORT", Alias: "RAILWAY_TCP_PROXY_PORT", Description: "Public port of the service's TCP proxy"},
@@ -410,6 +412,7 @@ var PlatformDefs = []PlatformVar{
 	{Name: "KILD_REPLICA_ID", Alias: "RAILWAY_REPLICA_ID", Description: "This replica's id", RunOnly: true},
 	{Name: "KILD_REPLICA_INDEX", Description: "This replica's number, starting at 1", RunOnly: true},
 	{Name: "KILD_REPLICA_REGION", Alias: "RAILWAY_REPLICA_REGION", Description: "The region of the node it runs on, once the node has one", RunOnly: true},
+	{Name: "KILD_NODE", Description: "The name of the node it runs on, server for the server's own machine", RunOnly: true},
 	{Name: "KILD_VOLUME_NAME", Alias: "RAILWAY_VOLUME_NAME", Description: "The first attached volume's name", RunOnly: true},
 	{Name: "KILD_VOLUME_MOUNT_PATH", Alias: "RAILWAY_VOLUME_MOUNT_PATH", Description: "Where the first attached volume is mounted", RunOnly: true},
 	{Name: "KILD_VOLUMES", Description: "Every attached volume, as JSON: [{\"name\",\"mountPath\"}]", RunOnly: true},
@@ -456,6 +459,8 @@ type Platform struct {
 	// Via is where people reach the ports a server carries for services that run
 	// elsewhere, by its id (config.domains, via; D436). "": not known.
 	Via func(server string) string
+	// Node is the node it runs on, or a mark for it.
+	Node string
 	// Known once a deployment exists:
 	DeploymentID string
 	Git          Git
@@ -484,6 +489,7 @@ func PlatformVars(p Platform) []PlatformVar {
 		"KILD": "1", "KILD_SERVICE_NAME": p.Resource.Name, "KILD_SERVICE_ID": p.ResourceID,
 		"KILD_ARCHITECTURE": p.Arch, "KILD_VERSION": p.Version, "KILD_PUBLIC_DOMAIN": PublicDomain(p.Resource),
 		"KILD_DEPLOYMENT_ID":  p.DeploymentID,
+		"KILD_NODE":           p.Node,
 		"KILD_GIT_COMMIT_SHA": p.Git.CommitSHA, "KILD_GIT_COMMIT_MESSAGE": p.Git.CommitMessage, "KILD_GIT_AUTHOR": p.Git.Author,
 		"KILD_GIT_BRANCH": p.Git.Branch, "KILD_GIT_REPO_OWNER": p.Git.RepoOwner, "KILD_GIT_REPO_NAME": p.Git.RepoName,
 		"KILD_GIT_PR_NUMBER": p.Git.PRNumber,
@@ -496,6 +502,8 @@ func PlatformVars(p Platform) []PlatformVar {
 	}
 	if p.Host != "" && !isolateFunction(p.Resource) { // an isolate function has no network attachment, so no private name (yet)
 		values["KILD_PRIVATE_DOMAIN"] = p.Host + ".internal"
+		values["KILD_GENERIC_INTERNAL_ADDRESS"] = values["KILD_PRIVATE_DOMAIN"]
+		values["KILD_PEERS_ADDRESS"] = "all." + p.Host + ".internal"
 	}
 	if port := HTTPPort(p.Resource, p.DefaultPort); port > 0 {
 		values["PORT"] = strconv.Itoa(port)

@@ -472,7 +472,7 @@ func (e *Engine) watchTraffic(ctx context.Context, p *press, cs []pressureCandid
 			nets[nid] = e.trafficOn(ctx, p.node, nid)
 		}
 		t := traffic{}
-		for r := range specOf(c.snap.Resource).Config.replicas() {
+		for _, r := range e.replicaSet(c.d.ID, specOf(c.snap.Resource).Config) {
 			t.bytes += nets[nid][workloadID(c.d.ID, r)]
 		}
 		was, seen := p.traffic[c.d.ID]

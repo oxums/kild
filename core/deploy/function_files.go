@@ -140,7 +140,7 @@ func plannedStart(dockerfile string) time.Duration {
 // It asks a service without a health check too while that is being woken, for
 // deploy.sleep.listen_wait (ran: how long it runs): the requests that woke it
 // are waiting, and it may never listen there.
-func (e *Engine) listening(ctx context.Context, d *domain.Deployment, snap *Snapshot, n int, ran time.Duration) bool {
+func (e *Engine) listening(ctx context.Context, d *domain.Deployment, snap *Snapshot, set []int, ran time.Duration) bool {
 	if snap.Foreign { // a listener of ours answers for it, so a connection says nothing (foreign.go)
 		return true
 	}
@@ -160,7 +160,7 @@ func (e *Engine) listening(ctx context.Context, d *domain.Deployment, snap *Snap
 	silent := map[string]bool{} // replicas that refused before: only an answer clears them
 	for end := time.Now().Add(e.poll(snap)); ; {
 		refused := false
-		for i := range n {
+		for _, i := range set {
 			ip := addrs[workloadID(d.ID, i)]
 			if ip == "" {
 				continue

@@ -377,7 +377,8 @@ func (e *Engine) wakeMessage(ctx context.Context, d *domain.Deployment, step, ms
 		e.log.Warn("say how far a wake is", "deployment", d.ID, "err", err)
 	}
 	if err == nil && said && Frozen(d) { // it still stands still, and when Kild restarted during this wake nobody knows that yet
-		e.sleep.noteFrozen(d)
+		snap := ReadSnapshot(d)
+		e.sleep.noteFrozen(d, e.startSet(d, &snap))
 	}
 }
 
@@ -564,11 +565,11 @@ func (e *Engine) start(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		})
 		var msg string
 		if err == nil {
-			msg, err = e.startReplicas(ctx, c, d, snap, n, here)
+			msg, err = e.startReplicas(ctx, c, d, snap, e.startSet(d, snap), here)
 		}
 		to := domain.DeployActive
 		if err == nil && msg == "" {
-			to, msg, err = e.waitReady(ctx, c, d, snap, n)
+			to, msg, err = e.waitReady(ctx, c, d, snap, e.startSet(d, snap))
 			if errors.Is(err, errNodeLost) { // a machine went away while its replica started
 				e.logs(d.ResourceID, d.ID, "system", logmark.Step(sentence(err.Error())+": placing its replicas again"))
 				continue

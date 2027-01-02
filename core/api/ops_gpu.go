@@ -434,7 +434,7 @@ func (s *Server) registerGPUs() {
 		Count       int    `query:"count" minimum:"0" maximum:"16" doc:"As config.gpu.count would be."`
 		Vendor      string `query:"vendor" enum:"nvidia,amd,intel" doc:"As config.gpu.vendor would be."`
 		Model       string `query:"model" maxLength:"120" doc:"As config.gpu.model would be."`
-		Replicas    int    `query:"replicas" minimum:"0" maximum:"10" doc:"0: as the service has now."`
+		Replicas    int    `query:"replicas" minimum:"0" maximum:"10000" doc:"In all. 0: as the service has now."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-gpu-options", Method: http.MethodGet, Path: "/v1/projects/{id}/gpus/options", Tags: tags,
 		Summary: "GPUs a service can choose",

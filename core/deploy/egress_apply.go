@@ -191,7 +191,7 @@ func (e *Engine) applyEgress(ctx context.Context, active map[string]*domain.Depl
 		if snap.Foreign || cfg.CronSchedule != "" || snap.Bindings[KindNetwork] == "" || isolate(&snap) {
 			continue // no network of ours, or attached anew for every run
 		}
-		for i := range e.replicasOf(d.ID, cfg) {
+		for _, i := range e.replicaSet(d.ID, cfg) {
 			wid := workloadID(d.ID, i)
 			if isVM(&snap) {
 				wid = VMWorkload(d.ResourceID)
@@ -366,7 +366,7 @@ func (e *Engine) attachAgain(ctx context.Context, x egressAt, shut bool) error {
 	if err != nil {
 		return err
 	}
-	names := aliasesFor(x.snap, x.i, !e.lb.isOut(x.wid))
+	names := e.namesOf(d, x.snap, x.i, !e.lb.isOut(x.wid))
 	if unrouted(d) {
 		names = []string{} // whoever looks its name up gets the new version (unname)
 	}

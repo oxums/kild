@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,7 +19,8 @@ import (
 //     stickySessions), and a replica that is not ready is left out of them;
 //   - private network: <service>.internal resolves to every ready replica,
 //     shuffled (the resolver of net/*); a replica that is not ready loses the
-//     shared alias and keeps only <n>.<service>.internal.
+//     shared alias and keeps only <n>.<service>.internal. all.<service>.internal
+//     is the same as the shared one, for programs that look for each other.
 //
 // Readiness follows Kubernetes' split: with several replicas the health
 // check keeps running (deploy.lb.readiness) and only takes a failing replica
@@ -38,10 +40,30 @@ var (
 type lbState struct {
 	mu   sync.Mutex
 	out  map[string]bool
-	held map[string]bool // got another machine and was not seen ready there yet
-	owed map[string]bool // its names on the private network could not be changed yet
-	ends map[string]bool // it was killed and has not ended (a program that waits for a GPU that failed can take hours)
-	last map[string]bool // its machine does not answer, and it is found under the service's name all the same
+	held map[string]bool   // got another machine and was not seen ready there yet
+	owed map[string]bool   // its names on the private network could not be changed yet
+	ends map[string]bool   // it was killed and has not ended (a program that waits for a GPU that failed can take hours)
+	last map[string]bool   // its machine does not answer, and it is found under the service's name all the same
+	says map[string]string // what it is found under on the private network
+}
+
+// called notes the names a replica has now.
+func (l *lbState) called(wid string, names []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.says == nil {
+		l.says = map[string]string{}
+	}
+	l.says[wid] = strings.Join(names, " ")
+}
+
+// calledElse reports a replica that is found under other names than these. One
+// whose names nobody noted since Kild started gets them with its next change.
+func (l *lbState) calledElse(wid string, names []string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	says, ok := l.says[wid]
+	return ok && says != strings.Join(names, " ")
 }
 
 func (l *lbState) isOut(wid string) bool {
@@ -120,6 +142,7 @@ func (l *lbState) forget(wid string) {
 	delete(l.owed, wid)
 	delete(l.last, wid)
 	delete(l.ends, wid)
+	delete(l.says, wid)
 }
 
 // owe has the next pass set a replica's names again, whether or not its readiness changes.
@@ -148,15 +171,15 @@ func ready(w *containerv1.Workload) bool {
 // trackReady updates rotation from what the backend reports for a running
 // deployment's replicas: aliases on the private network, then the routes.
 func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Snapshot, byID map[string]*containerv1.Workload) {
-	n := e.replicasOf(d.ID, specOf(snap.Resource).Config)
+	set := e.servingSet(d, specOf(snap.Resource).Config)
 	// none: no replica is ready.
 	// shortcut: of this version. While a release runs, a silent old one keeps the name beside a new one that is ready, until
 	// the resolvers leave its machine out (mesh.handshake.dead_after). Look at the whole service if that ever matters.
 	changed, none := false, true
-	for i := range n {
+	for _, i := range set {
 		none = none && !ready(byID[workloadID(d.ID, i)])
 	}
-	for i := range n {
+	for _, i := range set {
 		wid := workloadID(d.ID, i)
 		w := byID[wid]
 		if w == nil && (e.refusedWhy(wid) == "" || e.waits(wid)) {
@@ -165,6 +188,12 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 		out := !ready(w)
 		e.lb.ending(wid, w.GetState() == containerv1.WorkloadState_WORKLOAD_STATE_STOPPING)
 		moved, owed := e.lb.set(wid, out), e.lb.takeOwed(wid)
+		// Only its connection to the server may be gone: as long as nobody else has the name, whoever reaches the machine
+		// finds it there. Who does not reach it leaves its names out (net/*).
+		names := e.namesOf(d, snap, i, !out || Silent(w) && none)
+		if e.lb.calledElse(wid, names) { // its node got another name, or a service its own
+			owed = true
+		}
 		if e.lb.stays(wid, Silent(w) && none) {
 			owed = true
 		}
@@ -182,13 +211,12 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 			e.logs(d.ResourceID, d.ID, "system", "Replica "+strconv.Itoa(i+1)+" is "+state)
 		}
 		if node, _ := on(w.GetHandle()); Silent(w) { // without asking the machine, which would only time out
-			// Only its connection to the server may be gone: as long as nobody else has the name, whoever reaches the machine
-			// finds it there. Who does not reach it leaves its names out (net/*).
-			e.fleet.Names(ctx, node, wid, aliasesFor(snap, i, none))
+			e.fleet.Names(ctx, node, wid, names)
+			e.lb.called(wid, names)
 			continue
 		}
 		if snap.Hostname != "" && snap.Bindings[KindNetwork] != "" {
-			if _, _, err := e.attachAs(ctx, d, snap, wid, aliasesFor(snap, i, !out), false); err != nil {
+			if _, _, err := e.attachAs(ctx, d, snap, wid, names, false); err != nil {
 				e.log.Warn("update replica aliases", "workload", wid, "err", err)
 				e.lb.owe(wid) // retried next pass
 			}
@@ -201,23 +229,22 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 
 // aliasesFor is a replica's names on the private network.
 func aliasesFor(snap *Snapshot, replica int, inRotation bool) []string {
-	if snap.Hostname == "" || replica < 0 || snap.kept {
+	if snap.Hostname == "" || replica < 0 || snap.kept || snap.quiet {
 		return []string{}
 	}
 	numbered := strconv.Itoa(replica+1) + "." + snap.Hostname
 	if !inRotation {
 		return []string{numbered}
 	}
-	return []string{snap.Hostname, numbered}
+	return []string{snap.Hostname, "all." + snap.Hostname, numbered}
 }
 
 // inRotation filters a deployment's replica indexes to those ready for
 // traffic; when none is, all of them that are not ending, if there are any.
-func (e *Engine) inRotation(depID string, n int) []int {
-	var in, up, all []int
-	for i := range n {
+func (e *Engine) inRotation(depID string, all []int) []int {
+	var in, up []int
+	for _, i := range all {
 		wid := workloadID(depID, i)
-		all = append(all, i)
 		if !e.lb.isOut(wid) {
 			in = append(in, i)
 		}

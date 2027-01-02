@@ -30,7 +30,7 @@ func TestResolveEnvironment(t *testing.T) {
 	}
 	platform := func(id string) map[string]string {
 		host := map[string]string{"res_api": "api", "res_web": "web-app", "res_db": "db"}[id]
-		return map[string]string{"KILD": "1", "KILD_PRIVATE_DOMAIN": host + ".internal", "PORT": "8080", "KILD_DEPLOYMENT_ID": "dep_1"}
+		return map[string]string{"KILD": "1", "KILD_PRIVATE_DOMAIN": host + ".internal", "KILD_GENERIC_INTERNAL_ADDRESS": host + ".internal", "PORT": "8080", "KILD_DEPLOYMENT_ID": "dep_1"}
 	}
 	r, err := Resolve(context.Background(), Input{Doc: d, ResourceID: "res_api", Platform: platform, Open: open, RailwayAliases: true})
 	if err != nil {

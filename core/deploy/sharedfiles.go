@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -336,7 +337,8 @@ func (e *Engine) LiveFilesJob(ctx context.Context, job *domain.Job) error {
 		if w.Spec.GetLabels()[LabelCron] != "" || w.State != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
 			continue
 		}
-		if _, err := c.Update(ctx, connect.NewRequest(&containerv1.UpdateRequest{Handle: w.Handle, Files: changed})); err != nil {
+		i, _ := strconv.Atoi(w.Spec.GetLabels()[LabelReplica])
+		if _, err := c.Update(ctx, connect.NewRequest(&containerv1.UpdateRequest{Handle: w.Handle, Files: e.replicaFiles(d, &snap, w.WorkloadId, i, changed)})); err != nil {
 			problems = append(problems, fmt.Sprintf("%s: rewriting failed (%s)", w.WorkloadId, connectMsg(err)))
 			continue
 		}

@@ -205,12 +205,12 @@ func (m *meshState) index() {
 	}
 }
 
-// remoteNames adds workloads on other nodes that this one can still reach.
-// Callers hold n.mu.
-func (n *network) remoteNames(networkID, alias string, out *answer) {
+// remoteNames adds workloads on other nodes that this one can still reach, and
+// reports whether there are any at all. Callers hold n.mu.
+func (n *network) remoteNames(networkID, alias string, out *answer) bool {
 	m := &n.mesh
 	if !m.up {
-		return
+		return false
 	}
 	for _, w := range m.byName[networkID][alias] {
 		if !m.reachable(w.NodeId, time.Now()) {
@@ -224,6 +224,7 @@ func (n *network) remoteNames(networkID, alias string, out *answer) {
 			}
 		}
 	}
+	return len(m.byName[networkID][alias]) > 0
 }
 
 func (m *meshState) deadAfter() time.Duration {

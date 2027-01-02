@@ -754,7 +754,7 @@ func (s *Server) iacFill(e *domain.Environment, r *iac.Resource, live *domain.Re
 	if deploy.GPUOf(live).Count == 0 { // else it has one, and may be changed in other ways
 		vias = append(vias, s.gpuProblems(e.ProjectID, b)...)
 	}
-	return append(ps, iacWithin(append(s.placementProblems(b), vias...), c.key)...)
+	return append(ps, iacWithin(append(s.placementProblems(placesAt(e.ProjectID, e.ID), b), vias...), c.key)...)
 }
 
 func iacWithin(ps []iac.Problem, key string) []iac.Problem {
@@ -868,6 +868,9 @@ func (pl *iacPlanned) patch() *ResourcePatch {
 func (s *Server) iacCheck(ctx context.Context, tx store.Tx, p *auth.Principal, e *domain.Environment, pl *iacPlanned, bind iacBind) error {
 	cur, rp, r := pl.cur(), pl.patch(), pl.Document.Resources[pl.id]
 	if err := s.checkConfig(r.Kind, rp.Config); err != nil {
+		return err
+	}
+	if err := s.settlePlaces(placesAt(e.ProjectID, e.ID), rp.Config, cur); err != nil {
 		return err
 	}
 	if cur.VolumeGroup == "" && r.VolumeGroup == "" {

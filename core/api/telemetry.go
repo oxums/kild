@@ -312,12 +312,12 @@ func deploymentSecrets(ctx context.Context, open vars.Opener, d *domain.Deployme
 	var out []string
 	for name, v := range snap.SecretEnv {
 		if pt, err := open(ctx, "deploy."+d.ResourceID, name, v); err == nil {
-			out = append(out, pt)
+			out = append(out, vars.Generic(pt))
 		}
 	}
 	if snap.Resource != nil {
 		for name, v := range snap.Resource.Variables {
-			if value := cmp.Or(snap.Env[name], v.Value); !vars.IsSealed(v) && secretByName(name, value) { // Env: with its references filled in
+			if value := cmp.Or(vars.Generic(snap.Env[name]), v.Value); !vars.IsSealed(v) && secretByName(name, value) { // Env: with its references filled in
 				out = append(out, value)
 			}
 		}

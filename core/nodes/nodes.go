@@ -673,6 +673,10 @@ func checkName(name string) error {
 		return problem(422, "invalid", "Name not valid",
 			fmt.Sprintf("%q cannot name a node. Use 1 to 40 lowercase letters, digits and dashes, starting and ending with a letter or digit, and not %q, \"mesh\" or \"emulation\"", name, ServerID))
 	}
+	if name == "any" || name == "all" || strings.Trim(name, "0123456789") == "" { // places of replicas, and their names: any, all.api.internal, 2.api.internal
+		return problem(422, "invalid", "Name not valid",
+			fmt.Sprintf("%q cannot name a node, because it means something else where the replicas of a service are named: any is every node, and all.api.internal and 2.api.internal are addresses on the private network. Use node-%s, for example", name, name))
+	}
 	return nil
 }
 

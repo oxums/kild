@@ -116,13 +116,13 @@ func (p Places) Chosen() bool // some replica belongs to a node
 
 **The workload** is still `<deployment>-<index>`, and the index is the number less one. So **there are gaps**: with numbers 1 and 3 there is no index 1. Nobody may count from 0 to n-1 any more, for no kind of service. `Engine.replicaSet(d)` gives the indexes there are.
 
-**The placement book** has a row for every replica of a service with a chosen node, also on a server without other nodes. Else it is as today: no rows while there is one machine. `detail.home` is the node the number belongs to, empty for any and regions. With a home, no replica is ever placed elsewhere. States:
+**The placement book** has a row for every replica of a service with a chosen node, also on a server without other nodes. Else it is as today: no rows while there is one machine. `detail.place` is where the number belongs, as in the setting. One that belongs to a node is never placed elsewhere. States:
 
 | `state` | `node` | |
 |---|---|---|
-| `placed` | set | As today. Also while that node is off: a replica with a home starts there when it is back |
+| `placed` | set | As today. Also while that node is off: one that belongs to it starts there when it is back |
 | `waiting` | empty | No node, or not its node, can take it now. `detail.reason` says why |
-| `left_out` | empty | Only with a home: that machine can never run it. Does not count in "2 of 3" |
+| `left_out` | empty | Only for one of each node, or one on standby: it is not there now, and nothing waits for it. Does not count in "2 of 3" |
 | `live` | set | In a version that is still going from node to node: this replica has taken over |
 | `yielded` | set | In the version it replaces: stopped, because the new one has taken over there. Starts again if the update fails |
 | `standby` | set | The node has the image and the replica is stopped on purpose (D519). Not degraded and not in "2 of 3", in no name, route or health, never started by the supervisor, and nobody could wait for it |

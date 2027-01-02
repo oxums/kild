@@ -59,7 +59,7 @@ func TestNamesAreSetOnceTheNetworkAnswers(t *testing.T) {
 	for _, c := range []struct {
 		health containerv1.Health
 		names  []string
-	}{{containerv1.Health_HEALTH_UNHEALTHY, []string{"1.web"}}, {containerv1.Health_HEALTH_HEALTHY, []string{"web", "1.web"}}} {
+	}{{containerv1.Health_HEALTH_UNHEALTHY, []string{"1.web"}}, {containerv1.Health_HEALTH_HEALTHY, []string{"web", "all.web", "1.web"}}} {
 		n.fail = errors.New("not serving yet")
 		pass(c.health)
 		if out := c.health == containerv1.Health_HEALTH_UNHEALTHY; e.lb.isOut(wid) != out {
@@ -95,7 +95,8 @@ type foundOn struct {
 	*found
 }
 
-func (f foundOn) List() []placement.Node { return nil }
+func (f foundOn) List() []placement.Node                      { return nil }
+func (f foundOn) Health([]string) map[string]placement.Health { return nil }
 
 func (f foundOn) Names(_ context.Context, _, wid string, aliases []string) {
 	f.calls++

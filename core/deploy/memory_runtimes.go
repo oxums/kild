@@ -74,7 +74,7 @@ func (e *Engine) tellRuntimes(ctx context.Context, d *domain.Deployment, snap *S
 				}
 			}
 		}
-		if len(told) == 0 || d.State != domain.DeployDeploying || spec.WorkloadId != workloadID(d.ID, 0) { // once is enough
+		if len(told) == 0 || d.State != domain.DeployDeploying || spec.WorkloadId != workloadID(d.ID, e.firstOf(d.ID)) { // once is enough
 			return
 		}
 		say := []string{}
@@ -210,7 +210,7 @@ func (e *Engine) settleHeaps(ctx context.Context, d *domain.Deployment, snap *Sn
 		return err
 	}
 	if p.KillAt > 0 {
-		if ok, _, err := e.softLimit(ctx, e.instanceFor(workloadID(d.ID, 0), snap.Bindings[KindContainer])); err == nil && !ok {
+		if ok, _, err := e.softLimit(ctx, e.instanceFor(workloadID(d.ID, e.firstOf(d.ID)), snap.Bindings[KindContainer])); err == nil && !ok {
 			p.KillAt = 0
 		}
 	}
@@ -225,7 +225,7 @@ func (e *Engine) settleHeaps(ctx context.Context, d *domain.Deployment, snap *Sn
 				at = d.ID
 			}
 			_ = retryUnavailable(ctx, e.retry(&was), func() (err error) { // one that is gone counts as no
-				keeps, _, err = e.softLimit(ctx, e.instanceFor(workloadID(at, 0), b))
+				keeps, _, err = e.softLimit(ctx, e.instanceFor(workloadID(at, e.firstOf(at)), b))
 				return err
 			})
 			if !keeps {
@@ -274,7 +274,7 @@ func (e *Engine) canCountOn(ctx context.Context, d *domain.Deployment, snap *Sna
 		return 0
 	}
 	here := uint64(0) // replicas on this machine
-	for i := range ReplicasOf(snap.Resource) {
+	for _, i := range e.replicaSet(d.ID, specOf(snap.Resource).Config) {
 		if e.fleet.Node(workloadID(d.ID, i)) == node {
 			here++
 		}

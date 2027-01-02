@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/oxums/kild/core/config"
 	"github.com/oxums/kild/core/domain"
 	"github.com/oxums/kild/core/logmark"
+	"github.com/oxums/kild/core/placement"
 	"github.com/oxums/kild/core/store"
 	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
@@ -121,6 +123,7 @@ func (e *Engine) Supervise(ctx context.Context) error {
 		e.sweepOrphans(ctx, c, byDep, active)
 	}
 	e.listen.forget(func(id string) bool { return active[id] != nil })
+	e.forgetSeen(func(id string) bool { return active[id] != nil })
 	return nil
 }
 
@@ -146,9 +149,14 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 	}
 	e.trackReady(ctx, d, &snap, byID)
 	e.watchListen(ctx, c, d, &snap, byID) // does the app answer on its ports? (listen.go)
+	set := e.replicaSet(d.ID, cfg)
+	rooted := e.rooted(&snap)
+	if rooted {
+		e.endStandby(ctx, d, &snap, byID)
+	}
 	healthy := 0
 	var failed error
-	for i := range e.replicasOf(d.ID, cfg) {
+	for _, i := range set {
 		wid := workloadID(d.ID, i)
 		w := byID[wid]
 		node, _ := on(w.GetHandle())
@@ -162,6 +170,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		reason, told := e.toldWhy(d, w)
 		switch {
 		case w != nil && Silent(w):
+			e.noteReplica(wid, ReplicaUnreachable, w.Message)
 			continue // nobody knows how it is; replacing it is for place_lost.go
 		case told: // it ends because of its restart, whatever its exit code says
 		case w == nil && e.waits(wid):
@@ -171,6 +180,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 			if unlock == nil {
 				return nil
 			}
+			e.noteReplica(wid, ReplicaStarting, "")
 			e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Replica %d is gone from the backend: starting it again", i+1)))
 			err := e.applyReplica(ctx, c, d, &snap, i)
 			unlock()
@@ -192,26 +202,45 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		case cfg.LivenessChecks && w.Health == containerv1.Health_HEALTH_UNHEALTHY:
 			reason = fmt.Sprintf("failed its liveness check %d times in a row", cfg.livenessFails())
 		case w.State == containerv1.WorkloadState_WORKLOAD_STATE_STOPPING:
+			e.noteReplica(wid, ReplicaStarting, "")
 			continue // it is not healthy, and it is started again once it has ended
 		default:
 			healthy++
+			switch {
+			case w.Health == containerv1.Health_HEALTH_UNHEALTHY:
+				e.noteReplica(wid, ReplicaUnhealthy, "Its health check fails")
+			case w.State != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || w.Health == containerv1.Health_HEALTH_STARTING:
+				e.noteReplica(wid, ReplicaStarting, "")
+			default:
+				e.noteReplica(wid, ReplicaReady, "")
+				e.triedLongAgo(wid, setRestartReset.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)))
+			}
 			continue
 		}
+		e.noteReplica(wid, ReplicaFailed, upperFirst(reason))
 		snap.Node = nodeName(node) // if this is what ends it
 		policy := cfg.restartPolicy()
 		clean := w.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED && w.ExitCode == 0 && !w.OomKilled
+		attempt := d.Attempt
+		if rooted {
+			attempt = e.triesOf(wid)
+		}
 		switch {
 		case told:
+		case rooted && e.othersWork(d, set, i, byID, cfg.maxRestarts()): // its trouble is its own: the service goes on
+			if policy == "never" && stopped(w) || policy == "on-failure" && clean {
+				continue // it stays stopped, as its restart policy says
+			}
 		case policy == "never" && stopped(w):
 			return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d %s.%s The restart policy is never, so it stays stopped; redeploy to start it.", i+1, reason, e.permHintFor(ctx, c, w, &snap)))
 		case policy == "on-failure" && clean:
 			return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d exited with code 0. The restart policy restarts only on failure; use always for a service that should keep running.", i+1))
-		case policy == "on-failure" && d.Attempt >= cfg.maxRestarts():
+		case policy == "on-failure" && attempt >= cfg.maxRestarts():
 			if hint := e.permHintFor(ctx, c, w, &snap); hint != "" {
-				return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d %s again after %d restarts in a row, so the restart policy gave up (restartMaxRetries).%s Then redeploy.", i+1, reason, d.Attempt, hint))
+				return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d %s again after %d restarts in a row, so the restart policy gave up (restartMaxRetries).%s Then redeploy.", i+1, reason, attempt, hint))
 			}
 			return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d %s again after %d restarts in a row, so the restart policy gave up (restartMaxRetries). "+
-				"Check the logs, fix the cause and redeploy.", i+1, reason, d.Attempt))
+				"Check the logs, fix the cause and redeploy.", i+1, reason, attempt))
 		}
 		unlock := e.holdActive(ctx, d.ID)
 		if unlock == nil {
@@ -224,11 +253,11 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 	if failed != nil {
 		return failed
 	}
-	if healthy == e.replicasOf(d.ID, cfg) && strings.HasPrefix(d.Message, msgEnding) { // the one it names got another machine
+	if healthy == len(set) && strings.HasPrefix(d.Message, msgEnding) { // the one it names got another machine
 		return e.setMessage(ctx, d.ID, func(*domain.Deployment) string { return "Running" })
 	}
 	// A deployment that ran long enough since its last restart starts its count again.
-	if healthy == e.replicasOf(d.ID, cfg) && d.Attempt > 0 && time.Since(d.UpdatedAt) > setRestartReset.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) {
+	if healthy == len(set) && d.Attempt > 0 && time.Since(d.UpdatedAt) > setRestartReset.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) {
 		cur := *d
 		cur.Attempt = 0
 		if !saysListen(cur.Message) {
@@ -237,6 +266,73 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		return e.st.UpdateDeploymentProgress(ctx, &cur)
 	}
 	return nil
+}
+
+// replicaTries are the restarts in a row of one replica on a chosen node. Only in
+// memory: after a restart of Kild it is given its tries again.
+type replicaTries struct {
+	n  int
+	at time.Time // of the last
+}
+
+func (e *Engine) triesOf(wid string) int {
+	e.pl.mu.Lock()
+	defer e.pl.mu.Unlock()
+	return e.pl.tries[wid].n
+}
+
+func (e *Engine) tried(wid string) {
+	e.pl.mu.Lock()
+	defer e.pl.mu.Unlock()
+	if e.pl.tries == nil {
+		e.pl.tries = map[string]replicaTries{}
+	}
+	e.pl.tries[wid] = replicaTries{e.pl.tries[wid].n + 1, time.Now()}
+}
+
+// triedLongAgo starts the count of a replica again once it has run that long.
+func (e *Engine) triedLongAgo(wid string, reset time.Duration) {
+	e.pl.mu.Lock()
+	defer e.pl.mu.Unlock()
+	if t, ok := e.pl.tries[wid]; ok && time.Since(t.at) > reset {
+		delete(e.pl.tries, wid)
+	}
+}
+
+// othersWork reports whether a service still has a replica that works besides
+// replica i: then the trouble of i does not end the deployment. One that keeps
+// crashing does not count while it happens to run. Nor does a silent one.
+func (e *Engine) othersWork(d *domain.Deployment, set []int, i int, byID map[string]*containerv1.Workload, most int) bool {
+	if len(e.yieldedOf(d.ID)) > 0 {
+		return true // an update is under way, and may need this version again
+	}
+	return slices.ContainsFunc(set, func(o int) bool {
+		wid := workloadID(d.ID, o)
+		return o != i && ready(byID[wid]) && e.triesOf(wid) < max(most, 1)
+	})
+}
+
+// endStandby stops a replica that is on standby and runs: Kild was ended while it put it back.
+func (e *Engine) endStandby(ctx context.Context, d *domain.Deployment, snap *Snapshot, byID map[string]*containerv1.Workload) {
+	left := slices.DeleteFunc(e.rowsOf(d.ID), func(r store.Placement) bool {
+		w := byID[r.Workload]
+		return r.State != placement.StateStandby || w == nil || Silent(w)
+	})
+	if len(left) == 0 {
+		return
+	}
+	unlock := e.holdActive(ctx, d.ID)
+	if unlock == nil {
+		return // RestReplica is at it
+	}
+	defer unlock()
+	left = slices.DeleteFunc(left, func(r store.Placement) bool {
+		now, _ := e.placeOf(r.Workload)
+		return now.State != placement.StateStandby
+	}) // it was started since
+	if err := e.takeOff(ctx, d, snap, left, placement.StateStandby); err != nil && ctx.Err() == nil {
+		e.log.Warn("stopping a replica that is not needed (tried again)", "deployment", d.ID, "err", err)
+	}
 }
 
 // holdActive takes a deployment's lock before a pass starts a replica of it. nil:
@@ -396,7 +492,11 @@ func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.Container
 	if waiting && now.Before(next) && (!told || !stopped(w)) {
 		return nil
 	} else if !waiting && !told { // one that was told had its wait before
-		delay := setBackoffBase.Get(e.cfg, chain) << min(d.Attempt, 30)
+		attempt := d.Attempt
+		if e.rooted(snap) { // each replica waits for its own restarts only
+			attempt = e.triesOf(w.WorkloadId)
+		}
+		delay := setBackoffBase.Get(e.cfg, chain) << min(attempt, 30)
 		if limit := setBackoffMax.Get(e.cfg, chain); delay > limit || delay < 0 {
 			delay = limit
 		}
@@ -442,6 +542,7 @@ func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.Container
 		return err
 	}
 	e.forgetEnd(w.WorkloadId)
+	e.tried(w.WorkloadId)
 	attempt := d.Attempt + 1
 	msg := fmt.Sprintf(msgRestarted+"%s %s (restart %d)", replicaName(w), reason, attempt)
 	e.logs(d.ResourceID, d.ID, "system", msg)
@@ -490,18 +591,20 @@ func (e *Engine) crash(ctx context.Context, d *domain.Deployment, snap *Snapshot
 func (e *Engine) applyReplica(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, i int) (err error) {
 	wid := workloadID(d.ID, i)
 	defer func() { e.noteRefused(wid, err) }()
-	env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
+	env, err := e.openMarked(ctx, d, snap.Env, snap.SecretEnv)
 	if err != nil {
 		return err
 	}
-	net, _, err := e.attachAs(ctx, d, snap, wid, aliasesFor(snap, i, !e.lb.isOut(wid)), false)
+	net, _, err := e.attachAs(ctx, d, snap, wid, e.namesOf(d, snap, i, !e.lb.isOut(wid)), false)
 	if err != nil {
 		return err
 	}
 	spec := e.workloadSpec(d, snap, firstOf(d.ImageDigest, snap.Image), env, i, wid, net)
-	if spec.Files, err = e.specFiles(ctx, d, snap); err != nil {
+	files, err := e.specFiles(ctx, d, snap)
+	if err != nil {
 		return err
 	}
+	spec.Files = e.replicaFiles(d, snap, wid, i, files)
 	if err := e.leaseMounts(ctx, d, snap, spec); err != nil {
 		return err
 	}

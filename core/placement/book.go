@@ -17,6 +17,12 @@ import (
 const (
 	StatePlaced  = "placed"  // it has a machine
 	StateWaiting = "waiting" // none can take it now
+
+	// Only services with a replica that belongs to a node have these.
+	StateLeftOut = "left_out" // its node can never run it, and nobody waits for it: one of each node, or one on standby
+	StateLive    = "live"     // of a version that goes from node to node: this replica has taken over
+	StateYielded = "yielded"  // of the version it replaces: stopped, because the new replica has taken over there
+	StateStandby = "standby"  // its image is there and it is stopped on purpose (D519)
 )
 
 // States of a volume lease.
@@ -37,6 +43,8 @@ type Detail struct {
 	At     time.Time `json:"at,omitzero"`
 	// GPU is what it has of the machine's GPUs for itself alone: reserved from the decision until the row is gone.
 	GPU gpu.Request `json:"gpu,omitzero"`
+	// Place is where the replica's number belongs, as in Spec.Replicas. "": an older Kild placed it.
+	Place string `json:"place,omitempty"`
 }
 
 // Kept is a copy of a volume's data left on a machine it moved away from.
@@ -107,6 +115,7 @@ type Book struct {
 	mu     sync.RWMutex
 	loaded bool
 	rows   map[string]store.Placement
+	of     map[string]map[string]bool // deployment → its workloads
 	leases map[string]store.VolumeLease
 	away   int // rows and leases on other machines
 }
@@ -133,15 +142,34 @@ func (b *Book) load(ctx context.Context) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.rows, b.leases, b.loaded = map[string]store.Placement{}, map[string]store.VolumeLease{}, true
+	b.rows, b.of, b.leases, b.loaded = map[string]store.Placement{}, map[string]map[string]bool{}, map[string]store.VolumeLease{}, true
 	for _, r := range rows {
-		b.rows[r.Workload] = r
+		b.put(r)
 	}
 	for _, l := range leases {
 		b.leases[l.Volume] = l
 	}
 	b.count()
 	return nil
+}
+
+// put and drop change a row in memory. Callers hold mu.
+func (b *Book) put(p store.Placement) {
+	b.drop(p.Workload)
+	b.rows[p.Workload] = p
+	if b.of[p.DeploymentID] == nil {
+		b.of[p.DeploymentID] = map[string]bool{}
+	}
+	b.of[p.DeploymentID][p.Workload] = true
+}
+
+func (b *Book) drop(workload string) {
+	if r, ok := b.rows[workload]; ok {
+		delete(b.rows, workload)
+		if delete(b.of[r.DeploymentID], workload); len(b.of[r.DeploymentID]) == 0 {
+			delete(b.of, r.DeploymentID)
+		}
+	}
 }
 
 // count refreshes away. Callers hold mu.
@@ -200,10 +228,12 @@ func (b *Book) pick(f func(store.Placement) bool) []store.Placement {
 			out = append(out, r)
 		}
 	}
-	slices.SortFunc(out, func(a, b store.Placement) int {
-		return cmp.Or(cmp.Compare(a.DeploymentID, b.DeploymentID), cmp.Compare(a.Replica, b.Replica), cmp.Compare(a.Workload, b.Workload))
-	})
+	slices.SortFunc(out, inOrder)
 	return out
+}
+
+func inOrder(a, b store.Placement) int {
+	return cmp.Or(cmp.Compare(a.DeploymentID, b.DeploymentID), cmp.Compare(a.Replica, b.Replica), cmp.Compare(a.Workload, b.Workload))
 }
 
 // All is every placement.
@@ -211,7 +241,14 @@ func (b *Book) All() []store.Placement { return b.pick(func(store.Placement) boo
 
 // Of are a deployment's placements, replicas in order.
 func (b *Book) Of(deployment string) []store.Placement {
-	return b.pick(func(r store.Placement) bool { return r.DeploymentID == deployment })
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	out := make([]store.Placement, 0, len(b.of[deployment]))
+	for w := range b.of[deployment] {
+		out = append(out, b.rows[w])
+	}
+	slices.SortFunc(out, inOrder)
+	return out
 }
 
 // On is what is placed on a machine.
@@ -258,22 +295,45 @@ func (b *Book) list(f func(store.VolumeLease) bool) []store.VolumeLease {
 	return out
 }
 
-// Place records a new decision about a workload, with the next generation.
+// Place records a new decision about a workload, with the next generation. Its
+// state follows from whether it has a machine, unless p says more than that.
 func (b *Book) Place(ctx context.Context, p store.Placement, why Detail) (store.Placement, error) {
 	b.wmu.Lock()
 	defer b.wmu.Unlock()
 	was, _ := b.At(p.Workload)
-	p.Generation, p.Detail = was.Generation+1, raw(why)
-	p.State = StatePlaced
-	if p.Node == "" {
+	p.Detail = raw(why)
+	switch {
+	case p.Node == "" && p.State != StateLeftOut:
 		p.State = StateWaiting
+	case p.Node != "" && p.State != StateLive && p.State != StateYielded && p.State != StateStandby:
+		p.State = StatePlaced
 	}
+	return b.write(ctx, p, was)
+}
+
+// Mark changes only the state of a workload that has a machine. One without a row is left alone: it ended meanwhile.
+func (b *Book) Mark(ctx context.Context, workload, state string) error {
+	b.wmu.Lock()
+	defer b.wmu.Unlock()
+	was, ok := b.At(workload)
+	if !ok || was.State == state {
+		return nil
+	}
+	p := was
+	p.State = state
+	_, err := b.write(ctx, p, was)
+	return err
+}
+
+// write saves p over was. Callers hold wmu.
+func (b *Book) write(ctx context.Context, p, was store.Placement) (store.Placement, error) {
+	p.Generation = was.Generation + 1
 	if err := b.st.PutPlacement(ctx, &p, was.Generation); err != nil {
 		return p, b.lost(ctx, err)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.rows[p.Workload] = p
+	b.put(p)
 	b.count()
 	return p, nil
 }
@@ -294,7 +354,7 @@ func (b *Book) Forget(ctx context.Context, workloads ...string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, w := range workloads {
-		delete(b.rows, w)
+		b.drop(w)
 	}
 	b.count()
 	return nil

@@ -34,6 +34,7 @@ type teamP2 struct {
 func (s *Server) initTeam() {
 	s.team.quota = quota.New(s.cfg)
 	s.team.quota.GPUs = coding.DevboxGPUs
+	s.team.quota.Nodes = func(project string, r *domain.Resource) int { return s.deploy.ReplicasOf(project, "", r) }
 	s.team.sso = sso.New(sso.Options{Store: s.st, Config: s.cfg, Auth: s.Auth, Authz: s.Authz, GitHubApp: s.ssoGitHubApp,
 		Peers: s.peers, Issues: func() bool { return peerauth.SetIssue.Get(s.cfg, config.Instance) }, OnConnected: s.mainConnected, OnEnded: s.sessionsEnded, OnMain: s.mainChanged})
 	if s.jobs != nil {

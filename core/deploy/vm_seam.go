@@ -337,7 +337,7 @@ func (e *Engine) deployVM(ctx context.Context, d *domain.Deployment, snap *Snaps
 		if err != nil {
 			return err
 		}
-		if to, msg, err = e.waitReady(ctx, c, d, snap, 1); err != nil {
+		if to, msg, err = e.waitReady(ctx, c, d, snap, upTo(1)); err != nil {
 			return err
 		}
 	}
@@ -489,7 +489,7 @@ func (e *Engine) RestartVM(ctx context.Context, d *domain.Deployment, force bool
 			return err
 		}
 		var to domain.DeploymentState
-		if to, msg, err = e.waitReady(ctx, c, d, &snap, 1); err != nil {
+		if to, msg, err = e.waitReady(ctx, c, d, &snap, upTo(1)); err != nil {
 			return err
 		} else if to == domain.DeployActive {
 			msg = ""

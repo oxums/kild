@@ -512,9 +512,23 @@ func (e *Engine) freezeVariables(ctx context.Context, tx store.Tx, req Request, 
 				p.Volumes = append(p.Volumes, vars.Volume{Name: m.Name, MountPath: m.MountPath})
 			}
 		}
+		own := id == req.Resource && !snap.Foreign && !isolate(snap)
+		if own {
+			p.Node = vars.Mark(vars.MarkNode, "")
+		}
 		out := map[string]string{}
 		for _, v := range vars.PlatformVars(p) {
 			out[v.Name] = v.Value
+		}
+		if v := out["KILD_PRIVATE_DOMAIN"]; own && v != "" && placement.PlacesOf(r).Chosen() { // each replica's own name (replicas.go)
+			out["KILD_PRIVATE_DOMAIN"] = vars.Mark(vars.MarkDomain, v)
+			for o, h := range hosts {
+				if n, ok := strings.CutPrefix(h, hosts[id]+"-"); ok && o != id && allDigits(n) {
+					snap.Named = append(snap.Named, h)
+				}
+			}
+			slices.Sort(snap.Named)
+			snap.Named = slices.Compact(snap.Named)
 		}
 		return out
 	}
@@ -531,6 +545,9 @@ func (e *Engine) freezeVariables(ctx context.Context, tx store.Tx, req Request, 
 	snap.Warnings = res.Warnings
 	if err := e.freezeFiles(ctx, tx, in, res, pr.ID, req.Env.ID, snap); err != nil {
 		return err
+	}
+	for k, v := range res.Build { // there is one image for all replicas
+		res.Build[k] = vars.Generic(v)
 	}
 	split := func(in map[string]string) (plain, sealed map[string]string, err error) {
 		plain, sealed = map[string]string{}, map[string]string{}
@@ -552,8 +569,14 @@ func (e *Engine) freezeVariables(ctx context.Context, tx store.Tx, req Request, 
 	return err
 }
 
-// openEnv returns the run (or build) environment with sealed values opened.
+// openEnv returns the run (or build) environment with sealed values opened, as it is for every replica.
 func (e *Engine) openEnv(ctx context.Context, d *domain.Deployment, plain, sealed map[string]string) (map[string]string, error) {
+	out, err := e.openMarked(ctx, d, plain, sealed)
+	return fillEnv(out, func(string) string { return "" }), err
+}
+
+// openMarked is openEnv with the places that differ per replica, for who starts one (replicaEnv).
+func (e *Engine) openMarked(ctx context.Context, d *domain.Deployment, plain, sealed map[string]string) (map[string]string, error) {
 	out := make(map[string]string, len(plain)+len(sealed))
 	for k, v := range plain {
 		out[k] = v
@@ -681,6 +704,9 @@ func (e *Engine) Teardown(ctx context.Context, tx store.Tx, envID, resID string)
 	if err := tx.DeleteRecord(ctx, recordWakes, resID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
+	if err := tx.DeleteRecord(ctx, recordReplicas, inEnv(envID, resID)); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
 	return nil
 }
 
@@ -698,8 +724,13 @@ func (e *Engine) retire(ctx context.Context, tx store.Tx, d *domain.Deployment, 
 	return e.enqueueDrain(ctx, tx, d.ID, overlap)
 }
 
-// Abort cancels a deployment that has not gone live.
+// Abort cancels a deployment that has not gone live. An update that has taken
+// over nodes already goes back over them first, and is cancelled after that.
 func (e *Engine) Abort(ctx context.Context, d *domain.Deployment, by string) (*domain.Deployment, error) {
+	defer e.lockUpdate(d)()                                 // no replica takes over a node in between
+	if ok, err := e.backOut(ctx, d, by); ok || err != nil { // place_nodes.go
+		return d, err
+	}
 	out, err := e.transition(ctx, d, domain.DeployCancelled, d.Step, "Cancelled by "+by)
 	if err != nil {
 		return nil, err
@@ -959,18 +990,25 @@ func (e *Engine) runJob(ctx context.Context, job *domain.Job) error {
 	if err != nil {
 		return err
 	}
-	ctx = store.WithActor(ctx, "system")
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	e.mu.Lock()
-	e.running[a.DeploymentID] = cancel
-	e.mu.Unlock()
+	base := store.WithActor(ctx, "system")
+	var cancel context.CancelCauseFunc
+	begin := func() { // whoever decides something about it ends the step it is at
+		ctx, cancel = context.WithCancelCause(base)
+		e.mu.Lock()
+		e.running[a.DeploymentID] = cancel
+		e.mu.Unlock()
+	}
+	begin()
 	defer func() {
+		cancel(nil)
 		e.mu.Lock()
 		delete(e.running, a.DeploymentID)
 		e.mu.Unlock()
 	}()
 	for {
+		if errors.Is(context.Cause(ctx), errTurn) { // an update has something else to do now (place_nodes.go): read what
+			begin()
+		}
 		d, err := e.st.GetDeployment(ctx, a.DeploymentID)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
@@ -994,6 +1032,9 @@ func (e *Engine) runJob(ctx context.Context, job *domain.Job) error {
 		a.Resume = false // this job moved it past the gate: it drives the pipeline now
 		if errors.Is(context.Cause(ctx), errCancelled) {
 			return nil // aborted or superseded: the new state is already stored
+		}
+		if errors.Is(context.Cause(ctx), errTurn) {
+			continue
 		}
 		if err != nil || done {
 			return err
@@ -1060,9 +1101,19 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 			_, err := e.transition(ctx, d, domain.DeploySkipped, "", "Superseded by a newer deployment")
 			return true, err
 		case o.ID < d.ID:
+			unlock := e.lockUpdate(o)
+			if is, err := e.underWay(ctx, o); err != nil || is { // it has nodes already: this one is built, and waits for it (waitsForUpdate)
+				unlock()
+				if err != nil {
+					return true, err
+				}
+				continue
+			}
 			if _, err := e.transition(ctx, o, domain.DeploySkipped, o.Step, "Superseded by "+d.ID); err != nil && !errors.Is(err, store.ErrConflict) {
+				unlock()
 				return true, err
 			}
+			unlock()
 			e.cancelLocal(o.ID, errCancelled)
 			e.logs(o.ResourceID, o.ID, "system", "Skipped: a newer deployment ("+d.ID+") replaces this one")
 		}

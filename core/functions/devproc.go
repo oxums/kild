@@ -205,6 +205,11 @@ func devResource(doc *domain.Document, resID string, r *domain.Resource) *domain
 	delete(cfg, "domains")
 	delete(cfg, "cronSchedule")
 	delete(cfg, "preDeployCommand")
+	if p, _ := cfg["placement"].(map[string]any); p != nil { // one, and not one for each place
+		for _, key := range []string{"replicas", "each", "needed", "regions"} {
+			delete(p, key)
+		}
+	}
 	cfg["replicas"], cfg["sleepWhenIdle"] = 1, false
 	spec["config"] = cfg
 	out.Spec, _ = json.Marshal(spec)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,38 +32,21 @@ import (
 // except for what has a GPU (gpu.go): a workload without a row is on the
 // server's own machine, everywhere.
 
-// PlacementSpec is a service's config.placement.
-type PlacementSpec struct {
-	Regions map[string]int `json:"regions,omitempty"` // region → replicas; empty: anywhere, config.replicas of them
-	Nodes   []string       `json:"nodes,omitempty"`   // only on these, by name or id
-	Spread  string         `json:"spread,omitempty"`  // "spread" or "pack"; empty: placement.strategy
-}
-
-// total is how many replicas the regions add up to, 0 when none are named.
-func (p PlacementSpec) total() (n int) {
-	for _, k := range p.Regions {
-		n += max(0, k)
-	}
-	return n
-}
-
-// PlacementOf is a resource's config.placement.
-func PlacementOf(r *domain.Resource) PlacementSpec { return specOf(r).Config.Placement }
-
-// ReplicasOf is how many replicas a resource runs, over all its regions.
-func ReplicasOf(r *domain.Resource) int { return specOf(r).Config.replicas() }
-
 // placeState is what the engine remembers between placements; losing it costs nothing.
 type placeState struct {
 	mu       sync.Mutex
-	promised []promise            // memory of replicas that just started
-	again    map[string]time.Time // deployment → when to look for a machine again
-	uneven   bool                 // a machine appeared: replicas may be unevenly spread
-	swept    map[string]time.Time // machine → when it was last searched for old copies
-	copies   time.Time            // when copies moves left behind were last looked at
-	resumed  bool                 // moves of an earlier run of the server are queued again
-	up       map[string]bool      // machine → it was connected at the last pass
-	noted    map[string]string    // deployment → what was said about it last
+	promised []promise               // memory of replicas that just started
+	again    map[string]time.Time    // deployment → when to look for a machine again
+	uneven   bool                    // a machine appeared: replicas may be unevenly spread
+	swept    map[string]time.Time    // machine → when it was last searched for old copies
+	copies   time.Time               // when copies moves left behind were last looked at
+	resumed  bool                    // moves of an earlier run of the server are queued again
+	up       map[string]bool         // machine → it was connected at the last pass
+	noted    map[string]string       // deployment → what was said about it last
+	updates  map[string]*sync.Mutex  // service → held while an update takes over a node (place_nodes.go)
+	hosts    map[string]string       // environment and hostname → the service that is called so (replicas.go)
+	seen     map[string]replicaSeen  // workload → how the supervisor saw it last
+	tries    map[string]replicaTries // workload → its restarts in a row (supervise.go)
 }
 
 type promise struct {
@@ -74,13 +58,16 @@ type promise struct {
 // Fleet is where everything runs, nil on an engine made without one.
 func (e *Engine) Fleet() *Fleet { return e.fleet }
 
-// place gives each of n replicas of d a machine and writes it down. held: one
+// place gives each of the first n replicas of d a machine and writes it down. held: one
 // of them has none, so the deployment waits (it starts by itself once one can).
 // Replicas that have a machine keep it, so a resumed deployment changes nothing.
 // A service with a GPU starts with those that have one: the rest wait, each by itself.
 func (e *Engine) place(ctx context.Context, d *domain.Deployment, snap *Snapshot, n int) (held string, err error) {
 	if !e.places(d, snap) {
 		return "", nil
+	}
+	if e.rooted(snap) {
+		return e.placeChosen(ctx, d, snap)
 	}
 	if !e.fleet.Book.Loaded() {
 		return "", errNotLoaded
@@ -90,12 +77,11 @@ func (e *Engine) place(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	if held != "" || err != nil {
 		return held, err
 	}
-	req.Replicas = n
-	if total := req.total(); total > n { // a canary's share: the first n of them
-		req.Only = make([]int, n)
-		for i := range req.Only {
-			req.Only[i] = i
-		}
+	if req.Want, err = e.numbered(ctx, d, snap); err != nil {
+		return "", err
+	}
+	for _, w := range req.Want[:min(n, len(req.Want))] { // fewer than all: a canary's share
+		req.Only = append(req.Only, w.Replica)
 	}
 	if len(req.seen.gone) > 0 { // what runs has its GPU, whatever is said about that now. Without its row nobody would see it any more
 		if err := e.stillRun(ctx, d, snap, req.seen.gone); err != nil {
@@ -149,15 +135,21 @@ func (e *Engine) place(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	if req.GPU.Count > 0 && some {
 		held = "" // replaceLost looks after the others
 	}
-	if emulated := e.emulated(d.ID, snap, nodes); held == "" && emulated != snap.Emulated && d.State != domain.DeployActive {
-		snap.Emulated = emulated
-		raw, err := json.Marshal(snap)
-		if err != nil {
-			return "", err
-		}
-		return "", e.st.Tx(ctx, func(tx store.Tx) error { return tx.SetDeploymentSnapshot(ctx, d.ID, raw) })
+	return held, e.noteEmulated(ctx, d, snap, nodes, held)
+}
+
+// noteEmulated writes down whether some of d runs on a machine of another processor, once it can start.
+func (e *Engine) noteEmulated(ctx context.Context, d *domain.Deployment, snap *Snapshot, nodes []placement.Node, held string) error {
+	emulated := e.emulated(d.ID, snap, nodes)
+	if held != "" || emulated == snap.Emulated || d.State == domain.DeployActive {
+		return nil
 	}
-	return held, nil
+	snap.Emulated = emulated
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return err
+	}
+	return e.st.Tx(ctx, func(tx store.Tx) error { return tx.SetDeploymentSnapshot(ctx, d.ID, raw) })
 }
 
 // emulated reports whether some replica is on a machine of another processor. What nobody knows stays as it was.
@@ -172,8 +164,6 @@ func (e *Engine) emulated(deployment string, snap *Snapshot, nodes []placement.N
 	})
 }
 
-func (r placeRequest) total() int { return PlacementSpec{Regions: r.Regions}.total() }
-
 type placeRequest struct {
 	placement.Request
 	seen seen // gpu.go
@@ -183,17 +173,21 @@ type placeRequest struct {
 // new ones belong to the machine from here on.
 func (e *Engine) assign(ctx context.Context, d *domain.Deployment, snap *Snapshot, vols []Mount, wid string, c placement.Choice, from string) error {
 	_, backend, _ := ParseAgentID(snap.Bindings[KindContainer])
-	if c.Node == "" { // the same answer as before is not written again
-		if r, ok := e.fleet.Book.At(wid); ok && r.Node == "" && placement.ReadDetail(r).Reason == c.Why.Reason {
-			return nil
-		}
+	r, ok := e.fleet.Book.At(wid)
+	if ok && c.Place == "" {
+		c.Place = placeRow(r) // its number stays where it belongs, whoever decides about it
 	}
-	why := placement.Detail{Why: c.Why, Region: c.Region, At: time.Now().UTC()}
+	if c.Node == "" && ok && r.Node == "" && placement.ReadDetail(r).Reason == c.Why.Reason && (c.State == "" || c.State == r.State) { // the same answer as before is not written again
+		return nil
+	}
+	why := placement.Detail{Why: c.Why, Region: c.Region, At: time.Now().UTC(), Place: c.Place}
 	if from != "" && from != c.Node {
 		why.From = from
 	}
 	if c.Node != "" {
-		if why.GPU = c.GPU; c.GPU.Count == 0 {
+		if c.State == placement.StateStandby {
+			// It does not run, so it is promised nothing.
+		} else if why.GPU = c.GPU; c.GPU.Count == 0 {
 			why.GPU = e.gpuOf(snap)
 		}
 		if err := e.takeNew(ctx, d, snap, vols, c.Node); err != nil {
@@ -201,11 +195,11 @@ func (e *Engine) assign(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		}
 	}
 	_, err := e.fleet.Book.Place(ctx, store.Placement{Workload: wid, DeploymentID: d.ID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
-		Replica: c.Replica, Node: c.Node, Backend: backend, Bound: len(vols) > 0}, why)
+		Replica: c.Replica, Node: c.Node, Backend: backend, Bound: len(vols) > 0, State: c.State}, why)
 	if err != nil {
 		return fmt.Errorf("write down where %s runs: %w", wid, err)
 	}
-	if c.Node != "" {
+	if c.Node != "" && c.State != placement.StateStandby {
 		e.promise(c.Node, e.keeps(d, snap), e.wants(snap))
 	}
 	return nil
@@ -235,14 +229,17 @@ func (e *Engine) placement(ctx context.Context, d *domain.Deployment, snap *Snap
 // that is looked at even if it takes nothing new.
 func (e *Engine) compare(ctx context.Context, d *domain.Deployment, snap *Snapshot, vols []Mount, pin string) (placeRequest, []placement.Node, error) {
 	chain := e.chain(snap.ProjectID, d.EnvironmentID)
-	spec := specOf(snap.Resource).Config.Placement
-	req := placeRequest{Request: placement.Request{Regions: spec.Regions, Nodes: spec.Nodes, Strategy: firstOf(spec.Spread, placement.SetStrategy.Get(e.cfg, chain)),
+	p := placement.PlacesOf(snap.Resource)
+	if p.Free() == 0 && !p.Each { // its one-off runs too: what they need may only be reached from there
+		p.Among = slices.Sorted(maps.Keys(p.Nodes))
+	}
+	req := placeRequest{Request: placement.Request{Nodes: p.Among, Strategy: firstOf(p.Spread, placement.SetStrategy.Get(e.cfg, chain)),
 		Arch: archOf(snap), Emulate: true, Wants: e.wants(snap), Reserve: int64(placement.SetReserve.Get(e.cfg, config.Instance)),
 		Locality: placement.SetLocality.Get(e.cfg, config.Instance), Kept: map[int]string{}}}
 	req.Memory = e.keeps(d, snap)
 	alone := !e.fleet.Several() // what a service asks about its machines is as good as unset then, for one with a GPU too
 	if alone {
-		req.Regions, req.Nodes = nil, nil
+		req.Nodes, req.Anywhere = nil, true
 	}
 	nodes := e.fleet.List()
 	req.Nodes = slices.Clone(req.Nodes)
@@ -568,6 +565,7 @@ func (e *Engine) forgetPlaces(ctx context.Context, depID string, keep func(wid s
 		if node := nodeID(r.Node); node != "" {
 			e.fleet.Names(ctx, node, r.Workload, nil)
 		}
+		e.lb.forget(r.Workload)
 		gone = append(gone, r.Workload)
 	}
 	return e.fleet.Book.Forget(ctx, gone...)
@@ -593,7 +591,7 @@ func (e *Engine) placeTask(ctx context.Context, d *domain.Deployment, snap *Snap
 	if err != nil {
 		return err
 	}
-	req.Replicas, req.Regions = 1, nil
+	req.Replicas = 1
 	c := placement.Choice{Why: placement.Why{Reason: held}}
 	if held == "" {
 		c = placement.Decide(req.Request, nodes)[0]

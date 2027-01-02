@@ -467,7 +467,7 @@ func (e *Engine) firstListen(ctx context.Context, d *domain.Deployment, snap *Sn
 	l.asking = true
 	e.listen.mu.Unlock()
 	var ids []string
-	for i := range e.replicasOf(d.ID, specOf(snap.Resource).Config) {
+	for _, i := range e.replicaSet(d.ID, specOf(snap.Resource).Config) {
 		ids = append(ids, workloadID(d.ID, i))
 	}
 	prefix, silent := "", []int(nil)

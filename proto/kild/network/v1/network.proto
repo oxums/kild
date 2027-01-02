@@ -164,7 +164,11 @@ message HostPort {
 message AttachRequest {
   string network_id = 1;
   string workload_id = 2;
-  repeated string aliases = 3; // DNS names: "api", "1.api"
+  // DNS names: "api", "1.api". One that ends with "?" ("api-2?") is a name
+  // without the "?" for as long as no workload and no node service of the
+  // network has it as its own: a service that is really called so wins, also
+  // while it cannot be reached. Components that do not know this answer no such name.
+  repeated string aliases = 3;
   repeated HostPort host_ports = 4;
   AttachmentKind kind = 5; // what the backend can take
   // Bandwidth limits (D47). Attach again with new limits to change them in
@@ -496,7 +500,7 @@ message SetMeshResponse {
 message RemoteWorkload {
   string network_id = 1;
   string node_id = 2;
-  repeated string aliases = 3; // "api", "1.api"
+  repeated string aliases = 3; // as in AttachRequest: "api", "1.api", "api-2?"
   string ipv4 = 4;
   string ipv6 = 5;
 }

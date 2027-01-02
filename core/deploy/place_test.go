@@ -304,7 +304,10 @@ func (c *cluster) Names(_ context.Context, _, workload string, aliases []string)
 	defer c.mmu.Unlock()
 	c.names[workload] = aliases
 }
-func (c *cluster) Image(_, ref string) (string, error)   { return ref, nil }
+func (c *cluster) Image(_, ref string) (string, error) { return ref, nil }
+func (c *cluster) Pull(context.Context, string, string, string, *containerv1.ImageAuth) error {
+	return nil
+}
 func (c *cluster) Has(node string) bool                  { m := c.of(node); return m != nil && !m.removed }
 func (c *cluster) Conn(node, name string) component.Conn { return c.wire(node, name) }
 func (c *cluster) Instance(_ context.Context, node, _, _ string) error {

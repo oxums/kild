@@ -39,6 +39,7 @@ import (
 	"github.com/oxums/kild/core/insight"
 	"github.com/oxums/kild/core/jobs"
 	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/placement"
 	"github.com/oxums/kild/core/quota"
 	"github.com/oxums/kild/core/store"
 	"github.com/oxums/kild/core/telemetry"
@@ -218,8 +219,10 @@ func insightServices(doc *domain.Document) []insight.Service {
 		sv := insight.Service{ID: id, Name: r.Name, Kind: string(r.Kind), MemoryLimit: c.MemoryLimit, CPULimit: c.CPULimit,
 			Replicas: max(1, int(c.Replicas)), SleepWhenIdle: c.SleepWhenIdle, SelfSizing: selfSizing(r, c.MemoryKillThreshold, c.MemorySizeRuntimes),
 			MemoryRange: configRange(r.Kind, "memoryLimit"), CPURange: configRange(r.Kind, "cpuLimit")}
-		if len(deploy.PlacementOf(r).Regions) > 0 {
-			sv.Replicas = 1 // counted per region (D356): "one fewer" would not say where
+		if p := placement.PlacesOf(r); p.Any < 2 && (p.Each || p.Total() > 1) {
+			sv.Replicas = 1 // each has a place of its own (D511): "one fewer" would not say where
+		} else {
+			sv.Replicas = p.Total()
 		}
 		if c.CronSchedule != "" {
 			sv.Kind = string(domain.KindCron)
@@ -986,7 +989,7 @@ func (s *Server) fitSpecs(ctx context.Context, resourceID, template string, spec
 		if cpu == 0 {
 			cpu = unsetCPU
 		}
-		return []insight.Spec{{Name: r.Name, Memory: mem, CPU: cpu, Replicas: deploy.ReplicasOf(r)}}, nil
+		return []insight.Spec{{Name: r.Name, Memory: mem, CPU: cpu, Replicas: s.deploy.ReplicasOf(e.ProjectID, e.ID, r)}}, nil
 	case template != "":
 		cat, err := bundledCatalog()
 		if err != nil {

@@ -119,7 +119,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 			return true // only its workflow runs reach it (hold.go)
 		}
 		r := pendingRank[d.State]
-		if r == 0 {
+		if r == 0 || d.State == domain.DeployDeploying && len(e.liveOf(d.ID)) > 0 { // or it has taken over some nodes (place_nodes.go)
 			return false
 		}
 		if p := pending[d.ResourceID]; p == nil || r > pendingRank[p.State] {
@@ -138,8 +138,15 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	ups := map[string][]*ingressv1.Endpoint{} // resource id → HTTP endpoints, public or not (route rules' targets)
 	closed := map[string]map[int]portSay{}    // resource id → its TCP ports, closed or not (closed_ports.go)
 	fnIDs := map[string][2]string{}           // isolate function or static site resource id → its header and value (function_seam.go)
+	hosts := map[string]string{}              // environment and hostname → the service that is called so (replicas.go)
+	called := func(d *domain.Deployment, snap *Snapshot) {
+		if snap.Hostname != "" {
+			hosts[inEnv(d.EnvironmentID, snap.Hostname)] = d.ResourceID
+		}
+	}
 	for _, d := range deps {
 		snap := ReadSnapshot(d)
+		called(d, &snap)
 		rid := snap.Bindings[KindIngress]
 		if rid == "" || specOf(snap.Resource).Config.CronSchedule != "" {
 			continue
@@ -174,6 +181,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 			continue
 		}
 		snap := ReadSnapshot(d)
+		called(d, &snap)
 		ing := snap.Bindings[KindIngress]
 		if ing == "" || specOf(snap.Resource).Config.CronSchedule != "" {
 			continue
@@ -212,6 +220,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 				continue
 			}
 			snap := ReadSnapshot(d)
+			called(d, &snap)
 			ing := snap.Bindings[KindIngress]
 			if ing == "" || specOf(snap.Resource).Config.CronSchedule != "" {
 				continue
@@ -228,6 +237,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		}
 		page.After = list.Next
 	}
+	e.noteHosts(hosts)
 	live := e.applySplits(ctx, tables) // blue-green and canary releases (release_drive.go, D196)
 	yieldRoutes(tables, deps, leads, live)
 	if DecorateRoutes != nil { // seam: router rules, pages, maintenance, uploaded certificates (core/router/edge)
@@ -475,7 +485,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 			return []*ingressv1.Endpoint{{Address: addr, State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVATOR, Weight: 1, DeploymentId: d.ID}}
 		}
 		var out []*ingressv1.Endpoint
-		for _, i := range e.inRotation(d.ID, e.replicasOf(d.ID, cfg)) { // health-aware (lb.go)
+		for _, i := range e.inRotation(d.ID, e.servingSet(d, cfg)) { // health-aware (lb.go)
 			addr := e.address(snap, addrs, replicaID(d, snap, i), port)
 			if addr == "" || snap.Foreign && proto == "udp" {
 				continue
@@ -528,7 +538,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 			TimeoutMs: uint32(setRouteTimeout.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)).Milliseconds()), Endpoints: eps})
 	}
 	putRoutes(t, append(own, e.tunnelRoutes(d, snap, httpEps, endpoints)...), behind) // hosts published through n/cf or n/ts (exposures.go)
-	if d.State != domain.DeployActive && d.State != domain.DeployDraining && d.State != domain.DeploySleeping {
+	if d.State != domain.DeployActive && d.State != domain.DeployDraining && d.State != domain.DeploySleeping && (d.State != domain.DeployDeploying || len(e.liveOf(d.ID)) == 0) {
 		return // on its way or failed: HTTP routes only, for the building or deploy failed page; TCP and UDP ports open once it serves
 	}
 	for _, dm := range cfg.Domains {

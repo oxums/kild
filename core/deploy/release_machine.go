@@ -343,10 +343,13 @@ func (e *Engine) goLive(ctx context.Context, d *domain.Deployment, snap *Snapsho
 // newRollout is the record a release starts with: its first share pending.
 func (e *Engine) newRollout(d *domain.Deployment, snap *Snapshot, stable *domain.Deployment, rc ReleaseConfig, router string) *Rollout {
 	ch := e.chain(snap.ProjectID, d.EnvironmentID)
-	n := specOf(snap.Resource).Config.replicas()
+	n, scale := specOf(snap.Resource).Config.replicas(), setCanaryScale.Get(e.cfg, ch)
+	if e.rooted(snap) { // each replica answers for its node, so all of them are there from the start
+		n, scale = len(e.replicaSet(d.ID, specOf(snap.Resource).Config)), "full"
+	}
 	r := &Rollout{ID: d.ID, ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Stable: stable.ID,
 		Strategy: rc.Strategy, Router: router, Analysis: rc.Analysis, OnFailure: firstOf(rc.OnFailure, "abort"), Header: rc.Header,
-		Replicas: n, Scale: setCanaryScale.Get(e.cfg, ch), State: RolloutProgressing, Generation: 1, StableRestarts: stable.Attempt, StartedAt: time.Now().UTC()}
+		Replicas: n, Scale: scale, State: RolloutProgressing, Generation: 1, StableRestarts: stable.Attempt, StartedAt: time.Now().UTC()}
 	if rc.sticky() {
 		r.Cookie, r.CookieAge = setStickyCookie.Get(e.cfg, ch), int(setStickyMaxAge.Get(e.cfg, ch).Seconds())
 	}
@@ -381,7 +384,7 @@ func (e *Engine) newRollout(d *domain.Deployment, snap *Snapshot, stable *domain
 // canary's first share of them (release.canary.scale), else all.
 func (e *Engine) releaseReplicas(ctx context.Context, d *domain.Deployment, snap *Snapshot, n int) int {
 	rc := releaseOf(snap.Resource)
-	if rc.Strategy != StrategyCanary || len(rc.Steps) == 0 || d.RollbackOf != "" || snap.Trigger == TriggerPlacement || !FlagRelease.OnFor(e.cfg, snap.ProjectID) {
+	if rc.Strategy != StrategyCanary || e.rooted(snap) || len(rc.Steps) == 0 || d.RollbackOf != "" || snap.Trigger == TriggerPlacement || !FlagRelease.OnFor(e.cfg, snap.ProjectID) {
 		return n
 	}
 	if s, err := e.stableFor(ctx, d); err != nil || s == nil {

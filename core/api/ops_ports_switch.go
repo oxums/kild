@@ -168,14 +168,23 @@ func (s *Server) followSwitches(ctx context.Context) {
 	}
 }
 
-// pinnedTo reports whether a deployment runs on one machine only, which its settings name.
+// pinnedTo reports whether a deployment runs on a machine because its settings name it: all
+// of it there, or some of its replicas belong to that node.
 func pinnedTo(d *domain.Deployment, node string) bool {
 	if d == nil {
 		return false
 	}
 	snap := deploy.ReadSnapshot(d)
-	on := deploy.PlacementOf(snap.Resource).Nodes
-	return len(on) == 1 && on[0] == node
+	p := placement.PlacesOf(snap.Resource)
+	if p.Chosen() {
+		return p.Each || p.Nodes[node] > 0
+	}
+	return len(p.Among) == 1 && p.Among[0] == node
+}
+
+// chosenNodes reports whether replicas of a deployment belong to nodes, so it may run on others too.
+func chosenNodes(d *domain.Deployment) bool {
+	return placement.PlacesOf(deploy.ReadSnapshot(d).Resource).Chosen()
 }
 
 // deploymentsNow are a service's newest deployment and the one that serves, nil for none.
@@ -226,14 +235,16 @@ func (s *Server) stepSwitch(ctx context.Context, sw *switchRecord) error {
 		return nil
 	}
 	var on []string // empty as well while it waits for that machine
+	there := false
 	if pinnedTo(now, sw.To) {
 		on = s.deploy.RunsOn(ctx, sw.ResourceID, now)
+		there = len(on) == 1 && on[0] == sw.To || slices.Contains(on, sw.To) && chosenNodes(now)
 	}
 	switch paused := pinnedTo(d, sw.To) && d.State == domain.DeployPaused; { // by somebody, as soon as it ran there
 	case paused:
 		sw.Held = deploy.NeverRan(d)
 		return s.endSwitch(ctx, sw, "")
-	case len(on) == 1 && on[0] == sw.To:
+	case there:
 		if waits, err := s.deploy.PortsWait(ctx, now.ID); err != nil || waits { // until somebody approves its release, or calls it off
 			return err
 		}
@@ -438,15 +449,27 @@ func (s *Server) startSwitch(ctx context.Context, e *domain.Environment, sw *swi
 		if r == nil {
 			return fmt.Errorf("resource %s: %w", sw.ResourceID, store.ErrNotFound)
 		}
-		cfg, was := specOf(r).Config, deploy.PlacementOf(r)
+		cfg, was := specOf(r).Config, placement.PlacesOf(r)
 		sw.Placement, sw.Replicas = cfg["placement"], cfg["replicas"]
 		set := map[string]any{"nodes": []any{sw.To}}
 		if was.Spread != "" {
 			set["spread"] = was.Spread
 		}
+		if was.Chosen() { // those where the port opened go there, or one more: the others stay where they belong
+			via := cmp.Or(sw.Via, placement.Server)
+			was.Nodes[sw.To] += max(1, was.Nodes[via])
+			delete(was.Nodes, via)
+			set = placementWith(cfg["placement"], was)
+			if needed, _ := set["needed"].(map[string]any); needed != nil { // the port needs it all the time
+				delete(needed, via)
+				if delete(needed, sw.To); len(needed) == 0 {
+					delete(set, "needed")
+				}
+			}
+		}
 		next := withConfig(r, "placement", set)
-		if len(was.Regions) > 0 {
-			sw.Count = float64(deploy.ReplicasOf(r))
+		if len(was.Regions) > 0 || was.Chosen() {
+			sw.Count = float64(was.Total())
 			next = withConfig(next, "replicas", sw.Count)
 		}
 		sw.Set, doc.Resources[sw.ResourceID] = set, next
@@ -599,11 +622,15 @@ func (s *Server) switchPort(ctx context.Context, resID string, k portKey, ref st
 	if err != nil {
 		return nil, err
 	}
-	there := running && len(where.On) == 1 && where.On[0] == to && !r.InHA() // only the port is left to do; a group changes its members itself
+	places := placement.PlacesOf(r)
+	there := running && slices.Contains(where.On, to) && (len(where.On) == 1 || places.Chosen()) && !r.InHA() // only the port is left to do; a group changes its members itself
 	switch why := cmp.Or(where.No, where.Why[to]); {
 	case there:
 	case !running:
 		return nil, problem(http.StatusConflict, "not_running", r.Name+" does not run", r.Name+" does not run now, so there is nothing to switch. Deploy it first, or set both in its settings: where it runs, and the server its port opens on.")
+	case why == "" && places.Each:
+		return nil, problem(http.StatusConflict, "cannot_run_there", r.Name+" does not run on "+sw.ToName+" now",
+			fmt.Sprintf("%s has one replica on each node, and the one on %s is not there now. Its page says why, under Replicas. Once it runs, switch again.", r.Name, sw.ToName))
 	case why != "":
 		return nil, problem(http.StatusConflict, "cannot_run_there", r.Name+" cannot run on "+sw.ToName,
 			fmt.Sprintf("%s cannot run on %s. %s. Pick another server, or leave it where it is and only open the port on %s (Proxy, or via at the port).", r.Name, sw.ToName, strings.TrimRight(why, ". "), sw.ToName))

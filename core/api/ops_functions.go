@@ -479,7 +479,12 @@ func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, hea
 		chk.Errors = append(chk.Errors, err.Error())
 		return nr, chk, nil
 	}
-	if err := s.checkConfig(domain.KindFunction, specOf(nr).Config); err != nil {
+	cfg := specOf(nr).Config
+	err = s.checkConfig(domain.KindFunction, cfg)
+	if err == nil {
+		err = s.settlePlaces(placesAt(e.ProjectID, e.ID), cfg, nil)
+	}
+	if err != nil {
 		chk.Errors = append(chk.Errors, err.Error())
 	}
 	return nr, chk, nil

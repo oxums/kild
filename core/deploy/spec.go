@@ -11,6 +11,7 @@ import (
 
 	"github.com/oxums/kild/core/domain"
 	"github.com/oxums/kild/core/gpu"
+	"github.com/oxums/kild/core/placement"
 	"github.com/oxums/kild/core/vars"
 	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
@@ -74,6 +75,11 @@ type Snapshot struct {
 	// Units1024: kb, mb and gb in its kill line count in steps of 1024. False: it is
 	// from before they did, and keeps the line it was deployed with (memory.go).
 	Units1024 bool `json:"units1024,omitempty"`
+	// Named are services that are really called like a replica of this one (api-2), which is then not found under that name.
+	Named []string `json:"named,omitempty"`
+	// Back: this version goes from node to node, something went wrong or somebody
+	// cancelled it, and the version before it gets its nodes back (place_nodes.go).
+	Back *Back `json:"back,omitempty"`
 	// Trigger is what started it (Trigger* in deps_gate.go): approvals and
 	// freeze windows can apply to some triggers only (core/gates).
 	Trigger string `json:"trigger,omitempty"`
@@ -101,8 +107,11 @@ type Snapshot struct {
 
 	noGPU bool // what runs of it gets none (gpu.go)
 
-	hint string // added to a failed build's message (a function's code fetch, function_seam.go)
-	kept bool   // replaced, and kept for its workflow runs: one replica that nothing else finds (hold.go)
+	hint  string // added to a failed build's message (a function's code fetch, function_seam.go)
+	kept  bool   // replaced, and kept for its workflow runs: one replica that nothing else finds (hold.go)
+	quiet bool   // its replicas get no names yet: the version before it has them on that node (place_nodes.go)
+	// watch sees what the backend says while waitReady waits for others, and ends that with a message.
+	watch func(byID map[string]*containerv1.Workload) string
 }
 
 // Mount is one attached volume.
@@ -199,7 +208,7 @@ type settings struct {
 	CloudInit     string   `json:"cloudInit"`
 	StaticAddress bool     `json:"staticAddress"`
 
-	Placement PlacementSpec `json:"placement"` // machines and regions (place.go, D356)
+	Placement placement.Spec `json:"placement"` // read it with places (replicas.go)
 
 	BuildCache   string `json:"buildCache"`   // on | off; empty or "default": deploy.build.cache (owncache.go)
 	BuildList    string `json:"buildList"`    // which machines build it, by the id or name of a list; empty: build.list (buildnodes/lists.go)
@@ -229,16 +238,6 @@ func specOf(r *domain.Resource) resourceSpec {
 	return s
 }
 
-func (s settings) replicas() int {
-	if n := s.Placement.total(); n > 0 {
-		return n
-	}
-	if n := int(s.Replicas); n > 0 {
-		return n
-	}
-	return 1
-}
-
 func (s settings) restartPolicy() string {
 	switch s.RestartPolicy {
 	case "never", "always":
@@ -265,7 +264,7 @@ func workloadID(depID string, replica int) string { return depID + "-" + strconv
 func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string, env map[string]string, replica int, wid string, net *containerv1.NetworkJoin) *containerv1.WorkloadSpec {
 	r := snap.Resource
 	cfg := specOf(r).Config
-	env = maps.Clone(env)
+	env = e.replicaEnv(d, snap, wid, replica, env)
 	env["KILD_REPLICA_ID"] = workloadID(d.ID, replica)
 	env["KILD_REPLICA_INDEX"] = strconv.Itoa(replica + 1)
 	if _, ok := env["RAILWAY_DEPLOYMENT_ID"]; ok {
@@ -366,7 +365,7 @@ func (e *Engine) healthCheck(r *domain.Resource, snap *Snapshot, cfg settings) *
 	default:
 		return nil
 	}
-	if cfg.replicas() > 1 && setReadiness.Get(e.cfg, e.chain(snap.ProjectID, "")) {
+	if cfg.several() && setReadiness.Get(e.cfg, e.chain(snap.ProjectID, "")) {
 		// Readiness (Kubernetes' readiness probe): with several replicas the
 		// probe keeps running so a failing replica leaves the load balancer;
 		// it is restarted only when livenessChecks is on.

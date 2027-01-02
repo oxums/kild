@@ -39,6 +39,7 @@ import (
 
 	"github.com/oxums/kild/core/config"
 	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/placement"
 	"github.com/oxums/kild/core/store"
 )
 
@@ -165,6 +166,8 @@ type Checker struct {
 	cfg *config.Resolver
 	// GPUs counts the GPUs in projects that are no service's (those of dev boxes), by project.
 	GPUs func(ctx context.Context, ops store.Ops, projects []string) (map[string]float64, error)
+	// Nodes is how many replicas a service with one on each node has now; nil: one.
+	Nodes func(project string, r *domain.Resource) int
 }
 
 func New(cfg *config.Resolver) *Checker { return &Checker{cfg: cfg} }
@@ -216,16 +219,12 @@ func (c *Checker) Allow(_ context.Context, s Scope, d Dim, cur Use, delta float6
 
 type resConfig struct {
 	Config struct {
-		Replicas    float64 `json:"replicas"`
 		CPULimit    float64 `json:"cpuLimit"`
 		MemoryLimit float64 `json:"memoryLimit"`
 		SizeBytes   float64 `json:"sizeBytes"`
 		GPU         struct {
 			Count float64 `json:"count"`
 		} `json:"gpu"`
-		Placement struct {
-			Regions map[string]float64 `json:"regions"` // counts instead of replicas (D356)
-		} `json:"placement"`
 	} `json:"config"`
 }
 
@@ -246,12 +245,10 @@ func (c *Checker) ResourceUsage(s Scope, doc *domain.Document, r *domain.Resourc
 	u := Usage{}
 	switch {
 	case runs(r.Kind):
-		n := 0.0
-		for _, k := range rc.Config.Placement.Regions {
-			n += max(0, k)
-		}
-		if n == 0 {
-			n = max(1, rc.Config.Replicas)
+		p := placement.PlacesOf(r)
+		n := float64(max(1, p.Total()))
+		if p.Each && c.Nodes != nil {
+			n = float64(c.Nodes(s.ProjectID, r))
 		}
 		cpu, mem := rc.Config.CPULimit, rc.Config.MemoryLimit
 		chain := prjChain(s)

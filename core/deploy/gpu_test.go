@@ -682,7 +682,9 @@ func TestCronWithGPUOverRestart(t *testing.T) {
 				_, err := jobs.Enqueue(c.ctx, tx, c.cfg, deploy.JobCron, map[string]any{"deploymentId": d.ID, "at": at.Unix()})
 				return err
 			}))
-			c.until("it is time for the run", 15*time.Second, func() bool { return slow.reached.Load() || run("schedule").Status == "running" })
+			c.until("it is time for the run", 15*time.Second, func() bool {
+				return slow.reached.Load() || run("schedule").Status == "running" && len(c.runs(placement.Server)) == 1
+			})
 			c.kill()
 			let()
 			if got := c.runs(placement.Server); len(got) == 1 != (name == "begun") {

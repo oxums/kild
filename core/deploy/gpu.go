@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -103,10 +102,11 @@ func (e *Engine) startsWithout(snap *Snapshot) string {
 }
 
 // places reports whether what runs of d is given a machine and a row. While the
-// server is the only machine that is only what has a GPU, for the promise.
+// server is the only machine that is only what has a GPU, for the promise, and
+// services with chosen nodes, whose numbers outlive that.
 func (e *Engine) places(d *domain.Deployment, snap *Snapshot) bool {
 	return e.fleet != nil && !snap.Foreign && // a cluster places its own (foreign.go)
-		(e.fleet.Several() || e.gpuOf(snap).Count > 0 || len(e.fleet.Book.Of(d.ID)) > 0)
+		(e.fleet.Several() || e.rooted(snap) || e.gpuOf(snap).Count > 0 || len(e.fleet.Book.Of(d.ID)) > 0)
 }
 
 // lockCards is taken before the cards are looked at, until the decision is in the book.
@@ -587,9 +587,8 @@ func (e *Engine) GPUChoices(ctx context.Context, env *domain.Environment, doc *d
 	ask.Count = max(1, q.Count) // to see what there is
 	spec["config"], cfg["gpu"] = cfg, ask
 	if replicas > 0 {
-		cfg["replicas"] = replicas
-		if p, ok := cfg["placement"].(map[string]any); ok {
-			delete(p, "regions") // they have counts of their own
+		if p, ok := placement.PlacesOf(r).Scale(replicas); ok {
+			cfg["replicas"], cfg["placement"] = replicas, p.Spec()
 		}
 	}
 	asked := *r
@@ -652,8 +651,12 @@ func (e *Engine) GPUChoices(ctx context.Context, env *domain.Environment, doc *d
 		}
 		return cmp.Or(cmp.Compare(b.MemoryBytes, a.MemoryBytes), strings.Compare(a.Model, b.Model))
 	})
-	n := specOf(&asked).Config.replicas()
-	req.Replicas, req.Yield = n, placement.TheReplaced
+	seats, _ := e.seats(placement.PlacesOf(&asked), e.chain(env.ProjectID, env.ID))
+	n := len(seats)
+	for i, s := range seats {
+		req.Want = append(req.Want, placement.Want{Replica: i, Place: s.Place})
+	}
+	req.Yield = placement.TheReplaced
 	after := placement.Decide(req.Request, nodes)
 	for _, c := range after {
 		if c.Node != "" {
@@ -677,10 +680,9 @@ func (e *Engine) GPUChoices(ctx context.Context, env *domain.Environment, doc *d
 		return out, nil // one version after the other anyway
 	}
 	// Are there enough for two versions at once? Memory is another question.
-	req.Replicas, req.Memory, req.Wants, req.Reserve = 2*n, 0, 0, 0
-	req.Regions = maps.Clone(req.Regions)
-	for k := range req.Regions {
-		req.Regions[k] *= 2
+	req.Memory, req.Wants, req.Reserve = 0, 0, 0
+	for i, s := range seats {
+		req.Want = append(req.Want, placement.Want{Replica: n + i, Place: s.Place})
 	}
 	if slices.ContainsFunc(placement.Decide(req.Request, nodes), func(c placement.Choice) bool { return c.Node == "" }) {
 		out.Note = "Each deployment has a short gap: there are not enough GPUs for two versions at once, so the old one is stopped before the new one starts."
@@ -712,9 +714,9 @@ func (e *Engine) lostCard(ctx context.Context, d *domain.Deployment, snap *Snaps
 	return true, e.assign(ctx, d, snap, snap.Volumes, wid, placement.Choice{Replica: r.Replica, Why: why}, r.Node)
 }
 
-// waiting is how many of the first n replicas have no machine now.
-func (e *Engine) waiting(depID string, n int) (w int) {
-	for i := range n {
+// waiting is how many of some replicas have no machine now.
+func (e *Engine) waiting(depID string, set []int) (w int) {
+	for _, i := range set {
 		if r, ok := e.placeOf(workloadID(depID, i)); ok && r.Node == "" {
 			w++
 		}

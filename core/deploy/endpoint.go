@@ -39,7 +39,10 @@ func (e *Engine) Endpoint(ctx context.Context, d *domain.Deployment) (*Endpoint,
 	if err != nil {
 		return nil, err
 	}
-	ip := addrs[replicaID(d, &snap, 0)]
+	ip := ""
+	if set := e.inRotation(d.ID, e.startSet(d, &snap)); len(set) > 0 { // their numbers do not always start with the first
+		ip = addrs[replicaID(d, &snap, set[0])]
+	}
 	if ip == "" {
 		return nil, fmt.Errorf("deployment %s is not attached to network %s (not running)", d.ID, nid)
 	}

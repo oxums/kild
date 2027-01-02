@@ -201,7 +201,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | | `peer`, `peer.token`, and `peer.link` on the other side: which page a token is for (a sign-in in progress is kept in memory) | `peers` |
 | | `auth.password_link` | `passwords` |
 | | `timetravel.point`, `timetravel.run` | `timetravel` |
-| | `service.copies`: which number belongs to which node | `nodecopies` (D511) |
+| | `service.replicas`: which number belongs to which place | `nodecopies` (D511) |
 | Settings prefixes | `issues.`, `peers.` (`peers.signin.` is for `peers-auth`), `timetravel.`, `workflows.`, `gpu.`, `store.couchdb.` | none exists today |
 | Token scopes | `instance:read`, `instance:update` | `peers` |
 | Sign-in provider id | `main` in `sso_providers`; every other id is random | `peers-auth` |
@@ -211,7 +211,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | | `config.timeTravel` (`auto` or `stays`) | `timetravel` |
 | | `via` in an entry of `config.domains` | `portvia` |
 | | `config.memorySwap` | `swap` |
-| | `config.placement.copies`, `config.placement.each` | `nodecopies` (D511) |
+| | `config.placement.replicas` (place to number), `config.placement.each`, `config.placement.needed` (its rules: D519) | `nodecopies` (D511) |
 | Platform variables | `KILD_WORKFLOW_KEY`, `KILD_WORKFLOW_URL`, `KILD_WORKFLOW_TOKEN`, `KILD_WORKFLOWS_ONLY` (only in an old version, D434) | `workflows` |
 | | `KILD_NODE`, `KILD_GENERIC_INTERNAL_ADDRESS`, `KILD_PEERS_ADDRESS` | `nodecopies` (D511) |
 | Repository folders | `sdk/terraform/` (a Go module of its own), `sdk/workflows/{ts,python,go}/` | `terraform`, `workflows`, `workflows2` |

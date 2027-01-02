@@ -80,6 +80,15 @@ func (r *Request) short(n *Node) string {
 	return s.Brief(strings.Join(by, ", "))
 }
 
+// owns reports whether a machine has such GPUs at all, whoever uses them now.
+func (r *Request) owns(n *Node) bool {
+	have := 0
+	for _, c := range n.GPUs {
+		have += btoi(r.GPU.Fits(c.Device))
+	}
+	return r.native(n) && n.NoGPU == "" && have >= r.GPU.Count
+}
+
 // take notes that the replica that was just placed on n has its cards, and is
 // what to ask the machine for to get just those.
 func (r *Request) take(n *Node) gpu.Request {

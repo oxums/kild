@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,6 +29,14 @@ import (
 // Re-running it after a crash is safe: Apply and Attach are idempotent per
 // workload id, so it picks up the replicas that already exist.
 func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
+	if d.State == domain.DeployDeploying {
+		if snap.Back != nil { // it went from node to node, and gives them back (place_nodes.go)
+			return e.goBack(ctx, d, snap)
+		}
+		if waits, err := e.waitsForUpdate(ctx, d); waits || err != nil {
+			return err
+		}
+	}
 	if held, err := e.holdIfPaused(ctx, d, snap); held || err != nil { // the service is paused: built, not started (pause.go)
 		return err
 	}
@@ -62,6 +71,17 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 			"Set replicas to 1 in the service's settings, or detach the volume, and deploy again.", n, snap.Volumes[0].Name))
 		return err
 	}
+	if cfg.places().Each && len(snap.Volumes) > 0 {
+		_, err := e.fail(ctx, d, domain.DeployFailed, fmt.Sprintf("This service runs on each node and has the volume %s, but a volume is on one node only. "+
+			"Choose that one node in the service's settings (Replicas), or detach the volume, and deploy again.", snap.Volumes[0].Name))
+		return err
+	}
+	set := func() []int { // the replicas that start now
+		if e.rooted(snap) {
+			return e.replicaSet(d.ID, cfg) // replicas.go
+		}
+		return e.firstN(d.ID, n)
+	}
 	placed := func() (bool, error) { // which machine each replica runs on (place.go); false: it waits for one
 		held, err := e.place(ctx, d, snap, n)
 		if err == nil && held != "" {
@@ -79,6 +99,13 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if err != nil || !ok {
 		return err
 	}
+	old, was, err := e.goesFrom(ctx, d, snap)
+	if err != nil {
+		return err
+	}
+	if old != nil || d.State == domain.DeployDeploying && len(e.liveOf(d.ID)) > 0 {
+		return e.rollNodes(ctx, c, d, snap, was, old) // place_nodes.go
+	}
 	// A volume cannot be mounted twice: stop the previous deployment first (docs/03 "Volumes force stop-before-start").
 	// Nor can two have one GPU, and there may be no other.
 	makeRoom := func() error {
@@ -91,7 +118,7 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if err := makeRoom(); err != nil {
 		return err
 	}
-	if msg, err := e.startReplicas(ctx, c, d, snap, n, false); err != nil || msg != "" {
+	if msg, err := e.startReplicas(ctx, c, d, snap, set(), false); err != nil || msg != "" {
 		if msg != "" {
 			_, ferr := e.fail(ctx, d, domain.DeployFailed, msg)
 			return ferr
@@ -101,12 +128,8 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if err := e.callHook(ctx, "deploying.applied", d.ID); err != nil {
 		return err
 	}
-	if cfg.HealthcheckPath != "" && snap.Port > 0 && snap.Resource.Kind == domain.KindService {
-		e.logs(d.ResourceID, d.ID, "system", logmark.Health(e.healthTimeout(snap), 0, fmt.Sprintf("Waiting for %s on port %d to answer 200 (up to %s)", cfg.HealthcheckPath, snap.Port, e.healthTimeout(snap))))
-	} else if cfg.HealthcheckCommand != "" {
-		e.logs(d.ResourceID, d.ID, "system", logmark.Health(e.healthTimeout(snap), 0, fmt.Sprintf("Waiting for its health command to pass (up to %s)", e.healthTimeout(snap))))
-	}
-	to, msg, err := e.waitReady(ctx, c, d, snap, n)
+	e.sayHealth(d, snap)
+	to, msg, err := e.waitReady(ctx, c, d, snap, set())
 	for errors.Is(err, errNodeLost) { // a machine went away while its replica started
 		e.logs(d.ResourceID, d.ID, "system", logmark.Step(sentence(err.Error())+": placing its replicas again"))
 		if ok, err := placed(); err != nil || !ok {
@@ -115,13 +138,13 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		if err := makeRoom(); err != nil {
 			return err
 		}
-		if msg, err := e.startReplicas(ctx, c, d, snap, n, false); err != nil {
+		if msg, err := e.startReplicas(ctx, c, d, snap, set(), false); err != nil {
 			return err
 		} else if msg != "" {
 			_, err := e.fail(ctx, d, domain.DeployFailed, msg)
 			return err
 		}
-		to, msg, err = e.waitReady(ctx, c, d, snap, n)
+		to, msg, err = e.waitReady(ctx, c, d, snap, set())
 	}
 	if err != nil {
 		return err
@@ -138,7 +161,21 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if err := e.callHook(ctx, "deploying.healthy", d.ID); err != nil {
 		return err
 	}
-	return e.goLive(ctx, d, snap) // rolling cutover, or a blue-green or canary release (D196)
+	if err := e.goLive(ctx, d, snap); err != nil { // rolling cutover, or a blue-green or canary release (D196)
+		return err
+	}
+	e.fetchStandby(d, snap)
+	return nil
+}
+
+// sayHealth says in the log what the start of d waits for.
+func (e *Engine) sayHealth(d *domain.Deployment, snap *Snapshot) {
+	cfg := specOf(snap.Resource).Config
+	if cfg.HealthcheckPath != "" && snap.Port > 0 && snap.Resource.Kind == domain.KindService {
+		e.logs(d.ResourceID, d.ID, "system", logmark.Health(e.healthTimeout(snap), 0, fmt.Sprintf("Waiting for %s on port %d to answer 200 (up to %s)", cfg.HealthcheckPath, snap.Port, e.healthTimeout(snap))))
+	} else if cfg.HealthcheckCommand != "" {
+		e.logs(d.ResourceID, d.ID, "system", logmark.Health(e.healthTimeout(snap), 0, fmt.Sprintf("Waiting for its health command to pass (up to %s)", e.healthTimeout(snap))))
+	}
 }
 
 func (e *Engine) callHook(ctx context.Context, step, id string) error {
@@ -174,7 +211,7 @@ func (e *Engine) attach(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if replica >= 0 {
 		e.lb.forget(wid) // a (re)started replica is judged afresh
 	}
-	return e.attachAs(ctx, d, snap, wid, aliasesFor(snap, replica, true), false)
+	return e.attachAs(ctx, d, snap, wid, e.namesOf(d, snap, replica, true), false)
 }
 
 // attachAs is attach with explicit aliases (Attach is idempotent per workload and updates them). shut: with shutOut
@@ -223,6 +260,9 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 		if err == nil {
 			att = res.Msg.Attachment
 			e.egress.note(wid, egressKey(egress))
+			if snap.Hostname != "" {
+				e.lb.called(wid, aliases)
+			}
 		}
 		return err
 	}
@@ -257,10 +297,14 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 
 // waitReady polls the replicas until all run and pass their health check,
 // one exits or fails, or the health check timeout passes. snap.Node is then
-// the machine of the replica that failed, or that was not ready.
-func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, n int) (domain.DeploymentState, string, error) {
-	all := n
-	n -= e.waiting(d.ID, n) // they start when there is a machine for them
+// the machine of the replica that failed, or that was not ready. set are the
+// indexes of those it waits for; others are not its business (snap.watch).
+func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, set []int) (domain.DeploymentState, string, error) {
+	n := len(set) - e.waiting(d.ID, set) // they start when there is a machine for them
+	other := func(w *containerv1.Workload) bool {
+		i, err := strconv.Atoi(w.Spec.GetLabels()[LabelReplica])
+		return w.Spec.GetLabels()[LabelCron] != "" || err == nil && !slices.Contains(set, i)
+	}
 	timeout, prep := e.healthTimeout(snap)+snap.back, e.prepareTimeout(snap)
 	// Pulling and preparing an image is not part of the health check: its
 	// timeout starts once every replica runs.
@@ -293,10 +337,22 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					return cur.State, "Another deployment took over before it ran again", nil
 				}
 			}
+			if snap.watch != nil {
+				byID := map[string]*containerv1.Workload{}
+				for _, w := range res.Msg.Workloads {
+					if w.Spec.GetLabels()[LabelCron] == "" {
+						byID[w.WorkloadId] = w
+					}
+				}
+				if why := snap.watch(byID); why != "" {
+					return domain.DeployCrashed, why, nil
+				}
+			}
+			res.Msg.Workloads = slices.DeleteFunc(res.Msg.Workloads, other)
 			var pulls []*containerv1.ImagePull
 			creating := false
 			for _, w := range res.Msg.Workloads {
-				if w.Spec.GetLabels()[LabelCron] == "" && w.Pull != nil {
+				if w.Pull != nil {
 					pulls = append(pulls, w.Pull)
 				}
 				creating = creating || w.State == containerv1.WorkloadState_WORKLOAD_STATE_CREATING
@@ -311,9 +367,6 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 			ready, running, said = 0, 0, ""
 			late := false
 			for _, w := range res.Msg.Workloads {
-				if w.Spec.GetLabels()[LabelCron] != "" {
-					continue
-				}
 				if e.fleet.On() && (!late || stopped(w)) { // the first that is not ready, or the one that failed
 					node, _ := on(w.Handle)
 					snap.Node = nodeName(node)
@@ -366,7 +419,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 			case !pulling:
 				e.wakeStep(ctx, d, activator.StepStart, 0, 0)
 			}
-			if ready >= n && e.listening(ctx, d, snap, all, timeout-time.Until(deadline)) {
+			if ready >= n && e.listening(ctx, d, snap, set, timeout-time.Until(deadline)) {
 				return domain.DeployActive, "", nil
 			}
 			if now := fmt.Sprint(running, ready, pulling, stage); now != was {
@@ -602,16 +655,36 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 	if isVM(snap) {
 		return e.leaveVM(ctx, d, snap) // its disk is the user's data (vm_seam.go)
 	}
-	cid := snap.Bindings[KindContainer]
-	if cid == "" {
+	if snap.Bindings[KindContainer] == "" {
 		return nil
 	}
-	c, err := e.comps.Container(cid)
+	kept, err := e.stopThem(ctx, d, snap, keep)
 	if err != nil {
 		return err
 	}
+	if err := e.detach(ctx, d, snap, keep == nil); err != nil {
+		return afterStopError{err}
+	}
+	if keep == nil {
+		e.sleep.dropFrozen(d.ID)
+	}
+	if err := e.forgetPlaces(ctx, d.ID, func(wid string) bool { return kept[wid] || e.keepsCards(d, snap) }); err != nil {
+		return afterStopError{err}
+	}
+	return nil
+}
+
+// stopThem is the part of stopWorkloads that ends processes: their names on the
+// network and their places stay. kept are those it left.
+func (e *Engine) stopThem(ctx context.Context, d *domain.Deployment, snap *Snapshot, keep func(*containerv1.Workload) bool) (kept map[string]bool, err error) {
+	cid := snap.Bindings[KindContainer]
+	c, err := e.comps.Container(cid)
+	if err != nil {
+		return nil, err
+	}
 	grace := e.stopGrace(d, snap)
-	kept, runs := map[string]bool{}, map[string]bool{}
+	kept = map[string]bool{}
+	runs := map[string]bool{}
 	list := func() ([]*containerv1.Workload, error) {
 		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
 		if err != nil {
@@ -633,7 +706,7 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 	defer e.sleep.hurry(d.ID, -1)
 	ws, err := list()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if slices.ContainsFunc(ws, func(w *containerv1.Workload) bool { return w.PausedAtMs != 0 }) {
 		if out := e.inSwapOf(ctx, d.ID, cid); out > 0 { // what it does to end well (a dump, a last flush) needs that back first
@@ -659,28 +732,22 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 		}
 	}()
 	if ws, err = e.awaitEnd(ctx, snap, grace, ws, list); err != nil {
-		return err
+		return nil, err
 	}
 	e.readLogs(ctx, cid, ws...)
 	for _, w := range ws {
 		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-			return err
+			return nil, err
 		}
 		if err := e.releaseMounts(ctx, snap, w); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if failed != nil {
 		refused = true
-		return failed
+		return nil, failed
 	}
-	if err := e.detach(ctx, d, snap, keep == nil); err != nil {
-		return err
-	}
-	if keep == nil {
-		e.sleep.dropFrozen(d.ID)
-	}
-	return e.forgetPlaces(ctx, d.ID, func(wid string) bool { return kept[wid] || e.keepsCards(d, snap) })
+	return kept, nil
 }
 
 // awaitEnd waits for ws, which were told to stop, to end, and returns how they
@@ -712,29 +779,10 @@ func ending(w *containerv1.Workload) bool {
 
 // detach removes the deployment's network attachments (all of them, or only the cron runs').
 func (e *Engine) detach(ctx context.Context, d *domain.Deployment, snap *Snapshot, all bool) error {
-	id := snap.Bindings[KindNetwork]
-	if id == "" || !all {
+	if !all {
 		return nil
 	}
-	n, err := e.comps.Network(id)
-	if err != nil {
-		return err
-	}
-	res, err := n.ListAttachments(ctx, connect.NewRequest(&networkv1.ListAttachmentsRequest{NetworkId: d.EnvironmentID}))
-	if connect.CodeOf(err) == connect.CodeNotFound {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for _, a := range res.Msg.Attachments {
-		if strings.HasPrefix(a.WorkloadId, d.ID+"-") {
-			if _, err := n.Detach(ctx, connect.NewRequest(&networkv1.DetachRequest{AttachmentId: a.Id})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-				return err
-			}
-		}
-	}
-	return nil
+	return e.detachThese(ctx, d, snap, func(wid string) bool { return strings.HasPrefix(wid, d.ID+"-") })
 }
 
 // cleanup removes what a failed deployment started (best effort; the
@@ -858,7 +906,7 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 	hung := map[string]bool{}
 	c = answering{c, silent, hung}
 	var up, down []int
-	for i := range e.replicasOf(d.ID, cfg) {
+	for _, i := range e.replicaSet(d.ID, cfg) {
 		wid := workloadID(d.ID, i)
 		switch w := byID[wid]; {
 		case w != nil && Silent(w):
@@ -881,15 +929,12 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 		if ok, err := e.renew(ctx, c, d, snap, batch, hung, len(up)+len(down) > len(batch)); err != nil || !ok {
 			return err
 		}
-		starts := len(up) + len(down) - len(hung)
-		if starts == 0 {
+		set := slices.DeleteFunc(slices.Concat(up, down), func(i int) bool { return hung[workloadID(d.ID, i)] })
+		if len(set) == 0 {
 			return nil // why is said already
 		}
-		n := starts
-		for ; n-e.waiting(d.ID, n) < starts; n++ { // waitReady leaves out those of the first n that wait
-		}
 		e.logs(d.ResourceID, d.ID, "system", logmark.Step("Starting again"))
-		to, msg, err := e.waitReady(ctx, c, d, snap, n)
+		to, msg, err := e.waitReady(ctx, c, d, snap, set)
 		if err != nil {
 			return err
 		}
@@ -943,7 +988,7 @@ func (e *Engine) renew(ctx context.Context, c containerv1connect.ContainerServic
 		left = true
 		e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Replica %d is out of rotation: it restarts", i+1))
 		if snap.Hostname != "" && snap.Bindings[KindNetwork] != "" {
-			if _, _, err := e.attachAs(ctx, d, snap, wid, aliasesFor(snap, i, false), false); err != nil {
+			if _, _, err := e.attachAs(ctx, d, snap, wid, e.namesOf(d, snap, i, false), false); err != nil {
 				e.log.Warn("take a replica that restarts off the service's name", "workload", wid, "err", err)
 			}
 		}
@@ -1048,12 +1093,12 @@ func (e *Engine) detachOne(ctx context.Context, snap *Snapshot, attID string) {
 	}
 }
 
-// startReplicas applies n replicas of d. msg: why the deployment cannot run
+// startReplicas applies those replicas of d. msg: why the deployment cannot run
 // (the caller fails it); err: retry. here: its image is on the machine, so
 // neither its registry is asked nor whoever makes the login for that (start).
-func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, n int, here bool) (string, error) {
+func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, set []int, here bool) (string, error) {
 	image := firstOf(d.ImageDigest, snap.Image)
-	env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
+	env, err := e.openMarked(ctx, d, snap.Env, snap.SecretEnv)
 	if err != nil {
 		return err.Error(), nil
 	}
@@ -1061,13 +1106,13 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 	if err != nil {
 		return err.Error(), nil
 	}
-	e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Starting %d replica(s) of %s", n, image)))
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Starting %d replica(s) of %s", len(set), image)))
 	var login *containerv1.ImageAuth // nil: looked up (logins.go)
 	if here {
 		login = &containerv1.ImageAuth{}
 	}
 	checked := false
-	for i := range n {
+	for _, i := range set {
 		if r, ok := e.placeOf(workloadID(d.ID, i)); ok && r.Node == "" {
 			e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Replica %d waits: %s", i+1, placement.ReadDetail(r).Reason)))
 			continue
@@ -1077,7 +1122,7 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 			return "", err
 		}
 		spec := e.workloadSpec(d, snap, image, env, i, workloadID(d.ID, i), net)
-		spec.Files = files
+		spec.Files = e.replicaFiles(d, snap, workloadID(d.ID, i), i, files)
 		if err := e.leaseMounts(ctx, d, snap, spec); unavailable(err) && e.fleet.On() {
 			return "", err // its machine does not answer just now, or the volume is being moved
 		} else if err != nil {

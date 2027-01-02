@@ -169,7 +169,7 @@ func (s *Service) openEnvOf(ctx context.Context, t *target) (map[string]string, 
 		return out, nil
 	}
 	for k, v := range t.snap.Env {
-		out[k] = v
+		out[k] = vars.Generic(v)
 	}
 	open := vars.NewOpener(s.st.Sealer(), s.st, t.env.ID)
 	for k, v := range t.snap.SecretEnv {
@@ -177,7 +177,7 @@ func (s *Service) openEnvOf(ctx context.Context, t *target) (map[string]string, 
 		if err != nil {
 			return nil, err
 		}
-		out[k] = pt
+		out[k] = vars.Generic(pt)
 	}
 	return out, nil
 }

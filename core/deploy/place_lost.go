@@ -54,6 +54,7 @@ func (e *Engine) tend(ctx context.Context, active map[string]*domain.Deployment)
 		e.pl.resumed = true
 	}
 	came := e.sweepMachines(ctx)
+	e.tendPlaces(ctx, active) // place_nodes.go
 	if came {
 		e.EgressChanged() // it may have missed a change
 	}
@@ -154,7 +155,10 @@ func (e *Engine) replaceLost(ctx context.Context, active map[string]*domain.Depl
 		return
 	}
 	now, health := time.Now(), e.fleet.Health(machinesOf(rows))
-	due, _ := placement.Replace(now, rows, health, func(r store.Placement) bool { return r.Bound && r.Node != "" }, // without one it waits for a GPU where its volume is
+	due, _ := placement.Replace(now, rows, health, func(r store.Placement) bool {
+		return r.Bound && r.Node != "" || // without one it waits for a GPU where its volume is
+			home(r) != "" || r.State == placement.StateYielded // tendPlaces, and an update (place_nodes.go)
+	},
 		placement.Policy{After: placement.SetLostAfter.Get(e.cfg, config.Instance), AtOnce: placement.SetAtOnce.Get(e.cfg, config.Instance)})
 	by := map[string][]store.Placement{}
 	for _, r := range due {
@@ -212,11 +216,11 @@ func (e *Engine) replace(ctx context.Context, d *domain.Deployment, lost []store
 	if err != nil {
 		return err
 	}
-	req.Replicas = e.replicasOf(d.ID, specOf(snap.Resource).Config)
+	req.Want = e.wanted(d.ID, specOf(snap.Resource).Config)
 	req.Only = []int{}
 	was := map[int]store.Placement{}
 	for _, r := range lost {
-		if r.Replica < max(req.Replicas, req.total()) {
+		if slices.ContainsFunc(req.Want, func(w placement.Want) bool { return w.Replica == r.Replica }) {
 			req.Only, was[r.Replica] = append(req.Only, r.Replica), r
 		}
 	}
@@ -329,7 +333,8 @@ func (e *Engine) noteSilent(ctx context.Context, active map[string]*domain.Deplo
 	lostAfter := placement.SetLostAfter.Get(e.cfg, config.Instance)
 	quiet := map[string]store.Placement{}
 	for _, r := range e.fleet.Book.All() {
-		if h := health[r.Node]; active[r.DeploymentID] != nil && r.Replica >= 0 && (h.Gone || h.Removed || r.Node == "") {
+		if h := health[r.Node]; active[r.DeploymentID] != nil && r.Replica >= 0 && (h.Gone || h.Removed || r.Node == "") &&
+			r.State != placement.StateLeftOut && r.State != placement.StateStandby && r.State != placement.StateYielded { // nobody misses those
 			quiet[r.DeploymentID] = r
 		}
 	}
@@ -359,6 +364,11 @@ func (e *Engine) noteSilent(ctx context.Context, active map[string]*domain.Deplo
 		title, text := resName(&snap)+" runs again", "Its node is reachable again"
 		switch {
 		case !silent:
+		case home(q) != "" && q.Node != "":
+			title = "A node of " + resName(&snap) + " is unreachable"
+			text = fmt.Sprintf("%s %s. Its replica belongs there and starts again when the node is back; those on other nodes go on", firstOf(h.Name, "A node"), goneSince(h))
+		case home(q) != "":
+			title, text = resName(&snap)+" waits for "+e.nodeTitle(home(q)), placement.ReadDetail(q).Reason
 		case q.Bound && q.Node != "":
 			title = resName(&snap) + " waits for " + firstOf(h.Name, "its node")
 			text = fmt.Sprintf("%s %s, and this service's data is on it. It is not started elsewhere by itself, because it would start without its data. "+
@@ -448,7 +458,7 @@ func (e *Engine) evenOut(ctx context.Context, active map[string]*domain.Deployme
 	for _, id := range slices.Sorted(maps.Keys(active)) {
 		d := active[id]
 		snap := ReadSnapshot(d)
-		if n := specOf(snap.Resource).Config.replicas(); n < 2 || len(snap.Volumes) > 0 || e.gpuOf(&snap).Count > 0 || isolate(&snap) || specOf(snap.Resource).Config.CronSchedule != "" ||
+		if p := placement.PlacesOf(snap.Resource); p.Any < 1 || p.Total() < 2 || len(snap.Volumes) > 0 || e.gpuOf(&snap).Count > 0 || isolate(&snap) || specOf(snap.Resource).Config.CronSchedule != "" ||
 			!placement.SetRebalance.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) {
 			continue
 		}
@@ -458,13 +468,13 @@ func (e *Engine) evenOut(ctx context.Context, active map[string]*domain.Deployme
 			now[r.Node]++
 		}
 		req, nodes, held, err := e.placement(ctx, d, &snap, nil)
-		if err != nil || held != "" || req.Strategy == placement.Pack || len(req.Regions) > 0 {
+		req.Want = e.wanted(id, specOf(snap.Resource).Config)
+		if err != nil || held != "" || req.Strategy == placement.Pack || slices.ContainsFunc(req.Want, func(w placement.Want) bool { return placement.RegionOf(w.Place) != "" }) {
 			continue
 		}
-		req.Replicas = len(rows)
 		if len(rows) == 0 {
-			req.Replicas = e.replicasOf(id, specOf(snap.Resource).Config)
-			now[placement.Server] = req.Replicas
+			req.Want = req.Want[:min(len(req.Want), e.replicasOf(id, specOf(snap.Resource).Config))]
+			now[placement.Server] = len(req.Want)
 		}
 		for _, c := range placement.Decide(req.Request, nodes) {
 			next[c.Node]++
@@ -581,12 +591,12 @@ func (e *Engine) OnlyTo(ctx context.Context, node string) (out []Arrival, err er
 
 // onlyTo is why a replica of d that is on node, or would get its place there, can go nowhere else. "": it can, or there is none.
 func (e *Engine) onlyTo(ctx context.Context, d *domain.Deployment, snap *Snapshot, node string) (string, error) {
-	if snap.Foreign || snap.Resource == nil {
+	if snap.Foreign || snap.Resource == nil || e.rooted(snap) && placement.PlacesOf(snap.Resource).Free() == 0 { // all belong to nodes, and wait for one that is emptied
 		return "", nil
 	}
 	placed, there := false, []int(nil)
 	for _, r := range e.fleet.Book.Of(d.ID) {
-		if r.Replica < 0 || r.Node == "" {
+		if r.Replica < 0 || r.Node == "" || home(r) != "" {
 			continue
 		}
 		if placed = true; r.Node == node {
@@ -600,10 +610,10 @@ func (e *Engine) onlyTo(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if held != "" || err != nil {
 		return "", err
 	}
-	req.Replicas = ReplicasOf(snap.Resource)
+	req.Want = e.wanted(d.ID, specOf(snap.Resource).Config)
 	if !placed {
 		for _, c := range placement.Decide(req.Request, nodes) {
-			if c.Node == node {
+			if c.Node == node && placement.HomeOf(c.Place) == "" {
 				there = append(there, c.Replica)
 			}
 		}
@@ -677,6 +687,22 @@ func (e *Engine) ClearNode(ctx context.Context, node string, force bool) ([]stri
 			}
 		case w.Deployment == nil || w.Deployment.State != domain.DeployActive || specOf(w.Snapshot.Resource).Config.CronSchedule != "":
 			continue // a volume at rest, or a run that ends by itself
+		case e.rooted(w.Snapshot):
+			if w.Bound && !force {
+				continue
+			}
+			ok, more, err := e.clearChosen(ctx, w.Deployment, w.Snapshot, node)
+			if ok {
+				did = append(did, resName(w.Snapshot)+" is stopped there, and starts there again when the node takes work")
+			}
+			if err == nil && more && e.mayClear(w.Deployment.ID) { // some that may run anywhere are there, too
+				if ok, err = e.redeployOnce(ctx, w.Deployment, "Move off "+e.nodeTitle(node)); ok {
+					did = append(did, resName(w.Snapshot)+" is redeployed elsewhere")
+				}
+			}
+			if err != nil {
+				errs = append(errs, fmt.Errorf("move %s off it: %w", resName(w.Snapshot), err))
+			}
 		case w.Bound && !force || !e.mayClear(w.Deployment.ID):
 			continue
 		case w.Bound && w.Snapshot.Resource.InHA(): // D360: PlanMove says how

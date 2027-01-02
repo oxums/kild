@@ -463,13 +463,13 @@ func (e *Engine) unname(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		return false
 	}
 	at, err := e.attachments(ctx, nid)
-	for i := range e.replicasOf(d.ID, specOf(snap.Resource).Config) {
+	for _, i := range e.replicaSet(d.ID, specOf(snap.Resource).Config) {
 		wid := workloadID(d.ID, i)
 		if at[wid] == "" || err != nil {
 			continue
 		}
 		if node := e.fleet.Node(wid); node != "" && e.fleet.Reach(node) != nil {
-			e.fleet.Names(ctx, node, wid, aliasesFor(snap, i, false))
+			e.fleet.Names(ctx, node, wid, e.namesOf(d, snap, i, false))
 			away = true
 			continue
 		}

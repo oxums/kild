@@ -97,7 +97,7 @@ func (e *Engine) Elsewhere(ctx context.Context, envID, resID string) (out Elsewh
 	if err != nil {
 		return out, true, err
 	}
-	req.Replicas, req.Regions, req.Nodes, req.Yield = 1, nil, nil, placement.ThisOnes // a GPU it has now is one it can have
+	req.Want, req.Replicas, req.Regions, req.Nodes, req.Yield = nil, 1, nil, nil, placement.ThisOnes // a GPU it has now is one it can have
 	out.Why = map[string]string{}
 	for _, n := range nodes {
 		if c := placement.Decide(req.Request, []placement.Node{n}); len(c) == 1 && c[0].Node == "" && len(c[0].Why.Looked) == 1 {

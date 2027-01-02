@@ -62,6 +62,8 @@ type Machines interface {
 	Names(ctx context.Context, node, workload string, aliases []string)
 	// Image is an image as a machine asks for it.
 	Image(node, ref string) (string, error)
+	// Pull has a machine fetch an image now, for a start that comes later. login: nil for none.
+	Pull(ctx context.Context, node, ref, arch string, login *containerv1.ImageAuth) error
 	// Instance says whether a machine runs a component, and if not why: it is
 	// ErrNoComponent only when the machine said so. Anything else is no answer.
 	Instance(ctx context.Context, node, kind, name string) error

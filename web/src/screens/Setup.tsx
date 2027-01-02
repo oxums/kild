@@ -511,7 +511,7 @@ function Welcome({ name, onDone }: { name: string; onDone(): void }) {
   const dots = Array.from({ length: 18 }, (_, i) => i);
   return (
     <AuthLayout>
-      <button type="button" onClick={onDone} className="relative grid place-items-center outline-none" aria-label="Open the dashboard">
+      <button type="button" onClick={onDone} className="k-ring relative grid place-items-center rounded-full outline-none" aria-label="Open the dashboard">
         {!reduce &&
           dots.map((i) => {
             const a = (i / dots.length) * Math.PI * 2;

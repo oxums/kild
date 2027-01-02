@@ -276,7 +276,7 @@ function NameField({ name, editing, onEditingChange, onSave }: { name: string; e
     );
   else
     field = (
-      <button type="button" title="Rename (the S3 name stays the same)" onClick={() => onEditingChange(true)} className={cn(text, "relative block max-w-full truncate text-left text-fg outline-none")}>
+      <button type="button" title="Rename (the S3 name stays the same)" onClick={() => onEditingChange(true)} className={cn(text, "k-ring relative block max-w-full truncate rounded-xs text-left text-fg outline-none")}>
         {name}
       </button>
     );

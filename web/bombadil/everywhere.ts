@@ -108,8 +108,10 @@ export const focusShows = never("focusShows", (w, last) => {
   const near = [el, el.parentElement, el.parentElement?.parentElement, el.nextElementSibling, el.firstElementChild];
   // A search field over a list that is always open: the row it is on shows it. Where nothing matches, there is no row.
   const list = el.role === "combobox" && w.document.getElementById(el.getAttribute("aria-controls") ?? "");
-  const row = list && (list.querySelector("[aria-selected=true]") ?? !list.querySelector("[role=option]"));
-  if (!row && !near.some(drawn)) say(w, "focusShows", `nothing shows that ${nameOf(el)} has the focus`);
+  const row = list && list.querySelector("[aria-selected=true]");
+  const colours = (x: Element) => [x, x.firstElementChild].map((y) => y && w.getComputedStyle(y).backgroundColor).join(); // some lists mark the row with a layer in it
+  const marks = list && (row ? drawn(row) || colours(row) !== colours(list.querySelector("[role=option]:not([aria-selected=true])") ?? list) : !list.querySelector("[role=option]"));
+  if (!marks && !near.some(drawn)) say(w, "focusShows", `nothing shows that ${nameOf(el)} has the focus`);
   // What fades in gets its time. An unseen field (a colour, a radio) is drawn by what lies around it.
   else if (r.width > 2 && el.tagName !== "INPUT") w.setTimeout(() => w.document.activeElement === el && !visible(el) && say(w, "focusShows", `the focus is on ${nameOf(el)}, which nobody sees`), 400);
 });
@@ -183,7 +185,7 @@ const esc = check(
     const before = owned(w);
     // One Esc may also go back a step, empty the search field or close a hint or a list, but each has to do something.
     // A question that opens over it ("Discard your changes?") is the answer: one more Esc would take that back.
-    const buttons = () => [...top.querySelectorAll("button")].map((b) => b.textContent).join("|");
+    const buttons = () => top.querySelectorAll("button").length;
     const offered = buttons();
     const says = () => d.querySelectorAll("[data-open], [role=listbox], [role=tooltip]").length + (top as HTMLElement).innerText + [...top.querySelectorAll("input, textarea")].map((f) => (f as HTMLInputElement).value).join("|") + (d.activeElement && nameOf(d.activeElement)); // or leads out of a search field
     for (let i = 0, was = ""; i < 4 && top.isConnected && overlays(d).at(-1) === top && was !== (was = says()); i++) {
@@ -192,8 +194,8 @@ const esc = check(
     }
     const diff = changed(before, owned(w));
     if (diff) return `Esc in ${name}: ${diff}`;
-    // A dialog with something that is shown only once asks first: it offers another answer now.
-    if (top.isConnected && top.matches(`${MODAL}, ${MENU}`) && overlays(d).at(-1) === top && buttons() === offered) return `Esc does not close ${name}`;
+    // A dialog with something that is shown only once asks first: it offers one more answer now. "Copied" on a button is none.
+    if (top.isConnected && top.matches(`${MODAL}, ${MENU}`) && overlays(d).at(-1) === top && buttons() <= offered) return `Esc does not close ${name}`;
     if (last && !overlays(d).length && d.activeElement === d.body && from?.isConnected && visible(from) && !from.matches(":disabled")) return `after Esc in ${name} the keyboard is nowhere, it was on ${nameOf(from)}`;
     return null;
   },

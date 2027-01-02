@@ -356,6 +356,7 @@ func (u *Updater) Apply(ctx context.Context, p Plan) (*State, error) {
 		return u.fail(ctx, fsErr("replacing the binary", u.In.Bin, err))
 	}
 	u.save()
+	u.repairUnit(ctx)
 
 	if err := u.verifyNew(ctx, ver); err != nil {
 		return u.rollback(ctx, err)

@@ -2,13 +2,17 @@ package doctor
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/user"
+	"path"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // Checks for the network components (net/bridge, n/caddy), from docs/06
@@ -19,6 +23,16 @@ func runCommand(ctx context.Context, name string, args ...string) (string, error
 	defer cancel()
 	b, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	return string(b), err
+}
+
+// coversProc is whether a service covers parts of /proc in the end: a drop-in of
+// the admin may say no to what the unit says. Nobody to ask: as the unit says.
+func (p *Probe) coversProc(name string) bool {
+	if p.Command == nil {
+		return true
+	}
+	out, err := p.Command(context.Background(), "systemctl", "show", name+".service", "--no-pager", "-p", "ProtectKernelTunables", "-p", "ProtectKernelLogs", "--value")
+	return err != nil || strings.Contains(out, "yes")
 }
 
 func (p *Probe) netChecks(h Host) []Check {
@@ -81,6 +95,20 @@ func (p *Probe) netChecks(h Host) []Check {
 				Fix:     "Add a range no other user has (check /etc/subuid first), then restart Kild. The installer adds one for you.",
 				Command: "sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 " + shellQuote(p.User)})
 		}
+	}
+
+	// An older installer's service, with which no build step starts (D415). An update takes the lines out.
+	units, _ := fs.Glob(p.FS, "etc/kild/instances/*.json")
+	for _, m := range units {
+		name := strings.TrimSuffix(path.Base(m), ".json")
+		file := "etc/systemd/system/" + name + ".service"
+		if _, had := initsys.UncoverProc(p.read(file)); !had || !p.coversProc(name) {
+			continue
+		}
+		add(Check{ID: "host.service_proc", Title: "Build steps", Status: Fail, Value: "cannot run commands",
+			Detail:  "An older installer made the service " + name + " cover parts of /proc, and then the kernel gives a build step no /proc of its own. Every build on this server that runs a command (RUN) fails with error mounting \"proc\". What those lines protect belongs to root, and Kild's server is not root.",
+			Fix:     "Take the two lines out and restart Kild: your services keep running. The next update of Kild does it too.",
+			Command: initsys.UncoverProcCommand("/"+file, name)})
 	}
 
 	// IPv6 forwarding changes how the host treats router advertisements: never set automatically.

@@ -51,9 +51,13 @@ export function useSheetHost() {
   }, []);
 }
 
-/** The page lives in the service's panel, so without one that opens first. */
+/** The page lives in the service's panel, so without one that opens first. Away from the canvas nothing can: kept, it would stand over the next service. */
 export function openDeployment(resourceId: string, deploymentId: string, tab?: SheetTab) {
-  if (!hosts) canvasHandle.get()?.openResource(resourceId, "deployments");
+  if (!hosts) {
+    const canvas = canvasHandle.get();
+    if (!canvas) return;
+    canvas.openResource(resourceId, "deployments");
+  }
   sheet = { resourceId, deploymentId, tab };
   emit();
 }

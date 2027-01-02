@@ -60,8 +60,12 @@ export function CanvasPage() {
     setAppContext({ projectId, envId, selection, tab, view: "canvas" });
   });
 
+  // An open deployment belongs to the service: another one does not take it along.
   const setSearch = (patch: Partial<typeof search>) =>
-    void navigate({ search: (s) => ({ ...s, ...("sel" in patch || "tab" in patch ? { sub: undefined } : {}), ...patch }), replace: true });
+    void navigate({
+      search: (s) => ({ ...s, ...("sel" in patch || "tab" in patch ? { sub: undefined } : {}), ...("sel" in patch && patch.sel !== s.sel ? { dep: undefined, logs: undefined } : {}), ...patch }),
+      replace: true,
+    });
 
   const single = selection.length === 1 ? selection[0] : undefined;
   useState(() => single && search.sub && seedSubTab(single, tab, search.sub, true)); // Back from another page: what this address says

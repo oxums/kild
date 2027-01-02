@@ -4,7 +4,7 @@
 // the previous (or live) deployment. The open deployment, its tab and the log
 // filter are in the URL (?dep=…&logs=…), so a link reopens the same view.
 import { AlertTriangle, ArrowUpRight, Ban, Copy, History, Pause, RotateCcw, RotateCw, Stethoscope, UserCog } from "lucide-react";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getAction, runAction } from "@/actions/registry";
 import { useQuery } from "@tanstack/react-query";
@@ -86,6 +86,9 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const subject = { resourceId: d.resourceId, deploymentId: d.id };
   const [tab, setTab] = useState<LogTab | "diff" | "security" | "maps">(initialTab === "diff-live" ? "diff" : (initialTab ?? "build"));
   const writeUrl = useWriteUrl();
+  useEffect(() => {
+    if (tab !== "build" && tab !== "runtime") writeUrl(d.id, tab); // the logs write theirs with the filter
+  }, [d.id, tab, writeUrl]);
   const scan = useDeploymentScan(d.id, d.environmentId).data;
   const components = useQuery({ queryKey: qk.components, queryFn: () => api.components(), enabled: !!d.containerBackend }).data;
   // A pull already under way (or one that failed) when the sheet opens; live events take over from here.
@@ -285,10 +288,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           aria-label="Deployment logs"
           className={cn("overflow-x-auto overflow-y-hidden [scrollbar-width:none]", found.open > 0 && "mr-12")}
           value={tab}
-          onChange={(t) => {
-            setTab(t);
-            if (t !== "build" && t !== "runtime") writeUrl(d.id, t); // the logs write theirs with the filter
-          }}
+          onChange={setTab}
           items={[
             { value: "build", label: builds(d) ? "Build logs" : "Deploy logs" },
             { value: "runtime", label: "Runtime logs" },
@@ -426,39 +426,57 @@ function DeploymentLogs({ d, tab, onFilter }: { d: Deployment; tab: LogTab; onFi
 
 // ---- URL: ?dep=<deployment>[:runtime|:diff|:security|:maps]&logs=<filter> ----
 
+interface SheetSearch {
+  sel?: string;
+  dep?: string;
+  logs?: string;
+}
+
 function useWriteUrl() {
-  const navigate = useNavigate();
+  const router = useRouter();
+  const search = useSearch({ strict: false }) as SheetSearch;
+  const drawn = useRef(search);
+  useEffect(() => {
+    drawn.current = search;
+  }, [search]);
   return (depId: string, tab: SheetTab, f?: LogFilter) => {
-    if (!getDeploymentSheet()) return; // it is closing: the address may be another page's already
+    if (getDeploymentSheet()?.deploymentId !== depId) return; // it is closing: the address may be another page's already
     const dep = tab === "build" ? depId : `${depId}:${tab}`;
     const logs = f && (isActive(f) || f.only || f.regex || f.caseSensitive) ? encodeFilter(f) : undefined;
-    const cur = new URLSearchParams(window.location.search);
-    if (cur.get("dep") === dep && (cur.get("logs") ?? undefined) === logs) return;
-    void navigate({ to: ".", search: (s: Record<string, unknown>) => ({ ...s, dep, logs }), replace: true });
+    const at = router.latestLocation.search as SheetSearch;
+    if (at.dep === dep && at.logs === logs) return;
+    // Back, Forward or another service, not drawn yet: the address is no longer this sheet's.
+    if (at.sel !== drawn.current.sel || (!at.dep && drawn.current.dep?.split(":")[0] === depId)) return;
+    void router.navigate({ to: ".", search: (s) => ({ ...s, dep, logs }), replace: true });
   };
 }
 
 /** Opens the sheet from the URL on load, clears the URL when it closes, and follows Back and Forward. */
 function useSheetUrl() {
-  const search = useSearch({ strict: false }) as { sel?: string; dep?: string; logs?: string };
-  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as SheetSearch;
+  const router = useRouter();
   const open = useDeploymentSheet();
   const was = useRef<{ open: boolean; dep?: string }>(null);
   useEffect(() => {
+    // The address itself: what is drawn is a step behind it, and a sheet closed within that step would open again.
+    const { sel, dep, logs } = router.latestLocation.search as SheetSearch;
     const before = was.current;
-    was.current = { open: !!open, dep: search.dep };
+    was.current = { open: !!open, dep };
     if (getDeploymentSheet()) { // not open: StrictMode runs this twice before it is drawn
-      if (before?.dep && !search.dep) closeDeployment(); // Back or Forward: the address has none any more
+      if (before?.dep && !dep) closeDeployment(); // Back or Forward: the address has none any more
       return;
     }
     // Closed by hand. An address that had none before, and has one now, is Back or Forward again.
-    if (search.dep && before && (before.open || before.dep === search.dep)) return void navigate({ to: ".", search: (s: Record<string, unknown>) => ({ ...s, dep: undefined, logs: undefined }), replace: true });
-    const rid = search.sel?.split(",")[0];
-    if (!search.dep || !rid) return;
-    const [depId, t] = search.dep.split(":");
+    if (dep && before && (before.open || before.dep === dep)) {
+      was.current = { open: false }; // gone with this, also while it is still drawn: another one may open meanwhile
+      return void router.navigate({ to: ".", search: (s) => ({ ...s, dep: undefined, logs: undefined }), replace: true });
+    }
+    const rid = sel?.split(",")[0];
+    if (!dep || !rid) return;
+    const [depId, t] = dep.split(":");
     if (t === "maps" || t === "diff" || t === "security") return openDeployment(rid, depId!, t);
     const tab: LogTab = t === "runtime" ? "runtime" : "build";
-    if (search.logs) setLogFilter(`${depId}:${tab}`, decodeFilter(search.logs));
+    if (logs) setLogFilter(`${depId}:${tab}`, decodeFilter(logs));
     openDeployment(rid, depId!, tab);
-  }, [open, search.dep, search.logs, search.sel, navigate]);
+  }, [open, search.dep, search.logs, search.sel, router]);
 }

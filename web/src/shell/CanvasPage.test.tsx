@@ -80,6 +80,14 @@ it("shows what the address says, and writes the section of the open resource int
   expect(at.search).toEqual(link);
 });
 
+it("leaves the deployment that is open behind when another resource is opened", async () => {
+  await come({ sel: "a", tab: "deployments", dep: "a-dep", logs: "x" });
+  await act(async () => at.open("a", "metrics"));
+  expect(at.search).toEqual({ sel: "a", tab: "metrics", dep: "a-dep", logs: "x" });
+  await act(async () => at.open("b", "metrics"));
+  expect(at.search).toEqual({ sel: "b", tab: "metrics" });
+});
+
 it("does not ask without end for an environment that fails", async () => {
   let asked = 0;
   setApi({ environmentView: () => (++asked > 9 ? new Promise(() => {}) : Promise.reject(new ApiError(404, "Not found"))) } as unknown as KildApi);

@@ -16,7 +16,7 @@ import { ago } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { useTopic } from "@/live/LiveProvider";
 import { errorText } from "@/panel/ops";
-import { openDeployment, type SheetTab } from "@/panel/panel-store";
+import { getPanel, openDeployment, type SheetTab } from "@/panel/panel-store";
 import { useContextMenu } from "@/ui/context-menu";
 import { copyText } from "./ops";
 import { useSetting } from "@/settings/store";
@@ -117,11 +117,11 @@ function Entry({ a, envId, envName, onOpen }: { a: ActivityItem; envId: string; 
   const otherEnv = a.environmentId && a.environmentId !== envId;
   // shortcut: entries from other environments aren't links; jumping there would need a route change.
   const link = a.deploymentId && a.resourceId && !otherEnv;
-  // The deployment page lives in the service panel: select the service, then open it.
+  // The deployment page lives in the service's panel and ends with it: another service's opens with the address.
   const open = (tab?: SheetTab) => {
     onOpen();
-    void router.navigate({ to: ".", search: (s) => ({ ...s, sel: a.resourceId, sub: undefined }), replace: true });
-    openDeployment(a.resourceId!, a.deploymentId!, tab);
+    if (getPanel()?.resourceId === a.resourceId) openDeployment(a.resourceId!, a.deploymentId!, tab);
+    else void router.navigate({ to: ".", search: (s) => ({ ...s, sel: a.resourceId, sub: undefined, dep: `${a.deploymentId}:${tab ?? "build"}`, logs: undefined }), replace: true });
   };
   const noLink = link ? false : otherEnv ? "It happened in another environment" : "Not about a deployment";
   const menu = useContextMenu(() => [

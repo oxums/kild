@@ -12,7 +12,7 @@ import { ServicePanel } from "@/panel/ServicePanel";
 import { accessMenu } from "./actions";
 import { accessApi } from "./api";
 
-vi.mock("@tanstack/react-router", async (real) => ({ ...(await real<object>()), useNavigate: () => vi.fn(), useSearch: () => ({}) }));
+vi.mock("@tanstack/react-router", async (real) => ({ ...(await real<object>()), useNavigate: () => vi.fn(), useRouter: () => ({ latestLocation: { search: {} }, state: { location: { pathname: "" } }, navigate: vi.fn() }), useSearch: () => ({}) }));
 vi.mock("@/panel/ops", async (real) => ({ ...(await real<object>()), stage: vi.fn(async () => null) }));
 const { stage } = await import("@/panel/ops");
 

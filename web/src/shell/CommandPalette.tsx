@@ -193,7 +193,7 @@ function Palette() {
                     void router.navigate({
                       to: "/p/$projectId/e/$envId",
                       params: { projectId: ctx.projectId!, envId: ctx.envId! },
-                      search: (s) => ({ ...s, sel: r.id, sub: undefined }),
+                      search: (s) => ({ ...s, sel: r.id, sub: undefined, dep: undefined, logs: undefined }),
                     }),
                   )}
                   className={itemCls}

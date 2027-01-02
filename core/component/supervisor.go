@@ -355,20 +355,34 @@ func (in *instance) failed(err error) time.Duration {
 	}
 	in.crashes = append(kept, now)
 	crashes, attempt := len(in.crashes), in.snap.Attempt
+	var waits waitError
+	said := errors.As(err, &waits) && attempt > 0 && in.snap.LastError == err.Error() // a server that never has Docker would get a line every 30 s
 	in.snap.Attempt++
 	loop := crashes > setLoopRestarts.Get(cfg, config.Instance) || in.degraded
 	if loop || isPermanent(err) {
 		in.degraded = true
 	}
 	in.mu.Unlock()
-	in.h.log.Warn("component failed", "instance", in.id, "component", in.def.ID, "err", err)
+	if !said {
+		in.h.log.Warn("component failed", "instance", in.id, "component", in.def.ID, "err", err)
+	}
 
 	st, reason, delay := StateBackoff, err.Error(), time.Duration(0)
 	var unfit unfitError
+	soon := backoff(attempt, setBackoffBase.Get(cfg, config.Instance), setBackoffMax.Get(cfg, config.Instance),
+		setBackoffFactor.Get(cfg, config.Instance), setBackoffJitter.Get(cfg, config.Instance))
 	switch {
 	case isPermanent(err):
 		st, delay = StateDegraded, -1
 		in.hostLog("error", "permanent failure; fix the cause and restart", "err", reason)
+	case errors.As(err, &waits):
+		delay = soon
+		if loop {
+			st = StateDegraded
+		}
+		if !said {
+			in.hostLog("warn", "waiting for what it needs, and looking again at least every "+setBackoffMax.Get(cfg, config.Instance).String(), "err", reason)
+		}
 	case errors.As(err, &unfit), loop:
 		st, delay = StateDegraded, setDegradedRetry.Get(cfg, config.Instance)
 		what := "cannot start here"
@@ -382,8 +396,7 @@ func (in *instance) failed(err error) time.Duration {
 			in.hostLog("error", what+"; retrying slowly", "retryIn", delay.String(), "err", err.Error())
 		}
 	default:
-		delay = backoff(attempt, setBackoffBase.Get(cfg, config.Instance), setBackoffMax.Get(cfg, config.Instance),
-			setBackoffFactor.Get(cfg, config.Instance), setBackoffJitter.Get(cfg, config.Instance))
+		delay = soon
 		in.hostLog("warn", "restarting after backoff", "delay", delay.String(), "attempt", attempt+1, "err", err.Error())
 	}
 	var next *time.Time
@@ -510,6 +523,11 @@ func (in *instance) boot(ctx context.Context) (*proc, error) {
 			var why *connect.Error
 			errors.As(err, &why)
 			return nil, unfitError{errors.New(why.Message())}
+		case connect.CodeUnavailable:
+			var why *connect.Error
+			if errors.As(err, &why) && connect.IsWireError(err) { // its own answer, not a connection that broke
+				return nil, waitError{errors.New(why.Message())}
+			}
 		}
 		return nil, fmt.Errorf("configure: %w", err)
 	}

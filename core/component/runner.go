@@ -435,6 +435,13 @@ type unfitError struct{ error }
 
 func (e unfitError) Unwrap() error { return e.error }
 
+// waitError is something a component needs that is not up yet, such as Docker
+// while the server starts. It may come any moment, so the supervisor keeps
+// asking at the backoff's pace, however often it was told to wait.
+type waitError struct{ error }
+
+func (e waitError) Unwrap() error { return e.error }
+
 func isPermanent(err error) bool {
 	var p permanentError
 	return errors.As(err, &p)

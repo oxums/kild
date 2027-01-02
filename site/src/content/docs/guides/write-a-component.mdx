@@ -545,7 +545,7 @@ The component's page under **Settings › Components** has its log and its last 
 
 | Message | What it means and what to do |
 |---|---|
-| `config rejected: …` | Your `configure` or the schema refused the settings. The text after it is yours. When a component starts, an error of `configure` is shown without these words, and Kild tries again every 5 minutes (`component.supervisor.degraded.retry`): the reason may be something on the server that is put right meanwhile |
+| `config rejected: …` | Your `configure` or the schema refused the settings. The text after it is yours. When a component starts, an error of `configure` is shown without these words, and Kild tries again every 5 minutes (`component.supervisor.degraded.retry`): the reason may be something on the server that is put right meanwhile. In Go, return `connect.NewError(connect.CodeUnavailable, err)` for something that is only not up yet: Kild then tries again within seconds, at the latest after 30 (`component.supervisor.backoff.max`) |
 | `… passes the schema, but does not fit the component's Config type` | Rust: the schema and `Config` differ. Give the field the same name and type in both |
 | `stored config version … is newer than the component's …` | An older version of the component meets settings of a newer one. Install the newer one |
 | `migrate config from version …` | You raised the config version without code that brings old settings along. Write the migration |

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/lu2000luk/kild/core/emulation"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -117,11 +119,32 @@ func archName(a containerv1.Architecture) string {
 	return ""
 }
 
+// notUp is a daemon that gives no answer and may do so in a moment: it starts
+// after Kild, it is restarted, or it is busy.
+type notUp struct {
+	name string
+	error
+}
+
+func (e notUp) Unwrap() error { return e.error }
+
+// silent makes a notUp of err, unless somebody has to change something first.
+func silent(name, ep string, err error) error {
+	var said *apiError
+	switch msg := err.Error(); {
+	case errors.As(err, &said) && said.Status < 500, strings.Contains(msg, "permission denied"), strings.Contains(msg, "certificate"):
+		return err
+	case errors.Is(err, context.DeadlineExceeded) && !strings.Contains(msg, "systemctl"):
+		err = fmt.Errorf("%s did not answer in time. If this stays, look at it on the server: `systemctl status docker` or `systemctl status podman.socket`", ep)
+	}
+	return notUp{name, err}
+}
+
 // probe connects, checks the API version and reads the engine's facts.
 func probe(ctx context.Context, c *Config) (*client, engineInfo, error) {
 	ep, err := resolveEndpoint(c.Endpoint)
 	if err != nil {
-		return nil, engineInfo{}, err
+		return nil, engineInfo{}, notUp{"Docker or Podman", err}
 	}
 	cl, err := newClient(ep, c)
 	if err != nil {
@@ -129,7 +152,7 @@ func probe(ctx context.Context, c *Config) (*client, engineInfo, error) {
 	}
 	var v versionDoc
 	if err := cl.do(ctx, "GET", "!/version", nil, nil, &v); err != nil { // unversioned: works whatever the daemon's range
-		return nil, engineInfo{}, err
+		return nil, engineInfo{}, silent("Docker or Podman", ep, err)
 	}
 	e := engineInfo{Engine: "docker", Version: v.Version, APIVersion: v.APIVersion, MinAPIVersion: v.MinAPIVersion, Endpoint: ep}
 	for _, comp := range v.Components {
@@ -154,7 +177,11 @@ func probe(ctx context.Context, c *Config) (*client, engineInfo, error) {
 	}
 	var in infoDoc
 	if err := cl.do(ctx, "GET", "/info", nil, nil, &in); err != nil {
-		return nil, e, err
+		name := "Docker"
+		if e.Engine == "podman" {
+			name = "Podman"
+		}
+		return nil, e, silent(name, ep, err)
 	}
 	e.Arch, e.Kernel, e.OS, e.CgroupVersion, e.CgroupDriver = ociArchName(in.Architecture), in.KernelVersion, in.OperatingSystem, in.CgroupVersion, in.CgroupDriver
 	e.NCPU, e.MemTotal = uint32(max(in.NCPU, 0)), uint64(max(in.MemTotal, 0)) //nolint:gosec // non-negative, fits
@@ -259,9 +286,17 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 	if started {
 		return nil // settings apply on the next start (LiveReload is off)
 	}
-	pctx, cancel := context.WithTimeout(ctx, time.Duration(c.ConnectTimeoutMs+c.RequestTimeoutMs)*time.Millisecond)
+	limit := time.Duration(c.ConnectTimeoutMs+c.RequestTimeoutMs) * time.Millisecond
+	if end, ok := ctx.Deadline(); ok {
+		limit = min(limit, time.Until(end)*4/5) // or the host gives up first and never hears what this waits for
+	}
+	pctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cl, e, err := probe(pctx, c)
+	var down notUp
+	if errors.As(err, &down) {
+		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("waiting for %s: %w", down.name, err))
+	}
 	if err != nil {
 		return err
 	}

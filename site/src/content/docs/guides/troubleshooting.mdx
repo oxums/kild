@@ -206,6 +206,8 @@ sudo systemctl enable --now containerd
 sudo systemctl restart kild-agent
 ```
 
+After a restart of the server, the component's page can say **waiting for containerd** (or Docker, or Podman) for a moment, with the time of the next try. Kild asks again within seconds, at the latest every 30 (`component.supervisor.backoff.max`), so there is nothing to do. If it stays, the message names the command that shows why.
+
 containerd somewhere other than `/run/containerd/containerd.sock`? Set `agent.containerd.address` in `/etc/kild/agent.yaml`.
 
 ### An image has no build for this server's processor

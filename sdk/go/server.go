@@ -211,6 +211,10 @@ func (c *componentService) Configure(ctx context.Context, req *connect.Request[c
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(formatErrors(d.Errors)))
 	}
 	if err := c.s.plugin.Configure(ctx, req.Msg.Config); err != nil {
+		var down *connect.Error
+		if errors.As(err, &down) && down.Code() == connect.CodeUnavailable {
+			return nil, down // what it needs is not up yet: the host asks again within seconds
+		}
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	if c.s.plugin.CheckOnConfigure && c.s.plugin.Test != nil {

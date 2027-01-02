@@ -35,7 +35,7 @@ var (
 	setLoopWindow = config.NewDuration("component.supervisor.crashloop.window", 2*time.Minute, config.UnitOf("ms"), config.Range(1000, 86_400_000),
 		config.Desc("Crash loop: window", "The window crashes are counted in."))
 	setDegradedRetry = config.NewDuration("component.supervisor.degraded.retry", 5*time.Minute, config.UnitOf("ms"), config.Range(0, 86_400_000),
-		config.Desc("Degraded retry", "How often a Degraded instance is tried again. 0 waits for a manual restart."))
+		config.Desc("Degraded retry", "How often a Degraded instance is tried again. 0 waits for a manual restart. One that only waits for something that is not up yet, such as Docker while the server starts, is tried again sooner: at the latest after the longest restart delay."))
 
 	setDrainTimeout = config.NewDuration("component.drain.timeout", 5*time.Second, config.UnitOf("ms"), config.Range(0, 600_000),
 		config.Desc("Drain timeout", "How long a stopping component may finish in-flight calls before it is asked to exit."))

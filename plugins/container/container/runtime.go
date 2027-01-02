@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
 	apievents "github.com/containerd/containerd/api/events"
 	"github.com/containerd/containerd/api/services/tasks/v1"
 	"github.com/containerd/containerd/api/types/task"
@@ -65,7 +66,10 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 		if cl != nil {
 			_ = cl.Close()
 		}
-		return explainConnect(c.ContainerdAddress, err)
+		if err = explainConnect(c.ContainerdAddress, err); strings.Contains(err.Error(), "permission denied") {
+			return err
+		}
+		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("waiting for containerd: %w", err))
 	}
 	ids, err := loadIDs(filepath.Join(b.env.StateDir, "idmap.json"), c.IDBase, c.IDRanges)
 	if err != nil {

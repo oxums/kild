@@ -135,7 +135,13 @@ function ConfirmDialog({ p, open }: { p: Pending; open: boolean }) {
           }}
           className="flex flex-col gap-3"
         >
-          {p.body && <div className="text-pretty whitespace-pre-line text-fg-muted">{settingNode(p.body)}</div>}
+          {p.body && (
+            // Who follows a link in the text has left the question: it does not stay open over the next page.
+            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the link is what is clicked, and Enter on it is a click
+            <div onClick={(e) => (e.target as Element).closest("a[href]:not([target=_blank])") && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) && done(false)} className="text-pretty whitespace-pre-line text-fg-muted">
+              {settingNode(p.body)}
+            </div>
+          )}
           {typed && <TypedName name={p.typeToConfirm!} value={text} onChange={setText} shake={shake} ref={inputRef} />}
         </form>
       )}

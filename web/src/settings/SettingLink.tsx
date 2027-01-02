@@ -5,9 +5,9 @@
 // "Copy Setting ID", "Copy Setting URL"). SettingText finds keys in any text
 // (server errors, hints, doctor fixes) by matching the loaded setting
 // definitions, never by guessing from the shape alone.
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { Copy, Link2, RotateCcw, SlidersHorizontal } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { writeClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { confirm } from "@/ui/confirm";
@@ -49,10 +49,10 @@ export function SettingLink({ k, scope, className }: { k: string; scope?: string
   const value = r?.value !== undefined ? r.value : def?.default;
   const source = sourceOf(r);
   const href = settingPath(k, scope);
-  const navigate = useNavigate();
+  const link = useRef<HTMLAnchorElement>(null);
   const overridden = r?.source === "override" && r.ref && !r.locked ? (r.ref as ScopeRef) : undefined;
   const menu = useContextMenu(() => [
-    { kind: "item", label: "Open setting", icon: SlidersHorizontal, onSelect: () => void navigate({ to: "/settings", search: scope ? { scope } : {}, hash: k }) },
+    { kind: "item", label: "Open setting", icon: SlidersHorizontal, onSelect: () => link.current?.click() }, // the same way, so that a question with the link in it goes too
     { kind: "separator" },
     { kind: "item", label: "Copy key", icon: Copy, onSelect: () => void copy(k, "key") },
     { kind: "item", label: "Copy link", icon: Link2, onSelect: () => void copy(location.origin + href, "link") },
@@ -81,6 +81,7 @@ export function SettingLink({ k, scope, className }: { k: string; scope?: string
       }
     >
       <Link
+        ref={link}
         to="/settings"
         search={scope ? { scope } : {}}
         hash={k}

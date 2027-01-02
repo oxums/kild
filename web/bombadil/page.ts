@@ -94,7 +94,10 @@ export function seen(w: Win): Seen {
     scrolls = [...scrolls.filter((x) => at - x.at < 5000), { by: top - (tops.get(box) ?? 0), in: box, at }];
     tops.set(box, top);
   }, true);
+  const began = w.performance.now();
+  const scrolled = (el: Element | null): number => (el ? el.scrollTop + scrolled(el.parentElement) : 0);
   const tookBack = (el: Element, by: number, from: number) => {
+    if (from < began) return by > 0 && scrolled(el) >= by - 4; // before anybody listened: it began at the top
     const then = scrolls.find((x) => x.at > from && x.at < from + 1000 && x.in.contains(el));
     return !!then && then.by * by > 0 && Math.abs(then.by) >= Math.abs(by) - 4; // what was above the view is cut off: it came less far
   };

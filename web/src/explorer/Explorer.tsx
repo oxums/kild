@@ -497,7 +497,10 @@ export function Explorer({
                 )}
               </>
             ) : (
-              <span>{res.isFetching ? "Running…" : " "}</span>
+              <span>
+                {res.isFetching ? "Running…" : " "}
+                {res.isLoading && <Hold />}
+              </span>
             )}
           </p>
         )}

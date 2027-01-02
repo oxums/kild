@@ -16,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -44,6 +45,8 @@ type SandboxCreate struct {
 	Mounts         []Mount `json:"-"` // volumes it mounts, leased to ID by the caller
 	PauseOnTimeout bool    `json:"-"` // its timeout pauses it whatever sandbox.timeout_action says (deleted only when it cannot pause)
 	OnlyCopy       bool    `json:"-"` // somebody's files are in it and nowhere else: no timeout and no retention deletes it
+	// GPU is one that it gets for itself. The caller found out that it may (gpu.allowed).
+	GPU gpu.Request `json:"-"`
 	// EgressAllow limits what it reaches to these names and ranges, inside the
 	// project's own egress policy (coding tasks, D354); nil: only the project's.
 	EgressAllow []string `json:"-"`
@@ -78,7 +81,7 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 	if id == "" {
 		id = domain.NewID("sandbox")
 	}
-	rec := &record{WorkspaceID: env.WorkspaceID, Mounts: req.Mounts, PauseOnTimeout: req.PauseOnTimeout, OnlyCopy: req.OnlyCopy, EgressAllow: req.EgressAllow, Sandbox: Sandbox{ID: id, EnvironmentID: env.ID, ProjectID: env.ProjectID, Name: req.Name,
+	rec := &record{WorkspaceID: env.WorkspaceID, Mounts: req.Mounts, PauseOnTimeout: req.PauseOnTimeout, OnlyCopy: req.OnlyCopy, GPU: req.GPU, EgressAllow: req.EgressAllow, Sandbox: Sandbox{ID: id, EnvironmentID: env.ID, ProjectID: env.ProjectID, Name: req.Name,
 		Image: strings.TrimSpace(req.Image), CPU: req.CPU, MemoryBytes: req.MemoryBytes, Network: req.Network, Metadata: req.Metadata, State: StateCreating,
 		DeleteOnTimeout: req.DeleteOnTimeout, SnapshotBeforeDelete: req.SnapshotBeforeDelete, RunForever: req.RunForever,
 		Message: "Starting", CreatedBy: actor, CreatedAt: now}}
@@ -145,7 +148,7 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 	if err != nil {
 		return nil, err
 	}
-	rec.CanCheckpoint = m.checkpoints(ctx, rec.Backend)
+	rec.CanCheckpoint = m.checkpoints(ctx, rec.Backend) && rec.GPU.Count == 0
 	if req.ID == "" {
 		if m.claim(ctx, rec); req.Name == "" {
 			rec.Name = rec.ID[len(rec.ID)-6:]
@@ -376,6 +379,9 @@ func (m *Manager) spec(rec *record, image string, join *containerv1.NetworkJoin)
 			rec.Command = []string{"/bin/sh", "-c", cmd}
 		}
 	}
+	if q := rec.GPU; q.Count > 0 {
+		spec.Resources.Gpus, spec.Resources.GpuRequest = uint32(q.Count), &containerv1.GpuRequest{Vendor: q.Vendor, Model: q.Model} //nolint:gosec // one
+	}
 	if len(rec.Command) > 0 {
 		spec.Process = &containerv1.Process{Command: rec.Command}
 	}
@@ -435,6 +441,8 @@ func (m *Manager) pause(ctx context.Context, rec *record) error {
 		return nil
 	case rec.State != StateRunning && !again:
 		return problem(409, "conflict", "Only a running sandbox can pause", "It is "+rec.State+".")
+	case rec.GPU.Count > 0:
+		return problem(409, "unsupported", "A sandbox with a GPU cannot pause", "What is in the GPU's memory cannot be saved. Delete the sandbox instead: what is on its volumes stays.")
 	}
 	if caps, known := m.capabilities(ctx, rec.Backend); !again && !canCheckpoint(caps) {
 		if !known { // no answer is not a no: callers delete what cannot be saved

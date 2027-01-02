@@ -47,6 +47,7 @@ type fakeBoxes struct {
 	createErr func(req sandbox.SandboxCreate) error
 	failStart string // a started sandbox fails with this message
 	resumeErr error
+	noPause   bool              // what runs cannot be saved, as with a GPU
 	files     map[string]string // cat: path → content
 	cloned    bool              // the volume holds a checkout
 	exit      map[string]int32  // a command containing the key exits with the code
@@ -79,7 +80,7 @@ func (f *fakeBoxes) Create(_ context.Context, _ sandbox.Env, _ string, req sandb
 	if req.Snapshot != "" {
 		img = "image-of-" + req.Snapshot
 	}
-	sb := &sandbox.Sandbox{ID: req.ID, Image: img, State: sandbox.StateRunning, CanCheckpoint: true, Metadata: req.Metadata, FromSnapshot: req.Snapshot,
+	sb := &sandbox.Sandbox{ID: req.ID, Image: img, State: sandbox.StateRunning, CanCheckpoint: !f.noPause, Metadata: req.Metadata, FromSnapshot: req.Snapshot,
 		Timer: &sandbox.Timer{State: sandbox.TimerTicking}, TimeoutAt: time.Now().Add(time.Hour)}
 	if f.failStart != "" {
 		sb.State, sb.Message = sandbox.StateFailed, f.failStart
@@ -120,6 +121,9 @@ func (f *fakeBoxes) Pause(_ context.Context, id string) (*sandbox.Sandbox, error
 	sb := f.boxes[id]
 	if sb == nil {
 		return nil, notFound(id)
+	}
+	if f.noPause {
+		return nil, &Problem{Status: 409, Code: "unsupported", Title: "It cannot pause"}
 	}
 	sb.State = sandbox.StatePaused
 	return sb, nil

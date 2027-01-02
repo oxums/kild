@@ -674,6 +674,9 @@ func (x *devRun) fromPrebuild(pb *Prebuild) (bool, error) {
 	cfg := *pb.Config
 	r.Config = &cfg
 	x.sizes()
+	if cfg.GPU != "" {
+		x.logf("Note: it has no GPU, since it started from a prebuild. Rebuild it to get one.")
+	}
 	cred, err := x.d.credential(x.ctx, r.Source, r.Repository)
 	if err != nil {
 		return false, err

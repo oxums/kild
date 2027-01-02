@@ -172,7 +172,7 @@ func (m *Manager) reapNode(ctx context.Context, node string, recs []*record) {
 			if rec.PauseOnTimeout {
 				action = "pause"
 			}
-			if action == "pause" && (rec.State != StateRunning || !m.checkpoints(ctx, rec.Backend)) {
+			if action == "pause" && (rec.State != StateRunning || rec.GPU.Count > 0 || !m.checkpoints(ctx, rec.Backend)) {
 				action = "delete" // nothing to save, or a backend that cannot
 			}
 			if action == "delete" && rec.OnlyCopy && rec.State == StateRunning {

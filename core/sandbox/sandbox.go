@@ -32,6 +32,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/doctor"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/store"
@@ -228,6 +229,8 @@ type record struct {
 	Mounts         []Mount `json:"mounts,omitempty"`
 	PauseOnTimeout bool    `json:"pauseOnTimeout,omitempty"`
 	OnlyCopy       bool    `json:"onlyCopy,omitempty"`
+	// GPU is what it asks its machine for.
+	GPU gpu.Request `json:"gpu,omitzero"`
 	// EgressAllow is its own allow-list (SandboxCreate); it holds again after every resume.
 	EgressAllow []string `json:"egressAllow,omitzero"` // empty: nothing; absent: no list of its own
 	// EgressGrants are hosts that a person allowed it while it ran (SetGrants).
@@ -532,7 +535,7 @@ func (m *Manager) save(ctx context.Context, rec *record) error {
 	rec.Pull = nil
 	m.show(rec, m.o.Now())
 	if caps, ok := m.capabilities(ctx, rec.Backend); ok { // unknown: what was saved before still holds
-		rec.CanCheckpoint = canCheckpoint(caps)
+		rec.CanCheckpoint = canCheckpoint(caps) && rec.GPU.Count == 0
 	}
 	m.refreshPorts(rec)
 	err := m.st.Tx(ctx, func(tx store.Tx) error {

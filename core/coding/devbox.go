@@ -45,6 +45,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/flags"
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
 	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
@@ -182,6 +183,7 @@ type Devbox struct {
 	CPU           float64       `json:"cpu"`
 	MemoryBytes   int64         `json:"memoryBytes"`
 	DiskBytes     int64         `json:"diskBytes" doc:"Its volume's size."`
+	GPU           bool          `json:"gpu,omitempty" doc:"Its sandbox has a GPU for itself (hostRequirements.gpu), until it stops."`
 	Network       string        `json:"network" enum:"isolated,private" doc:"private: attached to the environment's private network."`
 	Service       string        `json:"service,omitempty" doc:"The service whose variables it has (attached)."`
 	VolumeDriver  string        `json:"volumeDriver,omitempty" doc:"Empty: no volume driver, so its files live only in its sandbox."`
@@ -219,6 +221,8 @@ type devRecord struct {
 	Profile   []string `json:"profile,omitempty"` // export lines: features' containerEnv, remoteEnv
 	Vars      bool     `json:"vars,omitempty"`    // the service's variables go into its sandbox
 	BootKey   string   `json:"bootKey,omitempty"` // what its sandbox was started with (bootKey)
+	// Card is what its sandbox asks the machine for, when it has a GPU.
+	Card gpu.Request `json:"card,omitzero"`
 
 	EditorToken string `json:"editorToken,omitempty"`
 	// The sizes its owner chose: hostRequirements does not change them.
@@ -238,9 +242,12 @@ func (r *devRecord) source() string {
 }
 
 // bootKey sums what a sandbox is started with: a different one needs a new sandbox.
-func bootKey(image string, dc *Devcontainer, cpu float64, mem int64) string {
+func bootKey(image string, dc *Devcontainer, cpu float64, mem int64, gpu bool) string {
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%s\n%g\n%d\n", image, cpu, mem)
+	if gpu {
+		h.Write([]byte("gpu\n"))
+	}
 	if dc != nil {
 		env, _ := json.Marshal(dc.ContainerEnv) // map keys are sorted
 		mounts, _ := json.Marshal(dc.Mounts)
@@ -311,6 +318,9 @@ type Devboxes struct {
 	// BackendFits says why a dev box cannot run on the backend the settings name on
 	// the server's own machine. driver has its files; "" for one not made yet.
 	BackendFits func(ctx context.Context, env sandbox.Env, driver string) error
+	// GPU is the one that a dev box on node can have now, or why it cannot (devbox_gpu.go).
+	// box: its sandbox, if it has one. had: it is counted as having a GPU already.
+	GPU func(ctx context.Context, env DevEnv, node, box string, had bool) (gpu.Request, error)
 	// NodeImage is an image as a node asks for it, or says why the node cannot get it now.
 	NodeImage func(id, image string) (string, error)
 	// Build builds a Dockerfile and answers the image; nil: Dockerfiles are refused with the fix.
@@ -951,6 +961,11 @@ func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebu
 	if err := d.takes(ctx, env, r, image); err != nil { // before its old sandbox goes
 		return err
 	}
+	if pb == nil {
+		d.giveGPU(ctx, env, r, r.Config, save) // without one it starts too, and readConfig says why
+	} else {
+		r.GPU, r.Card = false, gpu.Request{}
+	}
 	if r.SandboxID != "" {
 		if err := d.Boxes.Delete(ctx, r.SandboxID); err != nil && !isNotFound(err) {
 			return err
@@ -1003,7 +1018,7 @@ func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebu
 	}
 	idle := int(SetDevIdle.Get(d.Config, chain) / time.Second)
 	req := sandbox.SandboxCreate{ID: sbID, Name: "devbox-" + r.ID[len(r.ID)-6:], Image: image, CPU: r.CPU, MemoryBytes: r.MemoryBytes, Network: r.Network,
-		TimeoutSeconds: idle, Env: envVars, Mounts: mounts, PauseOnTimeout: true, OnlyCopy: len(mounts) == 0, Node: r.sandboxNode(),
+		TimeoutSeconds: idle, Env: envVars, Mounts: mounts, PauseOnTimeout: true, OnlyCopy: len(mounts) == 0, Node: r.sandboxNode(), GPU: r.Card,
 		Metadata: map[string]string{MetaDevbox: r.ID, MetaDevboxOwner: r.OwnerID}}
 	if pb != nil {
 		req.Snapshot, req.Image = pb.SnapshotID, ""
@@ -1025,7 +1040,7 @@ func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebu
 	if r.Prebuild == "" {
 		cfg = r.Config
 	}
-	r.BootKey = bootKey(firstNonEmpty(image, sb.Image), cfg, r.CPU, r.MemoryBytes)
+	r.BootKey = bootKey(firstNonEmpty(image, sb.Image), cfg, r.CPU, r.MemoryBytes, r.GPU)
 	return nil
 }
 
@@ -1248,7 +1263,7 @@ func (d *Devboxes) stopSandbox(ctx context.Context, r *devRecord) error {
 		return err
 	}
 	if sb == nil {
-		r.SandboxID = ""
+		r.SandboxID, r.GPU = "", false
 		return nil
 	}
 	switch sb.State {
@@ -1272,7 +1287,7 @@ func (d *Devboxes) stopSandbox(ctx context.Context, r *devRecord) error {
 	if err := d.Boxes.Delete(ctx, r.SandboxID); err != nil && !isNotFound(err) {
 		return err
 	}
-	r.SandboxID = ""
+	r.SandboxID, r.GPU = "", false
 	return nil
 }
 
@@ -1325,6 +1340,7 @@ func (d *Devboxes) Start(ctx context.Context, env DevEnv, id string) (*Devbox, e
 	d.quota.Lock()
 	err = d.checkQuota(ctx, env, r.OwnerID, r.ID, 0, false)
 	if err == nil {
+		r.GPU = r.hasGPU()
 		r.State, r.Step, r.Message, r.Notice = DevStarting, "", "Resuming.", ""
 		err = d.save(ctx, r)
 	}
@@ -1352,6 +1368,7 @@ func (d *Devboxes) Rebuild(ctx context.Context, env DevEnv, id string) (*Devbox,
 		err = d.checkQuota(ctx, env, r.OwnerID, r.ID, 0, false)
 	}
 	if err == nil {
+		r.GPU = r.hasGPU()
 		r.State, r.Step, r.Message, r.Notice, r.Log, r.Prebuild = DevCreating, "", "Rebuilding: starting a new sandbox.", "", nil, ""
 		err = d.save(ctx, r)
 	}

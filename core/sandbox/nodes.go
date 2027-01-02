@@ -134,6 +134,14 @@ func (m *Manager) OwnBackend(ctx context.Context, env Env) (string, error) {
 	return m.backend(ctx, env)
 }
 
+// BackendOn is what a sandbox of env runs on there. node "": the server's own machine.
+func (m *Manager) BackendOn(ctx context.Context, env Env, node string) (string, error) {
+	if node != "" {
+		return deploy.AgentID(node, nodeBackend), nil
+	}
+	return m.backend(ctx, env)
+}
+
 // NodeUse says why nothing can start on a node now. fresh: something new,
 // rather than something saved there.
 func (m *Manager) NodeUse(id string, fresh bool) error {

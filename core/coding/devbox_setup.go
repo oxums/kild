@@ -289,7 +289,7 @@ func (x *devRun) all(pb *Prebuild, notice string) error {
 	if err := x.d.waitRunning(x.ctx, r.SandboxID); err != nil {
 		err = fmt.Errorf("its sandbox did not start: %w", err)
 		def := SetDevImage.Get(x.d.Config, x.env.chain())
-		if r.Image == def && r.Prebuild == "" || x.ctx.Err() != nil {
+		if r.Image == def && r.Prebuild == "" && !r.GPU || x.ctx.Err() != nil { // somebody else may have been quicker with the GPU
 			return err
 		}
 		// Its image is gone or wrong, or its prebuild does not start any more: the
@@ -455,6 +455,12 @@ func (x *devRun) readConfig() error {
 		}
 	}
 	x.sizes()
+	if why := x.d.giveGPU(x.ctx, x.env, r, dc, x.save); why != "" {
+		if dc.GPU == gpuRequired {
+			return fmt.Errorf("%s asks for a GPU (hostRequirements.gpu), and there is none for this dev box: %s. Rebuild it once that changed. If it can do without, write \"optional\" there", p, strings.TrimSuffix(why, "."))
+		}
+		x.logf("Note: it has no GPU: %s. Rebuild it to try again.", strings.TrimSuffix(why, "."))
+	}
 	return nil
 }
 
@@ -539,7 +545,7 @@ func (x *devRun) image() error {
 	if want == "" {
 		want = r.Image
 	}
-	if bootKey(want, dc, r.CPU, r.MemoryBytes) == r.BootKey {
+	if bootKey(want, dc, r.CPU, r.MemoryBytes, r.GPU) == r.BootKey {
 		return nil
 	}
 	if err := x.step(DevCreating, "image", "Starting it on "+want+"."); err != nil {
@@ -551,7 +557,7 @@ func (x *devRun) image() error {
 		return nil
 	}
 	err = fmt.Errorf("it did not start on %s: %w", want, err)
-	if r.SandboxID == was || want == def || x.persist != nil || x.ctx.Err() != nil || errors.Is(err, errStale) {
+	if r.SandboxID == was || want == def && !r.GPU || x.persist != nil || x.ctx.Err() != nil || errors.Is(err, errStale) {
 		return err
 	}
 	// Without a sandbox nobody could correct the file, or reach what is on the volume.

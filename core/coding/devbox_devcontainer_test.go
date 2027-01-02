@@ -119,10 +119,10 @@ func TestDevcontainerParse(t *testing.T) {
 		if !reflect.DeepEqual(dc.Mounts, []DevMount{{Source: "gocache", Target: "/home/vscode/.cache"}, {Source: "npm", Target: "/npm"}}) {
 			t.Fatalf("mounts: %+v", dc.Mounts)
 		}
-		if dc.CPUs != 4 || dc.MemoryBytes != 8<<30 || dc.StorageBytes != 32<<30 {
+		if dc.CPUs != 4 || dc.MemoryBytes != 8<<30 || dc.StorageBytes != 32<<30 || dc.GPU != gpuOptional {
 			t.Fatalf("hostRequirements: %v %v %v", dc.CPUs, dc.MemoryBytes, dc.StorageBytes)
 		}
-		if !reflect.DeepEqual(dc.Extensions, []string{"golang.go"}) || len(dc.Notes) != 3 {
+		if !reflect.DeepEqual(dc.Extensions, []string{"golang.go"}) || len(dc.Notes) != 2 {
 			t.Fatalf("customizations and notes: %v %v", dc.Extensions, dc.Notes)
 		}
 	})
@@ -149,7 +149,7 @@ func TestDevcontainerParse(t *testing.T) {
 	})
 
 	t.Run("unsupported properties are refused together", func(t *testing.T) {
-		ce := parseErr(t, `{"image": "x", "privileged": true, "runArgs": ["--net=host"], "dockerComposeFile": "c.yml", "madeUp": 1, "forwardPorts": ["db:5432"], "mounts": ["source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"], "hostRequirements": {"gpu": true}}`)
+		ce := parseErr(t, `{"image": "x", "privileged": true, "runArgs": ["--net=host"], "dockerComposeFile": "c.yml", "madeUp": 1, "forwardPorts": ["db:5432"], "mounts": ["source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"], "hostRequirements": {"gpu": "maybe"}}`)
 		for _, want := range []string{"privileged:", "runArgs:", "dockerComposeFile:", "madeUp: not part of what Kild supports", "forwardPorts db:5432", "only type=volume", "hostRequirements.gpu", "Supported: image"} {
 			if !strings.Contains(ce.Msg, want) {
 				t.Errorf("missing %q in %s", want, ce.Msg)

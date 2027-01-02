@@ -48,6 +48,7 @@ type Dim string
 const (
 	CPU           Dim = "cpu"            // vCPU, sum of limit × replicas
 	Memory        Dim = "memory"         // bytes, sum of limit × replicas
+	GPUs          Dim = "gpus"           // whole cards, sum of config.gpu.count × replicas (D381)
 	Replicas      Dim = "replicas"       // running replicas
 	Services      Dim = "services"       // services, functions, cron jobs, databases, sandboxes
 	Volumes       Dim = "volumes"        // volume count
@@ -57,7 +58,7 @@ const (
 )
 
 // Dims lists every dimension in display order.
-var Dims = []Dim{CPU, Memory, Replicas, Services, Volumes, VolumeBytes, BucketBytes, DatabaseBytes}
+var Dims = []Dim{CPU, Memory, GPUs, Replicas, Services, Volumes, VolumeBytes, BucketBytes, DatabaseBytes}
 
 type dimInfo struct {
 	title, unit string
@@ -68,7 +69,7 @@ var dims = map[Dim]*dimInfo{}
 
 func init() {
 	meta := map[Dim][2]string{
-		CPU: {"CPU", "vCPU"}, Memory: {"Memory", "bytes"}, Replicas: {"Replicas", ""}, Services: {"Services", ""},
+		CPU: {"CPU", "vCPU"}, Memory: {"Memory", "bytes"}, GPUs: {"GPUs", ""}, Replicas: {"Replicas", ""}, Services: {"Services", ""},
 		Volumes: {"Volumes", ""}, VolumeBytes: {"Volume storage", "bytes"}, BucketBytes: {"Bucket storage", "bytes"},
 		DatabaseBytes: {"Database storage", "bytes"},
 	}
@@ -76,13 +77,21 @@ func init() {
 		m := meta[d]
 		info := &dimInfo{title: m[0], unit: m[1]}
 		info.ws = config.NewFloat("quota.workspace."+string(d), 0,
-			config.Desc(m[0]+" per workspace", "The most "+strings.ToLower(m[0])+" all projects of a workspace may use together. 0: unlimited. Set it per workspace, or here as the default for every workspace."),
+			config.Desc(m[0]+" per workspace", "The most "+inText(m[0])+" all projects of a workspace may use together. 0: unlimited. Set it per workspace, or here as the default for every workspace."),
 			config.UnitOf(m[1]), config.Range(0, math.MaxFloat64), config.In(config.ScopeInstance, config.ScopeWorkspace), config.GroupOf("quota.workspace"))
 		info.prj = config.NewFloat("quota.project."+string(d), 0,
-			config.Desc(m[0]+" per project", "The most "+strings.ToLower(m[0])+" all environments of a project may use together. 0: unlimited. Set it per project, per workspace (for its projects), or here for every project."),
+			config.Desc(m[0]+" per project", "The most "+inText(m[0])+" all environments of a project may use together. 0: unlimited. Set it per project, per workspace (for its projects), or here for every project."),
 			config.UnitOf(m[1]), config.Range(0, math.MaxFloat64), config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject), config.GroupOf("quota.project"))
 		dims[d] = info
 	}
+}
+
+// inText is a dimension's title inside of a sentence.
+func inText(title string) string {
+	if title[:2] == strings.ToUpper(title[:2]) { // CPU, GPUs
+		return title
+	}
+	return strings.ToLower(title)
 }
 
 var (
@@ -123,7 +132,7 @@ type Error struct {
 
 func (e *Error) Error() string {
 	what := dims[e.Dim].title
-	s := fmt.Sprintf("%s quota exceeded: this %s may use %s of %s and uses %s", what, e.Level, format(e.Dim, e.Limit), strings.ToLower(what), format(e.Dim, e.Used))
+	s := fmt.Sprintf("%s quota exceeded: this %s may use %s of %s and uses %s", what, e.Level, format(e.Dim, e.Limit), inText(what), format(e.Dim, e.Used))
 	if e.Adding > 0 {
 		s += fmt.Sprintf("; this change adds %s", format(e.Dim, e.Adding))
 	}
@@ -152,7 +161,11 @@ func format(d Dim, v float64) string {
 }
 
 // Checker reads limits from the config resolver.
-type Checker struct{ cfg *config.Resolver }
+type Checker struct {
+	cfg *config.Resolver
+	// GPUs counts the GPUs in projects that are no service's (those of dev boxes), by project.
+	GPUs func(ctx context.Context, ops store.Ops, projects []string) (map[string]float64, error)
+}
 
 func New(cfg *config.Resolver) *Checker { return &Checker{cfg: cfg} }
 
@@ -207,7 +220,10 @@ type resConfig struct {
 		CPULimit    float64 `json:"cpuLimit"`
 		MemoryLimit float64 `json:"memoryLimit"`
 		SizeBytes   float64 `json:"sizeBytes"`
-		Placement   struct {
+		GPU         struct {
+			Count float64 `json:"count"`
+		} `json:"gpu"`
+		Placement struct {
 			Regions map[string]float64 `json:"regions"` // counts instead of replicas (D356)
 		} `json:"placement"`
 	} `json:"config"`
@@ -246,6 +262,9 @@ func (c *Checker) ResourceUsage(s Scope, doc *domain.Document, r *domain.Resourc
 			mem = setUnsetMemory.Get(c.cfg, chain)
 		}
 		u[Services], u[Replicas], u[CPU], u[Memory] = 1, n, cpu*n, mem*n
+		if r.Kind == domain.KindService {
+			u[GPUs] = max(0, rc.Config.GPU.Count) * n
+		}
 		if r.Kind == domain.KindVM { // its disk, like a volume's size
 			u[VolumeBytes] = cmp.Or(rc.Config.SizeBytes, 20<<30) // vmSchema's default
 		}
@@ -357,6 +376,16 @@ func (c *Checker) Measure(ctx context.Context, ops store.Ops, workspaceID string
 		for d, v := range u {
 			pu.Usage[d] += v
 			rep.Usage[d] += v
+		}
+	}
+	if c.GPUs != nil {
+		more, err := c.GPUs(ctx, ops, ids)
+		if err != nil {
+			return nil, err
+		}
+		for id, n := range more {
+			rep.Projects[id].Usage[GPUs] += n
+			rep.Usage[GPUs] += n
 		}
 	}
 	return rep, nil

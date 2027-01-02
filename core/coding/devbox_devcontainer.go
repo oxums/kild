@@ -112,6 +112,7 @@ type Devcontainer struct {
 	CPUs            float64           `json:"cpus,omitempty" doc:"hostRequirements.cpus."`
 	MemoryBytes     int64             `json:"memoryBytes,omitempty" doc:"hostRequirements.memory."`
 	StorageBytes    int64             `json:"storageBytes,omitempty" doc:"hostRequirements.storage."`
+	GPU             string            `json:"gpu,omitempty" enum:"required,optional" doc:"hostRequirements.gpu: a dev box without one does not do, or does."`
 	Extensions      []string          `json:"extensions,omitempty" doc:"customizations.vscode.extensions: installed in the browser editor."`
 	Notes           []string          `json:"notes,omitempty" doc:"Properties accepted that change nothing here, and why."`
 	// The features' own lifecycle commands, in install order (they run before devcontainer.json's).
@@ -579,16 +580,20 @@ func (dc *Devcontainer) host(raw json.RawMessage) (bad []string) {
 		}
 	}
 	switch g := h.GPU.(type) {
-	case nil, bool:
-		if g == true {
-			bad = append(bad, "hostRequirements.gpu: dev boxes have no GPU")
+	case nil:
+	case bool:
+		if g {
+			dc.GPU = gpuRequired
 		}
-	case string:
-		if g == "optional" {
-			dc.Notes = append(dc.Notes, "hostRequirements.gpu optional: dev boxes have no GPU")
-		}
+	case map[string]any:
+		dc.GPU = gpuRequired
+		dc.Notes = append(dc.Notes, "hostRequirements.gpu: it gets one GPU, whatever cores and memory say")
 	default:
-		bad = append(bad, "hostRequirements.gpu: dev boxes have no GPU")
+		if g != gpuOptional {
+			bad = append(bad, fmt.Sprintf("hostRequirements.gpu %v: write true, false or \"optional\"", g))
+			break
+		}
+		dc.GPU = gpuOptional
 	}
 	return bad
 }

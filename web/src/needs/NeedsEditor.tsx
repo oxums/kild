@@ -42,10 +42,13 @@ export interface NeedsEditorProps {
   options?: readonly (keyof NeedOptions)[];
   /** Earlier steps by name, where there are some. */
   steps?: readonly string[];
+  /** Part of a longer form: nodes are only named once something is asked for, and which is the best is not said, as others decide that. */
+  quiet?: boolean;
   disabled?: boolean;
 }
 
-export function NeedsEditor({ value, onChange, scope = {}, wishes = true, options = ["default", "resourcesFreeType", "significant"], steps, disabled }: NeedsEditorProps) {
+export function NeedsEditor({ value, onChange, scope = {}, wishes = true, options = ["default", "resourcesFreeType", "significant"], steps, quiet, disabled }: NeedsEditorProps) {
+  const spring = useSpring("snappy");
   const known = useKnown(scope.environment);
   const add = useNewNeeds(known, steps);
   const required = value.required ?? [];
@@ -93,7 +96,17 @@ export function NeedsEditor({ value, onChange, scope = {}, wishes = true, option
         />
       )}
       {options.length > 0 && <Options value={value.preferOptions ?? {}} onChange={(o) => set({ preferOptions: tidy(o) })} which={options} steps={!!steps} disabled={disabled} />}
-      <FitLine needs={value} scope={scope} rows={known.count} />
+      {quiet ? (
+        <AnimatePresence initial={false}>
+          {required.length > 0 && (
+            <motion.div key="fit" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+              <FitLine needs={value} scope={scope} rows={known.count} quiet />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      ) : (
+        <FitLine needs={value} scope={scope} rows={known.count} />
+      )}
     </div>
   );
 }

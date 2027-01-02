@@ -28,8 +28,8 @@ function title(m: NodeMatch) {
   return m.state === "later" ? "No node fits now" : "No node can ever fit";
 }
 
-/** rows: how many nodes there are, while nothing else says it. */
-export function FitLine({ needs, scope, rows = 1 }: { needs: Needs; scope: Scope; rows?: number }) {
+/** rows: how many nodes there are, while nothing else says it. quiet: which one is the best is not said. */
+export function FitLine({ needs, scope, rows = 1, quiet }: { needs: Needs; scope: Scope; rows?: number; quiet?: boolean }) {
   const q = useMatch(needs, scope);
   const spring = useSpring("snappy");
   const reduce = useReduce();
@@ -42,7 +42,7 @@ export function FitLine({ needs, scope, rows = 1 }: { needs: Needs; scope: Scope
   return (
     <>
       {/* In sight while the rows above are worked on, however long they are. */}
-      <div className="sticky bottom-0 z-10 -mx-1 -mb-2 flex min-h-8 items-center gap-2 bg-[var(--needs-bg,var(--color-surface))] px-1" aria-busy={!m && !wrong}>
+      <div className={cn("flex min-h-8 items-center gap-2", !quiet && "sticky bottom-0 z-10 -mx-1 -mb-2 bg-[var(--needs-bg,var(--color-surface))] px-1")} aria-busy={!m && !wrong}>
           <output className={cn("min-w-0 flex-1 text-xs font-medium text-pretty tabular", wrong ? "text-danger" : m && !m.fit ? "text-warning" : "text-fg")}>
             {wrong ? <SettingText text={wrong} /> : m ? title(m) : <Skeleton className="h-3.5 w-36" />}
           </output>
@@ -63,7 +63,7 @@ export function FitLine({ needs, scope, rows = 1 }: { needs: Needs; scope: Scope
                   <motion.li key={p.id} layout={reduce ? false : "position"} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={spring} className="flex min-h-6 items-start gap-2 py-0.5 text-xs leading-5">
                     <s.Icon size={13} aria-label={s.word} className={cn("mt-1 shrink-0", s.tone)} strokeWidth={2.4} />
                     <span className="w-24 shrink-0 truncate text-fg" title={p.name}>{p.name}</span>
-                    <span className="min-w-0 flex-1 text-pretty break-words text-fg-subtle">{p.reason}</span>
+                    <span className="min-w-0 flex-1 text-pretty break-words text-fg-subtle">{quiet && p.state === "fits" ? "" : p.reason}</span>
                   </motion.li>
                 );
               })}

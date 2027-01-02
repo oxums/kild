@@ -3,6 +3,8 @@
 # Prints one line per part, name=true or name=false, for $GITHUB_OUTPUT.
 #
 #   sh scripts/ci-changes.sh <commit>     compare with that commit
+#   sh scripts/ci-changes.sh --branch     compare with where this branch left master, and test only the Go packages it
+#                                         changed (gopackages): the run on master tests those that use them
 #   sh scripts/ci-changes.sh              everything
 #   sh scripts/ci-changes.sh --self-test
 set -eu
@@ -45,6 +47,16 @@ decide() {
 	done
 }
 
+# files on stdin: the folders with Go packages to test, or "all" when a change reaches every package
+go_folders() {
+	files=$(cat)
+	if printf '%s\n' "$files" | grep -qE '^go\.(mod|sum)$|^mise\.toml$|^\.github/workflows/ci\.yml$'; then echo all; return; fi
+	{
+		printf '%s\n' "$files" | grep -E '^(core|cmd|plugins|test|sdk/go)/.*/' | sed 's|/[^/]*$||; s|/testdata\(/.*\)*$||' || true
+		if printf '%s\n' "$files" | grep -qE '^(plugins|sdk/go)/'; then echo test/conformance; fi
+	} | sort -u | xargs
+}
+
 if [ "${1:-}" = --self-test ]; then
 	t() { # files, the parts they start
 		got=$(printf '%b' "$1" | decide | sed -n 's/=true$//p' | xargs)
@@ -77,11 +89,19 @@ if [ "${1:-}" = --self-test ]; then
 	t 'core/toolcache/env.go\n' 'go toolcaches'
 	t 'core/toolcache/folders/table.go\n' 'go root toolcaches'
 	[ "$(decide all </dev/null | grep -c '=false')" = 0 ] || { echo "ci-changes: 'all' leaves something out" >&2; exit 1; }
+	got=$(printf 'docs/a.md\ncore/tcphttp/a.go\ncore/tcphttp/testdata/b/c.txt\nplugins/kv/redis/r.go\n' | go_folders)
+	[ "$got" = "core/tcphttp plugins/kv/redis test/conformance" ] || { echo "ci-changes: the Go folders are '$got'" >&2; exit 1; }
 	echo "ci-changes: ok"
 	exit 0
 fi
 
 base=${1:-}
+if [ "$base" = --branch ]; then
+	base=$(git merge-base origin/master HEAD)
+	echo "gopackages=$(git diff --name-only --no-renames "$base" HEAD | go_folders)"
+else
+	echo "gopackages=all"
+fi
 if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
 	echo "ci-changes: no commit to compare with, so everything runs" >&2
 	decide all </dev/null

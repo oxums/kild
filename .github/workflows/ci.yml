@@ -4,6 +4,8 @@
 # A push tests what changed since the last green run on master (scripts/ci-changes.sh), on Linux amd64. Everything,
 # with Windows, arm64 and riscv64 as well, runs once a week and by hand, for example before a release:
 #   gh workflow run ci.yml -f full=true
+# A branch tests only what it changed since it left master, and only the Go packages with a change:
+#   gh workflow run ci.yml --ref <branch>
 #
 # Repository variables (Settings → Secrets and variables → Actions → Variables):
 #   KILD_BUF_BREAKING_ENFORCE  "true" makes `buf breaking` fail the build. Unset while
@@ -19,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       full:
-        description: Test everything, not only what changed since the last green run on master
+        description: Test everything, also on Windows and arm64. For a release, not for one change
         type: boolean
         default: false
 
@@ -49,6 +51,7 @@ jobs:
     outputs:
       full: ${{ steps.parts.outputs.full }}
       go: ${{ steps.parts.outputs.go }}
+      gopackages: ${{ steps.parts.outputs.gopackages }}
       windows: ${{ steps.parts.outputs.windows }}
       web: ${{ steps.parts.outputs.web }}
       kildtcp: ${{ steps.parts.outputs.kildtcp }}
@@ -85,7 +88,9 @@ jobs:
         run: |
           sh scripts/ci-changes.sh --self-test
           base=
-          if [ "$FULL" != true ]; then
+          if [ "$FULL" != true ] && [ "$GITHUB_REF" != refs/heads/master ]; then
+            base=--branch
+          elif [ "$FULL" != true ]; then
             base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
           fi
           sh scripts/ci-changes.sh "$base" | tee -a "$GITHUB_OUTPUT"
@@ -139,12 +144,22 @@ jobs:
           PACKAGES: ${{ matrix.packages }}
           BUT: ${{ matrix.but || '^$' }}
           ARGS: ${{ matrix.args }}
+          FOLDERS: ${{ needs.changes.outputs.gopackages }}
           CGO_ENABLED: ${{ runner.os == 'Linux' && '1' || '' }}
           RACE: ${{ runner.os == 'Linux' && '-race' || '' }} # it needs cgo, which Windows runners lack a compiler for
         # `just test-race` and `just test-go`, without just: on Windows it and go are .cmd files in front of the programs,
         # and those cut a command line off after 8191 characters, in the middle of the list of packages.
         run: |
           packages=$(go list ./... | grep -E "$PACKAGES" | grep -vE "$BUT")
+          if [ "$FOLDERS" != all ]; then # a file in a folder without a package belongs to the one above
+            want=
+            for f in $FOLDERS; do
+              while [ "$f" != . ] && ! ls "$f"/*.go >/dev/null 2>&1; do f=$(dirname "$f"); done
+              want="$want|$f"
+            done
+            packages=$(printf '%s\n' $packages | grep -E "^[^/]+/[^/]+/[^/]+/(${want#|})$" || true)
+            [ -n "$packages" ] || { echo "No package of this part changed."; exit 0; }
+          fi
           "$(mise which go)" test $RACE -timeout 20m $ARGS $packages
       - name: Lint
         if: matrix.part == 'lint' # lint results do not depend on the OS; vet still compiles Windows code above

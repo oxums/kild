@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"connectrpc.com/connect"
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/oxums/kild/core/audit"
@@ -15,6 +16,7 @@ import (
 	"github.com/oxums/kild/core/domain"
 	"github.com/oxums/kild/core/reglogin"
 	"github.com/oxums/kild/core/store"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
 )
 
 func (s *Server) registerProjects() {
@@ -244,6 +246,16 @@ func (s *Server) registerProjects() {
 			if err := s.regs.Forget(ctx, reglogin.Place{Scope: "project", ID: pr.ID}); err != nil { // unreadable already: their key went with the project
 				s.log.Warn("the registry logins of a deleted project stay behind", "project", pr.ID, "err", err)
 			}
+			// Nothing else would: the scheduled prune goes through the projects there are.
+			ctx = context.WithoutCancel(ctx)
+			s.wg.Go(func() {
+				for _, x := range s.savedCaches(ctx, func(ctx context.Context, c cacheClient) error {
+					_, err := c.c.Purge(ctx, connect.NewRequest(&buildcachev1.PurgeRequest{Scope: &buildcachev1.Scope{WorkspaceId: pr.WorkspaceID, ProjectId: pr.ID}}))
+					return err
+				}) {
+					s.log.Warn("the build cache of a deleted project stays behind", "project", pr.ID, "err", x)
+				}
+			})
 			return nil, nil
 		})
 

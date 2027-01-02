@@ -135,9 +135,9 @@ func (t *try) image(ctx context.Context, send func(*builderv1.BuildResponse) err
 		for _, r := range s.Exports {
 			o.Repo, o.Tag, _ = strings.Cut(r.Attrs["ref"], ":")
 		}
-		if cache, err = reg.CacheGrant(read, o, grant); err != nil {
-			grant.Drop()
-			return nil, connect.NewError(connect.CodeInternal, err)
+		if cache, err = reg.CacheGrant(read, o, grant); err != nil { // no reason to build nothing
+			say("Note: this build neither gets nor sends the build cache that the machines share: " + err.Error())
+			cache, req.Remote.Shared = nil, nil
 		}
 	}
 	m.mu.Lock()
@@ -183,6 +183,8 @@ func (t *try) image(ctx context.Context, send func(*builderv1.BuildResponse) err
 			say("Note: the other machines do not get the build cache of this build: " + shown(err.Error()) + ". The image is fine")
 		case kept:
 			say("The other machines have the build cache of this build now")
+		default: // BuildKit ended its upload, or the agent knows nothing of it
+			say("Note: " + t.place.Name + " sent no build cache, so the other machines do not get that of this build. The image is fine. If this stays so, update its agent: kild nodes update " + t.place.Name)
 		}
 	}
 	sent, _ := grant.Progress()
@@ -287,7 +289,7 @@ func (t *try) request(ctx context.Context) (*builderv1.BuildRequest, build.Limit
 		r.Folders = f
 	}
 	var shared *buildcachev1.CacheDescriptors
-	if j.Share && !j.Untrusted && (!cache.GetDisabled() || cache.GetOwnKey() != "") { // the code of a fork writes nothing that others build with
+	if j.Share && !j.Untrusted { // the code of a fork writes nothing that others build with
 		if s := build.SharedCache(cache, cfg); len(s.Imports)+len(s.Exports) > 0 {
 			shared = s
 		}

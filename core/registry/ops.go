@@ -471,6 +471,11 @@ func (r *Registry) GC(ctx context.Context) (freed int64, removed int, err error)
 // protect returns true for, and everything those reference (platform manifests,
 // referrers such as signatures). Every other manifest is deleted with its tags;
 // GC then frees the blobs. It returns how many manifests were deleted.
+//
+// A build cache that lost its tag to a newer one, or was cleared, does not count
+// as one of them: nobody finds it any more. It stays while a build may still read
+// it, which is for registry.gc.grace after the last one came, or longer for
+// builds on other machines.
 func (r *Registry) Retain(ctx context.Context, repo string, keep int, protect func(digest string) bool) (int, error) {
 	r.content.RLock()
 	defer r.content.RUnlock()
@@ -532,8 +537,18 @@ func (r *Registry) Retain(ctx context.Context, repo string, keep int, protect fu
 			}
 		}
 	}
+	tags, err := r.readTags(repo)
+	if err != nil {
+		return 0, err
+	}
+	named := map[string]bool{}
+	for _, dg := range tags {
+		named[strings.TrimPrefix(dg, "sha256:")] = true
+	}
+	quiet := len(top) > 0 && top[0].t.Before(r.grantedSince(time.Now().Add(-setGCGrace.Get(r.cfg, config.Instance))))
 	for i, v := range top {
-		if i < keep {
+		lost := quiet && !named[v.hx] && v.m.Config != nil && v.m.Config.MediaType == cacheConfig
+		if i < keep && !lost {
 			mark(v.hx)
 		}
 	}

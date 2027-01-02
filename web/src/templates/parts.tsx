@@ -119,12 +119,12 @@ export function DropText({
   );
 }
 
-/** "Import .env…" in a toolbar: opens the import dialog for a service (or the shared variables). */
-export function ImportEnvButton({ envId, resourceId, label = "Import .env…" }: { envId: string; resourceId?: string; label?: string }) {
+/** "Import .env" in a toolbar (its @container): opens the import dialog for a service (or the shared variables). Only its icon where that is narrow. */
+export function ImportEnvButton({ envId, resourceId }: { envId: string; resourceId?: string }) {
   return (
     <Tip content="Paste or drop a .env file: preview, seal secrets, import">
-      <Button size="sm" variant="ghost" icon={FileInput} onClick={() => openEnvImport({ envId, resourceId })}>
-        {label}
+      <Button size="md" variant="outline" icon={FileInput} aria-label="Import .env" className="@max-[30rem]:w-8 @max-[30rem]:px-0" onClick={() => openEnvImport({ envId, resourceId })}>
+        <span className="@max-[30rem]:hidden">Import .env</span>
       </Button>
     </Tip>
   );

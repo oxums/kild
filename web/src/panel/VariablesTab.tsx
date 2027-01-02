@@ -21,7 +21,7 @@ import { Input, SearchInput } from "@/ui/input";
 import { Kbd } from "@/ui/kbd";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
-import { Tip } from "@/ui/tooltip";
+import { Tip, Truncated } from "@/ui/tooltip";
 import { diffVars, nameProblem, parseDotenv, stagedValue, toDotenv } from "./dotenv";
 import { copy, discard, errorText, focusOnMount, stage } from "./ops";
 import { clearVariableFilter, useOnSignal, variableFilter } from "./panel-store";
@@ -134,25 +134,28 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- a context menu; every entry is also a button
     <div className="flex flex-col gap-3" onContextMenu={(e) => openVariablesMenu(e, resource.id, () => (setMode("table"), setPrefill(undefined), setAdding(true)))}>
-      <div className="flex h-8 items-center gap-2">
-        <Segmented
-          size="sm"
-          aria-label="Editor"
-          value={mode}
-          onChange={setMode}
-          items={[
-            { value: "table", label: "Table" },
-            { value: "raw", label: "Raw editor" },
-          ]}
-        />
-        <span className="flex-1" />
-        {mode === "table" && (rows.length >= SEARCH_FROM || q) && <SearchInput value={q} onChange={setQ} placeholder="Filter" className="w-36" />}
-        {mode === "table" && <ImportEnvButton envId={envId} resourceId={resource.id} />}
-        {mode === "table" && (
-          <Button size="sm" variant="secondary" icon={Plus} onClick={() => (setPrefill(undefined), setAdding(true))} disabled={adding}>
-            New variable
-          </Button>
-        )}
+      <div className="@container">
+        <div className="flex h-8 items-center gap-2">
+          <Segmented
+            aria-label="Editor"
+            value={mode}
+            onChange={setMode}
+            items={[
+              { value: "table", label: "Table" },
+              { value: "raw", label: "Raw editor" },
+            ]}
+          />
+          {/* The filter takes what is left, so its coming and going moves nothing. */}
+          <div className="min-w-0 flex-1">{mode === "table" && (rows.length >= SEARCH_FROM || q) && <SearchInput value={q} onChange={setQ} placeholder="Filter" />}</div>
+          {mode === "table" && <ImportEnvButton envId={envId} resourceId={resource.id} />}
+          {mode === "table" && (
+            <Button size="md" variant="secondary" icon={Plus} aria-label="New variable" onClick={() => (setPrefill(undefined), setAdding(true))} disabled={adding}>
+              <span>
+                New<span className="@max-[32rem]:hidden"> variable</span>
+              </span>
+            </Button>
+          )}
+        </div>
       </div>
 
       <AnimatePresence initial={false}>{suggested.length > 0 && <Suggestions key="suggest" items={suggested} onConnect={(c) => (setMode("table"), setPrefill({ name: c.name, value: c.value }), setAdding(true))} />}</AnimatePresence>
@@ -709,10 +712,10 @@ function ReadOnlyRow({ v, kind, envId, resourceId }: { v: Variable; kind: "platf
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; Reference is a button
     <li onContextMenu={menu} className="group/row flex min-h-10 items-center gap-3 rounded-sm px-2.5 py-1 hover:bg-tint/[0.04]">
       <div className="w-[38%] min-w-0">
-        <div className="truncate font-mono text-xs text-fg-muted">{v.name}</div>
-        {help && <div className="truncate text-[10px] leading-3.5 text-fg-subtle">{help}</div>}
+        <Truncated as="div" className="font-mono text-xs text-fg-muted">{v.name}</Truncated>
+        {help && <Truncated as="div" className="text-[10px] leading-3.5 text-fg-subtle">{help}</Truncated>}
       </div>
-      <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg-subtle" title={v.sealed ? undefined : v.value}>
+      <Truncated className="min-w-0 flex-1 font-mono text-xs text-fg-subtle">
         {v.sealed ? (
           <span className="inline-flex items-center gap-1.5">
             •••
@@ -723,11 +726,8 @@ function ReadOnlyRow({ v, kind, envId, resourceId }: { v: Variable; kind: "platf
         ) : (
           v.value
         )}
-      </span>
+      </Truncated>
       {v.sealed && kind === "shared" && <AgeBadge owner="shared" name={v.name} />}
-      <Tip content={why}>
-        <span className="rounded-full bg-tint/[0.06] px-1.5 text-[10px] leading-4 text-fg-subtle">{kind === "shared" ? "shared" : "Kild"}</span>
-      </Tip>
       <Button size="xs" variant="ghost" icon={Asterisk} onClick={() => copy(`\${{ ${v.name} }}`, "reference")}>
         Reference
       </Button>

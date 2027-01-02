@@ -269,7 +269,9 @@ function ResourceCharts({
   const { series } = useMetricSeries(r.id, range);
   const key = `page-${envId}`;
   const mine = chartsOf(r);
-  const on = mine.filter((c) => charts.includes(c.id));
+  const chosen = mine.filter((c) => charts.includes(c.id));
+  const on = chosen.length ? chosen : mine; // only GPU was chosen, and it has none any more
+  const shown = on.map((c) => c.id);
   // Three fit beside each other. Four take the whole width, and two rows where that is narrow.
   const wide = on.length > 3;
   const grid = cn("grid gap-3", wide && "grid-cols-2 xl:grid-cols-4");
@@ -282,10 +284,10 @@ function ResourceCharts({
         kind: "item",
         label: c.label,
         icon: c.icon,
-        checked: charts.includes(c.id),
+        checked: shown.includes(c.id),
         // an empty card says nothing: keep one chart
-        disabled: on.length === 1 && charts.includes(c.id) ? "A card shows at least one chart" : false,
-        onSelect: () => onCharts(mine.map((x) => x.id).filter((id) => toggle(charts, c.id).includes(id))),
+        disabled: on.length === 1 && shown.includes(c.id) ? "A card shows at least one chart" : false,
+        onSelect: () => onCharts(mine.map((x) => x.id).filter((id) => toggle(shown, c.id).includes(id))),
       }),
     ),
     { kind: "separator" },
@@ -314,10 +316,10 @@ function ResourceCharts({
       {series ? (
         // keyed by style: a new style settles in with a spring; the card keeps its height
         <motion.div key={style} initial={reduce ? false : { opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className={grid} style={cols}>
-          {charts.includes("cpu") && <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={key} compact style={style} menu={chart("CPU", chartQueries(r.id).cpu)} />}
-          {charts.includes("mem") && <TimeChart title="Memory" {...memoryChart(series)} height={height} syncKey={key} compact style={style} menu={chart("Memory", swaps(series) ? chartQueries(r.id).memoryAndSwap : chartQueries(r.id).memory)} />}
-          {charts.includes("net") && <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={key} compact style={style} menu={chart("Network", chartQueries(r.id).network)} />}
-          {on.some((c) => c.id === "gpu") && <TimeChart title="GPU" data={[series.t, series.gpu ?? series.t.map(() => 0)] as uPlot.AlignedData} series={gpuSeries} height={height} syncKey={key} compact style={style} menu={chart("GPU", chartQueries(r.id).gpu)} />}
+          {shown.includes("cpu") && <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={key} compact style={style} menu={chart("CPU", chartQueries(r.id).cpu)} />}
+          {shown.includes("mem") && <TimeChart title="Memory" {...memoryChart(series)} height={height} syncKey={key} compact style={style} menu={chart("Memory", swaps(series) ? chartQueries(r.id).memoryAndSwap : chartQueries(r.id).memory)} />}
+          {shown.includes("net") && <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={key} compact style={style} menu={chart("Network", chartQueries(r.id).network)} />}
+          {shown.includes("gpu") && <TimeChart title="GPU" data={[series.t, series.gpu ?? series.t.map(() => 0)] as uPlot.AlignedData} series={gpuSeries} height={height} syncKey={key} compact style={style} menu={chart("GPU", chartQueries(r.id).gpu)} />}
         </motion.div>
       ) : (
         <div className={grid} style={{ ...cols, gridAutoRows: height + 24 }}>

@@ -42,6 +42,8 @@ export interface AIProvider {
   available: boolean;
   /** Why it can't answer, and the fix. */
   problem?: string;
+  /** A test wakes it up: only when somebody asks. */
+  testWakes?: boolean;
   defaultModel?: string;
   models: AIModel[];
   /** The models came from the provider's API (else the configured or built-in list). */

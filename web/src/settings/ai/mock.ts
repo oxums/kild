@@ -207,6 +207,7 @@ export function mockAiApi(): AiApi {
       baseUrl: c.config.baseUrl as string | undefined,
       available: !problem,
       problem,
+      testWakes: own || undefined,
       defaultModel,
       models: models.map((x) => ({ ...x, default: x.id === defaultModel })),
       // Live once it answered; the built-in list while it is off.

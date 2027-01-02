@@ -47,6 +47,7 @@ type AIProvider struct {
 	BaseURL       string      `json:"baseUrl,omitempty" doc:"Its API URL (admins only)."`
 	Available     bool        `json:"available" doc:"It can answer now."`
 	Problem       string      `json:"problem,omitempty" doc:"Why it can't answer, and the fix."`
+	TestWakes     bool        `json:"testWakes,omitempty" doc:"A test wakes it up and keeps it awake, so test it only when somebody asks."`
 	DefaultModel  string      `json:"defaultModel,omitempty"`
 	Models        []AIModel   `json:"models"`
 	ModelsLive    bool        `json:"modelsLive" doc:"The models came from the provider's API, not the configured or built-in list."`
@@ -132,7 +133,7 @@ func (s *Server) aiProvider(ctx context.Context, snap component.Snapshot, rec *d
 	_, v.Type, _ = strings.Cut(snap.Component, "/")
 	v.DisplayName = v.Type
 	if rec != nil {
-		v.IsDefault, v.CustomIcon = rec.IsDefault, rec.Icon
+		v.IsDefault, v.CustomIcon, v.TestWakes = rec.IsDefault, rec.Icon, ofService(rec.Config)
 	}
 	if info, err := s.host.Describe(ctx, snap.Component); err == nil { // cached after the first call
 		v.DisplayName, v.Icon = info.DisplayName, info.Icon

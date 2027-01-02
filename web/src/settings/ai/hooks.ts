@@ -62,7 +62,7 @@ export function putProvider(qc: QueryClient, p: AIProvider) {
 export function useHealth(p: AIProvider, ready: boolean) {
   const qc = useQueryClient();
   const interval = useSetting("ui.ai.health_interval");
-  const auto = interval > 0 && p.enabled;
+  const auto = interval > 0 && p.enabled && !p.testWakes;
   const q = useQuery<AITestResult>({
     queryKey: aiKeys.health(p.id),
     queryFn: () => aiApi.test(p.id),

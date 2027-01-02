@@ -172,7 +172,7 @@ export function cardNote(volumes: readonly VolumePlace[], replicas: readonly Rep
   const first = lost[0];
   if (first) return { kind: "waits", label: "Waiting", tip: `${first.nodeName} does not answer, and ${names(lost.filter((v) => v.node === first.node).map((v) => v.name))} is on it. Open it for what to do.` };
   if (replicas.length > 0 && replicas.every((r) => r.state === "unreachable")) return { kind: "waits", label: "Waiting", tip: `${dotsText(replicas)}. Open it for what happens next.` };
-  if (replicas.length > 0 && replicas.every((r) => r.state === "waiting")) return { kind: "waits", held: true, label: forGpu(replicas[0]!.reason) ? WAITS_FOR_GPU : "Waits for a node", tip: replicas[0]!.looked.length > 1 ? firstSentence(replicas[0]!.reason) : replicas[0]!.reason };
+  if (replicas.length > 0 && replicas.every((r) => r.state === "waiting") && forGpu(replicas[0]!.reason)) return { kind: "waits", held: true, label: WAITS_FOR_GPU, tip: replicas[0]!.looked.length > 1 ? firstSentence(replicas[0]!.reason) : replicas[0]!.reason };
   return undefined;
 }
 

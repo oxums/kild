@@ -132,7 +132,7 @@ vLLM and llama.cpp answer once the model is downloaded and loaded. That can take
 
 Right-click the service and choose **Use as Kild's assistant…**. The button is in its **Settings** too. Kild fills in the provider, tests it and picks a model. This needs no domain: Kild finds the service by itself, also after it moved, and wakes it when it sleeps. Only admins can do this.
 
-While **Settings › AI** is open, Kild tests each provider every minute (`ui.ai.health_interval`). This wakes the service too, and keeps it awake.
+**Settings › AI** tests the other providers every minute, but not this one: a test would wake the service and keep it awake. **Test connection** in its menu does it when you ask.
 
 <Aside type="caution">
 Whoever can change that service can read what people ask the assistant, and answer in its place.

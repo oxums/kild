@@ -12,6 +12,7 @@
 //   (what, why, fix) only appears when something is wrong.
 // Health: each provider is tested in turn (staggered: the next starts when the
 // previous settles), then again every ui.ai.health_interval while the tab is visible.
+// Not one that a test would wake up: that is only tested when somebody asks.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -269,10 +270,10 @@ function ProviderRow({
   // The next provider's first test starts once this one's settled (or it is off).
   const settledOnce = useRef(false);
   useEffect(() => {
-    if (settledOnce.current || !(h.isFetched || !p.enabled)) return;
+    if (settledOnce.current || !(h.isFetched || !p.enabled || p.testWakes)) return;
     settledOnce.current = true;
     onSettled(p.id);
-  }, [h.isFetched, p.enabled, onSettled, p.id]);
+  }, [h.isFetched, p.enabled, p.testWakes, onSettled, p.id]);
   const test = async () => {
     setFlash(null);
     const r = await h.refetch();
@@ -292,7 +293,9 @@ function ProviderRow({
     : result
       ? `${result.ok ? "Answered" : "Failed"} ${new Date(h.dataUpdatedAt).toLocaleTimeString()}${result.ok ? ` in ${result.latencyMs} ms` : ""}`
       : p.available
-        ? "Answering (not tested from here yet)"
+        ? p.testWakes
+          ? "Not tested by itself: a test would wake it up"
+          : "Answering (not tested from here yet)"
         : "Not answering";
   const host = hostOf(p.baseUrl);
   return (

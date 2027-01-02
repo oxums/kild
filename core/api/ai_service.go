@@ -72,6 +72,14 @@ func (l *serviceLinks) pass(target string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// ofService: the provider with these settings asks a service of this Kild.
+func ofService(cfg json.RawMessage) bool {
+	var c struct {
+		BaseURL string `json:"baseUrl"`
+	}
+	return json.Unmarshal(cfg, &c) == nil && strings.HasPrefix(c.BaseURL, serviceScheme+"://")
+}
+
 // given replaces a provider's kild:// API URL by one that its plugin can open.
 func (l *serviceLinks) given(component string, cfg json.RawMessage) json.RawMessage {
 	var c struct {

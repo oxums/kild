@@ -1,8 +1,12 @@
-# Kild Workflows in Python
+# kild-workflows
 
-What a workflow is, its two rules, failures, undo and new versions are in the [README](../README.md) for all languages. This is how it is written in Python 3.10 and newer. It needs nothing but the standard library.
+Functions that go on where they were: after a crash, after a deploy, after a week of waiting. [Kild](https://github.com/oxums/kild) stores the result of each step and calls your app again when there is something to do. Standard library only, Python 3.10 or newer.
 
-It is not on PyPI yet. It is one file: copy [`kild_workflows/__init__.py`](kild_workflows/__init__.py) into your app as `kild_workflows.py`. The button **kild_workflows.py** on the empty **Workflows** page of Kild saves the one that fits your Kild.
+```sh
+pip install kild-workflows
+```
+
+What a workflow is, its two rules, failures, undo and new versions are in the [README for all languages](https://github.com/oxums/kild/tree/master/sdk/workflows#readme). This is how it is written in Python.
 
 ```python
 from kild_workflows import serve, workflow
@@ -45,7 +49,7 @@ Every other request goes on to your app. Put it around the whole app, before any
 
 - **gunicorn:** its default worker does one request at a time and is killed after 30 seconds, also in the middle of a step. Use `--worker-class gthread --threads 16`, or uvicorn's worker for ASGI.
 - **uvloop** (`uvicorn[standard]` uses it on Linux) does not show what is about to run. With 16 tasks or more inside each other, add `--loop asyncio`, or the order of the steps may differ from one time to the next.
-- **Several processes:** a step that is asked for again after a lost answer may come to another process and run a second time there. That is the second of the [two rules](../README.md#the-two-rules): use its `key`.
+- **Several processes:** a step that is asked for again after a lost answer may come to another process and run a second time there. That is the second of the [two rules](https://github.com/oxums/kild/tree/master/sdk/workflows#the-two-rules): use its `key`.
 
 ## Steps
 

@@ -6,7 +6,7 @@ project_name: kild
 
 git:
   # Releases of Kild's parts, which are no versions of Kild. Patterns work here: git describe reads them.
-  ignore_tags: ["*-v*"]
+  ignore_tags: ["*-v*", "sdk/*"]
 
 before:
   hooks:

@@ -19,7 +19,8 @@
  * once. So whatever is not the same every time (the clock, chance, a database, a request) belongs into a step, and
  * a step may run a second time if its answer gets lost: give its `key` to services that know idempotency keys.
  *
- * Zero dependencies. It runs on Node 20+, Bun, Deno and Workers. The protocol is in ../../PROTOCOL.md.
+ * Zero dependencies. It runs on Node 20+, Bun, Deno and Workers. The protocol:
+ * https://github.com/oxums/kild/blob/master/sdk/workflows/PROTOCOL.md
  */
 
 export const VERSION = "0.1.0";

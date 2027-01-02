@@ -8,6 +8,11 @@ out="$(cd "$1" && pwd)"
 only="${2:-npm pypi crates}"
 cd "$(dirname "$0")/.."
 
+same_version() { # <version of the package> <file>: the workflows packages tell Kild their own version
+  grep -qF "VERSION = \"$1\"" "$2" ||
+    { echo "VERSION in sdk/$2 is not $1, the version of its package. Make them the same." >&2; exit 1; }
+}
+
 npm_packages() {
   (cd ts && bun install --frozen-lockfile)
   local tsc="$PWD/ts/node_modules/.bin/tsc" dir stage types
@@ -28,17 +33,16 @@ npm_packages() {
       "$dir/package.json" >"$stage/package.json"
     (cd "$stage" && npm pkg delete scripts devDependencies && npm pack --silent --pack-destination "$out/npm")
   done
-  # It tells Kild its own version.
-  grep -q "VERSION = \"$(node -p 'require("./workflows/ts/package.json").version')\"" workflows/ts/src/index.ts ||
-    { echo "VERSION in sdk/workflows/ts/src/index.ts is not the version in its package.json. Make them the same." >&2; exit 1; }
+  same_version "$(node -p 'require("./workflows/ts/package.json").version')" workflows/ts/src/index.ts
 }
 
 pypi_packages() {
   local dir
-  for dir in kv/python queue/python python; do
+  for dir in kv/python queue/python workflows/python python; do
     uv build "$dir" --out-dir "$out/pypi" --build-constraints publish/build.txt --require-hashes
   done
   rm -f "$out/pypi/.gitignore"
+  same_version "$(sed -n 's/^version = "\(.*\)"/\1/p' workflows/python/pyproject.toml)" workflows/python/kild_workflows/__init__.py
 }
 
 crates_packages() { # try-crates.sh compiles it: no code of others runs beside finished packages

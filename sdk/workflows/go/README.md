@@ -1,10 +1,14 @@
 # Kild Workflows in Go
 
-What a workflow is, its two rules, failures, undo and new versions are in the [README](../README.md) for all languages. This is how it is written in Go 1.25 and newer. It needs nothing but the standard library.
+What a workflow is, its two rules, failures, undo and new versions are in the [README for all languages](https://github.com/oxums/kild/tree/master/sdk/workflows#readme). This is how it is written in Go 1.25 and newer. It needs nothing but the standard library.
 
-It has no tagged version yet. It is one file: copy [`workflow.go`](workflow.go) into a folder `workflow` of your app and import that. The button **workflow.go** on the empty **Workflows** page of Kild saves the one that fits your Kild.
+```sh
+go get github.com/oxums/kild/sdk/workflows/go@v0.1.0
+```
 
 ```go
+import workflow "github.com/oxums/kild/sdk/workflows/go"
+
 var Signup = workflow.New("signup", func(ctx context.Context, e workflow.Event) (any, error) {
 	var in NewUser
 	if err := e.Decode(&in); err != nil {

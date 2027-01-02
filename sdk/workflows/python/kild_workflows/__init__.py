@@ -20,8 +20,8 @@ The function runs from its start again after every step, and the steps that are 
 So whatever is not the same every time (the clock, chance, a database, a request) belongs into a step, and a step may
 run a second time if its answer gets lost: give its `key` to services that know idempotency keys.
 
-Standard library only, Python 3.10 and newer. This file is all there is, so it can be copied into an app. The protocol
-is in ../../PROTOCOL.md.
+Standard library only, Python 3.10 and newer. This file is all there is, so it can be copied into an app. The protocol:
+https://github.com/oxums/kild/blob/master/sdk/workflows/PROTOCOL.md
 """
 from __future__ import annotations
 

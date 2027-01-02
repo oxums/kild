@@ -1,5 +1,6 @@
 """Uses each kild package that is installed, against a server that says back what it got (try-pypi.sh)."""
 
+import io
 import subprocess
 import sys
 import threading
@@ -56,6 +57,20 @@ def queue():
     assert Queue.from_env("a", {"A_QUEUE_URL": url, "A_QUEUE_TOKEN": "t"}).publish({"order": 1}).id == "m1"
 
 
+def workflows():
+    from kild_workflows import serve, workflow
+
+    @workflow("signup")
+    def signup(ctx):
+        pass
+
+    got = []
+    app = serve([signup]).wsgi(lambda environ, start: [b"the app"])
+    environ = {"REQUEST_METHOD": "POST", "PATH_INFO": "/.kild/workflows", "CONTENT_LENGTH": "2", "wsgi.input": io.BytesIO(b"{}")}
+    b"".join(app(environ, lambda status, headers, *_: got.extend([status, dict(headers)])))
+    assert got[0][0] == "4" and got[1]["kild-workflows"] == "1", got  # it answers, and refuses what Kild has not signed
+
+
 def component():
     import kild_component.gen.kild.egress.v1.egress_connect  # noqa: F401
 
@@ -65,7 +80,7 @@ def component():
 
 
 tried = 0
-for name, use in {"kild-kv": kv, "kild-queue": queue, "kild-component": component}.items():
+for name, use in {"kild-kv": kv, "kild-queue": queue, "kild-workflows": workflows, "kild-component": component}.items():
     try:
         v = version(name)
     except PackageNotFoundError:

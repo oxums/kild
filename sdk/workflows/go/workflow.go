@@ -34,7 +34,8 @@
 // When the function has to wait, its goroutine ends, and what it deferred runs then too. Steps side by side are made
 // with [All] and [Race], not with the go statement: that is how they meet their results in the same order every time.
 //
-// Standard library only. This file is all there is, so it can be copied into an app. The protocol is in ../PROTOCOL.md.
+// Standard library only. This file is all there is, so it can be copied into an app. The protocol:
+// https://github.com/oxums/kild/blob/master/sdk/workflows/PROTOCOL.md
 package workflow
 
 import (

@@ -22,6 +22,7 @@ on:
       - sdk/queue/ts/**
       - sdk/queue/python/**
       - sdk/workflows/ts/**
+      - sdk/workflows/python/**
       - sdk/ts/**
       - sdk/python/**
       - sdk/rust/**
@@ -41,6 +42,7 @@ on:
           - npm @kild/component-sdk
           - pypi kild-kv
           - pypi kild-queue
+          - pypi kild-workflows
           - pypi kild-component
           - crates.io kild-component
 
@@ -142,6 +144,7 @@ jobs:
       matrix:
         include:
           - { python: '3.9', files: 'kild_kv-*.whl kild_queue-*.whl' }
+          - { python: '3.10', files: 'kild_workflows-*.whl' }
           - { python: '3.11', files: '*.whl' }
           - { python: '3.14', files: '*.whl' }
           - { python: '3.14', files: '*.tar.gz', from: ' from source' }

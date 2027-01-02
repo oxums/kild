@@ -503,6 +503,9 @@ func (s *Server) stageOr(ctx context.Context, p *auth.Principal, e *domain.Envir
 			if err := s.checkConfig(ni.Kind, cfg); err != nil {
 				return err
 			}
+			if err := s.checkGPUStage(e.ProjectID, nil, cfg); err != nil { // ops_gpu.go, D381
+				return err
+			}
 			if err := s.checkWAFStage(ctx, e, id, cfg); err != nil { // ops_waf.go, D217
 				return err
 			}
@@ -537,6 +540,9 @@ func (s *Server) stageOr(ctx context.Context, p *auth.Principal, e *domain.Envir
 				return err
 			}
 			if err := s.checkReleaseStage(ctx, e, draft, cur, in.Body.Patch.Config); err != nil { // ops_release.go, D196
+				return err
+			}
+			if err := s.checkGPUStage(e.ProjectID, cur, in.Body.Patch.Config); err != nil { // ops_gpu.go, D381
 				return err
 			}
 			if err := s.checkWAFStage(ctx, e, in.Body.ResourceID, in.Body.Patch.Config); err != nil { // ops_waf.go, D217

@@ -751,6 +751,9 @@ func (s *Server) iacFill(e *domain.Environment, r *iac.Resource, live *domain.Re
 	}
 	b := &iac.Body{Resources: map[string]*iac.Resource{c.key: r}}
 	vias := s.viaProblems(b, &domain.Document{Resources: map[string]*domain.Resource{c.key: live}})
+	if deploy.GPUOf(live).Count == 0 { // else it has one, and may be changed in other ways
+		vias = append(vias, s.gpuProblems(e.ProjectID, b)...)
+	}
 	return append(ps, iacWithin(append(s.placementProblems(b), vias...), c.key)...)
 }
 

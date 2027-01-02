@@ -81,6 +81,7 @@ func (s *Server) doctorReport(ctx context.Context, groups []string, domain strin
 		r.Checks = append(r.Checks, accessChecks(s.gates.AllAccess(ctx, false), names, used)...)
 		r.Checks = append(r.Checks, s.selfTestChecks(ctx)...)
 		r.Checks = append(r.Checks, s.nodeDoctor(ctx)...)
+		r.Checks = append(r.Checks, s.gpuDoctor(ctx)...)
 	}
 	return r
 }

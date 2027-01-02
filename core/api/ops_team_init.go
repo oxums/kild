@@ -10,6 +10,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -32,6 +33,7 @@ type teamP2 struct {
 
 func (s *Server) initTeam() {
 	s.team.quota = quota.New(s.cfg)
+	s.team.quota.GPUs = coding.DevboxGPUs
 	s.team.sso = sso.New(sso.Options{Store: s.st, Config: s.cfg, Auth: s.Auth, Authz: s.Authz, GitHubApp: s.ssoGitHubApp,
 		Peers: s.peers, Issues: func() bool { return peerauth.SetIssue.Get(s.cfg, config.Instance) }, OnConnected: s.mainConnected, OnEnded: s.sessionsEnded, OnMain: s.mainChanged})
 	if s.jobs != nil {
@@ -124,6 +126,9 @@ func (s *Server) admitDeployment(ctx context.Context, tx store.Tx, req deploy.Re
 	}
 	if err := teams.AdmitBindings(ctx, tx, pr, store.Actor(ctx), bindings); err != nil {
 		return err
+	}
+	if why := deploy.GPUsOff(s.cfg, pr.ID); why != "" && deploy.GPUOf(req.Doc.Resources[req.Resource]).Count > 0 { // D381
+		return gpusOff(why)
 	}
 	q := s.team.quota
 	if q == nil {

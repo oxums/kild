@@ -197,6 +197,7 @@ func (s *Server) initDevboxes() {
 
 		NodeImage:   s.nodeImage,
 		BackendFits: s.devboxFits,
+		GPU:         s.devboxGPU,
 	})
 	if s.builds != nil && s.builds.trigger != nil {
 		s.builds.trigger.OnPush(s.devbx.OnPush) // prebuilds on push (D212)

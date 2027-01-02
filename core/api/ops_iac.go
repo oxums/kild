@@ -333,6 +333,7 @@ func (s *Server) iacPlan(ctx context.Context, ops store.Ops, run *iacRun, in *Ia
 		sec := iacSecrets{ctx: ctx, sealer: s.st.Sealer(), ks: ops, projectID: run.project.ID, envID: envID, dry: dry, blind: e != nil && !run.can(authz.Edit, e)}
 		ep, ps := iac.PlanEnv(n, envID, base, live, body, iac.Options{Secrets: sec, Env: in.Env})
 		ps = append(append(ps, s.placementProblems(body)...), vias...) // regions and nodes there are none of (ops_placement.go, D356)
+		ps = append(ps, s.gpuProblems(run.project.ID, body)...)        // ops_gpu.go, D381
 		if len(ps) == 0 {
 			if ps, err = s.vmProblems(ctx, ops, envID, body, ep.Document); err != nil { // machines (ops_vms.go, D368)
 				return nil, err

@@ -48,6 +48,7 @@ type apiDevbox struct {
 	CPU           float64         `json:"cpu"`
 	MemoryBytes   int64           `json:"memoryBytes"`
 	DiskBytes     int64           `json:"diskBytes"`
+	GPU           bool            `json:"gpu,omitempty"`
 	Network       string          `json:"network"`
 	Service       string          `json:"service"`
 	VolumeDriver  string          `json:"volumeDriver"`
@@ -280,7 +281,11 @@ func tail(lines []string, n int) []string {
 }
 
 func devboxSize(b apiDevbox) string {
-	return fmt.Sprintf("%g CPU · %s · %s disk", b.CPU, humanBytes(b.MemoryBytes), humanBytes(b.DiskBytes))
+	size := fmt.Sprintf("%g CPU · %s · %s disk", b.CPU, humanBytes(b.MemoryBytes), humanBytes(b.DiskBytes))
+	if b.GPU {
+		size += " · GPU"
+	}
+	return size
 }
 
 func devboxIdle(b apiDevbox) string {

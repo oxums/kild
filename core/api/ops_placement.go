@@ -443,7 +443,7 @@ type ServicePlacement struct {
 
 // EnvironmentPlacement is ServicePlacement for a whole environment.
 type EnvironmentPlacement struct {
-	On       bool               `json:"on" doc:"There is more than one machine. False: the lists are empty, and everything is on the server's own."`
+	On       bool               `json:"on" doc:"There is more than one machine. False: everything is on the server's own, and the lists only have what has a GPU."`
 	Services []ServicePlacement `json:"services" nullable:"false"`
 	Volumes  []VolumePlace      `json:"volumes" nullable:"false" doc:"Every volume of the environment that was made."`
 }
@@ -462,7 +462,7 @@ func (s *Server) registerPlacement() {
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-deployment-placement", Method: http.MethodGet, Path: "/v1/deployments/{id}/placement", Tags: tags,
 		Summary:     "Where a deployment's replicas run, and why",
-		Description: "The machine of each replica, every machine that was looked at with the reason it was not taken, and where its volumes are. Empty lists while there is only the server's own machine."},
+		Description: "The machine of each replica, every machine that was looked at with the reason it was not taken, and where its volumes are. While there is only the server's own machine, the lists are empty for a service without a GPU."},
 		func(ctx context.Context, in *idPath) (*struct{ Body ServicePlacement }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -515,7 +515,7 @@ func (s *Server) registerPlacement() {
 			if v == nil {
 				return &struct{ Body EnvironmentPlacement }{out}, nil
 			}
-			out.On = true
+			out.On = v.f.Several()
 			rows := map[string][]store.Placement{}
 			var order []string
 			for _, r := range v.f.Book.All() {

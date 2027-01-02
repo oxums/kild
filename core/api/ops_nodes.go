@@ -137,6 +137,7 @@ func (s *Server) startNodes(ctx context.Context) {
 	}
 	s.wg.Go(func() { s.probes.run(ctx) }) // whether people outside get to the public ports (port_probes.go)
 	s.wg.Go(func() { s.followSwitches(ctx) })
+	s.wg.Go(func() { s.watchGPUs(ctx) })
 }
 
 // nodeHost is where machines most likely reach this server: the dashboard's

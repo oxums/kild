@@ -227,6 +227,7 @@ type Server struct {
 	routers    *nodeRouters  // of nodes that accept public traffic or carry ports (ops_routers.go)
 	probes     *portProbes   // whether people outside get to the public ports (port_probes.go)
 	switches   portSwitches  // services on their way to the server their port opens on (ops_ports_switch.go)
+	gpus       gpuWatch      // what was said about the GPUs that services have (ops_gpu.go)
 	pulls      nodePulls
 	// behindProxy is the host a request came to through Cloudflare, so other
 	// machines reach only the web there (nodeProxied).

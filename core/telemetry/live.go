@@ -26,6 +26,16 @@ type Stats struct {
 	HostCPUCores     uint32  // cores of the backend's host (Fingerprint); 0: unknown
 	HostMemoryBytes  uint64  // memory of the backend's host (Fingerprint); 0: unknown
 	Backend          string  // the container backend instance that reported it
+	GPUs             []GPU   // the cards it has (D381)
+}
+
+// GPU is how busy a card of a workload is.
+type GPU struct {
+	ID               string  // its backend's (Gpu.id)
+	Percent          float64 // below 0: not known
+	MemoryBytes      uint64
+	MemoryTotalBytes uint64  // 0: not known
+	Temperature      float64 // degrees Celsius; 0: not known
 }
 
 // Live keeps the newest Stats per resource replica, for the canvas.
@@ -75,6 +85,7 @@ func (l *Live) Resource(resource string, maxAge time.Duration, now time.Time) (s
 		sum.OOMKills += s.OOMKills
 		sum.CPUThrottledUs += s.CPUThrottledUs
 		sum.CPULimit += s.CPULimit
+		sum.GPUs = append(sum.GPUs, s.GPUs...)
 		sum.Backend = s.Backend
 		if s.Time.After(sum.Time) {
 			sum.Time = s.Time

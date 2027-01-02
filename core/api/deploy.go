@@ -11,6 +11,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/telemetry"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 	"github.com/lu2000luk/kild/sdk/go/sim"
@@ -177,6 +178,7 @@ type sample struct {
 	DiskUsed, DiskLimit uint64
 	Pids                uint32 // real stats only (the simulation leaves them 0)
 	IORead, IOWrite     uint64
+	GPUs                []telemetry.GPU
 }
 
 func metricsAt(resID string, r *domain.Resource, t time.Time, running bool) sample {

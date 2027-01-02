@@ -558,6 +558,20 @@ func (s *Server) collectedStats(lb map[string]string, st telemetry.Stats) {
 		s.obs.pipe.Metrics(pt("memory_high", float64(st.MemoryHighBytes)), pt("memory_high_events", float64(st.MemoryHighEvents)),
 			pt("memory_pressure", st.MemoryPressure))
 	}
+	for _, g := range st.GPUs { // one line per card (D381)
+		labels = maps.Clone(labels)
+		labels["gpu"] = g.ID
+		if g.Percent >= 0 {
+			s.obs.pipe.Metrics(pt("gpu_percent", g.Percent))
+		}
+		s.obs.pipe.Metrics(pt("gpu_memory", float64(g.MemoryBytes)))
+		if g.MemoryTotalBytes > 0 {
+			s.obs.pipe.Metrics(pt("gpu_memory_total", float64(g.MemoryTotalBytes)))
+		}
+		if g.Temperature > 0 {
+			s.obs.pipe.Metrics(pt("gpu_temperature", g.Temperature))
+		}
+	}
 	s.overLimit(lb, st)
 }
 
@@ -676,7 +690,7 @@ func (s *Server) liveSample(resourceID string, now time.Time) (m sample, real, r
 		return sample{}, false, false
 	}
 	return sample{CPU: st.CPU, Mem: st.MemoryBytes, MemLimit: st.MemoryLimitBytes, Swap: st.SwapBytes, Rx: st.NetRxBps, Tx: st.NetTxBps,
-		Pids: st.Pids, IORead: st.IOReadBps, IOWrite: st.IOWriteBps}, true, ok
+		Pids: st.Pids, IORead: st.IOReadBps, IOWrite: st.IOWriteBps, GPUs: st.GPUs}, true, ok
 }
 
 // sandboxMetrics are the live samples of an environment's running sandboxes
@@ -707,8 +721,18 @@ func (s *Server) sandboxMetrics(envID string, now time.Time) []*livev1.ResourceM
 
 // liveMetrics is a sample on the live topic.
 func liveMetrics(id string, m sample) *livev1.ResourceMetrics {
-	return &livev1.ResourceMetrics{ResourceId: id, Cpu: float32(m.CPU), MemoryBytes: m.Mem, MemoryLimitBytes: m.MemLimit, SwapBytes: m.Swap, NetRxBps: m.Rx, NetTxBps: m.Tx,
+	out := &livev1.ResourceMetrics{ResourceId: id, Cpu: float32(m.CPU), MemoryBytes: m.Mem, MemoryLimitBytes: m.MemLimit, SwapBytes: m.Swap, NetRxBps: m.Rx, NetTxBps: m.Tx,
 		Pids: m.Pids, IoReadBps: m.IORead, IoWriteBps: m.IOWrite}
+	known := 0
+	for _, g := range m.GPUs {
+		out.GpuMemoryBytes += g.MemoryBytes
+		out.GpuMemoryTotalBytes += g.MemoryTotalBytes
+		if g.Percent >= 0 {
+			known++
+			out.GpuPercent += (float32(g.Percent) - out.GpuPercent) / float32(known) // their average
+		}
+	}
+	return out
 }
 
 // sampleAt is a resource's sample for the live topic: real stats when its

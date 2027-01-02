@@ -430,6 +430,7 @@ func (s *Server) registerTeam() {
 			rep, err := s.team.quota.Measure(ctx, s.st, in.ID)
 			if err == nil {
 				s.withDBSizes(rep)
+				s.quotaGPUs(rep)
 			}
 			if err != nil {
 				return nil, s.fail(err)

@@ -11,7 +11,7 @@
 // - press-drag-release selects (macOS), the chosen row blinks once (ui.menu.flash);
 // - disabled rows stay focusable and show their reason in a bubble beside the menu.
 import { Check, ChevronRight, ClipboardPaste, Copy, Scissors, TextSelect } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useRender } from "@base-ui/react/use-render";
 import {
   useEffect,
@@ -78,7 +78,9 @@ if (typeof document !== "undefined")
 
 function restoreFocus(el: HTMLElement | null) {
   const a = document.activeElement;
-  if (!el?.isConnected || el.closest("[data-closed], [data-ending-style]")) el = onPage;
+  const going = "[data-closed], [data-ending-style]";
+  // Its place is gone: never to the page behind a dialog that is still open.
+  if (!el?.isConnected || el.closest(going)) el = [...document.querySelectorAll<HTMLElement>(`[data-modal]:not(${going})`)].at(-1) ?? onPage;
   if (el?.isConnected && (!a || a === document.body || a.closest(`[${MENU_ATTR}]`))) el.focus({ preventScroll: true });
 }
 
@@ -387,6 +389,7 @@ export function MenuPopup({
   const spring = useSpring("snappy");
   const reduce = useReduce();
   const speed = useSetting("ui.motion.speed");
+  const open = useIsPresent();
 
   // Measure, then place before paint: flip/shift into the viewport, origin at the anchor.
   useLayoutEffect(() => {
@@ -431,6 +434,7 @@ export function MenuPopup({
       ref={ref}
       {...{ [MENU_ATTR]: "" }}
       initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.94 }}
+      data-closed={open ? undefined : ""} // as Base UI's popups say it: nobody is in it any more while it fades out
       animate={{ opacity: 1, scale: 1, transition: spring }}
       exit={{ opacity: 0, scale: reduce ? 1 : 0.98, transition: { duration: 0.12 / speed, ease: "easeOut" } }}
       onPointerEnter={onPointerEnter}
@@ -631,10 +635,12 @@ export function MenuList({
         onClose();
         break;
       default:
-        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key.length !== 1) return;
+        if (!e.ctrlKey && !e.metaKey && !e.altKey) {
           typeahead(e.key);
           break;
         }
+        onClose(); // a shortcut: the keyboard is back first, so that a dialog it opens knows where to return it
         return;
     }
     e.preventDefault();

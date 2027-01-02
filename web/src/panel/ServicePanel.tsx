@@ -3,8 +3,8 @@
 // content crossfading in place. The lead's CanvasPage animates the panel in and
 // out and sets its width (ui.layout.panel_width).
 import { Asterisk, CalendarClock, ChartSpline, GalleryVerticalEnd, Route as RouteIcon, Settings, Shield, ShieldCheck, SquareTerminal, Workflow, X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 import { actionItem } from "@/actions/registry";
 import { api } from "@/api/api";
 import { useQuery } from "@tanstack/react-query";
@@ -204,7 +204,7 @@ export function ServicePanel({
       {sections.length > 1 && <Segmented size="sm" aria-label="Sections" className="self-start" value={current} onChange={onTabChange} items={sections} />}
       <div className="relative min-h-0 flex-1">
         <AnimatePresence initial={false}>
-          <motion.div
+          <TabBody
             key={current}
             initial={{ opacity: 0, y: reduce ? 0 : 4, filter: "blur(2px)" }}
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
@@ -238,12 +238,17 @@ export function ServicePanel({
                 <FunctionTab envId={envId} resource={r} />
               </Suspense>
             )}
-          </motion.div>
+          </TabBody>
         </AnimatePresence>
       </div>
       <DeploymentSheet />
     </section>
   );
+}
+
+/** What a tab shows. While it fades out it says so: a field in it keeps the keyboard from nobody (shell-tab/terminal.ts). */
+function TabBody(p: ComponentProps<typeof motion.div>) {
+  return <motion.div data-closed={useIsPresent() ? undefined : ""} {...p} />;
 }
 
 function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; tab: Tab; onTabChange(t: string): void }) {

@@ -52,8 +52,13 @@ export const openTerminal: TerminalFactory = async (el, o) => {
   }
 };
 
-/** The keyboard for a terminal in `el` that has just loaded, unless somebody writes elsewhere or opened a dialog or a menu meanwhile. */
+/**
+ * The keyboard for a terminal in `el` that has just loaded, unless somebody writes elsewhere or opened a dialog or a menu
+ * meanwhile. What only fades out counts no more: the menu, the dialog or the tab somebody came from is often what led here.
+ */
 export function takeKeyboard(el: HTMLElement, v: TerminalView) {
-  const over = [...document.querySelectorAll("[data-modal]:not([data-closed]):not([data-ending-style]), [data-k-menu]")].some((m) => !m.contains(el));
-  if (!over && !document.activeElement?.matches("input, textarea, [contenteditable=true]")) v.focus();
+  const going = "[data-closed], [data-ending-style]";
+  const over = [...document.querySelectorAll(`:is([data-modal], [data-k-menu]):not(${going})`)].some((m) => !m.contains(el));
+  const at = document.activeElement;
+  if (!over && (!at?.matches("input, textarea, [contenteditable=true]") || at.closest(going))) v.focus();
 }

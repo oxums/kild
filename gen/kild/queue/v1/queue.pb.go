@@ -2221,7 +2221,7 @@ const file_kild_queue_v1_queue_proto_rawDesc = "" +
 	"\x04Peek\x12\x1a.kild.queue.v1.PeekRequest\x1a\x1b.kild.queue.v1.PeekResponse\x12B\n" +
 	"\x05Purge\x12\x1b.kild.queue.v1.PurgeRequest\x1a\x1c.kild.queue.v1.PurgeResponse\x12H\n" +
 	"\aRequeue\x12\x1d.kild.queue.v1.RequeueRequest\x1a\x1e.kild.queue.v1.RequeueResponse\x12?\n" +
-	"\x04Kill\x12\x1a.kild.queue.v1.KillRequest\x1a\x1b.kild.queue.v1.KillResponseB5Z3github.com/oxums/kild/gen/kild/queue/v1;queuev1b\x06proto3"
+	"\x04Kill\x12\x1a.kild.queue.v1.KillRequest\x1a\x1b.kild.queue.v1.KillResponseB1Z/github.com/oxums/kild/gen/kild/queue/v1;queuev1b\x06proto3"
 
 var (
 	file_kild_queue_v1_queue_proto_rawDescOnce sync.Once

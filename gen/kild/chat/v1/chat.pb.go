@@ -1525,7 +1525,7 @@ const file_kild_chat_v1_chat_proto_rawDesc = "" +
 	"\x04Send\x12\x19.kild.chat.v1.SendRequest\x1a\x1a.kild.chat.v1.SendResponse\x12C\n" +
 	"\x06Update\x12\x1b.kild.chat.v1.UpdateRequest\x1a\x1c.kild.chat.v1.UpdateResponse\x12F\n" +
 	"\aRespond\x12\x1c.kild.chat.v1.RespondRequest\x1a\x1d.kild.chat.v1.RespondResponse\x12F\n" +
-	"\aChoices\x12\x1c.kild.chat.v1.ChoicesRequest\x1a\x1d.kild.chat.v1.ChoicesResponseB3Z1github.com/oxums/kild/gen/kild/chat/v1;chatv1b\x06proto3"
+	"\aChoices\x12\x1c.kild.chat.v1.ChoicesRequest\x1a\x1d.kild.chat.v1.ChoicesResponseB/Z-github.com/oxums/kild/gen/kild/chat/v1;chatv1b\x06proto3"
 
 var (
 	file_kild_chat_v1_chat_proto_rawDescOnce sync.Once

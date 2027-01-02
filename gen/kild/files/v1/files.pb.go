@@ -1091,7 +1091,7 @@ const file_kild_files_v1_files_proto_rawDesc = "" +
 	"\x04data\x18\x02 \x01(\fH\x00R\x04dataB\x05\n" +
 	"\x03msg\"@\n" +
 	"\x11WriteFileResponse\x12+\n" +
-	"\x04info\x18\x01 \x01(\v2\x17.kild.files.v1.FileInfoR\x04infoB5Z3github.com/oxums/kild/gen/kild/files/v1;filesv1b\x06proto3"
+	"\x04info\x18\x01 \x01(\v2\x17.kild.files.v1.FileInfoR\x04infoB1Z/github.com/oxums/kild/gen/kild/files/v1;filesv1b\x06proto3"
 
 var (
 	file_kild_files_v1_files_proto_rawDescOnce sync.Once

@@ -3798,7 +3798,7 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\vWatchStatus\x12#.kild.ingress.v1.WatchStatusRequest\x1a$.kild.ingress.v1.WatchStatusResponse0\x01\x12W\n" +
 	"\n" +
 	"AccessLogs\x12\".kild.ingress.v1.AccessLogsRequest\x1a#.kild.ingress.v1.AccessLogsResponse0\x01\x12m\n" +
-	"\x12ExportCertificates\x12*.kild.ingress.v1.ExportCertificatesRequest\x1a+.kild.ingress.v1.ExportCertificatesResponseB9Z7github.com/oxums/kild/gen/kild/ingress/v1;ingressv1b\x06proto3"
+	"\x12ExportCertificates\x12*.kild.ingress.v1.ExportCertificatesRequest\x1a+.kild.ingress.v1.ExportCertificatesResponseB5Z3github.com/oxums/kild/gen/kild/ingress/v1;ingressv1b\x06proto3"
 
 var (
 	file_kild_ingress_v1_ingress_proto_rawDescOnce sync.Once

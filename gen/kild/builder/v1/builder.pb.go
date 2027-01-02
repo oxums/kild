@@ -3720,7 +3720,7 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\n" +
 	"PruneCache\x12\".kild.builder.v1.PruneCacheRequest\x1a#.kild.builder.v1.PruneCacheResponse\x12W\n" +
 	"\n" +
-	"PackSource\x12\".kild.builder.v1.PackSourceRequest\x1a#.kild.builder.v1.PackSourceResponse0\x01B9Z7github.com/oxums/kild/gen/kild/builder/v1;builderv1b\x06proto3"
+	"PackSource\x12\".kild.builder.v1.PackSourceRequest\x1a#.kild.builder.v1.PackSourceResponse0\x01B5Z3github.com/oxums/kild/gen/kild/builder/v1;builderv1b\x06proto3"
 
 var (
 	file_kild_builder_v1_builder_proto_rawDescOnce sync.Once

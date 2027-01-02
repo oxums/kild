@@ -4834,6 +4834,21 @@ How long to hold a dangerous button before it fires.
 | Scopes | instance, user |
 | Environment | `KILD_UI_FEEDBACK_HOLD_CONFIRM` |
 
+### `ui.feedback.order_wait`
+
+**Wait for what is above** · _advanced, visible to the dashboard_
+
+While a card still loads, what lies under it waits for it at most this long, so that nothing moves while you look at it. 0 shows everything at once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2500` |
+| Unit | ms |
+| Range | 0 – 30000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FEEDBACK_ORDER_WAIT` |
+
 ### `ui.feedback.result_duration`
 
 **Check result** · _visible to the dashboard_

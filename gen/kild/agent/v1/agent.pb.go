@@ -3056,7 +3056,7 @@ const file_kild_agent_v1_agent_proto_rawDesc = "" +
 	"\fGetEmulation\x12\".kild.agent.v1.GetEmulationRequest\x1a#.kild.agent.v1.GetEmulationResponse\x12W\n" +
 	"\fSetEmulation\x12\".kild.agent.v1.SetEmulationRequest\x1a#.kild.agent.v1.SetEmulationResponse\x12T\n" +
 	"\vGetSwapFile\x12!.kild.agent.v1.GetSwapFileRequest\x1a\".kild.agent.v1.GetSwapFileResponse\x12T\n" +
-	"\vSetSwapFile\x12!.kild.agent.v1.SetSwapFileRequest\x1a\".kild.agent.v1.SetSwapFileResponseB5Z3github.com/oxums/kild/gen/kild/agent/v1;agentv1b\x06proto3"
+	"\vSetSwapFile\x12!.kild.agent.v1.SetSwapFileRequest\x1a\".kild.agent.v1.SetSwapFileResponseB1Z/github.com/oxums/kild/gen/kild/agent/v1;agentv1b\x06proto3"
 
 var (
 	file_kild_agent_v1_agent_proto_rawDescOnce sync.Once

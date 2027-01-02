@@ -1878,7 +1878,7 @@ const file_kild_buildcache_v1_buildcache_proto_rawDesc = "" +
 	"\aBlobGet\x12\".kild.buildcache.v1.BlobGetRequest\x1a#.kild.buildcache.v1.BlobGetResponse0\x01\x12T\n" +
 	"\aBlobPut\x12\".kild.buildcache.v1.BlobPutRequest\x1a#.kild.buildcache.v1.BlobPutResponse(\x01\x12[\n" +
 	"\n" +
-	"BlobDelete\x12%.kild.buildcache.v1.BlobDeleteRequest\x1a&.kild.buildcache.v1.BlobDeleteResponseB?Z=github.com/oxums/kild/gen/kild/buildcache/v1;buildcachev1b\x06proto3"
+	"BlobDelete\x12%.kild.buildcache.v1.BlobDeleteRequest\x1a&.kild.buildcache.v1.BlobDeleteResponseB;Z9github.com/oxums/kild/gen/kild/buildcache/v1;buildcachev1b\x06proto3"
 
 var (
 	file_kild_buildcache_v1_buildcache_proto_rawDescOnce sync.Once

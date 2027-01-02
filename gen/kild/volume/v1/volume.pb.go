@@ -3381,7 +3381,7 @@ const file_kild_volume_v1_volume_proto_rawDesc = "" +
 	"\tWriteFile\x12\x1f.kild.files.v1.WriteFileRequest\x1a .kild.files.v1.WriteFileResponse(\x01\x12O\n" +
 	"\bSetOwner\x12\x1f.kild.volume.v1.SetOwnerRequest\x1a .kild.volume.v1.SetOwnerResponse0\x01\x12I\n" +
 	"\x06Export\x12\x1d.kild.volume.v1.ExportRequest\x1a\x1e.kild.volume.v1.ExportResponse0\x01\x12I\n" +
-	"\x06Import\x12\x1d.kild.volume.v1.ImportRequest\x1a\x1e.kild.volume.v1.ImportResponse(\x01B7Z5github.com/oxums/kild/gen/kild/volume/v1;volumev1b\x06proto3"
+	"\x06Import\x12\x1d.kild.volume.v1.ImportRequest\x1a\x1e.kild.volume.v1.ImportResponse(\x01B3Z1github.com/oxums/kild/gen/kild/volume/v1;volumev1b\x06proto3"
 
 var (
 	file_kild_volume_v1_volume_proto_rawDescOnce sync.Once

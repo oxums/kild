@@ -645,7 +645,7 @@ const file_kild_egress_v1_egress_proto_rawDesc = "" +
 	"\x0fGetCapabilities\x12&.kild.egress.v1.GetCapabilitiesRequest\x1a'.kild.egress.v1.GetCapabilitiesResponse\x12G\n" +
 	"\x06Ensure\x12\x1d.kild.egress.v1.EnsureRequest\x1a\x1e.kild.egress.v1.EnsureResponse\x12J\n" +
 	"\aRelease\x12\x1e.kild.egress.v1.ReleaseRequest\x1a\x1f.kild.egress.v1.ReleaseResponse\x12P\n" +
-	"\tGetStatus\x12 .kild.egress.v1.GetStatusRequest\x1a!.kild.egress.v1.GetStatusResponseB7Z5github.com/oxums/kild/gen/kild/egress/v1;egressv1b\x06proto3"
+	"\tGetStatus\x12 .kild.egress.v1.GetStatusRequest\x1a!.kild.egress.v1.GetStatusResponseB3Z1github.com/oxums/kild/gen/kild/egress/v1;egressv1b\x06proto3"
 
 var (
 	file_kild_egress_v1_egress_proto_rawDescOnce sync.Once

@@ -2611,7 +2611,7 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\fReportStatus\x12#.kild.source.v1.ReportStatusRequest\x1a$.kild.source.v1.ReportStatusResponse\x12A\n" +
 	"\x04Poll\x12\x1b.kild.source.v1.PollRequest\x1a\x1c.kild.source.v1.PollResponse\x12\\\n" +
 	"\rProposeChange\x12$.kild.source.v1.ProposeChangeRequest\x1a%.kild.source.v1.ProposeChangeResponse\x12}\n" +
-	"\x18IssueRegistryCredentials\x12/.kild.source.v1.IssueRegistryCredentialsRequest\x1a0.kild.source.v1.IssueRegistryCredentialsResponseB7Z5github.com/oxums/kild/gen/kild/source/v1;sourcev1b\x06proto3"
+	"\x18IssueRegistryCredentials\x12/.kild.source.v1.IssueRegistryCredentialsRequest\x1a0.kild.source.v1.IssueRegistryCredentialsResponseB3Z1github.com/oxums/kild/gen/kild/source/v1;sourcev1b\x06proto3"
 
 var (
 	file_kild_source_v1_source_proto_rawDescOnce sync.Once

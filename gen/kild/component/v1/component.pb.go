@@ -1614,7 +1614,7 @@ const file_kild_component_v1_component_proto_rawDesc = "" +
 	"TestConfig\x12$.kild.component.v1.TestConfigRequest\x1a%.kild.component.v1.TestConfigResponse\x12e\n" +
 	"\x0eResolveOptions\x12(.kild.component.v1.ResolveOptionsRequest\x1a).kild.component.v1.ResolveOptionsResponse\x12b\n" +
 	"\rMigrateConfig\x12'.kild.component.v1.MigrateConfigRequest\x1a(.kild.component.v1.MigrateConfigResponse\x12V\n" +
-	"\tReconcile\x12#.kild.component.v1.ReconcileRequest\x1a$.kild.component.v1.ReconcileResponseB=Z;github.com/oxums/kild/gen/kild/component/v1;componentv1b\x06proto3"
+	"\tReconcile\x12#.kild.component.v1.ReconcileRequest\x1a$.kild.component.v1.ReconcileResponseB9Z7github.com/oxums/kild/gen/kild/component/v1;componentv1b\x06proto3"
 
 var (
 	file_kild_component_v1_component_proto_rawDescOnce sync.Once

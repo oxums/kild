@@ -3523,7 +3523,7 @@ const file_kild_guest_v1_guest_proto_rawDesc = "" +
 	"\x12LIMITS_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x11LIMITS_VSOCK_PORT\x10\x80\b\x12\x17\n" +
 	"\x10LIMITS_MAX_FRAME\x10\x80\x80\x80\x02\x12\x12\n" +
-	"\fLIMITS_CHUNK\x10\x80\x80\x04B5Z3github.com/oxums/kild/gen/kild/guest/v1;guestv1b\x06proto3"
+	"\fLIMITS_CHUNK\x10\x80\x80\x04B1Z/github.com/oxums/kild/gen/kild/guest/v1;guestv1b\x06proto3"
 
 var (
 	file_kild_guest_v1_guest_proto_rawDescOnce sync.Once

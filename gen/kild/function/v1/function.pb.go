@@ -3614,7 +3614,7 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x11GetStreamEndpoint\x12*.kild.function.v1.GetStreamEndpointRequest\x1a+.kild.function.v1.GetStreamEndpointResponse\x12W\n" +
 	"\n" +
 	"SetDataApi\x12#.kild.function.v1.SetDataApiRequest\x1a$.kild.function.v1.SetDataApiResponse\x12h\n" +
-	"\x0fCompileArtifact\x12(.kild.function.v1.CompileArtifactRequest\x1a).kild.function.v1.CompileArtifactResponse0\x01B;Z9github.com/oxums/kild/gen/kild/function/v1;functionv1b\x06proto3"
+	"\x0fCompileArtifact\x12(.kild.function.v1.CompileArtifactRequest\x1a).kild.function.v1.CompileArtifactResponse0\x01B7Z5github.com/oxums/kild/gen/kild/function/v1;functionv1b\x06proto3"
 
 var (
 	file_kild_function_v1_function_proto_rawDescOnce sync.Once

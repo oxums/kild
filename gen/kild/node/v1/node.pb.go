@@ -2370,7 +2370,7 @@ const file_kild_node_v1_node_proto_rawDesc = "" +
 	"\tOpenProbe\x12\x1e.kild.node.v1.OpenProbeRequest\x1a\x1f.kild.node.v1.OpenProbeResponse0\x01\x12L\n" +
 	"\tDialProbe\x12\x1e.kild.node.v1.DialProbeRequest\x1a\x1f.kild.node.v1.DialProbeResponse\x12O\n" +
 	"\n" +
-	"ReadMemory\x12\x1f.kild.node.v1.ReadMemoryRequest\x1a .kild.node.v1.ReadMemoryResponseB3Z1github.com/oxums/kild/gen/kild/node/v1;nodev1b\x06proto3"
+	"ReadMemory\x12\x1f.kild.node.v1.ReadMemoryRequest\x1a .kild.node.v1.ReadMemoryResponseB/Z-github.com/oxums/kild/gen/kild/node/v1;nodev1b\x06proto3"
 
 var (
 	file_kild_node_v1_node_proto_rawDescOnce sync.Once

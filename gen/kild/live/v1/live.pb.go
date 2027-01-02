@@ -2036,7 +2036,7 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x18\n" +
 	"\acurrent\x18\x03 \x01(\x04R\acurrent\x12\x14\n" +
-	"\x05total\x18\x04 \x01(\x04R\x05totalB3Z1github.com/oxums/kild/gen/kild/live/v1;livev1b\x06proto3"
+	"\x05total\x18\x04 \x01(\x04R\x05totalB/Z-github.com/oxums/kild/gen/kild/live/v1;livev1b\x06proto3"
 
 var (
 	file_kild_live_v1_live_proto_rawDescOnce sync.Once

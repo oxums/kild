@@ -84,7 +84,9 @@ func newTalkOf(t *testing.T, box *played, turns ...aifake.Turn) *talk {
 			k.mu.Unlock()
 		}
 	}
+	var calls atomic.Int64
 	hook := func(w http.ResponseWriter, r *http.Request) bool {
+		call := calls.Add(1)
 		body, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(strings.NewReader(string(body)))
 		req := &aiv1.StreamRequest{}
@@ -94,6 +96,10 @@ func newTalkOf(t *testing.T, box *played, turns ...aifake.Turn) *talk {
 		k.asked <- req
 		select {
 		case err := <-k.lets:
+			if calls.Load() != call { // this one was stopped, and the server has not noticed yet: it is for the one after it
+				k.lets <- err
+				return false
+			}
 			if err != nil {
 				_ = connect.NewErrorWriter().Write(w, r, err)
 			}

@@ -64,9 +64,9 @@ func (c *witnessed) refused(what, handle string) error {
 	if c.x.refuse == nil {
 		return nil
 	}
-	c.x.spy.mu.Lock()
-	wid := c.x.spy.handles[handle]
-	c.x.spy.mu.Unlock()
+	c.x.mu.Lock()
+	wid := c.x.handles[handle]
+	c.x.mu.Unlock()
 	return c.x.refuse(what, wid)
 }
 

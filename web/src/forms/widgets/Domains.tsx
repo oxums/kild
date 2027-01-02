@@ -301,9 +301,9 @@ export function Domains({
   const ro: string | false = disabled ? "Read only" : false;
   const fn = target === "function";
   const [draft, setDraft] = useState<PublicDomain>(); // the generated domain whose port is asked
-  const latest = useRef({ list, resourceId });
+  const latest = useRef({ list, resourceId, onChange });
   useEffect(() => {
-    latest.current = { list, resourceId };
+    latest.current = { list, resourceId, onChange };
   });
 
   const commit = (next: PublicDomain[]) => onChange(next.length ? next : undefined);
@@ -341,14 +341,14 @@ export function Domains({
   // The port it goes to: PORT when the service answers there or nobody knows, else the only one it has. Several: asked (D507).
   const generateAt = async (id: string, via?: string) => {
     const s = await qc.fetchQuery(suggestedPortsQuery(id)).catch(() => undefined);
-    const now = latest.current; // it may have waited a moment for a machine
+    const now = latest.current; // it may have waited a moment for a machine; an older onChange would undo what was set meanwhile
     if (now.resourceId !== id) return;
     const d: PublicDomain = { kind: "generated", host: newHost(baseOf(via), now.list), ...viaFor(via) };
     if (s && !s.web && s.items.some((p) => p.protocol === "tcp")) {
       setDraft(d);
       return setAdding("generated");
     }
-    commit([...now.list, withTarget(d, s?.web === servicePort ? undefined : s?.web)]);
+    now.onChange([...now.list, withTarget(d, s?.web === servicePort ? undefined : s?.web)]);
   };
   const lookAhead = () => void (resourceId && !fn && !disabled && qc.prefetchQuery(suggestedPortsQuery(resourceId)));
   // "Publish via ▸": the same first label under another publisher's base; the old name stops answering once deployed.
@@ -1372,7 +1372,7 @@ function AddForm({
         </Tip>
       )}
       {note && (
-        <span className={cn("text-2xs", err ? "text-danger" : "text-fg-subtle")} role={err ? "alert" : undefined}>
+        <span className={cn("text-2xs", err ? "text-danger" : "text-fg-subtle")} role={err ? "alert" : local || silent ? "status" : undefined}>
           {err ?? (
             <>
               {hostNote} <span className={local || silent ? "text-warning" : undefined}>{portNote}</span> {tunnelNote}

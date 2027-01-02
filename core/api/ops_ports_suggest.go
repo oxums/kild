@@ -159,6 +159,9 @@ func (s *Server) suggestPorts(ctx context.Context, e *domain.Environment, pr *do
 	all.publish(r, web)
 	out.Items = all.sorted(web)
 	out.pick(web, noWeb)
+	if r.Kind == domain.KindFunction { // its domains go to the fetch handler, never to a port
+		out.Web = 0
+	}
 	out.Items = out.Items[:min(len(out.Items), setSuggestMax.Get(s.cfg, chain))]
 	return out
 }
@@ -169,7 +172,11 @@ func (s *Server) listening(ctx context.Context, envID, id string, r *domain.Reso
 	if most == 0 {
 		return nil, false, "No replica is asked: net.ports.suggest.replicas is 0."
 	}
-	wl, err := s.access.workloads.Look(ctx, envID, r, id)
+	// Finding them waits for a machine that is silent: half of the time stays for those that answer.
+	end, _ := ctx.Deadline()
+	lctx, cancel := context.WithTimeout(ctx, time.Until(end)/2)
+	defer cancel()
+	wl, err := s.access.workloads.Look(lctx, envID, r, id)
 	if err != nil {
 		var no *terminal.Problem
 		if errors.As(err, &no) && no.Code != "backend" {
@@ -300,12 +307,10 @@ func (l portList) publish(r *domain.Resource, web int) {
 	list, _ := specOf(r).Config["domains"].([]any)
 	for _, raw := range list {
 		m, _ := raw.(map[string]any)
-		k, as := portKey{"tcp", int(cfgNum(m, "port"))}, "web"
+		k, as := portKey{"tcp", cmp.Or(int(cfgNum(m, "targetPort")), web)}, "web"
 		if isPort(m) {
 			as, _ = m["kind"].(string)
-			k.proto = as
-		} else if k.port == 0 {
-			k.port = web
+			k = portKey{as, int(cfgNum(m, "port"))}
 		}
 		if x := l[k]; x != nil && !slices.Contains(x.Published, as) {
 			x.Published = append(x.Published, as)

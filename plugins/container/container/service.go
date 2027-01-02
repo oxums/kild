@@ -352,7 +352,13 @@ func (b *backend) ListPorts(ctx context.Context, req *connect.Request[containerv
 	}
 	pid := 0 // it stopped
 	if t != nil {
-		pid = int(t.Pid())
+		st, err := t.Status(ctx)
+		if err != nil && !errdefs.IsNotFound(err) {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		if err == nil && st.Status != containerd.Stopped { // the number of one that ended may be another process by now
+			pid = int(t.Pid())
+		}
 	}
 	return listen.Ports(req.Msg.Handle, pid)
 }

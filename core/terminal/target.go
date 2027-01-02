@@ -123,7 +123,9 @@ func (w *Workloads) find(ctx context.Context, envID string, res *domain.Resource
 		return nil, problem(503, "backend", "Container backend unreachable", connectMsg(err))
 	}
 	out := &Workload{Backend: be, BackendID: backendID, Caps: caps.Msg.Capabilities, DeploymentID: d.ID, Snapshot: snap}
+	silent := false
 	for _, wl := range list.Msg.Workloads {
+		silent = silent || deploy.Silent(wl)
 		if wl.State != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || wl.GetSpec().GetLabels()[deploy.LabelCron] == "1" {
 			continue
 		}
@@ -132,6 +134,10 @@ func (w *Workloads) find(ctx context.Context, envID string, res *domain.Resource
 			Healthy: wl.Health != containerv1.Health_HEALTH_UNHEALTHY})
 	}
 	slices.SortFunc(out.Replicas, func(a, b Replica) int { return a.Index - b.Index })
+	if len(out.Replicas) == 0 && silent {
+		return nil, problem(503, "backend", "The machine "+name+" runs on does not answer",
+			"Nobody can say what runs there until it is back. Check it in Settings → Nodes, then try again.")
+	}
 	if len(out.Replicas) == 0 {
 		return nil, problem(409, "not_running", name+" has no running container",
 			"Its deployment exists but no replica is running right now (starting, restarting or crashed). Check its runtime logs, then try again.")

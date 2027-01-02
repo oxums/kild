@@ -102,9 +102,8 @@ Hover over it to read why no replica was asked:
 | `web is not running.` | Deploy it, or add `EXPOSE 3000` to its Dockerfile |
 | `web is asleep.` | Open its address to wake it. What its image names is offered meanwhile |
 | `web has no running container.` | It starts, or it crashed: see its logs |
-| `What listens in it cannot be read from outside on c/gvisor.` | gVisor, microVMs, virtual machines, Kubernetes, and a Docker daemon on another machine keep their sockets to themselves. Set `PORT`, or add `EXPOSE` to the image |
+| `What listens in it cannot be read from outside on agent:gvisor.` | gVisor, microVMs, virtual machines, Kubernetes, and a Docker daemon on another machine keep their sockets to themselves. Set `PORT`, or add `EXPOSE` to the image |
 | `The machine it runs on did not answer.` | See [Nodes](/guides/nodes/), or raise `net.ports.suggest.timeout` |
-| `No container backend.` | Deploy the service again |
 | `No replica is asked: net.ports.suggest.replicas is 0.` | Set it to 1 or more |
 | `Nothing listens in it, and its image names no port` | The app may still be starting, or it takes no connections at all, like a worker |
 

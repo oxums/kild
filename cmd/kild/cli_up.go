@@ -335,11 +335,11 @@ An interrupted upload resumes when you run the same command again.`,
   kild up ./dist --static      # deploy built files to a static site`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			limit, err := humanize.ParseBytes(maxSize)
+			limit, err := parseSize(maxSize)
 			if err != nil {
 				return &cliError{What: "Can't read --max-size " + maxSize, Why: err.Error(), Fix: "Use a size like 100MB or 1GB.", Code: "usage"}
 			}
-			return runUp(cmd, firstArg(args), int64(limit), message, detach, dryRun, poll, isStatic, so)
+			return runUp(cmd, firstArg(args), limit, message, detach, dryRun, poll, isStatic, so)
 		},
 	}
 	f := up.Flags()
@@ -437,7 +437,7 @@ func runUp(cmd *cobra.Command, dir string, limit int64, message string, detach, 
 	defer p.close()
 	if p.tooLarge {
 		sp.end(gFail, "")
-		return &cliError{What: "This directory is too large to upload", Why: fmt.Sprintf("The archive passed %s (--max-size) after %d files. Largest: %s.", humanize.Bytes(uint64(limit)), p.files, p.biggest(4)),
+		return &cliError{What: "This directory is too large to upload", Why: fmt.Sprintf("The archive passed %s (--max-size) after %d files. Largest: %s.", humanBytes(limit), p.files, p.biggest(4)),
 			Fix: "Leave build outputs and data out with a .kildignore file (gitignore syntax), or raise the limit:", Cmd: "echo " + p.largest() + " >> .kildignore\nkild up --max-size 500MB", Code: "too_large"}
 	}
 	if p.files == 0 {

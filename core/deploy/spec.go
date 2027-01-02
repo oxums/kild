@@ -64,6 +64,9 @@ type Snapshot struct {
 	// Heaps are the variables with the size of a heap that its programs are told (memory_runtimes.go).
 	// nil: nobody decided it, since it has no memory limit or is older than that.
 	Heaps map[string]string `json:"heaps,omitzero"`
+	// Units1024: kb, mb and gb in its kill line count in steps of 1024. False: it is
+	// from before they did, and keeps the line it was deployed with (memory.go).
+	Units1024 bool `json:"units1024,omitempty"`
 	// Trigger is what started it (Trigger* in deps_gate.go): approvals and
 	// freeze windows can apply to some triggers only (core/gates).
 	Trigger string `json:"trigger,omitempty"`

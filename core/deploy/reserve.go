@@ -40,11 +40,7 @@ func KillLine(cfg *config.Resolver, projectID, envID string, r *domain.Resource)
 	if !ms.MemoryKillThreshold || limit == 0 {
 		return limit
 	}
-	at := ms.MemoryKillAt
-	if at == "" {
-		at = setKillAtDefault.Get(cfg, (&Engine{}).chain(projectID, envID))
-	}
-	if k, err := ParseKillAt(at, limit); err == nil && k > limit {
+	if k, err := ParseKillAt(killAtOf(cfg, (&Engine{}).chain(projectID, envID), ms), limit); err == nil && k > limit {
 		return k
 	}
 	return limit

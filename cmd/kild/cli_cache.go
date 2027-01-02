@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/lu2000luk/kild/core/hostmem"
 )
 
 type cacheSvcView struct {
@@ -306,24 +308,13 @@ func runCachePrune(cmd *cobra.Command, project, maxBytes, maxAge string) error {
 	return nil
 }
 
-// parseSize reads 5GiB, 5G (the same), 500MB, 1024 (bytes).
+// parseSize reads 5GiB, 5GB and 5G (the same), 1024 (bytes).
 func parseSize(s string) (int64, error) {
-	s = strings.TrimSpace(strings.ToUpper(s))
-	mult := int64(1)
-	for _, u := range []struct {
-		suffix string
-		n      int64
-	}{{"TIB", 1 << 40}, {"GIB", 1 << 30}, {"MIB", 1 << 20}, {"KIB", 1 << 10}, {"TB", 1e12}, {"GB", 1e9}, {"MB", 1e6}, {"KB", 1e3}, {"B", 1}, {"T", 1 << 40}, {"G", 1 << 30}, {"M", 1 << 20}, {"K", 1 << 10}} {
-		if strings.HasSuffix(s, u.suffix) {
-			s, mult = strings.TrimSpace(strings.TrimSuffix(s, u.suffix)), u.n
-			break
-		}
-	}
-	var f float64
-	if _, err := fmt.Sscanf(s, "%g", &f); err != nil || f < 0 {
+	n, ok := hostmem.ParseSize(s)
+	if !ok {
 		return 0, fmt.Errorf("%q is not a size", s)
 	}
-	return int64(f * float64(mult)), nil
+	return int64(n), nil //nolint:gosec // ParseSize keeps it below 2^63
 }
 
 type mirrorUpstreamView struct {

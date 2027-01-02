@@ -122,11 +122,11 @@ func readTSSettings() (s tsSettings, err error) {
 		return s, badSetting("iac.ts.timeout", v, "a duration like 30s or 2m")
 	}
 	v = cliSetting("iac.ts.max_output", "16MiB")
-	size, err := humanize.ParseBytes(v)
+	size, err := parseSize(v)
 	if err != nil || size == 0 || size > 1<<30 {
 		return s, badSetting("iac.ts.max_output", v, "a size up to 1GiB, like 16MiB")
 	}
-	s.maxOutput = int64(size)
+	s.maxOutput = size
 	for key, to := range map[string]*bool{"iac.ts.check_determinism": &s.twice, "iac.ts.check_secrets": &s.secrets} {
 		v = cliSetting(key, "true")
 		if *to, err = strconv.ParseBool(v); err != nil {

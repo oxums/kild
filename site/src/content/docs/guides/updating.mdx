@@ -135,6 +135,16 @@ A backup that Kild could not finish because it stopped, and that says **running*
 
 When a local destination's folder is completely empty though Kild stored backups there, its disk is probably not mounted. New backups to it now fail, with a notification, and retention waits. Before, they were written under the mount point, and retention forgot the backups on the disk. If you emptied or moved the folder yourself, put any file in it and Kild goes on: `touch <folder>/keep`.
 
+## Sizes written in gb
+
+Up to and including version 0.1.5, `1gb` was 1,073,741,824 bytes (1 GiB) in most of the dashboard, and 1,000,000,000 bytes in a few places. It is 1 GiB everywhere now, and so are `kb`, `mb` and `tb`. `1GiB`, `1g` and plain numbers of bytes mean what they always did. If you wrote one of these with `gb` or `mb`, it is up to 7% more than it was (10% with `tb`):
+
+- **Kill at** of a service (Settings › Resources, with the OOM kill threshold on), and `memory.kill_at.default`. What runs keeps its line. The next deployment gets the new one, and its log names both numbers.
+- **Volume and bucket sizes in templates**, for what you make from them from now on. Volumes and buckets that exist keep their size.
+- **The command line**: `--memory` of `kild sandbox`, `--memory` and `--disk` of `kild devbox`, `--max-size` of `kild up`, `--max-bytes` of `kild cache prune`, and the size in `kild nodes swapfile`.
+
+To have exactly what you had, write the number of bytes: `1500000000` for what `1.5gb` was.
+
 ## With the installer
 
 Rerunning the installer upgrades an existing install. It works today, and it is the way to upgrade a host where the server does not start:

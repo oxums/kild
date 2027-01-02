@@ -159,6 +159,8 @@ The service runs on a machine that has them free. When none has, it waits with t
 
 ### OOM kill threshold
 
+Sizes count in steps of 1024 wherever somebody writes one, so `1.5gb`, `1.5g` and `1.5GiB` are the same (`hostmem.ParseSize`; the dashboard and Docker do so too). Until version 0.1.5, `memoryKillAt`, templates and the command line read `gb` as 10^9. A deployment from before keeps its kill line (`Snapshot.units1024`), and the next one says what changes.
+
 `memoryKillThreshold` turns `memoryLimit` into a soft limit (cgroup v2 `memory.high`: over it the service is throttled and reclaimed, never killed) with a separate, higher kill line (`memory.max`) at `memoryKillAt`: `+25%` of the limit (default `memory.kill_at.default`) or a size like `1.5GiB`. `memory.oom.group` kills the whole workload at the kill line (`memory.oom_group`), so no half-dead process group is left. The card shows the throttled band, a `memory.over_limit` warning comes after `memory.over_limit.warn_after` above the soft limit, and a kill says "Killed: over the kill line". Runtimes are told the soft limit and not the kill line (below). The backend capability is `memorySoftLimit`: c/container supports it on cgroup v2 with the memory controller; c/docker and cgroup v1 hosts do not, and the service keeps one hard limit at `memoryLimit` (the deployment log says so).
 
 ### What programs are told

@@ -401,7 +401,7 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 		return nil, fmt.Errorf("resource %s: %w", req.Resource, store.ErrNotFound)
 	}
 	sp := specOf(r)
-	snap := &Snapshot{Resource: r, Title: req.Title, Deleted: req.Deleted, ProjectID: req.Env.ProjectID, CommitSha: req.CommitSha,
+	snap := &Snapshot{Resource: r, Units1024: true, Title: req.Title, Deleted: req.Deleted, ProjectID: req.Env.ProjectID, CommitSha: req.CommitSha,
 		Hostname: domain.NetworkName(req.Doc, req.Resource), Image: firstOf(req.Image, sp.Source.Image), Trigger: triggerOf(ctx, req)}
 	if repo := firstOf(req.Repo, sp.Source.Repo); repo != "" {
 		snap.Repo = strings.TrimPrefix(strings.TrimPrefix(repo, "https://"), "http://")
@@ -464,6 +464,9 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 		}
 	}
 	d, err := e.insert(ctx, tx, req.Env.ID, req.Resource, id, req.Revision, snap, "", digest)
+	if err == nil {
+		err = e.sayUnits(ctx, tx, d, snap)
+	}
 	if err == nil && reused {
 		e.logs(d.ResourceID, d.ID, "build", "No build or pull: only settings that need new processes changed, so it starts "+snap.Image+" again (the image of "+req.Reuse.ID+")")
 	}

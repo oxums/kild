@@ -32,6 +32,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/superuser"
 )
 
@@ -382,7 +383,7 @@ func Load(src []byte, id string) (*Template, error) {
 			return nil, fmt.Errorf("x-kild.buckets.%s: a service has the same key; give the bucket another one, as ${{ %s.ENDPOINT }} must name one thing", key, key)
 		}
 		if b.MaxSize != "" {
-			if _, err := humanize.ParseBytes(b.MaxSize); err != nil {
+			if _, ok := hostmem.ParseSize(b.MaxSize); !ok {
 				return nil, fmt.Errorf("x-kild.buckets.%s.maxSize %q: write a size like 5GiB", key, b.MaxSize)
 			}
 		}
@@ -670,7 +671,7 @@ func (t *Template) expand(values, env map[string]string, strict bool) ([]Service
 				}
 			}
 			if v.Ext.Size != "" {
-				if _, err := humanize.ParseBytes(v.Ext.Size); err != nil {
+				if _, ok := hostmem.ParseSize(v.Ext.Size); !ok {
 					return nil, nil, fmt.Errorf("volumes.%s.x-kild.size %q: write a size like 5GiB", vn.Content[i].Value, v.Ext.Size)
 				}
 			}

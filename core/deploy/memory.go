@@ -12,6 +12,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/hostmem"
+	"github.com/lu2000luk/kild/core/store"
 )
 
 // Memory policy (P2b, docs/17 "Memory pressure policy" and "OOM kill
@@ -91,8 +92,6 @@ func memoryOf(r *domain.Resource) memorySettings {
 	return s.Config
 }
 
-var sizeRe = regexp.MustCompile(`^(?i)\s*(\d+(?:\.\d+)?)\s*(b|k|kb|kib|m|mb|mib|g|gb|gib|t|tb|tib)?\s*$`)
-
 // ParseKillAt reads a kill line: "+25%" over limit, or a size ("1.5GiB", "1610612736").
 func ParseKillAt(s string, limit uint64) (uint64, error) {
 	s = strings.TrimSpace(s)
@@ -103,23 +102,55 @@ func ParseKillAt(s string, limit uint64) (uint64, error) {
 		}
 		return uint64(math.Round(float64(limit) * (1 + p/100))), nil
 	}
-	n, ok := parseSize(s)
+	n, ok := hostmem.ParseSize(s)
 	if !ok {
 		return 0, fmt.Errorf("kill line %q: use a size such as 1.5GiB or 1536MiB, or a percentage over the limit such as +25%%", s)
 	}
 	return n, nil
 }
 
-// parseSize reads "1.5GiB" or "1610612736".
-func parseSize(s string) (uint64, bool) {
-	m := sizeRe.FindStringSubmatch(s)
+var decimalRe = regexp.MustCompile(`(?i)^\s*(\d+(?:\.\d+)?)\s*([kmgt])b\s*$`)
+
+// decimalKillAt is a kill line as Kild read it before kb, mb, gb and tb counted
+// in steps of 1024 like everywhere else (Snapshot.Units1024). Others stay as they are.
+func decimalKillAt(s string) string {
+	m := decimalRe.FindStringSubmatch(s)
 	if m == nil {
-		return 0, false
+		return s
 	}
 	n, _ := strconv.ParseFloat(m[1], 64)
-	mult := map[string]float64{"": 1, "b": 1, "k": 1 << 10, "kb": 1e3, "kib": 1 << 10, "m": 1 << 20, "mb": 1e6, "mib": 1 << 20,
-		"g": 1 << 30, "gb": 1e9, "gib": 1 << 30, "t": 1 << 40, "tb": 1e12, "tib": 1 << 40}[strings.ToLower(m[2])]
-	return uint64(n * mult), true
+	return strconv.FormatUint(uint64(n*math.Pow(1000, float64(1+strings.Index("kmgt", strings.ToLower(m[2]))))), 10)
+}
+
+// killAtOf is the kill line of a service as somebody wrote it, or the default.
+func killAtOf(cfg *config.Resolver, chain config.Chain, ms memorySettings) string {
+	if at := strings.TrimSpace(ms.MemoryKillAt); at != "" {
+		return at
+	}
+	return setKillAtDefault.Get(cfg, chain)
+}
+
+// sayUnits tells the first new deployment of a service whose kill line is
+// written in gb or mb that it means more than it did.
+func (e *Engine) sayUnits(ctx context.Context, tx store.Tx, d *domain.Deployment, snap *Snapshot) error {
+	ms := memoryOf(snap.Resource)
+	at := killAtOf(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID), ms)
+	was := decimalKillAt(at)
+	if !ms.MemoryKillThreshold || ms.MemoryLimit <= 0 || was == at {
+		return nil
+	}
+	list, err := tx.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID}, store.Page{Limit: 2})
+	if err != nil {
+		return err
+	}
+	for _, o := range list.Items {
+		if o.ID != d.ID && !ReadSnapshot(o).Units1024 {
+			now, _ := hostmem.ParseSize(at)
+			e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Kill at %s is %d bytes from this deployment on (%s), as sizes are everywhere in Kild. It was %s bytes until now. To keep that, set Kill at to %s in Settings → Resources", at, now, hostmem.Size(now), was, was))
+			return nil
+		}
+	}
+	return nil
 }
 
 // memoryPlan is what a service's memory settings resolve to.
@@ -166,9 +197,9 @@ func (e *Engine) memoryPlanIn(snap *Snapshot, envID string, preview func() bool)
 		p.LowBytes = p.Limit * uint64(setProtect[p.Priority].Get(e.cfg, config.Instance)) / 100 //nolint:gosec // 0..100
 	}
 	if ms.MemoryKillThreshold && p.Limit > 0 {
-		at := ms.MemoryKillAt
-		if strings.TrimSpace(at) == "" {
-			at = setKillAtDefault.Get(e.cfg, chain)
+		at := killAtOf(e.cfg, chain, ms)
+		if !snap.Units1024 {
+			at = decimalKillAt(at)
 		}
 		k, err := ParseKillAt(at, p.Limit)
 		switch {

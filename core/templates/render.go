@@ -8,9 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dustin/go-humanize"
-
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/vars"
 )
 
@@ -168,7 +167,7 @@ func Render(t *Template, in RenderInput) (*Plan, error) {
 			br.Config["publicRead"] = true
 		}
 		if b.MaxSize != "" {
-			n, _ := humanize.ParseBytes(b.MaxSize) // checked by Load
+			n, _ := hostmem.ParseSize(b.MaxSize) // checked by Load
 			br.Config["maxBytes"] = int64(n)
 		}
 		if len(br.Config) == 0 {
@@ -331,7 +330,7 @@ func Render(t *Template, in RenderInput) (*Plan, error) {
 				taken = append(taken, vname)
 				size := in.VolumeSize
 				if ve, ok := vols[m.Source]; ok && ve.Size != "" {
-					b, _ := humanize.ParseBytes(ve.Size) // checked by expand
+					b, _ := hostmem.ParseSize(ve.Size) // checked by expand
 					size = int64(b)
 				}
 				vr := Resource{Key: key, Name: vname, Kind: domain.KindVolume, Icon: domain.Icon{Kind: domain.IconLucide, Value: "hard-drive"}, DependsOn: []string{s.Key}}

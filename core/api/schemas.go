@@ -13,6 +13,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/insight"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/superuser"
@@ -517,13 +518,10 @@ func shortJSON(v any) string {
 
 // exactBytes is a size in the largest unit that does not round it.
 func exactBytes(n float64) string {
-	if n >= 0 {
-		for _, f := range []func(uint64) string{humanize.IBytes, humanize.Bytes} {
-			if s := strings.Replace(f(uint64(n)), ".0 ", " ", 1); n == math.Trunc(n) {
-				if back, err := humanize.ParseBytes(s); err == nil && float64(back) == n {
-					return s
-				}
-			}
+	if n >= 0 && n == math.Trunc(n) {
+		s := strings.Replace(humanize.IBytes(uint64(n)), ".0 ", " ", 1)
+		if back, ok := hostmem.ParseSize(s); ok && float64(back) == n {
+			return s
 		}
 	}
 	return strconv.FormatFloat(n, 'f', -1, 64) + " bytes"

@@ -99,7 +99,7 @@ func ParseSwap(s string) (own bool, n uint64, err error) {
 	case "off":
 		return true, 0, nil
 	}
-	n, ok := parseSize(s)
+	n, ok := hostmem.ParseSize(s)
 	if !ok || n > math.MaxInt64>>1 {
 		return false, 0, fmt.Errorf("swap %q: use auto, off, or a size such as 512MiB or 1.5GiB", s)
 	}

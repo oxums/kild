@@ -388,6 +388,10 @@
     "code": "build_isolation_refused"
   },
   {
+    "text": "Build failed: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1. An old build cache can cause this: a package does not match its checksum",
+    "code": "stale_cache"
+  },
+  {
     "text": "ERROR: failed to solve: failed to read dockerfile: open Dockerfile: no such file or directory",
     "code": "dockerfile_missing"
   },

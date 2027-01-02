@@ -23,6 +23,7 @@ resource "kild_function" "resize" {
 | `auto_deploy` | optional | Deploy on push. Deploy automatically when the branch gets a push. Default: `true`. |
 | `bindings` | optional | What runs it, when that is not the usual: `{ backend = kild_component.gvisor.id }`, and for a function `{ runner = … }`. Default: inherited. |
 | `branch` | optional | The branch. Default: the repository's own default. |
+| `build_cache` | optional | Use the build cache. One of `default`, `on`, `off`. Default: `default`. |
 | `builder` | optional | Builder. One of `auto`, `dockerfile`, `buildpacks`, `static`, `actions`, `gitlab`, `forgejo`, `nixpacks`. Default: `auto`. |
 | `ci_check_names` | optional | Check names. Check run or status names, exactly as GitHub shows them. Failed checks skip the push; skipped or neutral ones never block. |
 | `ci_checks` | optional | Checks to wait for. One of `all`, `actions`, `named`. Default: `all`. |

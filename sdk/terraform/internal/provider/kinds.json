@@ -656,6 +656,16 @@
     "title": "Branch",
     "type": "string"
    },
+   "buildCache": {
+    "default": "default",
+    "enum": [
+     "default",
+     "on",
+     "off"
+    ],
+    "title": "Use the build cache",
+    "type": "string"
+   },
    "builder": {
     "default": "auto",
     "enum": [

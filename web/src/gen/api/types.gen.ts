@@ -2276,6 +2276,10 @@ export type BulkInBody = {
      */
     confirm?: boolean;
     /**
+     * redeploy: build without what is in the build cache (see redeploy-resource). A service where nothing is built is refused with no_build.
+     */
+    noCache?: boolean;
+    /**
      * delete: also drop each deleted resource from the dependsOn of resources outside the set that wait for it (see stage-change). Without it those deletes fail with has_dependents.
      */
     removeDependencies?: boolean;
@@ -3681,6 +3685,13 @@ export type ClassifyInBody = {
 
 export type ClearReadNotificationsResponse = {
     deleted: number;
+};
+
+export type ClearServiceInBody = {
+    /**
+     * layers.token of the preview.
+     */
+    token: string;
 };
 
 export type CloneInBody = {
@@ -12951,6 +12962,10 @@ export type LayerService = {
      * All layers its builds use, also those others use too.
      */
     bytes: number;
+    /**
+     * What of bytes its next builds do not use (clear-build-cache).
+     */
+    ignoredBytes?: number;
     lastBuildAt?: string;
     /**
      * You may delete the layers that are only its own.
@@ -12996,6 +13011,10 @@ export type LayerUser = {
      */
     deploymentId?: string;
     environmentId: string;
+    /**
+     * Its next builds do not use the layer: its cache was cleared, or it was deployed without.
+     */
+    ignored?: boolean;
     preview?: boolean;
     project: string;
     projectId: string;
@@ -21521,6 +21540,81 @@ export type ServeStatus = {
     version?: string;
 };
 
+export type ServiceCache = {
+    /**
+     * Layers on this server that its next build can use.
+     */
+    bytes: number;
+    /**
+     * What it has without a choice of its own.
+     */
+    default: boolean;
+    /**
+     * You may clear it.
+     */
+    mayDeploy: boolean;
+    /**
+     * Why Kild has no cache for it: an image runs, or a forge builds it.
+     */
+    noBuild?: string;
+    /**
+     * Its builds use a cache.
+     */
+    on: boolean;
+    /**
+     * It has one of its own and shares nothing with other services.
+     */
+    own?: ServiceCacheOwn;
+    /**
+     * setting: deploy.build.cache.
+     */
+    setBy: 'service' | 'setting';
+};
+
+export type ServiceCacheClear = {
+    /**
+     * token is always set: also with nothing to delete, later builds ignore what is there. stays.shared: what others use, or may have used. It is ignored for this service and not deleted.
+     */
+    layers: LayerPreview;
+    /**
+     * Other machines that build: each deletes its part after the next build of this service there.
+     */
+    machines: Array<string>;
+    /**
+     * What could not be read.
+     */
+    problems: Array<string>;
+    /**
+     * Its saved build caches, which go too: of all branches and processors.
+     */
+    savedBytes: number;
+    savedEntries: number;
+};
+
+export type ServiceCacheCleared = {
+    /**
+     * Layers and saved caches.
+     */
+    freedBytes: number;
+    layers: number;
+    /**
+     * What could not be deleted now, and when it goes. Later builds ignore it in any case.
+     */
+    problems: Array<string>;
+};
+
+export type ServiceCacheOwn = {
+    /**
+     * A build has filled it. Until then the next build starts from nothing.
+     */
+    built: boolean;
+    /**
+     * Its cache was cleared. False: it was deployed again without the cache.
+     */
+    cleared: boolean;
+    since: string;
+};
+
 export type ServicePlacement = {
     deploymentId: string;
     replicas: Array<ReplicaPlace>;
@@ -22911,6 +23005,10 @@ export type StepRow = {
      */
     defaultNever?: boolean;
     hours?: number;
+    /**
+     * Its next builds do not use that layer, and make a new one.
+     */
+    ignored?: boolean;
     /**
      * The step's own rule. default: it has none.
      */
@@ -51771,6 +51869,126 @@ export type ListResourceBackendsResponses = {
 
 export type ListResourceBackendsResponse = ListResourceBackendsResponses[keyof ListResourceBackendsResponses];
 
+export type GetBuildCacheData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/build-cache';
+};
+
+export type GetBuildCacheErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetBuildCacheError = GetBuildCacheErrors[keyof GetBuildCacheErrors];
+
+export type GetBuildCacheResponses = {
+    /**
+     * OK
+     */
+    200: ServiceCache;
+};
+
+export type GetBuildCacheResponse = GetBuildCacheResponses[keyof GetBuildCacheResponses];
+
+export type ClearBuildCacheData = {
+    body: ClearServiceInBody;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/build-cache/clear';
+};
+
+export type ClearBuildCacheErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ClearBuildCacheError = ClearBuildCacheErrors[keyof ClearBuildCacheErrors];
+
+export type ClearBuildCacheResponses = {
+    /**
+     * OK
+     */
+    200: ServiceCacheCleared;
+};
+
+export type ClearBuildCacheResponse = ClearBuildCacheResponses[keyof ClearBuildCacheResponses];
+
+export type PreviewClearBuildCacheData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/build-cache/preview';
+};
+
+export type PreviewClearBuildCacheErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PreviewClearBuildCacheError = PreviewClearBuildCacheErrors[keyof PreviewClearBuildCacheErrors];
+
+export type PreviewClearBuildCacheResponses = {
+    /**
+     * OK
+     */
+    200: ServiceCacheClear;
+};
+
+export type PreviewClearBuildCacheResponse = PreviewClearBuildCacheResponses[keyof PreviewClearBuildCacheResponses];
+
+export type ShareBuildCacheData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/build-cache/share';
+};
+
+export type ShareBuildCacheErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ShareBuildCacheError = ShareBuildCacheErrors[keyof ShareBuildCacheErrors];
+
+export type ShareBuildCacheResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ShareBuildCacheResponse = ShareBuildCacheResponses[keyof ShareBuildCacheResponses];
+
 export type GetResourceCronData = {
     body?: never;
     path: {
@@ -53398,7 +53616,12 @@ export type RedeployResourceData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Build without what is in the build cache. Refused (422 no_build) where Kild builds nothing.
+         */
+        noCache?: boolean;
+    };
     url: '/v1/resources/{id}/redeploy';
 };
 

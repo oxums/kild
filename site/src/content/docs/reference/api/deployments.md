@@ -173,6 +173,7 @@ Runs one action on each resource and reports each result; one failure does not s
 |---|---|---|---|
 | `action` | `"redeploy" \| "restart" \| "stop" \| "delete"` | yes | redeploy and restart need the deployer role; stop and delete the editor role. |
 | `confirm` | `boolean` |  | Required for stop and delete. |
+| `noCache` | `boolean` |  | redeploy: build without what is in the build cache (see redeploy-resource). A service where nothing is built is refused with no_build. |
 | `removeDependencies` | `boolean` |  | delete: also drop each deleted resource from the dependsOn of resources outside the set that wait for it (see stage-change). Without it those deletes fail with has_dependents. |
 | `resourceIds` | `string[]` | yes | The resources to act on, in this environment. |
 
@@ -303,11 +304,14 @@ POST /v1/resources/{id}/redeploy
 
 Operation id `redeploy-resource` · token or session
 
+With noCache it is built without what is in the build cache, and its later builds ignore that too (share-build-cache takes this back). Nothing changes for other services.
+
 ### Parameters
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | `string` | yes | Resource id. |
+| `noCache` | query | `boolean` |  | Build without what is in the build cache. Refused (422 no_build) where Kild builds nothing. |
 
 ### Responses
 

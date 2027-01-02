@@ -68,6 +68,19 @@ Reach the container backend, volume driver and network the root agent runs (agen
 
 ## deploy.build
 
+### `deploy.build.cache`
+
+**Use the build cache**
+
+Builds take over what the last ones made: layers, package caches and the caches of build tools. Off: every build starts from nothing and leaves nothing for the next one. A service can have its own choice in its Build settings.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_BUILD_CACHE` |
+
 ### `deploy.build.dockerfile_inline_max_bytes`
 
 **Inline Dockerfile size**

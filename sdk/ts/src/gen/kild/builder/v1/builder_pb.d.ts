@@ -1644,6 +1644,14 @@ export declare type CacheLayer = Message<"kild.builder.v1.CacheLayer"> & {
    * @generated from field: repeated kild.builder.v1.CacheUse used_by = 10;
    */
   usedBy: CacheUse[];
+
+  /**
+   * Builds of several services ran when it was used, and it cannot be told
+   * whether they shared it: nobody may call it their own.
+   *
+   * @generated from field: bool maybe_shared = 11;
+   */
+  maybeShared: boolean;
 };
 
 /**
@@ -1674,6 +1682,13 @@ export declare type CacheUse = Message<"kild.builder.v1.CacheUse"> & {
    * @generated from field: int64 at_ms = 3;
    */
   atMs: bigint;
+
+  /**
+   * that build's CacheDescriptors.own_key
+   *
+   * @generated from field: string own_key = 4;
+   */
+  ownKey: string;
 };
 
 /**

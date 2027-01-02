@@ -3045,17 +3045,20 @@ func (x *CacheLayers) GetLayers() []*CacheLayer {
 
 // CacheLayer is a record of BuildKit's cache.
 type CacheLayer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Parents       []string               `protobuf:"bytes,2,rep,name=parents,proto3" json:"parents,omitempty"`
-	SizeBytes     int64                  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	CreatedMs     int64                  `protobuf:"varint,4,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
-	LastUsedMs    int64                  `protobuf:"varint,5,opt,name=last_used_ms,json=lastUsedMs,proto3" json:"last_used_ms,omitempty"` // 0: never since it was made
-	Uses          uint32                 `protobuf:"varint,6,opt,name=uses,proto3" json:"uses,omitempty"`
-	InUse         bool                   `protobuf:"varint,7,opt,name=in_use,json=inUse,proto3" json:"in_use,omitempty"`
-	Type          string                 `protobuf:"bytes,8,opt,name=type,proto3" json:"type,omitempty"` // BuildKit's: "regular", "exec.cachemount"
-	Description   string                 `protobuf:"bytes,9,opt,name=description,proto3" json:"description,omitempty"`
-	UsedBy        []*CacheUse            `protobuf:"bytes,10,rep,name=used_by,json=usedBy,proto3" json:"used_by,omitempty"` // the newest first; empty: not known
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Parents     []string               `protobuf:"bytes,2,rep,name=parents,proto3" json:"parents,omitempty"`
+	SizeBytes   int64                  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	CreatedMs   int64                  `protobuf:"varint,4,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
+	LastUsedMs  int64                  `protobuf:"varint,5,opt,name=last_used_ms,json=lastUsedMs,proto3" json:"last_used_ms,omitempty"` // 0: never since it was made
+	Uses        uint32                 `protobuf:"varint,6,opt,name=uses,proto3" json:"uses,omitempty"`
+	InUse       bool                   `protobuf:"varint,7,opt,name=in_use,json=inUse,proto3" json:"in_use,omitempty"`
+	Type        string                 `protobuf:"bytes,8,opt,name=type,proto3" json:"type,omitempty"` // BuildKit's: "regular", "exec.cachemount"
+	Description string                 `protobuf:"bytes,9,opt,name=description,proto3" json:"description,omitempty"`
+	UsedBy      []*CacheUse            `protobuf:"bytes,10,rep,name=used_by,json=usedBy,proto3" json:"used_by,omitempty"` // the newest first; empty: not known
+	// Builds of several services ran when it was used, and it cannot be told
+	// whether they shared it: nobody may call it their own.
+	MaybeShared   bool `protobuf:"varint,11,opt,name=maybe_shared,json=maybeShared,proto3" json:"maybe_shared,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3160,11 +3163,19 @@ func (x *CacheLayer) GetUsedBy() []*CacheUse {
 	return nil
 }
 
+func (x *CacheLayer) GetMaybeShared() bool {
+	if x != nil {
+		return x.MaybeShared
+	}
+	return false
+}
+
 type CacheUse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Owner         string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`                    // BuildRequest.cache_owner
 	BuildId       string                 `protobuf:"bytes,2,opt,name=build_id,json=buildId,proto3" json:"build_id,omitempty"` // its last build that used the layer
 	AtMs          int64                  `protobuf:"varint,3,opt,name=at_ms,json=atMs,proto3" json:"at_ms,omitempty"`
+	OwnKey        string                 `protobuf:"bytes,4,opt,name=own_key,json=ownKey,proto3" json:"own_key,omitempty"` // that build's CacheDescriptors.own_key
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3218,6 +3229,13 @@ func (x *CacheUse) GetAtMs() int64 {
 		return x.AtMs
 	}
 	return 0
+}
+
+func (x *CacheUse) GetOwnKey() string {
+	if x != nil {
+		return x.OwnKey
+	}
+	return ""
 }
 
 type PruneCacheRequest struct {
@@ -3594,7 +3612,7 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"limitBytes\x12\x18\n" +
 	"\aproblem\x18\a \x01(\tR\aproblem\"B\n" +
 	"\vCacheLayers\x123\n" +
-	"\x06layers\x18\x01 \x03(\v2\x1b.kild.builder.v1.CacheLayerR\x06layers\"\xab\x02\n" +
+	"\x06layers\x18\x01 \x03(\v2\x1b.kild.builder.v1.CacheLayerR\x06layers\"\xce\x02\n" +
 	"\n" +
 	"CacheLayer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
@@ -3610,11 +3628,13 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\x04type\x18\b \x01(\tR\x04type\x12 \n" +
 	"\vdescription\x18\t \x01(\tR\vdescription\x122\n" +
 	"\aused_by\x18\n" +
-	" \x03(\v2\x19.kild.builder.v1.CacheUseR\x06usedBy\"P\n" +
+	" \x03(\v2\x19.kild.builder.v1.CacheUseR\x06usedBy\x12!\n" +
+	"\fmaybe_shared\x18\v \x01(\bR\vmaybeShared\"i\n" +
 	"\bCacheUse\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x19\n" +
 	"\bbuild_id\x18\x02 \x01(\tR\abuildId\x12\x13\n" +
-	"\x05at_ms\x18\x03 \x01(\x03R\x04atMs\"q\n" +
+	"\x05at_ms\x18\x03 \x01(\x03R\x04atMs\x12\x17\n" +
+	"\aown_key\x18\x04 \x01(\tR\x06ownKey\"q\n" +
 	"\x11PruneCacheRequest\x12\x14\n" +
 	"\x05cache\x18\x01 \x01(\tR\x05cache\x12\x10\n" +
 	"\x03ids\x18\x02 \x03(\tR\x03ids\x124\n" +

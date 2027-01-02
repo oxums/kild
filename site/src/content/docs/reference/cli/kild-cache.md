@@ -54,7 +54,7 @@ kild cache [flags]
 | Command | What it does |
 |---|---|
 | [`kild cache clean`](/reference/cli/kild-cache-clean/) | Delete layers nothing used for a while (shows what goes, then asks) |
-| [`kild cache clear`](/reference/cli/kild-cache-clear/) | Clear a service's build cache; the next build is cold (asks first; --yes for scripts) |
+| [`kild cache clear`](/reference/cli/kild-cache-clear/) | Clear a service's build cache; the next build starts from nothing (asks first; --yes for scripts) |
 | [`kild cache clear-tool`](/reference/cli/kild-cache-clear-tool/) | Clear one tool's cache in the project (asks first; --yes for scripts) |
 | [`kild cache env`](/reference/cli/kild-cache-env/) | Print the settings that point a build tool at Kild's cache, for CI or your machine |
 | [`kild cache keep`](/reference/cli/kild-cache-keep/) | Pin a step of a service, or keep it for a time |
@@ -63,6 +63,7 @@ kild cache [flags]
 | [`kild cache prune`](/reference/cli/kild-cache-prune/) | Prune the linked project's build caches to a size and age |
 | [`kild cache rules`](/reference/cli/kild-cache-rules/) | The rules for how long layers are kept |
 | [`kild cache run`](/reference/cli/kild-cache-run/) | Fill a build tool's cache folders, run the command, and keep them, for CI or your machine |
+| [`kild cache share`](/reference/cli/kild-cache-share/) | Have a service use the common build cache again, after a clear or a deployment without the cache |
 | [`kild cache steps`](/reference/cli/kild-cache-steps/) | The steps of a service's build, and which its last builds reused |
 | [`kild cache tools`](/reference/cli/kild-cache-tools/) | Tool caches (Turborepo, npm, Cargo, Gradle…): size and hit rate per tool this project uses |
 | [`kild cache usage`](/reference/cli/kild-cache-usage/) | Build cache size and hit rate per service |

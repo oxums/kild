@@ -201,11 +201,37 @@ export declare type CacheDescriptors = Message<"kild.buildcache.v1.CacheDescript
 
   /**
    * Build without any cache, not even the build daemon's own (a reproducibility
-   * check or an untrusted build). Set by bc/none.
+   * check or an untrusted build). Set by bc/none. A builder that knows own_key
+   * does not read it when that is set.
    *
    * @generated from field: bool disabled = 4;
    */
   disabled: boolean;
+
+  /**
+   * The build makes and finds its layers and cache mounts under this key
+   * (D481): nothing of what was made without it, or with another one. Keys are
+   * lower-case ULIDs, so a later one is greater. Empty: layers are shared.
+   *
+   * @generated from field: string own_key = 5;
+   */
+  ownKey: string;
+
+  /**
+   * Nothing was built with own_key yet. A Dockerfile frontend that is not
+   * Docker's own may not know it, and then its steps run without a cache once.
+   *
+   * @generated from field: bool fresh = 6;
+   */
+  fresh: boolean;
+
+  /**
+   * After the build, delete the layers that only BuildRequest.cache_owner used,
+   * and last with another key than own_key that is not greater than this one.
+   *
+   * @generated from field: string drop_before = 7;
+   */
+  dropBefore: string;
 };
 
 /**

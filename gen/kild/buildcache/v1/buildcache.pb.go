@@ -353,8 +353,19 @@ type CacheDescriptors struct {
 	Exports        []*CacheRef            `protobuf:"bytes,2,rep,name=exports,proto3" json:"exports,omitempty"`
 	MountNamespace string                 `protobuf:"bytes,3,opt,name=mount_namespace,json=mountNamespace,proto3" json:"mount_namespace,omitempty"` // for package-manager cache mounts
 	// Build without any cache, not even the build daemon's own (a reproducibility
-	// check or an untrusted build). Set by bc/none.
-	Disabled      bool `protobuf:"varint,4,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	// check or an untrusted build). Set by bc/none. A builder that knows own_key
+	// does not read it when that is set.
+	Disabled bool `protobuf:"varint,4,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	// The build makes and finds its layers and cache mounts under this key
+	// (D481): nothing of what was made without it, or with another one. Keys are
+	// lower-case ULIDs, so a later one is greater. Empty: layers are shared.
+	OwnKey string `protobuf:"bytes,5,opt,name=own_key,json=ownKey,proto3" json:"own_key,omitempty"`
+	// Nothing was built with own_key yet. A Dockerfile frontend that is not
+	// Docker's own may not know it, and then its steps run without a cache once.
+	Fresh bool `protobuf:"varint,6,opt,name=fresh,proto3" json:"fresh,omitempty"`
+	// After the build, delete the layers that only BuildRequest.cache_owner used,
+	// and last with another key than own_key that is not greater than this one.
+	DropBefore    string `protobuf:"bytes,7,opt,name=drop_before,json=dropBefore,proto3" json:"drop_before,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -415,6 +426,27 @@ func (x *CacheDescriptors) GetDisabled() bool {
 		return x.Disabled
 	}
 	return false
+}
+
+func (x *CacheDescriptors) GetOwnKey() string {
+	if x != nil {
+		return x.OwnKey
+	}
+	return ""
+}
+
+func (x *CacheDescriptors) GetFresh() bool {
+	if x != nil {
+		return x.Fresh
+	}
+	return false
+}
+
+func (x *CacheDescriptors) GetDropBefore() string {
+	if x != nil {
+		return x.DropBefore
+	}
+	return ""
 }
 
 type ValidateRequest struct {
@@ -1733,12 +1765,16 @@ const file_kild_buildcache_v1_buildcache_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n" +
 	"\x10SecretAttrsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc7\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x97\x02\n" +
 	"\x10CacheDescriptors\x126\n" +
 	"\aimports\x18\x01 \x03(\v2\x1c.kild.buildcache.v1.CacheRefR\aimports\x126\n" +
 	"\aexports\x18\x02 \x03(\v2\x1c.kild.buildcache.v1.CacheRefR\aexports\x12'\n" +
 	"\x0fmount_namespace\x18\x03 \x01(\tR\x0emountNamespace\x12\x1a\n" +
-	"\bdisabled\x18\x04 \x01(\bR\bdisabled\"B\n" +
+	"\bdisabled\x18\x04 \x01(\bR\bdisabled\x12\x17\n" +
+	"\aown_key\x18\x05 \x01(\tR\x06ownKey\x12\x14\n" +
+	"\x05fresh\x18\x06 \x01(\bR\x05fresh\x12\x1f\n" +
+	"\vdrop_before\x18\a \x01(\tR\n" +
+	"dropBefore\"B\n" +
 	"\x0fValidateRequest\x12/\n" +
 	"\x05scope\x18\x01 \x01(\v2\x19.kild.buildcache.v1.ScopeR\x05scope\"T\n" +
 	"\x10ValidateResponse\x12@\n" +

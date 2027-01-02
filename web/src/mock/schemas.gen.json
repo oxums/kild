@@ -983,6 +983,46 @@
           "widget": "connection"
         }
       },
+      "buildCache": {
+        "default": "default",
+        "enum": [
+          "default",
+          "on",
+          "off"
+        ],
+        "title": "Use the build cache",
+        "type": "string",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "docs": "20-service-settings.md#build-cache",
+          "group": "Build",
+          "help": "Off: builds read no layers, package caches or caches of build tools, and leave none.",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "What the setting deploy.build.cache says for it.",
+              "label": "As the environment",
+              "value": "default"
+            },
+            {
+              "description": "Builds take over what the last ones made.",
+              "label": "On",
+              "value": "on"
+            },
+            {
+              "description": "Every build starts from nothing.",
+              "label": "Off",
+              "value": "off"
+            }
+          ],
+          "order": 7,
+          "showIf": {
+            "image": false
+          },
+          "widget": "buildcache"
+        }
+      },
       "builder": {
         "default": "auto",
         "enum": [

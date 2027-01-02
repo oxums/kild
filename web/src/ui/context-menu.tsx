@@ -69,18 +69,25 @@ export function closeContextMenu() {
   restoreFocus(restore);
 }
 
-/** What had the keyboard on the page itself last: a menu that opens while a dialog goes cannot return to a button of that dialog. */
+/**
+ * What had the keyboard on the page itself last: a menu that opens while a dialog goes cannot return to a button of that dialog,
+ * and a button that is off for a moment (it saves) loses the keyboard without a word. A click on nothing ends it.
+ */
 let onPage: HTMLElement | null = null;
-if (typeof document !== "undefined")
+if (typeof document !== "undefined") {
   document.addEventListener("focusin", (e) => {
     if (e.target instanceof HTMLElement && !e.target.closest(`[data-modal], [${MENU_ATTR}]`)) onPage = e.target;
   });
+  document.addEventListener("focusout", (e) => {
+    if (e.target === onPage && !e.relatedTarget && document.hasFocus() && !document.querySelector(`[data-modal], [${MENU_ATTR}]`)) onPage = null;
+  });
+}
 
 function restoreFocus(el: HTMLElement | null) {
   const a = document.activeElement;
   const going = "[data-closed], [data-ending-style]";
   // Its place is gone: never to the page behind a dialog that is still open.
-  if (!el?.isConnected || el.closest(going)) el = [...document.querySelectorAll<HTMLElement>(`[data-modal]:not(${going})`)].at(-1) ?? onPage;
+  if (!el?.isConnected || el === document.body || el.closest(going)) el = [...document.querySelectorAll<HTMLElement>(`[data-modal]:not(${going})`)].at(-1) ?? onPage;
   if (el?.isConnected && (!a || a === document.body || a.closest(`[${MENU_ATTR}]`))) el.focus({ preventScroll: true });
 }
 

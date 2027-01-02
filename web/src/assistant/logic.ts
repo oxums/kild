@@ -110,6 +110,8 @@ export function applyLine(items: ItemUI[], l: StreamLine): ItemUI[] {
 
 const verbs: [RegExp, string][] = [
   [/^list-port-servers$/, "Looked where the port can open"],
+  [/^get-host-memory$/, "Read the machine's memory"],
+  [/^get-resource-swap$/, "Looked how much of it is in swap"],
   [/^list-/, "Listed"],
   [/^get-/, "Read"],
   [/^search-/, "Searched"],

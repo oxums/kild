@@ -110,6 +110,15 @@ afterEach(() => {
   queryClient.clear();
 });
 
+it("is there when the list of components fails, and does not ask for that without end", async () => {
+  const components = vi.fn(() => (components.mock.calls.length > 9 ? new Promise(() => {}) : Promise.reject(new ApiError(503, "Busy"))));
+  setApi({ components, projects: async () => ({ projects: [], environments: [] }), settings: async () => ({ defs: [], values: [] }) } as unknown as KildApi);
+  await draw();
+  await sleep(100);
+  expect(slider()).toBeTruthy();
+  expect(components.mock.calls.length).toBeLessThan(4);
+});
+
 describe("without warm starts", () => {
   it("offers the c/microvm there is, and sets sandbox.backend only after the confirm", async () => {
     pool = OFF;

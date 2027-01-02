@@ -191,6 +191,7 @@ function Meta({ p }: { p: ImagePull }) {
   const parts: string[] = [];
   if (p.phase === "resolving") parts.push("Reading the image's manifest…");
   else if (p.phase === "extracting") parts.push(`${bytes(p.totalBytes, 1)} ${p.to ? "sent" : "downloaded"}`, "unpacking the layers…");
+  else if (p.phase === "done" && p.savedBytes) parts.push(`${bytes(p.totalBytes - p.savedBytes, 1)} sent`, `${bytes(p.savedBytes, 1)} from ${p.savedFrom}`);
   else if (p.phase === "done") parts.push(`${bytes(p.totalBytes, 1)} in ${duration((p.finishedAtMs ?? p.startedAtMs) - p.startedAtMs)}`);
   else {
     parts.push(pullSize(p));

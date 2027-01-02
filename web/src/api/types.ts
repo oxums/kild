@@ -161,12 +161,16 @@ export interface ImagePull {
   doneBytes: number;
   /** Sum of the known layer sizes; a lower bound while layersUnknown > 0. */
   totalBytes: number;
+  /** Smart layer transfer: of totalBytes, what came from the registry of the base image and not from another machine. */
+  savedBytes?: number;
+  /** That registry: "docker.io". */
+  savedFrom?: string;
   layersUnknown: number;
   /** Smoothed download speed; 0 outside "downloading". */
   bytesPerSec: number;
   /** Download time left; -1 while unknown. */
   etaMs: number;
-  layers: { id: string; status: PullLayerStatus; current: number; total: number }[];
+  layers: { id: string; status: PullLayerStatus; current: number; total: number; from?: string }[];
   /** The image was already on the server. */
   cached: boolean;
   /** Set when the image is no download but is sent there: "the server" from the machine that built it (image is empty then), or the machine it runs on. */

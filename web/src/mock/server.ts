@@ -869,7 +869,9 @@ export class MockServer implements MockHub {
   /** How much of an image has come from the machine that built it (core/deploy/build_nodes.go). */
   private sendHere(d: Deployment, share: number): void {
     const from = d.builtOn?.name;
-    const total = 84 * 2 ** 20;
+    const sent = 84 * 2 ** 20;
+    const saved = share >= 1 ? 212 * 2 ** 20 : 0; // the base image's layers, which the server has from docker.io
+    const total = sent + saved;
     const now = Date.now();
     const was = this.pulls.get(d.id);
     const startedAtMs = share ? (was?.startedAtMs ?? now) : now;
@@ -882,6 +884,8 @@ export class MockServer implements MockHub {
       phase: done ? "done" : "downloading",
       doneBytes: Math.round(total * share),
       totalBytes: total,
+      savedBytes: saved,
+      savedFrom: saved ? "docker.io" : undefined,
       layersUnknown: done ? 0 : 1,
       bytesPerSec: done || now === startedAtMs ? 0 : (total * share * 1000) / (now - startedAtMs),
       etaMs: -1,
@@ -893,7 +897,7 @@ export class MockServer implements MockHub {
     this.pulls.set(d.id, p);
     this.publish(`env.${d.environmentId}`, "deployment.pull", d.id, { case: "pull", value: pullEvent(p) }, false);
     if (!share) this.pushLogs(d.resourceId, [{ stream: "build", text: `[kild:step]Sending the image from ${from} to the server`, deploymentId: d.id }]);
-    if (done) this.pushLogs(d.resourceId, [{ stream: "build", text: `Sent the image to the server (${bytes(total, 1)}) in ${duration(now - startedAtMs)}`, deploymentId: d.id }]);
+    if (done) this.pushLogs(d.resourceId, [{ stream: "build", text: `Sent ${bytes(sent, 1)} to the server in ${duration(now - startedAtMs)}, ${bytes(saved, 1)} came from docker.io`, deploymentId: d.id }]);
   }
 
   /** Like the server: while the service is paused a new deploy builds but doesn't start; it replaces the paused one and stays paused until Resume. */
@@ -947,7 +951,9 @@ export class MockServer implements MockHub {
         } else if (p.phase === "done") {
           this.pulledImages.add(image);
           const reused = p.layers.filter((l) => l.status === "exists").length;
-          log(`${to ? `Sent the image to ${to}` : `Pulled ${image}`} (${bytes(p.totalBytes, 1)}) in ${duration((p.finishedAtMs ?? Date.now()) - p.startedAtMs)}${reused ? `; ${reused} of ${p.layers.length} layers were already ${to ? "there" : "here"}` : ""}`);
+          const took = duration((p.finishedAtMs ?? Date.now()) - p.startedAtMs);
+          const what = p.savedBytes ? `Sent ${bytes(p.totalBytes - p.savedBytes, 1)} to ${to} in ${took}, ${bytes(p.savedBytes, 1)} came from ${p.savedFrom}` : `${to ? `Sent the image to ${to}` : `Pulled ${image}`} (${bytes(p.totalBytes, 1)}) in ${took}`;
+          log(`${what}${reused ? `; ${reused} of ${p.layers.length} layers were already ${to ? "there" : "here"}` : ""}`);
           this.setDeployment(x, "deploying", "Starting container");
           this.drive(x.id);
         } else next();

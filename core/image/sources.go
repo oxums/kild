@@ -114,6 +114,7 @@ type twoWays struct {
 
 	rc   io.ReadCloser // what is read now
 	off  int64
+	told bool // that it comes from first
 	back bool // it is the own registry's turn
 }
 
@@ -149,7 +150,8 @@ func (b *twoWays) Read(p []byte) (int, error) {
 			n, err = b.rc.Read(p)
 		}
 		stop()
-		if b.off == 0 && n > 0 && !b.back {
+		if n > 0 && !b.back && !b.told {
+			b.told = true
 			b.r.came(b.dg.String(), b.host)
 		}
 		b.off += int64(n)

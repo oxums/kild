@@ -758,6 +758,32 @@ SH
 	wait_until "the service does not answer on A" answers http://site.localhost/
 	no_source || fail "the source stayed on node-b after the build" "$seen"
 
+	step 480 "Smart layer transfer (D506): node-b sends less of the same service with it than without, in the first build and in the second"
+	tx() { b sh -c 'cat /sys/class/net/eth0/statistics/tx_bytes'; } # all that leaves node-b: nobody's own count
+	for smart in false true; do
+		quietly kild_a config set build.smart_layer_transfer "$smart" || fail "kild config set failed (see above)"
+		for n in 1 2; do
+			own="RUN echo $smart $n >/which && head -c 3000000 /dev/urandom >/own
+"
+			if [ "$n" = 1 ]; then
+				built "smart-$smart" '{"placement":{"nodes":["server"]}}' "$own" 0
+			else
+				change=$(printf 'FROM %s\n%s' "$WEB_IMAGE" "$own" | timeout "$(left)" docker exec -i "$A" jq -cRs --arg id "$ID" '{op: "update", resourceId: $id, patch: {config: {dockerfileInline: .}}}') || fail "could not write the change (see above)"
+				must_api "change the Dockerfile" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "$change"
+			fi
+			was=$(tx)
+			build
+			wait_until "the server does not run what node-b built" runs_from node-b
+			sent=$(($(tx) - was))
+			logged "to the server"
+			echo "   smart layer transfer $smart, build $n: $((sent / 1000)) kB left node-b. The log: $(printf '%s\n' "$seen" | grep '^Sent ')"
+			[ "$n" = 2 ] || [ "$smart" = true ] || without=$sent
+			[ "$n" = 2 ] || [ "$smart" = false ] || with=$sent
+		done
+	done
+	logged "Sent "
+	[ "$((with + 10000000))" -lt "$without" ] || fail "the base image was sent all the same" "node-b sent $with bytes with it and $without without."
+
 	step 420 "The other way round: the server builds, and node-b runs it"
 	quietly kild_a nodes role node-b services || fail "kild nodes role failed (see above)"
 	no_caches() {
@@ -772,6 +798,8 @@ SH
 	wait_until "node-b does not run what the server built" runs_on "$FAR" node-b
 	wait_until "the service on node-b does not answer on A" answers http://far.localhost/
 	it_is '.builtOn == null' || fail "only the server may build, and the deployment names a machine" "$seen"
+	logged "to node-b"
+	echo "   $(printf '%s\n' "$seen" | grep '^Sent ')"
 
 	step 240 "The connection breaks in the middle of a build: it goes on, and what runs beside it on node-b answers"
 	quietly kild_a nodes role node-b both --yes || fail "kild nodes role failed (see above)"

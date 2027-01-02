@@ -83,6 +83,22 @@ This works over TCP and over HTTP. Images are large, so [TCP is faster](/guides/
 
 The images stay on the server. Going back to an older version needs no build machine.
 
+### Smart layer transfer
+
+An image is made of layers. Most of them belong to the base image, the one in the `FROM` line, and everybody can get those from Docker Hub. So machines send each other only the layers that were built, and get the others from the registry they are from. The build log says how much that was:
+
+`Sent 14 MB to the server in 3s, 212 MB came from docker.io`
+
+Nothing depends on that registry afterwards. The server keeps a copy of every layer, so an image also starts, or comes back, when its base was deleted there. Where the registry cannot be reached or limits downloads, the layers are sent as if this was off. A private base image is always sent, and its login stays on the server.
+
+To turn it off, for example because one machine pays for what it downloads from the internet:
+
+```sh
+kild config set build.smart_layer_transfer false
+```
+
+In the interface it is **Smart layer transfer** in **Settings** under **Builders**, and for one project or environment in its settings.
+
 ### What a build machine gets to see
 
 Of what it builds, and of nothing else:
@@ -459,6 +475,10 @@ Builds on nodes, in **Settings** under **Builders**, for the whole instance:
 | `build.nodes.min_free_memory` | 512 MiB | With less, a node gets no new build |
 | `build.nodes.idle_timeout` | 10 minutes | How long BuildKit stays ready for the next build |
 | `build.nodes.upload_max` | 10 GB | The largest image a node may send, and the largest shared build cache |
+| `build.smart_layer_transfer` | on | [Smart layer transfer](#smart-layer-transfer). Also for one workspace, project or environment |
+| `registry.sources.wait` | 45 seconds | With it, how long a build waits for the server to get a base layer from its registry. Then the node sends it |
+| `registry.sources.node_wait` | 10 seconds | With it, how long a node waits for a registry before it gets the layer from the server |
+| `registry.sources.retry_after` | 10 minutes | With it, how long a registry that did not answer is left alone |
 | `build.nodes.log_max` | 64 MiB | The longest build log that is kept from a node |
 | `build.nodes.wait` | 10 minutes | How long a build waits for a machine that is away or short of memory |
 | `build.nodes.reconnect_timeout` | 1 minute | How long a build waits for its machine when the connection breaks |
@@ -607,6 +627,21 @@ The deployment waits or fails, and names every machine with its reason.
 | **It says: the folder for builds** … **is not a folder** | Something else has that name | Remove it, or set `agent.builds.dir` to another place |
 | **It says: builds run as a user without rights, who cannot get to** … | A folder above it lets nobody through | `sudo chmod o+x` for each folder above it, or set `agent.builds.dir` to another place |
 | **It says:** …, **could not build and did not say why** | A test on the machine failed | Its log says more: `sudo journalctl -u kild-agent -n 100 --no-pager` |
+
+### The base image is sent all the same
+
+The line in the build log says **Sent the image to** *the server*, and no registry. Then nothing could be got elsewhere:
+
+| Why | What to do |
+|---|---|
+| The base image is private, or in Kild's own registry | Nothing. It is sent, so that no machine needs a login for it |
+| The server or the node cannot reach the registry | On that machine: `curl -I https://registry-1.docker.io/v2/`. An answer with `401` is right |
+| The registry limits downloads | Wait. Kild asks again after `registry.sources.retry_after` |
+| The layers are there already | Nothing. They are not sent and not downloaded |
+| The machine runs its services with Docker or Kubernetes | Nothing. Those get everything from the server |
+| The setting is off | `kild config get build.smart_layer_transfer` |
+
+The server's log has the reason for a base image it could not read: `journalctl -u kild -n 200 | grep base`.
 
 ### When you change what a machine is for
 

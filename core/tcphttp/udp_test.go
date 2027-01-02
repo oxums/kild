@@ -330,6 +330,10 @@ func TestUDPAccess(t *testing.T) {
 	if in.Load() != 3 || many.Load() != 9 {
 		t.Errorf("%d let in, %d refused", in.Load(), many.Load())
 	}
+	// A rate limit is a 429 too: only this one tells kild-tcp to end a quiet connection.
+	if _, code, _ := f.refused("/tcp/"+a.ID, nil); code != codeFull {
+		t.Errorf("one more than allowed: %s", code)
+	}
 	f.set("tcp_http.max_connections", 100)
 
 	f.policy(&access.Policy{Protected: true, Methods: access.Methods{Tokens: true}})
@@ -432,5 +436,91 @@ func TestALongWriteLosesNoPing(t *testing.T) {
 	case <-f.p.back:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the line is back, and the flow still waits")
+	}
+}
+
+// side is one end of a line that takes rate bytes a millisecond, and has load
+// of them to send. What is on the line arrives one after the other.
+type side struct {
+	p          *pace
+	rate, load int
+	free       time.Time // when the line has taken everything
+	line       []parcel
+	due        int // bytes that wait to be sent, as long as they may
+	got        int // bytes that arrived
+	worst      time.Duration
+}
+
+type parcel struct {
+	size     int // 0: a ping, -1: a pong
+	sent, at time.Time
+}
+
+func (s *side) send(now time.Time, size int, way time.Duration) {
+	if s.free.Before(now) {
+		s.free = now
+	}
+	s.free = s.free.Add(time.Duration(max(size, 6)) * time.Millisecond / time.Duration(s.rate))
+	s.line = append(s.line, parcel{size, now, s.free.Add(way)})
+}
+
+// drive lets both sides send as flow does, from one second to another, way
+// being how long the line is.
+func drive(from, to int, way time.Duration, both [2]*side) {
+	const size = 1000
+	start := time.Unix(1000, 0)
+	for now := start.Add(time.Duration(from) * time.Second); now.Before(start.Add(time.Duration(to) * time.Second)); now = now.Add(time.Millisecond) {
+		for i, s := range both {
+			for len(s.line) > 0 && !s.line[0].at.After(now) {
+				m := s.line[0]
+				s.line = s.line[1:]
+				switch m.size {
+				case 0:
+					both[1-i].send(now, -1, way)
+				case -1:
+					both[1-i].p.pong(now)
+				default:
+					s.got += m.size
+					s.worst = max(s.worst, now.Sub(m.sent))
+				}
+			}
+		}
+		for _, s := range both {
+			ready := s.p.ready(now)
+			for s.due = min(s.due+s.load, s.load*int(s.p.late/time.Millisecond)); ready && s.due >= size; ready = s.p.ready(now) {
+				s.send(now, size, way)
+				s.p.wrote(size)
+				s.due -= size
+				if s.p.ask(now, s.p.late/8) {
+					s.send(now, 0, way)
+				}
+			}
+			if !ready && s.p.ask(now, 0) {
+				s.send(now, 0, way)
+			}
+		}
+	}
+}
+
+// TestPaceFindsALongerLine: one that became longer for good carries as much as
+// before after a while, and two full directions, each of which holds up the
+// other's pongs, are not taken for it: then seconds of delay would pile up.
+func TestPaceFindsALongerLine(t *testing.T) {
+	late := 200 * time.Millisecond
+	a, b := &side{p: newPace(late), rate: 5000, load: 1000}, &side{p: newPace(late), rate: 5000}
+	drive(0, 5, 20*time.Millisecond, [2]*side{a, b})
+	drive(5, 15, 200*time.Millisecond, [2]*side{a, b})
+	a.got = 0
+	drive(15, 20, 200*time.Millisecond, [2]*side{a, b})
+	if want := 5000 * a.load; a.got < want*9/10 {
+		t.Errorf("ten seconds after the line became longer it carries %d bytes of %d", a.got, want)
+	}
+
+	a, b = &side{p: newPace(late), rate: 125, load: 375}, &side{p: newPace(late), rate: 125, load: 375}
+	drive(0, 10, 20*time.Millisecond, [2]*side{a, b})
+	a.worst, b.worst = 0, 0
+	drive(10, 90, 20*time.Millisecond, [2]*side{a, b})
+	if most := 4 * late; max(a.worst, b.worst) > most {
+		t.Errorf("1 Mbit/s, both ways full: a datagram was on the line for %v and %v, more than %v", a.worst, b.worst, most)
 	}
 }

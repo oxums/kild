@@ -326,6 +326,9 @@ func init() {
 			if !a.SignIn {
 				stdout.step("", gWarn, r.Name+" has no access policy, so anyone with this address gets in. Add one: kild access set "+r.Name)
 			}
+			if num == 0 && port.Kind == "tcp" && slices.ContainsFunc(publicPorts(cfg), func(p cliPort) bool { return p.Kind == "udp" }) {
+				stdout.note("", "This is the TCP port. For the UDP one, add --udp.")
+			}
 			stdout.note("", "Where to get kild-tcp: kild tcp client"+stdout.dot()+"Revoke: kild tcp revoke "+a.ID)
 			if _, open := setPortClosed(cfg, port, true); !open {
 				return nil

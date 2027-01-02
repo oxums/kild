@@ -41,6 +41,7 @@
     "address_disabled": 410,
     "upgrade_required": 426,
     "too_many_connections": 429,
+    "address_full": 429,
     "target_down": 503
   },
   "states": {

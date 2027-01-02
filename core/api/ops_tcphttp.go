@@ -278,7 +278,7 @@ func (s *Server) registerTCPAddresses() {
 			"(up to 65527 bytes, also none) a message; what the line can't take in time is dropped, and when the service moves the connection closes with 1012. Close codes: 1000 done, 1012 connect again (Kild restarts), " +
 			"4001 access denied, 4002 the service does not answer (the info document's state says why), 4003 the address was switched off or revoked, 4004 idle. When the service has an access policy, send Authorization: Bearer with " +
 			"a session (OAuth device grant, RFC 8628, at the info document's device and token paths) or a machine token. Requests with an Origin header are refused. Refusals before the upgrade are " +
-			"problems: 401 sign_in_required, 403 access_denied or browser, 404 not_found, 410 address_disabled, 426 upgrade_required, 429 too_many_connections, 503 target_down. " +
+			"problems: 401 sign_in_required, 403 access_denied or browser, 404 not_found, 410 address_disabled, 426 upgrade_required, 429 too_many_connections or, for UDP, address_full (end a quiet connection and try again), 503 target_down. " +
 			"Without an upgrade, Accept: application/json answers the info document.",
 		Parameters: []*huma.Param{{Name: "id", In: "path", Required: true, Description: "The address's id.", Schema: &huma.Schema{Type: "string"}}},
 		Responses: map[string]*huma.Response{"101": {Description: "Switching to the WebSocket protocol."},

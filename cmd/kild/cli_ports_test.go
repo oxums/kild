@@ -244,3 +244,19 @@ func TestPortSwitch(t *testing.T) {
 	_, _, err = runPlacement(t.Context(), t, f, false, true, portSwitchCommand(), "web", "25565/tcp")
 	wantCLIError(t, err, "usage", "kild ports switch web 25565/tcp <server>")
 }
+
+// TestTheOnlyTCPPortNeedsNoName: scripts from before UDP ports had addresses go
+// on where a service has one of each. Where there is a choice, it is asked for:
+// an address must not lead to another port than the person meant.
+func TestTheOnlyTCPPortNeedsNoName(t *testing.T) {
+	tcp, udp, same := cliPort{Kind: "tcp", Port: 25565}, cliPort{Kind: "udp", Port: 9987}, cliPort{Kind: "udp", Port: 25565}
+	if p, err := pickPort("web", []cliPort{udp, same, tcp}, 0, false, ""); err != nil || p != tcp {
+		t.Errorf("without a name: %v %v", p, err)
+	}
+	if p, err := pickPort("web", []cliPort{tcp, same, udp}, 25565, true, ""); err != nil || p != same {
+		t.Errorf("--port 25565 --udp: %v %v", p, err)
+	}
+	if p, err := pickPort("web", []cliPort{tcp, {Kind: "tcp", Port: 5432}, udp}, 0, false, ""); err == nil {
+		t.Errorf("two TCP ports: it took %v", p)
+	}
+}

@@ -23,6 +23,9 @@ const COST: usize = 64;
 const LEAST_WINDOW: u64 = 16 << 10;
 const FIRST_WINDOW: u64 = 256 << 10;
 
+/// When every round trip took too long for this time, the line itself has become longer.
+const LONGER_AFTER: Duration = Duration::from_secs(3);
+
 pub fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -185,13 +188,15 @@ pub struct Pace {
     /// The shortest round trip; None: no pong yet, so nothing is held back.
     low: Option<Duration>,
     window: u64,
+    /// When the first of the round trips that took too long in a row ended, and the shortest of them.
+    slow: Option<(Instant, Duration)>,
     /// The window held something back.
     full: bool,
 }
 
 impl Pace {
     pub fn new(late: Duration) -> Pace {
-        Pace { late, sent: 0, proven: 0, mark: 0, asked: None, waiting: false, low: None, window: FIRST_WINDOW, full: false }
+        Pace { late, sent: 0, proven: 0, mark: 0, asked: None, waiting: false, low: None, window: FIRST_WINDOW, slow: None, full: false }
     }
 
     pub fn ready(&mut self, now: Instant) -> bool {
@@ -228,9 +233,13 @@ impl Pace {
     pub fn pong(&mut self, now: Instant) {
         let Some(asked) = self.asked.filter(|_| self.waiting) else { return };
         let took = (now - asked).max(Duration::from_micros(1));
-        let low = self.low.map_or(took, |l| l.min(took));
-        // So little does not fill a line: it is a longer one now.
-        let low = if self.mark - self.proven <= LEAST_WINDOW && took > low + self.late / 2 { took } else { low };
+        let mut low = self.low.map_or(took, |l| l.min(took));
+        self.slow = (took > low + self.late / 2).then(|| self.slow.map_or((now, took), |(since, least)| (since, least.min(took))));
+        if let Some((since, least)) = self.slow
+            && now - since >= LONGER_AFTER
+        {
+            (low, self.slow) = (least, None);
+        }
         let may = low + self.late / 2;
         if took > may {
             // What was on its way took too long: only as much as arrives in time.
@@ -273,5 +282,29 @@ mod tests {
         assert!(f.finish() && f.put(vec![wire::DATA]).is_err(), "it took another datagram, which nobody carries");
         assert_eq!(dropped.load(Relaxed), 1, "what waited is lost");
         assert!(!flows.spare(Duration::ZERO), "one flow made room twice");
+    }
+
+    /// TestPaceFindsALongerLine in core/tcphttp drives the same rules over a whole line.
+    #[tokio::test]
+    async fn only_a_lasting_delay_is_a_longer_line() {
+        let (mut p, mut now) = (Pace::new(Duration::from_millis(200)), Instant::now());
+        // Sends what it may, up to 64 KiB, and says how much that was. The pong comes after `ms`.
+        let mut trip = |ms| {
+            let mut n = 0;
+            while p.ready(now) && n < 64 {
+                p.wrote(1 << 10);
+                n += 1;
+            }
+            assert!(p.ask(now, Duration::ZERO));
+            now += Duration::from_millis(ms);
+            p.pong(now);
+            n
+        };
+        trip(40);
+        assert_eq!(trip(40), 64);
+        let late: Vec<_> = (0..6).map(|_| trip(400)).collect(); // 2.4 seconds
+        assert_eq!(late[5], 16, "the other direction may be full: {late:?}");
+        let longer: Vec<_> = (0..8).map(|_| trip(400)).collect();
+        assert_eq!(longer[7], 64, "it stays like that, and nothing more goes: {longer:?}");
     }
 }

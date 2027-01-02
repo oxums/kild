@@ -191,6 +191,7 @@ mod tests {
                 "not_found" | "address_disabled" => Kind::Gone,
                 "target_down" => Kind::Target,
                 "too_many_connections" => Kind::Once,
+                "address_full" => Kind::Full,
                 _ => Kind::Stop,
             };
             assert_eq!(f.kind, want, "{code}");

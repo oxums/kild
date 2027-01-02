@@ -424,7 +424,7 @@ func TestProtocolFixtures(t *testing.T) {
 	if len(fx.CloseCodes) != 6 {
 		t.Errorf("the fixture has %d close codes", len(fx.CloseCodes))
 	}
-	for name, status := range map[string]int{codeSignIn: 401, codeDenied: 403, codeBrowser: 403, codeNotFound: 404, codeDisabled: 410, codeUpgrade: 426, codeTooMany: 429, codeTarget: 503} {
+	for name, status := range map[string]int{codeSignIn: 401, codeDenied: 403, codeBrowser: 403, codeNotFound: 404, codeDisabled: 410, codeUpgrade: 426, codeTooMany: 429, codeFull: 429, codeTarget: 503} {
 		if fx.Refusals[name] != status {
 			t.Errorf("refusal %s: %d, fixture %d", name, status, fx.Refusals[name])
 		}

@@ -561,6 +561,9 @@ impl Ui {
         let Some(r) = self.rows.iter_mut().find(|r| r.id == id) else { return };
         let before = r.status.take();
         r.status = self.work.status(&r.saved.address).map(|(s, ..)| s);
+        // Saved while Kild could not be reached: what it is was only learned now.
+        let learned = r.status.as_ref().is_some_and(|s| s.udp) && !r.saved.udp;
+        r.saved.udp |= learned;
         let port_failed = |s: &Option<_>| matches!(s, Some(kild_tcp::tunnel::Status { state: State::Failed(f), .. }) if f.fix.contains("--port"));
         if !port_failed(&r.status) {
             r.offer = None;
@@ -573,6 +576,9 @@ impl Ui {
             if let Some(r) = self.row(id) {
                 r.offer = offer;
             }
+        }
+        if learned {
+            self.save_row(id, |s| s.udp = true);
         }
         self.change();
     }

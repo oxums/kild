@@ -36,6 +36,12 @@ const (
 	leastWindow = 16 << 10
 	firstWindow = 256 << 10
 
+	// longerAfter: when every round trip took too long for this time, however
+	// little was on its way, the line itself has become longer. Not sooner:
+	// what the other side sends holds up pongs too, and two full directions
+	// would take each other for a longer line until seconds wait in both.
+	longerAfter = 3 * time.Second
+
 	// refusedFor: a datagram sent this long after the last refusal that
 	// brought no new one reached somebody, even if nobody answers it.
 	refusedFor = 10 * time.Second
@@ -112,6 +118,8 @@ type pace struct {
 	waiting bool
 	low     time.Duration // the shortest round trip; 0: no pong yet, so nothing is held back
 	window  int64
+	since   time.Time     // the first of the round trips that took too long in a row; zero: the last did not
+	least   time.Duration // the shortest of them
 	full    bool          // the window held something back
 	back    chan struct{} // of one: a pong came
 }
@@ -160,8 +168,16 @@ func (p *pace) pong(now time.Time) {
 	if p.low == 0 || took < p.low {
 		p.low = took
 	}
-	if p.mark-p.proven <= leastWindow && took > p.low+p.late/2 {
-		p.low = took // so little does not fill a line: it is a longer one now
+	switch {
+	case took <= p.low+p.late/2:
+		p.since = time.Time{}
+	case p.since.IsZero():
+		p.since, p.least = now, took
+	default:
+		p.least = min(p.least, took)
+		if now.Sub(p.since) >= longerAfter {
+			p.low, p.since = p.least, time.Time{}
+		}
 	}
 	switch may := p.low + p.late/2; {
 	case took > may: // what was on its way took too long: only as much as arrives in time

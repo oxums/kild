@@ -827,6 +827,42 @@ async fn the_quietest_program_makes_room() {
     assert!(matches!(told.recv().await.unwrap(), Some(Message::Close(Some(f))) if u16::from(f.code) == 1000));
 }
 
+/// The same where Kild is what is full. A rate limit refuses with 429 too, and
+/// ending a connection would not help.
+#[tokio::test]
+async fn only_a_full_address_costs_a_quiet_connection() {
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let refuse = Arc::new(Mutex::new(None));
+    let code = refuse.clone();
+    let at = voice(move |r| {
+        let (tell, code) = (tell.clone(), code.clone());
+        async move {
+            let now: Option<&str> = *code.lock().unwrap();
+            if let Some(c) = now {
+                return r.answer(429, &format!(r#"{{"title":"Too many","detail":"Too many.","code":"{c}"}}"#)).await;
+            }
+            let end = back(&mut r.upgrade().await).await;
+            *code.lock().unwrap() = None; // now there is room
+            _ = tell.send(end);
+        }
+    })
+    .await;
+    let (t, local) = open_udp(at, Settings { udp_idle: 10, retry_for: 5, ..quick() }).await;
+    let quiet = program(local).await;
+    assert_eq!(ask(&quiet, b"a").await, b"a");
+    tokio::time::sleep(Duration::from_millis(1100)).await; // a tenth of udp_idle: from here on it may be ended
+
+    *refuse.lock().unwrap() = Some("too_many_connections");
+    program(local).await.send(b"b").await.unwrap();
+    until(&t, |s| s.note.is_some()).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(told.try_recv().is_err(), "a rate limit ended a quiet connection");
+
+    *refuse.lock().unwrap() = Some("address_full");
+    assert_eq!(ask(&program(local).await, b"c").await, b"c");
+    assert!(matches!(told.recv().await.unwrap(), Some(Message::Close(Some(f))) if u16::from(f.code) == 1000));
+}
+
 #[tokio::test]
 async fn a_udp_port_that_was_saved_as_tcp() {
     let at = voice(|r| async { _ = back(&mut r.upgrade().await).await }).await;

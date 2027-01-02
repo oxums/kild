@@ -56,10 +56,10 @@ export function usedBy(l: Pick<BuildListView, "uses" | "hidden">): string {
 }
 
 const quote = (s: string) => (/^[\w.-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`);
-/** The command that makes the same list elsewhere, or here again. */
+/** The command that makes the same list here again, or elsewhere. */
 export function commandOf(l: BuildList, machines: readonly BuildMachineOption[]): string {
   const names = (ids: readonly string[]) => quote(ids.map((id) => machineOf(machines, id).name).join(","));
-  return [`kild builds create ${quote(l.name)}`, l.everyMachine ? "--every-machine" : `--pool ${names(l.pool)}`, `--strategy ${l.strategy}`, l.fallbacks.length ? `--fallback ${names(l.fallbacks)}` : ""].filter(Boolean).join(" ");
+  return [`kild builds create ${quote(l.name)}`, l.everyMachine ? "--every-machine" : `--pool ${names(l.pool)}`, `--strategy ${l.strategy}`, l.fallbacks.length ? `--fallback ${names(l.fallbacks)}` : "", l.scopeId ? `--workspace ${l.scopeId}` : ""].filter(Boolean).join(" ");
 }
 
 const SECOND = 1000;

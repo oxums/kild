@@ -13,6 +13,7 @@ type BuildMachine struct {
 	Only           bool   // it is for builds alone
 	Out            string // why it builds nothing now; "": it may
 	Soon           bool   // Out may be over in a moment, so waiting makes sense
+	Short          bool   // Out is that it has too little memory now
 	Running        int    // builds it has now, those it was just picked for included
 	AtOnce         int    // builds it may have; 0: it has a queue of its own
 	MemoryFree     int64  // negative: unknown
@@ -77,7 +78,7 @@ func DecideBuild(r BuildRequest, machines []BuildMachine) BuildChoice {
 	stages := r.List.stages(fits)
 	at := slices.IndexFunc(stages, func(s []*BuildMachine) bool { return len(s) > 0 })
 	group := stages[at]
-	best := r.pick(group)
+	best, from, passed := r.pick(group)
 	c.Soon, c.Busy = false, busy(best)
 	if c.Emulated = best.Arch != r.Arch; c.Busy {
 		c.Next = best.ID
@@ -101,7 +102,7 @@ func DecideBuild(r BuildRequest, machines []BuildMachine) BuildChoice {
 			l.Reason = "Picked"
 		}
 	}
-	c.Why.Reason = r.because(best, len(fits), group)
+	c.Why.Reason = r.because(best, len(fits), from, passed)
 	return c
 }
 
@@ -117,16 +118,18 @@ func builds(n int) string {
 // against is why a machine cannot build it, "" when it can, and whether that may change by itself.
 func (r *BuildRequest) against(m *BuildMachine) (why string, soon bool) {
 	tried, was := r.Tried[m.ID]
+	// It is waited for anyway, and its builds are what its memory went to: no reason for a fallback.
+	full := busy(m) && r.List.Made()
 	switch {
 	case was:
 		return "It was tried: " + lowerFirst(tried), false
 	case !r.List.inPool(m.ID) && !slices.Contains(r.List.Fallbacks, m.ID):
 		return "It is not in the build list " + r.List.Name, false
-	case m.Out != "":
+	case m.Out != "" && !(m.Short && full):
 		return m.Out, m.Soon
 	case m.Arch != r.Arch && !r.Emulate:
 		return fmt.Sprintf("It is %s, the image is for %s, and building for other processors is off (build.nodes.emulate)", ArchTitle(m.Arch), ArchTitle(r.Arch)), false
-	case m.ID != Server && m.MemoryFree >= 0 && m.MemoryFree < r.Memory:
+	case m.ID != Server && m.MemoryFree >= 0 && m.MemoryFree < r.Memory && !full:
 		// How much it has changes all the time, and a build that waits writes down every new reason.
 		return fmt.Sprintf("It has less free memory than a build needs: %s (build.nodes.min_free_memory)", size(r.Memory)), true
 	}
@@ -163,10 +166,18 @@ func (m *BuildMachine) start() string {
 	if m.ID == Server {
 		return "The server"
 	}
+	return m.named()
+}
+
+// named is its name inside a sentence.
+func (m *BuildMachine) named() string {
+	if m.ID == Server {
+		return "the server"
+	}
 	return cmp.Or(m.Name, m.ID)
 }
 
-func (r *BuildRequest) because(m *BuildMachine, of int, group []*BuildMachine) string {
+func (r *BuildRequest) because(m *BuildMachine, of int, from []*BuildMachine, passed *BuildMachine) string {
 	name := m.start()
 	switch {
 	case of == 1 && !r.List.inPool(m.ID):
@@ -176,13 +187,16 @@ func (r *BuildRequest) because(m *BuildMachine, of int, group []*BuildMachine) s
 	case !r.List.inPool(m.ID):
 		return "No machine before the fallback " + cmp.Or(m.Name, m.ID) + " can build it."
 	case r.List.strategy() != BuildSpare:
-		return r.chosen(m, group)
+		return r.chosen(m, from, passed)
 	case m.Arch == r.Arch && m.ID == Server:
 		return "The server has the image's processor, " + ArchTitle(r.Arch) + "."
 	case m.Arch == r.Arch:
 		return name + " has the image's processor, " + ArchTitle(r.Arch) + "."
 	case m.Only:
 		return name + " is there for builds, so the server keeps its power for what it runs."
+	}
+	if r.List.Some {
+		return "No machine of the pool that can build it has the image's processor, " + ArchTitle(r.Arch) + "."
 	}
 	return "No machine that may build has the image's processor, " + ArchTitle(r.Arch) + "."
 }

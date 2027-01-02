@@ -76,6 +76,9 @@ var (
 		config.Desc("Wait for a node during a build", "When the connection to a node breaks during a build, the build goes on there for this long and continues when the node is back. Then the next machine builds it, and the node stops."))
 	setLook = config.NewDuration("build.nodes.look_interval", 5*time.Second, group, config.UnitOf("ms"), config.IsAdvanced(), config.Range(100, 600_000),
 		config.Desc("Look for a free machine", "How often builds that wait look again whether a machine can take them. The end of another build and a node that comes back are noticed at once."))
+	// SetBases counts for the code of a fork too, wherever it is built.
+	SetBases = config.NewInt("build.nodes.base_images_max", 20, group, config.IsAdvanced(), config.Range(0, 1000),
+		config.Desc("Base images to ask about after a build", "How many base images of one build the server looks up at their registries, so that it can say when there is a newer one. It counts where the list could be made up: for a build on a node, and for the code of a fork. The rest is left out."))
 	setRefusals = config.NewInt("build.nodes.audit_refusals", 20, group, config.IsAdvanced(), config.Range(1, 10_000),
 		config.Desc("Refused requests in the audit log", "How many requests per hour that a node had no right to are written into the audit log. The rest is only counted in the server's log."))
 )
@@ -182,14 +185,15 @@ func New(o Options) *Manager {
 }
 
 // Offers says whether there is a choice at all: another machine may build, or
-// the server may not. Without one everything is as with a single machine, also
-// when the nodes could not be read: the server must not stop building over that.
+// the server may not, or a list keeps it free. Without one everything is as with a
+// single machine, also when the nodes could not be read: the server must not stop
+// building over that.
 func (m *Manager) Offers() bool {
 	if m == nil || m.o.Registry() == nil {
 		return false
 	}
 	places, err := m.o.Machines.BuildPlaces()
-	return errors.Is(err, nodes.ErrNotYet) || !SetUseServer.Get(m.o.Config, config.Instance) || slices.ContainsFunc(places, func(p nodes.BuildPlace) bool { return nodes.Builds(p.Role) })
+	return errors.Is(err, nodes.ErrNotYet) || !SetUseServer.Get(m.o.Config, config.Instance) || slices.ContainsFunc(places, func(p nodes.BuildPlace) bool { return nodes.Builds(p.Role) }) || m.o.Lists.spare()
 }
 
 // Nothing is the error of a build that no machine took. Its text is all there is to say.
@@ -213,10 +217,13 @@ func (m *Manager) Build(ctx context.Context, j *Job) error {
 		}
 		name, trouble := placement.Server, ""
 		if t == nil {
-			j.at(build.Place{Node: c.Node, Name: name, Arch: runtime.GOARCH, Emulated: c.Emulated})
-			j.Log(logmark.Step(building(name, runtime.GOARCH, j.arch())))
-			j.why(c)
-			err = func() error { defer m.left(j); return j.Server() }()
+			err = func() error {
+				defer m.left(j)
+				j.at(build.Place{Node: c.Node, Name: name, Arch: runtime.GOARCH, Emulated: c.Emulated})
+				j.Log(logmark.Step(building(name, runtime.GOARCH, j.arch())))
+				j.why(c)
+				return j.Server()
+			}()
 			if err != nil && connect.CodeOf(err) == connect.CodeUnavailable && m.other(j) {
 				trouble = "Its builder does not answer: " + message(err)
 			} // with no other machine left, who asked tries again: a builder that starts again answers in a moment
@@ -324,7 +331,7 @@ func (m *Manager) decide(j *Job, tried map[string]string, late bool) Choice {
 	}
 	l, err := m.o.Lists.of(j.Chain, j.List)
 	if err != nil {
-		return Choice{BuildChoice: placement.BuildChoice{Soon: true, Why: placement.Why{Looked: []placement.Look{}, Reason: capital(err.Error())}}}
+		return Choice{BuildChoice: placement.BuildChoice{Soon: true, Why: placement.Why{Looked: []placement.Look{}, Reason: err.Error()}}}
 	}
 	return m.by(l, j, tried, late)
 }
@@ -335,7 +342,7 @@ func (m *Manager) by(l BuildList, j *Job, tried map[string]string, late bool) Ch
 		r.List = m.o.Lists.Rule(l)
 	}
 	machines := m.machines(j, late)
-	if r.List.Strategy != "" && r.List.Strategy != placement.BuildSpare { // that one leaves the server's queue to its builder
+	if r.List.Made() { // the one everybody starts with leaves the server's queue to its builder
 		server := &machines[0]
 		server.AtOnce = j.slots
 		if m.o.Server != nil {
@@ -385,12 +392,12 @@ func (m *Manager) machines(j *Job, late bool) []placement.BuildMachine {
 		case full:
 			b.Out = fmt.Sprintf("Its disk has less free space than a build needs: %s (build.nodes.min_free_disk)", size(disk.need))
 		case short(p.ID): // it comes back, so it is worth a wait
-			b.Out, b.Soon = "It is short of memory", true
+			b.Out, b.Soon, b.Short = "It is short of memory", true, true
 		}
 		out = append(out, b)
 	}
 	if out[0].Out == "" && slices.ContainsFunc(out, func(b placement.BuildMachine) bool { return b.ID != out[0].ID && b.Out == "" && b.Arch == out[0].Arch }) && short("") {
-		out[0].Out, out[0].Soon = "It is short of memory", true // alone it waits by itself (deploy.WaitForMemory)
+		out[0].Out, out[0].Soon, out[0].Short = "It is short of memory", true, true // alone it waits by itself (deploy.WaitForMemory)
 	}
 	return out
 }
@@ -456,9 +463,16 @@ func (m *Manager) Kick() {
 	}
 }
 
-// assign gives the builds that wait their machines, first come first served. One
-// that waits for a busy machine keeps no later one from another machine.
+// assign gives the builds that wait their machines, and writes down whose turn that was.
 func (m *Manager) assign() {
+	for list := range m.give() {
+		m.o.Lists.keep(list)
+	}
+}
+
+// give does it, first come first served. One that waits for a busy machine keeps no
+// later one from another machine. turns are the lists where a turn was taken.
+func (m *Manager) give() (turns map[string]bool) {
 	m.telling.Lock()
 	defer m.telling.Unlock()
 	if m.o.Lists != nil { // here, as it may ask the database
@@ -471,7 +485,7 @@ func (m *Manager) assign() {
 		text string
 	}
 	var say []news
-	turns := map[string]bool{}
+	turns = map[string]bool{}
 	m.mu.Lock()
 	ahead := map[string]int{}
 	still := m.queue[:0]
@@ -482,7 +496,7 @@ func (m *Manager) assign() {
 		text := ""
 		switch {
 		case c.Node != "":
-			if c.List.Strategy == placement.BuildTurns {
+			if c.List.Strategy == placement.BuildTurns && !slices.Contains(c.List.Fallbacks, c.Node) { // the pool goes on where it was
 				m.o.Lists.had(c.List.ID, c.Node)
 				turns[c.List.ID] = true
 			}
@@ -510,13 +524,11 @@ func (m *Manager) assign() {
 	clear(m.queue[len(still):])
 	m.queue = still
 	m.mu.Unlock()
-	for list := range turns {
-		m.o.Lists.keep(list)
-	}
 	for _, n := range say { // outside the lock: who hears it may ask something here
 		n.w.j.at(build.Place{Wait: n.text})
 		n.w.j.Log(n.text)
 	}
+	return turns
 }
 
 // start makes the try of j on a machine, nil on the server's own. Callers hold mu.

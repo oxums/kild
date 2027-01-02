@@ -167,7 +167,7 @@ func (t *try) image(ctx context.Context, send func(*builderv1.BuildResponse) err
 	for _, f := range res.GetChangedFiles()[:min(len(res.GetChangedFiles()), mostFiles)] {
 		out.ChangedFiles = append(out.ChangedFiles, nodes.Clean(f, mostName))
 	}
-	for _, b := range res.GetBaseImages()[:min(len(res.GetBaseImages()), mostBases)] {
+	for _, b := range res.GetBaseImages()[:min(len(res.GetBaseImages()), SetBases.Get(cfg, config.Instance))] {
 		if publicImage(b.GetRef()) && (b.GetDigest() == "" || digestRe.MatchString(b.GetDigest())) {
 			out.BaseImages = append(out.BaseImages, &builderv1.BaseImage{Ref: b.Ref, Digest: b.Digest})
 		}
@@ -190,7 +190,6 @@ const (
 	mostLine  = 64 << 10
 	mostLines = 1000 // passed on at a time
 	mostFiles = 50
-	mostBases = 20
 )
 
 var (

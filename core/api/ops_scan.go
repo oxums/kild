@@ -21,6 +21,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/autoupdate"
+	"github.com/lu2000luk/kild/core/buildnodes"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -142,10 +143,6 @@ func (s *Server) scanLogin(ctx context.Context, img *scan.Image) {
 	}
 }
 
-// mostForkBases is how many images the code of a fork gets this server to ask
-// for after a build, as for a build on another machine.
-const mostForkBases = 20
-
 // scanBuilt records the base images of a finished build (base image watch).
 func (s *Server) scanBuilt(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot, _ string, res *builderv1.BuildResult) {
 	if len(res.GetBaseImages()) == 0 {
@@ -157,7 +154,7 @@ func (s *Server) scanBuilt(ctx context.Context, d *domain.Deployment, snap *depl
 	}
 	named, ask := res.GetBaseImages(), registry.InProject(ctx, snap.ProjectID)
 	if fork, err := fromFork(ctx, s.st, d.EnvironmentID); fork || err != nil { // not known: it may be one
-		named = named[:min(len(named), mostForkBases)]
+		named = named[:min(len(named), buildnodes.SetBases.Get(s.cfg, config.Instance))]
 		var cancel context.CancelFunc
 		ask, cancel = context.WithTimeout(registry.ForFork(ctx), autoupdate.CheckTimeout(s.cfg)) // for all of them: the deployment waits for this
 		defer cancel()

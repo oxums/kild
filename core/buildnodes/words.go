@@ -156,13 +156,14 @@ func (m *Manager) nothing(j *Job, c Choice) error {
 		could := slices.ContainsFunc(places, func(p nodes.BuildPlace) bool {
 			return j.Stays == "" && nodes.Builds(p.Role) && p.Out == "" && fits(p.Arch) && !l.has(p.ID)
 		})
-		if could || SetUseServer.Get(cfg, config.Instance) && fits(runtime.GOARCH) && !l.has(placement.Server) {
-			out = append(out, fmt.Sprintf("add a fallback to the build list %s: kild builds edit %s --add-fallback <machine>", l.Name, l.ID))
+		server := SetUseServer.Get(cfg, config.Instance) && fits(runtime.GOARCH) && !l.has(placement.Server)
+		if could || server {
+			out = append(out, fmt.Sprintf("add a fallback to the build list %s: kild builds edit %s --add-fallback %s", l.Name, l.ID, map[bool]string{true: "<machine>", false: placement.Server}[could]))
 		}
 	}
 	other := false // a machine that builds, for another processor
 	for _, p := range places {
-		if j.Stays == "" && !nodes.Builds(p.Role) && fits(p.Arch) && len(out) == 0 {
+		if j.Stays == "" && !nodes.Builds(p.Role) && fits(p.Arch) && (len(out) == 0 || c.List.has(p.ID)) {
 			out = append(out, "let a node build too: kild nodes role "+p.Name+" both")
 		}
 		other = other || nodes.Builds(p.Role) && !fits(p.Arch)

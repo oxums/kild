@@ -114,7 +114,7 @@ BuildKit starts with the first build and stops 10 minutes after the last one (`b
 | The connection to the machine breaks | The build goes on there. Kild waits for a minute (`build.nodes.reconnect_timeout`) and continues where it was. Of an image that was being sent, only the layers on their way are sent again. After that time the next machine builds it, and the first one stops by itself |
 | The machine is switched off, or its disk is full | The next machine builds it. The build log says what was wrong with the first |
 | There is a mistake in the code or the Dockerfile | The build fails at once. It would fail everywhere |
-| You cancel the deployment | The build ends there, and nothing of it is left but its cache |
+| You cancel the deployment | The build ends there, and nothing of it is left but its cache. That goes too if the build was to clear it |
 | You move work away from the machine | It finishes the build first. **Stop the rest now** (**Pause the rest now**, when sandboxes run there too) builds it on another machine instead |
 | You remove the machine | The next machine builds it |
 | You set the machine to **Services only** | The build that runs ends as usual. It gets no new one, and deletes its build caches |
@@ -421,6 +421,7 @@ BuildKit has a mirror of its own: **Download mirror** in the builder's settings.
 | `POST /v1/build-lists` | Makes one: `{"name": "Fast", "pool": ["forge"], "strategy": "auto", "fallbacks": ["server"], "cache": "share"}`. `cache` is `keep`, `share` or `clear`. `everyMachine` in place of `pool` takes all. With `scope: "workspace"` and `scopeId` it is for one workspace |
 | `PUT /v1/build-lists/{id}?revision={n}` | Changes one. `n` is the `revision` you read; if somebody was faster, the answer is 409 |
 | `DELETE /v1/build-lists/{id}` | Deletes one. `?confirm=true` while something uses it |
+| `POST /v1/build-lists/choose` | Uses one somewhere: `{"scope": "project", "scopeId": "prj_…", "list": "Fast"}`. `scope` is `instance`, `workspace`, `project` or `environment`. Without `list` the choice is taken back |
 | `POST /v1/build-lists/preview` | Where a build would run by a list that is not saved |
 | `GET /v1/services/{id}/build-machine` | Where the next build of a service runs, and every machine with its reason |
 | `GET /v1/services/{id}/build-machines` | Every machine the next build of a service could be sent to: what it has free, its processor, and why it cannot |
@@ -430,11 +431,11 @@ BuildKit has a mirror of its own: **Download mirror** in the builder's settings.
 | `POST /v1/nodes/{id}/emulation/{architecture}` | Turns it on and answers at once with `installing`. The event `node.changed` says when to look again |
 | `DELETE /v1/nodes/{id}/emulation/{architecture}` | Turns it off. `?confirm=true` while services need it |
 
-Builds need no call of their own: `architecture` and the build list of the service decide, and Kild picks the machine. Which list is used is the setting `build.list` of the instance, a workspace, a project or an environment (`PUT /v1/config/{scope}/build.list`), or `config.buildList` of a service.
+Builds need no call of their own: `architecture` and the build list of the service decide, and Kild picks the machine. Which list is used is the setting `build.list` of the instance, a workspace, a project or an environment, or `config.buildList` of a service.
 
-A list is changed by who manages its workspace, or the instance if it is for all. The other calls, except the deployment, are for admins of the instance. A token needs the scope `manage` or `instance:manage` to change something. Every change is in the audit log, what a machine is for as `node.role`. An [AI agent](/guides/connect-an-ai-agent/) that is connected to Kild can read and change the lists too, with the rights of its token. For the machines themselves, **Nodes** has to be among the groups it may use (`mcp.default_groups`). Kild's own assistant answers "Why did this build on ampere-1?", and makes, changes and deletes lists after you have agreed to each change.
+A list is changed by who manages its workspace, or the instance if it is for all. The other calls, except the deployment, are for admins of the instance. A token needs the scope `manage` or `instance:manage` to change something. Every change is in the audit log, what a machine is for as `node.role`. An [AI agent](/guides/connect-an-ai-agent/) that is connected to Kild can read and change the lists too, with the rights of its token. For the machines themselves, **Nodes** has to be among the groups it may use (`mcp.default_groups`). Kild's own assistant answers "Why did this build on ampere-1?", and makes, changes and deletes lists, or uses one for a project, after you have agreed to each change. It sees what each machine has free, and says when a build would be emulated.
 
-With [Terraform](/guides/terraform/) a list is a `kild_build_list`, and a service names it with `config = { buildList = kild_build_list.fast.id }`. In `kild.ts` it is `config: { buildList: "Fast" }`, by name or id.
+With [Terraform](/guides/terraform/) a list is a `kild_build_list`, and a service names it with `config = { buildList = kild_build_list.fast.id }`. In `kild.ts` it is `config: { buildList: "Fast" }`, by name or id: right-click a list and choose **Copy as kild.ts**.
 
 For emulation, the machine's agent is told the name of a processor and nothing else. What it downloads and runs is fixed in the agent itself.
 
@@ -548,7 +549,7 @@ The deployment waits or fails, and names every machine with its reason.
 | **The machine that was chosen for this build is gone** | It was removed meanwhile | The same |
 | **Another machine was chosen for this build** (under **Why here?**) | Somebody used **Build elsewhere** | Nothing |
 | **There is no such machine** | The name after `--build-on` is wrong | `kild builds machines web` lists them. The server itself is called `server` |
-| The cache is still there after **Clear build cache afterwards** | What other services use too stays for them. Other builds on that machine are waited for, and a restart of Kild ends that wait. A build that was cancelled, or whose machine was lost, clears nothing. A machine that builds several images at once (`build.nodes.concurrency`) has a cache for each, and only the one this build used is cleared | **Clear build cache** in the service's **Build** settings |
+| The cache is still there after **Clear build cache afterwards** | What other services use too stays for them. Other builds on that machine are waited for, and a restart of Kild ends that wait. A build whose machine was lost, or that used up its memory, clears nothing. A machine that builds several images at once (`build.nodes.concurrency`) has a cache for each, and only the one this build used is cleared | **Clear build cache** in the service's **Build** settings |
 
 ### A machine did not build it
 

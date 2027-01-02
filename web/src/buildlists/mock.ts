@@ -36,7 +36,7 @@ const outOf = (n: Node) => (!builds(n) ? "It is for services only" : n.server ? 
 const machines = (): BuildMachineOption[] =>
   mockNodes()
     .machines()
-    .map((n) => ({ id: n.id, name: nameOf(n), architecture: n.arch ?? "amd64", builds: builds(n), onlyBuilds: onlyBuilds(n), usable: !outOf(n), reason: outOf(n) || undefined, running: n.work.filter((w) => w.kind === "build").length, slow: n.via === "http" || undefined }));
+    .map((n) => ({ id: n.id, name: nameOf(n), architecture: n.arch ?? "amd64", builds: builds(n), onlyBuilds: onlyBuilds(n), usable: !outOf(n), reason: outOf(n) || undefined, running: n.work.filter((w) => w.kind === "build").length, slow: n.via === "http" || undefined, memoryFree: n.usage?.memoryAvailable ?? -1, memoryTotal: n.usage?.memoryTotal ?? -1, cpuFree: n.usage ? Math.max(0, n.usage.cpuCores - n.usage.load) : 0, cpuCores: n.usage?.cpuCores ?? 0 }));
 const offered = () => machines().some((m) => m.id !== SERVER && m.builds);
 
 const problem = (status: number, title: string, detail: string, code: string) => new ApiError(status, title, detail, code);
@@ -112,7 +112,6 @@ function where(l: BuildListIn & { id?: string }, serviceId?: string): BuildWhere
 /** core/api buildElsewhere. */
 function elsewhere(serviceId: string): BuildElsewhere {
   const w = where(find(mockServer()?.headResource(serviceId)?.config?.buildList as string | undefined) ?? find(setting()) ?? find("default")!, serviceId);
-  const usage = new Map(mockNodes().machines().map((n) => [n.id, n.usage]));
   return {
     offered: offered(),
     noBuild: w.noBuild,
@@ -122,7 +121,6 @@ function elsewhere(serviceId: string): BuildElsewhere {
     machines: w.noBuild
       ? []
       : machines().map((m): BuildElsewhereMachine => {
-          const u = usage.get(m.id);
           const asks = !m.builds && mode() !== "member";
           return {
             ...m,
@@ -131,10 +129,6 @@ function elsewhere(serviceId: string): BuildElsewhere {
             asks,
             usable: m.usable || asks,
             reason: asks ? undefined : m.builds ? m.reason : `${m.reason}. An admin can have it build this once`,
-            memoryFree: u?.memoryAvailable ?? -1,
-            memoryTotal: u?.memoryTotal ?? -1,
-            cpuFree: u ? Math.max(0, u.cpuCores - u.load) : 0,
-            cpuCores: u?.cpuCores ?? 0,
             lastMs: w.times.find((t) => t.node === m.id)?.ms,
           };
         }),

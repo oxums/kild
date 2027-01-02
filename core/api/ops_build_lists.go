@@ -47,6 +47,11 @@ type BuildMachineOption struct {
 	Reason       string `json:"reason,omitempty" doc:"Why not."`
 	Running      int    `json:"running" doc:"Builds it has now."`
 	Slow         bool   `json:"slow,omitempty" doc:"It is connected over HTTP. TCP is faster for builds."`
+
+	MemoryFree  int64   `json:"memoryFree" doc:"Bytes. Negative: not known."`
+	MemoryTotal int64   `json:"memoryTotal"`
+	CPUFree     float64 `json:"cpuFree" doc:"Processors that are idle."`
+	CPUCores    float64 `json:"cpuCores"`
 }
 
 // BuildListPlace is where a build list can be kept.
@@ -131,22 +136,30 @@ func (s *Server) serverFree() (int64, float64) {
 	return int64(u.MemoryAvailable), max(0, u.CPUCores-u.Load) //nolint:gosec // UsageOf keeps it below
 }
 
-// buildMachines are the machines a list can have.
-func (s *Server) buildMachines() []BuildMachineOption {
+// buildMachines are the machines a list can have. What services take on one that
+// builds nothing is not for everybody: admin.
+func (s *Server) buildMachines(admin bool) []BuildMachineOption {
 	here, running := s.builders.Here(), map[string]int{}
 	for _, r := range s.builders.Running() {
 		running[r.Node]++
 	}
-	server := BuildMachineOption{ID: placement.Server, Name: placement.Server, Architecture: runtime.GOARCH, Builds: buildnodes.SetUseServer.Get(s.cfg, config.Instance), Usable: true, Running: here}
+	server := BuildMachineOption{ID: placement.Server, Name: placement.Server, Architecture: runtime.GOARCH, Builds: buildnodes.SetUseServer.Get(s.cfg, config.Instance), Usable: true, Running: here, MemoryFree: -1, MemoryTotal: -1}
+	if u := s.serverNode().Usage; u != nil && (server.Builds || admin) {
+		server.MemoryFree, server.MemoryTotal = int64(u.MemoryAvailable), int64(u.MemoryTotal) //nolint:gosec // UsageOf keeps them below
+		server.CPUFree, server.CPUCores = max(0, u.CPUCores-u.Load), u.CPUCores
+	}
 	if !server.Builds {
 		server.Usable, server.Reason = false, "It does not build (build.nodes.use_server)"
 	}
 	out := []BuildMachineOption{server}
 	places, _ := s.nodes.BuildPlaces() // while they are not known there is the server
 	for _, p := range places {
-		o := BuildMachineOption{ID: p.ID, Name: p.Name, Architecture: p.Arch, Builds: nodes.Builds(p.Role), OnlyBuilds: p.Role == nodes.RoleBuilds, Reason: p.Out, Running: running[p.ID], Slow: p.Slow}
+		o := BuildMachineOption{ID: p.ID, Name: p.Name, Architecture: p.Arch, Builds: nodes.Builds(p.Role), OnlyBuilds: p.Role == nodes.RoleBuilds, Reason: p.Out, Running: running[p.ID], Slow: p.Slow, MemoryFree: -1, MemoryTotal: -1}
+		if o.Builds || admin {
+			o.MemoryFree, o.MemoryTotal, o.CPUFree, o.CPUCores = p.MemoryFree, p.MemoryTotal, p.CPUFree, p.CPUCores
+		}
 		if !o.Builds {
-			o.Reason = "It is for services only"
+			o.Reason = onlyServices
 		}
 		o.Usable = o.Reason == ""
 		out = append(out, o)
@@ -214,7 +227,7 @@ func (s *Server) buildLists(ctx context.Context, p *auth.Principal, q ChainQuery
 	if err != nil {
 		return nil, err
 	}
-	out := &BuildListsView{Offered: s.builders.Offers(), Items: []BuildListView{}, Machines: s.buildMachines(), Places: places}
+	out := &BuildListsView{Offered: s.builders.Offers(), Items: []BuildListView{}, Machines: s.buildMachines(places[len(places)-1].Manage), Places: places}
 	if out.Offered {
 		if _, err := s.deploy.SharedCache(ctx); err != nil {
 			out.ShareNote = err.Error()
@@ -547,6 +560,12 @@ func (in *buildListIn) list(id string, revision int) buildnodes.BuildList {
 	return buildnodes.BuildList{ID: id, Scope: in.Scope, ScopeID: in.ScopeID, Name: in.Name, Everyone: in.Everyone, Pool: in.Pool, Strategy: in.Strategy, Fallbacks: in.Fallbacks, Cache: in.Cache, Revision: revision}
 }
 
+type buildListChoice struct {
+	Scope   string `json:"scope" enum:"instance,workspace,project,environment"`
+	ScopeID string `json:"scopeId,omitempty" maxLength:"64" doc:"The id of the workspace, the project or the environment."`
+	List    string `json:"list,omitempty" maxLength:"256" doc:"The id or the name of the list. Empty: the one it inherits."`
+}
+
 func (s *Server) registerBuildLists() {
 	tags := []string{"Build lists"}
 	type listsIn struct {
@@ -588,7 +607,7 @@ func (s *Server) registerBuildLists() {
 	}
 	type createBuildListIn struct{ Body buildListIn }
 	huma.Register(s.api, huma.Operation{OperationID: "create-build-list", Method: http.MethodPost, Path: "/v1/build-lists", Tags: tags, DefaultStatus: http.StatusCreated,
-		Summary: "Make a build list", Description: "It changes nothing until something uses it: set build.list, or config.buildList of a service, to its id."},
+		Summary: "Make a build list", Description: "It changes nothing until something uses it: choose-build-list for a project or an environment, or config.buildList of a service."},
 		func(ctx context.Context, in *createBuildListIn) (*listOut, error) {
 			l := in.Body.list("", 0)
 			if err := cmp.Or(none(), s.buildListPlace(ctx, authz.Manage, &l)); err != nil {
@@ -682,6 +701,32 @@ func (s *Server) registerBuildLists() {
 			return nil, nil
 		})
 
+	type chooseBuildListIn struct{ Body buildListChoice }
+	huma.Register(s.api, huma.Operation{OperationID: "choose-build-list", Method: http.MethodPost, Path: "/v1/build-lists/choose", Tags: tags,
+		Summary: "Use a build list somewhere", Description: "Sets the setting build.list there, for everything in it that chose no other list. Builds that wait for a machine go by it at once. For one service set config.buildList instead. Returns the value that now counts."},
+		func(ctx context.Context, in *chooseBuildListIn) (*struct{ Body config.Resolved }, error) {
+			b, key := in.Body, buildnodes.SetList.Key
+			p, ref, _, err := s.settingTarget(ctx, config.Scope(b.Scope), key, b.ScopeID)
+			if err = cmp.Or(none(), err); err != nil {
+				return nil, s.fail(err)
+			}
+			if lock := s.cfg.Resolve(key, config.Instance).Locked; ref.Scope == config.ScopeInstance && lock != "" {
+				return nil, problem(http.StatusConflict, "setting_locked", "Set outside Kild", fmt.Sprintf("%s is set by %s; change it there.", key, lock))
+			}
+			var to any // nil: what it inherits
+			action := "setting.reset"
+			if b.List != "" {
+				to, action = b.List, "setting.changed"
+				if err := s.checkBuildList(ctx, ref, key, to); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			if err := s.changeSetting(ctx, ref, key, to, p.User.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			return s.settingSaved(ctx, ref, key, action), nil
+		})
+
 	type previewBuildListIn struct {
 		Body struct {
 			List        buildListIn `json:"list"`
@@ -692,7 +737,7 @@ func (s *Server) registerBuildLists() {
 	}
 	type whereOut struct{ Body BuildWhere }
 	huma.Register(s.api, huma.Operation{OperationID: "preview-build-list", Method: http.MethodPost, Path: "/v1/build-lists/preview", Tags: tags,
-		Summary: "Where a list would build now", Description: "Saves nothing. Refuses what saving would refuse, so an editor can say it while somebody writes."},
+		Summary: "Where a list would build now", Description: "Says which machine, why, and whether it would be emulated there (several times slower). Saves nothing. Refuses what saving would refuse, so an editor can say it while somebody writes."},
 		func(ctx context.Context, in *previewBuildListIn) (*whereOut, error) {
 			p, err := me(ctx)
 			if err != nil {

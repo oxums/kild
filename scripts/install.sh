@@ -3493,7 +3493,6 @@ write_marker() {
 	[ "${_agent:-0}" = 1 ] && _wm_agent=true
 	_wm_more=''
 	[ "$NODE" = 1 ] && _wm_more=',"node":true' # an agent and no server
-	[ "$DOCKER_FWD" = 0 ] && _wm_more="$_wm_more,\"dockerForward\":false" # a no that a rerun keeps
 	case $INIT in
 	openrc | runit | sysvinit)
 		_wm_dir=$UNIT_DIR
@@ -3501,6 +3500,7 @@ write_marker() {
 		_wm_more=$_wm_more$(printf ',"svcDir":"%s","envFiles":["%s","%s"]' "$(json_str "$_wm_dir")" "$(json_str "$LIB_DIR/$MAIN.run")" "$(json_str "$ETC_DIR/$MAIN.env")")
 		;;
 	esac
+	[ "$DOCKER_FWD" = 0 ] && _wm_more="$_wm_more,\"dockerForward\":false" # a no that a rerun keeps
 	printf '{"name":"%s","bin":"%s","dataDir":"%s","port":%s,"version":"%s","init":"%s","user":"%s","agent":%s%s}\n' \
 		"$(json_str "$NAME")" "$(json_str "$BIN")" "$(json_str "$DATA_DIR")" "$PORT" "$(json_str "$NEW_VER")" \
 		"$INIT" "$(json_str "$SVC_USER")" "$_wm_agent" "$_wm_more" | put "$MARKER" 0644

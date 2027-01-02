@@ -69,8 +69,16 @@ export function closeContextMenu() {
   restoreFocus(restore);
 }
 
+/** What had the keyboard on the page itself last: a menu that opens while a dialog goes cannot return to a button of that dialog. */
+let onPage: HTMLElement | null = null;
+if (typeof document !== "undefined")
+  document.addEventListener("focusin", (e) => {
+    if (e.target instanceof HTMLElement && !e.target.closest(`[data-modal], [${MENU_ATTR}]`)) onPage = e.target;
+  });
+
 function restoreFocus(el: HTMLElement | null) {
   const a = document.activeElement;
+  if (!el?.isConnected || el.closest("[data-closed], [data-ending-style]")) el = onPage;
   if (el?.isConnected && (!a || a === document.body || a.closest(`[${MENU_ATTR}]`))) el.focus({ preventScroll: true });
 }
 

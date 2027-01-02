@@ -34,7 +34,18 @@ import (
 const (
 	serviceScheme = "kild"
 	serviceHeader = "X-Kild-Service-Link"
+	// A list of models is asked for by a plugin that gives up after 15 s (listTimeoutSeconds).
+	// It hears before that that the service is still starting, and not that nothing answered.
+	serviceListWait = 10 * time.Second
 )
+
+// serviceTransport opens the connections to services. HTTP_PROXY is not for them: a
+// proxy has no way into a private network, and would read what people ask.
+var serviceTransport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	return t
+}()
 
 func (s *Server) initServiceLinks() {
 	if s.host == nil {
@@ -123,7 +134,11 @@ func (l *serviceLinks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		modelDown(w, http.StatusFailedDependency, "the API URL of a service of Kild is kild://ENVIRONMENT/SERVICE:PORT/v1, with the two ids. Choose Use as Kild's assistant in the service's menu, which fills it in")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), l.wait())
+	wait := l.wait()
+	if r.Method == http.MethodGet {
+		wait = min(wait, serviceListWait) // the service goes on waking up
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), wait)
 	addr, err := l.address(ctx, env, res, int(port))
 	cancel()
 	if err != nil {
@@ -132,13 +147,23 @@ func (l *serviceLinks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	(&httputil.ReverseProxy{
+		Transport:     serviceTransport,
 		FlushInterval: -1, // an answer arrives word by word
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.URL = &url.URL{Scheme: "http", Host: addr, Path: "/" + path, RawQuery: p.In.URL.RawQuery}
 			p.Out.Host = addr
 			p.Out.Header.Del(serviceHeader)
 		},
+		ModifyResponse: func(res *http.Response) error {
+			if res.StatusCode/100 == 3 { // the plugin would follow it from this machine, to where the service itself cannot go
+				return errors.New("it leads to another address, and Kild does not follow that")
+			}
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			if op := (*net.OpError)(nil); errors.As(err, &op) {
+				err = op.Err // without the service's private address
+			}
 			modelDown(w, http.StatusBadGateway, "the service that runs this model does not answer on port "+p+" ("+err.Error()+"). It may still be loading the model: see its logs")
 		},
 	}).ServeHTTP(w, r)

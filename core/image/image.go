@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"net/http"
 	"runtime"
 	"slices"
 	"sort"
@@ -80,6 +81,9 @@ type Options struct {
 	// that nobody waits for a registry that no longer answers. Unpacking does
 	// not count: it says nothing of how far it is.
 	StallLimit time.Duration
+	// SourceMinSpeed is the least a registry of Sources has to send, in bytes a
+	// second, for the image's own not to be asked instead (0: any speed will do).
+	SourceMinSpeed int
 	// NoUnpack: only fetch the layers, for a backend that does not run on a
 	// snapshot of them (c/microvm makes a block image, D357).
 	NoUnpack bool
@@ -353,7 +357,7 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 			}
 		}
 	}()
-	own := s.resolver(ctx, auth)
+	own := s.resolver(ctx, auth, false)
 	opts := []containerd.RemoteOpt{
 		containerd.WithPlatformMatcher(platforms.Only(plat)),
 		containerd.WithMaxConcurrentDownloads(s.o.MaxConcurrentDownloads),
@@ -365,28 +369,28 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 	pull := func(r remotes.Resolver) (containerd.Image, error) {
 		return s.o.Client.Pull(pctx, name, append(slices.Clone(opts), containerd.WithResolver(r))...)
 	}
-	var img containerd.Image
-	var err error
-	if from == nil || len(from.Layers) == 0 {
-		img, err = pull(own)
-	} else {
-		img, err = pull(sourced{Resolver: own, s: s, from: from.within(s.o.StallLimit), came: func(dg, host string) {
+	first := own
+	if from != nil && len(from.Layers) > 0 {
+		first = sourced{Resolver: own, s: s, from: from.within(s.o.StallLimit), came: func(dg, host string) {
 			mu.Lock()
 			defer mu.Unlock()
 			came[dg] = host
-		}})
+		}}
+	}
+	img, err := pull(first)
+	// Wrong bytes came now, or before this agent started again: once more without
+	// them, and from the image's own registry alone.
+	for dropped := map[string]bool{}; err != nil && pctx.Err() == nil; {
 		mu.Lock()
-		used := maps.Clone(came)
+		layers, used := maps.Clone(handled), maps.Clone(came)
 		mu.Unlock()
-		if err != nil && pctx.Err() == nil && len(used) > 0 { // one of them sent something else: without what it left behind, and without them
-			for dg := range used {
-				_ = cs.Abort(ctx, "layer-"+dg) // remotes.MakeRefKey; most are complete and have none
-			}
-			mu.Lock()
-			clear(came)
-			mu.Unlock()
-			img, err = pull(own)
+		if !spoiled(ctx, cs, layers, used, dropped) {
+			break
 		}
+		mu.Lock()
+		came = used
+		mu.Unlock()
+		img, err = pull(own)
 	}
 	close(stop)
 	<-reported
@@ -478,7 +482,9 @@ func (s *Service) progress(ctx context.Context, mu *sync.Mutex, handled map[stri
 
 // resolver authenticates with auth at its own host, else with the configured registry logins,
 // honouring containerd's certs.d (mirrors, private CAs) and insecure hosts.
-func (s *Service) resolver(ctx context.Context, auth *Auth) remotes.Resolver {
+// stranger: somebody else named the registry, so it is asked on the internet only, unless
+// this machine has settings of its own for it.
+func (s *Service) resolver(ctx context.Context, auth *Auth, stranger bool) remotes.Resolver {
 	creds := func(host string) (string, string, error) {
 		if auth != nil && auth.Password != "" && LoginHost(auth.Host) == LoginHost(host) { // never a mirror's, nor another host an index names
 			return auth.Username, auth.Password, nil
@@ -490,8 +496,12 @@ func (s *Service) resolver(ctx context.Context, auth *Auth) remotes.Resolver {
 	}
 	hosts := func(host string) ([]docker.RegistryHost, error) {
 		o := dockerconfig.HostOptions{Credentials: creds, HostDir: dockerconfig.HostDirFromRoot(s.o.CertsDir)}
-		if r := s.registry(host); r != nil && r.Insecure {
+		r := s.registry(host)
+		if r != nil && r.Insecure {
 			o.DefaultScheme = "http"
+		}
+		if dir, err := o.HostDir(host); stranger && r == nil && (err != nil || dir == "") {
+			o.UpdateClient = func(c *http.Client) error { return onInternet(c, host) }
 		}
 		return dockerconfig.ConfigureHosts(ctx, o)(host)
 	}

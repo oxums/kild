@@ -10,6 +10,7 @@ package container
 //	KILD_TEST_CONTAINERD=1 KILD_TEST_C_CONTAINER=/path/to/c-container ./container.test -test.v
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -22,15 +23,18 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/iotest"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/opencontainers/go-digest"
 
 	"github.com/oxums/kild/core/component"
 	"github.com/oxums/kild/core/gpu"
@@ -433,6 +437,102 @@ func TestExecInputLive(t *testing.T) {
 // TestPauseLive is what a paused service asks of the kernel and containerd
 // (D466): nothing runs and nothing is lost, only what somebody waits for wakes
 // it, and it still ends in an orderly way.
+// A registry that is said to have a layer of the base image sends other bytes, as many as
+// it should (D506). containerd keeps them and fails on them in every pull from then on, also
+// after the agent was killed. The image must start all the same, as soon as one has the layer.
+func TestWrongLayerLive(t *testing.T) {
+	needContainerd(t)
+	blobs, manifests := map[string][]byte{}, map[string][]byte{}
+	var spoilt string // the layer that comes wrong
+	registry := func() (host string, wrong *atomic.Bool, asked *atomic.Int32) {
+		wrong, asked = &atomic.Bool{}, &atomic.Int32{}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			name := req.URL.Path[strings.LastIndexByte(req.URL.Path, '/')+1:]
+			if m, ok := manifests[name]; ok {
+				w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+				w.Header().Set("Docker-Content-Digest", digest.FromBytes(m).String())
+				http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(m))
+				return
+			}
+			b, ok := blobs[name]
+			if !ok {
+				http.NotFound(w, req)
+				return
+			}
+			if name == spoilt {
+				if asked.Add(1); wrong.Load() {
+					b = bytes.Repeat([]byte("x"), len(b))
+				}
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(b))
+		}))
+		t.Cleanup(srv.Close)
+		return strings.TrimPrefix(srv.URL, "http://"), wrong, asked
+	}
+	own, ownWrong, ownAsked := registry()
+	hub, hubWrong, hubAsked := registry()
+	hubWrong.Store(true)
+	// pushed is a new image, and where its first layer is said to be too.
+	pushed := func(tag string) (string, *image.Sources) {
+		t.Helper()
+		var layers []string
+		for _, what := range []string{"base", "app"} {
+			var b bytes.Buffer
+			w := tar.NewWriter(&b)
+			data := fmt.Sprint(what, tag, time.Now().UnixNano()) // not there from the last run
+			if err := w.WriteHeader(&tar.Header{Name: what, Mode: 0o644, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write([]byte(data)); err != nil || w.Close() != nil {
+				t.Fatal(err)
+			}
+			dg := digest.FromBytes(b.Bytes()).String()
+			blobs[dg] = b.Bytes()
+			layers = append(layers, dg)
+		}
+		spoilt = layers[0]
+		cfg := fmt.Appendf(nil, `{"architecture":%q,"os":"linux","rootfs":{"type":"layers","diff_ids":[%q,%q]}}`, runtime.GOARCH, layers[0], layers[1])
+		blobs[digest.FromBytes(cfg).String()] = cfg
+		m := fmt.Appendf(nil, `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":%q,"size":%d},"layers":[`+
+			`{"mediaType":"application/vnd.oci.image.layer.v1.tar","digest":%q,"size":%d},{"mediaType":"application/vnd.oci.image.layer.v1.tar","digest":%q,"size":%d}]}`,
+			digest.FromBytes(cfg), len(cfg), layers[0], len(blobs[layers[0]]), layers[1], len(blobs[layers[1]]))
+		manifests[tag], manifests[digest.FromBytes(m).String()] = m, m
+		return own + "/kild-runtime-test/app:" + tag, &image.Sources{Layers: map[string]string{layers[0]: hub + "/library/base"}, Wait: 5 * time.Second, Retry: time.Hour}
+	}
+	start := func() *backend {
+		return startBackend(t, t.TempDir(), func(_ *backend, cfg map[string]any) { // else it is not asked: it is not on the internet
+			cfg["registries"] = []any{map[string]any{"host": hub, "insecure": true}}
+		})
+	}
+	whole := func(b *backend, ref string, from *image.Sources) {
+		t.Helper()
+		t.Cleanup(func() { _ = b.images.Remove(context.Background(), ref) })
+		img, err := b.images.EnsureFrom(t.Context(), ref, "", nil, from, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := img.IsUnpacked(t.Context(), testConfig(t).Snapshotter); err != nil || !ok {
+			t.Fatalf("it cannot start: %v, %v", ok, err)
+		}
+	}
+
+	b := start()
+	ref, from := pushed("one")
+	whole(b, ref, from)
+	if hubAsked.Load() == 0 || ownAsked.Load() == 0 {
+		t.Errorf("the base image's registry was asked %d times, and the image's own %d times", hubAsked.Load(), ownAsked.Load())
+	}
+
+	ref, from = pushed("two")
+	ownWrong.Store(true)
+	if _, err := b.images.EnsureFrom(t.Context(), ref, "", nil, from, nil); err == nil {
+		t.Fatal("an image with wrong bytes")
+	}
+	ownWrong.Store(false)
+	whole(start(), ref, nil) // the agent starts again, and the setting is off
+}
+
 func TestPauseLive(t *testing.T) {
 	needContainerd(t)
 	b := startBackend(t, t.TempDir())

@@ -87,10 +87,14 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 		_ = cl.Close()
 		return err
 	}
+	speed := 64 << 10
+	if c.SourceMinSpeed != nil {
+		speed = *c.SourceMinSpeed
+	}
 	b.mu.Lock()
 	b.client, b.runtime, b.ids, b.started, b.gpu = cl, rt, ids, true, b.newGPU(*c, raw)
 	b.images = image.New(image.Options{Client: cl, Snapshotter: c.Snapshotter, Registries: regs, CertsDir: c.CertsDir,
-		MaxConcurrentDownloads: c.PullConcurrency, MinFreeBytes: uint64(c.PullMinFreeGiB * (1 << 30)), NoUnpack: b.fl.VM != nil,
+		MaxConcurrentDownloads: c.PullConcurrency, MinFreeBytes: uint64(c.PullMinFreeGiB * (1 << 30)), NoUnpack: b.fl.VM != nil, SourceMinSpeed: speed,
 		ProgressInterval: time.Duration(c.PullProgressMs) * time.Millisecond, StallLimit: time.Duration(cmp.Or(c.PullStallMs, 120_000)) * time.Millisecond})
 	b.mu.Unlock()
 	b.env.Logger.Info("connected to containerd", "address", c.ContainerdAddress, "namespace", c.Namespace, "runtime", rt)

@@ -81,6 +81,7 @@ var (
 	UIColorRAM        = NewColor("ui.color.ram", "#a372f6", ui(Desc("Memory", ""))...)
 	UIColorSwap       = NewColor("ui.color.swap", "#2fae94", ui(Desc("Swap", "Memory that was moved to disk, on top of the memory in its chart."))...)
 	UIColorCPU        = NewColor("ui.color.cpu", "#4d94f5", ui(Desc("CPU", ""))...)
+	UIColorGPU        = NewColor("ui.color.gpu", "#f065c0", ui(Desc("GPU", "How busy a GPU is and how much of its memory is used."))...)
 	UIColorCalls      = NewColor("ui.color.invocations", "#5ed37f", ui(Desc("Invocations", "Function invocation charts."))...)
 	UIColorRequests   = NewColor("ui.color.requests", "#ffd43b", ui(Desc("Requests", "HTTP requests per second on function cards."))...)
 	UIColorCallErrors = NewColor("ui.color.invocation_errors", "#f26b6b", ui(Desc("Failed invocations", ""))...)

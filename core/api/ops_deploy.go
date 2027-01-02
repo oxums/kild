@@ -380,6 +380,10 @@ func (s *Server) registerDeploy() {
 		Swap []uint64  `json:"swap,omitempty" doc:"Memory the kernel moved to disk, beside mem. Absent when there was none in the range (Docker does not report it)."`
 		Rx   []uint64  `json:"rx"`
 		Tx   []uint64  `json:"tx"`
+		// Services with GPUs only (D381).
+		GPU            []float64 `json:"gpu,omitempty" doc:"How busy its GPUs were, in percent, on average. Absent when it used none in the range, like the next two."`
+		GPUMemory      []uint64  `json:"gpuMemory,omitempty" doc:"Used memory of its GPUs, together."`
+		GPUMemoryTotal []uint64  `json:"gpuMemoryTotal,omitempty" doc:"All memory of its GPUs. 0 where their driver does not say it."`
 		// Functions only: runs per step, from invocations_total (every invocation, recorded or not).
 		Invocations []uint64 `json:"invocations,omitempty" doc:"Functions: invocations in each step (tests excluded)."`
 		Failures    []uint64 `json:"invocationErrors,omitempty" doc:"Functions: failed invocations (an error, or a 5xx answer) in each step."`
@@ -448,6 +452,7 @@ func (s *Server) registerDeploy() {
 				if slices.Max(h.Swap) > 0 {
 					out.Swap = h.Swap
 				}
+				out.GPU, out.GPUMemory, out.GPUMemoryTotal = s.gpuHistory(ctx, in.ID, r, span, points)
 				calls(&out)
 				return &struct{ Body series }{out}, nil
 			}

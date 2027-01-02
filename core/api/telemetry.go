@@ -813,8 +813,11 @@ func (s *Server) querySeries(ctx context.Context, resourceID string, span time.D
 	step := max(span.Milliseconds()/int64(points), 1)
 	start := end - step*int64(points-1)
 	sum := func(name string) ([]float64, error) {
-		res, err := c.QueryMetrics(ctx, connect.NewRequest(&telemetryv1.QueryMetricsRequest{
-			Query: name + " " + telemetry.KeyService + "=" + resourceID, StartMs: start, EndMs: end, StepMs: step}))
+		q := &telemetryv1.QueryMetricsRequest{Query: name + " " + telemetry.KeyService + "=" + resourceID, StartMs: start, EndMs: end, StepMs: step}
+		if name == "gpu_percent" { // the one that does not add up
+			q.Aggregate = "avg"
+		}
+		res, err := c.QueryMetrics(ctx, connect.NewRequest(q))
 		if err != nil {
 			return nil, err
 		}

@@ -245,12 +245,15 @@ func (h *Host) fill(ctx context.Context, s *State) {
 	}
 }
 
+// TakenOut is why nobody gets a card that an admin named in gpuExclude.
+const TakenOut = "an admin took it out of use, in the settings of this backend (gpuExclude)"
+
 // kept is why nobody gets a card, however well it runs: an admin wants that, or
 // this backend cannot give one like it. "" when somebody may get it.
 func (h *Host) kept(d Device) string {
 	for _, x := range h.Settings.GPUExclude {
 		if x = strings.TrimPrefix(x, h.vendor(d).Kind+"="); x == d.UUID || address(x) == d.bus || x != "" && x == d.card {
-			return "an admin took it out of use, in the settings of this backend (gpuExclude)"
+			return TakenOut
 		}
 	}
 	if h.Refuse != nil {

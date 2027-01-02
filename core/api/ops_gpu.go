@@ -58,7 +58,7 @@ var gpuProp = x{"x-kild-impact": "restart", "type": "object", "title": "GPU",
 		"model":  x{"type": "string", "maxLength": 120, "description": "Which, in the maker's words: RTX 4090, or RTX 4090 24 GB where models differ in memory. Empty: any, but no part of a card (MIG) and no graphics built into a processor. Those have to be named."},
 	},
 	"additionalProperties": false,
-	"x-ui":                 x{"widget": "gpu", "group": "Resources", "order": 2.5, "hidden": true}} // hidden until the web has the widget
+	"x-ui":                 x{"widget": "gpu", "group": "Resources", "order": 2.5}}
 
 func init() {
 	serviceSchema = withProps(serviceSchema, map[string]any{"gpu": gpuProp})
@@ -268,10 +268,16 @@ func (m *gpuMachine) why() string {
 	return firstNonEmpty(why, never)
 }
 
+// on reports whether an admin turned GPUs on there.
+func (m *gpuMachine) on() bool {
+	return slices.ContainsFunc(m.backends, func(b gpuBackend) bool { return !b.inv.Never && !b.inv.Mute && b.inv.Why != gpu.Off })
+}
+
 // GPUMachine is a machine with its GPUs.
 type GPUMachine struct {
 	Node   string    `json:"node" doc:"server: the server's own machine."`
 	Name   string    `json:"name"`
+	On     bool      `json:"on" doc:"An admin turned GPUs on for a container backend there."`
 	Ready  bool      `json:"ready" doc:"Services can get GPUs there."`
 	Reason string    `json:"reason,omitempty" doc:"Why they cannot, and what helps. Admins only."`
 	GPUs   []GPUView `json:"gpus" nullable:"false"`
@@ -286,21 +292,23 @@ type GPUView struct {
 	Driver      string  `json:"driver,omitempty" doc:"Admins only."`
 	ByName      bool    `json:"byName" doc:"Only a service that names it gets it: a part of a card (MIG), or graphics built into a processor."`
 	State       string  `json:"state" enum:"free,used,reserved,broken" doc:"reserved: promised to a service that is starting, or that keeps it while it sleeps (gpu.sleep.keep)."`
+	TakenOut    bool    `json:"takenOut" doc:"An admin took it out of use (gpuExclude in the backend's settings): broken, or still used by who had it."`
 	Reason      string  `json:"reason,omitempty" doc:"Why nobody can have it, or what is wrong with it. Admins only, and who has it."`
 	Use         *GPUUse `json:"use,omitempty" doc:"Who has it. Missing: nobody, or a service you may not see."`
 }
 
 // GPUUse is who has a GPU, and how busy it is.
 type GPUUse struct {
-	ProjectID       string   `json:"projectId,omitempty"`
-	EnvironmentID   string   `json:"environmentId,omitempty"`
-	ResourceID      string   `json:"resourceId,omitempty"`
-	DeploymentID    string   `json:"deploymentId,omitempty"`
-	Name            string   `json:"name" doc:"The service's name. For the test container of a backend's settings, and for what Kild does not know, what it is."`
-	Percent         *float64 `json:"percent,omitempty" doc:"How much of the last moment it was busy."`
-	MemoryUsedBytes *uint64  `json:"memoryUsedBytes,omitempty"`
-	Temperature     *float64 `json:"temperature,omitempty" doc:"Degrees Celsius."`
-	Idle            bool     `json:"idle" doc:"It was not used for gpu.idle.after."`
+	ProjectID       string    `json:"projectId,omitempty"`
+	EnvironmentID   string    `json:"environmentId,omitempty"`
+	ResourceID      string    `json:"resourceId,omitempty"`
+	DeploymentID    string    `json:"deploymentId,omitempty"`
+	Name            string    `json:"name" doc:"The service's name. For the test container of a backend's settings, and for what Kild does not know, what it is."`
+	Percent         *float64  `json:"percent,omitempty" doc:"How much of the last moment it was busy."`
+	MemoryUsedBytes *uint64   `json:"memoryUsedBytes,omitempty"`
+	Temperature     *float64  `json:"temperature,omitempty" doc:"Degrees Celsius."`
+	History         []float64 `json:"history,omitempty" doc:"With history in the query: how busy it was in each minute of the last hour, as the service with it. Absent: not known."`
+	Idle            bool      `json:"idle" doc:"It was not used for gpu.idle.after."`
 }
 
 // GPUOptions is what a service of a project can ask for.
@@ -316,7 +324,9 @@ func (s *Server) registerGPUs() {
 		Summary: "GPUs of all machines, and who has them",
 		Description: "Admins see every machine, also why one gives no GPUs. Everybody else sees the machines that have some, once one of their projects may use GPUs, and only their own services by name. " +
 			"Each GPU belongs to one service at a time."},
-		func(ctx context.Context, _ *struct{}) (*struct {
+		func(ctx context.Context, in *struct {
+			History bool `query:"history" doc:"Also how busy each GPU was over the last hour."`
+		}) (*struct {
 			Body struct {
 				Machines []GPUMachine `json:"machines" nullable:"false"`
 			}
@@ -354,14 +364,22 @@ func (s *Server) registerGPUs() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			var busy map[string][]float64
+			if in.History {
+				busy = s.gpuHour(ctx, time.Now())
+			}
 			for _, m := range machines {
 				why := m.why()
-				v := GPUMachine{Node: m.node, Name: m.name, Ready: why == "", GPUs: []GPUView{}}
+				v := GPUMachine{Node: m.node, Name: m.name, On: m.on(), Ready: why == "", GPUs: []GPUView{}}
 				if admin {
 					v.Reason = why
 				}
 				for _, c := range cards[m.node] {
-					v.GPUs = append(v.GPUs, s.gpuView(c, admin, sees))
+					g := s.gpuView(c, admin, sees)
+					if g.Use != nil && g.Use.ResourceID != "" {
+						g.Use.History = busy[g.ID+" "+g.Use.ResourceID]
+					}
+					v.GPUs = append(v.GPUs, g)
 				}
 				if admin || v.Ready && len(v.GPUs) > 0 {
 					out.Body.Machines = append(out.Body.Machines, v)
@@ -425,7 +443,7 @@ func (s *Server) registerGPUs() {
 
 // gpuView is a card as somebody may see it. sees are the environments of who is no admin.
 func (s *Server) gpuView(c deploy.Card, admin bool, sees map[string]bool) GPUView {
-	v := GPUView{ID: c.ID, Vendor: c.Vendor, Model: c.Model, MemoryBytes: c.Memory, ByName: c.ByName(), State: "used"}
+	v := GPUView{ID: c.ID, Vendor: c.Vendor, Model: c.Model, MemoryBytes: c.Memory, ByName: c.ByName(), State: "used", TakenOut: c.Reason == gpu.TakenOut}
 	switch {
 	case c.Workload == "" && c.Reason != "":
 		v.State = "broken"
@@ -470,6 +488,54 @@ func (s *Server) gpuView(c deploy.Card, admin bool, sees map[string]bool) GPUVie
 		}
 	}
 	return v
+}
+
+// gpuHour is how busy each GPU was in every minute of the last hour, by its id
+// and the service that had it: one question for all of them.
+func (s *Server) gpuHour(ctx context.Context, now time.Time) map[string][]float64 {
+	m, ok := s.insightMetrics()
+	if !ok {
+		return nil
+	}
+	const minutes = 60
+	start := now.Add(-(minutes - 1) * time.Minute)
+	res, err := m.QueryMetrics(ctx, &telemetryv1.QueryMetricsRequest{Query: "gpu_percent", StartMs: start.UnixMilli(), EndMs: now.UnixMilli(), StepMs: time.Minute.Milliseconds(),
+		OverTime: "avg", WindowMs: time.Minute.Milliseconds(), Aggregate: "max", By: []string{"gpu", telemetry.KeyService}})
+	if err != nil {
+		s.log.Warn("how busy the GPUs were was not read", "err", err)
+		return nil
+	}
+	out := map[string][]float64{}
+	for _, sr := range res.GetSeries() {
+		v := make([]float64, minutes) // 0 where it had none
+		for _, p := range sr.GetPoints() {
+			if i := int((p.GetTimeMs() - start.UnixMilli() + 30_000) / 60_000); i >= 0 && i < minutes {
+				v[i] = p.GetValue()
+			}
+		}
+		out[sr.GetLabels()["gpu"]+" "+sr.GetLabels()[telemetry.KeyService]] = v
+	}
+	return out
+}
+
+// gpuHistory is how busy the GPUs of a service were and the memory used of them, for its charts.
+// Nothing is asked for a service that has none.
+func (s *Server) gpuHistory(ctx context.Context, id string, r *domain.Resource, span time.Duration, points int) (percent []float64, used, total []uint64) {
+	if m, _, _ := s.liveSample(id, time.Now()); deploy.GPUOf(r).Count == 0 && len(m.GPUs) == 0 {
+		return nil, nil, nil
+	}
+	_, v, ok := s.querySeries(ctx, id, span, points, "gpu_percent", "gpu_memory", "gpu_memory_total")
+	if !ok || slices.Max(v["gpu_percent"]) == 0 && slices.Max(v["gpu_memory"]) == 0 {
+		return nil, nil, nil
+	}
+	whole := func(in []float64) []uint64 {
+		out := make([]uint64, len(in))
+		for i, x := range in {
+			out[i] = uint64(x)
+		}
+		return out
+	}
+	return v["gpu_percent"], whole(v["gpu_memory"]), whole(v["gpu_memory_total"])
 }
 
 // ---- what goes wrong ----

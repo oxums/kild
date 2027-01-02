@@ -376,6 +376,7 @@ The deployment waits or fails, and names every machine with its reason.
 | What you see | Why | What to do |
 |---|---|---|
 | **Waiting for** *builder-1***: 1st in the queue** | The best machine for this image has other builds, as many as it may | Nothing. Or let it build more at once: `kild config set build.nodes.concurrency 2` |
+| **Waiting for other builds: 1st in the queue** | The server builds as many at once as it may | Nothing. Or raise **Parallel builds** of the builder (**Settings › Components**) |
 | **Waiting for a machine to build on.** | None can take it now, and one may in a moment. Each is named with its reason | What the reason says. After 10 minutes (`build.nodes.wait`) it starts on one that is still short of memory but has `build.nodes.min_free_memory` left, or it fails |
 | **Nothing was built. No machine can build it.**, or **Nothing was built: Kild waited** *10m0s* **for a machine** | No machine may build it, or none can | The end of the message has the command |
 | **It is for services only** | Nobody let that machine build | `kild nodes role berlin-1 both` |

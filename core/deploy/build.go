@@ -18,6 +18,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/fixes"
+	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
@@ -162,6 +163,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		Branch: snap.Git.Branch, Commit: snap.CommitSha, Architecture: archOf(snap)}
 	names := map[string]string{}
 	stale := "" // why an old cache may be to blame, when the log looks like it
+	at, queued, over := e.placed(ctx, d, snap, clock)
 	run := func(b builderv1connect.BuilderServiceClient) error {
 		stream, err := b.Build(ctx, connect.NewRequest(req))
 		if err != nil {
@@ -192,15 +194,22 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 				if err := e.Hold(ctx, req, ev.Hold); err != nil {
 					return err
 				}
+			case *builderv1.BuildResponse_Waiting:
+				queued(ev.Waiting.GetPlace())
 			}
 		}
 		return stream.Err()
 	}
-	at, over := e.placed(ctx, d, snap, clock)
 	in := build.IsolatedBuild{Deployment: d.ID, Project: snap.ProjectID, Environment: d.EnvironmentID, Service: d.ResourceID, Log: func(l string) { e.logs(d.ResourceID, d.ID, "build", l) },
 		Name: resName(snap), Secrets: secrets, Tried: map[string]string{}, At: at}
 	err = retryUnavailable(ctx, e.retry(snap), func() error { return e.Isolate(ctx, in, id, b, req, run) })
 	snap.BuiltOn = over() // ResultObserver asks for it
+	if why := context.Cause(ctx); errors.Is(why, errCancelled) || errors.Is(why, context.DeadlineExceeded) {
+		// Else it keeps its place in the queue, or goes on, until nobody has watched it for a while. After a restart of the server it is wanted again.
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), build.StopTimeout(e.cfg))
+		_, _ = b.Cancel(cctx, connect.NewRequest(&builderv1.CancelRequest{BuildId: req.BuildId}))
+		cancel()
+	}
 	switch {
 	case errors.Is(context.Cause(ctx), context.DeadlineExceeded):
 		_, ferr := e.fail(context.WithoutCancel(ctx), d, domain.DeployFailed,
@@ -216,7 +225,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		if stale = cmp.Or(stale, fixes.StaleCache(connectMsg(err))); stale != "" && forge == "" && own.Used() && !req.Cache.GetDisabled() {
 			note = fixes.StaleNote(stale)
 		}
-		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: "+connectMsg(err)+e.baseArchs(ctx, snap, connectMsg(err))+snap.hint+note)
+		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: "+connectMsg(err)+e.baseArchs(ctx, d, snap, connectMsg(err))+snap.hint+note)
 		return "", ferr
 	case result.GetSkipped():
 		// Nothing to deploy on purpose (b/gh: the workflow run failed): Skipped, not Failed.
@@ -256,12 +265,18 @@ var noBuildRe = regexp.MustCompile(`(\S+) has no \w+ build\. Start FROM`)
 
 // baseArchs names the processors that the base image of a failed build does have. "" when that is
 // not why it failed, or the registry does not say.
-func (e *Engine) baseArchs(ctx context.Context, snap *Snapshot, msg string) string {
+func (e *Engine) baseArchs(ctx context.Context, d *domain.Deployment, snap *Snapshot, msg string) string {
 	m := noBuildRe.FindStringSubmatch(msg)
 	if m == nil || e.imageArchs == nil {
 		return ""
 	}
-	archs, err := e.imageArchs(ctx, snap.ProjectID, m[1])
+	project := snap.ProjectID
+	if e.untrusted != nil {
+		if fork, err := e.untrusted(ctx, e.st, d.EnvironmentID); fork || err != nil {
+			project = "" // its code chose the image, which the project's logins are not for
+		}
+	}
+	archs, err := e.imageArchs(ctx, project, m[1])
 	if err != nil || len(archs) == 0 {
 		return ""
 	}
@@ -282,7 +297,9 @@ func (e *Engine) buildDone(d *domain.Deployment) {
 // build fails and never runs beside the others. in needs its Deployment,
 // Project, Environment, Reads and Log. The build gets its project's registry
 // logins here too, unless its code comes from a fork. run reads the build from
-// the builder it is given, which is b or one on another machine (choose).
+// the builder it is given, which is b or one on another machine (choose). The
+// builder does the work, or a forge, so a job has no place among jobs.workers
+// meanwhile: builds that wait for others keep no deployment from going on.
 func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, run func(builderv1connect.BuilderServiceClient) error) error {
 	in.Chain = e.chain(in.Project, in.Environment)
 	if req.Cache.GetMountNamespace() == "" { // no cache said whose build it is, and two projects must not share the folders of RUN --mount=type=cache
@@ -312,7 +329,7 @@ func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder st
 		req.RegistryLogins = nil
 		in.Log("Note: Kild could not read whether this code comes from a fork (" + err.Error() + "), so this build gets no registry logins. If a private base image is refused, deploy again")
 	}
-	return e.choose(ctx, in, builder, b, req, run, err)
+	return jobs.Aside(ctx, func() error { return e.choose(ctx, in, builder, b, req, run, err) })
 }
 
 // isolate is Isolate on this server, once in is complete. err is why nobody knows

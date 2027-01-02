@@ -77,6 +77,7 @@ type Builder struct {
 
 	mu      sync.Mutex
 	running int
+	queue   []*int // who waits for a slot, by when it came
 
 	unkept    sync.Map // cache folders that could not be stored: until when it is not tried again
 	pureMu    sync.Mutex
@@ -276,25 +277,41 @@ func (b *Builder) Cancel(_ context.Context, req *connect.Request[builderv1.Cance
 	return connect.NewResponse(&builderv1.CancelResponse{Cancelled: b.Runs.Cancel(req.Msg.BuildId)}), nil
 }
 
-// slot waits for a free build slot (maxParallel) and returns its release.
-func (b *Builder) slot(ctx context.Context, waiting func(int)) (func(), error) {
-	told := false
+// slot waits for a free build slot (maxParallel), first come first served, and
+// returns its release. waiting hears the place in the queue whenever it changes:
+// 1 is the next, 0 that the wait is over. With no wait it hears nothing.
+func (b *Builder) slot(ctx context.Context, waiting func(place, running int)) (func(), error) {
+	me, said := new(int), 0
+	b.mu.Lock()
+	b.queue = append(b.queue, me)
+	b.mu.Unlock()
 	for {
 		b.mu.Lock()
-		if b.running < max(1, b.Conf().MaxParallel) {
-			b.running++
+		at, n := slices.Index(b.queue, me), b.running
+		mine := n+at < max(1, b.Conf().MaxParallel) // also those before it get one
+		if mine || ctx.Err() != nil {
+			b.queue = slices.Delete(b.queue, at, at+1)
+		}
+		if ctx.Err() != nil {
 			b.mu.Unlock()
+			return nil, ctx.Err()
+		}
+		if mine {
+			b.running++
+		}
+		b.mu.Unlock()
+		if mine {
+			if said > 0 {
+				waiting(0, n)
+			}
 			return func() { b.mu.Lock(); b.running--; b.mu.Unlock() }, nil
 		}
-		n := b.running
-		b.mu.Unlock()
-		if !told {
-			waiting(n)
-			told = true
+		if at+1 != said {
+			said = at + 1
+			waiting(said, n)
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
@@ -319,15 +336,20 @@ const minFreeBytes = 1 << 30
 
 func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit func(*builderv1.BuildResponse)) (*builderv1.BuildResult, error) {
 	c := b.Conf()
-	ctx, cancel := context.WithTimeout(ctx, c.buildTimeout(r.GetResources().GetTimeoutMs()))
-	defer cancel()
-	release, err := b.slot(ctx, func(n int) {
-		emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{Text: fmt.Sprintf("waiting for a build slot (%d running, maxParallel %d)", n, c.MaxParallel), Stream: "stdout"}}})
+	told := false
+	release, err := b.slot(ctx, func(place, running int) {
+		if !told {
+			told = true
+			emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{Text: fmt.Sprintf("waiting for a build slot (%d running, maxParallel %d)", running, b.Conf().MaxParallel), Stream: "stdout"}}})
+		}
+		emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Waiting{Waiting: &builderv1.Waiting{Place: uint32(place)}}}) //nolint:gosec // a place in a queue
 	})
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	ctx, cancel := context.WithTimeout(ctx, c.buildTimeout(r.GetResources().GetTimeoutMs())) // of the build, not of its wait
+	defer cancel()
 	b.Env.Logger.Info("build started", "build", r.BuildId)
 	dir, done, err := b.scratch("builds")
 	if err != nil {

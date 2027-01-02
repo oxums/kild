@@ -767,9 +767,11 @@ func TestTwoReconcilers(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	c.lose("fra", time.Hour)
 	c.until("one of them replaces it", 10*time.Second, func() bool { return !strings.Contains(c.on(d.ID), "fra") })
-	time.Sleep(1500 * time.Millisecond)
-	if all := append(c.runs("server"), c.runs("nyc")...); len(all) != 2 || all[0] == all[1] {
-		t.Fatalf("both started one: %v", all)
+	all := func() []string { return append(c.runs("server"), c.runs("nyc")...) }
+	c.until("two copies run", 30*time.Second, func() bool { return len(all()) >= 2 })
+	time.Sleep(1500 * time.Millisecond) // the other one has its chance to start one too
+	if on := all(); len(on) != 2 || on[0] == on[1] {
+		t.Fatalf("want one copy each of two replicas, they run %v", on)
 	}
 }
 

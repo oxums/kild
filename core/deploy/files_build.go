@@ -10,6 +10,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/build"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/registry"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
@@ -77,7 +78,7 @@ func (e *Engine) BuildFiles(ctx context.Context, b FilesBuild, on func(*builderv
 		if b.Project == "" { // Kild's own code needs no microVM, and takes the server's limits like every build
 			in.Chain = config.Instance
 			e.giveLogins(ctx, build.IsolatedBuild{Log: func(string) {}}, req)
-			return e.limited(ctx, in, id, c, req, func() error { return run(c) })
+			return jobs.Aside(ctx, func() error { return e.limited(ctx, in, id, c, req, func() error { return run(c) }) })
 		}
 		return e.Isolate(ctx, in, id, c, req, run)
 	})

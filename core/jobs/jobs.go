@@ -357,7 +357,7 @@ func (r *Runner) run(base context.Context, j *domain.Job) {
 	case errors.Is(cause, errCancelled):
 		state, msg = domain.JobCancelled, "cancelled"
 	case base.Err() != nil:
-		state, retryAt, msg = domain.JobPending, time.Now(), errShutdown.Error()
+		state, retryAt, msg = domain.JobPending, j.RunAt, errShutdown.Error() // it keeps its place: after the restart they come in the same order
 	case errors.As(err, &perm) || j.Attempt >= j.MaxAttempts:
 		state, msg = domain.JobFailed, err.Error()
 	default:

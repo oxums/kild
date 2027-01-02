@@ -347,6 +347,13 @@ message Hold {
   uint32 pid = 1;
 }
 
+// Waiting is the place of a build in a queue of the builder's own, sent each
+// time it changes. The time a build may take starts after the wait, here and
+// with the caller, which shows the place to people.
+message Waiting {
+  uint32 place = 1; // 1 is the next. 0: the wait is over
+}
+
 message BuildResponse {
   int64 time_ms = 1;
   oneof event {
@@ -357,6 +364,7 @@ message BuildResponse {
     StepProgress progress = 6;
     Hold hold = 7; // only when the request has a cgroup
     BuildUsage usage = 8; // only of a build on another machine, last before the result or the error
+    Waiting waiting = 9; // only when the build has to wait for others
   }
 }
 

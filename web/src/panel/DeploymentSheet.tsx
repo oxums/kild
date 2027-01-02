@@ -176,8 +176,9 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             </button>
           </Row>
         )}
-        {d.builtOn && (
+        {d.builtOn && (d.builtOn.node || !d.builtOn.wait?.startsWith("Waiting for other builds")) && (
           // The row is there while it waits too: what is below it stays where it is once a machine begins.
+          // Not for the queue of the only machine, which has no row afterwards either.
           <Row k="Built on">{d.builtOn.node ? <BuiltOn on={d.builtOn} /> : <span className="font-mono text-xs text-fg-subtle">no machine yet</span>}</Row>
         )}
         {built !== undefined && (

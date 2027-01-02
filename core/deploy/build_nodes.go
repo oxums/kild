@@ -16,7 +16,6 @@ import (
 	"github.com/lu2000luk/kild/core/buildhost"
 	"github.com/lu2000luk/kild/core/buildnodes"
 	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/registry"
@@ -77,7 +76,7 @@ func (e *Engine) choose(ctx context.Context, in build.IsolatedBuild, builder str
 		return here()
 	}
 	if !offers {
-		if err := jobs.Aside(ctx, func() error { return e.waitToBuild(ctx, in, build.Place{}, from) }); err != nil {
+		if err := e.waitToBuild(ctx, in, build.Place{}, from); err != nil {
 			return err
 		}
 		return here()
@@ -101,7 +100,7 @@ func (e *Engine) choose(ctx context.Context, in build.IsolatedBuild, builder str
 		}
 		return here()
 	}, run
-	return jobs.Aside(ctx, func() error { return e.builders.Build(ctx, j) }) // it waits in a queue of its own, and others do the work
+	return e.builders.Build(ctx, j)
 }
 
 // buildClock ends a build after its time, which stands still while the build waits for a machine.
@@ -132,9 +131,10 @@ func (c *buildClock) run(on bool) {
 }
 
 // placed tells the page of a deployment where its image is built, and how much
-// of it has come back from there. over is for when the build has ended, and
-// answers where that was.
-func (e *Engine) placed(ctx context.Context, d *domain.Deployment, snap *Snapshot, c *buildClock) (at func(build.Place), over func() *BuiltOn) {
+// of it has come back from there. queued is for its place in the queue of the
+// server's own builder. over is for when the build has ended, and answers where
+// that was.
+func (e *Engine) placed(ctx context.Context, d *domain.Deployment, snap *Snapshot, c *buildClock) (at func(build.Place), queued func(place uint32), over func() *BuiltOn) {
 	d = &domain.Deployment{ID: d.ID, ResourceID: d.ResourceID, EnvironmentID: d.EnvironmentID} // the rest is changed while this is asked
 	// The server started again while it waited.
 	if snap.BuiltOn != nil && snap.BuiltOn.Wait != "" {
@@ -164,6 +164,22 @@ func (e *Engine) placed(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		}
 		return on
 	}
+	queued = func(place uint32) {
+		mu.Lock()
+		defer mu.Unlock()
+		c.run(place == 0)
+		var b BuiltOn
+		if on != nil {
+			b = *on
+		}
+		if b.Wait = ""; place > 0 {
+			b.Wait = "Waiting for other builds: " + humanize.Ordinal(int(place)) + " in the queue"
+		}
+		if on = &b; b == (BuiltOn{}) { // there is one machine only
+			on = nil
+		}
+		e.saveBuiltOn(ctx, d.ID, on)
+	}
 	return func(p build.Place) {
 		if p.Sent == 0 && !p.Done {
 			over() // what another machine sent before is worth nothing now
@@ -187,7 +203,7 @@ func (e *Engine) placed(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		if p.Done {
 			e.logs(d.ResourceID, d.ID, "build", pullLine(st))
 		}
-	}, over
+	}, queued, over
 }
 
 // sent takes how much of an image has come from the machine that built it.

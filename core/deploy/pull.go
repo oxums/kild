@@ -129,6 +129,7 @@ func (t *pullTracker) observe(now time.Time, window time.Duration, ps []*contain
 	phase, cached, errMsg := "", true, ""
 	var started, finished int64
 	byID := map[string]*PullLayer{}
+	sent := map[string]bool{} // layers that one of the machines got from the image's own registry
 	var order []string
 	for _, p := range ps {
 		switch {
@@ -152,9 +153,11 @@ func (t *pullTracker) observe(now time.Time, window time.Duration, ps []*contain
 				order = append(order, l.Id)
 			}
 			if cur.Status == "" || layerRank[l.Status] > layerRank[cur.Status] || l.Status == cur.Status && l.Current > cur.Current {
-				cur.Status, cur.Current, cur.From = l.Status, l.Current, l.From
+				cur.Status, cur.Current = l.Status, l.Current
 			}
+			cur.From = firstOf(cur.From, l.From)
 			cur.Total = max(cur.Total, l.Total)
+			sent[l.Id] = sent[l.Id] || l.From == "" && l.Status != "waiting" && l.Status != "exists"
 		}
 	}
 	if _, ok := phaseRank[phase]; !ok && phase != PullFailed {
@@ -183,6 +186,9 @@ func (t *pullTracker) observe(now time.Time, window time.Duration, ps []*contain
 	var from []string
 	for _, id := range order {
 		l := *byID[id]
+		if sent[id] {
+			l.From = ""
+		}
 		st.Layers = append(st.Layers, l)
 		if l.Status == "exists" {
 			continue

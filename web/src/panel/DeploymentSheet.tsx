@@ -205,22 +205,21 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             </span>
           </Row>
         )}
-        {(built !== undefined || (d.buildStartedAt && IN_PROGRESS.has(d.state))) && (
-          // There from the first step of the build on, as "Built on" is.
-          <Row k="Build time">{built !== undefined ? <span className="font-mono text-xs tabular">{duration(built)}</span> : <span className="font-mono text-xs text-fg-subtle">building…</span>}</Row>
-        )}
-        {!!d.builtOn?.saved && (
-          <Row k="Sent">
+        {/* These two are there from the start: what is below them stays where it is when the build ends. */}
+        {(built !== undefined || (builds(d) && IN_PROGRESS.has(d.state))) && (
+          <Row k="Build time">
             <span className="font-mono text-xs tabular">
-              {bytes(d.builtOn.sent ?? 0, 1)}
-              <span className="text-fg-subtle">{`, ${bytes(d.builtOn.saved, 1)} came from ${d.builtOn.savedFrom}`}</span>
+              {built === undefined ? <span className="text-fg-subtle">{d.buildStartedAt ? "building…" : "–"}</span> : duration(built)}
+              {built !== undefined && !!d.builtOn?.saved && (
+                <span className="text-fg-subtle">{`, ${bytes(d.builtOn.sent ?? 0, 1)} sent and ${bytes(d.builtOn.saved, 1)} from ${d.builtOn.savedFrom}`}</span>
+              )}
             </span>
           </Row>
         )}
-        {d.imageDigest && (
+        {(d.imageDigest || (builds(d) && IN_PROGRESS.has(d.state))) && (
           <Row k="Image">
             <span className="truncate font-mono text-xs text-fg-muted" title={d.imageDigest}>
-              {d.imageDigest.slice(0, 19)}…
+              {d.imageDigest ? `${d.imageDigest.slice(0, 19)}…` : "–"}
             </span>
           </Row>
         )}

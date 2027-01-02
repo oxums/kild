@@ -1262,6 +1262,28 @@ export declare type Hold = Message<"kild.builder.v1.Hold"> & {
 export declare const HoldSchema: GenMessage<Hold>;
 
 /**
+ * Waiting is the place of a build in a queue of the builder's own, sent each
+ * time it changes. The time a build may take starts after the wait, here and
+ * with the caller, which shows the place to people.
+ *
+ * @generated from message kild.builder.v1.Waiting
+ */
+export declare type Waiting = Message<"kild.builder.v1.Waiting"> & {
+  /**
+   * 1 is the next. 0: the wait is over
+   *
+   * @generated from field: uint32 place = 1;
+   */
+  place: number;
+};
+
+/**
+ * Describes the message kild.builder.v1.Waiting.
+ * Use `create(WaitingSchema)` to create a new message.
+ */
+export declare const WaitingSchema: GenMessage<Waiting>;
+
+/**
  * @generated from message kild.builder.v1.BuildResponse
  */
 export declare type BuildResponse = Message<"kild.builder.v1.BuildResponse"> & {
@@ -1319,6 +1341,14 @@ export declare type BuildResponse = Message<"kild.builder.v1.BuildResponse"> & {
      */
     value: BuildUsage;
     case: "usage";
+  } | {
+    /**
+     * only when the build has to wait for others
+     *
+     * @generated from field: kild.builder.v1.Waiting waiting = 9;
+     */
+    value: Waiting;
+    case: "waiting";
   } | { case: undefined; value?: undefined };
 };
 

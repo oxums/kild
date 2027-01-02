@@ -20,7 +20,7 @@ you no longer trust: it does not wait for the machine to delete anything.
 
 While a deployment that no other node can take is on its way to the node, the
 removal is refused and nothing changes: cancel that deployment or wait for it
-(kild service <service> deployments abort), then remove the node.
+(kild service &lt;service> deployments abort), then remove the node.
 
 ## Usage
 

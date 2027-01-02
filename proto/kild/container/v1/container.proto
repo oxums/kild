@@ -859,10 +859,10 @@ message WorkloadStats {
 
 message GpuStats {
   string id = 1; // Gpu.id
-  float percent = 2; // of the time in which it calculated something, 0 to 100
+  float percent = 2; // of the time in which it calculated something, 0 to 100; below 0: not known
   uint64 memory_bytes = 3;
-  uint64 memory_total_bytes = 4;
-  float temperature = 5; // degrees Celsius
+  uint64 memory_total_bytes = 4; // 0: not known
+  float temperature = 5; // degrees Celsius; 0: not known
 }
 
 message StatsResponse {

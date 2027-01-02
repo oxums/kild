@@ -247,7 +247,7 @@ func (e *Engine) mayWrite(ctx context.Context, d *domain.Deployment, snap *Snaps
 		return store.VolumeLease{}, err
 	}
 	l, ok := e.fleet.Book.Lease(key)
-	if at, _, agent := ParseAgentID(snap.Bindings[KindVolume]); !ok && node == "" && agent && at == "" && e.fleet.On() {
+	if at, _, agent := ParseAgentID(snap.Bindings[KindVolume]); !ok && node == "" && agent && at == "" && e.fleet.Several() {
 		// Made before there were other machines, or the server's database is older than the move that took it away: then an empty one here would look like its data is gone.
 		var hold string
 		if l, hold, err = e.findVolume(ctx, d, snap, m); err != nil {

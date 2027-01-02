@@ -220,6 +220,7 @@ type Engine struct {
 	rel         relState     // blue-green and canary releases (release_machine.go)
 	fleet       *Fleet       // other machines (place_fleet.go); nil: none
 	pl          placeState   // what was placed lately (place.go)
+	gpus        gpuState     // which GPUs there are (gpu.go)
 	isolator    *build.Isolator
 	limiter     *build.Limiter
 	builders    *buildnodes.Manager

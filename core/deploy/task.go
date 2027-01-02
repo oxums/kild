@@ -150,12 +150,19 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 	if t.Started != nil {
 		t.Started(w.GetHandle())
 	}
-	handle, limit, timedOut := w.GetHandle(), t.Limit, false
-	for !stopped(w) {
-		if limit > 0 && time.Since(started) > limit && !timedOut {
-			timedOut = true
-			e.logs(d.ResourceID, d.ID, "stderr", logmark.Killed(fmt.Sprintf("%s still running after %s: stopping it", taskName(t.Kind), limit)))
-			_, _ = c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: handle, GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())}))
+	handle, limit, timedOut, grace := w.GetHandle(), t.Limit, false, e.stopGrace(snap)
+	for asked := (time.Time{}); !stopped(w); {
+		// Asked again while it runs on: the kill after the grace period is lost when the backend starts again in between.
+		if limit > 0 && time.Since(started) > limit && time.Since(asked) > 2*grace+e.poll(snap) {
+			if !timedOut {
+				timedOut = true
+				e.logs(d.ResourceID, d.ID, "stderr", logmark.Killed(fmt.Sprintf("%s still running after %s: stopping it", taskName(t.Kind), limit)))
+			}
+			asked = time.Now()
+			_, _ = c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: handle, GracePeriodMs: uint32(grace.Milliseconds())}))
+		}
+		if timedOut && w.State == containerv1.WorkloadState_WORKLOAD_STATE_STOPPING && w.Message != "" && time.Since(started) > limit+grace {
+			break // it was killed and does not end, for hours perhaps, and its message says why. The next run must not wait for that
 		}
 		if !sleep(ctx, e.poll(snap)) {
 			return taskResult{}, ctx.Err()
@@ -174,7 +181,7 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 			}
 		}
 	}
-	out = taskResult{ExitCode: w.ExitCode, Failed: w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED, Message: w.Message,
+	out = taskResult{ExitCode: w.ExitCode, Failed: w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED || !stopped(w), Message: w.Message,
 		TimedOut: timedOut, Took: time.Since(started)}
 	out.Tail = e.tail(context.WithoutCancel(ctx), c, handle)
 	if e.redact != nil { // it goes into the deployment's message and the run's record
@@ -223,6 +230,8 @@ func taskName(kind string) string {
 func (r taskResult) describe(kind string) string {
 	name := taskName(kind)
 	switch {
+	case r.Failed && r.TimedOut:
+		return fmt.Sprintf("%s was still running after %s and could not be stopped: %s", name, r.Took.Round(time.Second), r.Message)
 	case r.Failed:
 		return name + " could not start: " + firstOf(r.Message, "the backend reported a failure")
 	case r.TimedOut:

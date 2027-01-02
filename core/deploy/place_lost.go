@@ -154,7 +154,7 @@ func (e *Engine) replaceLost(ctx context.Context, active map[string]*domain.Depl
 		return
 	}
 	now, health := time.Now(), e.fleet.Health(machinesOf(rows))
-	due, _ := placement.Replace(now, rows, health, func(r store.Placement) bool { return r.Bound },
+	due, _ := placement.Replace(now, rows, health, func(r store.Placement) bool { return r.Bound && r.Node != "" }, // without one it waits for a GPU where its volume is
 		placement.Policy{After: placement.SetLostAfter.Get(e.cfg, config.Instance), AtOnce: placement.SetAtOnce.Get(e.cfg, config.Instance)})
 	by := map[string][]store.Placement{}
 	for _, r := range due {
@@ -206,7 +206,9 @@ func (e *Engine) replace(ctx context.Context, d *domain.Deployment, lost []store
 	if err != nil {
 		return err
 	}
-	req, nodes, held, err := e.placement(ctx, d, &snap, nil)
+	unlockCards := e.lockCards(&snap)
+	defer unlockCards()
+	req, nodes, held, err := e.placement(ctx, d, &snap, snap.Volumes)
 	if err != nil {
 		return err
 	}
@@ -223,8 +225,13 @@ func (e *Engine) replace(ctx context.Context, d *domain.Deployment, lost []store
 			req.Kept[r.Replica] = r.Node
 		}
 	}
+	choices := placement.Decide(req.Request, nodes)
+	if i := slices.IndexFunc(choices, func(c placement.Choice) bool { return c.Node != "" }); i >= 0 && req.GPU.Count > 0 {
+		choices = choices[i : i+1] // the lock is not held while one starts, so each is decided by itself
+	}
 	var started, waiting []string
-	for _, c1 := range placement.Decide(req.Request, nodes) {
+	gotGPU := false
+	for _, c1 := range choices {
 		r := was[c1.Replica]
 		if held != "" {
 			c1.Node, c1.Why.Reason = "", held
@@ -236,9 +243,10 @@ func (e *Engine) replace(ctx context.Context, d *domain.Deployment, lost []store
 		if c1.Node != "" {
 			e.lb.hold(r.Workload)
 		}
-		if err := e.assign(ctx, d, &snap, nil, r.Workload, c1, r.Node); err != nil {
+		if err := e.assign(ctx, d, &snap, snap.Volumes, r.Workload, c1, r.Node); err != nil {
 			return err
 		}
+		unlockCards()
 		if node := nodeID(r.Node); node != "" {
 			e.fleet.Names(ctx, node, r.Workload, nil) // its names are the new copy's from here on
 		}
@@ -251,6 +259,7 @@ func (e *Engine) replace(ctx context.Context, d *domain.Deployment, lost []store
 			text += ": " + h.Name + " " + goneSince(h)
 		}
 		started = append(started, text)
+		gotGPU = r.Node == "" && req.GPU.Count > 0
 		e.logs(d.ResourceID, d.ID, "system", logmark.Step(text))
 		if err := e.applyReplica(ctx, c, d, &snap, c1.Replica); err != nil {
 			e.log.Warn("starting a replaced replica (the supervisor tries again)", "workload", r.Workload, "err", err)
@@ -269,7 +278,11 @@ func (e *Engine) replace(ctx context.Context, d *domain.Deployment, lost []store
 		return nil // noteSilent says what waits
 	}
 	e.routes.request()
-	return e.say(ctx, d, &snap, resName(&snap)+" was moved off a lost node", strings.Join(append(started, waiting...), ". "), len(waiting) > 0)
+	title := resName(&snap) + " was moved off a lost node"
+	if gotGPU {
+		title = resName(&snap) + " got the GPU it waited for"
+	}
+	return e.say(ctx, d, &snap, title, strings.Join(append(started, waiting...), ". "), len(waiting) > 0)
 }
 
 func goneSince(h placement.Health) string {
@@ -346,7 +359,7 @@ func (e *Engine) noteSilent(ctx context.Context, active map[string]*domain.Deplo
 		title, text := resName(&snap)+" runs again", "Its node is reachable again"
 		switch {
 		case !silent:
-		case q.Bound:
+		case q.Bound && q.Node != "":
 			title = resName(&snap) + " waits for " + firstOf(h.Name, "its node")
 			text = fmt.Sprintf("%s %s, and this service's data is on it. It is not started elsewhere by itself, because it would start without its data. "+
 				"Bring the machine back, or restore a backup on another one (Move to another node)", firstOf(h.Name, "Its node"), goneSince(h))
@@ -434,7 +447,7 @@ func (e *Engine) evenOut(ctx context.Context, active map[string]*domain.Deployme
 	for _, id := range slices.Sorted(maps.Keys(active)) {
 		d := active[id]
 		snap := ReadSnapshot(d)
-		if n := specOf(snap.Resource).Config.replicas(); n < 2 || len(snap.Volumes) > 0 || isolate(&snap) || specOf(snap.Resource).Config.CronSchedule != "" ||
+		if n := specOf(snap.Resource).Config.replicas(); n < 2 || len(snap.Volumes) > 0 || e.gpuOf(&snap).Count > 0 || isolate(&snap) || specOf(snap.Resource).Config.CronSchedule != "" ||
 			!placement.SetRebalance.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) {
 			continue
 		}
@@ -656,6 +669,11 @@ func (e *Engine) ClearNode(ctx context.Context, node string, force bool) ([]stri
 		case Frozen(w.Deployment): // the next start finds another machine; its volume then is one at rest
 			e.settleSoon(w.Deployment.ID, e.nodeTitle(node)+" is being emptied")
 			did = append(did, resName(w.Snapshot)+" is not kept paused there any more")
+		case w.Deployment != nil && w.Deployment.State == domain.DeploySleeping: // it kept its GPU (gpu.sleep.keep)
+			if l := e.sleep.lock(w.Deployment.ID); l.TryLock() { // else it wakes up, and is found here again next time
+				errs = append(errs, e.forgetPlaces(ctx, w.Deployment.ID, nil))
+				l.Unlock()
+			}
 		case w.Deployment == nil || w.Deployment.State != domain.DeployActive || specOf(w.Snapshot.Resource).Config.CronSchedule != "":
 			continue // a volume at rest, or a run that ends by itself
 		case w.Bound && !force || !e.mayClear(w.Deployment.ID):

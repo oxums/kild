@@ -21,6 +21,8 @@ import (
 	"strings"
 
 	"github.com/dustin/go-humanize"
+
+	"github.com/lu2000luk/kild/core/gpu"
 )
 
 // Server is the server's own machine among the nodes (core/nodes.ServerID).
@@ -53,6 +55,8 @@ type Node struct {
 	Image    bool     // it has the image already
 	Emulates []string // processors whose programs it runs too, slowly (D391)
 	Replicas int      // of this service, that this decision is not about
+	GPUs     []Card   // only filled in for a service that wants one (gpu.go)
+	NoGPU    string   // why its container backend gives none
 }
 
 func (n *Node) label() string { return cmp.Or(n.Name, n.ID) }
@@ -82,6 +86,8 @@ type Request struct {
 	Pin, PinWhy string
 	Kept        map[int]string // replicas that have a machine and keep it, whatever happened to it since
 	Only        []int          // place just these replicas; nil: all
+	GPU         gpu.Request    // what each replica needs for itself alone (gpu.go)
+	Yield       Whose          // whose cards count as free too
 }
 
 // Look is one machine in the answer to "why here?".
@@ -104,6 +110,7 @@ type Choice struct {
 	Replica      int
 	Node, Region string
 	Why          Why
+	GPU          gpu.Request // what to ask that machine for: the cards this counted on, by their model
 }
 
 // Decide gives every replica a machine. The same input gives the same answer:
@@ -144,6 +151,7 @@ func Decide(req Request, nodes []Node) []Choice {
 				n.MemoryFree = max(0, n.MemoryFree-req.Memory)
 				n.Growth += max(0, req.Wants-req.Memory)
 			}
+			c.GPU = req.take(n)
 			n.Image = true // the next one finds it there
 			c.Region = n.Region
 		}
@@ -178,7 +186,7 @@ func (r *Request) one(i int, region string, nodes []Node) Choice {
 		}
 	}
 	if len(fits) == 0 {
-		c.Why.Reason = r.nowhere(region, c.Why.Looked)
+		c.Why.Reason = r.nowhere(region, c.Why.Looked) + r.apart(nodes)
 		return c
 	}
 	inRegion := map[string]int{}
@@ -213,7 +221,7 @@ func (r *Request) against(n *Node, region string) string {
 		if n.Gone {
 			return n.Out
 		}
-		return n.Lacks
+		return cmp.Or(n.Lacks, r.short(n))
 	}
 	switch {
 	case n.Out != "":
@@ -228,6 +236,8 @@ func (r *Request) against(n *Node, region string) string {
 		return fmt.Sprintf("No %s image: the service is built for %s", n.Arch, r.Arch)
 	case n.Lacks != "":
 		return n.Lacks
+	case r.short(n) != "":
+		return r.short(n)
 	case n.MemoryFree >= 0 && n.MemoryFree < r.Memory+r.Reserve:
 		return fmt.Sprintf("Not enough memory: %s free, and it needs %s", size(n.MemoryFree), r.need())
 	}

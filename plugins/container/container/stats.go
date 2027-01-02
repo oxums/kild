@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 	containerd "github.com/containerd/containerd/v2/client"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
@@ -55,6 +56,9 @@ func (b *backend) sampleOne(ctx context.Context, c containerd.Container) (*conta
 			return nil, statSample{}, false
 		}
 		return s, statSample{cg: cg, net: cgroup.NetCounters{RxBytes: rx, TxBytes: tx}}, true
+	}
+	if info, err := c.Info(ctx, containerd.WithoutRefreshedMetadata); err == nil && info.Labels[gpu.Label] != "" {
+		s.Gpus = b.gpus().Use(ctx, c.ID(), gpu.Labelled(info.Labels[gpu.Label]))
 	}
 	net, _ := cgroup.NetDev(int(t.Pid()))
 	return s, statSample{cg: cg, net: net}, true

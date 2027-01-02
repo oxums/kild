@@ -30,9 +30,12 @@ type run struct {
 // that model. remove takes the container away again.
 type Try func(ctx context.Context, v Vendor, model string) (said string, remove func(), err error)
 
+// TrialPrefix begins the id of every checklist's container.
+const TrialPrefix = "kild-gpu-check-"
+
 // TrialWorkload is the id of a backend's container for a maker.
 func TrialWorkload(v Vendor, backend string) string {
-	return "kild-gpu-check-" + v.Name + "-" + backend
+	return TrialPrefix + v.Name + "-" + backend
 }
 
 // Test answers "Test connection". try is nil when the backend does not run yet.
@@ -173,3 +176,7 @@ func (h *Host) renew() string {
 
 var errNoAnswer = &Problem{What: "the GPUs of this machine have not answered yet. With several cards of NVIDIA that can take some seconds",
 	Fix: "If this stays, a card that failed hangs its driver. The kernel's log says more", Command: kernelLog}
+
+// Pending reports whether a reason of Support says that nothing is known yet,
+// which is neither a yes nor a no.
+func Pending(reason string) bool { return strings.Contains(reason, errNoAnswer.What) }

@@ -27,8 +27,9 @@ import (
 // tells it what there is, writes the answer down before anything starts, and
 // makes a workload fit the machine it goes to.
 //
-// While the server is the only machine none of it runs and there are no rows: a
-// workload without a row is on the server's own machine, everywhere.
+// While the server is the only machine none of it runs and there are no rows,
+// except for what has a GPU (gpu.go): a workload without a row is on the
+// server's own machine, everywhere.
 
 // PlacementSpec is a service's config.placement.
 type PlacementSpec struct {
@@ -76,13 +77,15 @@ func (e *Engine) Fleet() *Fleet { return e.fleet }
 // place gives each of n replicas of d a machine and writes it down. held: one
 // of them has none, so the deployment waits (it starts by itself once one can).
 // Replicas that have a machine keep it, so a resumed deployment changes nothing.
+// A service with a GPU starts with those that have one: the rest wait, each by itself.
 func (e *Engine) place(ctx context.Context, d *domain.Deployment, snap *Snapshot, n int) (held string, err error) {
-	if !e.fleet.On() || snap.Foreign { // a cluster places its own (foreign.go)
+	if !e.places(d, snap) {
 		return "", nil
 	}
 	if !e.fleet.Book.Loaded() {
 		return "", errNotLoaded
 	}
+	defer e.lockCards(snap)()
 	req, nodes, held, err := e.placement(ctx, d, snap, snap.Volumes)
 	if held != "" || err != nil {
 		return held, err
@@ -94,6 +97,11 @@ func (e *Engine) place(ctx context.Context, d *domain.Deployment, snap *Snapshot
 			req.Only[i] = i
 		}
 	}
+	if len(req.seen.gone) > 0 { // what runs has its GPU, whatever is said about that now. Without its row nobody would see it any more
+		if err := e.stillRun(ctx, d, snap, req.seen.gone); err != nil {
+			return "", err
+		}
+	}
 	rows := map[int]store.Placement{}
 	health := e.fleet.Health(machinesOf(e.fleet.Book.Of(d.ID)))
 	for _, r := range e.fleet.Book.Of(d.ID) {
@@ -101,24 +109,45 @@ func (e *Engine) place(ctx context.Context, d *domain.Deployment, snap *Snapshot
 			continue
 		}
 		rows[r.Replica] = r
-		if h := health[r.Node]; r.Node != "" && !h.Gone && !h.Removed && (req.Pin == "" || req.Pin == r.Node) {
+		if h := health[r.Node]; r.Node != "" && !h.Gone && !h.Removed && (req.Pin == "" || req.Pin == r.Node) && req.seen.gone[r.Workload] == "" {
 			req.Kept[r.Replica] = r.Node
 		}
 	}
 	if len(rows) == 0 && d.State == domain.DeployActive { // it runs since before there were other machines
 		return "", nil
 	}
-	for _, c := range placement.Decide(req.Request, nodes) {
+	choices := e.decide(d, snap, req.Request, nodes)
+	some := slices.ContainsFunc(choices, func(c placement.Choice) bool { return c.Node != "" })
+	if i := slices.IndexFunc(choices, func(c placement.Choice) bool { return c.Node == "" }); i >= 0 && some && req.GPU.Count > 0 {
+		part, err := e.startsInPart(ctx, d, snap)
+		if err != nil {
+			return "", err
+		}
+		if some = part; !part { // all or none: GPUs that it has and cannot use yet are missing elsewhere
+			for j := range choices {
+				if c := &choices[j]; req.Kept[c.Replica] == "" {
+					c.Node, c.Why.Reason = "", choices[i].Why.Reason
+				}
+			}
+		}
+	}
+	for _, c := range choices {
 		if req.Kept[c.Replica] != "" {
 			continue
 		}
 		if err := e.assign(ctx, d, snap, snap.Volumes, workloadID(d.ID, c.Replica), c, rows[c.Replica].Node); err != nil {
 			return "", err
 		}
-		if c.Node == "" {
-			held = c.Why.Reason
+		if c.Node != "" {
+			continue
+		}
+		held = firstOf(held, c.Why.Reason)
+		if req.GPU.Count == 0 {
 			break // the others would wait for this one
 		}
+	}
+	if req.GPU.Count > 0 && some {
+		held = "" // replaceLost looks after the others
 	}
 	if emulated := e.emulated(d.ID, snap, nodes); held == "" && emulated != snap.Emulated && d.State != domain.DeployActive {
 		snap.Emulated = emulated
@@ -145,7 +174,10 @@ func (e *Engine) emulated(deployment string, snap *Snapshot, nodes []placement.N
 
 func (r placeRequest) total() int { return PlacementSpec{Regions: r.Regions}.total() }
 
-type placeRequest struct{ placement.Request }
+type placeRequest struct {
+	placement.Request
+	seen seen // gpu.go
+}
 
 // assign writes one decision down. vols are the volumes the workload mounts;
 // new ones belong to the machine from here on.
@@ -161,6 +193,9 @@ func (e *Engine) assign(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		why.From = from
 	}
 	if c.Node != "" {
+		if why.GPU = c.GPU; c.GPU.Count == 0 {
+			why.GPU = e.gpuOf(snap)
+		}
 		if err := e.takeNew(ctx, d, snap, vols, c.Node); err != nil {
 			return err
 		}
@@ -180,8 +215,13 @@ func (e *Engine) assign(ctx context.Context, d *domain.Deployment, snap *Snapsho
 
 // placement is what core/placement is asked about a service, and every machine
 // with what stands against it. vols are the volumes the workload mounts: where
-// they are is where it runs. held: they stand in the way of running it at all.
+// they are is where it runs. held: they stand in the way of running it at all,
+// or the project may not use the GPU it asks for.
 func (e *Engine) placement(ctx context.Context, d *domain.Deployment, snap *Snapshot, vols []Mount) (req placeRequest, nodes []placement.Node, held string, err error) {
+	req.Kept = map[int]string{}
+	if off := e.startsWithout(snap); off != "" {
+		return req, nil, off, nil
+	}
 	pin, why, err := e.pinned(ctx, d, snap, vols)
 	if err != nil || pin == "" && why != "" {
 		return req, nil, why, err
@@ -196,10 +236,14 @@ func (e *Engine) placement(ctx context.Context, d *domain.Deployment, snap *Snap
 func (e *Engine) compare(ctx context.Context, d *domain.Deployment, snap *Snapshot, vols []Mount, pin string) (placeRequest, []placement.Node, error) {
 	chain := e.chain(snap.ProjectID, d.EnvironmentID)
 	spec := specOf(snap.Resource).Config.Placement
-	req := placeRequest{placement.Request{Regions: spec.Regions, Nodes: spec.Nodes, Strategy: firstOf(spec.Spread, placement.SetStrategy.Get(e.cfg, chain)),
+	req := placeRequest{Request: placement.Request{Regions: spec.Regions, Nodes: spec.Nodes, Strategy: firstOf(spec.Spread, placement.SetStrategy.Get(e.cfg, chain)),
 		Arch: archOf(snap), Emulate: true, Wants: e.wants(snap), Reserve: int64(placement.SetReserve.Get(e.cfg, config.Instance)),
 		Locality: placement.SetLocality.Get(e.cfg, config.Instance), Kept: map[int]string{}}}
 	req.Memory = e.keeps(d, snap)
+	alone := !e.fleet.Several() // what a service asks about its machines is as good as unset then, for one with a GPU too
+	if alone {
+		req.Regions, req.Nodes = nil, nil
+	}
 	nodes := e.fleet.List()
 	req.Nodes = slices.Clone(req.Nodes)
 	for i, id := range req.Nodes { // by name, which the reasons show
@@ -216,7 +260,9 @@ func (e *Engine) compare(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		n := &nodes[i]
 		n.Image = images[n.ID]
 		e.unpromised(n)
-		if n.ID == placement.Server && !placement.SetUseServer.Get(e.cfg, config.Instance) {
+		if alone {
+			n.MemoryFree = -1
+		} else if n.ID == placement.Server && !placement.SetUseServer.Get(e.cfg, config.Instance) {
 			n.Out = firstOf(n.Out, "Services are kept off the server's own machine (placement.use_server)")
 		}
 		if n.Out != "" && pin != n.ID || n.Gone {
@@ -233,7 +279,7 @@ func (e *Engine) compare(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		}
 	}
 	wg.Wait()
-	return req, nodes, nil
+	return req, nodes, e.compareGPUs(ctx, d, snap, &req, nodes, pin)
 }
 
 // wants is the memory one replica may grow to.
@@ -529,7 +575,7 @@ func (e *Engine) forgetPlaces(ctx context.Context, depID string, keep func(wid s
 
 // placeTask gives a one-off run a machine: any that fits, or its volumes'.
 func (e *Engine) placeTask(ctx context.Context, d *domain.Deployment, snap *Snapshot, t *task) error {
-	if !e.fleet.On() || snap.Foreign {
+	if !e.places(d, snap) {
 		return nil
 	}
 	if !e.fleet.Book.Loaded() {
@@ -542,6 +588,7 @@ func (e *Engine) placeTask(ctx context.Context, d *domain.Deployment, snap *Snap
 	if t.NoMounts {
 		vols = nil
 	}
+	defer e.lockCards(snap)()
 	req, nodes, held, err := e.placement(ctx, d, snap, vols)
 	if err != nil {
 		return err

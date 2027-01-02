@@ -284,12 +284,17 @@ func (e *Engine) tick(ctx context.Context, ops store.Ops, r *Rollout, at time.Ti
 
 // ---- starting ----
 
+// takesOver reports whether d gets all requests at once when it is healthy. A rollback is instant, never a release.
+func (e *Engine) takesOver(d *domain.Deployment, snap *Snapshot) bool {
+	return releaseOf(snap.Resource).Strategy == StrategyRolling || d.RollbackOf != "" || snap.Trigger == TriggerPlacement || !FlagRelease.OnFor(e.cfg, snap.ProjectID)
+}
+
 // goLive makes a healthy deployment serve: a rolling cutover, or the start
 // of a release next to the deployment it replaces (D196).
 func (e *Engine) goLive(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
 	rc := releaseOf(snap.Resource)
-	if rc.Strategy == StrategyRolling || d.RollbackOf != "" || snap.Trigger == TriggerPlacement || !FlagRelease.OnFor(e.cfg, snap.ProjectID) {
-		return e.cutover(ctx, d, snap, "Running") // a rollback is instant, never a release
+	if e.takesOver(d, snap) {
+		return e.cutover(ctx, d, snap, "Running")
 	}
 	stable, err := e.stableFor(ctx, d)
 	if err != nil {

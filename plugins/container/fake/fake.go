@@ -66,6 +66,7 @@ type Config struct {
 	Kernel            string    `json:"kernel"`
 	Guest             string    `json:"guest"`
 	TemplateMiB       float64   `json:"templateMiB"`
+	GPUs              []string  `json:"gpus"`
 	Chaos             sim.Chaos `json:"chaos"`
 }
 
@@ -93,6 +94,7 @@ var instanceSchema = sim.WithChaos(`{
     "pause": {"type": "boolean", "default": true, "title": "Can pause", "description": "Hold a sleeping workload instead of stopping it.", "x-ui": {"group": "Node", "order": 7, "advanced": true}},
     "kernel": {"type": "string", "default": "6.8.0-fake", "title": "Kernel reported", "description": "Snapshots with memory only fit the kernel they were saved under.", "x-ui": {"group": "Warm pool", "order": 31, "advanced": true}},
     "emulatedArchitectures": {"type": "array", "items": {"type": "string", "enum": ["amd64", "arm64", "riscv64"]}, "default": [], "title": "Emulated architectures", "x-ui": {"group": "Simulation", "order": 23, "advanced": true}},
+    "gpus": {"type": "array", "items": {"type": "string", "pattern": "^(nvidia|amd|intel)/[^/]+/[0-9]+(/.+)?$"}, "default": [], "title": "Made-up GPUs", "description": "One for each: its maker, model and memory in GB, such as nvidia/GeForce RTX 4090/24. What is wrong with it may follow: nvidia/GeForce RTX 4090/24/it fell off the bus.", "x-ui": {"group": "Simulation", "order": 24, "advanced": true, "widget": "stringlist"}},
     "guest": {"type": "string", "default": "1", "title": "Guest version", "description": "A template made with another one still works, and a new one is made.", "x-ui": {"group": "Warm pool", "order": 32, "advanced": true}},
     "templateMiB": {"type": "number", "default": 200, "minimum": 0, "maximum": 1048576, "title": "Size of a template", "x-ui": {"group": "Warm pool", "order": 33, "unit": "MiB", "advanced": true}},
     "tickMillis": {"type": "integer", "default": 250, "minimum": 20, "maximum": 10000, "title": "Simulation tick", "x-ui": {"group": "Simulation", "order": 22, "unit": "ms", "advanced": true}}

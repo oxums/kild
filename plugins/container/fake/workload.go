@@ -32,6 +32,8 @@ type workload struct {
 	Broken     string `json:"broken,omitempty"` // it never runs, and this is why
 	Frozen     int64  `json:"frozen,omitempty"` // Pause holds it since (Paused above is a checkpoint)
 
+	GPUs []string `json:"gpus,omitempty"` // the made-up cards it has until it ends (gpu.go)
+
 	VM *machine `json:"vm,omitempty"` // a virtual machine (vm.go)
 
 	swapped    uint64 // taken back (Reclaim)

@@ -40,6 +40,7 @@ type lbState struct {
 	out  map[string]bool
 	held map[string]bool // got another machine and was not seen ready there yet
 	owed map[string]bool // its names on the private network could not be changed yet
+	ends map[string]bool // it was killed and has not ended (a program that waits for a GPU that failed can take hours)
 	last map[string]bool // its machine does not answer, and it is found under the service's name all the same
 }
 
@@ -93,6 +94,24 @@ func (l *lbState) stays(wid string, is bool) bool {
 	return true
 }
 
+// ending notes whether a replica is about to end, or hangs while it does.
+func (l *lbState) ending(wid string, is bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.ends == nil {
+		l.ends = map[string]bool{}
+	}
+	if l.ends[wid] = is; !is {
+		delete(l.ends, wid)
+	}
+}
+
+func (l *lbState) isEnding(wid string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ends[wid]
+}
+
 // forget drops what is known about a replica (it is being replaced).
 func (l *lbState) forget(wid string) {
 	l.mu.Lock()
@@ -100,6 +119,7 @@ func (l *lbState) forget(wid string) {
 	delete(l.out, wid)
 	delete(l.owed, wid)
 	delete(l.last, wid)
+	delete(l.ends, wid)
 }
 
 // owe has the next pass set a replica's names again, whether or not its readiness changes.
@@ -143,6 +163,7 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 			continue // being started again by the supervisor
 		}
 		out := !ready(w)
+		e.lb.ending(wid, w.State == containerv1.WorkloadState_WORKLOAD_STATE_STOPPING)
 		moved, owed := e.lb.set(wid, out), e.lb.takeOwed(wid)
 		if e.lb.stays(wid, Silent(w) && none) {
 			owed = true
@@ -191,17 +212,24 @@ func aliasesFor(snap *Snapshot, replica int, inRotation bool) []string {
 }
 
 // inRotation filters a deployment's replica indexes to those ready for
-// traffic; all of them when none is.
+// traffic; when none is, all of them that are not ending, if there are any.
 func (e *Engine) inRotation(depID string, n int) []int {
-	var in, all []int
+	var in, up, all []int
 	for i := range n {
+		wid := workloadID(depID, i)
 		all = append(all, i)
-		if !e.lb.isOut(workloadID(depID, i)) {
+		if !e.lb.isOut(wid) {
 			in = append(in, i)
 		}
+		if !e.lb.isEnding(wid) {
+			up = append(up, i)
+		}
 	}
-	if len(in) == 0 {
-		return all
+	switch {
+	case len(in) > 0:
+		return in
+	case len(up) > 0:
+		return up
 	}
-	return in
+	return all
 }

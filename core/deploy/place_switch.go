@@ -36,7 +36,7 @@ func (e *Engine) Elsewhere(ctx context.Context, envID, resID string) (out Elsewh
 	case d == nil:
 		out.No = "It does not run now"
 		return out, false, nil
-	case !e.fleet.On():
+	case !e.fleet.Several():
 		out.No = "There is no other server"
 		return out, true, nil
 	case !e.fleet.Book.Loaded():
@@ -97,7 +97,7 @@ func (e *Engine) Elsewhere(ctx context.Context, envID, resID string) (out Elsewh
 	if err != nil {
 		return out, true, err
 	}
-	req.Replicas, req.Regions, req.Nodes = 1, nil, nil
+	req.Replicas, req.Regions, req.Nodes, req.Yield = 1, nil, nil, placement.ThisOnes // a GPU it has now is one it can have
 	out.Why = map[string]string{}
 	for _, n := range nodes {
 		if c := placement.Decide(req.Request, []placement.Node{n}); len(c) == 1 && c[0].Node == "" && len(c[0].Why.Looked) == 1 {

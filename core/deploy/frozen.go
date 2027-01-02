@@ -162,6 +162,9 @@ func (e *Engine) pauses(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if !e.PausesNow(ctx, d) {
 		return false, ""
 	}
+	if e.gpuOf(snap).Count > 0 {
+		return false, noPauseGPU
+	}
 	c, err := e.comps.Container(snap.Bindings[KindContainer])
 	if err != nil {
 		return false, connectMsg(err)

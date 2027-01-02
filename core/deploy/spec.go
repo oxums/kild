@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/vars"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
@@ -88,6 +89,8 @@ type Snapshot struct {
 	// explanation (variables that could not be resolved, a missing backend).
 	Error string `json:"error,omitempty"`
 
+	noGPU bool // what runs of it gets none (gpu.go)
+
 	hint string // added to a failed build's message (a function's code fetch, function_seam.go)
 	kept bool   // replaced, and kept for its workflow runs: one replica that nothing else finds (hold.go)
 }
@@ -122,29 +125,30 @@ func (s *Snapshot) replicas() int {
 
 // settings is the part of a resource's config the engine enforces (docs/20).
 type settings struct {
-	StartCommand       string  `json:"startCommand"`
-	SizeBytes          int64   `json:"sizeBytes"` // volumes
-	HealthcheckPath    string  `json:"healthcheckPath"`
-	HealthcheckCommand string  `json:"healthcheckCommand"` // shell command run in the container (templates: Compose healthcheck.test)
-	HealthcheckTimeout float64 `json:"healthcheckTimeout"` // seconds
-	LivenessChecks     bool    `json:"livenessChecks"`
-	LivenessInterval   float64 `json:"livenessInterval"` // seconds
-	LivenessThreshold  float64 `json:"livenessThreshold"`
-	RestartPolicy      string  `json:"restartPolicy"` // never | on-failure | always
-	RestartMaxRetries  float64 `json:"restartMaxRetries"`
-	CronSchedule       string  `json:"cronSchedule"`
-	Replicas           float64 `json:"replicas"`
-	CPULimit           float64 `json:"cpuLimit"`     // vCPU
-	MemoryLimit        float64 `json:"memoryLimit"`  // bytes
-	IngressLimit       float64 `json:"ingressLimit"` // bytes per second into the workload, 0 = unlimited (D47)
-	EgressLimit        float64 `json:"egressLimit"`  // bytes per second out of it
-	TeardownEnabled    bool    `json:"teardownEnabled"`
-	DrainingSeconds    float64 `json:"drainingSeconds"`
-	SkipBuilds         bool    `json:"skipBuilds"`
-	Builder            string  `json:"builder"`
-	DockerfilePath     string  `json:"dockerfilePath"`
-	DockerfileInline   string  `json:"dockerfileInline"` // built instead of the repository's Dockerfile, or with an empty context (D72)
-	RootDirectory      string  `json:"rootDirectory"`
+	StartCommand       string      `json:"startCommand"`
+	SizeBytes          int64       `json:"sizeBytes"` // volumes
+	HealthcheckPath    string      `json:"healthcheckPath"`
+	HealthcheckCommand string      `json:"healthcheckCommand"` // shell command run in the container (templates: Compose healthcheck.test)
+	HealthcheckTimeout float64     `json:"healthcheckTimeout"` // seconds
+	LivenessChecks     bool        `json:"livenessChecks"`
+	LivenessInterval   float64     `json:"livenessInterval"` // seconds
+	LivenessThreshold  float64     `json:"livenessThreshold"`
+	RestartPolicy      string      `json:"restartPolicy"` // never | on-failure | always
+	RestartMaxRetries  float64     `json:"restartMaxRetries"`
+	CronSchedule       string      `json:"cronSchedule"`
+	Replicas           float64     `json:"replicas"`
+	CPULimit           float64     `json:"cpuLimit"`     // vCPU
+	MemoryLimit        float64     `json:"memoryLimit"`  // bytes
+	GPU                gpu.Request `json:"gpu"`          // for each replica alone (gpu.go)
+	IngressLimit       float64     `json:"ingressLimit"` // bytes per second into the workload, 0 = unlimited (D47)
+	EgressLimit        float64     `json:"egressLimit"`  // bytes per second out of it
+	TeardownEnabled    bool        `json:"teardownEnabled"`
+	DrainingSeconds    float64     `json:"drainingSeconds"`
+	SkipBuilds         bool        `json:"skipBuilds"`
+	Builder            string      `json:"builder"`
+	DockerfilePath     string      `json:"dockerfilePath"`
+	DockerfileInline   string      `json:"dockerfileInline"` // built instead of the repository's Dockerfile, or with an empty context (D72)
+	RootDirectory      string      `json:"rootDirectory"`
 	Domains            []struct {
 		Kind       string `json:"kind"`
 		Host       string `json:"host"`
@@ -284,6 +288,7 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 		res.MemoryBytes = uint64(cfg.MemoryLimit)
 	}
 	spec.Resources = res
+	e.askCard(snap, spec)
 	e.applyMemory(d, snap, spec) // P2b memory policy and kill line (oom.go)
 	if snap.Port > 0 {
 		spec.Ports = []*containerv1.Port{{Name: "http", Port: uint32(snap.Port), Protocol: containerv1.Protocol_PROTOCOL_TCP}}

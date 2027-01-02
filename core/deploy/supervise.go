@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -149,6 +150,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		wid := workloadID(d.ID, i)
 		w := byID[wid]
 		var reason string
+		unstarted := false // for want of a GPU mostly, and then it waits for one (autoRestart)
 		switch {
 		case w != nil && Silent(w):
 			continue // nobody knows how it is; replacing it is for place_lost.go
@@ -172,8 +174,13 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 			} else {
 				reason = fmt.Sprintf("exited with code %d", w.ExitCode)
 			}
+			if unstarted = w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED && e.gpuOf(&snap).Count > 0; unstarted && w.Message != "" {
+				reason = "could not start (" + lowerFirst(strings.TrimSuffix(w.Message, ".")) + ")"
+			}
 		case cfg.LivenessChecks && w.Health == containerv1.Health_HEALTH_UNHEALTHY:
 			reason = fmt.Sprintf("failed its liveness check %d times in a row", cfg.livenessFails())
+		case w.State == containerv1.WorkloadState_WORKLOAD_STATE_STOPPING:
+			continue // it is not healthy, and it is started again once it has ended
 		default:
 			healthy++
 			continue
@@ -181,7 +188,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		node, _ := on(w.Handle)
 		snap.Node = nodeName(node) // if this is what ends it
 		policy := cfg.restartPolicy()
-		clean := stopped(w) && w.ExitCode == 0 && !w.OomKilled
+		clean := stopped(w) && w.ExitCode == 0 && !w.OomKilled && !unstarted
 		switch {
 		case policy == "never" && stopped(w):
 			return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d %s.%s The restart policy is never, so it stays stopped; redeploy to start it.", i+1, reason, e.permHintFor(ctx, c, w, &snap)))
@@ -279,6 +286,9 @@ func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.Container
 		}
 	}
 	if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+		return err
+	}
+	if gone, err := e.lostCard(ctx, d, snap, w.WorkloadId); err != nil || gone { // gpu.go
 		return err
 	}
 	if _, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: w.Spec})); err != nil {

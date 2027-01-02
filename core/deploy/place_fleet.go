@@ -97,6 +97,10 @@ var SetAskTimeout = config.NewDuration("placement.ask_timeout", 5*time.Second, c
 // are read nobody knows, and every call says so instead of taking the server for all there is.
 func (f *Fleet) On() bool { return f != nil && (!f.Book.Loaded() || f.Book.Rows() || f.Exists()) }
 
+// Several reports whether anything runs, or can run, on another machine. A
+// server alone has rows too, for what has a GPU (gpu.go).
+func (f *Fleet) Several() bool { return f != nil && (f.Exists() || f.Book.Away()) }
+
 var errNotLoaded = connect.NewError(connect.CodeUnavailable, errors.New("which machine runs what is still being read from the database"))
 
 // Node is the machine a workload runs on, "" for the server's own.

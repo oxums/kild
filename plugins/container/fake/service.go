@@ -37,7 +37,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		HostPorts: true, NativeArchitectures: []containerv1.Architecture{containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64},
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), Files: true, PortForward: true,
-		WarmPool: b.cfg.Get().warmPool(), MemorySoftLimit: true, LiveFileReload: true, VolumeInit: true, Reclaim: true, SwapLimit: &containerv1.SwapLimit{Ready: true, Live: true}, Vm: &containerv1.VmSupport{Version: "fake"}, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
+		GpuSupport: b.gpuSupport(), WarmPool: b.cfg.Get().warmPool(), MemorySoftLimit: true, LiveFileReload: true, VolumeInit: true, Reclaim: true, SwapLimit: &containerv1.SwapLimit{Ready: true, Live: true}, Vm: &containerv1.VmSupport{Version: "fake"}, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
 	}}), nil
 }
 
@@ -50,7 +50,7 @@ func (b *backend) Fingerprint(context.Context, *connect.Request[containerv1.Fing
 	return connect.NewResponse(&containerv1.FingerprintResponse{
 		Os: "linux", Kernel: c.Kernel, Architecture: arch, CpuCores: uint32(c.CPUCores),
 		MemoryBytes: uint64(c.MemoryGiB * (1 << 30)), Runtimes: []string{"fake"},
-		Attributes: map[string]string{"node": c.NodeName, "region": c.Region},
+		Attributes: map[string]string{"node": c.NodeName, "region": c.Region}, Gpus: b.listGPUs(time.Now()),
 	}), nil
 }
 
@@ -76,9 +76,6 @@ func validate(spec *containerv1.WorkloadSpec, maxMounts int) *componentv1.Diagno
 	case containerv1.Architecture_ARCHITECTURE_UNSPECIFIED, containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64:
 	default:
 		bad("/architecture", "unsupported", spec.Architecture.String()+" cannot run on fake nodes (amd64 and arm64 only)")
-	}
-	if spec.GetResources().GetGpus() > 0 {
-		bad("/resources/gpus", "unsupported", "fake nodes have no GPUs")
 	}
 	if spec.GetResources().GetMemoryBytes() == 0 {
 		d.Warnings = append(d.Warnings, &componentv1.FieldError{Path: "/resources/memoryBytes", Code: "unbounded", Message: "no memory limit: the workload may use the whole node"})
@@ -146,7 +143,7 @@ func validateMounts(spec *containerv1.WorkloadSpec, maxMounts int, bad func(path
 }
 
 func (b *backend) Validate(_ context.Context, req *connect.Request[containerv1.ValidateRequest]) (*connect.Response[containerv1.ValidateResponse], error) {
-	return connect.NewResponse(&containerv1.ValidateResponse{Diagnostics: validate(req.Msg.Spec, b.cfg.Get().MaxMounts)}), nil
+	return connect.NewResponse(&containerv1.ValidateResponse{Diagnostics: b.check(req.Msg.Spec)}), nil
 }
 
 func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.ApplyRequest]) (*connect.Response[containerv1.ApplyResponse], error) {
@@ -158,7 +155,7 @@ func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.Appl
 		}
 		return connect.NewResponse(&containerv1.ApplyResponse{Workload: w}), nil
 	}
-	if d := validate(spec, b.cfg.Get().MaxMounts); len(d.Errors) > 0 {
+	if d := b.check(spec); len(d.Errors) > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(d.Errors[0].Path+": "+d.Errors[0].Message))
 	}
 	c := b.cfg.Get()
@@ -212,6 +209,7 @@ func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.Appl
 	if c.LogLinesPerMinute > 0 {
 		w.LogEveryMs = max(1, int64(60000/c.LogLinesPerMinute))
 	}
+	b.takeGPU(w, spec, now)
 	b.initVolumes(w)
 	if err := b.save(); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -356,6 +354,8 @@ func (b *backend) freeze(handle string, on bool) (*containerv1.Workload, error) 
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload %s is not running", handle))
 	case on && w.hint("busy") == "true":
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload %s is not at rest: a request on port 80 has no answer yet", handle))
+	case on && len(w.GPUs) > 0:
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload %s has a GPU, and what is in its memory cannot be held", handle))
 	case on == (w.Frozen > 0):
 		return w.proto(now), nil
 	}
@@ -406,8 +406,8 @@ func (b *backend) Update(_ context.Context, req *connect.Request[containerv1.Upd
 	if err != nil {
 		return nil, err
 	}
-	if req.Msg.Resources.GetGpus() > 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("fake nodes have no GPUs"))
+	if r := req.Msg.Resources; r != nil && r.GetGpus() != w.spec.GetResources().GetGpus() {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("GPUs cannot be changed while a workload runs: apply it again"))
 	}
 	if req.Msg.Resources != nil && len(req.Msg.Files) > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("send new resources and rewritten files in separate Update calls"))
@@ -527,7 +527,9 @@ func (b *backend) Stats(ctx context.Context, req *connect.Request[containerv1.St
 		out := &containerv1.StatsResponse{TimeMs: now.UnixMilli()}
 		for _, w := range b.sorted() {
 			if st, _ := w.state(now); (len(want) == 0 || want[w.Handle]) && st == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
-				out.Stats = append(out.Stats, w.stats(now))
+				x := w.stats(now)
+				x.Gpus = b.gpuStats(w, now)
+				out.Stats = append(out.Stats, x)
 			}
 		}
 		return out

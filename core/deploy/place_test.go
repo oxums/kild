@@ -73,6 +73,9 @@ type cluster struct {
 	names  map[string][]string                // of workloads, as the others heard them from the server
 	onCall func(node string, r *http.Request) // before each call to a machine, which it may hold (memory_move_test.go)
 	asked  int                                // how often a machine was asked for its memory
+	late   *held                              // starts of containers that take long (gpu_test.go)
+	hung   *machine                           // the machine whose GPUs do not answer (gpu_test.go)
+	looks  int                                // how often that one was asked for them
 }
 
 func newCluster(t *testing.T, nodes ...string) *cluster {
@@ -351,12 +354,13 @@ func (w wire) Do(r *http.Request) (*http.Response, error) {
 	if f != nil {
 		f(w.node, r)
 	}
-	res, err := w.HTTPClient.Do(r)
+	w.c.pulls(r)
+	res, err := w.HTTPClient.Do(w.c.plain(w.node, r))
 	if err == nil && w.c.Reach(w.node) != nil { // cut while it was asked
 		_ = res.Body.Close()
 		return nil, errors.New("connection reset")
 	}
-	return res, err
+	return w.c.hangs(w.node, r, res), err
 }
 
 // ---- looking at a machine directly, cut off or not ----

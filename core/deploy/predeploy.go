@@ -57,7 +57,9 @@ func (e *Engine) preDeploy(ctx context.Context, d *domain.Deployment, snap *Snap
 		e.publish(ctx, d)
 	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Running the pre-deploy command (up to %s): %s", limit, cmd)))
-	r, err := e.runTask(ctx, d, snap, task{ID: d.ID + "-predeploy", Kind: "predeploy", Command: cmd, Limit: limit, NoMounts: true})
+	bare := *snap
+	bare.noGPU = true // the version that still serves may have the only one
+	r, err := e.runTask(ctx, d, &bare, task{ID: d.ID + "-predeploy", Kind: "predeploy", Command: cmd, Limit: limit, NoMounts: true})
 	if errors.Is(err, errTaskSetup) {
 		_, ferr := e.failOn(ctx, d, placement.Server, domain.DeployFailed, "Could not prepare the pre-deploy command: "+strings.TrimPrefix(err.Error(), errTaskSetup.Error()+": "))
 		return d, false, ferr
@@ -83,6 +85,8 @@ func (e *Engine) preDeploy(ctx context.Context, d *domain.Deployment, snap *Snap
 func preDeployFailure(cmd string, r taskResult, limit time.Duration) string {
 	var b strings.Builder
 	switch {
+	case r.Failed && r.TimedOut:
+		fmt.Fprintf(&b, "The pre-deploy command `%s` was still running after %s and could not be stopped: %s", cmd, limit, strings.TrimSuffix(r.Message, "."))
 	case r.Failed:
 		fmt.Fprintf(&b, "The pre-deploy command could not start (%s). Check that the image has /bin/sh and the command exists in it", firstOf(r.Message, "the backend reported a failure"))
 	case r.TimedOut:

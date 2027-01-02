@@ -15,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/placement"
@@ -216,7 +217,7 @@ func (e *Engine) mounter(ctx context.Context, envID, volID string) (serving, com
 
 // PlanMove looks at a volume and at every machine it could go to.
 func (e *Engine) PlanMove(ctx context.Context, envID, volID string) (*MovePlan, error) {
-	if !e.fleet.On() {
+	if !e.fleet.Several() {
 		return nil, fmt.Errorf("%w: there is no other machine to move it to. Add one on Settings, Nodes", store.ErrInvalid)
 	}
 	if !e.fleet.Book.Loaded() {
@@ -364,7 +365,7 @@ func (e *Engine) targets(ctx context.Context, p *MovePlan, mounts []Mount) error
 		if err != nil {
 			return err
 		}
-		r.Replicas, r.Regions, r.Nodes = 1, nil, nil // from then on it runs where its volume is, whatever its settings name
+		r.Replicas, r.Regions, r.Nodes, r.Yield = 1, nil, nil, placement.ThisOnes // from then on it runs where its volume is, whatever its settings name
 		req, nodes = r.Request, ns
 	} else {
 		req, nodes = placement.Request{Replicas: 1}, e.fleet.List()
@@ -377,6 +378,12 @@ func (e *Engine) targets(ctx context.Context, p *MovePlan, mounts []Mount) error
 		}
 	}
 	p.req, p.nodes = req, nodes
+	off := ""
+	if p.Running {
+		if off = e.startsWithout(p.snap); off != "" {
+			off += ". Without it, pause the service first: its volume can move then"
+		}
+	}
 	kept := map[string]placement.Kept{}
 	for _, l := range p.leases {
 		if l.ResourceID == p.VolumeID {
@@ -394,6 +401,8 @@ func (e *Engine) targets(ctx context.Context, p *MovePlan, mounts []Mount) error
 		switch {
 		case n.ID == p.From:
 			t.Why = "It is there now"
+		case off != "":
+			t.Why = off
 		case !p.Shared && t.Kept == nil && n.DiskFree > 0 && p.Bytes > n.DiskFree:
 			t.Why = fmt.Sprintf("It has %s of disk free, and the volume uses %s", humanize.IBytes(n.DiskFree), humanize.IBytes(p.Bytes))
 		case len(c) == 1 && c[0].Node != "":
@@ -1417,9 +1426,22 @@ func (e *Engine) moveStart(ctx context.Context, m *Move) error {
 				c.Region = n.Region
 			}
 		}
+		unlock := e.lockCards(&snap)
+		defer unlock()
+		no := e.startsWithout(&snap)
+		if no == "" {
+			if c.GPU, no, err = e.cardOn(ctx, d, &snap, m.To); err != nil {
+				return err
+			}
+		}
+		if no != "" { // somebody was quicker while its data was copied, or the right was taken away
+			m.State, m.Message, m.Error = MoveUndoing, goingBack(m), fmt.Sprintf("It did not start on %s: %s", m.ToName, lowerFirst(no))
+			return nil
+		}
 		if err := e.assign(ctx, d, &snap, snap.Volumes, wid, c, m.From); err != nil {
 			return err
 		}
+		unlock()
 		if node := nodeID(m.From); node != "" {
 			e.fleet.Names(ctx, node, wid, nil)
 		}
@@ -1523,7 +1545,21 @@ func (e *Engine) moveUndo(ctx context.Context, m *Move) error {
 		wid := workloadID(m.DeploymentID, 0)
 		if r, ok := e.fleet.Book.At(wid); ok && r.Node != m.From {
 			r.Node = m.From
-			if _, err := e.fleet.Book.Place(ctx, r, placement.Detail{Why: placement.Why{Reason: "Its volume is on " + m.FromName + ": moving it to " + m.ToName + " was undone.", Looked: []placement.Look{}}, From: m.To, At: now}); err != nil {
+			back := placement.Detail{Why: placement.Why{Reason: "Its volume is on " + m.FromName + ": moving it to " + m.ToName + " was undone.", Looked: []placement.Look{}}, From: m.To, At: now}
+			unlock := func() {}
+			if d, err := e.st.GetDeployment(ctx, m.DeploymentID); err == nil {
+				snap := ReadSnapshot(d)
+				unlock = e.lockCards(&snap)
+				no := ""
+				if back.GPU, no, err = e.cardOn(ctx, d, &snap, m.From); err == nil && no != "" { // another one has it by now: it waits for the next, where its volume is
+					r.Node, back.GPU, back.Reason = "", gpu.Request{}, back.Reason+" "+no
+				}
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			_, err := e.fleet.Book.Place(ctx, r, back)
+			unlock()
+			if err != nil {
 				return err
 			}
 			if node := nodeID(m.To); node != "" {

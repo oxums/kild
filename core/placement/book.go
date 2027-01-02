@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lu2000luk/kild/core/gpu"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -34,6 +35,8 @@ type Detail struct {
 	Region string    `json:"region,omitempty"`
 	From   string    `json:"from,omitempty"` // the machine it was on before
 	At     time.Time `json:"at,omitzero"`
+	// GPU is what it has of the machine's GPUs for itself alone: reserved from the decision until the row is gone.
+	GPU gpu.Request `json:"gpu,omitzero"`
 }
 
 // Kept is a copy of a volume's data left on a machine it moved away from.

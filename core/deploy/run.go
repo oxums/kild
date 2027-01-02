@@ -18,6 +18,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/logmark"
+	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
@@ -79,11 +80,17 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if err != nil || !ok {
 		return err
 	}
-	if len(snap.Volumes) > 0 {
-		// A volume cannot be mounted twice: stop the previous deployment first (docs/03 "Volumes force stop-before-start").
-		if err := e.stopPrevious(ctx, d, snap); err != nil {
+	// A volume cannot be mounted twice: stop the previous deployment first (docs/03 "Volumes force stop-before-start").
+	// Nor can two have one GPU, and there may be no other.
+	makeRoom := func() error {
+		cards, err := e.cardsFromOld(ctx, d, snap)
+		if err != nil || len(snap.Volumes) == 0 && !cards {
 			return err
 		}
+		return e.stopPrevious(ctx, d, snap, cards)
+	}
+	if err := makeRoom(); err != nil {
+		return err
 	}
 	if msg, err := e.startReplicas(ctx, c, d, snap, n, false); err != nil || msg != "" {
 		if msg != "" {
@@ -104,6 +111,9 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	for errors.Is(err, errNodeLost) { // a machine went away while its replica started
 		e.logs(d.ResourceID, d.ID, "system", logmark.Step(sentence(err.Error())+": placing its replicas again"))
 		if ok, err := placed(); err != nil || !ok {
+			return err
+		}
+		if err := makeRoom(); err != nil {
 			return err
 		}
 		if msg, err := e.startReplicas(ctx, c, d, snap, n, false); err != nil {
@@ -250,6 +260,8 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 // one exits or fails, or the health check timeout passes. snap.Node is then
 // the machine of the replica that failed, or that was not ready.
 func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, n int) (domain.DeploymentState, string, error) {
+	all := n
+	n -= e.waiting(d.ID, n) // they start when there is a machine for them
 	timeout, prep := e.healthTimeout(snap)+snap.back, e.prepareTimeout(snap)
 	// Pulling and preparing an image is not part of the health check: its
 	// timeout starts once every replica runs.
@@ -353,7 +365,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 			case !pulling:
 				e.wakeStep(ctx, d, activator.StepStart, 0, 0)
 			}
-			if ready >= n && e.listening(ctx, d, snap, n, timeout-time.Until(deadline)) {
+			if ready >= n && e.listening(ctx, d, snap, all, timeout-time.Until(deadline)) {
 				return domain.DeployActive, "", nil
 			}
 			if now := fmt.Sprint(running, ready, pulling, stage); now != was {
@@ -456,24 +468,29 @@ func (e *Engine) cutover(ctx context.Context, d *domain.Deployment, snap *Snapsh
 
 // stopPrevious drains the resource's serving deployments now, without
 // overlap (for services with volumes). One without a volume is not in the way:
-// it serves until the new one does, as for any other service.
-func (e *Engine) stopPrevious(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
+// it serves until the new one does, as for any other service. cards: one with a
+// GPU is, since the new one waits for it.
+func (e *Engine) stopPrevious(ctx context.Context, d *domain.Deployment, snap *Snapshot, cards bool) error {
 	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
 		States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping, domain.DeployPaused, domain.DeployDraining}}, store.Page{Limit: 100})
 	if err != nil {
 		return err
 	}
+	what, why := "volume", "This service has a volume"
+	if len(snap.Volumes) == 0 {
+		what, why = "GPU", "No other GPU is free for the new version"
+	}
 	said := false
 	for _, o := range list.Items {
-		if o.ID == d.ID || len(ReadSnapshot(o).Volumes) == 0 { // the first: a paused deployment being resumed
+		if was := ReadSnapshot(o); o.ID == d.ID || len(was.Volumes) == 0 && (!cards || e.gpuOf(&was).Count == 0) { // the first: a paused deployment being resumed
 			continue
 		}
 		if !said {
 			said = true
-			e.logs(d.ResourceID, d.ID, "system", logmark.Step("This service has a volume: stopping the previous deployment before starting the new one (a short gap is expected)"))
+			e.logs(d.ResourceID, d.ID, "system", logmark.Step(why+": stopping the previous deployment before starting the new one (a short gap is expected)"))
 		}
 		if o.State != domain.DeployDraining {
-			if err := e.st.Tx(ctx, func(tx store.Tx) error { return e.retire(ctx, tx, o, 0, "Stopping before "+d.ID+" (volume)") }); err != nil {
+			if err := e.st.Tx(ctx, func(tx store.Tx) error { return e.retire(ctx, tx, o, 0, "Stopping before "+d.ID+" ("+what+")") }); err != nil {
 				return err
 			}
 			if o, err = e.st.GetDeployment(ctx, o.ID); err != nil {
@@ -675,7 +692,7 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 	if keep == nil {
 		e.sleep.dropFrozen(d.ID)
 	}
-	return e.forgetPlaces(ctx, d.ID, func(wid string) bool { return kept[wid] })
+	return e.forgetPlaces(ctx, d.ID, func(wid string) bool { return kept[wid] || e.keepsCards(d, snap) })
 }
 
 // afterStopError is what went wrong in stopWorkloads after a stop was accepted: all of it has ended or is about to, or a part of it.
@@ -794,6 +811,7 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 	if err != nil {
 		return err
 	}
+	stuck := 0
 	for _, w := range res.Msg.Workloads {
 		if w.Spec.GetLabels()[LabelCron] != "" || only != nil && !only[w.WorkloadId] {
 			continue
@@ -802,21 +820,36 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("%s was not restarted: its node does not answer (%s)", replicaName(w), w.Message))
 			continue
 		}
+		err := error(nil)
 		if !stopped(w) {
-			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			_, err = c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())}))
+		}
+		if err == nil || connect.CodeOf(err) == connect.CodeNotFound {
+			_, err = c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle}))
+		}
+		if err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			if unavailable(err) || ctx.Err() != nil || e.gpuOf(snap).Count == 0 {
 				return err
 			}
-		}
-		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-			return err
+			// It hangs on its GPU, for hours perhaps. Another try would start the others anew every time.
+			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("%s was not restarted: %s. It starts again once it has ended", replicaName(w), strings.TrimSuffix(connectMsg(err), ".")))
+			stuck++
+			continue
 		}
 		if _, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: w.Spec})); err != nil {
 			return err
 		}
 	}
 	unlock()
+	n := e.replicasOf(d.ID, specOf(snap.Resource).Config)
+	starts := n - stuck - e.waiting(d.ID, n)
+	if starts <= 0 {
+		return nil // nothing starts now, and why is said already
+	}
+	for n = starts; n-e.waiting(d.ID, n) < starts; n++ { // waitReady leaves out those of the first n that wait
+	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Starting again"))
-	to, msg, err := e.waitReady(ctx, c, d, snap, e.replicasOf(d.ID, specOf(snap.Resource).Config))
+	to, msg, err := e.waitReady(ctx, c, d, snap, n)
 	if err != nil {
 		return err
 	}
@@ -867,7 +900,12 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 	if here {
 		login = &containerv1.ImageAuth{}
 	}
+	checked := false
 	for i := range n {
+		if r, ok := e.placeOf(workloadID(d.ID, i)); ok && r.Node == "" {
+			e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Replica %d waits: %s", i+1, placement.ReadDetail(r).Reason)))
+			continue
+		}
 		net, _, err := e.attach(ctx, d, snap, workloadID(d.ID, i), i)
 		if err != nil {
 			return "", err
@@ -879,7 +917,8 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 		} else if err != nil {
 			return err.Error() + ". Check the volume driver in Settings → Components and deploy again.", nil
 		}
-		if i == 0 {
+		if !checked {
+			checked = true
 			if msg := e.validate(ctx, c, spec, login); msg != "" {
 				return msg, nil
 			}

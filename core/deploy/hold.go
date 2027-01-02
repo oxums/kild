@@ -223,10 +223,10 @@ func Standing(d *domain.Deployment) string {
 func (e *Engine) keepable(snap *Snapshot) bool { return e.sleep.holder != nil && KeepsRuns(snap) }
 
 // KeepsRuns reports whether a deployment of snap stays beside the one that replaces it, for the workflow runs that
-// began in it. One with a volume cannot: the new version writes there.
+// began in it. One with a volume cannot: the new version writes there. Nor one with a GPU: the new version needs it.
 func KeepsRuns(snap *Snapshot) bool {
 	cfg := specOf(snap.Resource).Config
-	return cfg.Workflows && len(snap.Volumes) == 0 && strings.TrimSpace(cfg.CronSchedule) == "" && !isVM(snap) && !staticSite(snap)
+	return cfg.Workflows && len(snap.Volumes) == 0 && GPUOf(snap.Resource).Count == 0 && strings.TrimSpace(cfg.CronSchedule) == "" && !isVM(snap) && !staticSite(snap)
 }
 
 // GoesOn says whether the workflow runs that began in d are asked there: now,

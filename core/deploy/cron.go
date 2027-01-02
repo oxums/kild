@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -243,6 +244,23 @@ func (e *Engine) cronRuns(ctx context.Context, c interface {
 	return out, nil
 }
 
+// begun reports whether a run has a container already: Kild stopped while it ran.
+// When it stopped just before that, the run's place is forgotten, and with it its GPU.
+func (e *Engine) begun(ctx context.Context, d *domain.Deployment, snap *Snapshot, id string) (bool, error) {
+	if _, ok := e.placeOf(id); !ok {
+		return false, nil
+	}
+	c, err := e.comps.Container(snap.Bindings[KindContainer])
+	if err != nil {
+		return false, err
+	}
+	res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID, LabelCron: "1"}}))
+	if err != nil || slices.ContainsFunc(res.Msg.Workloads, func(w *containerv1.Workload) bool { return w.WorkloadId == id }) {
+		return err == nil, err
+	}
+	return false, e.forgetPlaces(ctx, d.ID, func(wid string) bool { return wid != id })
+}
+
 // cronJob runs one firing to completion (booking the next one first).
 func (e *Engine) cronJob(ctx context.Context, job *domain.Job) error {
 	var a cronArgs
@@ -277,13 +295,19 @@ func (e *Engine) cronJob(ctx context.Context, job *domain.Job) error {
 		if err := e.st.Tx(ctx, func(tx store.Tx) error { return e.bookCron(ctx, tx, d.ID, next) }); err != nil {
 			return err
 		}
-		if dl := setCronDeadline.Get(e.cfg, chain); dl > 0 && time.Since(at) > dl {
-			run.Status, run.Message = "missed", fmt.Sprintf("Not run: found %s after its time, past the late run deadline (deploy.cron.starting_deadline %s)", time.Since(at).Round(time.Second), dl)
-			e.logs(d.ResourceID, d.ID, "stderr", "Scheduled run "+at.Format("15:04 UTC")+" missed: "+run.Message)
-			return e.recordRun(ctx, d, &snap, run, true)
-		}
-		if skip, err := e.applyOverlap(ctx, d, &snap, cfg, &run); err != nil || skip {
+		begun, err := e.begun(ctx, d, &snap, run.ID)
+		if err != nil {
 			return err
+		}
+		if !begun { // else runTask goes on with it, and gives its GPU back in the end
+			if dl := setCronDeadline.Get(e.cfg, chain); dl > 0 && time.Since(at) > dl {
+				run.Status, run.Message = "missed", fmt.Sprintf("Not run: found %s after its time, past the late run deadline (deploy.cron.starting_deadline %s)", time.Since(at).Round(time.Second), dl)
+				e.logs(d.ResourceID, d.ID, "stderr", "Scheduled run "+at.Format("15:04 UTC")+" missed: "+run.Message)
+				return e.recordRun(ctx, d, &snap, run, true)
+			}
+			if skip, err := e.applyOverlap(ctx, d, &snap, cfg, &run); err != nil || skip {
+				return err
+			}
 		}
 	}
 	limit := setCronMax.Get(e.cfg, chain)

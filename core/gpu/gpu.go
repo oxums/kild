@@ -138,10 +138,40 @@ func (d Device) String() string {
 	return fmt.Sprintf("%s (%.0f GB)", d.Model, float64(d.Memory)/(1<<30))
 }
 
-// Request is what a service asked for.
+// Request is what a service asked for, as in its config.gpu.
 type Request struct {
-	Count         int
-	Vendor, Model string // "": any
+	Count  int    `json:"count,omitempty"`
+	Vendor string `json:"vendor,omitempty"` // "": any
+	Model  string `json:"model,omitempty"`  // "": any
+}
+
+// Fits reports whether a device is what was asked for, whoever has it.
+func (r Request) Fits(d Device) bool {
+	return (r.Vendor == "" || strings.EqualFold(r.Vendor, d.Vendor)) && d.Is(r.Model)
+}
+
+// Exactly asks for just the cards that were chosen for r among all of a machine,
+// so that who takes any card does not get one that was promised to somebody else.
+// shortcut: cards of several models do not fit into one request, which then names
+// their maker only. Name each card when services with several unlike cards turn up.
+func (r Request) Exactly(got, all []Device) Request {
+	if len(got) == 0 {
+		return r
+	}
+	d := got[0]
+	r.Vendor = d.Vendor
+	if d.Model == "" || slices.ContainsFunc(got, func(x Device) bool { return x.Model != d.Model || x.Memory != d.Memory }) {
+		return r
+	}
+	r.Model = d.Model
+	other := func(x Device) bool { return (x.Model != d.Model || x.Memory != d.Memory) && r.Fits(x) }
+	if slices.ContainsFunc(all, other) { // the same name, with more or less memory
+		r.Model = fmt.Sprintf("%s %.0f GB", d.Model, float64(d.Memory)/(1<<30))
+		if !r.Fits(d) || slices.ContainsFunc(all, other) {
+			r.Model = d.Model
+		}
+	}
+	return r
 }
 
 // RequestOf reads the request of a workload.
@@ -198,63 +228,108 @@ func (d Device) Is(model string) bool {
 	return math.Abs(want-float64(d.Memory)/(1<<30)) <= want*0.08
 }
 
+// Short is why a machine cannot give a request its cards.
+type Short struct {
+	Request    Request
+	None       bool     // it has no GPU at all
+	Fit        int      // cards that are what was asked for
+	Free, Used int      // of them
+	Broken     []string // why the others cannot be used
+	Makers     []string // more than one: the request has to say whose
+	Named      []string // what only goes to who asks for it by name
+	Models     []string // all it has
+}
+
 // Choose picks the devices for a request among those nobody holds, all of one
-// maker. Its errors go to the person who deploys, so they never say who has the
-// others.
+// maker. Its error is a *Short, whose text goes to the person who deploys, so it
+// never says who has the others.
 func Choose(devices []Device, held map[string]bool, r Request) ([]Device, error) {
 	var free []Device
-	var models, named, makers, broken []string
+	s := &Short{Request: r, None: len(devices) == 0}
 	add := func(list *[]string, s string) {
 		if !slices.Contains(*list, s) {
 			*list = append(*list, s)
 		}
 	}
-	fit, used := 0, 0
 	for _, d := range devices {
 		if d.Model != "" {
-			add(&models, d.String())
+			add(&s.Models, d.String())
 		}
 		if r.Vendor != "" && !strings.EqualFold(r.Vendor, d.Vendor) {
 			continue
 		}
 		if !d.Is(r.Model) {
 			if r.Model == "" {
-				add(&named, d.String())
+				add(&s.Named, d.String())
 			}
 			continue
 		}
-		fit++
+		s.Fit++
 		switch {
 		case held[d.UUID]:
-			used++
+			s.Used++
 		case d.Reason != "":
-			broken = append(broken, d.Reason)
+			s.Broken = append(s.Broken, d.Reason)
 			continue
 		default:
 			free = append(free, d)
 		}
-		add(&makers, d.Vendor)
+		add(&s.Makers, d.Vendor)
 	}
-	switch {
-	case len(makers) > 1:
-		return nil, fmt.Errorf("this service asks for %s, and this machine has cards of more than one maker: %s. A program is made for one of them, so set the maker or the model in the service's GPU setting", r, strings.Join(makers, ", "))
-	case len(free) >= r.Count:
+	if s.Free = len(free); len(s.Makers) < 2 && s.Free >= r.Count {
 		return free[:r.Count], nil
-	case len(devices) == 0:
-		return nil, fmt.Errorf("this service asks for %s, and this machine has no GPU", r)
-	case fit == 0 && len(named) > 0:
-		return nil, fmt.Errorf("this service asks for %s, and this machine only has %s. A part of a card, and graphics that are built into a processor, go to services that ask for them by name, so set one of them as the model", r, strings.Join(named, ", "))
-	case fit == 0:
-		return nil, fmt.Errorf("this service asks for %s, and this machine has none. It has: %s. Choose one of them", r, strings.Join(models, ", "))
 	}
-	why := fmt.Sprintf("this service asks for %s, and %d of %d here can be given to it", r, len(free), fit)
-	if used > 0 {
-		why += fmt.Sprintf(": %d in use by other services", used)
+	return nil, s
+}
+
+func (s *Short) Error() string {
+	r := s.Request
+	switch {
+	case len(s.Makers) > 1:
+		return fmt.Sprintf("this service asks for %s, and this machine has cards of more than one maker: %s. A program is made for one of them, so set the maker or the model in the service's GPU setting", r, strings.Join(s.Makers, ", "))
+	case s.None:
+		return fmt.Sprintf("this service asks for %s, and this machine has no GPU", r)
+	case s.Fit == 0 && len(s.Named) > 0:
+		return fmt.Sprintf("this service asks for %s, and this machine only has %s. A part of a card, and graphics that are built into a processor, go to services that ask for them by name, so set one of them as the model", r, strings.Join(s.Named, ", "))
+	case s.Fit == 0:
+		return fmt.Sprintf("this service asks for %s, and this machine has none. It has: %s. Choose one of them", r, strings.Join(s.Models, ", "))
 	}
-	if len(broken) > 0 {
-		why += fmt.Sprintf("; %d cannot be used: %s", len(broken), strings.Join(slices.Compact(slices.Sorted(slices.Values(broken))), "; "))
+	why := fmt.Sprintf("this service asks for %s, and %d of %d here can be given to it", r, s.Free, s.Fit)
+	if s.Used > 0 {
+		why += fmt.Sprintf(": %d in use by other services", s.Used)
 	}
-	return nil, fmt.Errorf("%s. Stop a service that has one, ask for fewer, or choose another model", why)
+	if len(s.Broken) > 0 {
+		why += fmt.Sprintf("; %d cannot be used: %s", len(s.Broken), s.broken())
+	}
+	return why + ". Stop a service that has one, ask for fewer, or choose another model"
+}
+
+func (s *Short) broken() string {
+	return strings.Join(slices.Compact(slices.Sorted(slices.Values(s.Broken))), "; ")
+}
+
+// Brief is that in a few words, for a line beside other machines. by is who has
+// the cards in use, "" when nobody may know.
+func (s *Short) Brief(by string) string {
+	need := fmt.Sprintf("%s needed, and it ", s.Request)
+	switch {
+	case len(s.Makers) > 1:
+		return need + "has cards of " + strings.Join(s.Makers, " and ") + ": choose the maker or the model in the service's GPU setting"
+	case s.None:
+		return need + "has no GPU"
+	case s.Fit == 0 && len(s.Named) > 0:
+		return need + "only has " + strings.Join(s.Named, ", ") + ", which goes to services that name it as their model"
+	case s.Fit == 0:
+		return need + "has " + strings.Join(s.Models, ", ")
+	}
+	why := need + fmt.Sprintf("has %d of %d free", s.Free, s.Fit)
+	if s.Used > 0 && by != "" {
+		why += " (used by " + by + ")"
+	}
+	if len(s.Broken) > 0 {
+		why += fmt.Sprintf(". %d cannot be used: %s", len(s.Broken), s.broken())
+	}
+	return why
 }
 
 // steers reports whether a variable asks NVIDIA's or AMD's toolkit for devices
@@ -329,6 +404,7 @@ type Settings struct {
 	GPUTestImage  string   `json:"gpuTestImage"`
 	GPUTimeoutMs  int      `json:"gpuTimeoutMs"` // 0: a config saved before it, like the next one
 	GPURefreshMs  int      `json:"gpuRefreshMs"`
+	GPUMetricsMs  int      `json:"gpuMetricsMs"`
 }
 
 // Timeout is how long one program of NVIDIA's, the checklist's container or the
@@ -344,6 +420,10 @@ func (s Settings) tooLong() time.Duration { return 4 * s.Timeout() }
 
 func (s Settings) refresh() time.Duration {
 	return time.Duration(cmp.Or(s.GPURefreshMs, 10_000)) * time.Millisecond
+}
+
+func (s Settings) metrics() time.Duration {
+	return time.Duration(cmp.Or(s.GPUMetricsMs, 5_000)) * time.Millisecond
 }
 
 func (s Settings) minToolkit() string {
@@ -378,4 +458,7 @@ const SettingsSchema = `
       "x-ui": {"group": "GPUs", "order": 86.5, "unit": "ms", "advanced": true}},
     "gpuRefreshMs": {"type": "integer", "default": 10000, "minimum": 1000, "maximum": 3600000, "title": "Keep the list of GPUs for",
       "description": "The machine's cards are looked at again when the last answer is older than this.",
-      "x-ui": {"group": "GPUs", "order": 86.6, "unit": "ms", "advanced": true}},`
+      "x-ui": {"group": "GPUs", "order": 86.6, "unit": "ms", "advanced": true}},
+    "gpuMetricsMs": {"type": "integer", "default": 5000, "minimum": 1000, "maximum": 600000, "title": "Measure the GPUs every",
+      "description": "How often a GPU that a service has is asked how busy and how hot it is. The services' metrics show it.",
+      "x-ui": {"group": "GPUs", "order": 86.7, "unit": "ms", "advanced": true}},`

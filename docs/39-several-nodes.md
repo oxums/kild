@@ -352,12 +352,12 @@ type Question struct {
 type Machine struct {
 	ID, Name, Region, Arch string
 	Labels                 []string
-	Out                    string // why it takes nothing now; "": it does. The caller's reasons go here too: no copy of the service, full
+	Out                    string // why it takes nothing now; "": it does. The caller's reasons go here too: no replica of the service, full
 	There                  bool   // what asks is on it already: what it takes itself is no reason against it
 	RAM, Swap, CPU, Disk, DiskIO, Network Measure
 	DiskKind               string             // ssd, hdd; "": unknown
 	Volumes                map[string]Measure // for disk with a volume
-	Cards                  []Card             // Card.Yours: it may be used by what asks. A service: nobody has it. A step: its copy has it
+	Cards                  []Card             // Card.Yours: it may be used by what asks. A service: nobody has it. A step: its replica has it
 	Held                   []Hold
 	Took                   time.Duration // how long this step took here before; 0: never
 	Turn                   uint64        // when it was last chosen, for roundrobin; 0: never
@@ -382,11 +382,12 @@ func (b *Book) Watch(kind string, running func(ctx context.Context, ids []string
 ```
 
 - **The order is found by taking the best one away again and again.** For a place, each entry keeps the machines that are within `significant` of the best one that is left, and the next entry decides among those. Machines are never compared in pairs, so no circle is possible. The second place is who would be first if the first were gone, so it can be used as the list of fallbacks.
-- **Held amounts.** What a step takes is missing from the measurement as well, and must not count twice. So free is the smaller of two numbers: what is measured now, and what was free before the running steps began less what they asked for. The reason says so ("5 GB held by 2 steps"), so nobody wonders why a machine with free memory is passed over.
-- **Who releases.** `Owner{Kind, ID}` is one try of a step (`step`, `run/pos/attempt`). It is saved before the step starts. Whoever took it releases it when that try ends, however it ends. At each start of Kild, and every `nodes.match.recheck`, the Book asks each kind through `Watch` which of its owners still run, and releases the rest. If that question fails, everything stays held.
+- **Held amounts.** What a step takes is missing from the measurement as well, and must not count twice. So free is the smaller of two numbers: what is measured now, and what would be free if the running steps used nothing, less what all of them asked for. The second number is set when a step begins: what is measured then, plus at most what those that run, and those that ended since the oldest report in the average, asked for. Only the newest hold's number counts, because an older one may be from a time when services had less. The reason says so ("5.0 GiB held by 2 steps"), so nobody wonders why a machine with free memory is passed over. Where both mistakes are possible, it says no for a moment rather than yes twice.
+- **Who releases.** `Owner{Kind, ID}` is one try of a step (`step`, `run/pos/attempt`). It is saved before the step starts. Whoever took it releases it when that try ends, however it ends. At each start of Kild, and every `nodes.match.recheck`, the Book asks each kind through `Watch` which of its owners still run, and releases the rest. What was taken within `nodes.match.begin_within` is left alone, as its work may only just begin. If that question fails, everything stays held.
 - **Round robin** counts for a machine, not for who asks: the one that was chosen longest ago is next. So two callers share the machines instead of both starting at the first. After a restart it begins anew.
 - **`wait` and `ifNone` are the caller's**, as only it can wait. `later`: try again when `node.changed` comes, when something is released, or after `nodes.match.recheck`. `never`: do not wait. `ifNone: "any"`: ask again without `required`.
-- **Where it runs** asks when a copy is placed. A copy that runs never leaves because a number changed, and amounts are not asked again on the node it is on. Field: `config.placement.required`, same list.
+- **Where it runs** asks when a replica is placed. `config.placement.required`, the same list, limits every place in the list of places: any node, a region and a single node. A replica that runs never leaves because a number changed, and amounts are not asked again on the node it is on.
+- **How busy each node is** can be read without a question: `nodes.Service.Readings(window)` by node id, and in `core/api` `s.readings(window)` with the server's own machine. A `nodematch.Reading` has `RAM`, `Swap`, `CPU`, `Disk`, `DiskIO` and `Network`, each a `Measure` with `Known` and `Why`. The caller chooses the window, up to an hour. Reports are kept for the longest one that was asked for, so a longer one than before fills up from then on.
 - **Rights.** For an environment, with the right to edit it, the answer names machines and reasons as Why here? does. Without one it is for who may see the Nodes page.
 
 ## 5. Workflows (D515)

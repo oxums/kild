@@ -135,7 +135,7 @@ export function describe(n: Node, now: number): { word: string; tone: StateTone;
 }
 
 /** "eu-west · arm64 · Debian 13 · Kild 1.9.0", without what is not known. */
-export const facts = (n: Node) => [n.region, n.arch, n.os, n.version && `Kild ${n.version}`].filter(Boolean).join(" · ");
+export const facts = (n: Node) => [n.region, n.labels?.join(", "), n.arch, n.os, n.version && `Kild ${n.version}`].filter(Boolean).join(" · ");
 
 const PLURAL: Record<string, string> = { sandbox: "sandboxes", "dev box": "dev boxes" };
 /** A service whose data is on the machine, or a volume nothing runs with: neither starts elsewhere without being moved (core/api nodeWork). */
@@ -425,6 +425,10 @@ export function cannotUpdate(n: Node, all: readonly Node[], server: string): str
 
 /** Every region a machine is in, by name. */
 export const regionsOf = (nodes: readonly { region?: string }[]) => [...new Set(nodes.flatMap((n) => n.region || []))].sort();
+/** Labels some machine has. */
+export const labelsOf = (nodes: readonly { labels?: string[] }[]) => [...new Set(nodes.flatMap((n) => n.labels ?? []))].sort();
+/** Why a label is not allowed, or "" (core/nodematch Labels). */
+export const labelProblem = (label: string) => (/^[a-z0-9]([a-z0-9._-]{0,38}[a-z0-9])?$/.test(label) ? "" : "Lower case letters, digits, dots, dashes and underscores, at most 40, such as ssd.");
 /** Why a region's name is not allowed, or "" (core/nodes CheckRegion). Empty: none. */
 export const regionProblem = (region: string) => (region && !NAME.test(region) ? "Lower case letters, digits and dashes, at most 40, such as eu-west." : "");
 

@@ -129,6 +129,7 @@ func TestNodesAdminOnly(t *testing.T) {
 		{"GET", "/v1/nodes/emulation", nil}, {"POST", id + "/emulation/amd64", nil}, {"DELETE", id + "/emulation/amd64?confirm=true", nil},
 		{"POST", id + "/swap-file", nil}, {"POST", id + "/swap-file/remove", nil},
 		{"POST", "/v1/network/renumber?confirm=true", nil},
+		{"POST", "/v1/nodes/match", map[string]any{}}, // without an environment; with one: TestNodeMatchRights
 	}
 	var spec struct {
 		Paths map[string]map[string]any `json:"paths"`

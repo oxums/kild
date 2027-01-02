@@ -76,6 +76,50 @@ To keep services off the machine Kild runs on, turn off **Run services on the se
 
 Some things always go through the server: ports of TCP and UDP services that sleep, and domains that reach you through a tunnel.
 
+### Labels
+
+A label is a word of your own, such as `ssd` or `office`, that tells your nodes apart. Add one on the node's page, in its menu under **Labels**, or with:
+
+```sh
+kild nodes set berlin-1 --label ssd
+kild nodes set berlin-1 --remove-label ssd
+kild nodes set server --label office
+```
+
+A label has up to 40 lowercase letters, digits, dots, dashes and underscores. What runs on the node stays when you change them.
+
+### Which nodes fit
+
+**Which fit?** on **Settings › Nodes** shows which nodes have what you ask for now, which of them is the best, and why the others do not do. Nothing is started or changed. In a terminal:
+
+```sh
+kild nodes match --required "ram 5gb+ swap" --required "label ssd" --prefers cpuFree
+```
+
+**Has to have** (`--required`) lists what a node needs. All of it counts:
+
+| | |
+|---|---|
+| `ram 5gb+`, `ram 5gb+ swap`, `ram 32gb+ total` | Memory that is free, also with swap, or in all |
+| `cpu 4+`, `cpu arm64` | Free cores, or the kind of processor |
+| `gpu`, `gpu 2 model=RTX 4090`, `gpu memory=16gb+` | Free GPUs. `gpu any` also takes one in use |
+| `disk 50gb+`, `disk ssd`, `disk 10gb+ volume=pgdata` | Free disk space, the kind of disk, or the space in a volume |
+| `load 70%` | The processor is less busy than that |
+| `label ssd`, `label ssd,nvme`, `label not office` | This label, one of these, or not this one. The same for `node` and `region` |
+| `near db` | The node where that service or volume is |
+
+`5gb+` is at least, `5gb-` at most and `5gb..20gb` between. Sizes count in 1024. `total` allows for the few percent a machine keeps for itself, so a machine sold with 16 GB has `16gb+`.
+
+**Better with** (`--prefers`) sorts the nodes that fit. The first entry that makes a real difference decides, then the next. An entry is a wish, written like a need, or one of these, of which more is better: `ramFree`, `swapFree`, `cpuFree`, `diskFree`, `diskIOFree`, `networkFree`, `gpuFree`, `gpuMemoryFree`.
+
+- **What is a real difference:** 10 percent of the node, or what you set with `--significant`. Nodes closer together count as equal.
+- **Large and small nodes:** free resources are compared by their share of the node. With `--compare amount`, 20 GB free on a large node is more than 8 GB on a small one that is empty.
+- **Between equals** they take turns. `--default random` picks any.
+
+The numbers are averages of the last 10 seconds (`nodes.match.window`), so a short peak moves nothing. **How busy the disk is** is the share of time it had something to do; an SSD at 100 percent can often do more. **How busy the network is** is compared with the speed of the network card. Many virtual machines do not know theirs: then Kild assumes 1 Gbit/s (`nodes.match.network_speed`).
+
+Memory, cores, disk space and GPUs that running work asked for count as taken, even before it uses them: **5.0 GiB held by 2 steps**.
+
 ### Services with a volume
 
 A volume is on one node, and its service runs there, always with one replica. Two machines never write to the same volume.
@@ -496,7 +540,8 @@ Everything on this page can be done with an [API](/reference/api/) token:
 | `POST /v1/nodes/join-tokens` | The command that adds a machine. `via` is `tcp`, `http` or `tailscale`; for TCP, `server` names an address of the server and `keep` uses it for the next nodes too. For Tailscale, `signIn` puts a key into the command that signs the machine in; `signInProblem` says why there is none. `role` is what the machine will be for |
 | `PUT /v1/nodes/{id}/role` | What a node is for: `services_and_builds`, `services` or `builds`. Letting it build needs `?confirm=true` |
 | `PATCH /v1/nodes/join-tokens/{id}` | `via: http` lets a machine that waits with this command go on over HTTP |
-| `PATCH /v1/nodes/{id}` | `region`, `public` and `publicAddresses` of a node; `via`, `server` and `keep` for how it connects; `swap` for who manages its swap |
+| `POST /v1/nodes/match` | Which nodes have what is needed, which is the best, and why. With `environment`, whoever may edit that one can ask; without it, instance admins |
+| `PATCH /v1/nodes/{id}` | `region`, `labels` (all of them), `addLabels` and `removeLabels` (only these), `public` and `publicAddresses` of a node; `via`, `server` and `keep` for how it connects; `swap` for who manages its swap |
 
 With `--json`, the commands on this page print the API's answer and do not follow a move.
 
@@ -739,6 +784,20 @@ A deployment that finds no node says **No machine can run it now, so it waits an
 | **The node does not run that component** | Open the node and look at its checks. Usually the agent is older than the server: `kild nodes update berlin-1` |
 | **Volume** *a* **is on** *server* **and volume** *b* **on** *berlin-1* | One service cannot use both. Move one: `kild volumes move b --to server` |
 
+### Which nodes fit
+
+| You see | What it means | Fix |
+|---|---|---|
+| **Not enough memory:** *4.0 GiB* **free, with** *5.0 GiB* **held by** *2 steps*, **and** *8.0 GiB* **is needed** | It has that much, but not now. Work that runs there asked for what is held | Wait until it ends, ask for less, or add `swap` |
+| **Too little memory: it has** *8.0 GiB* **in all** | It can never fit | Ask for less, or add a larger node |
+| **It does not have the label** *ssd* | | `kild nodes set berlin-1 --label ssd` |
+| **It does not say how busy its disk is, because it runs an older version of Kild** | Newer agents measure disk and network | `kild nodes update berlin-1` |
+| **It does not say whether its disk is an SSD** | Virtual and network disks often do not. In an LXC container it cannot be seen | Give the node a label, and ask for that |
+| **What it last said is** *45s* **old** | Nothing came from it for longer than `nodes.match.stale_after` | See [Lost node](#a-lost-node). If every node says it, `cluster.heartbeat.interval` is longer than that setting |
+| **More memory is free than wanted** | The amount has an upper end, such as `5gb-` | Write `5gb+` for at least |
+| **There are two needs for a free GPU** | It is not clear whether one card may be both | Write them as one: `gpu 2 model=RTX 4090` |
+| **No machine can ever fit as they are** | Waiting does not help | Change what is required, or add a node that has it |
+
 **All replicas are on one node.** Look at **Why here?** first. The usual causes: the replicas were placed before the second node joined (deploy the service again, or turn on `placement.rebalance`), only one node fits (the list says why), or `placement.strategy` is `pack`. A service with a volume always has one replica.
 
 **"There is no region" or "There is no node".** The project file names one that does not exist. The message lists the ones that do. `kild nodes` shows the names.
@@ -841,6 +900,10 @@ They are under **Nodes**, **Placement** and **Network between nodes** on the Set
 | `placement.reserve_memory` | 256 MiB | Memory left free on every node |
 | `placement.dns.remove_after` | 1 minute | When the address of a silent public node is removed |
 | `placement.server_region` | empty | The region of the server's own machine |
+| `placement.server_labels` | empty | The labels of the server's own machine |
+| `nodes.match.window` | 10 seconds | How long what a node has is averaged before nodes are compared |
+| `nodes.match.stale_after` | 30 seconds | After this long without a report, what a node has free counts as unknown |
+| `nodes.match.network_speed` | 1000 Mbit/s | The network speed of nodes that do not know theirs |
 | `placement.dns.ttl` | 1 minute | How long resolvers may remember which nodes serve a name |
 | `placement.move.keep_old` | 1 day | How long the old copy of a moved volume stays |
 | `placement.move.stall_timeout` | 15 minutes | How long a copy may stand still before the move is undone |

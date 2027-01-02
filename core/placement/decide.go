@@ -36,6 +36,7 @@ const (
 // Node is a machine as a decision sees it.
 type Node struct {
 	ID, Name, Region, Arch string
+	Labels                 []string
 	// Out is why it takes nothing new: unreachable, cordoned, not ready. "": it does.
 	Out        string
 	Gone       bool // Out because nobody can reach it

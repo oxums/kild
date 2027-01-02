@@ -206,6 +206,16 @@ func parseNetDev(s string, keep func(iface string) bool) NetCounters {
 	return c
 }
 
+// NetDevOf are the counters of one network card in the text of /proc/net/dev; false when it is not there.
+func NetDevOf(s, card string) (NetCounters, bool) {
+	found := false
+	c := parseNetDev(s, func(iface string) bool {
+		found = found || iface == card
+		return iface == card
+	})
+	return c, found
+}
+
 // psiSome reads avg10 of the "some" line of a PSI file:
 // "some avg10=1.23 avg60=0.50 avg300=0.10 total=12345".
 func psiSome(s string) float64 {

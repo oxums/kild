@@ -11,7 +11,7 @@
 // one command, the machine dials out and shows up by itself), Nomad (closing a
 // node for new work and draining it are two switches).
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Box, Boxes, Camera, Globe, Hammer, HardDrive, Laptop, Plus, Server, ShieldAlert, TerminalSquare, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Box, Boxes, Camera, Globe, Hammer, HardDrive, Laptop, ListFilter, Plus, Server, ShieldAlert, TerminalSquare, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type MouseEvent } from "react";
 import { setAppContext } from "@/app/context";
@@ -41,6 +41,7 @@ import { Mesh, MeshPlaceholder, useMachineCount } from "./Mesh";
 import * as ops from "./ops";
 import { asOf, ListenerNotice, MoreButton, StateWord, UsageBars } from "./parts";
 import { useIsAdmin, useEmulation, useNodeList, useNodesLive } from "./queries";
+import { FitDialog } from "@/needs/FitDialog";
 import { RenameDialog } from "./RenameDialog";
 import { SwapDialog } from "./SwapDialog";
 
@@ -78,6 +79,11 @@ export function NodesPage() {
         <IconButton label="Back to settings" icon={ArrowLeft} onClick={() => navigate({ to: "/settings" })} />
         <h1 className="font-display text-2xl font-semibold">Nodes</h1>
         <span className="flex-1" />
+        {list && !only && (
+          <Button size="sm" variant="ghost" icon={ListFilter} onClick={() => set({ fit: true })}>
+            Which fit?
+          </Button>
+        )}
         {admin !== false && (
           <Button size="sm" variant="primary" icon={Plus} disabled={!list || off} onClick={() => set({ add: true })}>
             Add a node
@@ -144,6 +150,7 @@ export function NodesPage() {
           <NodeSheet id={search.add ? undefined : search.node} list={list} now={now} page={page} onClose={() => set({})} />
         </>
       )}
+      <FitDialog open={!!search.fit} onClose={() => set({})} />
       <RenameDialog node={renaming} onClose={() => setRenaming(undefined)} />
       <SwapDialog node={search.swap ? list?.nodes.find((n) => n.id === search.swap || n.name === search.swap) : undefined} onClose={() => set(search.node ? { node: search.node } : {})} />
     </div>

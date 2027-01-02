@@ -30,6 +30,7 @@ import (
 	"github.com/oxums/kild/core/config"
 	"github.com/oxums/kild/core/domain"
 	"github.com/oxums/kild/core/flags"
+	"github.com/oxums/kild/core/nodematch"
 	"github.com/oxums/kild/core/nodes/link"
 	"github.com/oxums/kild/core/router/gate"
 	"github.com/oxums/kild/core/store"
@@ -104,6 +105,7 @@ type record struct {
 	Carries     *bool     `json:"carriesPorts,omitempty"`    // it may carry ports of services that run elsewhere (D436); nil: unless it only builds
 	PortName    string    `json:"portName,omitempty"`        // the name people connect to those ports by
 	Role        string    `json:"role,omitempty"`            // what it is for (D413); empty: RoleServices
+	Labels      []string  `json:"labels,omitempty"`          // what an admin calls it by (D514)
 	Swap        string    `json:"swap,omitempty"`            // who manages its swap (D408); empty: memory.swap.manage
 }
 
@@ -156,7 +158,8 @@ type member struct {
 	boot      string
 	lastSeen  time.Time
 	usage     *Usage
-	builds    *building // whether it can build (D413); nil: it never said
+	meter     *nodematch.Meter // its last reports, for comparing machines (D514); nil until it connects
+	builds    *building        // whether it can build (D413); nil: it never said
 	skew      time.Duration
 	twin      string    // the warning about another machine with this one's certificate
 	twinAt    time.Time // when that one last tried
@@ -305,6 +308,7 @@ type Service struct {
 	fronts    map[string]*front   // by the dashboard's address, of which there can be more than one
 	asking    map[string]*Blocked // machines with a join command whose TCP is blocked, by token
 	keys      map[string]*signKey // Tailscale keys of join commands that were not revoked yet, by token
+	keep      time.Duration       // the longest time Readings was asked for
 	moving    int                 // nodes that go over to TCP now: the port has to be open
 	tailnet   tailnet             // what Tailscale on this server said last (tailnet.go)
 	tailnetAt time.Time           // when that was
@@ -564,6 +568,13 @@ func (s *Service) notLoaded() error {
 	}
 	return problem(503, "nodes_not_loaded", "The nodes could not be read",
 		"Kild could not read its list of nodes when it started: "+s.loadErr.Error()+". What runs on them keeps running. Fix that, then restart Kild (sudo systemctl restart kild)")
+}
+
+// Loaded is nil when it is known which nodes there are, else why not.
+func (s *Service) Loaded() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.notLoaded()
 }
 
 // find resolves a name or an id.

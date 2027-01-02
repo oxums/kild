@@ -796,6 +796,9 @@ func ThisMachine(dir string) (*nodev1.NodeFacts, *nodev1.HeartbeatResponse) {
 	return facts(""), usage(dir)
 }
 
+// ThisUsage is the part of ThisMachine that changes all the time.
+func ThisUsage(dir string) *nodev1.HeartbeatResponse { return usage(dir) }
+
 var osName = sync.OnceValue(func() string { return require.LocalFacts().OSName })
 
 // addresses are this machine's own, without those of container networks.
@@ -824,6 +827,7 @@ func usage(dir string) *nodev1.HeartbeatResponse {
 		if h.Cores > 0 {
 			res.CpuCores = float64(h.Cores)
 		}
+		res.Counters = link.CountersOf(telemetry.ReadCounters(dir), h)
 	}
 	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
 		_, _ = fmt.Sscan(string(b), &res.Load)

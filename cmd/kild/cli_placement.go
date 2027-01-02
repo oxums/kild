@@ -16,6 +16,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/oxums/kild/core/nodematch"
 )
 
 // changeNode sends a node its new settings. It asks first when the server wants
@@ -46,11 +48,13 @@ func changeNode(ctx context.Context, c *apiClient, ref string, body map[string]a
 func nodeSetCommand() *cobra.Command {
 	var region, carries, portName string
 	var public bool
-	var addresses []string
+	var addresses, labels, unlabel []string
 	var how nodeVia
 	c := &cobra.Command{
-		Use: "set <node>", Short: "Change a node's region, how it connects, or whether it serves public traffic",
+		Use: "set <node>", Short: "Change a node's region or labels, how it connects, or whether it serves public traffic",
 		Long: `--region names where the machine is; services can then ask for replicas per region.
+--label gives it a name for what it has or is for, such as ssd or office, and
+--remove-label takes one away. Needs can ask for them: kild nodes match.
 --public starts a router there with the certificates of the names it serves, and
 publishes the machine's address in the DNS records Kild manages. Whoever controls
 that machine can read and change the traffic of those names: use it only for
@@ -70,6 +74,7 @@ why. One that is away because its way is blocked takes http the next time it
 asks. With the id of a join command (kild nodes list) instead of a node, --via
 http lets the machine go on that waits with it.`,
 		Example: `  kild nodes set berlin-1 --region eu-central
+  kild nodes set berlin-1 --label ssd,office
   kild nodes set berlin-1 --via http
   kild nodes set berlin-1 --via tcp --at 192.168.1.5
   kild nodes set berlin-1 --via tailscale
@@ -86,6 +91,17 @@ http lets the machine go on that waits with it.`,
 			}
 			if cmd.Flags().Changed("public") {
 				body["public"] = public
+			}
+			for _, l := range append(slices.Clone(labels), unlabel...) { // before anything is asked of the server
+				if _, err := nodematch.ParseLabels(l); err != nil {
+					return &cliError{What: "That is no label", Why: upperFirst(err.Error()) + ".", Fix: "For example:", Cmd: "kild nodes set " + quoteArg(args[0]) + " --label ssd", Code: "usage"}
+				}
+			}
+			if len(labels) > 0 {
+				body["addLabels"] = labels
+			}
+			if len(unlabel) > 0 {
+				body["removeLabels"] = unlabel
 			}
 			if cmd.Flags().Changed("address") {
 				list := []string{}
@@ -153,6 +169,8 @@ http lets the machine go on that waits with it.`,
 	}
 	how.flags(c)
 	c.Flags().StringVar(&region, "region", "", `where the machine is, such as eu-west ("" for none)`)
+	c.Flags().StringSliceVar(&labels, "label", nil, "give it a label, such as ssd, comma-separated or repeated; those it has stay")
+	c.Flags().StringSliceVar(&unlabel, "remove-label", nil, "take a label away")
 	c.Flags().BoolVar(&public, "public", false, "it serves public traffic (--public=false: no longer)")
 	c.Flags().StringVar(&carries, "carries-ports", "", "on or off: public ports of services on other machines may open on it")
 	c.Flags().StringVar(&portName, "port-name", "", `the name people connect to those ports by, such as tcp.example.com ("": Kild's own, or its address)`)

@@ -186,6 +186,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         role: "services_and_builds",
         public: true,
         region: "eu-west",
+        labels: ["nvme"],
         joinedAt: undefined,
         certificateExpiresAt: undefined,
         addresses: ["203.0.113.10", "2001:db8::10"],
@@ -194,6 +195,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       node("node_ampere", "ampere-1", now - 24 * D, {
         role: "services_and_builds",
         region: "us-east",
+        labels: ["big", "nvme"],
         public: true,
         arch: "arm64",
         os: "Ubuntu 26.04",
@@ -204,6 +206,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       }),
       node("node_forge", "forge", now - 19 * D, {
         role: "builds",
+        labels: ["big"],
         via: "tailscale",
         address: "100.64.0.64",
         addresses: ["198.51.100.64"],
@@ -658,10 +661,13 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       changed(n.id);
       return work === "leave" ? `Nothing on ${n.name} was stopped, so this may still run there: ${n.work.map((w) => w.name).join(", ") || "nothing Kild knows of"}. On that machine, stop it and remove the agent: sudo kild agent leave` : "";
     },
-    async configure(id, { confirm, ...to }) {
+    async configure(id, { confirm, addLabels, removeLabels = [], ...to }) {
       await wait();
       const n = Object.keys(to).every((k) => k === "region" || k === "swap") ? find(id) : joined(id);
       if (to.region && !/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(to.region)) throw new ApiError(422, "Region not valid", `"${to.region}" cannot name a region. Use 1 to 40 lowercase letters, digits and dashes, such as eu-west`, "invalid");
+      const label = addLabels?.find((l) => !/^[a-z0-9]([a-z0-9._-]{0,38}[a-z0-9])?$/.test(l.trim().toLowerCase()));
+      if (label !== undefined) throw new ApiError(422, "Label not valid", `"${label}" cannot be a label. Use 1 to 40 lowercase letters, digits, dots, dashes and underscores, such as ssd`, "invalid");
+      const labels = [...new Set([...(n.labels ?? []), ...(addLabels ?? []).map((l) => l.trim().toLowerCase())])].filter((l) => !removeLabels.includes(l)).sort();
       const bad = to.publicAddresses?.find((a) => !/^(\d+\.){3}\d+$|^[0-9a-f:]*:[0-9a-f:]*$/i.test(a));
       if (bad) throw new ApiError(422, "Address not valid", `"${bad}" is no address visitors could reach. Give the machine's public IPv4 or IPv6 address, such as 203.0.113.7`, "invalid");
       const open = carried(n);
@@ -669,7 +675,8 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         const ends = to.carriesPorts === false ? `Nobody can connect to the public ports that open on ${n.name} any more, until they open on another server.` : `People who connect to ports on ${n.name} by ${n.portName || n.publicAddresses?.[0] || n.address} keep doing so only while that still leads there. Services get the new address with their next deployment.`;
         throw new ApiError(428, "Confirmation required", `${ends} Ports: ${open.map((p) => `${p.kind.toUpperCase()} ${p.port} of ${p.name}`).join(", ")}. Repeat the request with "confirm": true.`, "confirmation_required");
       }
-      const { via, server, keep, swap, ...rest } = to;
+      const { via, server, keep, swap, ...others } = to;
+      const rest = { ...others, labels };
       const at = direct({ via, server });
       if (via && (via !== n.via || at)) {
         const w = wayOf(via);

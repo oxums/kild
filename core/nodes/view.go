@@ -13,6 +13,7 @@ import (
 
 	"github.com/oxums/kild/core/buildhost"
 	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/nodematch"
 	"github.com/oxums/kild/core/nodes/link"
 	"github.com/oxums/kild/core/store"
 	"github.com/oxums/kild/core/update"
@@ -46,16 +47,17 @@ type Drain struct {
 
 // Node is a machine.
 type Node struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Server bool   `json:"server" doc:"The server's own machine: always there, never joined."`
-	State  string `json:"state" enum:"joining,unreachable,draining,drained,cordoned,needs_update,not_ready,ready"`
-	Detail string `json:"detail,omitempty" doc:"The state in words, with the fix when there is one."`
-	Usable bool   `json:"usable" doc:"New work may be placed here."`
-	Role   string `json:"role" enum:"services_and_builds,services,builds,none" doc:"What the machine is for: running services, building images, or both. A machine that builds sees the source and the build secrets of what it builds. none: nothing new, only for the server itself, with placement.use_server and build.nodes.use_server off."`
-	Builds *Check `json:"builds,omitempty" doc:"Whether images can be built there, if it is for that."`
-	Region string `json:"region,omitempty" doc:"Which region it counts for when a service picks regions."`
-	Public bool   `json:"public" doc:"It accepts public traffic: a router runs on it, and the domains' DNS records can point to it."`
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Server bool     `json:"server" doc:"The server's own machine: always there, never joined."`
+	State  string   `json:"state" enum:"joining,unreachable,draining,drained,cordoned,needs_update,not_ready,ready"`
+	Detail string   `json:"detail,omitempty" doc:"The state in words, with the fix when there is one."`
+	Usable bool     `json:"usable" doc:"New work may be placed here."`
+	Role   string   `json:"role" enum:"services_and_builds,services,builds,none" doc:"What the machine is for: running services, building images, or both. A machine that builds sees the source and the build secrets of what it builds. none: nothing new, only for the server itself, with placement.use_server and build.nodes.use_server off."`
+	Builds *Check   `json:"builds,omitempty" doc:"Whether images can be built there, if it is for that."`
+	Region string   `json:"region,omitempty" doc:"Which region it counts for when a service picks regions."`
+	Labels []string `json:"labels,omitempty" nullable:"false" doc:"What an admin calls it by, such as ssd. Needs can ask for them (required and prefers)."`
+	Public bool     `json:"public" doc:"It accepts public traffic: a router runs on it, and the domains' DNS records can point to it."`
 	// What an admin set, empty: found by itself.
 	PublicAddresses []string `json:"publicAddresses,omitempty" doc:"Where visitors reach it, when that is not where its connection comes from."`
 	CarriesPorts    bool     `json:"carriesPorts" doc:"TCP and UDP ports of services that run on other machines may open here (D436). It gets the traffic of those ports, and no website, certificate or key. On unless the machine only builds."`
@@ -205,7 +207,7 @@ func (s *Service) view(m *member) Node {
 	r := &m.rec
 	state, detail := s.status(m)
 	builds := m.buildCheck()
-	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Role: r.role(), Builds: &builds, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, CarriesPorts: r.carries(), PortName: r.PortName, Swap: r.Swap, Facts: r.Facts, Address: r.Address, Via: r.via(), Direct: r.Direct, Blocked: s.blockedNow(m), Closed: s.closed(r),
+	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Role: r.role(), Builds: &builds, Region: r.Region, Labels: r.Labels, Public: r.Public, PublicAddresses: r.PublicAddrs, CarriesPorts: r.carries(), PortName: r.PortName, Swap: r.Swap, Facts: r.Facts, Address: r.Address, Via: r.via(), Direct: r.Direct, Blocked: s.blockedNow(m), Closed: s.closed(r),
 		JoinedAt: &r.JoinedAt, Certificate: &r.Expires, Cordoned: r.Cordoned, Usage: m.usage, Stale: !s.connected(m),
 		UpdateFailed: m.updateErr, Updating: !m.updating.IsZero() && s.now().Sub(m.updating) < dur(s.cfg, SetUpdateTimeout) && m.updateErr == "",
 		Checks: append([]Check{}, m.checks...), Checking: m.checking, Steps: s.steps(m), Warnings: []string{}, Work: []Work{}}
@@ -410,6 +412,7 @@ type Place struct {
 	MemoryFree             int64    // negative: it never said
 	MemoryTotal            int64
 	DiskFree               uint64 // 0: it never said
+	Labels                 []string
 }
 
 // cgnat is the range providers and Tailscale share out behind one address.
@@ -458,9 +461,35 @@ func (s *Service) Places() ([]Place, bool) {
 			p.MemoryFree, p.MemoryTotal = int64(m.usage.MemoryAvailable), int64(m.usage.MemoryTotal) //nolint:gosec // UsageOf keeps them below
 			p.DiskFree = m.usage.DiskFree
 		}
+		p.Labels = slices.Clone(r.Labels)
 		out = append(out, p)
 	}
 	return out, s.loaded || s.none
+}
+
+// mostKept bounds what somebody can make this keep of each node.
+const mostKept = time.Hour
+
+// Readings are what each node has, averaged over window, at most an hour: by its id, and without
+// the server's own machine. A window that is longer than any before gets its reports from now on.
+func (s *Service) Readings(window time.Duration) map[string]nodematch.Reading {
+	stale, speed := dur(s.cfg, nodematch.SetStale), nodematch.Speed(s.cfg)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keep = max(s.keep, min(window, mostKept))
+	out := make(map[string]nodematch.Reading, len(s.members))
+	for id, m := range s.members {
+		out[id] = m.meter.Read(s.now(), window, stale, speed)
+	}
+	return out
+}
+
+// Window is how long reports are kept: the longest time somebody averages over.
+func (s *Service) Window() time.Duration {
+	w := dur(s.cfg, nodematch.SetWindow)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return max(w, s.keep)
 }
 
 // regionRE keeps regions usable in a project file, a URL and an environment variable.
@@ -474,6 +503,34 @@ func CheckRegion(name string) error {
 	return problem(422, "invalid", "Region not valid", fmt.Sprintf("%q cannot name a region. Use 1 to 40 lowercase letters, digits and dashes, such as eu-west", name))
 }
 
+// CheckLabels is a list of labels as it is saved, or what is wrong with it.
+func CheckLabels(in []string, cfg *config.Resolver) ([]string, error) {
+	out, err := nodematch.Labels(in)
+	if err != nil {
+		return nil, problem(422, "invalid", "Label not valid", err.Error())
+	}
+	return out, fewLabels(out, cfg)
+}
+
+// ChangeLabels is have with some added and some taken away, or what is wrong with that.
+func ChangeLabels(have, add, remove []string, cfg *config.Resolver) ([]string, error) {
+	out, err := nodematch.ChangeLabels(have, add, remove)
+	if err != nil {
+		return nil, problem(422, "invalid", "Label not valid", err.Error())
+	}
+	if len(out) <= len(have) {
+		return out, nil // also where the limit was lowered since
+	}
+	return out, fewLabels(out, cfg)
+}
+
+func fewLabels(out []string, cfg *config.Resolver) error {
+	if most := nodematch.SetLabels.Get(cfg, config.Instance); len(out) > most {
+		return problem(422, "invalid", "Too many labels", fmt.Sprintf("these are %d labels, and a node can have %d. Take some away, or raise the limit: kild config set nodes.labels.max %d", len(out), most, len(out)))
+	}
+	return nil
+}
+
 // Serving is what an admin says about a machine; nil: as it is.
 type Serving struct {
 	Region       *string
@@ -481,7 +538,10 @@ type Serving struct {
 	Addresses    *[]string
 	CarriesPorts *bool
 	PortName     *string
-	Swap         *string // "kild", "system"; "default": what memory.swap.manage says
+	Swap         *string   // "kild", "system"; "default": what memory.swap.manage says
+	Labels       *[]string // all of them
+	AddLabels    *[]string // to those it has at that moment
+	RemoveLabels *[]string
 }
 
 // hostRE is a name with at least one dot, as DNS has it.
@@ -513,7 +573,31 @@ func (s *Service) SetServing(ctx context.Context, ref string, v Serving) error {
 		}
 		v.PortName = &name
 	}
+	if v.Labels != nil {
+		l, err := CheckLabels(*v.Labels, s.cfg)
+		if err != nil {
+			return err
+		}
+		v.Labels = &l
+	}
 	err = s.update(ctx, m.id, func(r *record) error {
+		if v.Labels != nil {
+			r.Labels = *v.Labels
+		}
+		if v.AddLabels != nil || v.RemoveLabels != nil {
+			var add, remove []string
+			if v.AddLabels != nil {
+				add = *v.AddLabels
+			}
+			if v.RemoveLabels != nil {
+				remove = *v.RemoveLabels
+			}
+			l, err := ChangeLabels(r.Labels, add, remove, s.cfg)
+			if err != nil {
+				return err
+			}
+			r.Labels = l
+		}
 		if v.Region != nil {
 			r.Region = *v.Region
 		}
@@ -544,12 +628,13 @@ func (s *Service) SetServing(ctx context.Context, ref string, v Serving) error {
 
 // Option is a machine as people who may create sandboxes see it: no addresses, no sizes.
 type Option struct {
-	ID     string `json:"id" doc:"server: the server's own machine."`
-	Name   string `json:"name"`
-	Arch   string `json:"arch,omitempty"`
-	Region string `json:"region,omitempty"`
-	Usable bool   `json:"usable" doc:"It takes new work now."`
-	Reason string `json:"reason,omitempty" doc:"Why it takes none."`
+	ID     string   `json:"id" doc:"server: the server's own machine."`
+	Name   string   `json:"name"`
+	Arch   string   `json:"arch,omitempty"`
+	Region string   `json:"region,omitempty"`
+	Labels []string `json:"labels,omitempty" nullable:"false"`
+	Usable bool     `json:"usable" doc:"It takes new work now."`
+	Reason string   `json:"reason,omitempty" doc:"Why it takes none."`
 	// NoPorts is the exception, so that is what is said.
 	NoPorts bool `json:"noPorts,omitempty" doc:"It carries no public ports of services that run elsewhere."`
 }
@@ -562,7 +647,7 @@ func (s *Service) Names() []Option {
 	defer s.mu.Unlock()
 	for _, id := range ids {
 		if m := s.members[id]; m != nil {
-			o := Option{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch, Region: m.rec.Region, NoPorts: !m.rec.carries()}
+			o := Option{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch, Region: m.rec.Region, Labels: m.rec.Labels, NoPorts: !m.rec.carries()}
 			st, _ := s.status(m)
 			if o.Usable = st == StateReady; !o.Usable {
 				o.Reason = "It is " + stateWord(st)

@@ -334,3 +334,12 @@ func (s Swap) Suggest(size, memory uint64) *SwapHint {
 	h.Command += fmt.Sprintf(" && sudo swapon /swapfile && echo '%s' | sudo tee -a /etc/fstab", "/swapfile none swap defaults 0 0")
 	return h
 }
+
+// Disks are the whole disks a file is on, as /proc/diskstats names them, and their kind as
+// SwapArea.Device names it. None when it is on something that is no disk of this machine.
+func Disks(root fs.FS, file string) (disks []string, device string) {
+	a := SwapArea{Name: file}
+	m := machine{FS: root, disks: map[string]bool{}}
+	m.file(&a)
+	return slices.Sorted(maps.Keys(m.disks)), a.Device
+}

@@ -75,7 +75,7 @@ func (m *fleetMachines) Exists() bool {
 
 func (m *fleetMachines) List() []placement.Node {
 	_, u := agent.ThisMachine(firstNonEmpty(m.s.dataDir, "."))
-	server := placement.Node{ID: placement.Server, Name: placement.Server, Region: placement.SetServerRegion.Get(m.s.cfg, config.Instance), Arch: runtime.GOARCH, MemoryFree: -1}
+	server := placement.Node{ID: placement.Server, Name: placement.Server, Region: placement.SetServerRegion.Get(m.s.cfg, config.Instance), Labels: m.s.serverLabels(), Arch: runtime.GOARCH, MemoryFree: -1}
 	if use := nodes.UsageOf(u); use.MemoryTotal > 0 {
 		server.MemoryFree, server.MemoryTotal = int64(use.MemoryAvailable), int64(use.MemoryTotal) //nolint:gosec // UsageOf keeps them below
 		server.DiskFree = use.DiskFree
@@ -84,7 +84,7 @@ func (m *fleetMachines) List() []placement.Node {
 	list, _ := m.s.nodes.Places()
 	off := !FlagPlacement.On(m.s.cfg, config.Instance)
 	for _, p := range list {
-		n := placement.Node{ID: p.ID, Name: p.Name, Region: p.Region, Arch: p.Arch, Out: p.Out, Gone: p.Away, OnlyBuilds: p.OnlyBuilds, MemoryFree: p.MemoryFree, MemoryTotal: p.MemoryTotal, DiskFree: p.DiskFree}
+		n := placement.Node{ID: p.ID, Name: p.Name, Region: p.Region, Labels: p.Labels, Arch: p.Arch, Out: p.Out, Gone: p.Away, OnlyBuilds: p.OnlyBuilds, MemoryFree: p.MemoryFree, MemoryTotal: p.MemoryTotal, DiskFree: p.DiskFree}
 		if off && n.Out == "" {
 			n.Out = "Services on several nodes are switched off (turn it on: kild flags on flags.placement)"
 		}
@@ -577,7 +577,7 @@ func (s *Server) placementOptions() PlacementOptions {
 		return out
 	}
 	for _, n := range list {
-		o := nodes.Option{ID: n.ID, Name: n.Name, Arch: n.Arch, Region: n.Region, Usable: n.Out == "", Reason: n.Out}
+		o := nodes.Option{ID: n.ID, Name: n.Name, Arch: n.Arch, Region: n.Region, Labels: n.Labels, Usable: n.Out == "", Reason: n.Out}
 		if n.ID == placement.Server && !placement.SetUseServer.Get(s.cfg, config.Instance) {
 			o.Usable, o.Reason = false, "Services are kept off the server's own machine (placement.use_server)"
 		}

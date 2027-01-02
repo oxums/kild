@@ -138,6 +138,8 @@ func (s *Server) startNodes(ctx context.Context) {
 	s.wg.Go(func() { s.probes.run(ctx) }) // whether people outside get to the public ports (port_probes.go)
 	s.wg.Go(func() { s.followSwitches(ctx) })
 	s.wg.Go(func() { s.watchGPUs(ctx) })
+	s.wg.Go(func() { s.measureServer(ctx) }) // as the nodes measure themselves (ops_node_match.go, D514)
+	s.wg.Go(func() { s.sweepHolds(ctx) })
 }
 
 // nodeHost is where machines most likely reach this server: the dashboard's
@@ -1009,7 +1011,7 @@ func (s *Server) nodesAdmin(ctx context.Context, act authz.Action) (context.Cont
 
 func (s *Server) serverNode() nodes.Node {
 	f, u := agent.ThisMachine(cmp.Or(s.dataDir, "."))
-	return nodes.Node{ID: nodes.ServerID, Name: nodes.ServerID, Server: true, Role: s.serverRole(), Region: placement.SetServerRegion.Get(s.cfg, config.Instance), Swap: strings.TrimPrefix(deploy.SetSwapServer.Get(s.cfg, config.Instance), "default"), Public: true, CarriesPorts: true, PublicAddresses: []string{}, State: nodes.StateReady, Usable: true, Facts: nodes.FactsOf(f), Usage: nodes.UsageOf(u),
+	return nodes.Node{ID: nodes.ServerID, Name: nodes.ServerID, Server: true, Role: s.serverRole(), Region: placement.SetServerRegion.Get(s.cfg, config.Instance), Labels: s.serverLabels(), Swap: strings.TrimPrefix(deploy.SetSwapServer.Get(s.cfg, config.Instance), "default"), Public: true, CarriesPorts: true, PublicAddresses: []string{}, State: nodes.StateReady, Usable: true, Facts: nodes.FactsOf(f), Usage: nodes.UsageOf(u),
 		Checks: []nodes.Check{}, Steps: []nodes.Step{}, Warnings: s.nodes.ServerWarnings(), Work: []nodes.Work{}}
 }
 
@@ -1263,6 +1265,9 @@ func (s *Server) registerNodes() {
 			PublicAddresses *[]string `json:"publicAddresses,omitempty" maxItems:"10" doc:"Where visitors reach it. Empty: the address its connection comes from; needed for a node that is connected over HTTP or Tailscale."`
 			CarriesPorts    *bool     `json:"carriesPorts,omitempty" doc:"TCP and UDP ports of services that run on other machines may open on it. Off closes those that do, and asks first (428)."`
 			PortName        *string   `json:"portName,omitempty" maxLength:"253" doc:"The name people connect to those ports by, such as tcp.example.com. You make its DNS record. Empty text: the one Kild makes, else its address."`
+			Labels          *[]string `json:"labels,omitempty" maxItems:"200" doc:"What you call it by, such as ssd or office: all of them, which replaces those it has. Needs can ask for them (required and prefers). Lowercase letters, digits, dots, dashes and underscores."`
+			AddLabels       *[]string `json:"addLabels,omitempty" maxItems:"200" doc:"Labels to give it beside those it has."`
+			RemoveLabels    *[]string `json:"removeLabels,omitempty" maxItems:"200" doc:"Labels to take away."`
 			Swap            string    `json:"swap,omitempty" enum:"kild,system,default" doc:"Who manages its swap. kild: shared out to services by memory priority, and it counts when deciding whether the machine is short of memory. system: Kild leaves it alone and goes by the memory alone, so services may be put to sleep while swap is free. default: what memory.swap.manage says. Works at once, without a restart."`
 			Confirm         bool      `json:"confirm,omitempty" doc:"Required when ports of services open on it and people could not connect by the address they have any more, or at all."`
 			Via             string    `json:"via,omitempty" enum:"tcp,http,tailscale" doc:"Connect that way from now on. The node proves it first: when it does not work nothing changes, and the answer says why (502 way_failed). A node that is away because TCP or Tailscale is blocked takes http the next time it asks."`
@@ -1271,19 +1276,24 @@ func (s *Server) registerNodes() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "update-node-settings", Method: http.MethodPatch, Path: "/v1/nodes/{id}", Tags: tags,
-		Summary: "Rename a node, or change its region, how it connects and whether it serves public traffic",
+		Summary: "Rename a node, or change its region, its labels, how it connects and whether it serves public traffic",
 		Description: "Its id stays, and so does everything on it. Settings that name a node (sandbox.node) are not changed along. What runs there is not moved by a new region: that counts from the next deployment on. " +
-			"For the server's own machine only region and swap can be set (the settings placement.server_region and memory.swap.server)."},
+			"For the server's own machine only region, labels and swap can be set (the settings placement.server_region, placement.server_labels and memory.swap.server)."},
 		func(ctx context.Context, in *nodeRenameIn) (*nodeOut, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Manage)
 			if err == nil && in.Body.Keep { // it writes a setting, and those ask for this (settingTarget)
 				err = s.Auth.Lasting(principalFrom(ctx))
 			}
-			if b := in.Body; err == nil && in.ID == nodes.ServerID && (b.Region != nil || b.Swap != "") && b.Name == "" && b.Public == nil && b.PublicAddresses == nil && b.CarriesPorts == nil && b.PortName == nil && b.Via+b.Server == "" {
+			b := in.Body
+			if labels := b.Labels != nil || b.AddLabels != nil || b.RemoveLabels != nil; err == nil && in.ID == nodes.ServerID && (b.Region != nil || labels || b.Swap != "") && b.Name == "" && b.Public == nil && b.PublicAddresses == nil && b.CarriesPorts == nil && b.PortName == nil && b.Via+b.Server == "" {
 				if b.Region != nil {
-					if err = nodes.CheckRegion(*b.Region); err == nil {
-						err = s.cfg.Set(config.Ref{Scope: config.ScopeInstance}, placement.SetServerRegion.Key, *b.Region, store.Actor(ctx))
-					}
+					err = nodes.CheckRegion(*b.Region)
+				}
+				if err == nil && labels { // first, as they can be refused, and then nothing is changed
+					err = s.setServerLabels(ctx, b.Labels, b.AddLabels, b.RemoveLabels)
+				}
+				if err == nil && b.Region != nil {
+					err = s.cfg.Set(config.Ref{Scope: config.ScopeInstance}, placement.SetServerRegion.Key, *b.Region, store.Actor(ctx))
 				}
 				if err == nil && b.Swap != "" {
 					err = s.setServerSwap(ctx, b.Swap)
@@ -1325,7 +1335,7 @@ func (s *Server) registerNodes() {
 					return nil, s.fail(err)
 				}
 			}
-			v := nodes.Serving{Region: in.Body.Region, Public: in.Body.Public, Addresses: in.Body.PublicAddresses, CarriesPorts: in.Body.CarriesPorts, PortName: in.Body.PortName}
+			v := nodes.Serving{Region: in.Body.Region, Public: in.Body.Public, Addresses: in.Body.PublicAddresses, CarriesPorts: in.Body.CarriesPorts, PortName: in.Body.PortName, Labels: b.Labels, AddLabels: b.AddLabels, RemoveLabels: b.RemoveLabels}
 			if in.Body.Swap != "" {
 				v.Swap = &in.Body.Swap
 			}

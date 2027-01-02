@@ -1,11 +1,11 @@
 // The context menu of a node, the same entries as its "more" button: the
 // fastest first, what removes something last and on its own. What cannot be
 // done now stays in place with the reason (never hidden, so nothing jumps).
-import { Activity, Ban, Cable, CircleCheckBig, Copy, Cpu, Gauge, Globe, Hammer, Hash, ListChecks, MapPin, MemoryStick, PanelRightOpen, PauseCircle, Pencil, Plus, Replace, RotateCw, Route, SlidersHorizontal, Stethoscope, TerminalSquare, Trash2, Truck, Undo2, Unplug, Waypoints } from "lucide-react";
+import { Activity, Ban, Cable, CircleCheckBig, Copy, Cpu, Gauge, Globe, Hammer, Hash, ListChecks, MapPin, MemoryStick, PanelRightOpen, PauseCircle, Pencil, Plus, Replace, RotateCw, Route, SlidersHorizontal, Stethoscope, Tag, TerminalSquare, Trash2, Truck, Undo2, Unplug, Waypoints } from "lucide-react";
 import { router } from "@/app/router";
 import type { MenuEntry } from "@/ui/menu-types";
 import type { MachineEmulation, MeshOverview, MeshPath, Node, Via } from "./api";
-import { away, cannotRemove, cannotUpdate, dataStays, isBuild, ONLY_BUILDS, onlyBuilds, regionsOf, rest, ROLES, viasOf, WAYS } from "./logic";
+import { away, cannotRemove, cannotUpdate, dataStays, isBuild, labelsOf, ONLY_BUILDS, onlyBuilds, regionsOf, rest, ROLES, viasOf, WAYS } from "./logic";
 import { addressesText, cannotRelay, envCount } from "./mesh-logic";
 import * as ops from "./ops";
 
@@ -47,6 +47,13 @@ function regionMenu(n: Node, all: readonly Node[], a: PageActions): MenuEntry {
   return { kind: "submenu", label: "Region", icon: MapPin, disabled: noServices(n), items: [...(names.length ? [...names.map((r) => pick(r, r)), pick("No region", ""), sep] : []), { kind: "item", label: "New region…", icon: Plus, onSelect: () => a.open(n) }] };
 }
 
+/** The labels there are, each on or off with a click; another one is typed on the node's own page. */
+function labelMenu(n: Node, all: readonly Node[], a: PageActions): MenuEntry {
+  const has = (l: string) => !!n.labels?.includes(l);
+  const names = labelsOf(all);
+  return { kind: "submenu", label: "Labels", icon: Tag, items: [...names.map((l): MenuEntry => ({ kind: "item", label: l, checked: has(l), onSelect: () => void (has(l) ? ops.removeLabel(n, l) : ops.addLabel(n, l)).catch(() => {}) })), ...(names.length ? [sep] : []), { kind: "item", label: "New label…", icon: Plus, onSelect: () => a.open(n) }] };
+}
+
 /** The other processors' images, one click each; what a machine cannot do says why on its own page. */
 function emulationMenu(n: Node, a: PageActions): MenuEntry {
   const m = a.emulation?.find((x) => x.node === n.id);
@@ -81,7 +88,7 @@ export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a
       { kind: "item", label: "Run checks", icon: Stethoscope, onSelect: () => void router.navigate({ to: "/doctor" }) },
       { kind: "item", label: "Open capacity", icon: Gauge, onSelect: () => void router.navigate({ to: "/capacity" }) },
       copyAddress,
-      ...(all.length > 1 ? [roleMenu(n), regionMenu(n, all, a)] : []),
+      ...(all.length > 1 ? [roleMenu(n), regionMenu(n, all, a), labelMenu(n, all, a)] : []),
       emulationMenu(n, a),
       swapItem(n, a),
       sep,
@@ -98,6 +105,7 @@ export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a
     roleMenu(n),
     viaMenu(n, a),
     regionMenu(n, all, a),
+    labelMenu(n, all, a),
     emulationMenu(n, a),
     swapItem(n, a),
     { kind: "item", label: "Serves public traffic", icon: Globe, checked: n.public, disabled: !n.public && noServices(n), onSelect: () => void ops.setPublic(n, !n.public) },

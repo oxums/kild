@@ -44,6 +44,16 @@ const called = (n: Node) => (n.server ? "The server" : n.name);
 export const setRegion = (n: Node, region: string) =>
   act(nodesApi.configure(n.id, { region }), "Changing its region…", region ? `${called(n)} is in ${region}` : `${called(n)} is in no region`, "Couldn't change its region", "Services that ask for regions use it from their next deployment on.").then(readPlacement);
 
+/**
+ * Its labels, which services, steps and crons can ask for (D514). Only the difference
+ * is sent, so two people who change them at once both get theirs. Fails when the
+ * server refuses one.
+ */
+const label = (n: Node, to: { addLabels?: string[]; removeLabels?: string[] }, said: string) =>
+  act(nodesApi.configure(n.id, to), "Changing its labels…", said, "Couldn't change its labels", "What runs there stays. It counts the next time something looks for a node.").then(readPlacement);
+export const addLabel = (n: Node, l: string) => label(n, { addLabels: [l] }, `${called(n)} has the label ${l}`);
+export const removeLabel = (n: Node, l: string) => label(n, { removeLabels: [l] }, `${called(n)} does not have the label ${l} any more`);
+
 /** Who manages a machine's swap (D408). Works at once. Answers whether it does now. */
 export const setSwap = (n: Node, swap: "kild" | "system" | "default"): Promise<boolean> =>
   act(

@@ -30,7 +30,7 @@ import { cliShell } from "./ssh";
 import { copyText } from "@/panel/CopyButton";
 import { replicaPlace } from "@/nodes/placement-logic";
 import { usePlaces } from "@/nodes/placement-queries";
-import { openTerminal, type TerminalView } from "./terminal";
+import { openTerminal, takeKeyboard, type TerminalView } from "./terminal";
 import { useTermShares } from "@/termshare/api";
 import { openTermShare } from "@/termshare/store";
 
@@ -214,7 +214,7 @@ function Console({ envId, r, replicas, replica, onReplica, onSsh }: { envId: str
         });
         setSession(session);
         session.connect();
-        v.focus();
+        takeKeyboard(el, v);
       } catch (e) {
         if (alive) setBootError(e instanceof Error ? e.message : String(e));
       }

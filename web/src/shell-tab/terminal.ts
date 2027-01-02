@@ -43,4 +43,17 @@ export interface TerminalView {
 export type TerminalFactory = (el: HTMLElement, o: TerminalOptions) => Promise<TerminalView>;
 
 /** The default implementation (wterm), loaded on first use. */
-export const openTerminal: TerminalFactory = async (el, o) => (await import("./wterm")).openWterm(el, o);
+export const openTerminal: TerminalFactory = async (el, o) => {
+  el.inert = true; // the emulator takes the keyboard as it starts, from whoever has it
+  try {
+    return await (await import("./wterm")).openWterm(el, o);
+  } finally {
+    el.inert = false;
+  }
+};
+
+/** The keyboard for a terminal in `el` that has just loaded, unless somebody writes elsewhere or opened a dialog or a menu meanwhile. */
+export function takeKeyboard(el: HTMLElement, v: TerminalView) {
+  const over = [...document.querySelectorAll("[data-modal]:not([data-closed]):not([data-ending-style]), [data-k-menu]")].some((m) => !m.contains(el));
+  if (!over && !document.activeElement?.matches("input, textarea, [contenteditable=true]")) v.focus();
+}

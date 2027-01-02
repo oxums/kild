@@ -12,7 +12,7 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { shellApi } from "@/shell-tab/api";
 import { parseDelays, terminalSetting } from "@/shell-tab/config";
 import { ShellSession, type ShellSnapshot } from "@/shell-tab/protocol";
-import { openTerminal, type TerminalView } from "@/shell-tab/terminal";
+import { openTerminal, takeKeyboard, type TerminalView } from "@/shell-tab/terminal";
 import { bootMode } from "@/app/boot";
 import { confirmHere } from "@/peers/signin/again";
 import { Button, IconButton } from "@/ui/button";
@@ -136,7 +136,7 @@ export function SandboxTerminal({
         });
         setSession(s);
         s.connect();
-        t.focus();
+        takeKeyboard(el, t);
       } catch (e) {
         if (alive) setBootError(e instanceof Error ? e.message : String(e));
       }

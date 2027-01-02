@@ -118,7 +118,6 @@ function Live({ envId, id, boot, name, busy }: { envId: string; id: string; boot
     let alive = true;
     let s: ShellSession | null = null;
     let t: TerminalView | null = null;
-    const had = document.activeElement;
     void (async () => {
       try {
         const [factory, term] = await Promise.all([
@@ -138,11 +137,6 @@ function Live({ envId, id, boot, name, busy }: { envId: string; id: string; boot
           }),
         ]);
         t = term;
-        // The emulator takes the focus as it starts: give it back.
-        if (el.contains(document.activeElement)) {
-          (document.activeElement as HTMLElement).blur();
-          if (had instanceof HTMLElement && had !== document.body) had.focus({ preventScroll: true });
-        }
         if (!alive) return term.dispose();
         setView(term);
         s = new ShellSession({

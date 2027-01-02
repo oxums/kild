@@ -12,7 +12,7 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { copyText } from "@/panel/CopyButton";
 import { parseDelays, terminalSetting } from "@/shell-tab/config";
 import { ShellSession, type ShellSnapshot } from "@/shell-tab/protocol";
-import { openTerminal, type TerminalView } from "@/shell-tab/terminal";
+import { openTerminal, takeKeyboard, type TerminalView } from "@/shell-tab/terminal";
 import { Button } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
@@ -103,7 +103,7 @@ export function GuestTerminal({ joined: j, token, from, onAgain }: { joined: Ter
         });
         setSession(s);
         s.connect();
-        t.focus();
+        takeKeyboard(el, t);
       } catch (e) {
         if (alive) setBootError(e instanceof Error ? e.message : String(e));
       }

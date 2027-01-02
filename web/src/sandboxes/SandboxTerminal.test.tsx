@@ -11,7 +11,7 @@ import { SandboxTerminal } from "./SandboxTerminal";
 
 const sockets = vi.hoisted(() => [] as { onmessage: SocketLike["onmessage"]; close(): void; send(): void }[]);
 vi.mock("@/shell-tab/api", () => ({ shellApi: { socket: async () => () => sockets[sockets.push({ onmessage: null, close: () => {}, send: () => {} }) - 1] } }));
-vi.mock("@/shell-tab/terminal", () => ({ openTerminal: async () => ({ cols: 80, rows: 24, write() {}, focus() {}, clear() {}, dispose() {}, selection: () => null }) }));
+vi.mock("@/shell-tab/terminal", () => ({ takeKeyboard() {}, openTerminal: async () => ({ cols: 80, rows: 24, write() {}, focus() {}, clear() {}, dispose() {}, selection: () => null }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 MotionGlobalConfig.skipAnimations = true;
 

@@ -68,7 +68,7 @@ GET /v1/coding-tasks/{id}/access
 
 Operation id `list-coding-access` · token or session
 
-A limited sandbox (coding.egress.enforce) reaches the hosts in coding.egress.allow. For another one its task asks, and waits (state asking) until somebody answers. Live: coding.access.asked and coding.access.answered on env.&lt;id>, each with all of the task's questions.
+A limited sandbox (coding.egress.enforce) reaches the hosts in coding.egress.allow. For another one its task asks, and waits (state asking) until somebody answers. With coding.access.mode set to model, a model looks first (checking) and leaves to a person what it does not allow. Live: coding.access.asked and coding.access.answered on env.&lt;id>, each with all of the task's questions.
 
 ### Parameters
 
@@ -96,7 +96,7 @@ POST /v1/coding-tasks/{id}/access/{askId}
 
 Operation id `answer-coding-access` · token or session
 
-The sandbox reaches an allowed host at once, by any path and only at public addresses, and the agent goes on by itself. The first answer counts: 409 says who gave it. allow and deny need the editor role. always needs the right to change coding.egress.allow of the project.
+The sandbox reaches an allowed host at once, by any path and only at public addresses, and the agent goes on by itself. The first answer counts: 409 says who gave it. A deny also counts when a model allowed it a moment before. revoke closes an allowed host again, also for connections that are open. allow, deny and revoke need the editor role. always needs the right to change coding.egress.allow of the project.
 
 ### Parameters
 
@@ -113,7 +113,7 @@ The sandbox reaches an allowed host at once, by any path and only at public addr
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `answer` | `"allow" \| "deny" \| "always"` | yes | allow: this one host, for this task. always: for every coding task of the project, by adding it to the project's coding.egress.allow. |
+| `answer` | `"allow" \| "deny" \| "always" \| "revoke"` | yes | allow: this one host, for this task. always: for every coding task of the project, by adding it to the project's coding.egress.allow. revoke: takes back what was allowed for this task. |
 
 ### Responses
 
@@ -126,14 +126,20 @@ The sandbox reaches an allowed host at once, by any path and only at public addr
 | `always` | `boolean` |  | Allowed for the project (coding.egress.allow), not only for this task. |
 | `answeredAt` | `string (date-time)` |  |  |
 | `at` | `string (date-time)` | yes |  |
-| `by` | `string` |  | Id of the person who answered. |
+| `by` | `string` |  | Id of the person who answered, or who took it back. |
+| `byModel` | `boolean` |  | The model decided, and no person did. It says no only to an automation's task, where nobody is asked instead. |
 | `byName` | `string` |  |  |
+| `checking` | `boolean` |  | Of one that waits: a model looks at it now (coding.access.mode model). You may answer meanwhile, and then its answer does not count. |
 | `command` | `string` |  | The command that failed at the host, with secrets masked. |
 | `group` | `string` | yes | acc_… id, the same for all hosts of one command. |
 | `host` | `string` | yes | One exact name. It never stands for the names below it. |
 | `id` | `string` | yes | ask_… id. |
+| `model` | `string` |  | The model whose words modelSaid are; absent: they are Kild's. |
+| `modelSaid` | `string` |  | Why the model allowed it, or why it left it to a person. Without model: why none has a say about this host, or what went wrong. Text in the sandbox may have steered a model's words, so show them in quotes: they hold no quote marks. |
 | `reason` | `string` |  | Why the agent wants it, in its own words. Text in the sandbox may have made them up. |
 | `state` | `"waiting" \| "allowed" \| "denied" \| "refused" \| "gone"` | yes | refused: a rule said no at once, and nobody was asked. gone: the task went on or ended without an answer. |
+| `takenBack` | `boolean` |  | It was allowed until the person in by took it back. |
+| `until` | `string (date-time)` |  | Of an automation's task: it goes on without the host then, when neither a person nor a model has answered. |
 | `why` | `string` |  | Why it was refused, or what answered it when no person did. |
 
 ## Cancel a coding task

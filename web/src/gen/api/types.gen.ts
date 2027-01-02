@@ -278,10 +278,18 @@ export type AccessAsk = {
     answeredAt?: string;
     at: string;
     /**
-     * Id of the person who answered.
+     * Id of the person who answered, or who took it back.
      */
     by?: string;
+    /**
+     * The model decided, and no person did. It says no only to an automation's task, where nobody is asked instead.
+     */
+    byModel?: boolean;
     byName?: string;
+    /**
+     * Of one that waits: a model looks at it now (coding.access.mode model). You may answer meanwhile, and then its answer does not count.
+     */
+    checking?: boolean;
     /**
      * The command that failed at the host, with secrets masked.
      */
@@ -299,6 +307,14 @@ export type AccessAsk = {
      */
     id: string;
     /**
+     * The model whose words modelSaid are; absent: they are Kild's.
+     */
+    model?: string;
+    /**
+     * Why the model allowed it, or why it left it to a person. Without model: why none has a say about this host, or what went wrong. Text in the sandbox may have steered a model's words, so show them in quotes: they hold no quote marks.
+     */
+    modelSaid?: string;
+    /**
      * Why the agent wants it, in its own words. Text in the sandbox may have made them up.
      */
     reason?: string;
@@ -306,6 +322,14 @@ export type AccessAsk = {
      * refused: a rule said no at once, and nobody was asked. gone: the task went on or ended without an answer.
      */
     state: 'waiting' | 'allowed' | 'denied' | 'refused' | 'gone';
+    /**
+     * It was allowed until the person in by took it back.
+     */
+    takenBack?: boolean;
+    /**
+     * Of an automation's task: it goes on without the host then, when neither a person nor a model has answered.
+     */
+    until?: string;
     /**
      * Why it was refused, or what answered it when no person did.
      */
@@ -988,9 +1012,9 @@ export type AnalyticsView = {
 
 export type AnswerAccessInBody = {
     /**
-     * allow: this one host, for this task. always: for every coding task of the project, by adding it to the project's coding.egress.allow.
+     * allow: this one host, for this task. always: for every coding task of the project, by adding it to the project's coding.egress.allow. revoke: takes back what was allowed for this task.
      */
-    answer: 'allow' | 'deny' | 'always';
+    answer: 'allow' | 'deny' | 'always' | 'revoke';
 };
 
 export type AppliedDomain = {
@@ -1348,6 +1372,10 @@ export type AutomationCause = {
 };
 
 export type AutomationDot = {
+    /**
+     * It waits for an answer about a host.
+     */
+    asks?: boolean;
     at: string;
     id: string;
     state: 'waiting' | 'running' | 'held' | 'done' | 'nothing' | 'failed' | 'cancelled' | 'skipped';
@@ -1444,6 +1472,10 @@ export type AutomationProblem = {
 };
 
 export type AutomationRun = {
+    /**
+     * Of one that runs: it waits until somebody allows or denies a host that its sandbox wants to reach. The question is in its coding task.
+     */
+    asks?: boolean;
     /**
      * 2: tried again after a restart cut it off.
      */

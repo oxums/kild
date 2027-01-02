@@ -9,6 +9,19 @@ sidebar:
 
 ## Coding
 
+### `coding.access.effort`
+
+**Host approval: effort** · _advanced_
+
+How hard the model thinks before it decides about a host. The agent waits for it. Empty: the assistant's effort (ai.effort).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"low"` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_EFFORT` |
+
 ### `coding.access.hold`
 
 **Agent waits for your answer** · _advanced_
@@ -23,6 +36,32 @@ How long the agent stays ready while it asks for a host. After that it rests and
 | Range | 0 – 86400000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_CODING_ACCESS_HOLD` |
+
+### `coding.access.instance`
+
+**Host approval: provider**
+
+The provider of the model that decides about hosts, when "When a coding sandbox needs another host" is set to model. Empty: the same as the assistant (ai.instance).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_INSTANCE` |
+
+### `coding.access.instructions`
+
+**Host approval: what the model should know**
+
+In your words, such as: our partners are example.com and example.org, and documentation is always fine. It cannot widen what a model may allow.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_INSTRUCTIONS` |
 
 ### `coding.access.label_max`
 
@@ -85,15 +124,130 @@ A task asks for at most this many hosts. After that its agent is told that it ca
 
 **When a coding sandbox needs another host**
 
-ask: the agent waits, and you decide in the chat, for this task or for the project. never: the agent is told that it cannot reach the host. Nobody is asked about the tasks of automations.
+ask: the agent waits, and you decide in the chat, for this task or for the project. model: a model may allow it for this task, and asks you when it is not sure. A model can be fooled by what a stranger wrote, and then your code can leave to that host. never: the agent is told that it cannot reach the host. Automations wait for coding.access.wait at most, and do without what a model does not allow.
 
 | | |
 |---|---|
 | Type | `enum` |
 | Default | `"ask"` |
-| Options | `ask`, `never` |
+| Options | `ask`, `model`, `never` |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_CODING_ACCESS_MODE` |
+
+### `coding.access.model`
+
+**Host approval: model**
+
+The model that decides about hosts. It reads the host, the command and your words, and has no tools. Empty: the assistant's model (ai.model).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_MODEL` |
+
+### `coding.access.model_doubts`
+
+**Model gives up after** · _advanced_
+
+When the model gave this many answers in a row that were no yes, a person is asked about every other host of the task. So nothing in a sandbox can go on trying.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `3` |
+| Range | 1 – 1000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_MODEL_DOUBTS` |
+
+### `coding.access.model_max`
+
+**Hosts a model allows per task** · _advanced_
+
+After that many a person is asked about every other host of the task.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5` |
+| Range | 0 – 1000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_MODEL_MAX` |
+
+### `coding.access.model_reads`
+
+**Your words a model reads** · _advanced_
+
+How many characters of the task and of your messages the model gets to see: the beginning of the task, and the newest messages.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `4000` |
+| Range | 200 – 100000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_MODEL_READS` |
+
+### `coding.access.model_timeout`
+
+**Model decides within** · _advanced_
+
+How long the model has to decide about a host. Then a person is asked.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_MODEL_TIMEOUT` |
+
+### `coding.access.model_tokens`
+
+**Length of a model's decision** · _advanced_
+
+Most tokens the model may write about one host, its thinking included.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2000` |
+| Unit | tokens |
+| Range | 100 – 100000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_MODEL_TOKENS` |
+
+### `coding.access.notify_after`
+
+**Notify you of a question** · _advanced_
+
+When a coding task has waited this long for your answer about a host, you get a notification: whoever started it, or whom its automation runs as. To get none, mute "Coding task needs your OK" in your notification settings.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_NOTIFY_AFTER` |
+
+### `coding.access.wait`
+
+**Automations wait for your answer**
+
+When the task of an automation asks for a host, it waits this long for somebody to answer, and then goes on without it and asks no more. 0: nobody is asked.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1800000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_CODING_ACCESS_WAIT` |
 
 ### `coding.agent`
 

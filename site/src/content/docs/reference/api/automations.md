@@ -33,6 +33,7 @@ What started it, what it cost, its coding task and its pull request.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `asks` | `boolean` |  | Of one that runs: it waits until somebody allows or denies a host that its sandbox wants to reach. The question is in its coding task. |
 | `attempt` | `integer (int64)` | yes | 2: tried again after a restart cut it off. |
 | `automationId` | `string` | yes |  |
 | `cause` | `AutomationCause` | yes |  |
@@ -76,6 +77,7 @@ Stops the agent, takes a waiting run off the queue, or drops the change of a run
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `asks` | `boolean` |  | Of one that runs: it waits until somebody allows or denies a host that its sandbox wants to reach. The question is in its coding task. |
 | `attempt` | `integer (int64)` | yes | 2: tried again after a restart cut it off. |
 | `automationId` | `string` | yes |  |
 | `cause` | `AutomationCause` | yes |  |
@@ -299,6 +301,7 @@ On the newest event of the project that would start it (none: without one). Work
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `asks` | `boolean` |  | Of one that runs: it waits until somebody allows or denies a host that its sandbox wants to reach. The question is in its coding task. |
 | `attempt` | `integer (int64)` | yes | 2: tried again after a restart cut it off. |
 | `automationId` | `string` | yes |  |
 | `cause` | `AutomationCause` | yes |  |

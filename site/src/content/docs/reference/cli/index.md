@@ -43,6 +43,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild agent task list`](/reference/cli/kild-agent-task-list/) | An environment's coding tasks |
 | [`kild agent task pr`](/reference/cli/kild-agent-task-pr/) | Open the pull request of a task you chat with |
 | [`kild agent task release`](/reference/cli/kild-agent-task-release/) | Read a change that waits for you, then open its pull request |
+| [`kild agent task revoke`](/reference/cli/kild-agent-task-revoke/) | Take back a host that a coding task was allowed |
 | [`kild agent task run`](/reference/cli/kild-agent-task-run/) | Start a coding task and follow it to its pull request |
 | [`kild agent task send`](/reference/cli/kild-agent-task-send/) | Say something to a task you chat with, and follow the answer |
 | [`kild agent task show`](/reference/cli/kild-agent-task-show/) | A task's transcript and pull request |

@@ -2143,7 +2143,7 @@ export const getCodingTask = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * List the hosts a coding task asked for
  *
- * A limited sandbox (coding.egress.enforce) reaches the hosts in coding.egress.allow. For another one its task asks, and waits (state asking) until somebody answers. Live: coding.access.asked and coding.access.answered on env.<id>, each with all of the task's questions.
+ * A limited sandbox (coding.egress.enforce) reaches the hosts in coding.egress.allow. For another one its task asks, and waits (state asking) until somebody answers. With coding.access.mode set to model, a model looks first (checking) and leaves to a person what it does not allow. Live: coding.access.asked and coding.access.answered on env.<id>, each with all of the task's questions.
  */
 export const listCodingAccess = <ThrowOnError extends boolean = false>(options: Options<ListCodingAccessData, ThrowOnError>): RequestResult<ListCodingAccessResponses, ListCodingAccessErrors, ThrowOnError> => (options.client ?? client).get<ListCodingAccessResponses, ListCodingAccessErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -2158,7 +2158,7 @@ export const listCodingAccess = <ThrowOnError extends boolean = false>(options: 
 /**
  * Allow or deny a host
  *
- * The sandbox reaches an allowed host at once, by any path and only at public addresses, and the agent goes on by itself. The first answer counts: 409 says who gave it. allow and deny need the editor role. always needs the right to change coding.egress.allow of the project.
+ * The sandbox reaches an allowed host at once, by any path and only at public addresses, and the agent goes on by itself. The first answer counts: 409 says who gave it. A deny also counts when a model allowed it a moment before. revoke closes an allowed host again, also for connections that are open. allow, deny and revoke need the editor role. always needs the right to change coding.egress.allow of the project.
  */
 export const answerCodingAccess = <ThrowOnError extends boolean = false>(options: Options<AnswerCodingAccessData, ThrowOnError>): RequestResult<AnswerCodingAccessResponses, AnswerCodingAccessErrors, ThrowOnError> => (options.client ?? client).post<AnswerCodingAccessResponses, AnswerCodingAccessErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

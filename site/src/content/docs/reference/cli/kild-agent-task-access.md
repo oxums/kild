@@ -10,7 +10,8 @@ sidebar:
 Hosts a coding task asked for
 
 The sandbox of a coding task reaches the hosts in coding.egress.allow. For another one the
-agent asks, and waits until somebody answers: kild agent task allow, or deny.
+agent asks, and waits until somebody answers: kild agent task allow, or deny. With
+coding.access.mode set to model, a model decides first, and its reason stands here.
 
 ## Usage
 

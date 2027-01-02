@@ -29,7 +29,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`challenge`](/reference/settings/challenge/) | 7 |
 | [`chat`](/reference/settings/chat/) | 14 |
 | [`cluster`](/reference/settings/cluster/) | 42 |
-| [`coding`](/reference/settings/coding/) | 34 |
+| [`coding`](/reference/settings/coding/) | 45 |
 | [`compat`](/reference/settings/compat/) | 7 |
 | [`component`](/reference/settings/component/) | 68 |
 | [`conformance`](/reference/settings/conformance/) | 9 |

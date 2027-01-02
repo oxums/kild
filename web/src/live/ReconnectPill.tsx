@@ -1,6 +1,7 @@
-// A calm pill at the top centre while the live connection is down. Short blips
+// A calm pill at the bottom centre while the live connection is down. Short blips
 // stay invisible (ui.live.pill_delay); a visible outage ends with a brief
-// "Connected" (ui.live.pill_linger). Fixed-position, so nothing shifts.
+// "Connected" (ui.live.pill_linger). Fixed-position, so nothing shifts;
+// above the bars at the bottom, where it covers only what scrolls.
 // It is also the one place that says that the page is old, because a refresh failed (app/old-data.ts).
 import { Check, Copy, EyeOff, History, RotateCw, WifiOff, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -83,10 +84,10 @@ export function ReconnectPill() {
       : []),
   ]);
 
-  const away = reduce ? { opacity: 0 } : { opacity: 0, y: -16, scale: 0.9, filter: "blur(4px)" };
+  const away = reduce ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.9, filter: "blur(4px)" };
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex justify-center" aria-live="polite">
       <AnimatePresence>
         {shown && (
           <motion.div
@@ -139,7 +140,7 @@ export function ReconnectPill() {
                 {shown === "old" ? "Try again" : "Retry now"}
               </Button>
             )}
-            {shown === "old" && <IconButton label="Hide until it works" icon={X} size="icon-sm" tipSide="bottom" className="-ml-1.5 size-6 rounded-full" onClick={() => setHidden(true)} />}
+            {shown === "old" && <IconButton label="Hide until it works" icon={X} size="icon-sm" className="-ml-1.5 size-6 rounded-full" onClick={() => setHidden(true)} />}
           </motion.div>
         )}
       </AnimatePresence>

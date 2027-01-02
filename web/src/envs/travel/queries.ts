@@ -106,7 +106,7 @@ function usePoll(on = true): number | false {
 
 export const useTravel = (envId: string, enabled = true) => useQuery({ queryKey: tk.state(envId), queryFn: () => travelApi.state(envId), enabled, staleTime: 30_000, refetchInterval: usePoll(enabled) });
 export const useRuns = (envId: string, enabled = true) => useQuery({ queryKey: tk.runs(envId), queryFn: () => travelApi.runs(envId), enabled, staleTime: 60_000, refetchInterval: usePoll(enabled) });
-export const useRun = (id: string | undefined) => useQuery({ queryKey: tk.run(id ?? ""), queryFn: () => travelApi.run(id!), enabled: !!id, refetchInterval: usePoll(!!id) });
+export const useRun = (id: string | undefined) => useQuery({ queryKey: tk.run(id ?? ""), queryFn: () => travelApi.run(id!), enabled: !!id, refetchInterval: usePoll(!!id), meta: { asks: true } });
 export const useDeployed = (envId: string, enabled = true) => useQuery({ queryKey: tk.deployed(envId), queryFn: () => travelApi.deployed(envId), enabled, staleTime: 60_000 });
 
 /** Copies that were seen to be gone. They stay so while the environments are read again. */
@@ -118,11 +118,11 @@ export function useDeleted(): (r: Run) => boolean {
     if (r.mode !== "copy" || r.state !== "done") return false;
     const id = r.intoEnvironmentId;
     if (q.data?.environments.some((e) => e.id === id)) gone.delete(id);
-    else if (q.isSuccess && q.fetchStatus === "idle") gone.add(id);
+    else if (q.isSuccess && q.fetchStatus === "idle" && q.errorUpdatedAt <= q.dataUpdatedAt) gone.add(id); // a list that could not be read again says nothing
     return gone.has(id);
   };
 }
 
 /** What going back would do. The one before stays in view until this one is there. */
 export const usePlan = (envId: string, ask: Ask | null) =>
-  useQuery({ queryKey: [...tk.plans(envId), ask], queryFn: ({ signal }) => travelApi.plan(envId, ask!, signal), enabled: !!ask, staleTime: 15_000, placeholderData: keepPreviousData, retry: false });
+  useQuery({ queryKey: [...tk.plans(envId), ask], queryFn: ({ signal }) => travelApi.plan(envId, ask!, signal), enabled: !!ask, staleTime: 15_000, placeholderData: keepPreviousData, retry: false, meta: { asks: true } }); // nobody goes back by a plan that could not be made again

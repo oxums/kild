@@ -91,14 +91,6 @@ export function ConnectionsPanel({ envId, fn }: { envId: string; fn: FunctionVie
 
   return (
     <div className="flex flex-col gap-2">
-      <Reveal show={!!error}>
-        <Notice warn>
-          <span className="min-w-0 flex-1">Couldn't refresh the list, so it may be out of date. {error && errorText(error)}</span>
-          <Button size="xs" onClick={() => refetch()}>
-            Try again
-          </Button>
-        </Notice>
-      </Reveal>
       <Reveal show={token.state !== "ready" && !!token.reason}>
         <Notice warn={!waiting && token.state !== "unsupported"}>
           <span className="min-w-0 flex-1">

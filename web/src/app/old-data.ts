@@ -1,7 +1,8 @@
 // A refresh that fails keeps what is on the page, for every query at once: the library calls that an error, and a screen
 // shows its error page then, over data it still has. What is kept is old: ReconnectPill says since when.
 // An answer that is no trouble of the server or the network is about the thing itself, and stays an error. Without the
-// right to see it, or when it is gone, the data goes too.
+// right to see it, or when it is gone, the data goes too. `meta: { asks: true }` is for a query whose failure decides
+// something (may this still be undone?): its screen gets the error and the data, as the library has it.
 // RFC 5861 (stale-if-error), https://tkdodo.eu/blog/status-checks-in-react-query
 import { QueryCache, type Query } from "@tanstack/react-query";
 import { ApiError, retryable } from "@/api/api";

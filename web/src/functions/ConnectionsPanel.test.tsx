@@ -177,16 +177,16 @@ describe("ConnectionsPanel", () => {
     expect(text()).toContain("1 connection is staged. It works once you apply the changes.");
   });
 
-  it("keeps the list when it cannot be refreshed, and loads it again", async () => {
+  it("takes the list away with the right to see it, and loads it again", async () => {
     await draw(view([kv()]));
     connections.mockRejectedValue(new ApiError(403, "Not allowed", "You were removed from the project.", "forbidden"));
     await act(async () => queryClient.invalidateQueries({ queryKey: qkf.connections("fn_1") }));
     await settle();
-    expect(text()).toContain("Couldn't refresh the list, so it may be out of date. Not allowed: You were removed from the project.");
-    expect(row("cache")).toBeDefined();
+    expect(text()).toContain("You were removed from the project.");
+    expect(row("cache")).toBeUndefined();
     connections.mockResolvedValue(view([kv()]));
     await click(button("Try again"));
-    expect(text()).not.toContain("Couldn't refresh");
+    expect(row("cache")).toBeDefined();
   });
 
   it("has every action in the row's menu", async () => {

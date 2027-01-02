@@ -137,7 +137,7 @@ Kild recognises about eighty common failures (disk full, an image for another CP
 
 ### "Couldn't refresh. This is from 14:32."
 
-**What:** a small note at the top of the dashboard. The page still shows what it loaded at that time. **Why:** the last try to load it again failed: the server was busy, restarting or out of reach. Point at the note for the reason. **Fix:** nothing, if it goes away by itself: Kild asks again every 15 seconds (`ui.live.refresh_retry`) and as soon as the connection is back. **Try again** asks now. If it stays, right-click the note, pick **Copy the error**, and look at [The dashboard does not open](#the-dashboard-does-not-open).
+**What:** a small note at the bottom of the dashboard. The page still shows what it loaded at that time. **Why:** the last try to load it again failed: the server was busy, restarting or out of reach. Point at the note for the reason. **Fix:** nothing, if it goes away by itself: Kild asks again every 15 seconds (`ui.live.refresh_retry`) and as soon as the connection is back. **Try again** asks now. If it stays, right-click the note, pick **Copy the error**, and look at [The dashboard does not open](#the-dashboard-does-not-open).
 
 You can go on working. Saving needs the server too, and says so if it does not get through. Keys of a store, automations, webhooks, build lists, shares and functions are not saved over a newer version. Elsewhere the last one to save wins, so if somebody else works on the same thing, wait until the note is gone.
 

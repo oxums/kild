@@ -53,6 +53,7 @@ export function useUpdateStatus() {
     refetchInterval: (q) => (active(q.state.data) ? poll : idle),
     retry: false,
     staleTime: 2_000,
+    meta: { asks: true }, // no answer while it updates is the restart
   });
 }
 

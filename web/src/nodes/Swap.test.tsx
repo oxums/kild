@@ -23,7 +23,7 @@ MotionGlobalConfig.skipAnimations = true;
 
 const GB = 2 ** 30;
 const MB = 2 ** 20;
-const service = (name: string, p: Partial<SwapService> = {}): SwapService => ({ projectId: "p", environmentId: "e", resourceId: `res_${name}`, name, priority: "normal", setting: "auto", usedBytes: 0, memoryBytes: 300 * MB, limitBytes: 256 * MB, shareBytes: 256 * MB, over: false, paused: false, ...p });
+const service = (name: string, p: Partial<SwapService> = {}): SwapService => ({ projectId: "p", environmentId: "e", resourceId: `res_${name}`, name, priority: "normal", setting: "auto", usedBytes: 0, memoryBytes: 300 * MB, limitBytes: 256 * MB, shareBytes: 256 * MB, over: false, paused: false, needsSwap: false, ...p });
 const swap = (p: Partial<SwapState> = {}): SwapState => ({
   managedBy: "kild", chosen: false, totalBytes: 4 * GB, freeBytes: 3 * GB, zswap: false, swappiness: 60, countsPercent: 50, sharedOutBytes: 512 * MB,
   areas: [{ name: "/swapfile", kind: "file", device: "nvme", speed: "fast", priority: -2, sizeBytes: 4 * GB, usedBytes: GB, encrypted: true }],

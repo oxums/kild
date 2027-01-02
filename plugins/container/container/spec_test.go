@@ -529,6 +529,24 @@ func TestSysfsForUserNamespaceInHostNetns(t *testing.T) {
 	}
 }
 
+// What programs are told of their memory changes with what the machine has free, so it is no part of what a
+// workload is: one that runs is not replaced for another number. What the image or the service sets wins (D419).
+func TestAdviceMakesNoOtherWorkload(t *testing.T) {
+	a := &containerv1.WorkloadSpec{WorkloadId: "w", Env: map[string]string{"NODE_OPTIONS": "--mine"}}
+	b := proto.CloneOf(a)
+	b.EnvDefaults = map[string]string{"GOMEMLIMIT": "1", "NODE_OPTIONS": "--advice", "JAVA_TOOL_OPTIONS": "-advice"}
+	if specHash(a) != specHash(b) || len(b.EnvDefaults) != 3 {
+		t.Error("another advice makes another workload")
+	}
+	env := envFor(buildInput{Spec: b, Image: ocispec.ImageConfig{Env: []string{"JAVA_TOOL_OPTIONS=-image"}}})
+	for _, want := range []string{"GOMEMLIMIT=1", "NODE_OPTIONS=--mine", "JAVA_TOOL_OPTIONS=-image"} {
+		k, _, _ := strings.Cut(want, "=")
+		if slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, k+"=") && kv != want }) || !slices.Contains(env, want) {
+			t.Errorf("want %s alone in %v", want, env)
+		}
+	}
+}
+
 // A swap limit changes while a workload runs, so it is no part of what it is (D409).
 func TestSwapMakesNoOtherWorkload(t *testing.T) {
 	n := func(v int64) *int64 { return &v }

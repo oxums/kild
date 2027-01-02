@@ -760,6 +760,11 @@ func TestDockerMemorySwap(t *testing.T) {
 	if specHash(a) != specHash(b) || b.Resources.MemorySwapBytes == nil {
 		t.Error("another swap limit makes another container")
 	}
+	b = goodSpec()
+	b.EnvDefaults = map[string]string{"GOMEMLIMIT": "1"}
+	if specHash(a) != specHash(b) || len(b.EnvDefaults) != 1 {
+		t.Error("another advice about memory makes another container (D419)")
+	}
 	for name, c := range map[string]struct {
 		e           engineInfo
 		ready, live bool

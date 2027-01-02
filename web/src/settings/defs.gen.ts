@@ -245,6 +245,7 @@ export interface SettingValues {
   "ui.color.selected": string;
   "ui.color.staged": string;
   "ui.color.storage": string;
+  "ui.color.swap": string;
   "ui.color.visitors": string;
   "ui.compat.reveal_duration": number;
   "ui.components.agent_poll": number;
@@ -4270,6 +4271,18 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.color.swap",
+    "kind": "color",
+    "default": "#2fae94",
+    "title": "Swap",
+    "description": "Memory that was moved to disk, on top of the memory in its chart.",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.color.visitors",
     "kind": "color",
     "default": "#4d94f5",
@@ -7794,8 +7807,8 @@ export const settingDefs: readonly SettingDef[] = [
     "key": "ui.nodes.emulation_poll",
     "kind": "duration",
     "default": 1000,
-    "title": "Emulation progress refresh",
-    "description": "After you turn on emulation, how often the notice asks whether the machine is done.",
+    "title": "Machine progress refresh",
+    "description": "After you turn on emulation or change a machine's swap file, how often the notice asks whether the machine is done.",
     "group": "ui.nodes",
     "scopes": [
       "user"

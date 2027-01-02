@@ -91,6 +91,12 @@ const (
 	// AgentServiceSetEmulationProcedure is the fully-qualified name of the AgentService's SetEmulation
 	// RPC.
 	AgentServiceSetEmulationProcedure = "/kild.agent.v1.AgentService/SetEmulation"
+	// AgentServiceGetSwapFileProcedure is the fully-qualified name of the AgentService's GetSwapFile
+	// RPC.
+	AgentServiceGetSwapFileProcedure = "/kild.agent.v1.AgentService/GetSwapFile"
+	// AgentServiceSetSwapFileProcedure is the fully-qualified name of the AgentService's SetSwapFile
+	// RPC.
+	AgentServiceSetSwapFileProcedure = "/kild.agent.v1.AgentService/SetSwapFile"
 )
 
 // AgentServiceClient is a client for the kild.agent.v1.AgentService service.
@@ -150,6 +156,14 @@ type AgentServiceClient interface {
 	// handler that somebody else registered is used, and never changed or removed.
 	// What went wrong is in the answer; it can take as long as a download of 30 MB.
 	SetEmulation(context.Context, *connect.Request[v1.SetEmulationRequest]) (*connect.Response[v1.SetEmulationResponse], error)
+	// ---- Kild's swap file (D475) ----
+	// The swap file that Kild made on this machine, and what is in the way of one.
+	GetSwapFile(context.Context, *connect.Request[v1.GetSwapFileRequest]) (*connect.Response[v1.GetSwapFileResponse], error)
+	// Makes that file and turns it on, or takes it away. Answers at once: the work
+	// goes on here, also without the connection, and GetSwapFile says how far it is.
+	// The request names a size and nothing else: where the file is and which
+	// programs make it are in the agent. Swap that somebody else set up is never changed.
+	SetSwapFile(context.Context, *connect.Request[v1.SetSwapFileRequest]) (*connect.Response[v1.SetSwapFileResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the kild.agent.v1.AgentService service. By default,
@@ -265,6 +279,18 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("SetEmulation")),
 			connect.WithClientOptions(opts...),
 		),
+		getSwapFile: connect.NewClient[v1.GetSwapFileRequest, v1.GetSwapFileResponse](
+			httpClient,
+			baseURL+AgentServiceGetSwapFileProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetSwapFile")),
+			connect.WithClientOptions(opts...),
+		),
+		setSwapFile: connect.NewClient[v1.SetSwapFileRequest, v1.SetSwapFileResponse](
+			httpClient,
+			baseURL+AgentServiceSetSwapFileProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("SetSwapFile")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -287,6 +313,8 @@ type agentServiceClient struct {
 	runCheck          *connect.Client[v1.RunCheckRequest, v1.RunCheckResponse]
 	getEmulation      *connect.Client[v1.GetEmulationRequest, v1.GetEmulationResponse]
 	setEmulation      *connect.Client[v1.SetEmulationRequest, v1.SetEmulationResponse]
+	getSwapFile       *connect.Client[v1.GetSwapFileRequest, v1.GetSwapFileResponse]
+	setSwapFile       *connect.Client[v1.SetSwapFileRequest, v1.SetSwapFileResponse]
 }
 
 // GetInfo calls kild.agent.v1.AgentService.GetInfo.
@@ -374,6 +402,16 @@ func (c *agentServiceClient) SetEmulation(ctx context.Context, req *connect.Requ
 	return c.setEmulation.CallUnary(ctx, req)
 }
 
+// GetSwapFile calls kild.agent.v1.AgentService.GetSwapFile.
+func (c *agentServiceClient) GetSwapFile(ctx context.Context, req *connect.Request[v1.GetSwapFileRequest]) (*connect.Response[v1.GetSwapFileResponse], error) {
+	return c.getSwapFile.CallUnary(ctx, req)
+}
+
+// SetSwapFile calls kild.agent.v1.AgentService.SetSwapFile.
+func (c *agentServiceClient) SetSwapFile(ctx context.Context, req *connect.Request[v1.SetSwapFileRequest]) (*connect.Response[v1.SetSwapFileResponse], error) {
+	return c.setSwapFile.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the kild.agent.v1.AgentService service.
 type AgentServiceHandler interface {
 	// Version, host facts and what is ready (containerd, runtimes, cgroup v2).
@@ -431,6 +469,14 @@ type AgentServiceHandler interface {
 	// handler that somebody else registered is used, and never changed or removed.
 	// What went wrong is in the answer; it can take as long as a download of 30 MB.
 	SetEmulation(context.Context, *connect.Request[v1.SetEmulationRequest]) (*connect.Response[v1.SetEmulationResponse], error)
+	// ---- Kild's swap file (D475) ----
+	// The swap file that Kild made on this machine, and what is in the way of one.
+	GetSwapFile(context.Context, *connect.Request[v1.GetSwapFileRequest]) (*connect.Response[v1.GetSwapFileResponse], error)
+	// Makes that file and turns it on, or takes it away. Answers at once: the work
+	// goes on here, also without the connection, and GetSwapFile says how far it is.
+	// The request names a size and nothing else: where the file is and which
+	// programs make it are in the agent. Swap that somebody else set up is never changed.
+	SetSwapFile(context.Context, *connect.Request[v1.SetSwapFileRequest]) (*connect.Response[v1.SetSwapFileResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -542,6 +588,18 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("SetEmulation")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceGetSwapFileHandler := connect.NewUnaryHandler(
+		AgentServiceGetSwapFileProcedure,
+		svc.GetSwapFile,
+		connect.WithSchema(agentServiceMethods.ByName("GetSwapFile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceSetSwapFileHandler := connect.NewUnaryHandler(
+		AgentServiceSetSwapFileProcedure,
+		svc.SetSwapFile,
+		connect.WithSchema(agentServiceMethods.ByName("SetSwapFile")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.agent.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceGetInfoProcedure:
@@ -578,6 +636,10 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceGetEmulationHandler.ServeHTTP(w, r)
 		case AgentServiceSetEmulationProcedure:
 			agentServiceSetEmulationHandler.ServeHTTP(w, r)
+		case AgentServiceGetSwapFileProcedure:
+			agentServiceGetSwapFileHandler.ServeHTTP(w, r)
+		case AgentServiceSetSwapFileProcedure:
+			agentServiceSetSwapFileHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -653,4 +715,12 @@ func (UnimplementedAgentServiceHandler) GetEmulation(context.Context, *connect.R
 
 func (UnimplementedAgentServiceHandler) SetEmulation(context.Context, *connect.Request[v1.SetEmulationRequest]) (*connect.Response[v1.SetEmulationResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.SetEmulation is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetSwapFile(context.Context, *connect.Request[v1.GetSwapFileRequest]) (*connect.Response[v1.GetSwapFileResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.GetSwapFile is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) SetSwapFile(context.Context, *connect.Request[v1.SetSwapFileRequest]) (*connect.Response[v1.SetSwapFileResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.SetSwapFile is not implemented"))
 }

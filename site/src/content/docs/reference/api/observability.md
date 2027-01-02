@@ -485,6 +485,7 @@ Operation id `resource-metrics` · token or session
 | `requestErrors` | `integer (int64)[]` |  | Static sites: requests answered with a 5xx status in each step. |
 | `requests` | `integer (int64)[]` |  | Functions: invocations by an HTTP request in each step. Static sites: requests kild static-serve answered in each step. |
 | `rx` | `integer (int64)[]` | yes |  |
+| `swap` | `integer (int64)[]` |  | Memory the kernel moved to disk, beside mem. Absent when there was none in the range (Docker does not report it). |
 | `t` | `integer (int64)[]` | yes | Sample times, ms since epoch. |
 | `tx` | `integer (int64)[]` | yes |  |
 

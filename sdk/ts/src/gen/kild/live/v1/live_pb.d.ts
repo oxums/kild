@@ -564,6 +564,13 @@ export declare type ResourceMetrics = Message<"kild.live.v1.ResourceMetrics"> & 
    * @generated from field: uint64 gpu_memory_total_bytes = 16;
    */
   gpuMemoryTotalBytes: bigint;
+
+  /**
+   * of its memory, what is in swap; not part of memory_bytes
+   *
+   * @generated from field: uint64 swap_bytes = 17;
+   */
+  swapBytes: bigint;
 };
 
 /**

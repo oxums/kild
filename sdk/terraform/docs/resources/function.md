@@ -81,7 +81,7 @@ resource "kild_function" "resize" {
 | `memory_kill_threshold` | optional | OOM kill threshold. Hold the service to its memory limit by slowing it down instead of killing it; kill it only past a higher kill line. Needs cgroup v2 (not Docker). Default: `false`. |
 | `memory_limit` | optional | Memory limit. From 67108864 to 17179869184. Default: `1073741824`. |
 | `memory_priority` | optional | Memory priority. One of `auto`, `critical`, `normal`, `low`. Default: `auto`. |
-| `memory_size_runtimes` | optional | Size runtimes to the limit. Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win. Default: `true`. |
+| `memory_size_runtimes` | optional | Size runtimes to the limit. Tell Go, Node, Java and .NET how large their heap may grow: GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit, from the memory limit. Without a limit, Go is told what the machine can spare. Variables you or the image set win. Default: `true`. |
 | `memory_swap` | optional | Swap. How much of its memory each replica may move to the machine's swap when memory runs low. Default: `auto`. |
 | `name` | optional | Display name. Default: the key. |
 | `pause_when_sleeping` | optional | Pause when sleeping. Wakes in milliseconds. Keeps its memory while it sleeps. Default: `false`. |

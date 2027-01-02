@@ -9638,6 +9638,10 @@ export type HostMemoryView = {
      * Missing while the memory cannot be read.
      */
     swap?: SwapState;
+    /**
+     * The swap file that Kild made there, or could make (add-swap-file). Missing while the machine does not say.
+     */
+    swapFile?: SwapFileView;
 };
 
 export type HourUsage = {
@@ -21486,6 +21490,10 @@ export type Series = {
     requests?: Array<number> | null;
     rx: Array<number> | null;
     /**
+     * Memory the kernel moved to disk, beside mem. Absent when there was none in the range (Docker does not report it).
+     */
+    swap?: Array<number> | null;
+    /**
      * Sample times, ms since epoch.
      */
     t: Array<number> | null;
@@ -23269,6 +23277,58 @@ export type SwapArea = {
     zfs?: boolean;
 };
 
+export type SwapFileAddBody = {
+    /**
+     * Between leastBytes and mostBytes. Missing: suggestedBytes.
+     */
+    sizeBytes?: number;
+};
+
+export type SwapFileView = {
+    /**
+     * The command to run on that machine.
+     */
+    command?: string;
+    /**
+     * What is in the way, or why the last try did not work.
+     */
+    detail?: string;
+    /**
+     * The disk it is on. Missing: not known.
+     */
+    device?: 'nvme' | 'ssd' | 'hdd' | 'card' | 'network' | 'virtual';
+    /**
+     * What to do about it.
+     */
+    fix?: string;
+    /**
+     * On its disk now.
+     */
+    freeBytes: number;
+    leastBytes?: number;
+    /**
+     * More would leave less than memory.swap.keep_free on that disk.
+     */
+    mostBytes?: number;
+    /**
+     * Where it is, or would be.
+     */
+    path?: string;
+    sizeBytes?: number;
+    /**
+     * none: there is none, and it can be added. off: it is there and not in use, so add it again to turn it on. keeping: it was being taken away and stays after all, once the program whose memory is being read back is done. blocked: Kild cannot make one there until somebody does what fix says.
+     */
+    state: 'none' | 'adding' | 'on' | 'off' | 'removing' | 'keeping' | 'blocked';
+    /**
+     * A sensible size there: memory.swap.suggest_size at most, no more than the machine's memory or a quarter of what is free.
+     */
+    suggestedBytes?: number;
+    /**
+     * What is in it. While it is being taken away, what still has to come back into memory.
+     */
+    usedBytes?: number;
+};
+
 export type SwapHere = {
     /**
      * What auto means for each replica there now. -1: any amount, since the system manages it. Missing: its container component cannot limit swap, or nobody looked yet.
@@ -23336,6 +23396,10 @@ export type SwapService = {
      */
     memoryBytes: number;
     name: string;
+    /**
+     * With what it has there, one of its replicas holds more than its memory limit, or nearly as much (memory.swap.needs_percent). Without swap the kernel would kill it.
+     */
+    needsSwap: boolean;
     /**
      * More is there than it may have now. It stays until it is used again. Not said of a paused one, which uses nothing.
      */
@@ -45296,6 +45360,66 @@ export type SetNodeRoleResponses = {
 };
 
 export type SetNodeRoleResponse = SetNodeRoleResponses[keyof SetNodeRoleResponses];
+
+export type AddSwapFileData = {
+    body?: SwapFileAddBody;
+    path: {
+        /**
+         * A node's id or name, or server.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/nodes/{id}/swap-file';
+};
+
+export type AddSwapFileErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AddSwapFileError = AddSwapFileErrors[keyof AddSwapFileErrors];
+
+export type AddSwapFileResponses = {
+    /**
+     * Accepted
+     */
+    202: SwapFileView;
+};
+
+export type AddSwapFileResponse = AddSwapFileResponses[keyof AddSwapFileResponses];
+
+export type RemoveSwapFileData = {
+    body?: never;
+    path: {
+        /**
+         * A node's id or name, or server.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/nodes/{id}/swap-file/remove';
+};
+
+export type RemoveSwapFileErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemoveSwapFileError = RemoveSwapFileErrors[keyof RemoveSwapFileErrors];
+
+export type RemoveSwapFileResponses = {
+    /**
+     * Accepted
+     */
+    202: SwapFileView;
+};
+
+export type RemoveSwapFileResponse = RemoveSwapFileResponses[keyof RemoveSwapFileResponses];
 
 export type UncordonNodeData = {
     body?: never;

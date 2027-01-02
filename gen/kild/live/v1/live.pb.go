@@ -1067,6 +1067,7 @@ type ResourceMetrics struct {
 	GpuPercent          float32 `protobuf:"fixed32,14,opt,name=gpu_percent,json=gpuPercent,proto3" json:"gpu_percent,omitempty"`
 	GpuMemoryBytes      uint64  `protobuf:"varint,15,opt,name=gpu_memory_bytes,json=gpuMemoryBytes,proto3" json:"gpu_memory_bytes,omitempty"`
 	GpuMemoryTotalBytes uint64  `protobuf:"varint,16,opt,name=gpu_memory_total_bytes,json=gpuMemoryTotalBytes,proto3" json:"gpu_memory_total_bytes,omitempty"`
+	SwapBytes           uint64  `protobuf:"varint,17,opt,name=swap_bytes,json=swapBytes,proto3" json:"swap_bytes,omitempty"` // of its memory, what is in swap; not part of memory_bytes
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -1209,6 +1210,13 @@ func (x *ResourceMetrics) GetGpuMemoryBytes() uint64 {
 func (x *ResourceMetrics) GetGpuMemoryTotalBytes() uint64 {
 	if x != nil {
 		return x.GpuMemoryTotalBytes
+	}
+	return 0
+}
+
+func (x *ResourceMetrics) GetSwapBytes() uint64 {
+	if x != nil {
+		return x.SwapBytes
 	}
 	return 0
 }
@@ -1939,7 +1947,7 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\x04pull\x18\x10 \x01(\v2\x17.kild.live.v1.ImagePullH\x00R\x04pullB\t\n" +
 	"\apayload\"&\n" +
 	"\x0eJsonMergePatch\x12\x14\n" +
-	"\x05patch\x18\x01 \x01(\fR\x05patch\"\xd3\x04\n" +
+	"\x05patch\x18\x01 \x01(\fR\x05patch\"\xf2\x04\n" +
 	"\x0fResourceMetrics\x12\x1f\n" +
 	"\vresource_id\x18\x01 \x01(\tR\n" +
 	"resourceId\x12\x10\n" +
@@ -1962,7 +1970,9 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\vgpu_percent\x18\x0e \x01(\x02R\n" +
 	"gpuPercent\x12(\n" +
 	"\x10gpu_memory_bytes\x18\x0f \x01(\x04R\x0egpuMemoryBytes\x123\n" +
-	"\x16gpu_memory_total_bytes\x18\x10 \x01(\x04R\x13gpuMemoryTotalBytes\"L\n" +
+	"\x16gpu_memory_total_bytes\x18\x10 \x01(\x04R\x13gpuMemoryTotalBytes\x12\x1d\n" +
+	"\n" +
+	"swap_bytes\x18\x11 \x01(\x04R\tswapBytes\"L\n" +
 	"\rMetricsSample\x12;\n" +
 	"\tresources\x18\x01 \x03(\v2\x1d.kild.live.v1.ResourceMetricsR\tresources\"\\\n" +
 	"\x04Wire\x12\f\n" +

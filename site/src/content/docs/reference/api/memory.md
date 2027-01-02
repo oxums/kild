@@ -17,7 +17,7 @@ GET /v1/instance/memory
 
 Operation id `get-host-memory` · token or session
 
-Admins: a machine's memory, swap and memory pressure (PSI), what Kild makes of it (fine, tight or short, and why), what was done to make room, and the order services would be put to sleep in (memory.pressure.order). swap says who manages it and which services have how much there. That is changed with update-node-settings.
+Admins: a machine's memory, swap and memory pressure (PSI), what Kild makes of it (fine, tight or short, and why), what was done to make room, and the order services would be put to sleep in (memory.pressure.order). swap says who manages it and which services have how much there. That is changed with update-node-settings. swapFile is for add-swap-file and remove-swap-file.
 
 ### Parameters
 
@@ -42,6 +42,7 @@ Admins: a machine's memory, swap and memory pressure (PSI), what Kild makes of i
 | `state` | `"fine" \| "tight" \| "short"` | yes | tight: little room, but nothing waits for it, so nothing sleeps. short: little room, and programs wait or it is about to run out. |
 | `steps` | `MemoryStep[]` | yes | What was done to make room since the server started, newest first (the last 20). |
 | `swap` | `SwapState` |  | Missing while the memory cannot be read. |
+| `swapFile` | `SwapFileView` |  | The swap file that Kild made there, or could make (add-swap-file). Missing while the machine does not say. |
 
 ## How much swap a service may use
 

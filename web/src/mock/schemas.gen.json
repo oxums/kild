@@ -492,17 +492,15 @@
       },
       "memorySizeRuntimes": {
         "default": true,
-        "description": "Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win.",
+        "description": "Tell Go, Node, Java and .NET how large their heap may grow: GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit, from the memory limit. Without a limit, Go is told what the machine can spare. Variables you or the image set win.",
         "title": "Size runtimes to the limit",
         "type": "boolean",
         "x-kild-impact": "restart",
         "x-ui": {
           "advanced": true,
+          "docs": "20-service-settings.md#what-programs-are-told",
           "group": "Resources",
-          "order": 3.4,
-          "showIf": {
-            "memoryKillThreshold": true
-          }
+          "order": 3.4
         }
       },
       "memorySwap": {
@@ -2129,17 +2127,15 @@
       },
       "memorySizeRuntimes": {
         "default": true,
-        "description": "Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win.",
+        "description": "Tell Go, Node, Java and .NET how large their heap may grow: GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit, from the memory limit. Without a limit, Go is told what the machine can spare. Variables you or the image set win.",
         "title": "Size runtimes to the limit",
         "type": "boolean",
         "x-kild-impact": "restart",
         "x-ui": {
           "advanced": true,
+          "docs": "20-service-settings.md#what-programs-are-told",
           "group": "Resources",
-          "order": 3.4,
-          "showIf": {
-            "memoryKillThreshold": true
-          }
+          "order": 3.4
         }
       },
       "memorySwap": {

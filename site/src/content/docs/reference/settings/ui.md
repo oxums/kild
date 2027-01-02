@@ -3921,6 +3921,19 @@ Total data stored, on bucket cards and charts.
 | Scopes | instance, user |
 | Environment | `KILD_UI_COLOR_STORAGE` |
 
+### `ui.color.swap`
+
+**Swap** · _visible to the dashboard_
+
+Memory that was moved to disk, on top of the memory in its chart.
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#2fae94"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_COLOR_SWAP` |
+
 ### `ui.color.visitors`
 
 **Visitors** · _visible to the dashboard_
@@ -7032,9 +7045,9 @@ Multiplies every animation's speed. 2 is twice as fast; 0.5 is slow motion for c
 
 ### `ui.nodes.emulation_poll`
 
-**Emulation progress refresh** · _advanced, visible to the dashboard_
+**Machine progress refresh** · _advanced, visible to the dashboard_
 
-After you turn on emulation, how often the notice asks whether the machine is done.
+After you turn on emulation or change a machine's swap file, how often the notice asks whether the machine is done.
 
 | | |
 |---|---|

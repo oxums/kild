@@ -27,6 +27,169 @@ import type { TestConfigResponse } from "../../component/v1/component_pb.js";
 export declare const file_kild_agent_v1_agent: GenFile;
 
 /**
+ * @generated from message kild.agent.v1.GetSwapFileRequest
+ */
+export declare type GetSwapFileRequest = Message<"kild.agent.v1.GetSwapFileRequest"> & {
+};
+
+/**
+ * Describes the message kild.agent.v1.GetSwapFileRequest.
+ * Use `create(GetSwapFileRequestSchema)` to create a new message.
+ */
+export declare const GetSwapFileRequestSchema: GenMessage<GetSwapFileRequest>;
+
+/**
+ * @generated from message kild.agent.v1.GetSwapFileResponse
+ */
+export declare type GetSwapFileResponse = Message<"kild.agent.v1.GetSwapFileResponse"> & {
+  /**
+   * @generated from field: kild.agent.v1.SwapFile file = 1;
+   */
+  file?: SwapFile | undefined;
+};
+
+/**
+ * Describes the message kild.agent.v1.GetSwapFileResponse.
+ * Use `create(GetSwapFileResponseSchema)` to create a new message.
+ */
+export declare const GetSwapFileResponseSchema: GenMessage<GetSwapFileResponse>;
+
+/**
+ * @generated from message kild.agent.v1.SetSwapFileRequest
+ */
+export declare type SetSwapFileRequest = Message<"kild.agent.v1.SetSwapFileRequest"> & {
+  /**
+   * true while it is being taken away: it stays
+   *
+   * @generated from field: bool on = 1;
+   */
+  on: boolean;
+
+  /**
+   * to turn it on; the size of a file that is there stays
+   *
+   * @generated from field: uint64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * what must be left on that disk
+   *
+   * @generated from field: uint64 keep_free_bytes = 3;
+   */
+  keepFreeBytes: bigint;
+
+  /**
+   * To take it away: how much memory must stay available while what is in it is
+   * read back. When it would get less, the file stays.
+   *
+   * @generated from field: uint64 spare_bytes = 4;
+   */
+  spareBytes: bigint;
+};
+
+/**
+ * Describes the message kild.agent.v1.SetSwapFileRequest.
+ * Use `create(SetSwapFileRequestSchema)` to create a new message.
+ */
+export declare const SetSwapFileRequestSchema: GenMessage<SetSwapFileRequest>;
+
+/**
+ * @generated from message kild.agent.v1.SetSwapFileResponse
+ */
+export declare type SetSwapFileResponse = Message<"kild.agent.v1.SetSwapFileResponse"> & {
+  /**
+   * @generated from field: kild.agent.v1.SwapFile file = 1;
+   */
+  file?: SwapFile | undefined;
+};
+
+/**
+ * Describes the message kild.agent.v1.SetSwapFileResponse.
+ * Use `create(SetSwapFileResponseSchema)` to create a new message.
+ */
+export declare const SetSwapFileResponseSchema: GenMessage<SetSwapFileResponse>;
+
+/**
+ * @generated from message kild.agent.v1.SwapFile
+ */
+export declare type SwapFile = Message<"kild.agent.v1.SwapFile"> & {
+  /**
+   * where it is, or would be
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * 0: there is none
+   *
+   * @generated from field: uint64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: uint64 used_bytes = 3;
+   */
+  usedBytes: bigint;
+
+  /**
+   * @generated from field: bool on = 4;
+   */
+  on: boolean;
+
+  /**
+   * "adding", "removing", "keeping"
+   *
+   * @generated from field: string doing = 5;
+   */
+  doing: string;
+
+  /**
+   * Why there is none, it is not on, or it could not be taken away: not_linux, not_root,
+   * container, wsl, filesystem, folder, program, exists, room, memory, refused (core/swapfile). Empty:
+   * nothing is in the way.
+   *
+   * @generated from field: string problem = 6;
+   */
+  problem: string;
+
+  /**
+   * the same in the machine's own words
+   *
+   * @generated from field: string detail = 7;
+   */
+  detail: string;
+
+  /**
+   * that it is on: "ext4"
+   *
+   * @generated from field: string filesystem = 8;
+   */
+  filesystem: string;
+
+  /**
+   * and the disk: "nvme", "ssd", "hdd", "card", "virtual"
+   *
+   * @generated from field: string device = 9;
+   */
+  device: string;
+
+  /**
+   * on that disk now
+   *
+   * @generated from field: uint64 free_bytes = 10;
+   */
+  freeBytes: bigint;
+};
+
+/**
+ * Describes the message kild.agent.v1.SwapFile.
+ * Use `create(SwapFileSchema)` to create a new message.
+ */
+export declare const SwapFileSchema: GenMessage<SwapFile>;
+
+/**
  * @generated from message kild.agent.v1.GetEmulationRequest
  */
 export declare type GetEmulationRequest = Message<"kild.agent.v1.GetEmulationRequest"> & {
@@ -1437,6 +1600,30 @@ export declare const AgentService: GenService<{
     methodKind: "unary";
     input: typeof SetEmulationRequestSchema;
     output: typeof SetEmulationResponseSchema;
+  },
+  /**
+   * ---- Kild's swap file (D475) ----
+   * The swap file that Kild made on this machine, and what is in the way of one.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.GetSwapFile
+   */
+  getSwapFile: {
+    methodKind: "unary";
+    input: typeof GetSwapFileRequestSchema;
+    output: typeof GetSwapFileResponseSchema;
+  },
+  /**
+   * Makes that file and turns it on, or takes it away. Answers at once: the work
+   * goes on here, also without the connection, and GetSwapFile says how far it is.
+   * The request names a size and nothing else: where the file is and which
+   * programs make it are in the agent. Swap that somebody else set up is never changed.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.SetSwapFile
+   */
+  setSwapFile: {
+    methodKind: "unary";
+    input: typeof SetSwapFileRequestSchema;
+    output: typeof SetSwapFileResponseSchema;
   },
 }>;
 

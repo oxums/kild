@@ -308,6 +308,51 @@ Host-side component instances, their state (logs, ID ranges) and volumes. Root-o
 | Scopes | instance |
 | Environment | `KILD_AGENT_STATE_DIR` |
 
+## agent.swap
+
+### `agent.swap.check_interval`
+
+**Watch the memory while swap goes** · _advanced_
+
+While the swap file is being taken away, its contents go back into memory. The agent looks this often how much is left, and stops in time.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `500` |
+| Unit | ms |
+| Range | 50 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_AGENT_SWAP_CHECK_INTERVAL` |
+
+### `agent.swap.dir`
+
+**Folder for the swap file**
+
+Where the agent puts the swap file that an admin adds on the machine's page, in a folder kild-swap of its own: on a faster disk, for example. The folder must exist, be on ext4, XFS or Btrfs, and belong to root. A file that is there already stays where it is. Empty: the agent state directory.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_AGENT_SWAP_DIR` |
+
+### `agent.swap.retry`
+
+**Try the swap file again** · _advanced_
+
+How long the agent waits before it tries again by itself to turn on a swap file that it could not turn on, for example because its disk was not there yet.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `900000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_AGENT_SWAP_RETRY` |
+
 ## agent.token
 
 ### `agent.token.file`

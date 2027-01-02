@@ -2411,6 +2411,11 @@ type WorkloadSpec struct {
 	RestoreFrom string       `protobuf:"bytes,16,opt,name=restore_from,json=restoreFrom,proto3" json:"restore_from,omitempty"`
 	Snapshot    *SnapshotUse `protobuf:"bytes,19,opt,name=snapshot,proto3" json:"snapshot,omitempty"` // 17 is taken (docs/33)
 	Nested      *Nested      `protobuf:"bytes,20,opt,name=nested,proto3" json:"nested,omitempty"`
+	// Variables with advice for the program that starts, such as GOMEMLIMIT (D419).
+	// Each is set only where neither env nor the image sets it, so a backend that
+	// does not know the image's variables leaves them all out. Other values do not
+	// make it another workload: one that runs stays.
+	EnvDefaults map[string]string `protobuf:"bytes,21,rep,name=env_defaults,json=envDefaults,proto3" json:"env_defaults,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// A virtual machine with a disk of its own (capabilities.vm). Image, process,
 	// env, files, mounts and health are empty then.
 	Vm            *VmSpec `protobuf:"bytes,18,opt,name=vm,proto3" json:"vm,omitempty"`
@@ -2570,6 +2575,13 @@ func (x *WorkloadSpec) GetSnapshot() *SnapshotUse {
 func (x *WorkloadSpec) GetNested() *Nested {
 	if x != nil {
 		return x.Nested
+	}
+	return nil
+}
+
+func (x *WorkloadSpec) GetEnvDefaults() map[string]string {
+	if x != nil {
+		return x.EnvDefaults
 	}
 	return nil
 }
@@ -7307,7 +7319,8 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\n" +
 	"StopPolicy\x12\x16\n" +
 	"\x06signal\x18\x01 \x01(\tR\x06signal\x12&\n" +
-	"\x0fgrace_period_ms\x18\x02 \x01(\rR\rgracePeriodMs\"\xd2\t\n" +
+	"\x0fgrace_period_ms\x18\x02 \x01(\rR\rgracePeriodMs\"\xe7\n" +
+	"\n" +
 	"\fWorkloadSpec\x12\x1f\n" +
 	"\vworkload_id\x18\x01 \x01(\tR\n" +
 	"workloadId\x12.\n" +
@@ -7328,7 +7341,8 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\anetwork\x18\x0f \x01(\v2\x1e.kild.container.v1.NetworkJoinR\anetwork\x12!\n" +
 	"\frestore_from\x18\x10 \x01(\tR\vrestoreFrom\x12:\n" +
 	"\bsnapshot\x18\x13 \x01(\v2\x1e.kild.container.v1.SnapshotUseR\bsnapshot\x121\n" +
-	"\x06nested\x18\x14 \x01(\v2\x19.kild.container.v1.NestedR\x06nested\x12)\n" +
+	"\x06nested\x18\x14 \x01(\v2\x19.kild.container.v1.NestedR\x06nested\x12S\n" +
+	"\fenv_defaults\x18\x15 \x03(\v20.kild.container.v1.WorkloadSpec.EnvDefaultsEntryR\venvDefaults\x12)\n" +
 	"\x02vm\x18\x12 \x01(\v2\x19.kild.container.v1.VmSpecR\x02vm\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -7337,6 +7351,9 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n" +
+	"\x10EnvDefaultsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbd\x01\n" +
 	"\x06VmSpec\x12\x14\n" +
@@ -7782,7 +7799,7 @@ func file_kild_container_v1_container_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_container_v1_container_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
-var file_kild_container_v1_container_proto_msgTypes = make([]protoimpl.MessageInfo, 101)
+var file_kild_container_v1_container_proto_msgTypes = make([]protoimpl.MessageInfo, 102)
 var file_kild_container_v1_container_proto_goTypes = []any{
 	(Isolation)(0),                   // 0: kild.container.v1.Isolation
 	(Checkpoint)(0),                  // 1: kild.container.v1.Checkpoint
@@ -7893,16 +7910,17 @@ var file_kild_container_v1_container_proto_goTypes = []any{
 	nil,                              // 106: kild.container.v1.WorkloadSpec.EnvEntry
 	nil,                              // 107: kild.container.v1.WorkloadSpec.RuntimeHintsEntry
 	nil,                              // 108: kild.container.v1.WorkloadSpec.LabelsEntry
-	nil,                              // 109: kild.container.v1.ListRequest.LabelsEntry
-	nil,                              // 110: kild.container.v1.ExecStart.EnvEntry
-	nil,                              // 111: kild.container.v1.ImportVmStart.LabelsEntry
-	(*v1.Diagnostics)(nil),           // 112: kild.component.v1.Diagnostics
-	(*v11.FilesRequest)(nil),         // 113: kild.files.v1.FilesRequest
-	(*v11.ReadFileRequest)(nil),      // 114: kild.files.v1.ReadFileRequest
-	(*v11.WriteFileRequest)(nil),     // 115: kild.files.v1.WriteFileRequest
-	(*v11.FilesResponse)(nil),        // 116: kild.files.v1.FilesResponse
-	(*v11.ReadFileResponse)(nil),     // 117: kild.files.v1.ReadFileResponse
-	(*v11.WriteFileResponse)(nil),    // 118: kild.files.v1.WriteFileResponse
+	nil,                              // 109: kild.container.v1.WorkloadSpec.EnvDefaultsEntry
+	nil,                              // 110: kild.container.v1.ListRequest.LabelsEntry
+	nil,                              // 111: kild.container.v1.ExecStart.EnvEntry
+	nil,                              // 112: kild.container.v1.ImportVmStart.LabelsEntry
+	(*v1.Diagnostics)(nil),           // 113: kild.component.v1.Diagnostics
+	(*v11.FilesRequest)(nil),         // 114: kild.files.v1.FilesRequest
+	(*v11.ReadFileRequest)(nil),      // 115: kild.files.v1.ReadFileRequest
+	(*v11.WriteFileRequest)(nil),     // 116: kild.files.v1.WriteFileRequest
+	(*v11.FilesResponse)(nil),        // 117: kild.files.v1.FilesResponse
+	(*v11.ReadFileResponse)(nil),     // 118: kild.files.v1.ReadFileResponse
+	(*v11.WriteFileResponse)(nil),    // 119: kild.files.v1.WriteFileResponse
 }
 var file_kild_container_v1_container_proto_depIdxs = []int32{
 	0,   // 0: kild.container.v1.Capabilities.isolation:type_name -> kild.container.v1.Isolation
@@ -7937,117 +7955,118 @@ var file_kild_container_v1_container_proto_depIdxs = []int32{
 	28,  // 29: kild.container.v1.WorkloadSpec.network:type_name -> kild.container.v1.NetworkJoin
 	39,  // 30: kild.container.v1.WorkloadSpec.snapshot:type_name -> kild.container.v1.SnapshotUse
 	38,  // 31: kild.container.v1.WorkloadSpec.nested:type_name -> kild.container.v1.Nested
-	34,  // 32: kild.container.v1.WorkloadSpec.vm:type_name -> kild.container.v1.VmSpec
-	36,  // 33: kild.container.v1.VmStatus.cloud_init:type_name -> kild.container.v1.VmCloudInit
-	37,  // 34: kild.container.v1.VmStatus.snapshots:type_name -> kild.container.v1.VmSnapshot
-	5,   // 35: kild.container.v1.VmStatus.stop_reason:type_name -> kild.container.v1.VmStopReason
-	6,   // 36: kild.container.v1.StartInfo.source:type_name -> kild.container.v1.StartSource
-	7,   // 37: kild.container.v1.Workload.state:type_name -> kild.container.v1.WorkloadState
-	8,   // 38: kild.container.v1.Workload.health:type_name -> kild.container.v1.Health
-	33,  // 39: kild.container.v1.Workload.spec:type_name -> kild.container.v1.WorkloadSpec
-	42,  // 40: kild.container.v1.Workload.pull:type_name -> kild.container.v1.ImagePull
-	40,  // 41: kild.container.v1.Workload.start:type_name -> kild.container.v1.StartInfo
-	35,  // 42: kild.container.v1.Workload.vm:type_name -> kild.container.v1.VmStatus
-	43,  // 43: kild.container.v1.ImagePull.layers:type_name -> kild.container.v1.PullLayer
-	33,  // 44: kild.container.v1.ValidateRequest.spec:type_name -> kild.container.v1.WorkloadSpec
-	44,  // 45: kild.container.v1.ValidateRequest.image_auth:type_name -> kild.container.v1.ImageAuth
-	112, // 46: kild.container.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
-	33,  // 47: kild.container.v1.ApplyRequest.spec:type_name -> kild.container.v1.WorkloadSpec
-	44,  // 48: kild.container.v1.ApplyRequest.image_auth:type_name -> kild.container.v1.ImageAuth
-	41,  // 49: kild.container.v1.ApplyResponse.workload:type_name -> kild.container.v1.Workload
-	9,   // 50: kild.container.v1.WatchResponse.type:type_name -> kild.container.v1.EventType
-	41,  // 51: kild.container.v1.WatchResponse.workload:type_name -> kild.container.v1.Workload
-	41,  // 52: kild.container.v1.StopResponse.workload:type_name -> kild.container.v1.Workload
-	41,  // 53: kild.container.v1.PauseResponse.workload:type_name -> kild.container.v1.Workload
-	41,  // 54: kild.container.v1.UnpauseResponse.workload:type_name -> kild.container.v1.Workload
-	25,  // 55: kild.container.v1.UpdateRequest.resources:type_name -> kild.container.v1.Resources
-	24,  // 56: kild.container.v1.UpdateRequest.files:type_name -> kild.container.v1.FileMount
-	41,  // 57: kild.container.v1.UpdateResponse.workload:type_name -> kild.container.v1.Workload
-	109, // 58: kild.container.v1.ListRequest.labels:type_name -> kild.container.v1.ListRequest.LabelsEntry
-	41,  // 59: kild.container.v1.ListResponse.workloads:type_name -> kild.container.v1.Workload
-	41,  // 60: kild.container.v1.RecoverResponse.workloads:type_name -> kild.container.v1.Workload
-	110, // 61: kild.container.v1.ExecStart.env:type_name -> kild.container.v1.ExecStart.EnvEntry
-	69,  // 62: kild.container.v1.ExecRequest.start:type_name -> kild.container.v1.ExecStart
-	70,  // 63: kild.container.v1.ExecRequest.resize:type_name -> kild.container.v1.Resize
-	73,  // 64: kild.container.v1.PortForwardRequest.start:type_name -> kild.container.v1.PortForwardStart
-	10,  // 65: kild.container.v1.LogEntry.stream:type_name -> kild.container.v1.LogStream
-	76,  // 66: kild.container.v1.LogsResponse.entries:type_name -> kild.container.v1.LogEntry
-	81,  // 67: kild.container.v1.WorkloadStats.gpus:type_name -> kild.container.v1.GpuStats
-	80,  // 68: kild.container.v1.StatsResponse.stats:type_name -> kild.container.v1.WorkloadStats
-	1,   // 69: kild.container.v1.CheckpointInfo.kind:type_name -> kild.container.v1.Checkpoint
-	83,  // 70: kild.container.v1.CheckpointResponse.checkpoint:type_name -> kild.container.v1.CheckpointInfo
-	41,  // 71: kild.container.v1.CheckpointResponse.workload:type_name -> kild.container.v1.Workload
-	41,  // 72: kild.container.v1.RestoreResponse.workload:type_name -> kild.container.v1.Workload
-	91,  // 73: kild.container.v1.TendTemplatesRequest.templates:type_name -> kild.container.v1.TemplateWish
-	93,  // 74: kild.container.v1.TendTemplatesResponse.templates:type_name -> kild.container.v1.TemplateState
-	96,  // 75: kild.container.v1.ListVmImagesResponse.images:type_name -> kild.container.v1.VmImage
-	101, // 76: kild.container.v1.ExportVmResponse.archive:type_name -> kild.container.v1.VmArchive
-	103, // 77: kild.container.v1.ImportVmRequest.start:type_name -> kild.container.v1.ImportVmStart
-	111, // 78: kild.container.v1.ImportVmStart.labels:type_name -> kild.container.v1.ImportVmStart.LabelsEntry
-	41,  // 79: kild.container.v1.ImportVmResponse.workload:type_name -> kild.container.v1.Workload
-	16,  // 80: kild.container.v1.ContainerService.GetCapabilities:input_type -> kild.container.v1.GetCapabilitiesRequest
-	18,  // 81: kild.container.v1.ContainerService.Fingerprint:input_type -> kild.container.v1.FingerprintRequest
-	45,  // 82: kild.container.v1.ContainerService.Validate:input_type -> kild.container.v1.ValidateRequest
-	47,  // 83: kild.container.v1.ContainerService.Apply:input_type -> kild.container.v1.ApplyRequest
-	49,  // 84: kild.container.v1.ContainerService.Watch:input_type -> kild.container.v1.WatchRequest
-	51,  // 85: kild.container.v1.ContainerService.Stop:input_type -> kild.container.v1.StopRequest
-	53,  // 86: kild.container.v1.ContainerService.Signal:input_type -> kild.container.v1.SignalRequest
-	55,  // 87: kild.container.v1.ContainerService.Pause:input_type -> kild.container.v1.PauseRequest
-	57,  // 88: kild.container.v1.ContainerService.Unpause:input_type -> kild.container.v1.UnpauseRequest
-	59,  // 89: kild.container.v1.ContainerService.Delete:input_type -> kild.container.v1.DeleteRequest
-	61,  // 90: kild.container.v1.ContainerService.Update:input_type -> kild.container.v1.UpdateRequest
-	63,  // 91: kild.container.v1.ContainerService.Reclaim:input_type -> kild.container.v1.ReclaimRequest
-	65,  // 92: kild.container.v1.ContainerService.List:input_type -> kild.container.v1.ListRequest
-	67,  // 93: kild.container.v1.ContainerService.Recover:input_type -> kild.container.v1.RecoverRequest
-	71,  // 94: kild.container.v1.ContainerService.Exec:input_type -> kild.container.v1.ExecRequest
-	77,  // 95: kild.container.v1.ContainerService.Logs:input_type -> kild.container.v1.LogsRequest
-	79,  // 96: kild.container.v1.ContainerService.Stats:input_type -> kild.container.v1.StatsRequest
-	113, // 97: kild.container.v1.ContainerService.Files:input_type -> kild.files.v1.FilesRequest
-	114, // 98: kild.container.v1.ContainerService.ReadFile:input_type -> kild.files.v1.ReadFileRequest
-	115, // 99: kild.container.v1.ContainerService.WriteFile:input_type -> kild.files.v1.WriteFileRequest
-	74,  // 100: kild.container.v1.ContainerService.PortForward:input_type -> kild.container.v1.PortForwardRequest
-	84,  // 101: kild.container.v1.ContainerService.Checkpoint:input_type -> kild.container.v1.CheckpointRequest
-	86,  // 102: kild.container.v1.ContainerService.Restore:input_type -> kild.container.v1.RestoreRequest
-	88,  // 103: kild.container.v1.ContainerService.DeleteCheckpoint:input_type -> kild.container.v1.DeleteCheckpointRequest
-	90,  // 104: kild.container.v1.ContainerService.TendTemplates:input_type -> kild.container.v1.TendTemplatesRequest
-	94,  // 105: kild.container.v1.ContainerService.ListVmImages:input_type -> kild.container.v1.ListVmImagesRequest
-	99,  // 106: kild.container.v1.ContainerService.ExportVm:input_type -> kild.container.v1.ExportVmRequest
-	102, // 107: kild.container.v1.ContainerService.ImportVm:input_type -> kild.container.v1.ImportVmRequest
-	97,  // 108: kild.container.v1.ContainerService.VmScreenshot:input_type -> kild.container.v1.VmScreenshotRequest
-	17,  // 109: kild.container.v1.ContainerService.GetCapabilities:output_type -> kild.container.v1.GetCapabilitiesResponse
-	19,  // 110: kild.container.v1.ContainerService.Fingerprint:output_type -> kild.container.v1.FingerprintResponse
-	46,  // 111: kild.container.v1.ContainerService.Validate:output_type -> kild.container.v1.ValidateResponse
-	48,  // 112: kild.container.v1.ContainerService.Apply:output_type -> kild.container.v1.ApplyResponse
-	50,  // 113: kild.container.v1.ContainerService.Watch:output_type -> kild.container.v1.WatchResponse
-	52,  // 114: kild.container.v1.ContainerService.Stop:output_type -> kild.container.v1.StopResponse
-	54,  // 115: kild.container.v1.ContainerService.Signal:output_type -> kild.container.v1.SignalResponse
-	56,  // 116: kild.container.v1.ContainerService.Pause:output_type -> kild.container.v1.PauseResponse
-	58,  // 117: kild.container.v1.ContainerService.Unpause:output_type -> kild.container.v1.UnpauseResponse
-	60,  // 118: kild.container.v1.ContainerService.Delete:output_type -> kild.container.v1.DeleteResponse
-	62,  // 119: kild.container.v1.ContainerService.Update:output_type -> kild.container.v1.UpdateResponse
-	64,  // 120: kild.container.v1.ContainerService.Reclaim:output_type -> kild.container.v1.ReclaimResponse
-	66,  // 121: kild.container.v1.ContainerService.List:output_type -> kild.container.v1.ListResponse
-	68,  // 122: kild.container.v1.ContainerService.Recover:output_type -> kild.container.v1.RecoverResponse
-	72,  // 123: kild.container.v1.ContainerService.Exec:output_type -> kild.container.v1.ExecResponse
-	78,  // 124: kild.container.v1.ContainerService.Logs:output_type -> kild.container.v1.LogsResponse
-	82,  // 125: kild.container.v1.ContainerService.Stats:output_type -> kild.container.v1.StatsResponse
-	116, // 126: kild.container.v1.ContainerService.Files:output_type -> kild.files.v1.FilesResponse
-	117, // 127: kild.container.v1.ContainerService.ReadFile:output_type -> kild.files.v1.ReadFileResponse
-	118, // 128: kild.container.v1.ContainerService.WriteFile:output_type -> kild.files.v1.WriteFileResponse
-	75,  // 129: kild.container.v1.ContainerService.PortForward:output_type -> kild.container.v1.PortForwardResponse
-	85,  // 130: kild.container.v1.ContainerService.Checkpoint:output_type -> kild.container.v1.CheckpointResponse
-	87,  // 131: kild.container.v1.ContainerService.Restore:output_type -> kild.container.v1.RestoreResponse
-	89,  // 132: kild.container.v1.ContainerService.DeleteCheckpoint:output_type -> kild.container.v1.DeleteCheckpointResponse
-	92,  // 133: kild.container.v1.ContainerService.TendTemplates:output_type -> kild.container.v1.TendTemplatesResponse
-	95,  // 134: kild.container.v1.ContainerService.ListVmImages:output_type -> kild.container.v1.ListVmImagesResponse
-	100, // 135: kild.container.v1.ContainerService.ExportVm:output_type -> kild.container.v1.ExportVmResponse
-	104, // 136: kild.container.v1.ContainerService.ImportVm:output_type -> kild.container.v1.ImportVmResponse
-	98,  // 137: kild.container.v1.ContainerService.VmScreenshot:output_type -> kild.container.v1.VmScreenshotResponse
-	109, // [109:138] is the sub-list for method output_type
-	80,  // [80:109] is the sub-list for method input_type
-	80,  // [80:80] is the sub-list for extension type_name
-	80,  // [80:80] is the sub-list for extension extendee
-	0,   // [0:80] is the sub-list for field type_name
+	109, // 32: kild.container.v1.WorkloadSpec.env_defaults:type_name -> kild.container.v1.WorkloadSpec.EnvDefaultsEntry
+	34,  // 33: kild.container.v1.WorkloadSpec.vm:type_name -> kild.container.v1.VmSpec
+	36,  // 34: kild.container.v1.VmStatus.cloud_init:type_name -> kild.container.v1.VmCloudInit
+	37,  // 35: kild.container.v1.VmStatus.snapshots:type_name -> kild.container.v1.VmSnapshot
+	5,   // 36: kild.container.v1.VmStatus.stop_reason:type_name -> kild.container.v1.VmStopReason
+	6,   // 37: kild.container.v1.StartInfo.source:type_name -> kild.container.v1.StartSource
+	7,   // 38: kild.container.v1.Workload.state:type_name -> kild.container.v1.WorkloadState
+	8,   // 39: kild.container.v1.Workload.health:type_name -> kild.container.v1.Health
+	33,  // 40: kild.container.v1.Workload.spec:type_name -> kild.container.v1.WorkloadSpec
+	42,  // 41: kild.container.v1.Workload.pull:type_name -> kild.container.v1.ImagePull
+	40,  // 42: kild.container.v1.Workload.start:type_name -> kild.container.v1.StartInfo
+	35,  // 43: kild.container.v1.Workload.vm:type_name -> kild.container.v1.VmStatus
+	43,  // 44: kild.container.v1.ImagePull.layers:type_name -> kild.container.v1.PullLayer
+	33,  // 45: kild.container.v1.ValidateRequest.spec:type_name -> kild.container.v1.WorkloadSpec
+	44,  // 46: kild.container.v1.ValidateRequest.image_auth:type_name -> kild.container.v1.ImageAuth
+	113, // 47: kild.container.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	33,  // 48: kild.container.v1.ApplyRequest.spec:type_name -> kild.container.v1.WorkloadSpec
+	44,  // 49: kild.container.v1.ApplyRequest.image_auth:type_name -> kild.container.v1.ImageAuth
+	41,  // 50: kild.container.v1.ApplyResponse.workload:type_name -> kild.container.v1.Workload
+	9,   // 51: kild.container.v1.WatchResponse.type:type_name -> kild.container.v1.EventType
+	41,  // 52: kild.container.v1.WatchResponse.workload:type_name -> kild.container.v1.Workload
+	41,  // 53: kild.container.v1.StopResponse.workload:type_name -> kild.container.v1.Workload
+	41,  // 54: kild.container.v1.PauseResponse.workload:type_name -> kild.container.v1.Workload
+	41,  // 55: kild.container.v1.UnpauseResponse.workload:type_name -> kild.container.v1.Workload
+	25,  // 56: kild.container.v1.UpdateRequest.resources:type_name -> kild.container.v1.Resources
+	24,  // 57: kild.container.v1.UpdateRequest.files:type_name -> kild.container.v1.FileMount
+	41,  // 58: kild.container.v1.UpdateResponse.workload:type_name -> kild.container.v1.Workload
+	110, // 59: kild.container.v1.ListRequest.labels:type_name -> kild.container.v1.ListRequest.LabelsEntry
+	41,  // 60: kild.container.v1.ListResponse.workloads:type_name -> kild.container.v1.Workload
+	41,  // 61: kild.container.v1.RecoverResponse.workloads:type_name -> kild.container.v1.Workload
+	111, // 62: kild.container.v1.ExecStart.env:type_name -> kild.container.v1.ExecStart.EnvEntry
+	69,  // 63: kild.container.v1.ExecRequest.start:type_name -> kild.container.v1.ExecStart
+	70,  // 64: kild.container.v1.ExecRequest.resize:type_name -> kild.container.v1.Resize
+	73,  // 65: kild.container.v1.PortForwardRequest.start:type_name -> kild.container.v1.PortForwardStart
+	10,  // 66: kild.container.v1.LogEntry.stream:type_name -> kild.container.v1.LogStream
+	76,  // 67: kild.container.v1.LogsResponse.entries:type_name -> kild.container.v1.LogEntry
+	81,  // 68: kild.container.v1.WorkloadStats.gpus:type_name -> kild.container.v1.GpuStats
+	80,  // 69: kild.container.v1.StatsResponse.stats:type_name -> kild.container.v1.WorkloadStats
+	1,   // 70: kild.container.v1.CheckpointInfo.kind:type_name -> kild.container.v1.Checkpoint
+	83,  // 71: kild.container.v1.CheckpointResponse.checkpoint:type_name -> kild.container.v1.CheckpointInfo
+	41,  // 72: kild.container.v1.CheckpointResponse.workload:type_name -> kild.container.v1.Workload
+	41,  // 73: kild.container.v1.RestoreResponse.workload:type_name -> kild.container.v1.Workload
+	91,  // 74: kild.container.v1.TendTemplatesRequest.templates:type_name -> kild.container.v1.TemplateWish
+	93,  // 75: kild.container.v1.TendTemplatesResponse.templates:type_name -> kild.container.v1.TemplateState
+	96,  // 76: kild.container.v1.ListVmImagesResponse.images:type_name -> kild.container.v1.VmImage
+	101, // 77: kild.container.v1.ExportVmResponse.archive:type_name -> kild.container.v1.VmArchive
+	103, // 78: kild.container.v1.ImportVmRequest.start:type_name -> kild.container.v1.ImportVmStart
+	112, // 79: kild.container.v1.ImportVmStart.labels:type_name -> kild.container.v1.ImportVmStart.LabelsEntry
+	41,  // 80: kild.container.v1.ImportVmResponse.workload:type_name -> kild.container.v1.Workload
+	16,  // 81: kild.container.v1.ContainerService.GetCapabilities:input_type -> kild.container.v1.GetCapabilitiesRequest
+	18,  // 82: kild.container.v1.ContainerService.Fingerprint:input_type -> kild.container.v1.FingerprintRequest
+	45,  // 83: kild.container.v1.ContainerService.Validate:input_type -> kild.container.v1.ValidateRequest
+	47,  // 84: kild.container.v1.ContainerService.Apply:input_type -> kild.container.v1.ApplyRequest
+	49,  // 85: kild.container.v1.ContainerService.Watch:input_type -> kild.container.v1.WatchRequest
+	51,  // 86: kild.container.v1.ContainerService.Stop:input_type -> kild.container.v1.StopRequest
+	53,  // 87: kild.container.v1.ContainerService.Signal:input_type -> kild.container.v1.SignalRequest
+	55,  // 88: kild.container.v1.ContainerService.Pause:input_type -> kild.container.v1.PauseRequest
+	57,  // 89: kild.container.v1.ContainerService.Unpause:input_type -> kild.container.v1.UnpauseRequest
+	59,  // 90: kild.container.v1.ContainerService.Delete:input_type -> kild.container.v1.DeleteRequest
+	61,  // 91: kild.container.v1.ContainerService.Update:input_type -> kild.container.v1.UpdateRequest
+	63,  // 92: kild.container.v1.ContainerService.Reclaim:input_type -> kild.container.v1.ReclaimRequest
+	65,  // 93: kild.container.v1.ContainerService.List:input_type -> kild.container.v1.ListRequest
+	67,  // 94: kild.container.v1.ContainerService.Recover:input_type -> kild.container.v1.RecoverRequest
+	71,  // 95: kild.container.v1.ContainerService.Exec:input_type -> kild.container.v1.ExecRequest
+	77,  // 96: kild.container.v1.ContainerService.Logs:input_type -> kild.container.v1.LogsRequest
+	79,  // 97: kild.container.v1.ContainerService.Stats:input_type -> kild.container.v1.StatsRequest
+	114, // 98: kild.container.v1.ContainerService.Files:input_type -> kild.files.v1.FilesRequest
+	115, // 99: kild.container.v1.ContainerService.ReadFile:input_type -> kild.files.v1.ReadFileRequest
+	116, // 100: kild.container.v1.ContainerService.WriteFile:input_type -> kild.files.v1.WriteFileRequest
+	74,  // 101: kild.container.v1.ContainerService.PortForward:input_type -> kild.container.v1.PortForwardRequest
+	84,  // 102: kild.container.v1.ContainerService.Checkpoint:input_type -> kild.container.v1.CheckpointRequest
+	86,  // 103: kild.container.v1.ContainerService.Restore:input_type -> kild.container.v1.RestoreRequest
+	88,  // 104: kild.container.v1.ContainerService.DeleteCheckpoint:input_type -> kild.container.v1.DeleteCheckpointRequest
+	90,  // 105: kild.container.v1.ContainerService.TendTemplates:input_type -> kild.container.v1.TendTemplatesRequest
+	94,  // 106: kild.container.v1.ContainerService.ListVmImages:input_type -> kild.container.v1.ListVmImagesRequest
+	99,  // 107: kild.container.v1.ContainerService.ExportVm:input_type -> kild.container.v1.ExportVmRequest
+	102, // 108: kild.container.v1.ContainerService.ImportVm:input_type -> kild.container.v1.ImportVmRequest
+	97,  // 109: kild.container.v1.ContainerService.VmScreenshot:input_type -> kild.container.v1.VmScreenshotRequest
+	17,  // 110: kild.container.v1.ContainerService.GetCapabilities:output_type -> kild.container.v1.GetCapabilitiesResponse
+	19,  // 111: kild.container.v1.ContainerService.Fingerprint:output_type -> kild.container.v1.FingerprintResponse
+	46,  // 112: kild.container.v1.ContainerService.Validate:output_type -> kild.container.v1.ValidateResponse
+	48,  // 113: kild.container.v1.ContainerService.Apply:output_type -> kild.container.v1.ApplyResponse
+	50,  // 114: kild.container.v1.ContainerService.Watch:output_type -> kild.container.v1.WatchResponse
+	52,  // 115: kild.container.v1.ContainerService.Stop:output_type -> kild.container.v1.StopResponse
+	54,  // 116: kild.container.v1.ContainerService.Signal:output_type -> kild.container.v1.SignalResponse
+	56,  // 117: kild.container.v1.ContainerService.Pause:output_type -> kild.container.v1.PauseResponse
+	58,  // 118: kild.container.v1.ContainerService.Unpause:output_type -> kild.container.v1.UnpauseResponse
+	60,  // 119: kild.container.v1.ContainerService.Delete:output_type -> kild.container.v1.DeleteResponse
+	62,  // 120: kild.container.v1.ContainerService.Update:output_type -> kild.container.v1.UpdateResponse
+	64,  // 121: kild.container.v1.ContainerService.Reclaim:output_type -> kild.container.v1.ReclaimResponse
+	66,  // 122: kild.container.v1.ContainerService.List:output_type -> kild.container.v1.ListResponse
+	68,  // 123: kild.container.v1.ContainerService.Recover:output_type -> kild.container.v1.RecoverResponse
+	72,  // 124: kild.container.v1.ContainerService.Exec:output_type -> kild.container.v1.ExecResponse
+	78,  // 125: kild.container.v1.ContainerService.Logs:output_type -> kild.container.v1.LogsResponse
+	82,  // 126: kild.container.v1.ContainerService.Stats:output_type -> kild.container.v1.StatsResponse
+	117, // 127: kild.container.v1.ContainerService.Files:output_type -> kild.files.v1.FilesResponse
+	118, // 128: kild.container.v1.ContainerService.ReadFile:output_type -> kild.files.v1.ReadFileResponse
+	119, // 129: kild.container.v1.ContainerService.WriteFile:output_type -> kild.files.v1.WriteFileResponse
+	75,  // 130: kild.container.v1.ContainerService.PortForward:output_type -> kild.container.v1.PortForwardResponse
+	85,  // 131: kild.container.v1.ContainerService.Checkpoint:output_type -> kild.container.v1.CheckpointResponse
+	87,  // 132: kild.container.v1.ContainerService.Restore:output_type -> kild.container.v1.RestoreResponse
+	89,  // 133: kild.container.v1.ContainerService.DeleteCheckpoint:output_type -> kild.container.v1.DeleteCheckpointResponse
+	92,  // 134: kild.container.v1.ContainerService.TendTemplates:output_type -> kild.container.v1.TendTemplatesResponse
+	95,  // 135: kild.container.v1.ContainerService.ListVmImages:output_type -> kild.container.v1.ListVmImagesResponse
+	100, // 136: kild.container.v1.ContainerService.ExportVm:output_type -> kild.container.v1.ExportVmResponse
+	104, // 137: kild.container.v1.ContainerService.ImportVm:output_type -> kild.container.v1.ImportVmResponse
+	98,  // 138: kild.container.v1.ContainerService.VmScreenshot:output_type -> kild.container.v1.VmScreenshotResponse
+	110, // [110:139] is the sub-list for method output_type
+	81,  // [81:110] is the sub-list for method input_type
+	81,  // [81:81] is the sub-list for extension type_name
+	81,  // [81:81] is the sub-list for extension extendee
+	0,   // [0:81] is the sub-list for field type_name
 }
 
 func init() { file_kild_container_v1_container_proto_init() }
@@ -8095,7 +8114,7 @@ func file_kild_container_v1_container_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_container_v1_container_proto_rawDesc), len(file_kild_container_v1_container_proto_rawDesc)),
 			NumEnums:      11,
-			NumMessages:   101,
+			NumMessages:   102,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

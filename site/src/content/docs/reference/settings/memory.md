@@ -526,6 +526,21 @@ How long the host must be short instead of memory.pressure.sustain when its memo
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRESSURE_SUSTAIN_FAST` |
 
+### `memory.priority.critical.available_percent`
+
+**Told to unlimited services: critical** · _advanced_
+
+A critical service without a memory limit is told that it can count on this share of what the machine has free (KILD_MEMORY_AVAILABLE, and GOMEMLIMIT for Go). It is advice: nothing is killed for using more. 0: it is told nothing.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `75` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRIORITY_CRITICAL_AVAILABLE_PERCENT` |
+
 ### `memory.priority.critical.oom_score_adj`
 
 **Kill priority: critical** · _advanced_
@@ -584,6 +599,21 @@ The memory priority of services that don't set their own. Set it per environment
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_MEMORY_PRIORITY_DEFAULT` |
 
+### `memory.priority.low.available_percent`
+
+**Told to unlimited services: low** · _advanced_
+
+The same for a low-priority service.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `25` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRIORITY_LOW_AVAILABLE_PERCENT` |
+
 ### `memory.priority.low.oom_score_adj`
 
 **Kill priority: low** · _advanced_
@@ -627,6 +657,21 @@ How much of a low-priority service's memory limit may be in swap. Databases too.
 | Range | 0 – 100 |
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRIORITY_LOW_SWAP_PERCENT` |
+
+### `memory.priority.normal.available_percent`
+
+**Told to unlimited services: normal** · _advanced_
+
+The same for a normal service.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PRIORITY_NORMAL_AVAILABLE_PERCENT` |
 
 ### `memory.priority.normal.oom_score_adj`
 
@@ -847,11 +892,26 @@ oom_score_adj of the Kild server: the kernel kills it last. Lowering it needs ro
 | Scopes | instance |
 | Environment | `KILD_MEMORY_RESERVE_KILD_OOM_SCORE_ADJ` |
 
+### `memory.runtime.available_min`
+
+**Told to unlimited services: at least** · _advanced_
+
+With less than this to count on, or less than twice what the service has used before, it is told nothing, since that would only slow it down.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `268435456` |
+| Unit | bytes |
+| Range | 0 – 68719476736 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_RUNTIME_AVAILABLE_MIN` |
+
 ### `memory.runtime.dotnet_percent`
 
 **.NET heap share** · _advanced_
 
-With Size runtimes to the limit, DOTNET_GCHeapHardLimit is this share of the memory limit.
+With Size runtimes to the limit and an OOM kill threshold, DOTNET_GCHeapHardLimit is this share of the memory limit. Without the threshold .NET takes 75% by itself.
 
 | | |
 |---|---|
@@ -866,7 +926,7 @@ With Size runtimes to the limit, DOTNET_GCHeapHardLimit is this share of the mem
 
 **GOMEMLIMIT share** · _advanced_
 
-With Size runtimes to the limit, GOMEMLIMIT is this share of the memory limit (headroom for non-heap memory, as the Go GC guide advises).
+With Size runtimes to the limit, GOMEMLIMIT is this share of the memory limit, or of what an unlimited service can count on. The rest is for memory that Go does not manage.
 
 | | |
 |---|---|
@@ -877,11 +937,41 @@ With Size runtimes to the limit, GOMEMLIMIT is this share of the memory limit (h
 | Scopes | instance |
 | Environment | `KILD_MEMORY_RUNTIME_GO_PERCENT` |
 
+### `memory.runtime.java_percent`
+
+**Java heap share** · _advanced_
+
+With Size runtimes to the limit, the largest Java heap (-XX:MaxRAMPercentage) is this share of the memory limit. Java's own default is 25. An -Xmx in the command wins.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Unit | % |
+| Range | 5 – 95 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_RUNTIME_JAVA_PERCENT` |
+
+### `memory.runtime.node_beside`
+
+**Node.js: room beside the heap** · _advanced_
+
+This much of the memory limit is left for code, buffers and stacks, but never more than half of it. With an OOM kill threshold there is room above the limit, and this does not count.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `134217728` |
+| Unit | bytes |
+| Range | 0 – 4294967296 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_RUNTIME_NODE_BESIDE` |
+
 ### `memory.runtime.node_percent`
 
 **Node.js heap share** · _advanced_
 
-With Size runtimes to the limit, --max-old-space-size is this share of the memory limit.
+With Size runtimes to the limit, --max-old-space-size is this share of the memory limit. On small services memory.runtime.node_beside counts first.
 
 | | |
 |---|---|
@@ -937,6 +1027,21 @@ The same for a hard disk, a memory card or a network disk. Compressed memory (zr
 | Scopes | instance |
 | Environment | `KILD_MEMORY_SWAP_DISCOUNT_SLOW` |
 
+### `memory.swap.keep_free`
+
+**Disk kept free by the swap file** · _advanced_
+
+A swap file that Kild makes leaves at least this much on its disk, so that images, builds and backups still have room.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5368709120` |
+| Unit | bytes |
+| Range | 0 – 1125899906842624 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_KEEP_FREE` |
+
 ### `memory.swap.keep_percent`
 
 **Swap kept for the system** · _advanced_
@@ -980,6 +1085,36 @@ A small service on a large machine gets at least this much, if its priority give
 | Range | 0 – 68719476736 |
 | Scopes | instance |
 | Environment | `KILD_MEMORY_SWAP_MIN_SHARE` |
+
+### `memory.swap.needs_percent`
+
+**A service needs its swap from** · _advanced_
+
+When what a service has in memory and in swap together is more than this share of its memory limit, Kild does not take the swap file away, since the kernel would kill it. The rest is for memory that the kernel holds for it and that nobody counts.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `95` |
+| Unit | % |
+| Range | 50 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_NEEDS_PERCENT` |
+
+### `memory.swap.remove_spare_percent`
+
+**Memory kept free when swap goes** · _advanced_
+
+When Kild's swap file is taken away, what is in it goes back into memory. This share of the machine's memory has to stay available all the while, or the file stays.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Unit | % |
+| Range | 1 – 90 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_SWAP_REMOVE_SPARE_PERCENT` |
 
 ### `memory.swap.server`
 

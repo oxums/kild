@@ -1445,7 +1445,7 @@
       },
       {
         "text": "Stop or put to sleep services you don't need, lower their memory limits, or add swap",
-        "command": "sudo fallocate -l 2G /swapfile \u0026\u0026 sudo chmod 600 /swapfile \u0026\u0026 sudo mkswap /swapfile \u0026\u0026 sudo swapon /swapfile",
+        "command": "sudo fallocate -l 2G /swapfile \u0026\u0026 sudo chmod 600 /swapfile \u0026\u0026 sudo mkswap /swapfile \u0026\u0026 sudo swapon /swapfile \u0026\u0026 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab",
         "manual": "it changes how the machine is set up"
       }
     ],

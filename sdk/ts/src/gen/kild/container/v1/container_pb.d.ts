@@ -1126,6 +1126,16 @@ export declare type WorkloadSpec = Message<"kild.container.v1.WorkloadSpec"> & {
   nested?: Nested | undefined;
 
   /**
+   * Variables with advice for the program that starts, such as GOMEMLIMIT (D419).
+   * Each is set only where neither env nor the image sets it, so a backend that
+   * does not know the image's variables leaves them all out. Other values do not
+   * make it another workload: one that runs stays.
+   *
+   * @generated from field: map<string, string> env_defaults = 21;
+   */
+  envDefaults: { [key: string]: string };
+
+  /**
    * A virtual machine with a disk of its own (capabilities.vm). Image, process,
    * env, files, mounts and health are empty then.
    *

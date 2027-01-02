@@ -32,6 +32,7 @@ func (e *apiWorkflowError) String() string {
 type apiWorkflowRun struct {
 	ID, EnvironmentID, ServiceID, ServiceName, Workflow string
 	Status, Reason, Key, Event, ParentID, OriginID, Now string
+	Undo                                                string
 	Steps, StepsDone                                    int
 	NextAt, StartedAt, EndedAt                          *time.Time
 	CreatedAt                                           time.Time
@@ -58,6 +59,16 @@ func (r *apiWorkflowRun) state() string {
 	out := upperFirst(r.Status)
 	if r.Queued {
 		out += stdout.dot() + "for its turn"
+	}
+	switch r.Undo {
+	case "asking":
+		out += stdout.dot() + "asks the app what it had begun, to undo it"
+	case "running":
+		out += stdout.dot() + "its steps are being undone"
+	case "done":
+		out += stdout.dot() + "its steps are undone"
+	case "partly":
+		out += stdout.dot() + "not all of its steps are undone"
 	}
 	if !r.ended() && r.Now != "" {
 		out += stdout.dot() + "at " + strconv.Quote(oneLine(r.Now, 80))
@@ -459,6 +470,12 @@ func workflowEnd(r *apiWorkflowRunView) error {
 		why := oneLine(r.Reason, 600)
 		if r.Error != nil {
 			why = oneLine(r.Error.String(), 600)
+		}
+		if r.Error != nil && r.Reason != "" {
+			why += ". Undoing it: " + oneLine(r.Reason, 600)
+		}
+		if r.Undo != "" {
+			return &cliError{What: "The run failed" + map[string]string{"done": ", and its steps are undone", "partly": ", and not all of its steps are undone"}[r.Undo], Why: why, Fix: "Once the cause is gone, or its fix is deployed, run it again from the start:", Cmd: "kild workflows rerun " + r.ID, Code: "run_failed"}
 		}
 		return &cliError{What: "The run failed", Why: why, Fix: "Once the cause is gone, or its fix is deployed, try the failed step again:", Cmd: "kild workflows retry " + r.ID, Code: "run_failed"}
 	case "cancelled":
@@ -992,10 +1009,11 @@ func init() {
 	rerun.Flags().StringVar(&from, "from", "", "the step from which it is done again (name or number); the results before it are taken over")
 
 	verbs := []*cobra.Command{list, runs, show, start, send, rerun}
+	undo := false
 	for _, v := range []struct {
 		name, short, past, ask string
 	}{
-		{"cancel", "End runs now", "cancelled", "They can't go on after that, only be run again."},
+		{"cancel", "End runs now, or with --undo once what they did is taken back", "cancelled", "They can't go on after that, only be run again."},
 		{"pause", "Hold runs: nothing more is asked of the app for them until they are resumed", "paused", ""},
 		{"resume", "Let runs go on that are paused or stopped", "resumed", ""},
 		{"retry", "Try the step that failed again, in the version that runs now; finished steps stay done", "tried again", ""},
@@ -1021,33 +1039,47 @@ func init() {
 					where = f.workflow + " in " + where
 				}
 				q["action"] = v.name
+				var with url.Values
+				ask := v.ask
+				if undo && v.name == "cancel" {
+					q["undo"], with = true, url.Values{"undo": {"true"}}
+					ask = "First their finished steps are undone, as far as the code says how. " + ask
+				}
 				n := len(args)
-				if all {
+				if !all {
+					q["ids"] = args
+				}
+				var found struct{ Count, Undo, Undoing int }
+				if all || v.name == "cancel" {
 					q["dryRun"] = true
-					var found struct{ Count int }
 					if err := s.c.do(cmd.Context(), http.MethodPost, workflowPath(p.ID, "", "/runs/bulk"), nil, q, &found); err != nil {
 						return err
 					}
-					if n = found.Count; n == 0 {
+					if n = found.Count; all && n == 0 {
 						stdout.step(v.name, gInfo, "There are no runs to "+v.name+" of "+where)
 						return nil
 					}
+					n = max(n, len(args))
 					delete(q, "dryRun")
-				} else {
-					q["ids"] = args
+				}
+				if !undo && found.Undo > 0 {
+					ask = "What the steps of " + plural(found.Undo, "run") + " did stays as it is; --undo takes it back first. " + ask
+				}
+				if !undo && found.Undoing > 0 {
+					ask = "Undoing " + plural(found.Undoing, "run") + " is under way and ends where it is. " + ask
 				}
 				if all || v.ask != "" {
 					title := upperFirst(v.name) + " " + plural(n, "run")
 					if all {
 						title += " of " + where
 					}
-					if ok, err := mustConfirm(v.name, strings.TrimSpace(title+"? "+v.ask), commandLine()); err != nil || !ok {
+					if ok, err := mustConfirm(v.name, strings.TrimSpace(title+"? "+ask), commandLine()); err != nil || !ok {
 						return err
 					}
 				}
 				var raw json.RawMessage
 				if len(args) == 1 { // says why when it does not fit
-					if err := s.c.do(cmd.Context(), http.MethodPost, workflowPath(p.ID, args[0], "/"+v.name), nil, nil, &raw); err != nil {
+					if err := s.c.do(cmd.Context(), http.MethodPost, workflowPath(p.ID, args[0], "/"+v.name), with, nil, &raw); err != nil {
 						return err
 					}
 					var r apiWorkflowRunView
@@ -1072,6 +1104,9 @@ func init() {
 			}}
 		f.register(c)
 		c.Flags().BoolVar(&all, "all", false, "all runs that fit the filters; says how many and asks first")
+		if v.name == "cancel" {
+			c.Flags().BoolVar(&undo, "undo", false, "first undo what their steps have done, the last one first")
+		}
 		verbs = append(verbs, c)
 	}
 

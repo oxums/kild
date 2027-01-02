@@ -12,7 +12,7 @@
 //
 // Nothing jumps: a row has one height, new steps only join at the end, a step
 // opens only when somebody opens it, and the axis grows in round steps.
-import { ChevronRight, CornerDownRight, ScrollText, Waypoints } from "lucide-react";
+import { ChevronRight, CornerDownRight, ScrollText, Undo2, Waypoints } from "lucide-react";
 import { motion } from "motion/react";
 import { memo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { JsonTree } from "@/data/JsonTree";
@@ -28,7 +28,7 @@ import { Button } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
-import { alike, axisOf, barsOf, brief, cutsMask, errorLine, focusStep, isOver, left, oneLine, span, startedBy, stepSays, type Bar, type Scale } from "./logic";
+import { alike, axisOf, barsOf, brief, cutsMask, errorLine, focusStep, isOver, left, oneLine, span, startedBy, stepName, stepSays, type Bar, type Scale } from "./logic";
 import { stepMenu, type FlowUi } from "./menus";
 import * as ops from "./ops";
 import { StatusGlyph, StepGlyph } from "./parts";
@@ -76,6 +76,7 @@ export function Timeline({ r, now, ui }: { r: WorkflowRunView; now: number; ui: 
     all[all.indexOf(from) + d]?.focus();
   };
   const total = Date.parse(r.endedAt ?? new Date(now).toISOString()) - Date.parse(r.startedAt ?? r.createdAt);
+  const undone = new Map(r.timeline.filter((s) => s.undoes).map((s) => [s.undoes!, s.state]));
   const far = r.timeline.length > 12 && at;
   return (
     <section aria-label="Steps" className="flex flex-col gap-1.5">
@@ -96,7 +97,7 @@ export function Timeline({ r, now, ui }: { r: WorkflowRunView; now: number; ui: 
         <ol>
           <Ends r={r} k={0} name="Start" says={startedBy(r)} size={r.inputSize} what="input" value={r.input} open={open.has(0)} onToggle={() => toggle(0)} ui={ui} status={undefined} />
           {r.timeline.map((s) => (
-            <Row key={s.position} s={s} r={r} bars={barsOf(s, scale, now, over)} right={besides(s, now, over)} over={over} open={open.has(s.position)} onToggle={() => toggle(s.position)} ui={ui} />
+            <Row key={s.position} s={s} r={r} bars={barsOf(s, scale, now, over)} right={besides(s, now, over)} over={over} undone={undone.get(s.position)} open={open.has(s.position)} onToggle={() => toggle(s.position)} jump={jump} ui={ui} />
           ))}
           {/* A failed run already says it at the step. */}
           {over && !(r.status === "failed" && r.error?.step) && <Ends r={r} k={-1} name={r.status === "done" ? "Done" : r.status === "failed" ? "Failed" : "Cancelled"} says={r.status === "done" ? "" : r.error ? errorLine(r.error) : (r.reason ?? "")} size={r.status === "done" ? r.resultSize : 0} what="result" value={r.result} error={r.error} open={open.has(-1)} onToggle={() => toggle(-1)} ui={ui} status={r.status} />}
@@ -172,8 +173,11 @@ interface RowProps {
   bars: Bar[];
   right: string;
   over: boolean;
+  /** The state of the step that undoes this one. */
+  undone?: WorkflowStep["state"];
   open: boolean;
   onToggle(): void;
+  jump(position: number): void;
   ui: FlowUi;
 }
 /** A clock and news of other steps draw a row again only if something in it is different. Of the run it needs only what is named here. */
@@ -181,13 +185,15 @@ const sameRow = (a: RowProps, b: RowProps) =>
   a.s === b.s &&
   a.right === b.right &&
   a.over === b.over &&
+  a.undone === b.undone &&
   a.open === b.open &&
-  (["id", "status", "deploymentId", "traceId", "environmentId"] as const).every((k) => a.r[k] === b.r[k]) &&
+  (["id", "status", "deploymentId", "traceId", "environmentId", "undo"] as const).every((k) => a.r[k] === b.r[k]) &&
   a.ui.no(a.r.environmentId) === b.ui.no(b.r.environmentId) &&
   a.bars.length === b.bars.length &&
   a.bars.every((x, i) => x.from === b.bars[i]!.from && x.to === b.bars[i]!.to && x.tone === b.bars[i]!.tone);
 
-const Row = memo(function Row({ s, r, bars, right, over, open, onToggle, ui }: RowProps) {
+const Row = memo(function Row({ s, r, bars, right, over, undone, open, onToggle, jump, ui }: RowProps) {
+  const name = stepName(s.name);
   const reduce = useReduce();
   const spring = useSpring("bouncy");
   const state = s.busy ? "running" : over && s.state === "open" ? "not finished" : s.state;
@@ -197,16 +203,22 @@ const Row = memo(function Row({ s, r, bars, right, over, open, onToggle, ui }: R
         type="button"
         data-step={s.position}
         aria-expanded={open}
-        aria-label={`${s.name}, ${state}${right ? `, ${right}` : ""}${s.attempt ? `, ${s.attempt} failed ${s.attempt === 1 ? "try" : "tries"}` : ""}`}
+        aria-label={`${name}, ${state}${undone === "done" ? ", undone" : ""}${right ? `, ${right}` : ""}${s.attempt ? `, ${s.attempt} failed ${s.attempt === 1 ? "try" : "tries"}` : ""}`}
         onClick={onToggle}
-        onContextMenu={(e) => openContextMenu(e, () => stepMenu(r, s, ui, onToggle, open))}
+        onContextMenu={(e) => openContextMenu(e, () => stepMenu(r, s, ui, onToggle, open, jump))}
         className={cn(rowClass, GRID, "h-11 @lg:h-8")}
       >
         <StepGlyph s={s} over={over} />
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className={cn("min-w-0 truncate", s.state === "skipped" || s.takenOver ? "text-fg-muted" : "text-fg")} title={s.name}>
-            {oneLine(s.name, 120)}
+          {s.undoes && <Undo2 size={12} aria-hidden className="shrink-0 text-fg-subtle" />}
+          <span className={cn("min-w-0 truncate transition-colors duration-[calc(240ms*var(--k-dur,1))]", s.state === "skipped" || s.takenOver || undone === "done" ? "text-fg-muted" : "text-fg")} title={name}>
+            {oneLine(name, 120)}
           </span>
+          {undone === "done" && (
+            <span className="k-rise inline-flex">
+              <Chip>Undone</Chip>
+            </span>
+          )}
           {s.attempt > 0 && (
             <Tip content={`${s.attempt} of ${s.retries + 1} tries failed`}>
               <span className="inline-flex">
@@ -224,7 +236,7 @@ const Row = memo(function Row({ s, r, bars, right, over, open, onToggle, ui }: R
         <span className="tabular truncate text-right text-2xs text-fg-subtle">{right}</span>
       </button>
       <Fold open={open}>
-        <Details s={s} r={r} ui={ui} />
+        <Details s={s} r={r} jump={jump} ui={ui} />
       </Fold>
     </motion.li>
   );
@@ -232,7 +244,7 @@ const Row = memo(function Row({ s, r, bars, right, over, open, onToggle, ui }: R
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-function Details({ s, r, ui }: { s: WorkflowStep; r: WorkflowRunView; ui: FlowUi }) {
+function Details({ s, r, jump, ui }: { s: WorkflowStep; r: WorkflowRunView; jump(position: number): void; ui: FlowUi }) {
   const say =
     s.kind === "sleep"
       ? s.dueAt && `Until ${when(s.dueAt)}`
@@ -253,6 +265,11 @@ function Details({ s, r, ui }: { s: WorkflowStep; r: WorkflowRunView; ui: FlowUi
           {when(s.startedAt ?? s.askedAt)}
         </span>
         <span className="ml-auto flex items-center gap-0.5">
+          {s.undoes && (
+            <Button size="xs" variant="ghost" icon={Undo2} onClick={() => jump(s.undoes!)}>
+              Its step
+            </Button>
+          )}
           {s.runId && (
             <Button size="xs" variant="ghost" icon={CornerDownRight} onClick={() => ui.open(s.runId!)}>
               Its run

@@ -27,23 +27,24 @@ There is one path for everything. The signature covers the body and not the path
 | Field | In | |
 |---|---|---|
 | `protocol` | all | `1`. Another number: answer 400. |
-| `type` | all | `describe`, `run` or `step`, see below. |
+| `type` | all | `describe`, `run`, `step` or `undo`, see below. |
 | `validMs` | all | How far `webhook-timestamp` may be from now. |
-| `workflow` | run, step | Name of the workflow. |
-| `run` | run, step | `{ "id", "startedAt", "parent"?, "retriedAt"? }`. `retriedAt`: when somebody last tried the run again after it had failed. |
-| `event` | run, step | What started the run: `{ "name", "data", "id"?, "match"?, "queue"?, "headers"?, "at" }`. `name` is `start`, `schedule`, `queue`, `webhook` or the name of an event. The data of a schedule is `{ "cron", "at" }` with the time it was planned for. The data of a queue's message and of a webhook's call is its body, as JSON if it is that, else as text. `queue` is the name of the queue. `headers` are those of the call with lower-case names. |
-| `steps` | run, step | The steps the run has, in the order the code first asked for them. |
-| `step` | step | The id of the step to do. |
-| `asked` | step | When Kild learned of this step, in milliseconds since 1970. See rule 8. |
+| `workflow` | run, step, undo | Name of the workflow. |
+| `run` | run, step, undo | `{ "id", "startedAt", "parent"?, "retriedAt"? }`. `retriedAt`: when somebody last tried the run again after it had failed. |
+| `event` | run, step, undo | What started the run: `{ "name", "data", "id"?, "match"?, "queue"?, "headers"?, "at" }`. `name` is `start`, `schedule`, `queue`, `webhook` or the name of an event. The data of a schedule is `{ "cron", "at" }` with the time it was planned for. The data of a queue's message and of a webhook's call is its body, as JSON if it is that, else as text. `queue` is the name of the queue. `headers` are those of the call with lower-case names. |
+| `steps` | run, step, undo | The steps the run has, in the order the code first asked for them. |
+| `step` | step, undo | The id of the step to do. To undo `charge`, it is `charge#undo`. |
+| `undo` | undo | What is known of the step to undo: `{ "result"?, "uncertain"?, "error"? }`. See [Undo](#undo). |
+| `asked` | step, undo | When Kild learned of this step, in milliseconds since 1970. See rule 8. |
 | `announce` | run | Name a new step, do not do it yet. |
-| `attempt` | run, step | `1` is the first try of the function or the step. |
-| `retries` | run, step | Tries after the first. `attempt > retries`: it is the last one. |
+| `attempt` | run, step, undo | `1` is the first try of the function or the step. |
+| `retries` | run, step, undo | Tries after the first. `attempt > retries`: it is the last one. |
 | `timeoutMs` | all | Answer within this time. |
-| `patienceMs` | run, step | See rule 6. |
+| `patienceMs` | run, step, undo | See rule 6. |
 | `beatMs`, `nameMs` | all | See [slow answers](#slow-answers). |
-| `maxBytes` | run, step | Largest result and largest `data`. |
+| `maxBytes` | run, step, undo | Largest result and largest `data`. |
 
-`describe` asks which workflows the app has. `run` runs the function as far as it goes. `step` runs it as far as one step and does that step.
+`describe` asks which workflows the app has. `run` runs the function as far as it goes. `step` runs it as far as one step and does that step. `undo` runs it as far as one step and takes that step back.
 
 One of `steps`:
 
@@ -91,7 +92,7 @@ When the function failed because of a step, the answer is 422: the step had its 
 
 Something on the way may close a connection that is silent. Bun's server does after ten seconds, also while the handler works. And people want to see which step runs, which Kild does not know when the app does a new one right away (rule 5).
 
-If there is no answer after `nameMs`, send HTTP status 202 with the usual headers. Then, if a `run` request does a step, send `{"doing":"<step id>"}` and a line break, else one space. Send a space every `beatMs`, and the name once when it comes later. At the end send the JSON. Its `status` counts. Without `nameMs`, begin after `beatMs`. An SDK that cannot send an answer in parts sends only the JSON at the end.
+If there is no answer after `nameMs`, send HTTP status 202 with the usual headers. Then, if a `run` request does a step, send `{"doing":"<step id>"}` (with `"undo":true` if the code can take it back) and a line break, else one space. Send a space every `beatMs`, and the name once when it comes later. At the end send the JSON. Its `status` counts. Without `nameMs`, begin after `beatMs`. An SDK that cannot send an answer in parts sends only the JSON at the end.
 
 Closing the connection does not end the step.
 
@@ -101,7 +102,7 @@ One of `steps` in an answer has `id`, `kind`, `state`, `seen`? and the fields of
 
 | `kind` | What it is | Fields | Its result later |
 |---|---|---|---|
-| `run` | The app's own code | `retries`?, `timeoutMs`? | What the code gave |
+| `run` | The app's own code | `retries`?, `timeoutMs`?, `undo`? (`true`: the code can take it back) | What the code gave |
 | `sleep` | Wait for a time | `ms`, or `until` (RFC 3339) | None |
 | `wait` | Wait for an event. One that came since the run began counts too, each once | `event`, `match`?, `timeoutMs`? | The event `{ "id", "name", "data", "match"?, "at" }`, or none when the time ran out |
 | `start` | Start another workflow. It begins in the version that serves, or in that of the run if only that one has it | `workflow`, `service`?, `key`?, `data`? | `{ "id" }` of the run |
@@ -113,6 +114,21 @@ One of `steps` in an answer has `id`, `kind`, `state`, `seen`? and the fields of
 `id` is the name the code gave. The second step with the same name is `name#2`, the third `name#3`. A name has 1 to 200 characters and no `#`.
 
 `seen` is the `seq` of the last result that was handed out before the code asked for the step, `0` for none. Leave it out when that is the last one of the request, as it is when one step follows the other. A request may carry several new results, and then Kild has to know which one a step came after: of two waits for the same event the later one hears it, because the earlier one may have lost its race, and Retry takes back what was asked for after the failure.
+
+### Undo
+
+A step of the kind `run` may come with a function that takes it back. The SDK says so with `undo: true` when it names the step. When the run has failed for good, or a person cancels it and asks for that, Kild undoes its steps one by one, the last one first: those that are done, and those that failed or got no answer and so may have done something. The run is over after that.
+
+Each one is a request of the type `undo`. Its `step` is the id of the step with `#undo` behind it, which no name can be. Hand out the results as for `step`, and when the code asks for the step, do not run its code but its undo function, with:
+
+- `result`: what the step gave. None when it is uncertain.
+- `uncertain`: `true` when nobody knows whether the step did all, a part or nothing. If the step still runs in this process, or its end is remembered there (rule 8), wait for that and take what it says.
+- `error`: why the run failed. None: a person cancelled it.
+- the key `<run id>/<step id>#undo`, the try and the time, as a step gets them.
+
+Answer 206 with one step: the id of the request, `kind` `undo`, and `state` `done` or `failed` with the fields of a failed step. What the function returns is not sent. If the code has no undo function for the step, that is a failure that is `final`. When an undo fails for good, Kild stops the run and undoes nothing more until a person decides.
+
+Steps of the request that are `open` are those that are not to be handed out. The step to undo is always one of them.
 
 ## Rules for the SDK
 

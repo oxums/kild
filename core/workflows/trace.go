@@ -132,7 +132,7 @@ func (t *tx) markStep(r *run, s *step, what string, e *Error) {
 	}
 	m := &Milestone{Place: Place{Project: t.u.project, Env: t.u.env, Service: r.Service, Deployment: r.Deployment}, What: what, Run: r.ID, Workflow: r.Name, Cause: r.Cause,
 		Created: time.UnixMilli(s.Asked), From: time.UnixMilli(s.Asked), At: time.UnixMilli(cmp.Or(s.over, t.now)), Status: s.State, Error: e, Step: s.ID, Kind: s.Kind, Detail: s.Detail, Counts: counts}
-	if s.Kind == KindRun {
+	if s.Kind == KindRun || s.Kind == KindUndo {
 		if s.Began > 0 {
 			m.From = time.UnixMilli(s.Began)
 		}
@@ -164,7 +164,7 @@ func (t *tx) markSkipped(r *run) error {
 	if !t.u.limits().traced(r.ID) {
 		return nil
 	}
-	rows, err := t.QueryContext(t.ctx, `SELECT pos, id, kind, attempt, asked, began, detail FROM steps WHERE run = ? AND state = 'open' ORDER BY pos`, r.ID)
+	rows, err := t.QueryContext(t.ctx, `SELECT pos, id, kind, attempt, asked, began, detail FROM steps WHERE run = ? AND state = 'open' AND NOT (kind = 'undo' AND error IS NOT NULL) ORDER BY pos`, r.ID)
 	return each(rows, err, func() error {
 		s := step{Run: r.ID, State: StepSkipped}
 		if err := rows.Scan(&s.Pos, &s.ID, &s.Kind, &s.Attempt, &s.Asked, &s.Began, &s.detail); err != nil {

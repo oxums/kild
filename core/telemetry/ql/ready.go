@@ -77,7 +77,7 @@ var (
 		Field{Name: "slept", Kild: "@slept_ms", Numeric: true, Unit: "ms", Doc: "Its sleeps and its waits for events together."},
 		Field{Name: "steps", Kild: "@steps", Numeric: true, Doc: "Steps the code asked for."},
 		wfError), wfIDs...)
-	stepKinds  = []string{"run", "sleep", "wait", "call", "start", "send"}
+	stepKinds  = []string{"run", "sleep", "wait", "call", "start", "send", "undo"}
 	stepFields = append(append(wfScope[:4:4],
 		Field{Name: "step", Kild: "@step", Label: true, Doc: "The step, by the name it has in the code."},
 		Field{Name: "kind", Kild: "@kind", Label: true, Values: stepKinds, Doc: "run: code of the app. sleep, wait, call, start and send: what Kild does for it."},

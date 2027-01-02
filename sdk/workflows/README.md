@@ -68,7 +68,7 @@ Results are stored as JSON: a `Date` comes back as a string, a class as a plain 
 
 | | |
 |---|---|
-| `step.run(name, fn, { retries, timeout })` | Runs your code and stores what it returns. `fn` gets `{ key, attempt, lastTry, signal }`. |
+| `step.run(name, fn, { retries, timeout, undo })` | Runs your code and stores what it returns. `fn` gets `{ key, attempt, lastTry, signal }`. [`undo`](#undo) takes it back. |
 | `step.sleep(name, "2h")`, `step.sleepUntil(name, date)` | Waits. Up to `workflows.sleep.max` (365 days). |
 | `step.waitForEvent(name, { event, match, timeout })` | Waits for an event sent after the run began. `null` when it did not come in time. |
 | `step.start(name, workflow, data)` | Starts another workflow and goes on. |
@@ -132,6 +132,35 @@ try {
 - A try longer than `timeout` (`workflows.step.timeout`, 5 minutes) is a failure. `signal` is aborted, so give it to `fetch`. In a Kild function a step gets at most what the runner allows: for Deno and workerd `maxTimeoutMs` in the runner's settings (5 minutes), for WebAssembly the function's own `limits.timeoutMs` (30 seconds if it has none).
 - **Retry** on a failed run goes on at the step that failed, with the code that runs now: so deploy the fix first. What was done before stays done. What the function did because it saw the failure (`give the seat back`) is taken back and done again if it comes to it.
 - When the app cannot be reached (it restarts, it sleeps, it is paused), nothing is lost: its runs wait, and no try is used up. The same goes for a step that Kild itself cut off, by a restart or a new version. It runs again.
+
+### Undo
+
+When a later step fails for good, what the earlier ones did is often wrong. Say beside the step how to take it back:
+
+```ts
+const seat = await step.run("reserve the seat", ({ key }) => seats.reserve(event.data.trip, { key }), {
+  undo: ({ result, uncertain }) => seats.release(uncertain ? { trip: event.data.trip } : { hold: result.hold }),
+});
+await step.run("charge the card", ({ key }) => cards.charge(event.data.card, { key }), {
+  undo: async ({ key }) => {
+    const charge = await cards.find(event.data.order); // it may have failed before the card was charged
+    if (charge) await cards.refund(charge, { key });
+  },
+});
+```
+
+When the run has failed for good, Kild calls these functions one after the other, for the last step first, and then the run is over. The same happens when somebody cancels the run and chooses **Undo, then cancel** (`kild workflows cancel <run> --undo`). A plain cancel undoes nothing, and neither does an error that your code catches.
+
+An undo function gets `result`, `uncertain` and `error`, and `key`, `attempt`, `lastTry` and `signal` as a step does.
+
+- **`uncertain` is true when nobody knows what the step did**: it failed, or its answer got lost. `result` is `undefined` then. The card may have been charged although the answer timed out, so look before you take something back, and make an undo that finds nothing to do succeed.
+- `error` is why the run failed, `undefined` when somebody cancelled it.
+- An undo can run twice, as a step can, when its answer gets lost. An undo is tried again like a step, up to `workflows.undo.retries` times (10). Its `key` stays the same. After the last try the run stops, and says what is not undone. Mend the cause and choose **Continue**, or cancel the run to leave the rest as it is.
+- It may use what the function has up to its step: the event, and the results of the steps before. What the code sets after that step is not there.
+- It runs in the version of the code that the run belongs to.
+- A run that was undone cannot be retried, only run again from the start.
+
+Not undone: steps that **Run again from here** took over from an earlier run, runs that `step.start` started, and runs of `step.call` that have ended. A run of `step.call` that is still going is undone when its caller is cancelled with undo.
 
 ## A new version of the code
 

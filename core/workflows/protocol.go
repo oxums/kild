@@ -70,6 +70,8 @@ type Request struct {
 	// the same name: with this, and with RetriedAt, the app knows that a result it still has is not the one.
 	Asked int64      `json:"asked,omitempty"`
 	Steps []StepInfo `json:"steps,omitempty"`
+	// Undo is what a request of the type undo is about. Step is then the step's id with #undo behind.
+	Undo *UndoInfo `json:"undo,omitempty"`
 	// Announce: name a new step before running it. Set after a try without an
 	// answer, so that a crash belongs to a step and not to the whole run.
 	Announce bool `json:"announce,omitempty"`
@@ -142,6 +144,8 @@ type Answer struct {
 	RetryAfterMs int64        `json:"retryAfterMs,omitempty"`
 	Mismatch     *Mismatch    `json:"mismatch,omitempty"`
 	Workflows    []Definition `json:"workflows,omitempty"` // describe, and the known ones with a 404
+
+	lost bool // there was no answer, and this stands for it
 }
 
 // rawValue keeps the difference between null and nothing.
@@ -161,6 +165,7 @@ type Asked struct {
 	RetryAfterMs int64    `json:"retryAfterMs,omitempty"`
 
 	Retries   *int       `json:"retries,omitempty"`   // run
+	Undo      bool       `json:"undo,omitempty"`      // run: the code can take it back
 	TimeoutMs int64      `json:"timeoutMs,omitempty"` // run, wait
 	Ms        int64      `json:"ms,omitempty"`        // sleep
 	Until     *time.Time `json:"until,omitempty"`     // sleep
@@ -234,7 +239,7 @@ func (r *Raw) read() (*Answer, error) {
 		return nil, r.stranger()
 	}
 	body := r.Body
-	if _, rest, ok := doingIn(body); ok {
+	if _, _, rest, ok := doingIn(body); ok {
 		body = rest
 	}
 	var a Answer
@@ -336,24 +341,25 @@ func (e *Error) shorten(limit int) {
 	}
 }
 
-// doingIn finds the line {"doing":"<step id>"}, with which an answer that takes long may begin.
-func doingIn(b []byte) (step string, rest []byte, ok bool) {
+// doingIn finds the line {"doing":"<step id>","undo":true}, with which an answer that takes long may begin.
+func doingIn(b []byte) (step string, undo bool, rest []byte, ok bool) {
 	b = bytes.TrimLeft(b, " \t\r\n")
 	if !bytes.HasPrefix(b, []byte(`{"doing":`)) {
-		return "", nil, false
+		return "", false, nil, false
 	}
 	line, rest, ok := bytes.Cut(b, []byte("\n"))
 	var x struct {
 		Doing string `json:"doing"`
+		Undo  bool   `json:"undo"`
 	}
 	if !ok || json.Unmarshal(line, &x) != nil {
-		return "", nil, false
+		return "", false, nil, false
 	}
-	return x.Doing, rest, true
+	return x.Doing, x.Undo, rest, true
 }
 
-// ReadBody reads an answer of at most limit bytes. doing, which may be nil, learns at once which step the app does.
-func ReadBody(r io.Reader, limit int64, doing func(step string)) ([]byte, error) {
+// ReadBody reads an answer of at most limit bytes. doing, which may be nil, learns at once which step the app does, and whether its code can undo it.
+func ReadBody(r io.Reader, limit int64, doing func(step string, undo bool)) ([]byte, error) {
 	var b []byte
 	var err error
 	blank := 0 // signs of life at the beginning. They are looked at once, however many come
@@ -366,8 +372,8 @@ func ReadBody(r io.Reader, limit int64, doing func(step string)) ([]byte, error)
 		if doing == nil || blank == len(b) {
 			continue
 		}
-		if step, _, ok := doingIn(b[blank:]); ok {
-			doing(step)
+		if step, undo, _, ok := doingIn(b[blank:]); ok {
+			doing(step, undo)
 			doing = nil
 		} else if len(b)-blank > 4<<10 { // no name of a step is that long: it is the answer
 			doing = nil

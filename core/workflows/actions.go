@@ -187,6 +187,7 @@ type Do struct {
 	Action string
 	By     string // who, for the page
 	Step   int    // rerun: from this step on. 0: from the start
+	Undo   bool   // cancel: undo what its steps have done first
 	wait   func() int64
 }
 
@@ -196,6 +197,9 @@ func (d *Do) can(r *run) string {
 	case Cancel:
 		if r.over() {
 			return "it is over"
+		}
+		if d.Undo && r.back() != nil {
+			return "its steps are being undone already. Continue it if that stopped, or cancel it without undoing the rest"
 		}
 	case Pause:
 		if r.over() || r.Status == Paused || r.Status == Stopped {
@@ -209,11 +213,17 @@ func (d *Do) can(r *run) string {
 		if r.Status != Failed && r.Status != Stopped {
 			return "it has not failed"
 		}
+		if r.over() && r.Undo != "" {
+			return "its steps were undone. Run it again from the start instead"
+		}
 	case Move:
 		if r.over() {
 			return "it is over. Run it again instead"
 		}
 	case Rerun:
+		if d.Step > 0 && r.Undo != "" {
+			return "its steps were undone. Run it again from the start"
+		}
 	default:
 		return "there is no such action"
 	}
@@ -291,6 +301,12 @@ func (e *Engine) ActAll(ctx context.Context, project, env string, ids []string, 
 func (t *tx) act(r *run, d Do) (string, error) {
 	switch d.Action {
 	case Cancel:
+		switch {
+		case r.back() != nil:
+			return r.ID, t.undone(r, d.By, true)
+		case d.Undo:
+			return r.ID, t.takeBack(r, Cancelled, d.By, nil)
+		}
 		return r.ID, t.end(r, Cancelled, d.By, nil)
 	case Pause:
 		r.Status, r.Reason = Paused, d.By
@@ -306,6 +322,11 @@ func (t *tx) act(r *run, d Do) (string, error) {
 		t.move(r, d.wait())
 	case Rerun:
 		return t.rerun(r, d.Step, d.wait())
+	}
+	if d.Action != Pause {
+		if err := t.undoAgain(r); err != nil {
+			return "", err
+		}
 	}
 	return r.ID, t.save(r)
 }
@@ -416,7 +437,7 @@ func (t *tx) retry(r *run, wait int64) error {
 
 // count adds up what a run holds, after steps were taken back or copied.
 func (t *tx) count(r *run) error {
-	return t.QueryRowContext(t.ctx, `SELECT coalesce(max(pos), 0), coalesce(sum(length(coalesce(result, '')) + length(coalesce(error, ''))), 0) + ? FROM steps WHERE run = ?`, len(r.Event), r.ID).Scan(&r.Steps, &r.Bytes)
+	return t.QueryRowContext(t.ctx, `SELECT coalesce(max(pos), 0), coalesce(sum(length(coalesce(result, '')) + length(CAST(coalesce(error, '') AS BLOB))), 0) + ? FROM steps WHERE run = ?`, len(r.Event), r.ID).Scan(&r.Steps, &r.Bytes)
 }
 
 // rerun starts a new run with the same input that takes over what every step before step from has done.
@@ -448,7 +469,7 @@ func (t *tx) rerun(old *run, from int, wait int64) (string, error) {
 	if err := t.QueryRowContext(t.ctx, `SELECT coalesce(min(seq), ?1) FROM steps WHERE run = ?2 AND `+left, math.MaxInt64, old.ID, chosen.Base, from).Scan(&first); err != nil {
 		return "", err
 	}
-	if err := t.exec(`INSERT INTO steps (`+stepCols+`) SELECT ?1, pos, id, kind, state, base, seq, attempt, retries, timeout, due, detail, asked, began, ended, taken, result, error, tries, late
+	if err := t.exec(`INSERT INTO steps (`+stepCols+`) SELECT ?1, pos, id, kind, state, base, seq, attempt, retries, timeout, due, json_remove(detail, '$.undo'), asked, began, ended, taken, result, error, tries, late
 	    FROM steps WHERE run = ?2 AND seq > 0 AND NOT (`+left+`) AND base < ?5`, id, old.ID, chosen.Base, from, first); err != nil {
 		return "", err
 	}
@@ -474,7 +495,7 @@ func (t *tx) rerun(old *run, from int, wait int64) (string, error) {
 			s.Result, s.Ended = called.Result, called.Ended.Int64
 		}
 		r.Seq++
-		s.Run, s.State, s.Seq, s.Late = id, StepDone, r.Seq, false
+		s.Run, s.State, s.Seq, s.Late, s.Detail.Undo = id, StepDone, r.Seq, false, false // the other run has done it, and may have gone well
 		if err := t.insertStep(s); err != nil {
 			return "", err
 		}

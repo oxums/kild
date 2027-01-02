@@ -31,7 +31,7 @@ func fileOf(env string) string { return File + "_" + env }
 var durable = "FULL"
 
 func init() {
-	projdb.Register(projdb.Schema{Name: File, Family: true, Migrations: []string{schema1, schema2, schema3, schema4, schema5}, Options: func(*config.Resolver) projdb.FileOptions {
+	projdb.Register(projdb.Schema{Name: File, Family: true, Migrations: []string{schema1, schema2, schema3, schema4, schema5, schema6}, Options: func(*config.Resolver) projdb.FileOptions {
 		return projdb.FileOptions{Synchronous: durable}
 	}})
 }
@@ -210,16 +210,18 @@ type run struct {
 	Error             sql.NullString
 	Told              bool
 	Retried           int64
+	Undo              string // JSON of undoing, or nothing
+	Lost              bool   // a request of the function may have done a step that nobody has heard of (undo.go)
 
 	settled bool // this transaction ended or stopped it, and has saved it
 }
 
 const runCols = `id, service, name, deployment, status, reason, gen, key, cause, event, after, parent, parent_pos, depth, origin,
-  seq, seen, steps, bytes, attempt, announce, due, created, began, updated, ended, result, error, told, retried`
+  seq, seen, steps, bytes, attempt, announce, due, created, began, updated, ended, result, error, told, retried, undo, lost`
 
 func (r *run) fields() []any {
 	return []any{&r.ID, &r.Service, &r.Name, &r.Deployment, &r.Status, &r.Reason, &r.Gen, &r.Key, &r.Cause, &r.Event, &r.After, &r.Parent, &r.ParentPos, &r.Depth, &r.Origin,
-		&r.Seq, &r.Seen, &r.Steps, &r.Bytes, &r.Attempt, &r.Announce, &r.Due, &r.Created, &r.Began, &r.Updated, &r.Ended, &r.Result, &r.Error, &r.Told, &r.Retried}
+		&r.Seq, &r.Seen, &r.Steps, &r.Bytes, &r.Attempt, &r.Announce, &r.Due, &r.Created, &r.Began, &r.Updated, &r.Ended, &r.Result, &r.Error, &r.Told, &r.Retried, &r.Undo, &r.Lost}
 }
 
 func (r *run) over() bool { return r.Ended.Valid }
@@ -235,6 +237,9 @@ type Detail struct {
 	Run      string `json:"run,omitempty"` // start, call: the one it started
 	// Life is set when a retry opens a step again that was left out: its span is the one it had (StepSpan).
 	Life *int64 `json:"life,omitempty"`
+	Undo bool   `json:"undo,omitempty"` // run: it can be undone
+	Lost bool   `json:"lost,omitempty"` // run: it may have begun, and nobody has heard of it
+	Of   int    `json:"of,omitempty"`   // undo: the position of the step it takes back
 }
 
 // Try is one failed try of a step.
@@ -319,9 +324,11 @@ type tx struct {
 	now     int64
 	changed map[string]struct{}
 	cur     *run  // the run whose answer is being stored. What it does to others may come back to it
+	answers item  // the request that the answer is for
 	tight   bool  // there is nothing old left to delete for something new
 	batch   int64 // bytes to delete at once, if less than mostBytes
 	marks   []*Milestone
+	held    *[]string              // runs nothing is asked for until this is stored (hold)
 	lines   map[[2]string]struct{} // workflows in which somebody may get a turn (limits.go)
 }
 
@@ -345,9 +352,9 @@ func (t *tx) save(r *run) error {
 	r.Updated = t.now
 	t.changed[r.ID] = struct{}{}
 	return t.exec(`UPDATE runs SET deployment = ?, status = ?, reason = ?, gen = ?, seq = ?, seen = ?, steps = ?, bytes = ?, attempt = ?, announce = ?, due = ?,
-	    began = ?, updated = ?, ended = ?, result = ?, error = ?, told = ?, retried = ? WHERE id = ?`,
+	    began = ?, updated = ?, ended = ?, result = ?, error = ?, told = ?, retried = ?, undo = ?, lost = ? WHERE id = ?`,
 		r.Deployment, r.Status, r.Reason, r.Gen, r.Seq, r.Seen, r.Steps, r.Bytes, r.Attempt, r.Announce, r.Due,
-		r.Began, r.Updated, r.Ended, r.Result, r.Error, r.Told, r.Retried, r.ID)
+		r.Began, r.Updated, r.Ended, r.Result, r.Error, r.Told, r.Retried, r.Undo, r.Lost, r.ID)
 }
 
 // plan brings the rows of todo and waits in line with the run and its open steps, from which they follow.
@@ -369,13 +376,13 @@ func (t *tx) plan(r *run) error {
 	}
 	// Without a place (free) nothing is asked of the app. What is due later is Kild's: then the run gets in line.
 	const want = `WITH want (pos, lane, due) AS (
-	    SELECT pos, CASE WHEN kind = 'run' AND ?7 THEN ?2 ELSE '' END, due FROM steps WHERE run = ?1 AND state = 'open' AND due IS NOT NULL AND ?3 AND (kind <> 'run' OR ?4 AND (?7 OR due > ?8))
+	    SELECT pos, CASE WHEN kind IN ('run', 'undo') AND ?7 THEN ?2 ELSE '' END, due FROM steps WHERE run = ?1 AND state = 'open' AND due IS NOT NULL AND ?3 AND (kind NOT IN ('run', 'undo') OR ?4 AND (?7 OR due > ?8))
 	    UNION ALL SELECT 0, CASE WHEN ?7 THEN ?2 ELSE '' END, ?5 WHERE ?3 AND ?6 AND (?7 OR ?5 > ?8)) `
 	for _, q := range []string{
 		`DELETE FROM todo WHERE run = ?1 AND (pos, lane, due) NOT IN (SELECT pos, lane, due FROM want)`,
 		`INSERT INTO todo (run, pos, lane, due) SELECT ?1, pos, lane, due FROM want WHERE (pos, lane, due) NOT IN (SELECT pos, lane, due FROM todo WHERE run = ?1)`,
 	} {
-		if err := t.exec(want+q, r.ID, rowLane(r.Service, r.Deployment), goes, r.Seen >= 0, r.Due, r.Seen < r.Seq, free, t.now); err != nil {
+		if err := t.exec(want+q, r.ID, rowLane(r.Service, r.Deployment), goes, r.Seen >= 0 || r.back() != nil, r.Due, r.looks(), free, t.now); err != nil {
 			return err
 		}
 	}
@@ -506,9 +513,9 @@ func (t *tx) start(b begin) (id string, created bool, err error) {
 	}
 	r := &run{ID: domain.NewID(PrefixRun), Service: b.Service, Name: b.Name, Deployment: b.Deployment, Status: Running, Key: b.Key, Cause: b.Event.Name, Event: string(ev), After: b.After,
 		Parent: b.Parent, ParentPos: b.ParentPos, Depth: b.Depth, Origin: b.Origin, Seen: -1, Bytes: int64(len(ev)), Due: t.now + b.Wait, Created: t.now, Told: true}
-	if err := t.exec(`INSERT INTO runs (`+runCols+`) VALUES `+in(30),
+	if err := t.exec(`INSERT INTO runs (`+runCols+`) VALUES `+in(32),
 		r.ID, r.Service, r.Name, r.Deployment, r.Status, r.Reason, r.Gen, r.Key, r.Cause, r.Event, r.After, r.Parent, r.ParentPos, r.Depth, r.Origin,
-		r.Seq, r.Seen, r.Steps, r.Bytes, r.Attempt, r.Announce, r.Due, r.Created, r.Began, r.Created, r.Ended, r.Result, r.Error, r.Told, r.Retried); err != nil {
+		r.Seq, r.Seen, r.Steps, r.Bytes, r.Attempt, r.Announce, r.Due, r.Created, r.Began, r.Created, r.Ended, r.Result, r.Error, r.Told, r.Retried, r.Undo, r.Lost); err != nil {
 		return "", false, err
 	}
 	t.mark(r, RunStarted, t.now, nil)
@@ -840,6 +847,7 @@ type sent struct {
 	bound      bool // this request bound the run to the deployment, and nothing has run in it before
 	at         int64
 	retried    int64 // of the run
+	announce   bool  // the function was only to name its next step
 	asked      int64 // when its step was asked for: a step that was taken back and asked for again is another one
 }
 
@@ -854,6 +862,7 @@ func (a *Asked) base(seq int) int {
 // ask stores a step the function asked for, and does what Kild does itself. What a wait may have missed: hear.
 func (t *tx) ask(r *run, q sent, a *Asked) error {
 	lim := t.u.limits()
+	tooMany := false
 	s, err := getStep(t.ctx, t, `run = ? AND id = ?`, r.ID, a.ID)
 	switch {
 	case err == nil:
@@ -863,15 +872,16 @@ func (t *tx) ask(r *run, q sent, a *Asked) error {
 	case !errors.Is(err, sql.ErrNoRows):
 		return err
 	default:
-		if r.Steps >= lim.maxSteps {
-			return t.fail(r, &Error{Name: "WorkflowError", Code: "too_many_steps",
-				Message: fmt.Sprintf("this run asks for more than %d steps (workflows.run.max_steps). Split the work into several workflows that this one starts", lim.maxSteps)})
+		tooMany = r.Steps >= lim.maxSteps && r.back() == nil
+		if tooMany && (a.Kind != KindRun || a.State != StepDone && a.State != StepFailed) { // else the app has done it already, and it may have to be undone
+			return t.fail(r, tooManySteps(lim))
 		}
 		s = &step{Run: r.ID, Pos: r.Steps + 1, ID: a.ID, Kind: a.Kind, State: StepOpen, Base: a.base(q.seq), Asked: t.now, Detail: Detail{Event: a.Event, Match: a.Match, Workflow: a.Workflow, Service: a.Service}}
 		due := func(ms int64) { s.Due = sql.NullInt64{Int64: ms, Valid: true} }
 		switch a.Kind {
 		case KindRun:
 			due(t.now)
+			s.Detail.Undo = a.Undo
 			s.Retries, s.Timeout = t.u.tries(t.ctx, t, r, a)
 		case KindSleep, KindWait:
 			s.Detail.For = a.Ms
@@ -934,7 +944,15 @@ func (t *tx) ask(r *run, q sent, a *Asked) error {
 	if s.Kind != KindRun || s.State != StepOpen {
 		return nil // named again
 	}
-	return t.worked(r, s, q, a)
+	if err := t.worked(r, s, q, a); err != nil || !tooMany || r.settled {
+		return err
+	}
+	return t.fail(r, tooManySteps(lim))
+}
+
+func tooManySteps(lim *limits) *Error {
+	return &Error{Name: "WorkflowError", Code: "too_many_steps",
+		Message: fmt.Sprintf("this run asks for more than %d steps (workflows.run.max_steps). Split the work into several workflows that this one starts", lim.maxSteps)}
 }
 
 // refused fails a step that Kild cannot do. An error that is not about the code (no room) is given on.
@@ -953,6 +971,9 @@ func (t *tx) worked(r *run, s *step, q sent, a *Asked) error {
 	}
 	if s.Began == 0 {
 		s.Began = q.at
+	}
+	if a.State == StepDone && s.Kind == KindUndo {
+		return t.finish(r, s, StepDone, nil, nil) // what it returns is of no use to anybody
 	}
 	if a.State == StepDone {
 		if max := t.u.limits().maxResult; len(a.Result) > max {
@@ -981,7 +1002,10 @@ func (t *tx) worked(r *run, s *step, q sent, a *Asked) error {
 	}
 	s.Tries = sql.NullString{String: string(b), Valid: true}
 	s.Attempt++
-	if a.Final || s.Attempt > s.Retries {
+	switch over := a.Final || s.Attempt > s.Retries; {
+	case over && s.Kind == KindUndo:
+		return t.undoFailed(r, s, e)
+	case over || s.Kind == KindRun && r.back() != nil: // nobody waits for it any more
 		return t.finish(r, s, StepFailed, nil, e)
 	}
 	s.Due = sql.NullInt64{Int64: t.now + t.u.limits().wait(s.Attempt, a.RetryAfterMs), Valid: true}
@@ -1025,7 +1049,7 @@ func (t *tx) finish(r *run, s *step, state string, result []byte, e *Error) erro
 	if !s.told {
 		t.markStep(r, s, StepEnded, e)
 	}
-	if max := t.u.limits().maxState; r.Bytes > int64(max) && !r.over() {
+	if max := t.u.limits().maxState; r.Bytes > int64(max) && !r.over() && r.back() == nil {
 		return t.fail(r, &Error{Name: "WorkflowError", Code: "run_too_large", Step: s.ID,
 			Message: fmt.Sprintf("the input and the results of this run have more than %s together (workflows.run.max_state). Store the data in a bucket and return its name from the steps", Bytes(int64(max)))})
 	}
@@ -1066,6 +1090,11 @@ func (t *tx) answered(r *run, q sent, a *Answer) error {
 			if r.settled {
 				return nil // this answer ended or stopped it. If something else has stopped it, the steps count all the same
 			}
+			if r.Lost && a.alone(i, q.seq) { // this may be the one that an earlier request did
+				if err := t.exec(`UPDATE steps SET detail = json_set(detail, '$.lost', json('true')) WHERE run = ? AND id = ? AND state = 'open' AND began = 0`, r.ID, x.ID); err != nil {
+					return err
+				}
+			}
 		}
 		if err := t.hear(r, steps); err != nil || r.settled {
 			return err
@@ -1079,7 +1108,7 @@ func (t *tx) answered(r *run, q sent, a *Answer) error {
 				return t.tried(r, q, &Error{Name: "WorkflowError", Code: "no_progress", Message: "the app answered that the run goes on, and named no step. Update @kild/workflows in the app"}, 0)
 			}
 		}
-		r.Seen, r.Attempt, r.Announce, r.Error = q.seq, 0, false, sql.NullString{}
+		r.Seen, r.Attempt, r.Announce, r.Error, r.Lost = q.seq, 0, false, sql.NullString{}, false
 		return t.save(r)
 	case 404:
 		have := make([]string, 0, len(a.Workflows))
@@ -1129,6 +1158,9 @@ func (t *tx) ran(r *run, q sent, a *Answer) error {
 	max := t.u.limits().maxResult
 	for i := range a.Steps {
 		x := &a.Steps[i]
+		if x.Kind == KindRun && x.State == StepFailed && !r.over() {
+			r.Lost = true // it may have done half of it
+		}
 		if x.Kind != KindRun || x.State != StepDone || len(x.Result) > max || x.check(max) != nil {
 			continue
 		}
@@ -1156,7 +1188,8 @@ func (t *tx) ran(r *run, q sent, a *Answer) error {
 func (t *tx) tried(r *run, q sent, e *Error, after int64) error {
 	retries, _ := t.u.tries(t.ctx, t, r, nil)
 	if r.Attempt++; r.Attempt > retries {
-		return t.fail(r, e)
+		e.shorten(SetMaxError.Get(t.u.e.o.Config, instance))
+		return t.takeBack(r, Failed, "", e)
 	}
 	e.shorten(SetMaxError.Get(t.u.e.o.Config, instance))
 	b, err := json.Marshal(e)
@@ -1195,7 +1228,11 @@ func (t *tx) answeredStep(r *run, pos int, q sent, a *Answer) error {
 		}
 		t.changed[r.ID] = struct{}{}
 		t.markLate(r, s)
-		return t.updateStep(s)
+		if err := t.updateStep(s); err != nil || r.back() == nil {
+			return err
+		}
+		r.Bytes += int64(len(x.Result)) // a run that is being undone is not over, and undoes this step too
+		return t.undoNext(r)
 	}
 	if s.State != StepOpen || r.over() {
 		return nil
@@ -1216,20 +1253,29 @@ func (t *tx) answeredStep(r *run, pos int, q sent, a *Answer) error {
 	if r.settled {
 		return nil // too large with this result
 	}
+	if r.back() != nil {
+		return t.undoNext(r)
+	}
 	return t.save(r) // also if it was moved meanwhile: what the step did counts
 }
 
 // ---- ends ----
 
 func (t *tx) fail(r *run, e *Error) error {
+	if r.back() != nil {
+		return nil // it has failed already
+	}
 	e.shorten(SetMaxError.Get(t.u.e.o.Config, instance))
-	return t.end(r, Failed, "", e)
+	return t.takeBack(r, Failed, "", e)
 }
 
-// end ends a run, and tells the run that waits for it.
+// end ends a run without undoing anything (takeBack), and tells the run that waits for it.
 func (t *tx) end(r *run, st Status, reason string, e *Error) error {
 	if r.over() {
 		return nil
+	}
+	if r.back() != nil {
+		return t.undone(r, reason, true)
 	}
 	r.settled = true
 	r.Status, r.Reason, r.Ended, r.Error = st, reason, sql.NullInt64{Int64: t.now, Valid: true}, sql.NullString{}
@@ -1255,7 +1301,7 @@ func (t *tx) end(r *run, st Status, reason string, e *Error) error {
 	if err := t.markSkipped(r); err != nil {
 		return err
 	}
-	if err := t.exec(`UPDATE steps SET state = 'skipped', due = NULL, ended = ? WHERE run = ? AND state = 'open'`, t.now, r.ID); err != nil {
+	if err := t.exec(`UPDATE steps SET state = CASE WHEN kind = 'undo' AND error IS NOT NULL THEN 'failed' ELSE 'skipped' END, due = NULL, ended = ? WHERE run = ? AND state = 'open'`, t.now, r.ID); err != nil {
 		return err
 	}
 	if m := t.mark(r, RunEnded, t.now, e); m != nil {
@@ -1275,7 +1321,11 @@ func (t *tx) end(r *run, st Status, reason string, e *Error) error {
 		if err := t.finish(parent, s, state, result, e); err != nil {
 			return err
 		}
-		if !parent.settled { // it may have grown over its limit with this result
+		if parent.back() != nil {
+			if err := t.undoNext(parent); err != nil {
+				return err
+			}
+		} else if !parent.settled { // it may have grown over its limit with this result
 			if err := t.save(parent); err != nil {
 				return err
 			}
@@ -1351,7 +1401,7 @@ func (t *tx) setBack() error {
 	for _, q := range []string{
 		`UPDATE steps SET due = ?1 + json_extract(detail, '$.for'), detail = json_set(detail, '$.until', ?1 + json_extract(detail, '$.for')), asked = ?1
 		  WHERE state = 'open' AND asked > ?1 AND coalesce(json_extract(detail, '$.for'), 0) > 0`,
-		`UPDATE steps SET due = ?1 WHERE state = 'open' AND kind = 'run' AND due > ?1`,
+		`UPDATE steps SET due = ?1 WHERE state = 'open' AND kind IN ('run', 'undo') AND due > ?1`,
 		`UPDATE runs SET due = min(due, ?1), updated = min(updated, ?1) WHERE ended IS NULL AND max(due, updated) > ?1`,
 		`UPDATE runs SET updated = min(updated, ?1), ended = ?1 WHERE ended > ?1`,
 		`UPDATE events SET at = ?1 WHERE at > ?1`,

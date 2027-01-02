@@ -1722,7 +1722,7 @@ Tests: 2, 3, 4, 15 and 16 `TestClearWhileABuildRuns`, the switch `TestBuildCache
 
 #### `workflows2`: more languages, more ways to start, fairness (D382)
 
-**State.** In four parts that land on their own: 1. limits per key and over time (built 2027-01-02, guide: `guides/workflows.mdx`, "Limits"), 2. queue and webhook triggers (built 2027-01-02, guide: "Start it with a queue" and "Start it with a webhook"), 3. undo, 4. the Python and Go SDKs. Where the code went another way than the text below, "As built" says how.
+**State.** In four parts that land on their own: 1. limits per key and over time (built 2027-01-02, guide: `guides/workflows.mdx`, "Limits"), 2. queue and webhook triggers (built 2027-01-02, guide: "Start it with a queue" and "Start it with a webhook"), 3. undo (built 2027-01-02, guide: "Undo"), 4. the Python and Go SDKs. Where the code went another way than the text below, "As built" says how.
 
 **Scope.** What docs/17 asks of workflows beyond the first package: the Python and Go SDKs, starting from a queue message and from a webhook, limits per key and per time, and undoing steps when a run fails. Out: SDKs in other languages (the protocol and the recorded conversations are public, so anybody can write one), a visual editor.
 
@@ -1795,6 +1795,24 @@ Tests: 2, 3, 4, 15 and 16 `TestClearWhileABuildRuns`, the switch `TestBuildCache
 - Not built: the question some senders ask first (Meta's GET, Slack's `url_verification`). The app answers it and calls `start`. Known limit: a recorded GitHub call starts a run again once the run it had started was deleted (`workflows.retention`), because GitHub signs no time. A message that is taken in the moment in which its workflow is paused or removed loses one of its attempts: the queue has no way to take a message back without.
 - *Queues without a limit on the workflow* are read until `workflows.limit.max_waiting` runs of the app have not begun. Otherwise a long queue would move as a whole into the file of the workflows.
 - Tests (by the reviewer): `trigger_test.go` and `ops_workflows_triggers_test.go`: Kild killed between taking messages, storing runs and giving back; a full line and a failing disk; every way to sign, also changed on the way and sent again; secrets that change; limits; rights; an address that is made once, among many, and after a rollback.
+
+**As built, part 3 (undo).**
+
+- In the code: `step.run(name, fn, { undo })`. The step tells Kild that it can be undone (`undo: true` on the step); the function itself stays in the app. Kild asks for it with a request of the type `undo`, and the SDK finds it by going through the code up to that step, as for every other one. So it works after a restart, and with what the code knew there.
+- *Also the step that failed is undone*, with `uncertain`. Cloudflare does the same, and Restate's guide registers the undo before the action for this reason: a payment that timed out may have gone through. An answer that got lost (the app or Kild died in the middle) is uncertain as well.
+- Before anything is undone, what is still on its way comes to its end. Nothing new begins: a step that had not reached the app is dropped. If Kild does not know whether the function had begun a step, it asks the function once more, only to name it (`announce`), and shows that as `undo: asking`. No answer after all tries stops the run, or fails it if no step it knows of can be undone.
+- A request is made from what was stored last. While a cancel is being stored that is still the run as it was, so such runs are held in memory until the commit (`tx.hold`).
+- *What may have begun is stored when that is noticed* (`lost` of a run and of a step), and not guessed from the last answer: an answer that got lost, an app that ended in the middle, and at the start of Kild everything that was being asked for when it stopped. The last counts steps that only waited, too; their undo is told `uncertain`. To store it before every request would be exact, and a second write for each step.
+- Undo steps are steps of the run: kind `undo`, named like the step with `#undo` behind, which no name in the code can be. They are in traces as steps under the run, and in queries as `steps{kind=undo}` and `failed_steps{kind=undo}`. No new name was needed.
+- The order is the reverse of the one in which the code asked for the steps, one after the other. Undoing side by side would be faster, and wrong when one depends on another.
+- *The run is not over until it is undone.* It is `running` with `undo: running`, its caller waits, and then it ends as failed or cancelled with `undo: done`.
+- An undo that fails for good **stops** the run, it does not fail it: what is left needs a person, and stopped runs are what the page already shows for that. Continue tries again, Move takes a corrected version, Cancel ends it and writes down which steps were not undone.
+- Cancel asks about undo only if the run has something to undo. For many runs the dry run counts them (`undo` of `bulk-workflow-runs`). A run that waits with `step.call` is over only when the one it waits for has undone its steps.
+- A run that was undone cannot be retried or repeated from a step in the middle: the results would be of things that are gone.
+- Not undone: finished runs of `step.call`, those of `step.start`, steps taken over from an earlier run (that one may have gone well), and runs that `whenFull: "replace"` cancels.
+- A run that is being undone keeps its end whatever happens around it: a caller that is cancelled with undo waits for it, `whenFull: "replace"` leaves it alone and starts the newer run beside it (a caller that is replaced still ends the undo of its child, which then says what is left). Only somebody who cancels it, or its caller, without undo ends it, and then the run says which steps are left.
+- Columns `undo` and `lost` of a run (`schema6`): a migration of two empty columns.
+- Tests (by the reviewer): `undo_test.go`: an undo that fails, stops and goes on; Kild killed around each write; steps that nobody heard of, in eight ways; nothing begins after a cancel, also not while that is being stored; a retry after no answer; nothing cuts an undo short; one step too many. `TestPlanMatchesState` compares random runs with what the app really did.
 
 **Exit checks.** One workflow with the same steps, written three times, gives the same timeline. The noisy customer test holds with 5 000 events.
 

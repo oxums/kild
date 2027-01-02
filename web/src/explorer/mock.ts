@@ -31,7 +31,7 @@ const httpFields = [
 const label = (name: string, doc: string, values?: string[]) => ({ name, doc, numeric: false, label: true, values });
 const flowFields = [label("workflow", "The workflow, by the name it has in the code."), label("service", "The Kild service"), label("environment", "The environment")];
 const endFields = [...flowFields, label("deployment", "The version it ran in"), label("status", "How it ended", ["done", "failed", "cancelled"]), { name: "duration", doc: "From its start to its end", numeric: true, label: false, unit: "ms" }, label("error", "The first line of the error"), label("run_id", "The run")];
-const stepFields = [...endFields.slice(0, 4), label("step", "The step, by the name it has in the code."), label("kind", "run: code of the app", ["run", "sleep", "wait", "call", "start", "send"]), ...endFields.slice(4)];
+const stepFields = [...endFields.slice(0, 4), label("step", "The step, by the name it has in the code."), label("kind", "run: code of the app", ["run", "sleep", "wait", "call", "start", "send", "undo"]), ...endFields.slice(4)];
 const FLOW_DOCS: Record<string, string> = {
   running_workflows: "Runs an app is working on right now. Runs that sleep, wait, are paused or stopped are not among them.",
   running_steps: "Steps an app is working on right now: code of a step that is running, not sleeps and waits.",

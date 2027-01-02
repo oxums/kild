@@ -52,6 +52,8 @@ var (
 		config.Desc("Tries to list the workflows", "An app that does not answer yet is asked again, a second later at first and a minute later at most. 14 times take about ten minutes."))
 	SetMaxWorkflows = config.NewInt("workflows.list.max", 500, inst, section, config.IsAdvanced(), config.Range(1, 10_000),
 		config.Desc("Workflows per service", "An app that lists more keeps the ones it had before, and its page says why."))
+	SetUndoRetries = config.NewInt("workflows.undo.retries", 10, scoped, section, config.Range(0, 100),
+		config.Desc("Tries to undo a step", "After the first one, when a run is undone. After the last one the run stops, and a person has to look at it."))
 	SetQueueBatch = config.NewInt("workflows.queue.batch", 10, scoped, section, config.IsAdvanced(), config.Range(1, 1000),
 		config.Desc("Messages taken at once", "From a queue that starts workflows. Their runs are stored together, and only then the messages leave the queue."))
 	SetHookBody = config.NewInt("workflows.webhook.max_body", 1<<20, inst, section, config.Range(1<<10, 64<<20), config.UnitOf("bytes"),

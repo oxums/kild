@@ -76,9 +76,24 @@ export interface RunOptions {
   timeout?: Duration;
 }
 
+/** What an undo function gets. */
+export interface UndoContext<T = unknown> extends StepContext {
+  /** What the step gave. undefined when `uncertain`. */
+  result: T | undefined;
+  /** The step failed, or its answer got lost: it may have done all, a part or nothing. Look before you take something back. */
+  uncertain: boolean;
+  /** Why the run failed. undefined: somebody cancelled it. */
+  error?: { name?: string; message: string; code?: string };
+}
+
+export interface StepOptions<T = unknown> extends RunOptions {
+  /** Takes back what the step did. Kild calls it when the run has failed for good, or was cancelled with undo: for the last step first. It is tried again like a step (workflows.undo.retries), so it has to cope with being called twice: its `key` stays the same. */
+  undo?: (context: UndoContext<T>) => unknown;
+}
+
 export interface Step {
   /** Runs the function once and stores what it returns. A step that throws is tried again, then it throws a StepError here. */
-  run<T>(name: string, fn: (context: StepContext) => T, options?: RunOptions): Promise<Stored<Awaited<T>>>;
+  run<T>(name: string, fn: (context: StepContext) => T, options?: StepOptions<Stored<Awaited<T>>>): Promise<Stored<Awaited<T>>>;
   /** Waits without using anything: the service may sleep, restart or be deployed meanwhile. */
   sleep(name: string, time: Duration): Promise<void>;
   sleepUntil(name: string, time: Date | string | number): Promise<void>;
@@ -302,13 +317,14 @@ interface StoredStep { position: number; id: string; kind: string; state: "open"
 
 interface Ask {
   protocol: number;
-  type: "describe" | "run" | "step";
+  type: "describe" | "run" | "step" | "undo";
   validMs: number;
   workflow: string;
   run: { id: string; startedAt: string; parent?: string; retriedAt?: string };
   event: { id?: string; name: string; data: unknown; match?: string; at: string };
   step?: string;
   asked?: number;
+  undo?: { result?: unknown; uncertain?: boolean; error?: WireError };
   steps?: StoredStep[];
   announce?: boolean;
   attempt: number;
@@ -366,7 +382,7 @@ class StepPromise<T> extends Promise<T> {
   }
 }
 
-interface Wanted { id: string; kind: string; wire: Record<string, unknown>; fn?: (c: StepContext) => unknown; promise: StepPromise<any>; ok(value: unknown): void; no(error: unknown): void }
+interface Wanted { id: string; kind: string; wire: Record<string, unknown>; fn?: (c: StepContext) => unknown; undo?: (c: UndoContext<any>) => unknown; promise: StepPromise<any>; ok(value: unknown): void; no(error: unknown): void }
 
 /** One pass through a workflow's function with the results there are. */
 class Play {
@@ -382,6 +398,7 @@ class Play {
   private wake?: () => void;
   /** The step that is done right away, so that Kild can show it while it runs. */
   doing?: string;
+  undoes?: true;
   moves = 0;
   over = false;
 
@@ -409,7 +426,7 @@ class Play {
     this.wake = undefined;
   }
 
-  private ask(kind: string, name: string, wire: Record<string, unknown>, fn?: Wanted["fn"]): Promise<any> {
+  private ask(kind: string, name: string, wire: Record<string, unknown>, fn?: Wanted["fn"], undo?: Wanted["undo"]): Promise<any> {
     const inside = scopes?.getStore()?.step;
     if (inside !== undefined) throw new NoRetryError(`step "${name}" was asked for inside of step "${inside}". Steps cannot be nested: call it in the workflow, before or after that step`);
     if (typeof name !== "string" || name === "" || [...name].length > 200) throw new NoRetryError("a step needs a name of 1 to 200 characters as its first argument");
@@ -420,7 +437,7 @@ class Play {
     const id = n === 1 ? name : `${name}#${n}`;
     let ok!: Wanted["ok"], no!: Wanted["no"];
     const promise = new StepPromise<any>((a, b) => { ok = a; no = b; });
-    const w: Wanted = { id, kind, wire: this.seen < this.last ? { ...wire, seen: this.seen } : wire, fn, promise, ok, no };
+    const w: Wanted = { id, kind, wire: this.seen < this.last ? { ...wire, seen: this.seen } : wire, fn, undo, promise, ok, no };
     Promise.prototype.then.call(promise, undefined, () => {}); // an error nobody waits for does not end the process
     if (this.over) {
       if (!this.stored.has(id)) late(this.flow.name, id);
@@ -441,7 +458,9 @@ class Play {
   readonly step: Step = {
     run: (name, fn, options = {}) => {
       if (typeof fn !== "function") throw new NoRetryError(`step.run("${name}") needs a function: step.run("${name}", () => …)`);
-      return this.ask("run", name, { retries: tries(options.retries), timeoutMs: limit(options.timeout) }, fn);
+      const { undo } = options;
+      if (undo !== undefined && typeof undo !== "function") throw new NoRetryError(`the undo of step.run("${name}") is ${show(undo)}, and has to be a function: { undo: ({ result }) => … }`);
+      return this.ask("run", name, { retries: tries(options.retries), timeoutMs: limit(options.timeout), undo: undo && true }, fn, undo);
     },
     sleep: (name, time) => this.ask("sleep", name, { ms: ms(time) }),
     sleepUntil: (name, time) => {
@@ -472,6 +491,9 @@ function late(flow: string, id: string): void {
 /** How long other branches get to name a step, when nothing would ask them again for long. */
 const GRACE = 10;
 
+/** Behind the id of a step: the step that takes it back. */
+const UNDO = "#undo";
+
 async function play(p: Play, flow: Workflow, req: Ask): Promise<Answer> {
   let end: { value: unknown } | { error: unknown } | undefined;
   const context: WorkflowContext = {
@@ -486,6 +508,8 @@ async function play(p: Play, flow: Workflow, req: Ask): Promise<Answer> {
   const steps = [...p.stored.values()];
   const finished = steps.filter((s) => s.seq).sort((a, b) => a.seq! - b.seq!);
   const until = Date.now() + req.timeoutMs;
+  // The step that this request is about: the function runs as far as there.
+  const aim = req.type === "undo" ? req.step!.slice(0, -UNDO.length) : req.step;
   let given = 0, seen = -1, last = Date.now(), waited = false;
   try {
     for (;;) {
@@ -495,8 +519,9 @@ async function play(p: Play, flow: Workflow, req: Ask): Promise<Answer> {
         await rest();
         continue; // until it has come to rest
       }
-      const target = req.step === undefined ? undefined : p.asked.get(req.step);
+      const target = aim === undefined ? undefined : p.asked.get(aim);
       if (target && target.kind !== "run") return mismatch(p, p.stored.get(target.id)!, target);
+      if (target && req.type === "undo") return { status: 206, steps: [await takeBack(target, req, until - Date.now())] };
       if (target) return { status: 206, steps: [await work(target, req, until - Date.now())] };
       if (end) break;
       // The results in the order in which the steps finished, one after the other: so branches that run side by
@@ -524,7 +549,7 @@ async function play(p: Play, flow: Workflow, req: Ask): Promise<Answer> {
       // Something the function did before does not come. As long as it waits for nothing of Kild's, it is busy
       // with something else, and has the whole time for it.
       const stuck = p.fresh.length > 0 || open.length > 0;
-      if (stuck && Date.now() - last >= req.patienceMs) return mismatch(p, missing ?? steps.find((s) => s.id === req.step)!, missing && p.asked.get(missing.id));
+      if (stuck && Date.now() - last >= req.patienceMs) return mismatch(p, missing ?? steps.find((s) => s.id === aim)!, missing && p.asked.get(missing.id));
       if (Date.now() >= until) {
         const e = new Error(`The code between the steps took longer than ${req.timeoutMs / 1000} s, or waits for something that never comes. Put what takes time into a step`);
         return { status: 500, error: { name: "TimeoutError", message: e.message } };
@@ -534,7 +559,7 @@ async function play(p: Play, flow: Workflow, req: Ask): Promise<Answer> {
     if ("error" in end) return failure(end.error);
     const missing = steps.find((s) => !p.asked.has(s.id));
     if (missing) return mismatch(p, missing);
-    if (req.step !== undefined) return mismatch(p, steps.find((s) => s.id === req.step)!);
+    if (req.step !== undefined) return mismatch(p, steps.find((s) => s.id === aim)!);
     // Steps nobody waits for: the code forgot an await. They are done all the same.
     const left = [...p.asked.values()].filter((w) => !w.promise.wanted);
     if (p.fresh.some((f) => left.includes(f))) return { status: 206, steps: p.fresh.filter((f) => left.includes(f)).map(named) };
@@ -576,7 +601,7 @@ async function name(p: Play, req: Ask, open: boolean, until: number): Promise<An
   const [one] = p.fresh;
   const time = one?.wire.timeoutMs as number | undefined;
   const now = one?.kind === "run" && p.fresh.length === 1 && !open && !req.announce && (time === undefined || time <= until - Date.now());
-  if (now) p.doing = one.id;
+  if (now) [p.doing, p.undoes] = [one.id, one.wire.undo as true | undefined];
   const done = now ? await work(one, req, time ?? until - Date.now()) : undefined;
   // Kild reads a limited answer. What does not fit is named the next time.
   const steps: Named[] = [];
@@ -621,6 +646,18 @@ async function work(w: Wanted, req: Ask, time: number): Promise<Named> {
   if (done.state === "done") Object.assign(m, { done, size: done.json?.length ?? 0, at: Date.now() });
   else if (memory.get(key) === m) memory.delete(key); // the next try runs it again
   return done;
+}
+
+/** Undoes a step. If it still runs in this process, it gets to its end first, and then it is known what it did. */
+async function takeBack(w: Wanted, req: Ask, time: number): Promise<Named> {
+  const id = w.id + UNDO, { undo } = w;
+  let { result, uncertain = false, error } = req.undo ?? {};
+  if (!undo) return { id, kind: "undo", state: "failed", final: true, error: { message: `The code of this version has no undo for step "${w.id}"` } };
+  const until = Date.now() + time;
+  const first = uncertain ? await memory.get(`${req.run.id}/${w.id}`)?.promise : undefined; // it ends by itself, at the latest after its time
+  if (first?.state === "done") [result, uncertain] = [first.json === undefined ? undefined : JSON.parse(first.json), false];
+  const fn = async (c: StepContext) => void (await undo({ ...c, result, uncertain, error })); // what it returns may be anything
+  return { ...(await work({ ...w, id, fn, wire: {} }, req, until - Date.now())), kind: "undo", json: undefined };
 }
 
 async function run(w: Wanted, req: Ask, key: string, time: number): Promise<Named> {
@@ -717,7 +754,7 @@ export function serve(workflows: Workflow[], options: ServeOptions = {}): Handle
     return () => {
       if (named || p?.doing === undefined) return " ";
       named = true;
-      return `${JSON.stringify({ doing: p.doing })}\n`;
+      return `${JSON.stringify({ doing: p.doing, undo: p.undoes })}\n`;
     };
   };
 

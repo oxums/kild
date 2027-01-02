@@ -45,6 +45,8 @@ export interface BulkInput extends RunQuery {
   action: BulkAction;
   /** These. Without them: all that fit the rest. */
   ids?: string[];
+  /** With cancel: first undo what their steps have done. */
+  undo?: boolean;
 }
 
 export interface WorkflowsApi {
@@ -53,8 +55,8 @@ export interface WorkflowsApi {
   run(projectId: string, run: string): Promise<WorkflowRunView>;
   /** Whole. position 0: the run's own input and result. */
   step(projectId: string, run: string, position: number): Promise<WorkflowStepView>;
-  /** Answers with the run; rerun with the new one. step: rerun from there, 0 is the start. */
-  act(projectId: string, run: string, action: RunAction, step?: number): Promise<WorkflowRunView>;
+  /** Answers with the run; rerun with the new one. step: rerun from there, 0 is the start. undo: cancel once its steps are undone. */
+  act(projectId: string, run: string, action: RunAction, step?: number, undo?: boolean): Promise<WorkflowRunView>;
   /** Who waits for whom in a workflow with limits. */
   line(serviceId: string, workflow: string): Promise<WorkflowLine>;
   count(projectId: string, what: BulkInput): Promise<WorkflowsChanged>;
@@ -86,7 +88,7 @@ const live: WorkflowsApi = {
   runs: (id, query, before) => data(listWorkflowRuns({ ...o, path: { id }, query: { ...query, before } })),
   run: (id, run) => data(getWorkflowRun({ ...o, path: { id, run } })),
   step: (id, run, position) => data(getWorkflowStep({ ...o, path: { id, run, position } })),
-  act: (id, run, action, step) => data(acts[action]({ ...o, path: { id, run }, query: step ? { step } : undefined })),
+  act: (id, run, action, step, undo) => data(acts[action]({ ...o, path: { id, run }, query: step || undo ? { step, undo: undo || undefined } : undefined })),
   line: (id, workflow) => data(getWorkflowLine({ ...o, path: { id, workflow } })),
   count: (id, body) => data(bulkWorkflowRuns({ ...o, path: { id }, body: { ...body, dryRun: true } })),
   bulk: (id, body) => data(bulkWorkflowRuns({ ...o, path: { id }, body })),

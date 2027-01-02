@@ -29,7 +29,7 @@ type stepPost struct {
 }
 
 func newStepPost() *stepPost {
-	p := &stepPost{Post: workflows.Post{What: "signup greet", Header: http.Header{"Webhook-Id": {"m1"}}, Timeout: 3 * time.Second, Doing: func(string) {}}}
+	p := &stepPost{Post: workflows.Post{What: "signup greet", Header: http.Header{"Webhook-Id": {"m1"}}, Timeout: 3 * time.Second, Doing: func(string, bool) {}}}
 	p.Open = func() (http.Header, *workflows.Body, error) {
 		return http.Header{"Webhook-Signature": {fmt.Sprintf("v%d", p.made.Add(1))}}, workflows.NewBody([]byte(`{"n":1}`), func() { p.arrived.Add(1) }), nil
 	}

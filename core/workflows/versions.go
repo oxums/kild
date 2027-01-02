@@ -134,7 +134,13 @@ func (t *tx) gone(id string, h head, move bool) error {
 	}
 	if move {
 		t.move(r, 0)
+		if err := t.undoAgain(r); err != nil {
+			return err
+		}
 		return t.save(r)
+	}
+	if r.back() != nil {
+		return t.stop(r, "This run is being undone, and it began in a version of the app that does not run any more. Move it to the current version to go on, or cancel it to leave what is not undone yet as it is.")
 	}
 	return t.stop(r, goneReason) // where it began is kept: continuing it works when that version is back
 }

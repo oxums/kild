@@ -64,7 +64,7 @@ func TestWorkflowMaskMissesNothing(t *testing.T) {
 	look("", out)
 	slices.Sort(shown)
 	want := []string{"deploymentId", "environmentId", "id", "originId", "parentId", "serviceId", "serviceName", "status",
-		"timeline.kind", "timeline.runId", "timeline.runStatus", "timeline.state", "timeline.workflow", "traceId", "turn.by", "turn.per", "turn.running", "workflow"}
+		"timeline.kind", "timeline.runId", "timeline.runStatus", "timeline.state", "timeline.workflow", "traceId", "turn.by", "turn.per", "turn.running", "undo", "workflow"}
 	if !slices.Equal(shown, want) {
 		t.Errorf("the secret is shown in\n%v, want only\n%v", shown, want)
 	}

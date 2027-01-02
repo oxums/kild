@@ -15,10 +15,10 @@ import { getPanel, openDeployment } from "@/panel/panel-store";
 import { writeSetting } from "@/settings/screen-write";
 import { getSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
-import { confirm } from "@/ui/confirm";
+import { confirm, type ConfirmOptions } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { workflowsApi, type BulkInput, type RunQuery } from "./api";
-import { nameOf, oneLine, runs, statusesFor, type RunTab } from "./logic";
+import { isUndoing, nameOf, oneLine, runs, statusesFor, undoable, type RunTab } from "./logic";
 import { readAgain, take, wk } from "./queries";
 import type { BulkAction, RunAction, Workflow, WorkflowApp, WorkflowOldVersion, WorkflowPausedEnv, WorkflowRun, WorkflowRunView, WorkflowsChanged, WorkflowStep } from "./types";
 
@@ -31,8 +31,19 @@ const PAST: Record<RunAction, string> = { cancel: "is cancelled", pause: "is pau
 const VERB: Record<RunAction, string> = { cancel: "cancel", pause: "pause", resume: "continue", retry: "retry", move: "move", rerun: "run" };
 
 /** What has to be known before a yes, or nothing when it can simply be done. */
-async function question(projectId: string, r: WorkflowRun, a: RunAction, step?: WorkflowStep) {
-  if (a === "cancel") return { title: `Cancel ${nameOf(r)}?`, body: "It does not go on, and cannot be continued. A step that runs now still finishes. Runs it started keep going.", confirmLabel: "Cancel run", danger: true };
+async function question(projectId: string, r: WorkflowRun, a: RunAction, step?: WorkflowStep, undo?: () => void): Promise<ConfirmOptions | null> {
+  if (a === "cancel") {
+    const v = await whole(projectId, r.id);
+    const left = undoable(v);
+    if (isUndoing(v)) return { title: `Stop undoing ${nameOf(r)}?`, body: `It ends now, and the rest stays as it is.${left.length ? ` Not undone: ${list(left)}.` : ""}`, confirmLabel: "Stop undoing", danger: true };
+    return {
+      title: `Cancel ${nameOf(r)}?`,
+      body: `It does not go on, and cannot be continued. A step that runs now still finishes. Runs it started keep going.${left.length ? `\n\nThese steps can be undone first: ${list(left)}.` : ""}${v.lost ? "\n\nAn answer of the app got lost, so it may have done one more step. Undo asks it first." : ""}`,
+      confirmLabel: "Cancel run",
+      danger: true,
+      second: (left.length || v.lost) && undo ? { label: "Undo, then cancel", pick: undo } : undefined,
+    };
+  }
   if (a === "rerun")
     return {
       title: step ? `Run ${nameOf(r)} again from “${oneLine(step.name, 40)}”?` : `Run ${nameOf(r)} again?`,
@@ -59,10 +70,11 @@ async function question(projectId: string, r: WorkflowRun, a: RunAction, step?: 
 /** Does one thing with one run. Answers with the run (with rerun the new one), or null when it was not done. */
 export async function act(projectId: string, r: WorkflowRun, a: RunAction, step?: WorkflowStep): Promise<WorkflowRunView | null> {
   const name = nameOf(r);
+  let undo = false;
   try {
-    const q = await question(projectId, r, a, step);
+    const q = await question(projectId, r, a, step, () => (undo = true));
     if (q && !(await confirm(q))) return null;
-    const v = await workflowsApi.act(projectId, r.id, a, step?.position);
+    const v = await workflowsApi.act(projectId, r.id, a, step?.position, undo);
     take(projectId, v);
     const back = a === "pause" ? "resume" : a === "resume" && r.status === "paused" ? "pause" : null;
     const again = (x: RunAction) => () =>
@@ -74,7 +86,8 @@ export async function act(projectId: string, r: WorkflowRun, a: RunAction, step?
           throw e;
         })
         .finally(() => void readAgain(projectId));
-    toast({ title: `${name} ${PAST[a]}`, tone: "success", ...(back && { undo: again(back), redo: again(a) }) });
+    const ended = a === "cancel" && (v.undo === "partly" || v.status === "failed");
+    toast({ title: ended ? `Undoing ${name} ended` : `${name} ${isUndoing(v) && a === "cancel" ? "is being undone, then it is cancelled" : PAST[a]}`, tone: "success", ...(back && { undo: again(back), redo: again(a) }) });
     return v;
   } catch (e) {
     toast({ title: `Couldn't ${VERB[a]} ${name}`, description: errText(e), tone: "danger" });
@@ -99,25 +112,29 @@ const MAX_IDS = 500;
 export async function actMany(projectId: string, a: BulkAction, what: { ids: string[] } | { query: RunQuery; tab?: RunTab }): Promise<boolean> {
   const parts: BulkInput[] = "ids" in what ? Array.from({ length: Math.ceil(what.ids.length / MAX_IDS) }, (_, k) => ({ action: a, ids: what.ids.slice(k * MAX_IDS, (k + 1) * MAX_IDS) })) : [{ ...what.query, action: a, status: statusesFor(a, what.tab) }];
   const sum = async (f: (input: BulkInput) => Promise<WorkflowsChanged>) => {
-    const all = { count: 0, changed: 0 };
+    const all = { count: 0, changed: 0, undo: 0, undoing: 0 };
     for (const p of parts) {
       const x = await f(p);
       all.count += x.count;
       all.changed += x.changed;
+      all.undo += x.undo ?? 0;
+      all.undoing += x.undoing ?? 0;
     }
     return all;
   };
   const m = MANY[a];
   try {
-    const { count } = await sum((p) => workflowsApi.count(projectId, p));
+    const { count, undo: can, undoing } = await sum((p) => workflowsApi.count(projectId, p));
     if (!count) {
       toast({ title: `Nothing to ${VERB[a]}`, description: "No run here is in a state for it.", tone: "info" });
       return false;
     }
-    if (!(await confirm({ title: `${m.ask} ${runs(count)}?`, body: m.body, confirmLabel: `${m.ask} ${runs(count)}`, danger: m.danger }))) return false;
-    const { changed, count: fit } = await sum((p) => workflowsApi.bulk(projectId, p));
+    let undo = false;
+    const second = can ? { label: "Undo, then cancel", pick: () => void (undo = true) } : undefined;
+    if (!(await confirm({ title: `${m.ask} ${runs(count)}?`, body: [m.body, can && `${runs(can)} ${can === 1 ? "has" : "have"} steps that can be undone first.`, undoing && `${runs(undoing)} ${undoing === 1 ? "is" : "are"} being undone already. That ${can ? "goes on with Undo, then cancel. Else it " : ""}ends where it is.`].filter(Boolean).join("\n\n"), confirmLabel: `${m.ask} ${runs(count)}`, danger: m.danger, second }))) return false;
+    const { changed, count: fit } = await sum((p) => workflowsApi.bulk(projectId, undo ? { ...p, undo } : p));
     toast({
-      title: `${runs(changed)} ${m.done}`,
+      title: `${runs(changed)} ${m.done}${undo ? ", once their steps are undone" : ""}`,
       description: changed < fit ? a === "move" ? `${runs(fit - changed)} were left: workflows.bulk.max is the most at once. Under Older versions, move those of each version.` : `${runs(fit - changed)} more fit. Do it again for the next ones: workflows.bulk.max is the most at once.` : undefined,
       tone: changed ? "success" : "info",
     });

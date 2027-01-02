@@ -2,14 +2,15 @@
 // Runs that are in progress really go on, step by step. ?workflows= shows a state (several with commas): empty, none, off,
 // many, long, pauses, code (fails between the steps), secret (in the last input), paused, held (by Kild itself), full,
 // fail, norights, deployer, still (nothing moves), limits (many customers in line, a rate), hooks (a webhook without a
-// check, one without its secret, refused calls, an address nobody reaches, a queue that is gone).
+// check, one without its secret, refused calls, an address nobody reaches, a queue that is gone), undo (a trip whose
+// steps are undone: one is at it, one is undone, one stopped halfway).
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import { mergeDefs } from "@/settings/store";
 import type { RunQuery, WorkflowsApi } from "./api";
-import { isOver } from "./logic";
+import { isOver, isUndoing, undoable } from "./logic";
 import type { BulkAction, RunAction, RunStatus, StepKind, Workflow, WorkflowError, WorkflowLimit, WorkflowLine, WorkflowLineKey, WorkflowOldVersion, WorkflowPausedEnv, WorkflowRun, WorkflowRunView, WorkflowStep, WorkflowTurn, WorkflowVersion, WorkflowWebhook, WorkflowWebhookCall } from "./types";
 
 const S = 1000;
@@ -38,8 +39,10 @@ interface Plan {
   workflow?: string;
   /** A wait without an end of its own. */
   open?: boolean;
+  undo?: true;
+  undoes?: number;
 }
-type Row = WorkflowRunView & { /** The value its limit counts it under. */ per?: string; plan: Plan[]; /** The plan from the start, for a repeat. */ whole: Plan[] };
+type Row = WorkflowRunView & { /** How it ends once its steps are undone. */ back?: { status: RunStatus; reason?: string }; /** The value its limit counts it under. */ per?: string; plan: Plan[]; /** The plan from the start, for a repeat. */ whole: Plan[] };
 
 const down: WorkflowError = { name: "ConnectionError", message: "connect ECONNREFUSED 10.89.0.7:5432 (postgres.internal)", stack: "ConnectionError: connect ECONNREFUSED 10.89.0.7:5432 (postgres.internal)\n    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n    at saveOrder (/app/src/orders/save.ts:41:13)\n    at step.run (/app/src/workflows/import.ts:18:22)" };
 const SIGNUP: Plan[] = [
@@ -62,7 +65,7 @@ const REPORT: Plan[] = [
   { name: "mail it to everybody", ms: 2_200, result: { sent: 14 } },
 ];
 const EXPORT: Plan[] = [
-  { name: "gather the data", ms: 12_000, result: { files: 38 } },
+  { name: "gather the data", ms: 12_000, result: { files: 38 }, undo: true },
   { name: "pack it", kind: "call", workflow: "pack-archive", ms: 20_000, result: { url: "exports/4812.zip" } },
   { name: "keep it for a week", kind: "sleep", ms: 7 * D },
   { name: "delete the archive", ms: 300, result: true },
@@ -75,6 +78,13 @@ const PAID: Plan[] = [
   { name: "find the order", ms: 340, result: { order: 20_418 } },
   { name: "book the payment", ms: 1_900, result: { booked: true } },
   { name: "mail the receipt", ms: 1_100, result: { messageId: "msg_01JH7QD" } },
+];
+const declined: WorkflowError = { name: "CardError", message: "The card was declined (insufficient_funds)", stack: "CardError: The card was declined (insufficient_funds)\n    at charge (/app/src/trips/pay.ts:33:11)" };
+const TRIP: Plan[] = [
+  { name: "find the trip", ms: 380, result: { trip: 771, seats: 2 } },
+  { name: "reserve the seats", ms: 1_400, result: { hold: "h_8812" }, undo: true },
+  { name: "book the hotel", ms: 2_300, result: { booking: "HT-2210" }, undo: true },
+  { name: "charge the card", ms: 1_700, error: declined, fails: 0, undo: true },
 ];
 const LIMIT = { atOnce: 2, total: 6, per: "event.data.customer" } satisfies WorkflowLimit;
 const LONG = "reconcile-outstanding-invoices-for-every-tenant-of-the-european-region-and-notify-accounting";
@@ -119,18 +129,27 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
   };
 
   const count = (r: Row) => {
-    r.steps = r.timeline.length;
-    r.stepsDone = r.timeline.filter((s) => s.state === "done").length;
+    r.steps = r.timeline.filter((s) => !s.undoes).length;
+    r.stepsDone = r.timeline.filter((s) => !s.undoes && (s.state === "done" || s.state === "failed")).length;
     const open = r.timeline.findLast((s) => s.state === "open");
-    r.now = ["done", "cancelled"].includes(r.status) ? undefined : (open?.name ?? r.error?.step);
+    r.now = ["done", "cancelled"].includes(r.status) ? undefined : ((open ?? (isUndoing(r) ? r.timeline.at(-1) : undefined))?.name ?? r.error?.step);
     r.busy = !!open?.busy;
     r.bytes = r.inputSize + r.timeline.reduce((n, s) => n + s.size, 0);
   };
   const end = (r: Row, status: RunStatus, at: number, error?: WorkflowError) => {
     Object.assign(r, { status, error, queued: undefined, endedAt: iso(at), updatedAt: iso(at), nextAt: undefined, plan: [] });
     for (const s of r.timeline) if (s.state === "open") Object.assign(s, { state: "skipped", busy: undefined, dueAt: undefined });
+    if (r.undo === "running") r.undo = "done";
     if (status === "done") r.result = { ok: true };
     r.resultSize = status === "done" ? 11 : 0;
+  };
+  /** Ends it once its steps are undone, the last one first. bad: this one cannot be. */
+  const takeBack = (r: Row, status: RunStatus, at: number, error?: WorkflowError, reason?: string, bad?: string) => {
+    for (const s of r.timeline) if (s.state === "open") Object.assign(s, { state: "skipped", busy: undefined, dueAt: undefined });
+    const l = undoable(r);
+    if (!l.length) return void Object.assign((end(r, status, at, error), r), { reason });
+    Object.assign(r, { undo: "running", back: { status, reason }, error, status: "running", reason: undefined, nextAt: undefined, updatedAt: iso(at) });
+    r.plan = l.map((name) => ({ name: `${name}#undo`, kind: "undo", ms: 2_400, undoes: r.timeline.find((s) => s.name === name)!.position, result: undefined, ...(name === bad && { ms: 600, error: { name: "HotelError", message: "The booking HT-2210 can no longer be cancelled for free" }, forever: true }) }));
   };
   /** What happened until `now`. Answers whether something did. */
   const go = (r: Row, now: number): boolean => {
@@ -140,14 +159,15 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
       const p = r.plan[0];
       let s = r.timeline.findLast((x) => x.state === "open");
       if (!p) {
-        end(r, "done", ms(r.timeline.at(-1)?.endedAt) || now);
+        end(r, r.back?.status ?? "done", ms(r.timeline.at(-1)?.endedAt) || now, r.error);
+        if (r.back) r.reason = r.back.reason;
         moved = true;
         break;
       }
       if (!s) {
         const kind = p.kind ?? "run";
         const from = Math.max(ms(r.startedAt), ...r.timeline.map((x) => ms(x.endedAt))) + 15;
-        s = { position: r.timeline.length + 1, name: p.name, kind, state: "open", attempt: 0, retries: 5, askedAt: iso(from), startedAt: iso(from + 5), size: 0, tries: [], event: p.event, match: p.match, workflow: p.workflow };
+        s = { position: r.timeline.length + 1, name: p.name, kind, state: "open", attempt: 0, retries: 5, askedAt: iso(from), startedAt: iso(from + 5), size: 0, tries: [], event: p.event, match: p.match, workflow: p.workflow, undo: p.undo, undoes: p.undoes };
         if (kind === "call") Object.assign(s, { runId: newId(), runStatus: "running" });
         r.timeline.push(s);
         if (kind === "sleep" || (kind === "wait" && !p.open)) s.dueAt = iso(from + p.ms);
@@ -176,9 +196,14 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
         s.tries.push({ at: iso(began), ms: p.ms, error: p.error });
         s.busy = undefined;
         if (s.attempt > s.retries) {
-          Object.assign(s, { state: "failed", endedAt: iso(over), error: p.error, dueAt: undefined });
-          end(r, "failed", over, { ...p.error, step: s.name });
-          break;
+          Object.assign(s, { state: "failed", endedAt: s.undoes ? undefined : iso(over), error: p.error, dueAt: undefined });
+          if (s.undoes) {
+            hold(r, "stopped", `Undoing step \`${s.name.slice(0, -5)}\` failed: ${p.error.name}: ${p.error.message}. Not undone: ${undoable(r).map((x) => `\`${x}\``).join(", ")}. Continue the run to try again, or move it to the current version if the fix is there. Cancel it to leave them as they are.`);
+            break;
+          }
+          takeBack(r, "failed", over, { ...p.error, step: s.name }, undefined, shows.has("undo") && r.key === "trip-702" ? "book the hotel" : undefined);
+          if (!isUndoing(r)) break;
+          continue;
         }
         s.dueAt = iso(over + 5 * S * 2 ** (s.attempt - 1));
         continue;
@@ -246,6 +271,12 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
     }
     // As many as workflows.run.max_steps, every second one a pause.
     if (shows.has("pauses")) rows.push(make("res_api", "sign-up", Array.from({ length: 1000 }, (_, i) => (i % 2 ? { name: "a minute", kind: "sleep" as const, ms: MIN } : { name: "look", ms: 900 })), 510 * MIN, { key: "pauses" }));
+    if (shows.has("undo")) {
+      const trip = (age: number, key: string, o: Partial<Row> = {}) => rows.push(make("res_api", "book-trip", TRIP.map((p) => (p.error ? { ...p, forever: true } : p)), age, { key, input: { trip: key }, ...o }));
+      trip(170 * S, "trip-771");
+      trip(40 * MIN, "trip-744");
+      trip(3 * H, "trip-702");
+    }
     if (shows.has("long"))
       rows.push(
         make("res_api", LONG, [{ name: "collect the invoices that no payment of the last ninety days could be matched with", ms: 4_000, result: { text: "x".repeat(900) } }, ...broken(IMPORT, 0, { name: "org.springframework.dao.DataAccessResourceFailureException", message: `Unable to acquire JDBC Connection for tenant 'acme-europe-west' ${"[HikariPool-1 - Connection is not available, request timed out after 30000ms.] ".repeat(4)}` })], 50 * MIN, { key: "tenant-of-the-european-region-with-a-very-long-name-0000000000001", event: "billing.invoices.reconciliation.requested" }),
@@ -264,6 +295,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
           { name: "export-my-data", serviceId: "res_api", environmentId: "env_staging", events: [], schedules: [], queues: [] },
           { name: "sync-customer", serviceId: "res_api", environmentId: "env_staging", events: ["customer.changed"], schedules: [], queues: [], limit: LIMIT, ...(shows.has("limits") && { rate: { starts: 20, everyMs: MIN } }) },
           { name: "nightly-report", serviceId: "res_worker", environmentId: "env_staging", events: [], schedules: [{ cron: "0 3 * * *", next: iso(Math.ceil(t0 / D) * D + 3 * H) }], queues: [] },
+          ...(shows.has("undo") ? [{ name: "book-trip", serviceId: "res_api", environmentId: "env_staging", events: ["trip.ordered"], schedules: [], queues: [] }] : []),
           ...(shows.has("long") ? [{ name: LONG, serviceId: "res_api", environmentId: "env_staging", events: ["billing.invoices.reconciliation.requested"], schedules: [], queues: [] }] : []),
         ];
   // ---- webhooks: an address and a secret each, and the last calls
@@ -326,14 +358,14 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
   const changed = (ids: string[]) => void server.publish(`project.${project}.workflows`, "workflows.changed", project, { case: "json", value: jsonBytes({ ids }) }, false);
   const tick = () => {
     if (paused.length) return;
-    const ids = rows.filter((r) => !(r.serviceId === "res_worker") && !(r.error && r.status === "running") && go(r, Date.now())).map((r) => r.id);
+    const ids = rows.filter((r) => !(r.serviceId === "res_worker") && !(r.error && r.status === "running" && !r.undo) && go(r, Date.now())).map((r) => r.id);
     serve();
     if (ids.length) changed(ids);
   };
   if (!shows.has("still") && latency) setInterval(tick, 400);
 
   const view = (r: Row): WorkflowRunView => {
-    const { plan: _p, whole: _w, per: _pe, ...v } = r;
+    const { plan: _p, whole: _w, per: _pe, back: _b, ...v } = r;
     const held = !["running", "waiting"].includes(r.status) ? undefined : paused.length ? "The workflows of this environment are paused." : r.serviceId === "res_worker" ? CRASHED : undefined;
     const asleep = r.deploymentId === "dep_api_1";
     const ahead = r.queued ? limited().filter((x) => x.per === r.per && (!x.queued || x.createdAt < r.createdAt)) : [];
@@ -373,12 +405,21 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
     for (const p of r.plan) if (p.ms > D && !p.kind) p.ms = 3_000;
     if (r.plan[0]) r.plan[0] = { ...r.plan[0], error: undefined, ms: Math.max(r.plan[0].ms, 2_500) };
     if (s) Object.assign(s, { state: "open", endedAt: undefined, error: undefined, dueAt: s.kind === "run" ? iso(Date.now()) : s.dueAt, startedAt: s.tries.length || s.kind !== "run" ? s.startedAt : iso(Date.now()) });
-    Object.assign(r, { status: "running", reason: undefined, error: undefined, endedAt: undefined, updatedAt: iso(Date.now()) });
+    Object.assign(r, { status: "running", reason: undefined, error: r.undo && r.error, endedAt: undefined, updatedAt: iso(Date.now()) });
     go(r, Date.now());
   };
-  const change = (r: Row, a: BulkAction) => {
+  const change = (r: Row, a: BulkAction, undo = false) => {
+    if (a === "retry" && r.status === "failed" && r.undo) throw conflict("This run (failed) cannot be retried: its steps were undone. Run it again from the start instead.");
     if (!CAN[a].includes(r.status)) throw conflict(`This run (${r.status}) cannot be ${PAST[a]}: ${a === "retry" ? "it has not failed" : a === "resume" ? "it is neither paused nor stopped" : a === "pause" && !["done", "failed", "cancelled"].includes(r.status) ? "it does not run" : "it is over"}.`);
-    if (a === "cancel") {
+    if (a === "cancel" && undo && !r.undo) {
+      takeBack(r, "cancelled", Date.now(), undefined, `by ${server.state.user.name}`);
+      go(r, Date.now());
+    } else if (a === "cancel" && r.back) {
+      const rest = undoable(r).map((x) => `\`${x}\``).join(", ");
+      end(r, r.back.status, Date.now(), r.error);
+      Object.assign(r, { undo: "partly", reason: `by ${server.state.user.name}, with these steps not undone: ${rest}` });
+      count(r);
+    } else if (a === "cancel") {
       end(r, "cancelled", Date.now());
       r.reason = `by ${server.state.user.name}`;
       count(r);
@@ -437,7 +478,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
         const own: WorkflowStep = { position: 0, name: r.workflow, kind: "run", state: r.status === "done" ? "done" : "open", attempt: 0, retries: 0, askedAt: r.createdAt, size: r.resultSize, tries: [] };
         return clone({ ...(position ? (r.timeline.find((s) => s.position === position) ?? fail(notFound())) : { ...own, result: r.result }), input: position ? undefined : shows.has("secret") ? { mail: "ada@example.com", token: "[REDACTED]" } : r.input, headers: !position && r.event === "webhook" ? { "content-type": "application/json; charset=utf-8", "user-agent": "Stripe/1.0 (+https://stripe.com/docs/webhooks)" } : undefined, mask: !position && shows.has("secret") ? "[REDACTED]" : undefined });
       }),
-    act: (_p, id, a: RunAction, step) =>
+    act: (_p, id, a: RunAction, step, undo) =>
       wait(() => {
         const r = find(id);
         if (a === "rerun") {
@@ -453,7 +494,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
           changed([copy.id]);
           return view(copy);
         }
-        change(r, a);
+        change(r, a, undo);
         changed([r.id]);
         return view(r);
       }),
@@ -470,11 +511,11 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
         const keys = w.limit ? [...by.values()].sort((a, b) => b.waiting - a.waiting) : [];
         return { limit: w.limit, rate: w.rate, running: keys.reduce((n, k) => n + k.running, 0), waiting: keys.reduce((n, k) => n + k.waiting, 0), keys, more: shows.has("limits") ? 3 : 0 };
       }),
-    count: (_p, what) => wait(() => ({ changed: 0, count: pick(what).length })),
+    count: (_p, what) => wait(() => ({ changed: 0, count: pick(what).length, undo: what.action === "cancel" ? pick(what).filter((r) => !r.undo && undoable(r).length).length : 0, undoing: what.action === "cancel" ? pick(what).filter(isUndoing).length : 0 })),
     bulk: (_p, what) =>
       wait(() => {
         const l = pick(what);
-        for (const r of l) change(r, what.action);
+        for (const r of l) change(r, what.action, what.undo);
         changed(l.map((r) => r.id));
         return { changed: l.length, count: l.length };
       }),

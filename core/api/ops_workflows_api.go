@@ -119,6 +119,8 @@ type WorkflowEventIn struct {
 type WorkflowsChanged struct {
 	Count   int `json:"count" doc:"Runs it fits."`
 	Changed int `json:"changed" doc:"Runs it changed: 0 with dryRun, and at most workflows.bulk.max at once."`
+	Undo    int `json:"undo,omitempty" doc:"With dryRun and cancel: so many of them have steps that can be undone."`
+	Undoing int `json:"undoing,omitempty" doc:"With dryRun and cancel: so many of them are being undone. To cancel them without undo ends that, and with undo leaves them out."`
 }
 
 // workflowMask hides the secrets of an environment in what its apps wrote.
@@ -298,6 +300,7 @@ type workflowActIn struct {
 	ID   string `path:"id" doc:"Project id."`
 	Run  string `path:"run" doc:"The run's id."`
 	Step int    `query:"step" minimum:"0" doc:"rerun: the position of the step from which it is done again. 0: from the start."`
+	Undo bool   `query:"undo" doc:"cancel: first undo what its steps have done, the last one first, as far as the code says how. The run is over when that is done."`
 }
 
 type workflowLineIn struct {
@@ -317,6 +320,7 @@ type workflowBulkIn struct {
 		Per         string             `json:"per,omitempty" doc:"Only those that a limit counts under this value, such as one customer."`
 		Status      []workflows.Status `json:"status,omitempty"`
 		Search      string             `json:"q,omitempty"`
+		Undo        bool               `json:"undo,omitempty" doc:"cancel: first undo what their steps have done."`
 		DryRun      bool               `json:"dryRun,omitempty" doc:"Only count them."`
 	}
 }
@@ -485,7 +489,7 @@ func (s *Server) registerWorkflowsAPI() {
 		})
 
 	for _, a := range []struct{ action, past, summary, description string }{
-		{workflows.Cancel, "cancelled", "Cancel a run", "It ends now. A step that runs at this moment is not interrupted: the app finishes it, and its result is kept with the run but changes nothing."},
+		{workflows.Cancel, "cancelled", "Cancel a run", "It ends now. A step that runs at this moment is not interrupted: the app finishes it, and its result is kept with the run but changes nothing. With undo, the steps it has finished are undone first, the last one first, as far as the code says how: it is over when that is done. Cancelling it while it is being undone leaves the rest as it is."},
 		{workflows.Pause, "paused", "Pause a run", "Nothing more is asked of the app for it until it is continued. A step that runs at this moment finishes. Time goes on: a sleep that ends meanwhile is over when the run continues."},
 		{workflows.Resume, "resumed", "Continue a run that is paused or stopped", "A stopped run says why in reason. If that is still so, it stops again."},
 		{workflows.Retry, "retried", "Try the step that failed again", "The run goes on at that step with new tries. Finished steps stay done, except those the code asked for after it had seen the failure: repeats in the run names them."},
@@ -499,7 +503,7 @@ func (s *Server) registerWorkflowsAPI() {
 				if err != nil {
 					return nil, s.failWorkflows(err)
 				}
-				id, err := eng.Act(in.ID, env, in.Run, workflows.Do{Action: a.action, By: "by " + c.p.User.Name, Step: in.Step})
+				id, err := eng.Act(in.ID, env, in.Run, workflows.Do{Action: a.action, By: "by " + c.p.User.Name, Step: in.Step, Undo: in.Undo})
 				if err != nil {
 					return nil, s.failWorkflows(err)
 				}
@@ -507,6 +511,9 @@ func (s *Server) registerWorkflowsAPI() {
 				meta, name := map[string]any{"service": service}, ""
 				if id != in.Run {
 					meta["run"] = id
+				}
+				if in.Undo {
+					meta["undo"] = true
 				}
 				if err == nil {
 					name = r.Workflow
@@ -543,18 +550,27 @@ func (s *Server) registerWorkflowsAPI() {
 				return nil, s.failWorkflows(err)
 			}
 			out := WorkflowsChanged{Count: n}
+			if b.DryRun && b.Action == workflows.Cancel {
+				for env, l := range ids {
+					can, going, err := eng.Undoable(ctx, in.ID, env, l)
+					if err != nil {
+						return nil, s.failWorkflows(err)
+					}
+					out.Undo, out.Undoing = out.Undo+can, out.Undoing+going
+				}
+			}
 			if b.DryRun || n == 0 {
 				return &struct{ Body WorkflowsChanged }{out}, nil
 			}
 			for _, env := range slices.Sorted(maps.Keys(ids)) {
 				var done int
-				done, err = eng.ActAll(context.WithoutCancel(ctx), in.ID, env, ids[env], workflows.Do{Action: b.Action, By: "by " + c.p.User.Name})
+				done, err = eng.ActAll(context.WithoutCancel(ctx), in.ID, env, ids[env], workflows.Do{Action: b.Action, By: "by " + c.p.User.Name, Undo: b.Undo})
 				if out.Changed += done; err != nil {
 					break
 				}
 			}
 			s.auditWorkflows(ctx, c.pr, audit.Entry{Action: "workflow.runs_" + b.Action, TargetKind: "workflow_run", TargetName: fmt.Sprintf("%d runs", out.Changed),
-				Meta: map[string]any{"environment": b.Environment, "service": b.Service, "deployment": b.Deployment, "workflow": b.Workflow, "per": b.Per, "status": b.Status, "ids": b.IDs}})
+				Meta: map[string]any{"environment": b.Environment, "service": b.Service, "deployment": b.Deployment, "workflow": b.Workflow, "per": b.Per, "status": b.Status, "ids": b.IDs, "undo": b.Undo}})
 			if err != nil {
 				err = s.failWorkflows(err)
 				if p := (*Problem)(nil); errors.As(err, &p) {

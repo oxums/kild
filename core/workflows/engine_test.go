@@ -2836,7 +2836,7 @@ func TestPlanMatchesState(t *testing.T) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			rnd := rand.New(rand.NewPCG(seed, 1))
-			w := newWorld(t, 0, map[string]any{"workflows.versions.on_gone": []string{"stop", "move"}[seed%2], "workflows.step.retries": 1})
+			w := newWorld(t, 0, map[string]any{"workflows.versions.on_gone": []string{"stop", "move"}[seed%2], "workflows.step.retries": 1, "workflows.shutdown.timeout": 0})
 			limits := func() (r rules) { // the last seeds have some, which come, change and go with each version
 				if seed >= 6 && rnd.IntN(4) > 0 {
 					r.Limit = &WorkflowLimit{AtOnce: 1 + rnd.IntN(2)}
@@ -2883,21 +2883,41 @@ func TestPlanMatchesState(t *testing.T) {
 				})
 				w.check()
 			}
+			out := newShop()           // what steps did out there, whatever Kild heard of it
+			plain := map[string]bool{} // cancelled without undo
+			undoable := func(c *C, name string) (any, error) {
+				k := c.req.Run.ID + "/" + name
+				return c.Undoable(name, func() (any, error) { out.note(k, true); return unsure() }, func(*UndoInfo) error {
+					_, err := unsure()
+					if err == nil {
+						out.note("undo "+k, false)
+					}
+					return err
+				})
+			}
 			code := func(c *C) (any, error) {
-				if _, err := c.Run("a", unsure); err != nil {
-					return nil, err
+				for _, name := range []string{"a", "a2"} { // the app does both right away
+					if _, err := undoable(c, name); err != nil {
+						return nil, err
+					}
 				}
 				if _, err := c.All(
-					func() (any, error) { return c.Run("b", unsure) },
+					func() (any, error) { return undoable(c, "b") },
 					func() (any, error) { return c.Wait("w", "go", "", 3*time.Hour), nil },
-					func() (any, error) { c.Sleep("s", 2*time.Hour); return c.Run("c", unsure) },
+					func() (any, error) { c.Sleep("s", 2*time.Hour); return undoable(c, "c") },
 					func() (any, error) { return c.Call("k", "kid", nil) },
 				); err != nil {
 					return nil, err
 				}
 				return c.Run("d", unsure)
 			}
-			kid := func(c *C) (any, error) { c.Sleep("s", time.Hour); return c.Run("x", unsure) }
+			kid := func(c *C) (any, error) {
+				if _, err := undoable(c, "y"); err != nil {
+					return nil, err
+				}
+				c.Sleep("s", time.Hour)
+				return c.Run("x", unsure)
+			}
 			w.limited("w", limits(), code)
 			w.limited("kid", limits(), kid)
 			w.up().describe()
@@ -2957,7 +2977,9 @@ func TestPlanMatchesState(t *testing.T) {
 					if a == Retry { // it may take back a step, and the clock may stand still until that is asked for again
 						maps.DeleteFunc(stored, func(step, _ string) bool { return strings.HasPrefix(step, id) })
 					}
-					_, err := w.e.Act(prj, env, id, Do{Action: a, Step: rnd.IntN(3)})
+					d := Do{Action: a, Step: rnd.IntN(3), Undo: rnd.IntN(2) == 0}
+					_, err := w.e.Act(prj, env, id, d)
+					plain[id] = plain[id] || err == nil && a == Cancel && !d.Undo
 					var no Conflict
 					if err != nil && !errors.As(err, &no) && !errors.Is(err, ErrNotFound) {
 						t.Fatal(err)
@@ -2995,6 +3017,22 @@ func TestPlanMatchesState(t *testing.T) {
 			if n := w.count(`SELECT count(*) FROM runs WHERE ended IS NULL`); n != 0 {
 				t.Errorf("%d of %d runs never ended", n, len(ids()))
 			}
+			if l := w.list(`SELECT r.id || ' ' || r.status || ' ' || r.undo || ' ' || coalesce(r.reason, '') || ' ' || (SELECT group_concat(pos || ' ' || id || ' ' || state || ' seq ' || seq || ' late ' || late || ' began ' || began || ' ended ' || ended || ' ' || detail, '; ') FROM steps WHERE run = r.id)
+			    FROM runs r WHERE json_extract(nullif(undo, ''), '$.over') AND NOT coalesce(json_extract(undo, '$.left'), 0) AND EXISTS (
+			    SELECT 1 FROM steps s WHERE s.run = r.id AND json_extract(s.detail, '$.undo') AND s.state IN ('done', 'failed') AND NOT EXISTS (
+			        SELECT 1 FROM steps u WHERE u.run = r.id AND u.kind = 'undo' AND u.state = 'done' AND json_extract(u.detail, '$.of') = s.pos))`); len(l) > 0 {
+				t.Errorf("they are undone, and a step of theirs is not: %v", l)
+			}
+			if n := w.count(`SELECT count(*) FROM steps a JOIN steps b ON b.run = a.run AND b.kind = 'undo' AND b.pos > a.pos AND json_extract(b.detail, '$.of') > json_extract(a.detail, '$.of') WHERE a.kind = 'undo'`); n != 0 {
+				t.Errorf("%d steps were undone before a later one", n)
+			}
+			for _, k := range out.left() {
+				id, step, _ := strings.Cut(k, "/")
+				if d := w.get(id); d.EndedAt != nil && d.Status != Done && !plain[id] && (d.Undo != "" || !plain[d.ParentID]) && !strings.Contains(d.Reason, "not undone") {
+					t.Errorf("%s of %s was done and stays, and nobody is told: %s, undo %q, reason %q, %+v", step, id, d.Status, d.Undo, d.Reason, d.Timeline)
+				}
+			}
+			t.Logf("%d runs were undone, %d of them not to the end", w.count(`SELECT count(*) FROM runs WHERE undo <> ''`), w.count(`SELECT count(*) FROM runs WHERE json_extract(nullif(undo, ''), '$.left')`))
 		})
 	}
 }
@@ -3013,7 +3051,7 @@ func TestAnswerInParts(t *testing.T) {
 		_, _ = app.Write([]byte(" {\"status\":200,\n\"result\":[1]}\n"))
 		_ = app.Close()
 	}()
-	b, err := ReadBody(r, 100, func(step string) { heard <- step })
+	b, err := ReadBody(r, 100, func(step string, _ bool) { heard <- step })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3027,7 +3065,7 @@ func TestAnswerInParts(t *testing.T) {
 		"{\"doing\":\"x\"}\n  ": "not complete",
 		"  ":                    "not complete",
 	} {
-		b, err := ReadBody(strings.NewReader(body), 100, func(step string) {
+		b, err := ReadBody(strings.NewReader(body), 100, func(step string, _ bool) {
 			if step != "x" {
 				t.Errorf("%s: heard %q", body, step)
 			}

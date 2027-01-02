@@ -242,8 +242,8 @@ func (t *tx) line(r *run, goes bool) (free, limited, asks bool, err error) {
 	}
 	var now bool
 	if err := t.QueryRowContext(t.ctx, `SELECT coalesce(max(due <= ?), 0), count(*) > 0 FROM (
-	    SELECT due FROM steps WHERE run = ? AND state = 'open' AND kind = 'run' AND due IS NOT NULL AND ?
-	    UNION ALL SELECT ? WHERE ?)`, t.now, r.ID, r.Seen >= 0, r.Due, r.Seen < r.Seq).Scan(&now, &asks); err != nil {
+	    SELECT due FROM steps WHERE run = ? AND state = 'open' AND kind IN ('run', 'undo') AND due IS NOT NULL AND ?
+	    UNION ALL SELECT ? WHERE ?)`, t.now, r.ID, r.Seen >= 0 || r.back() != nil, r.Due, r.looks()).Scan(&now, &asks); err != nil {
 		return false, true, false, err
 	}
 	now, asks = now && goes, asks && goes
@@ -532,12 +532,12 @@ func (t *tx) admit(b *begin) (no string, old []string, err error) {
 	}
 	if l != nil && l.waits() == nil {
 		// Here a run counts from its start to its end, also while it sleeps: a new one is in its place, or is not there.
-		states := `('running', 'waiting')`
+		states, left := `('running', 'waiting')`, ``
 		if l.WhenFull == FullReplace {
-			states = `('running', 'waiting', 'paused', 'stopped')`
+			states, left = `('running', 'waiting', 'paused', 'stopped')`, ` AND r.undo = ''` // one that is being undone ends by itself, and not in the middle of it
 		}
 		k := keyOf(l.Per, &b.Event)
-		rows, err := t.QueryContext(t.ctx, `SELECT t.run FROM turns t JOIN runs r ON r.id = t.run WHERE t.service = ? AND t.name = ? AND t.key = ? AND r.status IN `+states+` ORDER BY t.run DESC`, b.Service, b.Name, k)
+		rows, err := t.QueryContext(t.ctx, `SELECT t.run FROM turns t JOIN runs r ON r.id = t.run WHERE t.service = ? AND t.name = ? AND t.key = ? AND r.status IN `+states+left+` ORDER BY t.run DESC`, b.Service, b.Name, k)
 		if err := each(rows, err, func() error {
 			var id string
 			err := rows.Scan(&id)

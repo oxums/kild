@@ -106,10 +106,10 @@ type Post struct {
 	// Tell the body as soon as the app has all of it, and close it once it is not in memory
 	// any more. Calling Open again and the end of Call do both.
 	Open    func() (http.Header, *Body, error)
-	Begun   func()            // the app has begun to answer
-	Timeout time.Duration     // for the answer, from when the app has the request
-	Limit   int64             // of the answer, in bytes
-	Doing   func(step string) // learns which step the app does, if the answer takes long
+	Begun   func()                       // the app has begun to answer
+	Timeout time.Duration                // for the answer, from when the app has the request
+	Limit   int64                        // of the answer, in bytes
+	Doing   func(step string, undo bool) // learns which step the app does, and whether its code can undo it, if the answer takes long
 }
 
 // Notice is news for people.
@@ -274,7 +274,7 @@ func (e *Engine) at(project, env string) *unit {
 	k := [2]string{project, env}
 	u := e.units[k]
 	if u == nil {
-		u = &unit{e: e, project: project, env: env, file: fileOf(env), wake: make(chan struct{}, 1), lanes: map[string]*lane{}, busy: map[item]*flight{},
+		u = &unit{e: e, project: project, env: env, file: fileOf(env), wake: make(chan struct{}, 1), lanes: map[string]*lane{}, busy: map[item]*flight{}, holds: map[string]int{},
 			current: map[string]string{}, asks: map[string]*asking{}, saidAt: map[string]time.Time{}, problems: map[string]problem{}, dirty: map[string]struct{}{}}
 		u.meter.since, u.meter.stale = e.o.Now(), true
 		e.units[k] = u
@@ -359,12 +359,14 @@ type unit struct {
 
 	mu        sync.Mutex
 	gone      bool
+	opened    bool              // what was on its way when Kild was stopped is noted (tx.unheard)
 	current   map[string]string // service → the deployment that runs now
 	remembers bool              // which ones ran when Kild was stopped
 	lanes     map[string]*lane
 	busy      map[item]*flight
 	lim       *limits
-	changes   int // of the settings
+	holds     map[string]int // runs whose undo is being stored (tx.hold)
+	changes   int            // of the settings
 	asks      map[string]*asking
 	drops     int // how often services were turned off or deleted
 	saidAt    map[string]time.Time
@@ -507,6 +509,11 @@ func (u *unit) once(tight bool, fn func(t *tx) error) error {
 	if u.isGone() {
 		return ErrGone
 	}
+	u.mu.Lock()
+	opened := u.opened
+	u.mu.Unlock()
+	var held []string
+	defer func() { u.letGo(held) }()
 	var t *tx
 	// Not the caller's context: a commit that went through and is reported as failed would be done twice.
 	ctx := context.Background()
@@ -516,12 +523,22 @@ func (u *unit) once(tight bool, fn func(t *tx) error) error {
 				err = fmt.Errorf("a mistake in Kild, please report it: %v\n%s", r, debug.Stack())
 			}
 		}()
-		t = &tx{Tx: x, ctx: ctx, u: u, now: u.e.o.Now().UnixMilli(), changed: map[string]struct{}{}, tight: tight}
+		t = &tx{Tx: x, ctx: ctx, u: u, now: u.e.o.Now().UnixMilli(), changed: map[string]struct{}{}, tight: tight, held: &held}
+		if !opened {
+			if err := t.unheard(); err != nil {
+				return err
+			}
+		}
 		if err := fn(t); err != nil {
 			return err
 		}
 		return t.serveAll() // places that were given back are taken in the same moment
 	})
+	if err == nil && !opened {
+		u.mu.Lock()
+		u.opened = true
+		u.mu.Unlock()
+	}
 	if err == nil && len(t.changed) > 0 {
 		u.meter.changed()
 		u.tell(t.changed)

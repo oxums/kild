@@ -150,13 +150,14 @@ type WorkflowRun struct {
 	UpdatedAt     time.Time  `json:"updatedAt"`
 	EndedAt       *time.Time `json:"endedAt,omitempty"`
 	Error         *Error     `json:"error,omitempty"`
+	Undo          string     `json:"undo,omitempty" enum:"asking,running,done,partly" doc:"What its steps did is taken back, because it failed or was cancelled. asking: first Kild asks the app whether it has begun a step that nobody has heard of. running: the run is not over until that is done. partly: somebody ended it before."`
 }
 
 // WorkflowStep is one step of a run.
 type WorkflowStep struct {
 	Position  int             `json:"position" doc:"In the order the code asked for them. 1 is the first."`
 	Name      string          `json:"name"`
-	Kind      string          `json:"kind" enum:"run,sleep,wait,start,call,send"`
+	Kind      string          `json:"kind" enum:"run,sleep,wait,start,call,send,undo"`
 	State     string          `json:"state" enum:"open,done,failed,skipped" doc:"skipped: the run ended without it."`
 	Busy      bool            `json:"busy,omitempty" doc:"The app works on it right now."`
 	Late      bool            `json:"late,omitempty" doc:"It finished after the end of the run."`
@@ -176,6 +177,9 @@ type WorkflowStep struct {
 	Result    json.RawMessage `json:"result,omitempty" doc:"Left out when it is larger than workflows.show.max_bytes: load the step."`
 	Size      int             `json:"size" doc:"Of the result, in bytes."`
 	Error     *Error          `json:"error,omitempty"`
+	Undo      bool            `json:"undo,omitempty" doc:"The code can undo it."`
+	Lost      bool            `json:"lost,omitempty" doc:"It may have begun: its answer got lost, or Kild or the app ended in the middle."`
+	Undoes    int             `json:"undoes,omitempty" doc:"undo: the position of the step that it takes back."`
 	Tries     []WorkflowTry   `json:"tries" nullable:"false" doc:"Failed tries, the oldest first."`
 }
 
@@ -197,6 +201,7 @@ type WorkflowRunDetail struct {
 	Bytes      int64           `json:"bytes" doc:"Everything it holds, of workflows.run.max_state."`
 	Attempt    int             `json:"attempt" doc:"Failed tries in a row of the code between the steps."`
 	Busy       bool            `json:"busy" doc:"The app works on it right now."`
+	Lost       bool            `json:"lost,omitempty" doc:"An answer got lost, so the app may have done one more step that nobody has heard of. The next answer names it."`
 	Held       string          `json:"held,omitempty" doc:"Why it does not go on although it is due: the app cannot be reached, the environment is paused."`
 	Turn       *WorkflowTurn   `json:"turn,omitempty" doc:"Why it waits for its turn."`
 	Repeats    []string        `json:"repeats" nullable:"false" doc:"Finished steps that Retry runs once more, because the code asked for them after it had seen the failure. Everything else that finished stays done."`
@@ -491,6 +496,9 @@ func (f *Filter) where() (string, []any) {
 			}
 		}
 	}
+	if f.Action == Retry {
+		add(`(ended IS NULL OR undo = '')`)
+	}
 	if len(st) > 0 {
 		l := make([]string, len(st))
 		for i, s := range st {
@@ -511,7 +519,9 @@ func (f *Filter) where() (string, []any) {
 	return w, a
 }
 
-const rowCols = `id, service, name, status, reason, deployment, key, cause, parent, origin, steps, seq, created, began, updated, coalesce(ended, 0), error,
+const rowCols = `id, service, name, status, reason, deployment, key, cause, parent, origin,
+  CASE WHEN undo = '' THEN steps ELSE (SELECT count(*) FROM steps s WHERE s.run = runs.id AND s.kind <> 'undo') END,
+  CASE WHEN undo = '' THEN seq ELSE (SELECT count(*) FROM steps s WHERE s.run = runs.id AND s.kind <> 'undo' AND s.seq > 0) END, created, began, updated, coalesce(ended, 0), error, undo,
   CASE WHEN ended IS NULL THEN (SELECT s.id FROM steps s WHERE s.run = runs.id AND s.state = 'open' ORDER BY pos DESC LIMIT 1) END,
   (SELECT min(due) FROM todo t WHERE t.run = runs.id), EXISTS (SELECT 1 FROM turns t WHERE t.run = runs.id AND t.state = 'waits')`
 
@@ -519,11 +529,26 @@ func scanRow(sc interface{ Scan(...any) error }) (r WorkflowRun, err error) {
 	var created, began, updated, ended int64
 	var e, now sql.NullString
 	var next sql.NullInt64
+	var undo string
 	if err := sc.Scan(&r.ID, &r.ServiceID, &r.Workflow, &r.Status, &r.Reason, &r.DeploymentID, &r.Key, &r.Event, &r.ParentID, &r.OriginID, &r.Steps, &r.StepsDone,
-		&created, &began, &updated, &ended, &e, &now, &next, &r.Queued); err != nil {
+		&created, &began, &updated, &ended, &e, &undo, &now, &next, &r.Queued); err != nil {
 		return r, err
 	}
 	r.CreatedAt, r.StartedAt, r.UpdatedAt, r.EndedAt, r.Now, r.NextAt = at(created), maybe(began), at(updated), maybe(ended), now.String, maybe(next.Int64)
+	if undo != "" {
+		var u undoing
+		_ = json.Unmarshal([]byte(undo), &u) // it says more about the run, and nothing else
+		switch {
+		case u.Look:
+			r.Undo = "asking"
+		case !u.Over:
+			r.Undo = "running"
+		case u.Left:
+			r.Undo = "partly"
+		default:
+			r.Undo = "done"
+		}
+	}
 	if e.Valid {
 		r.Error = &Error{}
 		err = json.Unmarshal([]byte(e.String), r.Error)
@@ -658,6 +683,7 @@ func (e *Engine) Detail(ctx context.Context, project, env, id string) (*Workflow
 		}
 		out.Queue = ev.Queue
 		out.Input, out.InputSize, out.ResultSize, out.Bytes, out.Attempt = ev.Data, len(ev.Data), len(r.Result), r.Bytes, r.Attempt
+		out.Lost = r.Lost && !r.over()
 		if out.InputSize > show {
 			out.Input = nil
 		}
@@ -736,7 +762,7 @@ func (e *Engine) Detail(ctx context.Context, project, env, id string) (*Workflow
 	}
 	if now != nil && now.step != "" { // the app does it right away, and names it because it takes long
 		since := now.at.UTC()
-		out.Timeline = append(out.Timeline, WorkflowStep{Position: last + 1, Name: now.step, Kind: KindRun, State: StepOpen, Busy: true, AskedAt: since, StartedAt: &since, Tries: []WorkflowTry{}})
+		out.Timeline = append(out.Timeline, WorkflowStep{Position: last + 1, Name: now.step, Kind: KindRun, State: StepOpen, Busy: true, Undo: now.undo, AskedAt: since, StartedAt: &since, Tries: []WorkflowTry{}})
 		if out.EndedAt == nil {
 			out.Now = now.step
 		}
@@ -759,9 +785,12 @@ func (s *step) view(r *run, size int) (WorkflowStep, error) {
 	}
 	x := WorkflowStep{Position: s.Pos, Name: s.ID, Kind: s.Kind, State: s.State, Late: s.Late, Attempt: s.Attempt, Retries: s.Retries, TimeoutMs: s.Timeout,
 		Event: s.Detail.Event, Match: s.Detail.Match, Workflow: s.Detail.Workflow, RunID: s.Detail.Run, AskedAt: at(s.Asked), StartedAt: maybe(s.Began), EndedAt: maybe(s.Ended),
-		Result: s.Result, Size: size, Tries: []WorkflowTry{}, TakenOver: r.Origin != "" && s.Ended > 0 && s.Ended < r.Created}
+		Result: s.Result, Size: size, Undo: s.Detail.Undo, Lost: s.Detail.Lost && s.Began == 0 && !s.Late, Undoes: s.Detail.Of, Tries: []WorkflowTry{}, TakenOver: r.Origin != "" && s.Ended > 0 && s.Ended < r.Created}
 	if s.State == StepOpen {
 		x.DueAt = maybe(s.Due.Int64)
+	}
+	if s.Kind == KindUndo && s.State == StepOpen && s.Error.Valid { // open for whoever continues the run
+		x.State = StepFailed
 	}
 	if s.Error.Valid {
 		x.Error = &Error{}

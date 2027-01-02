@@ -60,7 +60,7 @@ In an app of your own:
 
 | | |
 |---|---|
-| `step.run(name, fn, { retries, timeout })` | Runs your code and stores what it returns |
+| `step.run(name, fn, { retries, timeout, undo })` | Runs your code and stores what it returns. [`undo`](#undo) takes it back |
 | `step.sleep(name, "2h")`, `step.sleepUntil(name, date)` | Waits, up to `workflows.sleep.max` |
 | `step.waitForEvent(name, { event, match, timeout })` | Waits for an event. `null` when it did not come in time |
 | `step.start(name, workflow, data)` | Starts another workflow and goes on |
@@ -172,6 +172,36 @@ From a terminal: `kild workflows waiting sync-customer --service api`, and `kild
 
 When more than `workflows.limit.max_waiting` runs of a workflow wait (10,000), `start` is refused until there is room, and so is an event that would start it. Such an event does nothing at all, so sending it again is safe. Runs in progress can still start others. In [queries](#graphs-and-alerts), `queued_workflows` is how many wait for their turn.
 
+## Undo
+
+When a later step fails for good, what the earlier ones did is often wrong. Say beside the step how to take it back:
+
+```ts
+await step.run("reserve the seat", ({ key }) => seats.reserve(event.data.trip, { key }), {
+  undo: ({ result, uncertain }) => seats.release(uncertain ? { trip: event.data.trip } : { hold: result.hold }),
+});
+await step.run("charge the card", ({ key }) => cards.charge(event.data.card, { key }), {
+  undo: async ({ key }) => {
+    const charge = await cards.find(event.data.order); // it may have failed before the card was charged
+    if (charge) await cards.refund(charge, { key });
+  },
+});
+```
+
+When the run has failed for good, these functions are called one after the other, for the last step first. Each is a step of its own on the run's page, below the one that failed. Then the run is over. An error that your code catches undoes nothing.
+
+- **The step that failed is undone too.** The card may have been charged although the answer timed out. Its undo gets `uncertain: true` and no `result`: look before you take something back, and succeed when there is nothing to do.
+- An undo is tried again up to `workflows.undo.retries` times (10), always with the same `key`. After the last try the run [stops](#an-undo-failed), and nothing more is undone until you decide.
+- `error` says why the run failed. It is `undefined` when somebody cancelled it.
+- An undo can run twice, as a step can, when its answer gets lost. Use the `key`, or look first.
+- It runs in the version of the code that the run belongs to.
+
+What is on its way ends first, and nothing new begins. If an answer got lost, Kild does not know whether the app had begun one more step. Then it asks the app once more before it undoes anything, and the run is over only when the app has answered.
+
+**Cancel** asks whether to undo first when a run has steps that can be: **Undo, then cancel**. In a terminal it is `kild workflows cancel <run> --undo`. A plain cancel undoes nothing, and neither does deleting the service or a limit that cancels a run for a newer one. A run that is being undone already is left to it: the newer one starts beside it.
+
+A run that was undone cannot be retried. **Run again** starts a new one. Runs that this one started with `step.start`, and those of `step.call` that have ended, are not undone with it. Neither are the steps that **Run again from here** took over from an earlier run.
+
 ## The page
 
 **Metrics, Workflows**, or `G` `W`. A service has the same under **Metrics** in its panel, for its own workflows.
@@ -186,7 +216,7 @@ A run shows its steps from top to bottom, each with a bar for the time it took. 
 | **Pause**, **Continue** | `P` | The step that runs at this moment finishes, then the run rests |
 | **Run again** | | A new run with the same input, from the start or from any step. The side effects of the steps it repeats happen again |
 | **Move to the current version** | | Goes on in the code that runs now |
-| **Cancel** | `Delete` | Ends the run. Finished steps are not undone |
+| **Cancel** | `Delete` | Ends the run. Finished steps stay done, unless you choose to [undo](#undo) them first |
 
 All of it is in the right-click menu too, with **Copy, Input** and **Mention to agent**. Select several runs with `X`, or take all that match the filter: the question says how many there are. **Pause all workflows** behind **More** holds the chosen environment, for instance while a mail provider is down.
 
@@ -252,6 +282,7 @@ All of them are in **Settings, Workflows**. The ones people change:
 | `workflows.service.concurrency` | 10 | Requests to one service at the same moment |
 | `workflows.step.timeout` | 5 min | The longest try of a step, if the code names none |
 | `workflows.step.retries` | 5 | |
+| `workflows.undo.retries` | 10 | Tries to [undo](#undo) a step before the run stops |
 | `workflows.step.max_result` | 1 MiB | The largest result of a step, and the largest input |
 | `workflows.run.max_steps` | 1000 | |
 | `workflows.limit.max_waiting` | 10,000 | The most runs of one workflow that wait for their [turn](#limits) |
@@ -374,6 +405,28 @@ A stopped run cannot go on without a person. Nothing of it is lost.
 | The app did not understand Kild's request: … Use a version of @kild/workflows and of Kild that belong together, then continue this run. | Save `kild-workflows.ts` again from the running Kild |
 | … The app's SDK is newer than this Kild: update Kild, then continue the run. | [Update Kild](/guides/updating/) |
 | Kild could not go on with this run: …. Continue it to try again. | If it comes again, `kild doctor` |
+
+### An undo failed
+
+`Undoing step … failed: …. Not undone: …. Continue the run to try again, or move it to the current version if the fix is there. Cancel it to leave them as they are.`
+
+The steps it names still have their effect. Look at the error of the undo step:
+
+- The cause is gone, such as a service that was down: **Continue**. It goes on with the same step.
+- The undo function has a mistake: correct it, deploy, and **Move to the current version**.
+- It cannot be undone by code: take it back by hand, then **Cancel**. The run ends with what it had failed with, and lists what was not undone.
+
+`Before Kild undoes this run it has to know whether the app had begun one more step, and the app gave no answer: …`: an answer got lost, and asking again did not help. Look at the service's logs, then **Continue**. Or look yourself at what the run may have done, and **Cancel**.
+
+`This run is being undone, and it began in a version of the app that does not run any more. Move it to the current version to go on, or cancel it to leave what is not undone yet as it is.`: do not run it again before that, or what it did is done twice.
+
+`By …, with these steps not undone: …`: somebody cancelled the run while it was being undone. `Ended with …`: nobody did, but the app never said what it had begun. **Perhaps one that was being done and that Kild has not heard of** is a step whose answer got lost.
+
+`The code of this version has no undo for step "…"`: a version of the code to which the run was moved has no `undo` there. Add it and deploy, then move the run.
+
+`… cannot be cancelled: its steps are being undone already. Continue it if that stopped, or cancel it without undoing the rest`: wait for it, or choose **Cancel** and **Stop undoing**.
+
+`… cannot be retried: its steps were undone. Run it again from the start instead`: what they did is gone, so going on after them makes no sense.
 
 ### Nothing goes on
 

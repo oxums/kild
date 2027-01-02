@@ -568,7 +568,7 @@ They are histograms, as `http rollup histogram(total_duration)` is: read a numbe
 | `deployment` | all but `runs` and what is in progress | The version it ran in |
 | `cause` | all but what is in progress | What started the run: `start`, `schedule`, or the name of the event |
 | `status` | ended runs and steps | `done`, `failed`, `cancelled` |
-| `kind` | steps | `run` is code; `sleep`, `wait`, `call`, `start`, `send` |
+| `kind` | steps | `run` is code; `sleep`, `wait`, `call`, `start`, `send`; `undo` takes a step back |
 | `duration`, `waited` | ended runs and steps | Numbers, in ms |
 | `slept`, `steps` | ended runs | How long it slept and waited in all, and how many steps it had |
 | `attempts` | steps | Tries it took |

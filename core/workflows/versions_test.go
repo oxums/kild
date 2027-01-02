@@ -306,6 +306,15 @@ func TestEndedOnPurposeCostsNoTry(t *testing.T) {
 		w.app.set(func() { w.app.current[svc], w.app.ended["dep_1"] = "", why })
 		close(gate)
 		if why == "" {
+			// The lost answer was of the function itself, so nobody knows which step it was: the app is asked once
+			// more, only to name it, because that step may have to be undone. Then the run has failed.
+			w.calm()
+			if w.app.ran(id+"/x") != 1 {
+				t.Error("the step ran again")
+			}
+			w.app.set(func() { w.app.current[svc] = "dep_1" })
+			w.clock.add(time.Hour)
+			w.e.Poke()
 			if d := w.wait(id, Failed); d.Error.Name != "NoAnswer" || !strings.Contains(d.Error.Message, "connection reset by peer") {
 				t.Errorf("error %+v", d.Error)
 			}

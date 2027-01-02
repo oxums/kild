@@ -884,7 +884,7 @@ func TestManySignsOfLife(t *testing.T) {
 	t.Parallel()
 	began := time.Now()
 	body := strings.Repeat(" ", 1<<20) + `{"status":200,"result":1}`
-	b, err := ReadBody(iotest.OneByteReader(strings.NewReader(body)), 2<<20, func(string) { t.Error("it names no step") })
+	b, err := ReadBody(iotest.OneByteReader(strings.NewReader(body)), 2<<20, func(string, bool) { t.Error("it names no step") })
 	if err != nil || len(b) != len(body) {
 		t.Fatalf("%d bytes: %v", len(b), err)
 	}

@@ -24,7 +24,7 @@ export interface ConfirmOptions {
   danger?: boolean;
   typeToConfirm?: string;
   hold?: boolean;
-  /** Another yes beside the first one: `pick` runs, then confirm() resolves true. Such a question is always asked. */
+  /** Another yes beside the first one: `pick` runs, then confirm() resolves true. Such a question is always asked, and starts on Cancel: Enter does not choose between them. */
   second?: { label: string; pick(): void };
   /** Something to read before a yes: it asks also when ui.danger.skip_confirm is on, and starts on Cancel, so a held Enter approves nothing. */
   approve?: boolean;
@@ -99,7 +99,7 @@ function ConfirmDialog({ p, open }: { p: Pending; open: boolean }) {
       onOpenChange={(o) => !o && done(false)}
       title={p.title}
       size="sm"
-      initialFocus={typed ? inputRef : p.approve ? cancelRef : confirmRef}
+      initialFocus={typed ? inputRef : p.approve || p.second ? cancelRef : confirmRef}
       footer={
         <>
           <Button ref={cancelRef} variant="ghost" onClick={() => done(false)}>

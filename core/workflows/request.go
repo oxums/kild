@@ -28,6 +28,7 @@ type flight struct {
 	at                  time.Time
 	service, deployment string        // where the run is. Without a deployment it is in none yet
 	step                string        // the app was asked to go on, and says that it does this step
+	undo                bool          // and that its code can undo it
 	sent                chan struct{} // closed when the app has the whole request, or will never get it. nil: it is not even made
 }
 
@@ -131,7 +132,7 @@ func (u *unit) pick(ctx context.Context, l laneRow, now time.Time) (next time.Ti
 	}
 	for _, r := range due {
 		u.mu.Lock()
-		_, busy := u.busy[r.item]
+		busy := u.busy[r.item] != nil || u.holds[r.run] > 0
 		no := ln.later[r.item]
 		u.mu.Unlock()
 		switch {
@@ -329,6 +330,7 @@ type head struct {
 	step                      string // empty: the function itself
 	timeout                   int64  // ms
 	key                       string // of Post
+	dropped                   bool   // it is a step of a run that is being undone, and nobody wants it any more
 }
 
 func (u *unit) head(ctx context.Context, it item) (h head, err error) {
@@ -343,10 +345,10 @@ func (u *unit) head(ctx context.Context, it item) (h head, err error) {
 			return nil
 		}
 		var beside int
-		err := q.QueryRowContext(ctx, `SELECT id, attempt, timeout, (SELECT count(*) FROM steps b WHERE b.run = s.run AND b.base = s.base AND b.kind = 'run') FROM steps s WHERE run = ? AND pos = ?`, it.run, it.pos).
-			Scan(&h.step, &h.attempt, &h.timeout, &beside)
+		err := q.QueryRowContext(ctx, `SELECT id, attempt, timeout, (SELECT count(*) FROM steps b WHERE b.run = s.run AND b.base = s.base AND b.kind = 'run'), kind = 'run' AND (SELECT undo FROM runs r WHERE r.id = s.run) <> ''
+		    FROM steps s WHERE run = ? AND pos = ?`, it.run, it.pos).Scan(&h.step, &h.attempt, &h.timeout, &beside, &h.dropped)
 		if beside > 1 { // steps side by side spread over the replicas. One alone may have begun together with the function
-			h.key += "/" + h.step
+			h.key += "/" + strings.TrimSuffix(h.step, undoSuffix) // the undo goes to where the step ran: it may still run there
 		}
 		return err
 	})
@@ -356,6 +358,12 @@ func (u *unit) head(ctx context.Context, it item) (h head, err error) {
 // build reads what a request needs, all of it as it is now.
 func (u *unit) build(ctx context.Context, it item, h head, bound string) (req *Request, s sent, err error) {
 	if !SetEnabled.Get(u.e.o.Config, instance) {
+		return nil, s, errNothing
+	}
+	u.mu.Lock()
+	held := u.holds[it.run] > 0
+	u.mu.Unlock()
+	if held { // before the read: what is stored in between is seen, or held
 		return nil, s, errNothing
 	}
 	now, lim := u.e.o.Now().UnixMilli(), u.limits()
@@ -380,7 +388,9 @@ func (u *unit) build(ctx context.Context, it item, h head, bound string) (req *R
 		req = &Request{Protocol: Protocol, Type: "run", Workflow: r.Name, Run: &RunInfo{ID: r.ID, StartedAt: at(r.Created), Parent: r.Parent, RetriedAt: maybe(r.Retried)}, Event: &ev,
 			Announce: r.Announce, Attempt: r.Attempt + 1, PatienceMs: lim.patience.Milliseconds(), MaxBytes: lim.maxResult}
 		var steps []*step
+		undoes := 0
 		if it.pos == 0 {
+			s.announce = r.Announce
 			req.Retries, req.TimeoutMs = u.tries(ctx, q, r, nil)
 			steps, err = getSteps(ctx, q, `run = ? ORDER BY pos`, r.ID)
 		} else {
@@ -391,6 +401,19 @@ func (u *unit) build(ctx context.Context, it item, h head, bound string) (req *R
 			s.seq, s.asked, s.retried = x.Base, x.Asked, x.life(r)
 			req.Type, req.Step, req.Asked, req.Announce = "step", x.ID, x.Asked, false
 			req.Attempt, req.Retries, req.TimeoutMs = x.Attempt+1, x.Retries, x.Timeout
+			if x.Kind == KindRun && r.back() != nil {
+				return errNothing // unasked does the rest, when this request is over
+			}
+			if x.Kind == KindUndo {
+				of, err := getStep(ctx, q, `run = ? AND pos = ?`, r.ID, x.Detail.Of)
+				if err != nil {
+					return fmt.Errorf("the step that %s takes back: %w", x.ID, err)
+				}
+				if req.Undo, err = undoInfo(r, of); err != nil {
+					return err
+				}
+				req.Type, x.Pos, undoes = "undo", of.Pos, of.Pos
+			}
 			// What the function had seen when it asked for this step, and nothing newer.
 			if steps, err = getSteps(ctx, q, `run = ? AND (seq BETWEEN 1 AND ? OR pos = ?) ORDER BY pos`, r.ID, x.Base, x.Pos); err != nil {
 				return err
@@ -403,6 +426,11 @@ func (u *unit) build(ctx context.Context, it item, h head, bound string) (req *R
 			x := StepInfo{Position: s.Pos, ID: s.ID, Kind: s.Kind, State: s.State, Seq: s.Seq, Result: s.Result}
 			if s.State == StepOpen {
 				x.Seq = 0
+			}
+			if s.State == StepSkipped || s.Pos == undoes { // the function only has to get that far
+				x = StepInfo{Position: s.Pos, ID: s.ID, Kind: s.Kind, State: StepOpen}
+				req.Steps = append(req.Steps, x)
+				continue
 			}
 			if s.Error.Valid {
 				x.Error = &Error{}
@@ -455,6 +483,9 @@ func (u *unit) do(it item, f *flight) error {
 	if err != nil {
 		return err
 	}
+	if h.dropped {
+		return u.store(it, func(t *tx) error { return t.unasked(it) })
+	}
 	u.mu.Lock()
 	f.service, f.deployment = h.service, h.deployment // it may have changed since it was picked
 	u.mu.Unlock()
@@ -499,12 +530,12 @@ func (u *unit) do(it item, f *flight) error {
 			return req, b, nil
 		},
 		begun: func() { u.reached(it, f) },
-		doing: func(step string) {
+		doing: func(step string, undo bool) {
 			if step == "" || utf8.RuneCountInString(step) > maxStep || !utf8.ValidString(step) {
 				return
 			}
 			u.mu.Lock()
-			f.step = step
+			f.step, f.undo = step, undo
 			u.mu.Unlock()
 			u.meter.name(f, step)
 			u.tell(map[string]struct{}{it.run: {}})
@@ -568,10 +599,11 @@ func (u *unit) do(it item, f *flight) error {
 			why = upper(endErr.Error())
 		}
 		if why != "" {
+			err := u.store(it, func(t *tx) error { return t.endedMidway(it, s) })
 			u.unreached(it, f, &Unreached{Reason: why}, to.Old)
-			return nil
+			return err
 		}
-		a = &Answer{Status: 500, Error: &Error{Name: "NoAnswer", Message: err.Error()}}
+		a = &Answer{Status: 500, Error: &Error{Name: "NoAnswer", Message: err.Error()}, lost: true}
 	}
 	u.reached(it, f)
 	return u.store(it, func(t *tx) error {
@@ -582,7 +614,13 @@ func (u *unit) do(it item, f *flight) error {
 		if err != nil {
 			return err
 		}
-		t.cur = r
+		t.cur, t.answers = r, it
+		r.Lost = r.Lost || a.lost && it.pos == 0 && !s.announce
+		if it.pos == 0 && !r.over() && r.Gen == s.gen && r.back() != nil {
+			err := t.looked(r, s, a)
+			pos = r.Steps
+			return err
+		}
 		if it.pos == 0 {
 			err := t.answered(r, s, a)
 			pos = r.Steps // the newest one is the one it did
@@ -630,7 +668,7 @@ type call struct {
 	setting          string                          // where it comes from
 	open             func() (*Request, *Body, error) // the body is still empty
 	begun            func()                          // may be nil
-	doing            func(step string)               // may be nil
+	doing            func(step string, undo bool)    // may be nil
 }
 
 // call sends a signed request. An error other than *Unreached and *unsent means that the app may have done something.
@@ -673,7 +711,7 @@ func (u *unit) call(to Place, c *call) (*Answer, error) {
 		c.begun = func() {}
 	}
 	if c.doing == nil {
-		c.doing = func(string) {}
+		c.doing = func(string, bool) {}
 	}
 	h := http.Header{"Content-Type": {"application/json"}, "User-Agent": {fmt.Sprintf("Kild-Workflows/%d", Protocol)}}
 	if c.trace != "" {

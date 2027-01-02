@@ -56,6 +56,22 @@ export const queryOf = (s: FlowSearch): RunQuery => ({ environment: s.env, servi
 // ---------------------------------------------------------------- words
 
 export const STATUS_LABEL: Record<RunStatus, string> = { running: "Running", waiting: "Waiting", paused: "Paused", stopped: "Stopped", done: "Done", failed: "Failed", cancelled: "Cancelled" };
+/** Its steps are being undone: it is over when that is done. */
+export const isUndoing = (r: Pick<WorkflowRun, "undo">) => r.undo === "running" || r.undo === "asking";
+/** The state in a word. */
+export const stateOf = (r: Pick<WorkflowRun, "status" | "undo">) => ((r.status === "running" || r.status === "waiting") && isUndoing(r) ? "Undoing" : STATUS_LABEL[r.status]);
+const UNDONE = { asking: "", running: "", done: "Undone", partly: "Not all undone" };
+/** What became of undoing it, once it is over. */
+export const undoneText = (r: Pick<WorkflowRun, "status" | "undo">) => (r.status === "paused" && isUndoing(r) ? "Not undone yet" : r.undo ? UNDONE[r.undo] : "");
+/** The step that takes back "charge" is named "charge#undo". */
+export const stepName = (name: string) => (name.endsWith("#undo") ? `Undo ${name.slice(0, -5)}` : name);
+/** What is done, or may be, and can still be taken back: the last one first, as it happens. */
+export const undoable = (r: Pick<WorkflowRunView, "timeline">) => {
+  const over = new Set(r.timeline.filter((s) => s.undoes && s.state === "done").map((s) => s.undoes));
+  return r.timeline.filter((s) => s.undo && (s.state === "done" || s.state === "failed" || s.startedAt || s.busy || s.lost) && !over.has(s.position)).map((s) => s.name).reverse();
+};
+/** The step a run is at. While it is being undone that is said already. */
+export const atStep = (r: Pick<WorkflowRun, "now" | "undo">) => (isUndoing(r) ? r.now?.replace(/#undo$/, "") : r.now);
 export const isOver = (r: Pick<WorkflowRun, "status">) => r.status === "done" || r.status === "failed" || r.status === "cancelled";
 
 const nf = new Intl.NumberFormat("en-US");
@@ -101,8 +117,10 @@ export function says(r: WorkflowRun, now: number): string {
       return oneLine(r.reason || "Stopped", 300);
     case "waiting":
       if (r.queued) return "Waits for its turn";
+      if (isUndoing(r)) return "Undoing";
       return due > 0 ? `Goes on in ${left(due)}` : "Waits";
     case "running":
+      if (isUndoing(r)) return due > 0 ? `Undoing, next try in ${left(due)}` : r.undo === "asking" ? "Undoing, first asks the app what it had begun" : "Undoing";
       return due > 0 ? `Next try in ${left(due)}` : r.now ? "" : "Starts"; // the spinner and the step say the rest
     default:
       return r.startedAt && r.endedAt ? `Took ${span(Date.parse(r.endedAt) - Date.parse(r.startedAt))}` : "Done";
@@ -174,14 +192,14 @@ const WHY: Record<BulkAction, string> = {
   move: "It is over. Run it again instead",
 };
 /** Why an action is not possible, or false. */
-export const noAct = (r: Pick<WorkflowRun, "status">, a: RunAction): string | false => (a === "rerun" || FITS[a].includes(r.status) ? false : WHY[a]);
+export const noAct = (r: Pick<WorkflowRun, "status" | "undo">, a: RunAction): string | false => (a === "retry" && r.status === "failed" && r.undo ? "Its steps were undone. Run it again instead" : a === "rerun" || FITS[a].includes(r.status) ? false : WHY[a]);
 export const fitting = (list: readonly WorkflowRun[], a: BulkAction) => list.filter((r) => !noAct(r, a));
 /** The statuses an action is for among those a tab shows. */
 export const statusesFor = (a: BulkAction, tab: RunTab | undefined) => FITS[a].filter((s) => (a !== "retry" || s === "failed") && (!tab || TAB_STATUS[tab].includes(s)));
 
 /** What the button of a run does: the one thing that helps now. */
 export function mainAction(r: WorkflowRunView): RunAction {
-  if (r.status === "failed") return "retry";
+  if (r.status === "failed") return r.undo ? "rerun" : "retry";
   if (r.status === "paused") return "resume";
   // Its version is gone or older than the running one: going on there would stop it again.
   if (r.status === "stopped") return r.current && r.current.id !== r.version?.id ? "move" : "resume";
@@ -296,7 +314,7 @@ function workOf(s: WorkflowStep, now: number): Span[] {
   if (s.busy) {
     const from = tryStart(s, now);
     out.push([from, from + roundUp(now - from)]);
-  } else if (a && b && (s.kind === "run" || s.kind === "send" || s.kind === "start")) out.push(s.tries.length ? [b, b] : [a, b]);
+  } else if (a && b && (s.kind === "run" || s.kind === "undo" || s.kind === "send" || s.kind === "start")) out.push(s.tries.length ? [b, b] : [a, b]);
   return out;
 }
 
@@ -354,14 +372,14 @@ export function stepSays(s: WorkflowStep, now: number, over: boolean): string {
   const due = s.dueAt ? Date.parse(s.dueAt) - now : 0;
   if (s.takenOver) return "Taken over";
   if (s.late) return "Finished after the run";
-  if (s.state === "skipped") return "Not needed";
+  if (s.state === "skipped") return s.lost ? "May have run" : "Not needed";
   if (s.state !== "open" || over) return "";
   if (s.busy) return "";
-  if (due > 0) return s.kind === "run" && s.attempt ? `Next try in ${left(due)}` : left(due);
+  if (due > 0) return (s.kind === "run" || s.kind === "undo") && s.attempt ? `Next try in ${left(due)}` : left(due);
   if (s.kind === "wait") return "Waits";
   return s.kind === "call" ? "Waits" : "Next";
 }
 
 /** The step a run is at, or failed at. */
 export const focusStep = (r: WorkflowRunView) =>
-  r.error?.step ? r.timeline.find((s) => s.name === r.error!.step)?.position : isOver(r) ? undefined : r.timeline.findLast((s) => s.state === "open")?.position;
+  r.error?.step && !isUndoing(r) ? r.timeline.find((s) => s.name === r.error!.step)?.position : isOver(r) ? undefined : r.timeline.findLast((s) => s.state === "open")?.position;

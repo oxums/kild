@@ -208,6 +208,7 @@ type C struct {
 	seen    int // seq of the last result that was handed out
 	last    int // and of the last one there is
 	fns     map[string]func() (any, error)
+	undo    map[string]func(*UndoInfo) error
 	ran     *Asked
 }
 
@@ -218,7 +219,7 @@ type stepError struct {
 
 func (e *stepError) Error() string { return e.e.Message }
 
-func (a *fakeApp) handle(ctx context.Context, code map[string]*flow, req *Request, doing func(string)) (ans *Answer) {
+func (a *fakeApp) handle(ctx context.Context, code map[string]*flow, req *Request, doing func(string, bool)) (ans *Answer) {
 	if req.Type == "describe" {
 		ans := &Answer{Status: 200, SDK: "fake/1"}
 		for _, n := range slices.Sorted(maps.Keys(code)) {
@@ -234,7 +235,7 @@ func (a *fakeApp) handle(ctx context.Context, code map[string]*flow, req *Reques
 		}
 		return ans
 	}
-	c := &C{app: a, ctx: ctx, req: req, have: map[string]*StepInfo{}, names: map[string]int{}, touched: map[string]bool{}, fns: map[string]func() (any, error){}}
+	c := &C{app: a, ctx: ctx, req: req, have: map[string]*StepInfo{}, names: map[string]int{}, touched: map[string]bool{}, fns: map[string]func() (any, error){}, undo: map[string]func(*UndoInfo) error{}}
 	open := 0
 	for i := range req.Steps {
 		c.have[req.Steps[i].ID], c.last = &req.Steps[i], max(c.last, req.Steps[i].Seq)
@@ -243,7 +244,7 @@ func (a *fakeApp) handle(ctx context.Context, code map[string]*flow, req *Reques
 		}
 	}
 	res, err, ended := c.play(f.fn)
-	if req.Type == "step" {
+	if req.Type == "step" || req.Type == "undo" {
 		if c.ran == nil {
 			return &Answer{Status: 409, Mismatch: &Mismatch{Position: len(req.Steps), Was: req.Step}}
 		}
@@ -260,7 +261,7 @@ func (a *fakeApp) handle(ctx context.Context, code map[string]*flow, req *Reques
 	}
 	if len(c.asked) > 0 && (!ended || err == nil) { // a function that fails leaves out what it had just asked for
 		if len(c.asked) == 1 && c.asked[0].Kind == KindRun && open == 0 && !req.Announce {
-			doing(c.asked[0].ID)
+			doing(c.asked[0].ID, c.asked[0].Undo)
 			a, b := &c.asked[0], c.work(c.asked[0]) // the rest goes along, as in the SDK
 			a.State, a.Result, a.Error, a.Final = b.State, b.Result, b.Error, b.Final
 		}
@@ -355,6 +356,10 @@ func (c *C) step(name string, a Asked, fn func() (any, error)) (json.RawMessage,
 		return s.Result, nil
 	case s != nil && s.State == StepFailed:
 		return nil, &stepError{*s.Error, name}
+	case c.req.Type == "undo":
+		if name+undoSuffix == c.req.Step && c.ran == nil {
+			c.ran = c.takeBack(name)
+		}
 	case c.req.Type == "step":
 		if name == c.req.Step && c.ran == nil {
 			c.fns[name] = fn
@@ -397,6 +402,37 @@ func (c *C) work(a Asked) Asked {
 }
 
 type final struct{ error }
+
+// Undoable is a step that can be undone.
+func (c *C) Undoable(name string, fn func() (any, error), undo func(*UndoInfo) error) (json.RawMessage, error) {
+	id := name
+	if n := c.names[name] + 1; n > 1 {
+		id = fmt.Sprintf("%s#%d", name, n)
+	}
+	c.undo[id] = undo
+	return c.step(name, Asked{Kind: KindRun, Undo: true}, fn)
+}
+
+func (c *C) takeBack(name string) *Asked {
+	x := &Asked{ID: name + undoSuffix, Kind: KindUndo, State: StepDone}
+	info := *c.req.Undo
+	c.app.mu.Lock()
+	if v, ok := c.app.memory[c.req.Run.ID+"/"+name]; ok && info.Uncertain {
+		info.Result, info.Uncertain = rawValue(v.result), false
+	}
+	c.app.mu.Unlock()
+	if c.undo[name] == nil {
+		x.State, x.Final, x.Error = StepFailed, true, &Error{Message: "no undo"}
+	} else if err := c.undo[name](&info); err != nil {
+		var f final
+		x.State, x.Final, x.Error = StepFailed, errors.As(err, &f), &Error{Name: "Error", Message: err.Error()}
+	} else {
+		c.app.mu.Lock()
+		c.app.done[c.req.Run.ID+"/"+x.ID]++
+		c.app.mu.Unlock()
+	}
+	return x
+}
 
 func (c *C) Run(name string, fn func() (any, error), opt ...Asked) (json.RawMessage, error) {
 	a := Asked{Kind: KindRun}
@@ -692,6 +728,18 @@ func (w *world) count(q string, args ...any) (n int) {
 	return n
 }
 
+func readTexts(x projdb.Querier, q string, out *[]string) error {
+	rows, err := x.QueryContext(context.Background(), q)
+	var s string
+	return each(rows, err, func() error { err := rows.Scan(&s); *out = append(*out, s); return err })
+}
+
+func (w *world) list(q string) (out []string) {
+	w.t.Helper()
+	w.sql(func(x projdb.Querier) error { return readTexts(x, q, &out) })
+	return out
+}
+
 // act does one thing with one run.
 func (w *world) act(id string, d Do) string {
 	w.t.Helper()
@@ -705,28 +753,23 @@ func (w *world) act(id string, d Do) string {
 // check compares what is planned and counted with what the runs and steps say, and looks for runs nobody will ever go on with.
 func (w *world) check() {
 	w.t.Helper()
-	read := func(x projdb.Querier, q string, out *[]string) error {
-		rows, err := x.QueryContext(context.Background(), q)
-		var s string
-		return each(rows, err, func() error { err := rows.Scan(&s); *out = append(*out, s); return err })
-	}
-	list := func(q string) (out []string) {
-		w.sql(func(x projdb.Querier) error { return read(x, q, &out) })
-		return out
-	}
+	read, list := readTexts, w.list
 	var have, want []string
 	lane := `r.service || CASE r.deployment WHEN '' THEN '' ELSE '/' || r.deployment END`
 	// A run without a place (limits.go) has nothing planned for its app: what is due later is Kild's, and for the rest it is in line.
 	lane = `CASE WHEN EXISTS (SELECT 1 FROM turns t WHERE t.run = r.id AND t.state <> 'has') THEN '' ELSE ` + lane + ` END`
 	// What came due for one in line may still be planned, in an environment that is paused.
 	const inLine = `EXISTS (SELECT 1 FROM turns t WHERE t.run = r.id AND t.state = 'waits')`
+	// A run that is being undone asks its function only to hear of steps that nobody knows of.
+	const back = `(r.undo <> '' AND NOT coalesce(json_extract(nullif(r.undo, ''), '$.over'), 0))`
+	const asks = `CASE WHEN ` + back + ` THEN coalesce(json_extract(nullif(r.undo, ''), '$.look'), 0) ELSE r.seen < r.seq END`
 	now := w.clock.Now().UnixMilli()
 	w.sql(func(x projdb.Querier) error { // both in one look, for the engine may be at work
 		return errors.Join(read(x, `SELECT run || '/' || pos || ' "' || lane || '" ' || due FROM todo t WHERE NOT (lane = '' AND due <= `+fmt.Sprint(now)+` AND EXISTS (SELECT 1 FROM turns x WHERE x.run = t.run AND x.state = 'waits')
-	      AND NOT EXISTS (SELECT 1 FROM steps s WHERE s.run = t.run AND s.pos = t.pos AND s.kind <> 'run')) ORDER BY 1`, &have),
-			read(x, `SELECT s.run || '/' || s.pos || ' "' || CASE s.kind WHEN 'run' THEN `+lane+` ELSE '' END || '" ' || s.due FROM steps s JOIN runs r ON r.id = s.run
-	      WHERE s.state = 'open' AND s.due IS NOT NULL AND r.status IN ('running', 'waiting') AND (s.kind <> 'run' OR r.seen >= 0 AND NOT (`+inLine+` AND s.due <= `+fmt.Sprint(now)+`))
-	    UNION ALL SELECT r.id || '/0 "' || `+lane+` || '" ' || r.due FROM runs r WHERE r.status IN ('running', 'waiting') AND r.seen < r.seq AND NOT (`+inLine+` AND r.due <= `+fmt.Sprint(now)+`) ORDER BY 1`, &want))
+	      AND NOT EXISTS (SELECT 1 FROM steps s WHERE s.run = t.run AND s.pos = t.pos AND s.kind NOT IN ('run', 'undo'))) ORDER BY 1`, &have),
+			read(x, `SELECT s.run || '/' || s.pos || ' "' || CASE WHEN s.kind IN ('run', 'undo') THEN `+lane+` ELSE '' END || '" ' || s.due FROM steps s JOIN runs r ON r.id = s.run
+	      WHERE s.state = 'open' AND s.due IS NOT NULL AND r.status IN ('running', 'waiting') AND (s.kind NOT IN ('run', 'undo') OR (r.seen >= 0 OR `+back+`) AND NOT (`+inLine+` AND s.due <= `+fmt.Sprint(now)+`))
+	    UNION ALL SELECT r.id || '/0 "' || `+lane+` || '" ' || r.due FROM runs r WHERE r.status IN ('running', 'waiting') AND `+asks+` AND NOT (`+inLine+` AND r.due <= `+fmt.Sprint(now)+`) ORDER BY 1`, &want))
 	})
 	if !slices.Equal(have, want) {
 		w.t.Errorf("planned:\n  %s\nand the runs say:\n  %s", strings.Join(have, "\n  "), strings.Join(want, "\n  "))
@@ -740,7 +783,7 @@ func (w *world) check() {
 		w.t.Errorf("ended runs with open steps, or a status that does not fit: %v", l)
 	}
 	if l := list(`SELECT r.id || ' has ' || r.steps || ' steps and counts ' || coalesce((SELECT max(pos) FROM steps s WHERE s.run = r.id), 0) FROM runs r WHERE r.steps <> coalesce((SELECT max(pos) FROM steps s WHERE s.run = r.id), 0)
-	    UNION ALL SELECT id || ' has ' || bytes || ' bytes' FROM runs r WHERE ended IS NULL AND bytes <> length(CAST(event AS BLOB)) + (SELECT coalesce(sum(coalesce(length(result), 0) + coalesce(length(CAST(error AS BLOB)), 0)), 0) FROM steps s WHERE s.run = r.id)
+	    UNION ALL SELECT id || ' has ' || bytes || ' bytes ' || undo || (SELECT group_concat(pos || ' ' || id || ' ' || state || ' late ' || late || ' ' || coalesce(length(result), 0) || '+' || coalesce(length(CAST(error AS BLOB)), 0), '; ') FROM steps s WHERE s.run = r.id) FROM runs r WHERE ended IS NULL AND bytes <> length(CAST(event AS BLOB)) + (SELECT coalesce(sum(coalesce(length(result), 0) + coalesce(length(CAST(error AS BLOB)), 0)), 0) FROM steps s WHERE s.run = r.id)
 	    UNION ALL SELECT run || '/' || pos || ' waits, and its step does not' FROM waits w WHERE NOT EXISTS (SELECT 1 FROM steps s WHERE s.run = w.run AND s.pos = w.pos AND s.state = 'open' AND s.kind = 'wait')
 	    UNION ALL SELECT run || '/' || pos || ' waits, and nobody knows' FROM steps s WHERE state = 'open' AND kind = 'wait' AND NOT EXISTS (SELECT 1 FROM waits w WHERE w.run = s.run AND w.pos = s.pos)`); len(l) > 0 {
 		w.t.Errorf("counted wrong: %v", l)

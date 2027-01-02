@@ -1,0 +1,68 @@
+{
+  "about": "A run fails for good, and its steps are undone: the last one first. The step that failed may have done something, so its undo is told that nobody knows. The undo of the other one is tried twice.",
+  "code": [
+    "workflow(\"order\", async ({ step }) => {",
+    "  const { hold } = await step.run(\"reserve\", () => ({ hold: \"h7\" }), {",
+    "    undo: ({ result, uncertain, attempt }) => {",
+    "      if (attempt === 1) throw new Error(\"The shop does not answer\");",
+    "      if (result.hold !== \"h7\" || uncertain) throw new NoRetryError(\"That is not what was reserved\");",
+    "    },",
+    "  });",
+    "  await step.run(\"tell the team\", () => \"told\");",
+    "  await step.run(\"charge\", () => { throw new NoRetryError(\"The card has expired\"); }, {",
+    "    undo: ({ result, uncertain, error }) => {",
+    "      if (result !== undefined || !uncertain || error.message !== \"The card has expired\" || hold !== \"h7\") throw new NoRetryError(\"The undo was not told enough\");",
+    "    },",
+    "  });",
+    "});"
+  ],
+  "definition": {"name": "order"},
+  "event": {"name": "start", "data": null},
+  "turns": [
+    {
+      "ask": {"steps": []},
+      "answer": {"status": 206, "steps": [{"id": "reserve", "kind": "run", "state": "done", "undo": true, "result": {"hold": "h7"}}]}
+    },
+    {
+      "ask": {"steps": [{"id": "reserve", "kind": "run", "state": "done", "seq": 1, "result": {"hold": "h7"}}]},
+      "answer": {"status": 206, "steps": [{"id": "tell the team", "kind": "run", "state": "done", "result": "told"}]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "reserve", "kind": "run", "state": "done", "seq": 1, "result": {"hold": "h7"}},
+          {"id": "tell the team", "kind": "run", "state": "done", "seq": 2, "result": "told"}
+        ]},
+      "answer": {"status": 206, "steps": [{"id": "charge", "kind": "run", "state": "failed", "undo": true, "error": {"name": "NoRetryError", "message": "The card has expired"}, "final": true}]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "reserve", "kind": "run", "state": "done", "seq": 1, "result": {"hold": "h7"}},
+          {"id": "tell the team", "kind": "run", "state": "done", "seq": 2, "result": "told"},
+          {"id": "charge", "kind": "run", "state": "failed", "seq": 3, "error": {"name": "NoRetryError", "message": "The card has expired"}}
+        ]},
+      "answer": {"status": 422, "error": {"name": "NoRetryError", "message": "The card has expired", "step": "charge"}}
+    },
+    {
+      "ask": {"type": "undo", "step": "charge#undo", "retries": 10, "undo": {"uncertain": true, "error": {"name": "NoRetryError", "message": "The card has expired", "step": "charge"}}, "steps": [
+          {"id": "reserve", "kind": "run", "state": "done", "seq": 1, "result": {"hold": "h7"}},
+          {"id": "tell the team", "kind": "run", "state": "done", "seq": 2, "result": "told"},
+          {"id": "charge", "kind": "run", "state": "open"}
+        ]},
+      "answer": {"status": 206, "steps": [{"id": "charge#undo", "kind": "undo", "state": "done"}]}
+    },
+    {
+      "ask": {"type": "undo", "step": "reserve#undo", "retries": 10, "undo": {"result": {"hold": "h7"}, "error": {"name": "NoRetryError", "message": "The card has expired", "step": "charge"}}, "steps": [
+          {"id": "reserve", "kind": "run", "state": "open"}
+        ]},
+      "answer": {"status": 206, "steps": [{"id": "reserve#undo", "kind": "undo", "state": "failed", "error": {"name": "Error", "message": "The shop does not answer"}}]}
+    },
+    {"advance": 5000},
+    {
+      "ask": {"type": "undo", "step": "reserve#undo", "attempt": 2, "retries": 10, "undo": {"result": {"hold": "h7"}, "error": {"name": "NoRetryError", "message": "The card has expired", "step": "charge"}}, "steps": [
+          {"id": "reserve", "kind": "run", "state": "open"}
+        ]},
+      "answer": {"status": 206, "steps": [{"id": "reserve#undo", "kind": "undo", "state": "done"}]}
+    }
+  ],
+  "ends": {"status": "failed", "error": {"name": "NoRetryError", "message": "The card has expired", "step": "charge"}}
+}

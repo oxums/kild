@@ -18,7 +18,7 @@ import { Sheet } from "@/ui/dialog";
 import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
-import { errorLine, isOver, NO_KEY, num, runs, mainAction, nameOf, oneLine, says, shortId, STATUS_LABEL } from "./logic";
+import { errorLine, isOver, isUndoing, NO_KEY, num, runs, mainAction, nameOf, oneLine, says, shortId, atStep, stateOf, undoneText } from "./logic";
 import { holds } from "./Line";
 import { runMenu, type FlowUi } from "./menus";
 import * as ops from "./ops";
@@ -137,26 +137,30 @@ function Body({ r, ui }: { r: WorkflowRunView; ui: FlowUi }) {
   const now = useClock(isOver(r) ? 60_000 : clock);
   const scope = `project:${ui.projectId}`;
   const due = r.nextAt ? Date.parse(r.nextAt) <= now : r.status === "running";
-  const said = r.status === "stopped" || r.status === "failed" ? "" : says(r, now).replace(STATUS_LABEL[r.status], "").trim();
+  // Somebody ended the undoing: what is left is said in full below.
+  const rest = isOver(r) && (r.undo === "partly" || r.status === "failed" || / not undone: /.test(r.reason ?? "")) ? r.reason : undefined;
+  const said = r.status === "stopped" || r.status === "failed" || rest ? "" : says(r, now).replace(stateOf(r), "").replace(/^, /, "").trim();
   return (
     <div className="flex flex-col gap-4">
       <div className="flex min-h-6 min-w-0 items-center gap-2">
         <StatusGlyph status={r.status} size={16} />
-        <span className="shrink-0 font-medium text-fg">{STATUS_LABEL[r.status]}</span>
+        <span className="shrink-0 font-medium text-fg">{stateOf(r)}</span>
+        {undoneText(r) && <Chip tone={r.undo === "partly" ? "warn" : "neutral"}>{undoneText(r)}</Chip>}
         <span className={cn("tabular min-w-0 text-fg-muted", r.status === "waiting" || r.status === "running" ? "shrink-0" : "truncate")}>{said === "Waits" ? "" : said.replace(/^Waits for/, "for")}</span>
         {!isOver(r) && r.now && (
-          <span className="min-w-0 truncate font-mono text-xs text-fg-subtle" title={r.now}>
-            {oneLine(r.now, 80)}
+          <span className="min-w-0 truncate font-mono text-xs text-fg-subtle" title={atStep(r)}>
+            {oneLine(atStep(r)!, 80)}
           </span>
         )}
       </div>
       {/* Also while it is tried again: then it is why nothing seems to happen. */}
-      {(r.status === "failed" || r.status === "running") && r.error && (
+      {(r.status === "failed" || r.status === "running" || isUndoing(r)) && r.error && (
         <p className="-mt-2 max-h-24 overflow-y-auto font-mono text-xs leading-[18px] text-danger select-text wrap-anywhere">
           {errorLine(r.error)}
           {r.error.step && <span className="text-fg-subtle"> in {oneLine(r.error.step, 60)}</span>}
         </p>
       )}
+      {rest && <Note tone="warn"><SettingText text={`${rest[0]!.toUpperCase()}${rest.slice(1)}.`} scope={scope} /></Note>}
       {r.status === "stopped" && (
         <Note tone="warn">
           <SettingText text={r.reason ?? "It cannot go on by itself."} scope={scope} /> <GuideLink to={HELP.stopped}>What to do</GuideLink>

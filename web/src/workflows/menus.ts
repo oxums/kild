@@ -1,7 +1,7 @@
 // The menus of a run, a workflow, a service with workflows and an environment:
 // the one thing that helps now first, what ends something last. What cannot be
 // done stays in place with the reason, so nothing jumps.
-import { ArrowRightToLine, Ban, Braces, ChartSpline, CirclePause, CirclePlay, Clock, Copy, GalleryVerticalEnd, Inbox, KeyRound, Link2, ListFilter, ListOrdered, PanelRightOpen, Play, RefreshCw, RotateCcw, ScrollText, Send, Settings, StepForward, Waypoints, Webhook } from "lucide-react";
+import { ArrowRightToLine, Ban, Braces, ChartSpline, CirclePause, CirclePlay, Clock, Copy, GalleryVerticalEnd, Inbox, KeyRound, Link2, ListFilter, ListOrdered, PanelRightOpen, Play, RefreshCw, RotateCcw, ScrollText, Send, Settings, StepForward, Undo2, Waypoints, Webhook } from "lucide-react";
 import { AgentIcon } from "@/assistant/AgentIcon";
 import { mentionItem, workflowMention } from "@/assistant/mention-menu";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -51,7 +51,7 @@ export function runMenu(r: WorkflowRun | WorkflowRunView, ui: FlowUi, inside = f
     const [label, icon, k] = LOOK[a];
     return { kind: "item", label, icon, shortcut: k ? key(ui, k) : undefined, danger: a === "cancel", disabled: no || noAct(r, a), onSelect: () => void ops.act(ui.projectId, r, a).then((v) => v && a === "rerun" && ui.open(v.id)) };
   };
-  const first = "timeline" in r ? mainAction(r) : r.status === "failed" ? "retry" : r.status === "paused" || r.status === "stopped" ? "resume" : isOver(r) ? "rerun" : "pause";
+  const first = "timeline" in r ? mainAction(r) : r.status === "failed" && !r.undo ? "retry" : r.status === "paused" || r.status === "stopped" ? "resume" : isOver(r) ? "rerun" : "pause";
   // Pause and Continue are one place: only one of them ever fits.
   const rest = (["retry", r.status === "paused" || r.status === "stopped" ? "resume" : "pause", "rerun", "move"] as const).filter((a) => a !== first);
   return [
@@ -79,11 +79,14 @@ export function runMenu(r: WorkflowRun | WorkflowRunView, ui: FlowUi, inside = f
 }
 
 /** One step of a run. */
-export function stepMenu(r: WorkflowRunView, s: WorkflowStep, ui: FlowUi, toggle: () => void, open: boolean): MenuEntry[] {
+export function stepMenu(r: WorkflowRunView, s: WorkflowStep, ui: FlowUi, toggle: () => void, open: boolean, jump: (position: number) => void): MenuEntry[] {
+  // The step that undid this one, or the one that this undoes.
+  const other = s.undoes ?? r.timeline.find((x) => x.undoes === s.position)?.position;
   return [
     { kind: "item", label: open ? "Close" : "Details", icon: PanelRightOpen, shortcut: ["enter"], onSelect: toggle },
-    { kind: "item", label: "Run again from here…", icon: StepForward, disabled: ui.no(r.environmentId) || (!!s.busy && "It runs right now"), onSelect: () => void ops.act(ui.projectId, r, "rerun", s).then((v) => v && ui.open(v.id)) },
+    { kind: "item", label: "Run again from here…", icon: StepForward, disabled: ui.no(r.environmentId) || (!!s.busy && "It runs right now") || (!!r.undo && "Its steps were undone. Run the whole run again"), onSelect: () => void ops.act(ui.projectId, r, "rerun", s).then((v) => v && ui.open(v.id)) },
     ...(s.runId ? [{ kind: "item" as const, label: "Open its run", icon: PanelRightOpen, onSelect: () => ui.open(s.runId!) }] : []),
+    ...(other ? [{ kind: "item" as const, label: s.undoes ? "Go to the step it undoes" : "Go to its undo", icon: Undo2, onSelect: () => jump(other) }] : []),
     sep,
     { kind: "item", label: "Show logs", icon: ScrollText, disabled: !r.deploymentId || !s.startedAt ? "It has not run yet" : false, onSelect: () => ops.showLogs(ui.projectId, r, s) },
     ...(r.traceId ? [{ kind: "item" as const, label: "Show trace", icon: Waypoints, onSelect: () => ops.showTrace(ui.projectId, r.traceId!) }] : []),

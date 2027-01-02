@@ -9,7 +9,7 @@ import { MoreButton } from "@/issues/parts";
 import { Tick } from "@/queues/parts";
 import { openContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
-import { isOver, nameOf, oneLine, shortId, startedBy, STATUS_LABEL } from "./logic";
+import { isOver, nameOf, oneLine, shortId, startedBy, atStep, stateOf, undoneText } from "./logic";
 import { StatusGlyph } from "./parts";
 import type { WorkflowRun } from "./types";
 
@@ -54,7 +54,7 @@ export const RunRow = memo(function RunRow({ r, said, age, place, active, tab, s
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a rich row, not a native option
       role="option"
       aria-selected={!!selected}
-      aria-label={`${nameOf(r)}, ${STATUS_LABEL[r.status]}, ${r.serviceName}, started ${age}`}
+      aria-label={`${nameOf(r)}, ${stateOf(r)}, ${r.serviceName}, started ${age}`}
       tabIndex={active || tab ? 0 : -1}
       onPointerDown={(e) => e.shiftKey && e.preventDefault() /* no text selection on shift-click */}
       onClick={(e) => on.open(r, e)}
@@ -82,7 +82,7 @@ export const RunRow = memo(function RunRow({ r, said, age, place, active, tab, s
           <Check size={11} strokeWidth={3} className={cn("text-on-accent transition-[opacity,scale] duration-150", selected ? "scale-100 opacity-100" : "scale-50 opacity-0")} />
         </span>
       </span>
-      <span title={STATUS_LABEL[r.status]} className="inline-flex">
+      <span title={stateOf(r)} className="inline-flex">
         <StatusGlyph status={r.status} />
       </span>
       <span className="min-w-0 flex-1">
@@ -98,11 +98,13 @@ export const RunRow = memo(function RunRow({ r, said, age, place, active, tab, s
           {said && <span className={cn("tabular min-w-0 truncate", isOver(r) || r.status === "stopped" ? "shrink" : "shrink-0", r.status === "failed" ? "text-danger" : r.status === "stopped" ? "text-warning" : "text-fg-muted")} title={said}>
             {said}
           </span>}
-          {!isOver(r) && r.now && (
-            <span className="min-w-0 shrink-[2] truncate font-mono" title={r.now}>
-              {oneLine(r.now, 60)}
+          {/* Why it stopped names the step, and needs the room. */}
+          {!isOver(r) && r.status !== "stopped" && r.now && (
+            <span className="min-w-0 shrink-[2] truncate font-mono" title={atStep(r)}>
+              {oneLine(atStep(r)!, 60)}
             </span>
           )}
+          {undoneText(r) && <span className="shrink-0 text-fg-muted">{undoneText(r)}</span>}
         </span>
       </span>
       {place && (

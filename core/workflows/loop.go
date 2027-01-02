@@ -28,6 +28,11 @@ func (u *unit) loop() {
 	defer t.Stop()
 	defer u.e.places.leave(u)
 	defer u.readQueues(nil)
+	if u.e.o.DB.Exists(u.project, u.file) {
+		if err := u.write(func(*tx) error { return nil }); err != nil { // before anything is asked: unheard
+			u.trouble("opening the file", err) // the first write that works does it
+		}
+	}
 	var next time.Time
 	for poked := true; ; {
 		select {
@@ -363,7 +368,7 @@ func (u *unit) wakeSleepers() error {
 				if err != nil || r.over() { // an earlier one of this batch ended the run
 					return err
 				}
-				if s.Kind == KindRun {
+				if s.Kind == KindRun || s.Kind == KindUndo {
 					return t.save(r)
 				}
 				if err := t.finish(r, s, StepDone, nil, nil); err != nil {

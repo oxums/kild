@@ -97,7 +97,7 @@ type FetchPlan struct {
 // domains on one per exposure (<id>:fn:x:<exposure>, TLS off), each naming
 // the function in FunctionHeader. Route rules may target it too (ups).
 // WebSockets and streamed answers pass when its runner can do them.
-func (e *Engine) addFunctionRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, snap *Snapshot, eps []*ingressv1.Endpoint, ups map[string][]*ingressv1.Endpoint) {
+func (e *Engine) addFunctionRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, snap *Snapshot, eps []*ingressv1.Endpoint, ups map[string][]*ingressv1.Endpoint, behind bool) {
 	cfg := specOf(snap.Resource).Config
 	ups[d.ResourceID] = append(ups[d.ResourceID], eps...)
 	timeout := uint32(setRouteTimeout.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)).Milliseconds())
@@ -122,18 +122,13 @@ func (e *Engine) addFunctionRoutes(t *ingressv1.RouteSnapshot, d *domain.Deploym
 			hosts = append(hosts, dm.Host)
 		}
 	}
+	var own []*ingressv1.HttpRoute
 	add := func(id string, hosts []string, mk func(*ingressv1.HttpRoute)) {
-		for _, r := range t.HttpRoutes {
-			if r.Id == id {
-				r.Endpoints = append(r.Endpoints, eps...)
-				return
-			}
-		}
 		hn, hv := routeHeader(snap, d) // X-Kild-Function, or a static site's X-Kild-Site
 		r := &ingressv1.HttpRoute{Id: id, Hosts: hosts, ResourceId: d.ResourceID, TimeoutMs: timeout, Endpoints: append([]*ingressv1.Endpoint(nil), eps...),
 			RequestHeaders: map[string]string{hn: hv}}
 		mk(r)
-		t.HttpRoutes = append(t.HttpRoutes, r)
+		own = append(own, r)
 	}
 	id := d.ResourceID + ":fn"
 	if staticSite(snap) {
@@ -147,6 +142,7 @@ func (e *Engine) addFunctionRoutes(t *ingressv1.RouteSnapshot, d *domain.Deploym
 			r.Tls, r.Exposure = &ingressv1.TlsPolicy{Mode: ingressv1.TlsMode_TLS_MODE_OFF}, via
 		})
 	}
+	putRoutes(t, own, behind)
 }
 
 // functionRuleTargets makes router rules that route to an isolate function

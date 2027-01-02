@@ -113,7 +113,7 @@ func routeInfos(tables map[string]*ingressv1.RouteSnapshot, meta map[string]Rout
 	out := map[string]routeInfo{}
 	for rid, t := range tables {
 		for _, rt := range t.HttpRoutes {
-			port, _ := strconv.Atoi(strings.TrimPrefix(rt.Id, rt.ResourceId+":"))
+			port, _ := strconv.Atoi(strings.TrimRight(strings.TrimPrefix(rt.Id, rt.ResourceId+":"), "+")) // "+": freeID
 			out[rt.Id] = routeInfo{resID: rt.ResourceId, envID: meta[rt.ResourceId].EnvironmentID, kind: "http", port: port, router: rid}
 		}
 		for _, rt := range t.L4Routes {

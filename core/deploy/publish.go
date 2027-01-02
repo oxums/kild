@@ -323,7 +323,7 @@ func claimRoutes(tables map[string]*ingressv1.RouteSnapshot, exposures map[strin
 			}
 		vialoop:
 			for _, via := range vias {
-				// The resource's tunnel domains on the same port already have this route (addTunnelRoutes, addFunctionRoutes): join it.
+				// The resource's tunnel domains on the same port already have this route (tunnelRoutes, addFunctionRoutes): join it.
 				for _, o := range t.HttpRoutes {
 					if o.Id == r.Id+":x:"+via && o.Exposure == via {
 						for _, h := range moved[via] {

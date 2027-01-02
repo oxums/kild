@@ -688,11 +688,11 @@ func (e *Engine) loadReleases(ctx context.Context) {
 // applySplits puts each live release's split on its service's routes:
 // HTTP routes get groups by share; TCP and UDP routes (blue-green only)
 // keep the endpoints of the side with the larger share.
-func (e *Engine) applySplits(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot) {
+func (e *Engine) applySplits(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot) map[string]*Rollout {
 	live, err := e.liveRollouts(ctx, "")
 	if err != nil {
 		e.log.Warn("releases for the routes (the next sync retries)", "err", err)
-		return
+		return nil
 	}
 	byRes := map[string]*Rollout{}
 	for _, r := range live {
@@ -701,7 +701,7 @@ func (e *Engine) applySplits(ctx context.Context, tables map[string]*ingressv1.R
 		}
 	}
 	if len(byRes) == 0 {
-		return
+		return nil
 	}
 	for _, t := range tables {
 		for _, rt := range t.HttpRoutes {
@@ -729,6 +729,7 @@ func (e *Engine) applySplits(ctx context.Context, tables map[string]*ingressv1.R
 			}
 		}
 	}
+	return byRes
 }
 
 // takesPorts reports whether connections to public ports go to the new version: one port is all or nothing.

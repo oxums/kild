@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,10 +9,12 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/lu2000luk/kild/core/activator"
 	"github.com/lu2000luk/kild/core/config"
@@ -124,6 +127,11 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		}
 		return true
 	})
+	// Who serves comes first and makes the routes of its service, also when a
+	// newer version is on its way out (a release that was taken back). The
+	// others stand behind it (putRoutes). Newest first within each.
+	slices.SortStableFunc(deps, func(a, b *domain.Deployment) int { return leadRank(a) - leadRank(b) })
+	leads := map[string]string{}              // resource id and router → the newest version of it that serves there
 	addrs := map[string]map[string]string{}   // network instance → workload id → ipv4
 	activators := map[activator.Key]bool{}    // sleeping deployments' targets in use
 	meta := map[string]RouteMeta{}            // resource id → where it lives (router rules, router_seam.go)
@@ -145,8 +153,12 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 				return nil, nil, nil, err
 			}
 		}
-		e.addRoutes(tables[rid], d, &snap, addrs[nid], activators, ups)
-		if isolate(&snap) {
+		at := d.ResourceID + " " + rid // a service that changes its router keeps its routes on the old one for the overlap
+		if leads[at] == "" && leadRank(d) == 0 {
+			leads[at] = d.ID
+		}
+		e.addRoutes(tables[rid], d, &snap, addrs[nid], activators, ups, leads[at] != "" && leadRank(d) > 0)
+		if _, ok := fnIDs[d.ResourceID]; isolate(&snap) && !ok { // the first one leads; a container beside it does not mind the header
 			hn, hv := routeHeader(&snap, d)
 			fnIDs[d.ResourceID] = [2]string{hn, hv}
 		}
@@ -169,7 +181,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		if tables[ing] == nil {
 			tables[ing] = &ingressv1.RouteSnapshot{}
 		}
-		e.addRoutes(tables[ing], d, &snap, nil, activators, ups) // routes without endpoints
+		e.addRoutes(tables[ing], d, &snap, nil, activators, ups, false) // routes without endpoints
 		meta[rid] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: rid, Name: resourceName(snap.Resource), Pending: d.State,
 			PortHosts: e.portHosts(&snap, rid, d.EnvironmentID, nil)}
 	}
@@ -207,7 +219,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 			if tables[ing] == nil {
 				tables[ing] = &ingressv1.RouteSnapshot{}
 			}
-			e.addRoutes(tables[ing], d, &snap, nil, activators, ups)
+			e.addRoutes(tables[ing], d, &snap, nil, activators, ups, false)
 			meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource), Failed: true,
 				Crashed: d.State == domain.DeployCrashed, PortHosts: e.portHosts(&snap, d.ResourceID, d.EnvironmentID, nil)}
 		}
@@ -216,7 +228,8 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		}
 		page.After = list.Next
 	}
-	e.applySplits(ctx, tables) // blue-green and canary releases (release_drive.go, D196)
+	live := e.applySplits(ctx, tables) // blue-green and canary releases (release_drive.go, D196)
+	yieldRoutes(tables, deps, leads, live)
 	if DecorateRoutes != nil { // seam: router rules, pages, maintenance, uploaded certificates (core/router/edge)
 		DecorateRoutes(ctx, tables, meta, ups)
 	}
@@ -273,12 +286,169 @@ func (e *Engine) attachments(ctx context.Context, nid string) (map[string]string
 	return out, nil
 }
 
+// leadRank orders the versions of a service by their say in its routes: who
+// serves, who still serves during its overlap, who stops.
+func leadRank(d *domain.Deployment) int {
+	switch {
+	case d.State != domain.DeployDraining:
+		return 0
+	case d.Step == stepOverlap:
+		return 1
+	}
+	return 2
+}
+
+// putRoutes adds the HTTP routes of one version of a service to t. It joins the
+// routes its service has already, by host: a visitor asks for a name, and each
+// version answers it on the port it has for it, which may be another one. Where
+// those ports differ among the hosts of one route, the route is split. Hosts that
+// are left get routes of their own, but not those of a version behind one that
+// serves: two routes with one host are two answers, and the router either picks
+// the old one or refuses the whole table (nginx: duplicate location).
+func putRoutes(t *ingressv1.RouteSnapshot, own []*ingressv1.HttpRoute, behind bool) {
+	shares := func(a, b *ingressv1.HttpRoute) bool {
+		return a.ResourceId == b.ResourceId && a.Exposure == b.Exposure && slices.ContainsFunc(a.Hosts, func(h string) bool { return hasHost(b, h) })
+	}
+	had := t.HttpRoutes
+	for _, r := range had {
+		var mine []*ingressv1.HttpRoute
+		for _, o := range own {
+			if shares(o, r) && maps.Equal(o.RequestHeaders, r.RequestHeaders) { // else another kind of service: a function's gateway needs its header
+				mine = append(mine, o)
+			}
+		}
+		for _, o := range mine {
+			part := r
+			if rest := slices.DeleteFunc(slices.Clone(r.Hosts), func(h string) bool { return hasHost(o, h) }); len(mine) > 1 && len(rest) > 0 {
+				part = proto.Clone(r).(*ingressv1.HttpRoute)
+				part.Id = freeID(t, r.Id)
+				part.Hosts = slices.DeleteFunc(part.Hosts, func(h string) bool { return !hasHost(o, h) })
+				r.Hosts = rest
+				t.HttpRoutes = append(t.HttpRoutes, part)
+			}
+			part.Endpoints = append(part.Endpoints, o.Endpoints...)
+		}
+	}
+	if behind {
+		return
+	}
+	had = slices.Clone(t.HttpRoutes) // with the parts
+	for _, o := range own {
+		o.Hosts = slices.DeleteFunc(o.Hosts, func(h string) bool {
+			return slices.ContainsFunc(had, func(r *ingressv1.HttpRoute) bool {
+				return r.ResourceId == o.ResourceId && r.Exposure == o.Exposure && hasHost(r, h)
+			})
+		})
+		if len(o.Hosts) > 0 { // in a release, a name that only the version before it has
+			o.Id = freeID(t, o.Id)
+			t.HttpRoutes = append(t.HttpRoutes, o)
+		}
+	}
+}
+
+// freeID is id, with a "+" for each route of t that has it already.
+func freeID(t *ingressv1.RouteSnapshot, id string) string {
+	for slices.ContainsFunc(t.HttpRoutes, func(r *ingressv1.HttpRoute) bool { return r.Id == id }) {
+		id += "+"
+	}
+	return id
+}
+
+func hasHost(r *ingressv1.HttpRoute, host string) bool {
+	return slices.ContainsFunc(r.Hosts, func(h string) bool { return strings.EqualFold(h, host) })
+}
+
+// yieldRoutes leaves each name and each public port in a table to one service.
+// Two have it while it moves from one to the other: the old version of the
+// first still serves, or ends, or stays because its next deployment failed. Who
+// serves has it, and of two that do, the one with the newer deployment. One that
+// is paused, or down for a moment, still counts as serving; a release does not
+// while only its new version has the name, since nobody has said yes to it yet.
+// Open connections are not cut by it.
+func yieldRoutes(tables map[string]*ingressv1.RouteSnapshot, deps []*domain.Deployment, leads map[string]string, live map[string]*Rollout) {
+	before := map[string][]string{} // version before a release → its names
+	trial := func(r *Rollout, host string, eps []*ingressv1.Endpoint) bool {
+		if r == nil || r.Stable == "" || newer(r, eps) {
+			return false
+		}
+		if host == "" { // a public port: applySplits has left the endpoints of one version
+			return !r.takesPorts() && !slices.ContainsFunc(eps, func(ep *ingressv1.Endpoint) bool { return ep.DeploymentId == r.Stable })
+		}
+		if before[r.Stable] == nil {
+			for _, d := range deps {
+				if d.ID == r.Stable {
+					snap := ReadSnapshot(d)
+					before[r.Stable] = FunctionHosts(&snap)
+				}
+			}
+		}
+		return r.Target < 1000 && !slices.Contains(before[r.Stable], host)
+	}
+	for router, t := range tables {
+		claim := func(resID, host string, eps []*ingressv1.Endpoint) claimant {
+			c := claimant{res: resID, rank: 2}
+			if len(eps) > 0 {
+				c.rank = 1
+			}
+			for _, ep := range eps {
+				if c.newest = max(c.newest, ep.DeploymentId); ep.State != ingressv1.EndpointState_ENDPOINT_STATE_DRAINING {
+					c.rank = 3
+				}
+			}
+			if lead := leads[resID+" "+router]; c.rank == 2 && lead != "" {
+				c.rank, c.newest = 3, lead
+			} else if c.rank == 3 && trial(live[resID], host, eps) {
+				c.rank = 2
+			}
+			return c
+		}
+		hosts, ports := map[string]claimant{}, map[string]claimant{}
+		port := func(r *ingressv1.L4Route) string { return l4ID("", r.Protocol, int(r.Port)) }
+		for _, r := range t.HttpRoutes {
+			for _, h := range r.Hosts {
+				h = strings.ToLower(h)
+				hosts[h] = hosts[h].or(claim(r.ResourceId, h, r.Endpoints))
+			}
+		}
+		for _, r := range t.L4Routes {
+			ports[port(r)] = ports[port(r)].or(claim(r.ResourceId, "", r.Endpoints))
+		}
+		t.HttpRoutes = slices.DeleteFunc(t.HttpRoutes, func(r *ingressv1.HttpRoute) bool {
+			r.Hosts = slices.DeleteFunc(r.Hosts, func(h string) bool {
+				h = strings.ToLower(h)
+				return claim(r.ResourceId, h, r.Endpoints).yields(hosts[h])
+			})
+			return len(r.Hosts) == 0
+		})
+		t.L4Routes = slices.DeleteFunc(t.L4Routes, func(r *ingressv1.L4Route) bool {
+			return claim(r.ResourceId, "", r.Endpoints).yields(ports[port(r)])
+		})
+	}
+}
+
+// claimant is a service that has a name or a public port in a table.
+type claimant struct {
+	res    string
+	rank   int    // 1: it only ends what it has, 2: nothing is behind it yet, or a release on trial, 3: it serves
+	newest string // deployment
+}
+
+func (c claimant) or(o claimant) claimant {
+	if cmp.Or(cmp.Compare(c.rank, o.rank), cmp.Compare(c.newest, o.newest), cmp.Compare(c.res, o.res)) < 0 {
+		return o
+	}
+	return c
+}
+
+func (c claimant) yields(to claimant) bool { return c.res != to.res || c.rank == 1 && to.rank > 1 }
+
 // addRoutes adds a deployment's endpoints to its resource's routes: one
 // HTTP route per resource and port (all its generated and custom hosts),
 // one L4 route per TCP proxy. Draining deployments still in their overlap
 // serve normally; once stopping they are sent as DRAINING, which routers
-// must not give new requests while letting in-flight ones finish.
-func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, snap *Snapshot, addrs map[string]string, activators map[activator.Key]bool, ups map[string][]*ingressv1.Endpoint) {
+// must not give new requests while letting in-flight ones finish. behind:
+// another version of the service serves (putRoutes).
+func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, snap *Snapshot, addrs map[string]string, activators map[activator.Key]bool, ups map[string][]*ingressv1.Endpoint, behind bool) {
 	cfg := specOf(snap.Resource).Config
 	state, deadline := ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, int64(0)
 	if d.State == domain.DeployDraining && d.Step != stepOverlap {
@@ -316,7 +486,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		return out
 	}
 	if isolate(snap) { // no port and no container: every domain goes to the function gateway
-		e.addFunctionRoutes(t, d, snap, functionEndpoints(d, snap, state, deadline), ups)
+		e.addFunctionRoutes(t, d, snap, functionEndpoints(d, snap, state, deadline), ups, behind)
 		return
 	}
 	// Web domains are grouped by target port (D73): each its own, else the
@@ -348,26 +518,16 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		httpEps = endpoints(snap.Port, "http")
 		ups[d.ResourceID] = append(ups[d.ResourceID], httpEps...) // route rules' targets: the service's PORT
 	}
+	var own []*ingressv1.HttpRoute
 	for _, p := range ports {
-		eps := httpEps
+		eps := slices.Clone(httpEps)
 		if p != snap.Port {
 			eps = endpoints(p, "http")
 		}
-		id := d.ResourceID + ":" + strconv.Itoa(p)
-		var route *ingressv1.HttpRoute
-		for _, r := range t.HttpRoutes {
-			if r.Id == id {
-				route = r
-			}
-		}
-		if route == nil {
-			route = &ingressv1.HttpRoute{Id: id, Hosts: hosts[p], ResourceId: d.ResourceID, Websockets: true, DnsTarget: target, Sticky: cfg.StickySessions,
-				TimeoutMs: uint32(setRouteTimeout.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)).Milliseconds())}
-			t.HttpRoutes = append(t.HttpRoutes, route)
-		}
-		route.Endpoints = append(route.Endpoints, eps...)
+		own = append(own, &ingressv1.HttpRoute{Id: d.ResourceID + ":" + strconv.Itoa(p), Hosts: hosts[p], ResourceId: d.ResourceID, Websockets: true, DnsTarget: target, Sticky: cfg.StickySessions,
+			TimeoutMs: uint32(setRouteTimeout.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)).Milliseconds()), Endpoints: eps})
 	}
-	e.addTunnelRoutes(t, d, snap, httpEps, endpoints) // hosts published through n/cf or n/ts (exposures.go)
+	putRoutes(t, append(own, e.tunnelRoutes(d, snap, httpEps, endpoints)...), behind) // hosts published through n/cf or n/ts (exposures.go)
 	if d.State != domain.DeployActive && d.State != domain.DeployDraining && d.State != domain.DeploySleeping {
 		return // on its way or failed: HTTP routes only, for the building or deploy failed page; TCP and UDP ports open once it serves
 	}

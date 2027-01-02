@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,10 +31,10 @@ func IsExposure(ci *domain.ComponentInstance) bool {
 	return ci != nil && ExposureComponents[ci.Component]
 }
 
-// addTunnelRoutes adds a deployment's tunnel domains to its router's table:
-// one HTTP route per target port and exposure, TLS off, tagged with the
+// tunnelRoutes are the routes of a deployment's tunnel domains in its router's
+// table: one HTTP route per target port and exposure, TLS off, tagged with the
 // exposure so exposeRoutes can hand it on.
-func (e *Engine) addTunnelRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, snap *Snapshot, httpEps []*ingressv1.Endpoint, endpoints func(int, string) []*ingressv1.Endpoint) {
+func (e *Engine) tunnelRoutes(d *domain.Deployment, snap *Snapshot, httpEps []*ingressv1.Endpoint, endpoints func(int, string) []*ingressv1.Endpoint) (out []*ingressv1.HttpRoute) {
 	cfg := specOf(snap.Resource).Config
 	type key struct {
 		port int
@@ -59,25 +60,15 @@ func (e *Engine) addTunnelRoutes(t *ingressv1.RouteSnapshot, d *domain.Deploymen
 		hosts[k] = append(hosts[k], strings.ToLower(dm.Host))
 	}
 	for _, k := range keys {
-		eps := httpEps
+		eps := slices.Clone(httpEps)
 		if k.port != snap.Port {
 			eps = endpoints(k.port, "http")
 		}
-		id := d.ResourceID + ":" + strconv.Itoa(k.port) + ":x:" + k.via
-		var route *ingressv1.HttpRoute
-		for _, r := range t.HttpRoutes {
-			if r.Id == id {
-				route = r
-			}
-		}
-		if route == nil {
-			route = &ingressv1.HttpRoute{Id: id, Hosts: hosts[k], ResourceId: d.ResourceID, Websockets: true, Sticky: cfg.StickySessions,
-				Tls: &ingressv1.TlsPolicy{Mode: ingressv1.TlsMode_TLS_MODE_OFF}, Exposure: k.via,
-				TimeoutMs: uint32(setRouteTimeout.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)).Milliseconds())}
-			t.HttpRoutes = append(t.HttpRoutes, route)
-		}
-		route.Endpoints = append(route.Endpoints, eps...)
+		out = append(out, &ingressv1.HttpRoute{Id: d.ResourceID + ":" + strconv.Itoa(k.port) + ":x:" + k.via, Hosts: hosts[k], ResourceId: d.ResourceID, Websockets: true, Sticky: cfg.StickySessions,
+			Tls: &ingressv1.TlsPolicy{Mode: ingressv1.TlsMode_TLS_MODE_OFF}, Exposure: k.via,
+			TimeoutMs: uint32(setRouteTimeout.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)).Milliseconds()), Endpoints: eps})
 	}
+	return out
 }
 
 // exposeRoutes copies every router route tagged with an exposure into that

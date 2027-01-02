@@ -197,7 +197,13 @@ Sharing costs a little time at the end of a build, because the cache is uploaded
 
 A service shares only with itself: the same service, branch and processor, and what its default branch left. The code of a fork never writes into that cache. A service that [ignores the build cache](/guides/build-cache/) shares too, and after **Clear build cache** nothing from before is found again.
 
-What a machine puts into the shared cache is used by later builds of that service on other machines. So share only among machines you trust equally. If you remove a machine because you no longer trust it, clear the build cache of the services it built.
+What a machine puts into the shared cache is used by later builds of that service on other machines, the server too. It then also lies in the cache of those machines, where a build of another service with the very same steps finds it. So share only among machines that you trust with everything that is built on any of them.
+
+If you remove a machine because you no longer trust it, clearing the services it built is not enough. Clear everything that could have something of it:
+
+1. In **Settings › Build cache**, on **Overview**, right-click each project and choose **Clear every cache…**. That takes the shared caches.
+2. On **Clean up**, move the line all the way to now, and choose **Clean up now**. That takes the layers on the server. What is pinned stays, so unpin it first.
+3. Set each other machine that was in a list with it to **Services only**, and then back. That deletes its build caches.
 
 The choice is for services. Functions and dev boxes always keep their cache on the machine.
 
@@ -433,7 +439,7 @@ BuildKit has a mirror of its own: **Download mirror** in the builder's settings.
 
 Builds need no call of their own: `architecture` and the build list of the service decide, and Kild picks the machine. Which list is used is the setting `build.list` of the instance, a workspace, a project or an environment, or `config.buildList` of a service.
 
-A list is changed by who manages its workspace, or the instance if it is for all. The other calls, except the deployment, are for admins of the instance. A token needs the scope `manage` or `instance:manage` to change something. Every change is in the audit log, what a machine is for as `node.role`. An [AI agent](/guides/connect-an-ai-agent/) that is connected to Kild can read and change the lists too, with the rights of its token. For the machines themselves, **Nodes** has to be among the groups it may use (`mcp.default_groups`). Kild's own assistant answers "Why did this build on ampere-1?", and makes, changes and deletes lists, or uses one for a project, after you have agreed to each change. It sees what each machine has free, and says when a build would be emulated.
+A list is changed by who manages its workspace, or the instance if it is for all. The other calls, except the deployment, are for admins of the instance. A token needs the scope `manage` or `instance:manage` to change something. Every change is in the audit log, what a machine is for as `node.role`. An [AI agent](/guides/connect-an-ai-agent/) that is connected to Kild can read and change the lists too, with the rights of its token. For the machines themselves, **Nodes** has to be among the groups it may use (`mcp.default_groups`). Kild's own assistant answers "Why did this build on ampere-1?", and makes, changes and deletes lists, or uses one for a project, after you have agreed to each change. It sees what each machine has free if you may change lists, and says when a build would be emulated.
 
 With [Terraform](/guides/terraform/) a list is a `kild_build_list`, and a service names it with `config = { buildList = kild_build_list.fast.id }`. In `kild.ts` it is `config: { buildList: "Fast" }`, by name or id: right-click a list and choose **Copy as kild.ts**.
 
@@ -535,7 +541,8 @@ The deployment waits or fails, and names every machine with its reason.
 | `Note: the other machines do not get the build cache of this build:` … `The image is fine` | The reason follows: it is larger than `build.nodes.upload_max`, or the disk of the server is nearly full | Nothing for this deployment. Raise the limit, or free some space on the server in **Settings › Build cache** |
 | `Note: this build keeps its cache to itself. Machines share through the component Registry build cache, and there is none` | Somebody removed it, or it is turned off | Add it in **Settings › Components** |
 | `The build cache` *bc_…* `uses a registry of its own, and machines share through the one in Kild` | The component **Registry build cache** was changed to another registry, and nodes get no login for that | Set its **Registry** back to the address in the message, or add a second one |
-| Builds on one machine do not use the shared cache | Its agent is older than the server | Update it: **Update agent** on the machine's page |
+| `Note:` *forge* `sent no build cache, so the other machines do not get that of this build` | Its agent is older than the server and does not know shared caches, or BuildKit gave up the upload. The lines above say so then | If it stays so, update the agent: **Update** in the menu of the machine on **Settings › Nodes**, or `kild nodes update forge` |
+| `Note: this build neither gets nor sends the build cache that the machines share:` … | The reason follows. The build runs without that cache | If it stays so, look at the component **Registry build cache** in **Settings › Components** |
 | **A project has no build lists of its own** | Lists belong to the whole Kild or to a workspace | Make it there, then `kild builds use Fast --project shop` |
 
 ### Build elsewhere: what the messages mean

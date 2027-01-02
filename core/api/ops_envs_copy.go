@@ -26,7 +26,7 @@ type DuplicateResult struct {
 	Changeset   *ChangesetView      `json:"changeset,omitempty" doc:"mode staged: your draft in the new environment, holding the copy."`
 	Revision    int64               `json:"revision,omitempty" doc:"mode apply or deploy: the revision holding the copy."`
 	Deployments []DeploymentView    `json:"deployments"`
-	Notes       []envs.Note         `json:"notes" doc:"What was not copied as-is (sealed values, custom domains, TCP proxies, data) and what to do about it."`
+	Notes       []envs.Note         `json:"notes" doc:"What was not copied as-is (sealed values, custom domains, TCP ports, data) and what to do about it."`
 }
 
 // SyncPreview is what syncing another environment into this one would stage.
@@ -51,7 +51,7 @@ func (s *Server) registerEnvsCopy() {
 	huma.Register(s.api, huma.Operation{OperationID: "duplicate-environment", Method: http.MethodPost, Path: "/v1/environments/{id}/duplicate", Tags: tags,
 		Summary: "Duplicate an environment", DefaultStatus: http.StatusCreated,
 		Description: "Creates a new environment with a copy of this one's resources (new resource ids, same names, canvas positions and settings). " +
-			"Sealed values, custom domains and TCP proxies are not copied; generated domains get the new environment's name as a suffix; volumes and databases start empty. " +
+			"Sealed values, custom domains and TCP ports are not copied; generated domains get the new environment's name as a suffix; volumes and databases start empty. " +
 			"notes lists each of these. Needs read rights here and create rights on the project (deploy rights for mode deploy)."},
 		func(ctx context.Context, in *dupIn) (*struct{ Body *DuplicateResult }, error) {
 			p, err := me(ctx)

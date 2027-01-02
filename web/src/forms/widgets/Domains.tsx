@@ -175,7 +175,7 @@ export function routeErrorOf(d: PublicDomain, errors: RouteError[] | undefined, 
 const FN_TIP = "Requests go to the function's fetch handler; functions have no port.";
 const FN_BUFFERED = " Its runner answers whole: the client gets the answer once the function has finished, not as a stream.";
 const urlOf = (d: PublicDomain) => (isPort(d) ? undefined : `https://${d.host.replace(/^\*\./, "")}`);
-const portName = (d: PublicDomain) => (d.kind === "udp" ? "UDP port" : "TCP proxy");
+const portName = (d: PublicDomain) => (d.kind === "udp" ? "UDP port" : "TCP port");
 /** A web domain sent to port, or following the service's PORT (no targetPort) when port is undefined. */
 export function withTarget(d: PublicDomain, port: number | undefined): PublicDomain {
   const next = { ...d };
@@ -639,7 +639,7 @@ export function Domains({
         {!(fn && isolate) && (
           <>
             <Button size="sm" icon={EthernetPort} disabled={disabled || tcp.length >= maxTcp} aria-expanded={adding === "tcp"} onClick={() => setAdding((a) => (a === "tcp" ? null : "tcp"))}>
-              TCP proxy
+              TCP port
             </Button>
             <Button size="sm" icon={ChevronsLeftRightEllipsis} disabled={disabled || tcp.length >= maxTcp} aria-expanded={adding === "udp"} onClick={() => setAdding((a) => (a === "udp" ? null : "udp"))}>
               UDP port

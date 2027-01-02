@@ -242,7 +242,7 @@ func fromOneClick(in CapRoverInput) (*Result, error) {
 		}
 		for _, k := range []string{"ports", "hostname", "networks", "cap_add", "labels"} {
 			if _, ok := raw[k]; ok {
-				a.skip(s.name+": "+k, "Not carried over: Kild assigns networking itself (private domains, public domains, TCP proxies). Fix: add a TCP proxy in Settings › Networking if a port must be public.")
+				a.skip(s.name+": "+k, "Not carried over: Kild assigns networking itself (private domains, public domains, TCP ports). Fix: add a TCP port in Settings › Networking if a port must be public.")
 			}
 		}
 	}

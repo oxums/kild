@@ -338,7 +338,7 @@ func TestDNSIsolationAndLimits(t *testing.T) {
 
 	// Rejected inputs explain themselves.
 	_, err = n.Attach(ctx, connect.NewRequest(&networkv1.AttachRequest{NetworkId: "env-a", WorkloadId: "x", HostPorts: []*networkv1.HostPort{{HostPort: 80}}}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "TCP proxy") {
+	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "TCP port") {
 		t.Errorf("host ports: %v", err)
 	}
 }

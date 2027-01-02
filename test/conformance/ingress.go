@@ -375,7 +375,7 @@ func init() {
 			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
 			t.Must(err, "GetCapabilities")
 			if !caps.Msg.Capabilities.GetL4Tcp() {
-				t.Skipf("no TCP proxies")
+				t.Skipf("no TCP ports")
 			}
 			probe, err := net.Listen("tcp", "127.0.0.1:0") // a port free on this host now
 			t.Must(err, "find a free port")

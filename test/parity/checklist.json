@@ -1444,7 +1444,7 @@
     },
     {
       "id": "templates.domains",
-      "title": "Template domains: x-kild.domains creates an HTTP domain and a TCP proxy on add, within the domain limits",
+      "title": "Template domains: x-kild.domains creates an HTTP domain and a TCP port on add, within the domain limits",
       "row": "Templates",
       "phase": "P2b",
       "area": "templates",
@@ -1464,7 +1464,7 @@
     },
     {
       "id": "templates.minecraft",
-      "title": "Minecraft template: required EULA, TCP proxy and its connect address",
+      "title": "Minecraft template: required EULA, TCP port and its connect address",
       "row": "Templates",
       "phase": "P2b",
       "area": "templates",

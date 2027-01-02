@@ -200,7 +200,7 @@ func TestServesHTTPSAndTCPWithLocalCA(t *testing.T) {
 		r.logMu.Unlock()
 	}
 
-	// TCP proxy.
+	// TCP port.
 	conn, err := net.Dial("tcp", "127.0.0.1:"+itoa(int(l4Port)))
 	if err != nil {
 		t.Fatal(err)
@@ -209,7 +209,7 @@ func TestServesHTTPSAndTCPWithLocalCA(t *testing.T) {
 	got, _ := io.ReadAll(conn)
 	_ = conn.Close()
 	if !strings.Contains(string(got), "hello from tcp.test") {
-		t.Errorf("TCP proxy answered %q", got)
+		t.Errorf("TCP port answered %q", got)
 	}
 
 	// A taken port explains itself.
@@ -367,7 +367,7 @@ func TestConfigRendering(t *testing.T) {
 
 // TestBadRoutesDoNotBlockTheRest (D78): an invalid route, two routes on one
 // public port, a port in use, or web routes Caddy can't load never keep the
-// other routes, above all the TCP proxies, from being served. Before, any of
+// other routes, above all the TCP ports, from being served. Before, any of
 // them rejected or rolled back the whole table: nothing listened at all.
 func TestBadRoutesDoNotBlockTheRest(t *testing.T) {
 	echo, err := net.Listen("tcp", "127.0.0.1:0")
@@ -409,7 +409,7 @@ func TestBadRoutesDoNotBlockTheRest(t *testing.T) {
 		t.Helper()
 		c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))), 2*time.Second)
 		if err != nil {
-			t.Fatalf("the TCP proxy on %d doesn't listen: %v", port, err)
+			t.Fatalf("the TCP port on %d doesn't listen: %v", port, err)
 		}
 		defer func() { _ = c.Close() }()
 		_ = c.SetDeadline(time.Now().Add(2 * time.Second))
@@ -433,7 +433,7 @@ func TestBadRoutesDoNotBlockTheRest(t *testing.T) {
 		t.Errorf("no status for %v", want)
 	}
 
-	// Web routes Caddy can't load (its HTTPS port taken): the TCP proxy still
+	// Web routes Caddy can't load (its HTTPS port taken): the TCP port still
 	// follows the table, the web route says why, and the router stays healthy
 	// (an unhealthy router was restarted, which closed every TCP listener).
 	_ = busy.Close()

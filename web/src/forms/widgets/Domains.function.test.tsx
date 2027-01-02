@@ -53,10 +53,10 @@ describe("a function's domains", () => {
   it("hide TCP and UDP for an isolate, keep them for a process function", async () => {
     vi.stubGlobal("fetch", async () => new Response(null));
     await show([], { target: "function", isolate: true });
-    expect(buttons()).not.toContain("TCP proxy");
+    expect(buttons()).not.toContain("TCP port");
     expect(buttons()).not.toContain("UDP port");
     await show([], { target: "function", isolate: false });
-    expect(buttons()).toContain("TCP proxy");
+    expect(buttons()).toContain("TCP port");
   });
   it("still shows PORT for a service", async () => {
     vi.stubGlobal("fetch", async () => new Response(null));

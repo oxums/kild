@@ -444,7 +444,7 @@ func (c claimant) yields(to claimant) bool { return c.res != to.res || c.rank ==
 
 // addRoutes adds a deployment's endpoints to its resource's routes: one
 // HTTP route per resource and port (all its generated and custom hosts),
-// one L4 route per TCP proxy. Draining deployments still in their overlap
+// one L4 route per TCP port. Draining deployments still in their overlap
 // serve normally; once stopping they are sent as DRAINING, which routers
 // must not give new requests while letting in-flight ones finish. behind:
 // another version of the service serves (putRoutes).

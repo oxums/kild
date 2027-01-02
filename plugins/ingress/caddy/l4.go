@@ -16,7 +16,7 @@ import (
 	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
-// TCP proxies (L4 routes) are plain listeners that splice each connection to
+// TCP ports (L4 routes) are plain listeners that splice each connection to
 // an endpoint, round robin, trying the next endpoint when one refuses.
 // Caddy's own L4 app is a separate plugin (mholt/caddy-l4); a TCP splice is a
 // few lines and keeps the build lean. Endpoint changes swap the route in

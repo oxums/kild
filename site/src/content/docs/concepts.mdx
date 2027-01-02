@@ -23,7 +23,7 @@ Each environment's desired state is a **document**: every resource, its settings
 
 A **resource** is something on the canvas. The document model knows services, functions, databases, buckets, volumes, sandboxes and cron jobs. Today you deploy services, with volumes attached to them; the other kinds arrive in later releases.
 
-A **service** runs your code: built from a GitHub repository or an uploaded folder, or pulled as an image. It has a source, a build, a deploy configuration, resources, networking (a private host name `<service>.internal`, public domains, TCP proxies) and variables. A **volume** is persistent storage attached to a service at a mount path.
+A **service** runs your code: built from a GitHub repository or an uploaded folder, or pulled as an image. It has a source, a build, a deploy configuration, resources, networking (a private host name `<service>.internal`, public domains, TCP ports) and variables. A **volume** is persistent storage attached to a service at a mount path.
 
 ## Components
 

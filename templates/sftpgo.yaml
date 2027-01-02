@@ -10,10 +10,10 @@
 # The admin is created on first start from a generated password, so there is no setup page to claim.
 # SFTP gets a public TCP port; the web admin, the web client and WebDAV (optional) get HTTPS domains.
 # The web and WebDAV bindings trust X-Forwarded-For from private addresses, so logs show the real
-# client. SFTP comes through Kild's TCP proxy, so SFTP logs show the proxy's address; for that reason
+# client. SFTP comes through Kild's TCP port, so SFTP logs show the proxy's address; for that reason
 # the defender (automatic IP bans) is left off, as it would ban the proxy.
 # FTP is left out: passive mode needs a public port range and the server's public IP, which a shared
-# TCP proxy can't give.
+# TCP port can't give.
 services:
   sftpgo:
     image: drakkan/sftpgo:${VERSION}

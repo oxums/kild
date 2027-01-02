@@ -956,7 +956,7 @@ func (n *network) Attach(ctx context.Context, req *connect.Request[networkv1.Att
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("/kind: net/bridge prepares network namespaces only; %s attachments arrive with the microVM backends (P3)", r.Kind))
 	}
 	if len(r.HostPorts) > 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("/hostPorts: net/bridge does not publish host ports; expose a port through the router instead (a TCP proxy in the service's Networking settings)"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("/hostPorts: net/bridge does not publish host ports; expose a port through the router instead (a TCP port in the service's Networking settings)"))
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()

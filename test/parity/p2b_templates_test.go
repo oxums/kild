@@ -96,7 +96,7 @@ func TestTemplateDomains(t *testing.T) {
 	}
 	// The stored host is the router's name for it; the variable is where a client connects (localhost for .localhost bases).
 	if host, got := kvars.TCPHost(staged[1].Host, "", ""), vars["KILD_TCP_PROXY_DOMAIN"].Value+":"+vars["KILD_TCP_PROXY_PORT"].Value; got != fmt.Sprintf("%s:%d", host, staged[1].PublicPort) {
-		t.Errorf("the TCP proxy variables give %q, want %s:%d", got, host, staged[1].PublicPort)
+		t.Errorf("the TCP port variables give %q, want %s:%d", got, host, staged[1].PublicPort)
 	}
 }
 
@@ -181,7 +181,7 @@ func TestTemplateMinecraft(t *testing.T) {
 	id := out.IDs["minecraft"]
 	ds := configDomains(t, p.view(t).res(t, id))
 	if len(ds) != 1 || ds[0].Kind != "tcp" || ds[0].Port != 25565 || ds[0].PublicPort == 0 {
-		t.Fatalf("minecraft's TCP proxy: %+v", ds)
+		t.Fatalf("minecraft's TCP port: %+v", ds)
 	}
 	p.apply(t, true, "parity: minecraft")
 	p.waitActive(t, id)

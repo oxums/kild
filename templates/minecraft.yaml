@@ -1,4 +1,4 @@
-# Minecraft: Java Edition server, the showcase of template inputs and TCP proxies.
+# Minecraft: Java Edition server, the showcase of template inputs and TCP ports.
 # Image and variables: itzg/minecraft-server (https://docker-minecraft-server.readthedocs.io/):
 # EULA, TYPE, VERSION, DIFFICULTY, MODE, MAX_PLAYERS, MOTD, ONLINE_MODE,
 # ENABLE_WHITELIST/WHITELIST, OPS, VIEW_DISTANCE, ENABLE_RCON/RCON_PASSWORD, data in

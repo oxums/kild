@@ -124,7 +124,7 @@ func TestMinecraftTemplate(t *testing.T) {
 		t.Errorf("without its source the version falls back: %q", mc.Variables["VERSION"])
 	}
 	if len(mc.Domains) != 1 || mc.Domains[0].Kind != "tcp" || mc.Domains[0].Port != 25565 {
-		t.Errorf("a TCP proxy for 25565: %+v", mc.Domains)
+		t.Errorf("a TCP port for 25565: %+v", mc.Domains)
 	}
 	if mc.Config["memoryLimit"] != int64(6<<30) {
 		t.Errorf("memory limit from MEMORY: %v", mc.Config["memoryLimit"])
@@ -186,7 +186,7 @@ func TestPumpkinTemplate(t *testing.T) {
 		t.Errorf("new releases arrive by themselves, in 2 GiB: %s %v", r.Image, r.Config)
 	}
 	if len(r.Domains) != 1 || r.Domains[0].Kind != "tcp" || r.Domains[0].Port != 25565 {
-		t.Errorf("a TCP proxy for 25565: %+v", r.Domains)
+		t.Errorf("a TCP port for 25565: %+v", r.Domains)
 	}
 	if v := find(p, "volume:data"); v == nil || len(r.Mounts) != 1 || r.Mounts[0].Path != "/pumpkin" {
 		t.Errorf("world volume: %+v %+v", v, r.Mounts)

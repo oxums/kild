@@ -21,7 +21,7 @@ services:
         set -e
         mkdir -p /data/gogs/conf
         printf '%s\n' "$$GOGS_APP_INI" > /data/gogs/conf/app.ini
-        # With SSH off there is no TCP proxy, so its port and host are empty: Gogs needs a number.
+        # With SSH off there is no TCP port, so its port and host are empty: Gogs needs a number.
         sed -i -e 's/^SSH_PORT = *$$/SSH_PORT = 22/' -e 's/^SSH_DOMAIN = *$$/SSH_DOMAIN = %(DOMAIN)s/' /data/gogs/conf/app.ini
         chown -R git:git /data/gogs/conf 2>/dev/null || true
         exec /app/gogs/docker/start.sh /usr/bin/s6-svscan /app/gogs/docker/s6/

@@ -162,7 +162,7 @@ func (r *router) plugin() *sdk.Plugin {
 	return &sdk.Plugin{
 		Info: sdk.Info{
 			ID: ID, Kind: "ingress", Role: "router", Version: "0.1.0", DisplayName: "Caddy router", Icon: "globe",
-			Description:    "The built-in router: HTTPS with automatic certificates, TCP proxies, custom-domain checks and access logs. Also binds the public ports (n/regular).",
+			Description:    "The built-in router: HTTPS with automatic certificates, TCP ports, custom-domain checks and access logs. Also binds the public ports (n/regular).",
 			DocsURL:        "https://github.com/oxums/kild/blob/master/docs/06-networking.md",
 			Contracts:      map[string][]string{"ingress": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,

@@ -65,7 +65,7 @@ export interface TemplateOptionsInput {
   values?: Record<string, string>;
 }
 
-/** A public domain or TCP proxy a service gets when added. */
+/** A public domain or TCP port a service gets when added. */
 export interface DomainSpec {
   kind: "http" | "tcp" | "udp";
   port: number;

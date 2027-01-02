@@ -37,7 +37,7 @@ const (
 	NoteSecret       = "secret_variable"   // fork previews: a plain variable whose name looks secret was dropped (D15)
 	NoteReference    = "reference_dropped" // a variable referenced a value that was not copied, so it was dropped too
 	NoteCustomDomain = "custom_domain"     // custom domains belong to one environment
-	NoteTCPProxy     = "tcp_proxy"         // TCP proxy ports are unique per server
+	NoteTCPProxy     = "tcp_proxy"         // TCP ports are unique per server
 	NoteDomain       = "domain_renamed"    // a generated domain got a new host
 	NoteEmpty        = "starts_empty"      // volumes and databases start without data (D16)
 	NoteBranch       = "branch_kept"       // sync keeps the target's branch
@@ -217,7 +217,7 @@ func Copy(src *domain.Document, o CopyOptions) (*domain.Document, []Note) {
 						notes = append(notes, Note{ResourceID: id, Resource: r.Name, Kind: NoteCustomDomain, Key: host,
 							Detail: "Custom domain " + host + " stays with the original environment. Add another one in " + r.Name + "'s Settings › Networking."})
 					case "tcp", "udp": // a copied public port would clash with the original's, and the router serves only one of them
-						what := map[any]string{"tcp": "TCP proxy", "udp": "UDP port"}[d["kind"]]
+						what := map[any]string{"tcp": "TCP port", "udp": "UDP port"}[d["kind"]]
 						notes = append(notes, Note{ResourceID: id, Resource: r.Name, Kind: NoteTCPProxy, Key: host,
 							Detail: "The " + what + " was not copied (public ports are unique per server). Add one in " + r.Name + "'s Settings › Networking."})
 					default:

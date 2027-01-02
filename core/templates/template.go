@@ -186,7 +186,7 @@ type ServiceInfo struct {
 	Icon    domain.Icon         `json:"icon,omitzero"`
 	Image   string              `json:"image,omitempty"`
 	When    string              `json:"when,omitempty" doc:"Included only when this condition holds."`
-	Domains []DomainSpec        `json:"domains,omitempty" doc:"Public domains and TCP proxies it gets when added."`
+	Domains []DomainSpec        `json:"domains,omitempty" doc:"Public domains and TCP ports it gets when added."`
 }
 
 // DomainSpec is one public address a template service gets when it is added
@@ -275,7 +275,7 @@ type ServiceExt struct {
 	Images     []string          `yaml:"images" json:"images,omitempty" doc:"Other image repositories that are the same engine (Compose imports adopt this template for them)."`
 	ImageNotes map[string]string `yaml:"imageNotes" json:"imageNotes,omitempty" doc:"What each image repository adds, by repository: shown when switching a database's image."`
 	Hidden     bool              `yaml:"hidden" json:"hidden,omitempty"`
-	Domains    []DomainSpec      `yaml:"domains" json:"domains,omitempty" doc:"Public domains and TCP proxies created with it."`
+	Domains    []DomainSpec      `yaml:"domains" json:"domains,omitempty" doc:"Public domains and TCP ports created with it."`
 	When       string            `yaml:"when" json:"when,omitempty" doc:"Include the service only when this condition holds."`
 	// Superuser is how to get into the app the first time (D77): stored as config.superuserSetup.
 	Superuser *superuser.Setup `yaml:"superuser" json:"superuser,omitempty" doc:"How to get into the app the first time: a setup link or the admin login, from variables, logs or a command."`

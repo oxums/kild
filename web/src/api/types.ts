@@ -709,7 +709,7 @@ export interface JsonSchema {
     /**
      * "text" | "password" | "textarea" | "code" | "number" | "slider" | "segmented" | "select" | "duration" | "bytes"
      * | "richselect" (enum with x-ui.options) | "stringlist" | "cron" | "rate" (bytes/s, 0 = unlimited)
-     * | "connection" (a linked value with Edit and Disconnect) | "domains" (public domains and TCP proxies).
+     * | "connection" (a linked value with Edit and Disconnect) | "domains" (public domains and TCP ports).
      */
     widget?: string;
     group?: string;

@@ -91,7 +91,7 @@ func init() {
 		Use:   "duplicate <new name>",
 		Short: "Copy an environment into a new one",
 		Long: `Copies the linked environment (or --from) into a new environment: services, settings,
-variables and wiring. Sealed values, custom domains, TCP proxies and data are not copied;
+variables and wiring. Sealed values, custom domains, TCP ports and data are not copied;
 kild lists each one so you can set it in the copy. Generated domains get the new name.
 
 --mode staged (default) puts the copy in your draft of the new environment for review;

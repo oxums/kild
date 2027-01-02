@@ -678,6 +678,12 @@ func SharedCache(c *buildcachev1.CacheDescriptors, cfg *config.Resolver) *buildc
 	return &buildcachev1.CacheDescriptors{Imports: pick(c.GetImports()), Exports: pick(c.GetExports())}
 }
 
+// InKild says whether a registry, as host:port, is Kild's own.
+func InKild(host string, cfg *config.Resolver) bool {
+	_, ok := embeddedRepo(host+"/x", registry.RefHost(cfg))
+	return ok
+}
+
 // embeddedRepo is the repository of a ref in the registry at host, without its tag and digest.
 func embeddedRepo(ref, host string) (string, bool) {
 	at, repo, ok := strings.Cut(ref, "/")

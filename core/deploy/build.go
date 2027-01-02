@@ -462,10 +462,7 @@ func (e *Engine) listCache(ctx context.Context, d *domain.Deployment, snap *Snap
 		return false, nil
 	}
 	c := e.cacheFor(ctx, id, d, snap)
-	if s := build.SharedCache(c, e.cfg); len(s.Exports) == 0 {
-		if c != nil { // else the log says why
-			log("Note: this build keeps its cache to itself. The build cache " + id + " uses a registry of its own, and machines share through the one in Kild. Set its registry to " + registry.RefHost(e.cfg))
-		}
+	if len(build.SharedCache(c, e.cfg).Exports) == 0 { // the log says why
 		return false, nil
 	}
 	// A folder on this server has nothing that the server's BuildKit has not.
@@ -475,19 +472,32 @@ func (e *Engine) listCache(ctx context.Context, d *domain.Deployment, snap *Snap
 	return true, nil
 }
 
-// SharedCache is the build cache through which machines share: a bc/registry that runs.
+// SharedCache is the build cache through which machines share: a bc/registry that
+// runs and is in Kild's own registry, as a machine gets no login for another one.
 func (e *Engine) SharedCache(ctx context.Context) (string, error) {
 	list, err := e.comps.Instances(ctx, KindCache)
 	if err != nil {
 		return "", fmt.Errorf("the build caches could not be read: %w", err)
 	}
-	pick := ""
+	pick, other := "", ""
 	for _, ci := range list {
-		if ci.Component == "bc/registry" && ci.Enabled && (pick == "" || ci.IsDefault) {
+		if ci.Component != "bc/registry" || !ci.Enabled {
+			continue
+		}
+		var c struct{ Registry string }
+		_ = json.Unmarshal(ci.Config, &c) // it was checked before it was saved
+		switch {
+		case !build.InKild(cmp.Or(c.Registry, "127.0.0.1:5100"), e.cfg): // the component's own default
+			other = ci.ID
+		case pick == "" || ci.IsDefault:
 			pick = ci.ID
 		}
 	}
-	if pick == "" {
+	switch {
+	case pick != "":
+	case other != "":
+		return "", fmt.Errorf("The build cache %s uses a registry of its own, and machines share through the one in Kild. Set its registry to %s, or add a second one", other, registry.RefHost(e.cfg)) //nolint:staticcheck // shown as it is
+	default:
 		return "", errors.New("Machines share through the component Registry build cache, and there is none. Add it on Settings, Components") //nolint:staticcheck // shown as it is
 	}
 	return pick, nil

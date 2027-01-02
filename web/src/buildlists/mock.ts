@@ -6,13 +6,14 @@
 // localStorage["kild.mock.buildlists"] = "default" (only the list that is always
 // there), "member" (may change none) or "error", then a reload, shows those states.
 import { ApiError } from "@/api/api";
+import type { Deployment } from "@/api/types";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import { SERVER, type Node } from "@/nodes/api";
 import { builds, onlyBuilds } from "@/nodes/logic";
 import { mockNodes } from "@/nodes/mock";
 import type { Look } from "@/nodes/placement-api";
-import { LIST_KEY, type At, type BuildList, type BuildListIn, type BuildListsApi, type BuildListView, type BuildMachineOption, type BuildWhere } from "./api";
+import { LIST_KEY, type At, type BuildList, type BuildListIn, type BuildListsApi, type BuildElsewhere, type BuildElsewhereMachine, type BuildListView, type BuildMachineOption, type BuildWhere } from "./api";
 import { archTitle } from "./logic";
 
 const WS = "wsp_personal";
@@ -108,6 +109,50 @@ function where(l: BuildListIn & { id?: string }, serviceId?: string): BuildWhere
   };
 }
 
+/** core/api buildElsewhere. */
+function elsewhere(serviceId: string): BuildElsewhere {
+  const w = where(find(mockServer()?.headResource(serviceId)?.config?.buildList as string | undefined) ?? find(setting()) ?? find("default")!, serviceId);
+  const usage = new Map(mockNodes().machines().map((n) => [n.id, n.usage]));
+  return {
+    offered: offered(),
+    noBuild: w.noBuild,
+    architecture: w.architecture,
+    listName: w.listName,
+    node: w.node,
+    machines: w.noBuild
+      ? []
+      : machines().map((m): BuildElsewhereMachine => {
+          const u = usage.get(m.id);
+          const asks = !m.builds && mode() !== "member";
+          return {
+            ...m,
+            emulated: m.architecture !== w.architecture,
+            waits: false,
+            asks,
+            usable: m.usable || asks,
+            reason: asks ? undefined : m.builds ? m.reason : `${m.reason}. An admin can have it build this once`,
+            memoryFree: u?.memoryAvailable ?? -1,
+            memoryTotal: u?.memoryTotal ?? -1,
+            cpuFree: u ? Math.max(0, u.cpuCores - u.load) : 0,
+            cpuCores: u?.cpuCores ?? 0,
+            lastMs: w.times.find((t) => t.node === m.id)?.ms,
+          };
+        }),
+  };
+}
+
+/** A build on a machine somebody picked: refused, or asked about, as the server does. */
+export function mockBuildOn(serviceId: string, id: string, confirmed: boolean): NonNullable<Deployment["builtOn"]> {
+  const m = elsewhere(serviceId).machines.find((x) => x.id === id);
+  if (!m) throw problem(422, "There is no such machine", "It was removed. Pick another machine.", "unknown_machine");
+  if (!m.usable) throw problem(409, `${m.name} cannot build this`, `${m.reason}. Pick another machine.`, "cannot_build");
+  if (m.asks && !confirmed) {
+    const runs = mockNodes().machines().find((n) => n.id === id)!.work.filter((w) => w.running).map((w) => w.name);
+    throw problem(428, "Confirmation required", `${m.name} is for services only. This build takes processor and memory from what runs there${runs.length ? `: ${runs.slice(0, 6).join(", ")}` : ""}. It also sees the source code and the build secrets of this service. It builds this once, and its build cache is deleted afterwards. Repeat the request with ?confirm=true.`, "confirmation_required");
+  }
+  return { node: m.id, name: m.name, architecture: m.architecture, ...(m.emulated && { emulated: true }) };
+}
+
 const changed = (l: BuildList) => mockServer()?.publish(["config", l.scope, l.scopeId].filter(Boolean).join("."), "build.list.updated", l.id, { case: "json", value: jsonBytes({ id: l.id }) }, false);
 
 export function mockBuildLists(): BuildListsApi {
@@ -173,6 +218,19 @@ export function mockBuildLists(): BuildListsApi {
       await wait();
       check(d.list, d.id);
       return where({ ...d.list, id: d.id }, d.serviceId);
+    },
+    async elsewhere(id) {
+      await wait();
+      return elsewhere(id);
+    },
+    async why(id) {
+      await wait();
+      const s = mockServer();
+      const on = s?.state.deployments.find((d) => d.id === id)?.builtOn;
+      if (!on?.node) return null;
+      const chosen = s!.sent.has(id);
+      const looked = machines().filter((m) => !chosen || m.id === on.node).map((m): Look => (m.id === on.node ? { node: m.id, name: m.name, ok: true, reason: "Picked" } : { node: m.id, name: m.name, ok: false, reason: m.reason ?? (m.architecture === on.architecture ? "It has 1 build already" : "It would build emulated, several times slower") }));
+      return { list: chosen ? undefined : "Default", reason: chosen ? `${on.name} was chosen for this build.` : `${on.node === SERVER ? "The server" : on.name} has the image's processor, ${archTitle(on.architecture ?? "amd64")}.`, looked };
     },
     async service(id) {
       await wait();

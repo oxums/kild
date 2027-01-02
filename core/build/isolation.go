@@ -29,6 +29,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/registry"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
@@ -137,6 +138,8 @@ type IsolatedBuild struct {
 	Name    string                   // of what is built, for people
 	Secrets []*builderv1.SecretMount // the ones another machine may get. No others are sent
 	List    string                   // the build list it has by its own choice, "" for what build.list says
+	On      string                   // the machine somebody chose for this build, "" for what the list says
+	Anyway  bool                     // an admin chose it although it is for services only
 	Tried   map[string]string        // machines that did not manage it and why, kept over the tries of one build
 	At      func(Place)              // hears where it is; from any goroutine
 }
@@ -151,6 +154,9 @@ type Place struct {
 	// Sent of the Size bytes that are known of have come back from another machine. Done: all have.
 	Sent, Size int64
 	Done       bool
+	// With Node: the build list that picked it, "" when somebody did, and why.
+	List string
+	Why  *placement.Why
 }
 
 // IsolationFor says whether a build has to run in a microVM, and which setting

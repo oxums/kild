@@ -7,6 +7,7 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dustin/go-humanize"
 	"github.com/spf13/cobra"
 )
 
@@ -411,6 +413,66 @@ that may build, with the server last. Which machines may build at all: kild node
 					note += ", emulated"
 				}
 				stdout.note("", note+".")
+			}
+			return nil
+		}}))
+
+	builds.AddCommand(verb(&cobra.Command{Use: "machines [service]", Short: "Machines that one build of a service could be sent to, and what each has free", Args: cobra.MaximumNArgs(1), ValidArgsFunction: completeServices,
+		Example: "  kild builds machines api\n  kild redeploy api --build-on forge",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := resolveService(cmd, firstArg(args))
+			if err != nil {
+				return err
+			}
+			var raw json.RawMessage
+			if err := s.c.do(cmd.Context(), http.MethodGet, "/v1/services/"+url.PathEscape(s.id)+"/build-machines", nil, nil, &raw); err != nil {
+				return err
+			}
+			if flagJSON {
+				return printJSON(raw)
+			}
+			var v struct {
+				NoBuild, ListName, Node string
+				Machines                []struct {
+					ID, Name, Architecture, Reason  string
+					Usable, Waits, Emulated, Asks   bool
+					MemoryFree, MemoryTotal, LastMs int64
+					CPUFree, CPUCores               float64
+				}
+			}
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return err
+			}
+			if v.NoBuild != "" {
+				stdout.step("", gInfo, v.NoBuild)
+				return nil
+			}
+			for _, m := range v.Machines {
+				g, say := gOK, []string{m.Architecture}
+				switch {
+				case !m.Usable:
+					g = gFail
+				case m.Waits || m.Asks:
+					g = gWarn
+				}
+				if m.Emulated && m.Usable {
+					say = append(say, "emulated, several times slower")
+				}
+				if m.MemoryFree >= 0 {
+					say = append(say, humanize.IBytes(uint64(m.MemoryFree))+" of "+humanize.IBytes(uint64(m.MemoryTotal))+" memory free", fmt.Sprintf("%.1f of %.0f processors free", m.CPUFree, m.CPUCores)) //nolint:gosec // checked above, and a total is never less
+				}
+				if m.LastMs > 0 {
+					say = append(say, "last build "+(time.Duration(m.LastMs)*time.Millisecond).Round(time.Second).String())
+				}
+				if m.ID == v.Node {
+					say = append(say, "next by the build list "+v.ListName)
+				}
+				stdout.step(m.Name, g, strings.Join(say, ", "))
+				if m.Reason != "" {
+					stdout.note("", m.Reason)
+				} else if m.Asks {
+					stdout.note("", "It is for services only, so you are asked first.")
+				}
 			}
 			return nil
 		}}))

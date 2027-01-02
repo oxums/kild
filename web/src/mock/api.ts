@@ -618,11 +618,14 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
           projectId: env.projectId,
         });
       }),
-    redeploy: async (rid, noCache) => {
+    redeploy: async (rid, noCache, on) => {
+      const builtOn = on?.buildOn ? (await import("@/buildlists/mock")).mockBuildOn(rid, on.buildOn, !!on.confirm) : undefined;
       if (noCache) (await import("./layers")).mockOwnCache(rid, false);
       return call(() => {
         const latest = s().deployments.find((d) => d.resourceId === rid && (d.state === "active" || d.state === "sleeping")) ?? s().deployments.find((d) => d.resourceId === rid);
-        return server.createDeployment(rid, { title: latest?.title ?? "Redeploy", commitSha: latest?.commitSha });
+        const d = server.createDeployment(rid, { title: latest?.title ?? "Redeploy", commitSha: latest?.commitSha });
+        if (builtOn) server.sent.set(d.id, builtOn);
+        return d;
       });
     },
     uploadSource: (rid, archive, message) =>

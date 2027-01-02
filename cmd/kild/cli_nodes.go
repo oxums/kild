@@ -677,23 +677,31 @@ func nodeConfirm(ctx context.Context, c *apiClient, method, path string, q url.V
 		return false, nil
 	}
 	err = c.do(ctx, method, path, q, body, nil)
+	if err == nil {
+		return true, nil
+	}
+	return false, askServer(err, title, yes, again)
+}
+
+// askServer asks what the server wants to have confirmed: nil after a yes. Another error stays as it is.
+func askServer(err error, title, yes, again string) error {
 	var ce *cliError
 	if !errors.As(err, &ce) || ce.Code != "confirmation_required" {
-		return err == nil, err
+		return err
 	}
 	why, _, _ := strings.Cut(ce.Why, " Repeat the request with ?confirm=true")
 	if !interactive() {
-		return false, &cliError{What: "This needs confirmation", Why: why, Fix: "Run it again with --yes once you are sure:", Cmd: again + " --yes", Code: "confirmation_required"}
+		return &cliError{What: "This needs confirmation", Why: why, Fix: "Run it again with --yes once you are sure:", Cmd: again + " --yes", Code: "confirmation_required"}
 	}
 	stderr.step("", gWarn, why)
 	picked, err := pick("", title, []choice{{key: "yes", label: yes}, {key: "no", label: "No"}})
 	if err != nil {
-		return false, err
+		return err
 	}
 	if picked.key != "yes" {
-		return false, &cliError{What: "Nothing changed", Code: "cancelled"}
+		return &cliError{What: "Nothing changed", Code: "cancelled"}
 	}
-	return false, nil
+	return nil
 }
 
 func showNode(ctx context.Context, c *apiClient, method, path string, q url.Values, body any) error {

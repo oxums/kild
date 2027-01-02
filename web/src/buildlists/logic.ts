@@ -55,7 +55,7 @@ export function usedBy(l: Pick<BuildListView, "uses" | "hidden">): string {
   return parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }
 
-const quote = (s: string) => (/^[\w.-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`);
+export const quote = (s: string) => (/^[\w.-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`);
 /** The command that makes the same list here again, or elsewhere. */
 export function commandOf(l: BuildList, machines: readonly BuildMachineOption[]): string {
   const names = (ids: readonly string[]) => quote(ids.map((id) => machineOf(machines, id).name).join(","));

@@ -28,6 +28,7 @@ type BuildRequest struct {
 	Memory  int64             // free memory a build needs to start
 	Tried   map[string]string // machines that did not manage it, and why: each gets one try
 	List    BuildList
+	On      string // the machine somebody chose for this build. No other takes it, whatever the list says
 }
 
 // BuildChoice is where an image is built. Node is "" while no machine takes it.
@@ -61,10 +62,16 @@ func DecideBuild(r BuildRequest, machines []BuildMachine) BuildChoice {
 	slices.SortStableFunc(machines, func(a, b BuildMachine) int { // the order they are shown in
 		return cmp.Or(btoi(b.ID == Server)-btoi(a.ID == Server), cmp.Compare(a.ID, b.ID))
 	})
+	if r.On != "" {
+		r.List = BuildList{}
+	}
 	c := BuildChoice{Why: Why{Looked: []Look{}}}
 	var fits []*BuildMachine
 	for i := range machines {
 		m := &machines[i]
+		if r.On != "" && m.ID != r.On {
+			continue
+		}
 		why, soon := r.against(m)
 		c.Why.Looked = append(c.Why.Looked, Look{Node: m.ID, Name: cmp.Or(m.Name, m.ID), OK: why == "", Reason: why})
 		if c.Soon = c.Soon || soon; why == "" {
@@ -73,6 +80,12 @@ func DecideBuild(r BuildRequest, machines []BuildMachine) BuildChoice {
 	}
 	if len(fits) == 0 {
 		c.Why.Reason = "No machine can build it. " + reasons(c.Why.Looked)
+		if r.On != "" {
+			c.Why.Reason = "The machine that was chosen for this build is gone"
+			if i := slices.IndexFunc(c.Why.Looked, func(l Look) bool { return l.Node == r.On }); i >= 0 {
+				c.Why.Reason = c.Why.Looked[i].Name + " was chosen for this build. " + c.Why.Looked[i].Reason
+			}
+		}
 		return c
 	}
 	stages := r.List.stages(fits)
@@ -123,7 +136,7 @@ func (r *BuildRequest) against(m *BuildMachine) (why string, soon bool) {
 	switch {
 	case was:
 		return "It was tried: " + lowerFirst(tried), false
-	case !r.List.inPool(m.ID) && !slices.Contains(r.List.Fallbacks, m.ID):
+	case r.On == "" && !r.List.inPool(m.ID) && !slices.Contains(r.List.Fallbacks, m.ID):
 		return "It is not in the build list " + r.List.Name, false
 	case m.Out != "" && (!m.Short || !full):
 		return m.Out, m.Soon
@@ -180,6 +193,8 @@ func (m *BuildMachine) named() string {
 func (r *BuildRequest) because(m *BuildMachine, of int, from []*BuildMachine, passed *BuildMachine) string {
 	name := m.start()
 	switch {
+	case r.On != "":
+		return name + " was chosen for this build."
 	case of == 1 && !r.List.inPool(m.ID):
 		return "No machine of the pool can build it, so the fallback " + cmp.Or(m.Name, m.ID) + " does."
 	case of == 1:

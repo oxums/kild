@@ -9,11 +9,12 @@ import { Check, CircleQuestionMark, Hammer, Minus, TriangleAlert, X } from "luci
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
+import { titleOf } from "@/nodes/mesh-logic";
 import { sentence } from "@/nodes/parts";
 import type { Look } from "@/nodes/placement-api";
 import { popupClass } from "@/screens/doctor-parts";
 import { errText } from "@/traces/http";
-import type { BuildWhere } from "./api";
+import { useBuildWhy, type BuildWhere } from "./api";
 import { timesText } from "./logic";
 
 export function WhereLine({ where: w, error, busy, className }: { where?: BuildWhere; error?: unknown; /** A newer answer is on its way. */ busy?: boolean; className?: string }) {
@@ -63,6 +64,13 @@ export function WhyHere({ title, reason, looked, node }: { title: string; reason
   );
 }
 
+/** "Why here?" beside the machine a deployment was built on. Nothing where only one machine could. */
+export function BuiltWhy({ deploymentId, node }: { deploymentId: string; node?: string }) {
+  const why = useBuildWhy(deploymentId, node).data;
+  if (!why || why.looked.length < 2) return null;
+  return <WhyHere title="Why here?" reason={why.list ? `${sentence(why.reason)} By the build list ${why.list}` : why.reason} looked={why.looked} node={node} />;
+}
+
 /** Every machine that was looked at, and why it was taken or not. */
 export function Looked({ looked, node }: { looked: readonly Look[]; node?: string }) {
   return (
@@ -74,7 +82,7 @@ export function Looked({ looked, node }: { looked: readonly Look[]; node?: strin
           <li key={l.node} className="flex gap-2">
             <Icon size={12} strokeWidth={2.4} aria-hidden className={cn("mt-0.5 shrink-0", here ? "text-live" : "text-fg-subtle")} />
             <span className="min-w-0 flex-1 text-pretty">
-              <span className={here ? "font-medium text-fg" : "text-fg"}>{l.name}</span>
+              <span className={here ? "font-medium text-fg" : "text-fg"}>{titleOf(l.node, l.name)}</span>
               <span className="block text-2xs leading-4 text-fg-muted select-text">{sentence(l.reason)}</span>
             </span>
           </li>

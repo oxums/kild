@@ -207,6 +207,32 @@ A list decides where builds run. It does not let a machine build: that is **What
 
 When you remove a machine, it leaves every list. Kild names those lists before.
 
+## Build elsewhere
+
+**Build elsewhere** builds a service once on a machine you pick, whatever its build list says. Use it when a build failed for want of a machine, when one is faster, or to find out whether the machine is to blame. The service and its build list stay as they are: the build after it is picked as always.
+
+1. Open the deployment and choose **Build elsewhere…**, or right-click it in the list. Every build has it, not only one that failed.
+
+2. Look at the machines: processor, free memory, free processors, and how long the last build of this service took there. One that cannot build it says why.
+
+3. Two options are below them. **Clear build cache afterwards** deletes what only this service uses in the build cache of that machine, once the build is over. **Ignore build cache** builds every step anew, as [Redeploy without the cache](/guides/build-cache/) does.
+
+4. Click the machine. The build starts there.
+
+It builds the newest version of the service, like **Redeploy**. If the machine is busy, the build waits for it. If it is away, the build waits as long as `build.nodes.wait` says and then fails: it never goes to another machine by itself.
+
+A machine for **Services only** can build once too, if an admin of the whole Kild picks it. Kild first names what runs there, as the build takes processor and memory from it, and deletes the build cache there afterwards.
+
+```sh
+kild builds machines web                       # the machines, and what each has free
+kild redeploy web --build-on forge
+kild redeploy web --build-on server --no-cache --clear-cache
+```
+
+### Why here?
+
+With more than one machine that builds, a deployment shows under **Built on** where its image was made. **Why here?** beside it names the build list and every machine with the reason why it was picked or not, as things were at that moment.
+
 ## Build for another processor
 
 You have an x86-64 server and an ARM64 [node](/guides/nodes/), and the service runs on the node. Set the service's **Architecture** to ARM64 (**Settings › Resources**, under **Advanced**) and deploy. Kild builds the image for ARM64 on the server and starts it on the node.
@@ -369,13 +395,15 @@ BuildKit has a mirror of its own: **Download mirror** in the builder's settings.
 | `PUT /v1/nodes/{id}/role` | What a machine is for: `{"role": "services_and_builds"}`, `services` or `builds`. `server` is the one Kild runs on. Some changes ask first (428): `?confirm=true` |
 | `POST /v1/nodes/join-tokens` | With `role`: what the new machine will be for |
 | `GET /v1/nodes` | Each machine with its `role`, whether it can build (`builds`), and what it builds now (`work` of the kind `build`) |
-| `GET /v1/deployments/{id}` | `builtOn`: the machine that built the image, its processor, whether it emulated, and what the build waits for |
+| `GET /v1/deployments/{id}` | `builtOn`: the machine that built the image, its processor, whether it emulated, and what the build waits for. `buildWhy`: the build list that picked it, and every machine with its reason then |
 | `GET /v1/build-lists` | The build lists, and the machines they can have. `?workspaceId=`, `?projectId=` or `?environmentId=`: those that can be used there, and which one is. `?uses=true`: also where each was chosen |
 | `POST /v1/build-lists` | Makes one: `{"name": "Fast", "pool": ["forge"], "strategy": "auto", "fallbacks": ["server"]}`. `everyMachine` in place of `pool` takes all. With `scope: "workspace"` and `scopeId` it is for one workspace |
 | `PUT /v1/build-lists/{id}?revision={n}` | Changes one. `n` is the `revision` you read; if somebody was faster, the answer is 409 |
 | `DELETE /v1/build-lists/{id}` | Deletes one. `?confirm=true` while something uses it |
 | `POST /v1/build-lists/preview` | Where a build would run by a list that is not saved |
 | `GET /v1/services/{id}/build-machine` | Where the next build of a service runs, and every machine with its reason |
+| `GET /v1/services/{id}/build-machines` | Every machine the next build of a service could be sent to: what it has free, its processor, and why it cannot |
+| `POST /v1/resources/{id}/redeploy?buildOn={machine}` | Builds it there, this once. `noCache=true` builds every step anew, `clearCache=true` deletes the service's build cache there afterwards. A machine for services only asks first (428): `?confirm=true` |
 | `GET /v1/nodes/emulation` | Every machine, its processor, and each other one with its state |
 | `GET /v1/nodes/emulation?node={id}` | One machine. `server` is the one Kild runs on |
 | `POST /v1/nodes/{id}/emulation/{architecture}` | Turns it on and answers at once with `installing`. The event `node.changed` says when to look again |
@@ -411,6 +439,7 @@ Builds on nodes, in **Settings** under **Builders**, for the whole instance:
 | `build.list.max` | 50 | How many lists the instance or one workspace may have |
 | `build.nodes.weight.resources`, `.cache`, `.architecture` | 1 each | What free resources, the build cache and the right processor count with **Auto**. 0: not at all |
 | `build.nodes.cache_fresh` | 7 days | Right after a build, a service's cache on a machine counts in full. It falls to nothing over this time |
+| `ui.builds.machines_refresh` | 5 seconds | How often **Build elsewhere** looks at what the machines have free while it is open |
 | `ui.nodes.offer_builds` | on | The offer on the **Nodes** page, while only the server builds and a node could |
 
 In `/etc/kild/agent.yaml` of a machine that builds:
@@ -479,6 +508,19 @@ The deployment waits or fails, and names every machine with its reason.
 | **Set outside Kild** | The list you want to delete is named by `build.list` in a file or the environment of the server | Change it there first |
 | **The build lists could not be read** | The database did not answer. Until it does, builds wait, so that none runs on a machine you keep free | `kild doctor` |
 | **A project has no build lists of its own** | Lists belong to the whole Kild or to a workspace | Make it there, then `kild builds use Fast --project shop` |
+
+### Build elsewhere: what the messages mean
+
+| What you see | Why | What to do |
+|---|---|---|
+| *forge* **is for services only. This build takes processor and memory from what runs there** | You picked a machine that does not build by itself | Confirm if that is fine now. To let it build from now on: `kild nodes role forge both` |
+| *forge* **is for services only** / **An admin can have it build this once** | You may deploy, and not decide what a machine is for | Ask an admin of the whole Kild, or pick another machine |
+| *forge* **cannot build this** | The reason follows, such as its processor while `build.nodes.emulate` is off, or a build that only the server can do | Pick another machine, or do what the reason says |
+| **Nothing was built.** *forge* **was chosen for this build.** … | It could build when you picked it, and could not when its turn came | Redeploy the service, and its build list picks a machine, or pick another one |
+| **The machine that was chosen for this build is gone** | It was removed meanwhile | The same |
+| **Another machine was chosen for this build** (under **Why here?**) | Somebody used **Build elsewhere** | Nothing |
+| **There is no such machine** | The name after `--build-on` is wrong | `kild builds machines web` lists them. The server itself is called `server` |
+| The cache is still there after **Clear build cache afterwards** | What other services use too stays for them. Other builds on that machine are waited for. A build that was cancelled, or whose machine was lost, clears nothing | **Clear build cache** in the service's **Build** settings |
 
 ### A machine did not build it
 

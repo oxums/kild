@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { envQuery, qk, useResource, useStagedIds } from "@/api/queries";
 import type { Icon, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { BuildElsewhereHost } from "@/buildlists/Elsewhere";
 import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -241,6 +242,7 @@ export function ServicePanel({
         </AnimatePresence>
       </div>
       <DeploymentSheet />
+      <BuildElsewhereHost />
     </section>
   );
 }

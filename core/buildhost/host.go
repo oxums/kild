@@ -335,7 +335,7 @@ func inner(r *builderv1.BuildRequest) *builderv1.BuildRequest {
 	in.Resources = &builderv1.BuildResources{TimeoutMs: r.GetResources().GetTimeoutMs()} // the place has the limits
 	if r.Cache != nil {
 		c := r.Cache
-		in.Cache = &buildcachev1.CacheDescriptors{Disabled: c.Disabled, MountNamespace: c.MountNamespace, OwnKey: c.OwnKey, Fresh: c.Fresh, DropBefore: c.DropBefore}
+		in.Cache = &buildcachev1.CacheDescriptors{Disabled: c.Disabled, MountNamespace: c.MountNamespace, OwnKey: c.OwnKey, Fresh: c.Fresh, DropBefore: c.DropBefore, Clear: c.Clear}
 	}
 	return in
 }

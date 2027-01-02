@@ -246,7 +246,7 @@ func (t *try) request(ctx context.Context) (*builderv1.BuildRequest, build.Limit
 		// Only what tells the layers and cache mounts of one service from those of
 		// another. An agent that does not know own_key yet builds without a cache.
 		Cache: &buildcachev1.CacheDescriptors{Disabled: cache.GetDisabled() || cache.GetOwnKey() != "", MountNamespace: mounts,
-			OwnKey: cache.GetOwnKey(), Fresh: cache.GetFresh(), DropBefore: cache.GetDropBefore()},
+			OwnKey: cache.GetOwnKey(), Fresh: cache.GetFresh(), DropBefore: cache.GetDropBefore(), Clear: cache.GetClear()},
 		CacheOwner: from.CacheOwner,
 	}
 	for _, s := range from.Secrets {

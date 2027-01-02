@@ -3,7 +3,7 @@
 // and runtime logs streamed live in the shared LogView, and the diff against
 // the previous (or live) deployment. The open deployment, its tab and the log
 // filter are in the URL (?dep=…&logs=…), so a link reopens the same view.
-import { AlertTriangle, ArrowUpRight, Ban, Copy, History, Pause, RotateCcw, RotateCw, Stethoscope, UserCog } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Ban, Copy, Hammer, History, Pause, RotateCcw, RotateCw, Stethoscope, UserCog } from "lucide-react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getAction, runAction } from "@/actions/registry";
@@ -43,6 +43,9 @@ import { PullCard } from "./PullCard";
 import { RolloutBar } from "@/release/RolloutBar";
 import { CiCard } from "@/forgebuild/CiCard";
 import { RunnerFix, runnerFixOf } from "./runner-fix";
+import { useOffered } from "@/buildlists/api";
+import { BuiltWhy } from "@/buildlists/parts";
+import { builds as isBuilt } from "@/cache/service";
 import { LimitFix } from "@/buildlimits/LimitFix";
 import { outOfMemory } from "@/buildlimits/logic";
 import { SecurityTab, securityLabel, useDeploymentScan } from "@/scan/SecurityTab";
@@ -113,6 +116,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const runnerFix = runnerFixOf(why);
   const memoryFix = outOfMemory(why);
   const resource = useResource(d.environmentId, d.resourceId);
+  const offered = useOffered(d.environmentId);
   const found = useNewErrors(d, true); // of a static site: from browsers
   const maps = useMapsTab(d, resource?.kind) || tab === "maps";
   // With several machines the replicas say where they are.
@@ -179,7 +183,12 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
         {d.builtOn && (d.builtOn.node || !d.builtOn.wait?.startsWith("Waiting for other builds")) && (
           // The row is there while it waits too: what is below it stays where it is once a machine begins.
           // Not for the queue of the only machine, which has no row afterwards either.
-          <Row k="Built on">{d.builtOn.node ? <BuiltOn on={d.builtOn} /> : <span className="font-mono text-xs text-fg-subtle">no machine yet</span>}</Row>
+          <Row k="Built on">
+            <span className="flex min-h-6 flex-wrap items-center gap-x-1.5">
+              {d.builtOn.node ? <BuiltOn on={d.builtOn} /> : <span className="font-mono text-xs text-fg-subtle">no machine yet</span>}
+              <BuiltWhy deploymentId={d.id} node={d.builtOn.node} />
+            </span>
+          </Row>
         )}
         {built !== undefined && (
           <Row k="Build time">
@@ -234,6 +243,11 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
         <Button size="sm" icon={RotateCw} onClick={act("deployment.redeploy")}>
           Redeploy
         </Button>
+        {offered && isBuilt(resource) && (
+          <Button size="sm" variant={why.startsWith("Nothing was built") ? "primary" : undefined} icon={Hammer} onClick={act("deployment.build_elsewhere")}>
+            Build elsewhere…
+          </Button>
+        )}
         <Tip content={can("deployment.restart")}>
           <span>
             <Button size="sm" icon={RotateCcw} disabled={!!can("deployment.restart")} onClick={act("deployment.restart")}>

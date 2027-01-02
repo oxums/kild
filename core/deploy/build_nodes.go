@@ -39,6 +39,19 @@ type BuiltOn struct {
 	Wait         string `json:"wait,omitempty" doc:"While no machine has it: what it waits for."`
 }
 
+// BuildOn is the machine that somebody chose for one build (D495).
+type BuildOn struct {
+	Node   string `json:"node"`
+	Anyway bool   `json:"anyway,omitempty"` // an admin chose it although it is for services only
+}
+
+// BuildWhy is how the machine of a build was picked.
+type BuildWhy struct {
+	List   string           `json:"list,omitempty" doc:"The build list it was picked by. Empty: somebody chose the machine for this build."`
+	Reason string           `json:"reason" doc:"One sentence."`
+	Looked []placement.Look `json:"looked" nullable:"false" doc:"Every machine, and why it was picked or not, as things were then."`
+}
+
 // buildJob is a build for the choice of a machine: what another one may get of
 // it, and why it has to stay here. unknown is why nobody knows whether its code
 // is a fork's.
@@ -87,7 +100,8 @@ func (e *Engine) choose(ctx context.Context, in build.IsolatedBuild, builder str
 	here := func() error {
 		return e.isolate(ctx, in, builder, b, req, func() error { return run(b) }, unknown)
 	}
-	offers, from := e.builders.Offers(), time.Now()
+	// Where somebody chose another machine it is not built here because that one is gone.
+	offers, from := e.builders.Offers() || e.builders != nil && in.On != "" && in.On != placement.Server, time.Now()
 	if !offers && e.memoryShort("") == "" {
 		return here()
 	}
@@ -169,7 +183,7 @@ func (e *Engine) placed(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	// The server started again while it waited.
 	if snap.BuiltOn != nil && snap.BuiltOn.Wait != "" {
 		snap.BuiltOn = nil
-		e.saveBuiltOn(ctx, d.ID, nil)
+		e.saveBuiltOn(ctx, d.ID, nil, nil)
 	}
 	window := setPullSpeedWindow.Get(e.cfg, e.chain(snap.ProjectID, ""))
 	var mu sync.Mutex
@@ -208,7 +222,7 @@ func (e *Engine) placed(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		if on = &b; b == (BuiltOn{}) { // there is one machine only
 			on = nil
 		}
-		e.saveBuiltOn(ctx, d.ID, on)
+		e.saveBuiltOn(ctx, d.ID, on, nil)
 	}
 	return func(p build.Place) {
 		if p.Sent == 0 && !p.Done {
@@ -219,7 +233,11 @@ func (e *Engine) placed(ctx context.Context, d *domain.Deployment, snap *Snapsho
 			if on = nil; p != (build.Place{}) { // else it waited for memory, and there is one machine only
 				on = &BuiltOn{Node: p.Node, Name: p.Name, Architecture: p.Arch, Emulated: p.Emulated, Wait: p.Wait}
 			}
-			e.saveBuiltOn(ctx, d.ID, on)
+			var why *BuildWhy
+			if p.Why != nil {
+				why = &BuildWhy{List: p.List, Reason: p.Why.Reason, Looked: p.Why.Looked}
+			}
+			e.saveBuiltOn(ctx, d.ID, on, why)
 			return
 		}
 		mu.Lock()
@@ -263,14 +281,17 @@ func (t *pullTracker) gone(now time.Time) PullState {
 	return *st
 }
 
-func (e *Engine) saveBuiltOn(ctx context.Context, id string, on *BuiltOn) {
+// saveBuiltOn writes down where it is built, and why there unless that is nil.
+func (e *Engine) saveBuiltOn(ctx context.Context, id string, on *BuiltOn, why *BuildWhy) {
 	var d *domain.Deployment
 	err := e.st.Tx(ctx, func(tx store.Tx) (err error) {
 		if d, err = tx.GetDeployment(ctx, id); err != nil {
 			return err
 		}
 		snap := ReadSnapshot(d)
-		snap.BuiltOn = on
+		if snap.BuiltOn = on; why != nil {
+			snap.BuildWhy = why
+		}
 		if d.Snapshot, err = json.Marshal(&snap); err != nil {
 			return err
 		}

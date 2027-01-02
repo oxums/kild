@@ -368,11 +368,17 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 			inFlight()
 		case r.GetResources().GetCgroup() != "": // its daemon ends with it
 			b.remember(j.Tools, run, r.Cache.GetDropBefore())
+			if r.Cache.GetClear() {
+				b.clearAfter(j.Tools, run)
+			}
 			inFlight()
 		default:
 			go func() {
 				b.remember(j.Tools, run, r.Cache.GetDropBefore())
 				inFlight()
+				if r.Cache.GetClear() {
+					b.clearAfter(j.Tools, run)
+				}
 			}()
 		}
 	}()

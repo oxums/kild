@@ -58,6 +58,13 @@ type Snapshot struct {
 	Emulated     bool   `json:"emulated,omitempty"`
 	// BuiltOn is the machine its image is built on (build_nodes.go).
 	BuiltOn *BuiltOn `json:"builtOn,omitempty"`
+	// BuildWhy is how that one was picked, for its page alone: lists of
+	// deployments would carry every machine with each.
+	BuildWhy *BuildWhy `json:"buildWhy,omitempty"`
+	// BuildOn is the machine somebody chose for this one build (D495).
+	BuildOn *BuildOn `json:"buildOn,omitempty"`
+	// ClearCache: after the build, the machine deletes what only this service has in its build cache.
+	ClearCache bool `json:"clearCache,omitempty"`
 	// Foreign: its backend is a cluster with a network of its own (foreign.go).
 	Foreign bool `json:"foreign,omitempty"`
 	// Heaps are the variables with the size of a heap that its programs are told (memory_runtimes.go).

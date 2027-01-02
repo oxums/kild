@@ -272,7 +272,7 @@ export function createHttpApi(base = ""): KildApi {
       const p = (await sdk.getDeployment(id(depId))).data.pull;
       return p ? fromPullView(p) : null;
     },
-    redeploy: async (rid, noCache) => toDeployment((await sdk.redeployResource({ ...id(rid), query: { noCache } })).data),
+    redeploy: async (rid, noCache, on) => toDeployment((await sdk.redeployResource({ ...id(rid), query: { noCache, ...on } })).data),
     uploadSource: async (rid, archive, message) =>
       toDeployment(
         (

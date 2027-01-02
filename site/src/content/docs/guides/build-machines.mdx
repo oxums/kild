@@ -197,7 +197,7 @@ Sharing costs a little time at the end of a build, because the cache is uploaded
 
 A service shares only with itself: the same service, branch and processor, and what its default branch left. The code of a fork never writes into that cache. A service that [ignores the build cache](/guides/build-cache/) shares too, and after **Clear build cache** nothing from before is found again.
 
-What a machine puts into the shared cache is used by later builds of that service on other machines, the server too. It then also lies in the cache of those machines, where a build of another service with the very same steps finds it. So share only among machines that you trust with everything that is built on any of them.
+What a machine puts into the shared cache is used by later builds of that service on other machines, the server too. It then also lies in the cache of those machines, where a build of another service with the very same steps can find it. So share only among machines that you trust with everything that is built on any of them.
 
 If you remove a machine because you no longer trust it, clearing the services it built is not enough. Clear everything that could have something of it:
 

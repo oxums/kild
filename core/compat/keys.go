@@ -334,7 +334,7 @@ func (s *Service) save(ctx context.Context, changed []*Key, removed ...string) e
 	}
 	s.mu.Lock()
 	for _, k := range changed {
-		s.index(k)
+		s.index(k.clone()) // the caller goes on reading its own, and Used writes to this one
 	}
 	for _, id := range removed {
 		if k := s.keys[id]; k != nil {

@@ -193,6 +193,15 @@ export interface SettingValues {
   "ui.canvas.sparkline_smooth": boolean;
   "ui.canvas.sparkline_stroke": number;
   "ui.canvas.sparkline_window": number;
+  "ui.canvas.state_dots": boolean;
+  "ui.canvas.state_dots.fade": number;
+  "ui.canvas.state_dots.fade_delay": number;
+  "ui.canvas.state_dots.grow": number;
+  "ui.canvas.state_dots.hold": number;
+  "ui.canvas.state_dots.reach": number;
+  "ui.canvas.state_dots.swap": number;
+  "ui.canvas.state_dots.swap_delay": number;
+  "ui.canvas.state_dots.vary": number;
   "ui.canvas.unstack_within": number;
   "ui.canvas.viewport_delay": number;
   "ui.canvas.viewport_in_url": boolean;
@@ -316,6 +325,7 @@ export interface SettingValues {
   "ui.export.scale": number;
   "ui.export.theme": "current" | "dark" | "light" | "hc";
   "ui.feedback.copied_duration": number;
+  "ui.feedback.hint_close_delay": number;
   "ui.feedback.hold_confirm": number;
   "ui.feedback.order_wait": number;
   "ui.feedback.result_duration": number;
@@ -3553,6 +3563,152 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.canvas.state_dots",
+    "kind": "bool",
+    "default": true,
+    "title": "Dots show state changes",
+    "description": "When a service changes state, the dots of the grid around its card take the new colour for a moment. Off with reduced motion.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.canvas.state_dots.fade",
+    "kind": "duration",
+    "default": 300,
+    "title": "State dots: fade",
+    "description": "How long one dot takes to fade out.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 10,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.state_dots.fade_delay",
+    "kind": "duration",
+    "default": 1000,
+    "title": "State dots: fade apart",
+    "description": "The dots fade one by one, each starting at a random moment within this time.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 10000,
+    "step": 10,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.state_dots.grow",
+    "kind": "duration",
+    "default": 200,
+    "title": "State dots: spread",
+    "description": "How long the old colour takes to spread from the card to the dots.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 10,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.state_dots.hold",
+    "kind": "duration",
+    "default": 2000,
+    "title": "State dots: stay",
+    "description": "How long the dots keep the new colour once all have it.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 60000,
+    "step": 100,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.state_dots.reach",
+    "kind": "int",
+    "default": 60,
+    "title": "State dots: reach",
+    "description": "How far from the card dots take its colour. The closest ones always do.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 8,
+    "max": 400,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.state_dots.swap",
+    "kind": "duration",
+    "default": 100,
+    "title": "State dots: change",
+    "description": "How long one dot takes to change to the new colour.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 10,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.state_dots.swap_delay",
+    "kind": "duration",
+    "default": 500,
+    "title": "State dots: change apart",
+    "description": "The dots change one by one, each at a random moment within this time.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 10,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.state_dots.vary",
+    "kind": "float",
+    "default": 0.7,
+    "title": "State dots: uneven edge",
+    "description": "How much the reach differs from one direction to the next, in a new shape each time. 0 is the same all around.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 1,
+    "step": 0.05,
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.canvas.unstack_within",
     "kind": "int",
     "default": 12,
@@ -5316,6 +5472,23 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.feedback.hint_close_delay",
+    "kind": "duration",
+    "default": 300,
+    "title": "Setting tip stays",
+    "description": "How long the explanation behind a setting's name stays open after the pointer left, so that you can reach a link in it.",
+    "group": "ui.feedback",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 25,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.feedback.hold_confirm",
     "kind": "duration",
     "default": 1200,
@@ -5770,7 +5943,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "int",
     "default": 8080,
     "title": "Default target port",
-    "description": "Port a new TCP proxy or UDP port sends traffic to inside the service. Web domains go to the service's PORT unless they set their own target port.",
+    "description": "Port a new TCP or UDP port sends traffic to inside the service. Web domains go to the service's PORT unless they set their own target port.",
     "group": "ui.forms",
     "scopes": [
       "workspace",
@@ -5849,7 +6022,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "int",
     "default": 5,
     "title": "TCP/UDP ports per service",
-    "description": "Public TCP proxies and UDP ports together. A game server often needs a few (game, query, RCON, voice). Staging refuses more and says so (kild config set ui.forms.domains.max_tcp 10).",
+    "description": "Public TCP and UDP ports together. A game server often needs a few (game, query, RCON, voice). Staging refuses more and says so (kild config set ui.forms.domains.max_tcp 10).",
     "group": "ui.forms",
     "scopes": [
       "workspace",
@@ -5882,7 +6055,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "string",
     "default": "",
     "title": "TCP/UDP address host",
-    "description": "The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. Empty: automatic: tcp.\u003cdomain base\u003e (udp.\u003cdomain base\u003e); for a .localhost base (only browsers resolve those; games, database clients and Windows don't), the host of server.public_url when it isn't localhost, else localhost (the dashboard shows the address you opened it at). Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20). A name behind Cloudflare's proxy (the orange cloud) or a tunnel does not work: those carry websites only.",
+    "description": "The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP and UDP ports, as in host:port. Empty: automatic: tcp.\u003cdomain base\u003e (udp.\u003cdomain base\u003e); for a .localhost base (only browsers resolve those; games, database clients and Windows don't), the host of server.public_url when it isn't localhost, else localhost (the dashboard shows the address you opened it at). Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20). A name behind Cloudflare's proxy (the orange cloud) or a tunnel does not work: those carry websites only.",
     "group": "ui.forms",
     "scopes": [
       "workspace",

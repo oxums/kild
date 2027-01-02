@@ -52,7 +52,7 @@ The components built into the `kild` binary, generated from each component's own
 | [`f/source`](/reference/components/f-source/) | function | Builds a function from its files (Node, Bun, Python, Go, Rust, PHP, Ruby, Java or .NET) and runs it on the container backend, scaled to zero when idle. |
 | [`f/wasm`](/reference/components/f-wasm/) | function | Runs WebAssembly components that answer HTTP (WASI 0.2): Rust, Go, JavaScript, Python and more. A fresh sandboxed instance per call (or a warm one, where a function asks for it), one runner process per server. |
 | [`f/workerd`](/reference/components/f-workerd/) | function | Runs Workers-compatible functions on workerd, the open-source Cloudflare Workers runtime. One workerd process per function. |
-| [`n/caddy`](/reference/components/n-caddy/) | ingress | The built-in router: HTTPS with automatic certificates, TCP proxies, custom-domain checks and access logs. Also binds the public ports (n/regular). |
+| [`n/caddy`](/reference/components/n-caddy/) | ingress | The built-in router: HTTPS with automatic certificates, TCP ports, custom-domain checks and access logs. Also binds the public ports (n/regular). |
 | [`n/cf`](/reference/components/n-cf/) | ingress | Publishes services through a Cloudflare Tunnel: reachable from the internet with no open port on this host. |
 | [`n/envoy`](/reference/components/n-envoy/) | ingress | Kild's routes, rules and certificates served by Envoy, from templates you can edit. |
 | [`n/fake`](/reference/components/n-fake/) | ingress | Pretends to route traffic and issue certificates, with live access logs. For dev mode, UI work and tests. |

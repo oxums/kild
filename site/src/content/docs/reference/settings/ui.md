@@ -3226,6 +3226,138 @@ How much history the node sparklines show.
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_SPARKLINE_WINDOW` |
 
+### `ui.canvas.state_dots`
+
+**Dots show state changes** · _visible to the dashboard_
+
+When a service changes state, the dots of the grid around its card take the new colour for a moment. Off with reduced motion.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_STATE_DOTS` |
+
+### `ui.canvas.state_dots.fade`
+
+**State dots: fade** · _advanced, visible to the dashboard_
+
+How long one dot takes to fade out.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_STATE_DOTS_FADE` |
+
+### `ui.canvas.state_dots.fade_delay`
+
+**State dots: fade apart** · _advanced, visible to the dashboard_
+
+The dots fade one by one, each starting at a random moment within this time.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 0 – 10000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_STATE_DOTS_FADE_DELAY` |
+
+### `ui.canvas.state_dots.grow`
+
+**State dots: spread** · _advanced, visible to the dashboard_
+
+How long the old colour takes to spread from the card to the dots.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `200` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_STATE_DOTS_GROW` |
+
+### `ui.canvas.state_dots.hold`
+
+**State dots: stay** · _advanced, visible to the dashboard_
+
+How long the dots keep the new colour once all have it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_STATE_DOTS_HOLD` |
+
+### `ui.canvas.state_dots.reach`
+
+**State dots: reach** · _advanced, visible to the dashboard_
+
+How far from the card dots take its colour. The closest ones always do.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `60` |
+| Unit | px |
+| Range | 8 – 400 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_STATE_DOTS_REACH` |
+
+### `ui.canvas.state_dots.swap`
+
+**State dots: change** · _advanced, visible to the dashboard_
+
+How long one dot takes to change to the new colour.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `100` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_STATE_DOTS_SWAP` |
+
+### `ui.canvas.state_dots.swap_delay`
+
+**State dots: change apart** · _advanced, visible to the dashboard_
+
+The dots change one by one, each at a random moment within this time.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `500` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_STATE_DOTS_SWAP_DELAY` |
+
+### `ui.canvas.state_dots.vary`
+
+**State dots: uneven edge** · _advanced, visible to the dashboard_
+
+How much the reach differs from one direction to the next, in a new shape each time. 0 is the same all around.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0.7` |
+| Range | 0 – 1 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_STATE_DOTS_VARY` |
+
 ### `ui.canvas.unstack_within`
 
 **Unstack cards** · _advanced, visible to the dashboard_
@@ -4849,6 +4981,21 @@ How long a copy button shows its check mark.
 | Scopes | instance, user |
 | Environment | `KILD_UI_FEEDBACK_COPIED_DURATION` |
 
+### `ui.feedback.hint_close_delay`
+
+**Setting tip stays** · _advanced, visible to the dashboard_
+
+How long the explanation behind a setting's name stays open after the pointer left, so that you can reach a link in it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FEEDBACK_HINT_CLOSE_DELAY` |
+
 ### `ui.feedback.hold_confirm`
 
 **Hold to confirm** · _visible to the dashboard_
@@ -5258,7 +5405,7 @@ How long typing in a domain field must pause before the dashboard asks the serve
 
 **Default target port** · _visible to the dashboard_
 
-Port a new TCP proxy or UDP port sends traffic to inside the service. Web domains go to the service's PORT unless they set their own target port.
+Port a new TCP or UDP port sends traffic to inside the service. Web domains go to the service's PORT unless they set their own target port.
 
 | | |
 |---|---|
@@ -5327,7 +5474,7 @@ Counted in Domains per service too. Several domains may point at the same port.
 
 **TCP/UDP ports per service** · _visible to the dashboard_
 
-Public TCP proxies and UDP ports together. A game server often needs a few (game, query, RCON, voice). Staging refuses more and says so (kild config set ui.forms.domains.max_tcp 10).
+Public TCP and UDP ports together. A game server often needs a few (game, query, RCON, voice). Staging refuses more and says so (kild config set ui.forms.domains.max_tcp 10).
 
 | | |
 |---|---|
@@ -5355,7 +5502,7 @@ Random characters after the service name in a generated domain.
 
 **TCP/UDP address host** · _visible to the dashboard_
 
-The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. Empty: automatic: tcp.&lt;domain base> (udp.&lt;domain base>); for a .localhost base (only browsers resolve those; games, database clients and Windows don't), the host of server.public_url when it isn't localhost, else localhost (the dashboard shows the address you opened it at). Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20). A name behind Cloudflare's proxy (the orange cloud) or a tunnel does not work: those carry websites only.
+The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP and UDP ports, as in host:port. Empty: automatic: tcp.&lt;domain base> (udp.&lt;domain base>); for a .localhost base (only browsers resolve those; games, database clients and Windows don't), the host of server.public_url when it isn't localhost, else localhost (the dashboard shows the address you opened it at). Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20). A name behind Cloudflare's proxy (the orange cloud) or a tunnel does not work: those carry websites only.
 
 | | |
 |---|---|

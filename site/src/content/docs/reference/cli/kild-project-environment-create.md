@@ -11,7 +11,7 @@ Add an environment (empty, or a copy with --from)
 
 Adds an empty environment to the project (the attached one, or --project). With
 --from it copies that environment's services, settings, variables and wiring: sealed
-values, custom domains, TCP proxies and data are not copied. The copy is applied and
+values, custom domains, TCP ports and data are not copied. The copy is applied and
 deployed at once; --no-deploy applies without starting it, --stage only stages it.
 
 ## Usage

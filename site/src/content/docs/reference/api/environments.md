@@ -541,7 +541,7 @@ POST /v1/environments/{id}/duplicate
 
 Operation id `duplicate-environment` · token or session
 
-Creates a new environment with a copy of this one's resources (new resource ids, same names, canvas positions and settings). Sealed values, custom domains and TCP proxies are not copied; generated domains get the new environment's name as a suffix; volumes and databases start empty. notes lists each of these. Needs read rights here and create rights on the project (deploy rights for mode deploy).
+Creates a new environment with a copy of this one's resources (new resource ids, same names, canvas positions and settings). Sealed values, custom domains and TCP ports are not copied; generated domains get the new environment's name as a suffix; volumes and databases start empty. notes lists each of these. Needs read rights here and create rights on the project (deploy rights for mode deploy).
 
 ### Parameters
 
@@ -571,7 +571,7 @@ Creates a new environment with a copy of this one's resources (new resource ids,
 | `changeset` | `ChangesetView` |  | mode staged: your draft in the new environment, holding the copy. |
 | `deployments` | `DeploymentView[]` | yes |  |
 | `environment` | `Environment` | yes |  |
-| `notes` | `Note[]` | yes | What was not copied as-is (sealed values, custom domains, TCP proxies, data) and what to do about it. |
+| `notes` | `Note[]` | yes | What was not copied as-is (sealed values, custom domains, TCP ports, data) and what to do about it. |
 | `revision` | `integer (int64)` |  | mode apply or deploy: the revision holding the copy. |
 
 ## Environment timeline

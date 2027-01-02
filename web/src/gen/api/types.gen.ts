@@ -6790,7 +6790,7 @@ export type DuplicateResult = {
     deployments: Array<DeploymentView> | null;
     environment: Environment;
     /**
-     * What was not copied as-is (sealed values, custom domains, TCP proxies, data) and what to do about it.
+     * What was not copied as-is (sealed values, custom domains, TCP ports, data) and what to do about it.
      */
     notes: Array<Note> | null;
     /**
@@ -24922,7 +24922,7 @@ export type TemplateSecretFinding = {
 
 export type TemplateServiceInfo = {
     /**
-     * Public domains and TCP proxies it gets when added.
+     * Public domains and TCP ports it gets when added.
      */
     domains?: Array<TemplateDomainSpec> | null;
     icon?: Icon;

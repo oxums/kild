@@ -4844,7 +4844,7 @@ export const putDocument = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Duplicate an environment
  *
- * Creates a new environment with a copy of this one's resources (new resource ids, same names, canvas positions and settings). Sealed values, custom domains and TCP proxies are not copied; generated domains get the new environment's name as a suffix; volumes and databases start empty. notes lists each of these. Needs read rights here and create rights on the project (deploy rights for mode deploy).
+ * Creates a new environment with a copy of this one's resources (new resource ids, same names, canvas positions and settings). Sealed values, custom domains and TCP ports are not copied; generated domains get the new environment's name as a suffix; volumes and databases start empty. notes lists each of these. Needs read rights here and create rights on the project (deploy rights for mode deploy).
  */
 export const duplicateEnvironment = <ThrowOnError extends boolean = false>(options: Options<DuplicateEnvironmentData, ThrowOnError>): RequestResult<DuplicateEnvironmentResponses, DuplicateEnvironmentErrors, ThrowOnError> => (options.client ?? client).post<DuplicateEnvironmentResponses, DuplicateEnvironmentErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

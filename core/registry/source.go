@@ -44,6 +44,9 @@ var (
 	setSourceWait = config.NewDuration("registry.sources.wait", 45*time.Second,
 		config.Desc("Wait for base layers", "With Smart layer transfer, how long a build on a node waits for the server to get a layer of its base image from the registry it is from. After that the node sends the layer. A proxy in front of Kild that ends quiet requests sooner needs less."),
 		config.UnitOf("ms"), config.Range(0, 600_000), config.IsAdvanced())
+	setSourceMin = config.NewInt("registry.sources.min_size", 16<<10,
+		config.Desc("Smallest base layer to get from its registry", "With Smart layer transfer, smaller layers are sent: asking another registry for so little takes longer. Many images share such layers, an empty one above all."),
+		config.UnitOf("bytes"), config.Range(1, 1<<30), config.IsAdvanced())
 	// SetSourceNodeWait is how long a node waits for a registry before it asks this server.
 	SetSourceNodeWait = config.NewDuration("registry.sources.node_wait", 10*time.Second,
 		config.Desc("Wait for a registry on a node", "With Smart layer transfer, a node that starts an image gets the layers of its base image from the registry they are from. When nothing arrives for this long, it gets them from the server."),
@@ -117,8 +120,9 @@ func (r *Registry) baseOf(ctx context.Context, ref, arch string) (repo string, l
 			return "", nil, err
 		}
 	}
+	least := int64(setSourceMin.Get(r.cfg, config.Instance))
 	for _, l := range m.Layers[:min(len(m.Layers), grantLayers)] {
-		if _, err := parseDigest(l.Digest); err == nil && l.Size > 0 && len(l.URLs) == 0 {
+		if _, err := parseDigest(l.Digest); err == nil && l.Size >= least && len(l.URLs) == 0 {
 			layers = append(layers, l.descriptor)
 		}
 	}

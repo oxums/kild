@@ -480,6 +480,7 @@ Builds on nodes, in **Settings** under **Builders**, for the whole instance:
 | `build.smart_layer_transfer` | on | [Smart layer transfer](#smart-layer-transfer). Also for one workspace, project or environment |
 | `registry.sources.wait` | 45 seconds | With it, how long a build waits for the server to get a base layer from its registry. Then the node sends it |
 | `registry.sources.node_wait` | 10 seconds | With it, how long a node waits for a registry before it gets the layer from the server |
+| `registry.sources.min_size` | 16 KiB | With it, smaller layers are sent. Asking another registry for them takes longer |
 | `registry.sources.retry_after` | 10 minutes | With it, how long a registry that did not answer is left alone |
 | `build.nodes.log_max` | 64 MiB | The longest build log that is kept from a node |
 | `build.nodes.wait` | 10 minutes | How long a build waits for a machine that is away or short of memory |

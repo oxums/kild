@@ -269,6 +269,21 @@ export async function deleteSizeGroup(envId: ID, groupId: ID) {
   void refreshEnv(envId);
 }
 
+/** What was never deployed has no delete to stage and so no Undo: it goes at once. Asks before that; true when everything is deployed. */
+async function confirmNew(envId: ID, ids: ID[], what: string): Promise<boolean> {
+  const staged = new Set(view(envId)?.changeset?.changes.filter((c) => c.op === "create").map((c) => c.resourceId));
+  const fresh = ids.filter((id) => staged.has(id));
+  if (!fresh.length) return true;
+  const one = fresh.length === 1;
+  const name = (id: ID) => resourceOf(envId, id)?.name ?? volumeOf(envId, id)?.volume.name ?? id;
+  return confirm({
+    title: ids.length === 1 ? `Delete ${name(ids[0]!)}?` : `Delete ${ids.length} ${what}s?`,
+    body: `${ids.length === 1 ? "It was" : one ? `${name(fresh[0]!)} was` : fresh.length === ids.length ? "They were" : `${fresh.length} of them were`} never deployed, so ${one ? "it goes" : "they go"} at once, with every setting. This can't be undone.`,
+    confirmLabel: ids.length === 1 ? `Delete ${what}` : `Delete ${what}s`,
+    danger: true,
+  });
+}
+
 /**
  * Delete a volume (staged), with Undo, like services: nothing is erased until Deploy, which asks
  * for the typed confirmation (panel/ops applyOrConfirm). Detaches it first, in the same draft.
@@ -277,6 +292,7 @@ export async function deleteVolume(envId: ID, volumeId: ID) {
   const cur = volumeOf(envId, volumeId);
   if (!cur) return;
   const { volume, owner } = cur;
+  if (!(await confirmNew(envId, [volumeId], "volume"))) return;
   let cs: Changeset;
   try {
     cs = await staged(envId, `Couldn't delete ${volume.name}`, () => api.stageDelete(envId, volumeId), (v) => ({
@@ -287,17 +303,20 @@ export async function deleteVolume(envId: ID, volumeId: ID) {
     return;
   }
   const changeIds = cs.changes.filter((c) => c.op === "delete" && c.resourceId === volumeId).map((c) => c.id);
+  if (!changeIds.length) {
+    void queryClient.invalidateQueries({ queryKey: qk.env(envId) });
+    toast({ title: `${volume.name} removed`, description: "It was never deployed, so it is gone at once." });
+    return;
+  }
   toast({
     title: `${volume.name} will be deleted`,
     description: `${owner ? `Detached from ${owner.name}. ` : ""}Its data is erased when you deploy.`,
-    undo: changeIds.length
-      ? async () => {
-          let back: Changeset | null = null;
-          for (const c of changeIds) back = await api.discardChange(envId, c);
-          setChangeset(envId, back);
-          void queryClient.invalidateQueries({ queryKey: qk.env(envId) });
-        }
-      : undefined,
+    undo: async () => {
+      let back: Changeset | null = null;
+      for (const c of changeIds) back = await api.discardChange(envId, c);
+      setChangeset(envId, back);
+      void queryClient.invalidateQueries({ queryKey: qk.env(envId) });
+    },
   });
 }
 
@@ -309,7 +328,7 @@ export async function createVolume(envId: ID, o: { name: string; sizeBytes: numb
 }
 
 /**
- * Stage deleting resources, with Undo. No confirmation here: nothing is lost
+ * Stage deleting resources, with Undo. No confirmation for what is deployed: nothing is lost
  * until Deploy, which asks for the typed confirmation (panel/ops applyOrConfirm).
  * When others wait for one of them (dependsOn), asks first whether to drop that
  * dependency too (else the deploy would fail); Undo restores both.
@@ -320,7 +339,7 @@ export async function remove(envId: ID, ids: ID[]) {
   const one = ids.length === 1;
   const resources = view(envId)?.resources ?? [];
   const dependents = dependentsOf(resources, ids);
-  if (dependents.length && !(await confirmDependents(list, dependents))) return;
+  if (dependents.length ? !(await confirmDependents(list, dependents)) : !(await confirmNew(envId, ids, "service"))) return;
   if (!(await confirmQueueDeletes(resources, ids))) return; // a queue says what it holds and how long it is kept
   if (!(await confirmKVDeletes(resources, ids))) return; // so does a key-value store
   let last: Changeset | null = null;

@@ -94,14 +94,19 @@ func (e *Engine) warmth(project, service, arch string) map[string]float64 {
 	return out
 }
 
+// picks says whether a build has a choice of machines. Where somebody chose another one than
+// the server, it has: it is not built here because that one is gone.
+func (e *Engine) picks(on string) bool {
+	return e.builders.Offers() || e.builders != nil && on != "" && on != placement.Server
+}
+
 // choose has a build done by the machine that is right for it. With one machine,
 // and for builders that build somewhere else, everything is as without it.
 func (e *Engine) choose(ctx context.Context, in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, run func(builderv1connect.BuilderServiceClient) error, unknown error) error {
 	here := func() error {
 		return e.isolate(ctx, in, builder, b, req, func() error { return run(b) }, unknown)
 	}
-	// Where somebody chose another machine it is not built here because that one is gone.
-	offers, from := e.builders.Offers() || e.builders != nil && in.On != "" && in.On != placement.Server, time.Now()
+	offers, from := e.picks(in.On), time.Now()
 	if !offers && e.memoryShort("") == "" {
 		return here()
 	}

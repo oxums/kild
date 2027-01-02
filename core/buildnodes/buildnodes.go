@@ -153,7 +153,8 @@ type Job struct {
 	Node   func(builderv1connect.BuilderServiceClient) error
 
 	src   *source
-	slots int // builds at once of the server's own builder
+	slots int  // builds at once of the server's own builder
+	asked bool // only asked about (Each): then a wait in the server's own builder is one too
 }
 
 // arch is the processor its image is for.
@@ -335,7 +336,7 @@ func (m *Manager) Each(ctx context.Context, j *Job) map[string]Choice {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := map[string]Choice{}
-	j.On, j.Anyway = placement.Server, true
+	j.On, j.Anyway, j.asked = placement.Server, true, true
 	for _, x := range m.machines(j, false) {
 		j.On = x.ID
 		out[x.ID] = m.decide(j, nil, false)
@@ -366,7 +367,7 @@ func (m *Manager) by(l BuildList, j *Job, tried map[string]string, late bool) Ch
 		}
 	}
 	machines := m.machines(j, late)
-	if r.List.Made() { // the one everybody starts with leaves the server's queue to its builder
+	if r.List.Made() || j.asked { // the one everybody starts with leaves the server's queue to its builder
 		server := &machines[0]
 		server.AtOnce = j.slots
 		if m.o.Server != nil {

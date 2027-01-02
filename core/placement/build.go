@@ -69,9 +69,6 @@ func DecideBuild(r BuildRequest, machines []BuildMachine) BuildChoice {
 	var fits []*BuildMachine
 	for i := range machines {
 		m := &machines[i]
-		if r.On != "" && m.ID != r.On {
-			continue
-		}
 		why, soon := r.against(m)
 		c.Why.Looked = append(c.Why.Looked, Look{Node: m.ID, Name: cmp.Or(m.Name, m.ID), OK: why == "", Reason: why})
 		if c.Soon = c.Soon || soon; why == "" {
@@ -82,8 +79,8 @@ func DecideBuild(r BuildRequest, machines []BuildMachine) BuildChoice {
 		c.Why.Reason = "No machine can build it. " + reasons(c.Why.Looked)
 		if r.On != "" {
 			c.Why.Reason = "The machine that was chosen for this build is gone"
-			if i := slices.IndexFunc(c.Why.Looked, func(l Look) bool { return l.Node == r.On }); i >= 0 {
-				c.Why.Reason = c.Why.Looked[i].Name + " was chosen for this build. " + c.Why.Looked[i].Reason
+			if i := slices.IndexFunc(machines, func(m BuildMachine) bool { return m.ID == r.On }); i >= 0 {
+				c.Why.Reason = machines[i].start() + " was chosen for this build. " + c.Why.Looked[i].Reason
 			}
 		}
 		return c
@@ -132,11 +129,13 @@ func builds(n int) string {
 func (r *BuildRequest) against(m *BuildMachine) (why string, soon bool) {
 	tried, was := r.Tried[m.ID]
 	// It is waited for anyway, and its builds are what its memory went to: no reason for a fallback.
-	full := busy(m) && r.List.Made()
+	full := busy(m) && (r.On != "" || r.List.Made())
 	switch {
+	case r.On != "" && m.ID != r.On:
+		return "Another machine was chosen for this build", false
 	case was:
 		return "It was tried: " + lowerFirst(tried), false
-	case r.On == "" && !r.List.inPool(m.ID) && !slices.Contains(r.List.Fallbacks, m.ID):
+	case !r.List.inPool(m.ID) && !slices.Contains(r.List.Fallbacks, m.ID):
 		return "It is not in the build list " + r.List.Name, false
 	case m.Out != "" && (!m.Short || !full):
 		return m.Out, m.Soon

@@ -728,7 +728,11 @@ func unreachable(up Upstream, err error) error {
 	} else if errors.Is(err, http.ErrSchemeMismatch) {
 		hint = "it speaks plain HTTP: add it to registry.mirror.upstreams with its http:// url and use that entry's name in the reference"
 	}
-	e := errf(502, "UNAVAILABLE", "cannot reach the upstream %s at %s: %v; %s", up.Name, up.URL, err, hint)
+	said := err
+	if u := (*url.Error)(nil); errors.As(err, &u) { // its address may be the one of a redirect, which is signed
+		said = u.Err
+	}
+	e := errf(502, "UNAVAILABLE", "cannot reach the upstream %s at %s: %v; %s", up.Name, up.URL, said, hint)
 	e.cause = err
 	return e
 }

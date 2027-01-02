@@ -155,6 +155,9 @@ type Place struct {
 	// Sent of the Size bytes that are known of have come back from another machine. Done: all have.
 	Sent, Size int64
 	Done       bool
+	// With Done: bytes that were not sent, and the registries they came from.
+	Saved     int64
+	SavedFrom string
 	// With Node: the build list that picked it, "" when somebody did, and why.
 	List string
 	Why  *placement.Why

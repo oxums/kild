@@ -92,13 +92,13 @@ func (s *Server) publishSandboxPull(envID string, p deploy.PullState) {
 
 func livePull(p deploy.PullState) *livev1.ImagePull {
 	out := &livev1.ImagePull{DeploymentId: p.DeploymentID, ResourceId: p.ResourceID, Image: p.Image, Phase: p.Phase,
-		DoneBytes: p.DoneBytes, TotalBytes: p.TotalBytes, LayersUnknown: uint32(max(p.LayersUnknown, 0)), BytesPerSec: p.BytesPerSec, EtaMs: p.EtaMs, //nolint:gosec // a layer count
+		DoneBytes: p.DoneBytes, TotalBytes: p.TotalBytes, SavedBytes: p.SavedBytes, SavedFrom: p.SavedFrom, LayersUnknown: uint32(max(p.LayersUnknown, 0)), BytesPerSec: p.BytesPerSec, EtaMs: p.EtaMs, //nolint:gosec // a layer count
 		StartedAtMs: p.StartedAt.UnixMilli(), Cached: p.Cached, Error: p.Error, Reason: p.Reason, To: p.To}
 	if p.FinishedAt != nil {
 		out.FinishedAtMs = p.FinishedAt.UnixMilli()
 	}
 	for _, l := range p.Layers {
-		out.Layers = append(out.Layers, &livev1.PullLayer{Id: l.ID, Status: l.Status, Current: l.Current, Total: l.Total})
+		out.Layers = append(out.Layers, &livev1.PullLayer{Id: l.ID, Status: l.Status, Current: l.Current, Total: l.Total, From: l.From})
 	}
 	return out
 }

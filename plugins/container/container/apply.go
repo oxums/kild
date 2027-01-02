@@ -42,9 +42,10 @@ type op struct {
 	state     containerv1.WorkloadState
 	message   string
 	createdMs int64
-	auth      *image.Auth // for the pull, in memory only
-	lostAuth  bool        // it had one when the agent stopped in the middle of it
-	gpu       *gpu.Given  // what it got (gpu.go); nil: no GPU
+	auth      *image.Auth    // for the pull, in memory only
+	from      *image.Sources // where else layers of it are, in memory only
+	lostAuth  bool           // it had one when the agent stopped in the middle of it
+	gpu       *gpu.Given     // what it got (gpu.go); nil: no GPU
 	cancel    context.CancelFunc
 	done      chan struct{}
 }
@@ -111,16 +112,16 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 			return connect.NewResponse(&containerv1.ApplyResponse{Workload: w}), nil // idempotent
 		}
 	}
-	o := b.startOp(handle, proto.Clone(spec).(*containerv1.WorkloadSpec), hash, time.Now().UnixMilli(), authOf(req.Msg.ImageAuth), false)
+	o := b.startOp(handle, proto.Clone(spec).(*containerv1.WorkloadSpec), hash, time.Now().UnixMilli(), authOf(req.Msg.ImageAuth), sourcesOf(req.Msg.ImageSources), false)
 	b.mu.Lock()
 	w := o.workload()
 	b.mu.Unlock()
 	return connect.NewResponse(&containerv1.ApplyResponse{Workload: w}), nil
 }
 
-func (b *backend) startOp(handle string, spec *containerv1.WorkloadSpec, hash string, created int64, auth *image.Auth, lostAuth bool) *op {
+func (b *backend) startOp(handle string, spec *containerv1.WorkloadSpec, hash string, created int64, auth *image.Auth, from *image.Sources, lostAuth bool) *op {
 	ctx, cancel := context.WithCancel(b.ctx)
-	o := &op{handle: handle, spec: spec, hash: hash, state: containerv1.WorkloadState_WORKLOAD_STATE_PENDING, createdMs: created, auth: auth, lostAuth: lostAuth, cancel: cancel, done: make(chan struct{})}
+	o := &op{handle: handle, spec: spec, hash: hash, state: containerv1.WorkloadState_WORKLOAD_STATE_PENDING, createdMs: created, auth: auth, from: from, lostAuth: lostAuth, cancel: cancel, done: make(chan struct{})}
 	b.mu.Lock()
 	b.ops[handle] = o
 	b.mu.Unlock()
@@ -135,6 +136,20 @@ func authOf(a *containerv1.ImageAuth) *image.Auth {
 		return nil
 	}
 	return &image.Auth{Host: a.Server, Username: a.Username, Password: a.Password}
+}
+
+// sourcesOf is where else layers of the image are (Smart layer transfer); nil: nowhere.
+func sourcesOf(s *containerv1.ImageSources) *image.Sources {
+	out := &image.Sources{Layers: map[string]string{}, Wait: time.Duration(s.GetWaitMs()) * time.Millisecond, Retry: time.Duration(s.GetRetryAfterMs()) * time.Millisecond}
+	for _, f := range s.GetFrom() {
+		for _, l := range f.Layers {
+			out.Layers[l] = f.Repository
+		}
+	}
+	if len(out.Layers) == 0 {
+		return nil
+	}
+	return out
 }
 
 func (b *backend) setOp(o *op, st containerv1.WorkloadState, msg string) {
@@ -214,7 +229,7 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	start := time.Now()
 	b.setPull(o.handle, &containerv1.ImagePull{Ref: ref, Phase: "resolving", StartedAtMs: start.UnixMilli()}, true)
 	pull := func() (containerd.Image, error) {
-		return imgs.Ensure(ctx, ref, ociArch(o.spec.Architecture), o.auth, func(p image.Progress) { b.setPull(o.handle, pullOf(ref, start, p), false) })
+		return imgs.EnsureFrom(ctx, ref, ociArch(o.spec.Architecture), o.auth, o.from, func(p image.Progress) { b.setPull(o.handle, pullOf(ref, start, p), false) })
 	}
 	img, err := pull()
 	if err != nil && pinned && orCold && ctx.Err() == nil {
@@ -738,7 +753,7 @@ func (b *backend) resumeApplies(ctx context.Context) {
 			}
 		}
 		b.env.Logger.Info("resuming apply", "handle", handle)
-		b.startOp(handle, spec, specHash(spec), p.CreatedMs, nil, p.Login)
+		b.startOp(handle, spec, specHash(spec), p.CreatedMs, nil, nil, p.Login) // the image's own registry has every layer
 	}
 }
 

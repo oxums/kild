@@ -19,6 +19,7 @@ import (
 	"github.com/oxums/kild/core/audit"
 	"github.com/oxums/kild/core/authz"
 	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/buildnodes"
 	"github.com/oxums/kild/core/config"
 	"github.com/oxums/kild/core/deploy"
 	"github.com/oxums/kild/core/domain"
@@ -28,6 +29,7 @@ import (
 	"github.com/oxums/kild/core/nodes"
 	"github.com/oxums/kild/core/notify"
 	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/registry"
 	"github.com/oxums/kild/core/store"
 	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
 	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
@@ -50,7 +52,26 @@ func init() {
 
 // newFleet connects the engine to the machines.
 func (s *Server) newFleet() *deploy.Fleet {
-	return &deploy.Fleet{Book: placement.NewBook(s.st), Machines: &fleetMachines{s: s, seen: map[string]nodeRuns{}}, Config: s.cfg, Staged: s.stagedOn}
+	return &deploy.Fleet{Book: placement.NewBook(s.st), Machines: &fleetMachines{s: s, seen: map[string]nodeRuns{}}, Config: s.cfg, Staged: s.stagedOn, Sources: s.imageSources}
+}
+
+// imageSources is where a node gets the layers of a base image (Smart layer
+// transfer, D506). Whatever is not known here, it gets from this server.
+func (s *Server) imageSources(ctx context.Context, ref string, labels map[string]string) *containerv1.ImageSources {
+	img, own := registry.Own(s.cfg, ref)
+	project := labels[deploy.LabelProject]
+	if !own || s.cache.reg == nil || project == "" {
+		return nil
+	}
+	pr, err := s.st.GetProject(ctx, project)
+	if err != nil || !buildnodes.SetSmart.Get(s.cfg, append(s.chainProject(pr), config.Ref{Scope: config.ScopeEnvironment, ID: labels[deploy.LabelEnvironment]})) {
+		return nil
+	}
+	out := &containerv1.ImageSources{WaitMs: registry.SetSourceNodeWait.Get(s.cfg, config.Instance).Milliseconds(), RetryAfterMs: registry.SetSourceRetry.Get(s.cfg, config.Instance).Milliseconds()}
+	for _, from := range s.cache.reg.Sources(img) {
+		out.From = append(out.From, &containerv1.ImageSource{Repository: from.Repository, Layers: from.Layers})
+	}
+	return out
 }
 
 type nodeRuns struct {

@@ -79,6 +79,9 @@ var (
 	// SetBases counts for the code of a fork too, wherever it is built.
 	SetBases = config.NewInt("build.nodes.base_images_max", 20, group, config.IsAdvanced(), config.Range(0, 1000),
 		config.Desc("Base images to ask about after a build", "How many base images of one build the server looks up at their registries, so that it can say when there is a newer one. It counts where the list could be made up: for a build on a node, and for the code of a fork. The rest is left out."))
+	// SetSmart counts on both ways of an image: to the server, and from there to where it runs.
+	SetSmart = config.NewBool("build.smart_layer_transfer", true, group, config.ClientVisible(), config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment),
+		config.Desc("Smart layer transfer", "Machines send each other only the layers that were built. The layers of a public base image, such as alpine:latest, come from the registry they are from. The server keeps a copy of every layer, so an image works also when its base is gone there. Where that registry cannot be reached, the layers are sent."))
 	setRefusals = config.NewInt("build.nodes.audit_refusals", 20, group, config.IsAdvanced(), config.Range(1, 10_000),
 		config.Desc("Refused requests in the audit log", "How many requests per hour that a node had no right to are written into the audit log. The rest is only counted in the server's log."))
 )

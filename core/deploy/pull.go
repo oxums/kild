@@ -3,6 +3,7 @@ package deploy
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -56,6 +57,8 @@ type PullState struct {
 	Phase         string      `json:"phase" enum:"resolving,downloading,extracting,done,failed"`
 	DoneBytes     uint64      `json:"doneBytes" doc:"Bytes downloaded, over the layers that were not already on the server."`
 	TotalBytes    uint64      `json:"totalBytes" doc:"Sum of the known layer sizes (compressed)."`
+	SavedBytes    uint64      `json:"savedBytes,omitempty" doc:"Smart layer transfer: how many of totalBytes came from the registry of the base image, and not from another machine."`
+	SavedFrom     string      `json:"savedFrom,omitempty" doc:"The registry they came from: docker.io. More than one are joined with and."`
 	LayersUnknown int         `json:"layersUnknown" doc:"Layers whose size is not known yet: while above 0, totalBytes is a lower bound."`
 	BytesPerSec   float64     `json:"bytesPerSec" doc:"Download speed, a moving average (deploy.pull.speed_window). 0 outside the downloading phase."`
 	EtaMs         int64       `json:"etaMs" doc:"Download time left in milliseconds; -1 while unknown (sizes still unknown, no speed yet, or not downloading)."`
@@ -73,6 +76,7 @@ type PullLayer struct {
 	Status  string `json:"status" enum:"waiting,downloading,verifying,downloaded,extracting,done,exists"`
 	Current uint64 `json:"current" doc:"Bytes downloaded; while extracting, bytes extracted."`
 	Total   uint64 `json:"total" doc:"Compressed size; 0 while unknown."`
+	From    string `json:"from,omitempty" doc:"The registry it came from, when that is not the image's own (Smart layer transfer)."`
 }
 
 // pullTracker folds the reports of one deployment's pull over time.
@@ -148,7 +152,7 @@ func (t *pullTracker) observe(now time.Time, window time.Duration, ps []*contain
 				order = append(order, l.Id)
 			}
 			if cur.Status == "" || layerRank[l.Status] > layerRank[cur.Status] || l.Status == cur.Status && l.Current > cur.Current {
-				cur.Status, cur.Current = l.Status, l.Current
+				cur.Status, cur.Current, cur.From = l.Status, l.Current, l.From
 			}
 			cur.Total = max(cur.Total, l.Total)
 		}
@@ -175,7 +179,8 @@ func (t *pullTracker) observe(now time.Time, window time.Duration, ps []*contain
 		st.Reason = pullReason(errMsg)
 	}
 	st.Layers = make([]PullLayer, 0, len(order))
-	st.DoneBytes, st.TotalBytes, st.LayersUnknown = 0, 0, 0
+	st.DoneBytes, st.TotalBytes, st.LayersUnknown, st.SavedBytes, st.SavedFrom = 0, 0, 0, 0, ""
+	var from []string
 	for _, id := range order {
 		l := *byID[id]
 		st.Layers = append(st.Layers, l)
@@ -186,12 +191,20 @@ func (t *pullTracker) observe(now time.Time, window time.Duration, ps []*contain
 			st.LayersUnknown++
 		}
 		st.TotalBytes += l.Total
+		if l.From != "" {
+			st.SavedBytes += l.Total
+			if !slices.Contains(from, l.From) {
+				from = append(from, l.From)
+			}
+		}
 		if layerRank[l.Status] >= layerRank["verifying"] {
 			st.DoneBytes += l.Total // downloaded; Current counts extraction from here on
 		} else {
 			st.DoneBytes += l.Current
 		}
 	}
+	slices.Sort(from)
+	st.SavedFrom = strings.Join(from, " and ")
 	st.TotalBytes = max(st.TotalBytes, st.DoneBytes)
 	t.sample(now, window)
 	return was, phase

@@ -114,7 +114,11 @@ func (t *try) image(ctx context.Context, send func(*builderv1.BuildResponse) err
 	}
 	repo, tag, _ := strings.Cut(strings.TrimPrefix(j.Request.ImageRef, registry.RefHost(cfg)+"/"), ":")
 	most := int64(setUpload.Get(cfg, config.Instance))
-	grant, err := reg.Grant(registry.GrantOptions{Repo: repo, Tag: tag, Arch: j.arch(), Max: most, Room: room,
+	bases := 0
+	if SetSmart.Get(cfg, j.Chain) {
+		bases = SetBases.Get(cfg, config.Instance)
+	}
+	grant, err := reg.Grant(registry.GrantOptions{Repo: repo, Tag: tag, Arch: j.arch(), Max: most, Room: room, Bases: bases,
 		TooMuch: fmt.Sprintf("it is larger than %s, the most a build on a node may upload (build.nodes.upload_max). Make it smaller, or raise that: kild config set %s %d", size(uint64(most)), setUpload.Key, 2*most), //nolint:gosec // bounded by config
 		Refused: func(what string) { m.refuse(t.place.ID, t.build, what) }})
 	if err != nil {
@@ -150,7 +154,12 @@ func (t *try) image(ctx context.Context, send func(*builderv1.BuildResponse) err
 		say("Note: " + n)
 	}
 	stop := t.progress(ctx, grant)
-	res, usage, err := t.follow(ctx, req, send, say)
+	res, usage, err := t.follow(ctx, req, func(ev *builderv1.BuildResponse) error {
+		if m := fromStep.FindStringSubmatch(ev.GetStepStarted().GetName()); m != nil && publicImage(m[1]) {
+			grant.Base(m[1]) // long before the build asks which layers are here
+		}
+		return send(ev)
+	}, say)
 	stop()
 	cpu := uint64(0)
 	if usage.GetDurationMs() > 0 {
@@ -188,7 +197,8 @@ func (t *try) image(ctx context.Context, send func(*builderv1.BuildResponse) err
 		}
 	}
 	sent, _ := grant.Progress()
-	j.at(t.is(build.Place{Sent: sent, Size: sent, Done: true}))
+	saved, from := grant.Saved()
+	j.at(t.is(build.Place{Sent: sent, Size: sent, Done: true, Saved: saved, SavedFrom: from}))
 	// The name and the digest are from here. What else it says is only shown.
 	out := &builderv1.BuildResult{ImageRef: j.Request.ImageRef, Digest: got.Digest, Platforms: []string{"linux/" + j.arch()},
 		ChangedFilesTotal: res.GetChangedFilesTotal(), ChangedFilesKnown: res.GetChangedFilesKnown()}
@@ -224,6 +234,9 @@ var (
 	digestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	imageRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,250}(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?(@sha256:[0-9a-f]{64})?$`)
 )
+
+// fromStep is a step that starts from an image, as BuildKit names it once it knows the digest.
+var fromStep = regexp.MustCompile(`^(?:\[[^\]]*\] FROM |docker-image://)(\S+@sha256:[0-9a-f]{64})$`)
 
 // publicImage says whether this server may ask for an image because a machine
 // named it: only at a registry with a name on the internet. Otherwise a machine

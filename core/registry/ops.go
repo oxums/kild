@@ -464,6 +464,7 @@ func (r *Registry) GC(ctx context.Context) (freed int64, removed int, err error)
 		freed += st.Size()
 		removed++
 	}
+	r.forgetSources(cutoff)
 	return freed, removed, nil
 }
 

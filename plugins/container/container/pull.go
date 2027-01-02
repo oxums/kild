@@ -56,7 +56,7 @@ func pullOf(ref string, start time.Time, p image.Progress) *containerv1.ImagePul
 		out.Phase = p.Status
 	}
 	for _, l := range p.Layers {
-		out.Layers = append(out.Layers, &containerv1.PullLayer{Id: l.ID, Status: l.Status, Current: l.Current, Total: l.Total})
+		out.Layers = append(out.Layers, &containerv1.PullLayer{Id: l.ID, Status: l.Status, Current: l.Current, Total: l.Total, From: l.From})
 	}
 	return out
 }

@@ -81,6 +81,9 @@ type Fleet struct {
 	Config *config.Resolver
 	// Staged picks the machine for a volume a restore makes (LabelStaged is set), whose service it is for.
 	Staged func(ctx context.Context, spec *volumev1.VolumeSpec) (node string, err error)
+	// Sources is where a machine gets layers of an image of this Kild besides here
+	// (Smart layer transfer), for a workload with those labels. nil: nowhere.
+	Sources func(ctx context.Context, ref string, labels map[string]string) *containerv1.ImageSources
 }
 
 // LabelBeside names a volume whose machine a workload runs on without mounting it.
@@ -280,6 +283,9 @@ func (c *fleetContainers) Apply(ctx context.Context, req *connect.Request[contai
 		ref, err := c.f.Image(node, m.GetSpec().GetImage().GetRef())
 		if err != nil {
 			return nil, connect.NewError(connect.CodeUnavailable, err)
+		}
+		if c.f.Sources != nil {
+			m.ImageSources = c.f.Sources(ctx, m.GetSpec().GetImage().GetRef(), m.Spec.Labels)
 		}
 		m.Spec.Image = imageOf(ref)
 		// A service without one means the server's, on every machine. A helper beside a volume (a restore, an upgrade) has no row, and runs as the machine does.

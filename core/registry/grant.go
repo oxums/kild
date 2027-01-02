@@ -10,7 +10,8 @@ package registry
 //     has looked at it: no tag, and no entry that would push an older image out
 //     of registry.retention.keep.
 //   - Nothing comes back. All it says about the past is whether a layer is in
-//     this repository, which is how unchanged ones are not sent again.
+//     this repository, which is how unchanged ones are not sent again. The layers of
+//     a public base image are got from its registry instead (source.go).
 //
 // It is no filter in front of Handler: what a request may do is decided where it
 // is done. Uploads that looked the rights up somewhere else were how others were
@@ -61,6 +62,9 @@ type GrantOptions struct {
 	Arch      string // the image it was asked for is for linux on this GOARCH
 	Max       int64  // bytes in all, 0: no limit
 	TooMuch   string // what to say when it is more
+	// How many base images the build may name, whose layers this server then gets
+	// itself (source.go). 0: the machine sends everything.
+	Bases int
 	// Room is why nothing more fits on this machine's disk, nil when it does.
 	Room func() error
 	// Refused hears what the machine tried and may not do. It must not block.
@@ -77,6 +81,7 @@ type Grant struct {
 	// need not be sent once more.
 	cache bool
 	image *Grant
+	bases bases
 
 	mu        sync.Mutex
 	ended     bool
@@ -247,10 +252,14 @@ func (g *Grant) layer(w http.ResponseWriter, req *http.Request, dg string) error
 	}
 	g.r.content.RLock()
 	// Only what this build sent itself: with the digest of another layer alone it could read that.
-	if g.r.hasBlob(g.o.Repo, hx) || g.image.has(dg) && g.r.hasBlob(g.image.o.Repo, hx) {
+	here := g.r.hasBlob(g.o.Repo, hx) || g.image.has(dg) && g.r.hasBlob(g.image.o.Repo, hx)
+	if here {
 		_ = g.r.linkBlob(g.o.Repo, hx) // it is there; this only makes it young again
 	}
 	g.r.content.RUnlock()
+	if !here {
+		g.base(req.Context(), dg, hx) // or one that everybody can read
+	}
 	return g.r.blobRoute(w, req, g.o.Repo, dg)
 }
 

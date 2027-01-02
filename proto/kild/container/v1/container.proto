@@ -594,6 +594,7 @@ message PullLayer {
   string status = 2;
   uint64 current = 3; // bytes downloaded; while "extracting", bytes extracted
   uint64 total = 4; // the layer's (compressed) size; 0: not known yet
+  string from = 5; // the registry it came from, when ImageSources named it: "docker.io"
 }
 
 // ImageAuth is the login for a workload's image, looked up by the core for this
@@ -605,6 +606,22 @@ message ImageAuth {
   string server = 1; // the registry host of the image: "ghcr.io", "docker.io", "registry.example.com:5000"
   string username = 2; // empty: password is an identity (refresh) token
   string password = 3; // or a token
+}
+
+// ImageSources is where layers of a workload's image are from: those of a public
+// base image are at its registry too (Smart layer transfer, D506). A backend may
+// get them there, without image_auth, and gets a layer from the image's own
+// registry when that fails: it has all of them. Like the login it is no part of
+// the spec. A backend that does not know it pulls everything from the image's own.
+message ImageSources {
+  repeated ImageSource from = 1;
+  int64 wait_ms = 2; // nothing arrived for this long: ask the image's own registry
+  int64 retry_after_ms = 3; // and leave a registry that did not answer alone for this long
+}
+
+message ImageSource {
+  string repository = 1; // "docker.io/library/alpine"
+  repeated string layers = 2; // digests: "sha256:..."
 }
 
 message ValidateRequest {
@@ -622,6 +639,7 @@ message ApplyRequest {
   // pull only one that is missing: a sleeping service wakes (D373).
   bool prefer_local_image = 2;
   ImageAuth image_auth = 3;
+  ImageSources image_sources = 4;
 }
 
 message ApplyResponse {

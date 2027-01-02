@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"runtime"
 	"slices"
@@ -90,6 +91,8 @@ type Service struct {
 
 	mu      sync.Mutex
 	pulling map[string]*pull // key: ref + platform
+
+	away away // registries of Sources that did not answer
 }
 
 type pull struct {
@@ -114,6 +117,7 @@ type Layer struct {
 	Status  string // "waiting", "downloading", "downloaded", "done" (unpacked), "exists" (was already local)
 	Current uint64 // bytes fetched
 	Total   uint64
+	From    string // the registry it came from, when that is not the image's own (Sources)
 }
 
 // blob is a descriptor a pull walks.
@@ -188,6 +192,11 @@ func WithDigest(ref, digest string) (string, error) {
 // again (no backend does: whoever names it can start it on this machine).
 // auth, when set, overrides the configured credentials for this pull.
 func (s *Service) Ensure(ctx context.Context, ref, arch string, auth *Auth, progress func(Progress)) (containerd.Image, error) {
+	return s.EnsureFrom(ctx, ref, arch, auth, nil, progress)
+}
+
+// EnsureFrom is Ensure for an image some of whose layers are elsewhere too.
+func (s *Service) EnsureFrom(ctx context.Context, ref, arch string, auth *Auth, from *Sources, progress func(Progress)) (containerd.Image, error) {
 	name, err := Normalize(ref)
 	if err != nil {
 		return nil, err
@@ -227,7 +236,7 @@ func (s *Service) Ensure(ctx context.Context, ref, arch string, auth *Auth, prog
 		// The pull outlives a cancelled caller so another caller can still use it;
 		// the namespace comes along with the context's values.
 		go func() {
-			img, err := s.pull(context.WithoutCancel(ctx), name, plat, auth, func(pr Progress) {
+			img, err := s.pull(context.WithoutCancel(ctx), name, plat, auth, from, func(pr Progress) {
 				s.mu.Lock()
 				subs := slices.Clone(p.subs)
 				s.mu.Unlock()
@@ -273,7 +282,7 @@ func matchesPlatform(ctx context.Context, img containerd.Image, plat ocispec.Pla
 	return false
 }
 
-func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, auth *Auth, progress func(Progress)) (containerd.Image, error) {
+func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, auth *Auth, from *Sources, progress func(Progress)) (containerd.Image, error) {
 	if free, low := s.low(); low {
 		return nil, fmt.Errorf("not pulling %s: only %.1f GiB free on the disk holding %s, below the %.1f GiB floor (image.pull.min_free_gib). "+
 			"Free space with `kild agent images prune`, or lower the floor", name, gb(free), s.o.ContentRoot, gb(s.o.MinFreeBytes))
@@ -284,7 +293,21 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 		handled = map[string]blob{}
 		order   []string // digests as the pull found them: layers in manifest order
 		total   uint64
+		came    = map[string]string{} // by digest: from which of the sources
 	)
+	report := func() Progress {
+		p := s.progress(ctx, &mu, handled, &order, &total)
+		mu.Lock()
+		defer mu.Unlock()
+		for dg, host := range came {
+			for i := range p.Layers {
+				if p.Layers[i].ID == shortID(dg) {
+					p.Layers[i].From = host
+				}
+			}
+		}
+		return p
+	}
 	cs := s.o.Client.ContentStore()
 	// Runs before the fetch handler, so a blob already in the store is one this pull reuses.
 	handler := images.HandlerFunc(func(ctx context.Context, d ocispec.Descriptor) ([]ocispec.Descriptor, error) {
@@ -322,7 +345,7 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 			case <-stop:
 				return
 			case <-t.C:
-				p := s.progress(ctx, &mu, handled, &order, &total)
+				p := report()
 				progress(p)
 				if w.stalled(p, time.Now()) {
 					cancel(&Stalled{For: s.o.StallLimit, Done: p.DoneBytes, Total: p.TotalBytes})
@@ -330,16 +353,41 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 			}
 		}
 	}()
+	own := s.resolver(ctx, auth)
 	opts := []containerd.RemoteOpt{
 		containerd.WithPlatformMatcher(platforms.Only(plat)),
-		containerd.WithResolver(s.resolver(ctx, auth)),
 		containerd.WithMaxConcurrentDownloads(s.o.MaxConcurrentDownloads),
 		containerd.WithImageHandler(handler),
 	}
 	if !s.o.NoUnpack {
 		opts = append(opts, containerd.WithPullUnpack, containerd.WithPullSnapshotter(s.o.Snapshotter))
 	}
-	img, err := s.o.Client.Pull(pctx, name, opts...)
+	pull := func(r remotes.Resolver) (containerd.Image, error) {
+		return s.o.Client.Pull(pctx, name, append(slices.Clone(opts), containerd.WithResolver(r))...)
+	}
+	var img containerd.Image
+	var err error
+	if from == nil || len(from.Layers) == 0 {
+		img, err = pull(own)
+	} else {
+		img, err = pull(sourced{Resolver: own, s: s, from: from.within(s.o.StallLimit), came: func(dg, host string) {
+			mu.Lock()
+			defer mu.Unlock()
+			came[dg] = host
+		}})
+		mu.Lock()
+		used := maps.Clone(came)
+		mu.Unlock()
+		if err != nil && pctx.Err() == nil && len(used) > 0 { // one of them sent something else: without what it left behind, and without them
+			for dg := range used {
+				_ = cs.Abort(ctx, "layer-"+dg) // remotes.MakeRefKey; most are complete and have none
+			}
+			mu.Lock()
+			clear(came)
+			mu.Unlock()
+			img, err = pull(own)
+		}
+	}
 	close(stop)
 	<-reported
 	if err != nil {
@@ -348,7 +396,7 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 		}
 		return nil, Explain(err, name, plat)
 	}
-	last := s.progress(ctx, &mu, handled, &order, &total)
+	last := report()
 	for i := range last.Layers {
 		if l := &last.Layers[i]; l.Status != "exists" {
 			l.Status, l.Current = "done", l.Total

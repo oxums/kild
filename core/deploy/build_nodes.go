@@ -270,7 +270,10 @@ func (t *pullTracker) sent(now time.Time, window time.Duration, p build.Place) P
 	// Four layers come at a time, and the size of the others is not known before.
 	st.Phase, st.DoneBytes, st.TotalBytes, st.LayersUnknown = PullDownloading, uint64(p.Sent), uint64(p.Size), 1 //nolint:gosec // never negative
 	if p.Done {
-		st.Phase, st.LayersUnknown, st.Cached, st.FinishedAt = PullDone, 0, p.Sent == 0, &now
+		st.Phase, st.LayersUnknown, st.Cached, st.FinishedAt = PullDone, 0, p.Sent == 0 && p.Saved == 0, &now
+		st.SavedBytes, st.SavedFrom = uint64(max(0, p.Saved)), p.SavedFrom //nolint:gosec // never negative
+		st.DoneBytes += st.SavedBytes
+		st.TotalBytes += st.SavedBytes
 	}
 	t.sample(now, window)
 	return *st
@@ -337,6 +340,9 @@ func sentLine(st PullState) string {
 	took := "under a second"
 	if st.FinishedAt != nil && st.FinishedAt.Sub(st.StartedAt) >= time.Second {
 		took = st.FinishedAt.Sub(st.StartedAt).Round(time.Second).String()
+	}
+	if st.SavedBytes > 0 {
+		return fmt.Sprintf("Sent %s to %s in %s, %s came from %s", humanize.Bytes(st.TotalBytes-min(st.SavedBytes, st.TotalBytes)), st.To, took, humanize.Bytes(st.SavedBytes), st.SavedFrom) + reusedLayers(st, "there")
 	}
 	return fmt.Sprintf("Sent the image to %s (%s) in %s", st.To, humanize.Bytes(st.TotalBytes), took) + reusedLayers(st, "there")
 }

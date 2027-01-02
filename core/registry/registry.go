@@ -150,6 +150,7 @@ type Registry struct {
 
 	logins    LookupLogin   // who knows the login for an image (login.go); nil: nobody
 	platforms platformCache // what images have builds for (platforms.go)
+	src       sources       // where base layers are from (source.go)
 
 	srvMu  sync.Mutex
 	srv    *http.Server

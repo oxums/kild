@@ -227,6 +227,8 @@ message ImagePull {
   // phase failed: "auth", "not_found", "platform", "rate_limit", "no_space", "network", "tls", "other"
   string reason = 15;
   string to = 16; // the machine it is sent to, from Kild's own registry or from the machine that built it; empty: pulled from elsewhere
+  uint64 saved_bytes = 17; // of total_bytes: what came from the registry of a base image instead of from another machine (D506)
+  string saved_from = 18; // that registry: "docker.io", "docker.io and ghcr.io"
 }
 
 message PullLayer {
@@ -234,4 +236,5 @@ message PullLayer {
   string status = 2; // "waiting", "downloading", "verifying", "downloaded", "extracting", "done", "exists"
   uint64 current = 3;
   uint64 total = 4; // 0: not known yet
+  string from = 5; // the registry it came from, when that is not the image's own (D506)
 }

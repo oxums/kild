@@ -140,6 +140,7 @@ type IsolatedBuild struct {
 	List    string                   // the build list it has by its own choice, "" for what build.list says
 	On      string                   // the machine somebody chose for this build, "" for what the list says
 	Anyway  bool                     // an admin chose it although it is for services only
+	Share   bool                     // another machine reads and writes the caches of Cache that are in Kild's registry
 	Tried   map[string]string        // machines that did not manage it and why, kept over the tries of one build
 	At      func(Place)              // hears where it is; from any goroutine
 }
@@ -653,6 +654,28 @@ func (b *IsolatedBuild) gate(host, mirror string, reg func() (http.Handler, stri
 		}
 	}
 	return g
+}
+
+// SharedCache is what of c is in Kild's own registry, where other machines reach
+// it through the server: each ref without its host, and no login.
+func SharedCache(c *buildcachev1.CacheDescriptors, cfg *config.Resolver) *buildcachev1.CacheDescriptors {
+	pick := func(from []*buildcachev1.CacheRef) (out []*buildcachev1.CacheRef) {
+		for _, r := range from {
+			_, rest, _ := strings.Cut(r.GetAttrs()["ref"], "/")
+			if _, ok := embeddedRepo(r.GetAttrs()["ref"], registry.RefHost(cfg)); !ok || r.GetType() != "registry" || strings.Contains(rest, "@") {
+				continue
+			}
+			attrs := map[string]string{"ref": rest}
+			for _, k := range []string{"mode", "compression"} {
+				if v := r.Attrs[k]; v != "" {
+					attrs[k] = v
+				}
+			}
+			out = append(out, &buildcachev1.CacheRef{Type: r.Type, Attrs: attrs})
+		}
+		return out
+	}
+	return &buildcachev1.CacheDescriptors{Imports: pick(c.GetImports()), Exports: pick(c.GetExports())}
 }
 
 // embeddedRepo is the repository of a ref in the registry at host, without its tag and digest.

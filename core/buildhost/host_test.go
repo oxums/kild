@@ -708,7 +708,7 @@ func TestGateway(t *testing.T) {
 		}
 		calls <- call{r.URL.RequestURI(), r.Header.Get("Authorization"), string(b)}
 		return &http.Response{StatusCode: 202, Header: http.Header{"Location": {"/v2/kild/a/blobs/uploads/1"}}, Body: http.NoBody}, nil
-	}), "the-right", 0, 0, slog.New(slog.NewTextHandler(t.Output(), nil)))
+	}), "the-right", nil, 0, 0, slog.New(slog.NewTextHandler(t.Output(), nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -752,7 +752,7 @@ func TestCancelledRequestLeavesTheLineUp(t *testing.T) {
 	g, err := openGateway(roundTrip(func(r *http.Request) (*http.Response, error) {
 		<-r.Context().Done()
 		return nil, r.Context().Err()
-	}), "the-right", time.Hour, time.Millisecond, slog.New(slog.NewTextHandler(t.Output(), nil)))
+	}), "the-right", nil, time.Hour, time.Millisecond, slog.New(slog.NewTextHandler(t.Output(), nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -781,7 +781,7 @@ func TestLineIsDown(t *testing.T) {
 		}
 		b, _ := io.ReadAll(r.Body)
 		return &http.Response{StatusCode: http.StatusCreated, Header: http.Header{"Location": {string(b)}}, Body: http.NoBody}, nil
-	}), "r", limit, time.Millisecond, slog.New(slog.NewTextHandler(t.Output(), nil)))
+	}), "r", nil, limit, time.Millisecond, slog.New(slog.NewTextHandler(t.Output(), nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

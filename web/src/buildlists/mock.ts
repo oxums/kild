@@ -19,12 +19,12 @@ import { archTitle } from "./logic";
 const WS = "wsp_personal";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const mode = () => localStorage.getItem("kild.mock.buildlists") ?? "";
-const list = (l: Partial<BuildList> & Pick<BuildList, "id" | "name">): BuildList => ({ scope: "instance", everyMachine: false, pool: [], strategy: "auto", fallbacks: [], revision: 1, ...l });
-const BUILTIN = list({ id: "default", name: "Default", everyMachine: true, strategy: "spare_server", revision: 0 });
+const list = (l: Partial<BuildList> & Pick<BuildList, "id" | "name">): BuildList => ({ scope: "instance", everyMachine: false, pool: [], strategy: "auto", fallbacks: [], cache: "share", revision: 1, ...l });
+const BUILTIN = list({ id: "default", name: "Default", everyMachine: true, strategy: "spare_server", cache: "keep", revision: 0 });
 const SEED = [
   list({ id: "list_fast", name: "Fast machines", pool: ["node_forge"], fallbacks: ["node_ampere", SERVER] }),
   list({ id: "list_turns", name: "Turns", scope: "workspace", scopeId: WS, pool: ["node_forge", "node_ampere"], strategy: "round_robin", fallbacks: [SERVER] }),
-  list({ id: "list_old", name: "Before the move", pool: ["node_rack2"], strategy: "resources" }),
+  list({ id: "list_old", name: "Before the move", pool: ["node_rack2"], strategy: "resources", cache: "keep" }),
 ];
 
 let lists: BuildList[] | null = null;

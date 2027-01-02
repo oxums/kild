@@ -73,9 +73,14 @@ type Grant struct {
 	o      GrantOptions
 	ctx    context.Context
 	cancel context.CancelFunc
+	// For a build cache (CacheGrant), and the image of the same build: its layers
+	// need not be sent once more.
+	cache bool
+	image *Grant
 
 	mu        sync.Mutex
 	ended     bool
+	layers    map[string]bool // that came whole, by digest
 	uploads   map[string]bool // that it opened, by id; true: a request is writing to it
 	opening   int
 	putting   int                     // manifests on their way
@@ -114,7 +119,7 @@ func (r *Registry) Grant(o GrantOptions) (*Grant, error) {
 	if !validName(o.Repo) || !tagRe.MatchString(o.Tag) || r.isMirrorRepo(o.Repo) {
 		return nil, fmt.Errorf("registry: %s:%s is no image a build may upload", o.Repo, o.Tag)
 	}
-	g := &Grant{r: r, o: o, uploads: map[string]bool{}, manifests: map[string]sentManifest{}}
+	g := &Grant{r: r, o: o, uploads: map[string]bool{}, layers: map[string]bool{}, manifests: map[string]sentManifest{}}
 	g.ctx, g.cancel = context.WithCancel(context.Background())
 	r.upMu.Lock()
 	defer r.upMu.Unlock()
@@ -241,11 +246,21 @@ func (g *Grant) layer(w http.ResponseWriter, req *http.Request, dg string) error
 		return err
 	}
 	g.r.content.RLock()
-	if g.r.hasBlob(g.o.Repo, hx) {
+	// Only what this build sent itself: with the digest of another layer alone it could read that.
+	if g.r.hasBlob(g.o.Repo, hx) || g.image.has(dg) && g.r.hasBlob(g.image.o.Repo, hx) {
 		_ = g.r.linkBlob(g.o.Repo, hx) // it is there; this only makes it young again
 	}
 	g.r.content.RUnlock()
 	return g.r.blobRoute(w, req, g.o.Repo, dg)
+}
+
+func (g *Grant) has(dg string) bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.layers[dg]
 }
 
 // open starts an upload. "Take this layer from that repository" (mount) is left
@@ -300,6 +315,9 @@ func (g *Grant) write(w http.ResponseWriter, req *http.Request, id string) error
 	g.mu.Lock()
 	if g.uploads[id] = false; !open {
 		delete(g.uploads, id)
+	}
+	if dg := req.URL.Query().Get("digest"); err == nil && req.Method == http.MethodPut && len(g.layers) < grantThings {
+		g.layers[dg] = true
 	}
 	ended := g.ended
 	g.mu.Unlock()
@@ -511,7 +529,7 @@ func (g *Grant) check(s *sentManifest) error {
 		return bad("the Content-Type is %.80q and its mediaType %.80q", s.ct, m.MediaType)
 	case len(m.Layers) > grantLayers || len(m.Manifests) > grantManifests:
 		return bad("it names %d layers and %d manifests", len(m.Layers), len(m.Manifests))
-	case isIndex(s.ct):
+	case isIndex(s.ct) && !g.cache:
 		if m.Config != nil || len(m.Layers) > 0 || len(m.Manifests) == 0 {
 			return bad("an index has manifests, and nothing else")
 		}
@@ -523,13 +541,15 @@ func (g *Grant) check(s *sentManifest) error {
 		return nil
 	case !isManifest(s.ct):
 		return bad("its media type is %.80q", s.ct)
+	case g.cache && (m.Config == nil || m.Config.MediaType != cacheConfig || m.Config.Size > int64(setManifestMax.Get(g.r.cfg, config.Instance))):
+		return bad("it is no build cache, or its list is larger than registry.manifest.max_size")
 	case m.Config == nil || len(m.Manifests) > 0:
 		return bad("it has no config")
 	}
 	for i, d := range append([]grantDescriptor{*m.Config}, m.Layers...) {
 		ok := strings.HasPrefix(d.MediaType, "application/vnd.oci.image.layer.v1.tar") || strings.HasPrefix(d.MediaType, "application/vnd.docker.image.rootfs.diff.tar") || d.MediaType == attestedLayer
 		if i == 0 {
-			ok = d.MediaType == "application/vnd.oci.image.config.v1+json" || d.MediaType == "application/vnd.docker.container.image.v1+json"
+			ok = g.cache || d.MediaType == "application/vnd.oci.image.config.v1+json" || d.MediaType == "application/vnd.docker.container.image.v1+json"
 		}
 		if !ok || len(d.URLs) > 0 { // whoever pulls it would get such a layer from there
 			return bad("it has a %.80q with %d addresses of its own", d.MediaType, len(d.URLs))

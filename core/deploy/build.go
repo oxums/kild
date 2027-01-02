@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -145,9 +146,11 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 			return "", err
 		}
 	}
-	if snap.ClearCache && forge == "" {
-		e.logs(d.ResourceID, d.ID, "build", "After this build, its machine deletes what only this service has in the build cache there")
-		req.Cache.Clear, req.Cache.Exports = true, nil
+	share := false
+	if forge == "" {
+		if share, err = e.listCache(ctx, d, snap, req); err != nil {
+			return "", err
+		}
 	}
 	secrets := req.Secrets                      // of the service. Those of the server's own caches never leave it
 	e.addToolCaches(ctx, d, snap, req, timeout) // Turborepo, Bazel and other tools' caches (toolcache_seam.go, D206)
@@ -218,7 +221,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		return stream.Err()
 	}
 	in := build.IsolatedBuild{Deployment: d.ID, Project: snap.ProjectID, Environment: d.EnvironmentID, Service: d.ResourceID, Log: func(l string) { e.logs(d.ResourceID, d.ID, "build", l) },
-		Name: resName(snap), List: cfg.BuildList, Secrets: secrets, Tried: map[string]string{}, At: at}
+		Name: resName(snap), List: cfg.BuildList, Secrets: secrets, Tried: map[string]string{}, At: at, Share: share}
 	if on := snap.BuildOn; on != nil {
 		in.On, in.Anyway = on.Node, on.Anyway
 	}
@@ -428,6 +431,66 @@ func (e *Engine) cacheFor(ctx context.Context, id string, d *domain.Deployment, 
 		return nil
 	}
 	return res.Msg.Descriptors
+}
+
+// listCache does with the build's caches what its build list says, or whoever asked
+// to clear them after this one (D494, D495). share: another machine may use them too.
+func (e *Engine) listCache(ctx context.Context, d *domain.Deployment, snap *Snapshot, req *builderv1.BuildRequest) (share bool, err error) {
+	log := func(l string) { e.logs(d.ResourceID, d.ID, "build", l) }
+	p, err := e.st.GetProject(ctx, snap.ProjectID)
+	if err != nil {
+		return false, fmt.Errorf("read the project for its build list: %w", err)
+	}
+	mode, err := e.builders.Lists().CacheOf(ctx, append(e.chain(snap.ProjectID, d.EnvironmentID), config.Ref{Scope: config.ScopeWorkspace, ID: p.WorkspaceID}), specOf(snap.Resource).Config.BuildList)
+	switch {
+	case snap.ClearCache || err == nil && mode == buildnodes.CacheClear:
+		log("After this build, its machine deletes what only this service has in the build cache there")
+		req.Cache.Clear, req.Cache.Exports = true, nil
+		return false, nil
+	case err != nil: // the choice of a machine waits until the lists are known
+		log("Note: " + err.Error() + ". So this build keeps its cache to itself")
+		return false, nil
+	case mode != buildnodes.CacheShare || req.Cache.GetDisabled():
+		return false, nil
+	}
+	if s := build.SharedCache(req.Cache, e.cfg); len(s.Exports) > 0 { // the environment has that cache already
+		return true, nil
+	}
+	id, err := e.SharedCache(ctx)
+	if err != nil {
+		log("Note: this build keeps its cache to itself. " + err.Error())
+		return false, nil
+	}
+	c := e.cacheFor(ctx, id, d, snap)
+	if s := build.SharedCache(c, e.cfg); len(s.Exports) == 0 {
+		if c != nil { // else the log says why
+			log("Note: this build keeps its cache to itself. The build cache " + id + " uses a registry of its own, and machines share through the one in Kild. Set its registry to " + registry.RefHost(e.cfg))
+		}
+		return false, nil
+	}
+	// A folder on this server has nothing that the server's BuildKit has not.
+	folder := func(r *buildcachev1.CacheRef) bool { return r.GetType() == "local" }
+	req.Cache.Imports = append(c.Imports, slices.DeleteFunc(req.Cache.Imports, folder)...)
+	req.Cache.Exports = append(c.Exports, slices.DeleteFunc(req.Cache.Exports, folder)...)
+	return true, nil
+}
+
+// SharedCache is the build cache through which machines share: a bc/registry that runs.
+func (e *Engine) SharedCache(ctx context.Context) (string, error) {
+	list, err := e.comps.Instances(ctx, KindCache)
+	if err != nil {
+		return "", fmt.Errorf("the build caches could not be read: %w", err)
+	}
+	pick := ""
+	for _, ci := range list {
+		if ci.Component == "bc/registry" && ci.Enabled && (pick == "" || ci.IsDefault) {
+			pick = ci.ID
+		}
+	}
+	if pick == "" {
+		return "", errors.New("Machines share through the component Registry build cache, and there is none. Add it on Settings, Components") //nolint:staticcheck // shown as it is
+	}
+	return pick, nil
 }
 
 // imageRepo is deploy.build.image_repository, or the embedded registry's.

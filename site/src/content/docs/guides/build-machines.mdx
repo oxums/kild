@@ -173,6 +173,8 @@ The list **Default** is always there. At first it is every machine that may buil
 
 4. Under **When none of them can**, add fallbacks and drag them into order. The arrow keys move the handle too.
 
+5. Choose what happens to the [build cache](#the-build-cache-of-a-list).
+
 </Steps>
 
 The line at the bottom says where a build would run now, and **Why here?** names every machine with its reason.
@@ -180,6 +182,24 @@ The line at the bottom says where a build would run now, and **Why here?** names
 A machine that is only busy is no reason to go to a fallback, also when its builds are what takes its memory: the build waits for it and shows its place. Fallbacks are for machines that are away, closed for new work, short of memory, or did not manage the build.
 
 A list without the server keeps the server free of builds. That holds also when none of its machines may build any more: then its builds fail and say so, and none moves to the server.
+
+### The build cache of a list
+
+A build is fast when its machine still has the layers of the one before. With several machines the next build may run where they are not. So each list says what happens to them:
+
+| | |
+|---|---|
+| **Keep on the machine** | Each machine has its own cache. Nothing is sent. This is what **Default** does |
+| **Share between machines** | After a build, its layers also go to Kild's registry on the server. The next machine starts from them. A new list with two machines or more begins with this |
+| **Clear automatically** | After each build, its machine deletes what only this service had in the cache there. Layers that other services use too stay |
+
+Sharing costs a little time at the end of a build, because the cache is uploaded, and space on the server. It pays off when builds move between machines a lot, such as with **Round robin**. With **Auto**, a machine that built the service before is preferred anyway.
+
+A service shares only with itself: the same service, branch and processor, and what its default branch left. The code of a fork never writes into that cache. A service that [ignores the build cache](/guides/build-cache/) shares too, and after **Clear build cache** nothing from before is found again.
+
+What a machine puts into the shared cache is used by later builds of that service on other machines. So share only among machines you trust equally. If you remove a machine because you no longer trust it, clear the build cache of the services it built.
+
+The choice is for services. Functions and dev boxes always keep their cache on the machine.
 
 ### Use it
 
@@ -196,6 +216,7 @@ kild builds use Fast --project shop --env production   # one environment
 kild service set web buildList=Fast                    # one service
 kild builds where web                                  # where its next build runs, and why
 kild builds edit Fast --add-fallback node-3
+kild builds edit Fast --cache share                    # or keep, or clear
 kild builds use --inherit --project shop               # take the choice back
 ```
 
@@ -397,7 +418,7 @@ BuildKit has a mirror of its own: **Download mirror** in the builder's settings.
 | `GET /v1/nodes` | Each machine with its `role`, whether it can build (`builds`), and what it builds now (`work` of the kind `build`) |
 | `GET /v1/deployments/{id}` | `builtOn`: the machine that built the image, its processor, whether it emulated, and what the build waits for. `buildWhy`: the build list that picked it, and every machine with its reason then |
 | `GET /v1/build-lists` | The build lists, and the machines they can have. `?workspaceId=`, `?projectId=` or `?environmentId=`: those that can be used there, and which one is. `?uses=true`: also where each was chosen |
-| `POST /v1/build-lists` | Makes one: `{"name": "Fast", "pool": ["forge"], "strategy": "auto", "fallbacks": ["server"]}`. `everyMachine` in place of `pool` takes all. With `scope: "workspace"` and `scopeId` it is for one workspace |
+| `POST /v1/build-lists` | Makes one: `{"name": "Fast", "pool": ["forge"], "strategy": "auto", "fallbacks": ["server"], "cache": "share"}`. `cache` is `keep`, `share` or `clear`. `everyMachine` in place of `pool` takes all. With `scope: "workspace"` and `scopeId` it is for one workspace |
 | `PUT /v1/build-lists/{id}?revision={n}` | Changes one. `n` is the `revision` you read; if somebody was faster, the answer is 409 |
 | `DELETE /v1/build-lists/{id}` | Deletes one. `?confirm=true` while something uses it |
 | `POST /v1/build-lists/preview` | Where a build would run by a list that is not saved |
@@ -428,7 +449,7 @@ Builds on nodes, in **Settings** under **Builders**, for the whole instance:
 | `build.nodes.min_free_disk` | 5 GB | With less, a node deletes its build caches, and builds nothing if that is not enough |
 | `build.nodes.min_free_memory` | 512 MiB | With less, a node gets no new build |
 | `build.nodes.idle_timeout` | 10 minutes | How long BuildKit stays ready for the next build |
-| `build.nodes.upload_max` | 10 GB | The largest image a node may send |
+| `build.nodes.upload_max` | 10 GB | The largest image a node may send, and the largest shared build cache |
 | `build.nodes.log_max` | 64 MiB | The longest build log that is kept from a node |
 | `build.nodes.wait` | 10 minutes | How long a build waits for a machine that is away or short of memory |
 | `build.nodes.reconnect_timeout` | 1 minute | How long a build waits for its machine when the connection breaks |
@@ -438,6 +459,7 @@ Builds on nodes, in **Settings** under **Builders**, for the whole instance:
 | `build.list` | `default` | Which [build list](#build-lists) is used. Also for one workspace, project or environment |
 | `build.list.max` | 50 | How many lists the instance or one workspace may have |
 | `build.nodes.weight.resources`, `.cache`, `.architecture` | 1 each | What free resources, the build cache and the right processor count with **Auto**. 0: not at all |
+| `build.nodes.weight.shared_cache` | 0.5 | With a list that shares the build cache: what the cache of another machine is worth, next to 1 for the machine's own |
 | `build.nodes.cache_fresh` | 7 days | Right after a build, a service's cache on a machine counts in full. It falls to nothing over this time |
 | `ui.builds.machines_refresh` | 5 seconds | How often **Build elsewhere** looks at what the machines have free while it is open |
 | `ui.nodes.offer_builds` | on | The offer on the **Nodes** page, while only the server builds and a node could |
@@ -507,6 +529,10 @@ The deployment waits or fails, and names every machine with its reason.
 | **There is no such build list** | `build.list` got a name that is not there, or a list of another workspace | `kild builds ls` shows those that can be used |
 | **Set outside Kild** | The list you want to delete is named by `build.list` in a file or the environment of the server | Change it there first |
 | **The build lists could not be read** | The database did not answer. Until it does, builds wait, so that none runs on a machine you keep free | `kild doctor` |
+| `Note: the other machines do not get the build cache of this build:` … `The image is fine` | The reason follows: it is larger than `build.nodes.upload_max`, or the disk of the server is nearly full | Nothing for this deployment. Raise the limit, or free some space on the server in **Settings › Build cache** |
+| `Note: this build keeps its cache to itself. Machines share through the component Registry build cache, and there is none` | Somebody removed it, or it is turned off | Add it in **Settings › Components** |
+| `The build cache` *bc_…* `uses a registry of its own, and machines share through the one in Kild` | The component **Registry build cache** was changed to another registry, and nodes get no login for that | Set its **Registry** back to the address in the message, or add a second one |
+| Builds on one machine do not use the shared cache | Its agent is older than the server | Update it: **Update agent** on the machine's page |
 | **A project has no build lists of its own** | Lists belong to the whole Kild or to a workspace | Make it there, then `kild builds use Fast --project shop` |
 
 ### Build elsewhere: what the messages mean

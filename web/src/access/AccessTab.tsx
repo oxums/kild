@@ -269,10 +269,10 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
       >
         <div className={cn("flex items-center gap-2 rounded-full bg-surface-2 py-1.5 pr-1.5 pl-4 shadow-pop", dirty && "pointer-events-auto")}>
           <span className="text-xs text-fg-muted">{invalid ? `Fix the marked fields to ${instant ? "apply" : "stage"} it` : `Access policy, not ${instant ? "applied" : "staged"} yet`}</span>
-          <Button size="sm" variant="ghost" icon={Undo2} onClick={() => setDraft(saved)} tabIndex={dirty ? 0 : -1}>
+          <Button size="sm" variant="ghost" className="rounded-full" icon={Undo2} onClick={() => setDraft(saved)} tabIndex={dirty ? 0 : -1}>
             Discard
           </Button>
-          <Button size="sm" variant="primary" onClick={save} disabled={invalid} tabIndex={dirty ? 0 : -1}>
+          <Button size="sm" variant="primary" className="rounded-full" onClick={save} disabled={invalid} tabIndex={dirty ? 0 : -1}>
             <SwapLabel active={instant ? "apply" : "stage"} items={{ stage: "Stage", apply: "Apply" }} />
           </Button>
         </div>

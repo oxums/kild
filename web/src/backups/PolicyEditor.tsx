@@ -151,13 +151,13 @@ export function PolicyEditor({ subject }: { subject: Subject }) {
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: 16, opacity: 0, scale: 0.98 }}
             transition={snappy}
-            className="sticky bottom-3 z-20 mx-auto flex items-center gap-2 rounded-full bg-overlay px-2 py-1.5 pl-4 shadow-float backdrop-blur-xl"
+            className="sticky bottom-3 z-20 mx-auto flex items-center gap-2 rounded-full bg-overlay py-1.5 pr-1.5 pl-4 shadow-float backdrop-blur-xl"
           >
             <span className="text-xs text-fg-muted">Unsaved changes</span>
-            <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => (setDraft(null), setProblem(null))}>
+            <Button size="sm" variant="ghost" className="rounded-full" icon={RotateCcw} onClick={() => (setDraft(null), setProblem(null))}>
               Revert
             </Button>
-            <Button size="sm" variant="primary" onClick={save}>
+            <Button size="sm" variant="primary" className="rounded-full" onClick={save}>
               Save policy
             </Button>
           </motion.div>

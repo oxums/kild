@@ -271,10 +271,10 @@ function StageBar({
         <span className="text-xs text-fg-muted">
           {invalid ? `Fix the marked rules to ${instant ? "apply" : "stage"} them` : `${count} rule${count === 1 ? "" : "s"}, not ${instant ? "applied" : "staged"} yet`}
         </span>
-        <Button size="sm" variant="ghost" icon={Undo2} onClick={onDiscard} tabIndex={dirty ? 0 : -1}>
+        <Button size="sm" variant="ghost" className="rounded-full" icon={Undo2} onClick={onDiscard} tabIndex={dirty ? 0 : -1}>
           Discard
         </Button>
-        <Button size="sm" variant="primary" onClick={onStage} disabled={invalid} tabIndex={dirty ? 0 : -1}>
+        <Button size="sm" variant="primary" className="rounded-full" onClick={onStage} disabled={invalid} tabIndex={dirty ? 0 : -1}>
           <SwapLabel active={instant ? "apply" : "stage"} items={{ stage: "Stage", apply: "Apply" }} />
         </Button>
       </div>

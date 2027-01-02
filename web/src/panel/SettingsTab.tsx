@@ -401,7 +401,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
             <span className="flex-1 text-xs text-fg-muted">
               <span className="tabular">{count}</span> unsaved {count === 1 ? "change" : "changes"}
             </span>
-            <Button size="sm" variant="ghost" onClick={revert}>
+            <Button size="sm" variant="ghost" className="rounded-full" onClick={revert}>
               Revert
             </Button>
             <Button size="sm" variant="primary" type="submit" className="rounded-full">

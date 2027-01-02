@@ -18,6 +18,8 @@ interface Seen {
   failing: number;
   /** One of our actions is not through yet. */
   acting: boolean;
+  /** When the browser last ran timers and drew nothing. */
+  still: number;
   /** Where the keyboard was before something opened over the page. */
   focus: Element | null;
   watches: Map<string, { key: string; since: number }>;
@@ -59,7 +61,7 @@ export const visible = (el: Element) => el.checkVisibility({ opacityProperty: tr
 
 export function seen(w: Win): Seen {
   if (w.__seen) return w.__seen;
-  const s: Seen = (w.__seen = { found: {}, said: new Set(), modal: -1e9, undo: -1e9, ours: -1e9, failing: 0, acting: false, focus: null, watches: new Map() });
+  const s: Seen = (w.__seen = { found: {}, said: new Set(), modal: -1e9, undo: -1e9, ours: -1e9, failing: 0, acting: false, still: -1e9, focus: null, watches: new Map() });
   const d = w.document;
 
   // What was there unseen and is shown where it belongs has jumped for the browser, and for nobody else.
@@ -73,14 +75,23 @@ export function seen(w: Win): Seen {
   }).observe(d, { subtree: true, attributeFilter: ["class", "data-k-waits"], attributeOldValue: true });
   const wasUnseen = (el: Element | null, at: number): boolean => !!el && (Math.abs((shown.get(el) ?? -1e9) - at) < 200 || wasUnseen(el.parentElement, at));
 
+  // A page that holds its place while things load above it scrolls in the same frame. Chrome counts the layout before that,
+  // which was never painted: then the element is not where the entry says it went. Nor is one that a spring still moves.
+  const isAt = (el: Element, y: number) => {
+    let top = el.getBoundingClientRect().top;
+    for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(w.getComputedStyle(p).overflowY)) top = Math.max(top, p.getBoundingClientRect().top);
+    return Math.abs(Math.max(top, 0) - y) <= 4;
+  };
+
   // The browser's own judgement (https://web.dev/articles/cls); what follows an input within 500 ms is left out by it.
   new w.PerformanceObserver((list) => {
     for (const e of list.getEntries() as any[]) {
       if (e.hadRecentInput || e.value < 0.01 || e.startTime - s.ours < CAUSED) continue;
       // A section around the view that grew above it stays where it is for everybody: what is seen of it begins at the same place.
       const stays = (x: any) => x.currentRect.x === x.previousRect.x && x.currentRect.y === x.previousRect.y;
-      const moved = e.sources.filter((x: any) => x.node?.isConnected && x.currentRect.width && x.previousRect.width && !stays(x) && !wasUnseen(x.node.nodeType === 1 ? x.node : x.node.parentElement, e.startTime)).map((x: any) => {
-        const el = x.node.nodeType === 1 ? x.node : x.node.parentElement;
+      const of = (x: any): Element => (x.node.nodeType === 1 ? x.node : x.node.parentElement);
+      const moved = e.sources.filter((x: any) => x.node?.isConnected && x.currentRect.width && x.previousRect.width && !stays(x) && isAt(of(x), x.currentRect.y) && !wasUnseen(of(x), e.startTime)).map((x: any) => {
+        const el = of(x);
         return `${nameOf(el)} jumps by ${Math.round(x.currentRect.x - x.previousRect.x)}, ${Math.round(x.currentRect.y - x.previousRect.y)}`;
       });
       if (moved.length) say(w, "nothingJumps", `on ${w.location.pathname} ${moved[0]} (shift ${e.value.toFixed(3)}, ${Math.round(e.startTime)} ms after loading)`);
@@ -101,6 +112,13 @@ export function seen(w: Win): Seen {
   d.addEventListener("focusin", (e) => !(e.target as Element).closest(`[data-modal], ${MENU}`) && (s.focus = e.target as Element));
   d.addEventListener("focusout", (e) => !e.relatedTarget && !d.querySelector(`[data-modal], ${MENU}`) && (s.focus = null));
   w.setInterval(() => d.querySelector(MODAL) && (s.modal = w.performance.now()), 50);
+
+  // A starved browser can run timers for seconds and draw nothing: what leaves with a spring then stays, and that is no fault of the app.
+  let undrawn = 0;
+  w.setInterval(() => {
+    if (!undrawn++) w.requestAnimationFrame(() => (undrawn = 0));
+    if (undrawn > 4) s.still = w.performance.now();
+  }, 250);
 
   // Chrome drops the popstate of a Back or Forward that comes while a debugger has the page paused, and Bombadil pauses it
   // to read it: the address changes and the app never hears of it. An entry that was there before is such a step.
@@ -127,7 +145,7 @@ export function watch(w: Win, property: string, ms: number, look: (w: Win) => st
   s.watches.set(property, state);
   w.setInterval(() => {
     const key = look(w) ?? "";
-    if (key !== state.key) Object.assign(state, { key, since: w.performance.now() });
+    if (key !== state.key || s.still > state.since) Object.assign(state, { key, since: w.performance.now() });
     else if (key && w.performance.now() - state.since >= ms) say(w, property, key);
   }, 250);
 }

@@ -246,9 +246,10 @@ export const dangerAsks = danger.property;
 /** A connection that drops or a server that fails takes nothing that was typed. */
 const fault = check(
   "typedTextStays",
-  (d, w) => !!w.__kildMock && !!d.querySelector("input:not([type]), input[type=text], input[type=search], textarea"),
+  (d, w) => !!w.__kildMock && !d.querySelector(MENU) && !!d.querySelector("input:not([type]), input[type=text], input[type=search], textarea"),
   async (d, w, pick) => {
-    const typed = d.activeElement?.matches("input, textarea") ? (d.activeElement as HTMLInputElement) : any([...d.querySelectorAll<HTMLInputElement>("input:not([type]), input[type=text], input[type=search], textarea")].filter((f) => visible(f) && !f.disabled && !f.readOnly), pick);
+    const open = overlays(d).filter((o) => o.matches(MODAL)).at(-1) ?? d; // nobody reaches a field behind a dialog
+    const typed = d.activeElement?.matches("input, textarea") ? (d.activeElement as HTMLInputElement) : any([...open.querySelectorAll<HTMLInputElement>("input:not([type]), input[type=text], input[type=search], textarea")].filter((f) => visible(f) && !f.disabled && !f.readOnly), pick);
     if (!typed) return null;
     if (!typed.value) type(w, typed, "kept");
     await calm(w, 400);

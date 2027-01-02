@@ -38,7 +38,10 @@ export function check(name: string, when: (d: Document, w: Win) => boolean, run:
   const action = act(name, when, async (d, w, pick) => {
     await calm(w);
     // Bombadil says nothing of an action that throws: a check that is broken would always hold.
-    if (when(d, w)) say(w, name, await run(d, w, pick).catch((e) => `this check is broken: ${e}`));
+    if (!when(d, w)) return;
+    const from = w.performance.now();
+    const wrong = await run(d, w, pick).catch((e) => `this check is broken: ${e}`);
+    if (seen(w).still < from) say(w, name, wrong);
   });
   return { property: never(name), action };
 }

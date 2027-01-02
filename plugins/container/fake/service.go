@@ -168,7 +168,7 @@ func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.Appl
 			w = x
 		}
 	}
-	if w != nil && proto.Equal(withoutSwap(w.spec), withoutSwap(spec)) {
+	if w != nil && proto.Equal(compared(w.spec), compared(spec)) {
 		if w.Frozen > 0 {
 			w.Frozen = 0 // it is to run
 			return connect.NewResponse(&containerv1.ApplyResponse{Workload: w.proto(now)}), b.save()

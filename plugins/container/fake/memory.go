@@ -12,13 +12,14 @@ import (
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
-// withoutSwap is a spec without its swap limit, which changes while a workload runs and makes it no other one.
-func withoutSwap(s *containerv1.WorkloadSpec) *containerv1.WorkloadSpec {
-	if s.GetResources() == nil || s.Resources.MemorySwapBytes == nil {
-		return s
-	}
+// compared is what of a spec makes a workload another one, as in c/docker: not its swap limit, which changes
+// while it runs, and not env_defaults, which are only advice and go by what the machine has free just then.
+func compared(s *containerv1.WorkloadSpec) *containerv1.WorkloadSpec {
 	s = proto.CloneOf(s)
-	s.Resources.MemorySwapBytes = nil
+	s.EnvDefaults = nil
+	if s.Resources != nil {
+		s.Resources.MemorySwapBytes = nil
+	}
 	return s
 }
 

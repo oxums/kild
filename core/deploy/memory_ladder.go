@@ -58,7 +58,7 @@ type press struct {
 	box     string     // the sandbox that nobody used for longest, at the last look
 	pause   func(context.Context) error
 	traffic map[string]traffic // by deployment
-	spares  map[string]spare   // by resource
+	spares  map[string]spare   // by environment and resource
 	refused map[string]time.Time
 	dry     map[string]time.Time                 // by deployment: it gave no memory back, and is not asked again until then
 	caps    map[string]*containerv1.Capabilities // container instance: what it can do
@@ -491,7 +491,7 @@ func (p *press) remember(cs []pressureCandidate, now time.Time, retry time.Durat
 	for i := range out {
 		s, d := &out[i], cs[i].d
 		s.Quiet = p.traffic[d.ID].quiet
-		if x, ok := p.spares[d.ResourceID]; ok && d.UpdatedAt.After(x.slept) {
+		if x, ok := p.spares[inEnv(d.EnvironmentID, d.ResourceID)]; ok && d.UpdatedAt.After(x.slept) {
 			s.Woke, s.SpareUntil = d.UpdatedAt, d.UpdatedAt.Add(x.keep)
 		}
 		if at, ok := p.refused[d.ID]; ok && now.Sub(at) < retry {
@@ -563,7 +563,7 @@ func (e *Engine) makeRoom(ctx context.Context, p *press, now func() time.Time, v
 			}
 			p.ladder.Slept(c.d.ID, now)
 			p.list = slices.DeleteFunc(slices.Clone(p.list), func(x pressureCandidate) bool { return x.d.ID == c.d.ID })
-			p.slept(c.d.ResourceID, now, setPressureSpare.Get(e.cfg, config.Instance), setPressureSpareMax.Get(e.cfg, config.Instance))
+			p.slept(inEnv(c.d.EnvironmentID, c.d.ResourceID), now, setPressureSpare.Get(e.cfg, config.Instance), setPressureSpareMax.Get(e.cfg, config.Instance))
 		})
 	}
 	if do.Tell {
@@ -582,9 +582,12 @@ func (p *press) refuse(depID string, now time.Time) {
 	p.refused[depID] = now
 }
 
-// slept remembers who made room, for longer when it was not long ago. The caller has p.mu.
-func (p *press) slept(resID string, now time.Time, keep, most time.Duration) {
-	if was, ok := p.spares[resID]; ok && now.Sub(was.slept) < most {
+// inEnv names a service in one environment: it has the same id in all of them.
+func inEnv(envID, resID string) string { return envID + "/" + resID }
+
+// slept remembers who made room (inEnv), for longer when it was not long ago. The caller has p.mu.
+func (p *press) slept(who string, now time.Time, keep, most time.Duration) {
+	if was, ok := p.spares[who]; ok && now.Sub(was.slept) < most {
 		keep = min(was.keep*2, max(keep, most))
 	}
 	if p.spares == nil {
@@ -595,7 +598,7 @@ func (p *press) slept(resID string, now time.Time, keep, most time.Duration) {
 			delete(p.spares, id)
 		}
 	}
-	p.spares[resID] = spare{slept: now, keep: keep}
+	p.spares[who] = spare{slept: now, keep: keep}
 }
 
 // capsOf asks a container backend once what it can do, or until it can limit swap: right after

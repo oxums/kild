@@ -309,7 +309,7 @@ func (e *Engine) most(envID, resID string) (n uint64) {
 	e.pressesMu.Unlock()
 	for _, p := range all {
 		p.mu.Lock()
-		n = max(n, p.most[envID+"/"+resID])
+		n = max(n, p.most[inEnv(envID, resID)])
 		p.mu.Unlock()
 	}
 	return n

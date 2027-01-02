@@ -77,7 +77,7 @@ type sleepState struct {
 	byBackup map[string]bool            // deployment that a backup woke
 	hurried  map[string]int             // deployment → who waits for its lock to stop or change it (lockAwake)
 	moves    map[*moveStep]bool         // what takes memory from one of them now (memory_move.go)
-	naps     map[string][]time.Duration // resource → how long it was paused before, newest last
+	naps     map[string][]time.Duration // environment and resource (inEnv) → how long it was paused before, newest last
 }
 
 type idleSeen struct {

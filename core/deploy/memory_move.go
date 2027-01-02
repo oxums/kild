@@ -152,8 +152,9 @@ func (s *sleepState) woke(f FrozenService) {
 	if s.naps == nil {
 		s.naps = map[string][]time.Duration{}
 	}
-	n := append(s.naps[f.ResourceID], time.Since(f.Since))
-	s.naps[f.ResourceID] = n[max(0, len(n)-keptNaps):]
+	who := inEnv(f.EnvironmentID, f.ResourceID)
+	n := append(s.naps[who], time.Since(f.Since))
+	s.naps[who] = n[max(0, len(n)-keptNaps):]
 }
 
 // noteBusy takes a reading, and moves some memory out if this is the moment for it. Only the loop calls it.
@@ -240,7 +241,7 @@ func (e *Engine) nextMove(p *press, h HostMemory, rules hostmem.QuietRules, by s
 		if u.old || j < 0 {
 			continue
 		}
-		if at := now.Sub(f.Since); at < after || !hostmem.PaysOff(e.naps(f.ResourceID), at, setMovePays.Get(e.cfg, on)) {
+		if at := now.Sub(f.Since); at < after || !hostmem.PaysOff(e.naps(f), at, setMovePays.Get(e.cfg, on)) {
 			later = true
 			continue
 		}
@@ -295,10 +296,10 @@ func (e *Engine) nextMove(p *press, h HostMemory, rules hostmem.QuietRules, by s
 	return c, w, n
 }
 
-func (e *Engine) naps(resID string) []time.Duration {
+func (e *Engine) naps(f FrozenService) []time.Duration {
 	e.sleep.mu.Lock()
 	defer e.sleep.mu.Unlock()
-	return slices.Clone(e.sleep.naps[resID])
+	return slices.Clone(e.sleep.naps[inEnv(f.EnvironmentID, f.ResourceID)])
 }
 
 // whilePaused lets f take memory from a deployment that is paused. A wake on that machine, a stop or a

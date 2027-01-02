@@ -252,7 +252,7 @@ func (e *Engine) shareSwap(ctx context.Context, p *press, h HostMemory, cs []pre
 		if p.most == nil {
 			p.most = map[string]uint64{}
 		}
-		of := c.d.EnvironmentID + "/" + c.d.ResourceID // a service has the same id in every environment
+		of := inEnv(c.d.EnvironmentID, c.d.ResourceID)
 		p.most[of] = max(p.most[of], peak)
 		can := u.can.GetSwapLimit()
 		want := e.want(p, by, &c.plan, peak, can, e.stands(c.d.ID))

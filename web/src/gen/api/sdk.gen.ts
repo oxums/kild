@@ -4386,7 +4386,7 @@ export const branchDatabases = <ThrowOnError extends boolean = false>(options: O
 /**
  * Act on several resources at once
  *
- * Runs one action on each resource and reports each result; one failure does not stop the rest. redeploy deploys each resource's current revision again; restart restarts running deployments; stop takes running deployments down (the resource stays: redeploy brings it back); delete stages the removals in your draft, to review and apply like any change. Deletes run dependents first, so a set whose members wait for each other stages cleanly. stop and delete need confirm=true (428 without). At most api.bulk.max_resources per call.
+ * Runs one action on each resource and reports each result; one failure does not stop the rest. redeploy deploys each resource's current revision again; restart restarts running deployments; stop takes running deployments down (the resource stays: redeploy brings it back); delete stages the removals in your draft, to review and apply like any change; one that was never deployed leaves your draft at once, and the changeset has no change for it. Deletes run dependents first, so a set whose members wait for each other stages cleanly. stop and delete need confirm=true (428 without). At most api.bulk.max_resources per call.
  */
 export const bulkResources = <ThrowOnError extends boolean = false>(options: Options<BulkResourcesData, ThrowOnError>): RequestResult<BulkResourcesResponses, BulkResourcesErrors, ThrowOnError> => (options.client ?? client).post<BulkResourcesResponses, BulkResourcesErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

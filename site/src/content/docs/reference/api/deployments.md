@@ -156,7 +156,7 @@ POST /v1/environments/{id}/bulk
 
 Operation id `bulk-resources` · token or session
 
-Runs one action on each resource and reports each result; one failure does not stop the rest. redeploy deploys each resource's current revision again; restart restarts running deployments; stop takes running deployments down (the resource stays: redeploy brings it back); delete stages the removals in your draft, to review and apply like any change. Deletes run dependents first, so a set whose members wait for each other stages cleanly. stop and delete need confirm=true (428 without). At most api.bulk.max_resources per call.
+Runs one action on each resource and reports each result; one failure does not stop the rest. redeploy deploys each resource's current revision again; restart restarts running deployments; stop takes running deployments down (the resource stays: redeploy brings it back); delete stages the removals in your draft, to review and apply like any change; one that was never deployed leaves your draft at once, and the changeset has no change for it. Deletes run dependents first, so a set whose members wait for each other stages cleanly. stop and delete need confirm=true (428 without). At most api.bulk.max_resources per call.
 
 ### Parameters
 

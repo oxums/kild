@@ -6474,6 +6474,21 @@ Wait before the first reconnect attempt; it doubles each time.
 | Scopes | instance, user |
 | Environment | `KILD_UI_LIVE_RECONNECT_MIN` |
 
+### `ui.live.refresh_retry`
+
+**Try a failed refresh again** · _visible to the dashboard_
+
+When fresh data can't be loaded, the page keeps what it shows, a note says from when it is, and Kild asks again this often. 0 leaves it to Try again.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 0 – 600000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_LIVE_REFRESH_RETRY` |
+
 ## ui.logs
 
 ### `ui.logs.colorize`

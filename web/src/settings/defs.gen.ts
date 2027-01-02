@@ -438,6 +438,7 @@ export interface SettingValues {
   "ui.live.probe_timeout": number;
   "ui.live.reconnect_max": number;
   "ui.live.reconnect_min": number;
+  "ui.live.refresh_retry": number;
   "ui.logs.colorize": boolean;
   "ui.logs.fold_progress": boolean;
   "ui.logs.line_numbers": boolean;
@@ -7167,6 +7168,22 @@ export const settingDefs: readonly SettingDef[] = [
     "unit": "ms",
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.live.refresh_retry",
+    "kind": "duration",
+    "default": 15000,
+    "title": "Try a failed refresh again",
+    "description": "When fresh data can't be loaded, the page keeps what it shows, a note says from when it is, and Kild asks again this often. 0 leaves it to Try again.",
+    "group": "ui.live",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true
   },
   {
     "key": "ui.logs.colorize",

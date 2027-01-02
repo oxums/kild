@@ -48,7 +48,7 @@ const TYPES: Record<string, { displayName: string; icon: string; models: AIModel
   },
   anthropic: {
     displayName: "Anthropic",
-    icon: "svgl:anthropic",
+    icon: "svgl:anthropic_white",
     description: "Claude models, with prompt caching and extended thinking.",
     models: [
       m("claude-opus-5-5", "Claude Opus 5.5", 1_000_000, 128_000, ["low", "medium", "high", "max"], "$5/M in · $25/M out"),

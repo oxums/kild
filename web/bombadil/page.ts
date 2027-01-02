@@ -109,6 +109,13 @@ export function seen(w: Win): Seen {
   w.addEventListener("keydown", undone, true);
   w.addEventListener("click", undone, true);
   for (const e of ["input", "pointerdown", "keydown", "wheel", "resize", "popstate"]) w.addEventListener(e, () => (s.ours = w.performance.now()), true);
+  // What an input causes comes late on a busy computer: the time in which nothing could run is not counted.
+  let ran = w.performance.now();
+  w.setInterval(() => {
+    const gap = w.performance.now() - ran;
+    if (gap > 200 && ran - s.ours < CAUSED) s.ours += gap;
+    ran += gap;
+  }, 50);
   d.addEventListener("focusin", (e) => !(e.target as Element).closest(`[data-modal], ${MENU}`) && (s.focus = e.target as Element));
   d.addEventListener("focusout", (e) => !e.relatedTarget && !d.querySelector(`[data-modal], ${MENU}`) && (s.focus = null));
   w.setInterval(() => d.querySelector(MODAL) && (s.modal = w.performance.now()), 50);

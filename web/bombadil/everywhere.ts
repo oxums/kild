@@ -186,6 +186,8 @@ const esc = check(
     // One Esc may also go back a step, empty the search field or close a hint or a list, but each has to do something.
     // A question that opens over it ("Discard your changes?") is the answer: one more Esc would take that back.
     const buttons = () => top.querySelectorAll("button").length;
+    const shaken = () => top.querySelector(".k-shake"); // a new one each time: it asks already, and says so again
+    const shook = shaken();
     const offered = buttons();
     const says = () => d.querySelectorAll("[data-open], [role=listbox], [role=tooltip]").length + (top as HTMLElement).innerText + [...top.querySelectorAll("input, textarea")].map((f) => (f as HTMLInputElement).value).join("|") + (d.activeElement && nameOf(d.activeElement)); // or leads out of a search field
     for (let i = 0, was = ""; i < 4 && top.isConnected && overlays(d).at(-1) === top && was !== (was = says()); i++) {
@@ -195,7 +197,7 @@ const esc = check(
     const diff = changed(before, owned(w));
     if (diff) return `Esc in ${name}: ${diff}`;
     // A dialog with something that is shown only once asks first: it offers one more answer now. "Copied" on a button is none.
-    if (top.isConnected && top.matches(`${MODAL}, ${MENU}`) && overlays(d).at(-1) === top && buttons() <= offered) return `Esc does not close ${name}`;
+    if (top.isConnected && top.matches(`${MODAL}, ${MENU}`) && overlays(d).at(-1) === top && buttons() <= offered && (!shaken() || shaken() === shook)) return `Esc does not close ${name}`;
     if (last && !overlays(d).length && d.activeElement === d.body && from?.isConnected && visible(from) && !from.matches(":disabled")) return `after Esc in ${name} the keyboard is nowhere, it was on ${nameOf(from)}`;
     return null;
   },

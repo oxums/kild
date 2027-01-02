@@ -4161,8 +4161,11 @@ func (x *PauseResponse) GetWorkload() *Workload {
 }
 
 type UnpauseRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Handle        string                 `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Handle string                 `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`
+	// Have the kernel read up to this much of its memory back from swap, all at
+	// once, while it goes on. By itself it waits for one page after another.
+	ReadAhead     uint64 `protobuf:"varint,2,opt,name=read_ahead,json=readAhead,proto3" json:"read_ahead,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4202,6 +4205,13 @@ func (x *UnpauseRequest) GetHandle() string {
 		return x.Handle
 	}
 	return ""
+}
+
+func (x *UnpauseRequest) GetReadAhead() uint64 {
+	if x != nil {
+		return x.ReadAhead
+	}
+	return 0
 }
 
 type UnpauseResponse struct {
@@ -4435,11 +4445,15 @@ func (x *UpdateResponse) GetWorkload() *Workload {
 }
 
 type ReclaimRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Handle        string                 `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`
-	Bytes         uint64                 `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"` // how much at most
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Handle string                 `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`
+	Bytes  uint64                 `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"` // how much at most
+	// About how much in a second, in small pieces with pauses, so that others on
+	// the same disk hardly feel it and it ends at once when the call is given up.
+	// 0: as fast as the disk takes it.
+	BytesPerSecond uint64 `protobuf:"varint,3,opt,name=bytes_per_second,json=bytesPerSecond,proto3" json:"bytes_per_second,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ReclaimRequest) Reset() {
@@ -4482,6 +4496,13 @@ func (x *ReclaimRequest) GetHandle() string {
 func (x *ReclaimRequest) GetBytes() uint64 {
 	if x != nil {
 		return x.Bytes
+	}
+	return 0
+}
+
+func (x *ReclaimRequest) GetBytesPerSecond() uint64 {
+	if x != nil {
+		return x.BytesPerSecond
 	}
 	return 0
 }
@@ -7444,9 +7465,11 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x19\n" +
 	"\bquiet_ms\x18\x02 \x01(\rR\aquietMs\"H\n" +
 	"\rPauseResponse\x127\n" +
-	"\bworkload\x18\x01 \x01(\v2\x1b.kild.container.v1.WorkloadR\bworkload\"(\n" +
+	"\bworkload\x18\x01 \x01(\v2\x1b.kild.container.v1.WorkloadR\bworkload\"G\n" +
 	"\x0eUnpauseRequest\x12\x16\n" +
-	"\x06handle\x18\x01 \x01(\tR\x06handle\"J\n" +
+	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x1d\n" +
+	"\n" +
+	"read_ahead\x18\x02 \x01(\x04R\treadAhead\"J\n" +
 	"\x0fUnpauseResponse\x127\n" +
 	"\bworkload\x18\x01 \x01(\v2\x1b.kild.container.v1.WorkloadR\bworkload\"'\n" +
 	"\rDeleteRequest\x12\x16\n" +
@@ -7457,10 +7480,11 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\tresources\x18\x02 \x01(\v2\x1c.kild.container.v1.ResourcesR\tresources\x122\n" +
 	"\x05files\x18\x03 \x03(\v2\x1c.kild.container.v1.FileMountR\x05files\"I\n" +
 	"\x0eUpdateResponse\x127\n" +
-	"\bworkload\x18\x01 \x01(\v2\x1b.kild.container.v1.WorkloadR\bworkload\">\n" +
+	"\bworkload\x18\x01 \x01(\v2\x1b.kild.container.v1.WorkloadR\bworkload\"h\n" +
 	"\x0eReclaimRequest\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x14\n" +
-	"\x05bytes\x18\x02 \x01(\x04R\x05bytes\"'\n" +
+	"\x05bytes\x18\x02 \x01(\x04R\x05bytes\x12(\n" +
+	"\x10bytes_per_second\x18\x03 \x01(\x04R\x0ebytesPerSecond\"'\n" +
 	"\x0fReclaimResponse\x12\x14\n" +
 	"\x05bytes\x18\x01 \x01(\x04R\x05bytes\"\xa4\x01\n" +
 	"\vListRequest\x12B\n" +

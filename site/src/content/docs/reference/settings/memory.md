@@ -65,6 +65,111 @@ A service with an OOM kill threshold that stays above its memory limit (slowed d
 | Scopes | instance, project |
 | Environment | `KILD_MEMORY_OVER_LIMIT_WARN_AFTER` |
 
+### `memory.paused.after`
+
+**Move out a paused service's memory**
+
+A sleeping service that has been paused for this long gives its memory to swap, in a quiet moment, and gets it back when it wakes. Its first answer then takes a second or two instead of milliseconds. Needs swap on an SSD or compressed memory (zram). Services with Swap off or critical memory priority keep theirs. 0: never.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 0 – 31536000000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PAUSED_AFTER` |
+
+### `memory.paused.keep_percent`
+
+**Swap kept for running services** · _advanced_
+
+Paused services leave this share of a machine's swap free.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `25` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PAUSED_KEEP_PERCENT` |
+
+### `memory.paused.max_per_day`
+
+**Move out at most in a day** · _advanced_
+
+For each machine, since writing wears an SSD. Compressed memory (zram) does not count. 0: no limit.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `21474836480` |
+| Unit | bytes |
+| Range | 0 – 1125899906842624 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PAUSED_MAX_PER_DAY` |
+
+### `memory.paused.pays_after`
+
+**Worth moving out** · _advanced_
+
+Only when the service is likely to stay paused for this much longer, by how long its last pauses were.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1800000` |
+| Unit | ms |
+| Range | 0 – 604800000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PAUSED_PAYS_AFTER` |
+
+### `memory.paused.rate`
+
+**Move out at most** · _advanced_
+
+About how much a second goes to swap, in small pieces, so that others on the same disk hardly feel it. After each memory.reclaim.step Kild looks whether the disk is still quiet.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `16777216` |
+| Unit | bytes |
+| Range | 1048576 – 4294967296 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PAUSED_RATE` |
+
+### `memory.paused.read_ahead`
+
+**Read back when it wakes** · _advanced_
+
+How much of its memory is read back at once when a paused service wakes, if the machine has the room. That is far faster than one page after another. What is beyond it comes back as it is used. 0: all of it does.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1073741824` |
+| Unit | bytes |
+| Range | 0 – 1099511627776 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PAUSED_READ_AHEAD` |
+
+### `memory.paused.return_rate`
+
+**Comes back at least** · _advanced_
+
+How much a second a program gets back from swap on a slow disk, one page after another. A service that wakes or stops with memory in swap may take that much longer before it is started anew or killed.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `16777216` |
+| Unit | bytes |
+| Range | 1048576 – 4294967296 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_PAUSED_RETURN_RATE` |
+
 ### `memory.pressure.at_limit_percent`
 
 **At its own limit** · _advanced_
@@ -580,6 +685,81 @@ PR environments' services that don't set their own priority get this one, below 
 | Options | `critical`, `normal`, `low` |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_MEMORY_PRIORITY_PREVIEW` |
+
+### `memory.quiet.for`
+
+**Quiet for** · _advanced_
+
+How long the disk and the processor have to be no busier than usual before work that can wait begins.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 10000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_QUIET_FOR` |
+
+### `memory.quiet.learn`
+
+**Learn what is usual** · _advanced_
+
+How long Kild watches a machine, after it or Kild started, before it knows what is usual there.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10800000` |
+| Unit | ms |
+| Range | 0 – 604800000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_QUIET_LEARN` |
+
+### `memory.quiet.margin_percent`
+
+**Still quiet** · _advanced_
+
+This much over the usual is quiet too, for a machine where every minute is like the last.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `2` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_QUIET_MARGIN_PERCENT` |
+
+### `memory.quiet.max_busy_percent`
+
+**Never quiet above** · _advanced_
+
+When something waited for the disk or the processor for more than this share of the time, it is no quiet moment, however usual that is.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `40` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_QUIET_MAX_BUSY_PERCENT` |
+
+### `memory.quiet.remember`
+
+**Usual of the last** · _advanced_
+
+What is usual is the middle of all minutes of this time, so a part of the day that is always busy stays a busy one.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `604800000` |
+| Unit | ms |
+| Range | 3600000 – 2592000000 |
+| Scopes | instance |
+| Environment | `KILD_MEMORY_QUIET_REMEMBER` |
 
 ### `memory.reclaim.enabled`
 

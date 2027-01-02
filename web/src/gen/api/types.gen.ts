@@ -15916,6 +15916,29 @@ export type PauseInBody = {
     reason?: string;
 };
 
+export type PausedMemory = {
+    /**
+     * What they still hold in memory.
+     */
+    memoryBytes: number;
+    /**
+     * How many sleep here and are only paused (pauseWhenSleeping).
+     */
+    services: number;
+    /**
+     * off: nothing moves out here. done: there is nothing more to move. waiting: not yet. learning: Kild does not know yet how busy this machine usually is. busy: the machine has more to do than usual. moving: it goes out now.
+     */
+    state: 'off' | 'done' | 'waiting' | 'learning' | 'busy' | 'moving';
+    /**
+     * What of theirs moved to swap.
+     */
+    swapBytes: number;
+    /**
+     * The reason for that, in words.
+     */
+    why?: string;
+};
+
 export type Peer = {
     addedAt: string;
     addedBy?: string;
@@ -23116,9 +23139,17 @@ export type SwapHere = {
     autoBytes?: number;
     managedBy: 'kild' | 'system';
     /**
+     * What they hold in memory that could go there: their own and shared memory, without files.
+     */
+    memoryBytes: number;
+    /**
      * server, or a node's name.
      */
     node: string;
+    /**
+     * It sleeps and is only paused there (pauseWhenSleeping).
+     */
+    paused: boolean;
     /**
      * Why it has another amount than the one its settings say.
      */
@@ -23163,6 +23194,10 @@ export type SwapService = {
      * What each replica may have there now. -1: any amount. Missing: nobody could say.
      */
     limitBytes?: number;
+    /**
+     * What its replicas hold in memory that could go there: their own and shared memory, without files.
+     */
+    memoryBytes: number;
     name: string;
     /**
      * More is there than it may have now. It stays until it is used again. Not said of a paused one, which uses nothing.
@@ -23211,13 +23246,17 @@ export type SwapState = {
      * kild: shared out by memory priority. system: Kild leaves it alone and goes by the memory.
      */
     managedBy: 'kild' | 'system';
+    /**
+     * The memory of the services that sleep here and are only paused. It moves to swap in a quiet moment (memory.paused.*). Missing: there is none.
+     */
+    pausedMemory?: PausedMemory;
     rootFilesystem?: string;
     /**
      * The services that run here or are paused while they sleep, the ones with most in swap first.
      */
     services: Array<SwapService>;
     /**
-     * What Kild gives, or would give, all services here together. It can be more than there is, since they do not need it at the same moment.
+     * What Kild gives, or would give, all services here together. It can be more than there is, since they do not need it at the same moment. Without paused ones that may have any amount.
      */
     sharedOutBytes: number;
     /**

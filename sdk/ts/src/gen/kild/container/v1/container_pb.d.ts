@@ -2001,6 +2001,14 @@ export declare type UnpauseRequest = Message<"kild.container.v1.UnpauseRequest">
    * @generated from field: string handle = 1;
    */
   handle: string;
+
+  /**
+   * Have the kernel read up to this much of its memory back from swap, all at
+   * once, while it goes on. By itself it waits for one page after another.
+   *
+   * @generated from field: uint64 read_ahead = 2;
+   */
+  readAhead: bigint;
 };
 
 /**
@@ -2113,6 +2121,15 @@ export declare type ReclaimRequest = Message<"kild.container.v1.ReclaimRequest">
    * @generated from field: uint64 bytes = 2;
    */
   bytes: bigint;
+
+  /**
+   * About how much in a second, in small pieces with pauses, so that others on
+   * the same disk hardly feel it and it ends at once when the call is given up.
+   * 0: as fast as the disk takes it.
+   *
+   * @generated from field: uint64 bytes_per_second = 3;
+   */
+  bytesPerSecond: bigint;
 };
 
 /**

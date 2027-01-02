@@ -1041,17 +1041,22 @@ func (x *HeartbeatResponse) GetMemory() *Memory {
 
 // Memory is one reading of a machine's memory, in bytes (/proc/meminfo, PSI and ZFS' arcstats).
 type Memory struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Total         uint64                 `protobuf:"varint,1,opt,name=total,proto3" json:"total,omitempty"`
-	Available     uint64                 `protobuf:"varint,2,opt,name=available,proto3" json:"available,omitempty"`
-	Arc           uint64                 `protobuf:"varint,3,opt,name=arc,proto3" json:"arc,omitempty"` // ZFS' cache, and the least it keeps of it
-	ArcMin        uint64                 `protobuf:"varint,4,opt,name=arc_min,json=arcMin,proto3" json:"arc_min,omitempty"`
-	SwapTotal     uint64                 `protobuf:"varint,5,opt,name=swap_total,json=swapTotal,proto3" json:"swap_total,omitempty"` // what this machine may use of it: a container (LXC) can have less than the host
-	SwapFree      uint64                 `protobuf:"varint,6,opt,name=swap_free,json=swapFree,proto3" json:"swap_free,omitempty"`
-	Anon          uint64                 `protobuf:"varint,7,opt,name=anon,proto3" json:"anon,omitempty"`                                      // the programs' own memory that is not in swap
-	PressureSome  float64                `protobuf:"fixed64,8,opt,name=pressure_some,json=pressureSome,proto3" json:"pressure_some,omitempty"` // avg10, percent
-	PressureFull  float64                `protobuf:"fixed64,9,opt,name=pressure_full,json=pressureFull,proto3" json:"pressure_full,omitempty"`
-	Psi           bool                   `protobuf:"varint,10,opt,name=psi,proto3" json:"psi,omitempty"` // the kernel has pressure stall information
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Total        uint64                 `protobuf:"varint,1,opt,name=total,proto3" json:"total,omitempty"`
+	Available    uint64                 `protobuf:"varint,2,opt,name=available,proto3" json:"available,omitempty"`
+	Arc          uint64                 `protobuf:"varint,3,opt,name=arc,proto3" json:"arc,omitempty"` // ZFS' cache, and the least it keeps of it
+	ArcMin       uint64                 `protobuf:"varint,4,opt,name=arc_min,json=arcMin,proto3" json:"arc_min,omitempty"`
+	SwapTotal    uint64                 `protobuf:"varint,5,opt,name=swap_total,json=swapTotal,proto3" json:"swap_total,omitempty"` // what this machine may use of it: a container (LXC) can have less than the host
+	SwapFree     uint64                 `protobuf:"varint,6,opt,name=swap_free,json=swapFree,proto3" json:"swap_free,omitempty"`
+	Anon         uint64                 `protobuf:"varint,7,opt,name=anon,proto3" json:"anon,omitempty"`                                      // the programs' own memory that is not in swap
+	PressureSome float64                `protobuf:"fixed64,8,opt,name=pressure_some,json=pressureSome,proto3" json:"pressure_some,omitempty"` // avg10, percent
+	PressureFull float64                `protobuf:"fixed64,9,opt,name=pressure_full,json=pressureFull,proto3" json:"pressure_full,omitempty"`
+	Psi          bool                   `protobuf:"varint,10,opt,name=psi,proto3" json:"psi,omitempty"` // the kernel has pressure stall information
+	// Counters that grow until the machine starts again: how long requests to the
+	// disk that swap is on took, and how long a program waited for a processor.
+	// Unset: not known, or swap is on no disk.
+	DiskWaitMs    *uint64 `protobuf:"varint,11,opt,name=disk_wait_ms,json=diskWaitMs,proto3,oneof" json:"disk_wait_ms,omitempty"`
+	CpuWaitMs     *uint64 `protobuf:"varint,12,opt,name=cpu_wait_ms,json=cpuWaitMs,proto3,oneof" json:"cpu_wait_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1154,6 +1159,20 @@ func (x *Memory) GetPsi() bool {
 		return x.Psi
 	}
 	return false
+}
+
+func (x *Memory) GetDiskWaitMs() uint64 {
+	if x != nil && x.DiskWaitMs != nil {
+		return *x.DiskWaitMs
+	}
+	return 0
+}
+
+func (x *Memory) GetCpuWaitMs() uint64 {
+	if x != nil && x.CpuWaitMs != nil {
+		return *x.CpuWaitMs
+	}
+	return 0
 }
 
 type ReadMemoryRequest struct {
@@ -2247,7 +2266,7 @@ const file_kild_node_v1_node_proto_rawDesc = "" +
 	"\fupdate_error\x18\b \x01(\tR\vupdateError\x120\n" +
 	"\x06builds\x18\t \x01(\v2\x18.kild.node.v1.NodeBuildsR\x06builds\x12,\n" +
 	"\x06memory\x18\n" +
-	" \x01(\v2\x14.kild.node.v1.MemoryR\x06memory\"\x93\x02\n" +
+	" \x01(\v2\x14.kild.node.v1.MemoryR\x06memory\"\x80\x03\n" +
 	"\x06Memory\x12\x14\n" +
 	"\x05total\x18\x01 \x01(\x04R\x05total\x12\x1c\n" +
 	"\tavailable\x18\x02 \x01(\x04R\tavailable\x12\x10\n" +
@@ -2260,7 +2279,12 @@ const file_kild_node_v1_node_proto_rawDesc = "" +
 	"\rpressure_some\x18\b \x01(\x01R\fpressureSome\x12#\n" +
 	"\rpressure_full\x18\t \x01(\x01R\fpressureFull\x12\x10\n" +
 	"\x03psi\x18\n" +
-	" \x01(\bR\x03psi\"Y\n" +
+	" \x01(\bR\x03psi\x12%\n" +
+	"\fdisk_wait_ms\x18\v \x01(\x04H\x00R\n" +
+	"diskWaitMs\x88\x01\x01\x12#\n" +
+	"\vcpu_wait_ms\x18\f \x01(\x04H\x01R\tcpuWaitMs\x88\x01\x01B\x0f\n" +
+	"\r_disk_wait_msB\x0e\n" +
+	"\f_cpu_wait_ms\"Y\n" +
 	"\x11ReadMemoryRequest\x12\x12\n" +
 	"\x04swap\x18\x01 \x01(\bR\x04swap\x12\x14\n" +
 	"\x05stuck\x18\x02 \x01(\bR\x05stuck\x12\x1a\n" +
@@ -2433,6 +2457,7 @@ func file_kild_node_v1_node_proto_init() {
 	if File_kild_node_v1_node_proto != nil {
 		return
 	}
+	file_kild_node_v1_node_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

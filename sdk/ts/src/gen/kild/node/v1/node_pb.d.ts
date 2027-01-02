@@ -687,6 +687,20 @@ export declare type Memory = Message<"kild.node.v1.Memory"> & {
    * @generated from field: bool psi = 10;
    */
   psi: boolean;
+
+  /**
+   * Counters that grow until the machine starts again: how long requests to the
+   * disk that swap is on took, and how long a program waited for a processor.
+   * Unset: not known, or swap is on no disk.
+   *
+   * @generated from field: optional uint64 disk_wait_ms = 11;
+   */
+  diskWaitMs?: bigint | undefined;
+
+  /**
+   * @generated from field: optional uint64 cpu_wait_ms = 12;
+   */
+  cpuWaitMs?: bigint | undefined;
 };
 
 /**

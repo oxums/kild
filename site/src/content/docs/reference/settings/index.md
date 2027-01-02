@@ -68,7 +68,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`live`](/reference/settings/live/) | 20 |
 | [`logs`](/reference/settings/logs/) | 25 |
 | [`mcp`](/reference/settings/mcp/) | 13 |
-| [`memory`](/reference/settings/memory/) | 57 |
+| [`memory`](/reference/settings/memory/) | 69 |
 | [`mesh`](/reference/settings/mesh/) | 22 |
 | [`monitors`](/reference/settings/monitors/) | 17 |
 | [`net`](/reference/settings/net/) | 32 |

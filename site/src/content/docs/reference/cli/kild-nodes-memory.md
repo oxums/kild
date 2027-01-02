@@ -10,7 +10,8 @@ sidebar:
 A machine's memory and swap, and who uses it
 
 Shows how much memory a machine has left, its swap with what each service has
-there, and what Kild did last to make room. Without a name: the server's own machine.
+there, where the memory of paused services is, and what Kild did last to make
+room. Without a name: the server's own machine.
 
 ## Usage
 

@@ -246,15 +246,15 @@ function Overview({ on, onIncident }: { on: boolean; onIncident(): void }) {
       <span className="relative grid size-2.5 shrink-0 place-items-center" aria-hidden>
         {on && page.data ? (
           <motion.span layout transition={spring} className="size-2.5 rounded-full" style={{ background: tone[page.data.overall] }} />
-        ) : on ? (
-          <Skeleton className="size-2.5 rounded-full" />
+        ) : on && !page.error ? (
+          <Skeleton fixed className="size-2.5 rounded-full" />
         ) : (
-          <span className="size-2.5 rounded-full bg-fg-faint" />
+          <span className={cn("size-2.5 rounded-full", page.error ? "bg-danger" : "bg-fg-faint")} />
         )}
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] text-fg">
-          {!on ? "The status page is off" : page.error ? <span className="text-danger">{errorText(page.error)}</span> : (page.data?.summary ?? <Skeleton className="inline-block h-3.5 w-40" />)}
+          {!on ? "The status page is off" : page.error ? <span className="text-danger">{errorText(page.error)}</span> : (page.data?.summary ?? <Skeleton fixed className="inline-block h-3.5 w-40" />)}
         </p>
         <p className="truncate text-xs text-fg-subtle">
           {on ? (
@@ -308,7 +308,7 @@ function ServicesRow({ on, onChoose }: { on: boolean; onChoose(): void }) {
         </p>
       </div>
       <span className="w-44 text-right text-xs text-fg-subtle tabular">
-        {q.error ? <span className="text-danger">{errorText(q.error)}</span> : c ? `${c.services} ${c.services === 1 ? "service" : "services"} · ${c.envs} ${c.envs === 1 ? "environment" : "environments"}` : on ? <Skeleton className="ml-auto h-3 w-28" /> : null}
+        {q.error ? <span className="text-danger">{errorText(q.error)}</span> : c ? `${c.services} ${c.services === 1 ? "service" : "services"} · ${c.envs} ${c.envs === 1 ? "environment" : "environments"}` : on ? <Skeleton fixed className="ml-auto h-3 w-28" /> : null}
       </span>
       <Button size="sm" icon={ListChecks} onClick={onChoose}>
         Choose services…

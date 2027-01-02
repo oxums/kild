@@ -6,7 +6,7 @@ export const queryClient = new QueryClient({
     queries: {
       // Live events keep caches fresh, so refetch-on-focus would only add load.
       refetchOnWindowFocus: false,
-      retry: (n, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && n < 2,
+      retry: (n, err) => !(err instanceof ApiError && ((err.status >= 400 && err.status < 500) || err.status === 501)) && n < 2,
     },
   },
 });

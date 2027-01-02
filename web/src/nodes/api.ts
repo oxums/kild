@@ -4,10 +4,10 @@
 // mesh.changed the same for the network between them (core/api/ops_mesh.go, D353).
 // ?mock=1 uses ./mock.ts, loaded on first use.
 import * as sdk from "@/gen/api/sdk.gen";
-import type { Blocked, CarriedPort, Emulator, HostMemoryView, JoinToken, Listener, MachineEmulation, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, OwnAddress, Path, Renumbering, SwapArea, SwapService, SwapState, TailnetMachine, Work } from "@/gen/api/types.gen";
+import type { Blocked, CarriedPort, Emulator, HostMemoryView, JoinToken, Listener, MachineEmulation, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, OwnAddress, Path, Renumbering, SwapArea, SwapFileView, SwapService, SwapState, TailnetMachine, Work } from "@/gen/api/types.gen";
 import { backendOf, o } from "@/traces/http";
 
-export type { Blocked, CarriedPort, Emulator, HostMemoryView, JoinToken, Listener, MachineEmulation, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, OwnAddress, Renumbering, SwapArea, SwapService, SwapState, TailnetMachine, Work };
+export type { Blocked, CarriedPort, Emulator, HostMemoryView, JoinToken, Listener, MachineEmulation, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, OwnAddress, Renumbering, SwapArea, SwapFileView, SwapService, SwapState, TailnetMachine, Work };
 export type { Move as MeshMove, Overview as MeshOverview, Path as MeshPath };
 export type NodeState = Node["state"];
 /** How a machine connects (D426, D463). */
@@ -65,6 +65,10 @@ export interface NodesApi {
   renumber(): Promise<Renumbering>;
   /** Its memory and swap, who has how much there, and what Kild makes of it. */
   memory(id: string): Promise<HostMemoryView>;
+  /** Starts making a swap file there, turns on one that is off, or keeps one that is being taken away (D475). */
+  addSwapFile(id: string, sizeBytes?: number): Promise<SwapFileView>;
+  /** Starts taking away the one that Kild made. */
+  removeSwapFile(id: string): Promise<SwapFileView>;
   /** Which other processors' images each machine runs (core/api/ops_emulation.go, D391). */
   emulation(node?: string): Promise<MachineEmulation[]>;
   /** Starts turning it on: its state is installing until that is done. */
@@ -96,6 +100,8 @@ const live: NodesApi = {
   relayPath: async (a, b, relay) => (await sdk.setMeshRelay({ ...o, body: { a, b, relay } })).data,
   renumber: async () => (await sdk.renumberNetwork({ ...o, query: { confirm: true } })).data,
   memory: async (id) => (await sdk.getHostMemory({ ...o, query: { node: id } })).data,
+  addSwapFile: async (id, sizeBytes) => (await sdk.addSwapFile({ ...o, path: { id }, body: { sizeBytes } })).data,
+  removeSwapFile: async (id) => (await sdk.removeSwapFile({ ...o, path: { id } })).data,
   emulation: async (node) => (await sdk.listEmulation({ ...o, query: { node } })).data.machines,
   emulate: async (id, architecture) => void (await sdk.turnOnEmulation({ ...o, path: { id, architecture: architecture as Arch } })),
   stopEmulating: async (id, architecture, confirm) => (await sdk.turnOffEmulation({ ...o, path: { id, architecture: architecture as Arch }, query: { confirm: confirm || undefined } })).data,

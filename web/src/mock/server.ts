@@ -1148,6 +1148,7 @@ export class MockServer implements MockHub {
             cpu: s.cpu,
             memoryBytes: BigInt(Math.round(s.mem)),
             memoryLimitBytes: BigInt(Math.round(s.memLimit)),
+            swapBytes: BigInt(Math.round(s.swap ?? 0)),
             netRxBps: BigInt(Math.round(s.rx)),
             netTxBps: BigInt(Math.round(s.tx)),
             diskUsedBytes: BigInt(Math.round(s.diskUsed)),
@@ -1214,17 +1215,18 @@ export class MockServer implements MockHub {
   }
 
   /** Series for the Metrics tab over `range` ("5m", "1h", "24h", "7d"…). */
-  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[]; requestErrors?: number[]; previewRequests?: number[]; previewRequestErrors?: number[] } {
+  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; swap?: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[]; requestErrors?: number[]; previewRequests?: number[]; previewRequestErrors?: number[] } {
     const { envId, resource } = this.findResource(rid);
     const span = parseRange(range);
     const h = this.ensureHistory(envId);
     const now = Date.now();
-    const out = { t: [] as number[], cpu: [] as number[], mem: [] as number[], rx: [] as number[], tx: [] as number[] };
+    const out = { t: [] as number[], cpu: [] as number[], mem: [] as number[], swap: [] as number[], rx: [] as number[], tx: [] as number[] };
     const add = (t: number, s: Sample | undefined) => {
       if (!s) return;
       out.t.push(t);
       out.cpu.push(s.cpu);
       out.mem.push(s.mem);
+      out.swap.push(s.swap ?? 0);
       out.rx.push(s.rx);
       out.tx.push(s.tx);
     };

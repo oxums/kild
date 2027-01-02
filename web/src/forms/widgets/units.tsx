@@ -10,7 +10,7 @@ import { Input } from "@/ui/input";
 import { Slider } from "@/ui/slider";
 import { formatBytes, formatDuration, parseBytes, parseDuration } from "../validate";
 
-export type Common = { id: string; disabled?: boolean; onBlur: () => void; placeholder?: string; "aria-invalid"?: boolean };
+export type Common = { id: string; disabled?: boolean; onBlur: () => void; placeholder?: string; "aria-invalid"?: boolean; "aria-describedby"?: string };
 
 export function Unit({ children }: { children: ReactNode }) {
   return (

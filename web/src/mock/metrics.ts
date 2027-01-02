@@ -11,6 +11,7 @@ export interface Sample {
   cpu: number;
   mem: number;
   memLimit: number;
+  swap?: number;
   rx: number;
   tx: number;
   diskUsed: number;
@@ -28,6 +29,7 @@ export interface GenState {
   burst: number; // multiplier above 1 that decays
   build: number; // 0..1 ramp
   disk: number;
+  swap: number;
 }
 
 interface Profile {
@@ -39,6 +41,7 @@ interface Profile {
   gc: boolean; // saw-tooth GC
   net: number; // mean bytes/s
   txRatio: number; // tx relative to rx
+  swap?: number; // what it has on disk in the end
 }
 
 export function profileOf(r: Resource): Profile {
@@ -46,13 +49,13 @@ export function profileOf(r: Resource): Profile {
   const name = r.name.toLowerCase();
   if (name.includes("redis")) return { cpu: 0.04, cpuVol: 0.02, memBase: 180 * MB, memLimit: limit, leak: 4_000, gc: false, net: 90_000, txRatio: 2.2 };
   if (r.kind === "database") return { cpu: 0.12, cpuVol: 0.06, memBase: 320 * MB, memLimit: limit, leak: 2_000, gc: false, net: 140_000, txRatio: 3 };
-  if (name.includes("worker")) return { cpu: 0.5, cpuVol: 0.35, memBase: 260 * MB, memLimit: limit, leak: 60_000, gc: true, net: 30_000, txRatio: 0.6 };
+  if (name.includes("worker")) return { cpu: 0.5, cpuVol: 0.35, memBase: 260 * MB, memLimit: limit, leak: 60_000, gc: true, net: 30_000, txRatio: 0.6, swap: 120 * MB };
   return { cpu: 0.18, cpuVol: 0.12, memBase: 210 * MB, memLimit: limit, leak: 25_000, gc: true, net: 220_000, txRatio: 4 };
 }
 
 export function newGen(r: Resource): GenState {
   const p = profileOf(r);
-  return { cpu: p.cpu, net: 0, mem: p.memBase * (1 + Math.random() * 0.2), burst: 0, build: 0, disk: r.volumes.reduce((n, v) => n + v.usedBytes, 0) };
+  return { cpu: p.cpu, net: 0, mem: p.memBase * (1 + Math.random() * 0.2), burst: 0, build: 0, disk: r.volumes.reduce((n, v) => n + v.usedBytes, 0), swap: (p.swap ?? 0) * 0.4 };
 }
 
 function gauss(): number {
@@ -99,6 +102,8 @@ export function step(g: GenState, r: Resource, tMs: number, dt: number, running:
   if (p.gc && g.mem > p.memBase * 1.45 && Math.random() < 0.25 * dt) g.mem = p.memBase * (0.92 + Math.random() * 0.1);
   if (!p.gc && g.mem > p.memBase * 1.25) g.mem = p.memBase * 1.25 - Math.random() * MB;
   g.mem = Math.max(p.memBase * 0.6, Math.min(g.mem, p.memLimit * 0.97));
+  // Swap: cold memory goes there bit by bit, and some comes back.
+  if (p.swap) g.swap = Math.max(0, ou(g.swap, p.swap, 0.004, MB * 0.8, dt));
   // Disk: slow growth.
   const size = r.volumes.reduce((n, v) => n + v.sizeBytes, 0);
   if (size) g.disk = Math.min(size, g.disk + (Math.random() * 600 + 50) * dt);
@@ -112,6 +117,7 @@ export function step(g: GenState, r: Resource, tMs: number, dt: number, running:
     cpu,
     mem: running ? g.mem : 0,
     memLimit: p.memLimit,
+    swap: running ? g.swap : 0,
     rx: traffic * (0.9 + Math.random() * 0.2) + (building ? 2_500_000 * g.build : 0), // builds pull layers
     tx: traffic * p.txRatio * (0.9 + Math.random() * 0.2),
     diskUsed: g.disk,

@@ -7,6 +7,7 @@ const colorVars: [string, Parameters<typeof getSetting>[0]][] = [
   ["--k-net-in", "ui.color.net_in"],
   ["--k-net-out", "ui.color.net_out"],
   ["--k-ram", "ui.color.ram"],
+  ["--k-swap", "ui.color.swap"],
   ["--k-cpu", "ui.color.cpu"],
   ["--k-disk-read", "ui.color.disk_read"],
   ["--k-disk-write", "ui.color.disk_write"],

@@ -2,18 +2,23 @@
 // choice for it means there, and what "Automatic" is for a service.
 import { bytes } from "@/lib/format";
 import { parseBytes } from "@/forms/validate";
-import type { SwapArea, SwapState } from "./api";
+import type { SwapArea, SwapFileView, SwapState } from "./api";
 import type { SwapHere } from "./placement-api";
 
 export type SwapBy = SwapState["managedBy"];
 
-const DEVICES: Record<NonNullable<SwapArea["device"]>, string> = { nvme: "NVMe", ssd: "SSD", hdd: "Hard disk", card: "Memory card", network: "Network disk", virtual: "Virtual disk", memory: "zram" };
+export const DEVICES: Record<NonNullable<SwapArea["device"]>, string> = { nvme: "NVMe", ssd: "SSD", hdd: "Hard disk", card: "Memory card", network: "Network disk", virtual: "Virtual disk", memory: "zram" };
 export const deviceOf = (a: SwapArea) => (a.device ? DEVICES[a.device] : a.zfs ? "ZFS" : a.kind === "file" ? "File" : "Partition");
 export const SPEEDS: Record<SwapArea["speed"], { word: string; text: string }> = {
   fast: { word: "Fast", text: "Memory comes back from it quickly" },
   slow: { word: "Slow", text: "Memory comes back from it slowly, so services get less of it" },
   memory: { word: "In memory", text: "Compressed, so it takes some memory itself and does not count as room" },
 };
+
+/** It is on its way: the machine is asked more often. */
+export const swapFileBusy = (f: SwapFileView | undefined) => f?.state === "adding" || f?.state === "removing" || f?.state === "keeping";
+/** The size a swap file is to have, undefined while the field holds none that fits. */
+export const swapSize = (f: SwapFileView, v: unknown) => (typeof v === "number" && v >= (f.leastBytes ?? 0) && v <= (f.mostBytes ?? 0) ? v : undefined);
 
 /** What to know about the swap that is there, worst first. */
 export function warnings(s: SwapState): string[] {

@@ -33,7 +33,7 @@ import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import type { Sandbox } from "@/sandboxes/api";
-import { SERVER, type Blocked, type CarriedPort, type Emulator, type HostMemoryView, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type SwapArea, type SwapService, type TailnetMachine, type Via, type WayTo, type Work } from "./api";
+import { SERVER, type Blocked, type CarriedPort, type Emulator, type HostMemoryView, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type SwapArea, type SwapFileView, type SwapService, type TailnetMachine, type Via, type WayTo, type Work } from "./api";
 import { ARCHS, builds, describe, inNetwork, joinCommand, ONLY_BUILDS, onlyBuilds, runsServices, wayArgs, WAYS } from "./logic";
 
 const MIN = 60_000;
@@ -199,7 +199,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         os: "Ubuntu 26.04",
         address: "203.0.113.21",
         addresses: ["203.0.113.21", "2001:db8::21"],
-        usage: { cpuCores: 16, load: 3.4, memoryTotal: 64 * GB, memoryAvailable: 41 * GB, swapTotal: 16 * GB, swapFree: 16 * GB, diskTotal: 960 * GB, diskFree: 702 * GB },
+        usage: { cpuCores: 16, load: 3.4, memoryTotal: 64 * GB, memoryAvailable: 41 * GB, swapTotal: 20 * GB, swapFree: 18.8 * GB, diskTotal: 960 * GB, diskFree: 702 * GB },
         work: [work("sandbox", "sandbox_amp1", "crawler"), work("sandbox", "sandbox_amp2", "evals", { inUse: true }), work("sandbox", "sandbox_amp3", "scratch", { state: "paused", running: false }), work("dev box", "devbox_amp1", "web main"), work("service", "res_web", "Web app", { state: "active" }), work("service with a volume", "res_redis", "Redis", { state: "active", inUse: true })],
       }),
       node("node_forge", "forge", now - 19 * D, {
@@ -385,8 +385,8 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     return paths().find((p) => ends.includes(p.a) && ends.includes(p.b) && p.a !== p.b)!;
   };
 
-  // The memory and swap of each machine (core/deploy/memory_swap.go). forge has no swap, so
-  // its dialog shows the command, and finds some a while after it was opened.
+  // The memory and swap of each machine (core/deploy/memory_swap.go). forge has none, ampere-1 has
+  // a file of Kild's beside its own, and rack-2 is a container, where Kild cannot make one (D475).
   const AREAS: Record<string, SwapArea[]> = {
     [SERVER]: [{ name: "/swapfile", kind: "file", device: "nvme", speed: "fast", priority: -2, sizeBytes: 8 * GB, usedBytes: 0.9 * GB, encrypted: false }],
     node_ampere: [{ name: "/dev/mapper/swap", kind: "partition", device: "ssd", speed: "fast", priority: -2, sizeBytes: 16 * GB, usedBytes: 0, encrypted: true }],
@@ -395,13 +395,34 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       { name: "/dev/sdb2", kind: "partition", device: "hdd", speed: "slow", priority: -2, sizeBytes: 8 * GB, usedBytes: 2.7 * GB, encrypted: true },
     ],
   };
-  let opened = 0;
+  const SWAPFILE = "/var/lib/kild-agent/kild-swap/swapfile";
+  const files = new Map<string, { size: number; used: number; doing?: "adding" | "removing" | "keeping"; at: number }>([["node_ampere", { size: 4 * GB, used: 1.2 * GB, at: 0 }]]);
+  const swapFileOf = (n: Node): SwapFileView => {
+    const freeBytes = (n.usage?.diskFree ?? 0) - (files.get(n.id)?.size ?? 0);
+    if (n.id === "node_rack2") return { state: "blocked", freeBytes, detail: "This machine is a container (LXC, Docker or similar), so its swap belongs to the machine around it.", fix: "Give it swap there. On a Proxmox host, with this container's number in place of 100:", command: "pct set 100 --swap 4096" };
+    const f = files.get(n.id);
+    const done = f?.doing ? (Date.now() - f.at) / (step * (f.doing === "removing" ? 8 : 3)) : 0;
+    if (f && done >= 1) {
+      if (f.doing === "removing") files.delete(n.id);
+      else delete f.doing;
+      return swapFileOf(n);
+    }
+    const device = n.id === "node_forge" ? ("virtual" as const) : ("nvme" as const);
+    if (!f) return { state: "none", path: SWAPFILE, freeBytes, device, suggestedBytes: 4 * GB, leastBytes: GB / 4, mostBytes: freeBytes - 5 * GB };
+    return { state: f.doing ?? "on", path: SWAPFILE, freeBytes, device, sizeBytes: f.size, usedBytes: f.used * (f.doing === "removing" ? 1 - done : 1) };
+  };
+  /** What a machine has: its own and Kild's file. The list says the same. */
+  const areasOf = (n: Node): SwapArea[] => {
+    const f = swapFileOf(n);
+    const all = [...(AREAS[n.id] ?? []), ...(f.state !== "none" && f.state !== "blocked" && f.state !== "adding" ? [{ name: SWAPFILE, kind: "file" as const, device: f.device, speed: "fast" as const, priority: -3, sizeBytes: f.sizeBytes!, usedBytes: f.usedBytes!, encrypted: false }] : [])];
+    const counted = all.filter((a) => a.name !== SWAPFILE || f.state === "on");
+    const total = counted.reduce((x, a) => x + a.sizeBytes, 0);
+    if (n.usage && total !== n.usage.swapTotal) Object.assign(n.usage, { swapTotal: total, swapFree: total - counted.reduce((x, a) => x + a.usedBytes, 0) });
+    return all;
+  };
   const memory = (n: Node): HostMemoryView => {
     const u = n.usage!;
-    if (n.id === "node_forge" && opened && Date.now() - opened > step * 20) {
-      AREAS[n.id] ??= [{ name: "/swapfile", kind: "file", device: "virtual", speed: "fast", priority: -2, sizeBytes: 4 * GB, usedBytes: 0, encrypted: false }];
-      Object.assign(u, { swapTotal: 4 * GB, swapFree: 4 * GB });
-    } else if (n.id === "node_forge") opened ||= Date.now();
+    const areas = n.needsUpdate ? [] : areasOf(n);
     const total = u.swapTotal ?? 0;
     const free = u.swapFree ?? 0;
     const at = iso(Date.now());
@@ -409,7 +430,6 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     const out: HostMemoryView = { host, state: "fine", room: { bytes: u.memoryAvailable, availableBytes: u.memoryAvailable, reservedBytes: GB / 4, lowBytes: u.memoryTotal * 0.05, zfsBytes: 0 }, steps: [], order: [] };
     if (n.needsUpdate) return { ...out, error: `${n.name} runs an older version of Kild that does not say how much memory it has left. Update it: kild nodes update ${n.name}` };
     const by = n.swap ?? "kild";
-    const areas = AREAS[n.id] ?? [];
     const first = server.state.projects[0]?.id;
     const isPaused = (r: { id: string }, env: string) => server.state.deployments.some((d) => d.resourceId === r.id && d.environmentId === env && isPausedAsleep(d.state, d.message));
     const here = server.state.environments.filter((e) => e.projectId === first).flatMap((e, at) =>
@@ -419,13 +439,14 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         const share = setting === "off" || (setting === "auto" && holds) ? 0 : setting === "auto" ? GB / 4 : (parseBytes(setting) ?? 0);
         const paused = isPaused(r, e.id);
         const usedBytes = !share || total <= free ? 0 : paused ? 0.5 * GB : Math.min(share, (300 * 2 ** 20) / (i + 1));
-        return { projectId: e.projectId, environmentId: e.id, resourceId: r.id, name: r.name, priority: "normal", setting, usedBytes, memoryBytes: (paused && usedBytes ? 0.1 : 0.6) * GB, limitBytes: (by === "system" || paused) && setting === "auto" ? -1 : share, shareBytes: share, over: false, paused };
+        return { projectId: e.projectId, environmentId: e.id, resourceId: r.id, name: r.name, priority: "normal", setting, usedBytes, memoryBytes: (paused && usedBytes ? 0.1 : 0.6) * GB, limitBytes: (by === "system" || paused) && setting === "auto" ? -1 : share, shareBytes: share, over: false, paused, needsSwap: false };
       }),
     );
     const asleep = here.filter((x) => x.paused);
     const slow = areas.some((a) => a.speed === "slow");
     return {
       ...out,
+      swapFile: swapFileOf(n),
       swap: {
         managedBy: by, chosen: !!n.swap, totalBytes: total, freeBytes: free, areas, zswap: false, swappiness: 60, rootFilesystem: "ext4",
         countsPercent: total ? Math.round(areas.reduce((x, a) => x + a.sizeBytes * { fast: 50, slow: 10, memory: 0 }[a.speed], 0) / total) : 0,
@@ -784,6 +805,29 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     async memory(id) {
       await wait();
       return clone(memory(reached(find(id))));
+    },
+    async addSwapFile(id, size) {
+      await wait();
+      const n = reached(find(id));
+      const was = swapFileOf(n);
+      if (was.state === "blocked") throw new ApiError(409, "Kild cannot make a swap file there", `${was.detail} ${was.fix} ${was.command}`, "swap_file_blocked");
+      const f = files.get(n.id);
+      if (f) Object.assign(f, { doing: "keeping", used: was.usedBytes, at: Date.now() });
+      else files.set(n.id, { size: size ?? was.suggestedBytes!, used: 0, doing: "adding", at: Date.now() });
+      void sleep(step * 3).then(() => (areasOf(n), changed(n.id)));
+      return clone(swapFileOf(n));
+    },
+    async removeSwapFile(id) {
+      await wait();
+      const n = reached(find(id));
+      swapFileOf(n);
+      const f = files.get(n.id);
+      if (!f) throw new ApiError(409, "Kild made no swap file there", `${n.name} has none from Kild. Swap that somebody else set up is turned off there, the way it was set up.`, "swap_file_missing");
+      Object.assign(f, { doing: "removing", at: Date.now() });
+      areasOf(n);
+      changed(n.id);
+      void sleep(step * 8).then(() => (areasOf(n), changed(n.id)));
+      return clone(swapFileOf(n));
     },
     async emulation(node) {
       await wait();

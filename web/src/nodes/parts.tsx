@@ -73,7 +73,7 @@ export function MemoryBars({ total, available, swapTotal = 0, swapFree = 0, tip 
   return (
     <div className="flex flex-col gap-1">
       <Bar label="Memory" kind="memory" d={d} text={dimText("memory", d) + (swap.known ? ` · swap ${dimText("memory", swap)}` : "")} tip={tip} />
-      <Tip content={swapTip ?? (swap.known ? "Swap in use: memory that was moved to the disk" : total ? "No swap here. Its menu has Manage swap, which says how to add some" : "It has not sent its numbers yet")}>
+      <Tip content={swapTip ?? (swap.known ? "Swap in use: memory that was moved to the disk" : total ? "No swap here. Its menu has Add swap file" : "It has not sent its numbers yet")}>
         {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- drawn like the bars around it, which a <meter> cannot be */}
         <div role="meter" aria-label="Swap" aria-valuenow={Math.round(swap.usedPct)} aria-valuemin={0} aria-valuemax={100} aria-valuetext={swap.known ? dimText("memory", swap) : "none"} className="relative h-1 overflow-hidden rounded-full bg-tint/[0.06]">
           <motion.span className="absolute inset-y-0 left-0 rounded-full bg-accent/60" initial={false} animate={{ width: `${swap.usedPct}%` }} transition={spring} />

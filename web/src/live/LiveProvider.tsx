@@ -122,7 +122,7 @@ async function backfillMetrics(ids: ID[], live: () => boolean) {
       const tol = s.t.length > 1 ? (s.t.at(-1)! - s.t[0]!) / (s.t.length - 1) : 1000;
       // Functions: runs per step become per second, like the live samples.
       const perSec = (v?: number[]) => v?.map((n) => (n * 1000) / tol);
-      metricsStore.fill(id, { t: s.t, netIn: s.rx, netOut: s.tx, mem: s.mem, cpu: s.cpu, req: perSec(s.requests), inv: perSec(s.invocations) }, tol);
+      metricsStore.fill(id, { t: s.t, netIn: s.rx, netOut: s.tx, mem: s.mem, swap: s.swap, cpu: s.cpu, req: perSec(s.requests), inv: perSec(s.invocations) }, tol);
     }),
   );
 }

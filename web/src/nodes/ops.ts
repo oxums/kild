@@ -10,15 +10,17 @@ import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
 import { copy, errorText } from "@/panel/ops";
 import { getSetting } from "@/settings/store";
+import { bytes } from "@/lib/format";
 import { confirm } from "@/ui/confirm";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast, type ToastOptions } from "@/ui/toast";
-import { nodesApi, SERVER, type Emulator, type JoinToken, type MachineEmulation, type MeshOverview, type MeshPath, type CarriedPort, type Node, type NodeList, type Role, type Via, type WayTo, type Work } from "./api";
+import { nodesApi, SERVER, type Emulator, type JoinToken, type MachineEmulation, type MeshOverview, type MeshPath, type CarriedPort, type Node, type NodeList, type Role, type SwapFileView, type Via, type WayTo, type Work } from "./api";
 import { archTitle, builds, cannotRemove, dataStays, drainPlan, failedChecks, isBuild, NOT_OURS, removePlan, rest, restarts, ROLES, runsServices, WAYS } from "./logic";
 import { envCount, latencyText, movesText, pairStart, pairText, pathTitle } from "./mesh-logic";
 import { PlanBody } from "./PlanBody";
 import { readPlacement } from "./placement-queries";
 import { dropNode, nk, putNode, putPath, readMesh } from "./queries";
+import { swapFileBusy } from "./swap-logic";
 
 export { copy };
 
@@ -53,6 +55,60 @@ export const setSwap = (n: Node, swap: "kild" | "system" | "default"): Promise<b
   ).then(
     () => (void queryClient.invalidateQueries({ queryKey: nk.memoryOf(n.id) }), true),
     () => false,
+  );
+
+const readMemory = (n: Node) => queryClient.fetchQuery({ queryKey: nk.memoryOf(n.id), queryFn: () => nodesApi.memory(n.id), staleTime: 0 });
+const words = (f: SwapFileView) => [f.detail, f.fix, f.command].filter(Boolean).join(" ");
+
+/** Stays until the machine is done with its swap file (D475). Fails with what was in the way. */
+async function swapFileDone(n: Node, started: Promise<SwapFileView>, away?: boolean): Promise<SwapFileView> {
+  await started;
+  let f = (await readMemory(n)).swapFile;
+  while (swapFileBusy(f)) {
+    await new Promise((r) => setTimeout(r, getSetting("ui.nodes.emulation_poll")));
+    f = (await readMemory(n)).swapFile;
+  }
+  void queryClient.invalidateQueries({ queryKey: nk.list });
+  if (!f) throw new ApiError(502, `${called(n)} stopped answering. It goes on by itself. Once it is back, Manage swap shows how far it is.`);
+  const gone = away && (f.state === "none" || f.state === "blocked"); // what is in the way of another one is not about this one
+  if (f.detail && !gone) throw new ApiError(502, words(f));
+  return f;
+}
+
+/** Without a size: turns on the one that is there. */
+export const addSwapFile = (n: Node, size?: number) =>
+  toast
+    .promise(swapFileDone(n, nodesApi.addSwapFile(n.id, size)), {
+      loading: size ? `Adding ${bytes(size)} of swap…` : "Turning the swap file on…",
+      success: (f) => (f.state === "on" ? { title: `${called(n)} has a swap file of ${bytes(f.sizeBytes ?? 0)}`, description: "It is turned on again whenever the machine starts." } : { title: "The swap file was taken away again" }),
+      error: "Couldn't add the swap file",
+    })
+    .then(swallow, swallow);
+
+/** What services have in it goes back into memory first. other: there is more swap than this. */
+export async function removeSwapFile(n: Node, f: SwapFileView, other: boolean) {
+  const used = f.state === "on" ? (f.usedBytes ?? 0) : 0;
+  const ok = await confirm({
+    title: `Take the swap file away from ${n.server ? "the server" : n.name}?`,
+    body: `${used ? `${bytes(used)} in it go back into memory first, which can take minutes. Then the` : "The"} file is deleted. Nothing restarts.${other ? "" : " Without swap, Kild puts services to sleep sooner when memory runs out."}`,
+    confirmLabel: "Take away",
+    danger: true,
+  });
+  if (!ok) return;
+  await toast
+    .promise(swapFileDone(n, nodesApi.removeSwapFile(n.id), true), {
+      loading: "Taking the swap file away…",
+      success: (f) => (f.state === "on" ? "The swap file stays" : "The swap file is gone"),
+      error: "Couldn't take the swap file away",
+    })
+    .catch(swallow);
+}
+
+/** Changes their mind while it is being taken away. That it stays is said where it was being taken away. */
+export const keepSwapFile = (n: Node) =>
+  nodesApi.addSwapFile(n.id).then(
+    () => readMemory(n).then(swallow, swallow),
+    (e) => void toast({ title: "Couldn't keep the swap file", description: errorText(e), tone: "danger" }),
   );
 
 /**

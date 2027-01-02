@@ -68,7 +68,8 @@ function viaMenu(n: Node, a: PageActions): MenuEntry {
   return { kind: "submenu", label: "Connection", icon: Cable, disabled: n.blocked ? n.blocked.switches && "It is changing now" : away(n), items: (a.vias ?? viasOf(undefined)).map(item) };
 }
 
-const swapItem = (n: Node, a: PageActions): MenuEntry => ({ kind: "item", label: "Manage swap…", icon: MemoryStick, disabled: away(n), onSelect: () => a.swap(n) });
+/** The same dialog, which begins with what there is to do. */
+const swapItem = (n: Node, a: PageActions): MenuEntry => ({ kind: "item", label: n.usage && !n.usage.swapTotal ? "Add swap file…" : "Manage swap…", icon: MemoryStick, disabled: away(n), onSelect: () => a.swap(n) });
 
 export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a: PageActions): MenuEntry[] {
   const address = addressOf(n);

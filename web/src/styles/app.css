@@ -156,6 +156,7 @@
 
   /* Not @theme: no utilities, and Tailwind would drop them as unused. */
   --color-focus: color-mix(in oklab, var(--color-accent) 80%, white);
+  --color-swap: var(--k-swap, #2fae94);
 
   /* Canvas note palette: one hue each; lightness and chroma come from the theme. */
   --color-note-yellow: oklch(var(--k-note-l, 0.36) var(--k-note-c, 0.07) 95);

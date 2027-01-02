@@ -90,7 +90,7 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
           note={asOf(n, now)}
           action={
             <Button size="xs" variant="ghost" disabled={n.stale} onClick={() => page.swap(n)}>
-              Manage swap…
+              {n.usage && !n.usage.swapTotal ? "Add swap file…" : "Manage swap…"}
             </Button>
           }
         >

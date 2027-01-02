@@ -7,8 +7,9 @@ import { useEffect, useRef } from "react";
 import { sessionQuery } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
 import { useLiveStatus, useTopic } from "@/live/LiveProvider";
-import { ensureAllDefs, useResolvedSetting } from "@/settings/store";
+import { ensureAllDefs, useResolvedSetting, useSetting } from "@/settings/store";
 import { nodesApi, SERVER, type MeshOverview, type MeshPath, type Node, type NodeList } from "./api";
+import { swapFileBusy } from "./swap-logic";
 
 export const nk = {
   /** Everything about nodes: what node.changed makes old. */
@@ -45,7 +46,9 @@ export const useEmulation = (enabled: boolean) => useQuery({ queryKey: nk.emulat
 /** A machine's memory and swap, read again as often as the numbers in its bars. */
 export function useNodeMemory(node: string, enabled: boolean) {
   const beat = useResolvedSetting("cluster.heartbeat.interval")?.value;
-  return useQuery({ queryKey: nk.memoryOf(node), queryFn: () => nodesApi.memory(node), enabled, retry: false, refetchInterval: typeof beat === "number" && beat >= 1000 ? beat : false });
+  const poll = useSetting("ui.nodes.emulation_poll");
+  const every = typeof beat === "number" && beat >= 1000 ? beat : false;
+  return useQuery({ queryKey: nk.memoryOf(node), queryFn: () => nodesApi.memory(node), enabled, retry: false, refetchInterval: (q) => (swapFileBusy(q.state.data?.swapFile) ? poll : every) });
 }
 
 /** Keeps every nodes query current while mounted. */

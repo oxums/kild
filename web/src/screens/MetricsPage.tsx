@@ -17,7 +17,7 @@ import { LogView } from "@/logs/LogView";
 import { SpinnerScan } from "@/ui/spinners";
 import type { Resource } from "@/api/types";
 import { whole } from "@/data/ha/parts";
-import { chartQueries, cpuAndMemory, cpuSeries, memSeries, netSeries, RANGES, useMetricSeries, type Range } from "@/panel/MetricsTab";
+import { chartQueries, cpuAndMemory, cpuSeries, memoryChart, netSeries, RANGES, swaps, useMetricSeries, type Range } from "@/panel/MetricsTab";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { TimeChart, type ChartStyle } from "@/panel/TimeChart";
 import { ChartStep } from "@/dashboards/Breakdown";
@@ -304,7 +304,7 @@ function ResourceCharts({
         // keyed by style: a new style settles in with a spring; the card keeps its height
         <motion.div key={style} initial={reduce ? false : { opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className="grid gap-3" style={cols}>
           {charts.includes("cpu") && <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={key} compact style={style} menu={chart("CPU", chartQueries(r.id).cpu)} />}
-          {charts.includes("mem") && <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={key} compact style={style} menu={chart("Memory", chartQueries(r.id).memory)} />}
+          {charts.includes("mem") && <TimeChart title="Memory" {...memoryChart(series)} height={height} syncKey={key} compact style={style} menu={chart("Memory", swaps(series) ? chartQueries(r.id).memoryAndSwap : chartQueries(r.id).memory)} />}
           {charts.includes("net") && <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={key} compact style={style} menu={chart("Network", chartQueries(r.id).network)} />}
         </motion.div>
       ) : (

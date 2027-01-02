@@ -120,6 +120,8 @@ The numbers are averages of the last 10 seconds (`nodes.match.window`), so a sho
 
 Memory, cores, disk space and GPUs that running work asked for count as taken, even before it uses them: **5.0 GiB held by 2 steps**.
 
+**For a service**, set the same needs under **Settings › Resources**, below where its replicas run, or as `config.placement.required`. They count for every place: any node, a region, a node you chose and each node. With one replica on each node and `label ssd`, every node with that label gets one, also one that gets the label later. A replica that runs is never moved because a number or a label changed; the next deployment looks again.
+
 ### Services with a volume
 
 A volume is on one node, and its service runs there, always with one replica. Two machines never write to the same volume.

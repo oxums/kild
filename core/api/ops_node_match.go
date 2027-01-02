@@ -159,7 +159,7 @@ func (s *Server) matcher(ctx context.Context, n nodematch.Needs, a asker) (*matc
 	}
 	var cards map[string]nodeCards
 	gpus := q.Uses(nodematch.TypeGPU, "gpuFree", "gpuMemoryFree")
-	if off := gpusOff(s, a.env); gpus && off != "" { // which there are, and which are free, is not theirs to know
+	if off := gpusOffIn(s, a.env); gpus && off != "" { // which there are, and which are free, is not theirs to know
 		cards = map[string]nodeCards{}
 		for id := range names {
 			cards[id] = nodeCards{why: off, never: true}
@@ -191,8 +191,8 @@ func (s *Server) matcher(ctx context.Context, n nodematch.Needs, a asker) (*matc
 	}}, nil
 }
 
-// gpusOff is why an environment may not use GPUs, "" when it may or there is none.
-func gpusOff(s *Server, env *domain.Environment) string {
+// gpusOffIn is why an environment may not use GPUs, "" when it may or there is none.
+func gpusOffIn(s *Server, env *domain.Environment) string {
 	if env == nil {
 		return ""
 	}

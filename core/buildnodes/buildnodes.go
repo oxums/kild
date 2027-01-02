@@ -25,6 +25,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -102,6 +103,10 @@ type Options struct {
 	// Cache is the tool cache gateway, where a build's cache folders come from and go to
 	// (D470). nil: builds on other machines start with empty ones.
 	Cache http.Handler
+	// Lists are the Build Lists. nil: every machine that may build does, the server last.
+	Lists *Lists
+	// Server is what the server's own machine has free: bytes, and processors. nil: nobody knows.
+	Server func() (memory int64, cpu float64)
 	// Changed hears that a machine has another build, or none any more. nil: nobody listens.
 	Changed func(node string)
 
@@ -118,6 +123,7 @@ type Manager struct {
 	telling sync.Mutex // before mu: builds that wait hear their news in order
 	mu      sync.Mutex
 	queue   []*waiting
+	here    map[string]int      // builds on the server's own machine, by the builder's instance
 	tries   map[string]*try     // by right; the ones that are over stay for keepRights
 	full    map[string]fullDisk // machines that had too little disk space, also without their build caches
 }
@@ -134,20 +140,24 @@ type Job struct {
 	Builder builderv1connect.BuilderServiceClient
 	// Request is what another machine may get of it: nothing that only works on this server.
 	Request  *builderv1.BuildRequest
-	Emulate  bool          // build.nodes.emulate
-	Stays    string        // why only this server can build it, "" when others can too
-	Progress time.Duration // how often At hears how much of the image has come. 0: only at the end
+	Emulate  bool               // build.nodes.emulate
+	List     string             // the build list the service chose by itself, "" for what build.list says
+	Warm     map[string]float64 // by machine: what its cache is worth for this service, 0 to 1
+	Stays    string             // why only this server can build it, "" when others can too
+	Progress time.Duration      // how often At hears how much of the image has come. 0: only at the end
 	// Server builds it on this server, and Node reads a build from another machine.
 	Server func() error
 	Node   func(builderv1connect.BuilderServiceClient) error
 
-	src *source
+	src   *source
+	slots int // builds at once of the server's own builder
 }
 
 // arch is the processor its image is for.
-func (j *Job) arch() string { return archOf(j.Request) }
+func (j *Job) arch() string { return ArchOf(j.Request) }
 
-func archOf(r *builderv1.BuildRequest) string {
+// ArchOf is the processor that an image is asked for.
+func ArchOf(r *builderv1.BuildRequest) string {
 	for _, p := range r.GetPlatforms() {
 		if len(p) > len("linux/") {
 			return p[len("linux/"):]
@@ -164,7 +174,7 @@ func New(o Options) *Manager {
 	if o.node == nil {
 		o.node = nodes.NodeOf
 	}
-	m := &Manager{o: o, refused: gate.NewLimiter(10_000), tries: map[string]*try{}, full: map[string]fullDisk{}}
+	m := &Manager{o: o, refused: gate.NewLimiter(10_000), here: map[string]int{}, tries: map[string]*try{}, full: map[string]fullDisk{}}
 	if err := os.RemoveAll(o.Dir); err != nil {
 		o.Log.Warn("could not delete sources that were packed for builds on nodes. They only take space", "folder", o.Dir, "err", err)
 	}
@@ -195,6 +205,7 @@ func (m *Manager) Build(ctx context.Context, j *Job) error {
 		j.Tried = map[string]string{}
 	}
 	defer func() { j.src.remove() }()
+	j.slots = m.slots(ctx, j.Instance)
 	for {
 		c, t, err := m.pick(ctx, j)
 		if err != nil {
@@ -204,13 +215,16 @@ func (m *Manager) Build(ctx context.Context, j *Job) error {
 		if t == nil {
 			j.at(build.Place{Node: c.Node, Name: name, Arch: runtime.GOARCH, Emulated: c.Emulated})
 			j.Log(logmark.Step(building(name, runtime.GOARCH, j.arch())))
-			if err = j.Server(); err != nil && connect.CodeOf(err) == connect.CodeUnavailable && m.other(j) {
+			j.why(c)
+			err = func() error { defer m.left(j); return j.Server() }()
+			if err != nil && connect.CodeOf(err) == connect.CodeUnavailable && m.other(j) {
 				trouble = "Its builder does not answer: " + message(err)
 			} // with no other machine left, who asked tries again: a builder that starts again answers in a moment
 		} else {
 			name = t.place.Name
 			j.at(t.is(build.Place{}))
 			j.Log(logmark.Step(building(name, t.place.Arch, j.arch())))
+			j.why(c)
 			trouble, err = t.run()
 		}
 		if trouble == "" || ctx.Err() != nil {
@@ -224,6 +238,43 @@ func (j *Job) at(p build.Place) {
 	if j.At != nil {
 		j.At(p)
 	}
+}
+
+// why says in the log which list picked the machine, once somebody made one.
+func (j *Job) why(c Choice) {
+	if j.List != "" && c.List.ID != "" && c.List.ID != j.List && !strings.EqualFold(c.List.Name, j.List) {
+		j.Log("Note: there is no build list " + nodes.Clean(j.List, 64) + " any more, so this service builds by " + c.List.Name + ". Pick another one in its Build settings")
+	}
+	if c.List.Revision > 0 {
+		j.Log("Build list " + c.List.Name + ": " + c.Why.Reason)
+	}
+}
+
+// slots are the builds the server's own builder does at once.
+func (m *Manager) slots(ctx context.Context, instance string) int {
+	var c struct {
+		MaxParallel int `json:"maxParallel"`
+	}
+	if m.o.Settings != nil {
+		raw, err := m.o.Settings(ctx, instance)
+		if err == nil {
+			err = json.Unmarshal(raw, &c)
+		}
+		if err != nil { // then its own queue keeps them apart
+			m.o.Log.Warn("how many builds the server's builder does at once could not be read", "builder", instance, "err", err)
+		}
+	}
+	return c.MaxParallel
+}
+
+// left says that a build on the server's own machine is over.
+func (m *Manager) left(j *Job) {
+	m.mu.Lock()
+	if m.here[j.Instance]--; m.here[j.Instance] <= 0 {
+		delete(m.here, j.Instance)
+	}
+	m.mu.Unlock()
+	m.assign()
 }
 
 // next writes down why a machine did not manage it.
@@ -241,19 +292,57 @@ func (m *Manager) other(j *Job) bool {
 	for n, why := range j.Tried {
 		tried[n] = why
 	}
-	c := placement.DecideBuild(m.request(j, tried), m.machines(j, false))
+	c := m.decide(j, tried, false)
 	return c.Node != "" || c.Busy
 }
 
-// Choice is where j would be built if it started now, and why.
-func (m *Manager) Choice(j *Job) placement.BuildChoice {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return placement.DecideBuild(m.request(j, j.Tried), m.machines(j, false))
+// Choice is where a build goes, and by which list.
+type Choice struct {
+	placement.BuildChoice
+	List BuildList
 }
 
-func (m *Manager) request(j *Job, tried map[string]string) placement.BuildRequest {
-	return placement.BuildRequest{Arch: j.arch(), Emulate: j.Emulate, Memory: int64(setMinMemory.Get(m.o.Config, config.Instance)), Tried: tried}
+// Choice is where j would be built if it started now, and why. With draft it is by
+// that list, which need not be saved.
+func (m *Manager) Choice(ctx context.Context, j *Job, draft *BuildList) Choice {
+	if m.o.Lists != nil {
+		_ = m.o.Lists.ready(ctx) // decide says why not
+	}
+	j.slots = m.slots(ctx, j.Instance)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if draft != nil {
+		return m.by(*draft, j, j.Tried, false)
+	}
+	return m.decide(j, j.Tried, false)
+}
+
+// decide picks the machine for j by the list it has now. Callers hold mu.
+func (m *Manager) decide(j *Job, tried map[string]string, late bool) Choice {
+	if m.o.Lists == nil {
+		return m.by(BuildList{}, j, tried, late)
+	}
+	l, err := m.o.Lists.of(j.Chain, j.List)
+	if err != nil {
+		return Choice{BuildChoice: placement.BuildChoice{Soon: true, Why: placement.Why{Looked: []placement.Look{}, Reason: capital(err.Error())}}}
+	}
+	return m.by(l, j, tried, late)
+}
+
+func (m *Manager) by(l BuildList, j *Job, tried map[string]string, late bool) Choice {
+	r := placement.BuildRequest{Arch: j.arch(), Emulate: j.Emulate, Memory: int64(setMinMemory.Get(m.o.Config, config.Instance)), Tried: tried}
+	if m.o.Lists != nil {
+		r.List = m.o.Lists.Rule(l)
+	}
+	machines := m.machines(j, late)
+	if r.List.Strategy != "" && r.List.Strategy != placement.BuildSpare { // that one leaves the server's queue to its builder
+		server := &machines[0]
+		server.AtOnce = j.slots
+		if m.o.Server != nil {
+			server.MemoryFree, server.CPUFree = m.o.Server()
+		}
+	}
+	return Choice{placement.DecideBuild(r, machines), l}
 }
 
 // machines are all of them as the choice sees them. late: it waited long enough for memory
@@ -261,7 +350,7 @@ func (m *Manager) request(j *Job, tried map[string]string) placement.BuildReques
 func (m *Manager) machines(j *Job, late bool) []placement.BuildMachine {
 	// How much is left changes all the time, and a build that waits writes down every new reason.
 	short := func(node string) bool { return !late && m.o.Short != nil && m.o.Short(node) != "" }
-	server := placement.BuildMachine{ID: placement.Server, Name: placement.Server, Arch: runtime.GOARCH, MemoryFree: -1}
+	server := placement.BuildMachine{ID: placement.Server, Name: placement.Server, Arch: runtime.GOARCH, MemoryFree: -1, Running: m.here[j.Instance], Warm: j.Warm[placement.Server]}
 	if !SetUseServer.Get(m.o.Config, config.Instance) {
 		server.Out = "It does not build (build.nodes.use_server)"
 	}
@@ -281,7 +370,7 @@ func (m *Manager) machines(j *Job, late bool) []placement.BuildMachine {
 	}
 	for _, p := range places {
 		b := placement.BuildMachine{ID: p.ID, Name: p.Name, Arch: p.Arch, Only: p.Role == nodes.RoleBuilds, Out: p.Out, Soon: p.Away, Running: running[p.ID],
-			AtOnce: setAtOnce.Get(m.o.Config, config.Instance), MemoryFree: p.MemoryFree}
+			AtOnce: setAtOnce.Get(m.o.Config, config.Instance), MemoryFree: p.MemoryFree, CPUFree: p.CPUFree, Warm: j.Warm[p.ID]}
 		disk, full := m.full[p.ID]
 		if full && p.DiskFree >= disk.need && p.DiskFree != disk.said {
 			delete(m.full, p.ID)
@@ -319,13 +408,13 @@ type waiting struct {
 
 // offer is what became of the wait: a machine, or none and why.
 type offer struct {
-	placement.BuildChoice
+	Choice
 	t *try // on another machine
 }
 
 // pick waits until j has a machine. t is nil on the server's own. On another one
 // it counts as a build from then on, until run or drop.
-func (m *Manager) pick(ctx context.Context, j *Job) (c placement.BuildChoice, t *try, err error) {
+func (m *Manager) pick(ctx context.Context, j *Job) (c Choice, t *try, err error) {
 	w := &waiting{j: j, got: make(chan offer, 1)}
 	m.mu.Lock()
 	m.queue = append(m.queue, w)
@@ -337,9 +426,9 @@ func (m *Manager) pick(ctx context.Context, j *Job) (c placement.BuildChoice, t 
 		select {
 		case o := <-w.got:
 			if o.Node == "" {
-				return o.BuildChoice, nil, m.nothing(j, o.BuildChoice)
+				return o.Choice, nil, m.nothing(j, o.Choice)
 			}
-			return o.BuildChoice, o.t, nil
+			return o.Choice, o.t, nil
 		case <-look.C:
 			m.assign()
 		case <-ctx.Done():
@@ -348,7 +437,9 @@ func (m *Manager) pick(ctx context.Context, j *Job) (c placement.BuildChoice, t 
 			m.mu.Unlock()
 			select {
 			case o := <-w.got: // it got one at this moment
-				o.t.drop()
+				if o.t.drop(); o.Node == placement.Server {
+					m.left(j)
+				}
 			default:
 				m.assign() // those behind it move up
 			}
@@ -370,27 +461,36 @@ func (m *Manager) Kick() {
 func (m *Manager) assign() {
 	m.telling.Lock()
 	defer m.telling.Unlock()
+	if m.o.Lists != nil { // here, as it may ask the database
+		ctx, cancel := context.WithTimeout(context.Background(), setLook.Get(m.o.Config, config.Instance))
+		_ = m.o.Lists.ready(ctx) // a build that waits says why not
+		cancel()
+	}
 	type news struct {
 		w    *waiting
 		text string
 	}
 	var say []news
+	turns := map[string]bool{}
 	m.mu.Lock()
 	ahead := map[string]int{}
 	still := m.queue[:0]
 	for _, w := range m.queue {
 		over := !w.since.IsZero() && time.Since(w.since) >= setWait.Get(m.o.Config, config.Instance)
 		w.late = w.late || over
-		machines := m.machines(w.j, w.late)
-		c := placement.DecideBuild(m.request(w.j, w.j.Tried), machines)
+		c := m.decide(w.j, w.j.Tried, w.late)
 		text := ""
 		switch {
 		case c.Node != "":
+			if c.List.Strategy == placement.BuildTurns {
+				m.o.Lists.had(c.List.ID, c.Node)
+				turns[c.List.ID] = true
+			}
 			w.got <- offer{c, m.start(w.j, c.Node)}
 			continue
 		case c.Busy:
 			ahead[c.Next]++
-			text = "Waiting for " + m.o.Machines.Name(c.Next) + ": " + humanize.Ordinal(ahead[c.Next]) + " in the queue"
+			text = "Waiting for " + named(m.o.Machines.Name(c.Next)) + ": " + humanize.Ordinal(ahead[c.Next]) + " in the queue"
 			w.since = time.Time{}
 		case c.Soon && !over:
 			if w.since.IsZero() {
@@ -398,7 +498,7 @@ func (m *Manager) assign() {
 			}
 			text = "Waiting for a machine to build on. " + sentence(c.Why.Reason)
 		default:
-			w.got <- offer{BuildChoice: c}
+			w.got <- offer{Choice: c}
 			continue
 		}
 		still = append(still, w)
@@ -410,6 +510,9 @@ func (m *Manager) assign() {
 	clear(m.queue[len(still):])
 	m.queue = still
 	m.mu.Unlock()
+	for list := range turns {
+		m.o.Lists.keep(list)
+	}
 	for _, n := range say { // outside the lock: who hears it may ask something here
 		n.w.j.at(build.Place{Wait: n.text})
 		n.w.j.Log(n.text)
@@ -419,6 +522,7 @@ func (m *Manager) assign() {
 // start makes the try of j on a machine, nil on the server's own. Callers hold mu.
 func (m *Manager) start(j *Job, node string) *try {
 	if node == placement.Server {
+		m.here[j.Instance]++
 		return nil
 	}
 	t := &try{m: m, j: j, place: m.place(node), right: rand.Text() + rand.Text(),
@@ -458,6 +562,27 @@ func (m *Manager) Running() []Running {
 	}
 	slices.SortFunc(out, func(a, b Running) int { return cmp.Compare(a.Deployment, b.Deployment) })
 	return out
+}
+
+// Here is how many builds the server's own machine has of those that came through here.
+func (m *Manager) Here() (n int) {
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, k := range m.here {
+		n += k
+	}
+	return n
+}
+
+// Lists are the Build Lists, nil without a data directory.
+func (m *Manager) Lists() *Lists {
+	if m == nil {
+		return nil
+	}
+	return m.o.Lists
 }
 
 func (m *Manager) changed(node string) {

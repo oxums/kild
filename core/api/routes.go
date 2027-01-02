@@ -111,6 +111,7 @@ func (s *Server) register() {
 	s.registerPorts()           // public TCP/UDP port states and the connection test (ops_ports.go, D98)
 	s.registerNodes()           // other machines (ops_nodes.go, D350)
 	s.registerMesh()            // the network between them (ops_mesh.go, D353)
+	s.registerBuildLists()      // which machines build (ops_build_lists.go, D493)
 	s.registerPlacement()       // which machine a service runs on (ops_placement.go, D356)
 	s.registerGPUs()            // GPUs for services (ops_gpu.go, D381)
 	s.registerSandboxes()       // sandboxes on c/gvisor (ops_sandbox.go, D90)

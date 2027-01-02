@@ -23,6 +23,8 @@ type BuildStats struct {
 	// For the steps of a service on the cache screen (D395).
 	Branch, Commit, Architecture string      `json:",omitempty"`
 	StepList                     []BuildStep `json:",omitempty"`
+	Node                         string      `json:",omitempty"` // the machine that built it. "": a forge, or from before this was kept
+	Emulated                     bool        `json:",omitempty"`
 	// Changed are files that were not as in the build before, ChangedTotal how
 	// many in all. ChangedKnown is false when the builder could not compare.
 	Changed      []string `json:",omitempty"`
@@ -83,6 +85,9 @@ var CacheOwner func(ctx context.Context, project, environment, service string) s
 // BuildObserver, when set (once, at startup), is told about every build that
 // produced an image. It must return quickly.
 var BuildObserver func(BuildStats)
+
+// BuildsOf, when set (once, at startup), are the last builds of a service that are known, the newest first.
+var BuildsOf func(project, service string) []BuildStats
 
 // builderOptions are the resource's BuildRequest.options: its builderOptions
 // map, plus the CI artifact fields of the settings form (builders "actions",

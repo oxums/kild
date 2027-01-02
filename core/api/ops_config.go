@@ -113,6 +113,9 @@ func (s *Server) registerConfig() {
 			if lock := s.cfg.Resolve(in.Key, config.Instance).Locked; ref.Scope == config.ScopeInstance && lock != "" {
 				return nil, problem(http.StatusConflict, "setting_locked", "Set outside Kild", fmt.Sprintf("%s is set by %s; change it there.", in.Key, lock))
 			}
+			if err := s.checkBuildList(ctx, ref, in.Key, in.Body.Value); err != nil {
+				return nil, s.fail(err)
+			}
 			if !in.Body.Confirm {
 				ls, err := s.settingDeletes(ctx, ref, in.Key, in.Body.Value)
 				if err := s.askDeletes(ctx, ls, err, `"confirm": true`); err != nil {

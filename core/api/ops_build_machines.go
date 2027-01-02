@@ -41,6 +41,8 @@ func (s *Server) newBuilders() *buildnodes.Manager {
 		},
 		Cache:   http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.cache.tc.ServeHTTP(w, r) }), // set later in New
 		Changed: s.machineChanged,
+		Lists:   s.newBuildLists(),
+		Server:  s.serverFree,
 		Short:   func(node string) string { return s.deploy.NoBuilds(node) }, // the engine is made after this
 	})
 }

@@ -149,7 +149,7 @@ type BuildPlace struct {
 	Out                  string // why no build can start there now, whatever it is for; "": it can
 	Away                 bool   // it may come back by itself
 	Slow                 bool   // it is connected over HTTP
-	CPUCores             float64
+	CPUCores, CPUFree    float64
 	MemoryTotal          int64 // negative: it never said
 	MemoryFree           int64
 	DiskFree             uint64
@@ -172,6 +172,7 @@ func (s *Service) BuildPlaces() ([]BuildPlace, error) {
 		}
 		p := BuildPlace{ID: id, Name: m.rec.Name, Arch: m.rec.Facts.Arch, Role: m.rec.role(), Slow: m.rec.HTTPS, MemoryTotal: -1, MemoryFree: -1}
 		if u := m.usage; u != nil {
+			p.CPUFree = max(0, u.CPUCores-u.Load)
 			p.CPUCores, p.MemoryTotal, p.MemoryFree = u.CPUCores, int64(u.MemoryTotal), int64(u.MemoryAvailable) //nolint:gosec // UsageOf keeps them below
 		}
 		if m.builds != nil {

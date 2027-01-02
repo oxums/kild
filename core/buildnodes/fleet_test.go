@@ -305,7 +305,7 @@ func (c *call) image(arch, content string) string {
 	return digest(m)
 }
 
-func (c *call) arch() string { return archOf(c.req) }
+func (c *call) arch() string { return ArchOf(c.req) }
 
 // good builds what it is asked for.
 func good(_ context.Context, c *call) error {

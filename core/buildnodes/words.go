@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -141,7 +142,7 @@ func notTaken(err error) string {
 
 // nothing is the error of a build that no machine took: every machine with its
 // reason, and the way out.
-func (m *Manager) nothing(j *Job, c placement.BuildChoice) error {
+func (m *Manager) nothing(j *Job, c Choice) error {
 	cfg := m.o.Config
 	text := "Nothing was built. "
 	if c.Soon {
@@ -151,6 +152,14 @@ func (m *Manager) nothing(j *Job, c placement.BuildChoice) error {
 	fits := func(arch string) bool { return arch == j.arch() || j.Emulate }
 	var out []string
 	places, _ := m.o.Machines.BuildPlaces()
+	if l := c.List; l.ID != "" && !l.Everyone {
+		could := slices.ContainsFunc(places, func(p nodes.BuildPlace) bool {
+			return j.Stays == "" && nodes.Builds(p.Role) && p.Out == "" && fits(p.Arch) && !l.has(p.ID)
+		})
+		if could || SetUseServer.Get(cfg, config.Instance) && fits(runtime.GOARCH) && !l.has(placement.Server) {
+			out = append(out, fmt.Sprintf("add a fallback to the build list %s: kild builds edit %s --add-fallback <machine>", l.Name, l.ID))
+		}
+	}
 	other := false // a machine that builds, for another processor
 	for _, p := range places {
 		if j.Stays == "" && !nodes.Builds(p.Role) && fits(p.Arch) && len(out) == 0 {

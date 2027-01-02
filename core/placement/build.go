@@ -16,6 +16,8 @@ type BuildMachine struct {
 	Running        int    // builds it has now, those it was just picked for included
 	AtOnce         int    // builds it may have; 0: it has a queue of its own
 	MemoryFree     int64  // negative: unknown
+	CPUFree        float64
+	Warm           float64 // what its build cache is worth for this service, 0 to 1
 }
 
 // BuildRequest is an image that has to be built.
@@ -24,6 +26,7 @@ type BuildRequest struct {
 	Emulate bool              // machines of other processors may build it, several times slower
 	Memory  int64             // free memory a build needs to start
 	Tried   map[string]string // machines that did not manage it, and why: each gets one try
+	List    BuildList
 }
 
 // BuildChoice is where an image is built. Node is "" while no machine takes it.
@@ -36,9 +39,13 @@ type BuildChoice struct {
 	Why      Why
 }
 
-// DecideBuild picks the machine that builds an image. A plain rule until there
-// are Build Lists: machines of the image's processor first, and the server after
-// the other machines, so that it keeps its power for what it runs.
+// DecideBuild picks the machine that builds an image: from the pool of its list, by
+// its strategy, and when none of the pool can, the first fallback that can. A machine
+// that is only busy is no reason to go on: the build waits for it.
+//
+// The list everybody starts with spares the server: machines of the image's processor
+// first, and the server after the other machines, so that it keeps its power for what
+// it runs.
 //
 //  1. a node of that processor, one that only builds before one with services
 //  2. a node that only builds, emulated: that is what somebody has it for
@@ -67,7 +74,10 @@ func DecideBuild(r BuildRequest, machines []BuildMachine) BuildChoice {
 		c.Why.Reason = "No machine can build it. " + reasons(c.Why.Looked)
 		return c
 	}
-	best := slices.MinFunc(fits, r.compare)
+	stages := r.List.stages(fits)
+	at := slices.IndexFunc(stages, func(s []*BuildMachine) bool { return len(s) > 0 })
+	group := stages[at]
+	best := r.pick(group)
 	c.Soon, c.Busy = false, busy(best)
 	if c.Emulated = best.Arch != r.Arch; c.Busy {
 		c.Next = best.ID
@@ -80,14 +90,18 @@ func DecideBuild(r BuildRequest, machines []BuildMachine) BuildChoice {
 		switch {
 		case j < 0:
 		case fits[j] != best:
-			l.Reason = r.lost(fits[j], best)
+			l.Reason = r.lost(fits[j], best, group)
 		case c.Busy:
-			l.Reason = fmt.Sprintf("Next: it has %s now, as many as it may (build.nodes.concurrency)", builds(best.Running))
+			limit := "build.nodes.concurrency"
+			if best.ID == Server {
+				limit = "Parallel builds in the settings of its builder"
+			}
+			l.Reason = fmt.Sprintf("Next: it has %s now, as many as it may (%s)", builds(best.Running), limit)
 		default:
 			l.Reason = "Picked"
 		}
 	}
-	c.Why.Reason = r.because(best, len(fits))
+	c.Why.Reason = r.because(best, len(fits), group)
 	return c
 }
 
@@ -106,6 +120,8 @@ func (r *BuildRequest) against(m *BuildMachine) (why string, soon bool) {
 	switch {
 	case was:
 		return "It was tried: " + lowerFirst(tried), false
+	case !r.List.inPool(m.ID) && !slices.Contains(r.List.Fallbacks, m.ID):
+		return "It is not in the build list " + r.List.Name, false
 	case m.Out != "":
 		return m.Out, m.Soon
 	case m.Arch != r.Arch && !r.Emulate:
@@ -142,11 +158,25 @@ func (r *BuildRequest) compare(a, b *BuildMachine) int {
 	)
 }
 
-func (r *BuildRequest) because(m *BuildMachine, of int) string {
-	name := cmp.Or(m.Name, m.ID)
+// start is its name at the start of a sentence.
+func (m *BuildMachine) start() string {
+	if m.ID == Server {
+		return "The server"
+	}
+	return cmp.Or(m.Name, m.ID)
+}
+
+func (r *BuildRequest) because(m *BuildMachine, of int, group []*BuildMachine) string {
+	name := m.start()
 	switch {
+	case of == 1 && !r.List.inPool(m.ID):
+		return "No machine of the pool can build it, so the fallback " + cmp.Or(m.Name, m.ID) + " does."
 	case of == 1:
 		return name + " is the only machine that can build it."
+	case !r.List.inPool(m.ID):
+		return "No machine before the fallback " + cmp.Or(m.Name, m.ID) + " can build it."
+	case r.List.strategy() != BuildSpare:
+		return r.chosen(m, group)
 	case m.Arch == r.Arch && m.ID == Server:
 		return "The server has the image's processor, " + ArchTitle(r.Arch) + "."
 	case m.Arch == r.Arch:
@@ -158,8 +188,12 @@ func (r *BuildRequest) because(m *BuildMachine, of int) string {
 }
 
 // lost is why a machine that could have built it was not the one.
-func (r *BuildRequest) lost(m, best *BuildMachine) string {
+func (r *BuildRequest) lost(m, best *BuildMachine, group []*BuildMachine) string {
 	switch {
+	case slices.Contains(r.List.Fallbacks, m.ID):
+		return r.List.fallback(m.ID)
+	case r.List.strategy() != BuildSpare:
+		return r.behind(m, best, group)
 	case m.Arch != r.Arch && best.Arch == r.Arch:
 		return "It would build emulated, several times slower"
 	case m.ID == Server:

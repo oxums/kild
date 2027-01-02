@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -94,6 +95,7 @@ func (s *Server) initCache() {
 	}
 	s.cache.updates = autoupdate.New(updateHost{s}, s.cfg, path, s.log)
 	deploy.BuildObserver = s.recordBuild
+	deploy.BuildsOf = s.buildsOf
 	deploy.LayerCache = s.layerBuild
 	deploy.CacheOwner = s.cacheOwner
 }
@@ -109,6 +111,18 @@ func (s *Server) startCache(ctx context.Context) {
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.cache.tc.Run(ctx) }()
 	}
+}
+
+// buildsOf are the last builds of a service, the newest first.
+func (s *Server) buildsOf(project, service string) (out []deploy.BuildStats) {
+	s.cache.statsMu.Lock()
+	defer s.cache.statsMu.Unlock()
+	for _, b := range slices.Backward(s.cache.stats) {
+		if b.ProjectID == project && b.ResourceID == service {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 func (s *Server) recordBuild(b deploy.BuildStats) {

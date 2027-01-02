@@ -136,6 +136,7 @@ type IsolatedBuild struct {
 	// Only for the choice of a machine, D414. Each may be unset.
 	Name    string                   // of what is built, for people
 	Secrets []*builderv1.SecretMount // the ones another machine may get. No others are sent
+	List    string                   // the build list it has by its own choice, "" for what build.list says
 	Tried   map[string]string        // machines that did not manage it and why, kept over the tries of one build
 	At      func(Place)              // hears where it is; from any goroutine
 }

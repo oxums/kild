@@ -62,6 +62,7 @@ type nodeMemory struct {
 			Command string `json:"command"`
 		} `json:"suggestion"`
 	} `json:"swap"`
+	SwapFile *swapFileView `json:"swapFile"`
 }
 
 func (m *nodeMemory) print(node string) {
@@ -91,14 +92,36 @@ func (m *nodeMemory) print(node string) {
 	}
 	if s.TotalBytes == 0 {
 		stdout.step("swap", gInfo, "This machine has no swap"+stdout.paint(rDim, stdout.dot()+by))
+		f := m.SwapFile
+		if f != nil && f.State == "none" {
+			stdout.note("", "Add a file of "+humanBytes(f.SuggestedBytes)+": kild nodes swap "+quoteArg(node)+" add")
+		}
 		if h := s.Suggestion; h != nil {
 			stdout.note("", h.Text)
-			if h.Command != "" {
+			if h.Command != "" && (f == nil || f.State == "blocked") {
 				stdout.printf("    %s\n", stdout.paint(rAccent, h.Command))
 			}
 		}
 	} else {
 		stdout.step("swap", gDone, humanBytes(s.FreeBytes)+" of "+humanBytes(s.TotalBytes)+" free"+stdout.paint(rDim, stdout.dot()+by))
+	}
+	if f := m.SwapFile; f != nil {
+		switch f.State {
+		case "adding":
+			stdout.note("", "A swap file of "+humanBytes(f.SizeBytes)+" is being made")
+		case "keeping":
+			stdout.note("", f.Path+" stays, once what is being read back is done")
+		case "removing":
+			stdout.note("", f.Path+" is being taken away: "+humanBytes(f.UsedBytes)+" to go back into memory")
+		case "off":
+			stdout.note("", f.Path+" is there and not in use. Turn it on: kild nodes swap "+quoteArg(node)+" add")
+		}
+		if f.Detail != "" && f.State != "blocked" {
+			stdout.step("", gWarn, f.Detail+" "+f.Fix)
+			if f.Command != "" {
+				stdout.printf("    %s\n", stdout.paint(rAccent, f.Command))
+			}
+		}
 	}
 	for _, a := range s.Areas {
 		about := []string{a.Name, humanBytes(a.UsedBytes) + " of " + humanBytes(a.SizeBytes) + " used", map[string]string{"fast": "fast", "slow": "slow", "memory": "in memory"}[a.Speed]}
@@ -196,7 +219,7 @@ room. Without a name: the server's own machine.`,
 
 func nodeSwapCommand() *cobra.Command {
 	return &cobra.Command{
-		Use: "swap <node> [kild|system|default]", Short: "Choose who manages a machine's swap",
+		Use: "swap <node> [kild|system|default | add [size] | remove]", Short: "Add swap to a machine, and choose who manages it",
 		Long: `kild shares the swap out: low priority services may move the most memory there,
 critical ones and databases none. Free swap counts as room, so fewer services
 are put to sleep when memory runs low.
@@ -205,22 +228,37 @@ system leaves it alone. Kild then goes by the memory alone, so it may put
 services to sleep while swap is still free.
 
 default is what the setting memory.swap.manage says. A change works at once, and
-nothing restarts. What a service set itself (Swap in Settings, Resources) stays.`,
+nothing restarts. What a service set itself (Swap in Settings, Resources) stays.
+
+add makes a swap file and keeps it on after a restart. Without a size Kild picks
+one that fits the machine. remove takes that file away again, once everything in
+it is back in memory. Swap that Kild did not make stays as it is.`,
 		Example: `  kild nodes swap server            # how it is now
   kild nodes swap berlin-1 system
-  kild nodes swap berlin-1 kild`,
-		Args: cobra.RangeArgs(1, 2),
+  kild nodes swap berlin-1 kild
+  kild nodes swap berlin-1 add 4GiB
+  kild nodes swap berlin-1 remove`,
+		Args: cobra.RangeArgs(1, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := newClient(cmd, true)
 			if err != nil {
 				return err
 			}
-			if len(args) == 2 {
+			if len(args) > 1 {
 				by := strings.ToLower(args[1])
+				if by == "add" || by == "remove" && len(args) == 2 {
+					if err := swapFileCommand(cmd.Context(), c, args[0], by == "add", strings.Join(args[2:], "")); err != nil || !flagJSON {
+						return err
+					}
+					return showNodeMemory(cmd, c, args[0])
+				}
+				if len(args) == 3 {
+					return &cliError{What: "Only add takes a size", Why: fmt.Sprintf("%q comes after %q.", args[2], args[1]), Fix: "For example:", Cmd: "kild nodes swap " + quoteArg(args[0]) + " add 4GiB", Code: "invalid"}
+				}
 				switch by {
 				case "kild", "system", "default":
 				default:
-					return &cliError{What: fmt.Sprintf("Nobody called %q can manage swap", args[1]), Why: "It is kild, system, or default (what memory.swap.manage says).", Fix: "Name one of them:", Cmd: "kild nodes swap " + quoteArg(args[0]) + " kild", Code: "invalid"}
+					return &cliError{What: fmt.Sprintf("Nobody called %q can manage swap", args[1]), Why: "It is kild, system, or default (what memory.swap.manage says). To change the swap itself: add or remove.", Fix: "Name one of them:", Cmd: "kild nodes swap " + quoteArg(args[0]) + " kild", Code: "invalid"}
 				}
 				if err := c.do(cmd.Context(), http.MethodPatch, nodePath(args[0], ""), nil, map[string]any{"swap": by}, nil); err != nil {
 					return err

@@ -10,8 +10,8 @@ import (
 	"github.com/lu2000luk/kild/core/initsys"
 )
 
-// swapCmd adds a 2 GB swap file (host.memory).
-const swapCmd = "sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile"
+// swapCmd adds a 2 GB swap file that is there after a restart too (host.memory), as scripts/install.sh does.
+const swapCmd = "sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile && echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab"
 
 // agentStateCheck (D51): the root agent's state directory must be a real,
 // root-owned directory with mode 0700, so the root agent never follows a link

@@ -3778,6 +3778,26 @@ uninstall_role() {
 	fi
 }
 
+# swapfile_path: the swap file that Kild's agent made here (D475), or nothing.
+swapfile_path() { $SUDO sed -n 's/.*"path": *"\([^"\\]*\/kild-swap\/swapfile\)".*/\1/p' "$AGENT_DIR/swap.json" 2>/dev/null | head -n 1; }
+# swapfile_remove: one in use cannot be deleted, so what is in it goes back into memory first.
+swapfile_remove() {
+	_sf=$(swapfile_path)
+	[ -n "$_sf" ] || return 0
+	_sf_is=$($SUDO readlink -f "$_sf" 2>/dev/null) # as the kernel lists it
+	if grep -qF "${_sf_is:-$_sf} " /proc/swaps 2>/dev/null; then
+		info remove "Turning off Kild's swap file, which can take a few minutes"
+		if ! run swapoff "$_sf"; then
+			_swap_stays=1
+			warn remove "$_sf could not be turned off, most likely because there is too little free memory for what is in it"
+			detail "It stays on, and so does its folder, until this machine restarts. Delete it then:"
+			cmdl "sudo rm -rf '${_sf%/swapfile}'"
+			return 0
+		fi
+	fi
+	run rm -rf "${_sf%/swapfile}" && ok remove "Deleted Kild's swap file"
+}
+
 uninstall_flow() {
 	CUR=remove
 	uninstall_role
@@ -3902,20 +3922,32 @@ uninstall_flow() {
 			[ -e "$_h" ] || continue
 			run sh -c 'echo -1 >"$1"' sh "$_h" && ok remove "Turned off the emulator ${_h##*/}"
 		done
-		run rm -rf "$DATA_DIR" "$AGENT_DIR" "$AGENT_DIR-builds" # the last is what a node built for its server (agent.builds.dir)
+		_swap_stays='' _left=''
+		swapfile_remove
+		run rm -rf "$DATA_DIR" "$AGENT_DIR" "$AGENT_DIR-builds" || _left=1 # the last is what a node built for its server (agent.builds.dir)
 		# $ETC_DIR is /etc/kild for the default name: keep the other instances' markers.
 		if $SUDO test -d "$ETC_DIR/instances"; then
 			run find "$ETC_DIR" -mindepth 1 -maxdepth 1 ! -name instances -exec rm -rf {} +
 		else
 			run rm -rf "$ETC_DIR"
 		fi
-		ok remove "Deleted $DATA_DIR$([ "$NODE" = 1 ] || printf ', %s' "$AGENT_DIR") and $ETC_DIR"
+		_gone="$DATA_DIR$([ "$NODE" = 1 ] || printf ', %s' "$AGENT_DIR") and $ETC_DIR"
+		if [ -n "$_left" ] && [ -z "$_swap_stays" ]; then
+			warn remove "Not all of $_gone could be deleted. What is left, and why, is above"
+		else
+			ok remove "Deleted $_gone$([ -z "$_swap_stays" ] || printf ', except for the swap file')"
+		fi
 		if [ "$_ucreated" = 1 ] && id "$SVC_USER" >/dev/null 2>&1; then
 			run userdel "$SVC_USER" && ok remove "Removed the service user $SVC_USER"
 		fi
 	else
 		NEW_VER=$(state_get version) OLD_VER='' NEW_SHA='' USER_CREATED=${_ucreated:-0}
 		state_write uninstalled
+		_sf=$(swapfile_path)
+		if [ -n "$_sf" ]; then
+			info remove "The swap file $_sf stays in use until this machine restarts, and on its disk after that. To delete it now:"
+			cmdl "sudo swapoff '$_sf'; sudo rm '$_sf'"
+		fi
 		info remove "Kept $DATA_DIR (delete it with: sh install.sh --uninstall --purge$(same_flags))"
 		[ -n "${NODE_NAME:-}" ] && detail "This node's certificate is in there: rerun the installer with --node and it is node $NODE_NAME again."
 	fi

@@ -52,6 +52,13 @@ var (
 	// SetSwapSize is what the command for a machine without swap makes.
 	SetSwapSize = config.NewInt("memory.swap.suggest_size", 4<<30, memGroup, config.IsAdvanced(), config.UnitOf("bytes"), config.Range(256<<20, 1<<40),
 		config.Desc("Suggested swap file", "The size in the command Kild shows for a machine without swap: at most this, the machine's memory, and a quarter of what is free on its disk."))
+	// SetSwapKeepFree and SetSwapSpare are for the swap file that Kild makes (D475).
+	SetSwapKeepFree = config.NewInt("memory.swap.keep_free", 5<<30, memGroup, config.IsAdvanced(), config.UnitOf("bytes"), config.Range(0, 1<<50),
+		config.Desc("Disk kept free by the swap file", "A swap file that Kild makes leaves at least this much on its disk, so that images, builds and backups still have room."))
+	SetSwapSpare = config.NewInt("memory.swap.remove_spare_percent", 10, memGroup, config.IsAdvanced(), config.UnitOf("%"), config.Range(1, 90),
+		config.Desc("Memory kept free when swap goes", "When Kild's swap file is taken away, what is in it goes back into memory. This share of the machine's memory has to stay available all the while, or the file stays."))
+	setSwapNeeds = config.NewInt("memory.swap.needs_percent", 95, memGroup, config.IsAdvanced(), config.UnitOf("%"), config.Range(50, 100),
+		config.Desc("A service needs its swap from", "When what a service has in memory and in swap together is more than this share of its memory limit, Kild does not take the swap file away, since the kernel would kill it. The rest is for memory that the kernel holds for it and that nobody counts."))
 	setSwapPercent = map[string]config.IntSetting{
 		PriorityCritical: config.NewInt("memory.priority.critical.swap_percent", 0, memGroup, config.IsAdvanced(), config.Range(0, 100), config.UnitOf("%"),
 			config.Desc("Swap: critical", "How much of a critical service's memory limit may be in swap.")),
@@ -118,6 +125,7 @@ type swaps struct {
 	total uint64            // how much there was at the last look
 	host  HostMemory        // the reading of that
 	peaks map[string]uint64 // by deployment: the most one replica used
+	most  map[string]uint64 // the same by environment and resource, kept until Kild starts again
 	given map[string]given  // by handle: what a running workload was told (not every backend can say it back)
 	fails map[string]string // by deployment: why it could not be told
 }
@@ -241,6 +249,11 @@ func (e *Engine) shareSwap(ctx context.Context, p *press, h HostMemory, cs []pre
 			}
 		}
 		peaks[c.d.ID] = peak
+		if p.most == nil {
+			p.most = map[string]uint64{}
+		}
+		of := c.d.EnvironmentID + "/" + c.d.ResourceID // a service has the same id in every environment
+		p.most[of] = max(p.most[of], peak)
 		can := u.can.GetSwapLimit()
 		want := e.want(p, by, &c.plan, peak, can, e.stands(c.d.ID))
 		if want == nil || u.old || !can.GetLive() {
@@ -326,6 +339,7 @@ type SwapService struct {
 	Over          bool   `json:"over" doc:"More is there than it may have now. It stays until it is used again. Not said of a paused one, which uses nothing."`
 	Paused        bool   `json:"paused" doc:"It sleeps and is only paused (pauseWhenSleeping), so what it has there stays until it wakes or is stopped."`
 	Later         string `json:"later,omitempty" doc:"Why it gets what is due to it only with its next deployment."`
+	NeedsSwap     bool   `json:"needsSwap" doc:"With what it has there, one of its replicas holds more than its memory limit, or nearly as much (memory.swap.needs_percent). Without swap the kernel would kill it."`
 }
 
 // inSwap is what a service's replicas have in swap, nil when nobody says.
@@ -359,6 +373,7 @@ func (e *Engine) SwapState(ctx context.Context, node string, a hostmem.Answer) (
 		return nil, err
 	}
 	on := config.Instance
+	needs := uint64(setSwapNeeds.Get(e.cfg, on)) //nolint:gosec // 50..100
 	out := &SwapState{ManagedBy: e.SwapBy(node), TotalBytes: a.SwapTotalBytes, FreeBytes: a.SwapFreeBytes, Services: []SwapService{}}
 	if a.Swap != nil {
 		out.Swap = *a.Swap
@@ -405,6 +420,7 @@ func (e *Engine) SwapState(ctx context.Context, node string, a hostmem.Answer) (
 			has := p.swapOf(&w)
 			x.LimitBytes = &has
 			x.Over = x.Over || !x.Paused && has >= 0 && w.SwapBytes > uint64(has)
+			x.NeedsSwap = x.NeedsSwap || w.SwapBytes > 0 && w.res.GetMemoryBytes() > 0 && own(w.WorkloadStats)+w.SwapBytes > w.res.GetMemoryBytes()/100*needs
 			if want != nil && x.Later == "" && !can.GetLive() && !e.near(has, *want, c.plan.Swap.Own || c.plan.Limit > 0) {
 				x.Later = "Its container component changes limits only with a deployment"
 			}

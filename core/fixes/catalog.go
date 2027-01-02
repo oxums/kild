@@ -750,7 +750,7 @@ var builtin = []Pattern{
 		Why: "The host itself has no free memory left (not only one workload's limit).",
 		Steps: steps(
 			do("See what uses it", "free -h && ps -eo pid,comm,rss --sort=-rss | head -n 15"),
-			do("Stop or put to sleep services you don't need, lower their memory limits, or add swap", "sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile"),
+			do("Stop or put to sleep services you don't need, lower their memory limits, or add swap", "sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile && echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab"),
 		),
 	}},
 	{Match: `(open|mkdir|create|write|remove|rename)[^\n]*(/var/lib/kild|/etc/kild|/run/kild)[^\n]*permission denied`, Hint: Hint{

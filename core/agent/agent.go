@@ -37,6 +37,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/nodes/link"
+	"github.com/lu2000luk/kild/core/swapfile"
 	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
 
@@ -102,11 +103,12 @@ type Agent struct {
 	host   *component.Host
 	token  string
 	images *imageService
-	remote *remote       // the connection to the server this machine joined, if it did
-	builds cgroup.Builds // builds of the server that have limits (builds.go)
-	checks running       // checks that run now (checks.go)
-	emul   *emulator     // programs of other processors (emulation.go)
-	env    [2]string     // HTTPS_PROXY and NO_PROXY this process was started with (useProxy)
+	remote *remote           // the connection to the server this machine joined, if it did
+	builds cgroup.Builds     // builds of the server that have limits (builds.go)
+	checks running           // checks that run now (checks.go)
+	emul   *emulator         // programs of other processors (emulation.go)
+	swap   *swapfile.Manager // Kild's swap file (swapfile.go)
+	env    [2]string         // HTTPS_PROXY and NO_PROXY this process was started with (useProxy)
 }
 
 // Run starts the agent and blocks until ctx ends. Workloads keep running after it returns.
@@ -140,6 +142,8 @@ func Run(ctx context.Context, o Options) error {
 	}
 	a.emul = newEmulator(a)
 	a.emul.keep(ctx, true) // before any service starts: after a reboot the kernel knows no emulator
+	a.swap = newSwapFile(ctx, a)
+	go a.swap.Run()
 	if err := h.Start(ctx); err != nil {
 		return err
 	}

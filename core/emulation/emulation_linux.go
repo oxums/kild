@@ -36,7 +36,7 @@ func Blocked(dir string) *Problem {
 	if os.Geteuid() != 0 {
 		return &Problem{Code: NotRoot}
 	}
-	if inContainer() {
+	if InContainer() {
 		return &Problem{Code: Container}
 	}
 	if before48() {
@@ -67,9 +67,9 @@ func Blocked(dir string) *Problem {
 	return &Problem{Refused, err}
 }
 
-// inContainer: what is registered here would count for the whole machine
+// InContainer: what is registered here would count for the whole machine
 // around it, or for nobody. WSL starts like a container and has its own kernel.
-func inContainer() bool {
+func InContainer() bool {
 	for _, p := range []string{"/.dockerenv", "/run/.containerenv"} {
 		if _, err := os.Stat(p); err == nil {
 			return true

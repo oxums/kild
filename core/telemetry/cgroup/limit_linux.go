@@ -165,7 +165,7 @@ func BringBack(ctx context.Context, dir string, most uint64) error {
 			if enough() {
 				return last
 			}
-			if err := bringBack(pid, enough); err != nil && !errors.Is(err, unix.ESRCH) && !errors.Is(err, os.ErrNotExist) { // it ended
+			if err := BringBackOf(pid, enough); err != nil && !errors.Is(err, unix.ESRCH) && !errors.Is(err, os.ErrNotExist) { // it ended
 				last = err
 			}
 		}
@@ -173,7 +173,8 @@ func BringBack(ctx context.Context, dir string, most uint64) error {
 	return last
 }
 
-func bringBack(pid string, enough func() bool) error {
+// BringBackOf does it for one program, until enough says so.
+func BringBackOf(pid string, enough func() bool) error {
 	n, err := strconv.Atoi(pid)
 	if err != nil || n <= 0 {
 		return nil

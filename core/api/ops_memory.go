@@ -28,6 +28,7 @@ import (
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry"
+	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 )
 
 func init() {
@@ -58,9 +59,10 @@ type HostMemoryView struct {
 	Host      deploy.HostMemory `json:"host"`
 	Pressured string            `json:"pressured,omitempty" doc:"Why the host counts as short of memory now; empty when it does not. The same as reason while state is short."`
 	deploy.MemoryState
-	Error string                  `json:"error,omitempty" doc:"Why the memory cannot be read: not Linux, no /proc, a node that is away or runs an older Kild."`
-	Order []deploy.PressureVictim `json:"order" doc:"The services that would be put to sleep, first first."`
-	Swap  *deploy.SwapState       `json:"swap,omitempty" doc:"Missing while the memory cannot be read."`
+	Error    string                  `json:"error,omitempty" doc:"Why the memory cannot be read: not Linux, no /proc, a node that is away or runs an older Kild."`
+	Order    []deploy.PressureVictim `json:"order" doc:"The services that would be put to sleep, first first."`
+	Swap     *deploy.SwapState       `json:"swap,omitempty" doc:"Missing while the memory cannot be read."`
+	SwapFile *SwapFileView           `json:"swapFile,omitempty" doc:"The swap file that Kild made there, or could make (add-swap-file). Missing while the machine does not say."`
 }
 
 // memoryView is how a machine is off for memory now; node: "" for the server's own.
@@ -72,10 +74,16 @@ func (s *Server) memoryView(ctx context.Context, node string) (*HostMemoryView, 
 		defer cancel()
 		ask = func(q hostmem.Ask) (hostmem.Answer, error) { return s.nodes.ReadMemory(cctx, node, q) }
 	}
+	var file *agentv1.SwapFile
+	var ferr error
+	var wg sync.WaitGroup
+	wg.Go(func() { file, ferr = s.swapFile(ctx, node) })
 	a, err := ask(hostmem.Ask{Swap: true})
+	wg.Wait()
 	if err != nil {
 		out.Error = connectMsg(err)
 	} else {
+		out.SwapFile = s.swapFileView(ctx, node, file, ferr, a)
 		out.Host, out.MemoryState = a.HostMemory, s.deploy.MemoryState(node, a.HostMemory)
 		if out.State == string(hostmem.Short) {
 			out.Pressured = out.Reason
@@ -96,12 +104,13 @@ func (s *Server) registerMemory() {
 	deploy.PressureNotify = func(ctx context.Context, projectID, envID, resID, title, body string) {
 		s.memoryNotify(ctx, "memory.pressure", projectID, envID, resID, title, body)
 	}
+	s.registerSwapFile()
 	type hostMemoryIn struct {
 		Node string `query:"node" doc:"A node's id or name. Without it, or with server: the server's own machine."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-host-memory", Method: http.MethodGet, Path: "/v1/instance/memory", Tags: []string{"Memory"},
 		Summary: "A machine's memory and swap, and the pressure policy", Description: "Admins: a machine's memory, swap and memory pressure (PSI), what Kild makes of it (fine, tight or short, and why), what was done to make room, and the order services would be put to sleep in (memory.pressure.order). " +
-			"swap says who manages it and which services have how much there. That is changed with update-node-settings."},
+			"swap says who manages it and which services have how much there. That is changed with update-node-settings. swapFile is for add-swap-file and remove-swap-file."},
 		func(ctx context.Context, in *hostMemoryIn) (*struct{ Body HostMemoryView }, error) {
 			_, err := s.instanceAdmin(ctx, authz.Read)
 			node := ""

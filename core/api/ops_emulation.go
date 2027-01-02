@@ -137,17 +137,17 @@ func (e *emulations) words(facts hostFacts, arch, code, said string) Emulator {
 // hostFacts are what is known of a machine's system, for the command that fits it.
 type hostFacts func() (require.HostFacts, bool)
 
-// facts asks a machine once, and only when a command is needed.
-func (e *emulations) facts(ctx context.Context, node string) hostFacts {
+// factsOf asks a machine once, and only when a command is needed.
+func (s *Server) factsOf(ctx context.Context, node string) hostFacts {
 	return sync.OnceValues(func() (require.HostFacts, bool) {
 		if node == nodes.ServerID {
-			return e.s.host.HostFacts(false), true
+			return s.host.HostFacts(false), true
 		}
-		c, ok := e.s.agentOf(node).(agentRequirements)
+		c, ok := s.agentOf(node).(agentRequirements)
 		if !ok {
 			return require.HostFacts{}, false
 		}
-		ctx, cancel := context.WithTimeout(ctx, link.SetCallTimeout.Get(e.s.cfg, config.Instance))
+		ctx, cancel := context.WithTimeout(ctx, link.SetCallTimeout.Get(s.cfg, config.Instance))
 		defer cancel()
 		res, err := c.CheckRequirements(ctx, []string{"c/container"}, false)
 		if err != nil {
@@ -217,7 +217,7 @@ func withServices(x Emulator, all []deploy.EmulatedWork) Emulator {
 // backend says what it runs, and what is missing a person installs.
 func (e *emulations) withoutAgent(ctx context.Context, services []deploy.EmulatedWork) MachineEmulation {
 	out := MachineEmulation{Node: nodes.ServerID, Name: nodes.ServerID, Architecture: runtime.GOARCH, Emulators: []Emulator{}}
-	can, facts := e.s.deploy.Emulates(ctx, config.Instance, nil, ""), e.facts(ctx, nodes.ServerID)
+	can, facts := e.s.deploy.Emulates(ctx, config.Instance, nil, ""), e.s.factsOf(ctx, nodes.ServerID)
 	for _, a := range emulation.Others() {
 		x := Emulator{Architecture: a, State: "on", By: "system"}
 		if !slices.Contains(can, a) {
@@ -299,7 +299,7 @@ func (e *emulations) machine(ctx context.Context, id, name, arch string, list []
 	if err != nil {
 		out.Detail = nodes.Clean(cmp.Or(problemDetail(err), connectMsg(err)), 600)
 	}
-	seen, facts := map[string]bool{arch: true}, e.facts(ctx, id)
+	seen, facts := map[string]bool{arch: true}, e.s.factsOf(ctx, id)
 	for _, x := range list {
 		if a := archOfEmulator(x); slices.Contains(emulation.Archs, a) && !seen[a] { // a node can say anything, and as much as it likes
 			seen[a] = true
@@ -339,7 +339,7 @@ func (e *emulations) set(ctx context.Context, m MachineEmulation, arch string, o
 	if x.GetArchitecture().String() != "ARCHITECTURE_"+strings.ToUpper(arch) { // a node's words are its own
 		return Emulator{}, fmt.Errorf("%s answered for another processor than it was asked for", m.Name)
 	}
-	return withServices(e.said(e.facts(ctx, m.Node), x), nil), nil // not view: while this runs, that says installing
+	return withServices(e.said(e.s.factsOf(ctx, m.Node), x), nil), nil // not view: while this runs, that says installing
 }
 
 // turnOn starts it and returns: the download takes a while, and node.changed says when to look again.
@@ -363,7 +363,7 @@ func (e *emulations) turnOn(ctx context.Context, m MachineEmulation, arch string
 			}
 			x = Emulator{Architecture: arch, State: "problem", Detail: said, Fix: "See that " + m.Name + " is connected, then try again."}
 		} else if x.State == "off" {
-			x = e.words(e.facts(ctx, m.Node), arch, "", "The machine did not say why it is still off.")
+			x = e.words(e.s.factsOf(ctx, m.Node), arch, "", "The machine did not say why it is still off.")
 		}
 		e.mu.Lock()
 		delete(e.runs, key)
@@ -373,6 +373,15 @@ func (e *emulations) turnOn(ctx context.Context, m MachineEmulation, arch string
 		e.mu.Unlock()
 		e.changed(m.Node)
 	}()
+}
+
+// recordFirst notes what an admin is about to do to a machine. Without that it is not done.
+func (s *Server) recordFirst(ctx context.Context, e audit.Entry) error {
+	if err := audit.RecordWith(ctx, s.cfg, s.st, e); err != nil {
+		s.log.Error("audit", "action", e.Action, "err", err)
+		return problem(http.StatusServiceUnavailable, "not_recorded", "Nothing was changed", "Kild notes this in the audit log first, and that failed. Look at Kild's own log for the reason, then try again.")
+	}
+	return nil
 }
 
 func (s *Server) registerEmulation() {
@@ -427,11 +436,7 @@ func (s *Server) registerEmulation() {
 		return m, m.Emulators[i], nil
 	}
 	record := func(ctx context.Context, action string, m MachineEmulation, arch string) error {
-		if err := audit.RecordWith(ctx, s.cfg, s.st, audit.Entry{Action: action, TargetKind: "node", TargetID: m.Node, TargetName: m.Name, Meta: map[string]any{"architecture": arch}}); err != nil {
-			s.log.Error("audit emulation", "err", err)
-			return problem(http.StatusServiceUnavailable, "not_recorded", "Nothing was changed", "Kild notes this in the audit log first, and that failed. Look at Kild's own log for the reason, then try again.")
-		}
-		return nil
+		return s.recordFirst(ctx, audit.Entry{Action: action, TargetKind: "node", TargetID: m.Node, TargetName: m.Name, Meta: map[string]any{"architecture": arch}})
 	}
 
 	huma.Register(s.api, huma.Operation{OperationID: "list-emulation", Method: http.MethodGet, Path: "/v1/nodes/emulation", Tags: tags,

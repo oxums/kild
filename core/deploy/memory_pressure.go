@@ -420,6 +420,22 @@ func (e *Engine) measure(ctx context.Context, p *press, cs []pressureCandidate) 
 	return some, all
 }
 
+// MeasureNow looks at once at what the services of a machine use, for what must not go by an old number.
+// An error: not all of them are known.
+func (e *Engine) MeasureNow(ctx context.Context, node string) error {
+	p := e.pressOf(node)
+	cs, err := e.servicesOn(ctx, p.node, 0)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, setPressureStats.Get(e.cfg, config.Instance))
+	defer cancel()
+	if _, all := e.measure(ctx, p, cs); !all {
+		return errors.New("it did not answer within memory.pressure.stats_timeout, or not with numbers")
+	}
+	return nil
+}
+
 // count adds what the services used when they were last measured. On a machine
 // that thrashes a backend may not answer in time. Then one nobody measured is
 // taken to free just enough: one asleep too many is better than a machine that

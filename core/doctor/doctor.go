@@ -28,6 +28,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/netx"
 	"github.com/lu2000luk/kild/core/tailscale"
 
@@ -365,10 +366,13 @@ func (p *Probe) aptOffer() Offer {
 	return OfferYes
 }
 
-// swapOffer: not in WSL or a container (swap comes from outside), and never
-// over an existing /swapfile.
+// swapOffer: not in WSL or a container (swap comes from outside), never
+// over an existing /swapfile, and not where that command makes no swap file.
 func (p *Probe) swapOffer(h Host) Offer {
 	if h.OS != "linux" || h.Container != "" || p.exists("swapfile") {
+		return OfferNone
+	}
+	if on, _ := hostmem.On(p.FS, "/swapfile"); on != "" && on != "ext4" && on != "xfs" {
 		return OfferNone
 	}
 	return OfferYes
@@ -422,11 +426,11 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 	case h.MemTotal < l.MemFail:
 		add(Check{ID: "host.memory", Title: "Memory", Status: Fail, Value: Bytes(h.MemTotal),
 			Detail: fmt.Sprintf("Kild needs at least %s to run the server and a build.", Bytes(l.MemFail)),
-			Fix:    "Use a host with more memory, or add a 2 GB swap file with the command.", Command: swapCmd, Offer: p.swapOffer(h)})
+			Fix:    "Use a host with more memory, or add a 2 GB swap file with the command or in Settings, Nodes (Add swap file).", Command: swapCmd, Offer: p.swapOffer(h)})
 	case h.MemTotal < l.MemWarn:
 		add(Check{ID: "host.memory", Title: "Memory", Status: Warn, Value: Bytes(h.MemTotal),
 			Detail: "Builds may run out of memory below " + Bytes(l.MemWarn) + ".",
-			Fix:    "Add a 2 GB swap file with the command, or raise the host's memory. Threshold: doctor.memory.warn_total.", Command: swapCmd, Offer: p.swapOffer(h)})
+			Fix:    "Add a 2 GB swap file with the command or in Settings, Nodes (Add swap file), or raise the host's memory. Threshold: doctor.memory.warn_total.", Command: swapCmd, Offer: p.swapOffer(h)})
 	default:
 		add(Check{ID: "host.memory", Title: "Memory", Status: OK, Value: Bytes(h.MemTotal), Detail: Bytes(h.MemAvailable) + " available"})
 	}

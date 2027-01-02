@@ -45,7 +45,7 @@ var decisions = map[string]decision{
 	"docker system prune":                                                  {why: deletes},
 	"sudo kild agent images prune":                                         {why: deletes + " (images no service uses)"},
 	"sudo kild agent images prune --min-age 1s":                            {why: deletes + " (images no service uses)"},
-	"sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile":                                                                                                             {why: changes},
+	"sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile && echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab":                                               {why: changes},
 	"printf 'fs.inotify.max_user_watches=524288\\nfs.inotify.max_user_instances=1024\\n' | sudo tee /etc/sysctl.d/60-kild-inotify.conf && sudo sysctl --system":                                                                {why: changes},
 	"sudo mkdir -p /etc/systemd/system/kild-agent.service.d && printf '[Service]\\nLimitNOFILE=1048576\\n' | sudo tee /etc/systemd/system/kild-agent.service.d/nofile.conf && sudo systemctl daemon-reload && " + restartAgent: {why: changes},
 

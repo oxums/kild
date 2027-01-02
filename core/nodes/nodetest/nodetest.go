@@ -24,6 +24,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/hostmem"
 	"github.com/lu2000luk/kild/core/nodes/link"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
@@ -44,6 +45,9 @@ type Machine struct {
 
 	Check   func(context.Context, *agentv1.RunCheckRequest) (*agentv1.RunCheckResponse, error) // nil: an agent from before checks
 	Emulate func(architecture string, on bool) *agentv1.Emulator                               // nil: an agent from before emulation; on is what is asked, "" only asks
+
+	Memory   func() hostmem.Answer                                            // nil: an agent from before the question
+	SwapFile func(set *agentv1.SetSwapFileRequest) (*agentv1.SwapFile, error) // nil: an agent from before swap files; set is what is asked, nil only asks
 
 	// OpenProbe and DialProbe are what it does to find out who gets to its public ports; nil: an agent from before that.
 	OpenProbe func(ctx context.Context, r *nodev1.OpenProbeRequest, send func(*nodev1.OpenProbeResponse) error) error
@@ -325,6 +329,13 @@ func (p pulse) Heartbeat(context.Context, *connect.Request[nodev1.HeartbeatReque
 	return connect.NewResponse(&nodev1.HeartbeatResponse{CpuCores: 4, Load: 0.5, MemoryTotal: 8 << 30, MemoryAvailable: 6 << 30, DiskTotal: 100 << 30, DiskFree: 90 << 30, Builds: p.m.Builds.Load()}), nil
 }
 
+func (p pulse) ReadMemory(ctx context.Context, r *connect.Request[nodev1.ReadMemoryRequest]) (*connect.Response[nodev1.ReadMemoryResponse], error) {
+	if p.m.Memory == nil {
+		return p.UnimplementedNodeAgentServiceHandler.ReadMemory(ctx, r)
+	}
+	return connect.NewResponse(link.AnswerOf(p.m.Memory())), nil
+}
+
 func (p pulse) OpenProbe(ctx context.Context, r *connect.Request[nodev1.OpenProbeRequest], out *connect.ServerStream[nodev1.OpenProbeResponse]) error {
 	if p.m.OpenProbe == nil {
 		return p.UnimplementedNodeAgentServiceHandler.OpenProbe(ctx, r, out)
@@ -421,4 +432,26 @@ func (m *Machine) SetEmulation(ctx context.Context, r *connect.Request[agentv1.S
 		return m.UnimplementedAgentServiceHandler.SetEmulation(ctx, r)
 	}
 	return connect.NewResponse(&agentv1.SetEmulationResponse{Emulator: m.Emulate(strings.ToLower(strings.TrimPrefix(r.Msg.Architecture.String(), "ARCHITECTURE_")), r.Msg.On)}), nil
+}
+
+func (m *Machine) GetSwapFile(ctx context.Context, r *connect.Request[agentv1.GetSwapFileRequest]) (*connect.Response[agentv1.GetSwapFileResponse], error) {
+	if m.SwapFile == nil {
+		return m.UnimplementedAgentServiceHandler.GetSwapFile(ctx, r)
+	}
+	f, err := m.SwapFile(nil)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&agentv1.GetSwapFileResponse{File: f}), nil
+}
+
+func (m *Machine) SetSwapFile(ctx context.Context, r *connect.Request[agentv1.SetSwapFileRequest]) (*connect.Response[agentv1.SetSwapFileResponse], error) {
+	if m.SwapFile == nil {
+		return m.UnimplementedAgentServiceHandler.SetSwapFile(ctx, r)
+	}
+	f, err := m.SwapFile(r.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&agentv1.SetSwapFileResponse{File: f}), nil
 }

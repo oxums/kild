@@ -4,7 +4,7 @@ import "time"
 
 // Settings › Nodes (web/src/nodes). What the machines do is in core/nodes and core/agent.
 
-var UINodesEmulationPoll = NewDuration("ui.nodes.emulation_poll", time.Second, ui(Desc("Emulation progress refresh", "After you turn on emulation, how often the notice asks whether the machine is done."), Range(250, 60000), StepOf(250), UnitOf("ms"), IsAdvanced())...)
+var UINodesEmulationPoll = NewDuration("ui.nodes.emulation_poll", time.Second, ui(Desc("Machine progress refresh", "After you turn on emulation or change a machine's swap file, how often the notice asks whether the machine is done."), Range(250, 60000), StepOf(250), UnitOf("ms"), IsAdvanced())...)
 
 var UINodesTailnetSearch = NewInt("ui.nodes.tailnet_search_from", 6, ui(Desc("Search tailnet machines from", "Add a node lists the machines of your tailnet. A search field appears above them once there are more than this many."), Range(0, 500), ZeroMeans("Always"), IsAdvanced())...)
 

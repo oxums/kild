@@ -100,15 +100,7 @@ func (m machine) swap() Swap {
 		a.SizeBytes, a.UsedBytes = size*1024, used*1024
 		a.Priority, _ = strconv.Atoi(w[4])
 		if a.Kind == "file" {
-			block, kind, source := m.mount(a.Name)
-			switch {
-			case strings.HasPrefix(kind, "nfs"), kind == "cifs", kind == "ceph":
-				a.Device = "network"
-			case kind == "zfs":
-				a.ZFS = true
-			default:
-				m.device(cmp.Or(m.numbered(block), m.named(source)), &a, 0)
-			}
+			m.file(&a)
 		} else {
 			m.device(m.named(a.Name), &a, 0)
 			if a.Device == "memory" {
@@ -119,6 +111,27 @@ func (m machine) swap() Swap {
 	}
 	slices.SortStableFunc(s.Areas, func(a, b SwapArea) int { return cmp.Compare(b.Priority, a.Priority) })
 	return s
+}
+
+// On is what a file is on, whether it exists or not: the filesystem, and the kind of disk
+// as SwapArea.Device names it. root is the machine's /.
+func On(root fs.FS, file string) (filesystem, device string) {
+	a := SwapArea{Name: file}
+	return machine{FS: root}.file(&a), a.Device
+}
+
+// file finds out what a file with swap is on.
+func (m machine) file(a *SwapArea) (filesystem string) {
+	block, kind, source := m.mount(a.Name)
+	switch {
+	case strings.HasPrefix(kind, "nfs"), kind == "cifs", kind == "ceph":
+		a.Device = "network"
+	case kind == "zfs":
+		a.ZFS = true
+	default:
+		m.device(cmp.Or(m.numbered(block), m.named(source)), a, 0)
+	}
+	return kind
 }
 
 type machine struct {
@@ -288,6 +301,9 @@ type SwapHint struct {
 	Text      string `json:"text" doc:"What to know about it."`
 }
 
+// LeastSwapFile is the smallest swap file worth making.
+const LeastSwapFile = 256 << 20
+
 // Suggest is how to add swap of about size to a machine that has none, or why not.
 func (s Swap) Suggest(size, memory uint64) *SwapHint {
 	switch s.Container {
@@ -304,7 +320,7 @@ func (s Swap) Suggest(size, memory uint64) *SwapHint {
 	default: // on tmpfs the file would take the memory it is for, and overlayfs refuses it
 		return &SwapHint{Text: "Kild knows how to make a swap file on ext4, XFS and Btrfs, and its disk is " + cmp.Or(s.RootFS, "not known") + ". Use a partition of its own, or compressed memory (zram)."}
 	}
-	if size < 256<<20 {
+	if size < LeastSwapFile {
 		return &SwapHint{Text: "There is too little room on its disk for a swap file: only " + Size(s.RootFree) + " are free."}
 	}
 	mib := strconv.FormatUint(size>>20, 10)

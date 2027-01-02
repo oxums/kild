@@ -185,7 +185,7 @@ const esc = check(
     // A question that opens over it ("Discard your changes?") is the answer: one more Esc would take that back.
     const buttons = () => [...top.querySelectorAll("button")].map((b) => b.textContent).join("|");
     const offered = buttons();
-    const says = () => d.querySelectorAll("[data-open], [role=listbox], [role=tooltip]").length + (top as HTMLElement).innerText + [...top.querySelectorAll("input, textarea")].map((f) => (f as HTMLInputElement).value).join("|");
+    const says = () => d.querySelectorAll("[data-open], [role=listbox], [role=tooltip]").length + (top as HTMLElement).innerText + [...top.querySelectorAll("input, textarea")].map((f) => (f as HTMLInputElement).value).join("|") + (d.activeElement && nameOf(d.activeElement)); // or leads out of a search field
     for (let i = 0, was = ""; i < 4 && top.isConnected && overlays(d).at(-1) === top && was !== (was = says()); i++) {
       press(w, "Escape");
       await calm(w);
@@ -270,7 +270,7 @@ const KEY = "kild.bombadil.view";
 /** What makes a view this view and not another: the address has to lead to all of it ("Every view has a URL"). */
 function view(w: Win): Record<string, string> {
   const d = w.document;
-  const all = (sel: string) => [...d.querySelectorAll<HTMLElement>(sel)].filter((e) => visible(e) || !!e.closest("[data-k-waits]")); // what waits for its place is there
+  const all = (sel: string) => [...d.querySelectorAll<HTMLElement>(sel)].filter((e) => e.checkVisibility({ visibilityProperty: true }) || !!e.closest("[data-k-waits]")); // what waits for its place, or only begins to fade in, is there
   const u = new URL(w.location.href);
   for (const k of ["mock", "mockSeed", "mockState", "vp"]) u.searchParams.delete(k);
   return {

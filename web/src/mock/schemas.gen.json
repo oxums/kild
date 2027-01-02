@@ -1335,7 +1335,7 @@
         "items": {
           "properties": {
             "closed": {
-              "description": "TCP ports: the router does not listen on the public port, which stays this service's. Only the service's HTTP addresses (kild-tcp) reach it.",
+              "description": "TCP and UDP ports: the router does not listen on the public port, which stays this service's. Only the service's HTTP addresses (kild-tcp) reach it.",
               "type": "boolean"
             },
             "exposure": {

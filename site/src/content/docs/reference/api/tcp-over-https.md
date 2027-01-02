@@ -9,7 +9,7 @@ sidebar:
 
 7 operations. Authentication and errors work the same everywhere: see the [API overview](/reference/api/).
 
-## Open a TCP address (WebSocket)
+## Open a TCP or UDP address (WebSocket)
 
 ```http
 GET /tcp/{id}
@@ -17,7 +17,7 @@ GET /tcp/{id}
 
 Operation id `open-tcp-address` · token or session
 
-The address itself, here on Kild's own host; one with a name of its own answers the same at that name's root. Upgrade with the subprotocol kild-tcp.v1 to open one TCP connection to the service's port. Binary messages both ways: a type byte (0 data, 1 end of this direction), then the bytes. Close codes: 1000 done, 1012 Kild restarts (connect again), 4001 access denied, 4002 the service does not answer (the info document's state says why), 4003 the address was switched off or revoked, 4004 idle. When the service has an access policy, send Authorization: Bearer with a session (OAuth device grant, RFC 8628, at the info document's device and token paths) or a machine token. Requests with an Origin header are refused. Refusals before the upgrade are problems: 401 sign_in_required, 403 access_denied or browser, 404 not_found, 410 address_disabled, 426 upgrade_required, 429 too_many_connections, 503 target_down. Without an upgrade, Accept: application/json answers the info document.
+The address itself, here on Kild's own host; one with a name of its own answers the same at that name's root. The info document's protocol is the subprotocol to upgrade with. kild-tcp.v1 opens one TCP connection to the service's port, with binary messages both ways: a type byte (0 data, 1 end of this direction), then the bytes. kild-udp.v1 carries the datagrams of one client socket: a 0 byte, then one whole datagram (up to 65527 bytes, also none) a message; what the line can't take in time is dropped, and when the service moves the connection closes with 1012. Close codes: 1000 done, 1012 connect again (Kild restarts), 4001 access denied, 4002 the service does not answer (the info document's state says why), 4003 the address was switched off or revoked, 4004 idle. When the service has an access policy, send Authorization: Bearer with a session (OAuth device grant, RFC 8628, at the info document's device and token paths) or a machine token. Requests with an Origin header are refused. Refusals before the upgrade are problems: 401 sign_in_required, 403 access_denied or browser, 404 not_found, 410 address_disabled, 426 upgrade_required, 429 too_many_connections, 503 target_down. Without an upgrade, Accept: application/json answers the info document.
 
 ### Parameters
 
@@ -38,13 +38,13 @@ The address itself, here on Kild's own host; one with a name of its own answers 
 | `id` | `string` | yes |  |
 | `name` | `string` | yes | The service's name. |
 | `port` | `integer (int64)` | yes | The service's own port, the one to open locally. |
-| `protocol` | `string` | yes | The WebSocket subprotocol: kild-tcp.v1. |
+| `protocol` | `string` | yes | The WebSocket subprotocol: kild-tcp.v1, or kild-udp.v1 for a UDP port. |
 | `signIn` | `boolean` | yes | The service's access policy asks clients to sign in. |
-| `state` | `string` |  | How the service is: running, starting (its process runs, nothing listens on the port yet), not_listening (the same for too long, or it stopped listening), asleep (the next connection wakes it), waking, deploying, no_replica, paused, failed, crashed or stopped; more may come. Absent when nobody can say, and when signIn is true and the request carries no accepted token. |
+| `state` | `string` |  | How the service is: running, starting (its process runs, nothing listens on the port yet), not_listening (the same for too long, or it stopped listening), asleep (the next connection wakes it; UDP does not, and then it has a title), waking, deploying, no_replica, paused, failed, crashed or stopped; more may come. Absent when nobody can say, and when signIn is true and the request carries no accepted token. |
 | `title` | `string` |  | The state in one sentence, when a connection would fail now. |
 | `token` | `string` |  | Where to ask for its result, relative to the origin. |
 
-## An environment's TCP addresses
+## An environment's TCP and UDP addresses
 
 ```http
 GET /v1/environments/{id}/tcp-addresses
@@ -67,7 +67,7 @@ Newest first.
 
 Body: `TCPAddressView[]`
 
-## Make an HTTPS address for a TCP port
+## Make an HTTPS address for a TCP or UDP port
 
 ```http
 POST /v1/resources/{id}/tcp-addresses
@@ -93,7 +93,8 @@ For networks where only HTTPS gets out: kild-tcp opens the address as a port on 
 |---|---|---|---|
 | `form` | `"auto" \| "host" \| "path"` |  | Default: tcp_http.form. |
 | `note` | `string` |  | Who or what it is for. |
-| `publicPort` | `integer (int64)` | yes | One of the service's public TCP ports. |
+| `protocol` | `"tcp" \| "udp"` |  | What that port speaks. Default: tcp, unless only a UDP port has the number. |
+| `publicPort` | `integer (int64)` | yes | One of the service's public TCP or UDP ports. |
 
 ### Responses
 
@@ -110,6 +111,7 @@ For networks where only HTTPS gets out: kild-tcp opens the address as a port on 
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
 | `disabled` | `boolean` | yes | Switched off: refuses everyone until switched on again. |
+| `dropped` | `integer (int64)` | yes | UDP: datagrams Kild did not pass on, because the line to the client was too slow for them (tcp_http.udp_max_delay) or they were too long for the service's network. |
 | `environmentId` | `string` | yes |  |
 | `form` | `"host" \| "path"` | yes | host: a name of its own on the router. path: /tcp/&lt;id> on Kild's own address. |
 | `host` | `string` |  | Form host: its name. |
@@ -120,16 +122,17 @@ For networks where only HTTPS gets out: kild-tcp opens the address as a port on 
 | `open` | `integer (int64)` | yes | Connections open now. |
 | `port` | `integer (int64)` | yes | The port inside the service when the address was made; kild-tcp opens the same one locally unless told otherwise. |
 | `projectId` | `string` | yes |  |
-| `publicPort` | `integer (int64)` | yes | The service's public TCP port it carries. |
+| `protocol` | `"tcp" \| "udp"` | yes | What the port speaks. |
+| `publicPort` | `integer (int64)` | yes | The service's public port it carries. |
 | `resourceId` | `string` | yes |  |
 | `router` | `string` |  |  |
 | `service` | `string` |  | The service's name. |
-| `serving` | `boolean` | yes | The service still has this public TCP port. false: connections are refused until it does. |
+| `serving` | `boolean` | yes | The service still has this public port. false: connections are refused until it does. |
 | `signIn` | `boolean` | yes | The service's access policy asks clients to sign in. false: anyone with the address gets in. |
 | `url` | `string` | yes | The address itself, what kild-tcp takes. |
 | `why` | `string` |  | Why it has this form. |
 
-## Revoke a TCP address
+## Revoke a TCP or UDP address
 
 ```http
 DELETE /v1/tcp-addresses/{id}
@@ -150,7 +153,7 @@ Its connections close at once. Needs deploy rights and confirm=true; audited.
 
 **204** No Content
 
-## A TCP address and its open connections
+## A TCP or UDP address and its open connections
 
 ```http
 GET /v1/tcp-addresses/{id}
@@ -180,6 +183,7 @@ Operation id `get-tcp-address` · token or session
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
 | `disabled` | `boolean` | yes | Switched off: refuses everyone until switched on again. |
+| `dropped` | `integer (int64)` | yes | UDP: datagrams Kild did not pass on, because the line to the client was too slow for them (tcp_http.udp_max_delay) or they were too long for the service's network. |
 | `environmentId` | `string` | yes |  |
 | `form` | `"host" \| "path"` | yes | host: a name of its own on the router. path: /tcp/&lt;id> on Kild's own address. |
 | `host` | `string` |  | Form host: its name. |
@@ -190,16 +194,17 @@ Operation id `get-tcp-address` · token or session
 | `open` | `integer (int64)` | yes | Connections open now. |
 | `port` | `integer (int64)` | yes | The port inside the service when the address was made; kild-tcp opens the same one locally unless told otherwise. |
 | `projectId` | `string` | yes |  |
-| `publicPort` | `integer (int64)` | yes | The service's public TCP port it carries. |
+| `protocol` | `"tcp" \| "udp"` | yes | What the port speaks. |
+| `publicPort` | `integer (int64)` | yes | The service's public port it carries. |
 | `resourceId` | `string` | yes |  |
 | `router` | `string` |  |  |
 | `service` | `string` |  | The service's name. |
-| `serving` | `boolean` | yes | The service still has this public TCP port. false: connections are refused until it does. |
+| `serving` | `boolean` | yes | The service still has this public port. false: connections are refused until it does. |
 | `signIn` | `boolean` | yes | The service's access policy asks clients to sign in. false: anyone with the address gets in. |
 | `url` | `string` | yes | The address itself, what kild-tcp takes. |
 | `why` | `string` |  | Why it has this form. |
 
-## Switch a TCP address on or off, or change its note
+## Switch a TCP or UDP address on or off, or change its note
 
 ```http
 PATCH /v1/tcp-addresses/{id}
@@ -241,6 +246,7 @@ Works at once. Needs deploy rights; audited.
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
 | `disabled` | `boolean` | yes | Switched off: refuses everyone until switched on again. |
+| `dropped` | `integer (int64)` | yes | UDP: datagrams Kild did not pass on, because the line to the client was too slow for them (tcp_http.udp_max_delay) or they were too long for the service's network. |
 | `environmentId` | `string` | yes |  |
 | `form` | `"host" \| "path"` | yes | host: a name of its own on the router. path: /tcp/&lt;id> on Kild's own address. |
 | `host` | `string` |  | Form host: its name. |
@@ -251,11 +257,12 @@ Works at once. Needs deploy rights; audited.
 | `open` | `integer (int64)` | yes | Connections open now. |
 | `port` | `integer (int64)` | yes | The port inside the service when the address was made; kild-tcp opens the same one locally unless told otherwise. |
 | `projectId` | `string` | yes |  |
-| `publicPort` | `integer (int64)` | yes | The service's public TCP port it carries. |
+| `protocol` | `"tcp" \| "udp"` | yes | What the port speaks. |
+| `publicPort` | `integer (int64)` | yes | The service's public port it carries. |
 | `resourceId` | `string` | yes |  |
 | `router` | `string` |  |  |
 | `service` | `string` |  | The service's name. |
-| `serving` | `boolean` | yes | The service still has this public TCP port. false: connections are refused until it does. |
+| `serving` | `boolean` | yes | The service still has this public port. false: connections are refused until it does. |
 | `signIn` | `boolean` | yes | The service's access policy asks clients to sign in. false: anyone with the address gets in. |
 | `url` | `string` | yes | The address itself, what kild-tcp takes. |
 | `why` | `string` |  | Why it has this form. |

@@ -293,7 +293,7 @@ GET /v1/domains/available
 
 Operation id `check-domain-available` · token or session
 
-Whether host can be given to a service: a valid name that no other service (in any environment, or your draft), sandbox port, TCP address, server whose ports people reach by it, or Kild's own name has. Staging and applying enforce the same rule (409 domain_taken). wildcard names the publisher whose wildcard already covers host: such a custom domain needs no DNS record.
+Whether host can be given to a service: a valid name that no other service (in any environment, or your draft), sandbox port, HTTP address of a port, server whose ports people reach by it, or Kild's own name has. Staging and applying enforce the same rule (409 domain_taken). wildcard names the publisher whose wildcard already covers host: such a custom domain needs no DNS record.
 
 ### Parameters
 

@@ -107,7 +107,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`storage`](/reference/settings/storage/) | 1 |
 | [`store`](/reference/settings/store/) | 26 |
 | [`superuser`](/reference/settings/superuser/) | 6 |
-| [`tcp_http`](/reference/settings/tcp_http/) | 14 |
+| [`tcp_http`](/reference/settings/tcp_http/) | 17 |
 | [`teams`](/reference/settings/teams/) | 6 |
 | [`telemetry`](/reference/settings/telemetry/) | 57 |
 | [`templates`](/reference/settings/templates/) | 17 |

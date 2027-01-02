@@ -453,7 +453,7 @@ export type AccessStatus = {
 
 export type AccessView = {
     /**
-     * You may deploy here, which is what making and changing TCP addresses needs.
+     * You may deploy here, which is what making and changing HTTP addresses of ports needs.
      */
     canDeploy: boolean;
     canEdit: boolean;
@@ -4628,6 +4628,10 @@ export type Conflict = {
 export type Conn = {
     bytesIn: number;
     bytesOut: number;
+    /**
+     * UDP: datagrams Kild did not pass on.
+     */
+    dropped: number;
     ip: string;
     since: string;
     /**
@@ -23940,7 +23944,11 @@ export type TcpAddressCreate = {
      */
     note?: string;
     /**
-     * One of the service's public TCP ports.
+     * What that port speaks. Default: tcp, unless only a UDP port has the number.
+     */
+    protocol?: 'tcp' | 'udp';
+    /**
+     * One of the service's public TCP or UDP ports.
      */
     publicPort: number;
 };
@@ -23972,6 +23980,10 @@ export type TcpAddressDetail = {
      * Switched off: refuses everyone until switched on again.
      */
     disabled: boolean;
+    /**
+     * UDP: datagrams Kild did not pass on, because the line to the client was too slow for them (tcp_http.udp_max_delay) or they were too long for the service's network.
+     */
+    dropped: number;
     environmentId: string;
     /**
      * host: a name of its own on the router. path: /tcp/<id> on Kild's own address.
@@ -24004,7 +24016,11 @@ export type TcpAddressDetail = {
     port: number;
     projectId: string;
     /**
-     * The service's public TCP port it carries.
+     * What the port speaks.
+     */
+    protocol: 'tcp' | 'udp';
+    /**
+     * The service's public port it carries.
      */
     publicPort: number;
     resourceId: string;
@@ -24014,7 +24030,7 @@ export type TcpAddressDetail = {
      */
     service?: string;
     /**
-     * The service still has this public TCP port. false: connections are refused until it does.
+     * The service still has this public port. false: connections are refused until it does.
      */
     serving: boolean;
     /**
@@ -24054,6 +24070,10 @@ export type TcpAddressView = {
      * Switched off: refuses everyone until switched on again.
      */
     disabled: boolean;
+    /**
+     * UDP: datagrams Kild did not pass on, because the line to the client was too slow for them (tcp_http.udp_max_delay) or they were too long for the service's network.
+     */
+    dropped: number;
     environmentId: string;
     /**
      * host: a name of its own on the router. path: /tcp/<id> on Kild's own address.
@@ -24086,7 +24106,11 @@ export type TcpAddressView = {
     port: number;
     projectId: string;
     /**
-     * The service's public TCP port it carries.
+     * What the port speaks.
+     */
+    protocol: 'tcp' | 'udp';
+    /**
+     * The service's public port it carries.
      */
     publicPort: number;
     resourceId: string;
@@ -24096,7 +24120,7 @@ export type TcpAddressView = {
      */
     service?: string;
     /**
-     * The service still has this public TCP port. false: connections are refused until it does.
+     * The service still has this public port. false: connections are refused until it does.
      */
     serving: boolean;
     /**
@@ -30385,7 +30409,7 @@ export type OpenTcpAddressResponses = {
          */
         port: number;
         /**
-         * The WebSocket subprotocol: kild-tcp.v1.
+         * The WebSocket subprotocol: kild-tcp.v1, or kild-udp.v1 for a UDP port.
          */
         protocol: string;
         /**
@@ -30393,7 +30417,7 @@ export type OpenTcpAddressResponses = {
          */
         signIn: boolean;
         /**
-         * How the service is: running, starting (its process runs, nothing listens on the port yet), not_listening (the same for too long, or it stopped listening), asleep (the next connection wakes it), waking, deploying, no_replica, paused, failed, crashed or stopped; more may come. Absent when nobody can say, and when signIn is true and the request carries no accepted token.
+         * How the service is: running, starting (its process runs, nothing listens on the port yet), not_listening (the same for too long, or it stopped listening), asleep (the next connection wakes it; UDP does not, and then it has a title), waking, deploying, no_replica, paused, failed, crashed or stopped; more may come. Absent when nobody can say, and when signIn is true and the request carries no accepted token.
          */
         state?: string;
         /**

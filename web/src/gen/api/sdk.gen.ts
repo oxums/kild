@@ -83,9 +83,9 @@ export const mcp = <ThrowOnError extends boolean = false>(options: Options<McpDa
 });
 
 /**
- * Open a TCP address (WebSocket)
+ * Open a TCP or UDP address (WebSocket)
  *
- * The address itself, here on Kild's own host; one with a name of its own answers the same at that name's root. Upgrade with the subprotocol kild-tcp.v1 to open one TCP connection to the service's port. Binary messages both ways: a type byte (0 data, 1 end of this direction), then the bytes. Close codes: 1000 done, 1012 Kild restarts (connect again), 4001 access denied, 4002 the service does not answer (the info document's state says why), 4003 the address was switched off or revoked, 4004 idle. When the service has an access policy, send Authorization: Bearer with a session (OAuth device grant, RFC 8628, at the info document's device and token paths) or a machine token. Requests with an Origin header are refused. Refusals before the upgrade are problems: 401 sign_in_required, 403 access_denied or browser, 404 not_found, 410 address_disabled, 426 upgrade_required, 429 too_many_connections, 503 target_down. Without an upgrade, Accept: application/json answers the info document.
+ * The address itself, here on Kild's own host; one with a name of its own answers the same at that name's root. The info document's protocol is the subprotocol to upgrade with. kild-tcp.v1 opens one TCP connection to the service's port, with binary messages both ways: a type byte (0 data, 1 end of this direction), then the bytes. kild-udp.v1 carries the datagrams of one client socket: a 0 byte, then one whole datagram (up to 65527 bytes, also none) a message; what the line can't take in time is dropped, and when the service moves the connection closes with 1012. Close codes: 1000 done, 1012 connect again (Kild restarts), 4001 access denied, 4002 the service does not answer (the info document's state says why), 4003 the address was switched off or revoked, 4004 idle. When the service has an access policy, send Authorization: Bearer with a session (OAuth device grant, RFC 8628, at the info document's device and token paths) or a machine token. Requests with an Origin header are refused. Refusals before the upgrade are problems: 401 sign_in_required, 403 access_denied or browser, 404 not_found, 410 address_disabled, 426 upgrade_required, 429 too_many_connections, 503 target_down. Without an upgrade, Accept: application/json answers the info document.
  */
 export const openTcpAddress = <ThrowOnError extends boolean = false>(options: Options<OpenTcpAddressData, ThrowOnError>): RequestResult<OpenTcpAddressResponses, unknown, ThrowOnError> => (options.client ?? client).get<OpenTcpAddressResponses, unknown, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -3515,7 +3515,7 @@ export const searchDocs = <ThrowOnError extends boolean = false>(options: Option
 /**
  * Check whether a domain is free
  *
- * Whether host can be given to a service: a valid name that no other service (in any environment, or your draft), sandbox port, TCP address, server whose ports people reach by it, or Kild's own name has. Staging and applying enforce the same rule (409 domain_taken). wildcard names the publisher whose wildcard already covers host: such a custom domain needs no DNS record.
+ * Whether host can be given to a service: a valid name that no other service (in any environment, or your draft), sandbox port, HTTP address of a port, server whose ports people reach by it, or Kild's own name has. Staging and applying enforce the same rule (409 domain_taken). wildcard names the publisher whose wildcard already covers host: such a custom domain needs no DNS record.
  */
 export const checkDomainAvailable = <ThrowOnError extends boolean = false>(options: Options<CheckDomainAvailableData, ThrowOnError>): RequestResult<CheckDomainAvailableResponses, CheckDomainAvailableErrors, ThrowOnError> => (options.client ?? client).get<CheckDomainAvailableResponses, CheckDomainAvailableErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -5768,7 +5768,7 @@ export const syncEnvironment = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
- * An environment's TCP addresses
+ * An environment's TCP and UDP addresses
  *
  * Newest first.
  */
@@ -13009,7 +13009,7 @@ export const getResourceSwap = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
- * Make an HTTPS address for a TCP port
+ * Make an HTTPS address for a TCP or UDP port
  *
  * For networks where only HTTPS gets out: kild-tcp opens the address as a port on the user's machine. It works at once, without a deploy. Who may connect is the service's access policy (staged on the service); without one, anyone with the address gets in. A port can have several addresses (one per person, each revocable). Needs deploy rights; audited.
  */
@@ -14880,7 +14880,7 @@ export const stageSuggestion = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
- * Revoke a TCP address
+ * Revoke a TCP or UDP address
  *
  * Its connections close at once. Needs deploy rights and confirm=true; audited.
  */
@@ -14895,7 +14895,7 @@ export const revokeTcpAddress = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
- * A TCP address and its open connections
+ * A TCP or UDP address and its open connections
  */
 export const getTcpAddress = <ThrowOnError extends boolean = false>(options: Options<GetTcpAddressData, ThrowOnError>): RequestResult<GetTcpAddressResponses, GetTcpAddressErrors, ThrowOnError> => (options.client ?? client).get<GetTcpAddressResponses, GetTcpAddressErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -14908,7 +14908,7 @@ export const getTcpAddress = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
- * Switch a TCP address on or off, or change its note
+ * Switch a TCP or UDP address on or off, or change its note
  *
  * Works at once. Needs deploy rights; audited.
  */

@@ -281,7 +281,7 @@ const refresh = check(
   "contentStays",
   (d, w) => quiet(d, w) && !d.querySelector("main [aria-busy=true], main .k-skeleton"),
   async (d, w) => {
-    const errors = () => [...d.querySelectorAll<HTMLElement>("main [role=alert], main h2, main p")].filter((e) => visible(e) && /The server is busy|Simulated failure/.test(e.innerText)).length;
+    const errors = () => d.querySelector("main")!.innerText.match(/The server is busy|Simulated failure/g)?.length ?? 0;
     const note = () => /Couldn't refresh/.test(d.body.innerText);
     const from = w.location.href, before = errors();
     w.__kildMock.fail(1);

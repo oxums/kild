@@ -186,6 +186,12 @@ export function TreeView<T>(props: FileTreeProps<T>) {
       if (dir === "") {
         for (const k of [...children.current.keys()]) forget(k);
         setRoot({ state: "error", error: e });
+      } else if (last) {
+        // Not ours to see any more, or gone: it closes, and says why when it is opened again.
+        for (const k of [...children.current.keys()]) if (within(k, dir)) forget(k);
+        const it = model.getItem(dir);
+        if (it?.isDirectory()) it.collapse();
+        apply();
       } else handle?.fail(e instanceof Error ? e.message : String(e));
     } finally {
       if (inflight.current.get(dir) === ctrl) inflight.current.delete(dir);

@@ -2180,6 +2180,89 @@ export type BucketView = {
     usage?: BucketUsageView;
 };
 
+export type BuildElsewhere = {
+    /**
+     * The processor the image is for.
+     */
+    architecture: string;
+    /**
+     * The build list that picks the machine otherwise.
+     */
+    listName: string;
+    /**
+     * Every machine, the server's own first. usable: this build can go there. reason: why not, or what it waits for.
+     */
+    machines: Array<BuildElsewhereMachine>;
+    /**
+     * Why Kild builds nothing here. The rest is then empty.
+     */
+    noBuild?: string;
+    /**
+     * The machine it would pick now.
+     */
+    node?: string;
+    /**
+     * False: there is one machine, and nothing to choose.
+     */
+    offered: boolean;
+};
+
+export type BuildElsewhereMachine = {
+    architecture: string;
+    /**
+     * It is for services only. An admin can have it build this once, with confirm=true.
+     */
+    asks: boolean;
+    /**
+     * It may build. False: it is for services only, and no list can take it.
+     */
+    builds: boolean;
+    cpuCores: number;
+    /**
+     * Processors that are idle.
+     */
+    cpuFree: number;
+    /**
+     * It has another processor than the image is for, so it builds several times slower.
+     */
+    emulated: boolean;
+    /**
+     * server: the server's own machine.
+     */
+    id: string;
+    /**
+     * How long the last build of this service took there, without its waits.
+     */
+    lastMs?: number;
+    /**
+     * Bytes. Negative: not known.
+     */
+    memoryFree: number;
+    memoryTotal: number;
+    name: string;
+    onlyBuilds: boolean;
+    /**
+     * Why not.
+     */
+    reason?: string;
+    /**
+     * Builds it has now.
+     */
+    running: number;
+    /**
+     * It is connected over HTTP. TCP is faster for builds.
+     */
+    slow?: boolean;
+    /**
+     * A build could start there now, as far as the machine is concerned.
+     */
+    usable: boolean;
+    /**
+     * The build would wait there first: reason says for what.
+     */
+    waits: boolean;
+};
+
 export type BuildLimit = {
     /**
      * What is asked for, when the build gets something else.
@@ -2462,6 +2545,21 @@ export type BuildWhere = {
      * That machine has as many builds as it may, or all are away for the moment: the build waits.
      */
     waits: boolean;
+};
+
+export type BuildWhy = {
+    /**
+     * The build list it was picked by. Empty: somebody chose the machine for this build.
+     */
+    list?: string;
+    /**
+     * Every machine, and why it was picked or not, as things were then.
+     */
+    looked: Array<Look>;
+    /**
+     * One sentence.
+     */
+    reason: string;
 };
 
 export type BuildingPage = {
@@ -5626,6 +5724,10 @@ export type DeleteItem = {
 };
 
 export type DepDetailBody = {
+    /**
+     * How the machine that builds or built its image was picked (deployment.builtOn). Missing while only the server builds.
+     */
+    buildWhy?: BuildWhy;
     deployment: DeploymentView;
     /**
      * Its image pull, while it starts and for deploy.pull.keep after (when the container backend reports pulls).
@@ -28281,14 +28383,34 @@ export type Workflow = {
      * Its newest runs, the newest first.
      */
     last: Array<WorkflowGlance>;
+    /**
+     * How many of its runs are worked on at once. One that sleeps or waits for something else does not count, unless whenFull is replace or drop.
+     */
+    limit?: WorkflowLimit;
     name: string;
     /**
      * The version that serves does not have it: it was renamed or removed, or Workflows were turned off. It is listed as long as it has runs that are not over.
      */
     old?: boolean;
+    /**
+     * Runs that wait for their turn because of these. They are in counts.waiting too.
+     */
+    queued: number;
+    /**
+     * Queues whose messages start it.
+     */
+    queues: Array<WorkflowQueue>;
+    /**
+     * How many of its runs begin in a time.
+     */
+    rate?: WorkflowRate;
     schedules: Array<WorkflowSchedule>;
     serviceId: string;
     serviceName: string;
+    /**
+     * Set when calls of an address start it.
+     */
+    webhook?: WorkflowHook;
 };
 
 export type WorkflowApp = {
@@ -28334,9 +28456,17 @@ export type WorkflowBulkInBody = {
      * These runs. Without them: all that fit the filters below.
      */
     ids?: Array<string> | null;
+    /**
+     * Only those that a limit counts under this value, such as one customer.
+     */
+    per?: string;
     q?: string;
     service?: string;
     status?: Array<string> | null;
+    /**
+     * cancel: first undo what their steps have done.
+     */
+    undo?: boolean;
     workflow?: string;
 };
 
@@ -28385,6 +28515,110 @@ export type WorkflowGlance = {
     endedAt?: string;
     id: string;
     status: string;
+};
+
+export type WorkflowHook = {
+    /**
+     * Where calls go. Only for those who may deploy.
+     */
+    address?: string;
+    /**
+     * How a call is checked. open: not at all, so anyone with the address can start it.
+     */
+    check: 'open' | 'secret' | 'github' | 'stripe' | 'standard';
+    /**
+     * It refuses every call, because the secret to check them with is missing.
+     */
+    noSecret?: boolean;
+};
+
+export type WorkflowHookSecretInBody = {
+    /**
+     * The secrets before it stop working at once, and not after workflows.webhook.secret_overlap. For when one got into the wrong hands.
+     */
+    now?: boolean;
+    /**
+     * The one that the sender made, as Stripe and most senders of Standard Webhooks do. Empty: Kild makes one.
+     */
+    secret?: string;
+};
+
+export type WorkflowHookTestInBody = {
+    /**
+     * The body of the call: any JSON.
+     */
+    data?: unknown;
+    /**
+     * More headers, such as X-GitHub-Event.
+     */
+    headers?: {
+        [key: string]: string;
+    };
+};
+
+export type WorkflowLimit = {
+    /**
+     * Runs at once, for each value of per.
+     */
+    atOnce?: number;
+    /**
+     * What is counted apart, such as event.data.customer. Empty: all runs together.
+     */
+    per?: string;
+    /**
+     * Runs at once over all values of per. They take turns.
+     */
+    total?: number;
+    /**
+     * wait: the new run waits for its turn. replace: the oldest one is cancelled for it. drop: the new one is cancelled.
+     */
+    whenFull?: 'wait' | 'replace' | 'drop';
+};
+
+export type WorkflowLine = {
+    /**
+     * By the value of per, those with the most waiting runs first. At most workflows.limit.keys_shown.
+     */
+    keys: Array<WorkflowLineKey>;
+    limit?: WorkflowLimit;
+    /**
+     * Values of per that are left out.
+     */
+    more: number;
+    rate?: WorkflowRate;
+    /**
+     * Runs that have a place.
+     */
+    running: number;
+    /**
+     * Runs that wait for their turn.
+     */
+    waiting: number;
+};
+
+export type WorkflowLineKey = {
+    /**
+     * What holds back the next one.
+     */
+    by?: 'atOnce' | 'total' | 'rate';
+    /**
+     * Empty: the limit counts all runs together. (none): their events do not have it.
+     */
+    key: string;
+    /**
+     * rate: when the next one may begin.
+     */
+    nextAt?: string;
+    running: number;
+    /**
+     * Runs that have a place, at most 10.
+     */
+    runs: Array<string>;
+    /**
+     * How long the first of them has waited.
+     */
+    since?: string;
+    waiting: number;
 };
 
 export type WorkflowOldVersion = {
@@ -28469,6 +28703,34 @@ export type WorkflowPausedEnv = {
     reason: string;
 };
 
+export type WorkflowQueue = {
+    /**
+     * The queue of that name in the environment.
+     */
+    id?: string;
+    name: string;
+    /**
+     * Why no messages come, or not all of them.
+     */
+    problem?: string;
+};
+
+export type WorkflowRate = {
+    everyMs: number;
+    /**
+     * What is counted apart, such as event.data.customer. Empty: all runs together.
+     */
+    per?: string;
+    /**
+     * Runs that may begin in this time. Unused ones are for later, up to this many.
+     */
+    starts: number;
+    /**
+     * wait: the new run waits for its turn. drop: it is cancelled.
+     */
+    whenFull?: 'wait' | 'drop';
+};
+
 export type WorkflowResume = {
     /**
      * Also if Kild itself holds them. It lets them go on when it is done: this is for work that broke off, such as a restore.
@@ -28519,6 +28781,10 @@ export type WorkflowRun = {
      */
     parentId?: string;
     /**
+     * It waits for its turn, because its workflow has a limit.
+     */
+    queued?: boolean;
+    /**
      * Why it is stopped, paused or cancelled.
      */
     reason?: string;
@@ -28526,7 +28792,7 @@ export type WorkflowRun = {
     serviceName: string;
     startedAt?: string;
     /**
-     * waiting: for a time, an event or another run. stopped: it cannot go on until someone decides, see reason.
+     * waiting: for a time, an event, another run or its turn. stopped: it cannot go on until someone decides, see reason.
      */
     status: 'running' | 'waiting' | 'paused' | 'stopped' | 'done' | 'failed' | 'cancelled';
     /**
@@ -28534,6 +28800,10 @@ export type WorkflowRun = {
      */
     steps: number;
     stepsDone: number;
+    /**
+     * What its steps did is taken back, because it failed or was cancelled. asking: first Kild asks the app whether it has begun a step that nobody has heard of. running: the run is not over until that is done. partly: somebody ended it before.
+     */
+    undo?: 'asking' | 'running' | 'done' | 'partly';
     updatedAt: string;
     workflow: string;
 };
@@ -28588,6 +28858,10 @@ export type WorkflowRunView = {
     inputSize: number;
     key?: string;
     /**
+     * An answer got lost, so the app may have done one more step that nobody has heard of. The next answer names it.
+     */
+    lost?: boolean;
+    /**
      * When it goes on by itself.
      */
     nextAt?: string;
@@ -28604,6 +28878,14 @@ export type WorkflowRunView = {
      */
     parentId?: string;
     /**
+     * The queue whose message started it.
+     */
+    queue?: string;
+    /**
+     * It waits for its turn, because its workflow has a limit.
+     */
+    queued?: boolean;
+    /**
      * Why it is stopped, paused or cancelled.
      */
     reason?: string;
@@ -28617,7 +28899,7 @@ export type WorkflowRunView = {
     serviceName: string;
     startedAt?: string;
     /**
-     * waiting: for a time, an event or another run. stopped: it cannot go on until someone decides, see reason.
+     * waiting: for a time, an event, another run or its turn. stopped: it cannot go on until someone decides, see reason.
      */
     status: 'running' | 'waiting' | 'paused' | 'stopped' | 'done' | 'failed' | 'cancelled';
     /**
@@ -28630,6 +28912,14 @@ export type WorkflowRunView = {
      * Its trace: the run, its steps, their tries, and what the app sends (workflows.traces).
      */
     traceId?: string;
+    /**
+     * Why it waits for its turn.
+     */
+    turn?: WorkflowTurn;
+    /**
+     * What its steps did is taken back, because it failed or was cancelled. asking: first Kild asks the app whether it has begun a step that nobody has heard of. running: the run is not over until that is done. partly: somebody ended it before.
+     */
+    undo?: 'asking' | 'running' | 'done' | 'partly';
     updatedAt: string;
     /**
      * The version of the app it runs on. Absent before its first step, and when that deployment was deleted.
@@ -28713,11 +29003,15 @@ export type WorkflowStep = {
     endedAt?: string;
     error?: WorkflowError;
     event?: string;
-    kind: 'run' | 'sleep' | 'wait' | 'start' | 'call' | 'send';
+    kind: 'run' | 'sleep' | 'wait' | 'start' | 'call' | 'send' | 'undo';
     /**
      * It finished after the end of the run.
      */
     late?: boolean;
+    /**
+     * It may have begun: its answer got lost, or Kild or the app ended in the middle.
+     */
+    lost?: boolean;
     match?: string;
     name: string;
     /**
@@ -28755,6 +29049,14 @@ export type WorkflowStep = {
      * Failed tries, the oldest first.
      */
     tries: Array<WorkflowTry>;
+    /**
+     * The code can undo it.
+     */
+    undo?: boolean;
+    /**
+     * undo: the position of the step that it takes back.
+     */
+    undoes?: number;
     workflow?: string;
 };
 
@@ -28776,14 +29078,24 @@ export type WorkflowStepView = {
     error?: WorkflowError;
     event?: string;
     /**
+     * Position 0 of a run that a webhook started: the headers of the call as the code gets them, without the secret and the signature.
+     */
+    headers?: {
+        [key: string]: string;
+    };
+    /**
      * Position 0, which is the run itself: what it was started with.
      */
     input?: unknown;
-    kind: 'run' | 'sleep' | 'wait' | 'start' | 'call' | 'send';
+    kind: 'run' | 'sleep' | 'wait' | 'start' | 'call' | 'send' | 'undo';
     /**
      * It finished after the end of the run.
      */
     late?: boolean;
+    /**
+     * It may have begun: its answer got lost, or Kild or the app ended in the middle.
+     */
+    lost?: boolean;
     /**
      * Set when input holds secrets of the environment: what stands there in their place. Another run cannot be started with it as it is.
      */
@@ -28825,6 +29137,14 @@ export type WorkflowStepView = {
      * Failed tries, the oldest first.
      */
     tries: Array<WorkflowTry>;
+    /**
+     * The code can undo it.
+     */
+    undo?: boolean;
+    /**
+     * undo: the position of the step that it takes back.
+     */
+    undoes?: number;
     workflow?: string;
 };
 
@@ -28832,6 +29152,42 @@ export type WorkflowTry = {
     at: string;
     error: WorkflowError;
     ms: number;
+};
+
+export type WorkflowTurn = {
+    /**
+     * Runs that are before it: of its key, or of all keys when those share the total.
+     */
+    before: number;
+    /**
+     * What holds it back: the runs at once of its key, those of all keys, or the starts in a time. Empty: nothing, it is about to go on.
+     */
+    by?: 'atOnce' | 'total' | 'rate';
+    /**
+     * rate: in this time.
+     */
+    everyMs?: number;
+    /**
+     * Its value of per. (none): the event does not have it.
+     */
+    key?: string;
+    /**
+     * How many that allows.
+     */
+    most?: number;
+    /**
+     * rate: when the next one of its key may begin.
+     */
+    nextAt?: string;
+    /**
+     * Where that is in the event.
+     */
+    per?: string;
+    /**
+     * Runs that have the places it waits for, at most 10.
+     */
+    running: Array<string>;
+    since: string;
 };
 
 export type WorkflowVersion = {
@@ -28846,6 +29202,76 @@ export type WorkflowVersion = {
     title: string;
 };
 
+export type WorkflowWebhook = {
+    /**
+     * Where the sender posts to. Nobody can guess it, but it is no secret: senders and proxies write it into their logs.
+     */
+    address: string;
+    /**
+     * The last calls since Kild was started, the newest first (workflows.webhook.calls_kept). Those that were refused for the same reason are one entry.
+     */
+    calls: Array<WorkflowWebhookCall>;
+    /**
+     * How a call is checked. The code says it. open: not at all, so anyone with the address can start the workflow.
+     */
+    check: 'open' | 'secret' | 'github' | 'stripe' | 'standard';
+    /**
+     * Until then the secret before it works too.
+     */
+    prevUntil?: string;
+    /**
+     * False: this is an address in a private network, so nobody on the internet can call it. Set build.webhook_url or server.public_url.
+     */
+    reachable: boolean;
+    /**
+     * There is a secret to check calls with. Without one every call is refused, unless check is open.
+     */
+    secret: boolean;
+    /**
+     * Since when it is the one.
+     */
+    secretAt?: string;
+};
+
+export type WorkflowWebhookCall = {
+    at: string;
+    /**
+     * Of its body.
+     */
+    bytes: number;
+    /**
+     * Why it started nothing. The sender is not told when its call was refused for its secret or signature.
+     */
+    reason?: string;
+    /**
+     * The run it started, now or when it was sent before.
+     */
+    run?: string;
+    /**
+     * What the sender got: 202 when it started a run, 200 when there was nothing to start, anything else when it was refused.
+     */
+    status: number;
+    /**
+     * Somebody tried it out from here.
+     */
+    test?: boolean;
+    /**
+     * How many calls were refused for this reason. At is the last of them.
+     */
+    times?: number;
+};
+
+export type WorkflowWebhookSecret = {
+    /**
+     * Until then the secret before it works too.
+     */
+    prevUntil?: string;
+    /**
+     * Put it in at the sender.
+     */
+    secret: string;
+};
+
 export type WorkflowsChanged = {
     /**
      * Runs it changed: 0 with dryRun, and at most workflows.bulk.max at once.
@@ -28855,6 +29281,14 @@ export type WorkflowsChanged = {
      * Runs it fits.
      */
     count: number;
+    /**
+     * With dryRun and cancel: so many of them have steps that can be undone.
+     */
+    undo?: number;
+    /**
+     * With dryRun and cancel: so many of them are being undone. To cancel them without undo ends that, and with undo leaves them out.
+     */
+    undoing?: number;
 };
 
 export type WorkflowsView = {
@@ -51136,6 +51570,10 @@ export type ListWorkflowRunsData = {
          */
         workflow?: string;
         /**
+         * Only runs in progress that a limit counts under this value, such as one customer: key of get-workflow-line.
+         */
+        per?: string;
+        /**
          * Only these (repeat or comma-separate).
          */
         status?: Array<'running' | 'waiting' | 'paused' | 'stopped' | 'done' | 'failed' | 'cancelled'> | null;
@@ -51254,6 +51692,10 @@ export type CancelWorkflowRunData = {
          * rerun: the position of the step from which it is done again. 0: from the start.
          */
         step?: number;
+        /**
+         * cancel: first undo what its steps have done, the last one first, as far as the code says how. The run is over when that is done.
+         */
+        undo?: boolean;
     };
     url: '/v1/projects/{id}/workflows/runs/{run}/cancel';
 };
@@ -51293,6 +51735,10 @@ export type MoveWorkflowRunData = {
          * rerun: the position of the step from which it is done again. 0: from the start.
          */
         step?: number;
+        /**
+         * cancel: first undo what its steps have done, the last one first, as far as the code says how. The run is over when that is done.
+         */
+        undo?: boolean;
     };
     url: '/v1/projects/{id}/workflows/runs/{run}/move';
 };
@@ -51332,6 +51778,10 @@ export type PauseWorkflowRunData = {
          * rerun: the position of the step from which it is done again. 0: from the start.
          */
         step?: number;
+        /**
+         * cancel: first undo what its steps have done, the last one first, as far as the code says how. The run is over when that is done.
+         */
+        undo?: boolean;
     };
     url: '/v1/projects/{id}/workflows/runs/{run}/pause';
 };
@@ -51371,6 +51821,10 @@ export type RerunWorkflowRunData = {
          * rerun: the position of the step from which it is done again. 0: from the start.
          */
         step?: number;
+        /**
+         * cancel: first undo what its steps have done, the last one first, as far as the code says how. The run is over when that is done.
+         */
+        undo?: boolean;
     };
     url: '/v1/projects/{id}/workflows/runs/{run}/rerun';
 };
@@ -51410,6 +51864,10 @@ export type ResumeWorkflowRunData = {
          * rerun: the position of the step from which it is done again. 0: from the start.
          */
         step?: number;
+        /**
+         * cancel: first undo what its steps have done, the last one first, as far as the code says how. The run is over when that is done.
+         */
+        undo?: boolean;
     };
     url: '/v1/projects/{id}/workflows/runs/{run}/resume';
 };
@@ -51449,6 +51907,10 @@ export type RetryWorkflowRunData = {
          * rerun: the position of the step from which it is done again. 0: from the start.
          */
         step?: number;
+        /**
+         * cancel: first undo what its steps have done, the last one first, as far as the code says how. The run is over when that is done.
+         */
+        undo?: boolean;
     };
     url: '/v1/projects/{id}/workflows/runs/{run}/retry';
 };
@@ -54378,6 +54840,18 @@ export type RedeployResourceData = {
          * Build without what is in the build cache. Refused (422 no_build) where Kild builds nothing.
          */
         noCache?: boolean;
+        /**
+         * Build on this machine, whatever the build list says: its id or name, or server (list-service-build-machines). It builds there or not at all.
+         */
+        buildOn?: string;
+        /**
+         * After the build, its machine deletes what only this service has in the build cache there.
+         */
+        clearCache?: boolean;
+        /**
+         * Required when buildOn is for services only, which an admin can ask for: the answer says what runs there (428).
+         */
+        confirm?: boolean;
     };
     url: '/v1/resources/{id}/redeploy';
 };
@@ -56553,6 +57027,36 @@ export type GetServiceBuildMachineResponses = {
 
 export type GetServiceBuildMachineResponse = GetServiceBuildMachineResponses[keyof GetServiceBuildMachineResponses];
 
+export type ListServiceBuildMachinesData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/build-machines';
+};
+
+export type ListServiceBuildMachinesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListServiceBuildMachinesError = ListServiceBuildMachinesErrors[keyof ListServiceBuildMachinesErrors];
+
+export type ListServiceBuildMachinesResponses = {
+    /**
+     * OK
+     */
+    200: BuildElsewhere;
+};
+
+export type ListServiceBuildMachinesResponse = ListServiceBuildMachinesResponses[keyof ListServiceBuildMachinesResponses];
+
 export type ListServiceCapturesData = {
     body?: never;
     path: {
@@ -56750,6 +57254,215 @@ export type RotateWorkflowTokenResponses = {
 };
 
 export type RotateWorkflowTokenResponse2 = RotateWorkflowTokenResponses[keyof RotateWorkflowTokenResponses];
+
+export type GetWorkflowLineData = {
+    body?: never;
+    path: {
+        /**
+         * Service id.
+         */
+        id: string;
+        /**
+         * Name of the workflow.
+         */
+        workflow: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/workflows/{workflow}/waiting';
+};
+
+export type GetWorkflowLineErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetWorkflowLineError = GetWorkflowLineErrors[keyof GetWorkflowLineErrors];
+
+export type GetWorkflowLineResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowLine;
+};
+
+export type GetWorkflowLineResponse = GetWorkflowLineResponses[keyof GetWorkflowLineResponses];
+
+export type GetWorkflowWebhookData = {
+    body?: never;
+    path: {
+        /**
+         * Service id.
+         */
+        id: string;
+        /**
+         * Name of the workflow.
+         */
+        workflow: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/workflows/{workflow}/webhook';
+};
+
+export type GetWorkflowWebhookErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetWorkflowWebhookError = GetWorkflowWebhookErrors[keyof GetWorkflowWebhookErrors];
+
+export type GetWorkflowWebhookResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowWebhook;
+};
+
+export type GetWorkflowWebhookResponse = GetWorkflowWebhookResponses[keyof GetWorkflowWebhookResponses];
+
+export type RenewWorkflowWebhookAddressData = {
+    body?: never;
+    path: {
+        /**
+         * Service id.
+         */
+        id: string;
+        /**
+         * Name of the workflow.
+         */
+        workflow: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/workflows/{workflow}/webhook/address';
+};
+
+export type RenewWorkflowWebhookAddressErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RenewWorkflowWebhookAddressError = RenewWorkflowWebhookAddressErrors[keyof RenewWorkflowWebhookAddressErrors];
+
+export type RenewWorkflowWebhookAddressResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowWebhook;
+};
+
+export type RenewWorkflowWebhookAddressResponse = RenewWorkflowWebhookAddressResponses[keyof RenewWorkflowWebhookAddressResponses];
+
+export type RevealWorkflowWebhookSecretData = {
+    body?: never;
+    path: {
+        /**
+         * Service id.
+         */
+        id: string;
+        /**
+         * Name of the workflow.
+         */
+        workflow: string;
+    };
+    query?: {
+        /**
+         * true, to confirm that the secret should be shown.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/services/{id}/workflows/{workflow}/webhook/reveal-secret';
+};
+
+export type RevealWorkflowWebhookSecretErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RevealWorkflowWebhookSecretError = RevealWorkflowWebhookSecretErrors[keyof RevealWorkflowWebhookSecretErrors];
+
+export type RevealWorkflowWebhookSecretResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowWebhookSecret;
+};
+
+export type RevealWorkflowWebhookSecretResponse = RevealWorkflowWebhookSecretResponses[keyof RevealWorkflowWebhookSecretResponses];
+
+export type SetWorkflowWebhookSecretData = {
+    body: WorkflowHookSecretInBody;
+    path: {
+        /**
+         * Service id.
+         */
+        id: string;
+        /**
+         * Name of the workflow.
+         */
+        workflow: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/workflows/{workflow}/webhook/secret';
+};
+
+export type SetWorkflowWebhookSecretErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetWorkflowWebhookSecretError = SetWorkflowWebhookSecretErrors[keyof SetWorkflowWebhookSecretErrors];
+
+export type SetWorkflowWebhookSecretResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowWebhookSecret;
+};
+
+export type SetWorkflowWebhookSecretResponse = SetWorkflowWebhookSecretResponses[keyof SetWorkflowWebhookSecretResponses];
+
+export type TestWorkflowWebhookData = {
+    body: WorkflowHookTestInBody;
+    path: {
+        /**
+         * Service id.
+         */
+        id: string;
+        /**
+         * Name of the workflow.
+         */
+        workflow: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/workflows/{workflow}/webhook/test';
+};
+
+export type TestWorkflowWebhookErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TestWorkflowWebhookError = TestWorkflowWebhookErrors[keyof TestWorkflowWebhookErrors];
+
+export type TestWorkflowWebhookResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowWebhookCall;
+};
+
+export type TestWorkflowWebhookResponse = TestWorkflowWebhookResponses[keyof TestWorkflowWebhookResponses];
 
 export type SignOutData = {
     body?: never;
@@ -60632,6 +61345,49 @@ export type SourceWebhookErrors = {
 export type SourceWebhookResponses = {
     /**
      * Accepted
+     */
+    202: unknown;
+};
+
+export type CallWorkflowWebhookData = {
+    body?: never;
+    path: {
+        address: string;
+    };
+    query?: never;
+    url: '/wf/{address}';
+};
+
+export type CallWorkflowWebhookErrors = {
+    /**
+     * The secret or the signature is missing or wrong
+     */
+    401: unknown;
+    /**
+     * No webhook has this address
+     */
+    404: unknown;
+    /**
+     * Larger than workflows.webhook.max_body
+     */
+    413: unknown;
+    /**
+     * Too many calls: see Retry-After
+     */
+    429: unknown;
+    /**
+     * No run can start right now: see Retry-After
+     */
+    503: unknown;
+};
+
+export type CallWorkflowWebhookResponses = {
+    /**
+     * It came before, or there is nothing to start
+     */
+    200: unknown;
+    /**
+     * A run was started
      */
     202: unknown;
 };

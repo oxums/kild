@@ -122,6 +122,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild builds create`](/reference/cli/kild-builds-create/) | Make a build list |
 | [`kild builds edit`](/reference/cli/kild-builds-edit/) | Change a build list: only what you name |
 | [`kild builds ls`](/reference/cli/kild-builds-ls/) | The build lists, and which one is used |
+| [`kild builds machines`](/reference/cli/kild-builds-machines/) | Machines that one build of a service could be sent to, and what each has free |
 | [`kild builds rm`](/reference/cli/kild-builds-rm/) | Delete a build list (Default: back to what it was at first) |
 | [`kild builds use`](/reference/cli/kild-builds-use/) | Let the whole Kild, a workspace, a project or an environment build by a list |
 | [`kild builds where`](/reference/cli/kild-builds-where/) | Where the next build of a service runs, and why there |
@@ -650,7 +651,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild webhooks verify`](/reference/cli/kild-webhooks-verify/) | Check a delivery's signature: body on stdin, headers as flags |
 | [`kild whoami`](/reference/cli/kild-whoami/) | Who the saved token signs you in as, its scopes and expiry |
 | [`kild workflows`](/reference/cli/kild-workflows/) | Durable workflows: what runs, waits and failed, and how to go on |
-| [`kild workflows cancel`](/reference/cli/kild-workflows-cancel/) | End runs now |
+| [`kild workflows cancel`](/reference/cli/kild-workflows-cancel/) | End runs now, or with --undo once what they did is taken back |
 | [`kild workflows list`](/reference/cli/kild-workflows-list/) | The workflows of the project |
 | [`kild workflows move`](/reference/cli/kild-workflows-move/) | Move runs to the version of the app that is current now |
 | [`kild workflows pause`](/reference/cli/kild-workflows-pause/) | Hold runs: nothing more is asked of the app for them until they are resumed |
@@ -665,3 +666,5 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild workflows send`](/reference/cli/kild-workflows-send/) | Send an event: it starts workflows, and runs that wait for it go on |
 | [`kild workflows show`](/reference/cli/kild-workflows-show/) | One run: its steps, what they returned and what it waits for |
 | [`kild workflows start`](/reference/cli/kild-workflows-start/) | Start a workflow |
+| [`kild workflows waiting`](/reference/cli/kild-workflows-waiting/) | Who waits for whom in a workflow with a limit |
+| [`kild workflows webhook`](/reference/cli/kild-workflows-webhook/) | The address with which a service outside starts a workflow, its secret and its last calls |

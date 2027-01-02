@@ -783,6 +783,38 @@
     "required": 5
   },
   {
+    "id": "workflows-python",
+    "title": "Workflows in Python",
+    "description": "A small app with a durable workflow that works, sleeps, fails once and goes on. Change server.py and it is yours.",
+    "category": "starter",
+    "tags": [
+      "workflows",
+      "durable",
+      "steps",
+      "background jobs",
+      "queue",
+      "cron",
+      "python"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "workflow"
+    },
+    "order": 14,
+    "services": [
+      {
+        "key": "hello-workflows",
+        "name": "Workflows in Python",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "workflow"
+        },
+        "image": "python:3.13-alpine"
+      }
+    ]
+  },
+  {
     "id": "librechat",
     "title": "LibreChat",
     "description": "One chat UI for OpenAI, Anthropic, Google and more, with search and chat with your files.",
@@ -866,6 +898,38 @@
     ],
     "volumes": 4,
     "inputs": 6
+  },
+  {
+    "id": "workflows-go",
+    "title": "Workflows in Go",
+    "description": "A small app with a durable workflow that works, sleeps, fails once and goes on. Change main.go and it is yours.",
+    "category": "starter",
+    "tags": [
+      "workflows",
+      "durable",
+      "steps",
+      "background jobs",
+      "queue",
+      "cron",
+      "go"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "workflow"
+    },
+    "order": 15,
+    "services": [
+      {
+        "key": "hello-workflows",
+        "name": "Workflows in Go",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "workflow"
+        },
+        "image": "golang:1.26-alpine"
+      }
+    ]
   },
   {
     "id": "instatic",

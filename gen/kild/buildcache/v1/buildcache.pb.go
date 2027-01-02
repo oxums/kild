@@ -365,7 +365,11 @@ type CacheDescriptors struct {
 	Fresh bool `protobuf:"varint,6,opt,name=fresh,proto3" json:"fresh,omitempty"`
 	// After the build, delete the layers that only BuildRequest.cache_owner used,
 	// and last with another key than own_key that is not greater than this one.
-	DropBefore    string `protobuf:"bytes,7,opt,name=drop_before,json=dropBefore,proto3" json:"drop_before,omitempty"`
+	DropBefore string `protobuf:"bytes,7,opt,name=drop_before,json=dropBefore,proto3" json:"drop_before,omitempty"`
+	// After the build, also when it failed, delete every layer that only
+	// BuildRequest.cache_owner used, this build's own too (D495). Other builds
+	// that run are waited for.
+	Clear         bool `protobuf:"varint,8,opt,name=clear,proto3" json:"clear,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -447,6 +451,13 @@ func (x *CacheDescriptors) GetDropBefore() string {
 		return x.DropBefore
 	}
 	return ""
+}
+
+func (x *CacheDescriptors) GetClear() bool {
+	if x != nil {
+		return x.Clear
+	}
+	return false
 }
 
 type ValidateRequest struct {
@@ -1765,7 +1776,7 @@ const file_kild_buildcache_v1_buildcache_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n" +
 	"\x10SecretAttrsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x97\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xad\x02\n" +
 	"\x10CacheDescriptors\x126\n" +
 	"\aimports\x18\x01 \x03(\v2\x1c.kild.buildcache.v1.CacheRefR\aimports\x126\n" +
 	"\aexports\x18\x02 \x03(\v2\x1c.kild.buildcache.v1.CacheRefR\aexports\x12'\n" +
@@ -1774,7 +1785,8 @@ const file_kild_buildcache_v1_buildcache_proto_rawDesc = "" +
 	"\aown_key\x18\x05 \x01(\tR\x06ownKey\x12\x14\n" +
 	"\x05fresh\x18\x06 \x01(\bR\x05fresh\x12\x1f\n" +
 	"\vdrop_before\x18\a \x01(\tR\n" +
-	"dropBefore\"B\n" +
+	"dropBefore\x12\x14\n" +
+	"\x05clear\x18\b \x01(\bR\x05clear\"B\n" +
 	"\x0fValidateRequest\x12/\n" +
 	"\x05scope\x18\x01 \x01(\v2\x19.kild.buildcache.v1.ScopeR\x05scope\"T\n" +
 	"\x10ValidateResponse\x12@\n" +

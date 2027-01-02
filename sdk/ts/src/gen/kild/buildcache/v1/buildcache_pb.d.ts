@@ -232,6 +232,15 @@ export declare type CacheDescriptors = Message<"kild.buildcache.v1.CacheDescript
    * @generated from field: string drop_before = 7;
    */
   dropBefore: string;
+
+  /**
+   * After the build, also when it failed, delete every layer that only
+   * BuildRequest.cache_owner used, this build's own too (D495). Other builds
+   * that run are waited for.
+   *
+   * @generated from field: bool clear = 8;
+   */
+  clear: boolean;
 };
 
 /**

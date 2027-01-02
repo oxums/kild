@@ -2975,7 +2975,7 @@
       },
       "workflows": {
         "default": false,
-        "description": "Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of @kild/workflows.",
+        "description": "Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of the Workflows SDK.",
         "title": "Workflows",
         "type": "boolean",
         "x-kild-impact": "restart",

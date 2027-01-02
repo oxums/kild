@@ -1707,6 +1707,23 @@ Usage bars turn red above this share of a bucket's max size (0–1).
 | Scopes | instance, user |
 | Environment | `KILD_UI_BUCKETS_USAGE_WARN` |
 
+## ui.builds
+
+### `ui.builds.machines_refresh`
+
+**Build elsewhere refresh** · _advanced, visible to the dashboard_
+
+While Build elsewhere is open, how often it looks again at what each machine has free.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 1000 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_BUILDS_MACHINES_REFRESH` |
+
 ## ui.cache
 
 ### `ui.cache.builds_shown`

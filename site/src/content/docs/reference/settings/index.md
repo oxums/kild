@@ -116,7 +116,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 51 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 719 |
+| [`ui`](/reference/settings/ui/) | 720 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |
@@ -124,4 +124,4 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`volumes`](/reference/settings/volumes/) | 7 |
 | [`waf`](/reference/settings/waf/) | 13 |
 | [`webhooks`](/reference/settings/webhooks/) | 16 |
-| [`workflows`](/reference/settings/workflows/) | 51 |
+| [`workflows`](/reference/settings/workflows/) | 62 |

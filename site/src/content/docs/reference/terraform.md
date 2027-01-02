@@ -224,7 +224,7 @@ resource "kild_service" "api" {
 | `volumes[].read_only` | optional | It can only be read there. |
 | `wait_for_ci` | optional | Wait for CI. Deploy a push only after its checks (GitHub Actions and others) pass. Default: `false`. |
 | `watch_paths` | optional | Watch paths. Gitignore-style patterns: a push deploys only when it changes a matching file. Empty deploys every push. |
-| `workflows` | optional | Workflows. Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of @kild/workflows. Default: `false`. |
+| `workflows` | optional | Workflows. Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of the Workflows SDK. Default: `false`. |
 | `hosts` | read only | The public host names it has, generated ones too. |
 | `id` | read only | The id Kild gave it (`res_…`). |
 | `secret_names` | read only | The names in `secrets` that Kild has a value for. |
@@ -353,7 +353,7 @@ resource "kild_function" "resize" {
 | `volumes[].read_only` | optional | It can only be read there. |
 | `wait_for_ci` | optional | Wait for CI. Deploy a push only after its checks (GitHub Actions and others) pass. Default: `false`. |
 | `watch_paths` | optional | Watch paths. Gitignore-style patterns: a push deploys only when it changes a matching file. Empty deploys every push. |
-| `workflows` | optional | Workflows. Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of @kild/workflows. Default: `false`. |
+| `workflows` | optional | Workflows. Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of the Workflows SDK. Default: `false`. |
 | `hosts` | read only | The public host names it has, generated ones too. |
 | `id` | read only | The id Kild gave it (`res_…`). |
 | `secret_names` | read only | The names in `secrets` that Kild has a value for. |
@@ -483,7 +483,7 @@ resource "kild_cron" "report" {
 | `volumes[].read_only` | optional | It can only be read there. |
 | `wait_for_ci` | optional | Wait for CI. Deploy a push only after its checks (GitHub Actions and others) pass. Default: `false`. |
 | `watch_paths` | optional | Watch paths. Gitignore-style patterns: a push deploys only when it changes a matching file. Empty deploys every push. |
-| `workflows` | optional | Workflows. Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of @kild/workflows. Default: `false`. |
+| `workflows` | optional | Workflows. Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of the Workflows SDK. Default: `false`. |
 | `hosts` | read only | The public host names it has, generated ones too. |
 | `id` | read only | The id Kild gave it (`res_…`). |
 | `secret_names` | read only | The names in `secrets` that Kild has a value for. |

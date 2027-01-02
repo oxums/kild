@@ -125,6 +125,34 @@ An event with the same name and id is taken once in this time. An event stays lo
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_WORKFLOWS_EVENT_KEEP` |
 
+### `workflows.limit.keys_shown`
+
+**Keys shown in a line** · _advanced_
+
+Who waits for whom is listed for this many values, such as customers, those with the most waiting runs first.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_WORKFLOWS_LIMIT_KEYS_SHOWN` |
+
+### `workflows.limit.max_waiting`
+
+**Runs waiting for their turn**
+
+Per workflow with a limit. When so many wait, no new one starts from outside: who asks for it is told to come back later. Runs in progress can still start others. When so many runs of an app have not begun, its queues keep their messages.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10000` |
+| Range | 1 – 1000000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_LIMIT_MAX_WAITING` |
+
 ### `workflows.list.max`
 
 **Workflows per service** · _advanced_
@@ -143,7 +171,7 @@ An app that lists more keeps the ones it had before, and its page says why.
 
 **Triggers per workflow** · _advanced_
 
-Events and schedules that start one workflow.
+Events, schedules and queues that start one workflow.
 
 | | |
 |---|---|
@@ -296,6 +324,20 @@ How many runs a list loads at once, unless the request asks for another number.
 | Range | 1 – 200 |
 | Scopes | instance |
 | Environment | `KILD_WORKFLOWS_PAGE_SIZE` |
+
+### `workflows.queue.batch`
+
+**Messages taken at once** · _advanced_
+
+From a queue that starts workflows. Their runs are stored together, and only then the messages leave the queue.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Range | 1 – 1000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_QUEUE_BATCH` |
 
 ### `workflows.replay.patience`
 
@@ -665,6 +707,20 @@ This share of the runs gets a trace, picked by the run's id. Lower it when very 
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_WORKFLOWS_TRACES_SAMPLE` |
 
+### `workflows.undo.retries`
+
+**Tries to undo a step**
+
+After the first one, when a run is undone. After the last one the run stops, and a person has to look at it.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Range | 0 – 100 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_UNDO_RETRIES` |
+
 ### `workflows.unreachable.max_wait`
 
 **Ask an unreachable app again after** · _advanced_
@@ -721,6 +777,109 @@ stop: the run stops and you decide. move: it goes on in the current version, and
 | Options | `stop`, `move` |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_WORKFLOWS_VERSIONS_ON_GONE` |
+
+### `workflows.webhook.at_once`
+
+**Webhook calls at the same time** · _advanced_
+
+Of all addresses together, and a quarter of it of one address: their bodies are in memory until their runs are stored. More of them wait, for workflows.webhook.read_timeout at most.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `64` |
+| Range | 4 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_WORKFLOWS_WEBHOOK_AT_ONCE` |
+
+### `workflows.webhook.calls_kept`
+
+**Last webhook calls shown** · _advanced_
+
+For each address, since Kild was started. Only when a call came, how large it was and what became of it, never what was in it.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_WORKFLOWS_WEBHOOK_CALLS_KEPT` |
+
+### `workflows.webhook.max_body`
+
+**Largest webhook call**
+
+With its headers. What is larger is refused. workflows.step.max_result holds too: the body is the data of the run.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1048576` |
+| Unit | bytes |
+| Range | 1024 – 67108864 |
+| Scopes | instance |
+| Environment | `KILD_WORKFLOWS_WEBHOOK_MAX_BODY` |
+
+### `workflows.webhook.rate`
+
+**Webhook calls per second**
+
+For one address. Who sends more is told to come back in a moment.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Unit | /s |
+| Range | 1 – 100000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_WEBHOOK_RATE` |
+
+### `workflows.webhook.read_timeout`
+
+**Time for a webhook call to arrive** · _advanced_
+
+A call that has not arrived as a whole within this time is refused, so that slow ones do not pile up.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 1000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_WORKFLOWS_WEBHOOK_READ_TIMEOUT` |
+
+### `workflows.webhook.secret_overlap`
+
+**Keep the old webhook secret for**
+
+After a new one is made, calls with the old one are still taken for this long, so that you can change it at the sender without losing any.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `86400000` |
+| Unit | ms |
+| Range | 0 – 2592000000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_WEBHOOK_SECRET_OVERLAP` |
+
+### `workflows.webhook.tolerance`
+
+**Age of a webhook call** · _advanced_
+
+Stripe and Standard Webhooks sign the time too. A call that was signed longer ago than this, or as far in the future, is refused: somebody may have recorded it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_WORKFLOWS_WEBHOOK_TOLERANCE` |
 
 ### `workflows.workers`
 

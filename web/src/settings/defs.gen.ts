@@ -85,6 +85,7 @@ export interface SettingValues {
   "ui.buckets.upload_concurrency": number;
   "ui.buckets.usage_refresh": number;
   "ui.buckets.usage_warn": number;
+  "ui.builds.machines_refresh": number;
   "ui.cache.builds_shown": number;
   "ui.cache.clean_days": number;
   "ui.cache.hit_rate_good": number;
@@ -1924,6 +1925,23 @@ export const settingDefs: readonly SettingDef[] = [
     "max": 1,
     "step": 0.05,
     "client": true
+  },
+  {
+    "key": "ui.builds.machines_refresh",
+    "kind": "duration",
+    "default": 5000,
+    "title": "Build elsewhere refresh",
+    "description": "While Build elsewhere is open, how often it looks again at what each machine has free.",
+    "group": "ui.builds",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 60000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.cache.builds_shown",

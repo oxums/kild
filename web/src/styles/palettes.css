@@ -16,7 +16,7 @@
  * (the picker's live mini cards); everything else reads the page's theme.
  *
  * Every palette is checked by src/theme/contrast.test.ts: body and muted text
- * 4.5:1 and subtle text 3:1 on every surface, the accent and state colours
+ * 4.5:1, subtle and faint text 3:1 on every surface, the accent and state colours
  * 3:1 on the background and surface, and text on the accent 3:1.
  *
  * Sources and licences (colour values are the projects' published palettes;

@@ -1,7 +1,7 @@
 // The high-contrast theme meets WCAG 2.2 AAA (1.4.6, 7:1) for every text
 // token on every surface; the light theme meets AA (4.5:1) for body and muted
 // text. Every named palette and every colour seed (in both appearances) meets
-// AA for body and muted text, 3:1 for subtle text, and WCAG 1.4.11's 3:1 for
+// AA for body and muted text, 3:1 for subtle and faint text, and WCAG 1.4.11's 3:1 for
 // the accent and state colours and for text on the accent. Values are read
 // from the stylesheets, so a token edit is checked.
 import { readFileSync } from "node:fs";
@@ -58,11 +58,13 @@ describe("theme contrast", () => {
     const t = block(css, ':root[data-theme="light"]');
     for (const fg of ["--color-fg", "--color-fg-muted", "--color-fg-subtle"])
       for (const bg of surfaces) expect(ratio(t[fg]!, t[bg]!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    for (const bg of surfaces) expect(ratio(t["--color-fg-faint"]!, t[bg]!), `faint on ${bg}`).toBeGreaterThanOrEqual(3);
   });
 
   it("dark: body text ≥ 7:1 (unchanged base theme)", () => {
     const t = block(base, "@theme {");
     for (const bg of surfaces) expect(ratio(t["--color-fg"]!, t[bg]!)).toBeGreaterThanOrEqual(7);
+    for (const bg of surfaces) expect(ratio(t["--color-fg-faint"]!, t[bg]!), `faint on ${bg}`).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -75,7 +77,7 @@ function failures(t: Record<string, string>, fallback: Record<string, string>, h
   const g = (k: string) => color(t[k] ?? fallback[k]!, h, c);
   const out: string[] = [];
   for (const bg of surfaces)
-    for (const [fg, min] of [["--color-fg", 4.5], ["--color-fg-muted", 4.5], ["--color-fg-subtle", 3]] as const)
+    for (const [fg, min] of [["--color-fg", 4.5], ["--color-fg-muted", 4.5], ["--color-fg-subtle", 3], ["--color-fg-faint", 3]] as const)
       if (ratio(g(fg), g(bg)) < min) out.push(`${fg} on ${bg}: ${ratio(g(fg), g(bg)).toFixed(2)}`);
   // Only the states a palette sets: the rest are the light theme's mixes of the user's colours.
   for (const s of states.filter((k) => t[k]))

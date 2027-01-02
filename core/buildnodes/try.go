@@ -235,8 +235,9 @@ var (
 	imageRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,250}(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?(@sha256:[0-9a-f]{64})?$`)
 )
 
-// fromStep is a step that starts from an image, as BuildKit names it once it knows the digest.
-var fromStep = regexp.MustCompile(`^(?:\[[^\]]*\] FROM |docker-image://)(\S+@sha256:[0-9a-f]{64})$`)
+// fromStep is a step that starts from an image, as BuildKit names it: a Dockerfile's with
+// the digest, Railpack's with the tag alone.
+var fromStep = regexp.MustCompile(`^(?:\[[^\]]*\] FROM |docker-image://)(\S+/\S+)$`)
 
 // publicImage says whether this server may ask for an image because a machine
 // named it: only at a registry with a name on the internet. Otherwise a machine

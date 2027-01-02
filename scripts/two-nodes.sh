@@ -756,12 +756,14 @@ SH
 	build
 	wait_until "the server does not run what node-b built" runs_from node-b
 	wait_until "the service does not answer on A" answers http://site.localhost/
+	logged " came from ghcr.io" # Railpack's own base image
+	echo "   $(printf '%s\n' "$seen" | grep '^Sent ')"
 	no_source || fail "the source stayed on node-b after the build" "$seen"
 
 	step 480 "Smart layer transfer (D506): node-b sends less of the same service with it than without, in the first build and in the second"
 	tx() { b sh -c 'cat /sys/class/net/eth0/statistics/tx_bytes'; } # all that leaves node-b: nobody's own count
 	for smart in false true; do
-		quietly kild_a config set build.smart_layer_transfer "$smart" || fail "kild config set failed (see above)"
+		must_api "change the setting" PUT /v1/config/instance/build.smart_layer_transfer "{\"value\":$smart}"
 		for n in 1 2; do
 			own="RUN echo $smart $n >/which && head -c 3000000 /dev/urandom >/own
 "

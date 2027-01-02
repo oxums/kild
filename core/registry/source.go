@@ -11,10 +11,9 @@ package registry
 // it. So a build hears that a layer is here only once it is, and every way that fails
 // ends with the layer being sent as before.
 //
-// Nothing a machine says is believed (D412). It names an image by its digest. The
-// server reads that manifest and the layers itself, each proved by its digest, on the
-// internet only and without any login: what is private is sent, and no node is ever
-// pointed at it.
+// Nothing a machine says is believed (D412). It names an image, and the server reads
+// that manifest and the layers itself, each proved by its digest, on the internet only
+// and without any login: what is private is sent, and no node is ever pointed at it.
 //
 // Files: sources/manifests/<hex> is a manifest as its registry has it, and
 // sources/layers/<hex> says which repository has that layer.
@@ -77,14 +76,11 @@ func (r *Registry) sourcePath(kind, hx string) string {
 	return filepath.Join(r.dir, "sources", kind, hx)
 }
 
-// baseOf reads which layers an image on the internet has for arch. ref names it with its digest.
+// baseOf reads which layers an image on the internet has for arch. With a tag alone it
+// is what the tag is now: when that is not what the build got, no layer is the same.
 func (r *Registry) baseOf(ctx context.Context, ref, arch string) (repo string, layers []descriptor, err error) {
 	if _, err := reference.ParseNormalizedNamed(ref); err != nil { // it becomes a part of the address
 		return "", nil, fmt.Errorf("%.200q: %w", ref, errNoReference)
-	}
-	_, dg, _ := strings.Cut(ref, "@")
-	if _, err := parseDigest(dg); err != nil {
-		return "", nil, err
 	}
 	up, urepo, _ := r.remoteUpstream(ref)
 	if !refHostRe.MatchString(up.Name) || !validName(urepo) {
@@ -92,6 +88,12 @@ func (r *Registry) baseOf(ctx context.Context, ref, arch string) (repo string, l
 	}
 	if h := hostPort(up.URL); h == RefHost(r.cfg) || h == r.Addr() {
 		return "", nil, refusal("it is in Kild's own registry")
+	}
+	_, dg, _ := strings.Cut(ref, "@")
+	if dg == "" {
+		if dg, err = r.RemoteDigest(ForFork(ctx), ref); err != nil {
+			return "", nil, err
+		}
 	}
 	client, done := r.guardedClient()
 	defer done()
@@ -373,7 +375,7 @@ func (g *Grant) Base(ref string) {
 	b := &g.bases
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.named[ref] || len(b.named) >= g.o.Bases || !strings.Contains(ref, "@") || g.r.leftAlone(host) {
+	if b.named[ref] || len(b.named) >= g.o.Bases || g.r.leftAlone(host) {
 		return
 	}
 	if b.named == nil {

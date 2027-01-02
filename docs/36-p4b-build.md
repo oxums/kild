@@ -195,6 +195,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | `node.v1` | `HeartbeatRequest` 5 `check_builds` and 6 `no_builds`, `HeartbeatResponse` 9 `builds` | `buildnodes` |
 | | rpcs `OpenProbe` and `DialProbe` | `portvia` |
 | | rpc `ReadMemory`, `HeartbeatResponse` 10 `memory`; `HeartbeatRequest` 8 was kept for it and stays unused | `swap` |
+| | `HeartbeatResponse` 11: counters of the disk and the network | `nodematch` (D514) |
 | `telemetry.v1` | nothing | |
 | `projdb` schemas | `issues`, `workflows` (a file for each environment) | the two packages |
 | Record kinds | `peer.client`, `peer.signkey`, `peer.visit` on the main instance; `peer.main`, `sso.unproven` on the others | `peers-auth` |

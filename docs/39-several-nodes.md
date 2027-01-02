@@ -312,6 +312,83 @@ Amounts: `"5gb+"`, `"5gb-"`, `"5gb..20gb"`.
 - Measurements are averaged over ten seconds, so one peak moves nothing. A node with old numbers counts as unknown, and comes last.
 - `kild nodes match --required 'ram 5gb+'` and a live line in the editors show which nodes fit right now and why the others do not.
 
+### The shape (for the packages that use it)
+
+Saved as JSON wherever needs are allowed, under these three names. `core/nodematch` reads, checks and decides.
+
+```jsonc
+{
+  "required": [{ "type": "ram", "amount": "5gb+" }, { "type": "label", "is": ["ssd", "nvme"] }], // all of them; a list: any of it
+  "prefers": [{ "type": "near", "service": "db" }, "ramFree"],                                  // wishes and measurements, in order
+  "preferOptions": { "default": "roundrobin", "resourcesFreeType": "percentage", "significant": "10%", "wait": "10m", "ifNone": "fail" }
+}
+```
+
+- **Amounts:** `"5gb"` and a plain number mean "at least", as `"5gb+"`. Units count in 1024, as everywhere in Kild. `cores` and `count` are written the same way: `4`, `"4+"`.
+- **Names:** nodes and services are saved by id. A name is accepted and turned into the id when it is saved.
+- **`significant`** in percent means points of the machine's size with `percentage`, and a share of the best value with `amount`. An amount like `"1gb"` needs `resourcesFreeType: "amount"`, else saving is refused.
+
+```go
+package nodematch
+
+type Needs struct {
+	Required []Need  `json:"required,omitempty"`
+	Prefers  []Wish  `json:"prefers,omitempty"` // a Need, or the name of a measurement
+	Options  Options `json:"preferOptions,omitzero"`
+}
+
+func (n Needs) Check(k Known) []Problem // what is wrong with it, each with its path and fix. Known: nodes, regions, labels, services
+
+// Match is the only code that decides. No clock, no I/O, the same input gives the same answer.
+func Match(q Question, machines []Machine) Answer
+
+type Question struct {
+	Needs
+	Near map[string][]string // service or volume id: the nodes it is on now
+	Done map[string][]string // step: the nodes that did it
+	Seed uint64              // for default: random
+}
+
+type Machine struct {
+	ID, Name, Region, Arch string
+	Labels                 []string
+	Out                    string // why it takes nothing now; "": it does. The caller's reasons go here too: no copy of the service, full
+	There                  bool   // what asks is on it already: what it takes itself is no reason against it
+	RAM, Swap, CPU, Disk, DiskIO, Network Measure
+	DiskKind               string             // ssd, hdd; "": unknown
+	Volumes                map[string]Measure // for disk with a volume
+	Cards                  []Card             // Card.Yours: it may be used by what asks. A service: nobody has it. A step: its copy has it
+	Held                   []Hold
+	Took                   time.Duration // how long this step took here before; 0: never
+	Turn                   uint64        // when it was last chosen, for roundrobin; 0: never
+}
+
+type Measure struct { // averaged by the caller; the zero value is unknown
+	Free, Total float64
+	Known       bool
+	Why         string // why it is not known: too old, or an agent that does not say
+}
+
+type Answer struct {
+	State  State  // fits; later: none now, so waiting makes sense; never: none of these machines can ever
+	Reason string // one sentence
+	Order  []Place // every machine: those that fit, the best first, then the others. Place: ID, Name, State, Reason
+}
+
+// Book keeps what was asked for. Take decides and holds in one go, so two askers never get the same last place.
+func (b *Book) Take(ctx context.Context, by Owner, q Question, machines func() []Machine) (Answer, error)
+func (b *Book) Release(ctx context.Context, by Owner) error // may be called twice
+func (b *Book) Watch(kind string, running func(ctx context.Context, ids []string) (map[string]bool, error))
+```
+
+- **The order is found by taking the best one away again and again.** For a place, each entry keeps the machines that are within `significant` of the best one that is left, and the next entry decides among those. Machines are never compared in pairs, so no circle is possible. The second place is who would be first if the first were gone, so it can be used as the list of fallbacks.
+- **Held amounts.** What a step takes is missing from the measurement as well, and must not count twice. So free is the smaller of two numbers: what is measured now, and what was free before the running steps began less what they asked for. The reason says so ("5 GB held by 2 steps"), so nobody wonders why a machine with free memory is passed over.
+- **Who releases.** `Owner{Kind, ID}` is one try of a step (`step`, `run/pos/attempt`). It is saved before the step starts. Whoever took it releases it when that try ends, however it ends. At each start of Kild, and every `nodes.match.recheck`, the Book asks each kind through `Watch` which of its owners still run, and releases the rest. If that question fails, everything stays held.
+- **Round robin** counts for a machine, not for who asks: the one that was chosen longest ago is next. So two callers share the machines instead of both starting at the first. After a restart it begins anew.
+- **`wait` and `ifNone` are the caller's**, as only it can wait. `later`: try again when `node.changed` comes, when something is released, or after `nodes.match.recheck`. `never`: do not wait. `ifNone: "any"`: ask again without `required`.
+- **Where it runs** asks when a copy is placed. A copy that runs never leaves because a number changed, and amounts are not asked again on the node it is on. Field: `config.placement.required`, same list.
+- **Rights.** For an environment, with the right to edit it, the answer names machines and reasons as Why here? does. Without one it is for who may see the Nodes page.
+
 ## 5. Workflows (D515)
 
 ```ts

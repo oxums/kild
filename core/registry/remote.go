@@ -89,8 +89,8 @@ func nextPage(link, repo string) string {
 	return rest
 }
 
-// imageConfig is what Kild reads of an image's config.
-type imageConfig struct {
+// runConfig is what Kild reads of an image's config.
+type runConfig struct {
 	Labels       map[string]string   `json:"Labels"`
 	ExposedPorts map[string]struct{} `json:"ExposedPorts"`
 }
@@ -118,7 +118,7 @@ func tagOrDigest(ref, tag string) string {
 
 // remoteConfig reads an image's config: of a multi-platform image the linux one
 // for this host's architecture, and with anyArch any linux one if it has none.
-func (r *Registry) remoteConfig(ctx context.Context, up Upstream, repo, tag string, anyArch bool) (c imageConfig, err error) {
+func (r *Registry) remoteConfig(ctx context.Context, up Upstream, repo, tag string, anyArch bool) (c runConfig, err error) {
 	max := int64(setManifestMax.Get(r.cfg, config.Instance))
 	get := func(path string, accept string, v any) error {
 		hdr := http.Header{}
@@ -148,7 +148,7 @@ func (r *Registry) remoteConfig(ctx context.Context, up Upstream, repo, tag stri
 		return c, nil
 	}
 	var doc struct {
-		Config imageConfig `json:"config"`
+		Config runConfig `json:"config"`
 	}
 	err = get("/blobs/"+m.Config.Digest, "", &doc)
 	return doc.Config, err

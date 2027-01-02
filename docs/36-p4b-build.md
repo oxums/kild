@@ -178,7 +178,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D386, D387, D473, D474 and D483 to D487 `askaccess`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D408, D409 and D417 to D419 `swap`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D436 to D439 `portvia`, D463 to D465 `tsnodes`, D466 `sleeppause`, D467, D468 and D475 `swap`, D470, D471, D479 and D480 `cachetools`, D481 and D482 `cacheignore`, D490 and D491 `wftrace`, D492 the installer's rerun, D493 to D495 `buildnodes` part 4, D440 to D444 `issues2`, D445 to D449 and D460 `gpu` | one each; D496 to D499 are kept for `workflows2`, D500 to D505 for `kild dev` ([38-kild-dev.md](38-kild-dev.md)), and a second one is D506 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D386, D387, D473, D474 and D483 to D487 `askaccess`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D408, D409 and D417 to D419 `swap`, D410 to D415 `buildnodes`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D436 to D439 `portvia`, D463 to D465 `tsnodes`, D466 `sleeppause`, D467, D468 and D475 `swap`, D470, D471, D479 and D480 `cachetools`, D481 and D482 `cacheignore`, D490 and D491 `wftrace`, D492 the installer's rerun, D493 to D495 `buildnodes` part 4, D440 to D444 `issues2`, D445 to D449 and D460 `gpu` | one each; D496 to D499 are kept for `workflows2`, D500 to D505 for `kild dev` ([38-kild-dev.md](38-kild-dev.md)), D507 `portsuggest`, and a second one is D506 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -186,6 +186,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | `container.v1 FingerprintResponse` | 8 `gpus` (the inventory) | `gpu` |
 | `container.v1 WorkloadStats` | 15 `gpus` | `gpu` |
 | `container.v1` | `Resources` 11; `WorkloadStats` 16 to 19; `Capabilities` 24 and 25; rpc `Reclaim` | `swap` |
+| `container.v1` | rpc `ListPorts` | `portsuggest` |
 | `container.v1` | `Capabilities` 26 and 27; rpc `Pause` and `Unpause`; in `Workload` the next free number after those of `swap` | `sleeppause` |
 | `container.v1 WorkloadSpec` | nothing; 21 and up stay free (17 to 20 are taken) | |
 | `live.v1 ResourceMetrics` | 14 `gpu_percent`, 15 `gpu_memory_bytes`, 16 `gpu_memory_total_bytes` | `gpu` |
@@ -3258,6 +3259,27 @@ Packages of a private registry are what D471 and its setting say: whoever can de
 
 **Known limits.** After a restart of Kild or a change of the recipe a folder of compiled output is not stored until it was empty once. Packages of an index that pip does not know as PyPI, npm registries without `/-/` in their addresses (GitHub Packages) and Maven repositories that no `pom.xml` names are downloaded again. An exact hit does not make the fallback newer. What a project had in its own part before sharing stays there and is read, not moved. Saving takes a part of the deploy's time, at most `keep_timeout`. Railpack's mounts have new names, so they are empty once after this update. A person's token that includes the pool works until it ends, also after that person lost the right to deploy, as every tool cache token does (D231).
 
+#### `portsuggest`: a service suggests its ports (D507)
+
+**State.** Built 2027-01-02: the sockets read from the machine, the endpoint, the chips in every form that takes a port of a service, Generate domain, `kild ports suggest` and the assistant. Left to prove on real machines: F110 and F111. The owner's words (2027-01-02):
+
+> like you suggest ports to open in sandboxes show those suggestions when generating domain/proxy tcp/proxy udp/add domain ... to regular services
+
+**Scope.** One call for each service says which ports it has and where each comes from; one row of chips shows them under every field in which a port of a service is typed. With one good port it is filled in.
+
+**Design.**
+
+- **Three sources, one item for each port and protocol**, best first: what listens now in up to `net.ports.suggest.replicas` running replicas, wherever they run; what the image exposes [oci-config], the `PORT` variable and the template; what Kild knows of the database's engine (`core/dbx`), and 22 for a virtual machine.
+- **The sockets are read from outside.** `ListPorts` of `container.v1` reads `/proc/<pid>/net/tcp`, `tcp6`, `udp` and `udp6` of the workload's process, which are those of its network namespace [proc-net]. Nothing runs in the image, no namespace is joined, and a paused one stays paused. `c/container` and `c/docker` have it. gVisor, microVMs, `c/kvm` and `c/kubernetes` answer Unimplemented: their sockets are in another kernel or another cluster, and there the other sources answer. `c/docker` first makes sure that the process is the container's (its cgroup has the container's id), since the daemon may be on another machine.
+- **What is no suggestion.** UDP has no "listening": a socket without a peer may be a client's. Linux gives clients ports from 32768 up [ip-sysctl], so from `net.ports.suggest.random_from` up a port counts only when somebody names it. The same goes for debuggers and local discovery (`net.ports.suggest.ignore`). Docker's name server on 127.0.0.11 is never one.
+- **What to fill in is the server's answer** (`web`, `tcp`, `udp`), so that the dashboard, the CLI and apps do the same. When something reachable listens, only that counts: an image that exposes 80 and listens on 3000 wants 3000. Railway does this for a generated domain: one port is taken, of several one is asked [railway-domains].
+- **An own image is read from Kild's registry only for the service it was built for.** A reference somebody typed could be another project's.
+- **The first good answer is filled in while nobody typed, and stays.** Later ones change the chips and never the field.
+
+**Edge cases.** Asleep or not deployed: the image, `PORT` and the template answer, and `reason` says why nothing was asked. Only 127.0.0.1: shown with a warning and the fix, never filled in. Public already: not offered again for TCP and UDP; web ports are, since several names may share one. Another replica that listens where this one does not yet: one that can be reached is enough. A machine that is away: the others answer. No IPv6 in the kernel: no `tcp6`. A process that ends while it is read: no ports. An image that the draft changed: the draft's counts. An older node: Unimplemented. An older server: the row says that it could not read them, and asks once.
+
+**Cite in commits.** [oci-config], [proc-net], [ip-sysctl], [railway-domains], [vscode-ports], [docker-expose].
+
 #### `couchdb`: the system database in CouchDB (D385)
 
 **Scope.** `store.engine: couchdb`, experimental: everything Kild keeps for itself lives in a CouchDB the admin runs. Moving there and back with the existing `kild db copy`. A published list of limits. Out: several Kild servers on one database, a CouchDB that Kild runs for itself (it would be the database of the thing that starts it), Kild's other files (telemetry, registry, project files), which stay where they are on every engine.
@@ -3644,6 +3666,13 @@ Packages of a private registry are what D471 and its setting say: whoever can de
 | [ct-rush] | Opened | rushjs.io/pages/maintainer/build_cache |
 | [ct-nng] | Opened | nngroup.com/articles/progressive-disclosure |
 
+| [railway-domains] | Opened 2027-01-02 | One port is detected and set, of several one is picked from a list: docs.railway.com/networking/domains/working-with-domains |
+| [oci-config] | Opened 2027-01-02 | The forms of a key in `ExposedPorts`: github.com/opencontainers/image-spec, `config.md` |
+| [proc-net] | Opened 2027-01-02 | The rows of `/proc/net/tcp`: kernel.org/doc/html/latest/networking/proc_net_tcp.html. It prefers `tcp_diag`, which needs a socket inside the namespace; the files need none. It does not list the states: `0A` and, for UDP, `07` are from the kernel's `tcp_states.h`, from memory |
+| [ip-sysctl] | Opened 2027-01-02, by a summary of the page | `ip_local_port_range`, 32768 to 60999: kernel.org/doc/html/latest/networking/ip-sysctl.html |
+| [docker-expose] | Opened 2027-01-02, by a summary of the page | `EXPOSE` documents a port and does not publish it, TCP unless it says otherwise: docs.docker.com/reference/dockerfile/#expose |
+| [vscode-ports] | Opened 2027-01-02 | How VS Code finds ports to forward: `/proc/net/tcp` and `tcp6`, state `0A`, without its own programs: github.com/microsoft/vscode, `src/vs/workbench/api/node/extHostTunnelService.ts` |
+
 Seen in search results only and not used for a decision: Datadog's regression rules, NVIDIA's Xid 79 ("GPU has fallen off the bus", docs.nvidia.com/deploy/xid-errors), Intel's generator of CDI files, Vercel's workflow "World" adapters. The release pages used for the riscv64 list were read through GitHub's API.
 
 **From memory, not checked online:** Java's `MaxRAMPercentage`; what a "standard webhooks" signature looks like beyond what `core/webhooks/outbound/sign.go` does; the node label `nvidia.com/gpu.product`; SQLite turning off its shortcut for `DELETE` without a condition when a pre-update hook is set; `GORISCV64` defaulting to `rva20u64`. Each one is pinned by a test or named in its brief as the first thing to confirm.
@@ -3719,6 +3748,8 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F89 | `--no-cache` leaves `RUN --mount=type=cache` alone, as the brief said | `cacheignore` | **No, the other way round** ([run 53160755524](https://github.com/oxums/kild/actions/runs/53160755524), twice): a folder stays in an ordinary build, and `--no-cache` gives the step an empty one that replaces it for everybody. With a key the service has folders of its own |
 | F90 | A saved cache (`type=registry,mode=max`) follows the key | `cacheignore` | **Yes** (run 53158312930): an empty BuildKit finds its results there with the key and nothing without it. Saving with a key replaces what was saved before |
 | F91 | BuildKit writes down every layer that a build used | `cacheignore` | **No** (2027-01-01, `TestOwnCacheOfAService` in `linux-root`): a second service with the same Dockerfile of two stages found everything, and only the last layer was written down as used. The steps of the first stage still looked like the first service's alone |
+| F110 | `/proc/<pid>/net` of a container's process shows the sockets of its network namespace to Kild, with the real containerd | `portsuggest` | Open: the live test of this package answers it |
+| F111 | The same with the real Docker and Podman, where the process is found by its cgroup | `portsuggest` | Open: the live test of this package answers it |
 
 ## Exit (lead, after each wave and after all)
 

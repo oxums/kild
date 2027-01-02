@@ -54,8 +54,8 @@ export function PortChips({ chips, add, onPick }: { chips: PortChip[]; add?: boo
   );
 }
 
-/** What a service suggests, under the field a port is typed in. value: what the field holds. */
-export function SuggestedPorts({ query, items, value, onPick }: { query: ReturnType<typeof useSuggestedPorts>; items: SuggestedPort[]; value: number; onPick: (port: number) => void }) {
+/** What a service suggests, under the field a port is typed in. taken: it has some, and all are public already. value: what the field holds. */
+export function SuggestedPorts({ query, items, taken, value, onPick }: { query: ReturnType<typeof useSuggestedPorts>; items: SuggestedPort[]; taken: boolean; value: number; onPick: (port: number) => void }) {
   return (
     <div role="group" aria-label="Suggested ports" className="flex h-7 items-center gap-1.5 overflow-x-auto px-px text-2xs">
       {items.length > 0 ? (
@@ -66,6 +66,8 @@ export function SuggestedPorts({ query, items, value, onPick }: { query: ReturnT
         <Tip content={errText(query.error)}>
           <span className="text-fg-subtle">Its ports could not be read</span>
         </Tip>
+      ) : taken ? (
+        <span className="text-fg-subtle">All its ports are public already</span>
       ) : (
         <Tip content={query.data?.reason ?? "Nothing listens in it, and its image names no port"}>
           <span className="text-fg-subtle">No ports known yet</span>

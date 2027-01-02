@@ -89,7 +89,7 @@ func (r *Registry) BuiltPorts(ref string) ([]string, error) {
 		return nil, nil
 	}
 	var doc struct {
-		Config imageConfig `json:"config"`
+		Config runConfig `json:"config"`
 	}
 	err = r.readBlob(m.Config.Digest, &doc)
 	return slices.Sorted(maps.Keys(doc.Config.ExposedPorts)), err

@@ -64,7 +64,7 @@ func (p Platforms) Has(arch string) bool {
 type platformsEntry struct {
 	Platforms
 	ports  []string // ImagePorts
-	err    error // nothing is known
+	err    error    // nothing is known
 	at     time.Time
 	failed time.Time // the last lookup without an answer
 }

@@ -117,7 +117,9 @@ func (s *Server) suggestPorts(ctx context.Context, e *domain.Environment, pr *do
 		live    []*containerv1.ListeningPort
 		wg      sync.WaitGroup
 	)
-	wg.Go(func() { live, out.Live, out.Reason = s.listening(ctx, e.ID, id, r, setSuggestReplicas.Get(s.cfg, chain)) })
+	wg.Go(func() {
+		live, out.Live, out.Reason = s.listening(ctx, e.ID, id, r, setSuggestReplicas.Get(s.cfg, chain))
+	})
 	wg.Go(func() { exposed = s.exposed(ctx, e, id, r) })
 	wg.Wait()
 

@@ -1,0 +1,121 @@
+---
+title: Ports a service suggests
+description: Where Kild gets the ports it offers when you add a domain, a TCP proxy or a UDP port, what the marks on them mean, which one it fills in by itself, which it leaves out, and what to do when a port listens on 127.0.0.1 only or none is found.
+sidebar:
+  order: 25
+---
+
+You rarely have to know which port an app listens on. Wherever you type one, its service offers those it has: click one and it is in the field.
+
+They are in **Settings › Networking** of the service, in the forms of **Custom domain**, **TCP proxy** and **UDP port**, and when you edit one of those.
+
+## Where they come from
+
+| On the port | It means |
+|---|---|
+| A green dot | Something in the running service listens there now |
+| **image** | The image exposes it (`EXPOSE` in its Dockerfile) |
+| **PORT** | The service's `PORT` variable says so |
+| **template** | The template it was made from uses it |
+| **usual** | Databases of this kind listen there, or it is SSH of a virtual machine |
+| A yellow triangle | It listens on `127.0.0.1` only, so nobody outside gets to it. See [below](#it-listens-on-127001-only) |
+
+Hover over a port to read the same in a sentence. A TCP or UDP port that is public already is not offered a second time. A web port is: several domains may lead to one.
+
+Looking never wakes a service that sleeps, and runs nothing in it: Kild reads the list of open sockets from the machine. So it also works for an image without a shell. While the form is open it looks again every few seconds; once it is closed it does not look at all.
+
+## What is filled in for you
+
+With one good port there is nothing to choose, and it is in the field already, until you type another. What listens counts more than what the image says: an image that exposes 80 and an app that listens on 3000 gives 3000.
+
+**Generate domain** works the same way:
+
+- The service answers on its `PORT`: the domain follows `PORT`, as ever.
+- It listens on one other port: the domain goes there.
+- It listens on several: Kild makes the name and asks for the port.
+- Nothing is known: the domain follows `PORT`.
+
+## What is left out
+
+- **Random high ports.** Linux gives ports from 32768 up to outgoing connections, and a program that only asks a name server has one open for a moment.
+- **Debuggers and local discovery**: 9229, 9230 (Node.js), 5005 (Java), 2345 (Go), and UDP 68, 1900 and 5353. None of them belongs on the internet.
+
+One of those that the image, the template or `PORT` names is offered all the same. You can always type any port.
+
+## In the terminal
+
+```sh
+kild ports suggest web                        # the ports, and where each comes from
+kild service web domains generate             # takes the one it listens on
+kild service web domains generate --port 9001 # or the one you say; Tab completes them
+```
+
+With several ports and no `--port`, the domain follows `PORT`, and the command says which others there are.
+
+Through the API it is `GET /v1/resources/{id}/ports/suggested`. `web`, `tcp` and `udp` in the answer are the port to take for each kind, and 0 means ask. It needs the right to change the service. The assistant asks it too when you want something published and name no port.
+
+## Settings
+
+| Setting | Default | |
+|---|---|---|
+| `net.ports.suggest.timeout` | 3 s | How long to wait for the machines and the image's registry |
+| `net.ports.suggest.replicas` | 3 | Replicas that are asked. 0 asks none |
+| `net.ports.suggest.max` | 20 | The most ports in an answer |
+| `net.ports.suggest.random_from` | 32768 | Where random ports start. 65536 offers them too |
+| `net.ports.suggest.ignore` | the list above | Ports that are never offered, such as `9229, 5353/udp` |
+| `ui.forms.domains.ports_poll` | 5 s | How often an open form looks again. 0: only when it opens |
+
+What an image exposes is remembered for `images.platforms.cache_ttl`.
+
+## Troubleshooting
+
+### It listens on 127.0.0.1 only
+
+> Listens on 127.0.0.1 only, so nothing outside reaches it. Start it on 0.0.0.0:3000
+
+> Port 3000 listens on 127.0.0.1 only, so nothing outside reaches it. Start the app on 0.0.0.0:3000.
+
+The app takes connections from its own container and nobody else. Many development servers do that. Tell it to listen on every address, then deploy:
+
+| | |
+|---|---|
+| Vite | `vite --host 0.0.0.0` |
+| Next.js | `next start -H 0.0.0.0` |
+| Flask | `flask run --host 0.0.0.0` |
+| Uvicorn | `uvicorn main:app --host 0.0.0.0` |
+| Rails | `rails server -b 0.0.0.0` |
+
+### "Nothing listens on the service's PORT (8080): pick one of its ports."
+
+The domain would go to `PORT`, and the app listens somewhere else. Pick one of the ports below the field, or let the app read the `PORT` variable, or set `PORT` in **Variables** to the port it uses.
+
+### "Pick one of its ports, or type one"
+
+The service has several ports and none is the usual one, so Kild does not guess.
+
+### "No ports known yet"
+
+Hover over it to read why no replica was asked:
+
+| | What to do |
+|---|---|
+| `web is not running.` | Deploy it, or add `EXPOSE 3000` to its Dockerfile |
+| `web is asleep.` | Open its address to wake it. What its image names is offered meanwhile |
+| `web has no running container.` | It starts, or it crashed: see its logs |
+| `What listens in it cannot be read from outside on c/gvisor.` | gVisor, microVMs, virtual machines, Kubernetes, and a Docker daemon on another machine keep their sockets to themselves. Set `PORT`, or add `EXPOSE` to the image |
+| `The machine it runs on did not answer.` | See [Nodes](/guides/nodes/), or raise `net.ports.suggest.timeout` |
+| `No container backend.` | Deploy the service again |
+| `No replica is asked: net.ports.suggest.replicas is 0.` | Set it to 1 or more |
+| `Nothing listens in it, and its image names no port` | The app may still be starting, or it takes no connections at all, like a worker |
+
+### "All its ports are public already"
+
+Each TCP or UDP port it has is in the list above the form. You can still type another.
+
+### "Its ports could not be read"
+
+The request failed; hover over it to read why. Type the port yourself: everything else works.
+
+### A port of my image is missing
+
+Kild asks the image's registry. A private image needs a [login](/guides/private-registries/), and Kild does not look into an image in its own registry that it did not build for this service.

@@ -574,8 +574,9 @@ export function Domains({
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={spring}
-            className="overflow-hidden"
+            className="-m-1 overflow-hidden px-1" // room for the fields' focus rings; the margin takes up the list's gap while it opens
           >
+            <div className="py-1">
             {adding === "tunnel" ? (
               <TunnelDomainForm
                 taken={list.map((d) => d.host)}
@@ -605,6 +606,7 @@ export function Domains({
               }}
             />
             )}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1208,8 +1210,8 @@ function AddForm({
   const initial = edited ?? draft;
   const [host, setHost] = useState(initial?.host ?? "");
   // A generated domain's first label is editable; its base (everything after it) stays.
-  const genBase = kind === "generated" && initial?.host ? initial.host.slice(initial.host.indexOf(".") + 1) : "";
-  const [sub, setSub] = useState(genBase ? initial!.host.split(".")[0]! : "");
+  const genBase = kind === "generated" && edited?.host ? edited.host.slice(edited.host.indexOf(".") + 1) : "";
+  const [sub, setSub] = useState(genBase ? edited!.host.split(".")[0]! : "");
   const [typed, setTyped] = useState(edited ? String((web ? edited.targetPort : edited.port) || "") : null);
   const portRef = useRef<HTMLInputElement>(null);
   const suggest = useSuggestedPorts(noPort ? undefined : where?.resourceId);
@@ -1268,8 +1270,8 @@ function AddForm({
     ? cover
       ? `*.${cover.base} (${cover.name}) already answers it: no DNS record needed, served at once.`
       : (coverNote(publishers, name) ?? "You'll get the DNS record to create next.")
-    : genBase && edited && name !== edited.host
-      ? `${edited.host} stops answering once deployed.`
+    : genBase && name !== edited?.host
+      ? `${edited!.host} stops answering once deployed.`
       : null;
   // A tunnel carries websites only: say it before the port has a name nobody can connect by.
   const raw = kind === "tcp" || kind === "udp" ? tcpHost(initial?.host || `${kind}.${routerBase}`, tcpOverride) : "";
@@ -1283,7 +1285,7 @@ function AddForm({
     tunnel && tunnel.kind !== "router" && !nobody
       ? `${raw} leads into ${tunnel.name}, which carries websites only, so nobody can connect to the port by that name unless it has a DNS record of its own (DNS only). ${kind === "tcp" ? "Add it, then make an HTTP address for it (people connect with Kild TCP), or set" : "Set"} another name first: Settings › Networking › TCP/UDP address host.`
       : null;
-  const note = err ?? ([hostNote, portNote, tunnelNote].filter(Boolean).join(" ") || null);
+  const note = err ?? (hostNote || portNote || tunnelNote);
   const free = fresh && !!avail.data?.available;
   return (
     <div className="flex flex-col gap-1">
@@ -1296,7 +1298,7 @@ function AddForm({
         ) : genBase ? (
           <div className="relative min-w-0 flex-1">
             <Input
-              autoFocus={!draft}
+              autoFocus
               mono
               value={sub}
               aria-label="Subdomain"
@@ -1315,7 +1317,7 @@ function AddForm({
             <FreeMark show={free} />
           </div>
         ) : (
-          <span className="min-w-0 flex-1 truncate text-xs text-fg-muted" title={kind === "tcp" || kind === "udp" ? `Kild picks a free public ${kind.toUpperCase()} port when you save, and keeps it.` : undefined}>
+          <span className="min-w-0 flex-1 truncate text-xs text-fg-muted" title={kind === "tcp" || kind === "udp" ? `Kild picks a free public ${kind.toUpperCase()} port when you save, and keeps it.` : initial?.host}>
             {kind === "tcp" || kind === "udp" ? (initial?.publicPort ? label(initial, tcpOverride) : `Public ${kind.toUpperCase()} port, picked on save`) : (initial?.host ?? "")}
           </span>
         )}
@@ -1329,7 +1331,7 @@ function AddForm({
           <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-2xs text-fg-subtle">Port</span>
           <Input
             ref={portRef}
-            autoFocus={!needsHost && (!genBase || !!draft)}
+            autoFocus={!needsHost && !genBase}
             mono
             inputMode="numeric"
             aria-label="Target port"
@@ -1353,6 +1355,7 @@ function AddForm({
         <SuggestedPorts
           query={suggest}
           items={items}
+          taken={!!suggest.data?.items.some((x) => x.protocol === proto)}
           value={to ?? 0}
           onPick={(n) => {
             setTyped(String(n));
@@ -1369,8 +1372,12 @@ function AddForm({
         </Tip>
       )}
       {note && (
-        <span className={cn("text-2xs", err ? "text-danger" : local || silent ? "text-warning" : "text-fg-subtle")} role={err ? "alert" : undefined}>
-          {note}
+        <span className={cn("text-2xs", err ? "text-danger" : "text-fg-subtle")} role={err ? "alert" : undefined}>
+          {err ?? (
+            <>
+              {hostNote} <span className={local || silent ? "text-warning" : undefined}>{portNote}</span> {tunnelNote}
+            </>
+          )}
         </span>
       )}
       <AnimatePresence initial={false}>

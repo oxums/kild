@@ -85,6 +85,20 @@ export function seen(w: Win): Seen {
     return Math.abs(Math.max(top, 0) - y) <= 4;
   };
 
+  // Or Chrome says it was elsewhere: it takes what the page scrolled in that frame off the old place. Grown by 516 above and
+  // scrolled by 516, a row reads 188 > 704 and was at 704 all the time. Its scroll event comes with the next frame.
+  const tops = new WeakMap<Node, number>();
+  let scrolls: { by: number; in: Node; at: number }[] = [];
+  d.addEventListener("scroll", (e) => {
+    const box = e.target as Node, at = w.performance.now(), top = (box === d ? d.scrollingElement! : (box as Element)).scrollTop;
+    scrolls = [...scrolls.filter((x) => at - x.at < 5000), { by: top - (tops.get(box) ?? 0), in: box, at }];
+    tops.set(box, top);
+  }, true);
+  const tookBack = (el: Element, by: number, from: number) => {
+    const then = scrolls.find((x) => x.at > from && x.at < from + 1000 && x.in.contains(el));
+    return !!then && then.by * by > 0 && Math.abs(then.by) >= Math.abs(by) - 4; // what was above the view is cut off: it came less far
+  };
+
   // The browser's own judgement (https://web.dev/articles/cls); what follows an input within 500 ms is left out by it.
   new w.PerformanceObserver((list) => {
     for (const e of list.getEntries() as any[]) {
@@ -92,7 +106,7 @@ export function seen(w: Win): Seen {
       // A section around the view that grew above it stays where it is for everybody: what is seen of it begins at the same place.
       const stays = (x: any) => x.currentRect.x === x.previousRect.x && x.currentRect.y === x.previousRect.y;
       const of = (x: any): Element => (x.node.nodeType === 1 ? x.node : x.node.parentElement);
-      const moved = e.sources.filter((x: any) => x.node?.isConnected && x.currentRect.width && x.previousRect.width && !stays(x) && isAt(x.node, x.currentRect.y) && !wasUnseen(of(x), e.startTime)).map((x: any) => {
+      const moved = e.sources.filter((x: any) => x.node?.isConnected && x.currentRect.width && x.previousRect.width && !stays(x) && isAt(x.node, x.currentRect.y) && !tookBack(of(x), x.currentRect.y - x.previousRect.y, e.startTime) && !wasUnseen(of(x), e.startTime)).map((x: any) => {
         const el = of(x);
         return `${nameOf(el)} jumps by ${Math.round(x.currentRect.x - x.previousRect.x)}, ${Math.round(x.currentRect.y - x.previousRect.y)}`;
       });

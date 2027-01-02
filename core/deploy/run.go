@@ -926,7 +926,8 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 // others answer meanwhile, the stop signal, up to the grace period, and a new
 // process each. One that does not end, or cannot be told to, goes into hung and
 // is left out: it may wait for its GPU for hours, and another try would start the
-// others anew every time. ok is false when the deployment does not run any more.
+// others anew every time. ok is false when the restart ends here: the deployment
+// does not run any more, or a replica could not be started.
 func (e *Engine) renew(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, batch []int, hung map[string]bool, others bool) (ok bool, err error) {
 	unlock, err := e.lockRunning(ctx, d.ID) // a pause in between would stop those there are, and nothing would stop the ones applied after it
 	if err != nil || unlock == nil {
@@ -993,6 +994,18 @@ func (e *Engine) renew(ctx context.Context, c containerv1connect.ContainerServic
 	e.readLogs(ctx, snap.Bindings[KindContainer], ws...)
 	there := map[string]bool{}
 	ok = true
+	start := func(replica string, err error) error {
+		if !refused(err) {
+			return err
+		}
+		ok = false // the supervisor goes on with it, and counts
+		msg := fmt.Sprintf("%s could not start: %s. The restart ends here.", replica, strings.TrimSuffix(connectMsg(err), "."))
+		if others {
+			msg += " Replicas whose turn had not come run on."
+		}
+		e.logs(d.ResourceID, d.ID, "stderr", msg)
+		return nil
+	}
 	for _, w := range ws {
 		there[w.WorkloadId] = true
 		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
@@ -1007,13 +1020,15 @@ func (e *Engine) renew(ctx context.Context, c containerv1connect.ContainerServic
 			continue
 		}
 		e.forgetEnd(w.WorkloadId)
-		if _, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: w.Spec})); err != nil {
+		_, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: w.Spec}))
+		e.noteRefused(w.WorkloadId, err)
+		if err := start(replicaName(w), err); err != nil {
 			return false, err
 		}
 	}
 	for _, i := range batch {
 		if wid := workloadID(d.ID, i); !there[wid] && !hung[wid] { // gone before, or Kild was ended between the two calls above
-			if err := e.applyReplica(ctx, c, d, snap, i); err != nil {
+			if err := start(fmt.Sprintf("Replica %d", i+1), e.applyReplica(ctx, c, d, snap, i)); err != nil {
 				return false, err
 			}
 		}

@@ -159,11 +159,11 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 	for i := range n {
 		wid := workloadID(d.ID, i)
 		w := byID[wid]
-		if w == nil {
+		if w == nil && (e.refusedWhy(wid) == "" || e.waits(wid)) {
 			continue // being started again by the supervisor
 		}
 		out := !ready(w)
-		e.lb.ending(wid, w.State == containerv1.WorkloadState_WORKLOAD_STATE_STOPPING)
+		e.lb.ending(wid, w.GetState() == containerv1.WorkloadState_WORKLOAD_STATE_STOPPING)
 		moved, owed := e.lb.set(wid, out), e.lb.takeOwed(wid)
 		if e.lb.stays(wid, Silent(w) && none) {
 			owed = true
@@ -181,7 +181,7 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 			}
 			e.logs(d.ResourceID, d.ID, "system", "Replica "+strconv.Itoa(i+1)+" is "+state)
 		}
-		if node, _ := on(w.Handle); Silent(w) { // without asking the machine, which would only time out
+		if node, _ := on(w.GetHandle()); Silent(w) { // without asking the machine, which would only time out
 			// Only its connection to the server may be gone: as long as nobody else has the name, whoever reaches the machine
 			// finds it there. Who does not reach it leaves its names out (net/*).
 			e.fleet.Names(ctx, node, wid, aliasesFor(snap, i, none))

@@ -151,8 +151,15 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 	for i := range e.replicasOf(d.ID, cfg) {
 		wid := workloadID(d.ID, i)
 		w := byID[wid]
+		node, _ := on(w.GetHandle())
+		if w != nil {
+			e.noteRefused(wid, nil)
+		} else if why := e.refusedWhy(wid); why != "" && !e.waits(wid) { // a start that failed, like one that the backend tells of itself
+			w = &containerv1.Workload{WorkloadId: wid, State: containerv1.WorkloadState_WORKLOAD_STATE_FAILED, Message: why,
+				Spec: &containerv1.WorkloadSpec{Labels: map[string]string{LabelReplica: strconv.Itoa(i)}}}
+			node, _ = e.nodeFor(wid)
+		}
 		reason, told := e.toldWhy(d, w)
-		unstarted := false // for want of a GPU mostly, and then it waits for one (autoRestart)
 		switch {
 		case w != nil && Silent(w):
 			continue // nobody knows how it is; replacing it is for place_lost.go
@@ -167,16 +174,20 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 			e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Replica %d is gone from the backend: starting it again", i+1)))
 			err := e.applyReplica(ctx, c, d, &snap, i)
 			unlock()
-			failed = errors.Join(failed, err)
+			if !refused(err) { // else it is a failed start, in the next pass
+				failed = errors.Join(failed, err)
+			}
 			continue
 		case stopped(w):
-			if w.OomKilled {
+			switch {
+			case w.OomKilled:
 				reason = "was " + lowerFirst(oomText(w, cfg.MemoryLimit))
-			} else {
+			case w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED: // it never ran, so it has no exit code
+				if reason = "could not start"; w.Message != "" {
+					reason += " (" + lowerFirst(strings.TrimSuffix(w.Message, ".")) + ")"
+				}
+			default:
 				reason = fmt.Sprintf("exited with code %d", w.ExitCode)
-			}
-			if unstarted = w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED && e.gpuOf(&snap).Count > 0; unstarted && w.Message != "" {
-				reason = "could not start (" + lowerFirst(strings.TrimSuffix(w.Message, ".")) + ")"
 			}
 		case cfg.LivenessChecks && w.Health == containerv1.Health_HEALTH_UNHEALTHY:
 			reason = fmt.Sprintf("failed its liveness check %d times in a row", cfg.livenessFails())
@@ -186,10 +197,9 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 			healthy++
 			continue
 		}
-		node, _ := on(w.Handle)
 		snap.Node = nodeName(node) // if this is what ends it
 		policy := cfg.restartPolicy()
-		clean := stopped(w) && w.ExitCode == 0 && !w.OomKilled && !unstarted
+		clean := w.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED && w.ExitCode == 0 && !w.OomKilled
 		switch {
 		case told:
 		case policy == "never" && stopped(w):
@@ -317,6 +327,29 @@ func (e *Engine) end(ctx context.Context, c containerv1connect.ContainerServiceC
 	return false, nil
 }
 
+// refused reports whether a backend said no to a start, rather than nothing.
+func refused(err error) bool {
+	var said *connect.Error
+	return errors.As(err, &said) && !unavailable(err) && said.Code() != connect.CodeCanceled
+}
+
+// noteRefused keeps why a start was refused (err nil, or another error: it was
+// not). Nothing is there then that could say so, and without a note the replica
+// would only look gone, and be started again in every pass for ever.
+func (e *Engine) noteRefused(wid string, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if delete(e.refused, wid); refused(err) {
+		e.refused[wid] = connectMsg(err)
+	}
+}
+
+func (e *Engine) refusedWhy(wid string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.refused[wid]
+}
+
 func (e *Engine) forgetEnd(wid string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -388,13 +421,24 @@ func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.Container
 		e.logs(d.ResourceID, d.ID, "system", logmark.Step(msgEnding+replicaName(w)+" "+reason+". Stopping it first (SIGTERM)"))
 		return e.sayEnding(ctx, d, w, reason)
 	}
-	if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-		return hangs(err)
+	there := w.Handle != "" // else its last start was refused
+	if there {
+		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			return hangs(err)
+		}
 	}
 	if gone, err := e.lostCard(ctx, d, snap, w.WorkloadId); err != nil || gone { // gpu.go
 		return err
 	}
-	if _, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: w.Spec})); err != nil {
+	var err error
+	if there {
+		_, err = c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: w.Spec}))
+		e.noteRefused(w.WorkloadId, err)
+	} else {
+		i, _ := strconv.Atoi(w.Spec.Labels[LabelReplica])
+		err = e.applyReplica(ctx, c, d, snap, i)
+	}
+	if err != nil && !refused(err) {
 		return err
 	}
 	e.forgetEnd(w.WorkloadId)
@@ -441,17 +485,20 @@ func (e *Engine) crash(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	return nil
 }
 
-// applyReplica (re)creates one replica from the deployment's snapshot.
-func (e *Engine) applyReplica(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, i int) error {
+// applyReplica (re)creates one replica from the deployment's snapshot. One that
+// is out of rotation stays out until it is ready (trackReady).
+func (e *Engine) applyReplica(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, i int) (err error) {
+	wid := workloadID(d.ID, i)
+	defer func() { e.noteRefused(wid, err) }()
 	env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
 	if err != nil {
 		return err
 	}
-	net, _, err := e.attach(ctx, d, snap, workloadID(d.ID, i), i)
+	net, _, err := e.attachAs(ctx, d, snap, wid, aliasesFor(snap, i, !e.lb.isOut(wid)), false)
 	if err != nil {
 		return err
 	}
-	spec := e.workloadSpec(d, snap, firstOf(d.ImageDigest, snap.Image), env, i, workloadID(d.ID, i), net)
+	spec := e.workloadSpec(d, snap, firstOf(d.ImageDigest, snap.Image), env, i, wid, net)
 	if spec.Files, err = e.specFiles(ctx, d, snap); err != nil {
 		return err
 	}

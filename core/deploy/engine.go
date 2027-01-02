@@ -200,6 +200,7 @@ type Engine struct {
 	restarting map[string]int                     // resource id → restarts in flight
 	backoff    map[string]time.Time               // workload id → earliest next restart
 	ends       map[string]ends                    // workload id → told to stop by the supervisor (supervise.go)
+	refused    map[string]string                  // workload id → why its backend refused to start it (supervise.go)
 	pulls      map[string]*pullTracker            // deployment id → its image pull (pull.go)
 	onPull     func(envID string, p PullState)
 	redact     func(resourceID, text string) string
@@ -254,7 +255,7 @@ func New(o Options) *Engine {
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
 		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, builders: o.Builders, untrusted: o.Untrusted, logins: o.Logins, lookupHost: o.LookupHost, imageArchs: o.ImageArchs, imageLayers: o.ImageLayers,
-		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}, ends: map[string]ends{}}
+		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}, ends: map[string]ends{}, refused: map[string]string{}}
 	if e.lookupHost == nil {
 		e.lookupHost = net.DefaultResolver.LookupHost
 	}

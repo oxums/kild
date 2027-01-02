@@ -59,7 +59,7 @@ Builds take over what earlier builds made: layers, package caches, and the cache
 | `healthcheckTimeout` | Seconds to wait for that before the deployment fails (default 300). The fake pipeline fails a deployment whose simulated start takes longer. |
 | `livenessChecks` | Keep calling the health check while running. |
 | `livenessInterval`, `livenessThreshold` | How often, and after how many failures in a row it is restarted. |
-| `restartPolicy` | `never`, `on-failure` (default) or `always`. |
+| `restartPolicy` | `never`, `on-failure` (default) or `always`. A start that fails (no space left, a device that is gone) is a failure, not a clean exit. |
 | `restartMaxRetries` | With `on-failure`: give up after this many restarts. |
 | `runAsUser` | The user the process runs as instead of the image's `USER`: a name or uid, optionally `:group` (Compose's `user:`, Railway's `RAILWAY_RUN_UID`). See [Volume permissions](#volume-permissions). |
 | `volumeOwner` | `uid` or `uid:gid` that owns a new volume's files. See [Volume permissions](#volume-permissions). |

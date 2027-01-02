@@ -129,6 +129,9 @@ func (b *backend) fromInspect(d inspectDoc) *containerv1.Workload {
 	}
 	if d.State.Error != "" {
 		w.Message = d.State.Error
+		if w.State == containerv1.WorkloadState_WORKLOAD_STATE_STARTING && w.StartedAtMs == 0 {
+			w.State = containerv1.WorkloadState_WORKLOAD_STATE_FAILED // the daemon does not try again by itself, and this process may not know of the start
+		}
 	}
 	if h := d.State.Health; h != nil && w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
 		switch h.Status {

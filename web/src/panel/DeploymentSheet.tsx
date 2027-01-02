@@ -23,6 +23,7 @@ import { decodeFilter, encodeFilter, isActive, type LogFilter } from "@/logs/fil
 import { foldProgress } from "@/logs/fold";
 import { LogView } from "@/logs/LogView";
 import { setLogFilter } from "@/logs/store";
+import { Reveal } from "@/forms/widgets/common";
 import { SettingText } from "@/settings/SettingLink";
 import { getSetting, useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
@@ -138,37 +139,44 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             )}
           </span>
         </Row>
-        {why && (
-          // Why it failed reads as a sentence in a callout across the sheet, not squeezed beside the label.
-          <div role="note" className={cn("col-span-2 -mt-0.5 flex gap-2 rounded-sm px-2.5 py-2 text-xs leading-[18px] text-pretty", silent ? "bg-warning/8" : "bg-danger/8")}>
-            <AlertTriangle aria-hidden size={14} className={cn("mt-0.5 shrink-0", silent ? "text-warning" : "text-danger")} />
-            <p className="min-w-0 text-fg-muted select-text">
-              <SettingText text={why} />
-            </p>
-          </div>
-        )}
-        {why && runnerFix && <RunnerFix {...runnerFix} />}
-        {memoryFix && (projectId ? <LimitFix found={memoryFix} projectId={projectId} environmentId={d.environmentId} onRedeploy={act("deployment.redeploy")} /> : <div className="col-span-2 min-h-7" />)}
-        {why && !runnerFix && !hintVolume && <DeploymentFix d={d} className="col-span-2" />}
-        {why && d.state !== "sleeping" && (
-          <div className="col-span-2 -mt-1">
-            <Button size="xs" variant="ghost" icon={Stethoscope} onClick={act("deployment.diagnose")}>
-              Diagnose with the assistant
-            </Button>
-          </div>
-        )}
-        {wantsLogin && (
-          <div className="col-span-2 -mt-1">
-            <LoginButton {...wantsLogin} projectId={projectId} deploy={{ resourceId: d.resourceId, name: resource?.name ?? "it" }} />
-          </div>
-        )}
-        {d.state === "paused" && (
-          // Who paused it, and the one surprise: a new deploy builds but doesn't start either.
-          <div role="note" className="col-span-2 -mt-0.5 flex gap-2 rounded-sm bg-paused/8 px-2.5 py-2 text-xs leading-[18px] text-pretty">
-            <Pause aria-hidden size={14} fill="currentColor" className="mt-0.5 shrink-0 text-paused" />
-            <p className="min-w-0 text-fg-muted select-text">{pausedNote(d.message, resource?.kind === "vm")}</p>
-          </div>
-        )}
+        {/* It opens when a deployment fails in front of somebody: the buttons below glide away from under the pointer. */}
+        <div className="col-span-2 -mx-1.5 -mb-2">
+          <Reveal show={!!why || d.state === "paused"}>
+            <div className="flex flex-col gap-2 px-1.5 pb-2">
+              {why && (
+                // Why it failed reads as a sentence in a callout across the sheet, not squeezed beside the label.
+                <div role="note" className={cn("flex gap-2 rounded-sm px-2.5 py-2 text-xs leading-[18px] text-pretty", silent ? "bg-warning/8" : "bg-danger/8")}>
+                  <AlertTriangle aria-hidden size={14} className={cn("mt-0.5 shrink-0", silent ? "text-warning" : "text-danger")} />
+                  <p className="min-w-0 text-fg-muted select-text">
+                    <SettingText text={why} />
+                  </p>
+                </div>
+              )}
+              {why && runnerFix && <RunnerFix {...runnerFix} />}
+              {memoryFix && (projectId ? <LimitFix found={memoryFix} projectId={projectId} environmentId={d.environmentId} onRedeploy={act("deployment.redeploy")} /> : <div className="min-h-7" />)}
+              {why && !runnerFix && !hintVolume && <DeploymentFix d={d} />}
+              {why && d.state !== "sleeping" && (
+                <div className="-mt-1">
+                  <Button size="xs" variant="ghost" icon={Stethoscope} onClick={act("deployment.diagnose")}>
+                    Diagnose with the assistant
+                  </Button>
+                </div>
+              )}
+              {wantsLogin && (
+                <div className="-mt-1">
+                  <LoginButton {...wantsLogin} projectId={projectId} deploy={{ resourceId: d.resourceId, name: resource?.name ?? "it" }} />
+                </div>
+              )}
+              {d.state === "paused" && (
+                // Who paused it, and the one surprise: a new deploy builds but doesn't start either.
+                <div role="note" className="flex gap-2 rounded-sm bg-paused/8 px-2.5 py-2 text-xs leading-[18px] text-pretty">
+                  <Pause aria-hidden size={14} fill="currentColor" className="mt-0.5 shrink-0 text-paused" />
+                  <p className="min-w-0 text-fg-muted select-text">{pausedNote(d.message, resource?.kind === "vm")}</p>
+                </div>
+              )}
+            </div>
+          </Reveal>
+        </div>
         {resource?.kind === "static" && <PreviewRow siteId={d.resourceId} deploymentId={d.id} />}
         <Row k="Revision">
           <span className="font-mono text-xs">#{d.revision}</span>
@@ -185,10 +193,9 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           // Not for the queue of the only machine, which has no row afterwards either.
           <Row k="Built on">{d.builtOn.node ? <BuiltOn on={d.builtOn} /> : <span className="font-mono text-xs text-fg-subtle">no machine yet</span>}</Row>
         )}
-        {built !== undefined && (
-          <Row k="Build time">
-            <span className="font-mono text-xs tabular">{duration(built)}</span>
-          </Row>
+        {(built !== undefined || (d.buildStartedAt && IN_PROGRESS.has(d.state))) && (
+          // There from the first step of the build on, as "Built on" is.
+          <Row k="Build time">{built !== undefined ? <span className="font-mono text-xs tabular">{duration(built)}</span> : <span className="font-mono text-xs text-fg-subtle">building…</span>}</Row>
         )}
         {d.imageDigest && (
           <Row k="Image">

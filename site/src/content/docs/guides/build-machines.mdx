@@ -177,7 +177,9 @@ The list **Default** is always there. At first it is every machine that may buil
 
 The line at the bottom says where a build would run now, and **Why here?** names every machine with its reason.
 
-A machine that is only busy is no reason to go to a fallback: the build waits for it and shows its place. Fallbacks are for machines that are away, closed for new work, short of memory, or did not manage the build.
+A machine that is only busy is no reason to go to a fallback, also when its builds are what takes its memory: the build waits for it and shows its place. Fallbacks are for machines that are away, closed for new work, short of memory, or did not manage the build.
+
+A list without the server keeps the server free of builds. That holds also when none of its machines may build any more: then its builds fail and say so, and none moves to the server.
 
 ### Use it
 
@@ -403,6 +405,7 @@ Builds on nodes, in **Settings** under **Builders**, for the whole instance:
 | `build.nodes.wait` | 10 minutes | How long a build waits for a machine that is away or short of memory |
 | `build.nodes.reconnect_timeout` | 1 minute | How long a build waits for its machine when the connection breaks |
 | `build.nodes.look_interval` | 5 seconds | How often builds that wait look for a free machine |
+| `build.nodes.base_images_max` | 20 | How many base images of one build Kild asks their registries about, to say when there is a newer one. For builds on a node and for the code of a fork |
 | `build.nodes.audit_refusals` | 20 | How many refused requests of a node go into the audit log in an hour. The rest is only counted in the server's log |
 | `build.list` | `default` | Which [build list](#build-lists) is used. Also for one workspace, project or environment |
 | `build.list.max` | 50 | How many lists the instance or one workspace may have |

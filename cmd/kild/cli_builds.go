@@ -76,10 +76,11 @@ func buildsPlace(cmd *cobra.Command) (*registryScope, error) {
 }
 
 // buildLists are the lists that can be used in a place. Without one: those of
-// every workspace too, as everybody who looks for a list wants to find it.
-func buildLists(r *registryScope) (*apiBuildLists, json.RawMessage, error) {
+// every workspace too, as everybody who looks for a list wants to find it. uses
+// has the server look through everything for who uses them.
+func buildLists(r *registryScope, uses bool) (*apiBuildLists, json.RawMessage, error) {
 	get := func(kind, id string) (*apiBuildLists, json.RawMessage, error) {
-		q := url.Values{"uses": {"true"}}
+		q := url.Values{"uses": {strconv.FormatBool(uses)}}
 		if kind != "instance" {
 			q.Set(kind+"Id", id)
 		}
@@ -116,7 +117,7 @@ func buildLists(r *registryScope) (*apiBuildLists, json.RawMessage, error) {
 }
 
 func findBuildList(r *registryScope, ref string) (*apiBuildList, *apiBuildLists, error) {
-	all, _, err := buildLists(r)
+	all, _, err := buildLists(r, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -162,7 +163,7 @@ that may build, with the server last. Which machines may build at all: kild node
 			if err != nil {
 				return err
 			}
-			all, raw, err := buildLists(r)
+			all, raw, err := buildLists(r, true)
 			if err != nil {
 				return err
 			}

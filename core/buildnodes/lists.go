@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -95,7 +96,7 @@ type Lists struct {
 	log   *slog.Logger
 	nodes Machines
 
-	writing sync.Mutex // before mu: what is in memory is from the last write
+	writing sync.Mutex // before mu, and held while the database is asked: what is in memory is from the last time
 
 	mu    sync.Mutex
 	known bool
@@ -142,25 +143,52 @@ func readLists(ctx context.Context, ops store.Ops) (all []BuildList, err error) 
 // ready has the lists in memory. Until that worked no build is given to a machine:
 // one that a list keeps free must not build because a database did not answer.
 func (s *Lists) ready(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.known {
+	known := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.known }
+	if known() {
 		return nil
 	}
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	if known() {
+		return nil
+	}
+	turn := map[string]string{}
 	all, err := readLists(ctx, s.st)
 	if err == nil {
 		err = records(ctx, s.st, turnKind, func(r *store.Record) error {
 			var node string
 			err := json.Unmarshal(r.Data, &node)
-			s.turn[r.ID] = node
+			turn[r.ID] = node
 			return err
 		})
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.err = err; err != nil {
-		return fmt.Errorf("read the build lists: %w", err)
+		return unread(err)
 	}
-	s.all, s.known = all, true
+	s.all, s.turn, s.known = all, turn, true
 	return nil
+}
+
+func unread(err error) error {
+	return &Problem{http.StatusServiceUnavailable, "build_lists_unread", "The build lists could not be read", "The database did not answer, so no build starts: it could be on a machine that a list keeps free. It goes on by itself once it does (kild doctor). It says: " + err.Error()}
+}
+
+// spare says whether a list keeps the server free of builds, or might: then a build
+// must not run there because no other machine is left.
+func (s *Lists) spare() bool {
+	if s == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), setLook.Get(s.cfg, config.Instance))
+	defer cancel()
+	if s.ready(ctx) != nil {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.all, func(l BuildList) bool { return !l.Everyone && !l.has(placement.Server) })
 }
 
 // All are the lists that count in a workspace, its own first and Default after
@@ -245,7 +273,7 @@ func (s *Lists) of(chain config.Chain, choice string) (BuildList, error) {
 	known, err := s.known, s.err
 	s.mu.Unlock()
 	if !known {
-		return BuildList{}, fmt.Errorf("the build lists could not be read: %w", cmp.Or(err, errors.New("they are still being read")))
+		return BuildList{}, unread(cmp.Or(err, errors.New("they are still being read")))
 	}
 	l, _, _ := Pick(s.cfg, s.in(workspaceOf(chain)), chain, choice)
 	return l, nil
@@ -267,11 +295,16 @@ func (s *Lists) had(list, node string) {
 }
 
 func (s *Lists) keep(list string) {
+	s.writing.Lock() // the newest turn is the last one that is written
+	defer s.writing.Unlock()
+	s.mu.Lock()
+	node, there := s.turn[list]
+	s.mu.Unlock()
+	if !there { // it was deleted meanwhile
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), setLook.Get(s.cfg, config.Instance))
 	defer cancel()
-	s.mu.Lock()
-	node := s.turn[list]
-	s.mu.Unlock()
 	raw, _ := json.Marshal(node)
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
 		return tx.PutRecord(ctx, &store.Record{Kind: turnKind, ID: list, Data: raw})
@@ -296,10 +329,14 @@ func (s *Lists) check(l, was *BuildList, others []BuildList) error {
 	}
 	n := 0
 	for _, o := range others {
-		if o.ID == l.ID || o.Scope != l.Scope || o.ScopeID != l.ScopeID {
+		here := o.Scope == l.Scope && o.ScopeID == l.ScopeID
+		if o.ID == l.ID || !here && o.ID != DefaultList { // two that are called Default are one too many also in a workspace
 			continue
 		}
-		if n++; strings.EqualFold(o.Name, l.Name) || o.ID == l.Name {
+		if here {
+			n++
+		}
+		if strings.EqualFold(o.Name, l.Name) || o.ID == strings.ToLower(l.Name) {
 			return &Problem{http.StatusConflict, "name_taken", "There is a build list with this name", o.Name + " is there already. Change that one, or use another name."}
 		}
 	}
@@ -328,6 +365,8 @@ func (s *Lists) check(l, was *BuildList, others []BuildList) error {
 				p, known = places[i], true
 			}
 			switch {
+			case !known && was.has(ref): // it was removed, and could not be taken out then
+				continue
 			case !known:
 				return invalid("There is no such machine", fmt.Sprintf("%q is not a machine of this Kild. kild nodes lists them, and the server itself is called server.", nodes.Clean(ref, 64)))
 			case seen[p.ID]:
@@ -360,15 +399,24 @@ func (s *Lists) Get(ctx context.Context, id string) (BuildList, error) {
 	return BuildList{}, errNoList
 }
 
-// Check says what is wrong with a list that somebody is still writing.
-func (s *Lists) Check(ctx context.Context, l *BuildList) error {
-	all, err := s.All(ctx, "*")
+// Check says what is wrong with a list that somebody is still writing, as far as one
+// sees it from a workspace: nothing here tells what another one has.
+func (s *Lists) Check(ctx context.Context, workspace string, l *BuildList) error {
+	all, err := s.All(ctx, workspace)
 	if err != nil {
 		return err
 	}
+	if l.Scope == string(config.ScopeWorkspace) {
+		l.ScopeID = workspace
+	}
 	was := BuildList{}
-	if i := slices.IndexFunc(all, func(o BuildList) bool { return o.ID == l.ID }); i >= 0 {
+	if l.ID != "" {
+		i := slices.IndexFunc(all, func(o BuildList) bool { return o.ID == l.ID })
+		if i < 0 {
+			return errNoList
+		}
 		was = all[i]
+		l.Scope, l.ScopeID = was.Scope, was.ScopeID
 	}
 	return s.check(l, &was, all)
 }
@@ -398,6 +446,9 @@ func (s *Lists) Save(ctx context.Context, l BuildList) (BuildList, error) {
 		}
 		l.ID = cmp.Or(l.ID, domain.NewID("list"))
 		l.Revision, l.UpdatedAt = l.Revision+1, time.Now().UTC()
+		if l.ID == DefaultList && was.Revision == 0 { // not 1 again: somebody may have it open from before it was reset
+			l.Revision = int(l.UpdatedAt.UnixMilli())
+		}
 		return &l, nil
 	})
 }
@@ -411,7 +462,7 @@ func builtinUnless(all []BuildList) []BuildList {
 
 // Remove deletes a list. Default becomes what it was at first.
 func (s *Lists) Remove(ctx context.Context, id string) error {
-	err := s.write(ctx, func(tx store.Tx, all []BuildList) error {
+	return s.write(ctx, func(tx store.Tx, all []BuildList) error {
 		i := slices.IndexFunc(all, func(l BuildList) bool { return l.ID == id })
 		if i < 0 && id == DefaultList { // it is as it was at first
 			return nil
@@ -427,12 +478,6 @@ func (s *Lists) Remove(ctx context.Context, id string) error {
 		}
 		return emitList(ctx, tx, &all[i])
 	})
-	if err == nil {
-		s.mu.Lock()
-		delete(s.turn, id)
-		s.mu.Unlock()
-	}
-	return err
 }
 
 // Forget takes a machine that was removed out of every list.
@@ -454,7 +499,7 @@ func (s *Lists) Forget(ctx context.Context, node string) error {
 }
 
 func (s *Lists) change(ctx context.Context, f func(all []BuildList) (*BuildList, error)) (out BuildList, err error) {
-	return out, s.write(ctx, func(tx store.Tx, all []BuildList) error {
+	err = s.write(ctx, func(tx store.Tx, all []BuildList) error {
 		l, err := f(all)
 		if err != nil {
 			return err
@@ -462,31 +507,38 @@ func (s *Lists) change(ctx context.Context, f func(all []BuildList) (*BuildList,
 		out = *l
 		return putList(ctx, tx, l)
 	})
+	return out, err
 }
 
 // write changes the records as they are in the database, and then what is in memory.
 func (s *Lists) write(ctx context.Context, f func(tx store.Tx, all []BuildList) error) error {
 	s.writing.Lock()
 	defer s.writing.Unlock()
-	var now []BuildList
-	err := s.st.Tx(ctx, func(tx store.Tx) error {
-		all, err := readLists(ctx, tx)
-		if err != nil {
+	var was, now []BuildList
+	read := false
+	err := s.st.Tx(ctx, func(tx store.Tx) (err error) {
+		if was, err = readLists(ctx, tx); err != nil {
 			return err
 		}
-		if err := f(tx, all); err != nil {
+		read = true
+		if err = f(tx, was); err != nil {
 			return err
 		}
 		now, err = readLists(ctx, tx)
 		return err
 	})
-	if err != nil {
-		return err
+	if err != nil { // what it had before: an answer of the database may have been lost the last time
+		now = was
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.all = now
-	return nil
+	if read {
+		s.all = now
+		maps.DeleteFunc(s.turn, func(id, _ string) bool {
+			return !slices.ContainsFunc(now, func(l BuildList) bool { return l.ID == id })
+		})
+	}
+	return err
 }
 
 func putList(ctx context.Context, tx store.Tx, l *BuildList) error {

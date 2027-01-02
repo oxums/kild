@@ -8,6 +8,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"runtime"
@@ -172,46 +173,43 @@ func (s *Server) buildListPlace(ctx context.Context, act authz.Action, l *buildn
 	return problem(http.StatusUnprocessableEntity, "invalid", "Not a place for a build list", "A build list belongs to the instance or to a workspace.")
 }
 
-// buildPlaces finds out which lists count: those of the project's or the named
-// workspace, and the instance's. It checks that the caller may see it.
-func (s *Server) buildPlaces(ctx context.Context, p *auth.Principal, projectID, workspaceID string) (workspace string, out []BuildListPlace, err error) {
-	if projectID != "" {
-		pr, err := s.Authz.Project(ctx, p, authz.Read, projectID)
-		if err != nil {
-			return "", nil, err
-		}
-		workspaceID = pr.WorkspaceID
+// buildPlaces finds out which lists count where q points: those of its workspace, and
+// the instance's. It checks that the caller may see that place, and completes q.
+func (s *Server) buildPlaces(ctx context.Context, p *auth.Principal, q *ChainQuery) (out []BuildListPlace, err error) {
+	var pr *domain.Project
+	switch { // the nearest decides, and whoever sees it sees the lists it can use
+	case q.EnvironmentID != "":
+		_, pr, err = s.Authz.Env(ctx, p, authz.Read, q.EnvironmentID)
+	case q.ProjectID != "":
+		pr, err = s.Authz.Project(ctx, p, authz.Read, q.ProjectID)
+	case q.WorkspaceID != "":
+		_, err = s.Authz.Workspace(ctx, p, authz.Read, q.WorkspaceID)
+	default:
+		err = s.Authz.Check(ctx, p, authz.Read, authz.Resource{Kind: authz.KindInstance})
 	}
-	if workspaceID != "" {
-		w, err := s.st.GetWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if pr != nil {
+		q.ProjectID, q.WorkspaceID = pr.ID, pr.WorkspaceID
+	}
+	if q.WorkspaceID != "" {
+		w, err := s.st.GetWorkspace(ctx, q.WorkspaceID)
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
-		r := authz.Resource{Kind: authz.KindWorkspace, ID: w.ID, WorkspaceID: w.ID}
-		if projectID == "" {
-			if err := s.Authz.Check(ctx, p, authz.Read, r); err != nil {
-				return "", nil, err
-			}
-		}
-		manage, err := s.Authz.Can(ctx, p, authz.Manage, r)
+		manage, err := s.Authz.Can(ctx, p, authz.Manage, authz.Resource{Kind: authz.KindWorkspace, ID: w.ID, WorkspaceID: w.ID})
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		out = append(out, BuildListPlace{Scope: string(config.ScopeWorkspace), ScopeID: w.ID, Name: w.Name, Manage: manage})
 	}
 	manage, err := s.Authz.Can(ctx, p, authz.Manage, authz.Resource{Kind: authz.KindInstance})
-	return workspaceID, append(out, BuildListPlace{Scope: string(config.ScopeInstance), Name: "This Kild", Manage: manage}), err
+	return append(out, BuildListPlace{Scope: string(config.ScopeInstance), Name: "This Kild", Manage: manage}), err
 }
 
 func (s *Server) buildLists(ctx context.Context, p *auth.Principal, q ChainQuery, uses bool) (*BuildListsView, error) {
-	if q.EnvironmentID != "" { // whose project decides
-		r, err := s.Authz.Scope(ctx, config.Ref{Scope: config.ScopeEnvironment, ID: q.EnvironmentID})
-		if err != nil {
-			return nil, err
-		}
-		q.ProjectID = r.ProjectID
-	}
-	workspace, places, err := s.buildPlaces(ctx, p, q.ProjectID, q.WorkspaceID)
+	places, err := s.buildPlaces(ctx, p, &q)
 	if err != nil {
 		return nil, err
 	}
@@ -220,12 +218,12 @@ func (s *Server) buildLists(ctx context.Context, p *auth.Principal, q ChainQuery
 	if lists == nil {
 		return out, nil
 	}
-	all, err := lists.All(ctx, workspace)
+	all, err := lists.All(ctx, q.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
 	chain := config.Chain{{Scope: config.ScopeInstance}}
-	for _, ref := range []config.Ref{{Scope: config.ScopeWorkspace, ID: workspace}, {Scope: config.ScopeProject, ID: q.ProjectID}, {Scope: config.ScopeEnvironment, ID: q.EnvironmentID}} {
+	for _, ref := range []config.Ref{{Scope: config.ScopeWorkspace, ID: q.WorkspaceID}, {Scope: config.ScopeProject, ID: q.ProjectID}, {Scope: config.ScopeEnvironment, ID: q.EnvironmentID}} {
 		if ref.ID != "" {
 			chain = append(chain, ref)
 		}
@@ -280,26 +278,40 @@ func listWarning(l *buildnodes.BuildList, machines []BuildMachineOption) string 
 	return "No machine of this list may build any more, so every build by it fails. Add one that may"
 }
 
-// seesProjects says which projects, or workspaces, the caller sees.
+// seesProjects says which projects, or workspaces, the caller sees. Every member may
+// read what they are a member of, so nobody is asked about one project at a time.
 func (s *Server) seesProjects(ctx context.Context, p *auth.Principal) (func(project, workspace string) bool, error) {
-	if p.Token == nil && s.isAdmin(ctx, p) {
+	projects, workspaces := map[string]bool{}, map[string]bool{}
+	see := func(project, workspace string) bool { return projects[project] || workspaces[workspace] }
+	if !authz.CredentialMay(p, authz.Read, authz.KindProject) { // nor does a token for one project: it is told how many there are
+		return see, nil
+	}
+	if p.IsAdmin() {
 		return func(string, string) bool { return true }, nil
 	}
-	projects, workspaces := map[string]bool{}, map[string]bool{}
 	for page := (store.Page{Limit: 500}); ; {
 		list, err := s.st.ListProjects(ctx, store.ProjectFilter{UserID: p.User.ID}, page)
 		if err != nil {
 			return nil, err
 		}
 		for _, pr := range list.Items {
-			if ok, err := s.Authz.Can(ctx, p, authz.Read, authz.ProjectResource(pr)); err != nil {
-				return nil, err
-			} else if ok {
-				projects[pr.ID], workspaces[pr.WorkspaceID] = true, true
-			}
+			projects[pr.ID] = true
 		}
 		if list.Next == "" {
-			return func(project, workspace string) bool { return projects[project] || workspaces[workspace] }, nil
+			break
+		}
+		page.After = list.Next
+	}
+	for page := (store.Page{Limit: 500}); ; {
+		list, err := s.st.ListWorkspaces(ctx, store.WorkspaceFilter{UserID: p.User.ID}, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range list.Items {
+			workspaces[w.ID] = true
+		}
+		if list.Next == "" {
+			return see, nil
 		}
 		page.After = list.Next
 	}
@@ -396,7 +408,9 @@ func (s *Server) buildListUses(ctx context.Context) (map[string][]BuildListUse, 
 			if o.Key != buildnodes.SetList.Key {
 				continue
 			}
-			if l, ok := buildnodes.Find(lists(wsOf[o.Ref]), strings.Trim(string(o.Value), `"`)); ok {
+			var ref string
+			_ = json.Unmarshal(o.Value, &ref) // "" is no list
+			if l, ok := buildnodes.Find(lists(wsOf[o.Ref]), ref); ok {
 				out[l.ID] = append(out[l.ID], uses[o.Ref])
 			}
 		}
@@ -616,9 +630,13 @@ func (s *Server) registerBuildLists() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			all, err := s.builders.Lists().All(ctx, "") // a workspace's list with the name that the instance set is another one
+			if err != nil {
+				return nil, s.fail(err)
+			}
 			at := config.Ref{Scope: config.ScopeInstance}
 			ofAll := s.cfg.Resolve(buildnodes.SetList.Key, config.Instance)
-			inst, _ := buildnodes.Find([]buildnodes.BuildList{l}, fmt.Sprint(ofAll.Value))
+			inst, _ := buildnodes.Find(all, fmt.Sprint(ofAll.Value))
 			uses := by[l.ID]
 			isDefault := inst.ID == l.ID
 			if !in.Confirm && (len(uses) > 0 || isDefault) && l.Revision > 0 {
@@ -646,7 +664,7 @@ func (s *Server) registerBuildLists() {
 					if err := s.cfg.Reset(u.ref, buildnodes.SetList.Key); err != nil {
 						return nil, s.fail(err)
 					}
-					s.publishSetting(ctx, u.ref, buildnodes.SetList.Key)
+					s.settingSaved(ctx, u.ref, buildnodes.SetList.Key, "setting.reset")
 				}
 			}
 			if err := s.builders.Lists().Remove(ctx, l.ID); err != nil {
@@ -679,7 +697,7 @@ func (s *Server) registerBuildLists() {
 				b.WorkspaceID = cmp.Or(b.WorkspaceID, l.ScopeID)
 			}
 			if err = none(); err == nil && b.ServiceID == "" {
-				_, _, err = s.buildPlaces(ctx, p, "", b.WorkspaceID)
+				_, err = s.buildPlaces(ctx, p, &ChainQuery{WorkspaceID: b.WorkspaceID})
 			}
 			f := deploy.BuildFor{Workspace: b.WorkspaceID, Draft: &l}
 			project := ""
@@ -691,7 +709,7 @@ func (s *Server) registerBuildLists() {
 				}
 			}
 			if err == nil {
-				err = s.builders.Lists().Check(ctx, &l)
+				err = s.builders.Lists().Check(ctx, f.Workspace, &l)
 			}
 			if err != nil {
 				return nil, s.fail(err)

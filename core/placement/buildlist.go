@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/dustin/go-humanize"
 	"github.com/dustin/go-humanize/english"
@@ -37,6 +36,11 @@ type BuildList struct {
 
 func (l *BuildList) strategy() string { return cmp.Or(l.Strategy, BuildSpare) }
 
+// Made says that it is more than the list everybody starts with.
+func (l *BuildList) Made() bool {
+	return l.Some || len(l.Fallbacks) > 0 || l.strategy() != BuildSpare
+}
+
 func (l *BuildList) inPool(id string) bool {
 	return !slices.Contains(l.Fallbacks, id) && (!l.Some || slices.Contains(l.Pool, id))
 }
@@ -61,22 +65,24 @@ func (l *BuildList) stages(fits []*BuildMachine) (out [][]*BuildMachine) {
 	return out
 }
 
-// pick is the machine of a group that builds next. One that has other builds gives
-// way only to one that is as fast: a build waits rather than being emulated.
-func (r *BuildRequest) pick(of []*BuildMachine) *BuildMachine {
-	best := r.first(of)
-	if busy(best) {
-		var idle []*BuildMachine
-		for _, m := range of {
-			if !busy(m) && (m.Arch == r.Arch || best.Arch != r.Arch) {
-				idle = append(idle, m)
-			}
-		}
-		if len(idle) > 0 && r.List.strategy() != BuildSpare { // that one has its classes
-			best = r.first(idle)
+// pick is the machine of a group that builds next, and those it was picked from. One
+// that has as many builds as it may gives way only to one that is as fast: a build
+// waits rather than being emulated. passed is the one that gave way, nil when none did.
+func (r *BuildRequest) pick(of []*BuildMachine) (best *BuildMachine, from []*BuildMachine, passed *BuildMachine) {
+	best = r.first(of)
+	if !busy(best) || r.List.strategy() == BuildSpare { // that one has its classes
+		return best, of, nil
+	}
+	var idle []*BuildMachine
+	for _, m := range of {
+		if !busy(m) && (m.Arch == r.Arch || best.Arch != r.Arch) {
+			idle = append(idle, m)
 		}
 	}
-	return best
+	if len(idle) == 0 {
+		return best, of, nil
+	}
+	return r.first(idle), idle, best
 }
 
 func (r *BuildRequest) first(of []*BuildMachine) *BuildMachine {
@@ -117,9 +123,13 @@ func (r *BuildRequest) turns(of []*BuildMachine) []string {
 }
 
 // room is what is free on a machine: in real amounts, shared with the builds it
-// has, as one that was just picked has taken nothing yet.
+// has, as one that was just picked has taken nothing yet. A build that waits for one
+// that is busy comes after another, so being busy alone makes no machine worse.
 func (m *BuildMachine) room() (memory, cpu float64) {
 	n := float64(1 + m.Running)
+	if busy(m) {
+		n = float64(m.AtOnce)
+	}
 	return max(0, float64(m.MemoryFree)) / n, max(0, m.CPUFree) / n
 }
 
@@ -153,14 +163,17 @@ func (r *BuildRequest) score(m *BuildMachine, most [2]float64) float64 {
 	return (l.Resources*m.free(most) + l.Cache*m.Warm + l.Processor*right) / all
 }
 
-// chosen is why best was picked from its group, for the two strategies that weigh and for turns.
-func (r *BuildRequest) chosen(best *BuildMachine, of []*BuildMachine) string {
-	name := best.start()
+// chosen is why best was picked, for the two strategies that weigh and for turns.
+func (r *BuildRequest) chosen(best *BuildMachine, of []*BuildMachine, passed *BuildMachine) string {
+	name, before := best.start(), ""
+	if passed != nil {
+		before = passed.start() + " would be next, but has as many builds as it may. "
+	}
 	if r.List.strategy() == BuildTurns {
-		if best.ID == Server {
-			name = "the server"
-		}
-		return "It is the turn of " + name + "."
+		return before + "It is the turn of " + best.named() + "."
+	}
+	if passed != nil {
+		before, name = before+"Of the others, ", best.named()
 	}
 	var has []string
 	if most := mostFree(of); best.free(most) >= slices.MaxFunc(of, func(a, b *BuildMachine) int { return cmp.Compare(a.free(most), b.free(most)) }).free(most) {
@@ -175,24 +188,22 @@ func (r *BuildRequest) chosen(best *BuildMachine, of []*BuildMachine) string {
 		}
 	}
 	if len(has) == 0 {
-		return name + " is the best of its pool, all together."
+		return before + name + " is the best, all together."
 	}
-	return name + " has " + english.WordSeries(has, "and") + "."
+	return before + name + " has " + english.WordSeries(has, "and") + "."
 }
 
 // behind is why m was not picked from the group of best.
 func (r *BuildRequest) behind(m, best *BuildMachine, of []*BuildMachine) string {
-	most := mostFree(of)
+	most, auto := mostFree(of), r.List.strategy() == BuildAuto
 	switch {
 	case busy(m) && !busy(best):
 		return "It has " + builds(m.Running) + " already, as many as it may"
 	case r.List.strategy() == BuildTurns:
 		return "It is not its turn"
-	case r.List.strategy() == BuildRoom:
-		return "Less of its memory and processor is free"
-	case m.Arch != r.Arch && best.Arch == r.Arch:
+	case m.Arch != r.Arch && best.Arch == r.Arch && (auto || m.free(most) >= best.free(most)):
 		return "It would build emulated, several times slower"
-	case r.List.Cache > 0 && m.Warm < best.Warm:
+	case auto && r.List.Cache > 0 && m.Warm < best.Warm:
 		return "Its build cache of this service is older, or there is none"
 	case m.free(most) < best.free(most):
 		return "Less of its memory and processor is free"
@@ -203,29 +214,4 @@ func (r *BuildRequest) behind(m, best *BuildMachine, of []*BuildMachine) string 
 // fallback words the place of a machine behind the pool.
 func (l *BuildList) fallback(id string) string {
 	return fmt.Sprintf("It is the %s fallback, for when no machine before it can build", humanize.Ordinal(1+slices.Index(l.Fallbacks, id)))
-}
-
-// Names of machines that a list has and nobody knows any more.
-func (l *BuildList) Gone(known func(id string) bool) (ids []string) {
-	for _, id := range slices.Concat(l.Pool, l.Fallbacks) {
-		if !known(id) {
-			ids = append(ids, id)
-		}
-	}
-	return ids
-}
-
-// StrategyTitle is what people call a strategy.
-func StrategyTitle(s string) string {
-	switch s {
-	case BuildAuto:
-		return "Auto"
-	case BuildRoom:
-		return "More resources available"
-	case BuildTurns:
-		return "Round robin"
-	case BuildSpare, "":
-		return "Spare the server"
-	}
-	return strings.ReplaceAll(s, "_", " ")
 }

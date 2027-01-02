@@ -27,6 +27,7 @@ export function DropdownMenu({
         <AnimatePresence>
           {open && (
             <MenuPopup
+              key={open.id}
               anchor={open.anchor}
               entries={typeof entries === "function" ? (open.entries ?? []) : entries}
               keyboard={open.keyboard}

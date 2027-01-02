@@ -805,6 +805,8 @@ function ReasonBubble({
 // ---------------------------------------------------------------- trigger wiring (used by ./dropdown.tsx)
 
 export interface TriggerOpen {
+  /** Each opening is a menu of its own: one that still fades out has run its choice and takes no keys. */
+  id: number;
   keyboard: boolean;
   last: boolean;
   anchor: Anchor;
@@ -822,7 +824,7 @@ export function useMenuTrigger(trigger: ReactElement, side: Side, align: Align, 
   const triggerRef = useRef<HTMLElement | null>(null);
   const show = (keyboard: boolean, last = false) => {
     const r = triggerRef.current?.getBoundingClientRect();
-    if (r) setOpen({ keyboard, last, entries: get?.(), anchor: { kind: "rect", rect: r, side, align, gap: 4 } });
+    if (r) setOpen({ id: ++seq, keyboard, last, entries: get?.(), anchor: { kind: "rect", rect: r, side, align, gap: 4 } });
   };
   const close = () => {
     setOpen(null);

@@ -8,11 +8,17 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/nodes/nodetest"
 	"github.com/lu2000luk/kild/core/store"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 )
 
 // Switch (D438): a service goes to the server its public port opens on, and the port follows it.
@@ -316,7 +322,7 @@ func TestSwitchKeepsTheOldWay(t *testing.T) {
 // and one whose environment is deleted leaves nothing that Kild looks after for ever.
 func TestSwitchOfWhatIsGone(t *testing.T) {
 	h, owner, n := viaHarness(t, withAgent)
-	owner.joins(n, "berlin", berlinAddress)
+	berlin := owner.joins(n, "berlin", berlinAddress)
 	for k, v := range map[string]any{"placement.server_region": "eu", "deploy.fake.task_runtime": 60_000} { // a deployment takes its time
 		if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, k, v, ""); err != nil {
 			t.Fatal(k, err)
@@ -332,6 +338,17 @@ func TestSwitchOfWhatIsGone(t *testing.T) {
 	}
 	id := leaves(p.Environment.ID, map[string]any{"preDeployCommand": "bun run migrate", "placement": map[string]any{"regions": map[string]any{"eu": 2}}})
 	owner.takes("berlin")
+	starts := func(m *nodetest.Machine) { // from now on, for longer than this test
+		t.Helper()
+		eventually(t, "the command runs there", func() bool {
+			c, ok := m.Conn("container")
+			if !ok {
+				return false
+			}
+			l, err := containerv1connect.NewContainerServiceClient(c.HTTPClient, c.BaseURL).List(t.Context(), connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{deploy.LabelTask: "predeploy"}}))
+			return err == nil && len(l.Msg.Workloads) == 1 && l.Msg.Workloads[0].State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING
+		})
+	}
 
 	owner.ok("PATCH", "/v1/environments/"+p.Environment.ID, map[string]any{"protected": true, "protection": map[string]any{"roles": []string{"editor"}, "requireApproval": true}}, nil)
 	editor, _ := h.member(owner, p, "editor@example.com", domain.ProjectEditor)
@@ -342,7 +359,8 @@ func TestSwitchOfWhatIsGone(t *testing.T) {
 	if cfg, _ := owner.settings(p.Environment.ID, id); cfg["replicas"] != float64(2) {
 		t.Errorf("its region counted two, and on berlin it has %v", cfg["replicas"])
 	}
-	owner.ok("DELETE", "/v1/nodes/berlin?confirm=berlin", nil, nil)
+	starts(berlin)
+	owner.ok("DELETE", "/v1/nodes/berlin?confirm=berlin&work=leave", nil, nil) // else it waits for the command (placement.remove_wait)
 	sw := owner.switched(id)
 	if sw.State != "failed" {
 		t.Fatalf("%+v", sw)
@@ -352,9 +370,10 @@ func TestSwitchOfWhatIsGone(t *testing.T) {
 		t.Errorf("where it runs: %v, %v replicas", cfg["placement"], cfg["replicas"])
 	}
 
-	owner.joins(n, "rome", romeAddress)
+	rome := owner.joins(n, "rome", romeAddress)
 	owner.takes("rome")
 	owner.ok("POST", switchURL(id, "?confirm=true"), map[string]any{"to": "rome"}, nil)
+	starts(rome)
 	owner.ok("DELETE", "/v1/environments/"+p.Environment.ID+"?confirm=production", nil, nil)
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if _, err := h.st.GetRecord(t.Context(), "port.switch", id); errors.Is(err, store.ErrNotFound) {

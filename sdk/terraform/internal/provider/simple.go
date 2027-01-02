@@ -1178,7 +1178,7 @@ func buildListDef() *def {
 		}
 		return b
 	}
-	return &def{name: "build_list", about: "A build list: which machines build, how the next one is picked, and who builds when none of them can. Needs a token with the scope `manage`, and for a list of everybody one of an instance admin.", imports: "its name or id (`list_…`), and for one of a workspace `ws_…/fast`",
+	return &def{name: "build_list", about: "A build list: which machines build, how the next one is picked, and who builds when none of them can. Needs a token with the scope `manage`, and for a list of everybody one of an instance admin.", imports: "fast, list_… or ws_…/fast",
 		sample: `resource "kild_build_list" "fast" {
   name      = "Fast"
   pool      = ["forge", "ampere-1"]
@@ -1187,11 +1187,13 @@ func buildListDef() *def {
 }
 
 resource "kild_service" "web" {
-  # ...
-  config = { buildList = kild_build_list.fast.id }
+  environment = kild_project.shop.environment_id
+  key         = "web"
+  repo        = "acme/shop"
+  build_list  = kild_build_list.fast.id
 }`,
 		attrs: map[string]schema.Attribute{
-			"id":        computed("Its id, for `buildList` in the `config` of a service."),
+			"id":        computed("Its id, for the `build_list` of a service."),
 			"name":      text(true, "Its name."),
 			"workspace": text(false, "The id of the workspace it is for. Default: everybody on this Kild. Another workspace makes a new list.", anew),
 			"pool":      schema.ListAttribute{Optional: true, ElementType: types.StringType, MarkdownDescription: "The machines that share the builds, by name or id. `server` is the one Kild runs on. With `round_robin` in the order of their turns. Default: every machine that may build, also those that join later."},

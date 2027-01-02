@@ -406,6 +406,7 @@ func (e *Engine) Redeploy(ctx context.Context, tx store.Tx, d *domain.Deployment
 	}
 	snap.Image = firstOf(d.ImageDigest, snap.Image)
 	snap.Title, snap.Error, snap.Trigger, snap.SameAs, snap.Deleted = title, "", TriggerPlacement, d.ID, nil
+	snap.BuildOn, snap.ClearCache = nil, false // they were for that one build
 	return e.insert(ctx, tx, d.EnvironmentID, d.ResourceID, domain.NewID(domain.PrefixDeployment), d.Revision, &snap, "", d.ImageDigest)
 }
 

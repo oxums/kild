@@ -597,6 +597,7 @@ func (e *Engine) Rollback(ctx context.Context, tx store.Tx, target *domain.Deplo
 		return nil, err
 	}
 	snap.Title, snap.Error, snap.Trigger, snap.Deleted = title, "", TriggerRollback, nil
+	snap.BuildOn, snap.ClearCache = nil, false // they were for that one build
 	return e.insert(ctx, tx, target.EnvironmentID, target.ResourceID, domain.NewID(domain.PrefixDeployment), target.Revision, &snap, target.ID, "")
 }
 

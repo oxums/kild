@@ -13,7 +13,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/oxums/kild/core/audit"
 	"github.com/oxums/kild/core/auth"
 	"github.com/oxums/kild/core/authz"
 	"github.com/oxums/kild/core/deploy"
@@ -48,7 +47,7 @@ type BuildElsewhere struct {
 const onlyServices = "It is for services only"
 
 func (s *Server) buildElsewhere(ctx context.Context, p *auth.Principal, id string) (*BuildElsewhere, error) {
-	e, pr, rev, _, err := s.resource(ctx, p, authz.Deploy, id)
+	e, pr, rev, r, err := s.resource(ctx, p, authz.Deploy, id)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +60,10 @@ func (s *Server) buildElsewhere(ctx context.Context, p *auth.Principal, id strin
 		return nil, err
 	}
 	out := &BuildElsewhere{Offered: s.builders.Offers(), NoBuild: n.NoBuild, Architecture: n.Architecture, ListName: n.List.Name, Machines: []BuildElsewhereMachine{}}
-	if n.NoBuild != "" {
+	if out.NoBuild == "" { // a function whose files are used as they are
+		out.NoBuild, _ = s.deploy.NoCacheRefusal(r)
+	}
+	if out.NoBuild != "" {
 		return out, nil
 	}
 	if out.Node = n.Node; n.Busy {
@@ -71,12 +73,13 @@ func (s *Server) buildElsewhere(ctx context.Context, p *auth.Principal, id strin
 	times := deploy.BuildTimes(pr.ID, id, n.Architecture)
 	for _, o := range s.buildMachines() {
 		m := BuildElsewhereMachine{BuildMachineOption: o, Emulated: o.Architecture != n.Architecture, MemoryFree: -1, MemoryTotal: -1}
+		see := o.Builds || admin // what services take on a machine that builds nothing is not for everybody
 		if o.ID == placement.Server {
-			if u := s.serverNode().Usage; u != nil {
+			if u := s.serverNode().Usage; see && u != nil {
 				m.MemoryFree, m.MemoryTotal = int64(u.MemoryAvailable), int64(u.MemoryTotal) //nolint:gosec // UsageOf keeps them below
 				m.CPUFree, m.CPUCores = max(0, u.CPUCores-u.Load), u.CPUCores
 			}
-		} else if i := slices.IndexFunc(places, func(x nodes.BuildPlace) bool { return x.ID == o.ID }); i >= 0 {
+		} else if i := slices.IndexFunc(places, func(x nodes.BuildPlace) bool { return x.ID == o.ID }); see && i >= 0 {
 			x := places[i]
 			m.MemoryFree, m.MemoryTotal, m.CPUFree, m.CPUCores = x.MemoryFree, x.MemoryTotal, x.CPUFree, x.CPUCores
 		}
@@ -135,11 +138,7 @@ func (s *Server) buildOn(ctx context.Context, p *auth.Principal, pr *domain.Proj
 		}
 		return nil, problem(http.StatusConflict, "cannot_build", m.Name+" cannot build this", strings.TrimRight(m.Reason, ". ")+". Pick another machine.")
 	}
-	on := &deploy.BuildOn{Node: m.ID, Anyway: m.Asks}
-	if !m.Asks {
-		return on, nil
-	}
-	if !confirmed {
+	if m.Asks && !confirmed {
 		runs, name := "", "The server"
 		if m.ID != placement.Server { // what the server runs is most of Kild, and who asks knows that
 			name = m.Name
@@ -156,8 +155,7 @@ func (s *Server) buildOn(ctx context.Context, p *auth.Principal, pr *domain.Proj
 		return nil, problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required",
 			say+". It also sees the source code and the build secrets of this service. It builds this once, and its build cache is deleted afterwards. Repeat the request with ?confirm=true.")
 	}
-	s.auditQuiet(ctx, audit.Entry{Action: "build.services_machine", TargetKind: "node", TargetID: m.ID, TargetName: m.Name, WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, Meta: map[string]any{"serviceId": id}})
-	return on, nil
+	return &deploy.BuildOn{Node: m.ID, Anyway: m.Asks}, nil
 }
 
 func (s *Server) registerBuildElsewhere() {

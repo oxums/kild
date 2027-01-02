@@ -112,9 +112,16 @@ export const focusShows = never("focusShows", (w, last) => {
   const row = list && list.querySelector("[aria-selected=true]");
   const colours = (x: Element) => [x, x.firstElementChild].map((y) => y && w.getComputedStyle(y).backgroundColor).join(); // some lists mark the row with a layer in it
   const marks = list && (row ? drawn(row) || colours(row) !== colours(list.querySelector("[role=option]:not([aria-selected=true])") ?? list) : !list.querySelector("[role=option]"));
-  if (!marks && !near.some(drawn)) say(w, "focusShows", `nothing shows that ${nameOf(el)} has the focus`);
-  // What fades in gets its time. An unseen field (a colour, a radio) is drawn by what lies around it.
-  else if (r.width > 2 && el.tagName !== "INPUT") w.setTimeout(() => w.document.activeElement === el && !visible(el) && say(w, "focusShows", `the focus is on ${nameOf(el)}, which nobody sees`), 400);
+  const tell = () => {
+    if (!marks && !near.some(drawn)) say(w, "focusShows", `nothing shows that ${nameOf(el)} has the focus`);
+    // An unseen field (a colour, a radio) is drawn by what lies around it.
+    else if (r.width > 2 && el.tagName !== "INPUT" && !visible(el)) say(w, "focusShows", `the focus is on ${nameOf(el)}, which nobody sees`);
+  };
+  // What fades in, a ring too, gets its time: in frames, since a busy browser draws few of them.
+  let frames = 30;
+  const later = () => w.document.activeElement === el && (frames-- ? w.requestAnimationFrame(later) : tell());
+  if (marks || near.some(drawn) || near.some((x) => x?.getAnimations().length)) later();
+  else tell();
 });
 
 /** Text stands out from what is behind it, in every theme. 3:1 is the least anybody calls readable (WCAG 1.4.3 for large text). */
@@ -301,11 +308,12 @@ const again = check("sameViewAgain", quiet, async (_d, w, pick) => {
   return null;
 });
 const judge = check("judge", (_d, w) => !!w.sessionStorage.getItem(KEY), async (d, w, pick) => {
+  const from = w.performance.now();
   const was = JSON.parse(w.sessionStorage.getItem(KEY)!);
   w.sessionStorage.removeItem(KEY);
   for (let i = 0; i < 40 && differs(was, view(w)); i++) await sleep(100);
   const diff = differs(was, view(w));
-  if (diff) say(w, "sameViewAgain", `after a reload of ${was.address}: ${diff}`);
+  if (diff && seen(w).still < from) say(w, "sameViewAgain", `after a reload of ${was.address}: ${diff}`);
   void d;
   return null;
 });

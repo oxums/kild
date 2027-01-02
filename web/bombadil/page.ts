@@ -77,9 +77,11 @@ export function seen(w: Win): Seen {
 
   // A page that holds its place while things load above it scrolls in the same frame. Chrome counts the layout before that,
   // which was never painted: then the element is not where the entry says it went. Nor is one that a spring still moves.
-  const isAt = (el: Element, y: number) => {
-    let top = el.getBoundingClientRect().top;
-    for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(w.getComputedStyle(p).overflowY)) top = Math.max(top, p.getBoundingClientRect().top);
+  const isAt = (n: Node, y: number) => {
+    const text = d.createRange(); // it has a place of its own in its element
+    text.selectNode(n);
+    let top = (n.nodeType === 1 ? (n as Element) : text).getBoundingClientRect().top;
+    for (let p = n.parentElement; p; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(w.getComputedStyle(p).overflowY)) top = Math.max(top, p.getBoundingClientRect().top);
     return Math.abs(Math.max(top, 0) - y) <= 4;
   };
 
@@ -90,7 +92,7 @@ export function seen(w: Win): Seen {
       // A section around the view that grew above it stays where it is for everybody: what is seen of it begins at the same place.
       const stays = (x: any) => x.currentRect.x === x.previousRect.x && x.currentRect.y === x.previousRect.y;
       const of = (x: any): Element => (x.node.nodeType === 1 ? x.node : x.node.parentElement);
-      const moved = e.sources.filter((x: any) => x.node?.isConnected && x.currentRect.width && x.previousRect.width && !stays(x) && isAt(of(x), x.currentRect.y) && !wasUnseen(of(x), e.startTime)).map((x: any) => {
+      const moved = e.sources.filter((x: any) => x.node?.isConnected && x.currentRect.width && x.previousRect.width && !stays(x) && isAt(x.node, x.currentRect.y) && !wasUnseen(of(x), e.startTime)).map((x: any) => {
         const el = of(x);
         return `${nameOf(el)} jumps by ${Math.round(x.currentRect.x - x.previousRect.x)}, ${Math.round(x.currentRect.y - x.previousRect.y)}`;
       });
@@ -112,9 +114,9 @@ export function seen(w: Win): Seen {
   // What an input causes comes late on a busy computer: the time in which nothing could run is not counted.
   let ran = w.performance.now();
   w.setInterval(() => {
-    const gap = w.performance.now() - ran;
-    if (gap > 200 && ran - s.ours < CAUSED) s.ours += gap;
-    ran += gap;
+    const now = w.performance.now(), gap = now - ran;
+    if (gap > 200 && ran - s.ours < CAUSED) s.ours = Math.min(now, s.ours + gap - 50); // never later than now, and a computer that is always busy gets to the end too
+    ran = now;
   }, 50);
   d.addEventListener("focusin", (e) => !(e.target as Element).closest(`[data-modal], ${MENU}`) && (s.focus = e.target as Element));
   d.addEventListener("focusout", (e) => !e.relatedTarget && !d.querySelector(`[data-modal], ${MENU}`) && (s.focus = null));

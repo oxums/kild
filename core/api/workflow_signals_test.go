@@ -285,7 +285,11 @@ func TestForeignSpanHidesNone(t *testing.T) {
 	})
 	r = runTrace{}
 	f.owner.ok("GET", trace, nil, &r)
-	if n, _ := r.named("client", "try 1"); n != 1 || len(r.Spans) != was {
+	foreign := false
+	for _, s := range r.Spans {
+		foreign = foreign || s.Name == "theirs"
+	}
+	if n, _ := r.named("client", "try 1"); n != 1 || len(r.Spans) < was || foreign { // more: the run went on meanwhile
 		t.Errorf("the trace had %d spans and has %d, %d of them the request: %+v", was, len(r.Spans), n, r.Spans)
 	}
 }

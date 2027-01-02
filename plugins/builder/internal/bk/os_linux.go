@@ -3,10 +3,12 @@
 package bk
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -78,8 +80,18 @@ func daemonAlive(pid int) bool {
 	return err == nil && strings.Contains(string(b), "buildkitd")
 }
 
-// processAlive reports whether pid runs (an in-flight build marker can outlive its process).
-func processAlive(pid int) bool { return pid > 0 && syscall.Kill(pid, 0) == nil }
+// processStart is when pid began, in ticks since the machine did, and whether it
+// runs (an in-flight build marker can outlive its process).
+func processStart(pid int) (began string, runs bool) {
+	if pid <= 0 || syscall.Kill(pid, 0) != nil {
+		return "", false
+	}
+	raw, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if f := strings.Fields(string(raw[bytes.LastIndexByte(raw, ')')+1:])); len(f) > 19 { // proc(5): the name can have spaces, and this is field 22
+		began = f[19]
+	}
+	return began, true
+}
 
 // stopDaemon stops buildkitd: SIGTERM, then SIGKILL after 15 s.
 func stopDaemon(pid int) error {

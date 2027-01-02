@@ -71,7 +71,7 @@ var inflightSeq atomic.Int64
 func inflight(work string, build *layers.Build) func() {
 	dir := filepath.Join(work, "inflight")
 	_ = os.MkdirAll(dir, 0o750)
-	p := filepath.Join(dir, strconv.Itoa(os.Getpid())+"-"+strconv.FormatInt(inflightSeq.Add(1), 10))
+	p := filepath.Join(dir, markOf(os.Getpid())+strconv.FormatInt(inflightSeq.Add(1), 10))
 	var body []byte
 	if build != nil {
 		body, _ = json.Marshal(build)
@@ -82,6 +82,14 @@ func inflight(work string, build *layers.Build) func() {
 	return func() { _ = os.Remove(p) }
 }
 
+// markOf begins the names of a process's marks. Its id alone is not enough: on a
+// build machine, and in a container, ids begin anew, so the builder after one that
+// was killed has the same id and would take the killed build for one of its own.
+func markOf(pid int) string {
+	began, _ := processStart(pid)
+	return strconv.Itoa(pid) + "-" + began + "-"
+}
+
 // marks are the files of inflight whose process runs, or has ended: update
 // takes those in, and removes them.
 func marks(work string, runs bool) (out []string) {
@@ -89,7 +97,8 @@ func marks(work string, runs bool) (out []string) {
 	es, _ := os.ReadDir(dir)
 	for _, e := range es {
 		pid, _ := strconv.Atoi(strings.SplitN(e.Name(), "-", 2)[0])
-		if (pid == os.Getpid() || processAlive(pid)) == runs {
+		_, alive := processStart(pid)
+		if (alive && strings.HasPrefix(e.Name(), markOf(pid))) == runs {
 			out = append(out, filepath.Join(dir, e.Name()))
 		}
 	}

@@ -96,7 +96,7 @@ func fakeBuildctl(t *testing.T, dir string) Tools {
 		t.Skip("a shell script stands for buildctl")
 	}
 	tools := Tools{Buildctl: filepath.Join(dir, "buildctl"), State: dir}
-	if err := os.WriteFile(tools.Buildctl, []byte("#!/bin/sh\ncd '"+dir+"' || exit 1\n[ \"$3\" = du ] && { [ -e starts ] && mv starts inflight/"+strconv.Itoa(os.Getpid())+"-900; exec cat list; }\necho \"$@\" >>pruned\n"), 0o700); err != nil { //nolint:gosec // it is run
+	if err := os.WriteFile(tools.Buildctl, []byte("#!/bin/sh\ncd '"+dir+"' || exit 1\n[ \"$3\" = du ] && { [ -e starts ] && mv starts inflight/"+markOf(os.Getpid())+"900; exec cat list; }\necho \"$@\" >>pruned\n"), 0o700); err != nil { //nolint:gosec // it is run
 		t.Fatal(err)
 	}
 	return tools
@@ -198,7 +198,7 @@ func TestClearWaitsForOtherBuilds(t *testing.T) {
 		t.Fatalf("deleted under a running build: %s", got)
 	}
 	end(built("4", "p/e/b", 60, "found"))
-	if err := os.Remove(filepath.Join(dir, "inflight", strconv.Itoa(os.Getpid())+"-900")); err != nil {
+	if err := os.Remove(filepath.Join(dir, "inflight", markOf(os.Getpid())+"900")); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -217,6 +217,15 @@ func TestUseThatWasLost(t *testing.T) {
 	b := &Builder{Env: &sdk.Env{Logger: slog.New(slog.DiscardHandler)}, Conf: func() *Config { return &Config{LayerServices: 50} }}
 	from := time.Now().Add(-time.Minute)
 	at := func(s int) time.Time { return from.Add(time.Duration(s) * time.Second) }
+	killed := func(mark string) func(*testing.T, string, Tools, layers.Build) {
+		return func(t *testing.T, dir string, _ Tools, run layers.Build) {
+			inflight(dir, &layers.Build{ID: run.ID, Owner: run.Owner, Start: run.Start})
+			m := marks(dir, true)
+			if len(m) != 1 || os.Rename(m[0], filepath.Join(filepath.Dir(m[0]), mark)) != nil {
+				t.Fatal(m)
+			}
+		}
+	}
 	for name, lose := range map[string]func(*testing.T, string, Tools, layers.Build){
 		"BuildKit did not answer": func(t *testing.T, dir string, tools Tools, run layers.Build) {
 			if err := os.Remove(filepath.Join(dir, "list")); err != nil {
@@ -226,13 +235,10 @@ func TestUseThatWasLost(t *testing.T) {
 				t.Fatal("it answered")
 			}
 		},
-		"Kild ended during the build": func(t *testing.T, dir string, _ Tools, run layers.Build) {
-			inflight(dir, &layers.Build{ID: run.ID, Owner: run.Owner, Start: run.Start})
-			mark := marks(dir, true)
-			if len(mark) != 1 || os.Rename(mark[0], filepath.Join(filepath.Dir(mark[0]), "999999999-1")) != nil {
-				t.Fatal(mark)
-			}
-		},
+		"Kild ended during the build": killed("999999999-1-1"),
+		// Process ids begin anew with each builder of a build machine. A mark that stays
+		// would also keep every later build from clearing, as one seems to go on.
+		"its builder was killed, and the next one has its id": killed(strconv.Itoa(os.Getpid()) + "-1-1"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

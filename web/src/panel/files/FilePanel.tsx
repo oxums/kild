@@ -171,7 +171,7 @@ export function FilePanel({ envId, fileId, onClose }: { envId: string; fileId: s
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
     <section ref={inOrder} aria-label={`${file.name} file panel`} className="h-full" onKeyDown={onKeyDown}>
-      <DropArea label={`Drop to replace ${file.name}`} onFiles={(fs) => void upload(fs[0]!)} className="flex h-full flex-col gap-5 overflow-y-auto pt-4 pb-6">
+      <DropArea label={`Drop to replace ${file.name}`} onFiles={(fs) => void upload(fs[0]!)} className="-mx-1 flex h-full flex-col gap-5 overflow-y-auto px-1 pt-4 pb-6">
         <header className="flex items-center gap-3" onContextMenu={menu}>
           <span className="grid size-11 shrink-0 place-items-center rounded-md bg-surface-2 text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
             <FileIcon file={file} size={22} />

@@ -155,7 +155,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
-    <section aria-label={`${volume.name} volume panel`} ref={inOrder} className="flex h-full flex-col gap-5 overflow-y-auto pt-4 pb-6" onKeyDown={onKeyDown}>
+    <section aria-label={`${volume.name} volume panel`} ref={inOrder} className="-mx-1 flex h-full flex-col gap-5 overflow-y-auto px-1 pt-4 pb-6" onKeyDown={onKeyDown}>
       <header className="flex items-center gap-3" onContextMenu={menu}>
         <span className="grid size-11 shrink-0 place-items-center rounded-md bg-surface-2 text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
           <HardDrive size={22} strokeWidth={1.75} />

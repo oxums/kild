@@ -29,7 +29,7 @@ import { useContextMenu } from "@/ui/context-menu";
 import { DropdownMenu } from "@/ui/dropdown";
 import { EmptyState } from "@/ui/empty-state";
 import { inOrder } from "@/ui/in-order";
-import { Skeleton } from "@/ui/skeleton";
+import { Hold, Skeleton } from "@/ui/skeleton";
 import { SwapLabel } from "@/ui/swap-label";
 import { IconTabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
@@ -56,7 +56,7 @@ const tabs = [
 const alias: Record<string, Tab> = { shell: "console", variables: "snapshots", files: "backups" };
 
 export function VMPanel({ envId, vmId, tab, onTabChange, onClose }: { envId: string; vmId: string; tab: string; onTabChange(tab: string): void; onClose(): void }) {
-  const { r, v, m } = useMachine(envId, vmId);
+  const { r, q, v, m } = useMachine(envId, vmId);
   const loading = useQuery(envQuery(envId)).isPending;
   const current: Tab = tabs.find((t) => t.value === (alias[tab] ?? tab))?.value ?? "console";
   const reduce = useReduce();
@@ -105,32 +105,39 @@ export function VMPanel({ envId, vmId, tab, onTabChange, onClose }: { envId: str
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
     <section ref={inOrder} aria-label={`${r.name} machine panel`} className="flex h-full flex-col gap-3 pt-4" onKeyDown={onKeyDown}>
       <Header envId={envId} r={r} tab={current} onTabChange={onTabChange} />
-      <Reveal show={failed}>
-        <Banner
-          icon={TriangleAlert}
-          tone="danger"
-          title={m.state === "crashed" ? "It crashed." : "The last deployment failed."}
-          body={r.status?.message || "The log of the deployment says why."}
-          actions={
-            <button type="button" className="k-ring rounded-[3px] text-accent underline-offset-2 hover:underline" onClick={() => runAction("service.deployments", { targets: [vmId], envId })}>
-              Open deployments
-            </button>
-          }
-        />
-      </Reveal>
-      <Reveal show={!failed && !!trouble}>
-        <Banner icon={TriangleAlert} tone="warning" title="Needs a look." body={trouble ?? ""} />
-      </Reveal>
-      <Reveal show={ci?.status === "error"}>
-        <Banner
-          icon={CloudAlert}
-          tone="warning"
-          title="Cloud-init failed."
-          body="The machine runs, but a step of its first start did not work: a package or a command may be missing. Finish it on the console, or fix the text and add the machine again."
-          errors={ci?.errors ?? []}
-          log={ci?.log}
-        />
-      </Reveal>
+      {/* What is wrong with the machine comes before the tab, so that it pushes nothing down. */}
+      {q.isLoading ? (
+        <Hold />
+      ) : (
+        <>
+          <Reveal show={failed}>
+            <Banner
+              icon={TriangleAlert}
+              tone="danger"
+              title={m.state === "crashed" ? "It crashed." : "The last deployment failed."}
+              body={r.status?.message || "The log of the deployment says why."}
+              actions={
+                <button type="button" className="k-ring rounded-[3px] text-accent underline-offset-2 hover:underline" onClick={() => runAction("service.deployments", { targets: [vmId], envId })}>
+                  Open deployments
+                </button>
+              }
+            />
+          </Reveal>
+          <Reveal show={!failed && !!trouble}>
+            <Banner icon={TriangleAlert} tone="warning" title="Needs a look." body={trouble ?? ""} />
+          </Reveal>
+          <Reveal show={ci?.status === "error"}>
+            <Banner
+              icon={CloudAlert}
+              tone="warning"
+              title="Cloud-init failed."
+              body="The machine runs, but a step of its first start did not work: a package or a command may be missing. Finish it on the console, or fix the text and add the machine again."
+              errors={ci?.errors ?? []}
+              log={ci?.log}
+            />
+          </Reveal>
+        </>
+      )}
       <div className="relative min-h-0 flex-1">
         <AnimatePresence initial={false}>
           <motion.div

@@ -88,7 +88,8 @@ export const secret = check(
   "typeSecret",
   (d) => !!d.querySelector("input[type=password]"),
   async (d, w, pick) => {
-    const f = [...d.querySelectorAll<HTMLInputElement>("input[type=password]")].find(visible);
+    const top = overlays(d).filter((o) => o.matches(MODAL)).at(-1) ?? d; // behind the palette nobody types into a field
+    const f = [...top.querySelectorAll<HTMLInputElement>("input[type=password]")].find(visible);
     if (f && !f.value) type(w, f, CANARY);
     return null;
   },

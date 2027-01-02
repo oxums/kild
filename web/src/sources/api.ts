@@ -20,8 +20,8 @@ export interface SourcesApi {
   all(projectId: string): Promise<SourceRepos>;
   /** Some branches of a repository; q finds the others. */
   branches(q: { projectId: string; instanceId: string; repository: string; q?: string }): Promise<SourceBranches>;
-  /** Admins: the form to post to GitHub to create the app (under `org` if given), with the chosen addresses. */
-  manifest(org?: string, addrs?: Addresses): Promise<GitHubManifest>;
+  /** Admins: the form to post to GitHub to create the app (under `org` if given; `isPublic`: every account can install it), with the chosen addresses. */
+  manifest(org?: string, addrs?: Addresses, isPublic?: boolean): Promise<GitHubManifest>;
   /** Admins: the URLs a new app would get for these addresses, and the addresses to choose from. */
   urls(addrs?: Addresses): Promise<GitHubURLs>;
   /** Admins: an existing app's URLs on GitHub against the configured (or given) addresses. */
@@ -79,7 +79,7 @@ const live: SourcesApi = {
   },
   all: async (projectId) => (await sdk.listSourceRepositories({ ...o, query: { projectId } })).data,
   branches: async ({ instanceId, ...query }) => (await sdk.listSourceBranches({ ...o, path: { instance: instanceId }, query })).data,
-  manifest: (org, a) => call(`/v1/sources/github/manifest${qs({ org, callbackUrl: a?.callbackUrl, webhookUrl: a?.webhookUrl })}`),
+  manifest: (org, a, isPublic) => call(`/v1/sources/github/manifest${qs({ org, public: isPublic ? "true" : undefined, callbackUrl: a?.callbackUrl, webhookUrl: a?.webhookUrl })}`),
   urls: (a) => call(`/v1/sources/github/urls${qs({ callbackUrl: a?.callbackUrl, webhookUrl: a?.webhookUrl })}`),
   appUrls: (id, a) => call(`/v1/sources/github/${encodeURIComponent(id)}/urls${qs({ callbackUrl: a?.callbackUrl, webhookUrl: a?.webhookUrl })}`),
   updateAppUrls: (id, a) => call(`/v1/sources/github/${encodeURIComponent(id)}/urls`, { method: "POST", json: { callbackUrl: a?.callbackUrl || undefined, webhookUrl: a?.webhookUrl || undefined } }),

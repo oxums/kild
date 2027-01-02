@@ -1,13 +1,10 @@
 // Small pieces shared by Settings → GitHub, the setup wizard and the repo picker.
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, Info } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { Info } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
-import { useSpring } from "@/lib/motion";
 import { useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
-import { Input } from "@/ui/input";
 import { connectGitHub, disconnectGitHub } from "./actions";
 import { openCreateApp } from "./AppUrls";
 import type { GitHubAccount } from "./types";
@@ -54,56 +51,15 @@ export function Avatar({ src, login, org, size }: { src?: string; login: string;
   );
 }
 
-/**
- * Opens Create GitHub App (the addresses GitHub gets, then the manifest post). "Under an organization…"
- * reveals a field for the org's login (GitHub's /organizations/<org>/settings/apps/new); empty means your account.
- */
+/** Opens Create GitHub App: who can install it, the addresses GitHub gets, then the manifest post. */
 export function CreateAppButton({ size = "sm", disabled }: { size?: "xs" | "sm" | "md"; disabled?: string }) {
-  const spring = useSpring("snappy");
-  const [org, setOrg] = useState<string | null>(null);
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Button variant="primary" size={size} disabled={!!disabled} onClick={() => openCreateApp(org ?? undefined)}>
-          <GitHubMark size={size === "md" ? 15 : 13} />
-          {org?.trim() ? `Create GitHub App for ${org.trim()}` : "Create GitHub App"}
-        </Button>
-        <button
-          type="button"
-          aria-expanded={org !== null}
-          onClick={() => setOrg((o) => (o === null ? "" : null))}
-          className="inline-flex items-center gap-1 text-xs text-fg-subtle transition-colors duration-150 hover:text-fg"
-        >
-          Under an organization
-          <ChevronDown size={12} aria-hidden className={cn("transition-transform duration-200 ease-out", org !== null && "rotate-180")} />
-        </button>
-      </div>
+    <div className="flex flex-col items-start gap-1.5">
+      <Button variant="primary" size={size} disabled={!!disabled} onClick={openCreateApp}>
+        <GitHubMark size={size === "md" ? 15 : 13} />
+        Create GitHub App
+      </Button>
       {disabled && <p className="text-2xs text-fg-subtle">{disabled}</p>}
-      <AnimatePresence initial={false}>
-        {org !== null && (
-          <motion.div key="org" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
-            <div className="flex max-w-80 flex-col gap-1 pt-0.5">
-              <Input
-                aria-label="Organization login"
-                mono
-                spellCheck={false}
-                autoComplete="off"
-                value={org}
-                placeholder="acme"
-                onChange={(e) => setOrg(e.target.value.replace(/\s/g, ""))}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter") return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  openCreateApp(org);
-                }}
-                className="h-7"
-              />
-              <span className="text-2xs text-fg-subtle">You need to own the organization, or be one of its GitHub App managers.</span>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

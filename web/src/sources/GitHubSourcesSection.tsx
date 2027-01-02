@@ -99,7 +99,7 @@ function NoApp({ s }: { s: GitHubSources }) {
           <ol className="flex flex-col gap-1 text-xs text-fg-muted">
             {[
               "Create GitHub App: Kild fills in its name, permissions and addresses, and GitHub asks you to confirm.",
-              "GitHub then asks where to install it: pick your account or an organization, and which repositories.",
+              "GitHub then asks which repositories it may use, on your account or the organization you chose.",
               "Add a service › GitHub repository: those repositories are listed there to pick from.",
             ].map((t, i) => (
               <li key={i} className="flex gap-2">

@@ -22,10 +22,10 @@ import { checkAccessAgain, refreshGitHub, sk } from "./queries";
 import type { Addresses, GitHubApp, GitHubRepoList, GitHubSources } from "./types";
 
 /** Posts GitHub's app-manifest form in this tab, with the chosen addresses (Create GitHub App dialog, AppUrls.tsx). The server's callback stores the app, then sends the admin on to install it. */
-export async function createGitHubApp(org?: string, addrs?: Addresses) {
+export async function createGitHubApp(org?: string, addrs?: Addresses, isPublic?: boolean) {
   let m;
   try {
-    m = await sources.manifest(org?.trim() || undefined, addrs);
+    m = await sources.manifest(org?.trim() || undefined, addrs, isPublic);
   } catch (err) {
     toast({ tone: "danger", title: "Couldn't start creating the GitHub App", description: errorText(err) });
     return;
@@ -54,9 +54,10 @@ const open = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
 /**
  * Opens the app's install page in a new tab (another account, an organization, or more
  * repositories). When this window regains focus the list is read again past the cache,
- * and a toast says what changed.
+ * and a toast says what changed. Nothing did: most likely the App is private, and GitHub offers a private
+ * App only to its owner (docs.github.com: "Making a GitHub App public or private"), so the toast leads to the switch.
  */
-export function addRepositories(app: Pick<GitHubApp, "installUrl" | "problem">, projectId?: string) {
+export function addRepositories(app: Pick<GitHubApp, "installUrl" | "problem" | "settingsUrl" | "owner" | "installations">, projectId?: string) {
   // An app the server couldn't read has no install link: window.open("") would show about:blank.
   if (!/^https?:\/\//.test(app.installUrl)) {
     toast({
@@ -70,11 +71,19 @@ export function addRepositories(app: Pick<GitHubApp, "installUrl" | "problem">, 
   }
   open(app.installUrl);
   const before = repoTotal();
+  const accounts = app.installations.length;
   const back = () => {
     window.removeEventListener("focus", back);
     void refreshGitHub(projectId)
-      .then(() => {
+      .then((s) => {
         const n = repoTotal() - before;
+        const now = s.apps.find((a) => a.installUrl === app.installUrl)?.installations.length ?? accounts;
+        if (n === 0 && now === accounts && accounts > 0)
+          toast({
+            title: "No new repositories yet",
+            description: `Did GitHub only offer ${app.owner || "one account"}? The App is private. Choose "Make public" under Advanced, then try again.`,
+            action: { label: "Open Advanced", onClick: () => open(`${app.settingsUrl}/advanced`) },
+          });
         if (n > 0) toast({ tone: "success", title: `${n} new ${n === 1 ? "repository" : "repositories"} from GitHub` });
       })
       .catch(() => {});

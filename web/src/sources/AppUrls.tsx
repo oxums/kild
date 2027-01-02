@@ -24,6 +24,7 @@ import { useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Input } from "@/ui/input";
+import { Segmented } from "@/ui/segmented";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
@@ -32,7 +33,7 @@ import { sources } from "./api";
 import { addressReach, sameAddress, withBrowser } from "./logic";
 import type { AddressChoice, Addresses, GitHubApp, GitHubHookView, GitHubURLs } from "./types";
 
-type Req = { id: number; kind: "create"; org?: string } | { id: number; kind: "update"; app: GitHubApp };
+type Req = { id: number; kind: "create" } | { id: number; kind: "update"; app: GitHubApp };
 
 let current: Req | null = null;
 let seq = 0;
@@ -42,9 +43,9 @@ const set = (r: Req | null) => {
   listeners.forEach((f) => f());
 };
 
-/** Opens Create GitHub App (under `org` when given). */
-export function openCreateApp(org?: string) {
-  set({ id: ++seq, kind: "create", org: org?.trim() || undefined });
+/** Opens Create GitHub App. */
+export function openCreateApp() {
+  set({ id: ++seq, kind: "create" });
 }
 
 /** Opens Update URLs for an existing App. */
@@ -70,7 +71,7 @@ export function GitHubUrlsHost() {
   if (!shown) return null;
   const close = () => set(null);
   return shown.kind === "create" ? (
-    <CreateDialog key={shown.id} org={shown.org} open={r === shown} close={close} />
+    <CreateDialog key={shown.id} open={r === shown} close={close} />
   ) : (
     <UpdateDialog key={shown.id} app={shown.app} open={r === shown} close={close} />
   );
@@ -104,7 +105,17 @@ async function saveDefaults(a: Addresses, defaults: { callbackBase: string; webh
   await Promise.all(writes);
 }
 
-function CreateDialog({ org, open, close }: { org?: string; open: boolean; close(): void }) {
+// GitHub only lets the owner of a private App install it, so this is asked before the App exists.
+const WHO = {
+  me: "Your own GitHub account and its repositories.",
+  org: "The App belongs to this organization. You need to own it, or be one of its GitHub App managers.",
+  any: "For several accounts and organizations. Others can install it too and then show up in your list, but they get no access to your repositories.",
+} as const;
+
+function CreateDialog({ open, close }: { open: boolean; close(): void }) {
+  const [who, setWho] = useState<keyof typeof WHO>("me");
+  const [login, setLogin] = useState("");
+  const org = who === "org" ? login.trim() : undefined;
   const base = useQuery({ queryKey: ["sources", "github", "urls", "new"], queryFn: () => sources.urls(), retry: false });
   const f = useAddresses(base.data);
   const q = useQuery({ queryKey: ["sources", "github", "urls", "new", f.asked], queryFn: () => sources.urls(f.asked), enabled: !!base.data, retry: false, placeholderData: keepPreviousData });
@@ -120,15 +131,15 @@ function CreateDialog({ org, open, close }: { org?: string; open: boolean; close
       return;
     }
     close();
-    await createGitHubApp(org, f.asked);
+    await createGitHubApp(org, f.asked, who === "any");
   };
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => !o && close()}
       size="lg"
-      title={org ? `Create a GitHub App for ${org}` : "Create a GitHub App"}
-      description="Choose where GitHub sends people back and where it delivers pushes. GitHub then asks you to confirm the App's name."
+      title="Create a GitHub App"
+      description="Choose who can install it, where GitHub sends people back and where it delivers pushes. GitHub then asks you to confirm the App's name."
       footer={
         <>
           {changed && (
@@ -140,12 +151,40 @@ function CreateDialog({ org, open, close }: { org?: string; open: boolean; close
           <Button size="sm" variant="ghost" onClick={close}>
             Cancel
           </Button>
-          <Button size="sm" variant="primary" iconRight={ArrowRight} disabled={!urls || !!q.error} onClick={go}>
+          <Button size="sm" variant="primary" iconRight={ArrowRight} disabled={!urls || !!q.error || org === ""} onClick={go}>
             Continue on GitHub
           </Button>
         </>
       }
     >
+      <div className="mb-4 flex flex-col gap-1.5">
+        <h3 className="text-xs font-medium text-fg">Install it on</h3>
+        <div className="flex items-center gap-3">
+          <Segmented
+            size="sm"
+            aria-label="Who can install the App"
+            value={who}
+            onChange={setWho}
+            items={[
+              { value: "me", label: "My account" },
+              { value: "org", label: "An organization" },
+              { value: "any", label: "Any account" },
+            ]}
+          />
+          <Input
+            aria-label="Organization login"
+            mono
+            spellCheck={false}
+            autoComplete="off"
+            value={login}
+            placeholder="acme"
+            disabled={who !== "org"}
+            onChange={(e) => setLogin(e.target.value.replace(/\s/g, ""))}
+            className={cn("h-7 max-w-52 transition-opacity duration-150", who !== "org" && "invisible opacity-0")}
+          />
+        </div>
+        <p className="min-h-8 text-xs text-pretty text-fg-subtle">{WHO[who]}</p>
+      </div>
       <AddressFields f={f} urls={urls} loadError={base.error} />
       <Problem error={q.error} />
       {urls && (

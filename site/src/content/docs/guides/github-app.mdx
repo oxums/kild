@@ -28,7 +28,10 @@ Serving Kild through a tunnel ([Serve Kild through a tunnel](/guides/serve-kild-
 
 ## Create the App
 
-1. **Settings › GitHub › Create GitHub App** (or the command palette: *Create GitHub App…*). Under an organization: open **Under an organization** first and type its login.
+1. **Settings › GitHub › Create GitHub App** (or the command palette: *Create GitHub App…*), then choose where it can be installed:
+   - **My account**: only your own account.
+   - **An organization**: type its login. The App then belongs to the organization, so you need to own it or be one of its GitHub App managers.
+   - **Any account**: your account and as many organizations as you like.
 2. Pick the **Callback address** and **Webhook address**. Each field suggests the addresses Kild knows: `build.public_url`, `server.public_url`, Kild's tunnel names (with who can reach them), and this browser's address. Type another one if you need to.
 3. Check the URLs listed under **GitHub will be given**. Each has a copy button.
 4. Turn on **Remember them** to save your choice as `build.callback_url` and `build.webhook_url`.
@@ -36,7 +39,19 @@ Serving Kild through a tunnel ([Serve Kild through a tunnel](/guides/serve-kild-
 
 When the callback address isn't the one in your browser, GitHub returns there. If you aren't signed in to Kild at that address, Kild sends the step on to the address you started from, where you are signed in, so the App is still stored.
 
-The same through the API: `GET /v1/sources/github/urls?callbackUrl=…&webhookUrl=…` shows the URLs, and `GET /v1/sources/github/manifest` takes the same two parameters.
+The same through the API: `GET /v1/sources/github/urls?callbackUrl=…&webhookUrl=…` shows the URLs, and `GET /v1/sources/github/manifest` takes the same two parameters, plus `org` and `public`.
+
+## Install it on an organization
+
+GitHub lets only the owner of a **private** App install it. An App created under your own account therefore doesn't offer your organizations. Either open it up:
+
+1. **Settings › GitHub › Manage on GitHub**, then **Advanced**.
+2. Under *Danger zone*, choose **Make public**.
+3. Back in Kild, **Install on another account**, and pick the organization. If you don't own it, GitHub sends its owners a request to approve.
+
+Or remove the App from Kild and create it again with **An organization**.
+
+Public means that others can install the App too. Their repositories then show up in Kild's list, but they get no access to yours, to Kild or to the App's keys. The *Organization permissions* in the App's settings can all stay at **No access**: Kild only uses repository permissions.
 
 ## Update an existing App's URLs
 

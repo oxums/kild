@@ -33,6 +33,7 @@ type talk struct {
 	id    string
 	asked chan *aiv1.StreamRequest
 	lets  chan error // nil: it answers; else it fails with this
+	open  atomic.Int64 // requests the model has not ended
 
 	mu    sync.Mutex
 	shown []ai.LoopEvent // live
@@ -84,9 +85,9 @@ func newTalkOf(t *testing.T, box *played, turns ...aifake.Turn) *talk {
 			k.mu.Unlock()
 		}
 	}
-	var calls atomic.Int64
 	hook := func(w http.ResponseWriter, r *http.Request) bool {
-		call := calls.Add(1)
+		k.open.Add(1)
+		defer k.open.Add(-1)
 		body, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(strings.NewReader(string(body)))
 		req := &aiv1.StreamRequest{}
@@ -96,10 +97,6 @@ func newTalkOf(t *testing.T, box *played, turns ...aifake.Turn) *talk {
 		k.asked <- req
 		select {
 		case err := <-k.lets:
-			if calls.Load() != call { // this one was stopped, and the server has not noticed yet: it is for the one after it
-				k.lets <- err
-				return false
-			}
 			if err != nil {
 				_ = connect.NewErrorWriter().Write(w, r, err)
 			}
@@ -243,6 +240,9 @@ func TestChatNow(t *testing.T) {
 	k.send("and this", false)
 	k.send("", true)
 	k.hears("and this")
+	for k.open.Load() > 1 { // the ones that were stopped would take the answer
+		time.Sleep(time.Millisecond)
+	}
 	k.lets <- nil
 	want := "note Stopped., user later, user no, this, note Stopped., user and this, text One."
 	if r := k.rests(StateIdle); chat(r.Events) != want || r.Events[0].Code != CodeStopped {

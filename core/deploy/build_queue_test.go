@@ -30,12 +30,15 @@ type oneByOne struct {
 	built []string
 	ends  int // how many more may end
 	life  int // which start of the builder this is
+	open  int // how many listen
 }
 
 func (q *oneByOne) Build(ctx context.Context, r *connect.Request[builderv1.BuildRequest], s *connect.ServerStream[builderv1.BuildResponse]) error {
 	id, said := r.Msg.BuildId, 0
 	q.mu.Lock()
 	life := q.life
+	q.open++
+	defer func() { q.mu.Lock(); q.open--; q.mu.Unlock() }()
 	if !slices.Contains(q.queue, id) {
 		q.queue = append(q.queue, id)
 	}
@@ -149,6 +152,7 @@ func TestBuildsWaitWithoutAWorker(t *testing.T) {
 	w.eventually("the cancelled one left the queue", q.has(a, c))
 
 	w.kill()
+	w.eventually("the builder knows that nobody listens", func() bool { q.mu.Lock(); defer q.mu.Unlock(); return q.open == 0 }) // or the end of a build goes to the server that is gone
 	if !q.has(a, c)() {
 		t.Fatal("a stop of the server changed the queue")
 	}

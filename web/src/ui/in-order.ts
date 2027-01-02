@@ -34,7 +34,7 @@ export function inOrder(el: HTMLElement | null, from?: () => Element | null | un
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const look = (added?: Element[]) => {
-    if (added && !waiting.size && !added.some(has)) return;
+    if (added && !waiting.size && (!added.length || !el.querySelector(HOLD))) return;
     const later = new Set<Element>();
     const fresh = (e: Element) => !added || added.some((a) => a.contains(e)) || [...waiting].some((w) => w.contains(e)); // nobody has seen it yet
     const add = (e: Element, shown: boolean) => {
@@ -78,13 +78,19 @@ export function inOrder(el: HTMLElement | null, from?: () => Element | null | un
   };
 
   look();
+  let clicked = -Infinity;
+  const click = () => (clicked = performance.now());
+  el.addEventListener("click", click, true);
   const seen = new MutationObserver((list) => {
     const gone = new Set(list.flatMap((m) => [...m.removedNodes])); // a row that only moved is not new
-    look(list.flatMap((m) => [...m.addedNodes].filter((n) => n instanceof Element).filter((n) => !gone.has(n))));
+    const added = list.flatMap((m) => [...m.addedNodes].filter((n) => n instanceof Element).filter((n) => !gone.has(n)));
+    // What a click opens is there at once, whatever loads above it. 500 ms is what browsers count as an answer to it (LayoutShift.hadRecentInput).
+    look(performance.now() - clicked < 500 && !added.some(has) ? [] : added);
   });
   seen.observe(el, { childList: true, subtree: true });
   return () => {
     seen.disconnect();
+    el.removeEventListener("click", click, true);
     clearTimeout(timer);
     for (const e of waiting) e.removeAttribute(WAITS);
   };

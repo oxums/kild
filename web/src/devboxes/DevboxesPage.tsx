@@ -117,7 +117,7 @@ function DevboxesPage(p: {
           <span className="truncate text-[13px] text-fg-subtle">{project?.name ?? " "}</span>
         </div>
         <div className="flex flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
-          {limits && <Quotas items={all} me={me.id} limits={limits} />}
+          {limits ? <Quotas items={all} me={me.id} limits={limits} /> : list.isPending && <Skeleton fixed className="h-5 w-[280px] rounded-sm" /> /* its width decides whether the header has one row or two */}
           <Segmented
             size="sm"
             aria-label="Whose dev boxes"

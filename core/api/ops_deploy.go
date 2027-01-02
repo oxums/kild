@@ -255,7 +255,7 @@ func (s *Server) registerDeploy() {
 				return nil, problem(http.StatusConflict, "restarting", "Already restarting", "This service is restarting now.")
 			}
 			s.logs.append(in.ID, d.ID, "system", "Restart requested by "+p.User.Name)
-			return nil, s.fail(s.st.Tx(ctx, func(tx store.Tx) error {
+			err = s.st.Tx(ctx, func(tx store.Tx) error {
 				if err := s.deploy.Restart(ctx, tx, d); err != nil {
 					return err
 				}
@@ -264,7 +264,11 @@ func (s *Server) registerDeploy() {
 					return err
 				}
 				return tx.Emit(st)
-			}))
+			})
+			if err != nil {
+				s.deploy.NotRestarted(in.ID)
+			}
+			return nil, s.fail(err)
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "rollback-deployment", Method: http.MethodPost, Path: "/v1/deployments/{id}/rollback", Tags: tags,

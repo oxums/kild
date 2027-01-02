@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -290,6 +289,8 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 			if len(res.Msg.Workloads) == 0 && d.State != domain.DeployPaused { // removed while they started. After a pause none comes back, and how they ended may go unseen
 				if cur, err := e.st.GetDeployment(ctx, d.ID); err == nil && cur.State == domain.DeployPaused {
 					return domain.DeployPaused, "The service was paused before it ran again", nil
+				} else if err == nil && d.State == domain.DeployActive && cur.State != domain.DeployActive {
+					return cur.State, "Another deployment took over before it ran again", nil
 				}
 			}
 			var pulls []*containerv1.ImagePull
@@ -657,21 +658,8 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 			err = afterStopError{err}
 		}
 	}()
-	// The backend sends SIGKILL after the grace period; wait a little past it.
-	deadline := time.Now().Add(grace + 4*e.poll(snap))
-	for len(ws) > 0 && time.Now().Before(deadline) {
-		running := 0
-		for _, w := range ws {
-			if !stopped(w) {
-				running++
-			}
-		}
-		if running == 0 || !sleep(ctx, e.poll(snap)) {
-			break
-		}
-		if ws, err = list(); err != nil {
-			return err
-		}
+	if ws, err = e.awaitEnd(ctx, snap, grace, ws, list); err != nil {
+		return err
 	}
 	e.readLogs(ctx, cid, ws...)
 	for _, w := range ws {
@@ -693,6 +681,19 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 		e.sleep.dropFrozen(d.ID)
 	}
 	return e.forgetPlaces(ctx, d.ID, func(wid string) bool { return kept[wid] || e.keepsCards(d, snap) })
+}
+
+// awaitEnd waits for ws, which were told to stop, to end, and returns how they
+// are then. The backend kills them after the grace period; it waits a little past it.
+func (e *Engine) awaitEnd(ctx context.Context, snap *Snapshot, grace time.Duration, ws []*containerv1.Workload, list func() ([]*containerv1.Workload, error)) ([]*containerv1.Workload, error) {
+	deadline := time.Now().Add(grace + 4*e.poll(snap))
+	for slices.ContainsFunc(ws, func(w *containerv1.Workload) bool { return !stopped(w) }) && time.Now().Before(deadline) && sleep(ctx, e.poll(snap)) {
+		var err error
+		if ws, err = list(); err != nil {
+			return nil, err
+		}
+	}
+	return ws, nil
 }
 
 // afterStopError is what went wrong in stopWorkloads after a stop was accepted: all of it has ended or is about to, or a part of it.
@@ -748,8 +749,13 @@ func (e *Engine) cleanup(ctx context.Context, d *domain.Deployment, snap *Snapsh
 
 // ---- restart ----
 
+// setRestartAtOnce is for restarts somebody asked for; a replica that failed is restarted by itself.
+var setRestartAtOnce = config.NewInt("deploy.restart.at_once", 1,
+	config.Desc("Restart replicas at once", "How many replicas of a service restart at the same time when somebody restarts it. The others answer meanwhile. As many as it has: all at once, which is faster and has a gap."),
+	config.Range(1, 1000), scoped)
+
 // restartJob gives a running deployment fresh processes: each replica is
-// deleted and applied again from its spec, then must become healthy.
+// stopped and applied again from its spec, then must become healthy.
 func (e *Engine) restartJob(ctx context.Context, job *domain.Job) error {
 	a, err := parseArgs(job)
 	if err != nil {
@@ -763,8 +769,11 @@ func (e *Engine) restartJob(ctx context.Context, job *domain.Job) error {
 	if err != nil {
 		return err
 	}
+	e.markRestarting(d.ResourceID, 1)
+	e.askedRestart(d.ResourceID, false)
 	defer func() {
 		e.markRestarting(d.ResourceID, -1)
+		e.askedRestart(d.ResourceID, false) // loadRestarts may have been slower than this job
 		ctx := context.WithoutCancel(ctx)
 		if cur, err := e.st.GetDeployment(ctx, d.ID); err == nil {
 			d = cur // with what its app said meanwhile (listen.go)
@@ -782,7 +791,7 @@ func (e *Engine) restartJob(ctx context.Context, job *domain.Job) error {
 		return nil
 	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Restart requested: stopping (SIGTERM)"))
-	if err := e.restartReplicas(ctx, d, &snap, nil); err != nil {
+	if err := e.restartReplicas(ctx, d, &snap); err != nil {
 		return err
 	}
 	if cur, err := e.st.GetDeployment(ctx, d.ID); err == nil && cur.State != domain.DeployActive {
@@ -794,80 +803,222 @@ func (e *Engine) restartJob(ctx context.Context, job *domain.Job) error {
 	})
 }
 
-// restartReplicas deletes and re-applies replicas (all, or those in only)
-// and waits until they are ready again.
-func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap *Snapshot, only map[string]bool) error {
+// answering is a container backend without the workloads that did not answer
+// when a restart began. A machine that is lost later is seen: its replica is
+// given another one (place_lost.go) once the restart does not wait for it.
+type answering struct {
+	containerv1connect.ContainerServiceClient
+	silent map[string]bool // workload ids
+	hung   map[string]bool // left out of this restart (renew)
+}
+
+func (a answering) List(ctx context.Context, r *connect.Request[containerv1.ListRequest]) (*connect.Response[containerv1.ListResponse], error) {
+	res, err := a.ContainerServiceClient.List(ctx, r)
+	if err == nil {
+		res.Msg.Workloads = slices.DeleteFunc(res.Msg.Workloads, func(w *containerv1.Workload) bool { return a.hung[w.WorkloadId] || a.silent[w.WorkloadId] && Silent(w) })
+	}
+	return res, err
+}
+
+// replicasThere are a deployment's replicas as their backend has them, by workload id.
+func replicasThere(ctx context.Context, c containerv1connect.ContainerServiceClient, depID string) (map[string]*containerv1.Workload, error) {
+	res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: depID}}))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*containerv1.Workload{}
+	for _, w := range res.Msg.Workloads {
+		if w.Spec.GetLabels()[LabelCron] == "" {
+			out[w.WorkloadId] = w
+		}
+	}
+	return out, nil
+}
+
+// restartReplicas gives a deployment's replicas new processes and waits until
+// they are ready. Those that are not ready go first, since nobody misses them.
+// Then deploy.restart.at_once of the others at a time, each out of the routes
+// before it is told to stop and ready again before the next one goes, so that a
+// service with several replicas answers all the time. If one does not come
+// back, the ones that are left run on.
+func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
+	cfg := specOf(snap.Resource).Config
+	if cfg.CronSchedule != "" || isolate(snap) {
+		return nil // no process that stays
+	}
 	c, err := e.comps.Container(snap.Bindings[KindContainer])
 	if err != nil {
 		return err
 	}
-	unlock, err := e.lockRunning(ctx, d.ID) // a pause in between would stop those there are, and nothing would stop the ones applied after it
-	if err != nil || unlock == nil {
-		return err
-	}
-	unlock = sync.OnceFunc(unlock)
-	defer unlock()
-	res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
+	byID, err := replicasThere(ctx, c, d.ID)
 	if err != nil {
 		return err
 	}
-	stuck := 0
-	for _, w := range res.Msg.Workloads {
-		if w.Spec.GetLabels()[LabelCron] != "" || only != nil && !only[w.WorkloadId] {
-			continue
-		}
-		if Silent(w) {
+	silent := map[string]bool{}
+	hung := map[string]bool{}
+	c = answering{c, silent, hung}
+	var up, down []int
+	for i := range e.replicasOf(d.ID, cfg) {
+		wid := workloadID(d.ID, i)
+		switch w := byID[wid]; {
+		case w != nil && Silent(w):
+			silent[wid] = true
 			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("%s was not restarted: its node does not answer (%s)", replicaName(w), w.Message))
-			continue
-		}
-		err := error(nil)
-		if !stopped(w) {
-			_, err = c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())}))
-		}
-		if err == nil || connect.CodeOf(err) == connect.CodeNotFound {
-			_, err = c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle}))
-		}
-		if err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-			if unavailable(err) || ctx.Err() != nil || e.gpuOf(snap).Count == 0 {
-				return err
-			}
-			// It hangs on its GPU, for hours perhaps. Another try would start the others anew every time.
-			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("%s was not restarted: %s. It starts again once it has ended", replicaName(w), strings.TrimSuffix(connectMsg(err), ".")))
-			stuck++
-			continue
-		}
-		if _, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: w.Spec})); err != nil {
-			return err
+		case ready(w):
+			up = append(up, i)
+		case w != nil || !e.waits(wid): // else no machine can run it now
+			down = append(down, i)
 		}
 	}
-	unlock()
-	n := e.replicasOf(d.ID, specOf(snap.Resource).Config)
-	starts := n - stuck - e.waiting(d.ID, n)
-	if starts <= 0 {
+	batches := slices.Collect(slices.Chunk(up, max(setRestartAtOnce.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)), 1)))
+	if len(down) > 0 {
+		batches = slices.Insert(batches, 0, down)
+	}
+	if len(batches) == 0 {
 		return nil // nothing starts now, and why is said already
 	}
-	for n = starts; n-e.waiting(d.ID, n) < starts; n++ { // waitReady leaves out those of the first n that wait
+	for k, batch := range batches {
+		if ok, err := e.renew(ctx, c, d, snap, batch, hung, len(up)+len(down) > len(batch)); err != nil || !ok {
+			return err
+		}
+		starts := len(up) + len(down) - len(hung)
+		if starts == 0 {
+			return nil // why is said already
+		}
+		n := starts
+		for ; n-e.waiting(d.ID, n) < starts; n++ { // waitReady leaves out those of the first n that wait
+		}
+		e.logs(d.ResourceID, d.ID, "system", logmark.Step("Starting again"))
+		to, msg, err := e.waitReady(ctx, c, d, snap, n)
+		if err != nil {
+			return err
+		}
+		if to != domain.DeployActive {
+			if k < len(batches)-1 && (to == domain.DeployFailed || to == domain.DeployCrashed) {
+				msg += " The other replicas were not restarted and run on."
+			}
+			e.logs(d.ResourceID, d.ID, "stderr", msg)
+			return nil // the supervisor applies the restart policy from here
+		}
+		if byID, err = replicasThere(ctx, c, d.ID); err != nil {
+			return err
+		}
+		e.trackReady(ctx, d, snap, byID) // back in rotation
 	}
-	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Starting again"))
-	to, msg, err := e.waitReady(ctx, c, d, snap, n)
-	if err != nil {
-		return err
-	}
-	if to != domain.DeployActive {
-		e.logs(d.ResourceID, d.ID, "stderr", msg)
-		return nil // the supervisor applies the restart policy from here
+	if len(hung) > 0 && strings.HasPrefix(d.Message, msgEnding) {
+		return nil // the supervisor needs that (toldWhy)
 	}
 	was := d.Message
-	if saysListen(was) {
+	if saysListen(was) || strings.HasPrefix(was, msgEnding) {
 		was = "Running"
 	}
-	if msg = e.firstListen(ctx, d, snap, was); !saysListen(msg) {
+	msg := e.firstListen(ctx, d, snap, was)
+	if !saysListen(msg) {
 		e.logs(d.ResourceID, d.ID, "system", "Running again")
 	}
 	if err := e.setMessage(ctx, d.ID, func(*domain.Deployment) string { return msg }); err != nil && ctx.Err() == nil {
 		e.log.Warn("say how a restarted deployment is", "deployment", d.ID, "err", err) // it runs: not a reason to restart it again
 	}
 	return nil
+}
+
+// renew replaces the processes of the replicas in batch: out of rotation when
+// others answer meanwhile, the stop signal, up to the grace period, and a new
+// process each. One that does not end, or cannot be told to, goes into hung and
+// is left out: it may wait for its GPU for hours, and another try would start the
+// others anew every time. ok is false when the deployment does not run any more.
+func (e *Engine) renew(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, batch []int, hung map[string]bool, others bool) (ok bool, err error) {
+	unlock, err := e.lockRunning(ctx, d.ID) // a pause in between would stop those there are, and nothing would stop the ones applied after it
+	if err != nil || unlock == nil {
+		return false, err
+	}
+	defer unlock()
+	left := false
+	for _, i := range batch {
+		wid := workloadID(d.ID, i)
+		if !others || !e.lb.set(wid, true) {
+			continue
+		}
+		left = true
+		e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Replica %d is out of rotation: it restarts", i+1))
+		if snap.Hostname != "" && snap.Bindings[KindNetwork] != "" {
+			if _, _, err := e.attachAs(ctx, d, snap, wid, aliasesFor(snap, i, false), false); err != nil {
+				e.log.Warn("take a replica that restarts off the service's name", "workload", wid, "err", err)
+			}
+		}
+	}
+	if left {
+		if err := e.syncRoutes(ctx, firstOf(snap.Bindings[KindIngress], "-")); err != nil { // somebody asked for the restart, maybe because of this
+			e.log.Warn("take replicas that restart out of the routes", "deployment", d.ID, "err", err)
+		}
+		if !sleep(ctx, setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))) {
+			return false, ctx.Err()
+		}
+	}
+	list := func() (out []*containerv1.Workload, err error) {
+		byID, err := replicasThere(ctx, c, d.ID)
+		for _, i := range batch {
+			if w := byID[workloadID(d.ID, i)]; w != nil {
+				out = append(out, w)
+			}
+		}
+		return out, err
+	}
+	e.sleep.hurry(d.ID, 1) // nobody takes memory from it while it ends (memory_move.go)
+	defer e.sleep.hurry(d.ID, -1)
+	ws, err := list()
+	if err != nil {
+		return false, err
+	}
+	grace := e.stopGrace(snap)
+	for _, w := range ws { // noted as told (toldWhy): if this fails half way, the supervisor goes on with it and sees no crash
+		if _, err := e.end(ctx, c, w, grace, "was told to restart"); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			if unavailable(err) || ctx.Err() != nil {
+				return false, err
+			}
+			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("%s was not restarted: %s", replicaName(w), strings.TrimSuffix(connectMsg(err), ".")))
+			hung[w.WorkloadId] = true
+		}
+	}
+	ws = slices.DeleteFunc(ws, func(w *containerv1.Workload) bool { return hung[w.WorkloadId] }) // list leaves them out from here on
+	if ws, err = e.awaitEnd(ctx, snap, grace, ws, list); err != nil {
+		return false, err
+	}
+	if ctx.Err() != nil { // Kild stops: the job goes on from here when it is back
+		return false, ctx.Err()
+	}
+	if cur, err := e.st.GetDeployment(ctx, d.ID); err != nil || cur.State != domain.DeployActive {
+		return false, err // a new deployment replaced it meanwhile, and may have its volume by now
+	}
+	e.readLogs(ctx, snap.Bindings[KindContainer], ws...)
+	there := map[string]bool{}
+	ok = true
+	for _, w := range ws {
+		there[w.WorkloadId] = true
+		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			if unavailable(err) || ctx.Err() != nil {
+				return false, err
+			}
+			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("%s was not restarted: %s. It starts again once it has ended", replicaName(w), strings.TrimSuffix(connectMsg(err), ".")))
+			if err := e.sayEnding(ctx, d, w, "was told to restart"); err != nil {
+				return false, err
+			}
+			hung[w.WorkloadId] = true // the supervisor goes on with it (toldWhy)
+			continue
+		}
+		e.forgetEnd(w.WorkloadId)
+		if _, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: w.Spec})); err != nil {
+			return false, err
+		}
+	}
+	for _, i := range batch {
+		if wid := workloadID(d.ID, i); !there[wid] && !hung[wid] { // gone before, or Kild was ended between the two calls above
+			if err := e.applyReplica(ctx, c, d, snap, i); err != nil {
+				return false, err
+			}
+		}
+	}
+	return ok, nil
 }
 
 // detachOne removes one attachment (a finished cron run's); best effort: the

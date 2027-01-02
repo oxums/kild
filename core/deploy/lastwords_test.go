@@ -55,7 +55,7 @@ func TestCrashWhileStartingKeepsItsOutput(t *testing.T) {
 	if !strings.Contains(d.Message, "Exited with code 1 while starting. Its last output: “Error: simulated crash (simulateCrash is on in this service's [redacted]) ⏎ at start (/app/server.[line]:9)”.") {
 		t.Errorf("message %q: want the quoted last output, redacted", d.Message)
 	}
-	if logs := sink.all(); !strings.Contains(logs, "system What the process printed before it exited with code 1:") ||
+	if logs := sink.all(); !strings.Contains(logs, "system What replica 1 printed before it exited with code 1:") ||
 		!strings.Contains(logs, "system   Error: simulated crash") {
 		t.Errorf("deploy logs lack the replica's output:\n%s", logs)
 	}
@@ -70,7 +70,7 @@ func TestCrashWhileStartingKeepsItsOutput(t *testing.T) {
 	if got := read.all(); len(got) == 0 || got[0] != d.ID+"-0 "+simulated {
 		t.Errorf("read before it was deleted: %q", got)
 	}
-	if logs := sink.all(); strings.Index(logs, "read "+simulated) > strings.Index(logs, "What the process printed") {
+	if logs := sink.all(); strings.Index(logs, "read "+simulated) > strings.Index(logs, "What replica 1 printed") {
 		t.Errorf("what the replica printed comes after what is said about it:\n%s", logs)
 	}
 

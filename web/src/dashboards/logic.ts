@@ -126,7 +126,7 @@ export function align(series: { points: [number, number][] | null }[], grid?: Gr
 /** A series' legend name: the group label value (service ids become names), else the metric name. */
 export function seriesName(s: Series, groupBy: string | undefined, names: Record<string, string>): string {
   const v = groupBy ? s.labels?.[groupBy] : undefined;
-  if (v) return names[v] ?? (groupBy === "replica" ? `replica ${v}` : v);
+  if (v) return names[v] ?? (groupBy === "replica" ? `replica ${Number(v) + 1}` : v);
   const lb = Object.entries(s.labels ?? {}).filter(([k]) => k !== "environment");
   return lb.length ? lb.map(([k, x]) => `${k}=${names[x] ?? x}`).join(" ") : s.name;
 }

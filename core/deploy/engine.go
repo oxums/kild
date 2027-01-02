@@ -199,6 +199,7 @@ type Engine struct {
 	running    map[string]context.CancelCauseFunc // deployment id → cancel of the step running here
 	restarting map[string]int                     // resource id → restarts in flight
 	backoff    map[string]time.Time               // workload id → earliest next restart
+	ends       map[string]ends                    // workload id → told to stop by the supervisor (supervise.go)
 	pulls      map[string]*pullTracker            // deployment id → its image pull (pull.go)
 	onPull     func(envID string, p PullState)
 	redact     func(resourceID, text string) string
@@ -253,7 +254,7 @@ func New(o Options) *Engine {
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
 		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, builders: o.Builders, untrusted: o.Untrusted, logins: o.Logins, lookupHost: o.LookupHost, imageArchs: o.ImageArchs, imageLayers: o.ImageLayers,
-		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
+		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}, ends: map[string]ends{}}
 	if e.lookupHost == nil {
 		e.lookupHost = net.DefaultResolver.LookupHost
 	}
@@ -292,6 +293,7 @@ func (e *Engine) Start(ctx context.Context) {
 	e.egress.policy = EgressPolicy
 	e.startActivator()
 	e.loadReleases(ctx)
+	e.loadRestarts(ctx)
 	if err := e.loadFrozen(ctx); err != nil { // tried again by its loop
 		e.log.Error("reading which services are paused while they sleep", "err", err)
 	}
@@ -700,18 +702,53 @@ func (e *Engine) Restart(ctx context.Context, tx store.Tx, d *domain.Deployment)
 	if err := e.travelling(ctx, tx, d.EnvironmentID, d.ResourceID); err != nil { // travel_seam.go
 		return err
 	}
-	_, err := jobs.Enqueue(ctx, tx, e.cfg, JobRestart, jobArgs{DeploymentID: d.ID}, jobs.UniqueKey("restart:"+d.ID))
-	if err == nil {
-		e.markRestarting(d.ResourceID, 1) // shown at once; the job clears it
+	j, err := jobs.Enqueue(ctx, tx, e.cfg, JobRestart, jobArgs{DeploymentID: d.ID}, jobs.UniqueKey("restart:"+d.ID))
+	if err == nil && j.State == domain.JobPending { // else one just ends, which would never clear it
+		e.askedRestart(d.ResourceID, true) // shown at once; the job clears it
 	}
 	return err
 }
 
-// Restarting reports whether a resource is restarting now.
+// NotRestarted is for who called Restart when its tx did not go through: no job comes to clear what it noted.
+func (e *Engine) NotRestarted(resID string) { e.askedRestart(resID, false) }
+
+// askedRestart notes that a restart job waits for a resource. However often it
+// was asked for, there is one job.
+func (e *Engine) askedRestart(resID string, is bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if is {
+		e.restarting["asked/"+resID] = 1
+	} else {
+		delete(e.restarting, "asked/"+resID)
+	}
+}
+
+// loadRestarts finds the restarts that were under way when Kild stopped. Until
+// their job goes on, a replica that ended was told to, and has not crashed.
+func (e *Engine) loadRestarts(ctx context.Context) {
+	list, err := e.st.ListJobs(ctx, store.JobFilter{Kinds: []string{JobRestart}, States: []domain.JobState{domain.JobPending, domain.JobRunning}}, store.Page{Limit: 500})
+	if err != nil {
+		e.log.Warn("load restarts", "err", err)
+		return
+	}
+	for _, j := range list.Items {
+		if a, err := parseArgs(j); err == nil {
+			if d, err := e.st.GetDeployment(ctx, a.DeploymentID); err == nil {
+				e.askedRestart(d.ResourceID, true)
+				if now, err := e.st.GetJob(ctx, j.ID); err != nil || now.State != domain.JobPending && now.State != domain.JobRunning { // it was faster
+					e.askedRestart(d.ResourceID, false)
+				}
+			}
+		}
+	}
+}
+
+// Restarting reports whether a resource is restarting now, or is about to.
 func (e *Engine) Restarting(resID string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.restarting[resID] > 0
+	return e.restarting[resID] > 0 || e.restarting["asked/"+resID] > 0
 }
 
 func (e *Engine) markRestarting(resID string, n int) {

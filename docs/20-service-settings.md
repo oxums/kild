@@ -105,6 +105,12 @@ The change is staged with the other settings (the line under the picker says wha
 
 Without them the health check only gates a new deployment. With them it keeps running, and a service that stops answering `livenessThreshold` times in a row is restarted.
 
+### Restarts
+
+Whatever ends a replica that runs (a deployment that replaces it, **Restart**, a failed liveness check, a workload nothing owns any more) ends it the same way: the image's stop signal, up to `deploy.stop.grace`, and only then SIGKILL. **Restart** takes the replicas that are not ready first, and then `deploy.restart.at_once` (1) of the others at a time: out of the routes and the service's name, `deploy.cutover.settle`, the signal, a new process, and the next one only once it is ready. So a service with several replicas answers all the time, and one that does not come back leaves the others as they were. A deployment that starts while a replica ends for a restart goes first: the old version does not start again. With one replica there is a gap from the signal until it is ready again. A restart that Kild itself was stopped in goes on when it is back, and until then no replica counts as crashed.
+
+Replicas have the names people count by, from `Replica 1`, in every message and log line. Labels (`kild.replica`) and `GET` answers keep the index, from 0.
+
 ### Volume permissions
 
 Images that run as a non-root user (n8n as `node`, Odoo, LibreChat, RustFS…) must be able to write their volume (D71). So a new, empty volume is prepared once, before the first start that mounts it: where the image has files at the mount path they are copied in with their owners and modes, as Docker does for a new named volume; where it has none, the volume's root is given to the user the service runs as. A volume that already holds data is never touched, and nothing is walked again on later starts. With user namespaces the owners are mapped into the service's ID range.

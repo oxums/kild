@@ -545,6 +545,9 @@ func (e *Engine) unseen(ctx context.Context, d *domain.Deployment) bool {
 // sayListen brings the deployment's message in line with what its ports said, and
 // logs a change of it once.
 func (e *Engine) sayListen(ctx context.Context, c logsClient, d *domain.Deployment, snap *Snapshot, l *listenDep, handle string) {
+	if strings.HasPrefix(d.Message, msgEnding) {
+		return // toldWhy needs that; what the ports say comes once the restart is over
+	}
 	e.listen.mu.Lock()
 	prefix, ports := l.stage()
 	said := l.said

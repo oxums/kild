@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -146,14 +147,16 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 	e.trackReady(ctx, d, &snap, byID)
 	e.watchListen(ctx, c, d, &snap, byID) // does the app answer on its ports? (listen.go)
 	healthy := 0
+	var failed error
 	for i := range e.replicasOf(d.ID, cfg) {
 		wid := workloadID(d.ID, i)
 		w := byID[wid]
-		var reason string
+		reason, told := e.toldWhy(d, w)
 		unstarted := false // for want of a GPU mostly, and then it waits for one (autoRestart)
 		switch {
 		case w != nil && Silent(w):
 			continue // nobody knows how it is; replacing it is for place_lost.go
+		case told: // it ends because of its restart, whatever its exit code says
 		case w == nil && e.waits(wid):
 			continue // no machine can run it now
 		case w == nil:
@@ -164,9 +167,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 			e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Replica %d is gone from the backend: starting it again", i+1)))
 			err := e.applyReplica(ctx, c, d, &snap, i)
 			unlock()
-			if err != nil {
-				return err
-			}
+			failed = errors.Join(failed, err)
 			continue
 		case stopped(w):
 			if w.OomKilled {
@@ -190,6 +191,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		policy := cfg.restartPolicy()
 		clean := stopped(w) && w.ExitCode == 0 && !w.OomKilled && !unstarted
 		switch {
+		case told:
 		case policy == "never" && stopped(w):
 			return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d %s.%s The restart policy is never, so it stays stopped; redeploy to start it.", i+1, reason, e.permHintFor(ctx, c, w, &snap)))
 		case policy == "on-failure" && clean:
@@ -205,11 +207,15 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		if unlock == nil {
 			return nil
 		}
-		err := e.autoRestart(ctx, c, d, &snap, w, reason)
+		err := e.autoRestart(ctx, c, d, &snap, w, reason, told)
 		unlock()
-		if err != nil {
-			return err
-		}
+		failed = errors.Join(failed, err) // one that hangs does not keep the others from theirs
+	}
+	if failed != nil {
+		return failed
+	}
+	if healthy == e.replicasOf(d.ID, cfg) && strings.HasPrefix(d.Message, msgEnding) { // the one it names got another machine
+		return e.setMessage(ctx, d.ID, func(*domain.Deployment) string { return "Running" })
 	}
 	// A deployment that ran long enough since its last restart starts its count again.
 	if healthy == e.replicasOf(d.ID, cfg) && d.Attempt > 0 && time.Since(d.UpdatedAt) > setRestartReset.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) {
@@ -254,14 +260,109 @@ func (e *Engine) lockRunning(ctx context.Context, id string) (unlock func(), err
 // msgRestarted starts the message of a deployment whose replica was restarted by itself.
 const msgRestarted = "Restarted: "
 
-// autoRestart restarts one replica after its backoff, counting the restart on the deployment.
-func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, w *containerv1.Workload, reason string) error {
+// msgEnding starts the message of a deployment while replicas of it that are
+// restarted by themselves shut down: "Restarting: Replica 1 <why>; Replica 2 <why>".
+const msgEnding = "Restarting: "
+
+// endings reads such a message: why the replica ends, if it is one of them, and what it says of the others.
+func endings(msg, replica string) (why string, told bool, others []string) {
+	all, ok := strings.CutPrefix(msg, msgEnding)
+	if !ok {
+		return "", false, nil
+	}
+	for _, s := range strings.Split(all, "; ") {
+		if r, is := strings.CutPrefix(s, replica+" "); is {
+			why, told = r, true
+		} else {
+			others = append(others, s)
+		}
+	}
+	return why, told, others
+}
+
+// sayEnding has the deployment's message name a replica that ends for its restart.
+func (e *Engine) sayEnding(ctx context.Context, d *domain.Deployment, w *containerv1.Workload, reason string) error {
+	return e.setMessage(ctx, d.ID, func(cur *domain.Deployment) string {
+		_, _, others := endings(cur.Message, replicaName(w))
+		d.Message = msgEnding + strings.Join(append(others, replicaName(w)+" "+reason), "; ") // also for who goes on with d
+		return d.Message
+	})
+}
+
+// ends is a workload that was told to stop for its restart.
+type ends struct {
+	born   int64     // CreatedAtMs: another workload gets its id
+	by     time.Time // it was killed by then
+	reason string
+}
+
+// end tells a workload to stop and reports whether it has ended, or had all of
+// its grace period. A pass does not wait for it: a later one asks again.
+func (e *Engine) end(ctx context.Context, c containerv1connect.ContainerServiceClient, w *containerv1.Workload, grace time.Duration, reason string) (over bool, err error) {
+	if stopped(w) {
+		return true, nil
+	}
+	e.mu.Lock()
+	t, told := e.ends[w.WorkloadId]
+	e.mu.Unlock()
+	if told && t.born == w.CreatedAtMs {
+		return time.Now().After(t.by), nil
+	}
+	if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(grace.Milliseconds())})); err != nil {
+		return connect.CodeOf(err) == connect.CodeNotFound, err
+	}
+	e.mu.Lock()
+	e.ends[w.WorkloadId] = ends{born: w.CreatedAtMs, by: time.Now().Add(grace + setSuperviseEvery.Get(e.cfg, config.Instance)), reason: reason}
+	e.mu.Unlock()
+	return false, nil
+}
+
+func (e *Engine) forgetEnd(wid string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.ends, wid)
+	delete(e.backoff, wid) // it may have hung (autoRestart)
+}
+
+// toldWhy is why a replica was told to stop for a restart. After a restart of
+// Kild the deployment's message knows it.
+func (e *Engine) toldWhy(d *domain.Deployment, w *containerv1.Workload) (reason string, told bool) {
+	if w == nil {
+		return "", false
+	}
+	e.mu.Lock()
+	t, ok := e.ends[w.WorkloadId]
+	e.mu.Unlock()
+	if ok && t.born == w.CreatedAtMs {
+		return t.reason, true
+	}
+	if !ending(w) {
+		return "", false
+	}
+	reason, told, _ = endings(d.Message, replicaName(w))
+	return reason, told
+}
+
+// autoRestart restarts one replica after its backoff, counting the restart on
+// the deployment. One that still runs gets its grace period first: told is set
+// in the passes after that.
+func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, w *containerv1.Workload, reason string, told bool) error {
 	now := time.Now()
 	e.mu.Lock()
 	next, waiting := e.backoff[w.WorkloadId]
 	e.mu.Unlock()
 	chain := e.chain(snap.ProjectID, d.EnvironmentID)
-	if !waiting {
+	hangs := func(err error) error { // for hours perhaps: asked again now and then, and started as soon as it has ended
+		if told && !stopped(w) && !unavailable(err) {
+			e.mu.Lock()
+			e.backoff[w.WorkloadId] = time.Now().Add(setBackoffMax.Get(e.cfg, chain))
+			e.mu.Unlock()
+		}
+		return err
+	}
+	if waiting && now.Before(next) && (!told || !stopped(w)) {
+		return nil
+	} else if !waiting && !told { // one that was told had its wait before
 		delay := setBackoffBase.Get(e.cfg, chain) << min(d.Attempt, 30)
 		if limit := setBackoffMax.Get(e.cfg, chain); delay > limit || delay < 0 {
 			delay = limit
@@ -274,19 +375,21 @@ func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.Container
 			e.logs(d.ResourceID, d.ID, "system", logmark.Wait(delay, fmt.Sprintf("Restarting %s in %s (restart policy backoff)", lowerFirst(replicaName(w)), delay.Round(time.Millisecond))))
 			return nil
 		}
-	} else if now.Before(next) {
-		return nil
 	}
 	e.mu.Lock()
 	delete(e.backoff, w.WorkloadId)
 	e.mu.Unlock()
-	if !stopped(w) {
-		if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-			return err
+	if over, err := e.end(ctx, c, w, e.stopGrace(snap), reason); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+		return hangs(err)
+	} else if !over {
+		if told {
+			return nil
 		}
+		e.logs(d.ResourceID, d.ID, "system", logmark.Step(msgEnding+replicaName(w)+" "+reason+". Stopping it first (SIGTERM)"))
+		return e.sayEnding(ctx, d, w, reason)
 	}
 	if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-		return err
+		return hangs(err)
 	}
 	if gone, err := e.lostCard(ctx, d, snap, w.WorkloadId); err != nil || gone { // gpu.go
 		return err
@@ -294,12 +397,16 @@ func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.Container
 	if _, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: w.Spec})); err != nil {
 		return err
 	}
+	e.forgetEnd(w.WorkloadId)
 	attempt := d.Attempt + 1
 	msg := fmt.Sprintf(msgRestarted+"%s %s (restart %d)", replicaName(w), reason, attempt)
 	e.logs(d.ResourceID, d.ID, "system", msg)
 	return e.st.Tx(ctx, func(tx store.Tx) error {
 		cur := *d
 		cur.Attempt, cur.Message = attempt, e.listen.restarted(d, msg)
+		if _, _, others := endings(d.Message, replicaName(w)); len(others) > 0 {
+			cur.Message = msgEnding + strings.Join(others, "; ") // needed after a restart of Kild (toldWhy)
+		}
 		if err := tx.UpdateDeploymentProgress(ctx, &cur); err != nil {
 			return err
 		}
@@ -314,9 +421,10 @@ func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.Container
 	})
 }
 
+// replicaName is a replica's name for people: they count from 1, labels from 0.
 func replicaName(w *containerv1.Workload) string {
-	if r := w.Spec.GetLabels()[LabelReplica]; r != "" && r != "0" {
-		return "Replica " + r
+	if i, err := strconv.Atoi(w.Spec.GetLabels()[LabelReplica]); err == nil {
+		return "Replica " + strconv.Itoa(i+1)
 	}
 	return "The process"
 }
@@ -383,10 +491,12 @@ func (e *Engine) sweepOrphans(ctx context.Context, c containerv1connect.Containe
 			if w.State != containerv1.WorkloadState_WORKLOAD_STATE_STOPPING { // one that does not end is tried again in every pass
 				e.log.Info("deleting orphaned workload", "handle", w.Handle, "deployment", depID)
 			}
-			if !stopped(w) {
-				_, _ = c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle}))
+			if over, err := e.end(ctx, c, w, setStopGrace.Get(e.cfg, config.Instance), ""); err == nil && !over {
+				continue // a later pass deletes it
 			}
-			_, _ = c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle}))
+			if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err == nil {
+				e.forgetEnd(w.WorkloadId)
+			}
 		}
 	}
 }

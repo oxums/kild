@@ -191,7 +191,7 @@ func (s *Server) bulkRestart(ctx context.Context, p *auth.Principal, e *domain.E
 		return problem(http.StatusConflict, "restarting", "Already restarting", "It is restarting now.")
 	}
 	s.logs.append(id, d.ID, "system", "Restart requested by "+p.User.Name+" (bulk)")
-	return s.st.Tx(ctx, func(tx store.Tx) error {
+	err = s.st.Tx(ctx, func(tx store.Tx) error {
 		if err := s.deploy.Restart(ctx, tx, d); err != nil {
 			return err
 		}
@@ -201,6 +201,10 @@ func (s *Server) bulkRestart(ctx context.Context, p *auth.Principal, e *domain.E
 		}
 		return tx.Emit(st)
 	})
+	if err != nil {
+		s.deploy.NotRestarted(id)
+	}
+	return err
 }
 
 func (s *Server) bulkStop(ctx context.Context, p *auth.Principal, e *domain.Environment, id string, r *domain.Resource) error {

@@ -173,6 +173,12 @@ Kild's own checks write nothing to the app's logs: a change of state is one line
 
 A UDP port says nothing about itself, so a service with only UDP ports shows **Running** as soon as its process runs. To decide it yourself, set a health check (Settings › Deploy): its answer then counts instead of the port.
 
+### A restart takes 10 seconds
+
+**Why:** the app gets SIGTERM, the signal to finish its work and end, and does not end. Kild waits for `deploy.stop.grace` (10 seconds) and then kills it. Often the first process is a shell or `npm start`, which does not pass the signal on. **Fix:** start the program itself (`node server.js`, or `exec node server.js` at the end of a script), and end on SIGTERM. An app that needs longer to finish gets it with Settings › Deploy › Stop grace period.
+
+With several replicas a restart does one after the other, so that the rest answers meanwhile. `deploy.restart.at_once` does more of them at a time.
+
 ### Every build fails
 
 **Why:** builds run in rootless BuildKit, which needs a subordinate UID/GID range for the `kild` user and unprivileged user namespaces. **Fix:**

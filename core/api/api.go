@@ -59,6 +59,7 @@ import (
 	"github.com/oxums/kild/core/jobs"
 	"github.com/oxums/kild/core/live"
 	"github.com/oxums/kild/core/mesh"
+	"github.com/oxums/kild/core/nodematch"
 	"github.com/oxums/kild/core/nodes"
 	"github.com/oxums/kild/core/peerauth"
 	"github.com/oxums/kild/core/peers"
@@ -222,12 +223,15 @@ type Server struct {
 	nodeComps  answers[[]*agentv1.ComponentInstance]
 	nodeImages answers[[]*agentv1.Image]
 	nodePlaced atomic.Pointer[map[string]map[string]string]
-	mesh       *mesh.Service // the network between nodes (ops_mesh.go, D353)
-	fleet      *deploy.Fleet // which machine runs what (ops_placement.go, D356)
-	routers    *nodeRouters  // of nodes that accept public traffic or carry ports (ops_routers.go)
-	probes     *portProbes   // whether people outside get to the public ports (port_probes.go)
-	switches   portSwitches  // services on their way to the server their port opens on (ops_ports_switch.go)
-	gpus       gpuWatch      // what was said about the GPUs that services have (ops_gpu.go)
+	mesh       *mesh.Service   // the network between nodes (ops_mesh.go, D353)
+	fleet      *deploy.Fleet   // which machine runs what (ops_placement.go, D356)
+	match      *nodematch.Book // what running work asked for on the nodes (D514)
+	own        nodematch.Meter // the server's own machine
+	labelling  sync.Mutex      // around a change of its labels, which reads them first
+	routers    *nodeRouters    // of nodes that accept public traffic or carry ports (ops_routers.go)
+	probes     *portProbes     // whether people outside get to the public ports (port_probes.go)
+	switches   portSwitches    // services on their way to the server their port opens on (ops_ports_switch.go)
+	gpus       gpuWatch        // what was said about the GPUs that services have (ops_gpu.go)
 	pulls      nodePulls
 	// behindProxy is the host a request came to through Cloudflare, so other
 	// machines reach only the web there (nodeProxied).
@@ -279,6 +283,7 @@ func New(o Options) (*Server, error) {
 	s.nodes = s.newNodes()
 	s.mesh = s.newMesh()
 	s.fleet = s.newFleet()
+	s.match = nodematch.NewBook(s.st, s.log.With("area", "nodes")) // what running work asked for on the nodes (ops_node_match.go, D514)
 	s.limiter = s.newLimiter()
 	s.regs = s.newRegistryLogins()
 	s.builders = s.newBuilders()
@@ -641,7 +646,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"pgupgrade": "Upgrade", "pgha": "HA", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index", "peers": "Peer", "peerauth": "Issuer", "layers": "Layer", "workflows": "Workflow", "timetravel": "Travel"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"pgupgrade": "Upgrade", "pgha": "HA", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index", "peers": "Peer", "peerauth": "Issuer", "layers": "Layer", "workflows": "Workflow", "timetravel": "Travel", "nodematch": "Match"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

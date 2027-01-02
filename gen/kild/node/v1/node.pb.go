@@ -935,6 +935,7 @@ type HeartbeatResponse struct {
 	UpdateError          string                 `protobuf:"bytes,8,opt,name=update_error,json=updateError,proto3" json:"update_error,omitempty"` // why the last Update did not finish
 	Builds               *NodeBuilds            `protobuf:"bytes,9,opt,name=builds,proto3" json:"builds,omitempty"`                              // unset: an agent that cannot build for the server yet (D412)
 	Memory               *Memory                `protobuf:"bytes,10,opt,name=memory,proto3" json:"memory,omitempty"`                             // unset: an agent from before D417
+	Counters             *Counters              `protobuf:"bytes,11,opt,name=counters,proto3" json:"counters,omitempty"`                         // unset: an agent from before D514
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -1039,6 +1040,115 @@ func (x *HeartbeatResponse) GetMemory() *Memory {
 	return nil
 }
 
+func (x *HeartbeatResponse) GetCounters() *Counters {
+	if x != nil {
+		return x.Counters
+	}
+	return nil
+}
+
+// Counters is how much a machine's parts have done. They only grow, until the machine or its agent
+// starts again: the server makes rates from two of them, so the node keeps nothing for it.
+type Counters struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ClockMs       uint64                 `protobuf:"varint,1,opt,name=clock_ms,json=clockMs,proto3" json:"clock_ms,omitempty"`                         // the agent's own, since it started
+	DiskBusyMs    *uint64                `protobuf:"varint,2,opt,name=disk_busy_ms,json=diskBusyMs,proto3,oneof" json:"disk_busy_ms,omitempty"`        // the busiest of the disks that volumes are on. Unset: not known
+	DiskKind      string                 `protobuf:"bytes,3,opt,name=disk_kind,json=diskKind,proto3" json:"disk_kind,omitempty"`                       // ssd or hdd; empty: not known
+	ReceivedBytes *uint64                `protobuf:"varint,4,opt,name=received_bytes,json=receivedBytes,proto3,oneof" json:"received_bytes,omitempty"` // of the network that leads out. Unset: not known
+	SentBytes     *uint64                `protobuf:"varint,5,opt,name=sent_bytes,json=sentBytes,proto3,oneof" json:"sent_bytes,omitempty"`
+	NetworkMbits  uint64                 `protobuf:"varint,6,opt,name=network_mbits,json=networkMbits,proto3" json:"network_mbits,omitempty"` // its speed in Mbit/s; 0: not known, as in most virtual machines
+	CpuBusy       *uint64                `protobuf:"varint,7,opt,name=cpu_busy,json=cpuBusy,proto3,oneof" json:"cpu_busy,omitempty"`          // in the kernel's ticks, over all cores
+	CpuAll        *uint64                `protobuf:"varint,8,opt,name=cpu_all,json=cpuAll,proto3,oneof" json:"cpu_all,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Counters) Reset() {
+	*x = Counters{}
+	mi := &file_kild_node_v1_node_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Counters) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Counters) ProtoMessage() {}
+
+func (x *Counters) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_node_v1_node_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Counters.ProtoReflect.Descriptor instead.
+func (*Counters) Descriptor() ([]byte, []int) {
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *Counters) GetClockMs() uint64 {
+	if x != nil {
+		return x.ClockMs
+	}
+	return 0
+}
+
+func (x *Counters) GetDiskBusyMs() uint64 {
+	if x != nil && x.DiskBusyMs != nil {
+		return *x.DiskBusyMs
+	}
+	return 0
+}
+
+func (x *Counters) GetDiskKind() string {
+	if x != nil {
+		return x.DiskKind
+	}
+	return ""
+}
+
+func (x *Counters) GetReceivedBytes() uint64 {
+	if x != nil && x.ReceivedBytes != nil {
+		return *x.ReceivedBytes
+	}
+	return 0
+}
+
+func (x *Counters) GetSentBytes() uint64 {
+	if x != nil && x.SentBytes != nil {
+		return *x.SentBytes
+	}
+	return 0
+}
+
+func (x *Counters) GetNetworkMbits() uint64 {
+	if x != nil {
+		return x.NetworkMbits
+	}
+	return 0
+}
+
+func (x *Counters) GetCpuBusy() uint64 {
+	if x != nil && x.CpuBusy != nil {
+		return *x.CpuBusy
+	}
+	return 0
+}
+
+func (x *Counters) GetCpuAll() uint64 {
+	if x != nil && x.CpuAll != nil {
+		return *x.CpuAll
+	}
+	return 0
+}
+
 // Memory is one reading of a machine's memory, in bytes (/proc/meminfo, PSI and ZFS' arcstats).
 type Memory struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
@@ -1063,7 +1173,7 @@ type Memory struct {
 
 func (x *Memory) Reset() {
 	*x = Memory{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[12]
+	mi := &file_kild_node_v1_node_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1075,7 +1185,7 @@ func (x *Memory) String() string {
 func (*Memory) ProtoMessage() {}
 
 func (x *Memory) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[12]
+	mi := &file_kild_node_v1_node_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1088,7 +1198,7 @@ func (x *Memory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Memory.ProtoReflect.Descriptor instead.
 func (*Memory) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{12}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Memory) GetTotal() uint64 {
@@ -1186,7 +1296,7 @@ type ReadMemoryRequest struct {
 
 func (x *ReadMemoryRequest) Reset() {
 	*x = ReadMemoryRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[13]
+	mi := &file_kild_node_v1_node_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1198,7 +1308,7 @@ func (x *ReadMemoryRequest) String() string {
 func (*ReadMemoryRequest) ProtoMessage() {}
 
 func (x *ReadMemoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[13]
+	mi := &file_kild_node_v1_node_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1211,7 +1321,7 @@ func (x *ReadMemoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadMemoryRequest.ProtoReflect.Descriptor instead.
 func (*ReadMemoryRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{13}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ReadMemoryRequest) GetSwap() bool {
@@ -1247,7 +1357,7 @@ type ReadMemoryResponse struct {
 
 func (x *ReadMemoryResponse) Reset() {
 	*x = ReadMemoryResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[14]
+	mi := &file_kild_node_v1_node_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1259,7 +1369,7 @@ func (x *ReadMemoryResponse) String() string {
 func (*ReadMemoryResponse) ProtoMessage() {}
 
 func (x *ReadMemoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[14]
+	mi := &file_kild_node_v1_node_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1272,7 +1382,7 @@ func (x *ReadMemoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadMemoryResponse.ProtoReflect.Descriptor instead.
 func (*ReadMemoryResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{14}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ReadMemoryResponse) GetMemory() *Memory {
@@ -1318,7 +1428,7 @@ type Swap struct {
 
 func (x *Swap) Reset() {
 	*x = Swap{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[15]
+	mi := &file_kild_node_v1_node_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1330,7 +1440,7 @@ func (x *Swap) String() string {
 func (*Swap) ProtoMessage() {}
 
 func (x *Swap) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[15]
+	mi := &file_kild_node_v1_node_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1343,7 +1453,7 @@ func (x *Swap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Swap.ProtoReflect.Descriptor instead.
 func (*Swap) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{15}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Swap) GetAreas() []*SwapArea {
@@ -1404,7 +1514,7 @@ type SwapArea struct {
 
 func (x *SwapArea) Reset() {
 	*x = SwapArea{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[16]
+	mi := &file_kild_node_v1_node_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1416,7 +1526,7 @@ func (x *SwapArea) String() string {
 func (*SwapArea) ProtoMessage() {}
 
 func (x *SwapArea) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[16]
+	mi := &file_kild_node_v1_node_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1429,7 +1539,7 @@ func (x *SwapArea) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwapArea.ProtoReflect.Descriptor instead.
 func (*SwapArea) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{16}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SwapArea) GetName() string {
@@ -1500,7 +1610,7 @@ type Program struct {
 
 func (x *Program) Reset() {
 	*x = Program{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[17]
+	mi := &file_kild_node_v1_node_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1512,7 +1622,7 @@ func (x *Program) String() string {
 func (*Program) ProtoMessage() {}
 
 func (x *Program) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[17]
+	mi := &file_kild_node_v1_node_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1525,7 +1635,7 @@ func (x *Program) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Program.ProtoReflect.Descriptor instead.
 func (*Program) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{17}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Program) GetPid() uint32 {
@@ -1568,7 +1678,7 @@ type NodeBuilds struct {
 
 func (x *NodeBuilds) Reset() {
 	*x = NodeBuilds{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[18]
+	mi := &file_kild_node_v1_node_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1580,7 +1690,7 @@ func (x *NodeBuilds) String() string {
 func (*NodeBuilds) ProtoMessage() {}
 
 func (x *NodeBuilds) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[18]
+	mi := &file_kild_node_v1_node_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1593,7 +1703,7 @@ func (x *NodeBuilds) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeBuilds.ProtoReflect.Descriptor instead.
 func (*NodeBuilds) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{18}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *NodeBuilds) GetProblem() string {
@@ -1626,7 +1736,7 @@ type UpdateRequest struct {
 
 func (x *UpdateRequest) Reset() {
 	*x = UpdateRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[19]
+	mi := &file_kild_node_v1_node_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1638,7 +1748,7 @@ func (x *UpdateRequest) String() string {
 func (*UpdateRequest) ProtoMessage() {}
 
 func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[19]
+	mi := &file_kild_node_v1_node_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1651,7 +1761,7 @@ func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{19}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *UpdateRequest) GetVersion() string {
@@ -1669,7 +1779,7 @@ type UpdateResponse struct {
 
 func (x *UpdateResponse) Reset() {
 	*x = UpdateResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[20]
+	mi := &file_kild_node_v1_node_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1681,7 +1791,7 @@ func (x *UpdateResponse) String() string {
 func (*UpdateResponse) ProtoMessage() {}
 
 func (x *UpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[20]
+	mi := &file_kild_node_v1_node_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1694,7 +1804,7 @@ func (x *UpdateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateResponse.ProtoReflect.Descriptor instead.
 func (*UpdateResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{20}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{21}
 }
 
 type SetRegistryRequest struct {
@@ -1712,7 +1822,7 @@ type SetRegistryRequest struct {
 
 func (x *SetRegistryRequest) Reset() {
 	*x = SetRegistryRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[21]
+	mi := &file_kild_node_v1_node_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1724,7 +1834,7 @@ func (x *SetRegistryRequest) String() string {
 func (*SetRegistryRequest) ProtoMessage() {}
 
 func (x *SetRegistryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[21]
+	mi := &file_kild_node_v1_node_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1737,7 +1847,7 @@ func (x *SetRegistryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRegistryRequest.ProtoReflect.Descriptor instead.
 func (*SetRegistryRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{21}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SetRegistryRequest) GetHost() string {
@@ -1776,7 +1886,7 @@ type SetRegistryResponse struct {
 
 func (x *SetRegistryResponse) Reset() {
 	*x = SetRegistryResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[22]
+	mi := &file_kild_node_v1_node_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1788,7 +1898,7 @@ func (x *SetRegistryResponse) String() string {
 func (*SetRegistryResponse) ProtoMessage() {}
 
 func (x *SetRegistryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[22]
+	mi := &file_kild_node_v1_node_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1801,7 +1911,7 @@ func (x *SetRegistryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRegistryResponse.ProtoReflect.Descriptor instead.
 func (*SetRegistryResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{22}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{23}
 }
 
 type SetViaRequest struct {
@@ -1814,7 +1924,7 @@ type SetViaRequest struct {
 
 func (x *SetViaRequest) Reset() {
 	*x = SetViaRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[23]
+	mi := &file_kild_node_v1_node_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1826,7 +1936,7 @@ func (x *SetViaRequest) String() string {
 func (*SetViaRequest) ProtoMessage() {}
 
 func (x *SetViaRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[23]
+	mi := &file_kild_node_v1_node_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1839,7 +1949,7 @@ func (x *SetViaRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetViaRequest.ProtoReflect.Descriptor instead.
 func (*SetViaRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{23}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *SetViaRequest) GetHttp() bool {
@@ -1864,7 +1974,7 @@ type SetViaResponse struct {
 
 func (x *SetViaResponse) Reset() {
 	*x = SetViaResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[24]
+	mi := &file_kild_node_v1_node_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1876,7 +1986,7 @@ func (x *SetViaResponse) String() string {
 func (*SetViaResponse) ProtoMessage() {}
 
 func (x *SetViaResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[24]
+	mi := &file_kild_node_v1_node_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1889,7 +1999,7 @@ func (x *SetViaResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetViaResponse.ProtoReflect.Descriptor instead.
 func (*SetViaResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{24}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{25}
 }
 
 type OpenProbeRequest struct {
@@ -1908,7 +2018,7 @@ type OpenProbeRequest struct {
 
 func (x *OpenProbeRequest) Reset() {
 	*x = OpenProbeRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[25]
+	mi := &file_kild_node_v1_node_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1920,7 +2030,7 @@ func (x *OpenProbeRequest) String() string {
 func (*OpenProbeRequest) ProtoMessage() {}
 
 func (x *OpenProbeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[25]
+	mi := &file_kild_node_v1_node_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1933,7 +2043,7 @@ func (x *OpenProbeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenProbeRequest.ProtoReflect.Descriptor instead.
 func (*OpenProbeRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{25}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *OpenProbeRequest) GetProtocol() string {
@@ -2004,7 +2114,7 @@ type OpenProbeResponse struct {
 
 func (x *OpenProbeResponse) Reset() {
 	*x = OpenProbeResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[26]
+	mi := &file_kild_node_v1_node_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2016,7 +2126,7 @@ func (x *OpenProbeResponse) String() string {
 func (*OpenProbeResponse) ProtoMessage() {}
 
 func (x *OpenProbeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[26]
+	mi := &file_kild_node_v1_node_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2029,7 +2139,7 @@ func (x *OpenProbeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenProbeResponse.ProtoReflect.Descriptor instead.
 func (*OpenProbeResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{26}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *OpenProbeResponse) GetPort() uint32 {
@@ -2072,7 +2182,7 @@ type DialProbeRequest struct {
 
 func (x *DialProbeRequest) Reset() {
 	*x = DialProbeRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[27]
+	mi := &file_kild_node_v1_node_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2084,7 +2194,7 @@ func (x *DialProbeRequest) String() string {
 func (*DialProbeRequest) ProtoMessage() {}
 
 func (x *DialProbeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[27]
+	mi := &file_kild_node_v1_node_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2097,7 +2207,7 @@ func (x *DialProbeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DialProbeRequest.ProtoReflect.Descriptor instead.
 func (*DialProbeRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{27}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *DialProbeRequest) GetProtocol() string {
@@ -2140,7 +2250,7 @@ type DialProbeResponse struct {
 
 func (x *DialProbeResponse) Reset() {
 	*x = DialProbeResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[28]
+	mi := &file_kild_node_v1_node_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2152,7 +2262,7 @@ func (x *DialProbeResponse) String() string {
 func (*DialProbeResponse) ProtoMessage() {}
 
 func (x *DialProbeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[28]
+	mi := &file_kild_node_v1_node_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2165,7 +2275,7 @@ func (x *DialProbeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DialProbeResponse.ProtoReflect.Descriptor instead.
 func (*DialProbeResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{28}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *DialProbeResponse) GetMet() string {
@@ -2253,7 +2363,7 @@ const file_kild_node_v1_node_proto_rawDesc = "" +
 	"\tnode_name\x18\x03 \x01(\tR\bnodeName\x12\x14\n" +
 	"\x05renew\x18\x04 \x01(\bR\x05renew\x12!\n" +
 	"\fcheck_builds\x18\x05 \x01(\bR\vcheckBuilds\x12\x1b\n" +
-	"\tno_builds\x18\x06 \x01(\bR\bnoBuilds\"\x87\x03\n" +
+	"\tno_builds\x18\x06 \x01(\bR\bnoBuilds\"\xbb\x03\n" +
 	"\x11HeartbeatResponse\x12\x1b\n" +
 	"\tcpu_cores\x18\x01 \x01(\x01R\bcpuCores\x12\x12\n" +
 	"\x04load\x18\x02 \x01(\x01R\x04load\x12!\n" +
@@ -2266,7 +2376,25 @@ const file_kild_node_v1_node_proto_rawDesc = "" +
 	"\fupdate_error\x18\b \x01(\tR\vupdateError\x120\n" +
 	"\x06builds\x18\t \x01(\v2\x18.kild.node.v1.NodeBuildsR\x06builds\x12,\n" +
 	"\x06memory\x18\n" +
-	" \x01(\v2\x14.kild.node.v1.MemoryR\x06memory\"\x80\x03\n" +
+	" \x01(\v2\x14.kild.node.v1.MemoryR\x06memory\x122\n" +
+	"\bcounters\x18\v \x01(\v2\x16.kild.node.v1.CountersR\bcounters\"\xe8\x02\n" +
+	"\bCounters\x12\x19\n" +
+	"\bclock_ms\x18\x01 \x01(\x04R\aclockMs\x12%\n" +
+	"\fdisk_busy_ms\x18\x02 \x01(\x04H\x00R\n" +
+	"diskBusyMs\x88\x01\x01\x12\x1b\n" +
+	"\tdisk_kind\x18\x03 \x01(\tR\bdiskKind\x12*\n" +
+	"\x0ereceived_bytes\x18\x04 \x01(\x04H\x01R\rreceivedBytes\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"sent_bytes\x18\x05 \x01(\x04H\x02R\tsentBytes\x88\x01\x01\x12#\n" +
+	"\rnetwork_mbits\x18\x06 \x01(\x04R\fnetworkMbits\x12\x1e\n" +
+	"\bcpu_busy\x18\a \x01(\x04H\x03R\acpuBusy\x88\x01\x01\x12\x1c\n" +
+	"\acpu_all\x18\b \x01(\x04H\x04R\x06cpuAll\x88\x01\x01B\x0f\n" +
+	"\r_disk_busy_msB\x11\n" +
+	"\x0f_received_bytesB\r\n" +
+	"\v_sent_bytesB\v\n" +
+	"\t_cpu_busyB\n" +
+	"\n" +
+	"\b_cpu_all\"\x80\x03\n" +
 	"\x06Memory\x12\x14\n" +
 	"\x05total\x18\x01 \x01(\x04R\x05total\x12\x1c\n" +
 	"\tavailable\x18\x02 \x01(\x04R\tavailable\x12\x10\n" +
@@ -2384,7 +2512,7 @@ func file_kild_node_v1_node_proto_rawDescGZIP() []byte {
 	return file_kild_node_v1_node_proto_rawDescData
 }
 
-var file_kild_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_kild_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_kild_node_v1_node_proto_goTypes = []any{
 	(*NodeFacts)(nil),             // 0: kild.node.v1.NodeFacts
 	(*JoinRequest)(nil),           // 1: kild.node.v1.JoinRequest
@@ -2398,58 +2526,60 @@ var file_kild_node_v1_node_proto_goTypes = []any{
 	(*Refusal)(nil),               // 9: kild.node.v1.Refusal
 	(*HeartbeatRequest)(nil),      // 10: kild.node.v1.HeartbeatRequest
 	(*HeartbeatResponse)(nil),     // 11: kild.node.v1.HeartbeatResponse
-	(*Memory)(nil),                // 12: kild.node.v1.Memory
-	(*ReadMemoryRequest)(nil),     // 13: kild.node.v1.ReadMemoryRequest
-	(*ReadMemoryResponse)(nil),    // 14: kild.node.v1.ReadMemoryResponse
-	(*Swap)(nil),                  // 15: kild.node.v1.Swap
-	(*SwapArea)(nil),              // 16: kild.node.v1.SwapArea
-	(*Program)(nil),               // 17: kild.node.v1.Program
-	(*NodeBuilds)(nil),            // 18: kild.node.v1.NodeBuilds
-	(*UpdateRequest)(nil),         // 19: kild.node.v1.UpdateRequest
-	(*UpdateResponse)(nil),        // 20: kild.node.v1.UpdateResponse
-	(*SetRegistryRequest)(nil),    // 21: kild.node.v1.SetRegistryRequest
-	(*SetRegistryResponse)(nil),   // 22: kild.node.v1.SetRegistryResponse
-	(*SetViaRequest)(nil),         // 23: kild.node.v1.SetViaRequest
-	(*SetViaResponse)(nil),        // 24: kild.node.v1.SetViaResponse
-	(*OpenProbeRequest)(nil),      // 25: kild.node.v1.OpenProbeRequest
-	(*OpenProbeResponse)(nil),     // 26: kild.node.v1.OpenProbeResponse
-	(*DialProbeRequest)(nil),      // 27: kild.node.v1.DialProbeRequest
-	(*DialProbeResponse)(nil),     // 28: kild.node.v1.DialProbeResponse
+	(*Counters)(nil),              // 12: kild.node.v1.Counters
+	(*Memory)(nil),                // 13: kild.node.v1.Memory
+	(*ReadMemoryRequest)(nil),     // 14: kild.node.v1.ReadMemoryRequest
+	(*ReadMemoryResponse)(nil),    // 15: kild.node.v1.ReadMemoryResponse
+	(*Swap)(nil),                  // 16: kild.node.v1.Swap
+	(*SwapArea)(nil),              // 17: kild.node.v1.SwapArea
+	(*Program)(nil),               // 18: kild.node.v1.Program
+	(*NodeBuilds)(nil),            // 19: kild.node.v1.NodeBuilds
+	(*UpdateRequest)(nil),         // 20: kild.node.v1.UpdateRequest
+	(*UpdateResponse)(nil),        // 21: kild.node.v1.UpdateResponse
+	(*SetRegistryRequest)(nil),    // 22: kild.node.v1.SetRegistryRequest
+	(*SetRegistryResponse)(nil),   // 23: kild.node.v1.SetRegistryResponse
+	(*SetViaRequest)(nil),         // 24: kild.node.v1.SetViaRequest
+	(*SetViaResponse)(nil),        // 25: kild.node.v1.SetViaResponse
+	(*OpenProbeRequest)(nil),      // 26: kild.node.v1.OpenProbeRequest
+	(*OpenProbeResponse)(nil),     // 27: kild.node.v1.OpenProbeResponse
+	(*DialProbeRequest)(nil),      // 28: kild.node.v1.DialProbeRequest
+	(*DialProbeResponse)(nil),     // 29: kild.node.v1.DialProbeResponse
 }
 var file_kild_node_v1_node_proto_depIdxs = []int32{
 	0,  // 0: kild.node.v1.JoinRequest.facts:type_name -> kild.node.v1.NodeFacts
 	0,  // 1: kild.node.v1.TunnelHello.facts:type_name -> kild.node.v1.NodeFacts
-	18, // 2: kild.node.v1.HeartbeatResponse.builds:type_name -> kild.node.v1.NodeBuilds
-	12, // 3: kild.node.v1.HeartbeatResponse.memory:type_name -> kild.node.v1.Memory
-	12, // 4: kild.node.v1.ReadMemoryResponse.memory:type_name -> kild.node.v1.Memory
-	15, // 5: kild.node.v1.ReadMemoryResponse.swap:type_name -> kild.node.v1.Swap
-	17, // 6: kild.node.v1.ReadMemoryResponse.programs:type_name -> kild.node.v1.Program
-	16, // 7: kild.node.v1.Swap.areas:type_name -> kild.node.v1.SwapArea
-	1,  // 8: kild.node.v1.NodeService.Join:input_type -> kild.node.v1.JoinRequest
-	3,  // 9: kild.node.v1.NodeService.Renew:input_type -> kild.node.v1.RenewRequest
-	5,  // 10: kild.node.v1.NodeService.ReportBlocked:input_type -> kild.node.v1.ReportBlockedRequest
-	10, // 11: kild.node.v1.NodeAgentService.Heartbeat:input_type -> kild.node.v1.HeartbeatRequest
-	19, // 12: kild.node.v1.NodeAgentService.Update:input_type -> kild.node.v1.UpdateRequest
-	21, // 13: kild.node.v1.NodeAgentService.SetRegistry:input_type -> kild.node.v1.SetRegistryRequest
-	23, // 14: kild.node.v1.NodeAgentService.SetVia:input_type -> kild.node.v1.SetViaRequest
-	25, // 15: kild.node.v1.NodeAgentService.OpenProbe:input_type -> kild.node.v1.OpenProbeRequest
-	27, // 16: kild.node.v1.NodeAgentService.DialProbe:input_type -> kild.node.v1.DialProbeRequest
-	13, // 17: kild.node.v1.NodeAgentService.ReadMemory:input_type -> kild.node.v1.ReadMemoryRequest
-	2,  // 18: kild.node.v1.NodeService.Join:output_type -> kild.node.v1.JoinResponse
-	4,  // 19: kild.node.v1.NodeService.Renew:output_type -> kild.node.v1.RenewResponse
-	6,  // 20: kild.node.v1.NodeService.ReportBlocked:output_type -> kild.node.v1.ReportBlockedResponse
-	11, // 21: kild.node.v1.NodeAgentService.Heartbeat:output_type -> kild.node.v1.HeartbeatResponse
-	20, // 22: kild.node.v1.NodeAgentService.Update:output_type -> kild.node.v1.UpdateResponse
-	22, // 23: kild.node.v1.NodeAgentService.SetRegistry:output_type -> kild.node.v1.SetRegistryResponse
-	24, // 24: kild.node.v1.NodeAgentService.SetVia:output_type -> kild.node.v1.SetViaResponse
-	26, // 25: kild.node.v1.NodeAgentService.OpenProbe:output_type -> kild.node.v1.OpenProbeResponse
-	28, // 26: kild.node.v1.NodeAgentService.DialProbe:output_type -> kild.node.v1.DialProbeResponse
-	14, // 27: kild.node.v1.NodeAgentService.ReadMemory:output_type -> kild.node.v1.ReadMemoryResponse
-	18, // [18:28] is the sub-list for method output_type
-	8,  // [8:18] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	19, // 2: kild.node.v1.HeartbeatResponse.builds:type_name -> kild.node.v1.NodeBuilds
+	13, // 3: kild.node.v1.HeartbeatResponse.memory:type_name -> kild.node.v1.Memory
+	12, // 4: kild.node.v1.HeartbeatResponse.counters:type_name -> kild.node.v1.Counters
+	13, // 5: kild.node.v1.ReadMemoryResponse.memory:type_name -> kild.node.v1.Memory
+	16, // 6: kild.node.v1.ReadMemoryResponse.swap:type_name -> kild.node.v1.Swap
+	18, // 7: kild.node.v1.ReadMemoryResponse.programs:type_name -> kild.node.v1.Program
+	17, // 8: kild.node.v1.Swap.areas:type_name -> kild.node.v1.SwapArea
+	1,  // 9: kild.node.v1.NodeService.Join:input_type -> kild.node.v1.JoinRequest
+	3,  // 10: kild.node.v1.NodeService.Renew:input_type -> kild.node.v1.RenewRequest
+	5,  // 11: kild.node.v1.NodeService.ReportBlocked:input_type -> kild.node.v1.ReportBlockedRequest
+	10, // 12: kild.node.v1.NodeAgentService.Heartbeat:input_type -> kild.node.v1.HeartbeatRequest
+	20, // 13: kild.node.v1.NodeAgentService.Update:input_type -> kild.node.v1.UpdateRequest
+	22, // 14: kild.node.v1.NodeAgentService.SetRegistry:input_type -> kild.node.v1.SetRegistryRequest
+	24, // 15: kild.node.v1.NodeAgentService.SetVia:input_type -> kild.node.v1.SetViaRequest
+	26, // 16: kild.node.v1.NodeAgentService.OpenProbe:input_type -> kild.node.v1.OpenProbeRequest
+	28, // 17: kild.node.v1.NodeAgentService.DialProbe:input_type -> kild.node.v1.DialProbeRequest
+	14, // 18: kild.node.v1.NodeAgentService.ReadMemory:input_type -> kild.node.v1.ReadMemoryRequest
+	2,  // 19: kild.node.v1.NodeService.Join:output_type -> kild.node.v1.JoinResponse
+	4,  // 20: kild.node.v1.NodeService.Renew:output_type -> kild.node.v1.RenewResponse
+	6,  // 21: kild.node.v1.NodeService.ReportBlocked:output_type -> kild.node.v1.ReportBlockedResponse
+	11, // 22: kild.node.v1.NodeAgentService.Heartbeat:output_type -> kild.node.v1.HeartbeatResponse
+	21, // 23: kild.node.v1.NodeAgentService.Update:output_type -> kild.node.v1.UpdateResponse
+	23, // 24: kild.node.v1.NodeAgentService.SetRegistry:output_type -> kild.node.v1.SetRegistryResponse
+	25, // 25: kild.node.v1.NodeAgentService.SetVia:output_type -> kild.node.v1.SetViaResponse
+	27, // 26: kild.node.v1.NodeAgentService.OpenProbe:output_type -> kild.node.v1.OpenProbeResponse
+	29, // 27: kild.node.v1.NodeAgentService.DialProbe:output_type -> kild.node.v1.DialProbeResponse
+	15, // 28: kild.node.v1.NodeAgentService.ReadMemory:output_type -> kild.node.v1.ReadMemoryResponse
+	19, // [19:29] is the sub-list for method output_type
+	9,  // [9:19] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_kild_node_v1_node_proto_init() }
@@ -2458,13 +2588,14 @@ func file_kild_node_v1_node_proto_init() {
 		return
 	}
 	file_kild_node_v1_node_proto_msgTypes[12].OneofWrappers = []any{}
+	file_kild_node_v1_node_proto_msgTypes[13].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_node_v1_node_proto_rawDesc), len(file_kild_node_v1_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   29,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

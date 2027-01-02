@@ -721,6 +721,22 @@ How often each replica's health check runs for the load balancer.
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_LB_READINESS_INTERVAL` |
 
+## deploy.nodes
+
+### `deploy.nodes.at_once`
+
+**Nodes updated at once**
+
+A service on chosen nodes is updated node by node. This many nodes get the new version at the same time. 1: a bad version reaches one node and is taken back. More is faster.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1` |
+| Range | 1 – 1000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_NODES_AT_ONCE` |
+
 ## deploy.orphans
 
 ### `deploy.orphans.grace`

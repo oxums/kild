@@ -114,6 +114,7 @@ func (s *Server) register() {
 	s.registerBuildElsewhere()  // one build on a machine somebody picked (ops_build_elsewhere.go, D495)
 	s.registerBuildLists()      // which machines build (ops_build_lists.go, D493)
 	s.registerPlacement()       // which machine a service runs on (ops_placement.go, D356)
+	s.registerNodeMatch()       // which nodes have what something needs (ops_node_match.go, D514)
 	s.registerGPUs()            // GPUs for services (ops_gpu.go, D381)
 	s.registerSandboxes()       // sandboxes on c/gvisor (ops_sandbox.go, D90)
 	s.registerSandboxMetrics()  // a sandbox's metric history (ops_sandbox_metrics.go)

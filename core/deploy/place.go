@@ -18,6 +18,7 @@ import (
 	"github.com/oxums/kild/core/domain"
 	"github.com/oxums/kild/core/jobs"
 	"github.com/oxums/kild/core/logmark"
+	"github.com/oxums/kild/core/nodematch"
 	"github.com/oxums/kild/core/placement"
 	"github.com/oxums/kild/core/store"
 	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
@@ -248,6 +249,11 @@ func (e *Engine) compare(ctx context.Context, d *domain.Deployment, snap *Snapsh
 			req.Nodes[i] = nodes[k].Name
 		}
 	}
+	if !alone {
+		if err := e.fit(ctx, d, p.Required, nodes); err != nil {
+			return req, nil, err
+		}
+	}
 	images := map[string]bool{}
 	if old := e.imageNodes(ctx, d, snap); old != nil {
 		images = old
@@ -277,6 +283,50 @@ func (e *Engine) compare(ctx context.Context, d *domain.Deployment, snap *Snapsh
 	}
 	wg.Wait()
 	return req, nodes, e.compareGPUs(ctx, d, snap, &req, nodes, pin)
+}
+
+// fit notes on each machine why it does not have what the service requires (config.placement.required, D514).
+func (e *Engine) fit(ctx context.Context, d *domain.Deployment, required []nodematch.Need, nodes []placement.Node) error {
+	if len(required) == 0 || e.fleet.Fit == nil {
+		return nil
+	}
+	there, err := e.standsOn(ctx, d)
+	if err != nil {
+		return err
+	}
+	fits, err := e.fleet.Fit(ctx, d.EnvironmentID, required, there)
+	if err != nil {
+		return fmt.Errorf("which nodes have what the service requires (config.placement.required) is not known: %w", err)
+	}
+	for i := range nodes {
+		if p := fits[nodes[i].ID]; p.State != nodematch.Fits {
+			nodes[i].Unfit, nodes[i].NeverFits = firstOf(strings.TrimRight(p.Reason, ". "), "It is not known what it has"), p.State == nodematch.Never
+		}
+	}
+	return nil
+}
+
+// standsOn are the machines where replicas of d's service run now, in any version. Without rows that is the server.
+func (e *Engine) standsOn(ctx context.Context, d *domain.Deployment) (map[string]bool, error) {
+	out, placed := map[string]bool{}, map[string]bool{}
+	for _, r := range e.fleet.Book.All() {
+		if r.EnvironmentID == d.EnvironmentID && r.ResourceID == d.ResourceID && r.Replica >= 0 {
+			if placed[r.DeploymentID] = true; runs(r) {
+				out[r.Node] = true
+			}
+		}
+	}
+	old, err := e.serving(ctx, d.EnvironmentID, d.ResourceID, domain.DeployActive)
+	if err != nil {
+		if errors.Is(err, store.ErrConflict) { // none
+			return out, nil
+		}
+		return nil, err
+	}
+	if !placed[old.ID] {
+		out[placement.Server] = true
+	}
+	return out, nil
 }
 
 // wants is the memory one replica may grow to.

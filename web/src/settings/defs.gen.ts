@@ -485,7 +485,14 @@ export interface SettingValues {
   "ui.motion.snappy.duration": number;
   "ui.motion.speed": number;
   "ui.nodes.emulation_poll": number;
+  "ui.nodes.match_delay": number;
+  "ui.nodes.match_reasons": number;
+  "ui.nodes.match_refresh": number;
   "ui.nodes.mesh.picture_max": number;
+  "ui.nodes.new_need_cores": string;
+  "ui.nodes.new_need_disk": string;
+  "ui.nodes.new_need_load": number;
+  "ui.nodes.new_need_memory": string;
   "ui.nodes.offer_builds": boolean;
   "ui.nodes.tailnet_search_from": number;
   "ui.notify.bell_size": number;
@@ -7870,6 +7877,55 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.nodes.match_delay",
+    "kind": "duration",
+    "default": 250,
+    "title": "Nodes that fit: delay",
+    "description": "How long after your last change it looks which nodes fit.",
+    "group": "ui.nodes",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.nodes.match_reasons",
+    "kind": "int",
+    "default": 4,
+    "title": "Nodes that fit: reasons",
+    "description": "How many nodes it lists with the reason they fit or not. The others are one click away.",
+    "group": "ui.nodes",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.nodes.match_refresh",
+    "kind": "duration",
+    "default": 5000,
+    "title": "Nodes that fit: refresh",
+    "description": "Where you say what a node needs to have, how often it looks again which nodes have that now.",
+    "group": "ui.nodes",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 300000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.nodes.mesh.picture_max",
     "kind": "int",
     "default": 5,
@@ -7881,6 +7937,61 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 2,
     "max": 8,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.nodes.new_need_cores",
+    "kind": "string",
+    "default": "1",
+    "title": "New need: cores",
+    "description": "The same for a processor.",
+    "group": "ui.nodes",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.nodes.new_need_disk",
+    "kind": "string",
+    "default": "10 GB",
+    "title": "New need: disk",
+    "description": "The same for a disk.",
+    "group": "ui.nodes",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.nodes.new_need_load",
+    "kind": "int",
+    "default": 70,
+    "title": "New need: load",
+    "description": "The same for how busy a processor may be.",
+    "group": "ui.nodes",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100,
+    "unit": "%",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.nodes.new_need_memory",
+    "kind": "string",
+    "default": "1 GB",
+    "title": "New need: memory",
+    "description": "What a new need for memory asks for, until you change it.",
+    "group": "ui.nodes",
+    "scopes": [
+      "user"
+    ],
     "client": true,
     "advanced": true
   },

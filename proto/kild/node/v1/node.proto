@@ -209,6 +209,20 @@ message HeartbeatResponse {
   string update_error = 8; // why the last Update did not finish
   NodeBuilds builds = 9; // unset: an agent that cannot build for the server yet (D412)
   Memory memory = 10; // unset: an agent from before D417
+  Counters counters = 11; // unset: an agent from before D514
+}
+
+// Counters is how much a machine's parts have done. They only grow, until the machine or its agent
+// starts again: the server makes rates from two of them, so the node keeps nothing for it.
+message Counters {
+  uint64 clock_ms = 1; // the agent's own, since it started
+  optional uint64 disk_busy_ms = 2; // the busiest of the disks that volumes are on. Unset: not known
+  string disk_kind = 3; // ssd or hdd; empty: not known
+  optional uint64 received_bytes = 4; // of the network that leads out. Unset: not known
+  optional uint64 sent_bytes = 5;
+  uint64 network_mbits = 6; // its speed in Mbit/s; 0: not known, as in most virtual machines
+  optional uint64 cpu_busy = 7; // in the kernel's ticks, over all cores
+  optional uint64 cpu_all = 8;
 }
 
 // Memory is one reading of a machine's memory, in bytes (/proc/meminfo, PSI and ZFS' arcstats).

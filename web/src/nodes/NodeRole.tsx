@@ -14,6 +14,7 @@ import { Field, Input } from "@/ui/input";
 import { Switch } from "@/ui/switch";
 import { Truncated } from "@/ui/tooltip";
 import type { CarriedPort, Node } from "./api";
+import { Labels } from "./Labels";
 import { isPrivate, regionProblem, regionsOf, WAYS } from "./logic";
 import * as ops from "./ops";
 
@@ -32,6 +33,7 @@ export function NodeRole({ n, all }: { n: Node; all: readonly Node[] }) {
       >
         {(p) => <AutocompleteInput {...p} mono items={regionsOf(all)} maxLength={40} placeholder="None, or a name such as eu-west" />}
       </Saved>
+      <Labels n={n} all={all} />
       {!n.server && (
         <div>
           {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is inside */}

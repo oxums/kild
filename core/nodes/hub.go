@@ -16,6 +16,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/nodematch"
 	"github.com/oxums/kild/core/nodes/link"
 	"github.com/oxums/kild/core/router/gate"
 	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
@@ -150,6 +151,9 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	first := mem.boot != boot || len(mem.conns) == 0
+	if mem.boot != boot || mem.meter == nil {
+		mem.meter = &nodematch.Meter{} // its counters begin at zero again
+	}
 	var old []*tunnel
 	mem.conns = slices.DeleteFunc(mem.conns, func(o *tunnel) bool {
 		if o.index == t.index {
@@ -372,12 +376,15 @@ func (s *Service) beat(ctx context.Context, m *member, t *tunnel) {
 
 func (s *Service) alive(m *member, t *tunnel, h *nodev1.HeartbeatResponse) {
 	u := UsageOf(h)
+	sample := SampleOf(h, s.now())
+	window := s.Window()
 	s.mu.Lock()
 	if !slices.Contains(m.conns, t) { // replaced: it may be another machine's by now
 		s.mu.Unlock()
 		return
 	}
 	first, was := m.usage == nil, m.builds
+	m.meter.Add(sample, window)
 	m.lastSeen, m.usage, m.builds, m.updateErr = s.now(), u, buildingOf(h.Builds), Clean(h.UpdateError, 400)
 	news := (was == nil) != (m.builds == nil) || was != nil && was.code != m.builds.code
 	s.mu.Unlock()
@@ -392,6 +399,13 @@ func UsageOf(h *nodev1.HeartbeatResponse) *Usage {
 	m := link.ReadingOf(h.Memory)
 	return &Usage{SwapTotal: m.SwapTotalBytes, SwapFree: m.SwapFreeBytes, CPUCores: finite(h.CpuCores), Load: finite(h.Load), MemoryTotal: min(h.MemoryTotal, most), MemoryAvailable: min(h.MemoryAvailable, h.MemoryTotal, most),
 		DiskTotal: min(h.DiskTotal, most), DiskFree: min(h.DiskFree, h.DiskTotal, most)}
+}
+
+// SampleOf is a heartbeat's numbers for comparing machines (core/nodematch).
+func SampleOf(h *nodev1.HeartbeatResponse, at time.Time) nodematch.Sample {
+	u, c := UsageOf(h), h.Counters
+	return nodematch.Sample{At: at, RAMFree: float64(u.MemoryAvailable), RAMTotal: float64(u.MemoryTotal), SwapFree: float64(u.SwapFree), SwapTotal: float64(u.SwapTotal),
+		DiskFree: float64(u.DiskFree), DiskTotal: float64(u.DiskTotal), Cores: u.CPUCores, Load: u.Load, DiskKind: c.GetDiskKind(), Counters: link.ReadCounters(c)}.Clean()
 }
 
 func finite(f float64) float64 {

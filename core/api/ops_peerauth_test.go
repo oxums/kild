@@ -1181,7 +1181,7 @@ var harmless = map[string]string{
 		"plan-time-travel start-time-travel switch-time-travel undo-time-travel " + // the token of a plan starts this one run, for whoever may do that without it too
 		"install-component-requirement add-missing-components control-component crash-component set-component-grants create-component install-component-index-entry pin-component-index-entry " +
 		"rescan-component-packages refresh-component-index share-resource-logs preview-cache-cleanup share-build-cache set-ai-user-limit stop-sign-in rename-token rename-peer rename-component " +
-		"update-node-settings update-node-join-token update-node cordon-node uncordon-node drain-node prune-node-images " +
+		"match-nodes update-node-settings update-node-join-token update-node cordon-node uncordon-node drain-node prune-node-images " +
 		"list-port-servers switch-port-server stop-devbox set-devbox-prebuilds create-sandbox snapshot-sandbox pause-sandbox resume-sandbox hold-sandbox release-sandbox run-sandbox-forever stop-running-sandbox-forever keep-sandbox-alive add-sandbox-time set-sandbox-timeout set-sandbox-pool " +
 		"put-sleep-schedule iac-plan iac-put-resource iac-patch-resource iac-delete-resource iac-forget-managed",
 }

@@ -40,7 +40,7 @@ export interface NodesApi {
   /** confirm: the person was told that people connect to public ports there by a name that goes. */
   rename(id: string, name: string, confirm?: boolean): Promise<Node>;
   /** What placement and visitors need to know about it (D356), which ports may open there (D436), how it connects, and who manages its swap (D408). For the server's own machine only its region and its swap. confirm: the person was told which ports stop. */
-  configure(id: string, to: { region?: string; swap?: "kild" | "system" | "default"; public?: boolean; publicAddresses?: string[]; carriesPorts?: boolean; portName?: string; confirm?: boolean } & Partial<WayTo>): Promise<Node>;
+  configure(id: string, to: { region?: string; addLabels?: string[]; removeLabels?: string[]; swap?: "kild" | "system" | "default"; public?: boolean; publicAddresses?: string[]; carriesPorts?: boolean; portName?: string; confirm?: boolean } & Partial<WayTo>): Promise<Node>;
   /** What it is for. confirm: the person was told what that means; without it the server refuses what somebody has to know first, and says it (428). */
   setRole(id: string, role: Role, confirm: boolean): Promise<Node>;
   /**

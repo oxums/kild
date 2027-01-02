@@ -1047,9 +1047,13 @@ type AttachRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	NetworkId  string                 `protobuf:"bytes,1,opt,name=network_id,json=networkId,proto3" json:"network_id,omitempty"`
 	WorkloadId string                 `protobuf:"bytes,2,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
-	Aliases    []string               `protobuf:"bytes,3,rep,name=aliases,proto3" json:"aliases,omitempty"` // DNS names: "api", "1.api"
-	HostPorts  []*HostPort            `protobuf:"bytes,4,rep,name=host_ports,json=hostPorts,proto3" json:"host_ports,omitempty"`
-	Kind       AttachmentKind         `protobuf:"varint,5,opt,name=kind,proto3,enum=kild.network.v1.AttachmentKind" json:"kind,omitempty"` // what the backend can take
+	// DNS names: "api", "1.api". One that ends with "?" ("api-2?") is a name
+	// without the "?" for as long as no workload and no node service of the
+	// network has it as its own: a service that is really called so wins, also
+	// while it cannot be reached. Components that do not know this answer no such name.
+	Aliases   []string       `protobuf:"bytes,3,rep,name=aliases,proto3" json:"aliases,omitempty"`
+	HostPorts []*HostPort    `protobuf:"bytes,4,rep,name=host_ports,json=hostPorts,proto3" json:"host_ports,omitempty"`
+	Kind      AttachmentKind `protobuf:"varint,5,opt,name=kind,proto3,enum=kild.network.v1.AttachmentKind" json:"kind,omitempty"` // what the backend can take
 	// Bandwidth limits (D47). Attach again with new limits to change them in
 	// place; the address and namespace stay.
 	Limits *Limits `protobuf:"bytes,6,opt,name=limits,proto3" json:"limits,omitempty"`
@@ -3474,7 +3478,7 @@ type RemoteWorkload struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	NetworkId     string                 `protobuf:"bytes,1,opt,name=network_id,json=networkId,proto3" json:"network_id,omitempty"`
 	NodeId        string                 `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	Aliases       []string               `protobuf:"bytes,3,rep,name=aliases,proto3" json:"aliases,omitempty"` // "api", "1.api"
+	Aliases       []string               `protobuf:"bytes,3,rep,name=aliases,proto3" json:"aliases,omitempty"` // as in AttachRequest: "api", "1.api", "api-2?"
 	Ipv4          string                 `protobuf:"bytes,4,opt,name=ipv4,proto3" json:"ipv4,omitempty"`
 	Ipv6          string                 `protobuf:"bytes,5,opt,name=ipv6,proto3" json:"ipv6,omitempty"`
 	unknownFields protoimpl.UnknownFields

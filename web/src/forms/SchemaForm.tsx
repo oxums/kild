@@ -146,6 +146,7 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, locked, 
               value={v[f.key]}
               replicas={Number(seen.replicas) || 1}
               max={schema.properties?.replicas?.maximum ?? 10}
+              envId={context?.envId}
               readOnly={readOnly || held}
               onChange={(x, replicas) => onChange({ ...v, [f.key]: x, ...(replicas !== undefined && { replicas }) })}
             />

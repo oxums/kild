@@ -503,7 +503,7 @@ func (s *Server) stageOr(ctx context.Context, p *auth.Principal, e *domain.Envir
 			if err := s.checkConfig(ni.Kind, cfg); err != nil {
 				return err
 			}
-			if err := s.settlePlaces(placesAt(e.ProjectID, e.ID), cfg, nil); err != nil { // ops_placement.go, D511
+			if err := s.settlePlaces(placesAt(e.ProjectID, e.ID), draft, cfg, nil); err != nil { // ops_placement.go, D511
 				return err
 			}
 			if err := s.checkGPUStage(e.ProjectID, nil, cfg); err != nil { // ops_gpu.go, D381
@@ -542,7 +542,7 @@ func (s *Server) stageOr(ctx context.Context, p *auth.Principal, e *domain.Envir
 			if err := s.checkConfig(cur.Kind, in.Body.Patch.Config); err != nil {
 				return err
 			}
-			if err := s.settlePlaces(placesAt(e.ProjectID, e.ID), in.Body.Patch.Config, cur); err != nil { // ops_placement.go, D511
+			if err := s.settlePlaces(placesAt(e.ProjectID, e.ID), draft, in.Body.Patch.Config, cur); err != nil { // ops_placement.go, D511
 				return err
 			}
 			if err := s.checkReleaseStage(ctx, e, draft, cur, in.Body.Patch.Config); err != nil { // ops_release.go, D196

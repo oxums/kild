@@ -55,7 +55,7 @@ The models on the machines it could run on and how many are free, and what would
 | `count` | query | `integer (int64)` |  | As config.gpu.count would be. |
 | `vendor` | query | `"nvidia" \| "amd" \| "intel"` |  | As config.gpu.vendor would be. |
 | `model` | query | `string` |  | As config.gpu.model would be. |
-| `replicas` | query | `integer (int64)` |  | 0: as the service has now. |
+| `replicas` | query | `integer (int64)` |  | In all. 0: as the service has now. |
 
 ### Responses
 

@@ -614,6 +614,13 @@ export declare type HeartbeatResponse = Message<"kild.node.v1.HeartbeatResponse"
    * @generated from field: kild.node.v1.Memory memory = 10;
    */
   memory?: Memory | undefined;
+
+  /**
+   * unset: an agent from before D514
+   *
+   * @generated from field: kild.node.v1.Counters counters = 11;
+   */
+  counters?: Counters | undefined;
 };
 
 /**
@@ -621,6 +628,72 @@ export declare type HeartbeatResponse = Message<"kild.node.v1.HeartbeatResponse"
  * Use `create(HeartbeatResponseSchema)` to create a new message.
  */
 export declare const HeartbeatResponseSchema: GenMessage<HeartbeatResponse>;
+
+/**
+ * Counters is how much a machine's parts have done. They only grow, until the machine or its agent
+ * starts again: the server makes rates from two of them, so the node keeps nothing for it.
+ *
+ * @generated from message kild.node.v1.Counters
+ */
+export declare type Counters = Message<"kild.node.v1.Counters"> & {
+  /**
+   * the agent's own, since it started
+   *
+   * @generated from field: uint64 clock_ms = 1;
+   */
+  clockMs: bigint;
+
+  /**
+   * the busiest of the disks that volumes are on. Unset: not known
+   *
+   * @generated from field: optional uint64 disk_busy_ms = 2;
+   */
+  diskBusyMs?: bigint | undefined;
+
+  /**
+   * ssd or hdd; empty: not known
+   *
+   * @generated from field: string disk_kind = 3;
+   */
+  diskKind: string;
+
+  /**
+   * of the network that leads out. Unset: not known
+   *
+   * @generated from field: optional uint64 received_bytes = 4;
+   */
+  receivedBytes?: bigint | undefined;
+
+  /**
+   * @generated from field: optional uint64 sent_bytes = 5;
+   */
+  sentBytes?: bigint | undefined;
+
+  /**
+   * its speed in Mbit/s; 0: not known, as in most virtual machines
+   *
+   * @generated from field: uint64 network_mbits = 6;
+   */
+  networkMbits: bigint;
+
+  /**
+   * in the kernel's ticks, over all cores
+   *
+   * @generated from field: optional uint64 cpu_busy = 7;
+   */
+  cpuBusy?: bigint | undefined;
+
+  /**
+   * @generated from field: optional uint64 cpu_all = 8;
+   */
+  cpuAll?: bigint | undefined;
+};
+
+/**
+ * Describes the message kild.node.v1.Counters.
+ * Use `create(CountersSchema)` to create a new message.
+ */
+export declare const CountersSchema: GenMessage<Counters>;
 
 /**
  * Memory is one reading of a machine's memory, in bytes (/proc/meminfo, PSI and ZFS' arcstats).

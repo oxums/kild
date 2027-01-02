@@ -97,6 +97,7 @@ type nodeView struct {
 	PublicAddresses []string `json:"publicAddresses"`
 	CarriesPorts    *bool    `json:"carriesPorts"` // an older server does not say
 	PortName        string   `json:"portName"`
+	Labels          []string `json:"labels"`
 	Ports           []struct {
 		Kind  string `json:"kind"`
 		Port  int    `json:"port"`
@@ -390,7 +391,7 @@ removal is refused and nothing changes: cancel that deployment or wait for it
 	}
 	remove.Flags().BoolVar(&leaveWork, "leave-work", false, "stop nothing on the machine, even if it is connected; its sandboxes are marked lost")
 
-	for _, c := range []*cobra.Command{ls, sh, nodeAddCommand(), rename, nodeSetCommand(), nodeRoleCommand(), nodeMemoryCommand(), nodeSwapCommand(), nodeWhereCommand(), simple("cordon", "Stop new work on a node; what runs there stays"), simple("uncordon", "Allow new work on a node again"),
+	for _, c := range []*cobra.Command{ls, sh, nodeAddCommand(), rename, nodeSetCommand(), nodeRoleCommand(), nodeMemoryCommand(), nodeSwapCommand(), nodeWhereCommand(), nodeMatchCommand(), simple("cordon", "Stop new work on a node; what runs there stays"), simple("uncordon", "Allow new work on a node again"),
 		drain, remove, simple("check", "Look again at what a node has installed"), simple("update", "Update a node to the server's version"), meshCommand(), nodeEmulationCommand(), nodeTailnetCommand()} {
 		n.AddCommand(verb(c))
 	}
@@ -752,6 +753,9 @@ func printNode(raw json.RawMessage) error {
 	}
 	if n.Region != "" {
 		stdout.step("region", gNone, n.Region)
+	}
+	if len(n.Labels) > 0 {
+		stdout.step("labels", gNone, strings.Join(n.Labels, ", "))
 	}
 	if n.Public && !n.Server {
 		at := "at the address its connection comes from"

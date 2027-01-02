@@ -1125,10 +1125,21 @@
    },
    "placement": {
     "additionalProperties": false,
-    "description": "With more than one node: how many replicas in which region, or only on some nodes. Left out: anywhere, on different nodes first.",
+    "description": "Left out: on any node, on different ones first.",
     "properties": {
+     "each": {
+      "description": "One replica on each node, also on those that join later. There is no number of replicas then.",
+      "type": "boolean"
+     },
+     "needed": {
+      "additionalProperties": {
+       "type": "object"
+      },
+      "description": "Nodes whose replicas are ready but stopped until they are needed, each with its rule. At least one replica stays without.",
+      "type": "object"
+     },
      "nodes": {
-      "description": "Only on these nodes, by name or id. server is the server's own machine.",
+      "description": "Replicas on any node and in a region only use these nodes, by name or id.",
       "items": {
        "type": "string"
       },
@@ -1136,15 +1147,29 @@
      },
      "regions": {
       "additionalProperties": {
-       "maximum": 10,
        "minimum": 0,
        "type": "integer"
       },
-      "description": "Region to replicas, such as {\"eu-west\": 2, \"us-east\": 1}. Counts instead of replicas.",
+      "description": "As it was written before: region to replicas, such as {\"eu\": 2}. Counts instead of config.replicas. Use replicas with region:eu.",
       "type": "object"
      },
+     "replicas": {
+      "additionalProperties": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "description": "Place to replicas, such as {\"any\": 2, \"region:eu\": 1, \"fra-1\": 1}. any: Kild picks a node, and another one when that is lost. region:\u003cname\u003e: the same, in that region. A node, by name or id (server: the one Kild itself runs on): they belong to it and never move. Together they are config.replicas.",
+      "type": "object"
+     },
+     "required": {
+      "description": "What a node needs to have to get a replica, whatever its place: all of it. Such as [{\"type\": \"label\", \"is\": \"ssd\"}, {\"type\": \"ram\", \"amount\": \"5gb+\"}], as in POST /v1/nodes/match. With each, a node that can never have it gets none.",
+      "items": {
+       "type": "object"
+      },
+      "type": "array"
+     },
      "spread": {
-      "description": "Empty: placement.strategy.",
+      "description": "For replicas on any node and in a region. Empty: placement.strategy.",
       "enum": [
        "spread",
        "pack",
@@ -1153,7 +1178,7 @@
       "type": "string"
      }
     },
-    "title": "Where it runs",
+    "title": "Where the replicas run",
     "type": "object"
    },
    "preDeployCommand": {
@@ -1249,7 +1274,8 @@
    },
    "replicas": {
     "default": 1,
-    "maximum": 10,
+    "description": "How many there are in all, at most placement.replicas.max. Where they run: config.placement.",
+    "maximum": 10000,
     "minimum": 1,
     "title": "Replicas",
     "type": "integer"

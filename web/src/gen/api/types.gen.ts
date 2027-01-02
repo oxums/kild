@@ -14581,6 +14581,114 @@ export type ManifestOutBody = {
     webhooksReachable: boolean;
 };
 
+export type MatchNeed = {
+    /**
+     * ram: how much.
+     */
+    amount?: string | number;
+    /**
+     * cpu: the kind of processor.
+     */
+    arch?: string;
+    /**
+     * load: how busy the processor may be.
+     */
+    below?: string;
+    /**
+     * cpu: how many.
+     */
+    cores?: string | number;
+    /**
+     * gpu: how many. Empty: 1.
+     */
+    count?: string | number;
+    /**
+     * disk: how much is free.
+     */
+    free?: string | number;
+    /**
+     * ram: swap counts too.
+     */
+    includeSwap?: boolean;
+    /**
+     * node, region, label: this one. A list: any of them.
+     */
+    is?: string | Array<string>;
+    /**
+     * disk.
+     */
+    kind?: 'ssd' | 'hdd';
+    /**
+     * gpu: what each card has.
+     */
+    memory?: string | number;
+    /**
+     * gpu: which one.
+     */
+    model?: string;
+    /**
+     * node, region, label, step: not this one. A list: none of them.
+     */
+    not?: string | Array<string>;
+    /**
+     * ram, cpu: of what is free (when empty), or of all it has.
+     */
+    of?: 'free' | 'total';
+    /**
+     * step: on the machine that did this step.
+     */
+    same?: string;
+    /**
+     * near: the service or volume whose machine it has to be.
+     */
+    service?: string;
+    /**
+     * gpu: a card that is free (when empty), or any.
+     */
+    status?: 'available' | 'any';
+    type: 'ram' | 'cpu' | 'gpu' | 'disk' | 'load' | 'node' | 'region' | 'label' | 'near' | 'step';
+    /**
+     * disk: free in this volume. Empty: on the disk where volumes are.
+     */
+    volume?: string;
+};
+
+export type MatchOptions = {
+    /**
+     * What decides between machines that are as good. Empty: roundrobin, the one that was chosen longest ago.
+     */
+    default?: 'roundrobin' | 'random' | 'fewestSteps';
+    /**
+     * What happens after that. any: required does not count any more. Empty: fail.
+     */
+    ifNone?: 'fail' | 'any';
+    /**
+     * Compare free resources by their share of the machine, or by amount. Empty: percentage.
+     */
+    resourcesFreeType?: 'percentage' | 'amount';
+    /**
+     * A smaller difference counts as equal: percent, or with resourcesFreeType amount also an amount like 1gb. Empty: 10%.
+     */
+    significant?: string;
+    /**
+     * How long to wait when no machine fits now. Empty: nodes.match.wait.
+     */
+    wait?: string;
+};
+
+export type MatchPlace = {
+    id: string;
+    name: string;
+    /**
+     * Why it is first or behind, or why it does not do.
+     */
+    reason: string;
+    /**
+     * later: it does not do now, and that may change by itself.
+     */
+    state: 'fits' | 'later' | 'never';
+};
+
 export type Member = {
     avatarUrl?: string;
     disabled?: boolean;
@@ -15380,6 +15488,10 @@ export type Node = {
     id: string;
     joinedAt?: string;
     kernel?: string;
+    /**
+     * What an admin calls it by, such as ssd. Needs can ask for them (required and prefers).
+     */
+    labels?: Array<string>;
     lastSeen?: string;
     name: string;
     needsUpdate: boolean;
@@ -15596,6 +15708,49 @@ export type NodeList = {
     version: string;
 };
 
+export type NodeMatch = {
+    /**
+     * How many fit.
+     */
+    fit: number;
+    /**
+     * Of how many.
+     */
+    of: number;
+    /**
+     * Every machine: those that do, the best first, then the others.
+     */
+    order: Array<MatchPlace>;
+    /**
+     * One sentence.
+     */
+    reason: string;
+    /**
+     * later: none does now, so waiting makes sense. never: what these machines are would have to change.
+     */
+    state: 'fits' | 'later' | 'never';
+};
+
+export type NodeMatchInBody = {
+    /**
+     * By id: for needs about its services and volumes. Needed unless you are an instance admin.
+     */
+    environment?: string;
+    preferOptions?: MatchOptions;
+    /**
+     * What sorts the nodes that do. The first entry that makes a real difference decides, then the next. An entry is a wish, written like a need, or the name of a measurement, of which more is better.
+     */
+    prefers?: Array<'ramFree' | 'swapFree' | 'cpuFree' | 'diskFree' | 'diskIOFree' | 'networkFree' | 'gpuFree' | 'gpuMemoryFree' | 'fewestSteps' | 'fastest' | MatchNeed>;
+    /**
+     * What a node has to have: all of it.
+     */
+    required?: Array<MatchNeed>;
+    /**
+     * By id or name: only nodes it runs on, with the GPUs it has there, as for its workflow steps and crons.
+     */
+    service?: string;
+};
+
 export type NodeRemoveOutBody = {
     /**
      * What may still run on the machine because nothing there was stopped, and how to clean it up.
@@ -15604,6 +15759,10 @@ export type NodeRemoveOutBody = {
 };
 
 export type NodeRenameInBody = {
+    /**
+     * Labels to give it beside those it has.
+     */
+    addLabels?: Array<string>;
     /**
      * TCP and UDP ports of services that run on other machines may open on it. Off closes those that do, and asks first (428).
      */
@@ -15616,6 +15775,10 @@ export type NodeRenameInBody = {
      * Use that address for the next nodes too (the setting cluster.advertise). Only once the node connects by it: 409 for one that is away.
      */
     keep?: boolean;
+    /**
+     * What you call it by, such as ssd or office: all of them, which replaces those it has. Needs can ask for them (required and prefers). Lowercase letters, digits, dots, dashes and underscores.
+     */
+    labels?: Array<string>;
     /**
      * Empty: as it is.
      */
@@ -15636,6 +15799,10 @@ export type NodeRenameInBody = {
      * Which region it counts for, like eu-west: services can ask for replicas per region. Empty text: none.
      */
     region?: string;
+    /**
+     * Labels to take away.
+     */
+    removeLabels?: Array<string>;
     /**
      * For tcp: an address of this server that the node reaches directly. Needed behind a tunnel or proxy (422 address_needed names this server's own).
      */
@@ -15977,6 +16144,7 @@ export type Option = {
      * server: the server's own machine.
      */
     id: string;
+    labels?: Array<string>;
     name: string;
     /**
      * It carries no public ports of services that run elsewhere.
@@ -19514,6 +19682,14 @@ export type ReplicaPlace = {
     node?: string;
     nodeName?: string;
     /**
+     * Its number, from 1. It keeps it, and is called by it: api-2, 2.api.internal.
+     */
+    number: number;
+    /**
+     * Where it belongs: any, region:<name>, or a node's id.
+     */
+    place: string;
+    /**
      * Why it is there, or why it waits.
      */
     reason: string;
@@ -19523,13 +19699,13 @@ export type ReplicaPlace = {
      */
     replacedAt?: string;
     /**
-     * From 0.
+     * From 0: its number less one. Numbers have gaps when a place was taken away.
      */
     replica: number;
     /**
-     * unreachable: its machine does not answer, so nobody knows how it is.
+     * unreachable: its machine does not answer, so nobody knows how it is. On chosen nodes also: left_out (it is not there for now, and nothing waits for it), standby (ready and stopped, for when it is needed), and while an update goes from node to node: live (this node has the new version already) and replaced (this node has handed over to it).
      */
-    state: 'placed' | 'waiting' | 'unreachable';
+    state: 'placed' | 'waiting' | 'unreachable' | 'left_out' | 'standby' | 'live' | 'replaced';
 };
 
 export type ReplicasView = {
@@ -46022,6 +46198,43 @@ export type UpdateNodeJoinTokenResponses = {
 
 export type UpdateNodeJoinTokenResponse = UpdateNodeJoinTokenResponses[keyof UpdateNodeJoinTokenResponses];
 
+export type MatchNodesData = {
+    body: NodeMatchInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/nodes/match';
+};
+
+export type MatchNodesErrors = {
+    /**
+     * Forbidden
+     */
+    403: Problem;
+    /**
+     * Not Found
+     */
+    404: Problem;
+    /**
+     * Unprocessable Entity
+     */
+    422: Problem;
+    /**
+     * Internal Server Error
+     */
+    500: Problem;
+};
+
+export type MatchNodesError = MatchNodesErrors[keyof MatchNodesErrors];
+
+export type MatchNodesResponses = {
+    /**
+     * OK
+     */
+    200: NodeMatch;
+};
+
+export type MatchNodesResponse = MatchNodesResponses[keyof MatchNodesResponses];
+
 export type GetMeshData = {
     body?: never;
     path?: never;
@@ -49217,7 +49430,7 @@ export type GetGpuOptionsData = {
          */
         model?: string;
         /**
-         * 0: as the service has now.
+         * In all. 0: as the service has now.
          */
         replicas?: number;
     };

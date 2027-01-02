@@ -38,7 +38,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`dashboards`](/reference/settings/dashboards/) | 2 |
 | [`dataapi`](/reference/settings/dataapi/) | 14 |
 | [`db`](/reference/settings/db/) | 12 |
-| [`deploy`](/reference/settings/deploy/) | 83 |
+| [`deploy`](/reference/settings/deploy/) | 84 |
 | [`devbox`](/reference/settings/devbox/) | 30 |
 | [`dns`](/reference/settings/dns/) | 13 |
 | [`docs`](/reference/settings/docs/) | 3 |
@@ -75,13 +75,14 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`net`](/reference/settings/net/) | 32 |
 | [`network`](/reference/settings/network/) | 2 |
 | [`node`](/reference/settings/node/) | 2 |
+| [`nodes`](/reference/settings/nodes/) | 8 |
 | [`notify`](/reference/settings/notify/) | 23 |
 | [`outbound`](/reference/settings/outbound/) | 4 |
 | [`peers`](/reference/settings/peers/) | 42 |
 | [`pgha`](/reference/settings/pgha/) | 29 |
 | [`pgupgrade`](/reference/settings/pgupgrade/) | 15 |
 | [`pitr`](/reference/settings/pitr/) | 26 |
-| [`placement`](/reference/settings/placement/) | 27 |
+| [`placement`](/reference/settings/placement/) | 29 |
 | [`previews`](/reference/settings/previews/) | 11 |
 | [`probe`](/reference/settings/probe/) | 4 |
 | [`projdb`](/reference/settings/projdb/) | 4 |
@@ -116,7 +117,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 51 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 721 |
+| [`ui`](/reference/settings/ui/) | 728 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

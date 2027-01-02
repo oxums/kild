@@ -2256,6 +2256,13 @@
             "description": "Place to replicas, such as {\"any\": 2, \"region:eu\": 1, \"fra-1\": 1}. any: Kild picks a node, and another one when that is lost. region:\u003cname\u003e: the same, in that region. A node, by name or id (server: the one Kild itself runs on): they belong to it and never move. Together they are config.replicas.",
             "type": "object"
           },
+          "required": {
+            "description": "What a node needs to have to get a replica, whatever its place: all of it. Such as [{\"type\": \"label\", \"is\": \"ssd\"}, {\"type\": \"ram\", \"amount\": \"5gb+\"}], as in POST /v1/nodes/match. With each, a node that can never have it gets none.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
           "spread": {
             "description": "For replicas on any node and in a region. Empty: placement.strategy.",
             "enum": [

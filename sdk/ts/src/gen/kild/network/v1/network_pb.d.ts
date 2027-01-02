@@ -449,7 +449,10 @@ export declare type AttachRequest = Message<"kild.network.v1.AttachRequest"> & {
   workloadId: string;
 
   /**
-   * DNS names: "api", "1.api"
+   * DNS names: "api", "1.api". One that ends with "?" ("api-2?") is a name
+   * without the "?" for as long as no workload and no node service of the
+   * network has it as its own: a service that is really called so wins, also
+   * while it cannot be reached. Components that do not know this answer no such name.
    *
    * @generated from field: repeated string aliases = 3;
    */
@@ -1769,7 +1772,7 @@ export declare type RemoteWorkload = Message<"kild.network.v1.RemoteWorkload"> &
   nodeId: string;
 
   /**
-   * "api", "1.api"
+   * as in AttachRequest: "api", "1.api", "api-2?"
    *
    * @generated from field: repeated string aliases = 3;
    */

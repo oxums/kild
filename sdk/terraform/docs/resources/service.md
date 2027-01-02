@@ -103,7 +103,7 @@ resource "kild_service" "api" {
 | `quota_inbound` | optional | Inbound allowance. From 0 to 10000000000000. Default: `100000000000`. |
 | `quota_outbound` | optional | Outbound allowance. From 0 to 10000000000000. Default: `100000000000`. |
 | `quota_period` | optional | Traffic quota. One of `off`, `hourly`, `daily`, `weekly`, `monthly`. Default: `off`. |
-| `replicas` | optional | Replicas. From 1 to 10. Default: `1`. |
+| `replicas` | optional | Replicas. How many there are in all, at most placement.replicas.max. Where they run: config.placement. From 1 to 10000. Default: `1`. |
 | `repo` | optional | The repository it is built from, like `acme/api` or a Git address. |
 | `restart_max_retries` | optional | Max restarts. From 1 to 50. Default: `10`. |
 | `restart_policy` | optional | Restart policy. One of `never`, `on-failure`, `always`. Default: `on-failure`. |

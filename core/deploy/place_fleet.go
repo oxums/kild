@@ -20,6 +20,7 @@ import (
 	"github.com/oxums/kild/core/component"
 	"github.com/oxums/kild/core/config"
 	"github.com/oxums/kild/core/hostmem"
+	"github.com/oxums/kild/core/nodematch"
 	"github.com/oxums/kild/core/placement"
 	"github.com/oxums/kild/core/store"
 	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
@@ -83,6 +84,8 @@ type Fleet struct {
 	Config *config.Resolver
 	// Staged picks the machine for a volume a restore makes (LabelStaged is set), whose service it is for.
 	Staged func(ctx context.Context, spec *volumev1.VolumeSpec) (node string, err error)
+	// Fit says which machines have what a service of an environment requires, by id. there: it runs on those, so only what they are counts, not what is free.
+	Fit func(ctx context.Context, envID string, required []nodematch.Need, there map[string]bool) (map[string]nodematch.Place, error)
 }
 
 // LabelBeside names a volume whose machine a workload runs on without mounting it.

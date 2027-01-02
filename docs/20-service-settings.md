@@ -143,7 +143,7 @@ A run stays in the version it began in (D434). When a new one is deployed, the o
 
 `gpu` `{count, vendor, model}` (D381, `core/deploy/gpu.go`): how many GPUs each replica gets for itself alone, and if it matters whose and which. `{"count": 1}` is any, `{"count": 1, "model": "RTX 4090"}` one of that model. A part of a card (MIG) and graphics that are built into a processor are only given to a service that names them. An admin has to allow the project to use GPUs (`gpu.allowed`), and to turn them on in the container backend. Without that the change is refused, in a project file and in Terraform too. A service that names neither a maker nor a model gets one of `gpu.vendor.default`, which a project can set for itself.
 
-The service runs on a machine that has them free. When none has, it waits with the reason, and starts by itself once one is free. Without a spare GPU each deployment stops the old version before the new one starts. A service that sleeps gives its GPU back, unless `gpu.sleep.keep` is on, and is stopped even with `pauseWhenSleeping`. Setting it is not on the service's page yet: `kild service set web --gpu 1`.
+The service runs on a machine that has them free. When none has, it waits with the reason, and starts by itself once one is free. Without a spare GPU each deployment stops the old version before the new one starts. A service that sleeps gives its GPU back, unless `gpu.sleep.keep` is on, and is stopped even with `pauseWhenSleeping`. The guide: [GPUs](../site/src/content/docs/guides/gpus.mdx).
 
 ### Pause when sleeping
 

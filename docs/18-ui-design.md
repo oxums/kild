@@ -106,6 +106,8 @@ Every surface has a **custom, compact context menu** (D32). The browser's menu i
 | Deployment card | Open, Build logs, Runtime logs, Redeploy, Rollback to this, Abort, Copy commit SHA, Open commit on GitHub, Diff with live |
 | Variable row | Copy name, Copy value, Reveal, Reference, Seal, Delete |
 | Panel header | Rename, Change icon, Copy id, Open URL |
+| GPU (Nodes, a service's Settings and Metrics; D381) | Show service, Open its metrics, Change its GPU…, Copy ID, Take out of use… or Use it again |
+| Service that runs a model server | Also **Use as Kild's assistant…** first, for admins (D381) |
 | Log line | Copy line, Copy timestamp, Only this level, Show from here, Show until here, Search for selection, Wrap long lines, Timestamps, Line numbers, Copy as text, Download .log, Copy link to this view, Upload to a paste service |
 | Service, volume, environment, project, variable, function file, chart, query result, dashboard, trace, error, monitor, workflow and its runs | Also **Mention to agent** (D453), one entry with one icon from `mentionItem` (`web/src/assistant/mention-menu.ts`); disabled with the reason while the assistant is off |
 
@@ -146,7 +148,16 @@ The variable editor from [11-platform-core.md](11-platform-core.md): table and r
 
 ### Metrics tab
 
-The service's CPU, RAM, network in and out and disk over a chosen range, in uPlot, in the metric colours.
+The service's CPU, RAM, network in and out and disk over a chosen range, in uPlot, in the metric colours. A service with GPUs has two more, how busy they are and their memory, with a list of its GPUs above (`web/src/gpu`, D381). Both end at 100 % or at the card's memory, so a quiet card looks quiet.
+
+### GPUs (D381)
+
+Where no machine has one, only the row **GPU** in a service's settings and the switch in Settings mention them.
+
+- **Settings, Resources, GPU**: a stepper from 0, and above 0 a picker with **Any GPU** and the models the machines have, each with how many are free. Under it one line says what would happen: which replicas wait, whether each deployment has a gap. Where GPUs are not allowed the line says who can change that, and an admin gets the button.
+- **Waiting** is a state of its own, **Waits for a GPU**, on the canvas card, the deployment's card and its page. The reason is on the page only.
+- **Settings, Nodes**: each machine has one chip with how many are free. It opens the list: one line per GPU with who has it, how busy it is, memory and temperature, and the last hour as columns. Six looks, each with a word: Free, In use, Not used, Reserved, Not working, Out of use. Colour is never the only sign.
+- A fifth small line on the canvas card shows a GPU's use. There is no icon for it (D451: few of them).
 
 ## Metrics page
 

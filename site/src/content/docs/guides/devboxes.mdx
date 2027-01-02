@@ -94,7 +94,6 @@ These change nothing in a dev box. Kild lists them on the dev box so you know wh
 | `overrideCommand` | Kild always keeps the dev box up with its own process |
 | `build.cacheFrom` | The builder uses Kild's build cache |
 | `customizations.<tool>` other than `vscode` | Settings for a tool Kild does not run |
-| `hostRequirements.gpu: "optional"` | Dev boxes have no GPU |
 
 ### Refused
 
@@ -112,7 +111,6 @@ These change nothing in a dev box. Kild lists them on the dev box so you know wh
 | `mounts` of `type=bind` | A bind mount names a path on a host the dev box cannot reach | Use `type=volume` |
 | `forwardPorts` as `"service:port"` | It names a Compose service | Forward a port number of the dev box itself |
 | `build.options`, `build.target` | Docker build options and stages are not supported | Make the stage you want the Dockerfile's last one, or build the image elsewhere and use `image` |
-| `hostRequirements.gpu: true` | Dev boxes have no GPU | Remove it |
 | Any other property | Not part of what Kild supports | Remove it, or keep it in a `devcontainer.json` Kild does not read |
 
 ## Features

@@ -1,0 +1,305 @@
+---
+title: GPUs
+description: Give a service a graphics card of NVIDIA, AMD or Intel for itself alone. How to prepare the machine, who may use its cards, what happens when none is free, running language models and using one as Kild's assistant, and what each message means.
+sidebar:
+  order: 27
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+A service can have one or more GPUs of its machine for itself. Nobody else can use them until it ends, sleeps or is deleted.
+
+<Aside type="caution">
+**Nobody has tried this on a real card yet.** It was built from the makers' documentation and the source code of their tools, and tested with made-up cards. If a step does not work for you, please [tell us](https://github.com/oxums/kild/issues) what Kild said and which card you have.
+</Aside>
+
+| | |
+|---|---|
+| **Cards** | NVIDIA, AMD and Intel |
+| **Machines** | The server and every [node](/guides/nodes/) with Linux. Not inside of Windows (WSL), not on Jetson boards |
+| **Services** | On `c/container`, and NVIDIA's cards on `c/gvisor` too. Not yet on Docker, Podman, Kubernetes and in virtual machines |
+| **Off at first** | An admin turns GPUs on for each machine and for each project |
+
+## Turn GPUs on
+
+<Aside type="caution">
+The driver of a card runs in the machine's own kernel, and the kernel is what keeps services apart. A mistake in the driver can give a service with a GPU the whole machine. So allow GPUs only for projects whose code you trust.
+</Aside>
+
+<Steps>
+
+1. Open **Settings › GPUs**. It lists your machines. Choose **Turn on…** next to the one with the card. This leads to the settings of its container backend.
+
+2. Press **Test connection**. It goes through everything a card needs, and where something is missing it has the command for your Linux. Run it on that machine, then press the button again until every line is green.
+
+3. Turn on **Give GPUs to services** there, and save.
+
+4. Back in **Settings › GPUs**, choose the projects that may use them.
+
+</Steps>
+
+On the command line, the last step is:
+
+```sh
+kild config set gpu.allowed true --scope project --id prj_…   # one project
+kild config set gpu.allowed true                              # all of them
+```
+
+What **Test connection** looks for:
+
+| Maker | It needs |
+|---|---|
+| **NVIDIA** | The [driver](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/), the [Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) 1.19.1 or newer, and its device file. Older toolkits let a prepared image take over the machine, so Kild refuses them |
+| **AMD** | A kernel with the driver `amdgpu`, and the card's firmware. ROCm comes with the image, not with the machine. From Linux 6.10 on the driver also clears a card's memory before the next service gets it. Before that there is a warning |
+| **Intel** | A kernel with the driver `i915` or `xe`, and the card's firmware. oneAPI comes with the image |
+
+At the end it starts a small container with one free card of each maker and tries the card in it.
+
+There are commands for Debian, Ubuntu, Proxmox VE, Fedora, RHEL and its relatives, and Arch, for AMD and Intel also for Alpine. Elsewhere the message links to the maker's guide. NVIDIA's cards do not work on NixOS and Alpine.
+
+## Give a service a GPU
+
+Open the service's **Settings** and raise **GPU**. Then choose **Any GPU** or a model. The list has what your machines really have and how many of each are free. Below it you see what would happen, before you deploy.
+
+The same in other ways:
+
+```sh
+kild service set ollama --gpu 1                            # any
+kild service set ollama --gpu 1 --gpu-model "RTX 4090"     # this model
+kild service set ollama --gpu 0                            # none any more
+```
+
+In a [project file](/guides/project-file-in-typescript/) the service's `config` has `gpu: { count: 1, model: "RTX 4090" }`, and in [Terraform](/guides/terraform/) it is `gpu = { count = 1, model = "RTX 4090" }`.
+
+- **Each replica gets that many.** Two replicas with one GPU each need two.
+- **A change restarts the service.** Nothing is built again.
+- **More than one maker in a machine?** A program is made for the cards of one. Say whose it needs: choose **Any from NVIDIA**, or `--gpu-vendor nvidia`. Each project can have a usual maker (`gpu.vendor.default`).
+- **Some cards only go to who names them**: parts of a card (NVIDIA's MIG), and graphics that are built into a processor. The list marks them.
+- **Models with the same name and different memory** can be told apart: `RTX 3080 12 GB`.
+- **The program has to support the card.** The image brings CUDA, ROCm or oneAPI with it, and has to be made for the machine's processor.
+
+Variables such as `NVIDIA_VISIBLE_DEVICES` do nothing. Kild takes them away, because they would ask for cards behind its back. In a Compose file, Kild reads `gpus`, a reserved device, `runtime: nvidia` and `/dev/kfd` and turns them into this setting.
+
+## A service waits for a GPU
+
+If no card is free, the deployment stays at **Waits for a GPU** and says who has them. It starts by itself as soon as one is free. What runs already goes on.
+
+Not every deployment has to wait:
+
+- **A new version takes over the cards of the old one.** When there is no spare card, Kild stops the old version first, and the service is away for as long as the new one needs to start. With a spare card there is no gap.
+- **[Blue-green and canary](/guides/blue-green-and-canary/) releases** need cards for both versions at once. If there are not enough, they wait and say so. Set the release strategy to **Rolling**.
+- **Of several replicas**, those that find a card start. The others wait, each for itself.
+- **A scheduled run** fails when no card is free, and says so. The next one tries again.
+- **[Sleeping](/guides/sleeping-services/) gives the card back.** When somebody else has it at wake-up, the service waits for up to 10 minutes (`deploy.sleep.machine_wait`). To keep the card instead, turn on **Keep the GPU while asleep** (`gpu.sleep.keep`).
+
+To see who has which card, open **Settings › GPUs**, or run `kild gpus`.
+
+## Who uses which GPU
+
+**Settings › Nodes** shows the cards of each machine: free, in use, reserved, not used, or not working. Click a machine for the details: who has each card, how busy it is, its memory and its temperature. The menu of a card leads to the service, and takes the card out of use.
+
+The service's own **Settings** and **Metrics** show the same for its cards. In the query language the metrics are called `gpu_percent`, `gpu_memory`, `gpu_memory_total` and `gpu_temperature`.
+
+- **How busy a card is** says how much of the last moment it ran something. A small program can keep it at 100 %.
+- **Intel's driver** does not say how much memory a card has.
+- **People who are no admins** see the cards once one of their projects may use GPUs, and only their own services by name.
+
+Kild sends two notifications:
+
+| Event | When |
+|---|---|
+| `gpu.unhealthy` | A card that a service has does not work any more. Nothing new is put on it |
+| `gpu.idle` | A service did nothing with its card for a day (`gpu.idle.after`) |
+
+**Take out of use…** keeps a card away from everybody, for example one that drives your screen. Whoever has it keeps it until the next deployment. An admin can also limit how many GPUs a workspace or a project may have, in **Team › Quotas**.
+
+## Run a language model
+
+Press **Add** on the canvas and pick one of these. Each asks for the maker of your card and the model:
+
+| Template | Good for |
+|---|---|
+| **Ollama** | Trying models. Change them at any time |
+| **llama.cpp** | Large models on small cards. It brings a chat page |
+| **vLLM** | One model for many people at a time. It always needs a GPU |
+| **Open WebUI** | A chat page with accounts, with an Ollama beside it if you want |
+
+The first three have no password, so they get no domain. Other services of the environment reach them at their private address, such as `http://ollama.internal:11434/v1`. Before you give one a domain, set a key: `VLLM_API_KEY` for vLLM, `LLAMA_API_KEY` for llama.cpp. Ollama has none.
+
+vLLM and llama.cpp answer once the model is downloaded and loaded. That can take a while, so the first deployment may run for up to an hour. Its log shows how far it is. Ollama answers at once and downloads the model beside it.
+
+### Use it as Kild's assistant
+
+Right-click the service and choose **Use as Kild's assistant…**. The button is in its **Settings** too. Kild fills in the provider, tests it and picks a model. This needs no domain: Kild finds the service by itself, also after it moved, and wakes it when it sleeps. Only admins can do this.
+
+<Aside type="caution">
+Whoever can change that service can read what people ask the assistant, and answer in its place.
+</Aside>
+
+The assistant works with tools, which needs a model that can call them, such as Qwen3, and room for a long conversation. If it forgets what you said or never does anything, raise **Context length** in the service's variables: `OLLAMA_CONTEXT_LENGTH` to 64000 for Ollama, `LLAMA_ARG_CTX_SIZE` for llama.cpp, `--max-model-len` in the start command for vLLM.
+
+### A model on several GPUs
+
+With vLLM, raise **GPU** in the service's settings to 2, and add `--tensor-parallel-size 2` to its start command. Its processes talk through shared memory, and 64 MB are too little for that. An admin raises **/dev/shm size** in the settings of the container backend, for example to 8192 MiB. Ollama and llama.cpp spread a model over the cards they have by themselves.
+
+## Dev boxes
+
+A [dev box](/guides/devboxes/) gets one GPU when its `devcontainer.json` asks for it, and the project may use GPUs:
+
+```json
+{ "hostRequirements": { "gpu": true } }
+```
+
+With `"optional"` it starts without one when none is free, and its log says why. It gives the card back when it stops. What is in the card's memory is lost then, your files stay.
+
+## Limits
+
+- One card belongs to one service. It cannot be shared, except by NVIDIA's MIG, which an admin sets up on the machine.
+- Builds, pre-deploy commands and prebuilds of dev boxes get no GPU.
+- A service with a GPU is never paused or moved with its memory. It is stopped instead.
+- AMD's cards are given as a whole, not in partitions.
+- Intel's image of vLLM is meant to run with every right on the machine (`--privileged`). Kild never does that. If it finds no card, take Ollama or llama.cpp.
+- `c/gvisor` lets only those versions of NVIDIA's driver through that it knows. **Test connection** names them.
+- In a container, a card keeps the number it has on the machine, such as `/dev/dri/renderD129`.
+
+## Settings
+
+In **Settings › GPUs**:
+
+| Setting | Default | |
+|---|---|---|
+| `gpu.allowed` | off | Services may ask for a GPU. For the instance and for each project |
+| `gpu.vendor.default` | any | Whose card a service gets that names neither maker nor model. Also for each project |
+| `gpu.sleep.keep` | off | A sleeping service keeps its card. Also for each project and environment |
+| `gpu.idle.after` | 24 h | After this time without work its people are told. 0: never |
+| `gpu.idle.percent` | 1 % | Never busier than this counts as not used |
+| `gpu.watch.interval` | 1 min | How often Kild looks whether the cards still work |
+| `gpu.inventory.ttl` | 30 s | How old the list of cards on a page may be |
+| `quota.workspace.gpus`, `quota.project.gpus` | no limit | How many GPUs there may be at a time |
+
+In the settings of the container backend (**Settings › Components**), for its machine:
+
+| Setting | Default | |
+|---|---|---|
+| **Give GPUs to services** | off | The switch of this machine |
+| **GPUs taken out of use** | none | Cards that nobody gets |
+| **Folders with device files** | `/etc/cdi`, `/var/run/cdi` | Where NVIDIA's toolkit describes its cards |
+| **Oldest NVIDIA Container Toolkit** | 1.19.1 | Can only be raised |
+| **Image of the test container** | `ubuntu:24.04` | For **Test connection** |
+| **Time limit for a GPU's answer** | 30 s | A driver that hangs shows here first |
+| **Keep the list of GPUs for** | 10 s | |
+| **Measure the GPUs every** | 5 s | |
+
+## API
+
+| | |
+|---|---|
+| `GET /v1/gpus` | The cards of all machines, and who has them. `?history=true` adds how busy they were in the last hour |
+| `GET /v1/projects/{id}/gpus/options` | What a service could have, and what would happen with it |
+| `config.gpu` of a service | `{"count": 1, "vendor": "nvidia", "model": "RTX 4090"}` |
+
+## Troubleshooting
+
+Copy a few words of the message and search for them on this page. Names in *italics* stand for your own. In **Test connection** each message comes with its command.
+
+### You cannot choose a GPU
+
+| What you see | Why | What to do |
+|---|---|---|
+| **This project may not use GPUs. An admin can allow it for all projects in Settings, GPUs, or for this one alone:** … | Nobody allowed it yet, or somebody took it back. What runs goes on until it starts anew | An admin runs the command in the message |
+| **GPUs are off for this backend. An admin can turn them on in Settings, Components, this backend, under GPUs** | The machine's own switch is off | [Turn GPUs on](#turn-gpus-on) |
+| **Its container backend gives no service a GPU. c/container and c/gvisor do: choose one of them for the service** | The service runs on Docker, Podman, Kubernetes or in a virtual machine | Choose another container backend in its **Settings** |
+| **Its container backend did not say which GPUs it has:** … | The machine is away, or its backend has just started | The reason follows. Mostly it goes away by itself |
+| *ollama* **asks for a GPU and gets none.** … | A Compose file asks for one, and the project may not use GPUs. The rest of it works | The reason follows |
+| **a GPU works only with programs made for this machine's own architecture (***amd64***), and this service is set to** *arm64* | An emulator cannot use a card | Set the service's **Architecture** to the one in the message |
+
+### A service waits
+
+| What you see | Why | What to do |
+|---|---|---|
+| *1 GPU* **needed, and it has** *0 of 2* **free (used by** *ollama, whisper***)** | All cards that fit are taken | Stop a service that has one, or let it [sleep](/guides/sleeping-services/) |
+| *1 RTX 4090* **needed, and it has** *GeForce RTX 3090 (24 GB)* | No machine has this model | Choose one of those in the list |
+| … **needed, and it has no GPU** | There is no card in this machine, or no driver for it | **Settings › GPUs** says which |
+| … **needed, and it has cards of** *amd and nvidia***: choose the maker or the model in the service's GPU setting** | A program is made for the cards of one maker | Choose a model, or **Any from** its maker |
+| … **needed, and it only has** *UHD Graphics 770***, which goes to services that name it as their model** | Graphics in a processor, and parts of a card, are never picked on their own | Choose it in the list |
+| *1* **cannot be used:** … | The card does not work, or somebody took it out of use | The reason follows, see below |
+| **It is released next to the version that serves, so both need a GPU. Free one, or set its release strategy to rolling: then the old version is stopped first.** | Blue-green and canary need two versions at once | Set the release strategy to **Rolling** |
+| **Only** *1* **of its** *3* **replicas can have their GPUs now. The others wait, and start by themselves once a GPU is free.** | More replicas than cards | Nothing, or fewer replicas |
+| **Each deployment has a short gap: there are not enough GPUs for two versions at once, so the old one is stopped before the new one starts.** | There is no spare card | Nothing, or one more card |
+| *berlin-1* **cannot give it its GPU any more:** … | The card it had broke, was taken out of use, or the machine's switch is off | The reason follows. It starts again as soon as there is a card for it |
+| **a process of this service's last start is still there, so the GPU it had is not free yet** | It hangs on a card that failed | Wait a minute. Then restart the machine |
+
+### The card does not show up
+
+| What you see | Why | What to do |
+|---|---|---|
+| **this machine has no GPU of NVIDIA, AMD or Intel that Linux can see** | The card is not plugged in right, or has no power. In a virtual machine, its host keeps the card | Check its power cable. For a virtual machine, hand the card over on its host (PCI passthrough) |
+| **this is Linux inside of Windows (WSL)** … | There all cards are behind one device | Use a machine that runs Linux itself |
+| **Linux does not see it any more: it was taken out, or it stopped answering, mostly from heat or too little power** | The card failed while the machine ran | Restart the machine. If it happens again, look at its cooling and its power supply |
+| **it does not answer any more ("fallen off the bus"), mostly from heat or too little power** | The same | The same |
+| **an admin took it out of use, in the settings of this backend (gpuExclude)** | Somebody chose **Take out of use…** | **Use it again** in the card's menu |
+| **the GPUs of this machine have not answered yet** | Several cards need some seconds. If it stays, a card that failed hangs its driver | Wait a minute, then restart the machine |
+
+### NVIDIA
+
+| What you see | Why | What to do |
+|---|---|---|
+| **this machine has no driver for its NVIDIA cards** | It is not installed | The command of the message, then restart the machine |
+| **the NVIDIA driver is installed and does not run in the kernel** | Secure Boot refuses it, or it was not built for this kernel | `sudo modprobe nvidia` says which. **Key was rejected**: enrol its key with `mokutil --import`, or turn Secure Boot off. **not found**: restart the machine, or install the kernel's headers and the driver again |
+| **the driver nouveau, which comes with Linux and cannot calculate, has the card, so NVIDIA's cannot start** | Linux took the card first | The command of the message turns nouveau off and restarts the machine |
+| **the NVIDIA driver was updated and this machine was not restarted since: the running kernel still has the old one** | Half of the driver is new | `sudo reboot` |
+| **the NVIDIA driver runs, but nvidia-smi is not installed. Kild reads the list of cards from it** | Ubuntu's driver for servers comes in two packages | The command of the message |
+| **the NVIDIA driver runs and has no card** | The card is too old for this driver, belongs to a virtual machine, or dropped out | Maxwell, Pascal and Volta cards need the driver branch 580. Otherwise the kernel's log says more |
+| **nvidia-smi does not answer. A card that failed can hang the driver** | See there | Restart the machine |
+| **nvidia-smi failed:** … | The driver has a problem | The kernel's log usually says why |
+| **every card here is set to be split into parts (MIG), and none has a part yet, so there is nothing to give away** | MIG is on, and nobody made parts | `sudo nvidia-smi -mig 0`, or make parts |
+| **NVIDIA's container toolkit is not installed. It describes the cards to containers** | See there | The command of the message |
+| **no device file describes the GPUs** | The toolkit was installed before the driver ran | `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml` |
+| **the device file** … **names** …**, which is not there any more**, **the card** … **is not in the device file** …, **The cards were in other places when the file was written** | The driver or the cards changed after the file was written | The same command, with the file of the message |
+| … **both describe the card** …**, and nothing says which one is right** | Two device files | Remove the older one, as the message says |
+| … **is not there, and no program can use a card without it: that part of the driver was not started since the machine was** | The driver's second half was not loaded | `sudo nvidia-ctk system create-device-nodes --control-devices --load-kernel-modules` |
+| **only some users of this machine may open** … | Somebody closed the driver's devices | The command of the message, then restart the machine |
+| … **can be changed by others than root** … | What is in there runs as root when a container starts | The command of the message gives it to root alone |
+| **the device file** … **starts** … **as root with every container, and that is not a program of NVIDIA's toolkit** | Somebody changed the file | Write it again, and find out who did that |
+| **gVisor** … **does not know the driver** … | gVisor only lets drivers through that it knows | Update gVisor, or run the service on `c/container` |
+
+### AMD and Intel
+
+| What you see | Why | What to do |
+|---|---|---|
+| **its driver (**amdgpu**) does not run:** … | The kernel has no such driver, as those for clouds and virtual machines, or the firmware is missing | The command of the message, then restart the machine |
+| **its driver does not run: this machine starts with** *nomodeset***, which turns it off**, or … **forbids it** | Hosting providers set that on servers without a screen | The command of the message takes it back |
+| **its driver is the old one (radeon)** … | It leaves what was in the card's memory to the next program | Cards from 2012 on work with `amdgpu`. The command turns it on |
+| **Its driver is from before Linux 6.10 and leaves a part of what a service had in the card's memory to the next service that gets the card** | A warning. The card works | Update the kernel, or give the card only to services that may see each other's data |
+| **Its driver is from AMD's own package, from before ROCm 6.3,** … | The same, for the driver of that package | Update the package, or remove it |
+| **it is kept for virtual machines (the driver** *vfio-pci* **has it)** | Somebody set the machine up to hand the card to a virtual machine | Take its number out of those settings. The command finds them |
+| **its driver (**…**) runs and made no device for it** | The card did not start | The kernel's log says why |
+| **it is split into parts (***CPX***), and Kild only gives AMD's cards as a whole** | An admin set up partitions | The command of the message puts it together |
+| *GPU 744c* instead of a name | The machine has no list of names, or an old one | Install `libdrm-common` and `pci.ids`, on other systems than Debian and Ubuntu `libdrm` and `hwdata` |
+
+### The test container fails
+
+| What you see | Why | What to do |
+|---|---|---|
+| **the container may not open the GPU's devices** | SELinux has a rule for this that is off at first | `sudo setsebool -P container_use_xserver_devices 1` |
+| **the container's runtime could not give it the card's device** | An older crun cannot do that, such as the one of Ubuntu 22.04 | Install crun 1.4.3 or newer, or set the runtime to `runc` in the backend's settings |
+| **the image wants to use the GPU for more than calculating, and gVisor gives no more than that** | It asks for graphics or video | Set the variable `NVIDIA_DRIVER_CAPABILITIES` to `compute,utility`, or run it on `c/container` |
+| **the test container has no nvidia-smi that it can run** | Another image was set, such as an Alpine one | Choose one with glibc under **Image of the test container** |
+| **NVIDIA's toolkit could not prepare the container for its GPU** | Mostly the device file is older than the driver | Write it again, as the message says |
+| **the test container did not end within** *30s***. A card may hang** | The card failed | Restart the machine and test again |
+
+### The program finds no card
+
+- Its log speaks of CUDA, and the card is from AMD or Intel: the image is made for NVIDIA. Most projects have another one, such as `ollama/ollama:`*version*`-rocm`.
+- It says that the driver is too old for its CUDA: update the driver, or take an older image.
+- It looks for `/dev/dri/renderD128`, and the card has another number in the container. Let it look for the card instead.
+- It says that it is out of memory: the model is too large for the card. Choose a smaller or a more compressed one. `kild gpus` shows how much is used.
+
+### The assistant
+
+| What you see | Why | What to do |
+|---|---|---|
+| **the service that runs this model is not running. Deploy it, or choose another API URL for this provider in Settings, AI** | It is paused, was deleted, or failed | Deploy it |
+| **the service that runs this model does not answer on port** *8000* | It is still loading the model, or uses another port | Look at its log. The port is in the provider's **API URL** |
+| **the service that runs this model was asleep and is still starting. Ask again in a moment** | It loads the model into the card first, or waits for a card | Ask again. To keep it awake, turn **Sleep when idle** off |
+| **the service that runs this model did not wake up.** …, **the service that runs this model cannot be reached** | Everybody who uses the assistant can read this, so it has no details | Open the service, which says why |

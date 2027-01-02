@@ -27,7 +27,8 @@ func UncoverProc(unit string) (_ string, had bool) {
 	return out.String(), had
 }
 
-// UncoverProcCommand does the same by hand, and restarts the server name with it.
+// UncoverProcCommand does the same by hand, also where the unit is a link, and
+// restarts the server name with it.
 func UncoverProcCommand(file, name string) string {
-	return `sudo sed -i '/^ProtectKernel\(Tunables\|Logs\)=yes$/d' ` + file + " && sudo systemctl daemon-reload && sudo systemctl restart " + name
+	return `sudo sed -i --follow-symlinks '/^ProtectKernel\(Tunables\|Logs\)=yes$/d' ` + file + " && sudo systemctl daemon-reload && sudo systemctl restart " + name
 }

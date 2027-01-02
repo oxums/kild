@@ -57,12 +57,14 @@ func replaceUnit(file, unit string) error {
 	if !fi.Mode().IsRegular() {
 		return fmt.Errorf("%s is a link to a file that something else looks after", file)
 	}
-	tmp := file + ".kild-tmp" // systemd reads no file with such an end
+	tmp := file + ".kild-tmp"                                                        // systemd reads no file with such an end
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fi.Mode().Perm()) //nolint:gosec // beside the unit, where only root writes
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString(unit)
+	if err = f.Chmod(fi.Mode().Perm()); err == nil { // sudo may bring a umask with which only root reads it
+		_, err = f.WriteString(unit)
+	}
 	if serr := f.Sync(); err == nil {
 		err = serr
 	}

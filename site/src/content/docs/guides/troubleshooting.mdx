@@ -188,7 +188,7 @@ Pick a range no other user has (check `/etc/subuid` first). Also install `newuid
 
 ### Every build that runs a command fails
 
-**What:** a build stops at its first `RUN` with `error mounting "proc" to rootfs at "/proc"` … `operation not permitted`. **Why:** a build step gets a `/proc` of its own only where the `/proc` around it has no covered parts, and the service that older installers wrote covers some. What it protects there belongs to root, and Kild's server is not root. **Fix:** an update takes those two lines out by itself, when the version that carries it out knows how: the one after the first that has this. `kild doctor` says under **Build steps** whether yours still needs it. To do it now, or where the service file is your own:
+**What:** a build stops at its first `RUN` with `error mounting "proc" to rootfs at "/proc"` … `operation not permitted`. **Why:** a build step gets a `/proc` of its own only where the `/proc` around it has no covered parts, and the service that older installers wrote covers some. What it protects there belongs to root, and Kild's server is not root. **Fix:** an update takes those two lines out by itself. The version that is installed carries an update out, so if yours is too old to know this, it happens with the update after the next. `kild doctor` says under **Build steps** whether yours still needs it. To do it now, or where the service file is your own:
 
 ```sh
 sudo sed -i '/^ProtectKernel\(Tunables\|Logs\)=/d' /etc/systemd/system/kild.service && sudo systemctl daemon-reload && sudo systemctl restart kild

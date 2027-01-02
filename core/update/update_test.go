@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -73,6 +74,7 @@ type fakeHost struct {
 	free         uint64
 	calls        []string
 	ran          []string // commands of another init system
+	unit         string   // the file of the server's service
 }
 
 func (h *fakeHost) Systemctl(_ context.Context, args ...string) (string, error) {
@@ -109,6 +111,9 @@ func (h *fakeHost) Systemctl(_ context.Context, args ...string) (string, error) 
 				return fmt.Sprintf("ActiveState=%s\nNRestarts=%d\n", state, h.agentRestart), nil
 			}
 			return fmt.Sprintf("%d\n", h.agentRestart), nil
+		}
+		if slices.Contains(args, "FragmentPath") {
+			return h.unit + "\n", nil
 		}
 		if h.failed {
 			return "failed\n", nil
@@ -246,6 +251,13 @@ func newTestUpdater(t *testing.T, base string, installed string) (*Updater, *fak
 	return u, h
 }
 
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // ---- apply ----
 
 func TestApplyHappyPath(t *testing.T) {
@@ -281,6 +293,52 @@ func TestApplyHappyPath(t *testing.T) {
 	// Running it again: nothing to do.
 	if _, err := u.Apply(context.Background(), Plan{Channel: "stable"}); !IsCode(err, CodeUpToDate) {
 		t.Errorf("second apply: %v", err)
+	}
+}
+
+// An update takes the lines of an older installer that break builds out of the
+// server's service, and nothing of a file that somebody else wrote or keeps. A
+// server whose service cannot be changed is updated all the same.
+func TestApplyRepairsTheService(t *testing.T) {
+	srv, _ := releaseServer(t, "0.3.0", "0.3.0")
+	const bad = "ProtectKernelTunables=yes\nProtectKernelLogs=yes\n"
+	const ours = "# Kild server: kild-t\n[Service]\nExecStart=/usr/local/bin/kild serve\n" + bad + "ProtectSystem=full\n"
+	good := strings.ReplaceAll(ours, bad, "")
+	for name, c := range map[string]struct {
+		unit, want string
+		before     func(t *testing.T, file string)
+	}{
+		"the installer's":    {unit: ours, want: good},
+		"its own":            {unit: strings.TrimPrefix(ours, "# Kild server: kild-t\n"), want: strings.TrimPrefix(ours, "# Kild server: kild-t\n")},
+		"cannot be replaced": {unit: ours, want: ours, before: func(t *testing.T, file string) { must(t, os.MkdirAll(file+".kild-tmp/x", 0o755)) }},
+		"a link": {unit: ours, want: ours, before: func(t *testing.T, file string) {
+			must(t, os.Rename(file, file+".elsewhere"))
+			if err := os.Symlink(file+".elsewhere", file); err != nil {
+				t.Skip("no links here: ", err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u, h := newTestUpdater(t, srv.URL, "0.2.0")
+			h.unit = filepath.Join(t.TempDir(), "kild-t.service")
+			must(t, os.WriteFile(h.unit, []byte(c.unit), 0o644))
+			if c.before != nil {
+				c.before(t, h.unit)
+			}
+			if st, err := u.Apply(context.Background(), Plan{Channel: "stable"}); err != nil || h.running_() != "0.3.0" {
+				t.Fatalf("the update: %v, running %q\n%+v", err, h.running_(), st.Log)
+			}
+			if got := h.content(h.unit); got != c.want {
+				t.Errorf("the service is now\n%s", got)
+			}
+			if _, err := os.Readlink(h.unit); name == "a link" && err != nil {
+				t.Errorf("the link is gone: %v", err)
+			}
+			// systemd starts what it has read: the new file has to be read before the new server starts.
+			if stop, reload, start := slices.Index(h.calls, "stop kild-t"), slices.Index(h.calls, "daemon-reload"), slices.Index(h.calls, "start kild-t"); c.want == good && (stop < 0 || reload < stop || start < reload) {
+				t.Errorf("order: %q", h.calls)
+			}
+		})
 	}
 }
 

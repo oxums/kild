@@ -1,5 +1,5 @@
 {
-  "about": "kild-tcp.v1 byte fixtures (docs/31-tcp-over-http-plan.md). core/tcphttp and tools/kild-tcp both test against this file.",
+  "about": "kild-tcp.v1 and kild-udp.v1 byte fixtures (docs/31-tcp-over-http-plan.md). core/tcphttp and tools/kild-tcp both test against this file.",
   "subprotocol": "kild-tcp.v1",
   "maxMessage": 1048577,
   "messages": [
@@ -13,6 +13,18 @@
     { "name": "unknown type", "hex": "02ff" },
     { "name": "end with a payload", "hex": "0100" }
   ],
+  "udp": {
+    "subprotocol": "kild-udp.v1",
+    "maxMessage": 65528,
+    "messages": [
+      { "name": "datagram", "hex": "0053454c", "payload": "53454c" },
+      { "name": "empty datagram", "hex": "00", "payload": "" }
+    ],
+    "invalid": [
+      { "name": "empty message", "hex": "" },
+      { "name": "end of stream", "hex": "01" }
+    ]
+  },
   "closeCodes": {
     "done": 1000,
     "restarting": 1012,

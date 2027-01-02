@@ -39,26 +39,29 @@ export function platformLabel({ os, arch }: Platform): string {
   return `${os === "windows" ? "Windows" : "Linux"} (${arch === "arm64" ? "ARM64" : "x64"})`;
 }
 
-const tcpPorts = (domains: unknown): number[] =>
-  Array.isArray(domains) ? (domains as PublicDomain[]).flatMap((d) => (d.kind === "tcp" && d.publicPort ? [d.publicPort] : [])) : [];
+/** A public port: TCP and UDP ones may have the same number. */
+export const portId = (kind: string, publicPort: number) => `${kind}:${publicPort}`;
 
-/** The public TCP ports of a resource's applied settings, without your staged edits (the view shows those merged in). */
-export function appliedTcpPorts(v: Pick<EnvironmentView, "resources" | "changeset">, resourceId: string): number[] | undefined {
+const publicPorts = (domains: unknown): string[] =>
+  Array.isArray(domains) ? (domains as PublicDomain[]).flatMap((d) => ((d.kind === "tcp" || d.kind === "udp") && d.publicPort ? [portId(d.kind, d.publicPort)] : [])) : [];
+
+/** The public TCP and UDP ports (portId) of a resource's applied settings, without your staged edits (the view shows those merged in). */
+export function appliedPorts(v: Pick<EnvironmentView, "resources" | "changeset">, resourceId: string): string[] | undefined {
   const r = v.resources.find((x) => x.id === resourceId);
   if (!r) return undefined;
   const mine = v.changeset?.changes.filter((c) => c.resourceId === resourceId) ?? [];
   if (mine.some((c) => c.op === "create")) return [];
   const all = mine.find((c) => c.path === "config");
-  if (all) return tcpPorts((all.before as { domains?: unknown } | null | undefined)?.domains);
+  if (all) return publicPorts((all.before as { domains?: unknown } | null | undefined)?.domains);
   const own = mine.find((c) => c.path === "config.domains");
-  return tcpPorts(own ? own.before : r.config?.domains);
+  return publicPorts(own ? own.before : r.config?.domains);
 }
 
 /** Why this port can't get an address yet, or false. An unknown state (applied undefined) is left to the server. */
-export function portBlocked(publicPort: number | undefined, applied: number[] | undefined, saved: boolean): string | false {
+export function portBlocked({ kind, publicPort }: Pick<PublicDomain, "kind" | "publicPort">, applied: string[] | undefined, saved: boolean): string | false {
   if (!saved) return "Save and deploy the service first";
   if (!publicPort) return "Save and deploy this port first: Kild gives it its public port then";
-  if (applied && !applied.includes(publicPort)) return "This port is only staged: deploy the change first";
+  if (applied && !applied.includes(portId(kind, publicPort))) return "This port is only staged: deploy the change first";
   return false;
 }
 
@@ -74,6 +77,7 @@ export function usageLine(a: TcpAddressView, now = Date.now()): string {
     a.disabled ? "Off" : a.open ? `${a.open} connected` : null,
     a.open && !a.disabled ? null : a.lastUsedAt ? `used ${ago(a.lastUsedAt, now)}${a.lastUsedBy ? ` by ${a.lastUsedBy}` : ""}` : "never used",
     total ? bytes(total) : null,
+    a.dropped ? `${a.dropped.toLocaleString()} dropped` : null,
   ]
     .filter(Boolean)
     .join(" · ")

@@ -7,32 +7,38 @@ import (
 	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
-// A public TCP port can be closed while its number stays the service's: the
+// A public TCP or UDP port can be closed while its number stays the service's: the
 // routers don't listen on it, and the service's HTTP addresses (core/tcphttp),
 // which take their endpoints from the same route, go on working.
 
-// portSay is what a resource's deployments say of one public TCP port.
+type portID struct {
+	kind string // tcp, udp
+	port int
+}
+
+// portSay is what a resource's deployments say of one public port.
 type portSay struct {
 	closed  bool
 	serving bool // a deployment that serves said so, not only one on its way out
 }
 
-// sayPorts adds what d says of its TCP ports. A deployment that serves
+// sayPorts adds what d says of its TCP and UDP ports. A deployment that serves
 // decides over a draining one; between two that serve, closed wins.
-func sayPorts(had map[int]portSay, d *domain.Deployment, snap *Snapshot) map[int]portSay {
+func sayPorts(had map[portID]portSay, d *domain.Deployment, snap *Snapshot) map[portID]portSay {
 	serving := d.State != domain.DeployDraining
 	for _, dm := range specOf(snap.Resource).Config.Domains {
-		if dm.Kind != "tcp" || dm.PublicPort == 0 {
+		if dm.Kind != "tcp" && dm.Kind != "udp" || dm.PublicPort == 0 {
 			continue
 		}
 		if had == nil {
-			had = map[int]portSay{}
+			had = map[portID]portSay{}
 		}
-		switch old, ok := had[dm.PublicPort]; {
+		k := portID{dm.Kind, dm.PublicPort}
+		switch old, ok := had[k]; {
 		case !ok || serving && !old.serving:
-			had[dm.PublicPort] = portSay{dm.Closed, serving}
+			had[k] = portSay{dm.Closed, serving}
 		case serving == old.serving:
-			had[dm.PublicPort] = portSay{old.closed || dm.Closed, serving}
+			had[k] = portSay{old.closed || dm.Closed, serving}
 		}
 	}
 	return had
@@ -46,7 +52,7 @@ func closeRoutes(tables map[string]*ingressv1.RouteSnapshot, meta map[string]Rou
 	for rid, t := range tables {
 		t.L4Routes = slices.DeleteFunc(t.L4Routes, func(r *ingressv1.L4Route) bool {
 			m := meta[r.ResourceId]
-			if r.Protocol != "tcp" || r.ServerName != "" || !m.closed[int(r.Port)].closed {
+			if r.ServerName != "" || !m.closed[portID{r.Protocol, int(r.Port)}].closed {
 				return false
 			}
 			in := l4Info(rid, r, m)

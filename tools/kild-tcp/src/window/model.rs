@@ -292,6 +292,8 @@ pub struct Row {
     /// A free port, when its own could not be opened.
     pub offer: Option<u16>,
     pub traffic: Traffic,
+    /// UDP: datagrams that were not carried.
+    pub dropped: u64,
     pub knob: Spring,
 }
 
@@ -312,6 +314,7 @@ impl Row {
             account: None,
             offer: None,
             traffic: Traffic::default(),
+            dropped: 0,
         }
     }
 
@@ -322,6 +325,10 @@ impl Row {
 
     pub fn open(&self) -> usize {
         self.status.as_ref().map_or(0, |s| s.open)
+    }
+
+    pub fn udp(&self) -> bool {
+        self.status.as_ref().map_or(self.saved.udp, |s| s.udp)
     }
 
     pub fn active(&self) -> bool {
@@ -363,7 +370,7 @@ impl Row {
         }
         match self.status.as_ref().map_or(&State::Opening, |s| &s.state) {
             State::Opening | State::Off => s("Connecting", Tone::Busy),
-            State::Listening => s("On", Tone::Good),
+            State::Listening => s(if self.udp() { "On (UDP)" } else { "On" }, Tone::Good),
             State::SignInNeeded(_) => s("Sign-in needed", Tone::Warn),
             State::Down(f) => match f.kind {
                 Kind::Target => match f.service {
@@ -372,6 +379,7 @@ impl Row {
                     Some(Service::Deploying) => s("Deploying", Tone::Busy),
                     Some(Service::Silent) => s("Not answering", Tone::Bad),
                     Some(Service::NoReplica) => s("No replica runs", Tone::Bad),
+                    Some(Service::Asleep) => s("Asleep", Tone::Warn),
                     Some(Service::Paused) => s("Paused", Tone::Warn),
                     Some(Service::Failed) => s("Deployment failed", Tone::Bad),
                     Some(Service::Crashed) => s("Crashed", Tone::Bad),
@@ -406,6 +414,9 @@ impl Row {
             d.text.push(self.saved.address.clone());
             if let Some(a) = &self.account {
                 d.text.push(if a.is_empty() { "Signed in.".into() } else { format!("Signed in as {a}.") });
+            }
+            if self.dropped > 0 {
+                d.text.push(format!("{} dropped: the line was too slow for them, or down.", datagrams(self.dropped)));
             }
             d.buttons.push(button("Copy HTTPS address", Look::Plain, Act::CopyAddress));
             d.buttons.push(button("Rename", Look::Plain, Act::Rename));
@@ -546,6 +557,10 @@ pub fn connections(n: usize, one: &str, many: &str) -> String {
     if n == 1 { format!("1 connection {one} open") } else { format!("{n} connections {many} open") }
 }
 
+fn datagrams(n: u64) -> String {
+    if n == 1 { "1 datagram was".into() } else { format!("{n} datagrams were") }
+}
+
 /// Bytes a second in a width that hardly changes.
 pub fn rate(n: u64) -> String {
     format!("{}/s", human(n))
@@ -555,17 +570,17 @@ pub fn rate(n: u64) -> String {
 
 /// A port that neither the list nor the machine has: one of the next from
 /// `from` on, else (Windows reserves whole ranges) the one the system picks.
-pub fn free_port(list: &Config, bind: IpAddr, from: u16, machine: &dyn Fn(u16) -> Option<Fault>) -> Option<u16> {
+pub fn free_port(list: &Config, bind: IpAddr, udp: bool, from: u16, machine: &dyn Fn(u16) -> Option<Fault>) -> Option<u16> {
     let mut p = from;
     for _ in 0..50 {
-        p = list.next_port(bind, p);
+        p = list.next_port(bind, udp, p);
         if machine(p).is_none() {
             return Some(p);
         }
         // 80 becomes 8080: the ports next to it often need root as well.
         p = if p < 1024 { p + 8000 } else { p.saturating_add(1) };
     }
-    tunnel::any_port(bind).filter(|p| list.next_port(bind, *p) == *p && machine(*p).is_none())
+    tunnel::any_port(bind, udp).filter(|p| list.next_port(bind, udp, *p) == *p && machine(*p).is_none())
 }
 
 /// A port someone typed for a saved address. `machine` says what keeps a port
@@ -575,15 +590,15 @@ pub fn check_port(text: &str, of: &Saved, all: &[Saved], machine: &dyn Fn(u16) -
         return Err(Problem { what: "A port is a number from 1 to 65535.".into(), offer: None });
     };
     let others = Config { addresses: all.iter().filter(|s| s.address != of.address).cloned().collect(), ..Config::default() };
-    let what = if others.next_port(of.bind, port) != port {
-        let name = others.addresses.iter().find(|s| s.port == port).map_or("another address", |s| s.name.as_str());
+    let what = if others.next_port(of.bind, of.udp, port) != port {
+        let name = others.addresses.iter().find(|s| s.port == port && s.udp == of.udp).map_or("another address", |s| s.name.as_str());
         format!("Port {port} is taken by {name} in this list.")
     } else if let Some(f) = machine(port) {
         format!("{}. {}", f.what, f.why)
     } else {
         return Ok(port);
     };
-    Err(Problem { what, offer: free_port(&others, of.bind, port, machine) })
+    Err(Problem { what, offer: free_port(&others, of.bind, of.udp, port, machine) })
 }
 
 pub fn check_name(text: &str, of: &Saved, all: &[Saved]) -> Result<String, Problem> {
@@ -598,7 +613,7 @@ pub fn check_name(text: &str, of: &Saved, all: &[Saved]) -> Result<String, Probl
     }
 }
 
-/// The TCP address in what was copied, if it is one for certain: almost any
+/// The address in what was copied, if it is one for certain: almost any
 /// word is a host name, and offering every one of them would only annoy.
 pub fn offered(text: &str, all: &[Saved]) -> Option<Address> {
     let text = text.trim();
@@ -621,11 +636,22 @@ pub mod tests {
     use super::*;
 
     pub fn saved(address: &str, name: &str, port: u16) -> Saved {
-        Saved { address: address.into(), name: name.into(), port, bind: store::localhost(), ca: None, on: true, asked: false, brief: false, rest: Map::new() }
+        Saved {
+            address: address.into(),
+            name: name.into(),
+            port,
+            udp: false,
+            bind: store::localhost(),
+            ca: None,
+            on: true,
+            asked: false,
+            brief: false,
+            rest: Map::new(),
+        }
     }
 
     pub fn status(state: State) -> Option<Status> {
-        Some(Status { state, local: None, service: None, open: 0, note: None })
+        Some(Status { state, local: None, udp: false, service: None, open: 0, note: None })
     }
 
     fn settle(s: &mut Spring) -> (u32, f64) {

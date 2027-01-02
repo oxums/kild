@@ -786,7 +786,7 @@ export interface PublicDomain {
   exposure?: string;
   /** tcp: connections reach the app with a PROXY protocol v2 header carrying the client's address (D98). */
   proxyProtocol?: boolean;
-  /** tcp: the router does not listen on publicPort; only the service's HTTP addresses reach it. */
+  /** tcp, udp: the router does not listen on publicPort; only the service's HTTP addresses reach it. */
   closed?: boolean;
   /** generated: the publisher the name was made under (D126): "router" or an n/cf or n/ts instance id. Staged with no host, the server makes the name under its base. tcp and udp: the server the port is open on instead of this one, a node's id (D436). */
   via?: string;

@@ -160,7 +160,7 @@ fn quick() -> Settings {
 }
 
 fn start(a: Address, port: u16, settings: Settings, token: TokenSource) -> Tunnel {
-    Tunnel::start(&tokio::runtime::Handle::current(), Options { address: a, port, bind: localhost(), ca: None, settings, token })
+    Tunnel::start(&tokio::runtime::Handle::current(), Options { address: a, port, udp: false, bind: localhost(), ca: None, settings, token })
 }
 
 async fn until(t: &Tunnel, what: impl FnMut(&Status) -> bool) -> Status {

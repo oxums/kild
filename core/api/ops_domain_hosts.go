@@ -105,7 +105,7 @@ func ownerWords(o hostOwner, e *domain.Environment, envs map[string]*domain.Envi
 }
 
 // otherHosts adds the hosts that no document gives out, so no domain takes one.
-// Of a TCP address (D324): its service would be sent the sign-ins of the address's
+// Of a port's HTTP address (D324): its service would be sent the sign-ins of the address's
 // clients. A server's own, by which people reach the ports it carries (D436):
 // they would be the service's. And the dashboard's: the service would be sent the
 // session cookie of everybody who signs in there, also by a wildcard that covers the
@@ -116,7 +116,7 @@ func (s *Server) otherHosts(ctx context.Context, ops store.Ops, used map[string]
 		return err
 	}
 	for h, a := range list {
-		used[hostKey(h)] = hostOwner{env: a.EnvironmentID, id: tcphttp.RoutePrefix + a.ID, name: "TCP address " + a.ID}
+		used[hostKey(h)] = hostOwner{env: a.EnvironmentID, id: tcphttp.RoutePrefix + a.ID, name: "HTTP address " + a.ID}
 	}
 	names, err := s.routers.names(ctx)
 	if err != nil {
@@ -359,7 +359,7 @@ func (s *Server) registerDomainAvailability() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "check-domain-available", Method: http.MethodGet, Path: "/v1/domains/available", Tags: []string{"Networking"},
 		Summary: "Check whether a domain is free",
-		Description: "Whether host can be given to a service: a valid name that no other service (in any environment, or your draft), sandbox port, TCP address, server whose ports people reach by it, or Kild's own name has. " +
+		Description: "Whether host can be given to a service: a valid name that no other service (in any environment, or your draft), sandbox port, HTTP address of a port, server whose ports people reach by it, or Kild's own name has. " +
 			"Staging and applying enforce the same rule (409 domain_taken). wildcard names the publisher whose wildcard already covers host: such a custom domain needs no DNS record."},
 		func(ctx context.Context, q *in) (*struct{ Body DomainAvailability }, error) {
 			p, err := me(ctx)

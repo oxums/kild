@@ -1,6 +1,7 @@
 //! The parts of kild-tcp the command and the window share: the protocol
 //! (`wire`), addresses, the way out through proxies and TLS (`net`), the
-//! listener that carries connections (`tunnel`), signing in and the saved
+//! listener that carries connections (`tunnel`, and `udp` for what UDP needs
+//! beside it), signing in and the saved
 //! addresses (`store`). The protocol is written down in
 //! docs/31-tcp-over-http-plan.md.
 
@@ -10,6 +11,7 @@ pub mod proxy;
 pub mod signin;
 pub mod store;
 pub mod tunnel;
+pub mod udp;
 pub mod update;
 pub mod wire;
 
@@ -36,6 +38,8 @@ pub enum Service {
     Starting,
     /// Nothing listens on its port, for longer than a start should take.
     Silent,
+    /// Asleep, and what this address carries does not wake it (UDP).
+    Asleep,
     Waking,
     Deploying,
     NoReplica,

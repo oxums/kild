@@ -1,22 +1,24 @@
 //! A port on this machine that leads to an address: a listener, and one
 //! WebSocket for each connection it accepts. There is no connection to Kild
 //! while nobody uses the port, so there is none to lose either; what is
-//! retried is opening one.
+//! retried is opening one. A UDP port is the same with a WebSocket for each
+//! program's socket, which is opened again when it breaks (udp.rs).
 
 use crate::address::Address;
 use crate::net::{Info, Net, Stream, Up};
 use crate::store::{Settings, Token};
+use crate::udp::{self, Flow, Flows, Pace, held};
 use crate::{Fault, Kind, Service, wire};
 use futures_util::{SinkExt, StreamExt};
 use socket2::{Domain, SockRef, Socket, Type};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::{Notify, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{Instant, sleep, timeout};
@@ -31,6 +33,8 @@ pub struct Options {
     pub address: Address,
     /// The port on this machine; 0 takes any free one.
     pub port: u16,
+    /// A UDP port, as far as anyone knows. The address says it for certain.
+    pub udp: bool,
     pub bind: IpAddr,
     pub ca: Option<PathBuf>,
     pub settings: Settings,
@@ -57,6 +61,8 @@ pub struct Status {
     pub state: State,
     /// Where it listens.
     pub local: Option<SocketAddr>,
+    /// That is a UDP port.
+    pub udp: bool,
     /// The service's name, once the address told it.
     pub service: Option<String>,
     /// Open connections.
@@ -70,6 +76,9 @@ struct Shared {
     status: watch::Sender<Status>,
     sent: AtomicU64,
     received: AtomicU64,
+    /// UDP: datagrams that were not carried.
+    dropped: Arc<AtomicU64>,
+    flows: Flows,
     stop: Notify,
     recheck: Notify,
     address: Address,
@@ -86,11 +95,13 @@ pub struct Tunnel {
 impl Tunnel {
     /// Starts at once and returns; what becomes of it is in the status.
     pub fn start(rt: &tokio::runtime::Handle, o: Options) -> Tunnel {
-        let status = Status { state: State::Opening, local: None, service: None, open: 0, note: None };
+        let status = Status { state: State::Opening, local: None, udp: o.udp, service: None, open: 0, note: None };
         let shared = Arc::new(Shared {
             status: watch::Sender::new(status),
             sent: AtomicU64::new(0),
             received: AtomicU64::new(0),
+            dropped: Arc::default(),
+            flows: Flows::default(),
             stop: Notify::new(),
             recheck: Notify::new(),
             address: o.address,
@@ -102,7 +113,7 @@ impl Tunnel {
             let mut open = JoinSet::new();
             let end = tokio::select! {
                 () = s.stop.notified() => State::Off,
-                f = s.run(o.bind, o.port, o.ca, &mut open) => State::Failed(f),
+                f = s.run(o.bind, o.port, o.udp, o.ca, &mut open) => State::Failed(f),
             };
             open.shutdown().await;
             s.status.send_modify(|v| {
@@ -120,6 +131,11 @@ impl Tunnel {
     /// Bytes sent to the service and received from it, over all connections.
     pub fn traffic(&self) -> (u64, u64) {
         (self.shared.sent.load(Relaxed), self.shared.received.load(Relaxed))
+    }
+
+    /// Datagrams left out, since the line was too slow for them or there was none.
+    pub fn dropped(&self) -> u64 {
+        self.shared.dropped.load(Relaxed)
     }
 
     /// Follows the status: `changed().await`, then `borrow_and_update()`.
@@ -148,21 +164,36 @@ impl Drop for Tunnel {
 
 impl Shared {
     /// Runs until something it can't recover from.
-    async fn run(self: &Arc<Self>, bind: IpAddr, port: u16, ca: Option<PathBuf>, open: &mut JoinSet<()>) -> Fault {
-        let listeners = match listen(bind, port) {
+    async fn run(self: &Arc<Self>, bind: IpAddr, port: u16, udp: bool, ca: Option<PathBuf>, open: &mut JoinSet<()>) -> Fault {
+        let mut listeners = match Port::open(bind, port, udp, self.settings.udp_queue) {
             Ok(l) => l,
-            Err(e) => return port_fault(&self.address, bind, port, &e),
+            Err(e) => return port_fault(&self.address, bind, port, udp, &e),
         };
-        self.status.send_modify(|s| s.local = listeners.0.local_addr().ok());
+        self.status.send_modify(|s| s.local = listeners.at());
         let (address, settings) = (self.address.clone(), self.settings.clone());
         let net = match tokio::task::spawn_blocking(move || Net::new(&address, ca.as_deref(), &settings)).await {
             Ok(Ok(net)) => Arc::new(net),
             Ok(Err(f)) => return f,
             Err(e) => return Fault::new("kild-tcp could not start", format!("{e}."), "Report this as a bug in kild-tcp."),
         };
-        tokio::select! {
-            never = self.watch(&net) => match never {},
-            never = self.serve(&net, &listeners.0, listeners.1.as_ref(), open) => match never {},
+        loop {
+            tokio::select! {
+                () = self.watch(&net, matches!(listeners, Port::Udp(..))) => {}
+                never = async {
+                    match &listeners {
+                        Port::Tcp(a, b) => self.serve(&net, a, b.as_ref(), open).await,
+                        Port::Udp(a, b) => self.datagrams(&net, a, b.as_ref(), open).await,
+                    }
+                } => match never {},
+            }
+            // Saved without a look at it, and it is a UDP port.
+            open.shutdown().await;
+            drop(listeners);
+            listeners = match Port::open(bind, port, true, self.settings.udp_queue) {
+                Ok(l) => l,
+                Err(e) => return port_fault(&self.address, bind, port, true, &e),
+            };
+            self.status.send_modify(|s| (s.local, s.udp) = (listeners.at(), true));
         }
     }
 
@@ -197,10 +228,253 @@ impl Shared {
         }
     }
 
+    /// Hands each datagram to the flow of the program it came from.
+    async fn datagrams(
+        self: &Arc<Self>,
+        net: &Arc<Net>,
+        first: &Arc<UdpSocket>,
+        second: Option<&Arc<UdpSocket>>,
+        open: &mut JoinSet<()>,
+    ) -> std::convert::Infallible {
+        let (mut a, mut b) = (vec![0; udp::MAX_DATAGRAM + 1], vec![0; udp::MAX_DATAGRAM + 1]);
+        loop {
+            let (got, socket) = tokio::select! {
+                r = udp::receive(first, &mut a) => (r, first),
+                r = async { match second { Some(s) => udp::receive(s, &mut b).await, None => std::future::pending().await } } => (r, second.unwrap_or(first)),
+                Some(_) = open.join_next() => {
+                    self.flows.sweep();
+                    continue;
+                }
+            };
+            let (m, from) = match got {
+                Ok(v) => v,
+                // Windows says so after an answer to a program that is gone; the port is fine.
+                Err(e) if e.kind() == io::ErrorKind::ConnectionReset => continue,
+                Err(_) => {
+                    sleep(Duration::from_millis(10)).await;
+                    continue;
+                }
+            };
+            let m = match self.flows.get(&from) {
+                Some(f) => match f.put(m) {
+                    Ok(()) => continue,
+                    Err(m) => m,
+                },
+                None => m,
+            };
+            if open.len() >= self.settings.max_connections.max(1) && !self.flows.spare(self.udp_idle() / 10) {
+                self.dropped.fetch_add(1, Relaxed);
+                self.fault(
+                    Fault::new(
+                        format!("{} UDP sockets use this port", self.settings.max_connections.max(1)),
+                        "That is the most kild-tcp carries for one address (max_connections), and none of them is quiet; what another one sent was dropped.",
+                        "Close some programs, or raise settings.max_connections in config.json.",
+                    )
+                    .kind(Kind::Once),
+                );
+                continue;
+            }
+            let f = Arc::new(Flow::new(from, socket.clone(), self.settings.udp_queue, self.dropped.clone()));
+            let _ = f.put(m);
+            self.flows.add(f.clone());
+            let (shared, net) = (self.clone(), net.clone());
+            open.spawn(async move {
+                shared.flow(&net, &f).await;
+                f.end();
+            });
+        }
+    }
+
+    fn udp_idle(&self) -> Duration {
+        Settings::secs(self.settings.udp_idle)
+    }
+
+    fn udp_late(&self) -> Duration {
+        Duration::from_millis(self.settings.udp_max_delay_ms.clamp(10, 60_000))
+    }
+
+    /// Carries a program's datagrams until it is quiet for long enough. The
+    /// connection may break and come back meanwhile: the program notices no
+    /// more than a gap.
+    async fn flow(&self, net: &Net, f: &Flow) {
+        let _open = Open::new(&self.status);
+        let (idle, late) = (self.udp_idle(), self.udp_late());
+        let over = async {
+            loop {
+                match idle.saturating_sub(f.quiet()) {
+                    Duration::ZERO => break,
+                    left => sleep(left).await,
+                }
+            }
+        };
+        tokio::pin!(over);
+        // What was sent before the first connection was there waits for it: a program often starts with its one question.
+        let mut patience = Settings::secs(self.settings.connect_timeout);
+        let mut wait = FIRST_WAIT;
+        loop {
+            let dialed = tokio::select! {
+                r = self.dial(net, true, || self.flows.spare(idle / 10)) => r,
+                () = f.leave.notified() => return,
+                () = &mut over => return,
+            };
+            let mut failed = dialed.is_err();
+            if let Ok((ws, machine)) = dialed {
+                self.reached(false);
+                f.freshen(patience);
+                patience = late;
+                let began = Instant::now();
+                let end = tokio::select! {
+                    r = self.relay(ws, f, idle, late) => r,
+                    never = self.quiet() => match never {},
+                };
+                match end {
+                    Relayed::Left => return,
+                    Relayed::Done if f.finish() => return,
+                    Relayed::Done | Relayed::Again => {}
+                    Relayed::Fault(e) => {
+                        self.fault(self.explain(e, machine));
+                        failed = true;
+                    }
+                }
+                if !failed && began.elapsed() < Duration::from_secs(10) {
+                    sleep(wait).await; // one that never lasts
+                    wait = (wait * 2).min(MOST_WAIT);
+                } else {
+                    wait = FIRST_WAIT;
+                }
+            }
+            if failed {
+                // The status says why. Another try when that is over, or after a while, and only for a program that still sends.
+                let mut status = self.status.subscribe();
+                let fine = status.borrow_and_update().state == State::Listening;
+                tokio::select! {
+                    () = sleep(Settings::secs(if fine { self.settings.retry_first } else { self.settings.retry_max })) => {}
+                    _ = status.wait_for(|s| s.state == State::Listening), if !fine => {}
+                    () = f.leave.notified() => return,
+                    () = &mut over => return,
+                }
+                f.freshen(late);
+                if f.finish() {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Carries datagrams both ways over one WebSocket until it ends.
+    async fn relay(&self, ws: WebSocketStream<Stream>, f: &Flow, idle: Duration, late: Duration) -> Relayed {
+        let (mut tx, mut rx) = ws.split();
+        let pace = Mutex::new(Pace::new(late));
+        let (back, beat, beating) = (Notify::new(), Notify::new(), AtomicBool::new(false));
+
+        let up = async {
+            loop {
+                let (ready, ask) = {
+                    let (now, mut p) = (Instant::now(), held(&pace));
+                    let ready = p.ready(now);
+                    (ready, p.prove(now, ready) || beating.swap(false, Relaxed))
+                };
+                if ask && tx.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    std::future::pending::<()>().await; // the reader finds out why
+                }
+                if !ready {
+                    back.notified().await;
+                    continue;
+                }
+                let Some(m) = f.take(late) else {
+                    tokio::select! {
+                        () = f.more.notified() => {}
+                        () = beat.notified() => {}
+                    }
+                    continue;
+                };
+                let n = m.len();
+                if tx.send(Message::binary(m)).await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+                held(&pace).wrote(n);
+                self.sent.fetch_add(n as u64 - 1, Relaxed);
+            }
+        };
+
+        let (every, dead) = (Settings::secs(self.settings.ping_interval), Settings::secs(self.settings.connect_timeout));
+        let down = async {
+            let mut tick = tokio::time::interval(Duration::from_secs(1));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut spoke = false;
+            loop {
+                let m = tokio::select! {
+                    m = rx.next() => m,
+                    () = f.leave.notified() => return (Relayed::Left, Some(CloseCode::Normal)),
+                    _ = tick.tick() => {
+                        if f.quiet() >= idle {
+                            return (Relayed::Done, Some(CloseCode::Normal));
+                        }
+                        let (now, mut p) = (Instant::now(), held(&pace));
+                        if p.silent(now) >= dead {
+                            return (Relayed::Again, None); // the line is dead: it always answers, unlike one that carries TCP
+                        }
+                        if p.ask(now, every) {
+                            beating.store(true, Relaxed);
+                            beat.notify_one();
+                        }
+                        continue;
+                    }
+                };
+                match m {
+                    Some(Ok(Message::Binary(b))) => {
+                        let Some(wire::Frame::Data(p)) = wire::decode(&b) else { return (broken(), Some(CloseCode::Protocol)) };
+                        f.moved();
+                        match f.socket.send_to(p, f.from).await {
+                            Ok(_) => _ = self.received.fetch_add(p.len() as u64, Relaxed),
+                            Err(_) => f.lost_one(), // the program is gone, or the system takes none that long
+                        };
+                        if !std::mem::replace(&mut spoke, true) {
+                            self.reached(true);
+                        }
+                    }
+                    Some(Ok(Message::Pong(_))) => {
+                        held(&pace).pong(Instant::now());
+                        back.notify_one();
+                    }
+                    Some(Ok(Message::Ping(_) | Message::Frame(_))) => {}
+                    Some(Ok(Message::Text(_))) => return (broken(), Some(CloseCode::Protocol)),
+                    Some(Ok(Message::Close(c))) => {
+                        let end = match c {
+                            Some(c) if u16::from(c.code) == wire::close::IDLE => Relayed::Done,
+                            Some(c) => match wire::closed(c.code.into(), &c.reason) {
+                                None => Relayed::Done,
+                                Some(e) if e.kind == Kind::Retry => Relayed::Again,
+                                Some(e) => Relayed::Fault(e),
+                            },
+                            None => Relayed::Again,
+                        };
+                        return (end, None);
+                    }
+                    Some(Err(_)) | None => return (Relayed::Again, None),
+                }
+            }
+        };
+
+        let (end, farewell): (Relayed, Option<CloseCode>) = tokio::select! {
+            never = up => never,
+            e = down => e,
+        };
+        if let Some(code) = farewell {
+            let _ = timeout(Duration::from_secs(1), async {
+                let _ = tx.send(Message::Close(Some(CloseFrame { code, reason: "".into() }))).await;
+                while let Some(Ok(_)) = rx.next().await {}
+            })
+            .await;
+        }
+        end
+    }
+
     /// Asks the address about itself: at the start, when asked to, and while
     /// it can't be reached or its service is down, until that is over. An
     /// older Kild does not say how the service is: then only a connection finds out.
-    async fn watch(&self, net: &Net) -> std::convert::Infallible {
+    /// It returns when a port opened for TCP turns out to be a UDP one.
+    async fn watch(&self, net: &Net, udp: bool) {
         let mut status = self.status.subscribe();
         let mut tells = false;
         let first = Settings::secs(self.settings.retry_first);
@@ -209,6 +483,12 @@ impl Shared {
         loop {
             // A token that can't be read is said by known; the address answers without one.
             match net.info((self.token)().ok().flatten().as_ref()).await {
+                Ok(i) if i.udp && !udp => return,
+                Ok(i) if !i.udp && udp => self.fault(Fault::new(
+                    "This Kild is older than the address",
+                    "The address carries UDP, and the Kild that runs there now carries only TCP.",
+                    "Ask its owner to update Kild.",
+                )),
                 Ok(i) => {
                     tells = i.up != Up::Unknown;
                     self.known(&i, waited);
@@ -298,31 +578,33 @@ impl Shared {
 
     async fn carry(&self, net: &Net, local: TcpStream) {
         let _open = Open::new(&self.status);
-        let Ok((ws, machine)) = self.dial(net).await else { return };
+        let Ok((ws, machine)) = self.dial(net, false, || false).await else { return };
         self.reached(false);
-        // Nothing comes back: it may be waking up for this connection.
-        let quiet = async {
-            let before = self.received.load(Relaxed);
-            sleep(Settings::secs(self.settings.retry_first)).await;
-            if self.received.load(Relaxed) == before {
-                self.recheck.notify_one();
-            }
-            std::future::pending::<std::convert::Infallible>().await
-        };
         let end = tokio::select! {
             r = self.splice(ws, local) => r,
-            never = quiet => match never {},
+            never = self.quiet() => match never {},
         };
         if let Err(f) = end {
             self.fault(self.explain(f, machine));
         }
     }
 
+    /// Asks how the service is when nothing comes back: it may be waking up for this connection.
+    async fn quiet(&self) -> std::convert::Infallible {
+        let before = self.received.load(Relaxed);
+        sleep(Settings::secs(self.settings.retry_first)).await;
+        if self.received.load(Relaxed) == before {
+            self.recheck.notify_one();
+        }
+        std::future::pending().await
+    }
+
     /// Opens the WebSocket, trying again for a while when Kild can't be
-    /// reached: a laptop waking up, Kild restarting.
-    async fn dial(&self, net: &Net) -> Result<(WebSocketStream<Stream>, bool), ()> {
+    /// reached: a laptop waking up, Kild restarting. Or after `spare` made room
+    /// for one more.
+    async fn dial(&self, net: &Net, udp: bool, spare: impl Fn() -> bool) -> Result<(WebSocketStream<Stream>, bool), ()> {
         let end = Instant::now() + Settings::secs(self.settings.retry_for);
-        let mut wait = Duration::from_millis(250);
+        let mut wait = FIRST_WAIT;
         loop {
             let token = match (self.token)() {
                 Ok(t) => t,
@@ -332,17 +614,21 @@ impl Shared {
                 }
             };
             let machine = token.as_ref().is_some_and(|t| t.machine);
-            let f = match net.upgrade(token.as_ref()).await {
+            let f = match net.upgrade(token.as_ref(), udp).await {
                 Ok(ws) => return Ok((ws, machine)),
                 Err(f) => f,
             };
-            let again = matches!(f.kind, Kind::Retry | Kind::Target) && Instant::now() + wait < end;
-            self.fault(self.explain(f, machine));
-            if !again {
+            let time = Instant::now() + wait < end;
+            let again = time && matches!(f.kind, Kind::Retry | Kind::Target);
+            let room = time && f.kind == Kind::Once && spare();
+            if !room {
+                self.fault(self.explain(f, machine));
+            }
+            if !again && !room {
                 return Err(());
             }
             sleep(wait).await;
-            wait = (wait * 2).min(Duration::from_secs(5));
+            wait = (wait * 2).min(MOST_WAIT);
         }
     }
 
@@ -492,9 +778,32 @@ impl Shared {
             End::Closed(None) => Err(lost("The other side closed it without a word.")),
             End::Closed(Some(f)) => wire::closed(f.code.into(), &f.reason).map_or(Ok(()), Err),
             End::Lost(why) => Err(lost(&why)),
-            End::Broken => Err(Fault::new("Kild sent something kild-tcp does not understand", "They speak different versions.", "Update kild-tcp.")),
+            End::Broken => Err(misunderstood()),
         }
     }
+}
+
+/// The pauses between two tries of one connection.
+const FIRST_WAIT: Duration = Duration::from_millis(250);
+const MOST_WAIT: Duration = Duration::from_secs(5);
+
+/// How a WebSocket that carried datagrams ended.
+enum Relayed {
+    /// Another program needs its place.
+    Left,
+    /// It was quiet for long enough.
+    Done,
+    /// It broke, or Kild said to connect again.
+    Again,
+    Fault(Fault),
+}
+
+fn broken() -> Relayed {
+    Relayed::Fault(misunderstood())
+}
+
+fn misunderstood() -> Fault {
+    Fault::new("Kild sent something kild-tcp does not understand", "They speak different versions.", "Update kild-tcp.")
 }
 
 fn lost(why: &str) -> Fault {
@@ -523,29 +832,59 @@ impl Drop for Open<'_> {
 
 // ---- the port ----
 
+enum Port {
+    Tcp(TcpListener, Option<TcpListener>),
+    Udp(Arc<UdpSocket>, Option<Arc<UdpSocket>>),
+}
+
+impl Port {
+    fn open(ip: IpAddr, port: u16, udp: bool, room: usize) -> io::Result<Port> {
+        if udp {
+            let (a, b) = both(ip, port, |ip, port| bind_udp(ip, port, room).map(Arc::new), |s| s.local_addr())?;
+            return Ok(Port::Udp(a, b));
+        }
+        let (a, b) = listen(ip, port)?;
+        Ok(Port::Tcp(a, b))
+    }
+
+    fn at(&self) -> Option<SocketAddr> {
+        match self {
+            Port::Tcp(l, _) => l.local_addr().ok(),
+            Port::Udp(s, _) => s.local_addr().ok(),
+        }
+    }
+}
+
+fn listen(ip: IpAddr, port: u16) -> io::Result<(TcpListener, Option<TcpListener>)> {
+    both(ip, port, bind, TcpListener::local_addr)
+}
+
 /// Opens the port, for the default address also on ::1: `localhost` may
 /// resolve there first, and someone else's program there would get the
-/// connections.
-fn listen(ip: IpAddr, port: u16) -> io::Result<(TcpListener, Option<TcpListener>)> {
+/// connections, or nobody the datagrams.
+fn both<L>(ip: IpAddr, port: u16, bind: impl Fn(IpAddr, u16) -> io::Result<L>, at: impl Fn(&L) -> io::Result<SocketAddr>) -> io::Result<(L, Option<L>)> {
     let first = bind(ip, port)?;
     if ip != Ipv4Addr::LOCALHOST {
         return Ok((first, None));
     }
-    match bind(Ipv6Addr::LOCALHOST.into(), first.local_addr()?.port()) {
+    match bind(Ipv6Addr::LOCALHOST.into(), at(&first)?.port()) {
         Ok(l) => Ok((first, Some(l))),
         Err(e) if e.kind() == io::ErrorKind::AddrInUse && port != 0 => Err(e),
         Err(_) => Ok((first, None)), // no IPv6 here
     }
 }
 
-fn socket(ip: IpAddr, exclusive: bool) -> io::Result<Socket> {
-    let s = Socket::new(if ip.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 }, Type::STREAM, None)?;
+fn socket(ip: IpAddr, exclusive: bool, kind: Type) -> io::Result<Socket> {
+    let s = Socket::new(if ip.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 }, kind, None)?;
     if ip.is_ipv6() {
         s.set_only_v6(true)?;
     }
-    // Unix: a port whose old connections still linger opens again at once.
+    // Unix: a port whose old connections still linger opens again at once. For
+    // UDP it would let two programs share the port.
     #[cfg(unix)]
-    s.set_reuse_address(true)?;
+    if kind == Type::STREAM {
+        s.set_reuse_address(true)?;
+    }
     // Windows: there SO_REUSEADDR would let any program take the port over;
     // this is its opposite.
     #[cfg(windows)]
@@ -554,42 +893,59 @@ fn socket(ip: IpAddr, exclusive: bool) -> io::Result<Socket> {
     Ok(s)
 }
 
-fn bind(ip: IpAddr, port: u16) -> io::Result<TcpListener> {
+fn bound(ip: IpAddr, port: u16, kind: Type) -> io::Result<Socket> {
     // Windows and macOS let 127.0.0.1:5432 open beside someone's
     // 0.0.0.0:5432 and would quietly take its local connections. Another
     // wildcard socket is refused there, which gives it away.
     if cfg!(any(windows, target_os = "macos")) && port != 0 && !ip.is_unspecified() {
         let any = if ip.is_ipv4() { IpAddr::V4(Ipv4Addr::UNSPECIFIED) } else { Ipv6Addr::UNSPECIFIED.into() };
-        match socket(any, false)?.bind(&SocketAddr::new(any, port).into()) {
+        match socket(any, false, kind)?.bind(&SocketAddr::new(any, port).into()) {
             Err(e) if e.kind() == io::ErrorKind::AddrInUse => return Err(e),
             _ => {}
         }
     }
-    let s = socket(ip, true)?;
+    let s = socket(ip, true, kind)?;
     s.bind(&SocketAddr::new(ip, port).into())?;
-    s.listen(1024)?;
     s.set_nonblocking(true)?;
+    Ok(s)
+}
+
+fn bind(ip: IpAddr, port: u16) -> io::Result<TcpListener> {
+    let s = bound(ip, port, Type::STREAM)?;
+    s.listen(1024)?;
     TcpListener::from_std(s.into())
 }
 
+fn bind_udp(ip: IpAddr, port: u16, room: usize) -> io::Result<UdpSocket> {
+    let s = bound(ip, port, Type::DGRAM)?;
+    // A burst waits here until it is read. macOS sends no datagram longer than its send buffer, 9216 bytes at first.
+    // The system may allow less: then it is what it was.
+    let _ = s.set_recv_buffer_size(room.max(2 * udp::MAX_DATAGRAM));
+    let _ = s.set_send_buffer_size(2 * udp::MAX_DATAGRAM);
+    UdpSocket::from_std(s.into())
+}
+
 /// A port nobody has now, of the system's choice.
-pub fn any_port(ip: IpAddr) -> Option<u16> {
+pub fn any_port(ip: IpAddr, udp: bool) -> Option<u16> {
+    if udp {
+        return std::net::UdpSocket::bind((ip, 0)).ok()?.local_addr().ok().map(|a| a.port());
+    }
     std::net::TcpListener::bind((ip, 0)).ok()?.local_addr().ok().map(|a| a.port())
 }
 
 /// What keeps a port from being opened now, if anything does. It has to be
 /// called inside a tokio runtime.
-pub fn port_problem(address: &Address, ip: IpAddr, port: u16) -> Option<Fault> {
-    listen(ip, port).err().map(|e| port_fault(address, ip, port, &e))
+pub fn port_problem(address: &Address, ip: IpAddr, port: u16, udp: bool) -> Option<Fault> {
+    Port::open(ip, port, udp, 0).err().map(|e| port_fault(address, ip, port, udp, &e))
 }
 
-fn port_fault(address: &Address, ip: IpAddr, port: u16, e: &io::Error) -> Fault {
+fn port_fault(address: &Address, ip: IpAddr, port: u16, udp: bool, e: &io::Error) -> Fault {
     // Only looked for to name it: which port to use is the person's choice.
     let free = (port.max(1023)..u16::MAX)
         .skip(1)
         .take(50)
-        .find(|p| listen(ip, *p).is_ok())
-        .or_else(|| any_port(ip))
+        .find(|p| Port::open(ip, *p, udp, 0).is_ok())
+        .or_else(|| any_port(ip, udp))
         .map_or("<another port>".into(), |p| p.to_string());
     let other = format!("kild-tcp {address} --port {free}");
     match e.kind() {
@@ -604,7 +960,7 @@ fn port_fault(address: &Address, ip: IpAddr, port: u16, e: &io::Error) -> Fault 
         io::ErrorKind::PermissionDenied => Fault::new(
             format!("Port {port} is reserved"),
             "The system keeps it for itself. On Windows, Hyper-V and WSL reserve whole ranges.",
-            format!("Use another one: {other}. See the ranges with: netsh interface ipv4 show excludedportrange protocol=tcp"),
+            format!("Use another one: {other}. See the ranges with: netsh interface ipv4 show excludedportrange protocol={}", if udp { "udp" } else { "tcp" }),
         ),
         io::ErrorKind::AddrNotAvailable => Fault::new(
             format!("{ip} is not an address of this machine"),
@@ -628,7 +984,7 @@ mod tests {
             let port = other.local_addr().unwrap().port();
             let e = listen(Ipv4Addr::LOCALHOST.into(), port).map(|_| ()).expect_err(at);
             assert_eq!(e.kind(), io::ErrorKind::AddrInUse, "{at}");
-            let f = port_problem(&a, Ipv4Addr::LOCALHOST.into(), port).expect(at);
+            let f = port_problem(&a, Ipv4Addr::LOCALHOST.into(), port, false).expect(at);
             assert!(f.what.contains(&port.to_string()) && f.fix.contains("--port ") && !f.fix.contains(&format!("--port {port}")), "{f}");
         }
     }
@@ -640,6 +996,6 @@ mod tests {
             assert_eq!(v4.local_addr().unwrap().port(), v6.local_addr().unwrap().port());
         }
         assert!(listen("192.0.2.1".parse().unwrap(), 0).is_err());
-        assert_eq!(port_problem(&Address::parse("pg.example.com").unwrap(), Ipv4Addr::LOCALHOST.into(), 0), None);
+        assert_eq!(port_problem(&Address::parse("pg.example.com").unwrap(), Ipv4Addr::LOCALHOST.into(), 0, false), None);
     }
 }

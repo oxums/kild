@@ -1,5 +1,5 @@
-// TCP addresses (core/api/ops_tcphttp.go, docs/31): a public TCP port carried
-// over HTTPS. Like share links they take effect at once, outside the draft.
+// HTTP addresses (core/api/ops_tcphttp.go, docs/31): a public TCP or UDP port
+// carried over HTTPS. Like share links they take effect at once, outside the draft.
 // Live: tcphttp.updated on env.<id> (subject: the address), sent on every
 // change and, while an address is in use, with its counters. signIn and serving
 // come from the service's policy and applied ports, so those events count too.
@@ -10,7 +10,7 @@ import type { TcpAddressCreate, TcpAddressDetail, TcpAddressView, TcpClient } fr
 import type { Event } from "@/gen/kild/live/v1/live_pb";
 import { useTopic } from "@/live/LiveProvider";
 import { arr, backendOf, o } from "@/traces/http";
-import { appliedTcpPorts } from "./logic";
+import { appliedPorts } from "./logic";
 
 export interface TcpHttpApi {
   list(envId: string): Promise<TcpAddressView[]>;
@@ -68,7 +68,7 @@ export function useTcpAddresses(envId: string | undefined, resourceId: string | 
   return { list: (q.data ?? []).filter((a) => a.resourceId === resourceId), error: q.data ? null : q.error, pending: q.isPending, retry: () => q.refetch() };
 }
 
-/** The public TCP ports of the resource's applied settings; undefined until known. */
-export function useAppliedTcpPorts(envId: string | undefined, resourceId: string | undefined) {
-  return useQuery({ ...envQuery(envId ?? ""), enabled: !!envId && !!resourceId, select: (v) => appliedTcpPorts(v, resourceId!) }).data;
+/** The public TCP and UDP ports (portId) of the resource's applied settings; undefined until known. */
+export function useAppliedPorts(envId: string | undefined, resourceId: string | undefined) {
+  return useQuery({ ...envQuery(envId ?? ""), enabled: !!envId && !!resourceId, select: (v) => appliedPorts(v, resourceId!) }).data;
 }

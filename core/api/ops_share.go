@@ -211,7 +211,7 @@ func (s *Server) servedHosts(ctx context.Context) (map[string]bool, error) {
 	out := map[string]bool{}
 	tcp, err := tcphttp.HostOwners(ctx, s.st)
 	if err != nil {
-		return nil, fmt.Errorf("check which names TCP addresses have: %w", err)
+		return nil, fmt.Errorf("check which names the HTTP addresses of ports have: %w", err)
 	}
 	for h := range tcp {
 		out[hostKey(h)] = true

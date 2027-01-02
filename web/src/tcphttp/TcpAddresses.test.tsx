@@ -39,8 +39,8 @@ vi.mock("@tanstack/react-router", async (real) => ({ ...(await real<object>()), 
 MotionGlobalConfig.skipAnimations = true;
 
 const address = (id: string, rest: Partial<TcpAddressDetail> = {}): TcpAddressDetail => ({
-  id, projectId: "p", environmentId: "env_1", resourceId: "res_1", service: "db", publicPort: 23000, port: 5432, form: "host", host: `${id}.example.com`, why: "a wildcard covers *.example.com",
-  url: `https://${id}.example.com`, command: `kild-tcp https://${id}.example.com`, disabled: false, serving: true, signIn: true, open: 0, clients: [], connections: 0, bytesIn: 0, bytesOut: 0, createdAt: "2026-01-01T00:00:00Z", ...rest,
+  id, projectId: "p", environmentId: "env_1", resourceId: "res_1", service: "db", protocol: "tcp", publicPort: 23000, port: 5432, form: "host", host: `${id}.example.com`, why: "a wildcard covers *.example.com",
+  url: `https://${id}.example.com`, command: `kild-tcp https://${id}.example.com`, disabled: false, serving: true, signIn: true, open: 0, clients: [], connections: 0, bytesIn: 0, bytesOut: 0, dropped: 0, createdAt: "2026-01-01T00:00:00Z", ...rest,
 });
 const TCP: PublicDomain = { kind: "tcp", host: "h", port: 5432, publicPort: 23000 };
 const DOWNLOADS: TcpClient = { version: "1.0.0", items: [{ os: "windows", arch: "amd64", url: "https://dl.example.com/win" }, { os: "linux", arch: "amd64", url: "https://dl.example.com/linux" }] };
@@ -153,10 +153,13 @@ const more = async (name: string) => {
 };
 
 describe("the button on a port's row", () => {
-  it("is on TCP ports only", async () => {
-    await show([TCP, { kind: "udp", host: "h", port: 53, publicPort: 23001 }, { kind: "custom", host: "a.example.com" }]);
-    expect(all("button", "Make an HTTP address")).toHaveLength(1);
-    expect(button("Make an HTTP address").closest("li")!.textContent).toContain("23000");
+  it("is on TCP and UDP ports, each with its own addresses", async () => {
+    list = [address("a", { protocol: "udp" })]; // UDP 23000, not TCP 23000
+    await show([TCP, { kind: "udp", host: "h", port: 53, publicPort: 23000 }, { kind: "custom", host: "a.example.com" }]);
+    const [tcp, udp, web] = [...el.querySelectorAll("li")].map(text);
+    expect(tcp).toContain("Make an HTTP address");
+    expect(udp).toContain("1 HTTP address");
+    expect(web).not.toContain("HTTP address");
   });
 
   it("counts the port's own addresses", async () => {
@@ -176,11 +179,9 @@ describe("the button on a port's row", () => {
     expect(popup()).toBeNull();
   });
 
-  it("is in the row's menu too, never on UDP", async () => {
-    await show([TCP, { kind: "udp", host: "h", port: 53, publicPort: 23001 }]);
-    const [tcp, udp] = [...el.querySelectorAll("li")];
-    expect((await menu(udp!)).some((m) => m.textContent!.includes("HTTP address"))).toBe(false);
-    const item = (await menu(tcp!)).find((m) => m.textContent!.includes("Make an HTTP address"))!;
+  it("is in the row's menu too", async () => {
+    await show([TCP]);
+    const item = (await menu(el.querySelector("li")!)).find((m) => m.textContent!.includes("Make an HTTP address"))!;
     await click(item);
     await act(async () => new Promise((r) => setTimeout(r, 300))); // the chosen row blinks before it runs
     expect(popup().textContent).toContain("HTTP addresses for port 23000");
@@ -305,7 +306,7 @@ describe("an address", () => {
   });
 
   it("lists who is connected", async () => {
-    await openWith(address("a", { open: 1, clients: [{ who: "ada@example.com", ip: "203.0.113.5", since: "2026-01-01T00:00:00Z", bytesIn: 1, bytesOut: 2 }] }));
+    await openWith(address("a", { open: 1, clients: [{ who: "ada@example.com", ip: "203.0.113.5", since: "2026-01-01T00:00:00Z", bytesIn: 1, bytesOut: 2, dropped: 0 }] }));
     expect(popup().querySelector('[aria-label="Connected now"]')!.textContent).toContain("ada@example.com");
   });
 });

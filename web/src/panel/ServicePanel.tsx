@@ -73,7 +73,7 @@ const tabs = [
   { value: "files" as const, label: "Files", icon: FolderOpen },
   // Services only: router rules, maintenance mode, error pages (web/src/router).
   { value: "router" as const, label: "Router", icon: RouteIcon },
-  // Services: who can open it, and its share links (web/src/access, D199). Databases: who may use its TCP addresses (D327).
+  // Services: who can open it, and its share links (web/src/access, D199). Databases: who may use its ports' HTTP addresses (D327).
   { value: "access" as const, label: "Access", icon: ShieldCheck },
   { value: "metrics" as const, label: "Metrics", icon: ChartSpline },
   // Services only: visitors and requests the router counted, and the counting filters (web/src/analytics, D202).

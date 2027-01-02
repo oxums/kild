@@ -248,10 +248,6 @@ func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Enviro
 			return problem(http.StatusUnprocessableEntity, "proxy_protocol_udp", "PROXY protocol is for TCP",
 				"A UDP port can't send the PROXY protocol header (Kild sends it at the start of a TCP connection; UDP has none). Turn proxyProtocol off for this UDP port.")
 		}
-		if shut, _ := m["closed"].(bool); shut && m["kind"] == "udp" {
-			return problem(http.StatusUnprocessableEntity, "closed_udp", "Only a TCP port can be closed",
-				"A closed port is reached through the service's HTTP addresses, and those carry TCP only: closed, this UDP port would reach nobody. Leave `closed` out, or delete the UDP port.")
-		}
 	}
 	was := viasOf(draft.Resources[id])           // which server its ports open on now
 	if err := s.setVias(mine, was); err != nil { // ops_ports_via.go, D436

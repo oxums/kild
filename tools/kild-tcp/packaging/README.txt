@@ -1,4 +1,4 @@
-kild-tcp opens a Kild TCP address as a port on this machine.
+kild-tcp opens a TCP or UDP port of a Kild service as a port on this machine.
 
 kild-tcp           the command, for a terminal:  kild-tcp <address>
 kild-tcp-window    the same with a window ("Kild TCP" on macOS)

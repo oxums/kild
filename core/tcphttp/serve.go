@@ -92,7 +92,7 @@ func (s *Service) refuseErr(w http.ResponseWriter, err error) {
 	refuse(w, http.StatusServiceUnavailable, "unavailable", "Kild could not read this address", "The address, its service or its access policy could not be read just now. Try again in a moment; if it lasts, the Kild server's log says why.")
 }
 
-// Serve answers one request to an address: the upgrade that carries a TCP
+// Serve answers one request to an address: the upgrade that carries a
 // connection, the sign-in pages under the reserved path, the info document
 // kild-tcp reads, or a page that says what the address is for.
 func (s *Service) Serve(w http.ResponseWriter, r *http.Request, v Visit) {
@@ -105,7 +105,7 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, v Visit) {
 	chain := s.d.Chain(ctx, a.ProjectID, a.EnvironmentID)
 	reserved := s.d.Reserved()
 	// On Kild's own origin only the sign-in: the challenge page runs a widget
-	// from elsewhere, and a TCP address has no use for one.
+	// from elsewhere, and an address has no use for one.
 	if v.Path == reserved || strings.HasPrefix(v.Path, reserved+"/") && (v.Base == "" || strings.HasPrefix(v.Path, reserved+"/access/")) {
 		s.d.Pages(w, r, challenge.Visit{Project: a.ProjectID, Resource: a.ResourceID, ClientIP: v.ClientIP, Reserved: v.Base + reserved,
 			Host: r.Host, HTTPS: v.HTTPS, CookiePath: v.Base, Chain: chain, Workspace: chainID(chain, config.ScopeWorkspace)})
@@ -113,11 +113,11 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, v Visit) {
 	}
 	switch {
 	case v.Path != "" && v.Path != "/":
-		s.sayErr(w, r, problem(404, codeNotFound, "Nothing here", "A TCP address has no pages under it. Use "+address(r, v)+" with kild-tcp."))
+		s.sayErr(w, r, problem(404, codeNotFound, "Nothing here", "An address has no pages under it. Use "+address(r, v)+" with kild-tcp."))
 	case a.Disabled:
 		s.sayErr(w, r, problem(http.StatusGone, codeDisabled, "This address is switched off", "Its owner switched it off. They can switch it on again in the service's Settings › Networking."))
 	case !SetEnabled.Get(s.cfg, chain):
-		s.sayErr(w, r, problem(http.StatusGone, codeDisabled, "TCP over HTTPS is off", "tcp_http.enabled is off for this environment. Its owner can turn it on in Settings › TCP over HTTPS."))
+		s.sayErr(w, r, problem(http.StatusGone, codeDisabled, "HTTP addresses are off", "tcp_http.enabled is off for this environment. Its owner can turn it on in Settings › TCP and UDP over HTTPS."))
 	case strings.EqualFold(r.Header.Get("Upgrade"), "websocket"):
 		s.connect(w, r, a, v, chain)
 	default:
@@ -166,14 +166,14 @@ func (s *Service) page(w http.ResponseWriter, status int, title, text, body stri
 // page a browser gets). It tells no more than the address does; how the service
 // is, only to who may connect.
 type Info struct {
-	Protocol string `json:"protocol" doc:"The WebSocket subprotocol: kild-tcp.v1."`
+	Protocol string `json:"protocol" doc:"The WebSocket subprotocol: kild-tcp.v1, or kild-udp.v1 for a UDP port."`
 	ID       string `json:"id"`
 	Name     string `json:"name" doc:"The service's name."`
 	Port     int    `json:"port" doc:"The service's own port, the one to open locally."`
 	SignIn   bool   `json:"signIn" doc:"The service's access policy asks clients to sign in."`
 	Device   string `json:"device,omitempty" doc:"Where to start a sign-in, relative to the origin (RFC 8628 device authorization); absent when there is none to start."`
 	Token    string `json:"token,omitempty" doc:"Where to ask for its result, relative to the origin."`
-	State    string `json:"state,omitempty" doc:"How the service is: running, starting (its process runs, nothing listens on the port yet), not_listening (the same for too long, or it stopped listening), asleep (the next connection wakes it), waking, deploying, no_replica, paused, failed, crashed or stopped; more may come. Absent when nobody can say, and when signIn is true and the request carries no accepted token."`
+	State    string `json:"state,omitempty" doc:"How the service is: running, starting (its process runs, nothing listens on the port yet), not_listening (the same for too long, or it stopped listening), asleep (the next connection wakes it; UDP does not, and then it has a title), waking, deploying, no_replica, paused, failed, crashed or stopped; more may come. Absent when nobody can say, and when signIn is true and the request carries no accepted token."`
 	Title    string `json:"title,omitempty" doc:"The state in one sentence, when a connection would fail now."`
 	Detail   string `json:"detail,omitempty" doc:"Why, and what helps."`
 }
@@ -181,19 +181,23 @@ type Info struct {
 func (s *Service) info(w http.ResponseWriter, r *http.Request, a *Address, v Visit, chain config.Chain) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET")
-		refuse(w, http.StatusMethodNotAllowed, "method_not_allowed", "Only GET", "A TCP address answers GET and WebSocket upgrades.")
+		refuse(w, http.StatusMethodNotAllowed, "method_not_allowed", "Only GET", "An address answers GET and WebSocket upgrades.")
 		return
 	}
 	w.Header().Set("Vary", "Accept")
 	if accept := r.Header.Get("Accept"); router.IsBrowser(r.UserAgent(), accept) {
 		at := html.EscapeString(address(r, v))
-		s.page(w, http.StatusOK, "This is a TCP address", "It carries a TCP port over HTTPS, for programs such as database clients. A browser can't open it: run kild-tcp on your machine, then connect your program to the port it opens.",
+		name, programs := "a TCP", "database clients"
+		if a.Protocol == ProtoUDP {
+			name, programs = "a UDP", "games and voice chat"
+		}
+		s.page(w, http.StatusOK, "This is "+name+" address", "It carries "+name+" port over HTTPS, for programs such as "+programs+". A browser can't open it: run kild-tcp on your machine, then connect your program to the port it opens.",
 			`<pre style="user-select:all;overflow:auto">kild-tcp `+at+`</pre>`, chain)
 		return
 	} else if !strings.Contains(accept, "json") {
 		w.Header().Set("Upgrade", "websocket")
 		refuse(w, http.StatusUpgradeRequired, codeUpgrade, "A WebSocket upgrade is needed",
-			"This address carries TCP over a WebSocket. Open it with kild-tcp "+address(r, v)+". If kild-tcp shows this, a proxy between you and Kild removed the Upgrade header: allow WebSockets on it.")
+			"This address carries "+a.up()+" over a WebSocket. Open it with kild-tcp "+address(r, v)+". If kild-tcp shows this, a proxy between you and Kild removed the Upgrade header: allow WebSockets on it.")
 		return
 	}
 	res, err := s.resource(r.Context(), a)
@@ -201,10 +205,10 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request, a *Address, v Vis
 		s.refuseErr(w, err)
 		return
 	}
-	out := Info{Protocol: Subprotocol, ID: a.ID, Port: a.Port}
+	out := Info{Protocol: a.subprotocol(), ID: a.ID, Port: a.Port}
 	if res != nil {
 		out.Name = res.Name
-		if p := PortOf(res, a.PublicPort); p != 0 {
+		if p := PortOf(res, a.Protocol, a.PublicPort); p != 0 {
 			out.Port = p
 		}
 	}
@@ -220,7 +224,7 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request, a *Address, v Vis
 	}
 	if err == nil { // only who may connect hears how it is
 		out.State = s.state(r.Context(), a)
-		out.Title, out.Detail = words(out.State, out.Port)
+		out.Title, out.Detail = words(out.State, a.Protocol, out.Port)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -329,7 +333,7 @@ func (s *Service) rules(ctx context.Context, r *http.Request, a *Address, res *d
 	case "rate_limit":
 		return problem(http.StatusTooManyRequests, codeTooMany, "Too many connections in a short time", "The service's rate limit refused this one. Wait "+cmpOr(out.ResponseHeaders["Retry-After"], "a few")+" seconds and connect again.")
 	case "challenge":
-		return problem(http.StatusForbidden, codeDenied, "A browser check stands in the way", "One of the service's rules asks visitors to pass a challenge, which a program can't. Its owner can narrow the rule (Settings › Router) so it leaves out the header Sec-WebSocket-Protocol: "+Subprotocol+".")
+		return problem(http.StatusForbidden, codeDenied, "A browser check stands in the way", "One of the service's rules asks visitors to pass a challenge, which a program can't. Its owner can narrow the rule (Settings › Router) so it leaves out the header Sec-WebSocket-Protocol: "+a.subprotocol()+".")
 	}
 	return problem(http.StatusForbidden, codeDenied, "Refused by a rule", "One of the service's router rules blocks this client ("+ip+"). Its owner can change it in Settings › Router.")
 }
@@ -353,22 +357,24 @@ type conn struct {
 	n      counters
 	cancel context.CancelCauseFunc
 
-	savedIn, savedOut int64 // already in usage; the service's mu
+	savedIn, savedOut, savedDropped int64 // already in usage; the service's mu
+
+	ep string // UDP: the endpoint its datagrams go to; the service's mu
 }
 
 func (c *conn) view() Conn {
-	return Conn{Who: c.who, IP: c.ip, Since: c.since, BytesIn: c.n.in.Load(), BytesOut: c.n.out.Load()}
+	return Conn{Who: c.who, IP: c.ip, Since: c.since, BytesIn: c.n.in.Load(), BytesOut: c.n.out.Load(), Dropped: c.n.dropped.Load()}
 }
 
 func (s *Service) connect(w http.ResponseWriter, r *http.Request, a *Address, v Visit, chain config.Chain) {
 	ctx := r.Context()
 	if r.Header.Get("Origin") != "" {
-		refuse(w, http.StatusForbidden, codeBrowser, "Not from a web page", "Pages may not open TCP connections with a visitor's sign-in. Use kild-tcp.")
+		refuse(w, http.StatusForbidden, codeBrowser, "Not from a web page", "Pages may not open connections with a visitor's sign-in. Use kild-tcp.")
 		return
 	}
-	if !slices.ContainsFunc(r.Header.Values("Sec-WebSocket-Protocol"), func(h string) bool { return strings.Contains(h, Subprotocol) }) {
+	if !slices.ContainsFunc(r.Header.Values("Sec-WebSocket-Protocol"), func(h string) bool { return strings.Contains(h, a.subprotocol()) }) {
 		w.Header().Set("Upgrade", "websocket")
-		refuse(w, http.StatusUpgradeRequired, codeUpgrade, "Another protocol is needed", "This address speaks "+Subprotocol+". Update kild-tcp.")
+		refuse(w, http.StatusUpgradeRequired, codeUpgrade, "Another protocol is needed", "This address carries "+a.up()+" ("+a.subprotocol()+"), which this kild-tcp does not speak. Update kild-tcp: its download is next to the address in Kild.")
 		return
 	}
 	res, err := s.resource(ctx, a)
@@ -430,7 +436,7 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request, a *Address, v 
 	}()
 	// The client is upgraded before the service is dialed, so waking a
 	// sleeping one (up to a minute) is not cut short by a proxy's timeout.
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{Subprotocol}, CompressionMode: websocket.CompressionDisabled})
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{a.subprotocol()}, CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return // it answered
 	}
@@ -448,6 +454,17 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request, a *Address, v 
 		return
 	}
 	deployment = ep.DeploymentId
+	if a.Protocol == ProtoUDP {
+		s.mu.Lock()
+		c.ep = ep.Address
+		s.stays(c) // a route table may have come meanwhile
+		s.mu.Unlock()
+		late := SetUDPDelay.Get(s.cfg, chain)
+		f := &flow{ws: ws, up: up, c: &c.n, t: t, idle: SetUDPIdle.Get(s.cfg, chain), ping: SetPing.Get(s.cfg, config.Instance),
+			q: newQueue(SetUDPQueue.Get(s.cfg, chain), late, &c.n.dropped), p: newPace(late)}
+		code = f.run(cctx).code
+		return
+	}
 	sp := &splice{ws: ws, up: up, c: &c.n, maxFrame: SetMaxFrame.Get(s.cfg, config.Instance), idle: SetIdle.Get(s.cfg, chain), ping: SetPing.Get(s.cfg, config.Instance)}
 	if ep.State == ingressv1.EndpointState_ENDPOINT_STATE_ACTIVATOR {
 		sp.empty = "The service is asleep and did not wake up. Its logs in Kild say why."
@@ -460,12 +477,12 @@ var errNotServed = problem(http.StatusServiceUnavailable, codeTarget, "The servi
 
 func (s *Service) notServed(ctx context.Context, a *Address, res *domain.Resource) error {
 	port := a.Port
-	if p := PortOf(res, a.PublicPort); p != 0 {
+	if p := PortOf(res, a.Protocol, a.PublicPort); p != 0 {
 		port = p
 	}
-	title, detail := words(s.state(ctx, a), port)
+	title, detail := words(s.state(ctx, a), a.Protocol, port)
 	if title == "" {
-		title, detail = errNotServed.Title, fmt.Sprintf("Nothing serves its TCP port %d right now: it is not deployed, paused, or the port was removed. Its owner can check the service in Kild.", a.PublicPort)
+		title, detail = errNotServed.Title, fmt.Sprintf("Nothing serves its %s port %d right now: it is not deployed, paused, or the port was removed. Its owner can check the service in Kild.", a.up(), a.PublicPort)
 	}
 	return problem(http.StatusServiceUnavailable, codeTarget, title, detail)
 }
@@ -474,12 +491,14 @@ func (s *Service) notServed(ctx context.Context, a *Address, res *domain.Resourc
 func (s *Service) enter(c *conn, limit int) (*target, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t := s.targets[portKey{c.addr.ResourceID, c.addr.PublicPort}]
+	t := s.targets[c.addr.key()]
 	switch {
 	case s.closing || !s.built:
 		return nil, problem(http.StatusServiceUnavailable, codeTarget, "Kild is starting", "Its routes are not known yet. Try again in a few seconds.")
 	case t == nil || len(live(t.l4)) == 0:
 		return nil, errNotServed
+	case len(s.open[c.addr.ID]) >= limit && c.addr.Protocol == ProtoUDP:
+		return nil, problem(http.StatusTooManyRequests, codeTooMany, "Too many connections", fmt.Sprintf("This address already carries %d connections, the most tcp_http.max_connections allows; every socket that sends to the port is one until tcp_http.udp_idle_timeout passes without a datagram. Close some programs, or ask the owner to raise the setting.", limit))
 	case len(s.open[c.addr.ID]) >= limit:
 		return nil, problem(http.StatusTooManyRequests, codeTooMany, "Too many connections", fmt.Sprintf("This address already carries %d connections, the most tcp_http.max_connections allows. Close some (a smaller pool in your client), or ask the owner to raise the setting.", limit))
 	}
@@ -520,6 +539,7 @@ func (s *Service) leave(c *conn) {
 	u := s.use(c.addr.ID)
 	u.in += c.n.in.Load() - c.savedIn
 	u.out += c.n.out.Load() - c.savedOut
+	u.dropped += c.n.dropped.Load() - c.savedDropped
 	if at := time.Unix(0, c.n.last.Load()).UTC(); at.After(u.at) {
 		u.at, u.by = at, c.who
 	}
@@ -532,6 +552,19 @@ func (s *Service) end(id string, why *stop) {
 	defer s.mu.Unlock()
 	for c := range s.open[id] {
 		c.cancel(why)
+	}
+}
+
+// stays ends a UDP connection whose endpoint left the route: nothing says so in
+// UDP, and the client, told to connect again, gets one that is there. Callers
+// hold mu.
+func (s *Service) stays(c *conn) {
+	if c.ep == "" {
+		return
+	}
+	t := s.targets[c.addr.key()]
+	if t == nil || !slices.ContainsFunc(live(t.l4), func(e *ingressv1.Endpoint) bool { return e.Address == c.ep }) {
+		c.cancel(&stop{CloseRestarting, "The service moved or was deployed again. Connect again."})
 	}
 }
 
@@ -555,7 +588,7 @@ func (s *Service) dial(ctx context.Context, t *target, clientIP string) (net.Con
 	var refused []int // the ports nothing listens on
 	for i := range eps {
 		ep := eps[(start+uint64(i))%uint64(len(eps))] //nolint:gosec // an index is not negative
-		c, err := d.DialContext(ctx, "tcp", ep.Address)
+		c, err := d.DialContext(ctx, t.l4.Protocol, ep.Address)
 		if err != nil {
 			last = err
 			if _, p, _ := net.SplitHostPort(ep.Address); s.d.Refused != nil && ep.State == ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE && deploy.ConnRefused(err) {
@@ -604,7 +637,7 @@ func (s *Service) recheck(ctx context.Context, list map[string]*Address) {
 			continue
 		}
 		if !SetEnabled.Get(s.cfg, s.d.Chain(ctx, a.ProjectID, a.EnvironmentID)) {
-			c.cancel(&stop{CloseDisabled, "TCP over HTTPS was switched off (tcp_http.enabled)."})
+			c.cancel(&stop{CloseDisabled, "HTTP addresses were switched off (tcp_http.enabled)."})
 			continue
 		}
 		doc, read := docs[a.EnvironmentID]
@@ -619,8 +652,8 @@ func (s *Service) recheck(ctx context.Context, list map[string]*Address) {
 		if doc == nil {
 			continue
 		}
-		if doc.Resources[a.ResourceID] == nil || targets[portKey{a.ResourceID, a.PublicPort}] == nil && PortOf(doc.Resources[a.ResourceID], a.PublicPort) == 0 {
-			c.cancel(&stop{CloseTarget, "The service no longer has this TCP port."})
+		if doc.Resources[a.ResourceID] == nil || targets[a.key()] == nil && PortOf(doc.Resources[a.ResourceID], a.Protocol, a.PublicPort) == 0 {
+			c.cancel(&stop{CloseTarget, "The service no longer has this " + a.up() + " port."})
 			continue
 		}
 		at = c.since

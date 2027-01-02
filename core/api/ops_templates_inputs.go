@@ -199,7 +199,7 @@ func (s *Server) planDomains(p *templates.Plan, chain config.Chain) error {
 				}
 				if why := whys[d.Host]; why != "" && !told {
 					told = true
-					p.Notes = append(p.Notes, fmt.Sprintf("%s gets the address %s for its %s port, but %s. Once it is added, %s", r.Name, d.Host, strings.ToUpper(d.Kind), why, websitesOnlyFix(d.Kind)))
+					p.Notes = append(p.Notes, fmt.Sprintf("%s gets the address %s for its %s port, but %s. Once it is added, %s", r.Name, d.Host, strings.ToUpper(d.Kind), why, websitesOnlyFix))
 				}
 				continue
 			}
@@ -243,13 +243,7 @@ func (s *Server) websitesOnly(chain config.Chain, host string) string {
 	return ""
 }
 
-func websitesOnlyFix(kind string) string {
-	name := "give ports a name of their own: a DNS record that is \"DNS only\" and has this server's IP address, then kild config set ui.forms.domains.tcp_host <name>"
-	if kind == "udp" {
-		return name
-	}
-	return "use \"Make an HTTP address\" in the port's menu (people connect with Kild TCP), or " + name
-}
+const websitesOnlyFix = "use \"Make an HTTP address\" in the port's menu (people connect with Kild TCP), or give ports a name of their own: a DNS record that is \"DNS only\" and has this server's IP address, then kild config set ui.forms.domains.tcp_host <name>"
 
 const hostAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
 

@@ -1,13 +1,13 @@
 ---
-title: TCP over HTTPS
-description: Open a database's or any other TCP port on your own computer through an ordinary HTTPS address, with the small program kild-tcp. It works where only HTTPS gets out, needs no VPN, and asks people to sign in when the service's access policy says so.
+title: TCP and UDP over HTTPS
+description: Open a database's, a game server's or any other TCP or UDP port on your own computer through an ordinary HTTPS address, with the small program kild-tcp. It works where only HTTPS gets out, needs no VPN, and asks people to sign in when the service's access policy says so.
 sidebar:
   order: 18
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-An **HTTP address** carries one TCP port of a service over HTTPS. Whoever may use it runs **kild-tcp** with the address, and the port appears on their computer: a production Postgres becomes `localhost:5432` for any SQL client.
+An **HTTP address** carries one TCP or UDP port of a service over HTTPS. Whoever may use it runs **kild-tcp** with the address, and the port appears on their computer: a production Postgres becomes `localhost:5432` for any SQL client, a voice server `localhost:9987` for its app.
 
 Use it when:
 
@@ -19,20 +19,21 @@ To reach a whole environment as a developer, [`kild connect`](/guides/connect/) 
 
 ## Make an address
 
-The service needs a public TCP port first: add one in its **Settings › Networking** and deploy. Making addresses needs deploy rights, and they work at once, without another deploy.
+The service needs a public TCP or UDP port first: add one in its **Settings › Networking** and deploy. Making addresses needs deploy rights, and they work at once, without another deploy.
 
-**In the dashboard**, open the service's **Settings › Networking** and press **Make an HTTP address** on the TCP port's row (also in the row's **More** menu, or with a right-click). Say who it is for and copy the address. The same popover lists the addresses made before, with their last use, and downloads kild-tcp for your system.
+**In the dashboard**, open the service's **Settings › Networking** and press **Make an HTTP address** on the port's row (also in the row's **More** menu, or with a right-click). Say who it is for and copy the address. The same popover lists the addresses made before, with their last use, and downloads kild-tcp for your system.
 
 **From a terminal**:
 
 ```sh
-kild tcp postgres --note "Ana's laptop"   # add --port if it has several public TCP ports
+kild tcp postgres --note "Ana's laptop"   # add --port if it has several public ports
+kild tcp voice --port 9987 --udp          # a UDP port, where a TCP port has the same number
 kild tcp list
 kild tcp off postgres-7k2xq9ab            # pause it; `on` brings it back
 kild tcp revoke postgres-7k2xq9ab         # delete it for good
 ```
 
-**Through the API**: `POST /v1/resources/{id}/tcp-addresses` with `{"publicPort": 23456, "note": "Ana's laptop"}`. `GET /v1/environments/{id}/tcp-addresses` lists them; `PATCH` and `DELETE /v1/tcp-addresses/{id}` switch and revoke one.
+**Through the API**: `POST /v1/resources/{id}/tcp-addresses` with `{"publicPort": 23456, "note": "Ana's laptop"}`, and `"protocol": "udp"` where TCP and UDP have the same number. `GET /v1/environments/{id}/tcp-addresses` lists them; `PATCH` and `DELETE /v1/tcp-addresses/{id}` switch and revoke one.
 
 Make one address per person, so you can revoke each alone.
 
@@ -52,7 +53,7 @@ Databases have a policy too, in their **Settings › Access**. It guards their H
 A sign-in lasts as long as one in the browser (`access.session.max_age`, 24 hours). It opens this service's addresses only. kild-tcp forgets it when it ends, unless you [save the address](#what-kild-tcp-remembers).
 
 <Aside type="caution">
-The policy guards the HTTPS address. The public TCP port it carries can still be reached directly at the server until you [close it](#close-the-public-port).
+The policy guards the HTTPS address. The public port it carries can still be reached directly at the server until you [close it](#close-the-public-port).
 </Aside>
 
 ## Close the public port
@@ -111,7 +112,7 @@ It signs you in if the service asks for it, then prints where the port is:
 postgres is on localhost:5432
 ```
 
-Point your program there and leave kild-tcp running. Ctrl-C closes the port. If 5432 is taken on your computer, pick another: `--port 5433`.
+A UDP port says so: `voice is on localhost:9987 (UDP)`. Point your program there and leave kild-tcp running. Ctrl-C closes the port. If 5432 is taken on your computer, pick another: `--port 5433`.
 
 Save the addresses you use often:
 
@@ -169,7 +170,7 @@ Kild picks one and says why. Both work the same. To get the host form, point a w
 
 ## Names behind Cloudflare
 
-A public TCP port also has a plain address, like `tcp.example.com:16869`. Whether the internet can use it depends on where the name leads:
+A public port also has a plain address, like `tcp.example.com:16869`. Whether the internet can use it depends on where the name leads:
 
 | The DNS record of `tcp.example.com` | Who can connect to `tcp.example.com:16869` |
 |---|---|
@@ -183,7 +184,7 @@ Kild looks the name up every minute. A port nobody can get to says **Not reachab
 
 With a second machine that people get to, the port can [open over there](/guides/ports-through-another-server/) while the service stays where it is. Without one there are two ways out:
 
-1. **Make an HTTP address** for the port. It goes through Cloudflare like any website, and people connect with kild-tcp. It works at once. TCP only.
+1. **Make an HTTP address** for the port. It goes through Cloudflare like any website, and people connect with kild-tcp. It works at once.
 2. **Give the port a name that leads straight to the server.** At Cloudflare, add an **A** record for `tcp.example.com` with this server's IP address and the proxy **off** (DNS only). It wins over `*.example.com`. This shows the server's address to everybody, and the port has to be open to the internet: at home, that means a port forward on your router. For another name for all ports, `kild config set ui.forms.domains.tcp_host game.example.com`.
 
 A connected DNS provider does this for a [custom domain](/guides/dns/) that a TCP or UDP port uses too: its record is never proxied, and holds this server's address when Kild knows it (`dns.address.ipv4`). It does not take `tcp.<base>` out of a proxied wildcard by itself, because that would show the server's address without asking you.
@@ -204,16 +205,28 @@ A connected DNS provider does this for a [custom domain](/guides/dns/) that a TC
 |---|---|---|
 | You deploy something else, or a route changes | Stay open behind `n/caddy`, across its reloads | Nothing |
 | Kild restarts or updates | End | Connect again; most database clients do it by themselves |
-| Nothing moves for `tcp_http.idle_timeout` (4 hours) | End | Connect again |
+| Nothing moves for `tcp_http.idle_timeout` (4 hours; UDP: `tcp_http.udp_idle_timeout`, 5 minutes) | End | TCP: connect again. UDP: nothing, the next datagram opens another one |
 | The address is switched off or revoked | End at once | Ask for a new one |
 | The access policy no longer lets you in, or your account is disabled | End at once | Sign in again |
 | The service is deleted | End | The address is deleted with it, within a day |
 
-The local port stays open meanwhile, and kild-tcp says when the address works again. A sleeping service is woken by the first connection.
+The local port stays open meanwhile, and kild-tcp says when the address works again. A sleeping service is woken by the first TCP connection; [UDP does not wake it](#udp-ports).
+
+## UDP ports
+
+The address, the sign-in and the commands are the same as for TCP. Every program that sends to the local port gets a connection of its own to Kild, and the answers go back to that program.
+
+- **The cost:** HTTPS runs over TCP, so when a packet is lost on the way, everything after it waits for the repeat, and a game or a call stutters where plain UDP would only skip a beat. On a good line you notice little. Where UDP gets through, the port's own address is better for games and voice.
+- **Late datagrams are dropped, not queued.** When the line can't keep up, the newest matter: what waited longer than `tcp_http.udp_max_delay` (200 ms) is left out, as on any busy network. Both sides count it: the popover and `kild tcp list` show what Kild dropped on the way to people, kild-tcp what it dropped on the way to the service.
+- **Whole datagrams arrive whole**, up to the largest UDP has (65,507 bytes over IPv4). None is split or joined.
+- **When the connection breaks**, kild-tcp makes a new one by itself. The program on your computer sees a gap. The service sees a new client address afterwards, as after any change of network.
+- **A sleeping service stays asleep**, and kild-tcp says so, unless it is [paused instead of stopped](/guides/sleeping-services/#pause-instead-of-stop). Open one of its domains or TCP ports to wake it, or let it sleep less.
+- **The first answer takes a few round trips longer**, since the connection is made then. A program that uses a new socket for every question (most DNS lookups) pays that each time.
 
 ## Limits
 
-- **TCP only.** UDP ports have no HTTP address.
+- With several replicas, each new connection goes to one of them, as on the public port. All datagrams of one connection go to the same one.
+- On [Kubernetes](/guides/kubernetes/) only TCP ports work.
 - **Not for browsers.** Web pages belong on a [domain](/guides/dns/) or a [share link](/guides/access-and-share-links/#share-links).
 - One address carries 100 connections at once (`tcp_http.max_connections`), and a service has at most 20 addresses.
 
@@ -228,6 +241,9 @@ The local port stays open meanwhile, and kild-tcp says when the address works ag
 | `tcp_http.max_per_service` | 20 | Addresses one service may have |
 | `tcp_http.max_connections` | 100 | Connections one address carries at once |
 | `tcp_http.idle_timeout` | 4h | When a connection nothing moves on is closed (0: never) |
+| `tcp_http.udp_idle_timeout` | 5m | The same for UDP. Each program's socket is a connection (0: never) |
+| `tcp_http.udp_max_delay` | 200ms | A UDP datagram that waited longer for the line is dropped |
+| `tcp_http.udp_queue` | 1 MiB | UDP datagrams waiting for the line, per connection. When it is full, the oldest are dropped |
 | `tcp_http.ping_interval` | 25s | How often open connections are pinged, so proxies keep them |
 | `tcp_http.max_frame` | 64 KiB | The largest message Kild sends |
 | `tcp_http.dial_timeout` | 10s | How long Kild tries each replica |
@@ -240,7 +256,7 @@ The local port stays open meanwhile, and kild-tcp says when the address works ag
 | `access.device.max_pending` | 1000 | Sign-ins that may wait at once |
 | `access.device.max_per_address` | 10 | The same, per network address (an IPv6 /64 counts as one) |
 
-kild-tcp has a few settings of its own (timeouts, `max_connections`, `update_check`, `remember`): `kild-tcp help settings` lists them with the file they go in.
+kild-tcp has a few settings of its own (timeouts, `max_connections`, `udp_idle`, `udp_max_delay_ms`, `udp_queue`, `update_check`, `remember`): `kild-tcp help settings` lists them with the file they go in.
 
 ## When something goes wrong
 
@@ -266,10 +282,17 @@ kild-tcp has a few settings of its own (timeouts, `max_connections`, `update_che
 | The service is not running | It is not deployed, or lost the port | Check the service in Kild |
 | The service does not answer | It did not wake up, or Kild is older and does not say more | Check its logs |
 | This address is switched off | Its owner switched it off | Ask them to switch it on: `kild tcp on <address id>` |
-| No such TCP address | It was revoked, or has a typo | Ask for a new one |
+| No such address | It was revoked, or has a typo | Ask for a new one |
+| … is not a Kild TCP address, *It speaks "kild-udp.v1"* | It is a UDP port's address, and this kild-tcp is older than that | [Download the current one](#install-kild-tcp) |
+| This Kild is older than the address | The address carries UDP, and the server went back to a version that can't | Ask its owner to update Kild |
+| This Kild can't carry UDP yet (from `kild tcp`) | The server is older than your `kild` | `kild update` on the server |
+| The service is asleep, for a UDP address | Datagrams do not wake it | Open one of its domains or TCP ports |
+| UDP sockets use this port | `max_connections` programs or sockets use the address at once, and none is quiet | Close some, or raise `settings.max_connections` in the file that `kild-tcp help settings` names |
+| … dropped, and the number grows | The line is slower than what is sent, or a program sends faster than it has to | Lower the quality or the rate in the program, or raise `tcp_http.udp_max_delay` and `udp_max_delay_ms` if late is better than never |
+| A UDP program gets no answer, and kild-tcp says nothing | Nobody can tell whether a UDP port is listened on until something refuses | Check the app's own log, and that it listens on `0.0.0.0` |
 | Connection refused on the old `host:port`, without kild-tcp | The public port was closed: the port's row says **only over HTTPS** | Use an HTTP address, or open it again: `kild tcp open-port <service>` |
 | Too many connections | `tcp_http.max_connections` is reached | Use a smaller pool, or raise the setting |
-| A browser check stands in the way | A router rule asks visitors for a challenge | Let the rule leave out the header `Sec-WebSocket-Protocol: kild-tcp.v1` |
+| A browser check stands in the way | A router rule asks visitors for a challenge | Let the rule leave out the header `Sec-WebSocket-Protocol: kild-tcp.v1` (`kild-udp.v1` for UDP) |
 | The proxy … wants a sign-in | It answered 407 | `HTTPS_PROXY=http://user:password@proxy:port` |
 | … does not answer | A firewall drops the traffic, or only a proxy leads out | Set `HTTPS_PROXY` |
 

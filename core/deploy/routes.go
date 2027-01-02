@@ -136,7 +136,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	activators := map[activator.Key]bool{}    // sleeping deployments' targets in use
 	meta := map[string]RouteMeta{}            // resource id → where it lives (router rules, router_seam.go)
 	ups := map[string][]*ingressv1.Endpoint{} // resource id → HTTP endpoints, public or not (route rules' targets)
-	closed := map[string]map[int]portSay{}    // resource id → its TCP ports, closed or not (closed_ports.go)
+	closed := map[string]map[portID]portSay{} // resource id → its TCP and UDP ports, closed or not (closed_ports.go)
 	fnIDs := map[string][2]string{}           // isolate function or static site resource id → its header and value (function_seam.go)
 	for _, d := range deps {
 		snap := ReadSnapshot(d)

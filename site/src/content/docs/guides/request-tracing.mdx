@@ -40,6 +40,6 @@ Functions on Deno and workerd [trace themselves](/guides/function-tracing/) and 
 ## No traces?
 
 - The change is staged but not applied: apply it on the canvas.
-- The request did not go through the router: a TCP address, or one service calling another by its private name.
+- The request did not go through the router: an HTTP address of a TCP or UDP port, or one service calling another by its private name.
 - No version of the service was running when the request came.
 - `router.tracing.sample_ratio` is 0, or the service is over `router.tracing.max_per_second`. The server's log then says so.

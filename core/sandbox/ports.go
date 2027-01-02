@@ -278,7 +278,7 @@ func (m *Manager) Expose(ctx context.Context, id, actor string, req PortExpose) 
 				return nil, nil, err
 			}
 			if taken && had.Domain != dom {
-				return nil, nil, problem(409, "domain_taken", "That domain is in use", dom+" already leads to a service, another sandbox, a TCP address or one of the servers. Remove it there first, or pick another domain.")
+				return nil, nil, problem(409, "domain_taken", "That domain is in use", dom+" already leads to a service, another sandbox, a port's HTTP address or one of the servers. Remove it there first, or pick another domain.")
 			}
 		}
 	}

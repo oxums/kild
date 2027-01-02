@@ -1,11 +1,13 @@
 //! kild-tcp.v1: one WebSocket per TCP connection. Every message is binary, a
 //! type byte and then the payload. core/tcphttp/wire.go is the other side;
-//! both are tested against testdata/protocol.json.
+//! both are tested against testdata/protocol.json. kild-udp.v1 is the same with
+//! one WebSocket per program's socket, a whole datagram a message, and no END.
 
 use crate::net::Up;
 use crate::{Fault, Kind, Service, clean};
 
 pub const SUBPROTOCOL: &str = "kild-tcp.v1";
+pub const SUBPROTOCOL_UDP: &str = "kild-udp.v1";
 
 /// The payload is the stream's next bytes.
 pub const DATA: u8 = 0x00;
@@ -84,9 +86,13 @@ pub fn service(state: &str, title: &str, detail: &str) -> Up {
         "stopped" => Service::Stopped,
         _ => Service::Other,
     };
+    Up::No(down(s, title, detail))
+}
+
+/// A service that takes no connections now, in Kild's words.
+pub fn down(s: Service, title: &str, detail: &str) -> Fault {
     let or = |given: &str, own: &str| Some(clean(given, SHOWN)).filter(|g| !g.is_empty()).unwrap_or_else(|| own.to_owned());
-    let f = Fault::new(or(title, "The service does not answer"), or(detail, "Its page in Kild says why."), "");
-    Up::No(f.kind(Kind::Target).service(s))
+    Fault::new(or(title, "The service does not answer"), or(detail, "Its page in Kild says why."), "").kind(Kind::Target).service(s)
 }
 
 /// What a refusal before the upgrade means: Kild's problem documents, or an
@@ -109,7 +115,7 @@ pub fn refused(status: u16, body: &[u8]) -> Fault {
     match status {
         401 => say("Sign in first", "This service lets in only people its access policy names.", "").kind(Kind::SignIn),
         403 => say("Not allowed", "A firewall rule or the service's access policy refused this machine.", "Ask the service's owner."),
-        404 => say("No TCP address here", "Nothing answers at this address.", "Check it for typos, or ask for a new one.").kind(Kind::Gone),
+        404 => say("No Kild address here", "Nothing answers at this address.", "Check it for typos, or ask for a new one.").kind(Kind::Gone),
         410 => say("This address is switched off", "Its owner switched it off.", "Ask them to switch it on again, or for a new one.").kind(Kind::Gone),
         429 => say("Too many connections in a short time", "The service's rate limit refused this one.", "Wait a little and connect again.").kind(Kind::Once),
         500..=599 => say(

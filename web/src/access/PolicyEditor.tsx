@@ -71,7 +71,7 @@ export function PolicyEditor({
   extras?: Partial<Record<MethodKey, ReactNode>>;
   /** access.session.max_age, in seconds. */
   defaultSession: number;
-  /** A database's policy guards TCP addresses, which have no domains or paths to choose from. */
+  /** A database's policy guards its ports' HTTP addresses, which have no domains or paths to choose from. */
   tcp?: boolean;
 }) {
   const errors = policyErrors(value);

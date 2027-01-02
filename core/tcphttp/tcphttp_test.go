@@ -121,7 +121,7 @@ func newFixture(t *testing.T) *fixture {
 			}
 			return nil, ""
 		},
-		State: func(_ context.Context, m deploy.RouteMeta, port int) string {
+		State: func(_ context.Context, m deploy.RouteMeta, _ string, port int) string {
 			if s := f.state.Load(); s != nil && m.ResourceID == rid && port == publicPort {
 				return *s
 			}

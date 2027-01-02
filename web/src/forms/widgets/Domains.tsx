@@ -76,8 +76,8 @@ import { whyNot, type PortContext } from "@/ports/logic";
 import { portMenu } from "@/ports/menu";
 import { showSwitch, type PortRef } from "@/ports/ops";
 import { getPanel } from "@/panel/panel-store";
-import { useAppliedTcpPorts, useTcpAddresses } from "@/tcphttp/api";
-import { plural, portBlocked } from "@/tcphttp/logic";
+import { useAppliedPorts, useTcpAddresses } from "@/tcphttp/api";
+import { plural, portBlocked, portId } from "@/tcphttp/logic";
 import { TcpAddresses } from "@/tcphttp/TcpAddresses";
 
 const HOST_RE = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -146,7 +146,7 @@ export const withProxy = (d: PublicDomain, on: boolean): PublicDomain => {
   else delete next.proxyProtocol;
   return next;
 };
-/** A TCP entry closed or open: closed, only the service's HTTP addresses reach it. */
+/** A port entry closed or open: closed, only the service's HTTP addresses reach it. */
 export const withClosed = (d: PublicDomain, on: boolean): PublicDomain => {
   const next = { ...d };
   if (on) next.closed = true;
@@ -367,13 +367,14 @@ export function Domains({
   const [dnsFor, setDnsFor] = useState<string | null>(null); // the host whose DNS records are shown
   const fn = target === "function";
   const ca = useLocalCa(list.some((d) => !isPort(d) && d.kind !== "tunnel")).data;
-  // HTTP addresses of the TCP ports (docs/31): made and changed at once, not with the form.
+  // HTTP addresses of the public ports (docs/31): made and changed at once, not with the form.
   const http = useTcpAddresses(envId, resourceId);
-  const appliedPorts = useAppliedTcpPorts(envId, resourceId);
-  const [httpOpen, setHttpOpen] = useState<number | "gone" | null>(null); // the public port whose addresses are open
+  const appliedPorts = useAppliedPorts(envId, resourceId);
+  const [httpOpen, setHttpOpen] = useState<string | null>(null); // the public port (portId) whose addresses are open, or "gone"
+  const idOf = (d: PublicDomain) => portId(d.kind, d.publicPort!);
   const httpOf = (d: PublicDomain) => ({
-    query: { ...http, list: http.list.filter((a) => a.publicPort === d.publicPort) },
-    blocked: portBlocked(d.publicPort, appliedPorts, !!envId && !!resourceId),
+    query: { ...http, list: http.list.filter((a) => a.protocol === d.kind && a.publicPort === d.publicPort) },
+    blocked: portBlocked(d, appliedPorts, !!envId && !!resourceId),
   });
   /** Closes the public port behind its HTTP addresses, or opens it again; staged, like every edit here. */
   const setClosed = async (d: PublicDomain, on: boolean) => {
@@ -387,10 +388,10 @@ export function Domains({
       confirmLabel: on ? "Close the port" : "Open the port",
       danger: true,
     });
-    if (ok) commit(list.map((x) => (x.kind === "tcp" && x.publicPort === d.publicPort ? withClosed(x, on) : x)));
+    if (ok) commit(list.map((x) => (x.kind === d.kind && x.publicPort === d.publicPort ? withClosed(x, on) : x)));
   };
   const closing = (d: PublicDomain) => ({ closed: !!d.closed, staged: closesLater(d, portStateOf(d, routePorts)), at: spoken(d, portStateOf(d, routePorts)), readOnly: ro, set: (on: boolean) => setClosed(d, on) });
-  const httpGone = http.list.filter((a) => !list.some((d) => d.kind === "tcp" && d.publicPort === a.publicPort));
+  const httpGone = http.list.filter((a) => !list.some((d) => d.kind === a.protocol && d.publicPort === a.publicPort));
 
   const cname = generated?.host ?? `${slugLabel(serviceName) || "app"}.${routerBase}`;
   const menu = (i: number): MenuEntry[] => {
@@ -418,8 +419,8 @@ export function Domains({
     const { query, blocked } = httpOf(d);
     const made = query.list.length;
     const overHttp: MenuEntry[] =
-      d.kind === "tcp" ? [{ kind: "item", label: made ? `${plural(made, "HTTP address", "HTTP addresses")}…` : "Make an HTTP address…", icon: Cable, disabled: !made && blocked, onSelect: () => setHttpOpen(d.publicPort!) }] : [];
-    if (d.kind === "tcp" && d.publicPort && (made || d.closed))
+      isPort(d) ? [{ kind: "item", label: made ? `${plural(made, "HTTP address", "HTTP addresses")}…` : "Make an HTTP address…", icon: Cable, disabled: !made && blocked, onSelect: () => setHttpOpen(idOf(d)) }] : [];
+    if (isPort(d) && d.publicPort && (made || d.closed))
       overHttp.push({ kind: "item", label: d.closed ? "Open the public port again…" : "Close the public port…", icon: d.closed ? LockKeyholeOpen : LockKeyhole, disabled: ro, onSelect: () => void setClosed(d, !d.closed) });
     const second: MenuEntry[] = isPort(d)
       ? [
@@ -503,7 +504,7 @@ export function Domains({
                   port={portStateOf(d, routePorts)}
                   staged={staged(d)}
                   // store-read-ok: closing reads the store only in the click that asks first
-                  http={d.kind === "tcp" && <TcpAddresses {...httpOf(d)} envId={envId} resourceId={resourceId} publicPort={d.publicPort} closing={d.publicPort ? closing(d) : undefined} open={!!d.publicPort && httpOpen === d.publicPort} onOpenChange={(o) => setHttpOpen(o ? d.publicPort! : null)} />}
+                  http={isPort(d) && <TcpAddresses {...httpOf(d)} envId={envId} resourceId={resourceId} publicPort={d.publicPort} udp={d.kind === "udp"} closing={d.publicPort ? closing(d) : undefined} open={!!d.publicPort && httpOpen === idOf(d)} onOpenChange={(o) => setHttpOpen(o ? idOf(d) : null)} />}
                   resourceId={resourceId}
                   testOpen={testing === i}
                   onTestOpen={(open) => setTesting(open ? i : null)}
@@ -514,7 +515,7 @@ export function Domains({
                   ports={ports}
                   moving={movingOf(d)}
                   onVia={(to) => follow(d, to)}
-                  addresses={d.kind === "tcp" ? { made: httpOf(d).query.list.length, blocked: httpOf(d).blocked, open: () => setHttpOpen(d.publicPort!) } : undefined}
+                  addresses={isPort(d) ? { made: httpOf(d).query.list.length, blocked: httpOf(d).blocked, open: () => setHttpOpen(idOf(d)) } : undefined}
                   trustOpen={trusting === i}
                   onTrustOpen={(open) => setTrusting(open ? i : null)}
                   dnsOpen={!!d.host && dnsFor === d.host}
@@ -747,7 +748,7 @@ function DomainRow({
   port?: RoutePort;
   /** A web domain that no deployment has yet. */
   staged?: boolean;
-  /** TCP: its HTTP addresses' button, at the end of the second line or, in a narrow row, under it. */
+  /** TCP/UDP: its HTTP addresses' button, at the end of the second line or, in a narrow row, under it. */
   http?: React.ReactNode;
   resourceId?: string;
   /** TCP/UDP: the connection test panel is open (it runs the test). */
@@ -764,7 +765,7 @@ function DomainRow({
   moving?: PortSwitch;
   /** The port was opened on that server. */
   onVia: (to: string) => void;
-  /** TCP: its HTTP addresses, the way around a name that leads elsewhere. */
+  /** TCP/UDP: its HTTP addresses, the way around a name that leads elsewhere. */
   addresses?: { made: number; blocked: string | false; open(): void };
   /** Custom: the DNS records to create are shown. */
   dnsOpen?: boolean;
@@ -1235,7 +1236,7 @@ function AddForm({
   const nobody = elsewhere && !!here && !here.usable;
   const tunnelNote =
     tunnel && tunnel.kind !== "router" && !nobody
-      ? `${raw} leads into ${tunnel.name}, which carries websites only, so nobody can connect to the port by that name unless it has a DNS record of its own (DNS only). ${kind === "tcp" ? "Add it, then make an HTTP address for it (people connect with Kild TCP), or set" : "Set"} another name first: Settings › Networking › TCP/UDP address host.`
+      ? `${raw} leads into ${tunnel.name}, which carries websites only, so nobody can connect to the port by that name unless it has a DNS record of its own (DNS only). Add it, then make an HTTP address for it (people connect with Kild TCP), or set another name first: Settings › Networking › TCP/UDP address host.`
       : null;
   const note = err ?? ([hostNote, portNote, tunnelNote].filter(Boolean).join(" ") || null);
   const free = fresh && !!avail.data?.available;

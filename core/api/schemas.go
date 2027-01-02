@@ -221,7 +221,7 @@ var serviceSchema = mustJSON(map[string]any{
 			"port": x{"type": "integer", "minimum": 1, "maximum": 65535}, "publicPort": x{"type": "integer", "minimum": 1, "maximum": 65535},
 			"targetPort":    x{"type": "integer", "minimum": 0, "maximum": 65535, "description": "Generated and custom domains: the port inside the service this domain reaches. 0 or absent: the service's PORT (D73)."},
 			"proxyProtocol": x{"type": "boolean", "description": "TCP ports: each connection reaches the app with a PROXY protocol v2 header carrying the client's address (D98). The app must expect it (Minecraft via Velocity/BungeeCord or a proxy-protocol plugin, nginx `proxy_protocol`, HAProxy `accept-proxy`)."},
-			"closed":        x{"type": "boolean", "description": "TCP ports: the router does not listen on the public port, which stays this service's. Only the service's HTTP addresses (kild-tcp) reach it."},
+			"closed":        x{"type": "boolean", "description": "TCP and UDP ports: the router does not listen on the public port, which stays this service's. Only the service's HTTP addresses (kild-tcp) reach it."},
 		}}, "x-ui": x{"widget": "domains", "group": "Networking", "order": 1}},
 		// Egress (D89, core/egress)
 		"egressMode": x{"x-kild-impact": "restart", "type": "string", "title": "Outbound connections", "enum": []string{"inherit", "open", "allowlist"}, "default": "inherit", "x-ui": x{"widget": "richselect", "group": "Egress", "order": 1, "options": []x{

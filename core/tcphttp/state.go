@@ -12,7 +12,7 @@ const (
 	StateRunning      = "running"
 	StateStarting     = "starting"      // its process runs, nothing listens on the port yet
 	StateNotListening = "not_listening" // the same for too long, or it stopped listening
-	StateAsleep       = "asleep"        // the next connection wakes it
+	StateAsleep       = "asleep"        // the next connection wakes it; UDP wakes nothing, then it has words
 	StateWaking       = "waking"
 	StateDeploying    = "deploying" // nothing serves, and a deployment is on the way
 	StateNoReplica    = "no_replica"
@@ -24,8 +24,12 @@ const (
 
 // words are what a state is called and what it means, for whoever uses the
 // address: no log line and no error text of the service, which may be private.
-func words(state string, port int) (title, detail string) {
+func words(state, proto string, port int) (title, detail string) {
 	switch state {
+	case StateAsleep:
+		if proto == ProtoUDP {
+			return "The service is asleep", "UDP does not wake it: a web request or a TCP connection to it does, or somebody who starts it in Kild. Its owner can turn sleeping off in its Settings › Sleep."
+		}
 	case StateStarting:
 		return "The service is starting", fmt.Sprintf("Its process runs, but nothing listens on its port %d yet. This is usual while an app loads, and it answers by itself once it is done. Its logs in Kild say how far it is.", port)
 	case StateNotListening:
@@ -53,5 +57,19 @@ func (s *Service) state(ctx context.Context, a *Address) string {
 	if s.d.State == nil {
 		return ""
 	}
-	return s.d.State(ctx, s.meta(a), a.PublicPort)
+	state := s.d.State(ctx, s.meta(a), a.Protocol, a.PublicPort)
+	if a.Protocol != ProtoUDP {
+		return state
+	}
+	s.mu.Lock()
+	t := s.targets[a.key()]
+	s.mu.Unlock()
+	switch {
+	case t == nil:
+	case state == StateAsleep && len(live(t.l4)) > 0:
+		return StateRunning // paused in memory: a datagram reaches it, and it goes on
+	case state == StateRunning && t.refused.Load() != 0:
+		return StateNotListening
+	}
+	return state
 }

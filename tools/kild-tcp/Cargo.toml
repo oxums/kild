@@ -5,7 +5,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.99"
 license = "AGPL-3.0-only"
-description = "Opens a Kild TCP address (a TCP port carried over HTTPS) as a port on this machine."
+description = "Opens a TCP or UDP port of a Kild service, carried over HTTPS, as a port on this machine."
 repository = "https://github.com/oxums/kild"
 publish = false
 

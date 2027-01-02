@@ -56,7 +56,7 @@ export function NotReachable({ at, name, port, via = SERVER, word, tone, open, o
   tone: RowTone;
   open: boolean;
   onOpenChange(open: boolean): void;
-  /** TCP: its HTTP addresses. */
+  /** Its HTTP addresses. */
   addresses?: { made: number; blocked: string | false; open(): void };
   onTest?: () => void;
   /** Undefined: the service is not saved yet. */

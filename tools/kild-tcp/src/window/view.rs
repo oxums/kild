@@ -359,7 +359,7 @@ pub fn news(newer: &str, download: bool, w: i32, pen: &Pen) -> Block {
 
 pub fn empty(w: i32, pen: &Pen) -> Block {
     let mut b = Block { bare: true, h: 28, ..Block::default() };
-    let text = "Copy an address in Kild (a service's Settings › Networking, Make an HTTP address next to its TCP port) and paste it above.";
+    let text = "Copy an address in Kild (a service's Settings › Networking, Make an HTTP address next to its port) and paste it above.";
     let wide = (w - 2 * PAD).min(320);
     for (t, face, size, ink) in [("Your first port is one paste away", Face::Bold, NAME, Ink::Main), (text, Face::Text, BODY, Ink::Muted)] {
         for line in pen.wrap(t, face, size, wide) {

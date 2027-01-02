@@ -1,6 +1,6 @@
 # kild-tcp
 
-Opens a Kild TCP address (a TCP port carried over HTTPS) as a port on this machine. The protocol and the plan are in [docs/31-tcp-over-http-plan.md](../../docs/31-tcp-over-http-plan.md); `kild-tcp help` documents the command.
+Opens a TCP or UDP port of a Kild service, carried over HTTPS, as a port on this machine. The protocol and the plan are in [docs/31-tcp-over-http-plan.md](../../docs/31-tcp-over-http-plan.md); `kild-tcp help` documents the command.
 
 ## Layout
 
@@ -10,7 +10,8 @@ Opens a Kild TCP address (a TCP port carried over HTTPS) as a port on this machi
 | `src/address.rs` | Reads an address |
 | `src/proxy.rs` | Finds the HTTP proxy that leads out |
 | `src/net.rs` | TCP, proxy CONNECT, TLS, a small HTTP/1.1 client and the WebSocket upgrade |
-| `src/tunnel.rs` | The local port and the connections it carries, with a status to follow |
+| `src/tunnel.rs` | The local port and the connections or datagrams it carries, with a status to follow |
+| `src/udp.rs` | UDP: a flow for each program's socket, its queue, and what keeps datagrams fresh on a slow line |
 | `src/signin.rs` | The sign-in through the browser (RFC 8628) |
 | `src/store.rs` | `config.json` and `tokens.json`, shared by the command and the window, and what is only held in memory |
 | `src/update.rs` | The notice that a newer version is out |

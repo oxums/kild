@@ -18,7 +18,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 const HELP: &str = "\
-kild-tcp opens a Kild TCP address as a port on this machine.
+kild-tcp opens a TCP or UDP port of a Kild service as a port on this machine.
 
   kild-tcp <address>             open it now, signing in first if it asks
   kild-tcp add <address>         save it, for `up` and the window
@@ -50,7 +50,8 @@ const COMMANDS: [Command; 9] = [
         help: "\
 kild-tcp <address|name> [--port N] [--bind IP] [--ca FILE] [--no-browser]
 
-Opens the address as a port on this machine until you press Ctrl-C.
+Opens the address as a port on this machine until you press Ctrl-C: a TCP port,
+or a UDP port if it is one of those.
 Nothing is kept unless the address is saved: `kild-tcp add` saves it,
 `kild-tcp login` keeps only the sign-in.
 
@@ -376,6 +377,7 @@ async fn open(a: &Args, store: Store, config: &Config) -> Result<ExitCode, Stop>
     let entry = Saved {
         address: address.to_string(),
         name: saved.as_ref().map_or(info.name, |s| s.name.clone()),
+        udp: info.udp,
         port: a.port.or(saved.as_ref().map(|s| s.port)).unwrap_or(info.port),
         bind: a.bind.or(saved.as_ref().map(|s| s.bind)).unwrap_or_else(store::localhost),
         ca,
@@ -442,11 +444,12 @@ async fn add(a: &Args, store: &Store, config: &Config) -> Result<ExitCode, Stop>
         let old = c.addresses.iter().find(|s| s.address == address.to_string()).cloned();
         let bind = a.bind.or(old.as_ref().map(|s| s.bind)).unwrap_or_else(store::localhost);
         let own = info.as_ref().map(|i| i.port);
+        let udp = info.as_ref().map(|i| i.udp).or(old.as_ref().map(|s| s.udp)).unwrap_or_default();
         let (port, taken) = match a.port.or(old.as_ref().map(|s| s.port)) {
             Some(p) => (p, None),
             None => {
                 let own = own.unwrap_or(1024);
-                let p = c.next_port(bind, own);
+                let p = c.next_port(bind, udp, own);
                 (p, (p != own).then_some(own))
             }
         };
@@ -455,6 +458,7 @@ async fn add(a: &Args, store: &Store, config: &Config) -> Result<ExitCode, Stop>
             address: address.to_string(),
             name,
             port,
+            udp,
             bind,
             ca,
             on: old.is_some_and(|o| o.on),
@@ -467,7 +471,13 @@ async fn add(a: &Args, store: &Store, config: &Config) -> Result<ExitCode, Stop>
     if let Some(own) = taken {
         eprintln!("Its own port {own} is taken by another address in your list, so it gets {}. --port changes it.", port.port);
     }
-    out(&format!("Saved as {}, on {}. Open it with: kild-tcp up {}", port.name, shown(SocketAddr::new(port.bind, port.port)), quoted(&port.name)));
+    out(&format!(
+        "Saved as {}, on {}{}. Open it with: kild-tcp up {}",
+        port.name,
+        shown(SocketAddr::new(port.bind, port.port)),
+        kind(port.udp),
+        quoted(&port.name)
+    ));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -486,7 +496,7 @@ fn list(store: &Store, config: &Config) -> Result<ExitCode, Stop> {
             Some(s) if s.account.is_empty() => "signed in".to_owned(),
             Some(s) => s.account,
         };
-        rows.push([s.name.clone(), shown(SocketAddr::new(s.bind, s.port)), account, s.address.clone()]);
+        rows.push([s.name.clone(), shown(SocketAddr::new(s.bind, s.port)) + if tty { kind(s.udp) } else { "" }, account, s.address.clone()]);
     }
     if !tty {
         rows.iter().for_each(|r| out(&r.join("\t")));
@@ -608,6 +618,11 @@ fn shown(at: SocketAddr) -> String {
     if at.ip() == store::localhost() { format!("localhost:{}", at.port()) } else { at.to_string() }
 }
 
+/// Said after where it is: TCP needs no word.
+fn kind(udp: bool) -> &'static str {
+    if udp { " (UDP)" } else { "" }
+}
+
 /// The terminal's last line shows the traffic and is rewritten in place;
 /// everything else scrolls above it.
 struct Screen {
@@ -672,6 +687,7 @@ async fn serve(entries: Vec<(Address, Saved)>, store: Store, settings: &Settings
             Options {
                 address: address.clone(),
                 port: entry.port,
+                udp: entry.udp,
                 bind: entry.bind,
                 ca: entry.ca.clone(),
                 settings: settings.clone(),
@@ -765,15 +781,17 @@ async fn serve(entries: Vec<(Address, Saved)>, store: Store, settings: &Settings
                 }
             }
             _ = tick.tick(), if screen.tty => {
-                let (mut open, mut sent, mut received) = (0, 0, 0);
+                let (mut open, mut sent, mut received, mut dropped) = (0, 0, 0, 0);
                 for p in &ports {
                     let (s, r) = p.tunnel.traffic();
                     open += p.tunnel.status().open;
                     sent += s;
                     received += r;
+                    dropped += p.tunnel.dropped();
                 }
-                if open > 0 || sent + received > 0 {
-                    screen.live(format!("  {open} open · {} sent · {} received", human(sent), human(received)));
+                if open > 0 || sent + received + dropped > 0 {
+                    let lost = if dropped > 0 { format!(" · {dropped} dropped") } else { String::new() };
+                    screen.live(format!("  {open} open · {} sent · {} received{lost}", human(sent), human(received)));
                 }
             }
         }
@@ -810,7 +828,11 @@ fn tell(p: &mut Port, s: &Status, screen: &mut Screen) -> bool {
     {
         p.announced = true;
         screen.clear();
-        out(&if std::io::stdout().is_terminal() { format!("{name} is on {}", shown(at)) } else { format!("{name}\t{}\t{}", shown(at), p.address) });
+        out(&if std::io::stdout().is_terminal() {
+            format!("{name} is on {}{}", shown(at), kind(s.udp))
+        } else {
+            format!("{name}\t{}\t{}", shown(at), p.address)
+        });
     } else if s.state == State::Listening
         && let State::Down(f) = before
     {

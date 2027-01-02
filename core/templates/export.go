@@ -730,7 +730,7 @@ func (x *exporter) domains(id string, r *domain.Resource, cfg map[string]any) *y
 			out.Content = append(out.Content, mapping("kind", str(kind), "port", intNode(pp)))
 			if shut, _ := d["closed"].(bool); shut {
 				x.warn(ExportNote{Kind: "public_port", ResourceID: id, Resource: r.Name, Key: strconv.Itoa(pp),
-					Detail: fmt.Sprintf("%s's TCP port %d is closed here, reached through HTTP addresses only. In the template it is an open port: close it again after deploying.", r.Name, pp)})
+					Detail: fmt.Sprintf("%s's %s port %d is closed here, reached through HTTP addresses only. In the template it is an open port: close it again after deploying.", r.Name, strings.ToUpper(kind), pp)})
 			}
 			if pub := int(num(d["publicPort"])); pub > 0 {
 				x.warn(ExportNote{Kind: "public_port", ResourceID: id, Resource: r.Name, Key: strconv.Itoa(pub),

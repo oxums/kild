@@ -29,7 +29,7 @@ func TestClosedPorts(t *testing.T) {
 		{"removed while closed: the old one's drain does not open it", []dep{{domain.DeployDraining, shut}, {domain.DeployActive, gone}}, false},
 		{"a release with both", []dep{{domain.DeployActive, open}, {domain.DeployActive, shut}}, false},
 	} {
-		var say map[int]portSay
+		var say map[portID]portSay
 		for _, d := range c.deps {
 			snap := &Snapshot{Resource: &domain.Resource{Kind: domain.KindService, Spec: json.RawMessage(`{"config":{"domains":` + d.config + `}}`)}}
 			say = sayPorts(say, &domain.Deployment{State: d.state}, snap)

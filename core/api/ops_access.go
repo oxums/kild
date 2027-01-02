@@ -46,7 +46,7 @@ import (
 type accessState struct {
 	svc    *access.Service
 	shares *share.Service
-	tcp    *tcphttp.Service // TCP addresses (ops_tcphttp.go, D324)
+	tcp    *tcphttp.Service // TCP and UDP addresses (ops_tcphttp.go, D324)
 }
 
 func (s *Server) initSvcAccess() {
@@ -98,7 +98,7 @@ func (s *Server) checkAccessConfig(k domain.ResourceKind, cfg map[string]any) er
 }
 
 // accessProblems is why this instance can't run a policy (empty: it can).
-// routed: routers have to run it; a database's guards its TCP addresses (D327),
+// routed: routers have to run it; a database's guards its ports' HTTP addresses (D327),
 // which the core checks.
 func (s *Server) accessProblems(p access.Policy, routed bool) []string {
 	errs, need := p.Validate()
@@ -159,7 +159,7 @@ type AccessView struct {
 	Ready       AccessReady         `json:"ready" doc:"What each way in needs, and whether this instance has it."`
 	SignIn      string              `json:"signIn,omitempty" doc:"The sign-in page on the service's first domain."`
 	CanEdit     bool                `json:"canEdit"`
-	CanDeploy   bool                `json:"canDeploy" doc:"You may deploy here, which is what making and changing TCP addresses needs."`
+	CanDeploy   bool                `json:"canDeploy" doc:"You may deploy here, which is what making and changing HTTP addresses of ports needs."`
 	Suggest     []string            `json:"suggest" doc:"Bypass paths worth considering (health checks, webhooks)."`
 }
 

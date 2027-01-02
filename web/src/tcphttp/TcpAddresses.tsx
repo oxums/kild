@@ -1,4 +1,4 @@
-// "Make an HTTP address" on a public TCP port's row, and its popover: the
+// "Make an HTTP address" on a public TCP or UDP port's row, and its popover: the
 // addresses that carry the port over HTTPS, who gets in, and where to get
 // kild-tcp. Everything here takes effect at once, like share links.
 //
@@ -19,7 +19,7 @@ import { accessApi, accessKey, useAccessLive, useDefaultsLive } from "@/access/a
 import { projectsQuery, useEnvironmentView } from "@/api/queries";
 import { openUrl } from "@/canvas/domains";
 import { ErrorNote } from "@/envs/parts";
-import type { TcpAddressView } from "@/gen/api/types.gen";
+import type { TcpAddressCreate, TcpAddressView } from "@/gen/api/types.gen";
 import { cn } from "@/lib/cn";
 import { ago, bytes } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -61,6 +61,8 @@ interface Props {
   resourceId?: string;
   /** The row's public port; undefined: `query.list` are addresses of ports this service no longer has. */
   publicPort?: number;
+  /** It is a UDP port. */
+  udp?: boolean;
   /** This port's addresses. */
   query: ReturnType<typeof useTcpAddresses>;
   /** Why the port can't get an address yet. */
@@ -159,6 +161,7 @@ interface BodyProps {
   envId: string;
   resourceId: string;
   publicPort?: number;
+  udp?: boolean;
   query: Props["query"];
   blocked: string | false;
   closing?: Closing;
@@ -167,7 +170,7 @@ interface BodyProps {
   hold(f: () => Promise<void>): Promise<void>;
 }
 
-function Body({ envId, resourceId, publicPort, query, blocked, closing, createRef, close, hold }: BodyProps) {
+function Body({ envId, resourceId, publicPort, udp, query, blocked, closing, createRef, close, hold }: BodyProps) {
   const { list } = query;
   const view = useEnvironmentView(envId).data;
   const r = view?.resources.find((x) => x.id === resourceId);
@@ -193,7 +196,8 @@ function Body({ envId, resourceId, publicPort, query, blocked, closing, createRe
             <>
               HTTP addresses{" "}
               <span className="ml-0.5 text-fg-subtle tabular">
-                <span className="sr-only">for </span>port {publicPort}
+                <span className="sr-only">for </span>
+                {udp ? "UDP port" : "port"} {publicPort}
               </span>
             </>
           ) : (
@@ -201,7 +205,7 @@ function Body({ envId, resourceId, publicPort, query, blocked, closing, createRe
           )}
         </Popover.Title>
         <Popover.Description className="sr-only">
-          {publicPort ? "Carries this port over HTTPS, for networks where only HTTPS gets out. People open it on their own machine with Kild TCP." : `${name} no longer lists these ports. Revoke the addresses you don't need.`}
+          {publicPort ? `Carries this port over HTTPS, for networks where only HTTPS gets out. People open it on their own machine with Kild TCP.${udp ? " On a bad line UDP is slower this way." : ""}` : `${name} no longer lists these ports. Revoke the addresses you don't need.`}
         </Popover.Description>
         <AccessChip
           name={name}
@@ -262,7 +266,7 @@ function Body({ envId, resourceId, publicPort, query, blocked, closing, createRe
         </ul>
       )}
 
-      {publicPort && <Create envId={envId} resourceId={resourceId} publicPort={publicPort} first={!list.length} blocked={blocked || readOnly} buttonRef={createRef} onMade={setShown} />}
+      {publicPort && <Create envId={envId} resourceId={resourceId} port={{ protocol: udp ? "udp" : undefined, publicPort }} first={!list.length} blocked={blocked || readOnly} buttonRef={createRef} onMade={setShown} />}
       <div className="flex shrink-0 flex-col border-t border-line pt-2 empty:hidden">
         <AnimatePresence initial={false}>
           {closing && (list.length > 0 || closing.closed) && (
@@ -381,8 +385,8 @@ function Row({
             <span className={cn("truncate text-fg", !a.note && "font-mono")} title={`${a.url}\n${a.form === "host" ? "Has a name of its own" : "On Kild's own address"}${a.why ? `: ${a.why}` : ", as tcp_http.form says"}.`}>
               {title}
             </span>
-            <span title={`Made ${ago(a.createdAt)} · ${plural(a.connections, "connection")} · ${bytes(a.bytesIn)} in · ${bytes(a.bytesOut)} out`} className={cn("truncate text-2xs tabular", a.open && !a.disabled ? "text-live" : "text-fg-subtle")}>
-              {showPort && `Port ${a.publicPort} · `}
+            <span title={`Made ${ago(a.createdAt)} · ${plural(a.connections, "connection")} · ${bytes(a.bytesIn)} in · ${bytes(a.bytesOut)} out${a.dropped ? ` · ${plural(a.dropped, "datagram")} dropped: the line was too slow for them` : ""}`} className={cn("truncate text-2xs tabular", a.open && !a.disabled ? "text-live" : "text-fg-subtle")}>
+              {showPort && `${a.protocol === "udp" ? "UDP port" : "Port"} ${a.publicPort} · `}
               {usageLine(a)}
             </span>
           </span>
@@ -439,7 +443,8 @@ function Clients({ a }: { a: TcpAddressView }) {
               <span className="size-1.5 shrink-0 rounded-full bg-live" aria-hidden />
               <span className="min-w-0 flex-1 truncate">{c.who}</span>
               <span className="shrink-0 text-fg-subtle">
-                {bytes(c.bytesIn + c.bytesOut)} · since {ago(c.since)}
+                {bytes(c.bytesIn + c.bytesOut)}
+                {c.dropped > 0 && ` · ${c.dropped.toLocaleString()} dropped`} · since {ago(c.since)}
               </span>
             </li>
           ))
@@ -484,13 +489,13 @@ function NoteField({ a, onDone }: { a: TcpAddressView; onDone(): void }) {
   );
 }
 
-function Create({ envId, resourceId, publicPort, first, blocked, buttonRef, onMade }: { envId: string; resourceId: string; publicPort: number; first: boolean; blocked: string | false; buttonRef: RefObject<HTMLButtonElement | null>; onMade(id: string): void }) {
+function Create({ envId, resourceId, port, first, blocked, buttonRef, onMade }: { envId: string; resourceId: string; port: Pick<TcpAddressCreate, "protocol" | "publicPort">; first: boolean; blocked: string | false; buttonRef: RefObject<HTMLButtonElement | null>; onMade(id: string): void }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const make = async () => {
     setError(null);
     try {
-      const a = await makeAddress(envId, resourceId, publicPort, note);
+      const a = await makeAddress(envId, resourceId, port, note);
       setNote("");
       onMade(a.id);
       // The click's clipboard permission may have lapsed meanwhile: the copy button is right there.

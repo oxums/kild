@@ -5,7 +5,7 @@
 use crate::model::free_port;
 use crate::system::{self, System};
 use kild_tcp::address::Address;
-use kild_tcp::net::reach;
+use kild_tcp::net::{Info, reach};
 use kild_tcp::store::{self, Config, Saved, Settings, Store};
 use kild_tcp::tunnel::{self, Options, Status, Tunnel};
 use kild_tcp::{Fault, signin, update};
@@ -152,6 +152,7 @@ impl Work {
                 let options = Options {
                     address: a.clone(),
                     port: s.port,
+                    udp: s.udp,
                     bind: s.bind,
                     ca: s.ca.clone(),
                     settings: settings.clone(),
@@ -191,9 +192,10 @@ impl Work {
         }
     }
 
-    pub fn status(&self, key: &str) -> Option<(Status, (u64, u64))> {
+    /// Its status, its traffic and the datagrams it dropped.
+    pub fn status(&self, key: &str) -> Option<(Status, (u64, u64), u64)> {
         match self.slots.get(key) {
-            Some(Slot::Open(t, _)) => Some((t.status(), t.traffic())),
+            Some(Slot::Open(t, _)) => Some((t.status(), t.traffic(), t.dropped())),
             _ => None,
         }
     }
@@ -205,9 +207,9 @@ impl Work {
     }
 
     /// What keeps a port from being opened now.
-    pub fn problem(&self, address: &Address, bind: IpAddr, port: u16) -> Option<Fault> {
+    pub fn problem(&self, address: &Address, of: &Saved, port: u16) -> Option<Fault> {
         let _in = self.rt.enter();
-        tunnel::port_problem(address, bind, port)
+        tunnel::port_problem(address, of.bind, port, of.udp)
     }
 
     // ---- signing in ----
@@ -258,7 +260,7 @@ impl Work {
         self.adding = Some(self.rt.spawn(async move {
             let done = async {
                 let (net, info) = reach(&address, None, &settings).await?;
-                tokio::task::spawn_blocking(move || save_new(&store, &net.address, &info.name, info.port)).await.unwrap_or_else(|e| Err(bug(&e)))
+                tokio::task::spawn_blocking(move || save_new(&store, &net.address, &info)).await.unwrap_or_else(|e| Err(bug(&e)))
             };
             let done = done.await;
             post.send(Msg::Added(done));
@@ -316,7 +318,8 @@ impl Work {
 
 /// Puts an address on the list with its own port, or the next one that is free. It is written down
 /// only if the window remembers.
-fn save_new(store: &Store, address: &Address, name: &str, own: u16) -> Result<(String, u16, Option<u16>), Fault> {
+fn save_new(store: &Store, address: &Address, info: &Info) -> Result<(String, u16, Option<u16>), Fault> {
+    let (own, udp) = (info.port, info.udp);
     store.update(|c| {
         // The command may have saved it meanwhile: then its choices stay.
         if let Some(s) = c.addresses.iter_mut().find(|s| s.address == address.to_string()) {
@@ -324,12 +327,13 @@ fn save_new(store: &Store, address: &Address, name: &str, own: u16) -> Result<(S
             return Ok((s.name.clone(), s.port, None));
         }
         let bind = store::localhost();
-        let port = free_port(c, bind, own, &|p| tunnel::port_problem(address, bind, p)).unwrap_or(own);
+        let port = free_port(c, bind, udp, own, &|p| tunnel::port_problem(address, bind, p, udp)).unwrap_or(own);
         let brief = !c.remembers();
         let s = c.add(Saved {
             address: address.to_string(),
-            name: name.to_owned(),
+            name: info.name.clone(),
             port,
+            udp,
             bind,
             ca: None,
             on: true,

@@ -1,4 +1,4 @@
-//! A TCP address as people paste it: `https://pg-7k2xq9ab.apps.example.com`,
+//! An address as people paste it: `https://pg-7k2xq9ab.apps.example.com`,
 //! the same without the scheme, or `https://kild.example.com/tcp/pg-7k2xq9ab`.
 
 use crate::Fault;
@@ -18,9 +18,9 @@ impl Address {
     pub fn parse(input: &str) -> Result<Address, Fault> {
         let bad = |why: &str| {
             Fault::new(
-                format!("{:?} is not a TCP address", input.trim()),
+                format!("{:?} is not a Kild address", input.trim()),
                 why,
-                "Copy it from Kild: the service's Settings › Networking, HTTP address next to the TCP port. It looks like https://pg-7k2xq9ab.apps.example.com or https://kild.example.com/tcp/pg-7k2xq9ab.",
+                "Copy it from Kild: the service's Settings › Networking, HTTP address next to the port. It looks like https://pg-7k2xq9ab.apps.example.com or https://kild.example.com/tcp/pg-7k2xq9ab.",
             )
         };
         let s = input.trim().trim_start_matches("kild-tcp ").trim();

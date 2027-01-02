@@ -171,7 +171,7 @@ it("says why nobody can connect by a port's name in a popup, and nowhere else", 
   await at({ kind: "udp" }, { ...TCP, kind: "udp" });
   expect(popup()).toBeNull(); // not again by itself
   await click(button("Not reachable")!);
-  expect(popup()!.textContent).not.toContain("HTTP address");
+  expect(popup()!.textContent).toContain("HTTP address");
 });
 
 it("says while adding or editing a port that its name would lead into a tunnel", async () => {

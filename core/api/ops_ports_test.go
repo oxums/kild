@@ -26,7 +26,7 @@ func TestPortsStagingAndDeploy(t *testing.T) {
 	owner.fails(422, "too_many_ports", "POST", envA+"/changeset/changes", change(svcA, six))
 	owner.fails(422, "proxy_protocol_udp", "POST", envA+"/changeset/changes", change(svcA, []map[string]any{{"kind": "udp", "port": 7000, "proxyProtocol": true}}))
 
-	owner.fails(422, "closed_udp", "POST", envA+"/changeset/changes", change(svcA, []map[string]any{{"kind": "udp", "port": 7000, "closed": true}}))
+	owner.ok("POST", envA+"/changeset/changes", change(svcA, []map[string]any{{"kind": "udp", "port": 7000, "closed": true}}), nil) // its HTTP addresses carry UDP (D508)
 
 	// Both drafts stage TCP 23456: neither is a head yet, so both stage.
 	same := []map[string]any{{"kind": "tcp", "port": 25565, "publicPort": 23456, "proxyProtocol": true}}

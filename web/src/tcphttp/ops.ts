@@ -1,7 +1,7 @@
-// Changes to TCP addresses and a row's menu, shared by the buttons and the menus.
+// Changes to HTTP addresses and a row's menu, shared by the buttons and the menus.
 import { Copy, Pencil, Power, Terminal, Trash2 } from "lucide-react";
 import { queryClient } from "@/app/queryClient";
-import type { TcpAddressView } from "@/gen/api/types.gen";
+import type { TcpAddressCreate, TcpAddressView } from "@/gen/api/types.gen";
 import { copyText } from "@/panel/CopyButton";
 import { errorText } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
@@ -18,8 +18,8 @@ async function edit(envId: string, f: (l: TcpAddressView[]) => TcpAddressView[])
 const refresh = (envId: string) => void queryClient.invalidateQueries({ queryKey: tcpKey.list(envId) });
 
 /** Throws what the server says, for the form to show. */
-export async function makeAddress(envId: string, resourceId: string, publicPort: number, note: string): Promise<TcpAddressView> {
-  const a = await tcpHttpApi.create(resourceId, { publicPort, note: note.trim() || undefined });
+export async function makeAddress(envId: string, resourceId: string, port: Pick<TcpAddressCreate, "protocol" | "publicPort">, note: string): Promise<TcpAddressView> {
+  const a = await tcpHttpApi.create(resourceId, { ...port, note: note.trim() || undefined });
   await edit(envId, (l) => [a, ...l.filter((x) => x.id !== a.id)]);
   refresh(envId);
   return a;

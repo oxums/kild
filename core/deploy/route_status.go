@@ -211,7 +211,7 @@ func portOf(in routeInfo, st *ingressv1.RouteStatus, now time.Time, phase listen
 	switch {
 	case in.closed:
 		p.State = PortClosed
-		p.Message = fmt.Sprintf("Closed: nothing listens on TCP port %d of this server. Only the service's HTTP addresses reach it, with kild-tcp. The port stays this service's; open it again in its Settings › Networking.", in.port)
+		p.Message = fmt.Sprintf("Closed: nothing listens on %s port %d of this server. Only the service's HTTP addresses reach it, with kild-tcp. The port stays this service's; open it again in its Settings › Networking.", up, in.port)
 	case in.out != "":
 		p.State = PortUnreachable
 		p.Message = fmt.Sprintf("%s To open the port elsewhere: %s <server>, or --here for the server Kild itself runs on.", in.out, in.openedBy())

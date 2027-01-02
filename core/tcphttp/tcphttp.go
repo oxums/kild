@@ -1,5 +1,5 @@
-// Package tcphttp carries a service's public TCP ports over HTTPS (D324 to
-// D330, docs/31-tcp-over-http-plan.md): an address per port that the kild-tcp
+// Package tcphttp carries a service's public TCP and UDP ports over HTTPS (D324
+// to D330, D508, docs/31-tcp-over-http-plan.md): an address per port that the kild-tcp
 // program (tools/kild-tcp) opens as a port on someone's own machine, for
 // networks where only HTTPS gets out.
 //
@@ -12,7 +12,7 @@
 // host's requests here (core_stream routes, added by Routes), so every router
 // serves addresses the same way, the access policy is checked in one place
 // with the freshest state, and a change of it closes open connections. The
-// service's endpoints are the ones its TCP port's route has, sleeping ones
+// service's endpoints are the ones its port's route has, sleeping ones
 // (the activator) included, kept from the last route table.
 package tcphttp
 
@@ -49,13 +49,20 @@ const Kind = "tcphttp.address"
 // RoutePrefix starts an address's route id ("tcp:<id>").
 const RoutePrefix = "tcp:"
 
-// Address is a TCP address as stored.
+// What an address carries.
+const (
+	ProtoTCP = "tcp"
+	ProtoUDP = "udp"
+)
+
+// Address is a TCP or UDP address as stored.
 type Address struct {
 	ID            string     `json:"id" doc:"Its slug, in the address itself."`
 	ProjectID     string     `json:"projectId"`
 	EnvironmentID string     `json:"environmentId"`
 	ResourceID    string     `json:"resourceId"`
-	PublicPort    int        `json:"publicPort" doc:"The service's public TCP port it carries."`
+	Protocol      string     `json:"protocol" enum:"tcp,udp" doc:"What the port speaks."`
+	PublicPort    int        `json:"publicPort" doc:"The service's public port it carries."`
 	Port          int        `json:"port" doc:"The port inside the service when the address was made; kild-tcp opens the same one locally unless told otherwise."`
 	Router        string     `json:"router,omitempty"`
 	Form          string     `json:"form" enum:"host,path" doc:"host: a name of its own on the router. path: /tcp/<id> on Kild's own address."`
@@ -70,6 +77,20 @@ type Address struct {
 	Connections   int64      `json:"connections" doc:"Connections carried so far."`
 	BytesIn       int64      `json:"bytesIn" doc:"Bytes from clients to the service."`
 	BytesOut      int64      `json:"bytesOut" doc:"Bytes from the service to clients."`
+	Dropped       int64      `json:"dropped" doc:"UDP: datagrams Kild did not pass on, because the line to the client was too slow for them (tcp_http.udp_max_delay) or they were too long for the service's network."`
+}
+
+// key is the port it carries.
+func (a *Address) key() portKey { return portKey{a.ResourceID, a.Protocol, a.PublicPort} }
+
+// up is its protocol in a sentence.
+func (a *Address) up() string { return strings.ToUpper(a.Protocol) }
+
+func (a *Address) subprotocol() string {
+	if a.Protocol == ProtoUDP {
+		return SubprotocolUDP
+	}
+	return Subprotocol
 }
 
 // Conn is an open connection.
@@ -79,6 +100,7 @@ type Conn struct {
 	Since    time.Time `json:"since"`
 	BytesIn  int64     `json:"bytesIn"`
 	BytesOut int64     `json:"bytesOut"`
+	Dropped  int64     `json:"dropped" doc:"UDP: datagrams Kild did not pass on."`
 }
 
 // Problem is an error with an HTTP status and a fix.
@@ -121,7 +143,7 @@ type Deps struct {
 	// Resync sends the routers their tables again.
 	Resync func()
 	// State is how the service behind a public port is (StateRunning…), "" when nobody can say.
-	State func(ctx context.Context, m deploy.RouteMeta, publicPort int) string
+	State func(ctx context.Context, m deploy.RouteMeta, proto string, publicPort int) string
 	// Refused is told that nothing listened on a service's own port just now.
 	Refused func(resourceID string, port int)
 	// Held says that a service that is gone may come back, so that its addresses
@@ -132,15 +154,20 @@ type Deps struct {
 }
 
 type portKey struct {
-	resource string
-	port     int
+	resource, proto string
+	port            int
 }
+
+// keyOf is the port a layer 4 route serves.
+func keyOf(r *ingressv1.L4Route) portKey { return portKey{r.ResourceId, r.Protocol, int(r.Port)} }
 
 // target is where a public port's connections go, from the last route table.
 type target struct {
 	meta deploy.RouteMeta
 	l4   *ingressv1.L4Route
 	next atomic.Uint64
+
+	refused *atomic.Int64 // UDP: when its port last answered that nobody listens; 0 once somebody was heard (unix nanoseconds)
 }
 
 // Service keeps addresses and carries their connections.
@@ -164,9 +191,9 @@ type Service struct {
 }
 
 type use struct {
-	conns, in, out int64
-	at             time.Time
-	by             string
+	conns, in, out, dropped int64
+	at                      time.Time
+	by                      string
 }
 
 // New builds the service.
@@ -201,9 +228,8 @@ func each(ctx context.Context, ops store.Ops, envIDs []string, fn func(*Address)
 			return err
 		}
 		for _, r := range list.Items {
-			var a Address
-			if json.Unmarshal(r.Data, &a) == nil {
-				fn(&a)
+			if a, err := read(r.Data); err == nil {
+				fn(a)
 			}
 		}
 		if list.Next == "" {
@@ -213,16 +239,21 @@ func each(ctx context.Context, ops store.Ops, envIDs []string, fn func(*Address)
 	}
 }
 
+// read is a record's address. One made before UDP says nothing of a protocol.
+func read(data []byte) (*Address, error) {
+	a := &Address{Protocol: ProtoTCP}
+	return a, json.Unmarshal(data, a)
+}
+
 func get(ctx context.Context, ops store.Ops, id string) (*Address, error) {
 	r, err := ops.GetRecord(ctx, Kind, id)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, problem(404, "not_found", "No such TCP address", "It was revoked, or the address has a typo. Ask whoever sent it for a new one, or make one in the service's Settings › Networking.")
+		return nil, problem(404, "not_found", "No such address", "It was revoked, or the address has a typo. Ask whoever sent it for a new one, or make one in the service's Settings › Networking.")
 	}
 	if err != nil {
 		return nil, err
 	}
-	var a Address
-	return &a, json.Unmarshal(r.Data, &a)
+	return read(r.Data)
 }
 
 // Get returns an address.
@@ -275,6 +306,7 @@ func (s *Service) withUsage(a *Address) *Address {
 	for c := range s.open[a.ID] {
 		a.BytesIn += c.n.in.Load() - c.savedIn
 		a.BytesOut += c.n.out.Load() - c.savedOut
+		a.Dropped += c.n.dropped.Load() - c.savedDropped
 	}
 	return a
 }
@@ -286,6 +318,7 @@ func apply(a *Address, u *use) {
 	a.Connections += u.conns
 	a.BytesIn += u.in
 	a.BytesOut += u.out
+	a.Dropped += u.dropped
 	if !u.at.IsZero() {
 		at := u.at
 		a.LastUsedAt, a.LastUsedBy = &at, u.by
@@ -308,6 +341,7 @@ func (s *Service) Open(id string) []Conn {
 type CreateInput struct {
 	ProjectID, EnvironmentID, ResourceID, Name string
 	Resource                                   *domain.Resource
+	Protocol                                   string // "": tcp, unless only a UDP port has that number
 	PublicPort                                 int
 	Form                                       string // "": tcp_http.form
 	Note, Actor, Router                        string
@@ -316,9 +350,9 @@ type CreateInput struct {
 	Taken                                      func(ctx context.Context, host string) (bool, error)
 }
 
-// PortOf is the port inside the service that a public TCP port forwards to; 0
-// when the service has no such port.
-func PortOf(res *domain.Resource, publicPort int) int {
+// PortOf is the port inside the service that a public port forwards to; 0 when
+// the service has no such port. TCP and UDP ports may have the same number.
+func PortOf(res *domain.Resource, proto string, publicPort int) int {
 	if res == nil {
 		return 0
 	}
@@ -333,7 +367,7 @@ func PortOf(res *domain.Resource, publicPort int) int {
 	}
 	_ = json.Unmarshal(res.Spec, &sp)
 	for _, d := range sp.Config.Domains {
-		if d.Kind == "tcp" && d.PublicPort == publicPort {
+		if d.Kind == proto && d.PublicPort == publicPort {
 			return d.Port
 		}
 	}
@@ -401,12 +435,19 @@ func (s *Service) form(ctx context.Context, in CreateInput, base string) (string
 // Create makes an address.
 func (s *Service) Create(ctx context.Context, in CreateInput) (*Address, error) {
 	if !SetEnabled.Get(s.cfg, in.Chain) {
-		return nil, problem(409, "tcp_http_disabled", "TCP over HTTPS is off", "tcp_http.enabled is off for this environment. Turn it on in Settings › TCP over HTTPS (or kild config set tcp_http.enabled true).")
+		return nil, problem(409, "tcp_http_disabled", "HTTP addresses are off", "tcp_http.enabled is off for this environment. Turn it on in Settings › TCP and UDP over HTTPS (or kild config set tcp_http.enabled true).")
 	}
-	port := PortOf(in.Resource, in.PublicPort)
+	proto := in.Protocol
+	if proto == "" {
+		proto = ProtoTCP
+		if PortOf(in.Resource, ProtoTCP, in.PublicPort) == 0 && PortOf(in.Resource, ProtoUDP, in.PublicPort) != 0 {
+			proto = ProtoUDP
+		}
+	}
+	port := PortOf(in.Resource, proto, in.PublicPort)
 	if port == 0 {
-		return nil, problem(422, "no_such_port", "No such TCP port",
-			fmt.Sprintf("%s has no public TCP port %d. Add one in its Settings › Networking and apply the change, then make the address. UDP ports can't be carried this way.", in.Name, in.PublicPort))
+		return nil, problem(422, "no_such_port", "No such "+strings.ToUpper(proto)+" port",
+			fmt.Sprintf("%s has no public %s port %d. Add one in its Settings › Networking and apply the change, then make the address.", in.Name, strings.ToUpper(proto), in.PublicPort))
 	}
 	if utf8.RuneCountInString(in.Note) > 200 {
 		return nil, problem(422, "invalid", "Note too long", "Keep the note under 200 characters.")
@@ -416,7 +457,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Address, error) 
 	if err != nil {
 		return nil, err
 	}
-	a := &Address{ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID, ResourceID: in.ResourceID, PublicPort: in.PublicPort, Port: port, Router: in.Router,
+	a := &Address{ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID, ResourceID: in.ResourceID, Protocol: proto, PublicPort: in.PublicPort, Port: port, Router: in.Router,
 		Form: form, Why: why, Note: in.Note, CreatedBy: in.Actor, CreatedAt: s.Now().UTC()}
 	for try := 0; ; try++ {
 		if try == 5 {
@@ -451,7 +492,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Address, error) 
 				return err
 			}
 			if mx := SetMaxPerService.Get(s.cfg, in.Chain); n >= mx {
-				return problem(409, "limit", "Too many TCP addresses", fmt.Sprintf("%s has %d addresses, the most tcp_http.max_per_service allows. Revoke one you no longer use, or raise the setting.", in.Name, n))
+				return problem(409, "limit", "Too many addresses", fmt.Sprintf("%s has %d addresses, the most tcp_http.max_per_service allows. Revoke one you no longer use, or raise the setting.", in.Name, n))
 			}
 			return s.put(ctx, tx, a)
 		})
@@ -547,7 +588,7 @@ func (s *Service) Revoke(ctx context.Context, id string) (*Address, error) {
 
 // ---- routes ----
 
-// Synced takes the endpoints of every public TCP port from the route table
+// Synced takes the endpoints of every public port from the route table
 // the routers are about to get (deploy.RoutesSyncing), and closes the
 // connections that may no longer be open. While there are any it reads the
 // addresses, one revision per environment, and each project's keys and each
@@ -556,18 +597,24 @@ func (s *Service) Synced(ctx context.Context, tables map[string]*ingressv1.Route
 	found := map[portKey]*target{}
 	for _, t := range tables {
 		for _, r := range t.L4Routes {
-			if r.Protocol == "tcp" {
-				found[portKey{r.ResourceId, int(r.Port)}] = &target{meta: meta[r.ResourceId], l4: r}
-			}
+			found[keyOf(r)] = &target{meta: meta[r.ResourceId], l4: r, refused: new(atomic.Int64)}
 		}
 	}
 	s.mu.Lock()
 	for k, t := range found {
 		if old := s.targets[k]; old != nil {
 			t.next.Store(old.next.Load())
+			if slices.EqualFunc(t.l4.Endpoints, old.l4.Endpoints, func(a, b *ingressv1.Endpoint) bool { return a.Address == b.Address }) {
+				t.refused = old.refused // the connections to them go on writing it
+			}
 		}
 	}
 	s.targets, s.built = found, true
+	for _, conns := range s.open {
+		for c := range conns {
+			s.stays(c)
+		}
+	}
 	busy := len(s.open) > 0
 	s.mu.Unlock()
 	if !busy {
@@ -588,9 +635,7 @@ func (s *Service) Routes(ctx context.Context, tables map[string]*ingressv1.Route
 	at := map[portKey]string{} // the router that has the port
 	for id, t := range tables {
 		for _, r := range t.L4Routes {
-			if r.Protocol == "tcp" {
-				at[portKey{r.ResourceId, int(r.Port)}] = id
-			}
+			at[keyOf(r)] = id
 		}
 	}
 	addr, token := s.d.Core()
@@ -622,7 +667,7 @@ func (s *Service) Routes(ctx context.Context, tables map[string]*ingressv1.Route
 		})
 	}
 	for _, a := range list {
-		id := at[portKey{a.ResourceID, a.PublicPort}]
+		id := at[a.key()]
 		if id == "" { // not deployed: the core says so, on the router it was made for
 			id = a.Router
 		}
@@ -659,7 +704,7 @@ func (s *Service) clean(ctx context.Context) {
 			}
 		}
 		for _, a := range list {
-			if !gone && (head.Document.Resources[a.ResourceID] != nil || targets[portKey{a.ResourceID, a.PublicPort}] != nil || s.d.Held != nil && s.d.Held(ctx, env, a.ResourceID)) {
+			if !gone && (head.Document.Resources[a.ResourceID] != nil || targets[a.key()] != nil || s.d.Held != nil && s.d.Held(ctx, env, a.ResourceID)) {
 				continue
 			}
 			if err := s.st.DeleteRecord(ctx, Kind, a.ID); err != nil {
@@ -715,15 +760,16 @@ func (s *Service) flush(ctx context.Context) {
 	s.mu.Lock()
 	for id, conns := range s.open {
 		for c := range conns {
-			in, out := c.n.in.Load(), c.n.out.Load()
-			if in == c.savedIn && out == c.savedOut {
+			in, out, dropped := c.n.in.Load(), c.n.out.Load(), c.n.dropped.Load()
+			if in == c.savedIn && out == c.savedOut && dropped == c.savedDropped {
 				continue
 			}
 			u := s.use(id)
 			u.in += in - c.savedIn
 			u.out += out - c.savedOut
+			u.dropped += dropped - c.savedDropped
 			u.at, u.by = time.Unix(0, c.n.last.Load()).UTC(), c.who
-			c.savedIn, c.savedOut = in, out
+			c.savedIn, c.savedOut, c.savedDropped = in, out, dropped
 		}
 	}
 	todo := s.usage
@@ -747,7 +793,7 @@ func (s *Service) flush(ctx context.Context) {
 			s.log.Warn("save a TCP address's usage", "address", id, "err", err)
 			s.mu.Lock()
 			n := s.use(id)
-			n.conns, n.in, n.out = n.conns+u.conns, n.in+u.in, n.out+u.out
+			n.conns, n.in, n.out, n.dropped = n.conns+u.conns, n.in+u.in, n.out+u.out, n.dropped+u.dropped
 			if n.at.Before(u.at) {
 				n.at, n.by = u.at, u.by
 			}

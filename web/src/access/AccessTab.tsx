@@ -4,7 +4,7 @@
 // share links. The defaults of the project, workspace and instance are edited
 // in Settings (DefaultsCard); this tab only names the one that applies (D313).
 //
-// A database has the same tab for its TCP addresses (D327): no share links,
+// A database has the same tab for its ports' HTTP addresses (D327): no share links,
 // domains, paths or sign-in page, which only web pages have.
 //
 // The policy is service config (config.access): edits build a local draft and
@@ -46,7 +46,7 @@ const ownOf = (r: Resource): AccessPolicy | null => {
   return a && typeof a === "object" ? (a as AccessPolicy) : null;
 };
 
-/** The part of a policy a TCP address follows, so a copied web default leaves no domains or paths behind. */
+/** The part of a policy a port's HTTP address follows, so a copied web default leaves no domains or paths behind. */
 const tcpPart = ({ protected: on, methods, sessionSeconds }: AccessPolicy): AccessPolicy => ({ protected: on, methods, sessionSeconds });
 
 export function AccessTab({ envId, resource }: { envId: string; resource: Resource }) {
@@ -203,7 +203,7 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
             ]}
           />
         </div>
-        {tcp && <p className="text-xs text-pretty text-fg-muted">This policy guards the HTTP addresses of its TCP ports, not the public port itself, which stays reachable directly.</p>}
+        {tcp && <p className="text-xs text-pretty text-fg-muted">This policy guards the HTTP addresses of its public ports, not the public port itself, which stays reachable directly.</p>}
         <p className="flex min-h-5 items-center gap-1.5 border-t border-line pt-2 text-2xs text-fg-subtle">
           <Layers size={11} className="shrink-0" aria-hidden />
           <span className="min-w-0 flex-1 truncate">{defaultNote(view, !!own)}</span>

@@ -560,7 +560,7 @@ impl Ui {
     fn look_at(&mut self, id: u32) {
         let Some(r) = self.rows.iter_mut().find(|r| r.id == id) else { return };
         let before = r.status.take();
-        r.status = self.work.status(&r.saved.address).map(|(s, _)| s);
+        r.status = self.work.status(&r.saved.address).map(|(s, ..)| s);
         let port_failed = |s: &Option<_>| matches!(s, Some(kild_tcp::tunnel::Status { state: State::Failed(f), .. }) if f.fix.contains("--port"));
         if !port_failed(&r.status) {
             r.offer = None;
@@ -568,7 +568,7 @@ impl Ui {
             let (saved, address) = (r.saved.clone(), r.address.clone());
             let offer = address.ok().and_then(|a| {
                 let others = Config { addresses: self.saved_but(id), ..Config::default() };
-                free_port(&others, saved.bind, saved.port, &|p| self.work.problem(&a, saved.bind, p))
+                free_port(&others, saved.bind, saved.udp, saved.port, &|p| self.work.problem(&a, &saved, p))
             });
             if let Some(r) = self.row(id) {
                 r.offer = offer;
@@ -781,7 +781,7 @@ impl Ui {
                 let on = !r.on;
                 r.switch(on);
                 r.sign = Sign::No;
-                r.traffic = Traffic::default();
+                (r.traffic, r.dropped) = (Traffic::default(), 0);
                 self.work.cancel_sign_in(&key);
                 self.save_row(id, move |s| s.on = on);
                 self.sync(id);
@@ -1009,7 +1009,7 @@ impl Ui {
         let done = match field {
             Some(Field::Port) if text.trim() == saved.port.to_string() => Ok(None),
             Some(Field::Port) => {
-                let machine = |p| address.as_ref().ok().and_then(|a| self.work.problem(a, saved.bind, p));
+                let machine = |p| address.as_ref().ok().and_then(|a| self.work.problem(a, &saved, p));
                 check_port(&text, &saved, &all, &machine).map(Some)
             }
             _ => check_name(&text, &saved, &all).map(|name| {
@@ -1396,8 +1396,8 @@ impl Ui {
         if now - self.sampled >= self.prefs.refresh {
             self.sampled = now;
             for r in &mut self.rows {
-                if let Some((_, bytes)) = self.work.status(&r.saved.address) {
-                    self.dirty |= r.traffic.sample(now, bytes);
+                if let Some((_, bytes, dropped)) = self.work.status(&r.saved.address) {
+                    self.dirty |= r.traffic.sample(now, bytes) | (std::mem::replace(&mut r.dropped, dropped) != dropped);
                 }
             }
             self.check_file();

@@ -7,7 +7,7 @@
 use crate::address::Address;
 use crate::proxy::{self, Proxy};
 use crate::store::{Settings, Token};
-use crate::{Fault, Kind, clean, version, wire};
+use crate::{Fault, Kind, Service, clean, version, wire};
 use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -42,6 +42,8 @@ pub struct Info {
     pub name: String,
     /// The service's own port, the one to open locally.
     pub port: u16,
+    /// That is a UDP port.
+    pub udp: bool,
     pub sign_in: bool,
     /// The paths of the device grant; None: only a machine token gets in.
     pub grant: Option<Grant>,
@@ -327,27 +329,27 @@ impl Net {
         match r.status {
             200 => read_info(&r.body, self.address.id()).map_err(|why| {
                 Fault::new(
-                    format!("{} is not a Kild TCP address", self.address),
+                    format!("{} is not a Kild address this kild-tcp can open", self.address),
                     why,
-                    "Copy the address again from Kild: the service's Settings › Networking, HTTP address next to the TCP port.",
+                    "Copy the address again from Kild: the service's Settings › Networking, HTTP address next to the port.",
                 )
             }),
             401 | 403 | 404 | 410 | 429 | 500..=599 => Err(wire::refused(r.status, &r.body)),
             s => Err(Fault::new(
-                format!("{} is not a Kild TCP address", self.address),
+                format!("{} is not a Kild address this kild-tcp can open", self.address),
                 format!("It answered {s} to a question every such address answers."),
                 "Copy the address again from Kild.",
             )),
         }
     }
 
-    /// Opens the WebSocket that carries one TCP connection.
-    pub async fn upgrade(&self, token: Option<&Token>) -> Result<WebSocketStream<Stream>, Fault> {
+    /// Opens the WebSocket that carries one TCP connection, or the datagrams of one socket.
+    pub async fn upgrade(&self, token: Option<&Token>, udp: bool) -> Result<WebSocketStream<Stream>, Fault> {
         let key = generate_key();
+        let protocol = if udp { wire::SUBPROTOCOL_UDP } else { wire::SUBPROTOCOL };
         let mut req = self.request("GET", self.root());
         req += &format!(
-            "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Protocol: {}\r\n",
-            wire::SUBPROTOCOL
+            "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Protocol: {protocol}\r\n"
         );
         req += &bearer(token);
         req += "\r\n";
@@ -356,10 +358,10 @@ impl Net {
             let body = timeout(Settings::secs(self.settings.request_timeout), read_body(&mut s, &head, rest)).await;
             return Err(wire::refused(head.status, &body.ok().and_then(Result::ok).unwrap_or_default()));
         }
-        if head.get("sec-websocket-accept") != Some(&derive_accept_key(key.as_bytes())) || head.get("sec-websocket-protocol") != Some(wire::SUBPROTOCOL) {
+        if head.get("sec-websocket-accept") != Some(&derive_accept_key(key.as_bytes())) || head.get("sec-websocket-protocol") != Some(protocol) {
             return Err(Fault::new(
                 format!("{} answered as something else", self.address),
-                format!("A WebSocket opened, but it does not speak {}.", wire::SUBPROTOCOL),
+                format!("A WebSocket opened, but it does not speak {protocol}."),
                 "Update kild-tcp, or copy the address again from Kild.",
             ));
         }
@@ -393,8 +395,14 @@ fn read_info(body: &[u8], id: &str) -> Result<Info, String> {
         detail: String,
     }
     let r: Raw = serde_json::from_slice(body).map_err(|_| "Another web page answers there.".to_owned())?;
-    if r.protocol != wire::SUBPROTOCOL {
-        return Err(format!("It speaks {:?}, this kild-tcp speaks {}. Updating kild-tcp may help.", clean(&r.protocol, 40), wire::SUBPROTOCOL));
+    let udp = r.protocol == wire::SUBPROTOCOL_UDP;
+    if !udp && r.protocol != wire::SUBPROTOCOL {
+        return Err(format!(
+            "It speaks {:?}, this kild-tcp speaks {} and {}. Updating kild-tcp may help.",
+            clean(&r.protocol, 40),
+            wire::SUBPROTOCOL,
+            wire::SUBPROTOCOL_UDP
+        ));
     }
     if r.port == 0 {
         return Err("It names port 0, which is no port.".into());
@@ -409,7 +417,12 @@ fn read_info(body: &[u8], id: &str) -> Result<Info, String> {
         _ => None,
     };
     let name = Some(clean(&r.name, 60)).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_owned());
-    Ok(Info { name, port: r.port, sign_in: r.sign_in, grant, up: wire::service(&r.state, &r.title, &r.detail) })
+    let up = match wire::service(&r.state, &r.title, &r.detail) {
+        // A connection wakes a sleeping service, a datagram does not: then Kild says so.
+        Up::Yes if udp && r.state == "asleep" && !r.title.is_empty() => Up::No(wire::down(Service::Asleep, &r.title, &r.detail)),
+        up => up,
+    };
+    Ok(Info { name, port: r.port, udp, sign_in: r.sign_in, grant, up })
 }
 
 /// A path that stays on its origin and in its request line.

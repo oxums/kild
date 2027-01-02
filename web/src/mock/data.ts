@@ -104,7 +104,7 @@ const PORT_STARTING =
 const PORT_SILENT =
   "The router listens on TCP port 16870, but nothing listens on port 9987 in the service, though it started a while ago. Make sure the app listens on that port on 0.0.0.0 (all interfaces), not 127.0.0.1, and read the end of its logs. The port answers by itself once the app does.";
 const PORT_PROXIED =
-  'Nobody can connect to voice.example.com:16871: the name leads to Cloudflare, which carries websites only. Point the name straight at this server: a DNS record that is "DNS only" (grey cloud) with its IP address, and the port open to the internet.';
+  'Nobody can connect to voice.example.com:16871: the name leads to Cloudflare, which carries websites only. Make an HTTP address for this port (people connect with Kild TCP), or point the name straight at this server: a DNS record that is "DNS only" (grey cloud) with its IP address, and the port open to the internet.';
 
 export function seed(now = Date.now()): MockState {
   const iso = (ago: number) => new Date(now - ago).toISOString();

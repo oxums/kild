@@ -75,6 +75,7 @@ func closeReason(s string) string {
 type counters struct {
 	in, out atomic.Int64 // client to service, service to client
 	last    atomic.Int64 // unix nanoseconds
+	dropped atomic.Int64 // UDP: datagrams not carried
 }
 
 type splice struct {
@@ -91,11 +92,17 @@ type splice struct {
 // for the idle timeout, or ctx is cancelled with a *stop as its cause. It
 // closes the WebSocket with the code that says which, and the service's side.
 func (s *splice) run(ctx context.Context) *stop {
+	return relay(ctx, s.ws, s.up, s.c, maxMessage, s.fromService, s.fromClient, s.watch)
+}
+
+// relay is run for what from, to and watch carry and look at.
+func relay(ctx context.Context, ws *websocket.Conn, up net.Conn, c *counters, limit int64,
+	from func(context.Context) error, to func(context.Context, func()) error, watch func(context.Context, context.CancelCauseFunc)) *stop {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	defer func() { _ = s.up.Close() }()
-	s.c.last.Store(time.Now().UnixNano())
-	s.ws.SetReadLimit(maxMessage)
+	defer func() { _ = up.Close() }()
+	c.last.Store(time.Now().UnixNano())
+	ws.SetReadLimit(limit)
 
 	// The two copies use wctx: a library call whose context ends drops the
 	// connection without a close frame, so on a stop the frame goes first.
@@ -104,9 +111,9 @@ func (s *splice) run(ctx context.Context) *stop {
 
 	ends := make(chan error, 3) // one per direction, and the client reader's last word
 	var copies sync.WaitGroup
-	copies.Go(func() { ends <- s.fromService(wctx) })
-	copies.Go(func() { ends <- s.fromClient(wctx, func() { ends <- nil }) })
-	go s.watch(ctx, cancel)
+	copies.Go(func() { ends <- from(wctx) })
+	copies.Go(func() { ends <- to(wctx, func() { ends <- nil }) })
+	go watch(ctx, cancel)
 
 	var out *stop
 	for done := 0; done < 2 && out == nil; {
@@ -131,8 +138,8 @@ func (s *splice) run(ctx context.Context) *stop {
 	if out == nil {
 		out = &stop{CloseDone, ""}
 	}
-	_ = s.up.Close()
-	_ = s.ws.Close(out.code, closeReason(out.reason))
+	_ = up.Close()
+	_ = ws.Close(out.code, closeReason(out.reason))
 	drop()
 	copies.Wait() // what they carried last is counted
 	return out

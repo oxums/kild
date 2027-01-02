@@ -93,7 +93,7 @@ Nothing restarts. It counts the next time the service falls asleep, for whatever
 | Caches, sessions in memory, files outside of a volume | Stay | Gone |
 | Open connections | Stay, and new data on one wakes it | Closed |
 | Other services ask for it by its private name | It wakes | Nobody answers |
-| A public UDP port gets a packet | It wakes | Nobody answers |
+| A public UDP port gets a packet, also through its [HTTP address](/guides/tcp-over-https/#udp-ports) | It wakes | Nobody answers |
 | Timers and jobs inside it | Stand still, and go on late | Gone |
 | Its clock | Jumps ahead when it wakes | Right from the start |
 | A memory leak | Stays | Gone |

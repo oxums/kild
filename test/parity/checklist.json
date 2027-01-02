@@ -1824,7 +1824,7 @@
     },
     {
       "id": "tcphttp.address",
-      "title": "TCP over HTTPS: a public TCP port gets an HTTPS address at once, which describes itself to kild-tcp, answers 426 without a WebSocket, shows that the service's access policy asks for a sign-in, refuses everyone when switched off and is revoked only when confirmed",
+      "title": "TCP and UDP over HTTPS: a public port gets an HTTPS address at once, which describes itself to kild-tcp, answers 426 without a WebSocket, shows that the service's access policy asks for a sign-in, refuses everyone when switched off and is revoked only when confirmed",
       "row": "Private networks, automatic domains",
       "phase": "P3",
       "area": "router",

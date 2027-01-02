@@ -31,6 +31,9 @@ pub struct Saved {
     pub name: String,
     /// The port on this machine.
     pub port: u16,
+    /// It is a UDP port. Learned from Kild when the address was added.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub udp: bool,
     #[serde(default = "localhost")]
     pub bind: IpAddr,
     /// An extra certificate authority to trust for it (PEM).
@@ -86,6 +89,9 @@ pub struct Settings {
     pub starting_max: u64,
     pub ping_interval: u64,
     pub max_connections: usize,
+    pub udp_idle: u64,
+    pub udp_max_delay_ms: u64,
+    pub udp_queue: usize,
     pub update_check: bool,
     /// None: nobody chose yet (see `Config::remembers`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -105,6 +111,9 @@ impl Default for Settings {
             starting_max: 5,
             ping_interval: 30,
             max_connections: 256,
+            udp_idle: 300,
+            udp_max_delay_ms: 200,
+            udp_queue: 1 << 20,
             update_check: true,
             remember: None,
             rest: Map::new(),
@@ -114,7 +123,7 @@ impl Default for Settings {
 
 impl Settings {
     /// Every key and what it does.
-    pub const KEYS: [(&str, &str); 10] = [
+    pub const KEYS: [(&str, &str); 13] = [
         ("connect_timeout", "How long reaching the address or a proxy may take, each step."),
         ("request_timeout", "How long Kild may take to answer a request."),
         ("retry_for", "How long a local connection waits while Kild can't be reached, before it is closed."),
@@ -122,7 +131,10 @@ impl Settings {
         ("retry_max", "The longest pause between two looks at an address that can't be reached, or whose service is down."),
         ("starting_max", "The longest pause between two looks at a service that is starting or waking up."),
         ("ping_interval", "How often an open connection is checked, so a dead network is noticed."),
-        ("max_connections", "How many connections one address carries at once."),
+        ("max_connections", "How many connections one address carries at once. On a UDP port, each program's socket is one."),
+        ("udp_idle", "How long a UDP socket may be quiet before its connection is closed. The next datagram opens another one."),
+        ("udp_max_delay_ms", "In milliseconds: a UDP datagram the line can't take within this time is dropped, as a late one is worth less than the next."),
+        ("udp_queue", "How many bytes of UDP datagrams wait for the line, per socket. When it is full, the oldest are dropped."),
         ("update_check", "Whether to look once a day for a newer kild-tcp."),
         ("remember", "Whether to keep addresses opened in the window, and every sign-in. Not set: true if addresses were saved before this setting existed."),
     ];
@@ -257,7 +269,7 @@ impl Store {
             if on {
                 for s in c.addresses.extract_if(.., |s| s.brief).collect::<Vec<_>>() {
                     // `kild-tcp add` could not see these: the name or the port may be taken by now.
-                    let port = c.next_port(s.bind, s.port);
+                    let port = c.next_port(s.bind, s.udp, s.port);
                     c.add(Saved { port, brief: false, ..s })?;
                 }
             } else {
@@ -506,10 +518,10 @@ impl Config {
             new.rest = old.rest;
         }
         let at = at.unwrap_or(others.len());
-        let clash = others.iter().find(|s| same_port(s, new.bind, new.port)).cloned();
+        let clash = others.iter().find(|s| same_port(s, new.bind, new.udp, new.port)).cloned();
         self.addresses = others;
         if let Some(o) = clash {
-            let free = self.next_port(new.bind, new.port);
+            let free = self.next_port(new.bind, new.udp, new.port);
             return Err(Fault::new(
                 format!("Port {} is taken by {:?} in your list", new.port, o.name),
                 "Two addresses can't be open on the same local port.",
@@ -535,8 +547,8 @@ impl Config {
     }
 
     /// The first port from `wanted` on that no saved address has.
-    pub fn next_port(&self, bind: IpAddr, wanted: u16) -> u16 {
-        (wanted..=u16::MAX).find(|p| !self.addresses.iter().any(|s| same_port(s, bind, *p))).unwrap_or(wanted)
+    pub fn next_port(&self, bind: IpAddr, udp: bool, wanted: u16) -> u16 {
+        (wanted..=u16::MAX).find(|p| !self.addresses.iter().any(|s| same_port(s, bind, udp, *p))).unwrap_or(wanted)
     }
 
     pub fn unknown(&self, given: &str) -> Fault {
@@ -546,8 +558,9 @@ impl Config {
     }
 }
 
-fn same_port(s: &Saved, bind: IpAddr, port: u16) -> bool {
-    s.port == port && (s.bind == bind || s.bind.is_unspecified() || bind.is_unspecified())
+/// TCP and UDP ports of one number are two.
+fn same_port(s: &Saved, bind: IpAddr, udp: bool, port: u16) -> bool {
+    s.port == port && s.udp == udp && (s.bind == bind || s.bind.is_unspecified() || bind.is_unspecified())
 }
 
 /// Whether an address sends what it carries, and its sign-in, in the clear.
@@ -575,7 +588,18 @@ pub(crate) mod tests {
     }
 
     fn saved(address: &str, name: &str, port: u16) -> Saved {
-        Saved { address: address.into(), name: name.into(), port, bind: localhost(), ca: None, on: false, asked: false, brief: false, rest: Map::new() }
+        Saved {
+            address: address.into(),
+            name: name.into(),
+            port,
+            udp: false,
+            bind: localhost(),
+            ca: None,
+            on: false,
+            asked: false,
+            brief: false,
+            rest: Map::new(),
+        }
     }
 
     #[test]
@@ -653,7 +677,7 @@ pub(crate) mod tests {
         let mut other = saved("https://pg-3.example.com", "x", 5432);
         other.bind = "127.0.0.2".parse().unwrap();
         c.add(other).unwrap(); // another loopback address has its own ports
-        assert_eq!(c.next_port(localhost(), 5432), 5434);
+        assert_eq!(c.next_port(localhost(), false, 5432), 5434);
         assert!(c.remove("nope").unwrap_err().why.contains("main db"));
         assert_eq!(c.remove("PG-1").unwrap().name, "main db");
     }

@@ -130,7 +130,7 @@ export function BucketPanel({ envId, bucketId, tab, onTabChange, onClose }: { en
             )}
             style={current === "objects" ? undefined : { scrollbarGutter: "stable" }}
           >
-            {needsBucket && q.isPending ? (
+            {needsBucket && !q.isFetched ? ( // not isPending: a list that failed is pending again as soon as the tab asks for it
               <TabSkeleton />
             ) : needsBucket && notDeployed ? (
               <NotDeployed name={r.name} />

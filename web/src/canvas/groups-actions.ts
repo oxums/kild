@@ -118,11 +118,8 @@ const actions: Action[] = [
     group: "Group",
     icon: FolderClosed,
     keywords: ["fold", "unfold", "collapse", "expand", "hide", "show", "folder"],
-    get shortcut() {
-      return bindingOf("ui.canvas.keys.fold_group");
-    },
-    toggle: true,
-    disabled: (c) => needGroup(c) || (typing() ? "Editing text" : false),
+    when: () => false, // only in the group's menu (the owner, 2027-01-02)
+    disabled: needGroup,
     run: (c) => {
       const [envId, id] = [env(c), gid(c)];
       if (isClosed(c)) return openGroup(envId, id);

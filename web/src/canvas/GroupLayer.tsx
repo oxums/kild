@@ -25,7 +25,7 @@ import { boxesOf, boxesStep, hiddenIn, seenGroups, seenIn, useClosedLook } from 
 import { colorOf, dropGroup, iconGroup, moveGroups, renamingGroup, selectedGroup, updateGroup, useGroups } from "./groups";
 import { groupMenu } from "./groups-actions";
 import { isNoteId } from "./notes";
-import { Dots, evenFill, Folder, FoldButton, Tiles, useMembers, type Member } from "./GroupFolder";
+import { Dots, evenFill, Folder, Tiles, useMembers, type Member } from "./GroupFolder";
 
 /** What a finished group drag moved, for saving and one undo step. */
 export interface GroupMove {
@@ -309,8 +309,7 @@ function GroupBox({ g, envId, store, onMoved, onPick, onReveal, opening }: Layer
         const under = document.elementFromPoint(e.clientX, e.clientY);
         if (under?.closest(".k-group-icon, .k-group-title-input")) return;
         if (under?.closest(".k-group-head")) renamingGroup.set(g.id);
-        else if (folded) void runAction("group.fold", { subject: { group: g.id } });
-        else if (edgesAt(store.toWorld(e.clientX, e.clientY), rectOf(mv), grab())) void runAction("group.fit", { subject: { group: g.id } });
+        else if (!folded && edgesAt(store.toWorld(e.clientX, e.clientY), rectOf(mv), grab())) void runAction("group.fit", { subject: { group: g.id } });
       }}
       onContextMenu={(e) => {
         e.stopPropagation();
@@ -318,7 +317,7 @@ function GroupBox({ g, envId, store, onMoved, onPick, onReveal, opening }: Layer
         onPick();
         openContextMenu(e, groupMenu(envId, g.id));
       }}
-      // By keyboard a group is a place like a card: Enter closes and opens it, F2 renames it, the menu key has the rest.
+      // By keyboard a group is a place like a card: F2 renames it, the menu key has the rest.
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       aria-roledescription="group"
@@ -331,9 +330,8 @@ function GroupBox({ g, envId, store, onMoved, onPick, onReveal, opening }: Layer
       }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
-        if (e.key === "Enter") void runAction("group.fold", { subject: { group: g.id } });
-        else if (e.key === "F2") renamingGroup.set(g.id);
-        else return;
+        if (e.key !== "F2") return;
+        renamingGroup.set(g.id);
         e.preventDefault();
         e.stopPropagation();
       }}
@@ -368,7 +366,6 @@ function GroupBox({ g, envId, store, onMoved, onPick, onReveal, opening }: Layer
           </span>
         )}
         {!folded && <Dots members={members} joining={target} />}
-        <FoldButton folded={folded} title={g.title} onFold={() => void runAction("group.fold", { subject: { group: g.id } })} />
       </div>
       {empty && (
         <span className="k-group-hint" aria-hidden>

@@ -3,7 +3,7 @@
 // Its corners follow from the cards' own, read from CSS (.k-group), so they follow the roundness setting
 // and can't drift from the cards (FOLDER in groups-geom.ts holds the measures).
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, StickyNote } from "lucide-react";
+import { StickyNote } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { motion, type MotionValue } from "motion/react";
 import { envQuery } from "@/api/queries";
@@ -174,14 +174,5 @@ export function Folder({ store, w, h, pad, strip, folded }: FolderProps) {
     <svg className="k-folder" aria-hidden>
       <path ref={path} />
     </svg>
-  );
-}
-
-/** Opens and closes the folder. */
-export function FoldButton({ folded, title, onFold, children }: { folded: boolean; title: string; onFold(): void; children?: ReactNode }) {
-  return (
-    <button type="button" className="k-group-fold" data-folded={folded || undefined} aria-expanded={!folded} aria-label={`${folded ? "Open" : "Close"} group ${title}`} onClick={onFold}>
-      {children ?? <ChevronDown size={14} strokeWidth={2.2} aria-hidden />}
-    </button>
   );
 }

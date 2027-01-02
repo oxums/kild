@@ -63,7 +63,7 @@ Markdown sticky notes (D61): **N** or the canvas menu adds one where you right-c
 
 ### Groups
 
-A group (D152) is a folder in its colour behind its cards: a tab with the name, one dot per service in its state, and the arrow that closes it; below it the body. There are no lines. Every state is a stronger fill, and the opacity is worked out per colour (OKLab distance from the canvas, `evenFill`), so orange and violet look equally strong.
+A group (D152) is a folder in its colour behind its cards: a tab with the name and one dot per service in its state; below it the body. There are no lines. Every state is a stronger fill, and the opacity is worked out per colour (OKLab distance from the canvas, `evenFill`), so orange and violet look equally strong.
 
 `ui.canvas.group.padding` (12) is kept on every side, below the tab too. The corners follow from the cards: the tab has a card's own radius (16), the body that radius plus the padding (28), so both curves run in parallel; the bend from tab to body is 10, with a straight piece between the two. Measures live in one place, `FOLDER` in `groups-geom.ts`, and follow the roundness setting. Edges snap so that the cards in a group stand on the same grid as the cards beside it.
 
@@ -78,7 +78,7 @@ The frame closes in by itself: an edge that is too tight moves out, unless a car
 | Zoomed out | the tab keeps its size on the screen up to `title_grow` times, as long as it has room on the folder; its corners stay and its straight side grows |
 | Closed | a small folder with a tile per service and its state; the cards fly in |
 
-**Closed groups.** The arrow, Enter on the focused group, ⇧F, a double-click on a closed one, or the menu. Closing is stored for everybody and is one undo step, like every step here. A closed group names what it holds, because by place it would take in whatever is put down where its cards were. It stays where it is and carries its hidden cards when it is moved; a card dropped on it goes in at a free place. Connections of hidden services end at the folder. Opening gives the cards their places back and moves aside what stands there by now; a card that only reaches over the edge stays. Opening an environment never shows cards that then vanish: the canvas waits for the groups.
+**Closed groups.** Only Close and Open in the group's menu do it (the owner, 2027-01-02: no arrow, no key). Closing is stored for everybody and is one undo step, like every step here. A closed group names what it holds, because by place it would take in whatever is put down where its cards were. It stays where it is and carries its hidden cards when it is moved; a card dropped on it goes in at a free place. Connections of hidden services end at the folder. Opening gives the cards their places back and moves aside what stands there by now; a card that only reaches over the edge stays. Opening an environment never shows cards that then vanish: the canvas waits for the groups.
 
 The menu starts with what is used most: Close or Open, Deploy all, Stop all (asks first). Deploy all applies the staged changes of these services and their volumes only, then redeploys the rest; when that fails, or the answer to a delete in it is no, nothing is deployed. On the minimap a group is a patch in its colour, in the export the same folder; a closed one shows the names of what is in it.
 

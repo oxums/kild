@@ -28,6 +28,5 @@ var (
 	UIGroupHandle     = NewInt("ui.canvas.group.handle_size", 10, ui(Desc("Group resize edge", "How far from a group's edge, on screen, a drag resizes it."), Range(4, 32), UnitOf("px"), IsAdvanced())...)
 	UIGroupDragBody   = NewBool("ui.canvas.group.drag_body", true, ui(Desc("Drag groups by their body", "A drag anywhere in a group moves it with its cards. Off: only the header moves it, and dragging inside the box pans or selects like the empty canvas."))...)
 	UIGroupKeyGroup   = NewString("ui.canvas.keys.group", "mod+g", ui(Desc("Group selection shortcut", "Puts the selected cards in a new group fitted around them. Empty turns it off."), IsAdvanced())...)
-	UIGroupKeyFold    = NewString("ui.canvas.keys.fold_group", "shift+f", ui(Desc("Close or open group shortcut", "Makes the selected group a small folder, and back. Empty turns it off."), IsAdvanced())...)
 	UIGroupKeyUngroup = NewString("ui.canvas.keys.ungroup", "mod+shift+g", ui(Desc("Ungroup shortcut", "Removes the selected group's box and selects its cards. Empty turns it off."), IsAdvanced())...)
 )

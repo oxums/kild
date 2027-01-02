@@ -146,14 +146,7 @@ function Wire({ store, spec, fresh, leaving, hidden, onGone }: { store: CanvasSt
           hoverMove(p.x, p.y);
         }}
         onPointerLeave={hoverEnd}
-        onPointerDown={(e) => {
-          hoverEnd();
-          // Wires lie over the groups: the arrow on a tab under one still works.
-          const fold = e.button === 0 && document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList.contains("k-group-fold"));
-          if (!fold) return;
-          e.stopPropagation();
-          (fold as HTMLElement).click();
-        }}
+        onPointerDown={hoverEnd}
         onContextMenu={(e) => {
           e.stopPropagation();
           openContextMenu(e, wireMenu(source, target, latest.current));

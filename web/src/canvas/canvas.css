@@ -470,33 +470,6 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.k-group-fold {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 0 -4px; /* the arrow in it is smaller than what can be pressed */
-  border-radius: 6px;
-  color: inherit;
-  opacity: 0.6;
-  transition:
-    opacity calc(140ms * var(--k-dur, 1)) var(--ease-out),
-    scale calc(140ms * var(--k-dur, 1)) var(--ease-out);
-}
-.k-group-fold svg {
-  transition: rotate calc(260ms * var(--k-dur, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-.k-group-fold[data-folded] svg {
-  rotate: -90deg;
-}
-.k-group-fold:hover,
-.k-group-fold:focus-visible {
-  opacity: 1;
-}
-.k-group-fold:active {
-  scale: 0.88;
-}
 /* Closed: a small card per service, with the cards' room around them. */
 .k-group-tiles {
   position: absolute;
@@ -524,8 +497,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .k-folder,
-  .k-group-head,
-  .k-group-fold svg {
+  .k-group-head {
     transition-duration: 0s;
   }
   .k-group-dots i[data-joining] {

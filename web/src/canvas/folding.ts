@@ -77,7 +77,7 @@ export function closedSize(g: Pick<Group, "title" | "icon" | "members">, look: C
   const along = (k: number) => k * look.tile + (k - 1) * FOLDER.tileGap + 2 * look.pad;
   const card = 16 * look.radius; // --radius-lg
   const c = corners(card, card * FOLDER.tile, look.pad, look.header);
-  const tab = 2 * FOLDER.inset + (g.icon?.kind ? 15 + FOLDER.gap : 0) + nameWidth(g.title) + FOLDER.gap + 10 + c.body + c.bend;
+  const tab = 2 * FOLDER.inset + (g.icon?.kind ? 15 + FOLDER.gap : 0) + nameWidth(g.title) + c.body + c.bend;
   return { w: Math.ceil(Math.max(along(Math.min(n, look.columns)), Math.min(tab, along(Math.max(4, look.columns))))), h: look.header + along(Math.ceil(n / look.columns)) };
 }
 

@@ -169,7 +169,6 @@ export interface SettingValues {
   "ui.canvas.keys.focus_left": string;
   "ui.canvas.keys.focus_right": string;
   "ui.canvas.keys.focus_up": string;
-  "ui.canvas.keys.fold_group": string;
   "ui.canvas.keys.group": string;
   "ui.canvas.keys.ungroup": string;
   "ui.canvas.layout.gap_x": number;
@@ -2678,7 +2677,6 @@ export const settingDefs: readonly SettingDef[] = [
   {"key": "ui.canvas.minimap.group_opacity", "kind": "float", "default": 0.35, "title": "Groups on the minimap", "description": "How strong their colour is there. 0 hides them.", "group": "ui.canvas", "scopes": ["user"], "min": 0, "max": 1, "step": 0.05, "client": true, "advanced": true},
   {"key": "ui.canvas.group.tile_columns", "kind": "int", "default": 4, "title": "Services in a row of a closed group", "description": "", "group": "ui.canvas", "scopes": ["user"], "min": 1, "max": 12, "client": true, "advanced": true},
   {"key": "ui.canvas.group.title_grow", "kind": "float", "default": 2, "title": "Group names when zoomed out", "description": "A group's tab keeps its size on screen until it is this many times as large as the folder would have it.", "group": "ui.canvas", "scopes": ["user"], "min": 1, "max": 6, "step": 0.25, "unit": "×", "client": true, "advanced": true},
-  {"key": "ui.canvas.keys.fold_group", "kind": "string", "default": "shift+f", "title": "Close or open group shortcut", "description": "Makes the selected group a small folder, and back. Empty turns it off.", "group": "ui.canvas", "scopes": ["user"], "client": true, "advanced": true},
   {"key": "ui.canvas.group.tile_size", "kind": "int", "default": 44, "title": "Size of a service in a closed group", "description": "", "group": "ui.canvas", "scopes": ["user"], "min": 28, "max": 96, "client": true, "advanced": true},
   {
     "key": "ui.canvas.group.colors",

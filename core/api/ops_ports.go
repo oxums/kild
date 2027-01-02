@@ -572,8 +572,12 @@ func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *doma
 	ups := st.Upstreams()
 	switch {
 	case kind == "udp":
+		how := "Connect a real client: the port's counters and last reply show whether the app answers."
+		if st.State == deploy.PortClosed {
+			how = "Connect a real client through one of its HTTP addresses: the address's traffic shows whether the app answers."
+		}
 		out.Checks = append(out.Checks, PortCheck{Name: "The app answers", Result: "skipped",
-			Detail: "UDP has no handshake, so Kild can't tell whether the app listens without speaking its protocol. Connect a real client: the port's counters and last reply show whether the app answers."})
+			Detail: "UDP has no handshake, so Kild can't tell whether the app listens without speaking its protocol. " + how})
 	case len(ups) == 0:
 		out.Checks = append(out.Checks, PortCheck{Name: "The app answers", Result: "failed", Detail: "No running replica behind the port."})
 	default:

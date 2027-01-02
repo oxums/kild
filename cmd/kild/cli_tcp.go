@@ -218,7 +218,7 @@ func (s *scope) portAsSaved(e apiEnv, r treeRes, port cliPort, closed bool, done
 	return printEdit(done, res, "kild service apply", "kild logs")
 }
 
-// pickPort takes the only port, or the one named by num (0: none) and udp, or
+// pickPort takes the only port, the only TCP one, or the one named by num (0: none) and udp, or
 // says which there are. again is the command to say it to.
 func pickPort(name string, ports []cliPort, num int, udp bool, again string) (cliPort, error) {
 	var fit []cliPort
@@ -229,8 +229,9 @@ func pickPort(name string, ports []cliPort, num int, udp bool, again string) (cl
 			fit = append(fit, p)
 		}
 	}
-	if num != 0 && len(fit) > 1 { // TCP and UDP under one number
-		fit = slices.DeleteFunc(fit, func(p cliPort) bool { return p.Kind == "udp" })
+	// The only TCP port needs no name, as before UDP ports had addresses; --udp asks for the other.
+	if tcp := slices.DeleteFunc(slices.Clone(fit), func(p cliPort) bool { return p.Kind == "udp" }); len(tcp) == 1 {
+		fit = tcp
 	}
 	switch {
 	case len(fit) == 1:
@@ -254,8 +255,8 @@ func pickPort(name string, ports []cliPort, num int, udp bool, again string) (cl
 }
 
 func portFlags(f *pflag.FlagSet, num *int, udp *bool) {
-	f.IntVar(num, "port", 0, "the public port (default: the service's only one)")
-	f.BoolVar(udp, "udp", false, "a UDP port; needed when a TCP port has the same number")
+	f.IntVar(num, "port", 0, "the public port (default: the only one, or the only TCP one)")
+	f.BoolVar(udp, "udp", false, "a UDP port; needed when the service has a TCP port too")
 }
 
 // tooOldForUDP says what a Kild from before UDP means by not knowing the field.

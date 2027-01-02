@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::{Barrier, Notify, mpsc};
 use tokio_rustls::rustls;
 use tokio_tungstenite::WebSocketStream;
@@ -71,8 +71,9 @@ impl Req {
 
     async fn upgrade(mut self) -> Ws {
         let accept = derive_accept_key(self.header("sec-websocket-key").unwrap().as_bytes());
+        let protocol = self.header("sec-websocket-protocol").unwrap();
         let head = format!(
-            "HTTP/1.1 101 X\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: kild-tcp.v1\r\n\r\n"
+            "HTTP/1.1 101 X\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: {protocol}\r\n\r\n"
         );
         self.s.write_all(head.as_bytes()).await.unwrap();
         WebSocketStream::from_raw_socket(self.s, Role::Server, None).await
@@ -649,6 +650,273 @@ async fn a_port_in_use() {
     let State::Failed(f) = s.state else { unreachable!() };
     assert!(f.what.contains(&local.port().to_string()) && f.fix.contains("--port "), "{f}");
     assert_eq!(s.local, None);
+}
+
+// ---- UDP ----
+
+const VOICE: &str = r#"{"protocol":"kild-udp.v1","id":"pg-1","name":"voice","port":9987,"signIn":false}"#;
+
+/// A UDP port's address: `ws` plays every upgrade.
+async fn voice<F: Future<Output = ()> + Send + 'static>(ws: impl Fn(Req) -> F + Send + Sync + 'static) -> SocketAddr {
+    server(move |r| if r.header("upgrade").is_some() { Box::pin(ws(r)) } else { Box::pin(r.answer(200, VOICE)) }).await
+}
+
+/// Sends datagrams back until the client is gone, and returns its goodbye.
+async fn back(ws: &mut Ws) -> Option<Message> {
+    loop {
+        match next(ws).await {
+            Some(m @ Message::Binary(_)) => _ = ws.send(m).await,
+            m => return m,
+        }
+    }
+}
+
+fn start_udp(at: SocketAddr, port: u16, settings: Settings) -> Tunnel {
+    Tunnel::start(
+        &tokio::runtime::Handle::current(),
+        Options { address: address(at), port, udp: true, bind: localhost(), ca: None, settings, token: token(None) },
+    )
+}
+
+async fn open_udp(at: SocketAddr, settings: Settings) -> (Tunnel, SocketAddr) {
+    let t = start_udp(at, 0, settings);
+    let s = until(&t, |s| s.state == State::Listening && s.service.is_some()).await;
+    (t, s.local.unwrap())
+}
+
+/// A program's socket.
+async fn program(local: SocketAddr) -> UdpSocket {
+    let s = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let _ = socket2::SockRef::from(&s).set_recv_buffer_size(1 << 20);
+    let _ = socket2::SockRef::from(&s).set_send_buffer_size(1 << 18); // macOS sends nothing longer than this
+    s.connect(local).await.unwrap();
+    s
+}
+
+async fn hear(p: &UdpSocket) -> Vec<u8> {
+    let mut b = vec![0; 65_536];
+    let n = tokio::time::timeout(Duration::from_secs(20), p.recv(&mut b)).await.expect("no answer").unwrap();
+    b.truncate(n);
+    b
+}
+
+async fn ask(p: &UdpSocket, m: &[u8]) -> Vec<u8> {
+    p.send(m).await.unwrap();
+    hear(p).await
+}
+
+#[tokio::test]
+async fn each_program_gets_its_own_datagrams_whole() {
+    let at = voice(|r| async { _ = back(&mut r.upgrade().await).await }).await;
+    let (t, local) = open_udp(at, quick()).await;
+    let programs = [(program(local).await, 1u8), (program(local).await, 2)];
+    // All at once: nothing may be joined, or reach the other one.
+    const SIZES: [usize; 6] = [0, 1, 1200, 0, 9300, 3];
+    for n in SIZES {
+        for (p, tag) in &programs {
+            p.send(&vec![*tag; n]).await.unwrap();
+        }
+    }
+    for (p, tag) in &programs {
+        for n in SIZES {
+            assert!(hear(p).await == vec![*tag; n], "program {tag}, {n} bytes");
+        }
+        let most = vec![*tag; 65_507];
+        assert!(ask(p, &most).await == most, "program {tag}, the longest");
+    }
+    assert_eq!((t.status().open, t.dropped()), (2, 0));
+}
+
+#[tokio::test]
+async fn a_program_does_not_notice_that_its_connection_ended() {
+    let n = AtomicUsize::new(0);
+    let at = voice(move |r| {
+        let n = n.fetch_add(1, SeqCst);
+        async move {
+            let mut ws = r.upgrade().await;
+            if n < 3 {
+                let m = next(&mut ws).await.unwrap();
+                ws.send(m).await.unwrap();
+            }
+            match n {
+                0 => return, // cut off
+                1 => ws.send(close(1012, "The service moved.")).await.unwrap(),
+                2 => ws.send(close(4004, "Idle.")).await.unwrap(),
+                _ => {}
+            }
+            back(&mut ws).await;
+        }
+    })
+    .await;
+    let (t, local) = open_udp(at, quick()).await;
+    let p = program(local).await;
+    for i in 0..4u8 {
+        // One sent just before the end is lost, as UDP's may be: programs ask again.
+        let heard = async { while hear(&p).await != [i] {} };
+        let asking = async {
+            loop {
+                p.send(&[i]).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        tokio::select! { () = heard => {}, () = asking => {} }
+    }
+    let s = t.status();
+    assert!(s.state == State::Listening && s.note.is_none(), "{:?} {:?}", s.state, s.note);
+}
+
+#[tokio::test]
+async fn the_one_question_waits_for_the_connection() {
+    let at = voice(|r| async {
+        tokio::time::sleep(Duration::from_secs(1)).await; // far longer than a datagram may wait for the line
+        back(&mut r.upgrade().await).await;
+    })
+    .await;
+    let (t, local) = open_udp(at, quick()).await;
+    assert_eq!(ask(&program(local).await, b"question").await, b"question");
+    assert_eq!(t.dropped(), 0);
+}
+
+/// Windows reports an answer that found nobody at the next read of the port.
+#[tokio::test]
+async fn a_program_that_left_stops_nothing() {
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let at = voice(move |r| {
+        let tell = tell.clone();
+        async move {
+            let mut ws = r.upgrade().await;
+            let m = next(&mut ws).await.unwrap();
+            if m == data(b"bye") {
+                for _ in 0..3 {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    ws.send(m.clone()).await.unwrap();
+                }
+                tell.send(()).unwrap();
+            } else {
+                ws.send(m).await.unwrap();
+            }
+            back(&mut ws).await;
+        }
+    })
+    .await;
+    let (_t, local) = open_udp(at, quick()).await;
+    let gone = program(local).await;
+    gone.send(b"bye").await.unwrap();
+    drop(gone);
+    told.recv().await.unwrap();
+    assert_eq!(ask(&program(local).await, b"still there?").await, b"still there?");
+}
+
+#[tokio::test]
+async fn the_quietest_program_makes_room() {
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let at = voice(move |r| {
+        let tell = tell.clone();
+        async move { _ = tell.send(back(&mut r.upgrade().await).await) }
+    })
+    .await;
+    let (t, local) = open_udp(at, Settings { max_connections: 1, udp_idle: 10, ..quick() }).await;
+    let (first, second) = (program(local).await, program(local).await);
+    assert_eq!(ask(&first, b"a").await, b"a");
+    second.send(b"too early").await.unwrap();
+    let s = until(&t, |s| s.note.is_some()).await;
+    assert!(s.note.unwrap().fix.contains("max_connections") && s.state == State::Listening);
+    assert_eq!((ask(&first, b"b").await.as_slice(), t.dropped()), (&b"b"[..], 1), "one that is used was not touched");
+    tokio::time::sleep(Duration::from_millis(1100)).await; // a tenth of udp_idle
+    assert_eq!(ask(&second, b"c").await, b"c");
+    assert!(matches!(told.recv().await.unwrap(), Some(Message::Close(Some(f))) if u16::from(f.code) == 1000));
+}
+
+#[tokio::test]
+async fn a_udp_port_that_was_saved_as_tcp() {
+    let at = voice(|r| async { _ = back(&mut r.upgrade().await).await }).await;
+    let t = start(address(at), 0, quick(), token(None));
+    let s = until(&t, |s| s.udp && s.state == State::Listening).await;
+    assert_eq!(ask(&program(s.local.unwrap()).await, b"hello").await, b"hello");
+}
+
+#[tokio::test]
+async fn an_older_kild_and_a_udp_address() {
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let at = public(move |r| {
+        tell.send(()).unwrap();
+        r.answer(426, r#"{"title":"Another protocol is needed","detail":"This address speaks kild-tcp.v1. Update kild-tcp.","code":"upgrade_required"}"#)
+    })
+    .await;
+    let t = start_udp(at, 0, quick());
+    let older = |s: &Status| matches!(&s.state, State::Down(f) if f.fix.contains("update Kild"));
+    let local = until(&t, older).await.local.unwrap();
+    program(local).await.send(b"anybody?").await.unwrap();
+    told.recv().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(older(&t.status()), "what a refused datagram says hides it: {:?}", t.status().state);
+}
+
+#[tokio::test]
+async fn datagrams_do_not_wake_the_service() {
+    let state = Arc::new(Mutex::new("asleep"));
+    let now = state.clone();
+    let at = server(move |r| {
+        let doc = VOICE.replace('}', &format!(r#","state":"{}","title":"Asleep","detail":"Open its domain."}}"#, now.lock().unwrap()));
+        Box::pin(async move { r.answer(200, &doc).await })
+    })
+    .await;
+    let t = start_udp(at, 0, quick());
+    until(&t, |s| down(s, Service::Asleep)).await;
+    *state.lock().unwrap() = "running";
+    t.recheck();
+    until(&t, |s| s.state == State::Listening).await;
+}
+
+#[tokio::test]
+async fn a_stuck_line_drops_the_oldest_and_counts_them() {
+    const N: u32 = 1000;
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let moves = Arc::new(Notify::new());
+    let gate = moves.clone();
+    let at = voice(move |r| {
+        let (tell, gate) = (tell.clone(), gate.clone());
+        async move {
+            let mut ws = r.upgrade().await;
+            let hi = next(&mut ws).await.unwrap(); // and the first ping, so the client knows from here on what is on its way
+            ws.send(hi).await.unwrap();
+            gate.notified().await;
+            while let Some(Message::Binary(m)) = next(&mut ws).await {
+                tell.send(u32::from_be_bytes(m[1..5].try_into().unwrap())).unwrap();
+            }
+        }
+    })
+    .await;
+    // Only the queue's size drops here, and the line counts as alive.
+    let (t, local) = open_udp(at, Settings { udp_queue: 64 << 10, udp_max_delay_ms: 60_000, connect_timeout: 30, ..quick() }).await;
+    let p = program(local).await;
+    assert_eq!(ask(&p, b"hi").await, b"hi");
+    for i in 0..N {
+        p.send(&[&i.to_be_bytes()[..], &[0; 996]].concat()).await.unwrap();
+        if i % 16 == 15 {
+            tokio::time::sleep(Duration::from_millis(1)).await; // the system's buffer is not what is looked at
+        }
+    }
+    moves.notify_one();
+    let mut got = vec![];
+    while got.last() != Some(&(N - 1)) {
+        got.push(tokio::time::timeout(Duration::from_secs(10), told.recv()).await.expect("the newest never came").unwrap());
+    }
+    assert!(got.is_sorted_by(|a, b| a < b), "out of order");
+    let (got, dropped) = (got.len() as u64, t.dropped());
+    let all = got + dropped;
+    assert!(dropped > 100 && all <= u64::from(N) && all > u64::from(N) * 9 / 10, "sent {N}, arrived {got}, counted as dropped {dropped}");
+}
+
+#[tokio::test]
+async fn stopping_frees_a_udp_port() {
+    let at = voice(|r| async { _ = back(&mut r.upgrade().await).await }).await;
+    let (t, local) = open_udp(at, quick()).await;
+    ask(&program(local).await, b"x").await;
+    let taken = until(&start_udp(at, local.port(), quick()), |s| matches!(s.state, State::Failed(_))).await;
+    assert!(matches!(taken.state, State::Failed(f) if f.what.contains(&local.port().to_string())));
+    t.stop().await;
+    until(&start_udp(at, local.port(), quick()), |s| s.state == State::Listening).await;
 }
 
 // ---- signing in ----

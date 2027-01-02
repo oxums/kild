@@ -484,11 +484,7 @@ impl Shared {
             // A token that can't be read is said by known; the address answers without one.
             match net.info((self.token)().ok().flatten().as_ref()).await {
                 Ok(i) if i.udp && !udp => return,
-                Ok(i) if !i.udp && udp => self.fault(Fault::new(
-                    "This Kild is older than the address",
-                    "The address carries UDP, and the Kild that runs there now carries only TCP.",
-                    "Ask its owner to update Kild.",
-                )),
+                Ok(i) if !i.udp && udp => self.fault(wire::older()),
                 Ok(i) => {
                     tells = i.up != Up::Unknown;
                     self.known(&i, waited);
@@ -541,7 +537,7 @@ impl Shared {
     fn fault(&self, f: Fault) {
         self.status.send_if_modified(|s| {
             let next = match f.kind {
-                Kind::Once => {
+                Kind::Once | Kind::Full => {
                     let changed = s.note.as_ref() != Some(&f);
                     s.note = Some(f);
                     return changed;
@@ -620,7 +616,7 @@ impl Shared {
             };
             let time = Instant::now() + wait < end;
             let again = time && matches!(f.kind, Kind::Retry | Kind::Target);
-            let room = time && f.kind == Kind::Once && spare();
+            let room = time && f.kind == Kind::Full && spare();
             if !room {
                 self.fault(self.explain(f, machine));
             }

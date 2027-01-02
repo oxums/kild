@@ -69,6 +69,8 @@ pub enum Kind {
     Target,
     /// It concerns one connection only; the next one may be fine.
     Once,
+    /// The same, and ending another connection makes room for it (UDP).
+    Full,
     /// The service wants a sign-in.
     SignIn,
     /// The address was switched off, revoked, or never was.

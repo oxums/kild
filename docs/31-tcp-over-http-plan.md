@@ -101,7 +101,7 @@ Anything else (a text message, an empty one, another type) closes with 1002. Bot
 
 The reason is a sentence for people, at most 123 bytes.
 
-**Refusals before the upgrade** are `application/problem+json` with `title`, `status`, `detail` and `code`: 401 `sign_in_required`, 403 `access_denied` or `browser`, 404 `not_found`, 410 `address_disabled`, 426 `upgrade_required`, 429 `too_many_connections` (Retry-After), 503 `target_down` or `unavailable` (the policy or the record could not be read; Retry-After). A router's own rule or a proxy may answer with any other body: go by the status. Any other answer to an upgrade (a 200, a 400) means something on the way removed the `Upgrade` header.
+**Refusals before the upgrade** are `application/problem+json` with `title`, `status`, `detail` and `code`: 401 `sign_in_required`, 403 `access_denied` or `browser`, 404 `not_found`, 410 `address_disabled`, 426 `upgrade_required`, 429 `too_many_connections` (Retry-After) or `address_full` (UDP: every connection the address may have is open; end a quiet one and try again), 503 `target_down` or `unavailable` (the policy or the record could not be read; Retry-After). A router's own rule or a proxy may answer with any other body: go by the status. Any other answer to an upgrade (a 200, a 400) means something on the way removed the `Upgrade` header.
 
 **Signing in** is the device grant (RFC 8628), form-encoded, at the info document's paths:
 
@@ -115,14 +115,14 @@ The token works for this service's addresses only, and as long as the browser's 
 
 Asked for by the owner on 2027-01-02: "add udp support to kild-tcp". A UDP port gets the same address, info document, sign-in, close codes and refusals. `core/tcphttp/udp.go` and `tools/kild-tcp/src/udp.rs` are the two sides.
 
-**What is different on the wire.** The info document says `"protocol":"kild-udp.v1"`, and so does `Sec-WebSocket-Protocol`. One WebSocket carries the datagrams of one socket of a local program. A message is `0x00` and one whole datagram of 0 to 65,527 bytes; there is no end marker, and anything else closes with 1002. 1012 also means "the service moved": connect again. 1000 and 4004 mean that the flow is over, and the next datagram opens another one. `state` can be `asleep` with a `title`: nothing wakes the service.
+**What is different on the wire.** The info document says `"protocol":"kild-udp.v1"`, and so does `Sec-WebSocket-Protocol`. One WebSocket carries the datagrams of one socket of a local program. A message is `0x00` and one whole datagram of 0 to 65,527 bytes; there is no end marker. A longer message closes with 1009, anything else with 1002. 1012 also means "the service moved": connect again. 1000 and 4004 mean that the flow is over, and the next datagram opens another one. `state` can be `asleep` with a `title`: nothing wakes the service.
 
 **Why a WebSocket, and why one per socket.** RFC 9298 (CONNECT-UDP) is the standard, but its datagrams need HTTP/3 to be unreliable: over HTTP/1.1 and HTTP/2 they go over the reliable stream all the same ([RFC 9297 §3](https://www.rfc-editor.org/rfc/rfc9297#section-3)), and neither Cloudflare Tunnel nor Caddy passes CONNECT-UDP on. What is taken from it: a stream per client socket, so the two sides need no table of addresses and an answer can't reach the wrong program; payloads of 0 to 65,527 bytes; and that buffers have to be limited, because one reliable stream inside another multiplies delay ([§5, §6](https://www.rfc-editor.org/rfc/rfc9298#section-5)). Several programs in one WebSocket (chisel does that) would make one slow program delay all.
 
 **Fresh before complete.** In what people report about wstunnel and chisel, UDP over a stream fails in two ways: seconds of delay that never go away after one bad moment, and connections that leak or end with the first error. So:
 
 - Each side keeps datagrams in a queue bounded by bytes (`tcp_http.udp_queue`) and by age (`tcp_http.udp_max_delay`). The oldest go first, and are counted.
-- A queue alone is not enough: the buffers of systems and proxies on the way hold megabytes that nobody can take back. So a sender hands over only what the line carries in time. It has one WebSocket ping under way at most; the pong proves that everything before it arrived. Bytes not proven are limited to a window that shrinks when a round trip takes longer than the shortest one plus half the allowed delay, and doubles when it was what held datagrams back. Before the first pong nothing is held back.
+- A queue alone is not enough: the buffers of systems and proxies on the way hold megabytes that nobody can take back. So a sender hands over only what the line carries in time. It has one WebSocket ping under way at most; the pong proves that everything before it arrived. Bytes not proven are limited to a window that shrinks when a round trip takes longer than the shortest one plus half the allowed delay, and doubles when it was what held datagrams back. When even 16 KiB take longer than that, the line itself has become longer, and its round trip is the new shortest one. Before the first pong nothing is held back.
 - Every sender counts only what it dropped itself: Kild on the way to people (shown at the address), kild-tcp on the way to the service (shown in the terminal and the window).
 
 **The local port.** One socket for all programs on 127.0.0.1 and one on ::1; a flow for each source address, answered through the socket it used. A flow ends after `udp_idle` (5 minutes, [RFC 4787 REQ-5](https://www.rfc-editor.org/rfc/rfc4787#section-4.3)). At `max_connections` the one that was quiet the longest makes room, if it was so for a tenth of that time. When its connection breaks, a flow makes another one by itself, and keeps what was sent before the first connection was there. Windows reports an ICMP "port unreachable" at the next receive on a UDP socket (WSAECONNRESET, KB 263823), and neither tokio nor mio switches that off: the loop goes on. Sockets ask for larger buffers, without which macOS sends no datagram over 9,216 bytes.
@@ -135,11 +135,23 @@ Asked for by the owner on 2027-01-02: "add udp support to kild-tcp". A UDP port 
 
 **Closing a UDP port.** `closed: true` works for UDP ports too now. Before, it was refused because only TCP ports had addresses.
 
-**Known limits.** Each socket costs a handshake, so a program that opens a new one for every question (most DNS clients) pays a few round trips each time. With several replicas a new connection may reach another one. Kubernetes carries no UDP. Delay under loss stays that of TCP.
+**Known limits.** Each socket costs a handshake, so a program that opens a new one for every question (most DNS clients) pays a few round trips each time. With several replicas a new connection may reach another one. Kubernetes carries no UDP. Delay under loss stays that of TCP. What the service sends keeps a flow alive too, so one whose program is gone ends only when the service stops sending.
 
 | Case | Test |
 |---|---|
-UDPTESTS
+| Empty and largest datagrams, many at once, one too long for IPv4; messages that are none | `TestDatagramsStayWhole`, `TestProtocolFixtures`; `each_program_gets_its_own_datagrams_whole`, `fixtures` (wire.rs) |
+| The app restarts on its port; the service moves, or is stopped for its sleep | `TestDatagramsFollowTheService`; `a_program_does_not_notice_that_its_connection_ended`, `datagrams_do_not_wake_the_service` |
+| A TCP and a UDP port of one number, in an address, in a record from before UDP, and when one of them is closed | `TestTCPAndUDPPortOfOneNumber`, `TestClosingAPortKeepsTheOtherOfItsNumber` (core/deploy) |
+| A kild-tcp or a Kild from before UDP; a UDP address that was saved as a TCP one | `TestTCPAndUDPPortOfOneNumber`; `an_older_kild_and_a_udp_address`, `a_udp_port_that_was_saved_as_tcp` |
+| A line that takes less than is sent: the newest arrive, in order, and the dropped ones are counted once | `TestASlowClientGetsTheNewest`; `a_stuck_line_drops_the_oldest_and_counts_them` |
+| A line that is stuck for seconds and comes back | `TestALongWriteLosesNoPing` |
+| More sockets than allowed, also at the same moment; what waits in a connection that makes room | `TestUDPAccess`; `the_quietest_program_makes_room`, `a_flow_that_makes_room_stays_over` (udp.rs) |
+| The policy changes, the address is revoked while its client reads nothing, nothing moves, the port is removed | `TestUDPAccess`, `TestASlowClientGetsTheNewest` |
+| The first datagram, sent before there is a connection | `the_one_question_waits_for_the_connection` |
+| A program that left before its answer came (WSAECONNRESET) | `a_program_that_left_stops_nothing` |
+| Local port in use, and free again on stop | `stopping_frees_a_udp_port` |
+
+Not pinned: how late datagrams get on a real slow line, which was measured by hand, and a home router between kild-tcp and its program.
 
 ## Edge cases and the tests that pin them
 

@@ -95,6 +95,15 @@ pub fn down(s: Service, title: &str, detail: &str) -> Fault {
     Fault::new(or(title, "The service does not answer"), or(detail, "Its page in Kild says why."), "").kind(Kind::Target).service(s)
 }
 
+/// The address carries UDP, and its Kild does not know that.
+pub fn older() -> Fault {
+    Fault::new(
+        "This Kild is older than the address",
+        "The address carries UDP, and the Kild that runs there now carries only TCP.",
+        "Ask its owner to update Kild.",
+    )
+}
+
 /// What a refusal before the upgrade means: Kild's problem documents, or an
 /// answer from a router or proxy in between, which has only its status.
 pub fn refused(status: u16, body: &[u8]) -> Fault {
@@ -117,7 +126,8 @@ pub fn refused(status: u16, body: &[u8]) -> Fault {
         403 => say("Not allowed", "A firewall rule or the service's access policy refused this machine.", "Ask the service's owner."),
         404 => say("No Kild address here", "Nothing answers at this address.", "Check it for typos, or ask for a new one.").kind(Kind::Gone),
         410 => say("This address is switched off", "Its owner switched it off.", "Ask them to switch it on again, or for a new one.").kind(Kind::Gone),
-        429 => say("Too many connections in a short time", "The service's rate limit refused this one.", "Wait a little and connect again.").kind(Kind::Once),
+        429 => say("Too many connections in a short time", "The service's rate limit refused this one.", "Wait a little and connect again.")
+            .kind(if p.code == "address_full" { Kind::Full } else { Kind::Once }),
         500..=599 => say(
             "Kild is not answering",
             &format!("It, or a proxy in front of it, answered {status}."),
@@ -152,6 +162,15 @@ mod tests {
         }
         for m in fx["invalid"].as_array().unwrap() {
             assert_eq!(decode(&hex(&m["hex"])), None, "{}", m["name"]);
+        }
+        let udp = &fx["udp"];
+        assert_eq!(udp["subprotocol"], SUBPROTOCOL_UDP);
+        assert_eq!(udp["maxMessage"], 1 + crate::udp::MAX_DATAGRAM);
+        for m in udp["messages"].as_array().unwrap() {
+            assert_eq!(decode(&hex(&m["hex"])), Some(Frame::Data(&hex(&m["payload"]))), "{}", m["name"]);
+        }
+        for m in udp["invalid"].as_array().unwrap() {
+            assert!(!matches!(decode(&hex(&m["hex"])), Some(Frame::Data(_))), "{}", m["name"]);
         }
         let codes = fx["closeCodes"].as_object().unwrap();
         for (name, code) in [

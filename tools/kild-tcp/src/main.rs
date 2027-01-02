@@ -754,6 +754,17 @@ async fn serve(entries: Vec<(Address, Saved)>, store: Store, settings: &Settings
                     }
                     continue;
                 }
+                if s.udp && !p.entry.udp {
+                    // Saved while Kild could not be reached. That it is not written down costs a moment at the next start, no more.
+                    p.entry.udp = true;
+                    let key = p.entry.address.as_str();
+                    if store.load().is_ok_and(|c| c.addresses.iter().any(|a| a.address == key)) {
+                        let _ = store.update(|c| {
+                            c.addresses.iter_mut().filter(|a| a.address == key).for_each(|a| a.udp = true);
+                            Ok(())
+                        });
+                    }
+                }
                 if tell(p, &s, &mut screen) {
                     waiting.push_back(i);
                 }

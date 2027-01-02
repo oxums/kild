@@ -59,6 +59,8 @@ type fixture struct {
 	srv    *httptest.Server // answers /tcp/<id> as Kild does, everything else as a router's request
 	up     net.Listener
 	l4     *ingressv1.L4Route
+	l4b    *ingressv1.L4Route // another one
+	kind   string             // of the port: tcp or udp
 	used   chan int
 	dns    atomic.Bool // the wildcard resolves
 	member atomic.Bool
@@ -94,7 +96,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := st.CreateProject(ctx, pr); err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t: t, ctx: ctx, st: st, cfg: cfg, pid: pr.ID, used: make(chan int, 64)}
+	f := &fixture{t: t, ctx: ctx, st: st, cfg: cfg, pid: pr.ID, kind: ProtoTCP, used: make(chan int, 64)}
 	f.member.Store(true)
 	e := &domain.Environment{ProjectID: pr.ID, Name: "production"}
 	if err := st.CreateEnvironment(ctx, e, f.doc(nil, publicPort)); err != nil {
@@ -168,7 +170,7 @@ func newFixture(t *testing.T) *fixture {
 }
 
 func (f *fixture) doc(p *access.Policy, port int) *domain.Document {
-	cfg := map[string]any{"domains": []map[string]any{{"kind": "tcp", "port": 5432, "publicPort": port}}}
+	cfg := map[string]any{"domains": []map[string]any{{"kind": f.kind, "port": 5432, "publicPort": port}}}
 	if p != nil {
 		cfg["access"] = p
 	}
@@ -203,6 +205,9 @@ func (f *fixture) sync() map[string]*ingressv1.RouteSnapshot {
 	if f.l4 != nil {
 		tables["n-caddy"].L4Routes = []*ingressv1.L4Route{f.l4}
 	}
+	if f.l4b != nil {
+		tables["n-caddy"].L4Routes = append(tables["n-caddy"].L4Routes, f.l4b)
+	}
 	meta := map[string]deploy.RouteMeta{rid: {ProjectID: f.pid, EnvironmentID: f.env, ResourceID: rid}}
 	f.svc.Routes(f.ctx, tables, meta)
 	f.svc.Synced(f.ctx, tables, meta)
@@ -230,7 +235,7 @@ func (f *fixture) create() *Address {
 func (f *fixture) dial(path string, h http.Header) (*websocket.Conn, *http.Response, error) {
 	ctx, cancel := context.WithTimeout(f.ctx, 10*time.Second)
 	defer cancel()
-	c, res, err := websocket.Dial(ctx, f.srv.URL+path, &websocket.DialOptions{HTTPHeader: h, Subprotocols: []string{Subprotocol}})
+	c, res, err := websocket.Dial(ctx, f.srv.URL+path, &websocket.DialOptions{HTTPHeader: h, Subprotocols: []string{"kild-" + f.kind + ".v1"}})
 	if err == nil {
 		c.SetReadLimit(maxMessage)
 		f.t.Cleanup(func() { _ = c.CloseNow() })
@@ -370,6 +375,12 @@ func TestProtocolFixtures(t *testing.T) {
 		Invalid     []struct{ Name, Hex string }
 		CloseCodes  map[string]int
 		Refusals    map[string]int
+		UDP         struct {
+			Subprotocol string
+			MaxMessage  int
+			Messages    []struct{ Name, Hex, Payload string }
+			Invalid     []struct{ Name, Hex string }
+		}
 	}
 	if err := json.Unmarshal(raw, &fx); err != nil {
 		t.Fatal(err)
@@ -388,6 +399,21 @@ func TestProtocolFixtures(t *testing.T) {
 		b, _ := hex.DecodeString(m.Hex)
 		if _, _, err := decode(b); err == nil {
 			t.Errorf("%s was accepted", m.Name)
+		}
+	}
+	if fx.UDP.Subprotocol != SubprotocolUDP || fx.UDP.MaxMessage != 1+maxDatagram || len(fx.UDP.Messages) == 0 || len(fx.UDP.Invalid) == 0 {
+		t.Errorf("udp: %+v", fx.UDP)
+	}
+	for _, m := range fx.UDP.Messages {
+		b, _ := hex.DecodeString(m.Hex)
+		if typ, p, err := decode(b); err != nil || typ != msgData || hex.EncodeToString(p) != m.Payload {
+			t.Errorf("udp, %s: %x %x %v", m.Name, typ, p, err)
+		}
+	}
+	for _, m := range fx.UDP.Invalid {
+		b, _ := hex.DecodeString(m.Hex)
+		if typ, _, err := decode(b); err == nil && typ == msgData {
+			t.Errorf("udp, %s was accepted", m.Name)
 		}
 	}
 	for name, code := range map[string]websocket.StatusCode{"done": CloseDone, "restarting": CloseRestarting, "access_denied": CloseAccess, "target_down": CloseTarget, "address_disabled": CloseDisabled, "idle_timeout": CloseIdle} {

@@ -55,3 +55,27 @@ func TestClosedPorts(t *testing.T) {
 		}
 	}
 }
+
+// TestClosingAPortKeepsTheOtherOfItsNumber: a TCP and a UDP port may have the
+// same number, and closing one is not closing the other.
+func TestClosingAPortKeepsTheOtherOfItsNumber(t *testing.T) {
+	for shut, open := range map[string]string{"udp": "tcp", "tcp": "udp"} {
+		snap := &Snapshot{Resource: &domain.Resource{Kind: domain.KindService, Spec: json.RawMessage(`{"config":{"domains":[
+			{"kind":"` + shut + `","port":53,"publicPort":23000,"closed":true},{"kind":"` + open + `","port":53,"publicPort":23000}]}}`)}}
+		say := sayPorts(nil, &domain.Deployment{State: domain.DeployActive}, snap)
+		tables := map[string]*ingressv1.RouteSnapshot{"n_caddy": {L4Routes: []*ingressv1.L4Route{
+			{Id: "r:tcp:23000", Protocol: "tcp", Port: 23000, ResourceId: "r"},
+			{Id: "r:udp:23000", Protocol: "udp", Port: 23000, ResourceId: "r"},
+		}}}
+		infos, statuses := closeRoutes(tables, map[string]RouteMeta{"r": {EnvironmentID: "env", closed: say}})
+		if left := tables["n_caddy"].L4Routes; len(left) != 1 || left[0].Protocol != open {
+			t.Errorf("closed %s: %v left", shut, left)
+		}
+		if len(statuses) != 1 {
+			t.Fatalf("closed %s: statuses %v", shut, statuses)
+		}
+		if p := portOf(infos["r:"+shut+":23000"], statuses[0], time.Now(), phaseStarting, time.Time{}); p.State != PortClosed || p.Kind != shut {
+			t.Errorf("closed %s: port %+v", shut, p)
+		}
+	}
+}

@@ -27,7 +27,7 @@ The service needs a public TCP or UDP port first: add one in its **Settings › 
 
 ```sh
 kild tcp postgres --note "Ana's laptop"   # add --port if it has several public ports
-kild tcp voice --port 9987 --udp          # a UDP port, where a TCP port has the same number
+kild tcp voice --port 9987 --udp          # a UDP port, where the service has a TCP port too
 kild tcp list
 kild tcp off postgres-7k2xq9ab            # pause it; `on` brings it back
 kild tcp revoke postgres-7k2xq9ab         # delete it for good
@@ -204,7 +204,7 @@ A connected DNS provider does this for a [custom domain](/guides/dns/) that a TC
 | When | Open connections | What to do |
 |---|---|---|
 | You deploy something else, or a route changes | Stay open behind `n/caddy`, across its reloads | Nothing |
-| Kild restarts or updates | End | Connect again; most database clients do it by themselves |
+| Kild restarts or updates | End | TCP: connect again; most database clients do it by themselves. UDP: nothing, kild-tcp does it |
 | Nothing moves for `tcp_http.idle_timeout` (4 hours; UDP: `tcp_http.udp_idle_timeout`, 5 minutes) | End | TCP: connect again. UDP: nothing, the next datagram opens another one |
 | The address is switched off or revoked | End at once | Ask for a new one |
 | The access policy no longer lets you in, or your account is disabled | End at once | Sign in again |
@@ -217,7 +217,7 @@ The local port stays open meanwhile, and kild-tcp says when the address works ag
 The address, the sign-in and the commands are the same as for TCP. Every program that sends to the local port gets a connection of its own to Kild, and the answers go back to that program.
 
 - **The cost:** HTTPS runs over TCP, so when a packet is lost on the way, everything after it waits for the repeat, and a game or a call stutters where plain UDP would only skip a beat. On a good line you notice little. Where UDP gets through, the port's own address is better for games and voice.
-- **Late datagrams are dropped, not queued.** When the line can't keep up, the newest matter: what waited longer than `tcp_http.udp_max_delay` (200 ms) is left out, as on any busy network. Both sides count it: the popover and `kild tcp list` show what Kild dropped on the way to people, kild-tcp what it dropped on the way to the service.
+- **Late datagrams are dropped, not queued.** When the line can't keep up, the newest matter: what waited longer than `tcp_http.udp_max_delay` (200 ms) is left out, as on any busy network. What is on its way already comes on top: on a line of 1 Mbit/s with four times as much to carry, datagrams took a third of a second on average. Both sides count it: the popover and `kild tcp list` show what Kild dropped on the way to people, kild-tcp what it dropped on the way to the service.
 - **Whole datagrams arrive whole**, up to the largest UDP has (65,507 bytes over IPv4). None is split or joined.
 - **When the connection breaks**, kild-tcp makes a new one by itself. The program on your computer sees a gap. The service sees a new client address afterwards, as after any change of network.
 - **A sleeping service stays asleep**, and kild-tcp says so, unless it is [paused instead of stopped](/guides/sleeping-services/#pause-instead-of-stop). Open one of its domains or TCP ports to wake it, or let it sleep less.
@@ -241,7 +241,7 @@ The address, the sign-in and the commands are the same as for TCP. Every program
 | `tcp_http.max_per_service` | 20 | Addresses one service may have |
 | `tcp_http.max_connections` | 100 | Connections one address carries at once |
 | `tcp_http.idle_timeout` | 4h | When a connection nothing moves on is closed (0: never) |
-| `tcp_http.udp_idle_timeout` | 5m | The same for UDP. Each program's socket is a connection (0: never) |
+| `tcp_http.udp_idle_timeout` | 5m | The same for UDP. Each program's socket is a connection (0: never). kild-tcp ends its side after its own `udp_idle`, also 5 minutes: to keep quiet ones longer, raise both |
 | `tcp_http.udp_max_delay` | 200ms | A UDP datagram that waited longer for the line is dropped |
 | `tcp_http.udp_queue` | 1 MiB | UDP datagrams waiting for the line, per connection. When it is full, the oldest are dropped |
 | `tcp_http.ping_interval` | 25s | How often open connections are pinged, so proxies keep them |

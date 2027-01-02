@@ -356,7 +356,12 @@ impl Net {
         let (mut s, head, rest) = self.exchange(req).await?;
         if head.status != 101 {
             let body = timeout(Settings::secs(self.settings.request_timeout), read_body(&mut s, &head, rest)).await;
-            return Err(wire::refused(head.status, &body.ok().and_then(Result::ok).unwrap_or_default()));
+            let body = body.ok().and_then(Result::ok).unwrap_or_default();
+            // It names the protocol it wants instead. An address never changes from UDP to TCP.
+            if udp && head.status == 426 && body.windows(wire::SUBPROTOCOL.len()).any(|w| w == wire::SUBPROTOCOL.as_bytes()) {
+                return Err(wire::older());
+            }
+            return Err(wire::refused(head.status, &body));
         }
         if head.get("sec-websocket-accept") != Some(&derive_accept_key(key.as_bytes())) || head.get("sec-websocket-protocol") != Some(protocol) {
             return Err(Fault::new(

@@ -3,6 +3,7 @@ package tcphttp
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 // How the service behind an address is, in the info document (Info.State). A
@@ -64,11 +65,15 @@ func (s *Service) state(ctx context.Context, a *Address) string {
 	s.mu.Lock()
 	t := s.targets[a.key()]
 	s.mu.Unlock()
+	silent := func() bool {
+		at := t.refused.Load()
+		return at != 0 && time.Since(time.Unix(0, at)) < refusedOld
+	}
 	switch {
 	case t == nil:
 	case state == StateAsleep && len(live(t.l4)) > 0:
 		return StateRunning // paused in memory: a datagram reaches it, and it goes on
-	case state == StateRunning && t.refused.Load() != 0:
+	case state == StateRunning && silent():
 		return StateNotListening
 	}
 	return state

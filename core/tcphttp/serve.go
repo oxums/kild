@@ -41,6 +41,7 @@ const (
 	codeDisabled = "address_disabled"
 	codeUpgrade  = "upgrade_required"
 	codeTooMany  = "too_many_connections"
+	codeFull     = "address_full" // UDP: kild-tcp can end a quiet connection and try again
 	codeTarget   = "target_down"
 )
 
@@ -498,7 +499,7 @@ func (s *Service) enter(c *conn, limit int) (*target, error) {
 	case t == nil || len(live(t.l4)) == 0:
 		return nil, errNotServed
 	case len(s.open[c.addr.ID]) >= limit && c.addr.Protocol == ProtoUDP:
-		return nil, problem(http.StatusTooManyRequests, codeTooMany, "Too many connections", fmt.Sprintf("This address already carries %d connections, the most tcp_http.max_connections allows; every socket that sends to the port is one until tcp_http.udp_idle_timeout passes without a datagram. Close some programs, or ask the owner to raise the setting.", limit))
+		return nil, problem(http.StatusTooManyRequests, codeFull, "Too many connections", fmt.Sprintf("This address already carries %d connections, the most tcp_http.max_connections allows; every socket that sends to the port is one until tcp_http.udp_idle_timeout passes without a datagram. Close some programs, or ask the owner to raise the setting.", limit))
 	case len(s.open[c.addr.ID]) >= limit:
 		return nil, problem(http.StatusTooManyRequests, codeTooMany, "Too many connections", fmt.Sprintf("This address already carries %d connections, the most tcp_http.max_connections allows. Close some (a smaller pool in your client), or ask the owner to raise the setting.", limit))
 	}

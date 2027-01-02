@@ -121,13 +121,15 @@ impl Flow {
     /// Ends it, unless something is waiting. True: it is over.
     pub fn finish(&self) -> bool {
         let mut q = held(&self.queue);
-        q.over = q.list.is_empty();
+        q.over |= q.list.is_empty();
         q.over
     }
 
-    /// Ends it, whatever waits.
+    /// Ends it, whatever waits: that is lost.
     pub fn end(&self) {
-        held(&self.queue).over = true;
+        let mut q = held(&self.queue);
+        self.dropped.fetch_add(q.list.len() as u64, Relaxed);
+        *q = Queue { over: true, ..Queue::default() };
     }
 
     pub fn over(&self) -> bool {
@@ -227,6 +229,8 @@ impl Pace {
         let Some(asked) = self.asked.filter(|_| self.waiting) else { return };
         let took = (now - asked).max(Duration::from_micros(1));
         let low = self.low.map_or(took, |l| l.min(took));
+        // So little does not fill a line: it is a longer one now.
+        let low = if self.mark - self.proven <= LEAST_WINDOW && took > low + self.late / 2 { took } else { low };
         let may = low + self.late / 2;
         if took > may {
             // What was on its way took too long: only as much as arrives in time.
@@ -250,4 +254,24 @@ pub async fn receive(socket: &UdpSocket, buf: &mut [u8]) -> std::io::Result<(Vec
     m.push(wire::DATA);
     m.extend_from_slice(&buf[..n]);
     Ok((m, from))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_flow_that_makes_room_stays_over() {
+        let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let (from, dropped) = (socket.local_addr().unwrap(), Arc::new(AtomicU64::new(0)));
+        let (flows, f) = (Flows::default(), Arc::new(Flow::new(from, socket, 1 << 20, dropped.clone())));
+        flows.add(f.clone());
+        f.put(vec![wire::DATA, 1]).unwrap();
+        assert!(!f.finish(), "a datagram waits");
+        assert!(flows.spare(Duration::ZERO));
+        // Its connection may end by itself at the same moment.
+        assert!(f.finish() && f.put(vec![wire::DATA]).is_err(), "it took another datagram, which nobody carries");
+        assert_eq!(dropped.load(Relaxed), 1, "what waited is lost");
+        assert!(!flows.spare(Duration::ZERO), "one flow made room twice");
+    }
 }

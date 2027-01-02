@@ -81,8 +81,8 @@ func TestPlanPortHosts(t *testing.T) {
 				t.Errorf("%s: no %q in %q", c.name, x, p.Notes[0])
 			}
 		}
-		if c.kind == "udp" && strings.Contains(p.Notes[0], "HTTP address") {
-			t.Errorf("a UDP port has no HTTP address: %q", p.Notes[0])
+		if c.kind == "udp" && !strings.Contains(p.Notes[0], "HTTP address") {
+			t.Errorf("a UDP port can have an HTTP address too: %q", p.Notes[0])
 		}
 	}
 	if asked["new.example.com"] != 1 {

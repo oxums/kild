@@ -39,6 +39,9 @@ const (
 	// refusedFor: a datagram sent this long after the last refusal that
 	// brought no new one reached somebody, even if nobody answers it.
 	refusedFor = 10 * time.Second
+
+	// refusedOld: nobody sent anything since, so nobody knows any more.
+	refusedOld = time.Minute
 )
 
 // queue holds datagrams on their way out, oldest first.
@@ -157,6 +160,9 @@ func (p *pace) pong(now time.Time) {
 	if p.low == 0 || took < p.low {
 		p.low = took
 	}
+	if p.mark-p.proven <= leastWindow && took > p.low+p.late/2 {
+		p.low = took // so little does not fill a line: it is a longer one now
+	}
 	switch may := p.low + p.late/2; {
 	case took > may: // what was on its way took too long: only as much as arrives in time
 		p.window = max(leastWindow, int64(float64(p.mark-p.proven)*float64(may)/float64(took)))
@@ -197,6 +203,9 @@ type flow struct {
 func (f *flow) run(ctx context.Context) *stop {
 	if b, ok := f.up.(interface{ SetReadBuffer(bytes int) error }); ok {
 		_ = b.SetReadBuffer(f.q.room) // a burst waits here while the line is busy; the system may allow less
+	}
+	if b, ok := f.up.(interface{ SetWriteBuffer(bytes int) error }); ok {
+		_ = b.SetWriteBuffer(2 * maxDatagram) // macOS sends no datagram longer than it, 9216 bytes at first
 	}
 	return relay(ctx, f.ws, f.up, f.c, 1+maxDatagram, f.fromService, f.fromClient, f.watch)
 }
@@ -300,7 +309,11 @@ func (f *flow) ask(ctx context.Context, every time.Duration) {
 		return
 	}
 	go func() {
-		if f.ws.Ping(ctx) == nil { // returns on the pong, or when the connection closes
+		err := f.ws.Ping(ctx) // returns on the pong, or when the connection closes
+		for errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			err = f.ws.Ping(ctx) // a long write kept it out, and without a pong nothing more would go
+		}
+		if err == nil {
 			f.p.pong(time.Now())
 		}
 	}()

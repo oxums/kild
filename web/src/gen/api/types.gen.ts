@@ -57921,6 +57921,10 @@ export type GithubAppManifestData = {
          */
         org?: string;
         /**
+         * Let every GitHub account install the App. Without it only the account or organization that owns the App can, which is GitHub's rule for private Apps.
+         */
+        public?: boolean;
+        /**
          * GitHub Enterprise Server address; empty: https://github.com.
          */
         webUrl?: string;

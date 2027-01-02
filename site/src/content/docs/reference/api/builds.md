@@ -385,6 +385,7 @@ Returns GitHub's app manifest flow form (docs.github.com: Registering a GitHub A
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `org` | query | `string` |  | Create the app under this organization; empty: your personal account. |
+| `public` | query | `boolean` |  | Let every GitHub account install the App. Without it only the account or organization that owns the App can, which is GitHub's rule for private Apps. |
 | `webUrl` | query | `string` |  | GitHub Enterprise Server address; empty: https://github.com. |
 | `callbackUrl` | query | `string` |  | The address GitHub sends people back to (redirect, setup and sign-in callback URLs); empty: build.callback_url, else build.public_url, else this request's address. Absolute https (http only for a local address). |
 | `webhookUrl` | query | `string` |  | The address GitHub delivers webhooks to; empty: build.webhook_url, else build.public_url, else this request's address. A local address gives the App no webhook (Kild polls). |

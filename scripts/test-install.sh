@@ -10,7 +10,9 @@
 #   KILD_TEST_LOGS=/tmp/logs sh scripts/test-install.sh node    install.sh --node against
 #                                     stand-ins: needs no root and no Linux (Git Bash works);
 #                                     or tailnet_ask, tailnet_key, tailnet_tty: how it gets
-#                                     onto the tailnet. They can run side by side
+#                                     onto the tailnet; or rerun_keeps, rerun_others: a server
+#                                     installed again, or removed.
+#                                     They can run side by side
 #
 # Needs two Linux builds made on Windows first (WSL has no Go):
 #   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-X main.version=0.0.1-t" -o bin/linux/kild-install-v1 ./cmd/kild
@@ -995,6 +997,7 @@ echo "kild \$*" >>"$NT/calls"
 id=\${KILD_AGENT_STATE_DIR:-none}/node/identity.json
 case "\$1 \${2:-}" in
 version*) echo "kild 0.0.$v-t" ;;
+"agent --help") echo "kild agent" ;;
 "agent join")
 	[ $v = 3 ] && { echo "unknown command" >&2; exit 1; }
 	case " \$* " in *" --help "*) echo "  --server strings"; [ $v = 1 ] && echo "  --check"; exit 0 ;; esac
@@ -1726,8 +1729,128 @@ c_tailnet_tty() {
 	rm -rf "$NT"
 }
 
+# sv ARGS...: install.sh for a server with the stand-ins. Only what ARGS say is given.
+sv() {
+	: >"$NT/calls"
+	env PATH="$NT/bin:$NPATH" NO_COLOR=1 COLUMNS=100 LANG=C.UTF-8 KILD_INSTALL_NO_TTY=1 KILD_HEALTH_TIMEOUT=5 \
+		KILD_INSTALL_UNAME_S=Linux KILD_INSTALL_UNAME_M=x86_64 KILD_INSTALL_OS_RELEASE="$NT/os-release" KILD_INSTALL_WSL=0 KILD_INSTALL_CONTAINER=0 \
+		KILD_INSTALL_NO_SYSTEMD=0 KILD_INSTALL_INIT=systemd KILD_UNIT_DIR="$NT/units" KILD_BINARY="$NT/kild-${NV:-1}" \
+		"${KILD_TEST_SH:-sh}" "$INST" --yes "$@" >"$LOG" 2>&1 </dev/null
+	RC=$?
+}
+# sv_port PORT: what the unit and the marker say.
+sv_port() {
+	grep -qx "Environment=KILD_PORT=$1" "$NT/units/kild.service" || bad "the service is not on port $1: $(grep PORT "$NT/units/kild.service")"
+	grep -q "\"port\":$1," "$SR/etc/kild/instances/kild.json" || bad "the marker is not on port $1"
+}
+
+# sv_setup: a server that was installed with flags of its own.
+sv_setup() {
+	nd_setup
+	SR=$NT/root SD=$NT/srv/data
+	printf '#!/bin/sh\ncase " $* " in *" -o "*) while [ "$1" != -o ]; do shift; done; echo "{\\"status\\":\\"ok\\"}" >"$2" ;; *) echo "{\\"status\\":\\"ok\\"}" ;; esac\n' >"$NT/bin/curl"
+	for f in usermod useradd userdel ss; do printf '#!/bin/sh\n[ "$1" = --help ] && echo " --add-subuids"\necho "%s $*" >>"%s/calls"\n' "$f" "$NT" >"$NT/bin/$f"; done
+	chmod 755 "$NT"/bin/*
+	mkdir -p "$SR" "$NT/keys"
+	echo key >"$NT/keys/master.key"
+
+	sv --prefix "$SR" --data-dir "$SD" --port 18080 --user svc-a --master-key-file "$NT/keys/master.key" --no-agent --no-docker-forward
+	rc_is 0
+	sv_port 18080
+	cp "$NT/units/kild.service" "$NT/was"
+}
+
+# A rerun changes only what it is told to.
+c_rerun_keeps() {
+	begin rerun-keeps-all
+	sv_setup
+	NV=2 sv # an upgrade
+	rc_is 0
+	true_ cmp "$NT/was" "$NT/units/kild.service"
+	true_ cmp "$NT/kild-2" "$SR/usr/local/bin/kild"
+	sv_port 18080
+	[ "$(ls "$NT/units")" = kild.service ] || bad "service files: $(ls "$NT/units")"
+	[ "$(ls "$NT/srv")" = data ] && [ ! -e "$SR/var/lib/kild" ] || bad "it made another data folder"
+	end
+
+	begin rerun-an-option-wins
+	NV=2 sv --port 18081
+	rc_is 0
+	sv_port 18081
+	[ "$(sed 's/18081/18080/g' "$NT/units/kild.service")" = "$(cat "$NT/was")" ] || bad "more than the port changed"
+	NV=2 sv --agent
+	rc_is 0
+	NV=2 sv
+	rc_is 0
+	sv_port 18081
+	true_ test -f "$NT/units/kild-agent.service"
+	end
+
+	begin rerun-key-gone # without it the line would go from the service, and the secrets with it
+	mv "$NT/keys/master.key" "$NT/keys/away"
+	cp "$NT/units/kild.service" "$NT/was"
+	NV=2 sv
+	rc_is 1
+	has master-key-missing
+	true_ cmp "$NT/was" "$NT/units/kild.service"
+	mv "$NT/keys/away" "$NT/keys/master.key"
+	end
+
+	begin rerun-after-half-a-run
+	KILD_INSTALL_FAIL_AT=units NV=2 sv --port 18082
+	rc_is 130
+	NV=2 sv
+	rc_is 0
+	sv_port 18082
+	end
+	rm -rf "$NT"
+}
+
+# What is not this install's stays, and root believes nothing that the service user can write.
+c_rerun_others() {
+	begin rerun-not-another-folder # a Kild without services beside one with them
+	sv_setup
+	sv --prefix "$NT/other" --init none
+	rc_is 0
+	if grep "^chown.*$SD" "$NT/calls"; then bad "it took the data of the other Kild"; fi
+	sv --uninstall --purge --prefix "$NT/other"
+	rc_is 0
+	true_ test ! -e "$NT/other/var/lib/kild"
+	true_ test -f "$SD/.install-state"
+	true_ cmp "$NT/was" "$NT/units/kild.service"
+	end
+
+	begin purge-hostile-state # the service user names another user, and a range that is a command
+	for sh in "${KILD_TEST_SH:-sh}" bash; do
+		command -v "$sh" >/dev/null 2>&1 || continue
+		printf 'step=done\nuser=victim\nuser_created=1\nsubuid_range=PATH[$(touch %s/pwned)]-7\nsubgid_range=1-PATH[$(touch %s/pwned)]\n' "$NT" "$NT" >"$SD/.install-state"
+		cp -R "$NT/srv" "$NT/srv-copy" && cp -R "$NT/units" "$NT/units-copy" && cp -R "$SR" "$NT/root-copy"
+		KILD_TEST_SH=$sh sv --uninstall --purge
+		rc_is 0
+		true_ test ! -e "$NT/pwned"
+		if grep -e victim -e '^userdel' "$NT/calls"; then bad "it touched a user that the state file named"; fi
+		true_ test ! -e "$SD"
+		[ -z "$(ls "$NT/units")" ] || bad "left: $(ls "$NT/units")"
+		rm -rf "$NT/srv" "$NT/units" "$SR" && mv "$NT/srv-copy" "$NT/srv" && mv "$NT/units-copy" "$NT/units" && mv "$NT/root-copy" "$SR"
+	done
+	end
+
+	begin rerun-two-installs # one binary, and a name that is not the default one
+	sv --name blue --prefix "$SR" --port 18090
+	rc_is 0
+	sv --uninstall --purge
+	rc_is 0
+	true_ test -x "$SR/usr/local/bin/kild"
+	sv --prefix "$SR"
+	rc_is 0
+	[ "$(ls "$NT/units" | tr '\n' ' ')" = "blue-agent.service blue.service " ] || bad "service files: $(ls "$NT/units")"
+	true_ grep -qx 'Environment=KILD_PORT=18090' "$NT/units/blue.service"
+	end
+	rm -rf "$NT"
+}
+
 # ------------------------------------------------------------------- main ----
-if case "$*" in node | tailnet_ask | tailnet_key | tailnet_tty) true ;; *) false ;; esac then # stand-ins only: no root, no builds, nothing to clean up
+if case "$*" in node | rerun_keeps | rerun_others | tailnet_ask | tailnet_key | tailnet_tty) true ;; *) false ;; esac then # stand-ins only: no root, no builds, nothing to clean up
 	mkdir -p "$LOGS"
 	"c_$1"
 	echo "passed: $PASS  failed: $FAILN${FAILED:+ ($FAILED )}"
@@ -1748,7 +1871,7 @@ mkdir -p /var/lib/kild-install-release
 make_release
 : >"$PIDS"
 
-all="golden units help dryrun happy rerun rootless force upgrade rollback resume uninstall purge agentskip dockerfwd subid piped tty nosystemd local_binary userland node tailnet_ask tailnet_key tailnet_tty failures"
+all="golden units help dryrun happy rerun rootless force upgrade rollback resume uninstall purge agentskip dockerfwd subid piped tty nosystemd local_binary userland rerun_keeps rerun_others node tailnet_ask tailnet_key tailnet_tty failures"
 # shellcheck disable=SC2086 # the case list is space-separated words
 [ $# = 0 ] && set -- $all
 for c in "$@"; do

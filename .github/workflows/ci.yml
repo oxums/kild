@@ -945,7 +945,7 @@ jobs:
       - name: Test
         run: KILD_TEST_BROWSER_SDK=1 go test -count=1 -v -run TestRealBrowserSDK ./core/api/
 
-  # install.sh for a node, against stand-ins for Kild, Tailscale and the system (scripts/test-install.sh). The cases do not
+  # install.sh for a node, and for a server that is there already, against stand-ins for Kild, Tailscale and the system (scripts/test-install.sh). The cases do not
   # share anything, so they run side by side. What needs systemd and root is for a laptop.
   installer:
     name: installer
@@ -955,17 +955,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: A node, and how it gets onto the tailnet
+      - name: A node, how it gets onto the tailnet, and a rerun
         run: |
           set +e
           pids=
-          for c in node tailnet_ask tailnet_key tailnet_tty; do
+          for c in node rerun_keeps rerun_others tailnet_ask tailnet_key tailnet_tty; do
             KILD_TEST_LOGS="$RUNNER_TEMP/$c" sh scripts/test-install.sh "$c" >"$RUNNER_TEMP/$c.txt" 2>&1 &
             pids="$pids $!"
           done
           bad=0
           for p in $pids; do wait "$p" || bad=1; done
-          for c in node tailnet_ask tailnet_key tailnet_tty; do echo "== $c"; cat "$RUNNER_TEMP/$c.txt"; done
+          for c in node rerun_keeps rerun_others tailnet_ask tailnet_key tailnet_tty; do echo "== $c"; cat "$RUNNER_TEMP/$c.txt"; done
           exit "$bad"
 
   # One stable check to require in branch protection, whatever the matrix becomes.

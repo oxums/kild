@@ -229,6 +229,7 @@ TS_UP_TIMEOUT=${KILD_TAILSCALE_UP_TIMEOUT:-60}
 TS_STAYS=''
 HELP=0
 KEPT=''
+OTHERS=0 # 1: the service of this name belongs to an install in another folder (remember)
 
 STAGE=
 SPIN_PID=
@@ -547,6 +548,12 @@ human_mb() { if [ "$1" -ge 10240 ]; then printf '%s GB' $(($1 / 1024)); else pri
 # The flags someone must repeat to address this same install (hints, panel).
 # For a node also those of its join, with a stand-in for the token.
 same_flags() {
+	if [ "$CLI_MODE" = 1 ]; then
+		printf ' --cli'
+		[ "$SYSTEM" = 1 ] && printf ' --system'
+		[ -n "$INSTALL_DIR" ] && printf ' --install-dir %s' "$INSTALL_DIR"
+		return 0
+	fi
 	_sf=''
 	[ "$NODE" = 1 ] && _sf=' --node'
 	if [ "$NODE" = 1 ] && [ "$UNINSTALL" = 0 ]; then
@@ -692,7 +699,7 @@ parse_args() {
 				_a_val=$2
 				shift
 			fi
-			GIVEN="$GIVEN${_a_opt#--} "
+			[ -n "$_a_val" ] && GIVEN="$GIVEN${_a_opt#--} " # an empty one says nothing
 			case $_a_opt in
 			--version) VERSION=$_a_val ;;
 			--channel) CHANNEL=$_a_val ;;
@@ -1472,6 +1479,8 @@ state_write() {
 	# while the installer runs as root only on install/upgrade, revisit for a daemon.
 	$SUDO rm -f "$STATE" && $SUDO cp "$STAGE/state" "$STATE" && $SUDO chmod 0644 "$STATE"
 }
+# state_range KEY: the range FROM-TO, and nothing else: the shell counts with it, as root.
+state_range() { state_get "$1" | grep -x '[0-9]\{1,10\}-[0-9]\{1,10\}'; }
 # step NAME: record progress, honour the test interruption knob.
 step() {
 	CUR=$1
@@ -1493,7 +1502,8 @@ step() {
 # find_service SVC: SERVICE is the file that runs it, CONF the one with its settings
 # (a unit is both; the other init systems run a launcher).
 find_service() {
-	_fs_f=$(systemctl show -p FragmentPath "$1.service" 2>/dev/null | sed -n 's/^FragmentPath=//p')
+	_fs_f=''
+	[ -n "${KILD_UNIT_DIR:-}" ] || _fs_f=$(systemctl show -p FragmentPath "$1.service" 2>/dev/null | sed -n 's/^FragmentPath=//p')
 	case $_fs_f in /run/*) _fs_f='' ;; esac # made from an init script
 	for SERVICE in "$_fs_f" "${KILD_UNIT_DIR:-/etc/systemd/system}/$1.service"; do
 		CONF=$SERVICE
@@ -1508,11 +1518,14 @@ find_service() {
 }
 # conf_env KEY: KEY as the service has it. systemd knows an admin's drop-in too.
 conf_env() {
+	[ -n "$CONF" ] || return 0
 	_ce=$(systemctl show -p Environment "$MAIN.service" 2>/dev/null | sed 's/^Environment=//' | tr ' ' '\n' | sed -n "s/^\"\{0,1\}$1=//p" | sed 's/"$//' | tail -n 1)
 	[ -n "$_ce" ] || _ce=$(sed -n "s/^Environment=$1=//p; s/^export $1='\(.*\)'\$/\1/p" "$CONF" 2>/dev/null | tail -n 1)
 	printf '%s' "$_ce"
 }
-marker_get() { sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\).*/\1/p" "$MARKER" 2>/dev/null | head -n 1; }
+# json_get KEY FILE: a value of a file that the installer wrote.
+json_get() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p; s/.*\"$1\":\([^\",}]*\)[,}].*/\1/p" "$2" 2>/dev/null | head -n 1; }
+marker_get() { json_get "$1" "$MARKER"; }
 is_port() { case $1 in '' | *[!0-9]* | ??????*) return 1 ;; esac; [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
 
 # keep OPTION VAR VALUE: VAR is VALUE, what the install has, unless OPTION was given.
@@ -1523,6 +1536,12 @@ keep() {
 	[ "$_kp" = "$3" ] && return 0
 	eval "$2=\$3"
 	KEPT="$KEPT --$1 $(printf '%s' "$3" | sed 's#//[^/@]*@#//#')" # no password of a mirror
+}
+
+# keep_base URL: keep for the download base. A folder that is gone is none.
+keep_base() {
+	case $1 in file://*) [ -d "${1#file://}" ] || return 0 ;; esac
+	keep base-url BASE_URL "$1"
 }
 
 # find_name: without --name, and with no install called kild, the one that is here is meant.
@@ -1539,6 +1558,10 @@ find_name() {
 		_fn_f=${_fn_f##*/}
 		_fn="$_fn ${_fn_f%.json}"
 	done
+	# A kild that was never finished, or whose data an uninstall kept, may be meant too.
+	_fn_d=$PREFIX/var/lib/kild
+	[ "$NODE" = 1 ] && _fn_d=$_fn_d-agent
+	[ -n "$_fn" ] && [ -d "$_fn_d" ] && _fn="$_fn kild"
 	# shellcheck disable=SC2086 # list of names
 	set -- $_fn
 	case $# in
@@ -1549,7 +1572,7 @@ find_name() {
 		_fn_c=$(NAME=$1; given data-dir || DATA_DIR=''; set_paths; again_flags)
 		fail host which-name "This machine has more than one Kild: ${_fn%, }" \
 			"Without --name the installer cannot know which one this is about, and it will not guess." \
-			"Name it (--name kild installs one more, with the default name):" "sh install.sh$_fn_c"
+			"Name it (--name kild is the one with the default name):" "sh install.sh$_fn_c"
 		;;
 	esac
 }
@@ -1561,15 +1584,29 @@ remember() {
 	[ "$NODE" = 1 ] && MAIN=$NAME-agent
 	find_service "$MAIN" || find_service "$NAME-agent"
 	_rm_prefix='' _rm_data='' _rm_last=''
-	for _rm_w in $(sed -n 's/^ExecStart=//p; s/^exec //p' "$CONF" 2>/dev/null | head -n 1); do
-		case $_rm_w in */usr/local/bin/kild) _rm_prefix=${_rm_w%/usr/local/bin/kild} ;; esac
+	for _rm_w in $(sed -n 's/^ExecStart=[-@:+!]*//p; s/^exec //p' "$CONF" 2>/dev/null | head -n 1); do
+		case $_rm_w in
+		*/usr/local/bin/kild) _rm_prefix=${_rm_w%/usr/local/bin/kild} ;;
+		--data=*) _rm_data=${_rm_w#--data=} ;;
+		esac
 		[ "$_rm_last" = --data ] && _rm_data=$_rm_w
 		_rm_last=$_rm_w
 	done
+	case $_rm_data in /*) ;; *) _rm_data='' ;; esac
+	# A Kild without services can stand in a folder of its own beside one of the same name
+	# with services: those, and the data they name, are not this one's.
+	if given prefix && [ -n "$CONF" ] && [ "$_rm_prefix" != "${PREFIX%/}" ] &&
+		{ [ "$UNINSTALL" = 1 ] || [ "$INIT" = none ] || [ -f "${PREFIX%/}/etc/kild/instances/$NAME.json" ]; }; then
+		OTHERS=1 SERVICE='' CONF='' _rm_prefix='' _rm_data=''
+	fi
 	keep prefix PREFIX "$_rm_prefix"
 	case $SERVICE in
 	'') ;;
-	*.service) [ "${SERVICE%/*}" = /etc/systemd/system ] || KILD_UNIT_DIR=${KILD_UNIT_DIR:-${SERVICE%/*}} ;;
+	*.service)
+		if [ "${SERVICE%/*}" != /etc/systemd/system ] && grep -q 'Written by scripts/install.sh' "$SERVICE"; then
+			KILD_UNIT_DIR=${KILD_UNIT_DIR:-${SERVICE%/*}}
+		fi
+		;;
 	*)
 		KILD_LIB_DIR=${KILD_LIB_DIR:-${CONF%/*}}
 		# The log of runit's services is a service of its own beside them.
@@ -1602,11 +1639,7 @@ remember() {
 	set_paths
 	[ "$UNINSTALL" = 1 ] && return 0
 
-	_rm_v=$(conf_env KILD_UPDATE_BASE_URL)
-	case $_rm_v in
-	file://*) if [ -d "${_rm_v#file://}" ]; then keep base-url BASE_URL "$_rm_v"; fi ;;
-	*) keep base-url BASE_URL "$_rm_v" ;;
-	esac
+	keep_base "$(conf_env KILD_UPDATE_BASE_URL)"
 	if [ "$VERSION" = latest ] && [ -z "$BINARY" ] && [ -x "$BIN" ]; then
 		case $(version_of "$BIN") in *-nightly*) keep channel CHANNEL nightly ;; *-*) keep channel CHANNEL beta ;; esac
 	fi
@@ -1631,7 +1664,7 @@ remember() {
 	elif ! given docker-forward && [ "$(marker_get dockerForward)" = false ]; then
 		DOCKER_FWD=0 KEPT="$KEPT --no-docker-forward"
 	fi
-	if [ "$NODE" = 0 ] && ! given no-agent && [ "$_rm_v" != none ] && [ "$(marker_get agent)" = false ] && ! find_service "$AGENT"; then
+	if [ "$NODE" = 0 ] && ! given no-agent && [ "$_rm_v" != none ] && [ "$(marker_get agent)" = false ] && ! (find_service "$AGENT"); then
 		NO_AGENT=1 KEPT="$KEPT --no-agent"
 	fi
 	return 0
@@ -1641,12 +1674,13 @@ remember() {
 remember_rest() {
 	CUR=keep
 	if [ "$NODE" = 0 ]; then
-		find_service "$NAME" || :
+		[ "$OTHERS" = 1 ] || find_service "$NAME" || :
 		_rr_step=$(state_get step)
 		# The launcher reads $NAME.env last, so a port there is the one it listens on.
 		_rr_v=''
 		case $CONF in *.run) _rr_v=$($SUDO sed -n "s/^ *\(export \)\{0,1\}KILD_PORT=[\"']\{0,1\}\([0-9]*\).*/\2/p" "$ETC_DIR/$NAME.env" 2>/dev/null | tail -n 1) ;; esac
-		case ${CONF:+has}:$_rr_step in *: | has:done) ;; *) is_port "$_rr_v" || _rr_v=$(state_get port) ;; esac
+		# From the step start on the service is newer than that file, and systemd knows its drop-ins.
+		case ${CONF:+has}:$_rr_step in *: | has:done | has:start | has:health) ;; *) is_port "$_rr_v" || _rr_v=$(state_get port) ;; esac
 		is_port "$_rr_v" && keep port PORT "$_rr_v"
 		if [ -z "$CONF$(marker_get user)" ] && [ -n "$_rr_step" ]; then
 			_rr_v=$($SUDO stat -L -c %U "$DATA_DIR" 2>/dev/null)
@@ -1707,17 +1741,17 @@ net_fail() {
 	_n_host=$(printf '%s' "$3" | sed 's#^[a-z]*://##; s#/.*##')
 	case $3 in file://*)
 		fail "$1" release-file-missing "$2" "There is no file at ${3#file://}. A file:// base must use the release layout <base>/v<version>/kild_<version>_linux_<arch>.tar.gz plus SHA256SUMS." \
-			"Point --base-url at the directory holding v<version>/, or install one binary directly:" "sh install.sh --binary /path/to/kild$(same_flags)"
+			"Point --base-url at the directory holding v<version>/, or install one binary directly:" "sh install.sh --binary /path/to/kild$(again_flags binary)"
 		;;
 	esac
 	case "$DL:$4:$_n_code" in
 	*:22:404 | wget:8:*)
 		fail "$1" release-not-found "$2" "$3 answered 404 Not Found. Either the version '$VERSION' was never released for linux/$ARCH or the base URL is wrong." \
-			"Pick a version listed at https://github.com/$REPO/releases and pass it:" "sh install.sh --version <version>$(same_flags)"
+			"Pick a version listed at https://github.com/$REPO/releases and pass it:" "sh install.sh --version <version>$(again_flags version)"
 		;;
 	*:22:403 | *:22:429)
 		fail "$1" download-refused "$2" "$_n_host refused the request (HTTP $_n_code)$(proxy_note). A proxy or firewall may block it, or a rate limit applies." \
-			"Retry in a few minutes, check the proxy, or download the release elsewhere and install it offline:" "sh install.sh --binary ./kild_<version>_linux_$ARCH.tar.gz$(same_flags)"
+			"Retry in a few minutes, check the proxy, or download the release elsewhere and install it offline:" "sh install.sh --binary ./kild_<version>_linux_$ARCH.tar.gz$(again_flags binary)"
 		;;
 	curl:6:* | wget:4:*)
 		_n_why="The name $_n_host could not be resolved$(proxy_note): no DNS, no internet, or a typo in --base-url."
@@ -1731,7 +1765,7 @@ net_fail() {
 	esac
 	fail "$1" network-unreachable "$2" "$_n_why" \
 		"Behind a proxy, export it and rerun (curl and wget read it); with a firewall, allow $_n_host:443; offline, copy the release over and use --binary:" \
-		"export HTTPS_PROXY=http://proxy.example:3128" "sh install.sh --binary ./kild_<version>_linux_$ARCH.tar.gz$(same_flags)"
+		"export HTTPS_PROXY=http://proxy.example:3128" "sh install.sh --binary ./kild_<version>_linux_$ARCH.tar.gz$(again_flags binary)"
 }
 
 # ------------------------------------------------------------- preflight -----
@@ -2325,7 +2359,7 @@ check_resources() {
 			print_error disk low-disk "Only $(human_mb "$_free") free on $_dir; Kild needs at least $(human_mb "$MIN_DISK_MB")" \
 				"$_cr_what" \
 				"Free space (see what is big: du -xh $_dir | sort -h | tail)$_cr_disk" \
-				"$@" "KILD_INSTALL_MIN_DISK_MB=512 sh install.sh$(same_flags)"
+				"$@" "KILD_INSTALL_MIN_DISK_MB=512 sh install.sh$(again_flags)"
 			# ask, not safe: it deletes old logs and cached packages.
 			fixit disk ask "$@" || exit 1
 			_free=$(disk_free "$_dir")
@@ -2333,7 +2367,7 @@ check_resources() {
 				fail disk low-disk "Still only $(human_mb "${_free:-0}") free on $_dir after the cleanup; Kild needs $(human_mb "$MIN_DISK_MB")" \
 					"$_cr_what" \
 					"Free more space (see what is big: du -xh $_dir | sort -h | tail)$_cr_disk" \
-					"KILD_INSTALL_MIN_DISK_MB=512 sh install.sh$(same_flags)"
+					"KILD_INSTALL_MIN_DISK_MB=512 sh install.sh$(again_flags)"
 		fi
 		if [ "$_free" -lt "$REC_DISK_MB" ]; then
 			warn disk "$(human_mb "$_free") free on $_dir; $(human_mb "$REC_DISK_MB")+ is recommended for $_cr_for"
@@ -2349,7 +2383,7 @@ check_resources() {
 		if [ "$_mem" -lt "$MIN_MEM_MB" ]; then
 			fail mem low-memory "Only $(human_mb "$_mem") of RAM; Kild needs at least $(human_mb "$MIN_MEM_MB")" \
 				"$_cr_need need that much to run without being killed by the kernel." \
-				"Use a bigger machine, or add swap (it helps builds, not speed) and lower the floor:" "$_swapfix" "KILD_INSTALL_MIN_MEM_MB=256 sh install.sh$(same_flags)"
+				"Use a bigger machine, or add swap (it helps builds, not speed) and lower the floor:" "$_swapfix" "KILD_INSTALL_MIN_MEM_MB=256 sh install.sh$(again_flags)"
 		elif [ "$_mem" -lt "$REC_MEM_MB" ]; then
 			warn mem "$(human_mb "$_mem") RAM, ${_swap:-0} MB swap; $(human_mb "$REC_MEM_MB")+ is recommended"
 			if [ "${_swap:-0}" = 0 ]; then
@@ -2462,6 +2496,7 @@ check_net() {
 older() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sed 's/-/~/' | sort -V 2>/dev/null | head -n 1 | sed 's/~/-/')" = "$1" ]; }
 resolve_version() {
 	CUR=fetch
+	_rv_st=''
 	[ "$VERSION" != latest ] && return 0
 	if [ "$BASE_URL" = "$GITHUB_BASE_URL" ] && [ "$CHANNEL" = stable ]; then
 		# The /releases/latest page redirects to /releases/tag/v<version>: no API, no rate limit.
@@ -2483,27 +2518,39 @@ resolve_version() {
 			403 | 429)
 				fail fetch github-rate-limited "GitHub refused to say which version is latest (rate limit)" \
 					"Anonymous GitHub API calls are limited to 60 per hour per IP address, and this address used them up (shared NAT, CI)." \
-					"Name the version (see https://github.com/$REPO/releases), or use a token:" "sh install.sh --version <version>$(same_flags)" "GITHUB_TOKEN=<token> sh install.sh$(same_flags)"
+					"Name the version (see https://github.com/$REPO/releases), or use a token:" "sh install.sh --version <version>$(again_flags version)" "GITHUB_TOKEN=<token> sh install.sh$(again_flags)"
 				;;
 			esac
 			net_fail fetch "Cannot find the latest kild release" "$_rv_url" "$_rv_rc"
 		fi
 		_rv_pat='-nightly'
 		[ "$CHANNEL" = beta ] && _rv_pat='-beta\|-rc'
-		VERSION=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$STAGE/latest.json" | grep -e "$_rv_pat" | head -n 1)
+		sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$STAGE/latest.json" >"$STAGE/tags"
+		VERSION=$(grep -e "$_rv_pat" "$STAGE/tags" | head -n 1)
+		_rv_st=$(grep -x 'v[0-9.]*' "$STAGE/tags" | head -n 1)
 	else
-		download "$BASE_URL/$CHANNEL.txt" "$STAGE/latest.txt" || net_fail fetch "Cannot find the latest kild release" "$BASE_URL/$CHANNEL.txt" $?
-		VERSION=$(head -n 1 "$STAGE/latest.txt" | tr -d ' \r')
-		# A channel takes stable releases too, as the updater does: the last beta is older than its release.
 		if [ "$CHANNEL" != stable ] && download "$BASE_URL/stable.txt" "$STAGE/stable.txt"; then
 			_rv_st=$(head -n 1 "$STAGE/stable.txt" | tr -d ' \r')
-			older "${VERSION#v}" "${_rv_st#v}" && VERSION=$_rv_st
+		fi
+		if download "$BASE_URL/$CHANNEL.txt" "$STAGE/latest.txt"; then
+			VERSION=$(head -n 1 "$STAGE/latest.txt" | tr -d ' \r')
+		else
+			_rv_rc=$?
+			[ -n "$_rv_st" ] || net_fail fetch "Cannot find the latest kild release" "$BASE_URL/$CHANNEL.txt" "$_rv_rc"
+			VERSION=''
 		fi
 	fi
-	VERSION=${VERSION#v}
+	# A channel takes stable releases too, as the updater does: the last beta is older than
+	# its release, and a mirror need not have every channel.
+	VERSION=${VERSION#v} _rv_st=${_rv_st#v}
+	if [ -n "$_rv_st" ] && { [ -z "$VERSION" ] || older "$VERSION" "$_rv_st"; }; then VERSION=$_rv_st; fi
+	# Only a channel or a version that somebody names goes back to an older one.
+	case $OLD_VER in
+	[0-9]*) if [ -n "$VERSION" ] && ! given channel && older "$VERSION" "$OLD_VER"; then VERSION=$OLD_VER; fi ;;
+	esac
 	if [ -z "$VERSION" ]; then
 		fail fetch no-release "No $CHANNEL release of kild was found" "The release list had no tag for the $CHANNEL channel." \
-			"Pick a version from https://github.com/$REPO/releases:" "sh install.sh --version <version>$(same_flags)"
+			"Pick a version from https://github.com/$REPO/releases:" "sh install.sh --version <version>$(again_flags version)"
 	fi
 }
 
@@ -2513,7 +2560,7 @@ verify_sums() {
 	if [ -z "$_vs_want" ]; then
 		fail verify checksum-missing "$(basename "$3") has no line for $2" \
 			"The checksum list does not belong to this file (wrong version or a renamed file)." \
-			"Use the SHA256SUMS published with the same release, or pass the hash:" "sh install.sh --binary $BINARY --sha256 <sha256>$(same_flags)"
+			"Use the SHA256SUMS published with the same release, or pass the hash:" "sh install.sh --sha256 <sha256>$(again_flags sha256)"
 	fi
 	verify_hash "$1" "$_vs_want" "$2"
 }
@@ -2545,7 +2592,7 @@ verify_sig() {
 	if [ $# = 0 ]; then
 		if [ "$REQUIRE_SIG" = 1 ]; then
 			fail sign signature-missing "No signature published next to SHA256SUMS" "--require-signature needs SHA256SUMS.sigstore.json (or .sig + .pem) from the release." \
-				"Use an official release, or drop the requirement:" "sh install.sh --version <signed version>$(same_flags)"
+				"Use an official release, or drop the requirement:" "sh install.sh --version <signed version>$(again_flags version)"
 		fi
 		warn sign "Not signed: no SHA256SUMS.sigstore.json next to the checksums (checksum still verified)"
 		return 0
@@ -3056,7 +3103,7 @@ units_systemd() {
 	if [ "$_units_changed" = 1 ]; then ok units "Wrote $_ul in $UNIT_DIR"; else ok units "$_ul unchanged"; fi
 	if [ "$_agent" = 0 ] && [ "$NO_AGENT" = 0 ]; then
 		warn units "Agent unit skipped: this kild has no 'agent' command yet (containers need it)"
-		detail "Once a kild with the agent is installed, rerun the installer (or --force) and it adds $AGENT.service."
+		detail "Once a kild with the agent is installed, rerun the installer with --agent and it adds $AGENT.service."
 	fi
 	$SUDO test -f "$MASTER_KEY_FILE" && info units "Master key comes from $MASTER_KEY_FILE (LoadCredential)"
 	if [ "$_upd" = 1 ]; then
@@ -3084,7 +3131,7 @@ units_other() {
 	fi
 	if [ "$_agent" = 0 ] && [ "$NO_AGENT" = 0 ]; then
 		warn units "Agent service skipped: this kild has no 'agent' command yet (containers need it)"
-		detail "Once a kild with the agent is installed, rerun the installer (or --force) and it adds the $AGENT service."
+		detail "Once a kild with the agent is installed, rerun the installer with --agent and it adds the $AGENT service."
 	fi
 	$SUDO test -f "$MASTER_KEY_FILE" && info units "Master key comes from $MASTER_KEY_FILE (the server gets a private copy in /run/$NAME-server)"
 	if [ "$_upd" = 1 ]; then
@@ -3107,8 +3154,8 @@ units_other() {
 # checked, in $NEW_FILE. Sets _skip_fetch, _changed_bin and _upgrade.
 get_binary() {
 	OLD_VER='' OLD_SHA='' NEW_VER='' NEW_SHA='' NEW_FILE='' USER_CREATED=0
-	SUBUID_RANGE=$(state_get subuid_range)
-	SUBGID_RANGE=$(state_get subgid_range)
+	SUBUID_RANGE=$(state_range subuid_range)
+	SUBGID_RANGE=$(state_range subgid_range)
 	if [ -x "$BIN" ]; then
 		OLD_VER=$(version_of "$BIN")
 		OLD_SHA=$(sha256_of "$BIN")
@@ -3411,7 +3458,7 @@ EOF
 		[ $_hr = 2 ] && _why="The service crashed on start (the unit failed or keeps restarting)."
 		fail health health-failed "kild $NEW_VER is installed but not healthy" "$_why See the log lines above." \
 			"Read the full log, fix the cause, then rerun this installer (it resumes); a slow host can wait longer:" \
-			"$(logs_cmd "$NAME" 50)" "KILD_HEALTH_TIMEOUT=180 sh install.sh$(same_flags)"
+			"$(logs_cmd "$NAME" 50)" "KILD_HEALTH_TIMEOUT=180 sh install.sh$(again_flags)"
 	fi
 	_hv=$(health_version)
 	ok health "Healthy $DOT kild ${_hv:-$NEW_VER} answers on :$PORT"
@@ -3757,7 +3804,7 @@ node_reach() {
 		return 0
 	}
 	fail server server-unreachable "This machine cannot join yet, so ${TS_STAYS:-nothing was installed}" "The lines above say why." \
-		"Fix that and rerun the same command. The join token was not used:" "sh install.sh$(same_flags)"
+		"Fix that and rerun the same command. The join token was not used:" "sh install.sh$(again_flags)"
 }
 
 # node_join: trade the token for this machine's certificate.
@@ -3822,7 +3869,7 @@ node_unhealthy() {
 	[ "$NODE_JOIN" = 1 ] && _nu_why="$_nu_why The join token was not used."
 	fail health health-failed "kild $NEW_VER is installed but its agent does not work" "$_nu_why See the log lines above." \
 		"Read the full log, fix the cause, then rerun the same command (it goes on from here); a slow machine can wait longer:" \
-		"$(logs_cmd "$MAIN" 50)" "KILD_HEALTH_TIMEOUT=180 sh install.sh$(same_flags)"
+		"$(logs_cmd "$MAIN" 50)" "KILD_HEALTH_TIMEOUT=180 sh install.sh$(again_flags)"
 }
 
 node_flow() {
@@ -3831,7 +3878,7 @@ node_flow() {
 	[ "$_skip_fetch" = 0 ] && _nf_bin=$NEW_FILE
 	if [ "$DRY" = 0 ] && ! "$_nf_bin" agent join --help 2>/dev/null | grep -q -- --server; then
 		fail node node-unsupported "kild $NEW_VER cannot be a node" "It has no 'kild agent join' command: nodes came with a later version." \
-			"Install the version the server runs (on the server: kild version). Nothing was changed here:" "sh install.sh --version <version>$(same_flags)"
+			"Install the version the server runs (on the server: kild version). Nothing was changed here:" "sh install.sh --version <version>$(again_flags version)"
 	fi
 	[ "$NODE_JOIN" = 1 ] && [ "$JOIN_VIA" = tailscale ] && node_tailnet
 	[ "$NODE_JOIN" = 1 ] && [ "$DRY" = 0 ] && node_reach
@@ -4038,7 +4085,7 @@ uninstall_flow() {
 	if [ "$PURGE" = 1 ]; then
 		# Never rm -rf something that is not plainly a Kild data dir.
 		case $DATA_DIR in
-		/ | /bin | /boot | /dev | /etc | /home | /lib* | /opt | /proc | /root | /run | /sbin | /srv | /sys | /tmp | /usr | /usr/* | /var | /var/lib | /var/lib/ | "${HOME:-/root}")
+		/ | /bin | /boot | /dev | /etc | /home | /lib* | /opt | /proc | /root | /run | /sbin | /srv | /sys | /tmp | /usr | /usr/* | /var | /var/lib | /var/lib/ | /mnt | /media | "${HOME:-/root}")
 			fail remove unsafe-purge "Refusing to delete $DATA_DIR" "It is a system directory, not a Kild data directory." \
 				"Delete the Kild files inside it by hand, or pass the real data dir:" "sh install.sh --uninstall --purge --data-dir /var/lib/kild"
 			;;
@@ -4061,15 +4108,16 @@ uninstall_flow() {
 		fi
 		confirm remove "Stop and remove $_uf_what? Data in $DATA_DIR stays" n || { info remove "Cancelled; nothing was changed"; exit 0; }
 	fi
-	_ucreated=$(state_get user_created)
-	# The service user can write the state file: the name in it counts only when the data is that user's.
+	# The service user can write the state file. The name in it counts only when the data is that
+	# user's, and that the installer made the user only when its home is the data folder, as it makes them.
+	_ucreated=0
 	_su=$(state_get user)
-	if [ -n "$_su" ]; then
+	if [ -n "$_su" ] && [ "$($SUDO stat -L -c %U "$DATA_DIR" 2>/dev/null)" = "$_su" ]; then
 		SVC_USER=$_su
-		[ "$($SUDO stat -L -c %U "$DATA_DIR" 2>/dev/null)" = "$_su" ] || _ucreated=0
+		[ "$(state_get user_created)" = 1 ] && [ "$(awk -F: -v u="$_su" '$1 == u {print $6; exit}' /etc/passwd 2>/dev/null)" = "$DATA_DIR" ] && _ucreated=1
 	fi
-	SUBUID_RANGE=$(state_get subuid_range)
-	SUBGID_RANGE=$(state_get subgid_range)
+	SUBUID_RANGE=$(state_range subuid_range)
+	SUBGID_RANGE=$(state_range subgid_range)
 	_found=0
 	# The init system the install was made for: its marker knows (D194).
 	if [ "$INIT" = auto ]; then
@@ -4078,7 +4126,9 @@ uninstall_flow() {
 	fi
 	[ "$INIT" = runit ] && [ -z "${KILD_RUNIT_SVDIR:-}" ] && SV_ACTIVE=$($SUDO sed -n 's/.*"svcDir":"\([^"]*\)".*/\1/p' "$MARKER" 2>/dev/null | head -n 1)
 	init_paths
-	if [ "$INIT" = openrc ] || [ "$INIT" = runit ] || [ "$INIT" = sysvinit ]; then
+	if [ "$OTHERS" = 1 ]; then
+		: # the services of this name are another install's
+	elif [ "$INIT" = openrc ] || [ "$INIT" = runit ] || [ "$INIT" = sysvinit ]; then
 		for _u in "$UPD" "$NAME" "$AGENT"; do
 			$SUDO test -e "$(svc_file "$_u")" || continue
 			_found=1
@@ -4114,7 +4164,11 @@ uninstall_flow() {
 			run systemctl reset-failed "$NAME" "$AGENT" 2>/dev/null
 		fi
 	fi
-	if [ -e "$BIN" ] || [ -e "$BIN_DIR/kild.previous" ]; then
+	_uf_by=$(grep -lsF "\"bin\":\"$(json_str "$BIN")\"" "$MARKER_DIR"/*.json | grep -vxF -- "$MARKER" | head -n 1)
+	if [ -n "$_uf_by" ]; then
+		_uf_by=${_uf_by##*/}
+		info remove "Kept $BIN: ${_uf_by%.json} on this machine runs it too"
+	elif [ -e "$BIN" ] || [ -e "$BIN_DIR/kild.previous" ]; then
 		_found=1
 		run rm -f "$BIN" "$BIN_DIR/kild.previous" "$BIN_DIR/.kild.new"
 		ok remove "Removed $BIN"
@@ -4292,6 +4346,11 @@ cli_flow() {
 		cli_uninstall
 		return 0
 	fi
+	# As with a server, what nobody names stays as it is.
+	_cf_c=$(json_get channel "$CLI_METHOD")
+	case $_cf_c in beta | nightly) keep channel CHANNEL "$_cf_c" ;; esac
+	keep_base "$(json_get baseUrl "$CLI_METHOD")"
+	[ -n "$KEPT" ] && info cli "Kept from the install that is here:$KEPT"
 	if cli_is_instance_bin; then
 		fail cli instance-binary "$CLI_BIN is this machine's Kild instance" \
 			"Its full kild already works as the CLI, and the client-only build in its place would stop the server." \

@@ -343,7 +343,9 @@ A rerun changes only what you tell it to. What you leave out stays as it is on t
          Only an option changes it.
 ```
 
-To change one of them, name it: `--port 9000`. Changing `--data-dir` does not move your data: stop Kild and move the folder first. With more than one Kild on the machine, say which one with `--name`.
+To change one of them, name it: `--port 9000`. Changing `--data-dir` does not move your data: stop Kild and move the folder first. With more than one Kild on the machine, say which one with `--name`. `--uninstall` and `--init none` with the `--prefix` of another folder are about the Kild in that folder only: the services and the data of the first one stay.
+
+A rerun never installs an older version by itself, whatever the channel or a mirror offers. Ask for one with `--version` or `--channel`.
 
 ## Upgrade
 
@@ -435,7 +437,7 @@ Every error prints what happened, why, and how to fix it, with the exact command
 | `missing-deps` | Required commands are missing | Run the package command it prints, for example `sudo apt-get update && sudo apt-get install -y curl coreutils tar gzip` |
 | `low-disk` | Less than 1 GB free for the data directory | Free space (`sudo journalctl --vacuum-size=200M`), use `--data-dir` on a bigger disk, or lower the floor with `KILD_INSTALL_MIN_DISK_MB=512` |
 | `low-memory` | Less than 512 MB of RAM | A bigger machine, or add swap and lower the floor with `KILD_INSTALL_MIN_MEM_MB=256` |
-| `which-name` | The machine has more than one Kild, and none of them has the default name | Say which one: `sh install.sh --name <name>`. `--name kild` installs one more |
+| `which-name` | The machine has more than one Kild, and nothing says which one you mean | Say which one: `sh install.sh --name <name>`. `--name kild` installs one more |
 | `master-key-missing` | The server starts with a master key from a file that is not there any more. Going on would leave its secrets unreadable | Put the file back from your backup, or say where it is now: `--master-key-file /path/to/master.key` |
 | `port-in-use` | The port (7680, or the one you chose) is taken by another program | `sh install.sh --port <free port>` (it prints the next free one), or stop the other program |
 | `network-unreachable` | The release server cannot be reached: DNS, refused, timeout or TLS | Behind a proxy: `export HTTPS_PROXY=http://proxy.example:3128` and rerun. Firewall: allow the host on port 443. TLS errors: check CA certificates and the clock. Offline: `--binary` |

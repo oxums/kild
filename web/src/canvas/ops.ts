@@ -14,7 +14,7 @@ import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { cleanMountPath, freeMountPath, mountPathError, volumeIn } from "./attach";
-import { dependentsFirst, dependentsOf } from "./dependents";
+import { dependentsFirst, dependentsOf, type DependentRow } from "./dependents";
 import { confirmDependents } from "./DependentsPrompt";
 import { confirmQueueDeletes } from "@/queues/delete";
 import { confirmKVDeletes } from "@/kv/delete";
@@ -269,16 +269,23 @@ export async function deleteSizeGroup(envId: ID, groupId: ID) {
   void refreshEnv(envId);
 }
 
-/** What was never deployed has no delete to stage and so no Undo: it goes at once. Asks before that; true when everything is deployed. */
-async function confirmNew(envId: ID, ids: ID[], what: string): Promise<boolean> {
-  const staged = new Set(view(envId)?.changeset?.changes.filter((c) => c.op === "create").map((c) => c.resourceId));
-  const fresh = ids.filter((id) => staged.has(id));
-  if (!fresh.length) return true;
+/**
+ * The one question before a delete: whether those that wait for it stop waiting, and that what was never deployed has
+ * no delete to stage and so no Undo: it goes at once. True without asking when neither is so.
+ */
+export async function confirmDelete(envId: ID, ids: ID[], dependents: DependentRow[] = []): Promise<boolean> {
+  const created = new Set(view(envId)?.changeset?.changes.filter((c) => c.op === "create").map((c) => c.resourceId));
+  const fresh = ids.filter((id) => created.has(id));
   const one = fresh.length === 1;
-  const name = (id: ID) => resourceOf(envId, id)?.name ?? volumeOf(envId, id)?.volume.name ?? id;
+  const atOnce =
+    fresh.length &&
+    `${one ? `${names(envId, fresh)[0]} was` : `${fresh.length === ids.length ? "The" : `${fresh.length} of the`} ${ids.length} you delete were`} never deployed, so ${one ? "it goes" : "they go"} at once, with every setting. This can't be undone.`;
+  if (dependents.length) return confirmDependents(names(envId, ids), dependents, atOnce || undefined);
+  if (!atOnce) return true;
+  const what = ids.every((id) => volumeOf(envId, id)) ? "volume" : "service";
   return confirm({
-    title: ids.length === 1 ? `Delete ${name(ids[0]!)}?` : `Delete ${ids.length} ${what}s?`,
-    body: `${ids.length === 1 ? "It was" : one ? `${name(fresh[0]!)} was` : fresh.length === ids.length ? "They were" : `${fresh.length} of them were`} never deployed, so ${one ? "it goes" : "they go"} at once, with every setting. This can't be undone.`,
+    title: ids.length === 1 ? `Delete ${names(envId, ids)[0]}?` : `Delete ${ids.length} ${what}s?`,
+    body: atOnce,
     confirmLabel: ids.length === 1 ? `Delete ${what}` : `Delete ${what}s`,
     danger: true,
   });
@@ -292,7 +299,7 @@ export async function deleteVolume(envId: ID, volumeId: ID) {
   const cur = volumeOf(envId, volumeId);
   if (!cur) return;
   const { volume, owner } = cur;
-  if (!(await confirmNew(envId, [volumeId], "volume"))) return;
+  if (!(await confirmDelete(envId, [volumeId]))) return;
   let cs: Changeset;
   try {
     cs = await staged(envId, `Couldn't delete ${volume.name}`, () => api.stageDelete(envId, volumeId), (v) => ({
@@ -331,7 +338,7 @@ export async function createVolume(envId: ID, o: { name: string; sizeBytes: numb
  * Stage deleting resources, with Undo. No confirmation for what is deployed: nothing is lost
  * until Deploy, which asks for the typed confirmation (panel/ops applyOrConfirm).
  * When others wait for one of them (dependsOn), asks first whether to drop that
- * dependency too (else the deploy would fail); Undo restores both.
+ * dependency too (else the deploy would fail); Undo restores both, but not what was never deployed.
  */
 export async function remove(envId: ID, ids: ID[]) {
   if (!ids.length) return;
@@ -339,7 +346,7 @@ export async function remove(envId: ID, ids: ID[]) {
   const one = ids.length === 1;
   const resources = view(envId)?.resources ?? [];
   const dependents = dependentsOf(resources, ids);
-  if (dependents.length ? !(await confirmDependents(list, dependents)) : !(await confirmNew(envId, ids, "service"))) return;
+  if (!(await confirmDelete(envId, ids, dependents))) return;
   if (!(await confirmQueueDeletes(resources, ids))) return; // a queue says what it holds and how long it is kept
   if (!(await confirmKVDeletes(resources, ids))) return; // so does a key-value store
   let last: Changeset | null = null;
@@ -371,8 +378,8 @@ export async function remove(envId: ID, ids: ID[]) {
       ? async () => {
           let cs: Changeset | null = null;
           for (const c of changeIds) cs = await api.discardChange(envId, c);
-          // Then the dependencies, as they were (their targets exist again).
-          for (const d of dependents) cs = await api.stageUpdate(envId, d.resource.id, { dependsOn: d.before });
+          // Then the dependencies, as they were, on what exists again: not on one that was never deployed.
+          for (const d of dependents) cs = await api.stageUpdate(envId, d.resource.id, { dependsOn: d.before.filter((x) => !dropped.includes(x.service)) });
           setChangeset(envId, cs);
           void queryClient.invalidateQueries({ queryKey: qk.env(envId) }); // the draft is merged into resources: refetch them too
         }

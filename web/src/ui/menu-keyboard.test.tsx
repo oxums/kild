@@ -3,6 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { loadResolved } from "@/settings/store";
 import { takeKeyboard, type TerminalView } from "@/shell-tab/terminal";
 import { closeContextMenu, ContextMenuHost, openContextMenu } from "./context-menu";
 
@@ -74,4 +75,29 @@ it("goes to a terminal that has loaded, unless a menu, a dialog or a field is in
   expect(takes()).toBe(false);
   get("dialog").setAttribute("data-ending-style", "");
   expect(takes()).toBe(true);
+});
+
+it("stays in the menu that opened last: one that fades out opens no submenu", async () => {
+  const more = { kind: "submenu" as const, label: "More", items: [{ kind: "item" as const, label: "Inner", onSelect: () => {} }] };
+  const open = (label: string) => act(async () => openContextMenu({ clientX: 5, clientY: 5 }, [{ kind: "item", label, onSelect: () => {} }, more]));
+  const set = (key: string, value: unknown) => ({ key, value, source: "override" as const, ref: { scope: "user" as const } });
+  loadResolved([set("ui.menu.submenu_delay", 10), set("ui.motion.speed", 0.25)]); // the pointer's delay ends while it still fades
+  const row = (m: Element) => [...m.querySelectorAll("[role=menuitem]")].at(-1)!;
+  try {
+    await open("First");
+    const first = menu();
+    await act(async () => row(first).dispatchEvent(new MouseEvent("pointermove", { bubbles: true })));
+    await open("Second");
+    await act(async () => row(first).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(first.isConnected).toBe(true); // it was still there to do it
+    expect(document.body.textContent).not.toContain("Inner");
+    const second = document.activeElement!;
+    expect(second.textContent).toContain("Second");
+
+    await act(async () => row(second).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(document.body.textContent).toContain("Inner"); // the open one still opens its own
+  } finally {
+    loadResolved(["ui.menu.submenu_delay", "ui.motion.speed"].map((key) => ({ key, source: "default" as const })));
+  }
 });

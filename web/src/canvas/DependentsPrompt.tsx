@@ -38,8 +38,8 @@ function Rows({ rows }: { rows: DependentRow[] }) {
   );
 }
 
-/** Asks whether to drop the dependency and delete; resolves false on Cancel. */
-export function confirmDependents(deleting: string[], rows: DependentRow[]): Promise<boolean> {
+/** Asks whether to drop the dependency and delete; resolves false on Cancel. `atOnce`: what of it no Undo brings back. */
+export function confirmDependents(deleting: string[], rows: DependentRow[], atOnce = "Both are staged, so Undo or Review can bring them back."): Promise<boolean> {
   const what = deleting.length === 1 ? `“${deleting[0]}”` : `these ${deleting.length} resources`;
   const n = rows.length;
   return confirm({
@@ -47,7 +47,7 @@ export function confirmDependents(deleting: string[], rows: DependentRow[]): Pro
     body: (
       <>
         {n === 1 ? "It starts after" : "They start after"} {what}. Delete it alone and the next deploy fails, because they would wait for something that is gone. Remove the
-        dependency from {n === 1 ? "it" : "them"} too? Both are staged, so Undo or Review can bring them back.
+        dependency from {n === 1 ? "it" : "them"} too? {atOnce}
         <Rows rows={rows} />
       </>
     ),

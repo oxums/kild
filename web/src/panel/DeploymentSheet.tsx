@@ -128,7 +128,8 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const hintVolume = hint && resource?.volumes.find((v) => v.mountPath === hint.path)?.id;
   return (
     <div ref={inOrder} className="flex flex-col gap-5">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
+      {/* Each row brings its own distance: a gap would be there twice around the block below while that is closed. */}
+      <dl className="-mb-2 grid grid-cols-[auto_1fr] gap-x-6 text-[13px] [&>dd]:pb-2 [&>dt]:pb-2">
         <Row k="Status">
           <span className="flex min-w-0 items-center gap-2">
             <StatusLine state={d.state} label={d.state === "paused" && resource?.kind === "vm" ? "Off" : isKept(d) ? "Kept" : look?.label} tone={look?.tone} className="shrink-0" />
@@ -140,7 +141,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           </span>
         </Row>
         {/* It opens when a deployment fails in front of somebody: the buttons below glide away from under the pointer. */}
-        <div className="col-span-2 -mx-1.5 -mb-2">
+        <div className="col-span-2 -mx-1.5">
           <Reveal show={!!why || d.state === "paused"}>
             <div className="flex flex-col gap-2 px-1.5 pb-2">
               {why && (

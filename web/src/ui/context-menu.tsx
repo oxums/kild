@@ -541,7 +541,7 @@ export function MenuList({
   };
 
   useEffect(() => {
-    if (!open) clearTimeout(timersRef.current.open);
+    if (!open) clearTimers(); // the one of the safe triangle would start the other again
   }, [open]);
 
   const openSub = (i: number, kb: boolean) => {

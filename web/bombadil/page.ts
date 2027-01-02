@@ -104,11 +104,13 @@ export function seen(w: Win): Seen {
 
   // The browser's own judgement (https://web.dev/articles/cls); what follows an input within 500 ms is left out by it.
   // A starved browser draws a new size seconds after the page heard of it: what moves first at a new size moved because of that.
-  let size = "";
+  // Not for ever: where nothing moved with the size, the first real jump would pass as that.
+  let size = "", sized = -1e9;
+  w.addEventListener("resize", () => (sized = w.performance.now()), true);
   new w.PerformanceObserver((list) => {
     const was = size;
     size = `${w.innerWidth} ${w.innerHeight}`;
-    if (was && was !== size) return;
+    if (was && was !== size && w.performance.now() - sized < 30_000) return;
     for (const e of list.getEntries() as any[]) {
       if (e.hadRecentInput || e.value < 0.01 || e.startTime - s.ours < CAUSED) continue;
       // A section around the view that grew above it stays where it is for everybody: what is seen of it begins at the same place.

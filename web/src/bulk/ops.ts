@@ -8,7 +8,7 @@ import { queryClient } from "@/app/queryClient";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { dependentsOf, type DependentRow } from "@/canvas/dependents";
-import { confirmDependents } from "@/canvas/DependentsPrompt";
+import { confirmDelete } from "@/canvas/ops";
 import { volumeIn } from "@/canvas/attach";
 import { askCache } from "@/cache/service";
 import { bulk } from "./api";
@@ -22,11 +22,12 @@ const nameOf = (envId: string) => (id: string) => {
 /** Undo for staged deletes: discards those changes from the draft again. */
 function undoDeletes(envId: string, ids: string[], cs: unknown, dependents: DependentRow[]) {
   const changes = (cs as { changes?: { id: string; op: string; resourceId: string }[] } | undefined)?.changes ?? [];
-  const toDiscard = changes.filter((c) => c.op === "delete" && ids.includes(c.resourceId)).map((c) => c.id);
-  if (!toDiscard.length) return undefined;
+  const staged = changes.filter((c) => c.op === "delete" && ids.includes(c.resourceId));
+  if (!staged.length) return undefined;
+  const gone = ids.filter((id) => !staged.some((c) => c.resourceId === id)); // never deployed: nothing can wait for it again
   return async () => {
-    for (const c of toDiscard) await api.discardChange(envId, c);
-    for (const d of dependents) await api.stageUpdate(envId, d.resource.id, { dependsOn: d.before });
+    for (const c of staged) await api.discardChange(envId, c.id);
+    for (const d of dependents) await api.stageUpdate(envId, d.resource.id, { dependsOn: d.before.filter((x) => !gone.includes(x.service)) });
     await queryClient.invalidateQueries({ queryKey: qk.env(envId) });
   };
 }
@@ -37,14 +38,14 @@ export async function runBulk(envId: string, action: BulkAction, ids: string[], 
   const names = ids.map(nameOf(envId));
   const danger = isDangerous(action);
   const c = confirmCopy(action, names);
-  // A delete only stages (with Undo); Deploy asks before anything is removed (applyOrConfirm), so only stop asks here.
+  // A delete of what is deployed only stages (with Undo); Deploy asks before anything is removed (applyOrConfirm), so only stop asks here.
   if (danger && action !== "delete") {
     const ok = await confirm({ title: c.title, body: c.body, confirmLabel: c.label, danger, typeToConfirm: confirmPhrase(action, ids.length) });
     if (!ok) return;
   }
-  // A delete others wait for (dependsOn) asks whether to drop the dependency too (canvas/DependentsPrompt).
+  // A delete others wait for (dependsOn), or of what was never deployed and goes at once, asks here.
   const dependents = action === "delete" ? dependentsOf(queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources ?? [], ids) : [];
-  if (dependents.length && !(await confirmDependents(names, dependents))) return;
+  if (action === "delete" && !(await confirmDelete(envId, ids, dependents))) return;
   const fresh = without ?? (action === "redeploy" ? await askCache(envId, ids) : []);
   if (!fresh) return;
   const v = verbOf(action);

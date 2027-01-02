@@ -108,7 +108,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		req.Platforms = []string{"linux/" + arch}
 		if component, forge := e.builds(id); forge != "" {
 			e.logs(d.ResourceID, d.ID, "build", "Building for linux/"+arch+" with "+component)
-		} else if e.builders.Offers() { // which machine, and whether it emulates, is said once it is known
+		} else if e.picks(cmp.Or(snap.BuildOn, &BuildOn{}).Node) { // which machine, and whether it emulates, is said once it is known
 		} else if err := build.Emulate(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID), arch); err != nil {
 			_, ferr := e.fail(ctx, d, domain.DeployFailed, "Nothing was built: "+err.Error()+". Or let GitHub Actions, GitLab CI or Forgejo build it: pick one in the service's Build settings.")
 			return "", ferr

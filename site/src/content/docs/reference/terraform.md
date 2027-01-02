@@ -895,6 +895,42 @@ resource "kild_component" "dns" {
 
 The import id is its id, the last part of its page's address in Settings › Components.
 
+## kild_build_list
+
+A build list: which machines build, how the next one is picked, and who builds when none of them can. Needs a token with the scope `manage`, and for a list of everybody one of an instance admin.
+
+```hcl
+resource "kild_build_list" "fast" {
+  name      = "Fast"
+  pool      = ["forge", "ampere-1"]
+  fallbacks = ["server"]
+  cache     = "share"
+}
+
+resource "kild_service" "web" {
+  # ...
+  config = { buildList = kild_build_list.fast.id }
+}
+```
+
+| Attribute | | |
+|---|---|---|
+| `name` | **required** | Its name. |
+| `cache` | optional | The build cache of services: `keep` (each machine has its own), `share` (the others get it too) or `clear` (deleted after each build). Default: `share` when the list is made with two machines or more, else `keep`. |
+| `fallbacks` | optional | The machines that build when none of the pool can, in this order. |
+| `pool` | optional | The machines that share the builds, by name or id. `server` is the one Kild runs on. With `round_robin` in the order of their turns. Default: every machine that may build, also those that join later. |
+| `strategy` | optional | How the next machine is picked: `auto`, `resources`, `round_robin` or `spare_server`. Default: `auto`. |
+| `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
+| `timeouts.create` | optional | Making it. Default: `20m`. |
+| `timeouts.delete` | optional | Deleting it. Default: `10m`. |
+| `timeouts.update` | optional | Changing it. Default: `20m`. |
+| `workspace` | optional | The id of the workspace it is for. Default: everybody on this Kild. Another workspace makes a new list. |
+| `id` | read only | Its id, for `buildList` in the `config` of a service. |
+
+### Import kild_build_list
+
+The import id is `its name` or `id (`list_…`)` or `and for one of a workspace `ws_…/fast``.
+
 ## kild_token
 
 An API token that stays. Its secret is in the state: whoever reads the state can use it. For a token that only this run needs, use the ephemeral resource of the same name. Making tokens needs a personal token with every scope in the provider, and a new one cannot live longer than that one.

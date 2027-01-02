@@ -20,6 +20,7 @@ kild builds edit <list> [flags]
 ```sh
   kild builds edit Fast --add-fallback server
   kild builds edit default --strategy round_robin
+  kild builds edit Fast --cache share
 ```
 
 ## Flags
@@ -28,6 +29,7 @@ kild builds edit <list> [flags]
 |---|---|---|---|
 | `--add-fallback` | `string` | none | a machine that builds when nobody before it can |
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
+| `--cache` | `string` | none | the build cache: keep (each machine has its own), share (the others get it too) or clear (deleted after each build). Left out for a new list: share with two machines or more |
 | `--every-machine` | `bool` | `false` | every machine that may build, also those that join later |
 | `--fallback` | `string` | none | who builds when none of them can, in this order, with commas; none: nobody |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |

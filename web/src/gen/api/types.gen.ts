@@ -2309,6 +2309,10 @@ export type BuildLimitsView = {
 
 export type BuildList = {
     /**
+     * What happens to the build cache of services. keep: each machine keeps its own. share: after a build its layers also go to the server's registry, and the next machine starts from them. clear: the machine deletes what only this service used, after each build.
+     */
+    cache: 'keep' | 'share' | 'clear';
+    /**
      * Every machine that may build shares the builds, also those that join later. pool is empty then.
      */
     everyMachine: boolean;
@@ -2338,7 +2342,23 @@ export type BuildList = {
     updatedAt?: string;
 };
 
+export type BuildListChoice = {
+    /**
+     * The id or the name of the list. Empty: the one it inherits.
+     */
+    list?: string;
+    scope: 'instance' | 'workspace' | 'project' | 'environment';
+    /**
+     * The id of the workspace, the project or the environment.
+     */
+    scopeId?: string;
+};
+
 export type BuildListIn = {
+    /**
+     * What happens to the build cache of services. Left out: as it is, and for a new list share with two machines or more, else keep.
+     */
+    cache?: 'keep' | 'share' | 'clear';
     /**
      * Every machine that may build shares the builds, also those that join later. pool is then not read.
      */
@@ -2387,6 +2407,10 @@ export type BuildListUse = {
 };
 
 export type BuildListView = {
+    /**
+     * What happens to the build cache of services. keep: each machine keeps its own. share: after a build its layers also go to the server's registry, and the next machine starts from them. clear: the machine deletes what only this service used, after each build.
+     */
+    cache: 'keep' | 'share' | 'clear';
     /**
      * Everything here that chose no other list uses it.
      */
@@ -2459,6 +2483,10 @@ export type BuildListsView = {
      * One was chosen at exactly this place: the environment that was asked for, else the project, the workspace, the instance. The one that counts has default.
      */
     set: boolean;
+    /**
+     * Why machines cannot share the build cache now: the builds of a list with cache share keep theirs to themselves.
+     */
+    shareNote?: string;
 };
 
 export type BuildMachineOption = {
@@ -2467,10 +2495,20 @@ export type BuildMachineOption = {
      * It may build. False: it is for services only, and no list can take it.
      */
     builds: boolean;
+    cpuCores: number;
+    /**
+     * Processors that are idle.
+     */
+    cpuFree: number;
     /**
      * server: the server's own machine.
      */
     id: string;
+    /**
+     * Bytes. Negative: not known.
+     */
+    memoryFree: number;
+    memoryTotal: number;
     name: string;
     onlyBuilds: boolean;
     /**
@@ -32823,6 +32861,31 @@ export type CreateBuildListResponses = {
 };
 
 export type CreateBuildListResponse = CreateBuildListResponses[keyof CreateBuildListResponses];
+
+export type ChooseBuildListData = {
+    body: BuildListChoice;
+    path?: never;
+    query?: never;
+    url: '/v1/build-lists/choose';
+};
+
+export type ChooseBuildListErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ChooseBuildListError = ChooseBuildListErrors[keyof ChooseBuildListErrors];
+
+export type ChooseBuildListResponses = {
+    /**
+     * OK
+     */
+    200: Resolved;
+};
+
+export type ChooseBuildListResponse = ChooseBuildListResponses[keyof ChooseBuildListResponses];
 
 export type PreviewBuildListData = {
     body: PreviewBuildListInBody;

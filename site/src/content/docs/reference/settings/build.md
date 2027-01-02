@@ -325,6 +325,20 @@ How much free memory and processor count when a build list picks a machine with 
 | Scopes | instance |
 | Environment | `KILD_BUILD_NODES_WEIGHT_RESOURCES` |
 
+### `build.nodes.weight.shared_cache`
+
+**Auto: what a shared build cache counts** · _advanced_
+
+With a build list whose machines share the build cache: what the cache of another machine is worth, next to 1 for the machine's own. It has to be downloaded first.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0.5` |
+| Range | 0 – 1 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_WEIGHT_SHARED_CACHE` |
+
 ## build.callback_url
 
 ### `build.callback_url`

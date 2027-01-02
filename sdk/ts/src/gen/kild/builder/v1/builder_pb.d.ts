@@ -801,6 +801,15 @@ export declare type Remote = Message<"kild.builder.v1.Remote"> & {
    * @generated from field: uint32 pids = 12;
    */
   pids: number;
+
+  /**
+   * The build cache that machines share (D494): imports and exports of the type
+   * registry, each ref as <repository>:<tag> without a host. The agent puts in
+   * its own way to the server. Agents from before it build without.
+   *
+   * @generated from field: kild.buildcache.v1.CacheDescriptors shared = 13;
+   */
+  shared?: CacheDescriptors | undefined;
 };
 
 /**

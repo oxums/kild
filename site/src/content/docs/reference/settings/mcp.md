@@ -31,7 +31,7 @@ API tags offered as tools when the client does not ask with ?groups= (comma-sepa
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"Projects,Environments,Canvas,Changes,Templates,Deployments,Variables,Observability,Databases,Previews,Activity,Sandboxes,Functions,Workflows,Coding"` |
+| Default | `"Projects,Environments,Canvas,Changes,Templates,Deployments,Variables,Observability,Databases,Previews,Activity,Sandboxes,Functions,Workflows,Coding,Build lists"` |
 | Scopes | instance |
 | Environment | `KILD_MCP_DEFAULT_GROUPS` |
 

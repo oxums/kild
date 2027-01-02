@@ -1331,14 +1331,18 @@ type Remote struct {
 	Attach        bool   `protobuf:"varint,3,opt,name=attach,proto3" json:"attach,omitempty"`
 	BuilderConfig string `protobuf:"bytes,4,opt,name=builder_config,json=builderConfig,proto3" json:"builder_config,omitempty"` // the settings this builder has on the server, as JSON
 	// For all builds on the machine together, so that its services keep room. 0: no limit.
-	CpuMillis     uint32 `protobuf:"varint,5,opt,name=cpu_millis,json=cpuMillis,proto3" json:"cpu_millis,omitempty"`
-	MemoryBytes   uint64 `protobuf:"varint,6,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
-	Weight        uint32 `protobuf:"varint,7,opt,name=weight,proto3" json:"weight,omitempty"`                                // cgroup cpu.weight and io.weight of all builds; a service has 100
-	AtOnce        uint32 `protobuf:"varint,8,opt,name=at_once,json=atOnce,proto3" json:"at_once,omitempty"`                  // builds at the same time
-	MinFreeDisk   uint64 `protobuf:"varint,9,opt,name=min_free_disk,json=minFreeDisk,proto3" json:"min_free_disk,omitempty"` // bytes: with less none starts, with less than half a running one ends
-	IdleMs        int64  `protobuf:"varint,10,opt,name=idle_ms,json=idleMs,proto3" json:"idle_ms,omitempty"`                 // BuildKit ends when nothing was built for this long
-	DetachMs      int64  `protobuf:"varint,11,opt,name=detach_ms,json=detachMs,proto3" json:"detach_ms,omitempty"`           // how long a build goes on while the server is away
-	Pids          uint32 `protobuf:"varint,12,opt,name=pids,proto3" json:"pids,omitempty"`                                   // processes and threads of this build at a time. 0: no limit
+	CpuMillis   uint32 `protobuf:"varint,5,opt,name=cpu_millis,json=cpuMillis,proto3" json:"cpu_millis,omitempty"`
+	MemoryBytes uint64 `protobuf:"varint,6,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	Weight      uint32 `protobuf:"varint,7,opt,name=weight,proto3" json:"weight,omitempty"`                                // cgroup cpu.weight and io.weight of all builds; a service has 100
+	AtOnce      uint32 `protobuf:"varint,8,opt,name=at_once,json=atOnce,proto3" json:"at_once,omitempty"`                  // builds at the same time
+	MinFreeDisk uint64 `protobuf:"varint,9,opt,name=min_free_disk,json=minFreeDisk,proto3" json:"min_free_disk,omitempty"` // bytes: with less none starts, with less than half a running one ends
+	IdleMs      int64  `protobuf:"varint,10,opt,name=idle_ms,json=idleMs,proto3" json:"idle_ms,omitempty"`                 // BuildKit ends when nothing was built for this long
+	DetachMs    int64  `protobuf:"varint,11,opt,name=detach_ms,json=detachMs,proto3" json:"detach_ms,omitempty"`           // how long a build goes on while the server is away
+	Pids        uint32 `protobuf:"varint,12,opt,name=pids,proto3" json:"pids,omitempty"`                                   // processes and threads of this build at a time. 0: no limit
+	// The build cache that machines share (D494): imports and exports of the type
+	// registry, each ref as <repository>:<tag> without a host. The agent puts in
+	// its own way to the server. Agents from before it build without.
+	Shared        *v11.CacheDescriptors `protobuf:"bytes,13,opt,name=shared,proto3" json:"shared,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1455,6 +1459,13 @@ func (x *Remote) GetPids() uint32 {
 		return x.Pids
 	}
 	return 0
+}
+
+func (x *Remote) GetShared() *v11.CacheDescriptors {
+	if x != nil {
+		return x.Shared
+	}
+	return nil
 }
 
 // BuildProblem is the detail of an error that is the machine's and not the
@@ -3540,7 +3551,7 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"restore_ms\x18\a \x01(\x03R\trestoreMs\x12\x17\n" +
 	"\asave_ms\x18\b \x01(\x03R\x06saveMs\x12\x1d\n" +
 	"\n" +
-	"refresh_ms\x18\t \x01(\x03R\trefreshMs\"\xde\x02\n" +
+	"refresh_ms\x18\t \x01(\x03R\trefreshMs\"\x9c\x03\n" +
 	"\x06Remote\x12\x14\n" +
 	"\x05right\x18\x01 \x01(\tR\x05right\x12\x1e\n" +
 	"\n" +
@@ -3557,7 +3568,8 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\aidle_ms\x18\n" +
 	" \x01(\x03R\x06idleMs\x12\x1b\n" +
 	"\tdetach_ms\x18\v \x01(\x03R\bdetachMs\x12\x12\n" +
-	"\x04pids\x18\f \x01(\rR\x04pids\"x\n" +
+	"\x04pids\x18\f \x01(\rR\x04pids\x12<\n" +
+	"\x06shared\x18\r \x01(\v2$.kild.buildcache.v1.CacheDescriptorsR\x06shared\"x\n" +
 	"\fBuildProblem\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x1d\n" +
 	"\n" +
@@ -3810,46 +3822,47 @@ var file_kild_builder_v1_builder_proto_depIdxs = []int32{
 	18, // 19: kild.builder.v1.BuildRequest.cache_policy:type_name -> kild.builder.v1.CachePolicy
 	16, // 20: kild.builder.v1.BuildRequest.remote:type_name -> kild.builder.v1.Remote
 	15, // 21: kild.builder.v1.BuildRequest.folders:type_name -> kild.builder.v1.FolderCaches
-	19, // 22: kild.builder.v1.CachePolicy.rules:type_name -> kild.builder.v1.CacheRule
-	7,  // 23: kild.builder.v1.BuildResult.plan:type_name -> kild.builder.v1.Plan
-	27, // 24: kild.builder.v1.BuildResult.base_images:type_name -> kild.builder.v1.BaseImage
-	22, // 25: kild.builder.v1.BuildResponse.step_started:type_name -> kild.builder.v1.StepStarted
-	25, // 26: kild.builder.v1.BuildResponse.log:type_name -> kild.builder.v1.BuildLog
-	23, // 27: kild.builder.v1.BuildResponse.step_finished:type_name -> kild.builder.v1.StepFinished
-	26, // 28: kild.builder.v1.BuildResponse.result:type_name -> kild.builder.v1.BuildResult
-	24, // 29: kild.builder.v1.BuildResponse.progress:type_name -> kild.builder.v1.StepProgress
-	28, // 30: kild.builder.v1.BuildResponse.hold:type_name -> kild.builder.v1.Hold
-	31, // 31: kild.builder.v1.BuildResponse.usage:type_name -> kild.builder.v1.BuildUsage
-	29, // 32: kild.builder.v1.BuildResponse.waiting:type_name -> kild.builder.v1.Waiting
-	5,  // 33: kild.builder.v1.PackSourceRequest.source:type_name -> kild.builder.v1.Source
-	25, // 34: kild.builder.v1.PackSourceResponse.log:type_name -> kild.builder.v1.BuildLog
-	18, // 35: kild.builder.v1.ReadCachesRequest.policy:type_name -> kild.builder.v1.CachePolicy
-	38, // 36: kild.builder.v1.ReadCachesResponse.info:type_name -> kild.builder.v1.CacheInfo
-	39, // 37: kild.builder.v1.ReadCachesResponse.layers:type_name -> kild.builder.v1.CacheLayers
-	40, // 38: kild.builder.v1.CacheLayers.layers:type_name -> kild.builder.v1.CacheLayer
-	41, // 39: kild.builder.v1.CacheLayer.used_by:type_name -> kild.builder.v1.CacheUse
-	18, // 40: kild.builder.v1.PruneCacheRequest.policy:type_name -> kild.builder.v1.CachePolicy
-	1,  // 41: kild.builder.v1.BuilderService.GetCapabilities:input_type -> kild.builder.v1.GetCapabilitiesRequest
-	10, // 42: kild.builder.v1.BuilderService.Validate:input_type -> kild.builder.v1.ValidateRequest
-	12, // 43: kild.builder.v1.BuilderService.Detect:input_type -> kild.builder.v1.DetectRequest
-	14, // 44: kild.builder.v1.BuilderService.Build:input_type -> kild.builder.v1.BuildRequest
-	34, // 45: kild.builder.v1.BuilderService.Cancel:input_type -> kild.builder.v1.CancelRequest
-	36, // 46: kild.builder.v1.BuilderService.ReadCaches:input_type -> kild.builder.v1.ReadCachesRequest
-	42, // 47: kild.builder.v1.BuilderService.PruneCache:input_type -> kild.builder.v1.PruneCacheRequest
-	32, // 48: kild.builder.v1.BuilderService.PackSource:input_type -> kild.builder.v1.PackSourceRequest
-	2,  // 49: kild.builder.v1.BuilderService.GetCapabilities:output_type -> kild.builder.v1.GetCapabilitiesResponse
-	11, // 50: kild.builder.v1.BuilderService.Validate:output_type -> kild.builder.v1.ValidateResponse
-	13, // 51: kild.builder.v1.BuilderService.Detect:output_type -> kild.builder.v1.DetectResponse
-	30, // 52: kild.builder.v1.BuilderService.Build:output_type -> kild.builder.v1.BuildResponse
-	35, // 53: kild.builder.v1.BuilderService.Cancel:output_type -> kild.builder.v1.CancelResponse
-	37, // 54: kild.builder.v1.BuilderService.ReadCaches:output_type -> kild.builder.v1.ReadCachesResponse
-	43, // 55: kild.builder.v1.BuilderService.PruneCache:output_type -> kild.builder.v1.PruneCacheResponse
-	33, // 56: kild.builder.v1.BuilderService.PackSource:output_type -> kild.builder.v1.PackSourceResponse
-	49, // [49:57] is the sub-list for method output_type
-	41, // [41:49] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	49, // 22: kild.builder.v1.Remote.shared:type_name -> kild.buildcache.v1.CacheDescriptors
+	19, // 23: kild.builder.v1.CachePolicy.rules:type_name -> kild.builder.v1.CacheRule
+	7,  // 24: kild.builder.v1.BuildResult.plan:type_name -> kild.builder.v1.Plan
+	27, // 25: kild.builder.v1.BuildResult.base_images:type_name -> kild.builder.v1.BaseImage
+	22, // 26: kild.builder.v1.BuildResponse.step_started:type_name -> kild.builder.v1.StepStarted
+	25, // 27: kild.builder.v1.BuildResponse.log:type_name -> kild.builder.v1.BuildLog
+	23, // 28: kild.builder.v1.BuildResponse.step_finished:type_name -> kild.builder.v1.StepFinished
+	26, // 29: kild.builder.v1.BuildResponse.result:type_name -> kild.builder.v1.BuildResult
+	24, // 30: kild.builder.v1.BuildResponse.progress:type_name -> kild.builder.v1.StepProgress
+	28, // 31: kild.builder.v1.BuildResponse.hold:type_name -> kild.builder.v1.Hold
+	31, // 32: kild.builder.v1.BuildResponse.usage:type_name -> kild.builder.v1.BuildUsage
+	29, // 33: kild.builder.v1.BuildResponse.waiting:type_name -> kild.builder.v1.Waiting
+	5,  // 34: kild.builder.v1.PackSourceRequest.source:type_name -> kild.builder.v1.Source
+	25, // 35: kild.builder.v1.PackSourceResponse.log:type_name -> kild.builder.v1.BuildLog
+	18, // 36: kild.builder.v1.ReadCachesRequest.policy:type_name -> kild.builder.v1.CachePolicy
+	38, // 37: kild.builder.v1.ReadCachesResponse.info:type_name -> kild.builder.v1.CacheInfo
+	39, // 38: kild.builder.v1.ReadCachesResponse.layers:type_name -> kild.builder.v1.CacheLayers
+	40, // 39: kild.builder.v1.CacheLayers.layers:type_name -> kild.builder.v1.CacheLayer
+	41, // 40: kild.builder.v1.CacheLayer.used_by:type_name -> kild.builder.v1.CacheUse
+	18, // 41: kild.builder.v1.PruneCacheRequest.policy:type_name -> kild.builder.v1.CachePolicy
+	1,  // 42: kild.builder.v1.BuilderService.GetCapabilities:input_type -> kild.builder.v1.GetCapabilitiesRequest
+	10, // 43: kild.builder.v1.BuilderService.Validate:input_type -> kild.builder.v1.ValidateRequest
+	12, // 44: kild.builder.v1.BuilderService.Detect:input_type -> kild.builder.v1.DetectRequest
+	14, // 45: kild.builder.v1.BuilderService.Build:input_type -> kild.builder.v1.BuildRequest
+	34, // 46: kild.builder.v1.BuilderService.Cancel:input_type -> kild.builder.v1.CancelRequest
+	36, // 47: kild.builder.v1.BuilderService.ReadCaches:input_type -> kild.builder.v1.ReadCachesRequest
+	42, // 48: kild.builder.v1.BuilderService.PruneCache:input_type -> kild.builder.v1.PruneCacheRequest
+	32, // 49: kild.builder.v1.BuilderService.PackSource:input_type -> kild.builder.v1.PackSourceRequest
+	2,  // 50: kild.builder.v1.BuilderService.GetCapabilities:output_type -> kild.builder.v1.GetCapabilitiesResponse
+	11, // 51: kild.builder.v1.BuilderService.Validate:output_type -> kild.builder.v1.ValidateResponse
+	13, // 52: kild.builder.v1.BuilderService.Detect:output_type -> kild.builder.v1.DetectResponse
+	30, // 53: kild.builder.v1.BuilderService.Build:output_type -> kild.builder.v1.BuildResponse
+	35, // 54: kild.builder.v1.BuilderService.Cancel:output_type -> kild.builder.v1.CancelResponse
+	37, // 55: kild.builder.v1.BuilderService.ReadCaches:output_type -> kild.builder.v1.ReadCachesResponse
+	43, // 56: kild.builder.v1.BuilderService.PruneCache:output_type -> kild.builder.v1.PruneCacheResponse
+	33, // 57: kild.builder.v1.BuilderService.PackSource:output_type -> kild.builder.v1.PackSourceResponse
+	50, // [50:58] is the sub-list for method output_type
+	42, // [42:50] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_kild_builder_v1_builder_proto_init() }

@@ -136,15 +136,16 @@ func (s *Server) serverFree() (int64, float64) {
 	return int64(u.MemoryAvailable), max(0, u.CPUCores-u.Load) //nolint:gosec // UsageOf keeps it below
 }
 
-// buildMachines are the machines a list can have. What services take on one that
-// builds nothing is not for everybody: admin.
-func (s *Server) buildMachines(admin bool) []BuildMachineOption {
+// buildMachines are the machines a list can have. What they have free says what others
+// do there, so it is for those who pick a machine, and on one that builds nothing for
+// admins.
+func (s *Server) buildMachines(picks, admin bool) []BuildMachineOption {
 	here, running := s.builders.Here(), map[string]int{}
 	for _, r := range s.builders.Running() {
 		running[r.Node]++
 	}
 	server := BuildMachineOption{ID: placement.Server, Name: placement.Server, Architecture: runtime.GOARCH, Builds: buildnodes.SetUseServer.Get(s.cfg, config.Instance), Usable: true, Running: here, MemoryFree: -1, MemoryTotal: -1}
-	if u := s.serverNode().Usage; u != nil && (server.Builds || admin) {
+	if u := s.serverNode().Usage; u != nil && (server.Builds && picks || admin) {
 		server.MemoryFree, server.MemoryTotal = int64(u.MemoryAvailable), int64(u.MemoryTotal) //nolint:gosec // UsageOf keeps them below
 		server.CPUFree, server.CPUCores = max(0, u.CPUCores-u.Load), u.CPUCores
 	}
@@ -155,7 +156,7 @@ func (s *Server) buildMachines(admin bool) []BuildMachineOption {
 	places, _ := s.nodes.BuildPlaces() // while they are not known there is the server
 	for _, p := range places {
 		o := BuildMachineOption{ID: p.ID, Name: p.Name, Architecture: p.Arch, Builds: nodes.Builds(p.Role), OnlyBuilds: p.Role == nodes.RoleBuilds, Reason: p.Out, Running: running[p.ID], Slow: p.Slow, MemoryFree: -1, MemoryTotal: -1}
-		if o.Builds || admin {
+		if o.Builds && picks || admin {
 			o.MemoryFree, o.MemoryTotal, o.CPUFree, o.CPUCores = p.MemoryFree, p.MemoryTotal, p.CPUFree, p.CPUCores
 		}
 		if !o.Builds {
@@ -227,7 +228,8 @@ func (s *Server) buildLists(ctx context.Context, p *auth.Principal, q ChainQuery
 	if err != nil {
 		return nil, err
 	}
-	out := &BuildListsView{Offered: s.builders.Offers(), Items: []BuildListView{}, Machines: s.buildMachines(places[len(places)-1].Manage), Places: places}
+	out := &BuildListsView{Offered: s.builders.Offers(), Items: []BuildListView{}, Places: places,
+		Machines: s.buildMachines(slices.ContainsFunc(places, func(p BuildListPlace) bool { return p.Manage }), places[len(places)-1].Manage)}
 	if out.Offered {
 		if _, err := s.deploy.SharedCache(ctx); err != nil {
 			out.ShareNote = err.Error()
@@ -448,6 +450,18 @@ func (s *Server) checkBuildList(ctx context.Context, ref config.Ref, key string,
 	if key != buildnodes.SetList.Key || s.builders.Lists() == nil {
 		return nil
 	}
+	def, _ := config.Lookup(key)
+	v, err := def.Normalize(value)
+	if err != nil {
+		return err
+	}
+	name, _ := v.(string)
+	_, err = s.buildListAt(ctx, ref, name)
+	return err
+}
+
+// buildListAt is the list that a name or an id means at a place.
+func (s *Server) buildListAt(ctx context.Context, ref config.Ref, name string) (buildnodes.BuildList, error) {
 	ws := ref.ID
 	switch ref.Scope {
 	case config.ScopeInstance:
@@ -455,28 +469,33 @@ func (s *Server) checkBuildList(ctx context.Context, ref config.Ref, key string,
 	case config.ScopeProject, config.ScopeEnvironment:
 		r, err := s.Authz.Scope(ctx, ref)
 		if err != nil {
-			return err
+			return buildnodes.BuildList{}, err
 		}
 		ws = r.WorkspaceID
 	}
 	all, err := s.builders.Lists().All(ctx, ws)
 	if err != nil {
-		return err
+		return buildnodes.BuildList{}, err
 	}
-	def, _ := config.Lookup(key)
-	v, err := def.Normalize(value)
-	if err != nil {
-		return err
-	}
-	name, _ := v.(string)
-	if _, ok := buildnodes.Find(all, name); !ok {
+	l, ok := buildnodes.Find(all, name)
+	if !ok {
 		names := make([]string, len(all))
 		for i, l := range all {
 			names[i] = l.Name
 		}
-		return problem(http.StatusUnprocessableEntity, "unknown_build_list", "There is no such build list", fmt.Sprintf("%q is not a list that can be used here. There are: %s.", nodes.Clean(name, 64), strings.Join(names, ", ")))
+		return l, problem(http.StatusUnprocessableEntity, "unknown_build_list", "There is no such build list", fmt.Sprintf("%q is not a list that can be used here. There are: %s.", nodes.Clean(name, 64), strings.Join(names, ", ")))
 	}
-	return nil
+	return l, nil
+}
+
+// isDefaultList says whether everything that chose no other list builds by l.
+func (s *Server) isDefaultList(ctx context.Context, l buildnodes.BuildList) (bool, error) {
+	all, err := s.builders.Lists().All(ctx, "") // a workspace's list with the name that the instance set is another one
+	if err != nil {
+		return false, err
+	}
+	inst, _ := buildnodes.Find(all, fmt.Sprint(s.cfg.Resolve(buildnodes.SetList.Key, config.Instance).Value))
+	return inst.ID == l.ID, nil
 }
 
 // buildWhere words where a build would run.
@@ -656,15 +675,13 @@ func (s *Server) registerBuildLists() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			all, err := s.builders.Lists().All(ctx, "") // a workspace's list with the name that the instance set is another one
+			isDefault, err := s.isDefaultList(ctx, l)
 			if err != nil {
 				return nil, s.fail(err)
 			}
 			at := config.Ref{Scope: config.ScopeInstance}
 			ofAll := s.cfg.Resolve(buildnodes.SetList.Key, config.Instance)
-			inst, _ := buildnodes.Find(all, fmt.Sprint(ofAll.Value))
 			uses := by[l.ID]
-			isDefault := inst.ID == l.ID
 			if !in.Confirm && (len(uses) > 0 || isDefault) && l.Revision > 0 {
 				p, err := me(ctx)
 				if err != nil {
@@ -716,10 +733,11 @@ func (s *Server) registerBuildLists() {
 			var to any // nil: what it inherits
 			action := "setting.reset"
 			if b.List != "" {
-				to, action = b.List, "setting.changed"
-				if err := s.checkBuildList(ctx, ref, key, to); err != nil {
+				l, err := s.buildListAt(ctx, ref, b.List)
+				if err != nil {
 					return nil, s.fail(err)
 				}
+				to, action = l.ID, "setting.changed" // an id, which outlives another name
 			}
 			if err := s.changeSetting(ctx, ref, key, to, p.User.ID); err != nil {
 				return nil, s.fail(err)
@@ -821,7 +839,10 @@ func goneList(l *buildnodes.BuildList, uses []BuildListUse, isDefault bool, see 
 	if l.ID == buildnodes.DefaultList {
 		return "The list Default goes back to what it was at first: every machine that may build, the server last. That counts for everything that uses it."
 	}
-	say := l.Name + " is used by " + strings.Join(names, ", ") + ". They get the list they inherit instead."
+	say := "Nothing chose it."
+	if len(names) > 0 {
+		say = l.Name + " is used by " + strings.Join(names, ", ") + ". They get the list they inherit instead."
+	}
 	if isDefault {
 		say = l.Name + " is the list that everything without a choice of its own uses. That becomes Default instead."
 		if len(names) > 0 {

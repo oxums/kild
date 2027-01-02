@@ -116,19 +116,14 @@ func (s *Server) manageTarget(ctx context.Context, p *auth.Principal, op string,
 			if err := s.buildListPlace(ctx, authz.Read, &l); err != nil {
 				return nil, err
 			}
-			of := "everybody on this Kild"
-			if l.ScopeID != "" {
-				ws, err := s.Authz.Workspace(ctx, p, authz.Read, l.ScopeID)
-				if err != nil {
-					return nil, err
-				}
-				of = "the workspace " + ws.Name
-			}
-			v, err := s.buildListNext(ctx, in, l)
+			of, err := s.buildListFor(ctx, p, l)
 			if err != nil {
 				return nil, err
 			}
-			return &actTarget{all: true, title: "Make the build list " + argString(in, "name") + " for " + of, detail: changesText(nil, v, false)}, nil
+			if l, err = s.buildListNext(ctx, in, l); err != nil {
+				return nil, err
+			}
+			return &actTarget{all: true, title: "Make the build list " + l.Name + " for " + of, detail: s.buildListText(nil, l)}, nil
 		}
 		l, err := s.builders.Lists().Get(ctx, id)
 		if err != nil {
@@ -137,22 +132,37 @@ func (s *Server) manageTarget(ctx context.Context, p *auth.Principal, op string,
 		if err := s.buildListPlace(ctx, authz.Read, &l); err != nil {
 			return nil, err
 		}
+		of, err := s.buildListFor(ctx, p, l)
+		if err != nil {
+			return nil, err
+		}
+		uses, err := s.buildListUses(ctx)
+		if err != nil {
+			return nil, err
+		}
+		isDefault, err := s.isDefaultList(ctx, l)
+		if err != nil {
+			return nil, err
+		}
 		if op == "delete-build-list" {
-			by, err := s.buildListUses(ctx)
+			see, err := s.seesProjects(ctx, p)
 			if err != nil {
 				return nil, err
 			}
-			detail := "Nothing chose it"
-			if n := len(by[l.ID]); n > 0 {
-				detail = fmt.Sprintf("Chosen in %d places, which then build by the list they inherit", n)
-			}
-			return &actTarget{title: "Delete the build list " + l.Name, detail: detail, confirm: "true"}, nil
+			return &actTarget{all: true, title: "Delete the build list " + l.Name + " for " + of, detail: goneList(&l, uses[l.ID], isDefault, see), confirm: "true"}, nil
 		}
 		next, err := s.buildListNext(ctx, in, l)
 		if err != nil {
 			return nil, err
 		}
-		return &actTarget{all: true, title: "Change the build list " + l.Name, detail: changesText(parsed(s.buildListFields(l)), next, true)}, nil
+		detail := s.buildListText(&l, next)
+		if isDefault {
+			detail += "\nEverything that chose no other list builds by it"
+		}
+		if n := len(uses[l.ID]); n > 0 {
+			detail += fmt.Sprintf("\nPlaces that chose it: %d", n)
+		}
+		return &actTarget{all: true, title: "Change the build list " + l.Name + " for " + of, detail: detail}, nil
 	case "choose-build-list":
 		return s.chooseListTarget(ctx, p, in)
 	case "take-volume-snapshot", "restore-volume-snapshot", "delete-volume-snapshot":
@@ -328,50 +338,82 @@ func (s *Server) chooseListTarget(ctx context.Context, p *auth.Principal, in map
 		}
 	}
 	if c.List != "" {
-		if err := s.checkBuildList(ctx, ref, buildnodes.SetList.Key, c.List); err != nil {
+		l, err := s.buildListAt(ctx, ref, c.List)
+		if err != nil {
 			return nil, err
 		}
-		next = c.List
+		next = l.ID
 	}
-	lists := make([]buildnodes.BuildList, len(v.Items))
-	for i, l := range v.Items {
-		lists[i] = l.BuildList
+	l, err := s.builders.Lists().Get(ctx, next)
+	if err != nil {
+		return nil, err
 	}
-	l, _ := buildnodes.Find(lists, next)
 	t.title = "Use the build list " + l.Name + " for " + of
 	if t.detail = "Now: " + now; c.List == "" {
 		t.detail += "\nThe choice made here is taken back, so it goes by the one it inherits"
 	}
+	t.detail += "\n" + s.buildListText(nil, l)
 	return t, nil
 }
 
-// buildListNext are the fields of a build list as they will be saved. was is the list, or the place of a new one.
-func (s *Server) buildListNext(ctx context.Context, in map[string]json.RawMessage, was buildnodes.BuildList) (map[string]json.RawMessage, error) {
+// buildListFor words who can use a list.
+func (s *Server) buildListFor(ctx context.Context, p *auth.Principal, l buildnodes.BuildList) (string, error) {
+	if l.ScopeID == "" {
+		return "everybody on this Kild", nil
+	}
+	ws, err := s.Authz.Workspace(ctx, p, authz.Read, l.ScopeID)
+	if err != nil {
+		return "", err
+	}
+	return "the workspace " + ws.Name, nil
+}
+
+// buildListNext is a build list as it will be saved. was is the list, or the place of a new one.
+func (s *Server) buildListNext(ctx context.Context, in map[string]json.RawMessage, was buildnodes.BuildList) (buildnodes.BuildList, error) {
 	var b buildListIn
 	if err := asBody(in, &b); err != nil {
-		return nil, err
+		return was, err
 	}
 	l := b.list(was.ID, 0)
 	l.Scope, l.ScopeID = was.Scope, was.ScopeID
-	if err := s.builders.Lists().Check(ctx, was.ScopeID, &l); err != nil {
-		return nil, err
-	}
-	return s.buildListFields(l), nil
+	return l, s.builders.Lists().Check(ctx, was.ScopeID, &l)
 }
 
-// buildListFields are the fields of a build list, with its machines by name.
-func (s *Server) buildListFields(l buildnodes.BuildList) map[string]json.RawMessage {
-	for _, part := range []*[]string{&l.Pool, &l.Fallbacks} {
-		*part = slices.Clone(*part)
-		for i, id := range *part {
-			(*part)[i] = s.nodes.Name(id)
+// The words of a build list's choices, as its page has them.
+var buildListWords = map[string]string{
+	placement.BuildAuto: "Auto", placement.BuildRoom: "More resources available", placement.BuildTurns: "Round robin", placement.BuildSpare: "Spare the server",
+	buildnodes.CacheKeep: "Keep on the machine", buildnodes.CacheShare: "Share between machines", buildnodes.CacheClear: "Clear automatically",
+}
+
+// buildListText is what a card says of a build list, with every machine by name and in
+// order, as somebody agrees to where code is built. With was it is only what changes.
+func (s *Server) buildListText(was *buildnodes.BuildList, l buildnodes.BuildList) string {
+	lines := func(l buildnodes.BuildList) [][2]string {
+		names := func(ids []string) string {
+			out := make([]string, len(ids))
+			for i, id := range ids {
+				out[i] = s.nodes.Name(id)
+			}
+			return cmp.Or(strings.Join(out, ", "), "none")
+		}
+		pool := "every machine that may build"
+		if !l.Everyone {
+			pool = names(l.Pool)
+		}
+		return [][2]string{{"Name", l.Name}, {"Machines", pool}, {"Picked by", buildListWords[l.Strategy]}, {"When none of them can", names(l.Fallbacks)}, {"Build cache", buildListWords[l.Cache]}}
+	}
+	var out []string
+	for i, x := range lines(l) {
+		switch {
+		case was == nil:
+			if i > 0 { // the title has the name
+				out = append(out, x[0]+": "+x[1])
+			}
+		case lines(*was)[i] != x:
+			out = append(out, x[0]+": "+lines(*was)[i][1]+" → "+x[1])
 		}
 	}
-	out := rawFields(l)
-	for _, k := range []string{"id", "revision", "updatedAt", "scope", "scopeId"} {
-		delete(out, k)
-	}
-	return out
+	return cmp.Or(strings.Join(out, "\n"), "Nothing changes")
 }
 
 // withConfirm is a delete's arguments with the confirmation it asks for: the card's click is that.

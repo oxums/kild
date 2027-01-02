@@ -248,7 +248,11 @@ that may build, with the server last. Which machines may build at all: kild node
 			if pool == "" && !every {
 				return &cliError{What: "Which machines?", Why: "A build list needs at least one.", Fix: "Name them, or take every one that may build:", Cmd: "kild builds create " + quoteArg(args[0]) + " --pool server\nkild builds create " + quoteArg(args[0]) + " --every-machine", Code: "usage"}
 			}
-			return save(r, http.MethodPost, "/v1/build-lists", nil, map[string]any{"scope": r.kind, "scopeId": r.id, "name": args[0], "everyMachine": every, "pool": machineList(pool), "strategy": strategy, "cache": cache, "fallbacks": machineList(fallback)}, "made")
+			l := map[string]any{"scope": r.kind, "scopeId": r.id, "name": args[0], "everyMachine": every, "pool": machineList(pool), "strategy": strategy, "fallbacks": machineList(fallback)}
+			if cache != "" { // else the server decides
+				l["cache"] = cache
+			}
+			return save(r, http.MethodPost, "/v1/build-lists", nil, l, "made")
 		}}), false))
 
 	edit := shape(&cobra.Command{Use: "edit <list>", Short: "Change a build list: only what you name", Args: cobra.ExactArgs(1),

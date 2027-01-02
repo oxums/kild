@@ -66,7 +66,7 @@ func (s *Server) buildElsewhere(ctx context.Context, p *auth.Principal, id strin
 		out.Node = n.Next
 	}
 	times := deploy.BuildTimes(pr.ID, id, n.Architecture)
-	for _, o := range s.buildMachines(admin) {
+	for _, o := range s.buildMachines(true, admin) {
 		m := BuildElsewhereMachine{BuildMachineOption: o, Emulated: o.Architecture != n.Architecture}
 		for _, t := range times {
 			if t.Node == o.ID {

@@ -1233,10 +1233,11 @@ resource "kild_service" "web" {
 			}
 			machines(o, "pool", l.Pool, names)
 			machines(o, "fallbacks", l.Fallbacks, names)
-			for k, v := range map[string]string{"strategy": l.Strategy, "cache": l.Cache} {
-				if (o.importing || o.state[k] != nil) && v != str(o.state[k]) {
-					o.set[k] = v
-				}
+			if l.Strategy != cmp.Or(str(o.state["strategy"]), "auto") { // what the next change would make it again
+				o.set["strategy"] = l.Strategy
+			}
+			if (o.importing || o.state["cache"] != nil) && l.Cache != str(o.state["cache"]) { // left out it stays as it is
+				o.set["cache"] = l.Cache
 			}
 			return nil
 		},

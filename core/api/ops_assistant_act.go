@@ -368,7 +368,8 @@ func (s *Server) runApproved(p *auth.Principal, outer *http.Request) func(contex
 		if op == nil {
 			return "The operation " + a.Operation + " no longer exists in this Kild.", true
 		}
-		if strings.HasPrefix(a.Operation, "update-") { // a change replaces what is there: only if that is still what the card showed
+		// A change replaces what is there, and a build list says where code is built: only if that is still what the card showed.
+		if strings.HasPrefix(a.Operation, "update-") || strings.HasSuffix(a.Operation, "-build-list") {
 			in, _, err := callArgs(op, a.Input)
 			if err != nil {
 				return err.Error(), true

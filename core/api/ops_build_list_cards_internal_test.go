@@ -24,7 +24,7 @@ func (twoMachines) Name(id string) string { return id }
 
 // The assistant changes where code is built only after somebody agreed, and to exactly
 // that: the card names every machine in its order, and a list that is another one by the
-// time of the click is neither overwritten, nor deleted, nor used.
+// time of the click is neither overwritten nor used, and one in use by then not deleted.
 func TestBuildListCards(t *testing.T) {
 	w := newMentionWorld(t)
 	log := slog.New(slog.DiscardHandler)
@@ -70,7 +70,6 @@ func TestBuildListCards(t *testing.T) {
 	}
 	old := []*assistant.Approval{
 		card("update-build-list", `{"id":"`+l.ID+`","revision":1,"body":{"name":"Fast","pool":["berlin","forge"],"strategy":"round_robin","fallbacks":["server"],"cache":"clear"}}`, "forge, berlin → berlin, forge", "Share", "Clear"),
-		card("delete-build-list", `{"id":"`+l.ID+`"}`, "Fast"),
 		card("choose-build-list", `{"body":{"scope":"project","scopeId":"`+w.shop.ID+`","list":"fast"}}`, "Fast", "shop", "forge, berlin"),
 	}
 	l.Pool = []string{"berlin"}
@@ -85,7 +84,9 @@ func TestBuildListCards(t *testing.T) {
 	}
 
 	// What was agreed to is that list, also under another name.
+	unused := card("delete-build-list", `{"id":"`+l.ID+`"}`, "Fast", "Nothing chose it")
 	click(card("choose-build-list", `{"body":{"scope":"project","scopeId":"`+w.shop.ID+`","list":"fast"}}`), assistant.ApprovalDone)
+	click(unused, assistant.ApprovalFailed)
 	l.Name = "Slow"
 	_, err = lists.Save(w.owner, l)
 	must(t, err)

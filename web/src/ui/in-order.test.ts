@@ -79,3 +79,26 @@ it("leaves the place a link led to where it is, and the cards above it that were
   await told();
   expect(unseen()).toEqual(["d"]);
 });
+
+it("shows what a click opens at once, and keeps the order in a tab that a click opened", async () => {
+  draw(`<section id="a">${WAIT}</section><div id="tab">Before</div>`);
+  await arrives("a");
+  get("a").insertAdjacentHTML("beforeend", WAIT); // it loads again, and nothing waits
+  await told();
+  get("a").insertAdjacentHTML("afterend", '<p id="late">Late</p>');
+  await told();
+  expect(unseen()).toEqual(["late"]);
+  get("a").click();
+  get("late").insertAdjacentHTML("afterend", '<p id="opened">Opened</p>');
+  await told();
+  expect(unseen()).toEqual(["late"]);
+  await arrives("a");
+  expect(unseen()).toEqual([]);
+
+  get("tab").click();
+  get("tab").innerHTML = `<section id="first">${WAIT}</section>`;
+  await told();
+  get("tab").insertAdjacentHTML("beforeend", '<section id="second">Second</section>'); // its request was faster
+  await told();
+  expect(unseen()).toEqual(["second"]);
+});

@@ -34,7 +34,8 @@ export function inOrder(el: HTMLElement | null, from?: () => Element | null | un
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const look = (added?: Element[]) => {
-    if (added && !waiting.size && (!added.length || !el.querySelector(HOLD))) return;
+    const holds = [...el.querySelectorAll(HOLD)].filter((h) => !over.has(h));
+    if (added && !waiting.size && (!added.length || !holds.length)) return;
     const later = new Set<Element>();
     const fresh = (e: Element) => !added || added.some((a) => a.contains(e)) || [...waiting].some((w) => w.contains(e)); // nobody has seen it yet
     const add = (e: Element, shown: boolean) => {
@@ -46,7 +47,6 @@ export function inOrder(el: HTMLElement | null, from?: () => Element | null | un
       const busy = hold.closest("[aria-busy=true]");
       for (let p: Element | null = busy && busy !== el && el.contains(busy) ? busy : hold; p && p !== el; p = p.parentElement) for (let s = p[side]; s; s = s[side]) add(s, !hold.matches("[data-k-hold]"));
     };
-    const holds = [...el.querySelectorAll(HOLD)].filter((h) => !over.has(h));
     const at = from?.();
     const top = el.getBoundingClientRect().top;
     const below = holds.find((h) => {
@@ -85,7 +85,9 @@ export function inOrder(el: HTMLElement | null, from?: () => Element | null | un
     const gone = new Set(list.flatMap((m) => [...m.removedNodes])); // a row that only moved is not new
     const added = list.flatMap((m) => [...m.addedNodes].filter((n) => n instanceof Element).filter((n) => !gone.has(n)));
     // What a click opens is there at once, whatever loads above it. 500 ms is what browsers count as an answer to it (LayoutShift.hadRecentInput).
-    look(performance.now() - clicked < 500 && !added.some(has) ? [] : added);
+    // An answer that loads itself (a tab) ends that: its next cards arrive in order.
+    if (added.some(has)) clicked = -Infinity;
+    look(performance.now() - clicked < 500 ? [] : added);
   });
   seen.observe(el, { childList: true, subtree: true });
   return () => {

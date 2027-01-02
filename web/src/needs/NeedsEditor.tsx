@@ -443,7 +443,7 @@ function Chosen({ what, names, all, negative, fixed, onNames, onFlip, disabled }
           </motion.span>
         ))}
       </AnimatePresence>
-      {!disabled && <DropdownMenu entries={rest.length ? rest.map((x) => ({ kind: "item", label: x, onSelect: () => onNames([...names, x]) })) : [{ kind: "item", label: "All are in it", disabled: true, onSelect: () => {} }]} trigger={<Button size="icon-sm" variant="ghost" icon={Plus} aria-label={`Add a ${what}`} />} />}
+      {!disabled && <DropdownMenu entries={rest.length ? rest.map((x) => ({ kind: "item", label: x, onSelect: () => onNames([...names, x]) })) : [{ kind: "item", label: "All are in it", disabled: "There is no other one", onSelect: () => {} }]} trigger={<Button size="icon-sm" variant="ghost" icon={Plus} aria-label={`Add a ${what}`} />} />}
     </span>
   );
 }

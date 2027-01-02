@@ -46,6 +46,7 @@ import { StringList } from "./widgets/StringList";
 import { BytesSlider, RateSlider, Unit, UnitText, type Common } from "./widgets/units";
 import { Truncated } from "@/ui/tooltip";
 import type { PublishCheck } from "@/publishing/api";
+import { BuildListField } from "@/buildlists/BuildListField";
 import { BuildCacheField } from "@/cache/BuildCacheField";
 import { CheckList } from "@/publishing/Checks";
 import type { PortContext } from "@/ports/logic";
@@ -359,6 +360,8 @@ function SchemaField({
   }
 
   if (spec.widget === "buildcache") return <BuildCacheField id={id} value={value} onChange={onChange} readOnly={readOnly} label={label} hint={hint} builder={context?.builder} resourceId={context?.resourceId} name={context?.name ?? "this service"} />;
+
+  if (spec.widget === "buildlist") return <BuildListField value={value} onChange={onChange} readOnly={readOnly} label={label} hint={hint} resourceId={context?.resourceId} envId={context?.envId} />;
 
   if (spec.widget === "domains")
     return (

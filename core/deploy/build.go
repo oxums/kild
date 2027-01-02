@@ -20,6 +20,7 @@ import (
 	"github.com/lu2000luk/kild/core/fixes"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/logmark"
+	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
@@ -213,7 +214,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		return stream.Err()
 	}
 	in := build.IsolatedBuild{Deployment: d.ID, Project: snap.ProjectID, Environment: d.EnvironmentID, Service: d.ResourceID, Log: func(l string) { e.logs(d.ResourceID, d.ID, "build", l) },
-		Name: resName(snap), Secrets: secrets, Tried: map[string]string{}, At: at}
+		Name: resName(snap), List: cfg.BuildList, Secrets: secrets, Tried: map[string]string{}, At: at}
 	err = retryUnavailable(ctx, again, func() error { return e.Isolate(ctx, in, id, b, req, run) })
 	snap.BuiltOn = over() // ResultObserver asks for it
 	if why := context.Cause(ctx); errors.Is(why, errCancelled) || errors.Is(why, context.DeadlineExceeded) {
@@ -265,7 +266,12 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		obs(ctx, d, snap, img, result)
 	}
 	if obs := BuildObserver; obs != nil {
-		stats.Duration = time.Since(stats.Started)
+		stats.Duration = clock.ran()
+		if stats.Node = placement.Server; forge != "" {
+			stats.Node = ""
+		} else if on := snap.BuiltOn; on != nil && on.Node != "" {
+			stats.Node, stats.Emulated = on.Node, on.Emulated
+		}
 		stats.Changed, stats.ChangedTotal, stats.ChangedKnown = result.ChangedFiles, int(result.ChangedFilesTotal), result.ChangedFilesKnown
 		obs(stats)
 	}

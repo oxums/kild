@@ -101,7 +101,9 @@ import { GitHubSourcesSection } from "@/sources/GitHubSourcesSection";
 import { SecuritySection } from "./security";
 import { BackupsSettingsCard } from "@/backups/SettingsCard";
 import { BuildLimitsCard } from "@/buildlimits/LimitsCard";
+import { ListsCard } from "@/buildlists/ListsCard";
 import { LIMIT_KEYS } from "@/buildlimits/logic";
+import { LIST_KEY } from "@/buildlists/api";
 import { CacheSettingsCard } from "@/cache/SettingsCard";
 import { UpdatesSettingsCard } from "@/updates/SettingsCard";
 import { NodesSettingsCard } from "@/nodes/SettingsCard";
@@ -202,8 +204,14 @@ const GROUPS: Record<string, GroupMeta> = {
     title: "Builds",
     icon: Hammer,
     blurb: "How much of this machine one build may use, and where builds run. Set it for the whole server here, or for one project.",
-    preview: (ctx) => <BuildLimitsCard scope={ctx.scope} focus={ctx.focus} row={(def) => <Row def={def} hit={NO_HIT} scope={ctx.scope} />} />,
-    covers: LIMIT_KEYS,
+    // The lists come last: with one machine there is none, and nothing above may move when that is known.
+    preview: (ctx) => (
+      <>
+        <BuildLimitsCard scope={ctx.scope} focus={ctx.focus} row={(def) => <Row def={def} hit={NO_HIT} scope={ctx.scope} />} />
+        <ListsCard scope={ctx.scope} focus={ctx.focus} />
+      </>
+    ),
+    covers: [...LIMIT_KEYS, LIST_KEY],
   },
   "How to fix": { title: "How to fix", icon: Wrench, blurb: "The steps under an error Kild recognises: the checks it may run on the machine, and what you can paste." },
   Coding: {

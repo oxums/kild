@@ -63,7 +63,7 @@ The server spends nothing on compiling. Emulation makes compiling slow, though: 
 
 ### Which machine builds
 
-Kild takes the first of these that can:
+To choose it yourself, make a [build list](#build-lists). Until you do, Kild takes the first of these that can:
 
 1. a node with the image's processor, one for **Builds only** before one with services
 2. a node for **Builds only** with another processor, emulated
@@ -147,6 +147,63 @@ To build on another disk, put a folder on it into `/etc/kild/agent.yaml` of that
 ```yaml
 agent.builds.dir: /mnt/data
 ```
+
+## Build lists
+
+A build list says which machines share the builds, how the next one is picked, and who builds when none of them can. You find them in **Settings › Builds** as soon as a second machine may build. With one machine there is nothing to choose, so Kild shows nothing.
+
+The list **Default** is always there. At first it is every machine that may build, with the server last, as [above](#which-machine-builds). You can change it, and **Reset…** in its context menu makes it what it was.
+
+### Make one
+
+<Steps>
+
+1. Open **Settings › Builds** and choose **New list**.
+
+2. Under **Who builds**, tick the machines that share the builds. Or take **Every machine**, which counts those that join later too.
+
+3. Choose how the next machine is picked:
+
+   | | |
+   |---|---|
+   | **Auto** | Free memory and processor, the service's build cache on that machine, and whether it has the image's processor, all together |
+   | **More resources available** | The machine with the most free memory and processor, in real amounts: 8 GB free of 64 beats 3 GB free of 4 |
+   | **Round robin** | One after the other. A restart of Kild does not begin at the first again |
+   | **Spare the server** | Machines with the image's processor first, and the server last |
+
+4. Under **When none of them can**, add fallbacks and drag them into order. The arrow keys move the handle too.
+
+</Steps>
+
+The line at the bottom says where a build would run now, and **Why here?** names every machine with its reason.
+
+A machine that is only busy is no reason to go to a fallback: the build waits for it and shows its place. Fallbacks are for machines that are away, closed for new work, short of memory, or did not manage the build.
+
+### Use it
+
+Choose it in **Settings › Builds** under **Build list**: for the whole Kild, or for one workspace, project or environment when you open the settings from there. A service can have its own in its **Build** settings. The nearest choice counts, and the service goes before all others.
+
+Changing a list changes it for everybody who uses it. The list says who that is. Builds that wait go by the new list, and one that runs stays where it is.
+
+The same on the command line:
+
+```sh
+kild builds create Fast --pool forge,ampere-1 --fallback server
+kild builds use Fast                                   # the whole Kild
+kild builds use Fast --project shop --env production   # one environment
+kild service set web buildList=Fast                    # one service
+kild builds where web                                  # where its next build runs, and why
+kild builds edit Fast --add-fallback node-3
+kild builds use --inherit --project shop               # take the choice back
+```
+
+### Who may change it
+
+Who manages the whole Kild makes lists for everybody. Who manages a workspace makes lists that only this workspace sees. Everybody who sees a project sees the lists it can use, and the names of the machines in them.
+
+A list decides where builds run. It does not let a machine build: that is **What it is for** on the [machine's page](#let-another-machine-build), and only an admin of the whole Kild can change it. A machine for **Services only** cannot be put into a list. If you change a machine to **Services only** later, it stays in its lists and is left out.
+
+When you remove a machine, it leaves every list. Kild names those lists before.
 
 ## Build for another processor
 
@@ -311,14 +368,20 @@ BuildKit has a mirror of its own: **Download mirror** in the builder's settings.
 | `POST /v1/nodes/join-tokens` | With `role`: what the new machine will be for |
 | `GET /v1/nodes` | Each machine with its `role`, whether it can build (`builds`), and what it builds now (`work` of the kind `build`) |
 | `GET /v1/deployments/{id}` | `builtOn`: the machine that built the image, its processor, whether it emulated, and what the build waits for |
+| `GET /v1/build-lists` | The build lists, and the machines they can have. `?workspaceId=`, `?projectId=` or `?environmentId=`: those that can be used there, and which one is. `?uses=true`: also where each was chosen |
+| `POST /v1/build-lists` | Makes one: `{"name": "Fast", "pool": ["forge"], "strategy": "auto", "fallbacks": ["server"]}`. `everyMachine` in place of `pool` takes all. With `scope: "workspace"` and `scopeId` it is for one workspace |
+| `PUT /v1/build-lists/{id}?revision={n}` | Changes one. `n` is the `revision` you read; if somebody was faster, the answer is 409 |
+| `DELETE /v1/build-lists/{id}` | Deletes one. `?confirm=true` while something uses it |
+| `POST /v1/build-lists/preview` | Where a build would run by a list that is not saved |
+| `GET /v1/services/{id}/build-machine` | Where the next build of a service runs, and every machine with its reason |
 | `GET /v1/nodes/emulation` | Every machine, its processor, and each other one with its state |
 | `GET /v1/nodes/emulation?node={id}` | One machine. `server` is the one Kild runs on |
 | `POST /v1/nodes/{id}/emulation/{architecture}` | Turns it on and answers at once with `installing`. The event `node.changed` says when to look again |
 | `DELETE /v1/nodes/{id}/emulation/{architecture}` | Turns it off. `?confirm=true` while services need it |
 
-Builds need no call of their own: `architecture` of the service decides, and Kild picks the machine.
+Builds need no call of their own: `architecture` and the build list of the service decide, and Kild picks the machine. Which list is used is the setting `build.list` of the instance, a workspace, a project or an environment (`PUT /v1/config/{scope}/build.list`), or `config.buildList` of a service.
 
-All but the deployment are for admins of the instance. A token needs the scope `manage` or `instance:manage` to change something. Every change is in the audit log, what a machine is for as `node.role`. An [AI agent](/guides/connect-an-ai-agent/) that is connected to Kild can read the same once **Nodes** is among the groups it may use (`mcp.default_groups`).
+A list is changed by who manages its workspace, or the instance if it is for all. The other calls, except the deployment, are for admins of the instance. A token needs the scope `manage` or `instance:manage` to change something. Every change is in the audit log, what a machine is for as `node.role`. An [AI agent](/guides/connect-an-ai-agent/) that is connected to Kild can read the same once **Nodes** is among the groups it may use (`mcp.default_groups`).
 
 For emulation, the machine's agent is told the name of a processor and nothing else. What it downloads and runs is fixed in the agent itself.
 
@@ -341,6 +404,10 @@ Builds on nodes, in **Settings** under **Builders**, for the whole instance:
 | `build.nodes.reconnect_timeout` | 1 minute | How long a build waits for its machine when the connection breaks |
 | `build.nodes.look_interval` | 5 seconds | How often builds that wait look for a free machine |
 | `build.nodes.audit_refusals` | 20 | How many refused requests of a node go into the audit log in an hour. The rest is only counted in the server's log |
+| `build.list` | `default` | Which [build list](#build-lists) is used. Also for one workspace, project or environment |
+| `build.list.max` | 50 | How many lists the instance or one workspace may have |
+| `build.nodes.weight.resources`, `.cache`, `.architecture` | 1 each | What free resources, the build cache and the right processor count with **Auto**. 0: not at all |
+| `build.nodes.cache_fresh` | 7 days | Right after a build, a service's cache on a machine counts in full. It falls to nothing over this time |
 | `ui.nodes.offer_builds` | on | The offer on the **Nodes** page, while only the server builds and a node could |
 
 In `/etc/kild/agent.yaml` of a machine that builds:
@@ -388,6 +455,27 @@ The deployment waits or fails, and names every machine with its reason.
 | **Its disk has less free space than a build needs:** *4.7 GiB* | A build stopped there because of it, and nothing has changed since | Free some space there. Kild notices by itself |
 | **Only the server can build this:** … | [Some images are built on the server only](#what-only-the-server-builds). The reason follows | If the server does not build: `kild nodes role server both` |
 | **It was tried:** … | It had its one try. The reason follows, see below | Fix that, then deploy again |
+
+### Build lists: what the messages mean
+
+| What you see | Why | What to do |
+|---|---|---|
+| **It is not in the build list** *Fast* | Another machine is asked first, and this one is neither in the pool nor a fallback | Nothing. Or add it: `kild builds edit Fast --add-fallback node-3` |
+| `Note: there is no build list` *Fast* `any more, so this service builds by` *Default* | Somebody deleted it. The service builds by the list it inherits | Choose another one in its **Build** settings, or `kild service set web buildList=` |
+| **No machine of this list may build any more, so every build by it fails** | All its machines were removed or are for **Services only** | Add one that may build, or let one of them: `kild nodes role berlin-1 both` |
+| **No machine of this Kild may build** | Every machine is for **Services only**, the server too | `kild nodes role server both` |
+| **There is a build list with this name** | Names are used once in a place. Capitals make no difference | Use another name, or change the list that is there |
+| **There are too many build lists here** | The limit is `build.list.max` | Delete one that nothing uses, or raise it: `kild config set build.list.max 100` |
+| **The pool is empty** | A list needs at least one machine | Tick one, or take **Every machine** |
+| **A machine is in the list twice** | It can be in the pool or a fallback, not both | Take it out of one of them |
+| **There is no such machine** | The name is wrong, or the machine was removed | `kild nodes` lists them. The server itself is called `server` |
+| *berlin-1* **does not build** | It is for **Services only** | `kild nodes role berlin-1 both` |
+| **Somebody else changed this build list** | It was saved after you opened it | **Load theirs**, then make your change again |
+| **This build list is gone** | Somebody deleted it | Load the page again |
+| **There is no such build list** | `build.list` got a name that is not there, or a list of another workspace | `kild builds ls` shows those that can be used |
+| **Set outside Kild** | The list you want to delete is named by `build.list` in a file or the environment of the server | Change it there first |
+| **The build lists could not be read** | The database did not answer. Until it does, builds wait, so that none runs on a machine you keep free | `kild doctor` |
+| **A project has no build lists of its own** | Lists belong to the whole Kild or to a workspace | Make it there, then `kild builds use Fast --project shop` |
 
 ### A machine did not build it
 

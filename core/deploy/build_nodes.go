@@ -15,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/build"
 	"github.com/lu2000luk/kild/core/buildhost"
 	"github.com/lu2000luk/kild/core/buildnodes"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/placement"
@@ -45,7 +46,10 @@ func (e *Engine) buildJob(ctx context.Context, in build.IsolatedBuild, builder s
 	component, _ := e.builds(builder)
 	j := &buildnodes.Job{IsolatedBuild: in, Component: component, Instance: builder, Builder: b, Request: proto.CloneOf(req), Emulate: build.Emulates(e.cfg, in.Chain),
 		Progress: setPullPublishEvery.Get(e.cfg, in.Chain)}
-	j.Request.Secrets = in.Secrets
+	j.Request.Secrets, j.List = in.Secrets, in.List
+	if !req.Cache.GetDisabled() && !req.Cache.GetFresh() {
+		j.Warm = e.warmth(in.Project, in.Service, buildnodes.ArchOf(j.Request))
+	}
 	if CacheOwner != nil { // on this server LayerCache says it
 		j.Request.CacheOwner = CacheOwner(ctx, in.Project, in.Environment, in.Service)
 	}
@@ -60,6 +64,21 @@ func (e *Engine) buildJob(ctx context.Context, in build.IsolatedBuild, builder s
 		j.Stays = "its image goes to a registry of yours (deploy.build.image_repository), and only the server has the login for it"
 	}
 	return j
+}
+
+// warmth is what the build cache of each machine is worth for a service: 1 right
+// after a build of it there, and less the longer that is ago.
+func (e *Engine) warmth(project, service, arch string) map[string]float64 {
+	if BuildsOf == nil || service == "" {
+		return nil
+	}
+	out, fresh := map[string]float64{}, buildnodes.SetCacheFresh.Get(e.cfg, config.Instance)
+	for _, b := range BuildsOf(project, service) {
+		if b.Node != "" && b.Architecture == arch {
+			out[b.Node] = max(out[b.Node], 1-float64(time.Since(b.Started.Add(b.Duration)))/float64(fresh))
+		}
+	}
+	return out
 }
 
 // choose has a build done by the machine that is right for it. With one machine,
@@ -105,16 +124,27 @@ func (e *Engine) choose(ctx context.Context, in build.IsolatedBuild, builder str
 
 // buildClock ends a build after its time, which stands still while the build waits for a machine.
 type buildClock struct {
-	mu   sync.Mutex
-	left time.Duration
-	from time.Time // zero while it stands still
-	t    *time.Timer
+	mu        sync.Mutex
+	all, left time.Duration
+	from      time.Time // zero while it stands still
+	t         *time.Timer
 }
 
 func startClock(ctx context.Context, d time.Duration) (_ context.Context, c *buildClock, stop func()) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	c = &buildClock{left: d, from: time.Now(), t: time.AfterFunc(d, func() { cancel(context.DeadlineExceeded) })}
+	c = &buildClock{all: d, left: d, from: time.Now(), t: time.AfterFunc(d, func() { cancel(context.DeadlineExceeded) })}
 	return ctx, c, func() { c.t.Stop(); cancel(nil) }
+}
+
+// ran is how long the build has run, without its waits.
+func (c *buildClock) ran() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	d := c.all - c.left
+	if !c.from.IsZero() {
+		d += time.Since(c.from)
+	}
+	return d
 }
 
 func (c *buildClock) run(on bool) {

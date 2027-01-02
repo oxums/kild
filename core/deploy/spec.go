@@ -188,6 +188,7 @@ type settings struct {
 	Placement PlacementSpec `json:"placement"` // machines and regions (place.go, D356)
 
 	BuildCache   string `json:"buildCache"`   // on | off; empty or "default": deploy.build.cache (owncache.go)
+	BuildList    string `json:"buildList"`    // which machines build it, by the id or name of a list; empty: build.list (buildnodes/lists.go)
 	Architecture string `json:"architecture"` // amd64 | arm64 | riscv64; empty or "default": runtime.architecture (D91)
 }
 

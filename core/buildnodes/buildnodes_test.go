@@ -87,13 +87,13 @@ func TestNextMachine(t *testing.T) {
 			if name == "no space" { // until it has more, no other build goes there
 				f.change(a.id, func(p *nodes.BuildPlace) { p.DiskFree = 1 << 30 })
 				o = f.order("dep_2", mine)
-				why := f.Choice(o.Job).Why
+				why := f.Choice(t.Context(), o.Job, nil).Why
 				if err := o.build(); err != nil || a.count() != 1 || b.count() != 2 {
 					t.Errorf("%v; a %d, b %d", err, a.count(), b.count())
 				}
 				has(t, "why not a", why.Looked[1].Reason, "Its disk has less free space than a build needs: 4.7 GiB (build.nodes.min_free_disk)")
 				f.change(a.id, func(p *nodes.BuildPlace) { p.DiskFree = 1 << 41 })
-				if c := f.Choice(f.order("dep_3", mine).Job); c.Node != a.id {
+				if c := f.Choice(t.Context(), f.order("dep_3", mine).Job, nil); c.Node != a.id {
 					t.Errorf("it has space again, and the next build goes to %q", c.Node)
 				}
 			}
@@ -421,7 +421,7 @@ func TestStaysOnTheServer(t *testing.T) {
 	if err := o.build(); err != nil || a.count() != 0 || o.packer.times != 0 {
 		t.Fatalf("%v; a was asked %d times", err, a.count())
 	}
-	has(t, "why", f.Choice(o.Job).Why.Looked[1].Reason, "Only the server can build this: it has to run in a microVM")
+	has(t, "why", f.Choice(t.Context(), o.Job, nil).Why.Looked[1].Reason, "Only the server can build this: it has to run in a microVM")
 }
 
 func TestOffers(t *testing.T) {
@@ -589,7 +589,7 @@ func TestShortOfMemory(t *testing.T) {
 	f.o.Short = func(node string) string { return short[node] }
 	at := func(want string) {
 		t.Helper()
-		got := f.Choice(f.order("dep_1", mine).Job)
+		got := f.Choice(t.Context(), f.order("dep_1", mine).Job, nil)
 		if got.Node != want {
 			t.Errorf("%v short: built on %q, want %q: %+v", short, got.Node, want, got.Why.Looked)
 		}
@@ -601,7 +601,7 @@ func TestShortOfMemory(t *testing.T) {
 	at("server")
 	delete(short, "nd_a")
 	at("nd_a")
-	if why := f.Choice(f.order("dep_1", mine).Job).Why.Looked; !slices.ContainsFunc(why, func(l placement.Look) bool { return l.Reason == "It is short of memory" }) {
+	if why := f.Choice(t.Context(), f.order("dep_1", mine).Job, nil).Why.Looked; !slices.ContainsFunc(why, func(l placement.Look) bool { return l.Reason == "It is short of memory" }) {
 		t.Errorf("nobody says why it is not the server: %+v", why)
 	}
 

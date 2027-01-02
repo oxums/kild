@@ -1410,6 +1410,9 @@ func (s *Server) registerNodes() {
 				if ports := s.deploy.CarriedPorts()[n.ID]; len(ports) > 0 {
 					what += " closes the public ports that open on it, so nobody can connect to them until they open on another server: " + portNames(ports) + ". It"
 				}
+				if lists := s.listsWith(ctx, n.ID); lists != "" {
+					what += " takes it out of the build lists " + lists + ". It"
+				}
 				return nil, confirmRequired(what, fmt.Sprintf("?confirm=%s (the node's name)", n.Name))
 			}
 			// Half a removal is worse than a slow one, so a closed page does not stop it.
@@ -1418,6 +1421,11 @@ func (s *Server) registerNodes() {
 				return nil, s.fail(err)
 			}
 			s.deploy.ResyncRoutes() // the ports that opened there say so
+			if lists := s.builders.Lists(); lists != nil {
+				if err := lists.Forget(context.WithoutCancel(ctx), n.ID); err != nil { // it builds nothing either way
+					s.log.Warn("a node that was removed is still named by build lists", "node", n.ID, "err", err)
+				}
+			}
 			out := &nodeRemoveOut{}
 			out.Body.Left = left
 			return out, nil

@@ -14,7 +14,7 @@ import { PreviewRow } from "@/static/parts";
 import type { ComponentInstance, Deployment } from "@/api/types";
 import { gpuWait } from "@/gpu/logic";
 import { cn } from "@/lib/cn";
-import { ago, duration } from "@/lib/format";
+import { ago, bytes, duration } from "@/lib/format";
 import { isKept } from "@/lib/kept";
 import { silentReason } from "@/lib/listen";
 import { useTopic } from "@/live/LiveProvider";
@@ -208,6 +208,14 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
         {(built !== undefined || (d.buildStartedAt && IN_PROGRESS.has(d.state))) && (
           // There from the first step of the build on, as "Built on" is.
           <Row k="Build time">{built !== undefined ? <span className="font-mono text-xs tabular">{duration(built)}</span> : <span className="font-mono text-xs text-fg-subtle">building…</span>}</Row>
+        )}
+        {!!d.builtOn?.saved && (
+          <Row k="Sent">
+            <span className="font-mono text-xs tabular">
+              {bytes(d.builtOn.sent ?? 0, 1)}
+              <span className="text-fg-subtle">{`, ${bytes(d.builtOn.saved, 1)} came from ${d.builtOn.savedFrom}`}</span>
+            </span>
+          </Row>
         )}
         {d.imageDigest && (
           <Row k="Image">

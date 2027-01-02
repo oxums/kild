@@ -897,6 +897,7 @@ export class MockServer implements MockHub {
     this.pulls.set(d.id, p);
     this.publish(`env.${d.environmentId}`, "deployment.pull", d.id, { case: "pull", value: pullEvent(p) }, false);
     if (!share) this.pushLogs(d.resourceId, [{ stream: "build", text: `[kild:step]Sending the image from ${from} to the server`, deploymentId: d.id }]);
+    if (done && d.builtOn) d.builtOn = { ...d.builtOn, sent, saved, savedFrom: "docker.io" };
     if (done) this.pushLogs(d.resourceId, [{ stream: "build", text: `Sent ${bytes(sent, 1)} to the server in ${duration(now - startedAtMs)}, ${bytes(saved, 1)} came from docker.io`, deploymentId: d.id }]);
   }
 

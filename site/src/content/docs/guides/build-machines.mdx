@@ -89,6 +89,8 @@ An image is made of layers. Most of them belong to the base image, the one in th
 
 `Sent 14 MB to the server in 3s, 212 MB came from docker.io`
 
+The deployment shows the same under **Sent**.
+
 Nothing depends on that registry afterwards. The server keeps a copy of every layer, so an image also starts, or comes back, when its base was deleted there. Where the registry cannot be reached or limits downloads, the layers are sent as if this was off. A private base image is always sent, and its login stays on the server.
 
 To turn it off, for example because one machine pays for what it downloads from the internet:

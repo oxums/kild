@@ -37,6 +37,9 @@ type BuiltOn struct {
 	Architecture string `json:"architecture,omitempty" doc:"Its processor (amd64, arm64, riscv64)."`
 	Emulated     bool   `json:"emulated,omitempty" doc:"The image is for another processor than that, so it was built with emulation, several times slower."`
 	Wait         string `json:"wait,omitempty" doc:"While no machine has it: what it waits for."`
+	Sent         int64  `json:"sent,omitempty" doc:"With saved: bytes of the image that came from this machine."`
+	Saved        int64  `json:"saved,omitempty" doc:"Smart layer transfer: bytes of its base image that did not, because the server has them from their registry."`
+	SavedFrom    string `json:"savedFrom,omitempty" doc:"That registry: docker.io. More than one are joined with and."`
 }
 
 // BuildOn is the machine that somebody chose for one build (D495).
@@ -255,6 +258,12 @@ func (e *Engine) placed(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		show(st)
 		if p.Done {
 			e.logs(d.ResourceID, d.ID, "build", pullLine(st))
+			if p.Saved > 0 && on != nil {
+				b := *on
+				b.Sent, b.Saved, b.SavedFrom = p.Sent, p.Saved, p.SavedFrom
+				on = &b
+				e.saveBuiltOn(ctx, d.ID, on, nil)
+			}
 		}
 	}, queued, over
 }

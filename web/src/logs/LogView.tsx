@@ -207,7 +207,8 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, dep
     }).then(
       (got) => {
         prevTop.current = { height: v.getTotalSize(), top: scroller.current?.scrollTop ?? 0 };
-        setOlder((o) => (o.key !== key ? o : { key, lines: [...got.filter((l) => l.seq < before), ...o.lines], done: got.length < page, loading: false }));
+        // Two scroll events before a render ask for the same page twice: only what is older than the first line is added.
+        setOlder((o) => (o.key !== key ? o : { key, lines: [...got.filter((l) => l.seq < (o.lines[0]?.seq ?? before)), ...o.lines], done: got.length < page, loading: false }));
       },
       () => setOlder((o) => (o.key !== key ? o : { ...o, done: true, loading: false })), // e.g. a regex the server's RE2 rejects
     );

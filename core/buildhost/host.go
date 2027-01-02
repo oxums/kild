@@ -406,6 +406,9 @@ func (h *Host) build(ctx context.Context, b *oneBuild, component string, r *buil
 	died, cause := p.tree.over(), context.Cause(ctx)
 	end(nil)
 	<-looked
+	// Its builder ends the commands of a build that was stopped, and then clears what it
+	// left, which nobody could do once it is gone.
+	warm = r.Cache.GetClear() && !died && b.usage.GetKilled() == 0 && connect.CodeOf(err) != connect.CodeUnavailable
 	switch code := connect.CodeOf(err); {
 	case err == nil:
 		warm = true

@@ -77,14 +77,19 @@ const drag = check("undoPutsBack", free, async (d, w, pick) => {
 export const undoPutsBack = drag.property;
 
 /** Discarding the staged changes gives back exactly what was there (docs/12: "Nothing is destructive without a preview"). */
-const shown = (d: Document) => Object.fromEntries(cards(d).map((c) => [title(c) ?? c.dataset.nodeId!, [...c.querySelectorAll("[data-select-id]")].map((t) => t.firstElementChild?.textContent).join("+")]));
+const shown = (d: Document, which = cards(d)) => Object.fromEntries(which.map((c) => [title(c) ?? c.dataset.nodeId!, [...c.querySelectorAll("[data-select-id]")].map((t) => t.firstElementChild?.textContent).join("+")]));
+/** One with the focus is drawn out of view too, and no longer once another has it. */
+const inView = (c: HTMLElement) => {
+  const [r, v] = [c, c.closest(".k-canvas") ?? c].map((e) => e.getBoundingClientRect()) as [DOMRect, DOMRect];
+  return r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom;
+};
 const button = (d: Document, name: RegExp) => [...d.querySelectorAll<HTMLElement>("button")].filter((b) => name.test(b.textContent!.trim()) && visible(b)).at(-1);
 const until = async (f: () => unknown) => {
   for (let i = 0; i < 60 && !f(); i++) await sleep(50);
   return !!f();
 };
 const discard = check("discardRestores", (d, w) => free(d, w) && staged(d) === 0, async (d, w, pick) => {
-  const before = shown(d);
+  const names = new Set<string | undefined>(w.__kildMock.server.view(canvasEnv(w)!).resources.map((r: any) => r.name));
   const c = any(cards(d), pick)!;
   const name = title(c);
   (d.activeElement as HTMLElement | null)?.blur();
@@ -92,6 +97,8 @@ const discard = check("discardRestores", (d, w) => free(d, w) && staged(d) === 0
   await rightClick(w, r.left + 20, r.top + 10);
   const row = [...d.querySelectorAll<HTMLElement>(`${MENU} [data-danger]:not([aria-disabled=true])`)].find((m) => /^Delete/.test(m.textContent!));
   if (!row) return null;
+  await calm(w); // the right click selected the card: its panel opens, and what is behind that is not drawn
+  const before = shown(d, cards(d).filter(inView));
   click(w, row);
   await until(() => staged(d) || button(d, /^(Delete|Remove)/));
   if (!staged(d)) return null; // it asks something first: dangerAsks looks at that
@@ -107,7 +114,7 @@ const discard = check("discardRestores", (d, w) => free(d, w) && staged(d) === 0
   if (!(await until(() => staged(d) === 0))) return "after Discard all there are still staged changes";
   await calm(w);
   const after = shown(d);
-  const wrong = Object.keys(before).find((k) => before[k] !== after[k]) ?? Object.keys(after).find((k) => !(k in before));
+  const wrong = Object.keys(before).find((k) => before[k] !== after[k]) ?? Object.keys(after).find((k) => !(k in before) && !names.has(k));
   return wrong ? `after Delete and Discard all a card is ${after[wrong] === undefined ? "gone" : "not as before"} (${wrong}, after deleting ${name})` : null;
 });
 export const discardRestores = discard.property;

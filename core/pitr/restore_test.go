@@ -273,7 +273,7 @@ func TestProve(t *testing.T) {
 		"not the last segment":             {polled{tli: "1", end: 0x3F0, log: msgSeg + "000000010000000000000008\" from archive\n" + msgReady}, false, "recovery_unproven"},
 		"an older start's words, no proof": {polled{tli: "1", end: 0x3F0}, false, "recovery_unproven"},
 	} {
-		err := p.prove(ps, x.x, x.target, seg)
+		err := p.prove(&Chain{}, ps, x.x, x.target, seg)
 		if x.code == "" {
 			if err != nil {
 				t.Errorf("%s: %v", name, err)

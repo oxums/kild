@@ -180,7 +180,7 @@ func (c *Chain) rewind(at LSN, all []piece, now time.Time) *Cut {
 		}
 	}
 	if c.End > at {
-		c.End, c.CoveredAt = end, from
+		c.End, c.CoveredAt, c.CoveredPos = end, from, 0
 	} else if c.CoveredAt.After(from) {
 		from = c.CoveredAt
 	}

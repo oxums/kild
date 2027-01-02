@@ -72,6 +72,7 @@ type fakePG struct {
 	deaf     bool          // its postgresql.conf has an error: a reload changes nothing
 	silent   bool          // takes connections and never answers
 	based    func()        // runs once, when a base backup has everything and did not end yet
+	asked    func()        // runs once, when it has read its clock and did not answer yet
 	past     []Fork        // the timelines before tli
 	standby  bool          // a member of a group that is not the primary
 }
@@ -349,7 +350,12 @@ func (p *fakePG) answer(sql string) ([][]string, *pgproto3.ErrorResponse) {
 		}
 		return rows, nil
 	case sql == clockSQL:
-		return [][]string{{p.end().String(), us(p.now()), p.end().String()}}, nil
+		row := []string{p.end().String(), us(p.now()), p.end().String()}
+		if f := p.asked; f != nil {
+			p.asked = nil
+			f()
+		}
+		return [][]string{row}, nil
 	case strings.HasPrefix(sql, "SELECT lsn::text FROM pg_create_physical_replication_slot("):
 		if p.slots[lit] != nil {
 			return nil, pgErr("42710", "replication slot exists")

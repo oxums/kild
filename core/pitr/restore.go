@@ -388,7 +388,7 @@ func (m *Manager) Restore(ctx context.Context, run backup.RestoreRun) (string, e
 		if err != nil {
 			return "", err
 		}
-		if p.prove(pieces, x, slices.Contains(have, "target"), lastSeg) == nil {
+		if p.prove(c, pieces, x, slices.Contains(have, "target"), lastSeg) == nil {
 			have = append(have, "done")
 			_, err = p.out(ctx, scriptReady, nil)
 		} else {
@@ -579,7 +579,7 @@ func (p *replay) recover(ctx context.Context, c *Chain, pieces []piece, lastSeg 
 			return "", reached, backup.NewProblem("recovery_failed", "Postgres could not replay the log", tail(log, 3), "Read the full output with `kild backup restores logs <id>`, fix the cause, then resume.", nil)
 		case strings.Contains(log, msgReady):
 			p.run.Line(tail(log, 12))
-			if err := p.prove(pieces, x, target, lastSeg); err != nil {
+			if err := p.prove(c, pieces, x, target, lastSeg); err != nil {
 				_, _ = p.out(context.WithoutCancel(ctx), scriptStop, nil)
 				return "", reached, err
 			}
@@ -624,7 +624,7 @@ func (p *replay) poll(ctx context.Context) (polled, error) {
 // one commit made while the clock was wrong would end the recovery too early.
 // Such a commit also gives itself away: it lies before log of a time that is
 // earlier than its own.
-func (p *replay) prove(pieces []piece, x polled, target bool, lastSeg string) error {
+func (p *replay) prove(c *Chain, pieces []piece, x polled, target bool, lastSeg string) error {
 	said := lastRestored(x.log) == lastSeg
 	if target {
 		said = strings.Contains(x.log, msgTarget+"before") || strings.Contains(x.log, msgTarget+"after")
@@ -635,6 +635,10 @@ func (p *replay) prove(pieces []piece, x polled, target bool, lastSeg string) er
 			"Read `kild backup restores logs <id>` and report it. Restore a dump instead (kild backup list).", nil)
 	}
 	at, good := *p.run.Restore.TargetTime, "the base backup's moment"
+	if last := pieces[len(pieces)-1]; target && last.Clock.Before(at) && c.CoveredPos <= last.End {
+		// The last piece may end long after its own position: what the archive says about all of it counts as well.
+		pieces = append(slices.Clip(pieces), piece{Pos: c.CoveredPos, Clock: c.CoveredAt})
+	}
 	for _, q := range pieces {
 		clock := q.Clock.Add(time.Millisecond) // names hold whole milliseconds
 		switch {

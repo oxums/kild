@@ -75,9 +75,12 @@ type Chain struct {
 	// CoveredAt is the newest moment the archive can restore: every commit
 	// acknowledged before it lies before End.
 	CoveredAt time.Time `json:"coveredAt"`
-	Cuts      []Cut     `json:"cuts,omitempty"` // oldest first
-	Gone      []string  `json:"gone,omitempty"` // base backups whose object is not at the destination
-	Bytes     int64     `json:"bytes"`          // of log archived, before compression
+	// CoveredPos was reached before CoveredAt, see piece.Pos: that moment goes on while nothing is written, and then
+	// no piece says it. Zero: not known.
+	CoveredPos LSN      `json:"coveredPos,omitempty"`
+	Cuts       []Cut    `json:"cuts,omitempty"` // oldest first
+	Gone       []string `json:"gone,omitempty"` // base backups whose object is not at the destination
+	Bytes      int64    `json:"bytes"`          // of log archived, before compression
 
 	// SeenAt is what CoveredAt was before a wrong clock made it doubtful. No
 	// moment is offered for it; it only says how recent the archive is.
@@ -133,7 +136,7 @@ func (c *Chain) distrust(now time.Time, back time.Duration) {
 		if c.CoveredAt.After(c.SeenAt) {
 			c.SeenAt = c.CoveredAt
 		}
-		c.CoveredAt = until
+		c.CoveredAt, c.CoveredPos = until, 0
 	}
 }
 

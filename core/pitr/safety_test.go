@@ -72,6 +72,39 @@ func TestClockJumpBetweenProbes(t *testing.T) {
 	}
 }
 
+// The same, and the database writes nothing after it: no later piece says that the
+// commit was made before the moment, only the archive's own record does.
+func TestClockJumpThenQuiet(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, newFakePG(170002, segTest))
+	r.on()
+	r.protected()
+	r.pg.commit("before the jump", 100)
+	r.covered()
+	written := make(chan struct{})
+	r.pg.with(func() {
+		r.pg.asked = func() {
+			r.pg.write("an hour ahead", 100, time.Now().Add(time.Hour).UTC())
+			r.pg.write("after the jump", 100, r.pg.now())
+			r.pg.mu.Unlock()
+			time.Sleep(300 * time.Millisecond) // it arrives before the answer, and goes into the piece of that
+			r.pg.mu.Lock()
+			close(written)
+		}
+	})
+	r.eventually("both are written", func() bool {
+		r.m.Flush(r.ctx, r.env.ID, r.db, time.Now())
+		select {
+		case <-written:
+			return true
+		default:
+			return false
+		}
+	})
+	r.covered()
+	r.failed(r.status().CoveredAt.UTC(), "clock_jumped")
+}
+
 // Set back by less than the time between two probes: the second probe's clock
 // is still later than the first one's.
 func TestStepBackBetweenProbes(t *testing.T) {

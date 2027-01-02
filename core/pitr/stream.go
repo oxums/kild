@@ -118,9 +118,11 @@ func (w *worker) stream(ctx context.Context, l *backup.Live, side, repl *pgconn.
 		f.before = last.Pos
 		if last.Clock.After(ch.CoveredAt) { // uploaded, then Kild stopped before it wrote that down
 			f.safe = last.Clock
+		} else {
+			f.before = max(f.before, ch.CoveredPos)
 		}
 		if end > ch.End || f.safe.After(ch.CoveredAt) {
-			if err := f.archived(ctx, end, f.safe, int64(end-ch.End)); err != nil {
+			if err := f.archived(ctx, end, f.safe, f.before, int64(end-ch.End)); err != nil {
 				return err
 			}
 		}
@@ -580,7 +582,7 @@ func (f *flow) loop(ctx context.Context) error {
 			}
 			c := f.queue[0]
 			f.queue, f.queued = f.queue[1:], f.queued-c.size()
-			if err := f.archived(ctx, c.end, c.clock, c.size()); err != nil {
+			if err := f.archived(ctx, c.end, c.clock, c.pos, c.size()); err != nil {
 				m.log.Warn("the archive's position was not saved, it is read from the destination next time", "resource", w.res, "err", err)
 			}
 			w.problem(nil)
@@ -782,7 +784,7 @@ func (f *flow) advance(c time.Time, pos LSN) error {
 		return f.cutNow()
 	}
 	if n := len(f.queue); n > 0 && f.queue[n-1].size() == 0 && (n > 1 || !f.uploading) {
-		f.queue[n-1].clock = c
+		f.queue[n-1].clock, f.queue[n-1].pos = c, pos
 	} else {
 		f.queue = append(f.queue, &cut{start: f.pos, end: f.pos, clock: c, pos: pos})
 	}
@@ -817,12 +819,12 @@ func (f *flow) probe(ctx context.Context) {
 	}()
 }
 
-// archived moves the chain forward after an upload.
-func (f *flow) archived(ctx context.Context, end LSN, clock time.Time, n int64) error {
+// archived moves the chain forward after an upload. pos is the one of clock, see piece.Pos.
+func (f *flow) archived(ctx context.Context, end LSN, clock time.Time, pos LSN, n int64) error {
 	apply := func(c *Chain) {
 		c.End = max(c.End, end)
 		if clock.After(c.CoveredAt) {
-			c.CoveredAt = clock
+			c.CoveredAt, c.CoveredPos = clock, pos
 		}
 		c.Bytes += n
 	}

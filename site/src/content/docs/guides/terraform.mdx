@@ -42,7 +42,7 @@ curl -fL -o "$DIR/terraform-provider-kild_${V}_${OS}_${ARCH}.zip" \
 
 ## Start
 
-Make a token. `read,edit,deploy` is enough inside an environment that is there. `create` and `manage` are for making and deleting projects and environments, and for protecting them. `kild_component` needs a token of an instance admin, and `kild_token` a personal token with every scope.
+Make a token. `read,edit,deploy` is enough inside an environment that is there. `create` and `manage` are for making and deleting projects and environments, and for protecting them. `kild_component`, and a `kild_build_list` for everybody, need a token of an instance admin, and `kild_token` a personal token with every scope.
 
 ```sh
 kild tokens create terraform --scope read,create,edit,deploy,manage

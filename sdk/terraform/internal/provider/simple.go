@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -1108,4 +1109,153 @@ func (l *lookup) Read(ctx context.Context, req datasource.ReadRequest, resp *dat
 		return
 	}
 	resp.State.Raw = raw
+}
+
+type buildList struct {
+	ID        string   `json:"id"`
+	ScopeID   string   `json:"scopeId"`
+	Name      string   `json:"name"`
+	Everyone  bool     `json:"everyMachine"`
+	Pool      []string `json:"pool"`
+	Strategy  string   `json:"strategy"`
+	Fallbacks []string `json:"fallbacks"`
+	Cache     string   `json:"cache"`
+	Revision  int      `json:"revision"`
+}
+
+func buildListDef() *def {
+	// find is a list by its id or name, and the names of the machines by their ids.
+	find := func(ctx context.Context, o *op, workspace, ref string) (*buildList, map[string]string, error) {
+		var v struct {
+			Items    []buildList `json:"items"`
+			Machines []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"machines"`
+		}
+		if err := o.c.do(ctx, http.MethodGet, "/v1/build-lists?workspaceId="+url.QueryEscape(workspace), nil, &v); err != nil {
+			return nil, nil, err
+		}
+		names := map[string]string{}
+		for _, m := range v.Machines {
+			names[m.ID] = m.Name
+		}
+		for _, same := range []func(buildList) bool{func(l buildList) bool { return l.ID == ref }, func(l buildList) bool { return o.importing && strings.EqualFold(l.Name, ref) }} {
+			if i := slices.IndexFunc(v.Items, same); i >= 0 {
+				return &v.Items[i], names, nil
+			}
+		}
+		return nil, nil, errGone
+	}
+	list := func(v any) []string { // in its order: round_robin goes by it
+		out := []string{}
+		l, _ := v.([]any)
+		for _, x := range l {
+			out = append(out, str(x))
+		}
+		return out
+	}
+	// machines sets a list of machines when it is another than the configuration's, which may have names.
+	machines := func(o *op, attr string, ids []string, names map[string]string) {
+		mine, next, same := list(o.state[attr]), make([]string, len(ids)), len(ids) == len(list(o.state[attr]))
+		for i, id := range ids {
+			next[i] = cmp.Or(names[id], id)
+			same = same && (mine[i] == id || mine[i] == next[i])
+		}
+		if same {
+			return
+		}
+		if o.set[attr] = anys(next); len(next) == 0 {
+			o.set[attr] = nil
+		}
+	}
+	body := func(o *op) map[string]any {
+		b := map[string]any{"name": o.plan["name"], "everyMachine": o.plan["pool"] == nil, "pool": list(o.plan["pool"]), "fallbacks": list(o.plan["fallbacks"])}
+		for _, k := range []string{"strategy", "cache"} {
+			if v := str(o.plan[k]); v != "" {
+				b[k] = v
+			}
+		}
+		return b
+	}
+	return &def{name: "build_list", about: "A build list: which machines build, how the next one is picked, and who builds when none of them can. Needs a token with the scope `manage`, and for a list of everybody one of an instance admin.", imports: "its name or id (`list_…`), and for one of a workspace `ws_…/fast`",
+		sample: `resource "kild_build_list" "fast" {
+  name      = "Fast"
+  pool      = ["forge", "ampere-1"]
+  fallbacks = ["server"]
+  cache     = "share"
+}
+
+resource "kild_service" "web" {
+  # ...
+  config = { buildList = kild_build_list.fast.id }
+}`,
+		attrs: map[string]schema.Attribute{
+			"id":        computed("Its id, for `buildList` in the `config` of a service."),
+			"name":      text(true, "Its name."),
+			"workspace": text(false, "The id of the workspace it is for. Default: everybody on this Kild. Another workspace makes a new list.", anew),
+			"pool":      schema.ListAttribute{Optional: true, ElementType: types.StringType, MarkdownDescription: "The machines that share the builds, by name or id. `server` is the one Kild runs on. With `round_robin` in the order of their turns. Default: every machine that may build, also those that join later."},
+			"strategy":  text(false, "How the next machine is picked: `auto`, `resources`, `round_robin` or `spare_server`. Default: `auto`."),
+			"fallbacks": schema.ListAttribute{Optional: true, ElementType: types.StringType, MarkdownDescription: "The machines that build when none of the pool can, in this order."},
+			"cache":     text(false, "The build cache of services: `keep` (each machine has its own), `share` (the others get it too) or `clear` (deleted after each build). Default: `share` when the list is made with two machines or more, else `keep`."),
+			"timeouts":  timeoutsAttr(),
+		},
+		create: func(ctx context.Context, o *op) error {
+			b := body(o)
+			b["scope"] = "instance"
+			if ws := str(o.plan["workspace"]); ws != "" {
+				b["scope"], b["scopeId"] = "workspace", ws
+			}
+			var l buildList
+			if err := o.c.do(ctx, http.MethodPost, "/v1/build-lists", b, &l); err != nil {
+				return err
+			}
+			o.set["id"] = l.ID
+			return nil
+		},
+		read: func(ctx context.Context, o *op) error {
+			ref := str(o.state["id"])
+			if o.importing {
+				ref = str(o.state["name"])
+			}
+			l, names, err := find(ctx, o, str(o.state["workspace"]), ref)
+			if err != nil {
+				return err
+			}
+			o.set["id"], o.set["name"] = l.ID, l.Name
+			if l.ScopeID != str(o.state["workspace"]) {
+				if o.set["workspace"] = l.ScopeID; l.ScopeID == "" {
+					o.set["workspace"] = nil
+				}
+			}
+			if l.Everyone {
+				l.Pool = nil
+			}
+			machines(o, "pool", l.Pool, names)
+			machines(o, "fallbacks", l.Fallbacks, names)
+			for k, v := range map[string]string{"strategy": l.Strategy, "cache": l.Cache} {
+				if (o.importing || o.state[k] != nil) && v != str(o.state[k]) {
+					o.set[k] = v
+				}
+			}
+			return nil
+		},
+		update: func(ctx context.Context, o *op) error {
+			l, _, err := find(ctx, o, str(o.state["workspace"]), str(o.state["id"]))
+			if err != nil {
+				return err
+			}
+			return o.c.do(ctx, http.MethodPut, fmt.Sprintf("/v1/build-lists/%s?revision=%d", url.PathEscape(l.ID), l.Revision), body(o), nil)
+		},
+		remove: func(ctx context.Context, o *op) error {
+			return o.c.do(ctx, http.MethodDelete, "/v1/build-lists/"+url.PathEscape(str(o.state["id"]))+"?confirm=true", nil, nil)
+		},
+		parse: func(_ context.Context, _ *client, id string) (map[string]any, error) {
+			ws, name, ok := strings.Cut(id, "/")
+			if !ok {
+				return map[string]any{"name": id}, nil
+			}
+			return map[string]any{"workspace": ws, "name": name}, nil
+		},
+	}
 }

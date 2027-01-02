@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"reflect"
 	"regexp"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	"github.com/lu2000luk/kild/core/assistant"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/buildnodes"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/monitors"
 	"github.com/lu2000luk/kild/core/placement"
@@ -34,7 +36,7 @@ var assistantManage = []string{
 	"create-project", "update-project", "delete-project", "create-environment", "update-environment", "delete-environment",
 	"update-dashboard", "delete-dashboard", "create-monitor", "update-monitor", "delete-monitor", "ack-monitor", "silence-monitor", "unsilence-monitor",
 	"create-saved-query", "update-saved-query", "delete-saved-query", "delete-issue", "delete-volume-snapshot",
-	"switch-port-server",
+	"switch-port-server", "create-build-list", "update-build-list", "delete-build-list",
 }
 
 // manageTarget is actTargetOf for assistantManage and for what else is not named by a resource's id alone; nil: neither.
@@ -104,6 +106,52 @@ func (s *Server) manageTarget(ctx context.Context, p *auth.Principal, op string,
 		port := strings.ToUpper(argString(in, "kind")) + " port " + strings.Trim(string(in["port"]), `"`)
 		return &actTarget{env: e, pr: pr, shown: []string{"to", "kind", "port", "confirm"}, title: "Run " + r.Name + " on " + s.nodes.Name(cmp.Or(to, placement.Server)),
 			detail: "Its data goes with it, and " + port + " opens there. People who are connected are cut off once.", confirm: "true"}, nil
+	case "create-build-list", "update-build-list", "delete-build-list":
+		if s.builders.Lists() == nil {
+			return nil, problem(http.StatusConflict, "no_data_dir", "This Kild has no data directory", "Without one every build runs on the server, so there are no build lists.")
+		}
+		if op == "create-build-list" {
+			l := buildnodes.BuildList{Scope: argString(in, "scope"), ScopeID: argString(in, "scopeId")}
+			if err := s.buildListPlace(ctx, authz.Read, &l); err != nil {
+				return nil, err
+			}
+			of := "everybody on this Kild"
+			if l.ScopeID != "" {
+				ws, err := s.Authz.Workspace(ctx, p, authz.Read, l.ScopeID)
+				if err != nil {
+					return nil, err
+				}
+				of = "the workspace " + ws.Name
+			}
+			v, err := s.buildListNext(ctx, in, l)
+			if err != nil {
+				return nil, err
+			}
+			return &actTarget{all: true, title: "Make the build list " + argString(in, "name") + " for " + of, detail: changesText(nil, v, false)}, nil
+		}
+		l, err := s.builders.Lists().Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.buildListPlace(ctx, authz.Read, &l); err != nil {
+			return nil, err
+		}
+		if op == "delete-build-list" {
+			by, err := s.buildListUses(ctx)
+			if err != nil {
+				return nil, err
+			}
+			detail := "Nothing chose it"
+			if n := len(by[l.ID]); n > 0 {
+				detail = fmt.Sprintf("Chosen in %d places, which then build by the list they inherit", n)
+			}
+			return &actTarget{title: "Delete the build list " + l.Name, detail: detail, confirm: "true"}, nil
+		}
+		next, err := s.buildListNext(ctx, in, l)
+		if err != nil {
+			return nil, err
+		}
+		return &actTarget{all: true, title: "Change the build list " + l.Name, detail: changesText(parsed(s.buildListFields(l)), next, true)}, nil
 	case "take-volume-snapshot", "restore-volume-snapshot", "delete-volume-snapshot":
 		e, pr, err := s.Authz.Env(ctx, p, authz.Read, argString(in, "env"))
 		if err != nil {
@@ -225,6 +273,35 @@ func (s *Server) manageTarget(ctx context.Context, p *auth.Principal, op string,
 		return &actTarget{env: c.envs[i.Env], pr: c.pr, all: true, title: "Change the error " + name, detail: changesText(old, in, false)}, nil
 	}
 	return nil, nil
+}
+
+// buildListNext are the fields of a build list as they will be saved. was is the list, or the place of a new one.
+func (s *Server) buildListNext(ctx context.Context, in map[string]json.RawMessage, was buildnodes.BuildList) (map[string]json.RawMessage, error) {
+	var b buildListIn
+	if err := asBody(in, &b); err != nil {
+		return nil, err
+	}
+	l := b.list(was.ID, 0)
+	l.Scope, l.ScopeID = was.Scope, was.ScopeID
+	if err := s.builders.Lists().Check(ctx, was.ScopeID, &l); err != nil {
+		return nil, err
+	}
+	return s.buildListFields(l), nil
+}
+
+// buildListFields are the fields of a build list, with its machines by name.
+func (s *Server) buildListFields(l buildnodes.BuildList) map[string]json.RawMessage {
+	for _, part := range []*[]string{&l.Pool, &l.Fallbacks} {
+		*part = slices.Clone(*part)
+		for i, id := range *part {
+			(*part)[i] = s.nodes.Name(id)
+		}
+	}
+	out := rawFields(l)
+	for _, k := range []string{"id", "revision", "updatedAt", "scope", "scopeId"} {
+		delete(out, k)
+	}
+	return out
 }
 
 // withConfirm is a delete's arguments with the confirmation it asks for: the card's click is that.

@@ -182,7 +182,7 @@ func TestMCPSearchOperations(t *testing.T) {
 	// An operation in a group the connection does not have is named with the way to get it, never as if Kild had none.
 	const q, call = `{"query":"take volume snapshot"}`, `{"name":"take-volume-snapshot"}`
 	for name, args := range map[string]string{toolSearch: q, toolCall: call} {
-		if res, _ := b.Call(t.Context(), name, json.RawMessage(args)); !strings.Contains(res.Text, "is in the group Volumes") || !strings.Contains(res.Text, `,Coding,Volumes"`) {
+		if res, _ := b.Call(t.Context(), name, json.RawMessage(args)); !strings.Contains(res.Text, "is in the group Volumes") || !strings.Contains(res.Text, `"`+setMCPGroups.Get(s.cfg, config.Instance)+`,Volumes"`) {
 			t.Errorf("%s: %s", name, res.Text)
 		}
 		if res, _ := ro.Call(t.Context(), name, json.RawMessage(args)); strings.Contains(res.Text, "take-volume-snapshot is in the group") {

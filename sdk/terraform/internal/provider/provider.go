@@ -133,5 +133,5 @@ func defs() []*def {
 	for _, k := range kinds() {
 		out = append(out, k.def())
 	}
-	return append(out, domainDef(), sharedVariableDef(), componentDef(), tokenDef())
+	return append(out, domainDef(), sharedVariableDef(), componentDef(), buildListDef(), tokenDef())
 }

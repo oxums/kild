@@ -548,7 +548,7 @@ func (in *buildListIn) list(id string, revision int) buildnodes.BuildList {
 }
 
 func (s *Server) registerBuildLists() {
-	tags := []string{"Builds"}
+	tags := []string{"Build lists"}
 	type listsIn struct {
 		WorkspaceID   string `query:"workspaceId" doc:"The lists this workspace can use: its own and the instance's."`
 		ProjectID     string `query:"projectId" doc:"The lists this project can use."`

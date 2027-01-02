@@ -40,7 +40,7 @@ export function TracesPage() {
   const search = tracesRoute.useSearch();
   const navigate = useNavigate({ from: tracesRoute.fullPath });
   const go = (patch: Partial<TracesSearch>) => void navigate({ search: (s: TracesSearch) => ({ ...s, ...patch }), replace: true });
-  const { envs, envId, resources, names } = useProjectEnv(projectId, search.env);
+  const { envs, envId, resources, names, loaded } = useProjectEnv(projectId, search.env);
   const defRange = useObsSetting("ui.traces.default_range");
   const range: TraceRange = search.range ?? (isTraceRange(defRange) ? defRange : "1h");
   const limit = useObsSetting("ui.traces.page_size");
@@ -68,6 +68,7 @@ export function TracesPage() {
       const end = Date.now();
       return telemetry.traces(projectId, { environment: envId, service: search.service, q: search.q, minDurationMs: search.min, errors: search.errors, workflow: search.workflow, start: end - TRACE_RANGES[range], end, limit });
     },
+    enabled: loaded, // before, the default environment is not known, and this would ask for all of them
     staleTime: 10_000,
     refetchInterval: (x) => x.state.data?.some((t) => t.run?.running) && follow,
     placeholderData: (prev) => prev,

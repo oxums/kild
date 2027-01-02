@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -145,4 +146,87 @@ func TestGPUsOfOthers(t *testing.T) {
 	says("the environment", "/v1/environments/"+his.Environment.ID+"/view")
 	says("the deployment that waits", "/v1/deployments/"+waits.DeploymentID)
 	says("its logs", "/v1/resources/"+mine+"/logs")
+}
+
+// A template, a Compose file and an import stage whole services in one step, past
+// the form that asks first. None of them gets a GPU into a project without the right.
+func TestGPUsThroughTemplates(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	bob := h.user(owner, "bob@example.com", "user")
+	his := bob.project("bob")
+	env := "/v1/environments/" + his.Environment.ID
+	asks := map[string]any{"templateId": "ollama", "values": map[string]string{"GPU": "nvidia"}}
+	own := "services:\n  mine:\n    image: nginx:1\n    x-kild: { gpu: { count: 1 } }\n"
+	compose := "services:\n  theirs:\n    image: nginx:1\n    gpus: all\n"
+	staged := func() (services, gpus int) {
+		t.Helper()
+		var cs struct {
+			Changes []struct {
+				Op    string
+				After json.RawMessage
+			}
+		}
+		bob.ok("GET", env+"/changeset", nil, &cs)
+		for _, c := range cs.Changes {
+			if c.Op == "create" {
+				services++
+				gpus += strings.Count(string(c.After), `"gpu"`)
+			}
+		}
+		return services, gpus
+	}
+
+	bob.fails(403, "gpu_not_allowed", "POST", env+"/templates/render", asks)
+	bob.fails(403, "gpu_not_allowed", "POST", env+"/templates/deploy", asks)
+	bob.fails(403, "gpu_not_allowed", "POST", env+"/templates/deploy", map[string]any{"source": own})
+	bob.fails(403, "gpu_not_allowed", "POST", env+"/imports/stage", map[string]any{"source": own})
+	bob.fails(422, "import_config", "POST", env+"/imports/stage", map[string]any{"source": "services: { mine: { image: nginx:1 } }", "config": map[string]any{"mine": map[string]any{"gpu": map[string]any{"count": 1}}}})
+	bob.ok("POST", env+"/templates/deploy", map[string]any{"source": compose}, nil) // made for another machine: the rest of it works
+	bob.ok("POST", env+"/imports/stage", map[string]any{"source": strings.Replace(compose, "theirs", "moved", 1)}, nil)
+	if services, gpus := staged(); services != 2 || gpus != 0 {
+		t.Fatalf("without the right: %d of %d services have a GPU", gpus, services)
+	}
+
+	owner.ok("PUT", "/v1/config/project/gpu.allowed?id="+his.Project.ID, map[string]any{"value": true, "confirm": true}, nil)
+	bob.ok("POST", env+"/templates/deploy", asks, nil)
+	if _, gpus := staged(); gpus != 1 {
+		t.Fatalf("with the right, %d services have a GPU, not the template's one", gpus)
+	}
+}
+
+// A change is merged into the settings a service has, but a GPU is one choice: with
+// "any" the model from before must not stay, and null takes the GPU away. The web
+// and kild service set both send it like that.
+func TestGPUChoiceIsTakenWhole(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	p := owner.project("ada")
+	owner.ok("PUT", "/v1/config/project/gpu.allowed?id="+p.Project.ID, map[string]any{"value": true, "confirm": true}, nil)
+	changes := "/v1/environments/" + p.Environment.ID + "/changeset/changes"
+	type staged struct {
+		Changes []struct {
+			ResourceID string
+			After      struct{ Config map[string]any }
+		}
+	}
+	var first staged
+	service := withGPU("model")
+	service["input"].(map[string]any)["config"] = map[string]any{"gpu": map[string]any{"count": 1, "vendor": "nvidia", "model": "RTX 4090"}}
+	owner.ok("POST", changes, service, &first)
+	id := first.Changes[0].ResourceID
+	set := func(gpu any) any {
+		t.Helper()
+		var cs staged
+		owner.ok("POST", changes, map[string]any{"op": "update", "resourceId": id, "patch": map[string]any{"config": map[string]any{"gpu": gpu}}}, &cs)
+		return cs.Changes[0].After.Config["gpu"]
+	}
+	if got := set(map[string]any{"count": 2}); !reflect.DeepEqual(got, map[string]any{"count": 2.0}) {
+		t.Errorf("any two GPUs: %v", got)
+	}
+	if got := set(nil); got != nil {
+		t.Errorf("taken away: %v", got)
+	}
 }

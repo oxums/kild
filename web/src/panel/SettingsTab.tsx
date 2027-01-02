@@ -45,6 +45,7 @@ import { configImpact, maxImpact } from "@/lib/impact";
 import { getSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { runAction } from "@/actions/registry";
+import { useIsAdmin } from "@/nodes/queries";
 import { modelPort } from "@/settings/ai/from-service";
 import { Field, HintMode, Input } from "@/ui/input";
 import { Kbd } from "@/ui/kbd";
@@ -137,6 +138,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
     return () => clearTimeout(t);
   }, [host]);
 
+  const admin = useIsAdmin() === true;
   const hasSchema = !!resource.configSchema?.properties && Object.keys(resource.configSchema.properties).length > 0;
   const dirty = changedKeys(saved, draft).filter((k) => k !== "sourceKind");
   const fn = resource.kind === "function"; // a function's Source is its own (functions/SourceSection.tsx, D121)
@@ -178,6 +180,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
     setTried(true);
     if (Object.keys(errors).length || (hostDirty && hostError) || !count) return;
     const { repo, branch, image, sourceKind: _kind, ...config } = draft as { repo?: string; branch?: string; image?: string; sourceKind?: string };
+    for (const k of dirty) if (!SOURCE_KEYS.includes(k)) (config as Record<string, unknown>)[k] ??= null; // the server merges: only null takes a setting away
     const source = repo ? { repo, ...(branch ? { branch } : {}) } : image ? { image } : {};
     const patch = {
       ...(dirty.some((k) => !SOURCE_KEYS.includes(k)) ? { config } : {}),
@@ -286,7 +289,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
         </span>
         <CopyButton text={resource.internalHost} what="private address" />
       </div>
-      {modelPort(resource) && (
+      {admin && modelPort(resource) && (
         <Button size="xs" icon={Sparkles} className="self-start" onClick={() => runAction("service.assistant", { targets: [resource.id], envId })}>
           Use as Kild's assistant
         </Button>

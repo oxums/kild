@@ -20,12 +20,14 @@ const SERVERS: [RegExp, number][] = [
   [/(^|\/)ggml-org\/llama\.cpp(?![\w/-])/, 8080],
 ];
 
-/** The port a model server answers on, for someone who may add providers. */
+/** The port a service answers on, if it is a model server. */
 export function modelPort(r: Resource | undefined): number | undefined {
   const image = r?.kind === "service" ? r.source?.image : undefined;
-  if (!image || queryClient.getQueryData(sessionQuery.queryKey)?.user.role === "user") return undefined;
-  return SERVERS.find(([re]) => re.test(image))?.[1];
+  return image ? SERVERS.find(([re]) => re.test(image))?.[1] : undefined;
 }
+
+/** It can be a provider, and who looks may add one. For menus; a component asks useIsAdmin. */
+const offered = (r: Resource | undefined) => !!modelPort(r) && queryClient.getQueryData(sessionQuery.queryKey)?.user.role !== "user";
 
 export async function askService(envId: string, r: Resource) {
   const at = `kild://${envId}/${r.id}:`;
@@ -55,11 +57,11 @@ registerActions([
     group: "Service",
     icon: Sparkles,
     keywords: ["ai", "llm", "model", "provider", "ollama", "vllm", "llama.cpp", "chat"],
-    when: (c) => !!modelPort(one(c)),
+    when: (c) => offered(one(c)),
     run: (c) => askService(c.envId!, one(c)!),
   },
 ]);
 
 /** For a service's menus; empty unless it runs a model server. */
 export const assistantMenu = (envId: string, r: Resource | undefined): MenuEntry[] =>
-  modelPort(r) ? [actionItem("service.assistant", { targets: [r!.id], envId }, "Use as Kild's assistant…")] : [];
+  offered(r) ? [actionItem("service.assistant", { targets: [r!.id], envId }, "Use as Kild's assistant…")] : [];

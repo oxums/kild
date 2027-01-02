@@ -116,6 +116,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
   function updateChanges(envId: string, rid: string, input: ResourcePatch) {
     // The server's patch.volumeGroup is kept as config.sizeGroup here; leaving without a size keeps the group's max.
     const { volumeGroup, ...patch } = input;
+    if (patch.config) patch.config = JSON.parse(JSON.stringify(patch.config)) as Record<string, unknown>; // as it is sent: undefined changes nothing, null takes a setting away
     if (volumeGroup !== undefined) {
       const from = server.sizeGroups(envId).find((g) => g.volumes.includes(rid));
       patch.config = { ...patch.config, sizeGroup: volumeGroup || null };
@@ -156,7 +157,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       if (patch.source !== undefined) after.source = patch.source ?? undefined;
       if (volumes) after.volumes = volumes;
       if (files) setMounts(after, files);
-      if (patch.config) after.config = { ...after.config, ...patch.config };
+      if (patch.config) after.config = Object.fromEntries(Object.entries({ ...after.config, ...patch.config }).filter(([, v]) => v !== null));
       if (patch.dependsOn !== undefined) after.dependsOn = patch.dependsOn;
       if (patch.bindings) after.bindings = mergeBindings(after.bindings, patch.bindings);
       created.resourceName = after.name;
@@ -194,7 +195,8 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
           added.length && !removed.length ? `Mount ${added.join(", ")} on ${name}` : removed.length && !added.length ? `Unmount ${removed.join(", ")} from ${name}` : `Change mounted files of ${name}`;
         up("files", before, files, summary);
       }
-      for (const [k, v] of Object.entries(patch.config ?? {})) {
+      for (const [k, sent] of Object.entries(patch.config ?? {})) {
+        const v = sent ?? undefined;
         if (k === "sizeGroup") {
           const g = typeof v === "string" ? server.sizeGroups(envId).find((x) => x.id === v) : undefined;
           up("config.sizeGroup", head.config?.sizeGroup, v, g ? `Move ${name} into size group “${g.name}”` : `Give ${name} a size of its own`);

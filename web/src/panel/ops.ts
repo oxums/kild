@@ -38,7 +38,7 @@ export async function stage(envId: string, resourceId: string, patch: ResourcePa
   const visible: Partial<Resource> = {};
   if (patch.name !== undefined) visible.name = patch.name;
   if (patch.icon !== undefined) visible.icon = patch.icon;
-  if (patch.config !== undefined) visible.config = patch.config;
+  if (patch.config !== undefined) visible.config = Object.fromEntries(Object.entries(patch.config).filter(([, v]) => v !== null)); // null: back to the default
   // "Starts after" reads resource.dependsOn: without this the list didn't change until a refetch.
   if (patch.dependsOn !== undefined) visible.dependsOn = patch.dependsOn;
   if (patch.bindings !== undefined && before) visible.bindings = mergeBindings(before.bindings, patch.bindings);

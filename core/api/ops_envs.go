@@ -755,8 +755,8 @@ func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *R
 		}
 		rp.Config = cfg
 	}
-	// Replaced whole, as they were checked: a merge patch would keep a way in, or a region, the new one leaves out.
-	for _, key := range []string{"access", "placement"} {
+	// Replaced whole, as they were checked: a merge patch would keep a way in, a region, or the model of a GPU, the new one leaves out.
+	for _, key := range []string{"access", "placement", "gpu"} {
 		a, ok := rp.Config[key]
 		if !ok || a == nil {
 			continue

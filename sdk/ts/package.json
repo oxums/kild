@@ -2,13 +2,33 @@
   "name": "@kild/component-sdk",
   "version": "0.1.0",
   "description": "Write Kild components (process mode) in TypeScript: the handshake, Connect serving, the component contract and health.",
+  "keywords": [
+    "kild",
+    "component"
+  ],
   "license": "MIT",
+  "author": "The Kild authors",
+  "homepage": "https://github.com/oxums/kild/tree/master/sdk/ts#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oxums/kild.git",
+    "directory": "sdk/ts"
+  },
+  "bugs": "https://github.com/oxums/kild/issues",
   "type": "module",
-  "engines": { "node": ">=22.18" },
-  "files": ["src"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist"
+  ],
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./gen/*": "./src/gen/*"
+    ".": "./dist/index.js",
+    "./gen/*": "./dist/gen/*"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "check": "tsc -p .",

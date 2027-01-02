@@ -1,14 +1,23 @@
 [build-system]
-requires = ["setuptools>=61"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
 [project]
 name = "kild-queue"
 version = "0.1.0"
 description = "Client for Kild queues: publish, pull, ack and a consume loop. Standard library only."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "The Kild authors" }]
+keywords = ["kild", "queue"]
+classifiers = ["Typing :: Typed"]
 requires-python = ">=3.9"
 dependencies = []
-license = { text = "MIT" }
 
-[tool.setuptools]
-packages = ["kild_queue"]
+[project.urls]
+Documentation = "https://github.com/oxums/kild/tree/master/sdk/queue#readme"
+Repository = "https://github.com/oxums/kild"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["kild_queue", "README.md", "LICENSE"]

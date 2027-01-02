@@ -8,7 +8,7 @@
 | D2 | "dynlib" does not mean native code loaded into the core process. Drop-in loading is delivered as packaged components the host spawns, plus native libraries loaded inside a separate shim process. | Approved 2026-12-09 |
 | D3 | Kild's own database supports four engines, compiled into the binary: SQLite (default), Postgres and MariaDB with the full schema, and CouchDB later as an experimental engine with a published list of limits. libSQL is not provided. | Owner's instruction 2026-12-09 (explained below) |
 | D4 | Trust model: friends and a small team. Hardened containers by default, stronger isolation optional. | Approved 2026-12-09 |
-| D5 | Licence: Apache-2.0 for the core, SDKs and contracts. DCO for contributions, no CLA. | Approved 2026-12-09 |
+| D5 | Licence: GNU AGPL v3 for Kild itself (server, CLI, web app, built-in components), MIT for what people put into their own programs (`sdk/`, `proto/`, `wit/` and the code generated from them). DCO for contributions, no CLA. | Approved 2026-12-09 with Apache-2.0; changed by the owner 2027-01-02 |
 | D6 | "Feature flags" means opt-in platform toggles first. A flag service for users' own apps ships later as a template. | Approved 2026-12-09 |
 | D7 | AI surface: an MCP server and a sandbox API, plus an in-dashboard assistant and cloud coding VMs built on sandboxes. | Approved 2026-12-09 |
 | D8 | In the infrastructure-as-code file, removing a resource deletes it on apply, but only when the destructive-change flag is passed. | Approved 2026-12-09 |

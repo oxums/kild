@@ -11,13 +11,21 @@ runtime does everything components share, the same way the Go SDK (`sdk/go`) doe
 - JSON logs on stderr, which the host shows in the component's log view;
 - a graceful stop when the host closes stdin or sends SIGTERM: running calls get `graceMs` (3 seconds), then `close` runs.
 
-[`sdk/BEHAVIOUR.md`](../BEHAVIOUR.md) is the exact list, for every SDK, and `just test-sdks ts` checks it.
+[`sdk/BEHAVIOUR.md`](https://github.com/oxums/kild/blob/master/sdk/BEHAVIOUR.md) is the exact list, for every SDK, and `just test-sdks ts` checks it.
 
 Types for every contract are generated from `proto/` into `src/gen` by `just gen`.
 
+## Install
+
+```sh
+npm install @kild/component-sdk
+```
+
+Node 22.18 or newer, which runs your own `.ts` files as they are.
+
 ## A component in 40 lines
 
-See [`example/hello.ts`](example/hello.ts), an egress component:
+See [`example/hello.ts`](https://github.com/oxums/kild/blob/master/sdk/ts/example/hello.ts), an egress component:
 
 ```ts
 import { ConnectError, serve, service } from "@kild/component-sdk";
@@ -49,6 +57,12 @@ specific status; any other error is `unknown`. Write error messages that say wha
 to fix it: the dashboard shows them as they are.
 
 ## Test it
+
+```sh
+kild conformance --kind egress node hello.ts     # your own component
+```
+
+In Kild's repository:
 
 ```sh
 cd sdk/ts && bun install          # or npm install
@@ -93,5 +107,3 @@ a signature from a key in `component.packages.trusted_keys` makes it Verified.
 - Unary and server-streaming methods only (client and bidi streaming need the Go, Rust or Python SDK).
 - One thread: a handler in blocking code holds up everything, health and the stop too. The host then restarts or kills it.
 - Binary Protobuf only (the host always speaks it); no compression.
-- Node can't strip types inside `node_modules`: until a built JS release is published, vendor this
-  folder (or compile with `bun build`) instead of installing it from a registry.

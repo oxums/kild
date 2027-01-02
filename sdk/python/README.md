@@ -1,6 +1,6 @@
 # kild-component
 
-Write [Kild](https://github.com/lu2000luk/kild) components in Python 3.11 or newer. A component is a process that Kild starts. This package does what all of them share, the way the Go SDK (`sdk/go`) does: the start line and the token, serving Connect over HTTP/2, the settings and their checks, health, logs, and a stop that lets running calls end. [BEHAVIOUR.md](../BEHAVIOUR.md) says exactly what.
+Write [Kild](https://github.com/oxums/kild) components in Python 3.11 or newer. A component is a process that Kild starts. This package does what all of them share, the way the Go SDK (`sdk/go`) does: the start line and the token, serving Connect over HTTP/2, the settings and their checks, health, logs, and a stop that lets running calls end. [BEHAVIOUR.md](https://github.com/oxums/kild/blob/master/sdk/BEHAVIOUR.md) says exactly what.
 
 ## Quick start
 
@@ -10,7 +10,7 @@ cd my-egress && uv sync
 kild conformance uv run main.py
 ```
 
-That project is [`template/`](template/main.py). The heart of it:
+That project is [`template/`](https://github.com/oxums/kild/blob/master/sdk/python/template/main.py). The heart of it:
 
 ```python
 from kild_component import Code, Component, ConnectError, Info, serve
@@ -38,7 +38,7 @@ class Paths(EgressServiceSync):
 serve(MyEgress)
 ```
 
-[`examples/disk.py`](examples/disk.py) is a bigger one: a storage component with uploads, downloads and an index.
+[`examples/disk.py`](https://github.com/oxums/kild/blob/master/sdk/python/examples/disk.py) is a bigger one: a storage component with uploads, downloads and an index.
 
 ## API
 

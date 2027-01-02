@@ -1,14 +1,14 @@
 # kild-component
 
-Write [Kild](https://github.com/lu2000luk/kild) components in Rust. A component is a program the Kild host starts. This crate does what all of them share: the handshake and the token, serving Connect over HTTP/2, the configuration's checks, health, logs, and a clean stop. You write what the component is, how it takes its configuration, and the service of its kind.
+Write [Kild](https://github.com/oxums/kild) components in Rust. A component is a program the Kild host starts. This crate does what all of them share: the handshake and the token, serving Connect over HTTP/2, the configuration's checks, health, logs, and a clean stop. You write what the component is, how it takes its configuration, and the service of its kind.
 
 ## Quick start
 
-`kild components new --lang rust` writes a project that builds and passes its checks. The same project is in [`template/`](https://github.com/lu2000luk/kild/tree/master/sdk/rust/template). By hand:
+`kild components new --lang rust` writes a project that builds and passes its checks. The same project is in [`template/`](https://github.com/oxums/kild/tree/master/sdk/rust/template). By hand:
 
 ```toml
 [dependencies]
-kild-component = { git = "https://github.com/lu2000luk/kild", features = ["egress"] } # not on crates.io yet
+kild-component = { version = "0.1", features = ["egress"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ```
@@ -89,7 +89,7 @@ Good to know:
 
 - **Requests are borrowed.** `request.project_id` is a `&str` into the message. `request.to_owned_message()` gives one to keep.
 - **Messages** need `..Default::default()`. A message inside a message is set with `.into()`, and so is an enum value.
-- **Streams.** A method that answers with a stream returns `Response::stream_ok(stream)` with any `futures::Stream`; one that receives a stream gets an `InboundStream`. [`examples/check.rs`](https://github.com/lu2000luk/kild/blob/master/sdk/rust/examples/check.rs) has all four shapes.
+- **Streams.** A method that answers with a stream returns `Response::stream_ok(stream)` with any `futures::Stream`; one that receives a stream gets an `InboundStream`. [`examples/check.rs`](https://github.com/oxums/kild/blob/master/sdk/rust/examples/check.rs) has all four shapes.
 - **Several services** on one type: give each its own small struct with an `Arc` of the component, as in `examples/check.rs`.
 - **Blocking code** in a handler holds up nobody else. `tokio::task::spawn_blocking` is still better for it: only then can a call be cancelled while it waits. A task you start with `tokio::spawn` has no such protection.
 - **A panic** in a handler is an error of that call, and a line in the log. Keep `panic = "unwind"`, which is the default.
@@ -103,7 +103,7 @@ cargo build && kild conformance --kind egress target/debug/hello-egress
 
 ## Pack it
 
-[`pack.sh`](https://github.com/lu2000luk/kild/blob/master/sdk/rust/template/pack.sh) of the template builds static programs for Linux on amd64 and arm64 from Linux, macOS or Windows, without a C compiler, and writes the `.kpkg`. The crate itself has no C code; one you add with C code needs a C compiler for that system.
+[`pack.sh`](https://github.com/oxums/kild/blob/master/sdk/rust/template/pack.sh) of the template builds static programs for Linux on amd64 and arm64 from Linux, macOS or Windows, without a C compiler, and writes the `.kpkg`. The crate itself has no C code; one you add with C code needs a C compiler for that system.
 
 ## As WebAssembly
 
@@ -116,7 +116,7 @@ kild conformance --kind egress --wasm target/wasm32-wasip2/release/hello-egress.
 sh pack.sh wasm                   # writes hello-egress-0.1.0-wasm.kpkg
 ```
 
-Different there ([all of it](https://github.com/lu2000luk/kild/blob/master/sdk/BEHAVIOUR.md#webassembly)):
+Different there ([all of it](https://github.com/oxums/kild/blob/master/sdk/BEHAVIOUR.md#webassembly)):
 
 - **One call at a time**, at most `component.wasm.call_timeout` (30 seconds) long.
 - **A panic ends the component**, and Kild starts it again with an empty memory. Return errors.
@@ -134,4 +134,4 @@ Different there ([all of it](https://github.com/lu2000luk/kild/blob/master/sdk/B
 
 ## Work on it
 
-In Kild's repository: `just test-sdks rust` and `just lint-sdks`. [`sdk/BEHAVIOUR.md`](https://github.com/lu2000luk/kild/blob/master/sdk/BEHAVIOUR.md) says what every SDK must do. `kild.binpb` holds the contracts, and `just gen` writes it.
+In Kild's repository: `just test-sdks rust` and `just lint-sdks`. [`sdk/BEHAVIOUR.md`](https://github.com/oxums/kild/blob/master/sdk/BEHAVIOUR.md) says what every SDK must do. `kild.binpb` holds the contracts, and `just gen` writes it.

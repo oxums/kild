@@ -2,10 +2,35 @@
   "name": "@kild/workflows",
   "version": "0.1.0",
   "description": "Durable workflows for Kild: functions whose steps are stored, so they go on after a crash, a deploy or a week of waiting. Zero dependencies.",
-  "type": "module",
-  "main": "src/index.ts",
-  "types": "src/index.ts",
-  "exports": { ".": "./src/index.ts" },
+  "keywords": [
+    "kild",
+    "workflows",
+    "durable"
+  ],
   "license": "MIT",
-  "scripts": { "test": "bun test" }
+  "author": "The Kild authors",
+  "homepage": "https://github.com/oxums/kild/tree/master/sdk/workflows/ts#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oxums/kild.git",
+    "directory": "sdk/workflows/ts"
+  },
+  "bugs": "https://github.com/oxums/kild/issues",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist"
+  ],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "bun test"
+  }
 }

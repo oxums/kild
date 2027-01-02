@@ -127,7 +127,8 @@ CI builds amd64 and arm64, runs the full test matrix, generates the API client a
 
 ## Licence and contributions
 
-- **Apache-2.0** for the core, the SDKs and the contract definitions (D5).
+- **GNU AGPL v3** for Kild itself: the server, the CLI, the web app and the built-in components (`LICENSE`, D5).
+- **MIT** for what people put into their own programs: the SDKs (`sdk/`), the contract definitions (`proto/`, `wit/`) and the code generated from them (`gen/`).
 - **DCO** sign-off on commits. No contributor licence agreement.
 - The component boundary is RPC over a published contract, which makes it clear that third parties may write components under any licence.
 - Register the name as a trademark early and publish a short trademark policy.

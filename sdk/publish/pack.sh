@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Builds the packages the way they are uploaded (sdk/PUBLISHING.md): sdk/publish/pack.sh <folder> [npm|pypi|crates]
+# Writes npm/*.tgz, pypi/*.whl with *.tar.gz, and crates/*.crate. Nothing in the repository changes.
+set -euo pipefail
+[ $# -ge 1 ] || { echo "Say where the packages go: sdk/publish/pack.sh <folder> [npm|pypi|crates]" >&2; exit 2; }
+mkdir -p "$1"
+out="$(cd "$1" && pwd)"
+only="${2:-npm pypi crates}"
+cd "$(dirname "$0")/.."
+
+npm_packages() {
+  (cd ts && bun install --frozen-lockfile)
+  local tsc="$PWD/ts/node_modules/.bin/tsc" dir stage types
+  mkdir -p "$out/npm"
+  for dir in kv/ts queue/ts workflows/ts ts; do
+    stage="$out/stage/$dir"
+    rm -rf "$stage" && mkdir -p "$stage"
+    types=(); [ "$dir" != ts ] || types=(--types node)
+    (cd "$dir" && "$tsc" src/index.ts --ignoreConfig --rootDir src --outDir "$stage/dist" --declaration --strict \
+      --target es2022 --lib es2023,dom,dom.iterable,dom.asynciterable --module nodenext --skipLibCheck "${types[@]}")
+    [ "$dir" != ts ] || cp -R ts/src/gen "$stage/dist/gen" # already JavaScript with types (just gen)
+    cp LICENSE "$dir/README.md" "$dir/package.json" "$stage/"
+    (cd "$stage" && npm pkg delete scripts devDependencies && npm pack --silent --pack-destination "$out/npm")
+  done
+  # It tells Kild its own version.
+  grep -q "VERSION = \"$(node -p 'require("./workflows/ts/package.json").version')\"" workflows/ts/src/index.ts ||
+    { echo "VERSION in sdk/workflows/ts/src/index.ts is not the version in its package.json. Make them the same." >&2; exit 1; }
+}
+
+pypi_packages() {
+  local dir
+  for dir in kv/python queue/python python; do
+    uv build "$dir" --out-dir "$out/pypi" --build-constraints publish/build.txt --require-hashes
+  done
+  rm -f "$out/pypi/.gitignore"
+}
+
+crates_packages() { # compiles what it packed
+  mkdir -p "$out/crates"
+  (cd rust && cargo package --locked -p kild-component --target-dir "$out/target")
+  cp "$out"/target/package/*.crate "$out/crates/"
+}
+
+for registry in $only; do "${registry}_packages"; done

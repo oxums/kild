@@ -4,8 +4,9 @@
 #                                  black-box test (test/sdkcheck, sdk/BEHAVIOUR.md) for all four languages
 #                                  over real unix sockets, the hello components under the real host with
 #                                  their conformance suites, and their .kpkg files installed
-#   by hand                      → the same, then `publish`: the crate and the package. It does nothing
-#                                  until the owner has set up both accounts (sdk/PUBLISHING.md)
+#   by hand                      → the same, on arm64 too
+#
+# packages.yml uploads them.
 name: sdks
 
 on:
@@ -30,12 +31,6 @@ on:
   pull_request:
     paths: *paths
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish kild-component after the checks
-        type: choice
-        options: [nothing, test, real]
-        default: nothing
 
 concurrency:
   group: sdks-${{ github.ref }}
@@ -96,52 +91,3 @@ jobs:
           ls -l dist
           file sdk/rust/template/dist/bin/* | tee /tmp/files
           if grep -v 'static' /tmp/files; then echo "::error::a Rust component is not a static binary"; exit 1; fi
-
-  publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish != 'nothing'
-    needs: check
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: publish-sdks # the trusted publishers name it, and it can ask for a person's approval
-    permissions:
-      contents: read
-      id-token: write # trusted publishing: a short-lived token, no secret in this repository
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Are the accounts there?
-        id: ready
-        env:
-          READY: ${{ vars.KILD_SDK_PUBLISH }}
-        run: |
-          if [ "$READY" = yes ]; then echo "go=yes" >> "$GITHUB_OUTPUT"; exit 0; fi
-          echo "::notice::Nothing was published: the variable KILD_SDK_PUBLISH is not 'yes'. The steps are in sdk/PUBLISHING.md"
-      - uses: astral-sh/setup-uv@v7
-        if: steps.ready.outputs.go
-      - name: Build the Python package
-        if: steps.ready.outputs.go
-        run: uv build sdk/python --out-dir pypi
-      - name: Check the crate the way crates.io builds it
-        if: steps.ready.outputs.go
-        run: cd sdk/rust && rustup toolchain install && cargo publish --dry-run --locked -p kild-component
-      - name: Python, to test.pypi.org
-        if: steps.ready.outputs.go && inputs.publish == 'test'
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: pypi
-          repository-url: https://test.pypi.org/legacy/
-      - name: Python, to pypi.org
-        if: steps.ready.outputs.go && inputs.publish == 'real'
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: pypi
-      - name: A token for crates.io
-        if: steps.ready.outputs.go && inputs.publish == 'real'
-        id: crates
-        uses: rust-lang/crates-io-auth-action@v1.0.6
-      - name: Rust, to crates.io
-        if: steps.ready.outputs.go && inputs.publish == 'real'
-        run: cd sdk/rust && cargo publish --locked -p kild-component
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}

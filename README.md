@@ -93,3 +93,7 @@ Linux-only parts (real containers, networking, microVMs) run in WSL2 or on a Lin
 - [Development, testing and release](docs/14-dev-release.md)
 - [Roadmap](docs/15-roadmap.md)
 - [UI design](docs/18-ui-design.md)
+
+## Licence
+
+Kild is free software under the [GNU Affero General Public License, version 3](LICENSE). What you put into your own programs is under the [MIT licence](sdk/LICENSE): the SDKs in `sdk/`, the contracts in `proto/` and `wit/`, and the code generated from them in `gen/`. Files from others keep their own licence, which stands beside them.

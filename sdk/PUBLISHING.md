@@ -1,28 +1,54 @@
-# Publishing the Rust and Python SDKs
+# Publishing the packages
 
-Both packages are called `kild-component`. Nothing is published yet: until it is, components use this repository as the source, which `kild components new` writes for them. The job `publish` in `.github/workflows/sdks.yml` runs only by hand and does nothing until step 4.
+| Registry | Packages | From |
+|---|---|---|
+| npm | `@kild/kv`, `@kild/queue`, `@kild/workflows`, `@kild/component-sdk` | `sdk/kv/ts`, `sdk/queue/ts`, `sdk/workflows/ts`, `sdk/ts` |
+| PyPI | `kild-kv`, `kild-queue`, `kild-component` | `sdk/kv/python`, `sdk/queue/python`, `sdk/python` |
+| crates.io | `kild-component` | `sdk/rust` |
 
-The names were free on 2026-12-22 and are not reserved until the first upload.
+[`packages.yml`](../.github/workflows/packages.yml) does all of it. On every change it builds the packages and uses each one from its file in an empty folder, on the oldest Node, Python and Rust it says it works with and on a current one. Uploading is the same run started by hand, for one package at a time, after a person has approved it. Each registry trusts that workflow, so no token is kept anywhere.
+
+Go needs no upload: `go get github.com/lu2000luk/kild/sdk/kv` reads this repository. The sandbox clients (`sdk/clients`) are not published. The Terraform provider has [its own page](terraform/PUBLISHING.md).
+
+**An upload cannot be undone.** A version can never be uploaded twice, not even after it was deleted, and a name should be taken for given away.
+
+## The next version
+
+1. Raise the version where the package says it: `package.json`, `pyproject.toml` or `Cargo.toml` (then `cargo update -p kild-component` in `sdk/rust`). For `@kild/workflows` also `VERSION` in `src/index.ts`.
+2. When that is on master: Actions › packages › Run workflow, and choose the package. For PyPI choose `test.pypi` first.
+3. Open the run. Its summary shows the version and the checksums. Approve the upload.
+4. The run then installs the package from the registry and uses it.
+
+**Which version.** Every package has its own number and is uploaded only when it changed. The numbers follow [SemVer](https://semver.org). Below 1.0.0, a change that breaks somebody's code raises the middle number, everything else the last one. The packages say nothing about the version of Kild: what they speak with it has a number of its own (`PROTOCOL.md`, the contracts).
 
 ## Once
 
-1. **PyPI.** Make an account on [pypi.org](https://pypi.org/account/register/) and one on [test.pypi.org](https://test.pypi.org/account/register/) (they are separate), both with two-factor sign-in. On each, open Account settings › Publishing and add a pending publisher: project `kild-component`, owner `lu2000luk`, repository `kild`, workflow `sdks.yml`, environment `publish-sdks`. No upload by hand is needed ([PyPI: creating a project through a publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)).
-2. **crates.io.** Sign in on [crates.io](https://crates.io) with GitHub and confirm your email address. The first version has to be published by hand ([crates.io, July 2025](https://blog.rust-lang.org/2025/07/11/crates-io-development-update-2025-07)): make an API token with the scope `publish-new` under Account settings, then
+**GitHub.** Repository settings › Environments. Make `npm`, `pypi-kild-kv`, `pypi-kild-queue`, `pypi-kild-component` and `crates.io`. In each one add yourself under *Required reviewers*, and under *Deployment branches* allow only `master`. Do this first: GitHub makes a missing environment by itself, without a reviewer.
 
-   ```sh
-   cd sdk/rust
-   cargo publish --dry-run -p kild-component
-   cargo publish -p kild-component --token <the token>
-   ```
+**npm.** It trusts a workflow only for a package that exists, and forgets the trust when nothing was uploaded within two days ([npm: trusted publishing](https://docs.npmjs.com/trusted-publishers)). So do this on the day of the first upload, signed in with `npm login` (two-factor sign-in has to be on), for each package:
 
-   and delete the token. Then open the crate's page › Settings › Trusted Publishing and add the same owner, repository, workflow and environment as above.
-3. **GitHub.** Repository settings › Environments › New: `publish-sdks`. Add yourself as a required reviewer, so nothing is published without your click.
-4. **GitHub.** Repository settings › Secrets and variables › Actions › Variables: `KILD_SDK_PUBLISH` = `yes`.
+```sh
+mkdir empty && cd empty
+echo '{ "name": "@kild/kv", "version": "0.0.0", "publishConfig": { "access": "public" } }' > package.json
+npm stage publish                # makes the name, with an empty version 0.0.0-stage
+npm stage list @kild/kv          # shows the id of what now waits for an approval
+npm stage reject <id>            # it is not needed
+npm trust github @kild/kv --repo oxums/kild --file packages.yml --env npm --allow-publish
+```
 
-## Every release
+After the first upload, set on the package's page › Settings › Publishing access: *Require two-factor authentication and disallow tokens*.
 
-1. Raise `version` in `sdk/rust/Cargo.toml` and `sdk/python/pyproject.toml`. A version can never be uploaded twice, not even after it was deleted.
-2. Actions › sdks › Run workflow with `test`: the Python package goes to test.pypi.org, the crate is only checked (crates.io has no test index that anyone can use). Try it in an empty folder: `pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ kild-component`.
-3. The same with `real`. If one of the two fails after the other went through, fix it, raise only its version, and run it again: the other package's upload is then refused as a duplicate, so publish the fixed one alone from its folder.
+**PyPI.** On [pypi.org](https://pypi.org/manage/account/publishing/) and on [test.pypi.org](https://test.pypi.org/manage/account/publishing/), which have separate accounts, add a pending publisher for each package: its name, owner `oxums`, repository `kild`, workflow `packages.yml`, environment `pypi-` and the name. Each one needs an environment of its own, because PyPI takes the same publisher for a second new project only after the first one exists ([PyPI: creating a project through a publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)).
 
-After the first real release, let the projects of `kild components new` use the published packages: `source` in `cmd/kild/cli_components_new.go`.
+**crates.io.** The first version needs a token ([crates.io: trusted publishing](https://crates.io/docs/trusted-publishing)). Sign in with GitHub, confirm your email address, and make one under Account settings › API tokens: scope `publish-new`, crate `kild-component`, valid for one day. Put it into the environment `crates.io` as the secret `CRATES_IO_FIRST_TOKEN` and upload. Then delete it in both places, and add on the crate's page › Settings › Trusted publishing: `oxums`, `kild`, `packages.yml`, `crates.io`.
+
+## When something goes wrong
+
+| | |
+|---|---|
+| `ENEEDAUTH`, or 404 on `npm publish` | npm does not trust the run. Owner, repository, `packages.yml` and `npm` have to be exactly that on the package's page, and the trust may be older than two days without an upload: remove it and add it again |
+| `invalid-publisher`, `invalid-pending-publisher` (PyPI) | The same for PyPI. The run prints what it said about itself: compare it with the publisher |
+| … is already on … | Raise the version |
+| A broken version is out | Upload the next one. Then `npm deprecate @kild/kv@0.1.0 "Use 0.1.1"`, *Yank* on PyPI's page, `cargo yank --version 0.1.0 kild-component` |
+
+After the first upload of `kild-component`, let the projects of `kild components new` use it: `source` in `cmd/kild/cli_components_new.go`.

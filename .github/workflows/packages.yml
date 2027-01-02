@@ -1,0 +1,301 @@
+# The packages people install in their own programs (sdk/PUBLISHING.md): @kild/* on npm, kild-* on PyPI, kild-component
+# on crates.io.
+#
+#   pull request, push to master → each one is built, installed from its file in an empty folder and used there, on the
+#                                  oldest Node, Python and Rust it says it works with, and on a current one
+#   by hand                      → the same, then one package is uploaded, after a person has approved that job
+#
+# The registries know this file by its name. Renamed, it may not upload any more.
+# No token is kept here: each registry trusts this workflow (OpenID Connect). Only what uploads may ask for that, and it
+# runs nobody else's code: it takes the files the first job has built, and checks their sums.
+name: packages
+
+on:
+  push:
+    branches: [master, check/publish]
+    paths: &paths
+      - .github/workflows/packages.yml
+      - sdk/LICENSE
+      - sdk/publish/**
+      - sdk/kv/ts/**
+      - sdk/kv/python/**
+      - sdk/queue/ts/**
+      - sdk/queue/python/**
+      - sdk/workflows/ts/**
+      - sdk/ts/**
+      - sdk/python/**
+      - sdk/rust/**
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: What to upload after the checks
+        type: choice
+        default: nothing
+        options:
+          - nothing
+          - npm @kild/kv
+          - npm @kild/queue
+          - npm @kild/workflows
+          - npm @kild/component-sdk
+          - test.pypi kild-kv
+          - test.pypi kild-queue
+          - test.pypi kild-component
+          - pypi kild-kv
+          - pypi kild-queue
+          - pypi kild-component
+          - crates.io kild-component
+
+# Uploads wait for each other and are never cut off.
+concurrency:
+  group: packages-${{ github.event_name == 'workflow_dispatch' && 'upload' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      registry: ${{ steps.plan.outputs.registry }}
+      package: ${{ steps.plan.outputs.package }}
+      version: ${{ steps.plan.outputs.version }}
+      environment: ${{ steps.plan.outputs.environment }}
+      sums: ${{ steps.plan.outputs.sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5.9.1
+        with:
+          install_args: bun node
+          cache: false # nothing another run has left goes into a package
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: sdk/publish/pack.sh packages
+      - name: What is in them
+        run: |
+          cd packages && rm -rf stage target
+          for f in npm/*.tgz pypi/*.tar.gz crates/*.crate; do echo "::group::$f"; tar -tzf "$f"; echo "::endgroup::"; done
+          for f in pypi/*.whl; do echo "::group::$f"; unzip -Z1 "$f"; echo "::endgroup::"; done
+          sha256sum */*
+      - name: What to upload
+        id: plan
+        if: github.event_name == 'workflow_dispatch' && inputs.upload != 'nothing'
+        env:
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          sdk/publish/plan.sh packages "$UPLOAD" | tee -a "$GITHUB_OUTPUT"
+          { echo "### To upload: $UPLOAD"; echo '```'; sed -n '/^version=/p; /^sums/,/^END/{//!p}' "$GITHUB_OUTPUT"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: packages
+          if-no-files-found: error
+
+  try-npm:
+    name: Node ${{ matrix.node }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: '18', packages: kv queue }
+          - { node: '20', packages: kv queue workflows }
+          - { node: '22.18', packages: kv queue workflows component-sdk }
+          - { node: '26', packages: kv queue workflows component-sdk, types: '1' }
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages, path: packages }
+      - env:
+          PACKAGES: ${{ matrix.packages }}
+          TSC: ${{ matrix.types }}
+        run: |
+          files=(); for p in $PACKAGES; do files+=(packages/npm/kild-"$p"-[0-9]*.tgz); done
+          sdk/publish/try-npm.sh "${files[@]}"
+
+  try-pypi:
+    name: Python ${{ matrix.python }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: '3.9', files: 'kild_kv-*.whl kild_queue-*.whl' }
+          - { python: '3.11', files: '*.whl' }
+          - { python: '3.14', files: '*.whl' }
+          - { python: '3.14', files: '*.tar.gz', from: ' from source' }
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages, path: packages }
+      - env:
+          PYTHON: ${{ matrix.python }}
+          FILES: ${{ matrix.files }}
+        run: |
+          cd packages/pypi
+          ../../sdk/publish/try-pypi.sh "$PYTHON" $FILES
+
+  try-crates:
+    name: Rust ${{ matrix.rust }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ['1.88', stable]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages, path: packages }
+      - env:
+          RUST: ${{ matrix.rust }}
+        run: |
+          rustup toolchain install "$RUST" --profile minimal
+          sdk/publish/try-crates.sh "$RUST" packages/crates/*.crate
+
+  npm:
+    name: Upload ${{ needs.build.outputs.package }} ${{ needs.build.outputs.version }} to npm
+    needs: [build, try-npm]
+    if: needs.build.outputs.registry == 'npm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26' # its npm can sign in by itself (11.5.1 and newer)
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages }
+      - env:
+          SUMS: ${{ needs.build.outputs.sums }}
+        run: |
+          sha256sum -c <<<"$SUMS"
+          read -r _ file <<<"$SUMS"
+          npm publish "./$file" --access public --provenance --ignore-scripts
+
+  pypi:
+    name: Upload ${{ needs.build.outputs.package }} ${{ needs.build.outputs.version }} to ${{ needs.build.outputs.registry }}
+    needs: [build, try-pypi]
+    if: needs.build.outputs.registry == 'pypi' || needs.build.outputs.registry == 'test.pypi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ needs.build.outputs.environment }} # one for each package: PyPI takes the same one only once
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages }
+      - env:
+          SUMS: ${{ needs.build.outputs.sums }}
+        run: |
+          sha256sum -c <<<"$SUMS"
+          mkdir upload && while read -r _ file; do mv "$file" upload/; done <<<"$SUMS"
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: upload
+          repository-url: https://${{ needs.build.outputs.registry == 'pypi' && 'upload.pypi.org' || 'test.pypi.org' }}/legacy/
+
+  crates:
+    name: Upload ${{ needs.build.outputs.package }} ${{ needs.build.outputs.version }} to crates.io
+    needs: [build, try-crates]
+    if: needs.build.outputs.registry == 'crates.io'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: crates.io
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      FIRST: ${{ secrets.CRATES_IO_FIRST_TOKEN }} # only for the first version, which crates.io wants with a token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+        if: env.FIRST == ''
+      # cargo uploads only what it packs itself. That was compiled before, and here nothing is.
+      - name: Pack it again, and compare
+        env:
+          SUMS: ${{ needs.build.outputs.sums }}
+        run: |
+          cd sdk/rust && rustup toolchain install --profile minimal
+          cargo package --locked --no-verify -p kild-component --target-dir "$RUNNER_TEMP/target"
+          read -r sum _ <<<"$SUMS"
+          echo "$sum  $(ls "$RUNNER_TEMP"/target/package/*.crate)" | sha256sum -c
+      - env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CRATES_IO_FIRST_TOKEN }}
+        run: cd sdk/rust && cargo publish --locked --no-verify -p kild-component
+
+  # As somebody else gets it, from the registry.
+  installed:
+    name: Install ${{ needs.build.outputs.package }} ${{ needs.build.outputs.version }} from ${{ needs.build.outputs.registry }}
+    needs: [build, npm, pypi, crates]
+    if: always() && (needs.npm.result == 'success' || needs.pypi.result == 'success' || needs.crates.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - env:
+          REGISTRY: ${{ needs.build.outputs.registry }}
+          PACKAGE: ${{ needs.build.outputs.package }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          try() {
+            case "$REGISTRY" in
+              npm) SIGNED=1 sdk/publish/try-npm.sh "$PACKAGE@$VERSION" ;;
+              pypi) sdk/publish/try-pypi.sh 3.14 --refresh "$PACKAGE==$VERSION" ;;
+              # Only the package itself from there: anybody can put anything on test.pypi.org under the name of a dependency.
+              test.pypi)
+                rm -rf got && python3 -m pip download --no-deps --no-cache-dir --index-url https://test.pypi.org/simple/ -d got "$PACKAGE==$VERSION" &&
+                  sdk/publish/try-pypi.sh 3.14 got/* ;;
+              crates.io) sdk/publish/try-crates.sh stable "$VERSION" ;;
+            esac
+          }
+          rustup toolchain install stable --profile minimal
+          for wait in 15 30 60 120 240 0; do # a registry shows a new version after a moment
+            if try; then exit 0; fi
+            sleep "$wait"
+          done
+          echo "::error::$PACKAGE $VERSION was uploaded, and cannot be installed from $REGISTRY. Look at its page there. If it is broken, take it back (npm deprecate, yank) and upload the next version: this one can never be replaced."
+          exit 1

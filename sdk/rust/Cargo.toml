@@ -8,9 +8,12 @@ edition = "2024"
 rust-version = "1.88"
 license = "MIT"
 description = "Write Kild components in Rust: the handshake, Connect serving, the component contract and health."
-repository = "https://github.com/lu2000luk/kild"
+authors = ["The Kild authors"]
+homepage = "https://github.com/oxums/kild/tree/master/sdk/rust"
+repository = "https://github.com/oxums/kild"
+keywords = ["kild", "component", "plugin"]
 readme = "README.md"
-include = ["/build.rs", "/examples", "/kild.binpb", "/README.md", "/src", "/wit"]
+include = ["/build.rs", "/examples", "/kild.binpb", "/LICENSE", "/README.md", "/src", "/wit"]
 
 # One per kind: the contracts the crate has code for. build.rs adds what a contract imports.
 [features]

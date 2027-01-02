@@ -28,7 +28,7 @@ function come(e: Element) {
  * reload) stays there: `from` is what has to stay where it is, and what is above it waits for what lies between them.
  */
 export function inOrder(el: HTMLElement | null, from?: () => Element | null | undefined): (() => void) | undefined {
-  if (!el) return;
+  if (!el || !getSetting("ui.feedback.order_wait")) return;
   const waiting = new Set<Element>();
   const over = new WeakSet<Element>(); // placeholders nothing waits for any more
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -36,10 +36,11 @@ export function inOrder(el: HTMLElement | null, from?: () => Element | null | un
   const look = (added?: Element[]) => {
     if (added && !waiting.size && !added.some(has)) return;
     const later = new Set<Element>();
+    const fresh = (e: Element) => !added || added.some((a) => a.contains(e)) || [...waiting].some((w) => w.contains(e)); // nobody has seen it yet
     const add = (e: Element, shown: boolean) => {
-      const fresh = !added || added.some((a) => a.contains(e)) || [...waiting].some((w) => w.contains(e)); // nobody has seen it yet
+      if (!fresh(e) || e.contains(document.activeElement)) return; // a field that takes the keyboard as it comes would lose it unseen
       const more = shown && (e.matches(HOLD) || (!e.textContent?.trim() && e.ariaBusy !== "true" && has(e))); // the next line of the same placeholder
-      if (fresh && !more) later.add(e);
+      if (!more) later.add(e);
     };
     const around = (hold: Element, side: "nextElementSibling" | "previousElementSibling") => {
       const busy = hold.closest("[aria-busy=true]");
@@ -57,9 +58,9 @@ export function inOrder(el: HTMLElement | null, from?: () => Element | null | un
     const above = at && holds.filter((h) => at.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_PRECEDING).at(-1);
     if (above) {
       around(above, "previousElementSibling");
-      let top: Element = above;
-      while (top.parentElement && !top.parentElement.contains(at)) top = top.parentElement;
-      later.add(top);
+      let top: Element = above; // as much of its card as nobody has seen yet
+      while (top.parentElement && !top.parentElement.contains(at) && fresh(top.parentElement)) top = top.parentElement;
+      add(top, false);
     }
     for (const e of waiting) if (!later.has(e)) come(e);
     for (const e of later) e.setAttribute(WAITS, "");
@@ -77,7 +78,10 @@ export function inOrder(el: HTMLElement | null, from?: () => Element | null | un
   };
 
   look();
-  const seen = new MutationObserver((list) => look(list.flatMap((m) => [...m.addedNodes].filter((n) => n instanceof Element))));
+  const seen = new MutationObserver((list) => {
+    const gone = new Set(list.flatMap((m) => [...m.removedNodes])); // a row that only moved is not new
+    look(list.flatMap((m) => [...m.addedNodes].filter((n) => n instanceof Element).filter((n) => !gone.has(n))));
+  });
   seen.observe(el, { childList: true, subtree: true });
   return () => {
     seen.disconnect();

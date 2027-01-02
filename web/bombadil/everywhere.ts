@@ -60,7 +60,7 @@ const inSight = (w: Win, el: Element) => {
 export const loadingEnds = never("loadingEnds", (w) =>
   watch(w, "loadingEnds", 12_000, () => {
     // A button behind a question waits for the answer, not for the network.
-    const el = [...(overlays(w.document).filter((o) => o.matches(MODAL)).at(-1) ?? w.document).querySelectorAll<HTMLElement>("[aria-busy=true], .k-skeleton, .ld-fill, .ld-scan")].find((x) => visible(x) && inSight(w, x));
+    const el = [...(overlays(w.document).filter((o) => o.matches(MODAL)).at(-1) ?? w.document).querySelectorAll<HTMLElement>("[aria-busy=true], .k-skeleton, .ld-fill, .ld-scan, [data-k-waits]")].find((x) => (visible(x) || x.matches("[data-k-waits]")) && inSight(w, x)); // what waits for its place (src/ui/in-order.ts) comes too
     if (!el) return null;
     const row = el.closest("[id], [data-setting], button, li, tr, section, [role=dialog]");
     return `on ${w.location.pathname} ${nameOf(row ?? el.parentElement)}${row?.id ? ` #${row.id}` : ""} loads for 12 s`;
@@ -274,7 +274,7 @@ function view(w: Win): Record<string, string> {
   return {
     address: decodeURIComponent(u.pathname + u.search + u.hash),
     theme: `${d.documentElement.dataset.theme} ${d.documentElement.dataset.palette ?? ""}`,
-    heading: all("h1").map((h) => h.innerText).join(", "),
+    heading: all("h1").map((h) => h.textContent).join(", "), // innerText has nothing while it waits
     "selected tab": all("[role=tab][aria-selected=true]").map((t) => t.innerText.trim() || t.getAttribute("aria-label")).join(", "),
     "open panel": all("section[aria-label$=' panel']").map((p) => p.getAttribute("aria-label")).join(", "),
   };

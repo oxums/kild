@@ -78,6 +78,7 @@ var (
 	UIColorNetIn      = NewColor("ui.color.net_in", "#b5e461", ui(Desc("Network in", "Sparklines, wire bubble and charts."))...)
 	UIColorNetOut     = NewColor("ui.color.net_out", "#f2a65a", ui(Desc("Network out", ""))...)
 	UIColorRAM        = NewColor("ui.color.ram", "#a372f6", ui(Desc("Memory", ""))...)
+	UIColorSwap       = NewColor("ui.color.swap", "#2fae94", ui(Desc("Swap", "Memory that was moved to disk, on top of the memory in its chart."))...)
 	UIColorCPU        = NewColor("ui.color.cpu", "#4d94f5", ui(Desc("CPU", ""))...)
 	UIColorCalls      = NewColor("ui.color.invocations", "#5ed37f", ui(Desc("Invocations", "Function invocation charts."))...)
 	UIColorRequests   = NewColor("ui.color.requests", "#ffd43b", ui(Desc("Requests", "HTTP requests per second on function cards."))...)

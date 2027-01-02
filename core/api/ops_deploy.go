@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -354,11 +355,12 @@ func (s *Server) registerDeploy() {
 		Range string `query:"range" default:"1h" enum:"5m,15m,1h,6h,24h,7d" doc:"How far back."`
 	}
 	type series struct {
-		T   []int64   `json:"t" doc:"Sample times, ms since epoch."`
-		CPU []float64 `json:"cpu"`
-		Mem []uint64  `json:"mem"`
-		Rx  []uint64  `json:"rx"`
-		Tx  []uint64  `json:"tx"`
+		T    []int64   `json:"t" doc:"Sample times, ms since epoch."`
+		CPU  []float64 `json:"cpu"`
+		Mem  []uint64  `json:"mem"`
+		Swap []uint64  `json:"swap,omitempty" doc:"Memory the kernel moved to disk, beside mem. Absent when there was none in the range (Docker does not report it)."`
+		Rx   []uint64  `json:"rx"`
+		Tx   []uint64  `json:"tx"`
 		// Functions only: runs per step, from invocations_total (every invocation, recorded or not).
 		Invocations []uint64 `json:"invocations,omitempty" doc:"Functions: invocations in each step (tests excluded)."`
 		Failures    []uint64 `json:"invocationErrors,omitempty" doc:"Functions: failed invocations (an error, or a 5xx answer) in each step."`
@@ -424,6 +426,9 @@ func (s *Server) registerDeploy() {
 			}
 			if h, ok := s.storedMetrics(ctx, in.ID, span, points); ok { // real workloads: from the telemetry store
 				out := series{T: h.T, CPU: h.CPU, Mem: h.Mem, Rx: h.Rx, Tx: h.Tx}
+				if slices.Max(h.Swap) > 0 {
+					out.Swap = h.Swap
+				}
 				calls(&out)
 				return &struct{ Body series }{out}, nil
 			}

@@ -67,6 +67,7 @@ type obs struct {
 	mu       sync.Mutex
 	clients  map[string]telemetryv1connect.TelemetryServiceClient
 	stored   map[string]time.Time // resource/replica → last metrics write
+	swapped  map[string]bool      // idem → it had something in swap
 	projects map[string]string    // environment → project
 	redact   map[string]*envRedactor
 	masking  int                               // up by one when a setting about masking changes
@@ -92,7 +93,7 @@ type envRedactor struct {
 
 func (s *Server) initTelemetry() {
 	s.obs = &obs{live: telemetry.NewLive(), clients: map[string]telemetryv1connect.TelemetryServiceClient{},
-		stored: map[string]time.Time{}, projects: map[string]string{}, redact: map[string]*envRedactor{},
+		stored: map[string]time.Time{}, swapped: map[string]bool{}, projects: map[string]string{}, redact: map[string]*envRedactor{},
 		deps: map[string]map[string]string{}, wires: map[string]map[[2]string]wireRate{}, wireLast: map[string][2]uint64{}, sandbox: map[string]string{}}
 	s.obs.pipe = telemetry.NewPipeline(s.cfg, s.log, s.telemetryClient)
 	s.logs.redact = func(resourceID, envID, text string) string {
@@ -512,9 +513,11 @@ func (s *Server) collectedStats(lb map[string]string, st telemetry.Stats) {
 	if isSandboxID(res) {
 		s.obs.sandbox[res] = lb[telemetry.LabelEnvironment]
 	}
-	due := st.Time.Sub(s.obs.stored[key]) >= setStoreEvery.Get(s.cfg, config.Instance)
+	before, swapped := s.obs.stored[key], s.obs.swapped[key]
+	due := st.Time.Sub(before) >= setStoreEvery.Get(s.cfg, config.Instance)
 	if due {
 		s.obs.stored[key] = st.Time
+		s.obs.swapped[key] = swapped || st.SwapBytes > 0
 	}
 	s.obs.mu.Unlock()
 	if !due {
@@ -542,6 +545,14 @@ func (s *Server) collectedStats(lb map[string]string, st telemetry.Stats) {
 	}
 	if mem := cmp.Or(st.MemoryLimitBytes, st.HostMemoryBytes); mem > 0 {
 		s.obs.pipe.Metrics(pt("memory_percent", float64(st.MemoryBytes)/float64(mem)*100))
+	}
+	// Most services never swap: no series for them. One that does has its zeros too, from just before the
+	// first time on, so that the least of an hour is what stayed there (core/insight).
+	if st.SwapBytes > 0 || swapped {
+		p := pt("memory_swap", float64(st.SwapBytes))
+		if s.obs.pipe.Metrics(p); !swapped && !before.IsZero() {
+			s.obs.pipe.Metrics(&telemetryv1.MetricPoint{Name: p.Name, Labels: labels, TimeMs: before.UnixMilli()})
+		}
 	}
 	if st.MemoryHighBytes > 0 { // P2b soft limit: the second line and the throttled band (ops_memory.go)
 		s.obs.pipe.Metrics(pt("memory_high", float64(st.MemoryHighBytes)), pt("memory_high_events", float64(st.MemoryHighEvents)),
@@ -664,7 +675,7 @@ func (s *Server) liveSample(resourceID string, now time.Time) (m sample, real, r
 	if !seen {
 		return sample{}, false, false
 	}
-	return sample{CPU: st.CPU, Mem: st.MemoryBytes, MemLimit: st.MemoryLimitBytes, Rx: st.NetRxBps, Tx: st.NetTxBps,
+	return sample{CPU: st.CPU, Mem: st.MemoryBytes, MemLimit: st.MemoryLimitBytes, Swap: st.SwapBytes, Rx: st.NetRxBps, Tx: st.NetTxBps,
 		Pids: st.Pids, IORead: st.IOReadBps, IOWrite: st.IOWriteBps}, true, ok
 }
 
@@ -696,7 +707,7 @@ func (s *Server) sandboxMetrics(envID string, now time.Time) []*livev1.ResourceM
 
 // liveMetrics is a sample on the live topic.
 func liveMetrics(id string, m sample) *livev1.ResourceMetrics {
-	return &livev1.ResourceMetrics{ResourceId: id, Cpu: float32(m.CPU), MemoryBytes: m.Mem, MemoryLimitBytes: m.MemLimit, NetRxBps: m.Rx, NetTxBps: m.Tx,
+	return &livev1.ResourceMetrics{ResourceId: id, Cpu: float32(m.CPU), MemoryBytes: m.Mem, MemoryLimitBytes: m.MemLimit, SwapBytes: m.Swap, NetRxBps: m.Rx, NetTxBps: m.Tx,
 		Pids: m.Pids, IoReadBps: m.IORead, IoWriteBps: m.IOWrite}
 }
 
@@ -714,11 +725,12 @@ func (s *Server) sampleAt(resID string, r *domain.Resource, t time.Time, running
 
 // metricHistory has the shape of the resource-metrics answer.
 type metricHistory struct {
-	T   []int64   `json:"t" doc:"Sample times, ms since epoch."`
-	CPU []float64 `json:"cpu"`
-	Mem []uint64  `json:"mem"`
-	Rx  []uint64  `json:"rx"`
-	Tx  []uint64  `json:"tx"`
+	T    []int64   `json:"t" doc:"Sample times, ms since epoch."`
+	CPU  []float64 `json:"cpu"`
+	Mem  []uint64  `json:"mem"`
+	Swap []uint64  `json:"swap"`
+	Rx   []uint64  `json:"rx"`
+	Tx   []uint64  `json:"tx"`
 }
 
 // storedMetrics reads a resource's history from the telemetry store, replicas
@@ -726,7 +738,7 @@ type metricHistory struct {
 // real stats or the store cannot answer (callers fall back to the simulation).
 func (s *Server) storedMetrics(ctx context.Context, resourceID string, span time.Duration, points int) (metricHistory, bool) {
 	var h metricHistory
-	t, vals, ok := s.storedSeries(ctx, resourceID, span, points, "cpu", "memory", "net_rx_bps", "net_tx_bps")
+	t, vals, ok := s.storedSeries(ctx, resourceID, span, points, "cpu", "memory", "memory_swap", "net_rx_bps", "net_tx_bps")
 	if !ok {
 		return h, false
 	}
@@ -734,6 +746,7 @@ func (s *Server) storedMetrics(ctx context.Context, resourceID string, span time
 		h.T = append(h.T, t[i])
 		h.CPU = append(h.CPU, vals["cpu"][i])
 		h.Mem = append(h.Mem, uint64(vals["memory"][i]))
+		h.Swap = append(h.Swap, uint64(vals["memory_swap"][i]))
 		h.Rx = append(h.Rx, uint64(vals["net_rx_bps"][i]))
 		h.Tx = append(h.Tx, uint64(vals["net_tx_bps"][i]))
 	}

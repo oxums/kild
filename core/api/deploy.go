@@ -172,7 +172,7 @@ func sortedKeys[V any](m map[string]V) []string {
 
 type sample struct {
 	CPU                 float64
-	Mem, MemLimit       uint64
+	Mem, MemLimit, Swap uint64
 	Rx, Tx              uint64
 	DiskUsed, DiskLimit uint64
 	Pids                uint32 // real stats only (the simulation leaves them 0)

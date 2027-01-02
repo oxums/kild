@@ -11,6 +11,7 @@ type Stats struct {
 	CPU              float64 // cores
 	MemoryBytes      uint64
 	MemoryLimitBytes uint64
+	SwapBytes        uint64 // memory the kernel moved to disk, beside MemoryBytes (D419)
 	NetRxBps         uint64
 	NetTxBps         uint64
 	Pids             uint32
@@ -65,6 +66,7 @@ func (l *Live) Resource(resource string, maxAge time.Duration, now time.Time) (s
 		sum.CPU += s.CPU
 		sum.MemoryBytes += s.MemoryBytes
 		sum.MemoryLimitBytes += s.MemoryLimitBytes
+		sum.SwapBytes += s.SwapBytes
 		sum.NetRxBps += s.NetRxBps
 		sum.NetTxBps += s.NetTxBps
 		sum.Pids += s.Pids

@@ -192,6 +192,7 @@ var metrics = []Metric{
 	{Name: "cpu_percent", Kind: KindGauge, Unit: "%", Doc: "CPU in use over the CPU limit; with no limit, over the cores of the host it runs on."},
 	{Name: "memory", Kind: KindUpDown, Unit: "B", Doc: "Memory in use."},
 	{Name: "memory_limit", Kind: KindGauge, Unit: "B", Doc: "The memory limit."},
+	{Name: "memory_swap", Kind: KindUpDown, Unit: "B", Doc: "Memory the kernel moved to disk, beside memory; only for a service that had some there. Docker does not report it."},
 	{Name: "memory_percent", Kind: KindGauge, Unit: "%", Doc: "Memory in use over the memory limit; with no limit, over the memory of the host it runs on."},
 	{Name: "net_rx_bps", Kind: KindUpDown, Unit: "B/s", Doc: "Network received, bytes per second."},
 	{Name: "net_tx_bps", Kind: KindUpDown, Unit: "B/s", Doc: "Network sent, bytes per second."},

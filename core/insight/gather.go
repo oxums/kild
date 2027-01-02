@@ -3,6 +3,9 @@ package insight
 import (
 	"context"
 	"fmt"
+	"maps"
+	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -19,7 +22,7 @@ const MetricRequests = "kild_http_requests"
 
 // Gather reads one environment's usage in a fixed number of queries, grouped
 // by service in the store, never one per service (D214): the per-step memory
-// peak, CPU per replica, out-of-memory kill counters and, when request
+// peak with what is in swap (D419), CPU per replica, out-of-memory kill counters and, when request
 // metrics are on, requests over the idle period.
 func Gather(ctx context.Context, m Metrics, p Params, env string) (map[string]*Usage, error) {
 	start, end := p.Now.Add(-p.Window), p.Now
@@ -42,13 +45,53 @@ func Gather(ctx context.Context, m Metrics, p Params, env string) (map[string]*U
 		}
 		return u
 	}
-	mem, err := q("memory "+base, "max", "max", []string{"service"}, start, step)
+	// What the kernel moved to disk is memory the service needs: without it a
+	// swapping service would look smaller than it is, and get a lower limit.
+	// The least of a step is what stayed there beside the most in memory: what
+	// moved meanwhile (a pause) was in one of them at a time. And it is that of
+	// the same replica, since each has a limit of its own.
+	type replica struct{ service, n string }
+	least := map[replica]map[int64]float64{}
+	each := []string{"service", "replica"}
+	swap, err := q("memory_swap "+base, "min", "min", each, start, step)
+	if err != nil {
+		return nil, fmt.Errorf("reading swap: %w", err)
+	}
+	for _, s := range swap {
+		at := map[int64]float64{}
+		for _, pt := range s.GetPoints() {
+			at[pt.GetTimeMs()] = pt.GetValue()
+		}
+		least[replica{s.GetLabels()["service"], s.GetLabels()["replica"]}] = at
+	}
+	mem, err := q("memory "+base, "max", "max", each, start, step)
 	if err != nil {
 		return nil, fmt.Errorf("reading memory: %w", err)
 	}
+	peaks := map[string]map[int64]float64{}
 	for _, s := range mem {
-		if svc := s.GetLabels()["service"]; svc != "" {
-			get(svc).Memory = points(s)
+		svc := s.GetLabels()["service"]
+		if svc == "" {
+			continue
+		}
+		if peaks[svc] == nil {
+			peaks[svc] = map[int64]float64{}
+		}
+		u := get(svc)
+		for _, pt := range s.GetPoints() {
+			in := least[replica{svc, s.GetLabels()["replica"]}][pt.GetTimeMs()]
+			if math.IsNaN(in) {
+				in = 0
+			}
+			if v := pt.GetValue() + in; !math.IsNaN(v) {
+				peaks[svc][pt.GetTimeMs()] = max(peaks[svc][pt.GetTimeMs()], v)
+				u.Swap = max(u.Swap, in)
+			}
+		}
+	}
+	for svc, at := range peaks {
+		for _, t := range slices.Sorted(maps.Keys(at)) {
+			get(svc).Memory = append(get(svc).Memory, Point{T: t, V: at[t]})
 		}
 	}
 	cpu, err := q("cpu "+base, "avg", "max", []string{"service", "replica"}, start, step)
@@ -148,8 +191,8 @@ func Hidden(sg Suggestion, d *Dismissal, now time.Time) bool {
 }
 
 // Rules is raised when Suggest's values change meaning: kept suggestions of
-// other rules are not shown again. 2: values fit the config field.
-const Rules = 2
+// other rules are not shown again. 2: values fit the config field. 3: swap counts.
+const Rules = 3
 
 // Result is one environment's computation, kept in an insight.suggestion record.
 type Result struct {

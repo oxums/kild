@@ -51,7 +51,8 @@ func (r Range) cap(v float64) float64 {
 
 // Usage is one service's metrics over the window.
 type Usage struct {
-	Memory   []Point            // per step: the peak of any replica
+	Memory   []Point            // per step: the peak of any replica, with what it has in swap
+	Swap     float64            // the most of it that was in swap
 	CPU      map[string][]Point // replica → per step: average cores
 	OOMs     []int64            // times (ms) of out-of-memory kills in the window
 	Requests *float64           // requests over the idle period; nil: unknown
@@ -187,7 +188,7 @@ func Suggest(p Params, env string, s Service, u Usage) ([]Suggestion, *Note) {
 			break
 		}
 		sg := mk(DimMemory, New, "memoryLimit", 0, next)
-		sg.Why = append(memWhy(p, peak, pct, s.Name), "It has no memory limit today, so one runaway process can take the whole node's memory. This would be its first limit.")
+		sg.Why = append(memWhy(p, peak, pct, u.Swap), "It has no memory limit today, so one runaway process can take the whole node's memory. This would be its first limit.")
 		sg.Summary = fmt.Sprintf("%s: set a memory limit of %s (new), peak %s in %s", s.Name, bytes(next), bytes(peak), daysText(p.Window))
 		out = append(out, memEvidence(sg, peak, pct, p, chart, 0, 0))
 	default:
@@ -199,12 +200,12 @@ func Suggest(p Params, env string, s Service, u Usage) ([]Suggestion, *Note) {
 				break
 			}
 			sg := mk(DimMemory, Raise, "memoryLimit", s.MemoryLimit, next)
-			sg.Why = append(memWhy(p, peak, pct, s.Name), fmt.Sprintf("The peak reached %.0f%% of the limit (insight.pressure %.0f%%): little room before an out-of-memory kill.", peak/s.MemoryLimit*100, p.Pressure*100))
+			sg.Why = append(memWhy(p, peak, pct, u.Swap), fmt.Sprintf("The peak reached %.0f%% of the limit (insight.pressure %.0f%%): little room before an out-of-memory kill.", peak/s.MemoryLimit*100, p.Pressure*100))
 			sg.Summary = fmt.Sprintf("%s: memory limit %s to %s, peak %s in %s", s.Name, bytes(s.MemoryLimit), bytes(next), bytes(peak), daysText(p.Window))
 			out = append(out, memEvidence(sg, peak, pct, p, chart, 0, 0))
 		case target >= peak && target <= s.MemoryLimit*(1-p.Hysteresis):
 			sg := mk(DimMemory, Lower, "memoryLimit", s.MemoryLimit, target)
-			sg.Why = append(memWhy(p, peak, pct, s.Name), fmt.Sprintf("That is %.0f%% below the limit, more than the change threshold (insight.hysteresis %.0f%%).", (1-target/s.MemoryLimit)*100, p.Hysteresis*100))
+			sg.Why = append(memWhy(p, peak, pct, u.Swap), fmt.Sprintf("That is %.0f%% below the limit, more than the change threshold (insight.hysteresis %.0f%%).", (1-target/s.MemoryLimit)*100, p.Hysteresis*100))
 			if s.Kind == "database" {
 				sg.Warnings = append(sg.Warnings, "Databases use spare memory as a cache: a lower limit can make queries slower even with no out-of-memory kill. Watch query times after the change.")
 			}
@@ -301,9 +302,13 @@ func Suggest(p Params, env string, s Service, u Usage) ([]Suggestion, *Note) {
 	return out, nil
 }
 
-func memWhy(p Params, peak, pct float64, _ string) []string {
-	return []string{fmt.Sprintf("Peak %s, p%.0f %s over the window. The limit is the higher of the two plus %.0f%% margin (insight.memory.margin), rounded up to %s: never under the peak.",
+func memWhy(p Params, peak, pct, swap float64) []string {
+	why := []string{fmt.Sprintf("Peak %s, p%.0f %s over the window. The limit is the higher of the two plus %.0f%% margin (insight.memory.margin), rounded up to %s: never under the peak.",
 		bytes(peak), p.MemPercentile, bytes(pct), p.MemMargin*100, bytes(p.MemStep))}
+	if swap > 0 {
+		why = append(why, fmt.Sprintf("Up to %s of it was in swap, which counts as memory it needs.", bytes(swap)))
+	}
+	return why
 }
 
 func memEvidence(sg Suggestion, peak, pct float64, p Params, chart []Point, oom int, last int64) Suggestion {

@@ -529,7 +529,7 @@ func (c *Collector) stats(ctx context.Context, inst string, cl containerv1connec
 				if lb == nil {
 					continue // not discovered yet, or not a Kild workload
 				}
-				c.OnStats(lb, Stats{Time: t, CPU: w.Cpu, MemoryBytes: w.MemoryBytes, MemoryLimitBytes: w.MemoryLimitBytes,
+				c.OnStats(lb, Stats{Time: t, CPU: w.Cpu, MemoryBytes: w.MemoryBytes, MemoryLimitBytes: w.MemoryLimitBytes, SwapBytes: w.SwapBytes,
 					NetRxBps: w.NetRxBps, NetTxBps: w.NetTxBps, Pids: w.Pids,
 					IOReadBps: w.IoReadBps, IOWriteBps: w.IoWriteBps, OOMKills: w.OomKills, CPUThrottledUs: w.CpuThrottledUs,
 					MemoryHighBytes: w.MemoryHighBytes, MemoryHighEvents: w.MemoryHighEvents, MemoryPressure: w.MemoryPressure,

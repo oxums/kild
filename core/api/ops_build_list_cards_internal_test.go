@@ -86,6 +86,7 @@ func TestBuildListCards(t *testing.T) {
 	// What was agreed to is that list, also under another name.
 	unused := card("delete-build-list", `{"id":"`+l.ID+`"}`, "Fast", "Nothing chose it")
 	click(card("choose-build-list", `{"body":{"scope":"project","scopeId":"`+w.shop.ID+`","list":"fast"}}`), assistant.ApprovalDone)
+	must(t, w.st.SetOverride(w.owner, config.Override{Ref: config.Ref{Scope: config.ScopeProject, ID: w.shop.ID}, Key: buildnodes.SetList.Key, Value: json.RawMessage(`"` + l.ID + `"`)})) // the settings of this world are only in memory
 	click(unused, assistant.ApprovalFailed)
 	l.Name = "Slow"
 	_, err = lists.Save(w.owner, l)

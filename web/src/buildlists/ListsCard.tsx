@@ -8,7 +8,7 @@
 // node pools (a default one that is always there), NN/g on confirmation (name
 // what is affected).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Check, ChevronDown, Copy, CopyPlus, ListOrdered, Pencil, Plus, TerminalSquare, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowRight, Braces, Check, ChevronDown, Copy, CopyPlus, ListOrdered, Pencil, Plus, TerminalSquare, Trash2, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useState } from "react";
 import { projectsQuery } from "@/api/queries";
@@ -141,6 +141,7 @@ function Row({ l, v, inherited, denied, onUse, onEdit, onCopy }: { l: BuildListV
     { kind: "item", label: open ? "Hide who uses it" : "Show who uses it", icon: ChevronDown, disabled: !l.uses.length && "Nothing chose it", onSelect: () => setOpen((o) => !o) },
     { kind: "separator" },
     { kind: "item", label: "Copy the command for it", icon: TerminalSquare, onSelect: () => void copy(commandOf(l, v.machines), "the command") },
+    { kind: "item", label: "Copy as kild.ts", icon: Braces, onSelect: () => void copy(`config: { buildList: ${JSON.stringify(l.name)} }`, "the line for a service in kild.ts") },
     { kind: "item", label: "Copy its id", icon: Copy, onSelect: () => void copy(l.id, "the id") },
     { kind: "separator" },
     { kind: "item", label: builtin ? "Reset…" : "Delete…", icon: Trash2, danger: true, disabled: no || (builtin && !l.revision && "It is as it was at first"), onSelect: () => void remove() },

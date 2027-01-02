@@ -25,6 +25,7 @@ import (
 	"github.com/oxums/kild/core/auth"
 	"github.com/oxums/kild/core/authz"
 	"github.com/oxums/kild/core/buildnodes"
+	"github.com/oxums/kild/core/config"
 	"github.com/oxums/kild/core/domain"
 	"github.com/oxums/kild/core/monitors"
 	"github.com/oxums/kild/core/placement"
@@ -36,7 +37,7 @@ var assistantManage = []string{
 	"create-project", "update-project", "delete-project", "create-environment", "update-environment", "delete-environment",
 	"update-dashboard", "delete-dashboard", "create-monitor", "update-monitor", "delete-monitor", "ack-monitor", "silence-monitor", "unsilence-monitor",
 	"create-saved-query", "update-saved-query", "delete-saved-query", "delete-issue", "delete-volume-snapshot",
-	"switch-port-server", "create-build-list", "update-build-list", "delete-build-list",
+	"switch-port-server", "create-build-list", "update-build-list", "delete-build-list", "choose-build-list",
 }
 
 // manageTarget is actTargetOf for assistantManage and for what else is not named by a resource's id alone; nil: neither.
@@ -152,6 +153,8 @@ func (s *Server) manageTarget(ctx context.Context, p *auth.Principal, op string,
 			return nil, err
 		}
 		return &actTarget{all: true, title: "Change the build list " + l.Name, detail: changesText(parsed(s.buildListFields(l)), next, true)}, nil
+	case "choose-build-list":
+		return s.chooseListTarget(ctx, p, in)
 	case "take-volume-snapshot", "restore-volume-snapshot", "delete-volume-snapshot":
 		e, pr, err := s.Authz.Env(ctx, p, authz.Read, argString(in, "env"))
 		if err != nil {
@@ -273,6 +276,73 @@ func (s *Server) manageTarget(ctx context.Context, p *auth.Principal, op string,
 		return &actTarget{env: c.envs[i.Env], pr: c.pr, all: true, title: "Change the error " + name, detail: changesText(old, in, false)}, nil
 	}
 	return nil, nil
+}
+
+// chooseListTarget is the card of choose-build-list: where, the list, and the one it had.
+func (s *Server) chooseListTarget(ctx context.Context, p *auth.Principal, in map[string]json.RawMessage) (*actTarget, error) {
+	if s.builders.Lists() == nil {
+		return nil, problem(http.StatusConflict, "no_data_dir", "This Kild has no data directory", "Without one every build runs on the server, so there are no build lists.")
+	}
+	var c buildListChoice
+	if err := asBody(in, &c); err != nil {
+		return nil, err
+	}
+	t := &actTarget{all: true}
+	ref := config.Ref{Scope: config.Scope(c.Scope), ID: c.ScopeID}
+	q, of := ChainQuery{}, "this Kild"
+	switch ref.Scope {
+	case config.ScopeInstance:
+		ref.ID = ""
+		if err := s.Authz.Check(ctx, p, authz.Read, authz.Resource{Kind: authz.KindInstance}); err != nil {
+			return nil, err
+		}
+	case config.ScopeWorkspace:
+		ws, err := s.Authz.Workspace(ctx, p, authz.Read, ref.ID)
+		if err != nil {
+			return nil, err
+		}
+		q.WorkspaceID, of = ws.ID, "the workspace "+ws.Name
+	case config.ScopeProject:
+		pr, err := s.Authz.Project(ctx, p, authz.Read, ref.ID)
+		if err != nil {
+			return nil, err
+		}
+		t.pr, q.ProjectID, of = pr, pr.ID, "the project "+pr.Name
+	case config.ScopeEnvironment:
+		e, pr, err := s.Authz.Env(ctx, p, authz.Read, ref.ID)
+		if err != nil {
+			return nil, err
+		}
+		t.env, t.pr, q.EnvironmentID, of = e, pr, e.ID, "the environment "+e.Name+" of "+pr.Name
+	default:
+		return nil, problem(http.StatusUnprocessableEntity, "invalid", "Not a place that uses a build list", "scope is instance, workspace, project or environment. For one service stage config.buildList.")
+	}
+	v, err := s.buildLists(ctx, p, q, false)
+	if err != nil {
+		return nil, err
+	}
+	now, next := "", v.InheritedID
+	for _, l := range v.Items {
+		if l.Default {
+			now = l.Name
+		}
+	}
+	if c.List != "" {
+		if err := s.checkBuildList(ctx, ref, buildnodes.SetList.Key, c.List); err != nil {
+			return nil, err
+		}
+		next = c.List
+	}
+	lists := make([]buildnodes.BuildList, len(v.Items))
+	for i, l := range v.Items {
+		lists[i] = l.BuildList
+	}
+	l, _ := buildnodes.Find(lists, next)
+	t.title = "Use the build list " + l.Name + " for " + of
+	if t.detail = "Now: " + now; c.List == "" {
+		t.detail += "\nThe choice made here is taken back, so it goes by the one it inherits"
+	}
+	return t, nil
 }
 
 // buildListNext are the fields of a build list as they will be saved. was is the list, or the place of a new one.

@@ -24,14 +24,10 @@ import (
 // BuildElsewhereMachine is a machine that one build of a service could be sent to.
 type BuildElsewhereMachine struct {
 	BuildMachineOption
-	Emulated    bool    `json:"emulated" doc:"It has another processor than the image is for, so it builds several times slower."`
-	Waits       bool    `json:"waits" doc:"The build would wait there first: reason says for what."`
-	Asks        bool    `json:"asks" doc:"It is for services only. An admin can have it build this once, with confirm=true."`
-	MemoryFree  int64   `json:"memoryFree" doc:"Bytes. Negative: not known."`
-	MemoryTotal int64   `json:"memoryTotal"`
-	CPUFree     float64 `json:"cpuFree" doc:"Processors that are idle."`
-	CPUCores    float64 `json:"cpuCores"`
-	LastMs      int64   `json:"lastMs,omitempty" doc:"How long the last build of this service took there, without its waits."`
+	Emulated bool  `json:"emulated" doc:"It has another processor than the image is for, so it builds several times slower."`
+	Waits    bool  `json:"waits" doc:"The build would wait there first: reason says for what."`
+	Asks     bool  `json:"asks" doc:"It is for services only. An admin can have it build this once, with confirm=true."`
+	LastMs   int64 `json:"lastMs,omitempty" doc:"How long the last build of this service took there, without its waits."`
 }
 
 // BuildElsewhere is where the next build of a service could be sent.
@@ -69,20 +65,9 @@ func (s *Server) buildElsewhere(ctx context.Context, p *auth.Principal, id strin
 	if out.Node = n.Node; n.Busy {
 		out.Node = n.Next
 	}
-	places, _ := s.nodes.BuildPlaces()
 	times := deploy.BuildTimes(pr.ID, id, n.Architecture)
-	for _, o := range s.buildMachines() {
-		m := BuildElsewhereMachine{BuildMachineOption: o, Emulated: o.Architecture != n.Architecture, MemoryFree: -1, MemoryTotal: -1}
-		see := o.Builds || admin // what services take on a machine that builds nothing is not for everybody
-		if o.ID == placement.Server {
-			if u := s.serverNode().Usage; see && u != nil {
-				m.MemoryFree, m.MemoryTotal = int64(u.MemoryAvailable), int64(u.MemoryTotal) //nolint:gosec // UsageOf keeps them below
-				m.CPUFree, m.CPUCores = max(0, u.CPUCores-u.Load), u.CPUCores
-			}
-		} else if i := slices.IndexFunc(places, func(x nodes.BuildPlace) bool { return x.ID == o.ID }); see && i >= 0 {
-			x := places[i]
-			m.MemoryFree, m.MemoryTotal, m.CPUFree, m.CPUCores = x.MemoryFree, x.MemoryTotal, x.CPUFree, x.CPUCores
-		}
+	for _, o := range s.buildMachines(admin) {
+		m := BuildElsewhereMachine{BuildMachineOption: o, Emulated: o.Architecture != n.Architecture}
 		for _, t := range times {
 			if t.Node == o.ID {
 				m.LastMs = t.Took.Milliseconds()

@@ -107,6 +107,9 @@ func TestPlatformsRefusesPrivate(t *testing.T) {
 		if err == nil || !strings.Contains(UnknownWhy(err), "registry.mirror.upstreams") {
 			t.Errorf("%s: %v", ref, err)
 		}
+		if ports, err := r.ImagePorts(context.Background(), ref); err == nil || !strings.Contains(UnknownWhy(err), "registry.mirror.upstreams") {
+			t.Errorf("the ports of %s: %v, %v", ref, ports, err)
+		}
 	}
 	if n := f.gets.Load() + f.heads.Load(); n != 0 {
 		t.Errorf("%d requests went to a private address", n)

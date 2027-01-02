@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -203,6 +204,70 @@ func TestStopPausedByHandLive(t *testing.T) {
 	}
 	if w := wait(containerv1.WorkloadState_WORKLOAD_STATE_EXITED); w.ExitCode != 7 {
 		t.Errorf("it ended with %d, want 7: it was killed without being asked", w.ExitCode)
+	}
+}
+
+// TestListPortsLive: what a container listens on is read from the machine (D507, F111), found by its cgroup with Docker
+// and with Podman. The host's own ports are not among them, and a paused one answers and stays paused.
+func TestListPortsLive(t *testing.T) {
+	cfg := os.Getenv("KILD_DOCKER_CONFORMANCE")
+	if cfg == "" {
+		t.Skip("set KILD_DOCKER_CONFORMANCE to run against a real daemon")
+	}
+	host, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = host.Close() }()
+	m := defaultsOver(t, cfg)
+	m["namePrefix"] = "kild-docker-"
+	full, _ := json.Marshal(m)
+	b := newBackend(&sdk.Env{InstanceID: "portslive", Logger: slog.New(slog.DiscardHandler)})
+	defer b.close()
+	if err := b.configure(t.Context(), full); err != nil {
+		t.Fatal(err)
+	}
+	h := handleFor("kild-docker-", "ports-live")
+	defer func() {
+		_, _ = b.Delete(context.Background(), connect.NewRequest(&containerv1.DeleteRequest{Handle: h}))
+	}()
+	spec := &containerv1.WorkloadSpec{WorkloadId: "ports-live", Image: &containerv1.Image{Ref: "docker.io/library/alpine:3.20"},
+		Process: &containerv1.Process{Command: []string{"sh", "-c", "nc -lk -p 8080 -e cat & nc -lk -s 127.0.0.1 -p 8081 -e cat & nc -lu -p 5353 >/dev/null & exec sleep 3600"}}}
+	if _, err := b.Apply(t.Context(), connect.NewRequest(&containerv1.ApplyRequest{Spec: spec, PreferLocalImage: true})); err != nil {
+		t.Fatal(err)
+	}
+	const want = "8080 PROTOCOL_TCP false\n8081 PROTOCOL_TCP true\n5353 PROTOCOL_UDP false\n"
+	listens := func() (got string, err error) {
+		res, err := b.ListPorts(t.Context(), connect.NewRequest(&containerv1.ListPortsRequest{Handle: h}))
+		if err != nil {
+			return "", err
+		}
+		for _, p := range res.Msg.Ports {
+			got += fmt.Sprintln(p.Port, p.Protocol, p.Loopback)
+		}
+		return got, nil
+	}
+	for end := time.Now().Add(90 * time.Second); ; time.Sleep(50 * time.Millisecond) { // it is pulled first
+		got, err := listens()
+		if got == want {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("it listens on:\n%s(%v), want\n%sand the host listens on %s", got, err, want, host.Addr())
+		}
+	}
+	cl, err := b.conn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.do(t.Context(), "POST", "/containers/"+h+"/pause", nil, nil, nil); err != nil {
+		t.Skip("this daemon pauses nothing: ", err) // rootless Podman without cgroup v2 delegation
+	}
+	if got, err := listens(); got != want {
+		t.Errorf("paused it listens on:\n%s(%v)", got, err)
+	}
+	if d, err := b.inspect(t.Context(), h); err != nil || d.State.Status != "paused" {
+		t.Errorf("looking woke it: %+v (%v)", d, err)
 	}
 }
 

@@ -675,3 +675,68 @@ func TestPauseLive(t *testing.T) {
 		return false
 	})
 }
+
+// TestListPortsLive: what a service listens on is read from the machine (D507, F110). The host's own ports are not
+// among them, and a paused one answers without waking.
+func TestListPortsLive(t *testing.T) {
+	needContainerd(t)
+	host, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = host.Close() }()
+	b := startBackend(t, t.TempDir())
+	ctx := t.Context()
+	res, err := b.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{PreferLocalImage: true, Spec: &containerv1.WorkloadSpec{WorkloadId: "kild-runtime-test-ports",
+		Image: &containerv1.Image{Ref: "docker.io/library/alpine:3.20"}, Stop: &containerv1.StopPolicy{GracePeriodMs: 500},
+		Process: &containerv1.Process{Command: []string{"sh", "-c", "nc -lk -p 8080 -e cat & nc -lk -s 127.0.0.1 -p 8081 -e cat & nc -lu -p 5353 >/dev/null & exec sleep 3600"}}}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := res.Msg.Workload.Handle
+	defer func() {
+		_, _ = b.Delete(context.Background(), connect.NewRequest(&containerv1.DeleteRequest{Handle: h}))
+	}()
+	waitRunning(t, b, h)
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("never: %s", what)
+			}
+		}
+	}
+	got := ""
+	listens := func() bool {
+		res, err := b.ListPorts(ctx, connect.NewRequest(&containerv1.ListPortsRequest{Handle: h}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = ""
+		for _, p := range res.Msg.Ports {
+			got += fmt.Sprintln(p.Port, p.Protocol, p.Loopback)
+		}
+		return got == "8080 PROTOCOL_TCP false\n8081 PROTOCOL_TCP true\n5353 PROTOCOL_UDP false\n"
+	}
+	defer func() {
+		if t.Failed() {
+			t.Logf("it listens on:\n%sand the host on %s", got, host.Addr())
+		}
+	}()
+	until("its ports and no others", listens)
+
+	until("it is at rest", func() bool {
+		_, err := b.Pause(ctx, connect.NewRequest(&containerv1.PauseRequest{Handle: h, QuietMs: 200}))
+		return err == nil
+	})
+	if !listens() {
+		t.Error("a paused one says something else")
+	}
+	_, task, err := b.task(ctx, h)
+	if err != nil || task == nil {
+		t.Fatal(err)
+	}
+	if st, err := task.Status(ctx); err != nil || string(st.Status) != "paused" {
+		t.Errorf("looking woke it: %v (%v)", st, err)
+	}
+}

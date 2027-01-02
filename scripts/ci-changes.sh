@@ -14,7 +14,7 @@ go ^(core|cmd|plugins|proto|gen|test|sdk/go)/|^go\.(mod|sum)$|^mise\.toml$
 windows _windows(_test)?\.go$|^cmd/kild-shim/|^core/netx/
 web ^(web|assets)/|^mise\.toml$
 kildtcp ^tools/kild-tcp/
-root ^core/(agent|buildhost|gpu|hostmem|mesh|swapfile|toolcache/folders)/|^cmd/kild-folders/|^core/telemetry/cgroup/|^sdk/go/cutoff/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
+root ^core/netx/sockets|^core/(agent|buildhost|gpu|hostmem|mesh|swapfile|toolcache/folders)/|^cmd/kild-folders/|^core/telemetry/cgroup/|^sdk/go/cutoff/|^plugins/(builder|container/(container|internal)|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
 emulation ^core/(agent/)?emulation|^core/helpers/|^deploy/systemd/kild-agent\.service$|^plugins/builder/(internal/bk|dockerfile|railpack)/|^scripts/test-emulat
 kvm ^plugins/container/microvm/|^sdk/go/cutoff/|^tools/(guest-kernel|kild-init)/|^proto/kild/guest/|^\.github/workflows/kvm\.yml$
 nodes ^core/(agent|buildhost|buildnodes|nodes|mesh|placement|portprobe)/|^core/registry/(grant|nodes)|^core/api/(ops_(build_machines|nodes|ports_via|routers)|port_probes)|^core/deploy/(build_nodes|(volume_)?place|via)|^plugins/builder/internal/bk/pack|^plugins/network/|^plugins/ingress/caddy/l4|^proto/kild/node/|^scripts/two-nodes\.sh$|^test/twonodes/
@@ -26,7 +26,7 @@ kubernetes ^plugins/container/kubernetes/|^sdk/go/|^test/conformance/|^scripts/t
 presets ^plugins/function/source/
 sql ^core/dataapi/|^scripts/test-sql\.sh$
 store ^core/(store|dr/dbfile)/
-wake ^plugins/container/docker/|^sdk/go/cutoff/|^core/deploy/(wake|sleep)
+wake ^core/netx/sockets|^plugins/container/(docker|internal)/|^sdk/go/cutoff/|^core/deploy/(wake|sleep)
 terraform ^sdk/terraform/|^core/iac/|^core/api/ops_iac|^scripts/test-terraform\.sh$
 browsersdk ^core/issues/|^core/api/(ops_issues|testdata/browsersdk)
 fx ^cmd/kild-fx/|^core/coding/|^core/ai/(ai\.go$|gateway/)|^core/sandbox/exec|^core/nodes/link/tunnel|^scripts/(build-kild-fx|test-fx)\.sh$

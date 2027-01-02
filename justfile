@@ -243,7 +243,7 @@ test-timetravel:
 # Prove waking on a real Docker daemon (25 or newer)
 [group('test')]
 test-wake-docker:
-    KILD_DOCKER_CONFORMANCE=1 KILD_DOCKER_RUN='container/(exec-input|swap-limit)' go test ./plugins/container/docker -run '^(TestWakeLive|TestStopPausedByHandLive|TestConformance)$' -count=1 -v -timeout 10m
+    KILD_DOCKER_CONFORMANCE=1 KILD_DOCKER_RUN='container/(exec-input|swap-limit)' go test ./plugins/container/docker -run '^(TestWakeLive|TestStopPausedByHandLive|TestListPortsLive|TestConformance)$' -count=1 -v -timeout 10m
 
 # The model is made up; fx's releases are downloaded and checked. About a minute.
 # Test coding tasks with the real fx (Linux): `just test-fx` or `just test-fx 0.0.21`

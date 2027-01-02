@@ -35,6 +35,7 @@ type machine struct {
 	c     builderv1connect.BuilderServiceClient // as the server calls it
 	build func(ctx context.Context, r *builderv1.BuildRequest, say func(string)) (*builderv1.BuildResult, error)
 	room  atomic.Uint64 // free bytes
+	deaf  atomic.Bool   // its builders do not end a build when they are told to
 
 	mu       sync.Mutex
 	trees    []*fakeTree
@@ -56,6 +57,7 @@ type session struct {
 	more chan struct{} // closed with the next event
 	over bool
 	err  error
+	stop context.CancelFunc
 }
 
 func (s *session) add(m *builderv1.BuildResponse, over bool, err error) {
@@ -154,8 +156,11 @@ func (b *fakeBuilder) Build(ctx context.Context, r *connect.Request[builderv1.Bu
 	if s == nil {
 		s = &session{more: make(chan struct{})}
 		b.m.sessions[r.Msg.BuildId] = s
+		ctx, stop := context.WithCancel(b.ctx)
+		s.stop = stop
 		go func() {
-			res, err := b.m.build(b.ctx, r.Msg, func(l string) { s.add(line(l), false, nil) })
+			defer stop()
+			res, err := b.m.build(ctx, r.Msg, func(l string) { s.add(line(l), false, nil) })
 			var last *builderv1.BuildResponse
 			if res != nil {
 				last = &builderv1.BuildResponse{Event: &builderv1.BuildResponse_Result{Result: res}}
@@ -183,6 +188,16 @@ func (b *fakeBuilder) Build(ctx context.Context, r *connect.Request[builderv1.Bu
 			return ctx.Err()
 		}
 	}
+}
+
+func (b *fakeBuilder) Cancel(_ context.Context, r *connect.Request[builderv1.CancelRequest]) (*connect.Response[builderv1.CancelResponse], error) {
+	b.m.mu.Lock()
+	defer b.m.mu.Unlock()
+	s := b.m.sessions[r.Msg.BuildId]
+	if s != nil && !b.m.deaf.Load() {
+		s.stop()
+	}
+	return connect.NewResponse(&builderv1.CancelResponse{Cancelled: s != nil}), nil
 }
 
 func buildOf(deployment, id string) *builderv1.BuildRequest {
@@ -893,5 +908,69 @@ func TestLines(t *testing.T) {
 	}
 	if len(l.kept) != maxLines {
 		t.Errorf("%d lines are kept", len(l.kept))
+	}
+}
+
+// A build that has to clear its cache is ended by its own builder, which then clears.
+// Until its commands are gone nobody else builds there, and the disk does not fill up
+// further. One whose builder does not do it in time ends like any other.
+func TestHostStopsAndClears(t *testing.T) {
+	m := newMachine(t)
+	r := buildOf("d", "1")
+	r.Cache = &buildcachev1.CacheDescriptors{Clear: true}
+	r.Remote.MinFreeDisk, r.Remote.IdleMs = 1<<30, 0
+	m.build = until(nil)
+	o := m.ask(t.Context(), r, func(string) { m.room.Store(1 << 28) })
+	m.mu.Lock()
+	first := m.sessions["1"]
+	m.mu.Unlock()
+	first.mu.Lock()
+	over := first.over
+	first.mu.Unlock()
+	if problemOf(o.err).Code != DiskFull || !over || m.tree(0).over() {
+		t.Errorf("%v, its commands ended: %v, its builder is gone: %v", o.err, over, m.tree(0).over())
+	}
+	m.room.Store(1 << 40)
+	m.build = until(closed())
+	if o := m.ask(t.Context(), buildOf("d", "2"), nil); o.err != nil || m.started() != 1 {
+		t.Errorf("the next build: %v, %d builders", o.err, m.started())
+	}
+
+	m.deaf.Store(true)
+	m.build = until(nil)
+	r = buildOf("d", "3")
+	r.Cache = &buildcachev1.CacheDescriptors{Clear: true}
+	m.ask(t.Context(), r, func(string) {
+		_, _ = m.c.Cancel(t.Context(), connect.NewRequest(&builderv1.CancelRequest{BuildId: "3"}))
+	})
+	if !m.tree(0).over() {
+		t.Error("the commands of a cancelled build go on beside the next one")
+	}
+}
+
+// BuildKit took a layer from the cache that the machines share, and it does not come:
+// the build fails, and that is the line and not the code. All else about caches is spare.
+func TestLayerOfTheSharedCacheIsLost(t *testing.T) {
+	g, err := openGateway(roundTrip(func(r *http.Request) (*http.Response, error) {
+		return nil, errors.New("the line is down")
+	}), "r", &buildcachev1.CacheDescriptors{Imports: []*buildcachev1.CacheRef{{Attrs: map[string]string{"ref": "kild-cache/a:arm64"}}}}, 0, time.Millisecond, slog.New(slog.NewTextHandler(t.Output(), nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.close()
+	for _, x := range []struct {
+		method, path string
+		broken       bool
+	}{{"GET", "/v2/kild-cache/a/manifests/arm64", false}, {"POST", "/v2/kild-cache/a/blobs/uploads/", false}, {"GET", "/v2/kild-cache/a/blobs/sha256:0", true}} {
+		req, _ := http.NewRequestWithContext(t.Context(), x.method, "http://"+g.addr+x.path, nil)
+		req.SetBasicAuth(gatewayUser, g.password)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if g.broken.Load() != x.broken {
+			t.Errorf("%s %s: broken is %v", x.method, x.path, !x.broken)
+		}
 	}
 }

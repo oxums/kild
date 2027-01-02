@@ -1021,6 +1021,22 @@
           "widget": "buildcache"
         }
       },
+      "buildList": {
+        "default": "",
+        "description": "Which machines build this service: the id or the name of a build list. Empty: as the environment (the setting build.list).",
+        "title": "Build list",
+        "type": "string",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "docs": "../site/src/content/docs/guides/build-machines.mdx#build-lists",
+          "group": "Build",
+          "order": 6.5,
+          "showIf": {
+            "image": false
+          },
+          "widget": "buildlist"
+        }
+      },
       "builder": {
         "default": "auto",
         "enum": [

@@ -9,6 +9,33 @@ sidebar:
 
 ## Builders
 
+### `build.list`
+
+**Build list** · _visible to the dashboard_
+
+Which machines build the images: the id or the name of a build list (Settings, Build lists). A service can have its own choice in its Build settings. A list that is gone counts as not set.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"default"` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_BUILD_LIST` |
+
+### `build.list.max`
+
+**Build lists in one place** · _advanced_
+
+How many build lists the instance or one workspace may have.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_LIST_MAX` |
+
 ### `build.nodes.audit_refusals`
 
 **Refused requests in the audit log** · _advanced_
@@ -22,6 +49,35 @@ How many requests per hour that a node had no right to are written into the audi
 | Range | 1 – 10000 |
 | Scopes | instance |
 | Environment | `KILD_BUILD_NODES_AUDIT_REFUSALS` |
+
+### `build.nodes.base_images_max`
+
+**Base images to ask about after a build** · _advanced_
+
+How many base images of one build the server looks up at their registries, so that it can say when there is a newer one. It counts where the list could be made up: for a build on a node, and for the code of a fork. The rest is left out.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Range | 0 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_BASE_IMAGES_MAX` |
+
+### `build.nodes.cache_fresh`
+
+**Auto: how long a build cache counts** · _advanced_
+
+Right after a build of a service on a machine, its cache there counts in full. That falls to nothing over this time.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `604800000` |
+| Unit | ms |
+| Range | 60000 – 31536000000 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_CACHE_FRESH` |
 
 ### `build.nodes.concurrency`
 
@@ -226,6 +282,48 @@ How much of a busy processor and disk builds get next to services, which have 10
 | Range | 1 – 10000 |
 | Scopes | instance |
 | Environment | `KILD_BUILD_NODES_WEIGHT` |
+
+### `build.nodes.weight.architecture`
+
+**Auto: what the processor counts** · _advanced_
+
+How much it counts that a machine has the image's processor and need not emulate it. 0: not at all.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `1` |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_WEIGHT_ARCHITECTURE` |
+
+### `build.nodes.weight.cache`
+
+**Auto: what the build cache counts** · _advanced_
+
+How much it counts that a machine built this service before, so that its build cache is there. 0: not at all.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `1` |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_WEIGHT_CACHE` |
+
+### `build.nodes.weight.resources`
+
+**Auto: what free resources count** · _advanced_
+
+How much free memory and processor count when a build list picks a machine with Auto, next to the build cache and the processor. 0: not at all.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `1` |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_WEIGHT_RESOURCES` |
 
 ## build.callback_url
 

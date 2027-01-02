@@ -118,6 +118,13 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild buckets ls`](/reference/cli/kild-buckets-ls/) | List objects and folders |
 | [`kild buckets presign`](/reference/cli/kild-buckets-presign/) | A link that reads (or with --put, writes) one object without a key |
 | [`kild buckets put`](/reference/cli/kild-buckets-put/) | Upload a file (key defaults to the file's name) |
+| [`kild builds`](/reference/cli/kild-builds/) | Where builds run: lists of machines, how the next one is picked, and fallbacks |
+| [`kild builds create`](/reference/cli/kild-builds-create/) | Make a build list |
+| [`kild builds edit`](/reference/cli/kild-builds-edit/) | Change a build list: only what you name |
+| [`kild builds ls`](/reference/cli/kild-builds-ls/) | The build lists, and which one is used |
+| [`kild builds rm`](/reference/cli/kild-builds-rm/) | Delete a build list (Default: back to what it was at first) |
+| [`kild builds use`](/reference/cli/kild-builds-use/) | Let the whole Kild, a workspace, a project or an environment build by a list |
+| [`kild builds where`](/reference/cli/kild-builds-where/) | Where the next build of a service runs, and why there |
 | [`kild cache`](/reference/cli/kild-cache/) | Build cache usage, clear a service's cache, and the registry's pull-through cache |
 | [`kild cache clean`](/reference/cli/kild-cache-clean/) | Delete layers nothing used for a while (shows what goes, then asks) |
 | [`kild cache clear`](/reference/cli/kild-cache-clear/) | Clear a service's build cache; the next build starts from nothing (asks first; --yes for scripts) |

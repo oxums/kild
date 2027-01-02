@@ -666,6 +666,12 @@
     "title": "Use the build cache",
     "type": "string"
    },
+   "buildList": {
+    "default": "",
+    "description": "Which machines build this service: the id or the name of a build list. Empty: as the environment (the setting build.list).",
+    "title": "Build list",
+    "type": "string"
+   },
    "builder": {
     "default": "auto",
     "enum": [

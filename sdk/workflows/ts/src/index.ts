@@ -1,5 +1,5 @@
 /**
- * Durable workflows for Kild (D380). A workflow is a function of your app. The result of each step is stored by
+ * Durable workflows for Kild. A workflow is a function of your app. The result of each step is stored by
  * Kild, so after a crash, a deploy or a week of waiting it goes on after the last finished step.
  *
  * ```ts
@@ -933,7 +933,7 @@ async function post(what: string, body: Record<string, unknown>): Promise<any> {
   for (let attempt = 0; ; attempt++) { // it carries a key or an id, so repeating it does nothing twice
     let res: Response | undefined, reason: unknown;
     try {
-      res = await fetch(`${url}/${what}`, { method: "POST", body: text, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, signal: AbortSignal.timeout(30_000) });
+      res = await fetch(`${url}/${what}`, { method: "POST", body: text, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, redirect: "manual", signal: AbortSignal.timeout(30_000) }); // the data goes nowhere else
       if (res.ok) return await res.json();
     } catch (e) {
       reason = e;
@@ -945,6 +945,7 @@ async function post(what: string, body: Record<string, unknown>): Promise<any> {
     }
     if (!res) throw new WorkflowError(`Kild could not be reached at ${url}: ${(reason as Error)?.message ?? reason}`, 0, "unreachable");
     const p = await res.json().catch(() => ({})) as any;
-    throw new WorkflowError(p.detail ?? p.title ?? `Kild answered with status ${res.status}`, res.status, p.code);
+    const to = res.headers.get("location");
+    throw new WorkflowError(p.detail ?? p.title ?? `Kild answered with status ${res.status}${to ? ` and points to ${to}. Set dataapi.public_url in Kild's settings to the address that answers by itself, and deploy this service again` : ""}`, res.status, p.code);
   }
 }

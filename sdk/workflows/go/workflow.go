@@ -1684,6 +1684,9 @@ func post(ctx context.Context, what string, w *wanted, data any, fields map[stri
 	}
 }
 
+// The token and the data go to Kild and nowhere else, so a redirect is an answer and is not followed.
+var kild = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
 func postOnce(ctx context.Context, url, token string, raw []byte, out any) (after time.Duration, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -1694,7 +1697,7 @@ func postOnce(ctx context.Context, url, token string, raw []byte, out any) (afte
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "kild-workflows-go/"+Version)
-	res, err := http.DefaultClient.Do(req)
+	res, err := kild.Do(req)
 	if err != nil {
 		return 0, &Error{Code: "unreachable", Message: fmt.Sprintf("Kild could not be reached: %s", err)}
 	}
@@ -1711,5 +1714,9 @@ func postOnce(ctx context.Context, url, token string, raw []byte, out any) (afte
 	sec, _ := strconv.Atoi(res.Header.Get("Retry-After"))
 	var p struct{ Code, Title, Detail string }
 	_ = json.Unmarshal(b, &p) // a proxy answers with a page
-	return time.Duration(max(0, sec)) * time.Second, &Error{res.StatusCode, p.Code, cmp.Or(p.Detail, p.Title, fmt.Sprintf("Kild answered with status %d", res.StatusCode))}
+	answer := fmt.Sprintf("Kild answered with status %d", res.StatusCode)
+	if to := res.Header.Get("Location"); to != "" {
+		answer += " and points to " + to + ". Set dataapi.public_url in Kild's settings to the address that answers by itself, and deploy this service again"
+	}
+	return time.Duration(max(0, sec)) * time.Second, &Error{res.StatusCode, p.Code, cmp.Or(p.Detail, p.Title, answer)}
 }

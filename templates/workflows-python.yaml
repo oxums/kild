@@ -78,8 +78,8 @@ services:
           So whatever is not the same every time (the clock, chance, a database, a request) belongs into a step, and a step may
           run a second time if its answer gets lost: give its `key` to services that know idempotency keys.
 
-          Standard library only, Python 3.10 and newer. This file is all there is, so it can be copied into an app. The protocol
-          is in ../../PROTOCOL.md.
+          Standard library only, Python 3.10 and newer. This file is all there is, so it can be copied into an app. The protocol:
+          https://github.com/oxums/kild/blob/master/sdk/workflows/PROTOCOL.md
           """
           from __future__ import annotations
 
@@ -1336,6 +1336,18 @@ services:
               return await asyncio.to_thread(send, event, data, match=match, id=id)
 
 
+          class _Stay(urllib.request.HTTPRedirectHandler):
+              """Following a redirect would carry the token to wherever it points."""
+
+              def redirect_request(self, *_: object) -> None:
+                  return None
+
+
+          @functools.cache
+          def _opener() -> urllib.request.OpenerDirector:
+              return urllib.request.build_opener(_Stay)
+
+
           def _post(what: str, body: dict, data: Any) -> dict:
               url, token = os.environ.get("KILD_WORKFLOW_URL"), os.environ.get("KILD_WORKFLOW_TOKEN")
               if not url or not token:
@@ -1349,12 +1361,12 @@ services:
               request = urllib.request.Request(f"{url}/{what}", data=raw.encode(), method="POST",
                                                headers={"authorization": f"Bearer {token}", "content-type": "application/json", "user-agent": f"kild-workflows-python/{VERSION}"})
               for attempt in range(5):  # it carries a key or an id, so repeating it does nothing twice
-                  status, problem, after, reason = 0, {}, 0.0, None
+                  status, problem, after, reason, to = 0, {}, 0.0, None, None
                   try:
-                      with urllib.request.urlopen(request, timeout=30) as r:
+                      with _opener().open(request, timeout=30) as r:
                           return json.loads(r.read())
                   except urllib.error.HTTPError as e:
-                      status = e.code
+                      status, to = e.code, e.headers.get("location")
                       try:
                           after = float(e.headers.get("retry-after") or 0)
                           problem = json.loads(e.read())
@@ -1368,7 +1380,8 @@ services:
               if not status:
                   raise WorkflowError(f"Kild could not be reached at {url}: {reason}", 0, "unreachable")
               problem = problem if isinstance(problem, dict) else {}
-              raise WorkflowError(problem.get("detail") or problem.get("title") or f"Kild answered with status {status}", status, problem.get("code") or "")
+              raise WorkflowError(problem.get("detail") or problem.get("title") or f"Kild answered with status {status}" + (
+                  f" and points to {to}. Set dataapi.public_url in Kild's settings to the address that answers by itself, and deploy this service again" if to else ""), status, problem.get("code") or "")
     x-kild:
       name: Workflows in Python
       icon: { kind: lucide, value: workflow }

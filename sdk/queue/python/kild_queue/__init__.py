@@ -12,6 +12,7 @@ request_timeout, pull_grace and retry_after are seconds.
 from __future__ import annotations
 
 import base64
+import functools
 import json as _json
 import os
 import random
@@ -37,6 +38,18 @@ _SLOT_POLL = 0.1  # seconds between checks of the stop event while all handler s
 
 _max = max  # consume() has a parameter named max that shadows the builtin
 Body = Union[str, bytes, bytearray, memoryview, Any]
+
+
+class _Stay(urllib.request.HTTPRedirectHandler):
+    """Following a redirect would carry the token to wherever it points."""
+
+    def redirect_request(self, *_: object) -> None:
+        return None
+
+
+@functools.cache
+def _opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_Stay)
 
 
 class QueueError(Exception):
@@ -373,7 +386,7 @@ class Queue:
         req.add_header("Authorization", "Bearer " + self._token)
         req.add_header("Accept", "application/json")
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with _opener().open(req, timeout=timeout) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as e:
             raise self._error(e.code, e.read(), e.headers.get("Retry-After")) from None

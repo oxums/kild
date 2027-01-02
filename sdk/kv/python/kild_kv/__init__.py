@@ -15,6 +15,7 @@ second. Times are unix ms, 0 meaning never.
 from __future__ import annotations
 
 import base64
+import functools
 import json as _json
 import math
 import os
@@ -214,6 +215,18 @@ class _Fatal(Exception):
         self.error = error
 
 
+class _Stay(urllib.request.HTTPRedirectHandler):
+    """Following a redirect would carry the token to wherever it points."""
+
+    def redirect_request(self, *_: object) -> None:
+        return None
+
+
+@functools.cache
+def _opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_Stay)
+
+
 class KV:
     def __init__(self, url: str, token: str, *, namespace: str = "", request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
                  retries: int = DEFAULT_RETRIES, backoff_base: float = DEFAULT_BACKOFF_BASE,
@@ -226,7 +239,7 @@ class KV:
         self.url, self._token, self.ns = url, token.strip(), namespace
         self.request_timeout, self.retries = request_timeout, max(0, retries)
         self.backoff_base, self.backoff_max, self.watch_idle = backoff_base, backoff_max, watch_idle
-        self._open = urllib.request.urlopen  # replaceable in tests
+        self._open = _opener().open  # replaceable in tests
 
     @classmethod
     def from_env(cls, name: Optional[str] = None, env: Optional[Mapping[str, str]] = None, **kwargs: Any) -> "KV":

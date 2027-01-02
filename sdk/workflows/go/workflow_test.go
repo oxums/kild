@@ -348,6 +348,9 @@ func only(got, want any) any {
 }
 
 func TestConversations(t *testing.T) {
+	if _, err := os.Stat("../conversations"); os.IsNotExist(err) {
+		t.Skip("the conversations are in Kild's repository, and not in the module")
+	}
 	files, err := filepath.Glob("../conversations/*.json")
 	if err != nil || len(files) < 10 {
 		t.Fatalf("%d conversations: %v", len(files), err)

@@ -19,14 +19,16 @@ import sys
 import threading
 import time
 import unittest
+import unittest.mock
 import warnings
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from wsgiref.util import setup_testing_defaults
 from wsgiref.validate import validator
 
 HERE = pathlib.Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parents[1]))
 
-from kild_workflows import PATH, Limit, NoRetryError, Rate, RetryAfterError, StepError, serve, workflow  # noqa: E402
+from kild_workflows import PATH, Limit, NoRetryError, Rate, RetryAfterError, StepError, WorkflowError, serve, start, workflow  # noqa: E402
 
 CONVERSATIONS = HERE.parents[2] / "conversations"
 KEY = "whsec_" + base64.b64encode(os.urandom(32)).decode()
@@ -568,6 +570,36 @@ class Threads(unittest.TestCase):
             finally:
                 os._exit(2)
         self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 0)
+
+
+class Starts(unittest.TestCase):
+    def test_a_redirect_does_not_carry_the_token_away(self):
+        """urllib follows one by itself, with every header, to whatever host it names."""
+        got = []
+
+        class Answer(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(302)
+                self.send_header("Location", f"http://localhost:{self.server.server_port}/elsewhere")
+                self.end_headers()
+
+            def do_GET(self):
+                got.append(self.headers["Authorization"])
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"id": "run_1", "created": true}')
+
+            def log_message(self, *args):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Answer) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            with unittest.mock.patch.dict(os.environ, {"KILD_WORKFLOW_URL": f"http://127.0.0.1:{server.server_port}", "KILD_WORKFLOW_TOKEN": "t"}):
+                with self.assertRaises(WorkflowError):  # and no run that never began is taken for one
+                    start("signup")
+            server.shutdown()
+        self.assertEqual(got, [])
 
 
 if __name__ == "__main__":

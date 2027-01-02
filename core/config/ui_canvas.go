@@ -31,6 +31,16 @@ var (
 	UICanvasIconSizing         = NewBool("ui.canvas.icons.sizing", true, ui(Desc("Right-sizing icons", "A gauge on the card of a service that has a suggestion for its memory or CPU. The suggestions themselves stay in Metrics."))...)
 	UICanvasIconSizingHidden   = NewString("ui.canvas.icons.sizing_hidden", "", ui(Desc("Services without a right-sizing icon", "Ids of the services whose icon you hid, separated by commas. Reset shows them all again."))...)
 
+	UICanvasDots          = NewBool("ui.canvas.state_dots", true, ui(Desc("Dots show state changes", "When a service changes state, the dots of the grid around its card take the new colour for a moment. Off with reduced motion."))...)
+	UICanvasDotsReach     = NewInt("ui.canvas.state_dots.reach", 60, ui(Desc("State dots: reach", "How far from the card dots take its colour. The closest ones always do."), Range(8, 400), UnitOf("px"), IsAdvanced())...)
+	UICanvasDotsVary      = NewFloat("ui.canvas.state_dots.vary", 0.7, ui(Desc("State dots: uneven edge", "How much the reach differs from one direction to the next, in a new shape each time. 0 is the same all around."), Range(0, 1), StepOf(0.05), IsAdvanced())...)
+	UICanvasDotsGrow      = NewDuration("ui.canvas.state_dots.grow", 200*time.Millisecond, ui(Desc("State dots: spread", "How long the old colour takes to spread from the card to the dots."), Range(0, 5000), StepOf(10), UnitOf("ms"), IsAdvanced())...)
+	UICanvasDotsSwap      = NewDuration("ui.canvas.state_dots.swap", 100*time.Millisecond, ui(Desc("State dots: change", "How long one dot takes to change to the new colour."), Range(0, 5000), StepOf(10), UnitOf("ms"), IsAdvanced())...)
+	UICanvasDotsSwapDelay = NewDuration("ui.canvas.state_dots.swap_delay", 500*time.Millisecond, ui(Desc("State dots: change apart", "The dots change one by one, each at a random moment within this time."), Range(0, 5000), StepOf(10), UnitOf("ms"), IsAdvanced())...)
+	UICanvasDotsHold      = NewDuration("ui.canvas.state_dots.hold", 2*time.Second, ui(Desc("State dots: stay", "How long the dots keep the new colour once all have it."), Range(0, 60_000), StepOf(100), UnitOf("ms"), IsAdvanced())...)
+	UICanvasDotsFade      = NewDuration("ui.canvas.state_dots.fade", 300*time.Millisecond, ui(Desc("State dots: fade", "How long one dot takes to fade out."), Range(0, 5000), StepOf(10), UnitOf("ms"), IsAdvanced())...)
+	UICanvasDotsFadeDelay = NewDuration("ui.canvas.state_dots.fade_delay", time.Second, ui(Desc("State dots: fade apart", "The dots fade one by one, each starting at a random moment within this time."), Range(0, 10_000), StepOf(10), UnitOf("ms"), IsAdvanced())...)
+
 	UINodeStatusRing = NewFloat("ui.canvas.node.status_ring", 2, ui(Desc("Status border width", "Width of the coloured border a card gets while building, restarting, queued or crashed."), Range(0, 6), StepOf(0.5), UnitOf("px"))...)
 	UIWireHitWidth   = NewFloat("ui.canvas.wire.hit_width", 32, ui(Desc("Wire hover width", "Width of the invisible area around a wire that shows its traffic bubble."), Range(4, 60), StepOf(1), UnitOf("px"), IsAdvanced())...)
 	UIWireTint       = NewFloat("ui.canvas.wire.tint", 0.5, ui(Desc("Wire colour strength", "How much of each service's colour a wire takes. 0 is grey, 1 is full colour."), Range(0, 1), StepOf(0.05))...)

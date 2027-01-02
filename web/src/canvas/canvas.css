@@ -36,10 +36,15 @@
 .k-surface[data-space] .k-node-shell {
   pointer-events: none;
 }
-.k-grid {
+.k-grid,
+.k-dots {
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+.k-dots {
+  width: 100%;
+  height: 100%;
 }
 .k-world {
   position: absolute;

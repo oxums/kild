@@ -11,7 +11,9 @@ import { cardLinks } from "@/canvas/domains";
 import { startRename, useIsRenaming } from "@/canvas/handle";
 import { NodeIcon } from "@/canvas/NodeIcon";
 import { rename } from "@/canvas/ops";
+import type { CanvasStore } from "@/canvas/engine/store";
 import { Sparklines } from "@/canvas/Sparklines";
+import { StateDots } from "@/canvas/StateDots";
 import { pullStatusLabel } from "@/lib/pull-format";
 import { useSpring } from "@/lib/motion";
 import { usePull } from "@/live/pull";
@@ -53,7 +55,7 @@ function RenameInput({ envId, id, name }: { envId: string; id: string; name: str
   );
 }
 
-export function VMNode({ id }: { id: string }) {
+export function VMNode({ id, store }: { id: string; store: CanvasStore }) {
   const envId = useCanvasEnv();
   const { r, q, v, m } = useMachine(envId, id);
   const staged = useIsStaged(envId, id);
@@ -79,6 +81,7 @@ export function VMNode({ id }: { id: string }) {
 
   return (
     <div className="k-node group/node" data-staged={staged || undefined} data-tone={m.tone} style={{ width }}>
+      <StateDots store={store} id={id} tone={m.tone} loading={q.isLoading} />
       <div className="k-card relative" style={{ height }}>
         <div className="flex h-6 items-center gap-2 pr-14">
           <NodeIcon icon={r.icon} name={r.name} size={20} />

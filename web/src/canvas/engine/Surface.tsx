@@ -16,6 +16,7 @@
 import { useEffect, useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { getSetting, useSetting } from "@/settings/store";
 import { cameraTarget, fling, glideTo, stopCamera } from "./camera";
+import { DotLayer, gridStep } from "./DotLayer";
 import { marqueeHits, normalizeWheel, rectFrom, snapMove, union, wheelZoomFactor, zoomAt, type Guide, type Pt, type Rect } from "./math";
 import type { CanvasStore } from "./store";
 
@@ -87,9 +88,7 @@ export function Surface(props: SurfaceProps) {
       w.style.willChange = "transform";
       clearTimeout(idle);
       idle = setTimeout(() => (w.style.willChange = ""), 160);
-      let g = gap * zoom;
-      // Zoomed out: merge dots into a coarser grid instead of a grey haze (Figma's pixel grid does the same).
-      while (g > 0 && g < gridMin) g *= 2;
+      const g = gridStep(gap, zoom, gridMin);
       const gs = grid.current!.style;
       gs.backgroundSize = `${g}px ${g}px`;
       gs.backgroundPosition = `${x}px ${y}px`;
@@ -616,6 +615,7 @@ export function Surface(props: SurfaceProps) {
         className="k-grid"
         style={{ backgroundImage: `radial-gradient(circle, var(--color-grid-dot) ${dot / 2}px, transparent ${dot / 2 + 0.5}px)` }}
       />
+      <DotLayer store={store} reduce={props.reduce} />
       <div ref={world} className="k-world">
         {props.underlay}
         {props.children}

@@ -28,6 +28,7 @@ import { NodeIcon } from "./NodeIcon";
 import { rename } from "./ops";
 import { cardSeries, useReportsStats } from "./functionSeries";
 import { Sparklines } from "./Sparklines";
+import { StateDots } from "./StateDots";
 import { BucketNode } from "@/buckets/BucketNode";
 import { QueueNode } from "@/queues/QueueNode";
 import { KVNode } from "@/kv/KVNode";
@@ -211,7 +212,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   if (r.kind === "bucket") return <BucketNode id={id} />;
   if (r.kind === "queue") return <QueueNode id={id} />;
   if (r.kind === "kv") return <KVNode id={id} />;
-  if (r.kind === "vm") return <VMNode id={id} />;
+  if (r.kind === "vm") return <VMNode id={id} store={store} />;
   const isVolume = r.kind === "volume";
   const note = cardNote(places.volumes, places.replicas);
   const known = r.status ? serviceStatus(r.status).tone : "old";
@@ -222,6 +223,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
 
   return (
     <div className="k-node group/node" data-staged={staged || undefined} data-tone={tone} style={{ width }} {...drop.props}>
+      {!isVolume && <StateDots store={store} id={id} tone={waits && tone !== known ? "waiting" : tone} />}
       <div className="k-card relative" style={{ height }}>
         <AnimatePresence>
           {drop.over && (

@@ -50,6 +50,20 @@ export class CanvasStore {
     if (s) for (const f of [...s]) f();
   }
 
+  // ---- a card's state changed colour: the dots around it follow (DotLayer)
+
+  private lights = new Set<(id: string, was: string, is: string) => void>();
+
+  onLight(f: (id: string, was: string, is: string) => void): () => void {
+    this.lights.add(f);
+    return () => this.lights.delete(f);
+  }
+
+  /** `was` and `is` name theme colours (`--color-<name>`). */
+  light(id: string, was: string, is: string) {
+    for (const f of this.lights) f(id, was, is);
+  }
+
   // ---- geometry setters (methods, so React code never assigns store fields directly)
 
   setOrigin(x: number, y: number) {

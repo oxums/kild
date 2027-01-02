@@ -144,8 +144,8 @@
   --color-live: var(--k-live, #a3be8c);
   --color-building: var(--k-building, #b48ead);
   /* nord11 #bf616a lifted to read on nord0. */
-  --color-crashed: var(--k-crashed, #d8737c);
-  --color-danger: var(--k-crashed, #d8737c);
+  --color-crashed: var(--k-crashed, #da757e);
+  --color-danger: var(--k-crashed, #da757e);
   --color-restarting: var(--k-restarting, #ebcb8b);
   --color-paused: var(--k-paused, #d08770);
   --color-staged: var(--k-staged, #ebcb8b);
@@ -319,8 +319,8 @@
   --color-on-accent: #1d2021;
   --color-live: var(--k-live, #b8bb26);
   --color-building: var(--k-building, #d3869b);
-  --color-crashed: var(--k-crashed, #fb4934);
-  --color-danger: var(--k-crashed, #fb4934);
+  --color-crashed: var(--k-crashed, #ff4d37);
+  --color-danger: var(--k-crashed, #ff4d37);
   --color-restarting: var(--k-restarting, #fabd2f);
   --color-paused: var(--k-paused, #fe8019);
   --color-staged: var(--k-staged, #fabd2f);
@@ -439,8 +439,8 @@
   --color-on-accent: #232a2e;
   --color-live: var(--k-live, #a7c080);
   --color-building: var(--k-building, #d699b6);
-  --color-crashed: var(--k-crashed, #e67e80);
-  --color-danger: var(--k-crashed, #e67e80);
+  --color-crashed: var(--k-crashed, #ec8385);
+  --color-danger: var(--k-crashed, #ec8385);
   --color-restarting: var(--k-restarting, #dbbc7f);
   --color-paused: var(--k-paused, #e69875);
   --color-staged: var(--k-staged, #dbbc7f);
@@ -573,14 +573,14 @@
   --color-fg-faint: #727588;
   --color-accent: var(--k-accent-light, #8839ef);
   --color-on-accent: #eff1f5;
-  --color-live: var(--k-live-light, #3a8f27);
+  --color-live: var(--k-live-light, #358a21);
   --color-building: var(--k-building-light, #5a6ee8);
   --color-crashed: var(--k-crashed-light, #d20f39);
   --color-danger: var(--k-crashed-light, #d20f39);
-  --color-restarting: var(--k-restarting-light, #b06f12);
-  --color-paused: var(--k-paused-light, #d45707);
-  --color-staged: var(--k-staged-light, #b06f12);
-  --color-warning: #b06f12;
+  --color-restarting: var(--k-restarting-light, #ac6b09);
+  --color-paused: var(--k-paused-light, #cd5100);
+  --color-staged: var(--k-staged-light, #ac6b09);
+  --color-warning: #ac6b09;
   --color-term-cyan: #157f85;
   --color-term-pink: #c24fa3;
 }
@@ -607,10 +607,10 @@
   --color-building: var(--k-building-light, #8f3f71);
   --color-crashed: var(--k-crashed-light, #9d0006);
   --color-danger: var(--k-crashed-light, #9d0006);
-  --color-restarting: var(--k-restarting-light, #b57614);
+  --color-restarting: var(--k-restarting-light, #a76900);
   --color-paused: var(--k-paused-light, #af3a03);
-  --color-staged: var(--k-staged-light, #b57614);
-  --color-warning: #b57614;
+  --color-staged: var(--k-staged-light, #a76900);
+  --color-warning: #a76900;
   --color-term-cyan: #427b58;
   --color-term-pink: #8f3f71;
 }
@@ -634,13 +634,13 @@
   --color-accent: var(--k-accent-light, #286983);
   --color-on-accent: #fffaf3;
   --color-live: var(--k-live-light, #4f8a5b);
-  --color-building: var(--k-building-light, #907aa9);
+  --color-building: var(--k-building-light, #8a74a3);
   --color-crashed: var(--k-crashed-light, #b4637a);
   --color-danger: var(--k-crashed-light, #b4637a);
-  --color-restarting: var(--k-restarting-light, #b2741a);
-  --color-paused: var(--k-paused-light, #b9665f);
-  --color-staged: var(--k-staged-light, #b2741a);
-  --color-warning: #b2741a;
+  --color-restarting: var(--k-restarting-light, #ad7012);
+  --color-paused: var(--k-paused-light, #b8655e);
+  --color-staged: var(--k-staged-light, #ad7012);
+  --color-warning: #ad7012;
   --color-term-cyan: #3f7c87;
   --color-term-pink: #b4637a;
 }
@@ -694,13 +694,13 @@
   --color-on-accent: #fdf6e3;
   /* The bright states darkened a step to read on bg0. */
   --color-live: var(--k-live-light, #6a7a00);
-  --color-building: var(--k-building-light, #c4569f);
-  --color-crashed: var(--k-crashed-light, #e5403d);
-  --color-danger: var(--k-crashed-light, #e5403d);
-  --color-restarting: var(--k-restarting-light, #a87700);
+  --color-building: var(--k-building-light, #c3559e);
+  --color-crashed: var(--k-crashed-light, #e33e3b);
+  --color-danger: var(--k-crashed-light, #e33e3b);
+  --color-restarting: var(--k-restarting-light, #a67500);
   --color-paused: var(--k-paused-light, #c75f10);
-  --color-staged: var(--k-staged-light, #a87700);
-  --color-warning: #a87700;
+  --color-staged: var(--k-staged-light, #a67500);
+  --color-warning: #a67500;
   --color-term-cyan: #23805c;
   --color-term-pink: #c4569f;
 }

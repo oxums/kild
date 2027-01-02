@@ -55,12 +55,13 @@
   --color-live: color-mix(in oklab, var(--k-live, #5ed37f) var(--k-light-mix, 72%), black);
   --color-building: color-mix(in oklab, var(--k-building, #8f86f7) var(--k-light-mix, 72%), black);
   --color-crashed: color-mix(in oklab, var(--k-crashed, #f26b6b) var(--k-light-mix, 72%), black);
-  --color-restarting: color-mix(in oklab, var(--k-restarting, #f5c451) var(--k-light-mix, 72%), black);
-  --color-paused: color-mix(in oklab, var(--k-paused, #f5c451) var(--k-light-mix, 72%), black);
-  --color-staged: color-mix(in oklab, var(--k-staged, #f5c451) var(--k-light-mix, 72%), black);
+  /* Yellow is the lightest: a little darker, so that it reads on its own tint (3:1) on paper and cream too. */
+  --color-restarting: color-mix(in oklab, var(--k-restarting, #f5c451) calc(var(--k-light-mix, 72%) - 3%), black);
+  --color-paused: color-mix(in oklab, var(--k-paused, #f5c451) calc(var(--k-light-mix, 72%) - 3%), black);
+  --color-staged: color-mix(in oklab, var(--k-staged, #f5c451) calc(var(--k-light-mix, 72%) - 3%), black);
   --color-accent: color-mix(in oklab, var(--k-accent, #4d94f5) var(--k-light-mix, 72%), black);
   --color-danger: color-mix(in oklab, var(--k-crashed, #f26b6b) var(--k-light-mix, 72%), black);
-  --color-warning: color-mix(in oklab, #f5c451 var(--k-light-mix, 72%), black);
+  --color-warning: color-mix(in oklab, #f5c451 calc(var(--k-light-mix, 72%) - 3%), black);
   --color-sleeping: color-mix(in oklab, var(--color-warning) 80%, black); /* 4.5:1 as text on every light palette */
   --color-waiting: #b04e0a; /* a mix turns brown here; 4.5:1 as text on every light surface */
   --color-queued: #6a6a72;

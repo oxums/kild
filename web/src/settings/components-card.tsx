@@ -13,7 +13,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Boxes, ChevronRight, Copy, Link2, PackagePlus, Plus, Settings2, Star } from "lucide-react";
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
-import { api } from "@/api/api";
+import { api, ApiError } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { ComponentInstance, JsonSchema } from "@/api/types";
 import { secretIsSet } from "@/forms/validate";
@@ -21,9 +21,11 @@ import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
 import { addMissingComponents, AgentPill, agentPoll, componentStateLabel, componentTone, kindLabel, onePerKind } from "@/screens/component-state";
+import { ProblemCard, problemOf } from "@/tokens/parts";
 import { Button } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { Skeleton } from "@/ui/skeleton";
+import { AutoHeight } from "@/ui/swap";
 import { Tip } from "@/ui/tooltip";
 import { settingPath } from "./links";
 import { useSetting } from "./store";
@@ -33,7 +35,15 @@ export const componentsQuery = { queryKey: qk.components, queryFn: () => api.com
 const dot = (c: ComponentInstance) => (c.enabled ? `var(--color-${componentTone(c.state)})` : "var(--color-old)");
 
 export function ComponentsSettingsCard() {
-  const { data, isPending, error } = useQuery(componentsQuery);
+  return (
+    <AutoHeight>
+      <ComponentList />
+    </AutoHeight>
+  );
+}
+
+function ComponentList() {
+  const { data, isPending, error, refetch } = useQuery(componentsQuery);
   const navigate = useNavigate();
   const max = useSetting("ui.components.settings_rows");
   const add = (
@@ -51,7 +61,9 @@ export function ComponentsSettingsCard() {
         ))}
       </div>
     );
-  if (error) return <p className="px-4 py-3 text-xs text-fg-subtle">Only admins can see and configure components.</p>;
+  if (error instanceof ApiError && error.status === 403) return <p className="px-4 py-3 text-xs text-fg-subtle">Only admins can see and configure components.</p>;
+  // A refresh that fails keeps the list that is there.
+  if (error && !data) return <ProblemCard className="m-3" problem={problemOf(error)} actions={<Button size="sm" onClick={() => void refetch()}>Try again</Button>} />;
   if (!data?.length)
     return (
       <div className="flex items-center gap-3 px-4 py-2.5">

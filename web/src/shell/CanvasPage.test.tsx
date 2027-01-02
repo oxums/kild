@@ -1,10 +1,11 @@
 // The tab inside a panel's tab is in the address too. The page writes it there and reads it from there, so it could
 // go round in circles, lose what else the address says, or show one resource at the section of another.
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setApi, type KildApi } from "@/api/api";
+import { ApiError, setApi, type KildApi } from "@/api/api";
+import { envQuery } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
 import { setSection, useSection } from "@/data/store";
 import { CanvasPage } from "./CanvasPage";
@@ -20,7 +21,7 @@ const navigate = vi.hoisted(() => ({ search }: { search: (s: Record<string, stri
 vi.mock("@/app/router", () => ({ canvasRoute: { fullPath: "", useParams: () => ({ projectId: "p", envId: "e" }), useSearch: () => useSearch() } }));
 vi.mock("@tanstack/react-router", async (real) => ({ ...(await real<object>()), useNavigate: () => navigate }));
 vi.mock("@/canvas/CanvasView", () => ({ CanvasView: ({ onOpenResource }: { onOpenResource: typeof at.open }) => ((at.open = onOpenResource), null) }));
-vi.mock("@/panel/ServicePanel", () => ({ ServicePanel: ({ resourceId, tab }: { resourceId: string; tab: string }) => <p>{`${resourceId} ${tab} ${useSection(resourceId)}`}</p> }));
+vi.mock("@/panel/ServicePanel", () => ({ ServicePanel: ({ resourceId, tab }: { resourceId: string; tab: string }) => (useQuery(envQuery("e")), <p>{`${resourceId} ${tab} ${useSection(resourceId)}`}</p>) }));
 vi.mock("@/panel/VolumePanel", () => ({ VolumePanel: () => null }));
 vi.mock("@/panel/files/FilePanel", () => ({ FilePanel: () => null }));
 vi.mock("@/buckets/BucketPanel", () => ({ BucketPanel: () => null, useIsBucket: () => false }));
@@ -51,6 +52,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   el.remove();
+  queryClient.clear();
 });
 
 it("shows what the address says, and writes the section of the open resource into it and of no other", async () => {
@@ -76,4 +78,12 @@ it("shows what the address says, and writes the section of the open resource int
   await come(link); // Back to an address from before that
   expect(shown()).toBe("pg data availability");
   expect(at.search).toEqual(link);
+});
+
+it("does not ask without end for an environment that fails", async () => {
+  let asked = 0;
+  setApi({ environmentView: () => (++asked > 9 ? new Promise(() => {}) : Promise.reject(new ApiError(404, "Not found"))) } as unknown as KildApi);
+  await come({ sel: "a", tab: "metrics" });
+  await act(async () => new Promise((r) => setTimeout(r, 50)));
+  expect(asked).toBeLessThan(4);
 });

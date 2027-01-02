@@ -73,6 +73,10 @@ export function CanvasPage() {
   // A volume (its tab under a service, or its own card) opens the volume panel (D46).
   const env = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => !!single && !!volumeIn(v, single) });
   const isVolume = env.data ?? false;
+  // How often it became known what the selection is. isFetched, not isPending: an environment that failed is pending
+  // again as soon as a new panel asks for it, and that would make the next panel, without end.
+  const [known, setKnown] = useState({ n: 0, yet: env.isFetched });
+  if (known.yet !== env.isFetched) setKnown({ n: known.n + (env.isFetched ? 1 : 0), yet: env.isFetched });
   const isBucket = useIsBucket(envId, single);
   const isQueue = useIsQueue(envId, single);
   const isKV = useIsKV(envId, single);
@@ -95,8 +99,8 @@ export function CanvasPage() {
           <UndoBar key={envId} envId={envId} />
         </Suspense>
       </div>
-      {/* A new one once it is known what the selection is: what loads is no service that leaves for a volume. */}
-      <AnimatePresence key={env.isPending ? "loading" : "known"} initial={false} mode="popLayout">
+      {/* A new one once that is known: what loads is no service that leaves for a volume. */}
+      <AnimatePresence key={known.n} initial={false} mode="popLayout">
         {selection.length > 0 && (
           <motion.aside
             key={single ? (isFile ? "file" : isVolume ? "volume" : "panel") : "multi"}

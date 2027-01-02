@@ -88,7 +88,10 @@ export class MockServer implements MockHub {
     if (mode === "signedin") Object.assign(this.state, { signedIn: true, setupComplete: true });
     // The owner left before saving the recovery key: the app shows that step first.
     if (mode === "recovery") Object.assign(this.state, { signedIn: true, setupComplete: true, recoveryKeyPending: true });
-    if (mode) this.persist();
+    // `?mockSetting=ui.feedback.order_wait:20000`: a setting the demo begins with, as often as you like.
+    const own = typeof location !== "undefined" ? new URLSearchParams(location.search).getAll("mockSetting") : [];
+    for (const [, key, value] of own.map((s) => /^([^:]+):(.+)$/.exec(s) ?? [])) if (key && value) this.state.settings[key] = parsed(value);
+    if (mode || own.length) this.persist();
   }
 
   // ---- lifecycle ----
@@ -1354,6 +1357,15 @@ export class MockServer implements MockHub {
 }
 
 // ---- helpers ----
+
+/** JSON, or the text itself. */
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
 
 function load(): MockState {
   try {

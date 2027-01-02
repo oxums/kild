@@ -285,7 +285,7 @@ function view(w: Win): Record<string, string> {
   const d = w.document;
   const all = (sel: string) => [...d.querySelectorAll<HTMLElement>(sel)].filter((e) => e.checkVisibility({ visibilityProperty: true }) || !!e.closest("[data-k-waits]")); // what waits for its place, or only begins to fade in, is there
   const u = new URL(w.location.href);
-  for (const k of ["mock", "mockSeed", "mockState", "vp"]) u.searchParams.delete(k);
+  for (const k of ["mock", "mockSeed", "mockSetting", "mockState", "vp"]) u.searchParams.delete(k);
   return {
     address: decodeURIComponent(u.pathname + u.search + u.hash),
     theme: `${d.documentElement.dataset.theme} ${d.documentElement.dataset.palette ?? ""}`,

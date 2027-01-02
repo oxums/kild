@@ -34,6 +34,7 @@ const SETTINGS = {
   run: ["40s", "how long one browser goes on before a new one begins"],
   round: ["80s", "how long the browsers begin on the same page"],
   shrink: ["60s", "how long the steps to one violation are made fewer; 0s leaves them"],
+  "order-wait": ["20s", "how long the app holds a place for what loads above (ui.feedback.order_wait): on a slow computer its own 2.5 s are over while things still load, and what jumps then says nothing"],
   repeat: ["90s", "how long repeating one violation may take"],
   rest: ["5s", "pause of the watch between two rounds"],
   keep: ["40", "violations the watch keeps; those not seen for longest go first"],
@@ -271,7 +272,7 @@ async function bombadil(args: string[], traces: string, limit: number) {
 }
 const OPTIONS = ["--chrome-variant", "headless-shell", "--no-sandbox", "--width", "1440", "--height", "900", "--no-screenshots"];
 const PLAIN = ["--instrument-javascript", ""];
-const page = (start: string, seed: number) => `http://localhost:${port}${start}${start.includes("?") ? "&" : "?"}mock=1&mockSeed=${seed}`;
+const page = (start: string, seed: number) => `http://localhost:${port}${start}${start.includes("?") ? "&" : "?"}mock=1&mockSeed=${seed}&mockSetting=ui.feedback.order_wait:${seconds("order-wait") * 1000}`;
 const spec = () => inBox(join(own, "spec/spec.ts"));
 
 // ---------------------------------------------------------------- the app under test

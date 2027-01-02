@@ -81,6 +81,50 @@ service AgentService {
   // handler that somebody else registered is used, and never changed or removed.
   // What went wrong is in the answer; it can take as long as a download of 30 MB.
   rpc SetEmulation(SetEmulationRequest) returns (SetEmulationResponse);
+
+  // ---- Kild's swap file (D475) ----
+  // The swap file that Kild made on this machine, and what is in the way of one.
+  rpc GetSwapFile(GetSwapFileRequest) returns (GetSwapFileResponse);
+  // Makes that file and turns it on, or takes it away. Answers at once: the work
+  // goes on here, also without the connection, and GetSwapFile says how far it is.
+  // The request names a size and nothing else: where the file is and which
+  // programs make it are in the agent. Swap that somebody else set up is never changed.
+  rpc SetSwapFile(SetSwapFileRequest) returns (SetSwapFileResponse);
+}
+
+message GetSwapFileRequest {}
+
+message GetSwapFileResponse {
+  SwapFile file = 1;
+}
+
+message SetSwapFileRequest {
+  bool on = 1; // true while it is being taken away: it stays
+  uint64 size_bytes = 2; // to turn it on; the size of a file that is there stays
+  uint64 keep_free_bytes = 3; // what must be left on that disk
+  // To take it away: how much memory must stay available while what is in it is
+  // read back. When it would get less, the file stays.
+  uint64 spare_bytes = 4;
+}
+
+message SetSwapFileResponse {
+  SwapFile file = 1;
+}
+
+message SwapFile {
+  string path = 1; // where it is, or would be
+  uint64 size_bytes = 2; // 0: there is none
+  uint64 used_bytes = 3;
+  bool on = 4;
+  string doing = 5; // "adding", "removing", "keeping"
+  // Why there is none, it is not on, or it could not be taken away: not_linux, not_root,
+  // container, wsl, filesystem, folder, program, exists, room, memory, refused (core/swapfile). Empty:
+  // nothing is in the way.
+  string problem = 6;
+  string detail = 7; // the same in the machine's own words
+  string filesystem = 8; // that it is on: "ext4"
+  string device = 9; // and the disk: "nvme", "ssd", "hdd", "card", "virtual"
+  uint64 free_bytes = 10; // on that disk now
 }
 
 message GetEmulationRequest {}

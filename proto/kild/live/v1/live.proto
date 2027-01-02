@@ -151,6 +151,7 @@ message ResourceMetrics {
   float gpu_percent = 14;
   uint64 gpu_memory_bytes = 15;
   uint64 gpu_memory_total_bytes = 16;
+  uint64 swap_bytes = 17; // of its memory, what is in swap; not part of memory_bytes
 }
 
 // One sample per resource per tick for a whole environment; running

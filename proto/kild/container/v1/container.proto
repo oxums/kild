@@ -421,6 +421,11 @@ message WorkloadSpec {
   string restore_from = 16;
   SnapshotUse snapshot = 19; // 17 is taken (docs/33)
   Nested nested = 20;
+  // Variables with advice for the program that starts, such as GOMEMLIMIT (D419).
+  // Each is set only where neither env nor the image sets it, so a backend that
+  // does not know the image's variables leaves them all out. Other values do not
+  // make it another workload: one that runs stays.
+  map<string, string> env_defaults = 21;
   // A virtual machine with a disk of its own (capabilities.vm). Image, process,
   // env, files, mounts and health are empty then.
   VmSpec vm = 18;

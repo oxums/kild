@@ -62,7 +62,11 @@ func openGateway(server http.RoundTripper, right string, shared *buildcachev1.Ca
 			p.Out.Header.Del("Authorization") // this machine's certificate says who asks
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if r.Context().Err() == nil && !slices.ContainsFunc(g.spare, func(p string) bool { return strings.HasPrefix(r.URL.Path, p) }) { // BuildKit waits for it still
+			spare := slices.ContainsFunc(g.spare, func(p string) bool { return strings.HasPrefix(r.URL.Path, p) })
+			if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/blobs/") { // BuildKit chose a layer of the cache over building it, and now has neither
+				spare = false
+			}
+			if r.Context().Err() == nil && !spare { // BuildKit waits for it still
 				g.broken.Store(true)
 			}
 			log.Debug("a build asked the server", "path", r.URL.Path, "err", err)

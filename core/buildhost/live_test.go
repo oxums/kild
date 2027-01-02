@@ -433,6 +433,87 @@ func TestBuildsAsNobody(t *testing.T) {
 		}
 	})
 
+	ran := func(log, what string) bool { return regexp.MustCompile(what + ` \d{6}`).MatchString(log) } // a step that came from the cache prints nothing
+	step := func(what, file string) string {
+		return "RUN echo \"" + what + " $(date +%s)\" && date >/" + file + "\n"
+	}
+	t.Run("cancel, and clear what it left", func(t *testing.T) { // only the builder can, so it stays (D495)
+		of := func(id, service, more string, clear bool, at func(string)) (string, error) {
+			req, _ := s.offer(t, id, map[string]string{"Dockerfile": alpine + step("BOTH", "both") + more})
+			req.CacheOwner, req.Cache = "p/e/"+service, &buildcachev1.CacheDescriptors{Clear: clear}
+			log, _, err := ask(ctx, t, c, req, at)
+			return log, err
+		}
+		if _, err := of("c1", "other", "", false, nil); err != nil {
+			t.Fatal(err)
+		}
+		_, err := of("c2", "own", step("OWN", "own")+"RUN echo LOOK; sleep 1000\n", true, func(l string) {
+			if strings.HasSuffix(l, "LOOK") && !strings.Contains(l, "echo") {
+				_, _ = c.Cancel(ctx, connect.NewRequest(&builderv1.CancelRequest{BuildId: "dep-c2.1"}))
+			}
+		})
+		if connect.CodeOf(err) != connect.CodeCanceled {
+			t.Fatalf("it ended with %v", err)
+		}
+		left := processes(group)
+		for pid := range left {
+			if cmd, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline")); strings.Contains(string(cmd), "sleep") {
+				t.Errorf("a command of the cancelled build goes on: %q", cmd)
+			}
+		}
+		if len(left) == 0 {
+			t.Error("nobody is left to clear the cache")
+		}
+		time.Sleep(10 * time.Second) // nothing says when it is cleared, and a build that looks would hold it up
+		log, err := of("c3", "own", step("OWN", "own"), false, nil)
+		if err != nil || !ran(log, "OWN") || ran(log, "BOTH") {
+			t.Errorf("%v. Its own step was still there: %v. What another service uses too is gone: %v", err, !ran(log, "OWN"), ran(log, "BOTH"))
+		}
+	})
+
+	t.Run("a cache that machines share", func(t *testing.T) { // D494: an empty machine starts from what the other one left
+		const group2, repo = "/kild-builds/livetest-other", "kild-cache/live/svc/main"
+		other := liveHost(filepath.Join(dir, "other"), group2, s, slog.New(slog.NewTextHandler(t.Output(), nil)))
+		defer other.Close()
+		c2, stop := clientOf(other, "dockerfile")
+		defer stop()
+		files := map[string]string{"Dockerfile": alpine + step("MADE", "made")}
+		build := func(c builderv1connect.BuilderServiceClient, id string, share bool) (log string, kept bool) {
+			t.Helper()
+			req, g := s.offer(t, id, files)
+			ref := repo + ":" + runtime.GOARCH
+			cg, err := s.reg.CacheGrant([]string{ref}, registry.GrantOptions{Repo: repo, Tag: runtime.GOARCH, Arch: runtime.GOARCH, Max: 1 << 30, Refused: func(what string) { t.Errorf("refused: %s", what) }}, g)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if share {
+				s.mux.Handle("/build/"+req.Remote.Right+"/v2/"+repo+"/", http.StripPrefix("/build/"+req.Remote.Right, cg))
+				at := []*buildcachev1.CacheRef{{Type: "registry", Attrs: map[string]string{"ref": ref, "mode": "max"}}}
+				req.Remote.Shared = &buildcachev1.CacheDescriptors{Imports: at, Exports: at}
+			}
+			if log, _, err = ask(ctx, t, c, req, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := g.Take(); err != nil {
+				t.Fatal(err)
+			}
+			kept, err = cg.Keep()
+			if err != nil {
+				t.Error(err)
+			}
+			return log, kept
+		}
+		if log, kept := build(c, "w1", true); !ran(log, "MADE") || !kept {
+			t.Fatalf("the first build sent no cache: %v\n%s", kept, log)
+		}
+		if log, kept := build(c2, "w2", true); ran(log, "MADE") || !kept {
+			t.Errorf("the other machine did not start from it: kept %v\n%s", kept, log)
+		}
+		// What the guide warns of: it is now in the cache of that machine, for everybody with the same steps.
+		log, _ := build(c2, "w3", false)
+		t.Logf("a build there without the right finds it too: %v", !ran(log, "MADE"))
+	})
+
 	t.Run("the line breaks", func(t *testing.T) { // in the middle of a layer, and for longer than BuildKit asks again
 		req, g := s.offer(t, "n", map[string]string{"Dockerfile": alpine + "RUN head -c 3000000 /dev/urandom >/layer\n"})
 		req.Remote.DetachMs = 60_000

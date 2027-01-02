@@ -378,7 +378,7 @@ func (h *Host) build(ctx context.Context, b *oneBuild, component string, r *buil
 		return nil, err
 	}
 	warm := false // whether what runs here may go on for the next build
-	defer func() { h.give(p, warm, r.Remote) }()
+	defer func() { h.give(p, warm, r) }()
 	if p.tree != nil && (p.component != component || p.tree.over()) {
 		h.end(p) // with its cgroup, so this comes before the limits
 	}
@@ -402,13 +402,13 @@ func (h *Host) build(ctx context.Context, b *oneBuild, component string, r *buil
 	go func() { defer close(looked); b.usage = h.look(ctx, p, r.Remote.MinFreeDisk, end) }()
 	b.client = client
 	close(b.ready)
-	result, err := follow(ctx, client, b.inner)
+	result, ended, err := h.follow(ctx, client, b.inner)
 	died, cause := p.tree.over(), context.Cause(ctx)
 	end(nil)
 	<-looked
-	// Its builder ends the commands of a build that was stopped, and then clears what it
-	// left, which nobody could do once it is gone.
-	warm = r.Cache.GetClear() && !died && b.usage.GetKilled() == 0 && connect.CodeOf(err) != connect.CodeUnavailable
+	// A builder that ended the commands of a build itself clears what it left, which nobody
+	// could do once the builder is gone.
+	warm = r.Cache.GetClear() && ended && !died && b.usage.GetKilled() == 0 && connect.CodeOf(err) != connect.CodeUnavailable
 	switch code := connect.CodeOf(err); {
 	case err == nil:
 		warm = true
@@ -444,11 +444,27 @@ func message(err error) string {
 	return err.Error()
 }
 
-// follow starts the build and waits for its end.
-func follow(ctx context.Context, c builderv1connect.BuilderServiceClient, r *builderv1.BuildRequest) (result *builderv1.BuildResult, err error) {
-	stream, err := c.Build(ctx, connect.NewRequest(r))
+// follow starts the build and waits for its end. ended is false when its builder
+// may still be at it. One that has to clear the cache is told to end the build,
+// as it goes on for a while when somebody only stops to listen.
+func (h *Host) follow(ctx context.Context, c builderv1connect.BuilderServiceClient, r *builderv1.BuildRequest) (result *builderv1.BuildResult, ended bool, err error) {
+	own, leave := context.WithCancel(context.WithoutCancel(ctx))
+	defer leave()
+	defer context.AfterFunc(ctx, func() {
+		h.mu.Lock()
+		closed := h.closed
+		h.mu.Unlock()
+		if !r.Cache.GetClear() || closed {
+			leave()
+			return
+		}
+		time.AfterFunc(h.o.Stop(), leave)
+		_, _ = c.Cancel(own, connect.NewRequest(&builderv1.CancelRequest{BuildId: r.BuildId}))
+	})()
+	defer func() { ended = own.Err() == nil }() // before leave
+	stream, err := c.Build(own, connect.NewRequest(r))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { _ = stream.Close() }()
 	for stream.Receive() {
@@ -456,7 +472,7 @@ func follow(ctx context.Context, c builderv1connect.BuilderServiceClient, r *bui
 			result, m.Sbom, m.Provenance = m, nil, nil // nobody asks for them, and it is kept for a while
 		}
 	}
-	return result, stream.Err()
+	return result, false, stream.Err()
 }
 
 // ---- places ----
@@ -563,7 +579,7 @@ func (h *Host) Clear() { h.clear(func(*place) bool { return true }) }
 
 // give returns a place. Its processes go on for the next build only after one
 // that ended by itself.
-func (h *Host) give(p *place, warm bool, r *builderv1.Remote) {
+func (h *Host) give(p *place, warm bool, r *builderv1.BuildRequest) {
 	if !warm {
 		h.end(p)
 	}
@@ -573,7 +589,11 @@ func (h *Host) give(p *place, warm bool, r *builderv1.Remote) {
 	if p.tree == nil || h.closed {
 		return
 	}
-	p.idle = time.AfterFunc(time.Duration(r.IdleMs)*time.Millisecond, func() {
+	idle := time.Duration(r.Remote.IdleMs) * time.Millisecond
+	if r.Cache.GetClear() { // its builder is at that now
+		idle = max(idle, h.o.Stop())
+	}
+	p.idle = time.AfterFunc(idle, func() {
 		if c := h.claim(p); c != nil {
 			h.end(p)
 			h.release(p)

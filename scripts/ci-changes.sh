@@ -32,7 +32,7 @@ browsersdk ^core/issues/|^core/api/(ops_issues|testdata/browsersdk)
 fx ^cmd/kild-fx/|^core/coding/|^core/ai/(ai\.go$|gateway/)|^core/sandbox/exec|^core/nodes/link/tunnel|^scripts/(build-kild-fx|test-fx)\.sh$
 installer ^scripts/((test-)?install\.sh$|testdata/install/)
 toolcaches ^core/toolcache/|^scripts/test-toolcaches\.sh$
-workflows ^sdk/workflows/|^core/workflows/|^core/api/ops_workflows|^core/deploy/hold|^test/(workflows/|parity/p4b_workflows)
+workflows ^sdk/workflows/|^core/workflows/|^core/api/ops_workflows|^core/deploy/hold|^test/(workflows/|parity/p4b_workflows)|^templates/workflows
 P
 }
 
@@ -68,6 +68,7 @@ if [ "${1:-}" = --self-test ]; then
 	t 'core/update/swap_windows.go\n' 'go windows'
 	t 'core/netx/listen.go\n' 'go windows'
 	t 'sdk/workflows/ts/src/index.ts\n' 'workflows'
+	t 'templates/workflows-go.yaml\n' 'workflows'
 	t 'core/issues/sourcemap/map.go\n' 'go browsersdk'
 	t 'sdk/go/cutoff/cutoff.go\n' 'go root kvm kubernetes wake'
 	t 'core/deploy/hold.go\n' 'go workflows'

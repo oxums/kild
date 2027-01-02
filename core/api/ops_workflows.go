@@ -47,7 +47,7 @@ import (
 func init() {
 	serviceSchema = withProps(serviceSchema, map[string]any{
 		"workflows": x{"x-kild-impact": "restart", "type": "boolean", "title": "Workflows", "default": false,
-			"description": "Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of @kild/workflows.",
+			"description": "Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of the Workflows SDK.",
 			"x-ui":        x{"group": "Deploy", "order": 30, "docs": docs + "#workflows"}},
 		"tokenGeneration": x{"x-kild-impact": "none", "type": "integer", "title": "Token generation", "default": 0, "minimum": 0,
 			"description": "Bumped by rotating the workflow token: tokens of an older generation are refused.", "x-ui": x{"hidden": true}},

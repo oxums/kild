@@ -250,7 +250,7 @@ func (r *Raw) read() (*Answer, error) {
 		}
 	}
 	if errors.As(err, new(*json.UnmarshalTypeError)) {
-		return nil, fmt.Errorf("the app's answer has a value of the wrong type (%w). Update @kild/workflows in the app", err)
+		return nil, fmt.Errorf("the app's answer has a value of the wrong type (%w). Update the Workflows SDK in the app", err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("the app's answer is not complete (%w). It usually means that the process ended while the step ran: look at the service's logs", err)
@@ -297,7 +297,7 @@ func (r *Raw) stranger() error {
 	case r.Status >= 500:
 		return errNotSDK{fmt.Sprintf("the app failed before the workflow began (%s). Look at the service's logs", what)}
 	}
-	return &Unreached{Reason: fmt.Sprintf("No workflow handler answers at %s (%s). Add the handler of @kild/workflows to the app at this path, for every method and before any catch-all route, and deploy again.", Path, what)}
+	return &Unreached{Reason: fmt.Sprintf("No workflow handler answers at %s (%s). Add the handler of the Workflows SDK to the app at this path, for every method and before any catch-all route, and deploy again.", Path, what)}
 }
 
 // Excerpt is the beginning of a text, on one line, without control characters.

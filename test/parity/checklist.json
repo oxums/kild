@@ -2221,6 +2221,17 @@
       "note": "The app is a real one with @kild/workflows in Bun, so it needs bun; CI runs it in the job workflows. Every other moment at which Kild or an app can die is tested in core/workflows."
     },
     {
+      "id": "workflows.languages",
+      "title": "Durable workflows: one workflow written in TypeScript, Python and Go gives the same run, step by step, with branches, an event, a failure and an undo, and an app in each of them can start it",
+      "row": "Serverless mode, cron jobs, pre-deploy command",
+      "phase": "P4",
+      "area": "runtime",
+      "status": "active",
+      "issue": "P4b workflows",
+      "go": "TestWorkflowInThreeLanguages",
+      "note": "Needs bun, go and python3 (3.10 or newer); CI runs it in the job workflows. What each SDK answers is tested with sdk/workflows/conversations."
+    },
+    {
       "id": "workflows.versions",
       "title": "Durable workflows: a run that waits when a new version is deployed goes on in the version it began in, which sleeps until then, and new runs use the new one",
       "row": "Serverless mode, cron jobs, pre-deploy command",

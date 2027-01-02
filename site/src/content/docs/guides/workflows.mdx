@@ -5,18 +5,23 @@ sidebar:
   order: 15
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
 A workflow is a function in your app. Kild stores the result of each of its steps, so after a crash, a deployment or a week of waiting it goes on where it was. While it waits nothing of it runs, and the service may [sleep](/guides/sleeping-services/).
 
 Use one for work with several steps that must all happen: a sign-up with mails over days, an order, an import, a report. For single messages a [queue](/guides/queues/) is enough.
 
 ## Start
 
-The fastest way is the template **Workflows**: a small app with a workflow that works, sleeps, fails once and goes on. Change `server.ts` and it is yours.
+The fastest way is a template: **Workflows** (TypeScript), **Workflows in Python** or **Workflows in Go**. Each is a small app with a workflow that works, sleeps, fails once and goes on. Change its code and it is yours.
 
 In an app of your own:
 
-1. Put the SDK into it. It is one file without dependencies, for Node 20+, Bun, Deno and Workers: the button **kild-workflows.ts** on the empty **Workflows** page saves it, or take `ts/src/index.ts` [from the repository](https://github.com/oxums/kild/tree/master/sdk/workflows). It is not on npm yet.
+1. Put the SDK into it. It is one file without dependencies, for TypeScript (Node 20+, Bun, Deno and Workers), Python 3.10+ or Go 1.25+. Choose the language on the empty **Workflows** page and press the button with the file's name, or take it [from the repository](https://github.com/oxums/kild/tree/master/sdk/workflows). None is on npm, PyPI or the Go proxy yet.
 2. Write a workflow:
+
+   <Tabs syncKey="language">
+   <TabItem label="TypeScript">
 
    ```ts
    // workflows.ts
@@ -32,14 +37,81 @@ In an app of your own:
    export const workflows = serve([signup]);
    ```
 
-3. Answer `POST /.kild/workflows` with it. For Bun:
+   </TabItem>
+   <TabItem label="Python">
+
+   ```python
+   # workflows.py
+   from kild_workflows import serve, workflow
+
+   @workflow("signup", on={"event": "user.created"})
+   async def signup(ctx):
+       user = await ctx.step.run("create user", lambda: db.create_user(ctx.event.data))
+       await ctx.step.sleep("wait a day", "1d")
+       reply = await ctx.step.wait_for_event("reply", "mail.replied", match=user["id"], timeout="3d")
+       if reply is None:
+           await ctx.step.run("remind", lambda s: mail.remind(user, idempotency_key=s.key))
+
+   workflows = serve([signup])
+   ```
+
+   </TabItem>
+   <TabItem label="Go">
+
+   ```go
+   // The file of the SDK is in the folder "workflow".
+   var Signup = workflow.New("signup", func(ctx context.Context, e workflow.Event) (any, error) {
+   	user, err := workflow.Run(ctx, "create user", func(ctx context.Context) (User, error) {
+   		return db.CreateUser(ctx, e.Data)
+   	})
+   	if err != nil {
+   		return nil, err
+   	}
+   	if err := workflow.Sleep(ctx, "wait a day", 24*time.Hour); err != nil {
+   		return nil, err
+   	}
+   	reply, err := workflow.WaitForEvent(ctx, "reply", "mail.replied", workflow.Match(user.ID), workflow.Timeout(72*time.Hour))
+   	if err != nil || reply != nil {
+   		return nil, err
+   	}
+   	return nil, workflow.Do(ctx, "remind", func(ctx context.Context) error {
+   		return mail.Remind(ctx, user, workflow.StepOf(ctx).Key)
+   	})
+   }, workflow.OnEvent("user.created"))
+   ```
+
+   </TabItem>
+   </Tabs>
+
+3. Answer `POST /.kild/workflows` with it:
+
+   <Tabs syncKey="language">
+   <TabItem label="TypeScript">
 
    ```ts
    import { workflows } from "./workflows";
    Bun.serve({ port: process.env.PORT, routes: { "/.kild/workflows": workflows }, fetch: app });
    ```
 
-   Hono, Next.js, Express, Fastify, Deno, Workers and Kild functions are in the [SDK's readme](https://github.com/oxums/kild/tree/master/sdk/workflows#frameworks). Put the handler before anything that reads the body, asks for a sign-in or limits requests.
+   </TabItem>
+   <TabItem label="Python">
+
+   ```python
+   app.add_middleware(workflows.asgi)               # FastAPI, Starlette: added last
+   app.wsgi_app = workflows.wsgi(app.wsgi_app)      # Flask
+   ```
+
+   </TabItem>
+   <TabItem label="Go">
+
+   ```go
+   http.Handle(workflow.Path, workflow.Serve(Signup))
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   Hono, Next.js, Express, Fastify, Deno, Workers and Kild functions are in the [SDK's readme](https://github.com/oxums/kild/tree/master/sdk/workflows#frameworks), the frameworks of Python in [its own](https://github.com/oxums/kild/tree/master/sdk/workflows/python#answer-kild). Put the handler before anything that reads the body, asks for a sign-in or limits requests.
 
 4. Turn on **Workflows** in the settings of the service or function, and deploy.
 5. Press **Run** on the workflow's card, or:
@@ -49,6 +121,8 @@ In an app of your own:
    ```
 
    From your code: `await start(signup, { mail }, { key: "ada" })`. Twice with one key is one run. `await send("user.created", { mail })` starts every workflow with this event.
+
+The rest of this page shows TypeScript. Python and Go have the same steps, limits, failures and undo, and write them as the readmes for [Python](https://github.com/oxums/kild/tree/master/sdk/workflows/python) and [Go](https://github.com/oxums/kild/tree/master/sdk/workflows/go) show.
 
 ## The two rules
 
@@ -307,7 +381,7 @@ Kild asks the app which workflows it has after each deployment. **Ask again** re
 
 | Message | What to do |
 |---|---|
-| No workflow handler answers at /.kild/workflows (status …). Add the handler of @kild/workflows to the app at this path, for every method and before any catch-all route, and deploy again. | The path is missing, or something in front of it answers: a catch-all route, a sign-in page, a redirect. The text behind the status is the beginning of what came back |
+| No workflow handler answers at /.kild/workflows (status …). Add the handler of the Workflows SDK to the app at this path, for every method and before any catch-all route, and deploy again. | The path is missing, or something in front of it answers: a catch-all route, a sign-in page, a redirect. The text behind the status is the beginning of what came back |
 | The app has no KILD_WORKFLOW_KEY. It was started before Workflows was turned on: deploy the service again. | Deploy. On Workers and in Kild functions, pass `env` on to the handler |
 | The app refused the signature of the request: … | The variable `KILD_WORKFLOW_KEY` is set by hand somewhere. Remove it and deploy |
 | The app refused the request because it was signed too long ago: … | The clocks of the two machines differ. `timedatectl set-ntp true` on both |
@@ -356,14 +430,14 @@ The step shows every failed try. What your own code threw is there word for word
 | the app ended the connection without an answer (…). It usually means that the process ended while the step ran: look at the service's logs | Often too little memory |
 | the app's answer broke off (…) … / the app's answer is not complete (…) … | The same |
 | the app gave no answer within … (…) | The setting or the code named in the brackets is the limit |
-| The step took longer than … s (workflows.step.timeout, or timeout in the code) | Give `signal` to `fetch`, make the step smaller, or raise the limit |
+| The step took longer than … s (workflows.step.timeout, or timeout in the code) | Give `signal` to `fetch` (Go: the step's `ctx`, Python: look at `expired`), make the step smaller, or raise the limit |
 | the app's answer is larger than …. Return less from a step, start fewer workflows at once, or raise workflows.step.max_result | |
 | … has …, and … is the most (workflows.step.max_result). … and is not repeated. Store the data in a bucket and return its name | The work was done, only its result did not fit |
-| The answer cannot be written as JSON: … | Return plain data: no circular objects, no `BigInt` |
+| The answer cannot be written as JSON: … | TypeScript. Return plain data: no circular objects, no `BigInt`. Python and Go say `The result of step "…" cannot be stored as JSON` |
 | the app takes no request of this size (…). Raise the body limit of its framework: a request carries all results of the run so far | |
 | the app failed before the workflow began (…). Look at the service's logs | A 5xx that did not come from the workflow |
-| the app's answer has a value of the wrong type (…). Update @kild/workflows in the app | |
-| the app answered that the run goes on, and named no step. Update @kild/workflows in the app | |
+| the app's answer has a value of the wrong type (…). Update the Workflows SDK in the app | |
+| the app answered that the run goes on, and named no step. Update the Workflows SDK in the app | |
 | this run asks for more than … steps (workflows.run.max_steps). Split the work into several workflows that this one starts | |
 | a step needs a name of 1 to … characters, and got "…" | |
 | the match and the key of step `…` have at most … characters | |
@@ -371,7 +445,7 @@ The step shows every failed try. What your own code threw is there word for word
 | step `…` starts the workflow "…", which is no usable name | Letters, digits, dots, dashes and underscores, at most 100 |
 | the data of step `…` has …, and … is the most (workflows.step.max_result). Store it in a bucket and send its name | |
 | the input and the results of this run have more than … together (workflows.run.max_state). … | Return less from the steps, or split the work into workflows that this one starts |
-| the step failed and gave no reason | The code threw something without a message. Throw an `Error` with one |
+| the step failed and gave no reason | The error of the code has no message. Give it one |
 | the run it waited for was deleted | It was called with `step.call`. Run this one again from that step |
 | … workflows have started each other in a row, and this is the most (workflows.depth.max). Does this one start itself, or does an event it sends? | |
 | there is no workflow named `…` here. It appears when a service that has it was deployed with Workflows turned on | |
@@ -402,7 +476,7 @@ A stopped run cannot go on without a person. Nothing of it is lost.
 | Step … was `…`, and the code does not ask for it any more. … | The same. It also happens when code between the steps is not the same every time |
 | The version of the app this run began in could not be reached for … (workflows.stuck.after), so Kild does not try any longer. … Continue the run to try again, or move it to the current version. | |
 | The running version of the app has no workflow named `…`. … Deploy a version that has it, then continue this run. | |
-| The app did not understand Kild's request: … Use a version of @kild/workflows and of Kild that belong together, then continue this run. | Save `kild-workflows.ts` again from the running Kild |
+| The app did not understand Kild's request: … Use a version of the Workflows SDK and of Kild that belong together, then continue this run. | Save the file of the SDK again from the running Kild |
 | … The app's SDK is newer than this Kild: update Kild, then continue the run. | [Update Kild](/guides/updating/) |
 | Kild could not go on with this run: …. Continue it to try again. | If it comes again, `kild doctor` |
 

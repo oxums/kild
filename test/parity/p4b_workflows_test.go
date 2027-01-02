@@ -196,6 +196,234 @@ func TestWorkflowInBun(t *testing.T) {
 	}
 }
 
+// One workflow written three times. A step with an undo, two branches, an event, and a failure at the end.
+var sameWorkflow = []struct{ language, file, code string }{
+	{"ts", "app.ts", `
+import { NoRetryError, PATH, serve, start, workflow } from %q;
+const [, , hostname] = process.argv;
+const order = workflow("order", async ({ event, step }) => {
+  const { hold } = await step.run("reserve", () => ({ hold: "h" + event.data.n }), { undo: () => {} });
+  await Promise.all(["mail", "sms"].map(async (by) => {
+    await step.run(by, () => by + " about " + hold);
+    await step.sleep("rest", "1s");
+  }));
+  const paid = await step.waitForEvent("paid", { event: "order.paid", match: hold });
+  await step.run("charge", () => { throw new NoRetryError(paid.data.card + " has expired"); });
+});
+Bun.serve({ hostname, port: process.env.PORT, routes: {
+  [PATH]: serve([order]),
+  "/order": async () => Response.json(await start(order, { n: 7 }, { key: "ts" })),
+}, fetch: () => new Response("shop") });
+`},
+	{"python", "app.py", `
+import asyncio, json, os, socketserver, sys
+from wsgiref.simple_server import WSGIServer, make_server
+sys.path.insert(0, %q)
+from kild_workflows import NoRetryError, serve, start, workflow
+
+@workflow("order")
+async def order(ctx):
+    step = ctx.step
+    hold = (await step.run("reserve", lambda: {"hold": f"h{ctx.event.data['n']}"}, undo=lambda: None))["hold"]
+
+    async def tell(by):
+        await step.run(by, lambda: f"{by} about {hold}")
+        await step.sleep("rest", "1s")
+
+    await asyncio.gather(tell("mail"), tell("sms"))
+    paid = await step.wait_for_event("paid", "order.paid", match=hold)
+
+    def charge():
+        raise NoRetryError(paid.data["card"] + " has expired")
+
+    await step.run("charge", charge)
+
+def shop(environ, start_response):
+    start_response("200 OK", [("content-type", "application/json")])
+    return [json.dumps(start(order, {"n": 7}, key="python") if environ["PATH_INFO"] == "/order" else "shop").encode()]
+
+class Server(socketserver.ThreadingMixIn, WSGIServer):
+    daemon_threads = True
+
+make_server(sys.argv[1], int(os.environ["PORT"]), serve([order]).wsgi(shop), Server).serve_forever()
+`},
+	{"go", "main.go", `package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	workflow "github.com/oxums/kild/sdk/workflows/go"
+)
+
+type reserved struct {
+	Hold string ` + "`json:\"hold\"`" + `
+}
+
+var order = workflow.New("order", func(ctx context.Context, e workflow.Event) (any, error) {
+	var in struct{ N json.Number }
+	if err := e.Decode(&in); err != nil {
+		return nil, err
+	}
+	r, err := workflow.Run(ctx, "reserve", func(context.Context) (reserved, error) { return reserved{"h" + in.N.String()}, nil },
+		workflow.Undo(func(context.Context, workflow.Undoing[reserved]) error { return nil }))
+	if err != nil {
+		return nil, err
+	}
+	tell := func(by string) func(context.Context) error {
+		return func(ctx context.Context) error {
+			if _, err := workflow.Run(ctx, by, func(context.Context) (string, error) { return by + " about " + r.Hold, nil }); err != nil {
+				return err
+			}
+			return workflow.Sleep(ctx, "rest", time.Second)
+		}
+	}
+	if err := workflow.All(ctx, tell("mail"), tell("sms")); err != nil {
+		return nil, err
+	}
+	paid, err := workflow.WaitForEvent(ctx, "paid", "order.paid", workflow.Match(r.Hold))
+	if err != nil {
+		return nil, err
+	}
+	var by struct{ Card string }
+	if err := paid.Decode(&by); err != nil {
+		return nil, err
+	}
+	return nil, workflow.Do(ctx, "charge", func(context.Context) error { return workflow.NoRetry(errors.New(by.Card + " has expired")) })
+})
+
+func main() {
+	http.Handle(workflow.Path, workflow.Serve(order))
+	http.HandleFunc("/order", func(w http.ResponseWriter, r *http.Request) {
+		run, err := workflow.StartRun(r.Context(), "order", map[string]int{"n": 7}, workflow.Key("go"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(run)
+	})
+	http.HandleFunc("/", func(http.ResponseWriter, *http.Request) {})
+	log.Fatal(http.ListenAndServe(os.Args[2]+":"+os.Getenv("PORT"), nil))
+}
+
+const _ = %q
+`},
+}
+
+// Whoever looks at a run cannot tell in which language it was written, and an app can change its language. The apps take
+// turns in one place. What each SDK answers to what Kild may ask is tested with sdk/workflows/conversations.
+func TestWorkflowInThreeLanguages(t *testing.T) {
+	c := item(t, "workflows.languages")
+	p, k := newBunApp(t, c, "127.91.0", sameWorkflow[0].code), newOpsCLI(t, c)
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, bun, first := p.env(t), p.bun, ""
+	for _, l := range sameWorkflow {
+		dir := t.TempDir()
+		sdk := filepath.ToSlash(filepath.Join(root, "sdk/workflows", l.language))
+		p.file = filepath.Join(dir, l.file)
+		write := func(file, text string) {
+			t.Helper()
+			if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		switch l.language {
+		case "ts":
+			p.bun = bun
+			write(p.file, fmt.Sprintf(l.code, sdk+"/src/index.ts"))
+		case "python":
+			if p.bun, err = exec.LookPath("python3"); err != nil {
+				t.Fatal("needs Python 3.10 or newer as python3: ", err)
+			}
+			write(p.file, fmt.Sprintf(l.code, sdk))
+		case "go":
+			p.bun = filepath.Join(dir, "shop")
+			write(p.file, fmt.Sprintf(l.code, sdk))
+			write(filepath.Join(dir, "go.mod"), "module shop\n\ngo 1.25\n\nrequire github.com/oxums/kild/sdk/workflows/go v0.0.0\n\nreplace github.com/oxums/kild/sdk/workflows/go => "+sdk+"\n")
+			build := exec.Command("go", "build", "-o", p.bun, ".")
+			build.Dir = dir
+			if out, err := build.CombinedOutput(); err != nil {
+				t.Fatalf("go build: %v\n%s", err, out)
+			}
+		}
+		stop := p.run(t, firstHost, append(env, "PYTHONDONTWRITEBYTECODE=1"))
+
+		var known struct {
+			Workflows []any
+			Apps      []struct{ SDK, Problem, Unreachable string }
+		}
+		eventually(t, func() string { return "Kild does not know the app in " + l.language + ": " + toJSON(known) }, func() bool {
+			c.ok(t, "POST", "/v1/services/"+p.id+"/workflows/refresh", nil, &known)
+			return len(known.Workflows) == 1 && len(known.Apps) == 1 && strings.HasPrefix(known.Apps[0].SDK, l.language+"/")
+		})
+		var began struct {
+			ID      string
+			Created bool
+		}
+		for _, created := range []bool{true, false} { // twice with one key
+			res, err := http.Get(p.url(firstHost) + "/order")
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, _ := io.ReadAll(res.Body)
+			_ = res.Body.Close()
+			if err := json.Unmarshal(b, &began); err != nil || began.ID == "" || began.Created != created {
+				t.Fatalf("the app in %s started its workflow: %d %s", l.language, res.StatusCode, b)
+			}
+		}
+		type failure struct{ Message, Step string }
+		var r struct { // what is the same each time: no times, no ids, no stacks
+			Status   string
+			Error    *failure
+			Timeline []struct {
+				Position, Attempt, Retries, Undoes int
+				Name, Kind, State, Event, Match    string
+				Undo                               bool
+				Result                             json.RawMessage
+				Error                              *failure
+			}
+		}
+		is := func(what string, ok func() bool) {
+			t.Helper()
+			eventually(t, func() string { return "the run in " + l.language + " is not " + what + ": " + toJSON(r) }, func() bool {
+				r.Timeline, r.Error = nil, nil
+				c.ok(t, "GET", "/v1/projects/"+p.ID+"/workflows/runs/"+began.ID, nil, &r)
+				return ok()
+			})
+		}
+		is("waiting for its event", func() bool { return len(r.Timeline) == 6 })
+		k.must(t, 0, "workflows", "send", "order.paid", "--match", "h7", "--data", `{"card":"The card"}`, "--project", p.ID)
+		is("undone", func() bool {
+			n := len(r.Timeline)
+			return r.Status == "failed" && n == 8 && r.Timeline[n-1].State == "done"
+		})
+		stop()
+		var paid map[string]any // the event, which was sent again for this language
+		if err := json.Unmarshal(r.Timeline[5].Result, &paid); err != nil || paid["id"] == nil || paid["at"] == nil {
+			t.Fatalf("the event in %s: %v %s", l.language, err, r.Timeline[5].Result)
+		}
+		delete(paid, "id")
+		delete(paid, "at")
+		r.Timeline[5].Result = json.RawMessage(toJSON(paid))
+		if r.Error == nil || *r.Error != (failure{"The card has expired", "charge"}) {
+			t.Errorf("in %s it failed with %s", l.language, toJSON(r.Error))
+		}
+		if first == "" {
+			first = toJSON(r)
+		} else if got := toJSON(r); got != first {
+			t.Errorf("in %s\n got %s\nwant %s", l.language, got, first)
+		}
+	}
+}
+
 const keptApp = `
 import { PATH, serve, workflow } from %q;
 const [, , hostname, version] = process.argv;

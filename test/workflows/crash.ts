@@ -6,10 +6,10 @@
 //   just test-workflows     on Linux with Docker. CI does it in the job workflows
 //
 // CRASH_SEED (default 1) decides when and what is killed. The rest depends on how fast everything is, so two
-// tests with the same seed are alike and not the same.
+// tests with the same seed are alike and not the same. CRASH_APP (ts, python or go) is the language of the app.
 import { $ } from "bun";
 
-const { KILD_MACHINE: machine, KILD_TOKEN, CRASH_SEED = "1" } = process.env;
+const { KILD_MACHINE: machine, KILD_TOKEN, CRASH_SEED = "1", CRASH_APP = "ts" } = process.env;
 let url = process.env.KILD_URL!; // another one after the power was cut
 const RUNS = 200, IMAGE = "127.0.0.1:5100/kild/crash:1", STEPS = ["reserve", "charge", "mail", "ship"];
 
@@ -85,11 +85,27 @@ async function until(what: string, ok: () => unknown, seconds = 180) {
 }
 const answers = () => fetch(`${url}/v1/health`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
 
+/** Puts a version of the app into a folder, and says what its image is made of. */
+const builds: Record<string, (dir: string, version: string) => Promise<string>> = {
+  async ts(dir, version) {
+    await $`bun build ${import.meta.dir}/app.ts --target bun --define ${`VERSION="${version}"`} --outfile ${dir}/app.js`.quiet();
+    return 'FROM docker.io/oven/bun:1-alpine\nCOPY app.js /app.js\nCMD ["bun", "/app.js"]\n';
+  },
+  async python(dir, version) {
+    await $`cp ${import.meta.dir}/app.py ${import.meta.dir}/../../sdk/workflows/python/kild_workflows/__init__.py ${dir}`;
+    return `FROM docker.io/library/python:3.13-alpine\nCOPY __init__.py /kild_workflows.py\nCOPY app.py /app.py\nENV VERSION=${version}\nCMD ["python", "/app.py"]\n`;
+  },
+  async go(dir, version) {
+    await $`go build -ldflags ${`-X main.version=${version}`} -o ${dir}/app .`.cwd(`${import.meta.dir}/go`).env({ ...process.env, CGO_ENABLED: "0" }).quiet();
+    return 'FROM scratch\nCOPY app /app\nCMD ["/app"]\n';
+  },
+};
+if (!builds[CRASH_APP]) throw new Error(`CRASH_APP is ${CRASH_APP}, and can be ${Object.keys(builds).join(", ")}`);
+
 /** Puts a version of the app into Kild's registry, always under the same tag. */
 async function push(version: string) {
   const dir = (await $`mktemp -d`.text()).trim(), name = `kild-two-nodes-crash:${version}`;
-  await $`bun build ${import.meta.dir}/app.ts --target bun --define ${`VERSION="${version}"`} --outfile ${dir}/app.js`.quiet();
-  await Bun.write(`${dir}/Dockerfile`, 'FROM docker.io/oven/bun:1-alpine\nCOPY app.js /app.js\nCMD ["bun", "/app.js"]\n');
+  await Bun.write(`${dir}/Dockerfile`, await builds[CRASH_APP]!(dir, version));
   await $`docker build --tag ${name} ${dir}`.quiet();
   await $`docker save ${name} | docker exec -i ${machine} ctr -n two-nodes images import -`.quiet();
   await $`docker image rm ${name}`.quiet();

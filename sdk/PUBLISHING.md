@@ -8,7 +8,7 @@
 
 [`packages.yml`](../.github/workflows/packages.yml) does all of it. On every change it builds the packages and uses each one from its file in an empty folder, on the oldest Node, Python and Rust it says it works with and on a current one. Uploading is the same run started by hand, for one package at a time, after a person has approved it. Each registry trusts that workflow, so no token is kept anywhere.
 
-Go needs no upload: `go get github.com/oxums/kild/sdk/kv` reads this repository. The sandbox clients (`sdk/clients`) are not published. The Terraform provider has [its own page](terraform/PUBLISHING.md).
+Go needs no upload: `go get github.com/oxums/kild/sdk/kv` reads this repository. `sdk/workflows/go` is a module of its own, so its versions are tags: `git tag sdk/workflows/go/v0.1.0`, the number as in `Version` in its `workflow.go`. The first `go get` copies a version for good. `kild-workflows` (`sdk/workflows/python`) is not in `packages.yml` yet. The sandbox clients (`sdk/clients`) are not published. The Terraform provider has [its own page](terraform/PUBLISHING.md).
 
 **An upload cannot be undone.** A version can never be uploaded twice, not even after it was deleted, and a name should be taken for given away.
 
@@ -55,6 +55,6 @@ After the first upload, set on the package's page › Settings › Publishing ac
 
 These places still say that a package is not there, or tell people to copy it:
 
-- `@kild/workflows`: `sdk/workflows/README.md`, `site/src/content/docs/guides/workflows.mdx`, `web/src/workflows/Empty.tsx`
+- `@kild/workflows`, `kild-workflows`: `sdk/workflows/README.md`, `sdk/workflows/python/README.md`, `site/src/content/docs/guides/workflows.mdx`, `web/src/workflows/Empty.tsx`
 - `@kild/component-sdk`, `kild-component`: `site/src/content/docs/guides/write-a-component.mdx`, `source` in `cmd/kild/cli_components_new.go`
 - `@kild/kv`, `@kild/queue` and their Python packages: the guides `kv.mdx` and `queues.mdx`

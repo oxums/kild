@@ -288,9 +288,9 @@ services:
             };
           }
 
-          /** The step whose failure an error is about, also when the code wrapped it. */
+          /** The step whose failure an error is about, also when the code wrapped it or Promise.any put several into one. */
           function stepError(e: any): StepError | undefined {
-            for (let i = 0; i < 10 && e; i++, e = e.cause) if (e instanceof StepError) return e;
+            for (let i = 0; i < 10 && e; i++, e = e instanceof AggregateError ? e.errors[0] : e.cause) if (e instanceof StepError) return e;
           }
 
           const isFinal = (e: any) => e instanceof NoRetryError || e?.name === "NoRetryError";
@@ -393,12 +393,25 @@ services:
           const bytes = (s: string) => new TextEncoder().encode(s);
           const size = (n: number) => (n >= 1 << 20 ? `$${+(n / (1 << 20)).toFixed(1)} MiB` : n >= 1024 ? `$${+(n / 1024).toFixed(1)} KiB` : `$${n} bytes`);
 
+          class NoJSON extends Error {}
+
+          /** JSON.stringify writes null for NaN, and bytes as an object with a number for each. Nobody wants to find that out a week later. */
+          function strict(this: any, key: string, v: unknown): unknown {
+            if (typeof v === "number" && !Number.isFinite(v)) throw new NoJSON("a number that JSON does not know: NaN or Infinity. Give null or a text instead");
+            // A smaller one is refused by JSON.stringify itself: it would come back as a number.
+            if (typeof v === "bigint" && BigInt(Number(v)) !== v) throw new NoJSON(`the whole number $${String(v).slice(0, 40)}, which readers of JSON round, because it is beyond 2^53. Write it as text`);
+            const raw = this[key]; // a Buffer has a toJSON, which ran already
+            if (ArrayBuffer.isView(raw) || raw instanceof ArrayBuffer) throw new NoJSON("bytes, which JSON does not know. Write them as base64 text, or store them in a bucket and use the name");
+            return v;
+          }
+
           /** Writes a value for Kild. What cannot be written fails for good: the code ran, and would only run again. */
           function json(value: unknown, what: string, max: number): string | undefined {
             let s: string | undefined;
             try {
-              s = JSON.stringify(value);
+              s = JSON.stringify(value, strict);
             } catch (e) {
+              if (e instanceof NoJSON) throw new NoRetryError(`$${what} has $${e.message}`);
               throw new NoRetryError(`$${what} cannot be stored as JSON: $${(e as Error).message}`);
             }
             if (s && s.length * 3 > max) {
@@ -824,7 +837,7 @@ services:
             const node = async (req: NodeRequest, res: NodeResponse, next?: (error?: unknown) => void): Promise<void> => {
               const head = (n: string) => { const v = req.headers[n]; return Array.isArray(v) ? v[0] : v; };
               const path = (req.originalUrl ?? req.url ?? "").split("?")[0];
-              if (path !== PATH && !head("webhook-signature")) {
+              if (path !== PATH && (next || !head("webhook-signature"))) { // others sign their webhooks with the same header
                 if (next) return next();
                 res.writeHead(404, { "content-type": "text/plain" });
                 return void res.end("Not found\n");
@@ -955,7 +968,7 @@ services:
             const url = env("KILD_WORKFLOW_URL"), token = env("KILD_WORKFLOW_TOKEN");
             if (!url || !token) throw new WorkflowError("KILD_WORKFLOW_URL and KILD_WORKFLOW_TOKEN are not set. Turn on Workflows for this service in Kild and deploy it", 0, "no_env");
             if (!/^https?:\/\/./.test(url)) throw new WorkflowError(`KILD_WORKFLOW_URL is "$${url}" and names no server, because Kild does not know at which address its services reach it. Set dataapi.public_url in Kild's settings and deploy this service again`, 0, "no_address");
-            const text = JSON.stringify({ ...body, from: scopes?.getStore()?.run });
+            const text = json({ ...body, from: scopes?.getStore()?.run }, "The data", Infinity)!;
             for (let attempt = 0; ; attempt++) { // it carries a key or an id, so repeating it does nothing twice
               let res: Response | undefined, reason: unknown;
               try {

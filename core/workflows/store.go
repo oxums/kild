@@ -1105,7 +1105,7 @@ func (t *tx) answered(r *run, q sent, a *Answer) error {
 				return err
 			}
 			if open == 0 {
-				return t.tried(r, q, &Error{Name: "WorkflowError", Code: "no_progress", Message: "the app answered that the run goes on, and named no step. Update @kild/workflows in the app"}, 0)
+				return t.tried(r, q, &Error{Name: "WorkflowError", Code: "no_progress", Message: "the app answered that the run goes on, and named no step. Update the Workflows SDK in the app"}, 0)
 			}
 		}
 		r.Seen, r.Attempt, r.Announce, r.Error, r.Lost = q.seq, 0, false, sql.NullString{}, false
@@ -1127,7 +1127,7 @@ func (t *tx) answered(r *run, q sent, a *Answer) error {
 			msg = a.Error.Message
 		}
 		r.release(q)
-		return t.stop(r, "The app did not understand Kild's request: "+msg+" Use a version of @kild/workflows and of Kild that belong together, then continue this run.")
+		return t.stop(r, "The app did not understand Kild's request: "+msg+" Use a version of the Workflows SDK and of Kild that belong together, then continue this run.")
 	case 409:
 		if a.Mismatch == nil {
 			a.Mismatch = &Mismatch{Was: "?"}
@@ -1243,7 +1243,7 @@ func (t *tx) answeredStep(r *run, pos int, q sent, a *Answer) error {
 	case x == nil || x.State != StepDone && x.State != StepFailed:
 		e := a.Error
 		if e == nil {
-			e = &Error{Name: "WorkflowError", Code: "no_progress", Message: "the app was asked for this step and answered with something else. Update @kild/workflows in the app"}
+			e = &Error{Name: "WorkflowError", Code: "no_progress", Message: "the app was asked for this step and answered with something else. Update the Workflows SDK in the app"}
 		}
 		x = &Asked{ID: s.ID, Kind: s.Kind, State: StepFailed, Error: e, Final: a.Status == 422, RetryAfterMs: a.RetryAfterMs}
 	}

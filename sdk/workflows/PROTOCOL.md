@@ -10,7 +10,7 @@ Three things follow, and an SDK's documentation has to say them:
 - A step runs **at least once**. When its answer is lost, it runs again. It always has the same key, `<run id>/<step id>`, for services that know idempotency keys.
 - Results are JSON.
 
-`core/workflows/protocol.go` is Kild's end of this, `ts/src/index.ts` the first SDK. The folder [`conversations`](conversations) has requests with their answers, and both ends are tested against it. See [Testing](#testing-an-sdk).
+`core/workflows/protocol.go` is Kild's end of this, `ts/src/index.ts`, `python/kild_workflows/__init__.py` and `go/workflow.go` are the SDKs. The folder [`conversations`](conversations) has requests with their answers, and all of them are tested against it. See [Testing](#testing-an-sdk).
 
 ## Request
 
@@ -22,7 +22,7 @@ webhook-timestamp: 1798452000
 webhook-signature: v1,K5oZfzN95Z9UVu1EsfQmfVNQhnkZ2pj9o9NDN/H/pI4=
 ```
 
-There is one path for everything. The signature covers the body and not the path, so what is asked for is in the body.
+There is one path for everything. An SDK that sits in front of a whole app takes only this path: other services sign their webhooks with the same headers. The signature covers the body and not the path, so what is asked for is in the body.
 
 | Field | In | |
 |---|---|---|
@@ -141,7 +141,7 @@ Steps of the request that are `open` are those that are not to be handed out. Th
 7. **`step`**: hand out results as for `run`, and do the step as soon as the code asks for it. Answer 206 with this one step. If the function ends without asking for it, answer 409.
 8. **Remember the steps that run in this process, by `<run id>/<step id>`.** If Kild asks for one that still runs, wait for it instead of starting it again. Keep the result of one that finished until a request shows that Kild has it, or for some minutes: if Kild restarted meanwhile, it asks again and gets it. With several copies of an app, Kild asks the same one again as long as none is added or removed. But when somebody tries a failed run again, Kild takes steps back and asks for others with the same names. So remember with each step the `asked` of its request, and for one that was done in a `run` request, which has none, `retriedAt`. If that is another one now, run the step.
 9. End a step after its `timeoutMs` with a failure, and give its code a way to notice (an `AbortSignal` in TypeScript). `timeoutMs` of a `step` request is the step's own time.
-10. A result that is no JSON or larger than `maxBytes` is a step that failed for good. The code ran, and would only run again.
+10. A result that is no JSON or larger than `maxBytes` is a step that failed for good. The code ran, and would only run again. That also holds for what some writers of JSON change without a word: `NaN`, and a whole number that a double cannot hold (`9007199254740993`), because other readers round it. [`values.json`](conversations/values.json) has the texts.
 11. If the function ends while steps it asked for are not finished and nobody waits for their result, the code forgot to wait (`await`). Answer 206 with them. Steps that somebody did wait for, like the slower one of a race, are left out.
 12. A step inside of a step is an error for good.
 13. **Check what the code gives you**, and fail for good with the reason: a value of the wrong type makes the whole answer unreadable. `match`, `key` and the id of an event are texts, so write numbers as their digits, and refuse an empty one, which means "none". `retries` is a whole number from 0 to 100. Lengths of time are whole milliseconds up to 2^53, and 0 is no `timeoutMs`. Dates end with the year 9999.

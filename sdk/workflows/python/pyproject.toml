@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kild-workflows"
+version = "0.1.0"
+description = "Durable workflows for Kild: steps that survive a crash, a deploy and a week of waiting. Standard library only."
+requires-python = ">=3.10"
+dependencies = []
+license = { text = "MIT" }
+
+[tool.setuptools]
+packages = ["kild_workflows"]
+
+[tool.setuptools.package-data]
+kild_workflows = ["py.typed"]

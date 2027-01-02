@@ -1722,7 +1722,7 @@ Tests: 2, 3, 4, 15 and 16 `TestClearWhileABuildRuns`, the switch `TestBuildCache
 
 #### `workflows2`: more languages, more ways to start, fairness (D382)
 
-**State.** In four parts that land on their own: 1. limits per key and over time (built 2027-01-02, guide: `guides/workflows.mdx`, "Limits"), 2. queue and webhook triggers (built 2027-01-02, guide: "Start it with a queue" and "Start it with a webhook"), 3. undo (built 2027-01-02, guide: "Undo"), 4. the Python and Go SDKs. Where the code went another way than the text below, "As built" says how.
+**State.** In four parts that land on their own: 1. limits per key and over time (built 2027-01-02, guide: `guides/workflows.mdx`, "Limits"), 2. queue and webhook triggers (built 2027-01-02, guide: "Start it with a queue" and "Start it with a webhook"), 3. undo (built 2027-01-02, guide: "Undo"), 4. the Python and Go SDKs (built 2027-01-02, guide: "Start", and a readme beside each). Where the code went another way than the text below, "As built" says how.
 
 **Scope.** What docs/17 asks of workflows beyond the first package: the Python and Go SDKs, starting from a queue message and from a webhook, limits per key and per time, and undoing steps when a run fails. Out: SDKs in other languages (the protocol and the recorded conversations are public, so anybody can write one), a visual editor.
 
@@ -1813,6 +1813,20 @@ Tests: 2, 3, 4, 15 and 16 `TestClearWhileABuildRuns`, the switch `TestBuildCache
 - A run that is being undone keeps its end whatever happens around it: a caller that is cancelled with undo waits for it, `whenFull: "replace"` leaves it alone and starts the newer run beside it (a caller that is replaced still ends the undo of its child, which then says what is left). Only somebody who cancels it, or its caller, without undo ends it, and then the run says which steps are left.
 - Columns `undo` and `lost` of a run (`schema6`): a migration of two empty columns.
 - Tests (by the reviewer): `undo_test.go`: an undo that fails, stops and goes on; Kild killed around each write; steps that nobody heard of, in eight ways; nothing begins after a cancel, also not while that is being stored; a retry after no answer; nothing cuts an undo short; one step too many. `TestPlanMatchesState` compares random runs with what the app really did.
+
+**As built, part 4 (Python and Go).**
+
+- Each SDK is one file without dependencies, like the one for TypeScript, and is given out in the same way: Kild's page saves the one that fits it, and a template mounts it. So nothing has to be published (`sdk/PUBLISHING.md` says what a person does who wants to).
+- *Go: a step that has no result yet ends the goroutine* (`runtime.Goexit`), and its defers run. Temporal and Restate keep the function in memory instead. Here the app keeps nothing, and a panic that code might recover from, or an error that code might swallow, would not be safe. Only one branch runs at a time, as in Temporal's Go SDK, and branches are made with `workflow.All` and `workflow.Race`. The SDK therefore knows exactly when nothing can move any more, and needs no patience (rule 6). A step from another goroutine is refused, as it would make the order a matter of luck.
+- *Go: the first error of `All` ends the other branches where they wait*, as `errgroup` with a context does. `Race` ends those that lost.
+- *Python: `async def` and plain `def` are one decorator.* The plain one has a thread of its own that waits for each step, so Flask and Django code looks as usual. asyncio does not say when everything rests. The SDK looks at the loop's queue where it can (CPython's own loop), for what belongs to this run, and else (uvloop) lets it go round 32 times: enough for 15 tasks inside each other.
+- *Python: a plain step function runs in a thread of its own*, not in the loop's pool: one that hangs must not hold up the others.
+- **In front of a whole app an SDK takes only its path.** Others sign their webhooks with the same headers (Standard Webhooks), and the app behind it has to get those. The Node handler of TypeScript had this fault too.
+- **Code that breaks fails its run, never the app.** In Go a nil pointer returned as an error and a `MarshalJSON` that panics ended the process. A struct whose fields JSON cannot see fails the step, where it would have been stored as `{}`.
+- *Errors of a `TaskGroup`* count as what is inside of them: a failed step ends the run, `NoRetryError` and `RetryAfterError` keep their meaning.
+- Lengths of time are seconds as a number in Python and `time.Duration` in Go, as everywhere in these languages.
+- **Values.** `NaN` and whole numbers that a double cannot hold fail the step, with the same text in all three (`conversations/values.json`). Before, TypeScript stored `NaN` as `null`. Bytes fail in TypeScript and Python. Go writes them as base64, which is what every Go program expects, and reads them back. *Dates are no error*: each language writes ISO text, and that is no silent change.
+- The test with containers that are killed runs once for each language (`CRASH_APP`), beside each other.
 
 **Exit checks.** One workflow with the same steps, written three times, gives the same timeline. The noisy customer test holds with 5 000 events.
 

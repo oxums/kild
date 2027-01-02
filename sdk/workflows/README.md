@@ -5,8 +5,12 @@ Functions that go on where they were: after a crash, after a deploy, after a wee
 | Language | Path | Needs |
 |---|---|---|
 | TypeScript | `sdk/workflows/ts/` (`@kild/workflows`) | Node 20+, Bun, Deno or Workers. No dependencies. |
+| [Python](python/README.md) | `sdk/workflows/python/` | Python 3.10+, with ASGI or WSGI. No dependencies. |
+| [Go](go/README.md) | `sdk/workflows/go/` | Go 1.25+. No dependencies. |
 
-The package is not on npm yet. It is one file: copy [`ts/src/index.ts`](ts/src/index.ts) into your app, for example as `kild-workflows.ts`, and import from there. Node 22.18 and newer, Bun and Deno run it as it is.
+None of them is in a registry yet. Each is one file: copy it into your app. For TypeScript that is [`ts/src/index.ts`](ts/src/index.ts), for example as `kild-workflows.ts`. Node 22.18 and newer, Bun and Deno run it as it is.
+
+The code below is TypeScript. Python and Go have the same steps and do the same with them, and their pages show how it is written there.
 
 Another language: [PROTOCOL.md](PROTOCOL.md) is everything an SDK has to do, and [`conversations`](conversations) tests it.
 

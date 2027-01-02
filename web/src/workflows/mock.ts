@@ -451,7 +451,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
             ? []
             : [
                 shows.has("none")
-                  ? { serviceId: "res_api", serviceName: nameOf("env_staging", "res_api"), environmentId: "env_staging", deploymentId: "dep_api_2", askedAt: iso(t0 - 40 * S), problem: "No workflow handler answers at /.kild/workflows (status 404: Cannot GET /.kild/workflows). Add the handler of @kild/workflows to the app at this path, for every method and before any catch-all route, and deploy again." }
+                  ? { serviceId: "res_api", serviceName: nameOf("env_staging", "res_api"), environmentId: "env_staging", deploymentId: "dep_api_2", askedAt: iso(t0 - 40 * S), problem: "No workflow handler answers at /.kild/workflows (status 404: Cannot GET /.kild/workflows). Add the handler of the Workflows SDK to the app at this path, for every method and before any catch-all route, and deploy again." }
                   : { serviceId: "res_api", serviceName: nameOf("env_staging", "res_api"), environmentId: "env_staging", deploymentId: "dep_api_2", askedAt: iso(t0 - 3 * H), sdk: "@kild/workflows/0.1.0" },
                 ...(shows.has("none") ? [] : [{ serviceId: "res_worker", serviceName: nameOf("env_staging", "res_worker"), environmentId: "env_staging", askedAt: iso(t0 - 2 * D), unreachable: CRASHED, since: iso(t0 - 25 * MIN), again: iso(Date.now() + 40 * S) }]),
               ],

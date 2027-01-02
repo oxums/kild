@@ -880,9 +880,9 @@ jobs:
       - name: The real tools
         run: sh scripts/test-toolcaches.sh
 
-  # The SDK of workflows, Kild's end of the conversations both are tested against (sdk/workflows/PROTOCOL.md),
-  # and the two together: a real Kild with an app in Bun. Then the same with real containers (test/workflows/crash.ts):
-  # 200 runs while Kild and the app are killed again and again, the power is cut and a new version comes.
+  # The SDKs of workflows, Kild's end of the conversations all are tested against (sdk/workflows/PROTOCOL.md), and
+  # both together: a real Kild with an app. Then the same with real containers (test/workflows/crash.ts), for each
+  # language: 200 runs while Kild and the app are killed again and again, the power is cut and a new version comes.
   workflows:
     name: workflows (${{ matrix.part }})
     needs: changes
@@ -890,7 +890,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [sdk, crash]
+        part: [sdk, python and go, crash, crash python, crash go]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -918,8 +918,19 @@ jobs:
       - name: Together
         if: matrix.part == 'sdk'
         run: KILD_PARITY=1 go test -count=1 -v -run TestWorkflow ./test/parity/
+      - name: Python, the oldest it runs on and the newest
+        if: matrix.part == 'python and go'
+        run: for v in 3.10 3.14; do mise exec python@$v -- python -W error -m unittest discover -v -s sdk/workflows/python/tests || exit 1; done
+      - name: Go, the two versions that get fixes
+        if: matrix.part == 'python and go'
+        run: cd sdk/workflows/go && go vet ./... && for v in go1.25.0 local; do GOTOOLCHAIN=$v go test -race -count=3 ./... || exit 1; done
+      - name: The templates have these SDKs, and their apps run
+        if: matrix.part == 'python and go'
+        run: KILD_TEST_WORKFLOWS_TEMPLATES=1 mise exec python@3.14 -- go test -count=1 -v -run TestWorkflowsTemplate ./core/templates/
       - name: Crashes and a new version
-        if: matrix.part == 'crash'
+        if: startsWith(matrix.part, 'crash')
+        env:
+          CRASH_APP: ${{ matrix.part == 'crash python' && 'python' || matrix.part == 'crash go' && 'go' || 'ts' }}
         run: just test-workflows
 
   # A page with the current Sentry SDK in Chromium, against Kild's API: the issue shows the line of TypeScript.

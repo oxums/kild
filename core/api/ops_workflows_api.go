@@ -669,7 +669,7 @@ func (s *Server) registerWorkflowsAPI() {
 		}
 		e, pr, head, r, err := s.resource(ctx, p, act, id)
 		if err == nil && !workflowsOn(r) {
-			err = problem(http.StatusConflict, "workflows_off", "Workflows is off for "+r.Name, "Turn on Workflows in the service's settings and deploy it. Its app also needs the handler of @kild/workflows.")
+			err = problem(http.StatusConflict, "workflows_off", "Workflows is off for "+r.Name, "Turn on Workflows in the service's settings and deploy it. Its app also needs the handler of the Workflows SDK.")
 		}
 		return e, pr, head, r, err
 	}

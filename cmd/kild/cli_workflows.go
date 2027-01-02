@@ -623,7 +623,7 @@ func listWorkflows(cmd *cobra.Command, _ []string) error {
 	if len(rows) > 0 {
 		table(stdout, head, rows)
 	} else if len(old) == 0 {
-		stdout.step("none", gInfo, "No workflows here yet. Write one with @kild/workflows, turn on Workflows in the service's settings and deploy it")
+		stdout.step("none", gInfo, "No workflows here yet. Write one with the Workflows SDK, turn on Workflows in the service's settings and deploy it")
 	}
 	s.showOldVersions(old)
 	return nil

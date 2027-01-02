@@ -1,0 +1,48 @@
+{
+  "about": "Values that JSON does not know fail the step for good and say so, with the same text in every language. Of whole numbers, those fail that a reader would round.",
+  "code": [
+    "workflow(\"values\", async ({ step }) => {",
+    "  const why = (e) => e.message;",
+    "  const nan = await step.run(\"nan\", () => NaN).catch(why);",
+    "  const big = await step.run(\"big\", () => 9007199254740993n).catch(why);",
+    "  const even = await step.run(\"even\", () => 2 ** 60);",
+    "  return [nan, big, even];",
+    "});"
+  ],
+  "definition": {"name": "values"},
+  "event": {"name": "start"},
+  "kild": false,
+  "turns": [
+    {
+      "ask": {"steps": []},
+      "answer": {"status": 206, "steps": [
+        {"id": "nan", "kind": "run", "state": "failed", "error": {"name": "NoRetryError", "message": "The result of step \"nan\" has a number that JSON does not know: NaN or Infinity. Give null or a text instead"}, "final": true}
+      ]}
+    },
+    {
+      "ask": {"steps": [
+        {"id": "nan", "kind": "run", "state": "failed", "seq": 1, "error": {"name": "NoRetryError", "message": "The result of step \"nan\" has a number that JSON does not know: NaN or Infinity. Give null or a text instead"}}
+      ]},
+      "answer": {"status": 206, "steps": [
+        {"id": "big", "kind": "run", "state": "failed", "error": {"name": "NoRetryError", "message": "The result of step \"big\" has the whole number 9007199254740993, which readers of JSON round, because it is beyond 2^53. Write it as text"}, "final": true}
+      ]}
+    },
+    {
+      "ask": {"steps": [
+        {"id": "nan", "kind": "run", "state": "failed", "seq": 1, "error": {"name": "NoRetryError", "message": "The result of step \"nan\" has a number that JSON does not know: NaN or Infinity. Give null or a text instead"}},
+        {"id": "big", "kind": "run", "state": "failed", "seq": 2, "error": {"name": "NoRetryError", "message": "The result of step \"big\" has the whole number 9007199254740993, which readers of JSON round, because it is beyond 2^53. Write it as text"}}
+      ]},
+      "answer": {"status": 206, "steps": [
+        {"id": "even", "kind": "run", "state": "done", "result": 1152921504606846976}
+      ]}
+    },
+    {
+      "ask": {"steps": [
+        {"id": "nan", "kind": "run", "state": "failed", "seq": 1, "error": {"name": "NoRetryError", "message": "The result of step \"nan\" has a number that JSON does not know: NaN or Infinity. Give null or a text instead"}},
+        {"id": "big", "kind": "run", "state": "failed", "seq": 2, "error": {"name": "NoRetryError", "message": "The result of step \"big\" has the whole number 9007199254740993, which readers of JSON round, because it is beyond 2^53. Write it as text"}},
+        {"id": "even", "kind": "run", "state": "done", "result": 1152921504606846976, "seq": 3}
+      ]},
+      "answer": {"status": 200, "result": ["The result of step \"nan\" has a number that JSON does not know: NaN or Infinity. Give null or a text instead", "The result of step \"big\" has the whole number 9007199254740993, which readers of JSON round, because it is beyond 2^53. Write it as text", 1152921504606846976]}
+    }
+  ]
+}

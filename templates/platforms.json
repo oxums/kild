@@ -294,6 +294,11 @@
     "amd64",
     "arm64"
   ],
+  "golang:1.26-alpine": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
   "gotenberg/gotenberg:9.15.0": [
     "amd64",
     "arm64"
@@ -380,6 +385,10 @@
     "amd64",
     "arm64"
   ],
+  "oven/bun:1-alpine": [
+    "amd64",
+    "arm64"
+  ],
   "paradedb/paradedb:0.28.0-pg17": [
     "amd64",
     "arm64"
@@ -451,6 +460,11 @@
   "privatebin/nginx-fpm-alpine:2.1.1": [
     "amd64",
     "arm64"
+  ],
+  "python:3.13-alpine": [
+    "amd64",
+    "arm64",
+    "riscv64"
   ],
   "qdrant/qdrant:v1.20.3": [
     "amd64",

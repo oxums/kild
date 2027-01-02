@@ -258,11 +258,13 @@ export function click(w: Win, el: HTMLElement) {
   el.click();
 }
 
-export async function rightClick(w: Win, x: number, y: number) {
+/** opens: a menu is expected. A busy computer draws it late, and what is looked at then is whether it stays. */
+export async function rightClick(w: Win, x: number, y: number, opens = false) {
   const el = w.document.elementFromPoint(x, y);
   if (!el) return null;
   for (const t of ["pointerdown", "mousedown"]) pointer(w, el, t, x, y, 2);
   for (const t of ["pointerup", "mouseup", "contextmenu"]) pointer(w, el, t, x, y, 2);
+  for (let i = 0; opens && i < 60 && !w.document.querySelector(MENU); i++) await sleep(50);
   await sleep(60);
   return el;
 }

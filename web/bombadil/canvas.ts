@@ -37,7 +37,7 @@ const menu = check("menuOpens", free, async (d, w, pick) => {
   const r = el.getBoundingClientRect();
   const [x, y] = [r.left + Math.min(30, r.width / 2), r.top + Math.min(12, r.height / 2)];
   if (d.elementFromPoint(x, y)?.closest("[data-node-id], [data-select-id], [role=application]") !== el) return null; // something lies over it
-  await rightClick(w, x, y);
+  await rightClick(w, x, y, true);
   await sleep(300);
   const m = d.querySelector(MENU)?.getBoundingClientRect();
   if (!m) return `a right click on the canvas opens nothing (${nameOf(el)})`;
@@ -94,7 +94,7 @@ const discard = check("discardRestores", (d, w) => free(d, w) && staged(d) === 0
   const name = title(c);
   (d.activeElement as HTMLElement | null)?.blur();
   const r = c.getBoundingClientRect();
-  await rightClick(w, r.left + 20, r.top + 10);
+  await rightClick(w, r.left + 20, r.top + 10, true);
   const row = [...d.querySelectorAll<HTMLElement>(`${MENU} [data-danger]:not([aria-disabled=true])`)].find((m) => /^Delete/.test(m.textContent!));
   if (!row) return null;
   await calm(w); // the right click selected the card: its panel opens, and what is behind that is not drawn

@@ -29,6 +29,9 @@ case "$status" in
   200) no "$package $version is already on $registry, and a version can never be uploaded twice. Raise the version first (sdk/PUBLISHING.md)." ;;
   *) no "$registry answered $status to the question whether $package $version is there. Run this again later." ;;
 esac
+# GitHub makes a missing environment by itself, and then nobody is asked.
+rules="$(curl -sSf --retry 3 ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} "https://api.github.com/repos/$GITHUB_REPOSITORY/environments/$environment" | jq -r '[.protection_rules[].type] | join(" ")')" || rules=
+case " $rules " in *" required_reviewers "*) ;; *) no "The environment $environment asks nobody for an approval. Add a required reviewer: repository settings > Environments (sdk/PUBLISHING.md)." ;; esac
 echo "registry=$registry"
 echo "package=$package"
 echo "version=$version"

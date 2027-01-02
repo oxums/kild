@@ -23,9 +23,9 @@ Go needs no upload: `go get github.com/lu2000luk/kild/sdk/kv` reads this reposit
 
 ## Once
 
-**GitHub.** Repository settings › Environments. Make `npm`, `pypi-kild-kv`, `pypi-kild-queue`, `pypi-kild-component` and `crates.io`. In each one add yourself under *Required reviewers*, and under *Deployment branches* allow only `master`. Do this first: GitHub makes a missing environment by itself, without a reviewer.
+**GitHub.** Repository settings › Environments. Make `npm`, `pypi-kild-kv`, `pypi-kild-queue`, `pypi-kild-component` and `crates.io`. In each one add yourself under *Required reviewers*, and under *Deployment branches* allow only `master`. Turn off *Allow administrators to bypass configured protection rules*. Without a reviewer the run refuses to upload.
 
-**npm.** It trusts a workflow only for a package that exists, and forgets the trust when nothing was uploaded within two days ([npm: trusted publishing](https://docs.npmjs.com/trusted-publishers)). So do this on the day of the first upload, signed in with `npm login` (two-factor sign-in has to be on), for each package:
+**npm.** The organization `kild` owns the names. npm trusts a workflow only for a package that exists, and forgets the trust when nothing was uploaded within two days ([npm: trusted publishing](https://docs.npmjs.com/trusted-publishers)). So do this on the day of the first upload, signed in with `npm login` (two-factor sign-in has to be on) and npm 11.15 or newer, for each package:
 
 ```sh
 mkdir empty && cd empty
@@ -38,7 +38,7 @@ npm trust github @kild/kv --repo oxums/kild --file packages.yml --env npm --allo
 
 After the first upload, set on the package's page › Settings › Publishing access: *Require two-factor authentication and disallow tokens*.
 
-**PyPI.** On [pypi.org](https://pypi.org/manage/account/publishing/) and on [test.pypi.org](https://test.pypi.org/manage/account/publishing/), which have separate accounts, add a pending publisher for each package: its name, owner `oxums`, repository `kild`, workflow `packages.yml`, environment `pypi-` and the name. Each one needs an environment of its own, because PyPI takes the same publisher for a second new project only after the first one exists ([PyPI: creating a project through a publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)).
+**PyPI.** On [pypi.org](https://pypi.org/manage/account/publishing/) and on [test.pypi.org](https://test.pypi.org/manage/account/publishing/), which have separate accounts, add a pending publisher for each package: its name, owner `oxums`, repository `kild`, workflow `packages.yml`, environment `pypi-` and the name. Each one needs an environment of its own, because PyPI takes the same publisher for a second new project only after the first one exists. An account can have three that wait, which is just enough ([PyPI: creating a project through a publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)).
 
 **crates.io.** The first version needs a token ([crates.io: trusted publishing](https://crates.io/docs/trusted-publishing)). Sign in with GitHub, confirm your email address, and make one under Account settings › API tokens: scope `publish-new`, crate `kild-component`, valid for one day. Put it into the environment `crates.io` as the secret `CRATES_IO_FIRST_TOKEN` and upload. Then delete it in both places, and add on the crate's page › Settings › Trusted publishing: `oxums`, `kild`, `packages.yml`, `crates.io`.
 
@@ -51,4 +51,10 @@ After the first upload, set on the package's page › Settings › Publishing ac
 | … is already on … | Raise the version |
 | A broken version is out | Upload the next one. Then `npm deprecate @kild/kv@0.1.0 "Use 0.1.1"`, *Yank* on PyPI's page, `cargo yank --version 0.1.0 kild-component` |
 
-After the first upload of `kild-component`, let the projects of `kild components new` use it: `source` in `cmd/kild/cli_components_new.go`.
+## After the first upload
+
+These places still say that a package is not there, or tell people to copy it:
+
+- `@kild/workflows`: `sdk/workflows/README.md`, `site/src/content/docs/guides/workflows.mdx`, `web/src/workflows/Empty.tsx`
+- `@kild/component-sdk`, `kild-component`: `site/src/content/docs/guides/write-a-component.mdx`, `source` in `cmd/kild/cli_components_new.go`
+- `@kild/kv`, `@kild/queue` and their Python packages: the guides `kv.mdx` and `queues.mdx`

@@ -18,8 +18,14 @@ npm_packages() {
     types=(); [ "$dir" != ts ] || types=(--types node)
     (cd "$dir" && "$tsc" src/index.ts --ignoreConfig --rootDir src --outDir "$stage/dist" --declaration --strict \
       --target es2022 --lib es2023,dom,dom.iterable,dom.asynciterable --module nodenext --skipLibCheck "${types[@]}")
-    [ "$dir" != ts ] || cp -R ts/src/gen "$stage/dist/gen" # already JavaScript with types (just gen)
-    cp LICENSE "$dir/README.md" "$dir/package.json" "$stage/"
+    if [ "$dir" = ts ]; then # already JavaScript with types (just gen)
+      cp -R ts/src/gen "$stage/dist/gen"
+      (cd "$stage/dist/gen/kild" && rm -r agent guest live node) # how Kild's own parts talk, nothing for a component
+    fi
+    cp LICENSE "$dir/README.md" "$stage/"
+    # Inside the repository the packages are their sources, outside they are JavaScript.
+    sed -e '/"types"/s#\./src/index\.ts#./dist/index.d.ts#' -e 's#\./src/index\.ts#./dist/index.js#' -e 's#"\./src/#"./dist/#' \
+      "$dir/package.json" >"$stage/package.json"
     (cd "$stage" && npm pkg delete scripts devDependencies && npm pack --silent --pack-destination "$out/npm")
   done
   # It tells Kild its own version.
@@ -35,9 +41,9 @@ pypi_packages() {
   rm -f "$out/pypi/.gitignore"
 }
 
-crates_packages() { # compiles what it packed
+crates_packages() { # try-crates.sh compiles it: no code of others runs beside finished packages
   mkdir -p "$out/crates"
-  (cd rust && cargo package --locked -p kild-component --target-dir "$out/target")
+  (cd rust && cargo package --locked --no-verify -p kild-component --target-dir "$out/target")
   cp "$out"/target/package/*.crate "$out/crates/"
 }
 

@@ -85,7 +85,7 @@ nfpms:
     homepage: https://github.com/oxums/kild
     maintainer: Kild maintainers # TODO(owner): "Name <email>" for the deb Maintainer field
     description: A modular, self-hosted deployment platform.
-    license: Apache-2.0
+    license: AGPL-3.0-only
     formats: [deb, rpm]
     bindir: /usr/bin
     # The systemd units and data directory come with the installer work (docs/14-dev-release.md):

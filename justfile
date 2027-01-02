@@ -77,6 +77,7 @@ gen-proto: _web-deps
     buf generate
     buf build --as-file-descriptor-set --path proto/kild/guest/v1 -o tools/kild-init/guest.binpb
     go run ./sdk/gen
+    cp sdk/LICENSE gen/LICENSE
 
 # HOOK for TS generators (settings defs, and the API client agent C adds): chain them into
 # the `gen` script of web/package.json. This recipe runs that script, so nothing here changes.

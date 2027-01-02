@@ -22,10 +22,10 @@
   "files": [
     "dist"
   ],
-  "types": "./dist/index.d.ts",
+  "types": "./src/index.ts",
   "exports": {
-    ".": "./dist/index.js",
-    "./gen/*": "./dist/gen/*"
+    ".": "./src/index.ts",
+    "./gen/*": "./src/gen/*"
   },
   "publishConfig": {
     "access": "public"

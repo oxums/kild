@@ -13,6 +13,7 @@ The owner's design for the dashboard, settled on 2026-12-12. [12-ui-ux.md](12-ui
 | Screens | Desktop only (D30). No mobile layout, no list-view fallback for phones |
 | Metric colours | Network in: green. Network out: orange. RAM: purple. CPU: blue. Requests per second: yellow (`ui.color.requests`). Invocations: the invocations green. Used the same way in sparklines, the wire bubble, the metrics tab and the metrics page |
 | State colours | Live or built: green. Building: purple. Crashed or failed: red. Old or inactive: grey. Selected: white |
+| Loading | Every part has a placeholder with the size of what comes. A page or panel whose parts load by themselves arrives from the top down (`inOrder`, `web/src/ui/in-order.ts`): what follows a placeholder stays unseen until its place is known, at most `ui.feedback.order_wait` (2.5 s). What was seen, what has the keyboard and the place a link led to are never hidden. A part that shows nothing while it loads renders `<Hold />`; `<Skeleton fixed>` is for one whose content has exactly its size |
 | Unshipped features | Shown, disabled, with a tooltip naming the phase that brings them (D31) |
 
 ## Top bar
@@ -112,6 +113,7 @@ Every surface has a **custom, compact context menu** (D32). The browser's menu i
 
 Opens on the right when a node is selected.
 
+- **Address**: `?sel=` is the open resource, `tab=` its tab and `sub=` the tab inside that one (Data: `availability`, Code: `logs`), so a reload, Back and a copied link show the same (`web/src/app/sub-tab.ts`). Each resource keeps its own while the app is open.
 - **Header**: the service icon and name. **Click either to edit**: the name becomes an input, the icon opens the icon picker.
 - **Tabs** (icons, in this order): **Deployments**, **Variables** (✱), **Metrics**, **Shell**, **Settings**. Shell is a web terminal (wterm, D45) into the running container and is disabled until P2 (D34).
 

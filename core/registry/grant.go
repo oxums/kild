@@ -651,6 +651,7 @@ func (g *Grant) Take() (Descriptor, error) {
 			return Descriptor{}, err
 		}
 	}
+	g.r.remember(g.top, g.bases.from())
 	return Descriptor{Digest: g.top, MediaType: top.ct, Size: int64(len(top.body))}, nil
 }
 

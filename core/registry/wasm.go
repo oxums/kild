@@ -534,21 +534,8 @@ func (g loopGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	return res, err
 }
 
-var (
-	nat64 = netip.MustParsePrefix("64:ff9b::/96") // RFC 6052: how an IPv6-only host reaches IPv4
-	// Azure's WireServer: a metadata service at a public address.
-	wireServer = netip.MustParseAddr("168.63.129.16")
-)
-
-// blockedForRefs is outbound.Blocked, also for the IPv4 address in a NAT64 one.
+// blockedForRefs is where no image may be that somebody else than an admin names.
 // Private ranges are included: the answers and errors of a pull would tell a
 // project member what listens there. A registry on the local network is one
 // the admin names.
-func blockedForRefs(ip netip.Addr) bool {
-	ip = ip.Unmap().WithZone("")
-	if nat64.Contains(ip) {
-		b := ip.As16()
-		ip = netip.AddrFrom4([4]byte(b[12:]))
-	}
-	return outbound.Blocked(ip) || ip == wireServer
-}
+func blockedForRefs(ip netip.Addr) bool { return outbound.BlockedBehindNAT64(ip) }

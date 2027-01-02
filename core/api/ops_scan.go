@@ -177,7 +177,7 @@ func (s *Server) scanBuilt(ctx context.Context, d *domain.Deployment, snap *depl
 		s.logs.append(d.ResourceID, d.ID, "system", "Base image: "+bi.Ref+"@"+bi.Digest) // the build summary names it
 	}
 	if node == "" {
-		s.learnSources(ctx, snap.ProjectID, d.EnvironmentID, bases, res.GetPlatforms())
+		s.learnSources(ctx, snap.ProjectID, d.EnvironmentID, res, bases)
 	}
 	raw, _ := json.Marshal(bases)
 	id := d.EnvironmentID + "/" + d.ResourceID
@@ -189,7 +189,7 @@ func (s *Server) scanBuilt(ctx context.Context, d *domain.Deployment, snap *depl
 // learnSources finds out which layers of an image that was built here the other
 // machines get from where its base images are from (Smart layer transfer, D506). The
 // deployment waits for it: it is the next to send the image.
-func (s *Server) learnSources(ctx context.Context, project, environment string, bases []autoupdate.BaseImage, platforms []string) {
+func (s *Server) learnSources(ctx context.Context, project, environment string, res *builderv1.BuildResult, bases []autoupdate.BaseImage) {
 	if s.cache.reg == nil || !s.fleet.Exists() {
 		return
 	}
@@ -197,15 +197,16 @@ func (s *Server) learnSources(ctx context.Context, project, environment string, 
 	if err != nil || !buildnodes.SetSmart.Get(s.cfg, append(s.chainProject(pr), config.Ref{Scope: config.ScopeEnvironment, ID: environment})) {
 		return
 	}
+	var refs, arches []string
+	for _, b := range bases[:min(len(bases), buildnodes.SetBases.Get(s.cfg, config.Instance))] {
+		refs = append(refs, b.Ref+"@"+b.Digest)
+	}
+	for _, p := range res.GetPlatforms() {
+		arches = append(arches, strings.TrimPrefix(p, "linux/"))
+	}
 	ctx, cancel := context.WithTimeout(ctx, autoupdate.CheckTimeout(s.cfg)) // for all of them
 	defer cancel()
-	for _, b := range bases[:min(len(bases), buildnodes.SetBases.Get(s.cfg, config.Instance))] {
-		for _, p := range platforms {
-			if err := s.cache.reg.Learn(ctx, b.Ref+"@"+b.Digest, strings.TrimPrefix(p, "linux/")); err != nil {
-				s.log.Info("the layers of a base image are sent to nodes from here", "image", b.Ref, "err", err)
-			}
-		}
-	}
+	s.cache.reg.Learn(ctx, res.GetDigest(), refs, arches)
 }
 
 // scanBases reads the recorded base images of the services of envIDs, keyed env/resource.

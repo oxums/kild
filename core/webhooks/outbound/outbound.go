@@ -79,6 +79,19 @@ func Blocked(ip netip.Addr) bool {
 	return false
 }
 
+var nat64 = netip.MustParsePrefix("64:ff9b::/96") // RFC 6052: how an IPv6-only host reaches IPv4
+
+// BlockedBehindNAT64 is Blocked for an address that DNS gave this machine: of a NAT64
+// one it looks at the IPv4 address inside, since that is all an IPv6-only host gets.
+func BlockedBehindNAT64(ip netip.Addr) bool {
+	ip = ip.Unmap().WithZone("")
+	if nat64.Contains(ip) {
+		b := ip.As16()
+		ip = netip.AddrFrom4([4]byte(b[12:]))
+	}
+	return Blocked(ip)
+}
+
 // Client returns an HTTP client for user-supplied URLs, configured from cfg.
 func Client(cfg *config.Resolver) *http.Client {
 	if cfg == nil {

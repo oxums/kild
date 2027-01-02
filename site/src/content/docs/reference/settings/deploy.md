@@ -821,6 +821,20 @@ Time constant of the moving average behind a pull's speed and time left: longer 
 
 ## deploy.restart
 
+### `deploy.restart.at_once`
+
+**Restart replicas at once**
+
+How many replicas of a service restart at the same time when somebody restarts it. The others answer meanwhile. As many as it has: all at once, which is faster and has a gap.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1` |
+| Range | 1 – 1000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_RESTART_AT_ONCE` |
+
 ### `deploy.restart.backoff.base`
 
 **Restart backoff**

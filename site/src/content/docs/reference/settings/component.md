@@ -776,7 +776,7 @@ The window crashes are counted in.
 
 **Degraded retry**
 
-How often a Degraded instance is tried again. 0 waits for a manual restart.
+How often a Degraded instance is tried again. 0 waits for a manual restart. One that only waits for something that is not up yet, such as Docker while the server starts, is tried again sooner: at the latest after the longest restart delay.
 
 | | |
 |---|---|

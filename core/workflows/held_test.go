@@ -915,7 +915,7 @@ func TestFileOfPartOne(t *testing.T) {
 	w.calm()
 	w.stop()
 	err := w.db.Write(context.Background(), prj, fileOf(env), func(x *sql.Tx) error {
-		for _, q := range []string{`UPDATE todo SET lane = '` + svc + `' WHERE lane <> ''`, `DROP INDEX runs_version`, `DROP TABLE versions`, `DROP INDEX runs_after`, `PRAGMA user_version = 1`} {
+		for _, q := range []string{`UPDATE todo SET lane = '` + svc + `' WHERE lane <> ''`, `DROP INDEX runs_version`, `DROP TABLE versions`, `DROP INDEX runs_after`, `ALTER TABLE definitions DROP COLUMN limits`, `DROP TABLE turns`, `DROP TABLE buckets`, `DROP TABLE lines`, `PRAGMA user_version = 1`} {
 			if _, err := x.Exec(q); err != nil {
 				return fmt.Errorf("%s: %w", q, err)
 			}

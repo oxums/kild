@@ -18,13 +18,14 @@ import { Sheet } from "@/ui/dialog";
 import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
-import { errorLine, isOver, mainAction, nameOf, oneLine, says, shortId, STATUS_LABEL } from "./logic";
+import { errorLine, isOver, NO_KEY, num, runs, mainAction, nameOf, oneLine, says, shortId, STATUS_LABEL } from "./logic";
+import { holds } from "./Line";
 import { runMenu, type FlowUi } from "./menus";
 import * as ops from "./ops";
 import { GuideLink, HELP, StatusGlyph, useClock } from "./parts";
 import { knownRun, useRun } from "./queries";
 import { Timeline } from "./Timeline";
-import type { RunAction, WorkflowRunView, WorkflowVersion } from "./types";
+import type { RunAction, WorkflowRunView, WorkflowTurn, WorkflowVersion } from "./types";
 
 interface Props {
   ui: FlowUi;
@@ -142,7 +143,7 @@ function Body({ r, ui }: { r: WorkflowRunView; ui: FlowUi }) {
       <div className="flex min-h-6 min-w-0 items-center gap-2">
         <StatusGlyph status={r.status} size={16} />
         <span className="shrink-0 font-medium text-fg">{STATUS_LABEL[r.status]}</span>
-        <span className={cn("tabular min-w-0 text-fg-muted", r.status === "waiting" || r.status === "running" ? "shrink-0" : "truncate")}>{said === "Waits" ? "" : said}</span>
+        <span className={cn("tabular min-w-0 text-fg-muted", r.status === "waiting" || r.status === "running" ? "shrink-0" : "truncate")}>{said === "Waits" ? "" : said.replace(/^Waits for/, "for")}</span>
         {!isOver(r) && r.now && (
           <span className="min-w-0 truncate font-mono text-xs text-fg-subtle" title={r.now}>
             {oneLine(r.now, 80)}
@@ -166,6 +167,7 @@ function Body({ r, ui }: { r: WorkflowRunView; ui: FlowUi }) {
           {due && <span className="font-medium text-fg">It is due, and waits.</span>} <SettingText text={r.held} scope={scope} /> <GuideLink to={HELP.paused}>What to do</GuideLink>
         </Note>
       )}
+      {r.turn && <Turn r={r} t={r.turn} now={now} ui={ui} />}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-1.5 text-xs">
         <Row k="Started">
           <span title={new Date(r.createdAt).toLocaleString()}>{ago(r.createdAt, now)}</span>
@@ -197,6 +199,35 @@ function Body({ r, ui }: { r: WorkflowRunView; ui: FlowUi }) {
       </dl>
       <Timeline r={r} now={now} ui={ui} />
     </div>
+  );
+}
+
+/** Who is before it, and who has the places it waits for. */
+function Turn({ r, t, now, ui }: { r: WorkflowRunView; t: WorkflowTurn; now: number; ui: FlowUi }) {
+  const limits = { limit: { atOnce: t.most, total: t.most, per: t.per }, rate: { starts: t.most ?? 0, everyMs: t.everyMs ?? 0, per: t.per } };
+  return (
+    <Note
+      action={
+        <Button size="xs" onClick={() => ui.show({ line: `${r.serviceId}/${r.workflow}` })}>
+          Who waits
+        </Button>
+      }
+    >
+      <span className="tabular">
+        {holds(t, limits, t.key && t.key !== NO_KEY ? oneLine(t.key, 40) : "", now)}. {t.before ? `${runs(t.before)} ${t.before === 1 ? "is" : "are"} before it.` : "It is the next one."}
+      </span>{" "}
+      {t.running.length > 0 && (
+        <>
+          Running:{" "}
+          {t.running.slice(0, 3).map((id) => (
+            <span key={id}>
+              <Other id={id} say="" ui={ui} />{" "}
+            </span>
+          ))}
+          {t.running.length > 3 && `and ${num(Math.max(t.most ?? 0, t.running.length) - 3)} more`}
+        </>
+      )}
+    </Note>
   );
 }
 

@@ -5,6 +5,7 @@
 import {
   bulkWorkflowRuns,
   cancelWorkflowRun,
+  getWorkflowLine,
   getWorkflowRun,
   getWorkflowStep,
   listWorkflowRuns,
@@ -22,13 +23,15 @@ import {
   startWorkflow,
 } from "@/gen/api/sdk.gen";
 import { backendOf, o } from "@/traces/http";
-import type { BulkAction, RunAction, RunStatus, WorkflowEventIn, WorkflowRunPage, WorkflowRunView, WorkflowsChanged, WorkflowSent, WorkflowStart, WorkflowStarted, WorkflowStepView, WorkflowsView } from "./types";
+import type { BulkAction, RunAction, RunStatus, WorkflowEventIn, WorkflowLine, WorkflowRunPage, WorkflowRunView, WorkflowsChanged, WorkflowSent, WorkflowStart, WorkflowStarted, WorkflowStepView, WorkflowsView } from "./types";
 
 export interface RunQuery {
   environment?: string;
   service?: string;
   deployment?: string;
   workflow?: string;
+  /** The value its limits count it under. */
+  per?: string;
   status?: RunStatus[];
   q?: string;
 }
@@ -47,6 +50,8 @@ export interface WorkflowsApi {
   step(projectId: string, run: string, position: number): Promise<WorkflowStepView>;
   /** Answers with the run; rerun with the new one. step: rerun from there, 0 is the start. */
   act(projectId: string, run: string, action: RunAction, step?: number): Promise<WorkflowRunView>;
+  /** Who waits for whom in a workflow with limits. */
+  line(serviceId: string, workflow: string): Promise<WorkflowLine>;
   count(projectId: string, what: BulkInput): Promise<WorkflowsChanged>;
   bulk(projectId: string, what: BulkInput): Promise<WorkflowsChanged>;
   start(envId: string, body: WorkflowStart): Promise<WorkflowStarted>;
@@ -69,6 +74,7 @@ const live: WorkflowsApi = {
   run: (id, run) => data(getWorkflowRun({ ...o, path: { id, run } })),
   step: (id, run, position) => data(getWorkflowStep({ ...o, path: { id, run, position } })),
   act: (id, run, action, step) => data(acts[action]({ ...o, path: { id, run }, query: step ? { step } : undefined })),
+  line: (id, workflow) => data(getWorkflowLine({ ...o, path: { id, workflow } })),
   count: (id, body) => data(bulkWorkflowRuns({ ...o, path: { id }, body: { ...body, dryRun: true } })),
   bulk: (id, body) => data(bulkWorkflowRuns({ ...o, path: { id }, body })),
   start: (id, body) => data(startWorkflow({ ...o, path: { id }, body })),

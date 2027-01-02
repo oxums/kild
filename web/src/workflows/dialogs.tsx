@@ -15,7 +15,7 @@ import { errText } from "@/traces/http";
 import { useOpenKey } from "@/traces/parts";
 import { workflowsApi } from "./api";
 import { runs, shortId } from "./logic";
-import type { FlowUi } from "./menus";
+import { idOf, type FlowUi } from "./menus";
 import * as ops from "./ops";
 import { readAgain, useOverview, wk } from "./queries";
 import type { Workflow, WorkflowApp } from "./types";
@@ -28,7 +28,6 @@ const sendOn = (go: () => unknown) => (e: KeyboardEvent) => {
   e.preventDefault();
   void go();
 };
-const idOf = (w: Workflow) => `${w.serviceId}/${w.name}`;
 
 /** start: the address asks for the dialog; started takes that back. */
 export function useFlowUi(projectId: string, envs: readonly Environment[], o: { keys?: boolean; open(run: string): void; show: FlowUi["show"]; start?: boolean; started?(): void }): { ui: FlowUi; dialogs: ReactNode } {

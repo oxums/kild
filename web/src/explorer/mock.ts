@@ -37,6 +37,7 @@ const FLOW_DOCS: Record<string, string> = {
   running_steps: "Steps an app is working on right now: code of a step that is running, not sleeps and waits.",
   sleeping_workflows: "Runs that sleep and do nothing else.",
   waiting_workflows: "Runs that wait for an event, for another run, for their turn, for their next try, or for an app that cannot be reached.",
+  queued_workflows: "Runs that wait for their turn, because their workflow has a limit or a rate. They are in waiting_workflows too.",
   paused_workflows: "Runs that a person paused, and all runs of an environment that is paused.",
   stopped_workflows: "Runs that cannot go on until somebody decides, for example because their code has changed.",
   runs: "Runs that were started, each once, when it started.",

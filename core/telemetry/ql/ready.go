@@ -111,6 +111,7 @@ var ready = []*Ready{
 	active("running_steps", "steps", activeSteps, unitSteps, "Steps an app is working on right now: code of a step that is running, not sleeps and waits."),
 	active("sleeping_workflows", "sleeping", activeRuns, unitRuns, "Runs that sleep and do nothing else."),
 	active("waiting_workflows", "waiting", activeRuns, unitRuns, "Runs that wait for an event, for another run, for their turn, for their next try, or for an app that cannot be reached."),
+	active("queued_workflows", "queued", activeRuns, unitRuns, "Runs that wait for their turn, because their workflow has a limit or a rate. They are in waiting_workflows too."),
 	active("paused_workflows", "paused", activeRuns, unitRuns, "Runs that a person paused, and all runs of an environment that is paused."),
 	active("stopped_workflows", "stopped", activeRuns, unitRuns, "Runs that cannot go on until somebody decides, for example because their code has changed."),
 	// What happened.

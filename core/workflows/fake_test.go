@@ -76,6 +76,7 @@ type flow struct {
 	on      []Trigger
 	retries *int
 	timeout int64
+	rules   // limit and rate
 }
 
 func newApp(t testing.TB) *fakeApp {
@@ -220,7 +221,7 @@ func (a *fakeApp) handle(ctx context.Context, code map[string]*flow, req *Reques
 	if req.Type == "describe" {
 		ans := &Answer{Status: 200, SDK: "fake/1"}
 		for _, n := range slices.Sorted(maps.Keys(code)) {
-			ans.Workflows = append(ans.Workflows, Definition{Name: n, On: code[n].on, Retries: code[n].retries, TimeoutMs: code[n].timeout})
+			ans.Workflows = append(ans.Workflows, Definition{Name: n, On: code[n].on, Retries: code[n].retries, TimeoutMs: code[n].timeout, rules: code[n].rules})
 		}
 		return ans
 	}
@@ -712,16 +713,22 @@ func (w *world) check() {
 	}
 	var have, want []string
 	lane := `r.service || CASE r.deployment WHEN '' THEN '' ELSE '/' || r.deployment END`
+	// A run without a place (limits.go) has nothing planned for its app: what is due later is Kild's, and for the rest it is in line.
+	lane = `CASE WHEN EXISTS (SELECT 1 FROM turns t WHERE t.run = r.id AND t.state <> 'has') THEN '' ELSE ` + lane + ` END`
+	// What came due for one in line may still be planned, in an environment that is paused.
+	const inLine = `EXISTS (SELECT 1 FROM turns t WHERE t.run = r.id AND t.state = 'waits')`
+	now := w.clock.Now().UnixMilli()
 	w.sql(func(x projdb.Querier) error { // both in one look, for the engine may be at work
-		return errors.Join(read(x, `SELECT run || '/' || pos || ' "' || lane || '" ' || due FROM todo ORDER BY 1`, &have),
+		return errors.Join(read(x, `SELECT run || '/' || pos || ' "' || lane || '" ' || due FROM todo t WHERE NOT (lane = '' AND due <= `+fmt.Sprint(now)+` AND EXISTS (SELECT 1 FROM turns x WHERE x.run = t.run AND x.state = 'waits')
+	      AND NOT EXISTS (SELECT 1 FROM steps s WHERE s.run = t.run AND s.pos = t.pos AND s.kind <> 'run')) ORDER BY 1`, &have),
 			read(x, `SELECT s.run || '/' || s.pos || ' "' || CASE s.kind WHEN 'run' THEN `+lane+` ELSE '' END || '" ' || s.due FROM steps s JOIN runs r ON r.id = s.run
-	      WHERE s.state = 'open' AND s.due IS NOT NULL AND r.status IN ('running', 'waiting') AND (s.kind <> 'run' OR r.seen >= 0)
-	    UNION ALL SELECT r.id || '/0 "' || `+lane+` || '" ' || r.due FROM runs r WHERE r.status IN ('running', 'waiting') AND r.seen < r.seq ORDER BY 1`, &want))
+	      WHERE s.state = 'open' AND s.due IS NOT NULL AND r.status IN ('running', 'waiting') AND (s.kind <> 'run' OR r.seen >= 0 AND NOT (`+inLine+` AND s.due <= `+fmt.Sprint(now)+`))
+	    UNION ALL SELECT r.id || '/0 "' || `+lane+` || '" ' || r.due FROM runs r WHERE r.status IN ('running', 'waiting') AND r.seen < r.seq AND NOT (`+inLine+` AND r.due <= `+fmt.Sprint(now)+`) ORDER BY 1`, &want))
 	})
 	if !slices.Equal(have, want) {
 		w.t.Errorf("planned:\n  %s\nand the runs say:\n  %s", strings.Join(have, "\n  "), strings.Join(want, "\n  "))
 	}
-	if l := list(`SELECT id || ' ' || status FROM runs r WHERE status IN ('running', 'waiting') AND NOT EXISTS (SELECT 1 FROM todo WHERE run = r.id)
+	if l := list(`SELECT id || ' ' || status FROM runs r WHERE status IN ('running', 'waiting') AND NOT EXISTS (SELECT 1 FROM todo WHERE run = r.id) AND NOT ` + inLine + `
 	      AND NOT EXISTS (SELECT 1 FROM steps s JOIN runs c ON c.id = json_extract(s.detail, '$.run') WHERE s.run = r.id AND s.state = 'open' AND s.kind = 'call' AND c.ended IS NULL)`); len(l) > 0 {
 		w.t.Errorf("runs that never go on: %v", l)
 	}
@@ -738,6 +745,18 @@ func (w *world) check() {
 	if l := list(`SELECT run || ' ' || seq FROM steps WHERE seq > 0 GROUP BY run, seq HAVING count(*) > 1 UNION ALL
 	      SELECT s.run || ' ' || s.pos || ' base ' || s.base || ' seq ' || s.seq FROM steps s WHERE s.seq > 0 AND s.base >= s.seq`); len(l) > 0 {
 		w.t.Errorf("steps out of order: %v", l)
+	}
+	if l := list(`SELECT run || ' ' || state FROM turns t WHERE NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = t.run AND r.ended IS NULL)
+	    UNION ALL SELECT run || ' has a place and nothing to do' FROM turns t WHERE state = 'has' AND NOT EXISTS (SELECT 1 FROM todo WHERE run = t.run AND lane <> '')`); len(l) > 0 {
+		w.t.Errorf("places that were not given back: %v", l)
+	}
+	// Nobody waits for a turn while there is a place, unless the time of the next start is planned.
+	if l := list(`SELECT t.run || ' of ' || t.name || ' for ' || t.key FROM turns t JOIN definitions d ON d.service = t.service AND d.name = t.name WHERE t.state = 'waits'
+	    AND NOT EXISTS (SELECT 1 FROM lines l WHERE l.service = t.service AND l.name = t.name)
+	    AND (SELECT count(*) FROM turns h WHERE h.service = t.service AND h.name = t.name AND h.state = 'has' AND h.key = t.key) < coalesce(nullif(json_extract(nullif(d.limits, ''), '$.limit.atOnce'), 0), 1e9)
+	    AND (SELECT count(*) FROM turns h WHERE h.service = t.service AND h.name = t.name AND h.state = 'has') < coalesce(nullif(json_extract(nullif(d.limits, ''), '$.limit.total'), 0), 1e9)
+	    UNION ALL SELECT t.run || ' of a workflow that is gone' FROM turns t WHERE t.state = 'waits' AND NOT EXISTS (SELECT 1 FROM definitions d WHERE d.service = t.service AND d.name = t.name)`); len(l) > 0 {
+		w.t.Errorf("runs that wait for a turn nobody gives them: %v", l)
 	}
 }
 

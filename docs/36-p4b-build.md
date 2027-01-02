@@ -1722,6 +1722,8 @@ Tests: 2, 3, 4, 15 and 16 `TestClearWhileABuildRuns`, the switch `TestBuildCache
 
 #### `workflows2`: more languages, more ways to start, fairness (D382)
 
+**State.** In four parts that land on their own: 1. limits per key and over time (built 2027-01-02, guide: `guides/workflows.mdx`, "Limits"), 2. queue and webhook triggers, 3. undo, 4. the Python and Go SDKs. Where the code went another way than the text below, "As built" says how.
+
 **Scope.** What docs/17 asks of workflows beyond the first package: the Python and Go SDKs, starting from a queue message and from a webhook, limits per key and per time, and undoing steps when a run fails. Out: SDKs in other languages (the protocol and the recorded conversations are public, so anybody can write one), a visual editor.
 
 **Owns.** New `sdk/workflows/python/` and `sdk/workflows/go/`, new files in `core/workflows/` (`trigger.go`, `limits.go`, `undo.go`), additions to `core/api/ops_workflows.go`, `web/src/workflows/`, `guides/workflows.mdx`, more templates. Seams: `sdk/PUBLISHING.md`, `core/queue` (only its public functions), `sdk/workflows/PROTOCOL.md` (additions only, still version 1).
@@ -1760,6 +1762,21 @@ Tests: 2, 3, 4, 15 and 16 `TestClearWhileABuildRuns`, the switch `TestBuildCache
 **Proof.** The CI job `workflows` gets a Python and a Go app next to the Node one and runs the same count. Unit: everything above with the fake clock. Not proven: publishing to npm and PyPI (Q1), senders other than the recorded ones.
 
 **Cite in commits.** [hatchet-conc], [hatchet-dur], [inngest-spec], [cf-wf-limits].
+
+**As built, part 1 (limits).**
+
+- In the code: `limit: { atOnce, total, per, whenFull }` and `rate: { starts, every, per, whenFull }`. `total` came on top: without it nothing is shared between keys, so there is nothing to take turns for. `per` is a path in the event (`event.name`, `event.match`, `event.data…`), no expression: a limit has to be read by people, by the page and by three SDKs. `whenFull` is `wait`, `replace` (the plan's "cancel the running one": the oldest of them) or `drop`.
+- With `wait` a run has a place only while its app has something to do that is due. A run that sleeps, waits, backs off between tries or is paused gives it back. So a run that calls another one of the same workflow cannot lock both out, which is the usual deadlock of limits. With `replace` and `drop` a run counts from its start to its end: "only one at a time" would not hold otherwise.
+- The limits are those of the version that serves, for the runs of all versions: a limit protects something outside of the app, which does not know versions. Runs that were on their way when a limit came join at their next step, as having a place.
+- A run that was not let in exists, cancelled and with the reason. GitHub Actions drops a pending run without a word, and people look for it.
+- Turns: each key has a number of its last turn, and a new run gets the larger of it and the one the line is at, plus one. So a key that comes back after a while is next, but has saved up nothing. A run in progress that wants its place back goes before those that have not begun.
+- The rate is the cell rate algorithm (one number per key: when its bucket is full again), not a fixed window. Unused starts are kept up to one full amount.
+- `GET /v1/services/{id}/workflows/{workflow}/waiting`, beside the other routes of a service, because a workflow belongs to one. Tables `turns`, `buckets`, `lines` and the column `definitions.limits` (`schema4`): a migration after all, of an empty column and new tables.
+- In traces a wait for a turn is a pause of its own under the run ("waits for its turn"). In queries: `queued_workflows`, also counted in `waiting_workflows`. `workflow_delay` has the first wait in it.
+- Settings: `workflows.limit.max_waiting` as planned, and `workflows.limit.keys_shown` (50).
+- **Retry** and **Continue** let a run in also where `drop` or `replace` would not: a person has decided it. The guide says so.
+- Tests (`limits_test.go`, written by the reviewer): turns between keys, never more than the limit, parent and child under one limit, Kild killed at each write, a used-up rate that comes back, a limit that is lowered and removed, a service that is deleted while others wait, and that an action on one customer touches no other. The first four bugs of the review were found by them.
+- Measured with 5 000 waiting runs of one customer: about 4 ms to hand on a place, 7 ms for the page, 6 ms to store an event. Not measured: 10 000.
 
 **Exit checks.** One workflow with the same steps, written three times, gives the same timeline. The noisy customer test holds with 5 000 events.
 

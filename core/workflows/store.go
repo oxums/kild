@@ -31,7 +31,7 @@ func fileOf(env string) string { return File + "_" + env }
 var durable = "FULL"
 
 func init() {
-	projdb.Register(projdb.Schema{Name: File, Family: true, Migrations: []string{schema1, schema2, schema3}, Options: func(*config.Resolver) projdb.FileOptions {
+	projdb.Register(projdb.Schema{Name: File, Family: true, Migrations: []string{schema1, schema2, schema3, schema4}, Options: func(*config.Resolver) projdb.FileOptions {
 		return projdb.FileOptions{Synchronous: durable}
 	}})
 }
@@ -143,6 +143,32 @@ UPDATE todo SET lane = lane || '/' || (SELECT deployment FROM runs WHERE id = to
 
 // schema3: which of the runs in progress began first says which events may still be asked for (tx.eventsUntil).
 const schema3 = `CREATE INDEX runs_after ON runs (after) WHERE ended IS NULL;`
+
+// schema4: limits of workflows (limits.go). Only runs of a workflow that has some are in turns, until they are over.
+const schema4 = `
+ALTER TABLE definitions ADD COLUMN limits TEXT NOT NULL DEFAULT ''; -- JSON of rules
+CREATE TABLE turns (
+  run TEXT PRIMARY KEY, service TEXT NOT NULL, name TEXT NOT NULL,
+  key TEXT NOT NULL, rate TEXT NOT NULL, -- what the limit and the rate count it under, from when it got here
+  state TEXT NOT NULL,        -- has, waits or rests
+  fresh INTEGER NOT NULL,     -- it has not begun, so the rate counts it
+  round INTEGER NOT NULL,     -- the order in line
+  at INTEGER NOT NULL         -- waits: since. has: since
+) STRICT, WITHOUT ROWID;
+CREATE INDEX turns_next ON turns (service, name, state, round, fresh, at, run, key, rate);
+CREATE INDEX turns_key ON turns (service, name, key, state, fresh, round);
+CREATE TABLE buckets ( -- a rate for one key. One that is not there is full
+  service TEXT NOT NULL, name TEXT NOT NULL, key TEXT NOT NULL,
+  tat INTEGER NOT NULL,       -- when it is full again, in microseconds
+  PRIMARY KEY (service, name, key)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX buckets_tat ON buckets (tat);
+CREATE TABLE lines ( -- workflows in which somebody gets a turn because of the time
+  service TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY (service, name)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX lines_at ON lines (at);
+`
 
 // Status of a run.
 type Status string
@@ -296,6 +322,7 @@ type tx struct {
 	tight   bool  // there is nothing old left to delete for something new
 	batch   int64 // bytes to delete at once, if less than mostBytes
 	marks   []*Milestone
+	lines   map[[2]string]struct{} // workflows in which somebody may get a turn (limits.go)
 }
 
 func (t *tx) exec(q string, args ...any) error {
@@ -330,17 +357,25 @@ func (t *tx) plan(r *run) error {
 		if err := t.exec(`DELETE FROM todo WHERE run = ?`, r.ID); err != nil {
 			return err
 		}
+		if err := t.leave(r.ID); err != nil {
+			return err
+		}
 		return t.exec(`DELETE FROM waits WHERE run = ?`, r.ID)
 	}
 	goes := r.Status == Running || r.Status == Waiting
+	free, limited, asks, err := t.line(r, goes)
+	if err != nil {
+		return err
+	}
+	// Without a place (free) nothing is asked of the app. What is due later is Kild's: then the run gets in line.
 	const want = `WITH want (pos, lane, due) AS (
-	    SELECT pos, CASE kind WHEN 'run' THEN ?2 ELSE '' END, due FROM steps WHERE run = ?1 AND state = 'open' AND due IS NOT NULL AND ?3 AND (kind <> 'run' OR ?4)
-	    UNION ALL SELECT 0, ?2, ?5 WHERE ?3 AND ?6) `
+	    SELECT pos, CASE WHEN kind = 'run' AND ?7 THEN ?2 ELSE '' END, due FROM steps WHERE run = ?1 AND state = 'open' AND due IS NOT NULL AND ?3 AND (kind <> 'run' OR ?4 AND (?7 OR due > ?8))
+	    UNION ALL SELECT 0, CASE WHEN ?7 THEN ?2 ELSE '' END, ?5 WHERE ?3 AND ?6 AND (?7 OR ?5 > ?8)) `
 	for _, q := range []string{
 		`DELETE FROM todo WHERE run = ?1 AND (pos, lane, due) NOT IN (SELECT pos, lane, due FROM want)`,
 		`INSERT INTO todo (run, pos, lane, due) SELECT ?1, pos, lane, due FROM want WHERE (pos, lane, due) NOT IN (SELECT pos, lane, due FROM todo WHERE run = ?1)`,
 	} {
-		if err := t.exec(want+q, r.ID, rowLane(r.Service, r.Deployment), goes, r.Seen >= 0, r.Due, r.Seen < r.Seq); err != nil {
+		if err := t.exec(want+q, r.ID, rowLane(r.Service, r.Deployment), goes, r.Seen >= 0, r.Due, r.Seen < r.Seq, free, t.now); err != nil {
 			return err
 		}
 	}
@@ -356,8 +391,9 @@ func (t *tx) plan(r *run) error {
 	if !goes {
 		return nil
 	}
-	var asks bool
-	err := t.QueryRowContext(t.ctx, `SELECT EXISTS (SELECT 1 FROM todo WHERE run = ? AND lane <> '')`, r.ID).Scan(&asks)
+	if !limited {
+		err = t.QueryRowContext(t.ctx, `SELECT EXISTS (SELECT 1 FROM todo WHERE run = ? AND lane <> '')`, r.ID).Scan(&asks)
+	}
 	if r.Status = Waiting; asks {
 		r.Status = Running
 	}
@@ -405,6 +441,9 @@ func (t *tx) halt(id string, why error) error {
 		Stopped, "Kild could not go on with this run: "+text+". Continue it to try again.", t.now, id); err != nil {
 		return err
 	}
+	if err := t.leave(id); err != nil {
+		return err
+	}
 	return t.exec(`DELETE FROM todo WHERE run = ?`, id)
 }
 
@@ -449,6 +488,10 @@ func (t *tx) start(b begin) (id string, created bool, err error) {
 	if err := t.room(); err != nil && (!b.Goes || !t.tight) {
 		return "", false, err
 	}
+	no, old, err := t.admit(&b)
+	if err != nil {
+		return "", false, err
+	}
 	if b.After < 0 {
 		if err := t.QueryRowContext(t.ctx, `SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name = 'events'`).Scan(&b.After); err != nil {
 			return "", false, err
@@ -469,7 +512,13 @@ func (t *tx) start(b begin) (id string, created bool, err error) {
 		return "", false, err
 	}
 	t.mark(r, RunStarted, t.now, nil)
-	return r.ID, true, t.save(r)
+	if no != "" { // there is a run that says so
+		return r.ID, true, t.end(r, Cancelled, no, nil)
+	}
+	if err := t.save(r); err != nil {
+		return "", false, err
+	}
+	return r.ID, true, t.replace(old, r)
 }
 
 // PrefixRun is the beginning of a run's id.
@@ -858,14 +907,24 @@ func (t *tx) ask(r *run, q sent, a *Asked) error {
 			if err := t.exec(`UPDATE steps SET detail = json_set(detail, '$.run', ?) WHERE run = ? AND pos = ?`, id, r.ID, s.Pos); err != nil {
 				return err
 			}
+			if r.settled {
+				return nil // what it started took its place (Limit)
+			}
 			if a.Kind == KindStart {
 				return t.finishJSON(r, s, map[string]string{"id": id})
 			}
-			return nil
+			child, err := t.run(id)
+			if err == nil && child.over() { // it was not let in
+				return t.finish(r, s, StepFailed, nil, child.failure(nil))
+			}
+			return err
 		case KindSend:
 			h, err := t.event(Event{ID: a.Key, Name: a.Event, Match: a.Match, Data: a.Data}, r)
 			if err != nil {
 				return t.refused(r, s, err)
+			}
+			if r.settled {
+				return nil
 			}
 			return t.finishJSON(r, s, map[string]string{"id": h.ID})
 		}
@@ -1208,11 +1267,7 @@ func (t *tx) end(r *run, st Status, reason string, e *Error) error {
 	if parent != nil {
 		state, result := StepDone, r.Result
 		if st != Done {
-			state, result = StepFailed, nil
-			if e == nil {
-				e = &Error{Message: strings.TrimSuffix("the run was cancelled: "+reason, ": ")}
-			}
-			e = &Error{Name: "WorkflowFailed", Code: string(st), Message: fmt.Sprintf("workflow `%s` (%s): %s", r.Name, r.ID, e.Error()), Stack: e.Stack}
+			state, result, e = StepFailed, nil, r.failure(e)
 			e.shorten(SetMaxError.Get(t.u.e.o.Config, instance))
 		}
 		if err := t.finish(parent, s, state, result, e); err != nil {
@@ -1239,6 +1294,14 @@ func (t *tx) end(r *run, st Status, reason string, e *Error) error {
 		}
 	}
 	return nil
+}
+
+// failure is what the run that waits for r gets when r ended without a result. e is r's own error.
+func (r *run) failure(e *Error) *Error {
+	if e == nil {
+		e = &Error{Message: strings.TrimSuffix("the run was cancelled: "+r.Reason, ": ")}
+	}
+	return &Error{Name: "WorkflowFailed", Code: string(r.Status), Message: fmt.Sprintf("workflow `%s` (%s): %s", r.Name, r.ID, e.Error()), Stack: e.Stack}
 }
 
 // waiter is the run that waits for the end of r, with its step, or nil.
@@ -1290,6 +1353,7 @@ func (t *tx) setBack() error {
 		`UPDATE runs SET due = min(due, ?1), updated = min(updated, ?1) WHERE ended IS NULL AND max(due, updated) > ?1`,
 		`UPDATE runs SET updated = min(updated, ?1), ended = ?1 WHERE ended > ?1`,
 		`UPDATE events SET at = ?1 WHERE at > ?1`,
+		`UPDATE lines SET at = ?1 WHERE at > ?1`,
 		`UPDATE todo SET due = CASE pos WHEN 0 THEN (SELECT due FROM runs WHERE id = todo.run) ELSE (SELECT due FROM steps s WHERE s.run = todo.run AND s.pos = todo.pos) END WHERE due > ?1`,
 	} {
 		if err := t.exec(q, t.now); err != nil {

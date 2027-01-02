@@ -1,14 +1,15 @@
 // The in-browser workflows backend (?mock=1), faithful to core/workflows: the same states, refusals and live events.
 // Runs that are in progress really go on, step by step. ?workflows= shows a state (several with commas): empty, none, off,
 // many, long, pauses, code (fails between the steps), secret (in the last input), paused, held (by Kild itself), full,
-// fail, norights, deployer, still (nothing moves).
+// fail, norights, deployer, still (nothing moves), limits (many customers in line, a rate).
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import { mergeDefs } from "@/settings/store";
 import type { RunQuery, WorkflowsApi } from "./api";
-import type { BulkAction, RunAction, RunStatus, StepKind, Workflow, WorkflowError, WorkflowOldVersion, WorkflowPausedEnv, WorkflowRun, WorkflowRunView, WorkflowStep, WorkflowVersion } from "./types";
+import { isOver } from "./logic";
+import type { BulkAction, RunAction, RunStatus, StepKind, Workflow, WorkflowError, WorkflowLimit, WorkflowLine, WorkflowLineKey, WorkflowOldVersion, WorkflowPausedEnv, WorkflowRun, WorkflowRunView, WorkflowStep, WorkflowTurn, WorkflowVersion } from "./types";
 
 const S = 1000;
 const MIN = 60 * S;
@@ -37,7 +38,7 @@ interface Plan {
   /** A wait without an end of its own. */
   open?: boolean;
 }
-type Row = WorkflowRunView & { plan: Plan[]; /** The plan from the start, for a repeat. */ whole: Plan[] };
+type Row = WorkflowRunView & { /** The value its limit counts it under. */ per?: string; plan: Plan[]; /** The plan from the start, for a repeat. */ whole: Plan[] };
 
 const down: WorkflowError = { name: "ConnectionError", message: "connect ECONNREFUSED 10.89.0.7:5432 (postgres.internal)", stack: "ConnectionError: connect ECONNREFUSED 10.89.0.7:5432 (postgres.internal)\n    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n    at saveOrder (/app/src/orders/save.ts:41:13)\n    at step.run (/app/src/workflows/import.ts:18:22)" };
 const SIGNUP: Plan[] = [
@@ -65,6 +66,11 @@ const EXPORT: Plan[] = [
   { name: "keep it for a week", kind: "sleep", ms: 7 * D },
   { name: "delete the archive", ms: 300, result: true },
 ];
+const SYNC: Plan[] = [
+  { name: "read the changes", ms: 3_400, result: { changes: 27 } },
+  { name: "write them to the CRM", ms: 7_200, result: { written: 27 } },
+];
+const LIMIT = { atOnce: 2, total: 6, per: "event.data.customer" } satisfies WorkflowLimit;
 const LONG = "reconcile-outstanding-invoices-for-every-tenant-of-the-european-region-and-notify-accounting";
 
 /** The trace of a run, from its id alone as on the server. */
@@ -99,6 +105,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
     const r: Row = {
       id: newId(), workflow, serviceId, serviceName: "", environmentId: "env_staging", event: "start", status: "running", steps: 0, stepsDone: 0, attempt: 0, busy: false, bytes: 0, canAct: true,
       createdAt: at, startedAt: at, updatedAt: at, deploymentId: CURRENT[serviceId], input: { from: "demo" }, inputSize: 0, resultSize: 0, repeats: [], timeline: [], plan: clone(plan), whole: plan, ...o,
+      ...(workflow === "sync-customer" && { per: String((o.input as { customer?: string } | undefined)?.customer ?? "(none)"), queued: true, status: "waiting" as const, startedAt: undefined, deploymentId: undefined }),
     };
     r.inputSize = JSON.stringify(r.input ?? null).length;
     go(r, Date.now());
@@ -114,7 +121,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
     r.bytes = r.inputSize + r.timeline.reduce((n, s) => n + s.size, 0);
   };
   const end = (r: Row, status: RunStatus, at: number, error?: WorkflowError) => {
-    Object.assign(r, { status, error, endedAt: iso(at), updatedAt: iso(at), nextAt: undefined, plan: [] });
+    Object.assign(r, { status, error, queued: undefined, endedAt: iso(at), updatedAt: iso(at), nextAt: undefined, plan: [] });
     for (const s of r.timeline) if (s.state === "open") Object.assign(s, { state: "skipped", busy: undefined, dueAt: undefined });
     if (status === "done") r.result = { ok: true };
     r.resultSize = status === "done" ? 11 : 0;
@@ -122,6 +129,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
   /** What happened until `now`. Answers whether something did. */
   const go = (r: Row, now: number): boolean => {
     let moved = false;
+    if (r.queued) return false;
     while (r.status === "running" || r.status === "waiting") {
       const p = r.plan[0];
       let s = r.timeline.findLast((x) => x.state === "open");
@@ -212,6 +220,15 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
     end(off, "cancelled", t0 - 5 * H);
     count(Object.assign(off, { reason: "by Ada Lovelace" }));
     rows.push(off);
+    // One customer has many changes, the others few: they take turns all the same.
+    const sync = (per: string, n: number) => {
+      for (let i = 0; i < n; i++) rows.push(make("res_api", "sync-customer", SYNC.map((p) => ({ ...p, ms: p.ms * (1 + ((i * 29) % 70) / 100) })), (n - i) * 9 * S, { event: "customer.changed", input: { customer: per } }));
+    };
+    const big = shows.has("limits");
+    sync("acme", big ? 412 : 3);
+    sync("globex", big ? 3 : 1);
+    if (big) sync("initech", 1);
+    if (big) for (const [i, c] of ["umbrella", "hooli", "stark-industries", "wayne-enterprises", "tyrell", "cyberdyne", "(none)", "a-customer-with-a-very-long-name-of-the-european-region-0000000001"].entries()) sync(c, 9 - i);
     // The code between the steps throws, and is tried again.
     if (shows.has("code")) {
       const r = make("res_api", "sign-up", [SIGNUP[0]!, { name: "never", ms: 9 * D }], MIN, user(4813));
@@ -227,16 +244,34 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
         make("res_api", LONG, Array.from({ length: 140 }, (_, i) => ({ name: `page ${i + 1} of the customers`, ms: 300 + ((i * 83) % 900), result: i })), 3 * MIN),
       );
   }
-  const flows: Omit<Workflow, "counts" | "last" | "serviceName">[] =
+  const flows: Omit<Workflow, "counts" | "last" | "serviceName" | "queued">[] =
     shows.has("empty") || shows.has("none")
       ? []
       : [
           { name: "sign-up", serviceId: "res_api", environmentId: "env_staging", events: ["user.created"], schedules: [] },
           { name: "import-orders", serviceId: "res_api", environmentId: "env_staging", events: ["orders.import"], schedules: [{ cron: "0 * * * *", timezone: "Europe/Berlin", next: iso(Math.ceil(t0 / H) * H) }] },
           { name: "export-my-data", serviceId: "res_api", environmentId: "env_staging", events: [], schedules: [] },
+          { name: "sync-customer", serviceId: "res_api", environmentId: "env_staging", events: ["customer.changed"], schedules: [], limit: LIMIT, ...(shows.has("limits") && { rate: { starts: 20, everyMs: MIN } }) },
           { name: "nightly-report", serviceId: "res_worker", environmentId: "env_staging", events: [], schedules: [{ cron: "0 3 * * *", next: iso(Math.ceil(t0 / D) * D + 3 * H) }] },
           ...(shows.has("long") ? [{ name: LONG, serviceId: "res_api", environmentId: "env_staging", events: ["billing.invoices.reconciliation.requested"], schedules: [] }] : []),
         ];
+  const limited = () => rows.filter((r) => r.workflow === "sync-customer" && !isOver(r));
+  /** Free places go to the value of per that got one the longest ago. */
+  const serve = () => {
+    for (;;) {
+      const l = limited();
+      const has = (per?: string) => l.filter((r) => !r.queued && (!per || r.per === per)).length;
+      const next = l.filter((r) => r.queued && has(r.per) < LIMIT.atOnce && has() < LIMIT.total).sort((a, b) => (turn.get(a.per!) ?? 0) - (turn.get(b.per!) ?? 0) || a.createdAt.localeCompare(b.createdAt))[0];
+      if (!next) return;
+      turn.set(next.per!, ++turns);
+      Object.assign(next, { queued: undefined, status: "running", startedAt: iso(Date.now()), deploymentId: CURRENT.res_api });
+      go(next, Date.now());
+    }
+  };
+  const turn = new Map<string, number>();
+  let turns = 0;
+  serve();
+  const holdOf = (per: string): WorkflowTurn["by"] => (limited().filter((r) => !r.queued && r.per === per).length >= LIMIT.atOnce ? "atOnce" : "total");
   let paused: WorkflowPausedEnv[] = shows.has("paused") ? [{ environmentId: "env_staging", at: iso(t0 - 20 * MIN), reason: "by Ada Lovelace: moving the database" }] : shows.has("held") ? [{ environmentId: "env_staging", at: iso(t0 - 2 * MIN), byKild: true, reason: "Staging goes back in time. Its workflows go on when that is done" }] : [];
 
   const project = server.state.environments.find((e) => e.id === "env_staging")?.projectId ?? "";
@@ -244,18 +279,21 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
   const tick = () => {
     if (paused.length) return;
     const ids = rows.filter((r) => !(r.serviceId === "res_worker") && !(r.error && r.status === "running") && go(r, Date.now())).map((r) => r.id);
+    serve();
     if (ids.length) changed(ids);
   };
   if (!shows.has("still") && latency) setInterval(tick, 400);
 
   const view = (r: Row): WorkflowRunView => {
-    const { plan: _p, whole: _w, ...v } = r;
+    const { plan: _p, whole: _w, per: _pe, ...v } = r;
     const held = !["running", "waiting"].includes(r.status) ? undefined : paused.length ? "The workflows of this environment are paused." : r.serviceId === "res_worker" ? CRASHED : undefined;
     const asleep = r.deploymentId === "dep_api_1";
-    return clone({ ...v, traceId: mockTraceId(r.id), serviceName: nameOf(r.environmentId, r.serviceId), canAct: !shows.has("norights"), held, version: version(r.deploymentId, asleep ? "asleep" : undefined), current: r.serviceId === "res_worker" ? undefined : version(CURRENT[r.serviceId]) });
+    const ahead = r.queued ? limited().filter((x) => x.per === r.per && (!x.queued || x.createdAt < r.createdAt)) : [];
+    const turnOf: WorkflowTurn | undefined = r.queued ? { key: r.per, per: LIMIT.per, by: holdOf(r.per!), most: holdOf(r.per!) === "total" ? LIMIT.total : LIMIT.atOnce, since: r.createdAt, before: ahead.filter((x) => x.queued).length, running: ahead.filter((x) => !x.queued).map((x) => x.id) } : undefined;
+    return clone({ ...v, turn: turnOf, traceId: mockTraceId(r.id), serviceName: nameOf(r.environmentId, r.serviceId), canAct: !shows.has("norights"), held, version: version(r.deploymentId, asleep ? "asleep" : undefined), current: r.serviceId === "res_worker" ? undefined : version(CURRENT[r.serviceId]) });
   };
   const rowOf = (r: Row): WorkflowRun => {
-    const { timeline: _t, traceId: _tr, input: _i, result: _r, version: _v, current: _c, ...v } = view(r);
+    const { timeline: _t, turn: _u, traceId: _tr, input: _i, result: _r, version: _v, current: _c, ...v } = view(r);
     return v;
   };
   const CRASHED = "The service is not running. Deploy it, or resume it if it was paused.";
@@ -268,6 +306,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
     (!q.service || r.serviceId === q.service) &&
     (!q.deployment || r.deploymentId === q.deployment) &&
     (!q.workflow || r.workflow === q.workflow) &&
+    (!q.per || r.per === q.per) &&
     (!q.status?.length || q.status.includes(r.status)) &&
     (!q.q || r.id.startsWith(q.q) || r.key === q.q || (q.q.length >= 4 && r.id.endsWith(q.q)));
   const sorted = () => rows.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
@@ -295,7 +334,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
       end(r, "cancelled", Date.now());
       r.reason = `by ${server.state.user.name}`;
       count(r);
-    } else if (a === "pause") hold(r, "paused", `by ${server.state.user.name}`);
+    } else if (a === "pause") hold(r, "paused", `by ${server.state.user.name}`, { queued: undefined });
     else if (a === "resume" && r.reason === GONE) hold(r, "stopped", GONE);
     else {
       if (a === "move") r.deploymentId = CURRENT[r.serviceId];
@@ -330,7 +369,7 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
           workflows: flows.map((w) => {
             const mine = sorted().filter((r) => r.workflow === w.name && r.serviceId === w.serviceId);
             const n = (s: RunStatus) => mine.filter((r) => r.status === s).length;
-            return { ...w, serviceName: nameOf(w.environmentId, w.serviceId), counts: { running: n("running"), waiting: n("waiting"), paused: n("paused"), stopped: n("stopped"), failed: n("failed") }, last: mine.slice(0, GLANCE).map((r) => ({ id: r.id, status: r.status, createdAt: r.createdAt, endedAt: r.endedAt })) };
+            return { ...w, queued: mine.filter((r) => r.queued).length, serviceName: nameOf(w.environmentId, w.serviceId), counts: { running: n("running"), waiting: n("waiting"), paused: n("paused"), stopped: n("stopped"), failed: n("failed") }, last: mine.slice(0, GLANCE).map((r) => ({ id: r.id, status: r.status, createdAt: r.createdAt, endedAt: r.endedAt })) };
           }),
         };
       }),
@@ -367,6 +406,19 @@ export function createMockWorkflows(server: MockServer, { latency = 160, show = 
         change(r, a);
         changed([r.id]);
         return view(r);
+      }),
+    line: (service, name) =>
+      wait((): WorkflowLine => {
+        const w = flows.find((x) => x.serviceId === service && x.name === name) ?? fail(new ApiError(404, "Not found", `The service has no workflow named \`${name}\` in this environment.`, "not_found"));
+        const by = new Map<string, WorkflowLineKey>();
+        for (const r of limited().sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+          const k = by.get(r.per!) ?? { key: r.per!, running: 0, waiting: 0, runs: [] };
+          by.set(k.key, k);
+          if (r.queued) Object.assign(k, { waiting: k.waiting + 1, since: k.since ?? r.createdAt, by: holdOf(k.key) });
+          else k.running = k.runs.push(r.id);
+        }
+        const keys = w.limit ? [...by.values()].sort((a, b) => b.waiting - a.waiting) : [];
+        return { limit: w.limit, rate: w.rate, running: keys.reduce((n, k) => n + k.running, 0), waiting: keys.reduce((n, k) => n + k.waiting, 0), keys, more: shows.has("limits") ? 3 : 0 };
       }),
     count: (_p, what) => wait(() => ({ changed: 0, count: pick(what).length })),
     bulk: (_p, what) =>

@@ -434,6 +434,9 @@ func (t *tx) rerun(old *run, from int, wait int64) (string, error) {
 	if err != nil || chosen == nil {
 		return id, err
 	}
+	if r, err := t.run(id); err != nil || r.over() { // its limit did not let it in
+		return id, err
+	}
 	// What failed or ran out of time after the function had asked for the step begins again: the new run could end with that
 	// before it comes to the step. So does what the function asked for once it had seen something that is left out.
 	const left = `seq > ?3 AND (pos >= ?4 OR state = 'failed' OR kind IN ('sleep', 'wait') AND result IS NULL)`
@@ -619,6 +622,9 @@ func (t *tx) forget(service string) error {
 			t.changed[""] = struct{}{}
 		}
 	}
+	if err := t.toServeAll(service); err != nil { // without a definition there is no limit
+		return err
+	}
 	return t.dropVersions()
 }
 
@@ -651,6 +657,16 @@ func (e *Engine) DropService(project, env, service string) error {
 				// One that cannot be read goes all the same.
 				if err := t.exec(`UPDATE runs SET status = ?, ended = ? WHERE id = ? AND ended IS NULL`, Cancelled, t.now, x.run); err != nil {
 					return err
+				}
+			}
+			for _, table := range []string{"turns", "buckets", "lines"} {
+				if err := t.exec(`DELETE FROM `+table+` WHERE service = ?`, service); err != nil {
+					return err
+				}
+			}
+			for l := range t.lines {
+				if l[0] == service {
+					delete(t.lines, l)
 				}
 			}
 			n, err := t.drop(`service = ?`, service)

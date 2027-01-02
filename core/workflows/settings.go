@@ -66,6 +66,10 @@ var (
 		config.Desc("Steps per run", "A run that asks for more fails. Start other workflows from it for more."))
 	SetMaxSleep = config.NewDuration("workflows.sleep.max", 365*24*time.Hour, scoped, section, config.Range(minute, 3650*day), config.UnitOf("ms"),
 		config.Desc("Longest sleep", "Also the longest time to wait for an event."))
+	SetMaxWaiting = config.NewInt("workflows.limit.max_waiting", 10_000, scoped, section, config.Range(1, 1_000_000),
+		config.Desc("Runs waiting for their turn", "Per workflow with a limit. When so many wait, no new one starts from outside: who asks for it is told to come back later. Runs in progress can still start others."))
+	SetKeysShown = config.NewInt("workflows.limit.keys_shown", 50, inst, section, config.IsAdvanced(), config.Range(1, 1000),
+		config.Desc("Keys shown in a line", "Who waits for whom is listed for this many values, such as customers, those with the most waiting runs first."))
 	SetMaxDepth = config.NewInt("workflows.depth.max", 20, inst, section, config.IsAdvanced(), config.Range(1, 1000),
 		config.Desc("Workflows started by workflows", "How long a chain of runs may get in which each started the next. It ends a workflow that starts itself."))
 	SetOnGone = config.NewEnum("workflows.versions.on_gone", "stop", []string{"stop", "move"}, scoped, section, config.ClientVisible(),

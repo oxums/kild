@@ -9,8 +9,12 @@ export type {
   WorkflowError,
   WorkflowEventIn,
   WorkflowGlance,
+  WorkflowLimit,
+  WorkflowLine,
+  WorkflowLineKey,
   WorkflowOldVersion,
   WorkflowPausedEnv,
+  WorkflowRate,
   WorkflowRun,
   WorkflowRunPage,
   WorkflowRunView,
@@ -23,6 +27,7 @@ export type {
   WorkflowStepView,
   WorkflowsView,
   WorkflowTry,
+  WorkflowTurn,
   WorkflowVersion,
 } from "@/gen/api/types.gen";
 

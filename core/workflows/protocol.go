@@ -188,6 +188,7 @@ type Definition struct {
 	On        []Trigger `json:"on,omitempty"`
 	Retries   *int      `json:"retries,omitempty"`
 	TimeoutMs int64     `json:"timeoutMs,omitempty"`
+	rules               // limit, rate
 }
 
 // Trigger starts a workflow: an event or a schedule.
@@ -409,6 +410,9 @@ func (d *Definition) check(maxTriggers int) error {
 	}
 	if len(d.On) > maxTriggers {
 		return fmt.Errorf("workflow `%s` has %d triggers, and %d is the most (workflows.list.max_triggers)", d.Name, len(d.On), maxTriggers)
+	}
+	if err := d.rules.check(d.Name); err != nil {
+		return err
 	}
 	for _, t := range d.On {
 		switch {

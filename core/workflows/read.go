@@ -23,6 +23,9 @@ type Workflow struct {
 	Old           bool               `json:"old,omitempty" doc:"The version that serves does not have it: it was renamed or removed, or Workflows were turned off. It is listed as long as it has runs that are not over."`
 	Events        []string           `json:"events" nullable:"false" doc:"Events that start it."`
 	Schedules     []WorkflowSchedule `json:"schedules" nullable:"false"`
+	Limit         *WorkflowLimit     `json:"limit,omitempty" doc:"How many of its runs are worked on at once. One that sleeps or waits for something else does not count, unless whenFull is replace or drop."`
+	Rate          *WorkflowRate      `json:"rate,omitempty" doc:"How many of its runs begin in a time."`
+	Queued        int                `json:"queued" doc:"Runs that wait for their turn because of these. They are in counts.waiting too."`
 	Counts        WorkflowCounts     `json:"counts"`
 	Last          []WorkflowGlance   `json:"last" nullable:"false" doc:"Its newest runs, the newest first."`
 }
@@ -114,7 +117,7 @@ type WorkflowRun struct {
 	ServiceID     string     `json:"serviceId"`
 	ServiceName   string     `json:"serviceName"`
 	Workflow      string     `json:"workflow"`
-	Status        Status     `json:"status" enum:"running,waiting,paused,stopped,done,failed,cancelled" doc:"waiting: for a time, an event or another run. stopped: it cannot go on until someone decides, see reason."`
+	Status        Status     `json:"status" enum:"running,waiting,paused,stopped,done,failed,cancelled" doc:"waiting: for a time, an event, another run or its turn. stopped: it cannot go on until someone decides, see reason."`
 	Reason        string     `json:"reason,omitempty" doc:"Why it is stopped, paused or cancelled."`
 	DeploymentID  string     `json:"deploymentId,omitempty" doc:"The version it runs on. Empty until that is asked for the first time."`
 	Key           string     `json:"key,omitempty"`
@@ -125,6 +128,7 @@ type WorkflowRun struct {
 	StepsDone     int        `json:"stepsDone"`
 	Now           string     `json:"now,omitempty" doc:"The step it is at."`
 	NextAt        *time.Time `json:"nextAt,omitempty" doc:"When it goes on by itself."`
+	Queued        bool       `json:"queued,omitempty" doc:"It waits for its turn, because its workflow has a limit."`
 	CreatedAt     time.Time  `json:"createdAt"`
 	StartedAt     *time.Time `json:"startedAt,omitempty"`
 	UpdatedAt     time.Time  `json:"updatedAt"`
@@ -177,6 +181,7 @@ type WorkflowRunDetail struct {
 	Attempt    int             `json:"attempt" doc:"Failed tries in a row of the code between the steps."`
 	Busy       bool            `json:"busy" doc:"The app works on it right now."`
 	Held       string          `json:"held,omitempty" doc:"Why it does not go on although it is due: the app cannot be reached, the environment is paused."`
+	Turn       *WorkflowTurn   `json:"turn,omitempty" doc:"Why it waits for its turn."`
 	Repeats    []string        `json:"repeats" nullable:"false" doc:"Finished steps that Retry runs once more, because the code asked for them after it had seen the failure. Everything else that finished stays done."`
 	TraceID    string          `json:"traceId,omitempty" doc:"Its trace: the run, its steps, their tries, and what the app sends (workflows.traces)."`
 	Timeline   []WorkflowStep  `json:"timeline" nullable:"false"`
@@ -272,11 +277,19 @@ func (u *unit) overview(ctx context.Context, last int, out *Overview) error {
 				return err
 			}
 		}
-		rows, err := q.QueryContext(ctx, `SELECT service, name FROM definitions`)
+		rows, err := q.QueryContext(ctx, `SELECT service, name, limits FROM definitions`)
 		if err := each(rows, err, func() error {
-			err := rows.Scan(&a, &b)
-			add(Workflow{ServiceID: a, Name: b})
-			return err
+			if err := rows.Scan(&a, &b, &c); err != nil {
+				return err
+			}
+			w := Workflow{ServiceID: a, Name: b}
+			if lim, err := readRules(c); err != nil {
+				return err
+			} else if lim != nil {
+				w.Limit, w.Rate = lim.Limit, lim.Rate
+			}
+			add(w)
+			return nil
 		}); err != nil {
 			return err
 		}
@@ -312,6 +325,16 @@ func (u *unit) overview(ctx context.Context, last int, out *Overview) error {
 				*map[Status]*int{Running: &w.Counts.Running, Waiting: &w.Counts.Waiting, Paused: &w.Counts.Paused, Stopped: &w.Counts.Stopped, Failed: &w.Counts.Failed}[Status(c)] = n
 			}
 			return nil
+		}); err != nil {
+			return err
+		}
+		rows, err = q.QueryContext(ctx, `SELECT service, name, count(*) FROM turns WHERE state = 'waits' GROUP BY 1, 2`)
+		if err := each(rows, err, func() error {
+			err := rows.Scan(&a, &b, &n)
+			if w := find(a, b); w != nil {
+				w.Queued = n
+			}
+			return err
 		}); err != nil {
 			return err
 		}
@@ -409,6 +432,7 @@ type Filter struct {
 	Service    string
 	Deployment string // the version they are in
 	Name       string
+	Per        string // the value that its limit or its rate counts it under. Only runs in progress have one
 	Status     []Status
 	Q          string // the beginning of a run's id, or a key
 	Before     string // runs older than this id
@@ -431,6 +455,9 @@ func (f *Filter) where() (string, []any) {
 	}
 	if f.Name != "" {
 		add(`name = ?`, f.Name)
+	}
+	if f.Per != "" { // under what Line counts it: a customer may be named like a plan
+		add(`id IN (SELECT t.run FROM turns t JOIN definitions d ON d.service = t.service AND d.name = t.name WHERE CASE WHEN coalesce(json_extract(nullif(d.limits, ''), '$.limit.per'), '') = '' AND coalesce(json_extract(nullif(d.limits, ''), '$.rate.per'), '') <> '' THEN t.rate ELSE t.key END = ?)`, f.Per)
 	}
 	st := f.Status
 	if fits := map[string][]Status{Cancel: Active, Pause: {Running, Waiting}, Resume: {Paused, Stopped}, Retry: {Failed, Stopped}, Move: Active}[f.Action]; fits != nil {
@@ -465,14 +492,14 @@ func (f *Filter) where() (string, []any) {
 
 const rowCols = `id, service, name, status, reason, deployment, key, cause, parent, origin, steps, seq, created, began, updated, coalesce(ended, 0), error,
   CASE WHEN ended IS NULL THEN (SELECT s.id FROM steps s WHERE s.run = runs.id AND s.state = 'open' ORDER BY pos DESC LIMIT 1) END,
-  (SELECT min(due) FROM todo t WHERE t.run = runs.id)`
+  (SELECT min(due) FROM todo t WHERE t.run = runs.id), EXISTS (SELECT 1 FROM turns t WHERE t.run = runs.id AND t.state = 'waits')`
 
 func scanRow(sc interface{ Scan(...any) error }) (r WorkflowRun, err error) {
 	var created, began, updated, ended int64
 	var e, now sql.NullString
 	var next sql.NullInt64
 	if err := sc.Scan(&r.ID, &r.ServiceID, &r.Workflow, &r.Status, &r.Reason, &r.DeploymentID, &r.Key, &r.Event, &r.ParentID, &r.OriginID, &r.Steps, &r.StepsDone,
-		&created, &began, &updated, &ended, &e, &now, &next); err != nil {
+		&created, &began, &updated, &ended, &e, &now, &next, &r.Queued); err != nil {
 		return r, err
 	}
 	r.CreatedAt, r.StartedAt, r.UpdatedAt, r.EndedAt, r.Now, r.NextAt = at(created), maybe(began), at(updated), maybe(ended), now.String, maybe(next.Int64)
@@ -617,6 +644,11 @@ func (e *Engine) Detail(ctx context.Context, project, env, id string) (*Workflow
 		}
 		if held, err = pausedBy(ctx, q); err != nil {
 			return err
+		}
+		if out.Queued {
+			if out.Turn, err = turnView(ctx, q, r, e.o.Now().UnixMilli()); err != nil {
+				return err
+			}
 		}
 		if out.Repeats = []string{}; r.Status == Failed && out.Error != nil && out.Error.Step != "" {
 			rows, err := q.QueryContext(ctx, `SELECT id FROM steps WHERE run = ?1 AND state = 'done' AND base >= (SELECT max(seq) FROM steps WHERE run = ?1 AND id = ?2 AND state = 'failed') ORDER BY pos`, id, out.Error.Step)

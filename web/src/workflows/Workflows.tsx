@@ -22,6 +22,7 @@ import { MAX_QUERY, oneLine, showsRuns, sum, type FlowSearch, type RunTab } from
 import { appMenu, envMenu } from "./menus";
 import { Notices, OffState } from "./parts";
 import { useOverview, useWorkflowsLive } from "./queries";
+import { LineSheet } from "./Line";
 import { RunList } from "./RunList";
 import { RunSheet } from "./RunSheet";
 
@@ -53,10 +54,11 @@ export function Workflows({ projectId, envs, search, onSearch, resource, resourc
   };
   const { ui, dialogs } = useFlowUi(projectId, envs, {
     keys: true,
-    open: (run) => onSearch({ run }, false),
+    open: (run) => onSearch({ run, line: undefined }, false),
     show: (s) => {
+      if (s.line) return onSearch({ line: s.line, run: undefined }, false);
       setBefore({ env: search.env, service: search.service });
-      onSearch({ view: "runs", status: undefined, q: undefined, deployment: undefined, workflow: undefined, ...s, ...(!page && { env: search.env, service: search.service }) }, false);
+      onSearch({ view: "runs", status: undefined, q: undefined, deployment: undefined, per: undefined, workflow: undefined, line: undefined, run: undefined, ...s, ...(!page && { env: search.env, service: search.service }) }, false);
     },
     start: search.start,
     started: () => onSearch({ start: undefined }, true),
@@ -65,12 +67,13 @@ export function Workflows({ projectId, envs, search, onSearch, resource, resourc
   const flows = here(v?.workflows);
   const apps = here(v?.apps);
   const list = showsRuns(search);
-  const counts = v && sum(search.workflow ? flows.filter((w) => w.name === search.workflow) : flows);
+  // They are not counted by version or by customer.
+  const counts = v && !search.per && !search.deployment ? sum(search.workflow ? flows.filter((w) => w.name === search.workflow) : flows) : undefined;
   const envIds = search.env ? [search.env] : [...new Set((v?.workflows ?? []).map((w) => w.environmentId))];
   // Nothing at all: one screen says what this is, without filters over nothing.
   const bare = !!v && !v.workflows.length && !v.versions.length && !v.hasRuns && !list;
 
-  const go = (view: "flows" | "runs") => onSearch(view === "runs" ? { view } : { view: undefined, workflow: undefined, deployment: undefined, status: undefined, q: undefined, ...(page && before) }, false);
+  const go = (view: "flows" | "runs") => onSearch(view === "runs" ? { view } : { view: undefined, workflow: undefined, deployment: undefined, per: undefined, status: undefined, q: undefined, ...(page && before) }, false);
   const scope = (
     // Two in a row on a phone.
     <span className="contents @max-lg:[&>*]:w-[calc(50%-4px)]">
@@ -104,7 +107,7 @@ export function Workflows({ projectId, envs, search, onSearch, resource, resourc
           search={search}
           page={page}
           envs={envIds}
-          onClear={() => onSearch({ view: "runs", workflow: undefined, deployment: undefined, status: undefined, q: undefined, ...(page && { env: undefined, service: undefined }) }, true)}
+          onClear={() => onSearch({ view: "runs", workflow: undefined, deployment: undefined, per: undefined, status: undefined, q: undefined, ...(page && { env: undefined, service: undefined }) }, true)}
           filters={
             <>
               {view}
@@ -116,7 +119,7 @@ export function Workflows({ projectId, envs, search, onSearch, resource, resourc
                 onChange={(s) => onSearch({ view: "runs", status: s === "all" ? undefined : s }, true)}
                 items={[
                   { value: "all", label: "All" },
-                  { value: "active", label: count("Active", counts && counts.running + counts.waiting), title: "Running, or waiting for a time, an event or another run" },
+                  { value: "active", label: count("Active", counts && counts.running + counts.waiting), title: "Running, or waiting for a time, an event, another run or its turn" },
                   { value: "hold", label: count("On hold", counts && counts.paused + counts.stopped), title: "Paused or stopped: they wait for somebody" },
                   { value: "failed", label: count("Failed", counts?.failed) },
                   { value: "done", label: "Done" },
@@ -128,7 +131,7 @@ export function Workflows({ projectId, envs, search, onSearch, resource, resourc
                 aria-label="Workflow"
                 className="w-40 @max-lg:w-auto @max-lg:flex-1"
                 value={search.workflow ?? "all"}
-                onChange={(w) => onSearch({ view: "runs", workflow: w === "all" ? undefined : w }, true)}
+                onChange={(w) => onSearch({ view: "runs", per: undefined, workflow: w === "all" ? undefined : w }, true)}
                 items={[{ value: "all", label: "All workflows" }, ...[...new Set([...flows.map((w) => w.name), ...(search.workflow ? [search.workflow] : [])])].sort().map((w) => ({ value: w, label: oneLine(w, 60) }))]}
               />
             </>
@@ -175,13 +178,20 @@ export function Workflows({ projectId, envs, search, onSearch, resource, resourc
           )}
         </>
       )}
-      {search.deployment && list && (
-        <div className="flex h-6 shrink-0 items-center gap-1 text-xs text-fg-muted">
-          Only runs of one version
-          <IconButton label="Show every version" icon={X} size="icon-sm" className="size-6" onClick={() => onSearch({ view: "runs", deployment: undefined }, true)} />
+      {(search.deployment || search.per) && list && (
+        <div className="flex h-6 min-w-0 shrink-0 items-center gap-1 text-xs text-fg-muted">
+          {search.per ? (
+            <span className="min-w-0 truncate">
+              Only runs of <span className="font-mono text-fg">{oneLine(search.per, 80)}</span>
+            </span>
+          ) : (
+            "Only runs of one version"
+          )}
+          <IconButton label={search.per ? "Show the runs of all" : "Show every version"} icon={X} size="icon-sm" className="size-6" onClick={() => onSearch({ view: "runs", deployment: undefined, per: undefined }, true)} />
         </div>
       )}
       {v && <Notices v={v} env={search.env} service={search.service} ui={ui} off={!v.enabled && !bare} stale={q.isError && <>This may be old: the last read failed. {errText(q.error)}</>} />}
+      <LineSheet ui={ui} id={search.run ? undefined : search.line} onClose={() => onSearch({ line: undefined }, true)} />
       <RunSheet ui={ui} id={search.run} onClose={() => onSearch({ run: undefined }, true)} />
       {dialogs}
     </div>

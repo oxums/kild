@@ -1,15 +1,15 @@
 {
   "about": "Which workflows an app has, and a request for one that it has not. Only an SDK is asked this. The app of this conversation has every workflow of the folder; only its own is compared.",
   "code": [
-    "workflow(\"nightly\", { on: [{ cron: \"0 3 * * *\", timezone: \"Europe/Berlin\" }, { event: \"clean.up\" }], retries: 1, timeout: \"10m\" }, async () => \"clean\");"
+    "workflow(\"nightly\", { on: [{ cron: \"0 3 * * *\", timezone: \"Europe/Berlin\" }, { event: \"clean.up\" }], retries: 1, timeout: \"10m\", limit: { atOnce: 2, total: 20, per: \"event.data.customer\" }, rate: { starts: 100, every: \"1h\", per: \"event.data.plan\", whenFull: \"drop\" } }, async () => \"clean\");"
   ],
-  "definition": {"name": "nightly", "on": [{"cron": "0 3 * * *", "timezone": "Europe/Berlin"}, {"event": "clean.up"}], "retries": 1, "timeoutMs": 600000},
+  "definition": {"name": "nightly", "on": [{"cron": "0 3 * * *", "timezone": "Europe/Berlin"}, {"event": "clean.up"}], "retries": 1, "timeoutMs": 600000, "limit": {"atOnce": 2, "total": 20, "per": "event.data.customer"}, "rate": {"starts": 100, "everyMs": 3600000, "per": "event.data.plan", "whenFull": "drop"}},
   "event": {"name": "start", "data": null},
   "kild": false,
   "turns": [
     {
       "ask": {"type": "describe"},
-      "answer": {"status": 200, "workflows": [{"name": "nightly", "on": [{"cron": "0 3 * * *", "timezone": "Europe/Berlin"}, {"event": "clean.up"}], "retries": 1, "timeoutMs": 600000}]}
+      "answer": {"status": 200, "workflows": [{"name": "nightly", "on": [{"cron": "0 3 * * *", "timezone": "Europe/Berlin"}, {"event": "clean.up"}], "retries": 1, "timeoutMs": 600000, "limit": {"atOnce": 2, "total": 20, "per": "event.data.customer"}, "rate": {"starts": 100, "everyMs": 3600000, "per": "event.data.plan", "whenFull": "drop"}}]}
     },
     {
       "ask": {"workflow": "weekly", "steps": []},

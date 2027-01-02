@@ -99,6 +99,31 @@ export type Trigger = { event: string } | { cron: string; timezone?: string };
 export interface WorkflowOptions extends RunOptions {
   /** What starts it, besides `start` and the Run button. */
   on?: Trigger | Trigger[];
+  /** How many of its runs are worked on at once. A run that sleeps or waits for something else does not count. */
+  limit?: Limit;
+  /** How many of its runs begin in a time. */
+  rate?: Rate;
+}
+
+/** Counted for each value of something in the event, like "event.data.customer". Without it: all runs together. */
+type Per = "event.name" | "event.match" | "event.data" | `event.data.${string}`;
+
+export interface Limit {
+  /** Runs at once, for each value of `per`. */
+  atOnce?: number;
+  /** Runs at once over all values of `per`, which take turns. */
+  total?: number;
+  per?: Per;
+  /** wait: for its turn. replace: the oldest run is cancelled for the new one. drop: the new one is cancelled. The last two count a run until it is over. */
+  whenFull?: "wait" | "replace" | "drop";
+}
+
+export interface Rate {
+  starts: number;
+  /** In this time: "1m", "1h". */
+  every: Duration;
+  per?: Per;
+  whenFull?: "wait" | "drop";
 }
 
 export interface Workflow<T = any> {
@@ -118,7 +143,27 @@ export function workflow<T>(name: string, a: WorkflowOptions | Workflow<T>["fn"]
     const { event, cron, timezone = "" } = on as any;
     if (typeof timezone !== "string" || !(typeof event === "string" ? cron === undefined : event === undefined && typeof cron === "string")) throw new TypeError(`The workflow "${name}" has a trigger that is neither { event: "…" } nor { cron: "…", timezone: "…" }`);
   }
+  checkLimits(name, options);
   return flow;
+}
+
+/** Kild checks them too. Here a mistake shows when the app starts. */
+function checkLimits(name: string, { limit: most, rate }: WorkflowOptions) {
+  const no = (why: string) => { throw new TypeError(`The workflow "${name}" ${why}`); };
+  const whole = (n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) <= 1e6;
+  for (const per of [most?.per, rate?.per]) {
+    if (per !== undefined && !/^event\.(name|match|data(\.[\p{L}\p{N}_$-]{1,100}){0,10})$/u.test(per)) no(`counts per ${show(per)}. Write where the value is in the event, like "event.data.customer"`);
+  }
+  if (most) {
+    if ([most.atOnce, most.total].some((n) => n !== undefined && !whole(n)) || (most.atOnce === undefined && most.total === undefined)) no("has a limit without a number: { atOnce: 10 } or { total: 50 }, from 1 to 1000000");
+    if (![undefined, "wait", "replace", "drop"].includes(most.whenFull)) no(`has a limit with whenFull: ${show(most.whenFull)}, and it can be "wait", "replace" or "drop"`);
+    if (most.total !== undefined && most.whenFull !== undefined && most.whenFull !== "wait") no('has a limit with a total, which only goes with whenFull: "wait"');
+  }
+  if (rate) {
+    if (!whole(rate.starts)) no('has a rate without a number: { starts: 100, every: "1h" }, from 1 to 1000000');
+    if (ms(rate.every) < 1000 || ms(rate.every) > 30 * 864e5) no(`has a rate for ${show(rate.every)}, and it can be from "1s" to "30d"`);
+    if (![undefined, "wait", "drop"].includes(rate.whenFull)) no(`has a rate with whenFull: ${show(rate.whenFull)}, and it can be "wait" or "drop"`);
+  }
 }
 
 // ---- errors ----
@@ -733,7 +778,12 @@ async function first(answer: Promise<Written>, time: number): Promise<Written | 
 
 function describe(w: Workflow) {
   const on = w.options.on === undefined ? [] : Array.isArray(w.options.on) ? w.options.on : [w.options.on];
-  return { name: w.name, on: on.length ? on : undefined, retries: tries(w.options.retries), timeoutMs: limit(w.options.timeout) };
+  const { limit: most, rate } = w.options;
+  return {
+    name: w.name, on: on.length ? on : undefined, retries: tries(w.options.retries), timeoutMs: limit(w.options.timeout),
+    limit: most && { atOnce: most.atOnce, total: most.total, per: most.per, whenFull: most.whenFull },
+    rate: rate && { starts: rate.starts, everyMs: ms(rate.every), per: rate.per, whenFull: rate.whenFull },
+  };
 }
 
 async function nodeBody(req: NodeRequest): Promise<Uint8Array> {

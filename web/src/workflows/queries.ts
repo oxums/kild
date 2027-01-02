@@ -15,6 +15,7 @@ export const wk = {
   overview: (projectId: string) => ["workflows", projectId, "overview"] as const,
   lists: (projectId: string) => ["workflows", projectId, "runs"] as const,
   list: (projectId: string, q: RunQuery) => ["workflows", projectId, "runs", q] as const,
+  line: (projectId: string, service: string, workflow: string) => ["workflows", projectId, "line", service, workflow] as const,
   one: (projectId: string, run: string) => ["workflows", projectId, "one", run] as const,
   step: (projectId: string, run: string, position: number) => ["workflows", projectId, "step", run, position] as const,
 };
@@ -36,6 +37,9 @@ export const useRuns = (projectId: string, q: RunQuery, enabled: boolean) =>
   });
 export const useRun = (projectId: string, run: string | undefined, enabled: boolean) =>
   useQuery({ queryKey: wk.one(projectId, run ?? ""), queryFn: () => workflowsApi.run(projectId, run!), enabled, retry: false, ...live });
+/** Who waits for whom in a workflow with limits. */
+export const useLine = (projectId: string, service: string, workflow: string, enabled: boolean) =>
+  useQuery({ queryKey: wk.line(projectId, service, workflow), queryFn: () => workflowsApi.line(service, workflow), enabled, retry: false, ...live });
 /** A whole result, for one that was too large to come along. */
 export const useStep = (projectId: string, run: string, position: number, enabled: boolean) =>
   useQuery({ queryKey: wk.step(projectId, run, position), queryFn: () => workflowsApi.step(projectId, run, position), enabled, retry: false, ...live });
@@ -84,7 +88,7 @@ function listsSoon(projectId: string) {
     projectId,
     setTimeout(() => {
       soon.delete(projectId);
-      for (const queryKey of [wk.overview(projectId), wk.lists(projectId)]) queryClient.getQueryCache().findAll({ queryKey }).forEach((q) => readOn(q, () => listsSoon(projectId)));
+      for (const queryKey of [wk.overview(projectId), wk.lists(projectId), ["workflows", projectId, "line"]]) queryClient.getQueryCache().findAll({ queryKey }).forEach((q) => readOn(q, () => listsSoon(projectId)));
     }, getSetting("ui.workflows.refresh_interval")),
   );
 }

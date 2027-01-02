@@ -351,6 +351,7 @@ type unit struct {
 	back                                 bool      // it was seen how the clock was set back
 	doubt                                time.Time // since when it waits for the clock to become right
 	sweepAt, sleepsAt, timesAt, noticeAt time.Time
+	linesAt                              time.Time
 
 	mu        sync.Mutex
 	gone      bool
@@ -379,7 +380,7 @@ type limits struct {
 	eventKeep, retention, versionAge                             time.Duration
 	onGone                                                       string
 	keepWaiting, traces, counts                                  bool
-	sample, traceSteps, countSteps                               int
+	sample, traceSteps, countSteps, maxWaiting                   int
 }
 
 func (u *unit) limits() *limits {
@@ -393,7 +394,7 @@ func (u *unit) limits() *limits {
 	l = &limits{concurrency: SetConcurrency.Get(cfg, c), retries: SetRetries.Get(cfg, c), maxResult: SetMaxResult.Get(cfg, c), maxState: SetMaxState.Get(cfg, c), maxSteps: SetMaxSteps.Get(cfg, c),
 		timeout: SetTimeout.Get(cfg, c), maxTimeout: SetMaxTimeout.Get(cfg, c), backoff: SetBackoff.Get(cfg, c), backoffMax: SetBackoffMax.Get(cfg, c), patience: SetPatience.Get(cfg, c),
 		maxSleep: SetMaxSleep.Get(cfg, c), eventKeep: SetEventKeep.Get(cfg, c), retention: SetRetention.Get(cfg, c), traces: SetTraces.Get(cfg, c), sample: SetTraceSample.Get(cfg, c), traceSteps: SetTraceSteps.Get(cfg, c), counts: SetCounts.Get(cfg, c), countSteps: SetCountSteps.Get(cfg, c),
-		onGone: SetOnGone.Get(cfg, c), versionAge: SetVersionAge.Get(cfg, c), keepWaiting: SetKeepWaiting.Get(cfg, c)}
+		onGone: SetOnGone.Get(cfg, c), versionAge: SetVersionAge.Get(cfg, c), keepWaiting: SetKeepWaiting.Get(cfg, c), maxWaiting: SetMaxWaiting.Get(cfg, c)}
 	u.mu.Lock()
 	if u.changes == n { // else they may be the ones from before the change
 		u.lim = l
@@ -512,7 +513,10 @@ func (u *unit) once(tight bool, fn func(t *tx) error) error {
 			}
 		}()
 		t = &tx{Tx: x, ctx: ctx, u: u, now: u.e.o.Now().UnixMilli(), changed: map[string]struct{}{}, tight: tight}
-		return fn(t)
+		if err := fn(t); err != nil {
+			return err
+		}
+		return t.serveAll() // places that were given back are taken in the same moment
 	})
 	if err == nil && len(t.changed) > 0 {
 		u.meter.changed()

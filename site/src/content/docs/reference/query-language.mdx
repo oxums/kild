@@ -508,10 +508,11 @@ They take a `{filter}`, `by`, `over` and `offset` without the word `rollup`. Sta
 | `running_steps` | Steps an app is working on right now: code, not sleeps and waits. One run can have several |
 | `sleeping_workflows` | Runs that sleep and do nothing else |
 | `waiting_workflows` | Runs that wait: for an event, for another run, for their turn, for their next try, or for an app that cannot be reached |
+| `queued_workflows` | Of those that wait: for their turn, because their workflow has a [limit](/guides/workflows/#limits) |
 | `paused_workflows` | Runs that somebody paused, and every run of an environment that is paused |
 | `stopped_workflows` | Runs that cannot go on until somebody decides, because their code has changed for example |
 
-Each run is in one of them. They group and filter by `workflow`, `service` and `environment`, and `running_steps` by `step` too. Not by `deployment`.
+Each run is in one of them, and a queued one in `waiting_workflows` too. They group and filter by `workflow`, `service` and `environment`, and `running_steps` by `step` too. Not by `deployment`.
 
 **One point is the most there were at the same moment** since the point before. So it is a whole number, and a step that took a tenth of a second between two points is still seen. That number is the one to watch against a limit such as [`workflows.service.concurrency`](/reference/settings/workflows/#workflowsserviceconcurrency).
 

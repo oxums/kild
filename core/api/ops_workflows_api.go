@@ -173,6 +173,9 @@ func (m workflowMask) detail(d *workflows.WorkflowRunDetail) {
 	m.run(&d.WorkflowRun)
 	m.json(&d.Input, &d.Result)
 	m.text(&d.Held)
+	if d.Turn != nil {
+		m.text(&d.Turn.Key)
+	}
 	for i := range d.Repeats {
 		m.text(&d.Repeats[i])
 	}
@@ -272,6 +275,7 @@ type workflowRunsIn struct {
 	Service     string   `query:"service" doc:"Service id."`
 	Deployment  string   `query:"deployment" doc:"Deployment id: only runs in this version of the app."`
 	Workflow    string   `query:"workflow" doc:"Name of a workflow."`
+	Per         string   `query:"per" maxLength:"300" doc:"Only runs in progress that a limit counts under this value, such as one customer: key of get-workflow-line."`
 	Status      []string `query:"status" enum:"running,waiting,paused,stopped,done,failed,cancelled" doc:"Only these (repeat or comma-separate)."`
 	Search      string   `query:"q" maxLength:"200" doc:"The beginning of a run's id, its end (4 characters or more), or a whole key."`
 	Before      string   `query:"before" doc:"The next value of the previous page."`
@@ -295,6 +299,11 @@ type workflowActIn struct {
 	Step int    `query:"step" minimum:"0" doc:"rerun: the position of the step from which it is done again. 0: from the start."`
 }
 
+type workflowLineIn struct {
+	ID       string `path:"id" doc:"Service id."`
+	Workflow string `path:"workflow" doc:"Name of the workflow."`
+}
+
 type workflowBulkIn struct {
 	ID   string `path:"id" doc:"Project id."`
 	Body struct {
@@ -304,6 +313,7 @@ type workflowBulkIn struct {
 		Service     string             `json:"service,omitempty"`
 		Deployment  string             `json:"deployment,omitempty" doc:"Only runs in this version of the app: with move, they go on in the current one, and this one is needed no more."`
 		Workflow    string             `json:"workflow,omitempty"`
+		Per         string             `json:"per,omitempty" doc:"Only those that a limit counts under this value, such as one customer."`
 		Status      []workflows.Status `json:"status,omitempty"`
 		Search      string             `json:"q,omitempty"`
 		DryRun      bool               `json:"dryRun,omitempty" doc:"Only count them."`
@@ -391,7 +401,7 @@ func (s *Server) registerWorkflowsAPI() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			f := workflows.Filter{Envs: c.ids(), Service: in.Service, Deployment: in.Deployment, Name: in.Workflow, Q: in.Search, Before: in.Before}
+			f := workflows.Filter{Envs: c.ids(), Service: in.Service, Deployment: in.Deployment, Name: in.Workflow, Per: in.Per, Q: in.Search, Before: in.Before}
 			if in.Environment != "" {
 				if c.envs[in.Environment] == nil {
 					return nil, s.fail(fmt.Errorf("environment %s: %w", in.Environment, store.ErrNotFound))
@@ -510,7 +520,7 @@ func (s *Server) registerWorkflowsAPI() {
 				return nil, s.fail(err)
 			}
 			b := in.Body
-			f := workflows.Filter{Envs: []string{}, IDs: b.IDs, Service: b.Service, Deployment: b.Deployment, Name: b.Workflow, Status: b.Status, Q: b.Search, Action: b.Action, Limit: workflows.SetBulkMax.Get(s.cfg, config.Instance)}
+			f := workflows.Filter{Envs: []string{}, IDs: b.IDs, Service: b.Service, Deployment: b.Deployment, Name: b.Workflow, Per: b.Per, Status: b.Status, Q: b.Search, Action: b.Action, Limit: workflows.SetBulkMax.Get(s.cfg, config.Instance)}
 			for _, id := range c.ids() {
 				if (b.Environment == "" || b.Environment == id) && c.may(authz.Deploy, id) {
 					f.Envs = append(f.Envs, id)
@@ -535,7 +545,7 @@ func (s *Server) registerWorkflowsAPI() {
 				}
 			}
 			s.auditWorkflows(ctx, c.pr, audit.Entry{Action: "workflow.runs_" + b.Action, TargetKind: "workflow_run", TargetName: fmt.Sprintf("%d runs", out.Changed),
-				Meta: map[string]any{"environment": b.Environment, "service": b.Service, "deployment": b.Deployment, "workflow": b.Workflow, "status": b.Status, "ids": b.IDs}})
+				Meta: map[string]any{"environment": b.Environment, "service": b.Service, "deployment": b.Deployment, "workflow": b.Workflow, "per": b.Per, "status": b.Status, "ids": b.IDs}})
 			if err != nil {
 				err = s.failWorkflows(err)
 				if p := (*Problem)(nil); errors.As(err, &p) {
@@ -658,6 +668,29 @@ func (s *Server) registerWorkflowsAPI() {
 				return nil, s.fail(err)
 			}
 			return &struct{ Body workflows.Overview }{o}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "get-workflow-line", Method: http.MethodGet, Path: "/v1/services/{id}/workflows/{workflow}/waiting", Tags: tags,
+		Summary:     "Who waits for whom in a workflow with a limit",
+		Description: "How many runs have a place and how many wait for their turn, by the value the limit counts apart, such as customers. A run without a limit never waits for a turn."},
+		func(ctx context.Context, in *workflowLineIn) (*struct{ Body *workflows.WorkflowLine }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, pr, _, _, err := s.resource(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			l, err := eng.Line(ctx, pr.ID, e.ID, in.ID, in.Workflow)
+			if err != nil {
+				return nil, s.failWorkflows(err)
+			}
+			m := workflowMask{s.redactorOf(e.ID)}
+			for i := range l.Keys {
+				m.text(&l.Keys[i].Key)
+			}
+			return &struct{ Body *workflows.WorkflowLine }{l}, nil
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "rotate-workflow-token", Method: http.MethodPost, Path: "/v1/services/{id}/workflows/rotate-token", Tags: tags,

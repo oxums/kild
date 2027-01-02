@@ -35,6 +35,7 @@ export const READY: Record<string, "updown" | "counter" | "histogram"> = {
   running_steps: "updown",
   sleeping_workflows: "updown",
   waiting_workflows: "updown",
+  queued_workflows: "updown",
   paused_workflows: "updown",
   stopped_workflows: "updown",
   runs: "counter",

@@ -37,6 +37,7 @@ const (
 	ReadSteps    = "steps" // the same for steps
 	ReadSleeping = "sleeping"
 	ReadWaiting  = "waiting" // for an event, another run, their turn, their next try or their app
+	ReadQueued   = "queued"  // of those that wait: for their turn, because their workflow has a limit
 	ReadPaused   = "paused"  // by a person, or with their environment
 	ReadStopped  = "stopped" // until a person decides
 )
@@ -409,8 +410,23 @@ func (u *unit) count(ctx context.Context) ([]Reading, error) {
 			err := rows.Scan(&service, &name, &status, &asleep, &n)
 			add(what(status, asleep), service, name, n)
 			return err
-		}); err != nil || len(busy) == 0 {
+		}); err != nil {
 			return err
+		}
+		if !held {
+			rows, err = q.QueryContext(ctx, `SELECT service, name, count(*) FROM turns WHERE state = 'waits' GROUP BY 1, 2`)
+			if err := each(rows, err, func() error {
+				var service, name string
+				var n int
+				err := rows.Scan(&service, &name, &n)
+				add(ReadQueued, service, name, n)
+				return err
+			}); err != nil {
+				return err
+			}
+		}
+		if len(busy) == 0 {
+			return nil
 		}
 		ids := make([]string, 0, len(busy))
 		for id := range busy {

@@ -38,7 +38,7 @@ export interface Waterfall {
 /** What a step of a workflow is: run is code, the others are what Kild does for it. */
 export const stepKind = (s: Span) => s.attributes?.["kild.workflow.step.kind"];
 /** Time that passes in a run without any work. */
-export const isPause = (s: Span) => ["sleep", "wait", "call"].includes(stepKind(s) ?? "");
+export const isPause = (s: Span) => ["sleep", "wait", "call", "turn"].includes(stepKind(s) ?? "");
 
 /** run: how to draw the trace of a workflow's run: what goes on in it lasts until nowUs, and a pause takes at most idle (0 to 1) of the width. */
 export function buildWaterfall(all: Span[], run?: { nowUs: number; idle: number }): Waterfall {

@@ -88,6 +88,17 @@ Lengths of time are milliseconds or `"500ms"`, `"30s"`, `"5m"`, `"2h"`, `"1d"`, 
 
 What starts a workflow, besides `start` and the Run button, is its `on`: `{ event: "user.created" }`, `{ cron: "0 3 * * *", timezone: "Europe/Berlin" }`, or a list of them.
 
+`limit` is how many runs are worked on at once, and `rate` how many begin in a time, each for all runs or `per` value of something in the event:
+
+```ts
+workflow("sync-customer", {
+  limit: { atOnce: 2, total: 50, per: "event.data.customer" },           // whenFull: "wait", "replace" or "drop"
+  rate: { starts: 100, every: "1h", per: "event.data.customer" },        // whenFull: "wait" or "drop"
+}, async ({ event, step }) => { /* … */ });
+```
+
+Runs wait for their turn, and the values take turns, so a customer with 5,000 events does not keep the others waiting. A run that sleeps or waits has no place. The [guide](../../site/src/content/docs/guides/workflows.mdx#limits) has the rest.
+
 An event starts the workflows that Kild knows when it is sent. A new workflow is known a few seconds after its deployment is live. `match` narrows an event to the runs that wait for it with the same `match`. It is text or a number, and so is `key`.
 
 An event that came since the run began counts too, however long before `waitForEvent` that was. Each one counts once for a run, also when it is sent again with the same name and `id`. When an earlier event must not count, as with a second approval, wait for another `match`. Kild keeps such events for up to `workflows.retention` (30 days), for a shorter time when its file is full, and not for a run that has failed.

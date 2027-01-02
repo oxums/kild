@@ -202,7 +202,7 @@ export function RunList({ ui, search, page, filters, envs, onClear }: Props) {
     return () => io.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  const filtered = !!(search.q || search.deployment || search.workflow || search.status || (page && (search.env || search.service)));
+  const filtered = !!(search.q || search.deployment || search.per || search.workflow || search.status || (page && (search.env || search.service)));
   const noAll = envs.length && envs.every((e) => ui.no(e)) ? ui.no(envs[0]!) : false;
   const bulk = [
     ["Retry", RotateCcw, "retry", "r"],

@@ -1,7 +1,7 @@
 // The pure parts of the workflows page: its address, what a run and a step say,
 // and the time axis of a run.
 import { duration } from "@/lib/format";
-import type { BulkAction, RunAction, RunStatus, Workflow, WorkflowCounts, WorkflowError, WorkflowRun, WorkflowRunView, WorkflowStep } from "./types";
+import type { BulkAction, RunAction, RunStatus, Workflow, WorkflowCounts, WorkflowError, WorkflowLimit, WorkflowRate, WorkflowRun, WorkflowRunView, WorkflowStep } from "./types";
 import type { RunQuery } from "./api";
 
 // ---------------------------------------------------------------- address
@@ -16,10 +16,14 @@ export interface FlowSearch {
   service?: string;
   workflow?: string;
   deployment?: string;
+  /** Only runs that the limits count under this value. */
+  per?: string;
   status?: RunTab;
   q?: string;
   /** The opened run. */
   run?: string;
+  /** Who waits for whom: service/workflow. */
+  line?: string;
   /** Asks what to start. */
   start?: true;
 }
@@ -35,14 +39,16 @@ export const parseSearch = (s: Record<string, unknown>): FlowSearch => ({
   service: str(s.service),
   workflow: str(s.workflow),
   deployment: str(s.deployment),
+  per: str(s.per),
   status: typeof s.status === "string" && Object.hasOwn(TAB_STATUS, s.status) ? (s.status as RunTab) : undefined,
   q: str(s.q)?.slice(0, MAX_QUERY),
   run: str(s.run),
+  line: str(s.line),
   start: s.start === true || s.start === "true" ? true : undefined,
 });
 
-export const showsRuns = (s: FlowSearch) => s.view === "runs" || !!(s.workflow || s.deployment || s.status || s.q);
-export const queryOf = (s: FlowSearch): RunQuery => ({ environment: s.env, service: s.service, deployment: s.deployment, workflow: s.workflow, status: s.status && TAB_STATUS[s.status], q: s.q });
+export const showsRuns = (s: FlowSearch) => s.view === "runs" || !!(s.workflow || s.deployment || s.per || s.status || s.q);
+export const queryOf = (s: FlowSearch): RunQuery => ({ environment: s.env, service: s.service, deployment: s.deployment, workflow: s.workflow, per: s.per, status: s.status && TAB_STATUS[s.status], q: s.q });
 
 // ---------------------------------------------------------------- words
 
@@ -91,6 +97,7 @@ export function says(r: WorkflowRun, now: number): string {
     case "stopped":
       return oneLine(r.reason || "Stopped", 300);
     case "waiting":
+      if (r.queued) return "Waits for its turn";
       return due > 0 ? `Goes on in ${left(due)}` : "Waits";
     case "running":
       return due > 0 ? `Next try in ${left(due)}` : r.now ? "" : "Starts"; // the spinner and the step say the rest
@@ -105,6 +112,24 @@ export function startedBy(r: WorkflowRun): string {
   if (r.event === "schedule") return "by its schedule";
   return r.event === "start" ? "by a request" : `by the event ${oneLine(r.event, 60)}`;
 }
+
+/** What the value of a limit is, in a word: customer for event.data.customer. */
+export const perWord = (per: string | undefined) => (!per ? "" : per === "event.name" ? "event" : oneLine(per.slice(per.lastIndexOf(".") + 1), 30));
+/** How the server names runs whose event does not have the value. */
+export const NO_KEY = "(none)";
+const perText = (per: string | undefined) => (per ? ` per ${perWord(per)}` : "");
+const UNITS = [[DAY, "day", "a"], [3_600_000, "hour", "an"], [60_000, "minute", "a"], [1000, "second", "a"]] as const;
+export const everyText = (ms: number) => {
+  const [n, unit, a] = UNITS.find(([one]) => ms % one === 0) ?? [1, "ms", ""];
+  return ms === n ? `${a} ${unit}` : `every ${nf.format(ms / n)} ${unit}${n === 1 ? "" : "s"}`;
+};
+export const num = (n: number) => nf.format(n);
+/** 10 at once per customer. */
+export const limitText = (l: WorkflowLimit) => (l.atOnce ? `${num(l.atOnce)} at once${perText(l.per)}${l.total ? `, ${num(l.total)} in all` : ""}` : `${num(l.total ?? 0)} at once in all`);
+/** 100 starts an hour per customer. */
+export const rateText = (r: WorkflowRate) => `${num(r.starts)} ${r.starts === 1 ? "start" : "starts"} ${everyText(r.everyMs)}${perText(r.per)}`;
+/** Runs wait in line, rather than being cancelled at once. */
+export const hasLine = (w: Pick<Workflow, "limit" | "rate">) => [w.limit, w.rate].some((l) => l && (l.whenFull ?? "wait") === "wait");
 
 /** What starts a workflow by itself. */
 export const triggers = (w: Workflow) => [...w.events, ...w.schedules.map((s) => `${s.cron}${s.timezone ? ` ${s.timezone}` : ""}`)];

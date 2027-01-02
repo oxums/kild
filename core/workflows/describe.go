@@ -232,7 +232,7 @@ func (t *tx) define(service, deployment string, a *Answer, problem string) error
 		}
 	}
 	for _, d := range a.Workflows {
-		if err := t.exec(`INSERT INTO definitions (service, name, retries, timeout) VALUES (?, ?, ?, ?)`, service, d.Name, d.Retries, d.TimeoutMs); err != nil {
+		if err := t.exec(`INSERT INTO definitions (service, name, retries, timeout, limits) VALUES (?, ?, ?, ?, ?)`, service, d.Name, d.Retries, d.TimeoutMs, d.text()); err != nil {
 			return err
 		}
 		for _, x := range d.On {
@@ -253,5 +253,5 @@ func (t *tx) define(service, deployment string, a *Answer, problem string) error
 			}
 		}
 	}
-	return nil
+	return t.toServeAll(service) // its limits may be others now
 }

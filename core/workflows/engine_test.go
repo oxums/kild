@@ -2832,11 +2832,20 @@ func TestCostsStaySmall(t *testing.T) {
 // what the runs say, a result that was stored stays as it is, and no run is forgotten.
 func TestPlanMatchesState(t *testing.T) {
 	t.Parallel()
-	for seed := range uint64(6) {
+	for seed := range uint64(10) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			rnd := rand.New(rand.NewPCG(seed, 1))
 			w := newWorld(t, 0, map[string]any{"workflows.versions.on_gone": []string{"stop", "move"}[seed%2], "workflows.step.retries": 1})
+			limits := func() (r rules) { // the last seeds have some, which come, change and go with each version
+				if seed >= 6 && rnd.IntN(4) > 0 {
+					r.Limit = &WorkflowLimit{AtOnce: 1 + rnd.IntN(2)}
+					if rnd.IntN(2) == 0 {
+						r.Rate = &WorkflowRate{Starts: 1 + rnd.IntN(3), EveryMs: 30 * minute}
+					}
+				}
+				return r
+			}
 			var flips, luck atomic.Int64
 			unsure := func() (any, error) {
 				n := flips.Add(1)
@@ -2889,8 +2898,8 @@ func TestPlanMatchesState(t *testing.T) {
 				return c.Run("d", unsure)
 			}
 			kid := func(c *C) (any, error) { c.Sleep("s", time.Hour); return c.Run("x", unsure) }
-			w.flow("w", code)
-			w.flow("kid", kid)
+			w.limited("w", limits(), code)
+			w.limited("kid", limits(), kid)
 			w.up().describe()
 			ids := func() []string {
 				l, _, err := w.e.Matching(context.Background(), prj, Filter{Envs: []string{env}, Limit: 1000})
@@ -2909,7 +2918,7 @@ func TestPlanMatchesState(t *testing.T) {
 					w.clock.add(time.Duration(rnd.IntN(90)) * time.Minute)
 					w.e.Poke()
 				case n == 5 && i%3 == 0:
-					next := map[string]*flow{"w": {fn: code}, "kid": {fn: kid}}
+					next := map[string]*flow{"w": {fn: code, rules: limits()}, "kid": {fn: kid, rules: limits()}}
 					if rnd.IntN(2) == 0 {
 						w.app.set(func() { next = w.app.code[w.app.current[svc]] })
 					}

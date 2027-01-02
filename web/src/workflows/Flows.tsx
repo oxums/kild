@@ -1,7 +1,7 @@
 // The workflows of a project: a card for each, with its last runs as squares,
 // what goes on now and a Run button. Below them the older versions of an app
 // that are kept because runs began in them.
-import { ChartSpline, Play } from "lucide-react";
+import { ChartSpline, ListOrdered, Play } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { Problem } from "@/data/parts";
@@ -15,8 +15,8 @@ import { Button, IconButton } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
-import { oneLine, runs, triggers, type RunTab } from "./logic";
-import { flowMenu, versionMenu, type FlowUi } from "./menus";
+import { hasLine, limitText, num, oneLine, rateText, runs, triggers, type RunTab } from "./logic";
+import { flowMenu, idOf, versionMenu, type FlowUi } from "./menus";
 import * as ops from "./ops";
 import { RunSquares, useClock } from "./parts";
 import type { Workflow, WorkflowOldVersion } from "./types";
@@ -55,7 +55,7 @@ export function Flows({ list, versions, ui, place, pending, error, onRetry, empt
 const grid = "grid shrink-0 grid-cols-1 gap-2 @4xl:grid-cols-2";
 
 const COUNTS: { tab: RunTab; of(c: Workflow["counts"]): number; label: string; tip: string; tone: string }[] = [
-  { tab: "active", of: (c) => c.running + c.waiting, label: "active", tip: "Running, or waiting for a time, an event or another run", tone: "text-fg" },
+  { tab: "active", of: (c) => c.running + c.waiting, label: "active", tip: "Running, or waiting for a time, an event, another run or its turn", tone: "text-fg" },
   { tab: "hold", of: (c) => c.paused + c.stopped, label: "on hold", tip: "Paused or stopped: they wait for somebody", tone: "text-warning" },
   { tab: "failed", of: (c) => c.failed, label: "failed", tip: "Failed runs that are still kept", tone: "text-danger" },
 ];
@@ -66,6 +66,7 @@ function Card({ w, now, ui, place }: { w: Workflow; now: number; ui: FlowUi; pla
   const no = ui.no(w.environmentId) || (w.old && "The running version does not have it");
   const at = { env: w.environmentId, service: w.serviceId, workflow: w.name };
   const on = triggers(w);
+  const limits = [...(w.limit ? [limitText(w.limit)] : []), ...(w.rate ? [rateText(w.rate)] : [])];
   return (
     // The whole card opens its runs; the button with its name is the way for the keyboard.
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
@@ -92,19 +93,34 @@ function Card({ w, now, ui, place }: { w: Workflow; now: number; ui: FlowUi; pla
             </Tip>
           )}
         </div>
-        <p className="h-4 truncate text-2xs leading-4 text-fg-subtle">
+        <p className="flex h-4 min-w-0 gap-2 text-2xs leading-4 whitespace-nowrap text-fg-subtle">
           {place && (
-            <span className="text-fg-muted">
+            <span className="min-w-0 truncate text-fg-muted">
               {w.serviceName}, {ui.envName(w.environmentId)}
             </span>
           )}
           {on.length > 0 && (
-            <span className="font-mono" title={on.join("\n")}>
-              {place ? "  " : ""}
+            <span className={cn("min-w-0 truncate font-mono", limits.length > 0 && "@max-lg:hidden")} title={on.join("\n")}>
               {on.map((t) => oneLine(t, 40)).join(", ")}
             </span>
           )}
-          {!on.length && !place && "Starts with a request"}
+          {!on.length && !place && !limits.length && "Starts with a request"}
+          {limits.length > 0 && (
+            <Tip content={[...limits, hasLine(w) ? "Show who waits for whom" : "Show what runs"].join(". ")}>
+              <button type="button" onClick={(e) => (e.stopPropagation(), ui.show({ line: idOf(w) }))} className="tabular inline-flex min-w-0 shrink-0 items-center gap-1 rounded-xs text-fg-muted outline-none hover:text-accent k-ring @max-lg:shrink">
+                <ListOrdered size={11} aria-hidden className="shrink-0" />
+                <span className={cn("min-w-0 truncate", !!w.queued && "@max-lg:hidden")}>
+                  {limits[0]}
+                  {!!w.queued && ","}
+                </span>
+                {!!w.queued && (
+                  <span className="inline-flex shrink-0 gap-1 text-queued">
+                    <Tick value={num(w.queued)} /> waiting
+                  </span>
+                )}
+              </button>
+            </Tip>
+          )}
         </p>
       </div>
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only keeps a click on the buttons inside from opening the runs */}

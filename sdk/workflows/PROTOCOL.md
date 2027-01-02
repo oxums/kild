@@ -81,7 +81,7 @@ The body is JSON with `status`, the same number as the HTTP status except for [s
 | 422 | The function failed for good. | `error` | The run has failed. |
 | 500 | The function failed, and trying again may help. | `error`, `retryAfterMs`? | Asks again later, `retries` times. |
 
-`describe` is answered with 200 and `sdk` (name and version, like `ts/0.1.0`) and `workflows`: `[{ "name", "on"?, "retries"?, "timeoutMs"? }]`. One of `on` is `{ "event" }` or `{ "cron", "timezone"? }`. The name of a workflow has 1 to 100 letters, digits, dots, dashes and underscores.
+`describe` is answered with 200 and `sdk` (name and version, like `ts/0.1.0`) and `workflows`: `[{ "name", "on"?, "retries"?, "timeoutMs"?, "limit"?, "rate"? }]`. One of `on` is `{ "event" }` or `{ "cron", "timezone"? }`. `limit` is `{ "atOnce"?, "total"?, "per"?, "whenFull"? }` with at least one of the numbers, `rate` is `{ "starts", "everyMs", "per"?, "whenFull"? }`. `per` is a path in the event: `event.name`, `event.match`, `event.data` or `event.data.` and keys with dots between them. `whenFull` is `wait` (the same as none), `drop`, and for a limit also `replace`. Kild does the counting, and an older one ignores both. The name of a workflow has 1 to 100 letters, digits, dots, dashes and underscores.
 
 An `error` is `{ "name"?, "message", "code"?, "stack"?, "step"? }` and nothing else: other fields of an error may hold a request with its passwords. `step` is the step whose failure ended the function, also when the code wrapped its error in another one.
 

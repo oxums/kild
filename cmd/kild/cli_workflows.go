@@ -36,6 +36,7 @@ type apiWorkflowRun struct {
 	NextAt, StartedAt, EndedAt                          *time.Time
 	CreatedAt                                           time.Time
 	Error                                               *apiWorkflowError
+	Queued                                              bool
 }
 
 func (r *apiWorkflowRun) ended() bool { return r.EndedAt != nil }
@@ -54,6 +55,9 @@ func (r *apiWorkflowRun) took() string {
 // state is the run's status with what it is doing.
 func (r *apiWorkflowRun) state() string {
 	out := upperFirst(r.Status)
+	if r.Queued {
+		out += stdout.dot() + "for its turn"
+	}
 	if !r.ended() && r.Now != "" {
 		out += stdout.dot() + "at " + strconv.Quote(oneLine(r.Now, 80))
 	}
@@ -141,9 +145,71 @@ type apiWorkflowRunView struct {
 	apiWorkflowRun
 	Input, Result    json.RawMessage
 	Held             string
+	Turn             *apiWorkflowTurn
 	Repeats          []string
 	Timeline         []apiWorkflowStep
 	Version, Current *apiWorkflowVersion
+}
+
+// apiWorkflowTurn is why a run waits for its turn.
+type apiWorkflowTurn struct {
+	Key, By      string
+	Most, Before int
+	EveryMs      int64
+	Running      []string
+	NextAt       *time.Time
+}
+
+func (t *apiWorkflowTurn) String() string {
+	out := "it is about to get its turn"
+	switch t.By {
+	case "atOnce", "total":
+		out = fmt.Sprintf("%d at once is the limit", t.Most)
+	case "rate":
+		out = fmt.Sprintf("%d every %s is the rate", t.Most, shortFor(time.Duration(t.EveryMs)*time.Millisecond))
+	}
+	if t.Key != "" && t.By != "total" {
+		out += " for " + oneLine(t.Key, 80)
+	}
+	if t.Before > 0 {
+		out += stdout.dot() + plural(t.Before, "run") + " before it"
+	}
+	if t.NextAt != nil {
+		out += stdout.dot() + "the next one begins " + t.NextAt.Local().Format("Mon Jan 2 15:04:05")
+	}
+	if len(t.Running) > 0 {
+		out += stdout.dot() + "now: " + strings.Join(t.Running, ", ")
+	}
+	return out
+}
+
+type apiWorkflowLimit struct {
+	AtOnce, Total, Starts int
+	EveryMs               int64
+	Per, WhenFull         string
+}
+
+// limitText is a limit and a rate in few words: 10 at once per customer, 100 every 1h.
+func limitText(l, r *apiWorkflowLimit) string {
+	var out []string
+	per := func(s string) string {
+		if s == "" {
+			return ""
+		}
+		return " per " + s[strings.LastIndexByte(s, '.')+1:]
+	}
+	if l != nil {
+		if l.AtOnce > 0 {
+			out = append(out, fmt.Sprintf("%d at once%s", l.AtOnce, per(l.Per)))
+		}
+		if l.Total > 0 {
+			out = append(out, fmt.Sprintf("%d in total", l.Total))
+		}
+	}
+	if r != nil {
+		out = append(out, fmt.Sprintf("%d every %s%s", r.Starts, shortFor(time.Duration(r.EveryMs)*time.Millisecond), per(r.Per)))
+	}
+	return strings.Join(out, ", ")
 }
 
 type apiWorkflowVersion struct {
@@ -252,6 +318,9 @@ func (s *scope) showWorkflowRun(r *apiWorkflowRunView) {
 	stdout.step("state", workflowGlyphs[r.Status], r.state())
 	if r.Held != "" {
 		stdout.step("held", gWarn, oneLine(r.Held, 600))
+	}
+	if r.Turn != nil {
+		stdout.step("turn", gInfo, r.Turn.String())
 	}
 	if r.Error != nil {
 		stdout.step("error", gFail, oneLine(r.Error.String(), 1000))
@@ -436,6 +505,8 @@ func listWorkflows(cmd *cobra.Command, _ []string) error {
 			Schedules                        []struct{ Cron, Timezone string }
 			Counts                           struct{ Running, Waiting, Paused, Stopped, Failed int }
 			Last                             []struct{ CreatedAt time.Time }
+			Limit, Rate                      *apiWorkflowLimit
+			Queued                           int
 		}
 		Apps []struct {
 			EnvironmentID, ServiceName, Problem, Unreachable string
@@ -474,6 +545,13 @@ func listWorkflows(cmd *cobra.Command, _ []string) error {
 		}
 	}
 	var rows [][]string
+	head, limited := []string{"WORKFLOW", "SERVICE", "STARTS WITH", "IN PROGRESS", "STOPPED", "FAILED", "LAST RUN"}, false
+	for _, w := range o.Workflows {
+		limited = limited || w.Limit != nil || w.Rate != nil
+	}
+	if limited {
+		head = append(head, "LIMIT")
+	}
 	for _, w := range o.Workflows {
 		if in != "" && in != w.EnvironmentID {
 			continue
@@ -495,10 +573,17 @@ func listWorkflows(cmd *cobra.Command, _ []string) error {
 		}
 		rows = append(rows, []string{w.Name, s.envName(w.EnvironmentID) + "/" + w.ServiceName, oneLine(strings.Join(starts, ", "), 60),
 			strconv.Itoa(w.Counts.Running + w.Counts.Waiting + w.Counts.Paused + w.Counts.Stopped), stopped, strconv.Itoa(w.Counts.Failed), last})
+		if limited {
+			limit := limitText(w.Limit, w.Rate)
+			if w.Queued > 0 {
+				limit += fmt.Sprintf(", %d waiting", w.Queued)
+			}
+			rows[len(rows)-1] = append(rows[len(rows)-1], limit)
+		}
 	}
 	old := slices.DeleteFunc(o.Versions, func(v apiOldVersion) bool { return in != "" && in != v.EnvironmentID })
 	if len(rows) > 0 {
-		table(stdout, []string{"WORKFLOW", "SERVICE", "STARTS WITH", "IN PROGRESS", "STOPPED", "FAILED", "LAST RUN"}, rows)
+		table(stdout, head, rows)
 	} else if len(old) == 0 {
 		stdout.step("none", gInfo, "No workflows here yet. Write one with @kild/workflows, turn on Workflows in the service's settings and deploy it")
 	}
@@ -559,8 +644,8 @@ func (s *scope) workflowRuns(ctx context.Context, project string, q url.Values, 
 
 // workflowFilter are the flags that choose runs.
 type workflowFilter struct {
-	workflow, service, deployment, search string
-	status                                []string
+	workflow, service, deployment, search, per string
+	status                                     []string
 }
 
 func (f *workflowFilter) register(c *cobra.Command) {
@@ -569,11 +654,12 @@ func (f *workflowFilter) register(c *cobra.Command) {
 	c.Flags().StringVar(&f.deployment, "deployment", "", "only runs in this version of the app (dep_…)")
 	c.Flags().StringSliceVar(&f.status, "status", nil, "running, waiting, paused, stopped, done, failed or cancelled (repeatable)")
 	c.Flags().StringVarP(&f.search, "query", "q", "", "the beginning of a run's id, its end (4 characters or more), or a whole key")
+	c.Flags().StringVar(&f.per, "per", "", "only runs in progress that a limit counts under this value, such as one customer")
 	_ = c.RegisterFlagCompletionFunc("service", completeServices)
 }
 
 func (f *workflowFilter) set() bool {
-	return f.workflow != "" || f.service != "" || f.deployment != "" || f.search != "" || len(f.status) > 0
+	return f.workflow != "" || f.service != "" || f.deployment != "" || f.search != "" || f.per != "" || len(f.status) > 0
 }
 
 // read turns the flags into the API's fields, and says where the runs are. The id of a service or a deployment is enough
@@ -582,7 +668,7 @@ func (f *workflowFilter) read(cmd *cobra.Command) (s *scope, p apiProject, q map
 	if s, err = newScope(cmd); err != nil {
 		return
 	}
-	q = map[string]any{"workflow": f.workflow, "deployment": f.deployment, "q": f.search}
+	q = map[string]any{"workflow": f.workflow, "deployment": f.deployment, "q": f.search, "per": f.per}
 	if len(f.status) > 0 {
 		q["status"] = f.status
 	}
@@ -677,6 +763,8 @@ func init() {
 					at = r.Error.String()
 				} else if r.Status == "stopped" {
 					at = r.Reason
+				} else if r.Queued {
+					at = "waits for its turn"
 				}
 				rows[i] = []string{r.ID, r.Workflow, s.envName(r.EnvironmentID) + "/" + r.ServiceName, stdout.glyph(workflowGlyphs[r.Status]) + " " + r.Status,
 					fmt.Sprintf("%d/%d", r.StepsDone, r.Steps), r.took(), ago(r.CreatedAt), oneLine(at, 60)}
@@ -897,7 +985,7 @@ func init() {
 			Example: "  kild workflows " + v.name + " run_01jx\n  kild workflows " + v.name + " --all --workflow signup --env production",
 			RunE: func(cmd *cobra.Command, args []string) error {
 				if all == (len(args) > 0) || f.set() && !all {
-					return &cliError{What: "Which runs?", Why: "Name them, or choose them with --all and the filters --workflow, --service, --deployment, --env, --status and --query.", Fix: "For example:", Cmd: "kild workflows " + v.name + " --all --workflow signup", Code: "usage"}
+					return &cliError{What: "Which runs?", Why: "Name them, or choose them with --all and the filters --workflow, --service, --deployment, --env, --status, --per and --query.", Fix: "For example:", Cmd: "kild workflows " + v.name + " --all --workflow signup", Code: "usage"}
 				}
 				if len(args) > 0 {
 					if _, _, err := workflowArgs(cmd, args...); err != nil {
@@ -1040,6 +1128,65 @@ func init() {
 			stdout.step("ok", gOK, r.Name+" has "+plural(len(names), "workflow")+": "+oneLine(strings.Join(names, ", "), 600))
 			return nil
 		}}
+	waiting := &cobra.Command{Use: "waiting <workflow>", Short: "Who waits for whom in a workflow with a limit",
+		Long:    "Shows how many runs have a place and how many wait for their turn, by the value the limit counts apart, such as customers.",
+		Example: "  kild workflows waiting import --service api\n  kild workflows cancel --all --workflow import --per acme", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := newScope(cmd)
+			if err != nil {
+				return err
+			}
+			_, _, r, err := s.service(flagStr(cmd, "service"))
+			if err != nil {
+				return err
+			}
+			var raw json.RawMessage
+			if err := s.c.do(cmd.Context(), http.MethodGet, "/v1/services/"+url.PathEscape(r.ID)+"/workflows/"+url.PathEscape(args[0])+"/waiting", nil, nil, &raw); err != nil {
+				return err
+			}
+			var o struct {
+				Limit, Rate            *apiWorkflowLimit
+				Running, Waiting, More int
+				Keys                   []struct {
+					Key, By          string
+					Running, Waiting int
+					Since, NextAt    *time.Time
+					Runs             []string
+				}
+			}
+			if done, err := rawOut(raw, &o); done || err != nil {
+				return err
+			}
+			if o.Limit == nil && o.Rate == nil {
+				stdout.step("none", gInfo, args[0]+" has no limit, so none of its runs waits for a turn. Give it one in the code: workflow(\"…\", { limit: { atOnce: 10 } }, …)")
+				return nil
+			}
+			stdout.step("limit", gNone, fmt.Sprintf("%s%s%d running, %d waiting", limitText(o.Limit, o.Rate), stdout.dot(), o.Running, o.Waiting))
+			if len(o.Keys) == 0 {
+				return nil
+			}
+			stdout.blank()
+			rows := make([][]string, len(o.Keys))
+			for i, k := range o.Keys {
+				since := ""
+				if k.Since != nil {
+					since = ago(*k.Since)
+				}
+				by := map[string]string{"atOnce": "its runs at once", "total": "all runs at once", "rate": "the rate"}[k.By]
+				if k.NextAt != nil {
+					by += " until " + k.NextAt.Local().Format("15:04:05")
+				}
+				rows[i] = []string{oneLine(firstNonEmpty(k.Key, "(all)"), 60), strconv.Itoa(k.Running), strconv.Itoa(k.Waiting), since, by, oneLine(strings.Join(k.Runs, ", "), 80)}
+			}
+			table(stdout, []string{"KEY", "RUNNING", "WAITING", "SINCE", "HELD BY", "RUNS"}, rows)
+			if o.More > 0 {
+				stdout.note("", fmt.Sprintf("%d more are not listed (workflows.limit.keys_shown)", o.More))
+			}
+			return nil
+		}}
+	waiting.Flags().StringP("service", "s", "", "the service that has the workflow: name, env/name or id")
+	_ = waiting.RegisterFlagCompletionFunc("service", completeServices)
+
 	var redeploy bool
 	rotate := &cobra.Command{Use: "rotate-token [service]", Short: "Make the token invalid with which a service starts workflows; the next deployment brings a new one", Args: cobra.MaximumNArgs(1), ValidArgsFunction: completeServices,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1071,7 +1218,7 @@ func init() {
 	rotate.Flags().BoolVar(&redeploy, "redeploy", false, "deploy the service again right away")
 
 	envRefFlags(cmd)
-	for _, c := range append(verbs, refresh, rotate) {
+	for _, c := range append(verbs, waiting, refresh, rotate) {
 		cmd.AddCommand(verb(c))
 	}
 	root.AddCommand(cli(clientFlags(cmd)))

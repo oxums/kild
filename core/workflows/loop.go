@@ -87,6 +87,7 @@ type what struct {
 	lanes          []laneRow     // services that have something to do
 	sleeps         sql.NullInt64 // the next end of a sleep, or of the time to wait for something
 	times          sql.NullInt64 // the next time of a schedule
+	lines          sql.NullInt64 // when a rate lets the next run begin
 	old            sql.NullInt64 // when the oldest ended run or event is to be deleted
 	paused, untold bool
 }
@@ -152,7 +153,7 @@ func (u *unit) look(ctx context.Context) (w what, err error) {
 		}
 		var ended, at sql.NullInt64
 		err = q.QueryRowContext(ctx, `SELECT (SELECT min(next) FROM triggers WHERE next IS NOT NULL), EXISTS (SELECT 1 FROM runs WHERE told = 0), EXISTS (SELECT 1 FROM pauses),
-		    (SELECT min(ended) FROM runs WHERE ended IS NOT NULL), (SELECT min(at) FROM events)`).Scan(&w.times, &w.untold, &w.paused, &ended, &at)
+		    (SELECT min(ended) FROM runs WHERE ended IS NOT NULL), (SELECT min(at) FROM events), (SELECT min(at) FROM lines)`).Scan(&w.times, &w.untold, &w.paused, &ended, &at, &w.lines)
 		lim := u.limits()
 		for _, x := range []struct {
 			since sql.NullInt64
@@ -224,6 +225,7 @@ func (u *unit) pass(now time.Time) (next time.Time, refused bool) {
 	if !w.paused {
 		do(w.sleeps, &u.sleepsAt, "sleeps", "going on with what was slept or waited for", u.wakeSleepers)
 		do(w.times, &u.timesAt, "schedules", "starting what is scheduled", u.startScheduled)
+		do(w.lines, &u.linesAt, "limits", "giving runs their turn", u.serveDue)
 	}
 	n := 0
 	swept := do(w.old, &u.sweepAt, "sweep", "deleting old runs", func() (err error) { n, err = u.sweep(); return err })
@@ -247,6 +249,7 @@ func (u *unit) pass(now time.Time) (next time.Time, refused bool) {
 	}
 	sooner(when(w.sleeps, u.sleepsAt))
 	sooner(when(w.times, u.timesAt))
+	sooner(when(w.lines, u.linesAt))
 	u.mu.Lock()
 	flying := u.flying()
 	u.mu.Unlock()
@@ -264,7 +267,7 @@ func (u *unit) pass(now time.Time) (next time.Time, refused bool) {
 // forgetTimes is for when the clock was set back while Kild runs: nobody waits for the times of the clock before.
 func (u *unit) forgetTimes(now time.Time) {
 	u.fits, u.back = false, true
-	u.sweepAt, u.sleepsAt, u.timesAt, u.noticeAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
+	u.sweepAt, u.sleepsAt, u.timesAt, u.linesAt, u.noticeAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	clear(u.saidAt)
@@ -344,9 +347,15 @@ func (u *unit) wakeSleepers() error {
 				if err != nil {
 					return err
 				}
+				if it.pos == 0 {
+					return t.save(r) // what it has for its app is due, and it has no place yet (limits.go)
+				}
 				s, err := getStep(t.ctx, t, `run = ? AND pos = ?`, it.run, it.pos)
 				if err != nil || r.over() { // an earlier one of this batch ended the run
 					return err
+				}
+				if s.Kind == KindRun {
+					return t.save(r)
 				}
 				if err := t.finish(r, s, StepDone, nil, nil); err != nil {
 					return err
@@ -387,7 +396,7 @@ func (u *unit) startScheduled() error {
 		for _, x := range l {
 			// While the app is away or paused, one run waits for it, and no more come. One that a person paused does not count.
 			var waits bool
-			if err := t.QueryRowContext(t.ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND deployment = '' AND began = 0 AND status = 'running')`, x.run).Scan(&waits); err != nil {
+			if err := t.QueryRowContext(t.ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND deployment = '' AND began = 0 AND status IN ('running', 'waiting'))`, x.run).Scan(&waits); err != nil {
 				return err
 			}
 			if !waits {
@@ -395,7 +404,13 @@ func (u *unit) startScheduled() error {
 				if err != nil {
 					return err
 				}
-				if x.run, _, err = t.start(begin{Service: x.service, Name: x.name, After: -1, Wait: spread(), Event: Event{Name: "schedule", Data: data, At: time.UnixMilli(t.now).UTC()}}); err != nil {
+				id, _, err := t.start(begin{Service: x.service, Name: x.name, After: -1, Wait: spread(), Event: Event{Name: "schedule", Data: data, At: time.UnixMilli(t.now).UTC()}})
+				switch no := (*refused)(nil); {
+				case err == nil:
+					x.run = id
+				case errors.As(err, &no): // its line is full: it comes again with its next time, and the others start
+					u.e.o.Log.Warn("workflows: a schedule started nothing", "project", u.project, "environment", u.env, "workflow", x.name, "why", no.Error())
+				default:
 					return err
 				}
 			}

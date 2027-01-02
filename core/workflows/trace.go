@@ -54,6 +54,7 @@ const (
 	RunEnded    = "run_ended"
 	StepEnded   = "step_ended"
 	StepRetried = "step_retried" // a try failed, and another one follows
+	TurnEnded   = "turn_ended"   // it waited for its turn. Only traces know of it: queries have queued_workflows
 )
 
 // Milestone is something that happened to a run or to one of its steps. It is told once it is stored, and only then.
@@ -101,6 +102,24 @@ func (t *tx) mark(r *run, what string, at int64, e *Error) *Milestone {
 	}
 	t.marks = append(t.marks, m)
 	return m
+}
+
+// KindTurn is the kind of the span of a wait for a turn, and turnName its name.
+const (
+	KindTurn = "turn"
+	turnName = "waits for its turn"
+)
+
+func turnSpan(run string, since int64) string { return StepSpan(run, "\x00"+KindTurn, since) }
+
+// markTurn notes that a run has waited for its turn. Most of them do not wait at all.
+func (t *tx) markTurn(r *run, since int64) {
+	if since >= t.now || !t.u.limits().traced(r.ID) {
+		return
+	}
+	t.marks = append(t.marks, &Milestone{Place: Place{Project: t.u.project, Env: t.u.env, Service: r.Service, Deployment: r.Deployment}, What: TurnEnded, Run: r.ID, Workflow: r.Name, Cause: r.Cause,
+		Created: time.UnixMilli(since), From: time.UnixMilli(since), At: time.UnixMilli(t.now), Status: StepDone, Step: turnName, Kind: KindTurn,
+		TraceID: TraceID(r.ID), SpanID: turnSpan(r.ID, since), ParentID: RootSpan(r.ID)})
 }
 
 // markStep notes what happened to a step.
@@ -216,6 +235,12 @@ func (e *Engine) Progress(ctx context.Context, project, env string, runs ...stri
 			return err
 		}
 		id := runs[0]
+		var since int64
+		if err := q.QueryRowContext(ctx, `SELECT at FROM turns WHERE run = ? AND state = 'waits'`, id).Scan(&since); err == nil {
+			out[id].Open = append(out[id].Open, OpenStep{SpanID: turnSpan(id, since), ID: turnName, Kind: KindTurn, From: time.UnixMilli(since)})
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		rows, err = q.QueryContext(ctx, `SELECT id, kind, attempt, asked, began, coalesce(json_extract(detail, '$.life'), (SELECT retried FROM runs r WHERE r.id = s.run)) FROM steps s WHERE run = ? AND state = 'open' ORDER BY pos LIMIT ?`, id, u.limits().traceSteps)
 		return each(rows, err, func() error {
 			var s OpenStep

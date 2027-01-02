@@ -1,14 +1,14 @@
 // The menus of a run, a workflow, a service with workflows and an environment:
 // the one thing that helps now first, what ends something last. What cannot be
 // done stays in place with the reason, so nothing jumps.
-import { ArrowRightToLine, Ban, Braces, ChartSpline, CirclePause, CirclePlay, Clock, Copy, GalleryVerticalEnd, KeyRound, Link2, ListFilter, PanelRightOpen, Play, RefreshCw, RotateCcw, ScrollText, Send, Settings, StepForward, Waypoints } from "lucide-react";
+import { ArrowRightToLine, Ban, Braces, ChartSpline, CirclePause, CirclePlay, Clock, Copy, GalleryVerticalEnd, KeyRound, Link2, ListFilter, ListOrdered, PanelRightOpen, Play, RefreshCw, RotateCcw, ScrollText, Send, Settings, StepForward, Waypoints } from "lucide-react";
 import { AgentIcon } from "@/assistant/AgentIcon";
 import { mentionItem, workflowMention } from "@/assistant/mention-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import type { RunQuery } from "./api";
-import { fitting, isOver, mainAction, noAct, statusesFor, type FlowSearch, type RunTab } from "./logic";
+import { fitting, isOver, mainAction, noAct, shortId, statusesFor, type FlowSearch, type RunTab } from "./logic";
 import * as ops from "./ops";
-import type { BulkAction, RunAction, Workflow, WorkflowApp, WorkflowOldVersion, WorkflowPausedEnv, WorkflowRun, WorkflowRunView, WorkflowStep } from "./types";
+import type { BulkAction, RunAction, Workflow, WorkflowApp, WorkflowLineKey, WorkflowOldVersion, WorkflowPausedEnv, WorkflowRun, WorkflowRunView, WorkflowStep } from "./types";
 
 /** What only a screen can do, and who is there. */
 export interface FlowUi {
@@ -116,6 +116,7 @@ export function flowMenu(w: Workflow, ui: FlowUi): MenuEntry[] {
     { kind: "item", label: "Run…", icon: Play, disabled: no || (w.old && "The running version does not have it"), onSelect: () => ui.askStart(w) },
     { kind: "item", label: "Show runs", icon: ListFilter, shortcut: ["enter"], onSelect: () => ui.show(at) },
     { kind: "item", label: "Show failed runs", icon: ListFilter, disabled: !w.counts.failed && "None has failed", onSelect: () => ui.show({ ...at, status: "failed" }) },
+    ...(w.limit || w.rate ? [{ kind: "item" as const, label: "Who waits…", icon: ListOrdered, onSelect: () => ui.show({ line: idOf(w) }) }] : []),
     { kind: "item", label: "Open in query", icon: ChartSpline, onSelect: () => ops.openQuery(ui.projectId, w) },
     ...w.events.map((e): MenuEntry => ({ kind: "item", label: `Send ${e}…`, icon: Send, disabled: no, onSelect: () => ui.askEvent(w.environmentId, e) })),
     sep,
@@ -125,6 +126,23 @@ export function flowMenu(w: Workflow, ui: FlowUi): MenuEntry[] {
     mentionItem(workflowMention(ui.projectId, w)),
     { kind: "item", label: "Copy name", icon: Copy, onSelect: () => void ops.copy(w.name, "the name") },
     { kind: "submenu", label: w.serviceName, icon: Settings, items: appMenu(w, ui) },
+  ];
+}
+
+/** How the address names a workflow. */
+export const idOf = (w: Pick<Workflow, "serviceId" | "name">) => `${w.serviceId}/${w.name}`;
+
+/** The runs of one value of a limit. */
+export function lineMenu(w: Workflow, k: WorkflowLineKey, ui: FlowUi): MenuEntry[] {
+  const no = ui.no(w.environmentId);
+  const query = { environment: w.environmentId, service: w.serviceId, workflow: w.name, per: k.key || undefined };
+  return [
+    { kind: "item", label: "Show its runs", icon: ListFilter, shortcut: ["enter"], onSelect: () => ui.show({ env: w.environmentId, service: w.serviceId, workflow: w.name, per: query.per }) },
+    ...k.runs.slice(0, 3).map((r): MenuEntry => ({ kind: "item", label: `Open ${shortId(r)}, which runs`, icon: PanelRightOpen, onSelect: () => ui.open(r) })),
+    ...(k.key ? [sep, { kind: "item" as const, label: "Copy value", icon: Copy, onSelect: () => void ops.copy(k.key, "the value") }] : []),
+    sep,
+    { kind: "item", label: "Pause its runs…", icon: CirclePause, disabled: no, onSelect: () => void ops.actMany(ui.projectId, "pause", { query }) },
+    { kind: "item", label: "Cancel its runs…", icon: Ban, danger: true, disabled: no, onSelect: () => void ops.actMany(ui.projectId, "cancel", { query }) },
   ];
 }
 

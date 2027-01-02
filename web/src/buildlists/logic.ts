@@ -10,6 +10,13 @@ export const STRATEGIES: readonly { value: Strategy; title: string; text: string
   { value: "spare_server", title: "Spare the server", text: "Machines of the image's processor first, and the server last, so that it keeps its power for what it runs" },
 ];
 
+/** What happens to the build cache of its builds. */
+export const CACHES: readonly { value: BuildList["cache"]; title: string; text: string }[] = [
+  { value: "keep", title: "Keep on the machine", text: "Each machine has its own" },
+  { value: "share", title: "Share between machines", text: "It also goes to the server, and the next machine starts from it" },
+  { value: "clear", title: "Clear automatically", text: "Each build starts anew, and its machine deletes what only that service used" },
+];
+
 export const strategyTitle = (s: Strategy) => STRATEGIES.find((x) => x.value === s)?.title ?? s;
 
 const ARCH: Record<string, string> = { amd64: "x86-64", arm64: "ARM64", riscv64: "RISC-V" };
@@ -18,9 +25,12 @@ export const archTitle = (a: string) => ARCH[a] ?? a;
 /** A machine of a list; one that is gone keeps its id as its name. */
 export const machineOf = (machines: readonly BuildMachineOption[], id: string): BuildMachineOption => machines.find((m) => m.id === id) ?? { id, name: id, architecture: "", builds: false, onlyBuilds: false, usable: false, reason: "There is no such machine any more", running: 0 };
 
-export type Draft = Required<Pick<BuildListIn, "name" | "everyMachine" | "pool" | "strategy" | "fallbacks">> & Pick<BuildListIn, "scope" | "scopeId">;
+export type Draft = Required<Pick<BuildListIn, "name" | "everyMachine" | "pool" | "strategy" | "fallbacks">> & Pick<BuildListIn, "scope" | "scopeId" | "cache">;
 
-export const draftOf = (l: BuildList): Draft => ({ name: l.name, everyMachine: l.everyMachine, pool: l.pool, strategy: l.strategy, fallbacks: l.fallbacks, scope: l.scope, scopeId: l.scopeId });
+/** What a list does with the cache while nobody chose it: one machine has nobody to share with. */
+export const cacheOf = (d: Draft) => d.cache ?? (d.everyMachine || d.pool.length + d.fallbacks.length > 1 ? "share" : "keep");
+
+export const draftOf = (l: BuildList): Draft => ({ name: l.name, everyMachine: l.everyMachine, pool: l.pool, strategy: l.strategy, fallbacks: l.fallbacks, cache: l.cache, scope: l.scope, scopeId: l.scopeId });
 
 /** Takes a machine into the pool or out of it. It is in one place only. */
 export function togglePool(d: Draft, id: string, on: boolean): Draft {
@@ -59,7 +69,7 @@ export const quote = (s: string) => (/^[\w.-]+$/.test(s) ? s : `'${s.replaceAll(
 /** The command that makes the same list here again, or elsewhere. */
 export function commandOf(l: BuildList, machines: readonly BuildMachineOption[]): string {
   const names = (ids: readonly string[]) => quote(ids.map((id) => machineOf(machines, id).name).join(","));
-  return [`kild builds create ${quote(l.name)}`, l.everyMachine ? "--every-machine" : `--pool ${names(l.pool)}`, `--strategy ${l.strategy}`, l.fallbacks.length ? `--fallback ${names(l.fallbacks)}` : "", l.scopeId ? `--workspace ${l.scopeId}` : ""].filter(Boolean).join(" ");
+  return [`kild builds create ${quote(l.name)}`, l.everyMachine ? "--every-machine" : `--pool ${names(l.pool)}`, `--strategy ${l.strategy}`, `--cache ${l.cache}`, l.fallbacks.length ? `--fallback ${names(l.fallbacks)}` : "", l.scopeId ? `--workspace ${l.scopeId}` : ""].filter(Boolean).join(" ");
 }
 
 const SECOND = 1000;

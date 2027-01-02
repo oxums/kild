@@ -367,6 +367,15 @@ func (m *Manager) by(l BuildList, j *Job, tried map[string]string, late bool) Ch
 		}
 	}
 	machines := m.machines(j, late)
+	if l.Cache == CacheShare { // whoever built it last, the others have half of that
+		most := 0.0
+		for _, x := range machines {
+			most = max(most, x.Warm)
+		}
+		for i := range machines {
+			machines[i].Warm = max(machines[i].Warm, most*setSharedWorth.Get(m.o.Config, config.Instance))
+		}
+	}
 	if r.List.Made() || j.asked { // the one everybody starts with leaves the server's queue to its builder
 		server := &machines[0]
 		server.AtOnce = j.slots

@@ -37,6 +37,15 @@ const (
 // DefaultList is the id of the list that is always there.
 const DefaultList = "default"
 
+// What happens to the build cache of a list's builds.
+const (
+	CacheKeep  = "keep"  // each machine has its own
+	CacheShare = "share" // and the layers also go to the server's registry, for the others
+	CacheClear = "clear" // deleted after each build
+)
+
+var caches = []string{CacheKeep, CacheShare, CacheClear}
+
 // EventLists says on config.<scope>[.<id>] that a list there was made, changed or deleted.
 const EventLists = "build.list.updated"
 
@@ -52,6 +61,8 @@ var (
 		config.Desc("Auto: what the build cache counts", "How much it counts that a machine built this service before, so that its build cache is there. 0: not at all."))
 	setByArch = config.NewFloat("build.nodes.weight.architecture", 1, group, config.IsAdvanced(), config.Range(0, 100),
 		config.Desc("Auto: what the processor counts", "How much it counts that a machine has the image's processor and need not emulate it. 0: not at all."))
+	setSharedWorth = config.NewFloat("build.nodes.weight.shared_cache", 0.5, group, config.IsAdvanced(), config.Range(0, 1),
+		config.Desc("Auto: what a shared build cache counts", "With a build list whose machines share the build cache: what the cache of another machine is worth, next to 1 for the machine's own. It has to be downloaded first."))
 	// SetCacheFresh is how long a build cache is worth something in the choice.
 	SetCacheFresh = config.NewDuration("build.nodes.cache_fresh", 7*24*time.Hour, group, config.UnitOf("ms"), config.IsAdvanced(), config.Range(60_000, 365*24*3_600_000),
 		config.Desc("Auto: how long a build cache counts", "Right after a build of a service on a machine, its cache there counts in full. That falls to nothing over this time."))
@@ -68,6 +79,7 @@ type BuildList struct {
 	Pool      []string  `json:"pool" nullable:"false" doc:"The machines that share the builds: node ids, and server for the server's own. With round_robin in the order of their turns."`
 	Strategy  string    `json:"strategy" enum:"auto,resources,round_robin,spare_server" doc:"How the next machine of the pool is picked. auto: free memory and processor, the build cache of the service, and the image's processor together. resources: the most free memory and processor. round_robin: one after the other. spare_server: machines of the image's processor first and the server last, so that it keeps its power for what it runs."`
 	Fallbacks []string  `json:"fallbacks" nullable:"false" doc:"Machines that build when none of the pool can, in this order. One that is only busy is waited for."`
+	Cache     string    `json:"cache" enum:"keep,share,clear" doc:"What happens to the build cache of services. keep: each machine keeps its own. share: after a build its layers also go to the server's registry, and the next machine starts from them. clear: the machine deletes what only this service used, after each build."`
 	Revision  int       `json:"revision" doc:"Goes up with every change. 0: nobody changed the list Default yet."`
 	UpdatedAt time.Time `json:"updatedAt,omitzero"`
 }
@@ -77,7 +89,7 @@ func (l *BuildList) has(node string) bool {
 }
 
 func builtin() BuildList {
-	return BuildList{ID: DefaultList, Scope: string(config.ScopeInstance), Name: "Default", Everyone: true, Pool: []string{}, Strategy: placement.BuildSpare, Fallbacks: []string{}}
+	return BuildList{ID: DefaultList, Scope: string(config.ScopeInstance), Name: "Default", Everyone: true, Pool: []string{}, Strategy: placement.BuildSpare, Fallbacks: []string{}, Cache: CacheKeep}
 }
 
 // Problem is an error a person can act on.
@@ -134,6 +146,7 @@ func readLists(ctx context.Context, ops store.Ops) (all []BuildList, err error) 
 		if err := json.Unmarshal(r.Data, &l); err != nil {
 			return err
 		}
+		l.Cache = cmp.Or(l.Cache, CacheKeep)
 		all = append(all, l)
 		return nil
 	})
@@ -266,6 +279,18 @@ func workspaceOf(chain config.Chain) string {
 	return ""
 }
 
+// CacheOf is what happens to the build cache of a build. It is asked once, when the build starts.
+func (s *Lists) CacheOf(ctx context.Context, chain config.Chain, choice string) (string, error) {
+	if s == nil {
+		return CacheKeep, nil
+	}
+	if err := s.ready(ctx); err != nil {
+		return "", err
+	}
+	l, err := s.of(chain, choice)
+	return l.Cache, err
+}
+
 // of is the list of a build as it is now. It asks no database for the lists: ready did.
 // chain names the workspace.
 func (s *Lists) of(chain config.Chain, choice string) (BuildList, error) {
@@ -345,6 +370,15 @@ func (s *Lists) check(l, was *BuildList, others []BuildList) error {
 	}
 	if l.Strategy = cmp.Or(l.Strategy, placement.BuildAuto); !slices.Contains(placement.BuildStrategies, l.Strategy) {
 		return invalid("Not a way to pick a machine", fmt.Sprintf("%q is none. Use %s.", nodes.Clean(l.Strategy, 40), strings.Join(placement.BuildStrategies, ", ")))
+	}
+	if l.Cache = cmp.Or(l.Cache, was.Cache); l.Cache == "" { // one machine has nobody to share with
+		l.Cache = CacheKeep
+		if l.Everyone || len(l.Pool)+len(l.Fallbacks) > 1 {
+			l.Cache = CacheShare
+		}
+	}
+	if !slices.Contains(caches, l.Cache) {
+		return invalid("Not a thing to do with the build cache", fmt.Sprintf("%q is none. Use %s.", nodes.Clean(l.Cache, 40), strings.Join(caches, ", ")))
 	}
 	if l.Everyone {
 		l.Pool = nil

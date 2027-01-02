@@ -227,7 +227,33 @@ func check(r *builderv1.BuildRequest) error {
 	case r.Isolation != nil || r.GetResources().GetCgroup() != "" || len(r.GetCache().GetImports())+len(r.GetCache().GetExports()) > 0:
 		return errors.New("a build on another machine has no microVM, no cgroup and no caches of the server")
 	}
+	for _, c := range slices.Concat(r.Remote.Shared.GetImports(), r.Remote.Shared.GetExports()) {
+		if c.GetType() != "registry" || !sharedRe.MatchString(c.GetAttrs()["ref"]) || len(c.GetSecretAttrs()) > 0 {
+			return errors.New("the build cache that machines share is in the server's registry, and needs no login")
+		}
+	}
 	return nil
+}
+
+// sharedRe is a repository with its tag, and no host: a build asks nobody but its server for a cache.
+var sharedRe = regexp.MustCompile(`^[a-z0-9]+([._/-]+[a-z0-9]+)*:[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
+
+// shared are the caches that machines share, as BuildKit takes them: always as an
+// image manifest, which is all the server accepts, and never worth a failed build.
+func shared(from []*buildcachev1.CacheRef, export bool) (out []*buildcachev1.CacheRef) {
+	for _, r := range from {
+		attrs := map[string]string{"ref": r.Attrs["ref"]}
+		if export {
+			attrs["image-manifest"], attrs["oci-mediatypes"], attrs["ignore-error"] = "true", "true", "true"
+			for _, k := range []string{"mode", "compression"} {
+				if v := r.Attrs[k]; v != "" {
+					attrs[k] = v
+				}
+			}
+		}
+		out = append(out, &buildcachev1.CacheRef{Type: "registry", Attrs: attrs})
+	}
+	return out
 }
 
 // find is the build r is about, which starts with the first call for it.
@@ -337,6 +363,12 @@ func inner(r *builderv1.BuildRequest) *builderv1.BuildRequest {
 		c := r.Cache
 		in.Cache = &buildcachev1.CacheDescriptors{Disabled: c.Disabled, MountNamespace: c.MountNamespace, OwnKey: c.OwnKey, Fresh: c.Fresh, DropBefore: c.DropBefore, Clear: c.Clear}
 	}
+	if s := r.Remote.GetShared(); s != nil {
+		if in.Cache == nil {
+			in.Cache = &buildcachev1.CacheDescriptors{}
+		}
+		in.Cache.Imports, in.Cache.Exports = shared(s.Imports, false), shared(s.Exports, true)
+	}
 	return in
 }
 
@@ -357,7 +389,7 @@ func (h *Host) build(ctx context.Context, b *oneBuild, component string, r *buil
 	if err != nil {
 		return nil, problem(NoStart, 0, 0, err)
 	}
-	gw, err := openGateway(h.o.Server, r.Remote.Right, time.Duration(r.Remote.DetachMs)*time.Millisecond, h.o.Look(), h.o.Log)
+	gw, err := openGateway(h.o.Server, r.Remote.Right, r.Remote.Shared, time.Duration(r.Remote.DetachMs)*time.Millisecond, h.o.Look(), h.o.Log)
 	if err != nil {
 		return nil, problem(NoStart, 0, 0, err)
 	}

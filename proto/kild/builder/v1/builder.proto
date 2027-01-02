@@ -225,6 +225,10 @@ message Remote {
   int64 idle_ms = 10; // BuildKit ends when nothing was built for this long
   int64 detach_ms = 11; // how long a build goes on while the server is away
   uint32 pids = 12; // processes and threads of this build at a time. 0: no limit
+  // The build cache that machines share (D494): imports and exports of the type
+  // registry, each ref as <repository>:<tag> without a host. The agent puts in
+  // its own way to the server. Agents from before it build without.
+  kild.buildcache.v1.CacheDescriptors shared = 13;
 }
 
 // BuildProblem is the detail of an error that is the machine's and not the

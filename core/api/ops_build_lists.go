@@ -87,6 +87,7 @@ type BuildListsView struct {
 	Items       []BuildListView      `json:"items" nullable:"false" doc:"A workspace's own first, and the list Default last."`
 	Machines    []BuildMachineOption `json:"machines" nullable:"false" doc:"The server's own first."`
 	Places      []BuildListPlace     `json:"places" nullable:"false"`
+	ShareNote   string               `json:"shareNote,omitempty" doc:"Why machines cannot share the build cache now: the builds of a list with cache share keep theirs to themselves."`
 }
 
 // BuildTimeView is how long a build took on a machine.
@@ -214,6 +215,11 @@ func (s *Server) buildLists(ctx context.Context, p *auth.Principal, q ChainQuery
 		return nil, err
 	}
 	out := &BuildListsView{Offered: s.builders.Offers(), Items: []BuildListView{}, Machines: s.buildMachines(), Places: places}
+	if out.Offered {
+		if _, err := s.deploy.SharedCache(ctx); err != nil {
+			out.ShareNote = err.Error()
+		}
+	}
 	lists := s.builders.Lists()
 	if lists == nil {
 		return out, nil
@@ -503,7 +509,7 @@ func (s *Server) buildWhere(n *deploy.NextBuild, project, service string) *Build
 }
 
 func (s *Server) auditBuildList(ctx context.Context, action string, l *buildnodes.BuildList) {
-	e := audit.Entry{Action: "build.list." + action, TargetKind: "build_list", TargetID: l.ID, TargetName: l.Name, Meta: map[string]any{"scope": l.Scope, "everyMachine": l.Everyone, "pool": l.Pool, "strategy": l.Strategy, "fallbacks": l.Fallbacks}}
+	e := audit.Entry{Action: "build.list." + action, TargetKind: "build_list", TargetID: l.ID, TargetName: l.Name, Meta: map[string]any{"scope": l.Scope, "everyMachine": l.Everyone, "pool": l.Pool, "strategy": l.Strategy, "fallbacks": l.Fallbacks, "cache": l.Cache}}
 	e.WorkspaceID = l.ScopeID
 	s.auditQuiet(ctx, e)
 }
@@ -533,11 +539,12 @@ type buildListIn struct {
 	Everyone  bool     `json:"everyMachine,omitempty" doc:"Every machine that may build shares the builds, also those that join later. pool is then not read."`
 	Pool      []string `json:"pool,omitempty" nullable:"false" maxItems:"1000" doc:"The machines that share the builds, by id or name. server is the server's own."`
 	Strategy  string   `json:"strategy,omitempty" enum:"auto,resources,round_robin,spare_server" doc:"Default: auto."`
+	Cache     string   `json:"cache,omitempty" enum:"keep,share,clear" doc:"What happens to the build cache of services. Left out: as it is, and for a new list share with two machines or more, else keep."`
 	Fallbacks []string `json:"fallbacks,omitempty" nullable:"false" maxItems:"1000" doc:"Machines that build when none of the pool can, in this order."`
 }
 
 func (in *buildListIn) list(id string, revision int) buildnodes.BuildList {
-	return buildnodes.BuildList{ID: id, Scope: in.Scope, ScopeID: in.ScopeID, Name: in.Name, Everyone: in.Everyone, Pool: in.Pool, Strategy: in.Strategy, Fallbacks: in.Fallbacks, Revision: revision}
+	return buildnodes.BuildList{ID: id, Scope: in.Scope, ScopeID: in.ScopeID, Name: in.Name, Everyone: in.Everyone, Pool: in.Pool, Strategy: in.Strategy, Fallbacks: in.Fallbacks, Cache: in.Cache, Revision: revision}
 }
 
 func (s *Server) registerBuildLists() {

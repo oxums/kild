@@ -29,7 +29,7 @@ import { Select } from "@/ui/select";
 import { toast } from "@/ui/toast";
 import { blk, buildListsApi, useWhere, type At, type BuildListsView, type BuildMachineOption, type Draft as Asked } from "./api";
 import type { Editing } from "./ListsCard";
-import { addFallback, archTitle, draftOf, fallbackChoices, machineOf, move, STRATEGIES, togglePool, type Draft } from "./logic";
+import { addFallback, archTitle, cacheOf, CACHES, draftOf, fallbackChoices, machineOf, move, STRATEGIES, togglePool, type Draft } from "./logic";
 import { WhereLine } from "./parts";
 
 const GUIDE = "../site/src/content/docs/guides/build-machines.mdx#build-lists";
@@ -54,8 +54,9 @@ export function ListSheet({ ui, v, at, onClose }: { ui: Editing; v: BuildListsVi
   const where = useWhere(text ? (JSON.parse(text) as Asked) : undefined);
   const save = async () => {
     setError(null);
+    const l = { ...d, cache: cacheOf(d) };
     try {
-      await (edit ? buildListsApi.update(edit.id, edit.revision, d) : buildListsApi.create(d));
+      await (edit ? buildListsApi.update(edit.id, edit.revision, l) : buildListsApi.create(l));
       toast({ tone: "success", title: edit ? `${d.name.trim()} is changed` : `${d.name.trim()} is ready`, description: edit ? "Builds that wait go by it. One that runs stays where it is." : "Nothing uses it yet. Choose it for everything here, or in the Build settings of a service." });
       void qc.invalidateQueries({ queryKey: blk.all });
       onClose();
@@ -178,6 +179,18 @@ export function ListSheet({ ui, v, at, onClose }: { ui: Editing; v: BuildListsVi
             <p className="rounded-md px-3 py-3 text-xs text-pretty text-fg-subtle shadow-[inset_0_0_0_1px_var(--color-line)]">No fallback: a build fails when none of them can take it.</p>
           )}
         </section>
+
+        <fieldset className="flex flex-col gap-2">
+          <legend className={cn(title, "mb-2")}>Build cache of services</legend>
+          {CACHES.map((c) => (
+            <Choice key={c.value} group={`${group}-cache`} on={cacheOf(d) === c.value} title={c.title} text={c.text} onPick={() => set({ cache: c.value })} />
+          ))}
+          <Reveal show={cacheOf(d) === "share" && !!v.shareNote}>
+            <p className="flex items-start gap-2 text-xs text-pretty text-warning">
+              <TriangleAlert size={13} aria-hidden className="mt-0.5 shrink-0" /> {v.shareNote}
+            </p>
+          </Reveal>
+        </fieldset>
 
         {slow.length > 0 && (
           <p className="text-2xs leading-4 text-pretty text-fg-subtle">

@@ -166,6 +166,7 @@ function Row({ l, v, inherited, denied, onUse, onEdit, onCopy }: { l: BuildListV
               </span>
             ))}
             <span className={DOT}>{strategyTitle(l.strategy)}</span>
+            {l.cache !== "keep" && <span className={DOT}>{l.cache === "share" ? "Cache shared" : "Cache cleared"}</span>}
             {uses && (
               <button type="button" disabled={!l.uses.length} aria-expanded={open} onClick={() => setOpen((o) => !o)} className="k-ring inline-flex items-center gap-0.5 rounded-xs transition-[color,scale] duration-150 ease-out hover:not-disabled:text-fg active:not-disabled:scale-[0.97]">
                 {uses}

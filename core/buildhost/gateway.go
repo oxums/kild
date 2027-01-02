@@ -11,10 +11,12 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
 	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
@@ -27,6 +29,7 @@ type gateway struct {
 	srv            *http.Server
 	end            context.CancelFunc // of every request
 	broken         atomic.Bool        // one did not reach the server
+	spare          []string           // paths it builds without: its caches
 
 	server       http.RoundTripper
 	limit, every time.Duration // how long a request waits for a line that is down, and how often it looks
@@ -38,13 +41,18 @@ const gatewayUser = "build"
 // cachePath is where the build's cache folders are (D470). It builds without them.
 const cachePath = "/cache/"
 
-func openGateway(server http.RoundTripper, right string, limit, every time.Duration, log *slog.Logger) (*gateway, error) {
+func openGateway(server http.RoundTripper, right string, shared *buildcachev1.CacheDescriptors, limit, every time.Duration, log *slog.Logger) (*gateway, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("open a local port for the build's source and image: %w", err)
 	}
 	g := &gateway{addr: ln.Addr().String(), password: rand.Text(), server: server, limit: limit, every: every}
 	to := "/build/" + right
+	g.spare = []string{to + cachePath}
+	for _, r := range slices.Concat(shared.GetImports(), shared.GetExports()) {
+		repo, _, _ := strings.Cut(r.Attrs["ref"], ":")
+		g.spare = append(g.spare, to+"/v2/"+repo+"/")
+	}
 	proxy := &httputil.ReverseProxy{Transport: g, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug),
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.URL.Path = to + p.In.URL.Path
@@ -54,7 +62,7 @@ func openGateway(server http.RoundTripper, right string, limit, every time.Durat
 			p.Out.Header.Del("Authorization") // this machine's certificate says who asks
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if r.Context().Err() == nil && !strings.HasPrefix(r.URL.Path, to+cachePath) { // BuildKit waits for it still
+			if r.Context().Err() == nil && !slices.ContainsFunc(g.spare, func(p string) bool { return strings.HasPrefix(r.URL.Path, p) }) { // BuildKit waits for it still
 				g.broken.Store(true)
 			}
 			log.Debug("a build asked the server", "path", r.URL.Path, "err", err)
@@ -120,6 +128,9 @@ func (b *untouched) Close() error               { return nil }
 
 // give puts the gateway's addresses and login into a build's request.
 func (g *gateway) give(r *builderv1.BuildRequest) {
+	for _, c := range slices.Concat(r.GetCache().GetImports(), r.GetCache().GetExports()) {
+		c.Attrs["ref"], c.Attrs["registry.insecure"] = g.addr+"/"+c.Attrs["ref"], "true"
+	}
 	if a := r.GetSource().GetArchive(); a != nil {
 		a.Url = (&url.URL{Scheme: "http", User: url.UserPassword(gatewayUser, g.password), Host: g.addr, Path: "/source"}).String()
 	}

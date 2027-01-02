@@ -45,6 +45,7 @@ type try struct {
 	cancel context.CancelCauseFunc // nil while it does not run
 	src    *source                 // nil: nothing to fetch
 	grant  *registry.Grant         // nil: nothing to hand in yet
+	cache  *registry.CacheGrant    // nil: it shares no cache
 }
 
 // keepRights is how long a right that ended is still known, so that a request
@@ -67,12 +68,13 @@ func (t *try) drop() {
 	}
 	m := t.m
 	m.mu.Lock()
-	g := t.grant
+	g, cache := t.grant, t.cache
 	t.over, t.cancel, t.src, t.j = true, nil, nil, nil // j has secrets
 	m.mu.Unlock()
 	if g != nil {
 		g.Drop()
 	}
+	cache.Drop()
 	time.AfterFunc(keepRights, func() { m.mu.Lock(); defer m.mu.Unlock(); delete(m.tries, t.right) })
 	m.changed(t.place.ID)
 	m.assign()
@@ -122,8 +124,24 @@ func (t *try) image(ctx context.Context, send func(*builderv1.BuildResponse) err
 	if err != nil {
 		return nil, err
 	}
+	var cache *registry.CacheGrant
+	if s := req.Remote.Shared; s != nil {
+		o := registry.GrantOptions{Arch: j.arch(), Max: most, Room: room, TooMuch: "it is larger than " + size(uint64(most)) + " (build.nodes.upload_max)", //nolint:gosec // bounded by config
+			Refused: func(what string) { m.refuse(t.place.ID, t.build, what) }}
+		var read []string
+		for _, r := range s.Imports {
+			read = append(read, r.Attrs["ref"])
+		}
+		for _, r := range s.Exports {
+			o.Repo, o.Tag, _ = strings.Cut(r.Attrs["ref"], ":")
+		}
+		if cache, err = reg.CacheGrant(read, o, grant); err != nil {
+			grant.Drop()
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+	}
 	m.mu.Lock()
-	t.src, t.grant = j.src, grant
+	t.src, t.grant, t.cache = j.src, grant, cache
 	m.mu.Unlock()
 	if limits.Any() {
 		say("This build may use " + limits.String())
@@ -158,6 +176,14 @@ func (t *try) image(ctx context.Context, send func(*builderv1.BuildResponse) err
 			m.refuse(t.place.ID, t.build, "an image that was not taken: "+err.Error())
 		}
 		return nil, connect.NewError(connect.CodeAborted, fmt.Errorf("%s says that the build worked, and Kild does not take what it sent: %s", t.place.Name, shown(notTaken(err))))
+	}
+	if cache != nil {
+		switch kept, err := cache.Keep(); {
+		case err != nil:
+			say("Note: the other machines do not get the build cache of this build: " + shown(err.Error()) + ". The image is fine")
+		case kept:
+			say("The other machines have the build cache of this build now")
+		}
 	}
 	sent, _ := grant.Progress()
 	j.at(t.is(build.Place{Sent: sent, Size: sent, Done: true}))
@@ -260,6 +286,12 @@ func (t *try) request(ctx context.Context) (*builderv1.BuildRequest, build.Limit
 		f.Url, f.Token = "", ""
 		r.Folders = f
 	}
+	var shared *buildcachev1.CacheDescriptors
+	if j.Share && !j.Untrusted && (!cache.GetDisabled() || cache.GetOwnKey() != "") { // the code of a fork writes nothing that others build with
+		if s := build.SharedCache(cache, cfg); len(s.Imports)+len(s.Exports) > 0 {
+			shared = s
+		}
+	}
 	r.Remote = &builderv1.Remote{
 		Right: t.right, Deployment: j.Deployment, BuilderConfig: string(settings),
 		CpuMillis:   uint32(max(minCPU, t.place.CPUCores*10*float64(t.percent(setCPU)))),
@@ -267,7 +299,7 @@ func (t *try) request(ctx context.Context) (*builderv1.BuildRequest, build.Limit
 		Weight:      uint32(setWeight.Get(cfg, config.Instance)), AtOnce: uint32(setAtOnce.Get(cfg, config.Instance)), //nolint:gosec // bounded by config
 		MinFreeDisk: uint64(setMinDisk.Get(cfg, config.Instance)), //nolint:gosec // bounded by config
 		IdleMs:      setIdle.Get(cfg, config.Instance).Milliseconds(), DetachMs: setDetach.Get(cfg, config.Instance).Milliseconds(),
-		Pids: build.Pids(cfg),
+		Pids: build.Pids(cfg), Shared: shared,
 	}
 	return proto.CloneOf(r), limits, nil // the job may be read somewhere else meanwhile
 }
@@ -465,8 +497,8 @@ func (t *try) progress(ctx context.Context, g *registry.Grant) (stop func()) {
 // ---- what a machine asks for ----
 
 // ServeHTTP answers a machine: /build/<right>/source is the source of its build,
-// /build/<right>/v2/ takes its image, and below /build/<right>/cache/ are its cache
-// folders. That the machine is who it says is
+// /build/<right>/v2/ takes its image and has the build cache that machines share,
+// and below /build/<right>/cache/ are its cache folders. That the machine is who it says is
 // proved already (nodes.Service.Handle).
 func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	node := m.o.node(r.Context())
@@ -475,10 +507,11 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	t := m.tries[right]
 	var src *source
 	var grant *registry.Grant
+	var cache *registry.CacheGrant
 	var which Running
 	token, over := "", true
 	if t != nil {
-		src, grant, which, over = t.src, t.grant, t.build, t.over
+		src, grant, cache, which, over = t.src, t.grant, t.cache, t.build, t.over
 		if !over {
 			token = t.j.Request.GetFolders().GetToken()
 		}
@@ -494,6 +527,8 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case node == "" || node != t.place.ID:
 		which = Running{} // it learns nothing of that one, and the log would blame it
 		refuse("with the right of a build on another machine")
+	case cache.Has("/" + rest):
+		http.StripPrefix("/build/"+right, cache).ServeHTTP(w, r)
 	case grant != nil && (rest == "v2" || strings.HasPrefix(rest, "v2/")): // it knows when it is over
 		http.StripPrefix("/build/"+right, grant).ServeHTTP(w, r)
 	case token != "" && m.o.Cache != nil && cacheFolder.MatchString(rest):

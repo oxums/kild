@@ -28,6 +28,7 @@ type apiBuildList struct {
 	Pool      []string `json:"pool"`
 	Strategy  string   `json:"strategy"`
 	Fallbacks []string `json:"fallbacks"`
+	Cache     string   `json:"cache"`
 	Revision  int      `json:"revision"`
 	Place     string   `json:"place,omitempty"`
 	Default   bool     `json:"default"`
@@ -189,9 +190,9 @@ that may build, with the server last. Which machines may build at all: kild node
 				if l.Warning != "" {
 					g = gWarn
 				}
-				cells = append(cells, []string{stdout.glyph(g) + " " + l.Name, l.ID, pool, strings.ReplaceAll(l.Strategy, "_", " "), cmp.Or(all.names(l.Fallbacks), "none"), l.Place, strconv.Itoa(len(l.Uses) + l.Hidden), used})
+				cells = append(cells, []string{stdout.glyph(g) + " " + l.Name, l.ID, pool, strings.ReplaceAll(l.Strategy, "_", " "), l.Cache, cmp.Or(all.names(l.Fallbacks), "none"), l.Place, strconv.Itoa(len(l.Uses) + l.Hidden), used})
 			}
-			table(stdout, []string{"  LIST", "ID", "MACHINES", "PICKED BY", "FALLBACKS", "FOR", "CHOSEN BY", ""}, cells)
+			table(stdout, []string{"  LIST", "ID", "MACHINES", "PICKED BY", "CACHE", "FALLBACKS", "FOR", "CHOSEN BY", ""}, cells)
 			for _, l := range all.Items {
 				if l.Warning != "" {
 					stdout.step(l.Name, gWarn, l.Warning)
@@ -203,12 +204,13 @@ that may build, with the server last. Which machines may build at all: kild node
 			return nil
 		}}, true))
 
-	var name, pool, strategy, fallback, more string
+	var name, pool, strategy, cache, fallback, more string
 	var every bool
 	shape := func(c *cobra.Command) *cobra.Command {
 		c.Flags().StringVar(&pool, "pool", "", "the machines that share the builds, with commas: forge,ampere-1 (server is the server itself)")
 		c.Flags().BoolVar(&every, "every-machine", false, "every machine that may build, also those that join later")
 		c.Flags().StringVar(&strategy, "strategy", "auto", "how the next one is picked: auto, resources, round_robin or spare_server")
+		c.Flags().StringVar(&cache, "cache", "", "the build cache: keep (each machine has its own), share (the others get it too) or clear (deleted after each build). Left out for a new list: share with two machines or more")
 		c.Flags().StringVar(&fallback, "fallback", "", "who builds when none of them can, in this order, with commas; none: nobody")
 		c.MarkFlagsMutuallyExclusive("pool", "every-machine")
 		return c
@@ -246,12 +248,13 @@ that may build, with the server last. Which machines may build at all: kild node
 			if pool == "" && !every {
 				return &cliError{What: "Which machines?", Why: "A build list needs at least one.", Fix: "Name them, or take every one that may build:", Cmd: "kild builds create " + quoteArg(args[0]) + " --pool server\nkild builds create " + quoteArg(args[0]) + " --every-machine", Code: "usage"}
 			}
-			return save(r, http.MethodPost, "/v1/build-lists", nil, map[string]any{"scope": r.kind, "scopeId": r.id, "name": args[0], "everyMachine": every, "pool": machineList(pool), "strategy": strategy, "fallbacks": machineList(fallback)}, "made")
+			return save(r, http.MethodPost, "/v1/build-lists", nil, map[string]any{"scope": r.kind, "scopeId": r.id, "name": args[0], "everyMachine": every, "pool": machineList(pool), "strategy": strategy, "cache": cache, "fallbacks": machineList(fallback)}, "made")
 		}}), false))
 
 	edit := shape(&cobra.Command{Use: "edit <list>", Short: "Change a build list: only what you name", Args: cobra.ExactArgs(1),
 		Example: `  kild builds edit Fast --add-fallback server
-  kild builds edit default --strategy round_robin`,
+  kild builds edit default --strategy round_robin
+  kild builds edit Fast --cache share`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r, err := buildsPlace(cmd)
 			if err != nil {
@@ -262,7 +265,7 @@ that may build, with the server last. Which machines may build at all: kild node
 				return err
 			}
 			set := cmd.Flags().Changed
-			if !slices.ContainsFunc([]string{"name", "pool", "every-machine", "strategy", "fallback", "add-fallback"}, set) {
+			if !slices.ContainsFunc([]string{"name", "pool", "every-machine", "strategy", "cache", "fallback", "add-fallback"}, set) {
 				return &cliError{What: "Nothing to change", Why: "No flag says what should be different.", Fix: "For example:", Cmd: "kild builds edit " + quoteArg(args[0]) + " --add-fallback server", Code: "usage"}
 			}
 			if set("name") {
@@ -277,12 +280,15 @@ that may build, with the server last. Which machines may build at all: kild node
 			if set("strategy") {
 				l.Strategy = strategy
 			}
+			if set("cache") {
+				l.Cache = cache
+			}
 			if set("fallback") {
 				l.Fallbacks = machineList(fallback)
 			}
 			l.Fallbacks = append(l.Fallbacks, machineList(more)...)
 			return save(r, http.MethodPut, "/v1/build-lists/"+url.PathEscape(l.ID), url.Values{"revision": {strconv.Itoa(l.Revision)}},
-				map[string]any{"name": l.Name, "everyMachine": l.Everyone, "pool": l.Pool, "strategy": l.Strategy, "fallbacks": l.Fallbacks}, "changed")
+				map[string]any{"name": l.Name, "everyMachine": l.Everyone, "pool": l.Pool, "strategy": l.Strategy, "cache": l.Cache, "fallbacks": l.Fallbacks}, "changed")
 		}})
 	edit.Flags().StringVar(&name, "name", "", "another name")
 	edit.Flags().StringVar(&more, "add-fallback", "", "a machine that builds when nobody before it can")

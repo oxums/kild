@@ -32,6 +32,7 @@ Suggestions are computed once a day (`insight.interval`), when you open them and
 - **Lower** only when the new value is at least `insight.hysteresis` (20%) below the current one, so a limit does not flap.
 - **After an out-of-memory kill** the suggestion is a raise of the limit by `insight.oom.raise` (25%), at least `insight.oom.min_raise` (100 MiB), and never below the peak plus the margin. It is marked high confidence even with little data, and it shows again even if you dismissed it earlier.
 - **No limit set**: a suggested first limit from the peak plus the margin.
+- **Memory in [swap](/guides/memory-and-swap/)** counts as memory the service needs. Otherwise a service would get less because half of it is on a disk.
 - **Databases** never get fewer replicas, and a lower memory limit warns that the database may use spare memory as cache.
 - **Runtimes that size their heap to the limit** (Java, .NET, Go with `GOMEMLIMIT`, Node with `--max-old-space-size`, or a service with `memorySizeRuntimes`) grow into any limit, so a lower suggestion for them is low confidence and says why.
 

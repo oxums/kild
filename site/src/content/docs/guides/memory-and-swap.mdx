@@ -1,6 +1,6 @@
 ---
 title: Memory and swap
-description: How Kild uses the swap of each machine so that fewer services are put to sleep, who gets how much of it, how to leave it to the system, how to add swap on ext4, XFS, Btrfs and without a disk, how to encrypt it, and what each message means.
+description: How Kild uses the swap of each machine so that fewer services are put to sleep, who gets how much of it, how to add a swap file with one click or by hand, how to encrypt it, what programs are told about their memory, and what each message means.
 sidebar:
   order: 29
 ---
@@ -9,7 +9,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 Swap is room on a disk for memory that nobody has used for a while. It helps in bad moments: programs that wait for their next request give way, and the ones that work keep going. It does not replace memory. When services need more at the same time than the machine has, they get slow with swap and are ended without.
 
-If a machine has swap, Kild uses it by itself. There is nothing to turn on.
+If a machine has swap, Kild uses it by itself. There is nothing to turn on. If it has none, [add some](#add-swap).
 
 ## Who gets how much
 
@@ -76,7 +76,34 @@ For machines without a choice of their own, `memory.swap.manage` counts.
 
 ## Add swap
 
-Kild never creates swap by itself. For a machine that has none, **Manage swap…** shows the command for its disk, and goes on by itself once you ran it. How much: as much as the machine's memory, 4 GiB at most (`memory.swap.suggest_size`), and never more than a quarter of what is free.
+Right-click a machine in **Settings › Nodes** and choose **Add swap file…**. Pick a size, and **Add**. Or from a terminal:
+
+```sh
+kild nodes swap berlin-1 add         # a size that fits the machine
+kild nodes swap berlin-1 add 8GiB
+```
+
+It takes a moment, and nothing restarts. On a machine that has swap already, the button is in **Manage swap…**, and the file comes beside what is there. Only admins can do this.
+
+- **How much**: Kild suggests as much as the machine's memory, 4 GiB at most (`memory.swap.suggest_size`), and no more than a quarter of what is free. You can take more, as long as 5 GiB stay free on that disk (`memory.swap.keep_free`).
+- **Where**: in the agent's own folder, `/var/lib/kild-agent/kild-swap/swapfile`. To have it on a faster disk, set `agent.swap.dir` to a folder there in that machine's `agent.yaml` and restart its agent, before you add it. Only root may be able to change that folder, since the memory of every program can end up in the file.
+- **After a restart** the agent turns it on again, a moment after the machine is up. There is no line in `/etc/fstab`. A wrong line there can keep a machine from starting, so Kild leaves that file alone.
+- **It needs** Linux with ext4, XFS or Btrfs, and an agent that runs as root. Where Kild cannot make one, the dialog says why, and what to do there instead.
+
+### Take it away
+
+**Take away…** in **Manage swap…**, or `kild nodes swap berlin-1 remove`. What is in it goes back into memory first, which can take a few minutes, and then the file is deleted. Nothing restarts. **Keep it** stops that, and nothing is lost.
+
+Kild does not do it while
+
+- there is too little memory for what is in it. A tenth of the machine's memory has to stay free all the while (`memory.swap.remove_spare_percent`). If something else takes the memory meanwhile, Kild stops, and what is not back yet stays in the file. On a machine with other swap in use, or a Linux older than 5.15, it can only stop between two programs. Do not start anything big there until it is finished.
+- a service holds more than its memory limit, or nearly as much, together with what it has in swap. Without swap the kernel would kill it. Kild looks at that the moment you ask. With Docker it cannot see what a service has in swap, so look at those yourself.
+
+Swap that you made yourself is never touched. If you remove Kild from the machine with `--purge`, its swap file goes too.
+
+### By hand
+
+For a machine where Kild cannot do it, or a partition. Kild uses what is there, whoever made it.
 
 **ext4 and XFS**
 
@@ -102,7 +129,44 @@ echo '/swapfile none swap defaults 0 0' | sudo tee -a /etc/fstab
 
 **WSL**: put `swap=4GB` under `[wsl2]` into `.wslconfig` on Windows, then run `wsl --shutdown`. **LXC**: the host gives the container its swap, so set it there.
 
-**Take it away** with `sudo swapoff /swapfile` and remove its line from `/etc/fstab`. Everything in it has to fit into memory again.
+Take it away with `sudo swapoff /swapfile`, and remove its line from `/etc/fstab`. Everything in it has to fit into memory again.
+
+## See it
+
+- **Settings › Nodes**: each machine has a bar for its memory and one for its swap.
+- **A service's Metrics tab**: its memory chart has swap as a second area on top, once the service had some in the time you look at. What a service needs is both together, and [right-sizing](/guides/right-sizing-and-capacity/) counts it that way.
+- **Queries and dashboards**: the metric `memory_swap`, in bytes, beside `memory`.
+- **The assistant** can look all of this up. Ask it why a service is slow or was put to sleep, and it can prepare a change of the limit, the priority or **Swap**. It cannot add a swap file.
+
+## What programs are told
+
+Many programs decide at their start how much memory they will take, and go by what the machine has. On a machine with 32 GiB, ten services would each plan for 32. So Kild tells them, with variables:
+
+| | With a **Memory limit** | Without one |
+|---|---|---|
+| Every service | `KILD_MEMORY_LIMIT`, and `KILD_MEMORY_KILL_AT` with an OOM kill threshold | `KILD_MEMORY_AVAILABLE`: what it can count on now |
+| Go | `GOMEMLIMIT`: 90% of the limit | `GOMEMLIMIT`: 90% of `KILD_MEMORY_AVAILABLE` |
+| Node.js | `NODE_OPTIONS=--max-old-space-size`: 75% of the limit, and at least 128 MiB beside it where there is no OOM kill threshold | nothing |
+| Java | `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage`: a heap of half of the limit (Java alone takes a quarter) | nothing |
+| .NET | `DOTNET_GCHeapHardLimit`: 75% of the limit, only with an OOM kill threshold. Without one .NET does that by itself | nothing |
+
+- **What you set wins**, and so does what the image sets. A heap size in `NODE_OPTIONS` or `JAVA_TOOL_OPTIONS` of your own stays; other flags there are kept, and this one is added.
+- **Without a limit it is advice.** Nothing is killed for using more. Go is the only one that gets a number then, since it goes past it when it has to and only cleans up more often. The others would end there.
+- **What it can count on** is a part of what the machine has free when the service starts: three quarters for a critical service, half for a normal one, a quarter for a low one, shared by its replicas there. If that is under 256 MiB, or less than twice what the service has used before, it is told nothing.
+- **Swap is in none of these numbers.** A heap that counts on swap is a slow one.
+- **What runs well stays.** A service that ran with its memory limit and without a heap size is not told one: a smaller heap could end it, and a larger one can push what it has beside the heap over the limit. Its log says so. To have Kild choose one, switch **Size runtimes to the limit** off and on again, or set a size yourself.
+- A service gets new numbers with its next deployment, and its log says what it was told. Java prints a line of its own about it, `Picked up JAVA_TOOL_OPTIONS: …`, which is no error.
+
+To switch it off for a service: **Settings › Resources › Size runtimes to the limit**. The `KILD_…` variables stay.
+
+Python, Ruby and PHP have no such switch. There, memory is the number of workers times what one takes:
+
+| | What to set |
+|---|---|
+| Gunicorn, Uvicorn | `WEB_CONCURRENCY`. For Gunicorn also `--max-requests` against a slow leak |
+| Puma | `WEB_CONCURRENCY` and `RAILS_MAX_THREADS` |
+| PHP-FPM | `pm.max_children`, and `memory_limit` for a single request |
+| Celery, Sidekiq | `--concurrency`; for Celery also `--max-memory-per-child` |
 
 ## Passwords in swap
 
@@ -131,6 +195,8 @@ Everything on that partition is erased at each start. Check twice that it is the
 - **c/docker** limits swap only together with memory, so a service there needs a **Memory limit** to get any. It cannot move unused memory by itself either: the kernel does that when memory is short. It cannot pause a service that sleeps, so there is no memory to move then.
 - **Podman** changes a limit with the next deployment, not at once.
 - **Kubernetes** decides itself who may use swap. **Swap** has no effect there.
+- **c/docker and Kubernetes** do not say how much of a service is in swap. So there is no area for it in the memory chart, and Kild cannot tell you which service needs the swap file before you take it away.
+- **On Kubernetes** a service with a limit gets `KILD_MEMORY_LIMIT` only. Kild cannot see there what the image sets itself, so it says nothing to Go, Node.js, Java and .NET.
 - Kild does not count swap when it [chooses a node](/guides/nodes/#services-on-nodes) for a service.
 - When the server cannot reach a node, services there keep their limits, and only the kernel protects that machine until it is back.
 
@@ -138,7 +204,9 @@ Everything on that partition is erased at each start. Check twice that it is the
 
 | Method and path | What it does |
 |---|---|
-| `GET /v1/instance/memory?node=berlin-1` | A machine's memory and swap, who manages it, what each service has there, where the memory of paused services is and what it waits for (`pausedMemory`), and what Kild did to make room. Without `node`: the server's. Admins only |
+| `GET /v1/instance/memory?node=berlin-1` | A machine's memory and swap, who manages it, what each service has there, where the memory of paused services is and what it waits for (`pausedMemory`), what Kild did to make room, and the swap file that Kild made or could make there (`swapFile`). Without `node`: the server's. Admins only |
+| `POST /v1/nodes/{id}/swap-file` | Makes a swap file, `{"sizeBytes": 4294967296}`, and turns it on. Without a size: `suggestedBytes`. Answers at once; `swapFile.state` says how far it is. While one is being taken away, this keeps it. Admins only |
+| `POST /v1/nodes/{id}/swap-file/remove` | Takes that file away, once everything in it is back in memory. Admins only |
 | `PATCH /v1/nodes/{id}` | `{"swap": "system"}`, `kild` or `default`. The id `server` is the server's own machine |
 | `GET /v1/resources/{id}/swap` | What **Automatic** comes to for a service, on each machine it runs on or is paused on, and how much of its memory is in swap |
 
@@ -152,7 +220,15 @@ Everything on that partition is erased at each start. Check twice that it is the
 | `memory.swap.min_share` | 64 MiB | The least a small service gets |
 | `memory.swap.slow_percent` | 25% | What is left of a share on a slow disk |
 | `memory.swap.discount.fast`, `memory.swap.discount.slow` | 50%, 10% | How much of the free swap counts as room |
-| `memory.swap.suggest_size` | 4 GiB | The size in the command for a machine without swap, at most |
+| `memory.swap.suggest_size` | 4 GiB | The size that Kild suggests for a swap file, at most |
+| `memory.swap.keep_free` | 5 GiB | What a swap file that Kild makes leaves free on its disk |
+| `memory.swap.remove_spare_percent` | 10% | Memory that stays free while a swap file is taken away, or it stays |
+| `memory.swap.needs_percent` | 95% | From this share of its memory limit on, with what it has in swap, a service needs its swap |
+| `agent.swap.dir` | | The folder for the swap file, in the machine's `agent.yaml`. Empty: the agent's own |
+| `memory.runtime.go_percent`, `node_percent`, `java_percent`, `dotnet_percent` | 90, 75, 50, 75% | How much of the memory limit a heap may have |
+| `memory.runtime.node_beside` | 128 MiB | What stays beside the heap of Node.js without an OOM kill threshold, but never more than half of the limit |
+| `memory.priority.critical.available_percent`, `normal`, `low` | 75, 50, 25% | How much of what is free a service without a limit can count on. 0: it is told nothing |
+| `memory.runtime.available_min` | 256 MiB | With less than this to count on it is told nothing |
 | `memory.paused.after` | 10 min | How long a service is paused before its memory goes to swap. 0: never |
 | `memory.paused.pays_after` | 30 min | It has to be likely that the service stays paused for this much longer |
 | `memory.paused.rate` | 16 MiB | How much goes out in a second |
@@ -169,9 +245,25 @@ Everything on that partition is erased at each start. Check twice that it is the
 
 | Message | What to do |
 |---|---|
-| **This machine has no swap.** | Run the command shown with it. Without one, the line says what stands in the way |
+| **This machine has no swap.** | Choose a size and **Add**. Without that button, the line says what stands in the way, and what to do |
+| **This machine is a container (LXC, Docker or similar), so its swap belongs to the machine around it.** | Give it swap there. On Proxmox: `pct set 100 --swap 4096`, with the container's number |
+| **WSL makes its swap itself.** | Set `swap=4GB` under `[wsl2]` in `.wslconfig` on Windows, then `wsl --shutdown` |
+| **The kild agent does not run as root there, and only root may turn swap on.** | Make the file by hand, with the command shown |
+| **The kild agent there is older and cannot make a swap file yet.** | `kild nodes update berlin-1`. On the server itself: restart the agent |
+| *900 MiB* **are free on its disk, and** *5.0 GiB* **of that have to stay free (memory.swap.keep_free).** | Free some space: `sudo kild agent images prune`. Or put the file on another disk (`agent.swap.dir`), or lower the setting |
+| */var/lib/kild-agent/kild-swap* **is on** *tmpfs***.** or **Its disk is ZFS, where swap can lock the machine up.** | Set `agent.swap.dir` to a folder on ext4, XFS or Btrfs in `agent.yaml`, and restart the agent |
+| *…/kild-swap/swapfile* **is there already, and Kild did not make it** | Look at what it is: `swapon --show`. Once nobody needs it, turn it off and delete it, then try again |
+| *mkswap* **is not installed** | Install it with the command shown (`util-linux`) |
+| *2.1 GiB* **is in the swap file, and there is room for** *1.0 GiB* **elsewhere** | Put services to sleep, or restart those with the most in swap. Then take the file away again |
+| **only** *300 MiB* **of memory was left while the swap file was being emptied, so it stays** | The same. Nothing was lost |
+| **Without swap the kernel would kill** *web* | Restart that service, or raise its memory limit. Then take the file away |
+| **A container component on** *berlin-1* **does not say how much its services have in swap** | See whether it runs in **Settings › Components**, then try again |
+| */mnt/fast* **is open to others than root, so somebody could put another file there and read the memory of every program.** | Run the command in the message, or set `agent.swap.dir` to a folder that only root can change |
+| **agent.swap.dir is** *swap***, which does not say where that is.** | Write the whole path, from `/` on, in the machine's `agent.yaml`, and restart its agent |
+| **the agent could not note what was asked for, so nothing was changed** | Most likely its disk is full. To take the file away all the same, run the command in the message |
 | **There is too little room on its disk for a swap file: only** *900 MiB* **are free.** | Free some space on `/`, or use compressed memory |
 | **Kild knows how to make a swap file on ext4, XFS and Btrfs, and its disk is** *f2fs***.** | Use a partition of its own, or compressed memory |
+| *…* **cannot be read, so this Kild does not know its swap file any more** | Run the command in the message. It turns that file off and deletes it, and then you can add one again |
 | **It is on ZFS, where the machine can lock up when memory is short.** | Move the swap to a partition of its own |
 | **It is not encrypted: what services keep in memory, passwords too, can end up on that disk in clear text.** | See [passwords in swap](#passwords-in-swap) |
 | **The kernel uses it only in an emergency (vm.swappiness is 0).** | `sudo sysctl vm.swappiness=60`. To keep it, put `vm.swappiness=60` into `/etc/sysctl.d/90-swap.conf` |

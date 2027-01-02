@@ -48,7 +48,7 @@ Kild leaves out nodes that cannot run it: unreachable or closed for new work, fo
 
 **Why is it there?** The deployment's page lists each replica with its node. **Why here?** beside it shows which nodes Kild looked at and why it left the others out. `kild nodes where` prints the same for the whole environment. On the canvas, a service shows one dot per replica once they are on more than one node, and one that waits or does not answer looks different.
 
-A node that runs short of memory makes room like the server does: [what happens then](/guides/sleeping-services/#when-the-server-runs-short-of-memory). **Manage swap…** in its context menu says who shares out its [swap](/guides/memory-and-swap/).
+A node that runs short of memory makes room like the server does: [what happens then](/guides/sleeping-services/#when-the-server-runs-short-of-memory). **Add swap file…** in its context menu gives it [swap](/guides/memory-and-swap/#add-swap), and **Manage swap…** says who shares out what it has.
 
 ### Choose where a service runs
 

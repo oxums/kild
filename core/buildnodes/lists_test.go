@@ -76,7 +76,7 @@ func (f *fleet) save(l BuildList) BuildList {
 // begin has somebody wait for the image of a deployment by a list, and returns how that ends.
 func (f *fleet) begin(ctx context.Context, deployment, list string) (*order, <-chan error) {
 	o := f.order(deployment, mine)
-	o.Job.List, o.ctx = list, ctx
+	o.List, o.ctx = list, ctx
 	end := make(chan error, 1)
 	go func() { end <- f.Build(ctx, o.Job) }()
 	return o, end
@@ -164,8 +164,8 @@ func TestServerInAPool(t *testing.T) {
 	var last *order
 	for i := range 3 {
 		o := f.order(fmt.Sprintf("dep_%d", i), mine)
-		o.Job.List, last = l.ID, o
-		o.Job.Server = func() error {
+		o.List, last = l.ID, o
+		o.Server = func() error {
 			most.Store(max(most.Load(), at.Add(1)))
 			defer at.Add(-1)
 			<-g

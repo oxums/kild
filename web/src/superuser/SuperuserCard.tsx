@@ -206,7 +206,7 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
       exit={{ opacity: 0, y: reduce ? 0 : -6, scale: reduce ? 1 : 0.98, transition: { duration: 0.15 } }}
       transition={spring}
       onContextMenu={menu}
-      className="relative mb-3 rounded-[12px] border border-line bg-[color-mix(in_oklab,var(--color-bg),var(--color-canvas)_50%)] px-3 py-2.5 outline-none shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]"
+      className="relative mb-3 rounded-[12px] border border-line bg-[color-mix(in_oklab,var(--color-bg),var(--color-canvas)_50%)] px-3 pt-1 pb-2.5 outline-none shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]"
     >
       {/* the flash: a ring that fades out, replayed per request */}
       {flash > 0 && (
@@ -253,14 +253,14 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
       {/* Loading is as tall as a login; anything else springs to its height. */}
       <AutoHeight>
         {q.isPending ? (
-          <Skeleton className="mt-1.5 h-16 rounded-sm" />
+          <Skeleton className="mt-0.5 h-16 rounded-sm" />
         ) : problem ? (
           <Notice icon={ShieldAlert} tone="danger" title={problem.title}>
             {problem.detail}
             {problem.retryAfter ? ` Try again in ${problem.retryAfter} s.` : ""}
           </Notice>
         ) : view?.found ? (
-          <dl className="mt-1.5 rounded-sm bg-tint/[0.035]">
+          <dl className="mt-0.5 rounded-sm bg-tint/[0.035]">
             {fields.map((f) => (
               <ValueRow
                 key={f}

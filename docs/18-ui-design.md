@@ -148,7 +148,7 @@ The variable editor from [11-platform-core.md](11-platform-core.md): table and r
 
 ### Metrics tab
 
-The service's CPU, RAM, network in and out and disk over a chosen range, in uPlot, in the metric colours. A service with GPUs has two more, how busy they are and their memory, with a list of its GPUs above (`web/src/gpu`, D381). Both end at 100 % or at the card's memory, so a quiet card looks quiet.
+The service's CPU, RAM, network in and out and disk over a chosen range, in uPlot, in the metric colours. A service with GPUs has two more, how busy they are and their memory, with a list of its GPUs above (`web/src/gpu`, D381). The first always ends at 100 %, so a quiet card looks quiet.
 
 ### GPUs (D381)
 

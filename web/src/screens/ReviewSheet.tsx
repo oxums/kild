@@ -165,7 +165,7 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
             }}
           >
             <Input value={message} onChange={(e) => setMessage(e.target.value)} placeholder={suggested} aria-label="Describe these changes" maxLength={200} />
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <Button variant="ghost" size="sm" icon={Trash2} onClick={discardAll}>
                 Discard all
               </Button>

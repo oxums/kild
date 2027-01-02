@@ -76,7 +76,7 @@ Kild honours a subset. A property it cannot honour stops the dev box with the li
 | `containerEnv`, `remoteEnv` | Environment variables; `${containerEnv:VAR}` in `remoteEnv` is read in the shell |
 | `workspaceFolder` | Where commands, terminals and the editor start. `/workspaces/<name>` is where the checkout goes; a folder below the checkout, such as `/workspaces/api/packages/web`, has to exist in the repository. `/workspaces` itself is not accepted: the volume is there |
 | `mounts` | Only `type=volume` mounts, as more volumes of this dev box alone. They are never shared with another one, and are deleted with it |
-| `hostRequirements` | `cpus`, `memory` (`8gb`), `storage` (`32gb`) size the dev box when you do not. It gets at most `sandbox.cpu.max`, `sandbox.memory.max`, `devbox.disk.max` and what is left of `devbox.user.max_disk`; the setup log says when that is less |
+| `hostRequirements` | `cpus`, `memory` (`8gb`), `storage` (`32gb`) size the dev box when you do not. It gets at most `sandbox.cpu.max`, `sandbox.memory.max`, `devbox.disk.max` and what is left of `devbox.user.max_disk`; the setup log says when that is less. `gpu` gives it a [GPU](/guides/gpus/#dev-boxes) |
 | `customizations.vscode.extensions` | Installed in the browser editor from [Open VSX](https://open-vsx.org), which does not have every extension of the Visual Studio Marketplace. The setup log names the ones it could not install |
 
 ### Accepted with a note

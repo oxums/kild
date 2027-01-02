@@ -30,9 +30,9 @@ The driver of a card runs in the machine's own kernel, and the kernel is what ke
 
 1. Open **Settings › GPUs**. It lists your machines. Choose **Turn on…** next to the one with the card. This leads to the settings of its container backend.
 
-2. Press **Test connection**. It goes through everything a card needs, and where something is missing it has the command for your Linux. Run it on that machine, then press the button again until every line is green.
+2. Turn on **Give GPUs to services** there, and press **Test connection** before you save. It goes through everything a card needs, and where something is missing it has the command for your Linux. Run it on that machine, then press the button again until every line is green.
 
-3. Turn on **Give GPUs to services** there, and save.
+3. Save.
 
 4. Back in **Settings › GPUs**, choose the projects that may use them.
 
@@ -59,7 +59,7 @@ There are commands for Debian, Ubuntu, Proxmox VE, Fedora, RHEL and its relative
 
 ## Give a service a GPU
 
-Open the service's **Settings** and raise **GPU**. Then choose **Any GPU** or a model. The list has what your machines really have and how many of each are free. Below it you see what would happen, before you deploy.
+Open the service's **Settings** and raise **GPUs per replica**, under **Resources**. Then choose **Any GPU** or a model. The list has what your machines really have and how many of each are free. Below it you see what would happen, before you deploy.
 
 The same in other ways:
 
@@ -98,7 +98,7 @@ To see who has which card, open **Settings › GPUs**, or run `kild gpus`.
 
 **Settings › Nodes** shows the cards of each machine: free, in use, reserved, not used, or not working. Click a machine for the details: who has each card, how busy it is, its memory and its temperature. The menu of a card leads to the service, and takes the card out of use.
 
-The service's own **Settings** and **Metrics** show the same for its cards. In the query language the metrics are called `gpu_percent`, `gpu_memory`, `gpu_memory_total` and `gpu_temperature`.
+The service's own **Metrics** show the same for its cards. In the query language the metrics are called `gpu_percent`, `gpu_memory`, `gpu_memory_total` and `gpu_temperature`.
 
 - **How busy a card is** says how much of the last moment it ran something. A small program can keep it at 100 %.
 - **Intel's driver** does not say how much memory a card has.
@@ -132,6 +132,8 @@ vLLM and llama.cpp answer once the model is downloaded and loaded. That can take
 
 Right-click the service and choose **Use as Kild's assistant…**. The button is in its **Settings** too. Kild fills in the provider, tests it and picks a model. This needs no domain: Kild finds the service by itself, also after it moved, and wakes it when it sleeps. Only admins can do this.
 
+While **Settings › AI** is open, Kild tests each provider every minute (`ui.ai.health_interval`). This wakes the service too, and keeps it awake.
+
 <Aside type="caution">
 Whoever can change that service can read what people ask the assistant, and answer in its place.
 </Aside>
@@ -140,7 +142,7 @@ The assistant works with tools, which needs a model that can call them, such as 
 
 ### A model on several GPUs
 
-With vLLM, raise **GPU** in the service's settings to 2, and add `--tensor-parallel-size 2` to its start command. Its processes talk through shared memory, and 64 MB are too little for that. An admin raises **/dev/shm size** in the settings of the container backend, for example to 8192 MiB. Ollama and llama.cpp spread a model over the cards they have by themselves.
+With vLLM, raise **GPUs per replica** in the service's settings to 2, and add `--tensor-parallel-size 2` to its start command. Its processes talk through shared memory, and 64 MB are too little for that. An admin raises **/dev/shm size** in the settings of the container backend, for example to 8192 MiB. Ollama and llama.cpp spread a model over the cards they have by themselves.
 
 ## Dev boxes
 

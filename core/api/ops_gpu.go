@@ -536,6 +536,8 @@ func (s *Server) gpuHour(ctx context.Context, now time.Time) map[string][]float6
 	if !ok {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, setHistoryTimeout.Get(s.cfg, config.Instance)) // the list of GPUs does not wait for a store that hangs
+	defer cancel()
 	const minutes = 60
 	start := now.Add(-(minutes - 1) * time.Minute)
 	res, err := m.QueryMetrics(ctx, &telemetryv1.QueryMetricsRequest{Query: "gpu_percent", StartMs: start.UnixMilli(), EndMs: now.UnixMilli(), StepMs: time.Minute.Milliseconds(),

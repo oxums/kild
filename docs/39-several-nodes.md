@@ -35,6 +35,78 @@ Words: a **copy** is the service on one node. A **node** is a machine.
 - **Labels for nodes** (`ssd`, `office`), on the node's page, in its menu and `kild nodes set --label`.
 - The node's page and the drain dialog get **If this node goes down**: which services stop, which go on elsewhere, and who takes the visitors. It is computed from the same rules the router uses, nothing is stopped.
 
+### How a copy is stored (for the packages that use it)
+
+**The setting**, `config.placement`, one of these. Node ids, a name is turned into the id when it is saved. What is there today (`regions`, or `replicas` with `nodes` and `spread`) stays as it is and means what it meant.
+
+```jsonc
+{ "copies": { "server": 1, "nd_a": 2 } }   // On these nodes: how many on each
+{ "each": true }                            // On each node. nodematch adds "required"
+```
+
+**The numbers**, a record of kind `service.copies` with the service's id. It is read only when a copy gets its place, and changed in one transaction.
+
+```jsonc
+{ "copies": [ { "number": 1, "node": "server", "slot": 0 }, { "number": 2, "node": "nd_a", "slot": 0, "name": "berlin-1" } ] }   // slot: the first, second... copy on that node
+```
+
+- First the server, then the nodes in the order they joined. A new one gets the highest number so far plus one. Entries stay when a node is taken away. A machine that joins again under the name of one that was removed gets its number back.
+- By hand: a number is given to another node, from the next deployment on.
+
+**The workload** is still `<deployment>-<replica>`, and `replica` is still the number less one. So **there are gaps**: with numbers 1 and 3 there is no replica 1. Nobody may count from 0 to n-1 any more. `Engine.replicaSet(d)` gives the indexes there are, for every kind of service.
+
+**The placement book** has a row for every copy, also on a server without other nodes. `detail.home` is the node the number belongs to. With a home, no copy is ever placed elsewhere. States:
+
+| `state` | `node` | |
+|---|---|---|
+| `placed` | set | As today. Also while that node is off: it starts there when the node is back |
+| `waiting` | empty | Its node is there and cannot take it now. `detail.reason` says why |
+| `left_out` | empty | Only On each node: that machine can never run it. Does not count in "2 of 3 nodes" |
+| `live` | set | In a version that is still going from node to node: this copy has taken over |
+| `yielded` | set | In the version it replaces: stopped, because the new one has taken over there. Starts again if the update fails |
+
+**An update** is two deployments and these rows, nothing else. For each node in turn: the new copy starts beside the old one (after it when both need the same GPU) and gets ready, its row becomes `live` and the old one's `yielded`, names and routes follow, the old copy stops. After the last one the new version is Active and the old one drains as today. If a copy fails, the new deployment notes why (`snapshot.back`) and goes the same way back, also over nodes that were done: a service never stays on two versions. After a crash the rows say where it was.
+
+Three cases:
+
+- **A node that was off catches up after the version is Active.** What goes wrong there is that copy's own trouble. The others keep the new version, the copy shows why it failed, and it is tried again with the growing wait of any crashed copy (`deploy.restart.backoff.*`). It does not stop trying while another copy works. The deployment counts as crashed only when none of its copies works. The same is true of any copy on chosen nodes that crashes later.
+- **A newer deployment comes during an update.** As long as no node was taken over, it replaces the older one at once, as today. After that it builds, then waits, and says for what: "Waits until the update before it is through (2 of 5 nodes done)", with **Cancel that update** beside it (its page, its menu, `kild service <service> deployments abort`). Cancelling goes back node by node, and then the newer one starts.
+- **An update that stands still.** It always ends by itself, because each node is tried once and each part of that has a limit:
+
+| Part | Limit | Then |
+|---|---|---|
+| Image and start | `deploy.start.prepare_timeout` | Back |
+| Health check | `healthcheckTimeout` of the service | Back |
+| A node goes away meanwhile | As soon as it counts as unreachable (`cluster.heartbeat.timeout`) | That node is left out and catches up later |
+| The old copy does not stop | Its grace period and a moment | If both need the same GPU: back. Else the new one works already, and the supervisor ends the old one |
+| On the way back, the old copy does not get ready | The same two limits | It goes on with the next node. The old copy is tried again like any crashed one |
+| No chosen node is there at all | None, nothing was touched yet | It waits and says so, as today. A newer one replaces it, and it can be cancelled |
+
+**Who asks** uses one function, for replicas that Kild placed anywhere too. One query for an environment, the rest is in memory:
+
+```go
+func (e *Engine) Copies(ctx context.Context, envID string) (map[string][]Copy, error) // by service, numbers in order
+
+type Copy struct {
+	Number           int    // as people see it, from 1
+	Replica          int    // Number-1, as in the API and in workload ids
+	Node, NodeName   string // "server" or an id. Where it belongs, also while it waits
+	Region           string
+	Fixed            bool   // the number belongs to the node
+	Deployment       string // the version it runs, not the same for all during an update
+	Workload         string
+	Address          string // on the private network. "": nobody can reach it now
+	State            CopyState // ready, starting, unhealthy, failed, unreachable, waiting, left_out, sleeping, paused
+	Reason           string
+}
+```
+
+- **Values of one copy.** The snapshot keeps a mark where a value differs per copy (`KILD_NODE`, its own `KILD_PRIVATE_DOMAIN`, also inside other variables and files). `Engine.copyEnv` fills them in when the copy starts, and is where values per node (part 8) go. Everybody else who opens a snapshot gets the generic value.
+- **Names.** A copy has `2.api`, `berlin-1.api` and `api-2?`, and while it is ready `api` and `all.api`. A name with `?` is answered only when nobody has it without: so a service that is really called `api-2` wins, on every node and without the server.
+- **Volumes:** refused with more than one copy until part 7. Then the volume of a copy is the one whose lease is on its node.
+- **Sleep:** the rows go, the numbers stay, and it wakes on all its nodes that are on. An old version kept for workflows has one copy, with the number of the node it is woken on.
+- **Limits:** `placement.copies.max` (100) for both choices, `deploy.nodes.at_once` (1).
+
 ## 2. Views per node
 
 - **Terminal:** tabs or a split, one per node. **Type into all** sends each key to every open terminal. It is off by default, and a coloured frame shows when it is on.

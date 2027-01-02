@@ -20,7 +20,7 @@ import { bytes } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { titleOf } from "@/nodes/mesh-logic";
 import { copy, errorText } from "@/panel/ops";
-import { getSetting } from "@/settings/store";
+import { getSetting, useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
@@ -70,7 +70,8 @@ export function BuildElsewhereHost() {
 const called = (m: BuildElsewhereMachine) => (m.id === SERVER ? "the server" : m.name);
 
 function Elsewhere({ ask, open }: { ask: Ask; open: boolean }) {
-  const q = useQuery({ queryKey: blk.elsewhere(ask.serviceId), queryFn: () => buildListsApi.elsewhere(ask.serviceId), enabled: open, staleTime: 0, refetchInterval: open && getSetting("ui.builds.machines_refresh"), retry: false });
+  const every = useSetting("ui.builds.machines_refresh");
+  const q = useQuery({ queryKey: blk.elsewhere(ask.serviceId), queryFn: () => buildListsApi.elsewhere(ask.serviceId), enabled: open, staleTime: 0, refetchInterval: open && every, retry: false });
   const [fresh, setFresh] = useState(!!ask.stale);
   const [clear, setClear] = useState(false);
   const [busy, setBusy] = useState("");

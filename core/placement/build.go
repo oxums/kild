@@ -125,7 +125,7 @@ func (r *BuildRequest) against(m *BuildMachine) (why string, soon bool) {
 		return "It was tried: " + lowerFirst(tried), false
 	case !r.List.inPool(m.ID) && !slices.Contains(r.List.Fallbacks, m.ID):
 		return "It is not in the build list " + r.List.Name, false
-	case m.Out != "" && !(m.Short && full):
+	case m.Out != "" && (!m.Short || !full):
 		return m.Out, m.Soon
 	case m.Arch != r.Arch && !r.Emulate:
 		return fmt.Sprintf("It is %s, the image is for %s, and building for other processors is off (build.nodes.emulate)", ArchTitle(m.Arch), ArchTitle(r.Arch)), false

@@ -235,7 +235,7 @@ function Rail({ rail, f, filtered, setFilter, clearAll, loading }: { rail: Retur
               </button>
             ))}
       </div>
-      {rail.tags.length > 0 && (
+      {!loading && rail.tags.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <div className="flex h-6 items-center px-2 text-2xs font-medium text-fg-subtle">Tags</div>
           <div className="flex flex-wrap gap-1 px-1.5">

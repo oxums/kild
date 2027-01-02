@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -143,6 +144,18 @@ func (s *Server) devboxGPU(ctx context.Context, env coding.DevEnv, node, box str
 	}
 	q := gpu.Request{Count: 1, Vendor: deploy.SetGPUVendor.Get(s.cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: env.ProjectID}})}
 	return s.deploy.SpareGPU(ctx, firstNonEmpty(node, placement.Server), backend, q, box)
+}
+
+// gpuChange says in a review what becomes of a service's GPU setting.
+func gpuChange(after any) string {
+	var q gpu.Request
+	if raw, err := json.Marshal(after); err != nil || json.Unmarshal(raw, &q) != nil || q.Count <= 0 {
+		return "Take its GPUs away"
+	}
+	if q.Model != "" {
+		q.Vendor = ""
+	}
+	return "Give each replica " + q.String()
 }
 
 // ---- what there is ----

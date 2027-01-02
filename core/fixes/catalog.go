@@ -64,6 +64,7 @@ func do(text string, command ...string) []Step {
 
 // nodesGuide is the user guide's page on nodes; its Troubleshooting section
 // lists the messages below and more.
+const gpusGuide = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/gpus.mdx"
 const nodesGuide = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx"
 
 // machines is the guide about virtual machines; its Troubleshooting has every message.
@@ -139,6 +140,15 @@ var builtin = []Pattern{
 			do("Then start the move again", "kild volumes move <volume> --to <node>"),
 		),
 		Docs: nodesGuide + "#moving-a-volume",
+	}},
+	{Match: `No machine[^\n]* can run it now[^\n]* needed, and it (only )?has `, Hint: Hint{
+		Code: "no_gpu_fits", Title: "No machine has a GPU free for it",
+		Why: "Each GPU belongs to one service at a time, and those that fit have one. The deployment waits and starts by itself once one is free.",
+		Steps: steps(
+			do("See every GPU and who has it", "kild gpus"),
+			do("Stop or delete a service that has one, or choose another GPU, or fewer, in this service's Settings, Resources"),
+		),
+		Docs: gpusGuide + "#a-service-waits-for-a-gpu",
 	}},
 	{Match: `No machine[^\n]* can run it now`, Hint: Hint{
 		Code: "no_node_fits", Title: "No machine fits this service",

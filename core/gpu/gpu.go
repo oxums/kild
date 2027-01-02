@@ -442,7 +442,7 @@ func (s Settings) TestImage() string {
 // SettingsSchema are the properties of Settings in a backend's instance schema.
 const SettingsSchema = `
     "gpu": {"type": "boolean", "default": false, "title": "Give GPUs to services",
-      "description": "Services may ask for the NVIDIA, AMD and Intel GPUs of this machine, once their project is allowed to. Only for projects whose code you trust: the GPU's driver runs in this machine's kernel, and a container with a GPU talks to it directly. Test connection checks the cards and their drivers, for NVIDIA also its toolkit and device file, and says what is missing.",
+      "description": "Services of projects that may use GPUs get those of this machine, from NVIDIA, AMD and Intel. Only for code you trust: the GPU's driver runs in this machine's kernel. Test connection says what is missing.",
       "x-ui": {"group": "GPUs", "order": 86}},
     "gpuExclude": {"type": "array", "items": {"type": "string", "pattern": "^((nvidia|amd|intel)\\.com/gpu=)?((GPU|MIG)-[0-9a-zA-Z-]+|[0-9a-fA-F]{4,8}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-7])$"}, "uniqueItems": true, "default": [], "title": "GPUs taken out of use",
       "description": "Cards that no service gets, for example one that drives a screen, by their ids or by their places in the machine, such as 0000:03:00.0. Test connection shows the ids of AMD's and Intel's cards, nvidia-smi -L those of NVIDIA's. The parts of a card go with it. A service that has one keeps it until it is deployed again.",

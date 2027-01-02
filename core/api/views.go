@@ -710,6 +710,8 @@ func summarize(path string, before, after any) string {
 		return "Volume driver back to the default"
 	case path == "bindings."+aspectDriver:
 		return fmt.Sprintf("Keep its volumes with volume driver %v", after)
+	case path == "config.gpu":
+		return gpuChange(after)
 	case strings.HasPrefix(path, "variables."):
 		k := strings.TrimPrefix(path, "variables.")
 		switch {

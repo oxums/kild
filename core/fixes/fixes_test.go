@@ -151,6 +151,7 @@ var samples = []struct{ text, code string }{
 	{`berlin-1 has a copy of volume pgdata that may hold data nothing else has, so nothing is copied over it.`, "volume_old_copy"},
 	{`Copy failed: write /x: no space left on this machine for the volume`, "volume_copy_stopped"},
 	{`nothing went from server to berlin-1 for 15m0s`, "volume_copy_stopped"},
+	{`No machine can run it now, so it waits and starts by itself once one can. server: 1 RTX 4090 needed, and it has 0 of 2 free (used by Ollama)`, "no_gpu_fits"},
 	{`No machine in eu can run it now, so it waits and starts by itself once one can. server: Not enough memory`, "no_node_fits"},
 	{`node berlin-1 has been unreachable since 14:02 UTC. What runs there keeps running.`, "node_unreachable"},
 	{`berlin-1 has not answered for 3m0s and its agent is not connected, so it is switched off or has no network. Start it, or check its network, then look again: kild nodes mesh test server berlin-1`, "node_no_path"},

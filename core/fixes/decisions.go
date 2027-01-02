@@ -126,6 +126,7 @@ var decisions = map[string]decision{
 	"kild registry add docker.io":                          {why: kildCLI},
 	"kild registry add <host>":                             {why: fillIn},
 	"kild registry check <host>":                           {why: fillIn},
+	"kild gpus":                                            {why: kildCLI},
 	"kild nodes mesh":                                      {why: kildCLI},
 	"kild nodes where":                                     {why: kildCLI},
 	"kild nodes show <node>":                               {why: fillIn},

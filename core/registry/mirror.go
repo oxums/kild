@@ -1036,6 +1036,11 @@ func OnInternet(ctx context.Context) context.Context {
 	return context.WithValue(ctx, onInternet{}, true)
 }
 
+// ForFork is ctx for an image that the code of a fork names. A stranger wrote
+// that: it is asked for on the internet only, and without the project's logins,
+// which its builds do not get either.
+func ForFork(ctx context.Context) context.Context { return InProject(OnInternet(ctx), "") }
+
 // RemoteDigest asks an image's registry which manifest digest tag ref points
 // to now (one HEAD request; free on Docker Hub), authenticating like the
 // pull-through cache (registry.mirror.logins). ref is a normal image

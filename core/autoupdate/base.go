@@ -102,7 +102,10 @@ func (e *Engine) baseLatest(ctx context.Context, s Service, now time.Time) (stri
 			out[i] = b.Digest
 			continue
 		}
-		key := s.ProjectID + "|" + b.Ref
+		key, ask := s.ProjectID+"|"+b.Ref, b.Asking(ctx)
+		if s.Fork { // no answer is shared: the others ask with the project's logins
+			key, ask = "fork|"+key, registry.ForFork(ctx)
+		}
 		c.mu.Lock()
 		hit, ok := c.m[key]
 		c.mu.Unlock()
@@ -110,7 +113,7 @@ func (e *Engine) baseLatest(ctx context.Context, s Service, now time.Time) (stri
 			out[i] = hit.digest
 			continue
 		}
-		dg, err := e.host.Digest(b.Asking(ctx), b.Ref)
+		dg, err := e.host.Digest(ask, b.Ref)
 		if err != nil {
 			return "", "", err // the check backs off (autoupdate.retry_after_error); nothing is announced
 		}

@@ -142,6 +142,10 @@ func (s *Server) scanLogin(ctx context.Context, img *scan.Image) {
 	}
 }
 
+// mostForkBases is how many images the code of a fork gets this server to ask
+// for after a build, as for a build on another machine.
+const mostForkBases = 20
+
 // scanBuilt records the base images of a finished build (base image watch).
 func (s *Server) scanBuilt(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot, _ string, res *builderv1.BuildResult) {
 	if len(res.GetBaseImages()) == 0 {
@@ -151,14 +155,20 @@ func (s *Server) scanBuilt(ctx context.Context, d *domain.Deployment, snap *depl
 	if on := snap.BuiltOn; on != nil && on.Node != nodes.ServerID {
 		node = on.Node
 	}
-	bases := make([]autoupdate.BaseImage, 0, len(res.GetBaseImages()))
-	for _, b := range res.GetBaseImages() {
+	named, ask := res.GetBaseImages(), registry.InProject(ctx, snap.ProjectID)
+	if fork, err := fromFork(ctx, s.st, d.EnvironmentID); fork || err != nil { // not known: it may be one
+		named, ask = named[:min(len(named), mostForkBases)], registry.ForFork(ctx)
+	}
+	ask, cancel := context.WithTimeout(ask, autoupdate.CheckTimeout(s.cfg)) // for all of them: the deployment waits for this
+	defer cancel()
+	bases := make([]autoupdate.BaseImage, 0, len(named))
+	for _, b := range named {
 		bi := autoupdate.BaseImage{Ref: b.GetRef(), Digest: b.GetDigest(), Pinned: b.GetDigest() != "", Node: node}
 		if bi.Digest == "" {
 			if s.cache.reg == nil {
 				return // nothing reads registries: base image watch needs the embedded registry
 			}
-			dg, err := s.cache.reg.RemoteDigest(bi.Asking(registry.InProject(ctx, snap.ProjectID)), bi.Ref)
+			dg, err := s.cache.reg.RemoteDigest(bi.Asking(ask), bi.Ref)
 			if err != nil { // not watched until a later build reads it; a guessed digest would announce a false move
 				s.log.Info("scan: base image digest unknown", "deployment", d.ID, "image", bi.Ref, "err", err)
 				continue

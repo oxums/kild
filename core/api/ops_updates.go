@@ -28,6 +28,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/templates"
@@ -72,8 +73,17 @@ func (h updateHost) Services(ctx context.Context) ([]autoupdate.Service, error) 
 		return nil, err
 	}
 	var bases map[string][]autoupdate.BaseImage // built services' base images (base image watch, D204)
+	forks := map[string]bool{}                  // environments whose code a stranger wrote
 	if autoupdate.SetBaseEnabled.Get(s.cfg, config.Instance) {
-		bases = s.scanBases(ctx, envIDs)
+		if bases = s.scanBases(ctx, envIDs); len(bases) > 0 {
+			pvs, err := previews.List(ctx, s.st)
+			if err != nil {
+				return nil, err
+			}
+			for _, pv := range pvs {
+				forks[pv.EnvironmentID] = pv.Fork
+			}
+		}
 	}
 	var out []autoupdate.Service
 	for _, e := range envs {
@@ -97,6 +107,7 @@ func (h updateHost) Services(ctx context.Context) ([]autoupdate.Service, error) 
 			}
 			if sp.Source.Repo != "" {
 				if sv, ok := baseService(s.cfg, chain, e, rid, r, sp, bases[e.ID+"/"+rid]); ok {
+					sv.Fork = forks[e.ID]
 					out = append(out, sv)
 				}
 				continue

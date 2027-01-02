@@ -138,6 +138,9 @@ func (p Policy) byTag() bool {
 	return p.source() == SourceTemplate || p.source() != SourceBase && p.track() != TrackDigest // a base moves by digest; applying it rebuilds
 }
 
+// CheckTimeout is autoupdate.check_timeout.
+func CheckTimeout(cfg *config.Resolver) time.Duration { return setCheckTimeout.Get(cfg, config.Instance) }
+
 // Service is one followed service.
 type Service struct {
 	ProjectID, EnvironmentID, ResourceID, Name string
@@ -150,6 +153,8 @@ type Service struct {
 	// Bases are the images a built service's last build started FROM, with
 	// the digests they had then (the base source, base.go).
 	Bases []BaseImage
+	// Fork: the preview of a pull request from a fork, whose code chose Bases.
+	Fork bool
 }
 
 // Key identifies a service in one environment.

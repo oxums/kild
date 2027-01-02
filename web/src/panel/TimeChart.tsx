@@ -22,6 +22,8 @@ export interface ChartSeries {
   label: string;
   color: Extract<SettingKey, `ui.color.${string}`>;
   fmt: (v: number) => string;
+  /** Where the scale always ends, for a share of something: 100 for per cent. */
+  top?: number;
 }
 
 function alpha(hex: string, a: string) {
@@ -130,7 +132,7 @@ export function TimeChart({
         drag: { x: false, y: false },
         points: { size: 6, width: 2 },
       },
-      scales: { y: { range: (_u, min, max) => [Math.min(0, min), max > 0 ? max * 1.15 : 1] } },
+      scales: { y: { range: (_u, min, max) => [Math.min(0, min), series[0]?.top ? series[0].top * 1.04 : max > 0 ? max * 1.15 : 1] } },
       axes: [
         { ...axis, space: compact ? 90 : 64, size: compact ? 18 : 22, values: timeTicks },
         { ...axis, size: compact ? 44 : 52, space: compact ? 24 : 28, values: (_u, splits) => splits.map((v) => seriesRef.current[0]!.fmt(v)) },

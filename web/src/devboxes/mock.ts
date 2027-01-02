@@ -139,7 +139,7 @@ export function mockDevboxes(): DevboxesApi {
     const env = server.state.environments.find((e) => e.projectId === projectId);
     if (!env) return;
     const r = make(projectId, env.id, "usr_teammate", { repository: "acme/api", branch: "main" });
-    Object.assign(r.box, { name: "api main", state: "running", idleReason: "terminal", ports: ports(r.box).map(({ port, label, editor, url, state }) => ({ port, label, editor, url, state })) });
+    Object.assign(r.box, { name: "api main", state: "running", idleReason: "terminal", gpu: projectId === "prj_sidequest", ports: ports(r.box).map(({ port, label, editor, url, state }) => ({ port, label, editor, url, state })) });
     boxes.set(r.box.id, r);
   };
 

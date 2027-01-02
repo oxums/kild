@@ -4,7 +4,7 @@
 // the same LogView as a deployment's (search, levels, time, share).
 // shortcut: one service at a time; a merged all-services view needs a cross-resource log query API.
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, AreaChart, BarChart3, ChartSpline, Cpu, EyeOff, LineChart, MemoryStick, Network, RefreshCw, ScrollText, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, AreaChart, BarChart3, ChartSpline, Cpu, EyeOff, Gpu, LineChart, MemoryStick, Network, RefreshCw, ScrollText, SlidersHorizontal } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import type uPlot from "uplot";
@@ -17,10 +17,12 @@ import { LogView } from "@/logs/LogView";
 import { SpinnerScan } from "@/ui/spinners";
 import type { Resource } from "@/api/types";
 import { whole } from "@/data/ha/parts";
-import { chartQueries, cpuAndMemory, cpuSeries, memoryChart, netSeries, RANGES, swaps, useMetricSeries, type Range } from "@/panel/MetricsTab";
+import { gpuCount } from "@/gpu/logic";
+import { chartQueries, cpuAndMemory, cpuSeries, gpuSeries, memoryChart, netSeries, RANGES, swaps, useMetricSeries, type Range } from "@/panel/MetricsTab";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { TimeChart, type ChartStyle } from "@/panel/TimeChart";
 import { ChartStep } from "@/dashboards/Breakdown";
+import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { openContextMenu } from "@/ui/context-menu";
 import { getSetting, useSetting } from "@/settings/store";
@@ -38,12 +40,14 @@ import { DropdownMenu } from "@/ui/dropdown";
 import { inOrder } from "@/ui/in-order";
 import type { MenuEntry } from "@/ui/menu-types";
 
-type Chart = "cpu" | "mem" | "net";
+type Chart = "cpu" | "mem" | "net" | "gpu";
 const CHARTS: { id: Chart; label: string; icon: typeof Cpu }[] = [
   { id: "cpu", label: "CPU", icon: Cpu },
   { id: "mem", label: "Memory", icon: MemoryStick },
   { id: "net", label: "Network", icon: Network },
 ];
+/** A service with a GPU has one more. */
+const chartsOf = (r: Resource) => (gpuCount(r.config) ? [...CHARTS, { id: "gpu" as const, label: "GPU", icon: Gpu }] : CHARTS);
 
 const STYLES: { id: ChartStyle; label: string; icon: typeof Cpu }[] = [
   { id: "area", label: "Area", icon: AreaChart },
@@ -203,7 +207,7 @@ export function MetricsPage({
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <div className="grid grid-flow-dense grid-cols-1 gap-3 xl:grid-cols-2">
           {shown.map((r) => (
             <ResourceCharts
               key={r.id}
@@ -211,7 +215,7 @@ export function MetricsPage({
               r={r}
               range={range}
               envId={envId}
-              charts={prefs.charts[r.id] ?? CHARTS.map((c) => c.id)}
+              charts={prefs.charts[r.id] ?? chartsOf(r).map((c) => c.id)}
               onCharts={(c) => setPrefs((p) => ({ ...p, charts: { ...p.charts, [r.id]: c } }))}
               style={prefs.style[r.id] ?? defaultStyle}
               onStyle={(st) => setPrefs((p) => ({ ...p, style: { ...p.style, [r.id]: st } }))}
@@ -264,20 +268,24 @@ function ResourceCharts({
   const height = useSetting("ui.metrics.page_chart_height");
   const { series } = useMetricSeries(r.id, range);
   const key = `page-${envId}`;
-  const on = CHARTS.filter((c) => charts.includes(c.id));
-  const cols = { gridTemplateColumns: `repeat(${Math.max(on.length, 1)}, minmax(0, 1fr))` };
+  const mine = chartsOf(r);
+  const on = mine.filter((c) => charts.includes(c.id));
+  // Three fit beside each other. Four take the whole width, and two rows where that is narrow.
+  const wide = on.length > 3;
+  const grid = cn("grid gap-3", wide && "grid-cols-2 xl:grid-cols-4");
+  const cols = wide ? undefined : { gridTemplateColumns: `repeat(${Math.max(on.length, 1)}, minmax(0, 1fr))` };
   const own: MenuEntry[] = [
     ...(onExplore ? [{ kind: "item" as const, label: "CPU and memory in one graph", icon: ChartSpline, onSelect: onExplore }, { kind: "separator" as const }] : []),
     { kind: "label", label: "Charts" },
-    ...CHARTS.map(
+    ...mine.map(
       (c): MenuEntry => ({
         kind: "item",
         label: c.label,
         icon: c.icon,
         checked: charts.includes(c.id),
         // an empty card says nothing: keep one chart
-        disabled: charts.length === 1 && charts.includes(c.id) ? "A card shows at least one chart" : false,
-        onSelect: () => onCharts(CHARTS.map((x) => x.id).filter((id) => toggle(charts, c.id).includes(id))),
+        disabled: on.length === 1 && charts.includes(c.id) ? "A card shows at least one chart" : false,
+        onSelect: () => onCharts(mine.map((x) => x.id).filter((id) => toggle(charts, c.id).includes(id))),
       }),
     ),
     { kind: "separator" },
@@ -290,7 +298,7 @@ function ResourceCharts({
   const chart = (title: string, q: string) => () => [mentionItem(chartMention(`${title} of ${r.name}`, q, { projectId, environmentId: envId, resourceId: r.id, range })), ...own];
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; every entry is also in the card's menu button
-    <article onContextMenu={(e) => openContextMenu(e, menu)} className="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-[0_0_0_1px_var(--color-line)]">
+    <article onContextMenu={(e) => openContextMenu(e, menu)} className={cn("flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-[0_0_0_1px_var(--color-line)]", wide && "xl:col-span-2")}>
       <header className="flex items-center gap-2">
         <h2 className="flex min-w-0 flex-1 items-center gap-2 font-display text-[15px] font-semibold">
           <ResourceIcon icon={r.icon} size={18} name={r.name} />
@@ -305,13 +313,14 @@ function ResourceCharts({
       </header>
       {series ? (
         // keyed by style: a new style settles in with a spring; the card keeps its height
-        <motion.div key={style} initial={reduce ? false : { opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className="grid gap-3" style={cols}>
+        <motion.div key={style} initial={reduce ? false : { opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className={grid} style={cols}>
           {charts.includes("cpu") && <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={key} compact style={style} menu={chart("CPU", chartQueries(r.id).cpu)} />}
           {charts.includes("mem") && <TimeChart title="Memory" {...memoryChart(series)} height={height} syncKey={key} compact style={style} menu={chart("Memory", swaps(series) ? chartQueries(r.id).memoryAndSwap : chartQueries(r.id).memory)} />}
           {charts.includes("net") && <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={key} compact style={style} menu={chart("Network", chartQueries(r.id).network)} />}
+          {on.some((c) => c.id === "gpu") && <TimeChart title="GPU" data={[series.t, series.gpu ?? series.t.map(() => 0)] as uPlot.AlignedData} series={gpuSeries} height={height} syncKey={key} compact style={style} menu={chart("GPU", chartQueries(r.id).gpu)} />}
         </motion.div>
       ) : (
-        <div className="grid gap-3" style={{ ...cols, height: height + 24 }}>
+        <div className={grid} style={{ ...cols, gridAutoRows: height + 24 }}>
           {on.map((c) => (
             <Skeleton key={c.id} className="h-full rounded-md" />
           ))}

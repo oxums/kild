@@ -487,8 +487,20 @@ function Configure({ c, open, onOpenChange, focus }: { c: ComponentInstance; ope
     setTried(true);
     if (Object.keys(validateAll(c.configSchema, draft)).length) return;
     const inUse = c.isDefault || c.state === "serving";
+    const gpus = draft.gpu === true && c.config.gpu !== true && !!c.configSchema.properties?.gpuExclude; // D381
+    if (
+      gpus &&
+      !(await confirm({
+        title: `Give GPUs to services on ${c.nodeName ?? "this server"}?`,
+        body: "A container with a GPU talks to the driver in this machine's kernel, and a mistake in it can give that container the whole machine. Allow projects only when you trust their code. Nobody has a GPU until you allow their project too.",
+        confirmLabel: "Give GPUs to services",
+        danger: true,
+      }))
+    )
+      return;
     if (
       inUse &&
+      !gpus &&
       !(await confirm({
         title: `Reconfigure ${c.name}?`,
         body: c.agent

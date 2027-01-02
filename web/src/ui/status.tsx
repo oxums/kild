@@ -190,10 +190,10 @@ export function ServiceStatus({
   problem?: string;
   /** It waits for a machine that does not answer: only "Waiting", in orange, and why on hover. Or its data moves (D356): a pill.
    *  Either is said in place of the route problem, which it causes. */
-  waits?: { kind: "moving" | "waits"; label: string; tip: string; status?: string };
+  waits?: { kind: "moving" | "waits"; label: string; tip: string; status?: string; /** Nothing of it runs yet: also said while it is being deployed. */ held?: boolean };
 }) {
   const known = serviceStatus(status, notDeployedLabel);
-  const waiting = waits?.kind === "waits" && ["live", "sleeping", "crashed"].includes(known.tone);
+  const waiting = waits?.kind === "waits" && (["live", "sleeping", "crashed"].includes(known.tone) || (!!waits.held && known.tone === "building"));
   const s: ServiceStatusInfo = waiting
     ? { ...known, state: "unknown", label: waits.label, tone: "waiting" }
     : waits?.status && (known.tone === "live" || known.tone === "sleeping")

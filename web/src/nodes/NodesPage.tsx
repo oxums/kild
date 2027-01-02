@@ -19,6 +19,7 @@ import { nodesRoute } from "@/app/router";
 import { useNow } from "@/backups/parts";
 import { Problem } from "@/data/parts";
 import { useKeepFocus } from "@/fixes/keep-focus";
+import { GpuChip } from "@/gpu/NodeGpus";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { SettingLink } from "@/settings/SettingLink";
@@ -222,7 +223,10 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
             <span className="truncate text-2xs text-fg-subtle">Nothing runs here</span>
           )}
         </div>
-        <span className="tabular shrink-0 text-2xs text-fg-subtle">{old || (n.joinedAt ? `Joined ${clock(n.joinedAt, now)}` : "")}</span>
+        <span className="flex shrink-0 items-center gap-2">
+          <GpuChip node={n.id} tight={tight} />
+          <span className="tabular text-2xs text-fg-subtle">{old || (n.joinedAt ? `Joined ${clock(n.joinedAt, now)}` : "")}</span>
+        </span>
       </div>
     </motion.li>
   );

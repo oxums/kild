@@ -64,6 +64,7 @@ if (typeof document !== "undefined") {
     "ui.color.ram",
     "ui.color.storage",
     "ui.color.cpu",
+    "ui.color.gpu",
     "ui.color.requests",
     "ui.color.invocations",
     "ui.canvas.sparkline_stroke",
@@ -77,12 +78,12 @@ if (typeof document !== "undefined") {
 
 /** One stacked line: a column of a MetricWindow (metricsStore's for the id, unless `window` gives another). */
 export interface Series {
-  key: "netIn" | "netOut" | "mem" | "cpu" | "req" | "inv";
+  key: "netIn" | "netOut" | "mem" | "cpu" | "gpu" | "req" | "inv";
   color: Extract<SettingKey, `ui.color.${string}`>;
   window?: (id: string) => MetricWindow;
 }
 
-const serviceSeries: readonly Series[] = [
+export const serviceSeries: readonly Series[] = [
   { key: "netIn", color: "ui.color.net_in" },
   { key: "netOut", color: "ui.color.net_out" },
   { key: "mem", color: "ui.color.ram" },

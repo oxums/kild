@@ -13,6 +13,8 @@ export class MetricWindow {
   readonly mem: Float32Array; // bytes
   readonly swap: Float32Array; // bytes moved to disk, beside mem
   readonly cpu: Float32Array; // cores
+  readonly gpu: Float32Array; // how busy its GPUs are, 0 to 100
+  readonly gpuMem: Float32Array; // bytes used of their memory
   readonly req: Float32Array; // functions: HTTP requests per second
   readonly inv: Float32Array; // functions: invocations per second (every trigger)
   /** Some sample reported memory: the resource has a workload whose stats are collected (function cards draw RAM and CPU only then). */
@@ -33,11 +35,13 @@ export class MetricWindow {
     this.mem = new Float32Array(cap);
     this.swap = new Float32Array(cap);
     this.cpu = new Float32Array(cap);
+    this.gpu = new Float32Array(cap);
+    this.gpuMem = new Float32Array(cap);
     this.req = new Float32Array(cap);
     this.inv = new Float32Array(cap);
   }
 
-  push(t: number, netIn: number, netOut: number, mem: number, cpu: number, req = 0, inv = 0, swap = 0) {
+  push(t: number, netIn: number, netOut: number, mem: number, cpu: number, req = 0, inv = 0, swap = 0, gpu = 0, gpuMem = 0) {
     const i = this.head;
     this.t[i] = t;
     this.netIn[i] = netIn;
@@ -45,6 +49,8 @@ export class MetricWindow {
     this.mem[i] = mem;
     this.swap[i] = swap;
     this.cpu[i] = cpu;
+    this.gpu[i] = gpu;
+    this.gpuMem[i] = gpuMem;
     this.req[i] = req;
     this.inv[i] = inv;
     if (mem > 0) this.stats = true;
@@ -68,6 +74,9 @@ export interface MetricInput {
   memoryBytes: number;
   memoryLimitBytes: number;
   swapBytes?: number;
+  /** Of all its GPUs together. */
+  gpuPercent?: number;
+  gpuMemoryBytes?: number;
   netRxBps: number;
   netTxBps: number;
   diskUsedBytes: number;
@@ -93,7 +102,7 @@ class MetricsStore {
       const next = new MetricWindow(this.capacity);
       if (w) for (let k = Math.max(0, w.count - this.capacity); k < w.count; k++) {
         const i = w.at(k);
-        next.push(w.t[i]!, w.netIn[i]!, w.netOut[i]!, w.mem[i]!, w.cpu[i]!, w.req[i]!, w.inv[i]!, w.swap[i]!);
+        next.push(w.t[i]!, w.netIn[i]!, w.netOut[i]!, w.mem[i]!, w.cpu[i]!, w.req[i]!, w.inv[i]!, w.swap[i]!, w.gpu[i]!, w.gpuMem[i]!);
       }
       if (w) next.stats ||= w.stats;
       w = next;
@@ -108,7 +117,7 @@ class MetricsStore {
       const last = w.latest();
       // Older than what we hold: a backfill arriving after a REST fill already covered it.
       if (last >= 0 && timeMs <= w.t[last]!) continue;
-      w.push(timeMs, s.netRxBps, s.netTxBps, s.memoryBytes, s.cpu, s.requestsPerSec ?? 0, s.invocationsPerSec ?? 0, s.swapBytes ?? 0);
+      w.push(timeMs, s.netRxBps, s.netTxBps, s.memoryBytes, s.cpu, s.requestsPerSec ?? 0, s.invocationsPerSec ?? 0, s.swapBytes ?? 0, s.gpuPercent ?? 0, s.gpuMemoryBytes ?? 0);
       w.memLimit = s.memoryLimitBytes;
       w.diskUsed = s.diskUsedBytes;
       w.diskLimit = s.diskLimitBytes;
@@ -125,10 +134,10 @@ class MetricsStore {
    * first sample, and inside gaps (a reconnect). A point is kept only when no live
    * sample lies within `tol` ms of it, so covered stretches keep their live samples.
    */
-  fill(resourceId: string, pts: { t: number[]; netIn: number[]; netOut: number[]; mem: number[]; cpu: number[]; req?: number[]; inv?: number[]; swap?: number[] }, tol: number) {
+  fill(resourceId: string, pts: { t: number[]; netIn: number[]; netOut: number[]; mem: number[]; cpu: number[]; req?: number[]; inv?: number[]; swap?: number[]; gpu?: number[]; gpuMem?: number[] }, tol: number) {
     const w = this.get(resourceId);
     const have = Array.from({ length: w.count }, (_, k) => w.at(k));
-    const rows: [number, number, number, number, number, number, number, number][] = have.map((i) => [w.t[i]!, w.netIn[i]!, w.netOut[i]!, w.mem[i]!, w.cpu[i]!, w.req[i]!, w.inv[i]!, w.swap[i]!]);
+    const rows: [number, number, number, number, number, number, number, number, number, number][] = have.map((i) => [w.t[i]!, w.netIn[i]!, w.netOut[i]!, w.mem[i]!, w.cpu[i]!, w.req[i]!, w.inv[i]!, w.swap[i]!, w.gpu[i]!, w.gpuMem[i]!]);
     let j = 0;
     let added = 0;
     for (let p = 0; p < pts.t.length; p++) {
@@ -136,7 +145,7 @@ class MetricsStore {
       while (j < have.length && w.t[have[j]!]! < t) j++;
       const near = Math.min(j < have.length ? w.t[have[j]!]! - t : Infinity, j > 0 ? t - w.t[have[j - 1]!]! : Infinity);
       if (near <= tol) continue;
-      rows.push([t, pts.netIn[p] ?? 0, pts.netOut[p] ?? 0, pts.mem[p] ?? 0, pts.cpu[p] ?? 0, pts.req?.[p] ?? 0, pts.inv?.[p] ?? 0, pts.swap?.[p] ?? 0]);
+      rows.push([t, pts.netIn[p] ?? 0, pts.netOut[p] ?? 0, pts.mem[p] ?? 0, pts.cpu[p] ?? 0, pts.req?.[p] ?? 0, pts.inv?.[p] ?? 0, pts.swap?.[p] ?? 0, pts.gpu?.[p] ?? 0, pts.gpuMem?.[p] ?? 0]);
       added++;
     }
     if (!added) return;

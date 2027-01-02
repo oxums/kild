@@ -159,13 +159,13 @@ export function SeriesTable({ rows, fmt, className }: { rows: SeriesSummary[]; f
   );
 }
 
-/** A tiny sparkline (SVG, no axes). */
-export function Spark({ points, color, className }: { points: [number, number][]; color: string; className?: string }) {
+/** A tiny sparkline (SVG, no axes). max: what its top stands for; without it the highest point. */
+export function Spark({ points, color, max, className }: { points: [number, number][]; color: string; max?: number; className?: string }) {
   if (points.length < 2) return <div className={cn("mt-1 h-6", className)} />;
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
-  const [y0, y1] = [Math.min(0, ...ys), Math.max(...ys)];
+  const [y0, y1] = [Math.min(0, ...ys), max ?? Math.max(...ys)];
   const path = points.map(([x, y], i) => `${i ? "L" : "M"}${((x - x0) / (x1 - x0 || 1)) * 100},${24 - ((y - y0) / (y1 - y0 || 1)) * 22}`).join(" ");
   return (
     <svg viewBox="0 0 100 24" preserveAspectRatio="none" className={cn("mt-1 h-6 w-full", className)} aria-hidden>

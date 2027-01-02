@@ -1,6 +1,7 @@
 // Pure helpers of placement (D356): the regions and nodes a service asks for,
 // what a card's dots say, why a replica waits and what would help, and what
 // moving a volume does, takes and ended with.
+import { forGpu, WAITS_FOR_GPU } from "@/gpu/logic";
 import { duration } from "@/lib/format";
 import { SERVER } from "./api";
 import { clock } from "./logic";
@@ -147,7 +148,7 @@ const at = replicaPlace;
 export function dotsText(replicas: readonly ReplicaPlace[]): string {
   const count = new Map<string, number>();
   const add = (k: string) => count.set(k, (count.get(k) ?? 0) + 1);
-  for (const r of replicas) add(r.state === "placed" ? `on ${at(r)}` : r.state === "waiting" ? "waiting for a node" : `on ${at(r)}, which does not answer`);
+  for (const r of replicas) add(r.state === "placed" ? `on ${at(r)}` : r.state === "waiting" ? `waiting for a ${forGpu(r.reason) ? "GPU" : "node"}` : `on ${at(r)}, which does not answer`);
   return [...count].map(([what, n]) => `${n} ${what}`).join("; ");
 }
 
@@ -160,6 +161,8 @@ export interface CardNote {
   tip: string;
   /** What to say in place of "Running", which a move has ended for a moment. */
   status?: string;
+  /** No replica has a machine yet. */
+  held?: boolean;
 }
 /** What a card says about the machine of its data, or of all its replicas. Undefined almost always. */
 export function cardNote(volumes: readonly VolumePlace[], replicas: readonly ReplicaPlace[] = []): CardNote | undefined {
@@ -169,6 +172,7 @@ export function cardNote(volumes: readonly VolumePlace[], replicas: readonly Rep
   const first = lost[0];
   if (first) return { kind: "waits", label: "Waiting", tip: `${first.nodeName} does not answer, and ${names(lost.filter((v) => v.node === first.node).map((v) => v.name))} is on it. Open it for what to do.` };
   if (replicas.length > 0 && replicas.every((r) => r.state === "unreachable")) return { kind: "waits", label: "Waiting", tip: `${dotsText(replicas)}. Open it for what happens next.` };
+  if (replicas.length > 0 && replicas.every((r) => r.state === "waiting")) return { kind: "waits", held: true, label: forGpu(replicas[0]!.reason) ? WAITS_FOR_GPU : "Waits for a node", tip: replicas[0]!.looked.length > 1 ? firstSentence(replicas[0]!.reason) : replicas[0]!.reason };
   return undefined;
 }
 
@@ -185,6 +189,10 @@ export function countdown(iso: string | undefined, now: number): string {
 export const firstSentence = (s: string) => /^.*?\.(?=\s|$)/.exec(s)?.[0] ?? s;
 
 const HELP: [RegExp, string][] = [
+  // The words of core/gpu Short.Brief, for a service with a GPU (D381).
+  [/needed, and it has \d+ of \d+ free/, "Stop a service that has one, or choose another GPU under Resources, GPUs per replica"],
+  [/choose the maker or the model/, "Choose whose GPU it needs under Resources, GPUs per replica"],
+  [/needed, and it (?:only has|has (?!\d+ of |cards of |no GPU))/, "Choose a GPU that a machine has under Resources, GPUs per replica"],
   [/not enough memory/i, "Free memory on a node, or give the service a lower memory limit"],
   [/^no \S+ image/i, "Build it for that architecture too, under Resources, Architecture"],
   [/belongs in/i, "Add a node in that region, or choose another region under Where it runs"],

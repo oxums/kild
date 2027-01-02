@@ -12,6 +12,7 @@ import { api } from "@/api/api";
 import { qk, sessionQuery, useResource } from "@/api/queries";
 import { PreviewRow } from "@/static/parts";
 import type { ComponentInstance, Deployment } from "@/api/types";
+import { gpuWait } from "@/gpu/logic";
 import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
 import { isKept } from "@/lib/kept";
@@ -40,7 +41,7 @@ import { DeploymentFix } from "@/fixes/Suggestions";
 import { DeploymentDiff } from "./DeploymentDiff";
 import { fixPermissions, permHintVolume } from "./volume-perms";
 import { isWakingMessage, wakeFailure } from "@/lib/wake";
-import { useStatusText } from "./DeploymentsTab";
+import { useStatusText, WAITING } from "./DeploymentsTab";
 import { PullCard } from "./PullCard";
 import { RolloutBar } from "@/release/RolloutBar";
 import { CiCard } from "@/forgebuild/CiCard";
@@ -114,8 +115,9 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   };
   const act = (id: string) => () => runAction(id, { subject }) as Promise<unknown> | undefined;
   // A failure's reason, shown as its own callout under the status.
-  const silent = silentReason(d.state, d.message);
-  const look = isWakingMessage(d.state, d.message) ? ({ label: "Waking…", tone: "building" } as const) : listenLook(d.state, d.message);
+  const waits = gpuWait(d.state, d.message);
+  const silent = silentReason(d.state, d.message) ?? waits;
+  const look = isWakingMessage(d.state, d.message) ? ({ label: "Waking…", tone: "building" } as const) : waits ? WAITING : listenLook(d.state, d.message);
   const why = silent ?? ((d.state === "failed" || d.state === "crashed" || wakeFailure(d.state, d.message)) && d.message ? d.message : "");
   const hint = permHintVolume(d.message);
   const runnerFix = runnerFixOf(why);

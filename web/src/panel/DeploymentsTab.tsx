@@ -11,6 +11,7 @@ import { offers, useOffered } from "@/buildlists/api";
 import { builds } from "@/cache/service";
 import { resourceOf } from "@/canvas/ops";
 import type { Deployment, Resource } from "@/api/types";
+import { gpuWait, WAITS_FOR_GPU } from "@/gpu/logic";
 import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
 import { isKept, keptDetail } from "@/lib/kept";
@@ -206,14 +207,14 @@ function DeploymentsList({ envId, resource }: { envId: string; resource: Resourc
 }
 
 function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: boolean }) {
-  const look = listenLook(d.state, d.message);
+  const look = gpuWait(d.state, d.message) ? WAITING : listenLook(d.state, d.message);
   const tone = wakeFailure(d.state, d.message) ? "crashed" : isWakingMessage(d.state, d.message) ? "building" : (look?.tone ?? stateTone(d.state));
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const subject = { resourceId: d.resourceId, deploymentId: d.id, envId };
   // With several machines: the ones its replicas are on.
   const places = useDeploymentPlaces(envId, d.id);
-  const node = nodesText(places) || (places.length ? "waits for a node" : d.node);
+  const node = nodesText(places) || (places.length ? dotsText(places).replace(/^\d+ waiting/, "waits") : d.node);
   const menu = useContextMenu(() => [
     actionItem("deployment.open", { subject }),
     actionItem("deployment.build_logs", { subject }),
@@ -289,6 +290,9 @@ function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: bo
   );
 }
 
+/** Held until somebody gives a GPU back (D381): what ServiceStatus shows on the canvas too. */
+export const WAITING = { label: WAITS_FOR_GPU, tone: "waiting" } as const;
+
 /** One interval per mounted card that needs it; stops when the build ends. */
 function useNow(active: boolean): number {
   const tick = useSetting("ui.panel.elapsed_tick");
@@ -309,6 +313,7 @@ export function useStatusText(d: Deployment, detail?: boolean): string {
   if (isWakingMessage(d.state, d.message)) return detail ? wakeStep(d.message, pull) : wakeLabel(d.message, pull);
   const pulling = d.state === "sleeping" ? undefined : pullStatusLabel(pull);
   if (pulling) return `${since(d, now)} ${pulling}`;
+  if (gpuWait(d.state, d.message)) return detail ? since(d, now) : `${since(d, now)} ${WAITS_FOR_GPU}`;
   return detail ? statusDetail(d, now) : statusText(d, now);
 }
 

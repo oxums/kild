@@ -53,6 +53,7 @@ import type { PortContext } from "@/ports/logic";
 import { ReleaseField } from "@/release/ReleaseField";
 import { PlacementField, ReplicasFromRegions } from "@/nodes/Placement";
 import { SwapField } from "@/nodes/SwapField";
+import { GpuField } from "@/gpu/GpuField";
 import { regionSum } from "@/nodes/placement-logic";
 
 type Value = Record<string, unknown>;
@@ -148,6 +149,8 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, locked, 
               readOnly={readOnly || held}
               onChange={(x, replicas) => onChange({ ...v, [f.key]: x, ...(replicas !== undefined && { replicas }) })}
             />
+          ) : f.widget === "gpu" ? (
+            <GpuField schema={f.schema} value={v[f.key]} replicas={Number(seen.replicas) || 1} envId={context?.envId} resourceId={context?.resourceId} readOnly={readOnly || held} onChange={(x) => set(f.key, x)} />
           ) : f.key === "replicas" && placed !== undefined ? (
             <ReplicasFromRegions schema={f.schema} placement={v.placement} />
           ) : (

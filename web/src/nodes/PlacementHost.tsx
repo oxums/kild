@@ -12,14 +12,14 @@ import { toast } from "@/ui/toast";
 import { closeMove, openMove, showEnd, useMoveUi } from "./move-store";
 import type { Move } from "./placement-api";
 import { isLive, moveEnd } from "./placement-logic";
-import { applyMove, readEnvPlacement, readPlacement, usePlacementOn } from "./placement-queries";
+import { applyMove, readEnvPlacement, readPlacement, usePlacesOn } from "./placement-queries";
 import { useIsAdmin } from "./queries";
 
 const MoveSheet = lazy(() => import("./MoveSheet").then((m) => ({ default: m.MoveSheet })));
 
 export function PlacementHost() {
   const { envId, projectId } = useAppContext();
-  const on = usePlacementOn();
+  const on = usePlacesOn(envId);
   const status = useLiveStatus();
   const was = useRef(status);
   useEffect(() => {

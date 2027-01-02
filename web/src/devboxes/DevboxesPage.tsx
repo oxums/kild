@@ -15,7 +15,7 @@
 // S start/stop, R rebuild, ⌘⌫ delete. Git credentials (D306) opens your own
 // tokens per git host, which pushing from a dev box needs.
 import { useQuery } from "@tanstack/react-query";
-import { Boxes, Clock, KeyRound, Laptop, Lock, MoreHorizontal, Plus, TriangleAlert, UserRound } from "lucide-react";
+import { Boxes, Clock, Gpu, KeyRound, Laptop, Lock, MoreHorizontal, Plus, TriangleAlert, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, type KeyboardEvent } from "react";
 import { projectsQuery, sessionQuery } from "@/api/queries";
@@ -282,6 +282,11 @@ function Card({ b, me, ownerName, active, onOpen, onGone }: { b: Devbox; me: Me;
         <span className="flex items-center gap-2 pr-7">
           <StateMark b={b} />
           <Truncated className="min-w-0 flex-1 text-[13px] font-medium text-fg">{b.name}</Truncated>
+          {b.gpu && (
+            <Tip content="It has a GPU for itself until it stops">
+              <Gpu size={13} className="shrink-0 text-fg-subtle" aria-label="Has a GPU" />
+            </Tip>
+          )}
           <NodeTag name={b.nodeName} />
           {warn && (
             <Tip content={warn}>

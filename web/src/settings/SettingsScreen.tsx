@@ -56,6 +56,7 @@ import {
   ShieldCheck,
   Smile,
   Sparkles,
+  Gpu,
   Grid3x3,
   ScrollText,
   RefreshCcwDot,
@@ -103,6 +104,7 @@ import { SecuritySection } from "./security";
 import { BackupsSettingsCard } from "@/backups/SettingsCard";
 import { BuildLimitsCard } from "@/buildlimits/LimitsCard";
 import { ListsCard } from "@/buildlists/ListsCard";
+import { GpuSettingsCard } from "@/gpu/SettingsCard";
 import { LIMIT_KEYS } from "@/buildlimits/logic";
 import { LIST_KEY } from "@/buildlists/api";
 import { CacheSettingsCard } from "@/cache/SettingsCard";
@@ -254,6 +256,7 @@ const GROUPS: Record<string, GroupMeta> = {
   "ui.travel": { title: "Time travel", icon: History, blurb: "The time line in an environment's history." },
   "ui.updates": { title: "App updates", icon: RefreshCcwDot, blurb: "New versions of deployed images and templates, on their own page.", preview: () => <UpdatesSettingsCard /> },
   Nodes: { title: "Nodes", icon: Server, blurb: "More machines for services, sandboxes, coding tasks and dev boxes, on their own page. Below: the address they connect to, how long commands and certificates last, and when one counts as unreachable.", preview: () => <NodesSettingsCard /> },
+  GPUs: { title: "GPUs", icon: Gpu, blurb: "Graphics cards for services, each for one service at a time. Off until you allow them.", preview: (ctx) => <GpuSettingsCard scope={ctx.scope} /> },
   Instances: { title: "Instances", icon: Layers, blurb: "Your other Kild instances on one page of their own: how each is doing, and updating them. Below: how often they are asked, and what this server refuses from them.", preview: () => <InstancesSettingsCard /> },
   Sandboxes: { title: "Sandboxes", icon: Boxes, blurb: "Isolated machines for code you don't trust: what they start from, how big they are and how long they live. On microVMs they start from templates that booted before.", preview: (ctx) => <PoolCard scope={ctx.scope} focus={ctx.focus} />, covers: ["sandbox.pool.running"] },
   "ui.sandboxes": { title: "Sandboxes tab", icon: Boxes },

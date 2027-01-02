@@ -72,6 +72,7 @@ import "@/iac/actions";
 // Capacity page (nav.capacity, D214).
 import "@/insight/actions";
 // The machines of this Kild (nav.nodes, nodes.add; D350).
+import "@/gpu/actions";
 import "@/nodes/actions";
 // Your other Kild instances (nav.instances, instances.add; D377).
 import "@/peers/actions";

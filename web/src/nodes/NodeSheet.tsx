@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { useKeepFocus } from "@/fixes/keep-focus";
+import { NodeGpus } from "@/gpu/NodeGpus";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
@@ -96,6 +97,7 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
         >
           <UsageBars n={n} />
         </Section>
+        <NodeGpus node={n.id} stale={n.stale} />
         {n.server ? (
           <>
             {list.nodes.length > 1 && (

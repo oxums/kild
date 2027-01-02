@@ -290,7 +290,7 @@ export function createHttpApi(base = ""): KildApi {
     async metrics(rid, range) {
       const { data } = await sdk.resourceMetrics({ ...id(rid), query: { range: range as never } });
       const calls = data as { invocations?: number[] | null; invocationErrors?: number[] | null; requests?: number[] | null; requestErrors?: number[] | null; previewRequests?: number[] | null; previewRequestErrors?: number[] | null }; // functions and static sites only
-      return { t: data.t ?? [], cpu: data.cpu ?? [], mem: data.mem ?? [], swap: data.swap ?? undefined, rx: data.rx ?? [], tx: data.tx ?? [], invocations: calls.invocations ?? undefined, invocationErrors: calls.invocationErrors ?? undefined, requests: calls.requests ?? undefined, requestErrors: calls.requestErrors ?? undefined, previewRequests: calls.previewRequests ?? undefined, previewRequestErrors: calls.previewRequestErrors ?? undefined };
+      return { t: data.t ?? [], cpu: data.cpu ?? [], mem: data.mem ?? [], swap: data.swap ?? undefined, gpu: data.gpu ?? undefined, gpuMemory: data.gpuMemory ?? undefined, rx: data.rx ?? [], tx: data.tx ?? [], invocations: calls.invocations ?? undefined, invocationErrors: calls.invocationErrors ?? undefined, requests: calls.requests ?? undefined, requestErrors: calls.requestErrors ?? undefined, previewRequests: calls.previewRequests ?? undefined, previewRequestErrors: calls.previewRequestErrors ?? undefined };
     },
     async logs(rid, q) {
       const { data } = await sdk.resourceLogs({

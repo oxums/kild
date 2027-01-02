@@ -4,6 +4,7 @@
 // copies so callers can never mutate mock state.
 import { ApiError, type KildApi, type ResourcePatch } from "@/api/api";
 import type { ComponentCatalogItem, ComponentInstance, Icon, JsonSchema, Project, Resource, StagedChange, Volume } from "@/api/types";
+import { asGpu, gpuChange } from "@/gpu/logic";
 import { dnsLabelError } from "@/lib/dns";
 import { compileQuery, inRange, levelOf, testLine, type Level } from "@/logs/filter";
 import { passwordScene } from "@/password/mock";
@@ -197,6 +198,10 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         if (k === "sizeGroup") {
           const g = typeof v === "string" ? server.sizeGroups(envId).find((x) => x.id === v) : undefined;
           up("config.sizeGroup", head.config?.sizeGroup, v, g ? `Move ${name} into size group “${g.name}”` : `Give ${name} a size of its own`);
+          continue;
+        }
+        if (k === "gpu") {
+          up("config.gpu", head.config?.gpu, v, gpuChange(asGpu(v)));
           continue;
         }
         const title = head.configSchema?.properties?.[k]?.title ?? k;

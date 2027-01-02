@@ -4,6 +4,7 @@
 // keeps all of it current.
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/app/queryClient";
+import { useEnvHasGpu } from "@/gpu/queries";
 import { placementApi, type EnvironmentPlacement, type Move, type MovePlan, type PlacementOptions, type ReplicaPlace, type ServicePlacement, type VolumePlace } from "./placement-api";
 import { isLive } from "./placement-logic";
 
@@ -48,9 +49,16 @@ export function placesIn(e: EnvironmentPlacement, resourceId: string, volumeIds:
   return { replicas: (ofDeployment(own, deploymentId) ?? own.at(-1))?.replicas ?? [], volumes: e.volumes.filter((v) => volumeIds.includes(v.id)) };
 }
 
+/** Something there can wait for a machine: there are several, or a service needs a GPU (D381), which one machine may not have either. */
+export function usePlacesOn(envId: string | undefined): boolean {
+  const several = usePlacementOn();
+  const gpu = useEnvHasGpu(envId);
+  return several || gpu;
+}
+
 /** The environment's places; undefined while there is one machine, also when there were more a moment ago and the cache still has them. */
 function useEnv<T>(envId: string, select: (e: EnvironmentPlacement) => T): T | undefined {
-  const on = usePlacementOn();
+  const on = usePlacesOn(envId);
   const { data } = useQuery({ ...envPlacementQuery(envId), enabled: on && !!envId, select });
   return on ? data : undefined;
 }

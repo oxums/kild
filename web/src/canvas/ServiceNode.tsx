@@ -36,6 +36,7 @@ import { FileTab, useFileDrop } from "@/panel/files/FileTab";
 import { ScanShield } from "@/scan/ScanShield";
 import { StaticBadge } from "@/static/StaticBadge";
 import { SizingChip } from "@/insight/SizingChip";
+import { gpuCount } from "@/gpu/logic";
 import { cardDots, cardNote } from "@/nodes/placement-logic";
 import { portsElsewhere } from "@/ports/logic";
 import { usePlaces } from "@/nodes/placement-queries";
@@ -215,7 +216,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const note = cardNote(places.volumes, places.replicas);
   const known = r.status ? serviceStatus(r.status).tone : "old";
   const waits = note?.kind === "waits";
-  const tone = (waits ? ["live", "sleeping", "crashed"] : note?.status ? ["live", "sleeping"] : []).includes(known) && !isGroup(r) ? "old" : known;
+  const tone = (waits ? ["live", "sleeping", "crashed", ...(note.held ? ["building"] : [])] : note?.status ? ["live", "sleeping"] : []).includes(known) && !isGroup(r) ? "old" : known;
   const replicas = waits ? [] : places.replicas; // "Waiting" says it all
   const own = <ServiceStatus status={r.status} notDeployedLabel="Not deployed" className="font-sans text-xs" problem={r.routeErrors?.[0]?.message} waits={note} />;
 
@@ -272,7 +273,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
               <NodeDots replicas={replicas} className="absolute inset-y-0 right-0 items-center" />
             </div>
             <div className="absolute top-3.5 right-3.5 bottom-3.5 w-9">
-              <Sparklines id={id} series={cardSeries(r.kind, stats)} className="block size-full" />
+              <Sparklines id={id} series={cardSeries(r.kind, stats, gpuCount(r.config) > 0)} className="block size-full" />
             </div>
           </>
         )}

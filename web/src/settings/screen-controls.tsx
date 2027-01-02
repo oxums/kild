@@ -38,7 +38,7 @@ export function SettingControl({ def, value, onChange, id, scope }: { def: Setti
     case "enum": {
       const opts = def.options ?? [];
       return opts.length <= 4 ? (
-        <Segmented size="sm" aria-label={def.title} value={String(value)} onChange={(v) => onChange(v)} items={opts.map((o) => ({ value: o, label: o }))} />
+        <Segmented size="sm" aria-label={def.title} value={String(value)} onChange={(v) => onChange(v)} items={opts.map((o) => ({ value: o, label: o || "any" }))} />
       ) : (
         <Select aria-label={def.title} value={String(value)} onChange={(v) => onChange(v)} items={opts.map((o) => ({ value: o, label: o }))} />
       );

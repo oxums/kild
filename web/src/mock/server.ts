@@ -33,6 +33,7 @@ import { bucketSample } from "./bucketMetrics";
 import type { MockHub, MockSocket } from "./socket";
 import { newPullSim, pullEvent, stepPull } from "./pull";
 import { bytes, duration } from "@/lib/format";
+import { gpuWait } from "@/gpu/logic";
 import { archTitle } from "@/nodes/logic";
 import { joinFiles, setMounts, sharedOf, sharedViews, type MockMount } from "./files";
 
@@ -817,6 +818,7 @@ export class MockServer implements MockHub {
         return;
       }
       case "deploying":
+        if (gpuWait(d.state, d.message)) return;
         if (this.landPaused(d)) return;
         if (this.pullImage(d)) return;
         if (this.preDeploy(d)) return;
@@ -1154,6 +1156,8 @@ export class MockServer implements MockHub {
             memoryBytes: BigInt(Math.round(s.mem)),
             memoryLimitBytes: BigInt(Math.round(s.memLimit)),
             swapBytes: BigInt(Math.round(s.swap ?? 0)),
+            gpuPercent: s.gpu ?? 0,
+            gpuMemoryBytes: BigInt(Math.round(s.gpuMem ?? 0)),
             netRxBps: BigInt(Math.round(s.rx)),
             netTxBps: BigInt(Math.round(s.tx)),
             diskUsedBytes: BigInt(Math.round(s.diskUsed)),
@@ -1220,18 +1224,20 @@ export class MockServer implements MockHub {
   }
 
   /** Series for the Metrics tab over `range` ("5m", "1h", "24h", "7d"…). */
-  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; swap?: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[]; requestErrors?: number[]; previewRequests?: number[]; previewRequestErrors?: number[] } {
+  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; swap?: number[]; gpu?: number[]; gpuMemory?: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[]; requestErrors?: number[]; previewRequests?: number[]; previewRequestErrors?: number[] } {
     const { envId, resource } = this.findResource(rid);
     const span = parseRange(range);
     const h = this.ensureHistory(envId);
     const now = Date.now();
-    const out = { t: [] as number[], cpu: [] as number[], mem: [] as number[], swap: [] as number[], rx: [] as number[], tx: [] as number[] };
+    const out = { t: [] as number[], cpu: [] as number[], mem: [] as number[], swap: [] as number[], gpu: [] as number[], gpuMemory: [] as number[], rx: [] as number[], tx: [] as number[] };
     const add = (t: number, s: Sample | undefined) => {
       if (!s) return;
       out.t.push(t);
       out.cpu.push(s.cpu);
       out.mem.push(s.mem);
       out.swap.push(s.swap ?? 0);
+      out.gpu.push(s.gpu ?? 0);
+      out.gpuMemory.push(s.gpuMem ?? 0);
       out.rx.push(s.rx);
       out.tx.push(s.tx);
     };

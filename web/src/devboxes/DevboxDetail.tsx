@@ -308,7 +308,7 @@ function Ports({ ports, owner, running, onOpen }: { ports: DevboxPort[]; owner: 
 function Container({ b }: { b: Devbox }) {
   const { config, folder, image }: { config?: Devcontainer; folder: string; image?: string } = b;
   const rows: [string, ReactNode][] = [];
-  rows.push(["Size", <span key="v" className="tabular-nums">{cores(b.cpu)} CPU · {bytes(b.memoryBytes)} memory · {bytes(b.diskBytes)} disk</span>]);
+  rows.push(["Size", <span key="v" className="tabular-nums">{cores(b.cpu)} CPU · {bytes(b.memoryBytes)} memory · {bytes(b.diskBytes)} disk{b.gpu && " · 1 GPU"}</span>]);
   if (b.nodeName) rows.push(["Runs on", b.nodeName]);
   rows.push(["Read from", config?.path ? <code key="v" className="font-mono">{config.path}</code> : <SettingText key="v" text="No devcontainer.json: the default image (devbox.default_image)" />]);
   if (config?.dockerfile) rows.push(["Dockerfile", <code key="v" className="font-mono">{config.dockerfile}{config.context ? ` (context ${config.context})` : ""}</code>]);

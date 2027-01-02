@@ -4,6 +4,7 @@
 // around a diurnal curve; memory drifts up and drops in GC saw-teeth; traffic
 // has Poisson bursts that decay exponentially; builds add a CPU plateau.
 import type { Resource } from "@/api/types";
+import { gpuCount } from "@/gpu/logic";
 
 const MB = 1024 * 1024;
 
@@ -12,6 +13,9 @@ export interface Sample {
   mem: number;
   memLimit: number;
   swap?: number;
+  /** 0 to 100, and bytes of its own memory. */
+  gpu?: number;
+  gpuMem?: number;
   rx: number;
   tx: number;
   diskUsed: number;
@@ -30,6 +34,7 @@ export interface GenState {
   build: number; // 0..1 ramp
   disk: number;
   swap: number;
+  gpu: number;
 }
 
 interface Profile {
@@ -55,7 +60,7 @@ export function profileOf(r: Resource): Profile {
 
 export function newGen(r: Resource): GenState {
   const p = profileOf(r);
-  return { cpu: p.cpu, net: 0, mem: p.memBase * (1 + Math.random() * 0.2), burst: 0, build: 0, disk: r.volumes.reduce((n, v) => n + v.usedBytes, 0), swap: (p.swap ?? 0) * 0.4 };
+  return { cpu: p.cpu, net: 0, mem: p.memBase * (1 + Math.random() * 0.2), burst: 0, build: 0, disk: r.volumes.reduce((n, v) => n + v.usedBytes, 0), swap: (p.swap ?? 0) * 0.4, gpu: 62 };
 }
 
 function gauss(): number {
@@ -104,6 +109,9 @@ export function step(g: GenState, r: Resource, tMs: number, dt: number, running:
   g.mem = Math.max(p.memBase * 0.6, Math.min(g.mem, p.memLimit * 0.97));
   // Swap: cold memory goes there bit by bit, and some comes back.
   if (p.swap) g.swap = Math.max(0, ou(g.swap, p.swap, 0.004, MB * 0.8, dt));
+  // A GPU that answers questions: busy in waves. Voice relay has one and does not use it.
+  const gpu = gpuCount(r.config) > 0 && r.id !== "res_voice";
+  if (gpu) g.gpu = Math.min(99, Math.max(3, ou(g.gpu, 62 * day, 0.12, 9, dt)));
   // Disk: slow growth.
   const size = r.volumes.reduce((n, v) => n + v.sizeBytes, 0);
   if (size) g.disk = Math.min(size, g.disk + (Math.random() * 600 + 50) * dt);
@@ -118,6 +126,7 @@ export function step(g: GenState, r: Resource, tMs: number, dt: number, running:
     mem: running ? g.mem : 0,
     memLimit: p.memLimit,
     swap: running ? g.swap : 0,
+    ...(gpu && running && { gpu: g.gpu, gpuMem: (18 + g.gpu / 60) * 1024 * MB }),
     rx: traffic * (0.9 + Math.random() * 0.2) + (building ? 2_500_000 * g.build : 0), // builds pull layers
     tx: traffic * p.txRatio * (0.9 + Math.random() * 0.2),
     diskUsed: g.disk,

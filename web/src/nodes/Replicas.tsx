@@ -15,6 +15,7 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { popupClass } from "@/screens/doctor-parts";
 import { Hold } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
+import { forGpu, WAITS_FOR_GPU } from "@/gpu/logic";
 import { clock } from "./logic";
 import { sentence } from "./parts";
 import type { ReplicaPlace } from "./placement-api";
@@ -88,7 +89,7 @@ export function ReplicaList({ replicas }: { replicas: readonly ReplicaPlace[] })
             <ReplicaMark state={r.state} size={8} />
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-baseline gap-2 text-[13px] leading-[18px]">
-                <span className="truncate text-fg">{r.state === "waiting" ? "Waits for a node" : replicaPlace(r)}</span>
+                <span className="truncate text-fg">{r.state === "waiting" ? (forGpu(r.reason) ? WAITS_FOR_GPU : "Waits for a node") : replicaPlace(r)}</span>
                 {r.region && <span className="shrink-0 text-2xs text-fg-subtle">{r.region}</span>}
               </span>
               <span className="block text-2xs leading-4 text-pretty text-fg-subtle">

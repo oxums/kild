@@ -21,6 +21,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useAppContext } from "@/app/context";
 import { quoteValue } from "@/explorer/lang";
 import { RequestCharts } from "@/explorer/RequestCharts";
+import { ServiceGpus } from "@/gpu/ServiceGpus";
 import { errorText } from "./ops";
 import { TimeChart, type ChartSeries } from "./TimeChart";
 
@@ -34,6 +35,9 @@ export interface Series {
   mem: number[];
   /** What of it was moved to disk, beside mem. */
   swap?: number[];
+  /** How busy its GPUs were, 0 to 100, and the memory used of them. */
+  gpu?: number[];
+  gpuMemory?: number[];
   rx: number[];
   tx: number[];
 }
@@ -56,6 +60,10 @@ export const previewRequestSeries: ChartSeries[] = [
 export const hasPreviewTraffic = (previewRequests?: number[]) => (previewRequests ?? []).some((n) => n > 0);
 export const cpuSeries: ChartSeries[] = [{ label: "CPU", color: "ui.color.cpu", fmt: cores }];
 export const memSeries: ChartSeries[] = [{ label: "RAM", color: "ui.color.ram", fmt: (v) => bytes(v) }];
+export const gpuSeries: ChartSeries[] = [{ label: "GPU", color: "ui.color.gpu", fmt: (v) => `${Math.round(v)}%`, top: 100 }];
+export const gpuMemSeries: ChartSeries[] = [{ label: "Used", color: "ui.color.gpu", fmt: (v) => bytes(v) }];
+/** It had a GPU at some moment. */
+export const usesGpu = (s: Series) => [s.gpu, s.gpuMemory].some((l) => l?.some((v) => v > 0));
 const memSwapSeries: ChartSeries[] = [...memSeries, { label: "Swap", color: "ui.color.swap", fmt: (v) => bytes(v) }];
 /** It had something in swap at some moment. */
 export const swaps = (s: Series) => !!s.swap?.some((v) => v > 0);
@@ -94,6 +102,8 @@ export function useMetricSeries(resourceId: string, range: Range) {
           cpu: [...s.cpu, w.cpu[i]!],
           mem: [...s.mem, w.mem[i]!],
           swap: [...(s.swap ?? []), w.swap[i]!],
+          gpu: [...(s.gpu ?? []), w.gpu[i]!],
+          gpuMemory: [...(s.gpuMemory ?? []), w.gpuMem[i]!],
           rx: [...s.rx, w.netIn[i]!],
           tx: [...s.tx, w.netOut[i]!],
         };
@@ -103,10 +113,11 @@ export function useMetricSeries(resourceId: string, range: Range) {
 
   let series: Series | undefined;
   if (base) {
-    const all = { t: [...base.t, ...tail.t], cpu: [...base.cpu, ...tail.cpu], mem: [...base.mem, ...tail.mem], swap: [...(base.swap ?? base.t.map(() => 0)), ...(tail.swap ?? [])], rx: [...base.rx, ...tail.rx], tx: [...base.tx, ...tail.tx] };
+    const none = base.t.map(() => 0);
+    const all = { t: [...base.t, ...tail.t], cpu: [...base.cpu, ...tail.cpu], mem: [...base.mem, ...tail.mem], swap: [...(base.swap ?? none), ...(tail.swap ?? [])], gpu: [...(base.gpu ?? none), ...(tail.gpu ?? [])], gpuMemory: [...(base.gpuMemory ?? none), ...(tail.gpuMemory ?? [])], rx: [...base.rx, ...tail.rx], tx: [...base.tx, ...tail.tx] };
     const from = (all.t.at(-1) ?? 0) - rangeMs[range];
     const k = all.t.findIndex((t) => t >= from);
-    series = k > 0 ? { t: all.t.slice(k), cpu: all.cpu.slice(k), mem: all.mem.slice(k), swap: all.swap.slice(k), rx: all.rx.slice(k), tx: all.tx.slice(k) } : all;
+    series = k > 0 ? { t: all.t.slice(k), cpu: all.cpu.slice(k), mem: all.mem.slice(k), swap: all.swap.slice(k), gpu: all.gpu.slice(k), gpuMemory: all.gpuMemory.slice(k), rx: all.rx.slice(k), tx: all.tx.slice(k) } : all;
   }
   return { query, series };
 }
@@ -124,6 +135,8 @@ export function chartQueries(service: string) {
     cpu: `metric cpu${s} | sum as "CPU"`,
     memory: `metric memory${s} | sum as "Memory"`,
     memoryAndSwap: `metric memory${s} | sum as "Memory" & metric memory_swap${s} | sum as "Swap"`,
+    gpu: `metric gpu_percent${s} | avg as "GPU"`,
+    gpuMemory: `metric gpu_memory${s} | sum as "Used"`,
     network: `metric net_rx_bps${s} | sum as "In" & metric net_tx_bps${s} | sum as "Out"`,
     requests: `http${s} rollup count by http_status_class`,
     previews: `http{preview=true and service=${quoteValue(service)}} rollup count by http_status_class`,
@@ -215,8 +228,15 @@ export function MetricsTab({ resourceId, requests, process = true }: { resourceI
           )}
           {process && (
             <>
+              <ServiceGpus resourceId={resourceId} />
               <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={`m-${resourceId}`} menu={chart("CPU", queries.cpu)} />
               <TimeChart title="Memory" {...memoryChart(series)} height={height} syncKey={`m-${resourceId}`} menu={chart("Memory", swaps(series) ? queries.memoryAndSwap : queries.memory)} />
+              {usesGpu(series) && (
+                <>
+                  <TimeChart title="GPU" data={[series.t, series.gpu] as uPlot.AlignedData} series={gpuSeries} height={height} syncKey={`m-${resourceId}`} menu={chart("GPU", queries.gpu)} />
+                  <TimeChart title="GPU memory" data={[series.t, series.gpuMemory] as uPlot.AlignedData} series={gpuMemSeries} height={height} syncKey={`m-${resourceId}`} menu={chart("GPU memory", queries.gpuMemory)} />
+                </>
+              )}
               <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={`m-${resourceId}`} menu={chart("Network", queries.network)} />
             </>
           )}

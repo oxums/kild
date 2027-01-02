@@ -276,6 +276,8 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
             memoryBytes: Number(r.memoryBytes),
             memoryLimitBytes: Number(r.memoryLimitBytes),
             swapBytes: Number(r.swapBytes),
+            gpuPercent: r.gpuPercent,
+            gpuMemoryBytes: Number(r.gpuMemoryBytes),
             netRxBps: Number(r.netRxBps),
             netTxBps: Number(r.netTxBps),
             diskUsedBytes: Number(r.diskUsedBytes),

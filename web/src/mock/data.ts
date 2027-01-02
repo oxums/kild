@@ -96,6 +96,8 @@ const mockDomains = (name: string, host: string) => [
 ];
 
 /** A running app nothing listens in yet, and one that never listens, as core/deploy/listen.go and route_status.go say it (D400). */
+/** core/placement nowhere with core/gpu Short.Brief, for the service that waits for a GPU (D381). */
+export const NO_GPU_FREE = "No machine can run it now, so it waits and starts by itself once one can. server: 1 RTX 4090 needed, and it has 0 of 2 free (used by Ollama and a dev box).";
 const STARTING = "nothing listens on port 25565 yet. This is usual while an app loads; it turns to Running by itself";
 const SILENT =
   "nothing listens on port 9987, 5m after it started. Its last output: “Listening on 127.0.0.1:9987”. Make the app listen on port 9987 on 0.0.0.0 (all interfaces), not 127.0.0.1, or change the port in Settings → Networking. If it only loads for longer, raise Health check timeout in Settings → Deploy. It turns to Running by itself once it listens.";
@@ -224,7 +226,7 @@ export function seed(now = Date.now()): MockState {
       svc({
         id: "res_voice", environmentId: "env_sq", kind: "service", name: "Voice relay", icon: { kind: "emoji", value: "🎧" },
         source: { image: "example/voice-relay:2" }, internalHost: "voice-relay.internal", position: { x: 440, y: 220 },
-        config: { ...defaultsOf(serviceSchema), image: "example/voice-relay:2", domains: [{ kind: "tcp", host: "tcp.example.com", port: 9987, publicPort: 16870 }, { kind: "udp", host: "voice.example.com", port: 10011, publicPort: 16871 }] },
+        config: { ...defaultsOf(serviceSchema), image: "example/voice-relay:2", gpu: { count: 1, vendor: "amd" }, domains: [{ kind: "tcp", host: "tcp.example.com", port: 9987, publicPort: 16870 }, { kind: "udp", host: "voice.example.com", port: 10011, publicPort: 16871 }] },
         routePorts: [{ kind: "tcp", port: 16870, state: "refusing", message: PORT_SILENT, endpoints: 1, connections: 3, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() },
           { kind: "udp", port: 16871, state: "proxied", message: PORT_PROXIED, appState: "listening", endpoints: 1, connections: 0, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
         status: { state: "active", deploymentId: "dep_voice_1", message: `Not answering: ${SILENT}`, since: iso(20 * min) },
@@ -234,6 +236,19 @@ export function seed(now = Date.now()): MockState {
         id: "res_pumpkin", environmentId: "env_sq", kind: "service", name: "Pumpkin", icon: { kind: "emoji", value: "🎃" },
         source: { image: "ghcr.io/example/pumpkin:1.21" }, internalHost: "pumpkin.internal", position: { x: 0, y: 440 },
         status: { state: "crashed", deploymentId: "dep_pumpkin_1", message: ILLEGAL, since: iso(12 * min) },
+      }),
+      // GPUs (src/gpu/mock.ts, D381): one has an RTX 4090, the other waits for one.
+      svc({
+        id: "res_ollama", environmentId: "env_sq", kind: "service", name: "Ollama", icon: { kind: "emoji", value: "🦙" },
+        source: { image: "ollama/ollama:latest" }, internalHost: "ollama.internal", position: { x: 440, y: 440 },
+        config: { ...defaultsOf(serviceSchema), image: "ollama/ollama:latest", gpu: { count: 1, vendor: "nvidia", model: "GeForce RTX 4090" } },
+        status: { state: "active", deploymentId: "dep_ollama_1", since: iso(5 * hour) },
+      }),
+      svc({
+        id: "res_studio", environmentId: "env_sq", kind: "service", name: "Image studio", icon: { kind: "emoji", value: "🎨" },
+        source: { image: "example/image-studio:3" }, internalHost: "image-studio.internal", position: { x: 0, y: 660 },
+        config: { ...defaultsOf(serviceSchema), image: "example/image-studio:3", gpu: { count: 1, model: "RTX 4090" } },
+        status: { state: "deploying", deploymentId: "dep_studio_1", message: NO_GPU_FREE, since: iso(6 * min) },
       }),
     ],
     // One of each kind that runs without a container of its own.
@@ -311,6 +326,8 @@ export function seed(now = Date.now()): MockState {
       message: 'process "/bin/sh -c npm run build" did not complete successfully: exit code: 137. The build ran out of memory, and the kernel ended one of its processes. It may have 2 GiB (builder.limits.memory). Raise it, for example to 4 GiB with kild config set builder.limits.memory 4294967296, or make the build use less, such as with fewer parallel jobs' }, 3 * day + 2 * min, 95),
     dep({ id: "dep_mc_1", environmentId: "env_sq", resourceId: "res_mc", state: "active", title: "Deploy itzg/minecraft-server:latest", message: `Starting: ${STARTING}`, finishedAt: iso(40_000) }, 2 * min),
     dep({ id: "dep_voice_1", environmentId: "env_sq", resourceId: "res_voice", state: "active", title: "Deploy example/voice-relay:2", message: `Not answering: ${SILENT}`, finishedAt: iso(20 * min) }, 21 * min),
+    dep({ id: "dep_ollama_1", environmentId: "env_sq", resourceId: "res_ollama", state: "active", title: "Deploy ollama/ollama:latest", finishedAt: iso(5 * hour) }, 5 * hour),
+    dep({ id: "dep_studio_1", environmentId: "env_sq", resourceId: "res_studio", state: "deploying", title: "Deploy example/image-studio:3", message: NO_GPU_FREE, updatedAt: iso(6 * min) }, 6 * min),
   ];
 
   const platform = (r: Resource, extra: Record<string, string> = {}): Variable[] =>
@@ -372,7 +389,7 @@ export function seed(now = Date.now()): MockState {
     ...c,
   });
   const components: ComponentInstance[] = [
-    comp({ id: "cmp_docker", kind: "container", component: "c/container", version: "0.1.0", name: "Docker", isDefault: true, config: { socket: "unix:///var/run/docker.sock", network: "kild", pullPolicy: "if-not-present", logMaxSize: 10 * MB, stopTimeout: 10_000 }, configSchema: dockerSchema, capabilities: { gpu: false, sleep: true, exec: true } }),
+    comp({ id: "cmp_docker", kind: "container", component: "c/container", version: "0.1.0", name: "Docker", isDefault: true, config: { socket: "unix:///var/run/docker.sock", network: "kild", pullPolicy: "if-not-present", logMaxSize: 10 * MB, stopTimeout: 10_000, gpu: true }, configSchema: dockerSchema, capabilities: { gpu: true, sleep: true, exec: true } }),
     comp({ id: "cmp_buildkit", kind: "builder", component: "b/buildkit", version: "0.1.0", name: "BuildKit", isDefault: true, config: { address: "unix:///run/buildkit/buildkitd.sock", parallelism: 4, cacheSize: 20 * GB, frontend: "dockerfile" }, configSchema: buildkitSchema }),
     comp({ id: "cmp_bridge", kind: "network", component: "net/bridge", version: "0.1.0", name: "Bridge network", isDefault: true, config: { subnet: "10.42.0.0/16", mtu: 1500, isolate: true }, configSchema: bridgeSchema }),
     comp({ id: "cmp_caddy", kind: "ingress", component: "ingress/caddy", version: "0.1.0", name: "Caddy", isDefault: true, config: { acmeEmail: "ada@example.com", httpPort: 80, httpsPort: 443, onDemandTls: false, challenge: "http-01" }, configSchema: caddySchema }),
@@ -509,6 +526,9 @@ const dockerSchema: JsonSchema = {
     registryPassword: { type: "string", title: "Registry password", "x-secret": true, "x-ui": { widget: "password", group: "Images", advanced: true } },
     logMaxSize: { type: "integer", title: "Log file size", default: 10 * MB, minimum: MB, maximum: GB, "x-ui": { widget: "bytes", group: "Logs" } },
     stopTimeout: { type: "integer", title: "Stop timeout", default: 10_000, minimum: 0, maximum: 300_000, "x-ui": { widget: "duration", unit: "ms", group: "Lifecycle" } },
+    // core/gpu SettingsSchema (D381), for the demo's GPUs (src/gpu/mock.ts).
+    gpu: { type: "boolean", default: false, title: "Give GPUs to services", description: "Services of projects that may use GPUs get those of this machine, from NVIDIA, AMD and Intel. Only for code you trust: the GPU's driver runs in this machine's kernel. Test connection says what is missing.", "x-ui": { group: "GPUs", order: 86 } },
+    gpuExclude: { type: "array", items: { type: "string" }, default: [], title: "GPUs taken out of use", description: "Cards that no service gets, for example one that drives a screen, by their ids or by their places in the machine, such as 0000:03:00.0.", "x-ui": { group: "GPUs", order: 86.1, widget: "stringlist" } },
   },
 };
 

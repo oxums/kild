@@ -28,6 +28,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { backendsQuery, qk, useChangeset, useEnvironmentView } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
+import { useRouterState } from "@tanstack/react-router";
+import { decodeHash } from "@/settings/links";
 import type { Resource, SchemaGroupMeta } from "@/api/types";
 import { SchemaForm } from "@/forms/SchemaForm";
 import { onlyOn } from "@/nodes/placement-logic";
@@ -100,6 +102,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const [driver, setDriver] = useState(savedDriver);
   const [driverBase, setDriverBase] = useState(savedDriver);
   const [tried, setTried] = useState(false);
+  const field = decodeHash(useRouterState({ select: (s) => s.location.hash })); // "Change its GPU…" points at the setting
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const superuserHidden = useSuperuserHidden(resource.id);
@@ -328,6 +331,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
           value={draft}
           onChange={(v) => setDraft(v.sourceKind !== draft.sourceKind ? switchKind(v, v.sourceKind as SourceKind) : v)}
           showErrors={tried}
+          focus={field || undefined}
           readOnly={part}
           locked={resource.ha ? { keys: HELD_CONFIG, why: SET_BY_GROUP } : vm.locked}
           context={{

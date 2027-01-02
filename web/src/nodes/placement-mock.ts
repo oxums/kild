@@ -9,6 +9,7 @@ import type { Resource } from "@/api/types";
 import { backups } from "@/backups/api";
 import { isPausedAsleep } from "@/lib/wake";
 import { jsonBytes } from "@/live/frames";
+import { NO_GPU_FREE } from "@/mock/data";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import { SERVER, type Node } from "./api";
@@ -86,6 +87,8 @@ export function createMockPlacement(server: MockServer, machines: () => Node[], 
       const on = nameOf(lease(vol.id).node);
       return [placed(0, lease(vol.id).node, `Its volume ${vol.name} is on ${on}`, {}, () => `Its volume is on ${on}, and only one machine may write a volume.`)];
     }
+    if (r.id === "res_studio") return [{ replica: 0, state: "waiting", reason: NO_GPU_FREE, looked: looked(undefined, (n) => (n.id === SERVER ? "1 RTX 4090 needed, and it has 0 of 2 free (used by Ollama and a dev box)" : n.id === "node_rack2" ? "1 RTX 4090 needed, and it has Radeon RX 7900 XTX" : n.id === "node_edge" ? "1 RTX 4090 needed, and it has Arc A770" : "1 RTX 4090 needed, and it has no GPU")) }];
+    if (r.id === "res_voice" && at("node_rack2")) return [placed(0, "node_rack2", "It is the only node with an AMD GPU.")];
     if (r.id !== "res_web" || !at("node_ampere")) return [placed(0, SERVER, "No other replica of the service is on it.")];
     const spread = (n: Node) => (n.id === SERVER || n.id === "node_ampere" ? "Has 1 of its replicas already" : undefined);
     const [first, second] = [placed(0, SERVER, "No other replica of the service is on it.", {}, spread), placed(1, "node_ampere", "No other replica of the service is on it.", deployment === "dep_web_5" ? { movedFrom: "attic" } : {}, spread)];

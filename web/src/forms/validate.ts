@@ -31,6 +31,7 @@ export type Widget =
   | "buildlist"
   | "vmImage"
   | "placement"
+  | "gpu"
   | "swap"
   | "object";
 
@@ -39,7 +40,7 @@ export const SEGMENTED_MAX = 4;
 
 const HINTED = [
   "text", "password", "textarea", "code", "slider", "segmented", "select", "duration", "bytes", "number",
-  "richselect", "stringlist", "cron", "rate", "connection", "domains", "json", "release", "staticProxy", "buildcache", "buildlist", "vmImage", "placement", "swap",
+  "richselect", "stringlist", "cron", "rate", "connection", "domains", "json", "release", "staticProxy", "buildcache", "buildlist", "vmImage", "placement", "gpu", "swap",
 ];
 
 /** A string field's JSON Schema `examples`, offered as autocomplete suggestions (free text still allowed). */

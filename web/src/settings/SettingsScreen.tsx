@@ -331,32 +331,47 @@ function keepPlaced(el: HTMLElement, place: () => void, released?: () => void) {
   for (const t of RELEASE) window.addEventListener(t, release, { passive: true });
   return release;
 }
+interface Anchor {
+  sel: string;
+  off: number;
+}
 function saveAnchor(el: HTMLElement) {
   const { top, bottom } = el.getBoundingClientRect();
   // The first row or section that begins in view, so that nothing that grows above it moves it; else the section around the view.
-  let at: { r: HTMLElement; off: number } | undefined;
+  let at: HTMLElement | undefined;
   for (const r of el.querySelectorAll<HTMLElement>("[data-setting], [data-group]")) {
     const b = r.getBoundingClientRect();
     if (b.bottom <= top) continue;
     if (b.top >= bottom) break;
-    at = { r, off: b.top - top };
+    at = r;
     if (b.top >= top) break;
   }
   if (!at) return;
-  const { setting, group = "" } = at.r.dataset;
+  const anchor = (r: HTMLElement): Anchor => {
+    const { setting, group = "" } = r.dataset;
+    return { sel: setting ? `[data-setting="${CSS.escape(setting)}"]` : `[data-group="${CSS.escape(group)}"]`, off: r.getBoundingClientRect().top - top };
+  };
+  // And its section, for as long as the row is not there after the reload: its card loads, or it was under "Show advanced".
   try {
-    sessionStorage.setItem(ANCHOR, JSON.stringify({ sel: setting ? `[data-setting="${CSS.escape(setting)}"]` : `[data-group="${CSS.escape(group)}"]`, off: at.off }));
+    sessionStorage.setItem(ANCHOR, JSON.stringify([at, at.closest<HTMLElement>("[data-group]") ?? at].map(anchor)));
   } catch {
     // storage full or blocked: a reload starts at the top
   }
 }
 
-function readAnchor(): { sel: string; off: number } | null {
+function readAnchor(): Anchor[] {
   try {
-    const a = JSON.parse(sessionStorage.getItem(ANCHOR) ?? "null") as { sel?: unknown; off?: unknown } | null;
-    return a && typeof a.sel === "string" && typeof a.off === "number" ? { sel: a.sel, off: a.off } : null;
+    const list = JSON.parse(sessionStorage.getItem(ANCHOR) ?? "[]") as Anchor[];
+    return list.filter((a) => typeof a.sel === "string" && typeof a.off === "number");
   } catch {
-    return null;
+    return [];
+  }
+}
+/** The first of these places that is there now. */
+function findAnchor(el: HTMLElement | null, list: Anchor[]) {
+  for (const a of list) {
+    const row = el?.querySelector<HTMLElement>(a.sel);
+    if (row) return { row, off: a.off };
   }
 }
 /** Groups under "Advanced settings": fine-tuning most people never touch, every group without a card of its own, and all server groups. */
@@ -466,9 +481,9 @@ export function SettingsScreen({
   const scroller = useRef<HTMLDivElement>(null);
   const unhold = useRef<(() => void) | undefined>(undefined); // lets go of the row a link led to
   // What somebody was led to here (a link, a reload), until they move on: the cards above and below arrive around it.
-  const stay = useRef<string | null | undefined>(null);
-  if (stay.current === null) stay.current = section ? `[data-group="${CSS.escape(section)}"]` : target ? `[data-setting="${CSS.escape(target)}"]` : readAnchor()?.sel;
-  useLayoutEffect(() => inOrder(scroller.current, () => (stay.current ? scroller.current?.querySelector(stay.current) : null)), []);
+  const stay = useRef<Anchor[]>(null);
+  if (stay.current === null) stay.current = section ? [{ sel: `[data-group="${CSS.escape(section)}"]`, off: 16 }] : target ? [{ sel: `[data-setting="${CSS.escape(target)}"]`, off: 0 }] : readAnchor();
+  useLayoutEffect(() => inOrder(scroller.current, () => findAnchor(scroller.current, stay.current ?? [])?.row), []);
   const search = useRef<HTMLInputElement>(null);
   // Search is focused on arrival and by ⌘F, like the macOS and VS Code settings.
   useEffect(() => {
@@ -593,17 +608,17 @@ export function SettingsScreen({
   const pinned = useRef(false);
   useEffect(() => {
     const el = scroller.current;
-    const a = section ? { sel: `[data-group="${CSS.escape(section)}"]`, off: 16 } : readAnchor();
-    if (!el || !a || target) return;
+    const list = section ? [{ sel: `[data-group="${CSS.escape(section)}"]`, off: 16 }] : readAnchor();
+    if (!el || !list.length || target) return;
     pinned.current = true;
     const place = () => {
-      const row = el.querySelector<HTMLElement>(a.sel);
-      if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - a.off;
+      const a = findAnchor(el, list);
+      if (a) el.scrollTop += a.row.getBoundingClientRect().top - el.getBoundingClientRect().top - a.off;
     };
     place();
     return keepPlaced(el, place, () => {
       pinned.current = false;
-      stay.current = undefined;
+      stay.current = [];
     });
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- once, on arrival
   }, []);
@@ -697,7 +712,7 @@ export function SettingsScreen({
             const now = find();
             if (now) toCenter(now);
           },
-          () => (stay.current = undefined),
+          () => (stay.current = []),
         );
     });
   });

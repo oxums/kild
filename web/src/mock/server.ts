@@ -581,9 +581,11 @@ export class MockServer implements MockHub {
     return cs && this.withImpacts(envId, cs);
   }
 
-  apply(envId: string, message: string | undefined, deploy: boolean): { revision: number; deployments: Deployment[] } {
-    const cs = this.state.changesets[envId];
+  apply(envId: string, message: string | undefined, deploy: boolean, only?: string[]): { revision: number; deployments: Deployment[] } {
+    const all = this.state.changesets[envId];
+    const cs = all && { ...all, changes: all.changes.filter((c) => !only || only.includes(c.resourceId)) };
     if (!cs?.changes.length) throw new ApiError(409, "Nothing to apply", "There are no staged changes in this environment.");
+    const left = all!.changes.filter((c) => !cs.changes.includes(c));
     // By impact (D74), against the head before it changes: resources whose changes need nothing start nothing.
     const quiet = new Set(cs.changes.map((c) => c.resourceId).filter((rid) => maxImpact(cs.changes.filter((c) => c.resourceId === rid).map((c) => this.impactOf(envId, c))) === "none"));
     const touched = new Set<string>();
@@ -620,7 +622,7 @@ export class MockServer implements MockHub {
         }
       }
       env.headRevision++;
-      this.state.changesets[envId] = null;
+      this.state.changesets[envId] = left.length ? { ...all!, changes: left } : null;
       for (const rid of deleted) touched.delete(rid);
     });
     for (const rid of deleted)

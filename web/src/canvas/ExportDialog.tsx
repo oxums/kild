@@ -9,7 +9,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import type { EnvironmentView } from "@/api/types";
-import { foldWires, groupPartsShown } from "@/data/ha/parts";
+import { foldWires, groupPartsShown, joinWires } from "@/data/ha/parts";
 import { useLate } from "@/lib/late";
 import { useSpring } from "@/lib/motion";
 import { previewSetting, writeSetting } from "@/settings/screen-write";
@@ -26,11 +26,14 @@ import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { brandColor, NEUTRAL } from "./brand";
 import type { CanvasStore } from "./engine/store";
-import { layout, pngScale, svgToPng, toJson, toMermaid, toSvg, type ExportFormat, type ExportModel, type ExportOptions, type ExportPalette } from "./export";
+import { layout, pngScale, svgToPng, toJson, toMermaid, toSvg, type ExportFormat, type ExportModel, type ExportNode, type ExportOptions, type ExportPalette } from "./export";
 import { loadAssets } from "./export-assets";
 import { setExportOpen, useExportOpen } from "./export-actions";
-import { boxesOf, colorOf, groupsOf } from "./groups";
-import { centre, groupAt } from "./groups-geom";
+import { boxesOf } from "./folding";
+import { evenFill } from "./GroupFolder";
+import { colorOf, groupPalette, groupsOf, selectedGroup } from "./groups";
+import type { Group } from "./groups-api";
+import { centre, groupAt, insideClosed } from "./groups-geom";
 import { notesOf } from "./notes";
 import { NOTE_COLORS } from "./notes-api";
 import { cardLinks } from "./domains";
@@ -50,15 +53,31 @@ function palette(theme: ThemeName): ExportPalette {
     muted: t["--color-fg-muted"]!,
     gridDot: t["--color-grid-dot"]!,
     noteFg: t["--color-note-fg"]!,
+    tint: (c) => evenFill(c, cssHex(t["--color-canvas"]!), getSetting("ui.canvas.group.fill_opacity"), groupPalette().map((p) => p.color)),
     notes: Object.fromEntries(NOTE_COLORS.map((c) => [c, t[`--color-note-${c}`]!])),
   };
 }
 
+/** A closed group is one thing on the canvas, and so it is in the picture. */
+const folderNode = (envId: string, g: Group) => ({
+  id: g.id,
+  name: g.title,
+  kind: "group",
+  x: g.x,
+  y: g.y,
+  w: g.w,
+  h: g.h,
+  color: colorOf(g),
+  contains: (g.members ?? []).flatMap((id) => ops.resourceOf(envId, id)?.name ?? []),
+});
+
 /** What is on the canvas now (or only the selection), in canvas coordinates. */
 function gather(envId: string, store: CanvasStore, onlySelected: boolean, light: boolean, neutral: string): ExportModel {
   const v = ops.view(envId) as EnvironmentView | undefined;
-  const pick = (id: string) => !onlySelected || store.selected.has(id);
-  const nodes = (v?.resources ?? [])
+  const pick = (id: string) => !onlySelected || store.selected.has(id) || selectedGroup.get() === id;
+  const boxes = boxesOf(envId);
+  const closed = insideClosed(groupsOf(envId));
+  const nodes: ExportNode[] = (v?.resources ?? [])
     .filter((r) => store.pos.has(r.id) && pick(r.id))
     .map((r) => {
       const rect = store.rect(r.id)!;
@@ -82,27 +101,27 @@ function gather(envId: string, store: CanvasStore, onlySelected: boolean, light:
         volumes: r.volumes.map((x) => ({ name: x.name, size: x.sizeBytes ? bytes(x.sizeBytes) : undefined })),
       };
     });
+  nodes.push(...boxes.filter((g) => g.folded && pick(g.id)).map((g) => folderNode(envId, g)));
   const ids = new Set(nodes.map((n) => n.id));
-  const wires = (v ? (groupPartsShown() ? v.wires : foldWires(v.wires, v.resources)) : [])
+  const wires = joinWires(v ? (groupPartsShown() ? v.wires : foldWires(v.wires, v.resources)) : [], closed)
     .filter((w) => ids.has(w.a) && ids.has(w.b))
     .map((w) => {
       // The service holding the reference is the source, as on the canvas.
-      const flip = !!w.refs?.length && w.refs.every((r) => r.from === w.b);
+      const flip = !!w.refs?.length && w.refs.every((r) => (closed.get(r.from) ?? r.from) === w.b);
       const keys = [...new Set((w.refs ?? []).map((r) => r.key))];
       return { a: flip ? w.b : w.a, b: flip ? w.a : w.b, refs: w.sources.includes("vars"), traffic: w.sources.includes("traffic"), label: keys.length ? keys.slice(0, 2).join(", ") + (keys.length > 2 ? ` +${keys.length - 2}` : "") : undefined };
     });
   const notes = notesOf(envId)
-    .filter((n) => pick(n.id))
+    .filter((n) => !closed.has(n.id) && pick(n.id))
     .map((n) => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h, color: n.color, text: n.text }));
-  const boxes = boxesOf(envId);
   const used = new Set([...nodes, ...notes].map((n) => groupAt(centre(n), boxes)?.id));
-  const groups = boxes.filter((g) => !onlySelected || used.has(g.id)).map((g) => ({ id: g.id, title: g.title, color: colorOf(g), x: g.x, y: g.y, w: g.w, h: g.h }));
+  const groups = boxes.filter((g) => !g.folded && (!onlySelected || used.has(g.id))).map((g) => ({ id: g.id, title: g.title, color: colorOf(g), x: g.x, y: g.y, w: g.w, h: g.h }));
   return { title: v?.environment.name ? `Architecture: ${v.environment.name}` : "Architecture", nodes, wires, notes, groups };
 }
 
 /** The icons of the picture's cards and groups. */
 const iconsOf = (envId: string, m: ExportModel) => [
-  ...m.nodes.map((n) => ({ id: n.id, name: n.name, icon: ops.resourceOf(envId, n.id)?.icon })),
+  ...m.nodes.filter((n) => !n.contains).map((n) => ({ id: n.id, name: n.name, icon: ops.resourceOf(envId, n.id)?.icon })),
   ...groupsOf(envId).flatMap((g) => (g.icon?.kind ? [{ id: g.id, name: g.title, icon: g.icon }] : [])),
 ];
 

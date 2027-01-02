@@ -29,17 +29,25 @@ export const onCanvas = <T extends Row>(rs: T[], parts: boolean): T[] => (parts 
 /** Which hidden parts each card stands for: what flows to them is said on the wire of their database. */
 let behind = new Map<ID, ID[]>();
 export const standsFor = (id: ID): ID[] => behind.get(id) ?? [id];
-export function setStandsFor(rs: Row[], parts: boolean) {
+/** `closed`: what is hidden in a closed canvas group → that group, which stands for all of it. */
+export function setStandsFor(rs: Row[], parts: boolean, closed: ReadonlyMap<ID, ID> = new Map()) {
   behind = new Map();
-  if (parts) return;
-  const shown = new Set(whole(rs).map((r) => r.id));
+  const shown = new Set((parts ? rs : whole(rs)).map((r) => r.id));
   for (const r of rs) if (!shown.has(r.id)) behind.set(r.ha!.of, [...(behind.get(r.ha!.of) ?? [r.ha!.of]), r.id]);
+  for (const r of rs) {
+    const g = shown.has(r.id) && closed.get(r.id);
+    if (g) behind.set(g, [...(behind.get(g) ?? []), ...standsFor(r.id)]);
+  }
 }
 
 /** The wires while parts are hidden: an end at a part is at its database, what stays inside a group is left out, and wires that fall together are one. */
 export function foldWires(wires: WireRef[], rs: Row[]): WireRef[] {
   const shown = new Set(whole(rs).map((r) => r.id));
-  const at = new Map(rs.filter((r) => !shown.has(r.id)).map((r) => [r.id, r.ha!.of]));
+  return joinWires(wires, new Map(rs.filter((r) => !shown.has(r.id)).map((r) => [r.id, r.ha!.of])));
+}
+
+/** Wires whose end moved to another card (`at`): what stays inside one is left out, and wires that fall together are one. */
+export function joinWires(wires: WireRef[], at: ReadonlyMap<ID, ID>): WireRef[] {
   if (!at.size) return wires;
   const to = (id: ID) => at.get(id) ?? id;
   const out = new Map<string, WireRef>();

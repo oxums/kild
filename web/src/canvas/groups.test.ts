@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { queryClient } from "@/app/queryClient";
-import { boxesStep, flushGroupMoves, gk, groupsOf, moveGroups } from "./groups";
+import { boxesStep } from "./folding";
+import { flushGroupMoves, gk, groupsOf, moveGroups } from "./groups";
 import type { Group } from "./groups-api";
 
 const move = vi.hoisted(() => vi.fn<(env: string, rects: unknown) => Promise<void>>());

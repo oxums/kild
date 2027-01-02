@@ -2,15 +2,20 @@
 // lists them, shortcuts run them, and groupMenu() renders them as a group's
 // context menu. Group actions act on the right-clicked group, else the group
 // last clicked.
-import { createLucideIcon, Group as GroupIcon, Palette, Pencil, Scan, Shrink, Smile, Trash2, Ungroup, type LucideIcon } from "lucide-react";
+import { createLucideIcon, FolderClosed, FolderOpen, Group as GroupIcon, Palette, Pencil, Power, Rocket, Scan, Shrink, Smile, Trash2, Ungroup, type LucideIcon } from "lucide-react";
 import { actionItem, registerActions, type Action, type ActionCtx } from "@/actions/registry";
 import { bindingOf } from "@/lib/binding";
 import { getSetting } from "@/settings/store";
+import { runBulk } from "@/bulk/ops";
+import { heldByGroup } from "@/data/ha/parts";
 import type { MenuEntry } from "@/ui/menu-types";
 import { canvasHandle } from "./handle";
 import type { Rect } from "./engine/math";
 import { carried, fitAround } from "./groups-geom";
-import { addGroup, boxesOf, boxesStep, colorOf, deleteGroup, groupOf, groupPalette, groupsOf, iconGroup, moveGroups, renamingGroup, selectedGroup, updateGroup } from "./groups";
+import { boxesOf, boxesStep, closeGroup, dissolve, openGroup, seenGroups } from "./folding";
+import { addGroup, colorOf, groupOf, groupPalette, iconGroup, moveGroups, renamingGroup, selectedGroup, updateGroup } from "./groups";
+import { isNoteId } from "./notes";
+import * as ops from "./ops";
 import { pushUndo } from "@/lib/undo";
 
 const env = (c: ActionCtx) => c.envId ?? canvasHandle.get()?.envId ?? "";
@@ -28,10 +33,23 @@ const cardRects = (c: ActionCtx) => {
   const want = new Set(c.targets);
   return (canvasHandle.get()?.cards() ?? []).filter((x) => want.has(x.id));
 };
-/** The cards inside a group (and inside the groups within it). */
+/** The cards inside a group (and inside the groups within it), also those hidden in closed ones. */
 const membersOf = (envId: string, id: string) => {
   const g = groupOf(envId, id);
-  return g ? carried(g, canvasHandle.get()?.cards() ?? [], groupsOf(envId)).cards : [];
+  if (!g) return [];
+  const c = carried(g, canvasHandle.get()?.cards() ?? [], seenGroups(envId));
+  const hidden = [id, ...c.groups].flatMap((x) => groupOf(envId, x)?.members ?? []);
+  return [...c.cards, ...hidden.filter((x) => isNoteId(x) || ops.resourceOf(envId, x))];
+};
+const isClosed = (c: ActionCtx) => !!groupOf(env(c), gid(c))?.folded;
+/** The members that run: volumes, buckets and the like have nothing to deploy or stop. */
+const runs = (c: ActionCtx) => membersOf(env(c), gid(c)).filter((id) => !["volume", "bucket", "queue", "kv"].includes(ops.resourceOf(env(c), id)?.kind ?? "volume"));
+const needRuns = (c: ActionCtx) => needGroup(c) || (runs(c).length ? false : "No services in this group");
+/** Why one of them can't be stopped. */
+const held = (c: ActionCtx) => {
+  const all = ops.view(env(c))?.resources ?? [];
+  const r = all.find((x) => x.ha && runs(c).includes(x.id));
+  return r ? `${r.name}: ${heldByGroup(r, all)}` : false;
 };
 /** What a group has to reach around: its cards, and the groups inside it with their room. */
 const contentsOf = (envId: string, id: string): Rect[] => boxesOf(envId).find((b) => b.id === id)?.contents.rects ?? [];
@@ -90,6 +108,53 @@ const actions: Action[] = [
     },
   },
   {
+    id: "group.fold",
+    title: (c) => (isClosed(c) ? "Open group" : "Close group"),
+    group: "Group",
+    icon: FolderClosed,
+    keywords: ["fold", "unfold", "collapse", "expand", "hide", "show", "folder"],
+    get shortcut() {
+      return bindingOf("ui.canvas.keys.fold_group");
+    },
+    toggle: true,
+    disabled: (c) => needGroup(c) || (typing() ? "Editing text" : false),
+    run: (c) => {
+      const [envId, id] = [env(c), gid(c)];
+      if (isClosed(c)) return openGroup(envId, id);
+      // What is hidden can't stay selected: its panel would belong to nothing on the canvas.
+      const members = membersOf(envId, id);
+      if (c.selection.some((x) => members.includes(x))) canvasHandle.get()?.select([]);
+      selectedGroup.set(id);
+      closeGroup(envId, id);
+    },
+  },
+  {
+    id: "group.deploy",
+    title: "Deploy the group",
+    group: "Group",
+    icon: Rocket,
+    keywords: ["redeploy", "all", "restart"],
+    disabled: needRuns,
+    run: async (c) => {
+      const [envId, ids] = [env(c), runs(c)];
+      // Staged changes of these services go out now; the others are deployed again as they are.
+      const staged = new Set((ops.view(envId)?.changeset?.changes ?? []).map((x) => x.resourceId));
+      const [changed, rest] = [ids.filter((id) => staged.has(id)), ids.filter((id) => !staged.has(id))];
+      if (changed.length) await ops.deploy(envId, "deploy", changed);
+      if (rest.length) await runBulk(envId, "redeploy", rest);
+    },
+  },
+  {
+    id: "group.stop",
+    title: "Stop the group…",
+    group: "Group",
+    icon: Power,
+    keywords: ["all", "off", "halt"],
+    danger: true,
+    disabled: (c) => needRuns(c) || held(c),
+    run: (c) => runBulk(env(c), "stop", runs(c)), // asks first
+  },
+  {
     id: "group.rename",
     title: "Rename group",
     group: "Group",
@@ -127,7 +192,7 @@ const actions: Action[] = [
     group: "Group",
     icon: Shrink,
     keywords: ["resize", "tidy", "shrink", "wrap"],
-    disabled: (c) => needGroup(c) || (contentsOf(env(c), gid(c)).length ? false : "The group has no cards"),
+    disabled: (c) => needGroup(c) || (isClosed(c) ? "Open the group first" : false) || (contentsOf(env(c), gid(c)).length ? false : "The group has no cards"),
     run: (c) => {
       const envId = env(c);
       const g = groupOf(envId, gid(c));
@@ -144,7 +209,11 @@ const actions: Action[] = [
     group: "Group",
     icon: Scan,
     disabled: (c) => needGroup(c) || (membersOf(env(c), gid(c)).length ? false : "The group has no cards"),
-    run: (c) => canvasHandle.get()?.select(membersOf(env(c), gid(c))),
+    run: (c) => {
+      const ids = membersOf(env(c), gid(c));
+      openGroup(env(c), gid(c));
+      canvasHandle.get()?.select(ids);
+    },
   },
   {
     id: "group.ungroup",
@@ -158,7 +227,7 @@ const actions: Action[] = [
     run: (c) => {
       // Like Figma: the box goes, its cards stay and are selected.
       const ids = membersOf(env(c), gid(c));
-      void deleteGroup(env(c), gid(c), "Ungrouped");
+      void dissolve(env(c), gid(c), "Ungrouped");
       canvasHandle.get()?.select(ids);
     },
   },
@@ -170,7 +239,7 @@ const actions: Action[] = [
     shortcut: ["backspace"],
     // Only the box goes and it can be undone: no confirmation (its cards are never touched).
     disabled: (c) => needGroup(c) || (c.targets.length ? "Cards are selected" : false) || (typing() ? "Editing text" : false) || (menuOpen() ? "A menu or dialog is open" : false),
-    run: (c) => deleteGroup(env(c), gid(c)),
+    run: (c) => dissolve(env(c), gid(c)),
   },
   {
     id: "group.delete.key",
@@ -179,7 +248,7 @@ const actions: Action[] = [
     shortcut: ["delete"],
     when: () => false,
     disabled: (c) => needGroup(c) || (c.targets.length ? "Cards are selected" : false) || (typing() ? "Editing text" : false) || (menuOpen() ? "A menu or dialog is open" : false),
-    run: (c) => deleteGroup(env(c), gid(c)),
+    run: (c) => dissolve(env(c), gid(c)),
   },
 ];
 registerActions(actions);
@@ -189,8 +258,14 @@ export function groupMenu(envId: string, id: string): MenuEntry[] {
   const over = { subject: { group: id } };
   const cur = colorOf(groupOf(envId, id)).toLowerCase();
   const n = membersOf(envId, id).length;
+  const closed = !!groupOf(envId, id)?.folded;
   return [
     { kind: "label", label: n === 1 ? "1 card" : `${n} cards` },
+    { ...actionItem("group.fold", over, closed ? "Open" : "Close"), ...(closed && { icon: FolderOpen }) } as MenuEntry,
+    { kind: "separator" },
+    actionItem("group.deploy", over, "Deploy all"),
+    actionItem("group.stop", over, "Stop all…"),
+    { kind: "separator" },
     actionItem("group.rename", over, "Rename"),
     actionItem("group.changeIcon", over, "Change icon…"),
     {

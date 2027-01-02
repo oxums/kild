@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -22,7 +24,10 @@ import (
 // never touch deploys or the changeset. Membership is not stored: a card is
 // in a group when its centre is inside the box (web/src/canvas/groups-geom.ts),
 // so it holds in every environment of the project, whatever ids the copies
-// of a service have. Stored as records (kind canvas.group, scope project);
+// of a service have. Only a closed group (folded) names what is in it: its
+// cards are hidden, so nothing that is put down where they were may join them.
+// A copied environment's services are added beside their originals
+// (previews.CopyPositions). Stored as records (kind canvas.group, scope project);
 // each change is group.updated or group.deleted on every env.<id> topic of
 // the project.
 
@@ -34,6 +39,10 @@ var setGroupsMax = config.NewInt("limits.canvas.groups", 200,
 
 const groupTitleMax = 80
 
+var setGroupMembers = config.NewInt("limits.canvas.group_members", 2000,
+	config.Desc("Cards in a closed group", "How many services, notes and groups one closed group on the canvas can hold, over all environments of its project."),
+	config.Range(1, 100000), config.In(config.ScopeInstance, config.ScopeProject))
+
 // CanvasGroup is one group box on a project's canvas.
 type CanvasGroup struct {
 	ID        string      `json:"id" doc:"group_… id."`
@@ -44,6 +53,8 @@ type CanvasGroup struct {
 	Title     string      `json:"title" doc:"Shown in the box's header."`
 	Icon      domain.Icon `json:"icon,omitzero" doc:"Shown before the title; empty for none."`
 	Color     string      `json:"color,omitempty" doc:"#rrggbb; empty: the first colour of the palette setting ui.canvas.group.colors."`
+	Folded    bool        `json:"folded,omitempty" doc:"Closed: drawn as a small folder at x, y, its cards hidden. w and h stay the size it opens to."`
+	Members   []string    `json:"members,omitempty" nullable:"false" doc:"Closed only: the services, notes and groups in it, by id. An open group has whatever lies inside its box."`
 	CreatedBy string      `json:"createdBy,omitempty"`
 	UpdatedBy string      `json:"updatedBy,omitempty"`
 	UpdatedAt string      `json:"updatedAt,omitempty" format:"date-time"`
@@ -58,6 +69,9 @@ type CanvasGroupInput struct {
 	Title string      `json:"title,omitempty" maxLength:"80" doc:"Default: Group."`
 	Icon  domain.Icon `json:"icon,omitzero"`
 	Color string      `json:"color,omitempty" doc:"#rrggbb, or empty for the palette's first colour."`
+
+	Folded  bool     `json:"folded,omitempty" doc:"Create it closed."`
+	Members []string `json:"members,omitempty" nullable:"false" doc:"What is in it while closed: ids of services, notes and groups."`
 }
 
 // CanvasGroupPatch edits a group. Nil fields are left alone.
@@ -69,6 +83,9 @@ type CanvasGroupPatch struct {
 	Title *string      `json:"title,omitempty" maxLength:"80"`
 	Icon  *domain.Icon `json:"icon,omitempty" doc:"An empty icon ({}) removes it."`
 	Color *string      `json:"color,omitempty"`
+
+	Folded  *bool     `json:"folded,omitempty" doc:"true closes the group: send its cards in this environment as members, those of the project's other environments are added by where they lie. false opens it and forgets them."`
+	Members *[]string `json:"members,omitempty" nullable:"false" doc:"What is in it while closed: ids of services, notes and groups."`
 }
 
 // CanvasGroupRect is a group's place and size, for moving several at once.
@@ -84,6 +101,8 @@ type groupData struct {
 	Title      string
 	Icon       domain.Icon `json:",omitzero"`
 	Color      string      `json:",omitempty"`
+	Folded     bool        `json:",omitempty"`
+	Members    []string    `json:",omitempty"`
 	CreatedBy  string      `json:",omitempty"`
 	UpdatedBy  string      `json:",omitempty"`
 }
@@ -93,11 +112,24 @@ func groupFrom(r *store.Record) (*CanvasGroup, error) {
 	if err := json.Unmarshal(r.Data, &d); err != nil {
 		return nil, fmt.Errorf("group %s: %w", r.ID, err)
 	}
-	return &CanvasGroup{ID: r.ID, X: d.X, Y: d.Y, W: d.W, H: d.H, Title: d.Title, Icon: d.Icon, Color: d.Color, CreatedBy: d.CreatedBy, UpdatedBy: d.UpdatedBy,
+	return &CanvasGroup{ID: r.ID, X: d.X, Y: d.Y, W: d.W, H: d.H, Title: d.Title, Icon: d.Icon, Color: d.Color, Folded: d.Folded, Members: d.Members, CreatedBy: d.CreatedBy, UpdatedBy: d.UpdatedBy,
 		UpdatedAt: r.UpdatedAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")}, nil
 }
 
-func checkGroup(d *groupData) error {
+func (s *Server) checkGroup(d *groupData, projectID string) error {
+	if !d.Folded {
+		d.Members = nil
+	}
+	slices.Sort(d.Members)
+	d.Members = slices.Compact(d.Members)
+	if max := setGroupMembers.Get(s.cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: projectID}}); len(d.Members) > max {
+		return fmt.Errorf("%w: %d cards in one closed group, the limit is %d (setting limits.canvas.group_members); split the group or raise the limit", store.ErrInvalid, len(d.Members), max)
+	}
+	for _, id := range d.Members {
+		if !strings.HasPrefix(id, domain.PrefixResource+"_") && !strings.HasPrefix(id, "note_") && !strings.HasPrefix(id, "group_") {
+			return fmt.Errorf("%w: member %q is not the id of a service, a note or a group", store.ErrInvalid, id)
+		}
+	}
 	if d.Color != "" && !domain.IsHexColor(d.Color) {
 		return fmt.Errorf("%w: group colour %q is not #rrggbb; pick one from the Colour menu or leave it empty for the palette's first colour", store.ErrInvalid, d.Color)
 	}
@@ -152,9 +184,36 @@ func groupRecord(ctx context.Context, ops store.Ops, projectID, id string) (*sto
 	return r, &d, nil
 }
 
+// closeElsewhere adds the cards of the project's other environments that lie in the box to a group that
+// is closed in e: who closes it only sees the cards of e, and the folder is closed in all of them.
+// The size of a card is the standard one; what the browser measured is not known here.
+func (s *Server) closeElsewhere(ctx context.Context, tx store.Tx, e *domain.Environment, d *groupData) error {
+	layout, err := tx.Layout(ctx, e.ProjectID)
+	if err != nil {
+		return err
+	}
+	here := map[string]bool{}
+	rev, err := tx.GetRevision(ctx, e.ID, 0)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if rev != nil && rev.Document != nil {
+		for id := range rev.Document.Resources {
+			here[id] = true
+		}
+	}
+	w, h := float64(config.UICanvasNodeWidth.Get(s.cfg, config.Instance)), float64(config.UICanvasNodeHeight.Get(s.cfg, config.Instance))
+	for id, p := range layout {
+		if x, y := p.X+w/2, p.Y+h/2; !here[id] && x >= d.X && x <= d.X+d.W && y >= d.Y && y <= d.Y+d.H {
+			d.Members = append(d.Members, id)
+		}
+	}
+	return nil
+}
+
 // putGroup validates, saves and announces a group.
-func putGroup(ctx context.Context, tx store.Tx, envs []*domain.Environment, r *store.Record, d *groupData) (*CanvasGroup, error) {
-	if err := checkGroup(d); err != nil {
+func (s *Server) putGroup(ctx context.Context, tx store.Tx, envs []*domain.Environment, r *store.Record, d *groupData) (*CanvasGroup, error) {
+	if err := s.checkGroup(d, r.ScopeID); err != nil {
 		return nil, err
 	}
 	r.Data = mustJSON(d)
@@ -177,7 +236,7 @@ func (s *Server) registerGroups() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "list-groups", Method: http.MethodGet, Path: "/v1/environments/{id}/groups", Tags: tags,
 		Summary: "Canvas groups", Description: "The group boxes on the canvas. Groups belong to the project, like node positions, so every environment of the project shows the same ones. " +
-			"A card is in a group when its centre is inside the box. One query. Live: group.updated (the CanvasGroup) and group.deleted on env.<id>."},
+			"A card is in a group when its centre is inside the box; a closed group (folded) lists its cards in members. One query. Live: group.updated (the CanvasGroup) and group.deleted on env.<id>."},
 		func(ctx context.Context, in *idPath) (*listOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -217,11 +276,16 @@ func (s *Server) registerGroups() {
 					return fmt.Errorf("%w: this project already has %d groups, the limit (setting limits.canvas.groups); delete some or raise the limit", store.ErrConflict, max)
 				}
 				b := in.Body
-				d := &groupData{X: b.X, Y: b.Y, W: b.W, H: b.H, Title: b.Title, Icon: b.Icon, Color: b.Color, CreatedBy: actor, UpdatedBy: actor}
+				d := &groupData{X: b.X, Y: b.Y, W: b.W, H: b.H, Title: b.Title, Icon: b.Icon, Color: b.Color, Folded: b.Folded, Members: b.Members, CreatedBy: actor, UpdatedBy: actor}
 				if d.Title == "" {
 					d.Title = "Group"
 				}
-				out, err = putGroup(ctx, tx, envs, &store.Record{Kind: kindGroup, Scope: "project", ScopeID: e.ProjectID}, d)
+				if d.Folded {
+					if err := s.closeElsewhere(ctx, tx, e, d); err != nil {
+						return err
+					}
+				}
+				out, err = s.putGroup(ctx, tx, envs, &store.Record{Kind: kindGroup, Scope: "project", ScopeID: e.ProjectID}, d)
 				return err
 			})
 			if err != nil {
@@ -236,7 +300,7 @@ func (s *Server) registerGroups() {
 		Body    CanvasGroupPatch
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "update-group", Method: http.MethodPatch, Path: "/v1/environments/{id}/groups/{groupId}", Tags: tags,
-		Summary: "Edit a group", Description: "Changes a group's title, icon, colour, place or size. Fields left out stay as they are. Moving a box never moves cards: move them with save-positions and move-notes."},
+		Summary: "Edit a group", Description: "Changes a group's title, icon, colour, place or size, or closes and opens it (folded, members). Fields left out stay as they are. Moving a box never moves cards: move them with save-positions and move-notes."},
 		func(ctx context.Context, in *patchIn) (*groupOut, error) {
 			var out *CanvasGroup
 			err := s.canvasWrite(ctx, in.ID, func(tx store.Tx, e *domain.Environment, envs []*domain.Environment, actor string) error {
@@ -259,8 +323,20 @@ func (s *Server) registerGroups() {
 				if b.Color != nil {
 					d.Color = *b.Color
 				}
+				was := d.Folded
+				if b.Folded != nil {
+					d.Folded = *b.Folded
+				}
+				if b.Members != nil {
+					d.Members = *b.Members
+				}
+				if d.Folded && !was {
+					if err := s.closeElsewhere(ctx, tx, e, d); err != nil {
+						return err
+					}
+				}
 				d.UpdatedBy = actor
-				out, err = putGroup(ctx, tx, envs, r, d)
+				out, err = s.putGroup(ctx, tx, envs, r, d)
 				return err
 			})
 			if err != nil {
@@ -292,7 +368,7 @@ func (s *Server) registerGroups() {
 						d.H = *rect.H
 					}
 					d.UpdatedBy = actor
-					if _, err := putGroup(ctx, tx, envs, r, d); err != nil {
+					if _, err := s.putGroup(ctx, tx, envs, r, d); err != nil {
 						return err
 					}
 				}

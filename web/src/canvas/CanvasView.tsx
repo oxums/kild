@@ -17,7 +17,7 @@ import "./notes.css";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, RefreshCw } from "lucide-react";
 import { animate, AnimatePresence, motion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { envQuery } from "@/api/queries";
 import type { EnvironmentView } from "@/api/types";
 import { springOf, useReduce, useSpring } from "@/lib/motion";
@@ -33,7 +33,7 @@ import { AddServiceDialog } from "./AddServiceDialog";
 import { CanvasBar } from "./CanvasBar";
 import { CanvasEnv } from "./ctx";
 import { animateTo, cameraTarget } from "./engine/camera";
-import { centreOf, centreOn, fitRect, nearestInDirection, union, visibleRect, contains, zoomAt, type Pt, type Vp } from "./engine/math";
+import { centreOf, centreOn, fitRect, nearestInDirection, union, visibleRect, contains, zoomAt, type Pt, type Rect, type Vp } from "./engine/math";
 import { Minimap } from "./engine/Minimap";
 import { NodeLayer } from "./engine/NodeLayer";
 import { CanvasStore } from "./engine/store";
@@ -46,7 +46,11 @@ import { NodeIcon } from "./NodeIcon";
 import { NoteCard } from "./NoteCard";
 import { ExportDialog } from "./ExportDialog";
 import { GroupLayer, type GroupMove } from "./GroupLayer";
-import { boxesStep, flushGroupMoves, moveGroups, selectedGroup, useGroupsLive } from "./groups";
+import { boxesStep, hiddenIn, putInClosed, seenGroups } from "./folding";
+import { fly } from "./flight";
+import { flushGroupMoves, groupOf, groupsOf, groupsQuery, moveGroups, selectedGroup, useGroupsLive } from "./groups";
+import type { Group } from "./groups-api";
+import { centre, groupAt, insideClosed } from "./groups-geom";
 import { volumeIn } from "./attach";
 import { fileIn } from "@/panel/files/ops";
 import { flushNoteMoves, isNoteId, moveNotes, notesOf, notesQuery, setSelectedNotes, startNoteEdit, useNotesLive } from "./notes";
@@ -57,7 +61,7 @@ import { ServiceNode } from "./ServiceNode";
 import { redrawSparklines } from "./Sparklines";
 import { WireBubble } from "./WireBubble";
 import { WireLayer, type WireSpec } from "./WireLayer";
-import { foldWires, groupPartsShown, onCanvas, setStandsFor, useGroupParts } from "@/data/ha/parts";
+import { foldWires, groupPartsShown, joinWires, onCanvas, setStandsFor, useGroupParts } from "@/data/ha/parts";
 import { nudgeBubble, relayAll, setReducedMotion } from "./wires";
 
 export interface CanvasViewProps {
@@ -77,10 +81,13 @@ const structureOf = (v: EnvironmentView) => v.resources.map((r) => `${r.id}@${r.
 /** Changes only when a note is added, removed or moved. */
 const noteStructureOf = (l: Note[]) => l.map((n) => `${n.id}@${n.x},${n.y}`).join("|");
 
-/** Wires between two cards on the canvas (D42: derived from variable references and traffic). Those of hidden parts of a group end at its database. */
-function wiresOf(v: EnvironmentView, parts: boolean): WireSpec[] {
-  const ids = new Set(v.resources.map((r) => r.id));
-  return (parts ? v.wires : foldWires(v.wires, v.resources))
+/** Changes only when what is hidden in closed groups does. */
+const closedKeyOf = (l: Group[]) => l.filter((g) => g.folded).map((g) => `${g.id}:${g.members?.join() ?? ""}`).join("|");
+
+/** Wires between two cards on the canvas (D42: derived from variable references and traffic). Those of hidden parts of a group end at its database, those of what is in a closed group at its folder. */
+function wiresOf(v: EnvironmentView, parts: boolean, closed: ReadonlyMap<string, string>): WireSpec[] {
+  const ids = new Set([...v.resources.map((r) => r.id), ...closed.values()]);
+  return joinWires(parts ? v.wires : foldWires(v.wires, v.resources), closed)
     .filter((w) => ids.has(w.a) && ids.has(w.b))
     .map((w) => {
       // The service that holds the reference is the source (the bubble's arrows and the menu follow it).
@@ -89,10 +96,28 @@ function wiresOf(v: EnvironmentView, parts: boolean): WireSpec[] {
     });
 }
 
+/** What is hidden → the closed group that is seen. `key` says when that changed. */
+const closedIn = (envId: string, key: string) => (key ? insideClosed(groupsOf(envId)) : new Map<string, string>());
+
 function pulse(id: string, reduce: boolean) {
   if (reduce) return;
   const el = document.querySelector(`[data-node-id="${CSS.escape(id)}"] .k-node`);
   el?.animate([{ scale: "1" }, { scale: "1.04" }, { scale: "1" }], { duration: 420 / getSetting("ui.motion.speed"), easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+}
+
+/** Which cards go into which folder now, and which come out of one. */
+function flightsOf(envId: string, before: Set<string>, after: Set<string>, was: ReadonlyMap<string, string>, is: ReadonlyMap<string, string>) {
+  const out = new Map<string, { ids: string[]; folder: Rect; way: "in" | "out" }>();
+  for (const [way, at, from, to] of [["in", is, before, after] as const, ["out", was, after, before] as const])
+    for (const [id, g] of at) {
+      if (!from.has(id) || to.has(id)) continue;
+      const folder = way === "in" ? seenGroups(envId).find((x) => x.id === g) : groupOf(envId, g);
+      if (!folder) continue;
+      const f = out.get(way + g) ?? { ids: [], folder, way };
+      f.ids.push(id);
+      out.set(way + g, f);
+    }
+  return [...out.values()];
 }
 
 const isFreeVolume = (envId: string, id: string) => ops.resourceOf(envId, id)?.kind === "volume";
@@ -135,7 +160,12 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   useNotesLive(envId);
   useGroupsLive(envId);
   const parts = useGroupParts();
-  const wires = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => wiresOf(v, parts) }).data ?? [];
+  const closedGroups = useQuery({ ...groupsQuery(envId), select: closedKeyOf });
+  const closedKey = closedGroups.data ?? "";
+  // Until the groups are known, what is in closed ones would show and then vanish. Without them (an error) everything shows.
+  const ready = !closedGroups.isPending || closedGroups.failureCount > 0;
+  const closed = useMemo(() => closedIn(envId, closedKey), [envId, closedKey]);
+  const wires = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => wiresOf(v, parts, closed) }).data ?? [];
   const minimap = useSetting("ui.canvas.minimap");
   const nodeW = useSetting("ui.canvas.node.width");
   const nodeH = useSetting("ui.canvas.node.height");
@@ -155,17 +185,26 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   }, [store, nodeW, nodeH]);
 
   // ---- cache → store
+  const wasClosed = useRef(closed);
   useLayoutEffect(() => {
     const v = ops.view(envId);
-    if (!v) return;
+    if (!v || !ready) return;
     const notes = notesOf(envId);
-    setStandsFor(v.resources, parts);
-    const items = [...onCanvas(v.resources, parts).map((r) => ({ id: r.id, p: r.position })), ...notes.map((n) => ({ id: n.id, p: { x: n.x, y: n.y } }))];
+    setStandsFor(v.resources, parts, closed);
+    const items = [...onCanvas(v.resources, parts).map((r) => ({ id: r.id, p: r.position })), ...notes.map((n) => ({ id: n.id, p: { x: n.x, y: n.y } }))].filter((it) => !closed.has(it.id));
+    const was = wasClosed.current;
+    wasClosed.current = closed;
+    const flights = was === closed || latest.current.reduce ? [] : flightsOf(envId, new Set(store.ids), new Set(items.map((it) => it.id)), was, closed);
+    for (const f of flights) if (f.way === "in") fly(f.ids, f.folder, "in");
     for (const it of items) if (!store.dragging.has(it.id) && !store.heading.has(it.id)) store.setPos(it.id, it.p);
     // Reading order (rows, then columns) so Tab walks the cards (and notes) the way the eye does.
     const ids = items.sort((a, b) => a.p.y - b.p.y || a.p.x - b.p.x).map((it) => it.id);
     store.setIds(ids);
-  }, [store, envId, structure, noteKey, parts]);
+    // The cards that come back are there once this commit is through, and not painted yet.
+    queueMicrotask(() => {
+      for (const f of flights) if (f.way === "out") fly(f.ids, f.folder, "out");
+    });
+  }, [store, envId, structure, noteKey, parts, closed, ready]);
 
   const selKey = selection.join(",");
   useLayoutEffect(() => {
@@ -232,7 +271,8 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   // ---- camera
   const zoomLimits = () => [getSetting("ui.canvas.zoom_min"), getSetting("ui.canvas.zoom_max")] as const;
   const fitTarget = (ids?: string[]): Vp | undefined => {
-    const r = union((ids ?? store.ids).map((id) => store.rect(id)).filter((x) => !!x));
+    // All: the groups with their tabs too.
+    const r = union([...(ids ?? store.ids).map((id) => store.rect(closed.get(id) ?? id)).filter((x) => !!x), ...(ids ? [] : [...store.boxes.values()].map((b) => b().rect))]);
     if (!r || !store.size.w) return undefined;
     const [min] = zoomLimits();
     return fitRect(r, store.size, getSetting("ui.canvas.fit_padding"), min, ids ? getSetting("ui.canvas.fit_selection_max_zoom") : getSetting("ui.canvas.fit_max_zoom"));
@@ -247,8 +287,9 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
     void animateTo(store, zoomAt(t, { x: store.size.w / 2, y: store.size.h / 2 }, t.zoom * f, min, max), latest.current.reduce);
   };
   /** Pan just enough to show a card, keeping the zoom. */
-  const reveal = (id: string) => {
-    const r = store.rect(id);
+  /** What is in a closed group is where that is. */
+  const reveal = (id: string) => revealRect(store.rect(closed.get(id) ?? id));
+  const revealRect = (r: Rect | undefined) => {
     if (!r || !store.size.w) return;
     const v = visibleRect(store.vp, store.size);
     const m = 48 / store.vp.zoom;
@@ -258,18 +299,18 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
 
   // First open without a saved view: fit once the canvas has a size.
   useLayoutEffect(() => {
-    if (viewport) return;
+    if (viewport || !ready) return;
     let done = false;
     const tryFit = () => {
       if (done || !store.size.w) return;
       done = true;
-      if (store.ids.length) fit(undefined, true);
+      if (store.ids.length || store.boxes.size) fit(undefined, true);
       else store.setVp(centreOn({ x: 0, y: 0 }, 1, store.size));
     };
     tryFit();
     return store.on("size", tryFit);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- once per mount
-  }, [store]);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- once per mount, as soon as the cards are known
+  }, [store, ready]);
 
   // ---- moving cards (spring to targets; used by auto-layout and undo/redo of moves)
   const springPositions = (target: Positions) => {
@@ -308,7 +349,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   useEffect(() => {
     const v = ops.view(envId);
     if (!v) return;
-    const free = onCanvas(v.resources, parts).filter((r) => !store.dragging.has(r.id) && !store.heading.has(r.id));
+    const free = onCanvas(v.resources, parts).filter((r) => !closed.has(r.id) && !store.dragging.has(r.id) && !store.heading.has(r.id));
     const moves = unstack(
       free.map((r) => ({ id: r.id, ...r.position })),
       getSetting("ui.canvas.node.width") + getSetting("ui.canvas.layout.gap_x"),
@@ -316,7 +357,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
     );
     if (Object.keys(moves).length) void springPositions(moves);
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- runs when the cards change; springPositions is rebuilt every render
-  }, [store, envId, structure, parts]);
+  }, [store, envId, structure, parts, closed]);
 
   /** Moved cards as one undo step, together with the group boxes: those are saved as they are drawn around the cards now. */
   const rememberMove = (label: string, before: Positions, after: Positions, boxes = boxesStep(envId)) => {
@@ -375,7 +416,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         void animateTo(store, zoomAt(t, { x: store.size.w / 2, y: store.size.h / 2 }, 1, 0, Infinity), latest.current.reduce);
       },
       // Attached volumes are tabs, not nodes (D46), but selectable like the marquee picks them.
-      selectAll: () => select([...store.ids, ...onCanvas(ops.view(envId)?.resources ?? [], groupPartsShown()).flatMap((r) => r.volumes.map((v) => v.id))]),
+      selectAll: () => select([...store.ids, ...onCanvas(ops.view(envId)?.resources ?? [], groupPartsShown()).filter((r) => store.pos.has(r.id)).flatMap((r) => r.volumes.map((v) => v.id))]),
       select,
       nudge: (dx, dy) => {
         const before: Positions = {};
@@ -395,16 +436,33 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
       autoLayout: () => {
         const v = ops.view(envId);
         if (!v?.resources.length) return;
-        const target = layered(
-          onCanvas(v.resources, groupPartsShown()).map((r) => ({ id: r.id, refs: r.references, x: r.position.x, y: r.position.y, h: store.rect(r.id)?.h ?? getSetting("ui.canvas.node.height") })),
+        // A closed group stands in the layout like a card, with the references of what is in it.
+        const hidden = insideClosed(groupsOf(envId));
+        const at = (ids: string[]) => ids.map((id) => hidden.get(id) ?? id);
+        const all = onCanvas(v.resources, groupPartsShown());
+        const folders = seenGroups(envId).filter((g) => g.folded);
+        const placed = layered(
+          [
+            ...all.filter((r) => !hidden.has(r.id)).map((r) => ({ id: r.id, refs: at(r.references), x: r.position.x, y: r.position.y, h: store.rect(r.id)?.h ?? getSetting("ui.canvas.node.height") })),
+            ...folders.map((g) => ({ id: g.id, refs: at(all.filter((r) => hidden.get(r.id) === g.id).flatMap((r) => r.references)).filter((id) => id !== g.id), x: g.x, y: g.y, h: g.h })),
+          ],
           getSetting("ui.canvas.node.width"),
           getSetting("ui.canvas.layout.gap_x"),
           getSetting("ui.canvas.layout.gap_y"),
         );
+        const target: Positions = Object.fromEntries(Object.entries(placed).filter(([id]) => !folders.some((g) => g.id === id)));
         const before: Positions = Object.fromEntries(Object.keys(target).map((id) => [id, { ...store.pos.get(id)! }]));
+        const boxes: GroupMove["groups"]["after"] = {};
+        for (const g of folders) {
+          const [dx, dy] = [Math.round(placed[g.id]!.x - g.x), Math.round(placed[g.id]!.y - g.y)];
+          boxes[g.id] = { x: g.x + dx, y: g.y + dy };
+          const inside = hiddenIn(envId, [g.id]);
+          for (const [id, p] of inside.cards) [before[id], target[id]] = [p, { x: p.x + dx, y: p.y + dy }];
+          for (const [id, r] of inside.groups) boxes[id] = { ...r, x: r.x + dx, y: r.y + dy };
+        }
         // Every card springs to its place; wires follow through the physics loop; then the view fits.
         void springPositions(target).then(() => fit());
-        rememberMove("Tidied the layout", before, target);
+        rememberMove("Tidied the layout", before, target, folders.length ? boxesStep(envId, boxes) : undefined);
       },
       focusDir,
       openResource: (id, tab) => latest.current.onOpenResource(id, tab),
@@ -416,6 +474,8 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         setAddMode(mode);
       },
       openReview: () => setReview(true),
+      moveCards: (to) => void springPositions(to),
+      size: (id) => store.dims.get(id) ?? (isNoteId(id) ? notesOf(envId).find((n) => n.id === id) : undefined) ?? store.defaultSize,
       cards: () => store.resting(),
     });
     return () => canvasHandle.set(null);
@@ -474,6 +534,12 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
           openContextMenu(e, paneMenu());
         }}
         onMoved={(after, before) => {
+          const over = groupAt(centre(union(Object.keys(after).map((id) => store.rect(id)!))!), seenGroups(envId));
+          if (over?.folded) {
+            select([]);
+            selectedGroup.set(over.id);
+            return putInClosed(envId, over.id, before);
+          }
           savePlaces(after);
           rememberMove(movedLabel(Object.keys(after)), before, after);
         }}
@@ -481,11 +547,11 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         onDrop={(dragged, over) => void ops.attachVolume(envId, over, dragged).then(() => pulse(over, latest.current.reduce))}
         underlay={
           <>
-            <GroupLayer envId={envId} store={store} onMoved={groupMoved} onPick={() => select([])} />
-            <WireLayer store={store} wires={wires} />
+            <GroupLayer envId={envId} store={store} onMoved={groupMoved} onPick={() => select([])} onReveal={revealRect} />
+            <WireLayer store={store} wires={wires} closed={closed} />
           </>
         }
-        overlay={<WireBubble store={store} nameOf={(id) => ops.resourceOf(envId, id)?.name ?? id} />}
+        overlay={<WireBubble store={store} nameOf={(id) => ops.resourceOf(envId, id)?.name ?? groupOf(envId, id)?.title ?? id} />}
         hud={<AnimatePresence>{minimap && <Minimap key="mm" store={store} />}</AnimatePresence>}
       >
         <NodeLayer store={store} onKey={onKey} render={(id) => (isNoteId(id) ? <NoteCard envId={envId} id={id} store={store} /> : <ServiceNode id={id} store={store} />)} />

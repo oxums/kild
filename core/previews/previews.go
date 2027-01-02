@@ -688,7 +688,58 @@ func copyPositions(ctx context.Context, tx store.Tx, projectID string, ids map[s
 	if len(pos) == 0 {
 		return nil
 	}
-	return tx.SetPositions(ctx, projectID, pos)
+	if err := tx.SetPositions(ctx, projectID, pos); err != nil {
+		return err
+	}
+	return joinClosedGroups(ctx, tx, projectID, ids)
+}
+
+// joinClosedGroups puts the copies into the closed canvas groups their originals are in
+// (core/api/ops_groups.go): a closed group names its cards, and the copies lie where the
+// hidden originals do. Which cards are in an open group is decided by where they lie.
+func joinClosedGroups(ctx context.Context, tx store.Tx, projectID string, ids map[string]string) error {
+	p := store.Page{Limit: 1000}
+	for {
+		l, err := tx.ListRecords(ctx, store.RecordFilter{Kind: "canvas.group", Scope: "project", ScopeIDs: []string{projectID}}, p)
+		if err != nil {
+			return err
+		}
+		for _, r := range l.Items {
+			var d map[string]json.RawMessage
+			var members []string
+			if err := json.Unmarshal(r.Data, &d); err != nil {
+				return fmt.Errorf("group %s: %w", r.ID, err)
+			}
+			if d["Members"] == nil {
+				continue
+			}
+			if err := json.Unmarshal(d["Members"], &members); err != nil {
+				return fmt.Errorf("group %s: %w", r.ID, err)
+			}
+			n := len(members)
+			for _, m := range members[:n] {
+				if to, ok := ids[m]; ok && !slices.Contains(members, to) {
+					members = append(members, to)
+				}
+			}
+			if len(members) == n {
+				continue
+			}
+			if d["Members"], err = json.Marshal(members); err != nil {
+				return err
+			}
+			if r.Data, err = json.Marshal(d); err != nil {
+				return err
+			}
+			if err := tx.PutRecord(ctx, r); err != nil {
+				return err
+			}
+		}
+		if l.Next == "" {
+			return nil
+		}
+		p.After = l.Next
+	}
 }
 
 // CopyPositions is copyPositions for the environments API (duplicate).

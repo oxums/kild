@@ -9,20 +9,33 @@ Every environment has a canvas with a card for each service. Drag cards where yo
 
 ## Groups
 
-A group is a box around services. Whatever lies inside it belongs to it.
+A group is a folder around services. Whatever lies inside it belongs to it. The dots on its tab show the state of each service.
 
 - **Make one**: select services, right-click, **Group selection**. Or right-click the empty canvas and choose **New group**.
-- **Add a service**: drag its card into the box. The box lights up before you let go.
-- **Move it** by its title or any free spot: its services come along, and so do groups inside it.
-- **Resize it** at an edge or a corner. The box closes around its services with the same space on every side by itself; pull an edge further out than 100 px to keep room for more. Double-click an edge, or choose **Fit to cards** in its menu, to take that room away again.
+- **Add a service**: drag its card into the group. It lights up before you let go.
+- **Move it** by its tab or any free spot: its services come along, and so do groups inside it.
+- **Resize it** at an edge or a corner. It closes around its services with the same space on every side by itself; pull an edge further out than 100 px to keep room for more. Double-click an edge, or choose **Fit to cards** in its menu, to take that room away again.
 - **Title, icon and colour** are in its menu; double-click the title to rename it.
+- **Deploy all** and **Stop all** in its menu work on every service in it. Deploy all also applies their staged changes and leaves those of other services staged.
+
+### Close a group
+
+Click the arrow on its tab, or select it and press **Shift+F**. The group becomes a small folder with an icon and a state for each service, and its connections end there. Everyone in the project sees it closed, in every environment. Nothing happens to the services.
+
+- **Open it** with the arrow or a double-click. The cards are back where they were; what stands there by now moves aside.
+- **Add a service** to a closed group by dropping its card on it.
+- **Undo** (**Ctrl+Z**, or **⌘Z**) works for all of it.
+
+With the keyboard: **Tab** to a group, **Enter** closes and opens it, **F2** renames it, **Shift+F10** opens its menu.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `ui.canvas.group.padding` | 20 px | The space around the services. |
-| `ui.canvas.group.hug` | 100 px | An edge this close to the even space snaps to it. 0 keeps every box exactly as you drew it. |
-| `ui.canvas.group.fill_opacity` | 0.02 | How much of its colour fills the box. |
-| `ui.canvas.group.border_opacity` | 0.18 | How much of its colour the line takes. |
+| `ui.canvas.group.padding` | 12 px | The space around the services. |
+| `ui.canvas.group.hug` | 100 px | An edge this close to the even space snaps to it. 0 keeps every group exactly as you drew it. |
+| `ui.canvas.group.fill_opacity` | 0.15 | How strong its colour is. |
+| `ui.canvas.group.max_tiles` | 8 | How many services a closed group shows; the rest is a number. |
+| `ui.canvas.group.fold_time` | 260 ms | How long the cards fly into the folder. |
+| `ui.canvas.keys.fold_group` | `shift+f` | Closes and opens the selected group. |
 
 ## Icons on the cards
 

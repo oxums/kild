@@ -30,7 +30,11 @@ export interface CanvasApi {
   /** Opens the Add picker; `prefill` seeds the form ("Attach volume…" picks the service). */
   openAdd(mode?: AddMode, prefill?: Partial<Draft>): void;
   openReview(): void;
-  /** Every card (services, notes) with its rect on the canvas, for groups (D152). */
+  /** Every card (services, notes) that is seen, with its rect on the canvas, for groups (D152). */
+  /** Springs cards to places and saves them; hidden ones are only saved. No undo step. */
+  moveCards(to: Record<string, { x: number; y: number }>): void;
+  /** A card's size, also while it is hidden in a closed group. */
+  size(id: string): { w: number; h: number };
   cards(): { id: string; rect: { x: number; y: number; w: number; h: number } }[];
 }
 

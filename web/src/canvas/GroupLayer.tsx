@@ -1,10 +1,9 @@
-// Group boxes behind the cards (D152): a calm panel in a trace of its colour,
-// closed evenly around its cards (evenBoxes), with its title in the corner,
-// like Railway's service groups and Figma sections. Drag the header (or the body,
+// Groups behind the cards (D152): folders in their colour (GroupFolder.tsx),
+// closed evenly around their cards (evenBoxes), with the name on the tab. Drag the header (or the body,
 // ui.canvas.group.drag_body) to move the box with every card whose centre is
 // inside it and every box wholly inside it; drag an edge or corner to resize
 // it (cards never move), double-click one to fit it to the cards; double-click
-// the title to rename; click the icon to pick another. While a card is dragged, the box it would land in lights up.
+// the title to rename; click the icon to pick another; the arrow closes the folder and opens it (folding.ts). While a card is dragged, the box it would land in lights up.
 // Rendered in the engine's underlay, before the wires, so wires draw above.
 import { animate, AnimatePresence, motion, useMotionValue, type MotionValue } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
@@ -14,14 +13,19 @@ import { pushUndo } from "@/lib/undo";
 import { IconPicker } from "@/panel/IconPicker";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { getSetting, useSetting } from "@/settings/store";
+import { tokensIn } from "@/theme/colors";
+import { useTheme, useThemeVersion } from "@/theme/theme";
 import { openContextMenu } from "@/ui/context-menu";
 import { union, type Pt, type Rect } from "./engine/math";
 import type { CanvasStore } from "./engine/store";
 import type { Group, GroupRect } from "./groups-api";
-import { carried, centre, edgeCursor, edgesAt, evenBoxes, groupAt, resize, type Contents } from "./groups-geom";
+import { carried, centre, edgeCursor, edgesAt, evenBoxes, FOLDER, groupAt, resize, type Contents } from "./groups-geom";
 import { parsePresets } from "./brand";
-import { boxesOf, boxesStep, colorOf, dropGroup, groupsOf, iconGroup, moveGroups, renamingGroup, selectedGroup, updateGroup, useGroups } from "./groups";
+import { boxesOf, boxesStep, hiddenIn, seenGroups, seenIn, useClosedLook } from "./folding";
+import { colorOf, dropGroup, iconGroup, moveGroups, renamingGroup, selectedGroup, updateGroup, useGroups } from "./groups";
 import { groupMenu } from "./groups-actions";
+import { isNoteId } from "./notes";
+import { Dots, evenFill, Folder, FoldButton, Tiles, useMembers, type Member } from "./GroupFolder";
 
 /** What a finished group drag moved, for saving and one undo step. */
 export interface GroupMove {
@@ -36,6 +40,8 @@ interface LayerProps {
   onMoved(m: GroupMove): void;
   /** A box was clicked: the cards' selection clears. */
   onPick(): void;
+  /** A box got the keyboard: into view with it. */
+  onReveal(r: Rect): void;
 }
 
 type Live = { x: MotionValue<number>; y: MotionValue<number>; w: MotionValue<number>; h: MotionValue<number> };
@@ -45,22 +51,23 @@ const live = new Map<string, Live>();
 /** Cards that have not moved for this long (ms) are at rest: a few frames, too short to see. */
 const REST = 60;
 
-/** Height of the title row (.k-group-head in canvas.css). */
-const HEAD = 24;
-
 const rectOf = (l: Live): Rect => ({ x: l.x.get(), y: l.y.get(), w: l.w.get(), h: l.h.get() });
 
 /** A box is held by the pointer: until it is let go, no frame closes in on anything. */
 let held = false;
 
-function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { g: Group & { contents: Contents }; opening: RefObject<boolean> }) {
+function GroupBox({ g, envId, store, onMoved, onPick, onReveal, opening }: LayerProps & { g: Group & { contents: Contents }; opening: RefObject<boolean> }) {
   const reduce = useReduce();
   const spring = useSpring("bouncy");
   const header = useSetting("ui.canvas.group.header_height");
   const pad = useSetting("ui.canvas.group.padding");
   const top = pad + header; // the room above the cards
   const fill = useSetting("ui.canvas.group.fill_opacity");
-  const border = useSetting("ui.canvas.group.border_opacity");
+  const hover = useSetting("ui.canvas.group.hover_opacity");
+  const active = useSetting("ui.canvas.group.active_opacity");
+  const lift = useSetting("ui.canvas.group.drop_scale");
+  const tile = useSetting("ui.canvas.group.tile_size");
+  const columns = useSetting("ui.canvas.group.tile_columns");
   const selected = selectedGroup.use() === g.id;
   const target = dropGroup.use() === g.id;
   const renaming = renamingGroup.use() === g.id;
@@ -69,17 +76,41 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
   const mv: Live = { x: useMotionValue(g.x), y: useMotionValue(g.y), w: useMotionValue(g.w), h: useMotionValue(g.h) };
   const [cursor, setCursor] = useState<string | undefined>();
   const [ended, setEnded] = useState(0); // a gesture may end in the box it began with: the frame still has to go back there
+  const [resizing, setResizing] = useState(false);
   const abort = useRef<(() => void) | null>(null);
+
+  const colors = useSetting("ui.canvas.group.colors");
+  const palette = parsePresets(colors);
+  const color = colorOf(g, palette);
+  const folded = !!g.folded;
 
   // Registered for carrying.
   useLayoutEffect(() => {
     live.set(g.id, mv);
     return () => {
       live.delete(g.id);
+      store.boxes.delete(g.id);
+      store.emit("box");
       abort.current?.(); // deleted by someone else in the middle of a drag
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- motion values are stable per box
   }, [g.id]);
+
+  // For the minimap, and where wires to what is in a closed group end.
+  useLayoutEffect(() => {
+    store.boxes.set(g.id, () => ({ rect: rectOf(mv), color }));
+    const tell = () => {
+      if (folded) {
+        store.setDims(g.id, { w: mv.w.get(), h: mv.h.get() });
+        store.setPos(g.id, { x: mv.x.get(), y: mv.y.get() });
+      }
+      store.emit("box");
+    };
+    tell();
+    const offs = Object.values(mv).map((v) => v.on("change", tell));
+    return () => offs.forEach((off) => off());
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- motion values are stable per box
+  }, [store, g.id, folded, color]);
 
   // The cache moved the box (undo, another viewer, a save): spring there unless a gesture holds it.
   useLayoutEffect(() => {
@@ -90,11 +121,13 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- motion values are stable per box
   }, [g.x, g.y, g.w, g.h, reduce, ended]);
 
-  const count = g.contents.count;
-  const empty = !g.contents.rects.length;
+  const members = useMembers(envId, folded ? (g.members ?? []) : g.contents.cards);
+  const notes = folded ? (g.members ?? []).filter(isNoteId).length : 0;
+  const empty = folded ? !members.length && !notes : !g.contents.rects.length;
 
-  const colors = useSetting("ui.canvas.group.colors");
-  const color = colorOf(g, parsePresets(colors));
+  const canvas = tokensIn(useTheme(), ["--color-canvas"])["--color-canvas"]!;
+  useThemeVersion();
+  const strength = (s: number) => `${(evenFill(color, canvas, s, palette.map((p) => p.color)) * 100).toFixed(1)}%`;
   const grab = () => (getSetting("ui.canvas.group.handle_size") / 2) / store.vp.zoom;
 
   /** The room above the cards moves the group too, not only the words in it. */
@@ -103,7 +136,7 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
   const onPointerMove = (e: ReactPointerEvent) => {
     if (busy.current) return;
     const p = store.toWorld(e.clientX, e.clientY);
-    const edges = edgesAt(p, rectOf(mv), grab());
+    const edges = !folded && edgesAt(p, rectOf(mv), grab());
     setCursor(edges ? edgeCursor(edges) : inTitleRow(p) ? "grab" : undefined);
   };
 
@@ -113,7 +146,7 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
     if (t.closest("input,button,[data-nodrag]")) return;
     const at = store.toWorld(e.clientX, e.clientY);
     let start = rectOf(mv);
-    const edges = edgesAt(at, start, grab());
+    const edges = !folded && edgesAt(at, start, grab()); // a closed folder is as large as what it shows
     const onHeader = !!t.closest(".k-group-head") || inTitleRow(at);
     // Shift/⌘ and plain body drags (when turned off) fall through to the canvas: selection box, pan.
     if (!edges && !onHeader && (e.shiftKey || e.metaKey || e.ctrlKey || !getSetting("ui.canvas.group.drag_body"))) return;
@@ -148,7 +181,8 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
         start = { x, y, w: width, h };
       }
       if (edges) {
-        rect = resize(start, edges, dx, dy, { w: getSetting("ui.canvas.group.min_width"), h: getSetting("ui.canvas.group.min_height") }, ev.altKey ? 0 : snap);
+        setResizing(true);
+        rect = resize(start, edges, dx, dy, { w: getSetting("ui.canvas.group.min_width"), h: getSetting("ui.canvas.group.min_height") }, ev.altKey ? 0 : snap, pad, header);
         mv.x.set(rect.x);
         mv.y.set(rect.y);
         mv.w.set(rect.w);
@@ -156,18 +190,22 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
         return;
       }
       if (!plan) {
-        const boxes = groupsOf(envId);
+        const boxes = seenGroups(envId);
         const c = carried(boxes.find((o) => o.id === g.id) ?? { ...start, id: g.id }, store.resting(), boxes);
         const places = new Map(store.resting().map((n) => [n.id, { x: n.rect.x, y: n.rect.y }]));
         for (const id of c.cards) store.heading.delete(id);
-        plan = { cards: new Map(c.cards.map((id) => [id, places.get(id)!])), groups: new Map(c.groups.map((id) => [id, take(id, boxes.find((o) => o.id === id)!)])) };
+        const hidden = hiddenIn(envId, [g.id, ...c.groups]); // closed groups take what is in them along
+        plan = {
+          cards: new Map([...c.cards.map((id) => [id, places.get(id)!] as const), ...hidden.cards]),
+          groups: new Map([...c.groups.map((id) => [id, take(id, boxes.find((o) => o.id === id)!)] as const), ...hidden.groups]),
+        };
       }
       // By whole steps of the grid, so cards that are on it stay on it.
       if (snap && !ev.altKey) [dx, dy] = [Math.round(dx / snap) * snap, Math.round(dy / snap) * snap];
       rect = { ...start, x: start.x + dx, y: start.y + dy };
       mv.x.set(rect.x);
       mv.y.set(rect.y);
-      for (const [id, p] of plan.cards) store.setPos(id, { x: p.x + dx, y: p.y + dy });
+      for (const [id, p] of plan.cards) if (store.pos.has(id)) store.setPos(id, { x: p.x + dx, y: p.y + dy });
       for (const [id, r] of plan.groups) {
         const l = live.get(id);
         l?.x.set(r.x + dx);
@@ -181,6 +219,7 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
       node.removeEventListener("pointercancel", back);
       busy.current = held = false;
       abort.current = null;
+      setResizing(false);
       setEnded((n) => n + 1);
     };
     /** Interrupted (the system took the pointer, the group is gone): everything goes back. */
@@ -188,7 +227,7 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
       stop();
       if (!moved) return;
       for (const k of ["x", "y", "w", "h"] as const) mv[k].set(start[k]);
-      for (const [id, p] of plan?.cards ?? []) store.setPos(id, p);
+      for (const [id, p] of plan?.cards ?? []) if (store.pos.has(id)) store.setPos(id, p);
       for (const [id, o] of plan?.groups ?? []) {
         live.get(id)?.x.set(o.x);
         live.get(id)?.y.set(o.y);
@@ -216,7 +255,7 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
       for (const [id, p] of plan?.cards ?? []) {
         cards.before[id] = p;
         cards.after[id] = { x: r(p.x + dx), y: r(p.y + dy) };
-        store.setPos(id, cards.after[id]);
+        if (store.pos.has(id)) store.setPos(id, cards.after[id]);
       }
       const to: Record<string, GroupRect> = { [g.id]: at2 };
       for (const [id, o] of plan?.groups ?? []) to[id] = { x: r(o.x + dx), y: r(o.y + dy), w: o.w, h: o.h };
@@ -235,7 +274,8 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
       data-group-id={g.id}
       data-selected={selected || undefined}
       data-target={target || undefined}
-      data-empty={empty || undefined}
+      data-resizing={resizing || undefined}
+      data-folded={folded || undefined}
       style={{
         x: mv.x,
         y: mv.y,
@@ -244,13 +284,20 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
         cursor,
         ["--k-group-left" as string]: `${pad}px`,
         ["--k-group-top" as string]: `${top}px`,
-        ["--k-group-room" as string]: top / HEAD,
+        ["--k-group-strip" as string]: `${header}px`,
+        ["--k-group-inset" as string]: `${FOLDER.inset}px`,
+        ["--k-group-gap" as string]: `${FOLDER.gap}px`,
         ["--k-group" as string]: color,
-        ["--k-group-fill" as string]: `${Math.round(fill * 100)}%`,
-        ["--k-group-line" as string]: `${Math.round(border * 100)}%`,
+        ["--k-group-fill" as string]: strength(fill),
+        ["--k-group-hover" as string]: strength(hover),
+        ["--k-group-active" as string]: strength(active),
+        ["--k-group-tile" as string]: `${tile}px`,
+        ["--k-group-tile-gap" as string]: `${FOLDER.tileGap}px`,
+        ["--k-group-tile-corner" as string]: FOLDER.tile,
+        ["--k-group-columns" as string]: columns,
       }}
       initial={reduce ? false : { opacity: 0, scale: 0.97 }}
-      animate={{ opacity: 1, scale: 1 }}
+      animate={{ opacity: 1, scale: target && !reduce ? lift : 1 }}
       exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.97 }}
       transition={spring}
       onPointerDown={onPointerDown}
@@ -262,6 +309,7 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
         const under = document.elementFromPoint(e.clientX, e.clientY);
         if (under?.closest(".k-group-icon, .k-group-title-input")) return;
         if (under?.closest(".k-group-head")) renamingGroup.set(g.id);
+        else if (folded) void runAction("group.fold", { subject: { group: g.id } });
         else if (edgesAt(store.toWorld(e.clientX, e.clientY), rectOf(mv), grab())) void runAction("group.fit", { subject: { group: g.id } });
       }}
       onContextMenu={(e) => {
@@ -270,9 +318,28 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
         onPick();
         openContextMenu(e, groupMenu(envId, g.id));
       }}
-      aria-label={`Group ${g.title}, ${count} ${count === 1 ? "card" : "cards"}`}
+      // By keyboard a group is a place like a card: Enter closes and opens it, F2 renames it, the menu key has the rest.
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+      aria-roledescription="group"
+      aria-label={spoken(g.title, folded, members, notes || g.contents.cards.filter(isNoteId).length)}
+      onFocus={(e) => {
+        if (e.target !== e.currentTarget || !e.currentTarget.matches(":focus-visible")) return;
+        selectedGroup.set(g.id);
+        onPick();
+        onReveal(g);
+      }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter") void runAction("group.fold", { subject: { group: g.id } });
+        else if (e.key === "F2") renamingGroup.set(g.id);
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
     >
-      <div className="k-group-head" data-icon={!!icon || undefined} data-renaming={renaming || undefined}>
+      <Folder store={store} w={mv.w} h={mv.h} pad={pad} strip={header} folded={folded} />
+      <div className="k-group-head" data-renaming={renaming || undefined}>
         <IconPicker
           value={icon}
           open={picking}
@@ -281,8 +348,9 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
           onColor={(c) => updateGroup(envId, g.id, { color: c ?? "" }, "Recoloured a group")}
           onChange={(i) => updateGroup(envId, g.id, { icon: i ?? {} }, i ? "Changed a group's icon" : "Removed a group's icon")}
         >
-          <button type="button" className="k-group-icon" aria-label={icon ? "Change the group's icon" : "Add an icon"} title={icon ? "Change icon" : "Add icon"}>
-            {icon ? <ResourceIcon icon={icon} size={16} /> : <span className="k-group-mark" aria-hidden />}
+          {/* Without an icon only the place its picker opens at. */}
+          <button type="button" className="k-group-icon" data-none={!icon || undefined} tabIndex={icon ? 0 : -1} aria-hidden={!icon || undefined} aria-label="Change the group's icon" title="Change icon">
+            {icon && <ResourceIcon icon={icon} size={16} />}
           </button>
         </IconPicker>
         {renaming ? (
@@ -299,17 +367,24 @@ function GroupBox({ g, envId, store, onMoved, onPick, opening }: LayerProps & { 
             {g.title}
           </span>
         )}
+        {!folded && <Dots members={members} joining={target} />}
+        <FoldButton folded={folded} title={g.title} onFold={() => void runAction("group.fold", { subject: { group: g.id } })} />
       </div>
       {empty && (
         <span className="k-group-hint" aria-hidden>
-          Drag services here
+          {folded ? "Empty" : "Drag services here"}
         </span>
       )}
-      {(["nw", "ne", "sw", "se"] as const).map((c) => (
-        <span key={c} className="k-group-corner" data-c={c} aria-hidden />
-      ))}
+      {folded && <Tiles members={members} notes={notes} />}
     </motion.section>
   );
+}
+
+/** What a screen reader says for a group. */
+function spoken(title: string, folded: boolean, members: Member[], notes: number): string {
+  const n = (k: number, one: string) => k && `${k} ${k === 1 ? one : `${one}s`}`;
+  const bad = members.filter((m) => m.tone === "crashed").length;
+  return [`Group ${title}`, folded && "closed", n(members.length, "service") || (!notes && "empty"), n(notes, "note"), bad && `${bad} crashed`].filter(Boolean).join(", ");
 }
 
 function TitleInput({ initial, onDone }: { initial: string; onDone(v: string): void }) {
@@ -397,7 +472,8 @@ export function GroupLayer(props: LayerProps) {
   const header = useSetting("ui.canvas.group.header_height");
   const hug = useSetting("ui.canvas.group.hug");
   const { cards, opening } = useSettledCards(store);
-  const sorted = evenBoxes(groups ?? [], cards, pad, header, hug).sort((a, b) => b.w * b.h - a.w * a.h);
+  const look = useClosedLook(envId);
+  const sorted = evenBoxes(seenIn(groups ?? [], look), cards, pad, header, hug).sort((a, b) => b.w * b.h - a.w * a.h);
   const layer = useRef<HTMLDivElement>(null);
   const handle = useSetting("ui.canvas.group.handle_size");
 
@@ -414,7 +490,7 @@ export function GroupLayer(props: LayerProps) {
     const off = store.on("pos", () => {
       if (!store.dragging.size) return dropGroup.set(null);
       const box = union([...store.dragging].map((id) => store.rect(id)).filter((r): r is Rect => !!r));
-      dropGroup.set(box ? (groupAt(centre(box), groupsOf(envId))?.id ?? null) : null);
+      dropGroup.set(box ? (groupAt(centre(box), seenGroups(envId))?.id ?? null) : null);
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(function check() {
         if (store.dragging.size) raf = requestAnimationFrame(check);

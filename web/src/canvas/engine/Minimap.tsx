@@ -1,5 +1,5 @@
-// Optional minimap (ui.canvas.minimap, off by default): every card as a
-// rounded block, the view as a frame. Drawn on one 2-D canvas at most once a
+// Optional minimap (ui.canvas.minimap, off by default): every group in its
+// colour, every card as a rounded block, the view as a frame. Drawn on one 2-D canvas at most once a
 // frame; click in it to centre the view there, drag to move the view by the
 // pointer's travel × ui.canvas.minimap.sensitivity. The map's scale is frozen
 // for a drag: it fits the view too, so it would rescale under the pointer
@@ -16,6 +16,7 @@ export function Minimap({ store }: { store: CanvasStore }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const w = useSetting("ui.canvas.minimap.width");
   const h = useSetting("ui.canvas.minimap.height");
+  const groupOpacity = useSetting("ui.canvas.minimap.group_opacity");
   const spring = useSpring("bouncy");
   const sens = useSetting("ui.canvas.minimap.sensitivity");
   const map = useRef({ s: 1, ox: 0, oy: 0 });
@@ -37,13 +38,21 @@ export function Minimap({ store }: { store: CanvasStore }) {
       ctx.clearRect(0, 0, w, h);
       const view = visibleRect(store.vp, store.size);
       const rects = [...store.rects()].map((r) => r.rect);
-      const all = union([...rects, view])!;
+      const boxes = [...store.boxes.values()].map((b) => b()).sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h);
+      const all = union([...rects, ...boxes.map((b) => b.rect), view])!;
       const pad = 8;
       const s = Math.min((w - 2 * pad) / all.w, (h - 2 * pad) / all.h);
       const ox = pad + (w - 2 * pad - all.w * s) / 2 - all.x * s;
       const oy = pad + (h - 2 * pad - all.h * s) / 2 - all.y * s;
       map.current = { s, ox, oy };
       const css = getComputedStyle(c);
+      for (const { rect: r, color } of boxes) {
+        ctx.fillStyle = color;
+        ctx.globalAlpha = groupOpacity;
+        ctx.beginPath();
+        ctx.roundRect(ox + r.x * s, oy + r.y * s, Math.max(3, r.w * s), Math.max(3, r.h * s), 3);
+        ctx.fill();
+      }
       ctx.fillStyle = css.getPropertyValue("--mm-node").trim() || "#555";
       for (const id of store.ids) {
         const r = store.rect(id);
@@ -64,12 +73,12 @@ export function Minimap({ store }: { store: CanvasStore }) {
       if (!raf) raf = requestAnimationFrame(draw);
     };
     draw();
-    const offs = [...["vp", "pos", "ids", "size", "sel"].map((ch) => store.on(ch, req)), subscribeTheme(req)];
+    const offs = [...["vp", "pos", "ids", "size", "sel", "box"].map((ch) => store.on(ch, req)), subscribeTheme(req)];
     return () => {
       cancelAnimationFrame(raf);
       offs.forEach((f) => f());
     };
-  }, [store, w, h]);
+  }, [store, w, h, groupOpacity]);
 
   const jump = (e: React.PointerEvent) => {
     const r = ref.current!.getBoundingClientRect();

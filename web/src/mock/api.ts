@@ -562,9 +562,9 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
     applyChangeset: (envId, input) =>
       call(
         () => {
-          if (!input.confirmDestructive && s().changesets[envId]?.changes.some((c) => c.op === "delete"))
+          if (!input.confirmDestructive && s().changesets[envId]?.changes.some((c) => c.op === "delete" && (!input.resources || input.resources.includes(c.resourceId))))
             throw new ApiError(428, "Confirmation required", 'Deleting resources cannot be undone. Repeat the request with "confirmDestructive": true to confirm.', "confirmation_required");
-          return server.apply(envId, input.message, input.deploy);
+          return server.apply(envId, input.message, input.deploy, input.resources);
         },
         { extra: 300 },
       ),

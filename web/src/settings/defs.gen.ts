@@ -131,17 +131,25 @@ export interface SettingValues {
   "ui.canvas.grid_dot": number;
   "ui.canvas.grid_gap": number;
   "ui.canvas.grid_min_px": number;
-  "ui.canvas.group.border_opacity": number;
+  "ui.canvas.group.active_opacity": number;
   "ui.canvas.group.colors": string;
   "ui.canvas.group.drag_body": boolean;
+  "ui.canvas.group.drop_scale": number;
   "ui.canvas.group.fill_opacity": number;
+  "ui.canvas.group.fold_time": number;
   "ui.canvas.group.handle_size": number;
   "ui.canvas.group.header_height": number;
   "ui.canvas.group.height": number;
+  "ui.canvas.group.hover_opacity": number;
   "ui.canvas.group.hug": number;
+  "ui.canvas.group.max_dots": number;
+  "ui.canvas.group.max_tiles": number;
   "ui.canvas.group.min_height": number;
   "ui.canvas.group.min_width": number;
   "ui.canvas.group.padding": number;
+  "ui.canvas.group.tile_columns": number;
+  "ui.canvas.group.tile_size": number;
+  "ui.canvas.group.title_grow": number;
   "ui.canvas.group.width": number;
   "ui.canvas.group_parts": boolean;
   "ui.canvas.guides": boolean;
@@ -161,12 +169,14 @@ export interface SettingValues {
   "ui.canvas.keys.focus_left": string;
   "ui.canvas.keys.focus_right": string;
   "ui.canvas.keys.focus_up": string;
+  "ui.canvas.keys.fold_group": string;
   "ui.canvas.keys.group": string;
   "ui.canvas.keys.ungroup": string;
   "ui.canvas.layout.gap_x": number;
   "ui.canvas.layout.gap_y": number;
   "ui.canvas.marquee.mode": "touch" | "enclose";
   "ui.canvas.minimap": boolean;
+  "ui.canvas.minimap.group_opacity": number;
   "ui.canvas.minimap.height": number;
   "ui.canvas.minimap.sensitivity": number;
   "ui.canvas.minimap.width": number;
@@ -2659,22 +2669,17 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true,
     "advanced": true
   },
-  {
-    "key": "ui.canvas.group.border_opacity",
-    "kind": "float",
-    "default": 0.18,
-    "title": "Group border strength",
-    "description": "How much of the group's colour the outline takes.",
-    "group": "ui.canvas",
-    "scopes": [
-      "user"
-    ],
-    "min": 0,
-    "max": 1,
-    "step": 0.01,
-    "client": true,
-    "advanced": true
-  },
+  {"key": "ui.canvas.group.active_opacity", "kind": "float", "default": 0.28, "title": "Group colour strength while used", "description": "", "group": "ui.canvas", "scopes": ["user"], "min": 0, "max": 0.8, "client": true, "advanced": true},
+  {"key": "ui.canvas.group.hover_opacity", "kind": "float", "default": 0.19, "title": "Group colour strength under the pointer", "description": "", "group": "ui.canvas", "scopes": ["user"], "min": 0, "max": 0.8, "client": true, "advanced": true},
+  {"key": "ui.canvas.group.drop_scale", "kind": "float", "default": 1.015, "title": "Group swell", "description": "", "group": "ui.canvas", "scopes": ["user"], "min": 1, "max": 1.1, "client": true, "advanced": true},
+  {"key": "ui.canvas.group.max_dots", "kind": "int", "default": 8, "title": "State dots on a group", "description": "", "group": "ui.canvas", "scopes": ["user"], "min": 0, "max": 40, "client": true, "advanced": true},
+  {"key": "ui.canvas.group.max_tiles", "kind": "int", "default": 8, "title": "Services shown in a closed group", "description": "", "group": "ui.canvas", "scopes": ["user"], "min": 1, "max": 40, "client": true, "advanced": true},
+  {"key": "ui.canvas.group.fold_time", "kind": "duration", "default": 260, "title": "Closing a group", "description": "How long its cards fly into the folder. 0 turns the flight off.", "group": "ui.canvas", "scopes": ["user"], "min": 0, "max": 2000, "step": 20, "unit": "ms", "client": true, "advanced": true},
+  {"key": "ui.canvas.minimap.group_opacity", "kind": "float", "default": 0.35, "title": "Groups on the minimap", "description": "How strong their colour is there. 0 hides them.", "group": "ui.canvas", "scopes": ["user"], "min": 0, "max": 1, "step": 0.05, "client": true, "advanced": true},
+  {"key": "ui.canvas.group.tile_columns", "kind": "int", "default": 4, "title": "Services in a row of a closed group", "description": "", "group": "ui.canvas", "scopes": ["user"], "min": 1, "max": 12, "client": true, "advanced": true},
+  {"key": "ui.canvas.group.title_grow", "kind": "float", "default": 2, "title": "Group names when zoomed out", "description": "A group's tab keeps its size on screen until it is this many times as large as the folder would have it.", "group": "ui.canvas", "scopes": ["user"], "min": 1, "max": 6, "step": 0.25, "unit": "×", "client": true, "advanced": true},
+  {"key": "ui.canvas.keys.fold_group", "kind": "string", "default": "shift+f", "title": "Close or open group shortcut", "description": "Makes the selected group a small folder, and back. Empty turns it off.", "group": "ui.canvas", "scopes": ["user"], "client": true, "advanced": true},
+  {"key": "ui.canvas.group.tile_size", "kind": "int", "default": 44, "title": "Size of a service in a closed group", "description": "", "group": "ui.canvas", "scopes": ["user"], "min": 28, "max": 96, "client": true, "advanced": true},
   {
     "key": "ui.canvas.group.colors",
     "kind": "string",
@@ -2703,7 +2708,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.canvas.group.fill_opacity",
     "kind": "float",
-    "default": 0.02,
+    "default": 0.15,
     "title": "Group fill strength",
     "description": "How much of the group's colour fills the box. Cards and wires stay readable above it.",
     "group": "ui.canvas",
@@ -2735,9 +2740,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.canvas.group.header_height",
     "kind": "int",
-    "default": 28,
-    "title": "Group header height",
-    "description": "Space for a group's title when it is fitted to its cards, on top of the padding.",
+    "default": 30,
+    "title": "Group tab height",
+    "description": "The tab with a group's name, on top of the padding.",
     "group": "ui.canvas",
     "scopes": [
       "user"
@@ -2811,7 +2816,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.canvas.group.padding",
     "kind": "int",
-    "default": 20,
+    "default": 12,
     "title": "Group padding",
     "description": "Space around the cards when a group is fitted to a selection. The header adds its height on top.",
     "group": "ui.canvas",

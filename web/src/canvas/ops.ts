@@ -477,9 +477,10 @@ export async function rollback(envId: ID, id: ID) {
   await toast.promise(api.rollback(prev.id), { loading: `Rolling back ${r.name}…`, success: `${r.name} is rolling back`, error: `Couldn't roll back ${r.name}` });
 }
 
-export function deploy(envId: ID, impact: Impact = view(envId)?.changeset?.impact ?? "deploy") {
+/** `only`: the staged changes of these resources; the rest stays staged. */
+export function deploy(envId: ID, impact: Impact = view(envId)?.changeset?.impact ?? "deploy", only?: ID[]) {
   // applyStaged asks for confirmation when the draft deletes services (the server answers 428).
-  return applyStaged(envId, { deploy: true }).then(
+  return applyStaged(envId, { deploy: true, ...(only && { resources: only }) }).then(
     (res) => {
       if (!res) return;
       const n = `${res.deployments.length} ${res.deployments.length === 1 ? "service" : "services"}`;

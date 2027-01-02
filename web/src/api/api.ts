@@ -225,7 +225,8 @@ export interface KildApi {
    */
   applyChangeset(
     environmentId: ID,
-    input: { message?: string; deploy: boolean; confirmDestructive?: boolean },
+    /** `resources`: only the changes of these, the rest stays in the draft. */
+    input: { message?: string; deploy: boolean; confirmDestructive?: boolean; resources?: ID[] },
   ): Promise<{ revision: number; deployments: Deployment[] }>;
 
   // resources

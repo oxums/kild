@@ -71,7 +71,7 @@ export async function stage(envId: string, resourceId: string, patch: ResourcePa
  * confirmation (428 confirmation_required): ask, then repeat with
  * confirmDestructive. Resolves null when the user backs out.
  */
-export async function applyStaged(envId: string, input: { message?: string; deploy: boolean }) {
+export async function applyStaged(envId: string, input: { message?: string; deploy: boolean; resources?: string[] }) {
   const out = await applyOrConfirm(envId, input);
   // Folders picked for services that were only staged go up now that the services exist.
   if (out && input.deploy) {
@@ -81,7 +81,7 @@ export async function applyStaged(envId: string, input: { message?: string; depl
   return out;
 }
 
-async function applyOrConfirm(envId: string, input: { message?: string; deploy: boolean }) {
+async function applyOrConfirm(envId: string, input: { message?: string; deploy: boolean; resources?: string[] }) {
   try {
     return await api.applyChangeset(envId, input);
   } catch (e) {
@@ -93,7 +93,7 @@ async function applyOrConfirm(envId: string, input: { message?: string; deploy: 
     if (!(e instanceof ApiError && e.code === "confirmation_required")) throw e;
     // The typed confirmation is asked here, when the delete takes effect, not when it is staged (owner's call).
     const v = queryClient.getQueryData<EnvironmentView>(qk.env(envId));
-    const raw = (v?.changeset?.changes ?? []).filter((c) => c.op === "delete").map((c) => c.resourceName);
+    const raw = (v?.changeset?.changes ?? []).filter((c) => c.op === "delete" && (!input.resources || input.resources.includes(c.resourceId))).map((c) => c.resourceName);
     const names = raw.map((n) => `“${n}”`);
     const ok = await confirm({
       title: names.length === 1 ? `Delete ${names[0]}?` : `Delete ${names.length || "these"} items?`,

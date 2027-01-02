@@ -33,6 +33,9 @@ export class CanvasStore {
   /** Height of the card part (wires attach to it, not to the attachment tabs). */
   cardHeight = 108;
 
+  /** The groups' boxes as they are this frame, for the minimap; "box" is emitted when one moves. */
+  readonly boxes = new Map<string, () => { rect: Rect; color: string }>();
+
   private listeners = new Map<string, Set<Listener>>();
 
   on(channel: string, f: Listener): () => void {
@@ -109,7 +112,7 @@ export class CanvasStore {
   setIds(ids: string[]) {
     if (ids.length === this.ids.length && ids.every((id, i) => id === this.ids[i])) return;
     const keep = new Set(ids);
-    for (const id of this.pos.keys()) if (!keep.has(id)) this.pos.delete(id);
+    for (const id of this.ids) if (!keep.has(id)) this.pos.delete(id); // a closed group has a place too, and is no card
     this.ids = ids;
     this.emit("ids");
   }

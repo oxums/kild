@@ -39,6 +39,8 @@ export function createMockGroups(server: MockServer, opts: { latency?: number } 
     if (g.color && !/^#[0-9a-f]{6}$/i.test(g.color)) throw invalid(`Group colour "${g.color}" is not #rrggbb. Pick one from the Colour menu.`);
     if (g.icon?.kind && !g.icon.value) throw invalid("A group icon needs a value. Pick another icon, or remove it.");
     if ([...g.title].length > 80) throw invalid(`The group title is ${[...g.title].length} characters long, the limit is 80. Shorten it.`);
+    if (!g.folded) delete g.members;
+    for (const id of g.members ?? []) if (!/^(res|note|group)_/.test(id)) throw invalid(`Member "${id}" is not the id of a service, a note or a group.`);
     if (!(g.w >= 1 && g.h >= 1 && g.w <= 100000 && g.h <= 100000)) throw invalid(`Group size ${g.w}x${g.h} is outside 1 to 100000.`);
   };
   const find = (projectId: string, id: string) => {
@@ -74,6 +76,7 @@ export function createMockGroups(server: MockServer, opts: { latency?: number } 
       const g = find(p, id);
       const next = { ...g, ...patch, ...stamp() } as Row;
       check(next);
+      if (!next.folded) delete g.members;
       Object.assign(g, next);
       emit(p, "group.updated", id, view(g));
       return view(g);

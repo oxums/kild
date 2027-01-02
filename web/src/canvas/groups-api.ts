@@ -18,15 +18,19 @@ export interface Group {
   icon?: Icon;
   /** "#rrggbb"; empty: the first colour of ui.canvas.group.colors. */
   color?: string;
+  /** Closed to a small folder at x, y (folding.ts); w and h stay the size it opens to. */
+  folded?: boolean;
+  /** Closed only: the services, notes and groups in it. */
+  members?: string[];
   createdBy?: string;
   updatedBy?: string;
   updatedAt?: string;
 }
 
 export type GroupRect = { x: number; y: number; w?: number; h?: number };
-export type GroupInput = Pick<Group, "x" | "y" | "w" | "h"> & Partial<Pick<Group, "title" | "icon" | "color">>;
+export type GroupInput = Pick<Group, "x" | "y" | "w" | "h"> & Partial<Pick<Group, "title" | "icon" | "color" | "folded" | "members">>;
 /** `icon: {}` removes the icon. */
-export type GroupPatch = Partial<Pick<Group, "x" | "y" | "w" | "h" | "title" | "color">> & { icon?: Icon | Record<string, never> };
+export type GroupPatch = Partial<Pick<Group, "x" | "y" | "w" | "h" | "title" | "color" | "folded" | "members">> & { icon?: Icon | Record<string, never> };
 
 export interface GroupsApi {
   list(envId: string): Promise<Group[]>;

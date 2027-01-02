@@ -7,6 +7,7 @@ import { envQuery } from "@/api/queries";
 import type { EnvironmentView, ID, Resource } from "@/api/types";
 import { useSetting } from "@/settings/store";
 import { NEUTRAL, useBrandColor } from "./brand";
+import { colorOf, useGroup } from "./groups";
 
 export const CanvasEnv = createContext<ID>("");
 export const useCanvasEnv = () => useContext(CanvasEnv);
@@ -50,5 +51,7 @@ export function useResourceColor(envId: ID, id: ID): string {
   }).data;
   const color = useBrandColor(r?.icon, r?.name ?? "");
   const mode = useSetting("ui.canvas.wire.colour_mode");
+  const group = useGroup(envId, id).data; // the end of a wire at a closed group
+  if (group && mode !== "neutral") return colorOf(group);
   return mode === "neutral" || !r ? NEUTRAL : color;
 }

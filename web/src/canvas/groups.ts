@@ -5,6 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { queryClient } from "@/app/queryClient";
+import { ApiError } from "@/api/api";
 import { useLiveStatus, useTopic } from "@/live/LiveProvider";
 import { parseJsonBytes } from "@/live/frames";
 import { pushUndo } from "@/lib/undo";
@@ -12,8 +13,6 @@ import { getSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { toast } from "@/ui/toast";
 import { parsePresets } from "./brand";
-import { canvasHandle } from "./handle";
-import { evenBoxes } from "./groups-geom";
 import { groupsApi, type Group, type GroupInput, type GroupPatch, type GroupRect } from "./groups-api";
 
 export const gk = (envId: string) => ["canvas-groups", envId] as const;
@@ -22,24 +21,6 @@ export const useGroups = (envId: string) => useQuery(groupsQuery(envId));
 export const useGroup = (envId: string, id: string) => useQuery({ ...groupsQuery(envId), select: (l: Group[]) => l.find((g) => g.id === id) });
 
 export const groupsOf = (envId: string) => queryClient.getQueryData<Group[]>(gk(envId)) ?? [];
-/** The groups as they are drawn, with even margins (ui.canvas.group.hug). */
-export const boxesOf = (envId: string) => evenBoxes(groupsOf(envId), canvasHandle.get()?.cards() ?? [], getSetting("ui.canvas.group.padding"), getSetting("ui.canvas.group.header_height"), getSetting("ui.canvas.group.hug"));
-/**
- * What one step on the canvas writes: the boxes in `to`, and every other box as it is drawn (`drawn`:
- * before the step). What is seen is what is stored then, so nested groups stay nested; undo writes
- * the boxes that were stored.
- */
-export function boxesStep(envId: string, to: Record<string, GroupRect> = {}, drawn: (GroupRect & { id: string })[] = boxesOf(envId)) {
-  const step: Record<"before" | "after", Record<string, GroupRect>> = { before: {}, after: {} };
-  const rect = ({ x, y, w, h }: GroupRect): GroupRect => ({ x, y, w, h });
-  for (const g of groupsOf(envId)) {
-    const n = to[g.id] ?? drawn.find((d) => d.id === g.id);
-    if (!n || (n.x === g.x && n.y === g.y && n.w === g.w && n.h === g.h)) continue;
-    step.before[g.id] = rect(g);
-    step.after[g.id] = rect(n);
-  }
-  return step;
-}
 export const groupOf = (envId: string, id: string) => groupsOf(envId).find((g) => g.id === id);
 
 function put(envId: string, g: Group) {
@@ -99,14 +80,14 @@ export function useGroupsLive(envId: string) {
     if (ev.kind !== "group.updated" || ev.payload.case !== "json") return;
     const g = parseJsonBytes<Group>(ev.payload.value);
     // A box being moved here keeps its local place until its own save lands.
-    if (pending.get(envId)?.has(g.id)) return;
+    if (pending.get(envId)?.has(g.id) || saving.has(g.id)) return;
     put(envId, g);
   });
 }
 
 // ---- operations ----
 
-const inputOf = (g: Group): GroupInput => ({ x: g.x, y: g.y, w: g.w, h: g.h, title: g.title, icon: g.icon?.kind ? g.icon : undefined, color: g.color });
+const inputOf = (g: Group): GroupInput => ({ x: g.x, y: g.y, w: g.w, h: g.h, title: g.title, icon: g.icon?.kind ? g.icon : undefined, color: g.color, ...(g.folded && { folded: true, members: g.members }) });
 
 /** Adds a group (one undo step). `rename` opens its title for typing. */
 export async function addGroup(envId: string, input: GroupInput, opts: { rename?: boolean } = {}): Promise<Group | undefined> {
@@ -131,26 +112,40 @@ export async function addGroup(envId: string, input: GroupInput, opts: { rename?
   }
 }
 
+/** The last save of each group that is on its way: they go out one after the other, and only the last answer counts. */
+const saving = new Map<string, Promise<void>>();
+
+/** Changes a group here at once and saves it. No undo step: see updateGroup and folding.ts. */
+export function saveGroup(envId: string, id: string, p: GroupPatch): Promise<void> {
+  const prev = groupOf(envId, id);
+  if (!prev) return Promise.resolve();
+  put(envId, { ...prev, ...p, icon: p.icon && !p.icon.kind ? undefined : (p.icon as Group["icon"]) ?? prev.icon });
+  const last = () => saving.get(id) === mine;
+  const mine: Promise<void> = (saving.get(id) ?? Promise.resolve())
+    .then(() => groupsApi.update(envId, id, p))
+    .then(
+      // A place that waits for its own save is newer than this answer.
+      (g) => last() && put(envId, { ...g, ...pending.get(envId)?.get(id) }),
+      (e) => {
+        // Whoever may only look can still look into a closed group: it stays so for them alone.
+        if (e instanceof ApiError && e.status === 403 && p.folded !== undefined) return;
+        if (last()) put(envId, prev);
+        fail("Couldn't save the group", e);
+      },
+    )
+    .then(() => void (last() && saving.delete(id)));
+  saving.set(id, mine);
+  return mine;
+}
+
 /** Edits a group optimistically, as one undo step labelled `label`. */
 export function updateGroup(envId: string, id: string, patch: GroupPatch, label = "Edited a group") {
   const before = groupOf(envId, id);
   if (!before) return;
   const back: GroupPatch = {};
   for (const k of Object.keys(patch) as (keyof GroupPatch)[]) (back as Record<string, unknown>)[k] = k === "icon" ? (before.icon?.kind ? before.icon : {}) : before[k] ?? "";
-  const apply = (p: GroupPatch, prev: Group) => {
-    const cur = groupOf(envId, id);
-    if (!cur) return Promise.resolve();
-    put(envId, { ...cur, ...p, icon: p.icon && !p.icon.kind ? undefined : (p.icon as Group["icon"]) ?? cur.icon });
-    return groupsApi.update(envId, id, p).then(
-      (g) => put(envId, g),
-      (e) => {
-        put(envId, prev);
-        fail("Couldn't save the group", e);
-      },
-    );
-  };
-  void apply(patch, before);
-  pushUndo({ label, undo: () => apply(back, groupOf(envId, id) ?? before), redo: () => apply(patch, groupOf(envId, id) ?? before) });
+  void saveGroup(envId, id, patch);
+  pushUndo({ label, undo: () => saveGroup(envId, id, back), redo: () => saveGroup(envId, id, patch) });
 }
 
 let moveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -183,7 +178,7 @@ export function flushGroupMoves() {
 }
 
 /** Deletes a group's box; its cards stay. Undo from the toast or ⌘Z. */
-export async function deleteGroup(envId: string, id: string, label = "Deleted the group") {
+export async function deleteGroup(envId: string, id: string, label = "Deleted the group", also?: { undo(): void; redo(): void }) {
   const g = groupOf(envId, id);
   if (!g) return;
   drop(envId, id);
@@ -192,12 +187,19 @@ export async function deleteGroup(envId: string, id: string, label = "Deleted th
     await groupsApi.remove(envId, id);
   } catch (e) {
     put(envId, g);
+    also?.undo();
     return fail("Couldn't delete the group", e);
   }
   const restore = () =>
     groupsApi.create(envId, inputOf(g)).then((m) => {
       put(envId, m);
+      also?.undo();
       g.id = m.id; // a redo deletes the restored copy
     });
-  toast({ title: label, description: g.title ? `“${g.title}”: its cards stay where they are.` : undefined, tone: "neutral", undo: restore, redo: () => groupsApi.remove(envId, g.id).then(() => drop(envId, g.id)) });
+  toast({ title: label, description: g.title ? `“${g.title}”: its cards stay where they are.` : undefined, tone: "neutral", undo: restore, redo: () =>
+      groupsApi.remove(envId, g.id).then(() => {
+        drop(envId, g.id);
+        also?.redo();
+      }),
+  });
 }

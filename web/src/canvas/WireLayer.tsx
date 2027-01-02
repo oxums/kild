@@ -57,7 +57,7 @@ function useBody(paths: RefObject<(SVGPathElement | null)[]>, grad: RefObject<SV
   return ref;
 }
 
-function Wire({ store, spec, fresh, leaving, onGone }: { store: CanvasStore; spec: WireSpec; fresh: boolean; leaving: boolean; onGone(key: string): void }) {
+function Wire({ store, spec, fresh, leaving, hidden, onGone }: { store: CanvasStore; spec: WireSpec; fresh: boolean; leaving: boolean; hidden: boolean; onGone(key: string): void }) {
   const { source, target, wire } = spec;
   const envId = useCanvasEnv();
   const colA = useResourceColor(envId, source);
@@ -109,12 +109,13 @@ function Wire({ store, spec, fresh, leaving, onGone }: { store: CanvasStore; spe
   // Leaving: the rope goes slack with a small drop while it fades, then unmounts.
   useLayoutEffect(() => {
     if (!leaving || !group.current) return;
+    if (hidden) return goneRef.current(spec.key); // its card went into a group that closed: nothing is left to hang from
     if (body.current && !reduce) nudgeBody(body.current, getSetting("ui.canvas.wire.snap_kick") * 0.6);
     const fade = reduce ? 0.15 : getSetting("ui.canvas.wire.fade") / 1000 / getSetting("ui.motion.speed");
     const a = animate(group.current, { opacity: 0 }, { duration: fade, ease: "easeIn" });
     void a.then(() => goneRef.current(spec.key));
     return () => a.stop();
-  }, [leaving, reduce, body, spec.key]);
+  }, [leaving, hidden, reduce, body, spec.key]);
 
   const world = (e: React.PointerEvent) => store.toWorld(e.clientX, e.clientY);
   const traffic = wire.sources.includes("traffic");
@@ -145,7 +146,14 @@ function Wire({ store, spec, fresh, leaving, onGone }: { store: CanvasStore; spe
           hoverMove(p.x, p.y);
         }}
         onPointerLeave={hoverEnd}
-        onPointerDown={hoverEnd}
+        onPointerDown={(e) => {
+          hoverEnd();
+          // Wires lie over the groups: the arrow on a tab under one still works.
+          const fold = e.button === 0 && document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList.contains("k-group-fold"));
+          if (!fold) return;
+          e.stopPropagation();
+          (fold as HTMLElement).click();
+        }}
         onContextMenu={(e) => {
           e.stopPropagation();
           openContextMenu(e, wireMenu(source, target, latest.current));
@@ -155,7 +163,8 @@ function Wire({ store, spec, fresh, leaving, onGone }: { store: CanvasStore; spe
   );
 }
 
-export function WireLayer({ store, wires }: { store: CanvasStore; wires: WireSpec[] }) {
+/** `closed`: what is hidden in closed groups. */
+export function WireLayer({ store, wires, closed }: { store: CanvasStore; wires: WireSpec[]; closed: ReadonlyMap<string, string> }) {
   const svg = useRef<SVGSVGElement>(null);
   const hit = useSetting("ui.canvas.wire.hit_width");
   // Wires that just left stay (fading) until their animation ends; new ones are marked fresh.
@@ -184,7 +193,7 @@ export function WireLayer({ store, wires }: { store: CanvasStore; wires: WireSpe
   return (
     <svg ref={svg} className="k-wires" aria-hidden>
       {shown.map((s) => (
-        <Wire key={s.item.key} store={store} spec={s.item} fresh={s.fresh} leaving={s.leaving} onGone={gone} />
+        <Wire key={s.item.key} store={store} spec={s.item} fresh={s.fresh} leaving={s.leaving} hidden={closed.has(s.item.source) || closed.has(s.item.target)} onGone={gone} />
       ))}
     </svg>
   );

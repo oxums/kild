@@ -13,7 +13,7 @@
 // (https://mermaid.js.org/syntax/flowchart.html).
 import { union, type Pt, type Rect } from "./engine/math";
 import { route } from "./export-route";
-import { centre, groupAt } from "./groups-geom";
+import { centre, corners, FOLDER, folderPath, groupAt } from "./groups-geom";
 import { parseNote, plainInline, type Block } from "./notes-md";
 
 export type ExportFormat = "png" | "svg" | "mermaid" | "json";
@@ -32,6 +32,8 @@ export interface ExportNode extends Rect {
   /** Private address, e.g. "api.internal:8080". */
   internal?: string;
   volumes?: { name: string; size?: string }[];
+  /** A closed group: the names of what is in it. Drawn as a folder in its `color`. */
+  contains?: string[];
 }
 export interface ExportWire {
   a: string;
@@ -97,6 +99,8 @@ export interface ExportPalette {
   noteFg: string;
   /** Note colour name → paper colour. */
   notes: Record<string, string>;
+  /** How opaque a group of this colour is. */
+  tint?(color: string): number;
 }
 
 // oxlint-disable-next-line no-control-regex -- not allowed in XML, and a name may hold anything
@@ -197,7 +201,7 @@ const NAME = { size: 15, line: 20, max: 3 };
 const ADDR = { size: 12, line: 17, max: 2 };
 const VOL = { size: 11.5, line: 24 };
 const CARD_W = { min: 224, max: 320 };
-const GROUP = { pad: 20, header: 28, title: 13 };
+const GROUP = { pad: 12, header: 30, title: 13, icon: 15 + FOLDER.gap, corners: corners(16, 16, 12, 30) };
 const NOTE = { pad: 14, size: 13 };
 const INTERNET = { w: 124, h: 38, gap: 64 };
 
@@ -206,6 +210,8 @@ export interface PicCard extends Rect {
   name: string[];
   addresses: string[];
   volumes: { name: string; size?: string }[];
+  /** A closed group: how wide its tab is. */
+  tab?: number;
 }
 export interface PicWire {
   points: Pt[];
@@ -216,7 +222,7 @@ export interface PicWire {
 }
 export interface Picture {
   cards: PicCard[];
-  groups: (ExportGroup & { label: string; labelAt: Pt })[];
+  groups: (ExportGroup & { label: string; labelAt: Pt; tab: number })[];
   notes: ExportNote[];
   internet: Rect | null;
   wires: PicWire[];
@@ -227,6 +233,13 @@ export interface Picture {
 const hit = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const host = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
+/** The name of a group of this width, and its tab. */
+function folderTab(title: string, w: number, measure: Measure) {
+  const rest = 2 * FOLDER.inset + GROUP.icon;
+  const label = cut(title, Math.max(0, w - rest - GROUP.corners.body - GROUP.corners.bend), GROUP.title, true, measure);
+  return { label, tab: measure(label, GROUP.title, true) + rest };
+}
+
 /** Everything in its place. Nothing drawn lies outside `box`, and no wire crosses a card that is not its own. */
 export function layout(model: ExportModel, o: LayoutOptions, measure: Measure = roughly): Picture {
   const m = visible(model, o);
@@ -234,12 +247,12 @@ export function layout(model: ExportModel, o: LayoutOptions, measure: Measure = 
   // What each card says, and how wide the widest has to be.
   const says = m.nodes.map((n) => ({
     node: n,
-    addresses: o.ports ? [...(n.url ? [host(n.url) + (n.more ? ` +${n.more}` : "")] : []), ...(n.tcp ?? []), ...(n.internal ? [n.internal] : [])] : [],
+    addresses: n.contains ? [n.contains.join(", ") || "Empty"] : o.ports ? [...(n.url ? [host(n.url) + (n.more ? ` +${n.more}` : "")] : []), ...(n.tcp ?? []), ...(n.internal ? [n.internal] : [])] : [],
     volumes: o.volumes ? (n.volumes ?? []) : [],
   }));
   const wish = Math.max(
     CARD_W.min,
-    ...says.flatMap((c) => [
+    ...says.filter((c) => !c.node.contains).flatMap((c) => [
       measure(c.node.name, NAME.size, true) + ICON + ICON_GAP,
       ...c.addresses.map((a) => measure(a, ADDR.size, false)),
       ...c.volumes.map((v) => measure(v.name, VOL.size, false) + (v.size ? measure(v.size, VOL.size, false) + 12 : 0) + 20),
@@ -249,6 +262,11 @@ export function layout(model: ExportModel, o: LayoutOptions, measure: Measure = 
   const sx = Math.max(1, Math.min(wish, CARD_W.max) / cardW);
   const drawn = says.map((c) => {
     const w = Math.round(c.node.w * sx);
+    if (c.node.contains) {
+      const f = folderTab(c.node.name, w, measure);
+      const addresses = wrap(c.addresses[0]!, w - 2 * PAD, ADDR.size, false, measure, ADDR.max);
+      return { ...c, name: [f.label], tab: f.tab, addresses, w, h: GROUP.header + 2 * GROUP.pad + addresses.length * ADDR.line };
+    }
     const name = wrap(c.node.name || "Unnamed", w - 2 * PAD - ICON - ICON_GAP, NAME.size, true, measure, NAME.max);
     const addresses = c.addresses.flatMap((a) => wrap(a, w - 2 * PAD, ADDR.size, false, measure, ADDR.max));
     const h = 2 * PAD + Math.max(ICON, name.length * NAME.line) + (addresses.length ? 6 + addresses.length * ADDR.line : 0) + (c.volumes.length ? 4 + c.volumes.length * VOL.line : 0);
@@ -278,8 +296,7 @@ export function layout(model: ExportModel, o: LayoutOptions, measure: Measure = 
       box.x = x;
       box.y = y;
     }
-    const room = Math.min(GROUP.pad + GROUP.header, u ? u.y - box.y : Infinity); // above the first card
-    groups.push({ ...g, ...box, label: cut(g.title, Math.max(0, box.w - 2 * GROUP.pad - 22), GROUP.title, true, measure), labelAt: { x: box.x + GROUP.pad, y: box.y + room / 2 } });
+    groups.push({ ...g, ...box, ...folderTab(g.title, box.w, measure), labelAt: { x: box.x + FOLDER.inset, y: box.y + GROUP.header / 2 } });
   }
   groups.reverse(); // the big ones at the back
 
@@ -293,13 +310,16 @@ export function layout(model: ExportModel, o: LayoutOptions, measure: Measure = 
   }
 
   // Wires keep off cards, and off notes and group titles where these don't lie under a card themselves.
-  const soft = [...notes, ...groups.map((g) => ({ x: Math.round(g.labelAt.x), y: Math.round(g.labelAt.y - 8), w: Math.ceil((measure(g.label, GROUP.title, true) + 22) / 2) * 2, h: 16 }))].filter((r) => !cards.some((c) => hit(r, { x: c.x - 20, y: c.y - 20, w: c.w + 40, h: c.h + 40 })));
+  const soft = [...notes, ...groups.map((g) => ({ x: Math.round(g.labelAt.x), y: Math.round(g.labelAt.y - 8), w: Math.ceil((measure(g.label, GROUP.title, true) + GROUP.icon) / 2) * 2, h: 16 }))].filter((r) => !cards.some((c) => hit(r, { x: c.x - 16, y: c.y - 16, w: c.w + 32, h: c.h + 32 })));
+  // Wires end at the body of a closed group, and keep off its tab.
+  const body = (c: PicCard): Rect => (c.tab ? { x: c.x, y: c.y + GROUP.header, w: c.w, h: c.h - GROUP.header } : c);
+  const tabs = cards.flatMap((c) => (c.tab ? [{ x: c.x, y: c.y, w: Math.round(c.tab), h: GROUP.header }] : []));
   const byId = new Map(cards.map((c) => [c.node.id, c]));
   const list = [
-    ...(internet ? open.map((c) => ({ from: internet!, to: c, net: "internet", down: true, entry: true, dashed: false, color: undefined })) : []),
-    ...m.wires.filter((w) => w.a !== w.b).map((w) => ({ from: byId.get(w.a)!, to: byId.get(w.b)!, net: `${w.b}${w.refs}`, down: false, entry: false, dashed: !w.refs, color: byId.get(w.b)!.node.color })),
+    ...(internet ? open.map((c) => ({ from: internet!, to: body(c), net: "internet", down: true, entry: true, dashed: false, color: undefined })) : []),
+    ...m.wires.filter((w) => w.a !== w.b).map((w) => ({ from: body(byId.get(w.a)!), to: body(byId.get(w.b)!), net: `${w.b}${w.refs}`, down: false, entry: false, dashed: !w.refs, color: byId.get(w.b)!.node.color })),
   ];
-  const walls = [...cards, ...soft, ...(internet ? [internet] : [])];
+  const walls = [...cards.map(body), ...tabs, ...soft, ...(internet ? [internet] : [])];
   const ways = route(walls, list, groups);
   // Cards pushed almost together leave no room for the usual distance: closer past them, then.
   const stuck = list.flatMap((_, i) => (ways[i] ? [] : [i]));
@@ -371,13 +391,15 @@ export function toSvg(model: ExportModel, o: Pick<ExportOptions, "background" | 
     rect(b, `fill="url(#k-grid)"`);
   }
 
-  for (const g of pic.groups) {
-    rect({ x: g.x + 0.5, y: g.y + 0.5, w: g.w - 1, h: g.h - 1 }, `rx="22" fill="${pal.fg}" fill-opacity="0.035" stroke="${g.color}" stroke-opacity="0.35"`);
-    const { x, y } = g.labelAt;
-    const own = assets?.icons.get(g.id);
-    if (own) icon(x, y - 8, 16, own);
-    text(x + (own ? 22 : 0), y + 4.6, GROUP.title, pal.fg, g.label, ' font-weight="600"');
-  }
+  const folder = (r: Rect & { id: string; color: string; tab: number; label: string }) => {
+    const own = assets?.icons.get(r.id);
+    const d = folderPath({ w: r.w, h: r.h, strip: GROUP.header, tab: r.tab - (own ? 0 : GROUP.icon), c: GROUP.corners });
+    parts.push(`<path transform="translate(${r1(r.x)} ${r1(r.y)})" d="${d}" fill="${r.color}" fill-opacity="${r1(100 * (pal.tint?.(r.color) ?? 0.16)) / 100}"/>`);
+    const [x, y] = [r.x + FOLDER.inset, r.y + GROUP.header / 2];
+    if (own) icon(x, y - 7.5, 15, own);
+    text(x + (own ? GROUP.icon : 0), y + 4.6, GROUP.title, pal.fg, r.label, ' font-weight="600"');
+  };
+  pic.groups.forEach(folder);
 
   for (const n of pic.notes) {
     rect(n, `rx="8" fill="${pal.notes[n.color] ?? pal.notes.yellow}"`);
@@ -405,6 +427,11 @@ export function toSvg(model: ExportModel, o: Pick<ExportOptions, "background" | 
   }
 
   for (const c of pic.cards) {
+    if (c.tab) {
+      folder({ ...c, id: c.node.id, color: c.node.color, tab: c.tab, label: c.name[0]! });
+      c.addresses.forEach((l, i) => text(c.x + PAD, c.y + GROUP.header + GROUP.pad + (i + 1) * ADDR.line - 4.5, ADDR.size, pal.muted, l));
+      continue;
+    }
     rect(c, `rx="16" fill="${pal.surface}" stroke="${pal.line}"`);
     const own = assets?.icons.get(c.node.id);
     const mid1 = c.y + PAD + 11; // the first line's middle
@@ -439,7 +466,7 @@ export function toMermaid(model: ExportModel, o: ExportOptions, pal?: Pick<Expor
   const m = visible(model, o);
   const lines = ["flowchart LR", `  %% ${m.title}`];
   for (const n of m.nodes) {
-    const sub = o.ports ? (n.url ?? n.tcp?.[0] ?? n.internal) : undefined;
+    const sub = n.contains ? n.contains.join(", ") : o.ports ? (n.url ?? n.tcp?.[0] ?? n.internal) : undefined;
     const label = sub ? `${n.name}\n${sub}` : n.name;
     lines.push(n.kind === "database" ? `  ${mid(n.id)}[("${mlabel(label)}")]` : n.kind === "volume" || n.kind === "bucket" ? `  ${mid(n.id)}[/"${mlabel(label)}"/]` : `  ${mid(n.id)}["${mlabel(label)}"]`);
   }

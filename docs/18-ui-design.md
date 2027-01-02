@@ -63,15 +63,24 @@ Markdown sticky notes (D61): **N** or the canvas menu adds one where you right-c
 
 ### Groups
 
-A group (D152) is a calm panel behind its cards: nearly neutral, its colour only in the hairline, in a trace of the fill and in a small square before the title. `ui.canvas.group.padding` is kept on every side and the title stands in the corner. The frame closes in by itself: an edge that is too tight moves out, unless a card or box from outside would come to lie in it, and one that is too loose by `ui.canvas.group.hug` px or less closes in. A larger distance is meant as room and stays. A card belongs to a group when its centre is inside, and so does a smaller group. Moving a card or a group stores the frames as they are seen, in the same undo step; until then the stored box decides who belongs. Frames wait while something is dragged and move together with cards that fly back on undo.
+A group (D152) is a folder in its colour behind its cards: a tab with the name, one dot per service in its state, and the arrow that closes it; below it the body. There are no lines. Every state is a stronger fill, and the opacity is worked out per colour (OKLab distance from the canvas, `evenFill`), so orange and violet look equally strong.
+
+`ui.canvas.group.padding` (12) is kept on every side, below the tab too. The corners follow from the cards: the tab has a card's own radius (16), the body that radius plus the padding (28), so both curves run in parallel; the bend from tab to body is 10, with a straight piece between the two. Measures live in one place, `FOLDER` in `groups-geom.ts`, and follow the roundness setting. Edges snap so that the cards in a group stand on the same grid as the cards beside it.
+
+The frame closes in by itself: an edge that is too tight moves out, unless a card or box from outside would come to lie in it, and one that is too loose by `ui.canvas.group.hug` px or less closes in. A larger distance is meant as room and stays. A card belongs to an open group when its centre is inside, and so does a smaller group. Moving a card or a group stores the frames as they are seen, in the same undo step; until then the stored box decides who belongs. Frames wait while something is dragged and move together with cards that fly back on undo.
 
 | State | Look |
 |---|---|
-| Hover | a clearer hairline |
-| Selected | a full line in the group's colour, corner handles |
-| A card dragged over it | the line and a stronger tint, before it is dropped; the middle of what is dragged decides |
-| Empty (no card and no group inside) | a dashed line and "Drag services here" |
-| Zoomed out | the title keeps its size on the screen as long as there is room over the cards |
+| Hover | the fill a step stronger (`hover_opacity`) |
+| Selected, or resized | the strongest fill (`active_opacity`); a ring only for the keyboard |
+| A card dragged over it | the strongest fill and a small swell, before it is dropped; the middle of what is dragged decides |
+| Empty (no card and no group inside) | "Drag services here" |
+| Zoomed out | the tab keeps its size on the screen up to `title_grow` times, as long as it has room on the folder; its corners stay and its straight side grows |
+| Closed | a small folder with a tile per service and its state; the cards fly in |
+
+**Closed groups.** The arrow, Enter on the focused group, ⇧F, a double-click on a closed one, or the menu. Closing is stored for everybody and is one undo step, like every step here. A closed group names what it holds, because by place it would take in whatever is put down where its cards were. It stays where it is and carries its hidden cards when it is moved; a card dropped on it goes in at a free place. Connections of hidden services end at the folder. Opening gives the cards their places back and moves aside what stands there by now. Opening an environment never shows cards that then vanish: the canvas waits for the groups.
+
+The menu starts with what is used most: Close or Open, Deploy all, Stop all (asks first). Deploy all applies the staged changes of these services only and redeploys the rest. On the minimap a group is a patch in its colour, in the export the same folder; a closed one shows the names of what is in it.
 
 ### Card icons
 
@@ -81,7 +90,7 @@ The security shield and the right-sizing gauge have a menu of their own (right-c
 
 ⇧⌘E, the palette or the canvas menu: PNG, SVG, Mermaid or JSON with a live preview; theme (current or fixed), notes, ports and URLs, volumes, private wires, the public entry (Internet → public services), background, dot grid, PNG scale and "only the selection". Choices are `ui.export.*` settings, so they are remembered.
 
-The picture is made for a README (D452): cards with icon, name, addresses and volumes but no state, groups with their title (without the coloured square), and right-angled wires that go around the cards. Its size is what is drawn plus `ui.export.padding`; nothing is ever cropped, in the preview neither. Fonts and icons are inside the SVG.
+The picture is made for a README (D452): cards with icon, name, addresses and volumes but no state, groups as the folders they are on the canvas, and right-angled wires that go around the cards. Its size is what is drawn plus `ui.export.padding`; nothing is ever cropped, in the preview neither. Fonts and icons are inside the SVG.
 
 ### Floating canvas bar
 

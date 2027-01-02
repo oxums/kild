@@ -300,49 +300,50 @@
   left: 0;
   top: 0;
   transform-origin: 50% 50%;
-  border-radius: var(--radius-2xl);
-  outline: 1px solid transparent; /* seen where the system replaces colours, which drops shadows */
-  outline-offset: -1px;
-  /* Solid, and nearly neutral: the dots of the canvas and a wash of colour would both make noise
-     around the cards. The colour lives in the square, the line and the states. */
-  --k-group-base: color-mix(in oklab, var(--color-fg) 3.5%, var(--color-canvas));
-  --k-group-edge: color-mix(in oklab, var(--color-fg) 9%, transparent);
-  background: color-mix(in oklab, var(--k-group) var(--k-group-fill), var(--k-group-base));
-  box-shadow: inset 0 0 0 calc(1px * var(--k-iz)) color-mix(in oklab, var(--k-group) var(--k-group-line), var(--k-group-edge));
-  transition:
-    background-color calc(180ms * var(--k-dur, 1)) var(--ease-out),
-    box-shadow calc(180ms * var(--k-dur, 1)) var(--ease-out);
+  /* A card's own corners: GroupFolder.tsx reads them here and derives the folder's. */
+  border-radius: var(--radius-lg) var(--k-group-body) var(--k-group-body);
+  --k-group-now: var(--k-group-fill);
+  --k-group-ink: color-mix(in oklab, var(--k-group) 26%, var(--color-fg));
 }
+/* On light ground the bright colours need more ink: 4.5:1 on every palette, at the strongest fill. */
+:root[data-theme="light"] .k-group {
+  --k-group-ink: color-mix(in oklab, var(--k-group) 28%, color-mix(in oklab, var(--color-fg) 80%, black));
+}
+/* No lines in any state: what happens to a group is told by how strong its colour is. */
 @media (hover: hover) {
   .k-group:hover {
-    box-shadow: inset 0 0 0 calc(1px * var(--k-iz)) color-mix(in oklab, var(--k-group) calc(var(--k-group-line) + 25%), var(--k-group-edge));
+    --k-group-now: var(--k-group-hover);
   }
 }
-/* Nothing in it yet: a dashed line and one hint. */
-.k-group[data-empty] {
-  box-shadow: none;
+.k-group:is([data-selected], [data-target], [data-resizing]) {
+  --k-group-now: var(--k-group-active);
 }
-.k-group[data-empty]::after {
-  content: "";
+.k-folder {
   position: absolute;
-  inset: 0;
-  border: calc(1.5px * var(--k-iz)) dashed color-mix(in oklab, var(--k-group) calc(var(--k-group-line) + 12%), transparent);
-  border-radius: inherit;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
   pointer-events: none;
-  transition: border-color calc(180ms * var(--k-dur, 1)) var(--ease-out);
+  fill: color-mix(in oklab, var(--k-group) var(--k-group-now), transparent);
+  transition: fill calc(180ms * var(--k-dur, 1)) var(--ease-out);
 }
-@media (hover: hover) {
-  .k-group[data-empty]:hover::after {
-    border-color: color-mix(in oklab, var(--k-group) calc(var(--k-group-line) + 34%), transparent);
-  }
+/* The keyboard's ring, and nobody else's. */
+.k-group:focus-visible {
+  outline: none;
+}
+.k-group:focus-visible .k-folder {
+  stroke: var(--color-focus);
+  stroke-width: calc(2px * var(--k-iz));
 }
 .k-group-hint {
   position: absolute;
-  inset: 0;
+  inset: var(--k-group-strip) 0 0;
   display: grid;
   place-items: center;
   font-size: 12px;
-  color: var(--color-fg-subtle);
+  color: var(--k-group-ink);
   pointer-events: none;
   transition: opacity calc(160ms * var(--k-dur, 1)) var(--ease-out);
 }
@@ -356,47 +357,25 @@
   inset: calc(var(--k-group-handle, 10px) * var(--k-iz) * -0.5);
   border-radius: inherit;
 }
-.k-group:is([data-selected], [data-target]) {
-  outline-width: 3px;
-  outline-offset: -3px;
-}
-.k-group[data-selected] {
-  box-shadow: inset 0 0 0 calc(1.5px * var(--k-iz)) color-mix(in oklab, var(--k-group) 70%, transparent);
-}
-/* A dragged card would land here. */
-.k-group[data-target] {
-  background: color-mix(in oklab, var(--k-group) calc(var(--k-group-fill) + 7%), var(--k-group-base));
-  box-shadow: inset 0 0 0 calc(1.5px * var(--k-iz)) var(--k-group);
-}
-.k-group[data-empty]:is([data-selected], [data-target])::after {
-  opacity: 0;
-}
 .k-surface[data-space] .k-group,
 .k-surface[data-panning] .k-group {
   pointer-events: none;
 }
-/* In line with the cards, in the middle of the room above them. Zoomed out it grows
-   to stay readable, as far as that room allows, like the section names of Figma. */
+/* What stands on the tab, as high and as wide as it. Zoomed out it grows upwards (GroupFolder.tsx) to stay
+   readable, like the section names of Figma. */
 .k-group-head {
-  --k-gz: clamp(1, var(--k-iz), var(--k-group-room, 1));
   position: absolute;
   top: 0;
   left: 0;
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 24px;
-  max-width: calc((100% - 2 * var(--k-group-left) + 8px) / var(--k-gz));
-  translate: calc(var(--k-group-left) - 4px * var(--k-gz)) calc((var(--k-group-top) - 24px) / 2);
-  scale: var(--k-gz);
-  transform-origin: 0 50%;
+  gap: var(--k-group-gap);
+  height: var(--k-group-strip);
+  padding: 2px var(--k-group-inset) 0;
+  max-width: calc(100% - var(--k-group-rest, 0px));
+  transform-origin: 0 100%;
   cursor: grab;
-  color: var(--color-fg);
-}
-/* An icon fills more of its button than the square does. */
-.k-group-head[data-icon] {
-  gap: 5px;
-  translate: var(--k-group-left) calc((var(--k-group-top) - 24px) / 2);
+  color: var(--k-group-ink);
 }
 .k-group-head:active {
   cursor: grabbing;
@@ -408,13 +387,19 @@
 .k-group-icon {
   display: grid;
   place-items: center;
-  width: 24px;
+  width: 20px;
   height: 24px;
+  margin: 0 -3px 0 -2px;
   flex: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   transition:
     background-color calc(140ms * var(--k-dur, 1)) var(--ease-out),
     scale calc(140ms * var(--k-dur, 1)) var(--ease-out);
+}
+.k-group-icon[data-none] {
+  width: 0;
+  margin: 0 calc(var(--k-group-gap) * -1) 0 0;
+  pointer-events: none;
 }
 .k-group-icon:hover,
 .k-group-icon:focus-visible {
@@ -422,12 +407,6 @@
 }
 .k-group-icon:active {
   scale: 0.92;
-}
-.k-group-mark {
-  width: 8px;
-  height: 8px;
-  border-radius: 2.5px;
-  background: var(--k-group);
 }
 .k-group-title,
 .k-group-title-input {
@@ -442,7 +421,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* Same box as the title, so renaming never shifts the header. */
+/* Same box as the title, so renaming never shifts the tab. */
 .k-group-title-input {
   flex: 1;
   margin: 0 -4px;
@@ -452,49 +431,104 @@
   background: var(--color-surface);
   color: var(--color-fg);
   outline: none;
-  box-shadow: 0 0 0 1.5px var(--k-group);
   user-select: text;
   -webkit-user-select: text;
 }
-/* Corner handles of the clicked group; constant size on screen. */
-.k-group-corner {
-  position: absolute;
-  width: calc(9px * var(--k-iz));
-  height: calc(9px * var(--k-iz));
-  border-radius: calc(2.5px * var(--k-iz));
-  background: var(--color-surface);
-  box-shadow: 0 0 0 calc(1.5px * var(--k-iz)) var(--k-group);
-  opacity: 0;
-  scale: 0.5;
-  pointer-events: none;
+.k-group-dots {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.k-group-dots i,
+.k-group-tile i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--k-tone);
+  transition: background-color calc(300ms * var(--k-dur, 1));
+}
+.k-group [data-tone="live"] { --k-tone: var(--color-live); }
+.k-group [data-tone="building"] { --k-tone: var(--color-building); }
+.k-group [data-tone="restarting"] { --k-tone: var(--color-restarting); }
+.k-group [data-tone="paused"] { --k-tone: var(--color-paused); }
+.k-group [data-tone="sleeping"] { --k-tone: var(--color-sleeping); }
+.k-group [data-tone="waiting"] { --k-tone: var(--color-waiting); }
+.k-group [data-tone="queued"] { --k-tone: var(--color-queued); }
+.k-group [data-tone="crashed"] { --k-tone: var(--color-crashed); }
+.k-group [data-tone="old"] { --k-tone: var(--color-old); }
+/* The card held over the folder, already counted. */
+.k-group-dots i[data-joining] {
+  background: var(--k-group);
+  animation: k-group-join calc(320ms * var(--k-dur, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes k-group-join {
+  from { scale: 0; width: 0; margin-left: -4px; }
+}
+.k-group-more {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.k-group-fold {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0 -4px; /* the arrow in it is smaller than what can be pressed */
+  border-radius: 6px;
+  color: inherit;
+  opacity: 0.6;
   transition:
-    opacity calc(160ms * var(--k-dur, 1)) var(--ease-out),
-    scale calc(260ms * var(--k-dur, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+    opacity calc(140ms * var(--k-dur, 1)) var(--ease-out),
+    scale calc(140ms * var(--k-dur, 1)) var(--ease-out);
 }
-.k-group[data-selected] .k-group-corner {
+.k-group-fold svg {
+  transition: rotate calc(260ms * var(--k-dur, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.k-group-fold[data-folded] svg {
+  rotate: -90deg;
+}
+.k-group-fold:hover,
+.k-group-fold:focus-visible {
   opacity: 1;
-  scale: 1;
 }
-.k-group-corner[data-c="nw"] {
-  left: calc(-4.5px * var(--k-iz));
-  top: calc(-4.5px * var(--k-iz));
+.k-group-fold:active {
+  scale: 0.88;
 }
-.k-group-corner[data-c="ne"] {
-  right: calc(-4.5px * var(--k-iz));
-  top: calc(-4.5px * var(--k-iz));
+/* Closed: a small card per service, with the cards' room around them. */
+.k-group-tiles {
+  position: absolute;
+  left: var(--k-group-left);
+  top: var(--k-group-top);
+  display: grid;
+  grid-template-columns: repeat(var(--k-group-columns), var(--k-group-tile));
+  gap: var(--k-group-tile-gap);
 }
-.k-group-corner[data-c="sw"] {
-  left: calc(-4.5px * var(--k-iz));
-  bottom: calc(-4.5px * var(--k-iz));
+.k-group-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: var(--k-group-tile);
+  border-radius: calc(var(--radius-lg) * var(--k-group-tile-corner));
+  background: var(--color-surface);
+  box-shadow: var(--shadow-node);
 }
-.k-group-corner[data-c="se"] {
-  right: calc(-4.5px * var(--k-iz));
-  bottom: calc(-4.5px * var(--k-iz));
+.k-group-tile i {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 8px;
+  height: 8px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .k-group,
+  .k-folder,
   .k-group-head,
-  .k-group-corner {
+  .k-group-fold svg {
     transition-duration: 0s;
+  }
+  .k-group-dots i[data-joining] {
+    animation: none;
   }
 }

@@ -19,7 +19,7 @@ export interface RouteWire {
 /** Closest a wire comes to a card that is not its own. */
 export const CLEAR = 10;
 const LANE = 7; // between two wires side by side
-const BESIDE = 30; // the grid lines along a card: outside the border of a group around it (its padding is 20)
+const BESIDE = 22; // the grid lines along a card: outside the border of a group around it (its padding is 12)
 const BEND = 60; // a bend costs as much as this many px
 const SHARED = 0.6; // price per px on a way its own net already takes
 const CROWDED = 2; // …and on one another net takes, or right along the border of a group

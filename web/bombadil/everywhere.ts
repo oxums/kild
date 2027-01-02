@@ -106,8 +106,9 @@ export const focusShows = never("focusShows", (w, last) => {
     return (c.outlineStyle !== "none" && parseFloat(c.outlineWidth) > 0) || /inset|0px 0px 0px [1-9]/.test(c.boxShadow) || x.hasAttribute("data-highlighted");
   };
   const near = [el, el.parentElement, el.parentElement?.parentElement, el.nextElementSibling, el.firstElementChild];
-  // A search field over a list that is always open: the row it is on shows it.
-  const row = el.role === "combobox" && w.document.getElementById(el.getAttribute("aria-controls") ?? "")?.querySelector("[aria-selected=true]");
+  // A search field over a list that is always open: the row it is on shows it. Where nothing matches, there is no row.
+  const list = el.role === "combobox" && w.document.getElementById(el.getAttribute("aria-controls") ?? "");
+  const row = list && (list.querySelector("[aria-selected=true]") ?? !list.querySelector("[role=option]"));
   if (!row && !near.some(drawn)) say(w, "focusShows", `nothing shows that ${nameOf(el)} has the focus`);
   // What fades in gets its time. An unseen field (a colour, a radio) is drawn by what lies around it.
   else if (r.width > 2 && el.tagName !== "INPUT") w.setTimeout(() => w.document.activeElement === el && !visible(el) && say(w, "focusShows", `the focus is on ${nameOf(el)}, which nobody sees`), 400);
@@ -181,10 +182,11 @@ const esc = check(
     const last = overlays(d).length === 1;
     const before = owned(w);
     // One Esc may also go back a step, empty the search field or close a hint or a list, but each has to do something.
+    // A question that opens over it ("Discard your changes?") is the answer: one more Esc would take that back.
     const buttons = () => [...top.querySelectorAll("button")].map((b) => b.textContent).join("|");
     const offered = buttons();
     const says = () => d.querySelectorAll("[data-open], [role=listbox], [role=tooltip]").length + (top as HTMLElement).innerText + [...top.querySelectorAll("input, textarea")].map((f) => (f as HTMLInputElement).value).join("|");
-    for (let i = 0, was = ""; i < 4 && top.isConnected && was !== (was = says()); i++) {
+    for (let i = 0, was = ""; i < 4 && top.isConnected && overlays(d).at(-1) === top && was !== (was = says()); i++) {
       press(w, "Escape");
       await calm(w);
     }
@@ -275,7 +277,7 @@ function view(w: Win): Record<string, string> {
     address: decodeURIComponent(u.pathname + u.search + u.hash),
     theme: `${d.documentElement.dataset.theme} ${d.documentElement.dataset.palette ?? ""}`,
     heading: all("h1").map((h) => h.textContent).join(", "), // innerText has nothing while it waits
-    "selected tab": all("[role=tab][aria-selected=true]").map((t) => t.innerText.trim() || t.getAttribute("aria-label")).join(", "),
+    "selected tab": all("[role=tab][aria-selected=true]").map((t) => t.textContent!.trim() || t.getAttribute("aria-label")).join(", "),
     "open panel": all("section[aria-label$=' panel']").map((p) => p.getAttribute("aria-label")).join(", "),
   };
 }

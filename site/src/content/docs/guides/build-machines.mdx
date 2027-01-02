@@ -432,7 +432,9 @@ BuildKit has a mirror of its own: **Download mirror** in the builder's settings.
 
 Builds need no call of their own: `architecture` and the build list of the service decide, and Kild picks the machine. Which list is used is the setting `build.list` of the instance, a workspace, a project or an environment (`PUT /v1/config/{scope}/build.list`), or `config.buildList` of a service.
 
-A list is changed by who manages its workspace, or the instance if it is for all. The other calls, except the deployment, are for admins of the instance. A token needs the scope `manage` or `instance:manage` to change something. Every change is in the audit log, what a machine is for as `node.role`. An [AI agent](/guides/connect-an-ai-agent/) that is connected to Kild can read the same once **Nodes** is among the groups it may use (`mcp.default_groups`).
+A list is changed by who manages its workspace, or the instance if it is for all. The other calls, except the deployment, are for admins of the instance. A token needs the scope `manage` or `instance:manage` to change something. Every change is in the audit log, what a machine is for as `node.role`. An [AI agent](/guides/connect-an-ai-agent/) that is connected to Kild can read and change the lists too, with the rights of its token. For the machines themselves, **Nodes** has to be among the groups it may use (`mcp.default_groups`). Kild's own assistant answers "Why did this build on ampere-1?", and makes, changes and deletes lists after you have agreed to each change.
+
+With [Terraform](/guides/terraform/) a list is a `kild_build_list`, and a service names it with `config = { buildList = kild_build_list.fast.id }`. In `kild.ts` it is `config: { buildList: "Fast" }`, by name or id.
 
 For emulation, the machine's agent is told the name of a processor and nothing else. What it downloads and runs is fixed in the agent itself.
 

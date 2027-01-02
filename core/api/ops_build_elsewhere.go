@@ -160,7 +160,7 @@ func (s *Server) buildOn(ctx context.Context, p *auth.Principal, pr *domain.Proj
 
 func (s *Server) registerBuildElsewhere() {
 	type elsewhereOut struct{ Body BuildElsewhere }
-	huma.Register(s.api, huma.Operation{OperationID: "list-service-build-machines", Method: http.MethodGet, Path: "/v1/services/{id}/build-machines", Tags: []string{"Builds"},
+	huma.Register(s.api, huma.Operation{OperationID: "list-service-build-machines", Method: http.MethodGet, Path: "/v1/services/{id}/build-machines", Tags: []string{"Build lists"},
 		Summary: "Machines that could build a service", Description: "Every machine with what it has free now, and whether the next build of this service could be sent there, whatever its build list says: redeploy-resource with buildOn does that. Needs deploy rights."},
 		func(ctx context.Context, in *idPath) (*elsewhereOut, error) {
 			p, err := me(ctx)

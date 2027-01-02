@@ -11,6 +11,7 @@ import { useAppContext } from "@/app/context";
 import { qk } from "@/api/queries";
 import type { EnvironmentView, Environment, Project } from "@/api/types";
 import { ensureAllDefs, useAllDefs, useSetting } from "@/settings/store";
+import { restoreFocus } from "@/ui/context-menu";
 import { Kbd, Keys } from "@/ui/kbd";
 import { getOverlay, setOverlay, useOverlay } from "./overlays";
 import { ResourceIcon } from "@/panel/ResourceIcon";
@@ -76,7 +77,7 @@ function Palette() {
   const [query, setQuery] = useState("");
   // Closed without running anything, the keyboard is back where it was.
   const [from] = useState(() => document.activeElement);
-  useEffect(() => () => void (document.activeElement === document.body && (from as HTMLElement | null)?.focus({ preventScroll: true })), [from]);
+  useEffect(() => () => restoreFocus(from), [from]);
   // Server settings (admins) load the first time a search could list them; the list re-renders when they land.
   const defs = useAllDefs(); // re-renders when server settings land
   const settingSearch = query.length > 1;

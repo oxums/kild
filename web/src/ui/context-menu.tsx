@@ -83,12 +83,18 @@ if (typeof document !== "undefined") {
   });
 }
 
-function restoreFocus(el: HTMLElement | null) {
-  const a = document.activeElement;
+/** Where the keyboard goes back to: `el`, or when its place is gone the dialog that is still open, never the page behind it. */
+export function focusHome(el: Element | null): HTMLElement | null {
   const going = "[data-closed], [data-ending-style]";
-  // Its place is gone: never to the page behind a dialog that is still open.
-  if (!el?.isConnected || el === document.body || el.closest(going)) el = [...document.querySelectorAll<HTMLElement>(`[data-modal]:not(${going})`)].at(-1) ?? onPage;
-  if (el?.isConnected && (!a || a === document.body || a.closest(`[${MENU_ATTR}]`))) el.focus({ preventScroll: true });
+  if (el instanceof HTMLElement && el.isConnected && el !== document.body && !el.closest(going)) return el;
+  const home = [...document.querySelectorAll<HTMLElement>(`[data-modal]:not(${going})`)].at(-1) ?? onPage;
+  return home?.isConnected ? home : null;
+}
+
+export function restoreFocus(from: Element | null) {
+  const a = document.activeElement;
+  const el = focusHome(from);
+  if (el && (!a || a === document.body || a.closest(`[${MENU_ATTR}]`))) el.focus({ preventScroll: true });
 }
 
 type OpenEvent = {

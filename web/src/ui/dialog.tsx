@@ -7,6 +7,7 @@ import { X } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 import { IconButton } from "./button";
+import { focusHome } from "./context-menu";
 import "./ui.css";
 
 const backdrop =
@@ -40,7 +41,7 @@ function useReturnFocus(open: boolean) {
   const finalFocus = () => {
     const now = document.activeElement;
     if (now && now !== document.body && !ref.current?.contains(now)) return false; // it is elsewhere already, perhaps in the next dialog
-    return from instanceof HTMLElement && from.isConnected && from !== document.body ? from : true;
+    return focusHome(from) ?? true; // it may have come from the palette, which is gone
   };
   return { ref, finalFocus };
 }

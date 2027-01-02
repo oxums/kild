@@ -107,11 +107,11 @@ function DevboxesPage(p: {
   return (
     <div className="flex h-full flex-col gap-4 overflow-hidden px-2 pt-5 pb-4">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex items-baseline gap-3">
-          <h1 className="font-display text-2xl font-semibold">Dev boxes</h1>
-          <span className="text-[13px] text-fg-subtle">{project?.name ?? " "}</span>
+        <div className="flex w-72 items-baseline gap-3">
+          <h1 className="shrink-0 font-display text-2xl font-semibold">Dev boxes</h1>
+          <span className="truncate text-[13px] text-fg-subtle">{project?.name ?? " "}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
           {limits && <Quotas items={all} me={me.id} limits={limits} />}
           <Segmented
             size="sm"

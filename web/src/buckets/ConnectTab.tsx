@@ -7,6 +7,7 @@ import { useResource } from "@/api/queries";
 import { useChoice } from "@/lib/choice";
 import { CopyButton } from "@/panel/CopyButton";
 import { Segmented } from "@/ui/segmented";
+import { Hold } from "@/ui/skeleton";
 import { Tabs } from "@/ui/tabs";
 import { useBucket, useKeys } from "./queries";
 import { bucketVariables, reference, referenced, snippet, snippetTabs, type SnippetId } from "./snippets";
@@ -24,7 +25,7 @@ function Row({ label, value }: { label: string; value: string }) {
 export function ConnectTab({ envId, bucketId }: { envId: string; bucketId: string }) {
   const r = useResource(envId, bucketId);
   const b = useBucket(envId, bucketId).data;
-  const keys = useKeys(envId, bucketId).data;
+  const { data: keys, isPending } = useKeys(envId, bucketId);
   const [mode, setMode] = useState<"refs" | "values">("refs");
   const [tab, setTab] = useChoice<SnippetId>("bucket-client", snippetTabs.map((s) => s.id), "aws-js");
   if (!r || !b) return null;
@@ -38,7 +39,7 @@ export function ConnectTab({ envId, bucketId }: { envId: string; bucketId: strin
         <Row label="Endpoint" value={b.endpoint} />
         <Row label="Region" value={b.region} />
         <Row label="Bucket" value={b.s3Name} />
-        {key && <Row label="Key id" value={key.accessKeyId} />}
+        {isPending ? <Hold /> : key && <Row label="Key id" value={key.accessKeyId} />}
       </section>
 
       <section className="flex flex-col gap-1.5">

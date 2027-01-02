@@ -140,7 +140,7 @@ export function MetricsPage({
       <header className="flex items-center justify-between gap-4">
         <h1 className="font-display text-2xl font-semibold">Metrics</h1>
         {/* The tab switch sits at the far right so it stays put while the controls beside it change per tab. */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-1 items-center justify-end gap-2">
           {tab === "dashboards" ? (
             <div ref={setSlot} className="flex items-center gap-2" />
           ) : (

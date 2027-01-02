@@ -36,14 +36,14 @@ export function inOrder(el: HTMLElement | null, from?: () => Element | null | un
   const look = (added?: Element[]) => {
     if (added && !waiting.size && !added.some(has)) return;
     const later = new Set<Element>();
-    const add = (e: Element) => {
-      const fresh = !added || waiting.has(e) || added.some((a) => a.contains(e));
-      const more = e.matches(HOLD) || (!e.textContent?.trim() && e.ariaBusy !== "true" && has(e)); // the next line of the same placeholder
+    const add = (e: Element, shown: boolean) => {
+      const fresh = !added || added.some((a) => a.contains(e)) || [...waiting].some((w) => w.contains(e)); // nobody has seen it yet
+      const more = shown && (e.matches(HOLD) || (!e.textContent?.trim() && e.ariaBusy !== "true" && has(e))); // the next line of the same placeholder
       if (fresh && !more) later.add(e);
     };
     const around = (hold: Element, side: "nextElementSibling" | "previousElementSibling") => {
       const busy = hold.closest("[aria-busy=true]");
-      for (let p: Element | null = busy && busy !== el && el.contains(busy) ? busy : hold; p && p !== el; p = p.parentElement) for (let s = p[side]; s; s = s[side]) add(s);
+      for (let p: Element | null = busy && busy !== el && el.contains(busy) ? busy : hold; p && p !== el; p = p.parentElement) for (let s = p[side]; s; s = s[side]) add(s, !hold.matches("[data-k-hold]"));
     };
     const holds = [...el.querySelectorAll(HOLD)].filter((h) => !over.has(h));
     const at = from?.();

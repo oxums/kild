@@ -23,6 +23,7 @@ import { RefField } from "@/panel/vars/RefField";
 import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
+import { inOrder } from "@/ui/in-order";
 import { Field, Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
@@ -169,7 +170,7 @@ export function FilePanel({ envId, fileId, onClose }: { envId: string; fileId: s
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
-    <section aria-label={`${file.name} file panel`} className="h-full" onKeyDown={onKeyDown}>
+    <section ref={inOrder} aria-label={`${file.name} file panel`} className="h-full" onKeyDown={onKeyDown}>
       <DropArea label={`Drop to replace ${file.name}`} onFiles={(fs) => void upload(fs[0]!)} className="flex h-full flex-col gap-5 overflow-y-auto pt-4 pb-6">
         <header className="flex items-center gap-3" onContextMenu={menu}>
           <span className="grid size-11 shrink-0 place-items-center rounded-md bg-surface-2 text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">

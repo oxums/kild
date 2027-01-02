@@ -20,6 +20,7 @@ import { Dialog } from "@/ui/dialog";
 import { EmptyState } from "@/ui/empty-state";
 import { Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
+import { inOrder } from "@/ui/in-order";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { cn } from "@/lib/cn";
@@ -71,7 +72,7 @@ export function CertificatesPage() {
     ]);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-2 pt-5 pb-10">
+    <div ref={inOrder} className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-2 pt-5 pb-10">
       <header className="flex items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold">Certificates and pages</h1>

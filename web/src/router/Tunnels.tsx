@@ -15,6 +15,7 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { CopyButton } from "@/panel/CopyButton";
 import { copy, errorText } from "@/panel/ops";
 import { dnsFreeHostError, suggestUnder, underWildcard, wildcardBase } from "@/publishing/logic";
+import { Hold } from "@/ui/skeleton";
 import { Button, IconButton } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { Input } from "@/ui/input";
@@ -196,6 +197,7 @@ export function ExposuresPanel() {
   const ex = useExposures();
   const spring = useSpring("gentle");
   const reduce = useReduce();
+  if (ex.isPending) return <Hold />;
   if (!ex.data?.length && !ex.error) return null;
   return (
     <section aria-label="Tunnels" className="flex flex-col gap-2">

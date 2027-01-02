@@ -14,6 +14,7 @@ import { useSpring } from "@/lib/motion";
 import { Button, IconButton } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
+import { inOrder } from "@/ui/in-order";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
 import { insightApi, insightKey, type FitView, type InsightNode, type InsightShare } from "./api";
@@ -201,7 +202,7 @@ function ForecastCard() {
 export function CapacityPage() {
   const q = useQuery({ queryKey: insightKey.capacity, queryFn: insightApi.capacity, retry: false });
   return (
-    <div className="mx-auto flex h-full w-full max-w-5xl flex-col gap-5 overflow-y-auto px-4 pt-5 pb-16">
+    <div ref={inOrder} className="mx-auto flex h-full w-full max-w-5xl flex-col gap-5 overflow-y-auto px-4 pt-5 pb-16">
       <header className="flex items-center justify-between">
         <h1 className="font-display text-2xl font-semibold">Capacity</h1>
         <IconButton label="Refresh" size="icon-sm" icon={RefreshCw} onClick={() => q.refetch()} />

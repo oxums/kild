@@ -12,6 +12,7 @@ import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { Button, IconButton } from "@/ui/button";
 import { Segmented } from "@/ui/segmented";
+import { inOrder } from "@/ui/in-order";
 import { Select } from "@/ui/select";
 import { SpinnerClassic } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
@@ -63,7 +64,7 @@ export function CachePage() {
   };
   const picker = tab === "map" || tab === "cleanup" || tab === "rules";
   return (
-    <div className="h-full overflow-y-auto" style={{ scrollbarGutter: "stable" }}>
+    <div ref={inOrder} className="h-full overflow-y-auto" style={{ scrollbarGutter: "stable" }}>
       {/* The app's frame is at least 800 px wide (D30). This page still fits a phone: it is never wider than the screen. */}
       <div ref={ref} className="mx-auto flex min-h-full max-w-[min(80rem,calc(100vw-2.5rem))] flex-col px-2 pt-4 pb-6 max-[800px]:mx-0">
         <header className="mb-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">

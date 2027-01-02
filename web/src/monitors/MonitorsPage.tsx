@@ -26,6 +26,7 @@ import { openContextMenu } from "@/ui/context-menu";
 import { Dialog } from "@/ui/dialog";
 import { DropdownMenu } from "@/ui/dropdown";
 import { EmptyState } from "@/ui/empty-state";
+import { inOrder } from "@/ui/in-order";
 import { Input } from "@/ui/input";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Skeleton } from "@/ui/skeleton";
@@ -83,7 +84,7 @@ export function MonitorsPage() {
 
   return (
     // Same frame and header as the Metrics page, so switching sections moves nothing.
-    <div className="flex h-full flex-col px-2 pt-5 pb-2">
+    <div ref={inOrder} className="flex h-full flex-col px-2 pt-5 pb-2">
       <header className="flex shrink-0 items-center justify-between gap-4 pb-5">
         <h1 className="font-display text-2xl font-semibold">Metrics</h1>
         <div className="flex items-center gap-2">

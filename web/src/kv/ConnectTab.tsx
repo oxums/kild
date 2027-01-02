@@ -14,6 +14,7 @@ import { cn } from "@/lib/cn";
 import { CopyButton } from "@/panel/CopyButton";
 import { Button } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
+import { Skeleton } from "@/ui/skeleton";
 import { Tabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
 import { kvApi } from "./api";
@@ -79,6 +80,8 @@ export function ConnectTab({ envId, kvId }: { envId: string; kvId: string }) {
               </Tip>
             </div>
           </>
+        ) : q.isPending ? (
+          <Skeleton className="my-1 h-[126px]" />
         ) : (
           <p className="py-1.5 text-xs text-fg-subtle">{q.isError && !notFound(q.error) ? "Couldn't load the store's address." : "Its address and tokens exist once the store is deployed."}</p>
         )}

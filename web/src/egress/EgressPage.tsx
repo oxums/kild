@@ -30,6 +30,7 @@ import { openContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Dialog } from "@/ui/dialog";
 import { EmptyState } from "@/ui/empty-state";
+import { inOrder } from "@/ui/in-order";
 import { Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
@@ -60,7 +61,7 @@ export function EgressPage() {
     );
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-2 pt-5 pb-10">
+    <div ref={inOrder} className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-2 pt-5 pb-10">
       <header>
         <h1 className="font-display text-2xl font-semibold">Egress</h1>
         <p className="text-xs text-fg-muted">What this project's services may connect to, which address they leave from, and how much they send.</p>
@@ -344,7 +345,7 @@ function Check({ projectId, v, envs, envId, onEnv }: { projectId: string; v: Egr
           <h2 className="text-[13px] font-semibold">Check the outbound address</h2>
           <p className="truncate text-2xs text-fg-muted">Asks {v.checkUrl} from inside the environment's network, the way a service would.</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-1 shrink-0 items-center justify-end gap-2">
           {envs.length > 1 && <Select aria-label="Environment" value={envId} onChange={onEnv} items={envs.map((e) => ({ value: e.id, label: e.name }))} className="w-36" />}
           <Button size="sm" variant="primary" disabled={!envId} onClick={run}>
             Check address
@@ -448,16 +449,16 @@ function UsageCard({ projectId, envs, envId }: { projectId: string; envs: { id: 
               <thead className="text-left text-2xs text-fg-subtle">
                 <tr>
                   <th className="py-1 font-medium">Service</th>
-                  <th className="py-1 text-right font-medium">Sent</th>
+                  <th className="py-1 pr-6 text-right font-medium">Sent</th>
                   <th className="py-1 text-right font-medium">Received</th>
                 </tr>
               </thead>
               <tbody>
                 {u.data.services.map((s) => (
                   <tr key={s.environmentId + s.resourceId} className="border-t border-line" onContextMenu={(e) => openContextMenu(e, [mentionItem(resourceMention(s.environmentId, s.resourceId, name(s.resourceId, s.environmentId))), { kind: "item", label: "Copy service id", icon: Copy, onSelect: () => void copy(s.resourceId, "Service id") }])}>
-                    <td className="truncate py-1.5">{name(s.resourceId, s.environmentId)}</td>
-                    <td className="py-1.5 text-right">{bytes(s.txBytes, 1)}</td>
-                    <td className="py-1.5 text-right text-fg-muted">{bytes(s.rxBytes, 1)}</td>
+                    <td className="w-full truncate py-1.5">{name(s.resourceId, s.environmentId)}</td>
+                    <td className="py-1.5 pr-6 text-right whitespace-nowrap">{bytes(s.txBytes, 1)}</td>
+                    <td className="py-1.5 text-right whitespace-nowrap text-fg-muted">{bytes(s.rxBytes, 1)}</td>
                   </tr>
                 ))}
               </tbody>

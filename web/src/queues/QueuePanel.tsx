@@ -22,6 +22,7 @@ import { NameField } from "@/panel/ServicePanel";
 import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
+import { inOrder } from "@/ui/in-order";
 import { Skeleton } from "@/ui/skeleton";
 import { IconTabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
@@ -100,7 +101,7 @@ export function QueuePanel({ envId, queueId, tab, onTabChange, onClose }: { envI
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
-    <section aria-label={`${r.name} queue panel`} className="flex h-full flex-col gap-4 pt-4" onKeyDown={onKeyDown}>
+    <section ref={inOrder} aria-label={`${r.name} queue panel`} className="flex h-full flex-col gap-4 pt-4" onKeyDown={onKeyDown}>
       <Header envId={envId} id={queueId} tab={current} onTabChange={onTabChange} onClose={onClose} />
       <AnimatePresence initial={false}>
         {v?.problem && (

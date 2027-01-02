@@ -28,6 +28,7 @@ import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { DropdownMenu } from "@/ui/dropdown";
 import { EmptyState } from "@/ui/empty-state";
+import { inOrder } from "@/ui/in-order";
 import { Skeleton } from "@/ui/skeleton";
 import { SwapLabel } from "@/ui/swap-label";
 import { IconTabs } from "@/ui/tabs";
@@ -102,7 +103,7 @@ export function VMPanel({ envId, vmId, tab, onTabChange, onClose }: { envId: str
   const fills = current === "console";
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
-    <section aria-label={`${r.name} machine panel`} className="flex h-full flex-col gap-3 pt-4" onKeyDown={onKeyDown}>
+    <section ref={inOrder} aria-label={`${r.name} machine panel`} className="flex h-full flex-col gap-3 pt-4" onKeyDown={onKeyDown}>
       <Header envId={envId} r={r} tab={current} onTabChange={onTabChange} />
       <Reveal show={failed}>
         <Banner

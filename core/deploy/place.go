@@ -201,6 +201,12 @@ func (e *Engine) compare(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		Locality: placement.SetLocality.Get(e.cfg, config.Instance), Kept: map[int]string{}}}
 	req.Memory = e.keeps(d, snap)
 	nodes := e.fleet.List()
+	req.Nodes = slices.Clone(req.Nodes)
+	for i, id := range req.Nodes { // by name, which the reasons show
+		if k := slices.IndexFunc(nodes, func(n placement.Node) bool { return n.ID == id && n.Name != "" }); k >= 0 {
+			req.Nodes[i] = nodes[k].Name
+		}
+	}
 	images := map[string]bool{}
 	if old := e.imageNodes(ctx, d, snap); old != nil {
 		images = old

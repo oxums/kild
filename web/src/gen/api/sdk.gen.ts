@@ -8308,7 +8308,7 @@ export const testMeshPath = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Remove a node
  *
- * Moves services off it and deletes the sandboxes, snapshots and dev boxes on it (work=delete), then its certificate stops working. An image that is built there is built again on another machine. With work=leave nothing there is stopped: what was on it is marked lost, and the answer says what may still run there. When something cannot be deleted the node stays, closed for new work (502 node_work_stays). Needs confirm=<name>.
+ * Moves services off it and deletes the sandboxes, snapshots and dev boxes on it (work=delete), then its certificate stops working. An image that is built there is built again on another machine. With work=leave nothing there is stopped: what was on it is marked lost, and the answer says what may still run there. While a deployment that no other machine can take is on its way to it, nothing is changed (409 node_deploying): cancel it or wait for it first. When something cannot be deleted the node stays, closed for new work (502 node_work_stays). Needs confirm=<name>.
  */
 export const removeNode = <ThrowOnError extends boolean = false>(options: Options<RemoveNodeData, ThrowOnError>): RequestResult<RemoveNodeResponses, RemoveNodeErrors, ThrowOnError> => (options.client ?? client).delete<RemoveNodeResponses, RemoveNodeErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

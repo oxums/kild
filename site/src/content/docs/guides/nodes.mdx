@@ -463,6 +463,7 @@ If you clone a machine's disk, both copies have the same certificate. The one th
 **Remove…** (or `kild nodes remove berlin-1`) asks first and lists what is on the node by name.
 
 - **Services on it** start on other nodes first. A node that holds a volume, or a copy that may be the only one, is not removed: move the volume, or delete it.
+- **A deployment on its way to it** that no other node can take is not stopped halfway: the removal is refused at once and names it. Cancel the deployment or wait for it, then remove the node.
 - **What it builds** starts again on another machine, and it deletes its build caches.
 - **Reachable:** its sandboxes, snapshots and dev boxes are deleted, then its certificate stops working. If something there cannot be deleted, the node stays and Kild says what it was.
 - **Reachable, but no longer yours:** `kild nodes remove berlin-1 --leave-work` removes it at once and asks nothing of that machine. If it served public traffic, renew the certificates of your domains and change their sign-in secrets. What runs there is marked **lost**, as below.
@@ -787,6 +788,7 @@ Whatever happens here, the data stays where it was: a move that fails ends with 
 |---|---|---|
 | The node **has data of** a service, or **has a copy** that may hold data nothing else has | Removing it would lose that data | Move the volume (`kild volumes move pgdata --to server`), or delete the copy (`kild volumes delete-copy pgdata berlin-1`) |
 | **Its connection just ended** | The node was here a moment ago, so Kild does not guess whether it is gone | Wait until it is back or **Unreachable**, then remove it |
+| *game* **is being deployed to** *berlin-1* | No other node can take that deployment, and Kild does not stop it by itself: that could leave a database migration half done | Cancel it (`kild service game deployments abort`), or wait for it and let the service run on another node too. Then remove the node again. After a cancel that can take about half a minute longer, until Kild has cleaned up there (`deploy.orphans.grace`). `kild nodes remove berlin-1 --leave-work` removes it at once and stops nothing |
 | **these services still run there** | Their replacements have not started elsewhere yet | `kild nodes where` says what they wait for. Then remove the node again |
 | **Not everything on it could be deleted** | Something there did not stop | The message names it. Try again, or `kild nodes remove berlin-1 --leave-work` |
 | The drain **asks** | Sandboxes in use or services with a volume are left | `kild nodes drain berlin-1 --force`, or `--cancel` |

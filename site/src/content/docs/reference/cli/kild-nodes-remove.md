@@ -18,6 +18,10 @@ is marked lost, and kild says what may still run there.
 --leave-work does the same with a connected node, for one that is broken or that
 you no longer trust: it does not wait for the machine to delete anything.
 
+While a deployment that no other node can take is on its way to the node, the
+removal is refused and nothing changes: cancel that deployment or wait for it
+(kild service <service> deployments abort), then remove the node.
+
 ## Usage
 
 ```sh

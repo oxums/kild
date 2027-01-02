@@ -772,6 +772,11 @@ func (s *Service) Remove(ctx context.Context, ref, how string) (left string, err
 		return "", problem(409, "node_reconnecting", "Its connection just ended", "node "+name+" lost its connection a moment ago and is probably about to come back. Wait until it is back or counts as unreachable, "+
 			"or say what to do with what runs there: work=delete once it is back, work=leave to stop nothing there")
 	}
+	if how == RemoveDelete && s.work != nil {
+		if err := s.work.Arriving(ctx, m.id); err != nil {
+			return "", err
+		}
+	}
 	if err := s.update(ctx, m.id, func(r *record) error { r.Cordoned = true; return nil }); err != nil { // nothing new arrives meanwhile
 		return "", err
 	}

@@ -526,6 +526,98 @@ func (e *Engine) WorkOnNodes(ctx context.Context) (map[string][]NodeWork, error)
 	return out, nil
 }
 
+// Arrival is a deployment on its way to a machine that could go to no other.
+type Arrival struct {
+	Deployment *domain.Deployment
+	Snapshot   *Snapshot
+	Why        string // why no other machine can take it
+}
+
+// OnlyTo are the deployments on their way to a machine that no other machine could take.
+func (e *Engine) OnlyTo(ctx context.Context, node string) (out []Arrival, err error) {
+	if !e.fleet.On() {
+		return nil, nil
+	}
+	if !e.fleet.Book.Loaded() {
+		return nil, errNotLoaded
+	}
+	// Not one that waits for an approval or a window: nothing of it runs until it goes on, which can take days.
+	of := store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployQueued, domain.DeployBuilding, domain.DeployDeploying}}
+	for page := (store.Page{Limit: 500}); ; {
+		list, err := e.st.ListDeployments(ctx, of, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range list.Items {
+			snap := ReadSnapshot(d)
+			why, err := e.onlyTo(ctx, d, &snap, node)
+			if err != nil {
+				return nil, err
+			}
+			if why != "" {
+				out = append(out, Arrival{d, &snap, why})
+			}
+		}
+		if list.Next == "" {
+			return out, nil
+		}
+		page.After = list.Next
+	}
+}
+
+// onlyTo is why a replica of d that is on node, or would get its place there, can go nowhere else. "": it can, or there is none.
+func (e *Engine) onlyTo(ctx context.Context, d *domain.Deployment, snap *Snapshot, node string) (string, error) {
+	if snap.Foreign || snap.Resource == nil {
+		return "", nil
+	}
+	placed, there := false, []int(nil)
+	for _, r := range e.fleet.Book.Of(d.ID) {
+		if r.Replica < 0 || r.Node == "" {
+			continue
+		}
+		if placed = true; r.Node == node {
+			there = append(there, r.Replica)
+		}
+	}
+	if placed && len(there) == 0 {
+		return "", nil
+	}
+	req, nodes, held, err := e.placement(ctx, d, snap, snap.Volumes)
+	if held != "" || err != nil {
+		return "", err
+	}
+	req.Replicas = ReplicasOf(snap.Resource)
+	if !placed {
+		for _, c := range placement.Decide(req.Request, nodes) {
+			if c.Node == node {
+				there = append(there, c.Replica)
+			}
+		}
+		if len(there) == 0 {
+			return "", nil
+		}
+	}
+	req.Only, req.Emulate = there, false // the server would get a foreign image only to say that it cannot run it
+	for _, c := range placement.Decide(req.Request, slices.DeleteFunc(nodes, func(n placement.Node) bool { return n.ID == node })) {
+		if c.Node != "" {
+			continue
+		}
+		var why []string
+		of := map[string][]string{} // reason → machines
+		for _, l := range c.Why.Looked {
+			if of[l.Reason] == nil {
+				why = append(why, l.Reason)
+			}
+			of[l.Reason] = append(of[l.Reason], l.Name)
+		}
+		for i, r := range why {
+			why[i] = strings.Join(of[r], ", ") + ": " + lowerFirst(r)
+		}
+		return strings.Join(why, "; "), nil
+	}
+	return "", nil
+}
+
 // mayClear spaces out tries to move one deployment away: one that keeps failing is not started every few seconds.
 func (e *Engine) mayClear(id string) bool {
 	e.pl.mu.Lock()

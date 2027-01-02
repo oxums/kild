@@ -218,6 +218,8 @@ func (f *fakeWork) Clear(_ context.Context, node string, force bool) ([]string, 
 	return did, nil
 }
 
+func (f *fakeWork) Arriving(context.Context, string) error { return nil }
+
 func (f *fakeWork) Delete(_ context.Context, node string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

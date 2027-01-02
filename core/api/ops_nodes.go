@@ -465,6 +465,31 @@ func (w nodeWork) Clear(ctx context.Context, node string, force bool) ([]string,
 	return append(did, moved...), errors.Join(err, merr)
 }
 
+// Arriving refuses while a deployment that no other machine can take is on its way there: the removal would
+// wait for it in vain, and whether it may be stopped halfway, in a migration for example, is for a person to say.
+func (w nodeWork) Arriving(ctx context.Context, node string) error {
+	list, err := w.s.deploy.OnlyTo(ctx, node)
+	if err != nil || len(list) == 0 {
+		return err
+	}
+	at, first := w.s.nodes.Name(node), list[0]
+	name, id := resourceLabel(first.Snapshot), first.Deployment.ID
+	title, others := name+" is being deployed to "+at, ""
+	if len(list) > 1 {
+		var more []nodes.Work
+		for _, x := range list[1:] {
+			more = append(more, nodes.Work{Name: resourceLabel(x.Snapshot), Kind: x.Deployment.ID})
+		}
+		title = fmt.Sprintf("%s and %d more are being deployed to %s", name, len(more), at)
+		others = " The same is true of " + workNames(more, func(nodes.Work) bool { return true }) + "."
+	}
+	return &nodes.Problem{Status: http.StatusConflict, Code: "node_deploying", Title: title,
+		Detail: fmt.Sprintf("Deployment %s of %s is %s, and no other machine can take it: %s.%s Kild does not stop it by itself, because that could leave a database migration half done, for example. Nothing was changed. "+
+			"Cancel it (kild service %s deployments abort %s), or wait until it is over and let the service run on another machine too (its Settings, Resources, Where it runs). Then remove %s again. "+
+			"After a cancel that can take a little longer, until Kild has cleaned up what the deployment started there (deploy.orphans.grace). To remove %s at once and stop nothing on it: kild nodes remove %s --leave-work",
+			id, name, first.Deployment.State, first.Why, others, deploy.CmdArg(name), id, at, at, at)}
+}
+
 // Delete deletes what only exists there. Services are not deleted with a
 // machine: they start on others first, and one with its data there stops this.
 func (w nodeWork) Delete(ctx context.Context, node string) error {
@@ -1364,7 +1389,7 @@ func (s *Server) registerNodes() {
 	huma.Register(s.api, huma.Operation{OperationID: "remove-node", Method: http.MethodDelete, Path: "/v1/nodes/{id}", Tags: tags,
 		Summary: "Remove a node",
 		Description: "Moves services off it and deletes the sandboxes, snapshots and dev boxes on it (work=delete), then its certificate stops working. An image that is built there is built again on another machine. With work=leave nothing there is stopped: what was on it is marked lost, " +
-			"and the answer says what may still run there. When something cannot be deleted the node stays, closed for new work (502 node_work_stays). Needs confirm=<name>."},
+			"and the answer says what may still run there. While a deployment that no other machine can take is on its way to it, nothing is changed (409 node_deploying): cancel it or wait for it first. When something cannot be deleted the node stays, closed for new work (502 node_work_stays). Needs confirm=<name>."},
 		func(ctx context.Context, in *nodeRemoveIn) (*nodeRemoveOut, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Manage)
 			if err == nil {

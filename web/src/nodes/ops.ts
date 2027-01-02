@@ -296,7 +296,7 @@ export async function removeNode(was: Node, leave = false): Promise<boolean> {
       // An offer, not the next dialog: with ui.danger.skip_confirm on, that one would answer itself.
       error: (e) => ({
         title: `Couldn't remove ${n.name}`,
-        ...(e instanceof ApiError && e.code === "node_work_stays" && { duration: Infinity, action: { label: "Remove anyway…", onClick: () => void removeNode(n, true) } }),
+        ...(e instanceof ApiError && (e.code === "node_work_stays" || e.code === "node_deploying") && { duration: Infinity, action: { label: "Remove anyway…", onClick: () => void removeNode(n, true) } }),
       }),
     });
     return true;

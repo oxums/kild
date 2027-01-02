@@ -360,7 +360,15 @@ func TestSwitchOfWhatIsGone(t *testing.T) {
 		t.Errorf("its region counted two, and on berlin it has %v", cfg["replicas"])
 	}
 	starts(berlin)
-	owner.ok("DELETE", "/v1/nodes/berlin?confirm=berlin&work=leave", nil, nil) // else it waits for the command (placement.remove_wait)
+	// Only berlin can take it, and its command may be a migration: the removal neither stops it nor waits for it, and changes nothing.
+	pb := owner.fails(http.StatusConflict, "node_deploying", "DELETE", "/v1/nodes/berlin?confirm=berlin", nil)
+	says(t, "a removal during the command", pb.Title+" "+pb.Detail, "game is being deployed to berlin", "limited to berlin", "deployments abort dep_", "--leave-work")
+	var still nodeView
+	if owner.ok("GET", "/v1/nodes/berlin", nil, &still); still.Cordoned {
+		t.Error("the refused removal closed berlin for new work")
+	}
+	starts(berlin)
+	owner.ok("DELETE", "/v1/nodes/berlin?confirm=berlin&work=leave", nil, nil)
 	sw := owner.switched(id)
 	if sw.State != "failed" {
 		t.Fatalf("%+v", sw)

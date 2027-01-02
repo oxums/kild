@@ -229,6 +229,9 @@ type Workloads interface {
 	// rest is deleted. Work in use is left alone unless force is set. It returns
 	// what it did, one line each.
 	Clear(ctx context.Context, node string, force bool) ([]string, error)
+	// Arriving is why the node cannot be emptied yet: something is on its way to it that can go
+	// nowhere else. It is asked before anything is changed.
+	Arriving(ctx context.Context, node string) error
 	// Delete deletes everything on a reachable node.
 	Delete(ctx context.Context, node string) error
 	// Lost marks everything on the node as lost: the machine was removed while

@@ -12,11 +12,11 @@ case "$registry" in
     name="${package#@}"; name="${name/\//-}"
     files=(npm/"$name"-[0-9]*.tgz); version="${files[0]#npm/"$name"-}"; version="${version%.tgz}"
     page="https://registry.npmjs.org/${package/\//%2f}/$version" ;;
-  pypi | test.pypi)
+  pypi)
     name="${package//-/_}"
     files=(pypi/"$name"-*.whl pypi/"$name"-*.tar.gz); version="${files[1]#pypi/"$name"-}"; version="${version%.tar.gz}"
     environment="pypi-$package"
-    page="https://$registry.org/pypi/$package/$version/json" ;;
+    page="https://pypi.org/pypi/$package/$version/json" ;;
   crates.io)
     files=(crates/"$package"-[0-9]*.crate); version="${files[0]#crates/"$package"-}"; version="${version%.crate}"
     page="https://crates.io/api/v1/crates/$package/$version" ;;

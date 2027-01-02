@@ -12,7 +12,7 @@ name: packages
 
 on:
   push:
-    branches: [master, check/publish]
+    branches: [master]
     paths: &paths
       - .github/workflows/packages.yml
       - sdk/LICENSE
@@ -39,9 +39,6 @@ on:
           - npm @kild/queue
           - npm @kild/workflows
           - npm @kild/component-sdk
-          - test.pypi kild-kv
-          - test.pypi kild-queue
-          - test.pypi kild-component
           - pypi kild-kv
           - pypi kild-queue
           - pypi kild-component
@@ -212,9 +209,9 @@ jobs:
           npm publish "./$file" --access public --provenance --ignore-scripts
 
   pypi:
-    name: Upload ${{ needs.build.outputs.package }} ${{ needs.build.outputs.version }} to ${{ needs.build.outputs.registry }}
+    name: Upload ${{ needs.build.outputs.package }} ${{ needs.build.outputs.version }} to PyPI
     needs: [build, try-pypi]
-    if: needs.build.outputs.registry == 'pypi' || needs.build.outputs.registry == 'test.pypi'
+    if: needs.build.outputs.registry == 'pypi'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: ${{ needs.build.outputs.environment }} # one for each package: PyPI takes the same one only once
@@ -231,7 +228,6 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: upload
-          repository-url: https://${{ needs.build.outputs.registry == 'pypi' && 'upload.pypi.org' || 'test.pypi.org' }}/legacy/
 
   crates:
     name: Upload ${{ needs.build.outputs.package }} ${{ needs.build.outputs.version }} to crates.io
@@ -293,10 +289,6 @@ jobs:
             case "$REGISTRY" in
               npm) SIGNED=1 sdk/publish/try-npm.sh "$PACKAGE@$VERSION" ;;
               pypi) sdk/publish/try-pypi.sh 3.14 --refresh "$PACKAGE==$VERSION" ;;
-              # Only the package itself from there: anybody can put anything on test.pypi.org under the name of a dependency.
-              test.pypi)
-                rm -rf got && python3 -m pip download --no-deps --no-cache-dir --index-url https://test.pypi.org/simple/ -d got "$PACKAGE==$VERSION" &&
-                  sdk/publish/try-pypi.sh 3.14 got/* ;;
               crates.io) sdk/publish/try-crates.sh stable "$VERSION" ;;
             esac
           }

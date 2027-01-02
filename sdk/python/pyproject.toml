@@ -5,7 +5,7 @@ description = "Write Kild components in Python: the handshake, Connect serving, 
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "The Kild authors" }]
+authors = [{ name = "Oxums Labs" }]
 requires-python = ">=3.11"
 keywords = ["kild", "component", "connect", "protobuf"]
 classifiers = ["Typing :: Typed"]

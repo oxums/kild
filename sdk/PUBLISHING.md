@@ -15,7 +15,7 @@ Go needs no upload: `go get github.com/lu2000luk/kild/sdk/kv` reads this reposit
 ## The next version
 
 1. Raise the version where the package says it: `package.json`, `pyproject.toml` or `Cargo.toml` (then `cargo update -p kild-component` in `sdk/rust`). For `@kild/workflows` also `VERSION` in `src/index.ts`.
-2. When that is on master: Actions › packages › Run workflow, and choose the package. For PyPI choose `test.pypi` first.
+2. When that is on master: Actions › packages › Run workflow, and choose the package.
 3. Open the run. Its summary shows the version and the checksums. Approve the upload.
 4. The run then installs the package from the registry and uses it.
 
@@ -38,7 +38,7 @@ npm trust github @kild/kv --repo oxums/kild --file packages.yml --env npm --allo
 
 After the first upload, set on the package's page › Settings › Publishing access: *Require two-factor authentication and disallow tokens*.
 
-**PyPI.** On [pypi.org](https://pypi.org/manage/account/publishing/) and on [test.pypi.org](https://test.pypi.org/manage/account/publishing/), which have separate accounts, add a pending publisher for each package: its name, owner `oxums`, repository `kild`, workflow `packages.yml`, environment `pypi-` and the name. Each one needs an environment of its own, because PyPI takes the same publisher for a second new project only after the first one exists. An account can have three that wait, which is just enough ([PyPI: creating a project through a publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)).
+**PyPI.** On [pypi.org](https://pypi.org/manage/account/publishing/) add a pending publisher for each package: its name, owner `oxums`, repository `kild`, workflow `packages.yml`, environment `pypi-` and the name. Each one needs an environment of its own, because PyPI takes the same publisher for a second new project only after the first one exists. An account can have three that wait, which is just enough ([PyPI: creating a project through a publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)).
 
 **crates.io.** The first version needs a token ([crates.io: trusted publishing](https://crates.io/docs/trusted-publishing)). Sign in with GitHub, confirm your email address, and make one under Account settings › API tokens: scope `publish-new`, crate `kild-component`, valid for one day. Put it into the environment `crates.io` as the secret `CRATES_IO_FIRST_TOKEN` and upload. Then delete it in both places, and add on the crate's page › Settings › Trusted publishing: `oxums`, `kild`, `packages.yml`, `crates.io`.
 

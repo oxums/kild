@@ -9,7 +9,7 @@ description = "Client for Kild key-value stores: get, put, compare-and-set, list
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "The Kild authors" }]
+authors = [{ name = "Oxums Labs" }]
 keywords = ["kild", "kv", "key-value"]
 classifiers = ["Typing :: Typed"]
 requires-python = ">=3.9"

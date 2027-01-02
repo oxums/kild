@@ -73,6 +73,8 @@ import "@/iac/actions";
 import "@/insight/actions";
 // The machines of this Kild (nav.nodes, nodes.add; D350).
 import "@/gpu/actions";
+// A service that runs a model as an AI provider (service.assistant, D381).
+import "@/settings/ai/from-service";
 import "@/nodes/actions";
 // Your other Kild instances (nav.instances, instances.add; D377).
 import "@/peers/actions";

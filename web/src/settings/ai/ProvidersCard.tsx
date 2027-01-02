@@ -60,7 +60,7 @@ import { InstanceLogoPicker } from "@/components/InstanceLogo";
 import { setComponentIcon } from "@/screens/component-state";
 import { AddProviderDialog } from "./AddProviderDialog";
 import { ChoiceCards } from "./ChoiceCards";
-import { onAddRequest, takeAddRequest } from "./add-request";
+import { onAddRequest, takeAddRequest, type AddRequest } from "./add-request";
 import { AiDialogHost, openAiDialog } from "./dialogs";
 import { putProvider, useAiProviders, useHealth } from "./hooks";
 import { hostOf, pricesLine, sortProviders } from "./logic";
@@ -91,8 +91,9 @@ function useDelayed(on: boolean, ms: number) {
 export function AiProvidersCard({ scope, onScopeChange, focus }: AiCardContext) {
   const q = useAiProviders(scope);
   // "Add provider" from the assistant opens the dialog (add-request.ts).
-  const [adding, setAdding] = useState(takeAddRequest);
-  useEffect(() => onAddRequest(() => setAdding(true)), []);
+  const [adding, setAdding] = useState<AddRequest | null>(takeAddRequest);
+  const add = () => setAdding({});
+  useEffect(() => onAddRequest(setAdding), []);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
   const spring = useSpring("bouncy");
   const qc = useQueryClient();
@@ -137,13 +138,13 @@ export function AiProvidersCard({ scope, onScopeChange, focus }: AiCardContext) 
           </Tip>
         )}
         {data.canManage && (
-          <Button size="xs" icon={Plus} onClick={() => setAdding(true)}>
+          <Button size="xs" icon={Plus} onClick={add}>
             Add provider
           </Button>
         )}
       </div>
       {list.length === 0 ? (
-        <NoProviders canManage={data.canManage} onAdd={() => setAdding(true)} />
+        <NoProviders canManage={data.canManage} onAdd={add} />
       ) : (
         <ul className="flex flex-col px-2 pb-2">
           <AnimatePresence initial={false}>
@@ -170,9 +171,9 @@ export function AiProvidersCard({ scope, onScopeChange, focus }: AiCardContext) 
         </ul>
       )}
       {data.prices && <Prices status={data.prices} canManage={data.canManage} />}
-      <ChoiceCards data={data} scope={scope} focus={focus} onAdd={() => setAdding(true)} onFix={() => refreshAi(qc)} />
+      <ChoiceCards data={data} scope={scope} focus={focus} onAdd={add} onFix={() => refreshAi(qc)} />
       <SpendCard scope={scope} onScopeChange={onScopeChange} />
-      <AddProviderDialog open={adding} onOpenChange={setAdding} names={names} firstProvider={!list.some((p) => p.enabled)} />
+      <AddProviderDialog request={adding} onClose={() => setAdding(null)} names={names} firstProvider={!list.some((p) => p.enabled)} />
       <AiDialogHost />
     </div>
   );

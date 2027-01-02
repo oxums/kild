@@ -329,6 +329,7 @@ func New(o Options) (*Server, error) {
 	s.initRunops() // after initObsP2 (monitors)
 	// After initObsP2: chains deploy.WorkloadEnv (ops_functions.go).
 	s.initFunctions()
+	s.initServiceLinks() // ai_service.go
 	s.mux = http.NewServeMux()
 	s.api = s.newHuma()
 	s.register()

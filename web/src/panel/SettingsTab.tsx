@@ -23,7 +23,7 @@
 // Services, databases and cron jobs pick their container backend at the top of
 // Deploy (BackendPicker, D136); it is part of the same draft.
 import { useQuery } from "@tanstack/react-query";
-import { Check, Info, KeyRound } from "lucide-react";
+import { Check, Info, KeyRound, Sparkles } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { backendsQuery, qk, useChangeset, useEnvironmentView } from "@/api/queries";
@@ -44,6 +44,8 @@ import { DependsOnField } from "@/gates/DependsOnField";
 import { configImpact, maxImpact } from "@/lib/impact";
 import { getSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
+import { runAction } from "@/actions/registry";
+import { modelPort } from "@/settings/ai/from-service";
 import { Field, HintMode, Input } from "@/ui/input";
 import { Kbd } from "@/ui/kbd";
 import { showSuperuser } from "@/superuser/logic";
@@ -284,6 +286,11 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
         </span>
         <CopyButton text={resource.internalHost} what="private address" />
       </div>
+      {modelPort(resource) && (
+        <Button size="xs" icon={Sparkles} className="self-start" onClick={() => runAction("service.assistant", { targets: [resource.id], envId })}>
+          Use as Kild's assistant
+        </Button>
+      )}
     </div>
   );
 

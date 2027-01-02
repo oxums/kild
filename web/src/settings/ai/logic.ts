@@ -139,11 +139,12 @@ export function fieldsOf(schema: JsonSchema): ProviderFields {
   };
 }
 
-/** "https://api.openai.com/v1" → "api.openai.com"; anything unparsable as typed. */
+/** "https://api.openai.com/v1" → "api.openai.com"; anything unparsable as typed. kild:// holds only ids. */
 export function hostOf(url: string | undefined): string | undefined {
   if (!url) return undefined;
   try {
     const u = new URL(url);
+    if (u.protocol === "kild:") return "a service on Kild";
     return u.port ? `${u.hostname}:${u.port}` : u.hostname;
   } catch {
     return url;

@@ -38,6 +38,7 @@ import { obsMenu } from "@/monitors/menus";
 import { maintenanceMenu } from "@/router/menus";
 import { accessMenu } from "@/access/actions";
 import { moveMenu } from "@/nodes/move-ops";
+import { assistantMenu } from "@/settings/ai/from-service";
 
 const sep: MenuEntry = { kind: "separator" };
 
@@ -157,6 +158,7 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     ...(url.any ? [url.open, sep] : []),
     ...functionEditorMenu(envId, id),
     ...dataMenu(envId, id),
+    ...assistantMenu(envId, part),
     agent,
     actionItem("service.rename", t),
     iconMenu(envId, id),

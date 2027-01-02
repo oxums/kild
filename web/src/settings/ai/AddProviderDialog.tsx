@@ -24,9 +24,10 @@ import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { aiApi, type AITestResult } from "./api";
-import { refreshAi } from "./actions";
+import { pickProviderHere, refreshAi } from "./actions";
+import type { AddRequest, Prefill } from "./add-request";
 import { SecretInput, TestResult } from "./dialogs";
-import { putProvider } from "./hooks";
+import { putProvider, useAiProviders } from "./hooks";
 import { BASE_URL_PRESETS, fieldsOf, KEY_PAGES, nextName, orderCatalog, typeOf } from "./logic";
 
 /** Springs its height to its content's, so steps of different sizes don't jump. */
@@ -54,9 +55,12 @@ type Step =
   | { kind: "form"; item: ComponentCatalogItem }
   | { kind: "done"; item: ComponentCatalogItem; made: ComponentInstance; config: Record<string, unknown>; result?: AITestResult; note?: string };
 
-export function AddProviderDialog({ open, onOpenChange, names, firstProvider }: { open: boolean; onOpenChange(o: boolean): void; names: string[]; firstProvider: boolean }) {
+export function AddProviderDialog({ request, onClose, names, firstProvider }: { request: AddRequest | null; onClose(): void; names: string[]; firstProvider: boolean }) {
+  const open = !!request;
+  const [last, setLast] = useState(request); // what it shows while it closes
+  if (request && request !== last) setLast(request);
   const catalog = useQuery({ queryKey: [...qk.components, "catalog"], queryFn: () => api.componentCatalog(), enabled: open, staleTime: 60_000 });
-  const [step, setStep] = useState<Step>({ kind: "pick" });
+  const [at, setStep] = useState<Step | null>(null);
   const [dir, setDir] = useState<1 | -1>(1);
   const spring = useSpring("bouncy");
   const reduce = useReduce();
@@ -65,11 +69,16 @@ export function AddProviderDialog({ open, onOpenChange, names, firstProvider }: 
     setStep(s);
   };
   const close = (o: boolean) => {
-    onOpenChange(o);
-    if (!o) setTimeout(() => setStep({ kind: "pick" }), 200); // after the exit animation
+    if (o) return;
+    onClose();
+    setTimeout(() => setStep(null), 200); // after the exit animation
   };
   const items = orderCatalog(catalog.data ?? []);
-  const title = step.kind === "pick" ? "Add an AI provider" : step.kind === "form" ? `Add ${step.item.displayName}` : `${step.made.name} is added`;
+  const given = last?.prefill;
+  const first = given && items.find((i) => i.component === given.component);
+  const step: Step = at ?? (first ? { kind: "form", item: first } : { kind: "pick" });
+  const prefill = at ? undefined : given;
+  const title = step.kind === "done" ? `${step.made.name} is added` : given && !at ? `Use ${given.service} as Kild's assistant` : step.kind === "form" ? `Add ${step.item.displayName}` : "Add an AI provider";
   const dx = reduce ? 0 : 40;
   return (
     <Dialog open={open} onOpenChange={close} size="md" title={title}>
@@ -91,9 +100,9 @@ export function AddProviderDialog({ open, onOpenChange, names, firstProvider }: 
             {step.kind === "pick" ? (
               <Picker items={items} loading={catalog.isPending} error={catalog.error} retry={() => void catalog.refetch()} onPick={(item) => go({ kind: "form", item })} />
             ) : step.kind === "form" ? (
-              <ProviderForm item={step.item} names={names} firstProvider={firstProvider} onBack={() => go({ kind: "pick" }, -1)} onMade={(made, config, result, note) => go({ kind: "done", item: step.item, made, config, result, note })} />
+              <ProviderForm item={step.item} prefill={prefill} names={names} firstProvider={firstProvider} onBack={() => go({ kind: "pick" }, -1)} onMade={(made, config, result, note) => go({ kind: "done", item: step.item, made, config, result, note })} />
             ) : (
-              <Done step={step} onClose={() => close(false)} onResult={(result, note) => setStep({ ...step, result: result ?? step.result, note })} />
+              <Done step={step} wanted={!!given} onClose={() => close(false)} onResult={(result, note) => setStep({ ...step, result: result ?? step.result, note })} />
             )}
           </motion.div>
         </AnimatePresence>
@@ -162,12 +171,14 @@ function rest(schema: JsonSchema, skip: (string | undefined)[]): JsonSchema {
 
 function ProviderForm({
   item,
+  prefill,
   names,
   firstProvider,
   onBack,
   onMade,
 }: {
   item: ComponentCatalogItem;
+  prefill?: Prefill;
   names: string[];
   firstProvider: boolean;
   onBack(): void;
@@ -178,19 +189,19 @@ function ProviderForm({
   const type = typeOf(item.component);
   const f = fieldsOf(item.schema);
   const presets = BASE_URL_PRESETS[type] ?? [];
-  const [name, setName] = useState(() => nextName(item.displayName, names));
-  const [url, setUrl] = useState(() => String((f.baseUrl && item.defaults[f.baseUrl]) ?? presets[0]?.url ?? ""));
+  const [name, setName] = useState(() => nextName(prefill?.service ?? item.displayName, names));
+  const [url, setUrl] = useState(() => prefill?.url ?? String((f.baseUrl && item.defaults[f.baseUrl]) ?? presets[0]?.url ?? ""));
   const [key, setKey] = useState("");
-  const [isDefault, setIsDefault] = useState(firstProvider);
-  const [icon, setIcon] = useState<Icon | null>(null);
+  const [isDefault, setIsDefault] = useState(firstProvider || !!prefill);
+  const [icon, setIcon] = useState<Icon | null>(prefill?.icon ?? null);
   const [more, setMore] = useState(false);
-  const [extra, setExtra] = useState<Record<string, unknown>>(() => ({ ...item.defaults }));
+  const [extra, setExtra] = useState<Record<string, unknown>>(() => ({ ...item.defaults, ...prefill?.config }));
   const [error, setError] = useState<string | null>(null);
   const spring = useSpring("gentle");
   const others = rest(item.schema, [f.baseUrl, f.key]);
   const hasMore = Object.keys(others.properties ?? {}).length > 0;
   const keyPage = KEY_PAGES[type];
-  const urlBad = !!url && !/^https?:\/\/[^\s]+$/i.test(url.trim());
+  const urlBad = !!url && !/^(https?|kild):\/\/[^\s]+$/i.test(url.trim());
 
   const create = async () => {
     setError(null);
@@ -201,7 +212,15 @@ function ProviderForm({
       const made = await api.createComponent({ component: item.component, name: name.trim(), config: { ...config, ...secret }, isDefault, icon: icon ?? undefined });
       await refreshAi(qc);
       try {
-        const r = await aiApi.test(made.id);
+        let r = await aiApi.test(made.id);
+        // Another server than the provider's own seldom has the built-in default: take one it has.
+        const own = f.model && r.provider.modelsLive && r.provider.defaultModel === item.defaults[f.model] && url.trim() !== item.defaults[f.baseUrl!] ? r.provider.models.find((m) => m.id !== r.provider.defaultModel) : undefined;
+        if (!r.ok && own) {
+          config[f.model!] = own.id;
+          await api.configureComponent(made.id, config);
+          r = await aiApi.test(made.id);
+          await refreshAi(qc);
+        }
         putProvider(qc, r.provider);
         onMade(made, config, r);
       } catch (e) {
@@ -222,15 +241,16 @@ function ProviderForm({
     >
       <div className="flex items-center gap-3">
         <InstanceLogoPicker icon={item.icon} custom={icon ?? undefined} onChange={setIcon} name={name.trim() || item.displayName} size={36} />
-        <Field label="Name" htmlFor={ids.name} className="flex-1" hint="Tell several of one type apart, e.g. “OpenAI (team)” and “OpenAI (personal)”.">
+        <Field label="Name" htmlFor={ids.name} className="flex-1" hint={prefill ? undefined : "Tell several of one type apart, e.g. “OpenAI (team)” and “OpenAI (personal)”."}>
           {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the step opens to type this */}
           <Input id={ids.name} autoFocus value={name} onChange={(e) => setName(e.target.value)} className="h-8 text-[13px]" />
         </Field>
       </div>
+      {prefill && <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-pretty text-warning">Whoever can change {prefill.service} can read what people ask, and answer in its place.</p>}
       {f.baseUrl && (
         <Field label="Base URL" htmlFor={ids.url} error={urlBad ? "Use a full URL that starts with http:// or https://, e.g. http://localhost:11434/v1." : undefined} hint={item.schema.properties?.[f.baseUrl]?.description}>
           <Input id={ids.url} mono spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} className="h-8 text-xs" />
-          {presets.length > 1 && (
+          {presets.length > 1 && !prefill && (
             <fieldset className="flex flex-wrap gap-1" aria-label="Base URL presets">
               {presets.map((p) => (
                 <button
@@ -255,7 +275,9 @@ function ProviderForm({
           label="API key"
           htmlFor={ids.key}
           hint={
-            keyPage ? (
+            prefill ? (
+              "Only if you gave the service one."
+            ) : keyPage ? (
               <a href={keyPage} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 underline decoration-fg-faint underline-offset-2 hover:text-fg">
                 Get a key at {new URL(keyPage).hostname} <ArrowUpRight size={10} aria-hidden />
               </a>
@@ -264,7 +286,7 @@ function ProviderForm({
             )
           }
         >
-          <SecretInput id={ids.key} value={key} onChange={setKey} placeholder={keyPage ? "Paste the key" : "Optional"} />
+          <SecretInput id={ids.key} value={key} onChange={setKey} placeholder={keyPage && !prefill ? "Paste the key" : "Optional"} />
         </Field>
       )}
       <div className="flex items-center gap-3 rounded-sm bg-surface-2 px-3 py-2 shadow-[0_0_0_1px_var(--color-line)]">
@@ -305,12 +327,14 @@ function ProviderForm({
   );
 }
 
-function Done({ step, onClose, onResult }: { step: Extract<Step, { kind: "done" }>; onClose(): void; onResult(r: AITestResult | undefined, note?: string): void }) {
+function Done({ step, wanted, onClose, onResult }: { step: Extract<Step, { kind: "done" }>; /** It was added to be the assistant. */ wanted: boolean; onClose(): void; onResult(r: AITestResult | undefined, note?: string): void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { made, result, item, config, note } = step;
   const f = fieldsOf(item.schema);
   const models = result?.provider.models ?? [];
+  const now = useAiProviders(undefined).data;
+  const other = wanted && result?.ok ? now?.items.find((p) => p.id === now.assistant.provider && p.id !== made.id) : undefined;
   const [model, setModel] = useState(result?.provider.defaultModel ?? "");
   const retest = async () => {
     try {
@@ -350,6 +374,14 @@ function Done({ step, onClose, onResult }: { step: Extract<Step, { kind: "done" 
             items={models.map((m) => ({ value: m.id, label: m.name || m.id, hint: m.id !== m.name ? m.id : undefined }))}
           />
         </Field>
+      )}
+      {other && (
+        <div className="k-rise flex items-center gap-3 rounded-sm bg-surface-2 px-3 py-2 text-xs shadow-[0_0_0_1px_var(--color-line)]">
+          <span className="min-w-0 flex-1">The assistant still asks {other.name}.</span>
+          <Button size="xs" onClick={() => pickProviderHere(qc, result!.provider, undefined)}>
+            Ask {made.name}
+          </Button>
+        </div>
       )}
       <div className="mt-1 flex items-center gap-2 border-t border-line pt-3">
         <Button variant="ghost" size="sm" icon={Settings2} onClick={() => void navigate({ to: "/components/$id", params: { id: made.id }, hash: "configure" })}>

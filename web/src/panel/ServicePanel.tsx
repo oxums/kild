@@ -59,6 +59,7 @@ import { ErrorsTab } from "@/issues/ErrorsTab";
 import { WorkflowsTab } from "@/workflows/WorkflowsTab";
 import { StaticDeploymentsTab } from "@/static/DeploymentsTab";
 import { StaticFilesTab } from "@/static/FilesTab";
+import { assistantMenu } from "@/settings/ai/from-service";
 const FunctionTab = lazy(() => import("@/functions/FunctionTab").then((m) => ({ default: m.FunctionTab })));
 
 type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "analytics" | "errors" | "workflows" | "waf" | "webhooks" | "shell" | "settings" | "code";
@@ -275,6 +276,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
     actionItem("panel.rename"),
     actionItem("panel.icon"),
     { kind: "separator" },
+    ...assistantMenu(envId, r),
     mentionItem(resourceMention(envId, r.id, r.name)),
     actionItem("panel.copy_id"),
     actionItem("panel.copy_host"),

@@ -215,6 +215,24 @@ const TEMPLATES: Tpl[] = [
   },
   {
     view: {
+      id: "ollama",
+      title: "Ollama",
+      description: "Runs language models on your own machine, with an OpenAI-compatible API for the services beside it.",
+      category: "tool",
+      tags: ["ai", "llm", "gpu", "openai", "models"],
+      icon: emoji("🦙"),
+      docs: "https://docs.ollama.com/",
+      order: 82,
+      inputs: [
+        { name: "GPU", title: "GPU", type: "enum", options: ["none", "nvidia", "amd", "intel"], labels: { none: "None", nvidia: "NVIDIA", amd: "AMD", intel: "Intel" }, default: "none", description: "It gets one for itself. Without one, small models (1B to 8B) answer slowly." },
+        { name: "MODEL", title: "Model to pull", default: "qwen3:4b", description: "A name from https://ollama.com/library. It has to fit in the GPU's memory. Empty pulls nothing." },
+      ],
+    },
+    services: [{ key: "ollama", name: "Ollama", kind: "service", icon: emoji("🦙"), image: "ollama/ollama:0.40.26", env: { OLLAMA_PULL: "${MODEL}" }, ports: [11434], mounts: [{ volume: "models", path: "/root/.ollama" }] }],
+    sizes: { models: 50 * GiB },
+  },
+  {
+    view: {
       id: "minecraft",
       title: "Minecraft",
       description: "A Minecraft Java server (itzg/minecraft-server): Paper, Purpur, Fabric or Vanilla, any version, with a public TCP port.",

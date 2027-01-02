@@ -16,6 +16,9 @@ const m = (id: string, name: string, ctx: number, out: number, effortLevels: str
 const GPT = ["minimal", "low", "medium", "high"];
 const LMH = ["low", "medium", "high"];
 
+/** What a model server on Kild itself lists (kild:// URLs, from-service.ts). */
+const OWN: AIModel[] = [m("qwen3:4b", "qwen3:4b", 40_960, 4_096, []), m("gpt-oss:20b", "gpt-oss:20b", 131_072, 4_096, [])];
+
 const TYPES: Record<string, { displayName: string; icon: string; models: AIModel[]; effort: string[]; caching: boolean; description: string }> = {
   openai: {
     displayName: "OpenAI",
@@ -172,7 +175,8 @@ export function mockAiApi(): AiApi {
   function view(c: ComponentInstance): AIProvider {
     const type = typeOf(c.component);
     const t = TYPES[type];
-    const key = ownKeys.get(c.id) ?? server().state.secrets[c.id]?.apiKey;
+    const own = !!(c.config.baseUrl as string | undefined)?.startsWith("kild://");
+    const key = ownKeys.get(c.id) ?? server().state.secrets[c.id]?.apiKey ?? (own ? "none needed" : undefined);
     // Booting counts as running: the demo boots in about two seconds.
     const running = c.enabled && !["failed", "backoff", "stopped", "draining"].includes(c.state);
     const problem = !c.enabled
@@ -184,8 +188,8 @@ export function mockAiApi(): AiApi {
           : !running
             ? `${c.name} is ${c.state}: wait for it to start, or open it in Components to see why.`
             : undefined;
-    const models = t?.models ?? [];
-    const defaultModel = (c.config.defaultModel as string | undefined) || models.find((x) => x.default)?.id;
+    const models = own ? OWN : (t?.models ?? []);
+    const defaultModel = (c.config.defaultModel as string | undefined) || models.find((x) => x.default)?.id || models[0]?.id;
     // The provider's levels are its default model's; the type's list stands in for a model it doesn't know.
     const effort = models.find((x) => x.id === defaultModel)?.effortLevels ?? t?.effort ?? [];
     return {

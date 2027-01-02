@@ -50,8 +50,8 @@ var instanceSchema = []byte(`{
   "type": "object",
   "title": "OpenAI",
   "properties": {
-    "baseUrl": {"type": "string", "default": "https://api.openai.com/v1", "pattern": "^https?://", "title": "API URL",
-      "description": "Up to and including /v1. OpenAI: https://api.openai.com/v1. Any OpenAI-compatible server works too (Ollama http://localhost:11434/v1, vLLM http://HOST:8000/v1, LM Studio http://localhost:1234/v1); set API to Chat Completions for those.",
+    "baseUrl": {"type": "string", "default": "https://api.openai.com/v1", "pattern": "^(https?|kild)://", "title": "API URL",
+      "description": "Up to and including /v1. OpenAI: https://api.openai.com/v1. Any OpenAI-compatible server works too (Ollama http://localhost:11434/v1, vLLM http://HOST:8000/v1, LM Studio http://localhost:1234/v1); set API to Chat Completions for those. A service of Kild: kild://ENVIRONMENT/SERVICE:PORT/v1 with their ids, which Use as Kild's assistant in its menu fills in.",
       "x-ui": {"group": "Connection", "order": 1, "widget": "url"}},
     "apiKey": {"type": "string", "writeOnly": true, "x-secret": true, "title": "API key", "x-action": "test",
       "description": "Sent as a Bearer token (platform.openai.com → API keys). Stored sealed. Local servers usually need none. People can also bring their own key in Settings → AI.",

@@ -60,7 +60,7 @@ var gpuProp = x{"x-kild-impact": "restart", "type": "object", "title": "GPU",
 		"model":  x{"type": "string", "maxLength": 120, "description": "Which, in the maker's words: RTX 4090, or RTX 4090 24 GB where models differ in memory. Empty: any, but no part of a card (MIG) and no graphics built into a processor. Those have to be named."},
 	},
 	"additionalProperties": false,
-	"x-ui":                 x{"widget": "gpu", "group": "Resources", "order": 2.5}}
+	"x-ui":                 x{"widget": "gpu", "group": "Resources", "order": 2.5, "docs": "../site/src/content/docs/guides/gpus.mdx"}}
 
 func init() {
 	serviceSchema = withProps(serviceSchema, map[string]any{"gpu": gpuProp})

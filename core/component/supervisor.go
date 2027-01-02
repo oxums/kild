@@ -513,7 +513,7 @@ func (in *instance) boot(ctx context.Context) (*proc, error) {
 
 	in.setState(StateConfiguring, "")
 	cctx, cancel = call()
-	_, err = cc.Configure(cctx, connect.NewRequest(&componentv1.ConfigureRequest{Config: rec.Config, ConfigVersion: rec.ConfigVersion, InstanceId: rec.ID}))
+	_, err = cc.Configure(cctx, connect.NewRequest(&componentv1.ConfigureRequest{Config: in.h.give(rec.Component, rec.Config), ConfigVersion: rec.ConfigVersion, InstanceId: rec.ID}))
 	cancel()
 	if err != nil {
 		switch connect.CodeOf(err) {
@@ -653,7 +653,7 @@ func (in *instance) reconfigure(ctx context.Context, p *proc, rec Record) (resta
 	in.setState(StateReconfiguring, "")
 	cctx, cancel := context.WithTimeout(ctx, setCallTimeout.Get(in.h.cfg, config.Instance))
 	defer cancel()
-	_, err = componentClient(p).Configure(cctx, connect.NewRequest(&componentv1.ConfigureRequest{Config: rec.Config, ConfigVersion: rec.ConfigVersion, InstanceId: rec.ID}))
+	_, err = componentClient(p).Configure(cctx, connect.NewRequest(&componentv1.ConfigureRequest{Config: in.h.give(rec.Component, rec.Config), ConfigVersion: rec.ConfigVersion, InstanceId: rec.ID}))
 	if err != nil {
 		in.setState(StateServing, "")
 		in.hostLog("warn", "new config rejected; keeping the old one", "err", err.Error())

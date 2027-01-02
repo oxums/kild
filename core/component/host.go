@@ -71,6 +71,7 @@ type Host struct {
 	probes    map[string]*probe
 	pkgs      packageSet // drop-in packages (packages.go)
 	reqs      reqCache   // requirement checks (requirements.go)
+	given     func(component string, cfg json.RawMessage) json.RawMessage
 
 	subMu  sync.RWMutex
 	subs   map[int]func(Event)
@@ -79,6 +80,17 @@ type Host struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+}
+
+// SetGiven sets what changes an instance's settings on their way to its plugin
+// (an address that only means something to Kild). Call it before Start.
+func (h *Host) SetGiven(f func(component string, cfg json.RawMessage) json.RawMessage) { h.given = f }
+
+func (h *Host) give(component string, cfg json.RawMessage) json.RawMessage {
+	if h.given == nil {
+		return cfg
+	}
+	return h.given(component, cfg)
 }
 
 // New builds a Host. Call Register/RegisterBuiltins, then Start.
@@ -416,7 +428,7 @@ func (h *Host) TestConfig(ctx context.Context, componentID, instanceID string, c
 	}
 	var out *componentv1.TestConfigResponse
 	err = h.call(ctx, componentID, instanceID, func(cctx context.Context, p *proc) error {
-		res, err := componentClient(p).TestConfig(cctx, connect.NewRequest(&componentv1.TestConfigRequest{Config: cfg}))
+		res, err := componentClient(p).TestConfig(cctx, connect.NewRequest(&componentv1.TestConfigRequest{Config: h.give(componentID, cfg)}))
 		if err == nil {
 			out = res.Msg
 		}
@@ -431,7 +443,7 @@ func (h *Host) ResolveOptions(ctx context.Context, componentID, instanceID strin
 	if err != nil {
 		return nil, err
 	}
-	req.Config = cfg
+	req.Config = h.give(componentID, cfg)
 	var out []*componentv1.Option
 	err = h.call(ctx, componentID, instanceID, func(cctx context.Context, p *proc) error {
 		res, err := componentClient(p).ResolveOptions(cctx, connect.NewRequest(req))

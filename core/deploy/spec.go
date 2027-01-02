@@ -60,6 +60,9 @@ type Snapshot struct {
 	BuiltOn *BuiltOn `json:"builtOn,omitempty"`
 	// Foreign: its backend is a cluster with a network of its own (foreign.go).
 	Foreign bool `json:"foreign,omitempty"`
+	// Heaps are the variables with the size of a heap that its programs are told (memory_runtimes.go).
+	// nil: nobody decided it, since it has no memory limit or is older than that.
+	Heaps map[string]string `json:"heaps,omitzero"`
 	// Trigger is what started it (Trigger* in deps_gate.go): approvals and
 	// freeze windows can apply to some triggers only (core/gates).
 	Trigger string `json:"trigger,omitempty"`
@@ -242,8 +245,9 @@ func seconds(f float64) time.Duration { return time.Duration(f * float64(time.Se
 func workloadID(depID string, replica int) string { return depID + "-" + strconv.Itoa(replica) }
 
 // workloadSpec builds what the backend runs for one replica (docs/05: an
-// allowlist; volume references only, never host paths).
-func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string, env map[string]string, replica int, net *containerv1.NetworkJoin) *containerv1.WorkloadSpec {
+// allowlist; volume references only, never host paths). wid is the replica's id, or that of a run or
+// a task, whose machine can be another one.
+func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string, env map[string]string, replica int, wid string, net *containerv1.NetworkJoin) *containerv1.WorkloadSpec {
 	r := snap.Resource
 	cfg := specOf(r).Config
 	env = maps.Clone(env)
@@ -252,12 +256,12 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 	if _, ok := env["RAILWAY_DEPLOYMENT_ID"]; ok {
 		env["RAILWAY_REPLICA_ID"] = env["KILD_REPLICA_ID"]
 	}
-	e.regionEnv(workloadID(d.ID, replica), env)
+	e.regionEnv(wid, env)
 	if WorkloadEnv != nil { // seam: OTEL_* variables (workload_env.go)
 		WorkloadEnv(snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, replica, net, env)
 	}
 	spec := &containerv1.WorkloadSpec{
-		WorkloadId: workloadID(d.ID, replica),
+		WorkloadId: wid,
 		Image:      imageOf(image),
 		Env:        env,
 		Labels: map[string]string{

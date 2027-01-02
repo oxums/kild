@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -233,11 +234,18 @@ func numericUser(u string) (uint32, uint32, bool) {
 	return uint32(uid), uint32(gid), true
 }
 
-// envFor is the image env, then the spec env, then the volume variables
+// envFor is the image env, then the advice for the program where neither the
+// image nor the spec says it (D419), then the spec env, then the volume variables
 // (docs/11) unless the spec set them, without what asks NVIDIA's toolkit for
 // GPUs.
 func envFor(in buildInput) []string {
 	env := append([]string{}, in.Image.Env...)
+	for _, k := range sortedKeys(in.Spec.EnvDefaults) {
+		_, set := in.Spec.Env[k]
+		if !set && !slices.ContainsFunc(in.Image.Env, func(kv string) bool { return strings.HasPrefix(kv, k+"=") }) {
+			env = append(env, k+"="+in.Spec.EnvDefaults[k])
+		}
+	}
 	keys := make([]string, 0, len(in.Spec.Env))
 	for k := range in.Spec.Env {
 		keys = append(keys, k)

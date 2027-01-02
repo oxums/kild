@@ -28,12 +28,9 @@ import (
 //     reclaim, never kill) and memoryKillAt the hard memory.max, with
 //     memory.oom.group so a kill takes the whole workload (kernel
 //     Documentation/admin-guide/cgroup-v2.rst; Kubernetes MemoryQoS
-//     KEP-2570; systemd MemoryHigh=/MemoryMax=). Runtimes that size their
-//     heap from the cgroup get the limit through their own variables, so
-//     they plan for the limit and not the kill line: GOMEMLIMIT (Go GC
-//     guide, go.dev/doc/gc-guide#Memory_limit: leave headroom under the
-//     container limit), NODE_OPTIONS=--max-old-space-size, JAVA_TOOL_OPTIONS
-//     -XX:MaxRAM, DOTNET_GCHeapHardLimit.
+//     KEP-2570; systemd MemoryHigh=/MemoryMax=).
+//   - memorySizeRuntimes: what programs are told about their memory
+//     (memory_runtimes.go).
 
 // Priority classes.
 const (
@@ -72,12 +69,6 @@ var (
 		config.Desc("Default kill line", "Where the kill line goes when a service turns on the OOM kill threshold without its own: a size (2GiB) or a percentage over the memory limit (+25%)."))
 	setOOMGroup = config.NewBool("memory.oom_group", true, memGroup, config.IsAdvanced(),
 		config.Desc("Kill the whole workload", "When a service crosses its kill line, the kernel kills all of its processes together (memory.oom.group) instead of one at random."))
-	setGoPercent = config.NewInt("memory.runtime.go_percent", 90, memGroup, config.IsAdvanced(), config.Range(10, 100), config.UnitOf("%"),
-		config.Desc("GOMEMLIMIT share", "With Size runtimes to the limit, GOMEMLIMIT is this share of the memory limit (headroom for non-heap memory, as the Go GC guide advises)."))
-	setNodePercent = config.NewInt("memory.runtime.node_percent", 75, memGroup, config.IsAdvanced(), config.Range(10, 100), config.UnitOf("%"),
-		config.Desc("Node.js heap share", "With Size runtimes to the limit, --max-old-space-size is this share of the memory limit."))
-	setDotnetPercent = config.NewInt("memory.runtime.dotnet_percent", 75, memGroup, config.IsAdvanced(), config.Range(10, 100), config.UnitOf("%"),
-		config.Desc(".NET heap share", "With Size runtimes to the limit, DOTNET_GCHeapHardLimit is this share of the memory limit."))
 )
 
 // memorySettings are the memory keys of a service's config.
@@ -139,7 +130,7 @@ type memoryPlan struct {
 	Limit     uint64 // what the service may use (memory.high with a kill line, else memory.max)
 	KillAt    uint64 // memory.max with a kill line; 0 without
 	OOMGroup  bool
-	Runtimes  bool
+	Runtimes  bool  // its variables are set from the limit (memorySizeRuntimes)
 	KillAtErr error // a kill line that does not parse or is not above the limit
 	Swap      swapPlan
 }
@@ -159,7 +150,7 @@ func (e *Engine) planMemory(ctx context.Context, snap *Snapshot, envID string) m
 func (e *Engine) memoryPlanIn(snap *Snapshot, envID string, preview func() bool) memoryPlan {
 	ms := memoryOf(snap.Resource)
 	chain := e.chain(snap.ProjectID, envID)
-	p := memoryPlan{Priority: ms.MemoryPriority, Limit: uint64(max(0, ms.MemoryLimit))}
+	p := memoryPlan{Priority: ms.MemoryPriority, Limit: uint64(max(0, ms.MemoryLimit)), Runtimes: ms.MemorySizeRuntimes == nil || *ms.MemorySizeRuntimes}
 	if p.Priority == "" || p.Priority == "auto" {
 		p.Priority = setPriorityDefault.Get(e.cfg, chain)
 		if preview() {
@@ -189,37 +180,6 @@ func (e *Engine) memoryPlanIn(snap *Snapshot, envID string, preview func() bool)
 			p.KillAt = k
 		}
 		p.OOMGroup = setOOMGroup.Get(e.cfg, config.Instance)
-		p.Runtimes = ms.MemorySizeRuntimes == nil || *ms.MemorySizeRuntimes
 	}
 	return p
-}
-
-// runtimeEnv adds the memory variables: KILD_MEMORY_LIMIT and
-// KILD_MEMORY_KILL_AT always, the runtimes' own ones when sizing is on. A
-// variable the service sets itself is kept.
-func (e *Engine) runtimeEnv(p memoryPlan, env map[string]string) {
-	if p.Limit == 0 {
-		return
-	}
-	set := func(k, v string) {
-		if _, ok := env[k]; !ok {
-			env[k] = v
-		}
-	}
-	set("KILD_MEMORY_LIMIT", strconv.FormatUint(p.Limit, 10))
-	if p.KillAt > 0 {
-		set("KILD_MEMORY_KILL_AT", strconv.FormatUint(p.KillAt, 10))
-	}
-	if !p.Runtimes || p.KillAt == 0 {
-		return
-	}
-	pct := func(s config.IntSetting) uint64 { return p.Limit * uint64(s.Get(e.cfg, config.Instance)) / 100 } //nolint:gosec // 10..100
-	set("GOMEMLIMIT", strconv.FormatUint(pct(setGoPercent), 10))
-	if no := env["NODE_OPTIONS"]; !strings.Contains(no, "--max-old-space-size") {
-		env["NODE_OPTIONS"] = strings.TrimSpace(no + " --max-old-space-size=" + strconv.FormatUint(pct(setNodePercent)>>20, 10))
-	}
-	if jo := env["JAVA_TOOL_OPTIONS"]; !strings.Contains(jo, "MaxRAM") {
-		env["JAVA_TOOL_OPTIONS"] = strings.TrimSpace(jo + " -XX:MaxRAM=" + strconv.FormatUint(p.Limit, 10))
-	}
-	set("DOTNET_GCHeapHardLimit", "0x"+strconv.FormatUint(pct(setDotnetPercent), 16))
 }

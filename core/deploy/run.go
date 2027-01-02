@@ -47,6 +47,9 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	}
 	cfg := specOf(snap.Resource).Config
 	if strings.TrimSpace(cfg.CronSchedule) != "" {
+		if err := e.settleHeaps(ctx, d, snap); err != nil { // what its programs are told (memory_runtimes.go)
+			return err
+		}
 		return e.schedule(ctx, d, snap)
 	}
 	c, err := e.comps.Container(snap.Bindings[KindContainer])
@@ -67,6 +70,9 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		return held == "", err
 	}
 	if ok, err := placed(); err != nil || !ok { // before anything of what serves now is stopped
+		return err
+	}
+	if err := e.settleHeaps(ctx, d, snap); err != nil {
 		return err
 	}
 	d, ok, err := e.preDeploy(ctx, d, snap)
@@ -866,7 +872,7 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 		if err != nil {
 			return "", err
 		}
-		spec := e.workloadSpec(d, snap, image, env, i, net)
+		spec := e.workloadSpec(d, snap, image, env, i, workloadID(d.ID, i), net)
 		spec.Files = files
 		if err := e.leaseMounts(ctx, d, snap, spec); unavailable(err) && e.fleet.On() {
 			return "", err // its machine does not answer just now, or the volume is being moved

@@ -397,6 +397,12 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		if v := encodeImageCmd(append(img.Config.Entrypoint, img.Config.Cmd...)); v != "" {
 			body.Labels[labelImageCmd] = v
 		}
+		for _, k := range sortedKeys(o.spec.EnvDefaults) { // advice, where nobody says it
+			has := func(kv string) bool { return strings.HasPrefix(kv, k+"=") }
+			if !slices.ContainsFunc(img.Config.Env, has) && !slices.ContainsFunc(body.Env, has) {
+				body.Env = append(body.Env, k+"="+o.spec.EnvDefaults[k])
+			}
+		}
 	} else {
 		img.Config.Env = []string{gpu.Visible} // nobody knows what it asks for
 	}

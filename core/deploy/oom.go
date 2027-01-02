@@ -22,7 +22,7 @@ var setCapsTimeout = config.NewDuration("memory.capabilities_timeout", 5*time.Se
 
 // applyMemory puts the memory plan on a workload spec (seam in workloadSpec):
 // priority, protection, the soft limit and kill line where the backend has
-// them, and the runtime variables.
+// them, and what its programs are told (memory_runtimes.go).
 func (e *Engine) applyMemory(d *domain.Deployment, snap *Snapshot, spec *containerv1.WorkloadSpec) {
 	ctx, cancel := context.WithTimeout(context.Background(), setCapsTimeout.Get(e.cfg, config.Instance))
 	defer cancel()
@@ -33,7 +33,7 @@ func (e *Engine) applyMemory(d *domain.Deployment, snap *Snapshot, spec *contain
 		e.logs(d.ResourceID, d.ID, "stderr", "OOM kill threshold not applied: "+p.KillAtErr.Error()+". The memory limit is a hard limit until then")
 	}
 	if p.KillAt > 0 {
-		if ok, why := e.softLimit(ctx, e.instanceFor(spec.WorkloadId, snap.Bindings[KindContainer])); ok {
+		if ok, why, _ := e.softLimit(ctx, e.instanceFor(spec.WorkloadId, snap.Bindings[KindContainer])); ok {
 			res.MemoryHighBytes, res.MemoryBytes, res.MemoryOomGroup = p.Limit, p.KillAt, p.OOMGroup
 		} else {
 			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("OOM kill threshold not applied: %s. The service is held to %s as a hard limit", why, hostmem.Size(p.Limit)))
@@ -48,27 +48,26 @@ func (e *Engine) applyMemory(d *domain.Deployment, snap *Snapshot, spec *contain
 	if res.MemorySwapBytes, problem = e.startSwap(ctx, node, snap.Bindings[KindContainer], &p); problem != "" {
 		e.logs(d.ResourceID, d.ID, "stderr", "Swap setting not applied: "+problem)
 	}
-	if spec.Env == nil {
-		spec.Env = map[string]string{}
-	}
-	e.runtimeEnv(p, spec.Env)
+	e.tellRuntimes(ctx, d, snap, node, &p, spec)
 }
 
-// softLimit asks a container backend whether it holds a soft memory limit.
-func (e *Engine) softLimit(ctx context.Context, binding string) (bool, string) {
+// softLimit asks a container backend whether it holds a soft memory limit, and why not. err: it did not say.
+func (e *Engine) softLimit(ctx context.Context, binding string) (ok bool, why string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, setCapsTimeout.Get(e.cfg, config.Instance))
+	defer cancel()
 	c, err := e.comps.Container(binding)
 	if err != nil {
-		return false, "the container backend is not available (" + err.Error() + ")"
+		return false, "the container backend is not available (" + err.Error() + ")", err
 	}
 	res, err := c.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
 	if err != nil {
-		return false, "the container backend did not say whether it supports a soft memory limit (" + connectMsg(err) + ")"
+		return false, "the container backend did not say whether it supports a soft memory limit (" + connectMsg(err) + ")", err
 	}
 	caps := res.Msg.GetCapabilities()
 	if !caps.GetMemorySoftLimit() {
-		return false, firstOf(caps.GetMemorySoftLimitReason(), "this container backend does not support a soft memory limit (capability memorySoftLimit)")
+		return false, firstOf(caps.GetMemorySoftLimitReason(), "this container backend does not support a soft memory limit (capability memorySoftLimit)"), nil
 	}
-	return true, ""
+	return true, "", nil
 }
 
 // oomText says why a replica was killed for memory: over its kill line

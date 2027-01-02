@@ -333,7 +333,7 @@ func (e *Engine) applyReplica(ctx context.Context, c containerv1connect.Containe
 	if err != nil {
 		return err
 	}
-	spec := e.workloadSpec(d, snap, firstOf(d.ImageDigest, snap.Image), env, i, net)
+	spec := e.workloadSpec(d, snap, firstOf(d.ImageDigest, snap.Image), env, i, workloadID(d.ID, i), net)
 	if spec.Files, err = e.specFiles(ctx, d, snap); err != nil {
 		return err
 	}

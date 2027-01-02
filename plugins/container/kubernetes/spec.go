@@ -68,6 +68,10 @@ func splitHandle(h string) (ns, job string, ok bool) {
 }
 
 func specHash(s *containerv1.WorkloadSpec) string {
+	if len(s.GetEnvDefaults()) > 0 { // left out: nobody knows here what the image sets
+		s = proto.CloneOf(s)
+		s.EnvDefaults = nil
+	}
 	b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(s)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])

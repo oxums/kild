@@ -107,11 +107,9 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		if attID != "" {
 			defer e.detachOne(context.WithoutCancel(ctx), snap, attID)
 		}
-		spec := e.workloadSpec(d, snap, firstOf(d.ImageDigest, snap.Image), env, 0, net)
-		spec.WorkloadId = t.ID
+		spec := e.workloadSpec(d, snap, firstOf(d.ImageDigest, snap.Image), env, 0, t.ID, net)
 		spec.Labels[LabelCron], spec.Labels[LabelTask] = "1", t.Kind
 		spec.Health, spec.Ports = nil, nil
-		e.regionEnv(t.ID, spec.Env)
 		if t.Command != "" {
 			p := shellProcess(t.Command)
 			p.User = spec.GetProcess().GetUser() // keep runAsUser

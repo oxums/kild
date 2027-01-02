@@ -50,9 +50,12 @@ func handleFor(workloadID string) string {
 }
 
 func specHash(s *containerv1.WorkloadSpec) string {
-	if r := s.GetResources(); r != nil && r.MemorySwapBytes != nil { // changed while it runs (Update), so it makes no other workload
-		s = proto.CloneOf(s)
-		s.Resources.MemorySwapBytes = nil
+	if r := s.GetResources(); r != nil && r.MemorySwapBytes != nil || len(s.GetEnvDefaults()) > 0 {
+		s = proto.CloneOf(s) // swap is changed while it runs (Update), and the other is only advice: neither makes another workload
+		s.EnvDefaults = nil
+		if s.Resources != nil {
+			s.Resources.MemorySwapBytes = nil
+		}
 	}
 	b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(s)
 	sum := sha256.Sum256(b)
